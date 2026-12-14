@@ -4,6 +4,7 @@ package main
 import (
 	"context"
 	"flag"
+	"fmt"
 	"log"
 	"net/http"
 	"os"
@@ -49,9 +50,14 @@ func main() {
 		log.Print(err)
 		return
 	}
-	server := http.Server{Addr: "127.0.0.1:8788", Handler: s.Handler("fixture-admin", web.FS()), ReadHeaderTimeout: 5 * time.Second}
+	code, err := s.SetupCode()
+	if err != nil {
+		log.Print(err)
+		return
+	}
+	server := http.Server{Addr: "127.0.0.1:8788", Handler: s.Handler(web.FS()), ReadHeaderTimeout: 5 * time.Second}
 	go func() { <-ctx.Done(); server.Close() }()
-	log.Print("Mio demo http://127.0.0.1:8788 · fixture-admin · 只使用虚构数据")
+	fmt.Fprintf(os.Stderr, "Mio 预览仅使用虚构数据。请打开一次性链接设置临时密码（%.0f 分钟内有效）。\nhttp://127.0.0.1:8788/#setup=%s\n", service.SetupLifetime.Minutes(), code)
 	if err := server.ListenAndServe(); err != http.ErrServerClosed {
 		log.Print(err)
 	}

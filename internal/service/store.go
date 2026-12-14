@@ -31,6 +31,7 @@ var (
 
 type Service struct {
 	db      *sql.DB
+	auth    *panelAuth
 	client  *http.Client
 	kernel  *kernel.Kernel
 	slots   chan struct{}
@@ -62,34 +63,56 @@ CREATE TABLE links(id TEXT PRIMARY KEY, token TEXT UNIQUE NOT NULL, kind TEXT NO
 CREATE TABLE bots(id TEXT PRIMARY KEY, digest BLOB UNIQUE NOT NULL, label TEXT NOT NULL, scope TEXT NOT NULL);
 `
 
-func Open(dir string, seed []byte, client *http.Client, k *kernel.Kernel) (*Service, error) {
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		return nil, err
+func openDB(dir string, create bool) (*sql.DB, error) {
+	if create {
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			return nil, err
+		}
 	}
 	path, err := filepath.Abs(filepath.Join(dir, "mio.db"))
 	if err != nil {
 		return nil, err
 	}
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0600)
-	if err != nil {
-		return nil, err
+	if create {
+		f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0600)
+		if err != nil {
+			return nil, err
+		}
+		if err := f.Close(); err != nil {
+			return nil, err
+		}
 	}
-	f.Close()
-	u := url.URL{Scheme: "file", Path: path, RawQuery: "_busy_timeout=5000&_journal_mode=WAL&_txlock=immediate"}
+	u := url.URL{Scheme: "file", Path: path, RawQuery: "mode=rw&_busy_timeout=5000&_journal_mode=WAL&_txlock=immediate"}
 	db, err := sql.Open("sqlite", u.String())
 	if err != nil {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
+	return db, nil
+}
+
+func Open(dir string, seed []byte, client *http.Client, k *kernel.Kernel) (*Service, error) {
+	db, err := openDB(dir, true)
+	if err != nil {
+		return nil, err
+	}
 	s := &Service{db: db, client: client, kernel: k, slots: make(chan struct{}, 8), drafts: map[string]*draft{}}
 	if err := s.load(seed); err != nil {
+		db.Close()
+		return nil, err
+	}
+	s.auth, err = newPanelAuth(db)
+	if err != nil {
 		db.Close()
 		return nil, err
 	}
 	return s, nil
 }
 
-func (s *Service) Close() error { return s.db.Close() }
+func (s *Service) Close() error {
+	s.auth.stopCleanup()
+	return s.db.Close()
+}
 
 func (s *Service) load(seed []byte) error {
 	var empty bool
@@ -188,7 +211,7 @@ func (s *Service) commit(ctx context.Context, key string) (int64, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	p := s.drafts[key]
-	if p == nil || p.owner != botID(ctx) || p.base != s.current || time.Now().After(p.expires) {
+	if p == nil || p.owner != draftOwner(ctx) || p.base != s.current || time.Now().After(p.expires) {
 		return 0, conflict
 	}
 	raw, err := yaml.Marshal(p.doc)

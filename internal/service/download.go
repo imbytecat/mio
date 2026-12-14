@@ -41,7 +41,7 @@ func (s *Service) download(w http.ResponseWriter, r *http.Request, kind string, 
 	name := r.PathValue("name")
 	token := r.URL.Query().Get("token")
 	v := s.read()
-	if !admin || r.URL.Query().Has("token") {
+	if !admin {
 		var match int
 		if token == "" || s.db.QueryRow("SELECT 1 FROM links WHERE token=? AND kind=? AND name=?", token, kind, name).Scan(&match) != nil {
 			fail(w, 401, "链接无效或已删除")

@@ -3,6 +3,7 @@
 package test
 
 import (
+	"bytes"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -37,12 +38,26 @@ func TestEmbeddedRelease(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	handler := s.Handler("fixture-admin", web.FS())
+	handler := s.Handler(web.FS())
+	code, err := s.SetupCode()
+	if err != nil || code == "" {
+		t.Fatal("no setup code", err)
+	}
+	setup := httptest.NewRecorder()
+	body, err := json.Marshal(map[string]string{"code": code, "password": "fixture-only-password"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler.ServeHTTP(setup, httptest.NewRequest("POST", "/api/setup", bytes.NewReader(body)))
+	if setup.Code != 200 || len(setup.Result().Cookies()) != 1 {
+		t.Fatal("setup failed", setup.Code)
+	}
+	cookie := setup.Result().Cookies()[0]
 	get := func(path string) *httptest.ResponseRecorder {
 		t.Helper()
 		w := httptest.NewRecorder()
 		req := httptest.NewRequest("GET", path, nil)
-		req.Header.Set("Authorization", "Bearer fixture-admin")
+		req.AddCookie(cookie)
 		handler.ServeHTTP(w, req)
 		if w.Code != 200 {
 			t.Fatalf("GET %s returned %d", path, w.Code)

@@ -47,7 +47,7 @@ func (s *Service) preview(ctx context.Context, c Change) (Preview, error) {
 		return result, err
 	}
 	result.Note = p.note
-	p.owner = botID(ctx)
+	p.owner = draftOwner(ctx)
 	if p.device != nil {
 		result.LinkID = p.device.ID
 	}

@@ -18,11 +18,14 @@ type bot struct {
 	Scope string `json:"scope"`
 }
 
-func botID(ctx context.Context) string {
+type browserSessionKey struct{}
+
+func draftOwner(ctx context.Context) string {
 	if info := auth.TokenInfoFromContext(ctx); info != nil {
-		return info.UserID
+		return "bot/" + info.UserID
 	}
-	return ""
+	id, _ := ctx.Value(browserSessionKey{}).(string)
+	return id
 }
 
 func (s *Service) bots() ([]bot, error) {

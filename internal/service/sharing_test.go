@@ -16,12 +16,37 @@ import (
 	"github.com/imbytecat/mio/test/fixtures"
 )
 
+const fixturePassword = "fixture-admin-password"
+
 type testPanel struct {
-	t *testing.T
-	h http.Handler
+	t      *testing.T
+	h      http.Handler
+	cookie *http.Cookie
+}
+
+func newTestPanel(t *testing.T, s *Service) testPanel {
+	t.Helper()
+	p := testPanel{t: t, h: s.Handler(fstest.MapFS{})}
+	code, err := s.SetupCode()
+	if err != nil || code == "" {
+		t.Fatal("no initial setup code", err)
+	}
+	w := p.send("POST", "/api/setup", "", nil, map[string]string{"code": code, "password": fixturePassword}, 200)
+	p.cookie = w.Result().Cookies()[0]
+	return p
+}
+
+func (p testPanel) admin(method, path string, input any, status int) []byte {
+	p.t.Helper()
+	return p.send(method, path, "", p.cookie, input, status).Body.Bytes()
 }
 
 func (p testPanel) request(method, path, key string, input any, status int) []byte {
+	p.t.Helper()
+	return p.send(method, path, key, nil, input, status).Body.Bytes()
+}
+
+func (p testPanel) send(method, path, key string, cookie *http.Cookie, input any, status int) *httptest.ResponseRecorder {
 	p.t.Helper()
 	var body bytes.Buffer
 	if input != nil {
@@ -30,6 +55,10 @@ func (p testPanel) request(method, path, key string, input any, status int) []by
 		}
 	}
 	r := httptest.NewRequest(method, path, &body)
+	if cookie != nil {
+		r.AddCookie(cookie)
+	}
+	r.Header.Set("Content-Type", "application/json")
 	if key != "" {
 		r.Header.Set("Authorization", "Bearer "+key)
 	}
@@ -38,17 +67,17 @@ func (p testPanel) request(method, path, key string, input any, status int) []by
 	if w.Code != status {
 		p.t.Fatalf("%s %s: got HTTP %d, want %d", method, r.URL.Path, w.Code, status)
 	}
-	return w.Body.Bytes()
+	return w
 }
 
 func (p testPanel) save(c Change) Preview {
 	p.t.Helper()
 	var result Preview
-	body := p.request("POST", "/api/preview", "fixture-admin", c, 200)
+	body := p.admin("POST", "/api/preview", c, 200)
 	if err := json.Unmarshal(body, &result); err != nil {
 		p.t.Fatal(err)
 	}
-	p.request("POST", "/api/apply", "fixture-admin", map[string]string{"key": result.Key}, 200)
+	p.admin("POST", "/api/apply", map[string]string{"key": result.Key}, 200)
 	return result
 }
 
@@ -63,7 +92,7 @@ func TestIndependentSharing(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { s.Close() })
-	panel := testPanel{t, s.Handler("fixture-admin", fstest.MapFS{})}
+	panel := newTestPanel(t, s)
 	// Identical subscription, aliases and display names are intentional.
 	feed := engine.Source{Title: "JMS", Role: "dialer", Adapter: "justmysocks", Params: map[string]any{"serviceId": "1001", "subscriptionId": "00000000-0000-4000-8000-000000000001"}}
 	first := panel.save(Change{Base: 1, Source: &feed, Subscription: &engine.Subscription{Title: "重复", Policy: "standard"}})
@@ -85,7 +114,7 @@ func TestIndependentSharing(t *testing.T) {
 		issue := func() Link {
 			t.Helper()
 			var l Link
-			if err := json.Unmarshal(panel.request("POST", "/api/links", "fixture-admin", linkRequest{Base: 4, Kind: item.kind, Name: item.name, Label: "同名设备"}, 200), &l); err != nil {
+			if err := json.Unmarshal(panel.admin("POST", "/api/links", linkRequest{Base: 4, Kind: item.kind, Name: item.name, Label: "同名设备"}, 200), &l); err != nil {
 				t.Fatal(err)
 			}
 			return l
@@ -95,16 +124,16 @@ func TestIndependentSharing(t *testing.T) {
 			t.Fatal("non-independent link")
 		}
 		for _, path := range []string{"/api/state", "/api/links"} {
-			data := panel.request("GET", path, "fixture-admin", nil, 200)
+			data := panel.admin("GET", path, nil, 200)
 			if bytes.Contains(data, []byte(a.Token)) || bytes.Contains(data, []byte("fixture-password")) {
 				t.Fatal("token or nodes in list")
 			}
 		}
-		if !bytes.Contains(panel.request("GET", "/api/links/"+a.ID, "fixture-admin", nil, 200), []byte(a.Token)) {
+		if !bytes.Contains(panel.admin("GET", "/api/links/"+a.ID, nil, 200), []byte(a.Token)) {
 			t.Fatal("explicit copy failed")
 		}
 		get(resource + "?token=" + a.Token)
-		panel.request("DELETE", "/api/links/"+a.ID, "fixture-admin", nil, 200)
+		panel.admin("DELETE", "/api/links/"+a.ID, nil, 200)
 		panel.request("GET", resource+"?token="+a.Token, "", nil, 401)
 		panel.request("GET", resource+"?token="+b.ID, "", nil, 401)
 		links[item.name] = resource + "?token=" + b.Token
@@ -149,7 +178,8 @@ func TestIndependentSharing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	panel.h = s.Handler("fixture-admin", fstest.MapFS{})
+	panel.h = s.Handler(fstest.MapFS{})
+	panel.admin("GET", "/api/state", nil, 200)
 	panel.request("GET", links[third.RuleSetID], "", nil, 401)
 	get(links[second.SubscriptionID])
 	get(links[first.SourceID])
@@ -160,7 +190,7 @@ func TestLocalOnlyNeverFetchesRules(t *testing.T) {
 	s := setup(t)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("DOMAIN,remote.example")) }))
 	defer server.Close()
-	p := testPanel{t, s.Handler("fixture-admin", fstest.MapFS{})}
+	p := newTestPanel(t, s)
 	d := *s.read().doc
 	d.Sections = []engine.Section{{Name: "remote", Routes: []engine.Route{{Set: "fixture", Target: "REJECT"}}}}
 	d.RuleSets = []engine.RuleSet{{Name: "fixture", URL: server.URL, Format: "surge"}}
@@ -182,7 +212,7 @@ func TestLocalOnlyNeverFetchesRules(t *testing.T) {
 	if err := s.RefreshAll(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	template := p.request("GET", "/templates/routing", "fixture-admin", nil, 200)
+	template := p.admin("GET", "/templates/routing", nil, 200)
 	if bytes.Contains(template, []byte(server.URL)) || !bytes.Contains(template, []byte("DOMAIN,remote.example")) {
 		t.Fatal("template should materialize upstream rules without their addresses")
 	}

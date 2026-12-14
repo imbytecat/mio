@@ -7,7 +7,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"testing/fstest"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"golang.org/x/oauth2"
@@ -16,7 +15,7 @@ import (
 func createBot(t *testing.T, panel testPanel, scope string) string {
 	t.Helper()
 	var response struct{ Key string }
-	body := panel.request("POST", "/api/bots", "fixture-admin", map[string]string{"scope": scope, "label": "fixture-" + scope}, 200)
+	body := panel.admin("POST", "/api/bots", map[string]string{"scope": scope, "label": "fixture-" + scope}, 200)
 	if err := json.Unmarshal(body, &response); err != nil || response.Key == "" {
 		t.Fatal("bot key missing", err)
 	}
@@ -41,7 +40,7 @@ func connectBot(t *testing.T, endpoint, key string) *mcp.ClientSession {
 
 func TestBotPermissionsAndPreviewOwnership(t *testing.T) {
 	s := setup(t)
-	panel := testPanel{t, s.Handler("fixture-admin", fstest.MapFS{})}
+	panel := newTestPanel(t, s)
 	server := httptest.NewServer(panel.h)
 	t.Cleanup(server.Close)
 	endpoint := server.URL + "/mcp"
@@ -50,13 +49,13 @@ func TestBotPermissionsAndPreviewOwnership(t *testing.T) {
 	editor := connectBot(t, endpoint, createBot(t, panel, "routing"))
 	adminKey := createBot(t, panel, "admin")
 	admin := connectBot(t, endpoint, adminKey)
-	list := panel.request("GET", "/api/bots", "fixture-admin", nil, 200)
+	list := panel.admin("GET", "/api/bots", nil, 200)
 	var records []bot
 	if bytes.Contains(list, []byte(readKey)) || json.Unmarshal(list, &records) != nil || len(records) != 3 {
 		t.Fatal("unexpected key metadata")
 	}
 	panel.request("GET", "/api/document", adminKey, nil, 401)
-	panel.request("POST", "/mcp", "fixture-admin", nil, 401)
+	panel.admin("POST", "/mcp", nil, 401)
 	ctx := t.Context()
 	for client, want := range map[*mcp.ClientSession][]string{
 		reader: {"resolve", "state"},
@@ -109,7 +108,7 @@ func TestBotPermissionsAndPreviewOwnership(t *testing.T) {
 	preview := call(editor, "preview", change).(map[string]any)
 	args := map[string]any{"key": preview["key"]}
 	reject(admin, "apply", args)
-	panel.request("POST", "/api/apply", "fixture-admin", args, 409)
+	panel.admin("POST", "/api/apply", args, 409)
 	resolve := func() any {
 		return call(reader, "resolve", map[string]string{"host": "bot.example"}).(map[string]any)["target"]
 	}
@@ -138,7 +137,7 @@ func TestBotPermissionsAndPreviewOwnership(t *testing.T) {
 	}
 	call(admin, "delete_link", map[string]any{"id": link["id"]})
 	panel.request("GET", link["url"].(string), "", nil, 401)
-	panel.request("DELETE", "/api/bots/"+records[0].ID, "fixture-admin", nil, 200)
+	panel.admin("DELETE", "/api/bots/"+records[0].ID, nil, 200)
 	panel.request("POST", "/mcp", readKey, nil, 401)
 	reject(reader, "state", nil)
 	call(editor, "state", nil)
@@ -146,7 +145,7 @@ func TestBotPermissionsAndPreviewOwnership(t *testing.T) {
 
 func TestMCPTransport(t *testing.T) {
 	s := setup(t)
-	panel := testPanel{t, s.Handler("fixture-admin", fstest.MapFS{})}
+	panel := newTestPanel(t, s)
 	key := createBot(t, panel, "read")
 	panel.request("GET", "/openapi.json", "", nil, 404)
 	panel.request("POST", "/api/automation/state", key, nil, 404)

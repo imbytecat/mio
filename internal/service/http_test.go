@@ -2,11 +2,9 @@ package service
 
 import (
 	"encoding/json"
-	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"testing/fstest"
 
 	"go.yaml.in/yaml/v3"
 
@@ -15,40 +13,24 @@ import (
 
 func TestDeviceAndAdmin(t *testing.T) {
 	s := setup(t)
-	h := s.Handler("fixture-admin", fstest.MapFS{"index.html": {Data: []byte("panel")}})
+	panel := newTestPanel(t, s)
+	h := panel.h
 	call := func(method, path, body string, login bool) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(method, path, strings.NewReader(body))
 		if login {
-			r.Header.Set("Authorization", "Bearer fixture-admin")
+			r.AddCookie(panel.cookie)
 		}
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, r)
 		return w
 	}
-	if call("GET", "/api/state?token=fixture-admin", "", false).Code != 401 {
+	if call("GET", "/api/state?token=fixture-only", "", false).Code != 401 {
 		t.Fatal("URL authentication")
 	}
 	if call("GET", "/unknown", "", false).Code != 404 {
 		t.Error("unknown path")
 	}
-	w := call("POST", "/api/session", `{"accessToken":"fixture-admin"}`, false)
-	if w.Code != 200 || len(w.Result().Cookies()) != 1 {
-		t.Fatal("login")
-	}
-	cookie := w.Result().Cookies()[0]
-	req := httptest.NewRequest("GET", "/api/state", nil)
-	req.AddCookie(cookie)
-	w = httptest.NewRecorder()
-	h.ServeHTTP(w, req)
-	if w.Code != 200 || !cookie.HttpOnly || cookie.SameSite != http.SameSiteStrictMode {
-		t.Error("cookie auth")
-	}
-	// A session belongs to this installation and its current administrator token.
-	w = httptest.NewRecorder()
-	s.Handler("fixture-other", fstest.MapFS{}).ServeHTTP(w, req)
-	if w.Code != http.StatusUnauthorized {
-		t.Fatal("old cookie survived an administrator token change")
-	}
+	panel.request("GET", "/api/state", fixturePassword, nil, 401)
 	d := *s.read().doc
 	d.RuleSets = nil
 	d.Sections = nil
@@ -60,7 +42,7 @@ func TestDeviceAndAdmin(t *testing.T) {
 		t.Fatal(err)
 	}
 	change, _ := json.Marshal(Change{Base: 1, Document: string(data)})
-	w = call("POST", "/api/preview", string(change), true)
+	w := call("POST", "/api/preview", string(change), true)
 	var p Preview
 	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &p) != nil {
 		t.Fatal(w.Body.String())
@@ -74,6 +56,9 @@ func TestDeviceAndAdmin(t *testing.T) {
 		t.Fatal("create link")
 	}
 	path := "/subscriptions/test?token=" + l.Token
+	if call("GET", "/subscriptions/test?token=invalid", "", true).Code != 401 {
+		t.Fatal("panel cookie bypassed an invalid share token")
+	}
 	if call("GET", "/providers/test?token="+l.Token, "", false).Code != 401 {
 		t.Fatal("cross-target access")
 	}

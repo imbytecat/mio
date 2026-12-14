@@ -2,20 +2,14 @@ package service
 
 import (
 	"context"
-	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"io"
 	"io/fs"
 	"net/http"
-	"strings"
-	"time"
-
-	"github.com/gorilla/securecookie"
 )
 
 const maxRequestBytes = 8 << 20
-const sessionLifetime = 12 * time.Hour
 
 type handler func(*http.Request) (any, error)
 
@@ -57,8 +51,12 @@ func statusCode(err error) int {
 	switch err {
 	case missing:
 		return http.StatusNotFound
-	case conflict:
+	case conflict, errSetupComplete:
 		return http.StatusConflict
+	case errSession, errPassword:
+		return http.StatusUnauthorized
+	case errThrottled:
+		return http.StatusTooManyRequests
 	case storageError:
 		return http.StatusInternalServerError
 	default:
@@ -66,53 +64,41 @@ func statusCode(err error) int {
 	}
 }
 
-func (s *Service) Handler(token string, web fs.FS) http.Handler {
-	mux := http.NewServeMux()
-	codec := securecookie.New([]byte(token), nil).SetSerializer(securecookie.JSONEncoder{}).MaxAge(int(sessionLifetime.Seconds()))
-	matches := func(value string) bool {
-		return token != "" && subtle.ConstantTimeCompare([]byte(value), []byte(token)) == 1
-	}
-	authorized := func(r *http.Request) bool {
-		if bearer, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); ok {
-			return matches(bearer)
-		}
-		cookie, err := r.Cookie("mio")
-		var admin bool
-		return err == nil && codec.Decode(cookie.Name, cookie.Value, &admin) == nil && admin
-	}
-	mux.HandleFunc("POST /api/session", func(w http.ResponseWriter, r *http.Request) {
-		var body struct{ AccessToken string }
-		if decode(r.Body, &body) != nil || !matches(body.AccessToken) {
-			fail(w, 401, "管理员令牌不正确")
-			return
-		}
-		value, err := codec.Encode("mio", true)
+func serveJSON(fn handler) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		data, err := fn(r)
 		if err != nil {
-			fail(w, 500, "无法创建登录会话")
+			fail(w, statusCode(err), err.Error())
 			return
 		}
-		secure := r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https"
-		http.SetCookie(w, &http.Cookie{Name: "mio", Value: value, Path: "/", HttpOnly: true, Secure: secure, SameSite: http.SameSiteStrictMode, Expires: time.Now().Add(sessionLifetime)})
-		respond(w, 200, true)
-	})
-	mux.HandleFunc("DELETE /api/session", func(w http.ResponseWriter, r *http.Request) {
-		http.SetCookie(w, &http.Cookie{Name: "mio", Path: "/", HttpOnly: true, MaxAge: -1})
-		respond(w, 200, true)
-	})
-	admin := func(path string, fn handler) {
-		mux.HandleFunc(path, func(w http.ResponseWriter, r *http.Request) {
-			if !authorized(r) {
-				fail(w, 401, "请重新登录")
-				return
-			}
-			data, err := fn(r)
-			if err != nil {
-				fail(w, statusCode(err), err.Error())
-				return
-			}
-			respond(w, 200, data)
-		})
+		respond(w, 200, data)
 	}
+}
+
+func (s *Service) Handler(web fs.FS) http.Handler {
+	mux := http.NewServeMux()
+	panel := http.NewServeMux()
+	mux.Handle("/api/", s.auth.withSessions(panel))
+	panel.HandleFunc("GET /api/session", serveJSON(s.auth.status))
+	panel.HandleFunc("POST /api/setup", serveJSON(s.auth.setup))
+	panel.HandleFunc("POST /api/session", serveJSON(s.auth.login))
+	panel.HandleFunc("DELETE /api/session", serveJSON(s.auth.logout))
+	admin := func(path string, fn handler) {
+		panel.HandleFunc(path, serveJSON(func(r *http.Request) (any, error) {
+			ok, err := s.auth.authorized(r.Context())
+			if err != nil {
+				return nil, err
+			}
+			if !ok {
+				return nil, errSession
+			}
+			ctx := context.WithValue(r.Context(), browserSessionKey{}, s.auth.sessions.GetString(r.Context(), "id"))
+			return fn(r.WithContext(ctx))
+		}))
+	}
+	admin("POST /api/password", s.auth.changePassword)
+	admin("GET /api/sessions", s.auth.listSessions)
+	admin("DELETE /api/sessions/{id}", s.auth.revokeSession)
 	admin("GET /api/state", func(*http.Request) (any, error) { return s.view(true) })
 	admin("GET /api/document", func(*http.Request) (any, error) { return s.configuration() })
 	admin("POST /api/resolve", withJSON(s.resolve))
@@ -136,7 +122,21 @@ func (s *Service) Handler(token string, web fs.FS) http.Handler {
 		return nil, missing
 	})
 	for _, kind := range []string{"subscriptions", "providers", "rules", "templates"} {
-		mux.HandleFunc("GET /"+kind+"/{name}", func(w http.ResponseWriter, r *http.Request) { s.download(w, r, kind, authorized(r)) })
+		fromPanel := s.auth.withSessions(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			admin, err := s.auth.authorized(r.Context())
+			if err != nil {
+				fail(w, 500, err.Error())
+				return
+			}
+			s.download(w, r, kind, admin)
+		}))
+		mux.HandleFunc("GET /"+kind+"/{name}", func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Query().Has("token") {
+				s.download(w, r, kind, false)
+				return
+			}
+			fromPanel.ServeHTTP(w, r)
+		})
 	}
 	files := http.FileServerFS(web)
 	mux.Handle("GET /{$}", files)
@@ -146,7 +146,12 @@ func (s *Service) Handler(token string, web fs.FS) http.Handler {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		w.Header().Set("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'")
-		r.Body = http.MaxBytesReader(w, r.Body, maxRequestBytes)
+		limit := int64(maxRequestBytes)
+		switch r.URL.Path {
+		case "/api/setup", "/api/session", "/api/password":
+			limit = 4 << 10
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, limit)
 		mux.ServeHTTP(w, r)
 	}))
 }

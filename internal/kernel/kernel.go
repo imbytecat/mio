@@ -113,7 +113,7 @@ func run(ctx context.Context, path string, input []byte, args ...string) ([]byte
 	// CLASH_CONFIG_STRING takes precedence even over an explicit -f flag.
 	for _, item := range os.Environ() {
 		key, _, _ := strings.Cut(item, "=")
-		if !strings.HasPrefix(key, "CLASH_") && key != "ACCESS_TOKEN" && key != "SAFE_PATHS" && key != "SKIP_SAFE_PATH_CHECK" {
+		if !strings.HasPrefix(key, "CLASH_") && !strings.HasSuffix(key, "_TOKEN") && key != "SAFE_PATHS" && key != "SKIP_SAFE_PATH_CHECK" {
 			cmd.Env = append(cmd.Env, item)
 		}
 	}
