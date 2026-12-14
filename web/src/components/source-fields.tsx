@@ -1,8 +1,9 @@
-import { Eye, EyeOff, FileUp } from 'lucide-react'
+import { Combobox } from '@base-ui/react/combobox'
+import { Eye, EyeOff, ChevronsUpDown, Check } from 'lucide-react'
 import { useState } from 'react'
 
-import { title, type Panel, type Source } from '../api.ts'
-import { useAction } from './ui.tsx'
+import { title, type Panel, type Source, type State } from '../api.ts'
+import { ManualNodes } from './manual-nodes.tsx'
 
 const words = (s: string) =>
   s
@@ -12,7 +13,7 @@ const words = (s: string) =>
 export const fresh = (panel: Panel): Source => ({
   name: '',
   role: panel.data.roles[0]?.name ?? '',
-  adapter: panel.data.adapters[0]?.name ?? '',
+  adapter: panel.data.adapters.find((a) => a.kind === 'url')?.name ?? '',
   params: {},
 })
 export const trialLabel = (source: Source) => (source.adapter === 'nodes' ? '解析节点' : '拉取节点')
@@ -54,15 +55,19 @@ export function SourceFields({
   panel,
   source: s,
   set,
-  compact = false,
 }: {
   panel: Panel
   source: Source
   set: (s: Source) => void
-  compact?: boolean
 }) {
-  const schema = panel.data.adapters.find((a) => a.name === s.adapter)
-  const action = useAction()
+  const { adapters } = panel.data
+  const schema = adapters.find((a) => a.name === s.adapter)
+  const accounts = adapters.filter((a) => a.kind === 'account')
+  const providers = adapters.filter((a) => a.kind !== 'account')
+  function select(a: State['adapters'][number]) {
+    if (a.name !== s.adapter)
+      set({ ...s, role: a.fixedRole || fresh(panel).role, adapter: a.name, params: {} })
+  }
   const advancedFields = (
     <>
       {!schema?.fixedRole && (
@@ -108,20 +113,70 @@ export function SourceFields({
   return (
     <>
       <div className="segmented" aria-label="来源类型">
-        {panel.data.adapters.map((a) => (
+        {providers.map((a) => (
           <button
             key={a.name}
             type="button"
-            aria-pressed={s.adapter === a.name}
-            onClick={() => {
-              if (s.adapter !== a.name)
-                set({ ...s, role: a.fixedRole || fresh(panel).role, adapter: a.name, params: {} })
-            }}
+            aria-pressed={schema?.kind === a.kind}
+            onClick={() => select(a)}
           >
             {a.title}
           </button>
         ))}
+        {accounts[0] && (
+          <button
+            type="button"
+            aria-pressed={schema?.kind === 'account'}
+            onClick={() => {
+              const first = accounts[0]
+              if (first && schema?.kind !== 'account') select(first)
+            }}
+          >
+            服务商账号
+          </button>
+        )}
       </div>
+      {schema?.kind === 'account' && (
+        <div className="field">
+          服务商
+          <Combobox.Root
+            items={accounts}
+            value={schema}
+            itemToStringLabel={(a) => a.title}
+            itemToStringValue={(a) => a.name}
+            onValueChange={(a) => {
+              if (a) select(a)
+            }}
+          >
+            <Combobox.Trigger className="btn vendor-trigger" aria-label="选择服务商">
+              <Combobox.Value />
+              <ChevronsUpDown size={15} />
+            </Combobox.Trigger>
+            <Combobox.Portal>
+              <Combobox.Positioner sideOffset={5} className="vendor-position">
+                <Combobox.Popup className="vendor-popup">
+                  <Combobox.Input
+                    aria-label="搜索服务商"
+                    placeholder="搜索服务商"
+                    autoComplete="off"
+                  />
+                  <Combobox.Empty className="vendor-empty">找不到服务商</Combobox.Empty>
+                  <Combobox.List className="vendor-list">
+                    {(a: State['adapters'][number]) => (
+                      <Combobox.Item className="vendor-option" key={a.name} value={a}>
+                        {a.title}
+                        <Combobox.ItemIndicator>
+                          <Check size={15} />
+                        </Combobox.ItemIndicator>
+                      </Combobox.Item>
+                    )}
+                  </Combobox.List>
+                </Combobox.Popup>
+              </Combobox.Positioner>
+            </Combobox.Portal>
+          </Combobox.Root>
+        </div>
+      )}
       {schema?.fields.map(({ key, label, input, initial }) => {
         const value = s.params[key] ?? initial
         const change = (v: Source['params'][string]) =>
@@ -174,39 +229,7 @@ export function SourceFields({
             </details>
           )
         }
-        if (input === 'code')
-          return (
-            <div className="stack" key={key}>
-              <div className="split">
-                <b>{label}</b>
-                <label className="btn file">
-                  <FileUp size={15} />
-                  导入文件
-                  <input
-                    type="file"
-                    accept=".yaml,.yml,.txt"
-                    onChange={(e) => {
-                      const file = e.target.files?.[0]
-                      if (file) void action.run(async () => change(await file.text()))
-                      e.target.value = ''
-                    }}
-                  />
-                </label>
-              </div>
-              <textarea
-                aria-label={label}
-                autoComplete="off"
-                spellCheck={false}
-                className="input-code"
-                rows={5}
-                required
-                placeholder="粘贴分享链接、Clash YAML 或 Base64"
-                value={text}
-                onChange={(e) => change(e.target.value)}
-              />
-              {action.failure}
-            </div>
-          )
+        if (input === 'code') return <ManualNodes key={key} value={text} onChange={change} />
         return (
           <label key={s.adapter + key} className="field">
             {label}
@@ -220,17 +243,15 @@ export function SourceFields({
           </label>
         )
       })}
-      {!compact && (
-        <label className="field">
-          来源名称
-          <input
-            placeholder="例如 日常线路"
-            value={s.title ?? s.name}
-            required
-            onChange={(e) => set({ ...s, title: e.target.value })}
-          />
-        </label>
-      )}
+      <label className="field">
+        来源名称
+        <input
+          placeholder="例如 日常线路"
+          value={s.title ?? s.name}
+          required
+          onChange={(e) => set({ ...s, title: e.target.value })}
+        />
+      </label>
       <details>
         <summary>筛选、后缀与角色</summary>
         <div className="stack inset">{advancedFields}</div>

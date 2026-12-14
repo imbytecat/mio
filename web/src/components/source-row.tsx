@@ -1,4 +1,4 @@
-import { RefreshCw, Server } from 'lucide-react'
+import { Link2, RefreshCw, Server } from 'lucide-react'
 import { useState } from 'react'
 
 import { api, title, type Panel, type Status, type Source, type Subscription } from '../api.ts'
@@ -9,6 +9,61 @@ import { SourceFields, trialLabel } from './source-fields.tsx'
 import { StatusBadge } from './source-status.tsx'
 import { Editor } from './subscription-editor.tsx'
 import { Dialog, Identity, Notice, timestamp, useAction } from './ui.tsx'
+
+export function UpstreamLink({
+  name,
+  label,
+  kind,
+}: {
+  name: string
+  label: string
+  kind: 'source' | 'rules'
+}) {
+  const [url, reveal] = useState('')
+  const action = useAction()
+  const caption = kind === 'source' ? '上游订阅地址' : '上游规则集地址'
+  return (
+    <>
+      <button
+        type="button"
+        className="upstream-link"
+        title={caption}
+        aria-label={caption + ' · ' + label}
+        disabled={action.busy}
+        onClick={() =>
+          void action.run(async () => {
+            reveal(
+              kind === 'source'
+                ? await api<string>(`source/${name}/url`)
+                : (await api<{ url: string }>(`rules/${name}`)).url,
+            )
+          })
+        }
+      >
+        <Link2 size={16} />
+      </button>
+      {(url || action.failure) && (
+        <Dialog
+          title={label + ' · ' + caption}
+          close={() => {
+            reveal('')
+            action.clear()
+          }}
+        >
+          <div className="stack">
+            {action.failure}
+            {url && (
+              <>
+                <Notice>地址可能含访问令牌，请勿转发。</Notice>
+                <CopyValue text={url} label="地址" />
+              </>
+            )}
+          </div>
+        </Dialog>
+      )}
+    </>
+  )
+}
 
 export function Refresh({
   panel,
@@ -57,7 +112,6 @@ export function SourceRow({
 }) {
   const { data } = panel
   const [draft, set] = useState<Source>()
-  const [url, reveal] = useState('')
   const [del, remove] = useState(false)
   const [sub, compose] = useState<Subscription>()
   const [attach, select] = useState(false)
@@ -65,7 +119,7 @@ export function SourceRow({
   const deps = data.subscriptions.filter((x) => x.sources.includes(s.name))
   const label = title(s)
   const local = s.adapter === 'nodes'
-  const type = data.adapters.find((a) => a.name === s.adapter)?.title
+  const adapter = data.adapters.find((a) => a.name === s.adapter)
   const role = data.roles.find((r) => r.name === s.role)
   const duplicate = data.sources.some((other) => other.name !== s.name && title(other) === label)
   const choices = data.subscriptions.filter((x) => !x.sources.includes(s.name))
@@ -76,9 +130,16 @@ export function SourceRow({
         <Identity
           icon={Server}
           tone="mint"
-          title={label}
+          title={
+            <>
+              {label}
+              {adapter?.kind === 'url' && (
+                <UpstreamLink label={label} name={s.name} kind="source" />
+              )}
+            </>
+          }
           detail={[
-            s.preset === 'justmysocks' ? 'JMS' : type,
+            s.preset === 'justmysocks' ? 'JMS' : adapter?.title,
             role && title(role),
             `${s.count} 个节点`,
             duplicate && s.name,
@@ -112,18 +173,6 @@ export function SourceRow({
       {s.failure && <Notice>{s.failure}</Notice>}
       <div className="actions">
         <NodeButton item={s} kind="providers" />
-        {!local && (
-          <button
-            type="button"
-            className="btn"
-            disabled={action.busy}
-            onClick={() =>
-              void action.run(async () => reveal(await api<string>(`source/${s.name}/url`)))
-            }
-          >
-            查看地址
-          </button>
-        )}
         <button type="button" className="btn" disabled={action.busy} onClick={edit}>
           编辑来源
         </button>
@@ -139,23 +188,6 @@ export function SourceRow({
         )}
       </div>
       {action.failure}
-      {url && (
-        <Dialog title={label + ' · 上游地址'} close={() => reveal('')}>
-          <div className="stack">
-            <Notice>地址可能包含访问令牌，请勿转发。</Notice>
-            <CopyValue text={url} label="地址" />
-            <button
-              className="primary"
-              onClick={() => {
-                reveal('')
-                edit()
-              }}
-            >
-              编辑来源
-            </button>
-          </div>
-        </Dialog>
-      )}
       {draft && (
         <Edit
           panel={panel}

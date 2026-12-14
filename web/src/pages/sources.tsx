@@ -12,17 +12,19 @@ export function Sources({ panel }: { panel: Panel }) {
   const [draft, set] = useState<Source>()
   const [query, search] = useState('')
   const [filter, choose] = useState('')
-  const items = sources.filter(
-    (s) =>
-      (filter === 'failed'
-        ? !!s.failure
-        : filter === 'unused'
-          ? !panel.data.subscriptions.some((sub) => sub.sources.includes(s.name))
-          : !filter || s.adapter === filter) &&
-      [s.name, title(s), s.preset ?? ''].some((value) =>
-        value.toLowerCase().includes(query.trim().toLowerCase()),
-      ),
-  )
+  const kinds = new Map(panel.data.adapters.map((a) => [a.name, a]))
+  const term = query.trim().toLowerCase()
+  const items = sources.filter((s) => {
+    const adapter = kinds.get(s.adapter)
+    if (filter === 'failed' && !s.failure) return false
+    if (filter === 'unused' && panel.data.subscriptions.some((sub) => sub.sources.includes(s.name)))
+      return false
+    if (filter && filter !== 'failed' && filter !== 'unused' && adapter?.kind !== filter)
+      return false
+    return [s.name, title(s), s.preset, adapter?.title, s.adapter].some((v) =>
+      v?.toLowerCase().includes(term),
+    )
+  })
   const add = (
     <button className="primary" onClick={() => set(fresh(panel))}>
       <Plus size={16} />
@@ -32,7 +34,7 @@ export function Sources({ panel }: { panel: Panel }) {
   return (
     <>
       <Header
-        title="节点来源"
+        title="代理"
         caption={`${sources.length} 个来源 · ${sources.reduce((n, s) => n + s.count, 0)} 个节点`}
       >
         {!!sources.length && add}
@@ -60,11 +62,9 @@ export function Sources({ panel }: { panel: Panel }) {
               <option value="">全部来源</option>
               <option value="failed">更新失败</option>
               <option value="unused">未加入订阅</option>
-              {panel.data.adapters.map((a) => (
-                <option key={a.name} value={a.name}>
-                  {a.title}
-                </option>
-              ))}
+              <option value="url">订阅链接</option>
+              <option value="nodes">自定义节点</option>
+              <option value="account">服务商账号</option>
             </select>
             {sources.some((s) => s.adapter !== 'nodes') && (
               <Refresh panel={panel} kind="providers" />
@@ -84,6 +84,7 @@ export function Sources({ panel }: { panel: Panel }) {
         <Edit
           panel={panel}
           heading="添加节点来源"
+          preserveNew
           close={() => set(undefined)}
           change={() => ({ source: draft })}
           label={trialLabel(draft)}

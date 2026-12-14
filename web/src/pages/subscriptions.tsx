@@ -1,5 +1,5 @@
 import { Tabs } from '@base-ui/react/tabs'
-import { ArrowUpRight, Download, Layers, Link2, Plus, Server, Settings2 } from 'lucide-react'
+import { FileSliders, Download, Layers, Share, Plus, Server, Settings2 } from 'lucide-react'
 import { useState } from 'react'
 import useSWR from 'swr'
 
@@ -7,49 +7,10 @@ import { api, title, type Panel, type Subscription, type NodeInspection } from '
 import { Devices } from '../components/devices.tsx'
 import { Edit } from '../components/edit.tsx'
 import { ConfigButton, NodeButton } from '../components/node-list.tsx'
-import { fresh, SourceFields, trialLabel } from '../components/source-fields.tsx'
 import { SourceRow } from '../components/source-row.tsx'
 import { Editor } from '../components/subscription-editor.tsx'
 import { Badge, Header, Notice } from '../components/ui.tsx'
 import { navigate } from '../navigation.tsx'
-
-function FirstSubscription({ panel, choose }: { panel: Panel; choose: () => void }) {
-  const [source, set] = useState(fresh(panel))
-  const [name, rename] = useState('我的订阅')
-  return (
-    <div className="start-card">
-      <div className="split wrap">
-        <h2>创建第一份订阅</h2>
-        <button className="text" onClick={choose}>
-          {panel.data.sources.length ? '选择已有来源' : '自选策略'}
-          <ArrowUpRight size={15} />
-        </button>
-      </div>
-      <Edit
-        inline
-        panel={panel}
-        heading="创建订阅"
-        close={() => set(fresh(panel))}
-        label={trialLabel(source)}
-        change={() => {
-          const policy = panel.data.policies[0]
-          if (!policy || !name.trim()) throw new Error('请填写订阅名称并选择策略')
-          return {
-            source: { ...source, title: name.trim() },
-            subscription: { name: '', title: name.trim(), policy: policy.name, sources: [] },
-            device: '我的设备',
-          }
-        }}
-      >
-        <SourceFields source={source} set={set} panel={panel} compact />
-        <label className="field">
-          订阅名称
-          <input required value={name} onChange={(e) => rename(e.target.value)} />
-        </label>
-      </Edit>
-    </div>
-  )
-}
 
 function Groups({ sub }: { sub: Subscription }) {
   const {
@@ -95,7 +56,13 @@ export function Subscriptions({
   const [edit, set] = useState<Subscription>()
   const [remove, del] = useState<Subscription>()
   const sub = data.subscriptions.find((s) => s.name === selected) ?? data.subscriptions[0]
-  const create = () => set({ name: '', policy: data.policies[0]?.name ?? '', sources: [] })
+  const create = () =>
+    set({
+      name: '',
+      title: '我的配置',
+      policy: data.policies[0]?.name ?? '',
+      sources: data.sources.map((s) => s.name),
+    })
   const sources = sub?.sources.flatMap((n) => data.sources.filter((s) => s.name === n)) ?? []
   const count = sources.reduce((n, s) => n + s.count, 0)
   const problem = sources.filter((s) => s.failure || !s.count).length
@@ -103,7 +70,7 @@ export function Subscriptions({
   const policy = data.policies.find((p) => p.name === sub?.policy)
   return (
     <>
-      <Header title="订阅">
+      <Header title="配置订阅">
         {sub && (
           <div className="actions">
             <button className="btn" onClick={() => navigate('sources')}>
@@ -112,13 +79,29 @@ export function Subscriptions({
             </button>
             <button className="primary" onClick={create}>
               <Plus size={16} />
-              创建订阅
+              生成配置
             </button>
           </div>
         )}
       </Header>
       {!sub ? (
-        <FirstSubscription panel={panel} choose={create} />
+        <div className="empty-action">
+          <FileSliders size={30} />
+          <h2>还没有配置</h2>
+          <p>
+            {data.sources.length} 个来源 · {data.groups.length} 个代理组 · {data.sections.length}{' '}
+            个分流组
+          </p>
+          {data.sources.length ? (
+            <button className="primary" onClick={create}>
+              生成配置
+            </button>
+          ) : (
+            <button className="primary" onClick={() => navigate('sources')}>
+              先添加代理
+            </button>
+          )}
+        </div>
       ) : (
         <>
           <div className="subscription-head">
@@ -160,7 +143,7 @@ export function Subscriptions({
             <div className="actions">
               <button className="primary" onClick={() => set(sub)}>
                 <Settings2 size={15} />
-                编辑订阅
+                编辑配置
               </button>
               <NodeButton item={sub} kind="subscriptions" />
               <ConfigButton sub={sub} />
@@ -184,7 +167,7 @@ export function Subscriptions({
                 代理组
               </Tabs.Tab>
               <Tabs.Tab value="share">
-                <Link2 size={15} />
+                <Share size={16} />
                 分享链接 <span>{links.length}</span>
               </Tabs.Tab>
             </Tabs.List>

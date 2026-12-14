@@ -39,7 +39,24 @@ export type NodeInspection = {
   }[]
   groups: { name: string; type: string; proxies: string[] }[]
 }
-export type Subscription = { name: string; title?: string; policy: string; sources: string[] }
+export type Subscription = {
+  name: string
+  title?: string
+  policy: string
+  sources: string[]
+  groups?: string[]
+  sections?: string[]
+}
+export type ProxyGroup = {
+  name: string
+  type: 'select' | 'url-test'
+  pool: string
+  sources?: string[]
+  prepend: string[] | null
+  append: string[] | null
+  note: string
+  tolerance: number | null
+}
 export type Device = {
   kind: 'subscriptions' | 'providers' | 'rules' | 'templates'
   token?: string
@@ -72,19 +89,25 @@ export type Route = { set?: string; rule?: string; target: string }
 export type RouteEdit = {
   section: string
   index: number
-  action: 'insert' | 'replace' | 'delete'
+  action: 'insert' | 'replace' | 'move' | 'delete'
   set?: string
   rule?: string
   target?: string
   destination?: string
   position?: number
+  newSection?: string
 }
-export type RuleSet = Named & { rules: string; format: string }
-export type RuleDetails = RuleSet & { url: string; snapshot: string; count: number }
+export type RuleSet = Named & {
+  rules: string
+  format: string
+  origin: 'preset' | 'custom' | 'modified'
+}
+export type RuleDetails = Omit<RuleSet, 'origin'> & { url: string; snapshot: string; count: number }
 export type State = {
   adapters: {
     name: string
     title: string
+    kind: 'url' | 'nodes' | 'account'
     fixedRole: string
     fields: {
       key: string
@@ -105,7 +128,18 @@ export type State = {
   rules: Status[]
   subscriptions: Subscription[]
   roles: Named[]
-  policies: Named[]
+  policies: (Named & {
+    groups?: Record<string, { prepend: string[] | null; append: string[] | null }>
+  })[]
+  pools: {
+    name: string
+    note: string
+    country: string
+    roles: string[] | null
+    except: string[] | null
+    keywords: string[] | null
+  }[]
+  groups: ProxyGroup[]
   targets: string[]
   overrides: Override[]
   drift: Effect[]
@@ -114,6 +148,13 @@ export type State = {
   refresh: { nodes: number; rules: number; localRulesOnly: boolean }
 }
 export type Change = {
+  proxyGroup?: { action: 'create' | 'update' | 'delete'; name?: string; group?: ProxyGroup }
+  section?: {
+    action: 'insert' | 'rename' | 'move' | 'delete'
+    name?: string
+    title?: string
+    destination?: string
+  }
   route?: RouteEdit
   ruleSet?: {
     name: string
@@ -161,6 +202,8 @@ export type Panel = {
   openSubscription: (name: string) => void
   saved: (change: Change, version: number, preview: Preview) => Promise<void>
 }
+export class VersionConflict extends Error {}
+
 export async function api<T>(
   path: string,
   body?: unknown,
@@ -175,6 +218,7 @@ export async function api<T>(
   if (res.status === 401 && path !== 'session') window.dispatchEvent(new Event('logout'))
   if (!res.ok) {
     const err = (await res.json().catch(() => null)) as { error?: string } | null
+    if (res.status === 409) throw new VersionConflict(err?.error ?? '版本已变化，请重新打开编辑')
     throw new Error(err?.error ?? '暂时连不上服务，请稍后再试')
   }
   return res.json() as Promise<T>

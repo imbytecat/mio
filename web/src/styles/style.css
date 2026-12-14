@@ -258,7 +258,7 @@ label.field,
 .field small {
   font-weight: 400;
 }
-input:not([type='checkbox']),
+input:not([type='checkbox'], [type='radio']),
 select,
 textarea {
   font-size: 14px;
@@ -290,7 +290,8 @@ textarea:focus {
   outline: none;
   box-shadow: 0 0 0 3px var(--tint);
 }
-input[type='checkbox'] {
+input[type='checkbox'],
+input[type='radio'] {
   margin: 0;
   accent-color: var(--accent);
   width: 16px;
@@ -780,12 +781,9 @@ button.row:hover,
 .modal form > .actions.end {
   padding-top: 16px;
   border-top: 1px solid var(--line);
-  position: sticky;
-  bottom: -24px;
-  margin: 0 -4px -24px;
-  padding-bottom: 22px;
-  background: var(--raised);
-  z-index: 1;
+}
+.modal {
+  scroll-padding-top: 80px;
 }
 .modal form > .actions.end button {
   min-width: 76px;
@@ -856,7 +854,7 @@ button.row:hover,
     left: 0;
     right: 0;
     display: grid;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-template-columns: repeat(6, minmax(0, 1fr));
     gap: 0;
     border-top: 1px solid var(--line);
     background: var(--raised);
@@ -933,14 +931,9 @@ button.row:hover,
     border-radius: 17px 17px 0 0;
     padding: 0 17px calc(19px + env(safe-area-inset-bottom));
   }
-  .modal form > .actions.end {
-    bottom: calc(-19px - env(safe-area-inset-bottom));
-    padding-bottom: calc(16px + env(safe-area-inset-bottom));
-    margin-bottom: calc(-19px - env(safe-area-inset-bottom));
-  }
-  .modal input:not([type='checkbox']),
+  .modal input:not([type='checkbox'], [type='radio']),
   .modal select,
-  .login input:not([type='checkbox']),
+  .login input:not([type='checkbox'], [type='radio']),
   .start-card input:not([type='checkbox']) {
     font-size: 16px;
   }

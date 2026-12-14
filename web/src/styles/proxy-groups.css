@@ -1,0 +1,38 @@
+.resource.proxy-group {
+  display: grid;
+  grid-template-columns: minmax(165px, 1fr) minmax(0, 2fr) auto;
+  align-items: start;
+  gap: 10px 18px;
+}
+.resource.proxy-group > .actions {
+  padding-left: 0;
+}
+.proxy-summary {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  font-size: 13px;
+}
+.proxy-summary details {
+  min-width: 0;
+}
+.proxy-summary summary {
+  font-size: 12px;
+  color: var(--accent);
+}
+.proxy-tolerance {
+  width: 105px;
+}
+.proxy-members .row {
+  gap: 6px;
+  padding: 6px 10px;
+}
+@media (max-width: 850px) {
+  .resource.proxy-group {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px;
+  }
+  .proxy-summary {
+    grid-area: 2 / 1 / 3 / -1;
+  }
+}

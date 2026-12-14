@@ -5,6 +5,58 @@ import { title, type Panel, type Subscription } from '../api.ts'
 import { Edit } from './edit.tsx'
 import { fresh, SourceFields, trialLabel } from './source-fields.tsx'
 
+function Selection({
+  label,
+  items,
+  selected,
+  update,
+}: {
+  label: string
+  items: { name: string; title?: string }[]
+  selected: string[] | undefined
+  update: (s: string[] | undefined) => void
+}) {
+  return (
+    <details className="selection">
+      <summary>
+        {label}
+        <span className="chip">
+          {selected === undefined ? '全部' : selected.length} / {items.length}
+        </span>
+      </summary>
+      <div className="stack inset">
+        <label className="flex">
+          <input
+            type="checkbox"
+            checked={selected === undefined}
+            onChange={(e) => update(e.target.checked ? undefined : [])}
+          />
+          全部，含今后新增
+        </label>
+        <div className="select-grid">
+          {items.map((item) => (
+            <label className="flex" key={item.name}>
+              <input
+                type="checkbox"
+                checked={selected === undefined || selected.includes(item.name)}
+                onChange={(e) => {
+                  const previous = selected ?? items.map((x) => x.name)
+                  update(
+                    e.target.checked
+                      ? [...previous, item.name]
+                      : previous.filter((n) => n !== item.name),
+                  )
+                }}
+              />
+              {title(item)}
+            </label>
+          ))}
+        </div>
+      </div>
+    </details>
+  )
+}
+
 export function Editor({
   panel,
   sub,
@@ -19,49 +71,59 @@ export function Editor({
   const [draft, set] = useState(sub)
   const [create, toggle] = useState(!data.sources.length)
   const [source, setSource] = useState(fresh(panel))
-  const [device, rename] = useState('我的手机')
+  const [device, rename] = useState('我的设备')
+  const [makeLink, link] = useState(!editing)
   const ordered = [
     ...draft.sources,
-    ...data.sources.map((s) => s.name).filter((x) => !draft.sources.includes(x)),
+    ...data.sources.map((s) => s.name).filter((n) => !draft.sources.includes(n)),
   ]
-  const [makeLink, link] = useState(!editing)
+  function select(key: 'sections' | 'groups', values: string[] | undefined) {
+    const next = { ...draft }
+    if (values) next[key] = values
+    else delete next[key]
+    set(next)
+  }
   return (
     <Edit
-      heading={editing ? '修改订阅' : '创建订阅'}
       panel={panel}
       close={close}
-      label={create ? trialLabel(source) : '预览订阅节点'}
+      heading={editing ? '编辑配置' : '生成配置'}
+      label={create ? trialLabel(source) : '预览生成结果'}
       wide
-      change={() => ({
-        subscription: draft,
-        ...(create ? { source } : {}),
-        ...(makeLink ? { device } : {}),
-      })}
+      change={() => {
+        if (!draft.title?.trim() && !draft.name) throw new Error('请输入配置名称')
+        if (!draft.sources.length && !create) throw new Error('请选择节点来源')
+        return {
+          subscription: draft,
+          ...(create ? { source } : {}),
+          ...(makeLink ? { device } : {}),
+        }
+      }}
     >
-      <label className="field">
-        订阅名称
-        <input
-          data-focus
-          required
-          placeholder="例如 日常使用"
-          value={draft.title ?? draft.name}
-          onChange={(e) => set({ ...draft, title: e.target.value })}
-        />
-      </label>
-      <label className="field">
-        分流策略
-        <select value={draft.policy} onChange={(e) => set({ ...draft, policy: e.target.value })}>
-          {data.policies.map((p) => (
-            <option key={p.name} value={p.name}>
-              {title(p)}
-            </option>
-          ))}
-        </select>
-        <small>{data.policies.find((p) => p.name === draft.policy)?.note}</small>
-      </label>
-      <div className="choices">
-        <b>节点来源</b>
-        {!!ordered.length && <small>按勾选顺序合并</small>}
+      <div className="columns">
+        <label className="field">
+          配置名称
+          <input
+            data-focus
+            required
+            placeholder="例如 我的手机"
+            value={draft.title ?? draft.name}
+            onChange={(e) => set({ ...draft, title: e.target.value })}
+          />
+        </label>
+        <label className="field">
+          代理组策略
+          <select value={draft.policy} onChange={(e) => set({ ...draft, policy: e.target.value })}>
+            {data.policies.map((p) => (
+              <option key={p.name} value={p.name}>
+                {title(p)}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      <div className="choices source-picker">
+        <b>节点来源 · {draft.sources.length + (create ? 1 : 0)}</b>
         {ordered.map((name, index) => {
           const item = data.sources.find((s) => s.name === name)
           const chosen = draft.sources.includes(name)
@@ -83,7 +145,12 @@ export function Editor({
                 <span>
                   {item ? title(item) : name}
                   <small className="block">
-                    {name} · {item?.count ?? 0} 个节点
+                    {item?.count ?? 0} 个节点
+                    {item &&
+                      data.sources.some(
+                        (other) => other !== item && title(other) === title(item),
+                      ) &&
+                      ` · ${item.name}`}
                   </small>
                 </span>
               </label>
@@ -112,15 +179,28 @@ export function Editor({
         )}
       </div>
       {create && <SourceFields panel={panel} source={source} set={setSource} />}
+      <Selection
+        label="分流分组"
+        items={data.sections}
+        selected={draft.sections}
+        update={(v) => select('sections', v)}
+      />
+      <Selection
+        label="代理组"
+        items={data.groups}
+        selected={draft.groups}
+        update={(v) => select('groups', v)}
+      />
+      {draft.groups !== undefined && <small>规则、嵌套组和前置代理依赖的组会自动加入。</small>}
       {!editing && (
         <label className="flex">
           <input type="checkbox" checked={makeLink} onChange={(e) => link(e.target.checked)} />
-          同时生成设备链接
+          生成订阅链接
         </label>
       )}
       {makeLink && (
         <label className="field">
-          设备备注
+          链接备注
           <input required value={device} onChange={(e) => rename(e.target.value)} />
         </label>
       )}

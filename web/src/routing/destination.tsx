@@ -5,7 +5,15 @@ import { api, type Hit, type Panel, type Preview, type Override } from '../api.t
 import { Summary } from '../components/edit.tsx'
 import { Notice, reason, useAction } from '../components/ui.tsx'
 
-export function Destination({ panel, host }: { panel: Panel; host: string }) {
+export function Destination({
+  panel,
+  host,
+  subscription,
+}: {
+  panel: Panel
+  host: string
+  subscription: string
+}) {
   const { data } = panel
   const [hit, setHit] = useState<Hit>()
   const [scope, setScope] = useState(false)
@@ -18,7 +26,7 @@ export function Destination({ panel, host }: { panel: Panel; host: string }) {
   const own = data.overrides.find((o) => o.host === host)
   useEffect(() => {
     let stale = false
-    void api<Hit>('resolve', { host })
+    void api<Hit>('resolve', { host, subscription })
       .then((r) => {
         if (!stale) {
           setHit(r)
@@ -31,7 +39,7 @@ export function Destination({ panel, host }: { panel: Panel; host: string }) {
     return () => {
       stale = true
     }
-  }, [host, own?.includeSubdomains])
+  }, [host, own?.includeSubdomains, subscription])
   useEffect(() => {
     setPreview(undefined)
     if (target === undefined) return

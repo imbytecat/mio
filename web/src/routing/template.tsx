@@ -4,13 +4,13 @@ import { useState } from 'react'
 import type { Panel } from '../api.ts'
 import { ShareButton } from '../components/devices.tsx'
 import { Edit } from '../components/edit.tsx'
-import { Notice, Section, useAction } from '../components/ui.tsx'
+import { Notice, useAction } from '../components/ui.tsx'
 
 export function Template({ panel }: { panel: Panel }) {
   const [text, setText] = useState<string>()
   const action = useAction()
   return (
-    <Section title="分流模板">
+    <>
       <div className="connection stack">
         <p>分享分流和代理组，不含节点与上游地址。</p>
         <div className="actions">
@@ -59,6 +59,6 @@ export function Template({ panel }: { panel: Panel }) {
           </label>
         </Edit>
       )}
-    </Section>
+    </>
   )
 }

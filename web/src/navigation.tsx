@@ -1,13 +1,14 @@
-import { History, Layers, Route, Search, Server, Settings } from 'lucide-react'
+import { FileSliders, History, Layers, Route, Search, Server, Settings } from 'lucide-react'
 import { useEffect } from 'react'
 import { navigate as navigateHash, useHashLocation } from 'wouter/use-hash-location'
 
 import { Brand } from './components/ui.tsx'
 
 const routes = [
-  { id: 'subscriptions', label: '订阅', icon: Layers },
-  { id: 'sources', label: '节点来源', icon: Server },
-  { id: 'routing', label: '分流', icon: Route },
+  { id: 'sources', label: '代理', icon: Server },
+  { id: 'groups', label: '代理组', icon: Layers },
+  { id: 'routing', label: '分流规则', icon: Route },
+  { id: 'subscriptions', label: '配置订阅', icon: FileSliders },
   { id: 'history', label: '历史', icon: History },
   { id: 'settings', label: '设置', icon: Settings },
 ] as const
@@ -20,10 +21,10 @@ export function usePage() {
   const [path] = useHashLocation()
   const current = routes.find((item) => path === '/' + item.id)
   useEffect(() => {
-    document.title = 'Mio · ' + (current?.label ?? '订阅')
+    document.title = 'Mio · ' + (current?.label ?? '代理')
     window.scrollTo(0, 0)
   }, [current])
-  return current?.id ?? 'subscriptions'
+  return current?.id ?? 'sources'
 }
 
 export function Rail({

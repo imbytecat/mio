@@ -1,4 +1,3 @@
-import { Tabs } from '@base-ui/react/tabs'
 import { BookmarkPlus, ChevronRight, Clock, Globe, Plus, Search, X } from 'lucide-react'
 import { useState } from 'react'
 
@@ -6,6 +5,7 @@ import { api, type Panel, type RouteEdit, type RuleDetails, type Override } from
 import { Edit } from '../components/edit.tsx'
 import {
   Badge,
+  Dialog,
   Header,
   Identity,
   Notice,
@@ -17,7 +17,6 @@ import { Destination } from '../routing/destination.tsx'
 import { normalizeHost, readHosts } from '../routing/inbox-hosts.ts'
 import { Routes, RuleEditor, targets, defaultSection } from '../routing/routes.tsx'
 import { RuleSetEditor } from '../routing/rule-set-editor.tsx'
-import { RuleSets } from '../routing/sets.tsx'
 import { Template } from '../routing/template.tsx'
 
 export function Routing({
@@ -32,7 +31,8 @@ export function Routing({
   const { data } = panel
   const [route, edit] = useState<RouteEdit>()
   const [set, pick] = useState<RuleDetails | 'new'>()
-  const [remove, del] = useState('')
+  const [remove, del] = useState<{ name: string; route?: RouteEdit }>()
+  const [tool, show] = useState<'query' | 'template'>()
   const action = useAction()
   const editSet = (name: string) =>
     void action.run(async () => pick(await api<RuleDetails>('rules/' + name)))
@@ -41,8 +41,15 @@ export function Routing({
   if (quick) return <Query panel={panel} initial={initial} />
   return (
     <>
-      <Header title="分流">
+      <Header title="分流规则">
         <div className="actions">
+          <button className="btn" onClick={() => show('query')}>
+            <Search size={15} />
+            查域名
+          </button>
+          <button className="btn" onClick={() => show('template')}>
+            分流模板
+          </button>
           <button className="btn" onClick={() => pick('new')}>
             <Plus size={15} />
             添加规则集
@@ -54,34 +61,26 @@ export function Routing({
         </div>
       </Header>
       {action.failure}
-      <Tabs.Root defaultValue={initial ? 'query' : 'routes'}>
-        <Tabs.List className="tabs" aria-label="分流管理">
-          <Tabs.Tab value="routes">分流顺序</Tabs.Tab>
-          <Tabs.Tab value="sets">
-            规则集 <span>{data.sets.length}</span>
-          </Tabs.Tab>
-          <Tabs.Tab value="personal">
-            个人规则 <span>{data.overrides.length}</span>
-          </Tabs.Tab>
-          <Tabs.Tab value="query">查询域名</Tabs.Tab>
-          <Tabs.Tab value="templates">分流模板</Tabs.Tab>
-        </Tabs.List>
-        <Tabs.Panel value="routes">
-          <Routes panel={panel} open={edit} editSet={editSet} />
-        </Tabs.Panel>
-        <Tabs.Panel value="sets">
-          <RuleSets panel={panel} edit={editSet} apply={insert} remove={del} />
-        </Tabs.Panel>
-        <Tabs.Panel value="personal">
-          <Personal panel={panel} />
-        </Tabs.Panel>
-        <Tabs.Panel value="query">
-          <Query panel={panel} initial={initial} />
-        </Tabs.Panel>
-        <Tabs.Panel value="templates">
-          <Template panel={panel} />
-        </Tabs.Panel>
-      </Tabs.Root>
+      <Routes
+        panel={panel}
+        open={edit}
+        editSet={editSet}
+        removeSet={del}
+        personal={(q) => <Personal query={q} panel={panel} />}
+      />
+      {tool && (
+        <Dialog
+          title={tool === 'query' ? '查询分流' : '分流模板'}
+          close={() => show(undefined)}
+          wide
+        >
+          {tool === 'query' ? (
+            <Query panel={panel} initial={initial} />
+          ) : (
+            <Template panel={panel} />
+          )}
+        </Dialog>
+      )}
       {route && <RuleEditor panel={panel} initial={route} close={() => edit(undefined)} />}
       {set && (
         <RuleSetEditor
@@ -90,23 +89,34 @@ export function Routing({
           close={() => pick(undefined)}
         />
       )}
-      {remove && <RuleSetEditor panel={panel} remove={remove} close={() => del('')} />}
+      {remove && (
+        <RuleSetEditor
+          panel={panel}
+          remove={remove.name}
+          reference={remove.route}
+          close={() => del(undefined)}
+        />
+      )}
     </>
   )
 }
 
-function Personal({ panel }: { panel: Panel }) {
+function Personal({ panel, query }: { panel: Panel; query: string }) {
   const { data } = panel
   const [draft, set] = useState<Override>()
   const [removing, del] = useState<Override>()
   const [previous, lock] = useState(false)
+  const rows = data.overrides.filter(
+    (o) => !query || [o.host, o.target].some((value) => value.toLowerCase().includes(query)),
+  )
+  if (query && !rows.length) return null
   return (
-    <Section
-      title="个人规则"
-      count={data.overrides.length}
-      actions={
+    <div className="personal-band">
+      <div className="order-break">
+        <b>个人规则</b>
+        <small>{rows.length}</small>
         <button
-          className="btn"
+          className="text push"
           onClick={() => {
             lock(false)
             set({ host: '', target: 'DIRECT', expiresAt: 0, includeSubdomains: false })
@@ -114,15 +124,17 @@ function Personal({ panel }: { panel: Panel }) {
         >
           添加个人规则
         </button>
-      }
-    >
-      <div className="table">
-        {!data.overrides.length && <div className="blank">暂无个人规则</div>}
-        {data.overrides.map((o) => (
+      </div>
+      <div>
+        {rows.map((o) => (
           <div className="row wrap" key={o.host}>
             <Identity
               icon={o.expiresAt ? Clock : Globe}
-              title={o.host}
+              title={
+                <>
+                  {o.host} <small className="origin">个人</small>
+                </>
+              }
               detail={
                 (o.includeSubdomains ? '含子域名' : '仅此域名') +
                 (o.expiresAt ? ' · ' + timestamp(o.expiresAt) + ' 到期' : '')
@@ -215,12 +227,13 @@ function Personal({ panel }: { panel: Panel }) {
           </p>
         </Edit>
       )}
-    </Section>
+    </div>
   )
 }
 
 function Query({ panel, initial }: { panel: Panel; initial: string }) {
   const [input, set] = useState(initial)
+  const [subscription, select] = useState('')
   const [host, inspect] = useState(initial)
   const [error, report] = useState('')
   const [inbox, save] = useState(() => {
@@ -255,6 +268,19 @@ function Query({ panel, initial }: { panel: Panel; initial: string }) {
   const { data } = panel
   return (
     <>
+      {!!data.subscriptions.length && (
+        <label className="field query-scope">
+          推演范围
+          <select value={subscription} onChange={(e) => select(e.target.value)}>
+            <option value="">全部规则</option>
+            {data.subscriptions.map((s) => (
+              <option key={s.name} value={s.name}>
+                {s.title || s.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       <form
         className="query"
         onSubmit={(e) => {
@@ -288,7 +314,14 @@ function Query({ panel, initial }: { panel: Panel; initial: string }) {
         </div>
         {error && <Notice>{error}</Notice>}
       </form>
-      {host && <Destination key={host + ':' + data.version} host={host} panel={panel} />}
+      {host && (
+        <Destination
+          key={host + ':' + data.version + ':' + subscription}
+          host={host}
+          subscription={subscription}
+          panel={panel}
+        />
+      )}
       {inbox.length > 0 && (
         <Section title="待处理" count={inbox.length}>
           <div className="table">
@@ -312,30 +345,26 @@ function Query({ panel, initial }: { panel: Panel; initial: string }) {
 
       {data.drift.length > 0 && (
         <Section title="与预期不同的域名" count={data.drift.length}>
-          {data.drift.length ? (
-            <div className="table">
-              {data.drift.map((e) => (
-                <button
-                  className="row"
-                  key={e.host}
-                  onClick={() => {
-                    query(e.host)
-                    window.scrollTo(0, 0)
-                  }}
-                >
-                  <Identity
-                    icon={Globe}
-                    tone="sand"
-                    title={e.host}
-                    detail={'预期 ' + (e.before || '兜底') + ' · 当前 ' + (e.after || '兜底')}
-                  />
-                  <ChevronRight size={16} />
-                </button>
-              ))}
-            </div>
-          ) : (
-            <p>已检查的域名没有变化。远程规则未齐时跳过依赖上游的检查。</p>
-          )}
+          <div className="table">
+            {data.drift.map((e) => (
+              <button
+                className="row"
+                key={e.host}
+                onClick={() => {
+                  query(e.host)
+                  window.scrollTo(0, 0)
+                }}
+              >
+                <Identity
+                  icon={Globe}
+                  tone="sand"
+                  title={e.host}
+                  detail={'预期 ' + (e.before || '兜底') + ' · 当前 ' + (e.after || '兜底')}
+                />
+                <ChevronRight size={16} />
+              </button>
+            ))}
+          </div>
         </Section>
       )}
     </>

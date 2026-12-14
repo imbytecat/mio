@@ -65,7 +65,7 @@ export function Identity({
   tone = '',
 }: {
   icon: LucideIcon
-  title: string
+  title: ReactNode
   detail?: ReactNode
   tone?: 'mint' | 'blue' | 'sand' | ''
 }) {

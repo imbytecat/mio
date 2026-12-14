@@ -11,6 +11,7 @@ import { SessionGate } from './components/login.tsx'
 import { Brand, Dialog, Notice, reason, useAction } from './components/ui.tsx'
 import { Rail, navigate, usePage } from './navigation.tsx'
 import { Versions } from './pages/history.tsx'
+import { ProxyGroups } from './pages/proxy-groups.tsx'
 import { Routing } from './pages/routing.tsx'
 import { Settings } from './pages/settings.tsx'
 import { Sources } from './pages/sources.tsx'
@@ -25,7 +26,12 @@ function App() {
   const [quick, search] = useState(false)
   const [device, setDevice] = useState<Device>()
   const [selected, choose] = useState('')
-  const [receipt, confirm] = useState<{ version: number; previous: number; host: string }>()
+  const [receipt, confirm] = useState<{
+    version: number
+    previous: number
+    host: string
+    moved: boolean
+  }>()
   const page = usePage()
   const action = useAction()
   const polling = data !== undefined && page === 'subscriptions'
@@ -83,7 +89,12 @@ function App() {
         navigate('subscriptions')
       }
       if (preview.linkId) setDevice(await api<Device>('links/' + preview.linkId))
-      confirm({ version, previous: data.version, host: change.override?.host ?? '' })
+      confirm({
+        version,
+        previous: data.version,
+        host: change.override?.host ?? '',
+        moved: change.route?.action === 'move' || change.section?.action === 'move',
+      })
       if (change.override) {
         search(false)
         navigate('routing')
@@ -97,9 +108,9 @@ function App() {
       <main>
         {error && <Notice>{error}</Notice>}
         {receipt && receipt.version === data.version && (
-          <div className="delivery" role="status">
+          <div className={receipt.moved ? 'delivery floating' : 'delivery'} role="status">
             <div className="split">
-              <b>已保存 · 版本 {receipt.version}</b>
+              <b>{receipt.moved ? '顺序已保存' : `已保存 · 版本 ${receipt.version}`}</b>
               <button
                 className="text"
                 disabled={action.busy}
@@ -117,6 +128,9 @@ function App() {
               >
                 撤销
               </button>
+              <button className="icon" aria-label="关闭保存提示" onClick={() => confirm(undefined)}>
+                ×
+              </button>
             </div>
             {action.failure}
           </div>
@@ -125,6 +139,7 @@ function App() {
           <Subscriptions panel={panel} selected={selected} choose={choose} />
         )}
         {page === 'sources' && <Sources panel={panel} />}
+        {page === 'groups' && <ProxyGroups panel={panel} />}
         {page === 'routing' && <Routing initial={receipt?.host ?? ''} panel={panel} />}
         {page === 'history' && <Versions panel={panel} />}
         {page === 'settings' && <Settings panel={panel} />}

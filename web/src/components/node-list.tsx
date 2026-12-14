@@ -96,6 +96,9 @@ export function NodeList({ data }: { data: NodeInspection }) {
                 type="search"
                 placeholder="搜索名称、服务器、端口"
                 aria-label="搜索节点"
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') event.preventDefault()
+                }}
                 value={query}
                 onChange={(e) => {
                   search(e.target.value)
@@ -232,16 +235,29 @@ export function NodeButton({
   )
 }
 
-export function ConfigButton({ sub }: { sub: Subscription }) {
+export function ConfigButton({
+  sub,
+  draftKey,
+}: {
+  sub: Pick<Subscription, 'name' | 'title'>
+  draftKey?: string
+}) {
   const action = useAction()
   const [config, set] = useState<string>()
   return (
     <>
       <button
         className="btn"
+        type="button"
         disabled={action.busy}
         onClick={() =>
-          void action.run(async () => set(await api<string>(`subscription/${sub.name}/config`)))
+          void action.run(async () =>
+            set(
+              draftKey
+                ? await api<string>('preview/config', { key: draftKey, name: sub.name })
+                : await api<string>(`subscription/${sub.name}/config`),
+            ),
+          )
         }
       >
         <FileText size={16} />

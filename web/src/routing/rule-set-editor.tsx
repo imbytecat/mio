@@ -1,6 +1,6 @@
 import { useState } from 'react'
 
-import { type Panel, type RuleDetails, title } from '../api.ts'
+import { type Panel, type RuleDetails, type RouteEdit, title } from '../api.ts'
 import { Edit } from '../components/edit.tsx'
 import { Notice } from '../components/ui.tsx'
 import { defaultSection, sections, targets } from './routes.tsx'
@@ -20,11 +20,13 @@ export function RuleSetEditor({
   panel,
   current,
   remove,
+  reference,
   close,
 }: {
   panel: Panel
   current?: RuleDetails
   remove?: string
+  reference?: RouteEdit | undefined
   close: () => void
 }) {
   const { data } = panel
@@ -35,6 +37,7 @@ export function RuleSetEditor({
   const [remote, toggle] = useState(!!current?.format)
   const [format, select] = useState(current?.format || 'clash-classical')
   const [link, attach] = useState(true)
+  const [entire, all] = useState(!reference)
   const [section, layer] = useState(defaultSection(data))
   const [target, choose] = useState('DIRECT')
   const refs = data.sections.flatMap((s) =>
@@ -47,18 +50,33 @@ export function RuleSetEditor({
     const links = data.links.filter((l) => l.kind === 'rules' && l.name === remove)
     return (
       <Edit
-        heading="删除规则集"
+        heading={`删除 · ${set ? title(set) : remove}`}
         panel={panel}
         close={close}
-        change={() => ({ removeRuleSet: remove })}
+        change={() =>
+          reference && !entire
+            ? { route: { action: 'delete', section: reference.section, index: reference.index } }
+            : { removeRuleSet: remove }
+        }
       >
-        <Notice>
-          删除「{set ? title(set) : remove}」及 {refs.length} 条分流引用、{links.length}{' '}
-          条分享链接。
-        </Notice>
-        {refs.map((r, i) => (
-          <code key={i}>{r}</code>
-        ))}
+        {reference && (
+          <div className="stack">
+            <label className="flex">
+              <input type="radio" name="remove" checked={!entire} onChange={() => all(false)} />
+              只移除这条分流
+            </label>
+            <label className="flex">
+              <input type="radio" name="remove" checked={entire} onChange={() => all(true)} />
+              删除整个规则集
+            </label>
+          </div>
+        )}
+        {entire && (
+          <Notice>
+            同时删除 {refs.length} 条分流引用和 {links.length} 条分享链接。
+          </Notice>
+        )}
+        {entire && refs.map((r, i) => <code key={i}>{r}</code>)}
       </Edit>
     )
   }
@@ -167,7 +185,7 @@ export function RuleSetEditor({
           {link && (
             <div className="columns">
               <label className="field">
-                分流层首位
+                分组首位
                 <select value={section} onChange={(e) => layer(e.target.value)}>
                   {sections(data)}
                 </select>

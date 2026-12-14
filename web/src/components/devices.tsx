@@ -1,4 +1,4 @@
-import { Copy, Plus, Smartphone, Trash2, Link2, Download } from 'lucide-react'
+import { Copy, Plus, Smartphone, Trash2, Share, Download } from 'lucide-react'
 import { useState } from 'react'
 
 import { api, type Device, type Panel } from '../api.ts'
@@ -16,24 +16,27 @@ export function ShareButton({
   kind,
   name,
   label,
+  compact = false,
 }: {
   panel: Panel
   kind: Device['kind']
   name: string
   label: string
+  compact?: boolean
 }) {
   const [open, setOpen] = useState(false)
   const count = panel.data.links.filter((l) => l.kind === kind && l.name === name).length
   return (
     <>
       <button
-        className="btn"
+        className={compact ? 'icon' : 'btn'}
         type="button"
+        title="分享"
         aria-label={'分享 ' + label}
         onClick={() => setOpen(true)}
       >
-        <Link2 size={15} />
-        分享{count > 0 && ` · ${count}`}
+        <Share size={16} />
+        {!compact && <>分享{count > 0 && ` · ${count}`}</>}
       </button>
       {open && (
         <Dialog title={label} close={() => setOpen(false)} wide>
@@ -122,13 +125,13 @@ export function Devices({
   )
   return (
     <Section title={heading} count={links.length} actions={add}>
-      {inactive && <Notice>请先在规则集页启用远程规则。</Notice>}
+      {inactive && <Notice>请先在分流页启用远程规则。</Notice>}
       <div className="table">
         {!links.length && !inactive && <div className="blank">尚未创建分享链接</div>}
         {links.map((l) => (
           <div className="row device" key={l.id}>
             <Identity
-              icon={devices ? Smartphone : Link2}
+              icon={devices ? Smartphone : Share}
               tone="blue"
               title={l.label || name}
               detail={l.used ? '最近拉取 · ' + timestamp(l.used) : '尚未拉取'}
