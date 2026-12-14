@@ -1,0 +1,173 @@
+{
+  "https://jmssub.net/members/getsub.php?service=1001&id=00000000-0000-4000-8000-000000000001&format=clash&exclude=6": {
+    "body": "proxies:\n  - name: s1.portablesubmarines.com:10001\n    type: ss\n    server: jms-us1.example\n    port: 10001\n    cipher: aes-256-gcm\n    password: fixture-password\n    udp: true\n  - name: s2.portablesubmarines.com:10002\n    type: vmess\n    server: jms-us2.example\n    port: 443\n    uuid: 00000000-0000-4000-8000-000000000011\n    alterId: 0\n    cipher: auto\n    udp: true\n    tls: true\n    network: ws\n    ws-opts:\n      path: /fixture\n      headers:\n        Host: fixture.example\n  - name: s3.portablesubmarines.com:10003\n    type: trojan\n    server: jms-us3.example\n    port: 443\n    password: fixture-trojan\n    sni: tls.example\n    udp: true\n  - name: s4.portablesubmarines.com:10004\n    type: ss\n    server: jms-jp.example\n    port: 10004\n    cipher: aes-256-gcm\n    password: fixture-password\n    udp: true\n  - name: s5.portablesubmarines.com:10005\n    type: ss\n    server: jms-nl.example\n    port: 10005\n    cipher: aes-256-gcm\n    password: fixture-password\n    udp: true\n",
+    "headers": {
+      "content-type": "text/yaml",
+      "subscription-userinfo": "upload=1024; download=2048; total=1073741824; expire=1893456000"
+    }
+  },
+  "https://jmssub.net/members/getsub.php?service=1002&id=00000000-0000-4000-8000-000000000002&format=clash&exclude=6": {
+    "body": "proxies:\n  - name: s1.portablesubmarines.com:20001\n    type: ss\n    server: mobile-us.example\n    port: 20001\n    cipher: aes-256-gcm\n    password: fixture-password\n    udp: true\n  - name: s4.portablesubmarines.com:20004\n    type: vmess\n    server: mobile-jp.example\n    port: 443\n    uuid: 00000000-0000-4000-8000-000000000011\n    alterId: 0\n    cipher: auto\n    udp: true\n    tls: true\n    network: ws\n    ws-opts:\n      path: /fixture\n      headers:\n        Host: fixture.example\n",
+    "headers": {
+      "content-type": "text/yaml",
+      "subscription-userinfo": "upload=1024; download=2048; total=1073741824; expire=1893456000"
+    }
+  },
+  "https://feeds.example/standard": {
+    "body": "proxies:\n  - name: Germany IEPL\n    type: ss\n    server: feed-de.example\n    port: 443\n    cipher: aes-256-gcm\n    password: fixture-password\n    udp: true\n  - name: Hong Kong IEPL\n    type: ss\n    server: feed-hk.example\n    port: 443\n    cipher: aes-256-gcm\n    password: fixture-password\n    udp: true\n  - name: Taiwan IEPL\n    type: ss\n    server: feed-tw.example\n    port: 443\n    cipher: aes-256-gcm\n    password: fixture-password\n    udp: true\n  - name: Singapore IEPL\n    type: ss\n    server: feed-sg.example\n    port: 443\n    cipher: aes-256-gcm\n    password: fixture-password\n    udp: true\n  - name: United States IEPL\n    type: ss\n    server: feed-us.example\n    port: 443\n    cipher: aes-256-gcm\n    password: fixture-password\n    udp: true\n  - name: Hong Kong standard excluded\n    type: ss\n    server: feed-excluded.example\n    port: 443\n    cipher: aes-256-gcm\n    password: fixture-password\n    udp: true\n",
+    "headers": {
+      "content-type": "text/yaml",
+      "subscription-userinfo": "upload=1024; download=2048; total=1073741824; expire=1893456000"
+    }
+  },
+  "https://api.surfshark.com/v4/server/clusters": {
+    "body": "[{\"country\":\"United States\",\"countryCode\":\"US\",\"location\":\"New York\",\"connectionName\":\"us-nyc.prod.surfshark.example\"},{\"country\":\"Germany\",\"countryCode\":\"DE\",\"location\":\"Frankfurt\",\"connectionName\":\"de-fra-b.prod.surfshark.example\"},{\"country\":\"Taiwan\",\"countryCode\":\"TW\",\"location\":\"Taipei\",\"connectionName\":\"tw-tai.prod.surfshark.example\"},{\"country\":\"France\",\"countryCode\":\"FR\",\"location\":\"Paris\",\"connectionName\":\"fr-par.prod.surfshark.example\"},{\"country\":\"Hong Kong\",\"countryCode\":\"HK\",\"location\":\"Hong Kong\",\"connectionName\":\"hk-hkg.prod.surfshark.example\"},{\"country\":\"Singapore\",\"countryCode\":\"SG\",\"location\":\"Singapore\",\"connectionName\":\"sg-sng.prod.surfshark.example\"},{\"country\":\"Germany\",\"countryCode\":\"DE\",\"location\":\"Frankfurt\",\"connectionName\":\"de-fra-a.prod.surfshark.example\"},{\"country\":\"Japan\",\"countryCode\":\"JP\",\"location\":\"Tokyo\",\"connectionName\":\"jp-tok.prod.surfshark.example\"},{\"country\":\"Invalid\",\"countryCode\":\"INVALID\",\"location\":\"\",\"connectionName\":\"not a hostname\"}]",
+    "headers": {
+      "content-type": "application/json"
+    }
+  },
+  "https://privatevpn.com/serverlist/": {
+    "body": "<!DOCTYPE html><html lang=\"en\"><head><title>Comprehensive Server List | PrivateVPN</title></head><body><main><table><thead><tr><th>Country<!-- --> /<!-- --> <!-- -->City</th><th>Hostname</th><th>OpenVPN-TAP-UDP</th><th>OpenVPN-TUN-UDP/TCP</th><th>Socks5 Proxy</th><th>HTTP Proxy</th></tr></thead><tbody><tr><td><div><img alt=\"United States\" title=\"United States\" src=\"/flags/us.png\"/>United States - New York</div></td><td>us-nyc.pvdata.example</td><td>21000</td><td>1194/443</td><td>1080</td><td>8080</td></tr><tr><td><div><img alt=\"Germany\" title=\"Germany\" src=\"/flags/de.png\"/>Germany - Frankfurt</div></td><td>de-fra.pvdata.example</td><td>21000</td><td>1194/443</td><td>1080</td><td>8080</td></tr><tr><td><div><img alt=\"Japan\" title=\"Japan\" src=\"/flags/jp.png\"/>Japan - Tokyo</div></td><td>jp-tok.pvdata.example</td><td>21000</td><td>1194/443</td><td>1080</td><td>8080</td></tr><tr><td><div><img alt=\"Hong Kong\" title=\"Hong Kong\" src=\"/flags/hk.png\"/>Hong Kong - Hong Kong</div></td><td>hk-hon.pvdata.example</td><td>21000</td><td>1194/443</td><td>1080</td><td>8080</td></tr><tr><td><div><img alt=\"United States\" title=\"United States\" src=\"/flags/us.png\"/>United States - Los Angeles</div></td><td>us-los.pvdata.example</td><td>21000</td><td>1194/443</td><td>1080</td><td>8080</td></tr><tr><td><div><img alt=\"Germany\" title=\"Germany\" src=\"/flags/de.png\"/>Germany - Invalid</div></td><td>not a hostname</td><td>21000</td><td>1194/443</td><td>1080</td><td>8080</td></tr></tbody></table></main></body></html>",
+    "headers": {
+      "content-type": "text/html; charset=utf-8"
+    }
+  },
+  "https://raw.githubusercontent.com/dler-io/Rules/main/Surge/Surge%203/Provider/AI%20Suite.list": {
+    "body": "# Deterministic aiSuite rules\nDOMAIN,aiSuite.fixture.example\nDOMAIN-SUFFIX,aiSuite.fixture.test\nIP-CIDR,198.18.0.0/24,no-resolve\nIP-CIDR6,2001:db8:1::/48,no-resolve\n",
+    "headers": {
+      "content-type": "text/plain"
+    }
+  },
+  "https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/Blizzard/Blizzard.list": {
+    "body": "# Deterministic blizzard rules\nDOMAIN,blizzard.fixture.example\nDOMAIN-SUFFIX,blizzard.fixture.test\nIP-CIDR,198.18.3.0/24,no-resolve\nIP-CIDR6,2001:db8:4::/48,no-resolve\n",
+    "headers": {
+      "content-type": "text/plain"
+    }
+  },
+  "https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/China/China_All_No_Resolve.list": {
+    "body": "# Deterministic china rules\nDOMAIN,china.fixture.example\nDOMAIN-SUFFIX,china.fixture.test\nIP-CIDR,198.18.4.0/24,no-resolve\nIP-CIDR6,2001:db8:5::/48,no-resolve\n",
+    "headers": {
+      "content-type": "text/plain"
+    }
+  },
+  "https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/Crypto/Crypto.list": {
+    "body": "# Deterministic crypto rules\nDOMAIN,crypto.fixture.example\nDOMAIN-SUFFIX,crypto.fixture.test\nIP-CIDR,198.18.6.0/24,no-resolve\nIP-CIDR6,2001:db8:7::/48,no-resolve\n",
+    "headers": {
+      "content-type": "text/plain"
+    }
+  },
+  "https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/Discord/Discord.list": {
+    "body": "# Deterministic discord rules\nDOMAIN,discord.fixture.example\nDOMAIN-SUFFIX,discord.fixture.test\nIP-CIDR,198.18.8.0/24,no-resolve\nIP-CIDR6,2001:db8:9::/48,no-resolve\n",
+    "headers": {
+      "content-type": "text/plain"
+    }
+  },
+  "https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/Duolingo/Duolingo.list": {
+    "body": "# Deterministic duolingo rules\nDOMAIN,duolingo.fixture.example\nDOMAIN-SUFFIX,duolingo.fixture.test\nIP-CIDR,198.18.9.0/24,no-resolve\nIP-CIDR6,2001:db8:10::/48,no-resolve\n",
+    "headers": {
+      "content-type": "text/plain"
+    }
+  },
+  "https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/EA/EA.list": {
+    "body": "# Deterministic ea rules\nDOMAIN,ea.fixture.example\nDOMAIN-SUFFIX,ea.fixture.test\nIP-CIDR,198.18.10.0/24,no-resolve\nIP-CIDR6,2001:db8:11::/48,no-resolve\n",
+    "headers": {
+      "content-type": "text/plain"
+    }
+  },
+  "https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/Epic/Epic.list": {
+    "body": "# Deterministic epic rules\nDOMAIN,epic.fixture.example\nDOMAIN-SUFFIX,epic.fixture.test\nIP-CIDR,198.18.11.0/24,no-resolve\nIP-CIDR6,2001:db8:12::/48,no-resolve\n",
+    "headers": {
+      "content-type": "text/plain"
+    }
+  },
+  "https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/Game/GameDownload/GameDownload.list": {
+    "body": "# Deterministic gameCdn rules\nDOMAIN,gameCdn.fixture.example\nDOMAIN-SUFFIX,gameCdn.fixture.test\nIP-CIDR,198.18.12.0/24,no-resolve\nIP-CIDR6,2001:db8:13::/48,no-resolve\n",
+    "headers": {
+      "content-type": "text/plain"
+    }
+  },
+  "https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/Gemini/Gemini.list": {
+    "body": "# Deterministic gemini rules\nDOMAIN,gemini.fixture.example\nDOMAIN-SUFFIX,gemini.fixture.test\nIP-CIDR,198.18.13.0/24,no-resolve\nIP-CIDR6,2001:db8:14::/48,no-resolve\n",
+    "headers": {
+      "content-type": "text/plain"
+    }
+  },
+  "https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/Google/Google.list": {
+    "body": "# Deterministic google rules\nDOMAIN,google.fixture.example\nDOMAIN-SUFFIX,google.fixture.test\nIP-CIDR,198.18.14.0/24,no-resolve\nIP-CIDR6,2001:db8:15::/48,no-resolve\n",
+    "headers": {
+      "content-type": "text/plain"
+    }
+  },
+  "https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/Lan/Lan.list": {
+    "body": "# Deterministic lan rules\nDOMAIN,lan.fixture.example\nDOMAIN-SUFFIX,lan.fixture.test\nIP-CIDR,198.18.15.0/24,no-resolve\nIP-CIDR6,2001:db8:16::/48,no-resolve\n",
+    "headers": {
+      "content-type": "text/plain"
+    }
+  },
+  "https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/OpenAI/OpenAI.list": {
+    "body": "# Deterministic openai rules\nDOMAIN,openai.fixture.example\nDOMAIN-SUFFIX,openai.fixture.test\nIP-CIDR,198.18.16.0/24,no-resolve\nIP-CIDR6,2001:db8:17::/48,no-resolve\n",
+    "headers": {
+      "content-type": "text/plain"
+    }
+  },
+  "https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/PayPal/PayPal.list": {
+    "body": "# Deterministic paypal rules\nDOMAIN,paypal.fixture.example\nDOMAIN-SUFFIX,paypal.fixture.test\nIP-CIDR,198.18.17.0/24,no-resolve\nIP-CIDR6,2001:db8:18::/48,no-resolve\n",
+    "headers": {
+      "content-type": "text/plain"
+    }
+  },
+  "https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/Proxy/Proxy_All_No_Resolve.list": {
+    "body": "# Deterministic proxy rules\nDOMAIN,proxy.fixture.example\nDOMAIN-SUFFIX,proxy.fixture.test\nIP-CIDR,198.18.18.0/24,no-resolve\nIP-CIDR6,2001:db8:19::/48,no-resolve\n",
+    "headers": {
+      "content-type": "text/plain"
+    }
+  },
+  "https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/Reddit/Reddit.list": {
+    "body": "# Deterministic reddit rules\nDOMAIN,reddit.fixture.example\nDOMAIN-SUFFIX,reddit.fixture.test\nIP-CIDR,198.18.19.0/24,no-resolve\nIP-CIDR6,2001:db8:20::/48,no-resolve\n",
+    "headers": {
+      "content-type": "text/plain"
+    }
+  },
+  "https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/Speedtest/Speedtest.list": {
+    "body": "# Deterministic speedtest rules\nDOMAIN,speedtest.fixture.example\nDOMAIN-SUFFIX,speedtest.fixture.test\nIP-CIDR,198.18.20.0/24,no-resolve\nIP-CIDR6,2001:db8:21::/48,no-resolve\n",
+    "headers": {
+      "content-type": "text/plain"
+    }
+  },
+  "https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/Steam/Steam.list": {
+    "body": "# Deterministic steam rules\nDOMAIN,steam.fixture.example\nDOMAIN-SUFFIX,steam.fixture.test\nIP-CIDR,198.18.21.0/24,no-resolve\nIP-CIDR6,2001:db8:22::/48,no-resolve\n",
+    "headers": {
+      "content-type": "text/plain"
+    }
+  },
+  "https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/SteamCN/SteamCN.list": {
+    "body": "# Deterministic steamCn rules\nDOMAIN,steamCn.fixture.example\nDOMAIN-SUFFIX,steamCn.fixture.test\nIP-CIDR,198.18.22.0/24,no-resolve\nIP-CIDR6,2001:db8:23::/48,no-resolve\n",
+    "headers": {
+      "content-type": "text/plain"
+    }
+  },
+  "https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/GlobalMedia/GlobalMedia_All_No_Resolve.list": {
+    "body": "# Deterministic streaming rules\nDOMAIN,streaming.fixture.example\nDOMAIN-SUFFIX,streaming.fixture.test\nIP-CIDR,198.18.23.0/24,no-resolve\nIP-CIDR6,2001:db8:24::/48,no-resolve\n",
+    "headers": {
+      "content-type": "text/plain"
+    }
+  },
+  "https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/Twitter/Twitter.list": {
+    "body": "# Deterministic twitter rules\nDOMAIN,twitter.fixture.example\nDOMAIN-SUFFIX,twitter.fixture.test\nIP-CIDR,198.18.24.0/24,no-resolve\nIP-CIDR6,2001:db8:25::/48,no-resolve\n",
+    "headers": {
+      "content-type": "text/plain"
+    }
+  },
+  "https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/WeChat/WeChat.list": {
+    "body": "# Deterministic wechat rules\nDOMAIN,wechat.fixture.example\nDOMAIN-SUFFIX,wechat.fixture.test\nIP-CIDR,198.18.26.0/24,no-resolve\nIP-CIDR6,2001:db8:27::/48,no-resolve\n",
+    "headers": {
+      "content-type": "text/plain"
+    }
+  },
+  "https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/Xbox/Xbox.list": {
+    "body": "# Deterministic xbox rules\nDOMAIN,xbox.fixture.example\nDOMAIN-SUFFIX,xbox.fixture.test\nIP-CIDR,198.18.27.0/24,no-resolve\nIP-CIDR6,2001:db8:28::/48,no-resolve\n",
+    "headers": {
+      "content-type": "text/plain"
+    }
+  }
+}

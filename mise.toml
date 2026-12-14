@@ -1,0 +1,57 @@
+[tools]
+go = "1.27.4"
+node = "26.15.0"
+pnpm = "12.29.0"
+goreleaser = "2.20.3"
+
+[env]
+CGO_ENABLED = "0"
+
+[tasks.deps]
+dir = "web"
+run = "pnpm install --frozen-lockfile"
+
+[tasks."dev:panel"]
+dir = "web"
+run = "pnpm run dev"
+
+[tasks."build:web"]
+dir = "web"
+run = "pnpm run build"
+
+[tasks.dev]
+depends = ["build:web"]
+run = "go run ./cmd/mio"
+
+[tasks."preview:fixture"]
+depends = ["build:web"]
+run = "go run ./cmd/preview"
+
+[tasks.build]
+depends = ["build:web"]
+run = "go build -tags release -trimpath -o dist/mio ./cmd/mio"
+
+[tasks.check]
+run = ["pnpm --dir web run check", "go vet ./...", "goreleaser check"]
+
+[tasks.test]
+run = "go test ./..."
+
+[tasks."test:race"]
+depends = ["build:web"]
+tools = { zig = "0.17.1" }
+env = { CGO_ENABLED = "1", CC = "zig cc" }
+run = "go test -race -tags release ./..."
+
+[tasks."test:kernel"]
+tools = { "github:MetaCubeX/mihomo" = "1.19.35" }
+env = { MIO_TEST_KERNEL = "mihomo" }
+run = "go test -v -count=1 ./test -run '^TestSubscriptionParity$'"
+
+[tasks.validate]
+depends = ["check", "build"]
+run = "go test -tags release -count=1 ./..."
+
+[tasks.snapshot]
+depends = ["build:web"]
+run = ["goreleaser check", "goreleaser release --snapshot --clean --parallelism 3"]

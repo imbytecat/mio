@@ -1,0 +1,144 @@
+export type Source = {
+  name: string
+  title?: string
+  role: string
+  adapter: string
+  label?: string
+  note?: string
+  include?: string[]
+  exclude?: string[]
+  params: Record<string, string | string[] | Record<string, string>>
+}
+export type Status = {
+  name: string
+  title: string
+  adapter: string
+  role: string
+  count: number
+  saved: number
+  failure: string
+}
+export type Subscription = { name: string; title?: string; policy: string; sources: string[] }
+export type Device = {
+  kind: 'subscriptions' | 'providers' | 'rules' | 'templates'
+  token?: string
+  name: string
+  label: string
+  id: string
+  used: number
+  version: number
+}
+export type Override = {
+  host: string
+  target: string
+  includeSubdomains: boolean
+  expiresAt: number
+}
+export type Hit = {
+  host: string
+  target: string
+  rule: string
+  section: string
+  set: string
+  missing: string[]
+  uncertain: boolean
+  override: Override | null
+  fallback: { china: string; other: string }
+}
+type Effect = { host: string; before: string; after: string }
+type Named = { name: string; title: string; note: string }
+export type RouteEdit = { section: string; index: number; target: string; rules?: string }
+export type State = {
+  adapters: {
+    name: string
+    title: string
+    fixedRole: string
+    fields: {
+      key: string
+      label: string
+      input: 'text' | 'password' | 'list' | 'code' | 'pairs'
+      initial: string | string[] | Record<string, string>
+    }[]
+  }[]
+  sections: (Named & {
+    beforeOverrides: boolean
+    routes: { set: string; target: string }[] | null
+  })[]
+  sets: (Named & { rules: string })[]
+  version: number
+  kernel: string
+  sources: Status[]
+  rules: Status[]
+  subscriptions: Subscription[]
+  roles: Named[]
+  policies: Named[]
+  targets: string[]
+  overrides: Override[]
+  drift: Effect[]
+  links: Device[]
+  history: { id: number; note: string; saved: number }[]
+  refresh: { nodes: number; rules: number; localRulesOnly: boolean }
+}
+export type Change = {
+  route?: RouteEdit
+  ruleSet?: {
+    name: string
+    title?: string
+    note?: string
+    rules?: string
+    url?: string
+    format?: string
+    section: string
+    target: string
+  }
+  removeRuleSet?: string
+  template?: string
+  source?: Source
+  subscription?: Subscription
+  device?: string
+  override?: Override & { track?: boolean }
+  refresh?: State['refresh']
+  restore?: number
+  removeSource?: string
+  removeSubscription?: string
+  document?: string
+}
+export type Preview = {
+  linkId?: string
+  sourceId?: string
+  subscriptionId?: string
+  ruleSetId?: string
+  key: string
+  note: string
+  effects: Effect[]
+  warnings: string[]
+  counts: Record<string, number>
+  samples: string[]
+  skipped: number
+  nodes: number
+  checked: number
+}
+export type Panel = {
+  data: State
+  reload: () => Promise<State>
+  saved: (change: Change, version: number, preview: Preview) => Promise<void>
+}
+export async function api<T>(
+  path: string,
+  body?: unknown,
+  method = body === undefined ? 'GET' : 'POST',
+): Promise<T> {
+  const res = await fetch('/api/' + path, {
+    method,
+    ...(body === undefined
+      ? {}
+      : { body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } }),
+  })
+  if (res.status === 401 && path !== 'session') window.dispatchEvent(new Event('logout'))
+  if (!res.ok) {
+    const err = (await res.json().catch(() => null)) as { error?: string } | null
+    throw new Error(err?.error ?? '暂时连不上服务，请稍后再试')
+  }
+  return res.json() as Promise<T>
+}
+export const title = (item: { title?: string; name: string }) => item.title || item.name

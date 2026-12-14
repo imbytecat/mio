@@ -1,0 +1,123 @@
+mixed-port: 7890
+allow-lan: false
+
+mode: rule
+find-process-mode: off
+ipv6: false
+log-level: info
+
+profile:
+  store-selected: true
+  store-fake-ip: true
+
+hosts:
+  "localhost": 127.0.0.1
+  "*.localhost": 127.0.0.1
+
+dns:
+  enable: true
+  ipv6: false
+  use-hosts: true
+  enhanced-mode: fake-ip
+  fake-ip-range: 198.18.0.1/16
+  fake-ip-filter: ["+.localhost","+.local","+.lan","*.msftncsi.com","*.msftconnecttest.com","localhost.sec.qq.com","localhost.ptlogin2.qq.com","localhost.work.weixin.qq.com","localhost.weixin.qq.com","+.stun.*.*","+.stun.*.*.*","+.stun.*.*.*.*","+.stun.*.*.*.*.*","lens.l.google.com","+.stun.playstation.net","*.n.n.srv.nintendo.net","xbox.*.*.microsoft.com","*.*.xboxlive.com"]
+  default-nameserver:
+    - 114.114.114.114
+    - 223.5.5.5
+    - 119.29.29.29
+  nameserver:
+    - https://dns.alidns.com/dns-query
+    - https://doh.pub/dns-query
+  proxy-server-nameserver:
+    - https://dns.alidns.com/dns-query
+    - https://doh.pub/dns-query
+  nameserver-policy:
+    "geosite:gfw":
+      - https://1.1.1.1/dns-query#RULES
+      - https://8.8.8.8/dns-query#RULES
+
+sniffer:
+  enable: true
+  parse-pure-ip: true
+  override-destination: false
+  sniff:
+    TLS:
+      ports: [443]
+
+geox-url:
+  asn: https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/GeoLite2-ASN.mmdb
+  mmdb: https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/country.mmdb
+  geoip: https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/geoip.dat
+  geosite: https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/geosite.dat
+geo-auto-update: true
+geo-update-interval: 24
+
+proxies: [{"type":"ss","cipher":"aes-256-gcm","name":"🇺🇸 United States Direct 1 @JMS","password":"fixture-password","port":10001,"server":"jms-us1.example","udp":true},{"type":"vmess","cipher":"auto","name":"🇺🇸 United States Direct 2 @JMS","server":"jms-us2.example","port":443,"udp":true,"uuid":"00000000-0000-4000-8000-000000000011","network":"ws","alterId":0,"tls":true,"ws-opts":{"path":"/fixture","headers":{"Host":"fixture.example"}}},{"type":"trojan","name":"🇺🇸 United States CN2 GIA @JMS","server":"jms-us3.example","port":443,"password":"fixture-trojan","udp":true,"sni":"tls.example"},{"type":"ss","cipher":"aes-256-gcm","name":"🇯🇵 Japan SoftBank @JMS","password":"fixture-password","port":10004,"server":"jms-jp.example","udp":true},{"type":"ss","cipher":"aes-256-gcm","name":"🇳🇱 Netherlands CN2 GIA @JMS","password":"fixture-password","port":10005,"server":"jms-nl.example","udp":true},{"type":"ss","cipher":"aes-256-gcm","name":"Germany IEPL","password":"fixture-password","port":443,"server":"feed-de.example","udp":true},{"type":"ss","cipher":"aes-256-gcm","name":"Hong Kong IEPL","password":"fixture-password","port":443,"server":"feed-hk.example","udp":true},{"type":"ss","cipher":"aes-256-gcm","name":"Taiwan IEPL","password":"fixture-password","port":443,"server":"feed-tw.example","udp":true},{"type":"ss","cipher":"aes-256-gcm","name":"Singapore IEPL","password":"fixture-password","port":443,"server":"feed-sg.example","udp":true},{"type":"ss","cipher":"aes-256-gcm","name":"United States IEPL","password":"fixture-password","port":443,"server":"feed-us.example","udp":true},{"type":"ss","cipher":"aes-256-gcm","name":"🇯🇵 Japan Entry","password":"fixture-password-entry","port":8389,"server":"203.0.113.21","udp":true},{"type":"vmess","cipher":"auto","name":"🇺🇸 United States ExitNode @Alpha","server":"exit-us1.example","port":443,"udp":true,"uuid":"00000000-0000-4000-8000-000000000021","network":"ws","alterId":"0","tls":true,"dialer-proxy":"Dialer"},{"type":"ss","cipher":"aes-256-gcm","name":"🇺🇸 United States ExitNode @Beta","password":"fixture-password-exit","port":8388,"server":"203.0.113.12","udp":true,"dialer-proxy":"Dialer"},{"type":"http","name":"🇩🇪 Germany・Frankfurt・de-fra-a @Surfshark","server":"de-fra-a.prod.surfshark.example","port":443,"username":"service-user","password":"service-password","tls":true,"dialer-proxy":"Dialer"},{"type":"http","name":"🇩🇪 Germany・Frankfurt・de-fra-b @Surfshark","server":"de-fra-b.prod.surfshark.example","port":443,"username":"service-user","password":"service-password","tls":true,"dialer-proxy":"Dialer"},{"type":"http","name":"🇫🇷 France・Paris @Surfshark","server":"fr-par.prod.surfshark.example","port":443,"username":"service-user","password":"service-password","tls":true,"dialer-proxy":"Dialer"},{"type":"http","name":"🇭🇰 Hong Kong・Hong Kong @Surfshark","server":"hk-hkg.prod.surfshark.example","port":443,"username":"service-user","password":"service-password","tls":true,"dialer-proxy":"Dialer"},{"type":"http","name":"🇸🇬 Singapore・Singapore @Surfshark","server":"sg-sng.prod.surfshark.example","port":443,"username":"service-user","password":"service-password","tls":true,"dialer-proxy":"Dialer"},{"type":"http","name":"🇹🇼 Taiwan・Taipei @Surfshark","server":"tw-tai.prod.surfshark.example","port":443,"username":"service-user","password":"service-password","tls":true,"dialer-proxy":"Dialer"},{"type":"http","name":"🇺🇸 United States・New York @Surfshark","server":"us-nyc.prod.surfshark.example","port":443,"username":"service-user","password":"service-password","tls":true,"dialer-proxy":"Dialer"},{"type":"socks5","name":"🇩🇪 Germany・Frankfurt @PrivateVPN","server":"de-fra.pvdata.example","port":1080,"username":"proxy-user","password":"proxy-password","dialer-proxy":"Dialer"},{"type":"socks5","name":"🇭🇰 Hong Kong・Hong Kong @PrivateVPN","server":"hk-hon.pvdata.example","port":1080,"username":"proxy-user","password":"proxy-password","dialer-proxy":"Dialer"},{"type":"socks5","name":"🇺🇸 United States・Los Angeles @PrivateVPN","server":"us-los.pvdata.example","port":1080,"username":"proxy-user","password":"proxy-password","dialer-proxy":"Dialer"},{"type":"socks5","name":"🇺🇸 United States・New York @PrivateVPN","server":"us-nyc.pvdata.example","port":1080,"username":"proxy-user","password":"proxy-password","dialer-proxy":"Dialer"},{"type":"vmess","cipher":"auto","name":"🇨🇳 China #Home","server":"home.example","port":20001,"udp":true,"uuid":"00000000-0000-4000-8000-000000000031","network":"ws","alterId":"0"},{"type":"vmess","cipher":"auto","name":"🇨🇳 China #Backup 1","server":"backup1.example","port":20002,"udp":true,"uuid":"00000000-0000-4000-8000-000000000032","network":"ws","alterId":"0","ws-opts":{"path":"/fixture"}},{"type":"vmess","cipher":"auto","name":"🇨🇳 China #Backup 2","server":"backup2.example","port":20002,"udp":true,"uuid":"00000000-0000-4000-8000-000000000033","network":"ws","alterId":"0","ws-opts":{"path":"/fixture"}}]
+
+proxy-groups:
+
+- type: url-test
+  name: UrlTest
+  tolerance: 50
+  proxies: ["🇺🇸 United States Direct 1 @JMS","🇺🇸 United States Direct 2 @JMS","🇺🇸 United States CN2 GIA @JMS","🇯🇵 Japan SoftBank @JMS","🇳🇱 Netherlands CN2 GIA @JMS","Germany IEPL","Hong Kong IEPL","Taiwan IEPL","Singapore IEPL","United States IEPL","🇯🇵 Japan Entry"]
+
+- type: select
+  name: Dialer
+  proxies: ["UrlTest","DIRECT","🇺🇸 United States Direct 1 @JMS","🇺🇸 United States Direct 2 @JMS","🇺🇸 United States CN2 GIA @JMS","🇯🇵 Japan SoftBank @JMS","🇳🇱 Netherlands CN2 GIA @JMS","Germany IEPL","Hong Kong IEPL","Taiwan IEPL","Singapore IEPL","United States IEPL","🇯🇵 Japan Entry"]
+
+- type: select
+  name: Proxy
+  proxies: ["UrlTest","Dialer","🇺🇸 United States Direct 1 @JMS","🇺🇸 United States Direct 2 @JMS","🇺🇸 United States CN2 GIA @JMS","🇯🇵 Japan SoftBank @JMS","🇳🇱 Netherlands CN2 GIA @JMS","Germany IEPL","Hong Kong IEPL","Taiwan IEPL","Singapore IEPL","United States IEPL","🇯🇵 Japan Entry"]
+
+- type: select
+  name: 🇨🇳 CN
+  proxies: ["DIRECT","🇨🇳 China #Home","🇨🇳 China #Backup 1","🇨🇳 China #Backup 2"]
+
+- type: select
+  name: 🇩🇪 DE
+  proxies: ["Germany IEPL","🇩🇪 Germany・Frankfurt・de-fra-a @Surfshark","🇩🇪 Germany・Frankfurt・de-fra-b @Surfshark","🇩🇪 Germany・Frankfurt @PrivateVPN","Proxy"]
+
+- type: select
+  name: 🇭🇰 HK
+  proxies: ["Hong Kong IEPL","🇭🇰 Hong Kong・Hong Kong @Surfshark","🇭🇰 Hong Kong・Hong Kong @PrivateVPN","Proxy"]
+
+- type: select
+  name: 🇺🇸 US
+  proxies: ["🇺🇸 United States Direct 1 @JMS","🇺🇸 United States Direct 2 @JMS","🇺🇸 United States CN2 GIA @JMS","United States IEPL","🇺🇸 United States ExitNode @Alpha","🇺🇸 United States ExitNode @Beta","🇺🇸 United States・New York @Surfshark","🇺🇸 United States・Los Angeles @PrivateVPN","🇺🇸 United States・New York @PrivateVPN","Proxy"]
+
+- type: select
+  name: 🔍 Google
+  proxies: ["Proxy","🇺🇸 US","🇺🇸 United States Direct 1 @JMS","🇺🇸 United States Direct 2 @JMS","🇺🇸 United States CN2 GIA @JMS","🇯🇵 Japan SoftBank @JMS","🇳🇱 Netherlands CN2 GIA @JMS","Germany IEPL","Hong Kong IEPL","Taiwan IEPL","Singapore IEPL","United States IEPL","🇯🇵 Japan Entry","🇺🇸 United States ExitNode @Alpha","🇺🇸 United States ExitNode @Beta","🇩🇪 Germany・Frankfurt・de-fra-a @Surfshark","🇩🇪 Germany・Frankfurt・de-fra-b @Surfshark","🇫🇷 France・Paris @Surfshark","🇭🇰 Hong Kong・Hong Kong @Surfshark","🇸🇬 Singapore・Singapore @Surfshark","🇹🇼 Taiwan・Taipei @Surfshark","🇺🇸 United States・New York @Surfshark","🇩🇪 Germany・Frankfurt @PrivateVPN","🇭🇰 Hong Kong・Hong Kong @PrivateVPN","🇺🇸 United States・Los Angeles @PrivateVPN","🇺🇸 United States・New York @PrivateVPN"]
+
+- type: select
+  name: 🎬 Streaming
+  proxies: ["Proxy","🇭🇰 HK","🇺🇸 United States Direct 1 @JMS","🇺🇸 United States Direct 2 @JMS","🇺🇸 United States CN2 GIA @JMS","🇯🇵 Japan SoftBank @JMS","🇳🇱 Netherlands CN2 GIA @JMS","Germany IEPL","Hong Kong IEPL","Taiwan IEPL","Singapore IEPL","United States IEPL","🇯🇵 Japan Entry","🇺🇸 United States ExitNode @Alpha","🇺🇸 United States ExitNode @Beta","🇩🇪 Germany・Frankfurt・de-fra-a @Surfshark","🇩🇪 Germany・Frankfurt・de-fra-b @Surfshark","🇫🇷 France・Paris @Surfshark","🇭🇰 Hong Kong・Hong Kong @Surfshark","🇸🇬 Singapore・Singapore @Surfshark","🇹🇼 Taiwan・Taipei @Surfshark","🇺🇸 United States・New York @Surfshark","🇩🇪 Germany・Frankfurt @PrivateVPN","🇭🇰 Hong Kong・Hong Kong @PrivateVPN","🇺🇸 United States・Los Angeles @PrivateVPN","🇺🇸 United States・New York @PrivateVPN"]
+
+- type: select
+  name: 🤖️ AI
+  proxies: ["🇺🇸 US","Proxy","🇩🇪 DE","🇺🇸 United States Direct 1 @JMS","🇺🇸 United States Direct 2 @JMS","🇺🇸 United States CN2 GIA @JMS","🇯🇵 Japan SoftBank @JMS","🇳🇱 Netherlands CN2 GIA @JMS","Germany IEPL","Hong Kong IEPL","Taiwan IEPL","Singapore IEPL","United States IEPL","🇯🇵 Japan Entry","🇺🇸 United States ExitNode @Alpha","🇺🇸 United States ExitNode @Beta","🇩🇪 Germany・Frankfurt・de-fra-a @Surfshark","🇩🇪 Germany・Frankfurt・de-fra-b @Surfshark","🇫🇷 France・Paris @Surfshark","🇭🇰 Hong Kong・Hong Kong @Surfshark","🇸🇬 Singapore・Singapore @Surfshark","🇹🇼 Taiwan・Taipei @Surfshark","🇺🇸 United States・New York @Surfshark","🇩🇪 Germany・Frankfurt @PrivateVPN","🇭🇰 Hong Kong・Hong Kong @PrivateVPN","🇺🇸 United States・Los Angeles @PrivateVPN","🇺🇸 United States・New York @PrivateVPN"]
+
+- type: select
+  name: 💳 PayPal
+  proxies: ["Proxy","🇩🇪 DE","🇺🇸 US","🇺🇸 United States Direct 1 @JMS","🇺🇸 United States Direct 2 @JMS","🇺🇸 United States CN2 GIA @JMS","🇯🇵 Japan SoftBank @JMS","🇳🇱 Netherlands CN2 GIA @JMS","Germany IEPL","Hong Kong IEPL","Taiwan IEPL","Singapore IEPL","United States IEPL","🇯🇵 Japan Entry","🇺🇸 United States ExitNode @Alpha","🇺🇸 United States ExitNode @Beta","🇩🇪 Germany・Frankfurt・de-fra-a @Surfshark","🇩🇪 Germany・Frankfurt・de-fra-b @Surfshark","🇫🇷 France・Paris @Surfshark","🇭🇰 Hong Kong・Hong Kong @Surfshark","🇸🇬 Singapore・Singapore @Surfshark","🇹🇼 Taiwan・Taipei @Surfshark","🇺🇸 United States・New York @Surfshark","🇩🇪 Germany・Frankfurt @PrivateVPN","🇭🇰 Hong Kong・Hong Kong @PrivateVPN","🇺🇸 United States・Los Angeles @PrivateVPN","🇺🇸 United States・New York @PrivateVPN"]
+
+- type: select
+  name: 💳 Stripe
+  proxies: ["🇺🇸 US","Proxy","🇺🇸 United States Direct 1 @JMS","🇺🇸 United States Direct 2 @JMS","🇺🇸 United States CN2 GIA @JMS","🇯🇵 Japan SoftBank @JMS","🇳🇱 Netherlands CN2 GIA @JMS","Germany IEPL","Hong Kong IEPL","Taiwan IEPL","Singapore IEPL","United States IEPL","🇯🇵 Japan Entry","🇺🇸 United States ExitNode @Alpha","🇺🇸 United States ExitNode @Beta","🇩🇪 Germany・Frankfurt・de-fra-a @Surfshark","🇩🇪 Germany・Frankfurt・de-fra-b @Surfshark","🇫🇷 France・Paris @Surfshark","🇭🇰 Hong Kong・Hong Kong @Surfshark","🇸🇬 Singapore・Singapore @Surfshark","🇹🇼 Taiwan・Taipei @Surfshark","🇺🇸 United States・New York @Surfshark","🇩🇪 Germany・Frankfurt @PrivateVPN","🇭🇰 Hong Kong・Hong Kong @PrivateVPN","🇺🇸 United States・Los Angeles @PrivateVPN","🇺🇸 United States・New York @PrivateVPN"]
+
+- type: select
+  name: 📈 Crypto
+  proxies: ["Proxy","🇩🇪 DE","🇺🇸 US","🇺🇸 United States Direct 1 @JMS","🇺🇸 United States Direct 2 @JMS","🇺🇸 United States CN2 GIA @JMS","🇯🇵 Japan SoftBank @JMS","🇳🇱 Netherlands CN2 GIA @JMS","Germany IEPL","Hong Kong IEPL","Taiwan IEPL","Singapore IEPL","United States IEPL","🇯🇵 Japan Entry","🇺🇸 United States ExitNode @Alpha","🇺🇸 United States ExitNode @Beta","🇩🇪 Germany・Frankfurt・de-fra-a @Surfshark","🇩🇪 Germany・Frankfurt・de-fra-b @Surfshark","🇫🇷 France・Paris @Surfshark","🇭🇰 Hong Kong・Hong Kong @Surfshark","🇸🇬 Singapore・Singapore @Surfshark","🇹🇼 Taiwan・Taipei @Surfshark","🇺🇸 United States・New York @Surfshark","🇩🇪 Germany・Frankfurt @PrivateVPN","🇭🇰 Hong Kong・Hong Kong @PrivateVPN","🇺🇸 United States・Los Angeles @PrivateVPN","🇺🇸 United States・New York @PrivateVPN"]
+
+- type: select
+  name: 🎮 Gaming
+  proxies: ["Proxy","DIRECT","🇺🇸 United States Direct 1 @JMS","🇺🇸 United States Direct 2 @JMS","🇺🇸 United States CN2 GIA @JMS","🇯🇵 Japan SoftBank @JMS","🇳🇱 Netherlands CN2 GIA @JMS","Germany IEPL","Hong Kong IEPL","Taiwan IEPL","Singapore IEPL","United States IEPL","🇯🇵 Japan Entry","🇺🇸 United States ExitNode @Alpha","🇺🇸 United States ExitNode @Beta","🇩🇪 Germany・Frankfurt・de-fra-a @Surfshark","🇩🇪 Germany・Frankfurt・de-fra-b @Surfshark","🇫🇷 France・Paris @Surfshark","🇭🇰 Hong Kong・Hong Kong @Surfshark","🇸🇬 Singapore・Singapore @Surfshark","🇹🇼 Taiwan・Taipei @Surfshark","🇺🇸 United States・New York @Surfshark","🇩🇪 Germany・Frankfurt @PrivateVPN","🇭🇰 Hong Kong・Hong Kong @PrivateVPN","🇺🇸 United States・Los Angeles @PrivateVPN","🇺🇸 United States・New York @PrivateVPN"]
+
+- type: select
+  name: 📍 IPinfo
+  proxies: ["Proxy","DIRECT","🇺🇸 United States Direct 1 @JMS","🇺🇸 United States Direct 2 @JMS","🇺🇸 United States CN2 GIA @JMS","🇯🇵 Japan SoftBank @JMS","🇳🇱 Netherlands CN2 GIA @JMS","Germany IEPL","Hong Kong IEPL","Taiwan IEPL","Singapore IEPL","United States IEPL","🇯🇵 Japan Entry","🇺🇸 United States ExitNode @Alpha","🇺🇸 United States ExitNode @Beta","🇩🇪 Germany・Frankfurt・de-fra-a @Surfshark","🇩🇪 Germany・Frankfurt・de-fra-b @Surfshark","🇫🇷 France・Paris @Surfshark","🇭🇰 Hong Kong・Hong Kong @Surfshark","🇸🇬 Singapore・Singapore @Surfshark","🇹🇼 Taiwan・Taipei @Surfshark","🇺🇸 United States・New York @Surfshark","🇩🇪 Germany・Frankfurt @PrivateVPN","🇭🇰 Hong Kong・Hong Kong @PrivateVPN","🇺🇸 United States・Los Angeles @PrivateVPN","🇺🇸 United States・New York @PrivateVPN"]
+
+- type: select
+  name: 🚀 Speedtest
+  proxies: ["DIRECT","Proxy","🇺🇸 United States Direct 1 @JMS","🇺🇸 United States Direct 2 @JMS","🇺🇸 United States CN2 GIA @JMS","🇯🇵 Japan SoftBank @JMS","🇳🇱 Netherlands CN2 GIA @JMS","Germany IEPL","Hong Kong IEPL","Taiwan IEPL","Singapore IEPL","United States IEPL","🇯🇵 Japan Entry","🇺🇸 United States ExitNode @Alpha","🇺🇸 United States ExitNode @Beta","🇩🇪 Germany・Frankfurt・de-fra-a @Surfshark","🇩🇪 Germany・Frankfurt・de-fra-b @Surfshark","🇫🇷 France・Paris @Surfshark","🇭🇰 Hong Kong・Hong Kong @Surfshark","🇸🇬 Singapore・Singapore @Surfshark","🇹🇼 Taiwan・Taipei @Surfshark","🇺🇸 United States・New York @Surfshark","🇩🇪 Germany・Frankfurt @PrivateVPN","🇭🇰 Hong Kong・Hong Kong @PrivateVPN","🇺🇸 United States・Los Angeles @PrivateVPN","🇺🇸 United States・New York @PrivateVPN"]
+

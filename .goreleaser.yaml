@@ -1,0 +1,33 @@
+version: 2
+project_name: mio
+dist: dist/release
+
+builds:
+  - main: ./cmd/mio
+    binary: mio
+    env:
+      - CGO_ENABLED=0
+    tags: [release]
+    flags: [-trimpath, -mod=readonly]
+    ldflags:
+      - -s -w -X main.version={{ .Version }}
+    goos: [linux, darwin, windows]
+    goarch: [amd64, arm64]
+
+archives:
+  - formats: [tar.gz]
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+    files:
+      - LICENSE
+      - README.md
+      - docs/deployment.md
+
+checksum:
+  name_template: checksums.txt
+  algorithm: sha256
+
+release:
+  prerelease: auto
+  replace_existing_artifacts: true

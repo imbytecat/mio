@@ -1,0 +1,71 @@
+import { History, Layers, Route, Search, Server, Settings } from 'lucide-react'
+import { useEffect } from 'react'
+import { navigate as navigateHash, useHashLocation } from 'wouter/use-hash-location'
+
+import { Brand } from './components/ui.tsx'
+
+const routes = [
+  { id: 'subscriptions', label: '订阅', icon: Layers },
+  { id: 'sources', label: '来源', icon: Server },
+  { id: 'routing', label: '分流', icon: Route },
+  { id: 'history', label: '历史', icon: History },
+  { id: 'settings', label: '设置', icon: Settings },
+] as const
+type Page = (typeof routes)[number]['id']
+
+export function navigate(page: Page) {
+  navigateHash('/' + page)
+}
+export function usePage() {
+  const [path] = useHashLocation()
+  const current = routes.find((item) => path === '/' + item.id)
+  useEffect(() => {
+    document.title = 'Mio · ' + (current?.label ?? '订阅')
+    window.scrollTo(0, 0)
+  }, [current])
+  return current?.id ?? 'subscriptions'
+}
+
+export function Rail({ page, warn, search }: { page: Page; warn: boolean; search: () => void }) {
+  useEffect(() => {
+    function shortcut(event: KeyboardEvent) {
+      if (
+        (event.metaKey || event.ctrlKey) &&
+        event.key.toLowerCase() === 'k' &&
+        !document.querySelector('dialog[open]')
+      ) {
+        event.preventDefault()
+        search()
+      }
+    }
+    window.addEventListener('keydown', shortcut)
+    return () => window.removeEventListener('keydown', shortcut)
+  }, [search])
+  const items = routes.map(({ id, label, icon: Icon }) => (
+    <button
+      key={id}
+      className="navitem"
+      aria-current={id === page ? 'page' : undefined}
+      aria-label={label}
+      onClick={() => navigate(id)}
+    >
+      <Icon size={20} />
+      <span>{label}</span>
+      {id === 'sources' && warn && <i aria-label="有异常" className="dot warn" />}
+    </button>
+  ))
+  return (
+    <aside>
+      <Brand />
+      <div id="tools">
+        <button className="navitem search" aria-label="查域名或操作" onClick={search}>
+          <Search size={17} />
+          <span>查域名或操作</span>
+          <kbd>{navigator.platform.includes('Mac') ? '⌘' : 'Ctrl'} K</kbd>
+        </button>
+      </div>
+      <nav aria-label="主导航">{items.slice(0, -1)}</nav>
+      <div id="modes">{items.at(-1)}</div>
+    </aside>
+  )
+}

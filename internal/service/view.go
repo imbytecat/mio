@@ -1,0 +1,107 @@
+package service
+
+import (
+	"time"
+
+	"github.com/imbytecat/mio/internal/engine"
+)
+
+type SourceView struct {
+	Name    string `json:"name"`
+	Title   string `json:"title"`
+	Adapter string `json:"adapter"`
+	Role    string `json:"role"`
+	Count   int    `json:"count"`
+	Saved   int64  `json:"saved"`
+	Failure string `json:"failure"`
+}
+type SetView struct {
+	Name  string `json:"name"`
+	Title string `json:"title"`
+	Note  string `json:"note"`
+	Rules string `json:"rules"`
+}
+type View struct {
+	Adapters      []engine.Adapter      `json:"adapters"`
+	Sections      []engine.Section      `json:"sections"`
+	Sets          []SetView             `json:"sets"`
+	Version       int64                 `json:"version"`
+	Kernel        string                `json:"kernel"`
+	Sources       []SourceView          `json:"sources"`
+	Rules         []SourceView          `json:"rules"`
+	Subscriptions []engine.Subscription `json:"subscriptions"`
+	Roles         []engine.Role         `json:"roles"`
+	Policies      []engine.Policy       `json:"policies"`
+	Targets       []string              `json:"targets"`
+	Overrides     []engine.Override     `json:"overrides"`
+	Drift         []Effect              `json:"drift"`
+	Links         []Link                `json:"links"`
+	History       []Version             `json:"history"`
+	Refresh       engine.Refresh        `json:"refresh"`
+}
+
+// Published slices are immutable. Send empty lists as [] in the panel API.
+func list[T any](items []T) []T {
+	if items == nil {
+		return []T{}
+	}
+	return items
+}
+
+func (s *Service) view(includeLinks bool) (View, error) {
+	v := s.read()
+	d := v.doc
+	out := View{
+		Version: v.id, Kernel: s.kernel.Version(), Refresh: d.Refresh,
+		Adapters: engine.Adapters(), Policies: d.Policies,
+		Sources: make([]SourceView, 0, len(d.Sources)),
+		Sets:    make([]SetView, 0, len(d.RuleSets)),
+		Rules:   []SourceView{}, Drift: []Effect{},
+		Subscriptions: list(d.Subscriptions), Roles: list(d.Roles),
+		Overrides: list(d.Overrides), Sections: list(d.Sections),
+	}
+	for _, g := range d.Groups {
+		out.Targets = append(out.Targets, g.Name)
+	}
+	out.Targets = append(out.Targets, engine.Builtins...)
+	for _, src := range d.Sources {
+		snap := v.snapshots[src.Name]
+		if src.Adapter == "nodes" {
+			nodes, _, _ := engine.Nodes(src, "")
+			snap.Count = len(nodes)
+		}
+		out.Sources = append(out.Sources, SourceView{src.Name, src.Title, src.Adapter, src.Role, snap.Count, snap.Saved, snap.Failure})
+	}
+	for _, set := range d.RuleSets {
+		out.Sets = append(out.Sets, SetView{set.Name, set.Title, set.Note, set.Rules})
+		if set.URL != "" && !d.Refresh.LocalRulesOnly {
+			snap := v.snapshots[set.Name]
+			out.Rules = append(out.Rules, SourceView{Name: set.Name, Title: set.Title, Count: snap.Count, Saved: snap.Saved, Failure: snap.Failure})
+		}
+	}
+	r, err := v.rules(time.Now().Unix())
+	if err != nil {
+		return out, err
+	}
+	for _, e := range d.Expectations {
+		got := r.Resolve(e.Host)
+		if e.Upstream && (d.Refresh.LocalRulesOnly || len(got.Missing) > 0) {
+			continue
+		}
+		want := ""
+		if e.Target != nil {
+			want = *e.Target
+		}
+		if got.Target != want {
+			out.Drift = append(out.Drift, Effect{Host: e.Host, Before: want, After: got.Target})
+		}
+	}
+	if includeLinks {
+		out.Links, err = s.links()
+		if err != nil {
+			return out, err
+		}
+	}
+	out.History, err = s.history()
+	return out, err
+}

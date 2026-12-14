@@ -1,0 +1,70 @@
+# Mio · 澪
+
+**Self-hosted Mihomo subscription manager**
+
+Mio 把多个来源的节点和你的分流规则组合成 Mihomo 订阅。可以直接粘贴订阅地址、分享链接、Clash YAML 或 Base64，预览结果后再保存。日常修改和恢复都在面板完成，无需重新部署。
+
+想让朋友用上你的分流，又各自保留节点账号？把「分流 → 分流模板」里的链接发给朋友，对方在自己的 Mio 导入模板、添加来源即可。也可以直接分享完整订阅，为每个人生成不同的链接。
+
+[下载正式版](https://github.com/imbytecat/mio/releases/latest) · [部署与备份](docs/deployment.md) · [连接 AI 助手](#连接-ai-助手)
+
+## 用 Docker Compose 自部署
+
+在密码管理器里生成并保存一串随机的管理员令牌，然后用 Bash 执行以下命令。
+
+```bash
+git clone https://github.com/imbytecat/mio.git
+cd mio
+read -rs -p '管理员令牌 ' ACCESS_TOKEN
+export ACCESS_TOKEN
+docker compose up -d --build
+```
+
+打开 <http://127.0.0.1:8787>，输入刚才设置的令牌。数据保存在 `mio-data` 命名卷。默认只有本机可以访问。给其他设备使用时，先配置 HTTPS 反向代理，再从公开域名打开面板复制链接。更新、备份和访问设置见[部署说明](docs/deployment.md)。
+
+也可从 [GitHub Releases](https://github.com/imbytecat/mio/releases) 下载对应系统的压缩包，核对 `checksums.txt`，解压后设置 `ACCESS_TOKEN` 并运行 `./mio`。Windows 使用 `mio.exe`。运行二进制无需安装 Node.js、Go 或数据库服务。
+
+## 创建和分享
+
+1. 在「订阅」粘贴一个订阅地址，或粘贴多行节点分享链接。也可打开本地文件。点「试读并预览」，检查节点样例和跳过数量。
+2. 确认保存。把链接粘贴到 Mihomo 客户端的远程订阅栏，或直接下载 YAML。首份订阅默认用本地规则，可以在「设置」启用第三方远程规则。
+3. 通过订阅页的「来源 → 策略 → 分流 → 分享」调整生成过程。同一套餐可以添加多次，每份来源都有独立 ID。订阅按所选顺序合并节点，重名节点会自动区分。
+4. 为每位朋友或设备各建一条链接。要换 token，先创建新链接，再删除原链接。删除只影响该链接，已下载的文件仍在接收方手中。
+
+| 想分享什么 | 从哪里创建 | 对方拿到什么 |
+| --- | --- | --- |
+| 完整订阅 | 订阅 → 分享链接 | 可直接使用的 Mihomo YAML，含节点凭据 |
+| 一份来源 | 来源 → 分享 | `proxy-provider` 的 `proxies`，含节点凭据 |
+| 一份规则集 | 分流 → 分流顺序 → 分享 | `rule-provider` 的 `payload`，采用 `classical` 规则 |
+| 一套分流 | 分流 → 分流模板 → 分享 | 可导入 Mio 的分组、策略、规则和顺序，不带节点、上游地址、个人规则或设备链接 |
+
+按 Ctrl / ⌘ + K 查询网站的命中原因，修改一个域名或设置 30 分钟临时规则。在「分流」创建本地规则集或接入远程列表。「设置」可编辑整份 YAML 和刷新间隔，「历史」可预览并恢复最近 20 个版本。配置文档使用 `version: 2` 格式。
+
+## 连接 AI 助手
+
+在「设置 → 连接 AI 助手」给每个客户端单独创建密钥。只查分流选「只读」，让助手改规则选「分流」。需要读取完整配置、管理来源或生成分享链接时才授予「管理」。不要把密钥粘贴到聊天中。
+
+机器人统一使用 [MCP Streamable HTTP](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http)。在支持 `2026-07-28` 版协议的客户端填写 `https://你的域名/mcp`，认证选 Bearer。连接后，助手只会看到该密钥能使用的工具。
+
+例如可以要求助手「查一下 `news.example` 为什么走这个出口，预览只改这个域名的效果，等我确认后再保存」。接入条件和权限边界见[部署说明](docs/deployment.md#机器人接入)。
+
+## 本地体验与开发
+
+安装 [mise](https://mise.jdx.dev/) 后，检查并信任仓库的 `mise.toml`。在根目录执行以下命令。
+
+```sh
+mise trust
+mise install
+mise run deps
+mise run preview:fixture
+```
+
+打开 <http://127.0.0.1:8788>，测试令牌为 `fixture-admin`。加 `--empty` 体验首次创建，加 `--outage` 模拟上游故障。预览只读虚构夹具，不访问真实订阅，退出后丢弃更改。
+
+- `mise run dev` 启动本地服务，`mise run dev:panel` 单独运行 Vite 热更新。
+- `mise run validate` 检查、构建并测试，生成 `dist/mio`。前端依赖与锁文件都在 `web/`，由 pnpm 管理，工具用 Node.js 运行。
+- `cmd/` 放服务和预览入口，`internal/` 放引擎、服务、机器人接口和内核校验，`test/` 放跨模块验证与虚构夹具。出厂配置见 [seed.yaml](internal/engine/seed.yaml)。
+
+## 许可
+
+Mio 使用 [GNU GPL v3.0](LICENSE)（GPL-3.0-only）。分享链接转换和规则匹配使用 [Mihomo 的 Go 包](https://github.com/MetaCubeX/mihomo)。外部规则列表由各自的维护者提供。分发修改版或二进制前请遵守相应许可证并提供对应源码。
