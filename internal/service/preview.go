@@ -188,7 +188,12 @@ func (s *Service) preview(ctx context.Context, c Change) (Preview, error) {
 			result.Warnings = append(result.Warnings, "订阅 "+sub.Name+" 暂无可用节点。")
 			continue
 		}
-		body, err := engine.Compose(p.doc, sub, batches, after.Lines())
+		selected := next.forSubscription(sub)
+		rules, err := selected.rules(now)
+		if err != nil {
+			return result, err
+		}
+		body, err := engine.Compose(selected.doc, sub, batches, rules.Lines())
 		if err != nil {
 			return result, err
 		}

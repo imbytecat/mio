@@ -117,14 +117,17 @@ func eachGroup(d *Document, policy Policy, nodes []namedNode, emit func(Group, [
 		members[pool.Name] = poolMembers(pool, nodes)
 	}
 	for _, group := range d.Groups {
-		opts := policy.Groups[group.Name]
-		if opts.Prepend == nil {
-			opts.Prepend = group.Prepend
+		opts := optionsFor(group, policy)
+		dynamic := members[group.Pool]
+		if len(group.Sources) > 0 {
+			dynamic = nil
+			for _, node := range nodes {
+				if slices.Contains(group.Sources, node.source.Name) {
+					dynamic = append(dynamic, node.name)
+				}
+			}
 		}
-		if opts.Append == nil {
-			opts.Append = group.Append
-		}
-		choices := slices.Concat(opts.Prepend, members[group.Pool], opts.Append)
+		choices := slices.Concat(opts.Prepend, dynamic, opts.Append)
 		if len(choices) == 0 {
 			choices = []string{"DIRECT"}
 		}

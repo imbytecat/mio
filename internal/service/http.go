@@ -113,6 +113,7 @@ func (s *Service) Handler(web fs.FS) http.Handler {
 	admin("POST /api/bots", s.addBot)
 	admin("DELETE /api/bots/{id}", s.deleteBot)
 	mux.Handle("POST /mcp", s.mcpHandler())
+	admin("POST /api/preview/config", withJSON(s.draftConfig))
 	admin("GET /api/nodes/{kind}/{name}", s.inspectNodes)
 	admin("GET /api/subscription/{name}/config", s.inspectConfig)
 	admin("GET /api/source/{name}/url", s.sourceURL)

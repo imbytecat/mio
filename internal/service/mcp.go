@@ -72,7 +72,7 @@ func (s *Service) registerTools(server *mcp.Server, scope string) {
 	if scope == "routing" {
 		for name := range input.Properties {
 			switch name {
-			case "base", "override", "route", "ruleSet", "removeRuleSet", "fallback":
+			case "base", "override", "route", "ruleSet", "removeRuleSet", "fallback", "section":
 			default:
 				delete(input.Properties, name)
 			}
@@ -85,7 +85,7 @@ func (s *Service) registerTools(server *mcp.Server, scope string) {
 		Name: "preview", Title: "预览修改", Description: "传入 base 和一项修改。可以同时创建来源与订阅。新建时省略 name，返回分配的 ID。试读来源时会请求上游。",
 		InputSchema: input, Annotations: &mcp.ToolAnnotations{DestructiveHint: new(false), OpenWorldHint: new(scope == "admin")},
 	}, func(ctx context.Context, c Change) (Preview, error) {
-		if scope == "routing" && c.Fallback == nil && c.Route == nil && c.Override == nil && c.RemoveRuleSet == "" && (c.RuleSet == nil || c.RuleSet.URL != "" || c.RuleSet.Fetch) {
+		if scope == "routing" && c.Section == nil && c.Fallback == nil && c.Route == nil && c.Override == nil && c.RemoveRuleSet == "" && (c.RuleSet == nil || c.RuleSet.URL != "" || c.RuleSet.Fetch) {
 			return Preview{}, errors.New("此密钥只允许修改分流和本地规则")
 		}
 		return s.preview(ctx, c)

@@ -59,7 +59,16 @@ func (s *Service) download(w http.ResponseWriter, r *http.Request, kind string, 
 	switch kind {
 	case "subscriptions":
 		sub = v.doc.Subscriptions[slices.IndexFunc(v.doc.Subscriptions, func(x engine.Subscription) bool { return x.Name == name })]
-		only = slices.Concat(sub.Sources, v.ruleNames())
+		only = slices.Clone(sub.Sources)
+		if !v.doc.Refresh.LocalRulesOnly {
+			for _, section := range v.doc.ForSubscription(sub).Sections {
+				for _, r := range section.Routes {
+					if r.Set != "" {
+						only = append(only, r.Set)
+					}
+				}
+			}
+		}
 	case "providers":
 		src = v.doc.Sources[slices.IndexFunc(v.doc.Sources, func(x engine.Source) bool { return x.Name == name })]
 		only = []string{name}
@@ -84,12 +93,7 @@ func (s *Service) download(w http.ResponseWriter, r *http.Request, kind string, 
 	var body []byte
 	switch kind {
 	case "subscriptions":
-		rules, e := next.rules(time.Now().Unix())
-		if e != nil {
-			fail(w, 503, "规则生成失败")
-			return
-		}
-		body, err = engine.Compose(next.doc, sub, next.batches(sub.Sources...), rules.Lines())
+		body, err = next.render(sub)
 	case "providers":
 		body, err = engine.Provider(next.doc, src, next.batches(name)[name])
 	case "rules":

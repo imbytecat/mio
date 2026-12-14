@@ -10,7 +10,8 @@ import (
 )
 
 type resolveRequest struct {
-	Host string `json:"host" jsonschema:"要查询的域名"`
+	Host         string `json:"host" jsonschema:"要查询的域名"`
+	Subscription string `json:"subscription,omitempty" jsonschema:"指定配置订阅的 ID，省略时按所有规则推演"`
 }
 
 type applyRequest struct {
@@ -27,7 +28,15 @@ func (s *Service) resolve(_ context.Context, b resolveRequest) (engine.Resolutio
 	if err != nil {
 		return engine.Resolution{}, err
 	}
-	rules, err := s.read().rules(time.Now().Unix())
+	v := s.read()
+	if b.Subscription != "" {
+		sub, e := v.subscription(b.Subscription)
+		if e != nil {
+			return engine.Resolution{}, e
+		}
+		v = v.forSubscription(sub)
+	}
+	rules, err := v.rules(time.Now().Unix())
 	if err != nil {
 		return engine.Resolution{}, err
 	}

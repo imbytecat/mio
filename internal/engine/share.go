@@ -2,6 +2,7 @@ package engine
 
 import (
 	"errors"
+	"slices"
 	"strings"
 
 	"go.yaml.in/yaml/v3"
@@ -55,7 +56,10 @@ func RuleProvider(set RuleSet, body string) ([]byte, error) {
 }
 
 func Template(d *Document, bodies map[string]string) ([]byte, error) {
-	t := routingTemplate{Version: documentVersion, Roles: d.Roles, Pools: d.Pools, Groups: d.Groups, Policies: d.Policies, Fallback: d.Fallback}
+	t := routingTemplate{Version: documentVersion, Roles: d.Roles, Pools: d.Pools, Groups: slices.Clone(d.Groups), Policies: d.Policies, Fallback: d.Fallback}
+	for i := range t.Groups {
+		t.Groups[i].Sources = nil
+	}
 	included := map[string]bool{}
 	for _, set := range d.RuleSets {
 		if set.URL != "" && d.Refresh.LocalRulesOnly {
@@ -90,6 +94,11 @@ func ApplyTemplate(d *Document, data []byte) error {
 	}
 	if t.Version != documentVersion {
 		return errDocumentVersion
+	}
+	for _, g := range t.Groups {
+		if len(g.Sources) > 0 {
+			return errors.New("分享模板不能绑定本机节点来源")
+		}
 	}
 	for _, set := range t.Sets {
 		if set.URL != "" {

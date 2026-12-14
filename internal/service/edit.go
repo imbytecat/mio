@@ -22,6 +22,8 @@ type OverrideEdit struct {
 type Change struct {
 	Base               int64                `json:"base" jsonschema:"state 返回的当前配置版本"`
 	Route              *RouteEdit           `json:"route,omitempty" jsonschema:"管理单条分流或规则集引用，不会改动规则集内容"`
+	Section            *SectionEdit         `json:"section,omitempty" jsonschema:"管理分流分组"`
+	ProxyGroup         *ProxyGroupEdit      `json:"proxyGroup,omitempty" jsonschema:"管理代理组"`
 	Fallback           *engine.Fallback     `json:"fallback,omitempty" jsonschema:"最后两条兜底出口 china 和 other"`
 	RuleSet            *RuleSetEdit         `json:"ruleSet,omitempty" jsonschema:"创建或修改规则集，编辑时填写 name，保留已有引用和分享链接"`
 	RemoveRuleSet      string               `json:"removeRuleSet,omitempty" jsonschema:"要删除的规则集 ID"`
@@ -94,7 +96,7 @@ func (s *Service) edit(base *state, c Change) (*draft, error) {
 	for _, active := range []bool{
 		c.Route != nil, c.Document != "", c.Restore != 0, c.Override != nil, c.Refresh != nil,
 		c.RemoveSource != "", c.RemoveSubscription != "", c.Source != nil || c.Subscription != nil,
-		c.RuleSet != nil, c.RemoveRuleSet != "", c.Template != "", c.Fallback != nil,
+		c.RuleSet != nil, c.RemoveRuleSet != "", c.Template != "", c.Fallback != nil, c.Section != nil, c.ProxyGroup != nil,
 	} {
 		if active {
 			actions++
@@ -120,6 +122,18 @@ func (s *Service) edit(base *state, c Change) (*draft, error) {
 	case c.Refresh != nil:
 		doc.Refresh = *c.Refresh
 		p.note = "更新来源和规则设置"
+	case c.ProxyGroup != nil:
+		note, err := editProxyGroup(&doc, *c.ProxyGroup)
+		if err != nil {
+			return nil, err
+		}
+		p.note = note
+	case c.Section != nil:
+		note, err := editSection(&doc, *c.Section)
+		if err != nil {
+			return nil, err
+		}
+		p.note = note
 	case c.Route != nil:
 		note, err := editRoute(&doc, *c.Route)
 		if err != nil {

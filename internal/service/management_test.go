@@ -97,14 +97,17 @@ func TestManageRuleAndReferenceSeparately(t *testing.T) {
 	if resolve() != "REJECT" {
 		t.Fatal("inline condition did not match")
 	}
-	p, err := s.preview(t.Context(), Change{Base: 5, Route: &RouteEdit{Action: "replace", Section: "normal", Position: new(1), Rule: "DOMAIN-SUFFIX,office.example", Target: "REJECT"}})
+	p, err := s.preview(t.Context(), Change{Base: 5, Route: &RouteEdit{Action: "move", Section: "normal", Position: new(1)}})
 	if err != nil || resolve() != "REJECT" {
 		t.Fatal("preview leaked", err)
 	}
 	if _, err = s.commit(t.Context(), p.Key); err != nil || resolve() != "DIRECT" {
 		t.Fatal("new priority ignored", err)
 	}
-	panel.save(Change{Base: 6, Route: &RouteEdit{Action: "replace", Section: "normal", Index: 1, Destination: "protected", Position: new(0), Rule: "DOMAIN,office.example", Target: "REJECT"}})
+	panel.save(Change{Base: 6, Route: &RouteEdit{Action: "move", Section: "normal", Index: 1, Destination: "protected", Position: new(0)}})
+	if s.read().doc.Sections[0].Routes[0].Rule != "DOMAIN-SUFFIX,office.example" {
+		t.Fatal("move changed condition")
+	}
 	if resolve() != "REJECT" {
 		t.Fatal("cross-section move ignored")
 	}

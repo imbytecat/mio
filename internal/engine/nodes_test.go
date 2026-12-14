@@ -35,6 +35,22 @@ proxies:
 	}
 }
 
+func TestSingleClashNode(t *testing.T) {
+	const text = `name: Office
+ type: vless
+ server: edge.example
+ port: 443
+ uuid: 00000000-0000-4000-8000-000000000001
+ network: ws
+ ws-opts: {path: /test, headers: {Host: app.example}}`
+	for _, raw := range []string{strings.ReplaceAll(text, "\n ", "\n"), "- " + strings.ReplaceAll(text, "\n ", "\n  "), "proxies:\n  - " + strings.ReplaceAll(text, "\n ", "\n    ")} {
+		nodes, skipped, err := Nodes(inlineNodes(raw), "")
+		if err != nil || skipped != 0 || len(nodes) != 1 || nodes[0]["port"] != 443 || nodes[0]["ws-opts"].(map[string]any)["path"] != "/test" {
+			t.Fatal("lost nested node settings", err)
+		}
+	}
+}
+
 func TestShareLines(t *testing.T) {
 	const first = "trojan://fixture-password@first.example:443#First"
 	const second = "vless://00000000-0000-4000-8000-000000000001@second.example:443?security=tls&type=ws#Second"

@@ -1,7 +1,10 @@
 package service
 
 import (
+	"sync"
 	"time"
+
+	"go.yaml.in/yaml/v3"
 
 	"github.com/imbytecat/mio/internal/engine"
 )
@@ -16,12 +19,29 @@ type SourceView struct {
 	Saved   int64  `json:"saved"`
 	Failure string `json:"failure"`
 }
+
+// Compare against the bundled definitions, not the display name or ID prefix.
+var presetRules = sync.OnceValue(func() map[string]engine.RuleSet {
+	var seed struct {
+		Sets []engine.RuleSet `yaml:"ruleSets"`
+	}
+	if err := yaml.Unmarshal(engine.Seed, &seed); err != nil {
+		panic(err)
+	}
+	out := make(map[string]engine.RuleSet, len(seed.Sets))
+	for _, set := range seed.Sets {
+		out[set.Name] = set
+	}
+	return out
+})
+
 type SetView struct {
 	Name   string `json:"name"`
 	Title  string `json:"title"`
 	Note   string `json:"note"`
 	Rules  string `json:"rules"`
 	Format string `json:"format"`
+	Origin string `json:"origin"`
 }
 type View struct {
 	Adapters      []engine.Adapter      `json:"adapters"`
@@ -34,6 +54,8 @@ type View struct {
 	Rules         []SourceView          `json:"rules"`
 	Subscriptions []engine.Subscription `json:"subscriptions"`
 	Roles         []engine.Role         `json:"roles"`
+	Groups        []engine.Group        `json:"groups"`
+	Pools         []engine.Pool         `json:"pools"`
 	Policies      []engine.Policy       `json:"policies"`
 	Targets       []string              `json:"targets"`
 	Overrides     []engine.Override     `json:"overrides"`
@@ -56,7 +78,7 @@ func (s *Service) view(includeLinks bool) (View, error) {
 	d := v.doc
 	out := View{
 		Version: v.id, Kernel: s.kernel.Version(), Refresh: d.Refresh, Fallback: d.Fallback,
-		Adapters: engine.Adapters(), Policies: d.Policies,
+		Adapters: engine.Adapters(), Policies: d.Policies, Groups: list(d.Groups), Pools: list(d.Pools),
 		Sources: make([]SourceView, 0, len(d.Sources)),
 		Sets:    make([]SetView, 0, len(d.RuleSets)),
 		Rules:   []SourceView{}, Drift: []Effect{},
@@ -77,7 +99,14 @@ func (s *Service) view(includeLinks bool) (View, error) {
 		out.Sources = append(out.Sources, SourceView{Name: src.Name, Title: src.Title, Adapter: src.Adapter, Preset: preset, Role: src.Role, Count: snap.Count, Saved: snap.Saved, Failure: snap.Failure})
 	}
 	for _, set := range d.RuleSets {
-		out.Sets = append(out.Sets, SetView{set.Name, set.Title, set.Note, set.Rules, set.Format})
+		origin := "custom"
+		if preset, ok := presetRules()[set.Name]; ok {
+			origin = "preset"
+			if preset != set {
+				origin = "modified"
+			}
+		}
+		out.Sets = append(out.Sets, SetView{set.Name, set.Title, set.Note, set.Rules, set.Format, origin})
 		if set.URL != "" && !d.Refresh.LocalRulesOnly {
 			snap := v.snapshots[set.Name]
 			out.Rules = append(out.Rules, SourceView{Name: set.Name, Title: set.Title, Count: snap.Count, Saved: snap.Saved, Failure: snap.Failure})

@@ -68,7 +68,7 @@ func Validate(d *Document) error {
 		}
 	}
 	for _, g := range d.Groups {
-		if !pools[g.Pool] {
+		if g.Pool != "" && !pools[g.Pool] {
 			return fmt.Errorf("代理组 %s 引用了未知节点池", g.Name)
 		}
 	}
@@ -134,6 +134,14 @@ func Validate(d *Document) error {
 			}
 		}
 	}
+	for _, group := range d.Groups {
+		seen := names{}
+		for _, id := range group.Sources {
+			if !sources[id] || !seen.add(id) {
+				return fmt.Errorf("代理组 %s 的来源 %s 不存在或重复", group.Name, id)
+			}
+		}
+	}
 	for _, s := range d.Subscriptions {
 		if !subs.add(s.Name) || !pathName.MatchString(s.Name) {
 			return errors.New("订阅标识重复或无效，请用小写字母、数字和连字符，最多 40 位")
@@ -187,6 +195,18 @@ func Validate(d *Document) error {
 				}
 			} else if !sets[r.Set] {
 				return fmt.Errorf("分流层 %s 的规则集 %s 不存在", s.Name, r.Set)
+			}
+		}
+	}
+	for _, sub := range d.Subscriptions {
+		for _, id := range sub.Groups {
+			if !groups[id] {
+				return fmt.Errorf("配置 %s 引用的代理组 %s 不存在", sub.Name, id)
+			}
+		}
+		for _, id := range sub.Sections {
+			if !sections[id] {
+				return fmt.Errorf("配置 %s 引用的分流分组 %s 不存在", sub.Name, id)
 			}
 		}
 	}

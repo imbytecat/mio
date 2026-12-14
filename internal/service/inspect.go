@@ -3,7 +3,6 @@ package service
 import (
 	"errors"
 	"net/http"
-	"time"
 
 	"github.com/imbytecat/mio/internal/engine"
 )
@@ -83,7 +82,7 @@ func (v *state) inspectNodes(kind, name string) (nodeInspection, error) {
 		if err != nil {
 			return out, err
 		}
-		out.Nodes, out.Groups, err = engine.InspectSubscription(v.doc, sub, load)
+		out.Nodes, out.Groups, err = engine.InspectSubscription(v.doc.ForSubscription(sub), sub, load)
 		return out, err
 	default:
 		return out, missing
@@ -96,11 +95,7 @@ func (s *Service) inspectConfig(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	rules, err := v.rules(time.Now().Unix())
-	if err != nil {
-		return nil, err
-	}
-	body, err := engine.Compose(v.doc, sub, v.batches(sub.Sources...), rules.Lines())
+	body, err := v.render(sub)
 	if err != nil {
 		return nil, err
 	}

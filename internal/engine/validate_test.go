@@ -57,7 +57,9 @@ func TestDocument(t *testing.T) {
 	}
 	for _, change := range []func(*Document){
 		func(d *Document) { d.Groups[0].Prepend = []string{"Proxy"} },
-		func(d *Document) { d.Subscriptions = []Subscription{{"bad", "", "standard", []string{"missing"}}} },
+		func(d *Document) {
+			d.Subscriptions = []Subscription{{Name: "bad", Policy: "standard", Sources: []string{"missing"}}}
+		},
 		func(d *Document) { d.Sections[0].Routes[0].Target = "missing" },
 		func(d *Document) { d.RuleSets[0].Rules = "DOMAIN,bad,Proxy" },
 		func(d *Document) { d.Mihomo["rules"] = true },

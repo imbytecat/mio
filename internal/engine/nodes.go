@@ -206,11 +206,22 @@ func readNodes(text string) ([]Node, int, error) {
 		root := doc.Content[0]
 		switch root.Kind {
 		case yaml.MappingNode:
-			var config struct{ Proxies []Node }
-			if root.Decode(&config) == nil && config.Proxies != nil {
-				return config.Proxies, 0, nil
+			var config struct {
+				Proxies []Node
+				Type    string
 			}
-			return nil, 0, errors.New("请检查配置中的 proxies 节点列表")
+			if root.Decode(&config) == nil {
+				if config.Proxies != nil {
+					return config.Proxies, 0, nil
+				}
+				if config.Type != "" {
+					var node Node
+					if root.Decode(&node) == nil {
+						return []Node{node}, 0, nil
+					}
+				}
+			}
+			return nil, 0, errors.New("请提供单个 Clash 节点或含 proxies 的节点列表")
 		case yaml.SequenceNode:
 			var nodes []Node
 			if root.Decode(&nodes) == nil {
