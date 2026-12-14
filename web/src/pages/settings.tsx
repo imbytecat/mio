@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { api, type Panel } from '../api.ts'
 import { Bots } from '../components/bots.tsx'
 import { Edit } from '../components/edit.tsx'
+import { Security } from '../components/security.tsx'
 import { Header, Identity, Notice, Section, useAction } from '../components/ui.tsx'
 
 function RefreshSettings({ panel }: { panel: Panel }) {
@@ -86,7 +87,7 @@ export function Settings({ panel }: { panel: Panel }) {
           onClick={() =>
             void action.run(async () => {
               await api('session', undefined, 'DELETE')
-              window.dispatchEvent(new Event('logout'))
+              window.dispatchEvent(new CustomEvent('logout', { detail: '已退出登录。' }))
             })
           }
         >
@@ -107,6 +108,7 @@ export function Settings({ panel }: { panel: Panel }) {
         </div>
         <RefreshSettings panel={panel} />
       </div>
+      <Security />
       <Bots />
       <Section title="配置文档">
         <div className="stack">

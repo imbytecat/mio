@@ -990,14 +990,15 @@ textarea {
   }
 }
 .login {
-  width: min(100%, 425px);
+  width: min(100%, 440px);
+  min-width: 0;
   border-radius: 22px;
   border: 1px solid var(--border);
   background: white;
   box-shadow: 0 20px 45px #1428230d;
 }
 .login-banner {
-  height: 146px;
+  height: 116px;
   background: #edf6f2 url(../assets/ridges.svg) right bottom / auto 100% no-repeat;
   border-radius: 22px 22px 0 0;
   padding: 22px 15px;
@@ -1010,6 +1011,53 @@ textarea {
 }
 .login .primary {
   min-height: 44px;
+  width: 100%;
+}
+.login-heading p {
+  margin-top: 6px;
+}
+.login-help {
+  color: var(--green);
+  font-size: 13px;
+}
+.login-help > code {
+  display: block;
+  user-select: all;
+  padding: 8px 10px;
+  background: var(--wash);
+  border-radius: 8px;
+}
+.login-help > small {
+  display: block;
+  margin: 10px 0 5px;
+}
+.auth-message {
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: var(--light);
+  color: var(--dark);
+  font-size: 13px;
+}
+.password-input {
+  position: relative;
+}
+.password-input input:not([type='checkbox']) {
+  padding-right: 46px;
+}
+.password-input .icon {
+  position: absolute;
+  right: 5px;
+  top: 50%;
+  translate: 0 -50%;
+}
+@media (max-width: 480px) {
+  .login form {
+    padding: 20px;
+  }
+  .login-banner {
+    height: 94px;
+    padding: 18px;
+  }
 }
 fieldset {
   padding: 0;

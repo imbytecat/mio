@@ -52,7 +52,7 @@ export function Bots() {
         </div>
         <small>
           需要支持 2026-07-28 版协议的客户端。云端助手需要可访问的 HTTPS
-          地址。每个助手使用独立密钥，不要把密钥或管理员令牌发到聊天框。
+          地址。每个助手使用独立密钥，不要把密钥或管理员密码发到聊天框。
         </small>
         {error && <Notice>{reason(error)}</Notice>}
         {keys.length > 0 && (

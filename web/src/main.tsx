@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import useSWR, { mutate } from 'swr'
+import useSWR from 'swr'
 
 import { api, type State, type Device, type Panel } from './api.ts'
 import { LinkBox } from './components/devices.tsx'
-import { Login } from './components/login.tsx'
+import { SessionGate } from './components/login.tsx'
 import { Brand, Dialog, Notice, reason, useAction } from './components/ui.tsx'
 import { Rail, navigate, usePage } from './navigation.tsx'
 import { Versions } from './pages/history.tsx'
@@ -18,7 +18,6 @@ import './styles/workflow.css'
 
 function App() {
   const [data, set] = useState<State>()
-  const [login, show] = useState(false)
   const [error, report] = useState('')
   const [quick, search] = useState(false)
   const [device, setDevice] = useState<Device>()
@@ -42,7 +41,6 @@ function App() {
       await updateLinks(v.links, { revalidate: false })
       set(v)
       report('')
-      show(false)
       return v
     } catch (e) {
       report(reason(e))
@@ -50,22 +48,11 @@ function App() {
     }
   }
   useEffect(() => {
-    const logout = () => {
-      void mutate((key) => key === 'links' || key === 'bots', undefined, { revalidate: false })
-      set(undefined)
-      show(true)
-      search(false)
-      setDevice(undefined)
-      confirm(undefined)
-    }
-    window.addEventListener('logout', logout)
     void reload().catch(() => {})
-    return () => window.removeEventListener('logout', logout)
   }, [])
   useEffect(() => {
     search(false)
   }, [page])
-  if (login) return <Login enter={reload} />
   if (!data)
     return (
       <div className="center">
@@ -148,4 +135,9 @@ function App() {
   )
 }
 const root = document.getElementById('root')
-if (root) createRoot(root).render(<App />)
+if (root)
+  createRoot(root).render(
+    <SessionGate>
+      <App />
+    </SessionGate>,
+  )
