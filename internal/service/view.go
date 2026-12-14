@@ -10,20 +10,23 @@ type SourceView struct {
 	Name    string `json:"name"`
 	Title   string `json:"title"`
 	Adapter string `json:"adapter"`
+	Preset  string `json:"preset,omitempty"`
 	Role    string `json:"role"`
 	Count   int    `json:"count"`
 	Saved   int64  `json:"saved"`
 	Failure string `json:"failure"`
 }
 type SetView struct {
-	Name  string `json:"name"`
-	Title string `json:"title"`
-	Note  string `json:"note"`
-	Rules string `json:"rules"`
+	Name   string `json:"name"`
+	Title  string `json:"title"`
+	Note   string `json:"note"`
+	Rules  string `json:"rules"`
+	Format string `json:"format"`
 }
 type View struct {
 	Adapters      []engine.Adapter      `json:"adapters"`
 	Sections      []engine.Section      `json:"sections"`
+	Fallback      engine.Fallback       `json:"fallback"`
 	Sets          []SetView             `json:"sets"`
 	Version       int64                 `json:"version"`
 	Kernel        string                `json:"kernel"`
@@ -52,7 +55,7 @@ func (s *Service) view(includeLinks bool) (View, error) {
 	v := s.read()
 	d := v.doc
 	out := View{
-		Version: v.id, Kernel: s.kernel.Version(), Refresh: d.Refresh,
+		Version: v.id, Kernel: s.kernel.Version(), Refresh: d.Refresh, Fallback: d.Fallback,
 		Adapters: engine.Adapters(), Policies: d.Policies,
 		Sources: make([]SourceView, 0, len(d.Sources)),
 		Sets:    make([]SetView, 0, len(d.RuleSets)),
@@ -70,10 +73,11 @@ func (s *Service) view(includeLinks bool) (View, error) {
 			nodes, _, _ := engine.Nodes(src, "")
 			snap.Count = len(nodes)
 		}
-		out.Sources = append(out.Sources, SourceView{src.Name, src.Title, src.Adapter, src.Role, snap.Count, snap.Saved, snap.Failure})
+		preset, _ := src.Params["preset"].(string)
+		out.Sources = append(out.Sources, SourceView{Name: src.Name, Title: src.Title, Adapter: src.Adapter, Preset: preset, Role: src.Role, Count: snap.Count, Saved: snap.Saved, Failure: snap.Failure})
 	}
 	for _, set := range d.RuleSets {
-		out.Sets = append(out.Sets, SetView{set.Name, set.Title, set.Note, set.Rules})
+		out.Sets = append(out.Sets, SetView{set.Name, set.Title, set.Note, set.Rules, set.Format})
 		if set.URL != "" && !d.Refresh.LocalRulesOnly {
 			snap := v.snapshots[set.Name]
 			out.Rules = append(out.Rules, SourceView{Name: set.Name, Title: set.Title, Count: snap.Count, Saved: snap.Saved, Failure: snap.Failure})

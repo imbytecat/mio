@@ -41,14 +41,20 @@ func (p predicate) line(target string) string {
 	return line
 }
 
+const (
+	domainLabel   = `[\p{L}\p{N}_-]+`
+	providerLabel = `(?:` + domainLabel + `|\*)`
+)
+
 var (
-	bareDomain = regexp.MustCompile(`^[\p{L}\p{N}_-]+(\.[\p{L}\p{N}_-]+)*$`)
-	aside      = regexp.MustCompile(`\s+(#|//)`)
+	bareDomain     = regexp.MustCompile(`^` + domainLabel + `(\.` + domainLabel + `)*$`)
+	providerDomain = regexp.MustCompile(`^(?:\+?\.)?` + providerLabel + `(?:\.` + providerLabel + `)*$`)
+	aside          = regexp.MustCompile(`\s+(#|//)`)
 )
 
 func ruleFormat(format string) bool {
 	switch format {
-	case "surge", "clash-classical", "clash-domain", "domain", "clash-ipcidr", "ipcidr":
+	case "surge", "clash-classical", "clash-domain", "domain", "mrs-domain", "clash-ipcidr", "ipcidr", "mrs-ipcidr":
 		return true
 	}
 	return false
@@ -102,13 +108,12 @@ func readPredicates(set RuleSet, body string) ([]predicate, error) {
 			line = strings.TrimSpace(line[:pos[0]])
 		}
 		switch set.Format {
-		case "domain", "clash-domain":
-			if suffix, ok := strings.CutPrefix(line, "+."); ok {
-				line = "DOMAIN-SUFFIX," + suffix
-			} else {
-				line = "DOMAIN," + line
+		case "domain", "clash-domain", "mrs-domain":
+			line, err = domainRule(line)
+			if err != nil {
+				return nil, fmt.Errorf("第 %d 行：%w", i+1, err)
 			}
-		case "ipcidr", "clash-ipcidr":
+		case "ipcidr", "clash-ipcidr", "mrs-ipcidr":
 			line = cidrKind(line) + "," + line
 		case "surge", "clash-classical":
 			kind, _, ok := strings.Cut(line, ",")
@@ -126,6 +131,31 @@ func readPredicates(set RuleSet, body string) ([]predicate, error) {
 		return nil, errors.New("没有可用的规则")
 	}
 	return items, nil
+}
+
+// A provider's '*' consumes exactly one label. Mihomo's classical
+// DOMAIN-WILDCARD can cross dots, so use anchored regexes for these cases.
+func domainRule(pattern string) (string, error) {
+	name, suffix := strings.CutPrefix(pattern, "+.")
+	if !strings.Contains(name, "*") && !strings.HasPrefix(name, ".") {
+		if suffix {
+			return "DOMAIN-SUFFIX," + name, nil
+		}
+		return "DOMAIN," + name, nil
+	}
+	if len(pattern) > 1024 || !providerDomain.MatchString(pattern) {
+		return "", errors.New("域名通配符写得不对")
+	}
+	prefix := ""
+	if suffix {
+		prefix = `(?:[^.]+\.)*`
+	} else if strings.HasPrefix(name, ".") {
+		prefix = `(?:[^.]+\.)+`
+		name = name[1:]
+	}
+	// Only dots and whole-label wildcards are regex metacharacters here.
+	name = strings.ReplaceAll(strings.ReplaceAll(name, ".", `\.`), "*", `[^.]+`)
+	return "DOMAIN-REGEX,^" + prefix + name + "$", nil
 }
 
 func cidrKind(value string) string {

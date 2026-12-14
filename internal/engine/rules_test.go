@@ -54,7 +54,10 @@ func TestMalformedRules(t *testing.T) {
 		{"", "IP-ASN,123,DIRECT"}, {"", "NETWORK,invalid"}, {"", "DOMAIN,b.example,DIRECT"}, {"", "DOMAIN-SUFFIX,+.a.example"},
 		{"surge", "MATCH,REJECT"}, {"surge", "URL-REGEX,ignored"}, {"surge", "DOMAIN,foo\n<html>error"},
 		{"surge", "IP-CIDR,192.0.2.0/24,no-resolve,DIRECT"}, {"surge", "IP-CIDR,192.0.2.0/24,src"},
-		{"surge", "AND,((DOMAIN,a),(NETWORK,TCP)),DIRECT"}, {"domain", "*.example"}, {"ipcidr", "2001:db8::/129"},
+		{"surge", "AND,((DOMAIN,a),(NETWORK,TCP)),DIRECT"}, {"ipcidr", "2001:db8::/129"},
+		{"", "DOMAIN,*.example"}, {"surge", "DOMAIN-SUFFIX,.example"}, {"clash-classical", "payload: ['DOMAIN,*.example']"},
+		{"domain", "a*.example"}, {"domain", "a.+.example"}, {"domain", "+..example"}, {"domain", ".a..example"},
+		{"domain", "*.example,DIRECT"}, {"clash-domain", "payload: ['*.example$']"}, {"mrs-classical", "DOMAIN,a.example"},
 		{"surge", "IP-CIDR,::1/128"}, {"clash-domain", "payload: [false]"}, {"clash-domain", "payload: []"},
 		{"clash-classical", "rules: [x]"}, {"clash-ipcidr", "payload: [192.0.2.0/33]"}, {"other", "example"},
 	} {

@@ -60,7 +60,7 @@ func TestBotPermissionsAndPreviewOwnership(t *testing.T) {
 	for client, want := range map[*mcp.ClientSession][]string{
 		reader: {"resolve", "state"},
 		editor: {"apply", "preview", "resolve", "state"},
-		admin:  {"apply", "configuration", "create_link", "delete_link", "links", "preview", "refresh", "resolve", "state"},
+		admin:  {"apply", "configuration", "create_link", "delete_link", "links", "nodes", "preview", "refresh", "resolve", "state"},
 	} {
 		tools, err := client.ListTools(ctx, nil)
 		if err != nil {
@@ -97,6 +97,8 @@ func TestBotPermissionsAndPreviewOwnership(t *testing.T) {
 		}
 	}
 	reject(reader, "configuration", nil)
+	reject(reader, "nodes", map[string]string{"kind": "providers", "name": "feed"})
+	reject(editor, "nodes", map[string]string{"kind": "providers", "name": "feed"})
 	reject(editor, "configuration", nil)
 	reject(editor, "create_link", linkRequest{Base: 1, Name: "routing", Kind: "templates", Label: "test"})
 	reject(editor, "preview", map[string]any{"base": 1, "restore": 1})

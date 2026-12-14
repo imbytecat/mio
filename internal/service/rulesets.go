@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"net/http"
 	"slices"
 
 	"github.com/imbytecat/mio/internal/engine"
@@ -15,29 +16,61 @@ type RuleSetEdit struct {
 	Note    string `json:"note,omitempty"`
 	Rules   string `json:"rules,omitempty"`
 	URL     string `json:"url,omitempty"`
-	Format  string `json:"format,omitempty" jsonschema:"远程格式为 surge、domain、ipcidr、clash-classical、clash-domain 或 clash-ipcidr"`
-	Section string `json:"section"`
-	Target  string `json:"target"`
+	Format  string `json:"format,omitempty" jsonschema:"远程格式 surge、domain、ipcidr、clash-classical、clash-domain、clash-ipcidr、mrs-domain 或 mrs-ipcidr"`
+	Section string `json:"section,omitempty" jsonschema:"新建时可同时在分流层首位添加引用"`
+	Target  string `json:"target,omitempty"`
+	Fetch   bool   `json:"fetch,omitempty" jsonschema:"明确要求试读远程内容，须先启用远程规则"`
+	update  bool
+}
+
+func (s *Service) ruleDetails(r *http.Request) (any, error) {
+	v := s.read()
+	for _, set := range v.doc.RuleSets {
+		if set.Name != r.PathValue("name") {
+			continue
+		}
+		snap := v.snapshots[set.Name]
+		var text string
+		var err error
+		if set.URL != "" && snap.Body != "" {
+			text, err = engine.RuleText(set, snap.Body)
+			if err != nil {
+				return nil, err
+			}
+		}
+		return struct {
+			engine.RuleSet
+			Snapshot string `json:"snapshot"`
+			Count    int    `json:"count"`
+		}{set, text, snap.Count}, nil
+	}
+	return nil, missing
 }
 
 // The caller validates the resulting document, including name collisions,
 // rule contents and targets. Imported sets keep their original identifiers.
 func editRuleSet(d *engine.Document, c Change) (string, error) {
 	if add := c.RuleSet; add != nil {
-		i := slices.IndexFunc(d.Sections, func(s engine.Section) bool { return s.Name == add.Section })
-		if i < 0 {
-			return "", errors.New("请选择已有的分流层")
-		}
 		set := engine.RuleSet{
 			Name: add.Name, Title: add.Title, Note: add.Note,
 			Rules: add.Rules, URL: add.URL, Format: add.Format,
 		}
+		label := cmp.Or(set.Title, set.Name)
+		if add.update {
+			if add.Section != "" || add.Target != "" {
+				return "", errors.New("修改规则集不会改变分流顺序，请单独编辑引用")
+			}
+			d.RuleSets = replace(d.RuleSets, func(x engine.RuleSet) bool { return x.Name == set.Name }, &set)
+			return "更新规则集「" + label + "」", nil
+		}
 		d.RuleSets = slices.Concat(d.RuleSets, []engine.RuleSet{set})
-		d.Sections = slices.Clone(d.Sections)
-		section := &d.Sections[i]
-		route := engine.Route{Set: set.Name, Target: add.Target}
-		section.Routes = slices.Concat([]engine.Route{route}, section.Routes)
-		return fmt.Sprintf("新增规则集「%s」，放在「%s」首位 → %s", cmp.Or(set.Title, set.Name), cmp.Or(section.Title, section.Name), route.Target), nil
+		if add.Section == "" && add.Target == "" {
+			return "新增规则集「" + label + "」", nil
+		}
+		if _, err := editRoute(d, RouteEdit{Action: "insert", Section: add.Section, Target: add.Target, Set: set.Name}); err != nil {
+			return "", err
+		}
+		return fmt.Sprintf("新增规则集「%s」 → %s", label, add.Target), nil
 	}
 
 	name := c.RemoveRuleSet

@@ -13,13 +13,6 @@ import (
 	"github.com/imbytecat/mio/internal/engine"
 )
 
-type RouteEdit struct {
-	Section string  `json:"section"`
-	Index   int     `json:"index"`
-	Target  string  `json:"target"`
-	Rules   *string `json:"rules,omitempty" jsonschema:"本地匹配条件，每行一条，不含出口"`
-}
-
 // Track records an expectation once. It is not a property of a saved rule.
 type OverrideEdit struct {
 	engine.Override
@@ -28,8 +21,9 @@ type OverrideEdit struct {
 
 type Change struct {
 	Base               int64                `json:"base" jsonschema:"state 返回的当前配置版本"`
-	Route              *RouteEdit           `json:"route,omitempty" jsonschema:"修改分流层中的一条规则，index 从 0 开始"`
-	RuleSet            *RuleSetEdit         `json:"ruleSet,omitempty" jsonschema:"在指定层首位创建一个规则集"`
+	Route              *RouteEdit           `json:"route,omitempty" jsonschema:"管理单条分流或规则集引用，不会改动规则集内容"`
+	Fallback           *engine.Fallback     `json:"fallback,omitempty" jsonschema:"最后两条兜底出口 china 和 other"`
+	RuleSet            *RuleSetEdit         `json:"ruleSet,omitempty" jsonschema:"创建或修改规则集，编辑时填写 name，保留已有引用和分享链接"`
 	RemoveRuleSet      string               `json:"removeRuleSet,omitempty" jsonschema:"要删除的规则集 ID"`
 	Template           string               `json:"template,omitempty" jsonschema:"分流模板 YAML，保留自己的来源、订阅和 DNS"`
 	Source             *engine.Source       `json:"source,omitempty" jsonschema:"创建或修改来源，params 按 state.adapters 填写"`
@@ -83,9 +77,13 @@ func prepareChange(d *engine.Document, c *Change) error {
 		}
 		c.Source = &src
 	}
-	if c.RuleSet != nil && c.RuleSet.Name == "" {
+	if c.RuleSet != nil {
 		set := *c.RuleSet
-		set.Name = id("set")
+		if set.Name == "" {
+			set.Name = id("set")
+		} else if exists(d, "rules", set.Name) {
+			set.update = true
+		}
 		c.RuleSet = &set
 	}
 	return nil
@@ -96,7 +94,7 @@ func (s *Service) edit(base *state, c Change) (*draft, error) {
 	for _, active := range []bool{
 		c.Route != nil, c.Document != "", c.Restore != 0, c.Override != nil, c.Refresh != nil,
 		c.RemoveSource != "", c.RemoveSubscription != "", c.Source != nil || c.Subscription != nil,
-		c.RuleSet != nil, c.RemoveRuleSet != "", c.Template != "",
+		c.RuleSet != nil, c.RemoveRuleSet != "", c.Template != "", c.Fallback != nil,
 	} {
 		if active {
 			actions++
@@ -123,28 +121,14 @@ func (s *Service) edit(base *state, c Change) (*draft, error) {
 		doc.Refresh = *c.Refresh
 		p.note = "更新来源和规则设置"
 	case c.Route != nil:
-		change := c.Route
-		i := slices.IndexFunc(doc.Sections, func(sec engine.Section) bool { return sec.Name == change.Section })
-		if i < 0 || change.Index < 0 || change.Index >= len(doc.Sections[i].Routes) {
-			return nil, missing
+		note, err := editRoute(&doc, *c.Route)
+		if err != nil {
+			return nil, err
 		}
-		doc.Sections = slices.Clone(doc.Sections)
-		sec := &doc.Sections[i]
-		sec.Routes = slices.Clone(sec.Routes)
-		route := &sec.Routes[change.Index]
-		route.Target = change.Target
-		j := slices.IndexFunc(doc.RuleSets, func(set engine.RuleSet) bool { return set.Name == route.Set })
-		if j < 0 {
-			return nil, missing
-		}
-		if change.Rules != nil {
-			if doc.RuleSets[j].URL != "" {
-				return nil, errors.New("远程规则由上游维护")
-			}
-			doc.RuleSets = slices.Clone(doc.RuleSets)
-			doc.RuleSets[j].Rules = *change.Rules
-		}
-		p.note = doc.RuleSets[j].Title + " → " + route.Target
+		p.note = note
+	case c.Fallback != nil:
+		doc.Fallback = *c.Fallback
+		p.note = fmt.Sprintf("兜底 · 大陆 IP → %s · 其他 → %s", doc.Fallback.China, doc.Fallback.Other)
 	case c.Document != "":
 		var err error
 		p.doc, err = engine.ReadDocument([]byte(c.Document))

@@ -44,9 +44,12 @@ var adapters = func() []Adapter {
 	}
 	aliases, _ := lines(Source{})
 	return []Adapter{
-		{"clash", "订阅地址", "", []Field{{"url", "订阅地址", "password", ""}}},
-		{"nodes", "分享链接 / YAML / Base64", "", []Field{{"text", "节点内容", "code", ""}}},
-		{"justmysocks", "JustMySocks", "", []Field{{"serviceId", "服务 ID", "text", ""}, {"subscriptionId", "订阅 ID", "password", ""}, {"names", "线路名称", "pairs", aliases}}},
+		{"clash", "订阅链接", "", []Field{
+			{"url", "订阅地址", "url", ""},
+			{"preset", "处理预设", "preset", map[string]string{"justmysocks": "JustMySocks · 按线路编号重命名"}},
+			{"names", "自定义线路名称", "pairs", aliases},
+		}},
+		{"nodes", "自定义节点", "", []Field{{"text", "节点内容", "code", ""}}},
 		{"surfshark", "Surfshark", "exit", catalog},
 		{"privatevpn", "PrivateVPN", "exit", catalog},
 	}

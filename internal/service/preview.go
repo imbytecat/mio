@@ -18,23 +18,24 @@ type Effect struct {
 }
 
 type Preview struct {
-	LinkID         string         `json:"linkId,omitempty"`
-	SourceID       string         `json:"sourceId,omitempty"`
-	SubscriptionID string         `json:"subscriptionId,omitempty"`
-	RuleSetID      string         `json:"ruleSetId,omitempty"`
-	Key            string         `json:"key"`
-	Note           string         `json:"note"`
-	Effects        []Effect       `json:"effects"`
-	Warnings       []string       `json:"warnings"`
-	Counts         map[string]int `json:"counts"`
-	Samples        []string       `json:"samples"`
-	Skipped        int            `json:"skipped"`
-	Nodes          int            `json:"nodes"`
-	Checked        int            `json:"checked"`
+	LinkID         string          `json:"linkId,omitempty"`
+	SourceID       string          `json:"sourceId,omitempty"`
+	SubscriptionID string          `json:"subscriptionId,omitempty"`
+	RuleSetID      string          `json:"ruleSetId,omitempty"`
+	RuleCount      int             `json:"ruleCount,omitempty"`
+	Key            string          `json:"key"`
+	Note           string          `json:"note"`
+	Effects        []Effect        `json:"effects"`
+	Warnings       []string        `json:"warnings"`
+	Counts         map[string]int  `json:"counts"`
+	Inspection     *nodeInspection `json:"inspection,omitempty"`
+	Skipped        int             `json:"skipped"`
+	Nodes          int             `json:"nodes"`
+	Checked        int             `json:"checked"`
 }
 
 func (s *Service) preview(ctx context.Context, c Change) (Preview, error) {
-	result := Preview{Effects: []Effect{}, Warnings: []string{}, Counts: map[string]int{}, Samples: []string{}}
+	result := Preview{Effects: []Effect{}, Warnings: []string{}, Counts: map[string]int{}}
 	v := s.read()
 	if c.Base != v.id {
 		return result, conflict
@@ -76,6 +77,25 @@ func (s *Service) preview(ctx context.Context, c Change) (Preview, error) {
 			p.snapshots[name] = snap
 		}
 	}
+	if set := c.RuleSet; set != nil {
+		if set.Fetch {
+			r, ok := remote[set.Name]
+			if !ok || r.rule == nil {
+				return result, errors.New("请先启用远程规则并填写地址")
+			}
+			snap, err := s.fetch(ctx, r)
+			if err != nil {
+				return result, err
+			}
+			p.snapshots[set.Name] = snap
+			result.RuleCount = snap.Count
+		} else if set.URL == "" {
+			result.RuleCount, err = engine.RuleCount(engine.RuleSet{Rules: set.Rules}, "")
+			if err != nil {
+				return result, err
+			}
+		}
+	}
 	if c.Source != nil {
 		src := *c.Source
 		result.SourceID = src.Name
@@ -86,17 +106,26 @@ func (s *Service) preview(ctx context.Context, c Change) (Preview, error) {
 			}
 			p.snapshots[src.Name] = snap
 		}
-		nodes, skipped, err := engine.Nodes(src, p.snapshots[src.Name].Body)
+	}
+	next := &state{id: v.id, doc: p.doc, snapshots: p.snapshots}
+	if c.Source != nil || c.Subscription != nil {
+		kind, name := "providers", result.SourceID
+		if c.Source == nil {
+			kind, name = "subscriptions", result.SubscriptionID
+		}
+		inspection, err := next.inspectNodes(kind, name)
 		if err != nil {
 			return result, err
 		}
-		result.Nodes = len(nodes)
-		result.Skipped = skipped
-		for _, n := range nodes[:min(6, len(nodes))] {
-			result.Samples = append(result.Samples, n["name"].(string))
+		if len(inspection.Nodes) == 0 {
+			return result, errors.New("没有可用节点，请检查来源内容和筛选条件")
 		}
+		result.Nodes = len(inspection.Nodes)
+		for _, src := range inspection.Sources {
+			result.Skipped += src.Skipped
+		}
+		result.Inspection = &inspection
 	}
-	next := &state{id: v.id, doc: p.doc, snapshots: p.snapshots}
 	now := time.Now().Unix()
 	before, err := v.rules(now)
 	if err != nil {

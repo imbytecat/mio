@@ -35,6 +35,15 @@ func ruleLines(set RuleSet, body string) ([]string, error) {
 	return lines, nil
 }
 
+// RuleText exposes the effective classical conditions for viewing or converting a list.
+func RuleText(set RuleSet, body string) (string, error) {
+	lines, err := ruleLines(set, body)
+	if err != nil {
+		return "", err
+	}
+	return strings.Join(lines, "\n"), nil
+}
+
 func RuleProvider(set RuleSet, body string) ([]byte, error) {
 	lines, err := ruleLines(set, body)
 	if err != nil {
@@ -52,17 +61,17 @@ func Template(d *Document, bodies map[string]string) ([]byte, error) {
 		if set.URL != "" && d.Refresh.LocalRulesOnly {
 			continue
 		}
-		lines, err := ruleLines(set, bodies[set.Name])
+		text, err := RuleText(set, bodies[set.Name])
 		if err != nil {
 			return nil, err
 		}
-		t.Sets = append(t.Sets, RuleSet{Name: set.Name, Title: set.Title, Rules: strings.Join(lines, "\n")})
+		t.Sets = append(t.Sets, RuleSet{Name: set.Name, Title: set.Title, Rules: text})
 		included[set.Name] = true
 	}
 	for _, sec := range d.Sections {
 		routes := make([]Route, 0, len(sec.Routes))
 		for _, route := range sec.Routes {
-			if included[route.Set] {
+			if route.Rule != "" || included[route.Set] {
 				routes = append(routes, route)
 			}
 		}

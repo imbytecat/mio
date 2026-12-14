@@ -13,14 +13,27 @@ import (
 	"golang.org/x/text/language/display"
 )
 
-// A node's membership comes from the source role even when nodes are renamed.
-type namedNode struct {
-	name string
-	role string
+type nodeBatch struct {
+	source *Source
+	nodes  []Node
 }
 
-func prepareNodes(d *Document, sources []Source, batches map[string][]Node, reserveGroups bool) ([]Node, []namedNode, error) {
-	taken := map[string]bool{"GLOBAL": true}
+// Keep the source alongside the allocated name. A label or collision suffix
+// is part of the display name, never an indication of origin or membership.
+type namedNode struct {
+	raw    Node
+	source *Source
+	name   string
+	via    string
+}
+
+func prepareNodes(d *Document, batches []nodeBatch, reserveGroups bool) ([]namedNode, error) {
+	count := 0
+	for _, batch := range batches {
+		count += len(batch.nodes)
+	}
+	taken := make(map[string]bool, count+len(Builtins)+1)
+	taken["GLOBAL"] = true
 	for _, name := range Builtins {
 		taken[name] = true
 	}
@@ -33,13 +46,13 @@ func prepareNodes(d *Document, sources []Source, batches map[string][]Node, rese
 	for _, r := range d.Roles {
 		via[r.Name] = r.Via
 	}
-	var nodes []Node
-	var names []namedNode
-	for _, source := range sources {
-		for _, raw := range batches[source.Name] {
+	nodes := make([]namedNode, 0, count)
+	for _, batch := range batches {
+		source := batch.source
+		for _, raw := range batch.nodes {
 			original, _ := raw["name"].(string)
 			if original == "" {
-				return nil, nil, errors.New("节点没有名称")
+				return nil, errors.New("节点没有名称")
 			}
 			name := original
 			if taken[name] {
@@ -49,19 +62,34 @@ func prepareNodes(d *Document, sources []Source, batches map[string][]Node, rese
 				}
 			}
 			taken[name] = true
-			node := maps.Clone(raw)
-			node["name"] = name
-			if dialer := via[source.Role]; dialer != "" {
-				node["dialer-proxy"] = dialer
+			dialer := via[source.Role]
+			if dialer == "" {
+				dialer, _ = raw["dialer-proxy"].(string)
 			}
-			nodes = append(nodes, node)
-			names = append(names, namedNode{name, source.Role})
+			nodes = append(nodes, namedNode{raw, source, name, dialer})
 		}
 	}
+	return nodes, nil
+}
+
+// Inspections can describe an empty source, but never serve an empty download.
+func proxies(nodes []namedNode) ([]Node, error) {
 	if len(nodes) == 0 {
-		return nil, nil, errors.New("没有可用节点，保留设备现有配置")
+		return nil, errors.New("没有可用节点，保留设备现有配置")
 	}
-	return nodes, names, nil
+	out := make([]Node, len(nodes))
+	for i, node := range nodes {
+		proxy := node.raw
+		if node.name != proxy["name"] || node.via != "" && node.via != proxy["dialer-proxy"] {
+			proxy = maps.Clone(proxy)
+			proxy["name"] = node.name
+			if node.via != "" {
+				proxy["dialer-proxy"] = node.via
+			}
+		}
+		out[i] = proxy
+	}
+	return out, nil
 }
 
 func poolMembers(pool Pool, nodes []namedNode) []string {
@@ -72,7 +100,8 @@ func poolMembers(pool Pool, nodes []namedNode) []string {
 	}
 	var members []string
 	for _, node := range nodes {
-		if len(pool.Roles) > 0 && !slices.Contains(pool.Roles, node.role) || slices.Contains(pool.Except, node.role) {
+		role := node.source.Role
+		if len(pool.Roles) > 0 && !slices.Contains(pool.Roles, role) || slices.Contains(pool.Except, role) {
 			continue
 		}
 		if len(keywords) == 0 || containsKeyword(node.name, keywords) {
@@ -82,12 +111,11 @@ func poolMembers(pool Pool, nodes []namedNode) []string {
 	return members
 }
 
-func groupsFor(d *Document, policy Policy, nodes []namedNode) []map[string]any {
+func eachGroup(d *Document, policy Policy, nodes []namedNode, emit func(Group, []string)) {
 	members := map[string][]string{}
 	for _, pool := range d.Pools {
 		members[pool.Name] = poolMembers(pool, nodes)
 	}
-	groups := make([]map[string]any, 0, len(d.Groups))
 	for _, group := range d.Groups {
 		opts := policy.Groups[group.Name]
 		if opts.Prepend == nil {
@@ -100,12 +128,19 @@ func groupsFor(d *Document, policy Policy, nodes []namedNode) []map[string]any {
 		if len(choices) == 0 {
 			choices = []string{"DIRECT"}
 		}
+		emit(group, choices)
+	}
+}
+
+func groupsFor(d *Document, policy Policy, nodes []namedNode) []map[string]any {
+	groups := make([]map[string]any, 0, len(d.Groups))
+	eachGroup(d, policy, nodes, func(group Group, choices []string) {
 		entry := map[string]any{"name": group.Name, "type": group.Type, "proxies": choices}
 		if group.Type == "url-test" && group.Tolerance != nil {
 			entry["tolerance"] = *group.Tolerance
 		}
 		groups = append(groups, entry)
-	}
+	})
 	return groups
 }
 
@@ -116,26 +151,35 @@ func cloneOptions(raw any) map[string]any {
 	return result
 }
 
+func prepareSubscription(d *Document, sub Subscription, load func(Source) []Node) ([]namedNode, Policy, error) {
+	policy := slices.IndexFunc(d.Policies, func(p Policy) bool { return p.Name == sub.Policy })
+	if policy < 0 {
+		return nil, Policy{}, errors.New("找不到订阅使用的分流策略")
+	}
+	byName := make(map[string]*Source, len(d.Sources))
+	for i := range d.Sources {
+		byName[d.Sources[i].Name] = &d.Sources[i]
+	}
+	batches := make([]nodeBatch, 0, len(sub.Sources))
+	for _, name := range sub.Sources {
+		source := byName[name]
+		if source == nil {
+			return nil, Policy{}, errors.New("找不到订阅引用的节点来源")
+		}
+		batches = append(batches, nodeBatch{source, load(*source)})
+	}
+	nodes, err := prepareNodes(d, batches, true)
+	return nodes, d.Policies[policy], err
+}
+
 // Compose creates a new configuration for this request. Never mutate the base
 // DNS settings or nodes that might be shared with a different subscription.
 func Compose(d *Document, sub Subscription, batches map[string][]Node, lines []string) ([]byte, error) {
-	policy := slices.IndexFunc(d.Policies, func(p Policy) bool { return p.Name == sub.Policy })
-	if policy < 0 {
-		return nil, errors.New("找不到订阅使用的分流策略")
+	names, policy, err := prepareSubscription(d, sub, func(src Source) []Node { return batches[src.Name] })
+	if err != nil {
+		return nil, err
 	}
-	byName := map[string]Source{}
-	for _, s := range d.Sources {
-		byName[s.Name] = s
-	}
-	sources := make([]Source, 0, len(sub.Sources))
-	for _, name := range sub.Sources {
-		s, ok := byName[name]
-		if !ok {
-			return nil, errors.New("找不到订阅引用的节点来源")
-		}
-		sources = append(sources, s)
-	}
-	nodes, names, err := prepareNodes(d, sources, batches, true)
+	nodes, err := proxies(names)
 	if err != nil {
 		return nil, err
 	}
@@ -157,7 +201,7 @@ func Compose(d *Document, sub Subscription, batches map[string][]Node, lines []s
 		}
 	}
 	config["proxies"] = nodes
-	config["proxy-groups"] = groupsFor(d, d.Policies[policy], names)
+	config["proxy-groups"] = groupsFor(d, policy, names)
 	body, err := yaml.Marshal(config)
 	if err != nil {
 		return nil, errors.New("无法生成 Mihomo 配置")
@@ -184,9 +228,13 @@ func Compose(d *Document, sub Subscription, batches map[string][]Node, lines []s
 
 // Provider is the independently downloadable proxy-provider file.
 func Provider(d *Document, source Source, nodes []Node) ([]byte, error) {
-	proxies, _, err := prepareNodes(d, []Source{source}, map[string][]Node{source.Name: nodes}, false)
+	names, err := prepareNodes(d, []nodeBatch{{&source, nodes}}, false)
 	if err != nil {
 		return nil, err
 	}
-	return yaml.Marshal(map[string]any{"proxies": proxies})
+	out, err := proxies(names)
+	if err != nil {
+		return nil, err
+	}
+	return yaml.Marshal(map[string]any{"proxies": out})
 }

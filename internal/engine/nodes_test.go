@@ -48,7 +48,23 @@ func TestShareLines(t *testing.T) {
 }
 
 func TestJustMySocksLines(t *testing.T) {
-	s := Source{Adapter: "justmysocks", Include: []string{"Japan"}, Label: "JMS", Params: map[string]any{"serviceId": "1001", "subscriptionId": "00000000-0000-4000-8000-000000000001"}}
+	const address = "https://mirror.example/sub?id=example&service=1001&custom=a%2Bb"
+	s := Source{Adapter: "clash", Params: map[string]any{"url": address}}
+	const original = "- {name: 'Original name', server: 's4.portablesubmarines.com', type: ss}"
+	plain, _, err := Nodes(s, original)
+	if err != nil || len(plain) != 1 || plain[0]["name"] != "Original name" {
+		t.Fatal("unmodified import", err)
+	}
+	s.Params["preset"] = "justmysocks"
+	if u, err := SourceURL(s); err != nil || u != address {
+		t.Fatal("preset rewrote source URL")
+	}
+	mapped, _, err := Nodes(s, original)
+	if err != nil || len(mapped) != 1 || !strings.Contains(mapped[0]["name"].(string), "Japan") {
+		t.Fatal("server-based naming", err)
+	}
+	s.Include = []string{"Japan"}
+	s.Label = "JMS"
 	const body = "- {name: 's4.portablesubmarines.com:10004', type: ss}\n- {name: 's5.portablesubmarines.com:10005', type: ss}"
 	got, skipped, err := Nodes(s, body)
 	if err != nil || skipped != 0 || len(got) != 1 || got[0]["name"] != "🇯🇵 Japan SoftBank @JMS" {
@@ -87,10 +103,8 @@ func TestCatalogInputs(t *testing.T) {
 		{Adapter: "unknown"},
 		{Adapter: "surfshark", Role: "dialer", Params: s.Params},
 		{Adapter: "privatevpn", Role: "exit"},
-		{Adapter: "justmysocks", Params: map[string]any{"serviceId": "1"}},
-		{Adapter: "justmysocks", Params: map[string]any{"serviceId": "1", "subscriptionId": "00000000000040008000000000000001"}},
-		{Adapter: "justmysocks", Params: map[string]any{"serviceId": "1", "subscriptionId": "00000000-0000-4000-8000-00000000000z"}},
-		{Adapter: "justmysocks", Params: map[string]any{"serviceId": 1001, "subscriptionId": "00000000-0000-4000-8000-000000000001"}},
+		{Adapter: "clash", Params: map[string]any{"url": "https://feed.example", "preset": "missing"}},
+		{Adapter: "clash", Params: map[string]any{"url": "https://feed.example", "preset": "justmysocks", "names": map[string]string{"s1": ""}}},
 	} {
 		if _, err := SourceURL(s); err == nil {
 			t.Errorf("%s accepted invalid params", s.Adapter)

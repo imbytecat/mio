@@ -11,12 +11,12 @@ sources:
     params:
       url: https://feeds.example/standard
   - name: justmysocks
-    adapter: justmysocks
+    adapter: clash
     role: dialer
     label: JMS
     params:
-      serviceId: "1001"
-      subscriptionId: 00000000-0000-4000-8000-000000000001
+      url: https://jmssub.net/members/getsub.php?service=1001&id=00000000-0000-4000-8000-000000000001&format=clash&exclude=6
+      preset: justmysocks
       names:
         s1: 🇺🇸 United States Direct 1
         s2: 🇺🇸 United States Direct 2
@@ -24,12 +24,12 @@ sources:
         s4: 🇯🇵 Japan SoftBank
         s5: 🇳🇱 Netherlands CN2 GIA
   - name: justmysocks-mobile
-    adapter: justmysocks
+    adapter: clash
     role: dialer
     label: JMS
     params:
-      serviceId: "1002"
-      subscriptionId: 00000000-0000-4000-8000-000000000002
+      url: https://jmssub.net/members/getsub.php?service=1002&id=00000000-0000-4000-8000-000000000002&format=clash&exclude=6
+      preset: justmysocks
       names:
         s1: 🇺🇸 United States Direct 1
         s2: 🇺🇸 United States Direct 2

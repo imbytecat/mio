@@ -86,7 +86,15 @@ func (s *Service) fetch(ctx context.Context, r remote) (snapshot, error) {
 	if err != nil || len(data) > limit {
 		return snapshot{}, errors.New("下载中断或内容超过 16 MiB")
 	}
-	body := string(data)
+	var body string
+	if r.rule != nil {
+		body, err = engine.DecodeRuleBody(r.rule.Format, data)
+		if err != nil {
+			return snapshot{}, err
+		}
+	} else {
+		body = string(data)
+	}
 	count, err := r.check(body)
 	if err != nil {
 		return snapshot{}, err

@@ -7,10 +7,8 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 
-	"github.com/google/uuid"
 	"github.com/metacubex/mihomo/common/convert"
 	"github.com/metacubex/mihomo/log"
 	"go.yaml.in/yaml/v3"
@@ -23,7 +21,7 @@ type Node = map[string]any
 // Some converter warnings include entire share URLs with credentials.
 func init() { log.SetLevel(log.SILENT) }
 
-var lineID = regexp.MustCompile(`(s[0-9]+)\.portablesubmarines\.com:`)
+var lineID = regexp.MustCompile(`(?i)\b(s[0-9]+)\.portablesubmarines\.com(:|$)`)
 
 func param(s Source, key string) string {
 	value, _ := s.Params[key].(string)
@@ -82,20 +80,19 @@ func SourceURL(s Source) (string, error) {
 		if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Hostname() == "" {
 			return "", errors.New("订阅地址需要填写完整的 http 或 https 网址")
 		}
+		switch s.Params["preset"] {
+		case nil, "":
+			if _, ok := s.Params["names"]; ok {
+				return "", errors.New("自定义线路名称需要选择线路命名预设")
+			}
+		case "justmysocks":
+			if _, err := lines(s); err != nil {
+				return "", err
+			}
+		default:
+			return "", errors.New("请选择有效的订阅处理预设")
+		}
 		return address, nil
-	case "justmysocks":
-		id, err := strconv.ParseUint(param(s, "serviceId"), 10, 64)
-		if err != nil || id == 0 {
-			return "", errors.New("服务 ID 需要填写正整数")
-		}
-		key := param(s, "subscriptionId")
-		if len(key) != 36 || uuid.Validate(key) != nil {
-			return "", errors.New("订阅 ID 需要填写 UUID")
-		}
-		if _, err := lines(s); err != nil {
-			return "", err
-		}
-		return fmt.Sprintf("https://jmssub.net/members/getsub.php?service=%d&id=%s&format=clash&exclude=6", id, key), nil
 	case "surfshark", "privatevpn":
 		if param(s, "username") == "" || param(s, "password") == "" {
 			return "", errors.New("请填写服务用户名和密码")
@@ -140,7 +137,7 @@ func Nodes(s Source, body string) ([]Node, int, error) {
 		return nil, skipped, errors.New("来源中没有可用节点")
 	}
 	var aliases map[string]string
-	if s.Adapter == "justmysocks" {
+	if param(s, "preset") == "justmysocks" {
 		aliases, err = lines(s)
 		if err != nil {
 			return nil, skipped, err
@@ -166,8 +163,14 @@ func Nodes(s Source, body string) ([]Node, int, error) {
 			return nil, skipped, fmt.Errorf("第 %d 个节点缺少协议 type", i+1)
 		}
 		if aliases != nil {
-			if parts := lineID.FindStringSubmatch(name); len(parts) == 2 && aliases[parts[1]] != "" {
-				name = aliases[parts[1]]
+			server, _ := node["server"].(string)
+			for _, field := range []string{server, name} {
+				if parts := lineID.FindStringSubmatch(field); parts != nil {
+					if alias := aliases[strings.ToLower(parts[1])]; alias != "" {
+						name = alias
+					}
+					break
+				}
 			}
 		}
 		if len(s.Include) > 0 && !containsKeyword(name, s.Include) || containsKeyword(name, s.Exclude) {

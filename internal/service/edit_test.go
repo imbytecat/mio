@@ -61,7 +61,7 @@ func TestRouteDraftIsolation(t *testing.T) {
 	v := s.read()
 	sec := v.doc.Sections[0]
 	text := "DOMAIN,fixture.example"
-	p, err := s.preview(t.Context(), Change{Base: v.id, Route: &RouteEdit{Section: sec.Name, Index: 0, Target: "REJECT", Rules: &text}})
+	p, err := s.preview(t.Context(), Change{Base: v.id, Route: &RouteEdit{Action: "replace", Section: sec.Name, Index: 0, Target: "REJECT", Rule: text}})
 	if err != nil {
 		t.Fatal(err)
 	}

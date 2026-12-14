@@ -174,9 +174,19 @@ func Validate(d *Document) error {
 		if !sections.add(s.Name) {
 			return errors.New("分流层名称为空或重复")
 		}
-		for _, r := range s.Routes {
-			if !sets[r.Set] || !target(r.Target) {
-				return fmt.Errorf("分流层 %s 的规则集 %s 或出口 %s 不存在", s.Name, r.Set, r.Target)
+		for i, r := range s.Routes {
+			if !target(r.Target) {
+				return fmt.Errorf("分流层 %s 的出口 %s 不存在", s.Name, r.Target)
+			}
+			if r.Rule != "" {
+				if r.Set != "" || strings.ContainsAny(r.Rule, "\r\n\x00") {
+					return errors.New("每条分流只能引用一个规则集或填写一条匹配条件")
+				}
+				if _, err := parsePredicate(r.Rule, 0); err != nil {
+					return fmt.Errorf("分流层 %s 第 %d 条：%w", s.Name, i+1, err)
+				}
+			} else if !sets[r.Set] {
+				return fmt.Errorf("分流层 %s 的规则集 %s 不存在", s.Name, r.Set)
 			}
 		}
 	}

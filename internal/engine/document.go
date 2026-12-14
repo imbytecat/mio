@@ -108,7 +108,8 @@ type Section struct {
 }
 
 type Route struct {
-	Set    string `json:"set" yaml:"set"`
+	Set    string `json:"set,omitempty" yaml:"set,omitempty"`
+	Rule   string `json:"rule,omitempty" yaml:"rule,omitempty"`
 	Target string `json:"target" yaml:"target"`
 }
 

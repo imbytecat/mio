@@ -94,7 +94,7 @@ func TestIndependentSharing(t *testing.T) {
 	t.Cleanup(func() { s.Close() })
 	panel := newTestPanel(t, s)
 	// Identical subscription, aliases and display names are intentional.
-	feed := engine.Source{Title: "JMS", Role: "dialer", Adapter: "justmysocks", Params: map[string]any{"serviceId": "1001", "subscriptionId": "00000000-0000-4000-8000-000000000001"}}
+	feed := engine.Source{Title: "JMS", Role: "dialer", Adapter: "clash", Params: map[string]any{"url": "https://jmssub.net/members/getsub.php?service=1001&id=00000000-0000-4000-8000-000000000001&format=clash&exclude=6", "preset": "justmysocks"}}
 	first := panel.save(Change{Base: 1, Source: &feed, Subscription: &engine.Subscription{Title: "重复", Policy: "standard"}})
 	second := panel.save(Change{Base: 2, Source: &feed, Subscription: &engine.Subscription{Title: "重复", Policy: "standard", Sources: []string{first.SourceID}}})
 	if first.SourceID == second.SourceID || first.SubscriptionID == second.SubscriptionID {

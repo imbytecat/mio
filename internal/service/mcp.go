@@ -72,19 +72,20 @@ func (s *Service) registerTools(server *mcp.Server, scope string) {
 	if scope == "routing" {
 		for name := range input.Properties {
 			switch name {
-			case "base", "override", "route", "ruleSet", "removeRuleSet":
+			case "base", "override", "route", "ruleSet", "removeRuleSet", "fallback":
 			default:
 				delete(input.Properties, name)
 			}
 		}
 		delete(input.Properties["ruleSet"].Properties, "url")
 		delete(input.Properties["ruleSet"].Properties, "format")
+		delete(input.Properties["ruleSet"].Properties, "fetch")
 	}
 	registerTool(server, &mcp.Tool{
 		Name: "preview", Title: "预览修改", Description: "传入 base 和一项修改。可以同时创建来源与订阅。新建时省略 name，返回分配的 ID。试读来源时会请求上游。",
 		InputSchema: input, Annotations: &mcp.ToolAnnotations{DestructiveHint: new(false), OpenWorldHint: new(scope == "admin")},
 	}, func(ctx context.Context, c Change) (Preview, error) {
-		if scope == "routing" && c.Route == nil && c.Override == nil && c.RemoveRuleSet == "" && (c.RuleSet == nil || c.RuleSet.URL != "") {
+		if scope == "routing" && c.Fallback == nil && c.Route == nil && c.Override == nil && c.RemoveRuleSet == "" && (c.RuleSet == nil || c.RuleSet.URL != "" || c.RuleSet.Fetch) {
 			return Preview{}, errors.New("此密钥只允许修改分流和本地规则")
 		}
 		return s.preview(ctx, c)
@@ -94,6 +95,13 @@ func (s *Service) registerTools(server *mcp.Server, scope string) {
 		return
 	}
 
+	type inspectRequest struct {
+		Kind string `json:"kind" jsonschema:"providers 查看来源、subscriptions 查看合并结果"`
+		Name string `json:"name" jsonschema:"state 中的资源 ID"`
+	}
+	registerTool(server, &mcp.Tool{Name: "nodes", Title: "查看节点", Description: "从已保存的快照读取节点和分组，不请求上游，不含密码。", Annotations: read}, func(_ context.Context, b inspectRequest) (nodeInspection, error) {
+		return s.read().inspectNodes(b.Kind, b.Name)
+	})
 	registerTool(server, &mcp.Tool{Name: "configuration", Title: "读取完整配置", Description: "仅在用户明确授权时读取完整 YAML，包含来源凭据。", Annotations: read},
 		func(context.Context, struct{}) (string, error) { return s.configuration() })
 	registerTool(server, &mcp.Tool{Name: "refresh", Title: "刷新来源", Description: "下载上游并更新快照。省略 name 会刷新全部。", Annotations: &mcp.ToolAnnotations{DestructiveHint: new(true), OpenWorldHint: new(true)}}, s.forceRefresh)

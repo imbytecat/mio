@@ -19,6 +19,7 @@ type applyRequest struct {
 
 type refreshRequest struct {
 	Name string `json:"name,omitempty" jsonschema:"来源或远程规则集 ID"`
+	Kind string `json:"kind,omitempty" jsonschema:"批量刷新 providers 或 rules，省略时刷新全部"`
 }
 
 func (s *Service) resolve(_ context.Context, b resolveRequest) (engine.Resolution, error) {
@@ -53,6 +54,16 @@ func (s *Service) forceRefresh(ctx context.Context, b refreshRequest) (bool, err
 			return false, missing
 		}
 		only = []string{b.Name}
+	} else if b.Kind != "" {
+		if b.Kind != "providers" && b.Kind != "rules" {
+			return false, missing
+		}
+		only = []string{}
+		for name, r := range remotes(v.doc) {
+			if (r.source != nil) == (b.Kind == "providers") {
+				only = append(only, name)
+			}
+		}
 	}
 	_, err := s.refresh(ctx, v, only, true)
 	return err == nil, err

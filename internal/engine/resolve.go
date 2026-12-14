@@ -138,6 +138,14 @@ func BuildRules(d *Document, bodies map[string]string, now int64) (*Rules, error
 			overrides = nil
 		}
 		for _, route := range section.Routes {
+			if route.Rule != "" {
+				p, err := parsePredicate(route.Rule, 0)
+				if err != nil {
+					return nil, err
+				}
+				r.add(p, placement{section: cmp.Or(section.Title, section.Name), set: "单条规则", target: route.Target})
+				continue
+			}
 			set, ok := sets[route.Set]
 			if !ok {
 				return nil, fmt.Errorf("找不到规则集 %s", route.Set)

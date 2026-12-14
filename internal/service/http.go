@@ -113,6 +113,10 @@ func (s *Service) Handler(web fs.FS) http.Handler {
 	admin("POST /api/bots", s.addBot)
 	admin("DELETE /api/bots/{id}", s.deleteBot)
 	mux.Handle("POST /mcp", s.mcpHandler())
+	admin("GET /api/nodes/{kind}/{name}", s.inspectNodes)
+	admin("GET /api/subscription/{name}/config", s.inspectConfig)
+	admin("GET /api/source/{name}/url", s.sourceURL)
+	admin("GET /api/rules/{name}", s.ruleDetails)
 	admin("GET /api/source/{name}", func(r *http.Request) (any, error) {
 		for _, src := range s.read().doc.Sources {
 			if src.Name == r.PathValue("name") {

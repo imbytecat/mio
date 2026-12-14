@@ -61,7 +61,7 @@ func TestOrderedHostReplay(t *testing.T) {
 		{"NOT,((GEOSITE,CN))", "B", true},
 		{"IP-CIDR,203.0.113.0/24", "B", false},
 	} {
-		d := Document{Sections: []Section{{Name: "Test", Routes: []Route{{"a", "A"}, {"b", "B"}}}}, RuleSets: []RuleSet{{Name: "a", Rules: tc.text}, {Name: "b", Rules: "DOMAIN,host.example"}}}
+		d := Document{Sections: []Section{{Name: "Test", Routes: []Route{{Set: "a", Target: "A"}, {Set: "b", Target: "B"}}}}, RuleSets: []RuleSet{{Name: "a", Rules: tc.text}, {Name: "b", Rules: "DOMAIN,host.example"}}}
 		r, err := BuildRules(&d, nil, 10)
 		if err != nil {
 			t.Fatal(err)
