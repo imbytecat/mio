@@ -5,11 +5,31 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/fstest"
 
 	"go.yaml.in/yaml/v3"
 
 	"github.com/imbytecat/mio/internal/engine"
 )
+
+func TestPanelStyleNonce(t *testing.T) {
+	h := setup(t).Handler(fstest.MapFS{"index.html": {Data: []byte(`<meta name="mio-styles" nonce="MIO_STYLE_NONCE">`)}})
+	var last string
+	for range 2 {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest("GET", "/", nil))
+		csp := w.Header().Get("Content-Security-Policy")
+		_, tail, found := strings.Cut(csp, "style-src-elem 'self' 'nonce-")
+		nonce, _, ok := strings.Cut(tail, "'")
+		if !found || !ok || nonce == "" || last == nonce || !strings.Contains(w.Body.String(), `nonce="`+nonce+`"`) {
+			t.Fatal("missing or reused per-page style nonce")
+		}
+		if strings.Contains(csp, "unsafe-inline") || !strings.Contains(csp, "style-src-attr 'none'") || !strings.Contains(csp, "default-src 'self'") {
+			t.Fatal("unrestricted inline styles or scripts")
+		}
+		last = nonce
+	}
+}
 
 func TestDeviceAndAdmin(t *testing.T) {
 	s := setup(t)

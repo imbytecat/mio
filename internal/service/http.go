@@ -1,7 +1,9 @@
 package service
 
 import (
+	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"io"
@@ -10,6 +12,8 @@ import (
 )
 
 const maxRequestBytes = 8 << 20
+
+const panelPolicy = "default-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'"
 
 type handler func(*http.Request) (any, error)
 
@@ -143,14 +147,24 @@ func (s *Service) Handler(web fs.FS) http.Handler {
 			fromPanel.ServeHTTP(w, r)
 		})
 	}
-	files := http.FileServerFS(web)
-	mux.Handle("GET /{$}", files)
-	mux.Handle("GET /assets/", files)
+	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
+		page, err := fs.ReadFile(web, "index.html")
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		// Ant Design signs its generated theme styles with this response's nonce.
+		nonce := rand.Text()
+		w.Header().Set("Content-Security-Policy", panelPolicy+"; style-src-elem 'self' 'nonce-"+nonce+"'; style-src-attr 'none'")
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Write(bytes.Replace(page, []byte("MIO_STYLE_NONCE"), []byte(nonce), 1))
+	})
+	mux.Handle("GET /assets/", http.FileServerFS(web))
 	return http.NewCrossOriginProtection().Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "no-referrer")
-		w.Header().Set("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'")
+		w.Header().Set("Content-Security-Policy", panelPolicy)
 		limit := int64(maxRequestBytes)
 		switch r.URL.Path {
 		case "/api/setup", "/api/session", "/api/password":
