@@ -4,19 +4,41 @@
 
 在 [Releases](https://github.com/imbytecat/mio/releases) 选择版本。Linux 和 macOS 分别下载 `linux` 和 `darwin` 的 tar.gz，Windows 下载 zip。x86-64 选 `amd64`，Apple Silicon 和其他 64 位 ARM 设备选 `arm64`。同时下载 `checksums.txt`。在 Linux 上可将两份文件放到同一目录，运行 `sha256sum --ignore-missing -c checksums.txt`。
 
-解压后用 `./mio --version` 检查版本，Windows 用 `mio.exe --version`。程序已包含面板和默认配置。按下文设置环境变量和数据目录，启动时将 `./dist/mio` 换成解压后的可执行文件路径。
+解压后用 `./mio --version` 检查版本，Windows 用 `mio.exe --version`。程序已包含面板和默认配置。运行 `./mio` 即可启动，无需预设管理员凭据。默认数据目录是当前工作目录下的 `data`。用 `-data` 指定固定目录，避免更换工作目录时创建空实例。
 
 ## Docker Compose
 
-先在密码管理器中保存随机令牌，按[首页](../README.md)设置 `ACCESS_TOKEN`，运行 `docker compose up -d --build`。也可以在仓库根目录权限为 `0600` 的 `.env` 中设置环境变量。请勿提交或发送 `.env`。镜像使用 mise 构建，仅将静态可执行文件、证书、许可和运行目录带入最终镜像。进程以 UID/GID 65532 运行，数据写入命名卷 `mio-data` 的 `/data`。
+在仓库目录运行 `docker compose up -d`，再用 `docker compose logs mio` 查看最新启动链接。镜像使用 mise 构建，进程以 UID/GID 65532 运行，数据写入命名卷 `mio-data` 的 `/data`。容器没有 shell，管理命令直接执行 `/mio`。
 
 - 默认映射 `127.0.0.1:8787`。反向代理与服务在同一台主机时，将 HTTPS 站点根路径转发到这里。面板、下载地址和机器人接口共用该站点。请保留 `Host` 和 `Authorization`，传递可信的 `X-Forwarded-Proto`，禁用含查询参数的访问日志。
 - 更新前执行 `docker compose stop` 并备份命名卷。更新源代码后再执行 `docker compose up -d --build`。`docker compose down` 保留数据，添加 `-v` 会删除卷。容器不附带可选的 Mihomo 可执行文件。
-- 更换管理员令牌后重新创建容器。分享链接和机器人密钥独立管理，不随管理员令牌变化。只向可信设备分享订阅，任何持有链接的人都能读取下发的内容。
+
+## 首次设置和登录
+
+第一次启动时，终端或容器日志会显示一条 15 分钟内有效的链接。打开它，输入两次管理员密码并保存，即可进入面板。密码需要 12 到 128 个字符，建议用密码管理器生成并保存。每个实例只有一个管理员，无需用户名或注册。
+
+- 设置码位于链接的 `#setup=` 之后。浏览器读取后清除地址片段，提交密码时才会发送设置码。未完成设置前请保护启动日志和链接。链接过期后重启服务，使用最新一条链接。初始化成功后重启不会再显示链接。
+- 在远程主机部署时，请从自己的 HTTPS 站点打开面板，在首次设置页粘贴链接或设置码。日志里的 `127.0.0.1` 指向运行 Mio 的主机。
+- 之后只需输入密码。面板会话存入 SQLite，有效期 12 小时，服务重启后仍可使用。在「设置 → 登录与安全」可查看和退出其他设备。修改密码需要当前密码，成功后所有面板会话失效。
+- 从 v1.0.0 升级时，先备份并继续使用原数据目录，更新 Compose 文件并重新构建。现有实例首次升级也需要按上述流程设置密码。旧环境变量和管理员 Bearer 凭据不再使用，原来的订阅、历史、快照、分享链接和机器人密钥保留。
+
+### 忘记密码
+
+在有权访问数据目录的主机终端执行下面对应的命令。按提示输入两次新密码，输入时不会回显。可在服务运行中操作。
+
+```sh
+# 二进制部署，路径与启动时保持一致
+./mio reset-password -data ./data
+
+# Docker Compose
+docker compose exec mio /mio reset-password -data /data
+```
+
+自动化时可通过标准输入传入一行密码。请勿把密码写在命令行参数中。重置只更新管理员密码并结束面板登录。分享链接和机器人密钥需单独删除。
 
 ## 构建和启动
 
-生产运行一个 Go 进程，使用本地持久化目录。SQLite 驱动使用 `modernc.org/sqlite`。开发、预览和发布脚本都设置 `CGO_ENABLED=0`，无需安装 C 编译器。pnpm 管理前端依赖，Node.js 运行 Vite 和面板检查工具。构建不需要管理员令牌或订阅凭据。
+生产运行一个 Go 进程，使用本地持久化目录。SQLite 驱动使用 `modernc.org/sqlite`。开发、预览和发布脚本都设置 `CGO_ENABLED=0`，无需安装 C 编译器。pnpm 管理前端依赖，Node.js 运行 Vite 和面板检查工具。构建不需要管理员密码或订阅凭据。
 
 ```sh
 mise trust
@@ -25,11 +47,9 @@ mise run deps
 mise run validate
 ```
 
-发布物为 `dist/mio`，包含默认配置与静态资源。请在兼容的操作系统和架构上运行。为服务设置独立、随机的 `ACCESS_TOKEN` 环境变量，限制数据目录只允许服务账号访问。开发机可用下面的方式交互输入。
+发布物为 `dist/mio`，包含默认配置与静态资源。限制数据目录只允许服务账号访问。
 
-```bash
-read -rs -p "ACCESS_TOKEN " ACCESS_TOKEN
-export ACCESS_TOKEN
+```sh
 ./dist/mio -listen 127.0.0.1:8787 -data ./data
 ```
 
@@ -55,15 +75,22 @@ export ACCESS_TOKEN
 
 - 「设置」导出、编辑和导入 `version: 2` 的整份配置 YAML，格式见[出厂文档](../internal/engine/seed.yaml)。必须指定 `refresh.nodes` 和 `refresh.rules`。只有显式标记 `beforeOverrides: true` 的分流层优先于个人规则，分流层名称不影响顺序。文件含节点凭据，导入后先看预览，确认替换范围，再按需刷新。
 - 历史保留最近 20 个版本。删除资源会一并删除它的链接和快照。恢复配置会创建新版本，不会找回已删除的链接。每条链接持有独立 token，泄露时新建链接并删除旧链接即可。
-- 完整备份时先停止服务，复制整个数据目录，包括 SQLite 主文件和可能存在的 WAL。恢复时在空目录还原副本，使用相同的 `-data` 路径启动。数据库备份含设备令牌，回退数据库会把链接状态一起回退。
+- 完整备份时先停止服务，复制整个数据目录，包括 SQLite 主文件和可能存在的 WAL。恢复时在空目录还原副本，使用相同的 `-data` 路径启动。数据库备份含管理员密码哈希、会话、节点与设备令牌。还原后密码、未过期会话和链接会一起回退。请保护备份，必要时重置密码并检查分享和机器人授权。
 - 启动、导入和历史恢复只接受当前格式。程序不会自动迁移或覆盖不支持的配置。文档格式版本与面板显示的保存版本号相互独立。
 
 ## HTTP 接口
 
-管理请求使用 Bearer 头，面板通过 `POST /api/session` 提交 `accessToken` 换取有效期 12 小时的 HttpOnly Cookie。`DELETE /api/session` 退出。管理员令牌只能用于登录或 Bearer 头。设备使用独立随机链接。
+管理请求使用面板登录后的 HttpOnly Cookie。只在 HTTPS 或本机使用。设备使用独立的分享链接，自动化使用带权限的 MCP 密钥。管理员密码仅用于面板登录与改密。
 
 | 请求                                      | 用途                                                  |
 | ----------------------------------------- | ----------------------------------------------------- |
+| GET /api/session                          | 查询 setupRequired 和 authenticated                    |
+| POST /api/setup                           | 首次提交 code 和 password，成功后自动登录              |
+| POST /api/session                         | 提交 password 登录                                     |
+| DELETE /api/session                       | 退出当前会话                                           |
+| POST /api/password                        | 提交 currentPassword 和 newPassword，退出全部会话     |
+| GET /api/sessions                         | 查看当前有效的面板登录                                 |
+| DELETE /api/sessions/{id}                 | 退出指定的其他设备                                     |
 | GET /api/state                            | 来源状态、分流顺序、策略、版本、设备与检查结果        |
 | GET /api/source/{name}、GET /api/document | 显式读取来源参数或整份配置，含凭据                    |
 | POST /api/resolve                         | 传入 host，返回首条命中与不确定项                     |
@@ -84,7 +111,7 @@ export ACCESS_TOKEN
 
 ## 机器人接入
 
-在面板「设置」创建机器人密钥，明文仅显示一次。每个助手使用独立密钥，请保存在客户端的凭据设置中。删除后新请求立即失效。远程客户端需要能访问本站的 HTTPS 入口。使用 `Authorization: Bearer <机器人密钥>`，不要将密钥放进 URL。机器人凭据不能登录管理面板，管理员登录令牌也不能用于 MCP。
+在面板「设置」创建机器人密钥，明文仅显示一次。每个助手使用独立密钥，请保存在客户端的凭据设置中。删除后新请求立即失效。远程客户端需要能访问本站的 HTTPS 入口。使用 `Authorization: Bearer <机器人密钥>`，不要将密钥放进 URL。机器人凭据不能登录管理面板，面板登录也不能用于 MCP。
 
 唯一的机器人入口是 `POST /mcp`，使用 [MCP 2026-07-28 的 Streamable HTTP](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http)。选择支持该协议和 Bearer 认证的客户端，地址填写 `https://你的域名/mcp`。服务端按密钥权限提供工具列表。通过 `server/discover` 发现能力，`tools/list` 查询工具和参数，`tools/call` 调用工具。每次请求都校验密钥，服务端无需维护协议会话。当前使用预先创建的密钥，不提供 OAuth 授权服务器。
 
@@ -104,7 +131,7 @@ export ACCESS_TOKEN
 
 - 从仓库根目录执行 `mise tasks` 查看任务。`mise run deps` 在 `web/` 内用 pnpm 按锁文件安装前端依赖。添加依赖用 `mise exec -- pnpm --dir web add 包名`，版本默认精确锁定。
 - `mise run dev` 构建面板到 `web/dist`，然后运行 `cmd/mio`。另开终端可用 `mise run dev:panel` 启动 Vite 热更新，接口代理到 `127.0.0.1:8787`。
-- `mise run preview:fixture` 运行 `cmd/preview`，使用临时数据库和固定的虚构网络，测试入口与令牌见[首页](../README.md)。远程规则夹具是占位数据，部分预期域名会显示偏差。
+- `mise run preview:fixture` 运行 `cmd/preview`，使用临时数据库和固定的虚构网络，启动后用终端里的链接设置本次预览的密码，详见[首页](../README.md)。远程规则夹具是占位数据，部分预期域名会显示偏差。
 - `mise run validate` 执行面板静态检查、Go vet、GoReleaser 配置检查、发布构建和 Go 测试。发布测试重启 SQLite 后用设备接口逐份核对完整配置。
 - `mise run test:race` 按需安装 Zig，用 `zig cc` 和 cgo 运行 Go 竞态检测。普通测试和发布构建不依赖 C 编译器。
 - `mise run test:kernel` 按需安装与 Go 模块版本一致的 Mihomo，对三份夹具额外运行内核校验。Geo 数据放在 `.cache/kernel`。

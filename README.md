@@ -10,19 +10,24 @@ Mio 把多个来源的节点和你的分流规则组合成 Mihomo 订阅。可�
 
 ## 用 Docker Compose 自部署
 
-在密码管理器里生成并保存一串随机的管理员令牌，然后用 Bash 执行以下命令。
+在装有 Docker 和 Compose 的主机上执行以下命令。
 
 ```bash
 git clone https://github.com/imbytecat/mio.git
 cd mio
-read -rs -p '管理员令牌 ' ACCESS_TOKEN
-export ACCESS_TOKEN
-docker compose up -d --build
+docker compose up -d
+docker compose logs mio
 ```
 
-打开 <http://127.0.0.1:8787>，输入刚才设置的令牌。数据保存在 `mio-data` 命名卷。默认只有本机可以访问。给其他设备使用时，先配置 HTTPS 反向代理，再从公开域名打开面板复制链接。更新、备份和访问设置见[部署说明](docs/deployment.md)。
+首次启动会在日志里显示一个 **15 分钟内有效的一次性链接**。打开链接，设置管理员密码即可进入面板。以后直接访问 <http://127.0.0.1:8787> 并用密码登录。未设置密码时，重启服务可获取新链接。请勿转发链接或公开启动日志。
 
-也可从 [GitHub Releases](https://github.com/imbytecat/mio/releases) 下载对应系统的压缩包，核对 `checksums.txt`，解压后设置 `ACCESS_TOKEN` 并运行 `./mio`。Windows 使用 `mio.exe`。运行二进制无需安装 Node.js、Go 或数据库服务。
+数据保存在 `mio-data` 命名卷。默认只有本机可以访问。远程部署时，先配置 HTTPS 反向代理，在自己的 HTTPS 站点粘贴启动链接或设置码。更新、备份和密码重置见[部署说明](docs/deployment.md)。
+
+## 直接运行
+
+从 [GitHub Releases](https://github.com/imbytecat/mio/releases) 下载对应系统的压缩包，核对 `checksums.txt`，解压后在终端运行 `./mio`。Windows 使用 `mio.exe`。打开终端显示的链接完成首次设置。运行二进制无需安装 Node.js、Go 或数据库服务。
+
+在「设置 → 登录与安全」修改密码或退出其他设备。忘记密码时，在主机执行 `./mio reset-password`，使用 Compose 时执行 `docker compose exec mio /mio reset-password -data /data`。重置会退出所有面板登录，保留订阅、分享链接和机器人密钥。
 
 ## 创建和分享
 
@@ -59,7 +64,7 @@ mise run deps
 mise run preview:fixture
 ```
 
-打开 <http://127.0.0.1:8788>，测试令牌为 `fixture-admin`。加 `--empty` 体验首次创建，加 `--outage` 模拟上游故障。预览只读虚构夹具，不访问真实订阅，退出后丢弃更改。
+打开终端显示的 `127.0.0.1:8788` 一次性链接，设置仅用于本次预览的临时密码。加 `--empty` 体验首次创建，加 `--outage` 模拟上游故障。预览只读虚构夹具，不访问真实订阅，退出后丢弃更改。
 
 - `mise run dev` 启动本地服务，`mise run dev:panel` 单独运行 Vite 热更新。
 - `mise run validate` 检查、构建并测试，生成 `dist/mio`。前端依赖与锁文件都在 `web/`，由 pnpm 管理，工具用 Node.js 运行。
