@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -82,7 +83,13 @@ func openDB(dir string, create bool) (*sql.DB, error) {
 			return nil, err
 		}
 	}
-	u := url.URL{Scheme: "file", Path: path, RawQuery: "mode=rw&_busy_timeout=5000&_journal_mode=WAL&_txlock=immediate"}
+	// SQLite expects file:///C:/... on Windows. Without the leading slash,
+	// net/url puts the drive letter in the URI authority.
+	uriPath := filepath.ToSlash(path)
+	if !strings.HasPrefix(uriPath, "/") {
+		uriPath = "/" + uriPath
+	}
+	u := url.URL{Scheme: "file", Path: uriPath, RawQuery: "mode=rw&_busy_timeout=5000&_journal_mode=WAL&_txlock=immediate"}
 	db, err := sql.Open("sqlite", u.String())
 	if err != nil {
 		return nil, err
