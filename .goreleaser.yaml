@@ -19,10 +19,7 @@ archives:
     format_overrides:
       - goos: windows
         formats: [zip]
-    files:
-      - LICENSE
-      - README.md
-      - docs/deployment.md
+    files: [LICENSE]
 
 checksum:
   name_template: checksums.txt
