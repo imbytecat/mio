@@ -5,12 +5,10 @@ import { api, type Device, type Panel } from '../api.ts'
 import { Dialog, Identity, Notice, Section, Submit, timestamp, useAction } from './ui.tsx'
 
 const descriptions = {
-  subscriptions:
-    '在 Mihomo 客户端添加远程订阅，粘贴链接。持有链接的人可以下载含节点凭据的完整配置。',
-  providers: '作为 Mihomo 的 proxy-provider 使用。链接包含该来源筛选后的节点和连接凭据。',
-  rules: '作为 Mihomo 的 rule-provider 使用，格式为 YAML，行为为 classical。只含匹配条件。',
-  templates:
-    '在另一台 Mio 的分流页导入下载的模板，再添加自己的来源。模板不含来源、节点、分享链接或个人规则。',
+  subscriptions: '完整订阅 · 含节点凭据，仅分享给可信的人。',
+  providers: 'proxy-provider · 含节点凭据，仅分享给可信的人。',
+  rules: 'rule-provider · classical / YAML',
+  templates: '分流模板 · 不含节点和个人规则',
 }
 
 export function ShareButton({
@@ -109,7 +107,7 @@ export function Devices({
   const inactive =
     kind === 'rules' &&
     panel.data.refresh.localRulesOnly &&
-    !panel.data.sets.find((set) => set.name === name)?.rules
+    !!panel.data.sets.find((set) => set.name === name)?.format
   function close() {
     set(undefined)
     setLabel('')
@@ -124,11 +122,9 @@ export function Devices({
   )
   return (
     <Section title={heading} count={links.length} actions={add}>
-      {inactive && <Notice>此远程规则已停用。请在设置中启用并刷新后再分享。</Notice>}
+      {inactive && <Notice>请先在规则集页启用远程规则。</Notice>}
       <div className="table">
-        {!links.length && !inactive && (
-          <div className="blank">为每位朋友或设备创建独立链接，随时可以单独删除。</div>
-        )}
+        {!links.length && !inactive && <div className="blank">尚未创建分享链接</div>}
         {links.map((l) => (
           <div className="row device" key={l.id}>
             <Identity

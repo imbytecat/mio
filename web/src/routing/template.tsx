@@ -12,9 +12,7 @@ export function Template({ panel }: { panel: Panel }) {
   return (
     <Section title="分流模板">
       <div className="connection stack">
-        <p>
-          把分流分享给朋友，让对方使用自己的节点。只包含角色、节点池、分组、策略和规则。已启用的远程规则会转成本地内容，个人规则和上游地址不会分享。
-        </p>
+        <p>分享分流和代理组，不含节点与上游地址。</p>
         <div className="actions">
           <ShareButton panel={panel} kind="templates" name="routing" label="分流模板" />
           <a className="btn" href="/templates/routing?dl=1">

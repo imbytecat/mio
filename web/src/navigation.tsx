@@ -6,7 +6,7 @@ import { Brand } from './components/ui.tsx'
 
 const routes = [
   { id: 'subscriptions', label: '订阅', icon: Layers },
-  { id: 'sources', label: '来源', icon: Server },
+  { id: 'sources', label: '节点来源', icon: Server },
   { id: 'routing', label: '分流', icon: Route },
   { id: 'history', label: '历史', icon: History },
   { id: 'settings', label: '设置', icon: Settings },
@@ -26,13 +26,23 @@ export function usePage() {
   return current?.id ?? 'subscriptions'
 }
 
-export function Rail({ page, warn, search }: { page: Page; warn: boolean; search: () => void }) {
+export function Rail({
+  page,
+  warn,
+  version,
+  search,
+}: {
+  page: Page
+  warn: boolean
+  version: number
+  search: () => void
+}) {
   useEffect(() => {
     function shortcut(event: KeyboardEvent) {
       if (
         (event.metaKey || event.ctrlKey) &&
         event.key.toLowerCase() === 'k' &&
-        !document.querySelector('dialog[open]')
+        !document.querySelector('[role=dialog]')
       ) {
         event.preventDefault()
         search()
@@ -49,7 +59,7 @@ export function Rail({ page, warn, search }: { page: Page; warn: boolean; search
       aria-label={label}
       onClick={() => navigate(id)}
     >
-      <Icon size={20} />
+      <Icon size={17} />
       <span>{label}</span>
       {id === 'sources' && warn && <i aria-label="有异常" className="dot warn" />}
     </button>
@@ -58,14 +68,17 @@ export function Rail({ page, warn, search }: { page: Page; warn: boolean; search
     <aside>
       <Brand />
       <div id="tools">
-        <button className="navitem search" aria-label="查域名或操作" onClick={search}>
-          <Search size={17} />
-          <span>查域名或操作</span>
+        <button className="navitem search" aria-label="查询分流" onClick={search}>
+          <Search size={16} />
+          <span>查询分流</span>
           <kbd>{navigator.platform.includes('Mac') ? '⌘' : 'Ctrl'} K</kbd>
         </button>
       </div>
-      <nav aria-label="主导航">{items.slice(0, -1)}</nav>
-      <div id="modes">{items.at(-1)}</div>
+      <nav aria-label="主导航">{items}</nav>
+      <div className="rail-meta">
+        <i className="dot" />
+        配置版本 {version}
+      </div>
     </aside>
   )
 }

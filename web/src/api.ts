@@ -13,10 +13,31 @@ export type Status = {
   name: string
   title: string
   adapter: string
+  preset?: string
   role: string
   count: number
   saved: number
   failure: string
+}
+export type NodeInspection = {
+  nodes: {
+    name: string
+    type: string
+    server: string
+    port: string
+    source: string
+    role: string
+    via: string
+  }[]
+  sources: {
+    name: string
+    title: string
+    count: number
+    saved: number
+    skipped: number
+    failure: string
+  }[]
+  groups: { name: string; type: string; proxies: string[] }[]
 }
 export type Subscription = { name: string; title?: string; policy: string; sources: string[] }
 export type Device = {
@@ -47,7 +68,19 @@ export type Hit = {
 }
 type Effect = { host: string; before: string; after: string }
 type Named = { name: string; title: string; note: string }
-export type RouteEdit = { section: string; index: number; target: string; rules?: string }
+export type Route = { set?: string; rule?: string; target: string }
+export type RouteEdit = {
+  section: string
+  index: number
+  action: 'insert' | 'replace' | 'delete'
+  set?: string
+  rule?: string
+  target?: string
+  destination?: string
+  position?: number
+}
+export type RuleSet = Named & { rules: string; format: string }
+export type RuleDetails = RuleSet & { url: string; snapshot: string; count: number }
 export type State = {
   adapters: {
     name: string
@@ -56,15 +89,16 @@ export type State = {
     fields: {
       key: string
       label: string
-      input: 'text' | 'password' | 'list' | 'code' | 'pairs'
+      input: 'text' | 'password' | 'list' | 'code' | 'pairs' | 'url' | 'preset'
       initial: string | string[] | Record<string, string>
     }[]
   }[]
   sections: (Named & {
     beforeOverrides: boolean
-    routes: { set: string; target: string }[] | null
+    routes: Route[] | null
   })[]
-  sets: (Named & { rules: string })[]
+  sets: RuleSet[]
+  fallback: { china: string; other: string }
   version: number
   kernel: string
   sources: Status[]
@@ -88,9 +122,11 @@ export type Change = {
     rules?: string
     url?: string
     format?: string
-    section: string
-    target: string
+    section?: string
+    target?: string
+    fetch?: boolean
   }
+  fallback?: State['fallback']
   removeRuleSet?: string
   template?: string
   source?: Source
@@ -113,7 +149,8 @@ export type Preview = {
   effects: Effect[]
   warnings: string[]
   counts: Record<string, number>
-  samples: string[]
+  inspection?: NodeInspection
+  ruleCount?: number
   skipped: number
   nodes: number
   checked: number
@@ -121,6 +158,7 @@ export type Preview = {
 export type Panel = {
   data: State
   reload: () => Promise<State>
+  openSubscription: (name: string) => void
   saved: (change: Change, version: number, preview: Preview) => Promise<void>
 }
 export async function api<T>(

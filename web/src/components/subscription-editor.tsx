@@ -3,18 +3,16 @@ import { useState } from 'react'
 
 import { title, type Panel, type Subscription } from '../api.ts'
 import { Edit } from './edit.tsx'
-import { fresh, SourceFields } from './source-fields.tsx'
+import { fresh, SourceFields, trialLabel } from './source-fields.tsx'
 
 export function Editor({
   panel,
   sub,
   close,
-  remove,
 }: {
   panel: Panel
   sub: Subscription
   close: () => void
-  remove: () => void
 }) {
   const { data } = panel
   const editing = !!sub.name
@@ -32,7 +30,8 @@ export function Editor({
       heading={editing ? '修改订阅' : '创建订阅'}
       panel={panel}
       close={close}
-      label={create ? '试读并预览' : '预览改动'}
+      label={create ? trialLabel(source) : '预览订阅节点'}
+      wide
       change={() => ({
         subscription: draft,
         ...(create ? { source } : {}),
@@ -48,7 +47,6 @@ export function Editor({
           value={draft.title ?? draft.name}
           onChange={(e) => set({ ...draft, title: e.target.value })}
         />
-        {editing && <small>订阅 ID · {draft.name}，改名不影响分享链接。</small>}
       </label>
       <label className="field">
         分流策略
@@ -63,7 +61,7 @@ export function Editor({
       </label>
       <div className="choices">
         <b>节点来源</b>
-        <small>按勾选顺序合并，第一份来源提供用量信息。重名节点会自动区分。</small>
+        {!!ordered.length && <small>按勾选顺序合并</small>}
         {ordered.map((name, index) => {
           const item = data.sources.find((s) => s.name === name)
           const chosen = draft.sources.includes(name)
@@ -125,11 +123,6 @@ export function Editor({
           设备备注
           <input required value={device} onChange={(e) => rename(e.target.value)} />
         </label>
-      )}
-      {editing && (
-        <button type="button" className="text bad" onClick={remove}>
-          删除订阅
-        </button>
       )}
     </Edit>
   )

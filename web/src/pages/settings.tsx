@@ -1,3 +1,4 @@
+import { Tabs } from '@base-ui/react/tabs'
 import { History, LogOut, SlidersHorizontal } from 'lucide-react'
 import { useState } from 'react'
 
@@ -42,9 +43,6 @@ function RefreshSettings({ panel }: { panel: Panel }) {
             />
             启用远程规则列表
           </label>
-          <small>
-            启用后，手动刷新或下载订阅时会从第三方获取规则。打开面板和查询域名不会触发请求。
-          </small>
           <label className="field">
             来源刷新间隔（分钟）
             <input
@@ -96,65 +94,74 @@ export function Settings({ panel }: { panel: Panel }) {
         </button>
       </Header>
       {action.failure}
-      <div className="table">
-        <div className="row">
-          <Identity
-            icon={SlidersHorizontal}
-            title="配置校验"
-            detail={
-              data.kernel ? 'Mihomo ' + data.kernel : '仅结构检查，启动时指定 -mihomo 启用完整校验'
-            }
-          />
-        </div>
-        <RefreshSettings panel={panel} />
-      </div>
-      <Security />
-      <Bots />
-      <Section title="配置文档">
-        <div className="stack">
-          <p>
-            在 YAML 中管理规则集、代理组、策略、DNS
-            和刷新间隔。保存后立即生效，下一次下载使用新配置。
-          </p>
-          <Notice>配置包含来源地址和凭据，请妥善保管。导出不含设备链接、快照或版本历史。</Notice>
-          <div className="actions">
-            <button
-              className="primary"
-              onClick={() => void action.run(async () => set(await api<string>('document')))}
-            >
-              编辑配置
-            </button>
-            <button
-              className="btn"
-              onClick={() =>
-                void action.run(async () => {
-                  const text = await api<string>('document')
-                  const url = URL.createObjectURL(new Blob([text], { type: 'application/yaml' }))
-                  const a = document.createElement('a')
-                  a.href = url
-                  a.download = 'mio-' + data.version + '.private.yaml'
-                  a.click()
-                  setTimeout(() => URL.revokeObjectURL(url), 1000)
-                })
-              }
-            >
-              导出 YAML
-            </button>
-            <label className="btn file">
-              导入 YAML
-              <input
-                type="file"
-                accept=".yaml,.yml"
-                onChange={(e) => {
-                  const file = e.target.files?.[0]
-                  if (file) void action.run(async () => set(await file.text()))
-                  e.target.value = ''
-                }}
+      <Tabs.Root defaultValue="config">
+        <Tabs.List className="tabs" aria-label="设置分类">
+          <Tabs.Tab value="config">常规</Tabs.Tab>
+          <Tabs.Tab value="security">登录与安全</Tabs.Tab>
+          <Tabs.Tab value="bots">MCP 助手</Tabs.Tab>
+        </Tabs.List>
+        <Tabs.Panel value="config">
+          <div className="table">
+            <div className="row">
+              <Identity
+                icon={SlidersHorizontal}
+                title="配置校验"
+                detail={data.kernel ? 'Mihomo ' + data.kernel : '结构检查'}
               />
-            </label>
+            </div>
+            <RefreshSettings panel={panel} />
           </div>
-        </div>
-      </Section>
+          <Section title="完整配置">
+            <div className="stack">
+              <small>含来源地址和凭据，请勿公开。</small>
+              <div className="actions">
+                <button
+                  className="primary"
+                  onClick={() => void action.run(async () => set(await api<string>('document')))}
+                >
+                  编辑配置
+                </button>
+                <button
+                  className="btn"
+                  onClick={() =>
+                    void action.run(async () => {
+                      const text = await api<string>('document')
+                      const url = URL.createObjectURL(
+                        new Blob([text], { type: 'application/yaml' }),
+                      )
+                      const a = document.createElement('a')
+                      a.href = url
+                      a.download = 'mio-' + data.version + '.private.yaml'
+                      a.click()
+                      setTimeout(() => URL.revokeObjectURL(url), 1000)
+                    })
+                  }
+                >
+                  导出 YAML
+                </button>
+                <label className="btn file">
+                  导入 YAML
+                  <input
+                    type="file"
+                    accept=".yaml,.yml"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0]
+                      if (file) void action.run(async () => set(await file.text()))
+                      e.target.value = ''
+                    }}
+                  />
+                </label>
+              </div>
+            </div>
+          </Section>
+        </Tabs.Panel>
+        <Tabs.Panel value="security">
+          <Security />
+        </Tabs.Panel>
+        <Tabs.Panel value="bots">
+          <Bots />
+        </Tabs.Panel>
+      </Tabs.Root>
       {content !== undefined && (
         <Edit
           wide

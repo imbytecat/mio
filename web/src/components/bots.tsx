@@ -46,14 +46,9 @@ export function Bots() {
     >
       <div className="connection stack">
         <div>
-          <b>MCP · Streamable HTTP</b>
-          <p>将此地址添加到 MCP 客户端，认证选择 Bearer，填入下方创建的密钥。</p>
+          <b>Streamable HTTP · Bearer</b>
           <code>{location.origin}/mcp</code>
         </div>
-        <small>
-          需要支持 2026-07-28 版协议的客户端。云端助手需要可访问的 HTTPS
-          地址。每个助手使用独立密钥，不要把密钥或管理员密码发到聊天框。
-        </small>
         {error && <Notice>{reason(error)}</Notice>}
         {keys.length > 0 && (
           <div className="table">

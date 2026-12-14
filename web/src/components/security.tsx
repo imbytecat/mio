@@ -60,7 +60,6 @@ export function Security() {
             </div>
           ))}
         </div>
-        <small>每次登录有效期为 12 小时。退出设备只影响该次面板登录。</small>
       </div>
       {changing && (
         <Dialog title="修改管理员密码" close={close} locked={action.busy}>

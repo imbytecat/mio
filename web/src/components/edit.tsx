@@ -1,22 +1,15 @@
 import { useRef, useState, type ReactNode } from 'react'
 
 import { api, type Change, type Panel, type Preview } from '../api.ts'
+import { NodeList } from './node-list.tsx'
 import { Dialog, Notice, Submit, useAction } from './ui.tsx'
 
 export function Summary({ preview: p }: { preview: Preview }) {
   return (
     <div className="stack">
       <h3>{p.note}</h3>
-      {p.nodes > 0 && (
-        <div>
-          <b>保留 {p.nodes} 个节点</b>
-          <p>
-            {p.samples.join(' · ')}
-            {p.nodes > p.samples.length ? ' …' : ''}
-          </p>
-        </div>
-      )}
-      {p.skipped > 0 && <Notice>有 {p.skipped} 行无法识别，保存时会跳过。</Notice>}
+      {p.inspection && <NodeList data={p.inspection} />}
+      {p.ruleCount !== undefined && <b>已读取 {p.ruleCount} 条有效规则</b>}
       {p.effects.length > 0 && (
         <div className="table">
           {p.effects.map((e) => (
@@ -29,23 +22,10 @@ export function Summary({ preview: p }: { preview: Preview }) {
           ))}
         </div>
       )}
-      {Object.keys(p.counts).length > 0 && (
-        <p>
-          保存后各订阅的节点数
-          <br />
-          {Object.entries(p.counts)
-            .map(([name, count]) => name + ' · ' + count)
-            .join('　')}
-        </p>
-      )}
       {p.warnings.map((w) => (
         <Notice key={w}>{w}</Notice>
       ))}
-      <small>
-        {p.checked
-          ? 'Mihomo 已校验 ' + p.checked + ' 份配置'
-          : '已通过结构检查，未运行完整内核校验'}
-      </small>
+      {p.checked > 0 && <small>Mihomo 已校验 {p.checked} 份配置</small>}
     </div>
   )
 }
@@ -92,7 +72,9 @@ export function Edit({
             const draft = change()
             const preview = await api<Preview>('preview', { base, ...draft })
             setResult({ preview, draft })
-            form.current?.closest('dialog')?.scrollTo(0, 0)
+            const dialog = form.current?.closest('[role=dialog]')
+            if (dialog) dialog.scrollTo(0, 0)
+            else form.current?.scrollIntoView({ block: 'start' })
           }
         })
       }}
@@ -126,7 +108,12 @@ export function Edit({
   )
   if (inline) return content
   return (
-    <Dialog title={result ? '确认改动' : heading} close={close} locked={busy} wide={wide}>
+    <Dialog
+      title={result ? (result.preview.inspection ? '检查节点并确认保存' : '确认改动') : heading}
+      close={close}
+      locked={busy}
+      wide={wide || !!result?.preview.inspection}
+    >
       {content}
     </Dialog>
   )

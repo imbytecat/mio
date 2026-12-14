@@ -138,11 +138,6 @@ function Login({
         >
           <div className="login-heading">
             <h1>{setup ? '欢迎使用 Mio' : '登录管理面板'}</h1>
-            <p>
-              {setup
-                ? '为这个实例设置管理员密码。以后只需密码就能登录。'
-                : '输入管理员密码，管理订阅和分流。'}
-            </p>
           </div>
           {message && (
             <p role="status" className="auth-message">

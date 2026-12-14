@@ -1,4 +1,8 @@
+import { Eye, EyeOff, FileUp } from 'lucide-react'
+import { useState } from 'react'
+
 import { title, type Panel, type Source } from '../api.ts'
+import { useAction } from './ui.tsx'
 
 const words = (s: string) =>
   s
@@ -11,70 +15,158 @@ export const fresh = (panel: Panel): Source => ({
   adapter: panel.data.adapters[0]?.name ?? '',
   params: {},
 })
+export const trialLabel = (source: Source) => (source.adapter === 'nodes' ? '解析节点' : '拉取节点')
+
+function UrlField({
+  value,
+  change,
+  editing,
+}: {
+  value: string
+  change: (s: string) => void
+  editing: boolean
+}) {
+  const [visible, show] = useState(!editing)
+  return (
+    <div className="field">
+      订阅地址
+      <div className="flex">
+        <input
+          aria-label="订阅地址"
+          required
+          type={visible ? 'url' : 'password'}
+          placeholder="https://…"
+          autoComplete="off"
+          spellCheck={false}
+          value={value}
+          onChange={(e) => change(e.target.value.trim())}
+        />
+        <button className="btn" type="button" onClick={() => show(!visible)}>
+          {visible ? <EyeOff size={16} /> : <Eye size={16} />}
+          {visible ? '隐藏' : '显示'}
+        </button>
+      </div>
+    </div>
+  )
+}
+
 export function SourceFields({
   panel,
   source: s,
   set,
-  editing = false,
+  compact = false,
 }: {
   panel: Panel
   source: Source
   set: (s: Source) => void
-  editing?: boolean
+  compact?: boolean
 }) {
-  const schema = panel.data.adapters.find((x) => x.name === s.adapter)
+  const schema = panel.data.adapters.find((a) => a.name === s.adapter)
+  const action = useAction()
+  const advancedFields = (
+    <>
+      {!schema?.fixedRole && (
+        <label className="field">
+          节点角色
+          <select value={s.role} onChange={(e) => set({ ...s, role: e.target.value })}>
+            {panel.data.roles.map((r) => (
+              <option key={r.name} value={r.name}>
+                {title(r)}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      <div className="columns">
+        {(['include', 'exclude'] as const).map((key) => (
+          <label className="field" key={key}>
+            {key === 'include' ? '只保留含关键词的节点' : '排除含关键词的节点'}
+            <input
+              placeholder="多个关键词用逗号分隔"
+              defaultValue={s[key]?.join(', ')}
+              onChange={(e) => set({ ...s, [key]: words(e.target.value) })}
+            />
+          </label>
+        ))}
+      </div>
+      <div className="columns">
+        <label className="field">
+          名称后缀
+          <input
+            placeholder="可选"
+            value={s.label ?? ''}
+            onChange={(e) => set({ ...s, label: e.target.value })}
+          />
+        </label>
+        <label className="field">
+          备注
+          <input value={s.note ?? ''} onChange={(e) => set({ ...s, note: e.target.value })} />
+        </label>
+      </div>
+    </>
+  )
   return (
     <>
-      <label className="field">
-        来源名称
-        <input
-          data-focus
-          required
-          placeholder="例如 我的订阅"
-          value={s.title ?? s.name}
-          onChange={(e) => set({ ...s, title: e.target.value })}
-        />
-        <small>{editing ? '来源 ID · ' + s.name : '可以重名，每份来源都会分配独立 ID。'}</small>
-      </label>
-      <label className="field">
-        来源类型
-        <select
-          value={s.adapter}
-          onChange={(e) => {
-            const adapter = panel.data.adapters.find((x) => x.name === e.target.value)
-            if (adapter)
-              set({
-                ...s,
-                adapter: adapter.name,
-                role: adapter.fixedRole || fresh(panel).role,
-                params: {},
-              })
-          }}
-        >
-          {panel.data.adapters.map((a) => (
-            <option key={a.name} value={a.name}>
-              {a.title}
-            </option>
-          ))}
-        </select>
-      </label>
+      <div className="segmented" aria-label="来源类型">
+        {panel.data.adapters.map((a) => (
+          <button
+            key={a.name}
+            type="button"
+            aria-pressed={s.adapter === a.name}
+            onClick={() => {
+              if (s.adapter !== a.name)
+                set({ ...s, role: a.fixedRole || fresh(panel).role, adapter: a.name, params: {} })
+            }}
+          >
+            {a.title}
+          </button>
+        ))}
+      </div>
       {schema?.fields.map(({ key, label, input, initial }) => {
         const value = s.params[key] ?? initial
-        const update = (v: Source['params'][string]) =>
+        const change = (v: Source['params'][string]) =>
           set({ ...s, params: { ...s.params, [key]: v } })
+        const text =
+          typeof value === 'string' ? value : Array.isArray(value) ? value.join(', ') : ''
+        if (input === 'url')
+          return <UrlField key={key} value={text} change={change} editing={!!s.name} />
+        if (input === 'preset')
+          return (
+            <label key={key} className="field">
+              {label}
+              <select
+                value={text}
+                onChange={(e) => {
+                  const params = { ...s.params }
+                  delete params.names
+                  if (e.target.value) params[key] = e.target.value
+                  else delete params[key]
+                  set({ ...s, params })
+                }}
+              >
+                <option value="">原样导入</option>
+                {Object.entries(initial).map(([id, name]) => (
+                  <option key={id} value={id}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )
         if (input === 'pairs') {
+          if (!s.params.preset) return null
           const pairs = typeof value === 'object' && !Array.isArray(value) ? value : {}
           return (
             <details key={key}>
               <summary>{label}</summary>
               <div className="stack inset">
                 {Object.entries(pairs).map(([id, name]) => (
-                  <label key={id} className="field">
+                  <label className="field" key={id}>
                     {id}
                     <input
                       required
                       value={name}
-                      onChange={(e) => update({ ...pairs, [id]: e.target.value })}
+                      onChange={(e) => change({ ...pairs, [id]: e.target.value })}
                     />
                   </label>
                 ))}
@@ -82,73 +174,67 @@ export function SourceFields({
             </details>
           )
         }
-        return (
-          <label className="field" key={s.adapter + key}>
-            {label}
-            {input === 'code' ? (
+        if (input === 'code')
+          return (
+            <div className="stack" key={key}>
+              <div className="split">
+                <b>{label}</b>
+                <label className="btn file">
+                  <FileUp size={15} />
+                  导入文件
+                  <input
+                    type="file"
+                    accept=".yaml,.yml,.txt"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0]
+                      if (file) void action.run(async () => change(await file.text()))
+                      e.target.value = ''
+                    }}
+                  />
+                </label>
+              </div>
               <textarea
-                required
+                aria-label={label}
+                autoComplete="off"
+                spellCheck={false}
                 className="input-code"
                 rows={5}
-                placeholder="每行一个分享链接，或粘贴完整配置"
-                value={fieldValue(value)}
-                onChange={(e) => update(e.target.value)}
-              />
-            ) : (
-              <input
                 required
-                autoComplete="off"
-                type={input === 'list' ? 'text' : input}
-                defaultValue={fieldValue(value)}
-                onChange={(e) => update(input === 'list' ? words(e.target.value) : e.target.value)}
+                placeholder="粘贴分享链接、Clash YAML 或 Base64"
+                value={text}
+                onChange={(e) => change(e.target.value)}
               />
-            )}
+              {action.failure}
+            </div>
+          )
+        return (
+          <label key={s.adapter + key} className="field">
+            {label}
+            <input
+              required
+              autoComplete="off"
+              type={input === 'list' ? 'text' : input}
+              defaultValue={text}
+              onChange={(e) => change(input === 'list' ? words(e.target.value) : e.target.value)}
+            />
           </label>
         )
       })}
-      <label className="field">
-        角色
-        <select
-          disabled={!!schema?.fixedRole}
-          value={s.role}
-          onChange={(e) => set({ ...s, role: e.target.value })}
-        >
-          {panel.data.roles.map((r) => (
-            <option key={r.name} value={r.name}>
-              {title(r)}
-            </option>
-          ))}
-        </select>
-        <small>{panel.data.roles.find((r) => r.name === s.role)?.note}</small>
-      </label>
+      {!compact && (
+        <label className="field">
+          来源名称
+          <input
+            placeholder="例如 日常线路"
+            value={s.title ?? s.name}
+            required
+            onChange={(e) => set({ ...s, title: e.target.value })}
+          />
+        </label>
+      )}
       <details>
-        <summary>标签和关键词筛选</summary>
-        <div className="stack inset">
-          <label className="field">
-            备注
-            <input value={s.note ?? ''} onChange={(e) => set({ ...s, note: e.target.value })} />
-          </label>
-          <label className="field">
-            节点名称后缀
-            <input defaultValue={s.label} onChange={(e) => set({ ...s, label: e.target.value })} />
-          </label>
-          {(['include', 'exclude'] as const).map((key) => (
-            <label className="field" key={key}>
-              {key === 'include' ? '只保留' : '排除'}
-              <input
-                placeholder="多个关键词用逗号分隔"
-                defaultValue={s[key]?.join(', ')}
-                onChange={(e) => set({ ...s, [key]: words(e.target.value) })}
-              />
-            </label>
-          ))}
-        </div>
+        <summary>筛选、后缀与角色</summary>
+        <div className="stack inset">{advancedFields}</div>
       </details>
     </>
   )
-}
-
-function fieldValue(value: Source['params'][string]) {
-  if (typeof value === 'string') return value
-  return Array.isArray(value) ? value.join(', ') : ''
 }

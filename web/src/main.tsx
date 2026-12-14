@@ -1,3 +1,6 @@
+import { CSPProvider } from '@base-ui/react/csp-provider'
+
+import '@fontsource-variable/inter/index.css'
 import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import useSWR from 'swr'
@@ -14,7 +17,7 @@ import { Sources } from './pages/sources.tsx'
 import { Subscriptions } from './pages/subscriptions.tsx'
 
 import './styles/style.css'
-import './styles/workflow.css'
+import './styles/management.css'
 
 function App() {
   const [data, set] = useState<State>()
@@ -32,7 +35,7 @@ function App() {
     {
       revalidateOnMount: false,
       refreshInterval: polling ? 10000 : 0,
-      isPaused: () => !polling || document.hidden || !!document.querySelector('dialog[open]'),
+      isPaused: () => !polling || document.hidden || !!document.querySelector('[role=dialog]'),
     },
   )
   async function reload() {
@@ -69,9 +72,16 @@ function App() {
   const panel: Panel = {
     data: links && links !== data.links ? { ...data, links } : data,
     reload,
+    openSubscription(name) {
+      choose(name)
+      navigate('subscriptions')
+    },
     saved: async (change, version, preview) => {
       await reload()
-      if (preview.subscriptionId) choose(preview.subscriptionId)
+      if (preview.subscriptionId) {
+        choose(preview.subscriptionId)
+        navigate('subscriptions')
+      }
       if (preview.linkId) setDevice(await api<Device>('links/' + preview.linkId))
       confirm({ version, previous: data.version, host: change.override?.host ?? '' })
       if (change.override) {
@@ -83,13 +93,13 @@ function App() {
   const warn = [...data.sources, ...data.rules].some((s) => s.failure)
   return (
     <>
-      <Rail page={page} warn={warn} search={() => search(true)} />
+      <Rail page={page} warn={warn} version={data.version} search={() => search(true)} />
       <main>
         {error && <Notice>{error}</Notice>}
         {receipt && receipt.version === data.version && (
           <div className="delivery" role="status">
             <div className="split">
-              <b>版本 {receipt.version} 已保存，请在设备上更新订阅。</b>
+              <b>已保存 · 版本 {receipt.version}</b>
               <button
                 className="text"
                 disabled={action.busy}
@@ -105,7 +115,7 @@ function App() {
                   })
                 }
               >
-                撤销这次改动
+                撤销
               </button>
             </div>
             {action.failure}
@@ -115,14 +125,12 @@ function App() {
           <Subscriptions panel={panel} selected={selected} choose={choose} />
         )}
         {page === 'sources' && <Sources panel={panel} />}
-        {page === 'routing' && (
-          <Routing key={receipt?.version} initial={receipt?.host ?? ''} panel={panel} />
-        )}
+        {page === 'routing' && <Routing initial={receipt?.host ?? ''} panel={panel} />}
         {page === 'history' && <Versions panel={panel} />}
         {page === 'settings' && <Settings panel={panel} />}
       </main>
       {quick && (
-        <Dialog title="查域名或操作" close={() => search(false)}>
+        <Dialog title="查询分流" close={() => search(false)}>
           <Routing panel={panel} quick />
         </Dialog>
       )}
@@ -137,7 +145,9 @@ function App() {
 const root = document.getElementById('root')
 if (root)
   createRoot(root).render(
-    <SessionGate>
-      <App />
-    </SessionGate>,
+    <CSPProvider disableStyleElements>
+      <SessionGate>
+        <App />
+      </SessionGate>
+    </CSPProvider>,
   )

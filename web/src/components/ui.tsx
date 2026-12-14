@@ -1,5 +1,6 @@
+import { Dialog as BaseDialog } from '@base-ui/react/dialog'
 import { TriangleAlert, X, type LucideIcon } from 'lucide-react'
-import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 
 import logo from '../assets/mio.svg'
 
@@ -112,33 +113,33 @@ export function Dialog({
   locked?: boolean
   wide?: boolean
 }) {
-  const ref = useRef<HTMLDialogElement>(null)
-  const id = useId()
-  useLayoutEffect(() => {
-    const dialog = ref.current
-    if (!dialog) return
-    dialog.showModal()
-    dialog.querySelector<HTMLElement>('[data-focus]')?.focus()
-    return () => dialog.close()
-  }, [])
+  const ref = useRef<HTMLDivElement>(null)
   return (
-    <dialog
-      ref={ref}
-      className={wide ? 'wide' : ''}
-      aria-labelledby={id}
-      onCancel={(event) => {
-        event.preventDefault()
-        if (!locked) close()
+    <BaseDialog.Root
+      open
+      onOpenChange={(open) => {
+        if (!open && !locked) close()
       }}
     >
-      <div className="bar">
-        <h2 id={id}>{title}</h2>
-        <button type="button" className="icon" aria-label="关闭" onClick={close} disabled={locked}>
-          <X size={19} />
-        </button>
-      </div>
-      {children}
-    </dialog>
+      <BaseDialog.Portal>
+        <BaseDialog.Backdrop className="backdrop" />
+        <BaseDialog.Popup
+          ref={ref}
+          className={wide ? 'modal wide' : 'modal'}
+          initialFocus={() =>
+            ref.current?.querySelector<HTMLElement>('[data-focus]') ?? ref.current
+          }
+        >
+          <div className="bar modal-header">
+            <BaseDialog.Title>{title}</BaseDialog.Title>
+            <BaseDialog.Close className="icon" aria-label="关闭" disabled={locked}>
+              <X size={18} />
+            </BaseDialog.Close>
+          </div>
+          {children}
+        </BaseDialog.Popup>
+      </BaseDialog.Portal>
+    </BaseDialog.Root>
   )
 }
 
