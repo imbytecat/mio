@@ -23,7 +23,8 @@ archives:
     format_overrides:
       - goos: windows
         formats: [zip]
-    files: [LICENSE]
+    # Only the binary; without this GoReleaser adds the README and LICENSE.
+    files: [none*]
 
 checksum:
   name_template: checksums.txt
