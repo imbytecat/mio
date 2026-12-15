@@ -67,7 +67,7 @@ jobs:
           GORELEASER_CURRENT_TAG: ${{ github.ref_name }}
         run: |
           mise exec -- goreleaser release --clean --parallelism 3
-          gh api -X PATCH "repos/$GH_REPO/git/refs/heads/main" -f sha="$GITHUB_SHA" > /dev/null
+          gh api -X PATCH "repos/$GH_REPO/git/refs/heads/main" -f sha="$(git rev-parse HEAD)" > /dev/null
 
       - name: Publish the prerelease
         if: github.ref_type == 'branch'
