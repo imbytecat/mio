@@ -26,6 +26,18 @@ jobs:
       - name: Set up mise
         uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
 
+      # Go modules and compiled packages, mostly mihomo's dependencies. Each job
+      # builds for different targets, so each keeps its own. mise.toml holds the
+      # Go version, whose builds are not reusable by another.
+      - name: Cache Go builds
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-${{ github.job }}-${{ runner.os }}-${{ hashFiles('go.sum', 'mise.toml') }}
+          restore-keys: go-${{ github.job }}-${{ runner.os }}-
+
       - name: Install dependencies
         run: mise run deps
 
@@ -56,6 +68,18 @@ jobs:
 
       - name: Set up mise
         uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+
+      # Go modules and compiled packages, mostly mihomo's dependencies. Each job
+      # builds for different targets, so each keeps its own. mise.toml holds the
+      # Go version, whose builds are not reusable by another.
+      - name: Cache Go builds
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-${{ github.job }}-${{ runner.os }}-${{ hashFiles('go.sum', 'mise.toml') }}
+          restore-keys: go-${{ github.job }}-${{ runner.os }}-
 
       - name: Build the panel
         run: |
