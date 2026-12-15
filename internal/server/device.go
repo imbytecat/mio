@@ -258,16 +258,12 @@ func (s *Server) deviceConfig(w http.ResponseWriter, r *http.Request) {
 			fmt.Fprintf(h, "%s %s\n", src.ID, encodeSpec(src.Spec))
 		}
 	}
-	info := ""
 	for _, d := range list {
 		if sn := s.fetcher.State(d.req); sn != nil {
 			fmt.Fprintf(h, "%s %d %d\n", sn.Key, sn.Fetched, sn.Size)
-			// Clients show the traffic and expiry of the first subscription.
-			if info == "" && d.req.Kind == upstream.KindProxy {
-				info = sn.Info
-			}
 		}
 	}
+	info := s.usageInfo(c, p.Usage)
 	key := hex.EncodeToString(h.Sum(nil))
 	fk := fileKey{link.ID, t.ID()}
 	s.files.mu.Lock()
@@ -314,6 +310,57 @@ func (s *Server) deviceConfig(w http.ResponseWriter, r *http.Request) {
 	}
 	hd.Set("Content-Length", strconv.Itoa(len(body)))
 	w.Write(body)
+}
+
+// UsageAll shows devices the traffic of every subscription added up.
+const UsageAll = "*"
+
+// usageInfo is the Subscription-Userinfo devices get, which clients show as
+// traffic and expiry: the chosen provider's, all of them added up, or the
+// first subscription that reports one when the choice is unset or gone.
+func (s *Server) usageInfo(c *profile.Config, choice string) string {
+	var infos []string
+	for _, p := range c.ProxyProviders {
+		d, ok := s.proxyDownload(p)
+		if !ok {
+			continue
+		}
+		sn := s.fetcher.State(d.req)
+		if sn == nil || sn.Info == "" {
+			continue
+		}
+		if p.Name == choice {
+			return sn.Info
+		}
+		infos = append(infos, sn.Info)
+	}
+	switch {
+	case len(infos) == 0:
+		return ""
+	case choice == UsageAll && len(infos) > 1:
+		return sumUsage(infos)
+	}
+	return infos[0]
+}
+
+// sumUsage adds up traffic; the expiry is the earliest, the one to renew
+// first.
+func sumUsage(infos []string) string {
+	var sum Usage
+	for _, info := range infos {
+		u := parseUsage(info)
+		sum.Upload += u.Upload
+		sum.Download += u.Download
+		sum.Total += u.Total
+		if u.Expire > 0 && (sum.Expire == 0 || u.Expire < sum.Expire) {
+			sum.Expire = u.Expire
+		}
+	}
+	out := fmt.Sprintf("upload=%d; download=%d; total=%d", sum.Upload, sum.Download, sum.Total)
+	if sum.Expire > 0 {
+		out += fmt.Sprintf("; expire=%d", sum.Expire)
+	}
+	return out
 }
 
 func gzipped(b []byte) []byte {

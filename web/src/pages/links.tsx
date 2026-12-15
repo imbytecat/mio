@@ -3,6 +3,7 @@ import { LinkIcon, PlusIcon, RocketIcon, TriangleAlertIcon } from 'lucide-react'
 import { useState } from 'react'
 
 import { CreateLinkDialog, LinkCard } from '@/components/distribution/link-card'
+import { UsageChoice } from '@/components/distribution/usage-choice'
 import { usePublish } from '@/components/publish-dialog'
 import { Button } from '@/components/ui/button'
 import { Card, Empty, Spinner } from '@/components/ui/misc'
@@ -104,6 +105,8 @@ export function LinksPage() {
           ))}
         </div>
       )}
+
+      {list.length > 0 && <UsageChoice />}
 
       {list.length > 0 && (
         <p className="text-xs leading-relaxed text-muted-foreground">

@@ -49,6 +49,13 @@ func newFixture(t *testing.T) *fixture {
 			}
 			w.Header().Set("Subscription-Userinfo", "upload=1; download=2; total=1073741824; expire=4102444800")
 			io.WriteString(w, upstreamProxies)
+		case "/sub2", "/sub3":
+			if r.URL.Path == "/sub2" {
+				w.Header().Set("Subscription-Userinfo", "upload=10; download=20; total=100; expire=4000000000")
+			} else {
+				w.Header().Set("Subscription-Userinfo", "upload=1; download=2; total=50")
+			}
+			io.WriteString(w, upstreamProxies)
 		case "/ads.txt":
 			io.WriteString(w, "+.ads.example\ntracker.example\n")
 			if f.moreAds.Load() {
@@ -581,5 +588,54 @@ func TestPanelAndHeaders(t *testing.T) {
 	}
 	if resp, _ := f.get("/sub/unknown-token"); resp.StatusCode != 404 {
 		t.Errorf("unknown token: %d", resp.StatusCode)
+	}
+}
+
+// Devices are shown the traffic and expiry of the subscription the profile
+// chooses, all of them added up, or the first that reports them.
+func TestUsageHeader(t *testing.T) {
+	f := newFixture(t)
+	f.login()
+	var p struct {
+		ID       string
+		DraftRev int64
+	}
+	f.call("POST", "/api/profiles", map[string]string{"name": "家里", "template": "blank"}, &p)
+	text := fmt.Sprintf(`proxy-providers:
+  plain: {type: http, url: "%[1]s/sub3"}
+  main: {type: http, url: "%[1]s/sub2", override: {additional-prefix: "B "}}
+proxy-groups:
+  - {name: Proxy, type: select, use: [plain, main]}
+rules:
+  - MATCH,Proxy
+`, f.upstream.URL)
+	var draft struct{ Rev int64 }
+	f.call("PUT", "/api/profiles/"+p.ID+"/draft", map[string]any{"text": text, "rev": p.DraftRev}, &draft)
+	if code := f.call("POST", "/api/profiles/"+p.ID+"/publish", map[string]any{"rev": draft.Rev}, nil); code != 200 {
+		t.Fatalf("publish: %d", code)
+	}
+	var link store.Link
+	f.call("POST", "/api/profiles/"+p.ID+"/links", map[string]string{"label": "手机"}, &link)
+	usage := func(choice string) string {
+		t.Helper()
+		if code := f.call("PUT", "/api/profiles/"+p.ID+"/usage", map[string]string{"usage": choice}, nil); code != 200 {
+			t.Fatalf("set usage %q: %d", choice, code)
+		}
+		resp, _ := f.get("/sub/" + link.Token)
+		return resp.Header.Get("Subscription-Userinfo")
+	}
+	for choice, want := range map[string]string{
+		"":     "upload=1; download=2; total=50",
+		"main": "upload=10; download=20; total=100; expire=4000000000",
+		"*":    "upload=11; download=22; total=150; expire=4000000000",
+		"gone": "upload=1; download=2; total=50",
+	} {
+		if got := usage(choice); got != want {
+			t.Errorf("usage %q: %q, want %q", choice, got, want)
+		}
+	}
+	var got struct{ Usage string }
+	if f.call("GET", "/api/profiles/"+p.ID, nil, &got); got.Usage != "gone" {
+		t.Errorf("stored usage: %q", got.Usage)
 	}
 }

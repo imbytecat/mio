@@ -158,6 +158,8 @@ export interface ProfileInfo {
   dirty: boolean
   published: VersionInfo | null
   links: number
+  /** Whose traffic and expiry devices are shown: '' the first subscription reporting them, '*' all added up, or a provider's name. */
+  usage: string
   created: number
   updated: number
 }

@@ -36,6 +36,9 @@ CREATE TABLE IF NOT EXISTS profiles(
   draft TEXT NOT NULL,
   draft_rev INTEGER NOT NULL DEFAULT 1,
   published INTEGER,
+  -- Whose traffic and expiry devices are shown: '' the first
+  -- subscription reporting them, '*' all added up, or a provider's name.
+  usage TEXT NOT NULL DEFAULT '',
   created INTEGER NOT NULL,
   updated INTEGER NOT NULL
 );
@@ -160,6 +163,7 @@ type ProfileInfo struct {
 	Dirty     bool         `json:"dirty"`
 	Published *VersionInfo `json:"published"`
 	Links     int          `json:"links"`
+	Usage     string       `json:"usage"`
 	Created   int64        `json:"created"`
 	Updated   int64        `json:"updated"`
 }
@@ -170,7 +174,7 @@ type Profile struct {
 	PublishedBody string `json:"publishedBody"`
 }
 
-const profileColumns = `p.id, p.name, p.draft_rev, p.created, p.updated,
+const profileColumns = `p.id, p.name, p.draft_rev, p.usage, p.created, p.updated,
   v.id, v.number, v.note, v.created, length(v.body), coalesce(v.body = p.draft, 0),
   (SELECT count(*) FROM links l WHERE l.profile = p.id)`
 
@@ -181,7 +185,7 @@ func scanProfile(row scanner, extra ...any) (*Profile, error) {
 	var vid, vnum, vcreated, vsize sql.NullInt64
 	var vnote sql.NullString
 	var same bool
-	dest := []any{&p.ID, &p.Name, &p.DraftRev, &p.Created, &p.Updated,
+	dest := []any{&p.ID, &p.Name, &p.DraftRev, &p.Usage, &p.Created, &p.Updated,
 		&vid, &vnum, &vnote, &vcreated, &vsize, &same, &p.Links}
 	if err := row.Scan(append(dest, extra...)...); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -242,6 +246,11 @@ func (s *Store) CreateProfile(name, draft string) (*Profile, error) {
 
 func (s *Store) RenameProfile(id, name string) error {
 	return s.exec1(`UPDATE profiles SET name = ?, updated = ? WHERE id = ?`, name, now(), id)
+}
+
+// SetUsage chooses whose traffic and expiry devices of the profile are shown.
+func (s *Store) SetUsage(id, usage string) error {
+	return s.exec1(`UPDATE profiles SET usage = ? WHERE id = ?`, usage, id)
 }
 
 // ReorderProfiles assigns positions in the given order. Unknown IDs are ignored.

@@ -24,6 +24,8 @@ interface EditorState {
   published: string
   publishedNumber: number | null
   publishedAt: number
+  /** Whose traffic and expiry devices are shown; see ProfileInfo.usage. */
+  usage: string
   status: SaveStatus
   saveError: string | null
   conflict: { rev: number; text: string } | null
@@ -42,6 +44,7 @@ const initial: EditorState = {
   published: '',
   publishedNumber: null,
   publishedAt: 0,
+  usage: '',
   status: 'idle',
   saveError: null,
   conflict: null,
@@ -138,6 +141,7 @@ export function loadProfile(p: Profile) {
     published: p.publishedBody,
     publishedNumber: p.published?.number ?? null,
     publishedAt: p.published?.created ?? 0,
+    usage: p.usage,
   })
   void refreshInspection()
 }

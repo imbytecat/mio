@@ -74,6 +74,21 @@ func (s *Server) profileRoutes(api *http.ServeMux) {
 		slog.Info("已重命名配置", "profile", name, "profile_id", r.PathValue("id"))
 		return nil, nil
 	})))
+	api.HandleFunc("PUT /api/profiles/{id}/usage", s.admin(withBody(func(r *http.Request, b struct{ Usage string }) (any, error) {
+		p, err := s.store.Profile(r.PathValue("id"))
+		if err != nil {
+			return nil, err
+		}
+		usage := strings.TrimSpace(b.Usage)
+		if len([]rune(usage)) > 128 {
+			return nil, badRequest("代理集合名称太长")
+		}
+		if err := s.store.SetUsage(p.ID, usage); err != nil {
+			return nil, err
+		}
+		slog.Info("已修改设备显示的流量信息", "profile", p.Name, "profile_id", p.ID, "usage", usage)
+		return nil, nil
+	})))
 	api.HandleFunc("DELETE /api/profiles/{id}", s.admin(func(_ http.ResponseWriter, r *http.Request) (any, error) {
 		p, err := s.store.Profile(r.PathValue("id"))
 		if err != nil {

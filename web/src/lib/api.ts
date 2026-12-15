@@ -117,6 +117,8 @@ export const api = {
   reorderProfiles: (ids: string[]) => post<{ ok: true }>('/api/profiles/order', { ids }),
   saveDraft: (id: string, text: string, rev: number) =>
     put<DraftSaved>(`/api/profiles/${enc(id)}/draft`, { text, rev }),
+  setUsage: (id: string, usage: string) =>
+    put<{ ok: true }>(`/api/profiles/${enc(id)}/usage`, { usage }),
   publish: (id: string, rev: number, note: string) =>
     post<VersionInfo>(`/api/profiles/${enc(id)}/publish`, { rev, note }),
   versions: (id: string) => get<VersionInfo[]>(`/api/profiles/${enc(id)}/versions`),
