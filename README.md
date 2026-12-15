@@ -74,4 +74,4 @@ mise run release 3.0.1  # 把 dev 上已推送的提交发布为 v3.0.1
 
 ## 许可
 
-Mio 使用 [GNU GPL v3.0](LICENSE)（GPL-3.0-only），并使用了 [Mihomo](https://github.com/MetaCubeX/mihomo) 的 Go 包。外部规则列表由各自的维护者提供。分发修改版或二进制前请遵守相应许可证并提供对应源码。
+Mio 使用 [GNU GPL v3.0](LICENSE)（GPL-3.0-only），并使用了 [Mihomo](https://github.com/MetaCubeX/mihomo) 的 Go 包。面板里的 emoji 来自 [Twemoji](https://github.com/jdecked/twemoji)（图形 © Twitter, Inc. 及其他贡献者，[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)）。外部规则列表由各自的维护者提供。分发修改版或二进制前请遵守相应许可证并提供对应源码。

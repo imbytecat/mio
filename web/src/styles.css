@@ -2,16 +2,19 @@
 @import 'tw-animate-css';
 @import '@fontsource-variable/inter';
 @import '@fontsource-variable/geist-mono';
+/* Bundled color emoji, so flags show on Windows and emoji look the same everywhere. COLRv0 works in every browser. */
+@import '@sableclient/twemoji-font';
 
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme inline {
+  /* Twemoji right after the Latin font: it only covers emoji, and comes before system emoji fonts. */
   --font-sans:
-    'Inter Variable', ui-sans-serif, system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB',
-    'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif;
+    'Inter Variable', Twemoji, ui-sans-serif, system-ui, -apple-system, 'PingFang SC',
+    'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif;
   --font-mono:
-    'Geist Mono Variable', ui-monospace, 'SFMono-Regular', 'Cascadia Code', Menlo, Consolas,
-    'PingFang SC', 'Microsoft YaHei', monospace;
+    'Geist Mono Variable', Twemoji, ui-monospace, 'SFMono-Regular', 'Cascadia Code', Menlo,
+    Consolas, 'PingFang SC', 'Microsoft YaHei', monospace;
 
   --color-app: var(--app);
   --color-background: var(--background);
