@@ -59,11 +59,11 @@ env = { GOOS = "linux" }
 run = ["goreleaser build --snapshot --clean --single-target", "docker build -t mio ."]
 
 [tasks.release]
-description = "Release a pushed dev commit: mise run release 3.0.1"
+description = "Release a pushed main commit: mise run release 4.0.1"
 usage = 'arg "<version>"'
 run = [
-  "git fetch -q origin dev",
-  "git merge-base --is-ancestor HEAD origin/dev",
+  "git fetch -q origin main",
+  "git merge-base --is-ancestor HEAD origin/main",
   'git tag -a "v${usage_version}" -m "v${usage_version}"',
   'git push origin "v${usage_version}"',
 ]

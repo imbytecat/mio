@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [dev, main]
+    branches: [main]
     tags: ['v*']
   pull_request:
   workflow_dispatch:
@@ -46,12 +46,11 @@ jobs:
           mise run validate
           mise exec -- go version -m dist/mio | grep -F 'CGO_ENABLED=0'
 
-  # Pushes to dev refresh the rolling prerelease and the :prerelease image. A v*
-  # tag publishes a release with its images and fast-forwards main, the stable
-  # branch, to it.
+  # Pushes to main refresh the rolling prerelease and the :prerelease image. A
+  # v* tag publishes a release with its images.
   publish:
     needs: validate
-    if: github.ref == 'refs/heads/dev' || startsWith(github.ref, 'refs/tags/v')
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -111,7 +110,7 @@ jobs:
           stable=$(gh release view --json tagName --jq .tagName 2> /dev/null || true)
           changes=$(gh api "repos/$GH_REPO/releases/generate-notes" -f tag_name="$tag" \
             ${stable:+-f previous_tag_name="$stable"} --jq .body)
-          gh release edit "$tag" --notes "$(printf 'Rolling build of dev at %s, replaced on every push.\n\n%s' "${GITHUB_SHA::7}" "$changes")"
+          gh release edit "$tag" --notes "$(printf 'Rolling build of main at %s, replaced on every push.\n\n%s' "${GITHUB_SHA::7}" "$changes")"
 
       # Packages the Linux binaries GoReleaser just built; a stable X.Y.Z is
       # also tagged X.Y, X and latest.
@@ -132,10 +131,6 @@ jobs:
             --label "org.opencontainers.image.version=$version" \
             --label "org.opencontainers.image.revision=$(git rev-parse HEAD)" \
             "${tags[@]/#/--tag=$image:}" .
-
-      - name: Advance main to the release
-        if: github.ref_type == 'tag' && !contains(github.ref_name, '-')
-        run: gh api -X PATCH "repos/$GH_REPO/git/refs/heads/main" -f sha="$(git rev-parse HEAD)" > /dev/null
 
       # A push leaves the image it replaced untagged. GHCR also lists the
       # platform images and attestations a tagged image is made of as untagged,

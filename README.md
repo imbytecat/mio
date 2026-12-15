@@ -21,7 +21,7 @@ docker compose logs mio
 
 数据（一个 SQLite 文件 `mio.sqlite`）保存在 `mio-data` 命名卷里。默认只监听本机。要从其他设备访问面板或更新订阅，请在前面放一个 HTTPS 反向代理，并传递 `X-Forwarded-Proto: https`，这样订阅链接里的地址才会是 `https://`。
 
-更新：`docker compose pull && docker compose up -d`。`latest` 是最新正式版；想锁定大版本或小版本，可以把 `compose.yaml` 里的标签换成 `3` 或 `3.1`；`prerelease` 跟随 dev 分支的预发布版。
+更新：`docker compose pull && docker compose up -d`。`latest` 是最新正式版；想锁定大版本或小版本，可以把 `compose.yaml` 里的标签换成 `4` 或 `4.0`；`prerelease` 是 main 分支最新提交的预发布版。
 
 ## 直接运行
 
@@ -59,10 +59,10 @@ mise run dev:panel      # 单独运行 Vite 热更新
 mise run validate       # 检查、测试并构建 dist/mio
 mise run test:kernel    # 用真实的 Mihomo 内核加载内置模板
 mise run image          # 构建本机架构的 Docker 镜像
-mise run release 3.0.1  # 把 dev 上已推送的提交发布为 v3.0.1
+mise run release 4.0.1  # 把 main 上已推送的提交发布为 v4.0.1
 ```
 
-日常开发在 `dev` 分支，每次推送都会自动构建并更新预发布版和 `prerelease` 镜像。发正式版只需要一个版本号：CI 会构建各平台的压缩包和镜像，按提交自动生成更新说明，再把 `main` 快进到这个版本，所以 `main` 始终是最新正式版。
+日常开发直接提交到 `main`，每次推送都会自动测试，并更新预发布版和 `prerelease` 镜像。发正式版只需要一个版本号：CI 会构建各平台的压缩包和镜像，并按提交自动生成更新说明。
 
 - 后端：Go，配置的解析、校验、规则匹配和节点格式转换直接使用 [Mihomo 的 Go 包](https://github.com/MetaCubeX/mihomo)，数据存放在 SQLite。
 - 面板：React、TypeScript、Vite、Tailwind CSS、Radix UI、CodeMirror，用 `yaml` 库在保留格式的前提下修改配置。依赖由 `web/` 下的 pnpm 管理。
