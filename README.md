@@ -36,7 +36,7 @@ mio reset-password [-data data]
 
 和 Mihomo 一样，Mio 不自己写日志文件，保存和轮转交给运行环境：用 Compose 时 `compose.yaml` 把日志限制为 3 个 10 MB 的文件，`docker compose logs mio` 查看；用 systemd 运行时日志进 journald，`journalctl -u mio` 查看。
 
-忘记密码时在主机上运行 `mio reset-password`；用 Compose 时运行 `docker compose exec mio /mio reset-password -data /data`。重置会退出所有登录，配置和订阅链接不受影响。备份在面板的「设置」页：「下载备份」得到一个 `.sqlite` 文件，「从备份恢复」用它替换当前的配置、订阅库和订阅链接（登录密码和登录状态不变，订阅和规则集会重新下载）。停止服务后复制整个数据目录也可以备份。
+忘记密码时在主机上运行 `mio reset-password`；用 Compose 时运行 `docker compose exec mio /mio reset-password -data /data`。重置会退出所有登录，配置和订阅链接不受影响。备份在面板的「系统设置」页：「下载备份」得到一个 `.sqlite` 文件，「从备份恢复」用它替换当前的配置、订阅库和订阅链接（登录密码和登录状态不变，订阅和规则集会重新下载）。停止服务后复制整个数据目录也可以备份。
 
 ## 使用
 
