@@ -4,14 +4,15 @@ import (
 	"net/http"
 
 	"github.com/imbytecat/mio/internal/mihomo"
+	"github.com/imbytecat/mio/internal/node"
 )
 
 // previewNode is one proxy of a provider being edited.
 type previewNode struct {
-	mihomo.Node
+	node.Summary
 	// Original is the name in the source, when the provider renames it.
 	Original string `json:"original,omitempty"`
-	// Dropped says why the provider leaves the proxy out, see mihomo.Outcome.
+	// Dropped says why the provider leaves the proxy out, see node.Outcome.
 	Dropped string `json:"dropped,omitempty"`
 }
 
@@ -33,10 +34,10 @@ func (s *Server) previewProxies(_ *http.Request, b struct{ Provider map[string]a
 	out := providerPreview{State: st, Nodes: make([]previewNode, 0, len(outcomes))}
 	for _, o := range outcomes {
 		n := previewNode{Dropped: o.Dropped}
-		if o.Proxy != nil {
-			n.Node = mihomo.Describe(o.Proxy, "")
+		if o.Node != nil {
+			n.Summary = node.Describe(o.Node, "")
 		} else {
-			n.Node = mihomo.Describe(o.Source, "")
+			n.Summary = node.Describe(o.Source, "")
 		}
 		if n.Name != o.Name {
 			n.Original = o.Name

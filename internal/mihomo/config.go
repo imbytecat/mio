@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/imbytecat/mio/internal/node"
 	"go.yaml.in/yaml/v3"
 )
 
@@ -37,6 +38,12 @@ type ProxyProvider struct {
 	Override      map[string]any
 	Payload       []map[string]any
 	Line          int
+}
+
+// Rules is how the provider keeps and renames the nodes of its source.
+func (p ProxyProvider) Rules() node.Rules {
+	return node.Rules{Filter: p.Filter, ExcludeFilter: p.ExcludeFilter, ExcludeType: p.ExcludeType,
+		DialerProxy: p.DialerProxy, Override: p.Override}
 }
 
 type Group struct {

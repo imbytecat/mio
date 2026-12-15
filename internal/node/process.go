@@ -1,0 +1,195 @@
+package node
+
+import (
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+
+	"github.com/dlclark/regexp2"
+)
+
+// Patterns are regular expressions in Mihomo's dialect (.NET style, through
+// regexp2), as in the backtick-separated filters of providers and groups.
+type Patterns []*regexp2.Regexp
+
+// ParsePatterns compiles a backtick-separated list. No patterns is nil.
+func ParsePatterns(list string) (Patterns, error) {
+	if list == "" {
+		return nil, nil
+	}
+	var out Patterns
+	for _, part := range strings.Split(list, "`") {
+		re, err := regexp2.Compile(part, regexp2.None)
+		if err != nil {
+			return nil, fmt.Errorf("正则表达式 %q 有误：%s", part, err.Error())
+		}
+		out = append(out, re)
+	}
+	return out, nil
+}
+
+// Match reports whether re matches s; a nil re matches everything.
+func Match(re *regexp2.Regexp, s string) bool {
+	if re == nil {
+		return true
+	}
+	ok, _ := re.MatchString(s)
+	return ok
+}
+
+// MatchAny reports whether any of the patterns matches s.
+func (p Patterns) MatchAny(s string) bool {
+	return slices.ContainsFunc(p, func(re *regexp2.Regexp) bool { return Match(re, s) })
+}
+
+// Rules is how a provider keeps and renames the nodes of its source, the
+// way Mihomo's proxy-provider does it.
+type Rules struct {
+	// Filter keeps nodes whose name matches, pattern by pattern in order.
+	Filter string
+	// ExcludeFilter drops nodes whose name matches.
+	ExcludeFilter string
+	// ExcludeType drops nodes of these types, separated by "|".
+	ExcludeType string
+	// DialerProxy is set on every node kept.
+	DialerProxy string
+	// Override sets fields on every node kept, and renames them through
+	// proxy-name, additional-prefix and additional-suffix.
+	Override map[string]any
+}
+
+// Outcome is what processing does with one node of the source.
+type Outcome struct {
+	// Name is the node's name in the source.
+	Name   string
+	Source Node
+	// Node is what devices get, rules applied; nil when the node is left
+	// out.
+	Node Node
+	// Dropped says why the node is left out: "type" (ExcludeType),
+	// "exclude" (ExcludeFilter), "filter" (no filter matches) or
+	// "duplicate" (an earlier node has the same name).
+	Dropped string
+}
+
+// Process keeps and renames nodes like Mihomo's provider parser: every
+// filter in order, then exclude-type, exclude-filter, dialer-proxy and
+// override. Names are deduplicated by their original value. Kept nodes come
+// first, in Mihomo's order, then the dropped ones in source order; nodes
+// without a name have no outcome. The source is not modified.
+func Process(nodes []Node, r Rules) ([]Outcome, error) {
+	filters, err := ParsePatterns(r.Filter)
+	if err != nil {
+		return nil, err
+	}
+	excludes, err := ParsePatterns(r.ExcludeFilter)
+	if err != nil {
+		return nil, err
+	}
+	var excludeTypes []string
+	if r.ExcludeType != "" {
+		excludeTypes = strings.Split(r.ExcludeType, "|")
+	}
+	renames, err := nameRules(r.Override)
+	if err != nil {
+		return nil, err
+	}
+	reasons := make([]string, len(nodes))
+	for i, n := range nodes {
+		name, _ := n["name"].(string)
+		kind, _ := n["type"].(string)
+		switch {
+		case slices.ContainsFunc(excludeTypes, func(t string) bool { return strings.EqualFold(kind, t) }):
+			reasons[i] = "type"
+		case excludes.MatchAny(name):
+			reasons[i] = "exclude"
+		case filters != nil && !filters.MatchAny(name):
+			reasons[i] = "filter"
+		}
+	}
+	if filters == nil {
+		filters = Patterns{nil}
+	}
+	var out []Outcome
+	kept := make([]bool, len(nodes))
+	seen := map[string]bool{}
+	for _, filter := range filters {
+		for i, n := range nodes {
+			name, ok := n["name"].(string)
+			if !ok || kept[i] || reasons[i] != "" || seen[name] || !Match(filter, name) {
+				continue
+			}
+			seen[name], kept[i] = true, true
+			m := maps.Clone(n)
+			if r.DialerProxy != "" {
+				m["dialer-proxy"] = r.DialerProxy
+			}
+			applyOverride(m, r.Override, renames)
+			out = append(out, Outcome{Name: name, Source: n, Node: m})
+		}
+	}
+	for i, n := range nodes {
+		name, ok := n["name"].(string)
+		if !ok || kept[i] {
+			continue
+		}
+		reason := reasons[i]
+		if reason == "" {
+			reason = "duplicate"
+		}
+		out = append(out, Outcome{Name: name, Source: n, Dropped: reason})
+	}
+	return out, nil
+}
+
+// CheckOverride reports a proxy-name rule that does not compile.
+func CheckOverride(override map[string]any) error {
+	_, err := nameRules(override)
+	return err
+}
+
+type rename struct {
+	pattern *regexp2.Regexp
+	target  string
+}
+
+func nameRules(override map[string]any) ([]rename, error) {
+	list, _ := override["proxy-name"].([]any)
+	var out []rename
+	for _, item := range list {
+		m, _ := item.(map[string]any)
+		pattern := Str(m["pattern"])
+		re, err := regexp2.Compile(pattern, regexp2.None)
+		if err != nil {
+			return nil, fmt.Errorf("override.proxy-name 的正则 %q 有误", pattern)
+		}
+		out = append(out, rename{re, Str(m["target"])})
+	}
+	return out, nil
+}
+
+// The override keys Mihomo copies onto every node.
+var overrideKeys = []string{"tfo", "mptcp", "udp", "udp-over-tcp", "up", "down", "dialer-proxy",
+	"skip-cert-verify", "name-cert-verify", "interface-name", "routing-mark", "ip-version"}
+
+func applyOverride(m Node, override map[string]any, renames []rename) {
+	for _, key := range overrideKeys {
+		if v, ok := override[key]; ok {
+			m[key] = v
+		}
+	}
+	name := Str(m["name"])
+	for _, r := range renames {
+		if replaced, err := r.pattern.Replace(name, r.target, 0, -1); err == nil {
+			name = replaced
+		}
+	}
+	if prefix, ok := override["additional-prefix"]; ok {
+		name = Str(prefix) + name
+	}
+	if suffix, ok := override["additional-suffix"]; ok {
+		name += Str(suffix)
+	}
+	m["name"] = name
+}

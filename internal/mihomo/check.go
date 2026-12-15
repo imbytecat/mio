@@ -6,6 +6,8 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+
+	"github.com/imbytecat/mio/internal/node"
 )
 
 var groupTypes = []string{"select", "url-test", "fallback", "load-balance"}
@@ -147,11 +149,11 @@ func (d *checker) proxyProviders() {
 			d.add("error", p.Line, fmt.Sprintf("代理集合 %s 的 type 只能是 http 或 inline", p.Name), path...)
 		}
 		for _, key := range []struct{ value, label string }{{p.Filter, "filter"}, {p.ExcludeFilter, "exclude-filter"}} {
-			if _, err := compileList(key.value, "`"); err != nil {
+			if _, err := node.ParsePatterns(key.value); err != nil {
 				d.add("error", p.Line, fmt.Sprintf("代理集合 %s 的 %s：%s", p.Name, key.label, err.Error()), path...)
 			}
 		}
-		if _, err := nameRules(p.Override); err != nil {
+		if err := node.CheckOverride(p.Override); err != nil {
 			d.add("error", p.Line, fmt.Sprintf("代理集合 %s：%s", p.Name, err.Error()), path...)
 		}
 		for _, dialer := range []string{p.DialerProxy, str(p.Override["dialer-proxy"])} {
@@ -228,7 +230,7 @@ func (d *checker) groups() {
 			d.add("error", g.Line, fmt.Sprintf("策略组 %s 没有成员：添加 proxies、use 或打开 include-all", g.Name), path...)
 		}
 		for _, key := range []struct{ value, label string }{{g.Filter, "filter"}, {g.ExcludeFilter, "exclude-filter"}} {
-			if _, err := compileList(key.value, "`"); err != nil {
+			if _, err := node.ParsePatterns(key.value); err != nil {
 				d.add("error", g.Line, fmt.Sprintf("策略组 %s 的 %s：%s", g.Name, key.label, err.Error()), path...)
 			}
 		}

@@ -7,6 +7,7 @@ import (
 	"slices"
 	"sort"
 
+	"github.com/imbytecat/mio/internal/node"
 	"go.yaml.in/yaml/v3"
 )
 
@@ -100,14 +101,14 @@ func (c *Config) inlineProviders(src Sources) error {
 			if err != nil {
 				return fmt.Errorf("订阅「%s」%v", name, err)
 			}
-			proxies, err := ReadProviderProxies(body)
+			parsed, err := node.Parse(body)
 			if err != nil {
 				return fmt.Errorf("订阅「%s」的内容无法读取：%v", name, err)
 			}
-			if len(proxies) == 0 {
+			if len(parsed.Nodes) == 0 {
 				return fmt.Errorf("订阅「%s」里没有节点", name)
 			}
-			m.Content[i+1] = inlineProvider(value, proxyList(proxies))
+			m.Content[i+1] = inlineProvider(value, proxyList(parsed.Nodes))
 		}
 	}
 	if m := lookup(c.root, "rule-providers"); m != nil && m.Kind == yaml.MappingNode {

@@ -3,6 +3,8 @@ package mihomo
 import (
 	"slices"
 	"strings"
+
+	"github.com/imbytecat/mio/internal/node"
 )
 
 // GroupMembers is what a group offers on the device, in Mihomo's order.
@@ -29,7 +31,7 @@ var adapterTypes = map[string]string{
 // Members resolves every group. providerNodes holds the nodes of each
 // proxy-provider after its own filter and override; a missing entry means
 // the provider's content is not known yet.
-func (c *Config) Members(providerNodes map[string][]Node) map[string]GroupMembers {
+func (c *Config) Members(providerNodes map[string][]node.Summary) map[string]GroupMembers {
 	types := map[string]string{}
 	for _, b := range Builtins {
 		types[b] = strings.ToLower(b)
@@ -60,10 +62,10 @@ func (c *Config) Members(providerNodes map[string][]Node) map[string]GroupMember
 	return out
 }
 
-func (c *Config) members(g Group, providerNodes map[string][]Node, types map[string]string, allProxies, allProviders []string) GroupMembers {
+func (c *Config) members(g Group, providerNodes map[string][]node.Summary, types map[string]string, allProxies, allProviders []string) GroupMembers {
 	var result GroupMembers
-	filters, _ := compileList(g.Filter, "`")
-	excludes, _ := compileList(g.ExcludeFilter, "`")
+	filters, _ := node.ParsePatterns(g.Filter)
+	excludes, _ := node.ParsePatterns(g.ExcludeFilter)
 	fallback := g.EmptyFallback
 	if fallback == "" {
 		fallback = "COMPATIBLE"
@@ -149,7 +151,7 @@ func (c *Config) members(g Group, providerNodes map[string][]Node, types map[str
 	}
 	seen := map[string]bool{}
 	for _, m := range members {
-		if seen[m] || matchAny(excludes, m) || excludedType(types[m], excludeTypes) {
+		if seen[m] || excludes.MatchAny(m) || excludedType(types[m], excludeTypes) {
 			continue
 		}
 		seen[m] = true

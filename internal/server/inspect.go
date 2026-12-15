@@ -13,6 +13,7 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/imbytecat/mio/internal/mihomo"
+	"github.com/imbytecat/mio/internal/node"
 	"github.com/imbytecat/mio/internal/store"
 	"github.com/imbytecat/mio/internal/upstream"
 )
@@ -73,13 +74,13 @@ type Inspection struct {
 	Diagnostics []mihomo.Diagnostic            `json:"diagnostics"`
 	Providers   map[string]SourceState         `json:"providers"`
 	RuleSets    map[string]SourceState         `json:"ruleSets"`
-	Nodes       []mihomo.Node                  `json:"nodes"`
+	Nodes       []node.Summary                 `json:"nodes"`
 	Groups      map[string]mihomo.GroupMembers `json:"groups"`
 }
 
 func (s *Server) inspect(text []byte) *Inspection {
 	ins := &Inspection{Diagnostics: []mihomo.Diagnostic{}, Providers: map[string]SourceState{},
-		RuleSets: map[string]SourceState{}, Nodes: []mihomo.Node{}, Groups: map[string]mihomo.GroupMembers{}}
+		RuleSets: map[string]SourceState{}, Nodes: []node.Summary{}, Groups: map[string]mihomo.GroupMembers{}}
 	c, err := mihomo.Parse(text)
 	if err != nil {
 		ins.Error = err.Error()
@@ -87,9 +88,9 @@ func (s *Server) inspect(text []byte) *Inspection {
 	}
 	ins.Diagnostics = c.Check()
 	for _, p := range c.Proxies {
-		ins.Nodes = append(ins.Nodes, mihomo.Describe(p.Spec, ""))
+		ins.Nodes = append(ins.Nodes, node.Describe(p.Spec, ""))
 	}
-	known := map[string][]mihomo.Node{}
+	known := map[string][]node.Summary{}
 	for _, p := range c.ProxyProviders {
 		state, nodes := s.proxyState(p)
 		ins.Providers[p.Name] = state
@@ -168,38 +169,38 @@ func (s *Server) proxySource(p mihomo.ProxyProvider) (SourceState, []map[string]
 }
 
 // proxyOutcomes runs a provider over its proxies, nil when they are unknown.
-func (s *Server) proxyOutcomes(p mihomo.ProxyProvider) (SourceState, []mihomo.Outcome) {
+func (s *Server) proxyOutcomes(p mihomo.ProxyProvider) (SourceState, []node.Outcome) {
 	st, raw := s.proxySource(p)
 	if raw == nil {
 		return st, nil
 	}
-	outcomes, err := mihomo.RunProvider(p, raw)
+	outcomes, err := node.Process(raw, p.Rules())
 	if err != nil {
 		st.Status, st.Error = "error", err.Error()
 		return st, nil
 	}
 	st.Total = len(raw)
 	for _, o := range outcomes {
-		if o.Proxy != nil {
+		if o.Node != nil {
 			st.Count++
 		}
 	}
 	if outcomes == nil {
-		outcomes = []mihomo.Outcome{}
+		outcomes = []node.Outcome{}
 	}
 	return st, outcomes
 }
 
 // proxyState returns nil nodes when the provider's content is unknown.
-func (s *Server) proxyState(p mihomo.ProxyProvider) (SourceState, []mihomo.Node) {
+func (s *Server) proxyState(p mihomo.ProxyProvider) (SourceState, []node.Summary) {
 	st, outcomes := s.proxyOutcomes(p)
 	if outcomes == nil {
 		return st, nil
 	}
-	nodes := make([]mihomo.Node, 0, st.Count)
+	nodes := make([]node.Summary, 0, st.Count)
 	for _, o := range outcomes {
-		if o.Proxy != nil {
-			nodes = append(nodes, mihomo.Describe(o.Proxy, p.Name))
+		if o.Node != nil {
+			nodes = append(nodes, node.Describe(o.Node, p.Name))
 		}
 	}
 	return st, nodes
@@ -365,20 +366,20 @@ type convertedProxy struct {
 }
 
 func (s *Server) convert(_ *http.Request, b struct{ Text string }) (any, error) {
-	proxies, skipped, err := mihomo.ReadPasted(b.Text)
+	parsed, err := node.ParsePasted(b.Text)
 	if err != nil {
 		return nil, badRequest(err.Error())
 	}
-	out := make([]convertedProxy, 0, len(proxies))
-	for i, node := range mihomo.ProxyYAML(proxies) {
-		text, err := yaml.Marshal(node)
+	out := make([]convertedProxy, 0, len(parsed.Nodes))
+	for i, item := range mihomo.ProxyYAML(parsed.Nodes) {
+		text, err := yaml.Marshal(item)
 		if err != nil {
 			continue
 		}
-		d := mihomo.Describe(proxies[i], "")
+		d := node.Describe(parsed.Nodes[i], "")
 		out = append(out, convertedProxy{YAML: strings.TrimSpace(string(text)), Name: d.Name, Type: d.Type, Server: d.Server, Port: d.Port})
 	}
-	return map[string]any{"proxies": out, "skipped": skipped}, nil
+	return map[string]any{"proxies": out, "skipped": len(parsed.Skipped)}, nil
 }
 
 // compilePreview shows what devices get for a config.
@@ -452,8 +453,11 @@ func (s *Server) parsed(kind string, req upstream.Request, sn *store.Snapshot, p
 }
 
 func (s *Server) proxies(req upstream.Request, sn *store.Snapshot) ([]map[string]any, error) {
-	v, err := s.parsed("p", req, sn, func(body []byte) (any, error) { return mihomo.ReadProviderProxies(body) })
-	list, _ := v.([]map[string]any)
+	v, err := s.parsed("p", req, sn, func(body []byte) (any, error) {
+		r, err := node.Parse(body)
+		return r.Nodes, err
+	})
+	list, _ := v.([]node.Node)
 	return list, err
 }
 

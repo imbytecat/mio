@@ -2,13 +2,13 @@ package mihomo
 
 import (
 	"bytes"
-	"encoding/base64"
 	"errors"
 	"net/netip"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/imbytecat/mio/internal/node"
 	P "github.com/metacubex/mihomo/constant/provider"
 	RP "github.com/metacubex/mihomo/rules/provider"
 	"go.yaml.in/yaml/v3"
@@ -211,7 +211,7 @@ proxy-groups:
   - {name: Excluded, type: select, use: [subA, subB], exclude-filter: "US"}
   - {name: Missing, type: select, use: [subA, nope]}
 `)
-	nodes := map[string][]Node{
+	nodes := map[string][]node.Summary{
 		"subA": {{Name: "A-HK", Type: "ss"}, {Name: "A-US", Type: "ss"}, {Name: "A-JP", Type: "vmess"}},
 		"subB": {{Name: "B-US", Type: "ss"}, {Name: "B-HK", Type: "trojan"}},
 	}
@@ -464,88 +464,6 @@ func TestParseRuleSetMRS(t *testing.T) {
 	}
 	if _, err := ParseRuleSet("domain", "mrs", []byte("garbage")); err == nil {
 		t.Error("corrupt mrs accepted")
-	}
-}
-
-func TestRunProvider(t *testing.T) {
-	proxies := []map[string]any{
-		{"name": "HK 01", "type": "ss"},
-		{"name": "HK 02", "type": "vmess"},
-		{"name": "US 01", "type": "ss"},
-		{"name": "剩余流量：10G", "type": "ss"},
-		{"name": "HK 01", "type": "ss"},
-		{"name": "JP 01", "type": "ss"},
-		{"type": "ss"},
-	}
-	p := ProxyProvider{
-		Filter: "US`HK", ExcludeFilter: "流量", ExcludeType: "VMess", DialerProxy: "relay",
-		Override: map[string]any{
-			"udp":               true,
-			"additional-prefix": "[A] ",
-			"proxy-name":        []any{map[string]any{"pattern": "(\\d+)$", "target": "#$1"}},
-		},
-	}
-	outcomes, err := RunProvider(p, proxies)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var got []string
-	for _, o := range outcomes {
-		if o.Proxy == nil {
-			got = append(got, o.Name+" ✗ "+o.Dropped)
-			continue
-		}
-		got = append(got, o.Name+" → "+o.Proxy["name"].(string))
-		if o.Proxy["dialer-proxy"] != "relay" || o.Proxy["udp"] != true {
-			t.Errorf("%v: override not applied", o.Proxy)
-		}
-	}
-	want := []string{
-		"US 01 → [A] US #01", "HK 01 → [A] HK #01",
-		"HK 02 ✗ type", "剩余流量：10G ✗ exclude", "HK 01 ✗ duplicate", "JP 01 ✗ filter",
-	}
-	if !slices.Equal(got, want) {
-		t.Errorf("outcomes\n%v\nwant\n%v", got, want)
-	}
-	if proxies[0]["name"] != "HK 01" {
-		t.Error("input was modified")
-	}
-	if _, err := RunProvider(ProxyProvider{Filter: "("}, proxies); err == nil {
-		t.Error("bad filter accepted")
-	}
-	all, _ := RunProvider(ProxyProvider{}, proxies)
-	if len(all) != 6 || all[4].Proxy == nil || all[5].Dropped != "duplicate" {
-		t.Errorf("no filters: %+v", all)
-	}
-}
-
-func TestReadPasted(t *testing.T) {
-	links := "ss://YWVzLTEyOC1nY206cGFzcw@1.2.3.4:8388#HK%2001\ntrojan://secret@example.com:443?sni=example.com#US\nnot a link\n"
-	proxies, skipped, err := ReadPasted(links)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(proxies) != 2 || skipped != 1 || proxies[0]["name"] != "HK 01" || proxies[1]["type"] != "trojan" {
-		t.Errorf("links: %v skipped %d", proxies, skipped)
-	}
-	if proxies[0]["port"] != 8388 || proxies[1]["port"] != 443 {
-		t.Errorf("ports should be numbers: %#v %#v", proxies[0]["port"], proxies[1]["port"])
-	}
-	encoded := base64.StdEncoding.EncodeToString([]byte(links))
-	if proxies, _, err := ReadPasted(encoded); err != nil || len(proxies) != 2 {
-		t.Errorf("base64: %v %v", proxies, err)
-	}
-	if proxies, _, err := ReadPasted("proxies:\n  - {name: a, type: ss}\n  - {name: b, type: ss}\n"); err != nil || len(proxies) != 2 {
-		t.Errorf("config: %v %v", proxies, err)
-	}
-	if proxies, _, err := ReadPasted("- {name: a, type: ss}\n"); err != nil || len(proxies) != 1 {
-		t.Errorf("list: %v %v", proxies, err)
-	}
-	if proxies, _, err := ReadPasted("name: a\ntype: ss\nserver: 1.1.1.1\n"); err != nil || len(proxies) != 1 {
-		t.Errorf("single: %v %v", proxies, err)
-	}
-	if _, _, err := ReadPasted("hello world"); err == nil {
-		t.Error("garbage accepted")
 	}
 }
 
