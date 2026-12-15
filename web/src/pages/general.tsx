@@ -583,7 +583,7 @@ function Geo() {
     <Section
       id="general.geo"
       title="GEO 数据"
-      description="GEOIP、GEOSITE 等规则使用的数据库。设备从 Mio 下载，Mio 从下面的地址获取并缓存。"
+      description="GEOIP、GEOSITE 等规则使用的数据库。设备从 Mio 下载，Mio 从下面的地址获取并缓存，下载状态在「规则库」里看。"
     >
       <SwitchRow
         path={['geodata-mode']}

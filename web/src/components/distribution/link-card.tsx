@@ -1,13 +1,17 @@
 import { useMutation, useQuery } from '@tanstack/react-query'
 import {
+  CheckIcon,
+  ChevronDownIcon,
   CopyIcon,
   EyeIcon,
+  HistoryIcon,
   MoreHorizontalIcon,
   PencilIcon,
   QrCodeIcon,
   RotateCcwKeyIcon,
   SquareArrowOutUpRightIcon,
   Trash2Icon,
+  TriangleAlertIcon,
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
@@ -35,14 +39,15 @@ import {
   PopoverTrigger,
   Tooltip,
 } from '@/components/ui/menu'
-import { Card, Mono, Spinner } from '@/components/ui/misc'
+import { Card, Empty, Mono, Spinner } from '@/components/ui/misc'
 import { api, errorMessage, linkURL } from '@/lib/api'
 import { queryClient } from '@/lib/query'
-import type { Link } from '@/lib/types'
-import { copyText, formatBytes, timeAgo } from '@/lib/utils'
+import type { Link, Target, Visit } from '@/lib/types'
+import { cn, copyText, formatBytes, formatTime, timeAgo } from '@/lib/utils'
 import { useEditor } from '@/store/editor'
 
 import { QRCode } from './qr-code'
+import { installURL, useTargets } from './targets'
 
 function replaceLink(next: Link) {
   queryClient.setQueryData<Link[]>(['links', next.profile], (list) =>
@@ -50,13 +55,8 @@ function replaceLink(next: Link) {
   )
 }
 
-/** clash://install-config opens the client and adds the link as a remote profile. */
-function installURL(url: string, name: string): string {
-  return `clash://install-config?url=${encodeURIComponent(url)}&name=${encodeURIComponent(name)}`
-}
-
-async function copyLink(url: string) {
-  if (await copyText(url)) toast.success('已复制链接')
+async function copyLink(url: string, target?: Target) {
+  if (await copyText(url)) toast.success(target ? `已复制 ${target.name} 订阅链接` : '已复制链接')
   else toast.error('复制失败，请手动选择复制')
 }
 
@@ -64,19 +64,102 @@ function maskedURL(token: string): string {
   return `${location.host}/sub/${token.slice(0, 6)}…`
 }
 
-function Usage({ link }: { link: Link }) {
-  if (link.uses === 0) return <span>还没有设备用过这个链接</span>
+/** What a device asked for, in words. */
+function asked(v: Visit, targets: Target[]): string {
+  if (v.kind === 'geo') return `Geo 数据库 ${v.name}`
+  const format = targets.find((t) => t.id === v.name)?.name ?? v.name
+  return `${format} 配置${v.version ? ` · 第 ${v.version} 版` : ''}`
+}
+
+/** How devices use the link; a device refused since the last update shows first. */
+function Usage({ link, onHistory }: { link: Link; onHistory: () => void }) {
+  const last = link.lastVisit
+  const refused = last?.error && last.at >= link.lastUsed ? last : undefined
   return (
     <span className="flex min-w-0 items-center gap-1.5">
-      <span className="shrink-0">
-        {timeAgo(link.lastUsed)}有设备更新 · 共 {link.uses.toLocaleString('zh-CN')} 次
-      </span>
-      {link.lastAgent && (
-        <span className="truncate" title={link.lastAgent}>
-          · {link.lastAgent}
+      {refused ? (
+        <span className="flex min-w-0 items-center gap-1 text-warning" title={refused.error}>
+          <TriangleAlertIcon className="size-3.5 shrink-0" />
+          <span className="truncate">
+            {timeAgo(refused.at)}有设备没拿到
+            {refused.kind === 'geo' ? ` Geo 数据库 ${refused.name}` : '配置'}：{refused.error}
+          </span>
         </span>
+      ) : link.uses > 0 ? (
+        <span className="truncate">
+          {timeAgo(link.lastUsed)}有设备更新 · 共 {link.uses.toLocaleString('zh-CN')} 次
+        </span>
+      ) : (
+        <span className="truncate">还没有设备用过这个链接</span>
+      )}
+      {last && (
+        <>
+          <span aria-hidden>·</span>
+          <button
+            type="button"
+            onClick={onHistory}
+            className="shrink-0 text-foreground/80 underline decoration-border underline-offset-2 hover:text-foreground hover:decoration-foreground"
+          >
+            访问记录
+          </button>
+        </>
       )}
     </span>
+  )
+}
+
+/** The format a link gives, and the clients that read it. */
+function FormatPicker({
+  targets,
+  value,
+  onChange,
+}: {
+  targets: Target[]
+  value: Target
+  onChange: (id: string) => void
+}) {
+  const [open, setOpen] = useState(false)
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          className="flex h-full shrink-0 items-center gap-1 rounded-l-md border-r px-2.5 text-xs font-medium transition-colors hover:bg-muted"
+          aria-label={`格式：${value.name}`}
+        >
+          {value.name}
+          <ChevronDownIcon className="size-3 text-muted-foreground" />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent align="start" className="w-80 p-1.5">
+        <p className="px-2 pt-1 pb-1.5 text-xs text-muted-foreground">链接给哪种客户端</p>
+        {targets.map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            aria-pressed={t.id === value.id}
+            onClick={() => {
+              onChange(t.id)
+              setOpen(false)
+            }}
+            className="flex w-full items-start gap-2 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-muted"
+          >
+            <CheckIcon
+              className={cn(
+                'mt-0.5 size-4 shrink-0 text-primary',
+                t.id !== value.id && 'invisible',
+              )}
+            />
+            <span className="min-w-0">
+              <span className="block text-sm font-medium">{t.name}</span>
+              <span className="block text-xs leading-relaxed text-muted-foreground">
+                {t.clients.join('、')}
+              </span>
+            </span>
+          </button>
+        ))}
+      </PopoverContent>
+    </Popover>
   )
 }
 
@@ -127,9 +210,15 @@ export function LinkCard({
   /** Whether a version exists, so devices can get a config at all. */
   published: boolean
 }) {
-  const url = linkURL(link.token)
+  const targets = useTargets().data ?? []
+  const [format, setFormat] = useState('')
+  const target = targets.find((t) => t.id === format) ?? targets[0]
+  // The default format needs no ?format=.
+  const url = linkURL(link.token, target && target !== targets[0] ? target.id : '')
+  const install = target && installURL(target, url, profileName)
   const [editing, setEditing] = useState(false)
   const [preview, setPreview] = useState(false)
+  const [history, setHistory] = useState(false)
 
   const rename = useMutation({
     mutationFn: (label: string) => api.renameLink(link.id, label),
@@ -143,7 +232,14 @@ export function LinkCard({
       replaceLink(next)
       toast.success('已换成新的链接地址', {
         description: '旧地址已失效，请在设备上重新导入。',
-        action: { label: '复制新地址', onClick: () => void copyLink(linkURL(next.token)) },
+        action: {
+          label: '复制新地址',
+          onClick: () =>
+            void copyLink(
+              linkURL(next.token, target && target !== targets[0] ? target.id : ''),
+              target,
+            ),
+        },
       })
     },
     onError: (err) => toast.error(errorMessage(err)),
@@ -206,7 +302,7 @@ export function LinkCard({
             </button>
           )}
           <div className="mt-0.5 text-xs text-muted-foreground">
-            <Usage link={link} />
+            <Usage link={link} onHistory={() => setHistory(true)} />
           </div>
         </div>
         <DropdownMenu>
@@ -219,6 +315,10 @@ export function LinkCard({
             <DropdownMenuItem onSelect={() => setEditing(true)}>
               <PencilIcon />
               重命名
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => setHistory(true)}>
+              <HistoryIcon />
+              访问记录
             </DropdownMenuItem>
             <DropdownMenuItem onSelect={() => void askRotate()}>
               <RotateCcwKeyIcon />
@@ -234,16 +334,19 @@ export function LinkCard({
       </div>
 
       <div className="mt-3 flex flex-wrap items-center gap-2">
-        <button
-          type="button"
-          onClick={() => void copyLink(url)}
-          className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md border bg-muted/40 px-2.5 text-left transition-colors hover:bg-muted"
-          title="复制完整链接"
-        >
-          <Mono className="truncate text-muted-foreground">{maskedURL(link.token)}</Mono>
-          <CopyIcon className="ml-auto size-3.5 shrink-0 text-muted-foreground" />
-        </button>
-        <Button size="sm" variant="outline" onClick={() => void copyLink(url)}>
+        <div className="flex h-8 min-w-0 flex-1 items-center rounded-md border bg-muted/40">
+          {target && <FormatPicker targets={targets} value={target} onChange={setFormat} />}
+          <button
+            type="button"
+            onClick={() => void copyLink(url, target)}
+            className="flex h-full min-w-0 flex-1 items-center gap-2 rounded-r-md px-2.5 text-left transition-colors hover:bg-muted"
+            title="复制完整链接"
+          >
+            <Mono className="truncate text-muted-foreground">{maskedURL(link.token)}</Mono>
+            <CopyIcon className="ml-auto size-3.5 shrink-0 text-muted-foreground" />
+          </button>
+        </div>
+        <Button size="sm" variant="outline" onClick={() => void copyLink(url, target)}>
           <CopyIcon />
           复制
         </Button>
@@ -257,18 +360,22 @@ export function LinkCard({
           <PopoverContent align="end" className="grid w-64 justify-items-center gap-2 p-4">
             <QRCode value={url} className="size-52 p-1" />
             <p className="text-center text-xs text-muted-foreground">
-              用手机上的客户端扫码，添加为远程配置
+              用手机上的{target ? ` ${target.name} ` : ''}客户端扫码，添加为远程配置
             </p>
           </PopoverContent>
         </Popover>
-        <Tooltip content="在本机已安装的客户端中打开">
-          <Button size="sm" variant="outline" asChild>
-            <a href={installURL(url, profileName)}>
-              <SquareArrowOutUpRightIcon />
-              一键导入
-            </a>
-          </Button>
-        </Tooltip>
+        {target && install && (
+          <Tooltip
+            content={`在本机已安装的 ${target.clients.slice(0, 3).join('、')} 等客户端中打开`}
+          >
+            <Button size="sm" variant="outline" asChild>
+              <a href={install}>
+                <SquareArrowOutUpRightIcon />
+                一键导入
+              </a>
+            </Button>
+          </Tooltip>
+        )}
         <Tooltip content={published ? undefined : '发布后才能预览'}>
           <span>
             <Button
@@ -284,36 +391,40 @@ export function LinkCard({
         </Tooltip>
       </div>
 
-      <PreviewDialog open={preview} onOpenChange={setPreview} />
+      {target && <PreviewDialog open={preview} onOpenChange={setPreview} target={target} />}
+      <VisitsDialog link={link} targets={targets} open={history} onOpenChange={setHistory} />
     </Card>
   )
 }
 
-/** The config devices get: the published version, compiled. */
+/** The config devices get in a format: the published version, compiled. */
 function PreviewDialog({
   open,
   onOpenChange,
+  target,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
+  target: Target
 }) {
   const profileId = useEditor((s) => s.profileId)
   const number = useEditor((s) => s.publishedNumber)
   const compiled = useQuery({
-    queryKey: ['compiled', profileId, number],
-    queryFn: () => api.compile(useEditor.getState().published),
+    queryKey: ['compiled', profileId, number, target.id],
+    queryFn: () => api.compile(useEditor.getState().published, target.id),
     enabled: open && number !== null,
     staleTime: 30_000,
   })
-  const size = compiled.data ? new TextEncoder().encode(compiled.data.yaml).length : 0
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="flex h-[min(86dvh,880px)] max-w-4xl flex-col gap-0 overflow-hidden p-0">
         <DialogHeader className="border-b px-5 py-4">
           <DialogTitle>设备拿到的配置</DialogTitle>
           <DialogDescription>
-            第 {number} 版{size > 0 && ` · ${formatBytes(size)}`}
-            。订阅和规则列表已经写进文件，策略组的成员也已算好；链接里的令牌显示为「&lt;令牌&gt;」。
+            第 {number} 版 · {target.name}
+            {compiled.data &&
+              ` · ${formatBytes(compiled.data.bytes)}，传输时再压缩为 ${formatBytes(compiled.data.gzip)}`}
+            。设备拿到的文件压成了一行，没有注释和空白，这里排版后显示同样的内容。订阅和规则列表已经写进文件，策略组的成员也已算好；链接里的令牌显示为「&lt;令牌&gt;」。
           </DialogDescription>
         </DialogHeader>
         <div className="min-h-0 flex-1">
@@ -325,7 +436,93 @@ function PreviewDialog({
           ) : compiled.isError ? (
             <p className="p-5 text-sm text-destructive">{errorMessage(compiled.error)}</p>
           ) : (
-            <CodeEditor value={compiled.data.yaml} readOnly />
+            <CodeEditor value={compiled.data.text} readOnly />
+          )}
+        </div>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+/** What devices asked the link for, newest first. */
+function VisitsDialog({
+  link,
+  targets,
+  open,
+  onOpenChange,
+}: {
+  link: Link
+  targets: Target[]
+  open: boolean
+  onOpenChange: (open: boolean) => void
+}) {
+  const visits = useQuery({
+    queryKey: ['visits', link.id],
+    queryFn: () => api.visits(link.id),
+    enabled: open,
+    refetchInterval: open ? 15_000 : false,
+  })
+  const list = visits.data ?? []
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="flex max-h-[min(80dvh,720px)] max-w-3xl flex-col gap-0 overflow-hidden p-0">
+        <DialogHeader className="border-b px-5 py-4">
+          <DialogTitle>「{link.label}」的访问记录</DialogTitle>
+          <DialogDescription>
+            设备每次来拿配置或 Geo 数据库都记一条，保留最近 200 条；客户端一栏是设备发来的
+            User-Agent。
+          </DialogDescription>
+        </DialogHeader>
+        <div className="min-h-0 flex-1 overflow-auto">
+          {visits.isPending ? (
+            <div className="flex items-center justify-center py-16">
+              <Spinner />
+            </div>
+          ) : visits.isError ? (
+            <p className="p-5 text-sm text-destructive">{errorMessage(visits.error)}</p>
+          ) : list.length === 0 ? (
+            <Empty icon={<HistoryIcon />} title="还没有访问记录">
+              设备导入这个链接后，每次更新配置都会出现在这里。
+            </Empty>
+          ) : (
+            <table className="w-full text-sm">
+              <thead className="sticky top-0 bg-background text-xs text-muted-foreground shadow-[inset_0_-1px_0] shadow-border">
+                <tr>
+                  <th className="py-2 pr-2 pl-5 text-left font-normal">时间</th>
+                  <th className="px-2 py-2 text-left font-normal">IP</th>
+                  <th className="px-2 py-2 text-left font-normal">内容</th>
+                  <th className="py-2 pr-5 pl-2 text-left font-normal">客户端</th>
+                </tr>
+              </thead>
+              <tbody>
+                {list.map((v, i) => (
+                  <tr key={`${v.at}-${i}`} className="border-b align-top last:border-0">
+                    <td
+                      className="py-2 pr-2 pl-5 whitespace-nowrap tabular-nums"
+                      title={timeAgo(v.at)}
+                    >
+                      {formatTime(v.at)}
+                    </td>
+                    <td className="px-2 py-2 whitespace-nowrap">
+                      <Mono className="text-xs">{v.ip || '—'}</Mono>
+                    </td>
+                    <td className="px-2 py-2">
+                      <span className={cn(v.error && 'text-muted-foreground')}>
+                        {asked(v, targets)}
+                      </span>
+                      {v.error && (
+                        <span className="block text-xs text-destructive">没拿到：{v.error}</span>
+                      )}
+                    </td>
+                    <td className="max-w-64 py-2 pr-5 pl-2" title={v.agent}>
+                      <Mono className="block truncate text-xs text-muted-foreground">
+                        {v.agent || '—'}
+                      </Mono>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           )}
         </div>
       </DialogContent>
@@ -346,6 +543,7 @@ export function CreateLinkDialog({
   first: boolean
 }) {
   const [label, setLabel] = useState('')
+  const targets = useTargets().data
 
   useEffect(() => {
     if (open) setLabel(first ? '我的设备' : '')
@@ -358,7 +556,7 @@ export function CreateLinkDialog({
       void queryClient.invalidateQueries({ queryKey: ['profiles'] })
       onOpenChange(false)
       toast.success('已创建链接', {
-        action: { label: '复制', onClick: () => void copyLink(linkURL(link.token)) },
+        action: { label: '复制', onClick: () => void copyLink(linkURL(link.token), targets?.[0]) },
       })
     },
     onError: (err) => toast.error(errorMessage(err)),

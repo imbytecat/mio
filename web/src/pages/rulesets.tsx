@@ -18,6 +18,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
 
 import { SectionHeader } from '@/components/proxies/section'
+import { GeoSection } from '@/components/rulesets/geo'
 import { BEHAVIOR, findsSet, intervalLabel, urlLabel } from '@/components/rulesets/model'
 import { RuleSetSheet, ruleSetsChanged, type RuleSetTarget } from '@/components/rulesets/sheet'
 import { Button } from '@/components/ui/button'
@@ -363,6 +364,7 @@ export function RuleSetsPage() {
   return (
     <div className="mx-auto grid max-w-5xl gap-6 px-4 py-4 md:px-6">
       {body}
+      <GeoSection />
       <Dialog open={sheet !== null} onOpenChange={(open) => !open && setSheet(null)}>
         {sheet && (
           <RuleSetSheet

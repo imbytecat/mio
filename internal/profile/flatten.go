@@ -142,11 +142,7 @@ func (c *Config) listNodes(kept map[string][]node.Node, placed map[string][]Prov
 				}
 				chains = append(chains, chained{placed[p.Name][i].As, node.Str(m["dialer-proxy"]), p.Name})
 			}
-			item := proxyNode(m)
-			if i == 0 {
-				item.HeadComment = "来自「" + p.Name + "」"
-			}
-			items = append(items, item)
+			items = append(items, proxyNode(m))
 		}
 	}
 
@@ -184,12 +180,7 @@ func (c *Config) listNodes(kept map[string][]node.Node, placed map[string][]Prov
 	case len(items) == 0:
 	case list == nil:
 		// Where the providers were.
-		list = &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq", Content: items}
-		key := scalar("proxies")
-		if i == 0 {
-			key.HeadComment = c.root.Content[i].HeadComment
-		}
-		c.root.Content[i], c.root.Content[i+1] = key, list
+		c.root.Content[i], c.root.Content[i+1] = scalar("proxies"), &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq", Content: items}
 		return nil
 	case isNull(list):
 		setKey(c.root, "proxies", &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq", Content: items})
@@ -198,18 +189,8 @@ func (c *Config) listNodes(kept map[string][]node.Node, placed map[string][]Prov
 	default:
 		list.Content = append(list.Content, items...)
 	}
-	dropKey(c.root, i)
+	c.root.Content = slices.Delete(c.root.Content, i, i+2)
 	return nil
-}
-
-// dropKey deletes the key at i of a mapping. A comment heading the file
-// sits on its first key, which leaves it to the next.
-func dropKey(m *yaml.Node, i int) {
-	head := m.Content[i].HeadComment
-	m.Content = slices.Delete(m.Content, i, i+2)
-	if i == 0 && head != "" && len(m.Content) > 0 {
-		m.Content[0].HeadComment = joinComments(head, m.Content[0].HeadComment)
-	}
 }
 
 // listMembers has every group list its members by name.
@@ -236,12 +217,10 @@ func (c *Config) listMembers(members map[string]GroupMembers) {
 
 // explicit rewrites a group to list members, in place of what drew them.
 func (c *Config) explicit(m *yaml.Node, g Group, members, providers []string) *yaml.Node {
-	out := &yaml.Node{Kind: yaml.MappingNode, Tag: m.Tag, Style: m.Style, Line: m.Line,
-		HeadComment: m.HeadComment, LineComment: m.LineComment, FootComment: m.FootComment}
+	out := &yaml.Node{Kind: yaml.MappingNode, Tag: m.Tag, Style: m.Style, Line: m.Line}
 	list := stringList(members)
 	list.Style = yaml.FlowStyle
 	at := -1
-	var comments []string
 	for i := 0; i+1 < len(m.Content); i += 2 {
 		k, v := m.Content[i], m.Content[i+1]
 		if !slices.Contains(drawKeys, k.Value) {
@@ -252,9 +231,6 @@ func (c *Config) explicit(m *yaml.Node, g Group, members, providers []string) *y
 		if k.Value == "proxies" && v.Kind == yaml.SequenceNode && v.Style&yaml.FlowStyle == 0 {
 			list.Style = 0
 		}
-		if k.HeadComment != "" {
-			comments = append(comments, k.HeadComment)
-		}
 		if at < 0 {
 			at = len(out.Content)
 			out.Content = append(out.Content, scalar("proxies"), list)
@@ -264,7 +240,6 @@ func (c *Config) explicit(m *yaml.Node, g Group, members, providers []string) *y
 		at = len(out.Content)
 		out.Content = append(out.Content, scalar("proxies"), list)
 	}
-	out.Content[at].HeadComment = strings.Join(comments, "\n")
 
 	testing := c.testing(g, providers)
 	var add []*yaml.Node
@@ -365,7 +340,7 @@ func (c *Config) unalias() error {
 	}
 	for i := len(root.Content) - 2; i >= 0; i -= 2 {
 		if drop[root.Content[i].Value] {
-			dropKey(root, i)
+			root.Content = slices.Delete(root.Content, i, i+2)
 		}
 	}
 	c.root = root
@@ -395,12 +370,7 @@ func (u *unaliaser) copy(n *yaml.Node) (*yaml.Node, error) {
 	}
 	if n.Kind == yaml.AliasNode && n.Alias != nil {
 		u.used[n.Alias] = true
-		out, err := u.copy(n.Alias)
-		if err != nil {
-			return nil, err
-		}
-		out.HeadComment, out.LineComment, out.FootComment = n.HeadComment, n.LineComment, n.FootComment
-		return out, nil
+		return u.copy(n.Alias)
 	}
 	out := *n
 	out.Anchor, out.Content = "", nil

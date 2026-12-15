@@ -1,6 +1,9 @@
 package profile
 
 import (
+	"bytes"
+	"encoding/json"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -97,7 +100,7 @@ var flattenSources = Sources{
 }
 
 func TestCompileFlattens(t *testing.T) {
-	out, err := mustParse(t, flattenSource).Compile(flattenSources, "")
+	out, err := mustParse(t, flattenSource).Compile(flattenSources, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,36 +113,111 @@ func TestCompileFlattens(t *testing.T) {
 	// and the chain inside its provider still goes through its own node.
 	for _, want := range []string{
 		"proxies:\n  - {name: 🏠 Home, type: socks5, server: 10.0.0.1, port: 1080}\n" +
-			"  # 来自「airport」\n" +
 			"  - {name: 🇭🇰 HK 01, type: ss, server: 1.1.1.1, port: 1, cipher: aes-128-gcm, password: x}\n" +
 			"  - {name: 🇯🇵 JP 01, type: ss, server: 1.1.1.2, port: 1, cipher: aes-128-gcm, password: x}\n" +
-			"  # 来自「chain」\n" +
 			"  - {name: Exit, type: socks5, server: 10.0.0.2, port: 1080, dialer-proxy: 🇭🇰 HK 01 (2)}\n" +
 			"  - {name: 🇭🇰 HK 01 (2), type: socks5, server: 10.0.0.3, port: 1080}\n",
 		// The merge key written out and the name first; an url-test group
 		// tests as the provider did.
-		"  # 全部节点\n  - {name: Auto, type: url-test, proxies: [🏠 Home, 🇭🇰 HK 01, 🇯🇵 JP 01, Exit, 🇭🇰 HK 01 (2)], " +
+		"  - {name: Auto, type: url-test, proxies: [🏠 Home, 🇭🇰 HK 01, 🇯🇵 JP 01, Exit, 🇭🇰 HK 01 (2)], " +
 			"url: 'https://cp.test/204', interval: 600, lazy: false, expected-status: 204, tolerance: 50}\n",
 		// A select group only tests when asked to, with the provider's url.
 		"  - name: HK\n    type: select\n    proxies: [🇭🇰 HK 01, 🇭🇰 HK 01 (2)]\n    url: https://cp.test/204\n",
 		// A list written one per line stays so; chain has no health check.
 		"  - name: Pick\n    type: select\n    proxies:\n      - Auto\n      - DIRECT\n      - Exit\n      - 🇭🇰 HK 01 (2)\nrules:\n",
-		"# 我的配置",
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("compiled config lacks\n%s\nin:\n%s", want, text)
 		}
 	}
-	for _, gone := range []string{"proxy-providers", "include-all", "filter", "use:", "<<", "&", "*", "x-groups", "x-check", "\\U", "secret"} {
+	// Devices get no comment either.
+	for _, gone := range []string{"proxy-providers", "include-all", "filter", "use:", "<<", "&", "*", "x-groups", "x-check", "\\U", "secret", "#"} {
 		if strings.Contains(text, gone) {
 			t.Errorf("compiled config has %q:\n%s", gone, text)
 		}
 	}
 }
 
+// Devices get the same content as JSON on one line.
+func TestCompileMinified(t *testing.T) {
+	readable, err := mustParse(t, flattenSource).Compile(flattenSources, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := mustParse(t, flattenSource).Compile(flattenSources, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !json.Valid(out) || bytes.Contains(out, []byte("\n")) {
+		t.Fatalf("not JSON on one line:\n%s", out)
+	}
+	var a, b any
+	if err := yaml.Unmarshal(readable, &a); err != nil {
+		t.Fatal(err)
+	}
+	if err := yaml.Unmarshal(out, &b); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(a, b) {
+		t.Errorf("JSON reads as\n%v\nthe layout as\n%v", b, a)
+	}
+	// Keys in their order, numbers as numbers.
+	if !bytes.HasPrefix(out, []byte(`{"proxies":[{"name":"🏠 Home","type":"socks5","server":"10.0.0.1","port":1080},`)) {
+		t.Errorf("not as written:\n%.200s", out)
+	}
+}
+
+// Every value reads as Mihomo reads it from the config, whatever the YAML
+// parser of the client.
+func TestMinifiedValues(t *testing.T) {
+	text := "a: no\nb: \"no\"\nc: 0x10\nd: 1e3\ne: .5\nf: ~\ng: true\nh: \"true\"\ni: 2001-12-14\n" +
+		"j: !!str 123\nk: \"引号\\\" 反斜杠\\\\ 换行\\n 制表\\t \\u2028 \\u0085 \\x01 🇭🇰\"\nl: 1.0\nm: 12345678901234567890\nn: -7\n" +
+		"o: [1, \"1\", one]\np: {q: null}\n"
+	var want map[string]any
+	if err := yaml.Unmarshal([]byte(text), &want); err != nil {
+		t.Fatal(err)
+	}
+	var doc yaml.Node
+	if err := yaml.Unmarshal([]byte(text), &doc); err != nil {
+		t.Fatal(err)
+	}
+	out, err := minified(doc.Content[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	const expect = `{"a":"no","b":"no","c":16,"d":1000.0,"e":0.5,"f":null,"g":true,"h":"true","i":"2001-12-14",` +
+		`"j":"123","k":"引号\" 反斜杠\\ 换行\n 制表\t \u2028 \u0085 \u0001 🇭🇰","l":1.0,"m":12345678901234567890,"n":-7,` +
+		`"o":[1,"1","one"],"p":{"q":null}}`
+	if string(out) != expect {
+		t.Errorf("got\n%s\nwant\n%s", out, expect)
+	}
+	var got map[string]any
+	if err := yaml.Unmarshal(out, &got); err != nil {
+		t.Fatal(err)
+	}
+	// A date stays the text it is: Mihomo reads none.
+	delete(got, "i")
+	delete(want, "i")
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("reads as\n%v\nnot\n%v", got, want)
+	}
+	if _, err := minified(mustNode(t, "x: .inf\n")); err == nil {
+		t.Error("infinity written into JSON")
+	}
+}
+
+func mustNode(t *testing.T, text string) *yaml.Node {
+	t.Helper()
+	var doc yaml.Node
+	if err := yaml.Unmarshal([]byte(text), &doc); err != nil {
+		t.Fatal(err)
+	}
+	return doc.Content[0]
+}
+
 func TestCompileChains(t *testing.T) {
 	compile := func(payload string) error {
-		_, err := mustParse(t, "proxy-providers:\n  set:\n    type: inline\n    payload:\n"+payload).Compile(flattenSources, "")
+		_, err := mustParse(t, "proxy-providers:\n  set:\n    type: inline\n    payload:\n"+payload).Compile(flattenSources, false)
 		return err
 	}
 	err := compile("      - {name: A, type: socks5, server: 1.1.1.1, port: 1, dialer-proxy: Nowhere}\n")
@@ -280,7 +358,7 @@ proxy-groups:
   - {name: Nested, type: select, proxies: [Manual, HK, REJECT]}
 `
 	want := mihomoGroups(t, text)
-	out, err := mustParse(t, text).Compile(Sources{}, "")
+	out, err := mustParse(t, text).Compile(Sources{}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -317,7 +395,7 @@ func TestCompileAliasBomb(t *testing.T) {
 		prev := "*a" + string(rune('0'+i-1))
 		b.WriteString("a" + string(rune('0'+i)) + ": &a" + string(rune('0'+i)) + " [" + strings.Repeat(prev+", ", 7) + prev + "]\n")
 	}
-	_, err := mustParse(t, b.String()).Compile(flattenSources, "")
+	_, err := mustParse(t, b.String()).Compile(flattenSources, false)
 	if err == nil || !strings.Contains(err.Error(), "太大") {
 		t.Errorf("alias bomb: %v", err)
 	}

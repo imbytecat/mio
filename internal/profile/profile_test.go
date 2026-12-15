@@ -653,7 +653,7 @@ func TestCompile(t *testing.T) {
 	if got := c.GeoURL("mmdb"); got != DefaultGeoURL("mmdb") || got == "" {
 		t.Errorf("default mmdb = %s", got)
 	}
-	out, err := c.Compile(testSources, " 测试 · 第 1 版")
+	out, err := c.Compile(testSources, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -662,8 +662,8 @@ func TestCompile(t *testing.T) {
 		t.Fatalf("compiled YAML does not parse: %v\n%s", err, out)
 	}
 	text := string(out)
-	if !strings.HasPrefix(text, "#  测试 · 第 1 版\n") || !strings.Contains(text, "# 我的配置") || !strings.Contains(text, "# 兜底") {
-		t.Errorf("comments lost:\n%s", text)
+	if strings.Contains(text, "#") {
+		t.Errorf("comments left:\n%s", text)
 	}
 	if strings.Contains(text, "secret") || strings.Contains(text, "mio://") {
 		t.Errorf("upstream addresses left in the compiled config:\n%s", text)
@@ -672,7 +672,7 @@ func TestCompile(t *testing.T) {
 	if doc["proxy-providers"] != nil {
 		t.Errorf("proxy providers left: %v", doc["proxy-providers"])
 	}
-	if !strings.Contains(text, "proxies:\n  # 来自「airport」\n  - {name: HK 1, type: ss, server: 1.1.1.1, port: 1, ") {
+	if !strings.Contains(text, "proxies:\n  - {name: HK 1, type: ss, server: 1.1.1.1, port: 1, ") {
 		t.Errorf("nodes not listed:\n%s", text)
 	}
 	if !strings.Contains(text, "  - {name: Proxy, type: select, proxies: [HK 1]}\n") {
@@ -702,24 +702,24 @@ func TestCompile(t *testing.T) {
 func TestCompileErrors(t *testing.T) {
 	missing := testSources
 	missing.RuleSet = func(string) (*RuleSet, error) { return nil, errors.New("还没有下载成功") }
-	if _, err := mustParse(t, compileSource).Compile(missing, ""); err == nil || err.Error() != "规则集合「ads」还没有下载成功" {
+	if _, err := mustParse(t, compileSource).Compile(missing, false); err == nil || err.Error() != "规则集合「ads」还没有下载成功" {
 		t.Errorf("missing rule list: %v", err)
 	}
 	written := "rule-providers:\n  ads: {type: inline, behavior: domain, payload: [a.test]}\nrules:\n  - RULE-SET,ads,DIRECT\n"
-	if _, err := mustParse(t, written).Compile(testSources, ""); err == nil || err.Error() != "规则集合「ads」写在配置里，需要先移入规则库" {
+	if _, err := mustParse(t, written).Compile(testSources, false); err == nil || err.Error() != "规则集合「ads」写在配置里，需要先移入规则库" {
 		t.Errorf("rule set written into the config: %v", err)
 	}
 	empty := testSources
 	empty.ProxyNodes = func(ProxyProvider) ([]node.Node, error) { return nil, nil }
-	if _, err := mustParse(t, compileSource).Compile(empty, ""); err == nil || !strings.Contains(err.Error(), "没有节点") {
+	if _, err := mustParse(t, compileSource).Compile(empty, false); err == nil || !strings.Contains(err.Error(), "没有节点") {
 		t.Errorf("empty subscription: %v", err)
 	}
 	file := "proxy-providers:\n  local: {type: file, path: ./local.yaml}\n"
-	if _, err := mustParse(t, file).Compile(testSources, ""); err == nil {
+	if _, err := mustParse(t, file).Compile(testSources, false); err == nil {
 		t.Error("a file on the device compiled")
 	}
 	// A config without geox-url gets one.
-	out, err := mustParse(t, "mode: rule\nrules:\n  - GEOIP,CN,DIRECT\n").Compile(testSources, "")
+	out, err := mustParse(t, "mode: rule\nrules:\n  - GEOIP,CN,DIRECT\n").Compile(testSources, true)
 	if err != nil || !strings.Contains(string(out), "geox-url:\n  geoip: https://mio.test/sub/TOKEN/geo/geoip\n") {
 		t.Errorf("geox-url not added: %v\n%s", err, out)
 	}

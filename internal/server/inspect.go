@@ -17,6 +17,7 @@ import (
 	"github.com/imbytecat/mio/internal/profile"
 	"github.com/imbytecat/mio/internal/ruleset"
 	"github.com/imbytecat/mio/internal/store"
+	"github.com/imbytecat/mio/internal/target"
 	"github.com/imbytecat/mio/internal/upstream"
 )
 
@@ -388,17 +389,41 @@ func (s *Server) convert(_ *http.Request, b struct{ Text string }) (any, error) 
 	return map[string]any{"proxies": out, "skipped": skipped}, nil
 }
 
-// compilePreview shows what devices get for a config.
-func (s *Server) compilePreview(r *http.Request, b struct{ Text string }) (any, error) {
-	c, err := profile.Parse([]byte(b.Text))
-	if err != nil {
-		return nil, badRequest(err.Error())
+// preview is what devices get for a config in a format: laid out for
+// people, with the size of the file itself.
+type preview struct {
+	Text  string `json:"text"`
+	Bytes int    `json:"bytes"`
+	// Gzip is what the file takes on the way, compressed.
+	Gzip int `json:"gzip"`
+}
+
+// compilePreview shows what devices get for a config in a format.
+func (s *Server) compilePreview(r *http.Request, b struct{ Text, Format string }) (any, error) {
+	t, ok := target.Lookup(b.Format)
+	if !ok {
+		return nil, badRequest("不支持的格式「" + b.Format + "」")
 	}
-	out, err := s.compile(r.Context(), c, origin(r)+"/sub/<令牌>/geo")
-	if err != nil {
-		return nil, badRequest(err.Error())
+	compile := func(readable bool) ([]byte, error) {
+		c, err := profile.Parse([]byte(b.Text))
+		if err != nil {
+			return nil, badRequest(err.Error())
+		}
+		out, err := s.compile(r.Context(), t, c, origin(r)+"/sub/<令牌>/geo", readable)
+		if err != nil {
+			return nil, badRequest(err.Error())
+		}
+		return out, nil
 	}
-	return map[string]string{"yaml": string(out)}, nil
+	text, err := compile(true)
+	if err != nil {
+		return nil, err
+	}
+	file, err := compile(false)
+	if err != nil {
+		return nil, err
+	}
+	return preview{Text: string(text), Bytes: len(file), Gzip: len(gzipped(file))}, nil
 }
 
 // parseCache keeps parsed upstream content keyed by download, so repeated

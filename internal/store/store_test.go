@@ -2,6 +2,7 @@ package store
 
 import (
 	"errors"
+	"strconv"
 	"testing"
 )
 
@@ -130,19 +131,56 @@ func TestLinks(t *testing.T) {
 	if err != nil || len(l.Token) < 20 {
 		t.Fatalf("create: %+v %v", l, err)
 	}
-	s.TouchLink(l.ID, "clash-verge/v2")
+	s.Visit(l.ID, Visit{IP: "10.0.0.2", Agent: "clash-verge/v2", Kind: VisitConfig, Name: "mihomo", Version: 3})
+	s.Visit(l.ID, Visit{IP: "10.0.0.2", Agent: "clash-verge/v2", Kind: VisitGeo, Name: "geosite"})
+	s.Visit(l.ID, Visit{IP: "10.0.0.3", Agent: "FlClash", Kind: VisitConfig, Name: "mihomo", Error: "这份配置还没有发布"})
 	if err := s.UpdateLink(l.ID, "电脑"); err != nil {
 		t.Fatal(err)
 	}
+	// Only a config the device got is a use.
 	got, _ := s.LinkByToken(l.Token)
-	if got.Label != "电脑" || got.Uses != 1 || got.LastAgent != "clash-verge/v2" {
+	if got.Label != "电脑" || got.Uses != 1 || got.LastUsed == 0 {
 		t.Errorf("after update: %+v", got)
+	}
+	// The panel sees the latest visit, failed or not.
+	if got, _ := s.Link(l.ID); got.LastVisit == nil || got.LastVisit.Agent != "FlClash" || got.LastVisit.Error == "" {
+		t.Errorf("last visit: %+v", got.LastVisit)
+	}
+	if list, _ := s.Links(p.ID); len(list) != 1 || list[0].LastVisit == nil || list[0].LastVisit.IP != "10.0.0.3" {
+		t.Errorf("links: %+v", list)
+	}
+	visits, err := s.Visits(l.ID)
+	if err != nil || len(visits) != 3 || visits[0].Error == "" || visits[1].Name != "geosite" ||
+		visits[2] != (Visit{At: visits[2].At, IP: "10.0.0.2", Agent: "clash-verge/v2", Kind: VisitConfig, Name: "mihomo", Version: 3}) {
+		t.Errorf("visits, newest first: %+v %v", visits, err)
+	}
+	if _, err := s.Visits("missing"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("visits of a missing link: %v", err)
+	}
+	// A link keeps its latest visits.
+	for i := range keepVisits + 5 {
+		s.Visit(l.ID, Visit{Kind: VisitGeo, Name: strconv.Itoa(i)})
+	}
+	if visits, _ := s.Visits(l.ID); len(visits) != keepVisits || visits[0].Name != strconv.Itoa(keepVisits+4) {
+		t.Errorf("kept %d visits, newest %+v", len(visits), visits[0])
 	}
 	if err := s.RotateLink(l.ID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.LinkByToken(l.Token); !errors.Is(err, ErrNotFound) {
 		t.Error("old token still works after rotation")
+	}
+	if got, _ := s.Link(l.ID); got.Uses != 0 || got.LastUsed != 0 {
+		t.Errorf("rotated link kept its uses: %+v", got)
+	}
+	if visits, _ := s.Visits(l.ID); len(visits) != 0 {
+		t.Errorf("rotated link kept %d visits", len(visits))
+	}
+	if got, _ := s.Link(l.ID); got.LastVisit != nil {
+		t.Errorf("rotated link kept its last visit: %+v", got.LastVisit)
+	}
+	if err := s.RotateLink("missing"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("rotate a missing link: %v", err)
 	}
 	if p, _ := s.Profile(p.ID); p.Links != 1 {
 		t.Errorf("link count %d", p.Links)

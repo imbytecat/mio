@@ -162,13 +162,14 @@ func (s *Server) downloaded(req upstream.Request) ([]node.Node, error) {
 	return nodes, err
 }
 
-// compile renders the file links serve by default from what Mio has,
-// downloading whatever it has no copy of yet.
-func (s *Server) compile(ctx context.Context, c *profile.Config, geoBase string) ([]byte, error) {
+// compile renders a config for a target from what Mio has, downloading
+// whatever it has no copy of yet: the file devices get, or the same laid
+// out for people.
+func (s *Server) compile(ctx context.Context, t *target.Target, c *profile.Config, geoBase string, readable bool) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	s.ensure(ctx, s.downloads(c))
-	return target.Mihomo.Render(c, s.cached(geoBase), "")
+	return t.Render(c, s.cached(geoBase), readable)
 }
 
 // compiledFile is what a link serves in one format, kept until it would
@@ -194,8 +195,15 @@ func plainError(w http.ResponseWriter, status int, msg string) {
 	fmt.Fprintln(w, msg)
 }
 
-// published loads the link and the config devices should receive.
-func (s *Server) published(w http.ResponseWriter, r *http.Request) (*store.Link, *store.Profile, *profile.Config, bool) {
+// visit records what a device asked a link for, and what came of it.
+func (s *Server) visit(r *http.Request, link *store.Link, v store.Visit) {
+	v.IP, v.Agent = logs.ClientIP(r), r.UserAgent()
+	s.store.Visit(link.ID, v)
+}
+
+// published loads the link and the config devices should receive. A device
+// that gets nothing for it has the visit v recorded with why.
+func (s *Server) published(w http.ResponseWriter, r *http.Request, v store.Visit) (*store.Link, *store.Profile, *profile.Config, bool) {
 	link, err := s.store.LinkByToken(r.PathValue("token"))
 	var p *store.Profile
 	if err == nil {
@@ -215,14 +223,18 @@ func (s *Server) published(w http.ResponseWriter, r *http.Request) (*store.Link,
 	if p.Published == nil {
 		slog.Warn("设备拉取了还没有发布的配置", "link", link.Label, "link_id", link.ID, "profile", p.Name,
 			"ip", logs.ClientIP(r), "ua", userAgent(r))
-		plainError(w, http.StatusServiceUnavailable, "这份配置还没有发布")
+		v.Error = "这份配置还没有发布"
+		s.visit(r, link, v)
+		plainError(w, http.StatusServiceUnavailable, v.Error)
 		return nil, nil, nil, false
 	}
 	c, err := profile.Parse([]byte(p.PublishedBody))
 	if err != nil {
 		// Not the parse error: it would quote the config, secrets included.
 		slog.Error("已发布的配置无法读取", "profile", p.Name, "version", p.Published.Number)
-		plainError(w, http.StatusInternalServerError, "已发布的配置无法读取")
+		v.Error, v.Version = "已发布的配置无法读取", p.Published.Number
+		s.visit(r, link, v)
+		plainError(w, http.StatusInternalServerError, v.Error)
 		return nil, nil, nil, false
 	}
 	return link, p, c, true
@@ -233,15 +245,22 @@ func (s *Server) published(w http.ResponseWriter, r *http.Request) (*store.Link,
 // background, so this only waits for a download Mio has never had.
 func (s *Server) deviceConfig(w http.ResponseWriter, r *http.Request) {
 	format := r.URL.Query().Get("format")
-	t, ok := target.Lookup(format)
+	t, known := target.Lookup(format)
+	v := store.Visit{Kind: store.VisitConfig, Name: format}
+	if known {
+		v.Name = t.ID
+	}
+	link, p, c, ok := s.published(w, r, v)
 	if !ok {
-		plainError(w, http.StatusBadRequest, fmt.Sprintf("不支持的格式「%s」，可以用：%s", format, strings.Join(target.IDs(), "、")))
 		return
 	}
-	link, p, c, ok := s.published(w, r)
-	if !ok {
+	if !known {
+		v.Error = fmt.Sprintf("不支持的格式「%s」，可以用：%s", format, strings.Join(target.IDs(), "、"))
+		s.visit(r, link, v)
+		plainError(w, http.StatusBadRequest, v.Error)
 		return
 	}
+	v.Version = p.Published.Number
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
 	list := s.downloads(c)
@@ -251,7 +270,7 @@ func (s *Server) deviceConfig(w http.ResponseWriter, r *http.Request) {
 	// sources of the library it uses and any download.
 	base := origin(r) + "/sub/" + url.PathEscape(link.Token)
 	h := sha256.New()
-	fmt.Fprintf(h, "%s\n%d\n%s\n%s\n", t.ID(), p.Published.ID, p.Name, base)
+	fmt.Fprintf(h, "%s\n%d\n%s\n", t.ID, p.Published.ID, base)
 	for _, pp := range c.ProxyProviders {
 		if src, ok, _ := s.librarySource(pp); ok && src != nil {
 			fmt.Fprintf(h, "%s %s\n", src.ID, encodeSpec(src.Spec))
@@ -269,14 +288,13 @@ func (s *Server) deviceConfig(w http.ResponseWriter, r *http.Request) {
 	}
 	info := s.usageInfo(c, p.Usage)
 	key := hex.EncodeToString(h.Sum(nil))
-	fk := fileKey{link.ID, t.ID()}
+	fk := fileKey{link.ID, t.ID}
 	s.files.mu.Lock()
 	f := s.files.links[fk]
 	s.files.mu.Unlock()
 	if f == nil || f.key != key {
-		v, err, _ := s.flights.Do(key, func() (any, error) {
-			header := fmt.Sprintf(" %s · 第 %d 版 · 由 Mio 编译于 %s", p.Name, p.Published.Number, time.Now().Format("2006-01-02 15:04"))
-			out, err := t.Render(c, s.cached(base+"/geo"), header)
+		done, err, _ := s.flights.Do(key, func() (any, error) {
+			out, err := t.Render(c, s.cached(base+"/geo"), false)
 			if err != nil {
 				return nil, err
 			}
@@ -288,25 +306,27 @@ func (s *Server) deviceConfig(w http.ResponseWriter, r *http.Request) {
 		})
 		if err != nil {
 			slog.Error("无法为设备编译配置", "link", link.Label, "link_id", link.ID, "profile", p.Name,
-				"version", p.Published.Number, "format", t.ID(), "error", err)
-			plainError(w, http.StatusBadGateway, err.Error())
+				"version", p.Published.Number, "format", t.ID, "error", err)
+			v.Error = err.Error()
+			s.visit(r, link, v)
+			plainError(w, http.StatusBadGateway, v.Error)
 			return
 		}
-		f = v.(*compiledFile)
+		f = done.(*compiledFile)
 	}
 	slog.Info("设备拉取配置", "link", link.Label, "link_id", link.ID, "profile", p.Name,
-		"version", p.Published.Number, "format", t.ID(), "ip", logs.ClientIP(r), "ua", userAgent(r))
+		"version", p.Published.Number, "format", t.ID, "ip", logs.ClientIP(r), "ua", userAgent(r))
 
 	hd := w.Header()
-	hd.Set("Content-Type", t.ContentType())
+	hd.Set("Content-Type", t.ContentType)
 	hd.Set("Cache-Control", "no-store")
-	hd.Set("Content-Disposition", "attachment; filename*=UTF-8''"+url.PathEscape(p.Name+t.Ext()))
+	hd.Set("Content-Disposition", "attachment; filename*=UTF-8''"+url.PathEscape(p.Name+t.Ext))
 	hd.Set("Profile-Update-Interval", "12")
 	hd.Set("Vary", "Accept-Encoding")
 	if info != "" {
 		hd.Set("Subscription-Userinfo", info)
 	}
-	s.store.TouchLink(link.ID, r.UserAgent())
+	s.visit(r, link, v)
 	body := f.body
 	if acceptsGzip(r) {
 		hd.Set("Content-Encoding", "gzip")
@@ -393,13 +413,16 @@ func acceptsGzip(r *http.Request) bool {
 
 // deviceGeo serves Mio's copy of a Geo database the config points at.
 func (s *Server) deviceGeo(w http.ResponseWriter, r *http.Request) {
-	link, p, c, ok := s.published(w, r)
+	name := r.PathValue("name")
+	v := store.Visit{Kind: store.VisitGeo, Name: name}
+	link, p, c, ok := s.published(w, r, v)
 	if !ok {
 		return
 	}
-	name := r.PathValue("name")
 	if !slices.Contains(profile.GeoNames, name) {
-		plainError(w, http.StatusNotFound, "没有这个 Geo 数据库")
+		v.Error = "没有这个 Geo 数据库"
+		s.visit(r, link, v)
+		plainError(w, http.StatusNotFound, v.Error)
 		return
 	}
 	req := geoRequest(c.GeoURL(name))
@@ -410,11 +433,14 @@ func (s *Server) deviceGeo(w http.ResponseWriter, r *http.Request) {
 	if sn == nil {
 		slog.Error("设备要的 Geo 数据库下载不到，也没有存档", "name", name, "source", logs.Origin(req.URL),
 			"link", link.Label, "link_id", link.ID, "profile", p.Name)
-		plainError(w, http.StatusBadGateway, "Geo 数据库暂时下载不到，Mio 也没有存档")
+		v.Error = "Geo 数据库暂时下载不到，Mio 也没有存档"
+		s.visit(r, link, v)
+		plainError(w, http.StatusBadGateway, v.Error)
 		return
 	}
 	slog.Info("设备下载 Geo 数据库", "name", name, "link", link.Label, "link_id", link.ID, "profile", p.Name,
 		"ip", logs.ClientIP(r), "ua", userAgent(r))
+	s.visit(r, link, v)
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	http.ServeContent(w, r, name, time.Unix(sn.Fetched, 0), bytes.NewReader(sn.Body))

@@ -2,7 +2,9 @@ import type {
   Adoption,
   BackupCounts,
   BrowserSession,
+  Compiled,
   ConvertedProxy,
+  GeoDatabase,
   Inspection,
   Link,
   LogPage,
@@ -18,9 +20,11 @@ import type {
   Source,
   SourcePreview,
   SourceSpec,
+  Target,
   Template,
   Version,
   VersionInfo,
+  Visit,
 } from './types'
 
 export class ApiError extends Error {
@@ -112,6 +116,8 @@ export const api = {
   logs: (after = 0) => get<LogPage>(`/api/logs?after=${after}`),
 
   templates: () => get<Template[]>('/api/templates'),
+  /** The formats links give, the default first. */
+  targets: () => get<Target[]>('/api/targets'),
   profiles: () => get<ProfileInfo[]>('/api/profiles'),
   profile: (id: string) => get<Profile>(`/api/profiles/${enc(id)}`),
   createProfile: (body: CreateProfile) => post<Profile>('/api/profiles', body),
@@ -134,6 +140,8 @@ export const api = {
   renameLink: (id: string, label: string) => patch<Link>(`/api/links/${enc(id)}`, { label }),
   rotateLink: (id: string) => post<Link>(`/api/links/${enc(id)}/rotate`),
   deleteLink: (id: string) => del<{ ok: true }>(`/api/links/${enc(id)}`),
+  /** What devices asked a link for, newest first. */
+  visits: (id: string) => get<Visit[]>(`/api/links/${enc(id)}/visits`),
 
   inspect: (text: string) => post<Inspection>('/api/inspect', { text }),
   refresh: (text: string, opts: { proxies?: string[]; rules?: string[]; all?: boolean }) =>
@@ -152,9 +160,13 @@ export const api = {
   regions: () => get<Regions>('/api/regions'),
   convert: (text: string) =>
     post<{ proxies: ConvertedProxy[]; skipped: Skipped[] }>('/api/convert', { text }),
-  /** What devices get for a config, compiled from Mio's copies of its downloads. */
-  compile: (text: string) => post<{ yaml: string }>('/api/compile', { text }),
+  /** What devices get for a config in a format, compiled from Mio's copies of its downloads. */
+  compile: (text: string, format: string) => post<Compiled>('/api/compile', { text, format }),
   geosite: (url = '') => get<{ codes: string[]; error?: string }>(`/api/geosite?url=${enc(url)}`),
+  /** The Geo databases devices download through Mio. */
+  geo: () => get<GeoDatabase[]>('/api/geo'),
+  /** Downloads a Geo database now; returns the list again. */
+  refreshGeo: (url: string) => post<GeoDatabase[]>('/api/geo/refresh', { url }),
   ruleSets: () => get<RuleSet[]>('/api/rulesets'),
   createRuleSet: (spec: RuleSetSpec) => post<RuleSet>('/api/rulesets', spec),
   updateRuleSet: (id: string, spec: RuleSetSpec) => put<RuleSet>(`/api/rulesets/${enc(id)}`, spec),
@@ -173,6 +185,8 @@ export function errorMessage(err: unknown): string {
   return String(err)
 }
 
-export function linkURL(token: string): string {
-  return `${location.origin}/sub/${token}`
+/** The address of a link; a format other than the default is asked for with ?format=. */
+export function linkURL(token: string, format = ''): string {
+  const url = `${location.origin}/sub/${token}`
+  return format ? `${url}?format=${encodeURIComponent(format)}` : url
 }

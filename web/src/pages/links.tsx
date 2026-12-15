@@ -110,8 +110,7 @@ export function LinksPage() {
 
       {list.length > 0 && (
         <p className="text-xs leading-relaxed text-muted-foreground">
-          「一键导入」适用于 Clash Verge Rev、Mihomo Party、FlClash、Clash Meta for Android 等支持
-          clash:// 链接的客户端；其他客户端复制链接后添加为远程配置（订阅）即可。Mio
+          点链接左边的格式可以看到哪些客户端能用。「一键导入」会在本机已安装的客户端里打开；也可以复制链接，在客户端里添加为远程配置（订阅）。Mio
           在后台按各自的更新间隔刷新订阅和规则列表，并建议客户端每 12 小时更新一次配置。
         </p>
       )}

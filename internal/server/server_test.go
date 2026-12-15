@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/imbytecat/mio/internal/auth"
 	"github.com/imbytecat/mio/internal/node"
+	"github.com/imbytecat/mio/internal/profile"
 	"github.com/imbytecat/mio/internal/ruleset"
 	"github.com/imbytecat/mio/internal/store"
 	"github.com/imbytecat/mio/internal/upstream"
@@ -336,9 +338,26 @@ func TestProfileLifecycle(t *testing.T) {
 	// Devices get the config compiled: subscriptions and rule lists built
 	// in, upstream addresses and credentials kept here.
 	resp, body := f.get("/sub/" + link.Token)
-	if resp.StatusCode != 200 || !strings.Contains(body, "type: inline") || !strings.Contains(body, "HK 01") ||
-		!strings.Contains(body, "+.ads.example") || strings.Contains(body, "secret") || strings.Contains(body, f.upstream.URL) {
+	if resp.StatusCode != 200 || !json.Valid([]byte(body)) || !strings.Contains(body, `"type":"inline"`) || !strings.Contains(body, `"HK 01"`) ||
+		!strings.Contains(body, `"+.ads.example"`) || strings.Contains(body, "secret") || strings.Contains(body, f.upstream.URL) {
 		t.Fatalf("compiled config: %d\n%s", resp.StatusCode, body)
+	}
+	// What the device asked for, and got. A new slice each time: decoding
+	// into the old one keeps the fields an entry leaves out.
+	visitsOf := func() (list []store.Visit) {
+		f.call("GET", "/api/links/"+link.ID+"/visits", nil, &list)
+		return list
+	}
+	visits := visitsOf()
+	if len(visits) != 1 || visits[0].Kind != store.VisitConfig || visits[0].Name != "mihomo" || visits[0].Version != 1 ||
+		visits[0].Error != "" || visits[0].Agent == "" || visits[0].IP == "" {
+		t.Errorf("visits: %+v", visits)
+	}
+	if resp, _ := f.get("/sub/" + link.Token + "?format=surge"); resp.StatusCode != http.StatusBadRequest {
+		t.Errorf("unknown format: %d", resp.StatusCode)
+	}
+	if visits = visitsOf(); len(visits) != 2 || visits[0].Name != "surge" || visits[0].Version != 0 || !strings.Contains(visits[0].Error, "不支持的格式") {
+		t.Errorf("refused visit: %+v", visits)
 	}
 	if !resp.Uncompressed {
 		t.Error("the config was not sent compressed")
@@ -348,7 +367,7 @@ func TestProfileLifecycle(t *testing.T) {
 	}
 	// Geo databases come from Mio's copy.
 	geo := f.srv.URL + "/sub/" + link.Token + "/geo/"
-	if !strings.Contains(body, "geosite: "+geo+"geosite\n") {
+	if !strings.Contains(body, `"geosite":"`+geo+`geosite"`) {
 		t.Errorf("geox-url:\n%s", body)
 	}
 	if resp, body := f.get("/sub/" + link.Token + "/geo/geosite"); resp.StatusCode != 200 || body != "GEOSITE" {
@@ -356,6 +375,25 @@ func TestProfileLifecycle(t *testing.T) {
 	}
 	if resp, _ := f.get("/sub/" + link.Token + "/geo/nope"); resp.StatusCode != 404 {
 		t.Errorf("unknown database: %d", resp.StatusCode)
+	}
+	// The panel sees the databases and Mio's copies.
+	var dbs []geoDatabase
+	f.call("GET", "/api/geo", nil, &dbs)
+	i := slices.IndexFunc(dbs, func(d geoDatabase) bool { return d.Name == "geosite" && !d.Default })
+	if len(dbs) != len(profile.GeoNames) || !dbs[0].Default || dbs[0].Name != "geoip" || i != 1 ||
+		dbs[i].URL != f.upstream.URL+"/geosite.dat" || dbs[i].Fetched == 0 || dbs[i].Size != len("GEOSITE") || !slices.Equal(dbs[i].Profiles, []string{"家里"}) {
+		t.Errorf("Geo databases: %+v", dbs)
+	}
+	hits := f.hits.Load()
+	if code := f.call("POST", "/api/geo/refresh", map[string]string{"url": dbs[i].URL}, &dbs); code != 200 || f.hits.Load() != hits+1 {
+		t.Errorf("refresh a Geo database: %d", code)
+	}
+	if code := f.call("POST", "/api/geo/refresh", map[string]string{"url": f.upstream.URL + "/other"}, nil); code != http.StatusBadRequest {
+		t.Errorf("refresh an address no profile uses: %d", code)
+	}
+	if visits = visitsOf(); len(visits) != 4 ||
+		visits[1].Kind != store.VisitGeo || visits[1].Name != "geosite" || visits[1].Error != "" || visits[0].Error != "没有这个 Geo 数据库" {
+		t.Errorf("Geo visits: %+v", visits)
 	}
 
 	// The compiled file is reused until a download it was built from changes.
@@ -376,7 +414,7 @@ func TestProfileLifecycle(t *testing.T) {
 	if _, err := f.store.DB().Exec(`UPDATE upstream SET fetched = fetched - 7 * 86400, attempted = attempted - 7 * 86400`); err != nil {
 		t.Fatal(err)
 	}
-	hits := f.hits.Load()
+	hits = f.hits.Load()
 	f.moreAds.Store(true)
 	f.server.refreshPublished(t.Context())
 	// The subscription, the rule list and the Geo database devices fetched.
@@ -524,10 +562,18 @@ func TestTools(t *testing.T) {
 	if len(converted.Proxies) != 1 || len(converted.Skipped) != 1 || converted.Skipped[0].Line != 2 || converted.Skipped[0].Text != "hello" || converted.Skipped[0].Reason == "" {
 		t.Errorf("convert with a line that is not a node: %+v", converted)
 	}
-	var compiled struct{ YAML, Error string }
+	var compiled struct {
+		Text, Error string
+		Bytes, Gzip int
+	}
 	f.call("POST", "/api/compile", map[string]string{"text": "rules:\n  - GEOSITE,cn,DIRECT\n"}, &compiled)
-	if !strings.Contains(compiled.YAML, "/sub/<令牌>/geo/geosite") {
+	if !strings.Contains(compiled.Text, "  geosite: http://") || !strings.Contains(compiled.Text, "/sub/<令牌>/geo/geosite") ||
+		compiled.Bytes == 0 || compiled.Gzip == 0 {
 		t.Errorf("compile preview: %+v", compiled)
+	}
+	var targets []struct{ ID, Name, Install string }
+	if f.call("GET", "/api/targets", nil, &targets); len(targets) == 0 || targets[0].ID != "mihomo" || targets[0].Install == "" {
+		t.Errorf("targets: %+v", targets)
 	}
 	text = fmt.Sprintf("proxy-providers:\n  a: {type: http, url: \"%s/gone\"}\n", f.upstream.URL)
 	if code := f.call("POST", "/api/compile", map[string]string{"text": text}, &compiled); code != 400 || !strings.Contains(compiled.Error, "代理集合「a」下载失败") {

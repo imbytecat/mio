@@ -184,6 +184,7 @@ func (s *Server) Handler() http.Handler {
 	s.sourceRoutes(api)
 	s.ruleSetRoutes(api)
 	s.backupRoutes(api)
+	s.geoRoutes(api)
 	api.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "没有这个接口"})
 	})

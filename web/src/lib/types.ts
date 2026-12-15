@@ -182,9 +182,60 @@ export interface Link {
   token: string
   label: string
   created: number
+  /** When a device last got its config. */
   lastUsed: number
-  lastAgent: string
+  /** How many times devices got their config. */
   uses: number
+  /** The latest request of a device, whether or not it got anything. */
+  lastVisit?: Visit
+}
+
+/** One request of a device to a link. */
+export interface Visit {
+  at: number
+  ip: string
+  /** The User-Agent, as the device sent it. */
+  agent: string
+  /** A config in the format `name`, or the Geo database `name`. */
+  kind: 'config' | 'geo'
+  name: string
+  /** The published version a config came from. */
+  version?: number
+  /** Why the device got nothing. */
+  error?: string
+}
+
+/** A kind of client: the file a link gives it, with ?format=<id>. */
+export interface Target {
+  id: string
+  name: string
+  /** Apps that read the file, best known first. */
+  clients: string[]
+  /** Opens a link in an installed client; {url} and {name} stand for the link and the profile's name. */
+  install?: string
+}
+
+/** What devices get for a config, laid out for people, with the size of the file itself. */
+export interface Compiled {
+  text: string
+  bytes: number
+  /** What the file takes on the way, compressed. */
+  gzip: number
+}
+
+/** A Geo database devices download through Mio. */
+export interface GeoDatabase {
+  /** A key of geox-url: geoip, geosite, mmdb or asn. */
+  name: string
+  url: string
+  /** Where Mihomo gets it when a profile does not say. */
+  default: boolean
+  profiles: string[]
+  /** When Mio last downloaded it; absent when it has no copy. */
+  fetched?: number
+  size?: number
+  error?: string
+  refreshing?: boolean
 }
 
 export interface Template {

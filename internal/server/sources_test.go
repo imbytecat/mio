@@ -150,7 +150,7 @@ rules:
 	// Devices get the nodes as the library processed them, and nothing of
 	// where they come from.
 	resp, body := f.get("/sub/" + link.Token)
-	for _, want := range []string{"name: 机场 | HK-1", "udp: true", "name: 家宽 ⌂", "{name: HK, type: select, proxies: [机场 | HK-1]}"} {
+	for _, want := range []string{`"name":"机场 | HK-1"`, `"udp":true`, `"name":"家宽 ⌂"`, `{"name":"HK","type":"select","proxies":["机场 | HK-1"]}`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("compiled config lacks %q:\n%s", want, body)
 		}
@@ -168,7 +168,7 @@ rules:
 	if code := f.call("PUT", "/api/sources/"+sub.ID, with(airport, map[string]any{"prefix": "✈ "}), &sub); code != 200 || sub.Prefix != "✈ " {
 		t.Fatalf("update: %d %+v", code, sub)
 	}
-	if _, body := f.get("/sub/" + link.Token); !strings.Contains(body, "name: ✈ HK-1") {
+	if _, body := f.get("/sub/" + link.Token); !strings.Contains(body, `"name":"✈ HK-1"`) {
 		t.Errorf("edited source not compiled:\n%s", body)
 	}
 

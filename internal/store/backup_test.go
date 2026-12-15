@@ -35,6 +35,10 @@ func take(t *testing.T, s *Store) snapshot {
 		v, _ := s.Versions(p.ID)
 		out.Versions = append(out.Versions, v)
 		l, _ := s.Links(p.ID)
+		// Visits are not user data: a backup leaves them out.
+		for i := range l {
+			l[i].LastVisit = nil
+		}
 		out.Links = append(out.Links, l)
 	}
 	if out.Sources, err = s.Entries(Sources); err != nil {
@@ -77,7 +81,7 @@ func TestBackupRoundTrip(t *testing.T) {
 	s.SaveDraft(p.ID, "b", rev)
 	s.CreateProfile("公司", "c")
 	link, _ := s.CreateLink(p.ID, "手机")
-	s.TouchLink(link.ID, "ua")
+	s.Visit(link.ID, Visit{Kind: VisitConfig, Name: "mihomo"})
 	s.CreateEntry(Sources, "机场", `{"kind":"subscription"}`)
 	s.CreateEntry(RuleSets, "广告", `{"kind":"manual"}`)
 	want := take(t, s)
@@ -122,6 +126,9 @@ func TestBackupRoundTrip(t *testing.T) {
 	}
 	if _, err := s.LinkByToken(link.Token); err != nil {
 		t.Errorf("link token: %v", err)
+	}
+	if visits, _ := s.Visits(link.ID); len(visits) != 0 {
+		t.Errorf("visits restored: %+v", visits)
 	}
 
 	var hash string

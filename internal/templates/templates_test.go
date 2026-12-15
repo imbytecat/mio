@@ -185,7 +185,7 @@ func TestTemplatesLoadInMihomo(t *testing.T) {
 			},
 			RuleSet: l.ruleSet,
 			GeoBase: mio.URL + "/sub/TOKEN/geo",
-		}, " kernel test")
+		}, false)
 		if err != nil {
 			t.Fatalf("%s: %v", tpl.ID, err)
 		}

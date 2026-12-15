@@ -241,10 +241,10 @@ func TestRuleSetPreview(t *testing.T) {
 
 	// Devices get the converted list.
 	id := f.ruleSet(with(manual, map[string]any{"text": "host-suffix, example.com, proxy"}))
-	var compiled struct{ YAML, Error string }
+	var compiled struct{ Text, Error string }
 	text := "rule-providers:\n  q: {type: http, url: " + ruleset.Ref(id) + "}\nrules:\n  - RULE-SET,q,DIRECT\n"
 	f.call("POST", "/api/compile", map[string]string{"text": text}, &compiled)
-	if !strings.Contains(compiled.YAML, "DOMAIN-SUFFIX,example.com") || strings.Contains(compiled.YAML, "host-suffix") {
+	if !strings.Contains(compiled.Text, "DOMAIN-SUFFIX,example.com") || strings.Contains(compiled.Text, "host-suffix") {
 		t.Errorf("compiled: %+v", compiled)
 	}
 }

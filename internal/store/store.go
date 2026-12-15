@@ -62,9 +62,25 @@ CREATE TABLE IF NOT EXISTS links(
   label TEXT NOT NULL,
   created INTEGER NOT NULL,
   last_used INTEGER NOT NULL DEFAULT 0,
-  last_agent TEXT NOT NULL DEFAULT '',
   uses INTEGER NOT NULL DEFAULT 0
 );
+-- What devices asked the links for, the latest keepVisits of each. Not
+-- user data: backups leave it out.
+CREATE TABLE IF NOT EXISTS visits(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  link TEXT NOT NULL REFERENCES links(id) ON DELETE CASCADE,
+  at INTEGER NOT NULL,
+  ip TEXT NOT NULL,
+  agent TEXT NOT NULL,
+  -- 'config' in the format name, or 'geo' the database name.
+  kind TEXT NOT NULL,
+  name TEXT NOT NULL,
+  -- The published version a config came from.
+  version INTEGER NOT NULL DEFAULT 0,
+  -- Why the device got nothing; '' when it got the file.
+  error TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS visits_link ON visits(link, id);
 -- The libraries every profile can use: node sources and rule sets. spec
 -- is JSON the source and ruleset packages read.
 CREATE TABLE IF NOT EXISTS sources(
@@ -438,21 +454,28 @@ func (s *Store) Version(id int64) (*Version, error) {
 }
 
 type Link struct {
-	ID        string `json:"id"`
-	Profile   string `json:"profile"`
-	Token     string `json:"token"`
-	Label     string `json:"label"`
-	Created   int64  `json:"created"`
-	LastUsed  int64  `json:"lastUsed"`
-	LastAgent string `json:"lastAgent"`
-	Uses      int64  `json:"uses"`
+	ID       string `json:"id"`
+	Profile  string `json:"profile"`
+	Token    string `json:"token"`
+	Label    string `json:"label"`
+	Created  int64  `json:"created"`
+	LastUsed int64  `json:"lastUsed"`
+	Uses     int64  `json:"uses"`
+	// LastVisit is the latest request of a device, whether or not it got
+	// anything. Only the panel's lists of links carry it.
+	LastVisit *Visit `json:"lastVisit,omitempty"`
 }
 
-const linkColumns = `id, profile, token, label, created, last_used, last_agent, uses`
+const linkColumns = `id, profile, token, label, created, last_used, uses`
+
+// linkView selects links with their latest visit.
+const linkView = `SELECT l.id, l.profile, l.token, l.label, l.created, l.last_used, l.uses,
+  v.at, v.ip, v.agent, v.kind, v.name, v.version, v.error
+FROM links l LEFT JOIN visits v ON v.id = (SELECT max(id) FROM visits WHERE link = l.id)`
 
 func scanLink(row scanner) (*Link, error) {
 	var l Link
-	err := row.Scan(&l.ID, &l.Profile, &l.Token, &l.Label, &l.Created, &l.LastUsed, &l.LastAgent, &l.Uses)
+	err := row.Scan(&l.ID, &l.Profile, &l.Token, &l.Label, &l.Created, &l.LastUsed, &l.Uses)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -462,15 +485,34 @@ func scanLink(row scanner) (*Link, error) {
 	return &l, nil
 }
 
+func scanLinkView(row scanner) (*Link, error) {
+	var l Link
+	var at, version sql.NullInt64
+	var ip, agent, kind, name, reason sql.NullString
+	err := row.Scan(&l.ID, &l.Profile, &l.Token, &l.Label, &l.Created, &l.LastUsed, &l.Uses,
+		&at, &ip, &agent, &kind, &name, &version, &reason)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, ErrStorage
+	}
+	if at.Valid {
+		l.LastVisit = &Visit{At: at.Int64, IP: ip.String, Agent: agent.String, Kind: kind.String, Name: name.String,
+			Version: int(version.Int64), Error: reason.String}
+	}
+	return &l, nil
+}
+
 func (s *Store) Links(profile string) ([]Link, error) {
-	rows, err := s.db.Query(`SELECT `+linkColumns+` FROM links WHERE profile = ? ORDER BY created`, profile)
+	rows, err := s.db.Query(linkView+` WHERE l.profile = ? ORDER BY l.created`, profile)
 	if err != nil {
 		return nil, ErrStorage
 	}
 	defer rows.Close()
 	list := []Link{}
 	for rows.Next() {
-		l, err := scanLink(rows)
+		l, err := scanLinkView(rows)
 		if err != nil {
 			return nil, err
 		}
@@ -480,7 +522,7 @@ func (s *Store) Links(profile string) ([]Link, error) {
 }
 
 func (s *Store) Link(id string) (*Link, error) {
-	return scanLink(s.db.QueryRow(`SELECT `+linkColumns+` FROM links WHERE id = ?`, id))
+	return scanLinkView(s.db.QueryRow(linkView+` WHERE l.id = ?`, id))
 }
 
 func (s *Store) LinkByToken(token string) (*Link, error) {
@@ -504,20 +546,109 @@ func (s *Store) UpdateLink(id, label string) error {
 	return s.exec1(`UPDATE links SET label = ? WHERE id = ?`, label, id)
 }
 
-// RotateLink invalidates the old URL immediately.
+// RotateLink invalidates the old URL immediately. The link starts over:
+// no uses, no visits.
 func (s *Store) RotateLink(id string) error {
-	return s.exec1(`UPDATE links SET token = ?, uses = 0, last_used = 0, last_agent = '' WHERE id = ?`, rand.Text(), id)
+	tx, err := s.db.Begin()
+	if err != nil {
+		return ErrStorage
+	}
+	defer tx.Rollback()
+	res, err := tx.Exec(`UPDATE links SET token = ?, uses = 0, last_used = 0 WHERE id = ?`, rand.Text(), id)
+	if err != nil {
+		return ErrStorage
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	if _, err := tx.Exec(`DELETE FROM visits WHERE link = ?`, id); err != nil {
+		return ErrStorage
+	}
+	if tx.Commit() != nil {
+		return ErrStorage
+	}
+	return nil
 }
 
 func (s *Store) DeleteLink(id string) error {
 	return s.exec1(`DELETE FROM links WHERE id = ?`, id)
 }
 
-func (s *Store) TouchLink(id, agent string) {
-	if len(agent) > 200 {
-		agent = agent[:200]
+// keepVisits is how many requests of devices a link remembers.
+const keepVisits = 200
+
+// What a device asks a link for.
+const (
+	VisitConfig = "config"
+	VisitGeo    = "geo"
+)
+
+// Visit is one request of a device to a link.
+type Visit struct {
+	At    int64  `json:"at"`
+	IP    string `json:"ip"`
+	Agent string `json:"agent"`
+	// Kind is VisitConfig, Name the format; or VisitGeo, Name the
+	// database.
+	Kind string `json:"kind"`
+	Name string `json:"name"`
+	// Version is the number of the published version a config came from.
+	Version int `json:"version,omitempty"`
+	// Error is why the device got nothing.
+	Error string `json:"error,omitempty"`
+}
+
+// Visit records a request of a device to a link, as of now. A config the
+// device got is a use of the link. Losing a visit loses nothing else, so
+// failing to record one is not an error.
+func (s *Store) Visit(link string, v Visit) {
+	if len(v.Agent) > 200 {
+		v.Agent = v.Agent[:200]
 	}
-	s.db.Exec(`UPDATE links SET last_used = ?, last_agent = ?, uses = uses + 1 WHERE id = ?`, now(), agent, id)
+	tx, err := s.db.Begin()
+	if err != nil {
+		return
+	}
+	defer tx.Rollback()
+	at := now()
+	if _, err := tx.Exec(`INSERT INTO visits(link, at, ip, agent, kind, name, version, error) VALUES(?, ?, ?, ?, ?, ?, ?, ?)`,
+		link, at, v.IP, v.Agent, v.Kind, v.Name, v.Version, v.Error); err != nil {
+		return
+	}
+	if v.Kind == VisitConfig && v.Error == "" {
+		if _, err := tx.Exec(`UPDATE links SET last_used = ?, uses = uses + 1 WHERE id = ?`, at, link); err != nil {
+			return
+		}
+	}
+	if _, err := tx.Exec(`DELETE FROM visits WHERE link = ? AND id <= (SELECT id FROM visits WHERE link = ? ORDER BY id DESC LIMIT 1 OFFSET ?)`,
+		link, link, keepVisits); err != nil {
+		return
+	}
+	tx.Commit()
+}
+
+// Visits lists what devices asked a link for, newest first.
+func (s *Store) Visits(link string) ([]Visit, error) {
+	if _, err := s.Link(link); err != nil {
+		return nil, err
+	}
+	rows, err := s.db.Query(`SELECT at, ip, agent, kind, name, version, error FROM visits WHERE link = ? ORDER BY id DESC`, link)
+	if err != nil {
+		return nil, ErrStorage
+	}
+	defer rows.Close()
+	list := []Visit{}
+	for rows.Next() {
+		var v Visit
+		if err := rows.Scan(&v.At, &v.IP, &v.Agent, &v.Kind, &v.Name, &v.Version, &v.Error); err != nil {
+			return nil, ErrStorage
+		}
+		list = append(list, v)
+	}
+	if rows.Err() != nil {
+		return nil, ErrStorage
+	}
+	return list, nil
 }
 
 // Snapshot is the last known state of one upstream URL. Body is the last

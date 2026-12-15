@@ -14,6 +14,7 @@ import (
 	"github.com/imbytecat/mio/internal/logs"
 	"github.com/imbytecat/mio/internal/profile"
 	"github.com/imbytecat/mio/internal/store"
+	"github.com/imbytecat/mio/internal/target"
 	"github.com/imbytecat/mio/internal/templates"
 )
 
@@ -52,6 +53,9 @@ func (e publishError) Details() map[string]any { return map[string]any{"diagnost
 func (s *Server) profileRoutes(api *http.ServeMux) {
 	api.HandleFunc("GET /api/templates", s.admin(func(http.ResponseWriter, *http.Request) (any, error) {
 		return templates.All, nil
+	}))
+	api.HandleFunc("GET /api/targets", s.admin(func(http.ResponseWriter, *http.Request) (any, error) {
+		return target.All, nil
 	}))
 	api.HandleFunc("GET /api/profiles", s.admin(func(http.ResponseWriter, *http.Request) (any, error) {
 		return s.store.Profiles()
@@ -148,6 +152,9 @@ func (s *Server) profileRoutes(api *http.ServeMux) {
 		}
 		slog.Info("已更换订阅链接地址，旧地址失效", "link", link.Label, "link_id", link.ID, "profile_id", link.Profile)
 		return link, nil
+	}))
+	api.HandleFunc("GET /api/links/{id}/visits", s.admin(func(_ http.ResponseWriter, r *http.Request) (any, error) {
+		return s.store.Visits(r.PathValue("id"))
 	}))
 	api.HandleFunc("DELETE /api/links/{id}", s.admin(func(_ http.ResponseWriter, r *http.Request) (any, error) {
 		link, err := s.store.Link(r.PathValue("id"))
@@ -288,7 +295,7 @@ func (s *Server) publish(r *http.Request, b publishRequest) (any, error) {
 		return nil, apiErrorWith{apiError{http.StatusUnprocessableEntity, publishError{diags}.Error()}, publishError{diags}}
 	}
 	// Devices would get an error instead of this version.
-	if _, err := s.compile(r.Context(), c, ""); err != nil {
+	if _, err := s.compile(r.Context(), target.All[0], c, "", false); err != nil {
 		slog.Warn("发布失败：无法编译", "profile", p.Name, "profile_id", id, "error", err)
 		return nil, apiError{http.StatusUnprocessableEntity, "无法编译：" + err.Error()}
 	}

@@ -1,7 +1,7 @@
 // Package target renders profiles for the clients devices run. A profile is
 // written in Mihomo's dialect; a target turns it, with the nodes and rule
 // lists Mio has, into the file one kind of client reads. Links choose one
-// with ?format=<id>.
+// with ?format=<id>, and get the first without.
 package target
 
 import (
@@ -10,43 +10,52 @@ import (
 	"github.com/imbytecat/mio/internal/profile"
 )
 
-// Target is one kind of client.
-type Target interface {
+// Target is one kind of client: the file it reads, and how the panel
+// presents it.
+type Target struct {
 	// ID is what a link asks for with ?format=.
-	ID() string
-	// ContentType and Ext describe the file Render produces.
-	ContentType() string
-	Ext() string
-	// Render produces the file from a freshly parsed profile. Header says
-	// where the file comes from, for formats that have comments.
-	Render(c *profile.Config, src profile.Sources, header string) ([]byte, error)
+	ID string `json:"id"`
+	// Name is what the panel calls the format.
+	Name string `json:"name"`
+	// Clients are apps that read the file, best known first.
+	Clients []string `json:"clients"`
+	// Install opens a link in a client installed on the computer, with
+	// {url} and {name} standing for the link and the profile's name,
+	// escaped for a query. Empty when the clients have no such link.
+	Install string `json:"install,omitempty"`
+	// ContentType and Ext describe the file.
+	ContentType string `json:"-"`
+	Ext         string `json:"-"`
+	// Render produces the file from a freshly parsed profile: for
+	// devices, or laid out for people to read.
+	Render func(c *profile.Config, src profile.Sources, readable bool) ([]byte, error) `json:"-"`
 }
 
-type mihomo struct{}
-
-func (mihomo) ID() string          { return "mihomo" }
-func (mihomo) ContentType() string { return "text/yaml; charset=utf-8" }
-func (mihomo) Ext() string         { return ".yaml" }
-
-// Render builds the content of subscriptions and rule lists into the
-// profile, which is a Mihomo config already.
-func (mihomo) Render(c *profile.Config, src profile.Sources, header string) ([]byte, error) {
-	return c.Compile(src, header)
+// Mihomo serves Mihomo and the clients built on it. The file is JSON,
+// which they read as the YAML it also is.
+var Mihomo = &Target{
+	ID:   "mihomo",
+	Name: "Mihomo",
+	Clients: []string{"Clash Verge Rev", "Mihomo Party", "FlClash", "Clash Meta for Android",
+		"ClashX Meta", "Clash Nyanpasu"},
+	Install:     "clash://install-config?url={url}&name={name}",
+	ContentType: "text/yaml; charset=utf-8",
+	Ext:         ".yaml",
+	Render: func(c *profile.Config, src profile.Sources, readable bool) ([]byte, error) {
+		return c.Compile(src, readable)
+	},
 }
 
-// Mihomo serves Mihomo and the clients built on it, such as Clash Verge
-// Rev, Mihomo Party and FlClash. Links get it unless they ask otherwise.
-var Mihomo Target = mihomo{}
+// All lists the targets, the one links get by default first.
+var All = []*Target{Mihomo}
 
-var all = []Target{Mihomo}
-
-// Lookup finds the target a link asks for; an empty id means Mihomo.
-func Lookup(id string) (Target, bool) {
+// Lookup finds the target a link asks for; an empty id is the default.
+func Lookup(id string) (*Target, bool) {
 	if id == "" {
-		return Mihomo, true
+		return All[0], true
 	}
-	for _, t := range all {
-		if strings.EqualFold(t.ID(), id) {
+	for _, t := range All {
+		if strings.EqualFold(t.ID, id) {
 			return t, true
 		}
 	}
@@ -55,9 +64,9 @@ func Lookup(id string) (Target, bool) {
 
 // IDs lists what links can ask for.
 func IDs() []string {
-	out := make([]string, len(all))
-	for i, t := range all {
-		out[i] = t.ID()
+	out := make([]string, len(All))
+	for i, t := range All {
+		out[i] = t.ID
 	}
 	return out
 }
