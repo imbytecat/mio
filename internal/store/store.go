@@ -83,7 +83,12 @@ CREATE TABLE IF NOT EXISTS upstream(
 
 const dbFile = "mio.sqlite"
 
-type Store struct{ db *sql.DB }
+type Store struct {
+	db *sql.DB
+	// Temporary backup files go next to the database: same volume, same
+	// permissions.
+	dir string
+}
 
 // Open creates the data directory and database when create is set. Commands
 // that only operate on an existing installation pass false, so a mistyped
@@ -123,7 +128,7 @@ func Open(dir string, create bool) (*Store, error) {
 	if create {
 		os.Chmod(path, 0o600)
 	}
-	return &Store{db: db}, nil
+	return &Store{db: db, dir: filepath.Dir(path)}, nil
 }
 
 func (s *Store) DB() *sql.DB  { return s.db }

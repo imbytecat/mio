@@ -1,5 +1,6 @@
 import { useMutation, useQuery } from '@tanstack/react-query'
 import {
+  DownloadIcon,
   LaptopIcon,
   LogOutIcon,
   MonitorIcon,
@@ -7,8 +8,9 @@ import {
   PlusIcon,
   SmartphoneIcon,
   SunIcon,
+  UploadIcon,
 } from 'lucide-react'
-import { useState, type FormEvent, type ReactNode } from 'react'
+import { useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { toast } from 'sonner'
 import { navigate } from 'wouter/use-browser-location'
 
@@ -232,6 +234,66 @@ function SessionRow({
   )
 }
 
+function Backup() {
+  const input = useRef<HTMLInputElement>(null)
+  const restore = useMutation({
+    mutationFn: (file: File) => api.restoreBackup(file),
+    onSuccess: (counts) => {
+      void queryClient.invalidateQueries()
+      toast.success('已从备份恢复', {
+        description: `${counts.profiles} 份配置、${counts.sources} 个订阅库来源、${counts.links} 条订阅链接。订阅和规则集会在后台重新下载。`,
+      })
+      navigate('/')
+    },
+    onError: (err) => toast.error(errorMessage(err)),
+  })
+
+  const pick = async (file: File | undefined) => {
+    if (input.current) input.current.value = ''
+    if (!file) return
+    const ok = await confirm({
+      title: '从备份恢复？',
+      description:
+        '当前的配置、订阅库和订阅链接会被备份里的替换，无法撤销。备份里的订阅链接恢复后可以继续使用，不在备份里的当前链接会失效。登录密码和登录状态不受影响。',
+      confirm: '替换并恢复',
+      destructive: true,
+    })
+    if (ok) restore.mutate(file)
+  }
+
+  return (
+    <Section
+      title="备份"
+      description="备份包含配置（含历史版本）、订阅库和订阅链接，不含登录密码和已下载的订阅、规则集。"
+    >
+      <Card className="flex flex-wrap items-center gap-3 px-4 py-3.5">
+        <Button variant="outline" size="sm" asChild>
+          <a href="/api/backup" download>
+            <DownloadIcon />
+            下载备份
+          </a>
+        </Button>
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={restore.isPending}
+          onClick={() => input.current?.click()}
+        >
+          {restore.isPending ? <Spinner className="text-current" /> : <UploadIcon />}
+          从备份恢复
+        </Button>
+        <input
+          ref={input}
+          type="file"
+          accept=".sqlite"
+          className="hidden"
+          onChange={(e) => void pick(e.target.files?.[0])}
+        />
+      </Card>
+    </Section>
+  )
+}
+
 function Sessions() {
   const sessions = useQuery({ queryKey: ['sessions'], queryFn: api.sessions })
   const list = sessions.data ?? []
@@ -320,6 +382,7 @@ export function SettingsPage() {
         <PasswordForm />
       </Section>
       <Sessions />
+      <Backup />
     </div>
   )
 }

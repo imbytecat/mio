@@ -36,6 +36,7 @@ func New(st *store.Store, a *auth.Auth, f *upstream.Fetcher, web fs.FS) *Server 
 const (
 	maxRequestBytes = 16 << 20
 	maxAuthBytes    = 4 << 10
+	maxBackupBytes  = 64 << 20
 )
 
 // Scripts only from our origin. Component libraries position popovers with
@@ -97,11 +98,17 @@ func decode(r *http.Request, v any) error {
 	return nil
 }
 
+// errHandled tells serve that the handler wrote the whole response itself.
+var errHandled = errors.New("response written")
+
 type handler func(w http.ResponseWriter, r *http.Request) (any, error)
 
 func (s *Server) serve(fn handler) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		v, err := fn(w, r)
+		if errors.Is(err, errHandled) {
+			return
+		}
 		if err != nil {
 			status := statusOf(err)
 			if status >= 500 {
@@ -175,6 +182,7 @@ func (s *Server) Handler() http.Handler {
 	s.profileRoutes(api)
 	s.toolRoutes(api)
 	s.sourceRoutes(api)
+	s.backupRoutes(api)
 	api.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "没有这个接口"})
 	})
@@ -195,6 +203,8 @@ func (s *Server) Handler() http.Handler {
 		switch r.URL.Path {
 		case "/api/setup", "/api/session", "/api/password":
 			limit = maxAuthBytes
+		case "/api/backup":
+			limit = maxBackupBytes
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, limit)
 		mux.ServeHTTP(w, r)

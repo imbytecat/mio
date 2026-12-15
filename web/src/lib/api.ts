@@ -1,4 +1,5 @@
 import type {
+  BackupCounts,
   BrowserSession,
   ConvertedProxy,
   Inspection,
@@ -39,8 +40,14 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   try {
     res = await fetch(path, {
       method,
-      headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
-      body: body === undefined ? null : JSON.stringify(body),
+      headers:
+        body === undefined
+          ? {}
+          : {
+              'Content-Type':
+                body instanceof Blob ? 'application/octet-stream' : 'application/json',
+            },
+      body: body === undefined ? null : body instanceof Blob ? body : JSON.stringify(body),
       credentials: 'same-origin',
     })
   } catch {
@@ -95,6 +102,8 @@ export const api = {
     post<{ ok: true }>('/api/password', { current, next }),
   sessions: () => get<BrowserSession[]>('/api/sessions'),
   revokeSession: (id: string) => del<{ ok: true }>(`/api/sessions/${enc(id)}`),
+  /** Replaces configs, the subscription library and links with the backup file's. */
+  restoreBackup: (file: Blob) => post<BackupCounts>('/api/backup', file),
   /** The entries newer than after, oldest first. */
   logs: (after = 0) => get<LogPage>(`/api/logs?after=${after}`),
 

@@ -261,3 +261,9 @@ export interface RuleSetView {
   entries: { entry: string; from?: string }[]
   skipped: { kind: SkipKind; reason: string; count: number; lines: string[] }[]
 }
+
+export interface BackupCounts {
+  profiles: number
+  sources: number
+  links: number
+}
