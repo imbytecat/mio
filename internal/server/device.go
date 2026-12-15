@@ -31,6 +31,10 @@ const (
 // How often the background loop looks for outdated downloads.
 const refreshEvery = 10 * time.Minute
 
+// How long a download no config uses is kept after its last attempt, so
+// what the panel fetched for an edit in progress is still there when saved.
+const unusedFor = 24 * time.Hour
+
 func maxAge(interval int, fallback time.Duration) time.Duration {
 	if interval > 0 {
 		return time.Duration(interval) * time.Second
@@ -264,12 +268,14 @@ func (s *Server) deviceGeo(w http.ResponseWriter, r *http.Request) {
 
 // KeepFresh downloads again whatever published configs are compiled from
 // once it is older than its interval, so devices get current content without
-// waiting for an upstream. It returns when ctx ends.
+// waiting for an upstream, and forgets what nothing uses anymore. It returns
+// when ctx ends.
 func (s *Server) KeepFresh(ctx context.Context) {
 	t := time.NewTicker(refreshEvery)
 	defer t.Stop()
 	for {
 		s.refreshPublished(ctx)
+		s.prune()
 		select {
 		case <-ctx.Done():
 			return
@@ -324,4 +330,57 @@ func (s *Server) refreshPublished(ctx context.Context) {
 func (s *Server) outdated(req upstream.Request, age time.Duration) bool {
 	sn := s.fetcher.State(req)
 	return sn == nil || time.Since(time.Unix(sn.Fetched, 0)) >= age
+}
+
+// prune deletes the downloads no draft or published config uses once nobody
+// has tried them for unusedFor, and the compiled files of deleted links.
+func (s *Server) prune() {
+	list, err := s.store.Profiles()
+	if err != nil {
+		return
+	}
+	used := []string{}
+	known := true // whether used is complete
+	links := map[string]bool{}
+	for _, info := range list {
+		p, err := s.store.Profile(info.ID)
+		if err != nil {
+			return
+		}
+		texts := []string{p.Draft}
+		if p.Published != nil {
+			texts = append(texts, p.PublishedBody)
+		}
+		for _, text := range texts {
+			c, err := mihomo.Parse([]byte(text))
+			if err != nil {
+				// A config that does not parse may still name anything.
+				known = false
+				continue
+			}
+			for _, src := range sources(c) {
+				used = append(used, src.req.Key())
+			}
+			for _, name := range mihomo.GeoNames {
+				used = append(used, geoRequest(c.GeoURL(name)).Key())
+			}
+		}
+		ls, err := s.store.Links(info.ID)
+		if err != nil {
+			return
+		}
+		for _, l := range ls {
+			links[l.ID] = true
+		}
+	}
+	if known {
+		s.store.PruneSnapshots(used, time.Now().Add(-unusedFor).Unix())
+	}
+	s.files.mu.Lock()
+	defer s.files.mu.Unlock()
+	for id := range s.files.links {
+		if !links[id] {
+			delete(s.files.links, id)
+		}
+	}
 }

@@ -388,6 +388,79 @@ func TestProfileLifecycle(t *testing.T) {
 	}
 }
 
+// Mio forgets downloads no config uses anymore, and files of deleted links.
+func TestPrune(t *testing.T) {
+	f := newFixture(t)
+	f.login()
+	var p struct {
+		ID       string
+		DraftRev int64
+	}
+	f.call("POST", "/api/profiles", map[string]string{"name": "家里", "template": "blank"}, &p)
+	text := f.profileYAML()
+	var draft struct{ Rev int64 }
+	f.call("PUT", "/api/profiles/"+p.ID+"/draft", map[string]any{"text": text, "rev": p.DraftRev}, &draft)
+	if code := f.call("POST", "/api/profiles/"+p.ID+"/publish", map[string]any{"rev": draft.Rev}, nil); code != 200 {
+		t.Fatalf("publish: %d", code)
+	}
+	var kept, deleted store.Link
+	f.call("POST", "/api/profiles/"+p.ID+"/links", map[string]string{"label": "手机"}, &kept)
+	f.call("POST", "/api/profiles/"+p.ID+"/links", map[string]string{"label": "旧手机"}, &deleted)
+	f.get("/sub/" + kept.Token)
+	f.get("/sub/" + kept.Token + "/geo/geosite")
+	f.get("/sub/" + deleted.Token)
+	f.call("DELETE", "/api/links/"+deleted.ID, nil, nil)
+
+	// Only the draft uses a second rule list.
+	more := strings.Replace(text, "rule-providers:\n", `rule-providers:
+  more:
+    type: http
+    behavior: domain
+    format: text
+    url: "`+f.upstream.URL+`/ads.txt?more"
+`, 1)
+	f.call("PUT", "/api/profiles/"+p.ID+"/draft", map[string]any{"text": more, "rev": draft.Rev}, &draft)
+	f.call("POST", "/api/compile", map[string]string{"text": more}, nil)
+
+	// All of it was last downloaded a week ago, like a subscription since
+	// removed. A URL being typed failed just now.
+	if _, err := f.store.DB().Exec(`UPDATE upstream SET fetched = fetched - 7 * 86400, attempted = attempted - 7 * 86400`); err != nil {
+		t.Fatal(err)
+	}
+	week := time.Now().Add(-7 * 24 * time.Hour).Unix()
+	f.store.PutSnapshot(&store.Snapshot{Key: "removed", URL: "https://removed.example/sub", Fetched: week, Attempted: week, Body: []byte("x")})
+	f.store.FailSnapshot("typing", "https://exampl", time.Now().Unix(), "无法连接")
+	downloads := func() string {
+		rows, err := f.store.DB().Query(`SELECT url FROM upstream ORDER BY url`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		var urls []string
+		for rows.Next() {
+			var u string
+			rows.Scan(&u)
+			urls = append(urls, strings.TrimPrefix(u, f.upstream.URL))
+		}
+		return strings.Join(urls, " ")
+	}
+
+	// A draft Mio cannot read may name anything, so nothing goes.
+	f.call("PUT", "/api/profiles/"+p.ID+"/draft", map[string]any{"text": "rules: [\n", "rev": draft.Rev}, &draft)
+	f.server.prune()
+	if got := downloads(); !strings.Contains(got, "removed.example") {
+		t.Errorf("pruned with an unreadable draft: %s", got)
+	}
+	f.call("PUT", "/api/profiles/"+p.ID+"/draft", map[string]any{"text": more, "rev": draft.Rev}, &draft)
+	f.server.prune()
+	if got, want := downloads(), "/ads.txt /ads.txt?more /geosite.dat /sub https://exampl"; got != want {
+		t.Errorf("downloads kept:\n got %s\nwant %s", got, want)
+	}
+	if f.server.files.links[kept.ID] == nil || f.server.files.links[deleted.ID] != nil {
+		t.Errorf("compiled files: %v", f.server.files.links)
+	}
+}
+
 func TestTools(t *testing.T) {
 	f := newFixture(t)
 	f.login()

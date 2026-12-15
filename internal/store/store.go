@@ -6,6 +6,7 @@ package store
 import (
 	"crypto/rand"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"net/url"
 	"os"
@@ -498,6 +499,23 @@ func (s *Store) FailSnapshot(key, url string, attempted int64, msg string) error
 		return ErrStorage
 	}
 	return nil
+}
+
+// PruneSnapshots deletes the snapshots not in keep that nobody tried to
+// download since before, and reports how many it deleted.
+func (s *Store) PruneSnapshots(keep []string, before int64) (int64, error) {
+	if keep == nil {
+		keep = []string{} // JSON null would match no key, and keep everything.
+	}
+	list, err := json.Marshal(keep)
+	if err != nil {
+		return 0, err
+	}
+	res, err := s.db.Exec(`DELETE FROM upstream WHERE attempted < ? AND key NOT IN (SELECT value FROM json_each(?))`, before, string(list))
+	if err != nil {
+		return 0, ErrStorage
+	}
+	return res.RowsAffected()
 }
 
 func (s *Store) exec1(query string, args ...any) error {

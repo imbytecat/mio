@@ -162,6 +162,27 @@ func TestSnapshots(t *testing.T) {
 	}
 }
 
+func TestPruneSnapshots(t *testing.T) {
+	s := open(t)
+	s.PutSnapshot(&Snapshot{Key: "used", URL: "https://x/a", Fetched: 10, Attempted: 10, Body: []byte("a")})
+	s.PutSnapshot(&Snapshot{Key: "old", URL: "https://x/b", Fetched: 10, Attempted: 10, Body: []byte("b")})
+	s.FailSnapshot("failed", "https://x/c", 10, "超时")
+	s.FailSnapshot("recent", "https://x/d", 100, "超时")
+
+	if n, err := s.PruneSnapshots([]string{"used"}, 50); n != 2 || err != nil {
+		t.Errorf("pruned %d: %v", n, err)
+	}
+	for key, want := range map[string]bool{"used": true, "old": false, "failed": false, "recent": true} {
+		if _, err := s.SnapshotInfo(key); (err == nil) != want {
+			t.Errorf("%s kept = %v, want %v", key, err == nil, want)
+		}
+	}
+	// Nothing to keep is not the same as keeping everything.
+	if n, err := s.PruneSnapshots(nil, 200); n != 2 || err != nil {
+		t.Errorf("pruned %d with nothing to keep: %v", n, err)
+	}
+}
+
 func TestMigrateDropsLinkModes(t *testing.T) {
 	dir := t.TempDir()
 	s, err := Open(dir, true)
