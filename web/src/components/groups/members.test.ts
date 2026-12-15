@@ -1,0 +1,87 @@
+import { describe, expect, it } from 'vitest'
+
+import type { Inspection } from '@/lib/types'
+import { namedItems, parseDoc } from '@/lib/yaml'
+
+import { byCodePoint, members, poolOf, toRegExp } from './members'
+import { readGroup } from './model'
+
+// The same cases as TestMembers in internal/mihomo/mihomo_test.go.
+const doc = parseDoc(`
+proxies:
+  - {name: US-1, type: vmess}
+  - {name: HK-1, type: ss}
+  - {name: JP-1, type: trojan}
+proxy-providers:
+  subB: {type: http, url: "https://b.test/sub"}
+  subA: {type: http, url: "https://a.test/sub"}
+  subC: {type: http, url: "https://c.test/sub"}
+proxy-groups:
+  - {name: All, type: select, include-all: true}
+  - {name: HK, type: url-test, include-all: true, filter: "(?i)hk|香港"}
+  - {name: Manual, type: select, proxies: [HK, DIRECT], use: [subA], filter: "JP"}
+  - {name: NoVmess, type: select, include-all-proxies: true, exclude-type: "ss|Vmess"}
+  - {name: Empty, type: select, include-all-proxies: true, filter: "nothing"}
+  - {name: Fallback, type: select, use: [subA], filter: "nothing", empty-fallback: DIRECT}
+  - {name: Ordered, type: select, proxies: [JP-1], use: [subA, subB], filter: "US\`HK"}
+  - {name: Pending, type: select, use: [subC]}
+  - {name: Excluded, type: select, use: [subA, subB], exclude-filter: "US"}
+`)
+
+const inspection: Inspection = {
+  diagnostics: [],
+  providers: {
+    subA: { status: 'ok', count: 3 },
+    subB: { status: 'stale', count: 2 },
+    subC: { status: 'pending', count: 0 },
+  },
+  ruleSets: {},
+  nodes: [
+    { name: 'A-HK', type: 'ss', source: 'subA' },
+    { name: 'A-US', type: 'ss', source: 'subA' },
+    { name: 'A-JP', type: 'vmess', source: 'subA' },
+    { name: 'B-US', type: 'ss', source: 'subB' },
+    { name: 'B-HK', type: 'trojan', source: 'subB' },
+  ],
+  groups: {},
+}
+
+describe('group members', () => {
+  const pool = poolOf(doc, inspection)
+  const groups = new Map(namedItems(doc, 'proxy-groups').map((g) => [g.name, readGroup(g)]))
+  const check = (name: string, want: string[], pending: string[] = []) => {
+    expect(members(groups.get(name)!, pool)).toEqual({ members: want, pending })
+  }
+
+  it('follows Mihomo', () => {
+    // include-all: sorted proxies, then sorted providers.
+    check('All', ['HK-1', 'JP-1', 'US-1', 'A-HK', 'A-US', 'A-JP', 'B-US', 'B-HK'], ['subC'])
+    check('HK', ['HK-1', 'A-HK', 'B-HK'], ['subC'])
+    // Explicit proxies skip the filter; provider nodes do not.
+    check('Manual', ['HK', 'DIRECT', 'A-JP'])
+    // exclude-type compares adapter names: "ss" excludes nothing.
+    check('NoVmess', ['HK-1', 'JP-1'])
+    check('Empty', ['COMPATIBLE'])
+    check('Fallback', ['DIRECT'])
+    // Several providers and filters: reordered by filter, unmatched last.
+    check('Ordered', ['A-US', 'B-US', 'A-HK', 'B-HK', 'JP-1'])
+    check('Pending', [], ['subC'])
+    check('Excluded', ['A-HK', 'A-JP', 'B-HK'])
+  })
+
+  it('reports filters it cannot preview', () => {
+    expect(members({ ...groups.get('HK')!, filter: '(?<=x' }, pool)).toHaveProperty('error')
+  })
+})
+
+describe('regex and sorting', () => {
+  it('turns a leading inline flag into a flag', () => {
+    expect(toRegExp('(?i)hk').test('HK-1')).toBe(true)
+    expect(toRegExp('hk').test('HK-1')).toBe(false)
+  })
+
+  it('sorts like Go', () => {
+    // UTF-16 would put the emoji before the full-width parenthesis.
+    expect(['🇭🇰 HK', '（备用）'].sort(byCodePoint)).toEqual(['（备用）', '🇭🇰 HK'])
+  })
+})

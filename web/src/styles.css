@@ -1,0 +1,222 @@
+@import 'tailwindcss';
+@import 'tw-animate-css';
+@import '@fontsource-variable/inter';
+@import '@fontsource-variable/geist-mono';
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme inline {
+  --font-sans:
+    'Inter Variable', ui-sans-serif, system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB',
+    'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif;
+  --font-mono:
+    'Geist Mono Variable', ui-monospace, 'SFMono-Regular', 'Cascadia Code', Menlo, Consolas,
+    'PingFang SC', 'Microsoft YaHei', monospace;
+
+  --color-app: var(--app);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-brand: var(--brand);
+  --color-brand-foreground: var(--brand-foreground);
+  --color-destructive: var(--destructive);
+  --color-warning: var(--warning);
+  --color-success: var(--success);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-sidebar: var(--app);
+  --color-highlight: var(--highlight);
+
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+
+  --shadow-xs: 0 1px 2px 0 oklch(0.2 0.01 286 / 0.05);
+  --shadow-sm: 0 1px 2px 0 oklch(0.2 0.01 286 / 0.05), 0 1px 3px 0 oklch(0.2 0.01 286 / 0.04);
+  --shadow-panel: 0 0 0 1px var(--panel-edge), 0 1px 3px 0 oklch(0.2 0.01 286 / 0.04);
+  --shadow-popover:
+    0 0 0 1px var(--popover-edge), 0 12px 32px -8px oklch(0.2 0.01 286 / 0.18),
+    0 4px 8px -4px oklch(0.2 0.01 286 / 0.08);
+  --shadow-button: inset 0 1px 0 0 oklch(1 0 0 / 0.1), 0 1px 2px 0 oklch(0.2 0.01 286 / 0.2);
+}
+
+/* Neutral ink with one restrained accent. Hue 286 keeps the greys faintly cool. */
+:root {
+  --radius: 0.625rem;
+  --app: oklch(0.968 0.0015 286);
+  --background: oklch(0.994 0.0005 286);
+  --foreground: oklch(0.2 0.006 286);
+  --card: oklch(1 0 0);
+  --card-foreground: var(--foreground);
+  --popover: oklch(1 0 0);
+  --popover-foreground: var(--foreground);
+  --primary: oklch(0.21 0.006 286);
+  --primary-foreground: oklch(0.985 0 0);
+  --secondary: oklch(0.962 0.0015 286);
+  --secondary-foreground: oklch(0.25 0.006 286);
+  --muted: oklch(0.962 0.0015 286);
+  --muted-foreground: oklch(0.53 0.014 286);
+  --accent: oklch(0.95 0.002 286);
+  --accent-foreground: oklch(0.2 0.006 286);
+  --brand: oklch(0.52 0.17 276);
+  --brand-foreground: oklch(0.99 0 0);
+  --destructive: oklch(0.56 0.19 25);
+  --warning: oklch(0.68 0.14 65);
+  --success: oklch(0.58 0.12 158);
+  --border: oklch(0.915 0.003 286);
+  --input: oklch(0.885 0.004 286);
+  --ring: var(--brand);
+  --highlight: oklch(0.94 0.035 276);
+  --panel-edge: oklch(0.2 0.01 286 / 0.07);
+  --popover-edge: oklch(0.2 0.01 286 / 0.08);
+  --syntax-key: oklch(0.47 0.13 268);
+  --syntax-string: oklch(0.48 0.09 150);
+  --syntax-number: oklch(0.56 0.13 50);
+  --syntax-keyword: oklch(0.5 0.15 320);
+  color-scheme: light;
+}
+
+.dark {
+  --app: oklch(0.135 0.003 286);
+  --background: oklch(0.163 0.004 286);
+  --foreground: oklch(0.955 0.002 286);
+  --card: oklch(0.19 0.004 286);
+  --card-foreground: var(--foreground);
+  --popover: oklch(0.205 0.005 286);
+  --popover-foreground: var(--foreground);
+  --primary: oklch(0.955 0.002 286);
+  --primary-foreground: oklch(0.2 0.006 286);
+  --secondary: oklch(0.235 0.005 286);
+  --secondary-foreground: oklch(0.93 0.002 286);
+  --muted: oklch(0.215 0.005 286);
+  --muted-foreground: oklch(0.67 0.012 286);
+  --accent: oklch(0.245 0.006 286);
+  --accent-foreground: oklch(0.96 0.002 286);
+  --brand: oklch(0.72 0.13 277);
+  --brand-foreground: oklch(0.18 0.02 277);
+  --destructive: oklch(0.68 0.17 24);
+  --warning: oklch(0.8 0.13 78);
+  --success: oklch(0.74 0.13 158);
+  --border: oklch(1 0 0 / 0.085);
+  --input: oklch(1 0 0 / 0.13);
+  --ring: var(--brand);
+  --highlight: oklch(0.32 0.06 277);
+  --panel-edge: oklch(1 0 0 / 0.07);
+  --popover-edge: oklch(1 0 0 / 0.1);
+  --syntax-key: oklch(0.79 0.1 268);
+  --syntax-string: oklch(0.8 0.09 150);
+  --syntax-number: oklch(0.81 0.11 62);
+  --syntax-keyword: oklch(0.78 0.11 320);
+  color-scheme: dark;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+  body {
+    @apply bg-app font-sans text-foreground antialiased;
+    font-feature-settings: 'cv11';
+    text-rendering: optimizeLegibility;
+  }
+  ::selection {
+    background: color-mix(in oklch, var(--brand) 22%, transparent);
+  }
+  button:not(:disabled),
+  [role='button']:not(:disabled) {
+    cursor: pointer;
+  }
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in oklch, var(--muted-foreground) 30%, transparent) transparent;
+  }
+}
+
+@layer components {
+  /*
+   * Tinted labels: `tone tone-green`. One lightness and chroma for every hue,
+   * so colours sit together quietly in both themes.
+   */
+  .tone {
+    background-color: oklch(0.955 calc(0.03 * var(--tone-k, 1)) var(--tone-h, 286));
+    color: oklch(0.45 calc(0.1 * var(--tone-k, 1)) var(--tone-h, 286));
+  }
+  .dark .tone {
+    background-color: oklch(0.3 calc(0.045 * var(--tone-k, 1)) var(--tone-h, 286) / 0.6);
+    color: oklch(0.84 calc(0.085 * var(--tone-k, 1)) var(--tone-h, 286));
+  }
+  .tone-dot {
+    background-color: oklch(0.66 calc(0.14 * var(--tone-k, 1)) var(--tone-h, 286));
+  }
+  .dark .tone-dot {
+    background-color: oklch(0.72 calc(0.12 * var(--tone-k, 1)) var(--tone-h, 286));
+  }
+  .tone-red {
+    --tone-h: 25;
+  }
+  .tone-orange {
+    --tone-h: 50;
+  }
+  .tone-amber {
+    --tone-h: 78;
+  }
+  .tone-green {
+    --tone-h: 155;
+  }
+  .tone-teal {
+    --tone-h: 190;
+  }
+  .tone-blue {
+    --tone-h: 245;
+  }
+  .tone-indigo {
+    --tone-h: 276;
+  }
+  .tone-violet {
+    --tone-h: 300;
+  }
+  .tone-pink {
+    --tone-h: 350;
+  }
+  .tone-gray {
+    --tone-k: 0;
+  }
+}
+
+@layer utilities {
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* A row the tester or a diagnostic just pointed at. */
+@keyframes flash {
+  0%,
+  35% {
+    background-color: var(--highlight);
+  }
+  100% {
+    background-color: transparent;
+  }
+}
+.flash {
+  animation: flash 1.8s ease-out;
+}

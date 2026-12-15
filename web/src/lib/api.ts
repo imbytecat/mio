@@ -1,0 +1,135 @@
+import type {
+  BrowserSession,
+  ConvertedProxy,
+  Inspection,
+  Link,
+  LinkMode,
+  Profile,
+  ProfileInfo,
+  Resolution,
+  SessionStatus,
+  Template,
+  Version,
+  VersionInfo,
+} from './types'
+
+export class ApiError extends Error {
+  readonly status: number
+  readonly details: Record<string, unknown>
+  constructor(status: number, message: string, details: Record<string, unknown>) {
+    super(message)
+    this.status = status
+    this.details = details
+  }
+}
+
+/** Set by the app so a 401 anywhere sends the user back to sign in. */
+let onUnauthorized: () => void = () => {}
+export function setUnauthorizedHandler(fn: () => void) {
+  onUnauthorized = fn
+}
+
+async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  let res: Response
+  try {
+    res = await fetch(path, {
+      method,
+      headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
+      body: body === undefined ? null : JSON.stringify(body),
+      credentials: 'same-origin',
+    })
+  } catch {
+    throw new ApiError(0, '无法连接到 Mio，请检查网络', {})
+  }
+  const text = await res.text()
+  let data: unknown = null
+  try {
+    data = text ? JSON.parse(text) : null
+  } catch {
+    data = null
+  }
+  if (!res.ok) {
+    const obj = (data && typeof data === 'object' ? data : {}) as Record<string, unknown>
+    const message =
+      typeof obj['error'] === 'string' ? obj['error'] : `请求失败（HTTP ${res.status}）`
+    if (res.status === 401 && !path.startsWith('/api/session') && !path.startsWith('/api/setup')) {
+      onUnauthorized()
+    }
+    throw new ApiError(res.status, message, obj)
+  }
+  return data as T
+}
+
+const get = <T>(path: string) => request<T>('GET', path)
+const post = <T>(path: string, body?: unknown) => request<T>('POST', path, body ?? {})
+const put = <T>(path: string, body: unknown) => request<T>('PUT', path, body)
+const patch = <T>(path: string, body: unknown) => request<T>('PATCH', path, body)
+const del = <T>(path: string) => request<T>('DELETE', path)
+
+const enc = encodeURIComponent
+
+export interface DraftSaved {
+  rev: number
+  inspection: Inspection
+}
+
+export interface CreateProfile {
+  name: string
+  template?: string
+  yaml?: string
+  url?: string
+  from?: string
+}
+
+export const api = {
+  session: () => get<SessionStatus>('/api/session'),
+  login: (password: string) => post<{ ok: true }>('/api/session', { password }),
+  logout: () => del<{ ok: true }>('/api/session'),
+  setup: (code: string, password: string) => post<{ ok: true }>('/api/setup', { code, password }),
+  changePassword: (current: string, next: string) =>
+    post<{ ok: true }>('/api/password', { current, next }),
+  sessions: () => get<BrowserSession[]>('/api/sessions'),
+  revokeSession: (id: string) => del<{ ok: true }>(`/api/sessions/${enc(id)}`),
+
+  templates: () => get<Template[]>('/api/templates'),
+  profiles: () => get<ProfileInfo[]>('/api/profiles'),
+  profile: (id: string) => get<Profile>(`/api/profiles/${enc(id)}`),
+  createProfile: (body: CreateProfile) => post<Profile>('/api/profiles', body),
+  renameProfile: (id: string, name: string) =>
+    patch<{ ok: true }>(`/api/profiles/${enc(id)}`, { name }),
+  deleteProfile: (id: string) => del<{ ok: true }>(`/api/profiles/${enc(id)}`),
+  reorderProfiles: (ids: string[]) => post<{ ok: true }>('/api/profiles/order', { ids }),
+  saveDraft: (id: string, text: string, rev: number) =>
+    put<DraftSaved>(`/api/profiles/${enc(id)}/draft`, { text, rev }),
+  publish: (id: string, rev: number, note: string) =>
+    post<VersionInfo>(`/api/profiles/${enc(id)}/publish`, { rev, note }),
+  versions: (id: string) => get<VersionInfo[]>(`/api/profiles/${enc(id)}/versions`),
+  version: (id: number) => get<Version>(`/api/versions/${id}`),
+
+  links: (profile: string) => get<Link[]>(`/api/profiles/${enc(profile)}/links`),
+  createLink: (profile: string, label: string, mode: LinkMode) =>
+    post<Link>(`/api/profiles/${enc(profile)}/links`, { label, mode }),
+  updateLink: (id: string, label: string, mode: LinkMode) =>
+    patch<Link>(`/api/links/${enc(id)}`, { label, mode }),
+  rotateLink: (id: string) => post<Link>(`/api/links/${enc(id)}/rotate`),
+  deleteLink: (id: string) => del<{ ok: true }>(`/api/links/${enc(id)}`),
+
+  inspect: (text: string) => post<Inspection>('/api/inspect', { text }),
+  refresh: (text: string, opts: { proxies?: string[]; rules?: string[]; all?: boolean }) =>
+    post<Inspection>('/api/refresh', { text, ...opts }),
+  resolve: (text: string, target: string, network: 'tcp' | 'udp') =>
+    post<Resolution>('/api/resolve', { text, target, network }),
+  convert: (text: string) =>
+    post<{ proxies: ConvertedProxy[]; skipped: number }>('/api/convert', { text }),
+  render: (text: string, mode: LinkMode) => post<{ yaml: string }>('/api/render', { text, mode }),
+  geosite: (url = '') => get<{ codes: string[]; error?: string }>(`/api/geosite?url=${enc(url)}`),
+}
+
+export function errorMessage(err: unknown): string {
+  if (err instanceof Error) return err.message
+  return String(err)
+}
+
+export function linkURL(token: string): string {
+  return `${location.origin}/sub/${token}`
+}

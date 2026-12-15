@@ -1,0 +1,130 @@
+import { cva, type VariantProps } from 'class-variance-authority'
+import { LoaderCircleIcon } from 'lucide-react'
+import type { ComponentProps, ReactNode } from 'react'
+
+import { cn } from '@/lib/utils'
+
+export const badgeVariants = cva(
+  'inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-px text-xs font-medium whitespace-nowrap [&_svg]:size-3',
+  {
+    variants: {
+      variant: {
+        default: 'bg-brand/10 text-brand',
+        secondary: 'bg-secondary text-secondary-foreground ring-1 ring-border/60 ring-inset',
+        outline: 'text-muted-foreground ring-1 ring-border ring-inset',
+        destructive: 'tone tone-red',
+        warning: 'tone tone-amber',
+        success: 'tone tone-green',
+      },
+    },
+    defaultVariants: { variant: 'default' },
+  },
+)
+
+export function Badge({
+  className,
+  variant,
+  ...props
+}: ComponentProps<'span'> & VariantProps<typeof badgeVariants>) {
+  return <span className={cn(badgeVariants({ variant }), className)} {...props} />
+}
+
+export function Card({ className, ...props }: ComponentProps<'div'>) {
+  return (
+    <div
+      className={cn('rounded-xl border bg-card text-card-foreground shadow-xs', className)}
+      {...props}
+    />
+  )
+}
+
+/** A faint brand glow behind full-page screens (sign-in, first run). */
+export function Glow() {
+  return (
+    <div
+      aria-hidden
+      className="pointer-events-none absolute inset-0 -z-10 bg-[radial-gradient(56rem_28rem_at_50%_-6rem,color-mix(in_oklch,var(--brand)_9%,transparent),transparent)]"
+    />
+  )
+}
+
+export function Spinner({ className }: { className?: string }) {
+  return <LoaderCircleIcon className={cn('size-4 animate-spin text-muted-foreground', className)} />
+}
+
+export function Empty({
+  icon,
+  title,
+  children,
+  action,
+  className,
+}: {
+  icon?: ReactNode
+  title: ReactNode
+  children?: ReactNode
+  action?: ReactNode
+  className?: string
+}) {
+  return (
+    <div
+      className={cn(
+        'flex flex-col items-center justify-center gap-2 px-6 py-12 text-center',
+        className,
+      )}
+    >
+      {icon && (
+        <div className="mb-2 rounded-xl border bg-card p-3 text-muted-foreground shadow-xs [&_svg]:size-5">
+          {icon}
+        </div>
+      )}
+      <p className="text-sm font-medium">{title}</p>
+      {children && (
+        <div className="max-w-sm text-sm leading-relaxed text-muted-foreground">{children}</div>
+      )}
+      {action && <div className="mt-2">{action}</div>}
+    </div>
+  )
+}
+
+/** Page header: title, description and actions. */
+export function PageHeader({
+  title,
+  description,
+  actions,
+  className,
+}: {
+  title: ReactNode
+  description?: ReactNode
+  actions?: ReactNode
+  className?: string
+}) {
+  return (
+    <div className={cn('flex flex-wrap items-end justify-between gap-3', className)}>
+      <div className="min-w-0">
+        <h1 className="text-lg font-semibold tracking-tight">{title}</h1>
+        {description && <p className="mt-0.5 text-sm text-muted-foreground">{description}</p>}
+      </div>
+      {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+    </div>
+  )
+}
+
+export function Mono({ className, ...props }: ComponentProps<'span'>) {
+  return <span className={cn('font-mono text-[12.5px]', className)} {...props} />
+}
+
+/** A horizontal meter for traffic and similar ratios. */
+export function Meter({ value, className }: { value: number; className?: string }) {
+  const pct = Math.max(0, Math.min(1, value))
+  return (
+    <div className={cn('h-1.5 w-full overflow-hidden rounded-full bg-muted', className)}>
+      <div
+        className={cn(
+          'h-full rounded-full',
+          pct > 0.9 ? 'bg-destructive' : pct > 0.75 ? 'bg-warning' : 'bg-brand',
+        )}
+        style={{ width: `${pct * 100}%` }}
+      />
+    </div>
+  )
+}
