@@ -27,6 +27,8 @@ export interface SourceState {
   total?: number
   skipped?: number
   refreshing?: boolean
+  /** What a rule list was written for, such as "Surge DOMAIN-SET". */
+  format?: string
 }
 
 export interface Node {
@@ -173,4 +175,21 @@ export interface ConvertedProxy {
   type: string
   server?: string
   port?: number
+}
+
+/** Why a line of a rule list is left out. misfit: another behavior could use it. */
+export type SkipKind = 'misfit' | 'unsupported' | 'invalid' | 'ignored'
+
+/** How Mio reads one rule-provider: what devices get and what is left out. */
+export interface RuleSetView {
+  state: SourceState
+  /** The behavior that uses the most lines. */
+  fit?: 'domain' | 'ipcidr' | 'classical'
+  keeps: Partial<Record<'domain' | 'ipcidr' | 'classical', number>>
+  /** Entries written differently from their lines. */
+  converted: number
+  /** Entries the search finds; `entries` holds the first of them. */
+  matched: number
+  entries: { entry: string; from?: string }[]
+  skipped: { kind: SkipKind; reason: string; count: number; lines: string[] }[]
 }

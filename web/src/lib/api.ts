@@ -8,6 +8,7 @@ import type {
   ProfileInfo,
   ProxyPreview,
   Resolution,
+  RuleSetView,
   SessionStatus,
   Template,
   Version,
@@ -128,6 +129,9 @@ export const api = {
   /** What devices get for a config, compiled from Mio's copies of its downloads. */
   compile: (text: string) => post<{ yaml: string }>('/api/compile', { text }),
   geosite: (url = '') => get<{ codes: string[]; error?: string }>(`/api/geosite?url=${enc(url)}`),
+  /** How Mio reads a rule-provider, with the entries the query finds. */
+  ruleSet: (provider: Record<string, unknown>, query = '') =>
+    post<RuleSetView>('/api/ruleset', { provider, query }),
 }
 
 export function errorMessage(err: unknown): string {

@@ -3,6 +3,7 @@ import {
   AlertCircleIcon,
   GlobeIcon,
   LibraryIcon,
+  ListChecksIcon,
   ListIcon,
   MoreHorizontalIcon,
   PencilIcon,
@@ -11,7 +12,7 @@ import {
   SquareCodeIcon,
   Trash2Icon,
 } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { navigate } from 'wouter/use-browser-location'
 import { isMap, type YAMLMap } from 'yaml'
@@ -53,17 +54,16 @@ import {
 } from '@/lib/yaml'
 import { apply, docOf, setInspection, useDoc, useEditor } from '@/store/editor'
 
-type Kind = 'http' | 'inline'
-type Behavior = 'domain' | 'ipcidr' | 'classical'
-type Format = 'yaml' | 'text' | 'mrs'
-
-const BEHAVIOR: Record<Behavior, { label: string; hint: string }> = {
-  domain: { label: '域名', hint: '每行一个域名，+.example.com 同时包含子域名' },
-  ipcidr: { label: 'IP 段', hint: '每行一个 IP 段，例如 1.1.1.0/24' },
-  classical: { label: '完整规则', hint: '每行一条不带出口的规则，例如 DOMAIN-SUFFIX,example.com' },
-}
-
-const FORMAT_LABEL: Record<Format, string> = { yaml: 'YAML', text: '文本', mrs: 'MRS' }
+import {
+  BEHAVIOR,
+  BEHAVIORS,
+  isBehavior,
+  payloadLines,
+  previewProvider,
+  type Behavior,
+  type Kind,
+} from './rule-set-model'
+import { RuleSetPreview } from './rule-set-preview'
 
 const INTERVALS = [
   { value: '3600', label: '每小时' },
@@ -71,22 +71,6 @@ const INTERVALS = [
   { value: '86400', label: '每天' },
   { value: '604800', label: '每周' },
 ]
-
-function guessFormat(url: string): Format | null {
-  const path = (url.split(/[?#]/)[0] ?? '').toLowerCase()
-  if (path.endsWith('.mrs')) return 'mrs'
-  if (path.endsWith('.yaml') || path.endsWith('.yml')) return 'yaml'
-  if (/\.(txt|list|conf)$/.test(path)) return 'text'
-  return null
-}
-
-function guessBehavior(url: string): Behavior | null {
-  const path = (url.split(/[?#]/)[0] ?? '').toLowerCase()
-  if (/geoip|cidr|\/ip\//.test(path)) return 'ipcidr'
-  if (/geosite|domain/.test(path)) return 'domain'
-  if (path.endsWith('.list')) return 'classical'
-  return null
-}
 
 function urlLabel(raw: string): string {
   try {
@@ -102,7 +86,6 @@ interface Entry {
   name: string
   kind: Kind
   behavior: string
-  format: Format
   url: string
   interval: number | null
   payload: string[]
@@ -114,7 +97,6 @@ function readEntry(name: string, node: YAMLMap): Entry {
     name,
     kind: str(node.get('type')) === 'inline' ? 'inline' : 'http',
     behavior: str(node.get('behavior')),
-    format: (['yaml', 'text', 'mrs'] as const).find((f) => f === str(node.get('format'))) ?? 'yaml',
     url: str(node.get('url')),
     // 0 and no interval both mean Mio's default.
     interval: num(node.get('interval')) || null,
@@ -124,11 +106,15 @@ function readEntry(name: string, node: YAMLMap): Entry {
 }
 
 function StatusLine({ entry, state }: { entry: Entry; state: SourceState | undefined }) {
-  if (entry.kind === 'inline') {
-    return <span className="text-muted-foreground">内联 {entry.payload.length} 条</span>
+  if (!state) {
+    return (
+      <span className="text-muted-foreground">
+        {entry.kind === 'inline' ? `直接填写 ${entry.payload.length} 行` : '等待检查…'}
+      </span>
+    )
   }
-  if (!state) return <span className="text-muted-foreground">等待检查…</span>
   const count = `${state.count.toLocaleString('zh-CN')} 条`
+  const skipped = state.skipped ? ` · ${state.skipped.toLocaleString('zh-CN')} 行没用上` : ''
   switch (state.status) {
     case 'pending':
       return (
@@ -158,7 +144,7 @@ function StatusLine({ entry, state }: { entry: Entry; state: SourceState | undef
         <span className="text-muted-foreground">
           {count}
           {state.fetched ? ` · ${timeAgo(state.fetched)}更新` : ''}
-          {state.skipped ? ` · ${state.skipped} 条无法识别` : ''}
+          {skipped}
         </span>
       )
   }
@@ -176,7 +162,7 @@ export function RuleSets({
   const doc = useDoc()
   const states = useEditor((s) => s.inspection?.ruleSets)
   const profileId = useEditor((s) => s.profileId)
-  const [editing, setEditing] = useState<{ name: string | null } | null>(null)
+  const [editing, setEditing] = useState<{ name: string | null; preview?: boolean } | null>(null)
   const entries = useMemo(
     () => keyedItems(doc, 'rule-providers').map((p) => readEntry(p.name, p.node)),
     [doc],
@@ -288,8 +274,8 @@ export function RuleSets({
                     <Badge variant="secondary">
                       {BEHAVIOR[e.behavior as Behavior]?.label ?? (e.behavior || '未设置类型')}
                     </Badge>
-                    {e.kind !== 'inline' && (
-                      <Badge variant="outline">{FORMAT_LABEL[e.format]}</Badge>
+                    {states?.[e.name]?.format && (
+                      <Badge variant="outline">{states[e.name]?.format}</Badge>
                     )}
                     {used === 0 && <Badge variant="warning">没有规则在用</Badge>}
                   </div>
@@ -322,6 +308,10 @@ export function RuleSets({
                     <DropdownMenuItem onSelect={() => setEditing({ name: e.name })}>
                       <PencilIcon />
                       编辑
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => setEditing({ name: e.name, preview: true })}>
+                      <ListChecksIcon />
+                      查看解析结果
                     </DropdownMenuItem>
                     {e.kind === 'http' && (
                       <DropdownMenuItem onSelect={() => refresh.mutate([e.name])}>
@@ -357,6 +347,7 @@ export function RuleSets({
           <RuleSetSheet
             key={editing.name ?? '+'}
             name={editing.name}
+            showPreview={editing.preview ?? false}
             onDone={() => setEditing(null)}
           />
         )}
@@ -372,7 +363,6 @@ interface Form {
   kind: Kind
   url: string
   behavior: Behavior
-  format: Format
   interval: string
   payload: string
   /** New sets only: also add "RULE-SET,name,target". */
@@ -387,7 +377,6 @@ function initialForm(doc: Doc, name: string | null): Form {
       kind: 'http',
       url: '',
       behavior: 'domain',
-      format: 'yaml',
       interval: '86400',
       payload: '',
       target: '',
@@ -398,9 +387,7 @@ function initialForm(doc: Doc, name: string | null): Form {
     name: e.name,
     kind: e.kind,
     url: e.url,
-    behavior:
-      (['domain', 'ipcidr', 'classical'] as const).find((b) => b === e.behavior) ?? 'domain',
-    format: e.format,
+    behavior: isBehavior(e.behavior) ? e.behavior : 'domain',
     interval: e.interval === null ? '' : String(e.interval),
     payload: e.payload.join('\n'),
     target: '',
@@ -415,15 +402,27 @@ function validate(f: Form, taken: string[]): Partial<Record<keyof Form, string>>
   if (f.kind === 'http' && !/^https?:\/\/\S+$/.test(f.url.trim()))
     errors.url = '请填写 http(s) 开头的地址'
   if (f.kind === 'inline' && !f.payload.trim()) errors.payload = '至少写一行'
-  if (f.kind !== 'inline' && f.format === 'mrs' && f.behavior === 'classical')
-    errors.format = 'MRS 格式只支持域名或 IP 段'
   return errors
 }
 
-function RuleSetSheet({ name, onDone }: { name: string | null; onDone: () => void }) {
+function RuleSetSheet({
+  name,
+  showPreview,
+  onDone,
+}: {
+  name: string | null
+  showPreview: boolean
+  onDone: () => void
+}) {
   const doc = useDoc()
   const [form, setForm] = useState<Form>(() => initialForm(doc, name))
   const [touched, setTouched] = useState(false)
+  // A new set takes the behavior that suits its content until one is picked.
+  const [picked, setPicked] = useState(Boolean(name))
+  // The saved settings the form leaves alone, such as a header.
+  const [saved] = useState(
+    () => findKeyed(doc, 'rule-providers', name ?? '')?.node.toJSON() as Record<string, unknown>,
+  )
   const taken = useMemo(
     () =>
       keyedItems(doc, 'rule-providers')
@@ -435,14 +434,18 @@ function RuleSetSheet({ name, onDone }: { name: string | null; onDone: () => voi
   const valid = Object.keys(errors).length === 0
   const set = <K extends keyof Form>(key: K, v: Form[K]) => setForm((f) => ({ ...f, [key]: v }))
 
-  const setURL = (url: string) => {
-    setForm((f) => ({
-      ...f,
-      url,
-      format: guessFormat(url) ?? f.format,
-      behavior: guessBehavior(url) ?? f.behavior,
-    }))
+  const pickBehavior = (behavior: Behavior) => {
+    setPicked(true)
+    set('behavior', behavior)
   }
+  const fitBehavior = useCallback((behavior: Behavior) => setForm((f) => ({ ...f, behavior })), [])
+  const ready = form.kind === 'http' ? !errors.url : form.payload.trim() !== ''
+  const provider = ready ? previewProvider(saved, form) : null
+
+  const previewRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (showPreview) previewRef.current?.scrollIntoView({ block: 'start' })
+  }, [showPreview])
 
   const save = () => {
     setTouched(true)
@@ -461,12 +464,8 @@ function RuleSetSheet({ name, onDone }: { name: string | null; onDone: () => voi
         }
         setValue(d, node, 'type', form.kind)
         setValue(d, node, 'behavior', form.behavior)
-        setValue(
-          d,
-          node,
-          'format',
-          form.kind === 'inline' || form.format === 'yaml' ? undefined : form.format,
-        )
+        // Mio recognizes the format of the content itself.
+        setValue(d, node, 'format', undefined)
         setValue(d, node, 'url', form.kind === 'http' ? form.url.trim() : undefined)
         // Where a device cached the download; nothing downloads there now.
         setValue(d, node, 'path', undefined)
@@ -480,12 +479,7 @@ function RuleSetSheet({ name, onDone }: { name: string | null; onDone: () => voi
           d,
           node,
           'payload',
-          form.kind === 'inline'
-            ? form.payload
-                .split('\n')
-                .map((l) => l.trim())
-                .filter(Boolean)
-            : undefined,
+          form.kind === 'inline' ? payloadLines(form.payload) : undefined,
         )
         if (!name && form.target) {
           const seq = ensureSeq(d, 'rules')
@@ -506,7 +500,7 @@ function RuleSetSheet({ name, onDone }: { name: string | null; onDone: () => voi
   }
 
   return (
-    <SheetContent>
+    <SheetContent className="lg:max-w-5xl">
       <SheetLayout
         title={name ? `编辑规则集合「${name}」` : '添加规则集合'}
         description={name ? '改名会同步更新引用它的规则。' : undefined}
@@ -521,126 +515,135 @@ function RuleSetSheet({ name, onDone }: { name: string | null; onDone: () => voi
           </>
         }
       >
-        <form
-          className="grid gap-5"
-          onSubmit={(e) => {
-            e.preventDefault()
-            save()
-          }}
-        >
-          <Field label="名称" error={touched && errors.name}>
-            <Input
-              value={form.name}
-              onChange={(e) => set('name', e.target.value)}
-              placeholder="例如 netflix"
-              autoFocus={Boolean(name)}
-            />
-          </Field>
-
-          <Field label="来源">
-            <Segmented
-              value={form.kind}
-              onChange={(v) => set('kind', v)}
-              options={[
-                { value: 'http', label: '网络地址' },
-                { value: 'inline', label: '直接填写' },
-              ]}
-            />
-          </Field>
-
-          {form.kind === 'http' && (
-            <Field
-              label="地址"
-              error={touched && errors.url}
-              hint="Mio 定时下载，把内容编译进设备拿到的配置，设备不用访问这个地址。"
-            >
+        <div className="grid gap-6 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]">
+          <form
+            className="grid content-start gap-5"
+            onSubmit={(e) => {
+              e.preventDefault()
+              save()
+            }}
+          >
+            <Field label="名称" error={touched && errors.name}>
               <Input
-                value={form.url}
-                onChange={(e) => setURL(e.target.value)}
-                placeholder="https://…"
+                value={form.name}
+                onChange={(e) => set('name', e.target.value)}
+                placeholder="例如 netflix"
+                autoFocus={Boolean(name) && !showPreview}
               />
             </Field>
-          )}
 
-          <Field label="内容类型" hint={BEHAVIOR[form.behavior].hint}>
-            <Segmented
-              value={form.behavior}
-              onChange={(v) => set('behavior', v)}
-              options={(Object.keys(BEHAVIOR) as Behavior[]).map((b) => ({
-                value: b,
-                label: BEHAVIOR[b].label,
-              }))}
-            />
-          </Field>
-
-          {form.kind === 'inline' ? (
-            <Field label="内容" error={touched && errors.payload}>
-              <Textarea
-                value={form.payload}
-                onChange={(e) => set('payload', e.target.value)}
-                className="min-h-40 font-mono text-[12.5px]"
-                placeholder={
-                  form.behavior === 'domain'
-                    ? '+.example.com\nexample.org'
-                    : form.behavior === 'ipcidr'
-                      ? '1.1.1.0/24'
-                      : 'DOMAIN-SUFFIX,example.com'
-                }
-              />
-            </Field>
-          ) : (
-            <Field label="文件格式" error={touched && errors.format}>
+            <Field label="来源">
               <Segmented
-                value={form.format}
-                onChange={(v) => set('format', v)}
-                options={(Object.keys(FORMAT_LABEL) as Format[]).map((f) => ({
-                  value: f,
-                  label: FORMAT_LABEL[f],
-                }))}
+                value={form.kind}
+                onChange={(v) => set('kind', v)}
+                options={[
+                  { value: 'http', label: '网络地址' },
+                  { value: 'inline', label: '直接填写' },
+                ]}
               />
             </Field>
-          )}
 
-          {form.kind === 'http' && (
-            <Field label="Mio 多久更新一次" hint="设备下次更新配置时拿到新的内容。">
-              <Select
-                value={form.interval}
-                onChange={(v) => set('interval', v)}
-                options={
-                  INTERVALS.some((i) => i.value === form.interval) || form.interval === ''
-                    ? INTERVALS
-                    : [...INTERVALS, { value: form.interval, label: `每 ${form.interval} 秒` }]
-                }
-                placeholder="每天"
-              />
-            </Field>
-          )}
-
-          {!name && (
-            <div className="grid gap-3 rounded-lg border p-3">
-              <p className="text-sm font-medium">
-                同时添加一条规则
-                <span className="ml-1.5 font-normal text-muted-foreground">加在规则列表最前面</span>
-              </p>
-              <div className="flex flex-wrap items-center gap-2 text-sm">
-                <span className="text-muted-foreground">命中后走</span>
-                <OutboundPicker
-                  value={form.target}
-                  onChange={(v) => set('target', v)}
-                  className="w-44"
-                  placeholder="不添加"
+            {form.kind === 'http' ? (
+              <Field
+                label="地址"
+                error={touched && errors.url}
+                hint="Surge、Quantumult X、Clash 等格式的规则列表都可以，Mio 定时下载并转换成 Mihomo 的写法编译进配置，设备不用访问这个地址。"
+              >
+                <Input
+                  value={form.url}
+                  onChange={(e) => set('url', e.target.value)}
+                  placeholder="https://…"
                 />
+              </Field>
+            ) : (
+              <Field
+                label="内容"
+                error={touched && errors.payload}
+                hint="每行一条。可以直接粘贴 Surge、Quantumult X、Clash 等格式的规则，Mio 会转换成 Mihomo 的写法。"
+              >
+                <Textarea
+                  value={form.payload}
+                  onChange={(e) => set('payload', e.target.value)}
+                  className="min-h-40 font-mono text-[12.5px]"
+                  spellCheck={false}
+                  placeholder={
+                    form.behavior === 'domain'
+                      ? '+.example.com\nexample.org'
+                      : form.behavior === 'ipcidr'
+                        ? '1.1.1.0/24'
+                        : 'DOMAIN-SUFFIX,example.com'
+                  }
+                />
+              </Field>
+            )}
+
+            <Field
+              label="内容类型"
+              hint={
+                picked
+                  ? BEHAVIOR[form.behavior].hint
+                  : `${BEHAVIOR[form.behavior].hint}。Mio 会按内容自动选择`
+              }
+            >
+              <Segmented
+                value={form.behavior}
+                onChange={pickBehavior}
+                options={BEHAVIORS.map((b) => ({ value: b, label: BEHAVIOR[b].label }))}
+              />
+            </Field>
+
+            {form.kind === 'http' && (
+              <Field label="Mio 多久更新一次" hint="设备下次更新配置时拿到新的内容。">
+                <Select
+                  value={form.interval}
+                  onChange={(v) => set('interval', v)}
+                  options={
+                    INTERVALS.some((i) => i.value === form.interval) || form.interval === ''
+                      ? INTERVALS
+                      : [...INTERVALS, { value: form.interval, label: `每 ${form.interval} 秒` }]
+                  }
+                  placeholder="每天"
+                />
+              </Field>
+            )}
+
+            {!name && (
+              <div className="grid gap-3 rounded-lg border p-3">
+                <p className="text-sm font-medium">
+                  同时添加一条规则
+                  <span className="ml-1.5 font-normal text-muted-foreground">
+                    加在规则列表最前面
+                  </span>
+                </p>
+                <div className="flex flex-wrap items-center gap-2 text-sm">
+                  <span className="text-muted-foreground">命中后走</span>
+                  <OutboundPicker
+                    value={form.target}
+                    onChange={(v) => set('target', v)}
+                    className="w-44"
+                    placeholder="不添加"
+                  />
+                </div>
+                {form.target && (
+                  <Mono className="text-xs text-muted-foreground">
+                    RULE-SET,{form.name || '名称'},{form.target}
+                    {form.behavior === 'ipcidr' ? ',no-resolve' : ''}
+                  </Mono>
+                )}
               </div>
-              {form.target && (
-                <Mono className="text-xs text-muted-foreground">
-                  RULE-SET,{form.name || '名称'},{form.target}
-                  {form.behavior === 'ipcidr' ? ',no-resolve' : ''}
-                </Mono>
-              )}
-            </div>
-          )}
-          <button type="submit" hidden />
-        </form>
+            )}
+            <button type="submit" hidden />
+          </form>
+
+          <div ref={previewRef} className="min-w-0 scroll-mt-4 lg:sticky lg:top-0 lg:self-start">
+            <RuleSetPreview
+              provider={provider}
+              behavior={form.behavior}
+              onBehavior={picked ? pickBehavior : fitBehavior}
+              autoFit={!picked}
+            />
+          </div>
+        </div>
       </SheetLayout>
     </SheetContent>
   )
