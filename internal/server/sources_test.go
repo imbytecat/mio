@@ -150,12 +150,12 @@ rules:
 	// Devices get the nodes as the library processed them, and nothing of
 	// where they come from.
 	resp, body := f.get("/sub/" + link.Token)
-	for _, want := range []string{"name: 机场 | HK-1", "udp: true", "name: 家宽", "additional-suffix: \" ⌂\""} {
+	for _, want := range []string{"name: 机场 | HK-1", "udp: true", "name: 家宽 ⌂", "{name: HK, type: select, proxies: [机场 | HK-1]}"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("compiled config lacks %q:\n%s", want, body)
 		}
 	}
-	for _, leak := range []string{"mio://", "secret", f.upstream.URL, "HK 01"} {
+	for _, leak := range []string{"mio://", "secret", f.upstream.URL, "HK 01", "proxy-providers", "use:", "filter"} {
 		if strings.Contains(body, leak) {
 			t.Errorf("compiled config has %q:\n%s", leak, body)
 		}

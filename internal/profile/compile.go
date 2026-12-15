@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"slices"
 	"sort"
+	"strconv"
+	"strings"
 
 	"github.com/imbytecat/mio/internal/node"
 	"go.yaml.in/yaml/v3"
@@ -50,11 +52,16 @@ type Sources struct {
 
 // Compile produces the file devices get. Subscriptions and rule lists are
 // built in, so a device downloads nothing from their upstreams and gets
-// them as fresh as Mio has them. Geo databases are far too large for that
-// and stay binary files, which the device downloads from Mio's copies. It
-// rewrites this Config's node tree, so compile a fresh Parse.
+// them as fresh as Mio has them, and nodes and group members are written
+// out, so it has nothing to work out either. Geo databases are far too
+// large for that and stay binary files, which the device downloads from
+// Mio's copies. It rewrites this Config's node tree, so compile a fresh
+// Parse.
 func (c *Config) Compile(src Sources, header string) ([]byte, error) {
-	if err := c.inlineProviders(src); err != nil {
+	if err := c.flatten(src); err != nil {
+		return nil, err
+	}
+	if err := c.inlineRules(src); err != nil {
 		return nil, err
 	}
 	geo := lookup(c.root, "geox-url")
@@ -68,15 +75,101 @@ func (c *Config) Compile(src Sources, header string) ([]byte, error) {
 	if header != "" {
 		c.doc.HeadComment = joinComments(header, c.doc.HeadComment)
 	}
+	out, err := encode(c.doc)
+	if err != nil {
+		return nil, errors.New("无法生成配置文件")
+	}
+	return out, nil
+}
+
+// encode writes a document as YAML. The encoder escapes every character
+// beyond the Basic Multilingual Plane, emoji above all, as in
+// "\U0001F1ED\U0001F1F0 HK": valid, but unreadable. Such characters are
+// swapped for ASCII markers to encode, then swapped back, so they are
+// written as they are.
+func encode(doc *yaml.Node) ([]byte, error) {
+	var nodes, swapped []*yaml.Node
+	var originals []string
+	var walk func(n *yaml.Node)
+	walk = func(n *yaml.Node) {
+		nodes = append(nodes, n)
+		if n.Kind == yaml.ScalarNode && strings.ContainsFunc(n.Value, astral) {
+			swapped = append(swapped, n)
+			originals = append(originals, n.Value)
+		}
+		for _, child := range n.Content {
+			walk(child)
+		}
+	}
+	walk(doc)
+	// The marker must not occur in the document already. It overlaps
+	// itself nowhere, so it cannot be found across text and a marker.
+	marker := "MioRune"
+	for slices.ContainsFunc(nodes, func(n *yaml.Node) bool {
+		return strings.Contains(n.Value, marker) || strings.Contains(n.HeadComment, marker) ||
+			strings.Contains(n.LineComment, marker) || strings.Contains(n.FootComment, marker)
+	}) {
+		marker += "x"
+	}
+	styles := make([]yaml.Style, len(swapped))
+	for i, n := range swapped {
+		// Double quotes may be only there to escape them: the encoder
+		// decides again, and can no longer take any such scalar for
+		// another type.
+		styles[i] = n.Style
+		if n.Style == yaml.DoubleQuotedStyle {
+			n.Style = 0
+		}
+		var b strings.Builder
+		for _, r := range n.Value {
+			if astral(r) {
+				fmt.Fprintf(&b, "%s%06X", marker, r)
+			} else {
+				b.WriteRune(r)
+			}
+		}
+		n.Value = b.String()
+	}
+	defer func() {
+		for i, n := range swapped {
+			n.Value, n.Style = originals[i], styles[i]
+		}
+	}()
+
 	var buf bytes.Buffer
 	enc := yaml.NewEncoder(&buf)
 	enc.SetIndent(2)
-	if err := enc.Encode(c.doc); err != nil {
-		return nil, errors.New("无法生成配置文件")
+	if err := enc.Encode(doc); err != nil {
+		return nil, err
 	}
-	enc.Close()
-	return buf.Bytes(), nil
+	if err := enc.Close(); err != nil {
+		return nil, err
+	}
+	out := buf.Bytes()
+	if len(swapped) == 0 {
+		return out, nil
+	}
+	text := string(out)
+	var b strings.Builder
+	for {
+		i := strings.Index(text, marker)
+		if i < 0 || i+len(marker)+6 > len(text) {
+			break
+		}
+		r, err := strconv.ParseUint(text[i+len(marker):i+len(marker)+6], 16, 32)
+		if err != nil {
+			return nil, err
+		}
+		b.WriteString(text[:i])
+		b.WriteRune(rune(r))
+		text = text[i+len(marker)+6:]
+	}
+	b.WriteString(text)
+	return []byte(b.String()), nil
 }
+
+// astral reports a character beyond the Basic Multilingual Plane.
+func astral(r rune) bool { return r > 0xFFFF }
 
 func joinComments(a, b string) string {
 	if b == "" {
@@ -85,30 +178,13 @@ func joinComments(a, b string) string {
 	return a + "\n\n" + b
 }
 
-// Keys a provider no longer needs once its content is built in.
+// Keys a rule provider no longer needs once its content is built in.
 var remoteKeys = []string{"type", "url", "path", "interval", "header", "proxy", "size-limit", "format", "payload"}
 
-func (c *Config) inlineProviders(src Sources) error {
-	if m := lookup(c.root, "proxy-providers"); m != nil && m.Kind == yaml.MappingNode {
-		for i := 0; i+1 < len(m.Content); i += 2 {
-			name, value := m.Content[i].Value, m.Content[i+1]
-			p := c.ProxyProvider(name)
-			if p == nil || value.Kind != yaml.MappingNode || p.Type == "inline" {
-				continue
-			}
-			if p.Type != "http" {
-				return fmt.Errorf("代理集合「%s」的 type 只能是 http 或 inline", name)
-			}
-			nodes, err := src.ProxyNodes(*p)
-			if err != nil {
-				return fmt.Errorf("代理集合「%s」%v", name, err)
-			}
-			if len(nodes) == 0 {
-				return fmt.Errorf("代理集合「%s」里没有节点", name)
-			}
-			m.Content[i+1] = inlineProvider(value, proxyList(nodes))
-		}
-	}
+// inlineRules builds the content of every rule provider in. Rule sets stay
+// rule sets: Mihomo matches a large one in one lookup, the same rules
+// written out one by one in as many.
+func (c *Config) inlineRules(src Sources) error {
 	if m := lookup(c.root, "rule-providers"); m != nil && m.Kind == yaml.MappingNode {
 		for i := 0; i+1 < len(m.Content); i += 2 {
 			name, value := m.Content[i].Value, m.Content[i+1]
@@ -179,14 +255,6 @@ func stringList(items []string) *yaml.Node {
 
 // Proxies read best as one flow mapping per line, name and type first.
 var leadingKeys = []string{"name", "type", "server", "port"}
-
-func proxyList(proxies []map[string]any) *yaml.Node {
-	n := &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq"}
-	for _, p := range proxies {
-		n.Content = append(n.Content, proxyNode(p))
-	}
-	return n
-}
 
 func proxyNode(p map[string]any) *yaml.Node {
 	m := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map", Style: yaml.FlowStyle}

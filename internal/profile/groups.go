@@ -1,11 +1,59 @@
 package profile
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 
 	"github.com/imbytecat/mio/internal/node"
 )
+
+// ProviderNode is a node of a proxy-provider, after the provider's own
+// filters and override.
+type ProviderNode struct {
+	node.Summary
+	// As is the node's name on devices. Devices get every node in
+	// `proxies`, where names are unique, so a node named like a group, a
+	// node of `proxies` or a node of an earlier provider gets a number.
+	As string
+}
+
+// reserved are the names Mihomo gives outbounds of its own.
+var reserved = append(slices.Clone(Builtins), "PASS-RULE", "GLOBAL")
+
+// Place names every node of the providers as devices get it, providers in
+// the config's order. Providers missing from nodes are not known yet and
+// get nothing.
+func (c *Config) Place(nodes map[string][]node.Summary) map[string][]ProviderNode {
+	taken := map[string]bool{}
+	for _, name := range reserved {
+		taken[name] = true
+	}
+	for _, g := range c.Groups {
+		taken[g.Name] = true
+	}
+	for _, p := range c.Proxies {
+		taken[p.Name] = true
+	}
+	out := map[string][]ProviderNode{}
+	for _, p := range c.ProxyProviders {
+		list, ok := nodes[p.Name]
+		if !ok {
+			continue
+		}
+		placed := make([]ProviderNode, len(list))
+		for i, n := range list {
+			as := n.Name
+			for k := 2; taken[as]; k++ {
+				as = fmt.Sprintf("%s (%d)", n.Name, k)
+			}
+			taken[as] = true
+			placed[i] = ProviderNode{Summary: n, As: as}
+		}
+		out[p.Name] = placed
+	}
+	return out
+}
 
 // GroupMembers is what a group offers on the device, in Mihomo's order.
 type GroupMembers struct {
@@ -28,10 +76,11 @@ var adapterTypes = map[string]string{
 	"reject-drop": "RejectDrop", "pass": "Pass", "compatible": "Compatible",
 }
 
-// Members resolves every group. providerNodes holds the nodes of each
-// proxy-provider after its own filter and override; a missing entry means
-// the provider's content is not known yet.
-func (c *Config) Members(providerNodes map[string][]node.Summary) map[string]GroupMembers {
+// Members resolves every group to the names devices see. providerNodes is
+// what Place gives; a missing entry means the provider's content is not
+// known yet. Filters match the names nodes have in their provider, as they
+// do on Mihomo.
+func (c *Config) Members(providerNodes map[string][]ProviderNode) map[string]GroupMembers {
 	types := map[string]string{}
 	for _, b := range Builtins {
 		types[b] = strings.ToLower(b)
@@ -45,10 +94,14 @@ func (c *Config) Members(providerNodes map[string][]node.Summary) map[string]Gro
 		types[g.Name] = g.Type
 	}
 	var allProviders []string
+	// What a node renamed for devices is called on Mihomo, which matches
+	// filters against it.
+	original := map[string]string{}
 	for _, p := range c.ProxyProviders {
 		allProviders = append(allProviders, p.Name)
 		for _, n := range providerNodes[p.Name] {
-			types[n.Name] = n.Type
+			types[n.As] = n.Type
+			original[n.As] = n.Name
 		}
 	}
 	// Mihomo sorts both lists before handing them to include-all.
@@ -57,13 +110,19 @@ func (c *Config) Members(providerNodes map[string][]node.Summary) map[string]Gro
 
 	out := make(map[string]GroupMembers, len(c.Groups))
 	for _, g := range c.Groups {
-		out[g.Name] = c.members(g, providerNodes, types, allProxies, allProviders)
+		out[g.Name] = c.members(g, providerNodes, types, original, allProxies, allProviders)
 	}
 	return out
 }
 
-func (c *Config) members(g Group, providerNodes map[string][]node.Summary, types map[string]string, allProxies, allProviders []string) GroupMembers {
+func (c *Config) members(g Group, providerNodes map[string][]ProviderNode, types, original map[string]string, allProxies, allProviders []string) GroupMembers {
 	var result GroupMembers
+	nameOf := func(m string) string {
+		if n, ok := original[m]; ok {
+			return n
+		}
+		return m
+	}
 	filters, _ := node.ParsePatterns(g.Filter)
 	excludes, _ := node.ParsePatterns(g.ExcludeFilter)
 	fallback := g.EmptyFallback
@@ -107,7 +166,7 @@ func (c *Config) members(g Group, providerNodes map[string][]node.Summary, types
 		providers++
 		if filters == nil {
 			for _, n := range nodes {
-				members = append(members, n.Name)
+				members = append(members, n.As)
 			}
 			continue
 		}
@@ -116,7 +175,7 @@ func (c *Config) members(g Group, providerNodes map[string][]node.Summary, types
 			for _, n := range nodes {
 				if ok, _ := re.MatchString(n.Name); ok && !seen[n.Name] {
 					seen[n.Name] = true
-					members = append(members, n.Name)
+					members = append(members, n.As)
 				}
 			}
 		}
@@ -131,7 +190,7 @@ func (c *Config) members(g Group, providerNodes map[string][]node.Summary, types
 		var ordered []string
 		for _, re := range filters {
 			for _, m := range members {
-				if ok, _ := re.MatchString(m); ok && !seen[m] {
+				if ok, _ := re.MatchString(nameOf(m)); ok && !seen[m] {
 					seen[m] = true
 					ordered = append(ordered, m)
 				}
@@ -151,7 +210,7 @@ func (c *Config) members(g Group, providerNodes map[string][]node.Summary, types
 	}
 	seen := map[string]bool{}
 	for _, m := range members {
-		if seen[m] || excludes.MatchAny(m) || excludedType(types[m], excludeTypes) {
+		if seen[m] || excludes.MatchAny(nameOf(m)) || excludedType(types[m], excludeTypes) {
 			continue
 		}
 		seen[m] = true

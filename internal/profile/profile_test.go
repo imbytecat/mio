@@ -228,7 +228,7 @@ proxy-groups:
 		"subA": {{Name: "A-HK", Type: "ss"}, {Name: "A-US", Type: "ss"}, {Name: "A-JP", Type: "vmess"}},
 		"subB": {{Name: "B-US", Type: "ss"}, {Name: "B-HK", Type: "trojan"}},
 	}
-	got := c.Members(nodes)
+	got := c.Members(c.Place(nodes))
 	check := func(group string, members []string, pending ...string) {
 		t.Helper()
 		g := got[group]
@@ -640,10 +640,15 @@ func TestCompile(t *testing.T) {
 	if strings.Contains(text, "secret") || strings.Contains(text, "rules.test") {
 		t.Errorf("upstream addresses left in the compiled config:\n%s", text)
 	}
-	airport := section(doc, "proxy-providers", "airport")
-	payload, _ := airport["payload"].([]any)
-	if airport["type"] != "inline" || len(payload) != 1 || airport["interval"] != nil || airport["header"] != nil || airport["filter"] != "HK" {
-		t.Errorf("proxy provider: %v", airport)
+	// Devices get the nodes the provider keeps, and groups that list them.
+	if doc["proxy-providers"] != nil {
+		t.Errorf("proxy providers left: %v", doc["proxy-providers"])
+	}
+	if !strings.Contains(text, "proxies:\n  # 来自「airport」\n  - {name: HK 1, type: ss, server: 1.1.1.1, port: 1, ") {
+		t.Errorf("nodes not listed:\n%s", text)
+	}
+	if !strings.Contains(text, "  - {name: Proxy, type: select, proxies: [HK 1]}\n") {
+		t.Errorf("group members not listed:\n%s", text)
 	}
 	ads := section(doc, "rule-providers", "ads")
 	if ads["type"] != "inline" || ads["behavior"] != "domain" || !slices.Equal(strs(ads["payload"]), []string{"+.ads.test", "ads.example"}) {

@@ -631,14 +631,15 @@ rules:
 		resp, _ := f.get("/sub/" + link.Token)
 		return resp.Header.Get("Subscription-Userinfo")
 	}
-	for choice, want := range map[string]string{
-		"":     "upload=1; download=2; total=50",
-		"main": "upload=10; download=20; total=100; expire=4000000000",
-		"*":    "upload=11; download=22; total=150; expire=4000000000",
-		"gone": "upload=1; download=2; total=50",
+	// In order: the choice stored last is checked below.
+	for _, c := range []struct{ choice, want string }{
+		{"", "upload=1; download=2; total=50"},
+		{"main", "upload=10; download=20; total=100; expire=4000000000"},
+		{"*", "upload=11; download=22; total=150; expire=4000000000"},
+		{"gone", "upload=1; download=2; total=50"},
 	} {
-		if got := usage(choice); got != want {
-			t.Errorf("usage %q: %q, want %q", choice, got, want)
+		if got := usage(c.choice); got != c.want {
+			t.Errorf("usage %q: %q, want %q", c.choice, got, c.want)
 		}
 	}
 	var got struct{ Usage string }

@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"strconv"
@@ -76,13 +77,21 @@ type Inspection struct {
 	Diagnostics []profile.Diagnostic            `json:"diagnostics"`
 	Providers   map[string]SourceState          `json:"providers"`
 	RuleSets    map[string]SourceState          `json:"ruleSets"`
-	Nodes       []node.Summary                  `json:"nodes"`
+	Nodes       []deviceNode                    `json:"nodes"`
 	Groups      map[string]profile.GroupMembers `json:"groups"`
+}
+
+// deviceNode is a node of the config as devices get it.
+type deviceNode struct {
+	node.Summary
+	// Original is the node's name in its provider, when devices get it
+	// under another because that one is taken.
+	Original string `json:"original,omitempty"`
 }
 
 func (s *Server) inspect(text []byte) *Inspection {
 	ins := &Inspection{Diagnostics: []profile.Diagnostic{}, Providers: map[string]SourceState{},
-		RuleSets: map[string]SourceState{}, Nodes: []node.Summary{}, Groups: map[string]profile.GroupMembers{}}
+		RuleSets: map[string]SourceState{}, Nodes: []deviceNode{}, Groups: map[string]profile.GroupMembers{}}
 	c, err := profile.Parse(text)
 	if err != nil {
 		ins.Error = err.Error()
@@ -90,7 +99,7 @@ func (s *Server) inspect(text []byte) *Inspection {
 	}
 	ins.Diagnostics = append(c.Check(), s.libraryDiagnostics(c)...)
 	for _, p := range c.Proxies {
-		ins.Nodes = append(ins.Nodes, node.Describe(p.Spec, ""))
+		ins.Nodes = append(ins.Nodes, deviceNode{Summary: node.Describe(p.Spec, "")})
 	}
 	known := map[string][]node.Summary{}
 	for _, p := range c.ProxyProviders {
@@ -98,15 +107,42 @@ func (s *Server) inspect(text []byte) *Inspection {
 		ins.Providers[p.Name] = state
 		if nodes != nil {
 			known[p.Name] = nodes
-			ins.Nodes = append(ins.Nodes, nodes...)
 		}
 	}
-	ins.Groups = c.Members(known)
+	placed := c.Place(known)
+	for _, p := range c.ProxyProviders {
+		var renamed []string
+		for _, n := range placed[p.Name] {
+			d := deviceNode{Summary: n.Summary}
+			if n.As != n.Name {
+				d.Name, d.Original = n.As, n.Name
+				renamed = append(renamed, n.As)
+			}
+			ins.Nodes = append(ins.Nodes, d)
+		}
+		if len(renamed) > 0 {
+			ins.Diagnostics = append(ins.Diagnostics, renamedWarning(p, renamed))
+		}
+	}
+	ins.Groups = c.Members(placed)
 	for _, p := range c.RuleProviders {
 		state, _ := s.ruleState(p)
 		ins.RuleSets[p.Name] = state
 	}
 	return ins
+}
+
+// renamedWarning says that devices get nodes of a provider under other
+// names, because nodes, groups or earlier providers took theirs.
+func renamedWarning(p profile.ProxyProvider, renamed []string) profile.Diagnostic {
+	examples := renamed[:min(len(renamed), 2)]
+	more := ""
+	if len(renamed) > len(examples) {
+		more = " 等"
+	}
+	return profile.Diagnostic{Level: "warning", Line: p.Line, Path: []any{"proxy-providers", p.Name},
+		Message: fmt.Sprintf("代理集合 %s 有 %d 个节点和前面的节点或策略组重名，设备上会叫「%s」%s；想分清的话，给它加个名称前缀",
+			p.Name, len(renamed), strings.Join(examples, "」「"), more)}
 }
 
 func proxyRequest(p profile.ProxyProvider) upstream.Request {

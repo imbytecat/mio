@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import type { Inspection } from '@/lib/types'
-import { namedItems, parseDoc } from '@/lib/yaml'
+import { findNamed, namedItems, parseDoc } from '@/lib/yaml'
 
 import { byCodePoint, members, poolOf, toRegExp } from './members'
 import { readGroup } from './model'
@@ -67,6 +67,26 @@ describe('group members', () => {
     check('Ordered', ['A-US', 'B-US', 'A-HK', 'B-HK', 'JP-1'])
     check('Pending', [], ['subC'])
     check('Excluded', ['A-HK', 'A-JP', 'B-HK'])
+  })
+
+  it('matches filters against the name a node has in its provider', () => {
+    const renamed = parseDoc(`
+proxies:
+  - {name: HK, type: ss}
+proxy-providers:
+  sub: {type: http, url: "https://sub.test"}
+proxy-groups:
+  - {name: Exact, type: select, use: [sub], filter: "^HK$"}
+  - {name: NotTwo, type: select, use: [sub], exclude-filter: "\\(2\\)"}
+`)
+    const pool = poolOf(renamed, {
+      ...inspection,
+      providers: { sub: { status: 'ok', count: 1 } },
+      nodes: [{ name: 'HK (2)', original: 'HK', type: 'ss', source: 'sub' }],
+    })
+    const group = (name: string) => readGroup(findNamed(renamed, 'proxy-groups', name)!)
+    expect(members(group('Exact'), pool)).toEqual({ members: ['HK (2)'], pending: [] })
+    expect(members(group('NotTwo'), pool)).toEqual({ members: ['HK (2)'], pending: [] })
   })
 
   it('reports filters it cannot preview', () => {

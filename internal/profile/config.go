@@ -38,8 +38,10 @@ type ProxyProvider struct {
 	ExcludeType   string
 	DialerProxy   string
 	Override      map[string]any
-	Payload       []map[string]any
-	Line          int
+	// HealthCheck is the provider's health-check mapping, nil without one.
+	HealthCheck map[string]any
+	Payload     []map[string]any
+	Line        int
 }
 
 // Rules is how the provider keeps and renames the nodes of its source.
@@ -200,6 +202,7 @@ func providerFrom(name string, spec map[string]any) ProxyProvider {
 		DialerProxy: str(spec["dialer-proxy"]),
 	}
 	p.Override, _ = spec["override"].(map[string]any)
+	p.HealthCheck, _ = spec["health-check"].(map[string]any)
 	if raw, ok := spec["payload"].([]any); ok {
 		for _, item := range raw {
 			if proxy, ok := item.(map[string]any); ok {

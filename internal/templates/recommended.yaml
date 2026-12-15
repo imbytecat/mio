@@ -1,6 +1,7 @@
 # Mio 推荐配置：可直接加载的 Mihomo 起始配置。
 # 分流面向中国大陆用户设计：国内直连或走 CN 组，境外服务按品牌分组出口。
-# 节点来自在面板里添加的 proxy-providers；代理组用 filter / exclude-filter 的正则按节点名挑选节点。
+# 节点来自在面板里添加的 proxy-providers；代理组用 filter / exclude-filter 的正则按节点名挑选节点，
+# 设备拿到的配置里由 Mio 直接列出挑中的节点。
 
 mixed-port: 7890
 allow-lan: false

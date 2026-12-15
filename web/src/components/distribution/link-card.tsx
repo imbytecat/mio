@@ -313,7 +313,7 @@ function PreviewDialog({
           <DialogTitle>设备拿到的配置</DialogTitle>
           <DialogDescription>
             第 {number} 版{size > 0 && ` · ${formatBytes(size)}`}
-            。订阅和规则列表已经写进文件，链接里的令牌显示为「&lt;令牌&gt;」。
+            。订阅和规则列表已经写进文件，策略组的成员也已算好；链接里的令牌显示为「&lt;令牌&gt;」。
           </DialogDescription>
         </DialogHeader>
         <div className="min-h-0 flex-1">

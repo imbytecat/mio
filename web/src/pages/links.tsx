@@ -62,8 +62,8 @@ export function LinksPage() {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <p className="max-w-xl text-sm leading-relaxed text-muted-foreground">
           把链接导入客户端就能使用。设备拿到的是最新<span className="text-foreground">发布</span>
-          版本编译好的配置：订阅里的节点和规则列表都已写进文件，Geo 数据库也从 Mio
-          下载，设备不用再访问各个上游。草稿里的修改不会影响设备。
+          版本编译好的配置：订阅里的节点和规则列表都已写进文件，策略组的成员也已算好，Geo 数据库也从
+          Mio 下载，设备不用再访问各个上游。草稿里的修改不会影响设备。
         </p>
         {list.length > 0 && (
           <Button onClick={() => setCreating(true)}>

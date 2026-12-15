@@ -40,6 +40,11 @@ export interface Node {
   udp?: boolean
   /** proxy-provider name; empty for entries of `proxies` */
   source: string
+  /**
+   * The name in its provider, when devices get the node under another
+   * because a node or group before it has that name.
+   */
+  original?: string
 }
 
 /** One node of a source being edited, see POST /api/preview/source. */

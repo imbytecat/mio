@@ -63,8 +63,10 @@ export interface Pool {
   allProxies: string[]
   /** proxy-provider names, sorted. */
   allProviders: string[]
-  /** Node names of providers whose content is known. */
+  /** Node names, as devices see them, of providers whose content is known. */
   providerNodes: Map<string, string[]>
+  /** The name in its provider of a node devices see under another, which filters match. */
+  original: Map<string, string>
 }
 
 export interface Members {
@@ -143,6 +145,7 @@ export function members(g: MemberSpec, pool: Pool): Members | { error: string } 
   const excludes = exclude.list ?? []
   const fallback = g.emptyFallback || 'COMPATIBLE'
   const pending: string[] = []
+  const nameOf = (m: string) => pool.original.get(m) ?? m
 
   const listed = [...g.proxies]
   const use = g.includeAll || g.includeAllProviders ? pool.allProviders : g.use
@@ -174,7 +177,7 @@ export function members(g: MemberSpec, pool: Pool): Members | { error: string } 
     const seen = new Set<string>()
     for (const re of filters) {
       for (const n of nodes) {
-        if (!seen.has(n) && test(re, n)) {
+        if (!seen.has(n) && test(re, nameOf(n))) {
           seen.add(n)
           all.push(n)
         }
@@ -188,7 +191,7 @@ export function members(g: MemberSpec, pool: Pool): Members | { error: string } 
     const ordered: string[] = []
     for (const re of filters) {
       for (const m of all) {
-        if (!seen.has(m) && test(re, m)) {
+        if (!seen.has(m) && test(re, nameOf(m))) {
           seen.add(m)
           ordered.push(m)
         }
@@ -209,7 +212,7 @@ export function members(g: MemberSpec, pool: Pool): Members | { error: string } 
   for (const m of all) {
     if (
       seen.has(m) ||
-      excludes.some((re) => test(re, m)) ||
+      excludes.some((re) => test(re, nameOf(m))) ||
       excludedType(pool.types.get(m), excludeTypes)
     )
       continue
@@ -231,10 +234,14 @@ export function poolOf(doc: Doc, inspection: Inspection | null): Pool {
   for (const g of namedItems(doc, 'proxy-groups')) types.set(g.name, str(g.node.get('type')))
   const providers = keyedItems(doc, 'proxy-providers').map((p) => p.name)
   const providerNodes = new Map<string, string[]>()
+  const original = new Map<string, string>()
   for (const name of providers) {
     if (!KNOWN.has(inspection?.providers[name]?.status ?? '')) continue
     const nodes = (inspection?.nodes ?? []).filter((n) => n.source === name)
-    for (const n of nodes) types.set(n.name, n.type)
+    for (const n of nodes) {
+      types.set(n.name, n.type)
+      if (n.original !== undefined) original.set(n.name, n.original)
+    }
     providerNodes.set(
       name,
       nodes.map((n) => n.name),
@@ -245,5 +252,6 @@ export function poolOf(doc: Doc, inspection: Inspection | null): Pool {
     allProxies: proxies.map((p) => p.name).sort(byCodePoint),
     allProviders: [...providers].sort(byCodePoint),
     providerNodes,
+    original,
   }
 }

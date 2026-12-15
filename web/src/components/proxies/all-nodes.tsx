@@ -8,7 +8,7 @@ import { navigate } from 'wouter/use-browser-location'
 import { kindOf, providersOf } from '@/components/library/model'
 import { Button } from '@/components/ui/button'
 import { Select, Tooltip } from '@/components/ui/menu'
-import { Card, Mono, Spinner } from '@/components/ui/misc'
+import { Badge, Card, Mono, Spinner } from '@/components/ui/misc'
 import { api } from '@/lib/api'
 import { request } from '@/lib/intent'
 import type { Node } from '@/lib/types'
@@ -98,6 +98,7 @@ export function AllNodes({
     const match = (n: Node) =>
       !q ||
       n.name.toLowerCase().includes(q) ||
+      (n.original ?? '').toLowerCase().includes(q) ||
       n.type.toLowerCase().includes(q) ||
       (n.server ?? '').toLowerCase().includes(q)
     const out: Row[] = []
@@ -241,6 +242,13 @@ export function AllNodes({
                     <span className="min-w-0 flex-1 truncate" title={n.name}>
                       {n.name}
                     </span>
+                    {n.original !== undefined && (
+                      <Tooltip
+                        content={`在订阅里叫「${n.original}」，和前面的节点或策略组重名，设备上用现在这个名字`}
+                      >
+                        <Badge variant="warning">重名</Badge>
+                      </Tooltip>
+                    )}
                     {n.dialer && (
                       <span className="hidden max-w-40 shrink-0 truncate text-xs text-muted-foreground lg:block">
                         经由 {n.dialer}
