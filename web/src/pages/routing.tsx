@@ -7,7 +7,7 @@ import {
   RightOutlined,
   SearchOutlined,
 } from '@ant-design/icons'
-import { Button, Checkbox, Input, Select, Tag } from 'antd'
+import { Button, Checkbox, Input, Select, Tag, Tabs } from 'antd'
 import { useRef, useState } from 'react'
 
 import { api, type Panel, type RouteEdit, type RuleDetails, type Override } from '../api.ts'
@@ -26,6 +26,7 @@ import { Destination } from '../routing/destination.tsx'
 import { normalizeHost, readHosts } from '../routing/inbox-hosts.ts'
 import { Routes, RuleEditor, targets, defaultSection } from '../routing/routes.tsx'
 import { RuleSetEditor } from '../routing/rule-set-editor.tsx'
+import { RuleLibrary } from '../routing/sets.tsx'
 import { Template } from '../routing/template.tsx'
 
 import '../styles/routing.css'
@@ -41,6 +42,7 @@ export function Routing({
 }) {
   const { data } = panel
   const [route, edit] = useState<RouteEdit>()
+  const [library, switchView] = useState(false)
   const [set, pick] = useState<RuleDetails | 'new'>()
   const [remove, del] = useState<{ name: string; route?: RouteEdit }>()
   const [tool, show] = useState<'query' | 'template'>()
@@ -50,17 +52,21 @@ export function Routing({
   if (quick) return <Query panel={panel} initial={initial} />
   return (
     <>
-      <Header title="分流规则">
+      <Header title="分流">
         <div className="actions routing-actions">
           <Button icon={<SearchOutlined />} onClick={() => show('query')}>
             查域名
           </Button>
           <Button onClick={() => show('template')}>分流模板</Button>
-          <Button icon={<PlusOutlined />} onClick={() => pick('new')}>
-            添加规则集
+          <Button
+            type={library ? 'primary' : 'default'}
+            icon={<PlusOutlined />}
+            onClick={() => pick('new')}
+          >
+            添加规则集合
           </Button>
           <Button
-            type="primary"
+            type={library ? 'default' : 'primary'}
             icon={<PlusOutlined />}
             onClick={() => edit({ action: 'insert', index: 0, section: defaultSection(data) })}
           >
@@ -69,12 +75,39 @@ export function Routing({
         </div>
       </Header>
       {action.failure}
-      <Routes
-        panel={panel}
-        open={edit}
-        editSet={editSet}
-        removeSet={del}
-        personal={(q) => <Personal query={q} panel={panel} />}
+      <Tabs
+        destroyOnHidden
+        activeKey={library ? 'library' : 'routes'}
+        onChange={(key) => switchView(key === 'library')}
+        items={[
+          {
+            key: 'routes',
+            label: '路由规则',
+            children: (
+              <Routes
+                panel={panel}
+                open={edit}
+                editSet={editSet}
+                removeSet={del}
+                personal={(q) => <Personal query={q} panel={panel} />}
+              />
+            ),
+          },
+          {
+            key: 'library',
+            label: `规则集合 · ${data.sets.length}`,
+            children: (
+              <RuleLibrary
+                panel={panel}
+                edit={editSet}
+                remove={(name) => del({ name })}
+                useSet={(name) =>
+                  edit({ action: 'insert', index: 0, section: defaultSection(data), set: name })
+                }
+              />
+            ),
+          },
+        ]}
       />
       {tool && (
         <Dialog
@@ -93,7 +126,7 @@ export function Routing({
       {set && (
         <RuleSetEditor
           panel={panel}
-          {...(set === 'new' ? {} : { current: set })}
+          {...(set === 'new' ? { standalone: library } : { current: set })}
           close={() => pick(undefined)}
         />
       )}

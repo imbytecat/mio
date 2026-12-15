@@ -10,6 +10,7 @@ import { useMemo, useState } from 'react'
 
 import { api, title, type NodeInspection, type Status, type Subscription } from '../api.ts'
 import { displayNames } from '../labels.ts'
+import { ConnectionPath } from './connection-path.tsx'
 import { Dialog, Notice, timestamp, useAction } from './ui.tsx'
 
 import '../styles/sources.css'
@@ -71,7 +72,7 @@ function NodeGroups({ groups }: Pick<NodeInspection, 'groups'>) {
         key: g.name,
         label: (
           <span className="break">
-            {g.name} · {g.type === 'select' ? '手动选择' : '自动测速'} · {g.proxies.length} 项
+            {g.name} · {g.mode} · {g.proxies.length} 项
           </span>
         ),
         children: <p className="break">{g.proxies.join(' · ')}</p>,
@@ -83,6 +84,8 @@ function NodeGroups({ groups }: Pick<NodeInspection, 'groups'>) {
 const pageSize = 50
 
 export function NodeList({ data }: { data: NodeInspection }) {
+  const [exit, selectExit] = useState('')
+  const firstVia = data.nodes.find((n) => n.via)
   const [query, search] = useState('')
   const [source, filter] = useState('')
   const [protocol, select] = useState('')
@@ -108,6 +111,11 @@ export function NodeList({ data }: { data: NodeInspection }) {
         {rows.length === data.nodes.length
           ? `${rows.length} 个节点`
           : `匹配 ${rows.length} / ${data.nodes.length} 个节点`}
+        {firstVia && (
+          <Button type="link" size="small" onClick={() => selectExit(firstVia.name)}>
+            模拟前置代理
+          </Button>
+        )}
       </h3>
       {data.sources.map((s) => (
         <div key={s.name} className="break">
@@ -123,6 +131,7 @@ export function NodeList({ data }: { data: NodeInspection }) {
       ))}
       {!!data.nodes.length && (
         <>
+          {exit && <ConnectionPath data={data} selected={exit} onSelect={selectExit} />}
           <div
             className="node-filters"
             onKeyDown={(event) => {
@@ -194,7 +203,20 @@ export function NodeList({ data }: { data: NodeInspection }) {
                 title: '节点 / 服务器',
                 render: (_, n) => (
                   <div className="break">
-                    <b>{n.name}</b>
+                    <Button
+                      className="path-link"
+                      type="link"
+                      size="small"
+                      aria-label={`连接路径 ${n.name}`}
+                      onClick={() => {
+                        selectExit(n.name)
+                        document
+                          .querySelector('.ant-modal-body .node-inspection')
+                          ?.scrollIntoView({ block: 'start' })
+                      }}
+                    >
+                      {n.name}
+                    </Button>
                     <small className="block">
                       {n.server || '无固定服务器'}
                       {n.port && ` · ${n.port}`}

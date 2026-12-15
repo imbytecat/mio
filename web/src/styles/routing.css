@@ -21,6 +21,19 @@
 .order-tools .new-group {
   color: var(--accent);
 }
+.rule-library .library-filters {
+  margin-bottom: 15px;
+}
+.library-filters .ant-input-affix-wrapper {
+  min-width: 180px;
+  flex: 1;
+}
+.library-filters .ant-select {
+  min-width: 110px;
+}
+.rule-library .ant-table-cell {
+  overflow-wrap: anywhere;
+}
 .board-options {
   margin-bottom: 14px;
 }

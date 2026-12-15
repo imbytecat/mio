@@ -104,7 +104,7 @@ function GroupDialog({
   const deleting = item.action === 'delete'
   return (
     <Dialog
-      title={deleting ? '删除空分组' : item.name ? '重命名分组' : '新建分组'}
+      title={deleting ? '删除空分段' : item.name ? '重命名分段' : '新建分段'}
       close={close}
       locked={busy}
     >
@@ -119,7 +119,7 @@ function GroupDialog({
           <p>删除「{name}」？</p>
         ) : (
           <label className="field">
-            分组名称
+            分段名称
             <Input
               data-focus
               required
@@ -285,7 +285,7 @@ export function OrderBoard({
               disabled={action.busy}
               onClick={() => show({ action: 'insert' })}
             >
-              {dragging?.kind === 'rule' ? '拖入新组' : '新建分组'}
+              {dragging?.kind === 'rule' ? '拖到新分段' : '新建分段'}
             </Button>
           </GroupTarget>
         </div>

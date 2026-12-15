@@ -1,7 +1,9 @@
-import { Button, Tag } from 'antd'
+import { PlusOutlined, SearchOutlined } from '@ant-design/icons'
+import { Button, Card, Empty, Flex, Input, Select, Table, Tag } from 'antd'
 import { useState } from 'react'
 
 import { title, type Panel, type RuleSet } from '../api.ts'
+import { ShareButton } from '../components/devices.tsx'
 import { Edit } from '../components/edit.tsx'
 import { Refresh, UpstreamLink } from '../components/source-table.tsx'
 
@@ -24,6 +26,119 @@ export function RemoteSettings({ panel }: { panel: Panel }) {
         </Edit>
       )}
     </>
+  )
+}
+
+export function RuleLibrary({
+  panel,
+  edit,
+  remove,
+  useSet,
+}: {
+  panel: Panel
+  edit: (name: string) => void
+  remove: (name: string) => void
+  useSet: (name: string) => void
+}) {
+  const { data } = panel
+  const [query, search] = useState('')
+  const [filter, select] = useState('all')
+  const refs = new Map<string, string[]>()
+  for (const section of data.sections)
+    for (const rule of section.routes ?? []) {
+      if (!rule.set) continue
+      const list = refs.get(rule.set) ?? []
+      list.push(rule.target)
+      refs.set(rule.set, list)
+    }
+  const term = query.trim().toLowerCase()
+  const items = data.sets.filter((s) => {
+    if (
+      (filter === 'unused' && refs.has(s.name)) ||
+      (filter === 'local' && s.format) ||
+      (filter === 'remote' && !s.format)
+    )
+      return false
+    return (
+      !term ||
+      [s.title, s.name, s.rules, s.note, ...(refs.get(s.name) ?? [])].some((v) =>
+        v?.toLowerCase().includes(term),
+      )
+    )
+  })
+  return (
+    <Card size="small" className="rule-library">
+      <Flex wrap gap={8} className="library-filters">
+        <Input
+          className="grow"
+          aria-label="查找规则集合"
+          prefix={<SearchOutlined />}
+          placeholder="搜索集合、条件或出口"
+          value={query}
+          onChange={(e) => search(e.target.value)}
+          allowClear
+        />
+        <Select
+          aria-label="规则集合范围"
+          value={filter}
+          onChange={select}
+          options={[
+            { value: 'all', label: '全部集合' },
+            { value: 'local', label: '本地' },
+            { value: 'remote', label: '远程' },
+            { value: 'unused', label: '未引用' },
+          ]}
+        />
+        <RemoteSettings panel={panel} />
+      </Flex>
+      <Table<RuleSet>
+        size="small"
+        rowKey="name"
+        dataSource={items}
+        pagination={{ pageSize: 15, hideOnSinglePage: true, showSizeChanger: false }}
+        locale={{ emptyText: <Empty description="没有匹配的规则集合" /> }}
+        columns={[
+          {
+            title: '规则集合',
+            render: (_, set) => <SetName item={set} panel={panel} edit={edit} />,
+          },
+          {
+            title: '路由引用',
+            responsive: ['md'],
+            render: (_, s) => {
+              const names = refs.get(s.name)
+              return names ? (
+                <span className="break">
+                  {names.length} 处 · {names.join('、')}
+                </span>
+              ) : (
+                <Tag>未引用</Tag>
+              )
+            },
+          },
+          {
+            title: '操作',
+            render: (_, s) => (
+              <Flex align="center" gap={4} wrap>
+                <Button size="small" icon={<PlusOutlined />} onClick={() => useSet(s.name)}>
+                  引用
+                </Button>
+                <Button size="small" type="link" onClick={() => edit(s.name)}>
+                  编辑
+                </Button>
+                {s.format && !data.refresh.localRulesOnly && (
+                  <Refresh panel={panel} kind="rules" name={s.name} />
+                )}
+                <ShareButton panel={panel} kind="rules" name={s.name} label={title(s)} compact />
+                <Button size="small" type="text" danger onClick={() => remove(s.name)}>
+                  删除
+                </Button>
+              </Flex>
+            ),
+          },
+        ]}
+      />
+    </Card>
   )
 }
 

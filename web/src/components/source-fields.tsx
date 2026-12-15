@@ -42,6 +42,7 @@ export function SourceFields({
   set: (source: Source) => void
 }) {
   const { adapters, roles } = panel.data
+  const via = roles.find((role) => role.name === s.role)?.via
   const schema = adapters.find((a) => a.name === s.adapter)
   const accounts = adapters.filter((a) => a.kind === 'account')
   const [visible, reveal] = useState(!s.name)
@@ -76,7 +77,15 @@ export function SourceFields({
           </Form.Item>
         )
       case 'code':
-        return <ManualNodes key={key} value={text} onChange={update} />
+        return (
+          <ManualNodes
+            key={key}
+            value={text}
+            onChange={update}
+            data={panel.data}
+            inherited={via ?? ''}
+          />
+        )
       case 'preset':
         return (
           <Form.Item key={key} label={label}>
@@ -199,6 +208,11 @@ export function SourceFields({
           </Form.Item>
         )}
         {schema?.fields.map(renderField)}
+        {via && (
+          <Typography.Text type="secondary">
+            前置代理 · 通过 {via} 连接这个来源的节点
+          </Typography.Text>
+        )}
         <Form.Item label="来源名称">
           <Input
             aria-label="来源名称"
@@ -226,7 +240,10 @@ export function SourceFields({
                       aria-label="节点角色"
                       disabled={!!schema?.fixedRole}
                       value={s.role}
-                      options={roles.map((r) => ({ label: title(r), value: r.name }))}
+                      options={roles.map((r) => ({
+                        label: r.via ? `${title(r)} · 经 ${r.via}` : title(r),
+                        value: r.name,
+                      }))}
                       onChange={(role) => set({ ...s, role })}
                     />
                   </Form.Item>

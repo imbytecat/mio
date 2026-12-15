@@ -26,6 +26,7 @@ import {
 } from 'antd'
 import { useMemo, useRef, useState } from 'react'
 
+import type { State } from '../api.ts'
 import {
   defaults,
   protocols,
@@ -34,6 +35,7 @@ import {
   type Fields,
   type ProxyNode,
 } from './node-document.ts'
+import { DialerSlot } from './references.tsx'
 import { Dialog, useAction } from './ui.tsx'
 import { YamlEditor } from './yaml-editor.tsx'
 
@@ -270,7 +272,17 @@ function BulkImport({ apply, close }: { apply: (s: string) => void; close: () =>
   )
 }
 
-export function ManualNodes({ value, onChange }: { value: string; onChange: (s: string) => void }) {
+export function ManualNodes({
+  value,
+  onChange,
+  data,
+  inherited,
+}: {
+  value: string
+  onChange: (s: string) => void
+  data: State
+  inherited: string
+}) {
   const editor = useMemo(() => readNodes(value), [value])
   const { componentDisabled } = ConfigProvider.useConfig()
   const [previous, remember] = useState<ProxyNode[]>([])
@@ -346,13 +358,34 @@ export function ManualNodes({ value, onChange }: { value: string; onChange: (s: 
                         size="small"
                         icon={<DeleteOutlined />}
                         aria-label={`删除节点 ${index + 1}`}
-                        onClick={() => update({ remove: index })}
+                        onClick={() => {
+                          const dependent = nodes.find(
+                            (item) =>
+                              node.name &&
+                              item !== node &&
+                              item['dialer-proxy'] === String(node.name),
+                          )
+                          if (dependent)
+                            void action.run(async () => {
+                              throw new Error(
+                                `请先更改「${String(dependent.name || '未命名节点')}」的前置代理。`,
+                              )
+                            })
+                          else update({ remove: index })
+                        }}
                       />
                     ) : undefined
                   }
                 >
                   <Form layout="vertical" component={false}>
                     <NodeFields node={node} save={(fields) => update({ index, fields })} />
+                    <DialerSlot
+                      nodes={nodes}
+                      index={index}
+                      data={data}
+                      inherited={inherited}
+                      assign={(v) => update({ index, fields: { 'dialer-proxy': v } })}
+                    />
                   </Form>
                 </Card>
               ))}

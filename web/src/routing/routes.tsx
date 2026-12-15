@@ -85,7 +85,7 @@ export function RuleEditor({
             onChange={switchMode}
             options={[
               { value: 'single', label: '单条规则' },
-              { value: 'set', label: '引用规则集' },
+              { value: 'set', label: '规则集合 · RULE-SET' },
             ]}
           />
           {mode === 'set' ? (

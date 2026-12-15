@@ -33,6 +33,7 @@ const names: Record<string, string> = {
   'IN-TYPE': '入站类型',
   'IN-USER': '入站用户',
   'IN-NAME': '入站名称',
+  'REMATCH-NAME': '重新匹配名称',
   UID: '用户编号',
   DSCP: '服务类别',
   AND: '同时满足',

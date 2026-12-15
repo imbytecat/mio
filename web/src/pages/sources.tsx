@@ -48,7 +48,7 @@ export function Sources({ panel }: { panel: Panel }) {
   return (
     <>
       <Header
-        title="代理"
+        title="代理集合"
         caption={`${sources.length} 个来源 · ${sources.reduce((n, s) => n + s.count, 0)} 个节点`}
       >
         {!!sources.length && add}

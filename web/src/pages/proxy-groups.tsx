@@ -22,8 +22,11 @@ import {
 } from 'antd'
 import { useMemo, useState } from 'react'
 
-import { title, type Panel, type ProxyGroup, type State } from '../api.ts'
+import { title, type Panel, type ProxyGroup, type GroupType, type State } from '../api.ts'
+import { DialerGroupHint } from '../components/connection-path.tsx'
 import { Edit } from '../components/edit.tsx'
+import { GroupMode, groupMode } from '../components/group-mode.tsx'
+import { GroupReference, References, groupReferences } from '../components/references.tsx'
 import { SortableList } from '../components/sortable-list.tsx'
 import { Header, Identity, Notice, Section } from '../components/ui.tsx'
 import { displayNames, destination } from '../labels.ts'
@@ -86,7 +89,7 @@ function sourceInfo(data: State, group: ProxyGroup) {
 
 function choices(group: ProxyGroup, nodes: string) {
   const order = [...(group.prepend ?? []), ...(nodes ? [nodes] : []), ...(group.append ?? [])]
-  return order.join(' → ') || 'DIRECT'
+  return order.join(' · ') || 'DIRECT'
 }
 
 function policyChanges(data: State, group: ProxyGroup) {
@@ -113,12 +116,14 @@ function describeGroups(data: State) {
     const routes = refs.get(group.name) ?? []
     const policies = policyChanges(data, group)
     const order = choices(group, info.label)
-    const mode = group.type === 'select' ? '手动选择' : '自动测速'
+    const { mode, label } = groupMode(data.groupTypes, group)
+    const dialers = data.roles.filter((role) => role.via === group.name).map(title)
     const search = [
       group.name,
       group.note,
       group.type,
-      mode,
+      label,
+      ...dialers,
       order,
       info.description,
       ...info.sources.map((s) => s.name),
@@ -127,7 +132,7 @@ function describeGroups(data: State) {
     ]
       .join(' ')
       .toLowerCase()
-    return { group, info, routes, policies, order, mode, search }
+    return { group, info, routes, policies, order, mode, label, dialers, search }
   })
 }
 
@@ -136,7 +141,7 @@ const pageSize = 12
 export function ProxyGroups({ panel }: { panel: Panel }) {
   const { data } = panel
   const [query, search] = useState('')
-  const [type, filter] = useState<ProxyGroup['type'] | 'all'>('all')
+  const [type, filter] = useState('all')
   const [page, setPage] = useState(1)
   const [edit, open] = useState<ProxyGroup | 'new'>()
   const [remove, del] = useState<ProxyGroup>()
@@ -168,14 +173,12 @@ export function ProxyGroups({ panel }: { panel: Panel }) {
             setPage(1)
           }}
         />
-        <Segmented<typeof type>
-          block
+        <Select
           aria-label="筛选代理组类型"
           value={type}
           options={[
-            { label: '全部', value: 'all' },
-            { label: '手动选择', value: 'select' },
-            { label: '自动测速', value: 'url-test' },
+            { label: '全部类型', value: 'all' },
+            ...data.groupTypes.map((t) => ({ label: t.title, value: t.name })),
           ]}
           onChange={(value) => {
             filter(value)
@@ -193,20 +196,24 @@ export function ProxyGroups({ panel }: { panel: Panel }) {
           )}
           {items
             .slice((current - 1) * pageSize, current * pageSize)
-            .map(({ group, info, routes, policies, order, mode }) => (
+            .map(({ group, info, routes, policies, order, mode, label, dialers }) => (
               <article className="proxy-group" key={group.name}>
                 <Identity
-                  icon={group.type === 'select' ? GroupOutlined : DashboardOutlined}
-                  title={group.name}
-                  tone={group.type === 'select' ? '' : 'blue'}
-                  detail={
-                    group.type === 'url-test' && group.tolerance != null
-                      ? `${mode} · 容差 ${group.tolerance} ms`
-                      : mode
+                  icon={mode.automatic ? DashboardOutlined : GroupOutlined}
+                  title={
+                    <>
+                      {group.name}
+                      {!!dialers.length && <Tag color="cyan">前置代理</Tag>}
+                    </>
                   }
+                  tone={mode.automatic ? 'blue' : ''}
+                  detail={label}
                 />
                 <div className="proxy-summary">
-                  <div>{order}</div>
+                  <div>
+                    {mode.ordered ? '优先顺序' : '候选成员'} · {order}
+                  </div>
+                  <DialerGroupHint name={group.name} roles={dialers} />
                   {!group.note && !info.description && !policies.length && !routes.length ? (
                     <small>仅固定成员 · 暂无分流引用</small>
                   ) : (
@@ -311,8 +318,7 @@ function GroupEditor({
     creating
       ? {
           name: '',
-          type: 'select',
-          tolerance: null,
+          type: data.groupTypes[0].name,
           note: '',
           pool: data.pools[0]?.name ?? '',
           prepend: null,
@@ -354,46 +360,16 @@ function GroupEditor({
         }
       }}
     >
-      <div className="columns">
-        <label className="field">
-          代理组名称
-          <Input
-            data-focus
-            required
-            value={draft.name}
-            onChange={(e) => set({ ...draft, name: e.target.value })}
-          />
-        </label>
-        <div className="flex">
-          <div className="field grow">
-            类型
-            <Select<ProxyGroup['type']>
-              aria-label="类型"
-              value={draft.type}
-              onChange={(type) => set({ ...draft, type })}
-              options={[
-                { value: 'select', label: '手动选择' },
-                { value: 'url-test', label: '自动测速' },
-              ]}
-            />
-          </div>
-          {draft.type === 'url-test' && (
-            <label className="field proxy-tolerance">
-              容差（ms）
-              <Input
-                type="number"
-                min={0}
-                max={10000}
-                placeholder="默认"
-                value={draft.tolerance ?? ''}
-                onChange={(e) =>
-                  set({ ...draft, tolerance: e.target.value ? e.target.valueAsNumber : null })
-                }
-              />
-            </label>
-          )}
-        </div>
-      </div>
+      <label className="field">
+        代理组名称
+        <Input
+          data-focus
+          required
+          value={draft.name}
+          onChange={(e) => set({ ...draft, name: e.target.value })}
+        />
+      </label>
+      <GroupMode types={data.groupTypes} draft={draft} set={set} />
       <div className="field">
         <div className="split wrap">
           <h3>节点来源</h3>
@@ -457,8 +433,10 @@ function GroupEditor({
         )}
         <MemberOrder
           group={group}
+          mode={groupMode(data.groupTypes, group).mode}
           nodes={info.label}
-          targets={data.targets.filter((name) => creating || name !== initial.name)}
+          data={data}
+          owner={creating ? group.name : initial.name}
           update={(prepend, append) => set({ ...draft, prepend, append })}
         />
       </div>
@@ -476,20 +454,24 @@ function GroupEditor({
 
 function MemberOrder({
   group,
+  mode,
   nodes,
-  targets,
+  data,
+  owner,
   update,
 }: {
   group: ProxyGroup
+  mode: GroupType
   nodes: string
-  targets: string[]
+  data: State
+  owner: string
   update: (prepend: string[], append: string[]) => void
 }) {
   // Keep the dynamic block in the same list so arrows can move an option across it.
   const before = group.prepend ?? []
   const after = group.append ?? []
   const members = [...before, ...(nodes ? [null] : []), ...after]
-  const available = targets.filter((name) => !members.includes(name))
+  const available = groupReferences(data.groups, data.targets, owner, members)
   function change(next: (string | null)[], removed?: number) {
     const boundary = next.indexOf(null)
     if (boundary !== -1) next.splice(boundary, 1)
@@ -500,89 +482,79 @@ function MemberOrder({
     const fixed = next as string[]
     update(fixed.slice(0, split), fixed.slice(split))
   }
-  const options = available.map((name) => ({ value: name, label: destination(name) }))
   return (
     <>
-      <div className="table proxy-members">
-        {!members.length && <div className="blank">请添加固定成员</div>}
-        <SortableList
-          label="代理组成员顺序"
-          move={(from, to) => change(arrayMove(members, from, to))}
-          rows={members.map((name, index) => {
-            const label = name === null ? nodes : destination(name)
-            function move(to: number) {
-              change(arrayMove(members, index, to))
-            }
-            return {
-              id: `member-${index}`,
-              label,
-              content: (
-                <div className="row grow">
-                  <span className={name === null ? 'grow break proxy-dynamic' : 'grow break'}>
-                    {label}
-                  </span>
-                  {index === 0 ? (
-                    <Tag color="blue">{group.type === 'select' ? '首选' : '首项'}</Tag>
-                  ) : (
-                    <Button
-                      type="link"
-                      size="small"
-                      aria-label={`置顶 ${label}`}
-                      onClick={() => move(0)}
-                    >
-                      置顶
-                    </Button>
-                  )}
-                  <div className="proxy-actions">
-                    <Button
-                      type="text"
-                      icon={<ArrowUpOutlined />}
-                      aria-label={`上移 ${label}`}
-                      disabled={!index}
-                      onClick={() => move(index - 1)}
-                    />
-                    <Button
-                      type="text"
-                      icon={<ArrowDownOutlined />}
-                      aria-label={`下移 ${label}`}
-                      disabled={index === members.length - 1}
-                      onClick={() => move(index + 1)}
-                    />
-                    <Button
-                      type="text"
-                      danger
-                      icon={<CloseOutlined />}
-                      aria-label={`移除 ${label}`}
-                      disabled={name === null}
-                      onClick={() => change(members.toSpliced(index, 1), index)}
-                    />
-                  </div>
-                </div>
-              ),
-            }
-          })}
-        />
-      </div>
-      <Select<string>
-        aria-label="添加成员"
-        placeholder="添加代理组、直连或其他出口"
-        showSearch={{ optionFilterProp: 'label' }}
-        value={null}
-        disabled={!available.length}
-        options={options}
-        onChange={(name) =>
+      <References
+        items={available}
+        label="代理组成员槽位"
+        add={(name) =>
           nodes || after.length
             ? update(before, [...after, name])
             : update([...before, name], after)
         }
-      />
-      <small>
-        {group.type === 'select' ? '默认选择首个成员' : '按延迟自动选择'}
-        {nodes &&
-          !before.length &&
-          `，无节点时${group.type === 'select' ? `首选 ${after[0] ?? 'DIRECT'}` : after.length ? '只测固定成员' : '使用 DIRECT'}`}
-        。
-      </small>
+      >
+        <div className="table proxy-members">
+          {!members.length && <div className="ref-empty">拖入代理组或出口，或点击左侧添加</div>}
+          <SortableList
+            label="代理组成员顺序"
+            move={(from, to) => change(arrayMove(members, from, to))}
+            rows={members.map((name, index) => {
+              const label = name === null ? nodes : destination(name)
+              function move(to: number) {
+                change(arrayMove(members, index, to))
+              }
+              return {
+                id: `member-${index}`,
+                label,
+                content: (
+                  <div className="row grow">
+                    <div className={name === null ? 'grow break proxy-dynamic' : 'grow break'}>
+                      {name === null ? label : <GroupReference name={name} data={data} />}
+                    </div>
+                    {index === 0 ? (
+                      <Tag color="blue">{mode.ordered ? '首选' : '首项'}</Tag>
+                    ) : (
+                      <Button
+                        type="link"
+                        size="small"
+                        aria-label={`置顶 ${label}`}
+                        onClick={() => move(0)}
+                      >
+                        置顶
+                      </Button>
+                    )}
+                    <div className="proxy-actions">
+                      <Button
+                        type="text"
+                        icon={<ArrowUpOutlined />}
+                        aria-label={`上移 ${label}`}
+                        disabled={!index}
+                        onClick={() => move(index - 1)}
+                      />
+                      <Button
+                        type="text"
+                        icon={<ArrowDownOutlined />}
+                        aria-label={`下移 ${label}`}
+                        disabled={index === members.length - 1}
+                        onClick={() => move(index + 1)}
+                      />
+                      <Button
+                        type="text"
+                        danger
+                        icon={<CloseOutlined />}
+                        aria-label={`移除 ${label}`}
+                        disabled={name === null}
+                        onClick={() => change(members.toSpliced(index, 1), index)}
+                      />
+                    </div>
+                  </div>
+                ),
+              }
+            })}
+          />
+        </div>
+      </References>
+      {nodes && !before.length && !after.length && <small>没有匹配节点时，使用直连。</small>}
     </>
   )
 }

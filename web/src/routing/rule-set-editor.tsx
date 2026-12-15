@@ -21,12 +21,14 @@ export const formats: Record<string, string> = {
 
 export function RuleSetEditor({
   panel,
+  standalone = false,
   current,
   remove,
   reference,
   close,
 }: {
   panel: Panel
+  standalone?: boolean
   current?: RuleDetails
   remove?: string
   reference?: RouteEdit | undefined
@@ -39,7 +41,7 @@ export function RuleSetEditor({
   const [url, address] = useState(current?.url ?? '')
   const [remote, toggle] = useState(!!current?.format)
   const [format, select] = useState(current?.format || 'clash-classical')
-  const [link, attach] = useState(true)
+  const [link, attach] = useState(!standalone)
   const [entire, all] = useState(!reference)
   const [position, place] = useState({ section: defaultSection(data), index: 0 })
   const [target, choose] = useState('DIRECT')
@@ -89,7 +91,7 @@ export function RuleSetEditor({
     <Edit
       panel={panel}
       wide
-      heading={current ? '编辑规则集' : '添加规则集'}
+      heading={current ? '编辑规则集合' : '添加规则集合'}
       close={close}
       label={fetch ? '拉取并预览' : '预览改动'}
       change={() => {
@@ -185,7 +187,7 @@ export function RuleSetEditor({
           ) : (
             <>
               <Checkbox checked={link} onChange={(e) => attach(e.target.checked)}>
-                同时添加分流
+                同时添加路由规则（RULE-SET）
               </Checkbox>
               {link && (
                 <div className="field">

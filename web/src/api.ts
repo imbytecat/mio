@@ -37,7 +37,7 @@ export type NodeInspection = {
     skipped: number
     failure: string
   }[]
-  groups: { name: string; type: string; proxies: string[] }[]
+  groups: { name: string; type: string; mode: string; automatic: boolean; proxies: string[] }[]
 }
 export type Subscription = {
   name: string
@@ -47,15 +47,35 @@ export type Subscription = {
   groups?: string[]
   sections?: string[]
 }
+export type GroupType = {
+  name: string
+  title: string
+  description: string
+  automatic: boolean
+  ordered: boolean
+  tolerance: boolean
+  strategies?: { name: string; title: string; description: string; hash: boolean }[]
+}
 export type ProxyGroup = {
   name: string
-  type: 'select' | 'url-test'
+  type: string
+  strategy?: string | undefined
+  'hash-key'?: string | undefined
+  url?: string | undefined
+  interval?: number | undefined
+  timeout?: number | undefined
+  'expected-status'?: string | undefined
+  'max-failed-times'?: number | undefined
+  lazy?: boolean
+  'disable-udp'?: boolean
+  hidden?: boolean
+  icon?: string | undefined
   pool: string
   sources?: string[]
   prepend: string[] | null
   append: string[] | null
   note: string
-  tolerance: number | null
+  tolerance?: number | undefined
 }
 export type Device = {
   kind: 'subscriptions' | 'providers' | 'rules' | 'templates'
@@ -127,7 +147,8 @@ export type State = {
   sources: Status[]
   rules: Status[]
   subscriptions: Subscription[]
-  roles: Named[]
+  roles: (Named & { via?: string })[]
+  groupTypes: [GroupType, ...GroupType[]]
   policies: (Named & {
     groups?: Record<string, { prepend: string[] | null; append: string[] | null }>
   })[]

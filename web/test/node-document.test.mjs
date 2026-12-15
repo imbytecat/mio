@@ -5,6 +5,22 @@ import { parse } from 'yaml'
 
 import { readNodes, updateNodes } from '../src/components/node-document.ts'
 
+test('renaming a local entry keeps its dependent exit, comments and unrelated settings', () => {
+  const result = edit(
+    `proxies:
+  - {type: socks5, name: Front, server: first.example, port: 1080}
+  - {type: socks5, name: Other, server: other.example, port: 1080, dialer-proxy: DIRECT}
+  - {type: socks5, name: Exit, server: exit.example, port: 1080, dialer-proxy: Front} # keep
+`,
+    { index: 0, fields: { name: 'Entry' } },
+  )
+  const nodes = parse(result).proxies
+  assert.equal(nodes[0].name, 'Entry')
+  assert.equal(nodes[1]['dialer-proxy'], 'DIRECT')
+  assert.equal(nodes[2]['dialer-proxy'], 'Entry')
+  assert.match(result, /# keep/)
+})
+
 function edit(text, change) {
   const state = readNodes(text)
   assert.equal(state.kind, 'editable')

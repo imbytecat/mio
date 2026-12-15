@@ -47,7 +47,7 @@ function Groups({ sub }: { sub: Subscription }) {
         label: <strong className="break">{group.name}</strong>,
         extra: (
           <div className="flex">
-            <Tag>{group.type === 'select' ? '手动选择' : '自动测速'}</Tag>
+            <Tag>{group.mode}</Tag>
             <small>{group.proxies.length} 项</small>
           </div>
         ),
@@ -120,7 +120,7 @@ export function Subscriptions({
                 <strong>还没有配置</strong>
                 <small>
                   {data.sources.length} 个来源 · {data.groups.length} 个代理组 ·{' '}
-                  {data.sections.length} 个分流组
+                  {data.sections.length} 个路由分段
                 </small>
               </div>
             }

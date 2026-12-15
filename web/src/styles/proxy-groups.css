@@ -1,3 +1,9 @@
+.proxy-mode .ant-input-number {
+  width: 100%;
+}
+.proxy-filters > .ant-select {
+  min-width: 140px;
+}
 .proxy-filters {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;

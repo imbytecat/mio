@@ -17,7 +17,7 @@ import { Brand } from './components/ui.tsx'
 const routes = [
   { id: 'sources', label: '代理', icon: ApiOutlined },
   { id: 'groups', label: '代理组', icon: ClusterOutlined },
-  { id: 'routing', label: '分流规则', icon: PartitionOutlined },
+  { id: 'routing', label: '分流', icon: PartitionOutlined },
   { id: 'subscriptions', label: '配置订阅', icon: FileSyncOutlined },
   { id: 'history', label: '历史', icon: HistoryOutlined },
   { id: 'settings', label: '设置', icon: SettingOutlined },

@@ -225,7 +225,7 @@ export function Editor({
       )}
       {create && <SourceFields panel={panel} source={source} set={setSource} />}
       <Selection
-        label="分流分组"
+        label="路由规则分段"
         items={data.sections}
         selected={draft.sections}
         update={(v) => select('sections', v)}

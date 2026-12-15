@@ -14,6 +14,7 @@ export const protocols = {
 const options = z.record(z.string(), z.unknown())
 const nodeSchema = z.looseObject({
   type: z.string(),
+  'dialer-proxy': z.optional(z.string()),
   name: z.nullish(z.union([z.string(), z.number()])),
   server: z.nullish(z.string()),
   port: z.nullish(z.union([z.string(), z.number()])),
@@ -105,6 +106,13 @@ export function updateNodes(
     doc.deleteIn([...root, action.remove])
   } else {
     const prefix = state.collection === 'single' ? [] : [...root, action.index]
+    const previous = state.nodes[action.index]?.name
+    if (state.collection !== 'single' && previous && 'name' in action.fields) {
+      state.nodes.forEach((node, i) => {
+        if (node['dialer-proxy'] === String(previous))
+          doc.setIn([...root, i, 'dialer-proxy'], action.fields.name ?? '')
+      })
+    }
     for (const [key, value] of Object.entries(action.fields)) {
       const path = [...prefix, ...key.split('.')]
       if (value === undefined) {
