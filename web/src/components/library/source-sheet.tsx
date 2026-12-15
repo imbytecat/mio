@@ -117,6 +117,26 @@ const FLAG_OPTIONS = [
   { value: 'remove', label: '去掉' },
 ] as const
 
+/**
+ * Says what saving did. The preview downloads with the same request as the
+ * saved subscription, so its nodes are usually there already.
+ */
+function announce(saved: Source, edited: boolean) {
+  const subscription = saved.kind === 'subscription'
+  const done = edited
+    ? '已保存'
+    : subscription
+      ? `已添加订阅「${saved.name}」`
+      : `已添加「${saved.name}」`
+  const st = saved.state
+  if (!subscription) toast.success(done)
+  else if (st.status === 'error')
+    toast.warning(`${done}，但节点没下载下来：${st.error || '原因不明'}`)
+  else if (st.status === 'pending' || st.refreshing) toast.success(`${done}，正在下载节点…`)
+  else if (edited) toast.success(done)
+  else toast.success(`${done}，${st.count.toLocaleString('zh-CN')} 个节点`)
+}
+
 /** Library editing invalidates what pages show about sources. */
 export function sourcesChanged() {
   void queryClient.invalidateQueries({ queryKey: ['sources'] })
@@ -296,9 +316,7 @@ export function SourceSheet({
         }
       }
       sourcesChanged()
-      toast.success(
-        source ? '已保存' : subscription ? '已添加订阅，正在下载节点…' : `已添加「${name}」`,
-      )
+      announce(saved, Boolean(source))
       onDone()
     },
     onError: (err) => {
