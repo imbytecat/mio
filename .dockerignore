@@ -5,7 +5,7 @@
 !go.sum
 !cmd/mio/*.go
 !internal/**/*.go
-!internal/engine/seed.yaml
+!internal/templates/*.yaml
 !web/*.go
 !web/package.json
 !web/pnpm-lock.yaml

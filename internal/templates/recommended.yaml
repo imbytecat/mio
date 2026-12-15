@@ -1,0 +1,929 @@
+# Mio 推荐配置：可直接加载的 Mihomo 起始配置。
+# 分流面向中国大陆用户设计：国内直连或走 CN 组，境外服务按品牌分组出口。
+# 节点来自在面板里添加的 proxy-providers；代理组用 filter / exclude-filter 的正则按节点名挑选节点。
+
+mixed-port: 7890
+allow-lan: false
+mode: rule
+find-process-mode: "off"
+ipv6: false
+log-level: info
+profile:
+  store-selected: true
+  store-fake-ip: true
+hosts:
+  localhost: 127.0.0.1
+  "*.localhost": 127.0.0.1
+sniffer:
+  enable: true
+  parse-pure-ip: true
+  override-destination: false
+  sniff:
+    TLS:
+      ports: [ 443 ]
+geox-url:
+  asn: https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/GeoLite2-ASN.mmdb
+  mmdb: https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/country.mmdb
+  geoip: https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/geoip.dat
+  geosite: https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/geosite.dat
+geo-auto-update: true
+geo-update-interval: 24
+
+# DNS 默认国内 DoH：Apple、微软、游戏下载才能拿到国内 CDN；
+# 被墙域名（geosite:gfw）交给国外 DoH，查询本身按分流规则走代理。
+dns:
+  enable: true
+  ipv6: false
+  use-hosts: true
+  enhanced-mode: fake-ip
+  fake-ip-range: 198.18.0.1/16
+  fake-ip-filter:
+    - +.localhost
+    - +.local
+    - +.lan
+    - "*.msftncsi.com"
+    - "*.msftconnecttest.com"
+    - localhost.sec.qq.com
+    - localhost.ptlogin2.qq.com
+    - localhost.work.weixin.qq.com
+    - localhost.weixin.qq.com
+    - +.stun.*.*
+    - +.stun.*.*.*
+    - +.stun.*.*.*.*
+    - +.stun.*.*.*.*.*
+    - lens.l.google.com
+    - +.stun.playstation.net
+    - "*.n.n.srv.nintendo.net"
+    - xbox.*.*.microsoft.com
+    - "*.*.xboxlive.com"
+  default-nameserver: [ 114.114.114.114, 223.5.5.5, 119.29.29.29 ]
+  nameserver: [ https://dns.alidns.com/dns-query, https://doh.pub/dns-query ]
+  proxy-server-nameserver: [ https://dns.alidns.com/dns-query, https://doh.pub/dns-query ]
+  nameserver-policy:
+    geosite:gfw: [ https://1.1.1.1/dns-query#RULES, https://8.8.8.8/dns-query#RULES ]
+
+# 单个节点写在这里
+proxies: []
+
+# 机场订阅写在这里（在面板里添加）
+proxy-providers: {}
+
+proxy-groups:
+  # 多数分组默认经它出口：新节点快 50ms 以上才切换，出口 IP 不随测速抖动来回变。
+  - name: UrlTest
+    type: url-test
+    tolerance: 50
+    include-all: true
+    exclude-filter: "(?i)🇨🇳|回国|中国|China"
+  # 落地节点（ExitNode、Surfshark、PrivateVPN）的前置代理。
+  # 落地节点（经 Dialer 转发的出口）：在对应 proxy-provider 上设置
+  # override: { dialer-proxy: Dialer }，它们不会参与 UrlTest，也不会被选作入口。
+  - name: Dialer
+    type: select
+    proxies: [ UrlTest, DIRECT ]
+    include-all: true
+    exclude-filter: "(?i)🇨🇳|回国|中国|China"
+  - name: Proxy
+    type: select
+    proxies: [ UrlTest, Dialer ]
+    include-all: true
+    exclude-filter: "(?i)🇨🇳|回国|中国|China"
+  # DIRECT 在前：在国内直连；身在国外时手动选回国节点，国内服务即按中国 IP 访问。
+  - name: 🇨🇳 CN
+    type: select
+    proxies: [ DIRECT ]
+    include-all: true
+    filter: "(?i)🇨🇳|回国|中国|China"
+  # 国家组默认 Proxy：没有对应国家节点、也没人手动选过时，经 UrlTest 照样能上网。
+  # 想让某个国家组地区优先：把它 proxies 里的 Proxy 删掉，组内第一个国家节点即成默认值
+  # （没有该国节点时组为空，需自行处理）。Mihomo 无法把 Proxy 追加到节点之后。
+  # 手动选择：选定的出口不会因测速或一次健康检查失败被换掉，银行与 AI 依赖这一点。
+  - name: 🇩🇪 DE
+    type: select
+    proxies: [ Proxy ]
+    include-all: true
+    filter: "(?i)🇩🇪|德国|德國|German|Deutschland|\\bDE\\b"
+  # 手动选择：选定的出口不会因测速或一次健康检查失败被换掉，银行与 AI 依赖这一点。
+  - name: 🇭🇰 HK
+    type: select
+    proxies: [ Proxy ]
+    include-all: true
+    filter: "(?i)🇭🇰|香港|Hong ?Kong|\\bHK\\b"
+  # 手动选择：选定的出口不会因测速或一次健康检查失败被换掉，银行与 AI 依赖这一点。
+  - name: 🇺🇸 US
+    type: select
+    proxies: [ Proxy ]
+    include-all: true
+    filter: "(?i)🇺🇸|美国|美國|United ?States|American|\\bUS\\b"
+  - name: 🔍 Google
+    type: select
+    proxies: [ Proxy, 🇺🇸 US ]
+    include-all: true
+    exclude-filter: "(?i)🇨🇳|回国|中国|China"
+  - name: 🎬 Streaming
+    type: select
+    proxies: [ Proxy, 🇭🇰 HK ]
+    include-all: true
+    exclude-filter: "(?i)🇨🇳|回国|中国|China"
+  - name: 🤖️ AI
+    type: select
+    proxies: [ 🇺🇸 US, Proxy, 🇩🇪 DE ]
+    include-all: true
+    exclude-filter: "(?i)🇨🇳|回国|中国|China"
+  - name: 💳 PayPal
+    type: select
+    proxies: [ Proxy, 🇩🇪 DE, 🇺🇸 US ]
+    include-all: true
+    exclude-filter: "(?i)🇨🇳|回国|中国|China"
+  - name: 💳 Stripe
+    type: select
+    proxies: [ 🇺🇸 US, Proxy ]
+    include-all: true
+    exclude-filter: "(?i)🇨🇳|回国|中国|China"
+  - name: 📈 Crypto
+    type: select
+    proxies: [ Proxy, 🇩🇪 DE, 🇺🇸 US ]
+    include-all: true
+    exclude-filter: "(?i)🇨🇳|回国|中国|China"
+  - name: 🎮 Gaming
+    type: select
+    proxies: [ Proxy, DIRECT ]
+    include-all: true
+    exclude-filter: "(?i)🇨🇳|回国|中国|China"
+  - name: 📍 IPinfo
+    type: select
+    proxies: [ Proxy, DIRECT ]
+    include-all: true
+    exclude-filter: "(?i)🇨🇳|回国|中国|China"
+  - name: 🚀 Speedtest
+    type: select
+    proxies: [ DIRECT, Proxy ]
+    include-all: true
+    exclude-filter: "(?i)🇨🇳|回国|中国|China"
+
+rule-providers:
+
+  # 本机与私有网络
+  # 无需下载远程规则即可访问本机和局域网。
+  direct:
+    type: inline
+    behavior: classical
+    payload:
+      - DOMAIN-SUFFIX,localhost
+      - DOMAIN-SUFFIX,local
+      - DOMAIN-SUFFIX,lan
+      - IP-CIDR,127.0.0.0/8,no-resolve
+      - IP-CIDR,10.0.0.0/8,no-resolve
+      - IP-CIDR,172.16.0.0/12,no-resolve
+      - IP-CIDR,192.168.0.0/16,no-resolve
+      - IP-CIDR,169.254.0.0/16,no-resolve
+      - IP-CIDR6,::1/128,no-resolve
+      - IP-CIDR6,fc00::/7,no-resolve
+      - IP-CIDR6,fe80::/10,no-resolve
+
+  # 局域网（Lan）
+  lan:
+    type: http
+    behavior: classical
+    format: text
+    url: https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/Lan/Lan.list
+    interval: 86400
+
+  # 国内 QUIC
+  # 国内站点的 QUIC 放行，排在拒绝其余 QUIC 的规则之前。
+  chinaQuic:
+    type: inline
+    behavior: classical
+    payload:
+      - AND,((NETWORK,UDP),(DST-PORT,443),(GEOSITE,CN))
+      - AND,((NETWORK,UDP),(DST-PORT,443),(GEOIP,CN,no-resolve))
+
+  # QUIC 与 PCDN
+  block:
+    type: inline
+    behavior: classical
+    payload:
+      # QUIC
+      - AND,((NETWORK,UDP),(DST-PORT,443))
+
+      # bilibili PCDN
+      - DOMAIN-SUFFIX,mcdn.bilivideo.com
+      - DOMAIN-SUFFIX,mcdn.bilivideo.cn
+      - DOMAIN-SUFFIX,szbdyd.com
+      - DOMAIN-SUFFIX,edge.mountaintoys.cn
+
+  # 须走代理的例外
+  proxyOverrides:
+    type: inline
+    behavior: classical
+    payload:
+      # Visual Studio
+      - DOMAIN-SUFFIX,visualstudio.com
+      - DOMAIN,vscode.download.prss.microsoft.com
+
+      # VS Code 实验分组服务，AI Suite 会将其归入 Copilot
+      - DOMAIN,default.exp-tas.com
+
+      # 在被墙域名列表里、服务器在境外，却被 .cn 规则或国内列表整段收走；DNS 已走国外 DoH，出口也走代理
+      - DOMAIN-SUFFIX,bloomberg.cn
+      - DOMAIN-SUFFIX,lightnovel.cn
+      - DOMAIN-SUFFIX,baidu.jp
+      - DOMAIN-SUFFIX,c.mi.com
+
+  # IP 检测
+  ipinfo:
+    type: inline
+    behavior: classical
+    payload:
+      - DOMAIN-SUFFIX,ipinfo.io
+      - DOMAIN-SUFFIX,ipqualityscore.com
+      - DOMAIN-SUFFIX,ping0.cc
+      - DOMAIN-SUFFIX,scamalytics.com
+      - DOMAIN-SUFFIX,whoer.com
+      - DOMAIN-SUFFIX,ip2location.com
+      - DOMAIN-SUFFIX,browserscan.net
+      - DOMAIN-SUFFIX,ip-api.com
+      - DOMAIN-SUFFIX,ipjiance.com
+      - DOMAIN-SUFFIX,ipipseek.com
+      - DOMAIN-SUFFIX,ipip.net
+      - DOMAIN-SUFFIX,ip.sb
+      - DOMAIN-SUFFIX,ipregistry.co
+      - DOMAIN-SUFFIX,ipapi.is
+      - DOMAIN-SUFFIX,ipwhois.io
+      - DOMAIN-SUFFIX,db-ip.com
+
+  # AI 服务（自维护）
+  # 上游 AI 列表没有点名、或被流媒体聚合列表收走的 AI 服务。
+  ai:
+    type: inline
+    behavior: classical
+    payload:
+      # Windsurf
+      - DOMAIN-SUFFIX,windsurf.com
+      - DOMAIN-SUFFIX,codeium.com
+
+      # Cursor
+      - DOMAIN-SUFFIX,cursor.com
+      - DOMAIN-SUFFIX,cursor.dev
+      - DOMAIN-SUFFIX,cursor.sh
+      - DOMAIN-SUFFIX,cursorapi.com
+      - DOMAIN-SUFFIX,cursor-cdn.com
+
+      # OpenRouter
+      - DOMAIN-SUFFIX,openrouter.ai
+
+      # Groq
+      - DOMAIN-SUFFIX,groq.com
+
+      # Zed
+      - DOMAIN-SUFFIX,zed.dev
+
+      # SheerID
+      - DOMAIN-SUFFIX,sheerid.com
+
+      # Antigravity
+      - DOMAIN-SUFFIX,antigravity.google
+      - DOMAIN,signaler-pa.googleapis.com
+      - DOMAIN,daily-cloudcode-pa.googleapis.com
+      - DOMAIN,daily-cloudcode-pa.sandbox.googleapis.com
+      - DOMAIN,antigravity-unleash.goog
+      - DOMAIN,antigravity-auto-updater-974169037036.us-central1.run.app
+
+      # NotebookLM
+      - DOMAIN-SUFFIX,notebooklm.google.com
+      - DOMAIN-SUFFIX,notebooklm.google
+
+      # Claude：流媒体聚合列表带有这两个关键词，AI 列表未点名的主机名（如 claude.site）会被它归入 Streaming
+      - DOMAIN-KEYWORD,anthropic
+      - DOMAIN-KEYWORD,claude
+
+      # 流媒体聚合列表点名、AI 列表没有的 AI 服务：必应聊天、Azure AI Foundry、JetBrains AI、Together AI
+      - DOMAIN,sydney.bing.com
+      - DOMAIN-SUFFIX,ai.azure.com
+      - DOMAIN-SUFFIX,grazie.ai
+      - DOMAIN-SUFFIX,grazie.aws.intellij.net
+      - DOMAIN,api.together.xyz
+
+  # Stripe
+  stripe:
+    type: inline
+    behavior: classical
+    payload:
+      - DOMAIN-SUFFIX,stripe.com
+      - DOMAIN-SUFFIX,stripeassets.com
+      - DOMAIN-SUFFIX,stripecdn.com
+
+      # Stripe.js 加载的风控指标脚本
+      - DOMAIN-SUFFIX,stripe.network
+
+      # Link
+      - DOMAIN-SUFFIX,link.com
+
+  # 加密货币（自维护）
+  # 上游 Crypto 列表之外的交易所与钱包。
+  cryptoExtra:
+    type: inline
+    behavior: classical
+    payload:
+      # Kraken
+      - DOMAIN-SUFFIX,kraken.com
+      - DOMAIN-SUFFIX,cryptowat.ch
+
+      # Binance
+      - DOMAIN-KEYWORD,binance
+
+      # Nexo
+      - DOMAIN-SUFFIX,nexo.com
+
+      # World App
+      - DOMAIN-SUFFIX,world.org
+      - DOMAIN-SUFFIX,worldcoin.org
+      - DOMAIN,worldcoinsupport.zendesk.com
+      - DOMAIN-SUFFIX,world-id-assets.com
+      - DOMAIN-SUFFIX,xmtp.network
+      - DOMAIN-SUFFIX,toolsforhumanity.com
+
+  # 美国本土服务
+  # 银行、券商、信用局、运营商、寄件与返利：风控按出口地区判断。新增同类服务直接加在这里。
+  usServices:
+    type: inline
+    behavior: classical
+    payload:
+      # 美国信用局与信用评分
+      - DOMAIN-SUFFIX,equifax.com
+      - DOMAIN-SUFFIX,experian.com
+      - DOMAIN-SUFFIX,transunion.com
+      - DOMAIN-SUFFIX,annualcreditreport.com
+      - DOMAIN-SUFFIX,creditkarma.com
+      - DOMAIN-SUFFIX,wallethub.com
+      - DOMAIN-SUFFIX,credit.com
+
+      # American Express
+      - DOMAIN-SUFFIX,americanexpress.com
+      - DOMAIN-SUFFIX,aexp-static.com
+
+      # Chase
+      - DOMAIN-SUFFIX,chase.com
+
+      # HSBC US
+      - DOMAIN-SUFFIX,us.hsbc.com
+
+      # Charles Schwab
+      - DOMAIN-SUFFIX,schwab.com
+      - DOMAIN-SUFFIX,schwab.co.uk
+      - DOMAIN-SUFFIX,schwab.com.hk
+      - DOMAIN-SUFFIX,schwab.tech
+
+      # Charles Schwab 登录页静态资源
+      - DOMAIN-SUFFIX,schwabcdn.com
+
+      # Charles Schwab 慈善相关
+      - DOMAIN-SUFFIX,schwabcharitable.org
+      - DOMAIN-SUFFIX,dafgiving360.org
+
+      # Charles Schwab 子公司和服务
+      - DOMAIN-SUFFIX,schwabworkplaceservices.com
+      - DOMAIN-SUFFIX,windhaveninvestments.com
+      - DOMAIN-SUFFIX,thomaspartnersim.com
+      - DOMAIN-SUFFIX,schwabtrustbankcollectives.com
+      - DOMAIN-SUFFIX,schwabassetmanagement.com
+      - DOMAIN-SUFFIX,aboutschwab.com
+      - DOMAIN-SUFFIX,schwabpt.com
+      - DOMAIN-SUFFIX,schwabmoneywise.com
+      - DOMAIN-SUFFIX,findyourindependentadvisor.com
+
+      # SoFi
+      - DOMAIN-SUFFIX,sofi.com
+
+      # Revolut US
+      - DOMAIN-SUFFIX,revolut.com
+      - DOMAIN-SUFFIX,revolut.me
+
+      # Plaid，美国金融应用关联银行账户
+      - DOMAIN-SUFFIX,plaid.com
+
+      # Ultra Mobile
+      - DOMAIN-SUFFIX,ultramobile.com
+      - DOMAIN-SUFFIX,mcc310.pub.3gppnetwork.org
+      - DOMAIN,crl.t-mobile.com
+      - DOMAIN,eas3.msg.t-mobile.com
+      - DOMAIN,mascns.t-mobile.com
+      - DOMAIN,ns.sipgeo.t-mobile.com
+
+      # T-Mobile USA 网段，只匹配直接连 IP 的流量
+      - IP-CIDR,66.94.0.0/19,no-resolve
+      - IP-CIDR,206.29.177.36/32,no-resolve
+      - IP-CIDR,208.54.0.0/16,no-resolve
+
+      # Pirate Ship
+      - DOMAIN-SUFFIX,pirateship.com
+
+      # Rakuten Rewards（原 Ebates）美国返利站。公共列表收的是整个乐天集团，
+      # 日本乐天、Viber、Kobo 不该跟着走美国，所以只列返利站自己的域名
+      - DOMAIN-SUFFIX,rakuten.com
+      - DOMAIN-SUFFIX,ebates.com
+      - DOMAIN-SUFFIX,ecbsn.com
+      - DOMAIN-SUFFIX,rrcbsn.com
+
+      # Rakuten 线下绑卡返利
+      - DOMAIN-SUFFIX,rclon.com
+
+      # TopCashback 美国站。tcb-cdn.com 按国家分主机，usp 是美国站的静态资源
+      - DOMAIN-SUFFIX,topcashback.com
+      - DOMAIN,usp.tcb-cdn.com
+
+  # 香港本土服务
+  hkServices:
+    type: inline
+    behavior: classical
+    payload:
+      # HSBC HK
+      - DOMAIN-SUFFIX,hsbc.com.hk
+
+  # 德国本土服务
+  deServices:
+    type: inline
+    behavior: classical
+    payload:
+      # N26
+      - DOMAIN-SUFFIX,n26.com
+      - DOMAIN-SUFFIX,number26.de
+      - DOMAIN-SUFFIX,tech26.de
+
+  # Apple 推送
+  # 全系统共用的一条长连接（TCP 5223，回退 443）。出口在大陆时，Telegram、X 等未在国区上架的
+  # 应用收不到推送；它只要求出口不在大陆，不挑地区，因此随 Proxy，不单独设组。
+  apns:
+    type: inline
+    behavior: classical
+    payload:
+      - DOMAIN-SUFFIX,push.apple.com
+
+      # Apple 公布的 APNs 网段，只匹配直接连 IP 的流量
+      - IP-CIDR,17.249.0.0/16,no-resolve
+      - IP-CIDR,17.252.0.0/16,no-resolve
+      - IP-CIDR,17.57.144.0/22,no-resolve
+      - IP-CIDR,17.188.128.0/18,no-resolve
+      - IP-CIDR,17.188.20.0/23,no-resolve
+      - IP-CIDR6,2620:149:a44::/48,no-resolve
+      - IP-CIDR6,2403:300:a42::/48,no-resolve
+      - IP-CIDR6,2403:300:a51::/48,no-resolve
+      - IP-CIDR6,2a01:b740:a42::/48,no-resolve
+
+  # PlayStation 下载
+  # PSN 的游戏下载与系统更新：CDN 上的静态文件，主下载域名在国内有节点，不随 PSN 其余部分走
+  # 代理。上游的游戏下载列表没有收录 PlayStation，因此写在本地。
+  playstationDownloads:
+    type: inline
+    behavior: classical
+    payload:
+      - DOMAIN-SUFFIX,dl.playstation.net
+      - DOMAIN-SUFFIX,update.playstation.net
+
+  # PlayStation Network
+  # 登录、商店与联机接口，与其他游戏平台同组。
+  playstation:
+    type: inline
+    behavior: classical
+    payload:
+      - DOMAIN-SUFFIX,playstation.com
+      - DOMAIN-SUFFIX,playstation.net
+      - DOMAIN-SUFFIX,playstationnetwork.com
+
+      # 登录用的这两个域名被国内列表整段收录，须与上面同一出口
+      - DOMAIN-SUFFIX,account.sony.com
+      - DOMAIN-SUFFIX,sonyentertainmentnetwork.com
+
+  # Duolingo 的 .cn 入口
+  # 国际版 App 在国内也请求 duolingo.cn，直连时国际账号加载不出课程和排行榜。Duolingo 只看出
+  # 口是否在大陆，不挑地区，因此随 Proxy，不固定国家。
+  duolingoChina:
+    type: inline
+    behavior: classical
+    payload:
+      - DOMAIN-SUFFIX,duolingo.cn
+
+  # PayPal 全部域名
+  # paypal.com.cn 跳转到全球站，paypal.cn 是贝宝的国区站点；风控对出口 IP 敏感，整个品牌只用
+  # 一个出口。
+  paypalKeyword:
+    type: inline
+    behavior: classical
+    payload:
+      - DOMAIN-KEYWORD,paypal
+
+  # Google 的国区域名
+  googleChina:
+    type: inline
+    behavior: classical
+    payload:
+      # 在 geosite:gfw 里，DNS 交给国外 DoH，解析出的境外地址直连不通；开发者镜像站经代理同样可用
+      - DOMAIN-SUFFIX,google.cn
+
+      # 国行 Android 的 Play 服务入口：直连会分到境内下载节点，这些节点随 Google 列表走代理，下载一直等待
+      - DOMAIN-SUFFIX,googleapis.cn
+
+      # 同在 geosite:gfw 里，国内列表整段收录 .ms
+      - DOMAIN-SUFFIX,google.ms
+
+  # 测速节点
+  # 国内运营商的测速节点多挂在 .cn 域名下，与测速站点同走 Speedtest 组：该组选了节点，测到的
+  # 才是那条线路。
+  speedtestKeyword:
+    type: inline
+    behavior: classical
+    payload:
+      - DOMAIN-KEYWORD,speedtest
+
+  # 国区站点与国内 CDN
+  # 上游服务与流媒体列表按品牌整段收录的国区版本和国内 CDN，在它们之前交回国内。
+  chinaOverrides:
+    type: inline
+    behavior: classical
+    payload:
+      # .cn：国内列表本就整段收录，提前到服务列表之前，独立运营的国区版本（暴雪国服、xboxlive.cn 等）
+      # 不再跟随品牌分组。国际版仍在使用的 .cn 入口单独成组，须排在这条之前
+      - DOMAIN-SUFFIX,cn
+
+      # 暴雪国服，由网易运营
+      - DOMAIN-SUFFIX,163.com
+      - DOMAIN-SUFFIX,127.net
+      - DOMAIN-SUFFIX,netease.com
+      - DOMAIN-SUFFIX,wowchina.com
+
+      # 字节跳动国内接口，流媒体列表按 TikTok 整段收录
+      - DOMAIN-SUFFIX,snssdk.com
+
+      # 腾讯视频分片 CDN，流媒体列表按 WeTV 收录
+      - DOMAIN-SUFFIX,smtcdns.com
+      - DOMAIN-SUFFIX,smtcdns.net
+
+  # 人机验证
+  verification:
+    type: inline
+    behavior: classical
+    payload:
+      # Cloudflare Turnstile
+      - DOMAIN,challenges.cloudflare.com
+
+      # Arkose Labs
+      - DOMAIN-SUFFIX,arkoselabs.com
+
+      # hCaptcha，Stripe.js 的风控挑战也使用
+      - DOMAIN-SUFFIX,hcaptcha.com
+
+      # Google 反滥用校验
+      - DOMAIN,jnn-pa.googleapis.com
+      - DOMAIN,waa-pa.clients6.google.com
+
+  # 设备指纹
+  riskProfiling:
+    type: inline
+    behavior: classical
+    payload:
+      # LexisNexis ThreatMetrix 设备指纹
+      - DOMAIN-SUFFIX,online-metrix.net
+
+      # TransUnion iovation 设备指纹
+      - DOMAIN-SUFFIX,iesnare.com
+      - DOMAIN-SUFFIX,iovation.com
+
+      # InAuth 设备风控，American Express 登录页加载
+      - DOMAIN-SUFFIX,cdn-path.com
+
+  # Google 公共资源
+  googleShared:
+    type: inline
+    behavior: classical
+    payload:
+      # Google 静态资源、字体与地图
+      - DOMAIN-SUFFIX,gstatic.com
+      - DOMAIN,fonts.googleapis.com
+      - DOMAIN,maps.googleapis.com
+      - DOMAIN,streetviewpixels-pa.googleapis.com
+
+      # Google 账号组件、图片与 Play 商店
+      - DOMAIN,apis.google.com
+      - DOMAIN,ogs.google.com
+      - DOMAIN,play.google.com
+      - DOMAIN,lh3.google.com
+      - DOMAIN,lh3.googleusercontent.com
+      - DOMAIN,lh5.googleusercontent.com
+      - DOMAIN,csp.withgoogle.com
+
+      # Chrome 浏览器服务
+      - DOMAIN,content-autofill.googleapis.com
+      - DOMAIN,optimizationguide-pa.googleapis.com
+
+      # Firebase
+      - DOMAIN-SUFFIX,firebaseio.com
+
+      # 下载 CDN（Play 商店、Chrome 更新）与网络遥测，流媒体聚合列表按 YouTube 整段收录
+      - DOMAIN-SUFFIX,gvt1.com
+      - DOMAIN-SUFFIX,gvt2.com
+
+  # 通用服务
+  sharedServices:
+    type: inline
+    behavior: classical
+    payload:
+      # 微软账号与 GitHub API
+      - DOMAIN,login.live.com
+      - DOMAIN,login.microsoftonline.com
+      - DOMAIN,api.github.com
+
+      # 统计与错误监控
+      - DOMAIN-SUFFIX,adobedtm.com
+      - DOMAIN-SUFFIX,browser-intake-datadoghq.com
+      - DOMAIN-SUFFIX,cloudflareinsights.com
+      - DOMAIN-SUFFIX,newrelic.com
+      - DOMAIN-SUFFIX,nr-data.net
+      - DOMAIN-SUFFIX,segment.io
+      - DOMAIN-SUFFIX,sentry.io
+      - DOMAIN-SUFFIX,usefathom.com
+
+      # 功能开关与 A/B 实验
+      - DOMAIN-SUFFIX,featuregates.org
+      - DOMAIN-SUFFIX,launchdarkly.com
+      - DOMAIN-SUFFIX,statsig.com
+      - DOMAIN-SUFFIX,statsigapi.net
+
+      # 客服、站内搜索、消息推送与邮件追踪
+      - DOMAIN-SUFFIX,algolia.net
+      - DOMAIN-SUFFIX,braze.com
+      - DOMAIN-SUFFIX,getblueshift.com
+      - DOMAIN-SUFFIX,intercom.io
+      - DOMAIN-SUFFIX,intercomcdn.com
+      - DOMAIN-SUFFIX,sendgrid.net
+
+      # 第三方登录、证书与 Cookie 同意弹窗
+      - DOMAIN-SUFFIX,auth0.com
+      - DOMAIN-SUFFIX,identrust.com
+      - DOMAIN-SUFFIX,cookielaw.org
+      - DOMAIN-SUFFIX,onetrust.com
+
+  # Steam 国区（SteamCN）
+  steamCn:
+    type: http
+    behavior: classical
+    format: text
+    url: https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/SteamCN/SteamCN.list
+    interval: 86400
+
+  # 游戏下载（GameDownload）
+  gameCdn:
+    type: http
+    behavior: classical
+    format: text
+    url: https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/Game/GameDownload/GameDownload.list
+    interval: 86400
+
+  # Speedtest
+  speedtest:
+    type: http
+    behavior: classical
+    format: text
+    url: https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/Speedtest/Speedtest.list
+    interval: 86400
+
+  # AI Suite
+  aiSuite:
+    type: http
+    behavior: classical
+    format: text
+    url: https://raw.githubusercontent.com/dler-io/Rules/main/Surge/Surge%203/Provider/AI%20Suite.list
+    interval: 86400
+
+  # Gemini
+  gemini:
+    type: http
+    behavior: classical
+    format: text
+    url: https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/Gemini/Gemini.list
+    interval: 86400
+
+  # OpenAI
+  openai:
+    type: http
+    behavior: classical
+    format: text
+    url: https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/OpenAI/OpenAI.list
+    interval: 86400
+
+  # PayPal
+  paypal:
+    type: http
+    behavior: classical
+    format: text
+    url: https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/PayPal/PayPal.list
+    interval: 86400
+
+  # 加密货币（Crypto）
+  crypto:
+    type: http
+    behavior: classical
+    format: text
+    url: https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/Crypto/Crypto.list
+    interval: 86400
+
+  # Blizzard
+  blizzard:
+    type: http
+    behavior: classical
+    format: text
+    url: https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/Blizzard/Blizzard.list
+    interval: 86400
+
+  # Discord
+  discord:
+    type: http
+    behavior: classical
+    format: text
+    url: https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/Discord/Discord.list
+    interval: 86400
+
+  # EA
+  ea:
+    type: http
+    behavior: classical
+    format: text
+    url: https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/EA/EA.list
+    interval: 86400
+
+  # Epic
+  epic:
+    type: http
+    behavior: classical
+    format: text
+    url: https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/Epic/Epic.list
+    interval: 86400
+
+  # Steam
+  steam:
+    type: http
+    behavior: classical
+    format: text
+    url: https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/Steam/Steam.list
+    interval: 86400
+
+  # Xbox
+  xbox:
+    type: http
+    behavior: classical
+    format: text
+    url: https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/Xbox/Xbox.list
+    interval: 86400
+
+  # Duolingo
+  duolingo:
+    type: http
+    behavior: classical
+    format: text
+    url: https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/Duolingo/Duolingo.list
+    interval: 86400
+
+  # Reddit
+  reddit:
+    type: http
+    behavior: classical
+    format: text
+    url: https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/Reddit/Reddit.list
+    interval: 86400
+
+  # Twitter
+  twitter:
+    type: http
+    behavior: classical
+    format: text
+    url: https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/Twitter/Twitter.list
+    interval: 86400
+
+  # 公共云与 CDN
+  cloudPlatforms:
+    type: inline
+    behavior: classical
+    payload:
+      - DOMAIN-SUFFIX,amazonaws.com
+      - DOMAIN-SUFFIX,cloudfront.net
+      - DOMAIN-SUFFIX,bootstrapcdn.com
+
+  # 流媒体（GlobalMedia）
+  streaming:
+    type: http
+    behavior: classical
+    format: text
+    url: https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/GlobalMedia/GlobalMedia_All_No_Resolve.list
+    interval: 86400
+
+  # 国内站点（China）
+  china:
+    type: http
+    behavior: classical
+    format: text
+    url: https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/China/China_All_No_Resolve.list
+    interval: 86400
+
+  # 微信（WeChat）
+  wechat:
+    type: http
+    behavior: classical
+    format: text
+    url: https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/WeChat/WeChat.list
+    interval: 86400
+
+  # Google
+  google:
+    type: http
+    behavior: classical
+    format: text
+    url: https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/Google/Google.list
+    interval: 86400
+
+  # 全球代理（Proxy）
+  proxy:
+    type: http
+    behavior: classical
+    format: text
+    url: https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/Proxy/Proxy_All_No_Resolve.list
+    interval: 86400
+
+rules:
+  # 内网与本机
+  # 本机和局域网直连。可在本地规则中添加自己的订阅服务域名。
+  - RULE-SET,direct,DIRECT
+  - RULE-SET,lan,DIRECT,no-resolve
+
+  # QUIC 与屏蔽
+  # 国内 QUIC 交给 CN 组，其余 QUIC 拒绝，并屏蔽 PCDN。
+  - RULE-SET,chinaQuic,🇨🇳 CN
+  - RULE-SET,block,REJECT
+
+  # 个人规则：在这里添加自己的域名例外
+  # 自维护服务
+  # 本仓库核实过归属的服务域名，先于任何上游列表。上游服务与流媒体列表按品牌整段收录的国区站
+  # 点和国内 CDN，也在这一层末尾先交回 CN；国际版仍在使用的 .cn 入口（Duolingo、PayPal、
+  # Google、测速节点）排在它之前，与各自上游列表的出口一致。
+  - RULE-SET,proxyOverrides,Proxy
+  - RULE-SET,ipinfo,📍 IPinfo
+  - RULE-SET,ai,🤖️ AI
+  - RULE-SET,stripe,💳 Stripe
+  - RULE-SET,cryptoExtra,📈 Crypto
+  - RULE-SET,usServices,🇺🇸 US
+  - RULE-SET,hkServices,🇭🇰 HK
+  - RULE-SET,deServices,🇩🇪 DE
+  - RULE-SET,apns,Proxy
+  - RULE-SET,playstationDownloads,DIRECT
+  - RULE-SET,playstation,🎮 Gaming
+  - RULE-SET,duolingoChina,Proxy
+  - RULE-SET,paypalKeyword,💳 PayPal
+  - RULE-SET,googleChina,🔍 Google
+  - RULE-SET,speedtestKeyword,🚀 Speedtest
+  - RULE-SET,chinaOverrides,🇨🇳 CN
+
+  # 多站共用平台
+  # 上游服务列表（AI Suite、OpenAI、Gemini、Xbox）与流媒体聚合列表会顺带收录的共用平台，这里
+  # 先定归属。人机验证跟随 AI，与 AI 列表的做法一致；银行登录页的设备指纹跟随 US，与美卡出口
+  # 一致，也不会落到 GEOIP 被国内 DNS 解析；Google 公共资源归 Google；账号、统计、客服等通用
+  # 服务归 Proxy。
+  - RULE-SET,verification,🤖️ AI
+  - RULE-SET,riskProfiling,🇺🇸 US
+  - RULE-SET,googleShared,🔍 Google
+  - RULE-SET,sharedServices,Proxy
+
+  # 上游服务列表
+  # 单一服务或品类的上游列表。游戏下载 CDN 直连并排在各平台之前。
+  - RULE-SET,steamCn,DIRECT,no-resolve
+  - RULE-SET,gameCdn,DIRECT,no-resolve
+  - RULE-SET,speedtest,🚀 Speedtest,no-resolve
+  - RULE-SET,aiSuite,🤖️ AI,no-resolve
+  - RULE-SET,gemini,🤖️ AI,no-resolve
+  - RULE-SET,openai,🤖️ AI,no-resolve
+  - RULE-SET,paypal,💳 PayPal,no-resolve
+  - RULE-SET,crypto,📈 Crypto,no-resolve
+  - RULE-SET,blizzard,🎮 Gaming,no-resolve
+  - RULE-SET,discord,🎮 Gaming,no-resolve
+  - RULE-SET,ea,🎮 Gaming,no-resolve
+  - RULE-SET,epic,🎮 Gaming,no-resolve
+  - RULE-SET,steam,🎮 Gaming,no-resolve
+  - RULE-SET,xbox,🎮 Gaming,no-resolve
+  - RULE-SET,duolingo,Proxy,no-resolve
+  - RULE-SET,reddit,🇺🇸 US,no-resolve
+  - RULE-SET,twitter,🇺🇸 US,no-resolve
+
+  # 公共云与 CDN
+  # 流媒体聚合列表整段收录了公共云后缀，在聚合列表前交回 Proxy；服务列表点名的具体主机名已在
+  # 上一层匹配，不受影响。
+  - RULE-SET,cloudPlatforms,Proxy
+
+  # 上游聚合列表
+  # 流媒体、国内、Google、全球代理聚合列表，IP 规则在解析时统一补齐 no-resolve。国内流量（含
+  # QUIC 与最后的 GEOIP,CN）都走 CN 组：默认 DIRECT，出国时可选回国节点。
+  - RULE-SET,streaming,🎬 Streaming,no-resolve
+  - RULE-SET,china,🇨🇳 CN,no-resolve
+  - RULE-SET,wechat,🇨🇳 CN,no-resolve
+  - RULE-SET,google,🔍 Google,no-resolve
+  - RULE-SET,proxy,Proxy,no-resolve
+
+  # 兜底
+  - GEOIP,CN,🇨🇳 CN
+  - MATCH,Proxy

@@ -1,0 +1,504 @@
+// Package store keeps profiles, their published versions, device links and
+// upstream snapshots in one SQLite database. A profile is a Mihomo config: the
+// draft is the working copy, versions are immutable published snapshots.
+package store
+
+import (
+	"crypto/rand"
+	"database/sql"
+	"errors"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	_ "modernc.org/sqlite"
+)
+
+var (
+	ErrNotFound = errors.New("找不到这个项目")
+	ErrConflict = errors.New("草稿已在别处修改，请刷新后再试")
+	ErrStorage  = errors.New("无法读写数据库，请检查数据目录")
+)
+
+// Keep at most this many published versions per profile. The version that
+// devices currently receive is never pruned.
+const keepVersions = 50
+
+const schema = `
+CREATE TABLE IF NOT EXISTS profiles(
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  position INTEGER NOT NULL DEFAULT 0,
+  draft TEXT NOT NULL,
+  draft_rev INTEGER NOT NULL DEFAULT 1,
+  published INTEGER,
+  created INTEGER NOT NULL,
+  updated INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS versions(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  profile TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  number INTEGER NOT NULL,
+  note TEXT NOT NULL DEFAULT '',
+  body TEXT NOT NULL,
+  created INTEGER NOT NULL,
+  UNIQUE(profile, number)
+);
+CREATE TABLE IF NOT EXISTS links(
+  id TEXT PRIMARY KEY,
+  profile TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  token TEXT UNIQUE NOT NULL,
+  label TEXT NOT NULL,
+  mode TEXT NOT NULL,
+  created INTEGER NOT NULL,
+  last_used INTEGER NOT NULL DEFAULT 0,
+  last_agent TEXT NOT NULL DEFAULT '',
+  uses INTEGER NOT NULL DEFAULT 0
+);
+-- body stays the last column: SQLite then reads the metadata of a row
+-- without walking the overflow pages of a large download.
+CREATE TABLE IF NOT EXISTS upstream(
+  key TEXT PRIMARY KEY,
+  url TEXT NOT NULL,
+  info TEXT NOT NULL DEFAULT '',
+  fetched INTEGER NOT NULL DEFAULT 0,
+  attempted INTEGER NOT NULL DEFAULT 0,
+  error TEXT NOT NULL DEFAULT '',
+  body BLOB
+);
+`
+
+type Store struct{ db *sql.DB }
+
+// Open creates the data directory and database when create is set. Commands
+// that only operate on an existing installation pass false, so a mistyped
+// path fails instead of silently creating an empty instance.
+func Open(dir string, create bool) (*Store, error) {
+	path, err := filepath.Abs(filepath.Join(dir, "mio.db"))
+	if err != nil {
+		return nil, err
+	}
+	if create {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return nil, err
+		}
+	} else if _, err := os.Stat(path); err != nil {
+		return nil, errors.New("未找到 Mio 数据库，请检查 -data 参数")
+	}
+	// SQLite expects file:///C:/... on Windows.
+	uriPath := filepath.ToSlash(path)
+	if !strings.HasPrefix(uriPath, "/") {
+		uriPath = "/" + uriPath
+	}
+	q := url.Values{}
+	q.Add("_pragma", "busy_timeout(5000)")
+	q.Add("_pragma", "journal_mode(WAL)")
+	q.Add("_pragma", "foreign_keys(1)")
+	q.Set("_txlock", "immediate")
+	u := url.URL{Scheme: "file", Path: uriPath, RawQuery: q.Encode()}
+	db, err := sql.Open("sqlite", u.String())
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxOpenConns(1)
+	if _, err := db.Exec(schema); err != nil {
+		db.Close()
+		return nil, err
+	}
+	if create {
+		os.Chmod(path, 0o600)
+	}
+	return &Store{db: db}, nil
+}
+
+func (s *Store) DB() *sql.DB  { return s.db }
+func (s *Store) Close() error { return s.db.Close() }
+
+func now() int64 { return time.Now().Unix() }
+
+// newID returns a short identifier for URLs. Tokens use rand.Text instead.
+func newID() string { return strings.ToLower(rand.Text()[:10]) }
+
+type VersionInfo struct {
+	ID      int64  `json:"id"`
+	Number  int    `json:"number"`
+	Note    string `json:"note"`
+	Created int64  `json:"created"`
+	Size    int    `json:"size"`
+}
+
+type Version struct {
+	VersionInfo
+	Profile string `json:"profile"`
+	Body    string `json:"body"`
+}
+
+type ProfileInfo struct {
+	ID        string       `json:"id"`
+	Name      string       `json:"name"`
+	DraftRev  int64        `json:"draftRev"`
+	Dirty     bool         `json:"dirty"`
+	Published *VersionInfo `json:"published"`
+	Links     int          `json:"links"`
+	Created   int64        `json:"created"`
+	Updated   int64        `json:"updated"`
+}
+
+type Profile struct {
+	ProfileInfo
+	Draft         string `json:"draft"`
+	PublishedBody string `json:"publishedBody"`
+}
+
+const profileColumns = `p.id, p.name, p.draft_rev, p.created, p.updated,
+  v.id, v.number, v.note, v.created, length(v.body), coalesce(v.body = p.draft, 0),
+  (SELECT count(*) FROM links l WHERE l.profile = p.id)`
+
+type scanner interface{ Scan(...any) error }
+
+func scanProfile(row scanner, extra ...any) (*Profile, error) {
+	var p Profile
+	var vid, vnum, vcreated, vsize sql.NullInt64
+	var vnote sql.NullString
+	var same bool
+	dest := []any{&p.ID, &p.Name, &p.DraftRev, &p.Created, &p.Updated,
+		&vid, &vnum, &vnote, &vcreated, &vsize, &same, &p.Links}
+	if err := row.Scan(append(dest, extra...)...); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, ErrStorage
+	}
+	if vid.Valid {
+		p.Published = &VersionInfo{ID: vid.Int64, Number: int(vnum.Int64), Note: vnote.String, Created: vcreated.Int64, Size: int(vsize.Int64)}
+	}
+	p.Dirty = p.Published == nil || !same
+	return &p, nil
+}
+
+func (s *Store) Profiles() ([]ProfileInfo, error) {
+	rows, err := s.db.Query(`SELECT ` + profileColumns + ` FROM profiles p LEFT JOIN versions v ON v.id = p.published ORDER BY p.position, p.created`)
+	if err != nil {
+		return nil, ErrStorage
+	}
+	defer rows.Close()
+	list := []ProfileInfo{}
+	for rows.Next() {
+		p, err := scanProfile(rows)
+		if err != nil {
+			return nil, err
+		}
+		list = append(list, p.ProfileInfo)
+	}
+	if rows.Err() != nil {
+		return nil, ErrStorage
+	}
+	return list, nil
+}
+
+func (s *Store) Profile(id string) (*Profile, error) {
+	var body sql.NullString
+	var draft string
+	row := s.db.QueryRow(`SELECT `+profileColumns+`, p.draft, v.body FROM profiles p LEFT JOIN versions v ON v.id = p.published WHERE p.id = ?`, id)
+	p, err := scanProfile(row, &draft, &body)
+	if err != nil {
+		return nil, err
+	}
+	p.Draft = draft
+	p.PublishedBody = body.String
+	return p, nil
+}
+
+func (s *Store) CreateProfile(name, draft string) (*Profile, error) {
+	id := newID()
+	t := now()
+	_, err := s.db.Exec(`INSERT INTO profiles(id, name, position, draft, draft_rev, created, updated)
+		VALUES(?, ?, (SELECT coalesce(max(position), 0) + 1 FROM profiles), ?, 1, ?, ?)`, id, name, draft, t, t)
+	if err != nil {
+		return nil, ErrStorage
+	}
+	return s.Profile(id)
+}
+
+func (s *Store) RenameProfile(id, name string) error {
+	return s.exec1(`UPDATE profiles SET name = ?, updated = ? WHERE id = ?`, name, now(), id)
+}
+
+// ReorderProfiles assigns positions in the given order. Unknown IDs are ignored.
+func (s *Store) ReorderProfiles(ids []string) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return ErrStorage
+	}
+	defer tx.Rollback()
+	for i, id := range ids {
+		if _, err := tx.Exec(`UPDATE profiles SET position = ? WHERE id = ?`, i+1, id); err != nil {
+			return ErrStorage
+		}
+	}
+	if tx.Commit() != nil {
+		return ErrStorage
+	}
+	return nil
+}
+
+func (s *Store) DeleteProfile(id string) error {
+	return s.exec1(`DELETE FROM profiles WHERE id = ?`, id)
+}
+
+// SaveDraft replaces the working copy only if nobody saved since base.
+func (s *Store) SaveDraft(id, draft string, base int64) (int64, error) {
+	res, err := s.db.Exec(`UPDATE profiles SET draft = ?, draft_rev = draft_rev + 1, updated = ? WHERE id = ? AND draft_rev = ?`, draft, now(), id, base)
+	if err != nil {
+		return 0, ErrStorage
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		if _, err := s.Profile(id); err != nil {
+			return 0, err
+		}
+		return 0, ErrConflict
+	}
+	return base + 1, nil
+}
+
+// Publish snapshots the draft at revision rev. The caller validates the body
+// first; this only guarantees that the reviewed draft is what gets published.
+func (s *Store) Publish(id string, rev int64, note string) (*VersionInfo, error) {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return nil, ErrStorage
+	}
+	defer tx.Rollback()
+	var draft string
+	var current int64
+	if err := tx.QueryRow(`SELECT draft, draft_rev FROM profiles WHERE id = ?`, id).Scan(&draft, &current); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, ErrStorage
+	}
+	if current != rev {
+		return nil, ErrConflict
+	}
+	t := now()
+	var number int
+	if tx.QueryRow(`SELECT coalesce(max(number), 0) + 1 FROM versions WHERE profile = ?`, id).Scan(&number) != nil {
+		return nil, ErrStorage
+	}
+	res, err := tx.Exec(`INSERT INTO versions(profile, number, note, body, created) VALUES(?, ?, ?, ?, ?)`, id, number, note, draft, t)
+	if err != nil {
+		return nil, ErrStorage
+	}
+	vid, _ := res.LastInsertId()
+	if _, err := tx.Exec(`UPDATE profiles SET published = ?, updated = ? WHERE id = ?`, vid, t, id); err != nil {
+		return nil, ErrStorage
+	}
+	if _, err := tx.Exec(`DELETE FROM versions WHERE profile = ? AND id <> ? AND id NOT IN
+		(SELECT id FROM versions WHERE profile = ? ORDER BY number DESC LIMIT ?)`, id, vid, id, keepVersions); err != nil {
+		return nil, ErrStorage
+	}
+	if tx.Commit() != nil {
+		return nil, ErrStorage
+	}
+	return &VersionInfo{ID: vid, Number: number, Note: note, Created: t, Size: len(draft)}, nil
+}
+
+func (s *Store) Versions(profile string) ([]VersionInfo, error) {
+	rows, err := s.db.Query(`SELECT id, number, note, created, length(body) FROM versions WHERE profile = ? ORDER BY number DESC`, profile)
+	if err != nil {
+		return nil, ErrStorage
+	}
+	defer rows.Close()
+	list := []VersionInfo{}
+	for rows.Next() {
+		var v VersionInfo
+		if rows.Scan(&v.ID, &v.Number, &v.Note, &v.Created, &v.Size) != nil {
+			return nil, ErrStorage
+		}
+		list = append(list, v)
+	}
+	return list, rows.Err()
+}
+
+func (s *Store) Version(id int64) (*Version, error) {
+	var v Version
+	err := s.db.QueryRow(`SELECT id, profile, number, note, created, length(body), body FROM versions WHERE id = ?`, id).
+		Scan(&v.ID, &v.Profile, &v.Number, &v.Note, &v.Created, &v.Size, &v.Body)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, ErrStorage
+	}
+	return &v, nil
+}
+
+// Link modes decide how upstream providers appear in the served config.
+const (
+	ModeMirror = "mirror" // providers are fetched through Mio
+	ModeInline = "inline" // provider content is embedded as type: inline
+	ModeDirect = "direct" // the published config as written
+)
+
+func ValidMode(mode string) bool {
+	return mode == ModeMirror || mode == ModeInline || mode == ModeDirect
+}
+
+type Link struct {
+	ID        string `json:"id"`
+	Profile   string `json:"profile"`
+	Token     string `json:"token"`
+	Label     string `json:"label"`
+	Mode      string `json:"mode"`
+	Created   int64  `json:"created"`
+	LastUsed  int64  `json:"lastUsed"`
+	LastAgent string `json:"lastAgent"`
+	Uses      int64  `json:"uses"`
+}
+
+const linkColumns = `id, profile, token, label, mode, created, last_used, last_agent, uses`
+
+func scanLink(row scanner) (*Link, error) {
+	var l Link
+	err := row.Scan(&l.ID, &l.Profile, &l.Token, &l.Label, &l.Mode, &l.Created, &l.LastUsed, &l.LastAgent, &l.Uses)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, ErrStorage
+	}
+	return &l, nil
+}
+
+func (s *Store) Links(profile string) ([]Link, error) {
+	rows, err := s.db.Query(`SELECT `+linkColumns+` FROM links WHERE profile = ? ORDER BY created`, profile)
+	if err != nil {
+		return nil, ErrStorage
+	}
+	defer rows.Close()
+	list := []Link{}
+	for rows.Next() {
+		l, err := scanLink(rows)
+		if err != nil {
+			return nil, err
+		}
+		list = append(list, *l)
+	}
+	return list, rows.Err()
+}
+
+func (s *Store) Link(id string) (*Link, error) {
+	return scanLink(s.db.QueryRow(`SELECT `+linkColumns+` FROM links WHERE id = ?`, id))
+}
+
+func (s *Store) LinkByToken(token string) (*Link, error) {
+	return scanLink(s.db.QueryRow(`SELECT `+linkColumns+` FROM links WHERE token = ?`, token))
+}
+
+func (s *Store) CreateLink(profile, label, mode string) (*Link, error) {
+	id := newID()
+	_, err := s.db.Exec(`INSERT INTO links(id, profile, token, label, mode, created) VALUES(?, ?, ?, ?, ?, ?)`,
+		id, profile, rand.Text(), label, mode, now())
+	if err != nil {
+		if _, perr := s.Profile(profile); perr != nil {
+			return nil, perr
+		}
+		return nil, ErrStorage
+	}
+	return s.Link(id)
+}
+
+func (s *Store) UpdateLink(id, label, mode string) error {
+	return s.exec1(`UPDATE links SET label = ?, mode = ? WHERE id = ?`, label, mode, id)
+}
+
+// RotateLink invalidates the old URL immediately.
+func (s *Store) RotateLink(id string) error {
+	return s.exec1(`UPDATE links SET token = ?, uses = 0, last_used = 0, last_agent = '' WHERE id = ?`, rand.Text(), id)
+}
+
+func (s *Store) DeleteLink(id string) error {
+	return s.exec1(`DELETE FROM links WHERE id = ?`, id)
+}
+
+func (s *Store) TouchLink(id, agent string) {
+	if len(agent) > 200 {
+		agent = agent[:200]
+	}
+	s.db.Exec(`UPDATE links SET last_used = ?, last_agent = ?, uses = uses + 1 WHERE id = ?`, now(), agent, id)
+}
+
+// Snapshot is the last known state of one upstream URL. Body is the last
+// successful download, kept when a later attempt fails.
+type Snapshot struct {
+	Key       string
+	URL       string
+	Info      string
+	Fetched   int64
+	Attempted int64
+	Error     string
+	Size      int
+	Body      []byte
+}
+
+const snapshotColumns = `key, url, info, fetched, attempted, error, coalesce(length(body), 0)`
+
+func (s *Store) snapshot(key string, withBody bool) (*Snapshot, error) {
+	var sn Snapshot
+	dest := []any{&sn.Key, &sn.URL, &sn.Info, &sn.Fetched, &sn.Attempted, &sn.Error, &sn.Size}
+	query := `SELECT ` + snapshotColumns
+	if withBody {
+		query += `, body`
+		dest = append(dest, &sn.Body)
+	}
+	err := s.db.QueryRow(query+` FROM upstream WHERE key = ?`, key).Scan(dest...)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, ErrStorage
+	}
+	return &sn, nil
+}
+
+// SnapshotInfo returns a snapshot without its body.
+func (s *Store) SnapshotInfo(key string) (*Snapshot, error) { return s.snapshot(key, false) }
+
+// Snapshot returns a snapshot with its body.
+func (s *Store) Snapshot(key string) (*Snapshot, error) { return s.snapshot(key, true) }
+
+// PutSnapshot records a successful download.
+func (s *Store) PutSnapshot(sn *Snapshot) error {
+	_, err := s.db.Exec(`INSERT INTO upstream(key, url, info, fetched, attempted, error, body) VALUES(?, ?, ?, ?, ?, '', ?)
+		ON CONFLICT(key) DO UPDATE SET url = excluded.url, info = excluded.info, fetched = excluded.fetched,
+		attempted = excluded.attempted, error = '', body = excluded.body`,
+		sn.Key, sn.URL, sn.Info, sn.Fetched, sn.Attempted, sn.Body)
+	if err != nil {
+		return ErrStorage
+	}
+	return nil
+}
+
+// FailSnapshot records a failed download and keeps the last good body.
+func (s *Store) FailSnapshot(key, url string, attempted int64, msg string) error {
+	_, err := s.db.Exec(`INSERT INTO upstream(key, url, attempted, error) VALUES(?, ?, ?, ?)
+		ON CONFLICT(key) DO UPDATE SET url = excluded.url, attempted = excluded.attempted, error = excluded.error`,
+		key, url, attempted, msg)
+	if err != nil {
+		return ErrStorage
+	}
+	return nil
+}
+
+func (s *Store) exec1(query string, args ...any) error {
+	res, err := s.db.Exec(query, args...)
+	if err != nil {
+		return ErrStorage
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}

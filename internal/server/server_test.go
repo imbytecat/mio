@@ -1,0 +1,395 @@
+package server
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/cookiejar"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"testing/fstest"
+	"time"
+
+	"github.com/imbytecat/mio/internal/auth"
+	"github.com/imbytecat/mio/internal/store"
+	"github.com/imbytecat/mio/internal/upstream"
+)
+
+const upstreamProxies = `proxies:
+  - {name: HK 01, type: ss, server: 1.1.1.1, port: 8388, cipher: aes-128-gcm, password: x}
+  - {name: US 01, type: ss, server: 2.2.2.2, port: 8388, cipher: aes-128-gcm, password: x}
+`
+
+type fixture struct {
+	t        *testing.T
+	srv      *httptest.Server
+	client   *http.Client
+	code     string
+	upstream *httptest.Server
+	hits     atomic.Int32
+}
+
+func newFixture(t *testing.T) *fixture {
+	f := &fixture{t: t}
+	f.upstream = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		f.hits.Add(1)
+		switch r.URL.Path {
+		case "/sub":
+			if r.Header.Get("Authorization") != "Bearer secret" {
+				http.Error(w, "no", http.StatusForbidden)
+				return
+			}
+			w.Header().Set("Subscription-Userinfo", "upload=1; download=2; total=1073741824; expire=4102444800")
+			io.WriteString(w, upstreamProxies)
+		case "/ads.txt":
+			io.WriteString(w, "+.ads.example\ntracker.example\n")
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(f.upstream.Close)
+
+	st, err := store.Open(t.TempDir(), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	a, err := auth.New(st.DB())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(a.Close)
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	fetcher := upstream.New(ctx, st, &http.Client{Timeout: 5 * time.Second})
+	web := fstest.MapFS{"index.html": {Data: []byte("<!doctype html><title>Mio</title>")}}
+	f.srv = httptest.NewServer(New(st, a, fetcher, web).Handler())
+	t.Cleanup(f.srv.Close)
+	jar, _ := cookiejar.New(nil)
+	f.client = &http.Client{Jar: jar}
+	if f.code, err = a.SetupCode(); err != nil {
+		t.Fatal(err)
+	}
+	return f
+}
+
+// call sends JSON and decodes the JSON reply into out when given.
+func (f *fixture) call(method, path string, body any, out any) int {
+	f.t.Helper()
+	var reader io.Reader
+	if body != nil {
+		data, _ := json.Marshal(body)
+		reader = bytes.NewReader(data)
+	}
+	req, _ := http.NewRequest(method, f.srv.URL+path, reader)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := f.client.Do(req)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	data, _ := io.ReadAll(resp.Body)
+	if out != nil {
+		if err := json.Unmarshal(data, out); err != nil {
+			f.t.Fatalf("%s %s: %d %s", method, path, resp.StatusCode, data)
+		}
+	}
+	return resp.StatusCode
+}
+
+func (f *fixture) get(path string) (*http.Response, string) {
+	f.t.Helper()
+	resp, err := http.Get(f.srv.URL + path)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	data, _ := io.ReadAll(resp.Body)
+	return resp, string(data)
+}
+
+func (f *fixture) login() {
+	f.t.Helper()
+	if status := f.call("POST", "/api/setup", map[string]string{"code": f.code, "password": "correct horse"}, nil); status != 200 {
+		f.t.Fatalf("setup: %d", status)
+	}
+}
+
+func (f *fixture) profileYAML() string {
+	return fmt.Sprintf(`mixed-port: 7890
+proxy-providers:
+  airport:
+    type: http
+    url: "%[1]s/sub"
+    header:
+      Authorization: [Bearer secret]
+    interval: 3600
+proxy-groups:
+  - {name: Proxy, type: select, include-all: true}
+  - {name: HK, type: url-test, use: [airport], filter: HK}
+rule-providers:
+  ads:
+    type: http
+    behavior: domain
+    format: text
+    url: "%[1]s/ads.txt"
+rules:
+  - RULE-SET,ads,REJECT
+  - DOMAIN-SUFFIX,google.com,HK
+  - MATCH,Proxy
+`, f.upstream.URL)
+}
+
+type inspection struct {
+	Error       string `json:"error"`
+	Diagnostics []struct {
+		Level, Message string
+	} `json:"diagnostics"`
+	Providers map[string]struct {
+		Status string
+		Count  int
+		Usage  *struct{ Total int64 }
+	} `json:"providers"`
+	RuleSets map[string]struct {
+		Status string
+		Count  int
+	} `json:"ruleSets"`
+	Groups map[string]struct {
+		Members []string
+		Pending []string
+	} `json:"groups"`
+}
+
+func TestSetupAndSessions(t *testing.T) {
+	f := newFixture(t)
+	var status struct{ SetupRequired, Authenticated bool }
+	f.call("GET", "/api/session", nil, &status)
+	if !status.SetupRequired || status.Authenticated {
+		t.Fatalf("fresh install: %+v", status)
+	}
+	if code := f.call("GET", "/api/profiles", nil, nil); code != http.StatusUnauthorized {
+		t.Errorf("profiles without login: %d", code)
+	}
+	if code := f.call("POST", "/api/setup", map[string]string{"code": "wrong", "password": "correct horse"}, nil); code != http.StatusUnauthorized {
+		t.Errorf("wrong setup code: %d", code)
+	}
+	if code := f.call("POST", "/api/setup", map[string]string{"code": f.code, "password": "short"}, nil); code != http.StatusBadRequest {
+		t.Errorf("short password: %d", code)
+	}
+	f.login()
+	if code := f.call("POST", "/api/setup", map[string]string{"code": f.code, "password": "another one"}, nil); code != http.StatusConflict {
+		t.Errorf("second setup: %d", code)
+	}
+	f.call("GET", "/api/session", nil, &status)
+	if !status.Authenticated {
+		t.Fatal("not signed in after setup")
+	}
+	if code := f.call("POST", "/api/password", map[string]string{"current": "wrong password", "next": "new password!"}, nil); code != http.StatusBadRequest {
+		// Not 401: the panel would read that as an expired session.
+		t.Errorf("password change with wrong current: %d", code)
+	}
+	if code := f.call("POST", "/api/password", map[string]string{"current": "correct horse", "next": "new password!"}, nil); code != 200 {
+		t.Errorf("password change: %d", code)
+	}
+	f.call("GET", "/api/session", nil, &status)
+	if !status.Authenticated {
+		t.Error("password change signed out the current browser")
+	}
+	f.call("DELETE", "/api/session", nil, nil)
+	if code := f.call("GET", "/api/profiles", nil, nil); code != http.StatusUnauthorized {
+		t.Errorf("after logout: %d", code)
+	}
+	if code := f.call("POST", "/api/session", map[string]string{"password": "new password!"}, nil); code != 200 {
+		t.Errorf("login: %d", code)
+	}
+	// A browser on another site cannot drive the API.
+	req, _ := http.NewRequest("POST", f.srv.URL+"/api/profiles", strings.NewReader(`{"name":"x","template":"blank"}`))
+	req.Header.Set("Origin", "https://evil.example")
+	req.Header.Set("Sec-Fetch-Site", "cross-site")
+	resp, err := f.client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusForbidden {
+		t.Errorf("cross-site request: %d", resp.StatusCode)
+	}
+}
+
+func TestProfileLifecycle(t *testing.T) {
+	f := newFixture(t)
+	f.login()
+
+	var p struct {
+		ID       string
+		DraftRev int64
+		Draft    string
+	}
+	if code := f.call("POST", "/api/profiles", map[string]string{"name": "家里", "template": "minimal"}, &p); code != 200 || p.DraftRev != 1 {
+		t.Fatalf("create: %d %+v", code, p)
+	}
+	if code := f.call("POST", "/api/profiles", map[string]string{"name": "坏的", "yaml": "rules: [\n"}, nil); code != http.StatusBadRequest {
+		t.Errorf("invalid YAML import: %d", code)
+	}
+
+	// Saving the draft returns an inspection; downloads start in the background.
+	var saved struct {
+		Rev        int64
+		Inspection inspection
+	}
+	text := f.profileYAML()
+	if code := f.call("PUT", "/api/profiles/"+p.ID+"/draft", map[string]any{"text": text, "rev": 1}, &saved); code != 200 || saved.Rev != 2 {
+		t.Fatalf("save: %d %+v", code, saved)
+	}
+	var ins inspection
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		f.call("POST", "/api/inspect", map[string]string{"text": text}, &ins)
+		if ins.Providers["airport"].Status == "ok" && ins.RuleSets["ads"].Status == "ok" || time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if a := ins.Providers["airport"]; a.Status != "ok" || a.Count != 2 || a.Usage == nil || a.Usage.Total != 1<<30 {
+		t.Errorf("provider state: %+v", a)
+	}
+	if ins.RuleSets["ads"].Count != 2 {
+		t.Errorf("rule set state: %+v", ins.RuleSets["ads"])
+	}
+	if hk := ins.Groups["HK"].Members; len(hk) != 1 || hk[0] != "HK 01" {
+		t.Errorf("HK members: %v", hk)
+	}
+
+	// A stale editor gets the current draft back.
+	var conflict struct {
+		Rev  int64
+		Text string
+	}
+	if code := f.call("PUT", "/api/profiles/"+p.ID+"/draft", map[string]any{"text": "x: 1", "rev": 1}, &conflict); code != http.StatusConflict || conflict.Rev != 2 || conflict.Text != text {
+		t.Errorf("conflict: %d %+v", code, conflict.Rev)
+	}
+
+	// Errors block publishing.
+	broken := text + "  - DOMAIN,x.com,Nowhere\n"
+	f.call("PUT", "/api/profiles/"+p.ID+"/draft", map[string]any{"text": broken, "rev": 2}, nil)
+	var refused struct {
+		Error       string
+		Diagnostics []struct{ Level, Message string }
+	}
+	if code := f.call("POST", "/api/profiles/"+p.ID+"/publish", map[string]any{"rev": 3}, &refused); code != http.StatusUnprocessableEntity || len(refused.Diagnostics) == 0 {
+		t.Errorf("publish with errors: %d %+v", code, refused)
+	}
+	f.call("PUT", "/api/profiles/"+p.ID+"/draft", map[string]any{"text": text, "rev": 3}, nil)
+	var version struct{ Number int }
+	if code := f.call("POST", "/api/profiles/"+p.ID+"/publish", map[string]any{"rev": 4, "note": "初版"}, &version); code != 200 || version.Number != 1 {
+		t.Fatalf("publish: %d %+v", code, version)
+	}
+
+	var link store.Link
+	if code := f.call("POST", "/api/profiles/"+p.ID+"/links", map[string]string{"label": "手机", "mode": "mirror"}, &link); code != 200 {
+		t.Fatalf("link: %d", code)
+	}
+
+	// Mirror: providers point back at Mio, upstream credentials stay here.
+	resp, body := f.get("/sub/" + link.Token)
+	if resp.StatusCode != 200 || !strings.Contains(body, f.srv.URL+"/sub/"+link.Token+"/proxy/airport") || strings.Contains(body, "secret") {
+		t.Fatalf("mirror config: %d\n%s", resp.StatusCode, body)
+	}
+	if !strings.Contains(resp.Header.Get("Subscription-Userinfo"), "total=1073741824") {
+		t.Errorf("usage header: %q", resp.Header.Get("Subscription-Userinfo"))
+	}
+	resp, body = f.get("/sub/" + link.Token + "/proxy/airport")
+	if resp.StatusCode != 200 || body != upstreamProxies {
+		t.Errorf("mirrored provider: %d %q", resp.StatusCode, body)
+	}
+	if resp, _ := f.get("/sub/" + link.Token + "/rule/ads"); resp.StatusCode != 200 {
+		t.Errorf("mirrored rule set: %d", resp.StatusCode)
+	}
+	if resp, _ := f.get("/sub/" + link.Token + "/proxy/nope"); resp.StatusCode != 404 {
+		t.Errorf("unknown provider: %d", resp.StatusCode)
+	}
+
+	// Inline: the cached content is embedded.
+	f.call("PATCH", "/api/links/"+link.ID, map[string]string{"label": "手机", "mode": "inline"}, nil)
+	_, body = f.get("/sub/" + link.Token)
+	if !strings.Contains(body, "type: inline") || !strings.Contains(body, "HK 01") || !strings.Contains(body, "+.ads.example") {
+		t.Errorf("inline config:\n%s", body)
+	}
+
+	// Drafts never reach devices until published.
+	f.call("PUT", "/api/profiles/"+p.ID+"/draft", map[string]any{"text": text + "# 草稿\n", "rev": 4}, nil)
+	if _, body = f.get("/sub/" + link.Token); strings.Contains(body, "# 草稿") {
+		t.Error("draft leaked to devices")
+	}
+
+	var rotated store.Link
+	f.call("POST", "/api/links/"+link.ID+"/rotate", nil, &rotated)
+	if resp, _ := f.get("/sub/" + link.Token); resp.StatusCode != 404 {
+		t.Errorf("old token after rotation: %d", resp.StatusCode)
+	}
+	if resp, _ := f.get("/sub/" + rotated.Token); resp.StatusCode != 200 {
+		t.Errorf("new token: %d", resp.StatusCode)
+	}
+
+	var unpublished struct{ ID string }
+	f.call("POST", "/api/profiles", map[string]string{"name": "空", "template": "blank"}, &unpublished)
+	var link2 store.Link
+	f.call("POST", "/api/profiles/"+unpublished.ID+"/links", map[string]string{"label": "x", "mode": "direct"}, &link2)
+	if resp, _ := f.get("/sub/" + link2.Token); resp.StatusCode != http.StatusServiceUnavailable {
+		t.Errorf("unpublished profile: %d", resp.StatusCode)
+	}
+}
+
+func TestTools(t *testing.T) {
+	f := newFixture(t)
+	f.login()
+	var res struct {
+		Match *struct {
+			Index  int
+			Target string
+		}
+		Unknown []struct{ Index int }
+	}
+	text := "proxy-groups:\n  - {name: P, type: select, proxies: [DIRECT]}\nrules:\n  - DOMAIN-SUFFIX,google.com,P\n  - MATCH,DIRECT\n"
+	if code := f.call("POST", "/api/resolve", map[string]string{"text": text, "target": "https://www.google.com"}, &res); code != 200 || res.Match == nil || res.Match.Target != "P" {
+		t.Errorf("resolve: %d %+v", code, res.Match)
+	}
+	var converted struct {
+		Proxies []struct{ YAML, Name, Type string }
+		Skipped int
+	}
+	f.call("POST", "/api/convert", map[string]string{"text": "trojan://pw@example.com:443#Tokyo\n"}, &converted)
+	if len(converted.Proxies) != 1 || converted.Proxies[0].Name != "Tokyo" || !strings.HasPrefix(converted.Proxies[0].YAML, "{name: Tokyo, type: trojan") {
+		t.Errorf("convert: %+v", converted)
+	}
+	var rendered struct{ YAML string }
+	f.call("POST", "/api/render", map[string]string{"text": "proxy-providers:\n  a: {type: http, url: \"https://x.example/s\"}\n", "mode": "mirror"}, &rendered)
+	if !strings.Contains(rendered.YAML, "/sub/<令牌>/proxy/a") {
+		t.Errorf("render preview: %s", rendered.YAML)
+	}
+}
+
+func TestPanelAndHeaders(t *testing.T) {
+	f := newFixture(t)
+	resp, body := f.get("/rules")
+	if resp.StatusCode != 200 || !strings.Contains(body, "<title>Mio</title>") {
+		t.Errorf("SPA route: %d", resp.StatusCode)
+	}
+	if csp := resp.Header.Get("Content-Security-Policy"); !strings.Contains(csp, "script-src 'self'") {
+		t.Errorf("CSP: %q", csp)
+	}
+	if resp, _ := f.get("/missing.js"); resp.StatusCode != 404 {
+		t.Errorf("missing file: %d", resp.StatusCode)
+	}
+	if resp, _ := f.get("/api/nothing"); resp.StatusCode != 404 {
+		t.Errorf("unknown API: %d", resp.StatusCode)
+	}
+	if resp, _ := f.get("/sub/unknown-token"); resp.StatusCode != 404 {
+		t.Errorf("unknown token: %d", resp.StatusCode)
+	}
+}

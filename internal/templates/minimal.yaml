@@ -1,0 +1,104 @@
+# 简洁配置：节点选择、自动测速和几个常用地区分组。国内直连，其余走代理。
+# 在「代理」里添加机场订阅即可使用；地区分组按节点名里的国旗和地名挑选节点。
+
+mixed-port: 7890
+allow-lan: false
+mode: rule
+log-level: info
+ipv6: false
+unified-delay: true
+tcp-concurrent: true
+profile:
+  store-selected: true
+  store-fake-ip: true
+
+geox-url:
+  geoip: https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/geoip.dat
+  geosite: https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/geosite.dat
+  mmdb: https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/country.mmdb
+  asn: https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/GeoLite2-ASN.mmdb
+geo-auto-update: true
+geo-update-interval: 24
+
+sniffer:
+  enable: true
+  sniff:
+    TLS:
+      ports: [ 443, 8443 ]
+    HTTP:
+      ports: [ 80, 8080-8880 ]
+      override-destination: true
+
+# 国内域名用国内 DoH 解析，拿到就近的 CDN；境外域名的解析按分流规则走代理。
+dns:
+  enable: true
+  ipv6: false
+  enhanced-mode: fake-ip
+  fake-ip-range: 198.18.0.1/16
+  fake-ip-filter: [ "+.lan", "+.local", "+.msftconnecttest.com", "+.msftncsi.com", "+.stun.*.*", "+.stun.*.*.*" ]
+  default-nameserver: [ 223.5.5.5, 119.29.29.29 ]
+  nameserver: [ https://dns.alidns.com/dns-query, https://doh.pub/dns-query ]
+  proxy-server-nameserver: [ https://dns.alidns.com/dns-query, https://doh.pub/dns-query ]
+  nameserver-policy:
+    "geosite:geolocation-!cn": [ "https://1.1.1.1/dns-query#RULES", "https://8.8.8.8/dns-query#RULES" ]
+
+# 单独的节点写在这里，例如自建服务器。
+proxies: []
+
+# 机场订阅写在这里。
+proxy-providers: {}
+
+proxy-groups:
+  # 手动选择出口，默认使用自动选择。
+  - name: 🚀 节点选择
+    type: select
+    proxies: [ ♻️ 自动选择, 🇭🇰 香港, 🇯🇵 日本, 🇸🇬 新加坡, 🇺🇸 美国, DIRECT ]
+    include-all: true
+  # 每 5 分钟测速，新节点快 50ms 以上才切换。
+  - name: ♻️ 自动选择
+    type: url-test
+    include-all: true
+    url: https://www.gstatic.com/generate_204
+    interval: 300
+    tolerance: 50
+  - name: 🤖 AI
+    type: select
+    proxies: [ 🇺🇸 美国, 🇯🇵 日本, 🇸🇬 新加坡, 🚀 节点选择 ]
+  - name: 🇭🇰 香港
+    type: url-test
+    include-all: true
+    filter: "(?i)🇭🇰|香港|\\bHK\\b|Hong ?Kong"
+  - name: 🇯🇵 日本
+    type: url-test
+    include-all: true
+    filter: "(?i)🇯🇵|日本|东京|大阪|\\bJP\\b|Japan"
+  - name: 🇸🇬 新加坡
+    type: url-test
+    include-all: true
+    filter: "(?i)🇸🇬|新加坡|狮城|\\bSG\\b|Singapore"
+  - name: 🇺🇸 美国
+    type: url-test
+    include-all: true
+    filter: "(?i)🇺🇸|美国|\\bUS\\b|United ?States"
+  # 没有命中任何规则的连接。
+  - name: 🐟 漏网之鱼
+    type: select
+    proxies: [ 🚀 节点选择, DIRECT ]
+
+rules:
+  # 局域网与本机
+  - GEOSITE,private,DIRECT
+  - GEOIP,private,DIRECT,no-resolve
+
+  # AI 服务需要固定在支持的地区
+  - GEOSITE,category-ai-!cn,🤖 AI
+
+  # 境外网站
+  - GEOSITE,geolocation-!cn,🚀 节点选择
+
+  # 国内网站与国内 IP
+  - GEOSITE,cn,DIRECT
+  - GEOIP,CN,DIRECT
+
+  # 兜底
+  - MATCH,🐟 漏网之鱼

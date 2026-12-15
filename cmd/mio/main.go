@@ -13,9 +13,10 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/imbytecat/mio/internal/engine"
-	"github.com/imbytecat/mio/internal/kernel"
-	"github.com/imbytecat/mio/internal/service"
+	"github.com/imbytecat/mio/internal/auth"
+	"github.com/imbytecat/mio/internal/server"
+	"github.com/imbytecat/mio/internal/store"
+	"github.com/imbytecat/mio/internal/upstream"
 	"github.com/imbytecat/mio/web"
 )
 
@@ -38,13 +39,12 @@ func main() {
 		return
 	}
 	flag.Usage = func() {
-		fmt.Fprintln(os.Stderr, "用法：mio [选项] 或 mio reset-password [-data 数据目录]")
+		fmt.Fprintln(os.Stderr, "用法：mio [选项]，或 mio reset-password [-data 数据目录]")
 		flag.PrintDefaults()
 	}
-	showVersion := flag.Bool("version", false, "print the Mio version and exit")
-	addr := flag.String("listen", "127.0.0.1:8787", "HTTP listen address")
-	dir := flag.String("data", defaultDataDir, "private SQLite and Geo data directory")
-	binary := flag.String("mihomo", "", "optional Mihomo executable for full checks during preview")
+	showVersion := flag.Bool("version", false, "显示版本后退出")
+	addr := flag.String("listen", "127.0.0.1:8787", "监听地址")
+	dir := flag.String("data", defaultDataDir, "数据目录（SQLite 数据库）")
 	flag.Parse()
 	if *showVersion {
 		fmt.Println("Mio", version)
@@ -54,45 +54,60 @@ func main() {
 		flag.Usage()
 		os.Exit(2)
 	}
-	listener, err := net.Listen("tcp", *addr)
-	if err != nil {
+	if err := run(*addr, *dir); err != nil {
 		log.Fatal(err)
+	}
+}
+
+func run(addr, dir string) error {
+	listener, err := net.Listen("tcp", addr)
+	if err != nil {
+		return err
 	}
 	defer listener.Close()
-	k, err := kernel.Open(*binary, *dir)
+	st, err := store.Open(dir, true)
 	if err != nil {
-		log.Fatal(err)
+		return err
 	}
-	s, err := service.Open(*dir, engine.Seed, &http.Client{Timeout: 12 * time.Second}, k)
+	defer st.Close()
+	a, err := auth.New(st.DB())
 	if err != nil {
-		log.Fatal(err)
+		return err
 	}
-	defer s.Close()
+	defer a.Close()
+
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	server := http.Server{Handler: s.Handler(web.FS()), ReadHeaderTimeout: 8 * time.Second, ReadTimeout: 30 * time.Second, IdleTimeout: time.Minute}
-	finished := make(chan struct{})
+	client := &http.Client{Timeout: 30 * time.Second}
+	fetcher := upstream.New(ctx, st, client)
+	srv := server.New(st, a, fetcher, web.FS())
+
+	httpServer := http.Server{Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: time.Minute}
+	done := make(chan struct{})
 	go func() {
-		defer close(finished)
+		defer close(done)
 		<-ctx.Done()
 		shutdown, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
-		if err := server.Shutdown(shutdown); err != nil {
-			server.Close()
+		if httpServer.Shutdown(shutdown) != nil {
+			httpServer.Close()
 		}
 	}()
+
 	base := panelURL(listener.Addr().(*net.TCPAddr))
-	code, err := s.SetupCode()
+	code, err := a.SetupCode()
 	if err != nil {
-		log.Fatal(err)
+		return err
 	}
 	if code != "" {
-		fmt.Fprintf(os.Stderr, "首次启动，请在 %.0f 分钟内打开一次性链接设置管理员密码。请勿转发。\n%s#setup=%s\n", service.SetupLifetime.Minutes(), base, code)
+		fmt.Fprintf(os.Stderr, "Mio %s 首次启动：请在 %.0f 分钟内打开下面的链接设置管理员密码（请勿转发）。\n%s#setup=%s\n",
+			version, auth.SetupLifetime.Minutes(), base, code)
 	} else {
-		log.Printf("Mio 管理面板 %s", base)
+		log.Printf("Mio %s 已启动：%s", version, base)
 	}
-	if err := server.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
-		log.Fatal(err)
+	if err := httpServer.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		return err
 	}
-	<-finished
+	<-done
+	return nil
 }

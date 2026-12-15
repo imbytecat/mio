@@ -23,18 +23,9 @@ run = "pnpm run build"
 depends = ["build:web"]
 run = "go run ./cmd/mio"
 
-[tasks."preview:fixture"]
-depends = ["build:web"]
-run = "go run ./cmd/preview"
-
 [tasks.build]
 depends = ["build:web"]
 run = "go build -tags release -trimpath -o dist/mio ./cmd/mio"
-
-[tasks."check:antd"]
-dir = "web"
-tools = { "npm:@ant-design/cli" = "6.7.3" }
-run = "antd --lang zh --version 6.7.3 lint src"
 
 [tasks.check]
 run = ["pnpm --dir web run check", "go vet ./...", "goreleaser check"]
@@ -51,7 +42,7 @@ run = "go test -race -tags release ./..."
 [tasks."test:kernel"]
 tools = { "github:MetaCubeX/mihomo" = "1.19.35" }
 env = { MIO_TEST_KERNEL = "mihomo" }
-run = "go test -v -count=1 ./test -run '^Test(SubscriptionParity|MihomoGroupModes)$'"
+run = "go test -v -count=1 ./internal/templates -run '^TestTemplatesLoadInMihomo$'"
 
 [tasks.validate]
 depends = ["check", "build"]
