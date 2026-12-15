@@ -1,0 +1,210 @@
+package server
+
+import (
+	"fmt"
+	"net/http"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/imbytecat/mio/internal/source"
+	"github.com/imbytecat/mio/internal/store"
+)
+
+type sourceJSON struct {
+	ID, Name, Kind, Prefix string
+	State                  SourceState
+	Users                  []string
+}
+
+func TestSourceLibrary(t *testing.T) {
+	f := newFixture(t)
+	f.login()
+
+	airport := map[string]any{
+		"name": " 机场 ", "kind": "subscription", "url": f.upstream.URL + "/sub",
+		"header": map[string][]string{"Authorization": {"Bearer secret"}},
+		"rename": []map[string]string{{"pattern": `^(\w+) 0(\d)$`, "target": "$1-$2"}},
+		"prefix": "机场 | ", "set": map[string]bool{"udp": true},
+	}
+	var sub sourceJSON
+	if code := f.call("POST", "/api/sources", airport, &sub); code != 200 || sub.Name != "机场" || len(sub.ID) != 10 {
+		t.Fatalf("create subscription: %d %+v", code, sub)
+	}
+	home := map[string]any{"name": "家", "kind": "nodes",
+		"nodes": "- {name: 家宽, type: socks5, server: 10.0.0.1, port: 1080}\n"}
+	var set sourceJSON
+	if code := f.call("POST", "/api/sources", home, &set); code != 200 || set.State.Status != "local" || set.State.Count != 1 {
+		t.Fatalf("create nodes: %d %+v", code, set)
+	}
+
+	var failed struct{ Error string }
+	for _, c := range []struct {
+		spec map[string]any
+		code int
+		want string
+	}{
+		{map[string]any{"name": "机场", "kind": "nodes", "nodes": "- {name: a, type: direct}"}, http.StatusConflict, "已经有这个名字"},
+		{map[string]any{"name": "x", "kind": "subscription", "url": "ftp://x"}, http.StatusBadRequest, "http(s)"},
+		{map[string]any{"name": "x", "kind": "nodes", "nodes": "- {name: a, type: direct}", "filter": "("}, http.StatusBadRequest, "正则"},
+		{map[string]any{"name": "x", "kind": "nodes", "nodes": "- {name: a, type: direct}", "set": map[string]bool{"password": true}}, http.StatusBadRequest, "password"},
+	} {
+		if code := f.call("POST", "/api/sources", c.spec, &failed); code != c.code || !strings.Contains(failed.Error, c.want) {
+			t.Errorf("create %v: %d %q", c.spec, code, failed.Error)
+		}
+	}
+	// A subscription stays one.
+	if code := f.call("PUT", "/api/sources/"+sub.ID, home, &failed); code != http.StatusBadRequest {
+		t.Errorf("kind changed: %d %q", code, failed.Error)
+	}
+
+	// The library downloads the subscription and processes its nodes.
+	var list []sourceJSON
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		f.call("GET", "/api/sources", nil, &list)
+		if len(list) == 2 && list[0].State.Status == "ok" || time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if len(list) != 2 || list[0].ID != sub.ID || list[0].State.Count != 2 || list[0].State.Usage == nil || list[1].ID != set.ID {
+		t.Fatalf("library: %+v", list)
+	}
+
+	// The panel previews a source being edited.
+	var preview struct {
+		State SourceState
+		Nodes []struct{ Name, Original, Dropped string }
+	}
+	edited := with(airport, map[string]any{"filter": "HK"})
+	f.call("POST", "/api/preview/source", map[string]any{"spec": edited}, &preview)
+	if len(preview.Nodes) != 2 || preview.Nodes[0].Name != "机场 | HK-1" || preview.Nodes[0].Original != "HK 01" ||
+		preview.Nodes[1].Name != "US 01" || preview.Nodes[1].Dropped != "filter" || preview.State.Count != 1 || preview.State.Total != 2 {
+		t.Errorf("preview: %+v", preview)
+	}
+
+	// Profiles use library sources by address.
+	var p struct {
+		ID       string
+		DraftRev int64
+	}
+	f.call("POST", "/api/profiles", map[string]string{"name": "家里", "template": "blank"}, &p)
+	text := fmt.Sprintf(`proxy-providers:
+  机场: {type: http, url: "%s"}
+  家: {type: http, url: "%s", override: {additional-suffix: " ⌂"}}
+proxy-groups:
+  - {name: HK, type: select, use: [机场], filter: HK}
+  - {name: 全部, type: select, use: [机场, 家]}
+rules:
+  - MATCH,全部
+`, source.Ref(sub.ID), source.Ref(set.ID))
+	var draft struct {
+		Rev        int64
+		Inspection inspection
+	}
+	if code := f.call("PUT", "/api/profiles/"+p.ID+"/draft", map[string]any{"text": text, "rev": p.DraftRev}, &draft); code != 200 {
+		t.Fatalf("save: %d", code)
+	}
+	ins := draft.Inspection
+	if len(ins.Diagnostics) != 0 || ins.Providers["机场"].Count != 2 || ins.Providers["家"].Status != "local" {
+		t.Errorf("inspection: %+v", ins)
+	}
+	if got := ins.Groups["全部"].Members; !slices.Equal(got, []string{"机场 | HK-1", "机场 | US-1", "家宽 ⌂"}) {
+		t.Errorf("members: %v", got)
+	}
+	if got := ins.Groups["HK"].Members; !slices.Equal(got, []string{"机场 | HK-1"}) {
+		t.Errorf("HK members: %v", got)
+	}
+	var version struct{ Number int }
+	if code := f.call("POST", "/api/profiles/"+p.ID+"/publish", map[string]any{"rev": draft.Rev}, &version); code != 200 {
+		t.Fatalf("publish: %d", code)
+	}
+	var link store.Link
+	f.call("POST", "/api/profiles/"+p.ID+"/links", map[string]string{"label": "手机"}, &link)
+
+	// Devices get the nodes as the library processed them, and nothing of
+	// where they come from.
+	resp, body := f.get("/sub/" + link.Token)
+	for _, want := range []string{"name: 机场 | HK-1", "udp: true", "name: 家宽", "additional-suffix: \" ⌂\""} {
+		if !strings.Contains(body, want) {
+			t.Errorf("compiled config lacks %q:\n%s", want, body)
+		}
+	}
+	for _, leak := range []string{"mio://", "secret", f.upstream.URL, "HK 01"} {
+		if strings.Contains(body, leak) {
+			t.Errorf("compiled config has %q:\n%s", leak, body)
+		}
+	}
+	if !strings.Contains(resp.Header.Get("Subscription-Userinfo"), "total=1073741824") {
+		t.Errorf("usage header: %q", resp.Header.Get("Subscription-Userinfo"))
+	}
+
+	// Editing a source reaches devices without publishing again.
+	if code := f.call("PUT", "/api/sources/"+sub.ID, with(airport, map[string]any{"prefix": "✈ "}), &sub); code != 200 || sub.Prefix != "✈ " {
+		t.Fatalf("update: %d %+v", code, sub)
+	}
+	if _, body := f.get("/sub/" + link.Token); !strings.Contains(body, "name: ✈ HK-1") {
+		t.Errorf("edited source not compiled:\n%s", body)
+	}
+
+	// A source in use stays.
+	if code := f.call("DELETE", "/api/sources/"+set.ID, nil, &failed); code != http.StatusConflict || !strings.Contains(failed.Error, "「家里」") {
+		t.Errorf("delete in use: %d %q", code, failed.Error)
+	}
+	if f.call("GET", "/api/sources", nil, &list); len(list[0].Users) != 1 || list[0].Users[0] != "家里" {
+		t.Errorf("users: %+v", list[0].Users)
+	}
+
+	// A profile using a source the library does not have cannot be published.
+	gone := strings.Replace(text, source.Ref(set.ID), source.Ref("abcdefghij"), 1)
+	f.call("PUT", "/api/profiles/"+p.ID+"/draft", map[string]any{"text": gone, "rev": draft.Rev}, &draft)
+	if d := draft.Inspection.Diagnostics; len(d) != 1 || d[0].Level != "error" || !strings.Contains(d[0].Message, "不在订阅库里") {
+		t.Errorf("unknown source: %+v", d)
+	}
+	if code := f.call("POST", "/api/profiles/"+p.ID+"/publish", map[string]any{"rev": draft.Rev}, nil); code != http.StatusUnprocessableEntity {
+		t.Errorf("published with an unknown source: %d", code)
+	}
+
+	// Once no version uses it, it goes.
+	f.call("PUT", "/api/profiles/"+p.ID+"/draft", map[string]any{"text": "rules:\n  - MATCH,DIRECT\n", "rev": draft.Rev}, &draft)
+	f.call("POST", "/api/profiles/"+p.ID+"/publish", map[string]any{"rev": draft.Rev}, nil)
+	if code := f.call("DELETE", "/api/sources/"+set.ID, nil, nil); code != 200 {
+		t.Errorf("delete: %d", code)
+	}
+
+	// The library keeps its order and its downloads, used or not.
+	other := map[string]any{"name": "备用", "kind": "nodes", "nodes": "- {name: b, type: direct}"}
+	var spare sourceJSON
+	f.call("POST", "/api/sources", other, &spare)
+	f.call("POST", "/api/sources/order", map[string]any{"ids": []string{spare.ID, sub.ID}}, nil)
+	if f.call("GET", "/api/sources", nil, &list); len(list) != 2 || list[0].ID != spare.ID {
+		t.Errorf("order: %+v", list)
+	}
+	if _, err := f.store.DB().Exec(`UPDATE upstream SET fetched = fetched - 7 * 86400, attempted = attempted - 7 * 86400`); err != nil {
+		t.Fatal(err)
+	}
+	f.server.prune()
+	var n int
+	f.store.DB().QueryRow(`SELECT count(*) FROM upstream WHERE url = ?`, f.upstream.URL+"/sub").Scan(&n)
+	if n != 1 {
+		t.Errorf("the library's download was pruned")
+	}
+	if code := f.call("POST", "/api/sources/"+sub.ID+"/refresh", nil, &sub); code != 200 || sub.State.Status != "ok" ||
+		time.Since(time.Unix(sub.State.Fetched, 0)) > time.Minute {
+		t.Errorf("refresh: %d %+v", code, sub.State)
+	}
+}
+
+// with returns a copy of base with the changes.
+func with(base, changes map[string]any) map[string]any {
+	out := map[string]any{}
+	for k, v := range base {
+		out[k] = v
+	}
+	for k, v := range changes {
+		out[k] = v
+	}
+	return out
+}

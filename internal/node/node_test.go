@@ -125,3 +125,18 @@ func TestParsePasted(t *testing.T) {
 		}
 	}
 }
+
+func TestParseList(t *testing.T) {
+	r, err := ParseList("# 家里\n- name: a\n  type: ss\n- {name: b, type: vmess}\n- oops\n")
+	if err != nil || len(r.Nodes) != 2 || len(r.Skipped) != 1 || r.Skipped[0].Line != 5 {
+		t.Errorf("list: %+v %v", r, err)
+	}
+	if r, err := ParseList("  \n"); err != nil || len(r.Nodes) != 0 {
+		t.Errorf("empty: %+v %v", r, err)
+	}
+	for _, text := range []string{"name: a", "- [", "proxies: []"} {
+		if _, err := ParseList(text); err == nil {
+			t.Errorf("%q accepted", text)
+		}
+	}
+}

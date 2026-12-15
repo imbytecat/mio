@@ -591,8 +591,8 @@ rules:
 `
 
 var testSources = Sources{
-	ProxyBody: func(ProxyProvider) ([]byte, error) {
-		return []byte("proxies:\n  - {name: HK 1, type: ss, server: 1.1.1.1, port: 1, cipher: aes-128-gcm, password: x}\n"), nil
+	ProxyNodes: func(ProxyProvider) ([]node.Node, error) {
+		return []node.Node{{"name": "HK 1", "type": "ss", "server": "1.1.1.1", "port": 1, "cipher": "aes-128-gcm", "password": "x"}}, nil
 	},
 	// A Surge DOMAIN-SET: ".ads.test" includes ads.test.
 	RuleBody: func(RuleProvider) ([]byte, error) { return []byte(".ads.test\nads.example\n"), nil },
@@ -659,7 +659,7 @@ func TestCompileErrors(t *testing.T) {
 		t.Errorf("missing rule list: %v", err)
 	}
 	empty := testSources
-	empty.ProxyBody = func(ProxyProvider) ([]byte, error) { return []byte("proxies: []\n"), nil }
+	empty.ProxyNodes = func(ProxyProvider) ([]node.Node, error) { return nil, nil }
 	if _, err := mustParse(t, compileSource).Compile(empty, ""); err == nil || !strings.Contains(err.Error(), "没有节点") {
 		t.Errorf("empty subscription: %v", err)
 	}

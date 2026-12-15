@@ -88,7 +88,7 @@ func (s *Server) inspect(text []byte) *Inspection {
 		ins.Error = err.Error()
 		return ins
 	}
-	ins.Diagnostics = c.Check()
+	ins.Diagnostics = append(c.Check(), s.libraryDiagnostics(c)...)
 	for _, p := range c.Proxies {
 		ins.Nodes = append(ins.Nodes, node.Describe(p.Spec, ""))
 	}
@@ -154,6 +154,17 @@ func (s *Server) proxySource(p mihomo.ProxyProvider) (SourceState, []map[string]
 		}
 		return SourceState{Status: "local"}, p.Payload
 	case "http":
+		// A source of the library gives what its processing keeps.
+		if src, ok, err := s.librarySource(p); ok {
+			if err != nil {
+				return SourceState{Status: "error", Error: err.Error()}, nil
+			}
+			st, outcomes := s.sourceOutcomes(src.Spec)
+			if outcomes == nil {
+				return st, nil
+			}
+			return st, kept(outcomes)
+		}
 		req := proxyRequest(p)
 		st, sn := s.snapshotState(req)
 		if sn == nil {
@@ -176,21 +187,7 @@ func (s *Server) proxyOutcomes(p mihomo.ProxyProvider) (SourceState, []node.Outc
 	if raw == nil {
 		return st, nil
 	}
-	outcomes, err := node.Process(raw, p.Rules())
-	if err != nil {
-		st.Status, st.Error = "error", err.Error()
-		return st, nil
-	}
-	st.Total = len(raw)
-	for _, o := range outcomes {
-		if o.Node != nil {
-			st.Count++
-		}
-	}
-	if outcomes == nil {
-		outcomes = []node.Outcome{}
-	}
-	return st, outcomes
+	return outcomesOf(st, raw, p.Rules())
 }
 
 // proxyState returns nil nodes when the provider's content is unknown.
@@ -267,8 +264,8 @@ func (s *Server) refresh(r *http.Request, b refreshRequest) (any, error) {
 	}
 	var reqs []upstream.Request
 	for _, p := range c.ProxyProviders {
-		if p.Type == "http" && (b.All || slices.Contains(b.Proxies, p.Name)) {
-			reqs = append(reqs, proxyRequest(p))
+		if d, ok := s.proxyDownload(p); ok && (b.All || slices.Contains(b.Proxies, p.Name)) {
+			reqs = append(reqs, d.req)
 		}
 	}
 	for _, p := range c.RuleProviders {
@@ -280,11 +277,7 @@ func (s *Server) refresh(r *http.Request, b refreshRequest) (any, error) {
 	defer cancel()
 	var wg sync.WaitGroup
 	for _, req := range reqs {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			s.fetcher.Fetch(ctx, req)
-		}()
+		wg.Go(func() { s.fetcher.Fetch(ctx, req) })
 	}
 	wg.Wait()
 	return s.inspect([]byte(b.Text)), nil

@@ -20,13 +20,15 @@ import (
 
 	"github.com/imbytecat/mio/internal/logs"
 	"github.com/imbytecat/mio/internal/mihomo"
+	"github.com/imbytecat/mio/internal/node"
+	"github.com/imbytecat/mio/internal/source"
 	"github.com/imbytecat/mio/internal/store"
 	"github.com/imbytecat/mio/internal/upstream"
 )
 
 // How long a download stays current when the config does not say.
 const (
-	defaultProxyAge = time.Hour
+	defaultProxyAge = source.DefaultInterval
 	defaultRuleAge  = 24 * time.Hour
 	geoAge          = 24 * time.Hour
 )
@@ -45,37 +47,69 @@ func maxAge(interval int, fallback time.Duration) time.Duration {
 	return fallback
 }
 
-// source is one download a config is compiled from.
-type source struct {
+// download is one download a config is compiled from, current for age.
+type download struct {
 	req upstream.Request
 	age time.Duration
 }
 
-// sources lists the http providers of a config.
-func sources(c *mihomo.Config) []source {
-	var out []source
+// proxyDownload is what a proxy-provider downloads: its url, or the
+// subscription of the library it uses. False when it downloads nothing.
+func (s *Server) proxyDownload(p mihomo.ProxyProvider) (download, bool) {
+	if p.Type != "http" {
+		return download{}, false
+	}
+	src, ok, err := s.librarySource(p)
+	if !ok {
+		return download{proxyRequest(p), maxAge(p.Interval, defaultProxyAge)}, true
+	}
+	if err != nil || src.Kind != source.Subscription {
+		return download{}, false
+	}
+	return download{sourceRequest(src.Spec), src.MaxAge()}, true
+}
+
+// downloads lists what a config is compiled from.
+func (s *Server) downloads(c *mihomo.Config) []download {
+	var out []download
 	for _, p := range c.ProxyProviders {
-		if p.Type == "http" {
-			out = append(out, source{proxyRequest(p), maxAge(p.Interval, defaultProxyAge)})
+		if d, ok := s.proxyDownload(p); ok {
+			out = append(out, d)
 		}
 	}
 	for _, p := range c.RuleProviders {
 		if p.Type == "http" {
-			out = append(out, source{ruleRequest(p), maxAge(p.Interval, defaultRuleAge)})
+			out = append(out, download{ruleRequest(p), maxAge(p.Interval, defaultRuleAge)})
 		}
 	}
 	return out
+}
+
+// libraryDownloads lists the subscriptions of the library. Mio keeps them
+// current whether or not a profile uses them yet.
+func (s *Server) libraryDownloads() ([]download, error) {
+	list, err := s.librarySources()
+	if err != nil {
+		return nil, err
+	}
+	var out []download
+	for _, src := range list {
+		if src.Kind == source.Subscription {
+			out = append(out, download{sourceRequest(src.Spec), src.MaxAge()})
+		}
+	}
+	return out, nil
 }
 
 func geoRequest(url string) upstream.Request {
 	return upstream.Request{Kind: upstream.KindGeo, URL: url}
 }
 
-// ensure downloads the sources Mio has no copy of yet, all at once.
-func (s *Server) ensure(ctx context.Context, srcs []source) {
+// ensure downloads what Mio has no copy of yet, all at once.
+func (s *Server) ensure(ctx context.Context, list []download) {
 	var wg sync.WaitGroup
-	for _, src := range srcs {
-		wg.Go(func() { s.fetcher.Ensure(ctx, src.req) })
+	for _, d := range list {
+		wg.Go(func() { s.fetcher.Ensure(ctx, d.req) })
 	}
 	wg.Wait()
 }
@@ -83,10 +117,39 @@ func (s *Server) ensure(ctx context.Context, srcs []source) {
 // cached compiles from Mio's copies as they are.
 func (s *Server) cached(geoBase string) mihomo.Sources {
 	return mihomo.Sources{
-		ProxyBody: func(p mihomo.ProxyProvider) ([]byte, error) { return s.copyOf(proxyRequest(p)) },
-		RuleBody:  func(p mihomo.RuleProvider) ([]byte, error) { return s.copyOf(ruleRequest(p)) },
-		GeoBase:   geoBase,
+		ProxyNodes: s.proxyNodes,
+		RuleBody:   func(p mihomo.RuleProvider) ([]byte, error) { return s.copyOf(ruleRequest(p)) },
+		GeoBase:    geoBase,
 	}
+}
+
+// proxyNodes returns the nodes Mio has for an http proxy-provider: what a
+// source of the library keeps, or what its download lists.
+func (s *Server) proxyNodes(p mihomo.ProxyProvider) ([]node.Node, error) {
+	src, ok, err := s.librarySource(p)
+	if err != nil {
+		return nil, err
+	}
+	if ok {
+		return s.libraryNodes(src.Spec)
+	}
+	return s.downloaded(proxyRequest(p))
+}
+
+// downloaded returns the nodes of Mio's copy of a subscription.
+func (s *Server) downloaded(req upstream.Request) ([]node.Node, error) {
+	sn := s.fetcher.State(req)
+	if sn == nil || sn.Fetched == 0 {
+		if sn != nil && sn.Error != "" {
+			return nil, errors.New("下载失败：" + sn.Error)
+		}
+		return nil, errors.New("还没有下载成功")
+	}
+	nodes, err := s.proxies(req, sn)
+	if err != nil && !errors.Is(err, errNoBody) {
+		return nil, fmt.Errorf("的内容无法读取：%w", err)
+	}
+	return nodes, err
 }
 
 func (s *Server) copyOf(req upstream.Request) ([]byte, error) {
@@ -104,7 +167,7 @@ func (s *Server) copyOf(req upstream.Request) ([]byte, error) {
 func (s *Server) compile(ctx context.Context, c *mihomo.Config, geoBase string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	s.ensure(ctx, sources(c))
+	s.ensure(ctx, s.downloads(c))
 	return c.Compile(s.cached(geoBase), "")
 }
 
@@ -170,19 +233,25 @@ func (s *Server) deviceConfig(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
-	srcs := sources(c)
-	s.ensure(ctx, srcs)
+	list := s.downloads(c)
+	s.ensure(ctx, list)
 
-	// The file changes with the version, the link address and any download.
+	// The file changes with the version, the link address, the sources of
+	// the library it uses and any download.
 	base := origin(r) + "/sub/" + url.PathEscape(link.Token)
 	h := sha256.New()
 	fmt.Fprintf(h, "%d\n%s\n%s\n", p.Published.ID, p.Name, base)
+	for _, pp := range c.ProxyProviders {
+		if src, ok, _ := s.librarySource(pp); ok && src != nil {
+			fmt.Fprintf(h, "%s %s\n", src.ID, encodeSpec(src.Spec))
+		}
+	}
 	info := ""
-	for _, src := range srcs {
-		if sn := s.fetcher.State(src.req); sn != nil {
+	for _, d := range list {
+		if sn := s.fetcher.State(d.req); sn != nil {
 			fmt.Fprintf(h, "%s %d %d\n", sn.Key, sn.Fetched, sn.Size)
 			// Clients show the traffic and expiry of the first subscription.
-			if info == "" && src.req.Kind == upstream.KindProxy {
+			if info == "" && d.req.Kind == upstream.KindProxy {
 				info = sn.Info
 			}
 		}
@@ -312,6 +381,15 @@ func (s *Server) refreshPublished(ctx context.Context) {
 		return
 	}
 	due := map[string]upstream.Request{}
+	library, err := s.libraryDownloads()
+	if err != nil {
+		slog.Error("后台刷新：无法读取订阅库", "error", err)
+	}
+	for _, d := range library {
+		if s.outdated(d.req, d.age) {
+			due[d.req.Key()] = d.req
+		}
+	}
 	for _, info := range list {
 		if info.Published == nil {
 			continue
@@ -326,9 +404,9 @@ func (s *Server) refreshPublished(ctx context.Context) {
 			slog.Error("后台刷新：已发布的配置无法读取", "profile", info.Name)
 			continue
 		}
-		for _, src := range sources(c) {
-			if s.outdated(src.req, src.age) {
-				due[src.req.Key()] = src.req
+		for _, d := range s.downloads(c) {
+			if s.outdated(d.req, d.age) {
+				due[d.req.Key()] = d.req
 			}
 		}
 		// Only the databases devices actually downloaded: Mio has a copy.
@@ -377,7 +455,15 @@ func (s *Server) prune() {
 		slog.Error("清理：无法读取配置列表", "error", err)
 		return
 	}
+	library, err := s.libraryDownloads()
+	if err != nil {
+		slog.Error("清理：无法读取订阅库", "error", err)
+		return
+	}
 	used := []string{}
+	for _, d := range library {
+		used = append(used, d.req.Key())
+	}
 	known := true // whether used is complete
 	links := map[string]bool{}
 	for _, info := range list {
@@ -397,8 +483,8 @@ func (s *Server) prune() {
 				known = false
 				continue
 			}
-			for _, src := range sources(c) {
-				used = append(used, src.req.Key())
+			for _, d := range s.downloads(c) {
+				used = append(used, d.req.Key())
 			}
 			for _, name := range mihomo.GeoNames {
 				used = append(used, geoRequest(c.GeoURL(name)).Key())

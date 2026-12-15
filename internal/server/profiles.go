@@ -254,7 +254,7 @@ func (s *Server) publish(r *http.Request, b publishRequest) (any, error) {
 	if err != nil {
 		return nil, badRequest(err.Error())
 	}
-	if diags := c.Check(); mihomo.Errors(diags) > 0 {
+	if diags := append(c.Check(), s.libraryDiagnostics(c)...); mihomo.Errors(diags) > 0 {
 		return nil, apiErrorWith{apiError{http.StatusUnprocessableEntity, publishError{diags}.Error()}, publishError{diags}}
 	}
 	// Devices would get an error instead of this version.

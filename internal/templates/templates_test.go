@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/imbytecat/mio/internal/mihomo"
+	"github.com/imbytecat/mio/internal/node"
 )
 
 func TestTemplatesAreValid(t *testing.T) {
@@ -82,7 +83,10 @@ func TestTemplatesLoadInMihomo(t *testing.T) {
 			geo[name] = c.GeoURL(name)
 		}
 		out, err := c.Compile(mihomo.Sources{
-			ProxyBody: func(mihomo.ProxyProvider) ([]byte, error) { return []byte(sampleProxies), nil },
+			ProxyNodes: func(mihomo.ProxyProvider) ([]node.Node, error) {
+				r, err := node.Parse([]byte(sampleProxies))
+				return r.Nodes, err
+			},
 			RuleBody: func(p mihomo.RuleProvider) ([]byte, error) {
 				switch p.Behavior {
 				case "ipcidr":

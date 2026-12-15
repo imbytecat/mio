@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/imbytecat/mio/internal/node"
+	"github.com/imbytecat/mio/internal/source"
 )
 
 var groupTypes = []string{"select", "url-test", "fallback", "load-balance"}
@@ -133,7 +134,7 @@ func (d *checker) proxyProviders() {
 		path := []any{"proxy-providers", p.Name}
 		switch p.Type {
 		case "http":
-			if !validURL(p.URL) {
+			if _, ok := source.IDOf(p.URL); !ok && !validURL(p.URL) {
 				d.add("error", p.Line, fmt.Sprintf("代理集合 %s 需要完整的 http(s) 订阅地址", p.Name), path...)
 			}
 		case "file":

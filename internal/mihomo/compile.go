@@ -37,10 +37,12 @@ func (c *Config) GeoURL(name string) string {
 
 // Sources hands the compiler Mio's copies of what a config depends on.
 type Sources struct {
-	// ProxyBody and RuleBody return Mio's copy of an http provider's
-	// content, or why there is none.
-	ProxyBody func(ProxyProvider) ([]byte, error)
-	RuleBody  func(RuleProvider) ([]byte, error)
+	// ProxyNodes returns the nodes Mio has for an http provider, from the
+	// source library or a download, or why there are none.
+	ProxyNodes func(ProxyProvider) ([]node.Node, error)
+	// RuleBody returns Mio's copy of an http rule provider's content, or
+	// why there is none.
+	RuleBody func(RuleProvider) ([]byte, error)
 	// GeoBase is where devices download Geo databases instead, followed by
 	// "/" and the name.
 	GeoBase string
@@ -97,18 +99,14 @@ func (c *Config) inlineProviders(src Sources) error {
 			if p.Type != "http" {
 				return fmt.Errorf("代理集合「%s」的 type 只能是 http 或 inline", name)
 			}
-			body, err := src.ProxyBody(*p)
+			nodes, err := src.ProxyNodes(*p)
 			if err != nil {
-				return fmt.Errorf("订阅「%s」%v", name, err)
+				return fmt.Errorf("代理集合「%s」%v", name, err)
 			}
-			parsed, err := node.Parse(body)
-			if err != nil {
-				return fmt.Errorf("订阅「%s」的内容无法读取：%v", name, err)
+			if len(nodes) == 0 {
+				return fmt.Errorf("代理集合「%s」里没有节点", name)
 			}
-			if len(parsed.Nodes) == 0 {
-				return fmt.Errorf("订阅「%s」里没有节点", name)
-			}
-			m.Content[i+1] = inlineProvider(value, proxyList(parsed.Nodes))
+			m.Content[i+1] = inlineProvider(value, proxyList(nodes))
 		}
 	}
 	if m := lookup(c.root, "rule-providers"); m != nil && m.Kind == yaml.MappingNode {

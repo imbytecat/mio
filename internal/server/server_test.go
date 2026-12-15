@@ -547,7 +547,7 @@ func TestTools(t *testing.T) {
 		t.Errorf("compile preview: %+v", compiled)
 	}
 	text = fmt.Sprintf("proxy-providers:\n  a: {type: http, url: \"%s/gone\"}\n", f.upstream.URL)
-	if code := f.call("POST", "/api/compile", map[string]string{"text": text}, &compiled); code != 400 || !strings.Contains(compiled.Error, "订阅「a」下载失败") {
+	if code := f.call("POST", "/api/compile", map[string]string{"text": text}, &compiled); code != 400 || !strings.Contains(compiled.Error, "代理集合「a」下载失败") {
 		t.Errorf("compile preview without a download: %d %+v", code, compiled)
 	}
 }

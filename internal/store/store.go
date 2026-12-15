@@ -1,6 +1,7 @@
-// Package store keeps profiles, their published versions, device links and
-// upstream snapshots in one SQLite database. A profile is a Mihomo config: the
-// draft is the working copy, versions are immutable published snapshots.
+// Package store keeps profiles, their published versions, device links, the
+// source library and upstream snapshots in one SQLite database. A profile is
+// a Mihomo config: the draft is the working copy, versions are immutable
+// published snapshots.
 package store
 
 import (
@@ -56,6 +57,16 @@ CREATE TABLE IF NOT EXISTS links(
   last_used INTEGER NOT NULL DEFAULT 0,
   last_agent TEXT NOT NULL DEFAULT '',
   uses INTEGER NOT NULL DEFAULT 0
+);
+-- The node sources every profile can use; spec is JSON the source
+-- package reads.
+CREATE TABLE IF NOT EXISTS sources(
+  id TEXT PRIMARY KEY,
+  name TEXT UNIQUE NOT NULL,
+  position INTEGER NOT NULL DEFAULT 0,
+  spec TEXT NOT NULL,
+  created INTEGER NOT NULL,
+  updated INTEGER NOT NULL
 );
 -- body stays the last column: SQLite then reads the metadata of a row
 -- without walking the overflow pages of a large download.

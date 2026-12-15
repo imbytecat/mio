@@ -29,9 +29,13 @@ func (s *Server) previewRoutes(api *http.ServeMux) {
 // kept proxies under their final names, then the ones it leaves out. A
 // subscription seen for the first time starts downloading.
 func (s *Server) previewProxies(_ *http.Request, b struct{ Provider map[string]any }) (any, error) {
-	p := mihomo.ProviderFrom("", b.Provider)
-	st, outcomes := s.proxyOutcomes(p)
-	out := providerPreview{State: st, Nodes: make([]previewNode, 0, len(outcomes))}
+	st, outcomes := s.proxyOutcomes(mihomo.ProviderFrom("", b.Provider))
+	return providerPreview{State: st, Nodes: previewNodes(outcomes)}, nil
+}
+
+// previewNodes lists outcomes as the panel shows them; never nil.
+func previewNodes(outcomes []node.Outcome) []previewNode {
+	out := make([]previewNode, 0, len(outcomes))
 	for _, o := range outcomes {
 		n := previewNode{Dropped: o.Dropped}
 		if o.Node != nil {
@@ -42,7 +46,7 @@ func (s *Server) previewProxies(_ *http.Request, b struct{ Provider map[string]a
 		if n.Name != o.Name {
 			n.Original = o.Name
 		}
-		out.Nodes = append(out.Nodes, n)
+		out = append(out, n)
 	}
-	return out, nil
+	return out
 }

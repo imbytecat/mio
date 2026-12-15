@@ -61,7 +61,7 @@ func statusOf(err error) int {
 		return ae.status
 	case errors.Is(err, store.ErrNotFound), errors.Is(err, auth.ErrNotFound):
 		return http.StatusNotFound
-	case errors.Is(err, store.ErrConflict), errors.Is(err, auth.ErrSetupDone):
+	case errors.Is(err, store.ErrConflict), errors.Is(err, store.ErrNameTaken), errors.Is(err, auth.ErrSetupDone):
 		return http.StatusConflict
 	case errors.Is(err, auth.ErrSession), errors.Is(err, auth.ErrPassword), errors.Is(err, auth.ErrSetupCode):
 		return http.StatusUnauthorized
@@ -175,6 +175,7 @@ func (s *Server) Handler() http.Handler {
 	s.profileRoutes(api)
 	s.toolRoutes(api)
 	s.previewRoutes(api)
+	s.sourceRoutes(api)
 	api.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "没有这个接口"})
 	})
