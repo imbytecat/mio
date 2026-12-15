@@ -73,10 +73,8 @@ const KNOWN_KEYS = new Set([
   'icon',
 ])
 
-/** Group keys Mihomo no longer honours, with what to do instead. */
-export const REMOVED_KEYS: Record<string, string> = {
-  'routing-mark': 'routing-mark 已不再支持写在策略组上，请设置在节点上',
-  'interface-name': 'interface-name 已不再支持写在策略组上，请设置在节点上',
+/** Keys that only work on nodes, with where to set them instead. */
+export const MISPLACED_KEYS: Record<string, string> = {
   'dialer-proxy': '策略组不能设置 dialer-proxy，请设置在节点上',
 }
 
@@ -99,7 +97,7 @@ export interface GroupView extends MemberSpec {
   hidden: boolean
   icon: string
   /** Keys present that Mihomo ignores or rejects on groups. */
-  removed: string[]
+  misplaced: string[]
   /** Other keys this page does not edit. */
   other: string[]
   node: YAMLMap
@@ -135,8 +133,8 @@ export function readGroup(g: Named): GroupView {
     disableUdp: bool(n.get('disable-udp', true)),
     hidden: bool(n.get('hidden', true)),
     icon: str(n.get('icon')),
-    removed: keys.filter((k) => k in REMOVED_KEYS),
-    other: keys.filter((k) => !KNOWN_KEYS.has(k) && !(k in REMOVED_KEYS)),
+    misplaced: keys.filter((k) => k in MISPLACED_KEYS),
+    other: keys.filter((k) => !KNOWN_KEYS.has(k) && !(k in MISPLACED_KEYS)),
     node: n,
   }
 }
@@ -326,7 +324,7 @@ export function takenNames(doc: Doc): string[] {
 export function localMessage(message: string, name: string): string {
   const prefix = `策略组 ${name}`
   if (!name || !message.startsWith(prefix)) return message
-  return message.slice(prefix.length).replace(/^\s*(?:的\s*|：)?/, '') || message
+  return message.slice(prefix.length).replace(/^\s*(?:的\s*)?/, '') || message
 }
 
 /** Keys the current type does not read, e.g. tolerance on a fallback group. */
@@ -356,38 +354,4 @@ export function memberKinds(doc: Doc): (name: string, self: string) => MemberKin
     if (providers.has(name)) return 'provider'
     return 'missing'
   }
-}
-
-// ---------------------------------------------------------------------------
-// relay
-
-/**
- * Mihomo removed relay groups. A chain A → B → C becomes C dialing through B
- * and B through A, which needs every member after the first to be an entry of
- * proxies without a dialer-proxy of its own.
- */
-export function relayProblem(doc: Doc, chain: string[]): string | null {
-  if (chain.length < 2) return '成员少于两个，无法组成链路'
-  const proxies = new Map(namedItems(doc, 'proxies').map((p) => [p.name, p.node]))
-  const kinds = memberKinds(doc)
-  if (kinds(chain[0]!, '') === 'missing' || kinds(chain[0]!, '') === 'provider')
-    return `${chain[0]} 不存在`
-  for (let i = 1; i < chain.length; i++) {
-    const node = proxies.get(chain[i]!)
-    if (!node) return `${chain[i]} 不是 proxies 里的节点，无法设置前置代理`
-    const dialer = str(node.get('dialer-proxy'))
-    if (dialer && dialer !== chain[i - 1]) return `${chain[i]} 已有前置代理 ${dialer}`
-  }
-  return null
-}
-
-/** Turns a relay group into a select group whose only member dials through the chain. */
-export function convertRelay(doc: Doc, node: YAMLMap, chain: string[]) {
-  const proxies = namedItems(doc, 'proxies')
-  for (let i = 1; i < chain.length; i++) {
-    const p = proxies.find((x) => x.name === chain[i])
-    if (p) setValue(doc, p.node, 'dialer-proxy', chain[i - 1])
-  }
-  setValue(doc, node, 'type', 'select')
-  setValue(doc, node, 'proxies', [chain[chain.length - 1]])
 }

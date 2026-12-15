@@ -13,7 +13,6 @@ import { toast } from 'sonner'
 import { navigate } from 'wouter/use-browser-location'
 
 import { Button } from '@/components/ui/button'
-import { confirm } from '@/components/ui/confirm'
 import { Field } from '@/components/ui/input'
 import {
   DropdownMenu,
@@ -39,13 +38,11 @@ import { AdvancedSection, showsTestSettings, TestSection } from './group-setting
 import { UsageSection } from './group-usage'
 import { members, poolOf } from './members'
 import {
-  convertRelay,
   editGroup,
   GROUP_TYPES,
   isGroupType,
   localMessage,
   nameProblem,
-  relayProblem,
   renameDefaultSelected,
   TYPE_INFO,
   type GroupType,
@@ -81,70 +78,6 @@ function Problems({ list, name }: { list: Diagnostic[]; name: string }) {
           <span className="leading-relaxed">{m}</span>
         </div>
       ))}
-    </div>
-  )
-}
-
-function RelayNotice({ group }: { group: GroupView }) {
-  const doc = useDoc()
-  const chain = group.proxies
-  const problem = relayProblem(doc, chain)
-  const ref = { index: group.index, name: group.name }
-
-  const convert = async () => {
-    const last = chain[chain.length - 1]!
-    const ok = await confirm({
-      title: '转换为前置代理？',
-      description: (
-        <>
-          会依次设置{' '}
-          {chain
-            .slice(1)
-            .map((n, i) => `${n} 经过 ${chain[i]}`)
-            .join('，')}
-          。这些节点在别处使用时也会经过前置代理。「{group.name}」改为手动选择，只包含 {last}。
-        </>
-      ),
-      confirm: '转换',
-    })
-    if (ok)
-      editGroup(ref, `把 relay 策略组「${group.name}」转换为前置代理`, (d, node) =>
-        convertRelay(d, node, chain),
-      )
-  }
-
-  return (
-    <div className="grid gap-2.5 rounded-lg bg-destructive/8 px-3.5 py-3 text-[13px]">
-      <div className="flex items-start gap-2">
-        <AlertCircleIcon className="mt-0.5 size-4 shrink-0 text-destructive" />
-        <div className="grid gap-1 leading-relaxed">
-          <span className="font-medium">Mihomo 已经移除了 relay 类型，这个策略组无法加载。</span>
-          <span className="text-muted-foreground">
-            链式代理现在由节点的 dialer-proxy（前置代理）实现。
-            {problem
-              ? `无法自动转换：${problem}。`
-              : `可以自动转换这条链路：${chain.join(' → ')}。`}
-          </span>
-        </div>
-      </div>
-      <div className="flex flex-wrap gap-2 pl-6">
-        {!problem && (
-          <Button size="sm" onClick={() => void convert()}>
-            转换为前置代理
-          </Button>
-        )}
-        <Button
-          size="sm"
-          variant="outline"
-          onClick={() =>
-            editGroup(ref, `把「${group.name}」改为手动选择`, (d, node) =>
-              setValue(d, node, 'type', 'select'),
-            )
-          }
-        >
-          改为手动选择
-        </Button>
-      </div>
     </div>
   )
 }
@@ -194,12 +127,9 @@ export function GroupEditor({
   const preferLocal = typing || text !== saved
   const list = shownMembers(result, server, preferLocal)
 
-  // Members and subscriptions show their own problems; relay has its own notice.
+  // Members and subscriptions show their own problems.
   const problems = diagnosticsAt(diagnostics, 'proxy-groups', group.index).filter(
-    (d) =>
-      d.path[2] !== 'proxies' &&
-      d.path[2] !== 'use' &&
-      !(group.type === 'relay' && d.message.includes('relay')),
+    (d) => d.path[2] !== 'proxies' && d.path[2] !== 'use',
   )
 
   const rename = (to: string) => {
@@ -239,11 +169,9 @@ export function GroupEditor({
 
   const typeHint = isGroupType(group.type)
     ? TYPE_INFO[group.type].hint
-    : group.type === 'relay'
-      ? 'relay 已被移除，见上方说明。'
-      : group.type
-        ? `「${group.type}」不是有效的类型，请选择一个。`
-        : '还没有设置类型，请选择一个。'
+    : group.type
+      ? `「${group.type}」不是有效的类型，请选择一个。`
+      : '还没有设置类型，请选择一个。'
 
   return (
     <div className="mx-auto w-full max-w-3xl px-4 pt-4 pb-16 md:px-8 md:pt-6">
@@ -308,10 +236,9 @@ export function GroupEditor({
       </header>
 
       <fieldset disabled={readOnly} className="min-w-0">
-        {(problems.length > 0 || group.type === 'relay') && (
-          <div className="mb-6 grid gap-3">
+        {problems.length > 0 && (
+          <div className="mb-6">
             <Problems list={problems} name={group.name} />
-            {group.type === 'relay' && <RelayNotice group={group} />}
           </div>
         )}
         <Section title="类型" className="border-t-0 pt-0">

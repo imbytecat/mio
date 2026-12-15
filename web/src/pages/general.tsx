@@ -22,7 +22,6 @@ import {
   asString,
   change,
   commit,
-  ensureMapAt,
   mapAt,
   readAt,
   useLocked,
@@ -161,7 +160,6 @@ const FIND_PROCESS: Option<'strict' | 'always' | 'off'>[] = [
 ]
 
 function Running() {
-  const fingerprint = useSetting(['global-client-fingerprint'])
   return (
     <Section id="general.running" title="运行">
       <ChoiceRow
@@ -217,24 +215,6 @@ function Running() {
         def={false}
         hint="Android 上始终关闭"
       />
-      {fingerprint.set && (
-        <SectionNotice
-          action={
-            <Button
-              size="xs"
-              variant="outline"
-              onClick={() =>
-                commit(['global-client-fingerprint'], undefined, '删除 global-client-fingerprint')
-              }
-            >
-              删除
-            </Button>
-          }
-        >
-          global-client-fingerprint 已在 Mihomo 1.19.35 移除，不再生效。请改在节点上设置
-          client-fingerprint。
-        </SectionNotice>
-      )}
     </Section>
   )
 }
@@ -526,37 +506,6 @@ function SniffRow({ name, hint, ports }: (typeof PROTOCOLS)[number]) {
   )
 }
 
-/** The old `sniffing` + `port-whitelist` pair, still read when `sniff` is empty. */
-function LegacySniffing() {
-  const doc = useDoc()
-  const legacy = asList(readAt(doc, ['sniffer', 'sniffing']))
-  const whitelist = asList(readAt(doc, ['sniffer', 'port-whitelist']))
-  const modern = (mapAt(doc, ['sniffer', 'sniff'])?.items.length ?? 0) > 0
-  if (legacy.length === 0 || modern) return null
-  const convert = () =>
-    change('转换为新的嗅探写法', (d) => {
-      for (const proto of legacy) {
-        const path: Path = ['sniffer', 'sniff', proto.toUpperCase()]
-        if (whitelist.length > 0) writeListAt(d, [...path, 'ports'], whitelist.map(portValue))
-        else ensureMapAt(d, path)
-      }
-      writeAt(d, ['sniffer', 'sniffing'], undefined)
-      writeAt(d, ['sniffer', 'port-whitelist'], undefined)
-    })
-  return (
-    <SectionNotice
-      action={
-        <Button size="xs" variant="outline" onClick={convert}>
-          转换
-        </Button>
-      }
-    >
-      在用旧写法 sniffing / port-whitelist（{legacy.join('、')}）。Mihomo
-      还能读取，转换成新写法后可以按协议设置端口。
-    </SectionNotice>
-  )
-}
-
 function Sniffer() {
   const sniffer = (...keys: string[]): Path => ['sniffer', ...keys]
   return (
@@ -566,7 +515,6 @@ function Sniffer() {
       description="从连接内容里读出域名，只有 IP 的连接也能按域名分流"
       enable={{ path: sniffer('enable'), def: false, label: '域名嗅探' }}
     >
-      <LegacySniffing />
       {PROTOCOLS.map((p) => (
         <SniffRow key={p.name} {...p} />
       ))}

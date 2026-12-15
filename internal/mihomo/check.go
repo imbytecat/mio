@@ -181,8 +181,6 @@ func (d *checker) groups() {
 	for i, g := range d.c.Groups {
 		path := []any{"proxy-groups", i}
 		switch {
-		case g.Type == "relay":
-			d.add("error", g.Line, fmt.Sprintf("策略组 %s：relay 已被移除，请改用节点的 dialer-proxy", g.Name), path...)
 		case g.Type == "":
 			d.add("error", g.Line, fmt.Sprintf("策略组 %s 缺少 type", g.Name), path...)
 		case !slices.Contains(groupTypes, g.Type):

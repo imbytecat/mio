@@ -5,14 +5,12 @@ import { edit, findNamed, namedItems, parseDoc, seqOf } from '@/lib/yaml'
 import {
   addToList,
   cloneGroup,
-  convertRelay,
   deleteGroup,
   inertKeys,
   localMessage,
   nameProblem,
   onlyFallback,
   readGroup,
-  relayProblem,
   renameDefaultSelected,
   setFlag,
   setIncludeAll,
@@ -64,7 +62,6 @@ describe('names', () => {
       '没有成员：添加 proxies',
     )
     expect(localMessage('策略组 自动 的类型 relay2 无效', '自动')).toBe('类型 relay2 无效')
-    expect(localMessage('策略组 自动：relay 已被移除', '自动')).toBe('relay 已被移除')
     expect(localMessage('策略组循环引用：自动 → 自动', '自动')).toBe('策略组循环引用：自动 → 自动')
   })
 })
@@ -142,33 +139,5 @@ describe('editing', () => {
       '  - name: 节点选择 副本\n    type: select\n    proxies: [自动, A, DIRECT]',
     )
     expect(out.match(/# 主力/g)).toHaveLength(1)
-  })
-})
-
-describe('relay', () => {
-  const relay = base.replace(
-    '  - {name: 只有自动, type: select, proxies: [自动], default-selected: 自动}',
-    '  - {name: 链, type: relay, proxies: [自动, B, C]}',
-  )
-
-  it('turns a chain into dialer-proxy settings', () => {
-    const doc = parseDoc(relay)
-    expect(relayProblem(doc, ['自动', 'B', 'C'])).toBeNull()
-    expect(relayProblem(doc, ['A', '自动'])).toContain('不是 proxies 里的节点')
-    expect(relayProblem(doc, ['A'])).toContain('少于两个')
-    const out = edit(relay, (d) =>
-      convertRelay(d, findNamed(d, 'proxy-groups', '链')!.node, ['自动', 'B', 'C']),
-    )!
-    expect(out).toContain('{name: B, type: vmess, dialer-proxy: 自动}')
-    expect(out).toContain('{name: C, type: trojan, dialer-proxy: B}')
-    expect(out).toContain('{name: 链, type: select, proxies: [C]}')
-  })
-
-  it('will not overwrite another dialer-proxy', () => {
-    const taken = relay.replace(
-      '{name: C, type: trojan}',
-      '{name: C, type: trojan, dialer-proxy: A}',
-    )
-    expect(relayProblem(parseDoc(taken), ['自动', 'B', 'C'])).toContain('已有前置代理 A')
   })
 })

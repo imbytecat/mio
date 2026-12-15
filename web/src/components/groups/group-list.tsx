@@ -47,7 +47,6 @@ export function TypeIcon({ type, className }: { type: string; className?: string
 
 export function typeLabel(type: string): string {
   if (isGroupType(type)) return TYPE_INFO[type].label
-  if (type === 'relay') return 'relay（已移除）'
   return type ? `未知类型 ${type}` : '未设置类型'
 }
 

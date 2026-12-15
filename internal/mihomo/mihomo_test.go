@@ -114,7 +114,7 @@ rules:
 		"warning: 代理集合 sub 没有被任何策略组使用",
 		"error: 策略组循环引用：G1 → G2 → G1",
 		"error: 成员 missing 不存在",
-		"error: 策略组 G3：relay 已被移除，请改用节点的 dialer-proxy",
+		"error: 策略组 G3 的类型 relay 无效",
 		"error: sub 是代理集合，请放到 use 而不是 proxies",
 		"error: 策略组 G5 没有成员：添加 proxies、use 或打开 include-all",
 		"error: 策略组 G6 的 empty-fallback 需要是节点或内置出口",

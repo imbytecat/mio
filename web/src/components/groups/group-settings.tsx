@@ -9,7 +9,7 @@ import { Select, Switch } from '@/components/ui/menu'
 import { setValue } from '@/lib/yaml'
 
 import { CommitInput, NumberInput, Section, SwitchRow } from './fields'
-import { editGroup, inertKeys, REMOVED_KEYS, setFlag, STRATEGIES, type GroupView } from './model'
+import { editGroup, inertKeys, MISPLACED_KEYS, setFlag, STRATEGIES, type GroupView } from './model'
 
 const AUTO_TYPES = ['url-test', 'fallback', 'load-balance']
 const SELECT_TEST_KEYS = [
@@ -332,7 +332,7 @@ export function AdvancedSection({ group, onReveal }: { group: GroupView; onRevea
         />
       </Field>
 
-      {group.removed.map((key) => (
+      {group.misplaced.map((key) => (
         <Notice
           key={key}
           action={
@@ -341,7 +341,7 @@ export function AdvancedSection({ group, onReveal }: { group: GroupView; onRevea
             </Button>
           }
         >
-          {REMOVED_KEYS[key]}。
+          {MISPLACED_KEYS[key]}。
         </Notice>
       ))}
 
