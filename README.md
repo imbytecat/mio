@@ -34,6 +34,8 @@ mio reset-password [-data data]
 
 日志写到标准错误，默认是便于阅读的文本，`-log-format json` 输出 JSON；`-log-level` 可选 `debug`（含每个请求）、`info`、`warn`、`error`。两项也可以用环境变量 `MIO_LOG_LEVEL`、`MIO_LOG_FORMAT` 设置。面板的「日志」页显示最近 1000 条。日志里的订阅和规则集地址只保留域名，订阅链接的令牌、密码和 Cookie 不会写进日志。
 
+和 Mihomo 一样，Mio 不自己写日志文件，保存和轮转交给运行环境：用 Compose 时 `compose.yaml` 把日志限制为 3 个 10 MB 的文件，`docker compose logs mio` 查看；用 systemd 运行时日志进 journald，`journalctl -u mio` 查看。
+
 忘记密码时在主机上运行 `mio reset-password`；用 Compose 时运行 `docker compose exec mio /mio reset-password -data /data`。重置会退出所有登录，配置和订阅链接不受影响。备份时先停止服务，再复制整个数据目录。
 
 ## 使用
