@@ -1,27 +1,4 @@
-# Dependencies and tool caches
 node_modules/
-.pnpm-store/
-.cache/
-.vite/
-*.tsbuildinfo
-
-# Build output: the panel and the compiled binary
 dist/
-
-# Local data directory
+# Default data directory of `mise run dev`
 data/
-
-# Local credentials
-.env
-.env.*
-
-# Private documents and local exports, including backups from other tools
-*-backup-*.yaml
-*-settings-*.json
-*.private.*
-
-# Logs
-*.log
-
-# Local database copies
-mio.sqlite*

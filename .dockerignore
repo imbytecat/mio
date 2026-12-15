@@ -1,5 +1,4 @@
 **
-!LICENSE
 !mise.toml
 !go.mod
 !go.sum
@@ -19,6 +18,3 @@
 !web/src/**/*.svg
 **/*_test.go
 **/*.test.*
-**/*.spec.*
-**/__tests__/**
-**/testdata/**
