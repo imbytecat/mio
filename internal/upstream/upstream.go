@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"slices"
 	"strings"
@@ -18,6 +19,7 @@ import (
 
 	"golang.org/x/sync/singleflight"
 
+	"github.com/imbytecat/mio/internal/logs"
 	"github.com/imbytecat/mio/internal/store"
 )
 
@@ -25,7 +27,22 @@ const (
 	KindProxy = "proxy"
 	KindRule  = "rule"
 	KindGeo   = "geo"
+	// A whole config imported from a link, downloaded once.
+	kindConfig = "config"
 )
+
+// noun names a kind in log messages.
+func noun(kind string) string {
+	switch kind {
+	case KindProxy:
+		return "订阅"
+	case KindRule:
+		return "规则集"
+	case KindGeo:
+		return "Geo 数据库"
+	}
+	return "配置"
+}
 
 // UserAgent matches what Mihomo sends, so subscription services return
 // the Clash format.
@@ -138,20 +155,26 @@ func (f *Fetcher) Fetch(ctx context.Context, req Request) (*store.Snapshot, erro
 		case <-ctx.Done():
 			return nil, ctx.Err()
 		}
-		attempted := time.Now().Unix()
-		body, info, err := f.download(ctx, req)
+		start := time.Now()
+		attempted := start.Unix()
+		res, err := f.download(ctx, req)
 		if err != nil {
 			// Shutting down or the caller gone is not the upstream's fault.
 			if ctx.Err() != nil {
+				slog.Debug(noun(req.Kind)+"下载已取消", "kind", req.Kind, "source", logs.Origin(req.URL))
 				return nil, err
 			}
+			logDownload(req, start, res, err)
 			if perr := f.store.FailSnapshot(key, req.URL, attempted, err.Error()); perr != nil {
+				slog.Error("无法记录下载结果", "kind", req.Kind, "source", logs.Origin(req.URL), "error", perr)
 				return nil, perr
 			}
 			return nil, err
 		}
-		sn := &store.Snapshot{Key: key, URL: req.URL, Info: info, Fetched: attempted, Attempted: attempted, Size: len(body), Body: body}
+		logDownload(req, start, res, nil)
+		sn := &store.Snapshot{Key: key, URL: req.URL, Info: res.info, Fetched: attempted, Attempted: attempted, Size: len(res.body), Body: res.body}
 		if err := f.store.PutSnapshot(sn); err != nil {
+			slog.Error("无法保存下载的内容", "kind", req.Kind, "source", logs.Origin(req.URL), "error", err)
 			return nil, err
 		}
 		return sn, nil
@@ -200,15 +223,36 @@ func validURL(s string) bool {
 
 var errTooLarge = errors.New("内容超过大小限制")
 
-func (f *Fetcher) download(ctx context.Context, req Request) ([]byte, string, error) {
+// response is what a download got. status is 0 when no response came.
+type response struct {
+	body   []byte
+	info   string
+	status int
+}
+
+// logDownload records how a download went. Only the scheme and host of the
+// link are logged: its path or query often holds a token.
+func logDownload(req Request, start time.Time, res response, err error) {
+	attrs := []any{"kind", req.Kind, "source", logs.Origin(req.URL)}
+	if res.status != 0 {
+		attrs = append(attrs, "status", res.status)
+	}
+	if err != nil {
+		slog.Warn(noun(req.Kind)+"下载失败", append(attrs, "duration", logs.Since(start), "error", err)...)
+		return
+	}
+	slog.Info(noun(req.Kind)+"下载成功", append(attrs, "bytes", len(res.body), "duration", logs.Since(start))...)
+}
+
+func (f *Fetcher) download(ctx context.Context, req Request) (response, error) {
 	if !validURL(req.URL) {
-		return nil, "", errors.New("需要完整的 http(s) 地址")
+		return response{}, errors.New("需要完整的 http(s) 地址")
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout(req.Kind))
 	defer cancel()
 	r, err := http.NewRequestWithContext(ctx, http.MethodGet, req.URL, nil)
 	if err != nil {
-		return nil, "", errors.New("地址格式有误")
+		return response{}, errors.New("地址格式有误")
 	}
 	r.Header.Set("User-Agent", UserAgent)
 	for k, values := range req.Header {
@@ -220,26 +264,28 @@ func (f *Fetcher) download(ctx context.Context, req Request) ([]byte, string, er
 	resp, err := f.client.Do(r)
 	if err != nil {
 		if errors.Is(err, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			return nil, "", errors.New("连接超时")
+			return response{}, errors.New("连接超时")
 		}
-		return nil, "", errors.New("无法连接：" + shortError(err))
+		return response{}, errors.New("无法连接：" + shortError(err))
 	}
 	defer resp.Body.Close()
+	res := response{status: resp.StatusCode}
 	if resp.StatusCode != http.StatusOK {
-		return nil, "", fmt.Errorf("上游返回 HTTP %d", resp.StatusCode)
+		return res, fmt.Errorf("上游返回 HTTP %d", resp.StatusCode)
 	}
 	max := limit(req.Kind)
 	body, err := io.ReadAll(io.LimitReader(resp.Body, max+1))
 	if err != nil {
-		return nil, "", errors.New("下载中断")
+		return res, errors.New("下载中断")
 	}
 	if int64(len(body)) > max {
-		return nil, "", errTooLarge
+		return res, errTooLarge
 	}
 	if len(body) == 0 {
-		return nil, "", errors.New("上游返回了空内容")
+		return res, errors.New("上游返回了空内容")
 	}
-	return body, resp.Header.Get("Subscription-Userinfo"), nil
+	res.body, res.info = body, resp.Header.Get("Subscription-Userinfo")
+	return res, nil
 }
 
 // shortError keeps the cause but drops the URL, which may hold a token.
@@ -256,6 +302,9 @@ func shortError(err error) string {
 
 // Get downloads a URL once without caching it, for importing a whole config.
 func (f *Fetcher) Get(ctx context.Context, url string) ([]byte, error) {
-	body, _, err := f.download(ctx, Request{Kind: KindProxy, URL: url})
-	return body, err
+	req := Request{Kind: kindConfig, URL: url}
+	start := time.Now()
+	res, err := f.download(ctx, req)
+	logDownload(req, start, res, err)
+	return res.body, err
 }

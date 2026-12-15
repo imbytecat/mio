@@ -28,9 +28,11 @@ docker compose logs mio
 从 [Releases](https://github.com/imbytecat/mio/releases) 下载对应系统的压缩包，核对 `checksums.txt`，解压后运行 `./mio`（Windows 为 `mio.exe`），打开终端里的设置链接。不需要安装 Node.js、Go 或数据库。
 
 ```text
-mio [-listen 127.0.0.1:8787] [-data data]
+mio [-listen 127.0.0.1:8787] [-data data] [-log-level info] [-log-format text]
 mio reset-password [-data data]
 ```
+
+日志写到标准错误，默认是便于阅读的文本，`-log-format json` 输出 JSON；`-log-level` 可选 `debug`（含每个请求）、`info`、`warn`、`error`。两项也可以用环境变量 `MIO_LOG_LEVEL`、`MIO_LOG_FORMAT` 设置。面板的「日志」页显示最近 1000 条。日志里的订阅和规则集地址只保留域名，订阅链接的令牌、密码和 Cookie 不会写进日志。
 
 忘记密码时在主机上运行 `mio reset-password`；用 Compose 时运行 `docker compose exec mio /mio reset-password -data /data`。重置会退出所有登录，配置和订阅链接不受影响。备份时先停止服务，再复制整个数据目录。
 

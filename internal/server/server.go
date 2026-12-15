@@ -6,7 +6,7 @@ import (
 	"errors"
 	"io"
 	"io/fs"
-	"log"
+	"log/slog"
 	"net/http"
 	"path"
 	"strings"
@@ -105,7 +105,7 @@ func (s *Server) serve(fn handler) http.HandlerFunc {
 		if err != nil {
 			status := statusOf(err)
 			if status >= 500 {
-				log.Printf("%s %s: %v", r.Method, r.URL.Path, err)
+				slog.Error("请求出错", "method", r.Method, "path", r.URL.Path, "status", status, "error", err)
 			}
 			body := map[string]any{"error": err.Error()}
 			var detailed interface{ Details() map[string]any }
@@ -171,6 +171,7 @@ func (s *Server) Handler() http.Handler {
 	api.HandleFunc("DELETE /api/sessions/{id}", s.admin(func(_ http.ResponseWriter, r *http.Request) (any, error) {
 		return nil, s.auth.Revoke(r.Context(), r.PathValue("id"))
 	}))
+	s.logRoutes(api)
 	s.profileRoutes(api)
 	s.toolRoutes(api)
 	s.previewRoutes(api)
@@ -186,7 +187,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/", s.page)
 
 	protect := http.NewCrossOriginProtection()
-	return protect.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	return accessLog(protect.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "no-referrer")
@@ -197,7 +198,7 @@ func (s *Server) Handler() http.Handler {
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, limit)
 		mux.ServeHTTP(w, r)
-	}))
+	})))
 }
 
 func (s *Server) assets(w http.ResponseWriter, r *http.Request) {
@@ -230,6 +231,7 @@ func (s *Server) page(w http.ResponseWriter, r *http.Request) {
 	}
 	page, err := fs.ReadFile(s.web, "index.html")
 	if err != nil {
+		slog.Error("面板尚未构建", "error", err)
 		http.Error(w, "面板尚未构建：请先运行 mise run build:web", http.StatusServiceUnavailable)
 		return
 	}

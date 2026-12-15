@@ -8,14 +8,17 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
+	"github.com/imbytecat/mio/internal/logs"
 	"github.com/imbytecat/mio/internal/mihomo"
 	"github.com/imbytecat/mio/internal/store"
 	"github.com/imbytecat/mio/internal/upstream"
@@ -127,21 +130,31 @@ func plainError(w http.ResponseWriter, status int, msg string) {
 // published loads the link and the config devices should receive.
 func (s *Server) published(w http.ResponseWriter, r *http.Request) (*store.Link, *store.Profile, *mihomo.Config, bool) {
 	link, err := s.store.LinkByToken(r.PathValue("token"))
-	if err != nil {
+	var p *store.Profile
+	if err == nil {
+		p, err = s.store.Profile(link.Profile)
+	}
+	if errors.Is(err, store.ErrNotFound) {
+		// A device still using a deleted or replaced link.
+		slog.Warn("设备使用了无效的订阅链接", "ip", logs.ClientIP(r), "ua", userAgent(r))
 		plainError(w, http.StatusNotFound, "订阅链接无效或已被删除")
 		return nil, nil, nil, false
 	}
-	p, err := s.store.Profile(link.Profile)
 	if err != nil {
-		plainError(w, http.StatusNotFound, "订阅链接无效或已被删除")
+		slog.Error("无法读取订阅链接", "error", err)
+		plainError(w, http.StatusInternalServerError, "无法读取数据库")
 		return nil, nil, nil, false
 	}
 	if p.Published == nil {
+		slog.Warn("设备拉取了还没有发布的配置", "link", link.Label, "link_id", link.ID, "profile", p.Name,
+			"ip", logs.ClientIP(r), "ua", userAgent(r))
 		plainError(w, http.StatusServiceUnavailable, "这份配置还没有发布")
 		return nil, nil, nil, false
 	}
 	c, err := mihomo.Parse([]byte(p.PublishedBody))
 	if err != nil {
+		// Not the parse error: it would quote the config, secrets included.
+		slog.Error("已发布的配置无法读取", "profile", p.Name, "version", p.Published.Number)
 		plainError(w, http.StatusInternalServerError, "已发布的配置无法读取")
 		return nil, nil, nil, false
 	}
@@ -192,11 +205,15 @@ func (s *Server) deviceConfig(w http.ResponseWriter, r *http.Request) {
 			return f, nil
 		})
 		if err != nil {
+			slog.Error("无法为设备编译配置", "link", link.Label, "link_id", link.ID, "profile", p.Name,
+				"version", p.Published.Number, "error", err)
 			plainError(w, http.StatusBadGateway, err.Error())
 			return
 		}
 		f = v.(*compiledFile)
 	}
+	slog.Info("设备拉取配置", "link", link.Label, "link_id", link.ID, "profile", p.Name,
+		"version", p.Published.Number, "ip", logs.ClientIP(r), "ua", userAgent(r))
 
 	hd := w.Header()
 	hd.Set("Content-Type", "text/yaml; charset=utf-8")
@@ -243,7 +260,7 @@ func acceptsGzip(r *http.Request) bool {
 
 // deviceGeo serves Mio's copy of a Geo database the config points at.
 func (s *Server) deviceGeo(w http.ResponseWriter, r *http.Request) {
-	_, _, c, ok := s.published(w, r)
+	link, p, c, ok := s.published(w, r)
 	if !ok {
 		return
 	}
@@ -258,9 +275,13 @@ func (s *Server) deviceGeo(w http.ResponseWriter, r *http.Request) {
 	s.fetcher.Ensure(ctx, req)
 	sn := s.fetcher.Load(req)
 	if sn == nil {
+		slog.Error("设备要的 Geo 数据库下载不到，也没有存档", "name", name, "source", logs.Origin(req.URL),
+			"link", link.Label, "link_id", link.ID, "profile", p.Name)
 		plainError(w, http.StatusBadGateway, "Geo 数据库暂时下载不到，Mio 也没有存档")
 		return
 	}
+	slog.Info("设备下载 Geo 数据库", "name", name, "link", link.Label, "link_id", link.ID, "profile", p.Name,
+		"ip", logs.ClientIP(r), "ua", userAgent(r))
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	http.ServeContent(w, r, name, time.Unix(sn.Fetched, 0), bytes.NewReader(sn.Body))
@@ -287,6 +308,7 @@ func (s *Server) KeepFresh(ctx context.Context) {
 func (s *Server) refreshPublished(ctx context.Context) {
 	list, err := s.store.Profiles()
 	if err != nil {
+		slog.Error("后台刷新：无法读取配置列表", "error", err)
 		return
 	}
 	due := map[string]upstream.Request{}
@@ -296,10 +318,12 @@ func (s *Server) refreshPublished(ctx context.Context) {
 		}
 		p, err := s.store.Profile(info.ID)
 		if err != nil {
+			slog.Error("后台刷新：无法读取配置", "profile", info.Name, "error", err)
 			continue
 		}
 		c, err := mihomo.Parse([]byte(p.PublishedBody))
 		if err != nil {
+			slog.Error("后台刷新：已发布的配置无法读取", "profile", info.Name)
 			continue
 		}
 		for _, src := range sources(c) {
@@ -315,15 +339,28 @@ func (s *Server) refreshPublished(ctx context.Context) {
 			}
 		}
 	}
+	if len(due) == 0 {
+		slog.Debug("后台刷新：所有下载都还新")
+		return
+	}
+	start := time.Now()
+	var failed atomic.Int32
 	var wg sync.WaitGroup
 	for _, req := range due {
 		wg.Go(func() {
 			ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 			defer cancel()
-			s.fetcher.Fetch(ctx, req)
+			if _, err := s.fetcher.Fetch(ctx, req); err != nil {
+				failed.Add(1)
+			}
 		})
 	}
 	wg.Wait()
+	if ctx.Err() != nil {
+		return
+	}
+	// Each download logs its own result.
+	slog.Info("后台刷新完成", "total", len(due), "failed", failed.Load(), "duration", logs.Since(start))
 }
 
 // outdated reports whether Mio's copy is older than age, or missing.
@@ -337,6 +374,7 @@ func (s *Server) outdated(req upstream.Request, age time.Duration) bool {
 func (s *Server) prune() {
 	list, err := s.store.Profiles()
 	if err != nil {
+		slog.Error("清理：无法读取配置列表", "error", err)
 		return
 	}
 	used := []string{}
@@ -345,6 +383,7 @@ func (s *Server) prune() {
 	for _, info := range list {
 		p, err := s.store.Profile(info.ID)
 		if err != nil {
+			slog.Error("清理：无法读取配置", "profile", info.Name, "error", err)
 			return
 		}
 		texts := []string{p.Draft}
@@ -367,14 +406,19 @@ func (s *Server) prune() {
 		}
 		ls, err := s.store.Links(info.ID)
 		if err != nil {
+			slog.Error("清理：无法读取订阅链接", "profile", info.Name, "error", err)
 			return
 		}
 		for _, l := range ls {
 			links[l.ID] = true
 		}
 	}
-	if known {
-		s.store.PruneSnapshots(used, time.Now().Add(-unusedFor).Unix())
+	if !known {
+		slog.Debug("清理：有配置无法解析，暂不清理下载")
+	} else if n, err := s.store.PruneSnapshots(used, time.Now().Add(-unusedFor).Unix()); err != nil {
+		slog.Error("清理：无法删除不再使用的下载", "error", err)
+	} else if n > 0 {
+		slog.Info("已清理不再使用的下载", "count", n)
 	}
 	s.files.mu.Lock()
 	defer s.files.mu.Unlock()

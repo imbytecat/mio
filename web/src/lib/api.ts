@@ -3,6 +3,7 @@ import type {
   ConvertedProxy,
   Inspection,
   Link,
+  LogPage,
   Profile,
   ProfileInfo,
   ProxyPreview,
@@ -90,6 +91,8 @@ export const api = {
     post<{ ok: true }>('/api/password', { current, next }),
   sessions: () => get<BrowserSession[]>('/api/sessions'),
   revokeSession: (id: string) => del<{ ok: true }>(`/api/sessions/${enc(id)}`),
+  /** The entries newer than after, oldest first. */
+  logs: (after = 0) => get<LogPage>(`/api/logs?after=${after}`),
 
   templates: () => get<Template[]>('/api/templates'),
   profiles: () => get<ProfileInfo[]>('/api/profiles'),

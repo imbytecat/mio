@@ -127,6 +127,29 @@ export interface BrowserSession {
   expires: number
 }
 
+export type LogLevel = 'debug' | 'info' | 'warn' | 'error'
+
+export interface LogField {
+  key: string
+  value: string
+}
+
+export interface LogEntry {
+  /** Increases with every entry, also across restarts. */
+  seq: number
+  /** Unix milliseconds. */
+  time: number
+  level: LogLevel
+  msg: string
+  attrs: LogField[]
+}
+
+export interface LogPage {
+  /** The lowest level Mio records. */
+  level: LogLevel
+  entries: LogEntry[]
+}
+
 interface RuleMatch {
   index: number
   rule: string

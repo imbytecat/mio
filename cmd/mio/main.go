@@ -6,14 +6,17 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"log/slog"
 	"net"
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 
 	"github.com/imbytecat/mio/internal/auth"
+	"github.com/imbytecat/mio/internal/logs"
 	"github.com/imbytecat/mio/internal/server"
 	"github.com/imbytecat/mio/internal/store"
 	"github.com/imbytecat/mio/internal/upstream"
@@ -45,6 +48,8 @@ func main() {
 	showVersion := flag.Bool("version", false, "显示版本后退出")
 	addr := flag.String("listen", "127.0.0.1:8787", "监听地址")
 	dir := flag.String("data", defaultDataDir, "数据目录（SQLite 数据库）")
+	logLevel := flag.String("log-level", envOr("MIO_LOG_LEVEL", "info"), "日志级别：debug、info、warn 或 error，也可用环境变量 MIO_LOG_LEVEL")
+	logFormat := flag.String("log-format", envOr("MIO_LOG_FORMAT", "text"), "日志格式：text 或 json，也可用环境变量 MIO_LOG_FORMAT")
 	flag.Parse()
 	if *showVersion {
 		fmt.Println("Mio", version)
@@ -54,9 +59,25 @@ func main() {
 		flag.Usage()
 		os.Exit(2)
 	}
-	if err := run(*addr, *dir); err != nil {
-		log.Fatal(err)
+	level, err := logs.ParseLevel(*logLevel)
+	if err == nil {
+		err = logs.Setup(os.Stderr, level, *logFormat)
 	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(2)
+	}
+	if err := run(*addr, *dir); err != nil {
+		slog.Error("Mio 出错退出", "error", err)
+		os.Exit(1)
+	}
+}
+
+func envOr(key, fallback string) string {
+	if v := os.Getenv(key); v != "" {
+		return v
+	}
+	return fallback
 }
 
 func run(addr, dir string) error {
@@ -81,16 +102,18 @@ func run(addr, dir string) error {
 	// Each download sets its own deadline.
 	fetcher := upstream.New(ctx, st, &http.Client{})
 	srv := server.New(st, a, fetcher, web.FS())
-	go srv.KeepFresh(ctx)
 
-	httpServer := http.Server{Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: time.Minute}
+	httpServer := http.Server{Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: time.Minute,
+		ErrorLog: slog.NewLogLogger(slog.Default().Handler(), slog.LevelError)}
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
 		<-ctx.Done()
+		slog.Info("正在关闭 Mio")
 		shutdown, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
-		if httpServer.Shutdown(shutdown) != nil {
+		if err := httpServer.Shutdown(shutdown); err != nil {
+			slog.Warn("仍有请求未完成，强制关闭", "error", err)
 			httpServer.Close()
 		}
 	}()
@@ -100,15 +123,19 @@ func run(addr, dir string) error {
 	if err != nil {
 		return err
 	}
+	data, _ := filepath.Abs(dir)
+	slog.Info("Mio 已启动", "version", version, "listen", listener.Addr().String(), "panel", base, "data", data,
+		"log_level", logs.LevelName(logs.Level()))
+	// The setup link is for whoever reads the terminal, not for the log.
 	if code != "" {
 		fmt.Fprintf(os.Stderr, "Mio %s 首次启动：请在 %.0f 分钟内打开下面的链接设置管理员密码（请勿转发）。\n%s#setup=%s\n",
 			version, auth.SetupLifetime.Minutes(), base, code)
-	} else {
-		log.Printf("Mio %s 已启动：%s", version, base)
 	}
+	go srv.KeepFresh(ctx)
 	if err := httpServer.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}
 	<-done
+	slog.Info("Mio 已关闭")
 	return nil
 }

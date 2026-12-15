@@ -10,6 +10,7 @@ import (
 	"crypto/subtle"
 	"database/sql"
 	"errors"
+	"log/slog"
 	"net/http"
 	"slices"
 	"strings"
@@ -22,6 +23,8 @@ import (
 	"github.com/alexedwards/scs/v2"
 	"github.com/mileusna/useragent"
 	"golang.org/x/time/rate"
+
+	"github.com/imbytecat/mio/internal/logs"
 )
 
 const (
@@ -76,7 +79,8 @@ func New(db *sql.DB) (*Auth, error) {
 			Store: store, Codec: scs.GobCodec{}, HashTokenInStore: true,
 			Lifetime: sessionLifetime, IdleTimeout: idleTimeout,
 			Cookie: scs.SessionCookie{Name: "mio", Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode, Persist: true},
-			ErrorFunc: func(w http.ResponseWriter, _ *http.Request, _ error) {
+			ErrorFunc: func(w http.ResponseWriter, _ *http.Request, err error) {
+				slog.Error("无法读写登录会话", "error", err)
 				http.Error(w, ErrStorage.Error(), http.StatusInternalServerError)
 			},
 		},
@@ -191,19 +195,24 @@ func (a *Auth) Status(ctx context.Context) (Status, error) {
 	return Status{SetupRequired: v == 0, Authenticated: v > 0 && v == a.sessions.GetInt64(ctx, "generation")}, nil
 }
 
+// device names the browser of a request, such as "Chrome · macOS".
+func device(r *http.Request) string {
+	ua := useragent.Parse(r.UserAgent())
+	name := cmp.Or(ua.Name, "浏览器")
+	if ua.OS != "" {
+		name += " · " + ua.OS
+	}
+	return name
+}
+
 func (a *Auth) signIn(r *http.Request, version int64) error {
 	ctx := r.Context()
 	if err := a.sessions.RenewToken(ctx); err != nil {
 		return ErrStorage
 	}
-	ua := useragent.Parse(r.UserAgent())
-	device := cmp.Or(ua.Name, "浏览器")
-	if ua.OS != "" {
-		device += " · " + ua.OS
-	}
 	a.sessions.Put(ctx, "generation", version)
 	a.sessions.Put(ctx, "id", rand.Text())
-	a.sessions.Put(ctx, "device", device)
+	a.sessions.Put(ctx, "device", device(r))
 	a.sessions.Put(ctx, "created", time.Now().Unix())
 	return nil
 }
@@ -219,6 +228,7 @@ func (a *Auth) Setup(r *http.Request, code, password string) error {
 	}
 	digest := sha256.Sum256([]byte(strings.TrimSpace(code)))
 	if !time.Now().Before(a.setupUntil) || subtle.ConstantTimeCompare(digest[:], a.setupDigest[:]) != 1 {
+		slog.Warn("设置管理员密码失败：设置码无效或已过期", "ip", logs.ClientIP(r))
 		return ErrSetupCode
 	}
 	hash, err := hashPassword(password)
@@ -230,7 +240,11 @@ func (a *Auth) Setup(r *http.Request, code, password string) error {
 	}
 	a.setupUntil = time.Time{}
 	a.setupDigest = [sha256.Size]byte{}
-	return a.signIn(r, 1)
+	if err := a.signIn(r, 1); err != nil {
+		return err
+	}
+	slog.Info("已设置管理员密码", "ip", logs.ClientIP(r), "device", device(r))
+	return nil
 }
 
 func (a *Auth) verify(password string) (int64, error) {
@@ -254,32 +268,46 @@ func (a *Auth) verify(password string) (int64, error) {
 
 func (a *Auth) Login(r *http.Request, password string) error {
 	if !a.attempts.Allow() {
+		slog.Warn("登录尝试过于频繁，已拒绝", "ip", logs.ClientIP(r))
 		return ErrThrottled
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	v, err := a.verify(password)
+	if errors.Is(err, ErrPassword) {
+		slog.Warn("登录失败：密码不正确", "ip", logs.ClientIP(r), "device", device(r))
+	}
 	if err != nil {
 		return err
 	}
-	return a.signIn(r, v)
+	if err := a.signIn(r, v); err != nil {
+		return err
+	}
+	slog.Info("登录成功", "ip", logs.ClientIP(r), "device", device(r))
+	return nil
 }
 
 func (a *Auth) Logout(r *http.Request) error {
+	name := a.sessions.GetString(r.Context(), "device")
 	if err := a.sessions.Destroy(r.Context()); err != nil {
 		return ErrStorage
+	}
+	if name != "" {
+		slog.Info("已退出登录", "ip", logs.ClientIP(r), "device", name)
 	}
 	return nil
 }
 
 func (a *Auth) ChangePassword(r *http.Request, current, next string) error {
 	if !a.attempts.Allow() {
+		slog.Warn("修改密码的尝试过于频繁，已拒绝", "ip", logs.ClientIP(r))
 		return ErrThrottled
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	v, err := a.verify(current)
 	if errors.Is(err, ErrPassword) {
+		slog.Warn("修改密码失败：当前密码不正确", "ip", logs.ClientIP(r), "device", device(r))
 		return errors.New("当前密码不正确")
 	}
 	if err != nil {
@@ -295,6 +323,7 @@ func (a *Auth) ChangePassword(r *http.Request, current, next string) error {
 	if err := savePassword(a.db, v, hash); err != nil {
 		return err
 	}
+	slog.Info("已修改管理员密码，其他浏览器已退出登录", "ip", logs.ClientIP(r), "device", device(r))
 	// The other sessions are gone; keep this browser signed in.
 	return a.signIn(r, v+1)
 }
@@ -352,11 +381,11 @@ func (a *Auth) Revoke(ctx context.Context, id string) error {
 	if id == m.GetString(ctx, "id") {
 		return ErrCurrentOnly
 	}
-	var key string
+	var key, name string
 	if err := m.Iterate(ctx, func(c context.Context) error {
 		if m.GetString(c, "id") == id {
 			// Iterate yields the stored (already hashed) key.
-			key = m.Token(c)
+			key, name = m.Token(c), m.GetString(c, "device")
 		}
 		return nil
 	}); err != nil {
@@ -368,5 +397,6 @@ func (a *Auth) Revoke(ctx context.Context, id string) error {
 	if m.Store.Delete(key) != nil {
 		return ErrStorage
 	}
+	slog.Info("已让一个浏览器退出登录", "device", name, "by", m.GetString(ctx, "device"))
 	return nil
 }

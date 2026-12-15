@@ -20,6 +20,7 @@ import {
   Redo2Icon,
   RocketIcon,
   ScanSearchIcon,
+  ScrollTextIcon,
   ServerIcon,
   SettingsIcon,
   SlidersHorizontalIcon,
@@ -262,6 +263,14 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
         </nav>
       )}
       <div className="mt-auto grid gap-0.5">
+        <Link
+          href="~/logs"
+          onClick={onNavigate}
+          className={cn(navItem, pathname.startsWith('/logs') && navActive)}
+        >
+          <ScrollTextIcon />
+          日志
+        </Link>
         <Link
           href="~/settings"
           onClick={onNavigate}

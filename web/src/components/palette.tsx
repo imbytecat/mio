@@ -13,6 +13,7 @@ import {
   Redo2Icon,
   RocketIcon,
   ScanSearchIcon,
+  ScrollTextIcon,
   ServerIcon,
   SettingsIcon,
   SlidersHorizontalIcon,
@@ -186,6 +187,13 @@ export function Palette() {
       icon: <SettingsIcon />,
       keywords: ['password', 'session'],
       run: () => go('/settings'),
+    },
+    {
+      id: 'logs',
+      label: '日志',
+      icon: <ScrollTextIcon />,
+      keywords: ['logs', 'error', '错误'],
+      run: () => go('/logs'),
     },
   ]
 

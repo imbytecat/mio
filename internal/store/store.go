@@ -324,6 +324,14 @@ func (s *Store) Versions(profile string) ([]VersionInfo, error) {
 	return list, rows.Err()
 }
 
+// VersionWithBody is the number of the newest version of a profile with
+// exactly this body, or 0 when there is none.
+func (s *Store) VersionWithBody(profile, body string) int {
+	var number int
+	s.db.QueryRow(`SELECT number FROM versions WHERE profile = ? AND body = ? ORDER BY number DESC LIMIT 1`, profile, body).Scan(&number)
+	return number
+}
+
 func (s *Store) Version(id int64) (*Version, error) {
 	var v Version
 	err := s.db.QueryRow(`SELECT id, profile, number, note, created, length(body), body FROM versions WHERE id = ?`, id).
