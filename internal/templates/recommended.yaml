@@ -182,7 +182,6 @@ rule-providers:
   lan:
     type: http
     behavior: classical
-    format: text
     url: https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/Lan/Lan.list
     interval: 86400
 
@@ -663,7 +662,6 @@ rule-providers:
   steamCn:
     type: http
     behavior: classical
-    format: text
     url: https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/SteamCN/SteamCN.list
     interval: 86400
 
@@ -671,7 +669,6 @@ rule-providers:
   gameCdn:
     type: http
     behavior: classical
-    format: text
     url: https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/Game/GameDownload/GameDownload.list
     interval: 86400
 
@@ -679,7 +676,6 @@ rule-providers:
   speedtest:
     type: http
     behavior: classical
-    format: text
     url: https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/Speedtest/Speedtest.list
     interval: 86400
 
@@ -687,7 +683,6 @@ rule-providers:
   aiSuite:
     type: http
     behavior: classical
-    format: text
     url: https://raw.githubusercontent.com/dler-io/Rules/main/Surge/Surge%203/Provider/AI%20Suite.list
     interval: 86400
 
@@ -695,7 +690,6 @@ rule-providers:
   gemini:
     type: http
     behavior: classical
-    format: text
     url: https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/Gemini/Gemini.list
     interval: 86400
 
@@ -703,7 +697,6 @@ rule-providers:
   openai:
     type: http
     behavior: classical
-    format: text
     url: https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/OpenAI/OpenAI.list
     interval: 86400
 
@@ -711,7 +704,6 @@ rule-providers:
   paypal:
     type: http
     behavior: classical
-    format: text
     url: https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/PayPal/PayPal.list
     interval: 86400
 
@@ -719,7 +711,6 @@ rule-providers:
   crypto:
     type: http
     behavior: classical
-    format: text
     url: https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/Crypto/Crypto.list
     interval: 86400
 
@@ -727,7 +718,6 @@ rule-providers:
   blizzard:
     type: http
     behavior: classical
-    format: text
     url: https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/Blizzard/Blizzard.list
     interval: 86400
 
@@ -735,7 +725,6 @@ rule-providers:
   discord:
     type: http
     behavior: classical
-    format: text
     url: https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/Discord/Discord.list
     interval: 86400
 
@@ -743,7 +732,6 @@ rule-providers:
   ea:
     type: http
     behavior: classical
-    format: text
     url: https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/EA/EA.list
     interval: 86400
 
@@ -751,7 +739,6 @@ rule-providers:
   epic:
     type: http
     behavior: classical
-    format: text
     url: https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/Epic/Epic.list
     interval: 86400
 
@@ -759,7 +746,6 @@ rule-providers:
   steam:
     type: http
     behavior: classical
-    format: text
     url: https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/Steam/Steam.list
     interval: 86400
 
@@ -767,7 +753,6 @@ rule-providers:
   xbox:
     type: http
     behavior: classical
-    format: text
     url: https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/Xbox/Xbox.list
     interval: 86400
 
@@ -775,7 +760,6 @@ rule-providers:
   duolingo:
     type: http
     behavior: classical
-    format: text
     url: https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/Duolingo/Duolingo.list
     interval: 86400
 
@@ -783,7 +767,6 @@ rule-providers:
   reddit:
     type: http
     behavior: classical
-    format: text
     url: https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/Reddit/Reddit.list
     interval: 86400
 
@@ -791,7 +774,6 @@ rule-providers:
   twitter:
     type: http
     behavior: classical
-    format: text
     url: https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/Twitter/Twitter.list
     interval: 86400
 
@@ -808,7 +790,6 @@ rule-providers:
   streaming:
     type: http
     behavior: classical
-    format: text
     url: https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/GlobalMedia/GlobalMedia_All_No_Resolve.list
     interval: 86400
 
@@ -816,7 +797,6 @@ rule-providers:
   china:
     type: http
     behavior: classical
-    format: text
     url: https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/China/China_All_No_Resolve.list
     interval: 86400
 
@@ -824,7 +804,6 @@ rule-providers:
   wechat:
     type: http
     behavior: classical
-    format: text
     url: https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/WeChat/WeChat.list
     interval: 86400
 
@@ -832,7 +811,6 @@ rule-providers:
   google:
     type: http
     behavior: classical
-    format: text
     url: https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/Google/Google.list
     interval: 86400
 
@@ -840,7 +818,6 @@ rule-providers:
   proxy:
     type: http
     behavior: classical
-    format: text
     url: https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/Proxy/Proxy_All_No_Resolve.list
     interval: 86400
 

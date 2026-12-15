@@ -67,6 +67,8 @@ type SourceState struct {
 	Total      int    `json:"total,omitempty"`
 	Skipped    int    `json:"skipped,omitempty"`
 	Refreshing bool   `json:"refreshing,omitempty"`
+	// Format names what a rule list was written for.
+	Format string `json:"format,omitempty"`
 }
 
 type Inspection struct {
@@ -213,19 +215,19 @@ func (s *Server) ruleState(p mihomo.RuleProvider) (SourceState, *mihomo.RuleSet)
 		if err != nil {
 			return SourceState{Status: "error", Error: err.Error()}, nil
 		}
-		return SourceState{Status: "local", Count: set.Count(), Skipped: set.Skipped}, set
+		return SourceState{Status: "local", Count: set.Count(), Skipped: len(set.Skipped), Format: set.Format}, set
 	case "http":
 		req := ruleRequest(p)
 		st, sn := s.snapshotState(req)
 		if sn == nil {
 			return st, nil
 		}
-		set, err := s.ruleSet(req, sn, p.Behavior, p.Format)
+		set, err := s.ruleSet(req, sn, p.Behavior)
 		if err != nil {
 			st.Status, st.Error = "error", err.Error()
 			return st, nil
 		}
-		st.Count, st.Skipped = set.Count(), set.Skipped
+		st.Count, st.Skipped, st.Format = set.Count(), len(set.Skipped), set.Format
 		return st, set
 	}
 	return SourceState{Status: "error", Error: "type 需要是 http 或 inline"}, nil
@@ -239,6 +241,7 @@ func (s *Server) toolRoutes(api *http.ServeMux) {
 	api.HandleFunc("POST /api/resolve", s.admin(withBody(s.resolve)))
 	api.HandleFunc("POST /api/convert", s.admin(withBody(s.convert)))
 	api.HandleFunc("POST /api/compile", s.admin(withBody(s.compilePreview)))
+	api.HandleFunc("POST /api/ruleset", s.admin(withBody(s.ruleSetView)))
 	api.HandleFunc("GET /api/geosite", s.admin(func(_ http.ResponseWriter, r *http.Request) (any, error) {
 		g, err := s.geosite(r.URL.Query().Get("url"))
 		if err != nil {
@@ -461,9 +464,9 @@ func (s *Server) proxies(req upstream.Request, sn *store.Snapshot) ([]map[string
 	return list, err
 }
 
-func (s *Server) ruleSet(req upstream.Request, sn *store.Snapshot, behavior, format string) (*mihomo.RuleSet, error) {
-	v, err := s.parsed("r:"+behavior+":"+format, req, sn, func(body []byte) (any, error) {
-		return mihomo.ParseRuleSet(behavior, format, body)
+func (s *Server) ruleSet(req upstream.Request, sn *store.Snapshot, behavior string) (*mihomo.RuleSet, error) {
+	v, err := s.parsed("r:"+behavior, req, sn, func(body []byte) (any, error) {
+		return mihomo.ParseRuleSet(behavior, body)
 	})
 	set, _ := v.(*mihomo.RuleSet)
 	return set, err

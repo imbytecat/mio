@@ -65,7 +65,6 @@ type RuleProvider struct {
 	Name     string
 	Type     string
 	Behavior string
-	Format   string
 	URL      string
 	Interval int
 	Header   map[string][]string
@@ -261,11 +260,19 @@ func (c *Config) readRuleProviders() {
 			c.problem("error", value.Line, "规则集合需要是一组键值", "rule-providers", name)
 			continue
 		}
-		c.RuleProviders = append(c.RuleProviders, RuleProvider{
-			Name: name, Type: str(spec["type"]), Behavior: str(spec["behavior"]), Format: str(spec["format"]),
-			URL: str(spec["url"]), Interval: integer(spec["interval"]),
-			Header: header(spec["header"]), Payload: strs(spec["payload"]), Line: m.Content[i].Line,
-		})
+		p := ReadRuleProvider(name, spec)
+		p.Line = m.Content[i].Line
+		c.RuleProviders = append(c.RuleProviders, p)
+	}
+}
+
+// ReadRuleProvider reads a rule-provider's settings. Mio recognizes the
+// format of the content, so format is not read.
+func ReadRuleProvider(name string, spec map[string]any) RuleProvider {
+	return RuleProvider{
+		Name: name, Type: str(spec["type"]), Behavior: str(spec["behavior"]),
+		URL: str(spec["url"]), Interval: integer(spec["interval"]),
+		Header: header(spec["header"]), Payload: strs(spec["payload"]),
 	}
 }
 

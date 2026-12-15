@@ -302,15 +302,6 @@ func (d *checker) ruleProviders() {
 		if !validBehavior(p.Behavior) {
 			d.add("error", p.Line, fmt.Sprintf("规则集合 %s 的 behavior 需要是 domain、ipcidr 或 classical", p.Name), path...)
 		}
-		switch p.Format {
-		case "", "yaml", "text":
-		case "mrs":
-			if p.Behavior == "classical" {
-				d.add("error", p.Line, fmt.Sprintf("规则集合 %s：mrs 格式只支持 domain 和 ipcidr", p.Name), path...)
-			}
-		default:
-			d.add("error", p.Line, fmt.Sprintf("规则集合 %s 的 format 需要是 yaml、text 或 mrs", p.Name), path...)
-		}
 		switch p.Type {
 		case "http":
 			if !validURL(p.URL) {

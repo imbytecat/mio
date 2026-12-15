@@ -148,7 +148,6 @@ rule-providers:
   ads:
     type: http
     behavior: domain
-    format: text
     url: "%[1]s/ads.txt"
 rules:
   - RULE-SET,ads,REJECT
@@ -416,7 +415,6 @@ func TestPrune(t *testing.T) {
   more:
     type: http
     behavior: domain
-    format: text
     url: "`+f.upstream.URL+`/ads.txt?more"
 `, 1)
 	f.call("PUT", "/api/profiles/"+p.ID+"/draft", map[string]any{"text": more, "rev": draft.Rev}, &draft)
@@ -551,6 +549,70 @@ func TestTools(t *testing.T) {
 	text = fmt.Sprintf("proxy-providers:\n  a: {type: http, url: \"%s/gone\"}\n", f.upstream.URL)
 	if code := f.call("POST", "/api/compile", map[string]string{"text": text}, &compiled); code != 400 || !strings.Contains(compiled.Error, "订阅「a」下载失败") {
 		t.Errorf("compile preview without a download: %d %+v", code, compiled)
+	}
+}
+
+func TestRuleSetPreview(t *testing.T) {
+	f := newFixture(t)
+	f.login()
+	type view struct {
+		State struct {
+			Status, Format string
+			Count, Skipped int
+		}
+		Fit       string
+		Keeps     map[string]int
+		Converted int
+		Matched   int
+		Entries   []struct{ Entry, From string }
+		Skipped   []struct {
+			Kind, Reason string
+			Count        int
+			Lines        []string
+		}
+	}
+	inline := map[string]any{"type": "inline", "behavior": "classical", "payload": []string{
+		"HOST-SUFFIX, example.com, Proxy", "USER-AGENT,Foo*", "DOMAIN,a.com", "DOMAIN,a.com",
+	}}
+	var v view
+	if code := f.call("POST", "/api/ruleset", map[string]any{"provider": inline}, &v); code != 200 {
+		t.Fatalf("preview: %d", code)
+	}
+	if v.State.Status != "local" || v.State.Format != "Quantumult X 规则" || v.State.Count != 2 || v.State.Skipped != 2 ||
+		v.Converted != 1 || v.Matched != 2 || v.Fit != "domain" || v.Keeps["classical"] != 3 {
+		t.Errorf("inline preview: %+v", v)
+	}
+	if len(v.Entries) != 2 || v.Entries[0].Entry != "DOMAIN-SUFFIX,example.com" || v.Entries[0].From != "HOST-SUFFIX, example.com, Proxy" || v.Entries[1].From != "" {
+		t.Errorf("entries: %+v", v.Entries)
+	}
+	if len(v.Skipped) != 2 || v.Skipped[0].Kind != "unsupported" || v.Skipped[0].Lines[0] != "USER-AGENT,Foo*" || v.Skipped[1].Kind != "ignored" {
+		t.Errorf("skipped: %+v", v.Skipped)
+	}
+	v = view{}
+	f.call("POST", "/api/ruleset", map[string]any{"provider": inline, "query": "EXAMPLE"}, &v)
+	if v.Matched != 1 || len(v.Entries) != 1 || len(v.Skipped) != 0 || v.State.Count != 2 {
+		t.Errorf("search: %+v", v)
+	}
+
+	// A list on the network downloads in the background, then reads.
+	remote := map[string]any{"type": "http", "behavior": "domain", "url": f.upstream.URL + "/ads.txt"}
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		v = view{}
+		f.call("POST", "/api/ruleset", map[string]any{"provider": remote}, &v)
+		if v.State.Status != "pending" || time.Now().After(deadline) {
+			break
+		}
+	}
+	if v.State.Status != "ok" || v.State.Format != "域名列表" || v.Matched != 2 || v.Entries[0].Entry != "+.ads.example" {
+		t.Errorf("remote preview: %+v", v)
+	}
+
+	// Devices get the converted list.
+	var compiled struct{ YAML, Error string }
+	text := "rule-providers:\n  q: {type: inline, behavior: classical, payload: ['host-suffix, example.com, proxy']}\nrules:\n  - RULE-SET,q,DIRECT\n"
+	f.call("POST", "/api/compile", map[string]string{"text": text}, &compiled)
+	if !strings.Contains(compiled.YAML, "DOMAIN-SUFFIX,example.com") || strings.Contains(compiled.YAML, "host-suffix") {
+		t.Errorf("compiled: %+v", compiled)
 	}
 }
 

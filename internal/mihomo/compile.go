@@ -115,17 +115,25 @@ func (c *Config) inlineProviders(src Sources) error {
 		for i := 0; i+1 < len(m.Content); i += 2 {
 			name, value := m.Content[i].Value, m.Content[i+1]
 			p := c.RuleProvider(name)
-			if p == nil || value.Kind != yaml.MappingNode || p.Type == "inline" {
+			if p == nil || value.Kind != yaml.MappingNode {
 				continue
 			}
-			if p.Type != "http" {
+			// Devices get every list written for Mihomo, whatever it was
+			// written in.
+			var set *RuleSet
+			var err error
+			switch p.Type {
+			case "inline":
+				set, err = InlineRuleSet(p.Behavior, p.Payload)
+			case "http":
+				var body []byte
+				if body, err = src.RuleBody(*p); err != nil {
+					return fmt.Errorf("规则集合「%s」%v", name, err)
+				}
+				set, err = ParseRuleSet(p.Behavior, body)
+			default:
 				return fmt.Errorf("规则集合「%s」的 type 只能是 http 或 inline", name)
 			}
-			body, err := src.RuleBody(*p)
-			if err != nil {
-				return fmt.Errorf("规则集合「%s」%v", name, err)
-			}
-			set, err := ParseRuleSet(p.Behavior, p.Format, body)
 			if err != nil {
 				return fmt.Errorf("规则集合「%s」的内容无法读取：%v", name, err)
 			}

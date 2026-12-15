@@ -1,4 +1,4 @@
-package mihomo
+package rule
 
 import (
 	"bytes"
@@ -6,7 +6,6 @@ import (
 	"errors"
 	"net/netip"
 	"regexp"
-	"strings"
 
 	"github.com/klauspost/compress/zstd"
 	P "github.com/metacubex/mihomo/constant/provider"
@@ -22,66 +21,82 @@ const (
 )
 
 var (
-	errMRS         = errors.New("MRS 规则集损坏、格式不符或超过大小限制")
-	providerDomain = regexp.MustCompile(`^(?:\+?\.)?(?:[\p{L}\p{N}_-]+|\*)(?:\.(?:[\p{L}\p{N}_-]+|\*))*$`)
+	errMRS    = errors.New("MRS 规则集损坏或超过大小限制")
+	mrsDomain = regexp.MustCompile(`^(?:\+?\.)?(?:[\p{L}\p{N}_-]+|\*)(?:\.(?:[\p{L}\p{N}_-]+|\*))*$`)
+	zstdMagic = []byte{0x28, 0xb5, 0x2f, 0xfd}
 )
 
-// decodeMRS converts a binary rule set into one entry per line: domain
-// patterns for the domain behavior, CIDR prefixes for ipcidr.
-func decodeMRS(behavior string, raw []byte) ([]string, error) {
-	var b P.RuleBehavior
-	switch behavior {
-	case "domain":
-		b = P.Domain
-	case "ipcidr":
-		b = P.IPCIDR
-	default:
-		return nil, errors.New("MRS 只支持 domain 和 ipcidr 两种 behavior")
+// readMRS reads Mihomo's binary rule sets. Domain sets come out in Clash's
+// domain list syntax and are read as such.
+func readMRS(raw []byte) (*List, error) {
+	ipcidr, entries, err := decodeMRS(raw)
+	if err != nil {
+		return nil, err
 	}
+	if !ipcidr {
+		list := readLines(entries, true)
+		list.Format = "MRS"
+		return list, nil
+	}
+	list := &List{Format: "MRS"}
+	for _, e := range entries {
+		list.Rules = append(list.Rules, Rule{Type: IPCIDR, Value: e, Line: e})
+	}
+	return list, nil
+}
+
+// decodeMRS converts a binary rule set into one entry per line: domain
+// patterns for a domain set, CIDR prefixes for an IP set.
+func decodeMRS(raw []byte) (ipcidr bool, entries []string, err error) {
 	decoder, err := zstd.NewReader(nil, zstd.WithDecoderConcurrency(1), zstd.WithDecoderMaxMemory(maxMRSBytes))
 	if err != nil {
-		return nil, errMRS
+		return false, nil, errMRS
 	}
 	defer decoder.Close()
 	data, err := decoder.DecodeAll(raw, nil)
 	if err != nil || len(data) < 21 || !bytes.Equal(data[:4], provider.MrsMagicBytes[:]) {
-		return nil, errMRS
+		return false, nil, errMRS
 	}
-	if data[4] != b.Byte() {
-		return nil, errors.New("MRS 文件的 behavior 与配置不一致")
+	switch data[4] {
+	case P.Domain.Byte():
+	case P.IPCIDR.Byte():
+		ipcidr = true
+	default:
+		return false, nil, errors.New("MRS 规则集只能是域名或 IP 段")
 	}
 	count := binary.BigEndian.Uint64(data[5:13])
 	_, payload := mrsVector(data[13:], 1) // reserved header extension
 	if count == 0 || count > maxMRSRules || len(payload) == 0 || payload[0] != 1 {
-		return nil, errMRS
+		return false, nil, errMRS
 	}
-	if b == P.IPCIDR {
-		return decodeMRSRanges(payload[1:], int(count))
+	if ipcidr {
+		entries, err = decodeMRSRanges(payload[1:], int(count))
+		return true, entries, err
 	}
 	// Mihomo walks the trie recursively before DumpMrs calls back; validate
 	// the structure first so a hostile file cannot exhaust the stack.
 	if !validMRSTrie(payload[1:], int(count)) {
-		return nil, errMRS
+		return false, nil, errMRS
 	}
 	strategy := provider.NewDomainStrategy()
 	if strategy.FromMrs(bytes.NewReader(payload), int(count)) != nil {
-		return nil, errMRS
+		return false, nil, errMRS
 	}
-	out := make([]string, 0, count)
+	entries = make([]string, 0, count)
 	size := 0
 	strategy.DumpMrs(func(key string) bool {
 		size += len(key) + 1
-		if len(out) >= int(count) || size > maxMRSBytes || !providerDomain.MatchString(key) {
+		if len(entries) >= int(count) || size > maxMRSBytes || !mrsDomain.MatchString(key) {
 			err = errMRS
 			return false
 		}
-		out = append(out, key)
+		entries = append(entries, key)
 		return true
 	})
-	if err != nil || len(out) == 0 {
-		return nil, errMRS
+	if err != nil || len(entries) == 0 {
+		return false, nil, errMRS
 	}
-	return out, nil
+	return false, entries, nil
 }
 
 // MRS vectors start with a big-endian int64 element count. Check it against
@@ -180,16 +195,4 @@ func validMRSTrie(data []byte, count int) bool {
 		}
 	}
 	return edge == len(labels)
-}
-
-// trimEntry drops trailing comments that some published lists append.
-func trimEntry(line string) string {
-	line = strings.TrimSpace(line)
-	if i := strings.Index(line, " #"); i >= 0 {
-		line = strings.TrimSpace(line[:i])
-	}
-	if i := strings.Index(line, " //"); i >= 0 {
-		line = strings.TrimSpace(line[:i])
-	}
-	return line
 }

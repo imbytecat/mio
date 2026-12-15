@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"net/netip"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -101,7 +102,7 @@ proxy-groups:
   - {name: Clash, type: select, proxies: [a]}
 rule-providers:
   unused: {type: inline, behavior: domain, payload: [example.com]}
-  bad: {type: http, behavior: classical, format: mrs, url: "https://x.test/a.mrs"}
+  bad: {type: http, behavior: classical, url: "https://x.test/a.mrs"}
 rules:
   - DOMAIN-SUFFIX,google.com,G1
   - RULE-SET,bad,G1
@@ -131,7 +132,6 @@ rules:
 		"warning: 代理集合 home 里有多个节点叫 x，只有第一个生效",
 		"error: 代理集合 home 的第 3 个节点缺少 name",
 		"error: 节点 y 缺少 type",
-		"error: 规则集合 bad：mrs 格式只支持 domain 和 ipcidr",
 		"warning: 规则集合 unused 没有被任何规则使用",
 		"error: 规则集合 nope 不存在",
 		"error: 出口 nowhere 不存在",
@@ -386,74 +386,160 @@ func TestParseTarget(t *testing.T) {
 }
 
 func TestParseRuleSet(t *testing.T) {
-	text := "\ufeff# comment\n// another\n+.google.com # trailing\nexample.org.\nbad domain\n\n"
-	set, err := ParseRuleSet("domain", "text", []byte(text))
+	surge := strings.Join([]string{
+		"# NAME: Netflix",
+		"DOMAIN,netflix.com",
+		"DOMAIN-SUFFIX,nflxvideo.net",
+		"DOMAIN-KEYWORD,netflixdnstest",
+		"IP-CIDR,23.246.0.0/18,no-resolve",
+		"IP-CIDR6,2a00:86c0::/32,no-resolve",
+		"USER-AGENT,Argo*",
+		"PROCESS-NAME,Netflix",
+		"DEST-PORT,8443",
+		"SRC-IP,192.168.1.2",
+		"PROTOCOL,UDP",
+		"PROTOCOL,QUIC",
+		"AND,((DOMAIN-SUFFIX,a.com),(DEST-PORT,443)),REJECT",
+		"OR,((DOMAIN,b.com),(URL-REGEX,^http://b)),REJECT",
+		"RULE-SET,https://example.com/x.list,Proxy",
+		"DOMAIN,netflix.com,Proxy",
+		"FINAL,DIRECT",
+	}, "\n")
+	set, err := ParseRuleSet("classical", []byte(surge))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(set.Entries, []string{"+.google.com", "example.org"}) || set.Skipped != 1 {
-		t.Errorf("text: entries %v skipped %d", set.Entries, set.Skipped)
+	want := []string{
+		"DOMAIN,netflix.com", "DOMAIN-SUFFIX,nflxvideo.net", "DOMAIN-KEYWORD,netflixdnstest",
+		"IP-CIDR,23.246.0.0/18,no-resolve", "IP-CIDR6,2a00:86c0::/32,no-resolve", "PROCESS-NAME,Netflix",
+		"DST-PORT,8443", "SRC-IP-CIDR,192.168.1.2/32", "NETWORK,udp", "AND,((DOMAIN-SUFFIX,a.com),(DST-PORT,443))",
 	}
-	if e, ok := set.matchDomain("mail.google.com"); !ok || e != "+.google.com" {
+	if set.Format != "Surge / Loon 规则" || !slices.Equal(set.Entries, want) {
+		t.Errorf("surge as classical: %s\n%s", set.Format, strings.Join(set.Entries, "\n"))
+	}
+	if set.Sources[0] != "" || set.Sources[6] != "DEST-PORT,8443" {
+		t.Errorf("sources: %q", set.Sources)
+	}
+	kinds := map[string]int{}
+	for _, sk := range set.Skipped {
+		kinds[sk.Kind]++
+	}
+	// USER-AGENT, QUIC, the OR with URL-REGEX, RULE-SET and FINAL; the repeat.
+	if kinds["unsupported"] != 5 || kinds["ignored"] != 1 || len(set.Skipped) != 6 {
+		t.Errorf("skipped: %+v", set.Skipped)
+	}
+	if set.Keeps["classical"] != 11 || set.Keeps["domain"] != 3 || set.Keeps["ipcidr"] != 2 || set.Fit() != "classical" {
+		t.Errorf("keeps %v fit %s", set.Keeps, set.Fit())
+	}
+	if set.classical[0] == nil || len(set.classical) != len(set.Entries) {
+		t.Error("conditions not aligned with entries")
+	}
+
+	// The same list for a domain set keeps the domains, and says why not the rest.
+	set, _ = ParseRuleSet("domain", []byte(surge))
+	if !slices.Equal(set.Entries, []string{"netflix.com", "+.nflxvideo.net"}) {
+		t.Errorf("surge as domain: %v", set.Entries)
+	}
+	misfits := 0
+	for _, sk := range set.Skipped {
+		if sk.Kind == Misfit {
+			misfits++
+		}
+	}
+	if misfits != 8 {
+		t.Errorf("misfits: %d %+v", misfits, set.Skipped)
+	}
+
+	// Surge's DOMAIN-SET: ".example.com" includes example.com.
+	set, _ = ParseRuleSet("domain", []byte("# list\n.google.com\nexample.org.\n.cdn.*.example.net\nbad domain\n"))
+	if !slices.Equal(set.Entries, []string{"+.google.com", "example.org", "+.cdn.*.example.net"}) || len(set.Skipped) != 1 || set.Fit() != "domain" {
+		t.Errorf("domain set: %v %+v", set.Entries, set.Skipped)
+	}
+	if e, ok := set.matchDomain("google.com"); !ok || e != "+.google.com" {
 		t.Errorf("suffix match: %q %v", e, ok)
 	}
 	if _, ok := set.matchDomain("sub.example.org"); ok {
 		t.Error("plain entry matched a subdomain")
 	}
-
-	set, err = ParseRuleSet("ipcidr", "", []byte("payload:\n  - 10.0.0.0/8\n  - 2001:db8::1\n  - nonsense\n"))
-	if err != nil {
-		t.Fatal(err)
+	if e, ok := set.matchDomain("a.cdn.x.example.net"); !ok || e != "+.cdn.*.example.net" {
+		t.Errorf("pattern match: %q %v", e, ok)
 	}
-	if set.Count() != 2 || set.Skipped != 1 {
-		t.Errorf("yaml: %v skipped %d", set.Entries, set.Skipped)
+
+	// Clash's ".example.com" keeps meaning the subdomains only.
+	set, _ = ParseRuleSet("domain", []byte("payload:\n  - '.sub.test'\n  - '+.both.test'\n"))
+	if !slices.Equal(set.Entries, []string{".sub.test", "+.both.test"}) || set.Format != "Clash YAML" {
+		t.Errorf("clash yaml: %v %s", set.Entries, set.Format)
+	}
+	if _, ok := set.matchDomain("sub.test"); ok {
+		t.Error(".sub.test matched sub.test")
+	}
+
+	// Mihomo rejects a bare address in an IP set: it becomes a prefix.
+	set, _ = ParseRuleSet("ipcidr", []byte("1.1.1.1\n10.0.0.0/8\n2001:db8::1\nexample.com\n"))
+	if !slices.Equal(set.Entries, []string{"1.1.1.1/32", "10.0.0.0/8", "2001:db8::1/128"}) || len(set.Skipped) != 1 || set.Skipped[0].Kind != Misfit {
+		t.Errorf("ipcidr: %v %+v", set.Entries, set.Skipped)
 	}
 	if _, ok := set.matchIP(netip.MustParseAddr("2001:db8::1")); !ok {
 		t.Error("single address entry did not match")
 	}
 
-	set, err = ParseRuleSet("classical", "yaml", []byte("payload:\n  - DOMAIN,a.com\n  - USER-AGENT,foo\n  - IP-CIDR,1.0.0.0/8,no-resolve\n"))
-	if err != nil {
-		t.Fatal(err)
+	// Patterns only domain sets understand become regular expressions.
+	set, _ = InlineRuleSet("classical", []string{"*.wild.test", "+.*.both.test", ".sub.test"})
+	if !slices.Equal(set.Entries, []string{`DOMAIN-REGEX,^[^.]+\.wild\.test$`, `DOMAIN-REGEX,^(?:.+\.)?[^.]+\.both\.test$`, "DOMAIN-WILDCARD,*.sub.test"}) {
+		t.Errorf("patterns: %v", set.Entries)
 	}
-	if set.Count() != 2 || set.Skipped != 1 {
-		t.Errorf("classical: %v skipped %d", set.Entries, set.Skipped)
+	for pattern, hosts := range map[string][2]string{
+		"*.wild.test":   {"a.wild.test", "a.b.wild.test"},
+		"+.*.both.test": {"x.a.both.test", "both.test"},
+		".cdn.test":     {"a.b.cdn.test", "cdn.test"},
+	} {
+		re := regexp.MustCompile(patternRegex(pattern))
+		if !re.MatchString(hosts[0]) || re.MatchString(hosts[1]) {
+			t.Errorf("%s: %s", pattern, re)
+		}
 	}
 
-	if _, err := ParseRuleSet("domain", "yaml", []byte("<html><body>login</body></html>")); err == nil || !strings.Contains(err.Error(), "网页") {
+	if _, err := ParseRuleSet("domain", []byte("<html><body>login</body></html>")); err == nil || !strings.Contains(err.Error(), "网页") {
 		t.Errorf("html body: %v", err)
 	}
-	if _, err := ParseRuleSet("domain", "csv", nil); err == nil {
-		t.Error("unknown format accepted")
+	if _, err := ParseRuleSet("rules", []byte("a.com")); err == nil {
+		t.Error("unknown behavior accepted")
 	}
 }
 
 func TestParseRuleSetMRS(t *testing.T) {
 	var domains bytes.Buffer
-	if err := RP.ConvertToMrs([]byte("+.google.com\nexample.org\n*.wild.test\n"), P.Domain, P.TextRule, &domains); err != nil {
+	if err := RP.ConvertToMrs([]byte("+.google.com\nexample.org\n*.wild.test\n.sub.test\n"), P.Domain, P.TextRule, &domains); err != nil {
 		t.Fatal(err)
 	}
-	set, err := ParseRuleSet("domain", "mrs", domains.Bytes())
+	set, err := ParseRuleSet("domain", domains.Bytes())
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, host := range []string{"google.com", "www.google.com", "example.org", "a.wild.test"} {
+	if set.Format != "MRS" || set.Count() != 4 || len(set.Skipped) != 0 || slices.ContainsFunc(set.Sources, func(s string) bool { return s != "" }) {
+		t.Errorf("mrs domains: %v %v %+v", set.Entries, set.Sources, set.Skipped)
+	}
+	for _, host := range []string{"google.com", "www.google.com", "example.org", "a.wild.test", "a.sub.test"} {
 		if _, ok := set.matchDomain(host); !ok {
 			t.Errorf("mrs domain set does not match %s (entries %v)", host, set.Entries)
 		}
 	}
-	if _, ok := set.matchDomain("www.example.org"); ok {
-		t.Error("mrs plain domain matched a subdomain")
+	for _, host := range []string{"www.example.org", "sub.test"} {
+		if _, ok := set.matchDomain(host); ok {
+			t.Errorf("mrs domain set matches %s", host)
+		}
 	}
-	if _, err := ParseRuleSet("ipcidr", "mrs", domains.Bytes()); err == nil {
-		t.Error("behavior mismatch accepted")
+	// A domain MRS for an IP set: nothing fits, and the set says so.
+	set, err = ParseRuleSet("ipcidr", domains.Bytes())
+	if err != nil || set.Count() != 0 || set.Fit() != "domain" || set.Keeps["domain"] != 4 {
+		t.Errorf("behavior mismatch: %v %v %v", err, set.Entries, set.Keeps)
 	}
 
 	var cidrs bytes.Buffer
 	if err := RP.ConvertToMrs([]byte("10.0.0.0/8\n2001:db8::/32\n"), P.IPCIDR, P.TextRule, &cidrs); err != nil {
 		t.Fatal(err)
 	}
-	set, err = ParseRuleSet("ipcidr", "mrs", cidrs.Bytes())
+	set, err = ParseRuleSet("ipcidr", cidrs.Bytes())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -462,7 +548,11 @@ func TestParseRuleSetMRS(t *testing.T) {
 			t.Errorf("mrs ipcidr set does not match %s (entries %v)", ip, set.Entries)
 		}
 	}
-	if _, err := ParseRuleSet("domain", "mrs", []byte("garbage")); err == nil {
+	set, _ = ParseRuleSet("classical", cidrs.Bytes())
+	if !slices.Equal(set.Entries, []string{"IP-CIDR,10.0.0.0/8", "IP-CIDR6,2001:db8::/32"}) {
+		t.Errorf("mrs as classical: %v", set.Entries)
+	}
+	if _, err := ParseRuleSet("domain", append([]byte{0x28, 0xb5, 0x2f, 0xfd}, "garbage"...)); err == nil {
 		t.Error("corrupt mrs accepted")
 	}
 }
@@ -486,12 +576,16 @@ rule-providers:
   ads:
     type: http
     behavior: domain
-    format: text
     url: "https://rules.test/ads.txt"
     interval: 86400
+  local:
+    type: inline
+    behavior: classical
+    payload: ["HOST-SUFFIX, example.com, Proxy", "USER-AGENT,Foo*"]
 rules:
   # 广告
   - RULE-SET,ads,REJECT
+  - RULE-SET,local,DIRECT
   - GEOSITE,cn,DIRECT
   - MATCH,Proxy # 兜底
 `
@@ -500,7 +594,8 @@ var testSources = Sources{
 	ProxyBody: func(ProxyProvider) ([]byte, error) {
 		return []byte("proxies:\n  - {name: HK 1, type: ss, server: 1.1.1.1, port: 1, cipher: aes-128-gcm, password: x}\n"), nil
 	},
-	RuleBody: func(RuleProvider) ([]byte, error) { return []byte("+.ads.test\nads.example\n"), nil },
+	// A Surge DOMAIN-SET: ".ads.test" includes ads.test.
+	RuleBody: func(RuleProvider) ([]byte, error) { return []byte(".ads.test\nads.example\n"), nil },
 	GeoBase:  "https://mio.test/sub/TOKEN/geo",
 }
 
@@ -538,8 +633,12 @@ func TestCompile(t *testing.T) {
 		t.Errorf("proxy provider: %v", airport)
 	}
 	ads := section(doc, "rule-providers", "ads")
-	if ads["type"] != "inline" || ads["behavior"] != "domain" || ads["format"] != nil || len(ads["payload"].([]any)) != 2 {
+	if ads["type"] != "inline" || ads["behavior"] != "domain" || !slices.Equal(strs(ads["payload"]), []string{"+.ads.test", "ads.example"}) {
 		t.Errorf("rule provider: %v", ads)
+	}
+	// Inline lists are converted too: devices only get what Mihomo reads.
+	if local := section(doc, "rule-providers", "local"); !slices.Equal(strs(local["payload"]), []string{"DOMAIN-SUFFIX,example.com"}) {
+		t.Errorf("inline rule provider: %v", local)
 	}
 	// Geo databases stay native and come from Mio.
 	if !strings.Contains(text, "- GEOSITE,cn,DIRECT") {
