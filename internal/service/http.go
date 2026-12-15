@@ -153,7 +153,7 @@ func (s *Service) Handler(web fs.FS) http.Handler {
 			http.NotFound(w, r)
 			return
 		}
-		// Ant Design signs its generated theme styles with this response's nonce.
+		// Ant Design and CodeMirror attach this per-response nonce to their styles.
 		nonce := rand.Text()
 		w.Header().Set("Content-Security-Policy", panelPolicy+"; style-src-elem 'self' 'nonce-"+nonce+"'; style-src-attr 'none'")
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")

@@ -90,6 +90,33 @@ func TestRuleSetOrderAndDraftIsolation(t *testing.T) {
 	}
 }
 
+func TestRuleSetInsertionPosition(t *testing.T) {
+	s := ruleSetService(t)
+	c := RuleSetEdit{Section: "normal", Index: 1, Title: "Office", Rules: "DOMAIN,office.example", Target: "REJECT"}
+	p, err := s.preview(t.Context(), Change{Base: 1, RuleSet: &c})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.commit(t.Context(), p.Key); err != nil {
+		t.Fatal(err)
+	}
+	v := s.read()
+	routes := v.doc.Sections[1].Routes
+	if routes[0].Set != "general" || routes[1].Set != p.RuleSetID || routes[2].Set != "OldList" {
+		t.Fatalf("wrong insertion point: %+v", routes)
+	}
+	rules, err := v.rules(1)
+	if err != nil || rules.Resolve("office.example").Target != "DIRECT" {
+		t.Fatal("inserting below a matching rule changed precedence", err)
+	}
+	for _, index := range []int{-1, len(routes) + 1} {
+		c.Index = index
+		if _, err = s.preview(t.Context(), Change{Base: v.id, RuleSet: &c}); err == nil {
+			t.Fatal("accepted invalid insertion position", index)
+		}
+	}
+}
+
 func TestRuleSetRemotePreviewAndRemoval(t *testing.T) {
 	var requests atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
