@@ -5,12 +5,14 @@ import {
   ClipboardPasteIcon,
   CopyIcon,
   DownloadIcon,
+  FileUpIcon,
   LayoutTemplateIcon,
 } from 'lucide-react'
-import { useState, type ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import { navigate } from 'wouter/use-browser-location'
 
 import logo from '@/assets/mio.svg'
+import { providersOf } from '@/components/library/model'
 import { Button } from '@/components/ui/button'
 import { Field, Input, Textarea } from '@/components/ui/input'
 import { Segmented, Select } from '@/components/ui/menu'
@@ -18,9 +20,21 @@ import { Glow } from '@/components/ui/misc'
 import { api, errorMessage, type CreateProfile } from '@/lib/api'
 import { queryClient } from '@/lib/query'
 import { cn } from '@/lib/utils'
+import { parseDoc } from '@/lib/yaml'
 import { flush } from '@/store/editor'
 
 type Source = 'template' | 'yaml' | 'url' | 'copy'
+
+/** Whether a config shared from another Mio waits for subscriptions of this one. */
+const hasSlots = (text: string) =>
+  providersOf(parseDoc(text)).some((p) => p.kind === 'library' && p.id === '')
+
+/** A profile name from a file's, without what sharing added to it. */
+const nameOfFile = (file: string) =>
+  file
+    .replace(/\.ya?ml$/i, '')
+    .replace(/\s*分享$/, '')
+    .trim()
 
 function Choice({
   active,
@@ -71,6 +85,7 @@ export function Onboarding() {
   const [yaml, setYaml] = useState('')
   const [url, setUrl] = useState('')
   const [from, setFrom] = useState('')
+  const fileInput = useRef<HTMLInputElement>(null)
 
   const create = useMutation({
     mutationFn: async () => {
@@ -84,9 +99,15 @@ export function Onboarding() {
     },
     onSuccess: (p) => {
       void queryClient.invalidateQueries({ queryKey: ['profiles'] })
-      navigate(`/p/${p.id}`)
+      // A shared config wants its subscriptions first.
+      navigate(source === 'yaml' && hasSlots(yaml) ? `/p/${p.id}/proxies` : `/p/${p.id}`)
     },
   })
+
+  const readFile = async (file: File) => {
+    setYaml(await file.text())
+    if (!name.trim()) setName(nameOfFile(file.name))
+  }
 
   const defaultName = () => {
     if (source === 'copy')
@@ -187,12 +208,46 @@ export function Onboarding() {
             </div>
           )}
           {source === 'yaml' && (
-            <Field label="Mihomo 配置" hint="原样保存，注释和顺序都会保留。">
+            <Field
+              label="Mihomo 配置"
+              hint="原样保存，注释和顺序都会保留。朋友分享的配置也粘贴在这里，或者读取发来的文件，创建后在「节点」页给每个订阅选一个你自己的。"
+              aside={
+                <Button
+                  variant="ghost"
+                  size="xs"
+                  className="text-muted-foreground"
+                  onClick={() => fileInput.current?.click()}
+                >
+                  <FileUpIcon />
+                  读取文件
+                </Button>
+              }
+            >
               <Textarea
                 value={yaml}
                 onChange={(e) => setYaml(e.target.value)}
+                onDragOver={(e) => {
+                  if (e.dataTransfer.types.includes('Files')) e.preventDefault()
+                }}
+                onDrop={(e) => {
+                  const file = e.dataTransfer.files[0]
+                  if (!file) return
+                  e.preventDefault()
+                  void readFile(file)
+                }}
                 className="h-64 font-mono text-xs"
                 placeholder={'mixed-port: 7890\nproxies:\n  - …'}
+              />
+              <input
+                ref={fileInput}
+                type="file"
+                accept=".yaml,.yml,application/yaml,text/yaml"
+                hidden
+                onChange={(e) => {
+                  const file = e.target.files?.[0]
+                  e.target.value = ''
+                  if (file) void readFile(file)
+                }}
               />
             </Field>
           )}

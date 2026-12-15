@@ -23,6 +23,7 @@ import {
   MoreHorizontalIcon,
   PencilIcon,
   PlusIcon,
+  Share2Icon,
   Trash2Icon,
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
@@ -53,6 +54,8 @@ import type { ProfileInfo } from '@/lib/types'
 import { cn, timeAgo } from '@/lib/utils'
 import { uniqueName } from '@/lib/yaml'
 import { flush, renameLoaded, unloadProfile, useEditor } from '@/store/editor'
+
+import { ShareDialog } from './share-dialog'
 
 function NameEditor({
   initial,
@@ -95,11 +98,13 @@ function Row({
   profile,
   loaded,
   onDuplicate,
+  onShare,
   onDelete,
 }: {
   profile: ProfileInfo
   loaded: boolean
   onDuplicate: () => void
+  onShare: () => void
   onDelete: () => void
 }) {
   const [editing, setEditing] = useState(false)
@@ -184,6 +189,10 @@ function Row({
             <CopyPlusIcon />
             复制一份
           </DropdownMenuItem>
+          <DropdownMenuItem onSelect={onShare}>
+            <Share2Icon />
+            分享给朋友
+          </DropdownMenuItem>
           <DropdownMenuSeparator />
           <DropdownMenuItem destructive onSelect={onDelete}>
             <Trash2Icon />
@@ -260,7 +269,7 @@ function DeleteDialog({ profile, onClose }: { profile: ProfileInfo | null; onClo
   )
 }
 
-/** All profiles: order, rename, duplicate and delete. */
+/** All profiles: order, rename, duplicate, share and delete. */
 export function ProfileManager() {
   const profiles = useQuery({ queryKey: ['profiles'], queryFn: api.profiles })
   const loaded = useEditor((s) => s.profileId)
@@ -306,6 +315,17 @@ export function ProfileManager() {
         action: { label: '打开', onClick: () => navigate(`/p/${created.id}`) },
       })
     },
+    onError: (err) => toast.error(errorMessage(err)),
+  })
+
+  const [sharing, setSharing] = useState<{ name: string; text: string } | null>(null)
+  const share = useMutation({
+    mutationFn: async (p: ProfileInfo) => {
+      // What is shared is the saved draft.
+      if (useEditor.getState().profileId === p.id) await flush()
+      return api.profile(p.id)
+    },
+    onSuccess: (p) => setSharing({ name: p.name, text: p.draft }),
     onError: (err) => toast.error(errorMessage(err)),
   })
 
@@ -361,6 +381,7 @@ export function ProfileManager() {
                     profile={p}
                     loaded={p.id === loaded}
                     onDuplicate={() => duplicate.mutate(p)}
+                    onShare={() => share.mutate(p)}
                     onDelete={() => setDeleting(p)}
                   />
                 ))}
@@ -370,6 +391,9 @@ export function ProfileManager() {
         )}
       </Card>
       <DeleteDialog profile={deleting} onClose={() => setDeleting(null)} />
+      {sharing && (
+        <ShareDialog name={sharing.name} text={sharing.text} onClose={() => setSharing(null)} />
+      )}
     </>
   )
 }

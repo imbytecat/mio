@@ -26,6 +26,14 @@ const Scheme = "mio://sources/"
 // Ref is the address profiles use for the source with this ID.
 func Ref(id string) string { return Scheme + id }
 
+// Slot is the address of a provider still waiting for a source. Shared
+// profiles leave one for every source, as sources stay with their owner;
+// whoever imports the profile picks one of their own.
+const Slot = Scheme
+
+// IsSlot reports whether a provider url waits for a source.
+func IsSlot(url string) bool { return url == Slot }
+
 // IDOf reads the source ID out of a provider url; false for other urls.
 func IDOf(url string) (string, bool) {
 	id, ok := strings.CutPrefix(url, Scheme)

@@ -170,6 +170,19 @@ rules:
 	}
 }
 
+func TestCheckSlot(t *testing.T) {
+	c := mustParse(t, `proxy-providers:
+  机场: {type: http, url: "mio://sources/"}
+proxy-groups:
+  - {name: 全部, type: select, use: [机场]}
+rules:
+  - MATCH,全部
+`)
+	if got, want := messages(c.Check()), []string{"error: 代理集合 机场 还没有指定订阅，在「节点」页给它选一个"}; !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
 func TestParseKeepsGoingAfterStructuralErrors(t *testing.T) {
 	c := mustParse(t, "proxies: {a: 1}\nrules:\n  - MATCH,DIRECT\n")
 	if len(c.Rules) != 1 {

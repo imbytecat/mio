@@ -57,6 +57,16 @@ export function ProxiesPage() {
       ...(start ? { start } : {}),
       ...(url ? { url } : {}),
     })
+  // A provider without a source gets a new one under its name, so what is
+  // left to do is the link or the nodes.
+  const fill = (provider: string, kind: SourceKind, url?: string) =>
+    setSheet({
+      source: null,
+      kind,
+      provider,
+      ...(kind === 'nodes' ? { start: 'paste' as const } : {}),
+      ...(url ? { url } : {}),
+    })
   const showNodes = (name: string) => {
     setSource(providerSource(name))
     setQuery('')
@@ -136,6 +146,7 @@ export function ProxiesPage() {
             onEdit={(provider, src, start) =>
               setSheet({ source: src, kind: src.kind, provider, ...(start ? { start } : {}) })
             }
+            onFill={fill}
             onShowNodes={showNodes}
             onPick={choices.length > 0 ? () => setPicking(true) : null}
           />
@@ -175,10 +186,14 @@ export function ProxiesPage() {
       <Dialog open={sheet !== null} onOpenChange={(open) => !open && close()}>
         {sheet && (
           <SourceSheet
-            key={`${sheet.kind}:${sheet.source?.id ?? '+'}:${sheet.url ?? ''}:${sheet.start ?? ''}`}
+            key={`${sheet.kind}:${sheet.source?.id ?? '+'}:${sheet.provider ?? ''}:${sheet.url ?? ''}:${sheet.start ?? ''}`}
             target={sheet}
             onDone={close}
-            onSubscribe={(url) => add('subscription', undefined, url)}
+            onSubscribe={(url) =>
+              !sheet.source && sheet.provider
+                ? fill(sheet.provider, 'subscription', url)
+                : add('subscription', undefined, url)
+            }
           />
         )}
       </Dialog>

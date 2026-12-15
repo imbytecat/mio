@@ -171,6 +171,7 @@ type inspection struct {
 	} `json:"diagnostics"`
 	Providers map[string]struct {
 		Status string
+		Error  string
 		Count  int
 		Usage  *struct{ Total int64 }
 	} `json:"providers"`

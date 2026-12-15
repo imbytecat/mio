@@ -326,11 +326,20 @@ func (s *Server) libraryNodes(spec source.Spec) ([]node.Node, error) {
 
 var errUnknownSource = errors.New("引用的订阅或手动节点不在订阅库里，可能已被删除")
 
+// errNoSource is a slot, see source.Slot.
+var errNoSource = errors.New("还没有指定订阅")
+
 // librarySource resolves a proxy-provider that uses the library; false for
 // other providers.
 func (s *Server) librarySource(p profile.ProxyProvider) (*source.Source, bool, error) {
+	if p.Type != "http" {
+		return nil, false, nil
+	}
+	if source.IsSlot(p.URL) {
+		return nil, true, errNoSource
+	}
 	id, ok := source.IDOf(p.URL)
-	if !ok || p.Type != "http" {
+	if !ok {
 		return nil, false, nil
 	}
 	src, err := s.loadSource(id)

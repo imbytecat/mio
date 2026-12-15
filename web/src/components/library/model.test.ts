@@ -7,6 +7,7 @@ import { edit, parseDoc } from '@/lib/yaml'
 
 import {
   addRefs,
+  assignSource,
   changed,
   checkDraft,
   downloadHint,
@@ -64,6 +65,13 @@ describe('addresses', () => {
     expect(list[2]!.kind === 'raw' && list[2]!.nodes).toEqual(['x'])
     expect(kindOf(list[0]!, [source('abcdefghij', 'A', 'nodes')])).toBe('nodes')
     expect(kindOf(list[2]!, undefined)).toBe('nodes')
+  })
+
+  it('reads the slot a shared profile left as a library provider without a source', () => {
+    const [slot] = providersOf(
+      parseDoc('proxy-providers:\n  机场: {type: http, url: "mio://sources/"}\n'),
+    )
+    expect(slot).toMatchObject({ kind: 'library', name: '机场', id: '' })
   })
 })
 
@@ -203,6 +211,43 @@ proxy-providers:
           url: 'mio://sources/bbbbbbbbbb',
           'dialer-proxy': '中转',
           'health-check': { enable: true },
+        },
+      },
+    })
+  })
+
+  it('fills a slot with a source of the library, keeping its name and use', () => {
+    const shared = `proxy-groups:
+  - {name: 选择, type: select, use: [机场]}
+proxy-providers:
+  机场: {type: http, url: "mio://sources/", filter: 香港}
+`
+    const out = edit(shared, (d) => assignSource(d, '机场', 'bbbbbbbbbb'))!
+    expect(parse(out)).toEqual({
+      'proxy-groups': [{ name: '选择', type: 'select', use: ['机场'] }],
+      'proxy-providers': {
+        机场: { type: 'http', url: 'mio://sources/bbbbbbbbbb', filter: '香港' },
+      },
+    })
+  })
+
+  it('fills a slot with a new source, under the name the source got', () => {
+    const shared = `proxy-groups:
+  - {name: 选择, type: select, use: [机场]}
+proxy-providers:
+  机场: {type: http, url: "mio://sources/", health-check: {enable: true, interval: 300}}
+`
+    const groups = groupInfos(parseDoc(shared))
+    const use = readUse(parseDoc(shared), '机场', groups)
+    expect(use).toMatchObject({ groups: ['选择'], hcEnable: true, hcInterval: '300' })
+    const out = edit(shared, (d) => writeRef(d, '机场', '我的机场', 'cccccccccc', use, groups))!
+    expect(parse(out)).toEqual({
+      'proxy-groups': [{ name: '选择', type: 'select', use: ['我的机场'] }],
+      'proxy-providers': {
+        我的机场: {
+          type: 'http',
+          url: 'mio://sources/cccccccccc',
+          'health-check': { enable: true, interval: 300 },
         },
       },
     })

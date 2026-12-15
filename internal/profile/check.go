@@ -134,7 +134,9 @@ func (d *checker) proxyProviders() {
 		path := []any{"proxy-providers", p.Name}
 		switch p.Type {
 		case "http":
-			if _, ok := source.IDOf(p.URL); !ok && !validURL(p.URL) {
+			if source.IsSlot(p.URL) {
+				d.add("error", p.Line, fmt.Sprintf("代理集合 %s 还没有指定订阅，在「节点」页给它选一个", p.Name), path...)
+			} else if _, ok := source.IDOf(p.URL); !ok && !validURL(p.URL) {
 				d.add("error", p.Line, fmt.Sprintf("代理集合 %s 需要完整的 http(s) 订阅地址", p.Name), path...)
 			}
 		case "file":

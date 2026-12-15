@@ -190,6 +190,23 @@ rules:
 		t.Errorf("published with an unknown source: %d", code)
 	}
 
+	// A shared profile waits for sources of this library, downloading nothing.
+	slot := strings.Replace(text, source.Ref(set.ID), source.Slot, 1)
+	f.call("PUT", "/api/profiles/"+p.ID+"/draft", map[string]any{"text": slot, "rev": draft.Rev}, &draft)
+	if d := draft.Inspection.Diagnostics; len(d) != 1 || d[0].Level != "error" || !strings.Contains(d[0].Message, "家 还没有指定订阅") {
+		t.Errorf("slot: %+v", d)
+	}
+	if st := draft.Inspection.Providers["家"]; st.Status != "error" || st.Error != "还没有指定订阅" {
+		t.Errorf("slot state: %+v", st)
+	}
+	var compiled struct{ Error string }
+	if code := f.call("POST", "/api/compile", map[string]string{"text": slot}, &compiled); code != 400 || !strings.Contains(compiled.Error, "代理集合「家」还没有指定订阅") {
+		t.Errorf("compiled a slot: %d %q", code, compiled.Error)
+	}
+	if code := f.call("POST", "/api/profiles/"+p.ID+"/publish", map[string]any{"rev": draft.Rev}, nil); code != http.StatusUnprocessableEntity {
+		t.Errorf("published with a slot: %d", code)
+	}
+
 	// Once no version uses it, it goes.
 	f.call("PUT", "/api/profiles/"+p.ID+"/draft", map[string]any{"text": "rules:\n  - MATCH,DIRECT\n", "rev": draft.Rev}, &draft)
 	f.call("POST", "/api/profiles/"+p.ID+"/publish", map[string]any{"rev": draft.Rev}, nil)

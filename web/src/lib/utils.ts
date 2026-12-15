@@ -85,6 +85,22 @@ export async function copyText(text: string): Promise<boolean> {
   }
 }
 
+/** A file name for a config, safe on every system. */
+export function yamlFileName(name: string): string {
+  const safe = name.replace(/[\\/:*?"<>|\s]+/g, ' ').trim()
+  return `${safe || 'config'}.yaml`
+}
+
+/** Saves YAML as a file through the browser. */
+export function saveYAML(fileName: string, text: string) {
+  const url = URL.createObjectURL(new Blob([text], { type: 'application/yaml;charset=utf-8' }))
+  const a = document.createElement('a')
+  a.href = url
+  a.download = fileName
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
 /** Hides credentials in subscription URLs: tokens in the path or query. */
 export function maskURL(raw: string): string {
   try {

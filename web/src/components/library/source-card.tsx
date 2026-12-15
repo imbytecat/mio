@@ -114,7 +114,20 @@ export function nodeNames(nodes: string | undefined): string {
 }
 
 /** Where a source's nodes come from, in a line. */
-export function SourceOrigin({ kind, source }: { kind: SourceKind; source: Source | undefined }) {
+export function SourceOrigin({
+  kind,
+  source,
+  slot = false,
+}: {
+  kind: SourceKind
+  source: Source | undefined
+  /** A shared profile left the provider for a source of this library. */
+  slot?: boolean
+}) {
+  if (slot)
+    return (
+      <span className="truncate text-xs text-muted-foreground">分享来的配置，还没有指定订阅</span>
+    )
   if (!source) return <span className="truncate text-xs text-muted-foreground">订阅库里没有它</span>
   if (kind === 'subscription') {
     return (
@@ -146,6 +159,7 @@ export function SourceCard({
   onRefresh,
   onOpen,
   menu,
+  action,
   footer,
   problems = [],
   proxy,
@@ -161,6 +175,8 @@ export function SourceCard({
   onRefresh?: (() => void) | undefined
   onOpen: () => void
   menu: ReactNode
+  /** What the card needs done, in place of its status. */
+  action?: ReactNode
   footer: ReactNode
   problems?: Diagnostic[]
   /** Whether a source of the library downloads through a proxy; undefined for others. */
@@ -205,9 +221,11 @@ export function SourceCard({
         </div>
       </div>
 
-      <div className="text-sm">
-        <StatusText state={state} proxy={proxy} />
-      </div>
+      {action ?? (
+        <div className="text-sm">
+          <StatusText state={state} proxy={proxy} />
+        </div>
+      )}
       <UsageBlock state={state} />
 
       <div className="flex min-w-0 items-center gap-1.5 border-t pt-3 text-xs">{footer}</div>

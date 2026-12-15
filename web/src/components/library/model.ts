@@ -37,6 +37,12 @@ const SCHEME = 'mio://sources/'
 
 export const refOf = (id: string) => SCHEME + id
 
+/**
+ * The address of a provider still waiting for a source: shared profiles
+ * leave one for every source, which the receiver picks from their library.
+ */
+export const SLOT = SCHEME
+
 /** The source a provider url refers to, or null. */
 export function idOf(url: string): string | null {
   if (!url.startsWith(SCHEME)) return null
@@ -44,8 +50,17 @@ export function idOf(url: string): string | null {
   return id && !/[/?#]/.test(id) ? id : null
 }
 
+/** Points a provider, a slot or one whose source is gone, at a source of the library. */
+export function assignSource(d: Doc, name: string, id: string) {
+  const node = findKeyed(d, 'proxy-providers', name)?.node
+  if (!node) return
+  setValue(d, node, 'type', 'http')
+  setValue(d, node, 'url', refOf(id))
+}
+
 /** What a profile's proxy-provider is, as the nodes page lists it. */
 export type Provider =
+  /** id is empty for a slot. */
   | { kind: 'library'; name: string; id: string; node: YAMLMap }
   | { kind: 'raw'; name: string; type: string; url: string; nodes: string[]; node: YAMLMap }
 
@@ -53,8 +68,8 @@ export function providersOf(doc: Doc): Provider[] {
   return keyedItems(doc, 'proxy-providers').map(({ name, node }) => {
     const type = str(node.get('type'))
     const url = str(node.get('url'))
-    const id = type === 'http' ? idOf(url) : null
-    if (id) return { kind: 'library', name, id, node }
+    const id = type === 'http' ? (url === SLOT ? '' : idOf(url)) : null
+    if (id !== null) return { kind: 'library', name, id, node }
     const payload = node.get('payload', true)
     const nodes = isSeq(payload)
       ? payload.items.map((i) => (isMap(i) ? str(i.get('name')) : '')).filter(Boolean)

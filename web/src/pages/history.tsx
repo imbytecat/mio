@@ -10,7 +10,7 @@ import { Segmented, Tooltip } from '@/components/ui/menu'
 import { Badge, Empty, Spinner } from '@/components/ui/misc'
 import { api, errorMessage } from '@/lib/api'
 import type { VersionInfo } from '@/lib/types'
-import { cn, copyText, formatBytes, formatTime, timeAgo } from '@/lib/utils'
+import { cn, copyText, formatBytes, formatTime, saveYAML, timeAgo, yamlFileName } from '@/lib/utils'
 import { setText, undo, useEditor } from '@/store/editor'
 
 type Compare = 'draft' | 'previous'
@@ -24,15 +24,6 @@ function useVersionBody(id: number | undefined) {
     staleTime: Infinity,
     select: (v) => v.body,
   })
-}
-
-function download(name: string, body: string) {
-  const url = URL.createObjectURL(new Blob([body], { type: 'text/yaml;charset=utf-8' }))
-  const a = document.createElement('a')
-  a.href = url
-  a.download = name
-  a.click()
-  setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
 function VersionItem({
@@ -220,7 +211,8 @@ export function HistoryPage() {
                 aria-label="下载"
                 disabled={text === undefined}
                 onClick={() =>
-                  text !== undefined && download(`${name}-第${selected.number}版.yaml`, text)
+                  text !== undefined &&
+                  saveYAML(yamlFileName(`${name}-第${selected.number}版`), text)
                 }
               >
                 <DownloadIcon />

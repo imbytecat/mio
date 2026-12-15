@@ -64,8 +64,9 @@ export interface SheetTarget {
   url?: string
   start?: Start
   /**
-   * Opened from a profile: the provider that uses the source there, null
-   * when the profile does not use it yet. Undefined on the library page.
+   * Opened from a profile: the provider that uses the source there, or that
+   * waits for a new one; null when the profile does not use it yet.
+   * Undefined on the library page.
    */
   provider?: string | null
 }
@@ -185,11 +186,15 @@ export function SourceSheet({
     [others, profile],
   )
 
-  const [initial] = useState<SourceForm>(() => formOf(source, kind, target.url ?? '', taken))
+  const [initial] = useState<SourceForm>(() => {
+    const f = formOf(source, kind, target.url ?? '', taken)
+    // A provider waiting for a source keeps its name, as its groups and rules use it.
+    return !source && provider && !taken.includes(provider) ? { ...f, name: provider } : f
+  })
   const [form, setForm] = useState<SourceForm>(initial)
   const [initialUse] = useState<UseForm>(() => readUse(doc, provider ?? null, groups))
   const [use, setUseForm] = useState<UseForm>(initialUse)
-  const [nameTouched, setNameTouched] = useState(Boolean(source))
+  const [nameTouched, setNameTouched] = useState(Boolean(source) || initial.name === provider)
   const [touched, setTouched] = useState(false)
   const [processing, setProcessing] = useState(() => processes(initial))
   const [downloading, setDownloading] = useState(() => customDownload(initial))
@@ -309,7 +314,7 @@ export function SourceSheet({
     onSuccess: (saved) => {
       const name = saved.name
       if (inProfile) {
-        const label = provider ? `编辑${what} ${name}` : `添加${what} ${name}`
+        const label = source ? `编辑${what} ${name}` : `添加${what} ${name}`
         // The source exists either way; only this profile's use of it can fail.
         if (!apply((d) => writeRef(d, provider ?? null, name, saved.id, use, groups), label)) {
           toast.error('已存进订阅库，但 YAML 有语法错误，没能加进这份配置')
@@ -374,9 +379,13 @@ export function SourceSheet({
             ? subscription
               ? `编辑订阅「${source.name}」`
               : `编辑「${source.name}」`
-            : subscription
-              ? '添加订阅'
-              : '新建一组手动节点'
+            : provider
+              ? subscription
+                ? `为「${provider}」添加订阅`
+                : `为「${provider}」新建一组手动节点`
+              : subscription
+                ? '添加订阅'
+                : '新建一组手动节点'
         }
         description={
           source

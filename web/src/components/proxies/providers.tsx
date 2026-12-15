@@ -1,8 +1,11 @@
 import { useMutation, useQuery } from '@tanstack/react-query'
 import {
   ArchiveRestoreIcon,
+  ChevronDownIcon,
   ClipboardPasteIcon,
+  GlobeIcon,
   LibraryBigIcon,
+  ListIcon,
   ListTreeIcon,
   PencilIcon,
   PencilLineIcon,
@@ -17,17 +20,26 @@ import { toast } from 'sonner'
 import { navigate } from 'wouter/use-browser-location'
 
 import {
+  assignSource,
   kindOf,
   moveToLibrary,
   providersOf,
   specFromProvider,
   type Provider,
 } from '@/components/library/model'
+import { unused } from '@/components/library/picker'
 import { SourceCard, SourceOrigin } from '@/components/library/source-card'
 import { sourcesChanged, type Start } from '@/components/library/source-sheet'
 import { Button } from '@/components/ui/button'
 import { confirm } from '@/components/ui/confirm'
-import { DropdownMenuItem, DropdownMenuSeparator } from '@/components/ui/menu'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/menu'
 import { Mono } from '@/components/ui/misc'
 import { api, errorMessage } from '@/lib/api'
 import { request } from '@/lib/intent'
@@ -39,6 +51,7 @@ import {
   apply,
   diagnosticsAt,
   docOf,
+  refreshInspection,
   setInspection,
   useDiagnostics,
   useDoc,
@@ -92,19 +105,77 @@ function GroupsFooter({
 
 // The footer already says this.
 const notUsed = (message: string) => message.includes('没有被任何策略组使用')
+// An unassigned card says this.
+const noSource = (message: string) =>
+  message.includes('还没有指定订阅') || message.includes('不在订阅库里')
+
+/** Gives a provider a source: one of the library, or a new one. */
+function AssignSource({
+  choices,
+  onPick,
+  onFill,
+}: {
+  /** Sources of the library the profile does not use yet. */
+  choices: Source[]
+  onPick: (source: Source) => void
+  onFill: (kind: SourceKind) => void
+}) {
+  return (
+    // Not modal: a modal menu takes back the focus the sheet an item opens
+    // gives its first field.
+    <DropdownMenu modal={false}>
+      <DropdownMenuTrigger asChild>
+        <Button size="sm" className="justify-self-start">
+          指定订阅
+          <ChevronDownIcon />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent
+        align="start"
+        className="max-h-80 overflow-y-auto"
+        onCloseAutoFocus={(e) => e.preventDefault()}
+      >
+        {choices.length > 0 && (
+          <>
+            <DropdownMenuLabel>订阅库里的</DropdownMenuLabel>
+            {choices.map((s) => (
+              <DropdownMenuItem key={s.id} onSelect={() => onPick(s)}>
+                {s.kind === 'subscription' ? <GlobeIcon /> : <ListIcon />}
+                <span className="truncate">{s.name}</span>
+              </DropdownMenuItem>
+            ))}
+            <DropdownMenuSeparator />
+          </>
+        )}
+        <DropdownMenuItem onSelect={() => onFill('subscription')}>
+          <PlusIcon />
+          添加订阅
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => onFill('nodes')}>
+          <PencilLineIcon />
+          新建一组手动节点
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
 
 /**
- * The subscriptions and sets of nodes a profile uses from the library, and
- * the providers an imported config wrote into itself.
+ * The subscriptions and sets of nodes a profile uses from the library, the
+ * providers a shared profile left for them, and the providers an imported
+ * config wrote into itself.
  */
 export function ProfileSources({
   onAdd,
   onEdit,
+  onFill,
   onShowNodes,
   onPick,
 }: {
   onAdd: (kind: SourceKind, start?: Start) => void
   onEdit: (provider: string, source: Source, start?: Start) => void
+  /** Adds a source for a provider that has none. */
+  onFill: (provider: string, kind: SourceKind) => void
   onShowNodes: (name: string) => void
   /** Opens the library to add what the profile does not use yet; null when it uses everything. */
   onPick: (() => void) | null
@@ -119,9 +190,16 @@ export function ProfileSources({
   const sourceOf = (p: LibraryProvider) => library.data?.find((s) => s.id === p.id)
 
   const refs = providers.filter((p): p is LibraryProvider => p.kind === 'library')
-  const subscriptions = refs.filter((p) => kindOf(p, library.data) === 'subscription')
-  const sets = refs.filter((p) => kindOf(p, library.data) === 'nodes')
+  // Slots of a shared profile, and sources the library no longer has.
+  const assigned = (p: LibraryProvider) =>
+    p.id !== '' && (!library.isSuccess || Boolean(sourceOf(p)))
+  const unassigned = refs.filter((p) => !assigned(p))
+  const subscriptions = refs.filter(
+    (p) => assigned(p) && kindOf(p, library.data) === 'subscription',
+  )
+  const sets = refs.filter((p) => assigned(p) && kindOf(p, library.data) === 'nodes')
   const raw = providers.filter((p): p is RawProvider => p.kind === 'raw')
+  const choices = unused(library.data, new Set(refs.map((p) => p.id)))
 
   const refresh = useMutation({
     mutationFn: (names: string[]) => api.refresh(useEditor.getState().text, { proxies: names }),
@@ -147,6 +225,7 @@ export function ProfileSources({
     Boolean(states?.[name]?.refreshing)
 
   const remove = async (p: Provider) => {
+    const inLibrary = p.kind === 'library' && Boolean(sourceOf(p))
     const current = docOf(useEditor.getState().text)
     const users = providerUsers(current, p.name)
     // Groups left with nothing to choose from once this provider is gone.
@@ -159,10 +238,10 @@ export function ProfileSources({
         g.use[0] === p.name,
     )
     const ok = await confirm({
-      title: p.kind === 'library' ? `从这份配置移除「${p.name}」？` : `删除「${p.name}」？`,
+      title: inLibrary ? `从这份配置移除「${p.name}」？` : `删除「${p.name}」？`,
       description: (
         <>
-          {p.kind === 'library' && '订阅库里的它还在，其他配置照常使用。'}
+          {inLibrary && '订阅库里的它还在，其他配置照常使用。'}
           {users.length > 0
             ? `它会从策略组 ${users.map((u) => `「${u}」`).join('、')} 中移除。`
             : '没有策略组在用它。'}
@@ -174,7 +253,7 @@ export function ProfileSources({
           )}
         </>
       ),
-      confirm: p.kind === 'library' ? '移除' : '删除',
+      confirm: inLibrary ? '移除' : '删除',
       destructive: true,
     })
     if (!ok) return
@@ -215,10 +294,53 @@ export function ProfileSources({
   const problemsOf = (name: string) =>
     diagnosticsAt(diagnostics, 'proxy-providers', name).filter((d) => !notUsed(d.message))
 
+  const assign = (p: LibraryProvider, s: Source) => {
+    if (!apply((d) => assignSource(d, p.name, s.id), `给 ${p.name} 指定 ${s.name}`)) {
+      toast.error('YAML 有语法错误，请先在 YAML 页修复')
+      return
+    }
+    void refreshInspection()
+    toast.success(`已为「${p.name}」指定订阅库里的「${s.name}」`)
+  }
+
+  const unassignedCard = (p: LibraryProvider) => (
+    <SourceCard
+      key={p.name}
+      id={p.name}
+      title={p.name}
+      kind="subscription"
+      origin={<SourceOrigin kind="subscription" source={undefined} slot={p.id === ''} />}
+      state={states?.[p.name]}
+      refreshing={false}
+      onOpen={() => showInYAML(profileId, p)}
+      menu={
+        <>
+          <DropdownMenuItem onSelect={() => showInYAML(profileId, p)}>
+            <SquareCodeIcon />
+            在 YAML 中查看
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem destructive onSelect={() => void remove(p)}>
+            <Trash2Icon />
+            删除
+          </DropdownMenuItem>
+        </>
+      }
+      action={
+        <AssignSource
+          choices={choices}
+          onPick={(s) => assign(p, s)}
+          onFill={(kind) => onFill(p.name, kind)}
+        />
+      }
+      footer={<GroupsFooter name={p.name} groups={groups} />}
+      problems={problemsOf(p.name).filter((d) => !noSource(d.message))}
+    />
+  )
+
   const libraryCard = (p: LibraryProvider) => {
     const src = sourceOf(p)
     const kind = kindOf(p, library.data)
-    const missing = library.isSuccess && !src
     return (
       <SourceCard
         key={p.name}
@@ -240,7 +362,7 @@ export function ProfileSources({
         }
         state={states?.[p.name]}
         refreshing={refreshing(p.name)}
-        onRefresh={kind === 'subscription' && !missing ? () => refresh.mutate([p.name]) : undefined}
+        onRefresh={kind === 'subscription' ? () => refresh.mutate([p.name]) : undefined}
         onOpen={() => (src ? onEdit(p.name, src) : showInYAML(profileId, p))}
         menu={
           <>
@@ -346,7 +468,17 @@ export function ProfileSources({
 
   return (
     <>
-      {/* What an imported config brought comes first: it wants moving. */}
+      {/* What wants doing comes first: devices get no nodes from these. */}
+      {unassigned.length > 0 && (
+        <Section
+          title="待指定的订阅"
+          count={unassigned.length}
+          description="这些代理集合还没有对应的订阅，设备拿不到它们的节点。分享来的配置只带着名称，给每个选一个你自己的订阅或手动节点，策略组和规则不用改。"
+        >
+          {unassigned.map(unassignedCard)}
+        </Section>
+      )}
+      {/* Then what an imported config brought: it wants moving. */}
       {raw.length > 0 && (
         <Section
           title="写在配置里的代理集合"

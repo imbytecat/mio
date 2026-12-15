@@ -5,15 +5,17 @@ import {
   CopyIcon,
   DownloadIcon,
   GitCompareArrowsIcon,
+  Share2Icon,
 } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
 
 import { CodeEditor, type LineDiagnostic } from '@/components/code-editor'
+import { ShareDialog } from '@/components/distribution/share-dialog'
 import { Button } from '@/components/ui/button'
 import { Tooltip } from '@/components/ui/menu'
 import { useIntentOf } from '@/lib/intent'
-import { cn, copyText } from '@/lib/utils'
+import { cn, copyText, saveYAML, yamlFileName } from '@/lib/utils'
 import { describeYamlError } from '@/lib/yaml'
 import { docOf, redo, setText, undo, useDiagnostics, useEditor } from '@/store/editor'
 
@@ -33,11 +35,6 @@ function localDiagnostics(text: string): LineDiagnostic[] {
   ]
 }
 
-function fileName(name: string): string {
-  const safe = name.replace(/[\\/:*?"<>|\s]+/g, ' ').trim()
-  return `${safe || 'config'}.yaml`
-}
-
 function notify(label: string | null, verb: string) {
   if (label) toast(`${verb}：${label}`, { duration: 1500 })
 }
@@ -49,6 +46,7 @@ export function YamlPage() {
   const publishedNumber = useEditor((s) => s.publishedNumber)
   const inspection = useDiagnostics()
   const [compare, setCompare] = useState(false)
+  const [sharing, setSharing] = useState(false)
   const [focus, setFocus] = useState<{ line: number; nonce: number } | null>(null)
   const [current, setCurrent] = useState<LineDiagnostic | null>(null)
 
@@ -91,14 +89,7 @@ export function YamlPage() {
     else toast.error('复制失败，请在编辑器里全选后手动复制')
   }
 
-  const download = () => {
-    const url = URL.createObjectURL(new Blob([text], { type: 'application/yaml;charset=utf-8' }))
-    const a = document.createElement('a')
-    a.href = url
-    a.download = fileName(name)
-    a.click()
-    setTimeout(() => URL.revokeObjectURL(url), 1000)
-  }
+  const download = () => saveYAML(yamlFileName(name), text)
 
   const shown = current && diagnostics.includes(current) ? current : null
 
@@ -157,12 +148,22 @@ export function YamlPage() {
             </Button>
           </span>
         </Tooltip>
+        <Tooltip content="分享给朋友：去掉订阅、节点和密码">
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            aria-label="分享给朋友"
+            onClick={() => setSharing(true)}
+          >
+            <Share2Icon />
+          </Button>
+        </Tooltip>
         <Tooltip content="复制">
           <Button variant="ghost" size="icon-xs" aria-label="复制 YAML" onClick={() => void copy()}>
             <CopyIcon />
           </Button>
         </Tooltip>
-        <Tooltip content={`下载 ${fileName(name)}`}>
+        <Tooltip content={`下载 ${yamlFileName(name)}`}>
           <Button variant="ghost" size="icon-xs" aria-label="下载 YAML" onClick={download}>
             <DownloadIcon />
           </Button>
@@ -179,6 +180,7 @@ export function YamlPage() {
         placeholder="# 在这里编写 Mihomo 配置"
         original={comparing ? published : undefined}
       />
+      {sharing && <ShareDialog name={name} text={text} onClose={() => setSharing(false)} />}
     </div>
   )
 }
