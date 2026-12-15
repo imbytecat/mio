@@ -1,16 +1,19 @@
+import { useQuery } from '@tanstack/react-query'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { CopyIcon, PencilIcon, SearchIcon, SquareCodeIcon, XIcon } from 'lucide-react'
 import { useMemo, useRef } from 'react'
 import { toast } from 'sonner'
 import { navigate } from 'wouter/use-browser-location'
 
+import { kindOf, providersOf } from '@/components/library/model'
 import { Button } from '@/components/ui/button'
 import { Select, Tooltip } from '@/components/ui/menu'
 import { Card, Mono, Spinner } from '@/components/ui/misc'
+import { api } from '@/lib/api'
 import { request } from '@/lib/intent'
 import type { Node } from '@/lib/types'
 import { copyText } from '@/lib/utils'
-import { findNamed, keyedItems, lineOf, str } from '@/lib/yaml'
+import { findNamed, lineOf } from '@/lib/yaml'
 import { docOf, useDoc, useEditor } from '@/store/editor'
 
 import { address, typeLabel } from './helpers'
@@ -53,18 +56,25 @@ export function AllNodes({
   onSource: (source: SourceFilter) => void
   query: string
   onQuery: (query: string) => void
-  /** Opens a set of nodes written into the config. */
+  /** Opens a set of nodes of the library. */
   onEditSet: (name: string) => void
 }) {
   const doc = useDoc()
   const profileId = useEditor((s) => s.profileId)
   const nodes = useEditor((s) => s.inspection?.nodes)
   const states = useEditor((s) => s.inspection?.providers)
-  const list = useMemo(() => keyedItems(doc, 'proxy-providers'), [doc])
+  const library = useQuery({ queryKey: ['sources'], queryFn: api.sources })
+  const list = useMemo(() => providersOf(doc), [doc])
   const providers = useMemo(() => list.map((p) => p.name), [list])
+  // Sets of the library open in the sheet; others are edited as YAML.
   const sets = useMemo(
-    () => new Set(list.filter((p) => str(p.node.get('type')) === 'inline').map((p) => p.name)),
-    [list],
+    () =>
+      new Set(
+        list
+          .filter((p) => p.kind === 'library' && kindOf(p, library.data) === 'nodes')
+          .map((p) => p.name),
+      ),
+    [list, library.data],
   )
   const pending = providers.filter((p) => {
     const st = states?.[p]

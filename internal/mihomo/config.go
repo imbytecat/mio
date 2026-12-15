@@ -189,8 +189,8 @@ func (c *Config) readProxies() {
 	}
 }
 
-// ProviderFrom reads a proxy-provider from its mapping.
-func ProviderFrom(name string, spec map[string]any) ProxyProvider {
+// providerFrom reads a proxy-provider from its mapping.
+func providerFrom(name string, spec map[string]any) ProxyProvider {
 	p := ProxyProvider{
 		Name: name, Type: str(spec["type"]), URL: str(spec["url"]),
 		Interval: integer(spec["interval"]), Header: header(spec["header"]),
@@ -220,7 +220,7 @@ func (c *Config) readProxyProviders() {
 			c.problem("error", value.Line, "代理集合需要是一组键值", "proxy-providers", name)
 			continue
 		}
-		p := ProviderFrom(name, spec)
+		p := providerFrom(name, spec)
 		p.Line = m.Content[i].Line
 		c.ProxyProviders = append(c.ProxyProviders, p)
 	}

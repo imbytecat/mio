@@ -15,6 +15,7 @@ import { LogsPage } from './pages/logs'
 import { Onboarding } from './pages/onboarding'
 import { ProfileRoutes } from './pages/profile'
 import { SettingsPage } from './pages/settings'
+import { SourcesPage } from './pages/sources'
 
 setUnauthorizedHandler(() => {
   queryClient.setQueryData(['session'], { setupRequired: false, authenticated: false })
@@ -50,6 +51,11 @@ function Routes() {
       <Route path="/settings">
         <Shell title="系统设置">
           <SettingsPage />
+        </Shell>
+      </Route>
+      <Route path="/sources">
+        <Shell title="订阅库">
+          <SourcesPage />
         </Shell>
       </Route>
       <Route path="/logs">

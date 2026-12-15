@@ -3,12 +3,11 @@ import { useVirtualizer } from '@tanstack/react-virtual'
 import { SearchIcon } from 'lucide-react'
 import { useMemo, useRef, useState } from 'react'
 
+import { DROP_REASON, typeLabel, useDebounced } from '@/components/proxies/helpers'
 import { Spinner } from '@/components/ui/misc'
 import { api, errorMessage } from '@/lib/api'
-import type { PreviewNode } from '@/lib/types'
+import type { PreviewNode, SourceSpec } from '@/lib/types'
 import { cn } from '@/lib/utils'
-
-import { DROP_REASON, typeLabel, useDebounced } from './helpers'
 
 type Row = { kind: 'node'; node: PreviewNode } | { kind: 'header'; count: number }
 
@@ -25,15 +24,15 @@ function Message({ children, busy }: { children: React.ReactNode; busy?: boolean
 }
 
 /**
- * What devices get from a provider being edited, refreshed as the form
+ * What devices get from a source being edited, refreshed as the form
  * changes: kept nodes under their final names, then the ones left out and why.
  */
-export function ProxyPreview({
+export function NodesPreview({
   spec,
   ready,
   waiting,
 }: {
-  spec: Record<string, unknown>
+  spec: SourceSpec
   /** The form is complete enough to ask the server. */
   ready: boolean
   /** Shown while not ready. */
@@ -42,8 +41,8 @@ export function ProxyPreview({
   const json = JSON.stringify(spec)
   const settled = useDebounced(json, 400)
   const query = useQuery({
-    queryKey: ['preview-proxies', settled],
-    queryFn: () => api.previewProxies(JSON.parse(settled)),
+    queryKey: ['preview-source', settled],
+    queryFn: () => api.previewSource(JSON.parse(settled) as SourceSpec),
     enabled: ready,
     placeholderData: keepPreviousData,
     retry: false,
@@ -166,6 +165,9 @@ export function ProxyPreview({
               <span className="text-warning">。最近一次更新失败，这是上次下载的内容</span>
             )}
           </p>
+        )}
+        {state && state.count === 0 && (state.total ?? 0) > 0 && (
+          <p className="text-xs text-destructive">一个节点都不剩，这样保存不了。</p>
         )}
         {data && data.nodes.length > 12 && (
           <div className="relative">

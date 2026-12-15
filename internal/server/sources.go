@@ -134,10 +134,22 @@ func (s *Server) sourceViews() ([]sourceView, error) {
 	return out, nil
 }
 
+// checkSpec reports what keeps a spec from being saved.
+func (s *Server) checkSpec(spec source.Spec) error {
+	if err := spec.Validate(); err != nil {
+		return badRequest(err.Error())
+	}
+	// Devices of every profile using it would stop getting updates.
+	if st, outcomes := s.sourceOutcomes(spec); outcomes != nil && st.Count == 0 && st.Total > 0 {
+		return badRequest("这样设置后一个节点都不剩，用到它的配置会无法更新")
+	}
+	return nil
+}
+
 func (s *Server) createSource(_ *http.Request, spec source.Spec) (any, error) {
 	spec.Clean()
-	if err := spec.Validate(); err != nil {
-		return nil, badRequest(err.Error())
+	if err := s.checkSpec(spec); err != nil {
+		return nil, err
 	}
 	row, err := s.store.CreateSource(spec.Name, encodeSpec(spec))
 	if err != nil {
@@ -160,8 +172,8 @@ func (s *Server) updateSource(r *http.Request, spec source.Spec) (any, error) {
 	if spec.Kind != old.Kind {
 		return nil, badRequest("订阅和手动节点不能互相转换")
 	}
-	if err := spec.Validate(); err != nil {
-		return nil, badRequest(err.Error())
+	if err := s.checkSpec(spec); err != nil {
+		return nil, err
 	}
 	if err := s.store.UpdateSource(old.ID, spec.Name, encodeSpec(spec)); err != nil {
 		return nil, err
@@ -327,6 +339,33 @@ func (s *Server) libraryDiagnostics(c *mihomo.Config) []mihomo.Diagnostic {
 			out = append(out, mihomo.Diagnostic{Level: "error", Line: p.Line, Path: []any{"proxy-providers", p.Name},
 				Message: "代理集合 " + p.Name + " " + err.Error()})
 		}
+	}
+	return out
+}
+
+// previewNode is one node of a source being edited.
+type previewNode struct {
+	node.Summary
+	// Original is the name in the source, when the source renames it.
+	Original string `json:"original,omitempty"`
+	// Dropped says why the source leaves the node out, see node.Outcome.
+	Dropped string `json:"dropped,omitempty"`
+}
+
+// previewNodes lists outcomes as the panel shows them; never nil.
+func previewNodes(outcomes []node.Outcome) []previewNode {
+	out := make([]previewNode, 0, len(outcomes))
+	for _, o := range outcomes {
+		n := previewNode{Dropped: o.Dropped}
+		if o.Node != nil {
+			n.Summary = node.Describe(o.Node, "")
+		} else {
+			n.Summary = node.Describe(o.Source, "")
+		}
+		if n.Name != o.Name {
+			n.Original = o.Name
+		}
+		out = append(out, n)
 	}
 	return out
 }

@@ -11,6 +11,7 @@ import { useMemo, useState, type FormEvent, type ReactNode } from 'react'
 import { Link } from 'wouter'
 import { navigate } from 'wouter/use-browser-location'
 
+import { kindOf, providersOf } from '@/components/library/model'
 import { DiagnosticList, goTo, usePublish } from '@/components/publish-dialog'
 import { useTester } from '@/components/tester'
 import { Button } from '@/components/ui/button'
@@ -471,6 +472,7 @@ export function OverviewPage() {
   const diagnostics = useDiagnostics()
   const openPublish = usePublish((s) => s.setOpen)
   const links = useLinks(profileId)
+  const library = useQuery({ queryKey: ['sources'], queryFn: api.sources })
   const [guideHidden, setGuideHidden] = useState(
     () => localStorage.getItem(GUIDE_KEY + profileId) === '1',
   )
@@ -482,9 +484,9 @@ export function OverviewPage() {
     const last = rules[rules.length - 1]
     const final = last ? splitRule(last.raw) : null
     return {
-      sources: keyedItems(doc, 'proxy-providers').map((p) => ({
+      sources: providersOf(doc).map((p) => ({
         name: p.name,
-        set: str(p.node.get('type')) === 'inline',
+        set: kindOf(p, library.data) === 'nodes',
       })),
       loose: namedItems(doc, 'proxies').length,
       groups: namedItems(doc, 'proxy-groups').map((g) => ({
@@ -496,7 +498,7 @@ export function OverviewPage() {
       fallback: final?.type === 'MATCH' ? final.target : null,
       ruleSets: keyedItems(doc, 'rule-providers').length,
     }
-  }, [doc])
+  }, [doc, library.data])
 
   const members = (name: string) => inspection?.groups[name]
   const emptyGroups = draft.groups.filter(({ name, fallback }) => {

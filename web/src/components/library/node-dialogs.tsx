@@ -3,6 +3,13 @@ import { ArrowRightIcon, ExternalLinkIcon } from 'lucide-react'
 import { useMemo, useRef, useState } from 'react'
 
 import { CodeEditor } from '@/components/code-editor'
+import {
+  address,
+  checkProxyYAML,
+  looksLikeSubscription,
+  typeLabel,
+  useDebounced,
+} from '@/components/proxies/helpers'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -18,8 +25,7 @@ import { api, errorMessage } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { str, uniqueName } from '@/lib/yaml'
 
-import { address, checkProxyYAML, looksLikeSubscription, typeLabel, useDebounced } from './helpers'
-import { nodesFromYAML, type SetNode } from './source'
+import { nodesFromYAML, type SetNode } from './model'
 
 const DOCS = 'https://wiki.metacubex.one/config/proxies/'
 

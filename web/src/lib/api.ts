@@ -6,10 +6,12 @@ import type {
   LogPage,
   Profile,
   ProfileInfo,
-  ProxyPreview,
   Resolution,
   RuleSetView,
   SessionStatus,
+  Source,
+  SourcePreview,
+  SourceSpec,
   Template,
   Version,
   VersionInfo,
@@ -122,8 +124,15 @@ export const api = {
     post<Inspection>('/api/refresh', { text, ...opts }),
   resolve: (text: string, target: string, network: 'tcp' | 'udp') =>
     post<Resolution>('/api/resolve', { text, target, network }),
-  /** What a proxy-provider being edited gives devices; starts downloading a new subscription. */
-  previewProxies: (provider: unknown) => post<ProxyPreview>('/api/preview/proxies', { provider }),
+  sources: () => get<Source[]>('/api/sources'),
+  createSource: (spec: SourceSpec) => post<Source>('/api/sources', spec),
+  updateSource: (id: string, spec: SourceSpec) => put<Source>(`/api/sources/${enc(id)}`, spec),
+  deleteSource: (id: string) => del<{ ok: true }>(`/api/sources/${enc(id)}`),
+  reorderSources: (ids: string[]) => post<{ ok: true }>('/api/sources/order', { ids }),
+  /** Downloads a subscription now. */
+  refreshSource: (id: string) => post<Source>(`/api/sources/${enc(id)}/refresh`),
+  /** What a source being edited gives devices; starts downloading a new subscription. */
+  previewSource: (spec: SourceSpec) => post<SourcePreview>('/api/preview/source', { spec }),
   convert: (text: string) =>
     post<{ proxies: ConvertedProxy[]; skipped: number }>('/api/convert', { text }),
   /** What devices get for a config, compiled from Mio's copies of its downloads. */

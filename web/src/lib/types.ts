@@ -42,7 +42,7 @@ export interface Node {
   source: string
 }
 
-/** One proxy of a provider being edited, see POST /api/preview/proxies. */
+/** One node of a source being edited, see POST /api/preview/source. */
 export interface PreviewNode extends Node {
   /** The name in the source, when the provider renames it. */
   original?: string
@@ -50,10 +50,57 @@ export interface PreviewNode extends Node {
   dropped?: 'type' | 'exclude' | 'filter' | 'duplicate'
 }
 
-export interface ProxyPreview {
+export type SourceKind = 'subscription' | 'nodes'
+
+/** Node settings a source can force on all its nodes. */
+export type Settable = 'udp' | 'tfo' | 'mptcp' | 'skip-cert-verify'
+
+export interface Rename {
+  pattern: string
+  target: string
+}
+
+/** Everything about a source of the library but its identity, see internal/source. */
+export interface SourceSpec {
+  name: string
+  kind: SourceKind
+  url?: string
+  header?: Record<string, string[]>
+  /** Seconds between downloads; 0 or none means hourly. */
+  interval?: number
+  /** A set's nodes: a block YAML list of proxies. */
+  nodes?: string
+  filter?: string
+  excludeFilter?: string
+  excludeType?: string
+  rename?: Rename[]
+  prefix?: string
+  suffix?: string
+  set?: Partial<Record<Settable, boolean>>
+}
+
+/** A source of the library, shared by every profile. */
+export interface Source extends SourceSpec {
+  id: string
+  created: number
+  updated: number
   state: SourceState
-  /** Kept proxies in the order devices list them, then the dropped ones. */
+  /** Profiles whose draft or published version uses it. */
+  users: string[]
+}
+
+export interface Skipped {
+  line?: number
+  text: string
+  reason: string
+}
+
+export interface SourcePreview {
+  state: SourceState
+  /** Kept nodes in the order devices list them, then the dropped ones. */
   nodes: PreviewNode[]
+  /** Lines of a set that are not nodes. */
+  skipped: Skipped[]
 }
 
 export interface GroupMembers {

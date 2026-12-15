@@ -240,7 +240,8 @@ export function renameLoaded(name: string) {
   set({ name })
 }
 
-async function refreshInspection() {
+/** Asks the server about the current draft again, as when a source it uses changed. */
+export async function refreshInspection() {
   const { profileId, text } = get()
   if (!profileId) return
   try {

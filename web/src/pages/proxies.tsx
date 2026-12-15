@@ -1,51 +1,62 @@
+import { useQuery } from '@tanstack/react-query'
 import {
   AlertCircleIcon,
   ClipboardPasteIcon,
+  LibraryBigIcon,
   PencilLineIcon,
   PlusIcon,
   ServerIcon,
+  SquareCodeIcon,
 } from 'lucide-react'
-import { useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { Link } from 'wouter'
+import { navigate } from 'wouter/use-browser-location'
 
+import { providersOf } from '@/components/library/model'
+import { LibraryPicker, unused } from '@/components/library/picker'
+import { SourceSheet, type SheetTarget, type Start } from '@/components/library/source-sheet'
 import { ALL, AllNodes, providerSource, type SourceFilter } from '@/components/proxies/all-nodes'
 import { reveal } from '@/components/proxies/helpers'
-import { Sources } from '@/components/proxies/providers'
-import type { Kind } from '@/components/proxies/source'
-import { SourceSheet, type Start } from '@/components/proxies/source-sheet'
+import { ProfileSources } from '@/components/proxies/providers'
 import { Button } from '@/components/ui/button'
 import { Dialog } from '@/components/ui/dialog'
 import { Card, Empty } from '@/components/ui/misc'
-import { useIntentOf } from '@/lib/intent'
-import { keyedItems, namedItems } from '@/lib/yaml'
-import { useDoc, useSyntaxError } from '@/store/editor'
-
-interface Sheet {
-  kind: Kind
-  name: string | null
-  url?: string
-  start?: Start
-}
+import { api } from '@/lib/api'
+import { request, useIntentOf } from '@/lib/intent'
+import type { SourceKind } from '@/lib/types'
+import { lineOf, namedItems, seqOf } from '@/lib/yaml'
+import { docOf, useDoc, useEditor, useSyntaxError } from '@/store/editor'
 
 const selector = (attr: string, name: string) => `[${attr}="${globalThis.CSS.escape(name)}"]`
 
 export function ProxiesPage() {
   const doc = useDoc()
   const syntax = useSyntaxError()
-  const [sheet, setSheet] = useState<Sheet | null>(null)
+  const profileId = useEditor((s) => s.profileId)
+  const library = useQuery({ queryKey: ['sources'], queryFn: api.sources })
+  const [sheet, setSheet] = useState<SheetTarget | null>(null)
+  const [picking, setPicking] = useState(false)
   const [source, setSource] = useState<SourceFilter>(ALL)
   const [query, setQuery] = useState('')
   const allRef = useRef<HTMLDivElement>(null)
 
-  const empty =
-    keyedItems(doc, 'proxy-providers').length === 0 && namedItems(doc, 'proxies').length === 0
+  const providers = useMemo(() => providersOf(doc), [doc])
+  const loose = namedItems(doc, 'proxies').length
+  const empty = providers.length === 0 && loose === 0
+  const used = useMemo(
+    () => new Set(providers.flatMap((p) => (p.kind === 'library' ? [p.id] : []))),
+    [providers],
+  )
+  const choices = unused(library.data, used)
 
-  const addSubscription = (url?: string) =>
-    setSheet({ kind: 'http', name: null, ...(url ? { url } : {}) })
-  const addSet = (start?: Start) =>
-    setSheet({ kind: 'inline', name: null, ...(start ? { start } : {}) })
-  const edit = (kind: Kind) => (name: string, start?: Start) =>
-    setSheet({ kind, name, ...(start ? { start } : {}) })
+  const add = (kind: SourceKind, start?: Start, url?: string) =>
+    setSheet({
+      source: null,
+      kind,
+      provider: null,
+      ...(start ? { start } : {}),
+      ...(url ? { url } : {}),
+    })
   const showNodes = (name: string) => {
     setSource(providerSource(name))
     setQuery('')
@@ -53,8 +64,13 @@ export function ProxiesPage() {
       allRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }),
     )
   }
+  const editSet = (name: string) => {
+    const p = providers.find((x) => x.name === name)
+    const src = p?.kind === 'library' ? library.data?.find((s) => s.id === p.id) : undefined
+    if (src) setSheet({ source: src, kind: src.kind, provider: name })
+  }
 
-  useIntentOf('add-subscription', () => addSubscription())
+  useIntentOf('add-subscription', () => add('subscription'))
   useIntentOf('proxy-provider', (i) => reveal(selector('data-provider', i.name)))
   useIntentOf('proxy', (i) => {
     setSource(ALL)
@@ -87,15 +103,21 @@ export function ProxiesPage() {
             title="还没有节点"
             action={
               <div className="flex flex-wrap justify-center gap-2">
-                <Button size="sm" onClick={() => addSubscription()}>
+                <Button size="sm" onClick={() => add('subscription')}>
                   <PlusIcon />
                   添加订阅
                 </Button>
-                <Button size="sm" variant="outline" onClick={() => addSet('paste')}>
+                {choices.length > 0 && (
+                  <Button size="sm" variant="outline" onClick={() => setPicking(true)}>
+                    <LibraryBigIcon />
+                    从订阅库添加
+                  </Button>
+                )}
+                <Button size="sm" variant="outline" onClick={() => add('nodes', 'paste')}>
                   <ClipboardPasteIcon />
                   粘贴分享链接
                 </Button>
-                <Button size="sm" variant="outline" onClick={() => addSet('write')}>
+                <Button size="sm" variant="outline" onClick={() => add('nodes', 'write')}>
                   <PencilLineIcon />
                   手动填写
                 </Button>
@@ -104,24 +126,47 @@ export function ProxiesPage() {
           >
             有机场的订阅链接就添加订阅，节点会跟着机场自动更新。自建的服务器或单独买的线路，粘贴
             vmess://、ss:// 之类的分享链接，或者手动填写。
+            {choices.length > 0 && '其他配置用过的订阅在订阅库里，可以直接选用。'}
           </Empty>
         </Card>
       ) : (
         <>
-          <Sources
-            kind="http"
-            onAdd={() => addSubscription()}
-            onEdit={edit('http')}
+          <ProfileSources
+            onAdd={add}
+            onEdit={(provider, src, start) =>
+              setSheet({ source: src, kind: src.kind, provider, ...(start ? { start } : {}) })
+            }
             onShowNodes={showNodes}
+            onPick={choices.length > 0 ? () => setPicking(true) : null}
           />
-          <Sources kind="inline" onAdd={addSet} onEdit={edit('inline')} onShowNodes={showNodes} />
+          {loose > 0 && (
+            <div className="-mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 text-sm text-muted-foreground">
+              <span>
+                另有 {loose} 个节点直接写在 proxies 里，在下面的「全部节点」里能看到，修改请到 YAML
+                页。
+              </span>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  const text = useEditor.getState().text
+                  const line = lineOf(text, seqOf(docOf(text), 'proxies'))
+                  navigate(`/p/${profileId}/yaml`)
+                  if (line) request({ kind: 'line', line })
+                }}
+              >
+                <SquareCodeIcon />
+                在 YAML 中查看
+              </Button>
+            </div>
+          )}
           <div ref={allRef} className="scroll-mt-4">
             <AllNodes
               source={source}
               onSource={setSource}
               query={query}
               onQuery={setQuery}
-              onEditSet={(name) => setSheet({ kind: 'inline', name })}
+              onEditSet={editSet}
             />
           </div>
         </>
@@ -130,16 +175,14 @@ export function ProxiesPage() {
       <Dialog open={sheet !== null} onOpenChange={(open) => !open && close()}>
         {sheet && (
           <SourceSheet
-            key={`${sheet.kind}:${sheet.name ?? '+'}:${sheet.url ?? ''}:${sheet.start ?? ''}`}
-            kind={sheet.kind}
-            name={sheet.name}
-            url={sheet.url}
-            start={sheet.start}
+            key={`${sheet.kind}:${sheet.source?.id ?? '+'}:${sheet.url ?? ''}:${sheet.start ?? ''}`}
+            target={sheet}
             onDone={close}
-            onSubscribe={(url) => addSubscription(url)}
+            onSubscribe={(url) => add('subscription', undefined, url)}
           />
         )}
       </Dialog>
+      {picking && <LibraryPicker sources={choices} onClose={() => setPicking(false)} />}
     </div>
   )
 }

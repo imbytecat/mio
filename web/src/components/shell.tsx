@@ -10,6 +10,7 @@ import {
   HistoryIcon,
   LayersIcon,
   LayoutDashboardIcon,
+  LibraryBigIcon,
   LinkIcon,
   ListTreeIcon,
   LogOutIcon,
@@ -263,6 +264,14 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
         </nav>
       )}
       <div className="mt-auto grid gap-0.5">
+        <Link
+          href="~/sources"
+          onClick={onNavigate}
+          className={cn(navItem, pathname.startsWith('/sources') && navActive)}
+        >
+          <LibraryBigIcon />
+          订阅库
+        </Link>
         <Link
           href="~/logs"
           onClick={onNavigate}

@@ -5,6 +5,7 @@ import {
   GlobeIcon,
   HistoryIcon,
   LayoutDashboardIcon,
+  LibraryBigIcon,
   LinkIcon,
   ListPlusIcon,
   ListTreeIcon,
@@ -25,6 +26,7 @@ import { useMemo, type ReactNode } from 'react'
 import { navigate } from 'wouter/use-browser-location'
 import { create } from 'zustand'
 
+import { kindOf, providersOf } from '@/components/library/model'
 import {
   Command,
   CommandEmpty,
@@ -39,7 +41,7 @@ import { api } from '@/lib/api'
 import { request, type Intent } from '@/lib/intent'
 import { cycleTheme } from '@/lib/theme'
 import { modKey } from '@/lib/utils'
-import { keyedItems, namedItems, str } from '@/lib/yaml'
+import { keyedItems, namedItems } from '@/lib/yaml'
 import { flush, redo, undo, useDoc, useEditor } from '@/store/editor'
 
 import { usePublish } from './publish-dialog'
@@ -64,6 +66,7 @@ export function Palette() {
   const profileId = useEditor((s) => s.profileId)
   const doc = useDoc()
   const profiles = useQuery({ queryKey: ['profiles'], queryFn: api.profiles, enabled: open })
+  const library = useQuery({ queryKey: ['sources'], queryFn: api.sources, enabled: open })
   const base = `/p/${profileId}`
 
   const close = () => setOpen(false)
@@ -189,6 +192,13 @@ export function Palette() {
       run: () => go('/settings'),
     },
     {
+      id: 'sources',
+      label: '订阅库',
+      icon: <LibraryBigIcon />,
+      keywords: ['library', 'subscription', '订阅', '节点'],
+      run: () => go('/sources'),
+    },
+    {
       id: 'logs',
       label: '日志',
       icon: <ScrollTextIcon />,
@@ -207,10 +217,10 @@ export function Palette() {
         icon: <WaypointsIcon />,
         run: () => go(`${base}/groups`, { kind: 'group', name: g.name }),
       })),
-      ...keyedItems(doc, 'proxy-providers').map((p) => ({
+      ...providersOf(doc).map((p) => ({
         id: `pp:${p.name}`,
         label: p.name,
-        hint: str(p.node.get('type')) === 'inline' ? '手动节点' : '订阅',
+        hint: kindOf(p, library.data) === 'nodes' ? '手动节点' : '订阅',
         icon: <ServerIcon />,
         run: () => go(`${base}/proxies`, { kind: 'proxy-provider', name: p.name }),
       })),
@@ -223,7 +233,7 @@ export function Palette() {
       })),
     ]
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [doc, profileId])
+  }, [doc, profileId, library.data])
 
   return (
     <D.Root open={open} onOpenChange={setOpen}>

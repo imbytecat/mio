@@ -54,6 +54,11 @@ func TestSourceLibrary(t *testing.T) {
 			t.Errorf("create %v: %d %q", c.spec, code, failed.Error)
 		}
 	}
+	// A source that would leave devices without nodes is not saved.
+	if code := f.call("PUT", "/api/sources/"+set.ID, with(home, map[string]any{"filter": "nothing"}), &failed); code != http.StatusBadRequest ||
+		!strings.Contains(failed.Error, "一个节点都不剩") {
+		t.Errorf("filtered everything out: %d %q", code, failed.Error)
+	}
 	// A subscription stays one.
 	if code := f.call("PUT", "/api/sources/"+sub.ID, home, &failed); code != http.StatusBadRequest {
 		t.Errorf("kind changed: %d %q", code, failed.Error)
