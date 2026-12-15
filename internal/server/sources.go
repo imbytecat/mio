@@ -28,7 +28,7 @@ func (s *Server) sourceRoutes(api *http.ServeMux) {
 	}))
 	api.HandleFunc("POST /api/sources", s.admin(withBody(s.createSource)))
 	api.HandleFunc("POST /api/sources/order", s.admin(withBody(func(_ *http.Request, b struct{ IDs []string }) (any, error) {
-		return nil, s.store.ReorderSources(b.IDs)
+		return nil, s.store.ReorderEntries(store.Sources, b.IDs)
 	})))
 	api.HandleFunc("PUT /api/sources/{id}", s.admin(withBody(s.updateSource)))
 	api.HandleFunc("DELETE /api/sources/{id}", s.admin(func(_ http.ResponseWriter, r *http.Request) (any, error) {
@@ -50,14 +50,14 @@ type regions struct {
 
 // loadSource reads a source of the library.
 func (s *Server) loadSource(id string) (*source.Source, error) {
-	row, err := s.store.Source(id)
+	row, err := s.store.Entry(store.Sources, id)
 	if err != nil {
 		return nil, err
 	}
 	return decodeSource(row)
 }
 
-func decodeSource(row *store.SourceRow) (*source.Source, error) {
+func decodeSource(row *store.Entry) (*source.Source, error) {
 	var spec source.Spec
 	if err := json.Unmarshal([]byte(row.Spec), &spec); err != nil {
 		return nil, store.ErrStorage
@@ -75,7 +75,7 @@ func encodeSpec(spec source.Spec) string {
 
 // librarySources reads the whole library, skipping what does not decode.
 func (s *Server) librarySources() ([]*source.Source, error) {
-	rows, err := s.store.Sources()
+	rows, err := s.store.Entries(store.Sources)
 	if err != nil {
 		return nil, err
 	}
@@ -156,7 +156,7 @@ func (s *Server) createSource(_ *http.Request, spec source.Spec) (any, error) {
 	if err := s.checkSpec(spec); err != nil {
 		return nil, err
 	}
-	row, err := s.store.CreateSource(spec.Name, encodeSpec(spec))
+	row, err := s.store.CreateEntry(store.Sources, spec.Name, encodeSpec(spec))
 	if err != nil {
 		return nil, err
 	}
@@ -180,7 +180,7 @@ func (s *Server) updateSource(r *http.Request, spec source.Spec) (any, error) {
 	if err := s.checkSpec(spec); err != nil {
 		return nil, err
 	}
-	if err := s.store.UpdateSource(old.ID, spec.Name, encodeSpec(spec)); err != nil {
+	if err := s.store.UpdateEntry(store.Sources, old.ID, spec.Name, encodeSpec(spec)); err != nil {
 		return nil, err
 	}
 	src, err := s.loadSource(old.ID)
@@ -216,7 +216,7 @@ func (s *Server) deleteSource(id string) error {
 		}
 		return apiError{http.StatusConflict, fmt.Sprintf("「%s」还在用%s，先从这些配置里移除它", strings.Join(users, "」「"), this)}
 	}
-	if err := s.store.DeleteSource(id); err != nil {
+	if err := s.store.DeleteEntry(store.Sources, id); err != nil {
 		return err
 	}
 	slog.Info("已删除"+what(src.Kind), logSource(src)...)
@@ -349,14 +349,20 @@ func (s *Server) librarySource(p profile.ProxyProvider) (*source.Source, bool, e
 	return src, true, err
 }
 
-// libraryDiagnostics reports proxy-providers using sources the library
-// does not have.
+// libraryDiagnostics reports providers using what the libraries do not
+// have.
 func (s *Server) libraryDiagnostics(c *profile.Config) []profile.Diagnostic {
 	var out []profile.Diagnostic
 	for _, p := range c.ProxyProviders {
 		if _, _, err := s.librarySource(p); errors.Is(err, errUnknownSource) {
 			out = append(out, profile.Diagnostic{Level: "error", Line: p.Line, Path: []any{"proxy-providers", p.Name},
 				Message: "代理集合 " + p.Name + " " + err.Error()})
+		}
+	}
+	for _, p := range c.RuleProviders {
+		if _, err := s.librarySet(p); errors.Is(err, errUnknownRuleSet) {
+			out = append(out, profile.Diagnostic{Level: "error", Line: p.Line, Path: []any{"rule-providers", p.Name},
+				Message: "规则集合 " + p.Name + " " + err.Error()})
 		}
 	}
 	return out

@@ -42,9 +42,9 @@ type Sources struct {
 	// ProxyNodes returns the nodes Mio has for an http provider, from the
 	// source library or a download, or why there are none.
 	ProxyNodes func(ProxyProvider) ([]node.Node, error)
-	// RuleBody returns Mio's copy of an http rule provider's content, or
-	// why there is none.
-	RuleBody func(RuleProvider) ([]byte, error)
+	// RuleSet returns the rules a set of the rule library gives devices,
+	// or why there are none.
+	RuleSet func(id string) (*RuleSet, error)
 	// GeoBase is where devices download Geo databases instead, followed by
 	// "/" and the name.
 	GeoBase string
@@ -178,56 +178,34 @@ func joinComments(a, b string) string {
 	return a + "\n\n" + b
 }
 
-// Keys a rule provider no longer needs once its content is built in.
-var remoteKeys = []string{"type", "url", "path", "interval", "header", "proxy", "size-limit", "format", "payload"}
-
-// inlineRules builds the content of every rule provider in. Rule sets stay
-// rule sets: Mihomo matches a large one in one lookup, the same rules
-// written out one by one in as many.
+// inlineRules builds the rules of every set of the rule library in,
+// written for Mihomo whatever the list was written in. Rule sets stay rule
+// sets: Mihomo matches a large one in one lookup, the same rules written
+// out one by one in as many.
 func (c *Config) inlineRules(src Sources) error {
-	if m := lookup(c.root, "rule-providers"); m != nil && m.Kind == yaml.MappingNode {
-		for i := 0; i+1 < len(m.Content); i += 2 {
-			name, value := m.Content[i].Value, m.Content[i+1]
-			p := c.RuleProvider(name)
-			if p == nil || value.Kind != yaml.MappingNode {
-				continue
-			}
-			// Devices get every list written for Mihomo, whatever it was
-			// written in.
-			var set *RuleSet
-			var err error
-			switch p.Type {
-			case "inline":
-				set, err = InlineRuleSet(p.Behavior, p.Payload)
-			case "http":
-				var body []byte
-				if body, err = src.RuleBody(*p); err != nil {
-					return fmt.Errorf("规则集合「%s」%v", name, err)
-				}
-				set, err = ParseRuleSet(p.Behavior, body)
-			default:
-				return fmt.Errorf("规则集合「%s」的 type 只能是 http 或 inline", name)
-			}
-			if err != nil {
-				return fmt.Errorf("规则集合「%s」的内容无法读取：%v", name, err)
-			}
-			m.Content[i+1] = inlineProvider(value, stringList(set.Entries))
-		}
+	m := lookup(c.root, "rule-providers")
+	if m == nil || m.Kind != yaml.MappingNode {
+		return nil
 	}
-	return nil
-}
-
-func inlineProvider(old *yaml.Node, payload *yaml.Node) *yaml.Node {
-	n := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map", HeadComment: old.HeadComment, LineComment: old.LineComment}
-	n.Content = append(n.Content, scalar("type"), scalar("inline"))
-	for i := 0; i+1 < len(old.Content); i += 2 {
-		if slices.Contains(remoteKeys, old.Content[i].Value) {
+	for i := 0; i+1 < len(m.Content); i += 2 {
+		name, value := m.Content[i].Value, m.Content[i+1]
+		p := c.RuleProvider(name)
+		if p == nil {
 			continue
 		}
-		n.Content = append(n.Content, old.Content[i], old.Content[i+1])
+		id, ok := p.Library()
+		if !ok {
+			return fmt.Errorf("规则集合「%s」写在配置里，需要先移入规则库", name)
+		}
+		set, err := src.RuleSet(id)
+		if err != nil {
+			return fmt.Errorf("规则集合「%s」%v", name, err)
+		}
+		m.Content[i+1] = &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map", LineComment: value.LineComment,
+			Content: []*yaml.Node{scalar("type"), scalar("inline"), scalar("behavior"), scalar(set.Behavior),
+				scalar("payload"), stringList(set.Entries)}}
 	}
-	n.Content = append(n.Content, scalar("payload"), payload)
-	return n
+	return nil
 }
 
 func scalar(v string) *yaml.Node {

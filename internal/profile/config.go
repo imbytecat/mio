@@ -1,10 +1,11 @@
 // Package profile reads profiles, explains them (nodes, group members, rule
 // matches, problems) and compiles the copy Mihomo devices get.
 //
-// Profiles are written in Mihomo's config dialect, extended with sources of
-// the library (proxy-providers whose url is mio://sources/<id>). A profile
-// is stored as the YAML text the user edits; parsing keeps the original
-// yaml.Node so comments and key order survive compiling.
+// Profiles are written in Mihomo's config dialect, extended with the
+// libraries: proxy-providers whose url is mio://sources/<id> and
+// rule-providers whose url is mio://rulesets/<id>. A profile is stored as
+// the YAML text the user edits; parsing keeps the original yaml.Node so
+// comments and key order survive compiling.
 package profile
 
 import (
@@ -14,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/imbytecat/mio/internal/node"
+	"github.com/imbytecat/mio/internal/ruleset"
 	"go.yaml.in/yaml/v3"
 )
 
@@ -65,15 +67,25 @@ type Group struct {
 	Line                int
 }
 
+// RuleProvider is a rule-provider. Profiles only use sets of the rule
+// library; others are read to move them there.
 type RuleProvider struct {
 	Name     string
 	Type     string
 	Behavior string
 	URL      string
 	Interval int
-	Header   map[string][]string
 	Payload  []string
 	Line     int
+}
+
+// Library is the ID of the set of the rule library the provider uses;
+// false for a provider written into the config.
+func (p RuleProvider) Library() (string, bool) {
+	if p.Type != "http" {
+		return "", false
+	}
+	return ruleset.IDOf(p.URL)
 }
 
 type Config struct {
@@ -84,7 +96,6 @@ type Config struct {
 	Groups         []Group
 	RuleProviders  []RuleProvider
 	Rules          []Rule
-	SubRules       map[string][]Rule
 	// Problems found while reading the structure. Check adds semantic ones.
 	Problems []Diagnostic
 }
@@ -94,7 +105,13 @@ type Diagnostic struct {
 	Path    []any  `json:"path"`
 	Line    int    `json:"line,omitempty"`
 	Message string `json:"message"`
+	// Fix names what Mio can do about it: FixAdopt.
+	Fix string `json:"fix,omitempty"`
 }
+
+// FixAdopt marks what moving the config's own rules into the rule library
+// fixes, see Adopt.
+const FixAdopt = "adopt"
 
 func (c *Config) problem(level string, line int, msg string, path ...any) {
 	c.Problems = append(c.Problems, Diagnostic{Level: level, Path: path, Line: line, Message: msg})
@@ -110,7 +127,7 @@ func Parse(text []byte) (*Config, error) {
 	if err := yaml.Unmarshal(text, &doc); err != nil {
 		return nil, fmt.Errorf("%w：%s", ErrSyntax, strings.TrimPrefix(err.Error(), "yaml: "))
 	}
-	c := &Config{doc: &doc, SubRules: map[string][]Rule{}}
+	c := &Config{doc: &doc}
 	if doc.Kind == 0 || len(doc.Content) == 0 {
 		// An empty document is an empty config.
 		doc = yaml.Node{Kind: yaml.DocumentNode, Content: []*yaml.Node{{Kind: yaml.MappingNode, Tag: "!!map"}}}
@@ -276,41 +293,29 @@ func (c *Config) readRuleProviders() {
 func ReadRuleProvider(name string, spec map[string]any) RuleProvider {
 	return RuleProvider{
 		Name: name, Type: str(spec["type"]), Behavior: str(spec["behavior"]),
-		URL: str(spec["url"]), Interval: integer(spec["interval"]),
-		Header: header(spec["header"]), Payload: strs(spec["payload"]),
+		URL: str(spec["url"]), Interval: integer(spec["interval"]), Payload: strs(spec["payload"]),
 	}
 }
 
-func (c *Config) readRuleList(seq *yaml.Node, path ...any) []Rule {
-	var rules []Rule
+// readRules reads one Rule for every item of `rules`, so their indexes
+// match.
+func (c *Config) readRules() {
+	if n := lookup(c.root, "sub-rules"); !isNull(n) {
+		c.problem("error", n.Line, "Mio 不支持子规则（sub-rules），请删除", "sub-rules")
+	}
+	seq := c.section("rules", yaml.SequenceNode)
+	if seq == nil {
+		return
+	}
 	for i, item := range seq.Content {
 		if item.Kind != yaml.ScalarNode {
-			c.problem("error", item.Line, "每条规则需要是一行文本", append(path, i)...)
-			rules = append(rules, Rule{Raw: "", Line: item.Line, Err: "不是文本"})
+			c.problem("error", item.Line, "每条规则需要是一行文本", "rules", i)
+			c.Rules = append(c.Rules, Rule{Raw: "", Line: item.Line, Err: "不是文本"})
 			continue
 		}
 		r := ParseRule(item.Value)
 		r.Line = item.Line
-		rules = append(rules, r)
-	}
-	return rules
-}
-
-func (c *Config) readRules() {
-	if seq := c.section("rules", yaml.SequenceNode); seq != nil {
-		c.Rules = c.readRuleList(seq, "rules")
-	}
-	m := c.section("sub-rules", yaml.MappingNode)
-	if m == nil {
-		return
-	}
-	for i := 0; i+1 < len(m.Content); i += 2 {
-		name, value := m.Content[i].Value, m.Content[i+1]
-		if value.Kind != yaml.SequenceNode {
-			c.problem("error", value.Line, "子规则需要是列表", "sub-rules", name)
-			continue
-		}
-		c.SubRules[name] = c.readRuleList(value, "sub-rules", name)
+		c.Rules = append(c.Rules, r)
 	}
 }
 

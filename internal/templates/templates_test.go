@@ -3,31 +3,109 @@ package templates
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/imbytecat/mio/internal/node"
 	"github.com/imbytecat/mio/internal/profile"
+	"github.com/imbytecat/mio/internal/ruleset"
 )
 
-func TestTemplatesAreValid(t *testing.T) {
-	for _, tpl := range All {
-		c, err := profile.Parse([]byte(tpl.Body))
-		if err != nil {
-			t.Fatalf("%s: %v", tpl.ID, err)
+// library is a rule library kept in memory, which takes sets with the same
+// rules for one another like Mio's.
+type library struct {
+	sets []ruleset.Set
+	// renamed counts the sets given a number to tell them apart.
+	renamed int
+}
+
+func (l *library) add(spec ruleset.Spec) (string, string, error) {
+	spec.Clean()
+	if err := spec.Validate(); err != nil {
+		return "", "", err
+	}
+	for _, s := range l.sets {
+		if s.Same(spec) {
+			return s.ID, s.Name, nil
 		}
+	}
+	base := spec.Name
+	for i := 2; slices.ContainsFunc(l.sets, func(s ruleset.Set) bool { return s.Name == spec.Name }); i++ {
+		spec.Name = fmt.Sprintf("%s %d", base, i)
+		l.renamed++
+	}
+	id := fmt.Sprintf("s%d", len(l.sets)+1)
+	l.sets = append(l.sets, ruleset.Set{ID: id, Spec: spec})
+	return id, spec.Name, nil
+}
+
+// ruleSet is what devices get from a set: a hand-written list as it is, a
+// downloaded one as a small list of its behavior.
+func (l *library) ruleSet(id string) (*profile.RuleSet, error) {
+	i := slices.IndexFunc(l.sets, func(s ruleset.Set) bool { return s.ID == id })
+	if i < 0 {
+		return nil, fmt.Errorf("no set %s", id)
+	}
+	spec := l.sets[i].Spec
+	if spec.Kind == ruleset.Manual {
+		return profile.InlineRuleSet(spec.Behavior, spec.Lines())
+	}
+	body := map[string]string{
+		"domain":    "+.example.com\n",
+		"ipcidr":    "192.0.2.0/24\n",
+		"classical": "DOMAIN-SUFFIX,example.com\nIP-CIDR,192.0.2.0/24,no-resolve\n",
+	}[spec.Behavior]
+	return profile.ParseRuleSet(spec.Behavior, []byte(body))
+}
+
+// adopted is a template as a profile made from it reads: its rules moved
+// into the library.
+func adopted(t *testing.T, l *library, tpl Template, body string) *profile.Config {
+	t.Helper()
+	out, err := profile.Adopt([]byte(body), l.add)
+	if err != nil {
+		t.Fatalf("%s: %v", tpl.ID, err)
+	}
+	c, err := profile.Parse(out)
+	if err != nil {
+		t.Fatalf("%s: %v", tpl.ID, err)
+	}
+	return c
+}
+
+func TestTemplatesAreValid(t *testing.T) {
+	l := &library{}
+	for _, tpl := range All {
+		c := adopted(t, l, tpl, tpl.Body)
 		for _, d := range c.Check() {
 			t.Errorf("%s line %d: %s %s", tpl.ID, d.Line, d.Level, d.Message)
 		}
 		if len(c.Groups) == 0 || len(c.Rules) == 0 {
 			t.Errorf("%s: no groups or rules", tpl.ID)
+		}
+	}
+	if l.renamed > 0 {
+		t.Errorf("sets share names: %+v", l.sets)
+	}
+	for _, set := range l.sets {
+		if set.Kind != ruleset.Manual {
+			continue
+		}
+		rs, err := profile.InlineRuleSet(set.Behavior, set.Lines())
+		if err != nil {
+			t.Fatalf("%s: %v", set.Name, err)
+		}
+		for _, skip := range rs.Skipped {
+			t.Errorf("%s leaves out %q: %s", set.Name, skip.Line, skip.Reason)
 		}
 	}
 }
@@ -92,11 +170,9 @@ func TestTemplatesLoadInMihomo(t *testing.T) {
 	withProvider := func(body string) string {
 		return strings.Replace(body, "proxy-providers: {}\n", sampleProvider, 1)
 	}
+	l := &library{}
 	for _, tpl := range All {
-		c, err := profile.Parse([]byte(withProvider(tpl.Body)))
-		if err != nil {
-			t.Fatal(err)
-		}
+		c := adopted(t, l, tpl, withProvider(tpl.Body))
 		// Before compiling, which points geox-url at Mio.
 		geo = map[string]string{}
 		for _, name := range profile.GeoNames {
@@ -107,15 +183,7 @@ func TestTemplatesLoadInMihomo(t *testing.T) {
 				r, err := node.Parse([]byte(sampleProxies))
 				return r.Nodes, err
 			},
-			RuleBody: func(p profile.RuleProvider) ([]byte, error) {
-				switch p.Behavior {
-				case "ipcidr":
-					return []byte("192.0.2.0/24\n"), nil
-				case "domain":
-					return []byte("+.example.com\n"), nil
-				}
-				return []byte("DOMAIN-SUFFIX,example.com\nIP-CIDR,192.0.2.0/24,no-resolve\n"), nil
-			},
+			RuleSet: l.ruleSet,
 			GeoBase: mio.URL + "/sub/TOKEN/geo",
 		}, " kernel test")
 		if err != nil {

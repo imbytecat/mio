@@ -18,7 +18,8 @@ type snapshot struct {
 	Drafts   []string
 	Versions [][]VersionInfo
 	Links    [][]Link
-	Sources  []SourceRow
+	Sources  []Entry
+	RuleSets []Entry
 }
 
 func take(t *testing.T, s *Store) snapshot {
@@ -36,7 +37,10 @@ func take(t *testing.T, s *Store) snapshot {
 		l, _ := s.Links(p.ID)
 		out.Links = append(out.Links, l)
 	}
-	if out.Sources, err = s.Sources(); err != nil {
+	if out.Sources, err = s.Entries(Sources); err != nil {
+		t.Fatal(err)
+	}
+	if out.RuleSets, err = s.Entries(RuleSets); err != nil {
 		t.Fatal(err)
 	}
 	return out
@@ -74,7 +78,8 @@ func TestBackupRoundTrip(t *testing.T) {
 	s.CreateProfile("公司", "c")
 	link, _ := s.CreateLink(p.ID, "手机")
 	s.TouchLink(link.ID, "ua")
-	s.CreateSource("机场", `{"kind":"subscription"}`)
+	s.CreateEntry(Sources, "机场", `{"kind":"subscription"}`)
+	s.CreateEntry(RuleSets, "广告", `{"kind":"manual"}`)
 	want := take(t, s)
 
 	data := exported(t, s)
@@ -94,7 +99,7 @@ func TestBackupRoundTrip(t *testing.T) {
 		tables = append(tables, n)
 	}
 	rows.Close()
-	if !reflect.DeepEqual(tables, []string{"links", "profiles", "sources", "versions"}) {
+	if !reflect.DeepEqual(tables, []string{"links", "profiles", "rulesets", "sources", "versions"}) {
 		t.Fatalf("backup tables: %v", tables)
 	}
 	db.Close()
@@ -102,13 +107,14 @@ func TestBackupRoundTrip(t *testing.T) {
 	// Change everything, then restore.
 	s.DeleteProfile(p.ID)
 	s.CreateProfile("别的", "z")
-	s.CreateSource("别的源", `{}`)
+	s.CreateEntry(Sources, "别的源", `{}`)
 	s.DB().Exec(`DELETE FROM sources WHERE name = '机场'`)
+	s.DB().Exec(`DELETE FROM rulesets`)
 	counts, err := s.Restore(bytes.NewReader(data))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if counts != (Counts{Profiles: 2, Sources: 1, Links: 1}) {
+	if counts != (Counts{Profiles: 2, Sources: 1, RuleSets: 1, Links: 1}) {
 		t.Errorf("counts: %+v", counts)
 	}
 	if got := take(t, s); !reflect.DeepEqual(got, want) {

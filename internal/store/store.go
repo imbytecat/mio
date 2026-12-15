@@ -1,17 +1,21 @@
 // Package store keeps profiles, their published versions, device links, the
-// source library and upstream snapshots in one SQLite database. A profile is
+// libraries of sources and rule sets, and upstream snapshots in one SQLite
+// database. A profile is
 // a Mihomo config: the draft is the working copy, versions are immutable
 // published snapshots.
 package store
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -61,9 +65,17 @@ CREATE TABLE IF NOT EXISTS links(
   last_agent TEXT NOT NULL DEFAULT '',
   uses INTEGER NOT NULL DEFAULT 0
 );
--- The node sources every profile can use; spec is JSON the source
--- package reads.
+-- The libraries every profile can use: node sources and rule sets. spec
+-- is JSON the source and ruleset packages read.
 CREATE TABLE IF NOT EXISTS sources(
+  id TEXT PRIMARY KEY,
+  name TEXT UNIQUE NOT NULL,
+  position INTEGER NOT NULL DEFAULT 0,
+  spec TEXT NOT NULL,
+  created INTEGER NOT NULL,
+  updated INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS rulesets(
   id TEXT PRIMARY KEY,
   name TEXT UNIQUE NOT NULL,
   position INTEGER NOT NULL DEFAULT 0,
@@ -80,6 +92,9 @@ CREATE TABLE IF NOT EXISTS upstream(
   fetched INTEGER NOT NULL DEFAULT 0,
   attempted INTEGER NOT NULL DEFAULT 0,
   error TEXT NOT NULL DEFAULT '',
+  -- sha256 of body: what was parsed or compiled from a copy is reused
+  -- for as long as the content stays the same.
+  hash TEXT NOT NULL DEFAULT '',
   body BLOB
 );
 `
@@ -128,10 +143,62 @@ func Open(dir string, create bool) (*Store, error) {
 		db.Close()
 		return nil, err
 	}
+	if err := checkSchema(db); err != nil {
+		db.Close()
+		return nil, err
+	}
 	if create {
 		os.Chmod(path, 0o600)
 	}
 	return &Store{db: db, dir: filepath.Dir(path)}, nil
+}
+
+// ErrOldSchema is a database written by an earlier Mio. Mio keeps no
+// migrations: it refuses the file rather than fail on every query.
+var ErrOldSchema = errors.New("数据目录里的数据库来自不兼容的旧版本 Mio，请换一个空的数据目录")
+
+// checkSchema verifies db has every column of the current schema.
+func checkSchema(db *sql.DB) error {
+	fresh, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		return err
+	}
+	defer fresh.Close()
+	if _, err := fresh.Exec(schema); err != nil {
+		return err
+	}
+	want, err := schemaColumns(fresh)
+	if err != nil {
+		return err
+	}
+	have, err := schemaColumns(db)
+	if err != nil {
+		return err
+	}
+	for _, c := range want {
+		if !slices.Contains(have, c) {
+			return ErrOldSchema
+		}
+	}
+	return nil
+}
+
+// schemaColumns lists the columns of db's tables as table.column.
+func schemaColumns(db *sql.DB) ([]string, error) {
+	rows, err := db.Query(`SELECT t.name || '.' || c.name FROM sqlite_schema t JOIN pragma_table_info(t.name) c WHERE t.type = 'table'`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var c string
+		if err := rows.Scan(&c); err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
 }
 
 func (s *Store) DB() *sql.DB  { return s.db }
@@ -462,15 +529,17 @@ type Snapshot struct {
 	Fetched   int64
 	Attempted int64
 	Error     string
-	Size      int
-	Body      []byte
+	// Hash identifies the content of Body.
+	Hash string
+	Size int
+	Body []byte
 }
 
-const snapshotColumns = `key, url, info, fetched, attempted, error, coalesce(length(body), 0)`
+const snapshotColumns = `key, url, info, fetched, attempted, error, hash, coalesce(length(body), 0)`
 
 func (s *Store) snapshot(key string, withBody bool) (*Snapshot, error) {
 	var sn Snapshot
-	dest := []any{&sn.Key, &sn.URL, &sn.Info, &sn.Fetched, &sn.Attempted, &sn.Error, &sn.Size}
+	dest := []any{&sn.Key, &sn.URL, &sn.Info, &sn.Fetched, &sn.Attempted, &sn.Error, &sn.Hash, &sn.Size}
 	query := `SELECT ` + snapshotColumns
 	if withBody {
 		query += `, body`
@@ -492,12 +561,14 @@ func (s *Store) SnapshotInfo(key string) (*Snapshot, error) { return s.snapshot(
 // Snapshot returns a snapshot with its body.
 func (s *Store) Snapshot(key string) (*Snapshot, error) { return s.snapshot(key, true) }
 
-// PutSnapshot records a successful download.
+// PutSnapshot records a successful download, setting its Hash and Size.
 func (s *Store) PutSnapshot(sn *Snapshot) error {
-	_, err := s.db.Exec(`INSERT INTO upstream(key, url, info, fetched, attempted, error, body) VALUES(?, ?, ?, ?, ?, '', ?)
+	sum := sha256.Sum256(sn.Body)
+	sn.Hash, sn.Size = hex.EncodeToString(sum[:]), len(sn.Body)
+	_, err := s.db.Exec(`INSERT INTO upstream(key, url, info, fetched, attempted, error, hash, body) VALUES(?, ?, ?, ?, ?, '', ?, ?)
 		ON CONFLICT(key) DO UPDATE SET url = excluded.url, info = excluded.info, fetched = excluded.fetched,
-		attempted = excluded.attempted, error = '', body = excluded.body`,
-		sn.Key, sn.URL, sn.Info, sn.Fetched, sn.Attempted, sn.Body)
+		attempted = excluded.attempted, error = '', hash = excluded.hash, body = excluded.body`,
+		sn.Key, sn.URL, sn.Info, sn.Fetched, sn.Attempted, sn.Hash, sn.Body)
 	if err != nil {
 		return ErrStorage
 	}

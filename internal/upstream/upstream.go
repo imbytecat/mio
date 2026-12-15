@@ -190,7 +190,7 @@ func (f *Fetcher) Fetch(ctx context.Context, req Request) (*store.Snapshot, erro
 			return nil, err
 		}
 		logDownload(req, start, res, nil)
-		sn := &store.Snapshot{Key: key, URL: req.URL, Info: res.info, Fetched: attempted, Attempted: attempted, Size: len(res.body), Body: res.body}
+		sn := &store.Snapshot{Key: key, URL: req.URL, Info: res.info, Fetched: attempted, Attempted: attempted, Body: res.body}
 		if err := f.store.PutSnapshot(sn); err != nil {
 			slog.Error("无法保存下载的内容", "kind", req.Kind, "source", logs.Origin(req.URL), "error", err)
 			return nil, err

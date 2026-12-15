@@ -3,6 +3,7 @@ package profile
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"net/netip"
 	"regexp"
 	"slices"
@@ -42,7 +43,7 @@ func TestParseRule(t *testing.T) {
 		{line: "domain-suffix, google.com ,Proxy", kind: "DOMAIN-SUFFIX", payload: "google.com", target: "Proxy"},
 		{line: "IP-CIDR,1.1.1.0/24,DIRECT,no-resolve", kind: "IP-CIDR", payload: "1.1.1.0/24", target: "DIRECT", params: []string{"no-resolve"}},
 		{line: "AND,((DOMAIN,a.com),(NETWORK,udp)),REJECT", kind: "AND", payload: "((DOMAIN,a.com),(NETWORK,udp))", target: "REJECT"},
-		{line: "SUB-RULE,(NETWORK,tcp),web", kind: "SUB-RULE", payload: "(NETWORK,tcp)", target: "web"},
+		{line: "SUB-RULE,(NETWORK,tcp),web", err: "Mio 不支持子规则（SUB-RULE）"},
 		{line: "MATCH,Proxy", kind: "MATCH", target: "Proxy"},
 		{line: "GEOSITE,cn,DIRECT", kind: "GEOSITE", payload: "cn", target: "DIRECT"},
 		{line: "DST-PORT,80/443,DIRECT", kind: "DST-PORT", payload: "80/443", target: "DIRECT"},
@@ -101,15 +102,26 @@ proxy-groups:
   - {name: G6, type: select, proxies: [a], empty-fallback: G1, filter: "(unclosed"}
   - {name: Clash, type: select, proxies: [a]}
 rule-providers:
-  unused: {type: inline, behavior: domain, payload: [example.com]}
-  bad: {type: http, behavior: classical, url: "https://x.test/a.mrs"}
+  unused: {type: http, url: mio://rulesets/u1}
+  ads: {type: inline, behavior: domain, payload: [example.com]}
+  bad: {type: file, behavior: classical, path: ./a.yaml}
+  broken: {type: http, url: "mio://rulesets/"}
+dns:
+  fake-ip-filter: ["rule-set:dns"]
+  nameserver-policy: {"rule-set:policy,more": 1.1.1.1}
+sub-rules:
+  web: [MATCH,DIRECT]
 rules:
   - DOMAIN-SUFFIX,google.com,G1
+  - RULE-SET,ads,G1
   - RULE-SET,bad,G1
+  - RULE-SET,broken,G1
   - RULE-SET,nope,G1
+  - GEOSITE,cn,G1
   - DOMAIN,example.com,nowhere
   - FOO,bar,G1
   - SUB-RULE,(NETWORK,tcp),absent
+  - AND,((RULE-SET,ads),(NETWORK,udp)),G1
   - MATCH,G1
   - DOMAIN,late.com,G1
 `)
@@ -133,10 +145,16 @@ rules:
 		"error: 代理集合 home 的第 3 个节点缺少 name",
 		"error: 节点 y 缺少 type",
 		"warning: 规则集合 unused 没有被任何规则使用",
+		"error: 规则集合 ads 写在配置里，移入规则库后才能使用",
+		"error: 规则集合 bad 是设备上的文件，Mio 读不到，移不进规则库，请删除或改写",
+		"error: 规则集合 broken 的地址不是规则库里的集合，移不进规则库，请删除或改写",
+		"error: Mio 不支持子规则（sub-rules），请删除",
+		"error: DOMAIN-SUFFIX 规则要放进规则集合才能使用",
 		"error: 规则集合 nope 不存在",
 		"error: 出口 nowhere 不存在",
 		"error: 不认识的规则类型 FOO",
-		"error: 子规则 absent 不存在",
+		"error: Mio 不支持子规则（SUB-RULE）",
+		"error: 规则只能用规则集合、GEOSITE、GEOIP 或 MATCH，这条也放不进规则集合，请改写或删除",
 		"warning: MATCH 之后的规则不会生效",
 	}
 	for _, w := range want {
@@ -149,6 +167,23 @@ rules:
 	}
 	if n := strings.Count(strings.Join(got, "\n"), "前置代理循环"); n != 1 {
 		t.Errorf("dialer cycle reported %d times", n)
+	}
+	// Moving into the rule library fixes what is written into the config.
+	var fixable []string
+	for _, d := range c.Check() {
+		if d.Fix == FixAdopt {
+			fixable = append(fixable, fmt.Sprintf("%v", d.Path))
+		}
+	}
+	if !slices.Equal(fixable, []string{"[rule-providers ads]", "[rules 0]", "[rules 6]", "[rules 11]"}) {
+		t.Errorf("fixable: %v", fixable)
+	}
+	// Settings that match on sets use them too.
+	used := c.ruleSetRefs()
+	for _, name := range []string{"ads", "dns", "policy", "more"} {
+		if !used[name] {
+			t.Errorf("%s not counted as used", name)
+		}
 	}
 
 	clean := mustParse(t, `
@@ -264,10 +299,6 @@ rule-providers:
   ads: {type: inline, behavior: domain, payload: ["+.ads.example", "tracker.example", ".sub-only.example", "*.wild.example"]}
   lan: {type: inline, behavior: ipcidr, payload: ["10.0.0.0/8"]}
   mixed: {type: inline, behavior: classical, payload: ["DOMAIN-KEYWORD,stream", "IP-CIDR,1.2.3.0/24"]}
-sub-rules:
-  web:
-    - DST-PORT,443,Proxy
-    - MATCH,DIRECT
 rules:
   - RULE-SET,ads,REJECT
   - AND,((NETWORK,udp),(DST-PORT,443)),REJECT
@@ -275,7 +306,7 @@ rules:
   - RULE-SET,lan,DIRECT
   - RULE-SET,mixed,Proxy
   - GEOIP,private,DIRECT,no-resolve
-  - SUB-RULE,(DOMAIN-SUFFIX,web.example),web
+  - DST-PORT,8443,DIRECT
   - IP-CIDR,8.8.8.0/24,Proxy
   - PROCESS-NAME,curl,DIRECT
   - MATCH,Proxy
@@ -312,8 +343,7 @@ func TestResolve(t *testing.T) {
 		{target: "1.2.3.4", index: 4, to: "Proxy", detail: "IP-CIDR,1.2.3.0/24"},
 		{target: "192.168.1.1", index: 5, to: "DIRECT"},
 		{target: "8.8.8.8", index: 7, to: "Proxy"},
-		{target: "web.example", index: 6, to: "Proxy", detail: "子规则 web：DST-PORT,443,Proxy", unknown: []int{3, 4}},
-		{target: "http://web.example", index: 6, to: "DIRECT", detail: "子规则 web：MATCH,DIRECT", unknown: []int{3, 4}},
+		{target: "web.example:8443", index: 6, to: "DIRECT", unknown: []int{3, 4}},
 		{target: "video.stream.example", index: 4, to: "Proxy", detail: "DOMAIN-KEYWORD,stream", unknown: []int{3}},
 	}
 	for _, tc := range cases {
@@ -586,15 +616,8 @@ proxy-providers:
 proxy-groups:
   - {name: Proxy, type: select, use: [airport]}
 rule-providers:
-  ads:
-    type: http
-    behavior: domain
-    url: "https://rules.test/ads.txt"
-    interval: 86400
-  local:
-    type: inline
-    behavior: classical
-    payload: ["HOST-SUFFIX, example.com, Proxy", "USER-AGENT,Foo*"]
+  ads: {type: http, url: mio://rulesets/ads}
+  local: {type: http, url: mio://rulesets/local}
 rules:
   # 广告
   - RULE-SET,ads,REJECT
@@ -607,9 +630,14 @@ var testSources = Sources{
 	ProxyNodes: func(ProxyProvider) ([]node.Node, error) {
 		return []node.Node{{"name": "HK 1", "type": "ss", "server": "1.1.1.1", "port": 1, "cipher": "aes-128-gcm", "password": "x"}}, nil
 	},
-	// A Surge DOMAIN-SET: ".ads.test" includes ads.test.
-	RuleBody: func(RuleProvider) ([]byte, error) { return []byte(".ads.test\nads.example\n"), nil },
-	GeoBase:  "https://mio.test/sub/TOKEN/geo",
+	RuleSet: func(id string) (*RuleSet, error) {
+		if id == "ads" {
+			// A Surge DOMAIN-SET: ".ads.test" includes ads.test.
+			return ParseRuleSet("domain", []byte(".ads.test\nads.example\n"))
+		}
+		return InlineRuleSet("classical", []string{"HOST-SUFFIX, example.com, Proxy", "USER-AGENT,Foo*"})
+	},
+	GeoBase: "https://mio.test/sub/TOKEN/geo",
 }
 
 func section(doc map[string]any, kind, name string) map[string]any {
@@ -637,7 +665,7 @@ func TestCompile(t *testing.T) {
 	if !strings.HasPrefix(text, "#  测试 · 第 1 版\n") || !strings.Contains(text, "# 我的配置") || !strings.Contains(text, "# 兜底") {
 		t.Errorf("comments lost:\n%s", text)
 	}
-	if strings.Contains(text, "secret") || strings.Contains(text, "rules.test") {
+	if strings.Contains(text, "secret") || strings.Contains(text, "mio://") {
 		t.Errorf("upstream addresses left in the compiled config:\n%s", text)
 	}
 	// Devices get the nodes the provider keeps, and groups that list them.
@@ -654,8 +682,9 @@ func TestCompile(t *testing.T) {
 	if ads["type"] != "inline" || ads["behavior"] != "domain" || !slices.Equal(strs(ads["payload"]), []string{"+.ads.test", "ads.example"}) {
 		t.Errorf("rule provider: %v", ads)
 	}
-	// Inline lists are converted too: devices only get what Mihomo reads.
-	if local := section(doc, "rule-providers", "local"); !slices.Equal(strs(local["payload"]), []string{"DOMAIN-SUFFIX,example.com"}) {
+	// Lists written by hand are converted too: devices only get what
+	// Mihomo reads.
+	if local := section(doc, "rule-providers", "local"); local["behavior"] != "classical" || !slices.Equal(strs(local["payload"]), []string{"DOMAIN-SUFFIX,example.com"}) {
 		t.Errorf("inline rule provider: %v", local)
 	}
 	// Geo databases stay native and come from Mio.
@@ -672,9 +701,13 @@ func TestCompile(t *testing.T) {
 
 func TestCompileErrors(t *testing.T) {
 	missing := testSources
-	missing.RuleBody = func(RuleProvider) ([]byte, error) { return nil, errors.New("还没有下载成功") }
+	missing.RuleSet = func(string) (*RuleSet, error) { return nil, errors.New("还没有下载成功") }
 	if _, err := mustParse(t, compileSource).Compile(missing, ""); err == nil || err.Error() != "规则集合「ads」还没有下载成功" {
 		t.Errorf("missing rule list: %v", err)
+	}
+	written := "rule-providers:\n  ads: {type: inline, behavior: domain, payload: [a.test]}\nrules:\n  - RULE-SET,ads,DIRECT\n"
+	if _, err := mustParse(t, written).Compile(testSources, ""); err == nil || err.Error() != "规则集合「ads」写在配置里，需要先移入规则库" {
+		t.Errorf("rule set written into the config: %v", err)
 	}
 	empty := testSources
 	empty.ProxyNodes = func(ProxyProvider) ([]node.Node, error) { return nil, nil }

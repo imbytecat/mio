@@ -1,0 +1,693 @@
+package profile
+
+import (
+	"slices"
+	"strconv"
+	"strings"
+	"unicode/utf8"
+
+	"go.yaml.in/yaml/v3"
+
+	"github.com/imbytecat/mio/internal/ruleset"
+)
+
+// Profiles build their rules on sets of the rule library, so what a config
+// writes itself moves there: rule-providers written into it, and runs of
+// rules other than rule sets, Geo categories and MATCH, which become sets
+// of their own. Importing a config adopts it right away; the panel adopts
+// what is typed into the YAML when asked.
+
+// AddSet returns the ID and name of a set of the rule library with the
+// rules of spec, adding one when the library has none.
+type AddSet func(spec ruleset.Spec) (id, name string, err error)
+
+// Adopt moves what the config writes itself into the rule library and
+// returns it pointing at the library instead. Lines it does not move stay
+// as written, comments included; the text comes back as it is when there
+// is nothing to move.
+func Adopt(text []byte, add AddSet) ([]byte, error) {
+	text = []byte(strings.ReplaceAll(string(text), "\r\n", "\n"))
+	c, err := Parse(text)
+	if err != nil {
+		return nil, err
+	}
+	a := &adopter{c: c, add: add, keys: map[string]bool{}, byID: map[string]string{}}
+	if err := a.moveProviders(); err != nil {
+		return nil, err
+	}
+	if err := a.moveRules(); err != nil {
+		return nil, err
+	}
+	if !a.moved {
+		return text, nil
+	}
+	if out, ok := a.splice(string(text)); ok {
+		return []byte(out), nil
+	}
+	return a.rewrite()
+}
+
+type adopter struct {
+	c   *Config
+	add AddSet
+	// keys are the names of rule-providers; byID the name a set of the
+	// library goes by.
+	keys map[string]bool
+	byID map[string]string
+	// providers are the rule-providers once adopted, in order.
+	providers []adoptedProvider
+	// runs are rules replaced by rules on sets.
+	runs  []run
+	moved bool
+}
+
+type adoptedProvider struct {
+	name string
+	// The entry as written; nil for a set a run of rules became.
+	key, value *yaml.Node
+	// id is the set of the library it uses; "" for an entry kept as written.
+	id string
+	// moved says the entry was written into the config before.
+	moved bool
+}
+
+// run is rules from first to last, replaced by rules.
+type run struct {
+	first, last int
+	rules       []string
+}
+
+func (a *adopter) moveProviders() error {
+	m := lookup(a.c.root, "rule-providers")
+	if m == nil || m.Kind != yaml.MappingNode {
+		return nil
+	}
+	for i := 0; i+1 < len(m.Content); i += 2 {
+		k, v := m.Content[i], m.Content[i+1]
+		entry := adoptedProvider{name: k.Value, key: k, value: v}
+		a.keys[k.Value] = true
+		if p := a.c.RuleProvider(k.Value); p != nil {
+			if id, ok := p.Library(); ok {
+				entry.id = id
+			} else if unadoptable(*p) == "" {
+				id, _, err := a.add(providerSpec(*p, k, v))
+				if err != nil {
+					return err
+				}
+				entry.id, entry.moved, a.moved = id, true, true
+			}
+			if _, ok := a.byID[entry.id]; !ok && entry.id != "" {
+				a.byID[entry.id] = k.Value
+			}
+		}
+		a.providers = append(a.providers, entry)
+	}
+	return nil
+}
+
+// unadoptable says why a provider written into the config cannot move into
+// the library; "" when it can.
+func unadoptable(p RuleProvider) string {
+	switch p.Type {
+	case "http":
+		if strings.HasPrefix(p.URL, ruleset.Scheme) {
+			return "的地址不是规则库里的集合"
+		}
+		if !validURL(p.URL) {
+			return "需要完整的 http(s) 地址"
+		}
+	case "inline":
+		set, err := InlineRuleSet(behaviorOf(p), p.Payload)
+		if err != nil || set.Count() == 0 {
+			return "的 payload 里没有能用的规则"
+		}
+	case "file":
+		return "是设备上的文件，Mio 读不到"
+	default:
+		return "的 type 需要是 http 或 inline"
+	}
+	return ""
+}
+
+// behaviorOf is the provider's behavior, classical when it has none: Mio
+// reads every list for classical sets.
+func behaviorOf(p RuleProvider) string {
+	if validBehavior(p.Behavior) {
+		return p.Behavior
+	}
+	return "classical"
+}
+
+// providerSpec is what the library keeps of a provider written into the
+// config. A comment above it names it.
+func providerSpec(p RuleProvider, k, v *yaml.Node) ruleset.Spec {
+	name, note := titled(k.HeadComment, p.Name)
+	spec := ruleset.Spec{Name: name, Note: note, Behavior: behaviorOf(p)}
+	if p.Type == "http" {
+		spec.Kind, spec.URL, spec.Interval = ruleset.Remote, p.URL, max(p.Interval, 0)
+	} else {
+		spec.Kind, spec.Text = ruleset.Manual, payloadText(v, p.Payload)
+	}
+	return spec
+}
+
+// payloadText is an inline provider's payload as a manual list, the
+// comments among its lines included.
+func payloadText(v *yaml.Node, payload []string) string {
+	if v.Kind == yaml.AliasNode && v.Alias != nil {
+		v = v.Alias
+	}
+	seq := lookup(v, "payload")
+	if seq != nil && seq.Kind == yaml.AliasNode {
+		seq = seq.Alias
+	}
+	if seq == nil || seq.Kind != yaml.SequenceNode {
+		return strings.Join(payload, "\n")
+	}
+	var lines []string
+	for _, item := range seq.Content {
+		if item.Kind != yaml.ScalarNode {
+			continue
+		}
+		if item.HeadComment != "" {
+			if len(lines) > 0 {
+				lines = append(lines, "")
+			}
+			lines = append(lines, strings.Split(item.HeadComment, "\n")...)
+		}
+		line := item.Value
+		if item.LineComment != "" {
+			line += " " + item.LineComment
+		}
+		lines = append(lines, line)
+		if item.FootComment != "" {
+			lines = append(lines, strings.Split(item.FootComment, "\n")...)
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
+// titled reads a name and a note out of the comment above something, as
+// in "# 名称\n# 说明": the last paragraph's first line, when short enough to
+// be a name.
+func titled(comment, fallback string) (name, note string) {
+	paragraphs := strings.Split(strings.TrimSpace(comment), "\n\n")
+	var lines []string
+	for l := range strings.SplitSeq(paragraphs[len(paragraphs)-1], "\n") {
+		if l = strings.TrimSpace(strings.TrimLeft(strings.TrimSpace(l), "#")); l != "" {
+			lines = append(lines, l)
+		}
+	}
+	if len(lines) == 0 {
+		return setName(fallback), ""
+	}
+	title := strings.Trim(lines[0], " #=*~-–—<>|")
+	if title == "" || utf8.RuneCountInString(title) > 24 {
+		return setName(fallback), joinWrapped(lines)
+	}
+	return setName(title), joinWrapped(lines[1:])
+}
+
+// joinWrapped joins the lines of a wrapped paragraph: with a space between
+// words, without one between Chinese characters.
+func joinWrapped(lines []string) string {
+	var b strings.Builder
+	for i, l := range lines {
+		if i > 0 {
+			last, _ := utf8.DecodeLastRuneInString(lines[i-1])
+			first, _ := utf8.DecodeRuneInString(l)
+			if last < utf8.RuneSelf && first < utf8.RuneSelf {
+				b.WriteByte(' ')
+			}
+		}
+		b.WriteString(l)
+	}
+	return b.String()
+}
+
+// setName makes a name fit for the library, where rules name sets between
+// commas.
+func setName(s string) string {
+	s = strings.TrimSpace(strings.ReplaceAll(s, ",", "，"))
+	if r := []rune(s); len(r) > 64 {
+		s = strings.TrimSpace(string(r[:64]))
+	}
+	return s
+}
+
+// uniqueName is base, or base followed by the first number that makes it
+// unique.
+func uniqueName(base string, taken func(string) bool) string {
+	if !taken(base) {
+		return base
+	}
+	for i := 2; ; i++ {
+		if name := base + " " + strconv.Itoa(i); !taken(name) {
+			return name
+		}
+	}
+}
+
+// setLine is a rule as a line of a rule set: its condition without the
+// target. Empty for a rule no set can hold, and for the rules a profile
+// uses directly.
+func setLine(r Rule) string {
+	if r.Err != "" || directRules[r.Type] {
+		return ""
+	}
+	line := r.Type + "," + r.Payload
+	for _, p := range r.Params {
+		if p == "no-resolve" || p == "src" {
+			line += "," + p
+		}
+	}
+	if set, err := InlineRuleSet("classical", []string{line}); err != nil || set.Count() != 1 {
+		return ""
+	}
+	return line
+}
+
+// What the rules of a run are put into: domain and IP sets are matched
+// faster than classical ones. IP rules that do not resolve domains go into
+// a set of their own, as the rule on the set says so.
+const (
+	domainSet     = "domain"
+	ipSet         = "ip"
+	unresolvedSet = "ip-no-resolve"
+	classicalSet  = "classical"
+)
+
+var runSets = map[string]struct{ behavior, label string }{
+	domainSet:     {"domain", "域名"},
+	ipSet:         {"ipcidr", "IP 段"},
+	unresolvedSet: {"ipcidr", "IP 段"},
+	classicalSet:  {"classical", "其他"},
+}
+
+// entryOf sorts a line of a set into the set that matches it fastest, and
+// writes it for that set.
+func entryOf(r Rule, line string) (string, string) {
+	if set, _ := InlineRuleSet("domain", []string{line}); set != nil && set.Count() == 1 {
+		return domainSet, set.Entries[0]
+	}
+	if set, _ := InlineRuleSet("ipcidr", []string{line}); set != nil && set.Count() == 1 {
+		if slices.Contains(r.Params, "no-resolve") {
+			return unresolvedSet, set.Entries[0]
+		}
+		return ipSet, set.Entries[0]
+	}
+	return classicalSet, line
+}
+
+// moveRules turns runs of rules that belong in sets into rules on sets. A run
+// ends at another target and at a comment, which starts another section.
+func (a *adopter) moveRules() error {
+	seq := lookup(a.c.root, "rules")
+	if seq == nil || seq.Kind != yaml.SequenceNode {
+		return nil
+	}
+	var cur []int
+	flush := func() error {
+		if len(cur) == 0 {
+			return nil
+		}
+		err := a.run(seq, cur)
+		cur = nil
+		return err
+	}
+	for i, r := range a.c.Rules {
+		if setLine(r) == "" {
+			if err := flush(); err != nil {
+				return err
+			}
+			continue
+		}
+		if len(cur) > 0 {
+			prev := cur[len(cur)-1]
+			if r.Target != a.c.Rules[prev].Target || seq.Content[prev].FootComment != "" || seq.Content[i].HeadComment != "" {
+				if err := flush(); err != nil {
+					return err
+				}
+			}
+		}
+		cur = append(cur, i)
+	}
+	return flush()
+}
+
+func (a *adopter) run(seq *yaml.Node, idx []int) error {
+	target := a.c.Rules[idx[0]].Target
+	base := sectionTitle(seq.Content[idx[0]].HeadComment)
+	if base == "" {
+		base = target + " 规则"
+	}
+	var order []string
+	lines := map[string][]string{}
+	for _, i := range idx {
+		r := a.c.Rules[i]
+		kind, entry := entryOf(r, setLine(r))
+		if c := seq.Content[i].LineComment; c != "" {
+			entry += " " + c
+		}
+		if _, ok := lines[kind]; !ok {
+			order = append(order, kind)
+		}
+		lines[kind] = append(lines[kind], entry)
+	}
+	out := run{first: idx[0], last: idx[len(idx)-1]}
+	for _, kind := range order {
+		name := base
+		if len(order) > 1 {
+			name += "（" + runSets[kind].label + "）"
+		}
+		spec := ruleset.Spec{Name: setName(name), Kind: ruleset.Manual, Behavior: runSets[kind].behavior,
+			Text: strings.Join(lines[kind], "\n")}
+		id, got, err := a.add(spec)
+		if err != nil {
+			return err
+		}
+		rule := "RULE-SET," + a.keyFor(id, got) + "," + target
+		if kind == unresolvedSet {
+			rule += ",no-resolve"
+		}
+		out.rules = append(out.rules, rule)
+	}
+	a.runs = append(a.runs, out)
+	a.moved = true
+	return nil
+}
+
+// sectionTitle reads the title of the section a comment above a rule
+// starts, leaving out rules turned off by commenting them out.
+func sectionTitle(comment string) string {
+	var kept []string
+	for l := range strings.SplitSeq(comment, "\n") {
+		text := strings.TrimSpace(strings.TrimLeft(strings.TrimSpace(l), "#"))
+		if !strings.HasPrefix(text, "- ") {
+			kept = append(kept, l)
+		}
+	}
+	name, _ := titled(strings.Join(kept, "\n"), "")
+	return name
+}
+
+// keyFor is the name the config gives a set of the library, a new
+// rule-provider unless one uses the set already.
+func (a *adopter) keyFor(id, name string) string {
+	if key, ok := a.byID[id]; ok {
+		return key
+	}
+	key := uniqueName(setName(name), func(s string) bool { return a.keys[s] })
+	a.keys[key], a.byID[id] = true, key
+	a.providers = append(a.providers, adoptedProvider{name: key, id: id, moved: true})
+	return key
+}
+
+// splice writes the adoption into the text, leaving every other line as it
+// is. False when the config is written in a way it cannot follow.
+func (a *adopter) splice(text string) (string, bool) {
+	lines := strings.Split(text, "\n")
+	type edit struct {
+		start, end int // lines[start:end] become with
+		with       []string
+	}
+	var edits []edit
+	if len(a.runs) > 0 {
+		seq := lookup(a.c.root, "rules")
+		if seq.Style&yaml.FlowStyle != 0 {
+			return "", false
+		}
+		for _, r := range a.runs {
+			first, last := seq.Content[r.first], seq.Content[r.last]
+			for i := r.first; i <= r.last; i++ {
+				if !ownLine(lines, seq.Content[i]) {
+					return "", false
+				}
+			}
+			// Only the run's own lines and blank ones go.
+			for l := first.Line; l < last.Line-1; l++ {
+				if t := strings.TrimSpace(lines[l]); t != "" && !strings.HasPrefix(t, "-") {
+					return "", false
+				}
+			}
+			line := lines[first.Line-1]
+			indent := line[:strings.Index(line, "-")]
+			with := make([]string, len(r.rules))
+			for i, rule := range r.rules {
+				with[i] = indent + "- " + scalarText(rule)
+			}
+			edits = append(edits, edit{first.Line - 1, last.Line, with})
+		}
+	}
+
+	block := []string{"rule-providers:"}
+	indent := "  "
+	at := keyIndex(a.c.root, "rule-providers")
+	if at >= 0 {
+		if v := a.c.root.Content[at+1]; v.Kind == yaml.MappingNode && v.Style&yaml.FlowStyle == 0 && len(v.Content) > 0 {
+			indent = strings.Repeat(" ", max(v.Content[0].Column-1, 1))
+		}
+	}
+	for _, p := range a.providers {
+		entry, ok := a.entryLines(p, indent)
+		if !ok {
+			return "", false
+		}
+		block = append(block, entry...)
+	}
+	if at >= 0 {
+		key := a.c.root.Content[at]
+		if key.Column != 1 {
+			return "", false
+		}
+		edits = append(edits, edit{key.Line - 1, blockEnd(lines, a.c.root, at), block})
+	} else {
+		pos := len(lines)
+		if i := keyIndex(a.c.root, "rules"); i >= 0 {
+			pos = a.c.root.Content[i].Line - 1
+			// Above the comment on rules, which is about them.
+			for pos > 0 && strings.HasPrefix(lines[pos-1], "#") {
+				pos--
+			}
+			block = append(block, "")
+		} else {
+			for pos > 0 && lines[pos-1] == "" {
+				pos--
+			}
+			block = append([]string{""}, block...)
+		}
+		edits = append(edits, edit{pos, pos, block})
+	}
+
+	slices.SortFunc(edits, func(x, y edit) int { return y.start - x.start })
+	for _, e := range edits {
+		lines = slices.Replace(lines, e.start, e.end, e.with...)
+	}
+	out := strings.Join(lines, "\n")
+	if !a.check(out) {
+		return "", false
+	}
+	return out, true
+}
+
+// ownLine reports whether an item of a block sequence is a scalar on a line
+// of its own, so the line can go without touching anything else.
+func ownLine(lines []string, item *yaml.Node) bool {
+	if item.Kind != yaml.ScalarNode || item.Line < 1 || item.Line > len(lines) {
+		return false
+	}
+	text := strings.TrimSpace(lines[item.Line-1])
+	rest, ok := strings.CutPrefix(text, "-")
+	if !ok {
+		return false
+	}
+	rest = strings.TrimSpace(rest)
+	if c := item.LineComment; c != "" {
+		if !strings.HasSuffix(rest, c) {
+			return false
+		}
+		rest = strings.TrimSpace(strings.TrimSuffix(rest, c))
+	}
+	var value string
+	return yaml.Unmarshal([]byte(rest), &value) == nil && value == item.Value
+}
+
+// blockEnd is the line after the value of the top-level key at index i of
+// root, leaving out the blank lines and comments that come before the next
+// key.
+func blockEnd(lines []string, root *yaml.Node, i int) int {
+	end := len(lines)
+	if i+2 < len(root.Content) {
+		end = root.Content[i+2].Line - 1
+	}
+	for end > root.Content[i].Line {
+		if l := lines[end-1]; strings.TrimSpace(l) == "" || strings.HasPrefix(l, "#") {
+			end--
+			continue
+		}
+		break
+	}
+	return end
+}
+
+// entryLines writes a rule-provider of the adopted config.
+func (a *adopter) entryLines(p adoptedProvider, indent string) ([]string, bool) {
+	if p.id == "" {
+		m := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map", Content: []*yaml.Node{p.key, p.value}}
+		out, err := encode(&yaml.Node{Kind: yaml.DocumentNode, Content: []*yaml.Node{m}})
+		if err != nil {
+			return nil, false
+		}
+		var lines []string
+		for l := range strings.SplitSeq(strings.TrimRight(string(out), "\n"), "\n") {
+			lines = append(lines, indent+l)
+		}
+		return lines, true
+	}
+	var lines []string
+	line := indent + scalarText(p.name) + ": { type: http, url: " + ruleset.Ref(p.id) + " }"
+	// A set already in the library keeps what was written about it.
+	if p.key != nil && !p.moved {
+		for l := range strings.SplitSeq(p.key.HeadComment, "\n") {
+			if l != "" {
+				lines = append(lines, indent+l)
+			}
+		}
+		if c := p.value.LineComment + p.key.LineComment; c != "" {
+			line += " " + c
+		}
+	}
+	return append(lines, line), true
+}
+
+// scalarText writes a string as YAML, quoted only when it has to be.
+func scalarText(s string) string {
+	out, err := encode(&yaml.Node{Kind: yaml.DocumentNode, Content: []*yaml.Node{{Kind: yaml.ScalarNode, Tag: "!!str", Value: s}}})
+	if err != nil {
+		return strconv.Quote(s)
+	}
+	return strings.TrimRight(string(out), "\n")
+}
+
+// check reports whether an adopted text says what the adoption meant: the
+// rules in their new number, and every provider using the library.
+func (a *adopter) check(text string) bool {
+	c, err := Parse([]byte(text))
+	if err != nil {
+		return false
+	}
+	want := len(a.c.Rules)
+	for _, r := range a.runs {
+		want += len(r.rules) - (r.last - r.first + 1)
+	}
+	if len(c.Rules) != want || len(c.RuleProviders) != len(a.providers) {
+		return false
+	}
+	for i, p := range a.providers {
+		got := c.RuleProviders[i]
+		if id, _ := got.Library(); got.Name != p.name || id != p.id {
+			return false
+		}
+	}
+	return true
+}
+
+// rewrite writes the adoption into the node tree and encodes it again, for
+// configs splice cannot follow. Blank lines and the layout of flow
+// collections are lost; comments stay.
+func (a *adopter) rewrite() ([]byte, error) {
+	m := lookup(a.c.root, "rule-providers")
+	if m == nil || m.Kind != yaml.MappingNode {
+		m = &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
+		if i := keyIndex(a.c.root, "rule-providers"); i >= 0 {
+			a.c.root.Content[i+1] = m
+		} else {
+			at := keyIndex(a.c.root, "rules")
+			if at < 0 {
+				at = len(a.c.root.Content)
+			}
+			a.c.root.Content = slices.Insert(a.c.root.Content, at, scalar("rule-providers"), m)
+		}
+	}
+	m.Style = 0
+	m.Content = nil
+	for _, p := range a.providers {
+		if p.id == "" {
+			m.Content = append(m.Content, p.key, p.value)
+			continue
+		}
+		key := scalar(p.name)
+		if p.key != nil {
+			key.HeadComment, key.LineComment = p.key.HeadComment, p.key.LineComment
+			if p.moved {
+				key.HeadComment = ""
+			}
+		}
+		ref := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map", Style: yaml.FlowStyle,
+			Content: []*yaml.Node{scalar("type"), scalar("http"), scalar("url"), scalar(ruleset.Ref(p.id))}}
+		m.Content = append(m.Content, key, ref)
+	}
+	if seq := lookup(a.c.root, "rules"); seq != nil && len(a.runs) > 0 {
+		var items []*yaml.Node
+		next := 0
+		for _, r := range a.runs {
+			items = append(items, seq.Content[next:r.first]...)
+			for i, rule := range r.rules {
+				n := scalar(rule)
+				if i == 0 {
+					n.HeadComment = seq.Content[r.first].HeadComment
+				}
+				items = append(items, n)
+			}
+			next = r.last + 1
+		}
+		seq.Content = append(items, seq.Content[next:]...)
+	}
+	if err := a.c.unalias(); err != nil {
+		return nil, err
+	}
+	return encode(a.c.doc)
+}
+
+// ruleSetRefs names the rule-providers the config refers to: in rules, and
+// in settings that match on sets, such as the DNS policy, the fake-ip
+// filter, the sniffer and the routes of tun.
+func (c *Config) ruleSetRefs() map[string]bool {
+	used := map[string]bool{}
+	for _, r := range c.Rules {
+		for _, name := range r.Providers() {
+			used[name] = true
+		}
+	}
+	var walk func(n *yaml.Node)
+	walk = func(n *yaml.Node) {
+		switch n.Kind {
+		case yaml.ScalarNode:
+			if len(n.Value) > 9 && strings.EqualFold(n.Value[:9], "rule-set:") {
+				for name := range strings.SplitSeq(n.Value[9:], ",") {
+					used[strings.TrimSpace(name)] = true
+				}
+			}
+		case yaml.MappingNode, yaml.SequenceNode:
+			for _, child := range n.Content {
+				walk(child)
+			}
+		}
+	}
+	for i := 0; i+1 < len(c.root.Content); i += 2 {
+		switch key, value := c.root.Content[i].Value, c.root.Content[i+1]; key {
+		case "rules", "rule-providers":
+		case "tun":
+			for _, k := range []string{"route-address-set", "route-exclude-address-set"} {
+				if seq := lookup(value, k); seq != nil && seq.Kind == yaml.SequenceNode {
+					for _, item := range seq.Content {
+						used[item.Value] = true
+					}
+				}
+			}
+		default:
+			walk(value)
+		}
+	}
+	return used
+}

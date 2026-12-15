@@ -62,7 +62,7 @@ func (s *Server) restoreBackup(_ http.ResponseWriter, r *http.Request) (any, err
 	s.files.mu.Lock()
 	clear(s.files.links)
 	s.files.mu.Unlock()
-	slog.Info("已从备份恢复", "profiles", counts.Profiles, "sources", counts.Sources, "links", counts.Links)
+	slog.Info("已从备份恢复", "profiles", counts.Profiles, "sources", counts.Sources, "rulesets", counts.RuleSets, "links", counts.Links)
 	// The restored configs download what they need soon, not at the next tick.
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)

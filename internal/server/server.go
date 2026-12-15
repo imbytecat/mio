@@ -29,7 +29,7 @@ type Server struct {
 }
 
 func New(st *store.Store, a *auth.Auth, f *upstream.Fetcher, web fs.FS) *Server {
-	return &Server{store: st, auth: a, fetcher: f, web: web, cache: newParseCache(128),
+	return &Server{store: st, auth: a, fetcher: f, web: web, cache: newParseCache(256),
 		files: compiledFiles{links: map[fileKey]*compiledFile{}}}
 }
 
@@ -182,6 +182,7 @@ func (s *Server) Handler() http.Handler {
 	s.profileRoutes(api)
 	s.toolRoutes(api)
 	s.sourceRoutes(api)
+	s.ruleSetRoutes(api)
 	s.backupRoutes(api)
 	api.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "没有这个接口"})

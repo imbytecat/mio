@@ -160,6 +160,7 @@ func TestEventsAreLoggedWithoutSecrets(t *testing.T) {
 		"已设置管理员密码":            {"level": "info", "ip": "127.0.0.1"},
 		"登录失败：密码不正确":          {"level": "warn", "ip": "127.0.0.1"},
 		"已创建配置":               {"profile": "家里", "from": "yaml"},
+		"已添加规则集合":             {"ruleset": "广告", "ruleset_id": f.ads, "origin": origin},
 		"订阅下载成功":              {"level": "info", "kind": "proxy", "source": origin, "status": "200"},
 		"规则集下载成功":             {"source": origin},
 		"Geo 数据库下载成功":         {"kind": "geo", "source": origin},

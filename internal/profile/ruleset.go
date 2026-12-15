@@ -5,9 +5,11 @@ import (
 	"fmt"
 	"net/netip"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/imbytecat/mio/internal/rule"
+	"github.com/imbytecat/mio/internal/ruleset"
 	RC "github.com/metacubex/mihomo/rules/common"
 )
 
@@ -48,13 +50,9 @@ type RuleSkip struct {
 // Misfit marks a line the provider's behavior cannot hold but another can.
 const Misfit = "misfit"
 
-// Behaviors in the order Fit prefers them: domain and IP sets are matched
-// faster than classical rules.
-var Behaviors = []string{"domain", "ipcidr", "classical"}
-
 var errBehavior = errors.New("behavior 需要是 domain、ipcidr 或 classical")
 
-func validBehavior(b string) bool { return b == "domain" || b == "ipcidr" || b == "classical" }
+func validBehavior(b string) bool { return slices.Contains(ruleset.Behaviors, b) }
 
 // ParseRuleSet reads a downloaded rule list for a provider's behavior.
 func ParseRuleSet(behavior string, body []byte) (*RuleSet, error) {
@@ -78,11 +76,30 @@ func InlineRuleSet(behavior string, payload []string) (*RuleSet, error) {
 
 func (s *RuleSet) Count() int { return len(s.Entries) }
 
+// Resolves reports whether the set matches on IP addresses, which a domain
+// only has once it is resolved. Rules on the set say whether to.
+func (s *RuleSet) Resolves() bool {
+	switch s.Behavior {
+	case "ipcidr":
+		return len(s.Entries) > 0
+	case "classical":
+		return slices.ContainsFunc(s.classical, (*cond).resolves)
+	}
+	return false
+}
+
+func (c *cond) resolves() bool {
+	if resolvingTypes[c.kind] && !noResolve(c.params) {
+		return true
+	}
+	return slices.ContainsFunc(c.children, (*cond).resolves)
+}
+
 // Fit is the behavior that uses the most lines, preferring domain and
 // ipcidr on a tie. Empty when none uses any.
 func (s *RuleSet) Fit() string {
 	best := ""
-	for _, b := range Behaviors {
+	for _, b := range ruleset.Behaviors {
 		if s.Keeps[b] > s.Keeps[best] {
 			best = b
 		}

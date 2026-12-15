@@ -178,6 +178,7 @@ func (s *Server) createProfile(r *http.Request, b createRequest) (any, error) {
 	var body string
 	// Where the config came from, for the log.
 	var from []any
+	template := false
 	switch {
 	case b.From != "":
 		p, err := s.store.Profile(b.From)
@@ -205,14 +206,28 @@ func (s *Server) createProfile(r *http.Request, b createRequest) (any, error) {
 		}
 		body = t.Body
 		from = []any{"from", "template", "source", t.ID}
+		template = true
 	}
 	if len(body) > maxDraftBytes {
 		return nil, badRequest("配置文件过大")
 	}
-	if b.From == "" && b.Template == "" {
+	if b.From == "" {
 		if _, err := profile.Parse([]byte(body)); err != nil {
 			return nil, badRequest("这不是有效的 Mihomo 配置：" + err.Error())
 		}
+		// Rules only use the library: what the config writes itself
+		// moves there. A template's sets are the ones of the same name
+		// the library has, edited or not.
+		l, err := s.librarian(template)
+		if err != nil {
+			return nil, err
+		}
+		adopted, err := profile.Adopt([]byte(body), l.add)
+		if err != nil {
+			return nil, err
+		}
+		body = string(adopted)
+		l.log()
 	}
 	p, err := s.store.CreateProfile(name, body)
 	if err != nil {

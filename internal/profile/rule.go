@@ -14,7 +14,7 @@ import (
 	RC "github.com/metacubex/mihomo/rules/common"
 )
 
-// Rule is one line of `rules` or `sub-rules`.
+// Rule is one line of `rules`.
 type Rule struct {
 	Raw     string   `json:"raw"`
 	Type    string   `json:"type"`
@@ -87,18 +87,7 @@ func parseCond(kind, payload string, params []string) (*cond, error) {
 			c.children = append(c.children, child)
 		}
 	case "SUB-RULE":
-		parts, err := splitLogic("(" + payload + ")")
-		if err != nil {
-			return nil, err
-		}
-		if len(parts) != 1 {
-			return nil, errors.New("SUB-RULE 只能包含一个条件")
-		}
-		child, err := parseSubCond(parts[0])
-		if err != nil {
-			return nil, err
-		}
-		c.children = []*cond{child}
+		return nil, errors.New("Mio 不支持子规则（SUB-RULE）")
 	case "GEOSITE", "GEOIP", "SRC-GEOIP":
 		// Validated against the device's databases at runtime.
 	case "IP-ASN", "SRC-IP-ASN":
@@ -222,12 +211,11 @@ func (q Query) metadata() *C.Metadata {
 }
 
 type evaluator struct {
-	q        Query
-	meta     *C.Metadata
-	sets     func(name string) (*RuleSet, string)
-	geosite  func(code, host string) (bool, error)
-	subRules map[string][]Rule
-	depth    int
+	q       Query
+	meta    *C.Metadata
+	sets    func(name string) (*RuleSet, string)
+	geosite func(code, host string) (bool, error)
+	depth   int
 }
 
 // outcome explains one evaluation. Detail names the entry that matched,
@@ -285,8 +273,6 @@ func (e *evaluator) eval(c *cond) outcome {
 			return outcome{v: hit}
 		}
 		return o
-	case "SUB-RULE":
-		return e.eval(c.children[0])
 	case "GEOSITE":
 		if e.q.Host == "" {
 			return outcome{v: miss}

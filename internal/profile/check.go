@@ -2,7 +2,6 @@ package profile
 
 import (
 	"fmt"
-	"maps"
 	"net/url"
 	"slices"
 	"strings"
@@ -288,80 +287,62 @@ func (d *checker) cycles() {
 }
 
 func (d *checker) ruleProviders() {
-	used := map[string]bool{}
-	mark := func(rules []Rule) {
-		for _, r := range rules {
-			for _, name := range r.Providers() {
-				used[name] = true
-			}
-		}
-	}
-	mark(d.c.Rules)
-	for _, rules := range d.c.SubRules {
-		mark(rules)
-	}
+	used := d.c.ruleSetRefs()
 	for _, p := range d.c.RuleProviders {
 		path := []any{"rule-providers", p.Name}
-		if !validBehavior(p.Behavior) {
-			d.add("error", p.Line, fmt.Sprintf("规则集合 %s 的 behavior 需要是 domain、ipcidr 或 classical", p.Name), path...)
-		}
-		switch p.Type {
-		case "http":
-			if !validURL(p.URL) {
-				d.add("error", p.Line, fmt.Sprintf("规则集合 %s 需要完整的 http(s) 地址", p.Name), path...)
+		if _, ok := p.Library(); ok {
+			if !used[p.Name] {
+				d.add("warning", p.Line, fmt.Sprintf("规则集合 %s 没有被任何规则使用", p.Name), path...)
 			}
-		case "file":
-			d.add("error", p.Line, fmt.Sprintf("规则集合 %s 是设备上的文件，Mio 无法把它编译进配置，请改用 http 或 inline", p.Name), path...)
-		case "inline":
-			if len(p.Payload) == 0 {
-				d.add("warning", p.Line, fmt.Sprintf("规则集合 %s 的 payload 是空的", p.Name), path...)
-			}
-		default:
-			d.add("error", p.Line, fmt.Sprintf("规则集合 %s 的 type 需要是 http 或 inline", p.Name), path...)
-		}
-		if !used[p.Name] {
-			d.add("warning", p.Line, fmt.Sprintf("规则集合 %s 没有被任何规则使用", p.Name), path...)
-		}
-	}
-}
-
-func (d *checker) ruleList(rules []Rule, sub bool, path ...any) {
-	matchAt := -1
-	for i, r := range rules {
-		p := append(slices.Clone(path), i)
-		if r.Err != "" {
-			d.add("error", r.Line, r.Err, p...)
 			continue
 		}
-		if matchAt >= 0 && !sub {
-			d.add("warning", r.Line, "MATCH 之后的规则不会生效", p...)
+		if why := unadoptable(p); why != "" {
+			d.add("error", p.Line, fmt.Sprintf("规则集合 %s %s，移不进规则库，请删除或改写", p.Name, why), path...)
+			continue
 		}
-		if r.Type == "MATCH" && matchAt < 0 {
-			matchAt = i
-		}
-		if r.Type == "SUB-RULE" {
-			if _, ok := d.c.SubRules[r.Target]; !ok {
-				d.add("error", r.Line, fmt.Sprintf("子规则 %s 不存在", r.Target), p...)
-			}
-		} else if _, ok := d.outbounds[r.Target]; !ok {
-			d.add("error", r.Line, fmt.Sprintf("出口 %s 不存在", r.Target), p...)
-		}
-		for _, name := range r.Providers() {
-			if d.c.RuleProvider(name) == nil {
-				d.add("error", r.Line, fmt.Sprintf("规则集合 %s 不存在", name), p...)
-			}
-		}
-	}
-	if !sub && len(rules) > 0 && matchAt < 0 {
-		d.add("warning", 0, "最后没有 MATCH 规则：没命中任何规则的连接会直连", path...)
+		d.out = append(d.out, Diagnostic{Level: "error", Path: path, Line: p.Line, Fix: FixAdopt,
+			Message: fmt.Sprintf("规则集合 %s 写在配置里，移入规则库后才能使用", p.Name)})
 	}
 }
 
+// Rule types a profile's rules use directly: sets of the rule library, the
+// categories of the device's Geo databases, and the final MATCH. The rest
+// belongs in rule sets.
+var directRules = map[string]bool{"RULE-SET": true, "GEOSITE": true, "GEOIP": true, "MATCH": true}
+
 func (d *checker) rules() {
-	d.ruleList(d.c.Rules, false, "rules")
-	names := slices.Sorted(maps.Keys(d.c.SubRules))
-	for _, name := range names {
-		d.ruleList(d.c.SubRules[name], true, "sub-rules", name)
+	matchAt := -1
+	for i, r := range d.c.Rules {
+		path := []any{"rules", i}
+		if r.Err != "" {
+			d.add("error", r.Line, r.Err, path...)
+			continue
+		}
+		if matchAt >= 0 {
+			d.add("warning", r.Line, "MATCH 之后的规则不会生效", path...)
+		}
+		switch {
+		case r.Type == "MATCH":
+			if matchAt < 0 {
+				matchAt = i
+			}
+		case r.Type == "RULE-SET":
+			if d.c.RuleProvider(r.Payload) == nil {
+				d.add("error", r.Line, fmt.Sprintf("规则集合 %s 不存在", r.Payload), path...)
+			}
+		case directRules[r.Type]:
+		case setLine(r) != "":
+			d.out = append(d.out, Diagnostic{Level: "error", Path: path, Line: r.Line, Fix: FixAdopt,
+				Message: fmt.Sprintf("%s 规则要放进规则集合才能使用", r.Type)})
+		default:
+			d.add("error", r.Line, "规则只能用规则集合、GEOSITE、GEOIP 或 MATCH，这条也放不进规则集合，请改写或删除", path...)
+		}
+		if _, ok := d.outbounds[r.Target]; !ok {
+			d.add("error", r.Line, fmt.Sprintf("出口 %s 不存在", r.Target), path...)
+		}
+	}
+	if len(d.c.Rules) > 0 && matchAt < 0 {
+		d.add("warning", 0, "最后没有 MATCH 规则：没命中任何规则的连接会直连", "rules")
 	}
 }
 

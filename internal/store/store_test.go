@@ -21,6 +21,22 @@ func TestOpenRequiresExistingDatabase(t *testing.T) {
 	}
 }
 
+// Mio keeps no migrations: a database of an earlier schema is refused.
+func TestOpenRefusesOldSchema(t *testing.T) {
+	dir := t.TempDir()
+	s, err := Open(dir, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DB().Exec(`ALTER TABLE upstream DROP COLUMN hash`); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	if _, err := Open(dir, false); !errors.Is(err, ErrOldSchema) {
+		t.Errorf("opened an old database: %v", err)
+	}
+}
+
 func TestDraftAndPublish(t *testing.T) {
 	s := open(t)
 	p, err := s.CreateProfile("家里", "rules: []\n")
@@ -153,12 +169,12 @@ func TestSnapshots(t *testing.T) {
 		t.Errorf("failure kept the body? %+v", sn)
 	}
 	info, _ := s.SnapshotInfo("k")
-	if info.Body != nil || info.Size != 4 {
+	if info.Body != nil || info.Size != 4 || info.Hash != sn.Hash || len(info.Hash) != 64 {
 		t.Errorf("info: %+v", info)
 	}
 	s.PutSnapshot(&Snapshot{Key: "k", URL: "https://x", Fetched: 40, Attempted: 40, Body: []byte("new")})
-	if sn, _ := s.SnapshotInfo("k"); sn.Error != "" {
-		t.Error("success did not clear the error")
+	if again, _ := s.SnapshotInfo("k"); again.Error != "" || again.Hash == info.Hash {
+		t.Errorf("success did not clear the error or change the hash: %+v", again)
 	}
 }
 

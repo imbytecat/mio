@@ -15,6 +15,7 @@ import (
 
 	"github.com/imbytecat/mio/internal/node"
 	"github.com/imbytecat/mio/internal/profile"
+	"github.com/imbytecat/mio/internal/ruleset"
 	"github.com/imbytecat/mio/internal/store"
 	"github.com/imbytecat/mio/internal/upstream"
 )
@@ -149,10 +150,6 @@ func proxyRequest(p profile.ProxyProvider) upstream.Request {
 	return upstream.Request{Kind: upstream.KindProxy, URL: p.URL, Header: p.Header}
 }
 
-func ruleRequest(p profile.RuleProvider) upstream.Request {
-	return upstream.Request{Kind: upstream.KindRule, URL: p.URL, Header: p.Header}
-}
-
 // snapshotState fills the download part of a state. It returns the snapshot,
 // without body, when content is available.
 func (s *Server) snapshotState(req upstream.Request) (SourceState, *store.Snapshot) {
@@ -241,31 +238,6 @@ func (s *Server) proxyState(p profile.ProxyProvider) (SourceState, []node.Summar
 	return st, nodes
 }
 
-func (s *Server) ruleState(p profile.RuleProvider) (SourceState, *profile.RuleSet) {
-	switch p.Type {
-	case "inline":
-		set, err := profile.InlineRuleSet(p.Behavior, p.Payload)
-		if err != nil {
-			return SourceState{Status: "error", Error: err.Error()}, nil
-		}
-		return SourceState{Status: "local", Count: set.Count(), Skipped: len(set.Skipped), Format: set.Format}, set
-	case "http":
-		req := ruleRequest(p)
-		st, sn := s.snapshotState(req)
-		if sn == nil {
-			return st, nil
-		}
-		set, err := s.ruleSet(req, sn, p.Behavior)
-		if err != nil {
-			st.Status, st.Error = "error", err.Error()
-			return st, nil
-		}
-		st.Count, st.Skipped, st.Format = set.Count(), len(set.Skipped), set.Format
-		return st, set
-	}
-	return SourceState{Status: "error", Error: "type 需要是 http 或 inline"}, nil
-}
-
 func (s *Server) toolRoutes(api *http.ServeMux) {
 	api.HandleFunc("POST /api/inspect", s.admin(withBody(func(_ *http.Request, b struct{ Text string }) (any, error) {
 		return s.inspect([]byte(b.Text)), nil
@@ -274,7 +246,6 @@ func (s *Server) toolRoutes(api *http.ServeMux) {
 	api.HandleFunc("POST /api/resolve", s.admin(withBody(s.resolve)))
 	api.HandleFunc("POST /api/convert", s.admin(withBody(s.convert)))
 	api.HandleFunc("POST /api/compile", s.admin(withBody(s.compilePreview)))
-	api.HandleFunc("POST /api/ruleset", s.admin(withBody(s.ruleSetView)))
 	api.HandleFunc("GET /api/geosite", s.admin(func(_ http.ResponseWriter, r *http.Request) (any, error) {
 		g, err := s.geosite(r.URL.Query().Get("url"))
 		if err != nil {
@@ -305,8 +276,8 @@ func (s *Server) refresh(r *http.Request, b refreshRequest) (any, error) {
 		}
 	}
 	for _, p := range c.RuleProviders {
-		if p.Type == "http" && (b.All || slices.Contains(b.Rules, p.Name)) {
-			reqs = append(reqs, ruleRequest(p))
+		if set, err := s.librarySet(p); err == nil && set.Kind == ruleset.Remote && (b.All || slices.Contains(b.Rules, p.Name)) {
+			reqs = append(reqs, set.Request())
 		}
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
@@ -347,11 +318,10 @@ func (s *Server) resolve(_ *http.Request, b resolveRequest) (any, error) {
 		if set != nil {
 			return set, ""
 		}
-		switch st.Status {
-		case "pending":
+		if st.Status == "pending" {
 			return nil, "规则集合 " + name + " 正在下载"
 		}
-		return nil, "规则集合 " + name + " 无法读取：" + st.Error
+		return nil, "规则集合 " + name + " " + st.Error
 	}
 	var once sync.Once
 	var geo *profile.GeoSite
@@ -478,7 +448,7 @@ func (pc *parseCache) get(key string, load func() (any, error)) (any, error) {
 // parsed returns the parsed body of the download described by sn, which
 // carries no body itself.
 func (s *Server) parsed(kind string, req upstream.Request, sn *store.Snapshot, parse func([]byte) (any, error)) (any, error) {
-	key := kind + ":" + sn.Key + ":" + strconv.FormatInt(sn.Fetched, 10)
+	key := kind + ":" + sn.Hash
 	return s.cache.get(key, func() (any, error) {
 		full := s.fetcher.Load(req)
 		if full == nil {

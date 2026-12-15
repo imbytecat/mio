@@ -15,7 +15,7 @@ type RuleMatch struct {
 	Index  int    `json:"index"`
 	Rule   string `json:"rule"`
 	Target string `json:"target"`
-	// Detail names the rule-set entry, geosite code or sub-rule that matched.
+	// Detail names the rule-set entry or geosite code that matched.
 	Detail string `json:"detail,omitempty"`
 	// Reason explains why the rule could not be decided offline.
 	Reason string `json:"reason,omitempty"`
@@ -79,41 +79,19 @@ func (c *Config) Resolve(q Query, sets SetLookup, geosite GeoSiteLookup) Resolut
 	if q.IP.IsValid() {
 		res.IP = q.IP.String()
 	}
-	e := &evaluator{q: q, meta: q.metadata(), sets: sets, geosite: geosite, subRules: c.SubRules}
-	match, undecided := e.walk(c.Rules, 0)
-	res.Match, res.Unknown = match, append(res.Unknown, undecided...)
-	return res
-}
-
-func (e *evaluator) walk(rules []Rule, depth int) (*RuleMatch, []RuleMatch) {
-	var undecided []RuleMatch
-	for i, r := range rules {
+	e := &evaluator{q: q, meta: q.metadata(), sets: sets, geosite: geosite}
+	for i, r := range c.Rules {
 		if r.cond == nil {
 			continue
 		}
 		o := e.eval(r.cond)
 		switch o.v {
 		case hit:
-			m := &RuleMatch{Index: i, Rule: r.Raw, Target: r.Target, Detail: o.detail}
-			if r.Type != "SUB-RULE" {
-				return m, undecided
-			}
-			if depth > 8 {
-				return m, undecided
-			}
-			sub, subUnknown := e.walk(e.subRules[r.Target], depth+1)
-			if len(subUnknown) > 0 {
-				undecided = append(undecided, RuleMatch{Index: i, Rule: r.Raw, Target: r.Target,
-					Reason: "子规则 " + r.Target + " 中有无法判断的规则"})
-			}
-			if sub != nil {
-				m.Target = sub.Target
-				m.Detail = "子规则 " + r.Target + "：" + sub.Rule
-				return m, undecided
-			}
+			res.Match = &RuleMatch{Index: i, Rule: r.Raw, Target: r.Target, Detail: o.detail}
+			return res
 		case unknown:
-			undecided = append(undecided, RuleMatch{Index: i, Rule: r.Raw, Target: r.Target, Reason: o.reason})
+			res.Unknown = append(res.Unknown, RuleMatch{Index: i, Rule: r.Raw, Target: r.Target, Reason: o.reason})
 		}
 	}
-	return nil, undecided
+	return res
 }

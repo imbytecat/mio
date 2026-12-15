@@ -21,6 +21,7 @@ import (
 	"github.com/imbytecat/mio/internal/logs"
 	"github.com/imbytecat/mio/internal/node"
 	"github.com/imbytecat/mio/internal/profile"
+	"github.com/imbytecat/mio/internal/ruleset"
 	"github.com/imbytecat/mio/internal/source"
 	"github.com/imbytecat/mio/internal/store"
 	"github.com/imbytecat/mio/internal/target"
@@ -30,7 +31,6 @@ import (
 // How long a download stays current when the config does not say.
 const (
 	defaultProxyAge = source.DefaultInterval
-	defaultRuleAge  = 24 * time.Hour
 	geoAge          = 24 * time.Hour
 )
 
@@ -79,15 +79,15 @@ func (s *Server) downloads(c *profile.Config) []download {
 		}
 	}
 	for _, p := range c.RuleProviders {
-		if p.Type == "http" {
-			out = append(out, download{ruleRequest(p), maxAge(p.Interval, defaultRuleAge)})
+		if set, err := s.librarySet(p); err == nil && set.Kind == ruleset.Remote {
+			out = append(out, download{set.Request(), set.MaxAge()})
 		}
 	}
 	return out
 }
 
-// libraryDownloads lists the subscriptions of the library. Mio keeps them
-// current whether or not a profile uses them yet.
+// libraryDownloads lists the subscriptions and remote rule lists of the
+// libraries. Mio keeps them current whether or not a profile uses them yet.
 func (s *Server) libraryDownloads() ([]download, error) {
 	list, err := s.librarySources()
 	if err != nil {
@@ -97,6 +97,15 @@ func (s *Server) libraryDownloads() ([]download, error) {
 	for _, src := range list {
 		if src.Kind == source.Subscription {
 			out = append(out, download{src.Spec.Request(), src.MaxAge()})
+		}
+	}
+	sets, err := s.libraryRuleSets()
+	if err != nil {
+		return nil, err
+	}
+	for _, set := range sets {
+		if set.Kind == ruleset.Remote {
+			out = append(out, download{set.Request(), set.MaxAge()})
 		}
 	}
 	return out, nil
@@ -119,7 +128,7 @@ func (s *Server) ensure(ctx context.Context, list []download) {
 func (s *Server) cached(geoBase string) profile.Sources {
 	return profile.Sources{
 		ProxyNodes: s.proxyNodes,
-		RuleBody:   func(p profile.RuleProvider) ([]byte, error) { return s.copyOf(ruleRequest(p)) },
+		RuleSet:    s.deviceRuleSet,
 		GeoBase:    geoBase,
 	}
 }
@@ -151,16 +160,6 @@ func (s *Server) downloaded(req upstream.Request) ([]node.Node, error) {
 		return nil, fmt.Errorf("的内容无法读取：%w", err)
 	}
 	return nodes, err
-}
-
-func (s *Server) copyOf(req upstream.Request) ([]byte, error) {
-	if sn := s.fetcher.Load(req); sn != nil {
-		return sn.Body, nil
-	}
-	if sn := s.fetcher.State(req); sn != nil && sn.Error != "" {
-		return nil, errors.New("下载失败：" + sn.Error)
-	}
-	return nil, errors.New("还没有下载成功")
 }
 
 // compile renders the file links serve by default from what Mio has,
@@ -258,9 +257,14 @@ func (s *Server) deviceConfig(w http.ResponseWriter, r *http.Request) {
 			fmt.Fprintf(h, "%s %s\n", src.ID, encodeSpec(src.Spec))
 		}
 	}
+	for _, rp := range c.RuleProviders {
+		if set, err := s.librarySet(rp); err == nil {
+			fmt.Fprintf(h, "%s %s\n", set.ID, encodeRuleSet(set.Spec))
+		}
+	}
 	for _, d := range list {
 		if sn := s.fetcher.State(d.req); sn != nil {
-			fmt.Fprintf(h, "%s %d %d\n", sn.Key, sn.Fetched, sn.Size)
+			fmt.Fprintf(h, "%s %s\n", sn.Key, sn.Hash)
 		}
 	}
 	info := s.usageInfo(c, p.Usage)

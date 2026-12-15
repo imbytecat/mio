@@ -22,12 +22,13 @@ var ErrBackupData = errors.New("备份文件里的数据有误，无法恢复")
 // password, and Mio downloads the cache again.
 //
 // Listed in the order they can be inserted; deleting goes the other way.
-var backupTables = []string{"profiles", "sources", "versions", "links"}
+var backupTables = []string{"profiles", "sources", "rulesets", "versions", "links"}
 
 // Counts is what a restore brought in.
 type Counts struct {
 	Profiles int `json:"profiles"`
 	Sources  int `json:"sources"`
+	RuleSets int `json:"ruleSets"`
 	Links    int `json:"links"`
 }
 
@@ -107,7 +108,7 @@ func (e *errReader) Read(p []byte) (int, error) {
 	return n, err
 }
 
-// Restore replaces profiles, versions, links and sources with the contents
+// Restore replaces profiles, versions, links and both libraries with the contents
 // of a backup in one transaction. Sessions, the password and downloads stay.
 // An error from reading r is returned as it is.
 func (s *Store) Restore(r io.Reader) (Counts, error) {
@@ -174,6 +175,8 @@ func (s *Store) Restore(r io.Reader) (Counts, error) {
 			counts.Profiles = int(n)
 		case "sources":
 			counts.Sources = int(n)
+		case "rulesets":
+			counts.RuleSets = int(n)
 		case "links":
 			counts.Links = int(n)
 		}
