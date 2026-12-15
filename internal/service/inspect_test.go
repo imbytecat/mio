@@ -75,8 +75,8 @@ func TestInspectMergedNodes(t *testing.T) {
 		t.Errorf("wrong source results: %+v", got.Sources)
 	}
 	groups := []engine.GroupInfo{
-		{Name: "Hop", Type: "url-test", Proxies: []string{"Tokyo @A [local]"}},
-		{Name: "Choose", Type: "select", Proxies: []string{"Hop", "Tokyo @A", "Choose [remote]", "Choose [remote 2]", "Tokyo @A [local]"}},
+		{Name: "Hop", Type: "url-test", Mode: "自动测速", Automatic: true, Proxies: []string{"Tokyo @A [local]"}},
+		{Name: "Choose", Type: "select", Mode: "手动选择", Proxies: []string{"Hop", "Tokyo @A", "Choose [remote]", "Choose [remote 2]", "Tokyo @A [local]"}},
 	}
 	if !reflect.DeepEqual(got.Groups, groups) {
 		t.Errorf("wrong policy or pool: %+v", got.Groups)

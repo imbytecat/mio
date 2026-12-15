@@ -17,9 +17,11 @@ type NodeInfo struct {
 }
 
 type GroupInfo struct {
-	Name    string   `json:"name"`
-	Type    string   `json:"type"`
-	Proxies []string `json:"proxies"`
+	Name      string   `json:"name"`
+	Type      string   `json:"type"`
+	Proxies   []string `json:"proxies"`
+	Mode      string   `json:"mode"`
+	Automatic bool     `json:"automatic"`
 }
 
 // Never stringify a nested setting or expose a URL supplied in place of a host.
@@ -59,13 +61,19 @@ func InspectProvider(d *Document, source Source, nodes []Node) ([]NodeInfo, erro
 
 // InspectSubscription calls load once per selected source, in rendering order.
 func InspectSubscription(d *Document, sub Subscription, load func(Source) []Node) ([]NodeInfo, []GroupInfo, error) {
-	nodes, policy, err := prepareSubscription(d, sub, load)
+	nodes, generated, err := prepareSubscription(d, sub, load)
 	if err != nil {
 		return nil, nil, err
 	}
-	groups := make([]GroupInfo, 0, len(d.Groups))
-	eachGroup(d, policy, nodes, func(group Group, choices []string) {
-		groups = append(groups, GroupInfo{group.Name, group.Type, choices})
-	})
+	groups := make([]GroupInfo, len(generated))
+	for i, g := range generated {
+		group := Group{Type: g.Type, GroupOptions: g.GroupOptions}
+		mode := group.mode()
+		label := mode.Title
+		if strategy := group.strategy(mode); strategy != nil {
+			label += " · " + strategy.Title
+		}
+		groups[i] = GroupInfo{Name: g.Name, Type: g.Type, Proxies: g.Proxies, Mode: label, Automatic: mode.Automatic}
+	}
 	return nodeInfo(nodes), groups, nil
 }

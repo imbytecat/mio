@@ -143,6 +143,7 @@ func Nodes(s Source, body string) ([]Node, int, error) {
 			return nil, skipped, err
 		}
 	}
+	var renamed map[string]string
 	kept := nodes[:0]
 	for i, node := range nodes {
 		if node == nil {
@@ -162,6 +163,7 @@ func Nodes(s Source, body string) ([]Node, int, error) {
 		if strings.TrimSpace(kind) == "" {
 			return nil, skipped, fmt.Errorf("第 %d 个节点缺少协议 type", i+1)
 		}
+		original := name
 		if aliases != nil {
 			server, _ := node["server"].(string)
 			for _, field := range []string{server, name} {
@@ -179,8 +181,17 @@ func Nodes(s Source, body string) ([]Node, int, error) {
 		if s.Label != "" {
 			name += " @" + s.Label
 		}
+		if name != original {
+			if renamed == nil {
+				renamed = make(map[string]string)
+			}
+			renamed[original] = name
+		}
 		node["name"] = name
 		kept = append(kept, node)
+	}
+	if renamed != nil {
+		renameDialers(kept, renamed)
 	}
 	return kept, skipped, nil
 }

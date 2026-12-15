@@ -89,6 +89,10 @@ func (r *Rules) add(p predicate, origin placement) {
 	pos := len(r.lines)
 	r.lines = append(r.lines, p.line(origin.target))
 	r.origins = append(r.origins, origin)
+	// PASS is emitted, but Mihomo resumes matching at the following rule.
+	if origin.target == "PASS" {
+		return
+	}
 	switch p.kind {
 	case "DOMAIN", "DOMAIN-SUFFIX":
 		index := r.exact

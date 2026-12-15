@@ -12,7 +12,7 @@ func TestProxyGroupRenamePreservesReferencesAndPublishedDocument(t *testing.T) {
 	document := func(name string) engine.Document {
 		return engine.Document{
 			Groups: []engine.Group{
-				{Name: name, Type: "url-test", Sources: []string{"hop"}, Tolerance: new(40), Note: "hop"},
+				{Name: name, Type: "url-test", Sources: []string{"hop"}, GroupOptions: engine.GroupOptions{Tolerance: new(40)}, Note: "hop"},
 				{Name: "front", Type: "select", Pool: "hop", Prepend: []string{"DIRECT", name}},
 				{Name: "back", Type: "select", Append: []string{name, "REJECT"}},
 			},
@@ -111,13 +111,14 @@ func TestProxyGroupDeletionNamesDependency(t *testing.T) {
 
 func TestProxyGroupCreateOwnsSettings(t *testing.T) {
 	var d engine.Document
-	group := engine.Group{Name: "fast", Type: "url-test", Sources: []string{"local"}, Tolerance: new(15)}
+	group := engine.Group{Name: "fast", Type: "url-test", Sources: []string{"local"}, GroupOptions: engine.GroupOptions{Tolerance: new(15), Lazy: new(false)}}
 	if _, err := editProxyGroup(&d, ProxyGroupEdit{Action: "create", Group: &group}); err != nil {
 		t.Fatal(err)
 	}
 	group.Sources[0] = "remote"
 	*group.Tolerance = 30
-	if got := d.Groups[0]; got.Sources[0] != "local" || *got.Tolerance != 15 {
+	*group.Lazy = true
+	if got := d.Groups[0]; got.Sources[0] != "local" || *got.Tolerance != 15 || *got.Lazy {
 		t.Fatal("changes to the submitted group leaked into the draft")
 	}
 }

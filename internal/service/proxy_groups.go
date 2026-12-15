@@ -55,6 +55,9 @@ func editProxyGroup(d *engine.Document, c ProxyGroupEdit) (string, error) {
 		if g.Tolerance != nil {
 			g.Tolerance = new(*g.Tolerance)
 		}
+		if g.Lazy != nil {
+			g.Lazy = new(*g.Lazy)
+		}
 		if c.Action == "create" {
 			d.Groups = slices.Concat(d.Groups, []engine.Group{g})
 			return "新建代理组 · " + name, nil

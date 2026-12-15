@@ -96,6 +96,11 @@ func TestBotPermissionsAndPreviewOwnership(t *testing.T) {
 			t.Fatalf("unexpected success for %s", name)
 		}
 	}
+	groupInput := map[string]any{"base": 1, "proxyGroup": map[string]any{"action": "create", "group": map[string]any{"name": "Balance", "type": "load-balance", "strategy": "sticky-sessions", "hash-key": "in-user", "prepend": []string{"DIRECT"}, "lazy": false}}}
+	reject(editor, "preview", groupInput)
+	if preview := call(admin, "preview", groupInput).(map[string]any); preview["key"] == "" {
+		t.Fatal("missing group preview")
+	}
 	reject(reader, "configuration", nil)
 	reject(reader, "nodes", map[string]string{"kind": "providers", "name": "feed"})
 	reject(editor, "nodes", map[string]string{"kind": "providers", "name": "feed"})

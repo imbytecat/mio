@@ -72,6 +72,28 @@ func TestOrderedHostReplay(t *testing.T) {
 	}
 }
 
+func TestPassResumesMatching(t *testing.T) {
+	d := Document{Sections: []Section{{Routes: []Route{
+		{Rule: "DOMAIN,office.example", Target: "PASS"},
+		{Rule: "DOMAIN-SUFFIX,example", Target: "PASS"},
+		{Rule: "DOMAIN-KEYWORD,office", Target: "PASS"},
+		{Rule: "DOMAIN,office.example", Target: "DIRECT"},
+	}}}, Fallback: Fallback{China: "DIRECT", Other: "REJECT"}}
+	r, err := BuildRules(&d, nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := r.Resolve("office.example"); got.Target != "DIRECT" || got.Rule != "DOMAIN,office.example,DIRECT" || got.Uncertain {
+		t.Fatal(got)
+	}
+	if got := r.Resolve("else.example"); got.Target != "" || got.Fallback.Other != "REJECT" {
+		t.Fatal(got)
+	}
+	if r.Lines()[0] != "DOMAIN,office.example,PASS" {
+		t.Fatal("PASS lost in generated rules")
+	}
+}
+
 func TestNormalizeHost(t *testing.T) {
 	for raw, want := range map[string]string{" https://NEWS.example/one?test=abc ": "news.example", "host.example:443": "host.example", "localhost": "localhost", "trailing.example.": "trailing.example", "例子.example": "xn--fsqu00a.example"} {
 		if got, err := NormalizeHost(raw); err != nil || got != want {

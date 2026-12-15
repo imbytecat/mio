@@ -194,7 +194,7 @@ func parsePredicate(line string, depth int) (predicate, error) {
 	case "GEOIP", "SRC-GEOIP", "GEOSITE":
 	case "DOMAIN", "DOMAIN-SUFFIX", "DOMAIN-WILDCARD", "DOMAIN-KEYWORD", "DOMAIN-REGEX", "NETWORK",
 		"PROCESS-PATH", "PROCESS-PATH-REGEX", "PROCESS-PATH-WILDCARD", "PROCESS-NAME", "PROCESS-NAME-REGEX", "PROCESS-NAME-WILDCARD",
-		"DST-PORT", "SRC-PORT", "IN-PORT", "IN-TYPE", "IN-USER", "IN-NAME", "UID", "DSCP":
+		"DST-PORT", "SRC-PORT", "IN-PORT", "IN-TYPE", "IN-USER", "IN-NAME", "REMATCH-NAME", "UID", "DSCP":
 		if (p.kind == "DOMAIN" || p.kind == "DOMAIN-SUFFIX") && !bareDomain.MatchString(p.value) {
 			return predicate{}, errors.New("域名写得不对")
 		}

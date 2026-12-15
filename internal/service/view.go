@@ -1,6 +1,7 @@
 package service
 
 import (
+	"slices"
 	"sync"
 	"time"
 
@@ -55,6 +56,7 @@ type View struct {
 	Subscriptions []engine.Subscription `json:"subscriptions"`
 	Roles         []engine.Role         `json:"roles"`
 	Groups        []engine.Group        `json:"groups"`
+	GroupTypes    []engine.GroupType    `json:"groupTypes"`
 	Pools         []engine.Pool         `json:"pools"`
 	Policies      []engine.Policy       `json:"policies"`
 	Targets       []string              `json:"targets"`
@@ -78,7 +80,7 @@ func (s *Service) view(includeLinks bool) (View, error) {
 	d := v.doc
 	out := View{
 		Version: v.id, Kernel: s.kernel.Version(), Refresh: d.Refresh, Fallback: d.Fallback,
-		Adapters: engine.Adapters(), Policies: d.Policies, Groups: list(d.Groups), Pools: list(d.Pools),
+		Adapters: engine.Adapters(), Policies: d.Policies, Groups: list(d.Groups), GroupTypes: engine.GroupTypes(), Pools: list(d.Pools),
 		Sources: make([]SourceView, 0, len(d.Sources)),
 		Sets:    make([]SetView, 0, len(d.RuleSets)),
 		Rules:   []SourceView{}, Drift: []Effect{},
@@ -87,6 +89,14 @@ func (s *Service) view(includeLinks bool) (View, error) {
 	}
 	for _, g := range d.Groups {
 		out.Targets = append(out.Targets, g.Name)
+	}
+	if !includeLinks {
+		// Check URLs and remote icons can contain private query strings.
+		out.Groups = slices.Clone(out.Groups)
+		for i := range out.Groups {
+			out.Groups[i].URL = ""
+			out.Groups[i].Icon = ""
+		}
 	}
 	out.Targets = append(out.Targets, engine.Builtins...)
 	for _, src := range d.Sources {

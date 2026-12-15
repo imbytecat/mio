@@ -24,31 +24,27 @@ func optionsFor(g Group, p Policy) Options {
 	return o
 }
 
-// ForSubscription keeps document order and follows references transitively so
-// every generated target and dialer is present, even for a minimal selection.
+// ForSubscription scopes routing before a download or offline replay. Groups
+// are selected after allocating node names, when dialer references are known.
 func (d *Document) ForSubscription(s Subscription) *Document {
-	if s.Groups == nil && s.Sections == nil {
+	if s.Sections == nil {
 		return d
 	}
 	out := *d
-	if s.Sections != nil {
-		out.Sections = make([]Section, 0, len(s.Sections))
-		for _, section := range d.Sections {
-			if slices.Contains(s.Sections, section.Name) {
-				out.Sections = append(out.Sections, section)
-			}
+	out.Sections = make([]Section, 0, len(s.Sections))
+	for _, section := range d.Sections {
+		if slices.Contains(s.Sections, section.Name) {
+			out.Sections = append(out.Sections, section)
 		}
 	}
+	return &out
+}
+
+func (d *Document) selectedGroups(s Subscription, policy Policy, nodes []namedNode) *Document {
 	if s.Groups == nil {
-		return &out
+		return d
 	}
-	var policy Policy
-	for _, p := range d.Policies {
-		if p.Name == s.Policy {
-			policy = p
-			break
-		}
-	}
+	out := *d
 	groups := make(map[string]Group, len(d.Groups))
 	for _, g := range d.Groups {
 		groups[g.Name] = g
@@ -82,16 +78,8 @@ func (d *Document) ForSubscription(s Subscription) *Document {
 	}
 	require(d.Fallback.China)
 	require(d.Fallback.Other)
-	for _, src := range d.Sources {
-		if !slices.Contains(s.Sources, src.Name) {
-			continue
-		}
-		for _, r := range d.Roles {
-			if r.Name == src.Role {
-				require(r.Via)
-				break
-			}
-		}
+	for _, node := range nodes {
+		require(node.via)
 	}
 	out.Groups = make([]Group, 0, len(include))
 	for _, g := range d.Groups {

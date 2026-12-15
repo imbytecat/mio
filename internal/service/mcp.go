@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/google/jsonschema-go/jsonschema"
+	"github.com/imbytecat/mio/internal/engine"
 	"github.com/modelcontextprotocol/go-sdk/auth"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -69,6 +70,17 @@ func (s *Service) registerTools(server *mcp.Server, scope string) {
 		panic(err)
 	}
 	input.Properties["override"].Required = []string{"host", "target"}
+	if scope == "admin" {
+		group := input.Properties["proxyGroup"].Properties["group"]
+		group.Required = []string{"name", "type"}
+		fields := group.Properties
+		for _, kind := range engine.GroupTypes() {
+			fields["type"].Enum = append(fields["type"].Enum, kind.Name)
+			for _, strategy := range kind.Strategies {
+				fields["strategy"].Enum = append(fields["strategy"].Enum, strategy.Name)
+			}
+		}
+	}
 	if scope == "routing" {
 		for name := range input.Properties {
 			switch name {

@@ -34,6 +34,7 @@ func prepareNodes(d *Document, batches []nodeBatch, reserveGroups bool) ([]named
 	}
 	taken := make(map[string]bool, count+len(Builtins)+1)
 	taken["GLOBAL"] = true
+	taken["PASS-RULE"] = true
 	for _, name := range Builtins {
 		taken[name] = true
 	}
@@ -49,6 +50,8 @@ func prepareNodes(d *Document, batches []nodeBatch, reserveGroups bool) ([]named
 	nodes := make([]namedNode, 0, count)
 	for _, batch := range batches {
 		source := batch.source
+		first := len(nodes)
+		var local map[string]string
 		for _, raw := range batch.nodes {
 			original, _ := raw["name"].(string)
 			if original == "" {
@@ -61,12 +64,27 @@ func prepareNodes(d *Document, batches []nodeBatch, reserveGroups bool) ([]named
 					name = fmt.Sprintf("%s [%s %d]", original, source.Name, n)
 				}
 			}
+			if name != original && via[source.Role] == "" && !slices.Contains(Builtins, original) {
+				if local == nil {
+					local = make(map[string]string)
+				}
+				if _, ok := local[original]; !ok {
+					local[original] = name
+				}
+			}
 			taken[name] = true
 			dialer := via[source.Role]
 			if dialer == "" {
 				dialer, _ = raw["dialer-proxy"].(string)
 			}
 			nodes = append(nodes, namedNode{raw, source, name, dialer})
+		}
+		if local != nil {
+			for i := first; i < len(nodes); i++ {
+				if name, ok := local[nodes[i].via]; ok {
+					nodes[i].via = name
+				}
+			}
 		}
 	}
 	return nodes, nil
@@ -111,7 +129,15 @@ func poolMembers(pool Pool, nodes []namedNode) []string {
 	return members
 }
 
-func eachGroup(d *Document, policy Policy, nodes []namedNode, emit func(Group, []string)) {
+type generatedGroup struct {
+	Name         string   `yaml:"name"`
+	Type         string   `yaml:"type"`
+	Proxies      []string `yaml:"proxies"`
+	GroupOptions `yaml:",inline"`
+}
+
+func groupsFor(d *Document, policy Policy, nodes []namedNode) []generatedGroup {
+	groups := make([]generatedGroup, 0, len(d.Groups))
 	members := map[string][]string{}
 	for _, pool := range d.Pools {
 		members[pool.Name] = poolMembers(pool, nodes)
@@ -131,19 +157,8 @@ func eachGroup(d *Document, policy Policy, nodes []namedNode, emit func(Group, [
 		if len(choices) == 0 {
 			choices = []string{"DIRECT"}
 		}
-		emit(group, choices)
+		groups = append(groups, generatedGroup{Name: group.Name, Type: group.Type, Proxies: choices, GroupOptions: group.GroupOptions})
 	}
-}
-
-func groupsFor(d *Document, policy Policy, nodes []namedNode) []map[string]any {
-	groups := make([]map[string]any, 0, len(d.Groups))
-	eachGroup(d, policy, nodes, func(group Group, choices []string) {
-		entry := map[string]any{"name": group.Name, "type": group.Type, "proxies": choices}
-		if group.Type == "url-test" && group.Tolerance != nil {
-			entry["tolerance"] = *group.Tolerance
-		}
-		groups = append(groups, entry)
-	})
 	return groups
 }
 
@@ -154,10 +169,10 @@ func cloneOptions(raw any) map[string]any {
 	return result
 }
 
-func prepareSubscription(d *Document, sub Subscription, load func(Source) []Node) ([]namedNode, Policy, error) {
+func prepareSubscription(d *Document, sub Subscription, load func(Source) []Node) ([]namedNode, []generatedGroup, error) {
 	policy := slices.IndexFunc(d.Policies, func(p Policy) bool { return p.Name == sub.Policy })
 	if policy < 0 {
-		return nil, Policy{}, errors.New("找不到订阅使用的分流策略")
+		return nil, nil, errors.New("找不到订阅使用的分流策略")
 	}
 	byName := make(map[string]*Source, len(d.Sources))
 	for i := range d.Sources {
@@ -167,18 +182,23 @@ func prepareSubscription(d *Document, sub Subscription, load func(Source) []Node
 	for _, name := range sub.Sources {
 		source := byName[name]
 		if source == nil {
-			return nil, Policy{}, errors.New("找不到订阅引用的节点来源")
+			return nil, nil, errors.New("找不到订阅引用的节点来源")
 		}
 		batches = append(batches, nodeBatch{source, load(*source)})
 	}
 	nodes, err := prepareNodes(d, batches, true)
-	return nodes, d.Policies[policy], err
+	if err != nil {
+		return nil, nil, err
+	}
+	selected := d.selectedGroups(sub, d.Policies[policy], nodes)
+	groups := groupsFor(selected, d.Policies[policy], nodes)
+	return nodes, groups, checkDialers(nodes, groups)
 }
 
 // Compose creates a new configuration for this request. Never mutate the base
 // DNS settings or nodes that might be shared with a different subscription.
 func Compose(d *Document, sub Subscription, batches map[string][]Node, lines []string) ([]byte, error) {
-	names, policy, err := prepareSubscription(d, sub, func(src Source) []Node { return batches[src.Name] })
+	names, groups, err := prepareSubscription(d, sub, func(src Source) []Node { return batches[src.Name] })
 	if err != nil {
 		return nil, err
 	}
@@ -204,7 +224,7 @@ func Compose(d *Document, sub Subscription, batches map[string][]Node, lines []s
 		}
 	}
 	config["proxies"] = nodes
-	config["proxy-groups"] = groupsFor(d, policy, names)
+	config["proxy-groups"] = groups
 	body, err := yaml.Marshal(config)
 	if err != nil {
 		return nil, errors.New("无法生成 Mihomo 配置")

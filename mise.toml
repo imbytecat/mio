@@ -51,7 +51,7 @@ run = "go test -race -tags release ./..."
 [tasks."test:kernel"]
 tools = { "github:MetaCubeX/mihomo" = "1.19.35" }
 env = { MIO_TEST_KERNEL = "mihomo" }
-run = "go test -v -count=1 ./test -run '^TestSubscriptionParity$'"
+run = "go test -v -count=1 ./test -run '^Test(SubscriptionParity|MihomoGroupModes)$'"
 
 [tasks.validate]
 depends = ["check", "build"]

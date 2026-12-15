@@ -59,6 +59,8 @@ func Template(d *Document, bodies map[string]string) ([]byte, error) {
 	t := routingTemplate{Version: documentVersion, Roles: d.Roles, Pools: d.Pools, Groups: slices.Clone(d.Groups), Policies: d.Policies, Fallback: d.Fallback}
 	for i := range t.Groups {
 		t.Groups[i].Sources = nil
+		t.Groups[i].URL = ""
+		t.Groups[i].Icon = ""
 	}
 	included := map[string]bool{}
 	for _, set := range d.RuleSets {

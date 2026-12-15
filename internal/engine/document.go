@@ -77,14 +77,14 @@ type Pool struct {
 }
 
 type Group struct {
-	Name      string   `json:"name" yaml:"name"`
-	Type      string   `json:"type" yaml:"type"`
-	Tolerance *int     `json:"tolerance" yaml:"tolerance"`
-	Pool      string   `json:"pool" yaml:"pool"`
-	Sources   []string `json:"sources,omitempty" yaml:"sources,omitempty"`
-	Prepend   []string `json:"prepend" yaml:"prepend"`
-	Append    []string `json:"append" yaml:"append"`
-	Note      string   `json:"note" yaml:"note"`
+	Name         string `json:"name" yaml:"name"`
+	Type         string `json:"type" yaml:"type" jsonschema:"代理组类型，取值和适用参数见 state.groupTypes"`
+	GroupOptions `yaml:",inline"`
+	Pool         string   `json:"pool" yaml:"pool"`
+	Sources      []string `json:"sources,omitempty" yaml:"sources,omitempty"`
+	Prepend      []string `json:"prepend" yaml:"prepend"`
+	Append       []string `json:"append" yaml:"append"`
+	Note         string   `json:"note" yaml:"note"`
 }
 
 type Policy struct {

@@ -48,8 +48,11 @@ func Validate(d *Document) error {
 	roles, pools, policies, groups := names{}, names{}, names{}, names{}
 	target := func(v string) bool { return groups[v] || slices.Contains(Builtins, v) }
 	for _, g := range d.Groups {
-		if target(g.Name) || g.Name == "GLOBAL" || !groups.add(g.Name) || (g.Type != "select" && g.Type != "url-test") || g.Tolerance != nil && (*g.Tolerance < 0 || *g.Tolerance > 10000) {
-			return fmt.Errorf("代理组 %s 的名称、类型或容差无效", g.Name)
+		if target(g.Name) || g.Name == "GLOBAL" || g.Name == "PASS-RULE" || !groups.add(g.Name) {
+			return fmt.Errorf("代理组 %s 的名称重复或无效", g.Name)
+		}
+		if err := g.validateOptions(); err != nil {
+			return fmt.Errorf("代理组 %s：%w", g.Name, err)
 		}
 	}
 	for _, r := range d.Roles {
@@ -83,8 +86,8 @@ func Validate(d *Document) error {
 		}
 		edges := map[string][]string{}
 		for _, g := range groupsFor(d, p, nil) {
-			name := g["name"].(string)
-			for _, next := range g["proxies"].([]string) {
+			name := g.Name
+			for _, next := range g.Proxies {
 				if !target(next) {
 					return fmt.Errorf("代理组 %s 引用了未知选项 %s", name, next)
 				}
