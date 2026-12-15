@@ -17,8 +17,6 @@ import (
 	"github.com/imbytecat/mio/internal/upstream"
 )
 
-const defaultGeoSite = "https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/geosite.dat"
-
 type Usage struct {
 	Upload   int64 `json:"upload"`
 	Download int64 `json:"download"`
@@ -59,7 +57,6 @@ func parseUsage(info string) *Usage {
 //	pending  downloading for the first time
 //	error    no content, the download failed
 //	local    inline content
-//	file     a file on the device, unknown to Mio
 type SourceState struct {
 	Status     string `json:"status"`
 	Fetched    int64  `json:"fetched,omitempty"`
@@ -166,10 +163,8 @@ func (s *Server) proxyState(p mihomo.ProxyProvider) (SourceState, []mihomo.Node)
 			return st, nil
 		}
 		raw = parsed
-	case "file":
-		return SourceState{Status: "file"}, nil
 	default:
-		return SourceState{Status: "error", Error: "type 无效"}, nil
+		return SourceState{Status: "error", Error: "type 需要是 http 或 inline"}, nil
 	}
 	kept, err := mihomo.ApplyProvider(p, raw)
 	if err != nil {
@@ -205,10 +200,8 @@ func (s *Server) ruleState(p mihomo.RuleProvider) (SourceState, *mihomo.RuleSet)
 		}
 		st.Count, st.Skipped = set.Count(), set.Skipped
 		return st, set
-	case "file":
-		return SourceState{Status: "file"}, nil
 	}
-	return SourceState{Status: "error", Error: "type 无效"}, nil
+	return SourceState{Status: "error", Error: "type 需要是 http 或 inline"}, nil
 }
 
 func (s *Server) toolRoutes(api *http.ServeMux) {
@@ -218,7 +211,7 @@ func (s *Server) toolRoutes(api *http.ServeMux) {
 	api.HandleFunc("POST /api/refresh", s.admin(withBody(s.refresh)))
 	api.HandleFunc("POST /api/resolve", s.admin(withBody(s.resolve)))
 	api.HandleFunc("POST /api/convert", s.admin(withBody(s.convert)))
-	api.HandleFunc("POST /api/render", s.admin(withBody(s.renderPreview)))
+	api.HandleFunc("POST /api/compile", s.admin(withBody(s.compilePreview)))
 	api.HandleFunc("GET /api/geosite", s.admin(func(_ http.ResponseWriter, r *http.Request) (any, error) {
 		g, err := s.geosite(r.URL.Query().Get("url"))
 		if err != nil {
@@ -298,8 +291,6 @@ func (s *Server) resolve(_ *http.Request, b resolveRequest) (any, error) {
 		switch st.Status {
 		case "pending":
 			return nil, "规则集合 " + name + " 正在下载"
-		case "file":
-			return nil, "规则集合 " + name + " 是设备上的本地文件"
 		}
 		return nil, "规则集合 " + name + " 无法读取：" + st.Error
 	}
@@ -307,7 +298,7 @@ func (s *Server) resolve(_ *http.Request, b resolveRequest) (any, error) {
 	var geo *mihomo.GeoSite
 	var geoErr error
 	geosite := func(code, host string) (bool, error) {
-		once.Do(func() { geo, geoErr = s.geosite(c.GeoSiteURL()) })
+		once.Do(func() { geo, geoErr = s.geosite(c.GeoURL("geosite")) })
 		if geoErr != nil {
 			return false, geoErr
 		}
@@ -321,7 +312,7 @@ var errGeoPending = errors.New("geosite 数据正在下载，稍后再试")
 // geosite loads the geosite data the config points at, or the default.
 func (s *Server) geosite(url string) (*mihomo.GeoSite, error) {
 	if url == "" {
-		url = defaultGeoSite
+		url = mihomo.DefaultGeoURL("geosite")
 	}
 	req := upstream.Request{Kind: upstream.KindGeo, URL: url}
 	sn := s.fetcher.State(req)
@@ -364,30 +355,17 @@ func (s *Server) convert(_ *http.Request, b struct{ Text string }) (any, error) 
 	return map[string]any{"proxies": out, "skipped": skipped}, nil
 }
 
-func (s *Server) renderPreview(r *http.Request, b struct{ Text, Mode string }) (any, error) {
+// compilePreview shows what devices get for a config.
+func (s *Server) compilePreview(r *http.Request, b struct{ Text string }) (any, error) {
 	c, err := mihomo.Parse([]byte(b.Text))
 	if err != nil {
 		return nil, badRequest(err.Error())
 	}
-	if !store.ValidMode(b.Mode) {
-		return nil, badRequest("请选择链接模式")
-	}
-	out, err := c.Render(mihomo.RenderOptions{
-		Mode: b.Mode, Base: origin(r) + "/sub/<令牌>",
-		ProxyBody: func(p mihomo.ProxyProvider) []byte { return s.body(proxyRequest(p)) },
-		RuleBody:  func(p mihomo.RuleProvider) []byte { return s.body(ruleRequest(p)) },
-	})
+	out, err := s.compile(r.Context(), c, origin(r)+"/sub/<令牌>/geo")
 	if err != nil {
 		return nil, badRequest(err.Error())
 	}
 	return map[string]string{"yaml": string(out)}, nil
-}
-
-func (s *Server) body(req upstream.Request) []byte {
-	if sn := s.fetcher.Load(req); sn != nil {
-		return sn.Body
-	}
-	return nil
 }
 
 // parseCache keeps parsed upstream content keyed by download, so repeated

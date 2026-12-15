@@ -16,7 +16,7 @@ export interface Usage {
   expire: number
 }
 
-type SourceStatus = 'ok' | 'stale' | 'pending' | 'error' | 'local' | 'file'
+type SourceStatus = 'ok' | 'stale' | 'pending' | 'error' | 'local'
 
 export interface SourceState {
   status: SourceStatus
@@ -83,14 +83,11 @@ export interface Profile extends ProfileInfo {
   publishedBody: string
 }
 
-export type LinkMode = 'mirror' | 'inline' | 'direct'
-
 export interface Link {
   id: string
   profile: string
   token: string
   label: string
-  mode: LinkMode
   created: number
   lastUsed: number
   lastAgent: string

@@ -57,29 +57,36 @@ func TestFetchKeepsTheLastGoodCopy(t *testing.T) {
 	if last := f.Load(req); last == nil || string(last.Body) != "proxies: []\n" {
 		t.Fatalf("the last good copy was lost: %+v", last)
 	}
-	// Fresh falls back to the last good copy instead of failing.
-	sn, err = f.Fresh(t.Context(), req, 0)
-	if err != nil || sn == nil || string(sn.Body) != "proxies: []\n" {
-		t.Fatalf("fresh = %+v, %v", sn, err)
-	}
 }
 
-func TestFreshReusesARecentCopy(t *testing.T) {
+func TestEnsureDownloadsOnlyWithoutACopy(t *testing.T) {
 	var hits atomic.Int32
+	var fail atomic.Bool
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		hits.Add(1)
+		if fail.Load() {
+			http.Error(w, "down", http.StatusBadGateway)
+			return
+		}
 		w.Write([]byte("payload: []\n"))
 	}))
 	defer srv.Close()
 	f := newFetcher(t)
 	req := Request{Kind: KindRule, URL: srv.URL + "/rules.yaml"}
 	for range 3 {
-		if _, err := f.Fresh(t.Context(), req, time.Hour); err != nil {
-			t.Fatal(err)
-		}
+		f.Ensure(t.Context(), req)
 	}
-	if n := hits.Load(); n != 1 {
+	if n := hits.Load(); n != 1 || f.Load(req) == nil {
 		t.Fatalf("%d downloads, want 1", n)
+	}
+
+	// A failure is not retried right away.
+	fail.Store(true)
+	other := Request{Kind: KindRule, URL: srv.URL + "/other.yaml"}
+	f.Ensure(t.Context(), other)
+	f.Ensure(t.Context(), other)
+	if n := hits.Load(); n != 2 || f.Load(other) != nil {
+		t.Fatalf("%d downloads, want 2", n)
 	}
 }
 

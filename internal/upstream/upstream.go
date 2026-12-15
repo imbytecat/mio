@@ -34,6 +34,14 @@ const UserAgent = "clash.meta/v1.19.35"
 // Retry a failed background download only after this long.
 const retryAfter = 5 * time.Minute
 
+// timeout bounds one download. Geo databases are tens of megabytes.
+func timeout(kind string) time.Duration {
+	if kind == KindGeo {
+		return 3 * time.Minute
+	}
+	return 30 * time.Second
+}
+
 func limit(kind string) int64 {
 	switch kind {
 	case KindGeo:
@@ -133,6 +141,10 @@ func (f *Fetcher) Fetch(ctx context.Context, req Request) (*store.Snapshot, erro
 		attempted := time.Now().Unix()
 		body, info, err := f.download(ctx, req)
 		if err != nil {
+			// Shutting down or the caller gone is not the upstream's fault.
+			if ctx.Err() != nil {
+				return nil, err
+			}
 			if perr := f.store.FailSnapshot(key, req.URL, attempted, err.Error()); perr != nil {
 				return nil, perr
 			}
@@ -148,27 +160,14 @@ func (f *Fetcher) Fetch(ctx context.Context, req Request) (*store.Snapshot, erro
 	return sn, err
 }
 
-// Fresh returns content no older than maxAge, downloading when needed. If
-// the download fails, the last good copy is returned with no error.
-func (f *Fetcher) Fresh(ctx context.Context, req Request, maxAge time.Duration) (*store.Snapshot, error) {
-	if st := f.State(req); st != nil && st.Fetched > 0 {
-		recent := time.Since(time.Unix(st.Fetched, 0)) < maxAge
-		// Do not hammer an upstream that just failed.
-		failing := st.Attempted > st.Fetched && time.Since(time.Unix(st.Attempted, 0)) < time.Minute
-		if recent || failing {
-			if sn := f.Load(req); sn != nil {
-				return sn, nil
-			}
-		}
+// Ensure downloads now when there is no good copy yet, unless that failed
+// within the last minute.
+func (f *Fetcher) Ensure(ctx context.Context, req Request) {
+	sn := f.State(req)
+	if sn != nil && (sn.Fetched > 0 || time.Since(time.Unix(sn.Attempted, 0)) < time.Minute) {
+		return
 	}
-	sn, err := f.Fetch(ctx, req)
-	if err != nil {
-		if last := f.Load(req); last != nil {
-			return last, nil
-		}
-		return nil, err
-	}
-	return sn, nil
+	f.Fetch(ctx, req)
 }
 
 // Prefetch downloads in the background when there is no copy yet, or the
@@ -205,6 +204,8 @@ func (f *Fetcher) download(ctx context.Context, req Request) ([]byte, string, er
 	if !validURL(req.URL) {
 		return nil, "", errors.New("需要完整的 http(s) 地址")
 	}
+	ctx, cancel := context.WithTimeout(ctx, timeout(req.Kind))
+	defer cancel()
 	r, err := http.NewRequestWithContext(ctx, http.MethodGet, req.URL, nil)
 	if err != nil {
 		return nil, "", errors.New("地址格式有误")

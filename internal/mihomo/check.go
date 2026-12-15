@@ -135,17 +135,15 @@ func (d *checker) proxyProviders() {
 				d.add("error", p.Line, fmt.Sprintf("代理集合 %s 需要完整的 http(s) 订阅地址", p.Name), path...)
 			}
 		case "file":
-			if p.Path == "" {
-				d.add("error", p.Line, fmt.Sprintf("代理集合 %s 需要 path", p.Name), path...)
-			}
+			d.add("error", p.Line, fmt.Sprintf("代理集合 %s 是设备上的文件，Mio 无法把它编译进配置，请改用 http 或 inline", p.Name), path...)
 		case "inline":
 			if len(p.Payload) == 0 {
 				d.add("warning", p.Line, fmt.Sprintf("代理集合 %s 的 payload 是空的", p.Name), path...)
 			}
 		case "":
-			d.add("error", p.Line, fmt.Sprintf("代理集合 %s 缺少 type（http、file 或 inline）", p.Name), path...)
+			d.add("error", p.Line, fmt.Sprintf("代理集合 %s 缺少 type（http 或 inline）", p.Name), path...)
 		default:
-			d.add("error", p.Line, fmt.Sprintf("代理集合 %s 的 type 只能是 http、file 或 inline", p.Name), path...)
+			d.add("error", p.Line, fmt.Sprintf("代理集合 %s 的 type 只能是 http 或 inline", p.Name), path...)
 		}
 		for _, key := range []struct{ value, label string }{{p.Filter, "filter"}, {p.ExcludeFilter, "exclude-filter"}} {
 			if _, err := compileList(key.value, "`"); err != nil {
@@ -293,15 +291,13 @@ func (d *checker) ruleProviders() {
 				d.add("error", p.Line, fmt.Sprintf("规则集合 %s 需要完整的 http(s) 地址", p.Name), path...)
 			}
 		case "file":
-			if p.Path == "" {
-				d.add("error", p.Line, fmt.Sprintf("规则集合 %s 需要 path", p.Name), path...)
-			}
+			d.add("error", p.Line, fmt.Sprintf("规则集合 %s 是设备上的文件，Mio 无法把它编译进配置，请改用 http 或 inline", p.Name), path...)
 		case "inline":
 			if len(p.Payload) == 0 {
 				d.add("warning", p.Line, fmt.Sprintf("规则集合 %s 的 payload 是空的", p.Name), path...)
 			}
 		default:
-			d.add("error", p.Line, fmt.Sprintf("规则集合 %s 的 type 需要是 http、file 或 inline", p.Name), path...)
+			d.add("error", p.Line, fmt.Sprintf("规则集合 %s 的 type 需要是 http 或 inline", p.Name), path...)
 		}
 		if !used[p.Name] {
 			d.add("warning", p.Line, fmt.Sprintf("规则集合 %s 没有被任何规则使用", p.Name), path...)

@@ -83,9 +83,10 @@ func run(addr, dir string) error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	client := &http.Client{Timeout: 30 * time.Second}
-	fetcher := upstream.New(ctx, st, client)
+	// Each download sets its own deadline.
+	fetcher := upstream.New(ctx, st, &http.Client{})
 	srv := server.New(st, a, fetcher, web.FS())
+	go srv.KeepFresh(ctx)
 
 	httpServer := http.Server{Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: time.Minute}
 	done := make(chan struct{})

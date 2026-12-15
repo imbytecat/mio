@@ -3,7 +3,6 @@ import type {
   ConvertedProxy,
   Inspection,
   Link,
-  LinkMode,
   Profile,
   ProfileInfo,
   Resolution,
@@ -107,10 +106,9 @@ export const api = {
   version: (id: number) => get<Version>(`/api/versions/${id}`),
 
   links: (profile: string) => get<Link[]>(`/api/profiles/${enc(profile)}/links`),
-  createLink: (profile: string, label: string, mode: LinkMode) =>
-    post<Link>(`/api/profiles/${enc(profile)}/links`, { label, mode }),
-  updateLink: (id: string, label: string, mode: LinkMode) =>
-    patch<Link>(`/api/links/${enc(id)}`, { label, mode }),
+  createLink: (profile: string, label: string) =>
+    post<Link>(`/api/profiles/${enc(profile)}/links`, { label }),
+  renameLink: (id: string, label: string) => patch<Link>(`/api/links/${enc(id)}`, { label }),
   rotateLink: (id: string) => post<Link>(`/api/links/${enc(id)}/rotate`),
   deleteLink: (id: string) => del<{ ok: true }>(`/api/links/${enc(id)}`),
 
@@ -121,7 +119,8 @@ export const api = {
     post<Resolution>('/api/resolve', { text, target, network }),
   convert: (text: string) =>
     post<{ proxies: ConvertedProxy[]; skipped: number }>('/api/convert', { text }),
-  render: (text: string, mode: LinkMode) => post<{ yaml: string }>('/api/render', { text, mode }),
+  /** What devices get for a config, compiled from Mio's copies of its downloads. */
+  compile: (text: string) => post<{ yaml: string }>('/api/compile', { text }),
   geosite: (url = '') => get<{ codes: string[]; error?: string }>(`/api/geosite?url=${enc(url)}`),
 }
 

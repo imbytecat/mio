@@ -60,8 +60,9 @@ export function LinksPage() {
     <div className="mx-auto grid max-w-4xl gap-5 px-4 py-6 md:px-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <p className="max-w-xl text-sm leading-relaxed text-muted-foreground">
-          把链接导入客户端就能使用。设备拿到的总是最新<span className="text-foreground">发布</span>
-          的版本，草稿里的修改不会影响设备。
+          把链接导入客户端就能使用。设备拿到的是最新<span className="text-foreground">发布</span>
+          版本编译好的配置：订阅里的节点和规则列表都已写进文件，Geo 数据库也从 Mio
+          下载，设备不用再访问各个上游。草稿里的修改不会影响设备。
         </p>
         {list.length > 0 && (
           <Button onClick={() => setCreating(true)}>
@@ -107,8 +108,8 @@ export function LinksPage() {
       {list.length > 0 && (
         <p className="text-xs leading-relaxed text-muted-foreground">
           「一键导入」适用于 Clash Verge Rev、Mihomo Party、FlClash、Clash Meta for Android 等支持
-          clash:// 链接的客户端；其他客户端复制链接后添加为远程配置（订阅）即可。Mio 会建议客户端每
-          12 小时自动更新一次。
+          clash:// 链接的客户端；其他客户端复制链接后添加为远程配置（订阅）即可。Mio
+          在后台按各自的更新间隔刷新订阅和规则列表，并建议客户端每 12 小时更新一次配置。
         </p>
       )}
 

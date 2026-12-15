@@ -1,8 +1,8 @@
 // Package mihomo reads Mihomo configs, explains them (nodes, group members,
-// rule matches, problems) and renders the copy served to devices.
+// rule matches, problems) and compiles the copy served to devices.
 //
 // A profile is stored as the YAML text the user edits. Parsing keeps the
-// original yaml.Node so comments and key order survive rendering.
+// original yaml.Node so comments and key order survive compiling.
 package mihomo
 
 import (
@@ -28,7 +28,6 @@ type ProxyProvider struct {
 	Name          string
 	Type          string
 	URL           string
-	Path          string
 	Interval      int
 	Header        map[string][]string
 	Filter        string
@@ -61,7 +60,6 @@ type RuleProvider struct {
 	Behavior string
 	Format   string
 	URL      string
-	Path     string
 	Interval int
 	Header   map[string][]string
 	Payload  []string
@@ -198,7 +196,7 @@ func (c *Config) readProxyProviders() {
 			continue
 		}
 		p := ProxyProvider{
-			Name: name, Type: str(spec["type"]), URL: str(spec["url"]), Path: str(spec["path"]),
+			Name: name, Type: str(spec["type"]), URL: str(spec["url"]),
 			Interval: integer(spec["interval"]), Header: header(spec["header"]),
 			Filter: str(spec["filter"]), ExcludeFilter: str(spec["exclude-filter"]), ExcludeType: str(spec["exclude-type"]),
 			DialerProxy: str(spec["dialer-proxy"]), Line: m.Content[i].Line,
@@ -251,7 +249,7 @@ func (c *Config) readRuleProviders() {
 		}
 		c.RuleProviders = append(c.RuleProviders, RuleProvider{
 			Name: name, Type: str(spec["type"]), Behavior: str(spec["behavior"]), Format: str(spec["format"]),
-			URL: str(spec["url"]), Path: str(spec["path"]), Interval: integer(spec["interval"]),
+			URL: str(spec["url"]), Interval: integer(spec["interval"]),
 			Header: header(spec["header"]), Payload: strs(spec["payload"]), Line: m.Content[i].Line,
 		})
 	}
@@ -306,11 +304,6 @@ func (c *Config) ProxyProvider(name string) *ProxyProvider {
 		}
 	}
 	return nil
-}
-
-// GeoSiteURL is where the device downloads geosite data, if configured.
-func (c *Config) GeoSiteURL() string {
-	return str(valueOf(lookup(lookup(c.root, "geox-url"), "geosite")))
 }
 
 func valueOf(n *yaml.Node) any {

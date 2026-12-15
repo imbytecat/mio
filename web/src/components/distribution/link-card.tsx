@@ -33,18 +33,15 @@ import {
   Popover,
   PopoverContent,
   PopoverTrigger,
-  Segmented,
-  Select,
   Tooltip,
 } from '@/components/ui/menu'
 import { Card, Mono, Spinner } from '@/components/ui/misc'
 import { api, errorMessage, linkURL } from '@/lib/api'
 import { queryClient } from '@/lib/query'
-import type { Link, LinkMode } from '@/lib/types'
-import { copyText, timeAgo } from '@/lib/utils'
+import type { Link } from '@/lib/types'
+import { copyText, formatBytes, timeAgo } from '@/lib/utils'
 import { useEditor } from '@/store/editor'
 
-import { MODE_ORDER, MODES } from './modes'
 import { QRCode } from './qr-code'
 
 function replaceLink(next: Link) {
@@ -134,13 +131,9 @@ export function LinkCard({
   const [editing, setEditing] = useState(false)
   const [preview, setPreview] = useState(false)
 
-  const update = useMutation({
-    mutationFn: (v: { label: string; mode: LinkMode }) => api.updateLink(link.id, v.label, v.mode),
-    onSuccess: (next, v) => {
-      replaceLink(next)
-      if (v.mode !== link.mode)
-        toast.success(`已改为「${MODES[v.mode].label}」`, { description: '设备下次更新时生效。' })
-    },
+  const rename = useMutation({
+    mutationFn: (label: string) => api.renameLink(link.id, label),
+    onSuccess: replaceLink,
     onError: (err) => toast.error(errorMessage(err)),
   })
 
@@ -199,7 +192,7 @@ export function LinkCard({
               onCancel={() => setEditing(false)}
               onSave={(label) => {
                 setEditing(false)
-                update.mutate({ label, mode: link.mode })
+                rename.mutate(label)
               }}
             />
           ) : (
@@ -216,14 +209,6 @@ export function LinkCard({
             <Usage link={link} />
           </div>
         </div>
-        <Select
-          size="sm"
-          value={link.mode}
-          onChange={(mode) => update.mutate({ label: link.label, mode })}
-          options={MODE_ORDER.map((m) => ({ value: m, label: MODES[m].label }))}
-          className="w-36"
-          aria-label="链接模式"
-        />
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button variant="ghost" size="icon-sm" aria-label="更多操作">
@@ -299,48 +284,48 @@ export function LinkCard({
         </Tooltip>
       </div>
 
-      <PreviewDialog open={preview} onOpenChange={setPreview} mode={link.mode} />
+      <PreviewDialog open={preview} onOpenChange={setPreview} />
     </Card>
   )
 }
 
-/** The config a device gets through a link of this mode, from the published version. */
+/** The config devices get: the published version, compiled. */
 function PreviewDialog({
   open,
   onOpenChange,
-  mode,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
-  mode: LinkMode
 }) {
   const profileId = useEditor((s) => s.profileId)
   const number = useEditor((s) => s.publishedNumber)
-  const render = useQuery({
-    queryKey: ['render', profileId, number, mode],
-    queryFn: () => api.render(useEditor.getState().published, mode),
+  const compiled = useQuery({
+    queryKey: ['compiled', profileId, number],
+    queryFn: () => api.compile(useEditor.getState().published),
     enabled: open && number !== null,
     staleTime: 30_000,
   })
+  const size = compiled.data ? new TextEncoder().encode(compiled.data.yaml).length : 0
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="flex h-[min(86dvh,880px)] max-w-4xl flex-col gap-0 overflow-hidden p-0">
         <DialogHeader className="border-b px-5 py-4">
           <DialogTitle>设备拿到的配置</DialogTitle>
           <DialogDescription>
-            第 {number} 版 · {MODES[mode].label}。链接里的令牌显示为「&lt;令牌&gt;」。
+            第 {number} 版{size > 0 && ` · ${formatBytes(size)}`}
+            。订阅和规则列表已经写进文件，链接里的令牌显示为「&lt;令牌&gt;」。
           </DialogDescription>
         </DialogHeader>
         <div className="min-h-0 flex-1">
-          {render.isPending ? (
+          {compiled.isPending ? (
             <div className="flex h-full items-center justify-center gap-2 text-sm text-muted-foreground">
               <Spinner />
               正在生成…
             </div>
-          ) : render.isError ? (
-            <p className="p-5 text-sm text-destructive">{errorMessage(render.error)}</p>
+          ) : compiled.isError ? (
+            <p className="p-5 text-sm text-destructive">{errorMessage(compiled.error)}</p>
           ) : (
-            <CodeEditor value={render.data.yaml} readOnly />
+            <CodeEditor value={compiled.data.yaml} readOnly />
           )}
         </div>
       </DialogContent>
@@ -361,16 +346,13 @@ export function CreateLinkDialog({
   first: boolean
 }) {
   const [label, setLabel] = useState('')
-  const [mode, setMode] = useState<LinkMode>('mirror')
 
   useEffect(() => {
-    if (!open) return
-    setLabel(first ? '我的设备' : '')
-    setMode('mirror')
+    if (open) setLabel(first ? '我的设备' : '')
   }, [open, first])
 
   const create = useMutation({
-    mutationFn: () => api.createLink(profileId, label.trim(), mode),
+    mutationFn: () => api.createLink(profileId, label.trim()),
     onSuccess: (link) => {
       queryClient.setQueryData<Link[]>(['links', profileId], (list) => [...(list ?? []), link])
       void queryClient.invalidateQueries({ queryKey: ['profiles'] })
@@ -405,14 +387,6 @@ export function CreateLinkDialog({
               onChange={(e) => setLabel(e.target.value)}
               placeholder="例如：手机、笔记本、家里的路由器"
             />
-          </Field>
-          <Field label="订阅和规则集合怎么下发">
-            <Segmented
-              value={mode}
-              onChange={setMode}
-              options={MODE_ORDER.map((m) => ({ value: m, label: MODES[m].label }))}
-            />
-            <p className="text-xs leading-relaxed text-muted-foreground">{MODES[mode].detail}</p>
           </Field>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>

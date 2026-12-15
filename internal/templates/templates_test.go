@@ -3,8 +3,11 @@ package templates
 import (
 	"bytes"
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -40,9 +43,9 @@ const sampleProxies = `proxies:
   - {name: Japan 02, type: trojan, server: example.com, port: 443, password: x, sni: example.com}
 `
 
-// TestTemplatesLoadInMihomo renders every template in every link mode and
-// asks a real Mihomo binary to load the result. Set MIO_TEST_KERNEL to the
-// binary (mise run test:kernel does this).
+// TestTemplatesLoadInMihomo compiles every template and asks a real Mihomo
+// binary to load the result. Set MIO_TEST_KERNEL to the binary (mise run
+// test:kernel does this).
 func TestTemplatesLoadInMihomo(t *testing.T) {
 	bin := os.Getenv("MIO_TEST_KERNEL")
 	if bin == "" {
@@ -57,40 +60,50 @@ func TestTemplatesLoadInMihomo(t *testing.T) {
 	if err := os.MkdirAll(home, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	// Give every template a subscription, so each mode has a provider to rewrite.
+	// Stands in for Mio's Geo endpoint: sends Mihomo on to where the
+	// template gets each database.
+	var geo map[string]string
+	mio := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, geo[path.Base(r.URL.Path)], http.StatusFound)
+	}))
+	defer mio.Close()
+	// Give every template a subscription to build in.
 	withProvider := func(body string) string {
 		return strings.Replace(body, "proxy-providers: {}\n", sampleProvider, 1)
 	}
 	for _, tpl := range All {
-		for _, mode := range []string{"mirror", "inline", "direct"} {
-			c, err := mihomo.Parse([]byte(withProvider(tpl.Body)))
-			if err != nil {
-				t.Fatal(err)
-			}
-			out, err := c.Render(mihomo.RenderOptions{
-				Mode: mode, Base: "https://mio.example/sub/TOKEN", Header: " kernel test",
-				ProxyBody: func(mihomo.ProxyProvider) []byte { return []byte(sampleProxies) },
-				RuleBody: func(p mihomo.RuleProvider) []byte {
-					if p.Behavior == "ipcidr" {
-						return []byte("192.0.2.0/24\n")
-					}
-					if p.Behavior == "domain" {
-						return []byte("+.example.com\n")
-					}
-					return []byte("DOMAIN-SUFFIX,example.com\nIP-CIDR,192.0.2.0/24,no-resolve\n")
-				},
-			})
-			if err != nil {
-				t.Fatalf("%s/%s: %v", tpl.ID, mode, err)
-			}
-			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
-			cmd := exec.CommandContext(ctx, bin, "-t", "-d", home, "-f", "-")
-			cmd.Stdin = bytes.NewReader(out)
-			result, err := cmd.CombinedOutput()
-			cancel()
-			if err != nil {
-				t.Errorf("%s/%s rejected by Mihomo: %v\n%s", tpl.ID, mode, err, result)
-			}
+		c, err := mihomo.Parse([]byte(withProvider(tpl.Body)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Before compiling, which points geox-url at Mio.
+		geo = map[string]string{}
+		for _, name := range mihomo.GeoNames {
+			geo[name] = c.GeoURL(name)
+		}
+		out, err := c.Compile(mihomo.Sources{
+			ProxyBody: func(mihomo.ProxyProvider) ([]byte, error) { return []byte(sampleProxies), nil },
+			RuleBody: func(p mihomo.RuleProvider) ([]byte, error) {
+				switch p.Behavior {
+				case "ipcidr":
+					return []byte("192.0.2.0/24\n"), nil
+				case "domain":
+					return []byte("+.example.com\n"), nil
+				}
+				return []byte("DOMAIN-SUFFIX,example.com\nIP-CIDR,192.0.2.0/24,no-resolve\n"), nil
+			},
+			GeoBase: mio.URL + "/sub/TOKEN/geo",
+		}, " kernel test")
+		if err != nil {
+			t.Fatalf("%s: %v", tpl.ID, err)
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+		cmd := exec.CommandContext(ctx, bin, "-t", "-d", home, "-f", "-")
+		cmd.Stdin = bytes.NewReader(out)
+		result, err := cmd.CombinedOutput()
+		cancel()
+		if err != nil {
+			t.Errorf("%s rejected by Mihomo: %v\n%s", tpl.ID, err, result)
 		}
 	}
 }

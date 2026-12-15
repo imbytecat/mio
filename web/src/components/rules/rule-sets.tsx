@@ -1,7 +1,6 @@
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useMutation } from '@tanstack/react-query'
 import {
   AlertCircleIcon,
-  FileIcon,
   GlobeIcon,
   LibraryIcon,
   ListIcon,
@@ -50,12 +49,11 @@ import {
   setValue,
   str,
   strList,
-  uniqueName,
   type Doc,
 } from '@/lib/yaml'
 import { apply, docOf, setInspection, useDoc, useEditor } from '@/store/editor'
 
-type Kind = 'http' | 'file' | 'inline'
+type Kind = 'http' | 'inline'
 type Behavior = 'domain' | 'ipcidr' | 'classical'
 type Format = 'yaml' | 'text' | 'mrs'
 
@@ -72,21 +70,6 @@ const INTERVALS = [
   { value: '43200', label: '每 12 小时' },
   { value: '86400', label: '每天' },
   { value: '604800', label: '每周' },
-  { value: '0', label: '不自动更新' },
-]
-
-const LIBRARY = 'https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo'
-const GEOIP_CODES = [
-  'cn',
-  'private',
-  'telegram',
-  'google',
-  'netflix',
-  'facebook',
-  'twitter',
-  'cloudflare',
-  'cloudfront',
-  'fastly',
 ]
 
 function guessFormat(url: string): Format | null {
@@ -121,24 +104,20 @@ interface Entry {
   behavior: string
   format: Format
   url: string
-  path: string
   interval: number | null
-  proxy: string
   payload: string[]
   node: YAMLMap
 }
 
 function readEntry(name: string, node: YAMLMap): Entry {
-  const kind = str(node.get('type'))
   return {
     name,
-    kind: kind === 'file' || kind === 'inline' ? kind : 'http',
+    kind: str(node.get('type')) === 'inline' ? 'inline' : 'http',
     behavior: str(node.get('behavior')),
     format: (['yaml', 'text', 'mrs'] as const).find((f) => f === str(node.get('format'))) ?? 'yaml',
     url: str(node.get('url')),
-    path: str(node.get('path')),
-    interval: num(node.get('interval')),
-    proxy: str(node.get('proxy')),
+    // 0 and no interval both mean Mio's default.
+    interval: num(node.get('interval')) || null,
     payload: strList(node.get('payload', true)),
     node,
   }
@@ -158,8 +137,6 @@ function StatusLine({ entry, state }: { entry: Entry; state: SourceState | undef
           正在下载
         </span>
       )
-    case 'file':
-      return <span className="text-muted-foreground">设备上的本地文件，面板里看不到内容</span>
     case 'error':
       return (
         <span className="flex min-w-0 items-center gap-1 text-destructive">
@@ -254,8 +231,8 @@ export function RuleSets({
     <div className="mx-auto grid max-w-5xl gap-4 px-4 py-4 md:px-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="max-w-2xl text-sm text-muted-foreground">
-          规则集合是一组域名、IP 或规则，单独下载和更新。规则列表里用{' '}
-          <Mono>RULE-SET,名称,出口</Mono> 来引用它。
+          规则集合是一组域名、IP 或规则，规则列表里用 <Mono>RULE-SET,名称,出口</Mono>{' '}
+          引用。网络地址的集合由 Mio 定时下载，编译进设备拿到的配置。
         </p>
         <div className="flex gap-2">
           {httpNames.length > 0 && (
@@ -288,7 +265,8 @@ export function RuleSets({
               </Button>
             }
           >
-            可以直接从 MetaCubeX 规则库选一个分类，比如 netflix、openai 或 cn。
+            粘贴一个规则列表的地址，或者直接填写域名。geosite、geoip
+            分类不用建集合，在规则列表里添加 GEOSITE、GEOIP 规则即可。
           </Empty>
         </Card>
       ) : (
@@ -298,13 +276,7 @@ export function RuleSets({
             return (
               <div key={e.name} className="group flex items-center gap-3 px-4 py-3">
                 <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground [&_svg]:size-4">
-                  {e.kind === 'http' ? (
-                    <GlobeIcon />
-                  ) : e.kind === 'file' ? (
-                    <FileIcon />
-                  ) : (
-                    <ListIcon />
-                  )}
+                  {e.kind === 'http' ? <GlobeIcon /> : <ListIcon />}
                 </div>
                 <button
                   type="button"
@@ -324,9 +296,6 @@ export function RuleSets({
                   <div className="flex min-w-0 items-center gap-2 text-xs">
                     {e.kind === 'http' && (
                       <span className="truncate text-muted-foreground">{urlLabel(e.url)}</span>
-                    )}
-                    {e.kind === 'file' && (
-                      <Mono className="truncate text-xs text-muted-foreground">{e.path}</Mono>
                     )}
                     <span className="shrink-0">
                       <StatusLine entry={e} state={states?.[e.name]} />
@@ -402,11 +371,9 @@ interface Form {
   name: string
   kind: Kind
   url: string
-  path: string
   behavior: Behavior
   format: Format
   interval: string
-  proxy: string
   payload: string
   /** New sets only: also add "RULE-SET,name,target". */
   target: string
@@ -419,11 +386,9 @@ function initialForm(doc: Doc, name: string | null): Form {
       name: '',
       kind: 'http',
       url: '',
-      path: '',
       behavior: 'domain',
       format: 'yaml',
       interval: '86400',
-      proxy: '',
       payload: '',
       target: '',
     }
@@ -433,12 +398,10 @@ function initialForm(doc: Doc, name: string | null): Form {
     name: e.name,
     kind: e.kind,
     url: e.url,
-    path: e.path,
     behavior:
       (['domain', 'ipcidr', 'classical'] as const).find((b) => b === e.behavior) ?? 'domain',
     format: e.format,
     interval: e.interval === null ? '' : String(e.interval),
-    proxy: e.proxy,
     payload: e.payload.join('\n'),
     target: '',
   }
@@ -451,7 +414,6 @@ function validate(f: Form, taken: string[]): Partial<Record<keyof Form, string>>
   else if (/[,()]/.test(f.name)) errors.name = '名称里不能有逗号或括号，规则会读错'
   if (f.kind === 'http' && !/^https?:\/\/\S+$/.test(f.url.trim()))
     errors.url = '请填写 http(s) 开头的地址'
-  if (f.kind === 'file' && !f.path.trim()) errors.path = '请填写设备上的文件路径'
   if (f.kind === 'inline' && !f.payload.trim()) errors.payload = '至少写一行'
   if (f.kind !== 'inline' && f.format === 'mrs' && f.behavior === 'classical')
     errors.format = 'MRS 格式只支持域名或 IP 段'
@@ -506,19 +468,14 @@ function RuleSetSheet({ name, onDone }: { name: string | null; onDone: () => voi
           form.kind === 'inline' || form.format === 'yaml' ? undefined : form.format,
         )
         setValue(d, node, 'url', form.kind === 'http' ? form.url.trim() : undefined)
-        setValue(
-          d,
-          node,
-          'path',
-          form.kind === 'inline' ? undefined : form.path.trim() || undefined,
-        )
+        // Where a device cached the download; nothing downloads there now.
+        setValue(d, node, 'path', undefined)
         setValue(
           d,
           node,
           'interval',
           form.kind === 'http' && form.interval !== '' ? Number(form.interval) : undefined,
         )
-        setValue(d, node, 'proxy', form.kind === 'http' ? form.proxy || undefined : undefined)
         setValue(
           d,
           node,
@@ -571,12 +528,6 @@ function RuleSetSheet({ name, onDone }: { name: string | null; onDone: () => voi
             save()
           }}
         >
-          {!name && (
-            <Library
-              onPick={(f) => setForm((cur) => ({ ...cur, ...f, name: uniqueName(f.name, taken) }))}
-            />
-          )}
-
           <Field label="名称" error={touched && errors.name}>
             <Input
               value={form.name}
@@ -593,7 +544,6 @@ function RuleSetSheet({ name, onDone }: { name: string | null; onDone: () => voi
               options={[
                 { value: 'http', label: '网络地址' },
                 { value: 'inline', label: '直接填写' },
-                { value: 'file', label: '设备上的文件' },
               ]}
             />
           </Field>
@@ -602,21 +552,12 @@ function RuleSetSheet({ name, onDone }: { name: string | null; onDone: () => voi
             <Field
               label="地址"
               error={touched && errors.url}
-              hint="设备会自己下载这个地址；Mio 也会下载一份，用来显示条数和测试规则。"
+              hint="Mio 定时下载，把内容编译进设备拿到的配置，设备不用访问这个地址。"
             >
               <Input
                 value={form.url}
                 onChange={(e) => setURL(e.target.value)}
                 placeholder="https://…"
-              />
-            </Field>
-          )}
-          {form.kind === 'file' && (
-            <Field label="文件路径" error={touched && errors.path} hint="相对 Mihomo 的工作目录。">
-              <Input
-                value={form.path}
-                onChange={(e) => set('path', e.target.value)}
-                placeholder="./rules/my.yaml"
               />
             </Field>
           )}
@@ -661,28 +602,18 @@ function RuleSetSheet({ name, onDone }: { name: string | null; onDone: () => voi
           )}
 
           {form.kind === 'http' && (
-            <div className="grid items-start gap-5 sm:grid-cols-2">
-              <Field label="自动更新">
-                <Select
-                  value={form.interval}
-                  onChange={(v) => set('interval', v)}
-                  options={
-                    INTERVALS.some((i) => i.value === form.interval) || form.interval === ''
-                      ? INTERVALS
-                      : [...INTERVALS, { value: form.interval, label: `每 ${form.interval} 秒` }]
-                  }
-                  placeholder="不自动更新"
-                />
-              </Field>
-              <Field label="通过哪个出口下载" hint="留空即直连。">
-                <OutboundPicker
-                  value={form.proxy}
-                  onChange={(v) => set('proxy', v)}
-                  include={['groups', 'builtins']}
-                  placeholder="直连"
-                />
-              </Field>
-            </div>
+            <Field label="Mio 多久更新一次" hint="设备下次更新配置时拿到新的内容。">
+              <Select
+                value={form.interval}
+                onChange={(v) => set('interval', v)}
+                options={
+                  INTERVALS.some((i) => i.value === form.interval) || form.interval === ''
+                    ? INTERVALS
+                    : [...INTERVALS, { value: form.interval, label: `每 ${form.interval} 秒` }]
+                }
+                placeholder="每天"
+              />
+            </Field>
           )}
 
           {!name && (
@@ -712,74 +643,5 @@ function RuleSetSheet({ name, onDone }: { name: string | null; onDone: () => voi
         </form>
       </SheetLayout>
     </SheetContent>
-  )
-}
-
-/** Fills the form from the MetaCubeX rule library. */
-function Library({ onPick }: { onPick: (f: Partial<Form> & { name: string }) => void }) {
-  const [lib, setLib] = useState<'geosite' | 'geoip'>('geosite')
-  const [code, setCode] = useState('')
-  const codes = useQuery({
-    queryKey: ['geosite-codes'],
-    queryFn: () => api.geosite(),
-    enabled: lib === 'geosite',
-    staleTime: Infinity,
-    refetchInterval: (q) => (q.state.data?.error ? 3000 : false),
-  })
-  const suggestions = lib === 'geosite' ? (codes.data?.codes ?? []) : GEOIP_CODES
-  const pick = () => {
-    const c = code.trim().toLowerCase()
-    if (!c) return
-    onPick({
-      name: c,
-      kind: 'http',
-      url: `${LIBRARY}/${lib}/${c}.mrs`,
-      behavior: lib === 'geosite' ? 'domain' : 'ipcidr',
-      format: 'mrs',
-      interval: '86400',
-    })
-    setCode('')
-  }
-  return (
-    <div className="grid gap-2 rounded-lg border bg-muted/40 p-3">
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-sm font-medium">从 MetaCubeX 规则库选择</span>
-        <Segmented
-          size="sm"
-          value={lib}
-          onChange={setLib}
-          options={[
-            { value: 'geosite', label: '域名分类' },
-            { value: 'geoip', label: 'IP 分类' },
-          ]}
-        />
-      </div>
-      <div className="flex gap-2">
-        <Input
-          list="mio-rule-library"
-          value={code}
-          onChange={(e) => setCode(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') {
-              e.preventDefault()
-              pick()
-            }
-          }}
-          placeholder={lib === 'geosite' ? '例如 netflix、openai、github' : '例如 telegram、cn'}
-          className="bg-card"
-        />
-        <Button variant="secondary" onClick={pick} disabled={!code.trim()}>
-          填入
-        </Button>
-      </div>
-      <datalist id="mio-rule-library">
-        {suggestions.map((c) => (
-          <option key={c} value={c} />
-        ))}
-      </datalist>
-      {lib === 'geosite' && codes.data?.error && (
-        <p className="text-xs text-muted-foreground">{codes.data.error}</p>
-      )}
-    </div>
   )
 }

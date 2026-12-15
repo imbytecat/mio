@@ -1,7 +1,6 @@
 import { useMutation } from '@tanstack/react-query'
 import {
   ChevronRightIcon,
-  FileIcon,
   GlobeIcon,
   ListIcon,
   ListTreeIcon,
@@ -29,7 +28,6 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-  Segmented,
   Select,
   Switch,
   Tooltip,
@@ -79,25 +77,22 @@ import {
 } from './helpers'
 import { Problems, SectionHeader } from './section'
 
-type Kind = 'http' | 'file' | 'inline'
+type Kind = 'http' | 'inline'
 
 interface Provider {
   name: string
   kind: Kind
   url: string
-  path: string
   payload: number
   node: YAMLMap
 }
 
 function readProvider(name: string, node: YAMLMap): Provider {
-  const type = str(node.get('type'))
   const payload = node.get('payload', true)
   return {
     name,
-    kind: type === 'file' || type === 'inline' ? type : 'http',
+    kind: str(node.get('type')) === 'inline' ? 'inline' : 'http',
     url: str(node.get('url')),
-    path: str(node.get('path')),
     payload: isSeq(payload) ? payload.items.length : 0,
     node,
   }
@@ -108,7 +103,6 @@ const INTERVALS = [
   { value: '21600', label: '每 6 小时' },
   { value: '43200', label: '每 12 小时' },
   { value: '86400', label: '每天' },
-  { value: '0', label: '不自动更新' },
 ]
 
 // ---------------------------------------------------------------------------
@@ -128,10 +122,7 @@ function StatusDot({ state }: { state: SourceState | undefined }) {
   return <span className={cn('tone-dot size-1.5 shrink-0 rounded-full', tone)} />
 }
 
-function StatusText({ provider, state }: { provider: Provider; state: SourceState | undefined }) {
-  if (provider.kind === 'file' || state?.status === 'file') {
-    return <span className="text-muted-foreground">设备上的本地文件，Mio 看不到里面的节点</span>
-  }
+function StatusText({ state }: { state: SourceState | undefined }) {
   if (!state) return <span className="text-muted-foreground">等待检查…</span>
   if (state.status === 'pending')
     return <span className="text-muted-foreground">正在下载订阅…</span>
@@ -208,22 +199,12 @@ function ProviderCard({
   // The card says this itself, no need to repeat the checker.
   const shown = problems.filter((d) => !d.message.includes('没有被任何策略组使用'))
   const source =
-    provider.kind === 'http'
-      ? maskURL(provider.url)
-      : provider.kind === 'file'
-        ? provider.path
-        : `内联 ${provider.payload} 个节点`
+    provider.kind === 'http' ? maskURL(provider.url) : `内联 ${provider.payload} 个节点`
   return (
     <Card data-provider={provider.name} className="grid content-start gap-3 p-4">
       <div className="flex items-start gap-2.5">
         <div className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground [&_svg]:size-3.5">
-          {provider.kind === 'http' ? (
-            <GlobeIcon />
-          ) : provider.kind === 'file' ? (
-            <FileIcon />
-          ) : (
-            <ListIcon />
-          )}
+          {provider.kind === 'http' ? <GlobeIcon /> : <ListIcon />}
         </div>
         <button type="button" onClick={onEdit} className="grid min-w-0 flex-1 gap-0.5 text-left">
           <span className="flex items-center gap-2">
@@ -287,7 +268,7 @@ function ProviderCard({
       </div>
 
       <div className="text-sm">
-        <StatusText provider={provider} state={state} />
+        <StatusText state={state} />
       </div>
       <UsageBlock state={state} />
 
@@ -396,7 +377,7 @@ export function Providers({
       <SectionHeader
         title="订阅"
         count={providers.length}
-        description="机场给的订阅链接。设备按设定的间隔自己更新，节点会跟着变。"
+        description="机场给的订阅链接。Mio 定时下载，把节点编译进设备拿到的配置。"
         actions={
           <>
             {http.length > 1 && (
@@ -456,9 +437,7 @@ interface Form {
   name: string
   kind: Kind
   url: string
-  path: string
   interval: string
-  proxy: string
   groups: string[]
   filter: string
   excludeFilter: string
@@ -492,9 +471,7 @@ function readForm(doc: Doc, name: string | null, groups: GroupInfo[], url: strin
       name: base ? uniqueName(base, taken) : '',
       kind: 'http',
       url,
-      path: '',
       interval: '86400',
-      proxy: '',
       groups: defaultProviderGroups(groups),
       filter: '',
       excludeFilter: '',
@@ -521,9 +498,8 @@ function readForm(doc: Doc, name: string | null, groups: GroupInfo[], url: strin
     name: p.name,
     kind: p.kind,
     url: p.url,
-    path: p.path,
-    interval: numText(n.get('interval')),
-    proxy: str(n.get('proxy')),
+    // 0 and no interval both mean Mio's default.
+    interval: num(n.get('interval')) ? numText(n.get('interval')) : '',
     groups: groups.filter((g) => g.use.includes(p.name)).map((g) => g.name),
     filter: str(n.get('filter')),
     excludeFilter: str(n.get('exclude-filter')),
@@ -551,7 +527,6 @@ function validate(f: Form, providers: string[], groups: string[]): Errors {
   else if (groups.includes(name)) e.name = `和策略组「${name}」同名，Mihomo 会报错`
   if (f.kind === 'http' && !/^https?:\/\/[^\s/]+\S*$/.test(f.url.trim()))
     e.url = '请填写 http(s) 开头的订阅链接'
-  if (f.kind === 'file' && !f.path.trim()) e.path = '请填写设备上的文件路径'
   const headers = parseHeaders(f.headers)
   if ('error' in headers) e.headers = headers.error
   for (const key of ['hcInterval', 'hcTimeout'] as const) {
@@ -684,15 +659,10 @@ export function ProviderSheet({
           setValue(d, node, 'url', form.url.trim())
           if (wasFile) node.delete('path')
           setValue(d, node, 'interval', form.interval === '' ? undefined : Number(form.interval))
-          setValue(d, node, 'proxy', form.proxy || undefined)
           // Rewriting an unchanged header map would drop its comments.
           if (form.headers !== initial.headers) {
             setValue(d, node, 'header', Object.keys(headers).length > 0 ? headers : undefined)
           }
-        } else if (form.kind === 'file') {
-          setValue(d, node, 'type', 'file')
-          setValue(d, node, 'path', form.path.trim())
-          for (const key of ['url', 'proxy', 'header']) node.delete(key)
         }
         setValue(d, node, 'filter', form.filter.trim() || undefined)
         setValue(d, node, 'exclude-filter', form.excludeFilter.trim() || undefined)
@@ -785,24 +755,11 @@ export function ProviderSheet({
               页编辑；这里可以改名称、所在策略组和筛选。
             </p>
           ) : (
-            <Field label="来源">
-              <Segmented
-                value={form.kind}
-                onChange={(v) => set('kind', v)}
-                options={[
-                  { value: 'http', label: '订阅链接' },
-                  { value: 'file', label: '设备上的文件' },
-                ]}
-              />
-            </Field>
-          )}
-
-          {form.kind === 'http' && (
             <Field
               label="订阅链接"
               htmlFor="provider-url"
               error={show('url')}
-              hint="链接里通常带着账号令牌，不要外传。Mio 会先下载一次，用来显示节点数和流量。"
+              hint="链接里通常带着账号令牌，不要外传。设备拿到的配置里只有节点，不含这个链接。"
             >
               <Input
                 id="provider-url"
@@ -811,21 +768,6 @@ export function ProviderSheet({
                 placeholder="https://…"
                 autoFocus={!name}
                 autoComplete="off"
-              />
-            </Field>
-          )}
-          {form.kind === 'file' && (
-            <Field
-              label="文件路径"
-              htmlFor="provider-path"
-              error={show('path')}
-              hint="相对 Mihomo 的工作目录。"
-            >
-              <Input
-                id="provider-path"
-                value={form.path}
-                onChange={(e) => set('path', e.target.value)}
-                placeholder="./proxies/my.yaml"
               />
             </Field>
           )}
@@ -848,27 +790,14 @@ export function ProviderSheet({
           </Field>
 
           {form.kind === 'http' && (
-            <div className="grid gap-5 sm:grid-cols-2">
-              <Field label="自动更新">
-                <Select
-                  value={form.interval}
-                  onChange={(v) => set('interval', v)}
-                  options={intervalOptions}
-                  placeholder="不自动更新"
-                />
-              </Field>
-              <Field label="通过哪个出口下载" hint="留空即直连，下载被墙时再改。">
-                <div className="flex items-center gap-1">
-                  <OutboundPicker
-                    value={form.proxy}
-                    onChange={(v) => set('proxy', v)}
-                    include={['groups', 'builtins']}
-                    placeholder="直连"
-                  />
-                  {form.proxy && <ClearButton onClick={() => set('proxy', '')} label="改为直连" />}
-                </div>
-              </Field>
-            </div>
+            <Field label="Mio 多久更新一次" hint="设备下次更新配置时拿到新的节点。">
+              <Select
+                value={form.interval}
+                onChange={(v) => set('interval', v)}
+                options={intervalOptions}
+                placeholder="每小时"
+              />
+            </Field>
           )}
 
           <Field label="加入策略组" hint="勾选的策略组会通过 use 引用这个订阅里的全部节点。">

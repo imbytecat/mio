@@ -131,7 +131,7 @@ func TestProfilesOrderAndDelete(t *testing.T) {
 	if len(list) != 2 || list[0].ID != b.ID {
 		t.Errorf("order: %+v", list)
 	}
-	l, _ := s.CreateLink(a.ID, "手机", ModeMirror)
+	l, _ := s.CreateLink(a.ID, "手机")
 	if err := s.DeleteProfile(a.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -146,19 +146,19 @@ func TestProfilesOrderAndDelete(t *testing.T) {
 func TestLinks(t *testing.T) {
 	s := open(t)
 	p, _ := s.CreateProfile("p", "")
-	if _, err := s.CreateLink("missing", "x", ModeMirror); !errors.Is(err, ErrNotFound) {
+	if _, err := s.CreateLink("missing", "x"); !errors.Is(err, ErrNotFound) {
 		t.Errorf("link for missing profile: %v", err)
 	}
-	l, err := s.CreateLink(p.ID, "手机", ModeMirror)
+	l, err := s.CreateLink(p.ID, "手机")
 	if err != nil || len(l.Token) < 20 {
 		t.Fatalf("create: %+v %v", l, err)
 	}
 	s.TouchLink(l.ID, "clash-verge/v2")
-	if err := s.UpdateLink(l.ID, "电脑", ModeInline); err != nil {
+	if err := s.UpdateLink(l.ID, "电脑"); err != nil {
 		t.Fatal(err)
 	}
 	got, _ := s.LinkByToken(l.Token)
-	if got.Label != "电脑" || got.Mode != ModeInline || got.Uses != 1 || got.LastAgent != "clash-verge/v2" {
+	if got.Label != "电脑" || got.Uses != 1 || got.LastAgent != "clash-verge/v2" {
 		t.Errorf("after update: %+v", got)
 	}
 	if err := s.RotateLink(l.ID); err != nil {
@@ -198,5 +198,39 @@ func TestSnapshots(t *testing.T) {
 	s.PutSnapshot(&Snapshot{Key: "k", URL: "https://x", Fetched: 40, Attempted: 40, Body: []byte("new")})
 	if sn, _ := s.SnapshotInfo("k"); sn.Error != "" {
 		t.Error("success did not clear the error")
+	}
+}
+
+func TestMigrateDropsLinkModes(t *testing.T) {
+	dir := t.TempDir()
+	s, err := Open(dir, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, _ := s.CreateProfile("p", "")
+	// The links table of Mio 3.0: every link had a mode, with no default.
+	for _, q := range []string{
+		`DROP TABLE links`,
+		`CREATE TABLE links(id TEXT PRIMARY KEY, profile TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+		  token TEXT UNIQUE NOT NULL, label TEXT NOT NULL, mode TEXT NOT NULL, created INTEGER NOT NULL,
+		  last_used INTEGER NOT NULL DEFAULT 0, last_agent TEXT NOT NULL DEFAULT '', uses INTEGER NOT NULL DEFAULT 0)`,
+		`INSERT INTO links(id, profile, token, label, mode, created) VALUES('old', '` + p.ID + `', 'tok', '手机', 'inline', 1)`,
+	} {
+		if _, err := s.DB().Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.Close()
+
+	s, err = Open(dir, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if l, err := s.LinkByToken("tok"); err != nil || l.Label != "手机" {
+		t.Fatalf("old link: %+v %v", l, err)
+	}
+	if _, err := s.CreateLink(p.ID, "电脑"); err != nil {
+		t.Fatalf("new link after migrating: %v", err)
 	}
 }

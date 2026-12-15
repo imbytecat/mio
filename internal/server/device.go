@@ -1,10 +1,19 @@
 package server
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
 	"time"
 
 	"github.com/imbytecat/mio/internal/mihomo"
@@ -12,17 +21,96 @@ import (
 	"github.com/imbytecat/mio/internal/upstream"
 )
 
-// Providers without an interval are refreshed at most this often.
+// How long a download stays current when the config does not say.
 const (
 	defaultProxyAge = time.Hour
 	defaultRuleAge  = 24 * time.Hour
+	geoAge          = 24 * time.Hour
 )
+
+// How often the background loop looks for outdated downloads.
+const refreshEvery = 10 * time.Minute
 
 func maxAge(interval int, fallback time.Duration) time.Duration {
 	if interval > 0 {
 		return time.Duration(interval) * time.Second
 	}
 	return fallback
+}
+
+// source is one download a config is compiled from.
+type source struct {
+	req upstream.Request
+	age time.Duration
+}
+
+// sources lists the http providers of a config.
+func sources(c *mihomo.Config) []source {
+	var out []source
+	for _, p := range c.ProxyProviders {
+		if p.Type == "http" {
+			out = append(out, source{proxyRequest(p), maxAge(p.Interval, defaultProxyAge)})
+		}
+	}
+	for _, p := range c.RuleProviders {
+		if p.Type == "http" {
+			out = append(out, source{ruleRequest(p), maxAge(p.Interval, defaultRuleAge)})
+		}
+	}
+	return out
+}
+
+func geoRequest(url string) upstream.Request {
+	return upstream.Request{Kind: upstream.KindGeo, URL: url}
+}
+
+// ensure downloads the sources Mio has no copy of yet, all at once.
+func (s *Server) ensure(ctx context.Context, srcs []source) {
+	var wg sync.WaitGroup
+	for _, src := range srcs {
+		wg.Go(func() { s.fetcher.Ensure(ctx, src.req) })
+	}
+	wg.Wait()
+}
+
+// cached compiles from Mio's copies as they are.
+func (s *Server) cached(geoBase string) mihomo.Sources {
+	return mihomo.Sources{
+		ProxyBody: func(p mihomo.ProxyProvider) ([]byte, error) { return s.copyOf(proxyRequest(p)) },
+		RuleBody:  func(p mihomo.RuleProvider) ([]byte, error) { return s.copyOf(ruleRequest(p)) },
+		GeoBase:   geoBase,
+	}
+}
+
+func (s *Server) copyOf(req upstream.Request) ([]byte, error) {
+	if sn := s.fetcher.Load(req); sn != nil {
+		return sn.Body, nil
+	}
+	if sn := s.fetcher.State(req); sn != nil && sn.Error != "" {
+		return nil, errors.New("下载失败：" + sn.Error)
+	}
+	return nil, errors.New("还没有下载成功")
+}
+
+// compile checks that a config compiles from what Mio has, downloading
+// whatever it has no copy of yet.
+func (s *Server) compile(ctx context.Context, c *mihomo.Config, geoBase string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	s.ensure(ctx, sources(c))
+	return c.Compile(s.cached(geoBase), "")
+}
+
+// compiledFile is what a link serves, kept until it would come out different.
+type compiledFile struct {
+	key  string
+	body []byte
+	gz   []byte
+}
+
+type compiledFiles struct {
+	mu    sync.Mutex
+	links map[string]*compiledFile
 }
 
 func plainError(w http.ResponseWriter, status int, msg string) {
@@ -56,6 +144,8 @@ func (s *Server) published(w http.ResponseWriter, r *http.Request) (*store.Link,
 	return link, p, c, true
 }
 
+// deviceConfig serves the compiled config. Mio keeps its copies current in
+// the background, so this only waits for a download Mio has never had.
 func (s *Server) deviceConfig(w http.ResponseWriter, r *http.Request) {
 	link, p, c, ok := s.published(w, r)
 	if !ok {
@@ -63,102 +153,175 @@ func (s *Server) deviceConfig(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
-	opt := mihomo.RenderOptions{
-		Mode:   link.Mode,
-		Base:   origin(r) + "/sub/" + url.PathEscape(link.Token),
-		Header: fmt.Sprintf(" %s · 第 %d 版 · 由 Mio 生成于 %s", p.Name, p.Published.Number, time.Now().Format("2006-01-02 15:04")),
-	}
-	if link.Mode == store.ModeInline {
-		opt.ProxyBody = func(pp mihomo.ProxyProvider) []byte {
-			return s.freshBody(ctx, proxyRequest(pp), maxAge(pp.Interval, defaultProxyAge))
+	srcs := sources(c)
+	s.ensure(ctx, srcs)
+
+	// The file changes with the version, the link address and any download.
+	base := origin(r) + "/sub/" + url.PathEscape(link.Token)
+	h := sha256.New()
+	fmt.Fprintf(h, "%d\n%s\n%s\n", p.Published.ID, p.Name, base)
+	info := ""
+	for _, src := range srcs {
+		if sn := s.fetcher.State(src.req); sn != nil {
+			fmt.Fprintf(h, "%s %d %d\n", sn.Key, sn.Fetched, sn.Size)
+			// Clients show the traffic and expiry of the first subscription.
+			if info == "" && src.req.Kind == upstream.KindProxy {
+				info = sn.Info
+			}
 		}
-		opt.RuleBody = func(rp mihomo.RuleProvider) []byte {
-			return s.freshBody(ctx, ruleRequest(rp), maxAge(rp.Interval, defaultRuleAge))
+	}
+	key := hex.EncodeToString(h.Sum(nil))
+	s.files.mu.Lock()
+	f := s.files.links[link.ID]
+	s.files.mu.Unlock()
+	if f == nil || f.key != key {
+		v, err, _ := s.flights.Do(key, func() (any, error) {
+			header := fmt.Sprintf(" %s · 第 %d 版 · 由 Mio 编译于 %s", p.Name, p.Published.Number, time.Now().Format("2006-01-02 15:04"))
+			out, err := c.Compile(s.cached(base+"/geo"), header)
+			if err != nil {
+				return nil, err
+			}
+			f := &compiledFile{key: key, body: out, gz: gzipped(out)}
+			s.files.mu.Lock()
+			s.files.links[link.ID] = f
+			s.files.mu.Unlock()
+			return f, nil
+		})
+		if err != nil {
+			plainError(w, http.StatusBadGateway, err.Error())
+			return
 		}
+		f = v.(*compiledFile)
 	}
-	out, err := c.Render(opt)
-	if err != nil {
-		plainError(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	h := w.Header()
-	h.Set("Content-Type", "text/yaml; charset=utf-8")
-	h.Set("Cache-Control", "no-store")
-	h.Set("Content-Disposition", "attachment; filename*=UTF-8''"+url.PathEscape(p.Name+".yaml"))
-	h.Set("Profile-Update-Interval", "12")
-	if info := s.usageInfo(c); info != "" {
-		h.Set("Subscription-Userinfo", info)
+
+	hd := w.Header()
+	hd.Set("Content-Type", "text/yaml; charset=utf-8")
+	hd.Set("Cache-Control", "no-store")
+	hd.Set("Content-Disposition", "attachment; filename*=UTF-8''"+url.PathEscape(p.Name+".yaml"))
+	hd.Set("Profile-Update-Interval", "12")
+	hd.Set("Vary", "Accept-Encoding")
+	if info != "" {
+		hd.Set("Subscription-Userinfo", info)
 	}
 	s.store.TouchLink(link.ID, r.UserAgent())
-	w.Write(out)
-}
-
-func (s *Server) freshBody(ctx context.Context, req upstream.Request, age time.Duration) []byte {
-	sn, err := s.fetcher.Fresh(ctx, req, age)
-	if err != nil || sn == nil || sn.Fetched == 0 {
-		return nil
+	body := f.body
+	if acceptsGzip(r) {
+		hd.Set("Content-Encoding", "gzip")
+		body = f.gz
 	}
-	return sn.Body
+	hd.Set("Content-Length", strconv.Itoa(len(body)))
+	w.Write(body)
 }
 
-// usageInfo passes on the traffic header of the first subscription that
-// has one, so clients can show remaining traffic and expiry.
-func (s *Server) usageInfo(c *mihomo.Config) string {
-	for _, p := range c.ProxyProviders {
-		if p.Type != "http" {
+func gzipped(b []byte) []byte {
+	var buf bytes.Buffer
+	zw, _ := gzip.NewWriterLevel(&buf, gzip.BestCompression)
+	zw.Write(b)
+	zw.Close()
+	return buf.Bytes()
+}
+
+func acceptsGzip(r *http.Request) bool {
+	for _, part := range strings.Split(r.Header.Get("Accept-Encoding"), ",") {
+		name, params, _ := strings.Cut(part, ";")
+		if !strings.EqualFold(strings.TrimSpace(name), "gzip") {
 			continue
 		}
-		if sn := s.fetcher.State(proxyRequest(p)); sn != nil && sn.Info != "" {
-			return sn.Info
+		q, ok := strings.CutPrefix(strings.TrimSpace(params), "q=")
+		if !ok {
+			return true
 		}
+		v, err := strconv.ParseFloat(q, 64)
+		return err == nil && v > 0
 	}
-	return ""
+	return false
 }
 
-func (s *Server) deviceProvider(kind string) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		_, _, c, ok := s.published(w, r)
-		if !ok {
-			return
-		}
-		name := r.PathValue("name")
-		var req upstream.Request
-		var age time.Duration
-		binary := false
-		switch kind {
-		case upstream.KindProxy:
-			p := c.ProxyProvider(name)
-			if p == nil || p.Type != "http" {
-				plainError(w, http.StatusNotFound, "没有这个代理集合")
-				return
-			}
-			req, age = proxyRequest(*p), maxAge(p.Interval, defaultProxyAge)
-		default:
-			p := c.RuleProvider(name)
-			if p == nil || p.Type != "http" {
-				plainError(w, http.StatusNotFound, "没有这个规则集合")
-				return
-			}
-			req, age = ruleRequest(*p), maxAge(p.Interval, defaultRuleAge)
-			binary = p.Format == "mrs"
-		}
-		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
-		defer cancel()
-		sn, err := s.fetcher.Fresh(ctx, req, age)
-		if err != nil || sn == nil || sn.Fetched == 0 {
-			plainError(w, http.StatusBadGateway, "上游暂时无法访问，且没有可用的缓存")
-			return
-		}
-		h := w.Header()
-		h.Set("Cache-Control", "no-store")
-		if kind == upstream.KindProxy && sn.Info != "" {
-			h.Set("Subscription-Userinfo", sn.Info)
-		}
-		if binary {
-			h.Set("Content-Type", "application/octet-stream")
-		} else {
-			h.Set("Content-Type", "text/plain; charset=utf-8")
-		}
-		w.Write(sn.Body)
+// deviceGeo serves Mio's copy of a Geo database the config points at.
+func (s *Server) deviceGeo(w http.ResponseWriter, r *http.Request) {
+	_, _, c, ok := s.published(w, r)
+	if !ok {
+		return
 	}
+	name := r.PathValue("name")
+	if !slices.Contains(mihomo.GeoNames, name) {
+		plainError(w, http.StatusNotFound, "没有这个 Geo 数据库")
+		return
+	}
+	req := geoRequest(c.GeoURL(name))
+	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Minute)
+	defer cancel()
+	s.fetcher.Ensure(ctx, req)
+	sn := s.fetcher.Load(req)
+	if sn == nil {
+		plainError(w, http.StatusBadGateway, "Geo 数据库暂时下载不到，Mio 也没有存档")
+		return
+	}
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	http.ServeContent(w, r, name, time.Unix(sn.Fetched, 0), bytes.NewReader(sn.Body))
+}
+
+// KeepFresh downloads again whatever published configs are compiled from
+// once it is older than its interval, so devices get current content without
+// waiting for an upstream. It returns when ctx ends.
+func (s *Server) KeepFresh(ctx context.Context) {
+	t := time.NewTicker(refreshEvery)
+	defer t.Stop()
+	for {
+		s.refreshPublished(ctx)
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}
+
+func (s *Server) refreshPublished(ctx context.Context) {
+	list, err := s.store.Profiles()
+	if err != nil {
+		return
+	}
+	due := map[string]upstream.Request{}
+	for _, info := range list {
+		if info.Published == nil {
+			continue
+		}
+		p, err := s.store.Profile(info.ID)
+		if err != nil {
+			continue
+		}
+		c, err := mihomo.Parse([]byte(p.PublishedBody))
+		if err != nil {
+			continue
+		}
+		for _, src := range sources(c) {
+			if s.outdated(src.req, src.age) {
+				due[src.req.Key()] = src.req
+			}
+		}
+		// Only the databases devices actually downloaded: Mio has a copy.
+		for _, name := range mihomo.GeoNames {
+			req := geoRequest(c.GeoURL(name))
+			if sn := s.fetcher.State(req); sn != nil && sn.Fetched > 0 && s.outdated(req, geoAge) {
+				due[req.Key()] = req
+			}
+		}
+	}
+	var wg sync.WaitGroup
+	for _, req := range due {
+		wg.Go(func() {
+			ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+			defer cancel()
+			s.fetcher.Fetch(ctx, req)
+		})
+	}
+	wg.Wait()
+}
+
+// outdated reports whether Mio's copy is older than age, or missing.
+func (s *Server) outdated(req upstream.Request, age time.Duration) bool {
+	sn := s.fetcher.State(req)
+	return sn == nil || time.Since(time.Unix(sn.Fetched, 0)) >= age
 }

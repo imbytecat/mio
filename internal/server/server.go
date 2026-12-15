@@ -11,6 +11,8 @@ import (
 	"path"
 	"strings"
 
+	"golang.org/x/sync/singleflight"
+
 	"github.com/imbytecat/mio/internal/auth"
 	"github.com/imbytecat/mio/internal/store"
 	"github.com/imbytecat/mio/internal/upstream"
@@ -22,10 +24,13 @@ type Server struct {
 	fetcher *upstream.Fetcher
 	web     fs.FS
 	cache   *parseCache
+	files   compiledFiles
+	flights singleflight.Group
 }
 
 func New(st *store.Store, a *auth.Auth, f *upstream.Fetcher, web fs.FS) *Server {
-	return &Server{store: st, auth: a, fetcher: f, web: web, cache: newParseCache(128)}
+	return &Server{store: st, auth: a, fetcher: f, web: web, cache: newParseCache(128),
+		files: compiledFiles{links: map[string]*compiledFile{}}}
 }
 
 const (
@@ -175,8 +180,7 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("/api/", s.auth.Middleware(api))
 	mux.HandleFunc("GET /sub/{token}", s.deviceConfig)
-	mux.HandleFunc("GET /sub/{token}/proxy/{name}", s.deviceProvider(upstream.KindProxy))
-	mux.HandleFunc("GET /sub/{token}/rule/{name}", s.deviceProvider(upstream.KindRule))
+	mux.HandleFunc("GET /sub/{token}/geo/{name}", s.deviceGeo)
 	mux.HandleFunc("GET /assets/", s.assets)
 	mux.HandleFunc("/", s.page)
 

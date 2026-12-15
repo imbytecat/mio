@@ -86,25 +86,19 @@ func (s *Server) profileRoutes(api *http.ServeMux) {
 	api.HandleFunc("GET /api/profiles/{id}/links", s.admin(func(_ http.ResponseWriter, r *http.Request) (any, error) {
 		return s.store.Links(r.PathValue("id"))
 	}))
-	api.HandleFunc("POST /api/profiles/{id}/links", s.admin(withBody(func(r *http.Request, b struct{ Label, Mode string }) (any, error) {
+	api.HandleFunc("POST /api/profiles/{id}/links", s.admin(withBody(func(r *http.Request, b struct{ Label string }) (any, error) {
 		label, err := cleanName(b.Label, "链接名称")
 		if err != nil {
 			return nil, err
 		}
-		if !store.ValidMode(b.Mode) {
-			return nil, badRequest("请选择链接模式")
-		}
-		return s.store.CreateLink(r.PathValue("id"), label, b.Mode)
+		return s.store.CreateLink(r.PathValue("id"), label)
 	})))
-	api.HandleFunc("PATCH /api/links/{id}", s.admin(withBody(func(r *http.Request, b struct{ Label, Mode string }) (any, error) {
+	api.HandleFunc("PATCH /api/links/{id}", s.admin(withBody(func(r *http.Request, b struct{ Label string }) (any, error) {
 		label, err := cleanName(b.Label, "链接名称")
 		if err != nil {
 			return nil, err
 		}
-		if !store.ValidMode(b.Mode) {
-			return nil, badRequest("请选择链接模式")
-		}
-		if err := s.store.UpdateLink(r.PathValue("id"), label, b.Mode); err != nil {
+		if err := s.store.UpdateLink(r.PathValue("id"), label); err != nil {
 			return nil, err
 		}
 		return s.store.Link(r.PathValue("id"))
@@ -218,6 +212,10 @@ func (s *Server) publish(r *http.Request, b publishRequest) (any, error) {
 	}
 	if diags := c.Check(); mihomo.Errors(diags) > 0 {
 		return nil, apiErrorWith{apiError{http.StatusUnprocessableEntity, publishError{diags}.Error()}, publishError{diags}}
+	}
+	// Devices would get an error instead of this version.
+	if _, err := s.compile(r.Context(), c, ""); err != nil {
+		return nil, apiError{http.StatusUnprocessableEntity, "无法编译：" + err.Error()}
 	}
 	note := strings.TrimSpace(b.Note)
 	if utf8.RuneCountInString(note) > 200 {

@@ -236,8 +236,6 @@ function providerNote(state: SourceState | undefined): { text: string; tone?: st
       return { text: `${state.count} 个节点 · 更新失败`, tone: 'text-warning' }
     case 'pending':
       return { text: '下载中…' }
-    case 'file':
-      return { text: '设备上的文件' }
     case 'error':
       return { text: '无法读取', tone: 'text-destructive' }
   }

@@ -3,6 +3,7 @@ package mihomo
 import (
 	"bytes"
 	"encoding/base64"
+	"errors"
 	"net/netip"
 	"slices"
 	"strings"
@@ -516,8 +517,10 @@ func TestReadPasted(t *testing.T) {
 	}
 }
 
-const renderSource = `# 我的配置
+const compileSource = `# 我的配置
 mixed-port: 7890
+geox-url:
+  geosite: https://geo.test/geosite.dat # 自己的镜像
 proxy-providers:
   # 机场
   airport:
@@ -527,11 +530,8 @@ proxy-providers:
       Authorization: [Bearer secret]
     interval: 3600
     filter: "HK"
-  local:
-    type: file
-    path: ./local.yaml
 proxy-groups:
-  - {name: Proxy, type: select, use: [airport, local]}
+  - {name: Proxy, type: select, use: [airport]}
 rule-providers:
   ads:
     type: http
@@ -542,20 +542,16 @@ rule-providers:
 rules:
   # 广告
   - RULE-SET,ads,REJECT
+  - GEOSITE,cn,DIRECT
   - MATCH,Proxy # 兜底
 `
 
-func renderWith(t *testing.T, opt RenderOptions) (string, map[string]any) {
-	t.Helper()
-	out, err := mustParse(t, renderSource).Render(opt)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var doc map[string]any
-	if err := yaml.Unmarshal(out, &doc); err != nil {
-		t.Fatalf("rendered YAML does not parse: %v\n%s", err, out)
-	}
-	return string(out), doc
+var testSources = Sources{
+	ProxyBody: func(ProxyProvider) ([]byte, error) {
+		return []byte("proxies:\n  - {name: HK 1, type: ss, server: 1.1.1.1, port: 1, cipher: aes-128-gcm, password: x}\n"), nil
+	},
+	RuleBody: func(RuleProvider) ([]byte, error) { return []byte("+.ads.test\nads.example\n"), nil },
+	GeoBase:  "https://mio.test/sub/TOKEN/geo",
 }
 
 func section(doc map[string]any, kind, name string) map[string]any {
@@ -563,56 +559,68 @@ func section(doc map[string]any, kind, name string) map[string]any {
 	return m
 }
 
-func TestRenderModes(t *testing.T) {
-	base := "https://mio.test/sub/TOKEN"
-	out, doc := renderWith(t, RenderOptions{Mode: "mirror", Base: base, Header: " 测试 · 第 1 版"})
-	if !strings.HasPrefix(out, "#  测试 · 第 1 版\n") || !strings.Contains(out, "# 我的配置") || !strings.Contains(out, "# 兜底") {
-		t.Errorf("comments lost:\n%s", out)
+func TestCompile(t *testing.T) {
+	c := mustParse(t, compileSource)
+	if got := c.GeoURL("geosite"); got != "https://geo.test/geosite.dat" {
+		t.Errorf("configured geosite = %s", got)
+	}
+	if got := c.GeoURL("mmdb"); got != DefaultGeoURL("mmdb") || got == "" {
+		t.Errorf("default mmdb = %s", got)
+	}
+	out, err := c.Compile(testSources, " 测试 · 第 1 版")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc map[string]any
+	if err := yaml.Unmarshal(out, &doc); err != nil {
+		t.Fatalf("compiled YAML does not parse: %v\n%s", err, out)
+	}
+	text := string(out)
+	if !strings.HasPrefix(text, "#  测试 · 第 1 版\n") || !strings.Contains(text, "# 我的配置") || !strings.Contains(text, "# 兜底") {
+		t.Errorf("comments lost:\n%s", text)
+	}
+	if strings.Contains(text, "secret") || strings.Contains(text, "rules.test") {
+		t.Errorf("upstream addresses left in the compiled config:\n%s", text)
 	}
 	airport := section(doc, "proxy-providers", "airport")
-	if airport["url"] != base+"/proxy/airport" || airport["header"] != nil || airport["filter"] != "HK" {
-		t.Errorf("mirror proxy provider: %v", airport)
-	}
-	if strings.Contains(out, "secret") {
-		t.Error("upstream credentials leaked into the mirrored config")
-	}
-	if local := section(doc, "proxy-providers", "local"); local["type"] != "file" {
-		t.Errorf("file provider changed: %v", local)
-	}
-	if ads := section(doc, "rule-providers", "ads"); ads["url"] != base+"/rule/ads" || ads["format"] != "text" {
-		t.Errorf("mirror rule provider: %v", ads)
-	}
-
-	_, doc = renderWith(t, RenderOptions{
-		Mode: "inline", Base: base,
-		ProxyBody: func(p ProxyProvider) []byte {
-			return []byte("proxies:\n  - {name: HK 1, type: ss, server: 1.1.1.1, port: 1, cipher: aes-128-gcm, password: x}\n")
-		},
-		RuleBody: func(p RuleProvider) []byte { return nil },
-	})
-	airport = section(doc, "proxy-providers", "airport")
 	payload, _ := airport["payload"].([]any)
-	if airport["type"] != "inline" || len(payload) != 1 || airport["url"] != nil || airport["interval"] != nil || airport["filter"] != "HK" {
-		t.Errorf("inline proxy provider: %v", airport)
+	if airport["type"] != "inline" || len(payload) != 1 || airport["interval"] != nil || airport["header"] != nil || airport["filter"] != "HK" {
+		t.Errorf("proxy provider: %v", airport)
 	}
-	// Without a cached copy the provider falls back to the mirror.
-	if ads := section(doc, "rule-providers", "ads"); ads["type"] != "http" || ads["url"] != base+"/rule/ads" {
-		t.Errorf("inline fallback: %v", ads)
-	}
-
-	_, doc = renderWith(t, RenderOptions{Mode: "inline", Base: base, RuleBody: func(p RuleProvider) []byte {
-		return []byte("+.ads.test\nads.example\n")
-	}})
 	ads := section(doc, "rule-providers", "ads")
 	if ads["type"] != "inline" || ads["behavior"] != "domain" || ads["format"] != nil || len(ads["payload"].([]any)) != 2 {
-		t.Errorf("inline rule provider: %v", ads)
+		t.Errorf("rule provider: %v", ads)
 	}
+	// Geo databases stay native and come from Mio.
+	if !strings.Contains(text, "- GEOSITE,cn,DIRECT") {
+		t.Errorf("GEOSITE rule changed:\n%s", text)
+	}
+	geo, _ := doc["geox-url"].(map[string]any)
+	for _, name := range GeoNames {
+		if geo[name] != "https://mio.test/sub/TOKEN/geo/"+name {
+			t.Errorf("geox-url %s = %v", name, geo[name])
+		}
+	}
+}
 
-	out, doc = renderWith(t, RenderOptions{Mode: "direct"})
-	if section(doc, "proxy-providers", "airport")["url"] != "https://airport.test/sub?token=secret" || !strings.Contains(out, "Bearer secret") {
-		t.Error("direct mode changed the config")
+func TestCompileErrors(t *testing.T) {
+	missing := testSources
+	missing.RuleBody = func(RuleProvider) ([]byte, error) { return nil, errors.New("还没有下载成功") }
+	if _, err := mustParse(t, compileSource).Compile(missing, ""); err == nil || err.Error() != "规则集合「ads」还没有下载成功" {
+		t.Errorf("missing rule list: %v", err)
 	}
-	if _, err := mustParse(t, renderSource).Render(RenderOptions{Mode: "mirror"}); err == nil {
-		t.Error("mirror without base accepted")
+	empty := testSources
+	empty.ProxyBody = func(ProxyProvider) ([]byte, error) { return []byte("proxies: []\n"), nil }
+	if _, err := mustParse(t, compileSource).Compile(empty, ""); err == nil || !strings.Contains(err.Error(), "没有节点") {
+		t.Errorf("empty subscription: %v", err)
+	}
+	file := "proxy-providers:\n  local: {type: file, path: ./local.yaml}\n"
+	if _, err := mustParse(t, file).Compile(testSources, ""); err == nil {
+		t.Error("a file on the device compiled")
+	}
+	// A config without geox-url gets one.
+	out, err := mustParse(t, "mode: rule\nrules:\n  - GEOIP,CN,DIRECT\n").Compile(testSources, "")
+	if err != nil || !strings.Contains(string(out), "geox-url:\n  geoip: https://mio.test/sub/TOKEN/geo/geoip\n") {
+		t.Errorf("geox-url not added: %v\n%s", err, out)
 	}
 }

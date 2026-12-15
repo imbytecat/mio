@@ -605,33 +605,38 @@ function Sniffer() {
 
 // GEO data -------------------------------------------------------------------------
 
+// Where Mio gets each database when geox-url does not say (internal/mihomo/compile.go).
 const GEOX = [
   {
     key: 'geoip',
     label: 'GeoIP dat 下载地址',
-    def: 'https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geoip.dat',
+    def: 'https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/geoip.dat',
   },
   {
     key: 'geosite',
     label: 'GeoSite 下载地址',
-    def: 'https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geosite.dat',
+    def: 'https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/geosite.dat',
   },
   {
     key: 'mmdb',
     label: 'GeoIP mmdb 下载地址',
-    def: 'https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geoip.metadb',
+    def: 'https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/geoip.metadb',
   },
   {
     key: 'asn',
     label: 'ASN 下载地址',
-    def: 'https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/GeoLite2-ASN.mmdb',
+    def: 'https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/GeoLite2-ASN.mmdb',
   },
 ]
 
 function Geo() {
   const autoUpdate = asBool(useSetting(['geo-auto-update']).value) ?? false
   return (
-    <Section id="general.geo" title="GEO 数据" description="GEOIP、GEOSITE 等规则使用的数据库">
+    <Section
+      id="general.geo"
+      title="GEO 数据"
+      description="GEOIP、GEOSITE 等规则使用的数据库。设备从 Mio 下载，Mio 从下面的地址获取并缓存。"
+    >
       <SwitchRow
         path={['geodata-mode']}
         label="GeoIP 使用 dat 格式"
@@ -666,7 +671,7 @@ function Geo() {
         path={['geo-auto-update']}
         label="自动更新"
         def={false}
-        hint="定期下载最新的数据库"
+        hint="设备定期从 Mio 下载最新的数据库"
       />
       {autoUpdate && (
         <TextRow

@@ -51,7 +51,6 @@ CREATE TABLE IF NOT EXISTS links(
   profile TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
   token TEXT UNIQUE NOT NULL,
   label TEXT NOT NULL,
-  mode TEXT NOT NULL,
   created INTEGER NOT NULL,
   last_used INTEGER NOT NULL DEFAULT 0,
   last_agent TEXT NOT NULL DEFAULT '',
@@ -127,10 +126,29 @@ func Open(dir string, create bool) (*Store, error) {
 		db.Close()
 		return nil, err
 	}
+	if err := migrate(db); err != nil {
+		db.Close()
+		return nil, err
+	}
 	if create {
 		os.Chmod(path, 0o600)
 	}
 	return &Store{db: db}, nil
+}
+
+// migrate updates a database made by an earlier Mio 3 release.
+func migrate(db *sql.DB) error {
+	// Links had a mode until every config was compiled.
+	var mode bool
+	if err := db.QueryRow(`SELECT count(*) FROM pragma_table_info('links') WHERE name = 'mode'`).Scan(&mode); err != nil {
+		return err
+	}
+	if mode {
+		if _, err := db.Exec(`ALTER TABLE links DROP COLUMN mode`); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *Store) DB() *sql.DB  { return s.db }
@@ -355,34 +373,22 @@ func (s *Store) Version(id int64) (*Version, error) {
 	return &v, nil
 }
 
-// Link modes decide how upstream providers appear in the served config.
-const (
-	ModeMirror = "mirror" // providers are fetched through Mio
-	ModeInline = "inline" // provider content is embedded as type: inline
-	ModeDirect = "direct" // the published config as written
-)
-
-func ValidMode(mode string) bool {
-	return mode == ModeMirror || mode == ModeInline || mode == ModeDirect
-}
-
 type Link struct {
 	ID        string `json:"id"`
 	Profile   string `json:"profile"`
 	Token     string `json:"token"`
 	Label     string `json:"label"`
-	Mode      string `json:"mode"`
 	Created   int64  `json:"created"`
 	LastUsed  int64  `json:"lastUsed"`
 	LastAgent string `json:"lastAgent"`
 	Uses      int64  `json:"uses"`
 }
 
-const linkColumns = `id, profile, token, label, mode, created, last_used, last_agent, uses`
+const linkColumns = `id, profile, token, label, created, last_used, last_agent, uses`
 
 func scanLink(row scanner) (*Link, error) {
 	var l Link
-	err := row.Scan(&l.ID, &l.Profile, &l.Token, &l.Label, &l.Mode, &l.Created, &l.LastUsed, &l.LastAgent, &l.Uses)
+	err := row.Scan(&l.ID, &l.Profile, &l.Token, &l.Label, &l.Created, &l.LastUsed, &l.LastAgent, &l.Uses)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -417,10 +423,10 @@ func (s *Store) LinkByToken(token string) (*Link, error) {
 	return scanLink(s.db.QueryRow(`SELECT `+linkColumns+` FROM links WHERE token = ?`, token))
 }
 
-func (s *Store) CreateLink(profile, label, mode string) (*Link, error) {
+func (s *Store) CreateLink(profile, label string) (*Link, error) {
 	id := newID()
-	_, err := s.db.Exec(`INSERT INTO links(id, profile, token, label, mode, created) VALUES(?, ?, ?, ?, ?, ?)`,
-		id, profile, rand.Text(), label, mode, now())
+	_, err := s.db.Exec(`INSERT INTO links(id, profile, token, label, created) VALUES(?, ?, ?, ?, ?)`,
+		id, profile, rand.Text(), label, now())
 	if err != nil {
 		if _, perr := s.Profile(profile); perr != nil {
 			return nil, perr
@@ -430,8 +436,8 @@ func (s *Store) CreateLink(profile, label, mode string) (*Link, error) {
 	return s.Link(id)
 }
 
-func (s *Store) UpdateLink(id, label, mode string) error {
-	return s.exec1(`UPDATE links SET label = ?, mode = ? WHERE id = ?`, label, mode, id)
+func (s *Store) UpdateLink(id, label string) error {
+	return s.exec1(`UPDATE links SET label = ? WHERE id = ?`, label, id)
 }
 
 // RotateLink invalidates the old URL immediately.

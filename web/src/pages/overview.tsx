@@ -328,8 +328,6 @@ function statusText(state: SourceState | undefined): string {
       return state.error || '下载失败'
     case 'local':
       return '节点写在配置里'
-    case 'file':
-      return '设备上的本地文件，Mio 读不到'
   }
 }
 

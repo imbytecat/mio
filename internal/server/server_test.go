@@ -27,11 +27,14 @@ const upstreamProxies = `proxies:
 
 type fixture struct {
 	t        *testing.T
+	server   *Server
+	store    *store.Store
 	srv      *httptest.Server
 	client   *http.Client
 	code     string
 	upstream *httptest.Server
 	hits     atomic.Int32
+	moreAds  atomic.Bool
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -48,6 +51,11 @@ func newFixture(t *testing.T) *fixture {
 			io.WriteString(w, upstreamProxies)
 		case "/ads.txt":
 			io.WriteString(w, "+.ads.example\ntracker.example\n")
+			if f.moreAds.Load() {
+				io.WriteString(w, "+.new-ads.example\n")
+			}
+		case "/geosite.dat":
+			io.WriteString(w, "GEOSITE")
 		default:
 			http.NotFound(w, r)
 		}
@@ -68,7 +76,9 @@ func newFixture(t *testing.T) *fixture {
 	t.Cleanup(cancel)
 	fetcher := upstream.New(ctx, st, &http.Client{Timeout: 5 * time.Second})
 	web := fstest.MapFS{"index.html": {Data: []byte("<!doctype html><title>Mio</title>")}}
-	f.srv = httptest.NewServer(New(st, a, fetcher, web).Handler())
+	f.store = st
+	f.server = New(st, a, fetcher, web)
+	f.srv = httptest.NewServer(f.server.Handler())
 	t.Cleanup(f.srv.Close)
 	jar, _ := cookiejar.New(nil)
 	f.client = &http.Client{Jar: jar}
@@ -122,6 +132,8 @@ func (f *fixture) login() {
 
 func (f *fixture) profileYAML() string {
 	return fmt.Sprintf(`mixed-port: 7890
+geox-url:
+  geosite: "%[1]s/geosite.dat"
 proxy-providers:
   airport:
     type: http
@@ -291,38 +303,69 @@ func TestProfileLifecycle(t *testing.T) {
 	}
 
 	var link store.Link
-	if code := f.call("POST", "/api/profiles/"+p.ID+"/links", map[string]string{"label": "手机", "mode": "mirror"}, &link); code != 200 {
+	if code := f.call("POST", "/api/profiles/"+p.ID+"/links", map[string]string{"label": "手机"}, &link); code != 200 {
 		t.Fatalf("link: %d", code)
 	}
 
-	// Mirror: providers point back at Mio, upstream credentials stay here.
+	// Devices get the config compiled: subscriptions and rule lists built
+	// in, upstream addresses and credentials kept here.
 	resp, body := f.get("/sub/" + link.Token)
-	if resp.StatusCode != 200 || !strings.Contains(body, f.srv.URL+"/sub/"+link.Token+"/proxy/airport") || strings.Contains(body, "secret") {
-		t.Fatalf("mirror config: %d\n%s", resp.StatusCode, body)
+	if resp.StatusCode != 200 || !strings.Contains(body, "type: inline") || !strings.Contains(body, "HK 01") ||
+		!strings.Contains(body, "+.ads.example") || strings.Contains(body, "secret") || strings.Contains(body, f.upstream.URL) {
+		t.Fatalf("compiled config: %d\n%s", resp.StatusCode, body)
+	}
+	if !resp.Uncompressed {
+		t.Error("the config was not sent compressed")
 	}
 	if !strings.Contains(resp.Header.Get("Subscription-Userinfo"), "total=1073741824") {
 		t.Errorf("usage header: %q", resp.Header.Get("Subscription-Userinfo"))
 	}
-	resp, body = f.get("/sub/" + link.Token + "/proxy/airport")
-	if resp.StatusCode != 200 || body != upstreamProxies {
-		t.Errorf("mirrored provider: %d %q", resp.StatusCode, body)
+	// Geo databases come from Mio's copy.
+	geo := f.srv.URL + "/sub/" + link.Token + "/geo/"
+	if !strings.Contains(body, "geosite: "+geo+"geosite\n") {
+		t.Errorf("geox-url:\n%s", body)
 	}
-	if resp, _ := f.get("/sub/" + link.Token + "/rule/ads"); resp.StatusCode != 200 {
-		t.Errorf("mirrored rule set: %d", resp.StatusCode)
+	if resp, body := f.get("/sub/" + link.Token + "/geo/geosite"); resp.StatusCode != 200 || body != "GEOSITE" {
+		t.Errorf("geosite: %d %q", resp.StatusCode, body)
 	}
-	if resp, _ := f.get("/sub/" + link.Token + "/proxy/nope"); resp.StatusCode != 404 {
-		t.Errorf("unknown provider: %d", resp.StatusCode)
+	if resp, _ := f.get("/sub/" + link.Token + "/geo/nope"); resp.StatusCode != 404 {
+		t.Errorf("unknown database: %d", resp.StatusCode)
 	}
 
-	// Inline: the cached content is embedded.
-	f.call("PATCH", "/api/links/"+link.ID, map[string]string{"label": "手机", "mode": "inline"}, nil)
-	_, body = f.get("/sub/" + link.Token)
-	if !strings.Contains(body, "type: inline") || !strings.Contains(body, "HK 01") || !strings.Contains(body, "+.ads.example") {
-		t.Errorf("inline config:\n%s", body)
+	// The compiled file is reused until a download it was built from changes.
+	compiled := f.server.files.links[link.ID]
+	f.get("/sub/" + link.Token)
+	if f.server.files.links[link.ID] != compiled {
+		t.Error("compiled again without a change")
 	}
+	// Mio downloads outdated sources of published configs in the background.
+	if _, err := f.store.DB().Exec(`UPDATE upstream SET fetched = fetched - 7 * 86400, attempted = attempted - 7 * 86400`); err != nil {
+		t.Fatal(err)
+	}
+	hits := f.hits.Load()
+	f.moreAds.Store(true)
+	f.server.refreshPublished(t.Context())
+	// The subscription, the rule list and the Geo database devices fetched.
+	if n := f.hits.Load() - hits; n != 3 {
+		t.Errorf("%d downloads in the background, want 3", n)
+	}
+	if _, body := f.get("/sub/" + link.Token); f.server.files.links[link.ID] == compiled || !strings.Contains(body, "+.new-ads.example") {
+		t.Errorf("not compiled again after a download changed:\n%s", body)
+	}
+
+	// A config that cannot be compiled is not published.
+	missing := strings.Replace(text, "/ads.txt", "/missing.txt", 1)
+	var draft struct{ Rev int64 }
+	f.call("PUT", "/api/profiles/"+p.ID+"/draft", map[string]any{"text": missing, "rev": 4}, &draft)
+	var refusedCompile struct{ Error string }
+	if code := f.call("POST", "/api/profiles/"+p.ID+"/publish", map[string]any{"rev": draft.Rev}, &refusedCompile); code != http.StatusUnprocessableEntity ||
+		!strings.Contains(refusedCompile.Error, "规则集合「ads」下载失败：上游返回 HTTP 404") {
+		t.Errorf("publish without a rule list: %d %+v", code, refusedCompile)
+	}
+	f.call("PUT", "/api/profiles/"+p.ID+"/draft", map[string]any{"text": text, "rev": draft.Rev}, &draft)
 
 	// Drafts never reach devices until published.
-	f.call("PUT", "/api/profiles/"+p.ID+"/draft", map[string]any{"text": text + "# 草稿\n", "rev": 4}, nil)
+	f.call("PUT", "/api/profiles/"+p.ID+"/draft", map[string]any{"text": text + "# 草稿\n", "rev": draft.Rev}, nil)
 	if _, body = f.get("/sub/" + link.Token); strings.Contains(body, "# 草稿") {
 		t.Error("draft leaked to devices")
 	}
@@ -339,7 +382,7 @@ func TestProfileLifecycle(t *testing.T) {
 	var unpublished struct{ ID string }
 	f.call("POST", "/api/profiles", map[string]string{"name": "空", "template": "blank"}, &unpublished)
 	var link2 store.Link
-	f.call("POST", "/api/profiles/"+unpublished.ID+"/links", map[string]string{"label": "x", "mode": "direct"}, &link2)
+	f.call("POST", "/api/profiles/"+unpublished.ID+"/links", map[string]string{"label": "x"}, &link2)
 	if resp, _ := f.get("/sub/" + link2.Token); resp.StatusCode != http.StatusServiceUnavailable {
 		t.Errorf("unpublished profile: %d", resp.StatusCode)
 	}
@@ -367,10 +410,14 @@ func TestTools(t *testing.T) {
 	if len(converted.Proxies) != 1 || converted.Proxies[0].Name != "Tokyo" || !strings.HasPrefix(converted.Proxies[0].YAML, "{name: Tokyo, type: trojan") {
 		t.Errorf("convert: %+v", converted)
 	}
-	var rendered struct{ YAML string }
-	f.call("POST", "/api/render", map[string]string{"text": "proxy-providers:\n  a: {type: http, url: \"https://x.example/s\"}\n", "mode": "mirror"}, &rendered)
-	if !strings.Contains(rendered.YAML, "/sub/<令牌>/proxy/a") {
-		t.Errorf("render preview: %s", rendered.YAML)
+	var compiled struct{ YAML, Error string }
+	f.call("POST", "/api/compile", map[string]string{"text": "rules:\n  - GEOSITE,cn,DIRECT\n"}, &compiled)
+	if !strings.Contains(compiled.YAML, "/sub/<令牌>/geo/geosite") {
+		t.Errorf("compile preview: %+v", compiled)
+	}
+	text = fmt.Sprintf("proxy-providers:\n  a: {type: http, url: \"%s/gone\"}\n", f.upstream.URL)
+	if code := f.call("POST", "/api/compile", map[string]string{"text": text}, &compiled); code != 400 || !strings.Contains(compiled.Error, "订阅「a」下载失败") {
+		t.Errorf("compile preview without a download: %d %+v", code, compiled)
 	}
 }
 
