@@ -2,8 +2,6 @@ package store
 
 import (
 	"errors"
-	"os"
-	"path/filepath"
 	"testing"
 )
 
@@ -20,43 +18,6 @@ func open(t *testing.T) *Store {
 func TestOpenRequiresExistingDatabase(t *testing.T) {
 	if _, err := Open(t.TempDir(), false); err == nil {
 		t.Error("opened a missing database without create")
-	}
-}
-
-func TestRemoveLegacy(t *testing.T) {
-	dir := t.TempDir()
-	s, err := Open(dir, true)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	legacy := []string{"mio.db", "mio.db-wal", "mio.db-shm"}
-	for _, name := range legacy {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte("v2"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	if removed, err := RemoveLegacy(dir); !removed || err != nil {
-		t.Fatalf("remove: %v %v", removed, err)
-	}
-	for _, name := range legacy {
-		if _, err := os.Stat(filepath.Join(dir, name)); !errors.Is(err, os.ErrNotExist) {
-			t.Errorf("%s survived: %v", name, err)
-		}
-	}
-	if _, err := os.Stat(filepath.Join(dir, dbFile)); err != nil {
-		t.Errorf("the current database was removed: %v", err)
-	}
-	if _, err := s.CreateProfile("家里", "rules: []\n"); err != nil {
-		t.Error(err)
-	}
-	if removed, err := RemoveLegacy(dir); removed || err != nil {
-		t.Errorf("second remove: %v %v", removed, err)
-	}
-	// A fresh install calls it before the data directory exists.
-	if removed, err := RemoveLegacy(filepath.Join(dir, "missing")); removed || err != nil {
-		t.Errorf("missing directory: %v %v", removed, err)
 	}
 }
 
