@@ -52,6 +52,12 @@ run = ["pnpm --dir web run test", "go test -tags release -count=1 ./..."]
 depends = ["build:web"]
 run = ["goreleaser check", "goreleaser release --snapshot --clean --parallelism 3"]
 
+[tasks.image]
+description = "Build the container image for this machine"
+depends = ["build:web"]
+env = { GOOS = "linux" }
+run = ["goreleaser build --snapshot --clean --single-target", "docker build -t mio ."]
+
 [tasks.release]
 description = "Release a pushed dev commit: mise run release 3.0.1"
 usage = 'arg "<version>"'

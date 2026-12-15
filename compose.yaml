@@ -1,6 +1,6 @@
 services:
   mio:
-    build: .
+    image: ghcr.io/imbytecat/mio:latest
     restart: unless-stopped
     stop_grace_period: 20s
     ports:
