@@ -2,6 +2,10 @@ version: 2
 project_name: mio
 dist: dist/release
 
+git:
+  # The rolling prerelease tag is not a version.
+  ignore_tags: [prerelease]
+
 builds:
   - main: ./cmd/mio
     binary: mio
@@ -24,6 +28,21 @@ archives:
 checksum:
   name_template: checksums.txt
   algorithm: sha256
+
+changelog:
+  abbrev: 7
+  filters:
+    exclude:
+      - '^(?:[0-9a-f]{7,40} )?(?:build|chore|ci|docs|refactor|style|test)(?:\([^)]*\))?!?:'
+  groups:
+    - title: Features
+      regexp: '^(?:[0-9a-f]{7,40} )?feat(?:\([^)]*\))?!?:'
+      order: 0
+    - title: Fixes
+      regexp: '^(?:[0-9a-f]{7,40} )?fix(?:\([^)]*\))?!?:'
+      order: 1
+    - title: Others
+      order: 999
 
 release:
   prerelease: auto

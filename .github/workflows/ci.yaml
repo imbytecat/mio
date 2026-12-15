@@ -1,6 +1,15 @@
 name: CI
 
-on: [push, pull_request, workflow_dispatch]
+on:
+  push:
+    branches: [dev, main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -25,14 +34,19 @@ jobs:
           mise run validate
           mise exec -- go version -m dist/mio | grep -F 'CGO_ENABLED=0'
 
-  release:
+  # Pushes to dev refresh the rolling prerelease. A v* tag publishes a release
+  # and fast-forwards main, the stable branch, to it.
+  publish:
     needs: validate
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    if: github.ref == 'refs/heads/dev' || startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
     steps:
-      - name: Checkout tag and history
+      - name: Checkout code and tags
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
@@ -41,12 +55,36 @@ jobs:
       - name: Set up mise
         uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
 
-      - name: Build embedded panel
+      - name: Build the panel
         run: |
           mise run deps
           mise run build:web
 
-      - name: Publish GitHub release
+      - name: Publish the release
+        if: github.ref_type == 'tag'
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: mise exec -- goreleaser release --clean --parallelism 3
+          GORELEASER_CURRENT_TAG: ${{ github.ref_name }}
+        run: |
+          mise exec -- goreleaser release --clean --parallelism 3
+          gh api -X PATCH "repos/$GH_REPO/git/refs/heads/main" -f sha="$GITHUB_SHA" > /dev/null
+
+      - name: Publish the prerelease
+        if: github.ref_type == 'branch'
+        run: |
+          mise exec -- goreleaser release --snapshot --clean --parallelism 3
+          tag=prerelease
+          gh api -X PATCH "repos/$GH_REPO/git/refs/tags/$tag" -f sha="$GITHUB_SHA" -F force=true > /dev/null \
+            || gh api "repos/$GH_REPO/git/refs" -f ref="refs/tags/$tag" -f sha="$GITHUB_SHA" > /dev/null
+          gh release view "$tag" > /dev/null 2>&1 \
+            || gh release create "$tag" --prerelease --title Prerelease --notes ''
+          cd dist/release
+          files=(*.tar.gz *.zip checksums.txt)
+          gh release upload "$tag" "${files[@]}" --clobber
+          gh release view "$tag" --json assets --jq '.assets[].name' \
+            | { grep -vxF "$(printf '%s\n' "${files[@]}")" || true; } \
+            | xargs -r -n1 gh release delete-asset "$tag" --yes
+          stable=$(gh release view --json tagName --jq .tagName 2> /dev/null || true)
+          changes=$(gh api "repos/$GH_REPO/releases/generate-notes" -f tag_name="$tag" \
+            ${stable:+-f previous_tag_name="$stable"} --jq .body)
+          gh release edit "$tag" --notes "$(printf 'Rolling build of dev at %s, replaced on every push.\n\n%s' "${GITHUB_SHA::7}" "$changes")"

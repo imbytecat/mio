@@ -51,3 +51,13 @@ run = ["pnpm --dir web run test", "go test -tags release -count=1 ./..."]
 [tasks.snapshot]
 depends = ["build:web"]
 run = ["goreleaser check", "goreleaser release --snapshot --clean --parallelism 3"]
+
+[tasks.release]
+description = "Release a pushed dev commit: mise run release 3.0.1"
+usage = 'arg "<version>"'
+run = [
+  "git fetch -q origin dev",
+  "git merge-base --is-ancestor HEAD origin/dev",
+  'git tag -a "v${usage_version}" -m "v${usage_version}"',
+  'git push origin "v${usage_version}"',
+]
