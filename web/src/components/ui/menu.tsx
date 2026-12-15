@@ -115,6 +115,16 @@ export function DropdownMenuItem({
   )
 }
 
+export const DropdownMenuRadioGroup = DM.RadioGroup
+
+/** An item of a radio group; it shows its choice itself, there is no check. */
+export function DropdownMenuRadioItem({
+  className,
+  ...props
+}: ComponentProps<typeof DM.RadioItem>) {
+  return <DM.RadioItem className={cn(menuItem, className)} {...props} />
+}
+
 export function DropdownMenuLabel({ className, ...props }: ComponentProps<typeof DM.Label>) {
   return (
     <DM.Label

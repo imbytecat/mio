@@ -51,6 +51,8 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
   Tooltip,
@@ -60,7 +62,7 @@ import { api } from '@/lib/api'
 import { useHotkeys } from '@/lib/intent'
 import { queryClient } from '@/lib/query'
 import { cycleTheme, useTheme } from '@/lib/theme'
-import type { Diagnostic } from '@/lib/types'
+import type { Diagnostic, ProfileInfo } from '@/lib/types'
 import { cn, modKey } from '@/lib/utils'
 import {
   flush,
@@ -150,6 +152,31 @@ function NavLink({
   )
 }
 
+/** A profile's initial, filled for the profile being edited. */
+function ProfileBadge({ name, active }: { name: string; active: boolean }) {
+  return (
+    <span
+      className={cn(
+        'flex size-6 shrink-0 items-center justify-center rounded-md text-[11px] font-semibold',
+        active ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground',
+      )}
+    >
+      {name.trim().slice(0, 1).toUpperCase() || '·'}
+    </span>
+  )
+}
+
+/** What devices get of a profile. */
+function PublishState({ profile }: { profile: ProfileInfo }) {
+  if (!profile.published) return <>未发布</>
+  return (
+    <>
+      第 {profile.published.number} 版
+      {profile.dirty && <span className="text-warning"> · 有未发布的修改</span>}
+    </>
+  )
+}
+
 function ProfileSwitcher() {
   const profiles = useQuery({ queryKey: ['profiles'], queryFn: api.profiles })
   const current = useEditor((s) => s.profileId)
@@ -165,33 +192,32 @@ function ProfileSwitcher() {
           type="button"
           className="flex h-10 w-full items-center gap-2.5 rounded-lg bg-card px-2 text-left text-sm shadow-xs ring-1 ring-black/[0.06] outline-none hover:bg-card/80 focus-visible:ring-2 focus-visible:ring-ring/40 dark:bg-white/[0.05] dark:ring-white/[0.08]"
         >
-          <span
-            className={cn(
-              'flex size-6 shrink-0 items-center justify-center rounded-md text-[11px] font-semibold',
-              current ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground',
-            )}
-          >
-            {current ? (
-              name.trim().slice(0, 1).toUpperCase() || '·'
-            ) : (
+          {current ? (
+            <ProfileBadge name={name} active />
+          ) : (
+            <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
               <LayersIcon className="size-3.5" />
-            )}
-          </span>
+            </span>
+          )}
           <span className="min-w-0 flex-1 truncate font-medium">{current ? name : '选择配置'}</span>
           <ChevronsUpDownIcon className="size-3.5 shrink-0 text-muted-foreground" />
         </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="w-56">
+      <DropdownMenuContent align="start" className="w-64">
         <DropdownMenuLabel>配置</DropdownMenuLabel>
-        {profiles.data?.map((p) => (
-          <DropdownMenuItem key={p.id} onSelect={() => void go(p.id)}>
-            <span className="flex-1 truncate">{p.name}</span>
-            {p.dirty && p.published && (
-              <span className="size-1.5 rounded-full bg-warning" title="有未发布的修改" />
-            )}
-            {p.id === current && <CheckIcon className="!text-foreground" />}
-          </DropdownMenuItem>
-        ))}
+        <DropdownMenuRadioGroup value={current ?? ''} onValueChange={(id) => void go(id)}>
+          {profiles.data?.map((p) => (
+            <DropdownMenuRadioItem key={p.id} value={p.id} className="gap-2.5">
+              <ProfileBadge name={p.name} active={p.id === current} />
+              <span className="grid min-w-0 flex-1">
+                <span className={cn('truncate', p.id === current && 'font-medium')}>{p.name}</span>
+                <span className="truncate text-xs text-muted-foreground">
+                  <PublishState profile={p} />
+                </span>
+              </span>
+            </DropdownMenuRadioItem>
+          ))}
+        </DropdownMenuRadioGroup>
         <DropdownMenuSeparator />
         <DropdownMenuItem onSelect={() => navigate('/new')}>
           <PlusIcon />
