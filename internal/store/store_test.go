@@ -182,37 +182,3 @@ func TestPruneSnapshots(t *testing.T) {
 		t.Errorf("pruned %d with nothing to keep: %v", n, err)
 	}
 }
-
-func TestMigrateDropsLinkModes(t *testing.T) {
-	dir := t.TempDir()
-	s, err := Open(dir, true)
-	if err != nil {
-		t.Fatal(err)
-	}
-	p, _ := s.CreateProfile("p", "")
-	// The links table of Mio 3.0: every link had a mode, with no default.
-	for _, q := range []string{
-		`DROP TABLE links`,
-		`CREATE TABLE links(id TEXT PRIMARY KEY, profile TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
-		  token TEXT UNIQUE NOT NULL, label TEXT NOT NULL, mode TEXT NOT NULL, created INTEGER NOT NULL,
-		  last_used INTEGER NOT NULL DEFAULT 0, last_agent TEXT NOT NULL DEFAULT '', uses INTEGER NOT NULL DEFAULT 0)`,
-		`INSERT INTO links(id, profile, token, label, mode, created) VALUES('old', '` + p.ID + `', 'tok', '手机', 'inline', 1)`,
-	} {
-		if _, err := s.DB().Exec(q); err != nil {
-			t.Fatal(err)
-		}
-	}
-	s.Close()
-
-	s, err = Open(dir, false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	if l, err := s.LinkByToken("tok"); err != nil || l.Label != "手机" {
-		t.Fatalf("old link: %+v %v", l, err)
-	}
-	if _, err := s.CreateLink(p.ID, "电脑"); err != nil {
-		t.Fatalf("new link after migrating: %v", err)
-	}
-}

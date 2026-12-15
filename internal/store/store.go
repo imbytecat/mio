@@ -109,29 +109,10 @@ func Open(dir string, create bool) (*Store, error) {
 		db.Close()
 		return nil, err
 	}
-	if err := migrate(db); err != nil {
-		db.Close()
-		return nil, err
-	}
 	if create {
 		os.Chmod(path, 0o600)
 	}
 	return &Store{db: db}, nil
-}
-
-// migrate updates a database made by an earlier Mio 3 release.
-func migrate(db *sql.DB) error {
-	// Links had a mode until every config was compiled.
-	var mode bool
-	if err := db.QueryRow(`SELECT count(*) FROM pragma_table_info('links') WHERE name = 'mode'`).Scan(&mode); err != nil {
-		return err
-	}
-	if mode {
-		if _, err := db.Exec(`ALTER TABLE links DROP COLUMN mode`); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 func (s *Store) DB() *sql.DB  { return s.db }
