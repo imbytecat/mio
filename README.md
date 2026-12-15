@@ -1,16 +1,14 @@
 # Mio · 澪
 
-**Self-hosted Mihomo subscription manager**
+**自托管的 Mihomo 配置面板**
 
-Mio 把多个来源的节点和你的分流规则组合成 Mihomo 订阅。可以直接粘贴订阅地址、分享链接、Clash YAML 或 Base64，预览结果后再保存。日常修改和恢复都在面板完成，无需重新部署。
+Mio 管理的就是 Mihomo 配置文件本身。节点、策略组、规则、DNS 都有对应的编辑页面，改动会直接写回 YAML，注释、顺序和你手写的内容都会保留；也可以随时切到 YAML 编辑器直接改文本，两边始终是同一份配置。改好后发布一个版本，设备通过订阅链接拿到它。
 
-想让朋友用上你的分流，又各自保留节点账号？把「分流 → 分流模板」里的链接发给朋友，对方在自己的 Mio 导入模板、添加来源即可。也可以直接分享完整订阅，为每个人生成不同的链接。
+[下载正式版](https://github.com/imbytecat/mio/releases/latest)
 
-[下载正式版](https://github.com/imbytecat/mio/releases/latest) · [部署与备份](docs/deployment.md) · [连接 AI 助手](#连接-ai-助手)
+## 用 Docker Compose 部署
 
-## 用 Docker Compose 自部署
-
-在装有 Docker 和 Compose 的主机上执行以下命令。
+在装有 Docker 和 Compose 的主机上执行：
 
 ```bash
 git clone https://github.com/imbytecat/mio.git
@@ -19,62 +17,55 @@ docker compose up -d
 docker compose logs mio
 ```
 
-首次启动会在日志里显示一个 **15 分钟内有效的一次性链接**。打开链接，设置管理员密码即可进入面板。以后直接访问 <http://127.0.0.1:8787> 并用密码登录。未设置密码时，重启服务可获取新链接。请勿转发链接或公开启动日志。
+首次启动会在日志里打印一个 **15 分钟内有效的设置链接**。打开它，设置管理员密码后进入面板。以后访问 <http://127.0.0.1:8787> 用密码登录即可。链接过期后重启服务会生成新的。请勿转发链接或公开启动日志。
 
-数据保存在 `mio-data` 命名卷。默认只有本机可以访问。远程部署时，先配置 HTTPS 反向代理，在自己的 HTTPS 站点粘贴启动链接或设置码。更新、备份和密码重置见[部署说明](docs/deployment.md)。
+数据（一个 SQLite 文件 `mio.db`）保存在 `mio-data` 命名卷里。默认只监听本机。要从其他设备访问面板或更新订阅，请在前面放一个 HTTPS 反向代理，并传递 `X-Forwarded-Proto: https`，这样订阅链接里的地址才会是 `https://`。
 
 ## 直接运行
 
-从 [GitHub Releases](https://github.com/imbytecat/mio/releases) 下载对应系统的压缩包，核对 `checksums.txt`，解压后在终端运行 `./mio`。Windows 使用 `mio.exe`。打开终端显示的链接完成首次设置。运行二进制无需安装 Node.js、Go 或数据库服务。
+从 [Releases](https://github.com/imbytecat/mio/releases) 下载对应系统的压缩包，核对 `checksums.txt`，解压后运行 `./mio`（Windows 为 `mio.exe`），打开终端里的设置链接。不需要安装 Node.js、Go 或数据库。
 
-在「设置 → 登录与安全」修改密码或退出其他设备。忘记密码时，在主机执行 `./mio reset-password`，使用 Compose 时执行 `docker compose exec mio /mio reset-password -data /data`。重置会退出所有面板登录，保留订阅、分享链接和机器人密钥。
-
-## 创建和分享
-
-1. 在「代理」添加订阅链接，点「拉取节点」，检查后保存。JustMySocks 可选线路命名预设。「自定义节点」里的参数表单和 Clash YAML 同步编辑，可以粘贴单节点、节点列表或带 `proxies` 的配置。分享链接和 Base64 可用「批量导入」。「服务商账号」支持按名称搜索。
-2. 在「代理组」选手动选择、自动测速、故障转移或负载均衡。把其他组拖进成员列表即可引用，点组名展开。可直接沿用预置代理组。
-3. 用「分流 → 规则集合」维护匹配条件，在「路由规则」指定出口和顺序。可以直接加单条规则，也可以多次引用同一集合。
-4. 在「配置订阅 → 生成配置」选择来源、代理组和路由分段。预览 YAML 后下载或分享。Mio 将节点和规则展开写入 `proxies` 与 `rules`，设备无需访问上游订阅。
-
-在「配置订阅 → 查看节点」点节点名即可模拟连接路径。代理组成员是备选项。要让流量依次经过入口和落地节点，在自定义节点中把入口拖到「前置代理」即可写入 `dialer-proxy`。入口选 `DIRECT` 时仍由落地节点访问网站。
-
-为每位朋友或设备各建一条链接。要换 token，先创建新链接，再删除原链接。删除只影响该链接，已下载的文件仍在接收方手中。
-
-| 想分享什么 | 从哪里创建 | 对方拿到什么 |
-| --- | --- | --- |
-| 完整订阅 | 配置订阅 → 分享链接 | 可直接使用的 Mihomo YAML，含节点凭据 |
-| 一份来源 | 代理 → 分享 | `proxy-provider` 的 `proxies`，含节点凭据 |
-| 一份规则集 | 分流 → 规则集合 → 分享 | `rule-provider` 的 `payload`，采用 `classical` 规则 |
-| 一套分流 | 分流 → 分流模板 → 分享 | 可导入 Mio 的分组、策略、规则和顺序，不带节点、上游地址、个人规则或设备链接 |
-
-在「分流 → 添加规则」里拖动高亮行，选好匹配顺序后预览保存。代理组成员和配置订阅里的节点来源也能拖动排序。路由规则列表上的拖动直接保存，可撤销。把规则拖到「新建分段」可以直接分段。按 Ctrl / ⌘ + K 查询域名，「历史」可预览并恢复最近 20 个版本。
-
-## 连接 AI 助手
-
-在「设置 → MCP 助手」给每个客户端单独创建密钥。只查分流选「只读」，让助手改规则选「分流」。需要读取完整配置、管理来源或生成分享链接时才授予「管理」。不要把密钥粘贴到聊天中。
-
-机器人统一使用 [MCP Streamable HTTP](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http)。在支持 `2026-07-28` 版协议的客户端填写 `https://你的域名/mcp`，认证选 Bearer。连接后，助手只会看到该密钥能使用的工具。
-
-例如可以要求助手「查一下 `news.example` 为什么走这个出口，预览只改这个域名的效果，等我确认后再保存」。接入条件和权限边界见[部署说明](docs/deployment.md#机器人接入)。
-
-## 本地体验与开发
-
-安装 [mise](https://mise.jdx.dev/) 后，检查并信任仓库的 `mise.toml`。在根目录执行以下命令。
-
-```sh
-mise trust
-mise install
-mise run deps
-mise run preview:fixture
+```text
+mio [-listen 127.0.0.1:8787] [-data data]
+mio reset-password [-data data]
 ```
 
-打开终端显示的 `127.0.0.1:8788` 一次性链接，设置预览密码。加 `--empty` 体验空库，加 `--outage` 模拟上游故障。预览只读虚构夹具，不访问真实订阅。默认退出后丢弃更改，加 `--keep` 可在 `.cache/preview` 保留试用数据。
+忘记密码时在主机上运行 `mio reset-password`；用 Compose 时运行 `docker compose exec mio /mio reset-password -data /data`。重置会退出所有登录，配置和订阅链接不受影响。备份时先停止服务，再复制整个数据目录。
 
-- `mise run dev` 启动本地服务，`mise run dev:panel` 单独运行 Vite 热更新。
-- 面板使用 Ant Design 和 CodeMirror。`mise run check:antd` 使用同版本的 Ant Design CLI 检查组件用法。
-- `mise run validate` 检查、构建并测试，生成 `dist/mio`。前端依赖与锁文件都在 `web/`，由 pnpm 管理，工具用 Node.js 运行。
-- `cmd/` 放服务和预览入口，`internal/` 放引擎、服务、机器人接口和内核校验，`test/` 放跨模块验证与虚构夹具。出厂配置见 [seed.yaml](internal/engine/seed.yaml)。
+## 使用
+
+1. **新建配置**：从模板开始（「简洁」或面向中国大陆网络的「精细分流」），也可以粘贴现有 YAML、从网址导入，或复制一份已有配置。
+2. **节点**：添加机场订阅（`proxy-providers`）或单个节点。分享链接、Base64 和 Clash YAML 都可以直接粘贴。
+3. **策略组**：选择、自动测速、故障转移、负载均衡，成员可以拖动排序，也可以用正则从订阅里筛选节点。
+4. **规则**：在输入框里粘贴域名、网址、IP 或 `geosite:分类` 就能生成规则，选好出口和位置后添加。规则可以按注释分组、折叠、拖动、停用（写成注释，随时恢复）。规则集合可以从 MetaCubeX 规则库一键填入。
+5. **发布**：所有修改自动保存为草稿，设备只会拿到已发布的版本。发布前会检查缺失的引用、写错的规则、策略组循环等问题，并显示与上一版的差异。「历史版本」保留最近 50 个版本，可以对比，也可以恢复到草稿。
+6. **订阅链接**：为每台设备或每个人各建一条链接，可随时更换或删除。
+
+| 链接方式 | 设备拿到什么 |
+| --- | --- |
+| 经 Mio 中转（推荐） | 订阅和规则集合改由 Mio 转发，设备看不到原始订阅地址；上游打不开时使用 Mio 的缓存 |
+| 内嵌成一个文件 | 节点和规则集合的内容直接写进配置，设备只下载一个文件 |
+| 原样下发 | 发布的配置原样下发，设备自己去原地址下载订阅和规则集合 |
+
+常用快捷键：<kbd>⌘/Ctrl</kbd> + <kbd>K</kbd> 搜索页面、策略组和操作，<kbd>⌘/Ctrl</kbd> + <kbd>J</kbd> 测试某个域名会命中哪条规则、走哪个出口，<kbd>⌘/Ctrl</kbd> + <kbd>S</kbd> 发布，<kbd>⌘/Ctrl</kbd> + <kbd>Z</kbd> 撤销。
+
+## 开发
+
+安装 [mise](https://mise.jdx.dev/)，检查并信任仓库的 `mise.toml` 后，在根目录执行：
+
+```sh
+mise install
+mise run deps
+mise run dev          # 构建面板并启动服务
+mise run dev:panel    # 单独运行 Vite 热更新
+mise run validate     # 检查、测试并构建 dist/mio
+mise run test:kernel  # 用真实的 Mihomo 内核加载内置模板
+```
+
+- 后端：Go，配置的解析、校验、规则匹配和节点格式转换直接使用 [Mihomo 的 Go 包](https://github.com/MetaCubeX/mihomo)，数据存放在 SQLite。
+- 面板：React、TypeScript、Vite、Tailwind CSS、Radix UI、CodeMirror，用 `yaml` 库在保留格式的前提下修改配置。依赖由 `web/` 下的 pnpm 管理。
+- 目录：`cmd/mio` 是程序入口；`internal/` 下 `mihomo` 负责配置解析与渲染，`server` 是 HTTP 接口，`store` 是数据库，`upstream` 负责下载和缓存订阅，`auth` 负责登录，`templates` 是内置模板；`web/` 是面板。
 
 ## 许可
 
-Mio 使用 [GNU GPL v3.0](LICENSE)（GPL-3.0-only）。分享链接转换和规则匹配使用 [Mihomo 的 Go 包](https://github.com/MetaCubeX/mihomo)。外部规则列表由各自的维护者提供。分发修改版或二进制前请遵守相应许可证并提供对应源码。
+Mio 使用 [GNU GPL v3.0](LICENSE)（GPL-3.0-only），并使用了 [Mihomo](https://github.com/MetaCubeX/mihomo) 的 Go 包。外部规则列表由各自的维护者提供。分发修改版或二进制前请遵守相应许可证并提供对应源码。
