@@ -112,3 +112,29 @@ jobs:
       - name: Advance main to the release
         if: github.ref_type == 'tag' && !contains(github.ref_name, '-')
         run: gh api -X PATCH "repos/$GH_REPO/git/refs/heads/main" -f sha="$(git rev-parse HEAD)" > /dev/null
+
+      # A push leaves the image it replaced untagged. GHCR also lists the
+      # platform images and attestations a tagged image is made of as untagged,
+      # so only versions no tagged image refers to go, once they are an hour old
+      # in case another run is still pushing.
+      - name: Delete replaced images
+        run: |
+          set -o pipefail
+          image=ghcr.io/${GH_REPO,,}
+          api=users/$GITHUB_REPOSITORY_OWNER/packages/container/${image##*/}/versions
+          versions=$RUNNER_TEMP/versions.json
+          gh api --paginate "$api" --jq '.[]' > "$versions"
+          tagged=$(jq -r 'select(.metadata.container.tags != []) | .name' "$versions")
+          [[ -n $tagged ]]
+          keep=()
+          for digest in $tagged; do
+            parts=$(docker buildx imagetools inspect --raw "$image@$digest" | jq -r '.manifests[]?.digest')
+            keep+=("$digest" $parts)
+          done
+          jq -r --arg before "$(date -u -d '1 hour ago' +%FT%TZ)" --args '
+            select(.metadata.container.tags == [] and .created_at < $before and (.name | IN($ARGS.positional[]) | not))
+            | "\(.id) \(.name)"' "${keep[@]}" < "$versions" > "$RUNNER_TEMP/replaced"
+          while read -r id digest; do
+            echo "Deleting $digest"
+            gh api -X DELETE "$api/$id"
+          done < "$RUNNER_TEMP/replaced"
