@@ -1,10 +1,12 @@
 import { Document, isMap, isSeq, parseDocument, type YAMLMap } from 'yaml'
 
 import {
+  checkProxyYAML,
   defaultProviderGroups,
   formatHeaders,
   itemText,
   nameFromURL,
+  NEW_PROXY,
   parseHeaders,
   setUse,
   summarize,
@@ -115,6 +117,51 @@ export function nodesFromYAML(
     node.set('name', name)
     return [{ key: newKey(), text: itemText(node, ''), summary: summarize(node) }]
   })
+}
+
+/** What 手动填写 starts from, named apart from the set. */
+export function newNodeText(taken: Iterable<string>): string {
+  return NEW_PROXY.replace('name: 新节点', `name: ${uniqueName('新节点', taken)}`)
+}
+
+/** A node being written in the list, or edited in place of its row. */
+export interface Draft {
+  /** The node edited; null for a new one. */
+  key: number | null
+  text: string
+  /** The text it opened with: an unchanged draft is no change. */
+  original: string
+  /** Saving it was tried, so what is wrong shows. */
+  touched: boolean
+}
+
+/** A draft as a node of the set, or what keeps it from being one. */
+export type DraftCheck = { node: SetNode } | { error: string; line?: number }
+
+export function checkDraft(draft: Draft, nodes: SetNode[]): DraftCheck {
+  const check = checkProxyYAML(draft.text)
+  if ('error' in check) return check
+  if (nodes.some((n) => n.key !== draft.key && n.summary.name.trim() === check.name))
+    return { error: `这组里已经有叫「${check.name}」的节点了` }
+  return { node: { key: draft.key ?? 0, text: draft.text, summary: summarize(check.node) } }
+}
+
+export const changed = (draft: Draft | null): draft is Draft =>
+  draft !== null && draft.text !== draft.original
+
+/**
+ * The nodes with a changed draft in them, as saving takes them: what is
+ * typed counts without 完成 first. A draft with mistakes leaves them as
+ * they are.
+ */
+export function withDraft(
+  nodes: SetNode[],
+  draft: Draft | null,
+  check: DraftCheck | null,
+): SetNode[] {
+  if (!changed(draft) || !check || !('node' in check)) return nodes
+  if (draft.key === null) return [...nodes, check.node]
+  return nodes.map((n) => (n.key === draft.key ? { ...check.node, key: n.key } : n))
 }
 
 // ---------------------------------------------------------------------------

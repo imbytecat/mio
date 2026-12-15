@@ -11,6 +11,7 @@ import type {
   Resolution,
   RuleSetView,
   SessionStatus,
+  Skipped,
   Source,
   SourcePreview,
   SourceSpec,
@@ -147,7 +148,7 @@ export const api = {
   previewSource: (spec: SourceSpec) => post<SourcePreview>('/api/preview/source', { spec }),
   regions: () => get<Regions>('/api/regions'),
   convert: (text: string) =>
-    post<{ proxies: ConvertedProxy[]; skipped: number }>('/api/convert', { text }),
+    post<{ proxies: ConvertedProxy[]; skipped: Skipped[] }>('/api/convert', { text }),
   /** What devices get for a config, compiled from Mio's copies of its downloads. */
   compile: (text: string) => post<{ yaml: string }>('/api/compile', { text }),
   geosite: (url = '') => get<{ codes: string[]; error?: string }>(`/api/geosite?url=${enc(url)}`),

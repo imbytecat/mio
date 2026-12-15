@@ -1,27 +1,18 @@
 import { useMutation, useQuery } from '@tanstack/react-query'
 import {
   ChevronRightIcon,
-  ClipboardPasteIcon,
   PencilIcon,
   PencilLineIcon,
   PlusIcon,
   Trash2Icon,
   XIcon,
 } from 'lucide-react'
-import { useMemo, useState, type ReactNode } from 'react'
+import { useMemo, useRef, useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
 
 import { OutboundPicker } from '@/components/outbound-picker'
 import { GroupChecklist } from '@/components/proxies/group-checklist'
-import {
-  address,
-  checkProxyYAML,
-  groupInfos,
-  nameFromURL,
-  NEW_PROXY,
-  summarize,
-  typeLabel,
-} from '@/components/proxies/helpers'
+import { address, groupInfos, nameFromURL, typeLabel } from '@/components/proxies/helpers'
 import { RegionChips } from '@/components/region-chips'
 import { Button } from '@/components/ui/button'
 import { SheetContent, SheetLayout } from '@/components/ui/dialog'
@@ -36,10 +27,13 @@ import { keyedItems, outboundNames, uniqueName } from '@/lib/yaml'
 import { apply, refreshInspection, useDoc, useEditor } from '@/store/editor'
 
 import {
+  changed,
+  checkDraft,
   customDownload,
   formOf,
   INTERVALS,
   newKey,
+  newNodeText,
   processes,
   readUse,
   sameSpec,
@@ -48,14 +42,17 @@ import {
   validateForm,
   validateUse,
   validURL,
+  withDraft,
   writeRef,
+  type Draft,
+  type SetNode,
   type SourceForm,
   type UseForm,
 } from './model'
-import { NodeDialog, PasteDialog } from './node-dialogs'
+import { NODE_EDITOR, NodeEditor, PasteBox } from './node-editor'
 import { NodesPreview } from './preview'
 
-/** What to open on top of a new set right away. */
+/** Where a new set starts: the box to paste into, or a node to write. */
 export type Start = 'paste' | 'write'
 
 /** What the sheet edits. */
@@ -72,8 +69,6 @@ export interface SheetTarget {
    */
   provider?: string | null
 }
-
-type NodeDialogState = { kind: 'paste' } | { kind: 'node'; key: number | null }
 
 function Collapsible({
   open,
@@ -180,18 +175,28 @@ export function SourceSheet({
   const [downloading, setDownloading] = useState(() => customDownload(initial))
   const [advanced, setAdvanced] = useState(() => Boolean(initialUse.dialer) || initialUse.hcEnable)
   const [nameError, setNameError] = useState<string | null>(null)
-  const [dialog, setDialog] = useState<NodeDialogState | null>(() =>
-    target.start === 'paste'
-      ? { kind: 'paste' }
-      : target.start === 'write'
-        ? { kind: 'node', key: null }
-        : null,
+  const [draft, setDraft] = useState<Draft | null>(() => {
+    if (target.start !== 'write') return null
+    const text = newNodeText(initial.nodes.map((n) => n.summary.name))
+    return { key: null, text, original: text, touched: false }
+  })
+  const nodeList = useRef<HTMLDivElement>(null)
+  const writeButton = useRef<HTMLButtonElement>(null)
+
+  // What is typed in the editor counts without 完成, as the preview shows.
+  const draftCheck = useMemo(() => draft && checkDraft(draft, form.nodes), [draft, form.nodes])
+  const nodes = useMemo(
+    () => withDraft(form.nodes, draft, draftCheck),
+    [form.nodes, draft, draftCheck],
   )
+  const current = useMemo(() => (nodes === form.nodes ? form : { ...form, nodes }), [form, nodes])
+  const draftBroken = changed(draft) && draftCheck !== null && 'error' in draftCheck
 
   const errors = {
-    ...validateForm(form, others, profile),
+    ...validateForm(current, others, profile),
     ...(inProfile ? validateUse(use) : {}),
   }
+  if (draftBroken) errors.nodes = '正在编辑的节点还有错误，改好或者取消编辑后再保存'
   if (nameError && !errors.name) errors.name = nameError
   const valid = Object.keys(errors).length === 0
   const set = <K extends keyof SourceForm>(key: K, v: SourceForm[K]) =>
@@ -200,8 +205,8 @@ export function SourceSheet({
     setUseForm((u) => ({ ...u, [key]: v }))
   const show = (key: keyof typeof errors) => (touched ? errors[key] : undefined)
   const subscription = form.kind === 'subscription'
-  const spec = useMemo(() => specOf(form), [form])
-  const names = form.nodes.map((n) => n.summary.name)
+  const spec = useMemo(() => specOf(current), [current])
+  const names = nodes.map((n) => n.summary.name)
   // Other profiles see what changes here.
   const sharedWith = (source?.users ?? []).filter((u) => !inProfile || u !== profileName)
 
@@ -217,18 +222,61 @@ export function SourceSheet({
     })
   }
 
-  const saveNode = (key: number | null, text: string) => {
-    const checked = checkProxyYAML(text)
-    if (!('node' in checked)) return
-    const summary = summarize(checked.node)
+  // Focus goes back where the editor was opened from.
+  const refocus = (key: number | null) =>
+    requestAnimationFrame(() =>
+      (key === null
+        ? writeButton.current
+        : nodeList.current?.querySelector<HTMLElement>(`[data-node-key="${key}"]`)
+      )?.focus(),
+    )
+
+  /** Puts the draft into the set; returns the key it has there. */
+  const commit = (d: Draft, node: SetNode) => {
+    const key = d.key ?? newKey()
     setForm((f) => ({
       ...f,
       nodes:
-        key === null
-          ? [...f.nodes, { key: newKey(), text, summary }]
-          : f.nodes.map((n) => (n.key === key ? { ...n, text, summary } : n)),
+        d.key === null
+          ? [...f.nodes, { ...node, key }]
+          : f.nodes.map((n) => (n.key === key ? { ...node, key } : n)),
     }))
-    setDialog(null)
+    return key
+  }
+
+  // A draft with mistakes stays open until it is fixed or cancelled.
+  const settle = (): boolean => {
+    if (!changed(draft)) return true
+    if (draftCheck && 'node' in draftCheck) {
+      commit(draft, draftCheck.node)
+      return true
+    }
+    setDraft({ ...draft, touched: true })
+    nodeList.current?.querySelector<HTMLElement>(`${NODE_EDITOR} .cm-content`)?.focus()
+    return false
+  }
+
+  const openDraft = (key: number | null) => {
+    if (draft?.key === key || !settle()) return
+    const text = form.nodes.find((n) => n.key === key)?.text ?? newNodeText(names)
+    setDraft({ key, text, original: text, touched: false })
+  }
+
+  const saveDraft = () => {
+    if (!draft) return
+    if (!draftCheck || !('node' in draftCheck)) {
+      setDraft({ ...draft, touched: true })
+      return
+    }
+    const key = commit(draft, draftCheck.node)
+    setDraft(null)
+    refocus(key)
+  }
+
+  const cancelDraft = () => {
+    if (!draft) return
+    setDraft(null)
+    refocus(draft.key)
   }
 
   const what = subscription ? '订阅' : '手动节点'
@@ -264,6 +312,7 @@ export function SourceSheet({
 
   const submit = () => {
     setTouched(true)
+    if (draftBroken) setDraft({ ...draft, touched: true })
     if (!valid) {
       if (errors.headers) setProcessing(true)
       if (errors.hcInterval || errors.hcTimeout) setAdvanced(true)
@@ -277,11 +326,30 @@ export function SourceSheet({
       ? INTERVALS
       : [...INTERVALS, { value: form.interval, label: `每 ${form.interval} 秒` }]
 
-  const editing = dialog?.kind === 'node' ? form.nodes.find((n) => n.key === dialog.key) : undefined
   const renameRows = form.renames
+  const editor = draft && draftCheck && (
+    <NodeEditor
+      key={draft.key ?? 'new'}
+      draft={draft}
+      check={draftCheck}
+      onChange={(text) => setDraft((d) => d && { ...d, text })}
+      onSave={saveDraft}
+      onCancel={cancelDraft}
+    />
+  )
 
   return (
-    <SheetContent className="lg:max-w-4xl">
+    <SheetContent
+      className="lg:max-w-4xl"
+      onEscapeKeyDown={(e) => {
+        // Escape leaves the node being edited, then the sheet.
+        const at = e.target instanceof Element ? e.target : null
+        if (!at?.closest(NODE_EDITOR)) return
+        e.preventDefault()
+        // CodeMirror's search panel closes itself.
+        if (!at.closest('.cm-panels')) cancelDraft()
+      }}
+    >
       <SheetLayout
         title={
           source
@@ -379,92 +447,102 @@ export function SourceSheet({
             ) : (
               <Field label={`节点 ${form.nodes.length}`} error={show('nodes')}>
                 <div className="grid gap-2">
-                  {form.nodes.length === 0 ? (
-                    <p className="rounded-lg border border-dashed px-3 py-2.5 text-sm text-muted-foreground">
-                      还没有节点。粘贴 vmess://、ss:// 这类分享链接，或者手动填写。
-                    </p>
-                  ) : (
-                    <div className="divide-y overflow-hidden rounded-lg border">
-                      {form.nodes.map((n) => (
-                        <div
-                          key={n.key}
-                          className="flex min-w-0 items-center gap-1 py-1.5 pr-1.5 pl-3"
-                        >
-                          <button
-                            type="button"
-                            className="grid min-w-0 flex-1 gap-0.5 text-left"
-                            onClick={() => setDialog({ kind: 'node', key: n.key })}
+                  {(form.nodes.length > 0 || draft?.key === null) && (
+                    <div ref={nodeList} className="divide-y overflow-hidden rounded-lg border">
+                      {form.nodes.map((n) =>
+                        n.key === draft?.key ? (
+                          editor
+                        ) : (
+                          <div
+                            key={n.key}
+                            className="flex min-w-0 items-center gap-1 py-1.5 pr-1.5 pl-3"
                           >
-                            <span className="truncate text-sm">
-                              {n.summary.name || '（未命名）'}
-                            </span>
-                            <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
-                              <span className="shrink-0">
-                                {typeLabel(n.summary.type || '未知类型')}
+                            <button
+                              type="button"
+                              data-node-key={n.key}
+                              className="grid min-w-0 flex-1 gap-0.5 rounded-sm text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+                              onClick={() => openDraft(n.key)}
+                            >
+                              <span className="truncate text-sm">
+                                {n.summary.name || '（未命名）'}
                               </span>
-                              {n.summary.server && (
-                                <>
-                                  <span aria-hidden>·</span>
-                                  <Mono className="truncate text-xs">
-                                    {address(n.summary.server, n.summary.port)}
-                                  </Mono>
-                                </>
-                              )}
-                            </span>
-                          </button>
-                          <Tooltip content="编辑">
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon-xs"
-                              aria-label={`编辑 ${n.summary.name}`}
-                              className="text-muted-foreground"
-                              onClick={() => setDialog({ kind: 'node', key: n.key })}
-                            >
-                              <PencilIcon />
-                            </Button>
-                          </Tooltip>
-                          <Tooltip content="移除">
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon-xs"
-                              aria-label={`移除 ${n.summary.name}`}
-                              className="text-muted-foreground"
-                              onClick={() =>
-                                set(
-                                  'nodes',
-                                  form.nodes.filter((x) => x.key !== n.key),
-                                )
-                              }
-                            >
-                              <Trash2Icon />
-                            </Button>
-                          </Tooltip>
-                        </div>
-                      ))}
+                              <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+                                <span className="shrink-0">
+                                  {typeLabel(n.summary.type || '未知类型')}
+                                </span>
+                                {n.summary.server && (
+                                  <>
+                                    <span aria-hidden>·</span>
+                                    <Mono className="truncate text-xs">
+                                      {address(n.summary.server, n.summary.port)}
+                                    </Mono>
+                                  </>
+                                )}
+                              </span>
+                            </button>
+                            <Tooltip content="编辑">
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon-xs"
+                                aria-label={`编辑 ${n.summary.name}`}
+                                className="text-muted-foreground"
+                                onClick={() => openDraft(n.key)}
+                              >
+                                <PencilIcon />
+                              </Button>
+                            </Tooltip>
+                            <Tooltip content="移除">
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon-xs"
+                                aria-label={`移除 ${n.summary.name}`}
+                                className="text-muted-foreground"
+                                onClick={() =>
+                                  setForm((f) => ({
+                                    ...f,
+                                    nodes: f.nodes.filter((x) => x.key !== n.key),
+                                  }))
+                                }
+                              >
+                                <Trash2Icon />
+                              </Button>
+                            </Tooltip>
+                          </div>
+                        ),
+                      )}
+                      {draft?.key === null && editor}
                     </div>
                   )}
-                  <div className="flex flex-wrap gap-2">
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      onClick={() => setDialog({ kind: 'paste' })}
-                    >
-                      <ClipboardPasteIcon />
-                      粘贴分享链接
-                    </Button>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      onClick={() => setDialog({ kind: 'node', key: null })}
-                    >
-                      <PencilLineIcon />
-                      手动填写
-                    </Button>
-                  </div>
+                  <PasteBox
+                    taken={names}
+                    autoFocus={target.start === 'paste'}
+                    onAdd={(added) => setForm((f) => ({ ...f, nodes: [...f.nodes, ...added] }))}
+                    onRemove={(keys) => {
+                      if (draft?.key != null && keys.includes(draft.key)) setDraft(null)
+                      setForm((f) => ({
+                        ...f,
+                        nodes: f.nodes.filter((n) => !keys.includes(n.key)),
+                      }))
+                    }}
+                    onSubscribe={onSubscribe}
+                    aside={
+                      draft?.key !== null && (
+                        <Button
+                          ref={writeButton}
+                          type="button"
+                          size="xs"
+                          variant="ghost"
+                          className="text-muted-foreground"
+                          onClick={() => openDraft(null)}
+                        >
+                          <PencilLineIcon />
+                          手动填写
+                        </Button>
+                      )
+                    }
+                  />
                 </div>
               </Field>
             )}
@@ -810,34 +888,6 @@ export function SourceSheet({
           </aside>
         </div>
       </SheetLayout>
-
-      {dialog?.kind === 'paste' && (
-        <PasteDialog
-          taken={names}
-          onAdd={(nodes) => {
-            set('nodes', [...form.nodes, ...nodes])
-            setDialog(null)
-          }}
-          onSubscribe={(link) => {
-            setDialog(null)
-            onSubscribe(link)
-          }}
-          onClose={() => setDialog(null)}
-        />
-      )}
-      {dialog?.kind === 'node' && (
-        <NodeDialog
-          key={dialog.key ?? 'new'}
-          initial={
-            editing?.text ??
-            NEW_PROXY.replace('name: 新节点', `name: ${uniqueName('新节点', names)}`)
-          }
-          editing={editing !== undefined}
-          taken={form.nodes.filter((n) => n.key !== dialog.key).map((n) => n.summary.name)}
-          onSave={(text) => saveNode(dialog.key, text)}
-          onClose={() => setDialog(null)}
-        />
-      )}
     </SheetContent>
   )
 }

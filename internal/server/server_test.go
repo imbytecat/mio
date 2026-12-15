@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/imbytecat/mio/internal/auth"
+	"github.com/imbytecat/mio/internal/node"
 	"github.com/imbytecat/mio/internal/store"
 	"github.com/imbytecat/mio/internal/upstream"
 )
@@ -490,11 +491,16 @@ func TestTools(t *testing.T) {
 	}
 	var converted struct {
 		Proxies []struct{ YAML, Name, Type string }
-		Skipped int
+		Skipped []node.Skipped
 	}
 	f.call("POST", "/api/convert", map[string]string{"text": "trojan://pw@example.com:443#Tokyo\n"}, &converted)
-	if len(converted.Proxies) != 1 || converted.Proxies[0].Name != "Tokyo" || !strings.HasPrefix(converted.Proxies[0].YAML, "{name: Tokyo, type: trojan") {
+	if len(converted.Proxies) != 1 || converted.Proxies[0].Name != "Tokyo" || !strings.HasPrefix(converted.Proxies[0].YAML, "{name: Tokyo, type: trojan") || converted.Skipped == nil || len(converted.Skipped) != 0 {
 		t.Errorf("convert: %+v", converted)
+	}
+	converted.Skipped = nil
+	f.call("POST", "/api/convert", map[string]string{"text": "trojan://pw@example.com:443#Tokyo\nhello\n"}, &converted)
+	if len(converted.Proxies) != 1 || len(converted.Skipped) != 1 || converted.Skipped[0].Line != 2 || converted.Skipped[0].Text != "hello" || converted.Skipped[0].Reason == "" {
+		t.Errorf("convert with a line that is not a node: %+v", converted)
 	}
 	var compiled struct{ YAML, Error string }
 	f.call("POST", "/api/compile", map[string]string{"text": "rules:\n  - GEOSITE,cn,DIRECT\n"}, &compiled)

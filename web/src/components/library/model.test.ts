@@ -7,11 +7,14 @@ import { edit, parseDoc } from '@/lib/yaml'
 
 import {
   addRefs,
+  changed,
+  checkDraft,
   downloadHint,
   formOf,
   idOf,
   kindOf,
   moveToLibrary,
+  newNodeText,
   nodesFromYAML,
   providersOf,
   readNodes,
@@ -22,8 +25,10 @@ import {
   specOf,
   validateForm,
   validProxy,
+  withDraft,
   writeNodes,
   writeRef,
+  type Draft,
 } from './model'
 
 const source = (id: string, name: string, kind: Source['kind'] = 'subscription'): Source => ({
@@ -91,6 +96,35 @@ describe('nodes of a set', () => {
       ['家宽'],
     )
     expect(nodes.map((n) => n.summary.name)).toEqual(['家宽 2', '家宽 3'])
+  })
+
+  it('saves what is typed in the editor, mistakes aside', () => {
+    const set = readNodes('- {name: 家宽, type: socks5, server: 10.0.0.1, port: 1080}\n')
+    const text = newNodeText(set.map((n) => n.summary.name))
+    const fresh: Draft = { key: null, text, original: text, touched: false }
+    // The template is no node yet; left as it is, it is no change either.
+    expect(checkDraft(fresh, set)).toEqual({ error: '缺少 server' })
+    expect(withDraft(set, fresh, checkDraft(fresh, set))).toBe(set)
+
+    const written = { ...fresh, text: 'name: 公司\ntype: http\nserver: 10.0.0.2\nport: 8080\n' }
+    expect(changed(written)).toBe(true)
+    const added = withDraft(set, written, checkDraft(written, set))
+    expect(added.map((n) => n.summary.name)).toEqual(['家宽', '公司'])
+
+    const clash = { ...written, text: written.text.replace('公司', '家宽') }
+    expect(checkDraft(clash, set)).toEqual({ error: '这组里已经有叫「家宽」的节点了' })
+    expect(withDraft(set, clash, checkDraft(clash, set))).toBe(set)
+
+    const first = set[0]!
+    const edit: Draft = {
+      key: first.key,
+      text: first.text.replace('1080', '1081'),
+      original: first.text,
+      touched: false,
+    }
+    const edited = withDraft(set, edit, checkDraft(edit, set))
+    expect(edited).toHaveLength(1)
+    expect(edited[0]).toMatchObject({ key: first.key, summary: { name: '家宽', port: '1081' } })
   })
 })
 

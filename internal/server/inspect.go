@@ -375,7 +375,11 @@ func (s *Server) convert(_ *http.Request, b struct{ Text string }) (any, error) 
 		d := node.Describe(parsed.Nodes[i], "")
 		out = append(out, convertedProxy{YAML: strings.TrimSpace(string(text)), Name: d.Name, Type: d.Type, Server: d.Server, Port: d.Port})
 	}
-	return map[string]any{"proxies": out, "skipped": len(parsed.Skipped)}, nil
+	skipped := parsed.Skipped
+	if skipped == nil {
+		skipped = []node.Skipped{}
+	}
+	return map[string]any{"proxies": out, "skipped": skipped}, nil
 }
 
 // compilePreview shows what devices get for a config.
