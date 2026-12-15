@@ -4,7 +4,10 @@ on:
   push:
     branches: [main]
     tags: ['v*']
+    # GitHub ignores path filters for tags, so a release always builds.
+    paths-ignore: ['**.md', LICENSE]
   pull_request:
+    paths-ignore: ['**.md', LICENSE]
   workflow_dispatch:
 
 concurrency:
@@ -15,43 +18,45 @@ permissions:
   contents: read
 
 jobs:
-  validate:
+  # Pull requests and other branches are only checked, without write access.
+  check:
+    if: github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Set up mise
+      - &mise
+        name: Set up mise
         uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
 
-      # Go modules and compiled packages, mostly mihomo's dependencies. Each job
-      # builds for different targets, so each keeps its own. mise.toml holds the
-      # Go version, whose builds are not reusable by another.
-      - name: Cache Go builds
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # Starts from the builds main saved, without saving its own.
+      - name: Restore Go builds
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: |
+          path: &go-paths |
             ~/go/pkg/mod
             ~/.cache/go-build
-          key: go-${{ github.job }}-${{ runner.os }}-${{ hashFiles('go.sum', 'mise.toml') }}
-          restore-keys: go-${{ github.job }}-${{ runner.os }}-
+          key: &go-key go-${{ runner.os }}-${{ hashFiles('go.sum', 'mise.toml') }}
+          restore-keys: &go-prefix go-${{ runner.os }}-
 
-      - name: Install dependencies
-        run: mise run deps
-
-      - name: Validate and build the binary
+      - &validate
+        name: Validate and build the binary
         run: |
+          mise run deps
           mise run validate
           mise exec -- go version -m dist/mio | grep -F 'CGO_ENABLED=0'
 
   # Pushes to main refresh the rolling prerelease and the :prerelease image. A
-  # v* tag publishes a release with its images.
+  # v* tag publishes a release with its images. One job checks and publishes,
+  # so tools, caches and the panel are set up once.
   publish:
-    needs: validate
     if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: write
       packages: write
@@ -65,37 +70,31 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Set up mise
-        uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+      - *mise
 
-      # Go modules and compiled packages, mostly mihomo's dependencies. Each job
-      # builds for different targets, so each keeps its own. mise.toml holds the
-      # Go version, whose builds are not reusable by another.
+      # Go modules and compiled packages for every target, mostly mihomo's
+      # dependencies. mise.toml holds the Go version, whose builds are not
+      # reusable by another.
       - name: Cache Go builds
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: |
-            ~/go/pkg/mod
-            ~/.cache/go-build
-          key: go-${{ github.job }}-${{ runner.os }}-${{ hashFiles('go.sum', 'mise.toml') }}
-          restore-keys: go-${{ github.job }}-${{ runner.os }}-
+          path: *go-paths
+          key: *go-key
+          restore-keys: *go-prefix
 
-      - name: Build the panel
-        run: |
-          mise run deps
-          mise run build:web
+      - *validate
 
       - name: Publish the release
         if: github.ref_type == 'tag'
         env:
           GITHUB_TOKEN: ${{ github.token }}
           GORELEASER_CURRENT_TAG: ${{ github.ref_name }}
-        run: mise exec -- goreleaser release --clean --parallelism 3
+        run: mise exec -- goreleaser release --clean
 
       - name: Publish the prerelease
         if: github.ref_type == 'branch'
         run: |
-          mise exec -- goreleaser release --snapshot --clean --parallelism 3
+          mise exec -- goreleaser release --snapshot --clean
           tag=prerelease
           gh api -X PATCH "repos/$GH_REPO/git/refs/tags/$tag" -f sha="$GITHUB_SHA" -F force=true > /dev/null \
             || gh api "repos/$GH_REPO/git/refs" -f ref="refs/tags/$tag" -f sha="$GITHUB_SHA" > /dev/null
@@ -113,7 +112,9 @@ jobs:
           gh release edit "$tag" --notes "$(printf 'Rolling build of main at %s, replaced on every push.\n\n%s' "${GITHUB_SHA::7}" "$changes")"
 
       # Packages the Linux binaries GoReleaser just built; a stable X.Y.Z is
-      # also tagged X.Y, X and latest.
+      # also tagged X.Y, X and latest. The runner's Docker keeps images in
+      # containerd, so its own builder pushes both platforms without starting
+      # a BuildKit container first.
       - name: Publish the images
         run: |
           version=$(jq -r .version dist/release/metadata.json)
@@ -126,7 +127,6 @@ jobs:
           fi
           image=ghcr.io/${GH_REPO,,}
           docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<< "$GH_TOKEN"
-          docker buildx create --use > /dev/null
           docker buildx build --push --platform linux/amd64,linux/arm64 \
             --label "org.opencontainers.image.version=$version" \
             --label "org.opencontainers.image.revision=$(git rev-parse HEAD)" \
