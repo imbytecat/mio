@@ -1,11 +1,18 @@
-import { AlertCircleIcon, ClipboardPasteIcon, PlusIcon, RssIcon } from 'lucide-react'
+import {
+  AlertCircleIcon,
+  ClipboardPasteIcon,
+  PencilLineIcon,
+  PlusIcon,
+  ServerIcon,
+} from 'lucide-react'
 import { useRef, useState } from 'react'
 import { Link } from 'wouter'
 
 import { ALL, AllNodes, providerSource, type SourceFilter } from '@/components/proxies/all-nodes'
 import { reveal } from '@/components/proxies/helpers'
-import { ImportSheet, ManualProxies, NodeSheet } from '@/components/proxies/manual'
-import { Providers, ProviderSheet } from '@/components/proxies/providers'
+import { Sources } from '@/components/proxies/providers'
+import type { Kind } from '@/components/proxies/source'
+import { SourceSheet, type Start } from '@/components/proxies/source-sheet'
 import { Button } from '@/components/ui/button'
 import { Dialog } from '@/components/ui/dialog'
 import { Card, Empty } from '@/components/ui/misc'
@@ -13,10 +20,12 @@ import { useIntentOf } from '@/lib/intent'
 import { keyedItems, namedItems } from '@/lib/yaml'
 import { useDoc, useSyntaxError } from '@/store/editor'
 
-type Sheet =
-  | { kind: 'provider'; name: string | null; url?: string }
-  | { kind: 'node'; name: string | null }
-  | { kind: 'import' }
+interface Sheet {
+  kind: Kind
+  name: string | null
+  url?: string
+  start?: Start
+}
 
 const selector = (attr: string, name: string) => `[${attr}="${globalThis.CSS.escape(name)}"]`
 
@@ -28,29 +37,31 @@ export function ProxiesPage() {
   const [query, setQuery] = useState('')
   const allRef = useRef<HTMLDivElement>(null)
 
-  const providers = keyedItems(doc, 'proxy-providers').length
-  const manual = namedItems(doc, 'proxies').length
-  const empty = providers === 0 && manual === 0
+  const empty =
+    keyedItems(doc, 'proxy-providers').length === 0 && namedItems(doc, 'proxies').length === 0
 
-  const addSubscription = () => setSheet({ kind: 'provider', name: null })
-  const importNodes = () => setSheet({ kind: 'import' })
-  const showAll = () =>
+  const addSubscription = (url?: string) =>
+    setSheet({ kind: 'http', name: null, ...(url ? { url } : {}) })
+  const addSet = (start?: Start) =>
+    setSheet({ kind: 'inline', name: null, ...(start ? { start } : {}) })
+  const edit = (kind: Kind) => (name: string, start?: Start) =>
+    setSheet({ kind, name, ...(start ? { start } : {}) })
+  const showNodes = (name: string) => {
+    setSource(providerSource(name))
+    setQuery('')
     requestAnimationFrame(() =>
       allRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }),
     )
+  }
 
-  useIntentOf('add-subscription', addSubscription)
+  useIntentOf('add-subscription', () => addSubscription())
   useIntentOf('proxy-provider', (i) => reveal(selector('data-provider', i.name)))
   useIntentOf('proxy', (i) => {
-    const target = selector('data-proxy', i.name)
-    if (document.querySelector(target)) {
-      reveal(target)
-      return
-    }
-    // A node from a subscription: find it in the full list.
     setSource(ALL)
     setQuery(i.name)
-    showAll()
+    requestAnimationFrame(() =>
+      allRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }),
+    )
   })
 
   const close = () => setSheet(null)
@@ -72,69 +83,60 @@ export function ProxiesPage() {
       {empty ? (
         <Card className="shadow-none">
           <Empty
-            icon={<RssIcon />}
-            title="先添加一个订阅"
+            icon={<ServerIcon />}
+            title="还没有节点"
             action={
               <div className="flex flex-wrap justify-center gap-2">
-                <Button size="sm" onClick={addSubscription}>
+                <Button size="sm" onClick={() => addSubscription()}>
                   <PlusIcon />
                   添加订阅
                 </Button>
-                <Button size="sm" variant="outline" onClick={importNodes}>
+                <Button size="sm" variant="outline" onClick={() => addSet('paste')}>
                   <ClipboardPasteIcon />
-                  导入节点
+                  粘贴分享链接
+                </Button>
+                <Button size="sm" variant="outline" onClick={() => addSet('write')}>
+                  <PencilLineIcon />
+                  手动填写
                 </Button>
               </div>
             }
           >
-            粘贴机场给的订阅链接，节点会自动下载、加入策略组，并跟着机场更新。只有几条
-            vmess://、ss:// 之类的分享链接时，用「导入节点」。
+            有机场的订阅链接就添加订阅，节点会跟着机场自动更新。自建的服务器或单独买的线路，粘贴
+            vmess://、ss:// 之类的分享链接，或者手动填写。
           </Empty>
         </Card>
       ) : (
         <>
-          <Providers
-            onAdd={addSubscription}
-            onEdit={(name) => setSheet({ kind: 'provider', name })}
-            onShowNodes={(name) => {
-              setSource(providerSource(name))
-              setQuery('')
-              showAll()
-            }}
+          <Sources
+            kind="http"
+            onAdd={() => addSubscription()}
+            onEdit={edit('http')}
+            onShowNodes={showNodes}
           />
-          <ManualProxies
-            onAdd={() => setSheet({ kind: 'node', name: null })}
-            onImport={importNodes}
-            onEdit={(name) => setSheet({ kind: 'node', name })}
-          />
+          <Sources kind="inline" onAdd={addSet} onEdit={edit('inline')} onShowNodes={showNodes} />
           <div ref={allRef} className="scroll-mt-4">
             <AllNodes
               source={source}
               onSource={setSource}
               query={query}
               onQuery={setQuery}
-              onEdit={(name) => setSheet({ kind: 'node', name })}
+              onEditSet={(name) => setSheet({ kind: 'inline', name })}
             />
           </div>
         </>
       )}
 
       <Dialog open={sheet !== null} onOpenChange={(open) => !open && close()}>
-        {sheet?.kind === 'provider' && (
-          <ProviderSheet
-            key={`provider:${sheet.name ?? '+'}:${sheet.url ?? ''}`}
+        {sheet && (
+          <SourceSheet
+            key={`${sheet.kind}:${sheet.name ?? '+'}:${sheet.url ?? ''}:${sheet.start ?? ''}`}
+            kind={sheet.kind}
             name={sheet.name}
             url={sheet.url}
+            start={sheet.start}
             onDone={close}
-          />
-        )}
-        {sheet?.kind === 'node' && (
-          <NodeSheet key={`node:${sheet.name ?? '+'}`} name={sheet.name} onDone={close} />
-        )}
-        {sheet?.kind === 'import' && (
-          <ImportSheet
-            onDone={close}
-            onSubscribe={(url) => setSheet({ kind: 'provider', name: null, url })}
+            onSubscribe={(url) => addSubscription(url)}
           />
         )}
       </Dialog>

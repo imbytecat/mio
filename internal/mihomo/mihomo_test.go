@@ -84,6 +84,13 @@ proxy-providers:
     type: http
     url: not-a-url
   Clash: {type: inline, payload: []}
+  home:
+    type: inline
+    payload:
+      - {name: x, type: ss, dialer-proxy: ghost2}
+      - {name: x, type: ss}
+      - {type: ss}
+      - {name: y}
 proxy-groups:
   - {name: G1, type: select, proxies: [G2]}
   - {name: G2, type: select, proxies: [G1, missing]}
@@ -119,6 +126,11 @@ rules:
 		"error: 策略组 G5 没有成员：添加 proxies、use 或打开 include-all",
 		"error: 策略组 G6 的 empty-fallback 需要是节点或内置出口",
 		"error: 策略组 Clash 与代理集合重名",
+		"warning: 代理集合 Clash 还没有节点",
+		"error: 节点 x 的前置代理 ghost2 不存在",
+		"warning: 代理集合 home 里有多个节点叫 x，只有第一个生效",
+		"error: 代理集合 home 的第 3 个节点缺少 name",
+		"error: 节点 y 缺少 type",
 		"error: 规则集合 bad：mrs 格式只支持 domain 和 ipcidr",
 		"warning: 规则集合 unused 没有被任何规则使用",
 		"error: 规则集合 nope 不存在",
@@ -144,6 +156,10 @@ proxies:
   - {name: hk, type: ss, server: 1.1.1.1, port: 1, cipher: aes-128-gcm, password: x}
 proxy-providers:
   sub: {type: http, url: "https://example.com/sub"}
+  home:
+    type: inline
+    payload:
+      - {name: h1, type: ss, server: 1.1.1.1, port: 1, cipher: aes-128-gcm, password: x, dialer-proxy: Proxy}
 proxy-groups:
   - {name: Proxy, type: select, include-all: true}
 rules:
@@ -451,42 +467,55 @@ func TestParseRuleSetMRS(t *testing.T) {
 	}
 }
 
-func TestApplyProvider(t *testing.T) {
+func TestRunProvider(t *testing.T) {
 	proxies := []map[string]any{
 		{"name": "HK 01", "type": "ss"},
 		{"name": "HK 02", "type": "vmess"},
 		{"name": "US 01", "type": "ss"},
 		{"name": "剩余流量：10G", "type": "ss"},
 		{"name": "HK 01", "type": "ss"},
+		{"name": "JP 01", "type": "ss"},
 		{"type": "ss"},
 	}
 	p := ProxyProvider{
-		Filter: "US`HK", ExcludeFilter: "流量", ExcludeType: "vmess", DialerProxy: "relay",
+		Filter: "US`HK", ExcludeFilter: "流量", ExcludeType: "VMess", DialerProxy: "relay",
 		Override: map[string]any{
 			"udp":               true,
 			"additional-prefix": "[A] ",
 			"proxy-name":        []any{map[string]any{"pattern": "(\\d+)$", "target": "#$1"}},
 		},
 	}
-	kept, err := ApplyProvider(p, proxies)
+	outcomes, err := RunProvider(p, proxies)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var names []string
-	for _, m := range kept {
-		names = append(names, m["name"].(string))
-		if m["dialer-proxy"] != "relay" || m["udp"] != true {
-			t.Errorf("%v: override not applied", m)
+	var got []string
+	for _, o := range outcomes {
+		if o.Proxy == nil {
+			got = append(got, o.Name+" ✗ "+o.Dropped)
+			continue
+		}
+		got = append(got, o.Name+" → "+o.Proxy["name"].(string))
+		if o.Proxy["dialer-proxy"] != "relay" || o.Proxy["udp"] != true {
+			t.Errorf("%v: override not applied", o.Proxy)
 		}
 	}
-	if want := []string{"[A] US #01", "[A] HK #01"}; !slices.Equal(names, want) {
-		t.Errorf("names %v, want %v", names, want)
+	want := []string{
+		"US 01 → [A] US #01", "HK 01 → [A] HK #01",
+		"HK 02 ✗ type", "剩余流量：10G ✗ exclude", "HK 01 ✗ duplicate", "JP 01 ✗ filter",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("outcomes\n%v\nwant\n%v", got, want)
 	}
 	if proxies[0]["name"] != "HK 01" {
 		t.Error("input was modified")
 	}
-	if _, err := ApplyProvider(ProxyProvider{Filter: "("}, proxies); err == nil {
+	if _, err := RunProvider(ProxyProvider{Filter: "("}, proxies); err == nil {
 		t.Error("bad filter accepted")
+	}
+	all, _ := RunProvider(ProxyProvider{}, proxies)
+	if len(all) != 6 || all[4].Proxy == nil || all[5].Dropped != "duplicate" {
+		t.Errorf("no filters: %+v", all)
 	}
 }
 
@@ -498,6 +527,9 @@ func TestReadPasted(t *testing.T) {
 	}
 	if len(proxies) != 2 || skipped != 1 || proxies[0]["name"] != "HK 01" || proxies[1]["type"] != "trojan" {
 		t.Errorf("links: %v skipped %d", proxies, skipped)
+	}
+	if proxies[0]["port"] != 8388 || proxies[1]["port"] != 443 {
+		t.Errorf("ports should be numbers: %#v %#v", proxies[0]["port"], proxies[1]["port"])
 	}
 	encoded := base64.StdEncoding.EncodeToString([]byte(links))
 	if proxies, _, err := ReadPasted(encoded); err != nil || len(proxies) != 2 {

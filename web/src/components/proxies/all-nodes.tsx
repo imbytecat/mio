@@ -1,24 +1,27 @@
 import { useVirtualizer } from '@tanstack/react-virtual'
-import { CopyIcon, PencilIcon, SearchIcon, XIcon } from 'lucide-react'
+import { CopyIcon, PencilIcon, SearchIcon, SquareCodeIcon, XIcon } from 'lucide-react'
 import { useMemo, useRef } from 'react'
 import { toast } from 'sonner'
+import { navigate } from 'wouter/use-browser-location'
 
 import { Button } from '@/components/ui/button'
 import { Select, Tooltip } from '@/components/ui/menu'
 import { Card, Mono, Spinner } from '@/components/ui/misc'
+import { request } from '@/lib/intent'
 import type { Node } from '@/lib/types'
 import { copyText } from '@/lib/utils'
-import { keyedItems } from '@/lib/yaml'
-import { useDoc, useEditor } from '@/store/editor'
+import { findNamed, keyedItems, lineOf, str } from '@/lib/yaml'
+import { docOf, useDoc, useEditor } from '@/store/editor'
 
 import { address, typeLabel } from './helpers'
 import { SectionHeader } from './section'
 
-/** "all", "manual" or "p:<provider>"; provider names can be anything. */
+/** "all", "loose" or "p:<provider>"; provider names can be anything. */
 export type SourceFilter = string
 
 export const ALL = 'all'
-const MANUAL = 'manual'
+// Nodes listed in `proxies` itself, from a pasted config.
+const LOOSE = 'loose'
 export const providerSource = (name: string): SourceFilter => `p:${name}`
 
 const ROW = 40
@@ -27,7 +30,16 @@ const HEADER = 34
 type Row = { kind: 'header'; source: string; count: number } | { kind: 'node'; node: Node }
 
 function sourceLabel(source: string): string {
-  return source === '' ? '手动节点' : source
+  return source === '' ? 'proxies 里的节点' : source
+}
+
+/** Opens the YAML page at a node of `proxies`. */
+function showInYAML(profileId: string | null, name: string) {
+  const text = useEditor.getState().text
+  const found = findNamed(docOf(text), 'proxies', name)
+  navigate(`/p/${profileId}/yaml`)
+  const line = found ? lineOf(text, found.node) : null
+  if (line) request({ kind: 'line', line })
 }
 
 export function AllNodes({
@@ -35,26 +47,33 @@ export function AllNodes({
   onSource,
   query,
   onQuery,
-  onEdit,
+  onEditSet,
 }: {
   source: SourceFilter
   onSource: (source: SourceFilter) => void
   query: string
   onQuery: (query: string) => void
-  onEdit: (name: string) => void
+  /** Opens a set of nodes written into the config. */
+  onEditSet: (name: string) => void
 }) {
   const doc = useDoc()
+  const profileId = useEditor((s) => s.profileId)
   const nodes = useEditor((s) => s.inspection?.nodes)
   const states = useEditor((s) => s.inspection?.providers)
-  const providers = useMemo(() => keyedItems(doc, 'proxy-providers').map((p) => p.name), [doc])
+  const list = useMemo(() => keyedItems(doc, 'proxy-providers'), [doc])
+  const providers = useMemo(() => list.map((p) => p.name), [list])
+  const sets = useMemo(
+    () => new Set(list.filter((p) => str(p.node.get('type')) === 'inline').map((p) => p.name)),
+    [list],
+  )
   const pending = providers.filter((p) => {
     const st = states?.[p]
     return !st || st.status === 'pending' || st.refreshing
   })
 
-  // Manual nodes first, then providers in the order the profile lists them.
+  // Providers in the order the profile lists them, then nodes of `proxies`.
   const bySource = useMemo(() => {
-    const map = new Map<string, Node[]>([['', []]])
+    const map = new Map<string, Node[]>()
     for (const p of providers) map.set(p, [])
     for (const n of nodes ?? []) {
       const list = map.get(n.source)
@@ -73,7 +92,7 @@ export function AllNodes({
       (n.server ?? '').toLowerCase().includes(q)
     const out: Row[] = []
     for (const [src, list] of bySource) {
-      if (source === MANUAL && src !== '') continue
+      if (source === LOOSE && src !== '') continue
       if (source.startsWith('p:') && src !== source.slice(2)) continue
       const hits = list.filter(match)
       if (hits.length === 0) continue
@@ -94,13 +113,14 @@ export function AllNodes({
     overscan: 12,
   })
 
+  const loose = bySource.get('')?.length ?? 0
   const options = [
     { value: ALL, label: `全部来源 · ${total}` },
-    { value: MANUAL, label: `手动节点 · ${bySource.get('')?.length ?? 0}` },
     ...providers.map((p) => ({
       value: providerSource(p),
       label: `${p} · ${bySource.get(p)?.length ?? 0}`,
     })),
+    ...(loose > 0 ? [{ value: LOOSE, label: `${sourceLabel('')} · ${loose}` }] : []),
   ]
 
   const copy = async (name: string) => {
@@ -112,7 +132,7 @@ export function AllNodes({
       <SectionHeader
         title="全部节点"
         count={shown === total ? total : `${shown} / ${total}`}
-        description="订阅和手动节点汇总在这里，客户端里能选到的就是这些。订阅里的节点由机场决定，只能查看。"
+        description="订阅和手动节点汇总在这里，名称是设备上看到的样子。订阅里的节点由机场决定，只能查看。"
       />
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative min-w-48 flex-1 sm:max-w-xs">
@@ -192,7 +212,16 @@ export function AllNodes({
                   )
                 }
                 const n = row.node
-                const manual = n.source === ''
+                const action =
+                  n.source === ''
+                    ? {
+                        label: '在 YAML 中编辑',
+                        icon: <SquareCodeIcon />,
+                        run: () => showInYAML(profileId, n.name),
+                      }
+                    : sets.has(n.source)
+                      ? { label: '编辑这组', icon: <PencilIcon />, run: () => onEditSet(n.source) }
+                      : { label: '复制节点名', icon: <CopyIcon />, run: () => void copy(n.name) }
                 return (
                   <div
                     key={`n:${n.source}:${v.index}`}
@@ -219,31 +248,17 @@ export function AllNodes({
                         {sourceLabel(n.source)}
                       </span>
                     )}
-                    {manual ? (
-                      <Tooltip content="编辑">
-                        <Button
-                          variant="ghost"
-                          size="icon-xs"
-                          aria-label="编辑"
-                          className="text-muted-foreground md:opacity-0 md:group-hover:opacity-100 md:focus-visible:opacity-100"
-                          onClick={() => onEdit(n.name)}
-                        >
-                          <PencilIcon />
-                        </Button>
-                      </Tooltip>
-                    ) : (
-                      <Tooltip content="复制节点名">
-                        <Button
-                          variant="ghost"
-                          size="icon-xs"
-                          aria-label="复制节点名"
-                          className="text-muted-foreground md:opacity-0 md:group-hover:opacity-100 md:focus-visible:opacity-100"
-                          onClick={() => void copy(n.name)}
-                        >
-                          <CopyIcon />
-                        </Button>
-                      </Tooltip>
-                    )}
+                    <Tooltip content={action.label}>
+                      <Button
+                        variant="ghost"
+                        size="icon-xs"
+                        aria-label={action.label}
+                        className="text-muted-foreground md:opacity-0 md:group-hover:opacity-100 md:focus-visible:opacity-100"
+                        onClick={action.run}
+                      >
+                        {action.icon}
+                      </Button>
+                    </Tooltip>
                   </div>
                 )
               })}

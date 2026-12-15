@@ -15,8 +15,6 @@ const blank = `mixed-port: 7890
 mode: rule
 log-level: info
 
-proxies: []
-
 proxy-providers: {}
 
 proxy-groups:

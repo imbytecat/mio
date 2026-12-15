@@ -141,40 +141,66 @@ func (s *Server) snapshotState(req upstream.Request) (SourceState, *store.Snapsh
 	return st, sn
 }
 
-// proxyState returns nil nodes when the provider's content is unknown.
-func (s *Server) proxyState(p mihomo.ProxyProvider) (SourceState, []mihomo.Node) {
-	var raw []map[string]any
-	var st SourceState
+// proxySource returns the proxies a provider lists before filtering, nil when
+// its content is unknown.
+func (s *Server) proxySource(p mihomo.ProxyProvider) (SourceState, []map[string]any) {
 	switch p.Type {
 	case "inline":
-		st.Status = "local"
-		raw = p.Payload
+		if p.Payload == nil {
+			return SourceState{Status: "local"}, []map[string]any{}
+		}
+		return SourceState{Status: "local"}, p.Payload
 	case "http":
 		req := proxyRequest(p)
-		var sn *store.Snapshot
-		st, sn = s.snapshotState(req)
+		st, sn := s.snapshotState(req)
 		if sn == nil {
 			return st, nil
 		}
 		st.Usage = parseUsage(sn.Info)
-		parsed, err := s.proxies(req, sn)
+		raw, err := s.proxies(req, sn)
 		if err != nil {
 			st.Status, st.Error = "error", err.Error()
 			return st, nil
 		}
-		raw = parsed
-	default:
-		return SourceState{Status: "error", Error: "type 需要是 http 或 inline"}, nil
+		return st, raw
 	}
-	kept, err := mihomo.ApplyProvider(p, raw)
+	return SourceState{Status: "error", Error: "type 需要是 http 或 inline"}, nil
+}
+
+// proxyOutcomes runs a provider over its proxies, nil when they are unknown.
+func (s *Server) proxyOutcomes(p mihomo.ProxyProvider) (SourceState, []mihomo.Outcome) {
+	st, raw := s.proxySource(p)
+	if raw == nil {
+		return st, nil
+	}
+	outcomes, err := mihomo.RunProvider(p, raw)
 	if err != nil {
 		st.Status, st.Error = "error", err.Error()
 		return st, nil
 	}
-	st.Total, st.Count = len(raw), len(kept)
-	nodes := make([]mihomo.Node, len(kept))
-	for i, m := range kept {
-		nodes[i] = mihomo.Describe(m, p.Name)
+	st.Total = len(raw)
+	for _, o := range outcomes {
+		if o.Proxy != nil {
+			st.Count++
+		}
+	}
+	if outcomes == nil {
+		outcomes = []mihomo.Outcome{}
+	}
+	return st, outcomes
+}
+
+// proxyState returns nil nodes when the provider's content is unknown.
+func (s *Server) proxyState(p mihomo.ProxyProvider) (SourceState, []mihomo.Node) {
+	st, outcomes := s.proxyOutcomes(p)
+	if outcomes == nil {
+		return st, nil
+	}
+	nodes := make([]mihomo.Node, 0, st.Count)
+	for _, o := range outcomes {
+		if o.Proxy != nil {
+			nodes = append(nodes, mihomo.Describe(o.Proxy, p.Name))
+		}
 	}
 	return st, nodes
 }

@@ -1,7 +1,8 @@
+import { useEffect, useState } from 'react'
 import { Document, isMap, isSeq, parseDocument, type YAMLMap } from 'yaml'
 
 import type { Usage } from '@/lib/types'
-import { bool, formatOptions, namedItems, str, strList, type Doc, type Named } from '@/lib/yaml'
+import { bool, formatOptions, namedItems, str, strList, type Doc } from '@/lib/yaml'
 
 // Proxy types Mihomo v1.19 parses (adapter/parser.go), with display names.
 const TYPE_LABEL: Record<string, string> = {
@@ -198,8 +199,8 @@ export function groupInfos(doc: Doc): GroupInfo[] {
 }
 
 /**
- * Groups a new subscription should join: the ones that already use other
- * subscriptions, otherwise the first select group.
+ * Groups a new subscription or set of nodes should join: the ones that already
+ * use other providers, otherwise the first select group.
  */
 export function defaultProviderGroups(groups: GroupInfo[]): string[] {
   const users = groups.filter((g) => !g.allProviders && g.use.length > 0).map((g) => g.name)
@@ -208,38 +209,21 @@ export function defaultProviderGroups(groups: GroupInfo[]): string[] {
   return first ? [first.name] : []
 }
 
-/** Groups new manual nodes should join: those holding other manual nodes, else the first select group. */
-export function defaultNodeGroups(groups: GroupInfo[], manual: string[]): string[] {
-  const names = new Set(manual)
-  const holders = groups
-    .filter((g) => !g.allProxies && g.proxies.some((p) => names.has(p)))
-    .map((g) => g.name)
-  if (holders.length > 0) return holders
-  const first = groups.find((g) => g.type === 'select' && !g.allProxies)
-  return first ? [first.name] : []
-}
-
-/** Adds or removes a name in a list key (`use`, `proxies`) of a group, keeping its style. */
-export function setListMember(
-  doc: Doc,
-  group: YAMLMap,
-  key: 'use' | 'proxies',
-  name: string,
-  on: boolean,
-) {
-  const list = group.get(key, true)
+/** Adds or removes a provider in the `use` list of a group, keeping its style. */
+export function setUse(doc: Doc, group: YAMLMap, name: string, on: boolean) {
+  const list = group.get('use', true)
   const has = isSeq(list) && list.items.some((i) => str(i) === name)
   if (on && !has) {
     if (isSeq(list)) {
       list.items.push(doc.createNode(name))
       return
     }
-    const sibling = group.get(key === 'use' ? 'proxies' : 'use', true)
+    const sibling = group.get('proxies', true)
     const flow = isSeq(sibling) ? sibling.flow : group.flow
-    group.set(key, doc.createNode([name], { flow: Boolean(flow) }))
+    group.set('use', doc.createNode([name], { flow: Boolean(flow) }))
   } else if (!on && has && isSeq(list)) {
     list.items = list.items.filter((i) => str(i) !== name)
-    if (list.items.length === 0) group.delete(key)
+    if (list.items.length === 0) group.delete('use')
   }
 }
 
@@ -260,32 +244,6 @@ export function address(server: string | undefined, port: number | string | unde
   if (!server) return ''
   const host = server.includes(':') && !server.startsWith('[') ? `[${server}]` : server
   return port === undefined || port === '' ? host : `${host}:${port}`
-}
-
-/** One entry of the top-level `proxies` list, as the page shows it. */
-export interface ProxyEntry {
-  index: number
-  name: string
-  type: string
-  server: string
-  port: string
-  udp: boolean
-  dialer: string
-  node: YAMLMap
-}
-
-export function readProxy(item: Named): ProxyEntry {
-  const n = item.node
-  return {
-    index: item.index,
-    name: item.name,
-    type: str(n.get('type')),
-    server: str(n.get('server')),
-    port: str(n.get('port')),
-    udp: bool(n.get('udp')),
-    dialer: str(n.get('dialer-proxy')),
-    node: n,
-  }
 }
 
 /** One list item as a block YAML document, for editing on its own. */
@@ -311,4 +269,39 @@ udp: true
 export function looksLikeSubscription(text: string): string | null {
   const t = text.trim()
   return /^https?:\/\/\S+$/.test(t) ? t : null
+}
+
+/** Why a provider leaves a proxy out, see PreviewNode.dropped. */
+export const DROP_REASON: Record<string, string> = {
+  type: '协议被排除',
+  exclude: '匹配排除规则',
+  filter: '不匹配保留规则',
+  duplicate: '重名，只保留第一个',
+}
+
+/** What the panel shows about a node written as YAML. */
+export interface NodeSummary {
+  name: string
+  type: string
+  server: string
+  port: string
+}
+
+export function summarize(node: YAMLMap): NodeSummary {
+  return {
+    name: str(node.get('name')),
+    type: str(node.get('type')),
+    server: str(node.get('server')),
+    port: str(node.get('port')),
+  }
+}
+
+/** A value that settles `ms` after it last changed. */
+export function useDebounced<T>(value: T, ms: number): T {
+  const [v, setV] = useState(value)
+  useEffect(() => {
+    const t = setTimeout(() => setV(value), ms)
+    return () => clearTimeout(t)
+  }, [value, ms])
+  return v
 }

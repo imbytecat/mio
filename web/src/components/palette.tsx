@@ -38,7 +38,7 @@ import { api } from '@/lib/api'
 import { request, type Intent } from '@/lib/intent'
 import { cycleTheme } from '@/lib/theme'
 import { modKey } from '@/lib/utils'
-import { keyedItems, namedItems } from '@/lib/yaml'
+import { keyedItems, namedItems, str } from '@/lib/yaml'
 import { flush, redo, undo, useDoc, useEditor } from '@/store/editor'
 
 import { usePublish } from './publish-dialog'
@@ -202,7 +202,7 @@ export function Palette() {
       ...keyedItems(doc, 'proxy-providers').map((p) => ({
         id: `pp:${p.name}`,
         label: p.name,
-        hint: '订阅',
+        hint: str(p.node.get('type')) === 'inline' ? '手动节点' : '订阅',
         icon: <ServerIcon />,
         run: () => go(`${base}/proxies`, { kind: 'proxy-provider', name: p.name }),
       })),

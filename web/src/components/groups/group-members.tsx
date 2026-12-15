@@ -263,7 +263,7 @@ function Providers({ group }: { group: GroupView }) {
         hint={
           all
             ? '包含全部代理集合，以后新加的也会自动包含。'
-            : '订阅里的节点。打开右边的开关可以包含全部代理集合。'
+            : '订阅和手动节点组。打开右边的开关可以包含全部代理集合。'
         }
         control={
           <Switch
@@ -274,7 +274,9 @@ function Providers({ group }: { group: GroupView }) {
         }
       />
       {providers.length === 0 && missing.length === 0 ? (
-        <p className="text-xs text-muted-foreground">还没有代理集合，可以在「节点」页添加订阅。</p>
+        <p className="text-xs text-muted-foreground">
+          还没有代理集合，可以在「节点」页添加订阅或手动节点。
+        </p>
       ) : (
         <ul className="grid overflow-hidden rounded-lg border">
           {providers.map((name) => {
@@ -493,7 +495,7 @@ function Effective({
   if (!hasSources(group)) {
     return (
       <p className="text-[13px] leading-relaxed text-muted-foreground">
-        还没有成员。手动添加，或者打开「包含全部节点」、选择代理集合。
+        还没有成员。手动添加，或者选择代理集合。
       </p>
     )
   }
@@ -581,6 +583,9 @@ export function MembersSection({
   typing: boolean
   onDraft: (d: FilterDrafts) => void
 }) {
+  const doc = useDoc()
+  // Only configs pasted with nodes in `proxies` itself have any.
+  const loose = namedItems(doc, 'proxies').length > 0
   const list = shownMembers(result, server, preferLocal)
   const error = 'error' in result ? result.error : null
   const count = list && hasSources(group) ? memberCount(group, list.members) : null
@@ -589,20 +594,22 @@ export function MembersSection({
     <>
       <Section
         title="成员"
-        description="依次收集手动添加的成员、proxies 里的节点和代理集合里的节点。"
+        description="依次收集手动添加的成员和代理集合（订阅、手动节点组）里的节点。"
       >
         <ExplicitMembers group={group} />
-        <SwitchRow
-          label="包含全部节点"
-          hint="proxies 里定义的所有节点，按名称排序，会经过下面的筛选。"
-          control={
-            <Switch
-              checked={group.includeAll || group.includeAllProxies}
-              aria-label="包含全部节点"
-              onCheckedChange={(on) => toggleIncludeAll(group, 'proxies', on)}
-            />
-          }
-        />
+        {(loose || group.includeAllProxies) && (
+          <SwitchRow
+            label="包含全部节点"
+            hint="proxies 里直接写的所有节点，按名称排序，会经过下面的筛选。"
+            control={
+              <Switch
+                checked={group.includeAll || group.includeAllProxies}
+                aria-label="包含全部节点"
+                onCheckedChange={(on) => toggleIncludeAll(group, 'proxies', on)}
+              />
+            }
+          />
+        )}
         <Providers group={group} />
       </Section>
       <Section

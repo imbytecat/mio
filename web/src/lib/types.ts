@@ -40,6 +40,20 @@ export interface Node {
   source: string
 }
 
+/** One proxy of a provider being edited, see POST /api/preview/proxies. */
+export interface PreviewNode extends Node {
+  /** The name in the source, when the provider renames it. */
+  original?: string
+  /** Why the provider leaves the proxy out. */
+  dropped?: 'type' | 'exclude' | 'filter' | 'duplicate'
+}
+
+export interface ProxyPreview {
+  state: SourceState
+  /** Kept proxies in the order devices list them, then the dropped ones. */
+  nodes: PreviewNode[]
+}
+
 export interface GroupMembers {
   members: string[]
   pending?: string[]

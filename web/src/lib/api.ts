@@ -5,6 +5,7 @@ import type {
   Link,
   Profile,
   ProfileInfo,
+  ProxyPreview,
   Resolution,
   SessionStatus,
   Template,
@@ -117,6 +118,8 @@ export const api = {
     post<Inspection>('/api/refresh', { text, ...opts }),
   resolve: (text: string, target: string, network: 'tcp' | 'udp') =>
     post<Resolution>('/api/resolve', { text, target, network }),
+  /** What a proxy-provider being edited gives devices; starts downloading a new subscription. */
+  previewProxies: (provider: unknown) => post<ProxyPreview>('/api/preview/proxies', { provider }),
   convert: (text: string) =>
     post<{ proxies: ConvertedProxy[]; skipped: number }>('/api/convert', { text }),
   /** What devices get for a config, compiled from Mio's copies of its downloads. */

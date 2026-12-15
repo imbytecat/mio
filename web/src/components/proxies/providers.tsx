@@ -1,59 +1,39 @@
 import { useMutation } from '@tanstack/react-query'
 import {
-  ChevronRightIcon,
+  ClipboardPasteIcon,
   GlobeIcon,
   ListIcon,
   ListTreeIcon,
   MoreHorizontalIcon,
   PencilIcon,
+  PencilLineIcon,
   PlusIcon,
   RefreshCwIcon,
   SquareCodeIcon,
   Trash2Icon,
-  XIcon,
 } from 'lucide-react'
-import { useMemo, useState, type ReactNode } from 'react'
+import { useMemo } from 'react'
 import { toast } from 'sonner'
 import { navigate } from 'wouter/use-browser-location'
 import { isMap, isSeq, type YAMLMap } from 'yaml'
 
-import { OutboundPicker } from '@/components/outbound-picker'
 import { Button } from '@/components/ui/button'
 import { confirm } from '@/components/ui/confirm'
-import { SheetContent, SheetLayout } from '@/components/ui/dialog'
-import { Field, Input, Textarea } from '@/components/ui/input'
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-  Select,
-  Switch,
   Tooltip,
 } from '@/components/ui/menu'
 import { Card, Meter, Mono, Spinner } from '@/components/ui/misc'
 import { api, errorMessage } from '@/lib/api'
 import { request } from '@/lib/intent'
-import { providerUsers, removeProviderUse, renameProxyProvider } from '@/lib/refs'
+import { providerUsers, removeProviderUse } from '@/lib/refs'
 import type { Diagnostic, SourceState } from '@/lib/types'
 import { cn, formatBytes, formatDate, maskURL, timeAgo } from '@/lib/utils'
-import {
-  bool,
-  ensureMap,
-  findKeyed,
-  keyedItems,
-  lineOf,
-  mapOf,
-  namedItems,
-  num,
-  outboundNames,
-  setValue,
-  str,
-  uniqueName,
-  value,
-  type Doc,
-} from '@/lib/yaml'
+import { keyedItems, lineOf, mapOf, namedItems, seqOf, str } from '@/lib/yaml'
 import {
   apply,
   diagnosticsAt,
@@ -64,26 +44,17 @@ import {
   useEditor,
 } from '@/store/editor'
 
-import { GroupChecklist } from './group-checklist'
-import {
-  defaultProviderGroups,
-  formatHeaders,
-  groupInfos,
-  nameFromURL,
-  parseHeaders,
-  setListMember,
-  usageView,
-  type GroupInfo,
-} from './helpers'
+import { groupInfos, usageView, type GroupInfo } from './helpers'
 import { Problems, SectionHeader } from './section'
-
-type Kind = 'http' | 'inline'
+import type { Kind } from './source'
+import type { Start } from './source-sheet'
 
 interface Provider {
   name: string
   kind: Kind
   url: string
-  payload: number
+  /** Names of the nodes a set lists. */
+  nodes: string[]
   node: YAMLMap
 }
 
@@ -93,17 +64,10 @@ function readProvider(name: string, node: YAMLMap): Provider {
     name,
     kind: str(node.get('type')) === 'inline' ? 'inline' : 'http',
     url: str(node.get('url')),
-    payload: isSeq(payload) ? payload.items.length : 0,
+    nodes: isSeq(payload) ? payload.items.map((i) => (isMap(i) ? str(i.get('name')) : '')) : [],
     node,
   }
 }
-
-const INTERVALS = [
-  { value: '3600', label: '每小时' },
-  { value: '21600', label: '每 6 小时' },
-  { value: '43200', label: '每 12 小时' },
-  { value: '86400', label: '每天' },
-]
 
 // ---------------------------------------------------------------------------
 // Cards
@@ -111,6 +75,8 @@ const INTERVALS = [
 function StatusDot({ state }: { state: SourceState | undefined }) {
   if (!state || state.status === 'pending' || state.refreshing)
     return <Spinner className="size-3.5" />
+  // Nodes written into the config have nothing to download.
+  if (state.status === 'local') return null
   const tone =
     state.status === 'ok'
       ? 'tone-green'
@@ -188,7 +154,7 @@ function ProviderCard({
   problems: Diagnostic[]
   refreshing: boolean
   onRefresh: () => void
-  onEdit: () => void
+  onEdit: (start?: Start) => void
   onShowNodes: () => void
   onDelete: () => void
 }) {
@@ -199,24 +165,29 @@ function ProviderCard({
   // The card says this itself, no need to repeat the checker.
   const shown = problems.filter((d) => !d.message.includes('没有被任何策略组使用'))
   const source =
-    provider.kind === 'http' ? maskURL(provider.url) : `内联 ${provider.payload} 个节点`
+    provider.kind === 'http' ? maskURL(provider.url) : provider.nodes.filter(Boolean).join('、')
   return (
     <Card data-provider={provider.name} className="grid content-start gap-3 p-4">
       <div className="flex items-start gap-2.5">
         <div className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground [&_svg]:size-3.5">
           {provider.kind === 'http' ? <GlobeIcon /> : <ListIcon />}
         </div>
-        <button type="button" onClick={onEdit} className="grid min-w-0 flex-1 gap-0.5 text-left">
+        <button
+          type="button"
+          onClick={() => onEdit()}
+          className="grid min-w-0 flex-1 gap-0.5 text-left"
+        >
           <span className="flex items-center gap-2">
             <span className="truncate font-medium">{provider.name}</span>
             <StatusDot state={refreshing ? { status: 'pending', count: 0 } : state} />
           </span>
-          <Mono
-            className="truncate text-xs text-muted-foreground"
-            title={provider.kind === 'http' ? undefined : source}
-          >
-            {source || '未填写地址'}
-          </Mono>
+          {provider.kind === 'http' ? (
+            <Mono className="truncate text-xs text-muted-foreground">{source || '未填写地址'}</Mono>
+          ) : (
+            <span className="truncate text-xs text-muted-foreground" title={source}>
+              {source || '还没有节点'}
+            </span>
+          )}
         </button>
         <div className="flex shrink-0 items-center">
           {provider.kind === 'http' && (
@@ -239,10 +210,22 @@ function ProviderCard({
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent>
-              <DropdownMenuItem onSelect={onEdit}>
+              <DropdownMenuItem onSelect={() => onEdit()}>
                 <PencilIcon />
                 编辑
               </DropdownMenuItem>
+              {provider.kind === 'inline' && (
+                <>
+                  <DropdownMenuItem onSelect={() => onEdit('paste')}>
+                    <ClipboardPasteIcon />
+                    粘贴分享链接
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => onEdit('write')}>
+                    <PencilLineIcon />
+                    手动填写节点
+                  </DropdownMenuItem>
+                </>
+              )}
               <DropdownMenuItem onSelect={onShowNodes}>
                 <ListTreeIcon />
                 查看节点
@@ -283,7 +266,12 @@ function ProviderCard({
         ) : (
           <>
             <span className="text-warning">没有策略组在用它，节点不会出现在客户端里</span>
-            <Button variant="link" size="xs" className="ml-auto h-auto px-0" onClick={onEdit}>
+            <Button
+              variant="link"
+              size="xs"
+              className="ml-auto h-auto px-0"
+              onClick={() => onEdit()}
+            >
               加入策略组
             </Button>
           </>
@@ -294,23 +282,44 @@ function ProviderCard({
   )
 }
 
-export function Providers({
+const SECTION = {
+  http: {
+    title: '订阅',
+    description: '机场给的订阅链接。Mio 定时下载，把节点编译进设备拿到的配置。',
+  },
+  inline: {
+    title: '手动节点',
+    description:
+      '自建的服务器或单独买的线路，按用途分组写在配置里，不随订阅更新。策略组像使用订阅一样使用整组。',
+  },
+}
+
+/** The subscriptions, or the sets of nodes written into the config. */
+export function Sources({
+  kind,
   onAdd,
   onEdit,
   onShowNodes,
 }: {
-  onAdd: () => void
-  onEdit: (name: string) => void
+  kind: Kind
+  onAdd: (start?: Start) => void
+  onEdit: (name: string, start?: Start) => void
   onShowNodes: (name: string) => void
 }) {
   const doc = useDoc()
   const states = useEditor((s) => s.inspection?.providers)
   const diagnostics = useDiagnostics()
+  const profileId = useEditor((s) => s.profileId)
   const providers = useMemo(
-    () => keyedItems(doc, 'proxy-providers').map((p) => readProvider(p.name, p.node)),
-    [doc],
+    () =>
+      keyedItems(doc, 'proxy-providers')
+        .map((p) => readProvider(p.name, p.node))
+        .filter((p) => p.kind === kind),
+    [doc, kind],
   )
   const groups = useMemo(() => groupInfos(doc), [doc])
+  // Nodes listed in `proxies` itself, from a pasted config.
+  const loose = kind === 'inline' ? namedItems(doc, 'proxies').length : 0
 
   const refresh = useMutation({
     mutationFn: (names: string[]) => api.refresh(useEditor.getState().text, { proxies: names }),
@@ -345,7 +354,7 @@ export function Providers({
         g.use[0] === p.name,
     )
     const ok = await confirm({
-      title: `删除订阅「${p.name}」？`,
+      title: p.kind === 'http' ? `删除订阅「${p.name}」？` : `删除「${p.name}」这组节点？`,
       description: (
         <>
           {users.length > 0
@@ -363,50 +372,71 @@ export function Providers({
       destructive: true,
     })
     if (!ok) return
-    const done = apply((d) => {
-      removeProviderUse(d, p.name)
-      mapOf(d, 'proxy-providers')?.delete(p.name)
-    }, `删除订阅 ${p.name}`)
+    const done = apply(
+      (d) => {
+        removeProviderUse(d, p.name)
+        mapOf(d, 'proxy-providers')?.delete(p.name)
+      },
+      p.kind === 'http' ? `删除订阅 ${p.name}` : `删除节点组 ${p.name}`,
+    )
     if (!done) toast.error('YAML 有语法错误，请先在 YAML 页修复')
   }
 
-  const http = providers.filter((p) => p.kind === 'http').map((p) => p.name)
+  const names = providers.map((p) => p.name)
+  const { title, description } = SECTION[kind]
 
   return (
     <section className="grid gap-4">
       <SectionHeader
-        title="订阅"
+        title={title}
         count={providers.length}
-        description="机场给的订阅链接。Mio 定时下载，把节点编译进设备拿到的配置。"
+        description={description}
         actions={
-          <>
-            {http.length > 1 && (
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => refresh.mutate(http)}
-                disabled={refresh.isPending}
-              >
-                <RefreshCwIcon className={cn(refresh.isPending && 'animate-spin')} />
-                全部更新
+          kind === 'http' ? (
+            <>
+              {names.length > 1 && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => refresh.mutate(names)}
+                  disabled={refresh.isPending}
+                >
+                  <RefreshCwIcon className={cn(refresh.isPending && 'animate-spin')} />
+                  全部更新
+                </Button>
+              )}
+              <Button size="sm" onClick={() => onAdd()}>
+                <PlusIcon />
+                添加订阅
               </Button>
-            )}
-            <Button size="sm" onClick={onAdd}>
+            </>
+          ) : (
+            <Button size="sm" variant="outline" onClick={() => onAdd()}>
               <PlusIcon />
-              添加订阅
+              新建一组
             </Button>
-          </>
+          )
         }
       />
       {providers.length === 0 ? (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed px-4 py-3.5">
           <p className="text-sm text-muted-foreground">
-            还没有订阅。粘贴机场给的订阅链接，节点会自动下载并加入策略组。
+            {kind === 'http'
+              ? '还没有订阅。粘贴机场给的订阅链接，节点会自动下载并加入策略组。'
+              : '还没有手动节点。粘贴分享链接或者手动填写，放在一组里。'}
           </p>
-          <Button size="sm" variant="outline" onClick={onAdd}>
-            <PlusIcon />
-            添加订阅
-          </Button>
+          {kind === 'inline' && (
+            <div className="flex flex-wrap gap-2">
+              <Button size="sm" variant="outline" onClick={() => onAdd('paste')}>
+                <ClipboardPasteIcon />
+                粘贴分享链接
+              </Button>
+              <Button size="sm" variant="outline" onClick={() => onAdd('write')}>
+                <PencilLineIcon />
+                手动填写
+              </Button>
+            </div>
+          )}
         </div>
       ) : (
         <div className="grid gap-3 md:grid-cols-2">
@@ -419,512 +449,33 @@ export function Providers({
               problems={diagnosticsAt(diagnostics, 'proxy-providers', p.name)}
               refreshing={refreshing(p.name) || Boolean(states?.[p.name]?.refreshing)}
               onRefresh={() => refresh.mutate([p.name])}
-              onEdit={() => onEdit(p.name)}
+              onEdit={(start) => onEdit(p.name, start)}
               onShowNodes={() => onShowNodes(p.name)}
               onDelete={() => void remove(p)}
             />
           ))}
         </div>
       )}
-    </section>
-  )
-}
-
-// ---------------------------------------------------------------------------
-// Sheet
-
-interface Form {
-  name: string
-  kind: Kind
-  url: string
-  interval: string
-  groups: string[]
-  filter: string
-  excludeFilter: string
-  excludeType: string
-  prefix: string
-  suffix: string
-  dialer: string
-  hcEnable: boolean
-  hcURL: string
-  hcInterval: string
-  hcLazy: boolean
-  hcTimeout: string
-  hcExpected: string
-  headers: string
-}
-
-function numText(v: unknown): string {
-  const n = num(v)
-  return n === null ? '' : String(n)
-}
-
-function readForm(doc: Doc, name: string | null, groups: GroupInfo[], url: string): Form {
-  const found = name ? findKeyed(doc, 'proxy-providers', name) : null
-  if (!found) {
-    const taken = [
-      ...keyedItems(doc, 'proxy-providers').map((p) => p.name),
-      ...groups.map((g) => g.name),
-    ]
-    const base = nameFromURL(url)
-    return {
-      name: base ? uniqueName(base, taken) : '',
-      kind: 'http',
-      url,
-      interval: '86400',
-      groups: defaultProviderGroups(groups),
-      filter: '',
-      excludeFilter: '',
-      excludeType: '',
-      prefix: '',
-      suffix: '',
-      dialer: '',
-      hcEnable: false,
-      hcURL: '',
-      hcInterval: '',
-      hcLazy: true,
-      hcTimeout: '',
-      hcExpected: '',
-      headers: '',
-    }
-  }
-  const n = found.node
-  const p = readProvider(found.name, n)
-  const override = n.get('override', true)
-  const hc = n.get('health-check', true)
-  const o = isMap(override) ? override : null
-  const h = isMap(hc) ? hc : null
-  return {
-    name: p.name,
-    kind: p.kind,
-    url: p.url,
-    // 0 and no interval both mean Mio's default.
-    interval: num(n.get('interval')) ? numText(n.get('interval')) : '',
-    groups: groups.filter((g) => g.use.includes(p.name)).map((g) => g.name),
-    filter: str(n.get('filter')),
-    excludeFilter: str(n.get('exclude-filter')),
-    excludeType: str(n.get('exclude-type')),
-    prefix: o ? str(o.get('additional-prefix')) : '',
-    suffix: o ? str(o.get('additional-suffix')) : '',
-    dialer: str(n.get('dialer-proxy')),
-    hcEnable: h ? bool(h.get('enable')) : false,
-    hcURL: h ? str(h.get('url')) : '',
-    hcInterval: h ? numText(h.get('interval')) : '',
-    hcLazy: h && h.has('lazy') ? bool(h.get('lazy')) : true,
-    hcTimeout: h ? numText(h.get('timeout')) : '',
-    hcExpected: h ? str(h.get('expected-status')) : '',
-    headers: formatHeaders(value(n, 'header')),
-  }
-}
-
-type Errors = Partial<Record<keyof Form, string>>
-
-function validate(f: Form, providers: string[], groups: string[]): Errors {
-  const e: Errors = {}
-  const name = f.name.trim()
-  if (!name) e.name = '请填写名称'
-  else if (providers.includes(name)) e.name = '已有同名的订阅'
-  else if (groups.includes(name)) e.name = `和策略组「${name}」同名，Mihomo 会报错`
-  if (f.kind === 'http' && !/^https?:\/\/[^\s/]+\S*$/.test(f.url.trim()))
-    e.url = '请填写 http(s) 开头的订阅链接'
-  const headers = parseHeaders(f.headers)
-  if ('error' in headers) e.headers = headers.error
-  for (const key of ['hcInterval', 'hcTimeout'] as const) {
-    if (f[key].trim() && !/^\d+$/.test(f[key].trim())) e[key] = '请填写整数'
-  }
-  return e
-}
-
-function hasAdvanced(f: Form): boolean {
-  return Boolean(
-    f.filter ||
-    f.excludeFilter ||
-    f.excludeType ||
-    f.prefix ||
-    f.suffix ||
-    f.dialer ||
-    f.hcEnable ||
-    f.headers,
-  )
-}
-
-function ClearButton({ onClick, label }: { onClick: () => void; label: string }) {
-  return (
-    <Button
-      variant="ghost"
-      size="icon-sm"
-      onClick={onClick}
-      aria-label={label}
-      className="shrink-0 text-muted-foreground"
-    >
-      <XIcon />
-    </Button>
-  )
-}
-
-function Advanced({
-  open,
-  onToggle,
-  children,
-}: {
-  open: boolean
-  onToggle: () => void
-  children: ReactNode
-}) {
-  return (
-    <div className="grid gap-4 border-t pt-4">
-      <button
-        type="button"
-        onClick={onToggle}
-        className="flex items-center gap-1.5 text-sm font-medium"
-        aria-expanded={open}
-      >
-        <ChevronRightIcon
-          className={cn('size-4 text-muted-foreground transition-transform', open && 'rotate-90')}
-        />
-        高级选项
-        <span className="text-xs font-normal text-muted-foreground">
-          筛选、改名、前置代理、健康检查、请求头
-        </span>
-      </button>
-      {open && <div className="grid gap-5">{children}</div>}
-    </div>
-  )
-}
-
-export function ProviderSheet({
-  name,
-  url = '',
-  onDone,
-}: {
-  name: string | null
-  /** Prefills the link of a new subscription. */
-  url?: string | undefined
-  onDone: () => void
-}) {
-  const doc = useDoc()
-  const groups = useMemo(() => groupInfos(doc), [doc])
-  const [initial] = useState<Form>(() => readForm(doc, name, groups, url))
-  const [form, setForm] = useState<Form>(initial)
-  const [nameTouched, setNameTouched] = useState(Boolean(name))
-  const [touched, setTouched] = useState(false)
-  const [advanced, setAdvanced] = useState(() => hasAdvanced(initial))
-  const providers = useMemo(
-    () =>
-      keyedItems(doc, 'proxy-providers')
-        .map((p) => p.name)
-        .filter((n) => n !== name),
-    [doc, name],
-  )
-  const groupNames = useMemo(() => outboundNames(doc).groups, [doc])
-  const errors = validate(form, providers, groupNames)
-  const valid = Object.keys(errors).length === 0
-  const set = <K extends keyof Form>(key: K, v: Form[K]) => setForm((f) => ({ ...f, [key]: v }))
-  const show = (key: keyof Form) => (touched ? errors[key] : undefined)
-
-  const setURL = (url: string) => {
-    setForm((f) => {
-      const next = { ...f, url }
-      if (!nameTouched) {
-        const base = nameFromURL(url)
-        next.name = base ? uniqueName(base, [...providers, ...groupNames]) : ''
-      }
-      return next
-    })
-  }
-
-  const save = () => {
-    setTouched(true)
-    if (!valid) {
-      if (errors.headers || errors.hcInterval || errors.hcTimeout) setAdvanced(true)
-      return
-    }
-    const finalName = form.name.trim()
-    const parsed = parseHeaders(form.headers)
-    const headers = 'headers' in parsed ? parsed.headers : {}
-    const ok = apply(
-      (d) => {
-        const map = ensureMap(d, 'proxy-providers')
-        if (name && name !== finalName) renameProxyProvider(d, name, finalName)
-        let node = findKeyed(d, 'proxy-providers', finalName)?.node
-        const wasFile = node ? str(node.get('type')) === 'file' : false
-        if (!node) {
-          const flow =
-            map.items.length > 0 && map.items.every((p) => isMap(p.value) && p.value.flow)
-          node = d.createNode({}, { flow }) as YAMLMap
-          map.set(finalName, node)
-        }
-        if (form.kind === 'http') {
-          setValue(d, node, 'type', 'http')
-          setValue(d, node, 'url', form.url.trim())
-          if (wasFile) node.delete('path')
-          setValue(d, node, 'interval', form.interval === '' ? undefined : Number(form.interval))
-          // Rewriting an unchanged header map would drop its comments.
-          if (form.headers !== initial.headers) {
-            setValue(d, node, 'header', Object.keys(headers).length > 0 ? headers : undefined)
-          }
-        }
-        setValue(d, node, 'filter', form.filter.trim() || undefined)
-        setValue(d, node, 'exclude-filter', form.excludeFilter.trim() || undefined)
-        setValue(d, node, 'exclude-type', form.excludeType.trim() || undefined)
-        setValue(d, node, 'dialer-proxy', form.dialer || undefined)
-
-        // Only the name affixes are edited here; other override keys stay.
-        const override = node.get('override', true)
-        let o: YAMLMap | null = isMap(override) ? override : null
-        if (!o && (form.prefix || form.suffix)) {
-          o = d.createNode({}, { flow: node.flow ?? false }) as YAMLMap
-          node.set('override', o)
-        }
-        if (o) {
-          setValue(d, o, 'additional-prefix', form.prefix || undefined)
-          setValue(d, o, 'additional-suffix', form.suffix || undefined)
-          if (o.items.length === 0) node.delete('override')
-        }
-
-        const hc = node.get('health-check', true)
-        let h: YAMLMap | null = isMap(hc) ? hc : null
-        if (!h && form.hcEnable) {
-          h = d.createNode({}, { flow: node.flow ?? false }) as YAMLMap
-          node.set('health-check', h)
-        }
-        if (h) {
-          setValue(d, h, 'enable', form.hcEnable)
-          setValue(d, h, 'url', form.hcURL.trim() || undefined)
-          setValue(d, h, 'interval', form.hcInterval.trim() ? Number(form.hcInterval) : undefined)
-          if (!form.hcLazy || h.has('lazy')) setValue(d, h, 'lazy', form.hcLazy)
-          setValue(d, h, 'timeout', form.hcTimeout.trim() ? Number(form.hcTimeout) : undefined)
-          setValue(d, h, 'expected-status', form.hcExpected.trim() || undefined)
-          // A switched-off check with nothing else set is just noise.
-          if (!form.hcEnable && h.items.length === 1) node.delete('health-check')
-        }
-
-        for (const g of namedItems(d, 'proxy-groups')) {
-          const info = groups.find((x) => x.name === g.name)
-          if (info?.allProviders) continue
-          setListMember(d, g.node, 'use', finalName, form.groups.includes(g.name))
-        }
-      },
-      name ? `编辑订阅 ${finalName}` : `添加订阅 ${finalName}`,
-    )
-    if (!ok) {
-      toast.error('YAML 有语法错误，请先在 YAML 页修复')
-      return
-    }
-    toast.success(
-      name ? '已保存' : form.kind === 'http' ? '已添加订阅，正在下载节点…' : '已添加订阅',
-    )
-    onDone()
-  }
-
-  const intervalOptions =
-    form.interval === '' || INTERVALS.some((i) => i.value === form.interval)
-      ? INTERVALS
-      : [...INTERVALS, { value: form.interval, label: `每 ${form.interval} 秒` }]
-
-  return (
-    <SheetContent>
-      <SheetLayout
-        title={name ? `编辑订阅「${name}」` : '添加订阅'}
-        description={
-          name
-            ? '改名会同步更新策略组里的引用。'
-            : '机场一般会提供 Clash / Mihomo 订阅链接，粘贴到下面即可。'
-        }
-        footer={
-          <>
-            <Button variant="outline" onClick={onDone}>
-              取消
-            </Button>
-            <Button onClick={save} disabled={touched && !valid}>
-              {name ? '保存' : '添加'}
-            </Button>
-          </>
-        }
-      >
-        <form
-          className="grid gap-5"
-          onSubmit={(e) => {
-            e.preventDefault()
-            save()
-          }}
-        >
-          {form.kind === 'inline' ? (
-            <p className="rounded-lg bg-muted px-3 py-2 text-sm text-muted-foreground">
-              这是写在配置里的内联节点集合，节点本身请在 YAML
-              页编辑；这里可以改名称、所在策略组和筛选。
-            </p>
-          ) : (
-            <Field
-              label="订阅链接"
-              htmlFor="provider-url"
-              error={show('url')}
-              hint="链接里通常带着账号令牌，不要外传。设备拿到的配置里只有节点，不含这个链接。"
-            >
-              <Input
-                id="provider-url"
-                value={form.url}
-                onChange={(e) => setURL(e.target.value)}
-                placeholder="https://…"
-                autoFocus={!name}
-                autoComplete="off"
-              />
-            </Field>
-          )}
-
-          <Field
-            label="名称"
-            htmlFor="provider-name"
-            error={show('name')}
-            hint="策略组用这个名称引用它。"
+      {loose > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 text-sm text-muted-foreground">
+          <span>
+            另有 {loose} 个节点直接写在 proxies 里，在下面的「全部节点」里能看到，修改请到 YAML 页。
+          </span>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => {
+              const text = useEditor.getState().text
+              const line = lineOf(text, seqOf(docOf(text), 'proxies'))
+              navigate(`/p/${profileId}/yaml`)
+              if (line) request({ kind: 'line', line })
+            }}
           >
-            <Input
-              id="provider-name"
-              value={form.name}
-              onChange={(e) => {
-                setNameTouched(true)
-                set('name', e.target.value)
-              }}
-              placeholder="例如 机场A"
-            />
-          </Field>
-
-          {form.kind === 'http' && (
-            <Field label="Mio 多久更新一次" hint="设备下次更新配置时拿到新的节点。">
-              <Select
-                value={form.interval}
-                onChange={(v) => set('interval', v)}
-                options={intervalOptions}
-                placeholder="每小时"
-              />
-            </Field>
-          )}
-
-          <Field label="加入策略组" hint="勾选的策略组会通过 use 引用这个订阅里的全部节点。">
-            <GroupChecklist
-              groups={groups}
-              value={form.groups}
-              onChange={(v) => set('groups', v)}
-              mode="use"
-            />
-          </Field>
-
-          <Advanced open={advanced} onToggle={() => setAdvanced((a) => !a)}>
-            <div className="grid gap-5 sm:grid-cols-2">
-              <Field label="只保留名称匹配的节点" hint="正则，多个用 ` 分隔，例如 (?i)港|hk">
-                <Input
-                  value={form.filter}
-                  onChange={(e) => set('filter', e.target.value)}
-                  className="font-mono"
-                />
-              </Field>
-              <Field label="排除名称匹配的节点" hint="正则，例如 到期|剩余|官网">
-                <Input
-                  value={form.excludeFilter}
-                  onChange={(e) => set('excludeFilter', e.target.value)}
-                  className="font-mono"
-                />
-              </Field>
-              <Field label="排除协议" hint="用 | 分隔，例如 ss|http">
-                <Input
-                  value={form.excludeType}
-                  onChange={(e) => set('excludeType', e.target.value)}
-                  className="font-mono"
-                />
-              </Field>
-              <Field label="所有节点的前置代理" hint="dialer-proxy：先连到它，再连节点。">
-                <div className="flex items-center gap-1">
-                  <OutboundPicker
-                    value={form.dialer}
-                    onChange={(v) => set('dialer', v)}
-                    include={['groups', 'proxies']}
-                    placeholder="不使用"
-                  />
-                  {form.dialer && (
-                    <ClearButton onClick={() => set('dialer', '')} label="不使用前置代理" />
-                  )}
-                </div>
-              </Field>
-              <Field label="名称前缀" hint="加在每个节点名前面，用来区分多个机场。">
-                <Input
-                  value={form.prefix}
-                  onChange={(e) => set('prefix', e.target.value)}
-                  placeholder="例如 A | "
-                />
-              </Field>
-              <Field label="名称后缀">
-                <Input value={form.suffix} onChange={(e) => set('suffix', e.target.value)} />
-              </Field>
-            </div>
-
-            <div className="grid gap-4 rounded-lg border p-3">
-              <label className="flex items-center justify-between gap-3">
-                <span className="grid gap-0.5">
-                  <span className="text-sm font-medium">健康检查</span>
-                  <span className="text-xs text-muted-foreground">
-                    定期测试节点是否可用，客户端里能看到延迟。
-                  </span>
-                </span>
-                <Switch checked={form.hcEnable} onCheckedChange={(v) => set('hcEnable', v)} />
-              </label>
-              {form.hcEnable && (
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <Field label="测试地址" className="sm:col-span-2">
-                    <Input
-                      value={form.hcURL}
-                      onChange={(e) => set('hcURL', e.target.value)}
-                      placeholder="https://www.gstatic.com/generate_204"
-                    />
-                  </Field>
-                  <Field label="间隔（秒）" error={show('hcInterval')}>
-                    <Input
-                      value={form.hcInterval}
-                      onChange={(e) => set('hcInterval', e.target.value)}
-                      placeholder="300"
-                      inputMode="numeric"
-                    />
-                  </Field>
-                  <Field label="超时（毫秒）" error={show('hcTimeout')}>
-                    <Input
-                      value={form.hcTimeout}
-                      onChange={(e) => set('hcTimeout', e.target.value)}
-                      placeholder="5000"
-                      inputMode="numeric"
-                    />
-                  </Field>
-                  <Field label="期望的状态码" hint="例如 204 或 200/204">
-                    <Input
-                      value={form.hcExpected}
-                      onChange={(e) => set('hcExpected', e.target.value)}
-                      placeholder="任意"
-                    />
-                  </Field>
-                  <label className="flex items-center justify-between gap-3 self-end pb-2">
-                    <span className="text-sm">只在使用时检查</span>
-                    <Switch checked={form.hcLazy} onCheckedChange={(v) => set('hcLazy', v)} />
-                  </label>
-                </div>
-              )}
-            </div>
-
-            {form.kind === 'http' && (
-              <Field
-                label="请求头"
-                error={show('headers')}
-                hint="每行一个「名称: 值」。有些机场按 User-Agent 返回不同格式，可以写 User-Agent: clash.meta"
-              >
-                <Textarea
-                  value={form.headers}
-                  onChange={(e) => set('headers', e.target.value)}
-                  className="min-h-16 font-mono text-[12.5px]"
-                  placeholder="User-Agent: clash.meta"
-                />
-              </Field>
-            )}
-          </Advanced>
-          <button type="submit" hidden />
-        </form>
-      </SheetLayout>
-    </SheetContent>
+            <SquareCodeIcon />
+            在 YAML 中查看
+          </Button>
+        </div>
+      )}
+    </section>
   )
 }

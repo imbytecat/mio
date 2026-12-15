@@ -62,10 +62,7 @@ dns:
   nameserver-policy:
     geosite:gfw: [ https://1.1.1.1/dns-query#RULES, https://8.8.8.8/dns-query#RULES ]
 
-# 单个节点写在这里
-proxies: []
-
-# 机场订阅写在这里（在面板里添加）
+# 订阅和手动节点组都在这里，在面板的「节点」页添加。
 proxy-providers: {}
 
 proxy-groups:

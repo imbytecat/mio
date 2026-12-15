@@ -1,5 +1,5 @@
 # 简洁配置：节点选择、自动测速和几个常用地区分组。国内直连，其余走代理。
-# 在「代理」里添加机场订阅即可使用；地区分组按节点名里的国旗和地名挑选节点。
+# 在「节点」页添加机场订阅即可使用；地区分组按节点名里的国旗和地名挑选节点。
 
 mixed-port: 7890
 allow-lan: false
@@ -42,10 +42,7 @@ dns:
   nameserver-policy:
     "geosite:geolocation-!cn": [ "https://1.1.1.1/dns-query#RULES", "https://8.8.8.8/dns-query#RULES" ]
 
-# 单独的节点写在这里，例如自建服务器。
-proxies: []
-
-# 机场订阅写在这里。
+# 订阅和手动节点组都在这里，在面板的「节点」页添加。
 proxy-providers: {}
 
 proxy-groups:

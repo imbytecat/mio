@@ -183,6 +183,25 @@ func (c *Config) readProxies() {
 	}
 }
 
+// ProviderFrom reads a proxy-provider from its mapping.
+func ProviderFrom(name string, spec map[string]any) ProxyProvider {
+	p := ProxyProvider{
+		Name: name, Type: str(spec["type"]), URL: str(spec["url"]),
+		Interval: integer(spec["interval"]), Header: header(spec["header"]),
+		Filter: str(spec["filter"]), ExcludeFilter: str(spec["exclude-filter"]), ExcludeType: str(spec["exclude-type"]),
+		DialerProxy: str(spec["dialer-proxy"]),
+	}
+	p.Override, _ = spec["override"].(map[string]any)
+	if raw, ok := spec["payload"].([]any); ok {
+		for _, item := range raw {
+			if proxy, ok := item.(map[string]any); ok {
+				p.Payload = append(p.Payload, proxy)
+			}
+		}
+	}
+	return p
+}
+
 func (c *Config) readProxyProviders() {
 	m := c.section("proxy-providers", yaml.MappingNode)
 	if m == nil {
@@ -195,20 +214,8 @@ func (c *Config) readProxyProviders() {
 			c.problem("error", value.Line, "代理集合需要是一组键值", "proxy-providers", name)
 			continue
 		}
-		p := ProxyProvider{
-			Name: name, Type: str(spec["type"]), URL: str(spec["url"]),
-			Interval: integer(spec["interval"]), Header: header(spec["header"]),
-			Filter: str(spec["filter"]), ExcludeFilter: str(spec["exclude-filter"]), ExcludeType: str(spec["exclude-type"]),
-			DialerProxy: str(spec["dialer-proxy"]), Line: m.Content[i].Line,
-		}
-		p.Override, _ = spec["override"].(map[string]any)
-		if raw, ok := spec["payload"].([]any); ok {
-			for _, item := range raw {
-				if proxy, ok := item.(map[string]any); ok {
-					p.Payload = append(p.Payload, proxy)
-				}
-			}
-		}
+		p := ProviderFrom(name, spec)
+		p.Line = m.Content[i].Line
 		c.ProxyProviders = append(c.ProxyProviders, p)
 	}
 }

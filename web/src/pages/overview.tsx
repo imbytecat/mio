@@ -327,7 +327,7 @@ function statusText(state: SourceState | undefined): string {
     case 'error':
       return state.error || '下载失败'
     case 'local':
-      return '节点写在配置里'
+      return '手动节点'
   }
 }
 
@@ -363,7 +363,7 @@ function Subscriptions({ profileId, names }: { profileId: string; names: string[
   return (
     <Card className="overflow-hidden">
       <CardHeader
-        title="订阅"
+        title="订阅与手动节点"
         aside={
           <Button variant="ghost" size="xs" onClick={() => openProxies(profileId)}>
             <PlusIcon />
@@ -373,7 +373,7 @@ function Subscriptions({ profileId, names }: { profileId: string; names: string[
       />
       {names.length === 0 ? (
         <p className="px-4 pt-2 pb-8 text-center text-sm leading-relaxed text-muted-foreground">
-          还没有订阅。粘贴机场给的订阅地址，Mio 会定时下载里面的节点。
+          还没有节点。粘贴机场给的订阅地址，Mio 会定时下载里面的节点；自建的节点可以手动添加。
         </p>
       ) : (
         <ul className="divide-y border-t">
@@ -482,8 +482,11 @@ export function OverviewPage() {
     const last = rules[rules.length - 1]
     const final = last ? splitRule(last.raw) : null
     return {
-      subscriptions: keyedItems(doc, 'proxy-providers').map((p) => p.name),
-      manual: namedItems(doc, 'proxies').length,
+      sources: keyedItems(doc, 'proxy-providers').map((p) => ({
+        name: p.name,
+        set: str(p.node.get('type')) === 'inline',
+      })),
+      loose: namedItems(doc, 'proxies').length,
       groups: namedItems(doc, 'proxy-groups').map((g) => ({
         name: g.name,
         // Mihomo hands an empty group this outbound instead.
@@ -505,12 +508,16 @@ export function OverviewPage() {
   const failedSets = setStates.filter((s) => s.status === 'error').length
   const pendingSets = setStates.filter((s) => s.status === 'pending').length
 
+  const subscriptions = draft.sources.filter((s) => !s.set).length
+  const sets = draft.sources.length - subscriptions
   const nodeSub =
-    draft.subscriptions.length > 0
-      ? `${draft.subscriptions.length} 个订阅${draft.manual ? ` · ${draft.manual} 个手动添加` : ''}`
-      : draft.manual > 0
-        ? '手动添加'
-        : '还没有节点'
+    [
+      subscriptions && `${subscriptions} 个订阅`,
+      sets && `${sets} 组手动节点`,
+      draft.loose && `${draft.loose} 个 proxies 节点`,
+    ]
+      .filter(Boolean)
+      .join(' · ') || '还没有节点'
   const groupSub =
     draft.groups.length === 0
       ? '还没有策略组'
@@ -537,7 +544,7 @@ export function OverviewPage() {
       key: 'nodes',
       title: '添加订阅',
       hint: '粘贴机场给的订阅地址，Mio 会定时下载里面的节点；也可以手动添加节点。',
-      done: draft.subscriptions.length > 0 || draft.manual > 0,
+      done: draft.sources.length > 0 || draft.loose > 0,
       action: '添加订阅',
       run: () => openProxies(profileId),
     },
@@ -618,7 +625,7 @@ export function OverviewPage() {
       </div>
       <div className="grid items-start gap-5 lg:grid-cols-2">
         <Problems profileId={profileId} />
-        <Subscriptions profileId={profileId} names={draft.subscriptions} />
+        <Subscriptions profileId={profileId} names={draft.sources.map((s) => s.name)} />
       </div>
       <TestDomain />
     </div>

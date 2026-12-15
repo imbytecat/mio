@@ -245,7 +245,15 @@ export function setIncludeAll(
 ) {
   if (bool(node.get('include-all', true))) {
     node.delete('include-all')
-    setFlag(doc, node, which === 'proxies' ? 'include-all-providers' : 'include-all-proxies', true)
+    // Nodes of `proxies` itself only come from pasted configs.
+    if (which === 'proxies' || namedItems(doc, 'proxies').length > 0) {
+      setFlag(
+        doc,
+        node,
+        which === 'proxies' ? 'include-all-providers' : 'include-all-proxies',
+        true,
+      )
+    }
   }
   setFlag(doc, node, `include-all-${which}`, on)
 }

@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/dlclark/regexp2"
@@ -101,6 +103,15 @@ func ReadPasted(text string) (proxies []map[string]any, skipped int, err error) 
 		// One share line can expand into several proxies.
 		if strings.Contains(line, "://") {
 			if converted, err := convert.ConvertsV2Ray([]byte(line)); err == nil {
+				for _, p := range converted {
+					// The converter leaves ports as strings; written into the
+					// config they should read like hand-written nodes.
+					if port, ok := p["port"].(string); ok {
+						if n, err := strconv.Atoi(port); err == nil {
+							p["port"] = n
+						}
+					}
+				}
 				proxies = append(proxies, converted...)
 				continue
 			}
@@ -137,16 +148,29 @@ func matchAny(list []*regexp2.Regexp, s string) bool {
 	return false
 }
 
-// ApplyProvider keeps and renames proxies like Mihomo's provider parser:
-// every filter in order, then exclude-type, exclude-filter, dialer-proxy and
-// override. Names are deduplicated by their original value.
-func ApplyProvider(p ProxyProvider, proxies []map[string]any) ([]map[string]any, error) {
+// Outcome is what a provider does with one proxy of its source.
+type Outcome struct {
+	// Name is the proxy's name in the source.
+	Name   string
+	Source map[string]any
+	// Proxy is what devices get, with dialer-proxy and override applied; nil
+	// when the provider leaves the proxy out.
+	Proxy map[string]any
+	// Dropped says why the proxy is left out: "type" (exclude-type),
+	// "exclude" (exclude-filter), "filter" (no filter matches) or
+	// "duplicate" (an earlier proxy has the same name).
+	Dropped string
+}
+
+// RunProvider keeps and renames proxies like Mihomo's provider parser: every
+// filter in order, then exclude-type, exclude-filter, dialer-proxy and
+// override. Names are deduplicated by their original value. Kept proxies come
+// first, in Mihomo's order, then the dropped ones in source order; proxies
+// without a name have no outcome.
+func RunProvider(p ProxyProvider, proxies []map[string]any) ([]Outcome, error) {
 	filters, err := compileList(p.Filter, "`")
 	if err != nil {
 		return nil, err
-	}
-	if filters == nil {
-		filters = []*regexp2.Regexp{nil}
 	}
 	excludes, err := compileList(p.ExcludeFilter, "`")
 	if err != nil {
@@ -160,22 +184,29 @@ func ApplyProvider(p ProxyProvider, proxies []map[string]any) ([]map[string]any,
 	if err != nil {
 		return nil, err
 	}
+	reasons := make([]string, len(proxies))
+	for i, raw := range proxies {
+		name, _ := raw["name"].(string)
+		kind, _ := raw["type"].(string)
+		switch {
+		case slices.ContainsFunc(excludeTypes, func(t string) bool { return strings.EqualFold(kind, t) }):
+			reasons[i] = "type"
+		case matchAny(excludes, name):
+			reasons[i] = "exclude"
+		case filters != nil && !matchAny(filters, name):
+			reasons[i] = "filter"
+		}
+	}
+	if filters == nil {
+		filters = []*regexp2.Regexp{nil}
+	}
+	var out []Outcome
+	kept := make([]bool, len(proxies))
 	seen := map[string]bool{}
-	var out []map[string]any
 	for _, filter := range filters {
-	next:
-		for _, raw := range proxies {
+		for i, raw := range proxies {
 			name, ok := raw["name"].(string)
-			if !ok {
-				continue
-			}
-			kind, _ := raw["type"].(string)
-			for _, t := range excludeTypes {
-				if strings.EqualFold(kind, t) {
-					continue next
-				}
-			}
-			if matchAny(excludes, name) {
+			if !ok || kept[i] || reasons[i] != "" || seen[name] {
 				continue
 			}
 			if filter != nil {
@@ -183,17 +214,25 @@ func ApplyProvider(p ProxyProvider, proxies []map[string]any) ([]map[string]any,
 					continue
 				}
 			}
-			if seen[name] {
-				continue
-			}
-			seen[name] = true
+			seen[name], kept[i] = true, true
 			m := maps.Clone(raw)
 			if p.DialerProxy != "" {
 				m["dialer-proxy"] = p.DialerProxy
 			}
 			applyOverride(m, p.Override, renames)
-			out = append(out, m)
+			out = append(out, Outcome{Name: name, Source: raw, Proxy: m})
 		}
+	}
+	for i, raw := range proxies {
+		name, ok := raw["name"].(string)
+		if !ok || kept[i] {
+			continue
+		}
+		reason := reasons[i]
+		if reason == "" {
+			reason = "duplicate"
+		}
+		out = append(out, Outcome{Name: name, Source: raw, Dropped: reason})
 	}
 	return out, nil
 }

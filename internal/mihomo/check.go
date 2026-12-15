@@ -138,8 +138,9 @@ func (d *checker) proxyProviders() {
 			d.add("error", p.Line, fmt.Sprintf("代理集合 %s 是设备上的文件，Mio 无法把它编译进配置，请改用 http 或 inline", p.Name), path...)
 		case "inline":
 			if len(p.Payload) == 0 {
-				d.add("warning", p.Line, fmt.Sprintf("代理集合 %s 的 payload 是空的", p.Name), path...)
+				d.add("warning", p.Line, fmt.Sprintf("代理集合 %s 还没有节点", p.Name), path...)
 			}
+			d.payload(p)
 		case "":
 			d.add("error", p.Line, fmt.Sprintf("代理集合 %s 缺少 type（http 或 inline）", p.Name), path...)
 		default:
@@ -163,6 +164,31 @@ func (d *checker) proxyProviders() {
 		}
 		if !all && !used[p.Name] {
 			d.add("warning", p.Line, fmt.Sprintf("代理集合 %s 没有被任何策略组使用", p.Name), path...)
+		}
+	}
+}
+
+// payload checks the proxies an inline provider lists.
+func (d *checker) payload(p ProxyProvider) {
+	seen := map[string]bool{}
+	for i, m := range p.Payload {
+		path := []any{"proxy-providers", p.Name, "payload", i}
+		name := str(m["name"])
+		if name == "" {
+			d.add("error", p.Line, fmt.Sprintf("代理集合 %s 的第 %d 个节点缺少 name", p.Name, i+1), path...)
+			continue
+		}
+		if seen[name] {
+			d.add("warning", p.Line, fmt.Sprintf("代理集合 %s 里有多个节点叫 %s，只有第一个生效", p.Name, name), path...)
+		}
+		seen[name] = true
+		if str(m["type"]) == "" {
+			d.add("error", p.Line, fmt.Sprintf("节点 %s 缺少 type", name), path...)
+		}
+		if dialer := str(m["dialer-proxy"]); dialer != "" {
+			if _, ok := d.outbounds[dialer]; !ok {
+				d.add("error", p.Line, fmt.Sprintf("节点 %s 的前置代理 %s 不存在", name, dialer), path...)
+			}
 		}
 	}
 }

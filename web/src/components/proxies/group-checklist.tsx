@@ -10,19 +10,17 @@ const GROUP_TYPE: Record<string, string> = {
 }
 
 /**
- * Which groups take in a subscription (`use`) or a node (`proxies`). Groups
- * with include-all take everything by themselves and are shown as such.
+ * Which groups use a provider. Groups with include-all take every provider by
+ * themselves and are shown as such.
  */
 export function GroupChecklist({
   groups,
   value,
   onChange,
-  mode,
 }: {
   groups: GroupInfo[]
   value: string[]
   onChange: (value: string[]) => void
-  mode: 'use' | 'proxies'
 }) {
   if (groups.length === 0) {
     return (
@@ -34,7 +32,7 @@ export function GroupChecklist({
   return (
     <div className="grid max-h-60 gap-px overflow-y-auto rounded-lg border p-1">
       {groups.map((g) => {
-        const auto = mode === 'use' ? g.allProviders : g.allProxies
+        const auto = g.allProviders
         const checked = auto || value.includes(g.name)
         return (
           <label

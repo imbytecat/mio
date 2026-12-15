@@ -461,6 +461,66 @@ func TestPrune(t *testing.T) {
 	}
 }
 
+func TestPreviewProxies(t *testing.T) {
+	f := newFixture(t)
+	f.login()
+	type preview struct {
+		State SourceState
+		Nodes []struct{ Name, Original, Dropped, Server string }
+	}
+	summary := func(p preview) string {
+		var out []string
+		for _, n := range p.Nodes {
+			s := n.Name
+			if n.Original != "" {
+				s += " ← " + n.Original
+			}
+			if n.Dropped != "" {
+				s += " ✗ " + n.Dropped
+			}
+			out = append(out, s)
+		}
+		return strings.Join(out, ", ")
+	}
+
+	sub := map[string]any{
+		"type": "http", "url": f.upstream.URL + "/sub",
+		"header":         map[string]any{"Authorization": []string{"Bearer secret"}},
+		"exclude-filter": "US", "override": map[string]any{"additional-prefix": "A "},
+	}
+	var p preview
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		f.call("POST", "/api/preview/proxies", map[string]any{"provider": sub}, &p)
+		if p.State.Status != "pending" || time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if got := summary(p); p.State.Status != "ok" || p.State.Count != 1 || p.State.Total != 2 ||
+		got != "A HK 01 ← HK 01, US 01 ✗ exclude" || p.Nodes[0].Server != "1.1.1.1" {
+		t.Errorf("subscription: %+v %s", p.State, got)
+	}
+
+	inline := map[string]any{"type": "inline", "exclude-type": "vmess", "payload": []any{
+		map[string]any{"name": "home", "type": "ss", "server": "10.0.0.1", "port": 8388},
+		map[string]any{"name": "home", "type": "ss"},
+		map[string]any{"name": "old", "type": "vmess"},
+	}}
+	p = preview{}
+	f.call("POST", "/api/preview/proxies", map[string]any{"provider": inline}, &p)
+	if got := summary(p); p.State.Status != "local" || p.State.Count != 1 || got != "home, home ✗ duplicate, old ✗ type" {
+		t.Errorf("inline: %+v %s", p.State, got)
+	}
+
+	inline["filter"] = "("
+	p = preview{}
+	f.call("POST", "/api/preview/proxies", map[string]any{"provider": inline}, &p)
+	if p.State.Status != "error" || !strings.Contains(p.State.Error, "正则") || len(p.Nodes) != 0 {
+		t.Errorf("bad filter: %+v", p)
+	}
+}
+
 func TestTools(t *testing.T) {
 	f := newFixture(t)
 	f.login()

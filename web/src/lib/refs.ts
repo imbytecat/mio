@@ -64,6 +64,17 @@ function eachNameserver(doc: Doc, fn: (node: Scalar, server: string, outbound: s
   if (isMap(policy)) policy.items.forEach((p) => visit(p.value))
 }
 
+/** Nodes inside inline proxy-providers. */
+function eachPayloadProxy(doc: Doc, fn: (provider: string, index: number, node: YAMLMap) => void) {
+  for (const p of keyedItems(doc, 'proxy-providers')) {
+    const payload = p.node.get('payload', true)
+    if (!isSeq(payload)) continue
+    payload.items.forEach((item, i) => {
+      if (isMap(item)) fn(p.name, i, item)
+    })
+  }
+}
+
 /** Places that send traffic to, or dial through, an outbound. */
 export function referencesTo(doc: Doc, name: string): Reference[] {
   const out: Reference[] = []
@@ -81,6 +92,14 @@ export function referencesTo(doc: Doc, name: string): Reference[] {
       out.push({ where: `节点「${p.name}」的前置代理`, path: ['proxies', p.index] })
     }
   }
+  eachPayloadProxy(doc, (provider, i, node) => {
+    if (str(node.get('dialer-proxy')) === name) {
+      out.push({
+        where: `「${provider}」里节点「${str(node.get('name'))}」的前置代理`,
+        path: ['proxy-providers', provider, 'payload', i],
+      })
+    }
+  })
   for (const p of keyedItems(doc, 'proxy-providers')) {
     const override = p.node.get('override', true)
     if (
@@ -132,6 +151,10 @@ export function renameOutbound(doc: Doc, from: string, to: string) {
     const dialer = p.node.get('dialer-proxy', true)
     if (str(dialer) === from) setScalar(dialer, to)
   }
+  eachPayloadProxy(doc, (_provider, _i, node) => {
+    const dialer = node.get('dialer-proxy', true)
+    if (str(dialer) === from) setScalar(dialer, to)
+  })
   const retarget = (map: YAMLMap, key: string) => {
     const v = map.get(key, true)
     if (str(v) === from) setScalar(v, to)

@@ -5,7 +5,6 @@ import { edit, parseDoc, seqOf } from '@/lib/yaml'
 import {
   address,
   checkProxyYAML,
-  defaultNodeGroups,
   defaultProviderGroups,
   formatHeaders,
   groupInfos,
@@ -13,7 +12,7 @@ import {
   looksLikeSubscription,
   nameFromURL,
   parseHeaders,
-  setListMember,
+  setUse,
   usageView,
 } from './helpers'
 
@@ -121,23 +120,25 @@ describe('groups', () => {
       ['全部', [], true],
     ])
   })
-  it('suggests groups for new subscriptions and nodes', () => {
+  it('suggests groups for new providers', () => {
     const groups = groupInfos(parseDoc(profile))
     expect(defaultProviderGroups(groups)).toEqual(['选择'])
-    expect(defaultNodeGroups(groups, ['a'])).toEqual(['选择', '自动'])
-    expect(defaultNodeGroups(groups, [])).toEqual(['选择'])
     expect(defaultProviderGroups([])).toEqual([])
   })
-  it('adds and removes list members in the group style', () => {
+  it('adds and removes providers in the group style', () => {
     const out = edit(profile, (d) => {
-      const groups = seqOf(d, 'proxy-groups')!.items as Parameters<typeof setListMember>[1][]
-      setListMember(d, groups[0]!, 'use', 'more', true)
-      setListMember(d, groups[1]!, 'use', 'more', true)
-      setListMember(d, groups[0]!, 'proxies', 'a', false)
+      const groups = seqOf(d, 'proxy-groups')!.items as Parameters<typeof setUse>[1][]
+      setUse(d, groups[0]!, 'more', true)
+      setUse(d, groups[1]!, 'more', true)
     })
-    // Tight flow style as written; the emptied `proxies` key goes away.
-    expect(out).toContain('- {name: 选择, type: select, use: [sub, more]}')
+    // Tight flow style as written, block style next to a block list.
+    expect(out).toContain('- {name: 选择, type: select, proxies: [a], use: [sub, more]}')
     expect(out).toContain('    use:\n      - more\n')
+    const removed = edit(profile, (d) => {
+      const groups = seqOf(d, 'proxy-groups')!.items as Parameters<typeof setUse>[1][]
+      setUse(d, groups[0]!, 'sub', false)
+    })
+    expect(removed).toContain('- {name: 选择, type: select, proxies: [a]}')
   })
 })
 
