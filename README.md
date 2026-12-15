@@ -4,7 +4,7 @@
 
 Mio 管理的就是 Mihomo 配置文件本身。节点、策略组、规则、DNS 都有对应的编辑页面，改动会直接写回 YAML，注释、顺序和你手写的内容都会保留；也可以随时切到 YAML 编辑器直接改文本，两边始终是同一份配置。改好后发布一个版本，设备通过订阅链接拿到它。
 
-[下载正式版](https://github.com/imbytecat/mio/releases/latest)
+[下载正式版](https://github.com/imbytecat/mio/releases/latest) · [预发布版](https://github.com/imbytecat/mio/releases/tag/prerelease)
 
 ## 用 Docker Compose 部署
 
@@ -32,10 +32,6 @@ mio reset-password [-data data]
 
 忘记密码时在主机上运行 `mio reset-password`；用 Compose 时运行 `docker compose exec mio /mio reset-password -data /data`。重置会退出所有登录，配置和订阅链接不受影响。备份时先停止服务，再复制整个数据目录。
 
-## 从 v2 升级
-
-新版不兼容旧数据：启动时会直接删除 v2 及更早版本的数据库 `mio.db`，之后按首次启动重新设置，原来的订阅链接全部失效。需要留底的话，升级前先备份数据目录。
-
 ## 使用
 
 1. **新建配置**：从模板开始（「简洁」或面向中国大陆网络的「精细分流」），也可以粘贴现有 YAML、从网址导入，或复制一份已有配置。
@@ -60,11 +56,14 @@ mio reset-password [-data data]
 ```sh
 mise install
 mise run deps
-mise run dev          # 构建面板并启动服务
-mise run dev:panel    # 单独运行 Vite 热更新
-mise run validate     # 检查、测试并构建 dist/mio
-mise run test:kernel  # 用真实的 Mihomo 内核加载内置模板
+mise run dev            # 构建面板并启动服务
+mise run dev:panel      # 单独运行 Vite 热更新
+mise run validate       # 检查、测试并构建 dist/mio
+mise run test:kernel    # 用真实的 Mihomo 内核加载内置模板
+mise run release 3.0.1  # 把 dev 上已推送的提交发布为 v3.0.1
 ```
+
+日常开发在 `dev` 分支，每次推送都会自动构建并更新预发布版。发正式版只需要一个版本号：CI 会构建各平台的压缩包，按提交自动生成更新说明，再把 `main` 快进到这个版本，所以 `main` 始终是最新正式版。
 
 - 后端：Go，配置的解析、校验、规则匹配和节点格式转换直接使用 [Mihomo 的 Go 包](https://github.com/MetaCubeX/mihomo)，数据存放在 SQLite。
 - 面板：React、TypeScript、Vite、Tailwind CSS、Radix UI、CodeMirror，用 `yaml` 库在保留格式的前提下修改配置。依赖由 `web/` 下的 pnpm 管理。
