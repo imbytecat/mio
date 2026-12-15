@@ -35,6 +35,7 @@ import { persist } from 'zustand/middleware'
 import { OutboundPicker } from '@/components/outbound-picker'
 import { Button } from '@/components/ui/button'
 import { Empty } from '@/components/ui/misc'
+import { useIntentOf } from '@/lib/intent'
 import {
   headerTitle,
   joinRule,
@@ -52,6 +53,7 @@ import { isMac } from '@/lib/utils'
 import { BUILTINS, ensureSeq, outboundNames, seqOf, uniqueName } from '@/lib/yaml'
 import { apply, docOf, undo, useDiagnostics, useDoc, useEditor } from '@/store/editor'
 
+import { SectionAdd } from './quick-add'
 import {
   DragPreview,
   HeaderLine,
@@ -511,8 +513,25 @@ export function RuleList({
           const i = rows.findIndex((r) => r.id === id)
           if (i <= 0) return
           const [row] = rows.splice(i, 1)
+          const next = rows[0]
+          if (next?.kind === 'header') rows[0] = { ...next, blank: true }
           rows.unshift({ ...row!, blank: false })
           return 0
+        })
+        select(res.id)
+        if (res.id) setPendingScroll(res.id)
+      },
+      moveEnd: (id) => {
+        const res = mutateRows('移到最后', (rows) => {
+          const i = rows.findIndex((r) => r.id === id)
+          if (i < 0) return
+          const [row] = rows.splice(i, 1)
+          const match = rows.findIndex(
+            (r) => r.kind === 'rule' && !r.disabled && splitRule(r.raw).type === 'MATCH',
+          )
+          const at = match < 0 ? rows.length : match
+          rows.splice(at, 0, { ...row!, blank: false })
+          return at
         })
         select(res.id)
         if (res.id) setPendingScroll(res.id)
@@ -533,6 +552,20 @@ export function RuleList({
       },
     }
   }, [readOnly, select])
+
+  useIntentOf('new-section', () => {
+    if (readOnly) return
+    const taken = rowsNow().flatMap((r) => (r.kind === 'header' ? [r.text] : []))
+    const text = uniqueName('新分组', taken)
+    const res = mutateRows(`新建分组「${text}」`, (rows) => {
+      rows.unshift({ kind: 'header', id: 'new', text })
+      return 0
+    })
+    if (!res.id) return
+    setSelected(res.id)
+    setEditing(res.id)
+    setPendingScroll(res.id)
+  })
 
   const toggleSection = useCallback(
     (id: string) => {
@@ -765,6 +798,11 @@ export function RuleList({
                           onCommit={commitHeader}
                           onCancel={actions.cancelEdit}
                           onRemove={actions.remove}
+                          add={
+                            readOnly ? undefined : (
+                              <SectionAdd section={row.id} title={headerTitle(row.text)} />
+                            )
+                          }
                         />
                       ) : (
                         <RuleLine

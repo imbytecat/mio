@@ -2,6 +2,7 @@ import type { DraggableAttributes, DraggableSyntheticListeners } from '@dnd-kit/
 import {
   AlertCircleIcon,
   AlertTriangleIcon,
+  ArrowDownToLineIcon,
   ArrowUpToLineIcon,
   ChevronDownIcon,
   ChevronRightIcon,
@@ -90,6 +91,8 @@ export interface RuleActions {
   toggle: (id: string) => void
   retarget: (id: string, target: string) => void
   moveTop: (id: string) => void
+  /** To the end, before the MATCH rule when there is one. */
+  moveEnd: (id: string) => void
   insertHeader: (id: string) => void
 }
 
@@ -445,9 +448,15 @@ function RowMenu({
           <ArrowUpToLineIcon />
           移到最前面
         </DropdownMenuItem>
+        {parts.type !== 'MATCH' && (
+          <DropdownMenuItem onSelect={() => actions.moveEnd(id)}>
+            <ArrowDownToLineIcon />
+            移到最后（MATCH 之前）
+          </DropdownMenuItem>
+        )}
         <DropdownMenuItem onSelect={() => actions.insertHeader(id)}>
           <HeadingIcon />
-          在上方插入分组标题
+          从这条开始新分组
         </DropdownMenuItem>
         {sample && (
           <DropdownMenuItem onSelect={() => useTester.getState().show(sample)}>
@@ -483,6 +492,7 @@ export function HeaderLine({
   onCommit,
   onCancel,
   onRemove,
+  add,
 }: {
   id: string
   text: string
@@ -500,6 +510,8 @@ export function HeaderLine({
   onCommit: (id: string, title: string) => string | null
   onCancel: () => void
   onRemove: (id: string) => void
+  /** Adds rules into this section. */
+  add?: ReactNode
 }) {
   const [first, ...rest] = text.split('\n')
   return (
@@ -564,6 +576,7 @@ export function HeaderLine({
           </IconButton>
         </div>
       )}
+      {!editing && add}
     </div>
   )
 }

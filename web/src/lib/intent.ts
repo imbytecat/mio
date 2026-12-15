@@ -15,6 +15,7 @@ export type Intent =
   | { kind: 'proxy'; name: string }
   | { kind: 'line'; line: number }
   | { kind: 'add-rule' }
+  | { kind: 'new-section' }
   | { kind: 'add-subscription' }
   | { kind: 'add-link' }
   | { kind: 'rule-sets' }

@@ -36,7 +36,7 @@ import { Badge, Card, Empty, Mono, Spinner } from '@/components/ui/misc'
 import { api, errorMessage } from '@/lib/api'
 import { request } from '@/lib/intent'
 import { removeRuleSetRules, renameRuleSet, ruleSetUsers } from '@/lib/refs'
-import { readRows, writeRows, type RuleRow } from '@/lib/rules'
+import { insertRules, readRows, writeRows } from '@/lib/rules'
 import type { SourceState } from '@/lib/types'
 import { cn, timeAgo } from '@/lib/utils'
 import {
@@ -47,7 +47,6 @@ import {
   lineOf,
   mapOf,
   num,
-  seqOf,
   setValue,
   str,
   strList,
@@ -55,8 +54,6 @@ import {
   type Doc,
 } from '@/lib/yaml'
 import { apply, docOf, setInspection, useDoc, useEditor } from '@/store/editor'
-
-import { insertAt, usePosition } from './quick-add'
 
 type Kind = 'http' | 'file' | 'inline'
 type Behavior = 'domain' | 'ipcidr' | 'classical'
@@ -465,8 +462,6 @@ function RuleSetSheet({ name, onDone }: { name: string | null; onDone: () => voi
   const doc = useDoc()
   const [form, setForm] = useState<Form>(() => initialForm(doc, name))
   const [touched, setTouched] = useState(false)
-  const rows = useMemo(() => readRows(seqOf(doc, 'rules')), [doc])
-  const { position, setPosition, options: positions } = usePosition(rows)
   const taken = useMemo(
     () =>
       keyedItems(doc, 'rule-providers')
@@ -539,8 +534,7 @@ function RuleSetSheet({ name, onDone }: { name: string | null; onDone: () => voi
           const seq = ensureSeq(d, 'rules')
           const current = readRows(seq)
           const raw = `RULE-SET,${finalName},${form.target}${form.behavior === 'ipcidr' ? ',no-resolve' : ''}`
-          const added: RuleRow = { kind: 'rule', id: 'new', raw, note: '', index: -1, node: null }
-          current.splice(insertAt(current, position), 0, added)
+          insertRules(current, [raw])
           writeRows(seq, current)
         }
       },
@@ -693,7 +687,10 @@ function RuleSetSheet({ name, onDone }: { name: string | null; onDone: () => voi
 
           {!name && (
             <div className="grid gap-3 rounded-lg border p-3">
-              <p className="text-sm font-medium">同时添加一条规则</p>
+              <p className="text-sm font-medium">
+                同时添加一条规则
+                <span className="ml-1.5 font-normal text-muted-foreground">加在规则列表最前面</span>
+              </p>
               <div className="flex flex-wrap items-center gap-2 text-sm">
                 <span className="text-muted-foreground">命中后走</span>
                 <OutboundPicker
@@ -702,14 +699,6 @@ function RuleSetSheet({ name, onDone }: { name: string | null; onDone: () => voi
                   className="w-44"
                   placeholder="不添加"
                 />
-                {form.target && (
-                  <Select
-                    value={position}
-                    onChange={setPosition}
-                    options={positions}
-                    className="w-48"
-                  />
-                )}
               </div>
               {form.target && (
                 <Mono className="text-xs text-muted-foreground">

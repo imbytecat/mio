@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { referencesTo, removeRuleSetRules, renameOutbound, renameRuleSet } from './refs'
 import {
   headerTitle,
+  insertRules,
   quickRule,
   readRows,
   splitRule,
@@ -218,6 +219,25 @@ foo: 1
       'header',
       'rule',
     ])
+  })
+  it('adds rules at the top or first in a section', () => {
+    const base = 'rules:\n  # 局域网\n  - GEOSITE,private,DIRECT\n\n  # 兜底\n  - MATCH,P\n'
+    const add = (section: (rows: RuleRow[]) => string | undefined) =>
+      edit(base, (doc) => {
+        const seq = ensureSeq(doc, 'rules')
+        const rows = readRows(seq)
+        insertRules(rows, ['DOMAIN,a.com,P', 'DOMAIN,b.com,P'], section(rows))
+        writeRows(seq, rows)
+      })!
+    // On top, apart from the first section so they don't join it.
+    expect(add(() => undefined)).toBe(
+      'rules:\n  - DOMAIN,a.com,P\n  - DOMAIN,b.com,P\n\n  # 局域网\n  - GEOSITE,private,DIRECT\n\n  # 兜底\n  - MATCH,P\n',
+    )
+    expect(add((rows) => rows.find((r) => r.kind === 'header' && r.text === '兜底')?.id)).toBe(
+      'rules:\n  # 局域网\n  - GEOSITE,private,DIRECT\n\n  # 兜底\n  - DOMAIN,a.com,P\n  - DOMAIN,b.com,P\n  - MATCH,P\n',
+    )
+    // A section that went away meanwhile: the top.
+    expect(add(() => 'h:gone')).toBe(add(() => undefined))
   })
 })
 

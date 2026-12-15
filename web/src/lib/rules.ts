@@ -400,6 +400,27 @@ export function sections(
   return out
 }
 
+/**
+ * Adds rules at the top of the list, or first in the section under a header.
+ * Returns the row index of the first one.
+ */
+export function insertRules(rows: RuleRow[], raws: string[], section?: string | null): number {
+  const at = section ? rows.findIndex((r) => r.kind === 'header' && r.id === section) + 1 : 0
+  const next = rows[at]
+  // Rules added above the first section stay a paragraph of their own.
+  if (at === 0 && next?.kind === 'header') rows[at] = { ...next, blank: true }
+  const added = raws.map((raw, i): RuleRow => ({
+    kind: 'rule',
+    id: `new-${i}`,
+    raw,
+    note: '',
+    index: -1,
+    node: null,
+  }))
+  rows.splice(at, 0, ...added)
+  return at
+}
+
 /** The first line of a header without decoration like "# ==== 广告 ====". */
 export function headerTitle(text: string): string {
   const first = text.split('\n')[0] ?? ''

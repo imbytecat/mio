@@ -2,6 +2,7 @@ import {
   AlertCircleIcon,
   ChevronsDownUpIcon,
   ChevronsUpDownIcon,
+  FolderPlusIcon,
   ScanSearchIcon,
   SearchIcon,
   XIcon,
@@ -17,7 +18,7 @@ import { useTester } from '@/components/tester'
 import { Button } from '@/components/ui/button'
 import { Kbd } from '@/components/ui/input'
 import { Tabs, TabsContent, TabsList, TabsTrigger, Tooltip } from '@/components/ui/menu'
-import { useHotkeys, useIntentOf } from '@/lib/intent'
+import { request, useHotkeys, useIntentOf } from '@/lib/intent'
 import { readRows, sections } from '@/lib/rules'
 import { keyedItems, mapOf, seqOf } from '@/lib/yaml'
 import { useDoc, useEditor, useSyntaxError } from '@/store/editor'
@@ -119,7 +120,7 @@ export function RulesPage() {
               </Button>
             </div>
           )}
-          <QuickAdd rows={rows} focusNonce={quickNonce} />
+          <QuickAdd focusNonce={quickNonce} />
           <div className="flex flex-wrap items-center gap-2">
             <div className="relative min-w-0 flex-1 sm:max-w-xs">
               <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
@@ -154,28 +155,43 @@ export function RulesPage() {
               {enabled} 条规则{disabled > 0 ? `，${disabled} 条已停用` : ''}
               {secs.length > 0 ? `，${secs.length} 个分组` : ''}
             </span>
-            {secs.length > 0 && !filter && (
+            {!filter && rows.length > 0 && (
               <div className="ml-auto flex items-center gap-1">
-                <Tooltip content="全部展开">
+                {!syntax && (
                   <Button
                     variant="ghost"
-                    size="icon-sm"
-                    onClick={() => foldAll(false)}
-                    aria-label="全部展开"
+                    size="sm"
+                    className="text-muted-foreground"
+                    onClick={() => request({ kind: 'new-section' })}
                   >
-                    <ChevronsUpDownIcon />
+                    <FolderPlusIcon />
+                    新建分组
                   </Button>
-                </Tooltip>
-                <Tooltip content="全部收起">
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    onClick={() => foldAll(true)}
-                    aria-label="全部收起"
-                  >
-                    <ChevronsDownUpIcon />
-                  </Button>
-                </Tooltip>
+                )}
+                {secs.length > 0 && (
+                  <>
+                    <Tooltip content="全部展开">
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        onClick={() => foldAll(false)}
+                        aria-label="全部展开"
+                      >
+                        <ChevronsUpDownIcon />
+                      </Button>
+                    </Tooltip>
+                    <Tooltip content="全部收起">
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        onClick={() => foldAll(true)}
+                        aria-label="全部收起"
+                      >
+                        <ChevronsDownUpIcon />
+                      </Button>
+                    </Tooltip>
+                  </>
+                )}
               </div>
             )}
           </div>
@@ -192,7 +208,7 @@ export function RulesPage() {
           </div>
           <p className="mt-2 hidden text-xs text-muted-foreground md:block">
             从上到下匹配，命中第一条即停止。双击编辑，拖动或 Alt + ↑↓ 调整顺序，Delete 删除，
-            {'⌘/Ctrl'} + / 停用。
+            {'⌘/Ctrl'} + / 停用。分组标题保存为规则之间的 YAML 注释，不影响匹配。
           </p>
         </div>
       </TabsContent>
