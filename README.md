@@ -19,7 +19,7 @@ docker compose logs mio
 
 首次启动会在日志里打印一个 **15 分钟内有效的设置链接**。打开它，设置管理员密码后进入面板。以后访问 <http://127.0.0.1:8787> 用密码登录即可。链接过期后重启服务会生成新的。请勿转发链接或公开启动日志。
 
-数据（一个 SQLite 文件 `mio.db`）保存在 `mio-data` 命名卷里。默认只监听本机。要从其他设备访问面板或更新订阅，请在前面放一个 HTTPS 反向代理，并传递 `X-Forwarded-Proto: https`，这样订阅链接里的地址才会是 `https://`。
+数据（一个 SQLite 文件 `mio.sqlite`）保存在 `mio-data` 命名卷里。默认只监听本机。要从其他设备访问面板或更新订阅，请在前面放一个 HTTPS 反向代理，并传递 `X-Forwarded-Proto: https`，这样订阅链接里的地址才会是 `https://`。
 
 ## 直接运行
 
@@ -31,6 +31,10 @@ mio reset-password [-data data]
 ```
 
 忘记密码时在主机上运行 `mio reset-password`；用 Compose 时运行 `docker compose exec mio /mio reset-password -data /data`。重置会退出所有登录，配置和订阅链接不受影响。备份时先停止服务，再复制整个数据目录。
+
+## 从 v2 升级
+
+新版不兼容旧数据：启动时会直接删除 v2 及更早版本的数据库 `mio.db`，之后按首次启动重新设置，原来的订阅链接全部失效。需要留底的话，升级前先备份数据目录。
 
 ## 使用
 

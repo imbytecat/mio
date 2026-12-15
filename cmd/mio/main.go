@@ -65,6 +65,11 @@ func run(addr, dir string) error {
 		return err
 	}
 	defer listener.Close()
+	if removed, err := store.RemoveLegacy(dir); err != nil {
+		log.Printf("无法删除旧版数据库 mio.db：%v", err)
+	} else if removed {
+		log.Print("已删除 v2 及更早版本的数据库 mio.db，旧数据不再沿用，请重新设置。")
+	}
 	st, err := store.Open(dir, true)
 	if err != nil {
 		return err

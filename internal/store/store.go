@@ -70,13 +70,33 @@ CREATE TABLE IF NOT EXISTS upstream(
 );
 `
 
+// The database file. It must not be mio.db: that name belongs to Mio v2 and
+// earlier, whose database RemoveLegacy deletes.
+const dbFile = "mio.sqlite"
+
+// RemoveLegacy deletes the database of Mio v2 and earlier, which used WAL
+// mode. Its schema is incompatible and none of it carries over. It reports
+// whether there was one.
+func RemoveLegacy(dir string) (bool, error) {
+	removed := false
+	for _, name := range []string{"mio.db", "mio.db-wal", "mio.db-shm"} {
+		err := os.Remove(filepath.Join(dir, name))
+		if err == nil {
+			removed = true
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return removed, err
+		}
+	}
+	return removed, nil
+}
+
 type Store struct{ db *sql.DB }
 
 // Open creates the data directory and database when create is set. Commands
 // that only operate on an existing installation pass false, so a mistyped
 // path fails instead of silently creating an empty instance.
 func Open(dir string, create bool) (*Store, error) {
-	path, err := filepath.Abs(filepath.Join(dir, "mio.db"))
+	path, err := filepath.Abs(filepath.Join(dir, dbFile))
 	if err != nil {
 		return nil, err
 	}

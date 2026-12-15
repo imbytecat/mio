@@ -8,7 +8,7 @@ node_modules/
 # Build output: the panel and the compiled binary
 dist/
 
-# Local data: the SQLite file, the kernel's geodata and backups
+# Local data directory
 data/
 
 # Local credentials
@@ -24,4 +24,4 @@ data/
 *.log
 
 # Local database copies
-mio.db*
+mio.sqlite*
