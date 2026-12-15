@@ -66,6 +66,8 @@ export interface SourceSpec {
   kind: SourceKind
   url?: string
   header?: Record<string, string[]>
+  /** Downloads go through this proxy (http, https, socks5). */
+  proxy?: string
   /** Seconds between downloads; 0 or none means hourly. */
   interval?: number
   /** A set's nodes: a block YAML list of proxies. */

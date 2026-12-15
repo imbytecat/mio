@@ -95,6 +95,7 @@ export function SourcesPage() {
       title={src.name}
       kind={src.kind}
       origin={<SourceOrigin kind={src.kind} source={src} />}
+      proxy={Boolean(src.proxy)}
       state={src.state}
       refreshing={refreshing(src.id) || Boolean(src.state.refreshing)}
       onRefresh={src.kind === 'subscription' ? () => refresh.mutate([src.id]) : undefined}

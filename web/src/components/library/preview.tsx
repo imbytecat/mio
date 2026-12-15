@@ -9,6 +9,8 @@ import { api, errorMessage } from '@/lib/api'
 import type { PreviewNode, SourceSpec } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
+import { downloadHint } from './model'
+
 type Row = { kind: 'node'; node: PreviewNode } | { kind: 'header'; count: number }
 
 const ROW = 34
@@ -86,13 +88,16 @@ export function NodesPreview({
   else if (query.error && !data) body = <Message>{errorMessage(query.error)}</Message>
   else if (!state) body = <Message busy>正在读取…</Message>
   else if (state.status === 'pending') body = <Message busy>正在下载订阅…</Message>
-  else if (state.status === 'error')
+  else if (state.status === 'error') {
+    const hint =
+      spec.kind === 'subscription' ? downloadHint(state.error, Boolean(spec.proxy)) : null
     body = (
-      <p className="flex flex-1 items-center justify-center px-4 py-10 text-center text-sm text-destructive">
-        {state.error || '无法读取'}
-      </p>
+      <div className="grid flex-1 content-center gap-1.5 px-4 py-10 text-center">
+        <p className="text-sm text-destructive">{state.error || '无法读取'}</p>
+        {hint && <p className="text-xs leading-relaxed text-muted-foreground">{hint}</p>}
+      </div>
     )
-  else if (data.nodes.length === 0) body = <Message>没有节点。</Message>
+  } else if (data.nodes.length === 0) body = <Message>没有节点。</Message>
   else if (rows.length === 0) body = <Message>没有匹配的节点。</Message>
   else
     body = (

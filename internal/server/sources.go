@@ -15,7 +15,6 @@ import (
 	"github.com/imbytecat/mio/internal/profile"
 	"github.com/imbytecat/mio/internal/source"
 	"github.com/imbytecat/mio/internal/store"
-	"github.com/imbytecat/mio/internal/upstream"
 )
 
 // The source library: subscriptions and sets of nodes written by hand that
@@ -87,10 +86,6 @@ func (s *Server) librarySources() ([]*source.Source, error) {
 		}
 	}
 	return out, nil
-}
-
-func sourceRequest(spec source.Spec) upstream.Request {
-	return upstream.Request{Kind: upstream.KindProxy, URL: spec.URL, Header: spec.Header}
 }
 
 // what names a kind of source in messages.
@@ -197,6 +192,11 @@ func (s *Server) updateSource(r *http.Request, spec source.Spec) (any, error) {
 		attrs = append(attrs, "was", old.Name)
 	}
 	slog.Info("已修改"+what(src.Kind), attrs...)
+	// A new link starts downloading when it is first shown; a new proxy
+	// gets its try now rather than at the next update.
+	if src.Kind == source.Subscription && src.URL == old.URL && src.Proxy != old.Proxy {
+		s.fetcher.Refetch(src.Request())
+	}
 	return s.sourceView(src)
 }
 
@@ -232,7 +232,7 @@ func (s *Server) refreshSource(_ http.ResponseWriter, r *http.Request) (any, err
 	if src.Kind == source.Subscription {
 		ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
 		defer cancel()
-		s.fetcher.Fetch(ctx, sourceRequest(src.Spec))
+		s.fetcher.Fetch(ctx, src.Spec.Request())
 	}
 	return s.sourceView(src)
 }
@@ -247,7 +247,7 @@ func (s *Server) sourceNodes(spec source.Spec) (SourceState, []node.Node) {
 		}
 		return SourceState{Status: "local"}, r.Nodes
 	}
-	req := sourceRequest(spec)
+	req := spec.Request()
 	st, sn := s.snapshotState(req)
 	if sn == nil {
 		return st, nil
@@ -313,7 +313,7 @@ func (s *Server) libraryNodes(spec source.Spec) ([]node.Node, error) {
 		raw = r.Nodes
 	} else {
 		var err error
-		if raw, err = s.downloaded(sourceRequest(spec)); err != nil {
+		if raw, err = s.downloaded(spec.Request()); err != nil {
 			return nil, err
 		}
 	}

@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/imbytecat/mio/internal/node"
+	"github.com/imbytecat/mio/internal/upstream"
 )
 
 // Scheme starts the address of a source.
@@ -54,9 +55,11 @@ type Rename struct {
 type Spec struct {
 	Name string `json:"name"`
 	Kind Kind   `json:"kind"`
-	// A subscription's download, every Interval seconds (0 means hourly).
+	// A subscription's download, every Interval seconds (0 means hourly),
+	// through Proxy when set.
 	URL      string              `json:"url,omitempty"`
 	Header   map[string][]string `json:"header,omitempty"`
+	Proxy    string              `json:"proxy,omitempty"`
 	Interval int                 `json:"interval,omitempty"`
 	// Nodes written by hand: a YAML list of proxy mappings, kept as written.
 	Nodes string `json:"nodes,omitempty"`
@@ -89,12 +92,17 @@ func (s Spec) MaxAge() time.Duration {
 func (s *Spec) Clean() {
 	s.Name = strings.TrimSpace(s.Name)
 	s.URL = strings.TrimSpace(s.URL)
+	s.Proxy = strings.TrimSpace(s.Proxy)
+	// 127.0.0.1:7890 is how proxy ports are usually given.
+	if s.Proxy != "" && !strings.Contains(s.Proxy, "://") {
+		s.Proxy = "http://" + s.Proxy
+	}
 	s.Filter = strings.TrimSpace(s.Filter)
 	s.ExcludeFilter = strings.TrimSpace(s.ExcludeFilter)
 	s.ExcludeType = strings.TrimSpace(s.ExcludeType)
 	s.Rename = slices.DeleteFunc(s.Rename, func(r Rename) bool { return r.Pattern == "" })
 	if s.Kind == Nodes {
-		s.URL, s.Header, s.Interval = "", nil, 0
+		s.URL, s.Header, s.Proxy, s.Interval = "", nil, "", 0
 	} else {
 		s.Nodes = ""
 	}
@@ -116,6 +124,11 @@ func (s Spec) Validate() error {
 		}
 		if s.Interval < 0 {
 			return errors.New("更新间隔不能是负数")
+		}
+		if s.Proxy != "" {
+			if _, err := upstream.ParseProxy(s.Proxy); err != nil {
+				return err
+			}
 		}
 	case Nodes:
 		r, err := s.Local()
@@ -154,6 +167,11 @@ func (s Spec) Validate() error {
 	}
 	_, err := node.Process(nil, s.Rules())
 	return err
+}
+
+// Request is the download of a subscription.
+func (s Spec) Request() upstream.Request {
+	return upstream.Request{Kind: upstream.KindProxy, URL: s.URL, Header: s.Header, Proxy: s.Proxy}
 }
 
 // Local returns the nodes of a set written by hand.

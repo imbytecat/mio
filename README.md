@@ -49,6 +49,8 @@ mio reset-password [-data data]
 
 设备拿到的是编译好的配置：机场订阅里的节点和远程规则列表由 Mio 定时下载、缓存，直接写进文件，设备不用再访问各个上游，也看不到订阅地址和里面的令牌。GEOSITE、GEOIP 用的 Geo 数据库体积太大，不展开成规则，设备从 Mio 下载 Mio 缓存的那一份。上游暂时打不开时，Mio 用最后一次成功下载的内容；某个订阅或规则列表从来没有下载成功过，就不能发布。
 
+Mio 的下载遵循 `HTTPS_PROXY` / `HTTP_PROXY` 环境变量（`compose.yaml` 里有注释掉的示例）。单个订阅也可以在「下载设置」里指定代理，比如服务商不接受 Mio 所在的网络（机房或海外 IP）时；下载失败时面板会提示可能的原因。
+
 常用快捷键：<kbd>⌘/Ctrl</kbd> + <kbd>K</kbd> 搜索页面、策略组和操作，<kbd>⌘/Ctrl</kbd> + <kbd>J</kbd> 测试某个域名会命中哪条规则、走哪个出口，<kbd>⌘/Ctrl</kbd> + <kbd>S</kbd> 发布，<kbd>⌘/Ctrl</kbd> + <kbd>Z</kbd> 撤销。
 
 ## 开发

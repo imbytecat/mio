@@ -227,3 +227,47 @@ func TestPrefetchSkipsInvalidAndKnownURLs(t *testing.T) {
 		t.Fatalf("%d downloads, want 1", n)
 	}
 }
+
+func TestFetchThroughAProxy(t *testing.T) {
+	var asked atomic.Value
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// A forward proxy gets the whole address of what to download.
+		asked.Store(r.URL.String())
+		w.Write([]byte("proxies: []\n"))
+	}))
+	defer proxy.Close()
+	f := newFetcher(t)
+	req := Request{Kind: KindProxy, URL: "http://sub.invalid/x?token=t", Proxy: proxy.URL}
+	sn, err := f.Fetch(t.Context(), req)
+	if err != nil || string(sn.Body) != "proxies: []\n" || asked.Load() != "http://sub.invalid/x?token=t" {
+		t.Fatalf("fetch through the proxy: %v %v", err, asked.Load())
+	}
+	// The way a copy came is not part of what it is.
+	if req.Key() != (Request{Kind: KindProxy, URL: req.URL}).Key() {
+		t.Error("the proxy is part of the key")
+	}
+
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	closed := "http://" + l.Addr().String()
+	l.Close()
+	_, err = f.Fetch(t.Context(), Request{Kind: KindProxy, URL: "http://sub.invalid/y", Proxy: closed})
+	if err == nil || !strings.HasPrefix(err.Error(), "通过代理无法连接") {
+		t.Errorf("unreachable proxy: %v", err)
+	}
+}
+
+func TestParseProxy(t *testing.T) {
+	for _, ok := range []string{"http://127.0.0.1:7890", "https://proxy.example", "socks5://u:p@10.0.0.1:1080", "socks5h://h:1"} {
+		if _, err := ParseProxy(ok); err != nil {
+			t.Errorf("%s: %v", ok, err)
+		}
+	}
+	for _, bad := range []string{"127.0.0.1:7890", "ftp://h:21", "http://", "socks5:/h"} {
+		if _, err := ParseProxy(bad); err == nil {
+			t.Errorf("%s accepted", bad)
+		}
+	}
+}

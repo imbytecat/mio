@@ -151,6 +151,7 @@ export interface SourceForm {
   interval: string
   /** "Name: value" lines. */
   headers: string
+  proxy: string
   nodes: SetNode[]
   filter: string
   excludeFilter: string
@@ -178,6 +179,7 @@ export function formOf(
       url,
       interval: '',
       headers: '',
+      proxy: '',
       nodes: [],
       filter: '',
       excludeFilter: '',
@@ -195,6 +197,7 @@ export function formOf(
     url: src.url ?? '',
     interval: src.interval ? String(src.interval) : '',
     headers: formatHeaders(src.header),
+    proxy: src.proxy ?? '',
     nodes: readNodes(src.nodes ?? ''),
     filter: src.filter ?? '',
     excludeFilter: src.excludeFilter ?? '',
@@ -214,6 +217,8 @@ export function specOf(f: SourceForm): SourceSpec {
     spec.url = f.url.trim()
     const parsed = parseHeaders(f.headers)
     if ('headers' in parsed && Object.keys(parsed.headers).length > 0) spec.header = parsed.headers
+    const proxy = f.proxy.trim()
+    if (proxy) spec.proxy = proxy
     if (f.interval) spec.interval = Number(f.interval)
   } else {
     spec.nodes = writeNodes(f.nodes)
@@ -254,7 +259,7 @@ function canonical(v: unknown): unknown {
 }
 
 export type Errors = Partial<
-  Record<'name' | 'url' | 'nodes' | 'headers' | 'hcInterval' | 'hcTimeout', string>
+  Record<'name' | 'url' | 'proxy' | 'nodes' | 'headers' | 'hcInterval' | 'hcTimeout', string>
 >
 
 export function validURL(url: string): boolean {
@@ -278,10 +283,18 @@ export function validateForm(
   else if (profile?.providers.includes(name)) e.name = '这份配置里已有同名的代理集合'
   else if (profile?.groups.includes(name)) e.name = `和策略组「${name}」同名，Mihomo 会报错`
   if (f.kind === 'subscription' && !validURL(f.url)) e.url = '请填写 http(s) 开头的订阅链接'
+  if (f.kind === 'subscription' && f.proxy.trim() && !validProxy(f.proxy))
+    e.proxy = '代理地址要写成 http://主机:端口 或 socks5://主机:端口'
   if (f.kind === 'nodes' && f.nodes.length === 0) e.nodes = '至少添加一个节点'
   const headers = parseHeaders(f.headers)
   if ('error' in headers) e.headers = headers.error
   return e
+}
+
+/** A proxy address as the server takes it; host:port means an HTTP proxy. */
+export function validProxy(proxy: string): boolean {
+  const p = proxy.trim()
+  return /^(https?|socks5h?):\/\/[^\s/]+\/?$/.test(p) || /^[^\s:/]+:\d+$/.test(p)
 }
 
 /** Whether the form changes nodes beyond listing them. */
@@ -294,9 +307,29 @@ export function processes(f: SourceForm): boolean {
     f.flag ||
     f.prefix ||
     f.suffix ||
-    Object.values(f.set).some((v) => v !== undefined) ||
-    f.headers,
+    Object.values(f.set).some((v) => v !== undefined),
   )
+}
+
+/** Whether a subscription downloads in a way of its own. */
+export function customDownload(f: SourceForm): boolean {
+  return Boolean(f.headers.trim() || f.proxy.trim())
+}
+
+/** What to do about a failed download, from its error. */
+export function downloadHint(error: string | undefined, proxy: boolean): string | null {
+  if (!error) return null
+  if (/HTTP 403/.test(error))
+    return proxy
+      ? '服务商拒绝了下载：订阅链接可能已经重置，或者服务商不接受这个代理的 IP。'
+      : '服务商拒绝了下载：订阅链接可能已经重置，或者服务商不接受 Mio 所在的网络（比如机房或海外 IP），可以在「下载设置」里填一个代理。'
+  if (/HTTP (401|404|410)/.test(error)) return '订阅链接可能已经失效，到服务商那里重新复制一次。'
+  if (/HTTP 5\d\d/.test(error)) return '服务商那边暂时出错，Mio 会按更新间隔自动重试。'
+  if (/无法连接|连接超时/.test(error))
+    return proxy
+      ? '检查代理地址，以及代理是否在运行。'
+      : 'Mio 所在的网络连不上这个地址，可以在「下载设置」里填一个代理。'
+  return null
 }
 
 // ---------------------------------------------------------------------------

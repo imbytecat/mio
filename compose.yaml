@@ -11,6 +11,10 @@ services:
         max-file: "3"
     ports:
       - "127.0.0.1:8787:8787"
+    # Downloads of subscriptions, rule lists and Geo databases can go
+    # through a proxy, e.g. when GitHub is slow from this host.
+    # environment:
+    #   HTTPS_PROXY: http://192.168.1.2:7890
     volumes:
       - mio-data:/data
 

@@ -7,6 +7,7 @@ import { edit, parseDoc } from '@/lib/yaml'
 
 import {
   addRefs,
+  downloadHint,
   formOf,
   idOf,
   kindOf,
@@ -20,6 +21,7 @@ import {
   specFromProvider,
   specOf,
   validateForm,
+  validProxy,
   writeNodes,
   writeRef,
 } from './model'
@@ -232,5 +234,29 @@ describe('moving providers into the library', () => {
       'health-check': { enable: true, url: 'https://cp.cloudflare.com' },
       override: { 'ip-version': 'ipv4' },
     })
+  })
+})
+
+describe('downloads', () => {
+  it('takes proxies the way the server does', () => {
+    for (const ok of [
+      'http://127.0.0.1:7890',
+      'socks5://u:p@h:1080',
+      '192.168.1.2:7890',
+      'proxy.lan:8080',
+    ])
+      expect(validProxy(ok)).toBe(true)
+    for (const bad of ['ftp://h:21', '127.0.0.1', 'http://', 'http://h/path'])
+      expect(validProxy(bad)).toBe(false)
+  })
+
+  it('explains failed downloads', () => {
+    expect(downloadHint('上游返回 HTTP 403', false)).toContain('下载设置')
+    expect(downloadHint('上游返回 HTTP 403', true)).toContain('代理的 IP')
+    expect(downloadHint('上游返回 HTTP 404', false)).toContain('失效')
+    expect(downloadHint('无法连接：connection refused', false)).toContain('下载设置')
+    expect(downloadHint('通过代理无法连接：connection refused', true)).toContain('代理是否在运行')
+    expect(downloadHint('上游返回了空内容', false)).toBeNull()
+    expect(downloadHint(undefined, false)).toBeNull()
   })
 })

@@ -232,6 +232,7 @@ export function ProfileSources({
             <SourceOrigin kind={kind} source={src} />
           )
         }
+        proxy={src ? Boolean(src.proxy) : undefined}
         badge={
           src && src.name !== p.name ? (
             <span className="truncate text-xs text-muted-foreground">订阅库里叫「{src.name}」</span>

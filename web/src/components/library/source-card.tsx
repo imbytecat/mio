@@ -16,6 +16,8 @@ import type { Diagnostic, Source, SourceKind, SourceState } from '@/lib/types'
 import { cn, formatBytes, formatDate, maskURL, timeAgo } from '@/lib/utils'
 import { str } from '@/lib/yaml'
 
+import { downloadHint } from './model'
+
 function StatusDot({ state }: { state: SourceState | undefined }) {
   if (!state || state.status === 'pending' || state.refreshing)
     return <Spinner className="size-3.5" />
@@ -32,12 +34,25 @@ function StatusDot({ state }: { state: SourceState | undefined }) {
   return <span className={cn('tone-dot size-1.5 shrink-0 rounded-full', tone)} />
 }
 
-function StatusText({ state }: { state: SourceState | undefined }) {
+function StatusText({
+  state,
+  proxy,
+}: {
+  state: SourceState | undefined
+  proxy: boolean | undefined
+}) {
   if (!state) return <span className="text-muted-foreground">等待检查…</span>
   if (state.status === 'pending')
     return <span className="text-muted-foreground">正在下载订阅…</span>
+  // Hints point at the download settings, which only the library has.
+  const hint = proxy === undefined ? null : downloadHint(state.error, proxy)
   if (state.status === 'error') {
-    return <span className="text-destructive">{state.error || '无法读取订阅'}</span>
+    return (
+      <span className="text-destructive">
+        {state.error || '无法读取订阅'}
+        {hint && <span className="block text-xs text-muted-foreground">{hint}</span>}
+      </span>
+    )
   }
   const total = state.total ?? state.count
   return (
@@ -47,6 +62,9 @@ function StatusText({ state }: { state: SourceState | undefined }) {
       {state.fetched ? ` · ${timeAgo(state.fetched)}更新` : ''}
       {state.status === 'stale' && (
         <span className="text-warning"> · 最近一次更新失败：{state.error}</span>
+      )}
+      {state.status === 'stale' && hint && (
+        <span className="block text-xs text-muted-foreground">{hint}</span>
       )}
     </span>
   )
@@ -130,6 +148,7 @@ export function SourceCard({
   menu,
   footer,
   problems = [],
+  proxy,
 }: {
   /** For revealing the card. */
   id: string
@@ -144,6 +163,8 @@ export function SourceCard({
   menu: ReactNode
   footer: ReactNode
   problems?: Diagnostic[]
+  /** Whether a source of the library downloads through a proxy; undefined for others. */
+  proxy?: boolean | undefined
 }) {
   return (
     <Card data-provider={id} className="grid content-start gap-3 p-4">
@@ -185,7 +206,7 @@ export function SourceCard({
       </div>
 
       <div className="text-sm">
-        <StatusText state={state} />
+        <StatusText state={state} proxy={proxy} />
       </div>
       <UsageBlock state={state} />
 

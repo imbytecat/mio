@@ -67,7 +67,7 @@ func (s *Server) proxyDownload(p profile.ProxyProvider) (download, bool) {
 	if err != nil || src.Kind != source.Subscription {
 		return download{}, false
 	}
-	return download{sourceRequest(src.Spec), src.MaxAge()}, true
+	return download{src.Spec.Request(), src.MaxAge()}, true
 }
 
 // downloads lists what a config is compiled from.
@@ -96,7 +96,7 @@ func (s *Server) libraryDownloads() ([]download, error) {
 	var out []download
 	for _, src := range list {
 		if src.Kind == source.Subscription {
-			out = append(out, download{sourceRequest(src.Spec), src.MaxAge()})
+			out = append(out, download{src.Spec.Request(), src.MaxAge()})
 		}
 	}
 	return out, nil

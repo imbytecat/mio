@@ -36,6 +36,7 @@ import { keyedItems, outboundNames, uniqueName } from '@/lib/yaml'
 import { apply, refreshInspection, useDoc, useEditor } from '@/store/editor'
 
 import {
+  customDownload,
   formOf,
   INTERVALS,
   newKey,
@@ -176,6 +177,7 @@ export function SourceSheet({
   const [nameTouched, setNameTouched] = useState(Boolean(source))
   const [touched, setTouched] = useState(false)
   const [processing, setProcessing] = useState(() => processes(initial))
+  const [downloading, setDownloading] = useState(() => customDownload(initial))
   const [advanced, setAdvanced] = useState(() => Boolean(initialUse.dialer) || initialUse.hcEnable)
   const [nameError, setNameError] = useState<string | null>(null)
   const [dialog, setDialog] = useState<NodeDialogState | null>(() =>
@@ -484,11 +486,7 @@ export function SourceSheet({
               open={processing}
               onToggle={() => setProcessing((o) => !o)}
               title="筛选和改名"
-              summary={
-                subscription
-                  ? '保留、排除、改名、统一设置、请求头 · 所有配置共用'
-                  : '保留、排除、改名、统一设置 · 所有配置共用'
-              }
+              summary="保留、排除、改名、国旗、统一设置 · 所有配置共用"
             >
               <Field
                 htmlFor="source-filter"
@@ -658,8 +656,30 @@ export function SourceSheet({
                   ))}
                 </div>
               </Field>
+            </Collapsible>
 
-              {subscription && (
+            {subscription && (
+              <Collapsible
+                open={downloading || Boolean(show('proxy') ?? show('headers'))}
+                onToggle={() => setDownloading((o) => !o)}
+                title="下载设置"
+                summary="代理、请求头 · 所有配置共用"
+              >
+                <Field
+                  htmlFor="source-proxy"
+                  label="下载代理"
+                  error={show('proxy')}
+                  hint="Mio 下载这个订阅时经过的代理，例如局域网里 Mihomo 的 7890 端口；只写「主机:端口」就是 HTTP 代理。设备不受影响。"
+                >
+                  <Input
+                    id="source-proxy"
+                    value={form.proxy}
+                    onChange={(e) => set('proxy', e.target.value)}
+                    placeholder="不填就直接下载，例如 192.168.1.2:7890、socks5://127.0.0.1:1080"
+                    className="font-mono"
+                    autoComplete="off"
+                  />
+                </Field>
                 <Field
                   htmlFor="source-headers"
                   label="请求头"
@@ -674,8 +694,8 @@ export function SourceSheet({
                     placeholder="User-Agent: clash.meta"
                   />
                 </Field>
-              )}
-            </Collapsible>
+              </Collapsible>
+            )}
 
             {inProfile && (
               <Collapsible

@@ -12,6 +12,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"sync"
@@ -73,6 +74,22 @@ type Request struct {
 	Kind   string
 	URL    string
 	Header map[string][]string
+	// Proxy is the address to download through instead of the one the
+	// environment names (HTTPS_PROXY and the like). It is not part of the
+	// key: the content is the same whichever way it comes.
+	Proxy string
+}
+
+// ParseProxy checks the address of a download proxy.
+func ParseProxy(s string) (*url.URL, error) {
+	u, err := url.Parse(s)
+	if err == nil && u.Host != "" {
+		switch u.Scheme {
+		case "http", "https", "socks5", "socks5h":
+			return u, nil
+		}
+	}
+	return nil, errors.New("代理地址要写成 http://主机:端口 或 socks5://主机:端口")
 }
 
 // Key identifies a download. Different request headers may yield different
@@ -98,6 +115,7 @@ func (r Request) Key() string {
 type Fetcher struct {
 	store   *store.Store
 	client  *http.Client
+	proxied sync.Map // proxy address → *http.Client
 	flights singleflight.Group
 	slots   chan struct{}
 	ctx     context.Context
@@ -206,6 +224,19 @@ func (f *Fetcher) Prefetch(req Request) bool {
 	if sn != nil && (sn.Fetched > 0 || time.Since(time.Unix(sn.Attempted, 0)) < retryAfter) {
 		return false
 	}
+	f.background(req)
+	return true
+}
+
+// Refetch downloads again in the background even when the copy is current,
+// after the way to download changed.
+func (f *Fetcher) Refetch(req Request) {
+	if validURL(req.URL) && !f.Running(req) {
+		f.background(req)
+	}
+}
+
+func (f *Fetcher) background(req Request) {
 	f.mu.Lock()
 	f.running[req.Key()] = true
 	f.mu.Unlock()
@@ -214,7 +245,31 @@ func (f *Fetcher) Prefetch(req Request) bool {
 		defer cancel()
 		f.Fetch(ctx, req)
 	}()
-	return true
+}
+
+// clientFor returns the client that downloads through a proxy, or Mio's
+// own one without.
+func (f *Fetcher) clientFor(proxy string) (*http.Client, error) {
+	if proxy == "" {
+		return f.client, nil
+	}
+	if c, ok := f.proxied.Load(proxy); ok {
+		return c.(*http.Client), nil
+	}
+	u, err := ParseProxy(proxy)
+	if err != nil {
+		return nil, err
+	}
+	base, ok := f.client.Transport.(*http.Transport)
+	if !ok {
+		base = http.DefaultTransport.(*http.Transport)
+	}
+	t := base.Clone()
+	t.Proxy = http.ProxyURL(u)
+	c := *f.client
+	c.Transport = t
+	actual, _ := f.proxied.LoadOrStore(proxy, &c)
+	return actual.(*http.Client), nil
 }
 
 func validURL(s string) bool {
@@ -261,12 +316,20 @@ func (f *Fetcher) download(ctx context.Context, req Request) (response, error) {
 			r.Header.Add(k, v)
 		}
 	}
-	resp, err := f.client.Do(r)
+	client, err := f.clientFor(req.Proxy)
 	if err != nil {
-		if errors.Is(err, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			return response{}, errors.New("连接超时")
+		return response{}, err
+	}
+	resp, err := client.Do(r)
+	if err != nil {
+		via := ""
+		if req.Proxy != "" {
+			via = "通过代理"
 		}
-		return response{}, errors.New("无法连接：" + shortError(err))
+		if errors.Is(err, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			return response{}, errors.New(via + "连接超时")
+		}
+		return response{}, errors.New(via + "无法连接：" + shortError(err))
 	}
 	defer resp.Body.Close()
 	res := response{status: resp.StatusCode}

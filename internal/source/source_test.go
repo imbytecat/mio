@@ -21,7 +21,7 @@ func TestRef(t *testing.T) {
 func TestValidate(t *testing.T) {
 	nodes := "- {name: a, type: ss, server: 1.1.1.1, port: 1, cipher: none, password: x}\n"
 	ok := []Spec{
-		{Name: "机场", Kind: Subscription, URL: "https://a.example/sub"},
+		{Name: "机场", Kind: Subscription, URL: "https://a.example/sub", Proxy: " 127.0.0.1:7890 "},
 		{Name: "家里", Kind: Nodes, Nodes: nodes, Set: map[string]bool{"udp": true}, Flag: node.FlagAdd},
 	}
 	for _, s := range ok {
@@ -29,6 +29,11 @@ func TestValidate(t *testing.T) {
 		if err := s.Validate(); err != nil {
 			t.Errorf("%s: %v", s.Name, err)
 		}
+	}
+	sub := ok[0]
+	sub.Clean()
+	if sub.Proxy != "http://127.0.0.1:7890" || sub.Request().Proxy != sub.Proxy {
+		t.Errorf("proxy: %q", sub.Proxy)
 	}
 	bad := map[string]Spec{
 		"请填写名称":      {Kind: Subscription, URL: "https://a.example"},
@@ -42,6 +47,7 @@ func TestValidate(t *testing.T) {
 		"不能统一设置":     {Name: "a", Kind: Nodes, Nodes: nodes, Set: map[string]bool{"name": true}},
 		"只能是订阅或手动节点": {Name: "a"},
 		"国旗只能加上或去掉":  {Name: "a", Kind: Nodes, Nodes: nodes, Flag: "both"},
+		"代理地址":       {Name: "a", Kind: Subscription, URL: "https://a.example", Proxy: "ftp://h:21"},
 	}
 	for want, s := range bad {
 		s.Clean()

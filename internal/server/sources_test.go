@@ -3,8 +3,10 @@ package server
 import (
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -89,7 +91,9 @@ func TestSourceLibrary(t *testing.T) {
 		preview.Nodes[1].Name != "US 01" || preview.Nodes[1].Dropped != "filter" || preview.State.Count != 1 || preview.State.Total != 2 {
 		t.Errorf("preview: %+v", preview)
 	}
-	var flagged struct{ Nodes []struct{ Name, Dropped string } }
+	var flagged struct {
+		Nodes []struct{ Name, Dropped string }
+	}
 	f.call("POST", "/api/preview/source", map[string]any{"spec": with(airport, map[string]any{"flag": "add"})}, &flagged)
 	if len(flagged.Nodes) != 2 || flagged.Nodes[0].Name != "🇭🇰 机场 | HK-1" || flagged.Nodes[1].Name != "🇺🇸 机场 | US-1" {
 		t.Errorf("preview with flags: %+v", flagged)
@@ -226,4 +230,54 @@ func with(base, changes map[string]any) map[string]any {
 		out[k] = v
 	}
 	return out
+}
+
+// A subscription can be downloaded through a proxy; changing it downloads
+// again right away.
+func TestSourceDownloadProxy(t *testing.T) {
+	f := newFixture(t)
+	f.login()
+	var hits atomic.Int32
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		w.Write([]byte("proxies:\n  - {name: 经代理, type: ss, server: 1.1.1.1, port: 1, cipher: aes-128-gcm, password: x}\n"))
+	}))
+	defer proxy.Close()
+
+	spec := map[string]any{"name": "机场", "kind": "subscription", "url": f.upstream.URL + "/sub"}
+	var src struct {
+		ID    string
+		Proxy string
+		State SourceState
+	}
+	f.call("POST", "/api/sources", spec, &src)
+	wait := func(ok func() bool) {
+		t.Helper()
+		for deadline := time.Now().Add(5 * time.Second); !ok(); time.Sleep(20 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatal("timed out")
+			}
+		}
+	}
+	wait(func() bool {
+		f.call("GET", "/api/sources", nil, &[]any{})
+		return f.server.fetcher.State(source.Spec{URL: f.upstream.URL + "/sub"}.Request()) != nil
+	})
+
+	// Typed as host:port, the way proxy ports are usually given.
+	if code := f.call("PUT", "/api/sources/"+src.ID, with(spec, map[string]any{"proxy": strings.TrimPrefix(proxy.URL, "http://")}), &src); code != 200 || src.Proxy != proxy.URL {
+		t.Fatalf("set proxy: %d %+v", code, src)
+	}
+	wait(func() bool {
+		return hits.Load() > 0 && !f.server.fetcher.Running(source.Spec{URL: f.upstream.URL + "/sub"}.Request())
+	})
+	var preview struct{ Nodes []struct{ Name string } }
+	f.call("POST", "/api/preview/source", map[string]any{"spec": with(spec, map[string]any{"proxy": proxy.URL})}, &preview)
+	if len(preview.Nodes) != 1 || preview.Nodes[0].Name != "经代理" {
+		t.Errorf("nodes after the proxy download: %+v", preview)
+	}
+	var failed struct{ Error string }
+	if code := f.call("PUT", "/api/sources/"+src.ID, with(spec, map[string]any{"proxy": "ftp://x"}), &failed); code != http.StatusBadRequest || !strings.Contains(failed.Error, "代理地址") {
+		t.Errorf("bad proxy: %d %q", code, failed.Error)
+	}
 }
