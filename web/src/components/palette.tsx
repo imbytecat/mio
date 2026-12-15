@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import {
+  BookMarkedIcon,
   CodeIcon,
   FileTextIcon,
   GlobeIcon,
@@ -41,7 +42,7 @@ import { api } from '@/lib/api'
 import { request, type Intent } from '@/lib/intent'
 import { cycleTheme } from '@/lib/theme'
 import { modKey } from '@/lib/utils'
-import { keyedItems, namedItems } from '@/lib/yaml'
+import { namedItems } from '@/lib/yaml'
 import { flush, redo, undo, useDoc, useEditor } from '@/store/editor'
 
 import { usePublish } from './publish-dialog'
@@ -67,6 +68,7 @@ export function Palette() {
   const doc = useDoc()
   const profiles = useQuery({ queryKey: ['profiles'], queryFn: api.profiles, enabled: open })
   const library = useQuery({ queryKey: ['sources'], queryFn: api.sources, enabled: open })
+  const ruleSets = useQuery({ queryKey: ['rulesets'], queryFn: api.ruleSets, enabled: open })
   const base = `/p/${profileId}`
 
   const close = () => setOpen(false)
@@ -199,6 +201,13 @@ export function Palette() {
       run: () => go('/sources'),
     },
     {
+      id: 'rulesets',
+      label: '规则库',
+      icon: <BookMarkedIcon />,
+      keywords: ['rule', 'ruleset', '规则集合'],
+      run: () => go('/rulesets'),
+    },
+    {
       id: 'logs',
       label: '日志',
       icon: <ScrollTextIcon />,
@@ -208,7 +217,14 @@ export function Palette() {
   ]
 
   const entities = useMemo(() => {
-    if (!profileId) return []
+    const sets = (ruleSets.data ?? []).map((s) => ({
+      id: `rs:${s.id}`,
+      label: s.name,
+      hint: '规则集合',
+      icon: <FileTextIcon />,
+      run: () => go('/rulesets', { kind: 'ruleset', id: s.id }),
+    }))
+    if (!profileId) return sets
     return [
       ...namedItems(doc, 'proxy-groups').map((g) => ({
         id: `g:${g.name}`,
@@ -224,16 +240,10 @@ export function Palette() {
         icon: <ServerIcon />,
         run: () => go(`${base}/proxies`, { kind: 'proxy-provider', name: p.name }),
       })),
-      ...keyedItems(doc, 'rule-providers').map((p) => ({
-        id: `rp:${p.name}`,
-        label: p.name,
-        hint: '规则集合',
-        icon: <FileTextIcon />,
-        run: () => go(`${base}/rules`, { kind: 'rule-provider', name: p.name }),
-      })),
+      ...sets,
     ]
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [doc, profileId, library.data])
+  }, [doc, profileId, library.data, ruleSets.data])
 
   return (
     <D.Root open={open} onOpenChange={setOpen}>

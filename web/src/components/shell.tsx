@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import {
   AlertTriangleIcon,
+  BookMarkedIcon,
   CheckIcon,
   ChevronsUpDownIcon,
   CloudAlertIcon,
@@ -93,7 +94,7 @@ const PROFILE_NAV: NavItem[] = [
     path: '/rules',
     label: '规则',
     icon: <ListTreeIcon />,
-    keys: ['rules', 'rule-providers', 'sub-rules'],
+    keys: ['rules', 'rule-providers'],
   },
   { path: '/dns', label: 'DNS', icon: <GlobeIcon />, keys: ['dns'] },
   { path: '/general', label: '通用', icon: <SlidersHorizontalIcon /> },
@@ -271,6 +272,14 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
         >
           <LibraryBigIcon />
           订阅库
+        </Link>
+        <Link
+          href="~/rulesets"
+          onClick={onNavigate}
+          className={cn(navItem, pathname.startsWith('/rulesets') && navActive)}
+        >
+          <BookMarkedIcon />
+          规则库
         </Link>
         <Link
           href="~/logs"

@@ -1,10 +1,9 @@
 import { describe, expect, it } from 'vitest'
 
-import { referencesTo, removeRuleSetRules, renameOutbound, renameRuleSet } from './refs'
+import { referencesTo, renameOutbound } from './refs'
 import {
   headerTitle,
   insertRules,
-  quickRule,
   readRows,
   splitRule,
   withTarget,
@@ -36,7 +35,7 @@ proxy-groups:
     proxies:
       - 🚀 节点选择
 rule-providers:
-  ads: {type: inline, behavior: domain, payload: [ads.example]}
+  ads: {type: http, url: mio://rulesets/r1}
 rules:
   # 广告
   - RULE-SET,ads,REJECT
@@ -64,23 +63,6 @@ describe('splitRule', () => {
       'IP-CIDR,1.1.1.0/24,B,no-resolve',
     )
     expect(withTarget('OR,((DOMAIN,a),(DOMAIN,b)),A', 'B')).toBe('OR,((DOMAIN,a),(DOMAIN,b)),B')
-  })
-})
-
-describe('quickRule', () => {
-  it('guesses the rule type', () => {
-    expect(quickRule('google.com', 'P')).toBe('DOMAIN-SUFFIX,google.com,P')
-    expect(quickRule('https://www.netflix.com/browse', 'P')).toBe('DOMAIN-SUFFIX,netflix.com,P')
-    expect(quickRule('1.2.3.4', 'P')).toBe('IP-CIDR,1.2.3.4/32,P,no-resolve')
-    expect(quickRule('10.0.0.0/8', 'P')).toBe('IP-CIDR,10.0.0.0/8,P,no-resolve')
-    expect(quickRule('2001:db8::1', 'P')).toBe('IP-CIDR6,2001:db8::1/128,P,no-resolve')
-    expect(quickRule('geosite:netflix', 'P')).toBe('GEOSITE,netflix,P')
-    expect(quickRule('*.example.com', 'P')).toBe('DOMAIN-WILDCARD,*.example.com,P')
-    expect(quickRule('openai', 'P')).toBe('DOMAIN-KEYWORD,openai,P')
-    expect(quickRule('443', 'P')).toBe('DST-PORT,443,P')
-    expect(quickRule('DOMAIN,a.com', 'P')).toBe('DOMAIN,a.com,P')
-    expect(quickRule('DOMAIN,a.com,DIRECT', 'P')).toBe('DOMAIN,a.com,DIRECT')
-    expect(quickRule('hello world', 'P')).toBeNull()
   })
 })
 
@@ -303,18 +285,6 @@ describe('references', () => {
       '规则 #4',
       'DNS 服务器 https://1.1.1.1/dns-query',
     ])
-  })
-
-  it('renames rule sets inside logic rules', () => {
-    const out = edit(sample, (doc) => renameRuleSet(doc, 'ads', 'ad-block'))!
-    expect(out).toContain('  ad-block: {type: inline')
-    expect(out).toContain('- RULE-SET,ad-block,REJECT')
-    expect(out).toContain('- AND,((RULE-SET,ad-block),(NETWORK,udp)),REJECT')
-  })
-
-  it('removing rule-set rules keeps the section header', () => {
-    const out = edit(sample, (doc) => removeRuleSetRules(doc, 'ads'))!
-    expect(out).toContain('rules:\n  # 广告\n  - AND,((RULE-SET,ads),(NETWORK,udp)),REJECT')
   })
 })
 

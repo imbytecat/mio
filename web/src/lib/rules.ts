@@ -5,7 +5,6 @@ const WHOLE_PAYLOAD = new Set([
   'NOT',
   'OR',
   'AND',
-  'SUB-RULE',
   'DOMAIN-REGEX',
   'PROCESS-NAME-REGEX',
   'PROCESS-PATH-REGEX',
@@ -60,84 +59,46 @@ export interface RuleType {
   type: string
   label: string
   category: RuleCategory
-  placeholder: string
-  /** Accepts the no-resolve parameter. */
-  resolve?: boolean
 }
 
+// Every type Mihomo knows, so rules written in YAML read as what they are,
+// though the rules list itself only takes rule sets, Geo categories and MATCH.
 const RULE_TYPES: RuleType[] = [
-  { type: 'DOMAIN-SUFFIX', label: '域名后缀', category: 'domain', placeholder: 'google.com' },
-  { type: 'DOMAIN', label: '完整域名', category: 'domain', placeholder: 'www.google.com' },
-  { type: 'DOMAIN-KEYWORD', label: '域名关键字', category: 'domain', placeholder: 'google' },
-  { type: 'DOMAIN-WILDCARD', label: '域名通配', category: 'domain', placeholder: '*.google.com' },
-  { type: 'DOMAIN-REGEX', label: '域名正则', category: 'domain', placeholder: '^ad\\d+\\.' },
-  { type: 'GEOSITE', label: '域名分类', category: 'geo', placeholder: 'netflix' },
-  { type: 'RULE-SET', label: '规则集合', category: 'set', placeholder: '集合名称', resolve: true },
-  { type: 'IP-CIDR', label: 'IP 段', category: 'ip', placeholder: '1.1.1.0/24', resolve: true },
-  {
-    type: 'IP-CIDR6',
-    label: 'IPv6 段',
-    category: 'ip',
-    placeholder: '2001:db8::/32',
-    resolve: true,
-  },
-  { type: 'IP-SUFFIX', label: 'IP 后缀', category: 'ip', placeholder: '8.8.8.8/24', resolve: true },
-  { type: 'IP-ASN', label: 'IP 所属 ASN', category: 'ip', placeholder: '13335', resolve: true },
-  { type: 'GEOIP', label: 'IP 归属地', category: 'geo', placeholder: 'CN', resolve: true },
-  { type: 'DST-PORT', label: '目标端口', category: 'port', placeholder: '443 或 8000-9000' },
-  { type: 'NETWORK', label: '网络协议', category: 'port', placeholder: 'tcp 或 udp' },
-  { type: 'PROCESS-NAME', label: '进程名', category: 'process', placeholder: 'Telegram' },
-  { type: 'PROCESS-PATH', label: '进程路径', category: 'process', placeholder: '/usr/bin/curl' },
-  { type: 'PROCESS-NAME-WILDCARD', label: '进程名通配', category: 'process', placeholder: '*.exe' },
-  {
-    type: 'PROCESS-NAME-REGEX',
-    label: '进程名正则',
-    category: 'process',
-    placeholder: '(?i)chrome',
-  },
-  {
-    type: 'PROCESS-PATH-WILDCARD',
-    label: '进程路径通配',
-    category: 'process',
-    placeholder: '/opt/*',
-  },
-  {
-    type: 'PROCESS-PATH-REGEX',
-    label: '进程路径正则',
-    category: 'process',
-    placeholder: '.*/bin/.*',
-  },
-  { type: 'UID', label: '用户 ID', category: 'process', placeholder: '1000' },
-  { type: 'SRC-IP-CIDR', label: '来源 IP 段', category: 'source', placeholder: '192.168.1.0/24' },
-  {
-    type: 'SRC-IP-SUFFIX',
-    label: '来源 IP 后缀',
-    category: 'source',
-    placeholder: '192.168.1.8/24',
-  },
-  { type: 'SRC-IP-ASN', label: '来源 ASN', category: 'source', placeholder: '13335' },
-  { type: 'SRC-GEOIP', label: '来源归属地', category: 'source', placeholder: 'CN' },
-  { type: 'SRC-PORT', label: '来源端口', category: 'source', placeholder: '7777' },
-  { type: 'IN-PORT', label: '入站端口', category: 'source', placeholder: '7890' },
-  { type: 'IN-TYPE', label: '入站类型', category: 'source', placeholder: 'SOCKS/HTTP' },
-  { type: 'IN-USER', label: '入站用户', category: 'source', placeholder: 'mihomo' },
-  { type: 'IN-NAME', label: '入站名称', category: 'source', placeholder: 'ss-in' },
-  { type: 'DSCP', label: 'DSCP 标记', category: 'source', placeholder: '4' },
-  {
-    type: 'AND',
-    label: '同时满足',
-    category: 'logic',
-    placeholder: '((DOMAIN,a.com),(NETWORK,udp))',
-  },
-  {
-    type: 'OR',
-    label: '满足其一',
-    category: 'logic',
-    placeholder: '((DOMAIN,a.com),(DOMAIN,b.com))',
-  },
-  { type: 'NOT', label: '不满足', category: 'logic', placeholder: '((DOMAIN,a.com))' },
-  { type: 'SUB-RULE', label: '子规则', category: 'logic', placeholder: '(NETWORK,tcp)' },
-  { type: 'MATCH', label: '兜底', category: 'match', placeholder: '' },
+  { type: 'RULE-SET', label: '规则集合', category: 'set' },
+  { type: 'GEOSITE', label: '域名分类', category: 'geo' },
+  { type: 'GEOIP', label: 'IP 归属地', category: 'geo' },
+  { type: 'MATCH', label: '兜底', category: 'match' },
+  { type: 'DOMAIN-SUFFIX', label: '域名后缀', category: 'domain' },
+  { type: 'DOMAIN', label: '完整域名', category: 'domain' },
+  { type: 'DOMAIN-KEYWORD', label: '域名关键字', category: 'domain' },
+  { type: 'DOMAIN-WILDCARD', label: '域名通配', category: 'domain' },
+  { type: 'DOMAIN-REGEX', label: '域名正则', category: 'domain' },
+  { type: 'IP-CIDR', label: 'IP 段', category: 'ip' },
+  { type: 'IP-CIDR6', label: 'IPv6 段', category: 'ip' },
+  { type: 'IP-SUFFIX', label: 'IP 后缀', category: 'ip' },
+  { type: 'IP-ASN', label: 'IP 所属 ASN', category: 'ip' },
+  { type: 'DST-PORT', label: '目标端口', category: 'port' },
+  { type: 'NETWORK', label: '网络协议', category: 'port' },
+  { type: 'PROCESS-NAME', label: '进程名', category: 'process' },
+  { type: 'PROCESS-PATH', label: '进程路径', category: 'process' },
+  { type: 'PROCESS-NAME-WILDCARD', label: '进程名通配', category: 'process' },
+  { type: 'PROCESS-NAME-REGEX', label: '进程名正则', category: 'process' },
+  { type: 'PROCESS-PATH-WILDCARD', label: '进程路径通配', category: 'process' },
+  { type: 'PROCESS-PATH-REGEX', label: '进程路径正则', category: 'process' },
+  { type: 'UID', label: '用户 ID', category: 'process' },
+  { type: 'SRC-IP-CIDR', label: '来源 IP 段', category: 'source' },
+  { type: 'SRC-IP-SUFFIX', label: '来源 IP 后缀', category: 'source' },
+  { type: 'SRC-IP-ASN', label: '来源 ASN', category: 'source' },
+  { type: 'SRC-GEOIP', label: '来源归属地', category: 'source' },
+  { type: 'SRC-PORT', label: '来源端口', category: 'source' },
+  { type: 'IN-PORT', label: '入站端口', category: 'source' },
+  { type: 'IN-TYPE', label: '入站类型', category: 'source' },
+  { type: 'IN-USER', label: '入站用户', category: 'source' },
+  { type: 'IN-NAME', label: '入站名称', category: 'source' },
+  { type: 'DSCP', label: 'DSCP 标记', category: 'source' },
+  { type: 'AND', label: '同时满足', category: 'logic' },
+  { type: 'OR', label: '满足其一', category: 'logic' },
+  { type: 'NOT', label: '不满足', category: 'logic' },
 ]
 
 const TYPE_INDEX = new Map(RULE_TYPES.map((t) => [t.type, t]))
@@ -425,72 +386,4 @@ export function insertRules(rows: RuleRow[], raws: string[], section?: string | 
 export function headerTitle(text: string): string {
   const first = text.split('\n')[0] ?? ''
   return first.replace(/^[\s#=*~\-–—>|]+|[\s#=*~\-–—<|]+$/g, '') || first.trim()
-}
-
-// ---------------------------------------------------------------------------
-// Quick add: turn what people paste into rules.
-
-const IPV4 = /^(\d{1,3})(\.\d{1,3}){3}$/
-const IPV4_CIDR = /^(\d{1,3})(\.\d{1,3}){3}\/\d{1,2}$/
-const DOMAIN = /^(?:[\p{L}\p{N}_-]+\.)+[\p{L}\p{N}_-]+$/u
-
-function isIPv6(s: string): boolean {
-  return s.includes(':') && /^[0-9a-f:.]+(\/\d{1,3})?$/i.test(s)
-}
-
-function hostOf(s: string): string | null {
-  try {
-    const u = new URL(s.includes('://') ? s : `https://${s}`)
-    return u.hostname.replace(/^\[|\]$/g, '').toLowerCase()
-  } catch {
-    return null
-  }
-}
-
-/**
- * One rule per non-empty line. Full rules are kept (a missing target is
- * filled in); domains, URLs, IPs and geosite codes get a sensible type.
- */
-export function quickRules(input: string, target: string): string[] {
-  const out: string[] = []
-  for (let line of input.split(/\r?\n/)) {
-    line = line.trim()
-    if (!line || line.startsWith('#')) continue
-    const rule = quickRule(line, target)
-    if (rule) out.push(rule)
-  }
-  return out
-}
-
-export function quickRule(line: string, target: string): string | null {
-  const first = line.split(',')[0]!.trim().toUpperCase()
-  if (line.includes(',') && ruleType(first)) {
-    const parts = splitRule(line)
-    if (parts.type === 'MATCH') return `MATCH,${parts.target || target}`
-    if (!parts.target) parts.target = target
-    return joinRule(parts)
-  }
-  const lower = line.toLowerCase()
-  if (lower.startsWith('geosite:')) return `GEOSITE,${line.slice(8).trim()},${target}`
-  if (lower.startsWith('geoip:'))
-    return `GEOIP,${line.slice(6).trim().toUpperCase()},${target},no-resolve`
-  if (/^:?\d{1,5}(-\d{1,5})?$/.test(line)) return `DST-PORT,${line.replace(/^:/, '')},${target}`
-  if (IPV4.test(line)) return `IP-CIDR,${line}/32,${target},no-resolve`
-  if (IPV4_CIDR.test(line)) return `IP-CIDR,${line},${target},no-resolve`
-  if (isIPv6(line))
-    return `IP-CIDR6,${line.includes('/') ? line : `${line}/128`},${target},no-resolve`
-  if (line.startsWith('*.') || line.includes('*')) {
-    return `DOMAIN-WILDCARD,${line.toLowerCase()},${target}`
-  }
-  let domain = line.replace(/^\+?\./, '')
-  if (line.includes('://') || line.includes('/')) {
-    const host = hostOf(line)
-    if (!host) return null
-    if (IPV4.test(host)) return `IP-CIDR,${host}/32,${target},no-resolve`
-    domain = host.replace(/^www\./, '')
-  }
-  domain = domain.toLowerCase()
-  if (DOMAIN.test(domain)) return `DOMAIN-SUFFIX,${domain},${target}`
-  if (/^[\p{L}\p{N}_-]+$/u.test(domain)) return `DOMAIN-KEYWORD,${domain},${target}`
-  return null
 }

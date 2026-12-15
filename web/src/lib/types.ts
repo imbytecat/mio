@@ -7,6 +7,8 @@ export interface Diagnostic {
   path: (string | number)[]
   line?: number
   message: string
+  /** adopt: moving what the config writes itself into the rule library fixes it. */
+  fix?: 'adopt'
 }
 
 export interface Usage {
@@ -255,14 +257,54 @@ export interface ConvertedProxy {
 /** Why a line of a rule list is left out. misfit: another behavior could use it. */
 export type SkipKind = 'misfit' | 'unsupported' | 'invalid' | 'ignored'
 
-/** How Mio reads one rule-provider: what devices get and what is left out. */
+/** What Mihomo matches a rule set as: domains, IP ranges or rules of any type. */
+export type Behavior = 'domain' | 'ipcidr' | 'classical'
+
+/** remote: downloaded from a URL; manual: written by hand. */
+export type RuleSetKind = 'remote' | 'manual'
+
+/** Everything about a set of the rule library but its identity, see internal/ruleset. */
+export interface RuleSetSpec {
+  name: string
+  kind: RuleSetKind
+  behavior: Behavior
+  /** What the set is for. */
+  note?: string
+  url?: string
+  /** Seconds between downloads; 0 or none means daily. */
+  interval?: number
+  /** A manual list as written, one rule per line; lines starting with # are comments. */
+  text?: string
+}
+
+/** A set of the rule library, shared by every profile. */
+export interface RuleSet extends RuleSetSpec {
+  id: string
+  created: number
+  updated: number
+  state: SourceState
+  /** It matches on IP addresses, which a domain only has once resolved. */
+  resolves: boolean
+  /** Profiles whose draft or published version uses it. */
+  users: string[]
+}
+
+/** What moving a config's own rules into the library did. */
+export interface Adoption {
+  text: string
+  created: string[]
+  reused: string[]
+}
+
+/** How Mio reads a rule set being edited: what devices get and what is left out. */
 export interface RuleSetView {
   state: SourceState
   /** The behavior that uses the most lines. */
-  fit?: 'domain' | 'ipcidr' | 'classical'
-  keeps: Partial<Record<'domain' | 'ipcidr' | 'classical', number>>
+  fit?: Behavior
+  keeps: Partial<Record<Behavior, number>>
   /** Entries written differently from their lines. */
   converted: number
+  resolves: boolean
   /** Entries the search finds; `entries` holds the first of them. */
   matched: number
   entries: { entry: string; from?: string }[]
@@ -272,5 +314,6 @@ export interface RuleSetView {
 export interface BackupCounts {
   profiles: number
   sources: number
+  ruleSets: number
   links: number
 }

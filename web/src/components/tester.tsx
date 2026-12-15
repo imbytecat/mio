@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import {
   ArrowDownIcon,
   CircleHelpIcon,
@@ -7,11 +7,15 @@ import {
   PlusIcon,
   ScanSearchIcon,
 } from 'lucide-react'
-import { useDeferredValue, useEffect, useState } from 'react'
+import { useDeferredValue, useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import { navigate } from 'wouter/use-browser-location'
 import { create } from 'zustand'
 
+import { conditionOf, newRule } from '@/components/rules/condition'
+import { ConditionLabel } from '@/components/rules/condition-picker'
+import { entryFor, ruleLines, specOfSet } from '@/components/rulesets/model'
+import { ruleSetsChanged } from '@/components/rulesets/sheet'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
@@ -19,8 +23,10 @@ import { Segmented } from '@/components/ui/menu'
 import { Badge, Mono, Spinner } from '@/components/ui/misc'
 import { api, errorMessage } from '@/lib/api'
 import { request } from '@/lib/intent'
-import { quickRule, readRows, writeRows, type RuleRow } from '@/lib/rules'
-import type { Resolution } from '@/lib/types'
+import { queryClient } from '@/lib/query'
+import { insertRules, readRows, splitRule, writeRows } from '@/lib/rules'
+import { ruleSetName, setsByName } from '@/lib/rulesets'
+import type { Resolution, RuleSet, RuleSetSpec } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import { ensureSeq, findNamed, str } from '@/lib/yaml'
 import { apply, useDoc, useEditor } from '@/store/editor'
@@ -112,51 +118,137 @@ function Chain({ target, depth = 0 }: { target: string; depth?: number }) {
   )
 }
 
+/** A rule the way the rules list reads it, with sets by their library name. */
+function RuleText({
+  rule,
+  sets,
+  target,
+  className,
+}: {
+  rule: string
+  sets: Map<string, RuleSet>
+  /** Says where it goes too, for rules without the chain below them. */
+  target?: boolean
+  className?: string
+}) {
+  const parts = splitRule(rule)
+  const condition = conditionOf(parts, sets)
+  if (!condition && parts.type !== 'MATCH')
+    return <Mono className={cn('min-w-0 break-all', className)}>{rule}</Mono>
+  return (
+    <span
+      title={rule}
+      className={cn(
+        'flex min-w-0 items-center gap-2 text-sm [&_svg]:size-3.5 [&_svg]:shrink-0 [&_svg]:text-muted-foreground',
+        className,
+      )}
+    >
+      {condition ? <ConditionLabel value={condition} /> : '其余所有连接'}
+      {parts.params.length > 0 && (
+        <Mono className="shrink-0 text-xs text-muted-foreground">{parts.params.join(',')}</Mono>
+      )}
+      {target && (
+        <span className="shrink-0">
+          <span className="text-muted-foreground">→ </span>
+          {parts.target}
+        </span>
+      )}
+    </span>
+  )
+}
+
+/**
+ * The hand-written set the tester adds hosts sent to a target to: one for
+ * each profile and target, so its name says what it does.
+ */
+function overrideName(profile: string, target: string, ip: boolean): string {
+  const name = `${profile} → ${target}${ip ? '（IP）' : ''}`.replaceAll(',', '，')
+  return Array.from(name).slice(0, 64).join('')
+}
+
+/** Adds an entry to a hand-written set, or makes the set; returns the set. */
+async function addEntry(spec: RuleSetSpec & { text: string }): Promise<RuleSet> {
+  const library = await queryClient.fetchQuery({ queryKey: ['rulesets'], queryFn: api.ruleSets })
+  const set = library.find(
+    (s) => s.name === spec.name && s.kind === 'manual' && s.behavior === spec.behavior,
+  )
+  if (!set) return api.createRuleSet(spec)
+  if (ruleLines(set.text ?? '').includes(spec.text)) return set
+  return api.updateRuleSet(set.id, { ...specOfSet(set), text: `${set.text ?? ''}\n${spec.text}` })
+}
+
 function OverrideRule({ res }: { res: Resolution }) {
   const [target, setTarget] = useState('')
+  const profile = useEditor((s) => s.name)
   const subject = res.host || res.ip || ''
-  const rule =
-    subject && target
-      ? quickRule(res.host ? res.host.replace(/^www\./, '') : subject, target)
-      : null
+  const entry = subject ? entryFor(subject) : null
+  const name = entry && target ? overrideName(profile, target, entry.behavior === 'ipcidr') : ''
+  const already = Boolean(target) && res.match?.target === target && res.unknown.length === 0
+
+  const add = useMutation({
+    mutationFn: () =>
+      addEntry({
+        name,
+        kind: 'manual',
+        behavior: entry!.behavior,
+        note: `在「${profile}」里测试时改走「${target}」的${entry!.behavior === 'ipcidr' ? ' IP' : '网站'}`,
+        text: entry!.entry,
+      }),
+    onSuccess: (set) => {
+      // The set's rule goes on top unless it is there already, before the rule that matched.
+      const ok = apply((d) => {
+        const key = ruleSetName(d, set)
+        const seq = ensureSeq(d, 'rules')
+        const rows = readRows(seq)
+        const at = rows.findIndex((r) => {
+          if (r.kind !== 'rule' || r.disabled) return false
+          const p = splitRule(r.raw)
+          return p.type === 'RULE-SET' && p.payload === key && p.target === target
+        })
+        const row = rows[at]
+        const before = row?.kind === 'rule' && (!res.match || row.index < res.match.index)
+        if (before) return
+        const raw = row?.kind === 'rule' ? row.raw : newRule(d, { type: 'RULE-SET', set }, target)
+        if (at >= 0) rows.splice(at, 1)
+        insertRules(rows, [raw])
+        writeRows(seq, rows)
+      }, `改走 ${target}：${subject}`)
+      ruleSetsChanged()
+      void queryClient.invalidateQueries({ queryKey: ['resolve'] })
+      if (ok) toast.success(`已把 ${entry!.entry} 加进「${set.name}」`)
+      else toast.error('已加进规则库，但 YAML 有语法错误，没能加上规则')
+    },
+    onError: (err) => toast.error(errorMessage(err)),
+  })
+
   return (
-    <div className="flex flex-wrap items-center gap-2 rounded-lg border border-dashed p-2.5">
-      <span className="text-sm text-muted-foreground">改为走</span>
-      <div className="w-48">
-        <OutboundPicker value={target} onChange={setTarget} placeholder="选择出口" />
+    <div className="grid gap-2 rounded-lg border border-dashed p-2.5">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-sm text-muted-foreground">改为走</span>
+        <div className="w-48">
+          <OutboundPicker value={target} onChange={setTarget} placeholder="选择出口" />
+        </div>
+        <Button
+          size="sm"
+          className="ml-auto"
+          disabled={!name || already || add.isPending}
+          onClick={() => add.mutate()}
+        >
+          <PlusIcon />
+          添加
+        </Button>
       </div>
-      {rule && (
-        <Mono className="min-w-0 flex-1 truncate text-muted-foreground" title={rule}>
-          {rule}
-        </Mono>
+      {!entry ? (
+        <p className="text-xs text-muted-foreground">它不是域名或 IP，没法加进规则集合。</p>
+      ) : already ? (
+        <p className="text-xs text-muted-foreground">现在就走「{target}」，不用改。</p>
+      ) : (
+        name && (
+          <p className="text-xs text-muted-foreground">
+            把 <Mono>{entry.entry}</Mono> 加进规则库里的「{name}」，这个规则集合的规则排在最前面。
+          </p>
+        )
       )}
-      <Button
-        size="sm"
-        className="ml-auto"
-        disabled={!rule}
-        onClick={() => {
-          if (!rule) return
-          const ok = apply((doc) => {
-            const seq = ensureSeq(doc, 'rules')
-            const rows = readRows(seq)
-            const added: RuleRow = {
-              kind: 'rule',
-              id: 'new',
-              raw: rule,
-              note: '',
-              index: -1,
-              node: null,
-            }
-            // Above everything, so it wins over every existing rule.
-            writeRows(seq, [added, ...rows])
-          }, `添加规则 ${rule}`)
-          if (ok) toast.success('已添加到规则最前面', { description: rule })
-          else toast.error('YAML 有语法错误，请先修复')
-        }}
-      >
-        <PlusIcon />
-        添加规则
-      </Button>
     </div>
   )
 }
@@ -169,6 +261,9 @@ export function Tester() {
   const profileId = useEditor((s) => s.profileId)
   const query = useDeferredValue(input.trim())
   const draft = useDeferredValue(text)
+  const doc = useDoc()
+  const library = useQuery({ queryKey: ['rulesets'], queryFn: api.ruleSets, enabled: open })
+  const sets = useMemo(() => setsByName(doc, library.data), [doc, library.data])
 
   useEffect(() => {
     if (open) setInput(target)
@@ -251,7 +346,7 @@ export function Tester() {
                         >
                           #{u.index + 1}
                         </button>
-                        <Mono className="truncate">{u.rule}</Mono>
+                        <RuleText rule={u.rule} sets={sets} target className="text-xs" />
                         <span className="ml-auto shrink-0 text-muted-foreground">{u.reason}</span>
                       </li>
                     ))}
@@ -271,7 +366,7 @@ export function Tester() {
                       #{res.match.index + 1}
                     </Badge>
                     <div className="min-w-0 flex-1">
-                      <Mono className="block break-all">{res.match.rule}</Mono>
+                      <RuleText rule={res.match.rule} sets={sets} />
                       {res.match.detail && (
                         <p className="mt-0.5 text-xs text-muted-foreground">
                           命中 {res.match.detail}

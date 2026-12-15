@@ -1,42 +1,31 @@
 import { ChevronRightIcon } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { navigate } from 'wouter/use-browser-location'
-import { isSeq } from 'yaml'
 
 import { request } from '@/lib/intent'
 import { referencesTo, type Reference } from '@/lib/refs'
-import { mapOf, namedItems, seqOf, str, type Doc } from '@/lib/yaml'
+import { namedItems, seqOf, str, type Doc } from '@/lib/yaml'
 import { useDoc, useEditor } from '@/store/editor'
 
 import { Section } from './fields'
 
 /** The rule text behind a reference to a rule, if it is one. */
 function ruleText(doc: Doc, path: Reference['path']): string {
-  const [key, a, b] = path
-  if (key === 'rules' && typeof a === 'number') return str(seqOf(doc, 'rules')?.items[a])
-  if (key === 'sub-rules' && typeof a === 'string' && typeof b === 'number') {
-    const list = mapOf(doc, 'sub-rules')?.get(a, true)
-    return isSeq(list) ? str(list.items[b]) : ''
-  }
-  return ''
+  const [key, a] = path
+  return key === 'rules' && typeof a === 'number' ? str(seqOf(doc, 'rules')?.items[a]) : ''
 }
 
 /**
- * Shows where a reference points: rules and sub-rules on the rules page,
- * proxies and providers on theirs, groups on this page.
+ * Shows where a reference points: rules on the rules page, proxies and
+ * providers on theirs, groups on this page.
  */
 function openReference(doc: Doc, path: Reference['path'], selectGroup: (name: string) => void) {
   const base = `/p/${useEditor.getState().profileId}`
-  const [key, a, b] = path
+  const [key, a] = path
   switch (key) {
     case 'rules':
       navigate(`${base}/rules`)
       if (typeof a === 'number') request({ kind: 'rule', index: a })
-      return
-    case 'sub-rules':
-      navigate(`${base}/rules`)
-      if (typeof a === 'string' && typeof b === 'number')
-        request({ kind: 'rule', index: b, list: a })
       return
     case 'proxy-groups': {
       const g = namedItems(doc, 'proxy-groups').find((x) => x.index === a)
@@ -52,10 +41,6 @@ function openReference(doc: Doc, path: Reference['path'], selectGroup: (name: st
     case 'proxy-providers':
       navigate(`${base}/proxies`)
       if (typeof a === 'string') request({ kind: 'proxy-provider', name: a })
-      return
-    case 'rule-providers':
-      navigate(`${base}/rules`)
-      if (typeof a === 'string') request({ kind: 'rule-provider', name: a })
       return
     case 'dns':
       navigate(`${base}/dns`)

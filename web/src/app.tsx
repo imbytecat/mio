@@ -14,6 +14,7 @@ import { Login, Setup } from './pages/auth'
 import { LogsPage } from './pages/logs'
 import { Onboarding } from './pages/onboarding'
 import { ProfileRoutes } from './pages/profile'
+import { RuleSetsPage } from './pages/rulesets'
 import { SettingsPage } from './pages/settings'
 import { SourcesPage } from './pages/sources'
 
@@ -56,6 +57,11 @@ function Routes() {
       <Route path="/sources">
         <Shell title="订阅库">
           <SourcesPage />
+        </Shell>
+      </Route>
+      <Route path="/rulesets">
+        <Shell title="规则库">
+          <RuleSetsPage />
         </Shell>
       </Route>
       <Route path="/logs">

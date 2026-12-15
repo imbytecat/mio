@@ -1,6 +1,7 @@
 package profile
 
 import (
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -649,14 +650,23 @@ func (a *adopter) rewrite() ([]byte, error) {
 	return encode(a.c.doc)
 }
 
-// ruleSetRefs names the rule-providers the config refers to: in rules, and
-// in settings that match on sets, such as the DNS policy, the fake-ip
-// filter, the sniffer and the routes of tun.
+// disabledRuleSet finds the set of a rule turned off by commenting it out,
+// as the panel does: "# - RULE-SET,name,target".
+var disabledRuleSet = regexp.MustCompile(`(?m)^\s*#\s*-\s*RULE-SET\s*,\s*([^,#]*[^,#\s])`)
+
+// ruleSetRefs names the rule-providers the config refers to: in rules,
+// those turned off included, and in settings that match on sets, such as
+// the DNS policy, the fake-ip filter, the sniffer and the routes of tun.
 func (c *Config) ruleSetRefs() map[string]bool {
 	used := map[string]bool{}
 	for _, r := range c.Rules {
 		for _, name := range r.Providers() {
 			used[name] = true
+		}
+	}
+	for _, comment := range c.ruleComments() {
+		for _, m := range disabledRuleSet.FindAllStringSubmatch(comment, -1) {
+			used[m[1]] = true
 		}
 	}
 	var walk func(n *yaml.Node)
@@ -690,4 +700,30 @@ func (c *Config) ruleSetRefs() map[string]bool {
 		}
 	}
 	return used
+}
+
+// ruleComments are the comments among and around the rules, where the panel
+// keeps the rules it turned off.
+func (c *Config) ruleComments() []string {
+	i := keyIndex(c.root, "rules")
+	if i < 0 {
+		return nil
+	}
+	var out []string
+	var walk func(n *yaml.Node)
+	walk = func(n *yaml.Node) {
+		out = append(out, n.HeadComment, n.LineComment, n.FootComment)
+		for _, child := range n.Content {
+			walk(child)
+		}
+	}
+	walk(c.root.Content[i])
+	walk(c.root.Content[i+1])
+	// What follows the last rule may belong to the next key, or the end.
+	if i+2 < len(c.root.Content) {
+		out = append(out, c.root.Content[i+2].HeadComment)
+	} else {
+		out = append(out, c.root.FootComment, c.doc.FootComment)
+	}
+	return out
 }

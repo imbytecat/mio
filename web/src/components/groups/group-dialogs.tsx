@@ -192,7 +192,7 @@ function DeleteForm({
 }) {
   const doc = useDoc()
   const refs = useMemo(() => referencesTo(doc, group.name), [doc, group.name])
-  const rules = refs.filter((r) => r.path[0] === 'rules' || r.path[0] === 'sub-rules')
+  const rules = refs.filter((r) => r.path[0] === 'rules')
   const members = refs.filter((r) => r.path[0] === 'proxy-groups' && r.path[2] === 'proxies')
   const others = refs.filter((r) => !rules.includes(r) && !members.includes(r))
   const [target, setTarget] = useState('')

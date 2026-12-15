@@ -17,6 +17,7 @@ import {
   verticalListSortingStrategy,
 } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
+import { useQuery } from '@tanstack/react-query'
 import { defaultRangeExtractor, useVirtualizer, type Range } from '@tanstack/react-virtual'
 import { ListPlusIcon, SearchXIcon } from 'lucide-react'
 import {
@@ -33,27 +34,23 @@ import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 
 import { OutboundPicker } from '@/components/outbound-picker'
+import { RuleSetSheet, type RuleSetTarget } from '@/components/rulesets/sheet'
 import { Button } from '@/components/ui/button'
+import { Dialog } from '@/components/ui/dialog'
 import { Empty } from '@/components/ui/misc'
+import { api } from '@/lib/api'
 import { useIntentOf } from '@/lib/intent'
-import {
-  headerTitle,
-  joinRule,
-  quickRule,
-  readRows,
-  ruleType,
-  sections,
-  splitRule,
-  withTarget,
-  writeRows,
-  type RuleRow,
-} from '@/lib/rules'
-import type { Diagnostic } from '@/lib/types'
+import { headerTitle, ruleType, sections, splitRule, withTarget, type RuleRow } from '@/lib/rules'
+import { setsByName } from '@/lib/rulesets'
+import type { Diagnostic, RuleSet } from '@/lib/types'
 import { isMac } from '@/lib/utils'
-import { BUILTINS, ensureSeq, outboundNames, seqOf, uniqueName } from '@/lib/yaml'
-import { apply, docOf, undo, useDiagnostics, useDoc, useEditor } from '@/store/editor'
+import { BUILTINS, outboundNames, uniqueName } from '@/lib/yaml'
+import { undo, useDiagnostics, useDoc, useEditor } from '@/store/editor'
 
-import { SectionAdd } from './quick-add'
+import { SectionAdd } from './add-rule'
+import { geoHint } from './condition'
+import { isMatch, mutateRows, rowsNow } from './rows'
+import { RuleDialog, type EditedRule } from './rule-dialog'
 import {
   DragPreview,
   HeaderLine,
@@ -62,60 +59,6 @@ import {
   type RuleActions,
   type TargetKind,
 } from './rule-row'
-
-// ---------------------------------------------------------------------------
-// Editing the rows
-
-function rowsNow(): RuleRow[] {
-  return readRows(seqOf(docOf(useEditor.getState().text), 'rules'))
-}
-
-/**
- * Edits the rule rows as one undo step. fn returns the position to select
- * afterwards; the id there is returned, since ids follow content.
- */
-function mutateRows(
-  label: string,
-  fn: (rows: RuleRow[]) => number | void,
-): { ok: boolean; id?: string } {
-  const out: { focus: number | undefined } = { focus: undefined }
-  const ok = apply((doc) => {
-    const seq = ensureSeq(doc, 'rules')
-    const rows = readRows(seq)
-    out.focus = fn(rows) ?? undefined
-    writeRows(seq, rows)
-  }, label)
-  if (!ok) {
-    toast.error('YAML 有语法错误，请先在 YAML 页修复')
-    return { ok }
-  }
-  if (out.focus === undefined) return { ok }
-  const id = rowsNow()[out.focus]?.id
-  return id === undefined ? { ok } : { ok, id }
-}
-
-/** Parses what was typed into the inline editor: "rule # note", or a bare domain/IP. */
-function parseTyped(text: string, fallbackTarget: string): { raw: string; note: string } | string {
-  const hash = text.search(/\s#\s?/)
-  let raw = (hash >= 0 ? text.slice(0, hash) : text).trim()
-  const note =
-    hash >= 0
-      ? text
-          .slice(hash)
-          .replace(/^\s#\s?/, '')
-          .trim()
-      : ''
-  if (!raw.includes(',')) {
-    const guessed = quickRule(raw, fallbackTarget || 'DIRECT')
-    if (!guessed) return '无法识别，请写成「类型,内容,出口」'
-    raw = guessed
-  }
-  const parts = splitRule(raw)
-  if (!ruleType(parts.type)) return `不认识的规则类型「${parts.type}」`
-  if (parts.type === 'MATCH' ? !parts.target : !parts.payload || !parts.target)
-    return '规则要写成「类型,内容,出口」'
-  return { raw: joinRule(parts), note }
-}
 
 // ---------------------------------------------------------------------------
 // What is shown
@@ -128,10 +71,19 @@ interface Item {
   section: string | null
 }
 
-function matches(row: RuleRow, q: string): boolean {
+/** Whether a rule is what the filter looks for: by what it says, or the set it uses. */
+function matches(row: RuleRow, q: string, sets: Map<string, RuleSet>): boolean {
   if (row.kind !== 'rule') return false
-  if (row.raw.toLowerCase().includes(q) || row.note.toLowerCase().includes(q)) return true
-  return ruleType(splitRule(row.raw).type)?.label.includes(q) ?? false
+  const parts = splitRule(row.raw)
+  const set = parts.type === 'RULE-SET' ? sets.get(parts.payload) : undefined
+  return [
+    row.raw,
+    row.note,
+    ruleType(parts.type)?.label ?? '',
+    set?.name ?? '',
+    set?.note ?? '',
+    geoHint(parts.type, parts.payload) ?? '',
+  ].some((t) => t.toLowerCase().includes(q))
 }
 
 function visibleItems(
@@ -139,6 +91,7 @@ function visibleItems(
   collapsed: ReadonlySet<string>,
   filter: string,
   collapseAll: boolean,
+  sets: Map<string, RuleSet>,
 ): Item[] {
   const out: Item[] = []
   let section: string | null = null
@@ -151,7 +104,7 @@ function visibleItems(
         header = { row, pos, section }
         return
       }
-      if (!matches(row, q)) return
+      if (!matches(row, q, sets)) return
       if (header) out.push(header)
       header = null
       out.push({ row, pos, section })
@@ -258,6 +211,8 @@ export function RuleList({
   const ruleSets = useEditor((s) => s.inspection?.ruleSets)
   const diagnostics = useDiagnostics()
   const doc = useDoc()
+  const library = useQuery({ queryKey: ['rulesets'], queryFn: api.ruleSets })
+  const sets = useMemo(() => setsByName(doc, library.data), [doc, library.data])
 
   const folds = useFolds((s) => (profileId ? s.folds[profileId] : undefined) ?? NO_FOLDS)
   const collapsed = useMemo(() => new Set(folds), [folds])
@@ -274,15 +229,18 @@ export function RuleList({
     [profileId],
   )
   const [selected, setSelected] = useState<string | null>(null)
+  /** The header whose title is being edited. */
   const [editing, setEditing] = useState<string | null>(null)
+  const [dialog, setDialog] = useState<EditedRule | null>(null)
+  const [sheet, setSheet] = useState<RuleSetTarget | null>(null)
   const [flash, setFlash] = useState<string | null>(null)
   const [active, setActive] = useState<RuleRow | null>(null)
   const [pendingScroll, setPendingScroll] = useState<string | null>(null)
 
   const collapseAll = active?.kind === 'header'
   const items = useMemo(
-    () => visibleItems(rows, collapsed, filter, collapseAll),
-    [rows, collapsed, filter, collapseAll],
+    () => visibleItems(rows, collapsed, filter, collapseAll, sets),
+    [rows, collapsed, filter, collapseAll, sets],
   )
   const ids = useMemo(() => items.map((it) => it.row.id), [items])
   const draggable = !filter && !readOnly
@@ -315,11 +273,7 @@ export function RuleList({
       return 'missing'
     }
   }, [doc])
-  const firstMatch = useMemo(
-    () =>
-      rows.findIndex((r) => r.kind === 'rule' && !r.disabled && splitRule(r.raw).type === 'MATCH'),
-    [rows],
-  )
+  const firstMatch = useMemo(() => rows.findIndex(isMatch), [rows])
 
   // Latest values for the stable action callbacks.
   const state = useRef({ rows, items, collapsed })
@@ -426,29 +380,17 @@ export function RuleList({
       select,
       startEdit: (id) => {
         if (readOnly) return
+        const row = state.current.rows[find(id)]
+        if (!row) return
         setSelected(id)
-        setEditing(id)
+        if (row.kind === 'header') setEditing(id)
+        else setDialog({ id, raw: row.raw, note: row.note })
       },
       cancelEdit: () => {
         setEditing(null)
         focusList()
       },
-      commitEdit: (id, text) => {
-        const current = state.current.rows[find(id)]
-        if (!current || current.kind !== 'rule') return null
-        const parsed = parseTyped(text, splitRule(current.raw).target)
-        if (typeof parsed === 'string') return parsed
-        const res = mutateRows(`编辑规则 ${parsed.raw}`, (rows) => {
-          const hit = ruleAt(rows, id)
-          if (!hit) return
-          rows[hit.i] = { ...hit.row, raw: parsed.raw, note: parsed.note }
-          return hit.i
-        })
-        setEditing(null)
-        select(res.id)
-        focusList()
-        return null
-      },
+      editSet: (set) => setSheet({ set }),
       remove: (id) => {
         const current = state.current.rows[find(id)]
         if (!current) return
@@ -472,7 +414,7 @@ export function RuleList({
       duplicate: (id) => {
         const res = mutateRows('复制规则', (rows) => {
           const hit = ruleAt(rows, id)
-          if (!hit) return
+          if (!hit || isMatch(hit.row)) return
           rows.splice(hit.i + 1, 0, {
             ...hit.row,
             id: 'copy',
@@ -511,7 +453,7 @@ export function RuleList({
       moveTop: (id) => {
         const res = mutateRows('移到最前面', (rows) => {
           const i = rows.findIndex((r) => r.id === id)
-          if (i <= 0) return
+          if (i <= 0 || isMatch(rows[i]!)) return
           const [row] = rows.splice(i, 1)
           const next = rows[0]
           if (next?.kind === 'header') rows[0] = { ...next, blank: true }
@@ -524,11 +466,9 @@ export function RuleList({
       moveEnd: (id) => {
         const res = mutateRows('移到最后', (rows) => {
           const i = rows.findIndex((r) => r.id === id)
-          if (i < 0) return
+          if (i < 0 || isMatch(rows[i]!)) return
           const [row] = rows.splice(i, 1)
-          const match = rows.findIndex(
-            (r) => r.kind === 'rule' && !r.disabled && splitRule(r.raw).type === 'MATCH',
-          )
+          const match = rows.findIndex(isMatch)
           const at = match < 0 ? rows.length : match
           rows.splice(at, 0, { ...row!, blank: false })
           return at
@@ -579,7 +519,7 @@ export function RuleList({
   )
 
   const commitHeader = useCallback(
-    (id: string, title: string): string | null => {
+    (id: string, title: string) => {
       const res = mutateRows(`重命名分组「${title}」`, (rows) => {
         const i = rows.findIndex((r) => r.id === id)
         const row = rows[i]
@@ -594,7 +534,6 @@ export function RuleList({
       setEditing(null)
       select(res.id)
       focusList()
-      return null
     },
     [collapsed, select, setCollapsed],
   )
@@ -604,7 +543,10 @@ export function RuleList({
     (from: number, to: number, list: Item[]) => {
       const { rows } = state.current
       const moved = list[from]?.row
-      if (!moved || from === to || to < 0 || to >= list.length) return
+      // Nothing goes below the final MATCH, which stays where it is.
+      const match = list.findIndex((it) => isMatch(it.row))
+      if (match >= 0 && from < match && to >= match) to = match - 1
+      if (!moved || isMatch(moved) || from === to || to < 0 || to >= list.length) return
       const order = reorder(rows, list, from, to)
       if (order.length !== rows.length) return
       const res = mutateRows(
@@ -730,20 +672,27 @@ export function RuleList({
   if (rows.length === 0) {
     return (
       <Empty icon={<ListPlusIcon />} title="还没有规则">
-        规则从上到下匹配，命中第一条就决定连接走哪个出口。在上面输入域名或网址就能添加第一条。
+        规则从上到下匹配，命中第一条就决定连接走哪个出口。在上面选一个规则集合或分类，添加第一条。
       </Empty>
     )
   }
   if (items.length === 0 && filter) {
     return (
       <Empty icon={<SearchXIcon />} title="没有匹配的规则">
-        换个关键词试试，可以搜域名、规则类型或出口名称。
+        换个关键词试试，可以搜规则集合、分类或出口的名称。
       </Empty>
     )
   }
 
   const virtual = virtualizer.getVirtualItems()
   const sticky = active ? -1 : stickyRef.current
+  // The next section's header pushes the stuck one up rather than sliding under it.
+  const stuck = virtual.find((v) => v.index === sticky)
+  const nextHeader = virtual.find((v) => v.index > sticky && items[v.index]?.row.kind === 'header')
+  const push =
+    stuck && nextHeader
+      ? Math.min(0, nextHeader.start - (virtualizer.scrollOffset ?? 0) - stuck.size)
+      : 0
 
   return (
     <DndContext
@@ -770,15 +719,16 @@ export function RuleList({
               const row = item.row
               const isSticky = v.index === sticky && row.kind === 'header'
               const parts = row.kind === 'rule' ? splitRule(row.raw) : null
+              const pinned = item.pos === firstMatch
               return (
                 <div
                   key={v.key}
                   data-index={v.index}
                   ref={virtualizer.measureElement}
                   className={isSticky ? 'sticky top-0 z-[2]' : 'absolute top-0 left-0 w-full'}
-                  style={isSticky ? undefined : { transform: `translateY(${v.start}px)` }}
+                  style={{ transform: `translateY(${isSticky ? push : v.start}px)` }}
                 >
-                  <Sortable id={row.id} disabled={!draggable}>
+                  <Sortable id={row.id} disabled={!draggable || pinned}>
                     {(drag) =>
                       row.kind === 'header' ? (
                         <HeaderLine
@@ -812,17 +762,16 @@ export function RuleList({
                           index={row.index}
                           disabled={Boolean(row.disabled)}
                           unreachable={firstMatch >= 0 && item.pos > firstMatch && !row.disabled}
+                          pinned={pinned}
                           selected={selected === row.id}
-                          editing={editing === row.id}
                           flash={flash === row.id}
                           problems={
                             row.index >= 0
                               ? (problems.get(row.index) ?? EMPTY_DIAGNOSTICS)
                               : EMPTY_DIAGNOSTICS
                           }
-                          ruleSet={
-                            parts?.type === 'RULE-SET' ? ruleSets?.[parts.payload] : undefined
-                          }
+                          set={parts?.type === 'RULE-SET' ? sets.get(parts.payload) : undefined}
+                          state={parts?.type === 'RULE-SET' ? ruleSets?.[parts.payload] : undefined}
                           targetKind={targetKind(parts?.target ?? '')}
                           section={filter && item.section ? titles.get(item.section) : undefined}
                           drag={drag}
@@ -844,9 +793,30 @@ export function RuleList({
           <DragPreview
             header={active.kind === 'header'}
             text={active.kind === 'header' ? active.text : active.raw}
+            label={
+              active.kind === 'rule' ? sets.get(splitRule(active.raw).payload)?.name : undefined
+            }
           />
         ) : null}
       </DragOverlay>
+      <Dialog open={dialog !== null} onOpenChange={(o) => !o && setDialog(null)}>
+        {dialog && (
+          <RuleDialog
+            key={dialog.id}
+            rule={dialog}
+            onDone={(id) => {
+              setDialog(null)
+              if (id) select(id)
+              focusList()
+            }}
+          />
+        )}
+      </Dialog>
+      <Dialog open={sheet !== null} onOpenChange={(o) => !o && setSheet(null)}>
+        {sheet && (
+          <RuleSetSheet key={sheet.set?.id ?? '+'} target={sheet} onDone={() => setSheet(null)} />
+        )}
+      </Dialog>
     </DndContext>
   )
 }

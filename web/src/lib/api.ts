@@ -1,4 +1,5 @@
 import type {
+  Adoption,
   BackupCounts,
   BrowserSession,
   ConvertedProxy,
@@ -9,6 +10,8 @@ import type {
   ProfileInfo,
   Regions,
   Resolution,
+  RuleSet,
+  RuleSetSpec,
   RuleSetView,
   SessionStatus,
   Skipped,
@@ -103,7 +106,7 @@ export const api = {
     post<{ ok: true }>('/api/password', { current, next }),
   sessions: () => get<BrowserSession[]>('/api/sessions'),
   revokeSession: (id: string) => del<{ ok: true }>(`/api/sessions/${enc(id)}`),
-  /** Replaces configs, the subscription library and links with the backup file's. */
+  /** Replaces configs, the libraries and links with the backup file's. */
   restoreBackup: (file: Blob) => post<BackupCounts>('/api/backup', file),
   /** The entries newer than after, oldest first. */
   logs: (after = 0) => get<LogPage>(`/api/logs?after=${after}`),
@@ -152,9 +155,17 @@ export const api = {
   /** What devices get for a config, compiled from Mio's copies of its downloads. */
   compile: (text: string) => post<{ yaml: string }>('/api/compile', { text }),
   geosite: (url = '') => get<{ codes: string[]; error?: string }>(`/api/geosite?url=${enc(url)}`),
-  /** How Mio reads a rule-provider, with the entries the query finds. */
-  ruleSet: (provider: Record<string, unknown>, query = '') =>
-    post<RuleSetView>('/api/ruleset', { provider, query }),
+  ruleSets: () => get<RuleSet[]>('/api/rulesets'),
+  createRuleSet: (spec: RuleSetSpec) => post<RuleSet>('/api/rulesets', spec),
+  updateRuleSet: (id: string, spec: RuleSetSpec) => put<RuleSet>(`/api/rulesets/${enc(id)}`, spec),
+  deleteRuleSet: (id: string) => del<{ ok: true }>(`/api/rulesets/${enc(id)}`),
+  /** Downloads a remote list now. */
+  refreshRuleSet: (id: string) => post<RuleSet>(`/api/rulesets/${enc(id)}/refresh`),
+  /** How Mio reads a set being edited, with the entries the query finds. */
+  previewRuleSet: (spec: RuleSetSpec, query = '') =>
+    post<RuleSetView>('/api/preview/ruleset', { spec, query }),
+  /** Moves what a config writes itself into the rule library; returns the config using it. */
+  adoptRules: (text: string) => post<Adoption>('/api/rulesets/adopt', { text }),
 }
 
 export function errorMessage(err: unknown): string {

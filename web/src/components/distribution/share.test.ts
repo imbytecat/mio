@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { parse } from 'yaml'
 
-import type { Source } from '@/lib/types'
+import type { RuleSet, Source } from '@/lib/types'
 
 import { privateDNS, shareable } from './share'
 
@@ -15,6 +15,35 @@ const library: Source[] = [
     updated: 0,
     users: [],
     state: { status: 'ok', count: 3 },
+  },
+]
+
+const ruleSets: RuleSet[] = [
+  {
+    id: 'ads',
+    name: '广告',
+    note: '拦截广告和跟踪',
+    kind: 'remote',
+    behavior: 'domain',
+    url: 'https://example.com/ads.txt?key=abc',
+    interval: 43200,
+    created: 0,
+    updated: 0,
+    state: { status: 'ok', count: 100 },
+    resolves: false,
+    users: [],
+  },
+  {
+    id: 'work',
+    name: '公司',
+    kind: 'manual',
+    behavior: 'classical',
+    text: '# 内网\nDOMAIN-SUFFIX,corp.example\n\nIP-CIDR,10.8.0.0/16,no-resolve',
+    created: 0,
+    updated: 0,
+    state: { status: 'local', count: 2 },
+    resolves: true,
+    users: [],
   },
 ]
 
@@ -57,15 +86,19 @@ proxy-groups:
   - {name: 自动选择, type: url-test, use: [机场, 直连]}
   - {name: 家, type: select, proxies: [家里]}
 rule-providers:
-  广告: {type: http, behavior: domain, url: "https://example.com/ads.txt?key=abc"}
+  广告: {type: http, url: mio://rulesets/ads}
+  # 旧的说明
+  work: {type: http, url: mio://rulesets/work}
+  丢了: {type: http, url: mio://rulesets/gone}
 rules:
-  - DOMAIN,nas.example.com,家里
+  - RULE-SET,work,家里
   - RULE-SET,广告,REJECT
+  - RULE-SET,丢了,DIRECT
   - MATCH,节点选择
 `
 
 describe('sharing a profile', () => {
-  const shared = shareable(config, library)!
+  const shared = shareable(config, library, ruleSets)!
   const out = parse(shared.yaml) as Record<string, unknown>
 
   it('leaves out what is the sender’s alone', () => {
@@ -122,13 +155,16 @@ describe('sharing a profile', () => {
       { name: '家', type: 'select' },
     ])
     expect(out['rules']).toEqual([
-      'DOMAIN,nas.example.com,家里',
+      'RULE-SET,work,家里',
       'RULE-SET,广告,REJECT',
+      'RULE-SET,丢了,DIRECT',
       'MATCH,节点选择',
     ])
     expect(shared.report.checks).toEqual([
       '策略组「家」只有直接写在配置里的节点，分享后是空的',
-      '规则「DOMAIN,nas.example.com,家里」用的节点「家里」分享后就没有了',
+      '规则「RULE-SET,work,家里」用的节点「家里」分享后就没有了',
+      '规则集合「丢了」在规则库里找不到，朋友收到后要自己补上',
+      '自己写的规则集合「公司」会原样发出去，确认里面没有家里、公司或你自己服务器的地址',
       '控制接口 0.0.0.0:9090 对外开放，去掉 secret 后没有密码，提醒对方自己设一个',
       'DNS「https://dns.nextdns.io/abc123」可能是你的私人 DNS 地址',
       'DNS「quic://abc123.dns.nextdns.io」可能是你的私人 DNS 地址',
@@ -138,15 +174,48 @@ describe('sharing a profile', () => {
     ])
   })
 
+  it('writes the rule sets of the library out, named as the library names them', () => {
+    expect(out['rule-providers']).toEqual({
+      广告: {
+        type: 'http',
+        behavior: 'domain',
+        url: 'https://example.com/ads.txt?key=abc',
+        interval: 43200,
+      },
+      work: {
+        type: 'inline',
+        behavior: 'classical',
+        payload: ['DOMAIN-SUFFIX,corp.example', 'IP-CIDR,10.8.0.0/16,no-resolve'],
+      },
+      丢了: { type: 'http', url: 'mio://rulesets/gone' },
+    })
+    expect(shared.yaml).toContain('rule-providers:\n  # 广告\n  # 拦截广告和跟踪\n  广告: {')
+    expect(shared.yaml).toContain('  # 公司\n  work:\n')
+    expect(shared.yaml).not.toContain('旧的说明')
+    expect(shared.report.ruleSets).toEqual(['广告', '公司'])
+  })
+
+  it('lists many hand-written sets after the sentence', () => {
+    const sets = ['甲', '乙', '丙', '丁'].map((name, i) => ({
+      ...ruleSets[1]!,
+      id: `m${i}`,
+      name,
+    }))
+    const text = `rule-providers:\n${sets.map((s) => `  ${s.id}: {type: http, url: mio://rulesets/${s.id}}`).join('\n')}\nrules:\n${sets.map((s) => `  - RULE-SET,${s.id},DIRECT`).join('\n')}\n`
+    expect(shareable(text, library, sets)?.report.checks).toEqual([
+      '4 个自己写的规则集合会原样发出去，确认里面没有家里、公司或你自己服务器的地址：「甲」「乙」「丙」「丁」',
+    ])
+  })
+
   it('needs YAML that parses', () => {
-    expect(shareable('proxies: [', library)).toBeNull()
+    expect(shareable('proxies: [', library, ruleSets)).toBeNull()
   })
 
   it('leaves a profile without anything private as it is', () => {
     const plain = 'mixed-port: 7890\nrules:\n  - MATCH,DIRECT # 全部直连\n'
-    expect(shareable(plain, library)).toEqual({
+    expect(shareable(plain, library, ruleSets)).toEqual({
       yaml: plain,
-      report: { nodes: [], slots: [], removed: [], checks: [] },
+      report: { nodes: [], slots: [], ruleSets: [], removed: [], checks: [] },
     })
   })
 })

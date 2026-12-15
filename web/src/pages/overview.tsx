@@ -19,11 +19,12 @@ import { Input } from '@/components/ui/input'
 import { Tooltip } from '@/components/ui/menu'
 import { Card, Meter, Spinner } from '@/components/ui/misc'
 import { api } from '@/lib/api'
-import { request, type Intent } from '@/lib/intent'
+import { request } from '@/lib/intent'
 import { readRows, splitRule } from '@/lib/rules'
+import { librarySets } from '@/lib/rulesets'
 import type { Diagnostic, SourceState, Usage } from '@/lib/types'
 import { cn, formatBytes, formatDate, formatTime, modKey, timeAgo } from '@/lib/utils'
-import { keyedItems, namedItems, seqOf, str } from '@/lib/yaml'
+import { namedItems, seqOf, str } from '@/lib/yaml'
 import { useDiagnostics, useDirty, useDoc, useEditor, useSyntaxError } from '@/store/editor'
 
 type Tone = 'green' | 'amber' | 'red' | 'gray'
@@ -183,14 +184,12 @@ function GettingStarted({ steps, onHide }: { steps: Step[]; onHide: () => void }
 
 function Stat({
   href,
-  intent,
   label,
   value,
   sub,
   attention,
 }: {
   href: string
-  intent?: Intent
   label: string
   value: number | null
   sub: ReactNode
@@ -199,7 +198,6 @@ function Stat({
   return (
     <Link
       href={href}
-      onClick={() => intent && request(intent)}
       className="group rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
     >
       <Card className="h-full p-4 transition-colors group-hover:bg-accent/40">
@@ -496,7 +494,7 @@ export function OverviewPage() {
       })),
       rules: rules.length,
       fallback: final?.type === 'MATCH' ? final.target : null,
-      ruleSets: keyedItems(doc, 'rule-providers').length,
+      ruleSets: librarySets(doc).size,
     }
   }, [doc, library.data])
 
@@ -617,8 +615,7 @@ export function OverviewPage() {
         />
         <Stat href="/rules" label="规则" value={draft.rules} sub={ruleSub} />
         <Stat
-          href="/rules"
-          intent={{ kind: 'rule-sets' }}
+          href="~/rulesets"
           label="规则集合"
           value={draft.ruleSets}
           sub={setSub}

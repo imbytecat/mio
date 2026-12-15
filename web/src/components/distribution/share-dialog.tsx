@@ -13,7 +13,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { api } from '@/lib/api'
+import { Spinner } from '@/components/ui/misc'
+import { api, errorMessage } from '@/lib/api'
 import { copyText, saveYAML, yamlFileName } from '@/lib/utils'
 
 import { shareable, type ShareReport } from './share'
@@ -27,6 +28,10 @@ function summarize(report: ShareReport): string[] {
       .join('')
     out.push(`订阅和手动节点只留下名称：${names}，朋友换成自己的`)
   }
+  if (report.ruleSets.length > 0)
+    out.push(
+      `规则用到的 ${report.ruleSets.length} 个规则集合一起带上，朋友导入时会放进自己的规则库`,
+    )
   if (report.nodes.length > 0) out.push(`去掉了直接写在配置里的 ${report.nodes.length} 个节点`)
   if (report.removed.length > 0) out.push(`去掉了 ${report.removed.join('、')}`)
   out.push('策略组、规则、DNS 和其他设置原样保留，注释也在')
@@ -44,7 +49,12 @@ export function ShareDialog({
   onClose: () => void
 }) {
   const library = useQuery({ queryKey: ['sources'], queryFn: api.sources })
-  const shared = useMemo(() => shareable(text, library.data), [text, library.data])
+  const ruleSets = useQuery({ queryKey: ['rulesets'], queryFn: api.ruleSets })
+  // Sets of the rule library go as what they hold, so they are needed first.
+  const shared = useMemo(
+    () => (ruleSets.data ? shareable(text, library.data, ruleSets.data) : undefined),
+    [text, library.data, ruleSets.data],
+  )
 
   const copy = async () => {
     if (!shared) return
@@ -62,7 +72,15 @@ export function ShareDialog({
             YAML」粘贴或读取文件，再在「节点」页给每个订阅选一个自己的。
           </DialogDescription>
         </DialogHeader>
-        {shared ? (
+        {shared === undefined ? (
+          ruleSets.isError ? (
+            <p className="text-sm text-destructive">{errorMessage(ruleSets.error)}</p>
+          ) : (
+            <div className="flex justify-center py-10">
+              <Spinner />
+            </div>
+          )
+        ) : shared ? (
           <div className="flex min-h-0 flex-col gap-4">
             <ul className="grid shrink-0 gap-1.5 text-sm">
               {summarize(shared.report).map((line) => (

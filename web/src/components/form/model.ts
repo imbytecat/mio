@@ -31,7 +31,6 @@ const BLOCKS = new Set([
   'proxy-groups',
   'rule-providers',
   'rules',
-  'sub-rules',
 ])
 
 // Blocks created by the panel go before these, in the order Mihomo users read them.
@@ -41,7 +40,6 @@ const PROXY_SECTIONS = new Set([
   'proxy-groups',
   'rule-providers',
   'rules',
-  'sub-rules',
 ])
 
 function isEmptyValue(v: unknown): boolean {

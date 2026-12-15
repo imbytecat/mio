@@ -14,10 +14,10 @@ import { Button } from '@/components/ui/button'
 import { Segmented } from '@/components/ui/menu'
 import { Badge, Mono, Spinner } from '@/components/ui/misc'
 import { api, errorMessage } from '@/lib/api'
-import type { RuleSetView } from '@/lib/types'
+import type { Behavior, RuleSetSpec, RuleSetView } from '@/lib/types'
 import { cn, timeAgo } from '@/lib/utils'
 
-import { BEHAVIOR, betterBehavior, SKIP_KIND, skippedLines, type Behavior } from './rule-set-model'
+import { BEHAVIOR, betterBehavior, SKIP_KIND, skippedLines } from './model'
 
 function useDebounced<T>(value: T, ms: number): T {
   const [v, setV] = useState(value)
@@ -31,33 +31,34 @@ function useDebounced<T>(value: T, ms: number): T {
 const n = (v: number) => v.toLocaleString('zh-CN')
 
 /**
- * What Mio reads from a rule-provider as it is being edited: the entries
- * devices get, the lines they were converted from, and every line left out
- * with the reason.
+ * What Mio reads from a rule set as it is being edited: the entries devices
+ * get, the lines they were converted from, and every line left out with the
+ * reason.
  */
 export function RuleSetPreview({
-  provider,
+  spec,
   behavior,
   onBehavior,
   autoFit,
   className,
 }: {
   /** Null while there is nothing to read, such as no address yet. */
-  provider: Record<string, unknown> | null
+  spec: RuleSetSpec | null
   behavior: Behavior
   onBehavior: (b: Behavior) => void
   /** Switch to the behavior that uses the most lines without asking. */
   autoFit: boolean
   className?: string
 }) {
-  const key = useDebounced(provider ? JSON.stringify(provider) : '', 400)
+  // The name and note change nothing about the rules.
+  const key = useDebounced(spec ? JSON.stringify({ ...spec, name: 'x', note: '' }) : '', 400)
   const [query, setQuery] = useState('')
   const search = useDebounced(query.trim(), 250)
   const [tab, setTab] = useState<'entries' | 'skipped'>('entries')
 
   const preview = useQuery({
-    queryKey: ['ruleset', key, search],
-    queryFn: () => api.ruleSet(JSON.parse(key) as Record<string, unknown>, search),
+    queryKey: ['ruleset-preview', key, search],
+    queryFn: () => api.previewRuleSet(JSON.parse(key) as RuleSetSpec, search),
     enabled: key !== '',
     placeholderData: keepPreviousData,
     retry: false,
@@ -81,7 +82,7 @@ export function RuleSetPreview({
         {preview.isFetching && <Spinner className="size-3.5 text-muted-foreground" />}
       </div>
 
-      {!provider ? (
+      {!spec ? (
         <Placeholder>
           填好地址或内容后，这里会显示 Mio 读出的规则，以及没用上的行和原因。
         </Placeholder>

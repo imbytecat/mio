@@ -1,8 +1,10 @@
-import { isCollection, isScalar, isSeq, visit } from 'yaml'
+import { isCollection, isMap, isScalar, isSeq, visit } from 'yaml'
 
 import { idOf, SLOT } from '@/components/library/model'
+import { ruleLines } from '@/components/rulesets/model'
 import { splitRule } from '@/lib/rules'
-import type { Source, SourceKind } from '@/lib/types'
+import { ruleSetIdOf } from '@/lib/rulesets'
+import type { RuleSet, Source, SourceKind } from '@/lib/types'
 import {
   bool,
   edit,
@@ -19,7 +21,9 @@ import {
 
 // A profile goes to someone else's Mio without what is the sender's alone:
 // nodes, where subscriptions come from, passwords and keys. Its groups,
-// rules and settings go as they are, comments included.
+// rules and settings go as they are, comments included, and the rule sets
+// of the library as what they hold, which the receiver's Mio puts into its
+// own library.
 
 /** A provider the receiver points at a source of their own. */
 export interface ShareSlot {
@@ -33,6 +37,8 @@ export interface ShareReport {
   /** Nodes written into the config, taken out of their groups too. */
   nodes: string[]
   slots: ShareSlot[]
+  /** Sets of the rule library written out. */
+  ruleSets: string[]
   /** Settings that hold passwords or keys. */
   removed: string[]
   /** What may still be private, or stops working without the nodes. */
@@ -57,11 +63,13 @@ const SECRETS: [string, string][] = [
 export function shareable(
   text: string,
   library: Source[] | undefined,
+  ruleSets: RuleSet[] | undefined,
 ): { yaml: string; report: ShareReport } | null {
-  const report: ShareReport = { nodes: [], slots: [], removed: [], checks: [] }
+  const report: ShareReport = { nodes: [], slots: [], ruleSets: [], removed: [], checks: [] }
   const yaml = edit(text, (doc) => {
     dropNodes(doc, report)
     leaveSlots(doc, library, report)
+    writeRuleSets(doc, ruleSets, report)
     dropSecrets(doc, report)
     review(doc, report)
   })
@@ -122,6 +130,59 @@ function leaveSlots(doc: Doc, library: Source[] | undefined, report: ShareReport
     const at = node.items.findIndex((p) => keyOf(p.key) === 'type')
     node.items.splice(at + 1, 0, doc.createPair('url', SLOT))
   }
+}
+
+/**
+ * Writes the sets of the rule library out: a list's address, or the rules
+ * written by hand, under a comment that names it as the library does.
+ */
+function writeRuleSets(doc: Doc, library: RuleSet[] | undefined, report: ShareReport) {
+  const byId = new Map((library ?? []).map((s) => [s.id, s]))
+  const written: string[] = []
+  for (const pair of mapOf(doc, 'rule-providers')?.items ?? []) {
+    const name = keyOf(pair.key)
+    const node = pair.value
+    const id =
+      isMap(node) && str(node.get('type')) === 'http' ? ruleSetIdOf(str(node.get('url'))) : null
+    if (!id) continue
+    const set = byId.get(id)
+    if (!set) {
+      report.checks.push(`规则集合「${name}」在规则库里找不到，朋友收到后要自己补上`)
+      continue
+    }
+    pair.value =
+      set.kind === 'remote'
+        ? doc.createNode(
+            {
+              type: 'http',
+              behavior: set.behavior,
+              url: set.url,
+              ...(set.interval ? { interval: set.interval } : {}),
+            },
+            { flow: true },
+          )
+        : doc.createNode({
+            type: 'inline',
+            behavior: set.behavior,
+            payload: ruleLines(set.text ?? ''),
+          })
+    if (isScalar(pair.key)) {
+      pair.key.commentBefore = [set.name, set.note]
+        .filter(Boolean)
+        .map((l) => ` ${l}`)
+        .join('\n')
+    }
+    report.ruleSets.push(set.name)
+    if (set.kind === 'manual') written.push(`「${set.name}」`)
+  }
+  const check = '确认里面没有家里、公司或你自己服务器的地址'
+  // A long list goes after the sentence, so the sentence still reads.
+  if (written.length > 3)
+    report.checks.push(
+      `${written.length} 个自己写的规则集合会原样发出去，${check}：${written.join('')}`,
+    )
+  else if (written.length > 0)
+    report.checks.push(`自己写的规则集合${written.join('')}会原样发出去，${check}`)
 }
 
 function dropSecrets(doc: Doc, report: ShareReport) {

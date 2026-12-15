@@ -262,6 +262,43 @@ rules:
 	}
 }
 
+// A profile shared from another Mio writes the sets of its library out,
+// named in a comment as the library names them (web/src/components/distribution/share.ts).
+func TestAdoptSharedProfile(t *testing.T) {
+	l := &library{}
+	out := adopt(t, l, `rule-providers:
+  # 广告
+  # 拦截广告和跟踪
+  广告: {type: http, behavior: domain, url: "https://example.com/ads.txt?key=abc", interval: 43200}
+  # 公司
+  work:
+    type: inline
+    behavior: classical
+    payload:
+      - DOMAIN-SUFFIX,corp.example
+      - IP-CIDR,10.8.0.0/16,no-resolve
+rules:
+  - RULE-SET,work,DIRECT
+  - RULE-SET,广告,REJECT
+  - MATCH,DIRECT
+`)
+	want := []ruleset.Spec{
+		{Name: "广告", Note: "拦截广告和跟踪", Kind: ruleset.Remote, Behavior: "domain", URL: "https://example.com/ads.txt?key=abc", Interval: 43200},
+		{Name: "公司", Kind: ruleset.Manual, Behavior: "classical", Text: "DOMAIN-SUFFIX,corp.example\nIP-CIDR,10.8.0.0/16,no-resolve"},
+	}
+	if len(l.sets) != len(want) {
+		t.Fatalf("sets %+v\n%s", l.sets, out)
+	}
+	for i, set := range l.sets {
+		if set.Spec != want[i] {
+			t.Errorf("set %d: %+v, want %+v", i, set.Spec, want[i])
+		}
+	}
+	if !strings.Contains(out, "rules:\n  - RULE-SET,work,DIRECT\n  - RULE-SET,广告,REJECT\n") {
+		t.Errorf("rules changed:\n%s", out)
+	}
+}
+
 func TestAdoptKeepsUnmovable(t *testing.T) {
 	text := "rule-providers:\n  f: {type: file, path: ./f.yaml, behavior: domain}\nrules:\n  - RULE-SET,f,DIRECT\n  - SUB-RULE,(NETWORK,tcp),x\n  - MATCH,DIRECT\n"
 	out, err := Adopt([]byte(text), func(ruleset.Spec) (string, string, error) {
@@ -285,6 +322,34 @@ func TestTitled(t *testing.T) {
 	for _, tc := range cases {
 		if name, note := titled(tc.comment, "key"); name != tc.name || note != tc.note {
 			t.Errorf("%q: %q %q, want %q %q", tc.comment, name, note, tc.name, tc.note)
+		}
+	}
+}
+
+// Rules the panel turned off keep their sets.
+func TestRuleSetRefsSeeRulesTurnedOff(t *testing.T) {
+	for _, text := range []string{`rules:
+  # - RULE-SET,a,DIRECT
+  - MATCH,DIRECT
+  # - RULE-SET,b,DIRECT # 备注
+dns:
+  enable: true
+`, `rules:
+  - RULE-SET,a,DIRECT
+  #- RULE-SET, b ,DIRECT
+  # 广告
+  - MATCH,DIRECT
+  # - RULE-SET,b,REJECT
+`} {
+		c := mustParse(t, "rule-providers:\n  a: {type: http, url: mio://rulesets/a}\n  b: {type: http, url: mio://rulesets/b}\n  c: {type: http, url: mio://rulesets/c}\n"+text)
+		got := c.ruleSetRefs()
+		if !got["a"] || !got["b"] || got["c"] || len(got) != 2 {
+			t.Errorf("%v from\n%s", got, text)
+		}
+		for _, d := range c.Check() {
+			if strings.Contains(d.Message, "没有被任何规则使用") && !strings.Contains(d.Message, " c ") {
+				t.Errorf("%s", d.Message)
+			}
 		}
 	}
 }

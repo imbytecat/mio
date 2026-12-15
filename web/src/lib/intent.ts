@@ -8,7 +8,7 @@ import { isMac } from './utils'
  * reveal something. Pages consume and clear the request they handle.
  */
 export type Intent =
-  | { kind: 'rule'; index: number; list?: string }
+  | { kind: 'rule'; index: number }
   | { kind: 'group'; name: string }
   | { kind: 'proxy-provider'; name: string }
   | { kind: 'rule-provider'; name: string }
@@ -18,7 +18,7 @@ export type Intent =
   | { kind: 'new-section' }
   | { kind: 'add-subscription' }
   | { kind: 'add-link' }
-  | { kind: 'rule-sets' }
+  | { kind: 'ruleset'; id: string }
 
 const useIntent = create<{ intent: Intent | null; nonce: number }>(() => ({
   intent: null,

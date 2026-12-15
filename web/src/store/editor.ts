@@ -3,6 +3,7 @@ import { create } from 'zustand'
 
 import { api, ApiError, errorMessage } from '@/lib/api'
 import { queryClient } from '@/lib/query'
+import { pruneRuleSets } from '@/lib/rulesets'
 import type { Diagnostic, Inspection, Profile } from '@/lib/types'
 import { describeYamlError, edit, parseDoc, type Doc } from '@/lib/yaml'
 
@@ -173,11 +174,16 @@ export function setText(text: string, label = '编辑', coalesce?: string) {
 }
 
 /**
- * Applies a structured edit to the draft. Returns false when the draft has
- * YAML errors and cannot be edited structurally.
+ * Applies a structured edit to the draft as one undo step. Returns false
+ * when the draft has YAML errors and cannot be edited structurally.
+ * Rule-providers of library sets that nothing refers to anymore go with
+ * the edit that left them unused.
  */
 export function apply(fn: (doc: Doc) => void, label = '编辑'): boolean {
-  const next = edit(get().text, fn)
+  const next = edit(get().text, (doc) => {
+    fn(doc)
+    pruneRuleSets(doc)
+  })
   if (next === null) return false
   setText(next, label)
   return true

@@ -50,6 +50,8 @@ export function OutboundPicker({
   className,
   trigger,
   align = 'start',
+  open: openProp,
+  onOpenChange,
 }: {
   value: string
   onChange: (name: string) => void
@@ -60,8 +62,16 @@ export function OutboundPicker({
   /** Custom trigger element; defaults to a select-like button. */
   trigger?: ReactNode
   align?: 'start' | 'end' | 'center'
+  /** Controls the list from outside, e.g. to open it right after another choice. */
+  open?: boolean
+  onOpenChange?: (open: boolean) => void
 }) {
-  const [open, setOpen] = useState(false)
+  const [openState, setOpenState] = useState(false)
+  const open = openProp ?? openState
+  const setOpen = (next: boolean) => {
+    setOpenState(next)
+    onOpenChange?.(next)
+  }
   const outbounds = useOutbounds()
   const pick = (name: string) => {
     onChange(name)

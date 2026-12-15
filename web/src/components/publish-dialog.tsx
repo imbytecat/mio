@@ -46,8 +46,6 @@ function locate(profileId: string, d: Diagnostic): { href: string; intent?: Inte
       return typeof a === 'number'
         ? { href: `${base}/rules`, intent: { kind: 'rule', index: a } }
         : { href: `${base}/rules` }
-    case 'sub-rules':
-      return { href: `${base}/rules` }
     case 'rule-providers':
       return {
         href: `${base}/rules`,

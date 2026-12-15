@@ -241,7 +241,7 @@ function Backup() {
     onSuccess: (counts) => {
       void queryClient.invalidateQueries()
       toast.success('已从备份恢复', {
-        description: `${counts.profiles} 份配置、${counts.sources} 个订阅库来源、${counts.links} 条订阅链接。订阅和规则集会在后台重新下载。`,
+        description: `${counts.profiles} 份配置、${counts.sources} 个订阅库来源、${counts.ruleSets} 个规则集合、${counts.links} 条订阅链接。订阅和规则列表会在后台重新下载。`,
       })
       navigate('/')
     },
@@ -254,7 +254,7 @@ function Backup() {
     const ok = await confirm({
       title: '从备份恢复？',
       description:
-        '当前的配置、订阅库和订阅链接会被备份里的替换，无法撤销。备份里的订阅链接恢复后可以继续使用，不在备份里的当前链接会失效。登录密码和登录状态不受影响。',
+        '当前的配置、订阅库、规则库和订阅链接会被备份里的替换，无法撤销。备份里的订阅链接恢复后可以继续使用，不在备份里的当前链接会失效。登录密码和登录状态不受影响。',
       confirm: '替换并恢复',
       destructive: true,
     })
@@ -264,7 +264,7 @@ function Backup() {
   return (
     <Section
       title="备份"
-      description="备份包含配置（含历史版本）、订阅库和订阅链接，不含登录密码和已下载的订阅、规则集。"
+      description="备份包含配置（含历史版本）、订阅库、规则库和订阅链接，不含登录密码和已下载的订阅、规则列表。"
     >
       <Card className="flex flex-wrap items-center gap-3 px-4 py-3.5">
         <Button variant="outline" size="sm" asChild>

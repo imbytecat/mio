@@ -68,14 +68,7 @@ export function root(doc: Doc): YAMLMap {
 }
 
 // Top-level sections in the order Mihomo users expect to read them.
-const SECTION_ORDER = [
-  'proxies',
-  'proxy-providers',
-  'proxy-groups',
-  'rule-providers',
-  'rules',
-  'sub-rules',
-]
+const SECTION_ORDER = ['proxies', 'proxy-providers', 'proxy-groups', 'rule-providers', 'rules']
 
 function insertPosition(map: YAMLMap, key: string): number {
   const items = map.items
