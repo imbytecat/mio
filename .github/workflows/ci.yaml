@@ -115,8 +115,8 @@ jobs:
 
       # A push leaves the image it replaced untagged. GHCR also lists the
       # platform images and attestations a tagged image is made of as untagged,
-      # so only versions no tagged image refers to go, once they are an hour old
-      # in case another run is still pushing.
+      # so only versions no tagged image refers to go, once they are ten minutes
+      # old in case another run is still pushing.
       - name: Delete replaced images
         run: |
           set -o pipefail
@@ -131,7 +131,7 @@ jobs:
             parts=$(docker buildx imagetools inspect --raw "$image@$digest" | jq -r '.manifests[]?.digest')
             keep+=("$digest" $parts)
           done
-          jq -r --arg before "$(date -u -d '1 hour ago' +%FT%TZ)" --args '
+          jq -r --arg before "$(date -u -d '10 minutes ago' +%FT%TZ)" --args '
             select(.metadata.container.tags == [] and .created_at < $before and (.name | IN($ARGS.positional[]) | not))
             | "\(.id) \(.name)"' "${keep[@]}" < "$versions" > "$RUNNER_TEMP/replaced"
           while read -r id digest; do
