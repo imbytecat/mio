@@ -442,7 +442,7 @@ function Filters({ group, onDraft }: { group: GroupView; onDraft: (d: FilterDraf
 
 const PREVIEW = 48
 
-export function hasSources(group: GroupView): boolean {
+function hasSources(group: GroupView): boolean {
   return (
     group.proxies.length > 0 ||
     group.use.length > 0 ||

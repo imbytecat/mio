@@ -54,7 +54,7 @@ function replaceLink(next: Link) {
 }
 
 /** clash://install-config opens the client and adds the link as a remote profile. */
-export function installURL(url: string, name: string): string {
+function installURL(url: string, name: string): string {
   return `clash://install-config?url=${encodeURIComponent(url)}&name=${encodeURIComponent(name)}`
 }
 
@@ -305,7 +305,7 @@ export function LinkCard({
 }
 
 /** The config a device gets through a link of this mode, from the published version. */
-export function PreviewDialog({
+function PreviewDialog({
   open,
   onOpenChange,
   mode,

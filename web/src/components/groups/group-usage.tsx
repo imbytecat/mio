@@ -11,7 +11,7 @@ import { useDoc, useEditor } from '@/store/editor'
 import { Section } from './fields'
 
 /** The rule text behind a reference to a rule, if it is one. */
-export function ruleText(doc: Doc, path: Reference['path']): string {
+function ruleText(doc: Doc, path: Reference['path']): string {
   const [key, a, b] = path
   if (key === 'rules' && typeof a === 'number') return str(seqOf(doc, 'rules')?.items[a])
   if (key === 'sub-rules' && typeof a === 'string' && typeof b === 'number') {
@@ -25,11 +25,7 @@ export function ruleText(doc: Doc, path: Reference['path']): string {
  * Shows where a reference points: rules and sub-rules on the rules page,
  * proxies and providers on theirs, groups on this page.
  */
-export function openReference(
-  doc: Doc,
-  path: Reference['path'],
-  selectGroup: (name: string) => void,
-) {
+function openReference(doc: Doc, path: Reference['path'], selectGroup: (name: string) => void) {
   const base = `/p/${useEditor.getState().profileId}`
   const [key, a, b] = path
   switch (key) {

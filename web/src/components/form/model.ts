@@ -44,12 +44,12 @@ const PROXY_SECTIONS = new Set([
   'sub-rules',
 ])
 
-export function isEmptyValue(v: unknown): boolean {
+function isEmptyValue(v: unknown): boolean {
   return v === undefined || v === null || v === '' || (Array.isArray(v) && v.length === 0)
 }
 
 /** The YAML node at a path, or undefined. */
-export function nodeAt(doc: Doc, path: Path): unknown {
+function nodeAt(doc: Doc, path: Path): unknown {
   let node: unknown = doc.contents
   for (const key of path) {
     if (!isMap(node)) return undefined

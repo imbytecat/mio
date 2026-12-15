@@ -38,7 +38,7 @@ export const usePublish = create<{ open: boolean; setOpen: (open: boolean) => vo
 }))
 
 /** Where a diagnostic lives in the panel. */
-export function locate(profileId: string, d: Diagnostic): { href: string; intent?: Intent } {
+function locate(profileId: string, d: Diagnostic): { href: string; intent?: Intent } {
   const base = `/p/${profileId}`
   const [key, a] = d.path
   switch (key) {

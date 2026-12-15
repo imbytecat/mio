@@ -2,11 +2,11 @@
 
 const V4 = /^(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$/
 
-export function isIPv4(s: string): boolean {
+function isIPv4(s: string): boolean {
   return V4.test(s)
 }
 
-export function isIPv6(s: string): boolean {
+function isIPv6(s: string): boolean {
   if (!s.includes(':') || !/^[\da-f:.]+$/i.test(s)) return false
   try {
     new URL(`http://[${s}]/`)
@@ -16,7 +16,7 @@ export function isIPv6(s: string): boolean {
   }
 }
 
-export function isIP(s: string): boolean {
+function isIP(s: string): boolean {
   return isIPv4(s) || isIPv6(s)
 }
 

@@ -85,10 +85,6 @@ export async function copyText(text: string): Promise<boolean> {
   }
 }
 
-export function plural(n: number, unit: string): string {
-  return `${n.toLocaleString('zh-CN')} ${unit}`
-}
-
 /** Hides credentials in subscription URLs: tokens in the path or query. */
 export function maskURL(raw: string): string {
   try {

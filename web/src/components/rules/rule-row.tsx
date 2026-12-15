@@ -38,7 +38,7 @@ export function CATEGORY_BADGE(category: RuleCategory | undefined): string {
 }
 
 /** A small dot in the colour of a kind of rule. */
-export function CATEGORY_DOT(category: RuleCategory | undefined): string {
+function CATEGORY_DOT(category: RuleCategory | undefined): string {
   return category ? `tone-dot ${CATEGORY_TONE[category]}` : 'tone-dot tone-gray'
 }
 
@@ -139,7 +139,7 @@ function Problems({ items }: { items: Diagnostic[] }) {
 }
 
 /** Inline editor for one line. Enter saves, Escape cancels, leaving the field saves when valid. */
-export function EditInput({
+function EditInput({
   initial,
   onCommit,
   onCancel,

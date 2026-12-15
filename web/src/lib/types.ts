@@ -1,6 +1,6 @@
 // Shapes returned by the Go server (internal/server, internal/store, internal/mihomo).
 
-export type Level = 'error' | 'warning'
+type Level = 'error' | 'warning'
 
 export interface Diagnostic {
   level: Level
@@ -16,7 +16,7 @@ export interface Usage {
   expire: number
 }
 
-export type SourceStatus = 'ok' | 'stale' | 'pending' | 'error' | 'local' | 'file'
+type SourceStatus = 'ok' | 'stale' | 'pending' | 'error' | 'local' | 'file'
 
 export interface SourceState {
   status: SourceStatus
@@ -116,7 +116,7 @@ export interface BrowserSession {
   expires: number
 }
 
-export interface RuleMatch {
+interface RuleMatch {
   index: number
   rule: string
   target: string

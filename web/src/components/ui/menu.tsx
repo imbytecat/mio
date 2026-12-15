@@ -1,4 +1,4 @@
-import { CheckIcon, ChevronDownIcon, ChevronRightIcon } from 'lucide-react'
+import { CheckIcon, ChevronDownIcon } from 'lucide-react'
 import {
   DropdownMenu as DM,
   Popover as P,
@@ -19,8 +19,6 @@ const floating =
 
 export const Popover = P.Root
 export const PopoverTrigger = P.Trigger
-export const PopoverAnchor = P.Anchor
-export const PopoverClose = P.Close
 
 export function PopoverContent({
   className,
@@ -77,7 +75,6 @@ export function Tooltip({
 
 export const DropdownMenu = DM.Root
 export const DropdownMenuTrigger = DM.Trigger
-export const DropdownMenuSub = DM.Sub
 
 export function DropdownMenuContent({
   className,
@@ -115,48 +112,6 @@ export function DropdownMenuItem({
       )}
       {...props}
     />
-  )
-}
-
-export function DropdownMenuCheckboxItem({
-  className,
-  children,
-  ...props
-}: ComponentProps<typeof DM.CheckboxItem>) {
-  return (
-    <DM.CheckboxItem className={cn(menuItem, 'pl-7', className)} {...props}>
-      <DM.ItemIndicator className="absolute left-2 flex items-center">
-        <CheckIcon />
-      </DM.ItemIndicator>
-      {children}
-    </DM.CheckboxItem>
-  )
-}
-
-export function DropdownMenuSubTrigger({
-  className,
-  children,
-  ...props
-}: ComponentProps<typeof DM.SubTrigger>) {
-  return (
-    <DM.SubTrigger className={cn(menuItem, 'data-[state=open]:bg-accent', className)} {...props}>
-      {children}
-      <ChevronRightIcon className="ml-auto" />
-    </DM.SubTrigger>
-  )
-}
-
-export function DropdownMenuSubContent({
-  className,
-  ...props
-}: ComponentProps<typeof DM.SubContent>) {
-  return (
-    <DM.Portal>
-      <DM.SubContent
-        className={cn(floating, 'max-h-80 min-w-40 overflow-y-auto p-1', className)}
-        {...props}
-      />
-    </DM.Portal>
   )
 }
 

@@ -53,7 +53,7 @@ import {
 } from './model'
 
 /** Opens the YAML page at a node of the current draft. */
-export function revealInYaml(node: unknown) {
+function revealInYaml(node: unknown) {
   const { text, profileId } = useEditor.getState()
   const line = lineOf(text, node)
   navigate(`/p/${profileId}/yaml`)

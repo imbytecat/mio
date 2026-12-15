@@ -11,7 +11,7 @@ interface Entry {
   label: string
 }
 
-export type SaveStatus = 'idle' | 'saving' | 'error' | 'conflict'
+type SaveStatus = 'idle' | 'saving' | 'error' | 'conflict'
 
 interface EditorState {
   profileId: string | null
@@ -240,7 +240,7 @@ export function renameLoaded(name: string) {
   set({ name })
 }
 
-export async function refreshInspection() {
+async function refreshInspection() {
   const { profileId, text } = get()
   if (!profileId) return
   try {

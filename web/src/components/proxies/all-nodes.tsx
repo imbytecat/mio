@@ -18,7 +18,7 @@ import { SectionHeader } from './section'
 export type SourceFilter = string
 
 export const ALL = 'all'
-export const MANUAL = 'manual'
+const MANUAL = 'manual'
 export const providerSource = (name: string): SourceFilter => `p:${name}`
 
 const ROW = 40

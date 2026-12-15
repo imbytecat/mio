@@ -102,10 +102,10 @@ export function toRegExp(source: string): RegExp {
   return new RegExp(body, flags)
 }
 
-export type Compiled = { ok: true; list: RegExp[] | null } | { ok: false; error: string }
+type Compiled = { ok: true; list: RegExp[] | null } | { ok: false; error: string }
 
 /** Several expressions separated by a backtick, as filter and exclude-filter take them. */
-export function compileList(pattern: string): Compiled {
+function compileList(pattern: string): Compiled {
   if (!pattern) return { ok: true, list: null }
   const list: RegExp[] = []
   for (const part of pattern.split('`')) {

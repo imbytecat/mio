@@ -20,7 +20,7 @@ export interface Outbounds {
   builtins: string[]
 }
 
-export function useOutbounds(): Outbounds {
+function useOutbounds(): Outbounds {
   const doc = useDoc()
   return useMemo(() => {
     const { groups, proxies } = outboundNames(doc)

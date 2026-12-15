@@ -65,7 +65,7 @@ export interface RuleType {
   resolve?: boolean
 }
 
-export const RULE_TYPES: RuleType[] = [
+const RULE_TYPES: RuleType[] = [
   { type: 'DOMAIN-SUFFIX', label: '域名后缀', category: 'domain', placeholder: 'google.com' },
   { type: 'DOMAIN', label: '完整域名', category: 'domain', placeholder: 'www.google.com' },
   { type: 'DOMAIN-KEYWORD', label: '域名关键字', category: 'domain', placeholder: 'google' },
@@ -164,7 +164,7 @@ export const CATEGORY_TONE: Record<RuleCategory, string> = {
 // rules become section headers, commented-out rules ("# - DOMAIN,…") become
 // disabled rules, and a trailing comment stays with its rule as a note.
 
-export interface HeaderRow {
+interface HeaderRow {
   kind: 'header'
   id: string
   text: string
@@ -174,7 +174,7 @@ export interface HeaderRow {
   lines?: string[]
 }
 
-export interface RuleItem {
+interface RuleItem {
   kind: 'rule'
   id: string
   raw: string
@@ -214,7 +214,7 @@ function headerText(lines: string[]): string {
 }
 
 /** A commented-out rule: "- DOMAIN,a.com,DIRECT # note". */
-export function parseDisabled(line: string): { raw: string; note: string } | null {
+function parseDisabled(line: string): { raw: string; note: string } | null {
   const m = /^-\s+(.+)$/.exec(line.trim())
   if (!m) return null
   let body = m[1]!

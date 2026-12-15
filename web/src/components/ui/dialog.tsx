@@ -5,8 +5,6 @@ import type { ComponentProps, ReactNode } from 'react'
 import { cn } from '@/lib/utils'
 
 export const Dialog = D.Root
-export const DialogTrigger = D.Trigger
-export const DialogClose = D.Close
 
 function Overlay({ className, ...props }: ComponentProps<typeof D.Overlay>) {
   return (

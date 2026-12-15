@@ -44,7 +44,7 @@ function detectPadding(text: string): boolean {
   return padded >= tight
 }
 
-export function stringify(doc: Doc, original: string): string {
+function stringify(doc: Doc, original: string): string {
   const out = doc.toString(formatOptions(original))
   return out === '{}\n' || out === 'null\n' ? '' : out
 }
@@ -146,10 +146,6 @@ export function ensureMap(doc: Doc, key: string): YAMLMap {
   const map = new YAMLMap()
   setSection(doc, key, map)
   return map
-}
-
-export function deleteSection(doc: Doc, key: string) {
-  if (isMap(doc.contents)) (doc.contents as YAMLMap).delete(key)
 }
 
 // ---------------------------------------------------------------------------

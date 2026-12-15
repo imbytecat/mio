@@ -33,7 +33,7 @@ function idsOf(items: string[]): string[] {
   })
 }
 
-export function splitItems(text: string, commas: boolean): string[] {
+function splitItems(text: string, commas: boolean): string[] {
   return text
     .split(commas ? /[\n,，]+/ : /\n+/)
     .map((s) => s.trim())

@@ -17,15 +17,6 @@ import (
 // Builtin outbounds that need no definition.
 var Builtins = []string{"DIRECT", "REJECT", "REJECT-DROP", "PASS", "COMPATIBLE"}
 
-func isBuiltin(name string) bool {
-	for _, b := range Builtins {
-		if b == name {
-			return true
-		}
-	}
-	return false
-}
-
 type Proxy struct {
 	Name string
 	Type string
@@ -297,15 +288,6 @@ func (c *Config) readRules() {
 		}
 		c.SubRules[name] = c.readRuleList(value, "sub-rules", name)
 	}
-}
-
-func (c *Config) Group(name string) *Group {
-	for i := range c.Groups {
-		if c.Groups[i].Name == name {
-			return &c.Groups[i]
-		}
-	}
-	return nil
 }
 
 func (c *Config) RuleProvider(name string) *RuleProvider {

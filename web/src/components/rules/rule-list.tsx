@@ -72,7 +72,7 @@ function rowsNow(): RuleRow[] {
  * Edits the rule rows as one undo step. fn returns the position to select
  * afterwards; the id there is returned, since ids follow content.
  */
-export function mutateRows(
+function mutateRows(
   label: string,
   fn: (rows: RuleRow[]) => number | void,
 ): { ok: boolean; id?: string } {

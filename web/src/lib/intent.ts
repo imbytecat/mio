@@ -19,7 +19,7 @@ export type Intent =
   | { kind: 'add-link' }
   | { kind: 'rule-sets' }
 
-export const useIntent = create<{ intent: Intent | null; nonce: number }>(() => ({
+const useIntent = create<{ intent: Intent | null; nonce: number }>(() => ({
   intent: null,
   nonce: 0,
 }))
@@ -28,7 +28,7 @@ export function request(intent: Intent) {
   useIntent.setState((s) => ({ intent, nonce: s.nonce + 1 }))
 }
 
-export function consume() {
+function consume() {
   useIntent.setState({ intent: null })
 }
 
@@ -52,7 +52,7 @@ export function useIntentOf<K extends Intent['kind']>(
 
 // ---------------------------------------------------------------------------
 
-export function isTyping(target: EventTarget | null): boolean {
+function isTyping(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false
   return Boolean(
     target.closest(

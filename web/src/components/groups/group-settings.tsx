@@ -20,7 +20,7 @@ const SELECT_TEST_KEYS = [
   'expected-status',
   'max-failed-times',
 ]
-export const DEFAULT_TEST_URL = 'https://www.gstatic.com/generate_204'
+const DEFAULT_TEST_URL = 'https://www.gstatic.com/generate_204'
 
 /** Automatic groups test their members; a select group only when told to. */
 export function showsTestSettings(group: GroupView): boolean {
