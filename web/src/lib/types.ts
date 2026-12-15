@@ -1,4 +1,4 @@
-// Shapes returned by the Go server (internal/server, internal/store, internal/mihomo).
+// Shapes returned by the Go server (internal/server, internal/store, internal/profile).
 
 type Level = 'error' | 'warning'
 

@@ -1,9 +1,11 @@
-// Package mihomo reads Mihomo configs, explains them (nodes, group members,
-// rule matches, problems) and compiles the copy served to devices.
+// Package profile reads profiles, explains them (nodes, group members, rule
+// matches, problems) and compiles the copy Mihomo devices get.
 //
-// A profile is stored as the YAML text the user edits. Parsing keeps the
-// original yaml.Node so comments and key order survive compiling.
-package mihomo
+// Profiles are written in Mihomo's config dialect, extended with sources of
+// the library (proxy-providers whose url is mio://sources/<id>). A profile
+// is stored as the YAML text the user edits; parsing keeps the original
+// yaml.Node so comments and key order survive compiling.
+package profile
 
 import (
 	"errors"

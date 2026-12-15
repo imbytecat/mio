@@ -11,8 +11,8 @@ import (
 	"time"
 
 	"github.com/imbytecat/mio/internal/logs"
-	"github.com/imbytecat/mio/internal/mihomo"
 	"github.com/imbytecat/mio/internal/node"
+	"github.com/imbytecat/mio/internal/profile"
 	"github.com/imbytecat/mio/internal/source"
 	"github.com/imbytecat/mio/internal/store"
 	"github.com/imbytecat/mio/internal/upstream"
@@ -318,7 +318,7 @@ var errUnknownSource = errors.New("引用的订阅或手动节点不在订阅库
 
 // librarySource resolves a proxy-provider that uses the library; false for
 // other providers.
-func (s *Server) librarySource(p mihomo.ProxyProvider) (*source.Source, bool, error) {
+func (s *Server) librarySource(p profile.ProxyProvider) (*source.Source, bool, error) {
 	id, ok := source.IDOf(p.URL)
 	if !ok || p.Type != "http" {
 		return nil, false, nil
@@ -332,11 +332,11 @@ func (s *Server) librarySource(p mihomo.ProxyProvider) (*source.Source, bool, er
 
 // libraryDiagnostics reports proxy-providers using sources the library
 // does not have.
-func (s *Server) libraryDiagnostics(c *mihomo.Config) []mihomo.Diagnostic {
-	var out []mihomo.Diagnostic
+func (s *Server) libraryDiagnostics(c *profile.Config) []profile.Diagnostic {
+	var out []profile.Diagnostic
 	for _, p := range c.ProxyProviders {
 		if _, _, err := s.librarySource(p); errors.Is(err, errUnknownSource) {
-			out = append(out, mihomo.Diagnostic{Level: "error", Line: p.Line, Path: []any{"proxy-providers", p.Name},
+			out = append(out, profile.Diagnostic{Level: "error", Line: p.Line, Path: []any{"proxy-providers", p.Name},
 				Message: "代理集合 " + p.Name + " " + err.Error()})
 		}
 	}

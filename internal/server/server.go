@@ -30,7 +30,7 @@ type Server struct {
 
 func New(st *store.Store, a *auth.Auth, f *upstream.Fetcher, web fs.FS) *Server {
 	return &Server{store: st, auth: a, fetcher: f, web: web, cache: newParseCache(128),
-		files: compiledFiles{links: map[string]*compiledFile{}}}
+		files: compiledFiles{links: map[fileKey]*compiledFile{}}}
 }
 
 const (

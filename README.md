@@ -70,7 +70,7 @@ mise run release 4.0.1  # 把 main 上已推送的提交发布为 v4.0.1
 
 - 后端：Go，配置的解析、校验、规则匹配和节点格式转换直接使用 [Mihomo 的 Go 包](https://github.com/MetaCubeX/mihomo)，数据存放在 SQLite。
 - 面板：React、TypeScript、Vite、Tailwind CSS、Radix UI、CodeMirror，用 `yaml` 库在保留格式的前提下修改配置。依赖由 `web/` 下的 pnpm 管理。
-- 目录：`cmd/mio` 是程序入口；`internal/` 下 `node` 读取各种格式的节点并做筛选和改名，`rule` 读取各种格式的规则列表，`source` 是订阅库，`mihomo` 负责配置解析与编译，`server` 是 HTTP 接口，`store` 是数据库，`upstream` 负责下载和缓存订阅、规则列表和 Geo 数据库，`auth` 负责登录，`logs` 是日志，`templates` 是内置模板；`web/` 是面板。
+- 目录：`cmd/mio` 是程序入口；`internal/` 下 `node` 读取各种格式的节点并做筛选和改名，`rule` 读取各种格式的规则列表，`source` 是订阅库，`profile` 负责配置的解析、检查与编译，`target` 把配置渲染成客户端读的文件（目前是 Mihomo），`server` 是 HTTP 接口，`store` 是数据库，`upstream` 负责下载和缓存订阅、规则列表和 Geo 数据库，`auth` 负责登录，`logs` 是日志，`templates` 是内置模板；`web/` 是面板。
 
 ## 许可
 

@@ -12,7 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/imbytecat/mio/internal/logs"
-	"github.com/imbytecat/mio/internal/mihomo"
+	"github.com/imbytecat/mio/internal/profile"
 	"github.com/imbytecat/mio/internal/store"
 	"github.com/imbytecat/mio/internal/templates"
 )
@@ -42,10 +42,10 @@ func (e conflictError) Details() map[string]any {
 	return map[string]any{"rev": e.rev, "text": e.text}
 }
 
-type publishError struct{ diagnostics []mihomo.Diagnostic }
+type publishError struct{ diagnostics []profile.Diagnostic }
 
 func (e publishError) Error() string {
-	return fmt.Sprintf("配置有 %d 个错误，修正后才能发布", mihomo.Errors(e.diagnostics))
+	return fmt.Sprintf("配置有 %d 个错误，修正后才能发布", profile.Errors(e.diagnostics))
 }
 func (e publishError) Details() map[string]any { return map[string]any{"diagnostics": e.diagnostics} }
 
@@ -195,7 +195,7 @@ func (s *Server) createProfile(r *http.Request, b createRequest) (any, error) {
 		return nil, badRequest("配置文件过大")
 	}
 	if b.From == "" && b.Template == "" {
-		if _, err := mihomo.Parse([]byte(body)); err != nil {
+		if _, err := profile.Parse([]byte(body)); err != nil {
 			return nil, badRequest("这不是有效的 Mihomo 配置：" + err.Error())
 		}
 	}
@@ -250,11 +250,11 @@ func (s *Server) publish(r *http.Request, b publishRequest) (any, error) {
 	if p.DraftRev != b.Rev {
 		return nil, conflictError{rev: p.DraftRev, text: p.Draft}
 	}
-	c, err := mihomo.Parse([]byte(p.Draft))
+	c, err := profile.Parse([]byte(p.Draft))
 	if err != nil {
 		return nil, badRequest(err.Error())
 	}
-	if diags := append(c.Check(), s.libraryDiagnostics(c)...); mihomo.Errors(diags) > 0 {
+	if diags := append(c.Check(), s.libraryDiagnostics(c)...); profile.Errors(diags) > 0 {
 		return nil, apiErrorWith{apiError{http.StatusUnprocessableEntity, publishError{diags}.Error()}, publishError{diags}}
 	}
 	// Devices would get an error instead of this version.

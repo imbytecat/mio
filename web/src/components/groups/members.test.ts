@@ -6,7 +6,7 @@ import { namedItems, parseDoc } from '@/lib/yaml'
 import { byCodePoint, members, poolOf, toRegExp } from './members'
 import { readGroup } from './model'
 
-// The same cases as TestMembers in internal/mihomo/mihomo_test.go.
+// The same cases as TestMembers in internal/profile/profile_test.go.
 const doc = parseDoc(`
 proxies:
   - {name: US-1, type: vmess}

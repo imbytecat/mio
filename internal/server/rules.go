@@ -5,7 +5,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/imbytecat/mio/internal/mihomo"
+	"github.com/imbytecat/mio/internal/profile"
 	"github.com/imbytecat/mio/internal/rule"
 )
 
@@ -51,10 +51,10 @@ type RuleSetView struct {
 
 // The order skipped lines are listed in: what changing the behavior fixes
 // first, what is merely repeated last.
-var skipOrder = []string{mihomo.Misfit, rule.Unsupported, rule.Invalid, rule.Ignored}
+var skipOrder = []string{profile.Misfit, rule.Unsupported, rule.Invalid, rule.Ignored}
 
 func (s *Server) ruleSetView(_ *http.Request, b ruleSetRequest) (any, error) {
-	state, set := s.ruleState(mihomo.ReadRuleProvider("", b.Provider))
+	state, set := s.ruleState(profile.ReadRuleProvider("", b.Provider))
 	view := RuleSetView{State: state, Keeps: map[string]int{}, Entries: []ruleSetEntry{}, Skipped: []ruleSetSkips{}}
 	if set == nil {
 		return view, nil

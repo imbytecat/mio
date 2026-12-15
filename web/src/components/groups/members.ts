@@ -1,5 +1,5 @@
 // What a proxy group offers on the device, computed in the browser so a
-// filter can be previewed while it is typed. Mirrors internal/mihomo/groups.go,
+// filter can be previewed while it is typed. Mirrors internal/profile/groups.go,
 // which mirrors Mihomo's adapter/outboundgroup.
 
 import type { Inspection } from '@/lib/types'

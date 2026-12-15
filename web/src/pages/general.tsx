@@ -553,7 +553,7 @@ function Sniffer() {
 
 // GEO data -------------------------------------------------------------------------
 
-// Where Mio gets each database when geox-url does not say (internal/mihomo/compile.go).
+// Where Mio gets each database when geox-url does not say (internal/profile/compile.go).
 const GEOX = [
   {
     key: 'geoip',

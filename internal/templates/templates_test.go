@@ -13,13 +13,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imbytecat/mio/internal/mihomo"
 	"github.com/imbytecat/mio/internal/node"
+	"github.com/imbytecat/mio/internal/profile"
 )
 
 func TestTemplatesAreValid(t *testing.T) {
 	for _, tpl := range All {
-		c, err := mihomo.Parse([]byte(tpl.Body))
+		c, err := profile.Parse([]byte(tpl.Body))
 		if err != nil {
 			t.Fatalf("%s: %v", tpl.ID, err)
 		}
@@ -73,21 +73,21 @@ func TestTemplatesLoadInMihomo(t *testing.T) {
 		return strings.Replace(body, "proxy-providers: {}\n", sampleProvider, 1)
 	}
 	for _, tpl := range All {
-		c, err := mihomo.Parse([]byte(withProvider(tpl.Body)))
+		c, err := profile.Parse([]byte(withProvider(tpl.Body)))
 		if err != nil {
 			t.Fatal(err)
 		}
 		// Before compiling, which points geox-url at Mio.
 		geo = map[string]string{}
-		for _, name := range mihomo.GeoNames {
+		for _, name := range profile.GeoNames {
 			geo[name] = c.GeoURL(name)
 		}
-		out, err := c.Compile(mihomo.Sources{
-			ProxyNodes: func(mihomo.ProxyProvider) ([]node.Node, error) {
+		out, err := c.Compile(profile.Sources{
+			ProxyNodes: func(profile.ProxyProvider) ([]node.Node, error) {
 				r, err := node.Parse([]byte(sampleProxies))
 				return r.Nodes, err
 			},
-			RuleBody: func(p mihomo.RuleProvider) ([]byte, error) {
+			RuleBody: func(p profile.RuleProvider) ([]byte, error) {
 				switch p.Behavior {
 				case "ipcidr":
 					return []byte("192.0.2.0/24\n"), nil

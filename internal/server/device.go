@@ -19,10 +19,11 @@ import (
 	"time"
 
 	"github.com/imbytecat/mio/internal/logs"
-	"github.com/imbytecat/mio/internal/mihomo"
 	"github.com/imbytecat/mio/internal/node"
+	"github.com/imbytecat/mio/internal/profile"
 	"github.com/imbytecat/mio/internal/source"
 	"github.com/imbytecat/mio/internal/store"
+	"github.com/imbytecat/mio/internal/target"
 	"github.com/imbytecat/mio/internal/upstream"
 )
 
@@ -55,7 +56,7 @@ type download struct {
 
 // proxyDownload is what a proxy-provider downloads: its url, or the
 // subscription of the library it uses. False when it downloads nothing.
-func (s *Server) proxyDownload(p mihomo.ProxyProvider) (download, bool) {
+func (s *Server) proxyDownload(p profile.ProxyProvider) (download, bool) {
 	if p.Type != "http" {
 		return download{}, false
 	}
@@ -70,7 +71,7 @@ func (s *Server) proxyDownload(p mihomo.ProxyProvider) (download, bool) {
 }
 
 // downloads lists what a config is compiled from.
-func (s *Server) downloads(c *mihomo.Config) []download {
+func (s *Server) downloads(c *profile.Config) []download {
 	var out []download
 	for _, p := range c.ProxyProviders {
 		if d, ok := s.proxyDownload(p); ok {
@@ -115,17 +116,17 @@ func (s *Server) ensure(ctx context.Context, list []download) {
 }
 
 // cached compiles from Mio's copies as they are.
-func (s *Server) cached(geoBase string) mihomo.Sources {
-	return mihomo.Sources{
+func (s *Server) cached(geoBase string) profile.Sources {
+	return profile.Sources{
 		ProxyNodes: s.proxyNodes,
-		RuleBody:   func(p mihomo.RuleProvider) ([]byte, error) { return s.copyOf(ruleRequest(p)) },
+		RuleBody:   func(p profile.RuleProvider) ([]byte, error) { return s.copyOf(ruleRequest(p)) },
 		GeoBase:    geoBase,
 	}
 }
 
 // proxyNodes returns the nodes Mio has for an http proxy-provider: what a
 // source of the library keeps, or what its download lists.
-func (s *Server) proxyNodes(p mihomo.ProxyProvider) ([]node.Node, error) {
+func (s *Server) proxyNodes(p profile.ProxyProvider) ([]node.Node, error) {
 	src, ok, err := s.librarySource(p)
 	if err != nil {
 		return nil, err
@@ -162,25 +163,29 @@ func (s *Server) copyOf(req upstream.Request) ([]byte, error) {
 	return nil, errors.New("还没有下载成功")
 }
 
-// compile checks that a config compiles from what Mio has, downloading
-// whatever it has no copy of yet.
-func (s *Server) compile(ctx context.Context, c *mihomo.Config, geoBase string) ([]byte, error) {
+// compile renders the file links serve by default from what Mio has,
+// downloading whatever it has no copy of yet.
+func (s *Server) compile(ctx context.Context, c *profile.Config, geoBase string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	s.ensure(ctx, s.downloads(c))
-	return c.Compile(s.cached(geoBase), "")
+	return target.Mihomo.Render(c, s.cached(geoBase), "")
 }
 
-// compiledFile is what a link serves, kept until it would come out different.
+// compiledFile is what a link serves in one format, kept until it would
+// come out different.
 type compiledFile struct {
 	key  string
 	body []byte
 	gz   []byte
 }
 
+// fileKey names the file of a link in one format.
+type fileKey struct{ link, target string }
+
 type compiledFiles struct {
 	mu    sync.Mutex
-	links map[string]*compiledFile
+	links map[fileKey]*compiledFile
 }
 
 func plainError(w http.ResponseWriter, status int, msg string) {
@@ -191,7 +196,7 @@ func plainError(w http.ResponseWriter, status int, msg string) {
 }
 
 // published loads the link and the config devices should receive.
-func (s *Server) published(w http.ResponseWriter, r *http.Request) (*store.Link, *store.Profile, *mihomo.Config, bool) {
+func (s *Server) published(w http.ResponseWriter, r *http.Request) (*store.Link, *store.Profile, *profile.Config, bool) {
 	link, err := s.store.LinkByToken(r.PathValue("token"))
 	var p *store.Profile
 	if err == nil {
@@ -214,7 +219,7 @@ func (s *Server) published(w http.ResponseWriter, r *http.Request) (*store.Link,
 		plainError(w, http.StatusServiceUnavailable, "这份配置还没有发布")
 		return nil, nil, nil, false
 	}
-	c, err := mihomo.Parse([]byte(p.PublishedBody))
+	c, err := profile.Parse([]byte(p.PublishedBody))
 	if err != nil {
 		// Not the parse error: it would quote the config, secrets included.
 		slog.Error("已发布的配置无法读取", "profile", p.Name, "version", p.Published.Number)
@@ -224,9 +229,16 @@ func (s *Server) published(w http.ResponseWriter, r *http.Request) (*store.Link,
 	return link, p, c, true
 }
 
-// deviceConfig serves the compiled config. Mio keeps its copies current in
-// the background, so this only waits for a download Mio has never had.
+// deviceConfig serves the compiled config, for Mihomo unless the link asks
+// for another client with ?format=. Mio keeps its copies current in the
+// background, so this only waits for a download Mio has never had.
 func (s *Server) deviceConfig(w http.ResponseWriter, r *http.Request) {
+	format := r.URL.Query().Get("format")
+	t, ok := target.Lookup(format)
+	if !ok {
+		plainError(w, http.StatusBadRequest, fmt.Sprintf("不支持的格式「%s」，可以用：%s", format, strings.Join(target.IDs(), "、")))
+		return
+	}
 	link, p, c, ok := s.published(w, r)
 	if !ok {
 		return
@@ -236,11 +248,11 @@ func (s *Server) deviceConfig(w http.ResponseWriter, r *http.Request) {
 	list := s.downloads(c)
 	s.ensure(ctx, list)
 
-	// The file changes with the version, the link address, the sources of
-	// the library it uses and any download.
+	// The file changes with the format, the version, the link address, the
+	// sources of the library it uses and any download.
 	base := origin(r) + "/sub/" + url.PathEscape(link.Token)
 	h := sha256.New()
-	fmt.Fprintf(h, "%d\n%s\n%s\n", p.Published.ID, p.Name, base)
+	fmt.Fprintf(h, "%s\n%d\n%s\n%s\n", t.ID(), p.Published.ID, p.Name, base)
 	for _, pp := range c.ProxyProviders {
 		if src, ok, _ := s.librarySource(pp); ok && src != nil {
 			fmt.Fprintf(h, "%s %s\n", src.ID, encodeSpec(src.Spec))
@@ -257,37 +269,38 @@ func (s *Server) deviceConfig(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	key := hex.EncodeToString(h.Sum(nil))
+	fk := fileKey{link.ID, t.ID()}
 	s.files.mu.Lock()
-	f := s.files.links[link.ID]
+	f := s.files.links[fk]
 	s.files.mu.Unlock()
 	if f == nil || f.key != key {
 		v, err, _ := s.flights.Do(key, func() (any, error) {
 			header := fmt.Sprintf(" %s · 第 %d 版 · 由 Mio 编译于 %s", p.Name, p.Published.Number, time.Now().Format("2006-01-02 15:04"))
-			out, err := c.Compile(s.cached(base+"/geo"), header)
+			out, err := t.Render(c, s.cached(base+"/geo"), header)
 			if err != nil {
 				return nil, err
 			}
 			f := &compiledFile{key: key, body: out, gz: gzipped(out)}
 			s.files.mu.Lock()
-			s.files.links[link.ID] = f
+			s.files.links[fk] = f
 			s.files.mu.Unlock()
 			return f, nil
 		})
 		if err != nil {
 			slog.Error("无法为设备编译配置", "link", link.Label, "link_id", link.ID, "profile", p.Name,
-				"version", p.Published.Number, "error", err)
+				"version", p.Published.Number, "format", t.ID(), "error", err)
 			plainError(w, http.StatusBadGateway, err.Error())
 			return
 		}
 		f = v.(*compiledFile)
 	}
 	slog.Info("设备拉取配置", "link", link.Label, "link_id", link.ID, "profile", p.Name,
-		"version", p.Published.Number, "ip", logs.ClientIP(r), "ua", userAgent(r))
+		"version", p.Published.Number, "format", t.ID(), "ip", logs.ClientIP(r), "ua", userAgent(r))
 
 	hd := w.Header()
-	hd.Set("Content-Type", "text/yaml; charset=utf-8")
+	hd.Set("Content-Type", t.ContentType())
 	hd.Set("Cache-Control", "no-store")
-	hd.Set("Content-Disposition", "attachment; filename*=UTF-8''"+url.PathEscape(p.Name+".yaml"))
+	hd.Set("Content-Disposition", "attachment; filename*=UTF-8''"+url.PathEscape(p.Name+t.Ext()))
 	hd.Set("Profile-Update-Interval", "12")
 	hd.Set("Vary", "Accept-Encoding")
 	if info != "" {
@@ -334,7 +347,7 @@ func (s *Server) deviceGeo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := r.PathValue("name")
-	if !slices.Contains(mihomo.GeoNames, name) {
+	if !slices.Contains(profile.GeoNames, name) {
 		plainError(w, http.StatusNotFound, "没有这个 Geo 数据库")
 		return
 	}
@@ -399,7 +412,7 @@ func (s *Server) refreshPublished(ctx context.Context) {
 			slog.Error("后台刷新：无法读取配置", "profile", info.Name, "error", err)
 			continue
 		}
-		c, err := mihomo.Parse([]byte(p.PublishedBody))
+		c, err := profile.Parse([]byte(p.PublishedBody))
 		if err != nil {
 			slog.Error("后台刷新：已发布的配置无法读取", "profile", info.Name)
 			continue
@@ -410,7 +423,7 @@ func (s *Server) refreshPublished(ctx context.Context) {
 			}
 		}
 		// Only the databases devices actually downloaded: Mio has a copy.
-		for _, name := range mihomo.GeoNames {
+		for _, name := range profile.GeoNames {
 			req := geoRequest(c.GeoURL(name))
 			if sn := s.fetcher.State(req); sn != nil && sn.Fetched > 0 && s.outdated(req, geoAge) {
 				due[req.Key()] = req
@@ -477,7 +490,7 @@ func (s *Server) prune() {
 			texts = append(texts, p.PublishedBody)
 		}
 		for _, text := range texts {
-			c, err := mihomo.Parse([]byte(text))
+			c, err := profile.Parse([]byte(text))
 			if err != nil {
 				// A config that does not parse may still name anything.
 				known = false
@@ -486,7 +499,7 @@ func (s *Server) prune() {
 			for _, d := range s.downloads(c) {
 				used = append(used, d.req.Key())
 			}
-			for _, name := range mihomo.GeoNames {
+			for _, name := range profile.GeoNames {
 				used = append(used, geoRequest(c.GeoURL(name)).Key())
 			}
 		}
@@ -508,9 +521,9 @@ func (s *Server) prune() {
 	}
 	s.files.mu.Lock()
 	defer s.files.mu.Unlock()
-	for id := range s.files.links {
-		if !links[id] {
-			delete(s.files.links, id)
+	for k := range s.files.links {
+		if !links[k.link] {
+			delete(s.files.links, k)
 		}
 	}
 }

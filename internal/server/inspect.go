@@ -12,8 +12,8 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
-	"github.com/imbytecat/mio/internal/mihomo"
 	"github.com/imbytecat/mio/internal/node"
+	"github.com/imbytecat/mio/internal/profile"
 	"github.com/imbytecat/mio/internal/store"
 	"github.com/imbytecat/mio/internal/upstream"
 )
@@ -72,18 +72,18 @@ type SourceState struct {
 }
 
 type Inspection struct {
-	Error       string                         `json:"error,omitempty"`
-	Diagnostics []mihomo.Diagnostic            `json:"diagnostics"`
-	Providers   map[string]SourceState         `json:"providers"`
-	RuleSets    map[string]SourceState         `json:"ruleSets"`
-	Nodes       []node.Summary                 `json:"nodes"`
-	Groups      map[string]mihomo.GroupMembers `json:"groups"`
+	Error       string                          `json:"error,omitempty"`
+	Diagnostics []profile.Diagnostic            `json:"diagnostics"`
+	Providers   map[string]SourceState          `json:"providers"`
+	RuleSets    map[string]SourceState          `json:"ruleSets"`
+	Nodes       []node.Summary                  `json:"nodes"`
+	Groups      map[string]profile.GroupMembers `json:"groups"`
 }
 
 func (s *Server) inspect(text []byte) *Inspection {
-	ins := &Inspection{Diagnostics: []mihomo.Diagnostic{}, Providers: map[string]SourceState{},
-		RuleSets: map[string]SourceState{}, Nodes: []node.Summary{}, Groups: map[string]mihomo.GroupMembers{}}
-	c, err := mihomo.Parse(text)
+	ins := &Inspection{Diagnostics: []profile.Diagnostic{}, Providers: map[string]SourceState{},
+		RuleSets: map[string]SourceState{}, Nodes: []node.Summary{}, Groups: map[string]profile.GroupMembers{}}
+	c, err := profile.Parse(text)
 	if err != nil {
 		ins.Error = err.Error()
 		return ins
@@ -109,11 +109,11 @@ func (s *Server) inspect(text []byte) *Inspection {
 	return ins
 }
 
-func proxyRequest(p mihomo.ProxyProvider) upstream.Request {
+func proxyRequest(p profile.ProxyProvider) upstream.Request {
 	return upstream.Request{Kind: upstream.KindProxy, URL: p.URL, Header: p.Header}
 }
 
-func ruleRequest(p mihomo.RuleProvider) upstream.Request {
+func ruleRequest(p profile.RuleProvider) upstream.Request {
 	return upstream.Request{Kind: upstream.KindRule, URL: p.URL, Header: p.Header}
 }
 
@@ -146,7 +146,7 @@ func (s *Server) snapshotState(req upstream.Request) (SourceState, *store.Snapsh
 
 // proxySource returns the proxies a provider lists before filtering, nil when
 // its content is unknown.
-func (s *Server) proxySource(p mihomo.ProxyProvider) (SourceState, []map[string]any) {
+func (s *Server) proxySource(p profile.ProxyProvider) (SourceState, []map[string]any) {
 	switch p.Type {
 	case "inline":
 		if p.Payload == nil {
@@ -182,7 +182,7 @@ func (s *Server) proxySource(p mihomo.ProxyProvider) (SourceState, []map[string]
 }
 
 // proxyOutcomes runs a provider over its proxies, nil when they are unknown.
-func (s *Server) proxyOutcomes(p mihomo.ProxyProvider) (SourceState, []node.Outcome) {
+func (s *Server) proxyOutcomes(p profile.ProxyProvider) (SourceState, []node.Outcome) {
 	st, raw := s.proxySource(p)
 	if raw == nil {
 		return st, nil
@@ -191,7 +191,7 @@ func (s *Server) proxyOutcomes(p mihomo.ProxyProvider) (SourceState, []node.Outc
 }
 
 // proxyState returns nil nodes when the provider's content is unknown.
-func (s *Server) proxyState(p mihomo.ProxyProvider) (SourceState, []node.Summary) {
+func (s *Server) proxyState(p profile.ProxyProvider) (SourceState, []node.Summary) {
 	st, outcomes := s.proxyOutcomes(p)
 	if outcomes == nil {
 		return st, nil
@@ -205,10 +205,10 @@ func (s *Server) proxyState(p mihomo.ProxyProvider) (SourceState, []node.Summary
 	return st, nodes
 }
 
-func (s *Server) ruleState(p mihomo.RuleProvider) (SourceState, *mihomo.RuleSet) {
+func (s *Server) ruleState(p profile.RuleProvider) (SourceState, *profile.RuleSet) {
 	switch p.Type {
 	case "inline":
-		set, err := mihomo.InlineRuleSet(p.Behavior, p.Payload)
+		set, err := profile.InlineRuleSet(p.Behavior, p.Payload)
 		if err != nil {
 			return SourceState{Status: "error", Error: err.Error()}, nil
 		}
@@ -258,7 +258,7 @@ type refreshRequest struct {
 // refresh downloads the named providers of the given config now, then
 // returns a fresh inspection.
 func (s *Server) refresh(r *http.Request, b refreshRequest) (any, error) {
-	c, err := mihomo.Parse([]byte(b.Text))
+	c, err := profile.Parse([]byte(b.Text))
 	if err != nil {
 		return nil, badRequest(err.Error())
 	}
@@ -290,11 +290,11 @@ type resolveRequest struct {
 }
 
 func (s *Server) resolve(_ *http.Request, b resolveRequest) (any, error) {
-	c, err := mihomo.Parse([]byte(b.Text))
+	c, err := profile.Parse([]byte(b.Text))
 	if err != nil {
 		return nil, badRequest(err.Error())
 	}
-	host, ip, port, err := mihomo.ParseTarget(b.Target)
+	host, ip, port, err := profile.ParseTarget(b.Target)
 	if err != nil {
 		return nil, badRequest(err.Error())
 	}
@@ -302,7 +302,7 @@ func (s *Server) resolve(_ *http.Request, b resolveRequest) (any, error) {
 	if b.Network == "udp" {
 		network = "udp"
 	}
-	sets := func(name string) (*mihomo.RuleSet, string) {
+	sets := func(name string) (*profile.RuleSet, string) {
 		p := c.RuleProvider(name)
 		if p == nil {
 			return nil, "规则集合 " + name + " 不存在"
@@ -318,7 +318,7 @@ func (s *Server) resolve(_ *http.Request, b resolveRequest) (any, error) {
 		return nil, "规则集合 " + name + " 无法读取：" + st.Error
 	}
 	var once sync.Once
-	var geo *mihomo.GeoSite
+	var geo *profile.GeoSite
 	var geoErr error
 	geosite := func(code, host string) (bool, error) {
 		once.Do(func() { geo, geoErr = s.geosite(c.GeoURL("geosite")) })
@@ -327,15 +327,15 @@ func (s *Server) resolve(_ *http.Request, b resolveRequest) (any, error) {
 		}
 		return geo.Match(code, host)
 	}
-	return c.Resolve(mihomo.Query{Host: host, IP: ip, Port: port, Network: network}, sets, geosite), nil
+	return c.Resolve(profile.Query{Host: host, IP: ip, Port: port, Network: network}, sets, geosite), nil
 }
 
 var errGeoPending = errors.New("geosite 数据正在下载，稍后再试")
 
 // geosite loads the geosite data the config points at, or the default.
-func (s *Server) geosite(url string) (*mihomo.GeoSite, error) {
+func (s *Server) geosite(url string) (*profile.GeoSite, error) {
 	if url == "" {
-		url = mihomo.DefaultGeoURL("geosite")
+		url = profile.DefaultGeoURL("geosite")
 	}
 	req := upstream.Request{Kind: upstream.KindGeo, URL: url}
 	sn := s.fetcher.State(req)
@@ -348,8 +348,8 @@ func (s *Server) geosite(url string) (*mihomo.GeoSite, error) {
 		}
 		return nil, errors.New("geosite 地址无效")
 	}
-	v, err := s.parsed("g", req, sn, func(body []byte) (any, error) { return mihomo.LoadGeoSite(body) })
-	g, _ := v.(*mihomo.GeoSite)
+	v, err := s.parsed("g", req, sn, func(body []byte) (any, error) { return profile.LoadGeoSite(body) })
+	g, _ := v.(*profile.GeoSite)
 	return g, err
 }
 
@@ -367,7 +367,7 @@ func (s *Server) convert(_ *http.Request, b struct{ Text string }) (any, error) 
 		return nil, badRequest(err.Error())
 	}
 	out := make([]convertedProxy, 0, len(parsed.Nodes))
-	for i, item := range mihomo.ProxyYAML(parsed.Nodes) {
+	for i, item := range profile.ProxyYAML(parsed.Nodes) {
 		text, err := yaml.Marshal(item)
 		if err != nil {
 			continue
@@ -380,7 +380,7 @@ func (s *Server) convert(_ *http.Request, b struct{ Text string }) (any, error) 
 
 // compilePreview shows what devices get for a config.
 func (s *Server) compilePreview(r *http.Request, b struct{ Text string }) (any, error) {
-	c, err := mihomo.Parse([]byte(b.Text))
+	c, err := profile.Parse([]byte(b.Text))
 	if err != nil {
 		return nil, badRequest(err.Error())
 	}
@@ -457,10 +457,10 @@ func (s *Server) proxies(req upstream.Request, sn *store.Snapshot) ([]map[string
 	return list, err
 }
 
-func (s *Server) ruleSet(req upstream.Request, sn *store.Snapshot, behavior string) (*mihomo.RuleSet, error) {
+func (s *Server) ruleSet(req upstream.Request, sn *store.Snapshot, behavior string) (*profile.RuleSet, error) {
 	v, err := s.parsed("r:"+behavior, req, sn, func(body []byte) (any, error) {
-		return mihomo.ParseRuleSet(behavior, body)
+		return profile.ParseRuleSet(behavior, body)
 	})
-	set, _ := v.(*mihomo.RuleSet)
+	set, _ := v.(*profile.RuleSet)
 	return set, err
 }

@@ -332,10 +332,18 @@ func TestProfileLifecycle(t *testing.T) {
 	}
 
 	// The compiled file is reused until a download it was built from changes.
-	compiled := f.server.files.links[link.ID]
+	compiled := f.server.files.links[fileKey{link.ID, "mihomo"}]
 	f.get("/sub/" + link.Token)
-	if f.server.files.links[link.ID] != compiled {
+	if f.server.files.links[fileKey{link.ID, "mihomo"}] != compiled {
 		t.Error("compiled again without a change")
+	}
+	// Links choose a client with ?format=, Mihomo when they don't.
+	if resp, again := f.get("/sub/" + link.Token + "?format=mihomo"); resp.StatusCode != 200 || again != body ||
+		resp.Header.Get("Content-Type") != "text/yaml; charset=utf-8" || f.server.files.links[fileKey{link.ID, "mihomo"}] != compiled {
+		t.Errorf("?format=mihomo: %d %q", resp.StatusCode, resp.Header.Get("Content-Type"))
+	}
+	if resp, msg := f.get("/sub/" + link.Token + "?format=surge"); resp.StatusCode != http.StatusBadRequest || !strings.Contains(msg, "不支持的格式「surge」，可以用：mihomo") {
+		t.Errorf("unknown format: %d %q", resp.StatusCode, msg)
 	}
 	// Mio downloads outdated sources of published configs in the background.
 	if _, err := f.store.DB().Exec(`UPDATE upstream SET fetched = fetched - 7 * 86400, attempted = attempted - 7 * 86400`); err != nil {
@@ -348,7 +356,7 @@ func TestProfileLifecycle(t *testing.T) {
 	if n := f.hits.Load() - hits; n != 3 {
 		t.Errorf("%d downloads in the background, want 3", n)
 	}
-	if _, body := f.get("/sub/" + link.Token); f.server.files.links[link.ID] == compiled || !strings.Contains(body, "+.new-ads.example") {
+	if _, body := f.get("/sub/" + link.Token); f.server.files.links[fileKey{link.ID, "mihomo"}] == compiled || !strings.Contains(body, "+.new-ads.example") {
 		t.Errorf("not compiled again after a download changed:\n%s", body)
 	}
 
@@ -454,7 +462,7 @@ func TestPrune(t *testing.T) {
 	if got, want := downloads(), "/ads.txt /ads.txt?more /geosite.dat /sub https://exampl"; got != want {
 		t.Errorf("downloads kept:\n got %s\nwant %s", got, want)
 	}
-	if f.server.files.links[kept.ID] == nil || f.server.files.links[deleted.ID] != nil {
+	if f.server.files.links[fileKey{kept.ID, "mihomo"}] == nil || f.server.files.links[fileKey{deleted.ID, "mihomo"}] != nil {
 		t.Errorf("compiled files: %v", f.server.files.links)
 	}
 }
