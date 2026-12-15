@@ -43,6 +43,8 @@ func TestDetectRegion(t *testing.T) {
 		"回国 01":                "CN",
 		"美国 (香港中转)":            "US",
 		"Germany Frankfurt 01": "DE",
+		"CN2 GIA 美国 01":        "US",
+		"China Telecom CN2 日本": "JP",
 	} {
 		r, ok := DetectRegion(name)
 		if !ok || r.Code != want {
@@ -106,6 +108,11 @@ func TestProcessFlags(t *testing.T) {
 		{"name": "🇸🇬 IPLC", "type": "ss"},
 		{"name": "剩余流量 10GB", "type": "ss"},
 		{"name": "🇺🇸", "type": "ss"},
+		{"name": "🇨🇳 台湾Z01 | IEPL", "type": "ss"},
+		{"name": "🌏 香港 03", "type": "ss"},
+		{"name": "🔥🇯🇵 CN2 GIA", "type": "ss"},
+		{"name": "🎮 游戏 01", "type": "ss"},
+		{"name": "🏳️‍🌈 剩余流量", "type": "ss"},
 	}
 	names := func(mode string) []string {
 		out, err := Process(nodes, Rules{Flag: mode, Override: map[string]any{"additional-prefix": "A | "}})
@@ -118,13 +125,16 @@ func TestProcessFlags(t *testing.T) {
 		}
 		return list
 	}
-	if got, want := names(FlagAdd), []string{"🇭🇰 A | 香港 01", "🇯🇵 A | 日本 02", "🇸🇬 A | IPLC", "A | 剩余流量 10GB", "A | 🇺🇸"}; !slices.Equal(got, want) {
+	if got, want := names(FlagAdd), []string{"🇭🇰 A | 香港 01", "🇯🇵 A | 日本 02", "🇸🇬 A | IPLC", "A | 剩余流量 10GB", "A | 🇺🇸",
+		"🇹🇼 A | 台湾Z01 | IEPL", "🇭🇰 A | 香港 03", "🇯🇵 A | CN2 GIA", "A | 🎮 游戏 01", "A | 🏳️‍🌈 剩余流量"}; !slices.Equal(got, want) {
 		t.Errorf("add:\n got %q\nwant %q", got, want)
 	}
-	if got, want := names(FlagRemove), []string{"A | 香港 01", "A | 日本 02", "A | IPLC", "A | 剩余流量 10GB", "A | 🇺🇸"}; !slices.Equal(got, want) {
+	if got, want := names(FlagRemove), []string{"A | 香港 01", "A | 日本 02", "A | IPLC", "A | 剩余流量 10GB", "A | 🇺🇸",
+		"A | 台湾Z01 | IEPL", "A | 🌏 香港 03", "A | 🔥CN2 GIA", "A | 🎮 游戏 01", "A | 🏳️‍🌈 剩余流量"}; !slices.Equal(got, want) {
 		t.Errorf("remove:\n got %q\nwant %q", got, want)
 	}
-	if got, want := names(""), []string{"A | 香港 01", "A | 日本 02 🇯🇵", "A | 🇸🇬 IPLC", "A | 剩余流量 10GB", "A | 🇺🇸"}; !slices.Equal(got, want) {
+	if got, want := names(""), []string{"A | 香港 01", "A | 日本 02 🇯🇵", "A | 🇸🇬 IPLC", "A | 剩余流量 10GB", "A | 🇺🇸",
+		"A | 🇨🇳 台湾Z01 | IEPL", "A | 🌏 香港 03", "A | 🔥🇯🇵 CN2 GIA", "A | 🎮 游戏 01", "A | 🏳️‍🌈 剩余流量"}; !slices.Equal(got, want) {
 		t.Errorf("keep:\n got %q\nwant %q", got, want)
 	}
 }

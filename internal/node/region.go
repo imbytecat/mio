@@ -24,7 +24,8 @@ type Region struct {
 
 // Upper-case codes only: lower-case "in" or "us" are words in notices
 // like "expire in 3 days". GB is a size, ID and IT are words, so Britain,
-// Indonesia and Italy go by UK, IDN and ITA; CA after US- is California.
+// Indonesia and Italy go by UK, IDN and ITA; CA after US- is California,
+// and CN2 is a China Telecom line to anywhere.
 var regionDefs = []struct{ code, name, zh, en, codes string }{
 	{"HK", "香港", "香港|[广深沪京莞]港", "Hong ?[Kk]ong", "HK|HKG"},
 	{"TW", "台湾", "台湾|台灣|臺灣|台北|臺北|新北|台中|高雄|彰化", "Taiwan|Taipei", "TW|TWN"},
@@ -71,7 +72,7 @@ var regionDefs = []struct{ code, name, zh, en, codes string }{
 	{"EG", "埃及", "埃及|开罗", "Egypt|Cairo", "EG|EGY"},
 	{"NG", "尼日利亚", "尼日利亚|尼日利亞", "Nigeria", "NG|NGA"},
 	// Back to China, not lines through Chinese carriers.
-	{"CN", "中国", "回国|回國|中国(?![香台澳]|移动|联通|电信)|中國(?![香台澳]|移動|聯通|電信)", "China(?! ?(?:Mobile|Unicom|Telecom))", "CN|CHN"},
+	{"CN", "中国", "回国|回國|中国(?![香台澳]|移动|联通|电信)|中國(?![香台澳]|移動|聯通|電信)", "China(?! ?(?:Mobile|Unicom|Telecom))", "CN(?!2)|CHN"},
 }
 
 // Regions lists the regions Mio recognizes, the most used first.
@@ -175,12 +176,21 @@ func StripFlags(name string) (bare, first string) {
 
 // Flag modes of Rules.
 const (
-	// FlagAdd puts a flag in front of every name: the one it has, or the
-	// flag of the region it says.
+	// FlagAdd puts the flag of the region a name says in front of it, in
+	// place of the flag or emoji it came with, which services get wrong.
+	// A name that says no region keeps its own flag, moved to the front.
 	FlagAdd = "add"
 	// FlagRemove takes flags out of names.
 	FlagRemove = "remove"
 )
+
+// emojiPart reports whether r is part of an emoji: a symbol, or a character
+// that joins, tags or varies one.
+func emojiPart(r rune) bool {
+	return unicode.Is(unicode.So, r) || r == 0x200D || r == 0x20E3 ||
+		(r >= 0xFE00 && r <= 0xFE0F) || (r >= 0x1F3FB && r <= 0x1F3FF) ||
+		(r >= 0xE0020 && r <= 0xE007F)
+}
 
 // flagged applies a flag mode to a name, returning the name without its
 // flag and the flag to put in front.
@@ -195,12 +205,16 @@ func flagged(name, mode string) (string, string) {
 	if mode == FlagRemove {
 		return bare, ""
 	}
-	if flag == "" {
-		r, ok := DetectRegion(bare)
-		if !ok {
-			return name, ""
-		}
-		flag = r.Flag
+	// The emoji a name starts with sit where the flag goes.
+	text := strings.TrimLeftFunc(bare, func(r rune) bool { return emojiPart(r) || unicode.IsSpace(r) })
+	if text == "" {
+		text = bare
 	}
-	return bare, flag
+	if r, ok := DetectRegion(text); ok {
+		return text, r.Flag
+	}
+	if flag == "" {
+		return name, ""
+	}
+	return text, flag
 }

@@ -118,7 +118,7 @@ const SET_OPTIONS = [
 
 const FLAG_OPTIONS = [
   { value: 'keep', label: '保持原样' },
-  { value: 'add', label: '加上', hint: '按名称里的地区加上，已有的移到最前面' },
+  { value: 'add', label: '加上', hint: '按名称里的地区加上，原来的旗帜不对就换掉' },
   { value: 'remove', label: '去掉' },
 ] as const
 
