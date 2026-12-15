@@ -1,9 +1,15 @@
-import { ArrowUp } from 'lucide-react'
-import { useState } from 'react'
+import { ArrowDownOutlined, ArrowUpOutlined } from '@ant-design/icons'
+import { arrayMove } from '@dnd-kit/sortable'
+import { Button, Card, Checkbox, Collapse, Input, Select, Tag } from 'antd'
+import { useId, useState } from 'react'
 
-import { title, type Panel, type Subscription } from '../api.ts'
+import { title, type Panel, type Status, type Subscription } from '../api.ts'
+import { displayNames } from '../labels.ts'
 import { Edit } from './edit.tsx'
-import { fresh, SourceFields, trialLabel } from './source-fields.tsx'
+import { SortableList } from './sortable-list.tsx'
+import { fresh, namedSource, SourceFields, trialLabel } from './source-fields.tsx'
+
+import '../styles/subscriptions.css'
 
 function Selection({
   label,
@@ -17,43 +23,121 @@ function Selection({
   update: (s: string[] | undefined) => void
 }) {
   return (
-    <details className="selection">
-      <summary>
-        {label}
-        <span className="chip">
-          {selected === undefined ? '全部' : selected.length} / {items.length}
-        </span>
-      </summary>
-      <div className="stack inset">
-        <label className="flex">
-          <input
-            type="checkbox"
-            checked={selected === undefined}
-            onChange={(e) => update(e.target.checked ? undefined : [])}
-          />
-          全部，含今后新增
-        </label>
-        <div className="select-grid">
-          {items.map((item) => (
-            <label className="flex" key={item.name}>
-              <input
-                type="checkbox"
-                checked={selected === undefined || selected.includes(item.name)}
-                onChange={(e) => {
-                  const previous = selected ?? items.map((x) => x.name)
-                  update(
-                    e.target.checked
-                      ? [...previous, item.name]
-                      : previous.filter((n) => n !== item.name),
-                  )
-                }}
-              />
-              {title(item)}
-            </label>
-          ))}
-        </div>
-      </div>
-    </details>
+    <Collapse
+      className="selection"
+      size="small"
+      items={[
+        {
+          key: label,
+          label,
+          extra: (
+            <Tag>
+              {selected === undefined
+                ? `全部 · ${items.length}`
+                : `${selected.length} / ${items.length}`}
+            </Tag>
+          ),
+          children: (
+            <div className="stack">
+              <Checkbox
+                checked={selected === undefined}
+                onChange={(e) => update(e.target.checked ? undefined : [])}
+              >
+                全部，含今后新增
+              </Checkbox>
+              <div className="subscription-options">
+                {items.map((item) => (
+                  <Checkbox
+                    key={item.name}
+                    checked={selected === undefined || selected.includes(item.name)}
+                    onChange={(e) => {
+                      const previous = selected ?? items.map((x) => x.name)
+                      update(
+                        e.target.checked
+                          ? [...previous, item.name]
+                          : previous.filter((n) => n !== item.name),
+                      )
+                    }}
+                  >
+                    <span className="break">{title(item)}</span>
+                  </Checkbox>
+                ))}
+              </div>
+            </div>
+          ),
+        },
+      ]}
+    />
+  )
+}
+
+function SourcePicker({
+  items,
+  selected,
+  update,
+}: {
+  items: Status[]
+  selected: string[]
+  update: (sources: string[]) => void
+}) {
+  const sources = new Map<string, Status>()
+  const names = displayNames(items)
+  for (const item of items) sources.set(item.name, item)
+  const picked = new Set(selected)
+  const ordered = [
+    ...selected,
+    ...items.filter((item) => !picked.has(item.name)).map((item) => item.name),
+  ]
+  function move(from: number, to: number) {
+    if (to < selected.length) update(arrayMove(selected, from, to))
+  }
+  return (
+    <div className="subscription-sources">
+      <SortableList
+        label="节点来源顺序"
+        move={move}
+        rows={ordered.map((name, index) => {
+          const item = sources.get(name)
+          const chosen = index < selected.length
+          const label = names.get(name) ?? name
+          return {
+            id: name,
+            label,
+            fixed: !chosen,
+            content: (
+              <div className="flex grow">
+                <Checkbox
+                  className="grow"
+                  checked={chosen}
+                  onChange={() =>
+                    update(chosen ? selected.filter((n) => n !== name) : [...selected, name])
+                  }
+                >
+                  <span className="break">{label}</span>
+                  <small className="block break">{item?.count ?? 0} 个节点</small>
+                </Checkbox>
+                {chosen && index > 0 && (
+                  <Button
+                    type="text"
+                    aria-label="上移"
+                    icon={<ArrowUpOutlined />}
+                    onClick={() => move(index, index - 1)}
+                  />
+                )}
+                {chosen && index < selected.length - 1 && (
+                  <Button
+                    type="text"
+                    aria-label="下移"
+                    icon={<ArrowDownOutlined />}
+                    onClick={() => move(index, index + 1)}
+                  />
+                )}
+              </div>
+            ),
+          }
+        })}
+      />
+    </div>
   )
 }
 
@@ -70,13 +154,10 @@ export function Editor({
   const editing = !!sub.name
   const [draft, set] = useState(sub)
   const [create, toggle] = useState(!data.sources.length)
-  const [source, setSource] = useState(fresh(panel))
+  const [source, setSource] = useState(() => fresh(panel))
   const [device, rename] = useState('我的设备')
   const [makeLink, link] = useState(!editing)
-  const ordered = [
-    ...draft.sources,
-    ...data.sources.map((s) => s.name).filter((n) => !draft.sources.includes(n)),
-  ]
+  const policyId = useId()
   function select(key: 'sections' | 'groups', values: string[] | undefined) {
     const next = { ...draft }
     if (values) next[key] = values
@@ -95,7 +176,7 @@ export function Editor({
         if (!draft.sources.length && !create) throw new Error('请选择节点来源')
         return {
           subscription: draft,
-          ...(create ? { source } : {}),
+          ...(create ? { source: namedSource(source, panel) } : {}),
           ...(makeLink ? { device } : {}),
         }
       }}
@@ -103,7 +184,7 @@ export function Editor({
       <div className="columns">
         <label className="field">
           配置名称
-          <input
+          <Input
             data-focus
             required
             placeholder="例如 我的手机"
@@ -111,73 +192,37 @@ export function Editor({
             onChange={(e) => set({ ...draft, title: e.target.value })}
           />
         </label>
-        <label className="field">
-          代理组策略
-          <select value={draft.policy} onChange={(e) => set({ ...draft, policy: e.target.value })}>
-            {data.policies.map((p) => (
-              <option key={p.name} value={p.name}>
-                {title(p)}
-              </option>
-            ))}
-          </select>
-        </label>
+        <div className="field">
+          <label htmlFor={policyId}>代理组策略</label>
+          <Select
+            id={policyId}
+            value={draft.policy}
+            onChange={(policy) => set({ ...draft, policy })}
+            options={data.policies.map((p) => ({ value: p.name, label: title(p) }))}
+          />
+        </div>
       </div>
-      <div className="choices source-picker">
-        <b>节点来源 · {draft.sources.length + (create ? 1 : 0)}</b>
-        {ordered.map((name, index) => {
-          const item = data.sources.find((s) => s.name === name)
-          const chosen = draft.sources.includes(name)
-          return (
-            <div className="flex" key={name}>
-              <label className="choice grow">
-                <input
-                  type="checkbox"
-                  checked={chosen}
-                  onChange={() =>
-                    set({
-                      ...draft,
-                      sources: chosen
-                        ? draft.sources.filter((n) => n !== name)
-                        : [...draft.sources, name],
-                    })
-                  }
-                />
-                <span>
-                  {item ? title(item) : name}
-                  <small className="block">
-                    {item?.count ?? 0} 个节点
-                    {item &&
-                      data.sources.some(
-                        (other) => other !== item && title(other) === title(item),
-                      ) &&
-                      ` · ${item.name}`}
-                  </small>
-                </span>
-              </label>
-              {chosen && index > 0 && (
-                <button
-                  type="button"
-                  className="icon"
-                  aria-label="上移"
-                  onClick={() => {
-                    const list = draft.sources.filter((n) => n !== name)
-                    list.splice(index - 1, 0, name)
-                    set({ ...draft, sources: list })
-                  }}
-                >
-                  <ArrowUp size={16} />
-                </button>
-              )}
-            </div>
-          )
-        })}
-        {!!ordered.length && (
-          <label className="flex">
-            <input type="checkbox" checked={create} onChange={(e) => toggle(e.target.checked)} />
-            同时添加新来源
-          </label>
-        )}
-      </div>
+      {!!data.sources.length && (
+        <Card
+          size="small"
+          title={
+            <>
+              节点来源 <Tag>{draft.sources.length + (create ? 1 : 0)}</Tag>
+            </>
+          }
+          extra={
+            <Checkbox checked={create} onChange={(e) => toggle(e.target.checked)}>
+              同时添加新来源
+            </Checkbox>
+          }
+        >
+          <SourcePicker
+            items={data.sources}
+            selected={draft.sources}
+            update={(sources) => set({ ...draft, sources })}
+          />
+        </Card>
+      )}
       {create && <SourceFields panel={panel} source={source} set={setSource} />}
       <Selection
         label="分流分组"
@@ -193,15 +238,14 @@ export function Editor({
       />
       {draft.groups !== undefined && <small>规则、嵌套组和前置代理依赖的组会自动加入。</small>}
       {!editing && (
-        <label className="flex">
-          <input type="checkbox" checked={makeLink} onChange={(e) => link(e.target.checked)} />
+        <Checkbox checked={makeLink} onChange={(e) => link(e.target.checked)}>
           生成订阅链接
-        </label>
+        </Checkbox>
       )}
       {makeLink && (
         <label className="field">
           链接备注
-          <input required value={device} onChange={(e) => rename(e.target.value)} />
+          <Input required value={device} onChange={(e) => rename(e.target.value)} />
         </label>
       )}
     </Edit>

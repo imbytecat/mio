@@ -1,4 +1,13 @@
 import {
+  ArrowDownOutlined,
+  ArrowUpOutlined,
+  DeleteOutlined,
+  EditOutlined,
+  HolderOutlined,
+  PlusOutlined,
+  SearchOutlined,
+} from '@ant-design/icons'
+import {
   DndContext,
   DragOverlay,
   PointerSensor,
@@ -9,7 +18,7 @@ import {
   useSensors,
   type DragEndEvent,
 } from '@dnd-kit/core'
-import { ArrowDown, ArrowUp, GripVertical, Pencil, Plus, Search, Trash2 } from 'lucide-react'
+import { Button, Empty, Input, Select, Tag } from 'antd'
 import { useState, type ReactNode } from 'react'
 
 import {
@@ -22,7 +31,7 @@ import {
   type State,
 } from '../api.ts'
 import { ShareButton } from '../components/devices.tsx'
-import { Refresh } from '../components/source-row.tsx'
+import { Refresh } from '../components/source-table.tsx'
 import { Dialog, Submit, useAction } from '../components/ui.tsx'
 import { RemoteSettings, SetName } from './sets.tsx'
 
@@ -38,18 +47,17 @@ function Handle({ item, disabled }: { item: Item; disabled: boolean }) {
     disabled,
   })
   return (
-    <button
-      ref={setNodeRef}
-      type="button"
+    <Button
+      ref={(node) => setNodeRef(node)}
+      type="text"
+      icon={<HolderOutlined />}
       className="grip"
       {...attributes}
       {...listeners}
       disabled={disabled}
       aria-label={`拖动${item.kind === 'group' ? '分组' : '规则'} ${item.label}`}
       data-moving={isDragging || undefined}
-    >
-      <GripVertical size={16} />
-    </button>
+    />
   )
 }
 function DropPoint({
@@ -112,7 +120,13 @@ function GroupDialog({
         ) : (
           <label className="field">
             分组名称
-            <input data-focus required value={name} onChange={(e) => rename(e.target.value)} />
+            <Input
+              data-focus
+              required
+              disabled={busy}
+              value={name}
+              onChange={(e) => rename(e.target.value)}
+            />
           </label>
         )}
         {failure}
@@ -239,47 +253,51 @@ export function OrderBoard({
     >
       <div className="order-workspace">
         <div className="order-tools">
-          <label className="find">
-            <Search size={16} />
-            <input
-              aria-label="查找分流规则"
-              type="search"
-              value={query}
-              onChange={(e) => search(e.target.value)}
-              placeholder="搜索规则或出口"
-            />
-          </label>
-          <select
+          <Input
+            allowClear
+            prefix={<SearchOutlined />}
+            aria-label="查找分流规则"
+            type="search"
+            value={query}
+            onChange={(e) => search(e.target.value)}
+            placeholder="搜索规则或出口"
+          />
+          <Select
             className="rule-filter"
             aria-label="筛选规则"
             value={filter}
-            onChange={(e) => choose(e.target.value)}
-          >
-            <option value="">全部规则</option>
-            <option value="preset">预置</option>
-            <option value="custom">自建</option>
-            <option value="personal">个人</option>
-            <option value="remote">远程</option>
-            <option value="local">本地</option>
-            <option value="unused">未引用</option>
-          </select>
+            onChange={choose}
+            options={[
+              { value: '', label: '全部规则' },
+              { value: 'preset', label: '预置' },
+              { value: 'custom', label: '自建' },
+              { value: 'personal', label: '个人' },
+              { value: 'remote', label: '远程' },
+              { value: 'local', label: '本地' },
+              { value: 'unused', label: '未引用' },
+            ]}
+          />
           <GroupTarget id="new-group">
-            <button
+            <Button
               className="new-group"
+              type="dashed"
+              icon={<PlusOutlined />}
               disabled={action.busy}
               onClick={() => show({ action: 'insert' })}
             >
-              <Plus size={15} />
-              {dragging?.kind === 'rule' ? '拖到这里新建分组' : '新建分组'}
-            </button>
+              {dragging?.kind === 'rule' ? '拖入新组' : '新建分组'}
+            </Button>
           </GroupTarget>
         </div>
-        <div className="actions board-options">
-          <RemoteSettings panel={panel} />
+        <div className="bar board-options">
+          <small>{q || filter ? '清除筛选后可拖动' : '按顺序匹配'}</small>
+          <div className="actions">
+            <RemoteSettings panel={panel} />
+          </div>
         </div>
         {!groupDialog && action.failure}
         <div className="order-split">
-          <div className="table group-rail">
+          <nav className="table group-rail" aria-label="分组导航">
             <div className="group-heading">
               分组 <small>{groups.length}</small>
             </div>
@@ -289,7 +307,8 @@ export function OrderBoard({
                   disabled={disabled}
                   item={{ kind: 'group', label: title(g), section: g.name, index: n }}
                 />
-                <button
+                <Button
+                  type="text"
                   className="jump"
                   onClick={() => {
                     search('')
@@ -297,16 +316,17 @@ export function OrderBoard({
                     requestAnimationFrame(() =>
                       document
                         .getElementById(`layer-${g.name}`)
+                        ?.querySelector('.layer-title')
                         ?.scrollIntoView({ block: 'start' }),
                     )
                   }}
                 >
-                  {title(g)}
+                  <span>{title(g)}</span>
                   <small>{g.routes?.length ?? 0}</small>
-                </button>
+                </Button>
               </GroupTarget>
             ))}
-          </div>
+          </nav>
           <div className="table order-table" aria-busy={action.busy}>
             {groups.map((sec, n) => {
               const list = sec.routes ?? []
@@ -337,33 +357,34 @@ export function OrderBoard({
                     ) : (
                       <div className="route-condition">
                         <code>{r.rule}</code>
-                        <small className="origin custom">单条</small>
+                        <Tag color="processing">单条</Tag>
                       </div>
                     )}
-                    <button
+                    <Button
+                      type="text"
                       className="route-target"
                       title="修改出口或引用"
+                      icon={<EditOutlined />}
+                      iconPlacement="end"
                       onClick={() => open(draft)}
                     >
-                      {r.target} <Pencil size={12} />
-                    </button>
+                      {r.target}
+                    </Button>
                     <div className="actions dense">
-                      <button
-                        className="icon"
+                      <Button
+                        type="text"
+                        icon={<ArrowUpOutlined />}
                         aria-label={'上移 ' + label}
                         disabled={disabled || (i === 0 && n === 0)}
                         onClick={() => shift(from, n, -1)}
-                      >
-                        <ArrowUp size={15} />
-                      </button>
-                      <button
-                        className="icon"
+                      />
+                      <Button
+                        type="text"
+                        icon={<ArrowDownOutlined />}
                         aria-label={'下移 ' + label}
                         disabled={disabled || (i === list.length - 1 && n === groups.length - 1)}
                         onClick={() => shift(from, n, 1)}
-                      >
-                        <ArrowDown size={15} />
-                      </button>
+                      />
                       {set?.format && !data.refresh.localRulesOnly && (
                         <Refresh panel={panel} name={set.name} kind="rules" />
                       )}
@@ -376,14 +397,17 @@ export function OrderBoard({
                           compact
                         />
                       )}
-                      <button
-                        className="text"
+                      <Button
+                        type="link"
+                        size="small"
                         onClick={() => (set ? editSet(set.name) : open(draft))}
                       >
                         编辑
-                      </button>
-                      <button
-                        className="text bad"
+                      </Button>
+                      <Button
+                        type="text"
+                        size="small"
+                        danger
                         onClick={() =>
                           set
                             ? removeSet({ name: set.name, route: draft })
@@ -391,7 +415,7 @@ export function OrderBoard({
                         }
                       >
                         删除
-                      </button>
+                      </Button>
                     </div>
                   </div>,
                 ]
@@ -410,34 +434,37 @@ export function OrderBoard({
                       />
                       <b>{title(sec)}</b>
                       <small>{list.length}</small>
-                      <button
-                        className="icon"
+                      <Button
+                        type="text"
+                        size="small"
+                        icon={<EditOutlined />}
                         title="重命名分组"
                         aria-label={'重命名分组 ' + title(sec)}
                         onClick={() =>
                           show({ action: 'rename', name: sec.name, title: title(sec) })
                         }
-                      >
-                        <Pencil size={13} />
-                      </button>
+                      />
                       {!list.length && (
-                        <button
-                          className="icon bad"
+                        <Button
+                          type="text"
+                          size="small"
+                          danger
+                          icon={<DeleteOutlined />}
                           aria-label={'删除空分组 ' + title(sec)}
                           onClick={() =>
                             show({ action: 'delete', name: sec.name, title: title(sec) })
                           }
-                        >
-                          <Trash2 size={14} />
-                        </button>
+                        />
                       )}
-                      <button
-                        className="text push"
+                      <Button
+                        type="link"
+                        size="small"
+                        icon={<PlusOutlined />}
+                        className="push"
                         onClick={() => open({ action: 'insert', section: sec.name, index: 0 })}
                       >
-                        <Plus size={14} />
                         添加规则
-                      </button>
+                      </Button>
                     </div>
                     {!list.length && <div className="blank">拖入规则</div>}
                   </GroupTarget>
@@ -453,11 +480,11 @@ export function OrderBoard({
                   <small>{unused.length}</small>
                 </div>
                 {unused.map((item) => (
-                  <div key={item.name} className="resource list-item">
+                  <div key={item.name} className="row wrap unused-rule">
                     <SetName panel={panel} item={item} edit={editSet} />
                     <div className="actions dense">
-                      <button
-                        className="btn"
+                      <Button
+                        icon={<PlusOutlined />}
                         onClick={() =>
                           open({
                             action: 'insert',
@@ -469,7 +496,7 @@ export function OrderBoard({
                         }
                       >
                         添加分流
-                      </button>
+                      </Button>
                       {item.format && !data.refresh.localRulesOnly && (
                         <Refresh panel={panel} kind="rules" name={item.name} />
                       )}
@@ -480,19 +507,24 @@ export function OrderBoard({
                         label={title(item)}
                         compact
                       />
-                      <button className="text" onClick={() => editSet(item.name)}>
+                      <Button type="link" size="small" onClick={() => editSet(item.name)}>
                         编辑
-                      </button>
-                      <button className="text bad" onClick={() => removeSet({ name: item.name })}>
+                      </Button>
+                      <Button
+                        type="text"
+                        size="small"
+                        danger
+                        onClick={() => removeSet({ name: item.name })}
+                      >
                         删除
-                      </button>
+                      </Button>
                     </div>
                   </div>
                 ))}
               </div>
             )}
-            {(q || filter) && !matches && filter !== 'personal' && (
-              <div className="blank">没有匹配的规则</div>
+            {(q || filter) && !matches && (q || filter !== 'personal') && (
+              <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="没有匹配的规则" />
             )}
           </div>
         </div>

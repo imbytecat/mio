@@ -1,4 +1,5 @@
-import { KeyRound, Monitor } from 'lucide-react'
+import { KeyOutlined, DesktopOutlined } from '@ant-design/icons'
+import { Button, Form, Input, Tag } from 'antd'
 import { useState } from 'react'
 import useSWR from 'swr'
 
@@ -28,34 +29,33 @@ export function Security() {
     <Section
       title="登录与安全"
       actions={
-        <button className="btn" onClick={() => change(true)}>
-          <KeyRound size={15} />
+        <Button icon={<KeyOutlined />} onClick={() => change(true)}>
           修改密码
-        </button>
+        </Button>
       }
     >
       <div className="stack">
         {error && (
           <Notice>
             {error.message}
-            <button onClick={() => void mutate()}>重试</button>
+            <Button type="link" onClick={() => void mutate()}>
+              重试
+            </Button>
           </Notice>
         )}
         <div className="table">
           {sessions.map((session) => (
             <div key={session.id} className="row">
               <Identity
-                icon={Monitor}
+                icon={DesktopOutlined}
                 tone={session.current ? 'mint' : ''}
                 title={session.device}
                 detail={`${timestamp(session.created)} 登录 · ${timestamp(session.expires)} 到期`}
               />
               {session.current ? (
-                <span className="chip">当前设备</span>
+                <Tag color="success">当前设备</Tag>
               ) : (
-                <button className="btn" onClick={() => choose(session)}>
-                  退出设备
-                </button>
+                <Button onClick={() => choose(session)}>退出设备</Button>
               )}
             </div>
           ))}
@@ -80,11 +80,11 @@ export function Security() {
               })
             }}
           >
-            <input type="hidden" name="username" autoComplete="username" value="admin" />
-            <fieldset className="stack" disabled={action.busy}>
+            <Input type="hidden" name="username" autoComplete="username" value="admin" />
+            <Form component={false} layout="vertical" disabled={action.busy}>
               <PasswordField current focus name="currentPassword" label="当前密码" />
               <NewPasswordFields />
-            </fieldset>
+            </Form>
             <p>保存后所有设备都需重新登录。订阅、分享链接和机器人密钥保持不变。</p>
             {action.failure}
             <Submit label="保存并退出" busy={action.busy} back={close} />

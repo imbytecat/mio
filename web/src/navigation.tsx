@@ -1,43 +1,50 @@
-import { FileSliders, History, Layers, Route, Search, Server, Settings } from 'lucide-react'
+import {
+  ApiOutlined,
+  ClusterOutlined,
+  FileSyncOutlined,
+  HistoryOutlined,
+  PartitionOutlined,
+  SearchOutlined,
+  SettingOutlined,
+} from '@ant-design/icons'
+import { Badge, Button, Flex, Grid, Layout, Menu, Tooltip, Typography } from 'antd'
 import { useEffect } from 'react'
 import { navigate as navigateHash, useHashLocation } from 'wouter/use-hash-location'
 
+import type { State } from './api.ts'
 import { Brand } from './components/ui.tsx'
 
 const routes = [
-  { id: 'sources', label: '代理', icon: Server },
-  { id: 'groups', label: '代理组', icon: Layers },
-  { id: 'routing', label: '分流规则', icon: Route },
-  { id: 'subscriptions', label: '配置订阅', icon: FileSliders },
-  { id: 'history', label: '历史', icon: History },
-  { id: 'settings', label: '设置', icon: Settings },
+  { id: 'sources', label: '代理', icon: ApiOutlined },
+  { id: 'groups', label: '代理组', icon: ClusterOutlined },
+  { id: 'routing', label: '分流规则', icon: PartitionOutlined },
+  { id: 'subscriptions', label: '配置订阅', icon: FileSyncOutlined },
+  { id: 'history', label: '历史', icon: HistoryOutlined },
+  { id: 'settings', label: '设置', icon: SettingOutlined },
 ] as const
 type Page = (typeof routes)[number]['id']
-
 export function navigate(page: Page) {
   navigateHash('/' + page)
 }
 export function usePage() {
   const [path] = useHashLocation()
-  const current = routes.find((item) => path === '/' + item.id)
+  const current = routes.find((item) => path === '/' + item.id) ?? routes[0]
   useEffect(() => {
-    document.title = 'Mio · ' + (current?.label ?? '代理')
+    document.title = 'Mio · ' + current.label
     window.scrollTo(0, 0)
   }, [current])
-  return current?.id ?? 'sources'
+  return current.id
 }
-
-export function Rail({
+export function Navigation({
   page,
-  warn,
-  version,
+  data,
   search,
 }: {
   page: Page
-  warn: boolean
-  version: number
+  data: State
   search: () => void
 }) {
+  const { lg: desktop } = Grid.useBreakpoint()
   useEffect(() => {
     function shortcut(event: KeyboardEvent) {
       if (
@@ -52,34 +59,74 @@ export function Rail({
     window.addEventListener('keydown', shortcut)
     return () => window.removeEventListener('keydown', shortcut)
   }, [search])
-  const items = routes.map(({ id, label, icon: Icon }) => (
-    <button
-      key={id}
-      className="navitem"
-      aria-current={id === page ? 'page' : undefined}
-      aria-label={label}
-      onClick={() => navigate(id)}
-    >
-      <Icon size={17} />
-      <span>{label}</span>
-      {id === 'sources' && warn && <i aria-label="有异常" className="dot warn" />}
-    </button>
-  ))
+  const items = routes.map(({ id, label, icon: Icon }) => {
+    const failed =
+      id === 'sources'
+        ? data.sources.some((x) => x.failure)
+        : id === 'routing' && data.rules.some((x) => x.failure)
+    return {
+      key: id,
+      label,
+      icon: failed ? (
+        <Badge dot color="orange">
+          <Icon />
+        </Badge>
+      ) : (
+        <Icon />
+      ),
+    }
+  })
   return (
-    <aside>
-      <Brand />
-      <div id="tools">
-        <button className="navitem search" aria-label="查询分流" onClick={search}>
-          <Search size={16} />
-          <span>查询分流</span>
-          <kbd>{navigator.platform.includes('Mac') ? '⌘' : 'Ctrl'} K</kbd>
-        </button>
-      </div>
-      <nav aria-label="主导航">{items}</nav>
-      <div className="rail-meta">
-        <i className="dot" />
-        配置版本 {version}
-      </div>
-    </aside>
+    <>
+      <Layout.Header className="app-header">
+        <Flex align="center" className="app-bar" gap={24}>
+          <Brand />
+          {desktop && (
+            <nav aria-label="主导航" className="main-menu">
+              <Menu
+                mode="horizontal"
+                items={items}
+                selectedKeys={[page]}
+                onClick={({ key }) => {
+                  const item = routes.find((r) => r.id === key)
+                  if (item) navigate(item.id)
+                }}
+              />
+            </nav>
+          )}
+          <Flex align="center" gap={12} className="push">
+            <Tooltip title="打开版本历史">
+              <Button type="text" className="version-button" onClick={() => navigate('history')}>
+                版本 {data.version}
+              </Button>
+            </Tooltip>
+            <Button onClick={search} icon={<SearchOutlined />}>
+              查询分流
+              {desktop && (
+                <Typography.Text keyboard>
+                  {navigator.platform.includes('Mac') ? '⌘' : 'Ctrl'} K
+                </Typography.Text>
+              )}
+            </Button>
+          </Flex>
+        </Flex>
+      </Layout.Header>
+      {!desktop && (
+        <nav aria-label="主导航" className="mobile-nav">
+          {items.map((item) => (
+            <Button
+              key={item.key}
+              aria-label={item.label}
+              type="text"
+              aria-current={page === item.key ? 'page' : undefined}
+              onClick={() => navigate(item.key)}
+            >
+              {item.icon}
+              <span>{item.label}</span>
+            </Button>
+          ))}
+        </nav>
+      )}
+    </>
   )
 }

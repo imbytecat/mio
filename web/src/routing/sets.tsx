@@ -1,8 +1,9 @@
+import { Button, Tag } from 'antd'
 import { useState } from 'react'
 
 import { title, type Panel, type RuleSet } from '../api.ts'
 import { Edit } from '../components/edit.tsx'
-import { Refresh, UpstreamLink } from '../components/source-row.tsx'
+import { Refresh, UpstreamLink } from '../components/source-table.tsx'
 
 export function RemoteSettings({ panel }: { panel: Panel }) {
   const [switching, toggle] = useState(false)
@@ -10,9 +11,7 @@ export function RemoteSettings({ panel }: { panel: Panel }) {
   const local = refresh.localRulesOnly
   return (
     <>
-      <button className="btn" onClick={() => toggle(true)}>
-        {local ? '启用远程规则' : '停用远程规则'}
-      </button>
+      <Button onClick={() => toggle(true)}>{local ? '启用远程规则' : '停用远程规则'}</Button>
       {!local && <Refresh panel={panel} kind="rules" />}
       {switching && (
         <Edit
@@ -52,12 +51,21 @@ export function SetName({
           : '待刷新'
   return (
     <div className="route-condition">
-      <button className="text" title="编辑规则集" onClick={() => edit(item.name)}>
-        {title(item)}
-      </button>
-      {item.format && <UpstreamLink label={title(item)} name={item.name} kind="rules" />}
+      <div className="flex route-name-line">
+        <Button
+          className="route-name"
+          type="link"
+          title="编辑规则集"
+          onClick={() => edit(item.name)}
+        >
+          {title(item)}
+        </Button>
+        {item.format && <UpstreamLink label={title(item)} name={item.name} kind="rules" />}
+      </div>
       <div className="row-meta">
-        <span className={'origin ' + item.origin}>{origin}</span>
+        <Tag color={{ custom: 'processing', modified: 'success', preset: 'default' }[item.origin]}>
+          {origin}
+        </Tag>
         <small>
           {item.format ? '远程' : '本地'} · {state}
         </small>

@@ -1,19 +1,22 @@
+import { Checkbox, Collapse, Input, Radio, Segmented, Select } from 'antd'
 import { useState } from 'react'
 
 import { type Panel, type RuleDetails, type RouteEdit, title } from '../api.ts'
 import { Edit } from '../components/edit.tsx'
 import { Notice } from '../components/ui.tsx'
-import { defaultSection, sections, targets } from './routes.tsx'
+import { Conditions } from './condition.tsx'
+import { defaultSection, targets } from './routes.tsx'
+import { RulePlacement } from './rule-placement.tsx'
 
 export const formats: Record<string, string> = {
-  'clash-classical': 'Classical · YAML',
-  surge: 'Classical · Text',
-  'clash-domain': 'Domain · YAML',
-  domain: 'Domain · Text',
-  'mrs-domain': 'Domain · MRS',
-  'clash-ipcidr': 'IP-CIDR · YAML',
-  ipcidr: 'IP-CIDR · Text',
-  'mrs-ipcidr': 'IP-CIDR · MRS',
+  'clash-classical': '混合规则 · YAML',
+  surge: '混合规则 · 纯文本',
+  'clash-domain': '域名列表 · YAML',
+  domain: '域名列表 · 纯文本',
+  'mrs-domain': '域名列表 · MRS',
+  'clash-ipcidr': 'IP 网段 · YAML',
+  ipcidr: 'IP 网段 · 纯文本',
+  'mrs-ipcidr': 'IP 网段 · MRS',
 }
 
 export function RuleSetEditor({
@@ -38,7 +41,7 @@ export function RuleSetEditor({
   const [format, select] = useState(current?.format || 'clash-classical')
   const [link, attach] = useState(true)
   const [entire, all] = useState(!reference)
-  const [section, layer] = useState(defaultSection(data))
+  const [position, place] = useState({ section: defaultSection(data), index: 0 })
   const [target, choose] = useState('DIRECT')
   const refs = data.sections.flatMap((s) =>
     (s.routes ?? [])
@@ -60,16 +63,17 @@ export function RuleSetEditor({
         }
       >
         {reference && (
-          <div className="stack">
-            <label className="flex">
-              <input type="radio" name="remove" checked={!entire} onChange={() => all(false)} />
-              只移除这条分流
-            </label>
-            <label className="flex">
-              <input type="radio" name="remove" checked={entire} onChange={() => all(true)} />
-              删除整个规则集
-            </label>
-          </div>
+          <Radio.Group
+            name="remove"
+            aria-label="删除范围"
+            value={entire}
+            onChange={(e) => all(e.target.value)}
+          >
+            <div className="stack">
+              <Radio value={false}>只移除这条分流</Radio>
+              <Radio value={true}>删除整个规则集</Radio>
+            </div>
+          </Radio.Group>
         )}
         {entire && (
           <Notice>
@@ -96,110 +100,118 @@ export function RuleSetEditor({
             title: label.trim(),
             note: note.trim(),
             ...(remote ? { format, url: url.trim(), fetch } : { rules }),
-            ...(!current && link ? { section, target } : {}),
+            ...(!current && link ? { ...position, target } : {}),
           },
         }
       }}
     >
-      <div className="columns">
-        <label className="field">
-          规则集名称
-          <input required data-focus value={label} onChange={(e) => rename(e.target.value)} />
-        </label>
-        <label className="field">
-          备注
-          <input value={note} placeholder="可选" onChange={(e) => describe(e.target.value)} />
-        </label>
-      </div>
-      <div className="segmented">
-        <button type="button" aria-pressed={!remote} onClick={() => toggle(false)}>
-          本地规则
-        </button>
-        <button type="button" aria-pressed={remote} onClick={() => toggle(true)}>
-          远程规则
-        </button>
-      </div>
-      {remote ? (
-        <>
-          <label className="field">
-            规则集地址
-            <input
-              type="url"
-              required
-              value={url}
-              placeholder="https://…"
-              onChange={(e) => address(e.target.value)}
-              autoComplete="off"
-            />
-          </label>
-          <label className="field">
-            匹配方式与格式
-            <select value={format} onChange={(e) => select(e.target.value)}>
-              {Object.entries(formats).map(([id, text]) => (
-                <option key={id} value={id}>
-                  {text}
-                </option>
-              ))}
-            </select>
-          </label>
-          {data.refresh.localRulesOnly && <Notice>远程规则已停用。保存后可在规则集页启用。</Notice>}
-          {current?.snapshot && (
-            <details>
-              <summary>当前快照 · {current.count} 条</summary>
-              <textarea
-                readOnly
-                value={current.snapshot}
-                aria-label="当前规则快照"
-                className="input-code"
-                rows={9}
-              />
-            </details>
-          )}
-        </>
-      ) : (
-        <>
-          <label className="field">
-            匹配条件
-            <textarea
-              required
-              className="input-code"
-              spellCheck={false}
-              rows={10}
-              placeholder={'DOMAIN-SUFFIX,example.com\nIP-CIDR,192.0.2.0/24'}
-              value={rules}
-              onChange={(e) => write(e.target.value)}
-            />
-            <small>每行一条，不含出口。</small>
-          </label>
-          {current?.format && <Notice>保存后改为本地规则，不再更新上游。</Notice>}
-        </>
-      )}
-      {current ? (
-        <small>{refs.length ? '影响 ' + refs.join('、') : '未被引用'}</small>
-      ) : (
-        <>
-          <label className="flex">
-            <input type="checkbox" checked={link} onChange={(e) => attach(e.target.checked)} />
-            同时添加分流
-          </label>
-          {link && (
-            <div className="columns">
+      <div className={!current && link ? 'rule-composer' : undefined}>
+        <div className="stack">
+          <div className="columns">
+            <label className="field">
+              规则集名称
+              <Input required data-focus value={label} onChange={(e) => rename(e.target.value)} />
+            </label>
+            <label className="field">
+              备注
+              <Input value={note} placeholder="可选" onChange={(e) => describe(e.target.value)} />
+            </label>
+          </div>
+          <Segmented
+            block
+            aria-label="规则集来源"
+            value={remote ? 'remote' : 'local'}
+            onChange={(next) => toggle(next === 'remote')}
+            options={[
+              { value: 'local', label: '本地规则' },
+              { value: 'remote', label: '远程规则' },
+            ]}
+          />
+          {remote ? (
+            <>
               <label className="field">
-                分组首位
-                <select value={section} onChange={(e) => layer(e.target.value)}>
-                  {sections(data)}
-                </select>
+                规则集地址
+                <Input
+                  type="url"
+                  spellCheck={false}
+                  required
+                  value={url}
+                  placeholder="https://…"
+                  onChange={(e) => address(e.target.value)}
+                  autoComplete="off"
+                />
               </label>
-              <label className="field">
-                目标出口
-                <select value={target} onChange={(e) => choose(e.target.value)}>
-                  {targets(data)}
-                </select>
-              </label>
-            </div>
+              <div className="field">
+                匹配方式与格式
+                <Select
+                  aria-label="匹配方式与格式"
+                  value={format}
+                  onChange={select}
+                  options={Object.entries(formats).map(([value, label]) => ({ value, label }))}
+                />
+              </div>
+              {data.refresh.localRulesOnly && (
+                <Notice>远程规则已停用。保存后可在分流规则页启用。</Notice>
+              )}
+              {current?.snapshot && (
+                <Collapse
+                  size="small"
+                  items={[
+                    {
+                      key: 'snapshot',
+                      label: `当前快照 · ${current.count} 条`,
+                      children: (
+                        <Input.TextArea
+                          readOnly
+                          value={current.snapshot}
+                          aria-label="当前规则快照"
+                          className="input-code"
+                          rows={9}
+                        />
+                      ),
+                    },
+                  ]}
+                />
+              )}
+            </>
+          ) : (
+            <>
+              <Conditions value={rules} onChange={write} />
+              {current?.format && <Notice>保存后改为本地规则，不再更新上游。</Notice>}
+            </>
           )}
-        </>
-      )}
+          {current ? (
+            <small>{refs.length ? '影响 ' + refs.join('、') : '未被引用'}</small>
+          ) : (
+            <>
+              <Checkbox checked={link} onChange={(e) => attach(e.target.checked)}>
+                同时添加分流
+              </Checkbox>
+              {link && (
+                <div className="field">
+                  目标出口
+                  <Select
+                    aria-label="目标出口"
+                    showSearch
+                    value={target}
+                    options={targets(data)}
+                    onChange={choose}
+                  />
+                </div>
+              )}
+            </>
+          )}
+        </div>
+        {!current && link && (
+          <RulePlacement
+            data={data}
+            position={position}
+            move={place}
+            label={label.trim() || '新规则集'}
+            target={target}
+          />
+        )}
+      </div>
     </Edit>
   )
 }

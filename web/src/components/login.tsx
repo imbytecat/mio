@@ -1,10 +1,21 @@
-import { CheckCircle, LockKeyhole } from 'lucide-react'
+import {
+  Alert,
+  Button,
+  Card,
+  Collapse,
+  ConfigProvider,
+  Flex,
+  Form,
+  Input,
+  Spin,
+  Typography,
+} from 'antd'
 import { useEffect, useState, type ReactNode } from 'react'
 import useSWR, { SWRConfig } from 'swr'
 
 import { api } from '../api.ts'
 import { NewPasswordFields, PasswordField, PasswordHelp, newPassword } from './password.tsx'
-import { Brand, Notice, Submit, useAction } from './ui.tsx'
+import { Brand, Notice, useAction } from './ui.tsx'
 
 type Session = { setupRequired: boolean; authenticated: boolean }
 
@@ -61,10 +72,12 @@ export function SessionGate({ children }: { children: ReactNode }) {
         {error ? (
           <Notice>
             {error.message}
-            <button onClick={() => void mutate()}>重试</button>
+            <Button type="link" onClick={() => void mutate()}>
+              重试
+            </Button>
           </Notice>
         ) : (
-          <Brand />
+          <Spin size="large" />
         )}
       </div>
     )
@@ -107,11 +120,12 @@ function Login({
     document.title = setup ? 'Mio · 首次设置' : 'Mio · 登录'
   }, [setup])
   return (
-    <div className="center">
-      <div className="login">
-        <div className="login-banner">
+    <div className="center auth-shell">
+      <Card className="login" variant="borderless">
+        <Flex vertical align="center" gap={20} className="auth-heading">
           <Brand />
-        </div>
+          <Typography.Title level={1}>{setup ? '设置管理员密码' : '登录管理面板'}</Typography.Title>
+        </Flex>
         <form
           className="stack"
           method="post"
@@ -136,67 +150,72 @@ function Login({
             })
           }}
         >
-          <div className="login-heading">
-            <h1>{setup ? '欢迎使用 Mio' : '登录管理面板'}</h1>
-          </div>
-          {message && (
-            <p role="status" className="auth-message">
-              {message}
-            </p>
-          )}
-          <input type="hidden" name="username" autoComplete="username" value="admin" />
-          <fieldset disabled={action.busy} className="stack">
-            {setup ? (
-              <>
-                {code ? (
-                  <div className="auth-message flex">
-                    <CheckCircle size={17} />
-                    已读取一次性设置码
-                    <button type="button" className="text push" onClick={clearCode}>
-                      更换
-                    </button>
-                  </div>
-                ) : (
-                  <>
-                    <label className="field">
-                      一次性设置码
-                      <input
-                        name="code"
-                        type="password"
-                        required
-                        autoComplete="one-time-code"
-                        placeholder="粘贴设置码或完整启动链接"
+          {message && <Alert showIcon type="info" title={message} />}
+          <Input type="hidden" name="username" autoComplete="username" value="admin" />
+          <ConfigProvider componentDisabled={action.busy} componentSize="large">
+            <Form layout="vertical" component={false} requiredMark={false}>
+              {setup ? (
+                <>
+                  {code ? (
+                    <Alert
+                      type="success"
+                      showIcon
+                      title="已读取一次性设置码"
+                      action={
+                        <Button type="link" size="small" onClick={clearCode}>
+                          更换
+                        </Button>
+                      }
+                    />
+                  ) : (
+                    <>
+                      <Form.Item label="一次性设置码" htmlFor="setup-code">
+                        <Input.Password
+                          aria-label="一次性设置码"
+                          id="setup-code"
+                          name="code"
+                          autoComplete="one-time-code"
+                          required
+                          placeholder="设置码或完整启动链接"
+                        />
+                      </Form.Item>
+                      <Collapse
+                        size="small"
+                        ghost
+                        items={[
+                          {
+                            key: 'setup',
+                            label: '在哪里找到设置码？',
+                            children: (
+                              <Flex vertical gap={10}>
+                                <Typography.Text>
+                                  打开启动时显示的链接，或粘贴 #setup= 后的设置码。链接有效期 15
+                                  分钟，过期请重启服务。
+                                </Typography.Text>
+                                <Typography.Text code copyable>
+                                  docker compose logs mio
+                                </Typography.Text>
+                              </Flex>
+                            ),
+                          },
+                        ]}
                       />
-                    </label>
-                    <details className="login-help">
-                      <summary>在哪里找到设置码？</summary>
-                      <p>
-                        打开 Mio 启动时显示的链接，或复制 <code>#setup=</code> 后面的设置码。链接 15
-                        分钟内有效。过期时请重启服务并使用最新链接。
-                      </p>
-                      <small>Docker Compose 查看启动日志</small>
-                      <code>docker compose logs mio</code>
-                    </details>
-                  </>
-                )}
-                <NewPasswordFields />
-              </>
-            ) : (
-              <PasswordField current label="管理员密码" name="password" />
-            )}
-          </fieldset>
-          {action.failure}
-          <Submit busy={action.busy} label={setup ? '设置密码并进入' : '登录'} />
-          {setup ? (
-            <small className="flex">
-              <LockKeyhole size={14} />
-              设置成功后，一次性链接立即失效。
-            </small>
-          ) : (
-            <PasswordHelp />
-          )}
+                    </>
+                  )}
+                  <NewPasswordFields />
+                </>
+              ) : (
+                <PasswordField current label="管理员密码" name="password" />
+              )}
+            </Form>
+            {action.failure}
+            <Button htmlType="submit" block type="primary" loading={action.busy}>
+              {setup ? '设置密码并进入' : '登录'}
+            </Button>
+          </ConfigProvider>
+          {!setup && <PasswordHelp />}
         </form>
-      </div>
+      </Card>
     </div>
   )
 }

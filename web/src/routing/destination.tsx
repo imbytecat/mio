@@ -1,9 +1,11 @@
-import { ArrowRight } from 'lucide-react'
+import { ArrowRightOutlined } from '@ant-design/icons'
+import { Button, Checkbox, Collapse, ConfigProvider, Select, Spin } from 'antd'
 import { useEffect, useState } from 'react'
 
 import { api, type Hit, type Panel, type Preview, type Override } from '../api.ts'
 import { Summary } from '../components/edit.tsx'
 import { Notice, reason, useAction } from '../components/ui.tsx'
+import { targets } from './routes.tsx'
 
 export function Destination({
   panel,
@@ -64,7 +66,7 @@ export function Destination({
     }
   }, [data.version, host, scope, temp, target, track])
   return (
-    <div className="result stack">
+    <div className="route-result stack">
       {hit && (
         <>
           <div>
@@ -87,81 +89,87 @@ export function Destination({
             <Notice>前序规则还依赖端口、进程或 Geo 数据，实际结果可能不同。</Notice>
           )}
           {!!hit.missing.length && (
-            <details>
-              <summary className="warn">
-                尚缺 {hit.missing.length} 份远程规则，当前仅按已有内容推演
-              </summary>
-              <p>{hit.missing.join('、')}</p>
-            </details>
+            <Collapse
+              size="small"
+              items={[
+                {
+                  key: 'missing',
+                  label: (
+                    <span className="warn">
+                      尚缺 {hit.missing.length} 份远程规则，当前仅按已有内容推演
+                    </span>
+                  ),
+                  children: hit.missing.join('、'),
+                },
+              ]}
+            />
           )}
-          <fieldset className="stack line" disabled={action.busy}>
-            <label className="field">
-              修改去向
-              <select
-                value={target ?? '-'}
-                onChange={(e) => {
-                  choose(e.target.value === '-' ? undefined : e.target.value)
-                  report('')
-                }}
-              >
-                <option value="-">选择出口并预览</option>
-                {own && <option value="">移除个人规则</option>}
-                {data.targets.map((t) => (
-                  <option key={t} value={t}>
-                    {t}
-                  </option>
-                ))}
-              </select>
-            </label>
-            {target !== '' && (
-              <>
-                <label className="flex">
-                  <input
-                    type="checkbox"
-                    checked={scope}
-                    onChange={(e) => setScope(e.target.checked)}
-                  />
-                  包括子域名
-                </label>
-                {scope && <small>预览仅列出已登记的域名，其他子域名也可能改变。</small>}
-                <label className="flex">
-                  <input
-                    type="checkbox"
-                    checked={temp}
-                    onChange={(e) => setTemp(e.target.checked)}
-                  />
-                  只改 30 分钟
-                </label>
-                {!temp && (
-                  <label className="flex">
-                    <input
-                      type="checkbox"
-                      checked={track}
-                      onChange={(e) => setTrack(e.target.checked)}
-                    />
-                    把新出口记为长期预期
-                  </label>
-                )}
-                {track && !temp && (
-                  <small>覆盖此域名的原预期。以后即使移除个人规则，仍会检查它的去向。</small>
-                )}
-                {temp && <small>到期后需在设备上重新拉取。已有的同域名个人规则会被替换。</small>}
-              </>
-            )}
-          </fieldset>
+          <ConfigProvider componentDisabled={action.busy}>
+            <div className="stack line">
+              <div className="field">
+                修改去向
+                <Select<string>
+                  aria-label="修改去向"
+                  allowClear
+                  showSearch={{ optionFilterProp: 'label' }}
+                  placeholder="选择出口并预览"
+                  value={target ?? null}
+                  onChange={(next) => {
+                    choose(next)
+                    report('')
+                  }}
+                  options={
+                    own ? [{ value: '', label: '移除个人规则' }, ...targets(data)] : targets(data)
+                  }
+                />
+              </div>
+              {target !== '' && (
+                <>
+                  <Checkbox checked={scope} onChange={(e) => setScope(e.target.checked)}>
+                    包括子域名
+                  </Checkbox>
+                  {scope && <small>预览仅列出已登记的域名，其他子域名也可能改变。</small>}
+                  <Checkbox checked={temp} onChange={(e) => setTemp(e.target.checked)}>
+                    只改 30 分钟
+                  </Checkbox>
+                  {!temp && (
+                    <Checkbox checked={track} onChange={(e) => setTrack(e.target.checked)}>
+                      把新出口记为长期预期
+                    </Checkbox>
+                  )}
+                  {track && !temp && (
+                    <small>覆盖此域名的原预期。以后即使移除个人规则，仍会检查它的去向。</small>
+                  )}
+                  {temp && <small>到期后需在设备上重新拉取。已有的同域名个人规则会被替换。</small>}
+                </>
+              )}
+            </div>
+          </ConfigProvider>
         </>
       )}
-      {!hit && !error && <p>正在查找首条命中…</p>}
+      {!hit && !error && (
+        <p className="flex">
+          <Spin size="small" />
+          正在查找首条命中…
+        </p>
+      )}
       {error && <Notice>{error}</Notice>}
-      {target !== undefined && !preview && !error && <p>正在预览改动…</p>}
+      {target !== undefined && !preview && !error && (
+        <p className="flex">
+          <Spin size="small" />
+          正在预览改动…
+        </p>
+      )}
       {preview && (
         <>
           <div className="line">
             <Summary preview={preview.p} />
           </div>
-          <button
-            className="primary"
-            disabled={action.busy}
+          <Button
+            type="primary"
+            icon={<ArrowRightOutlined />}
+            iconPlacement="end"
+            loading={action.busy}
             onClick={() =>
               void action.run(async () => {
                 const version = await api<number>('apply', { key: preview.p.key })
@@ -170,8 +178,7 @@ export function Destination({
             }
           >
             {action.busy ? '保存中…' : '确认应用'}
-            <ArrowRight size={15} />
-          </button>
+          </Button>
         </>
       )}
       {action.failure}

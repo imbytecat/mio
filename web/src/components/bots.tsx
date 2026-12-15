@@ -1,4 +1,5 @@
-import { Bot, Copy, Plus, Trash2 } from 'lucide-react'
+import { RobotOutlined, CopyOutlined, PlusOutlined, DeleteOutlined } from '@ant-design/icons'
+import { Button, Flex, Input, Select, Typography } from 'antd'
 import { useState } from 'react'
 import useSWR from 'swr'
 
@@ -38,30 +39,29 @@ export function Bots() {
     <Section
       title="连接 AI 助手"
       actions={
-        <button className="btn" onClick={() => add(true)}>
-          <Plus size={15} />
+        <Button type="primary" icon={<PlusOutlined />} onClick={() => add(true)}>
           创建密钥
-        </button>
+        </Button>
       }
     >
       <div className="connection stack">
-        <div>
-          <b>Streamable HTTP · Bearer</b>
-          <code>{location.origin}/mcp</code>
-        </div>
+        <Flex wrap align="center" justify="space-between" gap={8}>
+          <Typography.Text type="secondary">Streamable HTTP · Bearer</Typography.Text>
+          <Typography.Text code copyable>{`${location.origin}/mcp`}</Typography.Text>
+        </Flex>
         {error && <Notice>{reason(error)}</Notice>}
         {keys.length > 0 && (
           <div className="table">
             {keys.map((key) => (
               <div key={key.id} className="row">
-                <Identity icon={Bot} title={key.label} detail={scopes[key.scope]} />
-                <button
-                  className="icon"
+                <Identity icon={RobotOutlined} title={key.label} detail={scopes[key.scope]} />
+                <Button
+                  type="text"
+                  danger
                   aria-label={'删除密钥 ' + key.label}
+                  icon={<DeleteOutlined />}
                   onClick={() => choose(key)}
-                >
-                  <Trash2 size={16} />
-                </button>
+                />
               </div>
             ))}
           </div>
@@ -77,15 +77,16 @@ export function Bots() {
             <div className="stack">
               <p>密钥只显示这一次，关闭后无法再次查看。</p>
               <div className="linkbox">
-                <input
+                <Input
                   aria-label="机器人密钥"
                   readOnly
                   type="password"
                   value={secret}
                   onFocus={(e) => e.target.select()}
                 />
-                <button
-                  className="primary"
+                <Button
+                  icon={<CopyOutlined />}
+                  type="primary"
                   onClick={() =>
                     void action.run(async () => {
                       try {
@@ -97,9 +98,8 @@ export function Bots() {
                     })
                   }
                 >
-                  <Copy size={15} />
                   {copied ? '已复制' : '复制'}
-                </button>
+                </Button>
               </div>
               {action.failure}
             </div>
@@ -117,7 +117,7 @@ export function Bots() {
             >
               <label className="field">
                 助手名称
-                <input
+                <Input
                   required
                   data-focus
                   value={label}
@@ -125,16 +125,15 @@ export function Bots() {
                   onChange={(e) => rename(e.target.value)}
                 />
               </label>
-              <label className="field">
+              <div className="field">
                 权限
-                <select value={scope} onChange={(e) => select(e.target.value)}>
-                  {Object.entries(scopes).map(([id, text]) => (
-                    <option key={id} value={id}>
-                      {text}
-                    </option>
-                  ))}
-                </select>
-              </label>
+                <Select
+                  aria-label="权限"
+                  value={scope}
+                  onChange={select}
+                  options={Object.entries(scopes).map(([value, label]) => ({ value, label }))}
+                />
+              </div>
               {scope === 'admin' && (
                 <Notice>
                   助手可读取完整节点凭据、管理分享并替换整份配置。仅向可信助手授予管理权限。

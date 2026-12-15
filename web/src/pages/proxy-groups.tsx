@@ -1,9 +1,32 @@
-import { ArrowDown, ArrowUp, Gauge, Layers, Plus, Search, X } from 'lucide-react'
+import {
+  ArrowDownOutlined,
+  ArrowUpOutlined,
+  CloseOutlined,
+  DashboardOutlined,
+  GroupOutlined,
+  PlusOutlined,
+  SearchOutlined,
+} from '@ant-design/icons'
+import { arrayMove } from '@dnd-kit/sortable'
+import {
+  Button,
+  Card,
+  Checkbox,
+  Collapse,
+  Empty,
+  Input,
+  Pagination,
+  Segmented,
+  Select,
+  Tag,
+} from 'antd'
 import { useMemo, useState } from 'react'
 
 import { title, type Panel, type ProxyGroup, type State } from '../api.ts'
 import { Edit } from '../components/edit.tsx'
-import { Badge, Header, Identity, Notice, Section } from '../components/ui.tsx'
+import { SortableList } from '../components/sortable-list.tsx'
+import { Header, Identity, Notice, Section } from '../components/ui.tsx'
+import { displayNames, destination } from '../labels.ts'
 
 import '../styles/proxy-groups.css'
 
@@ -27,6 +50,18 @@ function routeReferences(data: State) {
   return refs
 }
 
+function poolName(data: State, pool: State['pools'][number]) {
+  if (pool.country)
+    return (
+      new Intl.DisplayNames('zh-CN', { type: 'region' }).of(pool.country.toUpperCase()) ?? pool.name
+    )
+  const matches = data.roles.filter(
+    (r) => (!pool.roles?.length || pool.roles.includes(r.name)) && !pool.except?.includes(r.name),
+  )
+  const scope = matches.length === data.roles.length ? '全部节点' : matches.map(title).join('、')
+  return pool.keywords?.length ? `${scope} · ${pool.keywords.join('、')}` : scope || pool.name
+}
+
 function sourceInfo(data: State, group: ProxyGroup) {
   if (!group.pool && !group.sources) {
     return { label: '', note: '', description: '', sources: [] }
@@ -42,7 +77,7 @@ function sourceInfo(data: State, group: ProxyGroup) {
   const filters = [pool?.country, ...(pool?.keywords ?? [])].filter(Boolean).join('、')
   const names = sources.map(title).join('、')
   return {
-    label: pool ? `节点池 ${pool.name}` : '指定来源',
+    label: pool ? poolName(data, pool) : '所选来源的节点',
     note: pool?.note,
     description: `${sources.length} 个${filters ? '候选' : ''}来源${names ? ` · ${names}` : ''}${filters ? ` · 节点名匹配 ${filters}` : ''}`,
     sources,
@@ -96,82 +131,154 @@ function describeGroups(data: State) {
   })
 }
 
+const pageSize = 12
+
 export function ProxyGroups({ panel }: { panel: Panel }) {
   const { data } = panel
   const [query, search] = useState('')
+  const [type, filter] = useState<ProxyGroup['type'] | 'all'>('all')
+  const [page, setPage] = useState(1)
   const [edit, open] = useState<ProxyGroup | 'new'>()
   const [remove, del] = useState<ProxyGroup>()
   const groups = useMemo(() => describeGroups(data), [data])
   const term = query.trim().toLowerCase()
-  const items = term ? groups.filter((item) => item.search.includes(term)) : groups
+  const filtered = !!term || type !== 'all'
+  const items = filtered
+    ? groups.filter(
+        (item) => (type === 'all' || item.group.type === type) && item.search.includes(term),
+      )
+    : groups
+  const current = Math.min(page, Math.ceil(items.length / pageSize) || 1)
   return (
     <>
       <Header title="代理组">
-        <button className="primary" onClick={() => open('new')}>
-          <Plus size={16} />
+        <Button type="primary" icon={<PlusOutlined />} onClick={() => open('new')}>
           创建代理组
-        </button>
+        </Button>
       </Header>
-      <label className="find">
-        <Search size={16} />
-        <input
-          type="search"
+      <div className="proxy-filters">
+        <Input
+          allowClear
+          prefix={<SearchOutlined />}
           aria-label="搜索代理组"
           placeholder="搜索代理组、来源、成员或分流规则"
           value={query}
-          onChange={(e) => search(e.target.value)}
+          onChange={(e) => {
+            search(e.target.value)
+            setPage(1)
+          }}
         />
-      </label>
-      <Section title={term ? '搜索结果' : '全部代理组'} count={items.length}>
-        <div className="table">
-          {!items.length && <div className="blank">{term ? '没有匹配的代理组' : '暂无代理组'}</div>}
-          {items.map(({ group, info, routes, policies, order, mode }) => (
-            <div className="resource proxy-group" key={group.name}>
-              <Identity
-                icon={group.type === 'select' ? Layers : Gauge}
-                title={group.name}
-                tone={group.type === 'select' ? '' : 'blue'}
-                detail={
-                  group.type === 'url-test' && group.tolerance != null
-                    ? `${mode} · 容差 ${group.tolerance} ms`
-                    : mode
-                }
-              />
-              <div className="proxy-summary">
-                <div>{order}</div>
-                <small>{info.description || '仅固定成员'}</small>
-                <div className="actions">
-                  {routes.length ? (
-                    <details>
-                      <summary>{routes.length} 条分流引用</summary>
-                      {routes.map((route, index) => (
-                        <small className="block" key={index}>
-                          {route}
-                        </small>
-                      ))}
-                    </details>
+        <Segmented<typeof type>
+          block
+          aria-label="筛选代理组类型"
+          value={type}
+          options={[
+            { label: '全部', value: 'all' },
+            { label: '手动选择', value: 'select' },
+            { label: '自动测速', value: 'url-test' },
+          ]}
+          onChange={(value) => {
+            filter(value)
+            setPage(1)
+          }}
+        />
+      </div>
+      <Section title={filtered ? '筛选结果' : '全部代理组'} count={items.length}>
+        <Card size="small" className="proxy-list">
+          {!items.length && (
+            <Empty
+              image={Empty.PRESENTED_IMAGE_SIMPLE}
+              description={filtered ? '没有匹配的代理组' : '暂无代理组'}
+            />
+          )}
+          {items
+            .slice((current - 1) * pageSize, current * pageSize)
+            .map(({ group, info, routes, policies, order, mode }) => (
+              <article className="proxy-group" key={group.name}>
+                <Identity
+                  icon={group.type === 'select' ? GroupOutlined : DashboardOutlined}
+                  title={group.name}
+                  tone={group.type === 'select' ? '' : 'blue'}
+                  detail={
+                    group.type === 'url-test' && group.tolerance != null
+                      ? `${mode} · 容差 ${group.tolerance} ms`
+                      : mode
+                  }
+                />
+                <div className="proxy-summary">
+                  <div>{order}</div>
+                  {!group.note && !info.description && !policies.length && !routes.length ? (
+                    <small>仅固定成员 · 暂无分流引用</small>
                   ) : (
-                    <small>暂无分流引用</small>
+                    <Collapse
+                      ghost
+                      size="small"
+                      items={[
+                        {
+                          key: 'details',
+                          label: (
+                            <div className="proxy-meta">
+                              <span>
+                                {info.label ? `${info.sources.length} 个来源` : '仅固定成员'}
+                              </span>
+                              <span>
+                                {routes.length ? `${routes.length} 条分流引用` : '暂无分流引用'}
+                              </span>
+                              {policies.length > 0 && <Tag color="gold">策略覆盖</Tag>}
+                            </div>
+                          ),
+                          children: (
+                            <div className="proxy-details">
+                              {group.note && <div>{group.note}</div>}
+                              {info.description && <div>{info.description}</div>}
+                              {policies.map((policy) => (
+                                <div className="warn" key={policy}>
+                                  {policy}
+                                </div>
+                              ))}
+                              {routes.map((route, index) => (
+                                <div key={index}>{route}</div>
+                              ))}
+                            </div>
+                          ),
+                        },
+                      ]}
+                    />
                   )}
-                  {policies.length > 0 && <Badge warn>策略覆盖</Badge>}
                 </div>
-                {policies.map((policy) => (
-                  <small className="warn" key={policy}>
-                    {policy}
-                  </small>
-                ))}
-              </div>
-              <div className="actions dense">
-                <button className="text" onClick={() => open(group)}>
-                  编辑
-                </button>
-                <button className="text bad" onClick={() => del(group)}>
-                  删除
-                </button>
-              </div>
-            </div>
-          ))}
-        </div>
+                <div className="proxy-actions">
+                  <Button
+                    type="link"
+                    size="small"
+                    aria-label={`编辑 ${group.name}`}
+                    onClick={() => open(group)}
+                  >
+                    编辑
+                  </Button>
+                  <Button
+                    type="text"
+                    danger
+                    size="small"
+                    aria-label={`删除 ${group.name}`}
+                    onClick={() => del(group)}
+                  >
+                    删除
+                  </Button>
+                </div>
+              </article>
+            ))}
+        </Card>
+        <Pagination
+          align="end"
+          size="small"
+          hideOnSinglePage
+          showLessItems
+          showSizeChanger={false}
+          total={items.length}
+          pageSize={pageSize}
+          current={current}
+          onChange={setPage}
+        />
       </Section>
       {edit && <GroupEditor panel={panel} initial={edit} close={() => open(undefined)} />}
       {remove && (
@@ -182,7 +289,7 @@ export function ProxyGroups({ panel }: { panel: Panel }) {
           change={() => ({ proxyGroup: { action: 'delete', name: remove.name } })}
         >
           <Notice>将删除代理组「{remove.name}」。节点来源保留。</Notice>
-          <p>{choices(remove, sourceInfo(data, remove).label)}</p>
+          <p className="break">{choices(remove, sourceInfo(data, remove).label)}</p>
         </Edit>
       )}
     </>
@@ -214,13 +321,10 @@ function GroupEditor({
       : initial,
   )
   const [mode, choose] = useState<'pool' | 'sources' | 'fixed'>(
-    draft.sources || (creating && !draft.pool && data.sources.length)
-      ? 'sources'
-      : draft.pool
-        ? 'pool'
-        : 'fixed',
+    draft.sources || (creating && data.sources.length) ? 'sources' : draft.pool ? 'pool' : 'fixed',
   )
   const [selected, select] = useState(draft.sources ?? [])
+  const sourceNames = displayNames(data.sources)
   const group = { ...draft, name: draft.name.trim() }
   if (mode === 'sources') {
     group.sources = selected
@@ -253,7 +357,7 @@ function GroupEditor({
       <div className="columns">
         <label className="field">
           代理组名称
-          <input
+          <Input
             data-focus
             required
             value={draft.name}
@@ -261,22 +365,22 @@ function GroupEditor({
           />
         </label>
         <div className="flex">
-          <label className="field grow">
+          <div className="field grow">
             类型
-            <select
+            <Select<ProxyGroup['type']>
+              aria-label="类型"
               value={draft.type}
-              onChange={(e) =>
-                set({ ...draft, type: e.target.value === 'select' ? 'select' : 'url-test' })
-              }
-            >
-              <option value="select">手动选择 · select</option>
-              <option value="url-test">自动测速 · url-test</option>
-            </select>
-          </label>
+              onChange={(type) => set({ ...draft, type })}
+              options={[
+                { value: 'select', label: '手动选择' },
+                { value: 'url-test', label: '自动测速' },
+              ]}
+            />
+          </div>
           {draft.type === 'url-test' && (
             <label className="field proxy-tolerance">
               容差（ms）
-              <input
+              <Input
                 type="number"
                 min={0}
                 max={10000}
@@ -293,76 +397,53 @@ function GroupEditor({
       <div className="field">
         <div className="split wrap">
           <h3>节点来源</h3>
-          <div className="segmented">
-            <button
-              type="button"
-              aria-pressed={mode === 'pool'}
-              disabled={!data.pools.length}
-              onClick={() => choose('pool')}
-            >
-              节点池
-            </button>
-            <button
-              type="button"
-              aria-pressed={mode === 'sources'}
-              onClick={() => choose('sources')}
-            >
-              指定来源
-            </button>
-            <button type="button" aria-pressed={mode === 'fixed'} onClick={() => choose('fixed')}>
-              仅固定成员
-            </button>
-          </div>
+          <Segmented<typeof mode>
+            aria-label="节点来源"
+            value={mode}
+            onChange={choose}
+            options={[
+              { label: '选来源', value: 'sources' },
+              { label: '自动筛选', value: 'pool', disabled: !data.pools.length },
+              { label: '仅固定项', value: 'fixed' },
+            ]}
+          />
         </div>
         {mode === 'sources' && (
-          <div className="choices node-table">
+          <div className="proxy-sources">
             {!data.sources.length && <div className="blank">请先添加节点来源</div>}
             {data.sources.map((source) => (
-              <label key={source.name} className="choice">
-                <input
-                  type="checkbox"
-                  value={source.name}
-                  checked={selected.includes(source.name)}
-                  onChange={(e) =>
-                    select(
-                      e.target.checked
-                        ? [...selected, source.name]
-                        : selected.filter((name) => name !== source.name),
-                    )
-                  }
-                />
-                <span>
-                  {title(source)}
-                  {source.title && source.title !== source.name && <small> · {source.name}</small>}
-                </span>
-                <small className="push">{source.count} 个节点</small>
-              </label>
+              <Checkbox
+                key={source.name}
+                checked={selected.includes(source.name)}
+                onChange={(e) =>
+                  select(
+                    e.target.checked
+                      ? [...selected, source.name]
+                      : selected.filter((name) => name !== source.name),
+                  )
+                }
+              >
+                {sourceNames.get(source.name)}
+                <small> · {source.count} 个节点</small>
+              </Checkbox>
             ))}
           </div>
         )}
         {mode === 'pool' && (
           <>
-            <select
-              aria-label="节点池"
-              required
+            <Select
+              aria-label="自动筛选"
+              showSearch={{ optionFilterProp: 'label' }}
               value={group.pool}
-              onChange={(e) => set({ ...draft, pool: e.target.value })}
-            >
-              {data.pools.map((pool) => (
-                <option key={pool.name} value={pool.name}>
-                  {pool.name}
-                </option>
-              ))}
-            </select>
-            {info.note && <small>{info.note}</small>}
+              onChange={(pool) => set({ ...draft, pool })}
+              options={data.pools.map((pool) => ({
+                value: pool.name,
+                label: poolName(data, pool),
+              }))}
+            />
           </>
         )}
-        {mode !== 'fixed' && (
-          <>
-            <small>{info.description}</small>
-            <small>只使用订阅包含的节点，按订阅中的顺序排列。</small>
-          </>
-        )}
+        {mode === 'pool' && <small>{info.description}</small>}
       </div>
       <div className="field">
         <h3>成员顺序</h3>
@@ -383,7 +464,7 @@ function GroupEditor({
       </div>
       <label className="field">
         备注
-        <textarea
+        <Input.TextArea
           rows={2}
           value={draft.note}
           onChange={(e) => set({ ...draft, note: e.target.value })}
@@ -419,92 +500,82 @@ function MemberOrder({
     const fixed = next as string[]
     update(fixed.slice(0, split), fixed.slice(split))
   }
-  function add(prepend: boolean) {
-    const label = !nodes ? '添加代理组或内置出口' : prepend ? '添加到节点前' : '添加到节点后'
-    return (
-      <select
-        aria-label={label}
-        value=""
-        disabled={!available.length}
-        onChange={(e) => {
-          if (prepend || (!nodes && !after.length)) update([...before, e.target.value], after)
-          else update(before, [...after, e.target.value])
-        }}
-      >
-        <option disabled value="">
-          {label}
-        </option>
-        {available.map((name) => (
-          <option key={name} value={name}>
-            {name}
-          </option>
-        ))}
-      </select>
-    )
-  }
+  const options = available.map((name) => ({ value: name, label: destination(name) }))
   return (
     <>
       <div className="table proxy-members">
         {!members.length && <div className="blank">请添加固定成员</div>}
-        {members.map((name, index) => {
-          const label = name ?? nodes
-          function move(to: number) {
-            const next = members.toSpliced(index, 1)
-            next.splice(to, 0, name)
-            change(next)
-          }
-          return (
-            <div key={index} className="row">
-              <span className="grow">{label}</span>
-              {index === 0 ? (
-                <Badge>{group.type === 'select' ? '首选' : '首项'}</Badge>
-              ) : (
-                <button
-                  type="button"
-                  className="text"
-                  aria-label={`置顶 ${label}`}
-                  onClick={() => move(0)}
-                >
-                  置顶
-                </button>
-              )}
-              <div className="actions dense">
-                <button
-                  type="button"
-                  className="icon"
-                  aria-label={`上移 ${label}`}
-                  disabled={!index}
-                  onClick={() => move(index - 1)}
-                >
-                  <ArrowUp size={16} />
-                </button>
-                <button
-                  type="button"
-                  className="icon"
-                  aria-label={`下移 ${label}`}
-                  disabled={index === members.length - 1}
-                  onClick={() => move(index + 1)}
-                >
-                  <ArrowDown size={16} />
-                </button>
-                <button
-                  type="button"
-                  className="icon bad"
-                  aria-label={`移除 ${label}`}
-                  disabled={name === null}
-                  onClick={() => change(members.toSpliced(index, 1), index)}
-                >
-                  <X size={16} />
-                </button>
-              </div>
-            </div>
-          )
-        })}
+        <SortableList
+          label="代理组成员顺序"
+          move={(from, to) => change(arrayMove(members, from, to))}
+          rows={members.map((name, index) => {
+            const label = name === null ? nodes : destination(name)
+            function move(to: number) {
+              change(arrayMove(members, index, to))
+            }
+            return {
+              id: `member-${index}`,
+              label,
+              content: (
+                <div className="row grow">
+                  <span className={name === null ? 'grow break proxy-dynamic' : 'grow break'}>
+                    {label}
+                  </span>
+                  {index === 0 ? (
+                    <Tag color="blue">{group.type === 'select' ? '首选' : '首项'}</Tag>
+                  ) : (
+                    <Button
+                      type="link"
+                      size="small"
+                      aria-label={`置顶 ${label}`}
+                      onClick={() => move(0)}
+                    >
+                      置顶
+                    </Button>
+                  )}
+                  <div className="proxy-actions">
+                    <Button
+                      type="text"
+                      icon={<ArrowUpOutlined />}
+                      aria-label={`上移 ${label}`}
+                      disabled={!index}
+                      onClick={() => move(index - 1)}
+                    />
+                    <Button
+                      type="text"
+                      icon={<ArrowDownOutlined />}
+                      aria-label={`下移 ${label}`}
+                      disabled={index === members.length - 1}
+                      onClick={() => move(index + 1)}
+                    />
+                    <Button
+                      type="text"
+                      danger
+                      icon={<CloseOutlined />}
+                      aria-label={`移除 ${label}`}
+                      disabled={name === null}
+                      onClick={() => change(members.toSpliced(index, 1), index)}
+                    />
+                  </div>
+                </div>
+              ),
+            }
+          })}
+        />
       </div>
-      <div className="flex">
-        {nodes && add(true)}
-        {add(false)}
-      </div>
+      <Select<string>
+        aria-label="添加成员"
+        placeholder="添加代理组、直连或其他出口"
+        showSearch={{ optionFilterProp: 'label' }}
+        value={null}
+        disabled={!available.length}
+        options={options}
+        onChange={(name) =>
+          nodes || after.length
+            ? update(before, [...after, name])
+            : update([...before, name], after)
+        }
+      />
       <small>
         {group.type === 'select' ? '默认选择首个成员' : '按延迟自动选择'}
         {nodes &&

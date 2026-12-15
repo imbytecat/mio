@@ -164,6 +164,7 @@ export type Change = {
     url?: string
     format?: string
     section?: string
+    index?: number
     target?: string
     fetch?: boolean
   }

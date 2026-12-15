@@ -1,15 +1,14 @@
-import { Dialog as BaseDialog } from '@base-ui/react/dialog'
-import { TriangleAlert, X, type LucideIcon } from 'lucide-react'
-import { useRef, useState, type ReactNode } from 'react'
+import { Alert, Avatar, Badge as AntBadge, Button, Flex, Modal, Tag, Typography } from 'antd'
+import { useRef, useState, type ElementType, type ReactNode } from 'react'
 
 import logo from '../assets/mio.svg'
 
 export function Brand() {
   return (
-    <div className="brand">
-      <img alt="" width={35} height={35} src={logo} />
+    <Flex className="brand" align="center" gap={10}>
+      <img alt="" width={33} height={33} src={logo} />
       Mio
-    </div>
+    </Flex>
   )
 }
 
@@ -23,13 +22,13 @@ export function Header({
   children?: ReactNode
 }) {
   return (
-    <div className="bar page">
+    <Flex className="page" align="center" wrap gap={16} justify="space-between">
       <div>
-        <h1>{title}</h1>
-        {caption && <p>{caption}</p>}
+        <Typography.Title level={1}>{title}</Typography.Title>
+        {caption && <Typography.Text type="secondary">{caption}</Typography.Text>}
       </div>
       {children}
-    </div>
+    </Flex>
   )
 }
 
@@ -46,13 +45,13 @@ export function Section({
 }) {
   return (
     <section className="section">
-      <div className="bar">
-        <div className="flex">
-          <h2>{title}</h2>
-          {count !== undefined && <span className="chip">{count}</span>}
-        </div>
+      <Flex className="section-header" justify="space-between" align="center" wrap gap={10}>
+        <Flex align="center" gap={9}>
+          <Typography.Title level={2}>{title}</Typography.Title>
+          {count !== undefined && <Tag variant="filled">{count}</Tag>}
+        </Flex>
         {actions}
-      </div>
+      </Flex>
       {children}
     </section>
   )
@@ -64,18 +63,16 @@ export function Identity({
   detail,
   tone = '',
 }: {
-  icon: LucideIcon
+  icon: ElementType
   title: ReactNode
   detail?: ReactNode
   tone?: 'mint' | 'blue' | 'sand' | ''
 }) {
   return (
     <span className="identity">
-      <span className={'tile ' + tone}>
-        <Icon size={21} />
-      </span>
-      <span>
-        <b>{title}</b>
+      <Avatar className={'tile ' + tone} shape="square" size={36} icon={<Icon />} />
+      <span className="identity-text">
+        <strong>{title}</strong>
         {detail && <small>{detail}</small>}
       </span>
     </span>
@@ -83,21 +80,11 @@ export function Identity({
 }
 
 export function Badge({ warn, children }: { warn?: boolean; children: ReactNode }) {
-  return (
-    <span className={warn ? 'status warn' : 'status'}>
-      <i className="dot" />
-      {children}
-    </span>
-  )
+  return <AntBadge className="status" status={warn ? 'warning' : 'success'} text={children} />
 }
 
 export function Notice({ children }: { children: ReactNode }) {
-  return (
-    <div className="notice" role="alert">
-      <TriangleAlert size={17} />
-      <div>{children}</div>
-    </div>
-  )
+  return <Alert type="warning" showIcon title={children} />
 }
 
 export function Dialog({
@@ -113,33 +100,28 @@ export function Dialog({
   locked?: boolean
   wide?: boolean
 }) {
-  const ref = useRef<HTMLDivElement>(null)
+  const content = useRef<HTMLDivElement>(null)
   return (
-    <BaseDialog.Root
+    <Modal
       open
-      onOpenChange={(open) => {
-        if (!open && !locked) close()
+      title={title}
+      onCancel={close}
+      footer={null}
+      centered
+      className={'modal' + (wide ? ' wide' : '')}
+      width={wide ? 820 : 500}
+      scrollLock={false}
+      mask={{ closable: false }}
+      closable={!locked}
+      keyboard={!locked}
+      afterOpenChange={(open) => {
+        if (open) content.current?.querySelector<HTMLElement>('[data-focus]')?.focus()
       }}
     >
-      <BaseDialog.Portal>
-        <BaseDialog.Backdrop className="backdrop" />
-        <BaseDialog.Popup
-          ref={ref}
-          className={wide ? 'modal wide' : 'modal'}
-          initialFocus={() =>
-            ref.current?.querySelector<HTMLElement>('[data-focus]') ?? ref.current
-          }
-        >
-          <div className="bar modal-header">
-            <BaseDialog.Title>{title}</BaseDialog.Title>
-            <BaseDialog.Close className="icon" aria-label="关闭" disabled={locked}>
-              <X size={18} />
-            </BaseDialog.Close>
-          </div>
-          {children}
-        </BaseDialog.Popup>
-      </BaseDialog.Portal>
-    </BaseDialog.Root>
+      <div ref={content} className="modal-content">
+        {children}
+      </div>
+    </Modal>
   )
 }
 
@@ -147,7 +129,6 @@ export function reason(error: unknown) {
   return error instanceof Error ? error.message : '操作失败，请稍后再试。'
 }
 
-// Keep the form and its draft mounted while a slow trial or save is in progress.
 export function useAction() {
   const pending = useRef(false)
   const [busy, setBusy] = useState(false)
@@ -166,7 +147,12 @@ export function useAction() {
       setBusy(false)
     }
   }
-  return { busy, run, clear: () => setError(''), failure: error ? <Notice>{error}</Notice> : null }
+  return {
+    busy,
+    run,
+    clear: () => setError(''),
+    failure: error ? <Alert type="error" showIcon title={error} /> : null,
+  }
 }
 
 export function Submit({
@@ -183,16 +169,16 @@ export function Submit({
   danger?: boolean
 }) {
   return (
-    <div className="actions end">
+    <Flex justify="end" align="center" gap={10} className="submit-actions">
       {back && (
-        <button type="button" className="btn" onClick={back} disabled={busy}>
+        <Button onClick={back} disabled={busy}>
           {cancel}
-        </button>
+        </Button>
       )}
-      <button type="submit" className={danger ? 'danger' : 'primary'} disabled={busy}>
-        {busy ? '处理中…' : label}
-      </button>
-    </div>
+      <Button htmlType="submit" type="primary" loading={busy} danger={danger}>
+        {label}
+      </Button>
+    </Flex>
   )
 }
 

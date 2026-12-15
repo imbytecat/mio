@@ -1,5 +1,13 @@
-import { Tabs } from '@base-ui/react/tabs'
-import { FileSliders, Download, Layers, Share, Plus, Server, Settings2 } from 'lucide-react'
+import {
+  ClusterOutlined,
+  DatabaseOutlined,
+  DeleteOutlined,
+  DownloadOutlined,
+  EditOutlined,
+  PlusOutlined,
+  UploadOutlined,
+} from '@ant-design/icons'
+import { Button, Card, Collapse, Empty, Select, Skeleton, Tabs, Tag } from 'antd'
 import { useState } from 'react'
 import useSWR from 'swr'
 
@@ -7,10 +15,15 @@ import { api, title, type Panel, type Subscription, type NodeInspection } from '
 import { Devices } from '../components/devices.tsx'
 import { Edit } from '../components/edit.tsx'
 import { ConfigButton, NodeButton } from '../components/node-list.tsx'
-import { SourceRow } from '../components/source-row.tsx'
+import { SourceTable } from '../components/source-table.tsx'
 import { Editor } from '../components/subscription-editor.tsx'
 import { Badge, Header, Notice } from '../components/ui.tsx'
+import { displayNames } from '../labels.ts'
 import { navigate } from '../navigation.tsx'
+
+function Members({ names }: { names: string[] }) {
+  return <div className="break">{names.join(' · ') || '暂无成员'}</div>
+}
 
 function Groups({ sub }: { sub: Subscription }) {
   const {
@@ -22,25 +35,30 @@ function Groups({ sub }: { sub: Subscription }) {
     async () => (await api<NodeInspection>(`nodes/subscriptions/${sub.name}`)).groups,
     { revalidateOnFocus: false, shouldRetryOnError: false, dedupingInterval: 0 },
   )
+  if (error) return <Notice>{error.message}</Notice>
+  if (isLoading) return <Skeleton active title={false} />
+  if (!groups?.length)
+    return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无代理组" />
   return (
-    <div className="stack">
-      {isLoading && <small>正在读取代理组…</small>}
-      {error && <Notice>{error.message}</Notice>}
-      {groups && (
-        <div className="table">
-          {!groups.length && <div className="blank">暂无代理组</div>}
-          {groups.map((g) => (
-            <details className="group-preview" key={g.name}>
-              <summary>
-                {g.name} · {g.type} · {g.proxies.length} 项
-              </summary>
-              <p className="break">{g.proxies.join(' · ')}</p>
-            </details>
-          ))}
-        </div>
-      )}
-    </div>
+    <Collapse
+      size="small"
+      items={groups.map((group) => ({
+        key: group.name,
+        label: <strong className="break">{group.name}</strong>,
+        extra: (
+          <div className="flex">
+            <Tag>{group.type === 'select' ? '手动选择' : '自动测速'}</Tag>
+            <small>{group.proxies.length} 项</small>
+          </div>
+        ),
+        children: <Members names={group.proxies} />,
+      }))}
+    />
   )
+}
+
+function subscriptionOptions(items: Subscription[]) {
+  return Array.from(displayNames(items), ([value, label]) => ({ value, label }))
 }
 
 export function Subscriptions({
@@ -63,128 +81,145 @@ export function Subscriptions({
       policy: data.policies[0]?.name ?? '',
       sources: data.sources.map((s) => s.name),
     })
-  const sources = sub?.sources.flatMap((n) => data.sources.filter((s) => s.name === n)) ?? []
-  const count = sources.reduce((n, s) => n + s.count, 0)
-  const problem = sources.filter((s) => s.failure || !s.count).length
-  const links = data.links.filter((l) => l.kind === 'subscriptions' && l.name === sub?.name)
+  const byName = new Map(data.sources.map((s) => [s.name, s]))
+  const sources = []
+  let count = 0
+  let problem = 0
+  for (const name of sub?.sources ?? []) {
+    const item = byName.get(name)
+    if (!item) continue
+    sources.push(item)
+    count += item.count
+    if (item.failure || !item.count) problem++
+  }
+  let links = 0
+  for (const link of data.links) {
+    if (link.kind === 'subscriptions' && link.name === sub?.name) links++
+  }
   const policy = data.policies.find((p) => p.name === sub?.policy)
   return (
     <>
       <Header title="配置订阅">
         {sub && (
           <div className="actions">
-            <button className="btn" onClick={() => navigate('sources')}>
-              <Server size={15} />
+            <Button icon={<DatabaseOutlined />} onClick={() => navigate('sources')}>
               节点来源
-            </button>
-            <button className="primary" onClick={create}>
-              <Plus size={16} />
+            </Button>
+            <Button type="primary" icon={<PlusOutlined />} onClick={create}>
               生成配置
-            </button>
+            </Button>
           </div>
         )}
       </Header>
       {!sub ? (
-        <div className="empty-action">
-          <FileSliders size={30} />
-          <h2>还没有配置</h2>
-          <p>
-            {data.sources.length} 个来源 · {data.groups.length} 个代理组 · {data.sections.length}{' '}
-            个分流组
-          </p>
-          {data.sources.length ? (
-            <button className="primary" onClick={create}>
-              生成配置
-            </button>
-          ) : (
-            <button className="primary" onClick={() => navigate('sources')}>
-              先添加代理
-            </button>
-          )}
-        </div>
+        <Card>
+          <Empty
+            image={Empty.PRESENTED_IMAGE_SIMPLE}
+            description={
+              <div className="stack dense">
+                <strong>还没有配置</strong>
+                <small>
+                  {data.sources.length} 个来源 · {data.groups.length} 个代理组 ·{' '}
+                  {data.sections.length} 个分流组
+                </small>
+              </div>
+            }
+          >
+            <div className="actions subscription-start">
+              {!data.sources.length && (
+                <Button icon={<DatabaseOutlined />} onClick={() => navigate('sources')}>
+                  先添加代理
+                </Button>
+              )}
+              <Button type="primary" icon={<PlusOutlined />} onClick={create}>
+                生成配置
+              </Button>
+            </div>
+          </Empty>
+        </Card>
       ) : (
         <>
-          <div className="subscription-head">
-            <div className="split wrap">
-              <div className="flex grow">
-                <span className="tile mint">
-                  <Layers size={21} />
-                </span>
-                <div className="subscription-picker">
-                  {data.subscriptions.length > 1 ? (
-                    <select
-                      aria-label="切换订阅"
-                      value={sub.name}
-                      onChange={(e) => choose(e.target.value)}
-                    >
-                      {data.subscriptions.map((s) => (
-                        <option key={s.name} value={s.name}>
-                          {title(s)}
-                          {data.subscriptions.some(
-                            (other) => s !== other && title(s) === title(other),
-                          )
-                            ? ' · ' + s.name
-                            : ''}
-                        </option>
-                      ))}
-                    </select>
-                  ) : (
-                    <h2 className="break">{title(sub)}</h2>
-                  )}
-                  <small>
-                    {count} 个节点 · {sources.length} 个来源 · {policy && title(policy)}
-                  </small>
-                </div>
+          <Card size="small" key={sub.name}>
+            <div className="stack">
+              <div className="split">
+                {data.subscriptions.length > 1 ? (
+                  <Select
+                    className="subscription-picker"
+                    aria-label="切换订阅"
+                    size="large"
+                    value={sub.name}
+                    onChange={choose}
+                    options={subscriptionOptions(data.subscriptions)}
+                    showSearch={{ optionFilterProp: 'label' }}
+                  />
+                ) : (
+                  <h2 className="break">{title(sub)}</h2>
+                )}
+                <Button type="text" danger icon={<DeleteOutlined />} onClick={() => del(sub)}>
+                  删除订阅
+                </Button>
               </div>
-              <Badge warn={!!problem}>
-                {!count ? '暂无节点' : problem ? `${problem} 个来源异常` : '正常'}
-              </Badge>
-            </div>
-            <div className="actions">
-              <button className="primary" onClick={() => set(sub)}>
-                <Settings2 size={15} />
-                编辑配置
-              </button>
-              <NodeButton item={sub} kind="subscriptions" />
-              <ConfigButton sub={sub} />
-              <a className="btn" href={`/subscriptions/${sub.name}?dl=1`}>
-                <Download size={15} />
-                下载配置
-              </a>
-              <button type="button" className="text bad push" onClick={() => del(sub)}>
-                删除订阅
-              </button>
-            </div>
-          </div>
-          <Tabs.Root className="workspace" defaultValue="sources" key={sub.name}>
-            <Tabs.List className="tabs" aria-label="订阅内容">
-              <Tabs.Tab value="sources">
-                <Server size={15} />
-                节点来源 <span>{sources.length}</span>
-              </Tabs.Tab>
-              <Tabs.Tab value="groups">
-                <Layers size={15} />
-                代理组
-              </Tabs.Tab>
-              <Tabs.Tab value="share">
-                <Share size={16} />
-                分享链接 <span>{links.length}</span>
-              </Tabs.Tab>
-            </Tabs.List>
-            <Tabs.Panel value="sources">
-              <div className="table">
-                {sources.map((s) => (
-                  <SourceRow panel={panel} item={s} key={s.name} compact />
-                ))}
+              <div className="flex wrap">
+                <Badge warn={!count || !!problem}>
+                  {!count ? '暂无节点' : problem ? `${problem} 个来源异常` : '正常'}
+                </Badge>
+                <small className="break">
+                  {count} 个节点 · {sources.length} 个来源{policy && ` · ${title(policy)}`}
+                </small>
               </div>
-            </Tabs.Panel>
-            <Tabs.Panel value="groups">
-              <Groups sub={sub} key={data.version} />
-            </Tabs.Panel>
-            <Tabs.Panel value="share">
-              <Devices panel={panel} name={sub.name} kind="subscriptions" heading="分享链接" />
-            </Tabs.Panel>
-          </Tabs.Root>
+              <div className="actions subscription-actions">
+                <Button type="primary" icon={<EditOutlined />} onClick={() => set(sub)}>
+                  编辑配置
+                </Button>
+                <NodeButton item={sub} kind="subscriptions" />
+                <ConfigButton sub={sub} />
+                <Button href={`/subscriptions/${sub.name}?dl=1`} icon={<DownloadOutlined />}>
+                  下载配置
+                </Button>
+              </div>
+            </div>
+          </Card>
+          <Tabs
+            key={`tabs-${sub.name}`}
+            aria-label="订阅内容"
+            defaultActiveKey="sources"
+            destroyOnHidden
+            tabBarGutter={16}
+            items={[
+              {
+                key: 'sources',
+                icon: <DatabaseOutlined />,
+                label: (
+                  <>
+                    节点来源 <span className="chip">{sources.length}</span>
+                  </>
+                ),
+                children: sources.length ? (
+                  <SourceTable panel={panel} items={sources} compact />
+                ) : (
+                  <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无节点来源" />
+                ),
+              },
+              {
+                key: 'groups',
+                icon: <ClusterOutlined />,
+                label: '代理组',
+                children: <Groups sub={sub} key={data.version} />,
+              },
+              {
+                key: 'share',
+                icon: <UploadOutlined />,
+                label: (
+                  <>
+                    分享链接 <span className="chip">{links}</span>
+                  </>
+                ),
+                children: (
+                  <Devices panel={panel} name={sub.name} kind="subscriptions" heading="分享链接" />
+                ),
+              },
+            ]}
+          />
         </>
       )}
       {edit && <Editor panel={panel} sub={edit} close={() => set(undefined)} />}

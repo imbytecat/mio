@@ -1,72 +1,17 @@
+import { EditOutlined } from '@ant-design/icons'
+import { Button, Collapse, Segmented, Select } from 'antd'
 import { useState, type ComponentProps } from 'react'
 
-import { title, type Panel, type Route, type RouteEdit, type State } from '../api.ts'
+import { title, type Panel, type RouteEdit, type State } from '../api.ts'
 import { Edit } from '../components/edit.tsx'
 import { Notice, Section } from '../components/ui.tsx'
+import { destination, displayNames } from '../labels.ts'
+import { Condition, emptyCondition, describeRule } from './condition.tsx'
 import { OrderBoard } from './order-board.tsx'
+import { RulePlacement } from './rule-placement.tsx'
 
-const types = [
-  'DOMAIN-SUFFIX',
-  'DOMAIN',
-  'DOMAIN-KEYWORD',
-  'DOMAIN-WILDCARD',
-  'DOMAIN-REGEX',
-  'GEOSITE',
-  'IP-CIDR',
-  'IP-CIDR6',
-  'GEOIP',
-  'IP-ASN',
-  'IP-SUFFIX',
-  'SRC-IP-CIDR',
-  'SRC-IP-ASN',
-  'SRC-IP-SUFFIX',
-  'SRC-GEOIP',
-  'PROCESS-NAME',
-  'PROCESS-PATH',
-  'PROCESS-NAME-REGEX',
-  'PROCESS-PATH-REGEX',
-  'PROCESS-NAME-WILDCARD',
-  'PROCESS-PATH-WILDCARD',
-  'DST-PORT',
-  'SRC-PORT',
-  'IN-PORT',
-  'IN-TYPE',
-  'IN-USER',
-  'IN-NAME',
-  'NETWORK',
-  'UID',
-  'DSCP',
-  'AND',
-  'OR',
-  'NOT',
-]
-const examples: Record<string, string> = {
-  'IP-CIDR': '192.0.2.0/24',
-  'IP-CIDR6': '2001:db8::/32',
-  'DOMAIN-SUFFIX': 'example.com',
-  DOMAIN: 'login.example.com',
-  'DOMAIN-KEYWORD': 'example',
-  'DOMAIN-WILDCARD': '*.example.com',
-  'DST-PORT': '443',
-  GEOIP: 'CN',
-  GEOSITE: 'gfw',
-  NETWORK: 'udp',
-  'PROCESS-NAME': 'app.exe',
-  AND: '((DOMAIN,example.com),(NETWORK,UDP))',
-}
 export function targets(data: State) {
-  return data.targets.map((t) => <option key={t}>{t}</option>)
-}
-export function sections(data: State) {
-  return data.sections.length ? (
-    data.sections.map((s) => (
-      <option key={s.name} value={s.name}>
-        {title(s)}
-      </option>
-    ))
-  ) : (
-    <option value="main">默认分流</option>
-  )
+  return data.targets.map((value) => ({ value, label: destination(value) }))
 }
 export function defaultSection(data: State) {
   return (data.sections.find((s) => !s.beforeOverrides) ?? data.sections[0])?.name ?? 'main'
@@ -83,18 +28,17 @@ export function RuleEditor({
 }) {
   const { data } = panel
   const creating = initial.action === 'insert'
-  const rule = initial.rule ?? ''
-  const [type, pick] = useState(initial.set ? 'RULE-SET' : rule.split(',')[0] || 'DOMAIN-SUFFIX')
-  const [value, match] = useState(rule.slice(rule.indexOf(',') + 1))
+  const [mode, switchMode] = useState(initial.set ? 'set' : 'single')
+  const [rule, update] = useState(initial.rule || emptyCondition)
+  const { type, value } = describeRule(rule)
+  const labels = displayNames(data.sets)
   const [set, select] = useState(initial.set ?? '')
   const [target, choose] = useState(initial.target ?? 'DIRECT')
-  const [section, move] = useState(initial.destination ?? initial.section)
-  const [index, place] = useState(initial.position ?? initial.index)
-  const layer = data.sections.find((s) => s.name === section)
-  const rows = (layer?.routes ?? []).filter(
-    (_, i) => creating || section !== initial.section || i !== initial.index,
-  )
-  const name = (r: Route) => r.rule || data.sets.find((s) => s.name === r.set)?.title || r.set
+  const [position, place] = useState({
+    section: initial.destination ?? initial.section,
+    index: initial.position ?? initial.index,
+  })
+  const selected = data.sets.find((item) => item.name === set)
   const subject =
     initial.rule || data.sets.find((s) => s.name === initial.set)?.title || initial.set
   if (initial.action === 'delete')
@@ -116,99 +60,87 @@ export function RuleEditor({
     <Edit
       panel={panel}
       heading={creating ? '添加规则' : '编辑规则'}
+      wide
       close={close}
-      change={() => ({
-        route: {
-          action: initial.action,
-          section: creating ? section : initial.section,
-          index: creating ? index : initial.index,
-          ...(creating ? {} : { destination: section, position: index }),
-          target,
-          ...(type === 'RULE-SET' ? { set } : { rule: `${type},${value.trim()}` }),
-        },
-      })}
+      change={() => {
+        if (mode === 'set' && !set) throw new Error('请选择规则集')
+        return {
+          route: {
+            action: initial.action,
+            section: creating ? position.section : initial.section,
+            index: creating ? position.index : initial.index,
+            ...(creating ? {} : { destination: position.section, position: position.index }),
+            target,
+            ...(mode === 'set' ? { set } : { rule: `${type},${value.trim()}` }),
+          },
+        }
+      }}
     >
-      <div className="segmented">
-        <button
-          type="button"
-          aria-pressed={type !== 'RULE-SET'}
-          onClick={() => pick('DOMAIN-SUFFIX')}
-        >
-          单条规则
-        </button>
-        <button type="button" aria-pressed={type === 'RULE-SET'} onClick={() => pick('RULE-SET')}>
-          引用规则集
-        </button>
-      </div>
-      {type === 'RULE-SET' ? (
-        <label className="field">
-          规则集
-          <select required value={set} onChange={(e) => select(e.target.value)}>
-            <option value="">选择规则集</option>
-            {data.sets.map((s) => (
-              <option key={s.name} value={s.name}>
-                {title(s)} · {s.name}
-              </option>
-            ))}
-          </select>
-        </label>
-      ) : (
-        <>
-          <label className="field">
-            规则类型
-            <select aria-label="规则类型" value={type} onChange={(e) => pick(e.target.value)}>
-              {types.map((t) => (
-                <option key={t}>{t}</option>
-              ))}
-            </select>
-          </label>
-          <label className="field">
-            匹配内容
-            <input
-              required
-              data-focus
-              spellCheck={false}
-              value={value}
-              placeholder={examples[type] ?? '输入匹配值'}
-              onChange={(e) => match(e.target.value)}
+      <div className="rule-composer">
+        <div className="stack">
+          <Segmented
+            block
+            aria-label="规则来源"
+            value={mode}
+            onChange={switchMode}
+            options={[
+              { value: 'single', label: '单条规则' },
+              { value: 'set', label: '引用规则集' },
+            ]}
+          />
+          {mode === 'set' ? (
+            <div className="field">
+              规则集
+              <Select<string>
+                aria-label="规则集"
+                aria-required
+                placeholder="选择规则集"
+                value={set || null}
+                onChange={select}
+                showSearch={{ optionFilterProp: 'label' }}
+                options={data.sets.map((s) => ({ value: s.name, label: labels.get(s.name) }))}
+              />
+            </div>
+          ) : (
+            <Condition rule={rule} onChange={update} />
+          )}
+          <div className="field">
+            目标出口
+            <Select
+              aria-label="目标出口"
+              showSearch={{ optionFilterProp: 'label' }}
+              value={target}
+              onChange={choose}
+              options={targets(data)}
             />
-          </label>
-        </>
-      )}
-      <label className="field">
-        目标出口
-        <select value={target} onChange={(e) => choose(e.target.value)}>
-          {targets(data)}
-        </select>
-      </label>
-      <div className="columns">
-        <label className="field">
-          分组
-          <select
-            value={section}
-            onChange={(e) => {
-              move(e.target.value)
-              place(0)
-            }}
-          >
-            {sections(data)}
-          </select>
-        </label>
-        <label className="field">
-          插入位置
-          <select value={index} onChange={(e) => place(Number(e.target.value))}>
-            {rows.map((r, i) => (
-              <option key={i} value={i}>
-                {i + 1} · 在 {name(r)} 之前
-              </option>
-            ))}
-            <option value={rows.length}>{rows.length + 1} · 组末</option>
-          </select>
-        </label>
+          </div>
+          <Collapse
+            size="small"
+            ghost
+            items={[
+              {
+                key: 'raw',
+                label: '查看规则表达式',
+                children: (
+                  <code className="rule-sample">
+                    {mode === 'set' ? `RULE-SET,${set}` : rule},{target}
+                  </code>
+                ),
+              },
+            ]}
+          />
+        </div>
+        <RulePlacement
+          data={data}
+          initial={initial}
+          position={position}
+          move={place}
+          label={
+            mode === 'set' ? (selected ? title(selected) : '新规则集') : value.trim() || '新规则'
+          }
+          target={target}
+        />
       </div>
-      <code className="rule-sample">
-        {type},{type === 'RULE-SET' ? set : value.trim()},{target}
-      </code>
     </Edit>
   )
 }
@@ -223,9 +155,9 @@ export function Routes(props: ComponentProps<typeof OrderBoard>) {
       <Section
         title="兜底规则"
         actions={
-          <button className="btn" onClick={() => change(data.fallback)}>
+          <Button icon={<EditOutlined />} onClick={() => change(data.fallback)}>
             编辑兜底
-          </button>
+          </Button>
         }
       >
         <div className="table">
@@ -247,15 +179,16 @@ export function Routes(props: ComponentProps<typeof OrderBoard>) {
           change={() => ({ fallback })}
         >
           {(['china', 'other'] as const).map((k) => (
-            <label className="field" key={k}>
+            <div className="field" key={k}>
               {k === 'china' ? '大陆 IP · GEOIP,CN' : '其他流量 · MATCH'}
-              <select
+              <Select
+                aria-label={k === 'china' ? '大陆 IP' : '其他流量'}
+                showSearch
                 value={fallback[k]}
-                onChange={(e) => change({ ...fallback, [k]: e.target.value })}
-              >
-                {targets(data)}
-              </select>
-            </label>
+                options={targets(data)}
+                onChange={(next) => change({ ...fallback, [k]: next })}
+              />
+            </div>
           ))}
         </Edit>
       )}

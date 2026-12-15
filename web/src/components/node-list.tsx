@@ -1,8 +1,18 @@
-import { Copy, Download, FileText, List, Search } from 'lucide-react'
-import { useState } from 'react'
+import {
+  CopyOutlined,
+  DownloadOutlined,
+  FileTextOutlined,
+  SearchOutlined,
+  UnorderedListOutlined,
+} from '@ant-design/icons'
+import { Button, Collapse, Input, Select, Table, Tag } from 'antd'
+import { useMemo, useState } from 'react'
 
 import { api, title, type NodeInspection, type Status, type Subscription } from '../api.ts'
+import { displayNames } from '../labels.ts'
 import { Dialog, Notice, timestamp, useAction } from './ui.tsx'
+
+import '../styles/sources.css'
 
 export function CopyValue({
   text,
@@ -15,19 +25,24 @@ export function CopyValue({
 }) {
   const action = useAction()
   const [copied, mark] = useState(false)
-  const props = { readOnly: true, value: text, 'aria-label': label, spellCheck: false }
   return (
     <div className="stack">
-      {multiline ? (
-        <textarea {...props} className="input-code" rows={18} />
-      ) : (
-        <textarea {...props} className="secret-url" rows={3} onFocus={(e) => e.target.select()} />
-      )}
+      <Input.TextArea
+        readOnly
+        autoComplete="off"
+        spellCheck={false}
+        aria-label={label}
+        value={text}
+        rows={multiline ? 18 : 3}
+        className="input-code"
+        onFocus={(e) => {
+          if (!multiline) e.target.select()
+        }}
+      />
       <div className="actions">
-        <button
-          type="button"
-          className="btn"
-          disabled={action.busy}
+        <Button
+          icon={<CopyOutlined />}
+          loading={action.busy}
           onClick={() =>
             void action.run(async () => {
               try {
@@ -39,46 +54,65 @@ export function CopyValue({
             })
           }
         >
-          <Copy size={15} />
           {copied ? '已复制' : '复制' + label}
-        </button>
+        </Button>
       </div>
       {action.failure}
     </div>
   )
 }
 
+function NodeGroups({ groups }: Pick<NodeInspection, 'groups'>) {
+  return (
+    <Collapse
+      size="small"
+      ghost
+      items={groups.map((g) => ({
+        key: g.name,
+        label: (
+          <span className="break">
+            {g.name} · {g.type === 'select' ? '手动选择' : '自动测速'} · {g.proxies.length} 项
+          </span>
+        ),
+        children: <p className="break">{g.proxies.join(' · ')}</p>,
+      }))}
+    />
+  )
+}
+
+const pageSize = 50
+
 export function NodeList({ data }: { data: NodeInspection }) {
   const [query, search] = useState('')
   const [source, filter] = useState('')
   const [protocol, select] = useState('')
-  const [page, setPage] = useState(0)
-  const names = new Map(data.sources.map((s) => [s.name, title(s)]))
-  const types = [...new Set(data.nodes.map((n) => n.type))].sort()
+  const [page, setPage] = useState(1)
+  const names = useMemo(() => displayNames(data.sources), [data.sources])
+  const types = useMemo(() => [...new Set(data.nodes.map((n) => n.type))].sort(), [data.nodes])
   const q = query.trim().toLowerCase()
-  const rows = data.nodes.filter(
-    (n) =>
-      (!source || n.source === source) &&
-      (!protocol || n.type === protocol) &&
-      (!q ||
-        [n.name, n.server, n.port, n.type, n.via, names.get(n.source)].some((t) =>
-          t?.toLowerCase().includes(q),
-        )),
-  )
-  const offset = page * 50
+  const rows = useMemo(() => {
+    if (!source && !protocol && !q) return data.nodes
+    return data.nodes.filter(
+      (n) =>
+        (!source || n.source === source) &&
+        (!protocol || n.type === protocol) &&
+        (!q ||
+          [n.name, n.server, n.port, n.type, n.via, names.get(n.source)].some((t) =>
+            t?.toLowerCase().includes(q),
+          )),
+    )
+  }, [data.nodes, names, source, protocol, q])
   return (
-    <div className="stack node-list">
-      <div className="split wrap">
-        <h3>
-          {rows.length === data.nodes.length
-            ? `${rows.length} 个节点`
-            : `匹配 ${rows.length} / ${data.nodes.length} 个节点`}
-        </h3>
-      </div>
+    <div className="stack node-inspection">
+      <h3 aria-live="polite">
+        {rows.length === data.nodes.length
+          ? `${rows.length} 个节点`
+          : `匹配 ${rows.length} / ${data.nodes.length} 个节点`}
+      </h3>
       {data.sources.map((s) => (
-        <div key={s.name} className="node-caption">
+        <div key={s.name} className="break">
           <b>{title(s)}</b> · {s.count} 个节点{s.saved > 0 && ` · ${timestamp(s.saved)}`}
-          {s.skipped > 0 && ` · ${s.skipped} 行无法识别`}
+          {s.skipped > 0 && <Tag color="warning">{s.skipped} 行无法识别</Tag>}
           {s.failure && (
             <Notice>
               {s.failure}
@@ -89,111 +123,105 @@ export function NodeList({ data }: { data: NodeInspection }) {
       ))}
       {!!data.nodes.length && (
         <>
-          <div className="filters">
-            <label className="find">
-              <Search size={16} />
-              <input
-                type="search"
-                placeholder="搜索名称、服务器、端口"
-                aria-label="搜索节点"
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter') event.preventDefault()
-                }}
-                value={query}
-                onChange={(e) => {
-                  search(e.target.value)
-                  setPage(0)
-                }}
-              />
-            </label>
+          <div
+            className="node-filters"
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') event.preventDefault()
+            }}
+          >
+            <Input
+              type="search"
+              prefix={<SearchOutlined />}
+              allowClear
+              placeholder="搜索名称、服务器、端口"
+              aria-label="搜索节点"
+              value={query}
+              onChange={(e) => {
+                search(e.target.value)
+                setPage(1)
+              }}
+            />
             {data.sources.length > 1 && (
-              <select
+              <Select
                 aria-label="按来源筛选"
                 value={source}
-                onChange={(e) => {
-                  filter(e.target.value)
-                  setPage(0)
+                options={[
+                  { value: '', label: '所有来源' },
+                  ...Array.from(names, ([value, label]) => ({ value, label })),
+                ]}
+                onChange={(value) => {
+                  filter(value)
+                  setPage(1)
                 }}
-              >
-                <option value="">所有来源</option>
-                {data.sources.map((s) => (
-                  <option key={s.name} value={s.name}>
-                    {title(s)} · {s.name}
-                  </option>
-                ))}
-              </select>
+              />
             )}
-            <select
+            <Select
               aria-label="按协议筛选"
               value={protocol}
-              onChange={(e) => {
-                select(e.target.value)
-                setPage(0)
+              options={[
+                { value: '', label: '所有协议' },
+                ...types.map((value) => ({ value, label: value })),
+              ]}
+              onChange={(value) => {
+                select(value)
+                setPage(1)
               }}
-            >
-              <option value="">所有协议</option>
-              {types.map((x) => (
-                <option key={x}>{x}</option>
-              ))}
-            </select>
+            />
           </div>
-          <div className="table node-table" key={page}>
-            {rows.slice(offset, offset + 50).map((n, i) => (
-              <div className="node-line" key={n.name}>
-                <span className="ordinal">{offset + i + 1}</span>
-                <div className="break">
-                  <b>{n.name}</b>
-                  <small className="block">
-                    {n.server || '无固定服务器'}
-                    {n.port && ` · ${n.port}`}
-                    {n.via && ` · 经 ${n.via}`}
-                  </small>
-                </div>
-                <span className="chip">{n.type}</span>
-                {data.sources.length > 1 && <small className="break">{names.get(n.source)}</small>}
-              </div>
-            ))}
-            {!rows.length && <div className="blank">没有匹配的节点，试试其他筛选条件。</div>}
-          </div>
-          {rows.length > 50 && (
-            <div className="actions end">
-              <button
-                type="button"
-                className="btn"
-                disabled={!page}
-                onClick={() => setPage(page - 1)}
-              >
-                上一页
-              </button>
-              <small>
-                {page + 1} / {Math.ceil(rows.length / 50)}
-              </small>
-              <button
-                type="button"
-                className="btn"
-                disabled={offset + 50 >= rows.length}
-                onClick={() => setPage(page + 1)}
-              >
-                下一页
-              </button>
-            </div>
-          )}
+          <Table<NodeInspection['nodes'][number]>
+            size="small"
+            tableLayout="fixed"
+            scroll={{ y: 'min(44vh, 420px)' }}
+            rowKey={(n) => `${n.source}/${n.name}`}
+            dataSource={rows}
+            locale={{ emptyText: '没有匹配的节点，试试其他筛选条件。' }}
+            pagination={{
+              pageSize,
+              current: page,
+              onChange: setPage,
+              hideOnSinglePage: true,
+              showSizeChanger: false,
+              simple: { readOnly: true },
+            }}
+            columns={[
+              {
+                title: '#',
+                width: 46,
+                align: 'right',
+                render: (_, __, i) => <small>{(page - 1) * pageSize + i + 1}</small>,
+              },
+              {
+                title: '节点 / 服务器',
+                render: (_, n) => (
+                  <div className="break">
+                    <b>{n.name}</b>
+                    <small className="block">
+                      {n.server || '无固定服务器'}
+                      {n.port && ` · ${n.port}`}
+                      {n.via && ` · 经 ${n.via}`}
+                    </small>
+                    {data.sources.length > 1 && (
+                      <small className="block">来源 · {names.get(n.source)}</small>
+                    )}
+                  </div>
+                ),
+              },
+              { title: '协议', width: 92, render: (_, n) => <Tag>{n.type}</Tag> },
+            ]}
+          />
         </>
       )}
       {!!data.groups.length && (
-        <details>
-          <summary>代理组 · {data.groups.length}</summary>
-          <div className="table inset">
-            {data.groups.map((g) => (
-              <details className="group-preview" key={g.name}>
-                <summary>
-                  {g.name} · {g.type} · {g.proxies.length} 项
-                </summary>
-                <p className="break">{g.proxies.join(' · ')}</p>
-              </details>
-            ))}
-          </div>
-        </details>
+        <Collapse
+          size="small"
+          items={[
+            {
+              key: 'groups',
+              label: `代理组 · ${data.groups.length}`,
+              children: <NodeGroups groups={data.groups} />,
+            },
+          ]}
+        />
       )}
     </div>
   )
@@ -210,17 +238,15 @@ export function NodeButton({
   const action = useAction()
   return (
     <>
-      <button
-        type="button"
-        className="btn"
-        disabled={action.busy}
+      <Button
+        icon={<UnorderedListOutlined />}
+        loading={action.busy}
         onClick={() =>
           void action.run(async () => set(await api<NodeInspection>(`nodes/${kind}/${item.name}`)))
         }
       >
-        <List size={16} />
-        {action.busy ? '读取中…' : '查看节点'}
-      </button>
+        {action.busy ? '读取中…' : 'count' in item ? `查看节点 (${item.count})` : '查看节点'}
+      </Button>
       {action.failure}
       {data && (
         <Dialog
@@ -246,10 +272,10 @@ export function ConfigButton({
   const [config, set] = useState<string>()
   return (
     <>
-      <button
-        className="btn"
-        type="button"
-        disabled={action.busy}
+      <Button
+        htmlType="button"
+        icon={<FileTextOutlined />}
+        loading={action.busy}
         onClick={() =>
           void action.run(async () =>
             set(
@@ -260,9 +286,8 @@ export function ConfigButton({
           )
         }
       >
-        <FileText size={16} />
         预览配置
-      </button>
+      </Button>
       {action.failure}
       {config && (
         <Dialog title={title(sub) + ' · Mihomo YAML'} close={() => set(undefined)} wide>
@@ -278,9 +303,12 @@ export function ConfigButton({
 
 export function ProviderDownload({ item }: { item: Status }) {
   return (
-    <a className="btn" href={`/providers/${item.name}?dl=1`}>
-      <Download size={15} />
-      下载节点
-    </a>
+    <Button
+      type="text"
+      title="下载节点"
+      aria-label="下载节点"
+      href={`/providers/${item.name}?dl=1`}
+      icon={<DownloadOutlined />}
+    />
   )
 }

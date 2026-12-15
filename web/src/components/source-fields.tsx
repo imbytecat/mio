@@ -1,54 +1,35 @@
-import { Combobox } from '@base-ui/react/combobox'
-import { Eye, EyeOff, ChevronsUpDown, Check } from 'lucide-react'
+import {
+  CloudDownloadOutlined,
+  CodeOutlined,
+  FilterOutlined,
+  UserOutlined,
+} from '@ant-design/icons'
+import { Collapse, Flex, Form, Input, Segmented, Select, Typography } from 'antd'
 import { useState } from 'react'
 
 import { title, type Panel, type Source, type State } from '../api.ts'
 import { ManualNodes } from './manual-nodes.tsx'
+import { initialYaml } from './node-document.ts'
 
-const words = (s: string) =>
-  s
-    .split(/[,，\n]/)
-    .map((x) => x.trim())
-    .filter(Boolean)
+type Adapter = State['adapters'][number]
 export const fresh = (panel: Panel): Source => ({
   name: '',
+  title: '',
   role: panel.data.roles[0]?.name ?? '',
   adapter: panel.data.adapters.find((a) => a.kind === 'url')?.name ?? '',
   params: {},
 })
 export const trialLabel = (source: Source) => (source.adapter === 'nodes' ? '解析节点' : '拉取节点')
 
-function UrlField({
-  value,
-  change,
-  editing,
-}: {
-  value: string
-  change: (s: string) => void
-  editing: boolean
-}) {
-  const [visible, show] = useState(!editing)
-  return (
-    <div className="field">
-      订阅地址
-      <div className="flex">
-        <input
-          aria-label="订阅地址"
-          required
-          type={visible ? 'url' : 'password'}
-          placeholder="https://…"
-          autoComplete="off"
-          spellCheck={false}
-          value={value}
-          onChange={(e) => change(e.target.value.trim())}
-        />
-        <button className="btn" type="button" onClick={() => show(!visible)}>
-          {visible ? <EyeOff size={16} /> : <Eye size={16} />}
-          {visible ? '隐藏' : '显示'}
-        </button>
-      </div>
-    </div>
-  )
+// A label is optional for a first trial. Never derive public titles from private URLs.
+export function namedSource(source: Source, panel: Panel): Source {
+  if (source.title?.trim() || source.name) return source
+  const adapter = panel.data.adapters.find((a) => a.name === source.adapter)
+  const base = adapter?.kind === 'url' ? '订阅来源' : (adapter?.title ?? '节点来源')
+  const taken = new Set(panel.data.sources.map(title))
+  let label = base
+  for (let i = 2; taken.has(label); i++) label = `${base} ${i}`
+  return { ...source, title: label }
 }
 
 export function SourceFields({
@@ -58,204 +39,217 @@ export function SourceFields({
 }: {
   panel: Panel
   source: Source
-  set: (s: Source) => void
+  set: (source: Source) => void
 }) {
-  const { adapters } = panel.data
+  const { adapters, roles } = panel.data
   const schema = adapters.find((a) => a.name === s.adapter)
   const accounts = adapters.filter((a) => a.kind === 'account')
-  const providers = adapters.filter((a) => a.kind !== 'account')
-  function select(a: State['adapters'][number]) {
-    if (a.name !== s.adapter)
-      set({ ...s, role: a.fixedRole || fresh(panel).role, adapter: a.name, params: {} })
+  const [visible, reveal] = useState(!s.name)
+  function select(a: Adapter | undefined) {
+    if (!a || a.name === s.adapter) return
+    reveal(true)
+    set({
+      ...s,
+      role: a.fixedRole || fresh(panel).role,
+      adapter: a.name,
+      params: a.kind === 'nodes' ? { text: initialYaml } : {},
+    })
   }
-  const advancedFields = (
-    <>
-      {!schema?.fixedRole && (
-        <label className="field">
-          节点角色
-          <select value={s.role} onChange={(e) => set({ ...s, role: e.target.value })}>
-            {panel.data.roles.map((r) => (
-              <option key={r.name} value={r.name}>
-                {title(r)}
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
-      <div className="columns">
-        {(['include', 'exclude'] as const).map((key) => (
-          <label className="field" key={key}>
-            {key === 'include' ? '只保留含关键词的节点' : '排除含关键词的节点'}
-            <input
-              placeholder="多个关键词用逗号分隔"
-              defaultValue={s[key]?.join(', ')}
-              onChange={(e) => set({ ...s, [key]: words(e.target.value) })}
-            />
-          </label>
-        ))}
-      </div>
-      <div className="columns">
-        <label className="field">
-          名称后缀
-          <input
-            placeholder="可选"
-            value={s.label ?? ''}
-            onChange={(e) => set({ ...s, label: e.target.value })}
-          />
-        </label>
-        <label className="field">
-          备注
-          <input value={s.note ?? ''} onChange={(e) => set({ ...s, note: e.target.value })} />
-        </label>
-      </div>
-    </>
-  )
-  return (
-    <>
-      <div className="segmented" aria-label="来源类型">
-        {providers.map((a) => (
-          <button
-            key={a.name}
-            type="button"
-            aria-pressed={schema?.kind === a.kind}
-            onClick={() => select(a)}
-          >
-            {a.title}
-          </button>
-        ))}
-        {accounts[0] && (
-          <button
-            type="button"
-            aria-pressed={schema?.kind === 'account'}
-            onClick={() => {
-              const first = accounts[0]
-              if (first && schema?.kind !== 'account') select(first)
-            }}
-          >
-            服务商账号
-          </button>
-        )}
-      </div>
-      {schema?.kind === 'account' && (
-        <div className="field">
-          服务商
-          <Combobox.Root
-            items={accounts}
-            value={schema}
-            itemToStringLabel={(a) => a.title}
-            itemToStringValue={(a) => a.name}
-            onValueChange={(a) => {
-              if (a) select(a)
-            }}
-          >
-            <Combobox.Trigger className="btn vendor-trigger" aria-label="选择服务商">
-              <Combobox.Value />
-              <ChevronsUpDown size={15} />
-            </Combobox.Trigger>
-            <Combobox.Portal>
-              <Combobox.Positioner sideOffset={5} className="vendor-position">
-                <Combobox.Popup className="vendor-popup">
-                  <Combobox.Input
-                    aria-label="搜索服务商"
-                    placeholder="搜索服务商"
-                    autoComplete="off"
-                  />
-                  <Combobox.Empty className="vendor-empty">找不到服务商</Combobox.Empty>
-                  <Combobox.List className="vendor-list">
-                    {(a: State['adapters'][number]) => (
-                      <Combobox.Item className="vendor-option" key={a.name} value={a}>
-                        {a.title}
-                        <Combobox.ItemIndicator>
-                          <Check size={15} />
-                        </Combobox.ItemIndicator>
-                      </Combobox.Item>
-                    )}
-                  </Combobox.List>
-                </Combobox.Popup>
-              </Combobox.Positioner>
-            </Combobox.Portal>
-          </Combobox.Root>
-        </div>
-      )}
-      {schema?.fields.map(({ key, label, input, initial }) => {
-        const value = s.params[key] ?? initial
-        const change = (v: Source['params'][string]) =>
-          set({ ...s, params: { ...s.params, [key]: v } })
-        const text =
-          typeof value === 'string' ? value : Array.isArray(value) ? value.join(', ') : ''
-        if (input === 'url')
-          return <UrlField key={key} value={text} change={change} editing={!!s.name} />
-        if (input === 'preset')
-          return (
-            <label key={key} className="field">
-              {label}
-              <select
-                value={text}
-                onChange={(e) => {
-                  const params = { ...s.params }
-                  delete params.names
-                  if (e.target.value) params[key] = e.target.value
-                  else delete params[key]
-                  set({ ...s, params })
-                }}
-              >
-                <option value="">原样导入</option>
-                {Object.entries(initial).map(([id, name]) => (
-                  <option key={id} value={id}>
-                    {name}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )
-        if (input === 'pairs') {
-          if (!s.params.preset) return null
-          const pairs = typeof value === 'object' && !Array.isArray(value) ? value : {}
-          return (
-            <details key={key}>
-              <summary>{label}</summary>
-              <div className="stack inset">
-                {Object.entries(pairs).map(([id, name]) => (
-                  <label className="field" key={id}>
-                    {id}
-                    <input
-                      required
-                      value={name}
-                      onChange={(e) => change({ ...pairs, [id]: e.target.value })}
-                    />
-                  </label>
-                ))}
-              </div>
-            </details>
-          )
-        }
-        if (input === 'code') return <ManualNodes key={key} value={text} onChange={change} />
+  function renderField({ key, label, input, initial }: Adapter['fields'][number]) {
+    const value = s.params[key] ?? initial
+    const update = (v: Source['params'][string]) => set({ ...s, params: { ...s.params, [key]: v } })
+    const text = typeof value === 'string' ? value : ''
+    switch (input) {
+      case 'url':
         return (
-          <label key={s.adapter + key} className="field">
-            {label}
-            <input
+          <Form.Item key={key} label={label} required>
+            <Input.Password
+              aria-label={label}
+              placeholder="https://"
               required
               autoComplete="off"
-              type={input === 'list' ? 'text' : input}
-              defaultValue={text}
-              onChange={(e) => change(input === 'list' ? words(e.target.value) : e.target.value)}
+              spellCheck={false}
+              value={text}
+              visibilityToggle={{ visible, onVisibleChange: reveal }}
+              onChange={(e) => update(e.target.value.trim())}
             />
-          </label>
+          </Form.Item>
         )
-      })}
-      <label className="field">
-        来源名称
-        <input
-          placeholder="例如 日常线路"
-          value={s.title ?? s.name}
-          required
-          onChange={(e) => set({ ...s, title: e.target.value })}
+      case 'code':
+        return <ManualNodes key={key} value={text} onChange={update} />
+      case 'preset':
+        return (
+          <Form.Item key={key} label={label}>
+            <Select
+              aria-label={label}
+              value={text}
+              options={[
+                { label: '原样导入', value: '' },
+                ...Object.entries(initial).map(([id, name]) => ({ value: id, label: name })),
+              ]}
+              onChange={(preset) => {
+                const params = { ...s.params }
+                delete params.names
+                if (preset) params[key] = preset
+                else delete params[key]
+                set({ ...s, params })
+              }}
+            />
+          </Form.Item>
+        )
+      case 'pairs': {
+        if (!s.params.preset || typeof value === 'string' || Array.isArray(value)) return null
+        return (
+          <Collapse
+            key={key}
+            size="small"
+            items={[
+              {
+                key,
+                label,
+                children: (
+                  <Flex vertical gap={10}>
+                    {Object.entries(value).map(([id, name]) => (
+                      <Input
+                        key={id}
+                        prefix={<Typography.Text type="secondary">{id}</Typography.Text>}
+                        aria-label={id}
+                        required
+                        value={name}
+                        onChange={(e) => update({ ...value, [id]: e.target.value })}
+                      />
+                    ))}
+                  </Flex>
+                ),
+              },
+            ]}
+          />
+        )
+      }
+      case 'list':
+        return (
+          <Form.Item label={label} key={key}>
+            <Select
+              aria-label={label}
+              mode="tags"
+              tokenSeparators={[',', '，', '\n']}
+              value={Array.isArray(value) ? value : []}
+              onChange={update}
+            />
+          </Form.Item>
+        )
+      default: {
+        const props = {
+          required: true,
+          autoComplete: 'off',
+          'aria-label': label,
+          value: text,
+          onChange: (event: React.ChangeEvent<HTMLInputElement>) => update(event.target.value),
+        }
+        return (
+          <Form.Item key={s.adapter + key} label={label} required>
+            {input === 'password' ? <Input.Password {...props} /> : <Input {...props} />}
+          </Form.Item>
+        )
+      }
+    }
+  }
+  const adapterModes = [
+    { value: 'url', label: '订阅链接', icon: <CloudDownloadOutlined /> },
+    { value: 'nodes', label: '自定义节点', icon: <CodeOutlined /> },
+    ...(accounts.length ? [{ value: 'account', label: '服务商账号', icon: <UserOutlined /> }] : []),
+  ]
+  const filters = (['include', 'exclude'] as const).map((key) => {
+    const label = key === 'include' ? '保留关键词' : '排除关键词'
+    return (
+      <Form.Item key={key} label={label}>
+        <Select
+          mode="tags"
+          aria-label={label}
+          tokenSeparators={[',', '，', '\n']}
+          value={s[key] ?? []}
+          placeholder="输入后回车"
+          onChange={(v) => set({ ...s, [key]: v })}
         />
-      </label>
-      <details>
-        <summary>筛选、后缀与角色</summary>
-        <div className="stack inset">{advancedFields}</div>
-      </details>
-    </>
+      </Form.Item>
+    )
+  })
+  return (
+    <Form component={false} layout="vertical">
+      <Segmented
+        className="source-kinds"
+        block
+        aria-label="来源类型"
+        options={adapterModes}
+        value={schema?.kind ?? 'url'}
+        onChange={(kind) => {
+          if (kind !== schema?.kind) select(adapters.find((a) => a.kind === kind))
+        }}
+      />
+      <div className="source-form stack">
+        {schema?.kind === 'account' && (
+          <Form.Item label="服务商">
+            <Select
+              aria-label="选择服务商"
+              showSearch={{ optionFilterProp: 'label' }}
+              value={s.adapter}
+              options={accounts.map((a) => ({ value: a.name, label: a.title }))}
+              onChange={(name) => select(accounts.find((a) => a.name === name))}
+            />
+          </Form.Item>
+        )}
+        {schema?.fields.map(renderField)}
+        <Form.Item label="来源名称">
+          <Input
+            aria-label="来源名称"
+            placeholder={namedSource({ ...s, title: '' }, panel).title || '例如 日常线路'}
+            value={s.title ?? s.name}
+            onChange={(e) => set({ ...s, title: e.target.value })}
+          />
+        </Form.Item>
+        <Collapse
+          size="small"
+          items={[
+            {
+              key: 'filters',
+              label: (
+                <Flex align="center" gap={8}>
+                  <FilterOutlined />
+                  筛选、角色与备注
+                </Flex>
+              ),
+              children: (
+                <div className="columns">
+                  {filters}
+                  <Form.Item label="节点角色">
+                    <Select
+                      aria-label="节点角色"
+                      disabled={!!schema?.fixedRole}
+                      value={s.role}
+                      options={roles.map((r) => ({ label: title(r), value: r.name }))}
+                      onChange={(role) => set({ ...s, role })}
+                    />
+                  </Form.Item>
+                  <Form.Item label="名称后缀">
+                    <Input
+                      aria-label="名称后缀"
+                      value={s.label ?? ''}
+                      onChange={(e) => set({ ...s, label: e.target.value })}
+                    />
+                  </Form.Item>
+                  <Form.Item label="备注">
+                    <Input
+                      aria-label="备注"
+                      value={s.note ?? ''}
+                      onChange={(e) => set({ ...s, note: e.target.value })}
+                    />
+                  </Form.Item>
+                </div>
+              ),
+            },
+          ]}
+        />
+      </div>
+    </Form>
   )
 }

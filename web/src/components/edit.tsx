@@ -1,37 +1,47 @@
+import { ArrowRightOutlined } from '@ant-design/icons'
+import { Alert, ConfigProvider, Descriptions, Flex, Tag, Typography } from 'antd'
 import { useRef, useState, type ReactNode } from 'react'
 
 import { api, VersionConflict, type Change, type Panel, type Preview } from '../api.ts'
 import { NodeList, ConfigButton } from './node-list.tsx'
-import { Dialog, Notice, Submit, useAction } from './ui.tsx'
+import { Dialog, Submit, useAction } from './ui.tsx'
 
 export function Summary({ preview: p }: { preview: Preview }) {
   return (
-    <div className="stack">
-      <h3>{p.note}</h3>
-      {p.subscriptionId && (
-        <div className="actions">
+    <Flex vertical gap={16}>
+      <Flex justify="space-between" align="center" wrap gap={8}>
+        <Typography.Text strong>{p.note}</Typography.Text>
+        {p.subscriptionId && (
           <ConfigButton sub={{ name: p.subscriptionId, title: '待生成的配置' }} draftKey={p.key} />
-        </div>
-      )}
+        )}
+      </Flex>
       {p.inspection && <NodeList data={p.inspection} />}
-      {p.ruleCount !== undefined && <b>已读取 {p.ruleCount} 条有效规则</b>}
+      {p.ruleCount !== undefined && <Tag color="success">已读取 {p.ruleCount} 条有效规则</Tag>}
       {p.effects.length > 0 && (
-        <div className="table">
-          {p.effects.map((e) => (
-            <div className="row" key={e.host}>
-              <b>{e.host}</b>
-              <span>
-                {e.before || '兜底'} → {e.after || '兜底'}
-              </span>
-            </div>
-          ))}
-        </div>
+        <Descriptions
+          size="small"
+          bordered
+          column={1}
+          items={p.effects.map((e) => ({
+            key: e.host,
+            label: e.host,
+            children: (
+              <Flex align="center" gap={10} wrap>
+                {e.before || '兜底'}
+                <ArrowRightOutlined />
+                <Typography.Text strong>{e.after || '兜底'}</Typography.Text>
+              </Flex>
+            ),
+          }))}
+        />
       )}
       {p.warnings.map((w) => (
-        <Notice key={w}>{w}</Notice>
+        <Alert type="warning" key={w} title={w} showIcon />
       ))}
-      {p.checked > 0 && <small>Mihomo 已校验 {p.checked} 份配置</small>}
-    </div>
+      {p.checked > 0 && (
+        <Typography.Text type="secondary">Mihomo 已校验 {p.checked} 份配置</Typography.Text>
+      )}
+    </Flex>
   )
 }
 
@@ -69,6 +79,14 @@ export function Edit({
       className="stack"
       onSubmit={(event) => {
         event.preventDefault()
+        event.stopPropagation()
+        if (!result && !stale) {
+          const invalid = event.currentTarget.querySelector<HTMLElement>('[aria-invalid="true"]')
+          if (invalid) {
+            invalid.focus()
+            return
+          }
+        }
         void run(async () => {
           if (stale) {
             setBase((await panel.reload()).version)
@@ -86,7 +104,7 @@ export function Edit({
               const draft = change()
               const preview = await api<Preview>('preview', { base, ...draft })
               setResult({ preview, draft })
-              form.current?.closest('[role=dialog]')?.scrollTo(0, 0)
+              form.current?.closest('.ant-modal-body')?.scrollTo(0, 0)
             }
           } catch (error) {
             if (error instanceof VersionConflict) setStale(true)
@@ -96,7 +114,9 @@ export function Edit({
       }}
     >
       <fieldset disabled={busy || !!result || stale} hidden={!!result}>
-        <div className="stack">{children}</div>
+        <ConfigProvider componentDisabled={busy || !!result || stale}>
+          <div className="stack">{children}</div>
+        </ConfigProvider>
       </fieldset>
       {result && <Summary preview={result.preview} />}
       {failure}

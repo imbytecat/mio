@@ -1,5 +1,14 @@
-import { BookmarkPlus, ChevronRight, Clock, Globe, Plus, Search, X } from 'lucide-react'
-import { useState } from 'react'
+import {
+  BookOutlined,
+  ClockCircleOutlined,
+  CloseOutlined,
+  GlobalOutlined,
+  PlusOutlined,
+  RightOutlined,
+  SearchOutlined,
+} from '@ant-design/icons'
+import { Button, Checkbox, Input, Select, Tag } from 'antd'
+import { useRef, useState } from 'react'
 
 import { api, type Panel, type RouteEdit, type RuleDetails, type Override } from '../api.ts'
 import { Edit } from '../components/edit.tsx'
@@ -19,6 +28,8 @@ import { Routes, RuleEditor, targets, defaultSection } from '../routing/routes.t
 import { RuleSetEditor } from '../routing/rule-set-editor.tsx'
 import { Template } from '../routing/template.tsx'
 
+import '../styles/routing.css'
+
 export function Routing({
   panel,
   initial = '',
@@ -36,28 +47,25 @@ export function Routing({
   const action = useAction()
   const editSet = (name: string) =>
     void action.run(async () => pick(await api<RuleDetails>('rules/' + name)))
-  const insert = (set?: string) =>
-    edit({ action: 'insert', index: 0, section: defaultSection(data), ...(set ? { set } : {}) })
   if (quick) return <Query panel={panel} initial={initial} />
   return (
     <>
       <Header title="分流规则">
-        <div className="actions">
-          <button className="btn" onClick={() => show('query')}>
-            <Search size={15} />
+        <div className="actions routing-actions">
+          <Button icon={<SearchOutlined />} onClick={() => show('query')}>
             查域名
-          </button>
-          <button className="btn" onClick={() => show('template')}>
-            分流模板
-          </button>
-          <button className="btn" onClick={() => pick('new')}>
-            <Plus size={15} />
+          </Button>
+          <Button onClick={() => show('template')}>分流模板</Button>
+          <Button icon={<PlusOutlined />} onClick={() => pick('new')}>
             添加规则集
-          </button>
-          <button className="primary" onClick={() => insert()}>
-            <Plus size={15} />
+          </Button>
+          <Button
+            type="primary"
+            icon={<PlusOutlined />}
+            onClick={() => edit({ action: 'insert', index: 0, section: defaultSection(data) })}
+          >
             添加规则
-          </button>
+          </Button>
         </div>
       </Header>
       {action.failure}
@@ -115,24 +123,27 @@ function Personal({ panel, query }: { panel: Panel; query: string }) {
       <div className="order-break">
         <b>个人规则</b>
         <small>{rows.length}</small>
-        <button
-          className="text push"
+        <Button
+          type="link"
+          size="small"
+          className="push"
+          icon={<PlusOutlined />}
           onClick={() => {
             lock(false)
             set({ host: '', target: 'DIRECT', expiresAt: 0, includeSubdomains: false })
           }}
         >
           添加个人规则
-        </button>
+        </Button>
       </div>
       <div>
         {rows.map((o) => (
           <div className="row wrap" key={o.host}>
             <Identity
-              icon={o.expiresAt ? Clock : Globe}
+              icon={o.expiresAt ? ClockCircleOutlined : GlobalOutlined}
               title={
                 <>
-                  {o.host} <small className="origin">个人</small>
+                  {o.host} <Tag>个人</Tag>
                 </>
               }
               detail={
@@ -143,18 +154,19 @@ function Personal({ panel, query }: { panel: Panel; query: string }) {
             {o.expiresAt > 0 && o.expiresAt * 1000 <= Date.now() && <Badge warn>已到期</Badge>}
             <b>{o.target}</b>
             <div className="actions dense">
-              <button
-                className="text"
+              <Button
+                type="link"
+                size="small"
                 onClick={() => {
                   lock(true)
                   set(o)
                 }}
               >
                 编辑
-              </button>
-              <button className="text bad" onClick={() => del(o)}>
+              </Button>
+              <Button type="text" danger size="small" onClick={() => del(o)}>
                 删除
-              </button>
+              </Button>
             </div>
           </div>
         ))}
@@ -174,45 +186,44 @@ function Personal({ panel, query }: { panel: Panel; query: string }) {
         >
           <label className="field">
             域名
-            <input
+            <Input
               data-focus
               required
+              autoComplete="off"
+              spellCheck={false}
               readOnly={previous}
               value={draft.host}
               placeholder="example.com"
               onChange={(e) => set({ ...draft, host: e.target.value })}
             />
           </label>
-          <label className="field">
+          <div className="field">
             目标出口
-            <select
+            <Select
+              aria-label="目标出口"
+              showSearch
               value={draft.target}
-              onChange={(e) => set({ ...draft, target: e.target.value })}
-            >
-              {targets(data)}
-            </select>
-          </label>
-          <label className="flex">
-            <input
-              type="checkbox"
-              checked={draft.includeSubdomains}
-              onChange={(e) => set({ ...draft, includeSubdomains: e.target.checked })}
+              options={targets(data)}
+              onChange={(target) => set({ ...draft, target })}
             />
+          </div>
+          <Checkbox
+            checked={draft.includeSubdomains}
+            onChange={(e) => set({ ...draft, includeSubdomains: e.target.checked })}
+          >
             包括子域名
-          </label>
-          <label className="flex">
-            <input
-              type="checkbox"
-              checked={!!draft.expiresAt}
-              onChange={(e) =>
-                set({
-                  ...draft,
-                  expiresAt: e.target.checked ? Math.floor(Date.now() / 1000) + 1800 : 0,
-                })
-              }
-            />
+          </Checkbox>
+          <Checkbox
+            checked={!!draft.expiresAt}
+            onChange={(e) =>
+              set({
+                ...draft,
+                expiresAt: e.target.checked ? Math.floor(Date.now() / 1000) + 1800 : 0,
+              })
+            }
+          >
             {draft.expiresAt ? timestamp(draft.expiresAt) + ' 到期' : '30 分钟后到期'}
-          </label>
+          </Checkbox>
         </Edit>
       )}
       {removing && (
@@ -232,9 +243,10 @@ function Personal({ panel, query }: { panel: Panel; query: string }) {
 }
 
 function Query({ panel, initial }: { panel: Panel; initial: string }) {
-  const [input, set] = useState(initial)
+  const form = useRef<HTMLFormElement>(null)
+  const [input, set] = useState(() => normalizeHost(initial))
   const [subscription, select] = useState('')
-  const [host, inspect] = useState(initial)
+  const [host, inspect] = useState(input)
   const [error, report] = useState('')
   const [inbox, save] = useState(() => {
     try {
@@ -263,34 +275,42 @@ function Query({ panel, initial }: { panel: Panel; initial: string }) {
       update([normal, ...inbox.filter((x) => x !== normal)])
       set('')
       inspect('')
-    } else inspect(normal)
+    } else {
+      inspect(normal)
+      form.current?.scrollIntoView({ block: 'nearest' })
+    }
   }
   const { data } = panel
   return (
     <>
       {!!data.subscriptions.length && (
-        <label className="field query-scope">
+        <div className="field query-scope">
           推演范围
-          <select value={subscription} onChange={(e) => select(e.target.value)}>
-            <option value="">全部规则</option>
-            {data.subscriptions.map((s) => (
-              <option key={s.name} value={s.name}>
-                {s.title || s.name}
-              </option>
-            ))}
-          </select>
-        </label>
+          <Select
+            aria-label="推演范围"
+            value={subscription}
+            onChange={select}
+            options={[
+              { value: '', label: '全部规则' },
+              ...data.subscriptions.map((s) => ({ value: s.name, label: s.title || s.name })),
+            ]}
+          />
+        </div>
       )}
       <form
-        className="query"
+        ref={form}
+        className="route-query"
         onSubmit={(e) => {
           e.preventDefault()
           query(input)
         }}
       >
         <div className="flex">
-          <input
+          <Input
             data-focus
+            allowClear
+            autoComplete="off"
+            spellCheck={false}
             aria-label="域名或网址"
             value={input}
             placeholder="输入域名或粘贴网址"
@@ -300,16 +320,19 @@ function Query({ panel, initial }: { panel: Panel; initial: string }) {
               report('')
             }}
           />
-          <button className="primary">
-            <Search size={16} />
+          <Button type="primary" htmlType="submit" icon={<SearchOutlined />}>
             查询
-          </button>
+          </Button>
         </div>
         <div className="actions">
-          <button type="button" className="text" onClick={() => query(input, true)}>
-            <BookmarkPlus size={14} />
+          <Button
+            type="link"
+            size="small"
+            icon={<BookOutlined />}
+            onClick={() => query(input, true)}
+          >
             存到待处理
-          </button>
+          </Button>
           <small>只提交域名，不发送路径和参数</small>
         </div>
         {error && <Notice>{error}</Notice>}
@@ -327,16 +350,16 @@ function Query({ panel, initial }: { panel: Panel; initial: string }) {
           <div className="table">
             {inbox.map((name) => (
               <div className="row" key={name}>
-                <button className="text break" onClick={() => query(name)}>
+                <Button type="link" className="route-name" onClick={() => query(name)}>
                   {name}
-                </button>
-                <button
+                </Button>
+                <Button
+                  type="text"
                   aria-label="移出待处理"
-                  className="icon push"
+                  className="push"
+                  icon={<CloseOutlined />}
                   onClick={() => update(inbox.filter((x) => x !== name))}
-                >
-                  <X size={15} />
-                </button>
+                />
               </div>
             ))}
           </div>
@@ -347,22 +370,21 @@ function Query({ panel, initial }: { panel: Panel; initial: string }) {
         <Section title="与预期不同的域名" count={data.drift.length}>
           <div className="table">
             {data.drift.map((e) => (
-              <button
-                className="row"
+              <Button
+                type="text"
+                block
+                className="route-drift"
                 key={e.host}
-                onClick={() => {
-                  query(e.host)
-                  window.scrollTo(0, 0)
-                }}
+                onClick={() => query(e.host)}
               >
                 <Identity
-                  icon={Globe}
+                  icon={GlobalOutlined}
                   tone="sand"
                   title={e.host}
                   detail={'预期 ' + (e.before || '兜底') + ' · 当前 ' + (e.after || '兜底')}
                 />
-                <ChevronRight size={16} />
-              </button>
+                <RightOutlined />
+              </Button>
             ))}
           </div>
         </Section>

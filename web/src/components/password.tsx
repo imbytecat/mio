@@ -1,5 +1,6 @@
-import { Eye, EyeOff } from 'lucide-react'
-import { useId, useState } from 'react'
+import { LockOutlined } from '@ant-design/icons'
+import { Collapse, Form, Input, Typography } from 'antd'
+import { useId } from 'react'
 
 export function PasswordField({
   label,
@@ -13,41 +14,32 @@ export function PasswordField({
   focus?: boolean
 }) {
   const id = useId()
-  const [visible, show] = useState(false)
   return (
-    <div className="field">
-      <label htmlFor={id}>{label}</label>
-      <div className="password-input">
-        <input
-          id={id}
-          data-focus={focus || undefined}
-          name={name}
-          type={visible ? 'text' : 'password'}
-          required
-          autoComplete={current ? 'current-password' : 'new-password'}
-          autoCapitalize="none"
-          spellCheck={false}
-        />
-        <button
-          type="button"
-          className="icon"
-          aria-label={(visible ? '隐藏' : '显示') + label}
-          onClick={() => show(!visible)}
-        >
-          {visible ? <EyeOff size={17} /> : <Eye size={17} />}
-        </button>
-      </div>
-    </div>
+    <Form.Item
+      label={label}
+      htmlFor={id}
+      required
+      extra={name === 'newPassword' ? '12 到 128 个字符' : undefined}
+    >
+      <Input.Password
+        id={id}
+        prefix={<LockOutlined />}
+        aria-label={label}
+        data-focus={focus || undefined}
+        name={name}
+        autoComplete={current ? 'current-password' : 'new-password'}
+        required
+        autoCapitalize="none"
+        spellCheck={false}
+      />
+    </Form.Item>
   )
 }
 
 export function NewPasswordFields() {
   return (
     <>
-      <div>
-        <PasswordField label="新密码" name="newPassword" />
-        <small className="block inset">12 到 128 个字符。建议使用密码管理器生成并保存。</small>
-      </div>
+      <PasswordField label="新密码" name="newPassword" />
       <PasswordField label="确认新密码" name="confirmPassword" />
     </>
   )
@@ -66,17 +58,30 @@ export function newPassword(form: FormData) {
 
 export function PasswordHelp() {
   return (
-    <details className="login-help">
-      <summary>忘记密码？</summary>
-      <p>在部署 Mio 的主机上执行对应命令，按提示输入新密码。</p>
-      <small>直接运行</small>
-      <code>./mio reset-password</code>
-      <small>Docker Compose</small>
-      <code>docker compose exec mio /mio reset-password -data /data</code>
-      <p>
-        使用自定义数据目录时，请指定相同的 <code>-data</code>{' '}
-        路径。重置会退出所有面板登录，保留订阅和分享链接。
-      </p>
-    </details>
+    <Collapse
+      ghost
+      size="small"
+      items={[
+        {
+          key: 'recover',
+          label: '忘记密码？',
+          children: (
+            <div className="stack dense">
+              <Typography.Text>在部署主机上运行</Typography.Text>
+              <Typography.Text code copyable>
+                ./mio reset-password
+              </Typography.Text>
+              <Typography.Text>Docker Compose</Typography.Text>
+              <Typography.Text code copyable>
+                docker compose exec mio /mio reset-password -data /data
+              </Typography.Text>
+              <Typography.Text type="secondary">
+                自定义目录请带上原来的 -data 路径。重置会退出所有面板会话，订阅和分享链接保留。
+              </Typography.Text>
+            </div>
+          ),
+        },
+      ]}
+    />
   )
 }
