@@ -74,9 +74,28 @@ export interface SourceSpec {
   excludeFilter?: string
   excludeType?: string
   rename?: Rename[]
+  /** add: a flag in front of every name (its own, or its region's); remove: no flags. */
+  flag?: FlagMode
   prefix?: string
   suffix?: string
   set?: Partial<Record<Settable, boolean>>
+}
+
+export type FlagMode = 'add' | 'remove'
+
+/** A country or area nodes are named after. */
+export interface Region {
+  code: string
+  flag: string
+  name: string
+  /** Matches names of nodes in the region; works in Mihomo and in the browser. */
+  pattern: string
+}
+
+export interface Regions {
+  regions: Region[]
+  /** Matches the notices subscriptions list as nodes: traffic left, expiry, website. */
+  notices: string
 }
 
 /** A source of the library, shared by every profile. */

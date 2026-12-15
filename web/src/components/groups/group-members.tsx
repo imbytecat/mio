@@ -20,6 +20,7 @@ import {
 import { useMemo, useState } from 'react'
 
 import { OutboundPicker } from '@/components/outbound-picker'
+import { RegionChips } from '@/components/region-chips'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/menu'
 import { Spinner } from '@/components/ui/misc'
@@ -381,9 +382,10 @@ function Filters({ group, onDraft }: { group: GroupView; onDraft: (d: FilterDraf
           onDraft={(v) => onDraft({ filter: v })}
           onCommit={set('filter', '节点筛选')}
         />
+        <RegionChips value={group.filter} onChange={set('filter', '节点筛选')} />
         <p className="text-xs leading-relaxed text-muted-foreground">
-          正则表达式，作用于代理集合和「包含全部节点」，手动添加的不受影响。多个表达式用 `
-          分隔，满足任意一个即可。
+          正则表达式，作用于代理集合和「包含全部节点」，手动添加的不受影响。点地区自动填写；多个表达式用
+          ` 分隔，满足任意一个即可，成员按表达式的顺序排列。
         </p>
       </div>
       <div className="grid gap-1.5">
@@ -397,6 +399,11 @@ function Filters({ group, onDraft }: { group: GroupView; onDraft: (d: FilterDraf
           placeholder="例如 (?i)剩余|到期|官网"
           onDraft={(v) => onDraft({ excludeFilter: v })}
           onCommit={set('exclude-filter', '排除筛选')}
+        />
+        <RegionChips
+          exclude
+          value={group.excludeFilter}
+          onChange={set('exclude-filter', '排除筛选')}
         />
         <p className="text-xs leading-relaxed text-muted-foreground">
           对所有成员生效，包括手动添加的。

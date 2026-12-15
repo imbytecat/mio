@@ -102,12 +102,14 @@ describe('the library form', () => {
       { key: 2, pattern: '', target: 'ignored' },
     ]
     form.set = { udp: true, tfo: undefined }
+    form.flag = 'add'
     expect(specOf(form)).toEqual({
       name: 'example',
       kind: 'subscription',
       url: 'https://sub.example.com/x',
       header: { 'User-Agent': ['clash.meta'] },
       rename: [{ pattern: '^\\[(.+?)\\]', target: '$1 ' }],
+      flag: 'add',
       set: { udp: true },
     })
   })
@@ -118,6 +120,7 @@ describe('the library form', () => {
       kind: 'nodes' as const,
       nodes: '- {name: a, type: direct}\n',
       prefix: '家 | ',
+      flag: 'remove' as const,
       set: { 'skip-cert-verify': false, udp: true },
     }
     const again = specOf(formOf(spec, 'nodes'))
@@ -126,6 +129,7 @@ describe('the library form', () => {
     expect(sameSpec(again, { ...spec, nodes: again.nodes! })).toBe(true)
     expect(sameSpec(specOf(formOf(again, 'nodes')), again)).toBe(true)
     expect(sameSpec(again, { ...again, prefix: '' })).toBe(false)
+    expect(sameSpec(again, { ...again, flag: 'add' })).toBe(false)
     expect(sameSpec({ ...spec, set: { udp: true, 'skip-cert-verify': false } }, spec)).toBe(true)
   })
 

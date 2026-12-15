@@ -37,6 +37,16 @@ func (s *Server) sourceRoutes(api *http.ServeMux) {
 	}))
 	api.HandleFunc("POST /api/sources/{id}/refresh", s.admin(s.refreshSource))
 	api.HandleFunc("POST /api/preview/source", s.admin(withBody(s.previewSource)))
+	api.HandleFunc("GET /api/regions", s.admin(func(http.ResponseWriter, *http.Request) (any, error) {
+		return regions{node.Regions, node.Notices}, nil
+	}))
+}
+
+// regions is what the panel offers to pick nodes by: the regions Mio
+// recognizes and the notices subscriptions put among nodes.
+type regions struct {
+	Regions []node.Region `json:"regions"`
+	Notices string        `json:"notices"`
 }
 
 // loadSource reads a source of the library.

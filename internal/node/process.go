@@ -57,6 +57,9 @@ type Rules struct {
 	// Override sets fields on every node kept, and renames them through
 	// proxy-name, additional-prefix and additional-suffix.
 	Override map[string]any
+	// Flag is Mio's own: FlagAdd or FlagRemove, applied after proxy-name.
+	// An added flag goes in front of the prefix.
+	Flag string
 }
 
 // Outcome is what processing does with one node of the source.
@@ -75,7 +78,7 @@ type Outcome struct {
 
 // Process keeps and renames nodes like Mihomo's provider parser: every
 // filter in order, then exclude-type, exclude-filter, dialer-proxy and
-// override. Names are deduplicated by their original value. Kept nodes come
+// override, with Mio's flags. Names are deduplicated by their original value. Kept nodes come
 // first, in Mihomo's order, then the dropped ones in source order; nodes
 // without a name have no outcome. The source is not modified.
 func Process(nodes []Node, r Rules) ([]Outcome, error) {
@@ -125,7 +128,7 @@ func Process(nodes []Node, r Rules) ([]Outcome, error) {
 			if r.DialerProxy != "" {
 				m["dialer-proxy"] = r.DialerProxy
 			}
-			applyOverride(m, r.Override, renames)
+			applyOverride(m, r.Override, renames, r.Flag)
 			out = append(out, Outcome{Name: name, Source: n, Node: m})
 		}
 	}
@@ -173,7 +176,7 @@ func nameRules(override map[string]any) ([]rename, error) {
 var overrideKeys = []string{"tfo", "mptcp", "udp", "udp-over-tcp", "up", "down", "dialer-proxy",
 	"skip-cert-verify", "name-cert-verify", "interface-name", "routing-mark", "ip-version"}
 
-func applyOverride(m Node, override map[string]any, renames []rename) {
+func applyOverride(m Node, override map[string]any, renames []rename, flagMode string) {
 	for _, key := range overrideKeys {
 		if v, ok := override[key]; ok {
 			m[key] = v
@@ -185,11 +188,15 @@ func applyOverride(m Node, override map[string]any, renames []rename) {
 			name = replaced
 		}
 	}
+	name, flag := flagged(name, flagMode)
 	if prefix, ok := override["additional-prefix"]; ok {
 		name = Str(prefix) + name
 	}
 	if suffix, ok := override["additional-suffix"]; ok {
 		name += Str(suffix)
+	}
+	if flag != "" {
+		name = flag + " " + name
 	}
 	m["name"] = name
 }

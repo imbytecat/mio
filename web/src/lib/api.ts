@@ -6,6 +6,7 @@ import type {
   LogPage,
   Profile,
   ProfileInfo,
+  Regions,
   Resolution,
   RuleSetView,
   SessionStatus,
@@ -133,6 +134,7 @@ export const api = {
   refreshSource: (id: string) => post<Source>(`/api/sources/${enc(id)}/refresh`),
   /** What a source being edited gives devices; starts downloading a new subscription. */
   previewSource: (spec: SourceSpec) => post<SourcePreview>('/api/preview/source', { spec }),
+  regions: () => get<Regions>('/api/regions'),
   convert: (text: string) =>
     post<{ proxies: ConvertedProxy[]; skipped: number }>('/api/convert', { text }),
   /** What devices get for a config, compiled from Mio's copies of its downloads. */

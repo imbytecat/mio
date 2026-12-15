@@ -22,6 +22,7 @@ import {
   summarize,
   typeLabel,
 } from '@/components/proxies/helpers'
+import { RegionChips } from '@/components/region-chips'
 import { Button } from '@/components/ui/button'
 import { SheetContent, SheetLayout } from '@/components/ui/dialog'
 import { Field, Input, Textarea } from '@/components/ui/input'
@@ -112,6 +113,12 @@ const SET_OPTIONS = [
   { value: 'keep', label: '保持原样' },
   { value: 'on', label: '全部开启' },
   { value: 'off', label: '全部关闭' },
+] as const
+
+const FLAG_OPTIONS = [
+  { value: 'keep', label: '保持原样' },
+  { value: 'add', label: '加上', hint: '按名称里的地区加上，已有的移到最前面' },
+  { value: 'remove', label: '去掉' },
 ] as const
 
 /** Library editing invalidates what pages show about sources. */
@@ -483,31 +490,41 @@ export function SourceSheet({
                   : '保留、排除、改名、统一设置 · 所有配置共用'
               }
             >
-              <div className="grid gap-5 sm:grid-cols-2">
-                <Field
-                  htmlFor="source-filter"
-                  label="只保留名称匹配的节点"
-                  hint="正则，多个用 ` 分隔，例如 (?i)港|hk"
-                >
+              <Field
+                htmlFor="source-filter"
+                label="只保留名称匹配的节点"
+                hint="点地区自动填写，也可以直接写正则；多个用 ` 分隔，按顺序排列"
+              >
+                <div className="grid gap-2">
                   <Input
                     id="source-filter"
                     value={form.filter}
                     onChange={(e) => set('filter', e.target.value)}
                     className="font-mono"
                   />
-                </Field>
-                <Field
-                  htmlFor="source-exclude"
-                  label="排除名称匹配的节点"
-                  hint="正则，例如 到期|剩余|官网"
-                >
+                  <RegionChips value={form.filter} onChange={(v) => set('filter', v)} />
+                </div>
+              </Field>
+              <Field
+                htmlFor="source-exclude"
+                label="排除名称匹配的节点"
+                hint="正则，例如 到期|剩余|官网"
+              >
+                <div className="grid gap-2">
                   <Input
                     id="source-exclude"
                     value={form.excludeFilter}
                     onChange={(e) => set('excludeFilter', e.target.value)}
                     className="font-mono"
                   />
-                </Field>
+                  <RegionChips
+                    exclude
+                    value={form.excludeFilter}
+                    onChange={(v) => set('excludeFilter', v)}
+                  />
+                </div>
+              </Field>
+              <div className="grid gap-5 sm:grid-cols-2">
                 <Field
                   htmlFor="source-exclude-type"
                   label="排除协议"
@@ -520,7 +537,15 @@ export function SourceSheet({
                     className="font-mono"
                   />
                 </Field>
-                <div className="grid grid-cols-2 gap-3">
+                <Field label="国旗" hint="加上的国旗放在名称最前面">
+                  <Select
+                    aria-label="国旗"
+                    value={form.flag || 'keep'}
+                    onChange={(v) => set('flag', v === 'keep' ? '' : v)}
+                    options={[...FLAG_OPTIONS]}
+                  />
+                </Field>
+                <div className="grid grid-cols-2 gap-3 sm:col-span-2">
                   <Field htmlFor="source-prefix" label="名称前缀">
                     <Input
                       id="source-prefix"
@@ -541,7 +566,7 @@ export function SourceSheet({
 
               <Field
                 label="改名"
-                hint="按顺序把名称里匹配正则的部分换掉，可以用 $1 引用括号里的内容；替换为空就是删掉。前缀和后缀在改名之后加。"
+                hint="按顺序把名称里匹配正则的部分换掉，可以用 $1 引用括号里的内容；替换为空就是删掉。国旗、前缀和后缀在改名之后加。"
               >
                 <div className="grid gap-2">
                   {renameRows.map((r, i) => (

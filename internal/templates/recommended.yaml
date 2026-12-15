@@ -71,7 +71,7 @@ proxy-groups:
     type: url-test
     tolerance: 50
     include-all: true
-    exclude-filter: "(?i)🇨🇳|回国|中国|China"
+    exclude-filter: "🇨🇳|回国|回國|中国(?![香台澳]|移动|联通|电信)|中國(?![香台澳]|移動|聯通|電信)|China(?! ?(?:Mobile|Unicom|Telecom))|CHINA(?! ?(?:MOBILE|UNICOM|TELECOM))|(?<![A-Za-z])(?:CN|CHN)(?![A-Za-z])"
   # 落地节点（ExitNode、Surfshark、PrivateVPN）的前置代理。
   # 落地节点（经 Dialer 转发的出口）：在对应 proxy-provider 上设置
   # override: { dialer-proxy: Dialer }，它们不会参与 UrlTest，也不会被选作入口。
@@ -79,18 +79,18 @@ proxy-groups:
     type: select
     proxies: [ UrlTest, DIRECT ]
     include-all: true
-    exclude-filter: "(?i)🇨🇳|回国|中国|China"
+    exclude-filter: "🇨🇳|回国|回國|中国(?![香台澳]|移动|联通|电信)|中國(?![香台澳]|移動|聯通|電信)|China(?! ?(?:Mobile|Unicom|Telecom))|CHINA(?! ?(?:MOBILE|UNICOM|TELECOM))|(?<![A-Za-z])(?:CN|CHN)(?![A-Za-z])"
   - name: Proxy
     type: select
     proxies: [ UrlTest, Dialer ]
     include-all: true
-    exclude-filter: "(?i)🇨🇳|回国|中国|China"
+    exclude-filter: "🇨🇳|回国|回國|中国(?![香台澳]|移动|联通|电信)|中國(?![香台澳]|移動|聯通|電信)|China(?! ?(?:Mobile|Unicom|Telecom))|CHINA(?! ?(?:MOBILE|UNICOM|TELECOM))|(?<![A-Za-z])(?:CN|CHN)(?![A-Za-z])"
   # DIRECT 在前：在国内直连；身在国外时手动选回国节点，国内服务即按中国 IP 访问。
   - name: 🇨🇳 CN
     type: select
     proxies: [ DIRECT ]
     include-all: true
-    filter: "(?i)🇨🇳|回国|中国|China"
+    filter: "🇨🇳|回国|回國|中国(?![香台澳]|移动|联通|电信)|中國(?![香台澳]|移動|聯通|電信)|China(?! ?(?:Mobile|Unicom|Telecom))|CHINA(?! ?(?:MOBILE|UNICOM|TELECOM))|(?<![A-Za-z])(?:CN|CHN)(?![A-Za-z])"
   # 国家组默认 Proxy：没有对应国家节点、也没人手动选过时，经 UrlTest 照样能上网。
   # 想让某个国家组地区优先：把它 proxies 里的 Proxy 删掉，组内第一个国家节点即成默认值
   # （没有该国节点时组为空，需自行处理）。Mihomo 无法把 Proxy 追加到节点之后。
@@ -99,64 +99,64 @@ proxy-groups:
     type: select
     proxies: [ Proxy ]
     include-all: true
-    filter: "(?i)🇩🇪|德国|德國|German|Deutschland|\\bDE\\b"
+    filter: "🇩🇪|德国|德國|法兰克福|法蘭克福|杜塞尔多夫|柏林|Germany|Deutschland|Frankfurt|Berlin|Dusseldorf|Düsseldorf|GERMANY|DEUTSCHLAND|FRANKFURT|BERLIN|DUSSELDORF|DÜSSELDORF|(?<![A-Za-z])(?:DE|DEU)(?![A-Za-z])"
   # 手动选择：选定的出口不会因测速或一次健康检查失败被换掉，银行与 AI 依赖这一点。
   - name: 🇭🇰 HK
     type: select
     proxies: [ Proxy ]
     include-all: true
-    filter: "(?i)🇭🇰|香港|Hong ?Kong|\\bHK\\b"
+    filter: "🇭🇰|香港|[广深沪京莞]港|Hong ?[Kk]ong|HONG ?KONG|(?<![A-Za-z])(?:HK|HKG)(?![A-Za-z])"
   # 手动选择：选定的出口不会因测速或一次健康检查失败被换掉，银行与 AI 依赖这一点。
   - name: 🇺🇸 US
     type: select
     proxies: [ Proxy ]
     include-all: true
-    filter: "(?i)🇺🇸|美国|美國|United ?States|American|\\bUS\\b"
+    filter: "🇺🇸|美国|美國|美西|美东|美東|洛杉矶|洛杉磯|圣何塞|硅谷|西雅图|芝加哥|纽约|紐約|达拉斯|[广深沪京]美|United ?States|America|Los ?Angeles|San ?Jose|Silicon ?Valley|Seattle|Chicago|New ?York|Dallas|UNITED ?STATES|AMERICA|LOS ?ANGELES|SAN ?JOSE|SILICON ?VALLEY|SEATTLE|CHICAGO|NEW ?YORK|DALLAS|(?<![A-Za-z])(?:US|USA)(?![A-Za-z])"
   - name: 🔍 Google
     type: select
     proxies: [ Proxy, 🇺🇸 US ]
     include-all: true
-    exclude-filter: "(?i)🇨🇳|回国|中国|China"
+    exclude-filter: "🇨🇳|回国|回國|中国(?![香台澳]|移动|联通|电信)|中國(?![香台澳]|移動|聯通|電信)|China(?! ?(?:Mobile|Unicom|Telecom))|CHINA(?! ?(?:MOBILE|UNICOM|TELECOM))|(?<![A-Za-z])(?:CN|CHN)(?![A-Za-z])"
   - name: 🎬 Streaming
     type: select
     proxies: [ Proxy, 🇭🇰 HK ]
     include-all: true
-    exclude-filter: "(?i)🇨🇳|回国|中国|China"
+    exclude-filter: "🇨🇳|回国|回國|中国(?![香台澳]|移动|联通|电信)|中國(?![香台澳]|移動|聯通|電信)|China(?! ?(?:Mobile|Unicom|Telecom))|CHINA(?! ?(?:MOBILE|UNICOM|TELECOM))|(?<![A-Za-z])(?:CN|CHN)(?![A-Za-z])"
   - name: 🤖️ AI
     type: select
     proxies: [ 🇺🇸 US, Proxy, 🇩🇪 DE ]
     include-all: true
-    exclude-filter: "(?i)🇨🇳|回国|中国|China"
+    exclude-filter: "🇨🇳|回国|回國|中国(?![香台澳]|移动|联通|电信)|中國(?![香台澳]|移動|聯通|電信)|China(?! ?(?:Mobile|Unicom|Telecom))|CHINA(?! ?(?:MOBILE|UNICOM|TELECOM))|(?<![A-Za-z])(?:CN|CHN)(?![A-Za-z])"
   - name: 💳 PayPal
     type: select
     proxies: [ Proxy, 🇩🇪 DE, 🇺🇸 US ]
     include-all: true
-    exclude-filter: "(?i)🇨🇳|回国|中国|China"
+    exclude-filter: "🇨🇳|回国|回國|中国(?![香台澳]|移动|联通|电信)|中國(?![香台澳]|移動|聯通|電信)|China(?! ?(?:Mobile|Unicom|Telecom))|CHINA(?! ?(?:MOBILE|UNICOM|TELECOM))|(?<![A-Za-z])(?:CN|CHN)(?![A-Za-z])"
   - name: 💳 Stripe
     type: select
     proxies: [ 🇺🇸 US, Proxy ]
     include-all: true
-    exclude-filter: "(?i)🇨🇳|回国|中国|China"
+    exclude-filter: "🇨🇳|回国|回國|中国(?![香台澳]|移动|联通|电信)|中國(?![香台澳]|移動|聯通|電信)|China(?! ?(?:Mobile|Unicom|Telecom))|CHINA(?! ?(?:MOBILE|UNICOM|TELECOM))|(?<![A-Za-z])(?:CN|CHN)(?![A-Za-z])"
   - name: 📈 Crypto
     type: select
     proxies: [ Proxy, 🇩🇪 DE, 🇺🇸 US ]
     include-all: true
-    exclude-filter: "(?i)🇨🇳|回国|中国|China"
+    exclude-filter: "🇨🇳|回国|回國|中国(?![香台澳]|移动|联通|电信)|中國(?![香台澳]|移動|聯通|電信)|China(?! ?(?:Mobile|Unicom|Telecom))|CHINA(?! ?(?:MOBILE|UNICOM|TELECOM))|(?<![A-Za-z])(?:CN|CHN)(?![A-Za-z])"
   - name: 🎮 Gaming
     type: select
     proxies: [ Proxy, DIRECT ]
     include-all: true
-    exclude-filter: "(?i)🇨🇳|回国|中国|China"
+    exclude-filter: "🇨🇳|回国|回國|中国(?![香台澳]|移动|联通|电信)|中國(?![香台澳]|移動|聯通|電信)|China(?! ?(?:Mobile|Unicom|Telecom))|CHINA(?! ?(?:MOBILE|UNICOM|TELECOM))|(?<![A-Za-z])(?:CN|CHN)(?![A-Za-z])"
   - name: 📍 IPinfo
     type: select
     proxies: [ Proxy, DIRECT ]
     include-all: true
-    exclude-filter: "(?i)🇨🇳|回国|中国|China"
+    exclude-filter: "🇨🇳|回国|回國|中国(?![香台澳]|移动|联通|电信)|中國(?![香台澳]|移動|聯通|電信)|China(?! ?(?:Mobile|Unicom|Telecom))|CHINA(?! ?(?:MOBILE|UNICOM|TELECOM))|(?<![A-Za-z])(?:CN|CHN)(?![A-Za-z])"
   - name: 🚀 Speedtest
     type: select
     proxies: [ DIRECT, Proxy ]
     include-all: true
-    exclude-filter: "(?i)🇨🇳|回国|中国|China"
+    exclude-filter: "🇨🇳|回国|回國|中国(?![香台澳]|移动|联通|电信)|中國(?![香台澳]|移動|聯通|電信)|China(?! ?(?:Mobile|Unicom|Telecom))|CHINA(?! ?(?:MOBILE|UNICOM|TELECOM))|(?<![A-Za-z])(?:CN|CHN)(?![A-Za-z])"
 
 rule-providers:
 

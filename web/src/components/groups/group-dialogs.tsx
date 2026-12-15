@@ -3,6 +3,7 @@ import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
 
 import { OutboundPicker } from '@/components/outbound-picker'
+import { patternParts, RegionChips, useRegions } from '@/components/region-chips'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -40,11 +41,24 @@ function AddGroupForm({
   onCancel: () => void
 }) {
   const doc = useDoc()
+  const regions = useRegions().data?.regions
   const [name, setName] = useState('')
   const [type, setType] = useState<GroupType>('select')
   const [all, setAll] = useState(true)
+  const [filter, setFilter] = useState('')
   const trimmed = name.trim()
   const problem = trimmed ? nameProblem(doc, trimmed, null) : null
+
+  // Picking one region names the group after it, unless a name was typed.
+  const regionName = (f: string) => {
+    const parts = patternParts(f)
+    const r = parts.length === 1 ? regions?.find((x) => x.pattern === parts[0]) : undefined
+    return r ? `${r.flag} ${r.name}` : ''
+  }
+  const pickRegions = (next: string) => {
+    if (!trimmed || trimmed === regionName(filter)) setName(regionName(next))
+    setFilter(next)
+  }
 
   const create = () => {
     if (!trimmed || nameProblem(doc, trimmed, null)) return
@@ -52,6 +66,7 @@ function AddGroupForm({
       const seq = ensureSeq(d, 'proxy-groups')
       const value: Record<string, unknown> = { name: trimmed, type }
       if (all) value['include-all'] = true
+      if (all && filter) value.filter = filter
       seq.items.push(newItem(d, seq, value))
     }, `新建策略组「${trimmed}」`)
     if (!ok) {
@@ -118,6 +133,15 @@ function AddGroupForm({
           <Switch checked={all} onCheckedChange={setAll} aria-label="包含全部节点和代理集合" />
         }
       />
+      {all && (
+        <div className="grid gap-1.5">
+          <span className="text-[13px] font-medium">只要这些地区的节点</span>
+          <RegionChips value={filter} onChange={pickRegions} />
+          <p className="text-xs leading-relaxed text-muted-foreground">
+            可选。不选就是全部节点，以后也可以在「成员」里修改。
+          </p>
+        </div>
+      )}
       <DialogFooter>
         <Button variant="outline" onClick={onCancel}>
           取消

@@ -32,6 +32,26 @@ func TestTemplatesAreValid(t *testing.T) {
 	}
 }
 
+// Filters that pick a region use the region's pattern, so the panel shows
+// them as that region.
+func TestTemplatesUseRegionPatterns(t *testing.T) {
+	for _, tpl := range All {
+		c, err := profile.Parse([]byte(tpl.Body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, g := range c.Groups {
+			for _, f := range []string{g.Filter, g.ExcludeFilter} {
+				for _, r := range node.Regions {
+					if strings.HasPrefix(f, r.Flag) && f != r.Pattern {
+						t.Errorf("%s: %s filters %s with %q, not node.Regions' %q", tpl.ID, g.Name, r.Name, f, r.Pattern)
+					}
+				}
+			}
+		}
+	}
+}
+
 const sampleProvider = `proxy-providers:
   airport:
     type: http

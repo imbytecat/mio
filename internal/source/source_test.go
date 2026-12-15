@@ -22,7 +22,7 @@ func TestValidate(t *testing.T) {
 	nodes := "- {name: a, type: ss, server: 1.1.1.1, port: 1, cipher: none, password: x}\n"
 	ok := []Spec{
 		{Name: "机场", Kind: Subscription, URL: "https://a.example/sub"},
-		{Name: "家里", Kind: Nodes, Nodes: nodes, Set: map[string]bool{"udp": true}},
+		{Name: "家里", Kind: Nodes, Nodes: nodes, Set: map[string]bool{"udp": true}, Flag: node.FlagAdd},
 	}
 	for _, s := range ok {
 		s.Clean()
@@ -41,6 +41,7 @@ func TestValidate(t *testing.T) {
 		"proxy-name": {Name: "a", Kind: Nodes, Nodes: nodes, Rename: []Rename{{Pattern: "(", Target: ""}}},
 		"不能统一设置":     {Name: "a", Kind: Nodes, Nodes: nodes, Set: map[string]bool{"name": true}},
 		"只能是订阅或手动节点": {Name: "a"},
+		"国旗只能加上或去掉":  {Name: "a", Kind: Nodes, Nodes: nodes, Flag: "both"},
 	}
 	for want, s := range bad {
 		s.Clean()
@@ -53,7 +54,7 @@ func TestValidate(t *testing.T) {
 func TestRules(t *testing.T) {
 	s := Spec{
 		Filter: "HK", Rename: []Rename{{Pattern: "^HK", Target: "香港"}, {Pattern: ""}},
-		Prefix: "A ", Set: map[string]bool{"udp": false},
+		Prefix: "A ", Set: map[string]bool{"udp": false}, Flag: node.FlagAdd,
 	}
 	s.Clean()
 	out, err := node.Process([]node.Node{
@@ -63,7 +64,7 @@ func TestRules(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(out) != 2 || out[0].Node["name"] != "A 香港 01" || out[0].Node["udp"] != false || out[1].Dropped != "filter" {
+	if len(out) != 2 || out[0].Node["name"] != "🇭🇰 A 香港 01" || out[0].Node["udp"] != false || out[1].Dropped != "filter" {
 		t.Errorf("outcomes: %+v", out)
 	}
 }

@@ -89,6 +89,20 @@ func TestSourceLibrary(t *testing.T) {
 		preview.Nodes[1].Name != "US 01" || preview.Nodes[1].Dropped != "filter" || preview.State.Count != 1 || preview.State.Total != 2 {
 		t.Errorf("preview: %+v", preview)
 	}
+	var flagged struct{ Nodes []struct{ Name, Dropped string } }
+	f.call("POST", "/api/preview/source", map[string]any{"spec": with(airport, map[string]any{"flag": "add"})}, &flagged)
+	if len(flagged.Nodes) != 2 || flagged.Nodes[0].Name != "🇭🇰 机场 | HK-1" || flagged.Nodes[1].Name != "🇺🇸 机场 | US-1" {
+		t.Errorf("preview with flags: %+v", flagged)
+	}
+	// Regions the panel offers for filters.
+	var regions struct {
+		Regions []struct{ Code, Flag, Name, Pattern string }
+		Notices string
+	}
+	if code := f.call("GET", "/api/regions", nil, &regions); code != 200 || len(regions.Regions) < 40 ||
+		regions.Regions[0].Code != "HK" || regions.Regions[0].Flag != "🇭🇰" || regions.Notices == "" {
+		t.Errorf("regions: %d %+v", code, regions)
+	}
 
 	// Profiles use library sources by address.
 	var p struct {

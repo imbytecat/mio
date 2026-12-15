@@ -12,7 +12,7 @@ import {
   type NodeSummary,
 } from '@/components/proxies/helpers'
 import { renameProxyProvider } from '@/lib/refs'
-import type { Rename, Settable, Source, SourceKind, SourceSpec } from '@/lib/types'
+import type { FlagMode, Rename, Settable, Source, SourceKind, SourceSpec } from '@/lib/types'
 import {
   bool,
   ensureMap,
@@ -156,6 +156,8 @@ export interface SourceForm {
   excludeFilter: string
   excludeType: string
   renames: RenameRow[]
+  /** '' leaves flags as they are. */
+  flag: FlagMode | ''
   prefix: string
   suffix: string
   /** undefined keeps what each node has. */
@@ -181,6 +183,7 @@ export function formOf(
       excludeFilter: '',
       excludeType: '',
       renames: [],
+      flag: '',
       prefix: '',
       suffix: '',
       set: {},
@@ -197,6 +200,7 @@ export function formOf(
     excludeFilter: src.excludeFilter ?? '',
     excludeType: src.excludeType ?? '',
     renames: (src.rename ?? []).map((r) => ({ ...r, key: newKey() })),
+    flag: src.flag ?? '',
     prefix: src.prefix ?? '',
     suffix: src.suffix ?? '',
     set: { ...src.set },
@@ -224,6 +228,7 @@ export function specOf(f: SourceForm): SourceSpec {
     .filter((r) => r.pattern !== '')
     .map(({ pattern, target }) => ({ pattern, target }))
   if (rename.length > 0) spec.rename = rename
+  if (f.flag) spec.flag = f.flag
   if (f.prefix) spec.prefix = f.prefix
   if (f.suffix) spec.suffix = f.suffix
   const set = Object.fromEntries(Object.entries(f.set).filter(([, v]) => v !== undefined))
@@ -286,6 +291,7 @@ export function processes(f: SourceForm): boolean {
     f.excludeFilter ||
     f.excludeType ||
     f.renames.some((r) => r.pattern) ||
+    f.flag ||
     f.prefix ||
     f.suffix ||
     Object.values(f.set).some((v) => v !== undefined) ||

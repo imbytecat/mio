@@ -61,12 +61,13 @@ type Spec struct {
 	// Nodes written by hand: a YAML list of proxy mappings, kept as written.
 	Nodes string `json:"nodes,omitempty"`
 
-	// What happens to the nodes, in this order: filters, renames, affixes
-	// and forced settings.
+	// What happens to the nodes, in this order: filters, renames, flags
+	// (node.FlagAdd or node.FlagRemove), affixes and forced settings.
 	Filter        string          `json:"filter,omitempty"`
 	ExcludeFilter string          `json:"excludeFilter,omitempty"`
 	ExcludeType   string          `json:"excludeType,omitempty"`
 	Rename        []Rename        `json:"rename,omitempty"`
+	Flag          string          `json:"flag,omitempty"`
 	Prefix        string          `json:"prefix,omitempty"`
 	Suffix        string          `json:"suffix,omitempty"`
 	Set           map[string]bool `json:"set,omitempty"`
@@ -148,6 +149,9 @@ func (s Spec) Validate() error {
 			return fmt.Errorf("不能统一设置 %s", k)
 		}
 	}
+	if s.Flag != "" && s.Flag != node.FlagAdd && s.Flag != node.FlagRemove {
+		return fmt.Errorf("国旗只能加上或去掉，不认识 %s", s.Flag)
+	}
 	_, err := node.Process(nil, s.Rules())
 	return err
 }
@@ -174,7 +178,7 @@ func (s Spec) Rules() node.Rules {
 	if s.Suffix != "" {
 		override["additional-suffix"] = s.Suffix
 	}
-	return node.Rules{Filter: s.Filter, ExcludeFilter: s.ExcludeFilter, ExcludeType: s.ExcludeType, Override: override}
+	return node.Rules{Filter: s.Filter, ExcludeFilter: s.ExcludeFilter, ExcludeType: s.ExcludeType, Override: override, Flag: s.Flag}
 }
 
 // Source is a source of the library.
