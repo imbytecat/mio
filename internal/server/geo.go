@@ -2,51 +2,41 @@ package server
 
 import (
 	"context"
-	"net/http"
+	"errors"
 	"slices"
 	"strings"
 	"time"
 
+	v1 "github.com/imbytecat/mio/gen/mio/v1"
 	"github.com/imbytecat/mio/internal/profile"
 )
 
-func (s *Server) geoRoutes(api *http.ServeMux) {
-	api.HandleFunc("GET /api/geo", s.admin(func(http.ResponseWriter, *http.Request) (any, error) {
-		return s.geoDatabases()
-	}))
-	api.HandleFunc("POST /api/geo/refresh", s.admin(withBody(s.refreshGeo)))
+func (s *Server) ListGeoDatabases(_ context.Context, _ *v1.ListGeoDatabasesRequest) (*v1.ListGeoDatabasesResponse, error) {
+	dbs, err := s.geoDatabases()
+	return &v1.ListGeoDatabasesResponse{Databases: dbs}, err
 }
 
-// geoDatabase is a Geo database devices download through Mio: one of the
-// names of geox-url, from one address.
-type geoDatabase struct {
-	Name string `json:"name"`
-	URL  string `json:"url"`
-	// Default is whether it is where Mihomo gets the database when a
-	// profile does not say.
-	Default bool `json:"default"`
-	// Profiles name the profiles that point devices at it.
-	Profiles []string `json:"profiles"`
-	// Fetched is when Mio last downloaded it; 0 when it has no copy.
-	Fetched    int64  `json:"fetched,omitempty"`
-	Size       int    `json:"size,omitempty"`
-	Error      string `json:"error,omitempty"`
-	Refreshing bool   `json:"refreshing,omitempty"`
+func (s *Server) ListGeoSiteCodes(_ context.Context, req *v1.ListGeoSiteCodesRequest) (*v1.ListGeoSiteCodesResponse, error) {
+	g, err := s.geosite(req.Url)
+	if err != nil {
+		return &v1.ListGeoSiteCodesResponse{Error: err.Error(), Pending: errors.Is(err, errGeoPending)}, nil
+	}
+	return &v1.ListGeoSiteCodesResponse{Codes: g.Codes()}, nil
 }
 
 // geoDatabases lists every Geo database a profile, its draft or what
 // devices get, points at, with Mio's copy of each. Without profiles, it
 // lists the defaults.
-func (s *Server) geoDatabases() ([]geoDatabase, error) {
+func (s *Server) geoDatabases() ([]*v1.GeoDatabase, error) {
 	list, err := s.store.Profiles()
 	if err != nil {
 		return nil, err
 	}
-	var out []geoDatabase
+	var out []*v1.GeoDatabase
 	add := func(name, url, user string) {
-		i := slices.IndexFunc(out, func(d geoDatabase) bool { return d.Name == name && d.URL == url })
+		i := slices.IndexFunc(out, func(d *v1.GeoDatabase) bool { return d.Name == name && d.Url == url })
 		if i < 0 {
-			out = append(out, geoDatabase{Name: name, URL: url, Default: url == profile.DefaultGeoURL(name), Profiles: []string{}})
+			out = append(out, &v1.GeoDatabase{Name: name, Url: url, IsDefault: url == profile.DefaultGeoURL(name), Profiles: []string{}})
 			i = len(out) - 1
 		}
 		if user != "" && !slices.Contains(out[i].Profiles, user) {
@@ -77,25 +67,25 @@ func (s *Server) geoDatabases() ([]geoDatabase, error) {
 	}
 	// The defaults stand for what profiles will use until there are some.
 	if len(list) > 0 {
-		out = slices.DeleteFunc(out, func(d geoDatabase) bool { return len(d.Profiles) == 0 })
+		out = slices.DeleteFunc(out, func(d *v1.GeoDatabase) bool { return len(d.Profiles) == 0 })
 	}
 	// Names in geox-url's order, the defaults first.
-	slices.SortStableFunc(out, func(a, b geoDatabase) int {
+	slices.SortStableFunc(out, func(a, b *v1.GeoDatabase) int {
 		if d := slices.Index(profile.GeoNames, a.Name) - slices.Index(profile.GeoNames, b.Name); d != 0 {
 			return d
 		}
 		switch {
-		case a.Default == b.Default:
-			return strings.Compare(a.URL, b.URL)
-		case a.Default:
+		case a.IsDefault == b.IsDefault:
+			return strings.Compare(a.Url, b.Url)
+		case a.IsDefault:
 			return -1
 		}
 		return 1
 	})
 	for i := range out {
-		req := geoRequest(out[i].URL)
+		req := geoRequest(out[i].Url)
 		if sn := s.fetcher.State(req); sn != nil {
-			out[i].Fetched, out[i].Size = sn.Fetched, sn.Size
+			out[i].Fetched, out[i].Size = sn.Fetched, int64(sn.Size)
 			if sn.Error != "" && sn.Attempted >= sn.Fetched {
 				out[i].Error = sn.Error
 			}
@@ -106,19 +96,20 @@ func (s *Server) geoDatabases() ([]geoDatabase, error) {
 }
 
 // refreshGeo downloads a Geo database of the list now.
-func (s *Server) refreshGeo(r *http.Request, b struct{ URL string }) (any, error) {
+func (s *Server) RefreshGeoDatabase(ctx context.Context, req *v1.RefreshGeoDatabaseRequest) (*v1.RefreshGeoDatabaseResponse, error) {
 	list, err := s.geoDatabases()
 	if err != nil {
 		return nil, err
 	}
-	if !slices.ContainsFunc(list, func(d geoDatabase) bool { return d.URL == b.URL }) {
+	if !slices.ContainsFunc(list, func(d *v1.GeoDatabase) bool { return d.Url == req.Url }) {
 		return nil, badRequest("没有配置引用此 GEO 数据库地址")
 	}
 	// The databases are large and some mirrors slow.
-	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
-	if _, err := s.fetcher.Fetch(ctx, geoRequest(b.URL)); err != nil {
+	if _, err := s.fetcher.Fetch(ctx, geoRequest(req.Url)); err != nil {
 		return nil, badRequest("下载失败：" + err.Error())
 	}
-	return s.geoDatabases()
+	dbs, err := s.geoDatabases()
+	return &v1.RefreshGeoDatabaseResponse{Databases: dbs}, err
 }

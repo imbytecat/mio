@@ -51,7 +51,7 @@ export function RuleSetPreview({
 
   const preview = useQuery({
     queryKey: ['ruleset-preview', key, search],
-    queryFn: () => api.previewRuleSet(JSON.parse(key) as RuleSetSpec, search),
+    queryFn: ({ signal }) => api.previewRuleSet(JSON.parse(key) as RuleSetSpec, search, signal),
     enabled: key !== '',
     placeholderData: keepPreviousData,
     retry: false,

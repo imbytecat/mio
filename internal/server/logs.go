@@ -1,31 +1,91 @@
 package server
 
 import (
+	"context"
 	"log/slog"
 	"net/http"
-	"strconv"
 	"strings"
 	"time"
 
+	"connectrpc.com/connect/v2"
+
+	v1 "github.com/imbytecat/mio/gen/mio/v1"
+	rpc "github.com/imbytecat/mio/gen/mio/v1/miov1connect"
 	"github.com/imbytecat/mio/internal/clientinfo"
 	"github.com/imbytecat/mio/internal/logs"
 )
 
-func (s *Server) logRoutes(api *http.ServeMux) {
-	// The panel asks for what came after the newest record it has.
-	api.HandleFunc("GET /api/logs", s.admin(func(_ http.ResponseWriter, r *http.Request) (any, error) {
-		after, _ := strconv.ParseInt(r.URL.Query().Get("after"), 10, 64)
-		return map[string]any{"level": logs.LevelName(logs.Level()), "entries": logs.Recent(after)}, nil
-	}))
+var logLevels = map[string]v1.LogLevel{
+	"debug": v1.LogLevel_LOG_LEVEL_DEBUG,
+	"info":  v1.LogLevel_LOG_LEVEL_INFO,
+	"warn":  v1.LogLevel_LOG_LEVEL_WARN,
+	"error": v1.LogLevel_LOG_LEVEL_ERROR,
+}
+
+func logMessage(entry logs.Entry) *v1.LogEntry {
+	return &v1.LogEntry{
+		Seq: entry.Seq, Time: entry.Time, Level: logLevels[entry.Level], Msg: entry.Msg,
+		Attrs: mapSlice(entry.Attrs, func(f logs.Field) *v1.LogField {
+			return &v1.LogField{Key: f.Key, Value: f.Value}
+		}),
+	}
+}
+
+func (s *Server) ListLogs(_ context.Context, req *v1.ListLogsRequest) (*v1.ListLogsResponse, error) {
+	return &v1.ListLogsResponse{
+		Level:   logLevels[logs.LevelName(logs.Level())],
+		Entries: mapSlice(logs.Recent(req.After), logMessage),
+	}, nil
+}
+
+func (s *Server) WatchLogs(ctx context.Context, req *v1.WatchLogsRequest, stream rpc.SystemServiceWatchLogsServerStream) error {
+	info, _ := connect.CallInfoForServerContext(ctx)
+	info.ResponseHeader().Set("X-Accel-Buffering", "no")
+	// An empty batch keeps idle proxies alive and bounds the time an idle
+	// stream stays open after its session is revoked.
+	heartbeat := time.NewTicker(20 * time.Second)
+	defer heartbeat.Stop()
+	after := req.After
+	for {
+		entries, changed := logs.Watch(after)
+		if err := s.auth.StreamActive(ctx); err != nil {
+			return err
+		}
+		if err := stream.Send(&v1.WatchLogsResponse{
+			Level:   logLevels[logs.LevelName(logs.Level())],
+			Entries: mapSlice(entries, logMessage),
+		}); err != nil {
+			return err
+		}
+		if len(entries) > 0 {
+			after = entries[len(entries)-1].Seq
+		}
+		select {
+		case <-s.done:
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-heartbeat.C:
+		case <-changed:
+		}
+	}
+}
+
+func silentRequest(path string) bool {
+	switch path {
+	case "/api" + rpc.SystemServiceListLogsProcedure, "/api" + rpc.SystemServiceWatchLogsProcedure,
+		"/api" + rpc.SystemServiceGetSystemInfoProcedure:
+		return true
+	}
+	return strings.HasPrefix(path, "/assets/")
 }
 
 // accessLog records each request at debug level: editing in the panel calls
 // the API several times a second. The log hides the token of device links.
 func accessLog(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// The log page polls, and the panel's files never change; recording
-		// either would only bury the rest.
-		if r.URL.Path == "/api/logs" || r.URL.Path == "/api/system" || strings.HasPrefix(r.URL.Path, "/assets/") ||
+		// Skip the panel's own log stream, status updates and static assets.
+		if silentRequest(r.URL.Path) ||
 			!slog.Default().Enabled(r.Context(), slog.LevelDebug) {
 			next.ServeHTTP(w, r)
 			return

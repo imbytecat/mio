@@ -1,3 +1,4 @@
+import { Code } from '@connectrpc/connect'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import {
   DownloadIcon,
@@ -24,7 +25,7 @@ import { confirm } from '@/components/ui/confirm'
 import { Field, Input } from '@/components/ui/input'
 import { Segmented, type Option } from '@/components/ui/menu'
 import { Badge, Card, Spinner } from '@/components/ui/misc'
-import { api, ApiError, errorMessage } from '@/lib/api'
+import { api, isCode, errorMessage } from '@/lib/api'
 import { clientLabel } from '@/lib/client'
 import { queryClient } from '@/lib/query'
 import { setTheme, useTheme, type Theme } from '@/lib/theme'
@@ -127,10 +128,10 @@ function PasswordForm() {
     },
     onError: (err) => {
       const message = errorMessage(err)
-      if (err instanceof ApiError && err.status === 429) setErrors({ current: message })
-      else if (err instanceof ApiError && err.status === 400) {
-        setErrors(message.startsWith('当前密码') ? { current: message } : { next: message })
-      } else toast.error(message)
+      if (isCode(err, Code.ResourceExhausted) || isCode(err, Code.PermissionDenied)) {
+        setErrors({ current: message })
+      } else if (isCode(err, Code.InvalidArgument)) setErrors({ next: message })
+      else toast.error(message)
     },
   })
 

@@ -47,7 +47,10 @@ export function ShareDialog({
 }) {
   const ruleSets = useQuery({ queryKey: ['rulesets'], queryFn: api.ruleSets })
   // The names the library's nodes have here, which groups and rules may use.
-  const inspection = useQuery({ queryKey: ['inspect', text], queryFn: () => api.inspect(text) })
+  const inspection = useQuery({
+    queryKey: ['inspect', text],
+    queryFn: ({ signal }) => api.inspect(text, '', signal),
+  })
   // Sets of the rule library go as what they hold, so they are needed first.
   const shared = useMemo(() => {
     if (!ruleSets.data || inspection.isPending) return undefined

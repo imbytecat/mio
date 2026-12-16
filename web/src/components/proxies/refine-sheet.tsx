@@ -31,7 +31,7 @@ export function RefineSheet({ provider, onDone }: { provider: Provider; onDone: 
   const preview = useQuery({
     queryKey: ['refine', name, draft],
     placeholderData: keepPreviousData,
-    queryFn: () => api.inspect(draft!, name),
+    queryFn: ({ signal }) => api.inspect(draft!, name, signal),
     enabled: !!draft,
     gcTime: 0,
     retry: false,

@@ -69,7 +69,6 @@ func TestRedact(t *testing.T) {
 		"ss://YWVzLTEyOC1nY206czNjcjN0@1.1.1.1:8388#HK":                "ss://***",
 		"vmess://eyJpZCI6InMzY3IzdCJ9":                                 "vmess://***",
 		"GET /sub/S3CR3TTOKEN/geo/geosite":                             "GET /sub/***/geo/geosite",
-		"DELETE /api/sessions/session-id":                              "DELETE /api/sessions/***",
 		"/sub/S3CR3TTOKEN":                                             "/sub/***",
 		"Authorization: Bearer s3cr3t.token-x":                         "Authorization: Bearer ***",
 		"basic czNjcjN0OnBhc3M=":                                       "basic ***",
@@ -237,5 +236,39 @@ func TestClientIP(t *testing.T) {
 		if got := ClientIP(r); got != c.want {
 			t.Errorf("%+v: got %s", c, got)
 		}
+	}
+}
+
+func TestWatchNotifiesAllReadersAndResumes(t *testing.T) {
+	old := current.Swap(newRecorder(slog.LevelInfo, 3))
+	t.Cleanup(func() { current.Store(old) })
+	initial, first := Watch(0)
+	_, second := Watch(0)
+	if len(initial) != 0 {
+		t.Fatal("unexpected history")
+	}
+	r := current.Load()
+	r.add(time.Now(), slog.LevelInfo, "one", nil)
+	for _, ch := range []<-chan struct{}{first, second} {
+		select {
+		case <-ch:
+		default:
+			t.Fatal("subscriber missed event")
+		}
+	}
+	rows, next := Watch(0)
+	if msgs(rows) != "one" {
+		t.Fatal("missing first entry")
+	}
+	select {
+	case <-next:
+		t.Fatal("notification was not rearmed")
+	default:
+	}
+	for _, msg := range []string{"two", "three", "four", "five"} {
+		r.add(time.Now(), slog.LevelInfo, msg, nil)
+	}
+	if got, _ := Watch(rows[0].Seq); msgs(got) != "three four five" {
+		t.Fatal("incorrect history after resume")
 	}
 }

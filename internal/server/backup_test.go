@@ -5,11 +5,11 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
-	"net/http/httptest"
 	"regexp"
 	"strings"
 	"testing"
 
+	v1 "github.com/imbytecat/mio/gen/mio/v1"
 	"github.com/imbytecat/mio/internal/store"
 )
 
@@ -45,15 +45,9 @@ func TestBackupAndRestore(t *testing.T) {
 	f := newFixture(t)
 	f.login()
 
-	var p struct{ ID string }
-	if code := f.call("POST", "/api/profiles", map[string]string{"name": "家里", "template": "minimal"}, &p); code != 200 {
-		t.Fatalf("create: %d", code)
-	}
-	if code := f.call("POST", "/api/profiles/"+p.ID+"/publish", map[string]any{"rev": 1}, nil); code != 200 {
-		t.Fatalf("publish: %d", code)
-	}
-	var link store.Link
-	f.call("POST", "/api/profiles/"+p.ID+"/links", map[string]string{"label": "手机"}, &link)
+	p := f.template("家里", "minimal").Info
+	f.publish(p.Id, p.DraftRev)
+	link := f.link(p.Id, "手机")
 	if resp, _ := f.get("/sub/" + link.Token); resp.StatusCode != 200 {
 		t.Fatalf("device link before backup: %d", resp.StatusCode)
 	}
@@ -68,11 +62,9 @@ func TestBackupAndRestore(t *testing.T) {
 	}
 
 	// Replace everything: the old link stops working.
-	f.call("DELETE", "/api/profiles/"+p.ID, nil, nil)
-	var other struct{ ID string }
-	f.call("POST", "/api/profiles", map[string]string{"name": "别的", "template": "minimal"}, &other)
-	var newer store.Link
-	f.call("POST", "/api/profiles/"+other.ID+"/links", map[string]string{"label": "平板"}, &newer)
+	call(f, f.DeleteProfile, &v1.DeleteProfileRequest{Id: p.Id})
+	other := f.template("别的", "minimal")
+	newer := f.link(other.Info.Id, "平板")
 	if resp, _ := f.get("/sub/" + link.Token); resp.StatusCode != http.StatusNotFound {
 		t.Fatalf("deleted link: %d", resp.StatusCode)
 	}
@@ -97,22 +89,9 @@ func TestBackupAndRestore(t *testing.T) {
 		t.Errorf("link not in the backup: %d", resp.StatusCode)
 	}
 	// Still signed in.
-	var list []struct{ Name string }
-	if code := f.call("GET", "/api/profiles", nil, &list); code != 200 || len(list) != 1 || list[0].Name != "家里" {
-		t.Errorf("profiles after restore: %d %+v", code, list)
-	}
-}
-
-// A handler that streamed its response is left alone.
-func TestServeLeavesStreamedResponses(t *testing.T) {
-	f := newFixture(t)
-	rec := httptest.NewRecorder()
-	f.server.serve(func(w http.ResponseWriter, _ *http.Request) (any, error) {
-		w.Write([]byte("file"))
-		return nil, errHandled
-	})(rec, httptest.NewRequest("GET", "/api/backup", nil))
-	if rec.Code != 200 || rec.Body.String() != "file" {
-		t.Errorf("streamed response: %d %q", rec.Code, rec.Body.String())
+	list := call(f, f.ListProfiles, &v1.ListProfilesRequest{}).Profiles
+	if len(list) != 1 || list[0].Name != "家里" {
+		t.Errorf("profiles after restore: %v", list)
 	}
 }
 

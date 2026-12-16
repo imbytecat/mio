@@ -122,13 +122,13 @@ const (
 )
 
 type Diagnostic struct {
-	Code    string `json:"code,omitempty"`
-	Level   string `json:"level"` // error | warning
-	Path    []any  `json:"path"`
-	Line    int    `json:"line,omitempty"`
-	Message string `json:"message"`
+	Code    string
+	Level   string // error | warning
+	Path    []any
+	Line    int
+	Message string
 	// Fix names what Mio can do about it: FixAdopt.
-	Fix string `json:"fix,omitempty"`
+	Fix string
 }
 
 // FixAdopt marks what moving the config's own nodes and rules into the

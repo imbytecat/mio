@@ -357,8 +357,8 @@ func (d *checker) ruleProviders() {
 	}
 }
 
-// Legacy imports can group runs of these individual conditions into sets.
-// Rules written in the panel are kept directly in the profile.
+// Templates can group these conditions into shared rule sets. Imported
+// and edited profiles keep them as individual rules.
 var localRules = map[string]bool{
 	"DOMAIN": true, "DOMAIN-SUFFIX": true, "DOMAIN-KEYWORD": true, "IP-CIDR": true, "IP-CIDR6": true,
 	"PROCESS-NAME": true, "PROCESS-PATH": true, "DST-PORT": true,

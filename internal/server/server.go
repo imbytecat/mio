@@ -2,9 +2,7 @@
 package server
 
 import (
-	"encoding/json"
-	"errors"
-	"io"
+	"context"
 	"io/fs"
 	"log/slog"
 	"net/http"
@@ -29,12 +27,13 @@ type Server struct {
 	files   compiledFiles
 	flights singleflight.Group
 	updates *update.Manager
+	done    <-chan struct{}
 	started time.Time
 }
 
-func New(st *store.Store, a *auth.Auth, f *upstream.Fetcher, web fs.FS, updates *update.Manager) *Server {
+func New(ctx context.Context, st *store.Store, a *auth.Auth, f *upstream.Fetcher, web fs.FS, updates *update.Manager) *Server {
 	return &Server{store: st, auth: a, fetcher: f, web: web, cache: newParseCache(256),
-		updates: updates, started: time.Now(),
+		updates: updates, started: time.Now(), done: ctx.Done(),
 		files: compiledFiles{links: map[fileKey]*compiledFile{}}}
 }
 
@@ -49,159 +48,16 @@ const (
 const panelPolicy = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; " +
 	"font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'"
 
-type apiError struct {
-	status int
-	msg    string
-}
-
-func (e apiError) Error() string { return e.msg }
-
-func badRequest(msg string) error { return apiError{http.StatusBadRequest, msg} }
-
-var errUnauthorized = apiError{http.StatusUnauthorized, "请先登录"}
-
-func statusOf(err error) int {
-	var ae apiError
-	switch {
-	case errors.As(err, &ae):
-		return ae.status
-	case errors.Is(err, store.ErrNotFound), errors.Is(err, auth.ErrNotFound):
-		return http.StatusNotFound
-	case errors.Is(err, store.ErrConflict), errors.Is(err, store.ErrNameTaken), errors.Is(err, auth.ErrSetupDone):
-		return http.StatusConflict
-	case errors.Is(err, auth.ErrSession), errors.Is(err, auth.ErrPassword), errors.Is(err, auth.ErrSetupCode):
-		return http.StatusUnauthorized
-	case errors.Is(err, auth.ErrThrottled):
-		return http.StatusTooManyRequests
-	case errors.Is(err, store.ErrStorage), errors.Is(err, auth.ErrStorage):
-		return http.StatusInternalServerError
-	}
-	return http.StatusBadRequest
-}
-
-func writeJSON(w http.ResponseWriter, status int, v any) {
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.WriteHeader(status)
-	enc := json.NewEncoder(w)
-	enc.SetEscapeHTML(false)
-	enc.Encode(v)
-}
-
-func decode(r *http.Request, v any) error {
-	dec := json.NewDecoder(r.Body)
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(v); err != nil {
-		var tooLarge *http.MaxBytesError
-		if errors.As(err, &tooLarge) {
-			return apiError{http.StatusRequestEntityTooLarge, "请求内容过大"}
-		}
-		return badRequest("请求内容格式有误")
-	}
-	if dec.Decode(new(any)) != io.EOF {
-		return badRequest("请求内容格式有误")
-	}
-	return nil
-}
-
-// errHandled tells serve that the handler wrote the whole response itself.
-var errHandled = errors.New("response written")
-
-type handler func(w http.ResponseWriter, r *http.Request) (any, error)
-
-func (s *Server) serve(fn handler) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		v, err := fn(w, r)
-		if errors.Is(err, errHandled) {
-			return
-		}
-		if err != nil {
-			status := statusOf(err)
-			if status >= 500 {
-				slog.Error("请求处理失败", "method", r.Method, "path", r.URL.Path, "status", status, "error", err)
-			}
-			body := map[string]any{"error": err.Error()}
-			var detailed interface{ Details() map[string]any }
-			if errors.As(err, &detailed) {
-				for k, v := range detailed.Details() {
-					body[k] = v
-				}
-			}
-			writeJSON(w, status, body)
-			return
-		}
-		if v == nil {
-			v = map[string]bool{"ok": true}
-		}
-		writeJSON(w, http.StatusOK, v)
-	}
-}
-
-// admin wraps handlers that need a signed-in administrator.
-func (s *Server) admin(fn handler) http.HandlerFunc {
-	return s.serve(func(w http.ResponseWriter, r *http.Request) (any, error) {
-		ok, err := s.auth.Authorized(r.Context())
-		if err != nil {
-			return nil, err
-		}
-		if !ok {
-			return nil, errUnauthorized
-		}
-		return fn(w, r)
-	})
-}
-
-func withBody[T any](fn func(r *http.Request, body T) (any, error)) handler {
-	return func(_ http.ResponseWriter, r *http.Request) (any, error) {
-		var body T
-		if err := decode(r, &body); err != nil {
-			return nil, err
-		}
-		return fn(r, body)
-	}
-}
+type originKey struct{}
 
 func (s *Server) Handler() http.Handler {
 	api := http.NewServeMux()
-	api.HandleFunc("GET /api/session", s.serve(func(_ http.ResponseWriter, r *http.Request) (any, error) {
-		return s.auth.Status(r.Context())
-	}))
-	api.HandleFunc("POST /api/setup", s.serve(withBody(func(r *http.Request, b struct{ Code, Password string }) (any, error) {
-		return nil, s.auth.Setup(r, b.Code, b.Password)
-	})))
-	api.HandleFunc("POST /api/session", s.serve(withBody(func(r *http.Request, b struct{ Password string }) (any, error) {
-		return nil, s.auth.Login(r, b.Password)
-	})))
-	api.HandleFunc("DELETE /api/session", s.serve(func(_ http.ResponseWriter, r *http.Request) (any, error) {
-		return nil, s.auth.Logout(r)
-	}))
-	api.HandleFunc("POST /api/password", s.admin(withBody(func(r *http.Request, b struct{ Current, Next string }) (any, error) {
-		return nil, s.auth.ChangePassword(r, b.Current, b.Next)
-	})))
-	api.HandleFunc("GET /api/sessions", s.admin(func(_ http.ResponseWriter, r *http.Request) (any, error) {
-		return s.auth.Sessions(r.Context())
-	}))
-	api.HandleFunc("DELETE /api/sessions/others", s.admin(func(_ http.ResponseWriter, r *http.Request) (any, error) {
-		n, err := s.auth.RevokeOthers(r.Context())
-		return map[string]int{"revoked": n}, err
-	}))
-	api.HandleFunc("DELETE /api/sessions/{id}", s.admin(func(_ http.ResponseWriter, r *http.Request) (any, error) {
-		return nil, s.auth.Revoke(r.Context(), r.PathValue("id"))
-	}))
-	s.logRoutes(api)
-	s.systemRoutes(api)
-	s.profileRoutes(api)
-	s.toolRoutes(api)
-	s.sourceRoutes(api)
-	s.ruleSetRoutes(api)
-	s.adoptRoutes(api)
-	s.backupRoutes(api)
-	s.geoRoutes(api)
-	api.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "接口不存在"})
-	})
+	s.mountRPC(api)
+	api.HandleFunc("GET /backup", s.backup)
+	api.HandleFunc("POST /backup", s.backup)
 
 	mux := http.NewServeMux()
-	mux.Handle("/api/", s.auth.Middleware(api))
+	mux.Handle("/api/", s.auth.Middleware(http.StripPrefix("/api", api)))
 	mux.HandleFunc("GET /sub/{token}", s.deviceConfig)
 	mux.HandleFunc("GET /sub/{token}/geo/{name}", s.deviceGeo)
 	mux.HandleFunc("GET /assets/", s.assets)
@@ -214,15 +70,8 @@ func (s *Server) Handler() http.Handler {
 		h.Set("Referrer-Policy", "no-referrer")
 		if strings.HasPrefix(r.URL.Path, "/api/") {
 			h.Set("Cache-Control", "no-store")
+			r = r.WithContext(context.WithValue(r.Context(), originKey{}, origin(r)))
 		}
-		limit := int64(maxRequestBytes)
-		switch r.URL.Path {
-		case "/api/setup", "/api/session", "/api/password", "/api/system/update":
-			limit = maxAuthBytes
-		case "/api/backup":
-			limit = maxBackupBytes
-		}
-		r.Body = http.MaxBytesReader(w, r.Body, limit)
 		mux.ServeHTTP(w, r)
 	})))
 }

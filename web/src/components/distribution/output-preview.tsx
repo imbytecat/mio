@@ -51,7 +51,7 @@ export function OutputPreview({
   const version = useEditor((s) => s.publishedNumber)
   const compiled = useQuery({
     queryKey: ['compiled', target?.id, text],
-    queryFn: () => api.compile(text, target!.id),
+    queryFn: ({ signal }) => api.compile(text, target!.id, signal),
     enabled: open && !!target && (!linkTarget || version !== null),
     gcTime: 0,
     retry: false,

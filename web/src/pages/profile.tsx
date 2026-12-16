@@ -1,3 +1,4 @@
+import { Code } from '@connectrpc/connect'
 import { useQuery } from '@tanstack/react-query'
 import { lazy, Suspense, useEffect, type ReactNode } from 'react'
 import { Redirect, Route, Switch } from 'wouter'
@@ -5,7 +6,7 @@ import { usePathname } from 'wouter/use-browser-location'
 
 import { Shell } from '@/components/shell'
 import { Empty, Spinner } from '@/components/ui/misc'
-import { api, ApiError } from '@/lib/api'
+import { api, isCode, errorMessage } from '@/lib/api'
 import { flush, loadProfile, useEditor } from '@/store/editor'
 
 import { GroupsPage } from './groups'
@@ -74,13 +75,13 @@ export function ProfileRoutes({ id }: { id: string }) {
   ) : null
 
   if (profile.isError) {
-    if (profile.error instanceof ApiError && profile.error.status === 404) {
+    if (isCode(profile.error, Code.NotFound)) {
       localStorage.removeItem('mio-last-profile')
       return <Redirect to="~/" replace />
     }
     return (
       <Shell>
-        <Empty title="无法加载配置">{profile.error.message}</Empty>
+        <Empty title="无法加载配置">{errorMessage(profile.error)}</Empty>
       </Shell>
     )
   }

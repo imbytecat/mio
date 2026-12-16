@@ -1,12 +1,15 @@
+import { ConnectError, Code } from '@connectrpc/connect'
 import { QueryClient } from '@tanstack/react-query'
-
-import { ApiError } from './api'
 
 export const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
       retry: (count, err) =>
-        !(err instanceof ApiError && err.status >= 400 && err.status < 500) && count < 2,
+        count < 2 &&
+        (!(err instanceof ConnectError) ||
+          [Code.Unavailable, Code.DeadlineExceeded, Code.Internal, Code.Unknown].includes(
+            err.code,
+          )),
       refetchOnWindowFocus: false,
       staleTime: 10_000,
     },

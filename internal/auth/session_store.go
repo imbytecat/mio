@@ -17,18 +17,27 @@ type sessionStore struct {
 }
 
 type requestKey struct{}
-type requestSession struct{ loaded string }
+type requestSession struct {
+	loaded string
+	ip     string
+	agent  string
+}
+
+func requestInfo(ctx context.Context) *requestSession {
+	info, _ := ctx.Value(requestKey{}).(*requestSession)
+	return info
+}
 
 func (s *sessionStore) FindCtx(ctx context.Context, key string) ([]byte, bool, error) {
 	data, found, err := s.Find(key)
-	if request, ok := ctx.Value(requestKey{}).(*requestSession); ok && found && err == nil {
+	if request := requestInfo(ctx); request != nil && found && err == nil {
 		request.loaded = key
 	}
 	return data, found, err
 }
 
 func (s *sessionStore) CommitCtx(ctx context.Context, key string, data []byte, expiry time.Time) error {
-	request, _ := ctx.Value(requestKey{}).(*requestSession)
+	request := requestInfo(ctx)
 	if request == nil || request.loaded != key {
 		return s.Commit(key, data, expiry)
 	}

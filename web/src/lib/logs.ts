@@ -84,6 +84,8 @@ const LABELS: Record<string, string> = {
   device: '浏览器',
   by: '操作来源',
   method: '方法',
+  procedure: 'RPC 方法',
+  code: '错误代码',
   path: '路径',
   listen: '监听',
   panel: '面板',

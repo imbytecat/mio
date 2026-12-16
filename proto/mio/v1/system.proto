@@ -1,0 +1,89 @@
+syntax = "proto3";
+
+package mio.v1;
+
+service SystemService {
+  rpc GetSystemInfo(GetSystemInfoRequest) returns (GetSystemInfoResponse);
+  rpc CheckUpdate(CheckUpdateRequest) returns (CheckUpdateResponse);
+  // Installs only the confirmed asset from the current channel, then restarts.
+  rpc InstallUpdate(InstallUpdateRequest) returns (InstallUpdateResponse);
+  rpc ListLogs(ListLogsRequest) returns (ListLogsResponse);
+  // Sends the backlog and follows new entries. Resume with the last sequence.
+  rpc WatchLogs(WatchLogsRequest) returns (stream WatchLogsResponse);
+}
+
+enum ReleaseChannel {
+  RELEASE_CHANNEL_UNSPECIFIED = 0;
+  RELEASE_CHANNEL_STABLE = 1;
+  RELEASE_CHANNEL_PRERELEASE = 2;
+  RELEASE_CHANNEL_DEVELOPMENT = 3;
+}
+enum Deployment {
+  DEPLOYMENT_UNSPECIFIED = 0;
+  DEPLOYMENT_BINARY = 1;
+  DEPLOYMENT_DOCKER = 2;
+}
+message GetSystemInfoRequest {}
+message GetSystemInfoResponse {
+  string version = 1;
+  ReleaseChannel channel = 2;
+  Deployment deployment = 3;
+  bool can_install = 4;
+  string revision = 5;
+  string os = 6;
+  string arch = 7;
+  int32 cpus = 8;
+  string go_version = 9;
+  string sqlite = 10;
+  // Unix seconds.
+  int64 started = 11;
+  int64 uptime_seconds = 12;
+  uint64 heap_bytes = 13;
+  int32 goroutines = 14;
+  int64 db_bytes = 15;
+}
+message CheckUpdateRequest {}
+message CheckUpdateResponse {
+  string version = 1;
+  int64 asset_id = 2;
+  bool available = 3;
+}
+message InstallUpdateRequest {
+  string version = 1;
+  int64 asset_id = 2;
+}
+message InstallUpdateResponse {}
+
+enum LogLevel {
+  LOG_LEVEL_UNSPECIFIED = 0;
+  LOG_LEVEL_DEBUG = 1;
+  LOG_LEVEL_INFO = 2;
+  LOG_LEVEL_WARN = 3;
+  LOG_LEVEL_ERROR = 4;
+}
+message LogField {
+  string key = 1;
+  string value = 2;
+}
+message LogEntry {
+  int64 seq = 1;
+  // Unix milliseconds.
+  int64 time = 2;
+  LogLevel level = 3;
+  string msg = 4;
+  repeated LogField attrs = 5;
+}
+message ListLogsRequest {
+  int64 after = 1;
+}
+message ListLogsResponse {
+  LogLevel level = 1;
+  repeated LogEntry entries = 2;
+}
+message WatchLogsRequest {
+  int64 after = 1;
+}
+message WatchLogsResponse {
+  LogLevel level = 1;
+  repeated LogEntry entries = 2;
+}

@@ -240,7 +240,7 @@ func TestPruneSnapshots(t *testing.T) {
 	}
 }
 
-func TestVisitAgentStorageAndPresentation(t *testing.T) {
+func TestVisitAgentStorage(t *testing.T) {
 	s := open(t)
 	p, err := s.CreateProfile("demo", "rules: []")
 	if err != nil {
@@ -270,8 +270,8 @@ func TestVisitAgentStorageAndPresentation(t *testing.T) {
 			t.Fatal(err)
 		}
 		text := string(result)
-		if strings.Contains(text, "internal-marker") || !strings.Contains(text, `"client":`) || !strings.Contains(text, `"version":"1.19.35"`) || !strings.Contains(text, `"agent":"Mihomo"`) {
-			t.Error("expected only client metadata in link and visit responses")
+		if strings.Contains(text, "internal-marker") || strings.Contains(text, `"agent":`) {
+			t.Error("raw User-Agent must remain private")
 		}
 	}
 }

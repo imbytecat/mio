@@ -5,12 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net/http"
-	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
 
+	"connectrpc.com/connect/v2"
+
+	v1 "github.com/imbytecat/mio/gen/mio/v1"
 	"github.com/imbytecat/mio/internal/logs"
 	"github.com/imbytecat/mio/internal/profile"
 	"github.com/imbytecat/mio/internal/store"
@@ -31,203 +32,91 @@ func cleanName(name, what string) (string, error) {
 	return name, nil
 }
 
-// conflictError carries the current draft so the panel can recover.
-type conflictError struct {
-	rev  int64
-	text string
+func versionMessage(v *store.VersionInfo) *v1.VersionInfo {
+	if v == nil {
+		return nil
+	}
+	return &v1.VersionInfo{Id: v.ID, Number: int32(v.Number), Note: v.Note, Created: v.Created, Size: int64(v.Size)}
 }
 
-func (e conflictError) Error() string { return store.ErrConflict.Error() }
-func (e conflictError) Unwrap() error { return store.ErrConflict }
-func (e conflictError) Details() map[string]any {
-	return map[string]any{"rev": e.rev, "text": e.text}
+func profileInfoMessage(p store.ProfileInfo) *v1.ProfileInfo {
+	return &v1.ProfileInfo{
+		Id: p.ID, Name: p.Name, DraftRev: p.DraftRev, Dirty: p.Dirty, Published: versionMessage(p.Published),
+		Links: int32(p.Links), Usage: p.Usage, Created: p.Created, Updated: p.Updated,
+	}
 }
 
-type publishError struct{ diagnostics []profile.Diagnostic }
-
-func (e publishError) Error() string {
-	return fmt.Sprintf("配置有 %d 个错误，修正后才能发布", profile.Errors(e.diagnostics))
-}
-func (e publishError) Details() map[string]any { return map[string]any{"diagnostics": e.diagnostics} }
-
-func (s *Server) profileRoutes(api *http.ServeMux) {
-	api.HandleFunc("GET /api/templates", s.admin(func(http.ResponseWriter, *http.Request) (any, error) {
-		return templates.All, nil
-	}))
-	api.HandleFunc("GET /api/targets", s.admin(func(http.ResponseWriter, *http.Request) (any, error) {
-		return target.All, nil
-	}))
-	api.HandleFunc("GET /api/profiles", s.admin(func(http.ResponseWriter, *http.Request) (any, error) {
-		return s.store.Profiles()
-	}))
-	api.HandleFunc("POST /api/profiles", s.admin(withBody(s.createProfile)))
-	api.HandleFunc("POST /api/profiles/order", s.admin(withBody(func(_ *http.Request, b struct{ IDs []string }) (any, error) {
-		return nil, s.store.ReorderProfiles(b.IDs)
-	})))
-	api.HandleFunc("GET /api/profiles/{id}", s.admin(func(_ http.ResponseWriter, r *http.Request) (any, error) {
-		return s.store.Profile(r.PathValue("id"))
-	}))
-	api.HandleFunc("PATCH /api/profiles/{id}", s.admin(withBody(func(r *http.Request, b struct{ Name string }) (any, error) {
-		name, err := cleanName(b.Name, "配置名称")
-		if err != nil {
-			return nil, err
-		}
-		if err := s.store.RenameProfile(r.PathValue("id"), name); err != nil {
-			return nil, err
-		}
-		slog.Info("已重命名配置", "profile", name, "profile_id", r.PathValue("id"))
-		return nil, nil
-	})))
-	api.HandleFunc("PUT /api/profiles/{id}/usage", s.admin(withBody(func(r *http.Request, b struct{ Usage string }) (any, error) {
-		p, err := s.store.Profile(r.PathValue("id"))
-		if err != nil {
-			return nil, err
-		}
-		usage := strings.TrimSpace(b.Usage)
-		if len([]rune(usage)) > 128 {
-			return nil, badRequest("节点来源名称太长")
-		}
-		if err := s.store.SetUsage(p.ID, usage); err != nil {
-			return nil, err
-		}
-		slog.Info("已修改设备显示的流量信息", "profile", p.Name, "profile_id", p.ID, "usage", usage)
-		return nil, nil
-	})))
-	api.HandleFunc("DELETE /api/profiles/{id}", s.admin(func(_ http.ResponseWriter, r *http.Request) (any, error) {
-		p, err := s.store.Profile(r.PathValue("id"))
-		if err != nil {
-			return nil, err
-		}
-		if err := s.store.DeleteProfile(p.ID); err != nil {
-			return nil, err
-		}
-		slog.Info("已删除配置", "profile", p.Name, "profile_id", p.ID, "links", p.Links)
-		return nil, nil
-	}))
-	api.HandleFunc("PUT /api/profiles/{id}/draft", s.admin(withBody(s.saveDraft)))
-	api.HandleFunc("POST /api/profiles/{id}/publish", s.admin(withBody(s.publish)))
-	api.HandleFunc("GET /api/profiles/{id}/versions", s.admin(func(_ http.ResponseWriter, r *http.Request) (any, error) {
-		return s.store.Versions(r.PathValue("id"))
-	}))
-	api.HandleFunc("GET /api/versions/{id}", s.admin(func(_ http.ResponseWriter, r *http.Request) (any, error) {
-		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
-		if err != nil {
-			return nil, store.ErrNotFound
-		}
-		return s.store.Version(id)
-	}))
-	api.HandleFunc("GET /api/profiles/{id}/links", s.admin(func(_ http.ResponseWriter, r *http.Request) (any, error) {
-		return s.store.Links(r.PathValue("id"))
-	}))
-	api.HandleFunc("POST /api/profiles/{id}/links", s.admin(withBody(func(r *http.Request, b struct{ Label string }) (any, error) {
-		label, err := cleanName(b.Label, "链接名称")
-		if err != nil {
-			return nil, err
-		}
-		link, err := s.store.CreateLink(r.PathValue("id"), label)
-		if err != nil {
-			return nil, err
-		}
-		slog.Info("已创建订阅链接", "link", link.Label, "link_id", link.ID, "profile_id", link.Profile)
-		return link, nil
-	})))
-	api.HandleFunc("PATCH /api/links/{id}", s.admin(withBody(func(r *http.Request, b struct{ Label string }) (any, error) {
-		label, err := cleanName(b.Label, "链接名称")
-		if err != nil {
-			return nil, err
-		}
-		if err := s.store.UpdateLink(r.PathValue("id"), label); err != nil {
-			return nil, err
-		}
-		slog.Info("已重命名订阅链接", "link", label, "link_id", r.PathValue("id"))
-		return s.store.Link(r.PathValue("id"))
-	})))
-	api.HandleFunc("POST /api/links/{id}/rotate", s.admin(func(_ http.ResponseWriter, r *http.Request) (any, error) {
-		if err := s.store.RotateLink(r.PathValue("id")); err != nil {
-			return nil, err
-		}
-		link, err := s.store.Link(r.PathValue("id"))
-		if err != nil {
-			return nil, err
-		}
-		slog.Info("已更换订阅链接地址，旧地址失效", "link", link.Label, "link_id", link.ID, "profile_id", link.Profile)
-		return link, nil
-	}))
-	api.HandleFunc("GET /api/links/{id}/visits", s.admin(func(_ http.ResponseWriter, r *http.Request) (any, error) {
-		return s.store.Visits(r.PathValue("id"))
-	}))
-	api.HandleFunc("DELETE /api/links/{id}", s.admin(func(_ http.ResponseWriter, r *http.Request) (any, error) {
-		link, err := s.store.Link(r.PathValue("id"))
-		if err != nil {
-			return nil, err
-		}
-		if err := s.store.DeleteLink(link.ID); err != nil {
-			return nil, err
-		}
-		slog.Info("已删除订阅链接", "link", link.Label, "link_id", link.ID, "profile_id", link.Profile)
-		return nil, nil
-	}))
+func profileMessage(p *store.Profile) *v1.Profile {
+	return &v1.Profile{Info: profileInfoMessage(p.ProfileInfo), Draft: p.Draft, PublishedBody: p.PublishedBody}
 }
 
-type createRequest struct {
-	// nil retains the all-sources template behavior for older clients.
-	Sources    []string `json:"sources"`
-	LocalRules bool     `json:"localRules"`
-	Name       string   `json:"name"`
-	Template   string   `json:"template"`
-	YAML       string   `json:"yaml"`
-	URL        string   `json:"url"`
-	From       string   `json:"from"`
+func (s *Server) ListTemplates(context.Context, *v1.ListTemplatesRequest) (*v1.ListTemplatesResponse, error) {
+	return &v1.ListTemplatesResponse{Templates: mapSlice(templates.All, func(t templates.Template) *v1.Template {
+		return &v1.Template{Id: t.ID, Name: t.Name, Description: t.Description}
+	})}, nil
 }
 
-func (s *Server) createProfile(r *http.Request, b createRequest) (any, error) {
-	name, err := cleanName(b.Name, "配置名称")
+func (s *Server) ListProfiles(context.Context, *v1.ListProfilesRequest) (*v1.ListProfilesResponse, error) {
+	list, err := s.store.Profiles()
+	if err != nil {
+		return nil, err
+	}
+	return &v1.ListProfilesResponse{Profiles: mapSlice(list, profileInfoMessage)}, nil
+}
+
+func (s *Server) GetProfile(_ context.Context, req *v1.GetProfileRequest) (*v1.GetProfileResponse, error) {
+	p, err := s.store.Profile(req.Id)
+	if err != nil {
+		return nil, err
+	}
+	return &v1.GetProfileResponse{Profile: profileMessage(p)}, nil
+}
+
+func (s *Server) CreateProfile(ctx context.Context, req *v1.CreateProfileRequest) (*v1.CreateProfileResponse, error) {
+	name, err := cleanName(req.Name, "配置名称")
 	if err != nil {
 		return nil, err
 	}
 	var body string
-	// Where the config came from, for the log.
 	var from []any
-	template := false
-	switch {
-	case b.From != "":
-		p, err := s.store.Profile(b.From)
+	switch input := req.Input.(type) {
+	case *v1.CreateProfileRequest_CopyFrom:
+		p, err := s.store.Profile(input.CopyFrom)
 		if err != nil {
 			return nil, err
 		}
 		body = p.Draft
 		from = []any{"from", "copy", "source", p.Name}
-	case b.URL != "":
-		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	case *v1.CreateProfileRequest_Url:
+		ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 		defer cancel()
-		data, err := s.fetcher.Get(ctx, b.URL)
+		data, err := s.fetcher.Get(ctx, input.Url)
 		if err != nil {
 			return nil, badRequest("无法下载配置：" + err.Error())
 		}
 		body = string(data)
-		from = []any{"from", "url", "source", logs.Origin(b.URL)}
-	case b.YAML != "":
-		body = b.YAML
+		from = []any{"from", "url", "source", logs.Origin(input.Url)}
+	case *v1.CreateProfileRequest_Yaml:
+		if strings.TrimSpace(input.Yaml) == "" {
+			return nil, badRequest("配置内容不能为空")
+		}
+		body = input.Yaml
 		from = []any{"from", "yaml"}
-	default:
-		t, ok := templates.Find(b.Template)
+	case *v1.CreateProfileRequest_Template:
+		t, ok := templates.Find(input.Template.GetId())
 		if !ok {
 			return nil, badRequest("请选择一个模板")
 		}
 		body = t.Body
 		from = []any{"from", "template", "source", t.ID}
-		template = true
+	default:
+		return nil, badRequest("请选择配置来源")
 	}
 	if len(body) > maxDraftBytes {
 		return nil, badRequest("配置文件过大")
 	}
-	if b.From == "" {
-		if _, err := profile.Parse([]byte(body)); err != nil {
-			return nil, badRequest("这不是有效的 Mihomo 配置：" + err.Error())
-		}
-		// Profiles only use the libraries: what the config writes itself
-		// moves there.
-		a, err := s.adopt([]byte(body), name, template, b.LocalRules && !template, b.Sources)
+	if req.GetCopyFrom() == "" {
+		a, err := s.adopt([]byte(body), name, req.GetTemplate())
 		if err != nil {
 			return nil, err
 		}
@@ -238,70 +127,119 @@ func (s *Server) createProfile(r *http.Request, b createRequest) (any, error) {
 		return nil, err
 	}
 	slog.Info("已创建配置", append([]any{"profile", p.Name, "profile_id", p.ID}, from...)...)
-	return p, nil
+	return &v1.CreateProfileResponse{Profile: profileMessage(p)}, nil
 }
 
-type draftRequest struct {
-	Text string `json:"text"`
-	Rev  int64  `json:"rev"`
-}
-
-type draftResponse struct {
-	Rev        int64       `json:"rev"`
-	Inspection *Inspection `json:"inspection"`
-}
-
-func (s *Server) saveDraft(r *http.Request, b draftRequest) (any, error) {
-	if len(b.Text) > maxDraftBytes {
-		return nil, badRequest("配置文件过大")
-	}
-	id := r.PathValue("id")
-	rev, err := s.store.SaveDraft(id, b.Text, b.Rev)
-	if errors.Is(err, store.ErrConflict) {
-		p, perr := s.store.Profile(id)
-		if perr != nil {
-			return nil, perr
-		}
-		return nil, conflictError{rev: p.DraftRev, text: p.Draft}
-	}
+func (s *Server) RenameProfile(_ context.Context, req *v1.RenameProfileRequest) (*v1.RenameProfileResponse, error) {
+	name, err := cleanName(req.Name, "配置名称")
 	if err != nil {
 		return nil, err
 	}
-	return draftResponse{Rev: rev, Inspection: s.inspect([]byte(b.Text))}, nil
+	if err := s.store.RenameProfile(req.Id, name); err != nil {
+		return nil, err
+	}
+	slog.Info("已重命名配置", "profile", name, "profile_id", req.Id)
+	return &v1.RenameProfileResponse{}, nil
 }
 
-type publishRequest struct {
-	Rev  int64  `json:"rev"`
-	Note string `json:"note"`
+func (s *Server) ReorderProfiles(_ context.Context, req *v1.ReorderProfilesRequest) (*v1.ReorderProfilesResponse, error) {
+	return &v1.ReorderProfilesResponse{}, s.store.ReorderProfiles(req.Ids)
 }
 
-func (s *Server) publish(r *http.Request, b publishRequest) (any, error) {
-	id := r.PathValue("id")
+func (s *Server) SetProfileUsage(_ context.Context, req *v1.SetProfileUsageRequest) (*v1.SetProfileUsageResponse, error) {
+	p, err := s.store.Profile(req.Id)
+	if err != nil {
+		return nil, err
+	}
+	usage := strings.TrimSpace(req.Usage)
+	if utf8.RuneCountInString(usage) > 128 {
+		return nil, badRequest("节点来源名称太长")
+	}
+	if err := s.store.SetUsage(p.ID, usage); err != nil {
+		return nil, err
+	}
+	slog.Info("已修改设备显示的流量信息", "profile", p.Name, "profile_id", p.ID, "usage", usage)
+	return &v1.SetProfileUsageResponse{}, nil
+}
+
+func (s *Server) DeleteProfile(_ context.Context, req *v1.DeleteProfileRequest) (*v1.DeleteProfileResponse, error) {
+	p, err := s.store.Profile(req.Id)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.store.DeleteProfile(req.Id); err != nil {
+		return nil, err
+	}
+	slog.Info("已删除配置", "profile", p.Name, "profile_id", p.ID, "links", p.Links)
+	return &v1.DeleteProfileResponse{}, nil
+}
+
+func (s *Server) ListVersions(_ context.Context, req *v1.ListVersionsRequest) (*v1.ListVersionsResponse, error) {
+	list, err := s.store.Versions(req.ProfileId)
+	if err != nil {
+		return nil, err
+	}
+	return &v1.ListVersionsResponse{Versions: mapSlice(list, func(v store.VersionInfo) *v1.VersionInfo { return versionMessage(&v) })}, nil
+}
+
+func (s *Server) GetVersion(_ context.Context, req *v1.GetVersionRequest) (*v1.GetVersionResponse, error) {
+	v, err := s.store.Version(req.Id)
+	if err != nil {
+		return nil, err
+	}
+	return &v1.GetVersionResponse{Info: versionMessage(&v.VersionInfo), Profile: v.Profile, Body: v.Body}, nil
+}
+
+// A failed optimistic write needs both the latest revision and its text.
+func (s *Server) draftError(id string, err error) error {
+	if !errors.Is(err, store.ErrConflict) {
+		return err
+	}
+	p, err := s.store.Profile(id)
+	if err != nil {
+		return err
+	}
+	return withDetail(connect.CodeAborted, store.ErrConflict.Error(), &v1.DraftConflict{Rev: p.DraftRev, Text: p.Draft})
+}
+
+func (s *Server) SaveDraft(_ context.Context, req *v1.SaveDraftRequest) (*v1.SaveDraftResponse, error) {
+	if len(req.Text) > maxDraftBytes {
+		return nil, badRequest("配置文件过大")
+	}
+	rev, err := s.store.SaveDraft(req.Id, req.Text, req.Rev)
+	if err != nil {
+		return nil, s.draftError(req.Id, err)
+	}
+	return &v1.SaveDraftResponse{Rev: rev, Inspection: s.inspect([]byte(req.Text), "")}, nil
+}
+
+func (s *Server) Publish(ctx context.Context, req *v1.PublishRequest) (*v1.PublishResponse, error) {
+	id := req.Id
 	p, err := s.store.Profile(id)
 	if err != nil {
 		return nil, err
 	}
-	if p.DraftRev != b.Rev {
-		return nil, conflictError{rev: p.DraftRev, text: p.Draft}
+	if p.DraftRev != req.Rev {
+		return nil, withDetail(connect.CodeAborted, store.ErrConflict.Error(), &v1.DraftConflict{Rev: p.DraftRev, Text: p.Draft})
 	}
 	c, err := profile.Parse([]byte(p.Draft))
 	if err != nil {
 		return nil, badRequest(err.Error())
 	}
 	// Names of nodes are only certain once Mio has every source.
-	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
-	s.ensure(ctx, s.downloads(c))
+	fetchCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	s.ensure(fetchCtx, s.downloads(c))
 	cancel()
 	_, placed, _ := s.placeProviders(c, "")
 	if diags := append(c.Check(placed), s.libraryDiagnostics(c)...); profile.Errors(diags) > 0 {
-		return nil, apiErrorWith{apiError{http.StatusUnprocessableEntity, publishError{diags}.Error()}, publishError{diags}}
+		return nil, withDetail(connect.CodeFailedPrecondition, fmt.Sprintf("配置有 %d 个错误，修正后才能发布", profile.Errors(diags)), &v1.PublishDiagnostics{Diagnostics: mapSlice(diags, diagnosticMessage)})
 	}
 	// Devices would get an error instead of this version.
-	if _, err := s.compile(r.Context(), target.Default(), c, "", false); err != nil {
+	if _, err := s.compile(ctx, target.Default(), c, "", false); err != nil {
 		slog.Warn("发布失败：无法编译", "profile", p.Name, "profile_id", id, "error", err)
-		return nil, apiError{http.StatusUnprocessableEntity, "无法编译：" + err.Error()}
+		return nil, connect.NewError(connect.CodeFailedPrecondition, "无法编译："+err.Error())
 	}
-	note := strings.TrimSpace(b.Note)
+	note := strings.TrimSpace(req.Note)
 	if utf8.RuneCountInString(note) > 200 {
 		return nil, badRequest("版本说明最多 200 个字符")
 	}
@@ -310,9 +248,9 @@ func (s *Server) publish(r *http.Request, b publishRequest) (any, error) {
 	if p.Published != nil && p.Dirty {
 		restored = s.store.VersionWithBody(id, p.Draft)
 	}
-	v, err := s.store.Publish(id, b.Rev, note)
+	v, err := s.store.Publish(id, req.Rev, note)
 	if err != nil {
-		return nil, err
+		return nil, s.draftError(id, err)
 	}
 	attrs := []any{"profile", p.Name, "profile_id", id, "version", v.Number}
 	if note != "" {
@@ -323,14 +261,5 @@ func (s *Server) publish(r *http.Request, b publishRequest) (any, error) {
 	} else {
 		slog.Info("已发布配置", attrs...)
 	}
-	return v, nil
+	return &v1.PublishResponse{Version: versionMessage(v)}, nil
 }
-
-// apiErrorWith pairs a status with extra response fields.
-type apiErrorWith struct {
-	apiError
-	details interface{ Details() map[string]any }
-}
-
-func (e apiErrorWith) Details() map[string]any { return e.details.Details() }
-func (e apiErrorWith) Unwrap() error           { return e.apiError }

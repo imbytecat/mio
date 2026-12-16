@@ -37,10 +37,10 @@ func Clean(raw string, limit int) string {
 }
 
 type Info struct {
-	Name    string `json:"name,omitempty"`
-	Version string `json:"version,omitempty"`
-	OS      string `json:"os,omitempty"`
-	Type    string `json:"type"`
+	Name    string
+	Version string
+	OS      string
+	Type    string
 }
 
 var (
@@ -105,24 +105,4 @@ func (i Info) Label(fallback string) string {
 		return name + " · " + i.OS
 	}
 	return name
-}
-
-// Legacy accepts the short display label used by older sessions. Its
-// missing version and device details cannot be reconstructed.
-func Legacy(label string) Info {
-	name, os, _ := strings.Cut(label, " · ")
-	info := Info{Type: "unknown"}
-	if knownBrowser(name) {
-		info.Name = name
-	}
-	switch os {
-	case useragent.Windows, useragent.MacOS, useragent.Linux, useragent.FreeBSD, useragent.ChromeOS:
-		info.Type = "desktop"
-	case useragent.Android, useragent.IOS, useragent.Harmony, useragent.WindowsPhone, useragent.BlackBerry:
-		info.Type = "mobile"
-	default:
-		return info
-	}
-	info.OS = os
-	return info
 }

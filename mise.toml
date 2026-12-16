@@ -1,4 +1,5 @@
 [tools]
+buf = "1.76.0"
 go = "1.27.4"
 node = "26.15.0"
 pnpm = "12.29.0"
@@ -27,7 +28,25 @@ run = "go run ./cmd/mio"
 depends = ["build:web"]
 run = "go build -tags release -trimpath -o dist/mio ./cmd/mio"
 
+[tasks.generate]
+description = "Generate Go and TypeScript bindings from the Protobuf API"
+run = ["buf format -w", "buf lint", "buf generate"]
+
+[tasks."check:proto"]
+description = "Verify the schema and checked-in bindings"
+run = """
+set -eu
+buf format --diff --exit-code
+buf lint
+out=$(mktemp -d)
+trap 'rm -r "$out"' EXIT
+buf generate --output "$out"
+diff -ru gen "$out/gen"
+diff -ru web/src/gen "$out/web/src/gen"
+"""
+
 [tasks.check]
+depends = ["check:proto"]
 run = ["pnpm --dir web run check", "go vet ./...", "goreleaser check"]
 
 [tasks.test]

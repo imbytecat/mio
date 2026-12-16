@@ -1,0 +1,108 @@
+syntax = "proto3";
+
+package mio.v1;
+
+import "mio/v1/source.proto";
+
+// Shared rule lists. Preview may fetch a remote list without saving it.
+service RuleSetService {
+  rpc ListRuleSets(ListRuleSetsRequest) returns (ListRuleSetsResponse);
+  rpc CreateRuleSet(CreateRuleSetRequest) returns (CreateRuleSetResponse);
+  rpc UpdateRuleSet(UpdateRuleSetRequest) returns (UpdateRuleSetResponse);
+  rpc DeleteRuleSet(DeleteRuleSetRequest) returns (DeleteRuleSetResponse);
+  rpc ReorderRuleSets(ReorderRuleSetsRequest) returns (ReorderRuleSetsResponse);
+  rpc RefreshRuleSet(RefreshRuleSetRequest) returns (RefreshRuleSetResponse);
+  rpc PreviewRuleSet(PreviewRuleSetRequest) returns (PreviewRuleSetResponse);
+}
+enum RuleSetKind {
+  RULE_SET_KIND_UNSPECIFIED = 0;
+  RULE_SET_KIND_MANUAL = 1;
+  RULE_SET_KIND_REMOTE = 2;
+}
+enum RuleBehavior {
+  RULE_BEHAVIOR_UNSPECIFIED = 0;
+  RULE_BEHAVIOR_DOMAIN = 1;
+  RULE_BEHAVIOR_IPCIDR = 2;
+  RULE_BEHAVIOR_CLASSICAL = 3;
+}
+message RuleSetSpec {
+  string name = 1;
+  RuleSetKind kind = 2;
+  RuleBehavior behavior = 3;
+  string note = 4;
+  string url = 5;
+  int32 interval_seconds = 6;
+  string text = 7;
+}
+message RuleSet {
+  string id = 1;
+  RuleSetSpec spec = 2;
+  int64 created = 3;
+  int64 updated = 4;
+  SourceState state = 5;
+  bool resolves = 6;
+  repeated string users = 7;
+}
+message RuleSetEntry {
+  string entry = 1;
+  string from = 2;
+}
+enum SkipKind {
+  SKIP_KIND_UNSPECIFIED = 0;
+  SKIP_KIND_MISFIT = 1;
+  SKIP_KIND_UNSUPPORTED = 2;
+  SKIP_KIND_INVALID = 3;
+  SKIP_KIND_IGNORED = 4;
+}
+message SkippedRules {
+  SkipKind kind = 1;
+  string reason = 2;
+  int32 count = 3;
+  repeated string lines = 4;
+}
+message ListRuleSetsRequest {}
+message ListRuleSetsResponse {
+  repeated RuleSet rule_sets = 1;
+}
+message CreateRuleSetRequest {
+  RuleSetSpec spec = 1;
+}
+message CreateRuleSetResponse {
+  RuleSet rule_set = 1;
+}
+message UpdateRuleSetRequest {
+  string id = 1;
+  RuleSetSpec spec = 2;
+}
+message UpdateRuleSetResponse {
+  RuleSet rule_set = 1;
+}
+message DeleteRuleSetRequest {
+  string id = 1;
+}
+message DeleteRuleSetResponse {}
+message ReorderRuleSetsRequest {
+  repeated string ids = 1;
+}
+message ReorderRuleSetsResponse {}
+message RefreshRuleSetRequest {
+  string id = 1;
+}
+message RefreshRuleSetResponse {
+  RuleSet rule_set = 1;
+}
+message PreviewRuleSetRequest {
+  RuleSetSpec spec = 1;
+  string query = 2;
+}
+message PreviewRuleSetResponse {
+  SourceState state = 1;
+  RuleBehavior fit = 2;
+  // Counts by configuration behavior name.
+  map<string, int32> keeps = 3;
+  int32 converted = 4;
+  bool resolves = 5;
+  int32 matched = 6;
+  repeated RuleSetEntry entries = 7;
+  repeated SkippedRules skipped = 8;
+}

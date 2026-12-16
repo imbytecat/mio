@@ -25,29 +25,13 @@ func TestSessionClientFields(t *testing.T) {
 	if err != nil || strings.Contains(string(body), "Mozilla/") || strings.Contains(string(body), "userAgent") {
 		t.Fatal("unexpected session response")
 	}
-	// Existing sessions with only the old device label still display normally.
 	if err := b.do(func(r *http.Request) error {
-		m := a.sessions
-		ctx := r.Context()
-		if !strings.Contains(m.GetString(ctx, "userAgent"), "Chrome/140.") {
+		if !strings.Contains(a.sessions.GetString(r.Context(), "userAgent"), "Chrome/140.") {
 			t.Error("UA not retained in session")
 		}
-		m.Remove(ctx, "userAgent")
-		m.Remove(ctx, "lastActive")
-		m.Put(ctx, "device", "Safari · iOS")
 		return nil
 	}); err != nil {
 		t.Fatal(err)
-	}
-	legacy := b.sessions(t)[0]
-	if legacy.Device != "Safari · iOS" || legacy.Client.Name != "Safari" || legacy.Client.OS != "iOS" || legacy.Client.Version != "" || legacy.LastActive != 0 {
-		t.Fatalf("wrong fallback: %+v", legacy)
-	}
-	if !b.authorized(t) {
-		t.Fatal("legacy session no longer authorized")
-	}
-	if b.sessions(t)[0].LastActive == 0 {
-		t.Fatal("missing activity time")
 	}
 }
 
@@ -56,7 +40,7 @@ func TestRevokeOthers(t *testing.T) {
 	current := setUp(t, a)
 	others := []*browser{newBrowser(a), newBrowser(a)}
 	for _, other := range others {
-		if err := other.do(func(r *http.Request) error { return a.Login(r, firstPassword) }); err != nil {
+		if err := other.do(func(r *http.Request) error { return a.Login(r.Context(), firstPassword) }); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -89,7 +73,7 @@ func TestLogoutDuringPendingRequest(t *testing.T) {
 	current := setUp(t, a)
 	for _, bulk := range []bool{false, true} {
 		other := newBrowser(a)
-		if err := other.do(func(r *http.Request) error { return a.Login(r, firstPassword) }); err != nil {
+		if err := other.do(func(r *http.Request) error { return a.Login(r.Context(), firstPassword) }); err != nil {
 			t.Fatal(err)
 		}
 		id := current.sessions(t)[1].ID
@@ -118,9 +102,8 @@ func TestLogoutDuringPendingRequest(t *testing.T) {
 func TestSignInBoundsAgent(t *testing.T) {
 	a := newAuth(t)
 	b := setUp(t, a)
-	if err := b.do(func(r *http.Request) error {
-		r.Header.Set("User-Agent", "TestClient/4.2 "+strings.Repeat("示", 280))
-		return a.Login(r, firstPassword)
+	if err := b.doWithAgent("TestClient/4.2 "+strings.Repeat("示", 280), func(r *http.Request) error {
+		return a.Login(r.Context(), firstPassword)
 	}); err != nil {
 		t.Fatal(err)
 	}

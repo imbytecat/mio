@@ -21,15 +21,15 @@ type Node = map[string]any
 
 // Summary is what the panel shows about a node.
 type Summary struct {
-	Name   string `json:"name"`
-	Type   string `json:"type"`
-	Server string `json:"server,omitempty"`
-	Port   int    `json:"port,omitempty"`
-	Dialer string `json:"dialer,omitempty"`
-	UDP    bool   `json:"udp,omitempty"`
+	Name   string
+	Type   string
+	Server string
+	Port   int
+	Dialer string
+	UDP    bool
 	// Source names where the node comes from: a proxy-provider of the
 	// config, empty for nodes written in `proxies`.
-	Source string `json:"source"`
+	Source string
 }
 
 // Describe summarizes a node coming from source.

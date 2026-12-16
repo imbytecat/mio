@@ -1,3 +1,4 @@
+import { Code } from '@connectrpc/connect'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
@@ -7,7 +8,7 @@ import { Button } from '@/components/ui/button'
 import { SheetContent, SheetLayout } from '@/components/ui/dialog'
 import { Field, Input, Textarea } from '@/components/ui/input'
 import { Segmented, Select } from '@/components/ui/menu'
-import { api, ApiError, errorMessage } from '@/lib/api'
+import { api, isCode, errorMessage } from '@/lib/api'
 import type { Behavior, RuleSet } from '@/lib/types'
 import { uniqueName } from '@/lib/yaml'
 
@@ -123,7 +124,7 @@ export function RuleSetSheet({
       onDone()
     },
     onError: (err) => {
-      if (err instanceof ApiError && err.status === 409) setNameError(err.message)
+      if (isCode(err, Code.AlreadyExists)) setNameError(errorMessage(err))
       else toast.error(errorMessage(err))
     },
   })

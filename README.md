@@ -56,14 +56,14 @@ mio reset-password [-data data]
 
 - 会话最长有效期为 30 天，连续 7 天未活动会提前失效。最近活动时间按面板请求统计，后台请求也可能更新此时间。
 - 服务端根据登录时的 User-Agent 识别浏览器和设备类型，结果仅用于展示。浏览器可能省略或简化版本信息。同一设备上的不同浏览器可以建立多个会话。
-- 登录时的 User-Agent 经清理后随会话保存在本机 SQLite 数据库中，最多 512 字节。会话注销时删除，过期记录由后台定期清理。旧会话继续使用已有设备名称。
+- 登录时的 User-Agent 经清理后随会话保存在本机 SQLite 数据库中，最多 512 字节。会话注销时删除，过期记录由后台定期清理。
 - 订阅访问记录为每条链接保留最近 200 次请求，包含 IP 地址和最多 200 字节的 User-Agent。会话列表、访问记录接口和应用日志仅展示解析后的客户端摘要。面板导出的备份不含登录会话和访问记录。
 
 ## 日志与备份
 
 Mio 将日志写入标准错误流。默认格式为文本，可通过 `-log-format json` 启用 JSON 输出。日志级别支持 `debug`、`info`、`warn` 和 `error`。可使用 `-log-level` 参数或环境变量 `MIO_LOG_LEVEL`、`MIO_LOG_FORMAT` 设置级别和格式。
 
-面板保留最近 1000 条日志，重启后清空。订阅和规则集地址仅记录域名。日志文件的存储与轮转由运行环境管理。
+面板通过服务端流接收实时日志，断线后从最后收到的序号继续。关闭「实时日志」后可手动刷新。服务端保留最近 1000 条日志，重启后清空。订阅和规则集地址仅记录域名。日志文件的存储与轮转由运行环境管理。
 
 - Docker Compose 默认保留 3 个日志文件，每个上限 10 MB。使用 `docker compose logs mio` 查看日志。
 - 使用 systemd 时，运行 `journalctl -u mio` 查看日志。
@@ -139,6 +139,8 @@ mise install
 mise run deps
 mise run dev            # 构建面板并启动服务
 mise run dev:panel      # 单独运行 Vite 热更新
+mise run generate       # 修改 .proto 后重新生成 Go 和 TypeScript 代码
+mise run check:proto    # 检查契约格式和生成代码是否一致
 mise run validate       # 检查、测试并构建 dist/mio
 mise run test:kernel    # 用真实的 Mihomo 内核加载内置模板
 mise run image          # 构建本机架构的 Docker 镜像
@@ -149,11 +151,34 @@ mise run release 4.0.1  # 把 main 上已推送的提交发布为 v4.0.1
 
 - 后端：Go，配置的解析、校验、规则匹配和节点格式转换直接使用 [Mihomo 的 Go 包](https://github.com/MetaCubeX/mihomo)，数据存放在 SQLite。
 - 面板：React、TypeScript、Vite、Tailwind CSS、Radix UI、CodeMirror，用 `yaml` 库在保留格式的前提下修改配置。依赖由 `web/` 下的 pnpm 管理。
+
+### 管理接口
+
+面板和服务端使用 [ConnectRPC](https://connectrpc.com/)。[mio.v1](proto/mio/v1) 定义服务、消息、枚举和错误详情。Buf 在 [gen/mio/v1](gen/mio/v1) 生成 Go 服务端接口与客户端，在 [web/src/gen/mio/v1](web/src/gen/mio/v1) 生成 TypeScript 消息和服务描述。修改契约后，请将生成结果一同提交。`mise run validate` 会重新生成到临时目录并检查差异。
+
+Connect 的基础路径为 `/api`，例如 `POST /api/mio.v1.ProfileService/ListProfiles`。面板使用二进制 Protobuf。调用 Connect JSON 接口时需携带 `Connect-Protocol-Version: 1` 和 `Content-Type: application/json`。会话由同源 Cookie 管理，除查询会话状态、初始化、登录和退出外，所有方法都要求管理员登录。
+
+| 服务 | 职责 |
+| --- | --- |
+| `SessionService` | 管理员登录、密码与会话 |
+| `SystemService` | 系统信息、更新、日志查询和实时日志 |
+| `ProfileService` | 配置、模板、草稿、发布与历史版本 |
+| `SubscriptionService` | 设备链接与访问记录 |
+| `SourceService`、`RuleSetService` | 节点库与规则库 |
+| `ConfigService` | 输出格式、检查、分流测试、转换、编译与导入共享库 |
+| `GeoService` | Geo 数据库与 GeoSite 分类 |
+
+- `SaveDraft` 和 `Publish` 校验草稿修订号。冲突时返回 `ABORTED` 和 `DraftConflict`，其中包含最新草稿和修订号。发布校验失败时返回 `FAILED_PRECONDITION` 和 `PublishDiagnostics`。
+- `WatchLogs` 使用 Connect HTTP 服务端流。反向代理应及时转发响应，避免缓冲日志。不需要额外配置 WebSocket。
+- 设备订阅 `/sub/{token}`、Geo 文件 `/sub/{token}/geo/{name}` 和 SQLite 备份 `/api/backup` 沿用 HTTP 文件传输。旧面板管理路由已移除，从旧版更新后请刷新页面。
+
+Mio 当前未提供 MCP 入口。后续接入 Agent 时，可用 [MCP Go SDK](https://github.com/modelcontextprotocol/go-sdk) 为选定的操作定义工具，通过 Connect 的进程内客户端调用服务。工具应独立授权并限制输入和返回字段。比如分流测试只接收目标地址和已获授权的配置标识，返回匹配结果，配置正文留在服务端。
+
 ### 格式扩展
 
 - `internal/node` 和 `internal/rule` 分别负责解析节点与规则。输入格式检测独立于输出格式注册。
 - `internal/source` 和 `internal/ruleset` 管理共享资源，`internal/profile` 负责草稿解析、引用校验和配置编译。
-- `internal/target` 注册输出格式、专属设置和渲染函数。`GET /api/targets` 提供输出格式元数据。设备链接通过 `?format=<id>` 指定输出格式，省略时使用默认格式。
+- `internal/target` 注册输出格式、专属设置和渲染函数。`ConfigService.ListTargets` 提供输出格式元数据。设备链接通过 `?format=<id>` 指定输出格式，省略时使用默认格式。
 - `internal/server` 提供 HTTP 接口，`internal/store` 负责持久化，`internal/upstream` 负责下载与缓存。
 
 ## 许可

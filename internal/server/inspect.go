@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/http"
 	"slices"
 	"strconv"
 	"strings"
@@ -13,6 +12,7 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
+	v1 "github.com/imbytecat/mio/gen/mio/v1"
 	"github.com/imbytecat/mio/internal/node"
 	"github.com/imbytecat/mio/internal/profile"
 	"github.com/imbytecat/mio/internal/ruleset"
@@ -23,10 +23,10 @@ import (
 )
 
 type Usage struct {
-	Upload   int64 `json:"upload"`
-	Download int64 `json:"download"`
-	Total    int64 `json:"total"`
-	Expire   int64 `json:"expire"`
+	Upload   int64
+	Download int64
+	Total    int64
+	Expire   int64
 }
 
 // parseUsage reads "upload=1; download=2; total=3; expire=4".
@@ -63,59 +63,77 @@ func parseUsage(info string) *Usage {
 //	error    no content, the download failed
 //	local    inline content
 type SourceState struct {
-	Status     string `json:"status"`
-	Fetched    int64  `json:"fetched,omitempty"`
-	Error      string `json:"error,omitempty"`
-	Usage      *Usage `json:"usage,omitempty"`
-	Count      int    `json:"count"`
-	Total      int    `json:"total,omitempty"`
-	Skipped    int    `json:"skipped,omitempty"`
-	Refreshing bool   `json:"refreshing,omitempty"`
+	Status     string
+	Fetched    int64
+	Error      string
+	Usage      *Usage
+	Count      int
+	Total      int
+	Skipped    int
+	Refreshing bool
 	// Format is the detected input format of a subscription or rule list.
-	Format string `json:"format,omitempty"`
+	Format string
 }
 
-type Inspection struct {
-	// Only requested by the profile's node settings panel.
-	Preview     []previewNode                   `json:"preview,omitempty"`
-	Error       string                          `json:"error,omitempty"`
-	Diagnostics []profile.Diagnostic            `json:"diagnostics"`
-	Providers   map[string]SourceState          `json:"providers"`
-	RuleSets    map[string]SourceState          `json:"ruleSets"`
-	Nodes       []deviceNode                    `json:"nodes"`
-	Groups      map[string]profile.GroupMembers `json:"groups"`
+var sourceStatuses = map[string]v1.SourceStatus{
+	"ok":      v1.SourceStatus_SOURCE_STATUS_OK,
+	"stale":   v1.SourceStatus_SOURCE_STATUS_STALE,
+	"pending": v1.SourceStatus_SOURCE_STATUS_PENDING,
+	"error":   v1.SourceStatus_SOURCE_STATUS_ERROR,
+	"local":   v1.SourceStatus_SOURCE_STATUS_LOCAL,
 }
 
-// deviceNode is a node of the config as devices get it.
-type deviceNode struct {
-	node.Summary
-	// Original is the node's name in its provider, when devices get it
-	// under another because that one is taken.
-	Original string `json:"original,omitempty"`
+func stateMessage(st SourceState) *v1.SourceState {
+	m := &v1.SourceState{
+		Status: sourceStatuses[st.Status], Fetched: st.Fetched, Error: st.Error,
+		Count: int32(st.Count), Total: int32(st.Total), Skipped: int32(st.Skipped), Refreshing: st.Refreshing, Format: st.Format,
+	}
+	if u := st.Usage; u != nil {
+		m.Usage = &v1.Usage{Upload: u.Upload, Download: u.Download, Total: u.Total, Expire: u.Expire}
+	}
+	return m
 }
 
-func (s *Server) inspect(text []byte) *Inspection {
-	return s.inspectWithPreview(text, "")
+func diagnosticMessage(d profile.Diagnostic) *v1.Diagnostic {
+	out := &v1.Diagnostic{Code: d.Code, Line: int32(d.Line), Message: d.Message, Fix: d.Fix}
+	switch d.Level {
+	case "warning":
+		out.Level = v1.Severity_SEVERITY_WARNING
+	case "error":
+		out.Level = v1.Severity_SEVERITY_ERROR
+	}
+	for _, part := range d.Path {
+		switch value := part.(type) {
+		case int:
+			out.Path = append(out.Path, &v1.PathSegment{Segment: &v1.PathSegment_Index{Index: int32(value)}})
+		case string:
+			out.Path = append(out.Path, &v1.PathSegment{Segment: &v1.PathSegment_Key{Key: value}})
+		}
+	}
+	return out
 }
 
-func (s *Server) inspectWithPreview(text []byte, provider string) *Inspection {
-	ins := &Inspection{Diagnostics: []profile.Diagnostic{}, Providers: map[string]SourceState{},
-		RuleSets: map[string]SourceState{}, Nodes: []deviceNode{}, Groups: map[string]profile.GroupMembers{}}
+func (s *Server) Inspect(_ context.Context, req *v1.InspectRequest) (*v1.InspectResponse, error) {
+	return &v1.InspectResponse{Inspection: s.inspect([]byte(req.Text), req.PreviewProvider)}, nil
+}
+
+func (s *Server) inspect(text []byte, provider string) *v1.Inspection {
+	ins := &v1.Inspection{RuleSets: map[string]*v1.SourceState{}}
 	c, err := profile.Parse(text)
 	if err != nil {
 		ins.Error = err.Error()
 		return ins
 	}
-	var placed map[string][]profile.ProviderNode
-	ins.Providers, placed, ins.Preview = s.placeProviders(c, provider)
-	ins.Diagnostics = append(c.Check(placed), s.libraryDiagnostics(c)...)
+	states, placed, preview := s.placeProviders(c, provider)
+	ins.Providers, ins.Preview = mapValues(states, stateMessage), preview
+	diagnostics := append(c.Check(placed), s.libraryDiagnostics(c)...)
 	for _, p := range c.Proxies {
-		ins.Nodes = append(ins.Nodes, deviceNode{Summary: node.Describe(p.Spec, "")})
+		ins.Nodes = append(ins.Nodes, nodeMessage(node.Describe(p.Spec, "")))
 	}
 	for _, p := range c.ProxyProviders {
 		var renamed []string
 		for _, n := range placed[p.Name] {
-			d := deviceNode{Summary: n.Summary}
+			d := nodeMessage(n.Summary)
 			if n.As != n.Name {
 				d.Name, d.Original = n.As, n.Name
 				renamed = append(renamed, n.As)
@@ -123,23 +141,26 @@ func (s *Server) inspectWithPreview(text []byte, provider string) *Inspection {
 			ins.Nodes = append(ins.Nodes, d)
 		}
 		if len(renamed) > 0 {
-			ins.Diagnostics = append(ins.Diagnostics, renamedWarning(p, renamed))
+			diagnostics = append(diagnostics, renamedWarning(p, renamed))
 		}
 	}
-	ins.Groups = c.Members(placed)
+	ins.Diagnostics = mapSlice(diagnostics, diagnosticMessage)
+	ins.Groups = mapValues(c.Members(placed), func(group profile.GroupMembers) *v1.GroupMembers {
+		return &v1.GroupMembers{Members: group.Members, Pending: group.Pending, Through: group.Through}
+	})
 	for _, p := range c.RuleProviders {
 		state, _ := s.ruleState(p)
-		ins.RuleSets[p.Name] = state
+		ins.RuleSets[p.Name] = stateMessage(state)
 	}
 	return ins
 }
 
 // placeProviders resolves the device names and, for the requested provider
 // only, keeps a comparison with the original library entries.
-func (s *Server) placeProviders(c *profile.Config, provider string) (map[string]SourceState, map[string][]profile.ProviderNode, []previewNode) {
+func (s *Server) placeProviders(c *profile.Config, provider string) (map[string]SourceState, map[string][]profile.ProviderNode, []*v1.PreviewNode) {
 	states := map[string]SourceState{}
 	known := map[string][]node.Summary{}
-	var preview []previewNode
+	var preview []*v1.PreviewNode
 	for _, p := range c.ProxyProviders {
 		compare := provider != "" && provider == p.Name
 		state, outcomes := s.proxyState(p, compare)
@@ -166,10 +187,10 @@ func (s *Server) placeProviders(c *profile.Config, provider string) (map[string]
 	}
 	for i, n := range placed[provider] {
 		if n.Name != n.As {
-			if preview[i].Original == "" {
-				preview[i].Original = n.Name
+			if preview[i].Node.Original == "" {
+				preview[i].Node.Original = n.Name
 			}
-			preview[i].Name = n.As
+			preview[i].Node.Name = n.As
 		}
 	}
 	return states, placed, preview
@@ -241,76 +262,60 @@ func (s *Server) proxyState(p profile.ProxyProvider, compare bool) (SourceState,
 	return state, processed
 }
 
-func (s *Server) toolRoutes(api *http.ServeMux) {
-	api.HandleFunc("POST /api/inspect", s.admin(withBody(func(_ *http.Request, b struct{ Text, PreviewProvider string }) (any, error) {
-		return s.inspectWithPreview([]byte(b.Text), b.PreviewProvider), nil
-	})))
-	api.HandleFunc("POST /api/refresh", s.admin(withBody(s.refresh)))
-	api.HandleFunc("POST /api/resolve", s.admin(withBody(s.resolve)))
-	api.HandleFunc("POST /api/convert", s.admin(withBody(s.convert)))
-	api.HandleFunc("POST /api/compile", s.admin(withBody(s.compilePreview)))
-	api.HandleFunc("GET /api/geosite", s.admin(func(_ http.ResponseWriter, r *http.Request) (any, error) {
-		g, err := s.geosite(r.URL.Query().Get("url"))
-		if err != nil {
-			return map[string]any{"codes": []string{}, "error": err.Error()}, nil
-		}
-		return map[string]any{"codes": g.Codes()}, nil
-	}))
+func (s *Server) ListTargets(context.Context, *v1.ListTargetsRequest) (*v1.ListTargetsResponse, error) {
+	return &v1.ListTargetsResponse{Targets: mapSlice(target.All, func(t *target.Target) *v1.Target {
+		return &v1.Target{Id: t.ID, Name: t.Name, Install: t.Install, NativeSettings: t.NativeSettings}
+	})}, nil
 }
 
-type refreshRequest struct {
-	Text    string   `json:"text"`
-	Proxies []string `json:"proxies"`
-	Rules   []string `json:"rules"`
-	All     bool     `json:"all"`
-}
-
-// refresh downloads the named providers of the given config now, then
-// returns a fresh inspection.
-func (s *Server) refresh(r *http.Request, b refreshRequest) (any, error) {
-	c, err := profile.Parse([]byte(b.Text))
+// RefreshProviders downloads the named providers and returns a new inspection.
+func (s *Server) RefreshProviders(ctx context.Context, req *v1.RefreshProvidersRequest) (*v1.RefreshProvidersResponse, error) {
+	c, err := profile.Parse([]byte(req.Text))
 	if err != nil {
 		return nil, badRequest(err.Error())
 	}
 	var reqs []upstream.Request
 	for _, p := range c.ProxyProviders {
-		if src, err := s.librarySource(p); err == nil && src.Kind == source.Subscription && (b.All || slices.Contains(b.Proxies, p.Name)) {
+		if src, err := s.librarySource(p); err == nil && src.Kind == source.Subscription && (req.All || slices.Contains(req.Proxies, p.Name)) {
 			reqs = append(reqs, src.Request())
 		}
 	}
 	for _, p := range c.RuleProviders {
-		if set, err := s.librarySet(p); err == nil && set.Kind == ruleset.Remote && (b.All || slices.Contains(b.Rules, p.Name)) {
+		if set, err := s.librarySet(p); err == nil && set.Kind == ruleset.Remote && (req.All || slices.Contains(req.Rules, p.Name)) {
 			reqs = append(reqs, set.Request())
 		}
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
 	defer cancel()
 	var wg sync.WaitGroup
 	for _, req := range reqs {
 		wg.Go(func() { s.fetcher.Fetch(ctx, req) })
 	}
 	wg.Wait()
-	return s.inspect([]byte(b.Text)), nil
+	return &v1.RefreshProvidersResponse{Inspection: s.inspect([]byte(req.Text), "")}, nil
 }
 
-type resolveRequest struct {
-	Text    string `json:"text"`
-	Target  string `json:"target"`
-	Network string `json:"network"`
+func ruleMatchMessage(m profile.RuleMatch) *v1.RuleMatch {
+	return &v1.RuleMatch{Index: int32(m.Index), Rule: m.Rule, Target: m.Target, Detail: m.Detail, Reason: m.Reason}
 }
 
-func (s *Server) resolve(_ *http.Request, b resolveRequest) (any, error) {
-	c, err := profile.Parse([]byte(b.Text))
+func (s *Server) Resolve(_ context.Context, req *v1.ResolveRequest) (*v1.ResolveResponse, error) {
+	c, err := profile.Parse([]byte(req.Text))
 	if err != nil {
 		return nil, badRequest(err.Error())
 	}
-	host, ip, port, err := profile.ParseTarget(b.Target)
+	host, ip, port, err := profile.ParseTarget(req.Target)
 	if err != nil {
 		return nil, badRequest(err.Error())
 	}
 	network := "tcp"
-	if b.Network == "udp" {
-		network = "udp"
+	networkType := v1.Network_NETWORK_TCP
+	switch req.Network {
+	case v1.Network_NETWORK_UDP:
+		network, networkType = "udp", v1.Network_NETWORK_UDP
+	case v1.Network_NETWORK_TCP, v1.Network_NETWORK_UNSPECIFIED:
+	default:
+		return nil, badRequest("不支持的网络类型")
 	}
 	sets := func(name string) (*profile.RuleSet, string) {
 		p := c.RuleProvider(name)
@@ -336,7 +341,12 @@ func (s *Server) resolve(_ *http.Request, b resolveRequest) (any, error) {
 		}
 		return geo.Match(code, host)
 	}
-	return c.Resolve(profile.Query{Host: host, IP: ip, Port: port, Network: network}, sets, geosite), nil
+	r := c.Resolve(profile.Query{Host: host, IP: ip, Port: port, Network: network}, sets, geosite)
+	out := &v1.ResolveResponse{Host: r.Host, Ip: r.IP, Port: int32(r.Port), Network: networkType, Unknown: mapSlice(r.Unknown, ruleMatchMessage)}
+	if r.Match != nil {
+		out.Match = ruleMatchMessage(*r.Match)
+	}
+	return out, nil
 }
 
 var errGeoPending = errors.New("GeoSite 数据正在下载，稍后再试")
@@ -362,56 +372,36 @@ func (s *Server) geosite(url string) (*profile.GeoSite, error) {
 	return g, err
 }
 
-type convertedProxy struct {
-	YAML   string `json:"yaml"`
-	Name   string `json:"name"`
-	Type   string `json:"type"`
-	Server string `json:"server,omitempty"`
-	Port   int    `json:"port,omitempty"`
-}
-
-func (s *Server) convert(_ *http.Request, b struct{ Text string }) (any, error) {
-	parsed, err := node.ParsePasted(b.Text)
+func (s *Server) ConvertNodes(_ context.Context, req *v1.ConvertNodesRequest) (*v1.ConvertNodesResponse, error) {
+	parsed, err := node.ParsePasted(req.Text)
 	if err != nil {
 		return nil, badRequest(err.Error())
 	}
-	out := make([]convertedProxy, 0, len(parsed.Nodes))
+	out := make([]*v1.ConvertedProxy, 0, len(parsed.Nodes))
 	for i, item := range profile.ProxyYAML(parsed.Nodes) {
 		text, err := yaml.Marshal(item)
 		if err != nil {
 			continue
 		}
 		d := node.Describe(parsed.Nodes[i], "")
-		out = append(out, convertedProxy{YAML: strings.TrimSpace(string(text)), Name: d.Name, Type: d.Type, Server: d.Server, Port: d.Port})
+		out = append(out, &v1.ConvertedProxy{Yaml: strings.TrimSpace(string(text)), Name: d.Name, Type: d.Type, Server: d.Server, Port: int32(d.Port)})
 	}
-	skipped := parsed.Skipped
-	if skipped == nil {
-		skipped = []node.Skipped{}
-	}
-	return map[string]any{"format": parsed.Format.Label(), "proxies": out, "skipped": skipped}, nil
+	return &v1.ConvertNodesResponse{Format: parsed.Format.Label(), Proxies: out, Skipped: mapSlice(parsed.Skipped, skippedMessage)}, nil
 }
 
-// preview is what devices get for a config in a format: laid out for
-// people, with the size of the file itself.
-type preview struct {
-	Text  string `json:"text"`
-	Bytes int    `json:"bytes"`
-	// Gzip is what the file takes on the way, compressed.
-	Gzip int `json:"gzip"`
-}
-
-// compilePreview shows what devices get for a config in a format.
-func (s *Server) compilePreview(r *http.Request, b struct{ Text, Format string }) (any, error) {
-	t, ok := target.Lookup(b.Format)
+// Compile returns a readable preview and sizes for the actual device file.
+func (s *Server) Compile(ctx context.Context, req *v1.CompileRequest) (*v1.CompileResponse, error) {
+	base, _ := ctx.Value(originKey{}).(string)
+	t, ok := target.Lookup(req.Format)
 	if !ok {
-		return nil, badRequest("不支持输出格式「" + b.Format + "」")
+		return nil, badRequest("不支持输出格式「" + req.Format + "」")
 	}
 	compile := func(readable bool) ([]byte, error) {
-		c, err := profile.Parse([]byte(b.Text))
+		c, err := profile.Parse([]byte(req.Text))
 		if err != nil {
 			return nil, badRequest(err.Error())
 		}
-		out, err := s.compile(r.Context(), t, c, origin(r)+"/sub/<令牌>/geo", readable)
+		out, err := s.compile(ctx, t, c, base+"/sub/<令牌>/geo", readable)
 		if err != nil {
 			return nil, badRequest(err.Error())
 		}
@@ -425,7 +415,7 @@ func (s *Server) compilePreview(r *http.Request, b struct{ Text, Format string }
 	if err != nil {
 		return nil, err
 	}
-	return preview{Text: string(text), Bytes: len(file), Gzip: len(gzipped(file))}, nil
+	return &v1.CompileResponse{Text: string(text), Bytes: int64(len(file)), Gzip: int64(len(gzipped(file)))}, nil
 }
 
 // parseCache keeps parsed upstream content keyed by download, so repeated

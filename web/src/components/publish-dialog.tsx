@@ -22,7 +22,7 @@ import {
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Spinner } from '@/components/ui/misc'
-import { api, ApiError, errorMessage } from '@/lib/api'
+import { api, draftConflict, publishDiagnostics, errorMessage } from '@/lib/api'
 import { request, type Intent } from '@/lib/intent'
 import type { Diagnostic } from '@/lib/types'
 import { seqOf, str } from '@/lib/yaml'
@@ -162,9 +162,18 @@ export function PublishDialog() {
       }
     },
     onError: (err) => {
-      if (err instanceof ApiError && err.status === 422) {
-        toast.error(err.message)
-        return
+      const editor = useEditor.getState()
+      if (editor.profileId === profileId && editor.text === text) {
+        const conflict = draftConflict(err)
+        if (conflict) {
+          useEditor.setState({ status: 'conflict', conflict })
+          setOpen(false)
+          return
+        }
+        const diagnostics = publishDiagnostics(err)
+        if (diagnostics && editor.inspection) {
+          useEditor.setState({ inspection: { ...editor.inspection, diagnostics } })
+        }
       }
       toast.error(errorMessage(err))
     },

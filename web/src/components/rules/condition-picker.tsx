@@ -50,7 +50,7 @@ function useGeosite(enabled: boolean) {
     enabled,
     staleTime: 10 * 60_000,
     // Mio downloads the database on first use.
-    refetchInterval: (q) => (q.state.data?.error?.includes('正在下载') ? 2000 : false),
+    refetchInterval: (q) => (q.state.data?.pending ? 2000 : false),
   })
 }
 

@@ -1,7 +1,8 @@
+import { Code } from '@connectrpc/connect'
 import { useMemo } from 'react'
 import { create } from 'zustand'
 
-import { api, ApiError, errorMessage } from '@/lib/api'
+import { api, isCode, draftConflict, errorMessage } from '@/lib/api'
 import { queryClient } from '@/lib/query'
 import { pruneRuleSets } from '@/lib/rulesets'
 import type { Diagnostic, Inspection, Profile } from '@/lib/types'
@@ -103,11 +104,10 @@ async function save(): Promise<void> {
       void queryClient.invalidateQueries({ queryKey: ['profiles'] })
     } catch (err) {
       if (get().profileId !== id) return
-      if (err instanceof ApiError && err.status === 409) {
-        const rev = Number(err.details['rev'])
-        const theirs = typeof err.details['text'] === 'string' ? err.details['text'] : ''
-        set({ status: 'conflict', conflict: { rev, text: theirs } })
-      } else if (err instanceof ApiError && err.status === 401) {
+      const conflict = draftConflict(err)
+      if (conflict) {
+        set({ status: 'conflict', conflict })
+      } else if (isCode(err, Code.Unauthenticated)) {
         set({ status: 'error', saveError: '登录已过期，请重新登录后继续' })
       } else {
         set({ status: 'error', saveError: errorMessage(err) })

@@ -1,0 +1,6 @@
+{
+  // Buf generates complete descriptors and service definitions.
+  "ignore": ["src/gen/**"],
+  // Called by the local plugin in ../buf.gen.yaml, outside the web package.
+  "ignoreDependencies": ["@bufbuild/protoc-gen-es"],
+}

@@ -168,7 +168,7 @@ export function PasteBox({
   const subscription = looksLikeSubscription(input)
   const converted = useQuery({
     queryKey: ['convert', text],
-    queryFn: () => api.convert(text),
+    queryFn: ({ signal }) => api.convert(text, signal),
     enabled: text !== '' && !looksLikeSubscription(text),
     retry: false,
     staleTime: Infinity,

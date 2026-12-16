@@ -7,7 +7,7 @@ import { Shell } from './components/shell'
 import { ConfirmHost, dismissConfirmation } from './components/ui/confirm'
 import { TooltipProvider } from './components/ui/menu'
 import { Spinner } from './components/ui/misc'
-import { api, setUnauthorizedHandler } from './lib/api'
+import { api, errorMessage, setUnauthorizedHandler } from './lib/api'
 import { queryClient } from './lib/query'
 import { useTheme } from './lib/theme'
 import { Login, Setup } from './pages/auth'
@@ -133,7 +133,9 @@ export function App() {
   } else if (!session.data) {
     content = (
       <FullPage>
-        <p className="text-sm text-muted-foreground">无法连接到 Mio：{session.error?.message}</p>
+        <p className="text-sm text-muted-foreground">
+          {session.error ? errorMessage(session.error) : '无法连接到 Mio'}
+        </p>
       </FullPage>
     )
   } else if (session.data.setupRequired) {

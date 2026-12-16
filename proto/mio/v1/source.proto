@@ -1,0 +1,165 @@
+syntax = "proto3";
+
+package mio.v1;
+
+// Sources in the shared library. Changes can affect all profiles using them.
+service SourceService {
+  rpc ListSources(ListSourcesRequest) returns (ListSourcesResponse);
+  rpc CreateSource(CreateSourceRequest) returns (CreateSourceResponse);
+  rpc UpdateSource(UpdateSourceRequest) returns (UpdateSourceResponse);
+  rpc DeleteSource(DeleteSourceRequest) returns (DeleteSourceResponse);
+  rpc ReorderSources(ReorderSourcesRequest) returns (ReorderSourcesResponse);
+  rpc RefreshSource(RefreshSourceRequest) returns (RefreshSourceResponse);
+  // May fetch remote content. Never changes the saved specification.
+  rpc PreviewSource(PreviewSourceRequest) returns (PreviewSourceResponse);
+  rpc ListRegions(ListRegionsRequest) returns (ListRegionsResponse);
+}
+
+enum SourceKind {
+  SOURCE_KIND_UNSPECIFIED = 0;
+  SOURCE_KIND_SUBSCRIPTION = 1;
+  SOURCE_KIND_NODES = 2;
+}
+enum FlagMode {
+  FLAG_MODE_UNSPECIFIED = 0;
+  FLAG_MODE_ADD = 1;
+  FLAG_MODE_REMOVE = 2;
+}
+message Rename {
+  string pattern = 1;
+  string target = 2;
+}
+message HeaderValues {
+  repeated string values = 1;
+}
+message SourceSpec {
+  string name = 1;
+  SourceKind kind = 2;
+  string url = 3;
+  map<string, HeaderValues> header = 4;
+  string proxy = 5;
+  // Zero selects the default refresh interval.
+  int32 interval_seconds = 6;
+  // YAML sequence for a manually managed source.
+  string nodes = 7;
+  string filter = 8;
+  string exclude_filter = 9;
+  string exclude_type = 10;
+  repeated Rename rename = 11;
+  FlagMode flag = 12;
+  string prefix = 13;
+  string suffix = 14;
+  // An omitted setting inherits the node value. Explicit false disables it.
+  map<string, bool> set = 15;
+}
+message Source {
+  string id = 1;
+  SourceSpec spec = 2;
+  int64 created = 3;
+  int64 updated = 4;
+  SourceState state = 5;
+  repeated string users = 6;
+}
+message Usage {
+  int64 upload = 1;
+  int64 download = 2;
+  int64 total = 3;
+  int64 expire = 4;
+}
+enum SourceStatus {
+  SOURCE_STATUS_UNSPECIFIED = 0;
+  SOURCE_STATUS_OK = 1;
+  SOURCE_STATUS_STALE = 2;
+  SOURCE_STATUS_PENDING = 3;
+  SOURCE_STATUS_ERROR = 4;
+  SOURCE_STATUS_LOCAL = 5;
+}
+message SourceState {
+  SourceStatus status = 1;
+  int64 fetched = 2;
+  string error = 3;
+  Usage usage = 4;
+  int32 count = 5;
+  int32 total = 6;
+  int32 skipped = 7;
+  bool refreshing = 8;
+  string format = 9;
+}
+message Node {
+  string name = 1;
+  string type = 2;
+  string server = 3;
+  int32 port = 4;
+  string dialer = 5;
+  bool udp = 6;
+  string source = 7;
+  string original = 8;
+}
+enum DropReason {
+  DROP_REASON_UNSPECIFIED = 0;
+  DROP_REASON_TYPE = 1;
+  DROP_REASON_EXCLUDE = 2;
+  DROP_REASON_FILTER = 3;
+  DROP_REASON_DUPLICATE = 4;
+}
+message PreviewNode {
+  int32 index = 1;
+  Node node = 2;
+  DropReason dropped = 3;
+}
+message Skipped {
+  int32 line = 1;
+  string text = 2;
+  string reason = 3;
+}
+message Region {
+  string code = 1;
+  string flag = 2;
+  string name = 3;
+  string pattern = 4;
+}
+
+message ListSourcesRequest {}
+message ListSourcesResponse {
+  repeated Source sources = 1;
+}
+message CreateSourceRequest {
+  SourceSpec spec = 1;
+}
+message CreateSourceResponse {
+  Source source = 1;
+}
+message UpdateSourceRequest {
+  string id = 1;
+  SourceSpec spec = 2;
+}
+message UpdateSourceResponse {
+  Source source = 1;
+}
+message DeleteSourceRequest {
+  string id = 1;
+}
+message DeleteSourceResponse {}
+message ReorderSourcesRequest {
+  repeated string ids = 1;
+}
+message ReorderSourcesResponse {}
+message RefreshSourceRequest {
+  string id = 1;
+}
+message RefreshSourceResponse {
+  Source source = 1;
+}
+message PreviewSourceRequest {
+  SourceSpec spec = 1;
+}
+message PreviewSourceResponse {
+  SourceState state = 1;
+  repeated PreviewNode nodes = 2;
+  repeated Skipped skipped = 3;
+}
+message ListRegionsRequest {}
+message ListRegionsResponse {
+  repeated Region regions = 1;
+  string notices = 2;
+}

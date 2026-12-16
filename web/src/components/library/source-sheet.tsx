@@ -1,3 +1,4 @@
+import { Code } from '@connectrpc/connect'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import {
   ChevronRightIcon,
@@ -23,7 +24,7 @@ import { SheetContent, SheetLayout } from '@/components/ui/dialog'
 import { Field, Input, Textarea } from '@/components/ui/input'
 import { Segmented, Select, Tooltip } from '@/components/ui/menu'
 import { Mono } from '@/components/ui/misc'
-import { api, ApiError, errorMessage } from '@/lib/api'
+import { api, isCode, errorMessage } from '@/lib/api'
 import type { Source } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import { uniqueName, edit, str, parseDoc } from '@/lib/yaml'
@@ -371,8 +372,8 @@ export function SourceSheet({
       onDone()
     },
     onError: (err) => {
-      if (err instanceof ApiError && err.status === 409) {
-        setNameError(err.message)
+      if (isCode(err, Code.AlreadyExists)) {
+        setNameError(errorMessage(err))
         return
       }
       toast.error(errorMessage(err))

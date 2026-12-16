@@ -1,0 +1,76 @@
+syntax = "proto3";
+
+package mio.v1;
+
+// Session credentials are held in an HTTP-only cookie. Session IDs are
+// display and revocation identifiers, never login credentials.
+service SessionService {
+  rpc GetSession(GetSessionRequest) returns (GetSessionResponse);
+  rpc Setup(SetupRequest) returns (SetupResponse);
+  rpc Login(LoginRequest) returns (LoginResponse);
+  rpc Logout(LogoutRequest) returns (LogoutResponse);
+  rpc ChangePassword(ChangePasswordRequest) returns (ChangePasswordResponse);
+  rpc ListSessions(ListSessionsRequest) returns (ListSessionsResponse);
+  rpc RevokeSession(RevokeSessionRequest) returns (RevokeSessionResponse);
+  rpc RevokeOtherSessions(RevokeOtherSessionsRequest) returns (RevokeOtherSessionsResponse);
+}
+
+message GetSessionRequest {}
+message GetSessionResponse {
+  bool setup_required = 1;
+  bool authenticated = 2;
+}
+message SetupRequest {
+  string code = 1;
+  string password = 2;
+}
+message SetupResponse {}
+message LoginRequest {
+  string password = 1;
+}
+message LoginResponse {}
+message LogoutRequest {}
+message LogoutResponse {}
+message ChangePasswordRequest {
+  string current = 1;
+  string next = 2;
+}
+message ChangePasswordResponse {}
+message ListSessionsRequest {}
+message ListSessionsResponse {
+  repeated BrowserSession sessions = 1;
+}
+message RevokeSessionRequest {
+  string id = 1;
+}
+message RevokeSessionResponse {}
+message RevokeOtherSessionsRequest {}
+message RevokeOtherSessionsResponse {
+  int32 revoked = 1;
+}
+
+enum DeviceType {
+  DEVICE_TYPE_UNSPECIFIED = 0;
+  DEVICE_TYPE_DESKTOP = 1;
+  DEVICE_TYPE_MOBILE = 2;
+  DEVICE_TYPE_TABLET = 3;
+  DEVICE_TYPE_BOT = 4;
+}
+
+// Parsed display metadata. The raw User-Agent is private.
+message ClientInfo {
+  string name = 1;
+  string version = 2;
+  string os = 3;
+  DeviceType type = 4;
+}
+
+// All times are Unix seconds.
+message BrowserSession {
+  string id = 1;
+  ClientInfo client = 2;
+  bool current = 3;
+  int64 created = 4;
+  int64 last_active = 5;
+  int64 expires = 6;
+}

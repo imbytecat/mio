@@ -1,0 +1,141 @@
+syntax = "proto3";
+
+package mio.v1;
+
+import "mio/v1/config.proto";
+
+// Drafts and publication are separate operations. SaveDraft and Publish
+// require the revision that the caller actually inspected.
+service ProfileService {
+  rpc ListTemplates(ListTemplatesRequest) returns (ListTemplatesResponse);
+  rpc ListProfiles(ListProfilesRequest) returns (ListProfilesResponse);
+  rpc GetProfile(GetProfileRequest) returns (GetProfileResponse);
+  rpc CreateProfile(CreateProfileRequest) returns (CreateProfileResponse);
+  rpc RenameProfile(RenameProfileRequest) returns (RenameProfileResponse);
+  rpc ReorderProfiles(ReorderProfilesRequest) returns (ReorderProfilesResponse);
+  rpc SetProfileUsage(SetProfileUsageRequest) returns (SetProfileUsageResponse);
+  rpc DeleteProfile(DeleteProfileRequest) returns (DeleteProfileResponse);
+  rpc SaveDraft(SaveDraftRequest) returns (SaveDraftResponse);
+  rpc Publish(PublishRequest) returns (PublishResponse);
+  rpc ListVersions(ListVersionsRequest) returns (ListVersionsResponse);
+  rpc GetVersion(GetVersionRequest) returns (GetVersionResponse);
+}
+
+message Template {
+  string id = 1;
+  string name = 2;
+  string description = 3;
+}
+message ListTemplatesRequest {}
+message ListTemplatesResponse {
+  repeated Template templates = 1;
+}
+message VersionInfo {
+  int64 id = 1;
+  int32 number = 2;
+  string note = 3;
+  int64 created = 4;
+  int64 size = 5;
+}
+message ProfileInfo {
+  string id = 1;
+  string name = 2;
+  int64 draft_rev = 3;
+  bool dirty = 4;
+  VersionInfo published = 5;
+  int32 links = 6;
+  string usage = 7;
+  int64 created = 8;
+  int64 updated = 9;
+}
+message Profile {
+  ProfileInfo info = 1;
+  string draft = 2;
+  string published_body = 3;
+}
+message ListProfilesRequest {}
+message ListProfilesResponse {
+  repeated ProfileInfo profiles = 1;
+}
+message GetProfileRequest {
+  string id = 1;
+}
+message GetProfileResponse {
+  Profile profile = 1;
+}
+message TemplateSelection {
+  string id = 1;
+  // Only these sources are included. An empty list selects none.
+  repeated string source_ids = 2;
+}
+message CreateProfileRequest {
+  string name = 1;
+  oneof input {
+    TemplateSelection template = 2;
+    string yaml = 3;
+    string url = 4;
+    string copy_from = 5;
+  }
+}
+message CreateProfileResponse {
+  Profile profile = 1;
+}
+message RenameProfileRequest {
+  string id = 1;
+  string name = 2;
+}
+message RenameProfileResponse {}
+message ReorderProfilesRequest {
+  repeated string ids = 1;
+}
+message ReorderProfilesResponse {}
+message SetProfileUsageRequest {
+  string id = 1;
+  string usage = 2;
+}
+message SetProfileUsageResponse {}
+message DeleteProfileRequest {
+  string id = 1;
+}
+message DeleteProfileResponse {}
+message SaveDraftRequest {
+  string id = 1;
+  string text = 2;
+  int64 rev = 3;
+}
+message SaveDraftResponse {
+  int64 rev = 1;
+  Inspection inspection = 2;
+}
+message PublishRequest {
+  string id = 1;
+  int64 rev = 2;
+  string note = 3;
+}
+message PublishResponse {
+  VersionInfo version = 1;
+}
+message ListVersionsRequest {
+  string profile_id = 1;
+}
+message ListVersionsResponse {
+  repeated VersionInfo versions = 1;
+}
+message GetVersionRequest {
+  int64 id = 1;
+}
+message GetVersionResponse {
+  VersionInfo info = 1;
+  string profile = 2;
+  string body = 3;
+}
+
+// Error detail returned with ABORTED when a newer draft exists.
+message DraftConflict {
+  int64 rev = 1;
+  string text = 2;
+}
+// Error detail returned with FAILED_PRECONDITION on validation failure.
+message PublishDiagnostics {
+  repeated Diagnostic diagnostics = 1;
+}

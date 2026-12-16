@@ -1,202 +1,244 @@
-import type {
-  Adoption,
-  BackupCounts,
-  BrowserSession,
-  Compiled,
-  ConvertedProxy,
-  GeoDatabase,
-  Inspection,
-  Link,
-  LogPage,
-  Profile,
-  ProfileInfo,
-  Regions,
-  Resolution,
-  RuleSet,
-  RuleSetSpec,
-  RuleSetView,
-  SessionStatus,
-  Skipped,
-  Source,
-  SourcePreview,
-  SourceSpec,
-  SystemInfo,
-  SystemUpdate,
-  Target,
-  Template,
-  Version,
-  VersionInfo,
-  Visit,
-} from './types'
+import type { MessageInitShape } from '@bufbuild/protobuf'
+import { Code, ConnectError, createClient, type Interceptor } from '@connectrpc/connect'
+import { createConnectTransport } from '@connectrpc/connect-web'
 
-export class ApiError extends Error {
-  readonly status: number
-  readonly details: Record<string, unknown>
-  constructor(status: number, message: string, details: Record<string, unknown>) {
-    super(message)
-    this.status = status
-    this.details = details
-  }
-}
+import { ConfigService } from '@/gen/mio/v1/config_pb'
+import { GeoService } from '@/gen/mio/v1/geo_pb'
+import {
+  type CreateProfileRequestSchema,
+  DraftConflictSchema,
+  ProfileService,
+  PublishDiagnosticsSchema,
+} from '@/gen/mio/v1/profile_pb'
+import { RuleSetService } from '@/gen/mio/v1/rule_set_pb'
+import { SessionService } from '@/gen/mio/v1/session_pb'
+import { SourceService } from '@/gen/mio/v1/source_pb'
+import { SubscriptionService } from '@/gen/mio/v1/subscription_pb'
+import { SystemService } from '@/gen/mio/v1/system_pb'
 
-/** Set by the app so a 401 anywhere sends the user back to sign in. */
+import * as view from './messages'
+import type { BackupCounts, RuleSetSpec, SourceSpec, SystemUpdate } from './types'
+
 let onUnauthorized: () => void = () => {}
 export function setUnauthorizedHandler(fn: () => void) {
   onUnauthorized = fn
 }
 
-async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
-  let res: Response
-  try {
-    res = await fetch(path, {
-      method,
-      headers:
-        body === undefined
-          ? {}
-          : {
-              'Content-Type':
-                body instanceof Blob ? 'application/octet-stream' : 'application/json',
-            },
-      body: body === undefined ? null : body instanceof Blob ? body : JSON.stringify(body),
-      credentials: 'same-origin',
-    })
-  } catch {
-    throw new ApiError(0, '无法连接到 Mio，请检查网络', {})
-  }
-  const text = await res.text()
-  let data: unknown = null
-  try {
-    data = text ? JSON.parse(text) : null
-  } catch {
-    data = null
-  }
-  if (!res.ok) {
-    const obj = (data && typeof data === 'object' ? data : {}) as Record<string, unknown>
-    const message =
-      typeof obj['error'] === 'string' ? obj['error'] : `请求失败（HTTP ${res.status}）`
-    if (res.status === 401 && path !== '/api/session' && path !== '/api/setup') {
-      onUnauthorized()
-    }
-    throw new ApiError(res.status, message, obj)
-  }
-  return data as T
-}
-
-const get = <T>(path: string) => request<T>('GET', path)
-const post = <T>(path: string, body?: unknown) => request<T>('POST', path, body ?? {})
-const put = <T>(path: string, body: unknown) => request<T>('PUT', path, body)
-const patch = <T>(path: string, body: unknown) => request<T>('PATCH', path, body)
-const del = <T>(path: string) => request<T>('DELETE', path)
-
-const enc = encodeURIComponent
-
-export interface DraftSaved {
-  rev: number
-  inspection: Inspection
-}
-
-export interface CreateProfile {
-  sources?: string[]
-  name: string
-  template?: string
-  yaml?: string
-  url?: string
-  from?: string
-}
-
-export const api = {
-  session: () => get<SessionStatus>('/api/session'),
-  login: (password: string) => post<{ ok: true }>('/api/session', { password }),
-  logout: () => del<{ ok: true }>('/api/session'),
-  setup: (code: string, password: string) => post<{ ok: true }>('/api/setup', { code, password }),
-  changePassword: (current: string, next: string) =>
-    post<{ ok: true }>('/api/password', { current, next }),
-  sessions: () => get<BrowserSession[]>('/api/sessions'),
-  system: () => get<SystemInfo>('/api/system'),
-  checkUpdate: () => get<SystemUpdate>('/api/system/update'),
-  installUpdate: ({ version, assetId }: SystemUpdate) =>
-    post<{ ok: true }>('/api/system/update', { version, assetId }),
-  revokeOtherSessions: () => del<{ revoked: number }>('/api/sessions/others'),
-  revokeSession: (id: string) => del<{ ok: true }>(`/api/sessions/${enc(id)}`),
-  /** Replaces configs, the libraries and links with the backup file's. */
-  restoreBackup: (file: Blob) => post<BackupCounts>('/api/backup', file),
-  /** The entries newer than after, oldest first. */
-  logs: (after = 0) => get<LogPage>(`/api/logs?after=${after}`),
-
-  templates: () => get<Template[]>('/api/templates'),
-  /** The formats links give, the default first. */
-  targets: () => get<Target[]>('/api/targets'),
-  profiles: () => get<ProfileInfo[]>('/api/profiles'),
-  profile: (id: string) => get<Profile>(`/api/profiles/${enc(id)}`),
-  createProfile: (body: CreateProfile) =>
-    post<Profile>('/api/profiles', { ...body, localRules: true }),
-  renameProfile: (id: string, name: string) =>
-    patch<{ ok: true }>(`/api/profiles/${enc(id)}`, { name }),
-  deleteProfile: (id: string) => del<{ ok: true }>(`/api/profiles/${enc(id)}`),
-  reorderProfiles: (ids: string[]) => post<{ ok: true }>('/api/profiles/order', { ids }),
-  saveDraft: (id: string, text: string, rev: number) =>
-    put<DraftSaved>(`/api/profiles/${enc(id)}/draft`, { text, rev }),
-  setUsage: (id: string, usage: string) =>
-    put<{ ok: true }>(`/api/profiles/${enc(id)}/usage`, { usage }),
-  publish: (id: string, rev: number, note: string) =>
-    post<VersionInfo>(`/api/profiles/${enc(id)}/publish`, { rev, note }),
-  versions: (id: string) => get<VersionInfo[]>(`/api/profiles/${enc(id)}/versions`),
-  version: (id: number) => get<Version>(`/api/versions/${id}`),
-
-  links: (profile: string) => get<Link[]>(`/api/profiles/${enc(profile)}/links`),
-  createLink: (profile: string, label: string) =>
-    post<Link>(`/api/profiles/${enc(profile)}/links`, { label }),
-  renameLink: (id: string, label: string) => patch<Link>(`/api/links/${enc(id)}`, { label }),
-  rotateLink: (id: string) => post<Link>(`/api/links/${enc(id)}/rotate`),
-  deleteLink: (id: string) => del<{ ok: true }>(`/api/links/${enc(id)}`),
-  /** What devices asked a link for, newest first. */
-  visits: (id: string) => get<Visit[]>(`/api/links/${enc(id)}/visits`),
-
-  inspect: (text: string, previewProvider?: string) =>
-    post<Inspection>('/api/inspect', { text, previewProvider }),
-  resolve: (text: string, target: string, network: 'tcp' | 'udp') =>
-    post<Resolution>('/api/resolve', { text, target, network }),
-  sources: () => get<Source[]>('/api/sources'),
-  createSource: (spec: SourceSpec) => post<Source>('/api/sources', spec),
-  updateSource: (id: string, spec: SourceSpec) => put<Source>(`/api/sources/${enc(id)}`, spec),
-  deleteSource: (id: string) => del<{ ok: true }>(`/api/sources/${enc(id)}`),
-  /** Downloads a subscription now. */
-  refreshSource: (id: string) => post<Source>(`/api/sources/${enc(id)}/refresh`),
-  /** What a source being edited gives devices; starts downloading a new subscription. */
-  previewSource: (spec: SourceSpec) => post<SourcePreview>('/api/preview/source', { spec }),
-  regions: () => get<Regions>('/api/regions'),
-  convert: (text: string) =>
-    post<{ format: string; proxies: ConvertedProxy[]; skipped: Skipped[] }>('/api/convert', {
-      text,
-    }),
-  /** What devices get for a config in a format, compiled from Mio's copies of its downloads. */
-  compile: (text: string, format: string) => post<Compiled>('/api/compile', { text, format }),
-  geosite: (url = '') => get<{ codes: string[]; error?: string }>(`/api/geosite?url=${enc(url)}`),
-  /** The Geo databases devices download through Mio. */
-  geo: () => get<GeoDatabase[]>('/api/geo'),
-  /** Downloads a Geo database now; returns the list again. */
-  refreshGeo: (url: string) => post<GeoDatabase[]>('/api/geo/refresh', { url }),
-  ruleSets: () => get<RuleSet[]>('/api/rulesets'),
-  createRuleSet: (spec: RuleSetSpec) => post<RuleSet>('/api/rulesets', spec),
-  updateRuleSet: (id: string, spec: RuleSetSpec) => put<RuleSet>(`/api/rulesets/${enc(id)}`, spec),
-  deleteRuleSet: (id: string) => del<{ ok: true }>(`/api/rulesets/${enc(id)}`),
-  /** Downloads a remote list now. */
-  refreshRuleSet: (id: string) => post<RuleSet>(`/api/rulesets/${enc(id)}/refresh`),
-  /** How Mio reads a set being edited, with the entries the query finds. */
-  previewRuleSet: (spec: RuleSetSpec, query = '') =>
-    post<RuleSetView>('/api/preview/ruleset', { spec, query }),
-  /** Moves what a config writes itself into the rule library; returns the config using it. */
-  /** Moves what a config writes itself into the libraries; its nodes go into a set named `name`. */
-  adopt: (text: string, name: string) =>
-    post<Adoption>('/api/adopt', { text, name, localRules: true }),
+export function isCode<T extends Code>(err: unknown, code: T): err is ConnectError & { code: T } {
+  return err instanceof ConnectError && err.code === code
 }
 
 export function errorMessage(err: unknown): string {
-  if (err instanceof Error) return err.message
-  return String(err)
+  if (err instanceof ConnectError) {
+    if (err.code === Code.Canceled) return '请求已取消'
+    if (err.code === Code.DeadlineExceeded) return '请求超时，请稍后重试'
+    if (!err.isWireError && err.cause instanceof TypeError) return '无法连接到 Mio，请检查网络'
+    return err.rawMessage || '请求失败，请稍后重试'
+  }
+  return err instanceof Error ? err.message : String(err)
 }
 
-/** The address of a link; a format other than the default is asked for with ?format=. */
+export function draftConflict(err: unknown) {
+  if (!isCode(err, Code.Aborted)) return
+  const detail = err.findDetails(DraftConflictSchema)[0]
+  return detail ? { rev: view.safeNumber(detail.rev), text: detail.text } : undefined
+}
+
+export function publishDiagnostics(err: unknown) {
+  if (!isCode(err, Code.FailedPrecondition)) return
+  return err.findDetails(PublishDiagnosticsSchema)[0]?.diagnostics.map(view.diagnostic)
+}
+
+const sessionInterceptor: Interceptor = (next) => async (req) => {
+  try {
+    return await next(req)
+  } catch (err) {
+    if (
+      !req.stream &&
+      isCode(err, Code.Unauthenticated) &&
+      req.method !== SessionService.method.login &&
+      req.method !== SessionService.method.setup
+    ) {
+      onUnauthorized()
+    }
+    throw err
+  }
+}
+
+const transport = createConnectTransport({
+  baseUrl: '/api',
+  useBinaryFormat: true,
+  interceptors: [sessionInterceptor],
+})
+const auth = createClient(SessionService, transport)
+const system = createClient(SystemService, transport)
+const profiles = createClient(ProfileService, transport)
+const links = createClient(SubscriptionService, transport)
+const config = createClient(ConfigService, transport)
+const sources = createClient(SourceService, transport)
+const rules = createClient(RuleSetService, transport)
+const geo = createClient(GeoService, transport)
+
+// File upload bypasses message framing so the server can stream it to disk.
+async function restoreBackup(file: Blob): Promise<BackupCounts> {
+  let res: Response
+  try {
+    res = await fetch('/api/backup', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/octet-stream' },
+      body: file,
+    })
+  } catch {
+    throw new Error('无法连接到 Mio，请检查网络')
+  }
+  if (res.status === 401) onUnauthorized()
+  if (!res.ok) {
+    const body = await res.json().catch(() => null)
+    throw new Error(typeof body?.error === 'string' ? body.error : '无法恢复备份')
+  }
+  return res.json()
+}
+
+async function* watchLogs(after: number, signal: AbortSignal) {
+  try {
+    for await (const batch of system.watchLogs({ after: BigInt(after) }, options(signal))) {
+      yield view.logPage(batch)
+    }
+  } catch (err) {
+    if (!signal.aborted && isCode(err, Code.Unauthenticated)) onUnauthorized()
+    throw err
+  }
+}
+
+type ProfileInput = Exclude<
+  MessageInitShape<typeof CreateProfileRequestSchema>['input'],
+  { case: undefined } | undefined
+>
+const { required, fields } = view
+
+function options(signal?: AbortSignal) {
+  return signal ? { signal } : undefined
+}
+
+export const api = {
+  session: async () => fields(await auth.getSession({})),
+  login: (password: string) => auth.login({ password }),
+  setup: (code: string, password: string) => auth.setup({ code, password }),
+  logout: () => auth.logout({}),
+  changePassword: (current: string, next: string) => auth.changePassword({ current, next }),
+  sessions: async () => (await auth.listSessions({})).sessions.map(view.session),
+  revokeSession: (id: string) => auth.revokeSession({ id }),
+  revokeOtherSessions: () => auth.revokeOtherSessions({}),
+  system: async () => view.systemInfo(await system.getSystemInfo({})),
+  checkUpdate: async () => fields(await system.checkUpdate({})),
+  installUpdate: ({ version, assetId }: SystemUpdate) => system.installUpdate({ version, assetId }),
+  restoreBackup,
+  logs: async (after = 0, signal?: AbortSignal) =>
+    view.logPage(await system.listLogs({ after: BigInt(after) }, options(signal))),
+  watchLogs,
+
+  templates: async () => (await profiles.listTemplates({})).templates.map(fields),
+  profiles: async () => (await profiles.listProfiles({})).profiles.map(view.profileInfo),
+  profile: async (id: string) =>
+    view.profile(required((await profiles.getProfile({ id })).profile)),
+  createProfile: async (name: string, input: ProfileInput) =>
+    view.profile(required((await profiles.createProfile({ name, input })).profile)),
+  renameProfile: (id: string, name: string) => profiles.renameProfile({ id, name }),
+  deleteProfile: (id: string) => profiles.deleteProfile({ id }),
+  reorderProfiles: (ids: string[]) => profiles.reorderProfiles({ ids }),
+  saveDraft: async (id: string, text: string, rev: number) => {
+    const reply = await profiles.saveDraft({ id, text, rev: BigInt(rev) })
+    return {
+      rev: view.safeNumber(reply.rev),
+      inspection: view.inspection(required(reply.inspection)),
+    }
+  },
+  setUsage: (id: string, usage: string) => profiles.setProfileUsage({ id, usage }),
+  publish: async (id: string, rev: number, note: string) =>
+    view.versionInfo(required((await profiles.publish({ id, rev: BigInt(rev), note })).version)),
+  versions: async (profileId: string) =>
+    (await profiles.listVersions({ profileId })).versions.map(view.versionInfo),
+  version: async (id: number) => {
+    const v = await profiles.getVersion({ id: BigInt(id) })
+    return { ...view.versionInfo(required(v.info)), profile: v.profile, body: v.body }
+  },
+
+  links: async (profileId: string) => (await links.listLinks({ profileId })).links.map(view.link),
+  createLink: async (profileId: string, label: string) =>
+    view.link(required((await links.createLink({ profileId, label })).link)),
+  renameLink: async (id: string, label: string) =>
+    view.link(required((await links.renameLink({ id, label })).link)),
+  rotateLink: async (id: string) => view.link(required((await links.rotateLink({ id })).link)),
+  deleteLink: (id: string) => links.deleteLink({ id }),
+  visits: async (linkId: string) => (await links.listVisits({ linkId })).visits.map(view.visit),
+
+  targets: async () => (await config.listTargets({})).targets.map(fields),
+  inspect: async (text: string, previewProvider = '', signal?: AbortSignal) =>
+    view.inspection(
+      required((await config.inspect({ text, previewProvider }, options(signal))).inspection),
+    ),
+  resolve: async (text: string, target: string, network: 'tcp' | 'udp', signal?: AbortSignal) =>
+    view.resolution(
+      await config.resolve({ text, target, network: view.networks[network] }, options(signal)),
+    ),
+  convert: async (text: string, signal?: AbortSignal) => {
+    const reply = await config.convertNodes({ text }, options(signal))
+    return {
+      format: reply.format,
+      proxies: reply.proxies.map(fields),
+      skipped: reply.skipped.map(fields),
+    }
+  },
+  compile: async (text: string, format: string, signal?: AbortSignal) => {
+    const reply = await config.compile({ text, format }, options(signal))
+    return { text: reply.text, bytes: Number(reply.bytes), gzip: Number(reply.gzip) }
+  },
+  adopt: async (text: string, name: string) => {
+    const reply = await config.adopt({ text, name })
+    return {
+      text: reply.text,
+      ruleSets: fields(required(reply.ruleSets)),
+      sources: fields(required(reply.sources)),
+    }
+  },
+
+  sources: async () => (await sources.listSources({})).sources.map(view.source),
+  createSource: async (spec: SourceSpec) =>
+    view.source(required((await sources.createSource({ spec: view.sourceInput(spec) })).source)),
+  updateSource: async (id: string, spec: SourceSpec) =>
+    view.source(
+      required((await sources.updateSource({ id, spec: view.sourceInput(spec) })).source),
+    ),
+  deleteSource: (id: string) => sources.deleteSource({ id }),
+  refreshSource: async (id: string) =>
+    view.source(required((await sources.refreshSource({ id })).source)),
+  previewSource: async (spec: SourceSpec, signal?: AbortSignal) =>
+    view.sourcePreview(
+      await sources.previewSource({ spec: view.sourceInput(spec) }, options(signal)),
+    ),
+  regions: async () => {
+    const reply = await sources.listRegions({})
+    return { regions: reply.regions.map(fields), notices: reply.notices }
+  },
+  ruleSets: async () => (await rules.listRuleSets({})).ruleSets.map(view.ruleSet),
+  createRuleSet: async (spec: RuleSetSpec) =>
+    view.ruleSet(required((await rules.createRuleSet({ spec: view.ruleInput(spec) })).ruleSet)),
+  updateRuleSet: async (id: string, spec: RuleSetSpec) =>
+    view.ruleSet(required((await rules.updateRuleSet({ id, spec: view.ruleInput(spec) })).ruleSet)),
+  deleteRuleSet: (id: string) => rules.deleteRuleSet({ id }),
+  refreshRuleSet: async (id: string) =>
+    view.ruleSet(required((await rules.refreshRuleSet({ id })).ruleSet)),
+  previewRuleSet: async (spec: RuleSetSpec, query = '', signal?: AbortSignal) =>
+    view.rulePreview(
+      await rules.previewRuleSet({ spec: view.ruleInput(spec), query }, options(signal)),
+    ),
+  geosite: async (url = '') => fields(await geo.listGeoSiteCodes({ url })),
+  geo: async () => (await geo.listGeoDatabases({})).databases.map(view.database),
+  refreshGeo: async (url: string) =>
+    (await geo.refreshGeoDatabase({ url })).databases.map(view.database),
+}
+
+/** A device can request another output format through the same subscription link. */
 export function linkURL(token: string, format = ''): string {
   const url = `${location.origin}/sub/${token}`
   return format ? `${url}?format=${encodeURIComponent(format)}` : url

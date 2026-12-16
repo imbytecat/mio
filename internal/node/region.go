@@ -12,14 +12,14 @@ import (
 // Region is a country or area nodes are named after.
 type Region struct {
 	// Code is the ISO 3166-1 alpha-2 code.
-	Code string `json:"code"`
-	Flag string `json:"flag"`
-	Name string `json:"name"`
+	Code string
+	Flag string
+	Name string
 	// Pattern matches the names of nodes in the region: the flag, Chinese
 	// and English names (capitalized or in capitals), cities and the usual
 	// codes. It is written for Mihomo's filters and works in browsers too,
 	// so it has no inline options.
-	Pattern string `json:"pattern"`
+	Pattern string
 }
 
 // Upper-case codes only: lower-case "in" or "us" are words in notices

@@ -1,11 +1,16 @@
-import { useQuery } from '@tanstack/react-query'
+import { Code, ConnectError } from '@connectrpc/connect'
+import {
+  experimental_streamedQuery as streamedQuery,
+  useQuery,
+  type QueryFunctionContext,
+} from '@tanstack/react-query'
 import { RefreshCwIcon, ScrollTextIcon, SearchIcon, XIcon } from 'lucide-react'
-import { Fragment, memo, useMemo, useState } from 'react'
+import { Fragment, memo, useEffect, useMemo, useState } from 'react'
 
 import { Button } from '@/components/ui/button'
 import { Segmented, Switch, type Option } from '@/components/ui/menu'
 import { Badge, Card, Empty, Spinner } from '@/components/ui/misc'
-import { api, errorMessage } from '@/lib/api'
+import { api, errorMessage, isCode } from '@/lib/api'
 import {
   KEEP,
   LEVEL_LABEL,
@@ -22,17 +27,29 @@ import { queryClient } from '@/lib/query'
 import type { LogEntry, LogLevel, LogPage } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
-/** How often the page asks for new entries while following. */
-const POLL_MS = 3000
+const logKey = ['logs'] as const
 
-/** Asks only for what is newer than the entries already here. */
-async function fetchLogs(): Promise<LogPage> {
-  const prev = queryClient.getQueryData<LogPage>(['logs'])
-  const page = await api.logs(prev?.entries.at(-1)?.seq ?? 0)
-  const entries = mergeLogs(prev?.entries ?? [], page.entries)
-  if (prev && entries === prev.entries && prev.level === page.level) return prev
-  return { level: page.level, entries }
+function mergePage(prev: LogPage | undefined, next: LogPage): LogPage {
+  const entries = mergeLogs(prev?.entries ?? [], next.entries)
+  if (prev && entries === prev.entries && prev.level === next.level) return prev
+  return { level: next.level, entries }
 }
+
+async function fetchLogs({ signal }: QueryFunctionContext): Promise<LogPage> {
+  const prev = queryClient.getQueryData<LogPage>(logKey)
+  return mergePage(prev, await api.logs(prev?.entries.at(-1)?.seq ?? 0, signal))
+}
+
+const followLogs = streamedQuery<LogPage, LogPage>({
+  refetchMode: 'append',
+  initialValue: { level: 'info', entries: [] },
+  reducer: mergePage,
+  async *streamFn({ client, queryKey, signal }) {
+    const last = client.getQueryData<LogPage>(queryKey)?.entries.at(-1)?.seq ?? 0
+    yield* api.watchLogs(last, signal)
+    if (!signal.aborted) throw new ConnectError('日志连接已关闭', Code.Unavailable)
+  },
+})
 
 const VARIANT = {
   debug: 'outline',
@@ -120,11 +137,21 @@ export function LogsPage() {
   const [query, setQuery] = useState('')
   const [live, setLive] = useState(true)
   const logs = useQuery({
-    queryKey: ['logs'],
-    queryFn: fetchLogs,
-    refetchInterval: live ? POLL_MS : false,
-    refetchOnWindowFocus: live,
+    queryKey: logKey,
+    queryFn: live ? followLogs : fetchLogs,
+    enabled: live,
+    staleTime: 0,
+    retry: (attempt, err) =>
+      live &&
+      attempt < 5 &&
+      !isCode(err, Code.Unauthenticated) &&
+      !isCode(err, Code.PermissionDenied),
   })
+
+  // Disabling a query prevents future fetches but leaves an open stream running.
+  useEffect(() => {
+    if (!live) void queryClient.cancelQueries({ queryKey: logKey })
+  }, [live])
 
   const recorded = logs.data?.level ?? 'info'
   const entries = logs.data?.entries
@@ -147,7 +174,7 @@ export function LogsPage() {
           最近 {KEEP} 条，日志仅保存在内存中，重启后清空。订阅和规则集地址仅记录域名。
           {recorded !== 'debug' && (
             <>
-              当前记录「{LEVEL_LABEL[recorded]}」及以上；用{' '}
+              当前记录「{LEVEL_LABEL[recorded]}」及以上级别。使用{' '}
               <code className="font-mono">-log-level debug</code> 启动可记录每次请求。
             </>
           )}
@@ -169,7 +196,7 @@ export function LogsPage() {
           )}
           <label className="flex items-center gap-2 text-[13px] text-muted-foreground">
             <Switch checked={live} onCheckedChange={setLive} />
-            自动刷新
+            实时日志
           </label>
           {!live && (
             <Button
@@ -185,15 +212,23 @@ export function LogsPage() {
         </div>
       </div>
 
+      {logs.isError && (
+        <div role="status" className="flex items-center gap-3 text-[13px] text-muted-foreground">
+          {errorMessage(logs.error)}
+          {live && (
+            <Button size="sm" variant="outline" onClick={() => void logs.refetch()}>
+              重新连接
+            </Button>
+          )}
+        </div>
+      )}
       <Card className="overflow-hidden">
-        {logs.isPending ? (
+        {logs.isPending && logs.isFetching ? (
           <div className="flex justify-center py-10">
             <Spinner />
           </div>
         ) : logs.isError && !entries ? (
-          <p className="px-4 py-10 text-center text-sm text-muted-foreground">
-            无法加载日志：{errorMessage(logs.error)}
-          </p>
+          <Empty icon={<ScrollTextIcon />} title="无法加载日志" />
         ) : shown.length === 0 ? (
           filtered ? (
             <Empty

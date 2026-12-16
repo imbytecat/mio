@@ -1,0 +1,37 @@
+syntax = "proto3";
+
+package mio.v1;
+
+service GeoService {
+  rpc ListGeoDatabases(ListGeoDatabasesRequest) returns (ListGeoDatabasesResponse);
+  rpc RefreshGeoDatabase(RefreshGeoDatabaseRequest) returns (RefreshGeoDatabaseResponse);
+  rpc ListGeoSiteCodes(ListGeoSiteCodesRequest) returns (ListGeoSiteCodesResponse);
+}
+message GeoDatabase {
+  string name = 1;
+  string url = 2;
+  bool is_default = 3;
+  repeated string profiles = 4;
+  int64 fetched = 5;
+  int64 size = 6;
+  string error = 7;
+  bool refreshing = 8;
+}
+message ListGeoDatabasesRequest {}
+message ListGeoDatabasesResponse {
+  repeated GeoDatabase databases = 1;
+}
+message RefreshGeoDatabaseRequest {
+  string url = 1;
+}
+message RefreshGeoDatabaseResponse {
+  repeated GeoDatabase databases = 1;
+}
+message ListGeoSiteCodesRequest {
+  string url = 1;
+}
+message ListGeoSiteCodesResponse {
+  repeated string codes = 1;
+  string error = 2;
+  bool pending = 3;
+}

@@ -228,35 +228,35 @@ func now() int64 { return time.Now().Unix() }
 func newID() string { return strings.ToLower(rand.Text()[:10]) }
 
 type VersionInfo struct {
-	ID      int64  `json:"id"`
-	Number  int    `json:"number"`
-	Note    string `json:"note"`
-	Created int64  `json:"created"`
-	Size    int    `json:"size"`
+	ID      int64
+	Number  int
+	Note    string
+	Created int64
+	Size    int
 }
 
 type Version struct {
 	VersionInfo
-	Profile string `json:"profile"`
-	Body    string `json:"body"`
+	Profile string
+	Body    string
 }
 
 type ProfileInfo struct {
-	ID        string       `json:"id"`
-	Name      string       `json:"name"`
-	DraftRev  int64        `json:"draftRev"`
-	Dirty     bool         `json:"dirty"`
-	Published *VersionInfo `json:"published"`
-	Links     int          `json:"links"`
-	Usage     string       `json:"usage"`
-	Created   int64        `json:"created"`
-	Updated   int64        `json:"updated"`
+	ID        string
+	Name      string
+	DraftRev  int64
+	Dirty     bool
+	Published *VersionInfo
+	Links     int
+	Usage     string
+	Created   int64
+	Updated   int64
 }
 
 type Profile struct {
 	ProfileInfo
-	Draft         string `json:"draft"`
-	PublishedBody string `json:"publishedBody"`
+	Draft         string
+	PublishedBody string
 }
 
 const profileColumns = `p.id, p.name, p.draft_rev, p.usage, p.created, p.updated,
@@ -456,16 +456,16 @@ func (s *Store) Version(id int64) (*Version, error) {
 }
 
 type Link struct {
-	ID       string `json:"id"`
-	Profile  string `json:"profile"`
-	Token    string `json:"token"`
-	Label    string `json:"label"`
-	Created  int64  `json:"created"`
-	LastUsed int64  `json:"lastUsed"`
-	Uses     int64  `json:"uses"`
+	ID       string
+	Profile  string
+	Token    string `json:"-"`
+	Label    string
+	Created  int64
+	LastUsed int64
+	Uses     int64
 	// LastVisit is the latest request of a device, whether or not it got
 	// anything. Only the panel's lists of links carry it.
-	LastVisit *Visit `json:"lastVisit,omitempty"`
+	LastVisit *Visit
 }
 
 const linkColumns = `id, profile, token, label, created, last_used, uses`
@@ -587,29 +587,17 @@ const (
 
 // Visit is one request of a device to a link.
 type Visit struct {
-	At    int64  `json:"at"`
-	IP    string `json:"ip"`
-	Agent string `json:"agent"`
+	At    int64
+	IP    string
+	Agent string `json:"-"`
 	// Kind is VisitConfig, Name the format; or VisitGeo, Name the
 	// database.
-	Kind string `json:"kind"`
-	Name string `json:"name"`
+	Kind string
+	Name string
 	// Version is the number of the published version a config came from.
-	Version int `json:"version,omitempty"`
+	Version int
 	// Error is why the device got nothing.
-	Error string `json:"error,omitempty"`
-}
-
-// MarshalJSON applies to both visit history and the latest visit on a link.
-// Keep the legacy agent field readable without exposing the stored header.
-func (v Visit) MarshalJSON() ([]byte, error) {
-	type fields Visit
-	client := clientinfo.Parse(v.Agent)
-	v.Agent = client.Label("未知客户端")
-	return json.Marshal(struct {
-		fields
-		Client clientinfo.Info `json:"client"`
-	}{fields(v), client})
+	Error string
 }
 
 // Visit records a request of a device to a link, as of now. A config the

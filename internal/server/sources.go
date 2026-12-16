@@ -4,12 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"log/slog"
-	"net/http"
 	"strings"
 	"time"
 
+	"connectrpc.com/connect/v2"
+
+	v1 "github.com/imbytecat/mio/gen/mio/v1"
 	"github.com/imbytecat/mio/internal/logs"
 	"github.com/imbytecat/mio/internal/node"
 	"github.com/imbytecat/mio/internal/profile"
@@ -22,30 +23,61 @@ import (
 // mio://sources/<id>. Mio processes their nodes itself, so devices get them
 // filtered and renamed whatever their client supports.
 
-func (s *Server) sourceRoutes(api *http.ServeMux) {
-	api.HandleFunc("GET /api/sources", s.admin(func(http.ResponseWriter, *http.Request) (any, error) {
-		return s.sourceViews()
-	}))
-	api.HandleFunc("POST /api/sources", s.admin(withBody(s.createSource)))
-	api.HandleFunc("POST /api/sources/order", s.admin(withBody(func(_ *http.Request, b struct{ IDs []string }) (any, error) {
-		return nil, s.store.ReorderEntries(store.Sources, b.IDs)
-	})))
-	api.HandleFunc("PUT /api/sources/{id}", s.admin(withBody(s.updateSource)))
-	api.HandleFunc("DELETE /api/sources/{id}", s.admin(func(_ http.ResponseWriter, r *http.Request) (any, error) {
-		return nil, s.deleteSource(r.PathValue("id"))
-	}))
-	api.HandleFunc("POST /api/sources/{id}/refresh", s.admin(s.refreshSource))
-	api.HandleFunc("POST /api/preview/source", s.admin(withBody(s.previewSource)))
-	api.HandleFunc("GET /api/regions", s.admin(func(http.ResponseWriter, *http.Request) (any, error) {
-		return regions{node.Regions, node.Notices}, nil
-	}))
+func (s *Server) ListRegions(context.Context, *v1.ListRegionsRequest) (*v1.ListRegionsResponse, error) {
+	return &v1.ListRegionsResponse{Notices: node.Notices, Regions: mapSlice(node.Regions, func(r node.Region) *v1.Region {
+		return &v1.Region{Code: r.Code, Flag: r.Flag, Name: r.Name, Pattern: r.Pattern}
+	})}, nil
 }
 
-// regions is what the panel offers to pick nodes by: the regions Mio
-// recognizes and the notices subscriptions put among nodes.
-type regions struct {
-	Regions []node.Region `json:"regions"`
-	Notices string        `json:"notices"`
+func (s *Server) ReorderSources(_ context.Context, req *v1.ReorderSourcesRequest) (*v1.ReorderSourcesResponse, error) {
+	return &v1.ReorderSourcesResponse{}, s.store.ReorderEntries(store.Sources, req.Ids)
+}
+
+func (s *Server) DeleteSource(_ context.Context, req *v1.DeleteSourceRequest) (*v1.DeleteSourceResponse, error) {
+	return &v1.DeleteSourceResponse{}, s.deleteSource(req.Id)
+}
+
+var sourceKinds = map[source.Kind]v1.SourceKind{
+	source.Subscription: v1.SourceKind_SOURCE_KIND_SUBSCRIPTION,
+	source.Nodes:        v1.SourceKind_SOURCE_KIND_NODES,
+}
+var flagModes = map[string]v1.FlagMode{
+	"":              v1.FlagMode_FLAG_MODE_UNSPECIFIED,
+	node.FlagAdd:    v1.FlagMode_FLAG_MODE_ADD,
+	node.FlagRemove: v1.FlagMode_FLAG_MODE_REMOVE,
+}
+
+func sourceSpec(in *v1.SourceSpec) (source.Spec, error) {
+	if in == nil {
+		return source.Spec{}, badRequest("缺少节点来源")
+	}
+	kind, ok := enumKey(sourceKinds, in.Kind)
+	if !ok {
+		return source.Spec{}, badRequest("请选择节点来源类型")
+	}
+	flag, ok := enumKey(flagModes, in.Flag)
+	if !ok {
+		return source.Spec{}, badRequest("无效的旗帜设置")
+	}
+	spec := source.Spec{
+		Name: in.Name, Kind: kind, URL: in.Url, Proxy: in.Proxy, Interval: int(in.IntervalSeconds), Nodes: in.Nodes,
+		Filter: in.Filter, ExcludeFilter: in.ExcludeFilter, ExcludeType: in.ExcludeType,
+		Flag: flag, Prefix: in.Prefix, Suffix: in.Suffix, Set: in.Set,
+		Header: mapValues(in.Header, func(h *v1.HeaderValues) []string { return h.GetValues() }),
+		Rename: mapSlice(in.Rename, func(r *v1.Rename) source.Rename { return source.Rename{Pattern: r.GetPattern(), Target: r.GetTarget()} }),
+	}
+	spec.Clean()
+	return spec, nil
+}
+
+func sourceSpecMessage(in source.Spec) *v1.SourceSpec {
+	return &v1.SourceSpec{
+		Name: in.Name, Kind: sourceKinds[in.Kind], Url: in.URL, Proxy: in.Proxy, IntervalSeconds: int32(in.Interval), Nodes: in.Nodes,
+		Filter: in.Filter, ExcludeFilter: in.ExcludeFilter, ExcludeType: in.ExcludeType, Flag: flagModes[in.Flag],
+		Prefix: in.Prefix, Suffix: in.Suffix, Set: in.Set,
+		Header: mapValues(in.Header, func(values []string) *v1.HeaderValues { return &v1.HeaderValues{Values: values} }),
+		Rename: mapSlice(in.Rename, func(r source.Rename) *v1.Rename { return &v1.Rename{Pattern: r.Pattern, Target: r.Target} }),
+	}
 }
 
 // loadSource reads a source of the library.
@@ -105,30 +137,21 @@ func logSource(src *source.Source) []any {
 	return attrs
 }
 
-// sourceView is a source as the panel lists it.
-type sourceView struct {
-	*source.Source
-	State SourceState `json:"state"`
-	// Users names the profiles that use the source, in their draft or
-	// published version.
-	Users []string `json:"users"`
-}
-
-func (s *Server) sourceView(src *source.Source) (sourceView, error) {
+func (s *Server) sourceView(src *source.Source) (*v1.Source, error) {
 	st, _ := s.sourceOutcomes(src.Spec)
 	users, err := s.store.ProfilesMentioning(source.Ref(src.ID))
 	if err != nil {
-		return sourceView{}, err
+		return nil, err
 	}
-	return sourceView{Source: src, State: st, Users: users}, nil
+	return &v1.Source{Id: src.ID, Spec: sourceSpecMessage(src.Spec), State: stateMessage(st), Users: users, Created: src.Created, Updated: src.Updated}, nil
 }
 
-func (s *Server) sourceViews() ([]sourceView, error) {
+func (s *Server) ListSources(context.Context, *v1.ListSourcesRequest) (*v1.ListSourcesResponse, error) {
 	list, err := s.librarySources()
 	if err != nil {
 		return nil, err
 	}
-	out := make([]sourceView, 0, len(list))
+	out := make([]*v1.Source, 0, len(list))
 	for _, src := range list {
 		v, err := s.sourceView(src)
 		if err != nil {
@@ -136,7 +159,7 @@ func (s *Server) sourceViews() ([]sourceView, error) {
 		}
 		out = append(out, v)
 	}
-	return out, nil
+	return &v1.ListSourcesResponse{Sources: out}, nil
 }
 
 // checkSpec reports what keeps a spec from being saved.
@@ -151,8 +174,11 @@ func (s *Server) checkSpec(spec source.Spec) error {
 	return nil
 }
 
-func (s *Server) createSource(_ *http.Request, spec source.Spec) (any, error) {
-	spec.Clean()
+func (s *Server) CreateSource(_ context.Context, req *v1.CreateSourceRequest) (*v1.CreateSourceResponse, error) {
+	spec, err := sourceSpec(req.Spec)
+	if err != nil {
+		return nil, err
+	}
 	if err := s.checkSpec(spec); err != nil {
 		return nil, err
 	}
@@ -165,15 +191,19 @@ func (s *Server) createSource(_ *http.Request, spec source.Spec) (any, error) {
 		return nil, err
 	}
 	slog.Info("已添加"+what(src.Kind), logSource(src)...)
-	return s.sourceView(src)
+	view, err := s.sourceView(src)
+	return &v1.CreateSourceResponse{Source: view}, err
 }
 
-func (s *Server) updateSource(r *http.Request, spec source.Spec) (any, error) {
-	old, err := s.loadSource(r.PathValue("id"))
+func (s *Server) UpdateSource(_ context.Context, req *v1.UpdateSourceRequest) (*v1.UpdateSourceResponse, error) {
+	old, err := s.loadSource(req.Id)
 	if err != nil {
 		return nil, err
 	}
-	spec.Clean()
+	spec, err := sourceSpec(req.Spec)
+	if err != nil {
+		return nil, err
+	}
 	if spec.Kind != old.Kind {
 		return nil, badRequest("无法更改节点来源类型")
 	}
@@ -197,7 +227,8 @@ func (s *Server) updateSource(r *http.Request, spec source.Spec) (any, error) {
 	if src.Kind == source.Subscription && src.URL == old.URL && src.Proxy != old.Proxy {
 		s.fetcher.Refetch(src.Request())
 	}
-	return s.sourceView(src)
+	view, err := s.sourceView(src)
+	return &v1.UpdateSourceResponse{Source: view}, err
 }
 
 func (s *Server) deleteSource(id string) error {
@@ -214,7 +245,7 @@ func (s *Server) deleteSource(id string) error {
 		if src.Kind == source.Nodes {
 			this = "该节点组"
 		}
-		return apiError{http.StatusConflict, fmt.Sprintf("「%s」仍引用%s，请先从相关配置中移除", strings.Join(users, "」「"), this)}
+		return connect.Errorf(connect.CodeFailedPrecondition, "「%s」仍引用%s，请先从相关配置中移除", strings.Join(users, "」「"), this)
 	}
 	if err := s.store.DeleteEntry(store.Sources, id); err != nil {
 		return err
@@ -224,17 +255,18 @@ func (s *Server) deleteSource(id string) error {
 }
 
 // refreshSource downloads a subscription now.
-func (s *Server) refreshSource(_ http.ResponseWriter, r *http.Request) (any, error) {
-	src, err := s.loadSource(r.PathValue("id"))
+func (s *Server) RefreshSource(ctx context.Context, req *v1.RefreshSourceRequest) (*v1.RefreshSourceResponse, error) {
+	src, err := s.loadSource(req.Id)
 	if err != nil {
 		return nil, err
 	}
 	if src.Kind == source.Subscription {
-		ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
+		ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
 		defer cancel()
 		s.fetcher.Fetch(ctx, src.Spec.Request())
 	}
-	return s.sourceView(src)
+	view, err := s.sourceView(src)
+	return &v1.RefreshSourceResponse{Source: view}, err
 }
 
 // sourceNodes returns the nodes of a source before its processing, nil when
@@ -357,55 +389,48 @@ func (s *Server) libraryDiagnostics(c *profile.Config) []profile.Diagnostic {
 	return out
 }
 
-// previewNode is one node of a source being edited.
-type previewNode struct {
-	Index int `json:"index"`
-	node.Summary
-	// Original is the name in the source, when the source renames it.
-	Original string `json:"original,omitempty"`
-	// Dropped says why the source leaves the node out, see node.Outcome.
-	Dropped string `json:"dropped,omitempty"`
+var dropReasons = map[string]v1.DropReason{
+	"type":      v1.DropReason_DROP_REASON_TYPE,
+	"exclude":   v1.DropReason_DROP_REASON_EXCLUDE,
+	"filter":    v1.DropReason_DROP_REASON_FILTER,
+	"duplicate": v1.DropReason_DROP_REASON_DUPLICATE,
 }
 
-// previewNodes lists outcomes as the panel shows them; never nil.
-func previewNodes(outcomes []node.Outcome) []previewNode {
-	out := make([]previewNode, 0, len(outcomes))
-	for _, o := range outcomes {
-		n := previewNode{Index: o.Index, Dropped: o.Dropped}
-		if o.Node != nil {
-			n.Summary = node.Describe(o.Node, "")
-		} else {
-			n.Summary = node.Describe(o.Source, "")
+func nodeMessage(n node.Summary) *v1.Node {
+	return &v1.Node{Name: n.Name, Type: n.Type, Server: n.Server, Port: int32(n.Port), Dialer: n.Dialer, Udp: n.UDP, Source: n.Source}
+}
+
+func previewNodes(outcomes []node.Outcome) []*v1.PreviewNode {
+	return mapSlice(outcomes, func(o node.Outcome) *v1.PreviewNode {
+		item := o.Node
+		if item == nil {
+			item = o.Source
 		}
+		n := nodeMessage(node.Describe(item, ""))
 		if n.Name != o.Name {
 			n.Original = o.Name
 		}
-		out = append(out, n)
+		return &v1.PreviewNode{Index: int32(o.Index), Dropped: dropReasons[o.Dropped], Node: n}
+	})
+}
+
+func skippedMessage(sk node.Skipped) *v1.Skipped {
+	return &v1.Skipped{Line: int32(sk.Line), Text: sk.Text, Reason: sk.Reason}
+}
+
+func (s *Server) PreviewSource(_ context.Context, req *v1.PreviewSourceRequest) (*v1.PreviewSourceResponse, error) {
+	spec, err := sourceSpec(req.Spec)
+	if err != nil {
+		return nil, err
 	}
-	return out
-}
-
-type sourcePreview struct {
-	State SourceState   `json:"state"`
-	Nodes []previewNode `json:"nodes"`
-	// Skipped lists what a set written by hand has that is not a node.
-	Skipped []node.Skipped `json:"skipped"`
-}
-
-// previewSource shows what a source being edited gives devices: the kept
-// nodes under their final names, then the ones it leaves out. A
-// subscription seen for the first time starts downloading.
-func (s *Server) previewSource(_ *http.Request, b struct{ Spec source.Spec }) (any, error) {
-	spec := b.Spec
-	spec.Clean()
-	out := sourcePreview{Skipped: []node.Skipped{}}
+	out := &v1.PreviewSourceResponse{}
 	if spec.Kind == source.Nodes {
-		if r, err := spec.Local(); err == nil && r.Skipped != nil {
-			out.Skipped = r.Skipped
+		if r, err := spec.Local(); err == nil {
+			out.Skipped = mapSlice(r.Skipped, skippedMessage)
 		}
 	}
-	var outcomes []node.Outcome
-	out.State, outcomes = s.sourceOutcomes(spec)
+	state, outcomes := s.sourceOutcomes(spec)
+	out.State = stateMessage(state)
 	out.Nodes = previewNodes(outcomes)
 	return out, nil
 }

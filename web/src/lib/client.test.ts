@@ -11,7 +11,7 @@ describe('client display', () => {
       'Mihomo 1.19.35',
     )
   })
-  it('handles missing and legacy values', () => {
+  it('handles unknown clients and missing values', () => {
     expect(clientLabel(undefined)).toBe('未知客户端')
     expect(clientLabel({ type: 'unknown', version: '123', os: 'Linux' }, '未知浏览器')).toBe(
       '未知浏览器 · Linux',

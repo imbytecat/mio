@@ -1,8 +1,7 @@
 package server
 
 import (
-	"errors"
-	"net/http"
+	"context"
 	"runtime"
 	"runtime/debug"
 	"runtime/metrics"
@@ -10,24 +9,9 @@ import (
 	"sync"
 	"time"
 
+	v1 "github.com/imbytecat/mio/gen/mio/v1"
 	"github.com/imbytecat/mio/internal/store"
-	"github.com/imbytecat/mio/internal/update"
 )
-
-type systemInfo struct {
-	update.Build
-	Revision   string `json:"revision,omitempty"`
-	OS         string `json:"os"`
-	Arch       string `json:"arch"`
-	CPUs       int    `json:"cpus"`
-	GoVersion  string `json:"goVersion"`
-	SQLite     string `json:"sqlite"`
-	Started    int64  `json:"started"`
-	Uptime     int64  `json:"uptime"`
-	HeapBytes  uint64 `json:"heapBytes"`
-	Goroutines int    `json:"goroutines"`
-	DBBytes    int64  `json:"dbBytes"`
-}
 
 var buildRevision = sync.OnceValue(func() string {
 	if build, ok := debug.ReadBuildInfo(); ok {
@@ -40,50 +24,47 @@ var buildRevision = sync.OnceValue(func() string {
 	return ""
 })
 
-func (s *Server) systemRoutes(api *http.ServeMux) {
-	api.HandleFunc("GET /api/system", s.admin(s.systemInfo))
-	api.HandleFunc("GET /api/system/update", s.admin(func(_ http.ResponseWriter, r *http.Request) (any, error) {
-		release, err := s.updates.Check(r.Context())
-		if err != nil {
-			return nil, apiError{http.StatusBadGateway, err.Error()}
-		}
-		return release, nil
-	}))
-	api.HandleFunc("POST /api/system/update", s.admin(withBody(func(r *http.Request, b struct {
-		Version string `json:"version"`
-		AssetID int64  `json:"assetId"`
-	}) (any, error) {
-		if b.Version == "" || b.AssetID <= 0 {
-			return nil, badRequest("请先检查更新")
-		}
-		err := s.updates.Install(r.Context(), b.Version, b.AssetID, s.store.BackupBeforeUpdate)
-		switch {
-		case err == nil:
-			return nil, nil
-		case errors.Is(err, update.ErrBusy), errors.Is(err, update.ErrChanged):
-			return nil, apiError{http.StatusConflict, err.Error()}
-		case errors.Is(err, update.ErrDisabled):
-			return nil, apiError{http.StatusForbidden, err.Error()}
-		default:
-			return nil, apiError{http.StatusInternalServerError, err.Error()}
-		}
-	})))
+var channels = map[string]v1.ReleaseChannel{
+	"stable":      v1.ReleaseChannel_RELEASE_CHANNEL_STABLE,
+	"prerelease":  v1.ReleaseChannel_RELEASE_CHANNEL_PRERELEASE,
+	"development": v1.ReleaseChannel_RELEASE_CHANNEL_DEVELOPMENT,
 }
 
-func (s *Server) systemInfo(_ http.ResponseWriter, r *http.Request) (any, error) {
+func (s *Server) GetSystemInfo(ctx context.Context, _ *v1.GetSystemInfoRequest) (*v1.GetSystemInfoResponse, error) {
 	sample := []metrics.Sample{{Name: "/memory/classes/heap/objects:bytes"}}
 	metrics.Read(sample)
-	info := systemInfo{
-		Build: s.updates.Build(), Revision: buildRevision(), OS: runtime.GOOS, Arch: runtime.GOARCH,
-		CPUs: runtime.NumCPU(), GoVersion: strings.TrimPrefix(runtime.Version(), "go"),
-		Started: s.started.Unix(), Uptime: int64(time.Since(s.started) / time.Second),
-		HeapBytes: sample[0].Value.Uint64(), Goroutines: runtime.NumGoroutine(),
+	build := s.updates.Build()
+	info := &v1.GetSystemInfoResponse{
+		Version: build.Version, Channel: channels[build.Channel], CanInstall: build.CanInstall,
+		Revision: buildRevision(), Os: runtime.GOOS, Arch: runtime.GOARCH,
+		Cpus: int32(runtime.NumCPU()), GoVersion: strings.TrimPrefix(runtime.Version(), "go"),
+		Started: s.started.Unix(), UptimeSeconds: int64(time.Since(s.started) / time.Second),
+		HeapBytes: sample[0].Value.Uint64(), Goroutines: int32(runtime.NumGoroutine()),
+		Deployment: v1.Deployment_DEPLOYMENT_BINARY,
+	}
+	if build.Deployment == "docker" {
+		info.Deployment = v1.Deployment_DEPLOYMENT_DOCKER
 	}
 	// Count logical pages, including committed changes still in the WAL.
-	if err := s.store.DB().QueryRowContext(r.Context(),
+	if err := s.store.DB().QueryRowContext(ctx,
 		"SELECT sqlite_version(), page_count * page_size FROM pragma_page_count, pragma_page_size",
-	).Scan(&info.SQLite, &info.DBBytes); err != nil {
+	).Scan(&info.Sqlite, &info.DbBytes); err != nil {
 		return nil, store.ErrStorage
 	}
 	return info, nil
+}
+
+func (s *Server) CheckUpdate(ctx context.Context, _ *v1.CheckUpdateRequest) (*v1.CheckUpdateResponse, error) {
+	r, err := s.updates.Check(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return &v1.CheckUpdateResponse{Version: r.Version, AssetId: r.AssetID, Available: r.Available}, nil
+}
+
+func (s *Server) InstallUpdate(ctx context.Context, req *v1.InstallUpdateRequest) (*v1.InstallUpdateResponse, error) {
+	if req.Version == "" || req.AssetId <= 0 {
+		return nil, badRequest("请先检查更新")
+	}
+	return &v1.InstallUpdateResponse{}, s.updates.Install(ctx, req.Version, req.AssetId, s.store.BackupBeforeUpdate)
 }

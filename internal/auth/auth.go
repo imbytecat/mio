@@ -45,14 +45,19 @@ CREATE INDEX IF NOT EXISTS sessions_expiry_idx ON sessions(expiry);
 `
 
 var (
-	ErrSetupDone   = errors.New("管理员已设置，请直接登录")
-	ErrSetupCode   = errors.New("设置码无效或已过期，请重启 Mio 获取新的设置链接")
-	ErrPassword    = errors.New("密码不正确")
-	ErrSession     = errors.New("登录已过期，请重新登录")
-	ErrThrottled   = errors.New("尝试过于频繁，请稍后再试")
-	ErrStorage     = errors.New("无法读写数据库，请检查数据目录")
-	ErrNotFound    = errors.New("指定的会话不存在")
-	ErrCurrentOnly = errors.New("请使用「退出登录」结束当前会话")
+	ErrSetupDone       = errors.New("管理员已设置，请直接登录")
+	ErrSetupCode       = errors.New("设置码无效或已过期，请重启 Mio 获取新的设置链接")
+	ErrPassword        = errors.New("密码不正确")
+	ErrSession         = errors.New("登录已过期，请重新登录")
+	ErrThrottled       = errors.New("尝试过于频繁，请稍后再试")
+	ErrStorage         = errors.New("无法读写数据库，请检查数据目录")
+	ErrNotFound        = errors.New("指定的会话不存在")
+	ErrCurrentOnly     = errors.New("请使用「退出登录」结束当前会话")
+	ErrInvalidPassword = errors.New("密码需要 8 到 128 个字符，不能全是空白")
+	ErrCurrentPassword = errors.New("当前密码不正确")
+	ErrSamePassword    = errors.New("新密码须与当前密码不同")
+	ErrSetupRequired   = errors.New("请先通过启动时显示的设置链接创建管理员密码")
+	ErrPasswordHash    = errors.New("无法安全保存密码")
 )
 
 type Auth struct {
@@ -106,7 +111,8 @@ func (a *Auth) Middleware(next http.Handler) http.Handler {
 	secure.Cookie.Secure = true
 	tls := secure.LoadAndSave(next)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		r = r.WithContext(context.WithValue(r.Context(), requestKey{}, new(requestSession)))
+		info := &requestSession{ip: logs.ClientIP(r), agent: clientinfo.Clean(r.UserAgent(), clientinfo.SessionLimit)}
+		r = r.WithContext(context.WithValue(r.Context(), requestKey{}, info))
 		if r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https" {
 			tls.ServeHTTP(w, r)
 		} else {
@@ -133,11 +139,11 @@ func (a *Auth) SetupCode() (string, error) {
 func hashPassword(password string) (string, error) {
 	n := utf8.RuneCountInString(password)
 	if !utf8.ValidString(password) || n < 8 || n > 128 || strings.TrimSpace(password) == "" {
-		return "", errors.New("密码需要 8 到 128 个字符，不能全是空白")
+		return "", ErrInvalidPassword
 	}
 	hash, err := argon2id.CreateHash(password, &argon2id.Params{Memory: 64 * 1024, Iterations: 3, Parallelism: 2, SaltLength: 16, KeyLength: 32})
 	if err != nil {
-		return "", errors.New("无法安全保存密码")
+		return "", ErrPasswordHash
 	}
 	return hash, nil
 }
@@ -185,8 +191,8 @@ func ResetPassword(db *sql.DB, password string) error {
 }
 
 type Status struct {
-	SetupRequired bool `json:"setupRequired"`
-	Authenticated bool `json:"authenticated"`
+	SetupRequired bool
+	Authenticated bool
 }
 
 func (a *Auth) Status(ctx context.Context) (Status, error) {
@@ -199,33 +205,28 @@ func (a *Auth) Status(ctx context.Context) (Status, error) {
 
 // Device metadata is informational only. Keep the bounded input for the
 // lifetime of the session so parser improvements apply to existing sessions.
-func device(r *http.Request) string {
-	return clientinfo.Parse(r.UserAgent()).Label("未知浏览器")
+func device(ctx context.Context) string {
+	return clientinfo.Parse(requestInfo(ctx).agent).Label("未知浏览器")
 }
 
 func (a *Auth) client(ctx context.Context) clientinfo.Info {
-	if raw, ok := a.sessions.Get(ctx, "userAgent").(string); ok {
-		return clientinfo.Parse(raw)
-	}
-	return clientinfo.Legacy(a.sessions.GetString(ctx, "device"))
+	return clientinfo.Parse(a.sessions.GetString(ctx, "userAgent"))
 }
 
-func (a *Auth) signIn(r *http.Request, version int64) error {
-	ctx := r.Context()
+func (a *Auth) signIn(ctx context.Context, version int64) error {
 	if err := a.sessions.RenewToken(ctx); err != nil {
 		return ErrStorage
 	}
 	a.sessions.Put(ctx, "generation", version)
 	a.sessions.Put(ctx, "id", rand.Text())
-	a.sessions.Remove(ctx, "device")
-	a.sessions.Put(ctx, "userAgent", clientinfo.Clean(r.UserAgent(), clientinfo.SessionLimit))
+	a.sessions.Put(ctx, "userAgent", requestInfo(ctx).agent)
 	now := time.Now().Unix()
 	a.sessions.Put(ctx, "created", now)
 	a.sessions.Put(ctx, "lastActive", now)
 	return nil
 }
 
-func (a *Auth) Setup(r *http.Request, code, password string) error {
+func (a *Auth) Setup(ctx context.Context, code, password string) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.setupUntil.IsZero() {
@@ -236,7 +237,7 @@ func (a *Auth) Setup(r *http.Request, code, password string) error {
 	}
 	digest := sha256.Sum256([]byte(strings.TrimSpace(code)))
 	if !time.Now().Before(a.setupUntil) || subtle.ConstantTimeCompare(digest[:], a.setupDigest[:]) != 1 {
-		slog.Warn("设置管理员密码失败：设置码无效或已过期", "ip", logs.ClientIP(r))
+		slog.Warn("设置管理员密码失败：设置码无效或已过期", "ip", requestInfo(ctx).ip)
 		return ErrSetupCode
 	}
 	hash, err := hashPassword(password)
@@ -248,10 +249,10 @@ func (a *Auth) Setup(r *http.Request, code, password string) error {
 	}
 	a.setupUntil = time.Time{}
 	a.setupDigest = [sha256.Size]byte{}
-	if err := a.signIn(r, 1); err != nil {
+	if err := a.signIn(ctx, 1); err != nil {
 		return err
 	}
-	slog.Info("已设置管理员密码", "ip", logs.ClientIP(r), "device", device(r))
+	slog.Info("已设置管理员密码", "ip", requestInfo(ctx).ip, "device", device(ctx))
 	return nil
 }
 
@@ -262,7 +263,7 @@ func (a *Auth) verify(password string) (int64, error) {
 		return 0, ErrStorage
 	}
 	if v == 0 {
-		return 0, errors.New("请先通过启动时显示的设置链接创建管理员密码")
+		return 0, ErrSetupRequired
 	}
 	ok, err := argon2id.ComparePasswordAndHash(password, hash)
 	if err != nil {
@@ -274,58 +275,58 @@ func (a *Auth) verify(password string) (int64, error) {
 	return v, nil
 }
 
-func (a *Auth) Login(r *http.Request, password string) error {
+func (a *Auth) Login(ctx context.Context, password string) error {
 	if !a.attempts.Allow() {
-		slog.Warn("登录尝试过于频繁，已拒绝", "ip", logs.ClientIP(r))
+		slog.Warn("登录尝试过于频繁，已拒绝", "ip", requestInfo(ctx).ip)
 		return ErrThrottled
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	v, err := a.verify(password)
 	if errors.Is(err, ErrPassword) {
-		slog.Warn("登录失败：密码不正确", "ip", logs.ClientIP(r), "device", device(r))
+		slog.Warn("登录失败：密码不正确", "ip", requestInfo(ctx).ip, "device", device(ctx))
 	}
 	if err != nil {
 		return err
 	}
-	if err := a.signIn(r, v); err != nil {
+	if err := a.signIn(ctx, v); err != nil {
 		return err
 	}
-	slog.Info("登录成功", "ip", logs.ClientIP(r), "device", device(r))
+	slog.Info("登录成功", "ip", requestInfo(ctx).ip, "device", device(ctx))
 	return nil
 }
 
-func (a *Auth) Logout(r *http.Request) error {
+func (a *Auth) Logout(ctx context.Context) error {
 	var name string
-	if a.sessions.GetString(r.Context(), "id") != "" {
-		name = a.client(r.Context()).Label("未知浏览器")
+	if a.sessions.GetString(ctx, "id") != "" {
+		name = a.client(ctx).Label("未知浏览器")
 	}
-	if err := a.sessions.Destroy(r.Context()); err != nil {
+	if err := a.sessions.Destroy(ctx); err != nil {
 		return ErrStorage
 	}
 	if name != "" {
-		slog.Info("已退出登录", "ip", logs.ClientIP(r), "device", name)
+		slog.Info("已退出登录", "ip", requestInfo(ctx).ip, "device", name)
 	}
 	return nil
 }
 
-func (a *Auth) ChangePassword(r *http.Request, current, next string) error {
+func (a *Auth) ChangePassword(ctx context.Context, current, next string) error {
 	if !a.attempts.Allow() {
-		slog.Warn("修改密码的尝试过于频繁，已拒绝", "ip", logs.ClientIP(r))
+		slog.Warn("修改密码的尝试过于频繁，已拒绝", "ip", requestInfo(ctx).ip)
 		return ErrThrottled
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	v, err := a.verify(current)
 	if errors.Is(err, ErrPassword) {
-		slog.Warn("修改密码失败：当前密码不正确", "ip", logs.ClientIP(r), "device", device(r))
-		return errors.New("当前密码不正确")
+		slog.Warn("修改密码失败：当前密码不正确", "ip", requestInfo(ctx).ip, "device", device(ctx))
+		return ErrCurrentPassword
 	}
 	if err != nil {
 		return err
 	}
 	if current == next {
-		return errors.New("新密码须与当前密码不同")
+		return ErrSamePassword
 	}
 	hash, err := hashPassword(next)
 	if err != nil {
@@ -334,14 +335,17 @@ func (a *Auth) ChangePassword(r *http.Request, current, next string) error {
 	if err := savePassword(a.db, v, hash); err != nil {
 		return err
 	}
-	slog.Info("已修改管理员密码，其他浏览器已退出登录", "ip", logs.ClientIP(r), "device", device(r))
+	slog.Info("已修改管理员密码，其他浏览器已退出登录", "ip", requestInfo(ctx).ip, "device", device(ctx))
 	// The other sessions are gone; keep this browser signed in.
-	return a.signIn(r, v+1)
+	return a.signIn(ctx, v+1)
 }
 
 // Authorized reports whether the request carries a session issued for the
 // current password generation.
 func (a *Auth) Authorized(ctx context.Context) (bool, error) {
+	if requestInfo(ctx) == nil {
+		return false, nil
+	}
 	v := a.sessions.GetInt64(ctx, "generation")
 	if v == 0 {
 		return false, nil
@@ -355,14 +359,32 @@ func (a *Auth) Authorized(ctx context.Context) (bool, error) {
 	return true, nil
 }
 
+// StreamActive checks storage again before sending another batch. A loaded
+// session can outlive its cookie, a password change or explicit revocation.
+func (a *Auth) StreamActive(ctx context.Context) error {
+	info := requestInfo(ctx)
+	if info == nil || info.loaded == "" {
+		return ErrSession
+	}
+	var active bool
+	if err := a.db.QueryRowContext(ctx, `SELECT EXISTS(
+		SELECT 1 FROM sessions WHERE token=? AND expiry>julianday('now')
+	)`, info.loaded).Scan(&active); err != nil {
+		return ErrStorage
+	}
+	if !active {
+		return ErrSession
+	}
+	return nil
+}
+
 type Session struct {
-	Client     clientinfo.Info `json:"client"`
-	LastActive int64           `json:"lastActive,omitempty"`
-	ID         string          `json:"id"`
-	Device     string          `json:"device"`
-	Current    bool            `json:"current"`
-	Created    int64           `json:"created"`
-	Expires    int64           `json:"expires"`
+	Client     clientinfo.Info
+	LastActive int64
+	ID         string
+	Current    bool
+	Created    int64
+	Expires    int64
 }
 
 func (a *Auth) Sessions(ctx context.Context) ([]Session, error) {
@@ -381,7 +403,7 @@ func (a *Auth) Sessions(ctx context.Context) ([]Session, error) {
 		client := a.client(c)
 		list = append(list, Session{
 			ID: id, Current: id == current,
-			Client: client, Device: client.Label("未知浏览器"),
+			Client:     client,
 			Created:    m.GetInt64(c, "created"),
 			LastActive: m.GetInt64(c, "lastActive"),
 			Expires:    m.Deadline(c).Unix(),

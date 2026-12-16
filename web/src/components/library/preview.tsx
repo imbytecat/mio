@@ -26,7 +26,7 @@ export function NodesPreview({
   const settled = useDebounced(json, 400)
   const query = useQuery({
     queryKey: ['preview-source', settled],
-    queryFn: () => api.previewSource(JSON.parse(settled) as SourceSpec),
+    queryFn: ({ signal }) => api.previewSource(JSON.parse(settled) as SourceSpec, signal),
     enabled: ready,
     placeholderData: keepPreviousData,
     retry: false,

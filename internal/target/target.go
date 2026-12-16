@@ -13,16 +13,16 @@ import (
 // Target describes a single output format and how it is rendered.
 type Target struct {
 	// ID is what a link asks for with ?format=.
-	ID string `json:"id"`
+	ID string
 	// Name is what the panel calls the format.
-	Name string `json:"name"`
+	Name string
 	// NativeSettings names editor paths that use format-specific semantics.
 	// Input readers are independent of the output registry.
-	NativeSettings []string `json:"nativeSettings,omitempty"`
+	NativeSettings []string
 	// Install opens a link in a client installed on the computer, with
 	// {url} and {name} standing for the link and the profile's name,
 	// escaped for a query. Empty when the clients have no such link.
-	Install string `json:"install,omitempty"`
+	Install string
 	// ContentType and Ext describe the file.
 	ContentType string `json:"-"`
 	Ext         string `json:"-"`

@@ -235,8 +235,8 @@ func (s Spec) Rules() node.Rules {
 
 // Source is a source of the library.
 type Source struct {
-	ID string `json:"id"`
+	ID string
 	Spec
-	Created int64 `json:"created"`
-	Updated int64 `json:"updated"`
+	Created int64
+	Updated int64
 }

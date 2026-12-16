@@ -272,7 +272,7 @@ export function ProfileManager() {
         `${p.name.slice(0, 55)} 副本`,
         list.map((x) => x.name),
       )
-      return api.createProfile({ name, from: p.id })
+      return api.createProfile(name, { case: 'copyFrom', value: p.id })
     },
     onSuccess: (created) => {
       void queryClient.invalidateQueries({ queryKey: ['profiles'] })

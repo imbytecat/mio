@@ -43,17 +43,8 @@ func TestClean(t *testing.T) {
 	}
 }
 
-func TestUnknownAndLegacy(t *testing.T) {
+func TestUnknown(t *testing.T) {
 	if got := Parse("private-string-without-a-product").Label("未知浏览器"); got != "未知浏览器" {
-		t.Error(got)
-	}
-	if got := Legacy("Chrome · Windows"); got != (Info{Name: "Chrome", OS: "Windows", Type: "desktop"}) {
-		t.Error(got)
-	}
-	if got := Legacy("Safari · iOS").Label("未知浏览器"); got != "Safari · iOS" {
-		t.Error(got)
-	}
-	if got := Legacy("opaque text").Label("未知浏览器"); got != "未知浏览器" {
 		t.Error(got)
 	}
 }

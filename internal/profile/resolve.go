@@ -12,22 +12,22 @@ import (
 
 // RuleMatch points at one rule in `rules`.
 type RuleMatch struct {
-	Index  int    `json:"index"`
-	Rule   string `json:"rule"`
-	Target string `json:"target"`
+	Index  int
+	Rule   string
+	Target string
 	// Detail names the rule-set entry or geosite code that matched.
-	Detail string `json:"detail,omitempty"`
+	Detail string
 	// Reason explains why the rule could not be decided offline.
-	Reason string `json:"reason,omitempty"`
+	Reason string
 }
 
 type Resolution struct {
-	Host    string      `json:"host"`
-	IP      string      `json:"ip,omitempty"`
-	Port    uint16      `json:"port"`
-	Network string      `json:"network"`
-	Match   *RuleMatch  `json:"match"`
-	Unknown []RuleMatch `json:"unknown"`
+	Host    string
+	IP      string
+	Port    uint16
+	Network string
+	Match   *RuleMatch
+	Unknown []RuleMatch
 }
 
 // ParseTarget accepts a domain, a URL or an IP address.

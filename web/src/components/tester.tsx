@@ -230,7 +230,7 @@ export function Tester() {
   const current = useEditor((s) => s.inspection)
   const released = useQuery({
     queryKey: ['inspect-live', published],
-    queryFn: () => api.inspect(published),
+    queryFn: ({ signal }) => api.inspect(published, '', signal),
     enabled: open && live,
     staleTime: 0,
   })
@@ -250,7 +250,7 @@ export function Tester() {
 
   const result = useQuery({
     queryKey: ['resolve', draft, query, network],
-    queryFn: () => api.resolve(draft, query, network),
+    queryFn: ({ signal }) => api.resolve(draft, query, network, signal),
     enabled: open && query !== '',
     staleTime: 5_000,
   })

@@ -1,0 +1,142 @@
+syntax = "proto3";
+
+package mio.v1;
+
+import "mio/v1/source.proto";
+
+// Stateless configuration tools. Inspection and resolution can populate
+// download caches. Adoption explicitly creates shared library entries.
+service ConfigService {
+  rpc ListTargets(ListTargetsRequest) returns (ListTargetsResponse);
+  rpc Inspect(InspectRequest) returns (InspectResponse);
+  rpc RefreshProviders(RefreshProvidersRequest) returns (RefreshProvidersResponse);
+  rpc Resolve(ResolveRequest) returns (ResolveResponse);
+  rpc ConvertNodes(ConvertNodesRequest) returns (ConvertNodesResponse);
+  rpc Compile(CompileRequest) returns (CompileResponse);
+  rpc Adopt(AdoptRequest) returns (AdoptResponse);
+}
+
+message Target {
+  string id = 1;
+  string name = 2;
+  repeated string native_settings = 3;
+  string install = 4;
+}
+message ListTargetsRequest {}
+message ListTargetsResponse {
+  repeated Target targets = 1;
+}
+
+enum Severity {
+  SEVERITY_UNSPECIFIED = 0;
+  SEVERITY_ERROR = 1;
+  SEVERITY_WARNING = 2;
+}
+message PathSegment {
+  oneof segment {
+    string key = 1;
+    int32 index = 2;
+  }
+}
+message Diagnostic {
+  string code = 1;
+  Severity level = 2;
+  repeated PathSegment path = 3;
+  int32 line = 4;
+  string message = 5;
+  string fix = 6;
+}
+message GroupMembers {
+  repeated string members = 1;
+  repeated string pending = 2;
+  repeated string through = 3;
+}
+message Inspection {
+  repeated Diagnostic diagnostics = 1;
+  string error = 2;
+  map<string, SourceState> providers = 3;
+  map<string, SourceState> rule_sets = 4;
+  repeated Node nodes = 5;
+  map<string, GroupMembers> groups = 6;
+  repeated PreviewNode preview = 7;
+}
+message InspectRequest {
+  string text = 1;
+  // Include a before/after node comparison only for this provider.
+  string preview_provider = 2;
+}
+message InspectResponse {
+  Inspection inspection = 1;
+}
+message RefreshProvidersRequest {
+  string text = 1;
+  repeated string proxies = 2;
+  repeated string rules = 3;
+  bool all = 4;
+}
+message RefreshProvidersResponse {
+  Inspection inspection = 1;
+}
+
+enum Network {
+  NETWORK_UNSPECIFIED = 0;
+  NETWORK_TCP = 1;
+  NETWORK_UDP = 2;
+}
+message ResolveRequest {
+  string text = 1;
+  string target = 2;
+  Network network = 3;
+}
+message RuleMatch {
+  int32 index = 1;
+  string rule = 2;
+  string target = 3;
+  string detail = 4;
+  string reason = 5;
+}
+message ResolveResponse {
+  string host = 1;
+  string ip = 2;
+  int32 port = 3;
+  Network network = 4;
+  RuleMatch match = 5;
+  repeated RuleMatch unknown = 6;
+}
+message ConvertedProxy {
+  string yaml = 1;
+  string name = 2;
+  string type = 3;
+  string server = 4;
+  int32 port = 5;
+}
+message ConvertNodesRequest {
+  string text = 1;
+}
+message ConvertNodesResponse {
+  string format = 1;
+  repeated ConvertedProxy proxies = 2;
+  repeated Skipped skipped = 3;
+}
+message CompileRequest {
+  string text = 1;
+  string format = 2;
+}
+message CompileResponse {
+  string text = 1;
+  int64 bytes = 2;
+  int64 gzip = 3;
+}
+message AdoptRequest {
+  string text = 1;
+  string name = 2;
+}
+message Moved {
+  repeated string created = 1;
+  repeated string reused = 2;
+}
+message AdoptResponse {
+  string text = 1;
+  Moved rule_sets = 2;
+  Moved sources = 3;
+}

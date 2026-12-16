@@ -53,9 +53,9 @@ func (f Format) Label() string {
 // Skipped is an entry of the input that did not become a node.
 type Skipped struct {
 	// Line is 1-based, 0 when unknown.
-	Line   int    `json:"line,omitempty"`
-	Text   string `json:"text"`
-	Reason string `json:"reason"`
+	Line   int
+	Text   string
+	Reason string
 }
 
 // Result is what a parse found.

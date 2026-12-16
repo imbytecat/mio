@@ -32,16 +32,16 @@ var (
 )
 
 type Build struct {
-	Version    string `json:"version"`
-	Channel    string `json:"channel"`
-	Deployment string `json:"deployment"`
-	CanInstall bool   `json:"canInstall"`
+	Version    string
+	Channel    string
+	Deployment string
+	CanInstall bool
 }
 
 type Release struct {
-	Version   string `json:"version"`
-	AssetID   int64  `json:"assetId"`
-	Available bool   `json:"available"`
+	Version   string
+	AssetID   int64
+	Available bool
 }
 
 type Manager struct {

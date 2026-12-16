@@ -1,0 +1,78 @@
+syntax = "proto3";
+
+package mio.v1;
+
+import "mio/v1/session.proto";
+
+// Administrative operations only. Devices fetch files over HTTP with the
+// subscription token. Treat all responses containing tokens as sensitive.
+service SubscriptionService {
+  rpc ListLinks(ListLinksRequest) returns (ListLinksResponse);
+  rpc CreateLink(CreateLinkRequest) returns (CreateLinkResponse);
+  rpc RenameLink(RenameLinkRequest) returns (RenameLinkResponse);
+  rpc RotateLink(RotateLinkRequest) returns (RotateLinkResponse);
+  rpc DeleteLink(DeleteLinkRequest) returns (DeleteLinkResponse);
+  rpc ListVisits(ListVisitsRequest) returns (ListVisitsResponse);
+}
+
+message SubscriptionLink {
+  string id = 1;
+  string profile = 2;
+  string token = 3;
+  string label = 4;
+  int64 created = 5;
+  int64 last_used = 6;
+  int64 uses = 7;
+  Visit last_visit = 8;
+}
+
+enum VisitKind {
+  VISIT_KIND_UNSPECIFIED = 0;
+  VISIT_KIND_CONFIG = 1;
+  VISIT_KIND_GEO = 2;
+}
+message Visit {
+  int64 at = 1;
+  string ip = 2;
+  ClientInfo client = 3;
+  VisitKind kind = 4;
+  string name = 5;
+  int32 version = 6;
+  string error = 7;
+}
+message ListLinksRequest {
+  string profile_id = 1;
+}
+message ListLinksResponse {
+  repeated SubscriptionLink links = 1;
+}
+message CreateLinkRequest {
+  string profile_id = 1;
+  string label = 2;
+}
+message CreateLinkResponse {
+  SubscriptionLink link = 1;
+}
+message RenameLinkRequest {
+  string id = 1;
+  string label = 2;
+}
+message RenameLinkResponse {
+  SubscriptionLink link = 1;
+}
+message RotateLinkRequest {
+  string id = 1;
+}
+message RotateLinkResponse {
+  SubscriptionLink link = 1;
+}
+message DeleteLinkRequest {
+  string id = 1;
+}
+message DeleteLinkResponse {}
+message ListVisitsRequest {
+  string link_id = 1;
+}
+message ListVisitsResponse {
+  repeated Visit visits = 1;
+}

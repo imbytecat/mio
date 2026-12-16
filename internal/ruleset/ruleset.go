@@ -155,8 +155,8 @@ func rules(text string) []string {
 
 // Set is a set of the library.
 type Set struct {
-	ID string `json:"id"`
+	ID string
 	Spec
-	Created int64 `json:"created"`
-	Updated int64 `json:"updated"`
+	Created int64
+	Updated int64
 }

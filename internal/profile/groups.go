@@ -58,12 +58,12 @@ func (c *Config) Place(nodes map[string][]node.Summary) map[string][]ProviderNod
 
 // GroupMembers is what a group offers on the device, in Mihomo's order.
 type GroupMembers struct {
-	Members []string `json:"members"`
+	Members []string
 	// Pending lists providers whose nodes are not known yet.
-	Pending []string `json:"pending,omitempty"`
+	Pending []string
 	// Through lists the nodes of providers the group leaves out because
 	// they connect through it: picked, they would connect through themselves.
-	Through []string `json:"through,omitempty"`
+	Through []string
 }
 
 // adapterTypes maps config types to the adapter names that a group's

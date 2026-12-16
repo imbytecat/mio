@@ -1,3 +1,4 @@
+import { Code } from '@connectrpc/connect'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import {
   ArrowUpRightIcon,
@@ -14,7 +15,7 @@ import logo from '@/assets/mio.svg'
 import { Button } from '@/components/ui/button'
 import { confirm } from '@/components/ui/confirm'
 import { Badge, Card, Empty, Spinner } from '@/components/ui/misc'
-import { api, ApiError, errorMessage } from '@/lib/api'
+import { api, isCode, errorMessage } from '@/lib/api'
 import { channelLabel, systemEnvironment, systemStats, systemSummary } from '@/lib/system'
 import type { SystemInfo } from '@/lib/types'
 import { copyText } from '@/lib/utils'
@@ -49,7 +50,7 @@ function VersionCard({
     onSuccess: (_, release) => onRestart(release.version),
     onError: (err) => {
       toast.error(errorMessage(err))
-      if (err instanceof ApiError && err.status === 409) void check.refetch()
+      if (isCode(err, Code.Aborted)) void check.refetch()
     },
   })
   const release = check.isError ? undefined : check.data

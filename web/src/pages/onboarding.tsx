@@ -22,7 +22,7 @@ import { Dialog } from '@/components/ui/dialog'
 import { Field, Input, Textarea } from '@/components/ui/input'
 import { Segmented, Select } from '@/components/ui/menu'
 import { Glow } from '@/components/ui/misc'
-import { api, errorMessage, type CreateProfile } from '@/lib/api'
+import { api, errorMessage } from '@/lib/api'
 import { queryClient } from '@/lib/query'
 import { cn } from '@/lib/utils'
 import { parseDoc } from '@/lib/yaml'
@@ -99,16 +99,24 @@ export function Onboarding() {
     mutationFn: async (quick?: string) => {
       if (!(await flush())) throw new Error('请先保存当前配置')
       if (quick)
-        return api.createProfile({ name: '我的配置', template: 'minimal', sources: [quick] })
-      const body: CreateProfile = { name: name.trim() || defaultName() }
-      if (source === 'template') {
-        body.template = template
-        body.sources = selected
+        return api.createProfile('我的配置', {
+          case: 'template',
+          value: { id: 'minimal', sourceIds: [quick] },
+        })
+      const title = name.trim() || defaultName()
+      switch (source) {
+        case 'template':
+          return api.createProfile(title, {
+            case: 'template',
+            value: { id: template, sourceIds: selected },
+          })
+        case 'yaml':
+          return api.createProfile(title, { case: 'yaml', value: yaml })
+        case 'url':
+          return api.createProfile(title, { case: 'url', value: url.trim() })
+        case 'copy':
+          return api.createProfile(title, { case: 'copyFrom', value: from })
       }
-      if (source === 'yaml') body.yaml = yaml
-      if (source === 'url') body.url = url.trim()
-      if (source === 'copy') body.from = from
-      return api.createProfile(body)
     },
     onSuccess: (p) => {
       void queryClient.invalidateQueries({ queryKey: ['profiles'] })

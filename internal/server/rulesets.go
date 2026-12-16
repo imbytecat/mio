@@ -8,12 +8,14 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net/http"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	"connectrpc.com/connect/v2"
+
+	v1 "github.com/imbytecat/mio/gen/mio/v1"
 	"github.com/imbytecat/mio/internal/logs"
 	"github.com/imbytecat/mio/internal/profile"
 	"github.com/imbytecat/mio/internal/rule"
@@ -23,20 +25,45 @@ import (
 
 // The rule library: the rule sets every profile's rules match on.
 
-func (s *Server) ruleSetRoutes(api *http.ServeMux) {
-	api.HandleFunc("GET /api/rulesets", s.admin(func(http.ResponseWriter, *http.Request) (any, error) {
-		return s.ruleSetViews()
-	}))
-	api.HandleFunc("POST /api/rulesets", s.admin(withBody(s.createRuleSet)))
-	api.HandleFunc("POST /api/rulesets/order", s.admin(withBody(func(_ *http.Request, b struct{ IDs []string }) (any, error) {
-		return nil, s.store.ReorderEntries(store.RuleSets, b.IDs)
-	})))
-	api.HandleFunc("PUT /api/rulesets/{id}", s.admin(withBody(s.updateRuleSet)))
-	api.HandleFunc("DELETE /api/rulesets/{id}", s.admin(func(_ http.ResponseWriter, r *http.Request) (any, error) {
-		return nil, s.deleteRuleSet(r.PathValue("id"))
-	}))
-	api.HandleFunc("POST /api/rulesets/{id}/refresh", s.admin(s.refreshRuleSet))
-	api.HandleFunc("POST /api/preview/ruleset", s.admin(withBody(s.previewRuleSet)))
+func (s *Server) ReorderRuleSets(_ context.Context, req *v1.ReorderRuleSetsRequest) (*v1.ReorderRuleSetsResponse, error) {
+	return &v1.ReorderRuleSetsResponse{}, s.store.ReorderEntries(store.RuleSets, req.Ids)
+}
+
+func (s *Server) DeleteRuleSet(_ context.Context, req *v1.DeleteRuleSetRequest) (*v1.DeleteRuleSetResponse, error) {
+	return &v1.DeleteRuleSetResponse{}, s.deleteRuleSet(req.Id)
+}
+
+var ruleKinds = map[ruleset.Kind]v1.RuleSetKind{
+	ruleset.Remote: v1.RuleSetKind_RULE_SET_KIND_REMOTE,
+	ruleset.Manual: v1.RuleSetKind_RULE_SET_KIND_MANUAL,
+}
+var behaviors = map[string]v1.RuleBehavior{
+	"domain":    v1.RuleBehavior_RULE_BEHAVIOR_DOMAIN,
+	"ipcidr":    v1.RuleBehavior_RULE_BEHAVIOR_IPCIDR,
+	"classical": v1.RuleBehavior_RULE_BEHAVIOR_CLASSICAL,
+}
+var skipKinds = map[string]v1.SkipKind{
+	profile.Misfit:   v1.SkipKind_SKIP_KIND_MISFIT,
+	rule.Unsupported: v1.SkipKind_SKIP_KIND_UNSUPPORTED,
+	rule.Invalid:     v1.SkipKind_SKIP_KIND_INVALID,
+	rule.Ignored:     v1.SkipKind_SKIP_KIND_IGNORED,
+}
+
+func ruleSpec(in *v1.RuleSetSpec) (ruleset.Spec, error) {
+	if in == nil {
+		return ruleset.Spec{}, badRequest("缺少规则集")
+	}
+	kind, ok := enumKey(ruleKinds, in.Kind)
+	if !ok {
+		return ruleset.Spec{}, badRequest("请选择规则集来源类型")
+	}
+	behavior, ok := enumKey(behaviors, in.Behavior)
+	if !ok {
+		return ruleset.Spec{}, badRequest("内容类型只能是域名、IP 段或完整规则")
+	}
+	spec := ruleset.Spec{Name: in.Name, Kind: kind, Behavior: behavior, Note: in.Note, URL: in.Url, Interval: int(in.IntervalSeconds), Text: in.Text}
+	spec.Clean()
+	return spec, nil
 }
 
 func decodeRuleSet(e *store.Entry) (*ruleset.Set, error) {
@@ -173,33 +200,24 @@ func logRuleSet(set *ruleset.Set) []any {
 	return attrs
 }
 
-// ruleSetView is a set as the panel lists it.
-type ruleSetView struct {
-	*ruleset.Set
-	State SourceState `json:"state"`
-	// Resolves says the set matches on IP addresses, which a domain only
-	// has once it is resolved.
-	Resolves bool `json:"resolves"`
-	// Users names the profiles that use the set, in their draft or
-	// published version.
-	Users []string `json:"users"`
-}
-
-func (s *Server) ruleSetView(set *ruleset.Set) (ruleSetView, error) {
+func (s *Server) ruleSetView(set *ruleset.Set) (*v1.RuleSet, error) {
 	st, rules := s.ruleSetContent(set.Spec)
 	users, err := s.store.ProfilesMentioning(ruleset.Ref(set.ID))
 	if err != nil {
-		return ruleSetView{}, err
+		return nil, err
 	}
-	return ruleSetView{Set: set, State: st, Resolves: rules != nil && rules.Resolves(), Users: users}, nil
+	return &v1.RuleSet{Id: set.ID, Spec: &v1.RuleSetSpec{
+		Name: set.Name, Kind: ruleKinds[set.Kind], Behavior: behaviors[set.Behavior], Note: set.Note, Url: set.URL,
+		IntervalSeconds: int32(set.Interval), Text: set.Text,
+	}, State: stateMessage(st), Users: users, Resolves: rules != nil && rules.Resolves(), Created: set.Created, Updated: set.Updated}, nil
 }
 
-func (s *Server) ruleSetViews() ([]ruleSetView, error) {
+func (s *Server) ListRuleSets(context.Context, *v1.ListRuleSetsRequest) (*v1.ListRuleSetsResponse, error) {
 	list, err := s.libraryRuleSets()
 	if err != nil {
 		return nil, err
 	}
-	out := make([]ruleSetView, 0, len(list))
+	out := make([]*v1.RuleSet, 0, len(list))
 	for _, set := range list {
 		v, err := s.ruleSetView(set)
 		if err != nil {
@@ -207,7 +225,7 @@ func (s *Server) ruleSetViews() ([]ruleSetView, error) {
 		}
 		out = append(out, v)
 	}
-	return out, nil
+	return &v1.ListRuleSetsResponse{RuleSets: out}, nil
 }
 
 var behaviorLabels = map[string]string{"domain": "域名", "ipcidr": "IP 段", "classical": "完整规则"}
@@ -228,8 +246,11 @@ func (s *Server) checkRuleSet(spec ruleset.Spec) error {
 	return nil
 }
 
-func (s *Server) createRuleSet(_ *http.Request, spec ruleset.Spec) (any, error) {
-	spec.Clean()
+func (s *Server) CreateRuleSet(_ context.Context, req *v1.CreateRuleSetRequest) (*v1.CreateRuleSetResponse, error) {
+	spec, err := ruleSpec(req.Spec)
+	if err != nil {
+		return nil, err
+	}
 	if err := s.checkRuleSet(spec); err != nil {
 		return nil, err
 	}
@@ -242,15 +263,19 @@ func (s *Server) createRuleSet(_ *http.Request, spec ruleset.Spec) (any, error) 
 		return nil, err
 	}
 	slog.Info("已添加规则集", logRuleSet(set)...)
-	return s.ruleSetView(set)
+	view, err := s.ruleSetView(set)
+	return &v1.CreateRuleSetResponse{RuleSet: view}, err
 }
 
-func (s *Server) updateRuleSet(r *http.Request, spec ruleset.Spec) (any, error) {
-	old, err := s.loadRuleSet(r.PathValue("id"))
+func (s *Server) UpdateRuleSet(_ context.Context, req *v1.UpdateRuleSetRequest) (*v1.UpdateRuleSetResponse, error) {
+	old, err := s.loadRuleSet(req.Id)
 	if err != nil {
 		return nil, err
 	}
-	spec.Clean()
+	spec, err := ruleSpec(req.Spec)
+	if err != nil {
+		return nil, err
+	}
 	if err := s.checkRuleSet(spec); err != nil {
 		return nil, err
 	}
@@ -266,7 +291,8 @@ func (s *Server) updateRuleSet(r *http.Request, spec ruleset.Spec) (any, error) 
 		attrs = append(attrs, "was", old.Name)
 	}
 	slog.Info("已修改规则集", attrs...)
-	return s.ruleSetView(set)
+	view, err := s.ruleSetView(set)
+	return &v1.UpdateRuleSetResponse{RuleSet: view}, err
 }
 
 func (s *Server) deleteRuleSet(id string) error {
@@ -279,7 +305,7 @@ func (s *Server) deleteRuleSet(id string) error {
 		return err
 	}
 	if len(users) > 0 {
-		return apiError{http.StatusConflict, fmt.Sprintf("「%s」仍引用此规则集，请先移除相关引用", strings.Join(users, "」「"))}
+		return connect.Errorf(connect.CodeFailedPrecondition, "「%s」仍引用此规则集，请先移除相关引用", strings.Join(users, "」「"))
 	}
 	if err := s.store.DeleteEntry(store.RuleSets, id); err != nil {
 		return err
@@ -289,17 +315,18 @@ func (s *Server) deleteRuleSet(id string) error {
 }
 
 // refreshRuleSet downloads a remote list now.
-func (s *Server) refreshRuleSet(_ http.ResponseWriter, r *http.Request) (any, error) {
-	set, err := s.loadRuleSet(r.PathValue("id"))
+func (s *Server) RefreshRuleSet(ctx context.Context, req *v1.RefreshRuleSetRequest) (*v1.RefreshRuleSetResponse, error) {
+	set, err := s.loadRuleSet(req.Id)
 	if err != nil {
 		return nil, err
 	}
 	if set.Kind == ruleset.Remote {
-		ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
+		ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
 		defer cancel()
 		s.fetcher.Fetch(ctx, set.Request())
 	}
-	return s.ruleSetView(set)
+	view, err := s.ruleSetView(set)
+	return &v1.RefreshRuleSetResponse{RuleSet: view}, err
 }
 
 // librarian adds the sets adopting asks for to the library, taking what the
@@ -362,59 +389,23 @@ const (
 	previewSkipped = 100
 )
 
-type ruleSetPreviewRequest struct {
-	Spec  ruleset.Spec `json:"spec"`
-	Query string       `json:"query"`
-}
-
-type ruleSetEntry struct {
-	Entry string `json:"entry"`
-	// From is the line the entry was converted from, when it differs.
-	From string `json:"from,omitempty"`
-}
-
-type ruleSetSkips struct {
-	Kind   string   `json:"kind"`
-	Reason string   `json:"reason"`
-	Count  int      `json:"count"`
-	Lines  []string `json:"lines"`
-}
-
-// ruleSetPreview is how Mio reads a set being edited: what devices get,
-// and every line left out with the reason.
-type ruleSetPreview struct {
-	State SourceState `json:"state"`
-	// Fit is the behavior that uses the most lines; Keeps how many lines
-	// each behavior uses.
-	Fit       string         `json:"fit,omitempty"`
-	Keeps     map[string]int `json:"keeps"`
-	Converted int            `json:"converted"`
-	Resolves  bool           `json:"resolves"`
-	// Matched counts the entries the query finds; Entries are the first.
-	Matched int            `json:"matched"`
-	Entries []ruleSetEntry `json:"entries"`
-	Skipped []ruleSetSkips `json:"skipped"`
-}
-
 // The order skipped lines are listed in: what changing the behavior fixes
 // first, what is merely repeated last.
-var skipOrder = []string{profile.Misfit, rule.Unsupported, rule.Invalid, rule.Ignored}
+var skipOrder = []v1.SkipKind{skipKinds[profile.Misfit], skipKinds[rule.Unsupported], skipKinds[rule.Invalid], skipKinds[rule.Ignored]}
 
-func (s *Server) previewRuleSet(_ *http.Request, b ruleSetPreviewRequest) (any, error) {
-	spec := b.Spec
-	spec.Clean()
-	view := ruleSetPreview{Keeps: map[string]int{}, Entries: []ruleSetEntry{}, Skipped: []ruleSetSkips{}}
-	if !slices.Contains(ruleset.Behaviors, spec.Behavior) {
-		view.State = SourceState{Status: "error", Error: "内容类型只能是域名、IP 段或完整规则"}
-		return view, nil
+func (s *Server) PreviewRuleSet(_ context.Context, req *v1.PreviewRuleSetRequest) (*v1.PreviewRuleSetResponse, error) {
+	spec, err := ruleSpec(req.Spec)
+	if err != nil {
+		return nil, err
 	}
-	var set *profile.RuleSet
-	view.State, set = s.ruleSetContent(spec)
+	state, set := s.ruleSetContent(spec)
+	view := &v1.PreviewRuleSetResponse{State: stateMessage(state)}
 	if set == nil {
 		return view, nil
 	}
-	view.Fit, view.Keeps, view.Resolves = set.Fit(), set.Keeps, set.Resolves()
-	query := strings.ToLower(strings.TrimSpace(b.Query))
+	view.Fit, view.Resolves = behaviors[set.Fit()], set.Resolves()
+	view.Keeps = mapValues(set.Keeps, func(n int) int32 { return int32(n) })
+	query := strings.ToLower(strings.TrimSpace(req.Query))
 	found := func(texts ...string) bool {
 		if query == "" {
 			return true
@@ -436,7 +427,7 @@ func (s *Server) previewRuleSet(_ *http.Request, b ruleSetPreviewRequest) (any, 
 		}
 		view.Matched++
 		if len(view.Entries) < previewEntries {
-			view.Entries = append(view.Entries, ruleSetEntry{Entry: entry, From: from})
+			view.Entries = append(view.Entries, &v1.RuleSetEntry{Entry: entry, From: from})
 		}
 	}
 	groups := map[[2]string]int{}
@@ -449,19 +440,19 @@ func (s *Server) previewRuleSet(_ *http.Request, b ruleSetPreviewRequest) (any, 
 		if !ok {
 			i = len(view.Skipped)
 			groups[key] = i
-			view.Skipped = append(view.Skipped, ruleSetSkips{Kind: sk.Kind, Reason: sk.Reason, Lines: []string{}})
+			view.Skipped = append(view.Skipped, &v1.SkippedRules{Kind: skipKinds[sk.Kind], Reason: sk.Reason})
 		}
-		g := &view.Skipped[i]
+		g := view.Skipped[i]
 		g.Count++
 		if len(g.Lines) < previewSkipped {
 			g.Lines = append(g.Lines, sk.Line)
 		}
 	}
-	slices.SortStableFunc(view.Skipped, func(a, b ruleSetSkips) int {
+	slices.SortStableFunc(view.Skipped, func(a, b *v1.SkippedRules) int {
 		if d := slices.Index(skipOrder, a.Kind) - slices.Index(skipOrder, b.Kind); d != 0 {
 			return d
 		}
-		return b.Count - a.Count
+		return int(b.Count - a.Count)
 	})
 	return view, nil
 }

@@ -23,17 +23,17 @@ const Keep = 1000
 type Entry struct {
 	// Seq orders entries, also across restarts: it is the time in
 	// microseconds, raised when needed to stay increasing.
-	Seq   int64   `json:"seq"`
-	Time  int64   `json:"time"` // unix milliseconds
-	Level string  `json:"level"`
-	Msg   string  `json:"msg"`
-	Attrs []Field `json:"attrs"`
+	Seq   int64
+	Time  int64 // unix milliseconds
+	Level string
+	Msg   string
+	Attrs []Field
 }
 
 // Field is an attribute. Keys inside groups are joined with dots.
 type Field struct {
-	Key   string `json:"key"`
-	Value string `json:"value"`
+	Key   string
+	Value string
 }
 
 var current atomic.Pointer[recorder]
@@ -110,11 +110,12 @@ func Since(start time.Time) time.Duration {
 type recorder struct {
 	level slog.Level
 
-	mu   sync.Mutex
-	buf  []Entry
-	next int // where the next entry goes
-	full bool
-	last int64
+	mu      sync.Mutex
+	buf     []Entry
+	next    int // where the next entry goes
+	full    bool
+	last    int64
+	changed chan struct{}
 }
 
 func newRecorder(level slog.Level, size int) *recorder {
@@ -133,11 +134,31 @@ func (r *recorder) add(t time.Time, level slog.Level, msg string, attrs []Field)
 	if r.next == 0 {
 		r.full = true
 	}
+	if r.changed != nil {
+		close(r.changed)
+		r.changed = nil
+	}
+}
+
+// Watch returns one consistent snapshot and a notification that the
+// snapshot is stale. Slow readers never block writers or grow a queue.
+func Watch(after int64) ([]Entry, <-chan struct{}) {
+	r := current.Load()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.changed == nil {
+		r.changed = make(chan struct{})
+	}
+	return r.sinceLocked(after), r.changed
 }
 
 func (r *recorder) since(seq int64) []Entry {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	return r.sinceLocked(seq)
+}
+
+func (r *recorder) sinceLocked(seq int64) []Entry {
 	n, start := r.next, 0
 	if r.full {
 		n, start = len(r.buf), r.next

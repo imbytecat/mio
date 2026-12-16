@@ -106,7 +106,7 @@ func run(addr, dir string, updates *update.Manager) error {
 	defer stop()
 	// Each download sets its own deadline.
 	fetcher := upstream.New(ctx, st, &http.Client{})
-	srv := server.New(st, a, fetcher, web.FS(), updates)
+	srv := server.New(ctx, st, a, fetcher, web.FS(), updates)
 
 	httpServer := http.Server{Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: time.Minute,
 		ErrorLog: slog.NewLogLogger(slog.Default().Handler(), slog.LevelError)}

@@ -43,7 +43,7 @@ describe('mergeLogs', () => {
 
 describe('filterLogs', () => {
   const entries = [
-    entry(1, 'debug', 'HTTP 请求', [['path', '/api/inspect']]),
+    entry(1, 'debug', 'HTTP 请求', [['path', '/api/mio.v1.ConfigService/Inspect']]),
     entry(2, 'info', '订阅下载成功', [
       ['kind', 'proxy'],
       ['source', 'https://sub.example.com'],

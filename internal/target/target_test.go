@@ -1,7 +1,6 @@
 package target
 
 import (
-	"encoding/json"
 	"slices"
 	"testing"
 )
@@ -33,21 +32,10 @@ func TestNativeSettings(t *testing.T) {
 	}
 }
 
-func TestPublicFormatMetadata(t *testing.T) {
+func TestFormatMetadata(t *testing.T) {
 	for _, target := range All {
-		b, err := json.Marshal(target)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var fields map[string]any
-		if err := json.Unmarshal(b, &fields); err != nil {
-			t.Fatal(err)
-		}
-		if _, listed := fields["clients"]; listed {
-			t.Fatalf("unexpected application list for %s", target.ID)
-		}
-		if fields["name"] != target.Name || target.Name == "" {
-			t.Fatalf("invalid format name for %s", target.ID)
+		if target.Name == "" || target.ID == "" || target.Render == nil {
+			t.Fatalf("incomplete format metadata for %s", target.ID)
 		}
 	}
 }

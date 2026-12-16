@@ -35,8 +35,12 @@ type browser struct {
 func newBrowser(a *Auth) *browser { return &browser{a: a, cookies: map[string]*http.Cookie{}} }
 
 func (b *browser) do(fn func(r *http.Request) error) error {
-	req := httptest.NewRequest(http.MethodPost, "/api/session", nil)
-	req.Header.Set("User-Agent", "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36")
+	return b.doWithAgent("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36", fn)
+}
+
+func (b *browser) doWithAgent(agent string, fn func(r *http.Request) error) error {
+	req := httptest.NewRequest(http.MethodPost, "/", nil)
+	req.Header.Set("User-Agent", agent)
 	for _, c := range b.cookies {
 		req.AddCookie(c)
 	}
@@ -83,7 +87,7 @@ func setUp(t *testing.T, a *Auth) *browser {
 		t.Fatalf("setup code = %q, %v", code, err)
 	}
 	b := newBrowser(a)
-	if err := b.do(func(r *http.Request) error { return a.Setup(r, code, firstPassword) }); err != nil {
+	if err := b.do(func(r *http.Request) error { return a.Setup(r.Context(), code, firstPassword) }); err != nil {
 		t.Fatal(err)
 	}
 	return b
@@ -96,20 +100,20 @@ func TestSetupNeedsTheCodeAndHappensOnce(t *testing.T) {
 		t.Fatalf("setup code = %q, %v", code, err)
 	}
 	b := newBrowser(a)
-	if err := b.do(func(r *http.Request) error { return a.Setup(r, "wrong", firstPassword) }); !errors.Is(err, ErrSetupCode) {
+	if err := b.do(func(r *http.Request) error { return a.Setup(r.Context(), "wrong", firstPassword) }); !errors.Is(err, ErrSetupCode) {
 		t.Fatalf("wrong code: %v", err)
 	}
-	if err := b.do(func(r *http.Request) error { return a.Setup(r, code, "short") }); err == nil {
+	if err := b.do(func(r *http.Request) error { return a.Setup(r.Context(), code, "short") }); err == nil {
 		t.Fatal("a 5-character password was accepted")
 	}
-	if err := b.do(func(r *http.Request) error { return a.Setup(r, code, "        ") }); err == nil {
+	if err := b.do(func(r *http.Request) error { return a.Setup(r.Context(), code, "        ") }); err == nil {
 		t.Fatal("a blank password was accepted")
 	}
 	if b.authorized(t) {
 		t.Fatal("authorized before setup")
 	}
 	// Surrounding whitespace from a copied link is tolerated.
-	if err := b.do(func(r *http.Request) error { return a.Setup(r, " "+code+"\n", firstPassword) }); err != nil {
+	if err := b.do(func(r *http.Request) error { return a.Setup(r.Context(), " "+code+"\n", firstPassword) }); err != nil {
 		t.Fatal(err)
 	}
 	if !b.authorized(t) {
@@ -119,7 +123,7 @@ func TestSetupNeedsTheCodeAndHappensOnce(t *testing.T) {
 		t.Fatalf("a second setup code was issued: %q, %v", again, err)
 	}
 	other := newBrowser(a)
-	if err := other.do(func(r *http.Request) error { return a.Setup(r, code, secondPassword) }); !errors.Is(err, ErrSetupDone) {
+	if err := other.do(func(r *http.Request) error { return a.Setup(r.Context(), code, secondPassword) }); !errors.Is(err, ErrSetupDone) {
 		t.Fatalf("setup ran twice: %v", err)
 	}
 }
@@ -132,7 +136,7 @@ func TestSetupCodeExpires(t *testing.T) {
 	}
 	a.setupUntil = time.Now().Add(-time.Second)
 	b := newBrowser(a)
-	if err := b.do(func(r *http.Request) error { return a.Setup(r, code, firstPassword) }); !errors.Is(err, ErrSetupCode) {
+	if err := b.do(func(r *http.Request) error { return a.Setup(r.Context(), code, firstPassword) }); !errors.Is(err, ErrSetupCode) {
 		t.Fatalf("expired code: %v", err)
 	}
 }
@@ -141,10 +145,10 @@ func TestChangingThePasswordSignsOutOtherBrowsers(t *testing.T) {
 	a := newAuth(t)
 	first := setUp(t, a)
 	second := newBrowser(a)
-	if err := second.do(func(r *http.Request) error { return a.Login(r, "not the password") }); !errors.Is(err, ErrPassword) {
+	if err := second.do(func(r *http.Request) error { return a.Login(r.Context(), "not the password") }); !errors.Is(err, ErrPassword) {
 		t.Fatalf("wrong password: %v", err)
 	}
-	if err := second.do(func(r *http.Request) error { return a.Login(r, firstPassword) }); err != nil {
+	if err := second.do(func(r *http.Request) error { return a.Login(r.Context(), firstPassword) }); err != nil {
 		t.Fatal(err)
 	}
 	if !second.authorized(t) {
@@ -154,10 +158,10 @@ func TestChangingThePasswordSignsOutOtherBrowsers(t *testing.T) {
 		t.Fatalf("%d sessions, want 2", n)
 	}
 
-	if err := first.do(func(r *http.Request) error { return a.ChangePassword(r, firstPassword, firstPassword) }); err == nil {
+	if err := first.do(func(r *http.Request) error { return a.ChangePassword(r.Context(), firstPassword, firstPassword) }); err == nil {
 		t.Fatal("the same password was accepted as a new one")
 	}
-	if err := first.do(func(r *http.Request) error { return a.ChangePassword(r, firstPassword, secondPassword) }); err != nil {
+	if err := first.do(func(r *http.Request) error { return a.ChangePassword(r.Context(), firstPassword, secondPassword) }); err != nil {
 		t.Fatal(err)
 	}
 	if !first.authorized(t) {
@@ -167,10 +171,10 @@ func TestChangingThePasswordSignsOutOtherBrowsers(t *testing.T) {
 		t.Fatal("the other browser is still signed in")
 	}
 	third := newBrowser(a)
-	if err := third.do(func(r *http.Request) error { return a.Login(r, firstPassword) }); !errors.Is(err, ErrPassword) {
+	if err := third.do(func(r *http.Request) error { return a.Login(r.Context(), firstPassword) }); !errors.Is(err, ErrPassword) {
 		t.Fatalf("old password: %v", err)
 	}
-	if err := third.do(func(r *http.Request) error { return a.Login(r, secondPassword) }); err != nil {
+	if err := third.do(func(r *http.Request) error { return a.Login(r.Context(), secondPassword) }); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -190,7 +194,7 @@ func TestResetPasswordSignsEveryoneOut(t *testing.T) {
 	if b.authorized(t) {
 		t.Fatal("still signed in after a reset")
 	}
-	if err := b.do(func(r *http.Request) error { return a.Login(r, secondPassword) }); err != nil {
+	if err := b.do(func(r *http.Request) error { return a.Login(r.Context(), secondPassword) }); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -199,15 +203,15 @@ func TestRevokeOtherSessions(t *testing.T) {
 	a := newAuth(t)
 	first := setUp(t, a)
 	second := newBrowser(a)
-	if err := second.do(func(r *http.Request) error { return a.Login(r, firstPassword) }); err != nil {
+	if err := second.do(func(r *http.Request) error { return a.Login(r.Context(), firstPassword) }); err != nil {
 		t.Fatal(err)
 	}
 	list := first.sessions(t)
 	if len(list) != 2 || !list[0].Current || list[1].Current {
 		t.Fatalf("sessions = %+v, want the current one first", list)
 	}
-	if list[0].Device != "Chrome · Linux" {
-		t.Errorf("device = %q", list[0].Device)
+	if list[0].Client.Label("未知浏览器") != "Chrome · Linux" {
+		t.Errorf("device = %q", list[0].Client.Label("未知浏览器"))
 	}
 	if err := first.do(func(r *http.Request) error { return a.Revoke(r.Context(), list[0].ID) }); !errors.Is(err, ErrCurrentOnly) {
 		t.Fatalf("revoking the current session: %v", err)
@@ -229,7 +233,7 @@ func TestRevokeOtherSessions(t *testing.T) {
 func TestLogout(t *testing.T) {
 	a := newAuth(t)
 	b := setUp(t, a)
-	if err := b.do(func(r *http.Request) error { return a.Logout(r) }); err != nil {
+	if err := b.do(func(r *http.Request) error { return a.Logout(r.Context()) }); err != nil {
 		t.Fatal(err)
 	}
 	if b.authorized(t) {
@@ -243,7 +247,7 @@ func TestLoginAttemptsAreThrottled(t *testing.T) {
 	b := newBrowser(a)
 	var err error
 	for range 10 {
-		err = b.do(func(r *http.Request) error { return a.Login(r, "not the password") })
+		err = b.do(func(r *http.Request) error { return a.Login(r.Context(), "not the password") })
 		if errors.Is(err, ErrThrottled) {
 			break
 		}
@@ -260,19 +264,19 @@ func TestSessionCookieFlags(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, https := range []bool{false, true} {
-		req := httptest.NewRequest(http.MethodPost, "/api/setup", nil)
+		req := httptest.NewRequest(http.MethodPost, "/", nil)
 		if https {
 			req.Header.Set("X-Forwarded-Proto", "https")
 		}
 		rec := httptest.NewRecorder()
 		a.Middleware(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
 			if !https {
-				if err := a.Setup(r, code, firstPassword); err != nil {
+				if err := a.Setup(r.Context(), code, firstPassword); err != nil {
 					t.Error(err)
 				}
 				return
 			}
-			if err := a.Login(r, firstPassword); err != nil {
+			if err := a.Login(r.Context(), firstPassword); err != nil {
 				t.Error(err)
 			}
 		})).ServeHTTP(rec, req)
