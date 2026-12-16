@@ -367,6 +367,18 @@ export function specOf(f: SourceForm): SourceSpec {
   return spec
 }
 
+/** Exclude library metadata when previewing an existing source. */
+export function sourceSpec({
+  id: _id,
+  created: _created,
+  updated: _updated,
+  state: _state,
+  users: _users,
+  ...spec
+}: Source): SourceSpec {
+  return spec
+}
+
 /** Whether two specs save the same thing. */
 export function sameSpec(a: SourceSpec, b: SourceSpec): boolean {
   return JSON.stringify(canonical(a)) === JSON.stringify(canonical(b))

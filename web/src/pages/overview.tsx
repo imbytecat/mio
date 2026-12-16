@@ -5,7 +5,9 @@ import {
   CircleCheckIcon,
   PlusIcon,
   RocketIcon,
-  XIcon,
+  ArrowRightIcon,
+  ListPlusIcon,
+  SmartphoneIcon,
 } from 'lucide-react'
 import { useMemo, useState, type FormEvent, type ReactNode } from 'react'
 import { Link } from 'wouter'
@@ -16,7 +18,6 @@ import { DiagnosticList, goTo, usePublish } from '@/components/publish-dialog'
 import { useTester } from '@/components/tester'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { Tooltip } from '@/components/ui/menu'
 import { Card, Meter, Spinner } from '@/components/ui/misc'
 import { api } from '@/lib/api'
 import { request } from '@/lib/intent'
@@ -53,131 +54,107 @@ function openProxies(profileId: string, provider?: string, add = false) {
 function StatusCard({ profileId }: { profileId: string }) {
   const number = useEditor((s) => s.publishedNumber)
   const at = useEditor((s) => s.publishedAt)
+  const name = useEditor((s) => s.name)
+  const inspection = useEditor((s) => s.inspection)
+  const errors = useDiagnostics().filter((d) => d.level === 'error')
   const dirty = useDirty()
   const openPublish = usePublish((s) => s.setOpen)
   const links = useLinks(profileId)
   const list = links.data ?? []
-  const lastUsed = list.reduce((max, l) => Math.max(max, l.lastUsed), 0)
-  const unpublished = number === null
-
-  let linkText = '订阅链接'
-  if (links.isSuccess) {
-    linkText =
-      list.length === 0
-        ? '还没有订阅链接，创建一个让设备导入'
-        : `${list.length} 个订阅链接 · ${lastUsed ? `设备${timeAgo(lastUsed)}更新过` : '还没有设备用过'}`
+  const used = list.reduce((time, l) => Math.max(time, l.lastUsed), 0)
+  const setup = number === null
+  const failed = Object.entries(inspection?.providers ?? {}).find(
+    ([, state]) => state.status === 'error',
+  )
+  const noSource =
+    setup &&
+    inspection &&
+    Object.keys(inspection.providers).length === 0 &&
+    !inspection.nodes.length
+  const waiting =
+    setup && Object.values(inspection?.providers ?? {}).some((s) => s.status === 'pending')
+  const firstDevice = links.isSuccess && !list.length
+  const problem = errors[0]
+  const goDevice = () => {
+    navigate('/p/' + profileId + '/links')
+    if (firstDevice) request({ kind: 'add-link' })
   }
-
+  const action = problem
+    ? { label: '查看问题', click: () => goTo(profileId, problem) }
+    : failed
+      ? { label: '检查节点', click: () => openProxies(profileId, failed[0]) }
+      : noSource
+        ? { label: '添加节点', click: () => openProxies(profileId, undefined, true) }
+        : dirty
+          ? { label: setup ? '发布第一版' : '查看并发布', click: () => openPublish(true) }
+          : { label: firstDevice ? '添加设备' : used ? '管理设备' : '导入设备', click: goDevice }
+  const status =
+    problem || failed
+      ? '需要检查'
+      : waiting
+        ? '正在获取节点'
+        : setup
+          ? '未发布'
+          : dirty
+            ? '有未发布的修改'
+            : '已发布'
   return (
     <Card className="overflow-hidden">
-      <div className="flex flex-wrap items-center justify-between gap-4 p-5">
-        <div className="min-w-0">
+      <div className="flex flex-wrap items-center justify-between gap-4 bg-gradient-to-br from-brand/[0.06] to-transparent p-5 sm:p-6">
+        <div className="grid min-w-0 gap-2">
           <p className="flex items-center gap-2 text-xs text-muted-foreground">
-            <Dot tone={unpublished ? 'gray' : dirty ? 'amber' : 'green'} />
-            {unpublished ? '未发布' : dirty ? '草稿有未发布的修改' : '已发布最新的修改'}
-          </p>
-          <p className="mt-2 text-2xl font-semibold tracking-tight tabular">
-            {unpublished ? '还没有发布' : `第 ${number} 版`}
-          </p>
-          <p className="mt-1 text-sm text-muted-foreground">
-            {unpublished ? (
-              '设备只会拿到发布过的版本，发布第一版后订阅链接才能用。'
-            ) : (
-              <span title={formatTime(at)}>{timeAgo(at)}发布</span>
+            <Dot tone={problem || failed ? 'red' : setup ? 'gray' : dirty ? 'amber' : 'green'} />
+            {status}
+            {number !== null && (
+              <Link className="hover:underline" href="/history" title={formatTime(at)}>
+                · 第 {number} 版 · {timeAgo(at)}
+              </Link>
             )}
           </p>
-        </div>
-        <div className="flex items-center gap-2">
-          {!unpublished && (
-            <Button variant="ghost" asChild>
-              <Link href="/history">历史版本</Link>
-            </Button>
-          )}
-          {dirty && (
-            <Tooltip content="检查并发布草稿" shortcut={`${modKey} S`}>
-              <Button onClick={() => openPublish(true)}>
-                <RocketIcon />
-                发布
-              </Button>
-            </Tooltip>
+          <h1 className="truncate text-2xl font-semibold tracking-tight">{name}</h1>
+          {number !== null && (
+            <span className="text-sm text-muted-foreground">
+              {list.length} 个设备链接{used ? ' · ' + timeAgo(used) + '获取过配置' : ''}
+            </span>
           )}
         </div>
+        <Button onClick={action.click} disabled={!inspection || !!waiting}>
+          {waiting ? (
+            <Spinner />
+          ) : dirty && !noSource && !problem && !failed ? (
+            <RocketIcon />
+          ) : (
+            <ArrowRightIcon />
+          )}
+          {waiting ? '正在下载' : action.label}
+        </Button>
       </div>
-      <Link
-        href="/links"
-        className="flex min-h-11 items-center gap-2 border-t px-5 py-3 text-sm text-muted-foreground transition-colors outline-none hover:bg-accent/40 hover:text-foreground focus-visible:bg-accent/40"
-      >
-        <span className="min-w-0 flex-1 truncate">{linkText}</span>
-        <ArrowUpRightIcon className="size-3.5 shrink-0" />
-      </Link>
-    </Card>
-  )
-}
-
-// Getting started -------------------------------------------------------------
-
-interface Step {
-  key: string
-  title: string
-  hint: string
-  done: boolean
-  action: string
-  run: () => void
-}
-
-function GettingStarted({ steps, onHide }: { steps: Step[]; onHide: () => void }) {
-  const done = steps.filter((s) => s.done).length
-  const next = steps.find((s) => !s.done)
-  return (
-    <Card className="p-5">
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <h2 className="text-sm font-medium">开始使用</h2>
-          <p className="mt-0.5 text-xs text-muted-foreground tabular">
-            已完成 {done} / {steps.length}
-          </p>
-        </div>
-        <Tooltip content="不再显示">
-          <Button variant="ghost" size="icon-sm" aria-label="不再显示" onClick={onHide}>
-            <XIcon />
-          </Button>
-        </Tooltip>
-      </div>
-      <ol className="mt-3 grid gap-0.5">
-        {steps.map((s, i) => {
-          const current = s === next
-          return (
-            <li
-              key={s.key}
+      {(setup || !used) && (
+        <div className="flex gap-3 border-t px-5 py-3 sm:gap-6">
+          {[
+            { label: '选用节点', done: !!inspection?.nodes.length },
+            { label: '发布配置', done: !setup },
+            { label: '导入设备', done: !!used },
+          ].map(({ label, done }, i) => (
+            <span
+              key={label}
               className={cn(
-                'flex items-start gap-3 rounded-lg px-2.5 py-2',
-                current && 'bg-muted/60',
+                'flex items-center gap-1.5 text-xs',
+                done ? 'text-success' : 'text-muted-foreground',
               )}
             >
-              {s.done ? (
-                <CircleCheckIcon className="mt-0.5 size-4 shrink-0 text-success" />
+              {done ? (
+                <CircleCheckIcon className="size-3.5" />
               ) : (
-                <span className="mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-full border text-[10px] text-muted-foreground tabular">
+                <span className="grid size-4 place-items-center rounded-full border text-[10px]">
                   {i + 1}
                 </span>
               )}
-              <div className="min-w-0 flex-1">
-                <p className={cn('text-sm', s.done ? 'text-muted-foreground' : 'font-medium')}>
-                  {s.title}
-                </p>
-                {current && (
-                  <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">{s.hint}</p>
-                )}
-              </div>
-              {!s.done && (
-                <Button size="sm" variant={current ? 'default' : 'ghost'} onClick={s.run}>
-                  {s.action}
-                </Button>
-              )}
-            </li>
-          )
-        })}
-      </ol>
+              {label}
+            </span>
+          ))}
+        </div>
+      )}
     </Card>
   )
 }
@@ -248,6 +225,7 @@ function Problems({ profileId }: { profileId: string }) {
   const warnings = sorted.length - errors
   const fatal = syntax ?? parseError ?? null
 
+  if (!fatal && !sorted.length) return null
   const summary = [errors && `${errors} 个错误`, warnings && `${warnings} 个提醒`]
     .filter(Boolean)
     .join(' · ')
@@ -359,27 +337,14 @@ function UsageLine({ usage }: { usage: Usage }) {
   )
 }
 
-function Subscriptions({
-  profileId,
-  names,
-  empty,
-}: {
-  profileId: string
-  names: string[]
-  /** Whether the library has nothing to pick yet. */
-  empty: boolean
-}) {
+function Subscriptions({ profileId, names }: { profileId: string; names: string[] }) {
   const states = useEditor((s) => s.inspection?.providers)
   return (
     <Card className="overflow-hidden">
       <CardHeader
-        title="订阅和自己的节点"
+        title="节点来源"
         aside={
-          <Button
-            variant="ghost"
-            size="xs"
-            onClick={() => openProxies(profileId, undefined, empty)}
-          >
+          <Button variant="ghost" size="xs" onClick={() => openProxies(profileId, undefined, true)}>
             <PlusIcon />
             添加
           </Button>
@@ -387,7 +352,7 @@ function Subscriptions({
       />
       {names.length === 0 ? (
         <p className="px-4 pt-2 pb-8 text-center text-sm leading-relaxed text-muted-foreground">
-          还没有用上节点。在「节点」页勾选节点库里的订阅和节点，或者粘贴机场给的订阅地址添加新的。
+          暂无节点
         </p>
       ) : (
         <ul className="divide-y border-t">
@@ -452,8 +417,8 @@ function TestDomain() {
       <form onSubmit={submit} className="flex flex-wrap items-center gap-x-6 gap-y-3">
         <div className="min-w-48 flex-1">
           <h2 className="text-sm font-medium">测试分流</h2>
-          <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
-            输入域名或 IP，看看会命中哪条规则、最后走哪个节点。随时可以按 {modKey} J 打开。
+          <p className="mt-0.5 hidden text-xs leading-relaxed text-muted-foreground sm:block">
+            {modKey} J
           </p>
         </div>
         <div className="flex w-full gap-2 sm:w-auto">
@@ -475,21 +440,11 @@ function TestDomain() {
 
 // Page ------------------------------------------------------------------------
 
-const GUIDE_KEY = 'mio-guide-hidden:'
-
 export function OverviewPage() {
   const profileId = useEditor((s) => s.profileId) ?? ''
   const doc = useDoc()
   const inspection = useEditor((s) => s.inspection)
-  const publishedNumber = useEditor((s) => s.publishedNumber)
-  const diagnostics = useDiagnostics()
-  const openPublish = usePublish((s) => s.setOpen)
-  const links = useLinks(profileId)
   const library = useQuery({ queryKey: ['sources'], queryFn: api.sources })
-  const [guideHidden, setGuideHidden] = useState(
-    () => localStorage.getItem(GUIDE_KEY + profileId) === '1',
-  )
-
   const draft = useMemo(() => {
     const rules = readRows(seqOf(doc, 'rules')).flatMap((r) =>
       r.kind === 'rule' && !r.disabled ? [r] : [],
@@ -533,7 +488,7 @@ export function OverviewPage() {
   const nodeSub =
     [
       subscriptions && `${subscriptions} 个订阅`,
-      sets && `${sets} 组自己的节点`,
+      sets && `${sets} 个自建来源`,
       slots && `${slots} 个待选用`,
       adopt && '有节点待移入节点库',
     ]
@@ -543,8 +498,8 @@ export function OverviewPage() {
     draft.groups.length === 0
       ? '还没有策略组'
       : emptyGroups > 0
-        ? `${emptyGroups} 个没有节点`
-        : '都有可用的节点'
+        ? `${emptyGroups} 个空组`
+        : '成员已配置'
   const ruleSub = draft.fallback
     ? `兜底：${draft.fallback}`
     : draft.rules > 0
@@ -556,70 +511,13 @@ export function OverviewPage() {
       : pendingSets > 0
         ? `${pendingSets} 个正在下载`
         : draft.ruleSets > 0
-          ? '都已下载'
+          ? '已就绪'
           : '没有使用'
 
-  const list = links.data ?? []
-  const steps: Step[] = [
-    {
-      key: 'nodes',
-      title: '选用节点',
-      hint: '在「节点」页勾选节点库里的订阅和节点；节点库是空的就先粘贴机场给的订阅地址添加。',
-      done: picked.length > 0,
-      action: '选用节点',
-      run: () => openProxies(profileId, undefined, library.data?.length === 0),
-    },
-    {
-      key: 'groups',
-      title: '检查策略组',
-      hint: '确认每个策略组里都有节点。在客户端里切换节点，就是在策略组里选。',
-      done:
-        draft.groups.length > 0 &&
-        emptyGroups === 0 &&
-        !diagnostics.some((d) => d.level === 'error' && d.path[0] === 'proxy-groups'),
-      action: '查看策略组',
-      run: () => navigate(`/p/${profileId}/groups`),
-    },
-    {
-      key: 'publish',
-      title: '发布',
-      hint: '设备只会拿到发布过的版本，以后的修改也要发布后才会生效。',
-      done: publishedNumber !== null,
-      action: '发布',
-      run: () => openPublish(true),
-    },
-    {
-      key: 'link',
-      title: '创建订阅链接',
-      hint: '每台设备或每个人用一个链接，以后可以单独停用。',
-      done: list.length > 0,
-      action: '创建链接',
-      run: () => {
-        navigate(`/p/${profileId}/links`)
-        request({ kind: 'add-link' })
-      },
-    },
-    {
-      key: 'import',
-      title: '导入到客户端',
-      hint: '在 Clash Verge Rev、Mihomo Party 等客户端里添加订阅链接，或用手机扫码导入。',
-      done: list.some((l) => l.uses > 0),
-      action: '查看链接',
-      run: () => navigate(`/p/${profileId}/links`),
-    },
-  ]
-  const showGuide =
-    !guideHidden && inspection !== null && links.isSuccess && steps.some((s) => !s.done)
-
-  const hideGuide = () => {
-    localStorage.setItem(GUIDE_KEY + profileId, '1')
-    setGuideHidden(true)
-  }
-
   return (
-    <div className="mx-auto grid max-w-5xl gap-5 px-4 py-6 md:px-6">
+    <div className="mx-auto grid max-w-4xl grid-cols-1 gap-4 px-4 py-6 md:px-6">
       <StatusCard profileId={profileId} />
-      {showGuide && <GettingStarted steps={steps} onHide={hideGuide} />}
+      <Problems profileId={profileId} />
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat
           href="/proxies"
@@ -636,21 +534,38 @@ export function OverviewPage() {
         />
         <Stat href="/rules" label="规则" value={draft.rules} sub={ruleSub} />
         <Stat
-          href="~/rulesets"
+          href="/rules"
           label="规则集合"
           value={draft.ruleSets}
           sub={setSub}
           attention={failedSets > 0}
         />
       </div>
-      <div className="grid items-start gap-5 lg:grid-cols-2">
-        <Problems profileId={profileId} />
-        <Subscriptions
-          profileId={profileId}
-          names={draft.sources.map((s) => s.name)}
-          empty={library.data?.length === 0}
-        />
+      <div className="flex flex-wrap gap-2">
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => {
+            navigate('/p/' + profileId + '/rules')
+            request({ kind: 'add-rule' })
+          }}
+        >
+          <ListPlusIcon />
+          添加规则
+        </Button>
+        <Button variant="outline" size="sm" asChild>
+          <Link href="/links">
+            <SmartphoneIcon />
+            设备与订阅
+          </Link>
+        </Button>
+        <Button variant="ghost" size="sm" asChild>
+          <Link href="/history">历史版本</Link>
+        </Button>
       </div>
+      {draft.sources.length > 0 && (
+        <Subscriptions profileId={profileId} names={draft.sources.map((s) => s.name)} />
+      )}
       <TestDomain />
     </div>
   )

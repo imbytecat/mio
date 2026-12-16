@@ -4,7 +4,7 @@ import { splitRule } from '@/lib/rules'
 import type { RuleSet } from '@/lib/types'
 import { edit } from '@/lib/yaml'
 
-import { conditionKey, conditionOf, newRule, resolves, ruleFor } from './condition'
+import { localConditions, conditionKey, conditionOf, newRule, resolves, ruleFor } from './condition'
 
 const set = (id: string, name: string, ip: boolean): RuleSet => ({
   id,
@@ -36,7 +36,7 @@ describe('conditions', () => {
       type: 'GEOIP',
       code: 'CN',
     })
-    for (const raw of ['RULE-SET,gone,P', 'MATCH,P', 'DOMAIN,a.com,P', 'GEOSITE,,P']) {
+    for (const raw of ['RULE-SET,gone,P', 'MATCH,P', 'GEOSITE,,P']) {
       expect(conditionOf(splitRule(raw), sets), raw).toBeNull()
     }
   })
@@ -70,5 +70,38 @@ describe('conditions', () => {
     expect(out).toContain(
       'rule-providers:\n  内网: { type: http, url: mio://rulesets/lan }\n  谷歌: { type: http, url: mio://rulesets/g }\n',
     )
+  })
+})
+
+describe('direct profile rules', () => {
+  it('offers exact and suffix matches without persisting a URL path', () => {
+    const options = localConditions('https://www.EXAMPLE.com/a?key=1')
+    expect(options).toContainEqual({ type: 'DOMAIN', code: 'www.example.com' })
+    expect(options).toContainEqual({ type: 'DOMAIN-SUFFIX', code: 'www.example.com' })
+    expect(JSON.stringify(options)).not.toContain('key')
+  })
+  it('normalizes hosts, address ranges, app names and ports', () => {
+    for (const [value, type, payload] of [
+      ['example.com', 'DOMAIN-SUFFIX', 'example.com'],
+      ['192.0.2.1', 'IP-CIDR', '192.0.2.1/32'],
+      ['192.0.2.0/24', 'IP-CIDR', '192.0.2.0/24'],
+      ['[2001:db8::1]', 'IP-CIDR6', '2001:db8::1/128'],
+      ['foo.exe', 'PROCESS-NAME', 'foo.exe'],
+      ['/opt/my app', 'PROCESS-PATH', '/opt/my app'],
+      ['443', 'DST-PORT', '443'],
+    ] as const) {
+      const c = localConditions(value)[0]!
+      expect(c).toEqual({ type, code: payload })
+      const d = edit('rules: []\n', (doc) => {
+        const raw = newRule(doc, c, 'DIRECT')
+        expect(conditionOf(splitRule(raw), new Map())).toEqual(c)
+        expect(raw.endsWith('no-resolve')).toEqual(type.startsWith('IP-'))
+      })
+      expect(d).not.toContain('rule-providers')
+    }
+  })
+  it('rejects rule separators, multiline values and malformed networks', () => {
+    for (const value of ['x,y', 'x\ny', '999.0.0.0', '192.0.2.1/33', '2001:db8::1/129', '::a::b'])
+      expect(localConditions(value)).toEqual([])
   })
 })

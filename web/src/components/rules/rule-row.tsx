@@ -201,7 +201,7 @@ function Grip({ drag, enabled, label }: { drag: DragProps; enabled: boolean; lab
       disabled={!enabled}
       tabIndex={-1}
       onClick={(e) => e.stopPropagation()}
-      className="flex h-7 w-5 shrink-0 cursor-grab touch-none items-center justify-center rounded text-muted-foreground/50 opacity-0 group-hover:opacity-100 hover:bg-accent active:cursor-grabbing disabled:invisible"
+      className="flex h-7 w-5 shrink-0 cursor-grab touch-none items-center justify-center rounded text-muted-foreground/50 opacity-0 max-md:opacity-100 pointer-coarse:opacity-100 group-hover:opacity-100 hover:bg-accent active:cursor-grabbing disabled:invisible"
       aria-label={label}
     >
       <GripVerticalIcon className="size-3.5" />
@@ -213,7 +213,7 @@ function Grip({ drag, enabled, label }: { drag: DragProps; enabled: boolean; lab
 function Pin() {
   return (
     <Tooltip content="兜底规则总在最后">
-      <span className="flex h-7 w-5 shrink-0 items-center justify-center text-muted-foreground/50 opacity-0 group-hover:opacity-100">
+      <span className="flex h-7 w-5 shrink-0 items-center justify-center text-muted-foreground/50 opacity-0 max-md:opacity-100 pointer-coarse:opacity-100 group-hover:opacity-100">
         <PinIcon className="size-3.5" />
       </span>
     </Tooltip>
@@ -269,7 +269,9 @@ export function RuleLine({
       ref={drag.setNodeRef}
       style={drag.style}
       data-row={id}
-      onClick={() => actions.select(id)}
+      onClick={() =>
+        window.matchMedia('(pointer: coarse)').matches ? actions.startEdit(id) : actions.select(id)
+      }
       onDoubleClick={() => actions.startEdit(id)}
       className={cn(
         'group relative flex min-h-9 items-center gap-2 border-b border-border/50 pr-2 pl-1 text-sm',
@@ -404,7 +406,7 @@ function RowMenu({
         <button
           type="button"
           onClick={(e) => e.stopPropagation()}
-          className="flex size-6 shrink-0 items-center justify-center rounded text-muted-foreground opacity-0 group-hover:opacity-100 hover:bg-accent focus-visible:opacity-100 data-[state=open]:opacity-100"
+          className="flex size-6 shrink-0 items-center justify-center rounded text-muted-foreground opacity-0 max-md:opacity-100 pointer-coarse:opacity-100 group-hover:opacity-100 hover:bg-accent focus-visible:opacity-100 data-[state=open]:opacity-100"
           aria-label="更多操作"
         >
           <MoreHorizontalIcon className="size-4" />
@@ -419,7 +421,7 @@ function RowMenu({
         {set && (
           <DropdownMenuItem onSelect={() => actions.editSet(set)}>
             <BookMarkedIcon />
-            <span className="truncate">编辑规则集合「{set.name}」</span>
+            <span className="truncate">在规则库编辑「{set.name}」</span>
           </DropdownMenuItem>
         )}
         <DropdownMenuItem onSelect={() => actions.toggle(id)}>
@@ -553,7 +555,7 @@ export function HeaderLine({
         </div>
       )}
       {!editing && (
-        <div className="flex shrink-0 items-center opacity-0 group-hover:opacity-100">
+        <div className="flex shrink-0 items-center opacity-0 max-md:opacity-100 pointer-coarse:opacity-100 group-hover:opacity-100">
           <IconButton label="重命名" onClick={() => onStartEdit(id)}>
             <PencilIcon className="size-3.5" />
           </IconButton>

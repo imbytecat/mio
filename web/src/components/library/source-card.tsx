@@ -1,40 +1,11 @@
-import { GlobeIcon, ListIcon, MoreHorizontalIcon, RefreshCwIcon } from 'lucide-react'
-import type { ReactNode } from 'react'
-import { parseDocument } from 'yaml'
-
 import { usageView } from '@/components/proxies/helpers'
-import { Problems } from '@/components/proxies/section'
-import { Button } from '@/components/ui/button'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuTrigger,
-  Tooltip,
-} from '@/components/ui/menu'
-import { Card, Meter, Mono, Spinner } from '@/components/ui/misc'
-import type { Diagnostic, Source, SourceKind, SourceState } from '@/lib/types'
-import { cn, formatBytes, formatDate, maskURL, timeAgo } from '@/lib/utils'
-import { str } from '@/lib/yaml'
+import { Meter } from '@/components/ui/misc'
+import type { SourceState } from '@/lib/types'
+import { cn, formatBytes, formatDate, timeAgo } from '@/lib/utils'
 
 import { downloadHint } from './model'
 
-function StatusDot({ state }: { state: SourceState | undefined }) {
-  if (!state || state.status === 'pending' || state.refreshing)
-    return <Spinner className="size-3.5" />
-  // Nodes written by hand have nothing to download.
-  if (state.status === 'local') return null
-  const tone =
-    state.status === 'ok'
-      ? 'tone-green'
-      : state.status === 'stale'
-        ? 'tone-amber'
-        : state.status === 'error'
-          ? 'tone-red'
-          : 'tone-gray'
-  return <span className={cn('tone-dot size-1.5 shrink-0 rounded-full', tone)} />
-}
-
-function StatusText({
+export function StatusText({
   state,
   proxy,
 }: {
@@ -70,7 +41,7 @@ function StatusText({
   )
 }
 
-function UsageBlock({ state }: { state: SourceState | undefined }) {
+export function UsageBlock({ state }: { state: SourceState | undefined }) {
   const u = usageView(state?.usage)
   if (!u) return null
   const days = u.daysLeft
@@ -96,157 +67,5 @@ function UsageBlock({ state }: { state: SourceState | undefined }) {
         )}
       </div>
     </div>
-  )
-}
-
-/** The names of a set's nodes, for a card's second line. */
-export function nodeNames(nodes: string | undefined): string {
-  if (!nodes) return ''
-  const doc = parseDocument(nodes)
-  const list: unknown = doc.toJSON()
-  if (!Array.isArray(list)) return ''
-  return list
-    .map((n: unknown) =>
-      n && typeof n === 'object' ? str((n as Record<string, unknown>)['name']) : '',
-    )
-    .filter(Boolean)
-    .join('、')
-}
-
-/** Where a source's nodes come from, in a line. */
-export function SourceOrigin({
-  kind,
-  source,
-  slot = false,
-}: {
-  kind: SourceKind
-  source: Source | undefined
-  /** A shared profile left the provider for a source of this library. */
-  slot?: boolean
-}) {
-  if (slot)
-    return (
-      <span className="truncate text-xs text-muted-foreground">
-        分享来的配置，还没有选节点库里的订阅或节点
-      </span>
-    )
-  if (!source) return <span className="truncate text-xs text-muted-foreground">节点库里没有它</span>
-  if (kind === 'subscription') {
-    return (
-      <Mono className="truncate text-xs text-muted-foreground">
-        {maskURL(source.url ?? '') || '未填写地址'}
-      </Mono>
-    )
-  }
-  const names = nodeNames(source.nodes)
-  return (
-    <span className="truncate text-xs text-muted-foreground" title={names}>
-      {names || '还没有节点'}
-    </span>
-  )
-}
-
-/**
- * A subscription or a set of nodes: where its nodes come from, how many
- * there are and the traffic left.
- */
-export function SourceCard({
-  id,
-  title,
-  kind,
-  origin,
-  badge,
-  state,
-  refreshing,
-  onRefresh,
-  onOpen,
-  menu,
-  toggle,
-  inactive = false,
-  action,
-  footer,
-  problems = [],
-  proxy,
-}: {
-  /** For revealing the card. */
-  id: string
-  title: string
-  kind: SourceKind
-  origin: ReactNode
-  badge?: ReactNode
-  state: SourceState | undefined
-  refreshing: boolean
-  onRefresh?: (() => void) | undefined
-  onOpen: () => void
-  menu: ReactNode
-  /** A switch at the end of the title row. */
-  toggle?: ReactNode
-  /** Not in use where it is shown: the card says less. */
-  inactive?: boolean
-  /** What the card needs done, in place of its status and status dot. */
-  action?: ReactNode
-  footer?: ReactNode
-  problems?: Diagnostic[]
-  /** Whether a source of the library downloads through a proxy; undefined for others. */
-  proxy?: boolean | undefined
-}) {
-  return (
-    <Card
-      data-provider={id}
-      className={cn(
-        'grid content-start gap-3 p-4',
-        inactive && 'border border-dashed bg-transparent shadow-none',
-      )}
-    >
-      <div className="flex items-start gap-2.5">
-        <div className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground [&_svg]:size-3.5">
-          {kind === 'subscription' ? <GlobeIcon /> : <ListIcon />}
-        </div>
-        <button type="button" onClick={onOpen} className="grid min-w-0 flex-1 gap-0.5 text-left">
-          <span className="flex min-w-0 items-center gap-2">
-            <span className="truncate font-medium">{title}</span>
-            {!action && <StatusDot state={refreshing ? { status: 'pending', count: 0 } : state} />}
-            {badge}
-          </span>
-          {origin}
-        </button>
-        <div className="flex shrink-0 items-center">
-          {onRefresh && (
-            <Tooltip content="立即更新">
-              <Button
-                variant="ghost"
-                size="icon-xs"
-                onClick={onRefresh}
-                disabled={refreshing}
-                aria-label="立即更新"
-              >
-                <RefreshCwIcon className={cn(refreshing && 'animate-spin')} />
-              </Button>
-            </Tooltip>
-          )}
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="icon-xs" aria-label="更多操作">
-                <MoreHorizontalIcon />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent>{menu}</DropdownMenuContent>
-          </DropdownMenu>
-          {toggle && <span className="ml-1.5 flex">{toggle}</span>}
-        </div>
-      </div>
-
-      {action ?? (
-        <div className="text-sm">
-          <StatusText state={state} proxy={proxy} />
-        </div>
-      )}
-      {!inactive && <UsageBlock state={state} />}
-
-      {footer && (
-        <div className="flex min-w-0 items-center gap-1.5 border-t pt-3 text-xs">{footer}</div>
-      )}
-      <Problems items={problems} />
-    </Card>
   )
 }

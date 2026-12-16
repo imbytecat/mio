@@ -10,6 +10,7 @@ import {
   QrCodeIcon,
   RotateCcwKeyIcon,
   SquareArrowOutUpRightIcon,
+  SmartphoneIcon,
   Trash2Icon,
   TriangleAlertIcon,
 } from 'lucide-react'
@@ -49,6 +50,10 @@ import { useEditor } from '@/store/editor'
 import { QRCode } from './qr-code'
 import { installURL, useTargets } from './targets'
 
+export function isLoopback() {
+  return ['localhost', '[::1]'].includes(location.hostname) || location.hostname.startsWith('127.')
+}
+
 function replaceLink(next: Link) {
   queryClient.setQueryData<Link[]>(['links', next.profile], (list) =>
     list?.map((l) => (l.id === next.id ? next : l)),
@@ -87,10 +92,12 @@ function Usage({ link, onHistory }: { link: Link; onHistory: () => void }) {
         </span>
       ) : link.uses > 0 ? (
         <span className="truncate">
-          {timeAgo(link.lastUsed)}有设备更新 · 共 {link.uses.toLocaleString('zh-CN')} 次
+          {timeAgo(link.lastUsed)}获取
+          {last?.kind === 'config' && last.version ? '第 ' + last.version + ' 版' : '配置'} · 共{' '}
+          {link.uses} 次
         </span>
       ) : (
-        <span className="truncate">还没有设备用过这个链接</span>
+        <span className="truncate">等待首次获取</span>
       )}
       {last && (
         <>
@@ -281,6 +288,9 @@ export function LinkCard({
   return (
     <Card className="p-4">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <span className="grid size-9 place-items-center rounded-xl bg-brand/10 text-brand">
+          <SmartphoneIcon className="size-4" />
+        </span>
         <div className="min-w-0 flex-1">
           {editing ? (
             <LabelEditor
@@ -334,7 +344,7 @@ export function LinkCard({
       </div>
 
       <div className="mt-3 flex flex-wrap items-center gap-2">
-        <div className="flex h-8 min-w-0 flex-1 items-center rounded-md border bg-muted/40">
+        <div className="flex h-8 min-w-0 basis-full items-center rounded-md border bg-muted/40 md:flex-1">
           {target && <FormatPicker targets={targets} value={target} onChange={setFormat} />}
           <button
             type="button"
@@ -360,7 +370,7 @@ export function LinkCard({
           <PopoverContent align="end" className="grid w-64 justify-items-center gap-2 p-4">
             <QRCode value={url} className="size-52 p-1" />
             <p className="text-center text-xs text-muted-foreground">
-              用手机上的{target ? ` ${target.name} ` : ''}客户端扫码，添加为远程配置
+              {isLoopback() ? '仅限本机，手机无法使用此地址' : '在设备的客户端扫码导入'}
             </p>
           </PopoverContent>
         </Popover>
@@ -424,7 +434,7 @@ function PreviewDialog({
             第 {number} 版 · {target.name}
             {compiled.data &&
               ` · ${formatBytes(compiled.data.bytes)}，传输时再压缩为 ${formatBytes(compiled.data.gzip)}`}
-            。设备拿到的文件压成了一行，没有注释和空白，这里排版后显示同样的内容。订阅和规则列表已经写进文件，策略组的成员也已算好；链接里的令牌显示为「&lt;令牌&gt;」。
+            · 已隐藏链接令牌
           </DialogDescription>
         </DialogHeader>
         <div className="min-h-0 flex-1">
@@ -543,10 +553,14 @@ export function CreateLinkDialog({
   first: boolean
 }) {
   const [label, setLabel] = useState('')
+  const [created, setCreated] = useState<Link | null>(null)
+  const published = useEditor((s) => s.publishedNumber !== null)
+  const profile = useEditor((s) => s.name)
   const targets = useTargets().data
 
   useEffect(() => {
     if (open) setLabel(first ? '我的设备' : '')
+    else setCreated(null)
   }, [open, first])
 
   const create = useMutation({
@@ -554,20 +568,54 @@ export function CreateLinkDialog({
     onSuccess: (link) => {
       queryClient.setQueryData<Link[]>(['links', profileId], (list) => [...(list ?? []), link])
       void queryClient.invalidateQueries({ queryKey: ['profiles'] })
-      onOpenChange(false)
-      toast.success('已创建链接', {
-        action: { label: '复制', onClick: () => void copyLink(linkURL(link.token), targets?.[0]) },
-      })
+      setCreated(link)
     },
     onError: (err) => toast.error(errorMessage(err)),
   })
 
+  if (created) {
+    const url = linkURL(created.token)
+    const target = targets?.[0]
+    const install = target && installURL(target, url, profile)
+    return (
+      <Dialog open={open} onOpenChange={onOpenChange}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle>导入到「{created.label}」</DialogTitle>
+            <DialogDescription>
+              {!published
+                ? '发布后链接可用。'
+                : isLoopback()
+                  ? '仅限本机。跨设备导入请用设备能访问的地址打开 Mio。'
+                  : '在客户端扫码或粘贴订阅链接。'}
+            </DialogDescription>
+          </DialogHeader>
+          {!isLoopback() && published && <QRCode value={url} className="mx-auto size-52" />}
+          <Button onClick={() => void copyLink(url, target)}>
+            <CopyIcon />
+            复制订阅链接
+          </Button>
+          {install && published && (
+            <Button asChild variant="outline">
+              <a href={install}>
+                <SquareArrowOutUpRightIcon />
+                在本机打开
+              </a>
+            </Button>
+          )}
+          <Button variant="ghost" onClick={() => onOpenChange(false)}>
+            完成
+          </Button>
+        </DialogContent>
+      </Dialog>
+    )
+  }
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>新建订阅链接</DialogTitle>
-          <DialogDescription>每台设备或每个人用一个链接，以后可以单独停用。</DialogDescription>
+          <DialogTitle>添加设备</DialogTitle>
+          <DialogDescription>生成专属订阅链接。</DialogDescription>
         </DialogHeader>
         <form
           className="grid gap-5"
@@ -576,7 +624,7 @@ export function CreateLinkDialog({
             if (label.trim()) create.mutate()
           }}
         >
-          <Field label="名称" htmlFor="link-label">
+          <Field label="设备名称" htmlFor="link-label">
             <Input
               id="link-label"
               autoFocus
@@ -592,7 +640,7 @@ export function CreateLinkDialog({
             </Button>
             <Button type="submit" disabled={!label.trim() || create.isPending}>
               {create.isPending && <Spinner className="text-primary-foreground" />}
-              创建
+              生成链接
             </Button>
           </DialogFooter>
         </form>

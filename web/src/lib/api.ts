@@ -94,6 +94,7 @@ export interface DraftSaved {
 }
 
 export interface CreateProfile {
+  sources?: string[]
   name: string
   template?: string
   yaml?: string
@@ -120,7 +121,8 @@ export const api = {
   targets: () => get<Target[]>('/api/targets'),
   profiles: () => get<ProfileInfo[]>('/api/profiles'),
   profile: (id: string) => get<Profile>(`/api/profiles/${enc(id)}`),
-  createProfile: (body: CreateProfile) => post<Profile>('/api/profiles', body),
+  createProfile: (body: CreateProfile) =>
+    post<Profile>('/api/profiles', { ...body, localRules: true }),
   renameProfile: (id: string, name: string) =>
     patch<{ ok: true }>(`/api/profiles/${enc(id)}`, { name }),
   deleteProfile: (id: string) => del<{ ok: true }>(`/api/profiles/${enc(id)}`),
@@ -178,7 +180,8 @@ export const api = {
     post<RuleSetView>('/api/preview/ruleset', { spec, query }),
   /** Moves what a config writes itself into the rule library; returns the config using it. */
   /** Moves what a config writes itself into the libraries; its nodes go into a set named `name`. */
-  adopt: (text: string, name: string) => post<Adoption>('/api/adopt', { text, name }),
+  adopt: (text: string, name: string) =>
+    post<Adoption>('/api/adopt', { text, name, localRules: true }),
 }
 
 export function errorMessage(err: unknown): string {

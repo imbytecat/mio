@@ -23,11 +23,11 @@ const TITLES: Record<string, string> = {
   '': '概览',
   proxies: '节点',
   groups: '策略组',
-  rules: '规则',
+  rules: '分流规则',
   dns: 'DNS',
-  general: '通用',
-  yaml: 'YAML',
-  links: '订阅链接',
+  general: '通用设置',
+  yaml: 'YAML 编辑器',
+  links: '设备与订阅',
   history: '历史版本',
 }
 
@@ -86,7 +86,7 @@ export function ProfileRoutes({ id }: { id: string }) {
   }
 
   return (
-    <Shell title={title}>
+    <Shell title={title} editing={loaded}>
       {!loaded ? (
         <Loading />
       ) : (

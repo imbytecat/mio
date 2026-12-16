@@ -159,7 +159,7 @@ export function NodesPreview({
     <div className="flex h-96 min-h-0 flex-col overflow-hidden rounded-lg border lg:h-full">
       <div className="grid gap-2 border-b px-3 py-2.5">
         <div className="flex items-center justify-between gap-2">
-          <span className="text-sm font-medium">设备上的节点</span>
+          <span className="text-sm font-medium">节点预览</span>
           {updating && <Spinner className="size-3.5 text-muted-foreground" />}
         </div>
         {state && state.status !== 'pending' && state.status !== 'error' && (

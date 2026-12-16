@@ -83,12 +83,28 @@ func sourceNodes(p ProxyProvider, src Sources) ([]node.Node, error) {
 	if len(nodes) == 0 {
 		return nil, fmt.Errorf("「%s」里没有节点", p.Name)
 	}
-	if p.DialerProxy == "" {
-		return nodes, nil
-	}
-	outcomes, err := node.Process(nodes, node.Rules{DialerProxy: p.DialerProxy})
+	out, err := p.Refine(nodes)
 	if err != nil {
 		return nil, fmt.Errorf("「%s」：%v", p.Name, err)
+	}
+	if len(out) == 0 {
+		return nil, fmt.Errorf("「%s」在这份配置里没有匹配的节点，请调整筛选条件", p.Name)
+	}
+	return out, nil
+}
+
+// Refine applies only this profile's changes to already processed library
+// nodes. Both inspection and compilation must see exactly the same names.
+func (p ProxyProvider) Refine(nodes []node.Node) ([]node.Node, error) {
+	if p.DialerProxy == "" && p.Filter == "" && p.ExcludeFilter == "" && p.ExcludeType == "" && len(p.Override) == 0 {
+		return nodes, nil
+	}
+	outcomes, err := node.Process(nodes, node.Rules{
+		KeepDuplicates: true, Filter: p.Filter, ExcludeFilter: p.ExcludeFilter, ExcludeType: p.ExcludeType,
+		DialerProxy: p.DialerProxy, Override: p.Override,
+	})
+	if err != nil {
+		return nil, err
 	}
 	out := make([]node.Node, 0, len(outcomes))
 	for _, o := range outcomes {

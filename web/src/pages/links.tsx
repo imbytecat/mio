@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { LinkIcon, PlusIcon, RocketIcon, TriangleAlertIcon } from 'lucide-react'
 import { useState } from 'react'
 
-import { CreateLinkDialog, LinkCard } from '@/components/distribution/link-card'
+import { CreateLinkDialog, LinkCard, isLoopback } from '@/components/distribution/link-card'
 import { UsageChoice } from '@/components/distribution/usage-choice'
 import { usePublish } from '@/components/publish-dialog'
 import { Button } from '@/components/ui/button'
@@ -31,7 +31,7 @@ function PublishNotice() {
         {unpublished ? (
           <>
             <span className="font-medium text-foreground">还没有发布。</span>
-            设备现在导入链接只会收到「这份配置还没有发布」，发布第一版后就能用了。
+            发布后链接可用。
           </>
         ) : (
           <>
@@ -59,16 +59,15 @@ export function LinksPage() {
 
   return (
     <div className="mx-auto grid max-w-4xl gap-5 px-4 py-6 md:px-6">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <p className="max-w-xl text-sm leading-relaxed text-muted-foreground">
-          把链接导入客户端就能使用。设备拿到的是最新<span className="text-foreground">发布</span>
-          版本编译好的配置：订阅里的节点和规则列表都已写进文件，策略组的成员也已算好，Geo 数据库也从
-          Mio 下载，设备不用再访问各个上游。草稿里的修改不会影响设备。
-        </p>
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="text-base font-semibold">
+          设备订阅{' '}
+          <span className="ml-1 text-sm font-normal text-muted-foreground">{list.length}</span>
+        </h2>
         {list.length > 0 && (
-          <Button onClick={() => setCreating(true)}>
+          <Button size="sm" onClick={() => setCreating(true)}>
             <PlusIcon />
-            新建链接
+            添加设备
           </Button>
         )}
       </div>
@@ -87,15 +86,15 @@ export function LinksPage() {
         <Card>
           <Empty
             icon={<LinkIcon />}
-            title="还没有订阅链接"
+            title="还没有添加设备"
             action={
               <Button onClick={() => setCreating(true)}>
                 <PlusIcon />
-                新建链接
+                添加设备
               </Button>
             }
           >
-            每台设备或每个人建一个链接，以后可以单独停用，也能看到它最近一次更新的时间。
+            为每台设备生成独立的订阅链接。
           </Empty>
         </Card>
       ) : (
@@ -108,13 +107,12 @@ export function LinksPage() {
 
       {list.length > 0 && <UsageChoice />}
 
-      {list.length > 0 && (
-        <p className="text-xs leading-relaxed text-muted-foreground">
-          点链接左边的格式可以看到哪些客户端能用。「一键导入」会在本机已安装的客户端里打开；也可以复制链接，在客户端里添加为远程配置（订阅）。Mio
-          在后台按各自的更新间隔刷新订阅和规则列表，并建议客户端每 12 小时更新一次配置。
+      {list.length > 0 && isLoopback() && (
+        <p className="flex items-center gap-2 rounded-lg bg-warning/10 px-3 py-2 text-sm">
+          <TriangleAlertIcon className="size-4 shrink-0 text-warning" />
+          当前链接仅限本机。请用其他设备能访问的地址打开 Mio 再复制链接。
         </p>
       )}
-
       <CreateLinkDialog
         open={creating}
         onOpenChange={setCreating}

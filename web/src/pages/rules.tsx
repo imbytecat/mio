@@ -80,7 +80,7 @@ export function RulesPage() {
         {!syntax && <AdoptBanner scope="rules" />}
         {!syntax && <AddRule openNonce={addNonce} />}
         <div className="flex flex-wrap items-center gap-2">
-          <div className="relative min-w-0 flex-1 sm:max-w-xs">
+          <div className="relative min-w-36 flex-1 sm:max-w-xs">
             <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
             <input
               ref={filterRef}
@@ -92,7 +92,7 @@ export function RulesPage() {
                   e.currentTarget.blur()
                 }
               }}
-              placeholder="筛选规则：集合、分类或出口"
+              placeholder="搜索分流规则"
               spellCheck={false}
               className="h-8 w-full rounded-md border border-input bg-card pr-8 pl-8 text-sm shadow-xs outline-none placeholder:text-muted-foreground/70 focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/25"
             />
@@ -106,10 +106,10 @@ export function RulesPage() {
                 <XIcon className="size-3.5" />
               </button>
             ) : (
-              <Kbd className="absolute top-1/2 right-2 -translate-y-1/2">/</Kbd>
+              <Kbd className="absolute top-1/2 right-2 -translate-y-1/2 max-sm:hidden">/</Kbd>
             )}
           </div>
-          <span className="text-xs text-muted-foreground max-sm:order-last max-sm:w-full">
+          <span className="text-xs text-muted-foreground max-sm:hidden">
             {enabled} 条规则{disabled > 0 ? `，${disabled} 条已停用` : ''}
             {secs.length > 0 ? `，${secs.length} 个分组` : ''}
           </span>
@@ -118,11 +118,12 @@ export function RulesPage() {
               <Button
                 variant="ghost"
                 size="sm"
-                className="text-muted-foreground"
+                className="text-muted-foreground max-sm:px-1"
+                aria-label="新建分组"
                 onClick={() => request({ kind: 'new-section' })}
               >
                 <FolderPlusIcon />
-                新建分组
+                <span className="max-sm:hidden">新建分组</span>
               </Button>
             )}
             {!filter && secs.length > 0 && (
@@ -152,7 +153,7 @@ export function RulesPage() {
             <Button
               variant="ghost"
               size="sm"
-              className="text-muted-foreground"
+              className="text-muted-foreground max-sm:hidden"
               onClick={() => useTester.getState().show()}
             >
               <ScanSearchIcon />
@@ -172,15 +173,7 @@ export function RulesPage() {
           />
         </div>
         <p className="mt-2 hidden text-xs text-muted-foreground md:block">
-          从上到下匹配，命中第一条即停止。规则集合在
-          <Link
-            href="~/rulesets"
-            className="mx-0.5 underline underline-offset-2 hover:text-foreground"
-          >
-            规则库
-          </Link>
-          里编辑，所有配置共用。双击编辑，拖动或 Alt + ↑↓ 调整顺序，Delete 删除，{'⌘/Ctrl'} + /
-          停用。
+          从上到下匹配 · 双击编辑 · 拖动排序
         </p>
       </div>
     </div>

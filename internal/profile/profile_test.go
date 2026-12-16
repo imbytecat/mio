@@ -145,7 +145,7 @@ rules:
 		"error: 代理集合 raw 写在配置里，移入节点库后才能使用",
 		"error: 代理集合 home 里有多个节点叫 x，移不进节点库，请删除或改写",
 		"error: 代理集合 dev 是设备上的文件，Mio 读不到，移不进节点库，请删除或改写",
-		"error: 机场 的 health-check 在节点库里设置，配置里只能给它选前置代理（dialer-proxy）",
+		"error: 机场 引用节点库时不支持 health-check，请在节点库管理来源",
 		"error: 前置代理循环：机场 → 落地 → 机场",
 		"warning: idle 的节点没有用在任何策略组里",
 		"error: 策略组循环引用：G1 → G2 → G1",
@@ -159,12 +159,11 @@ rules:
 		"error: 规则集合 bad 是设备上的文件，Mio 读不到，移不进规则库，请删除或改写",
 		"error: 规则集合 broken 的地址不是规则库里的集合，移不进规则库，请删除或改写",
 		"error: Mio 不支持子规则（sub-rules），请删除",
-		"error: DOMAIN-SUFFIX 规则要放进规则集合才能使用",
 		"error: 规则集合 nope 不存在",
 		"error: 出口 nowhere 不存在",
 		"error: 不认识的规则类型 FOO",
 		"error: Mio 不支持子规则（SUB-RULE）",
-		"error: 规则只能用规则集合、GEOSITE、GEOIP 或 MATCH，这条也放不进规则集合，请改写或删除",
+		"error: 不支持这条复杂规则，请改写为单条条件或使用规则集合",
 		"warning: MATCH 之后的规则不会生效",
 	}
 	for _, w := range want {
@@ -191,7 +190,7 @@ rules:
 			fixable = append(fixable, fmt.Sprintf("%v", d.Path))
 		}
 	}
-	if !slices.Equal(fixable, []string{"[rules 0]", "[rules 6]", "[rules 11]", "[proxy-providers raw]", "[rule-providers ads]"}) {
+	if !slices.Equal(fixable, []string{"[proxy-providers raw]", "[rule-providers ads]"}) {
 		t.Errorf("fixable: %v", fixable)
 	}
 	// Settings that match on sets use them too.

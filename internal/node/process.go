@@ -46,6 +46,9 @@ func (p Patterns) MatchAny(s string) bool {
 // Rules is how a provider keeps and renames the nodes of its source, the
 // way Mihomo's proxy-provider does it.
 type Rules struct {
+	// KeepDuplicates preserves distinct library nodes renamed to the same
+	// name. The profile disambiguates their final names during placement.
+	KeepDuplicates bool
 	// Filter keeps nodes whose name matches, pattern by pattern in order.
 	Filter string
 	// ExcludeFilter drops nodes whose name matches.
@@ -120,7 +123,7 @@ func Process(nodes []Node, r Rules) ([]Outcome, error) {
 	for _, filter := range filters {
 		for i, n := range nodes {
 			name, ok := n["name"].(string)
-			if !ok || kept[i] || reasons[i] != "" || seen[name] || !Match(filter, name) {
+			if !ok || kept[i] || reasons[i] != "" || (!r.KeepDuplicates && seen[name]) || !Match(filter, name) {
 				continue
 			}
 			seen[name], kept[i] = true, true

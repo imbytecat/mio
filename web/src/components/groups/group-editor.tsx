@@ -40,7 +40,7 @@ import {
 
 import { CommitInput, Section } from './fields'
 import { typeLabel } from './group-list'
-import { memberCount, MembersSection, shownMembers, type FilterDrafts } from './group-members'
+import { MembersSection, shownMembers, type FilterDrafts } from './group-members'
 import { AdvancedSection, showsTestSettings, TestSection } from './group-settings'
 import { UsageSection } from './group-usage'
 import { members, poolOf } from './members'
@@ -228,12 +228,6 @@ export function GroupEditor({
         </div>
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
           <span>{typeLabel(group.type)}</span>
-          {list && (
-            <>
-              <span className="text-muted-foreground/50">·</span>
-              <span className="tabular">{memberCount(group, list.members)} 个成员</span>
-            </>
-          )}
           {group.hidden && (
             <Badge variant="outline">
               <EyeOffIcon />
@@ -249,7 +243,15 @@ export function GroupEditor({
             <Problems list={problems} name={group.name} />
           </div>
         )}
-        <Section title="类型" className="border-t-0 pt-0">
+        <MembersSection
+          group={group}
+          result={result}
+          server={server}
+          preferLocal={preferLocal}
+          typing={typing}
+          onDraft={(d) => setDrafts((prev) => ({ ...prev, ...d }))}
+        />
+        <Section title="策略类型">
           <div className="grid gap-2">
             <Segmented<GroupType>
               value={group.type as GroupType}
@@ -260,11 +262,7 @@ export function GroupEditor({
             <p className="text-[13px] leading-relaxed text-muted-foreground">{typeHint}</p>
           </div>
           {group.type === 'select' && (
-            <Field
-              label="默认选中"
-              htmlFor="group-default"
-              hint="Mihomo 第一次加载时选中的成员，之后会记住客户端里的选择。"
-            >
+            <Field label="默认选中" htmlFor="group-default">
               <Select
                 id="group-default"
                 value={group.defaultSelected || FIRST}
@@ -278,15 +276,12 @@ export function GroupEditor({
             </Field>
           )}
         </Section>
-        <MembersSection
-          group={group}
-          result={result}
-          server={server}
-          preferLocal={preferLocal}
-          typing={typing}
-          onDraft={(d) => setDrafts((prev) => ({ ...prev, ...d }))}
-        />
-        {showsTestSettings(group) && <TestSection group={group} />}
+        {showsTestSettings(group) && (
+          <details className="border-t py-4">
+            <summary className="cursor-pointer text-sm font-medium">测速设置</summary>
+            <TestSection group={group} />
+          </details>
+        )}
         <AdvancedSection group={group} onReveal={() => revealInYaml(group.node)} />
       </fieldset>
       {/* Outside the fieldset: following a reference works even when editing does not. */}

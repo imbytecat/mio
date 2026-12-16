@@ -1,4 +1,4 @@
-import { useMutation } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import {
   AlertCircleIcon,
   AlertTriangleIcon,
@@ -24,12 +24,11 @@ import { Input } from '@/components/ui/input'
 import { Spinner } from '@/components/ui/misc'
 import { api, ApiError, errorMessage } from '@/lib/api'
 import { request, type Intent } from '@/lib/intent'
-import { queryClient } from '@/lib/query'
-import type { Diagnostic, ProfileInfo } from '@/lib/types'
-import { cn } from '@/lib/utils'
+import type { Diagnostic } from '@/lib/types'
 import { seqOf, str } from '@/lib/yaml'
 import { docOf, flush, markPublished, useEditor } from '@/store/editor'
 
+import { Changes } from './changes'
 import { CodeEditor } from './code-editor'
 
 export const usePublish = create<{ open: boolean; setOpen: (open: boolean) => void }>((set) => ({
@@ -123,6 +122,11 @@ export function PublishDialog() {
   const published = useEditor((s) => s.published)
   const publishedNumber = useEditor((s) => s.publishedNumber)
   const inspection = useEditor((s) => s.inspection)
+  const links = useQuery({
+    queryKey: ['links', profileId],
+    queryFn: () => api.links(profileId!),
+    enabled: open && !!profileId,
+  })
   const [ready, setReady] = useState(false)
   const [note, setNote] = useState('')
 
@@ -142,22 +146,18 @@ export function PublishDialog() {
     mutationFn: async () => {
       if (!(await flush())) throw new Error('草稿还没有保存，请稍后再试')
       const { profileId: id, rev, text: body } = useEditor.getState()
-      return { version: await api.publish(id!, rev, note), body }
+      return { version: await api.publish(id!, rev, note), body, id }
     },
-    onSuccess: ({ version, body }) => {
+    onSuccess: ({ version, body, id }) => {
+      if (id !== useEditor.getState().profileId) return
       markPublished(body, version.number, version.created)
       setOpen(false)
-      const profiles = queryClient.getQueryData<ProfileInfo[]>(['profiles'])
-      const links = profiles?.find((p) => p.id === profileId)?.links ?? 0
-      toast.success(`已发布第 ${version.number} 版`, {
-        description:
-          links > 0
-            ? '设备下次更新订阅时会拿到新配置。'
-            : '还没有订阅链接，创建一个即可导入到客户端。',
-        ...(links === 0
-          ? { action: { label: '创建链接', onClick: () => navigate(`/p/${profileId}/links`) } }
-          : {}),
-      })
+      const count = links.data?.length
+      toast.success('已发布第 ' + version.number + ' 版')
+      if (count === 0) {
+        navigate('/p/' + profileId + '/links')
+        request({ kind: 'add-link' })
+      }
     },
     onError: (err) => {
       if (err instanceof ApiError && err.status === 422) {
@@ -182,7 +182,10 @@ export function PublishDialog() {
             {publishedNumber === null ? '首次发布' : `发布第 ${publishedNumber + 1} 版`}
           </DialogTitle>
           <DialogDescription>
-            发布后，使用订阅链接的设备会在下次更新时拿到这份配置。草稿可以随时继续修改，不影响已发布的版本。
+            {links.data?.length === 0
+              ? '发布后即可添加设备。'
+              : (links.data ? links.data.length + ' 个设备链接' : '设备') +
+                '将在下次更新时获取新版本。'}
           </DialogDescription>
         </DialogHeader>
         {!ready ? (
@@ -215,24 +218,42 @@ export function PublishDialog() {
                   </div>
                 </details>
               )}
-              <div className="px-5 pt-3 pb-1 text-xs font-medium text-muted-foreground">
-                {publishedNumber === null
-                  ? '完整配置'
-                  : unchanged
-                    ? '与已发布的版本相同'
-                    : `相对第 ${publishedNumber} 版的改动`}
-              </div>
-              <div
-                className={cn(
-                  'mx-5 mb-4 overflow-hidden rounded-lg border',
-                  unchanged ? 'h-24' : 'h-[46dvh]',
+              <div className="grid gap-3 px-5 py-4">
+                <p className="text-sm font-medium">
+                  {publishedNumber === null
+                    ? '配置内容'
+                    : unchanged
+                      ? '没有待发布的更改'
+                      : '相对第 ' + publishedNumber + ' 版'}
+                </p>
+                {publishedNumber === null && inspection ? (
+                  <div className="flex flex-wrap gap-2 text-sm">
+                    {[
+                      inspection.nodes.length + ' 个节点',
+                      Object.keys(inspection.groups).length + ' 个策略组',
+                      (seqOf(docOf(text), 'rules')?.items.length ?? 0) + ' 条规则',
+                    ].map((value) => (
+                      <span className="rounded-lg bg-muted px-3 py-2" key={value}>
+                        {value}
+                      </span>
+                    ))}
+                  </div>
+                ) : (
+                  <Changes before={published} after={text} />
                 )}
-              >
-                <CodeEditor
-                  value={text}
-                  original={publishedNumber === null ? undefined : published}
-                  readOnly
-                />
+                <details className="group">
+                  <summary className="flex cursor-pointer list-none items-center gap-1 text-xs text-muted-foreground hover:text-foreground">
+                    <ChevronRightIcon className="size-3.5 group-open:rotate-90" />
+                    {publishedNumber === null ? '查看完整 YAML' : '查看 YAML 差异'}
+                  </summary>
+                  <div className="mt-3 h-[40dvh] overflow-hidden rounded-lg border">
+                    <CodeEditor
+                      value={text}
+                      original={publishedNumber === null ? undefined : published}
+                      readOnly
+                    />
+                  </div>
+                </details>
               </div>
             </div>
             <form
@@ -245,7 +266,7 @@ export function PublishDialog() {
               <Input
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
-                placeholder="版本说明（可选），例如：新增 Netflix 分流"
+                placeholder="版本说明（可选）"
                 maxLength={200}
                 className="flex-1"
                 autoFocus
@@ -256,7 +277,7 @@ export function PublishDialog() {
                 ) : (
                   <RocketIcon />
                 )}
-                发布
+                {links.data?.length === 0 ? '发布并添加设备' : '发布'}
               </Button>
             </form>
           </>

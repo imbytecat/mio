@@ -74,7 +74,7 @@ export function GeoSection() {
       <SectionHeader
         title="Geo 数据库"
         count={geo.data ? list.length : undefined}
-        description="GEOSITE、GEOIP 这类规则查的数据库，不用建集合。设备从订阅链接经 Mio 下载：第一次有设备要的时候 Mio 去下载，之后每天更新。地址在每份配置的「通用 → GEO 数据」里改。"
+        description="按需下载，每天自动更新。"
       />
       {geo.isPending ? (
         <div className="flex justify-center py-8">

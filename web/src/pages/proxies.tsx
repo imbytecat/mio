@@ -30,6 +30,7 @@ export function ProxiesPage() {
   const doc = useDoc()
   const syntax = useSyntaxError()
   const library = useQuery({ queryKey: ['sources'], queryFn: api.sources })
+  const [picking, setPicking] = useState(false)
   const [sheet, setSheet] = useState<SheetState | null>(null)
   const [source, setSource] = useState<SourceFilter>(ALL)
   const [query, setQuery] = useState('')
@@ -56,13 +57,7 @@ export function ProxiesPage() {
       allRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }),
     )
   }
-  const editSet = (name: string) => {
-    const p = providers.find((x) => x.name === name)
-    const src = library.data?.find((s) => s.id === p?.id)
-    if (src) setSheet({ source: src })
-  }
-
-  useIntentOf('add-nodes', () => add())
+  useIntentOf('add-nodes', () => (library.data?.length === 0 ? add() : setPicking(true)))
   useIntentOf('proxy-provider', (i) => reveal(selector('data-provider', i.name)))
   useIntentOf('proxy', (i) => {
     setSource(ALL)
@@ -75,7 +70,7 @@ export function ProxiesPage() {
   const close = () => setSheet(null)
 
   return (
-    <div className="mx-auto grid max-w-5xl gap-10 px-4 py-4 md:px-6">
+    <div className="mx-auto grid max-w-4xl grid-cols-1 gap-7 px-4 py-6 md:px-6">
       {syntax && (
         <div className="flex items-center gap-2 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm">
           <AlertCircleIcon className="size-4 shrink-0 text-destructive" />
@@ -89,7 +84,7 @@ export function ProxiesPage() {
       )}
       {!syntax && <AdoptBanner scope="nodes" />}
 
-      {empty ? (
+      {empty && !picking ? (
         <Card className="shadow-none">
           <Empty
             icon={<ServerIcon />}
@@ -101,32 +96,40 @@ export function ProxiesPage() {
               </Button>
             }
           >
-            粘贴机场给的订阅链接，节点会跟着机场自动更新；自建的服务器或单独买的线路，粘贴
-            vmess://、ss:// 之类的分享链接，或者手动填写。它们存进节点库，其他配置也能直接选用。
+            订阅、分享链接或手动添加
           </Empty>
         </Card>
       ) : (
         <>
           <ProfileSources
             onAdd={add}
-            onEdit={(src) => setSheet({ source: src })}
+            picking={picking}
+            onPicking={setPicking}
             onShowNodes={showNodes}
           />
-          <div ref={allRef} className="scroll-mt-4">
-            <AllNodes
-              source={source}
-              onSource={setSource}
-              query={query}
-              onQuery={setQuery}
-              onEditSet={editSet}
-            />
-          </div>
+          {(providers.length > 0 || namedItems(doc, 'proxies').length > 0) && (
+            <div ref={allRef} className="scroll-mt-4">
+              <AllNodes
+                source={
+                  source !== ALL &&
+                  !providers.some((p) => providerSource(p.name) === source) &&
+                  source !== 'loose'
+                    ? ALL
+                    : source
+                }
+                onSource={setSource}
+                query={query}
+                onQuery={setQuery}
+              />
+            </div>
+          )}
         </>
       )}
 
       <Dialog open={sheet !== null} onOpenChange={(open) => !open && close()}>
         {sheet && (
           <SourceSheet
+            useAfter
             key={sheet.source?.id ?? '+'}
             source={sheet.source}
             onDone={close}

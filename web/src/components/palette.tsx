@@ -62,7 +62,7 @@ interface Action {
   run: () => void
 }
 
-export function Palette() {
+export function Palette({ editing }: { editing: boolean }) {
   const { open, setOpen } = usePalette()
   const profileId = useEditor((s) => s.profileId)
   const doc = useDoc()
@@ -97,7 +97,7 @@ export function Palette() {
         },
         {
           id: 'rules',
-          label: '规则',
+          label: '分流规则',
           icon: <ListTreeIcon />,
           keywords: ['rule'],
           run: () => go(`${base}/rules`),
@@ -119,7 +119,7 @@ export function Palette() {
         },
         {
           id: 'links',
-          label: '订阅链接',
+          label: '设备与订阅',
           icon: <LinkIcon />,
           keywords: ['link', 'qr'],
           run: () => go(`${base}/links`),
@@ -134,7 +134,7 @@ export function Palette() {
       ]
     : []
   const actions: Action[] = [
-    ...(profileId
+    ...(editing && profileId
       ? [
           {
             id: 'publish',
@@ -179,6 +179,7 @@ export function Palette() {
           },
         ]
       : []),
+    { id: 'manage', label: '管理配置', icon: <FileTextIcon />, run: () => go('/profiles') },
     { id: 'new', label: '新建配置', icon: <PlusIcon />, run: () => go('/new') },
     {
       id: 'theme',

@@ -17,7 +17,7 @@ import { Field, Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/menu'
 import { referencesTo } from '@/lib/refs'
 import { ensureSeq, newItem } from '@/lib/yaml'
-import { apply, undo, useDoc, useOutboundNames } from '@/store/editor'
+import { apply, undoAction, useDoc, useOutboundNames } from '@/store/editor'
 
 import { SwitchRow } from './fields'
 import { TypeIcon } from './group-list'
@@ -204,7 +204,7 @@ function DeleteForm({
     }
     onDone()
     toast.success(`已删除策略组「${group.name}」`, {
-      action: { label: '撤销', onClick: () => undo() },
+      action: undoAction(),
     })
   }
 

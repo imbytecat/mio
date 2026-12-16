@@ -106,7 +106,7 @@ export function RuleDialog({
         <DialogDescription>
           {match
             ? '没有命中任何规则的连接走这里。它总在最后。'
-            : '规则集合的内容在规则库里改，这里选用哪一个。'}
+            : '修改保存在本配置草稿，发布后设备才能获取。'}
         </DialogDescription>
       </DialogHeader>
 

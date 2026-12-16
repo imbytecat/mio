@@ -88,6 +88,8 @@ export function useHotkeys(keys: Hotkey[]) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.isComposing || e.defaultPrevented) return
+      if (e.target instanceof Element && e.target.closest('[role="dialog"],[role="alertdialog"]'))
+        return
       for (const k of ref.current) {
         if (!matches(e, k.combo)) continue
         if (!k.inInputs && isTyping(e.target)) continue

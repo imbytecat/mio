@@ -23,12 +23,20 @@ import { Dialog } from '@/components/ui/dialog'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/menu'
 import { Spinner } from '@/components/ui/misc'
 import { api } from '@/lib/api'
+import { ruleType } from '@/lib/rules'
 import type { RuleSet } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import { mapOf, str } from '@/lib/yaml'
 import { useDoc } from '@/store/editor'
 
-import { conditionKey, GEOIP_HINTS, GEOSITE_HINTS, geoHint, type Condition } from './condition'
+import {
+  localConditions,
+  conditionKey,
+  GEOIP_HINTS,
+  GEOSITE_HINTS,
+  geoHint,
+  type Condition,
+} from './condition'
 
 const GEOSITE_SHOWN = 50
 
@@ -78,6 +86,15 @@ export function ConditionLabel({ value }: { value: Condition }) {
       </span>
     )
   }
+  if (value.type !== 'GEOIP' && value.type !== 'GEOSITE')
+    return (
+      <span className="flex min-w-0 items-center gap-2">
+        <span className="shrink-0 text-xs text-muted-foreground">
+          {ruleType(value.type)?.label}
+        </span>
+        <span className="truncate">{value.code}</span>
+      </span>
+    )
   const hint = geoHint(value.type, value.code)
   return (
     <span className="flex min-w-0 items-center gap-2">
@@ -99,7 +116,7 @@ export function ConditionPicker({
   onChange,
   open: openProp,
   onOpenChange,
-  placeholder = '选择规则集合或分类',
+  placeholder = '输入域名、IP 或选择规则集',
   className,
   align = 'start',
   trigger,
@@ -116,6 +133,7 @@ export function ConditionPicker({
   const [openState, setOpenState] = useState(false)
   const open = openProp ?? openState
   const setOpen = (o: boolean) => {
+    if (o && value && value.type !== 'RULE-SET') setQuery(value.code)
     setOpenState(o)
     onOpenChange?.(o)
     if (!o) setQuery('')
@@ -126,6 +144,7 @@ export function ConditionPicker({
   const geosite = useGeosite(open)
   const q = query.trim()
 
+  const direct = localConditions(q)
   const sets = useMemo(() => (library.data ?? []).filter((s) => findsSet(s, q)), [library.data, q])
   const codes = geosite.data?.codes
   const sites = useMemo(() => {
@@ -182,10 +201,33 @@ export function ConditionPicker({
             <CommandInput
               value={query}
               onValueChange={setQuery}
-              placeholder="搜索规则集合、geosite 或 geoip 分类"
+              placeholder="域名、IP、应用、端口、规则集或 Geo 分类"
             />
             <CommandList>
-              <CommandGroup heading="规则库">
+              {direct.length > 0 && (
+                <CommandGroup heading="添加到当前配置">
+                  {direct.map((c) => (
+                    <CommandItem key={c.type} value={conditionKey(c)} onSelect={() => pick(c)}>
+                      <TagIcon />
+                      <span className="min-w-0 flex-1 truncate">{c.code}</span>
+                      <span className="shrink-0 text-xs text-muted-foreground">
+                        {c.type === 'DOMAIN-SUFFIX'
+                          ? '含子域名'
+                          : c.type === 'DOMAIN'
+                            ? '仅此域名'
+                            : ruleType(c.type)?.label}
+                      </span>
+                      {check(c)}
+                    </CommandItem>
+                  ))}
+                </CommandGroup>
+              )}
+              {!q && (
+                <p className="border-b px-3 py-2 text-xs text-muted-foreground">
+                  输入 example.com、IP 段或应用名，直接添加到本配置。
+                </p>
+              )}
+              <CommandGroup heading="共享规则库">
                 {library.isPending && (
                   <p className="flex items-center gap-2 px-2 py-1.5 text-sm text-muted-foreground">
                     <Spinner className="size-3.5" />
@@ -225,7 +267,7 @@ export function ConditionPicker({
                 >
                   <PlusIcon />
                   <span className="truncate">
-                    {q ? `新建规则集合，从「${q}」开始` : '新建规则集合…'}
+                    {q ? `新建共享规则集，从「${q}」开始` : '新建共享规则集…'}
                   </span>
                 </CommandItem>
               </CommandGroup>

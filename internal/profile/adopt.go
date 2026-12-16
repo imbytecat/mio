@@ -22,6 +22,8 @@ import (
 
 // Library is where Adopt moves what a config writes itself.
 type Library struct {
+	// LocalRules leaves editable single conditions in the draft.
+	LocalRules bool
 	// AddSet returns the ID and name of a set of the rule library with the
 	// rules of spec, adding one when the library has none.
 	AddSet func(spec ruleset.Spec) (id, name string, err error)
@@ -356,7 +358,7 @@ func (a *adopter) moveRules() error {
 		return err
 	}
 	for i, r := range a.c.Rules {
-		if setLine(r) == "" {
+		if a.lib.LocalRules && localRules[r.Type] || setLine(r) == "" {
 			if err := flush(); err != nil {
 				return err
 			}

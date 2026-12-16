@@ -152,7 +152,7 @@ func renamedWarning(p profile.ProxyProvider, renamed []string) profile.Diagnosti
 		more = " 等"
 	}
 	return profile.Diagnostic{Level: "warning", Line: p.Line, Path: []any{"proxy-providers", p.Name},
-		Message: fmt.Sprintf("%s 有 %d 个节点和前面的节点或策略组重名，设备上会叫「%s」%s；想分清的话，在节点库里给它加个名称前缀",
+		Message: fmt.Sprintf("%s 有 %d 个节点和前面的节点或策略组重名，设备上会叫「%s」%s；想分清的话，在这份配置里给它加个名称前缀",
 			p.Name, len(renamed), strings.Join(examples, "」「"), more)}
 }
 
@@ -195,11 +195,15 @@ func (s *Server) proxyState(p profile.ProxyProvider) (SourceState, []node.Summar
 	if outcomes == nil {
 		return st, nil
 	}
+	refined, err := p.Refine(kept(outcomes))
+	st.Total, st.Count = st.Count, len(refined)
+	if err != nil {
+		st.Status, st.Error = "error", err.Error()
+		return st, []node.Summary{}
+	}
 	nodes := make([]node.Summary, 0, st.Count)
-	for _, o := range outcomes {
-		if o.Node != nil {
-			nodes = append(nodes, node.Describe(o.Node, p.Name))
-		}
+	for _, n := range refined {
+		nodes = append(nodes, node.Describe(n, p.Name))
 	}
 	return st, nodes
 }

@@ -34,7 +34,7 @@ type Proxy struct {
 }
 
 // ProxyProvider is a proxy-provider. Profiles only use sources of the node
-// library, with a dialer of their own at most; others are read to move them
+// library, with local refinements. Others are read to move them
 // there.
 type ProxyProvider struct {
 	Name          string
@@ -258,6 +258,15 @@ func (c *Config) readProxyProviders() {
 		}
 		p := providerFrom(name, spec)
 		p.Line = m.Content[i].Line
+		if _, ok := p.Library(); ok {
+			for _, k := range []string{"filter", "exclude-filter", "exclude-type", "dialer-proxy"} {
+				if v, has := spec[k]; has {
+					if _, valid := v.(string); !valid {
+						c.problem("error", p.Line, k+" 需要字符串", "proxy-providers", name)
+					}
+				}
+			}
+		}
 		c.ProxyProviders = append(c.ProxyProviders, p)
 	}
 }

@@ -1,8 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { ArrowRightIcon, ExternalLinkIcon } from 'lucide-react'
-import { useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react'
 
-import { CodeEditor } from '@/components/code-editor'
 import {
   address,
   looksLikeSubscription,
@@ -17,38 +16,13 @@ import type { Skipped } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
 import { nodesFromYAML, type Draft, type DraftCheck, type SetNode } from './model'
+import { NodeFields } from './node-fields'
+import { QuickImport } from './quick-import'
 
 const DOCS = 'https://wiki.metacubex.one/config/proxies/'
 
 /** Where Escape belongs to the node being edited, not the sheet. */
 export const NODE_EDITOR = '[data-node-editor]'
-
-/** Undo for a standalone editor: bursts of typing are one step. */
-function useHistory(value: string, onChange: (text: string) => void) {
-  const h = useRef({ stack: [value], index: 0, at: 0 })
-  const go = (index: number) => {
-    const s = h.current
-    s.index = index
-    s.at = 0
-    onChange(s.stack[index] ?? '')
-  }
-  return {
-    change: (next: string) => {
-      const s = h.current
-      const now = Date.now()
-      if (s.index > 0 && s.index === s.stack.length - 1 && now - s.at < 800) {
-        s.stack[s.index] = next
-      } else {
-        s.stack = [...s.stack.slice(0, s.index + 1), next]
-        s.index = s.stack.length - 1
-      }
-      s.at = now
-      onChange(next)
-    },
-    undo: () => h.current.index > 0 && go(h.current.index - 1),
-    redo: () => h.current.index < h.current.stack.length - 1 && go(h.current.index + 1),
-  }
-}
 
 /** Writes a node of a set as YAML, in the list or in place of its row. */
 export function NodeEditor({
@@ -64,21 +38,12 @@ export function NodeEditor({
   onSave: () => void
   onCancel: () => void
 }) {
-  const history = useHistory(draft.text, onChange)
   const box = useRef<HTMLDivElement>(null)
   const error = 'error' in check ? check : null
-  const diagnostics = useMemo(
-    () =>
-      error?.line === undefined
-        ? []
-        : [{ line: error.line, level: 'error' as const, message: error.error }],
-    [error?.line, error?.error],
-  )
-
   // Opened by a click or a key: typing goes here.
   useEffect(() => {
     box.current?.scrollIntoView({ block: 'nearest' })
-    box.current?.querySelector<HTMLElement>('.cm-content')?.focus()
+    box.current?.querySelector<HTMLElement>('input,.cm-content')?.focus()
   }, [])
 
   return (
@@ -97,15 +62,7 @@ export function NodeEditor({
           <ExternalLinkIcon className="size-3" />
         </a>
       </div>
-      <div className="h-56 overflow-hidden rounded-md border">
-        <CodeEditor
-          value={draft.text}
-          onChange={history.change}
-          onUndo={history.undo}
-          onRedo={history.redo}
-          diagnostics={diagnostics}
-        />
-      </div>
+      <NodeFields text={draft.text} onChange={onChange} creating={draft.key === null} />
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         {error ? (
           <p
@@ -172,6 +129,7 @@ const PASTED = new Set(['insertFromPaste', 'insertFromPasteAsQuotation', 'insert
  * typed waits for 加入.
  */
 export function PasteBox({
+  initialText = '',
   taken,
   autoFocus = false,
   placeholder,
@@ -181,6 +139,7 @@ export function PasteBox({
   onRemove,
   onSubscribe,
 }: {
+  initialText?: string
   /** Names already in the set. */
   taken: string[]
   autoFocus?: boolean
@@ -198,9 +157,9 @@ export function PasteBox({
    */
   onSubscribe?: ((url: string) => void) | undefined
 }) {
-  const [input, setInput] = useState('')
+  const [input, setInput] = useState(initialText)
   // A paste is recognised at once and added without asking.
-  const [pasted, setPasted] = useState(false)
+  const [pasted, setPasted] = useState(Boolean(initialText))
   const [added, setAdded] = useState<{ keys: number[]; skipped: Skipped[]; text: string } | null>(
     null,
   )
@@ -326,6 +285,13 @@ export function PasteBox({
         }}
         placeholder={placeholder}
         className="min-h-[4.5rem] font-mono text-[12.5px] break-all"
+      />
+      <QuickImport
+        onText={(text) => {
+          setInput(text)
+          setPasted(true)
+          setAdded(null)
+        }}
       />
       {(status || aside) && (
         <div className="flex flex-wrap items-start gap-x-3 gap-y-2">

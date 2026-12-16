@@ -1,4 +1,4 @@
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import {
   ArrowDownIcon,
   CircleHelpIcon,
@@ -12,10 +12,9 @@ import { toast } from 'sonner'
 import { navigate } from 'wouter/use-browser-location'
 import { create } from 'zustand'
 
-import { conditionOf, newRule } from '@/components/rules/condition'
+import { conditionOf, localConditions, newRule } from '@/components/rules/condition'
 import { ConditionLabel } from '@/components/rules/condition-picker'
-import { entryFor, ruleLines, specOfSet } from '@/components/rulesets/model'
-import { ruleSetsChanged } from '@/components/rulesets/sheet'
+import { mutateRows } from '@/components/rules/rows'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
@@ -23,13 +22,12 @@ import { Segmented } from '@/components/ui/menu'
 import { Badge, Mono, Spinner } from '@/components/ui/misc'
 import { api, errorMessage } from '@/lib/api'
 import { request } from '@/lib/intent'
-import { queryClient } from '@/lib/query'
-import { insertRules, readRows, splitRule, writeRows } from '@/lib/rules'
-import { ruleSetName, setsByName } from '@/lib/rulesets'
-import type { Resolution, RuleSet, RuleSetSpec } from '@/lib/types'
+import { insertRules, splitRule } from '@/lib/rules'
+import { setsByName } from '@/lib/rulesets'
+import type { Resolution, RuleSet, Inspection } from '@/lib/types'
 import { cn } from '@/lib/utils'
-import { ensureSeq, findNamed, str } from '@/lib/yaml'
-import { apply, useDoc, useEditor } from '@/store/editor'
+import { findNamed, str, type Doc } from '@/lib/yaml'
+import { docOf, useEditor } from '@/store/editor'
 
 import { builtinHint, OutboundPicker } from './outbound-picker'
 
@@ -53,9 +51,20 @@ const GROUP_HINT: Record<string, string> = {
 }
 
 /** Follows a target through nested groups, as far as it can be known. */
-function Chain({ target, depth = 0 }: { target: string; depth?: number }) {
-  const doc = useDoc()
-  const members = useEditor((s) => s.inspection?.groups[target])
+function Chain({
+  target,
+  depth = 0,
+  doc,
+  groups,
+  live,
+}: {
+  target: string
+  depth?: number
+  doc: Doc
+  groups: Inspection['groups'] | undefined
+  live: boolean
+}) {
+  const members = groups?.[target]
   const group = findNamed(doc, 'proxy-groups', target)
   const hint = builtinHint(target)
   if (!group) {
@@ -78,7 +87,8 @@ function Chain({ target, depth = 0 }: { target: string; depth?: number }) {
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <button
           type="button"
-          className="font-medium hover:underline"
+          disabled={live}
+          className="font-medium enabled:hover:underline"
           onClick={() => {
             useTester.getState().hide()
             navigate(`/p/${useEditor.getState().profileId}/groups`)
@@ -110,7 +120,7 @@ function Chain({ target, depth = 0 }: { target: string; depth?: number }) {
           <CornerDownRightIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
           <div className="grid gap-1">
             <span className="text-xs text-muted-foreground">默认选中第一个成员：</span>
-            <Chain target={first} depth={depth + 1} />
+            <Chain target={first} depth={depth + 1} doc={doc} groups={groups} live={live} />
           </div>
         </div>
       )}
@@ -157,98 +167,53 @@ function RuleText({
   )
 }
 
-/**
- * The hand-written set the tester adds hosts sent to a target to: one for
- * each profile and target, so its name says what it does.
- */
-function overrideName(profile: string, target: string, ip: boolean): string {
-  const name = `${profile} → ${target}${ip ? '（IP）' : ''}`.replaceAll(',', '，')
-  return Array.from(name).slice(0, 64).join('')
-}
-
-/** Adds an entry to a hand-written set, or makes the set; returns the set. */
-async function addEntry(spec: RuleSetSpec & { text: string }): Promise<RuleSet> {
-  const library = await queryClient.fetchQuery({ queryKey: ['rulesets'], queryFn: api.ruleSets })
-  const set = library.find(
-    (s) => s.name === spec.name && s.kind === 'manual' && s.behavior === spec.behavior,
-  )
-  if (!set) return api.createRuleSet(spec)
-  if (ruleLines(set.text ?? '').includes(spec.text)) return set
-  return api.updateRuleSet(set.id, { ...specOfSet(set), text: `${set.text ?? ''}\n${spec.text}` })
-}
-
 function OverrideRule({ res }: { res: Resolution }) {
   const [target, setTarget] = useState('')
-  const profile = useEditor((s) => s.name)
   const subject = res.host || res.ip || ''
-  const entry = subject ? entryFor(subject) : null
-  const name = entry && target ? overrideName(profile, target, entry.behavior === 'ipcidr') : ''
-  const already = Boolean(target) && res.match?.target === target && res.unknown.length === 0
-
-  const add = useMutation({
-    mutationFn: () =>
-      addEntry({
-        name,
-        kind: 'manual',
-        behavior: entry!.behavior,
-        note: `在「${profile}」里测试时改走「${target}」的${entry!.behavior === 'ipcidr' ? ' IP' : '网站'}`,
-        text: entry!.entry,
-      }),
-    onSuccess: (set) => {
-      // The set's rule goes on top unless it is there already, before the rule that matched.
-      const ok = apply((d) => {
-        const key = ruleSetName(d, set)
-        const seq = ensureSeq(d, 'rules')
-        const rows = readRows(seq)
-        const at = rows.findIndex((r) => {
-          if (r.kind !== 'rule' || r.disabled) return false
-          const p = splitRule(r.raw)
-          return p.type === 'RULE-SET' && p.payload === key && p.target === target
-        })
-        const row = rows[at]
-        const before = row?.kind === 'rule' && (!res.match || row.index < res.match.index)
-        if (before) return
-        const raw = row?.kind === 'rule' ? row.raw : newRule(d, { type: 'RULE-SET', set }, target)
-        if (at >= 0) rows.splice(at, 1)
-        insertRules(rows, [raw])
-        writeRows(seq, rows)
-      }, `改走 ${target}：${subject}`)
-      ruleSetsChanged()
-      void queryClient.invalidateQueries({ queryKey: ['resolve'] })
-      if (ok) toast.success(`已把 ${entry!.entry} 加进「${set.name}」`)
-      else toast.error('已加进规则库，但 YAML 有语法错误，没能加上规则')
-    },
-    onError: (err) => toast.error(errorMessage(err)),
-  })
-
+  const condition = localConditions(subject).find(
+    (c) => c.type === 'DOMAIN' || c.type === 'IP-CIDR' || c.type === 'IP-CIDR6',
+  )
+  if (!condition) return null
+  const already = !!target && res.match?.target === target && res.unknown.length === 0
+  const add = () => {
+    const { ok } = mutateRows('调整分流 · ' + subject, (rows, d) => {
+      const raw = newRule(d, condition, target)
+      const at = rows.findIndex((r) => {
+        if (r.kind !== 'rule' || r.disabled) return false
+        const p = splitRule(r.raw)
+        return (
+          p.type === condition.type &&
+          p.payload === condition.code &&
+          p.params.every((x) => x === 'no-resolve')
+        )
+      })
+      if (at >= 0) {
+        const [row] = rows.splice(at, 1)
+        if (row?.kind === 'rule') rows.unshift({ ...row, raw })
+        return 0
+      }
+      return insertRules(rows, [raw])
+    })
+    if (ok)
+      toast.success('已在草稿中将 ' + subject + ' 改走 ' + target, {
+        description: '发布后设备下次更新时生效',
+      })
+  }
   return (
-    <div className="grid gap-2 rounded-lg border border-dashed p-2.5">
+    <div className="grid gap-2 rounded-lg border border-dashed p-3">
       <div className="flex flex-wrap items-center gap-2">
-        <span className="text-sm text-muted-foreground">改为走</span>
-        <div className="w-48">
+        <span className="text-sm">改为走</span>
+        <div className="min-w-36 flex-1">
           <OutboundPicker value={target} onChange={setTarget} placeholder="选择出口" />
         </div>
-        <Button
-          size="sm"
-          className="ml-auto"
-          disabled={!name || already || add.isPending}
-          onClick={() => add.mutate()}
-        >
+        <Button size="sm" disabled={!target || already} onClick={add}>
           <PlusIcon />
-          添加
+          写入草稿
         </Button>
       </div>
-      {!entry ? (
-        <p className="text-xs text-muted-foreground">它不是域名或 IP，没法加进规则集合。</p>
-      ) : already ? (
-        <p className="text-xs text-muted-foreground">现在就走「{target}」，不用改。</p>
-      ) : (
-        name && (
-          <p className="text-xs text-muted-foreground">
-            把 <Mono>{entry.entry}</Mono> 加进规则库里的「{name}」，这个规则集合的规则排在最前面。
-          </p>
-        )
-      )}
+      <p className="break-all text-xs text-muted-foreground">
+        {already ? '当前已经走这个出口。' : '只匹配 ' + subject + '，排在本配置规则最前面。'}
+      </p>
     </div>
   )
 }
@@ -257,26 +222,39 @@ export function Tester() {
   const { open, target, hide } = useTester()
   const [input, setInput] = useState(target)
   const [network, setNetwork] = useState<'tcp' | 'udp'>('tcp')
-  const text = useEditor((s) => s.text)
+  const [version, setVersion] = useState<'draft' | 'live'>('draft')
+  const published = useEditor((s) => s.published)
+  const number = useEditor((s) => s.publishedNumber)
+  const live = version === 'live' && number !== null
+  const text = useEditor((s) => (live ? published : s.text))
+  const current = useEditor((s) => s.inspection)
+  const released = useQuery({
+    queryKey: ['inspect-live', published],
+    queryFn: () => api.inspect(published),
+    enabled: open && live,
+    staleTime: 0,
+  })
   const profileId = useEditor((s) => s.profileId)
   const query = useDeferredValue(input.trim())
-  const draft = useDeferredValue(text)
-  const doc = useDoc()
+  const draft = text
+  const doc = useMemo(() => docOf(text), [text])
   const library = useQuery({ queryKey: ['rulesets'], queryFn: api.ruleSets, enabled: open })
   const sets = useMemo(() => setsByName(doc, library.data), [doc, library.data])
 
   useEffect(() => {
-    if (open) setInput(target)
+    if (open) {
+      setInput(target)
+      setVersion('draft')
+    }
   }, [open, target])
 
   const result = useQuery({
     queryKey: ['resolve', draft, query, network],
     queryFn: () => api.resolve(draft, query, network),
     enabled: open && query !== '',
-    placeholderData: (prev) => prev,
     staleTime: 5_000,
   })
-  const res = query ? result.data : undefined
+  const res = query && query === input.trim() ? result.data : undefined
 
   const reveal = (index: number) => {
     hide()
@@ -311,10 +289,24 @@ export function Tester() {
             ]}
           />
         </div>
-        <div className="max-h-[60dvh] overflow-y-auto p-4">
+        {number !== null && (
+          <div className="flex items-center gap-3 border-b px-4 py-2">
+            <Segmented
+              size="sm"
+              value={version}
+              onChange={setVersion}
+              options={[
+                { value: 'draft', label: '当前草稿' },
+                { value: 'live', label: '已发布 · 第 ' + number + ' 版' },
+              ]}
+            />
+            {live && <span className="text-xs text-muted-foreground">只读 · 使用最新共享资源</span>}
+          </div>
+        )}
+        <div className="max-h-[56dvh] overflow-y-auto p-4">
           {!query && (
             <p className="py-6 text-center text-sm text-muted-foreground">
-              按当前草稿的规则从上到下匹配，就像 Mihomo 在设备上做的那样。
+              按所选版本的规则从上到下模拟匹配。
             </p>
           )}
           {query && result.isError && (
@@ -342,6 +334,7 @@ export function Tester() {
                         <button
                           type="button"
                           className="shrink-0 tabular text-muted-foreground hover:underline"
+                          disabled={live}
                           onClick={() => reveal(u.index)}
                         >
                           #{u.index + 1}
@@ -373,13 +366,20 @@ export function Tester() {
                         </p>
                       )}
                     </div>
-                    <Button variant="ghost" size="xs" onClick={() => reveal(res.match!.index)}>
-                      <ListTreeIcon />
-                      定位
-                    </Button>
+                    {!live && (
+                      <Button variant="ghost" size="xs" onClick={() => reveal(res.match!.index)}>
+                        <ListTreeIcon />
+                        定位
+                      </Button>
+                    )}
                   </div>
                   <div className="border-t pt-3">
-                    <Chain target={res.match.target} />
+                    <Chain
+                      target={res.match.target}
+                      doc={doc}
+                      groups={(live ? released.data : current)?.groups}
+                      live={live}
+                    />
                   </div>
                 </div>
               ) : (
@@ -388,7 +388,7 @@ export function Tester() {
                   规则。
                 </div>
               )}
-              <OverrideRule res={res} />
+              {!live && <OverrideRule key={query} res={res} />}
             </div>
           )}
         </div>

@@ -3,6 +3,7 @@ import { ArchiveRestoreIcon, CopyIcon, DownloadIcon, HistoryIcon, RocketIcon } f
 import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
 
+import { Changes, ResourceUpdates } from '@/components/changes'
 import { CodeEditor } from '@/components/code-editor'
 import { usePublish } from '@/components/publish-dialog'
 import { Button } from '@/components/ui/button'
@@ -11,7 +12,7 @@ import { Badge, Empty, Spinner } from '@/components/ui/misc'
 import { api, errorMessage } from '@/lib/api'
 import type { VersionInfo } from '@/lib/types'
 import { cn, copyText, formatBytes, formatTime, saveYAML, timeAgo, yamlFileName } from '@/lib/utils'
-import { setText, undo, useEditor } from '@/store/editor'
+import { setText, undoAction, useEditor } from '@/store/editor'
 
 type Compare = 'draft' | 'previous'
 
@@ -127,7 +128,7 @@ export function HistoryPage() {
     setText(text, `恢复第 ${selected.number} 版`)
     toast.success(`已把第 ${selected.number} 版恢复到草稿`, {
       description: '发布之后设备才会拿到。',
-      action: { label: '撤销', onClick: () => undo() },
+      action: undoAction(),
     })
   }
 
@@ -221,10 +222,15 @@ export function HistoryPage() {
           </div>
         </div>
 
-        {same && (
-          <p className="border-b bg-muted/40 px-5 py-2 text-xs text-muted-foreground">
-            {compare === 'draft' ? '当前草稿与这一版完全相同。' : '与上一版完全相同。'}
-          </p>
+        {ready && (
+          <div className="grid max-h-32 gap-2 overflow-auto border-b px-5 py-3">
+            {same ? (
+              <p className="text-xs text-muted-foreground">配置文件内容相同</p>
+            ) : (
+              <Changes before={base} after={target} />
+            )}
+            <ResourceUpdates text={text} at={selected.created} />
+          </div>
         )}
 
         <div className="min-h-0 flex-1">

@@ -94,6 +94,12 @@ async function save(): Promise<void> {
       set({ rev: res.rev, saved: text, status: pending ? 'saving' : 'idle', saveError: null })
       setInspection(res.inspection)
       if (pending) scheduleSave(0)
+      // The global library rows show the profiles using each resource.
+      for (const kind of ['sources', 'rulesets']) {
+        const refs = (v: string) =>
+          v.match(new RegExp('mio://' + kind + '/[a-z0-9]+', 'gi'))?.join('|')
+        if (refs(s.saved) !== refs(text)) void queryClient.invalidateQueries({ queryKey: [kind] })
+      }
       void queryClient.invalidateQueries({ queryKey: ['profiles'] })
     } catch (err) {
       if (get().profileId !== id) return
@@ -189,6 +195,18 @@ export function apply(fn: (doc: Doc) => void, label = '编辑'): boolean {
   return true
 }
 
+// A toast may outlive the page or the profile that created it.
+export function undoAction() {
+  const { profileId, past, text } = get()
+  return {
+    label: '撤销',
+    onClick: () => {
+      const current = get()
+      if (current.profileId === profileId && current.past === past && current.text === text) undo()
+    },
+  }
+}
+
 export function undo(): string | null {
   const s = get()
   const last = s.past[s.past.length - 1]
@@ -244,6 +262,8 @@ export function markPublished(text: string, number: number, at: number) {
   set({ published: text, publishedNumber: number, publishedAt: at })
   void queryClient.invalidateQueries({ queryKey: ['profiles'] })
   void queryClient.invalidateQueries({ queryKey: ['versions'] })
+  for (const kind of ['sources', 'rulesets'])
+    void queryClient.invalidateQueries({ queryKey: [kind] })
 }
 
 export function renameLoaded(name: string) {

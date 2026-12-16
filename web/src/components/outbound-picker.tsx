@@ -1,6 +1,7 @@
 import { CheckIcon, ChevronsUpDownIcon, ServerIcon, ShieldIcon, WaypointsIcon } from 'lucide-react'
 import { useMemo, useState, type ReactNode } from 'react'
 
+import { Button } from '@/components/ui/button'
 import {
   Command,
   CommandEmpty,
@@ -42,8 +43,9 @@ export function builtinHint(name: string): string | undefined {
 
 /** Searchable picker for a rule target or group member. */
 export function OutboundPicker({
-  value,
+  value = '',
   onChange,
+  onSelectMany,
   exclude = [],
   include = ['groups', 'builtins', 'proxies'],
   placeholder = '选择出口',
@@ -53,8 +55,6 @@ export function OutboundPicker({
   open: openProp,
   onOpenChange,
 }: {
-  value: string
-  onChange: (name: string) => void
   exclude?: string[]
   include?: ('groups' | 'builtins' | 'proxies')[]
   placeholder?: string
@@ -65,15 +65,26 @@ export function OutboundPicker({
   /** Controls the list from outside, e.g. to open it right after another choice. */
   open?: boolean
   onOpenChange?: (open: boolean) => void
-}) {
+} & (
+  | { value: string; onChange: (name: string) => void; onSelectMany?: never }
+  | { value?: never; onChange?: never; onSelectMany: (names: string[]) => void }
+)) {
+  const [selected, setSelected] = useState<string[]>([])
   const [openState, setOpenState] = useState(false)
   const open = openProp ?? openState
   const setOpen = (next: boolean) => {
+    if (!next) setSelected([])
     setOpenState(next)
     onOpenChange?.(next)
   }
   const outbounds = useOutbounds()
   const pick = (name: string) => {
+    if (onSelectMany) {
+      setSelected((prev) =>
+        prev.includes(name) ? prev.filter((n) => n !== name) : [...prev, name],
+      )
+      return
+    }
     onChange(name)
     setOpen(false)
   }
@@ -105,10 +116,13 @@ export function OutboundPicker({
           </button>
         )}
       </PopoverTrigger>
-      <PopoverContent className="w-64 p-0" align={align}>
+      <PopoverContent
+        className={cn('w-64 max-w-[calc(100vw-2rem)] p-0', onSelectMany && 'w-80')}
+        align={align}
+      >
         <Command>
           <CommandInput placeholder="搜索…" />
-          <CommandList>
+          <CommandList className={onSelectMany ? 'max-h-[min(40dvh,20rem)]' : undefined}>
             <CommandEmpty>没有匹配的出口</CommandEmpty>
             {sections
               .filter((s) => include.includes(s.key))
@@ -124,7 +138,19 @@ export function OutboundPicker({
                         keywords={[name]}
                         onSelect={() => pick(name)}
                       >
-                        {s.icon}
+                        {onSelectMany ? (
+                          <span
+                            className={cn(
+                              'grid size-4 shrink-0 place-items-center rounded border',
+                              selected.includes(name) &&
+                                'border-brand bg-brand text-brand-foreground',
+                            )}
+                          >
+                            {selected.includes(name) && <CheckIcon className="size-3" />}
+                          </span>
+                        ) : (
+                          s.icon
+                        )}
                         <span className="truncate">{name}</span>
                         {s.key === 'builtins' && (
                           <span className="ml-auto text-xs text-muted-foreground">
@@ -139,6 +165,23 @@ export function OutboundPicker({
               })}
           </CommandList>
         </Command>
+        {onSelectMany && (
+          <div className="flex items-center justify-between gap-2 border-t p-2">
+            <Button size="sm" variant="ghost" onClick={() => setOpen(false)}>
+              取消
+            </Button>
+            <Button
+              size="sm"
+              disabled={!selected.length}
+              onClick={() => {
+                onSelectMany(selected)
+                setOpen(false)
+              }}
+            >
+              添加成员{selected.length ? ' · ' + selected.length : ''}
+            </Button>
+          </div>
+        )}
       </PopoverContent>
     </Popover>
   )

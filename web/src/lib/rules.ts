@@ -62,7 +62,7 @@ export interface RuleType {
 }
 
 // Every type Mihomo knows, so rules written in YAML read as what they are,
-// though the rules list itself only takes rule sets, Geo categories and MATCH.
+// including advanced conditions that are only editable as YAML.
 const RULE_TYPES: RuleType[] = [
   { type: 'RULE-SET', label: '规则集合', category: 'set' },
   { type: 'GEOSITE', label: '域名分类', category: 'geo' },

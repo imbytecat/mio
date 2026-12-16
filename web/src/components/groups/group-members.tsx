@@ -159,17 +159,15 @@ function ExplicitMembers({ group }: { group: GroupView }) {
   return (
     <div className="grid gap-2.5">
       <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <div className="text-[13px] font-medium">手动添加</div>
-          <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
-            节点、其他策略组或内置出口，排在最前面，可以拖动调整顺序。
-          </p>
-        </div>
+        <div className="self-center text-sm font-semibold">手动成员</div>
         <OutboundPicker
-          value=""
-          onChange={(name) =>
-            editGroup(ref, `「${group.name}」添加成员 ${name}`, (doc, node) =>
-              addToList(doc, node, 'proxies', name),
+          onSelectMany={(names) =>
+            editGroup(
+              ref,
+              '向「' + group.name + '」添加 ' + names.length + ' 个成员',
+              (d, node) => {
+                for (const name of names) addToList(d, node, 'proxies', name)
+              },
             )
           }
           exclude={[group.name, ...group.proxies]}
@@ -261,12 +259,7 @@ function Providers({ group }: { group: GroupView }) {
   return (
     <div className="grid gap-2.5">
       <SwitchRow
-        label="订阅和节点"
-        hint={
-          all
-            ? '包含这份配置选用的全部订阅和节点，以后新选用的也会自动包含。'
-            : '这份配置选用的订阅和自己的节点。打开右边的开关就包含全部。'
-        }
+        label="自动包含全部来源"
         control={
           <Switch
             checked={all}
@@ -276,9 +269,7 @@ function Providers({ group }: { group: GroupView }) {
         }
       />
       {providers.length === 0 && missing.length === 0 ? (
-        <p className="text-xs text-muted-foreground">
-          这份配置还没有选用节点库里的订阅或节点，可以在「节点」页勾选。
-        </p>
+        <p className="text-xs text-muted-foreground">请先在「节点」页添加来源。</p>
       ) : (
         <ul className="grid overflow-hidden rounded-lg border">
           {providers.map((name) => {
@@ -481,7 +472,6 @@ function Effective({
   list,
   error,
   stale,
-  typing,
 }: {
   group: GroupView
   list: GroupMembers | null
@@ -489,7 +479,6 @@ function Effective({
   error: string | null
   /** The list is the last saved result while the draft has changed. */
   stale: boolean
-  typing: boolean
 }) {
   const [expanded, setExpanded] = useState(false)
   const doc = useDoc()
@@ -518,18 +507,12 @@ function Effective({
 
   return (
     <div className="grid gap-3">
-      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-        <span className="text-[13px] font-medium tabular">
-          {fallback ? '没有成员' : `${members.length} 个成员`}
-          {typing && <span className="ml-2 text-xs font-normal text-muted-foreground">预览</span>}
+      {downloading.length > 0 && (
+        <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+          <Spinner className="size-3" />
+          {downloading.join('、')} 还在下载，成员会更多
         </span>
-        {downloading.length > 0 && (
-          <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-            <Spinner className="size-3" />
-            {downloading.join('、')} 还在下载，成员会更多
-          </span>
-        )}
-      </div>
+      )}
       {unseen.length > 0 && (
         <p className="text-xs leading-relaxed text-muted-foreground">
           {unseen.join('、')} 的节点在这里看不到，客户端里的成员会更多。
@@ -609,9 +592,17 @@ export function MembersSection({
   return (
     <>
       <Section
-        title="成员"
-        description="依次收集手动添加的成员，和勾选的订阅、自己的节点里的节点。"
+        title={typing ? '成员预览' : '生效成员'}
+        className="border-t-0 pt-0"
+        aside={
+          count !== null && (
+            <span className="text-xs text-muted-foreground tabular">{count} 个成员</span>
+          )
+        }
       >
+        <Effective group={group} list={list} error={error} stale={error !== null && preferLocal} />
+      </Section>
+      <section className="grid gap-5 border-t py-5">
         <ExplicitMembers group={group} />
         {(loose || group.includeAllProxies) && (
           <SwitchRow
@@ -627,29 +618,17 @@ export function MembersSection({
           />
         )}
         <Providers group={group} />
-      </Section>
+      </section>
       <Section
         title="筛选"
-        description="按名称或协议挑选成员，留空表示不筛选。"
         aside={
+          typing &&
           count !== null && (
-            <span className="text-xs text-muted-foreground tabular">
-              {typing ? '预览：' : ''}
-              {count} 个成员
-            </span>
+            <span className="text-xs text-muted-foreground tabular">匹配 {count} 个</span>
           )
         }
       >
         <Filters group={group} onDraft={onDraft} />
-      </Section>
-      <Section title="实际成员" description="客户端里看到的成员和顺序。">
-        <Effective
-          group={group}
-          list={list}
-          error={error}
-          stale={error !== null && preferLocal}
-          typing={typing}
-        />
       </Section>
     </>
   )

@@ -1,15 +1,35 @@
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { LibraryBigIcon, PencilIcon, PlusIcon, RefreshCwIcon, Trash2Icon } from 'lucide-react'
-import { useState, type ReactNode } from 'react'
+import {
+  ChevronRightIcon,
+  MoreHorizontalIcon,
+  GlobeIcon,
+  ServerIcon,
+  LibraryBigIcon,
+  PencilIcon,
+  PlusIcon,
+  RefreshCwIcon,
+  Trash2Icon,
+} from 'lucide-react'
+import { useState, useMemo, type ReactNode } from 'react'
 import { toast } from 'sonner'
 
-import { SourceCard, SourceOrigin } from '@/components/library/source-card'
+import { readNodes, sourceSpec } from '@/components/library/model'
+import { NodesPreview } from '@/components/library/preview'
+import { StatusText, UsageBlock } from '@/components/library/source-card'
 import { SourceSheet, sourcesChanged } from '@/components/library/source-sheet'
+import { typeLabel, address } from '@/components/proxies/helpers'
 import { SectionHeader } from '@/components/proxies/section'
 import { Button } from '@/components/ui/button'
 import { confirm } from '@/components/ui/confirm'
 import { Dialog } from '@/components/ui/dialog'
-import { DropdownMenuItem, DropdownMenuSeparator } from '@/components/ui/menu'
+import { Input } from '@/components/ui/input'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuTrigger,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+} from '@/components/ui/menu'
 import { Card, Empty, Spinner } from '@/components/ui/misc'
 import { api, errorMessage } from '@/lib/api'
 import { useIntentOf } from '@/lib/intent'
@@ -24,11 +44,16 @@ export function SourcesPage() {
   const library = useQuery({
     queryKey: ['sources'],
     queryFn: api.sources,
+    staleTime: 0,
     // New subscriptions download in the background.
     refetchInterval: (q) => (q.state.data?.some(busy) ? 1500 : false),
   })
   // The source being edited; null while adding one.
-  const [sheet, setSheet] = useState<{ source: Source | null } | null>(null)
+  const [sheet, setSheet] = useState<{ source: Source | null; index?: number | undefined } | null>(
+    null,
+  )
+  const [search, setSearch] = useState('')
+  const q = search.toLowerCase().trim()
   const list = library.data ?? []
   const subscriptions = list.filter((s) => s.kind === 'subscription')
   const sets = list.filter((s) => s.kind === 'nodes')
@@ -72,51 +97,22 @@ export function SourcesPage() {
     }
   }
 
-  const add = () => setSheet({ source: null })
-  const edit = (src: Source) => setSheet({ source: src })
+  const add = () => {
+    setSearch('')
+    setSheet({ source: null })
+  }
+  const edit = (src: Source, index?: number) => setSheet({ source: src, index })
   useIntentOf('add-nodes', add)
 
   const card = (src: Source) => (
-    <SourceCard
+    <LibraryRow
       key={src.id}
-      id={src.id}
-      title={src.name}
-      kind={src.kind}
-      origin={<SourceOrigin kind={src.kind} source={src} />}
-      proxy={Boolean(src.proxy)}
-      state={src.state}
-      refreshing={refreshing(src.id) || Boolean(src.state.refreshing)}
-      onRefresh={src.kind === 'subscription' ? () => refresh.mutate([src.id]) : undefined}
-      onOpen={() => edit(src)}
-      menu={
-        <>
-          <DropdownMenuItem onSelect={() => edit(src)}>
-            <PencilIcon />
-            编辑
-          </DropdownMenuItem>
-          <DropdownMenuSeparator />
-          <DropdownMenuItem
-            destructive
-            disabled={src.users.length > 0}
-            onSelect={() => void remove(src)}
-          >
-            <Trash2Icon />
-            {src.users.length > 0 ? '有配置在用，不能删除' : '删除'}
-          </DropdownMenuItem>
-        </>
-      }
-      footer={
-        src.users.length > 0 ? (
-          <>
-            <span className="shrink-0 text-muted-foreground">用于</span>
-            <span className="truncate" title={src.users.join('、')}>
-              {src.users.map((u) => `「${u}」`).join('')}
-            </span>
-          </>
-        ) : (
-          <span className="text-muted-foreground">还没有配置在用</span>
-        )
-      }
+      src={src}
+      query={q}
+      busy={refreshing(src.id) || busy(src)}
+      onRefresh={() => refresh.mutate([src.id])}
+      onEdit={(i) => edit(src, i)}
+      onRemove={() => void remove(src)}
     />
   )
 
@@ -142,7 +138,7 @@ export function SourcesPage() {
             </Button>
           }
         >
-          机场的订阅和自己的节点都存在这里，每份配置在「节点」页勾选要用的。筛选和改名在这里设一次，用到它的配置都跟着变。
+          添加订阅、单个节点，或导入分享链接。
         </Empty>
       </Card>
     )
@@ -150,8 +146,9 @@ export function SourcesPage() {
     body = (
       <>
         <SectionHeader
-          title="节点库"
-          description="机场的订阅和自己的节点都存在这里，每份配置在「节点」页勾选要用的。在这里改了筛选和改名，用到它的配置都跟着变，不需要重新发布。"
+          title="全部节点"
+          count={list.reduce((n, s) => n + s.state.count, 0)}
+          description="全局资源"
           actions={
             <>
               {subscriptions.length > 1 && (
@@ -172,42 +169,199 @@ export function SourcesPage() {
             </>
           }
         />
-        {subscriptions.length > 0 && (
-          <section className="grid gap-4">
-            <SectionHeader
-              title="订阅"
-              count={subscriptions.length}
-              description="Mio 按各自的间隔在后台下载，没有配置在用的也一样，流量和到期时间随时可查。"
-            />
-            <div className="grid gap-3 md:grid-cols-2">{subscriptions.map(card)}</div>
-          </section>
+        <Input
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder="搜索来源、自建节点或服务器"
+          aria-label="搜索节点库"
+        />
+        {[
+          { title: '自建节点', items: sets },
+          { title: '订阅', items: subscriptions },
+        ].map(
+          ({ title, items }) =>
+            items.length > 0 && (
+              <section className="grid min-w-0 gap-2 has-[.library-list:empty]:hidden" key={title}>
+                <SectionHeader
+                  title={title}
+                  count={items.reduce((sum, s) => sum + s.state.count, 0) + ' 个节点'}
+                />
+                <div className="library-list min-w-0 divide-y overflow-hidden rounded-xl border bg-card">
+                  {items.map(card)}
+                </div>
+              </section>
+            ),
         )}
-        {sets.length > 0 && (
-          <section className="grid gap-4">
-            <SectionHeader
-              title="自己的节点"
-              count={sets.length}
-              description="自建的服务器或单独买的线路，按用途分组，不随订阅更新。"
-            />
-            <div className="grid gap-3 md:grid-cols-2">{sets.map(card)}</div>
-          </section>
+        {q && (
+          <p className="hidden text-center text-sm text-muted-foreground [div:not(:has(.library-entry))>_&]:block">
+            没有匹配的来源
+          </p>
         )}
       </>
     )
   }
 
   return (
-    <div className="mx-auto grid max-w-5xl gap-10 px-4 py-4 md:px-6">
+    <div className="mx-auto grid max-w-4xl grid-cols-1 gap-6 px-4 py-6 md:px-6">
       {body}
       <Dialog open={sheet !== null} onOpenChange={(open) => !open && setSheet(null)}>
         {sheet && (
           <SourceSheet
             key={sheet.source?.id ?? '+'}
             source={sheet.source}
+            editIndex={sheet.index}
             onDone={() => setSheet(null)}
           />
         )}
       </Dialog>
     </div>
+  )
+}
+
+function LibraryRow({
+  src,
+  query,
+  busy,
+  onRefresh,
+  onEdit,
+  onRemove,
+}: {
+  src: Source
+  query: string
+  busy: boolean
+  onRefresh: () => void
+  onEdit: (index?: number) => void
+  onRemove: () => void
+}) {
+  const sub = src.kind === 'subscription'
+  const nodes = useMemo(() => readNodes(src.nodes ?? ''), [src.nodes])
+  const [expanded, setExpanded] = useState(false)
+  const single = !sub && nodes.length === 1
+  const first = nodes[0]?.summary
+  const matches = src.name.toLowerCase().includes(query)
+  const visible = nodes.flatMap(({ summary }, i) =>
+    matches ||
+    [summary.name, summary.server, summary.type, typeLabel(summary.type)].some((v) =>
+      v.toLowerCase().includes(query),
+    )
+      ? [{ ...summary, i }]
+      : [],
+  )
+  if (!matches && !visible.length) return null
+  const open = expanded || (!matches && !!visible.length)
+  const Icon = sub ? GlobeIcon : ServerIcon
+  return (
+    <article className="library-entry min-w-0">
+      <div className="flex items-center gap-1.5 px-3 py-3 sm:px-4">
+        <button
+          className="flex min-w-0 flex-1 items-center gap-3 text-left"
+          aria-expanded={single ? undefined : open}
+          onClick={() => (single ? onEdit(0) : setExpanded(!expanded))}
+        >
+          <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-muted text-muted-foreground">
+            <Icon className="size-4" />
+          </span>
+          <span className="grid min-w-0 flex-1 gap-1">
+            <span className="flex min-w-0 items-center gap-1.5">
+              <span className="truncate text-sm font-medium">{src.name}</span>
+              {!single && (
+                <ChevronRightIcon
+                  className={cn(
+                    'size-3.5 shrink-0 text-muted-foreground transition',
+                    open && 'rotate-90',
+                  )}
+                />
+              )}
+            </span>
+            <span className="truncate text-xs text-muted-foreground">
+              {single && first ? (
+                typeLabel(first.type) + ' · ' + address(first.server, first.port)
+              ) : (
+                <StatusText state={src.state} proxy={Boolean(src.proxy)} />
+              )}
+            </span>
+          </span>
+        </button>
+        <span
+          className="hidden max-w-44 truncate text-xs text-muted-foreground sm:block"
+          title={src.users.join('、')}
+        >
+          {src.users.length ? '用于 ' + src.users.join('、') : '未使用'}
+        </span>
+        {sub && (
+          <Button
+            aria-label={'更新 ' + src.name}
+            size="icon-sm"
+            variant="ghost"
+            disabled={busy}
+            onClick={onRefresh}
+          >
+            <RefreshCwIcon className={busy ? 'animate-spin' : ''} />
+          </Button>
+        )}
+        <Button
+          size="icon-sm"
+          aria-label={'编辑 ' + src.name}
+          variant="ghost"
+          onClick={() => onEdit(single ? 0 : undefined)}
+        >
+          <PencilIcon />
+        </Button>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button size="icon-sm" aria-label={'管理 ' + src.name} variant="ghost">
+              <MoreHorizontalIcon />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem onSelect={() => onEdit()}>
+              <PencilIcon />
+              编辑共享设置
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem destructive disabled={src.users.length > 0} onSelect={onRemove}>
+              <Trash2Icon />
+              {src.users.length ? '有配置在用，不能删除' : '从节点库删除'}
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
+      {!!src.users.length && (
+        <p className="truncate px-4 pb-2 text-xs text-muted-foreground sm:hidden">
+          用于 {src.users.join('、')}
+        </p>
+      )}
+      {src.state.usage && (
+        <div className="px-4 pb-3">
+          <UsageBlock state={src.state} />
+        </div>
+      )}
+      {!single && open && (
+        <div className="border-t bg-muted/20">
+          {sub ? (
+            <div className="h-80 p-3">
+              <NodesPreview spec={sourceSpec(src)} ready waiting="" />
+            </div>
+          ) : (
+            <div className="max-h-80 divide-y overflow-y-auto">
+              {visible.map((n) => (
+                <button
+                  key={n.i}
+                  onClick={() => onEdit(n.i)}
+                  className="flex w-full min-w-0 items-center gap-3 px-4 py-3 text-left text-sm hover:bg-muted sm:pl-16"
+                >
+                  <span className="min-w-0 flex-1 truncate">{n.name}</span>
+                  <span className="text-xs text-muted-foreground">{typeLabel(n.type)}</span>
+                  <span className="hidden max-w-48 truncate font-mono text-xs text-muted-foreground sm:block">
+                    {address(n.server, n.port)}
+                  </span>
+                  <ChevronRightIcon className="size-4 text-muted-foreground" />
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </article>
   )
 }

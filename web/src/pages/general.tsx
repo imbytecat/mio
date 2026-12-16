@@ -84,7 +84,12 @@ function Ports() {
 function Lan() {
   const allowLan = asBool(useSetting(['allow-lan']).value) ?? false
   return (
-    <Section id="general.lan" title="局域网与认证" description="其他设备怎样连接这里的代理">
+    <Section
+      defaultOpen={false}
+      id="general.lan"
+      title="局域网与认证"
+      description="其他设备怎样连接这里的代理"
+    >
       <SwitchRow
         path={['allow-lan']}
         label="允许局域网连接"
@@ -235,6 +240,7 @@ function Controller() {
   const open = controller !== '' && isExposed(controller) && secret === ''
   return (
     <Section
+      defaultOpen={false}
       id="general.controller"
       title="外部控制"
       description="供 Web 面板和其他工具控制 Mihomo"
@@ -312,7 +318,12 @@ function Controller() {
 
 function Profile() {
   return (
-    <Section id="general.profile" title="重启后保留" description="Mihomo 重启后恢复这些状态">
+    <Section
+      defaultOpen={false}
+      id="general.profile"
+      title="重启后保留"
+      description="Mihomo 重启后恢复这些状态"
+    >
       <SwitchRow
         path={['profile', 'store-selected']}
         label="策略组的选择"
@@ -342,6 +353,7 @@ function Tun() {
   const tun = (...keys: string[]): Path => ['tun', ...keys]
   return (
     <Section
+      defaultOpen={false}
       id="general.tun"
       title="TUN"
       description="创建虚拟网卡接管系统流量，不用为每个应用设置代理"
@@ -510,6 +522,7 @@ function Sniffer() {
   const sniffer = (...keys: string[]): Path => ['sniffer', ...keys]
   return (
     <Section
+      defaultOpen={false}
       id="general.sniffer"
       title="域名嗅探"
       description="从连接内容里读出域名，只有 IP 的连接也能按域名分流"
@@ -581,6 +594,7 @@ function Geo() {
   const autoUpdate = asBool(useSetting(['geo-auto-update']).value) ?? false
   return (
     <Section
+      defaultOpen={false}
       id="general.geo"
       title="GEO 数据"
       description="GEOIP、GEOSITE 等规则使用的数据库。设备从 Mio 下载，Mio 从下面的地址获取并缓存，下载状态在「规则库」里看。"
@@ -639,7 +653,12 @@ function Geo() {
 
 function Hosts() {
   return (
-    <Section id="general.hosts" title="Hosts" description="自定义域名解析，优先于 DNS">
+    <Section
+      defaultOpen={false}
+      id="general.hosts"
+      title="Hosts"
+      description="自定义域名解析，优先于 DNS"
+    >
       <MapRow
         path={['hosts']}
         label="域名映射"
@@ -655,9 +674,9 @@ export function GeneralPage() {
   return (
     <FormPage>
       <SyntaxBanner />
+      <Running />
       <Ports />
       <Lan />
-      <Running />
       <Controller />
       <Profile />
       <Tun />

@@ -15,7 +15,7 @@ import { LogsPage } from './pages/logs'
 import { Onboarding } from './pages/onboarding'
 import { ProfileRoutes } from './pages/profile'
 import { RuleSetsPage } from './pages/rulesets'
-import { SettingsPage } from './pages/settings'
+import { ProfilesPage, SettingsPage } from './pages/settings'
 import { SourcesPage } from './pages/sources'
 
 setUnauthorizedHandler(() => {
@@ -48,6 +48,11 @@ function Routes() {
     <Switch>
       <Route path="/p/:id" nest>
         {(params) => <ProfileRoutes id={params.id} />}
+      </Route>
+      <Route path="/profiles">
+        <Shell title="管理配置">
+          <ProfilesPage />
+        </Shell>
       </Route>
       <Route path="/settings">
         <Shell title="系统设置">

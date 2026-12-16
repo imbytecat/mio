@@ -17,11 +17,14 @@ import (
 // right away, the panel when asked.
 
 func (s *Server) adoptRoutes(api *http.ServeMux) {
-	api.HandleFunc("POST /api/adopt", s.admin(withBody(func(_ *http.Request, b struct{ Text, Name string }) (any, error) {
+	api.HandleFunc("POST /api/adopt", s.admin(withBody(func(_ *http.Request, b struct {
+		Text, Name string
+		LocalRules bool
+	}) (any, error) {
 		if _, err := profile.Parse([]byte(b.Text)); err != nil {
 			return nil, badRequest(err.Error())
 		}
-		return s.adopt([]byte(b.Text), b.Name, false)
+		return s.adopt([]byte(b.Text), b.Name, false, b.LocalRules, nil)
 	})))
 }
 
@@ -43,7 +46,7 @@ type moved struct {
 // its proxies become a set named after the profile, name. A template's rule
 // sets are the ones of the same name the library has, edited or not, and a
 // profile made from a template uses every source of the node library.
-func (s *Server) adopt(text []byte, name string, template bool) (*adoption, error) {
+func (s *Server) adopt(text []byte, name string, template, localRules bool, ids []string) (*adoption, error) {
 	sets, err := s.librarian(template)
 	if err != nil {
 		return nil, err
@@ -52,14 +55,19 @@ func (s *Server) adopt(text []byte, name string, template bool) (*adoption, erro
 	if err != nil {
 		return nil, err
 	}
-	out, err := profile.Adopt(text, profile.Library{AddSet: sets.add, AddSource: sources.add, Nodes: name})
+	out, err := profile.Adopt(text, profile.Library{AddSet: sets.add, AddSource: sources.add, Nodes: name, LocalRules: localRules})
 	if err != nil {
 		return nil, err
 	}
 	if template {
-		refs := make([]profile.SourceRef, len(sources.list))
-		for i, src := range sources.list {
-			refs[i] = profile.SourceRef{ID: src.ID, Name: src.Name}
+		var refs []profile.SourceRef
+		for _, src := range sources.list {
+			if ids == nil || slices.Contains(ids, src.ID) {
+				refs = append(refs, profile.SourceRef{ID: src.ID, Name: src.Name})
+			}
+		}
+		if ids != nil && len(refs) != len(ids) {
+			return nil, badRequest("选用的节点来源已变化，请重新选择")
 		}
 		if out, err = profile.UseSources(out, refs); err != nil {
 			return nil, err

@@ -360,7 +360,7 @@ function Sessions() {
   )
 }
 
-export function SettingsPage() {
+export function ProfilesPage() {
   return (
     <div className="mx-auto grid max-w-4xl gap-8 px-4 py-6 md:px-6">
       <Section
@@ -375,6 +375,13 @@ export function SettingsPage() {
       >
         <ProfileManager />
       </Section>
+    </div>
+  )
+}
+
+export function SettingsPage() {
+  return (
+    <div className="mx-auto grid max-w-4xl gap-8 px-4 py-6 md:px-6">
       <Section title="外观">
         <Appearance />
       </Section>

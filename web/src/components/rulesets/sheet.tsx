@@ -28,7 +28,8 @@ import { RuleSetPreview } from './preview'
 
 /** Library editing invalidates what pages show about rule sets. */
 export function ruleSetsChanged() {
-  void queryClient.invalidateQueries({ queryKey: ['rulesets'] })
+  for (const key of ['rulesets', 'compiled', 'resolve', 'inspect-live'])
+    void queryClient.invalidateQueries({ queryKey: [key] })
   if (useEditor.getState().profileId) void refreshInspection()
 }
 
@@ -151,9 +152,7 @@ export function RuleSetSheet({
       <SheetLayout
         title={set ? `编辑规则集合「${set.name}」` : '添加规则集合'}
         description={
-          set
-            ? '所有用到它的配置都跟着变，设备下次更新时拿到，不需要重新发布。'
-            : '存进规则库，每份配置的规则都能直接选用。'
+          users.length ? '同步到 ' + users.map((u) => '「' + u + '」').join('、') : '全局规则库'
         }
         footer={
           <>
@@ -161,7 +160,7 @@ export function RuleSetSheet({
               取消
             </Button>
             <Button onClick={submit} disabled={(touched && !valid) || save.isPending}>
-              {set ? '保存' : '添加'}
+              {set ? '保存' : '添加到规则库'}
             </Button>
           </>
         }
@@ -174,14 +173,6 @@ export function RuleSetSheet({
               submit()
             }}
           >
-            {users.length > 0 && (
-              <p className="rounded-lg border bg-muted/40 px-3 py-2 text-sm text-muted-foreground">
-                <span className="text-foreground">{users.map((u) => `「${u}」`).join('')}</span>
-                在用这个规则集合，保存后{users.length > 1 ? '它们' : '它'}
-                的设备下次更新时拿到新的规则。
-              </p>
-            )}
-
             <Field label="来源">
               <Segmented
                 value={form.kind}

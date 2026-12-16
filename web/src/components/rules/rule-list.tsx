@@ -30,22 +30,22 @@ import {
   type ReactNode,
 } from 'react'
 import { toast } from 'sonner'
+import { navigate } from 'wouter/use-browser-location'
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 
 import { OutboundPicker } from '@/components/outbound-picker'
-import { RuleSetSheet, type RuleSetTarget } from '@/components/rulesets/sheet'
 import { Button } from '@/components/ui/button'
 import { Dialog } from '@/components/ui/dialog'
 import { Empty } from '@/components/ui/misc'
 import { api } from '@/lib/api'
-import { useIntentOf } from '@/lib/intent'
+import { request, useIntentOf } from '@/lib/intent'
 import { headerTitle, ruleType, sections, splitRule, withTarget, type RuleRow } from '@/lib/rules'
 import { setsByName } from '@/lib/rulesets'
 import type { Diagnostic, RuleSet } from '@/lib/types'
 import { isMac } from '@/lib/utils'
 import { BUILTINS, outboundNames, uniqueName } from '@/lib/yaml'
-import { undo, useDiagnostics, useDoc, useEditor, useOutboundNames } from '@/store/editor'
+import { undoAction, useDiagnostics, useDoc, useEditor, useOutboundNames } from '@/store/editor'
 
 import { SectionAdd } from './add-rule'
 import { geoHint } from './condition'
@@ -232,7 +232,6 @@ export function RuleList({
   /** The header whose title is being edited. */
   const [editing, setEditing] = useState<string | null>(null)
   const [dialog, setDialog] = useState<EditedRule | null>(null)
-  const [sheet, setSheet] = useState<RuleSetTarget | null>(null)
   const [flash, setFlash] = useState<string | null>(null)
   const [active, setActive] = useState<RuleRow | null>(null)
   const [pendingScroll, setPendingScroll] = useState<string | null>(null)
@@ -390,7 +389,10 @@ export function RuleList({
         setEditing(null)
         focusList()
       },
-      editSet: (set) => setSheet({ set }),
+      editSet: (set) => {
+        navigate('/rulesets')
+        request({ kind: 'ruleset', id: set.id })
+      },
       remove: (id) => {
         const current = state.current.rows[find(id)]
         if (!current) return
@@ -408,7 +410,7 @@ export function RuleList({
         select(res.id)
         focusList()
         toast(current.kind === 'header' ? '已删除分组标题，规则都还在' : '已删除规则', {
-          action: { label: '撤销', onClick: () => undo() },
+          action: undoAction(),
         })
       },
       duplicate: (id) => {
@@ -672,14 +674,14 @@ export function RuleList({
   if (rows.length === 0) {
     return (
       <Empty icon={<ListPlusIcon />} title="还没有规则">
-        规则从上到下匹配，命中第一条就决定连接走哪个出口。在上面选一个规则集合或分类，添加第一条。
+        输入一个域名，再选择出口。
       </Empty>
     )
   }
   if (items.length === 0 && filter) {
     return (
       <Empty icon={<SearchXIcon />} title="没有匹配的规则">
-        换个关键词试试，可以搜规则集合、分类或出口的名称。
+        试试域名、规则集或出口名称。
       </Empty>
     )
   }
@@ -810,11 +812,6 @@ export function RuleList({
               focusList()
             }}
           />
-        )}
-      </Dialog>
-      <Dialog open={sheet !== null} onOpenChange={(o) => !o && setSheet(null)}>
-        {sheet && (
-          <RuleSetSheet key={sheet.set?.id ?? '+'} target={sheet} onDone={() => setSheet(null)} />
         )}
       </Dialog>
     </DndContext>

@@ -1,15 +1,13 @@
-import { useQuery } from '@tanstack/react-query'
 import { useVirtualizer } from '@tanstack/react-virtual'
-import { CopyIcon, PencilIcon, SearchIcon, SquareCodeIcon, XIcon } from 'lucide-react'
+import { CopyIcon, SearchIcon, SquareCodeIcon, XIcon } from 'lucide-react'
 import { useMemo, useRef } from 'react'
 import { toast } from 'sonner'
 import { navigate } from 'wouter/use-browser-location'
 
-import { kindOf, providersOf } from '@/components/library/model'
+import { providersOf } from '@/components/library/model'
 import { Button } from '@/components/ui/button'
 import { Select, Tooltip } from '@/components/ui/menu'
 import { Badge, Card, Mono, Spinner } from '@/components/ui/misc'
-import { api } from '@/lib/api'
 import { request } from '@/lib/intent'
 import type { Node } from '@/lib/types'
 import { copyText } from '@/lib/utils'
@@ -50,28 +48,18 @@ export function AllNodes({
   onSource,
   query,
   onQuery,
-  onEditSet,
 }: {
   source: SourceFilter
   onSource: (source: SourceFilter) => void
   query: string
   onQuery: (query: string) => void
-  /** Opens a set of nodes of the library. */
-  onEditSet: (name: string) => void
 }) {
   const doc = useDoc()
   const profileId = useEditor((s) => s.profileId)
   const nodes = useEditor((s) => s.inspection?.nodes)
   const states = useEditor((s) => s.inspection?.providers)
-  const library = useQuery({ queryKey: ['sources'], queryFn: api.sources })
   const list = useMemo(() => providersOf(doc), [doc])
   const providers = useMemo(() => list.map((p) => p.name), [list])
-  // Sets of the library open in the sheet; others are edited as YAML.
-  const sets = useMemo(
-    () =>
-      new Set(list.filter((p) => p.id && kindOf(p, library.data) === 'nodes').map((p) => p.name)),
-    [list, library.data],
-  )
   const pending = providers.filter((p) => {
     const st = states?.[p]
     return !st || st.status === 'pending' || st.refreshing
@@ -136,11 +124,7 @@ export function AllNodes({
 
   return (
     <section className="grid gap-4">
-      <SectionHeader
-        title="全部节点"
-        count={shown === total ? total : `${shown} / ${total}`}
-        description="选用的订阅和自己的节点汇总在这里，名称是设备上看到的样子，策略组和规则可以直接用这些名称。订阅里的节点由机场决定，只能查看。"
-      />
+      <SectionHeader title="草稿预览" count={shown === total ? total : `${shown} / ${total}`} />
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative min-w-48 flex-1 sm:max-w-xs">
           <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
@@ -226,9 +210,7 @@ export function AllNodes({
                         icon: <SquareCodeIcon />,
                         run: () => showInYAML(profileId, n.name),
                       }
-                    : sets.has(n.source)
-                      ? { label: '编辑这组', icon: <PencilIcon />, run: () => onEditSet(n.source) }
-                      : { label: '复制节点名', icon: <CopyIcon />, run: () => void copy(n.name) }
+                    : { label: '复制节点名', icon: <CopyIcon />, run: () => void copy(n.name) }
                 return (
                   <div
                     key={`n:${n.source}:${v.index}`}

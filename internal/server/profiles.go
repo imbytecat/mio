@@ -170,11 +170,14 @@ func (s *Server) profileRoutes(api *http.ServeMux) {
 }
 
 type createRequest struct {
-	Name     string `json:"name"`
-	Template string `json:"template"`
-	YAML     string `json:"yaml"`
-	URL      string `json:"url"`
-	From     string `json:"from"`
+	// nil retains the all-sources template behavior for older clients.
+	Sources    []string `json:"sources"`
+	LocalRules bool     `json:"localRules"`
+	Name       string   `json:"name"`
+	Template   string   `json:"template"`
+	YAML       string   `json:"yaml"`
+	URL        string   `json:"url"`
+	From       string   `json:"from"`
 }
 
 func (s *Server) createProfile(r *http.Request, b createRequest) (any, error) {
@@ -224,7 +227,7 @@ func (s *Server) createProfile(r *http.Request, b createRequest) (any, error) {
 		}
 		// Profiles only use the libraries: what the config writes itself
 		// moves there.
-		a, err := s.adopt([]byte(body), name, template)
+		a, err := s.adopt([]byte(body), name, template, b.LocalRules && !template, b.Sources)
 		if err != nil {
 			return nil, err
 		}

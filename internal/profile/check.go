@@ -2,6 +2,7 @@ package profile
 
 import (
 	"fmt"
+	"maps"
 	"net/url"
 	"slices"
 	"strings"
@@ -138,7 +139,42 @@ func validURL(s string) bool {
 
 // libraryKeys are what an entry using a source of the library may say: the
 // rest is the source's, in the library.
-var libraryKeys = []string{"type", "url", "dialer-proxy"}
+var libraryKeys = []string{"type", "url", "dialer-proxy", "filter", "exclude-filter", "exclude-type", "override"}
+
+func (p ProxyProvider) validateRefinement() error {
+	if slices.Contains(p.Keys, "override") && p.Override == nil {
+		return fmt.Errorf("override 需要一组键值")
+	}
+	for _, k := range slices.Sorted(maps.Keys(p.Override)) {
+		v := p.Override[k]
+		switch {
+		case slices.Contains(overrideSettings, k):
+			if _, ok := v.(bool); !ok {
+				return fmt.Errorf("override.%s 需要 true 或 false", k)
+			}
+		case k == "additional-prefix" || k == "additional-suffix":
+			if _, ok := v.(string); !ok {
+				return fmt.Errorf("override.%s 需要字符串", k)
+			}
+		case k == "proxy-name":
+			rules, ok := v.([]any)
+			if !ok {
+				return fmt.Errorf("override.proxy-name 需要改名规则列表")
+			}
+			for _, item := range rules {
+				m, _ := item.(map[string]any)
+				_, target := m["target"].(string)
+				if pattern, ok := m["pattern"].(string); !ok || pattern == "" || !target {
+					return fmt.Errorf("改名规则需要填写 pattern 和 target")
+				}
+			}
+		default:
+			return fmt.Errorf("不支持 override.%s", k)
+		}
+	}
+	_, err := p.Refine(nil)
+	return err
+}
 
 func (d *checker) proxyProviders() {
 	// Through whose nodes the nodes of a provider connect.
@@ -168,7 +204,12 @@ func (d *checker) proxyProviders() {
 			continue
 		}
 		if extra := slices.DeleteFunc(slices.Clone(p.Keys), func(k string) bool { return slices.Contains(libraryKeys, k) }); len(extra) > 0 {
-			d.add("error", p.Line, fmt.Sprintf("%s 的 %s 在节点库里设置，配置里只能给它选前置代理（dialer-proxy）", p.Name, strings.Join(extra, "、")), path...)
+			d.add("error", p.Line, fmt.Sprintf("%s 引用节点库时不支持 %s，请在节点库管理来源", p.Name, strings.Join(extra, "、")), path...)
+		}
+		if err := p.validateRefinement(); err != nil {
+			d.add("error", p.Line, fmt.Sprintf("%s：%s", p.Name, err), path...)
+		} else if nodes, known := d.placed[p.Name]; known && len(nodes) == 0 && (p.Filter != "" || p.ExcludeFilter != "" || p.ExcludeType != "") {
+			d.add("error", p.Line, p.Name+" 在这份配置里没有匹配的节点，请调整筛选条件", path...)
 		}
 		used := all || slices.ContainsFunc(d.c.Groups, func(g Group) bool { return slices.Contains(g.Use, p.Name) }) ||
 			slices.ContainsFunc(d.placed[p.Name], func(n ProviderNode) bool { return d.named[n.As] })
@@ -314,9 +355,13 @@ func (d *checker) ruleProviders() {
 	}
 }
 
-// Rule types a profile's rules use directly: sets of the rule library, the
-// categories of the device's Geo databases, and the final MATCH. The rest
-// belongs in rule sets.
+// Legacy imports can group runs of these individual conditions into sets.
+// Rules written in the panel are kept directly in the profile.
+var localRules = map[string]bool{
+	"DOMAIN": true, "DOMAIN-SUFFIX": true, "DOMAIN-KEYWORD": true, "IP-CIDR": true, "IP-CIDR6": true,
+	"PROCESS-NAME": true, "PROCESS-PATH": true, "DST-PORT": true,
+}
+
 var directRules = map[string]bool{"RULE-SET": true, "GEOSITE": true, "GEOIP": true, "MATCH": true}
 
 func (d *checker) rules() {
@@ -339,12 +384,12 @@ func (d *checker) rules() {
 			if d.c.RuleProvider(r.Payload) == nil {
 				d.add("error", r.Line, fmt.Sprintf("规则集合 %s 不存在", r.Payload), path...)
 			}
-		case directRules[r.Type]:
+		case directRules[r.Type] || localRules[r.Type]:
 		case setLine(r) != "":
 			d.out = append(d.out, Diagnostic{Level: "error", Path: path, Line: r.Line, Fix: FixAdopt,
 				Message: fmt.Sprintf("%s 规则要放进规则集合才能使用", r.Type)})
 		default:
-			d.add("error", r.Line, "规则只能用规则集合、GEOSITE、GEOIP 或 MATCH，这条也放不进规则集合，请改写或删除", path...)
+			d.add("error", r.Line, "不支持这条复杂规则，请改写为单条条件或使用规则集合", path...)
 		}
 		d.outbound(r.Target, r.Line, fmt.Sprintf("出口 %s 不存在", r.Target), path...)
 	}

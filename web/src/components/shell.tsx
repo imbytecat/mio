@@ -31,7 +31,7 @@ import {
   WaypointsIcon,
 } from 'lucide-react'
 import { Dialog as D } from 'radix-ui'
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
 import { Link } from 'wouter'
 import { navigate, usePathname } from 'wouter/use-browser-location'
@@ -94,17 +94,17 @@ const PROFILE_NAV: NavItem[] = [
   { path: '/groups', label: '策略组', icon: <WaypointsIcon />, keys: ['proxy-groups'] },
   {
     path: '/rules',
-    label: '规则',
+    label: '分流规则',
     icon: <ListTreeIcon />,
     keys: ['rules', 'rule-providers'],
   },
   { path: '/dns', label: 'DNS', icon: <GlobeIcon />, keys: ['dns'] },
-  { path: '/general', label: '通用', icon: <SlidersHorizontalIcon /> },
-  { path: '/yaml', label: 'YAML', icon: <CodeIcon /> },
+  { path: '/general', label: '通用设置', icon: <SlidersHorizontalIcon /> },
+  { path: '/yaml', label: 'YAML 编辑器', icon: <CodeIcon /> },
 ]
 
 const DELIVERY_NAV: NavItem[] = [
-  { path: '/links', label: '订阅链接', icon: <LinkIcon /> },
+  { path: '/links', label: '设备与订阅', icon: <LinkIcon /> },
   { path: '/history', label: '历史版本', icon: <HistoryIcon /> },
 ]
 
@@ -177,12 +177,21 @@ function PublishState({ profile }: { profile: ProfileInfo }) {
   )
 }
 
-function ProfileSwitcher() {
+function useNavigationProfile() {
+  const active = useEditor((s) => s.profileId)
   const profiles = useQuery({ queryKey: ['profiles'], queryFn: api.profiles })
-  const current = useEditor((s) => s.profileId)
-  const name = useEditor((s) => s.name)
+  const last = active ?? localStorage.getItem('mio-last-profile')
+  return profiles.data?.find((p) => p.id === last) ?? profiles.data?.[0]
+}
+
+function ProfileSwitcher({ onNavigate }: { onNavigate?: () => void }) {
+  const profiles = useQuery({ queryKey: ['profiles'], queryFn: api.profiles })
+  const profile = useNavigationProfile()
+  const current = profile?.id
+  const name = profile?.name ?? ''
   const go = async (id: string) => {
     await flush()
+    onNavigate?.()
     navigate(`/p/${id}`)
   }
   return (
@@ -223,8 +232,8 @@ function ProfileSwitcher() {
           <PlusIcon />
           新建配置
         </DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => navigate('/settings')}>
-          <SettingsIcon />
+        <DropdownMenuItem onSelect={() => navigate('/profiles')}>
+          <LayersIcon />
           管理配置
         </DropdownMenuItem>
       </DropdownMenuContent>
@@ -246,12 +255,12 @@ async function logout() {
 }
 
 function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
-  const profileId = useEditor((s) => s.profileId)
+  const profileId = useNavigationProfile()?.id
   const pathname = usePathname()
   const base = profileId ? `/p/${profileId}` : ''
   const openPalette = usePalette((s) => s.setOpen)
   return (
-    <div className="flex h-full flex-col gap-4 px-3 py-3">
+    <div className="flex h-full flex-col gap-3 overflow-y-auto px-3 py-3 [&>*]:shrink-0">
       <div className="flex h-8 items-center gap-2 px-1">
         <img src={logo} alt="" className="size-6" />
         <span className="text-[15px] font-semibold tracking-tight">Mio</span>
@@ -260,37 +269,18 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
             variant="ghost"
             size="icon-sm"
             className="ml-auto text-muted-foreground"
-            onClick={() => openPalette(true)}
+            aria-label="命令面板"
+            onClick={() => {
+              onNavigate?.()
+              openPalette(true)
+            }}
           >
             <CommandIcon />
           </Button>
         </Tooltip>
       </div>
-      <ProfileSwitcher />
-      {profileId && (
-        <nav className="grid gap-0.5">
-          {PROFILE_NAV.map((item) => (
-            <NavLink
-              key={item.path}
-              item={item}
-              base={base}
-              {...(onNavigate ? { onNavigate } : {})}
-            />
-          ))}
-          <div className="mt-4 mb-1 px-2.5 text-[11px] font-medium tracking-wider text-muted-foreground/70">
-            分发
-          </div>
-          {DELIVERY_NAV.map((item) => (
-            <NavLink
-              key={item.path}
-              item={item}
-              base={base}
-              {...(onNavigate ? { onNavigate } : {})}
-            />
-          ))}
-        </nav>
-      )}
-      <div className="mt-auto grid gap-0.5">
+      <div className="grid gap-0.5">
+        <div className="px-2.5 pb-1 text-xs font-medium text-muted-foreground">全局资源</div>
         <Link
           href="~/sources"
           onClick={onNavigate}
@@ -306,6 +296,43 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
         >
           <BookMarkedIcon />
           规则库
+        </Link>
+      </div>
+      <div className="grid gap-2 border-t pt-3">
+        <div className="px-2.5 text-xs font-medium text-muted-foreground">当前配置</div>
+        <ProfileSwitcher {...(onNavigate ? { onNavigate } : {})} />
+      </div>
+      {profileId && (
+        <nav className="grid gap-0.5">
+          {PROFILE_NAV.map((item) => (
+            <NavLink
+              key={item.path}
+              item={item}
+              base={base}
+              {...(onNavigate ? { onNavigate } : {})}
+            />
+          ))}
+          <div className="mt-2 mb-1 px-2.5 text-[11px] font-medium tracking-wider text-muted-foreground/70">
+            发布与分发
+          </div>
+          {DELIVERY_NAV.map((item) => (
+            <NavLink
+              key={item.path}
+              item={item}
+              base={base}
+              {...(onNavigate ? { onNavigate } : {})}
+            />
+          ))}
+        </nav>
+      )}
+      <div className="mt-auto grid gap-0.5 border-t pt-2">
+        <Link
+          href="~/profiles"
+          onClick={onNavigate}
+          className={cn(navItem, pathname === '/profiles' && navActive)}
+        >
+          <LayersIcon />
+          管理配置
         </Link>
         <Link
           href="~/logs"
@@ -340,6 +367,7 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
               variant="ghost"
               size="icon-sm"
               className="text-muted-foreground"
+              aria-label="退出登录"
               onClick={() => void logout()}
             >
               <LogOutIcon />
@@ -420,8 +448,18 @@ function ConflictDialog() {
   )
 }
 
-function TopBar({ title, onMenu }: { title: ReactNode; onMenu: () => void }) {
+function TopBar({
+  title,
+  onMenu,
+  editing,
+}: {
+  title: ReactNode
+  onMenu: () => void
+  editing: boolean
+}) {
   const profileId = useEditor((s) => s.profileId)
+  const path = usePathname()
+  const overview = path === '/p/' + profileId || path === '/p/' + profileId + '/'
   const canUndo = useEditor((s) => s.past.length > 0)
   const canRedo = useEditor((s) => s.future.length > 0)
   const dirty = useDirty()
@@ -440,12 +478,17 @@ function TopBar({ title, onMenu }: { title: ReactNode; onMenu: () => void }) {
         <MenuIcon />
       </Button>
       <div className="min-w-0 flex-1 truncate text-[13.5px] font-medium">{title}</div>
-      {profileId && (
+      {editing && profileId && (
         <>
           <div className="mr-1 hidden sm:block">
             <SaveState />
           </div>
-          <div className="mr-1 flex items-center text-muted-foreground">
+          <div
+            className={cn(
+              'mr-1 flex items-center text-muted-foreground',
+              !canUndo && !canRedo && 'max-sm:hidden',
+            )}
+          >
             <Tooltip content="撤销" shortcut={`${modKey} Z`}>
               <Button
                 variant="ghost"
@@ -460,6 +503,7 @@ function TopBar({ title, onMenu }: { title: ReactNode; onMenu: () => void }) {
             <Tooltip content="重做" shortcut={`${modKey} ⇧ Z`}>
               <Button
                 variant="ghost"
+                className="max-sm:disabled:hidden"
                 size="icon-sm"
                 disabled={!canRedo}
                 onClick={() => notify(redo(), '已重做')}
@@ -470,24 +514,26 @@ function TopBar({ title, onMenu }: { title: ReactNode; onMenu: () => void }) {
             </Tooltip>
           </div>
           <Tooltip content="测试一个域名会走哪条规则" shortcut={`${modKey} J`}>
-            <Button variant="outline" size="sm" onClick={() => openTester()}>
+            <Button variant="outline" size="sm" aria-label="测试分流" onClick={() => openTester()}>
               <ScanSearchIcon />
               <span className="hidden lg:inline">测试</span>
             </Button>
           </Tooltip>
-          <Tooltip
-            content={dirty ? '把草稿发布给设备' : '设备已在使用当前内容'}
-            shortcut={`${modKey} S`}
-          >
-            <Button
-              size="sm"
-              variant={dirty ? 'default' : 'outline'}
-              onClick={() => openPublish(true)}
+          {!overview && (
+            <Tooltip
+              content={dirty ? '把草稿发布给设备' : '查看已发布的版本'}
+              shortcut={`${modKey} S`}
             >
-              <RocketIcon />
-              {dirty ? '发布' : `第 ${publishedNumber} 版`}
-            </Button>
-          </Tooltip>
+              <Button
+                size="sm"
+                variant={dirty ? 'default' : 'outline'}
+                onClick={() => (dirty ? openPublish(true) : navigate(`/p/${profileId}/history`))}
+              >
+                <RocketIcon />
+                {dirty ? '发布' : `第 ${publishedNumber} 版`}
+              </Button>
+            </Tooltip>
+          )}
         </>
       )}
     </header>
@@ -498,20 +544,43 @@ function notify(label: string | null, verb: string) {
   if (label) toast(`${verb}：${label}`, { duration: 1500 })
 }
 
-export function Shell({ title, children }: { title?: ReactNode; children: ReactNode }) {
+export function Shell({
+  title,
+  children,
+  editing = false,
+}: {
+  title?: ReactNode
+  children: ReactNode
+  editing?: boolean
+}) {
   const [menu, setMenu] = useState(false)
   const profileId = useEditor((s) => s.profileId)
   const openTester = useTester((s) => s.show)
   const openPublish = usePublish((s) => s.setOpen)
+  const dirty = useDirty()
   const setPalette = usePalette((s) => s.setOpen)
+  useEffect(() => {
+    if (!editing) {
+      useTester.getState().hide()
+      usePublish.getState().setOpen(false)
+    }
+  }, [editing])
 
   useHotkeys([
     { combo: 'mod+k', handler: () => setPalette(true), inInputs: true },
-    { combo: 'mod+j', handler: () => profileId && openTester(), inInputs: true },
-    { combo: 'mod+s', handler: () => profileId && openPublish(true), inInputs: true },
-    { combo: 'mod+z', handler: () => notify(undo(), '已撤销') },
-    { combo: 'mod+shift+z', handler: () => notify(redo(), '已重做') },
-    { combo: 'mod+y', handler: () => notify(redo(), '已重做') },
+    ...(editing && profileId
+      ? [
+          { combo: 'mod+j', handler: () => profileId && openTester(), inInputs: true },
+          {
+            combo: 'mod+s',
+            handler: () => (dirty ? openPublish(true) : navigate('/p/' + profileId + '/history')),
+            inInputs: true,
+          },
+          { combo: 'mod+z', handler: () => notify(undo(), '已撤销') },
+          { combo: 'mod+shift+z', handler: () => notify(redo(), '已重做') },
+          { combo: 'mod+y', handler: () => notify(redo(), '已重做') },
+        ]
+      : []),
   ])
 
   return (
@@ -531,12 +600,12 @@ export function Shell({ title, children }: { title?: ReactNode; children: ReactN
       </D.Root>
       <div className="flex min-w-0 flex-1 flex-col md:py-2 md:pr-2">
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background md:rounded-xl md:shadow-panel">
-          <TopBar title={title} onMenu={() => setMenu(true)} />
+          <TopBar editing={editing} title={title} onMenu={() => setMenu(true)} />
           <main className="min-h-0 flex-1 overflow-y-auto">{children}</main>
         </div>
       </div>
-      <Palette />
-      {profileId && (
+      <Palette editing={editing} />
+      {editing && profileId && (
         <>
           <Tester />
           <PublishDialog />

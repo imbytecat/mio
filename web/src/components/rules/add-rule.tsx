@@ -116,7 +116,7 @@ export function AddRule({
       onChange={pick}
       open={picking}
       onOpenChange={setPicking}
-      placeholder={section ? '选择规则集合或分类' : '添加规则：选择规则集合或分类'}
+      placeholder={section ? '输入域名、IP 或选择规则集' : '输入域名、IP、应用，或选择规则集'}
       className={cn(!section && 'min-w-60 flex-1')}
     />
   )

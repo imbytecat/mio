@@ -352,7 +352,7 @@ function Form() {
         />
       </Section>
 
-      <Section id="dns.behavior" title="查询行为">
+      <Section defaultOpen={false} id="dns.behavior" title="查询行为">
         <SwitchRow
           path={dns('respect-rules')}
           label="查询遵循规则"
@@ -370,7 +370,7 @@ function Form() {
           path={dns('use-hosts')}
           label="使用配置里的 hosts"
           def
-          hint="先查「通用」页设置的 hosts"
+          hint="先查「通用设置」中的 Hosts"
         />
         <SwitchRow
           path={dns('use-system-hosts')}

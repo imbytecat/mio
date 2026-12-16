@@ -175,6 +175,7 @@ export function RuleSetsPage() {
   const library = useQuery({
     queryKey: ['rulesets'],
     queryFn: api.ruleSets,
+    staleTime: 0,
     // New lists download in the background.
     refetchInterval: (q) => (q.state.data?.some(busy) ? 1500 : false),
   })
@@ -283,8 +284,7 @@ export function RuleSetsPage() {
             </div>
           }
         >
-          规则集合是一组域名、IP 段或规则，每份配置的规则都从这里选用。geosite、geoip
-          分类不用建集合，在规则页直接选。
+          把多个配置都会用到的域名和 IP 存在这里。
         </Empty>
       </Card>
     )
@@ -319,7 +319,7 @@ export function RuleSetsPage() {
             <SectionHeader
               title="下载的列表"
               count={remote.length}
-              description="网上的规则列表，Surge、Quantumult X、Clash 等格式都行。Mio 定时下载，转换成 Mihomo 的写法交给设备。"
+              description="自动更新，所有引用的配置共享。"
               actions={
                 <>
                   {remoteAll.length > 1 && (
@@ -346,7 +346,6 @@ export function RuleSetsPage() {
             <SectionHeader
               title="自己写的"
               count={manual.length}
-              description="自己的域名、IP 段或规则，比如公司内网、常去的网站。"
               actions={
                 <Button size="sm" variant="outline" onClick={() => add('manual')}>
                   <PencilLineIcon />

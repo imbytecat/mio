@@ -1,6 +1,9 @@
 import { useMutation, useQuery } from '@tanstack/react-query'
 import {
   ArrowLeftIcon,
+  ChevronRightIcon,
+  GlobeIcon,
+  ServerIcon,
   CheckIcon,
   ClipboardPasteIcon,
   CopyIcon,
@@ -13,7 +16,9 @@ import { navigate } from 'wouter/use-browser-location'
 
 import logo from '@/assets/mio.svg'
 import { providersOf } from '@/components/library/model'
+import { SourceSheet, type AddMode } from '@/components/library/source-sheet'
 import { Button } from '@/components/ui/button'
+import { Dialog } from '@/components/ui/dialog'
 import { Field, Input, Textarea } from '@/components/ui/input'
 import { Segmented, Select } from '@/components/ui/menu'
 import { Glow } from '@/components/ui/misc'
@@ -77,6 +82,10 @@ function Choice({
 export function Onboarding() {
   const templates = useQuery({ queryKey: ['templates'], queryFn: api.templates })
   const profiles = useQuery({ queryKey: ['profiles'], queryFn: api.profiles })
+  const library = useQuery({ queryKey: ['sources'], queryFn: api.sources })
+  const [selected, setSelected] = useState<string[]>([])
+  const [start, setStart] = useState(true)
+  const [mode, setMode] = useState<AddMode | null>(null)
   const first = (profiles.data?.length ?? 0) === 0
   const [source, setSource] = useState<Source>('template')
   const [template, setTemplate] = useState('minimal')
@@ -87,10 +96,15 @@ export function Onboarding() {
   const fileInput = useRef<HTMLInputElement>(null)
 
   const create = useMutation({
-    mutationFn: async () => {
-      await flush()
+    mutationFn: async (quick?: string) => {
+      if (!(await flush())) throw new Error('请先保存当前配置')
+      if (quick)
+        return api.createProfile({ name: '我的配置', template: 'minimal', sources: [quick] })
       const body: CreateProfile = { name: name.trim() || defaultName() }
-      if (source === 'template') body.template = template
+      if (source === 'template') {
+        body.template = template
+        body.sources = selected
+      }
       if (source === 'yaml') body.yaml = yaml
       if (source === 'url') body.url = url.trim()
       if (source === 'copy') body.from = from
@@ -98,6 +112,8 @@ export function Onboarding() {
     },
     onSuccess: (p) => {
       void queryClient.invalidateQueries({ queryKey: ['profiles'] })
+      void queryClient.invalidateQueries({ queryKey: ['sources'] })
+      void queryClient.invalidateQueries({ queryKey: ['rulesets'] })
       // A shared config wants its subscriptions first.
       navigate(source === 'yaml' && hasSlots(yaml) ? `/p/${p.id}/proxies` : `/p/${p.id}`)
     },
@@ -120,33 +136,116 @@ export function Onboarding() {
     (source === 'url' && /^https?:\/\/\S+$/.test(url.trim())) ||
     (source === 'copy' && from)
 
+  if (profiles.isPending) return null
+  if (first && start)
+    return (
+      <div className="relative isolate flex min-h-dvh flex-col items-center justify-center bg-app px-5 py-12">
+        <Glow />
+        <div className="grid w-full max-w-md gap-7">
+          <div className="text-center">
+            <img src={logo} alt="" className="mx-auto mb-4 size-12 drop-shadow-sm" />
+            <h1 className="text-2xl font-semibold tracking-tight">欢迎使用 Mio</h1>
+          </div>
+          <div className="divide-y overflow-hidden rounded-2xl bg-card shadow-panel">
+            {[
+              {
+                icon: GlobeIcon,
+                title: '添加订阅',
+                hint: '用机场订阅地址快速开始',
+                run: () => setMode('subscription'),
+              },
+              {
+                icon: ServerIcon,
+                title: '添加节点',
+                hint: '手动填写、粘贴链接或识别二维码',
+                run: () => setMode('manual'),
+              },
+              {
+                icon: FileUpIcon,
+                title: '导入配置',
+                hint: '文件、网址或 YAML',
+                run: () => {
+                  setSource('yaml')
+                  setStart(false)
+                },
+              },
+              {
+                icon: LayoutTemplateIcon,
+                title: '从模板创建',
+                hint: library.data?.length ? '选用节点库里的来源' : '简洁、精细分流或空白配置',
+                run: () => {
+                  setSource('template')
+                  setStart(false)
+                },
+              },
+            ].map(({ icon: Icon, title, hint, run }) => (
+              <button
+                type="button"
+                disabled={create.isPending}
+                className="flex w-full items-center gap-4 p-5 text-left transition hover:bg-muted/60"
+                key={title}
+                onClick={run}
+              >
+                <span className="grid size-10 place-items-center rounded-xl bg-brand/10 text-brand">
+                  <Icon className="size-5" />
+                </span>
+                <span className="grid flex-1 gap-1">
+                  <span className="text-[15px] font-medium">{title}</span>
+                  <span className="text-[13px] text-muted-foreground">{hint}</span>
+                </span>
+                <ChevronRightIcon className="size-4 text-muted-foreground" />
+              </button>
+            ))}
+          </div>
+          {create.isPending && (
+            <p className="text-center text-sm text-muted-foreground">正在创建配置…</p>
+          )}
+        </div>
+        <Dialog open={mode !== null} onOpenChange={(o) => !o && setMode(null)}>
+          {mode && (
+            <SourceSheet
+              initialMode={mode}
+              source={null}
+              onDone={() => setMode(null)}
+              onSaved={(s) => {
+                setSelected([s.id])
+                create.mutate(s.id, {
+                  onError: () => {
+                    setStart(false)
+                    setSource('template')
+                  },
+                })
+                return undefined
+              }}
+            />
+          )}
+        </Dialog>
+      </div>
+    )
   return (
     <div className="relative isolate min-h-full overflow-hidden bg-app px-4 py-12 sm:py-16">
       <Glow />
-      {!first && (
+      {
         <Button
           variant="ghost"
           size="sm"
           className="absolute top-4 left-4 text-muted-foreground"
-          onClick={() => history.back()}
+          onClick={() => (first ? setStart(true) : history.back())}
         >
           <ArrowLeftIcon />
           返回
         </Button>
-      )}
+      }
       <div className="mx-auto grid max-w-2xl gap-7">
         <div className="flex flex-col items-center text-center">
           <img src={logo} alt="" className="mb-5 size-11 drop-shadow-sm" />
           <h1 className="text-xl font-semibold tracking-tight">
             {first ? '创建第一份配置' : '新建配置'}
           </h1>
-          <p className="mt-1.5 max-w-md text-sm leading-relaxed text-balance text-muted-foreground">
-            一份配置就是一个 Mihomo
-            配置文件：节点、策略组和规则。之后可以在面板里逐项修改，也可以直接编辑 YAML。
-          </p>
         </div>
         <div className="grid gap-5 rounded-xl bg-card p-5 shadow-panel sm:p-6">
           <Segmented
+            className="max-sm:grid max-sm:grid-cols-2"
             value={source}
             onChange={setSource}
             options={[
@@ -206,10 +305,48 @@ export function Onboarding() {
               ))}
             </div>
           )}
+          {source === 'template' && !!library.data?.length && (
+            <Field
+              label="从节点库选用"
+              aside={
+                <button
+                  className="text-xs text-brand"
+                  onClick={() =>
+                    setSelected(
+                      selected.length === library.data.length ? [] : library.data.map((s) => s.id),
+                    )
+                  }
+                >
+                  {selected.length === library.data.length ? '清空' : '全选'}
+                </button>
+              }
+            >
+              <div className="max-h-48 divide-y overflow-auto rounded-lg border">
+                {library.data.map((s) => (
+                  <label key={s.id} className="flex items-center gap-3 p-3 text-sm hover:bg-muted">
+                    <input
+                      type="checkbox"
+                      className="size-4 accent-brand"
+                      checked={selected.includes(s.id)}
+                      onChange={(e) =>
+                        setSelected(
+                          e.target.checked
+                            ? [...selected, s.id]
+                            : selected.filter((id) => id !== s.id),
+                        )
+                      }
+                    />
+                    <span className="flex-1 truncate">{s.name}</span>
+                    <span className="text-xs text-muted-foreground">{s.state.count} 个节点</span>
+                  </label>
+                ))}
+              </div>
+            </Field>
+          )}
           {source === 'yaml' && (
             <Field
               label="Mihomo 配置"
-              hint="注释和顺序都会保留，配置里直接写的节点和规则会移进节点库和规则库。朋友分享的配置也粘贴在这里，或者读取发来的文件，创建后在「节点」页给每个订阅选一个你自己的。"
+              hint="节点和远程列表会存入共享库。"
               aside={
                 <Button
                   variant="ghost"
@@ -251,10 +388,7 @@ export function Onboarding() {
             </Field>
           )}
           {source === 'url' && (
-            <Field
-              label="配置文件地址"
-              hint="下载一次完整的 Mihomo / Clash 配置作为起点。只想添加机场节点的话，用模板创建后在「节点」页添加订阅更合适。"
-            >
+            <Field label="配置文件地址" hint="仅导入一次完整配置。机场订阅请从「添加订阅」开始。">
               <Input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://…" />
             </Field>
           )}
@@ -277,7 +411,7 @@ export function Onboarding() {
             />
           </Field>
           <div className="flex justify-end">
-            <Button disabled={!valid || create.isPending} onClick={() => create.mutate()}>
+            <Button disabled={!valid || create.isPending} onClick={() => create.mutate(undefined)}>
               {create.isPending ? '正在创建…' : '创建并打开'}
             </Button>
           </div>
