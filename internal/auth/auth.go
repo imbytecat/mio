@@ -21,9 +21,9 @@ import (
 	"github.com/alexedwards/argon2id"
 	"github.com/alexedwards/scs/sqlite3store"
 	"github.com/alexedwards/scs/v2"
-	"github.com/mileusna/useragent"
 	"golang.org/x/time/rate"
 
+	"github.com/imbytecat/mio/internal/clientinfo"
 	"github.com/imbytecat/mio/internal/logs"
 )
 
@@ -76,7 +76,8 @@ func New(db *sql.DB) (*Auth, error) {
 		stop:     sync.OnceFunc(store.StopCleanup),
 		attempts: rate.NewLimiter(rate.Every(3*time.Second), 6),
 		sessions: &scs.SessionManager{
-			Store: store, Codec: scs.GobCodec{}, HashTokenInStore: true,
+			Store: &sessionStore{SQLite3Store: store, db: db},
+			Codec: scs.GobCodec{}, HashTokenInStore: true,
 			Lifetime: sessionLifetime, IdleTimeout: idleTimeout,
 			Cookie: scs.SessionCookie{Name: "mio", Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode, Persist: true},
 			ErrorFunc: func(w http.ResponseWriter, _ *http.Request, err error) {
@@ -105,6 +106,7 @@ func (a *Auth) Middleware(next http.Handler) http.Handler {
 	secure.Cookie.Secure = true
 	tls := secure.LoadAndSave(next)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r = r.WithContext(context.WithValue(r.Context(), requestKey{}, new(requestSession)))
 		if r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https" {
 			tls.ServeHTTP(w, r)
 		} else {
@@ -195,14 +197,17 @@ func (a *Auth) Status(ctx context.Context) (Status, error) {
 	return Status{SetupRequired: v == 0, Authenticated: v > 0 && v == a.sessions.GetInt64(ctx, "generation")}, nil
 }
 
-// device names the browser of a request, such as "Chrome · macOS".
+// Device metadata is informational only. Keep the bounded input for the
+// lifetime of the session so parser improvements apply to existing sessions.
 func device(r *http.Request) string {
-	ua := useragent.Parse(r.UserAgent())
-	name := cmp.Or(ua.Name, "浏览器")
-	if ua.OS != "" {
-		name += " · " + ua.OS
+	return clientinfo.Parse(r.UserAgent()).Label("未知浏览器")
+}
+
+func (a *Auth) client(ctx context.Context) clientinfo.Info {
+	if raw, ok := a.sessions.Get(ctx, "userAgent").(string); ok {
+		return clientinfo.Parse(raw)
 	}
-	return name
+	return clientinfo.Legacy(a.sessions.GetString(ctx, "device"))
 }
 
 func (a *Auth) signIn(r *http.Request, version int64) error {
@@ -212,8 +217,11 @@ func (a *Auth) signIn(r *http.Request, version int64) error {
 	}
 	a.sessions.Put(ctx, "generation", version)
 	a.sessions.Put(ctx, "id", rand.Text())
-	a.sessions.Put(ctx, "device", device(r))
-	a.sessions.Put(ctx, "created", time.Now().Unix())
+	a.sessions.Remove(ctx, "device")
+	a.sessions.Put(ctx, "userAgent", clientinfo.Clean(r.UserAgent(), clientinfo.SessionLimit))
+	now := time.Now().Unix()
+	a.sessions.Put(ctx, "created", now)
+	a.sessions.Put(ctx, "lastActive", now)
 	return nil
 }
 
@@ -288,7 +296,10 @@ func (a *Auth) Login(r *http.Request, password string) error {
 }
 
 func (a *Auth) Logout(r *http.Request) error {
-	name := a.sessions.GetString(r.Context(), "device")
+	var name string
+	if a.sessions.GetString(r.Context(), "id") != "" {
+		name = a.client(r.Context()).Label("未知浏览器")
+	}
 	if err := a.sessions.Destroy(r.Context()); err != nil {
 		return ErrStorage
 	}
@@ -336,15 +347,22 @@ func (a *Auth) Authorized(ctx context.Context) (bool, error) {
 		return false, nil
 	}
 	current, err := generation(a.db)
-	return v == current, err
+	if err != nil || v != current {
+		return false, err
+	}
+	// SCS already updates the idle deadline on each authenticated request.
+	a.sessions.Put(ctx, "lastActive", time.Now().Unix())
+	return true, nil
 }
 
 type Session struct {
-	ID      string `json:"id"`
-	Device  string `json:"device"`
-	Current bool   `json:"current"`
-	Created int64  `json:"created"`
-	Expires int64  `json:"expires"`
+	Client     clientinfo.Info `json:"client"`
+	LastActive int64           `json:"lastActive,omitempty"`
+	ID         string          `json:"id"`
+	Device     string          `json:"device"`
+	Current    bool            `json:"current"`
+	Created    int64           `json:"created"`
+	Expires    int64           `json:"expires"`
 }
 
 func (a *Auth) Sessions(ctx context.Context) ([]Session, error) {
@@ -357,8 +375,17 @@ func (a *Auth) Sessions(ctx context.Context) ([]Session, error) {
 			return nil
 		}
 		id := m.GetString(c, "id")
-		list = append(list, Session{ID: id, Device: m.GetString(c, "device"), Current: id == current,
-			Created: m.GetInt64(c, "created"), Expires: m.Deadline(c).Unix()})
+		if id == "" {
+			return nil
+		}
+		client := a.client(c)
+		list = append(list, Session{
+			ID: id, Current: id == current,
+			Client: client, Device: client.Label("未知浏览器"),
+			Created:    m.GetInt64(c, "created"),
+			LastActive: m.GetInt64(c, "lastActive"),
+			Expires:    m.Deadline(c).Unix(),
+		})
 		return nil
 	})
 	if err != nil {
@@ -371,32 +398,86 @@ func (a *Auth) Sessions(ctx context.Context) ([]Session, error) {
 			}
 			return 1
 		}
-		return cmp.Or(cmp.Compare(y.Created, x.Created), cmp.Compare(x.ID, y.ID))
+		return cmp.Or(cmp.Compare(y.LastActive, x.LastActive), cmp.Compare(y.Created, x.Created), cmp.Compare(x.ID, y.ID))
 	})
 	return list, nil
 }
 
 func (a *Auth) Revoke(ctx context.Context, id string) error {
-	m := a.sessions
-	if id == m.GetString(ctx, "id") {
-		return ErrCurrentOnly
-	}
-	var key, name string
-	if err := m.Iterate(ctx, func(c context.Context) error {
-		if m.GetString(c, "id") == id {
-			// Iterate yields the stored (already hashed) key.
-			key, name = m.Token(c), m.GetString(c, "device")
-		}
-		return nil
-	}); err != nil {
-		return ErrStorage
-	}
-	if key == "" {
+	if id == "" {
 		return ErrNotFound
 	}
-	if m.Store.Delete(key) != nil {
-		return ErrStorage
+	_, err := a.revoke(ctx, id)
+	return err
+}
+
+func (a *Auth) RevokeOthers(ctx context.Context) (int, error) {
+	return a.revoke(ctx, "")
+}
+
+// An empty selection revokes every other session in a single transaction.
+// The current session is excluded server-side regardless of the UI list.
+func (a *Auth) revoke(ctx context.Context, selected string) (int, error) {
+	m := a.sessions
+	current := m.GetString(ctx, "id")
+	generation := m.GetInt64(ctx, "generation")
+	if current == "" || generation == 0 {
+		return 0, ErrSession
 	}
-	slog.Info("已让一个浏览器退出登录", "device", name, "by", m.GetString(ctx, "device"))
-	return nil
+	if selected == current {
+		return 0, ErrCurrentOnly
+	}
+	var keys []string
+	var name string
+	err := m.Iterate(ctx, func(c context.Context) error {
+		id := m.GetString(c, "id")
+		if id == "" || id == current || m.GetInt64(c, "generation") != generation || (selected != "" && selected != id) {
+			return nil
+		}
+		// Iterate returns keys in their stored, hashed form.
+		keys = append(keys, m.Token(c))
+		if selected != "" {
+			name = a.client(c).Label("未知浏览器")
+		}
+		return nil
+	})
+	if err != nil {
+		return 0, ErrStorage
+	}
+	if len(keys) == 0 {
+		if selected != "" {
+			return 0, ErrNotFound
+		}
+		return 0, nil
+	}
+	tx, err := a.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, ErrStorage
+	}
+	defer tx.Rollback()
+	var count int
+	for _, key := range keys {
+		res, err := tx.ExecContext(ctx, "DELETE FROM sessions WHERE token = ?", key)
+		if err != nil {
+			return 0, ErrStorage
+		}
+		n, err := res.RowsAffected()
+		if err != nil {
+			return 0, ErrStorage
+		}
+		count += int(n)
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, ErrStorage
+	}
+	by := a.client(ctx).Label("未知浏览器")
+	if selected == "" {
+		slog.Info("已注销其他登录会话", "count", count, "by", by)
+	} else {
+		if count == 0 {
+			return 0, ErrNotFound
+		}
+		slog.Info("已注销登录会话", "device", name, "by", by)
+	}
+	return count, nil
 }

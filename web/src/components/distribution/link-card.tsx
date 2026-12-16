@@ -40,6 +40,7 @@ import {
 } from '@/components/ui/menu'
 import { Card, Empty, Mono, Spinner } from '@/components/ui/misc'
 import { api, errorMessage, linkURL } from '@/lib/api'
+import { clientLabel } from '@/lib/client'
 import { queryClient } from '@/lib/query'
 import type { Link, Target, Visit } from '@/lib/types'
 import { cn, copyText, formatTime, timeAgo } from '@/lib/utils'
@@ -348,7 +349,7 @@ function VisitsDialog({
         <DialogHeader className="border-b px-5 py-4">
           <DialogTitle>「{link.label}」的访问记录</DialogTitle>
           <DialogDescription>
-            保留最近 200 条配置和 GEO 数据库访问记录。客户端信息来自请求头 User-Agent。
+            保留最近 200 条访问记录。客户端信息根据 User-Agent 识别。
           </DialogDescription>
         </DialogHeader>
         <div className="min-h-0 flex-1 overflow-auto">
@@ -392,9 +393,9 @@ function VisitsDialog({
                         <span className="block text-xs text-destructive">获取失败：{v.error}</span>
                       )}
                     </td>
-                    <td className="max-w-64 py-2 pr-5 pl-2" title={v.agent}>
+                    <td className="max-w-64 py-2 pr-5 pl-2" title={clientLabel(v.client)}>
                       <Mono className="block truncate text-xs text-muted-foreground">
-                        {v.agent || '—'}
+                        {clientLabel(v.client)}
                       </Mono>
                     </td>
                   </tr>

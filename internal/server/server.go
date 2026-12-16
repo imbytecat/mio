@@ -175,6 +175,10 @@ func (s *Server) Handler() http.Handler {
 	api.HandleFunc("GET /api/sessions", s.admin(func(_ http.ResponseWriter, r *http.Request) (any, error) {
 		return s.auth.Sessions(r.Context())
 	}))
+	api.HandleFunc("DELETE /api/sessions/others", s.admin(func(_ http.ResponseWriter, r *http.Request) (any, error) {
+		n, err := s.auth.RevokeOthers(r.Context())
+		return map[string]int{"revoked": n}, err
+	}))
 	api.HandleFunc("DELETE /api/sessions/{id}", s.admin(func(_ http.ResponseWriter, r *http.Request) (any, error) {
 		return nil, s.auth.Revoke(r.Context(), r.PathValue("id"))
 	}))
@@ -202,6 +206,9 @@ func (s *Server) Handler() http.Handler {
 		h := w.Header()
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "no-referrer")
+		if strings.HasPrefix(r.URL.Path, "/api/") {
+			h.Set("Cache-Control", "no-store")
+		}
 		limit := int64(maxRequestBytes)
 		switch r.URL.Path {
 		case "/api/setup", "/api/session", "/api/password":

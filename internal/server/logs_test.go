@@ -87,7 +87,7 @@ func TestEventsAreLoggedWithoutSecrets(t *testing.T) {
 	var link store.Link
 	f.call("POST", "/api/profiles/"+p.ID+"/links", map[string]string{"label": "手机"}, &link)
 	req, _ := http.NewRequest("GET", f.srv.URL+"/sub/"+link.Token, nil)
-	req.Header.Set("User-Agent", "clash-verge/v2.0")
+	req.Header.Set("User-Agent", "clash-verge/v2.0 (internal-ua-marker)")
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil || resp.StatusCode != 200 {
 		t.Fatalf("device pull: %v %v", err, resp)
@@ -168,13 +168,13 @@ func TestEventsAreLoggedWithoutSecrets(t *testing.T) {
 		"已发布配置":               {"profile": "家里", "version": "2"},
 		"已回滚配置":               {"profile": "家里", "version": "3", "restored": "1"},
 		"已创建订阅链接":             {"link": "手机", "link_id": link.ID},
-		"设备拉取配置":              {"link": "手机", "link_id": link.ID, "profile": "家里", "version": "1", "ip": "127.0.0.1", "ua": "clash-verge/v2.0"},
+		"设备拉取配置":              {"link": "手机", "link_id": link.ID, "profile": "家里", "version": "1", "ip": "127.0.0.1", "client": "clash-verge"},
 		"设备下载 GEO 数据库":        {"name": "geosite", "link": "手机", "profile": "家里"},
 		"设备订阅链接无效":            {"level": "warn", "ip": "127.0.0.1"},
 		"已更换订阅链接地址，旧地址失效":     {"link": "手机"},
 		"后台刷新：所有缓存均在有效期内":     {"level": "debug"},
 		"登录成功":                {"level": "info", "ip": "127.0.0.1", "device": revoked},
-		"已让一个浏览器退出登录":         {"level": "info", "device": revoked},
+		"已注销登录会话":             {"level": "info", "device": revoked},
 		"已修改管理员密码，其他浏览器已退出登录": {"level": "info", "ip": "127.0.0.1"},
 		"已退出登录":               {"ip": "127.0.0.1"},
 	}
@@ -196,7 +196,7 @@ func TestEventsAreLoggedWithoutSecrets(t *testing.T) {
 	if !strings.Contains(log, "path=/sub/***/geo/geosite") || strings.Contains(log, "path=/api/logs") {
 		t.Errorf("access log:\n%s", log)
 	}
-	secrets := []string{"correct horse", "battery staple", "wrong-s3cr3t", "s3cr3t", "Bearer secret", f.code, link.Token, rotated.Token, "NOSUCHTOKEN", cookie}
+	secrets := []string{"internal-ua-marker", "Mozilla/5.0", "AppleWebKit/", "clash-verge/v2.0", "correct horse", "battery staple", "wrong-s3cr3t", "s3cr3t", "Bearer secret", f.code, link.Token, rotated.Token, "NOSUCHTOKEN", cookie}
 	for _, where := range []string{log, string(stored), string(panel)} {
 		for _, secret := range secrets {
 			if secret != "" && strings.Contains(where, secret) {

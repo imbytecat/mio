@@ -72,7 +72,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
     const obj = (data && typeof data === 'object' ? data : {}) as Record<string, unknown>
     const message =
       typeof obj['error'] === 'string' ? obj['error'] : `请求失败（HTTP ${res.status}）`
-    if (res.status === 401 && !path.startsWith('/api/session') && !path.startsWith('/api/setup')) {
+    if (res.status === 401 && path !== '/api/session' && path !== '/api/setup') {
       onUnauthorized()
     }
     throw new ApiError(res.status, message, obj)
@@ -110,6 +110,7 @@ export const api = {
   changePassword: (current: string, next: string) =>
     post<{ ok: true }>('/api/password', { current, next }),
   sessions: () => get<BrowserSession[]>('/api/sessions'),
+  revokeOtherSessions: () => del<{ revoked: number }>('/api/sessions/others'),
   revokeSession: (id: string) => del<{ ok: true }>(`/api/sessions/${enc(id)}`),
   /** Replaces configs, the libraries and links with the backup file's. */
   restoreBackup: (file: Blob) => post<BackupCounts>('/api/backup', file),

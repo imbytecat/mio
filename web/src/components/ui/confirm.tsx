@@ -25,6 +25,14 @@ export function confirm(opts: Omit<Request, 'resolve'>): Promise<boolean> {
   })
 }
 
+export function dismissConfirmation() {
+  const current = useConfirm.getState().request
+  if (current) {
+    current.resolve(false)
+    useConfirm.setState({ request: null })
+  }
+}
+
 export function ConfirmHost() {
   const request = useConfirm((s) => s.request)
   const [open, setOpen] = useState(false)
@@ -33,7 +41,9 @@ export function ConfirmHost() {
   const finish = (ok: boolean) => {
     request?.resolve(ok)
     setOpen(false)
-    setTimeout(() => useConfirm.setState({ request: null }), 150)
+    setTimeout(() => {
+      if (useConfirm.getState().request === request) useConfirm.setState({ request: null })
+    }, 150)
   }
 
   return (

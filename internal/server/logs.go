@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/imbytecat/mio/internal/clientinfo"
 	"github.com/imbytecat/mio/internal/logs"
 )
 
@@ -60,11 +61,7 @@ func (w *statusRecorder) Write(b []byte) (int, error) {
 
 func (w *statusRecorder) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
-// userAgent is the client a device reports, kept short.
-func userAgent(r *http.Request) string {
-	ua := r.UserAgent()
-	if len(ua) > 200 {
-		ua = ua[:200]
-	}
-	return ua
+// Log only the product and OS, never the raw request header.
+func clientLabel(r *http.Request) string {
+	return clientinfo.Parse(r.UserAgent()).Label("未知客户端")
 }

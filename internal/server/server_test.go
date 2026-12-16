@@ -268,6 +268,55 @@ func TestSetupAndSessions(t *testing.T) {
 	}
 }
 
+func TestSessionManagementAPI(t *testing.T) {
+	f := newFixture(t)
+	if code := f.call("DELETE", "/api/sessions/others", nil, nil); code != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated request returned %d", code)
+	}
+	f.login()
+	otherJar, _ := cookiejar.New(nil)
+	other := &http.Client{Jar: otherJar}
+	req, _ := http.NewRequest("POST", f.srv.URL+"/api/session", strings.NewReader(`{"password":"correct horse"}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64; test-marker) AppleWebKit/537.36 Chrome/140.0.0.0 Safari/537.36")
+	resp, err := other.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != 200 {
+		t.Fatalf("second login: %d", resp.StatusCode)
+	}
+	resp, err = f.client.Get(f.srv.URL + "/api/sessions")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	data, err := io.ReadAll(resp.Body)
+	if err != nil || resp.Header.Get("Cache-Control") != "no-store" || strings.Contains(string(data), "test-marker") {
+		t.Fatal("unexpected session response")
+	}
+	var list []auth.Session
+	if err := json.Unmarshal(data, &list); err != nil || len(list) != 2 || !list[0].Current || list[1].Client.OS != "Windows" || list[1].Client.Name != "Chrome" || list[1].Client.Version != "140" {
+		t.Fatal("missing session metadata")
+	}
+	var result struct{ Revoked int }
+	if code := f.call("DELETE", "/api/sessions/others", nil, &result); code != 200 || result.Revoked != 1 {
+		t.Fatalf("bulk logout %d: %+v", code, result)
+	}
+	resp, err = other.Get(f.srv.URL + "/api/sessions")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Errorf("signed out session status %d", resp.StatusCode)
+	}
+	if code := f.call("GET", "/api/sessions", nil, &list); code != 200 || len(list) != 1 || !list[0].Current {
+		t.Fatal("current browser should still be signed in")
+	}
+}
+
 func TestProfileLifecycle(t *testing.T) {
 	f := newFixture(t)
 	f.login()

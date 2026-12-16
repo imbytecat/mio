@@ -196,11 +196,17 @@ export interface Link {
 }
 
 /** One request of a device to a link. */
+export interface ClientInfo {
+  name?: string
+  version?: string
+  os?: string
+  type: 'desktop' | 'mobile' | 'tablet' | 'bot' | 'unknown'
+}
+
 export interface Visit {
   at: number
   ip: string
-  /** The User-Agent, as the device sent it. */
-  agent: string
+  client: ClientInfo
   /** A config in the format `name`, or the Geo database `name`. */
   kind: 'config' | 'geo'
   name: string
@@ -255,7 +261,8 @@ export interface SessionStatus {
 
 export interface BrowserSession {
   id: string
-  device: string
+  client: ClientInfo
+  lastActive?: number
   current: boolean
   created: number
   expires: number

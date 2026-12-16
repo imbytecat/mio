@@ -58,7 +58,7 @@ import {
   Tooltip,
 } from '@/components/ui/menu'
 import { Spinner } from '@/components/ui/misc'
-import { api } from '@/lib/api'
+import { api, errorMessage } from '@/lib/api'
 import { useHotkeys } from '@/lib/intent'
 import { queryClient } from '@/lib/query'
 import { cycleTheme, useTheme } from '@/lib/theme'
@@ -69,7 +69,6 @@ import {
   redo,
   resolveConflict,
   undo,
-  unloadProfile,
   useDiagnostics,
   useDirty,
   useEditor,
@@ -248,10 +247,13 @@ function ThemeIcon() {
 
 async function logout() {
   await flush()
-  await api.logout().catch(() => {})
-  unloadProfile()
-  queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== 'session' })
-  queryClient.setQueryData(['session'], { setupRequired: false, authenticated: false })
+  try {
+    await api.logout()
+    await queryClient.cancelQueries({ queryKey: ['session'] })
+    queryClient.setQueryData(['session'], { setupRequired: false, authenticated: false })
+  } catch (err) {
+    toast.error('退出登录失败', { description: errorMessage(err) })
+  }
 }
 
 function Sidebar({ onNavigate }: { onNavigate?: () => void }) {

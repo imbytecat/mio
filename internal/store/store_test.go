@@ -1,9 +1,12 @@
 package store
 
 import (
+	"encoding/json"
 	"errors"
 	"strconv"
+	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 func open(t *testing.T) *Store {
@@ -234,5 +237,41 @@ func TestPruneSnapshots(t *testing.T) {
 	// Nothing to keep is not the same as keeping everything.
 	if n, err := s.PruneSnapshots(nil, 200); n != 2 || err != nil {
 		t.Errorf("pruned %d with nothing to keep: %v", n, err)
+	}
+}
+
+func TestVisitAgentStorageAndPresentation(t *testing.T) {
+	s := open(t)
+	p, err := s.CreateProfile("demo", "rules: []")
+	if err != nil {
+		t.Fatal(err)
+	}
+	l, err := s.CreateLink(p.ID, "phone")
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw := "Mihomo/1.19.35 (internal-marker) " + strings.Repeat("测", 100)
+	s.Visit(l.ID, Visit{Agent: raw, Kind: VisitConfig, Name: "mihomo"})
+	history, err := s.Visits(l.ID)
+	if err != nil || len(history) != 1 {
+		t.Fatal("missing visit")
+	}
+	saved := history[0].Agent
+	if len(saved) > 200 || !strings.Contains(saved, "internal-marker") || !utf8.ValidString(saved) {
+		t.Error("unexpected stored agent")
+	}
+	link, err := s.Link(l.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, value := range []any{link, history} {
+		result, err := json.Marshal(value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		text := string(result)
+		if strings.Contains(text, "internal-marker") || !strings.Contains(text, `"client":`) || !strings.Contains(text, `"version":"1.19.35"`) || !strings.Contains(text, `"agent":"Mihomo"`) {
+			t.Error("expected only client metadata in link and visit responses")
+		}
 	}
 }

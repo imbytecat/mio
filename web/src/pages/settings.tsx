@@ -2,6 +2,10 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import {
   DownloadIcon,
   LaptopIcon,
+  TabletIcon,
+  GlobeIcon,
+  BotIcon,
+  RefreshCwIcon,
   LogOutIcon,
   MonitorIcon,
   MoonIcon,
@@ -21,10 +25,11 @@ import { Field, Input } from '@/components/ui/input'
 import { Segmented, type Option } from '@/components/ui/menu'
 import { Badge, Card, Spinner } from '@/components/ui/misc'
 import { api, ApiError, errorMessage } from '@/lib/api'
+import { clientLabel } from '@/lib/client'
 import { queryClient } from '@/lib/query'
 import { setTheme, useTheme, type Theme } from '@/lib/theme'
 import type { BrowserSession } from '@/lib/types'
-import { formatDate, timeAgo } from '@/lib/utils'
+import { formatTime, timeAgo } from '@/lib/utils'
 
 function Section({
   title,
@@ -201,7 +206,13 @@ function PasswordForm() {
   )
 }
 
-const MOBILE = /android|iphone|ipad|ios|mobile/i
+const deviceIcons = {
+  desktop: LaptopIcon,
+  mobile: SmartphoneIcon,
+  tablet: TabletIcon,
+  bot: BotIcon,
+  unknown: GlobeIcon,
+}
 
 function SessionRow({
   session,
@@ -212,25 +223,40 @@ function SessionRow({
   pending: boolean
   onRevoke: () => void
 }) {
-  const Icon = MOBILE.test(session.device) ? SmartphoneIcon : LaptopIcon
+  const Icon = deviceIcons[session.client?.type] ?? GlobeIcon
+  const title = clientLabel(session.client, '未知浏览器')
   return (
-    <div className="flex items-center gap-3 px-4 py-3">
-      <Icon className="size-4 shrink-0 text-muted-foreground" />
+    <li className="flex items-center gap-3 px-4 py-3">
+      <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-muted text-muted-foreground">
+        <Icon className="size-[18px]" />
+      </span>
       <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-2">
-          <span className="truncate text-sm">{session.device || '未知设备'}</span>
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <span className="break-words text-sm font-medium">{title}</span>
           {session.current && <Badge variant="secondary">当前浏览器</Badge>}
         </div>
-        <p className="mt-0.5 text-xs text-muted-foreground">
-          {timeAgo(session.created)}登录 · 有效期至 {formatDate(session.expires)}
-        </p>
+        <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
+          <span title={formatTime(session.created)}>{formatTime(session.created)} 登录</span>
+          {!session.current && !!session.lastActive && (
+            <span title={formatTime(session.lastActive)}>
+              最近活动 · {timeAgo(session.lastActive)}
+            </span>
+          )}
+          <span>最晚 {formatTime(session.expires)} 失效</span>
+        </div>
       </div>
       {!session.current && (
-        <Button variant="ghost" size="sm" disabled={pending} onClick={onRevoke}>
+        <Button
+          variant="ghost"
+          size="sm"
+          aria-label={'退出 ' + title + ' 会话'}
+          disabled={pending}
+          onClick={onRevoke}
+        >
           退出
         </Button>
       )}
-    </div>
+    </li>
   )
 }
 
@@ -295,17 +321,27 @@ function Backup() {
 }
 
 function Sessions() {
-  const sessions = useQuery({ queryKey: ['sessions'], queryFn: api.sessions })
+  const sessions = useQuery({
+    queryKey: ['sessions'],
+    queryFn: api.sessions,
+    staleTime: 0,
+    refetchOnWindowFocus: true,
+    gcTime: 0,
+  })
   const list = sessions.data ?? []
   const others = list.filter((s) => !s.current)
 
   const revoke = useMutation({
-    mutationFn: (ids: string[]) => Promise.all(ids.map((id) => api.revokeSession(id))),
-    onSuccess: (_, ids) => {
+    mutationFn: async (id: string | null) => {
+      if (id === null) return (await api.revokeOtherSessions()).revoked
+      await api.revokeSession(id)
+      return 1
+    },
+    onSuccess: (count, id) => {
       queryClient.setQueryData<BrowserSession[]>(['sessions'], (current) =>
-        current?.filter((s) => !ids.includes(s.id)),
+        current?.filter((s) => (id === null ? s.current : s.id !== id)),
       )
-      toast.success(ids.length > 1 ? `已注销 ${ids.length} 个会话` : '已注销该会话')
+      toast.success(count ? '已注销 ' + count + ' 个会话' : '暂无其他登录会话')
     },
     onError: (err) => toast.error(errorMessage(err)),
     onSettled: () => void queryClient.invalidateQueries({ queryKey: ['sessions'] }),
@@ -313,25 +349,39 @@ function Sessions() {
 
   const revokeOthers = async () => {
     const ok = await confirm({
-      title: `注销其他 ${others.length} 个会话？`,
-      description: '其他设备需重新登录，当前会话不受影响。',
-      confirm: '全部退出',
+      title: '退出所有其他会话？',
+      description: '其他浏览器需要重新登录。当前会话和设备订阅链接不受影响。',
+      confirm: '退出其他会话',
       destructive: true,
     })
-    if (ok) revoke.mutate(others.map((s) => s.id))
+    if (ok) revoke.mutate(null)
   }
 
   return (
     <Section
       title="登录会话"
-      description="修改密码将同时注销其他登录会话。"
+      description="连续 7 天未活动或登录满 30 天后，会话自动失效。"
       action={
-        others.length > 1 && (
-          <Button variant="outline" size="sm" disabled={revoke.isPending} onClick={revokeOthers}>
-            <LogOutIcon />
-            退出其他浏览器
+        <div className="flex items-center gap-1.5">
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            aria-label="刷新登录会话"
+            disabled={sessions.isFetching || revoke.isPending}
+            onClick={() => void sessions.refetch()}
+          >
+            <RefreshCwIcon className={sessions.isFetching ? 'animate-spin' : ''} />
           </Button>
-        )
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={!others.length || revoke.isPending || sessions.isError}
+            onClick={revokeOthers}
+          >
+            <LogOutIcon />
+            退出其他会话
+          </Button>
+        </div>
       }
     >
       <Card className="overflow-hidden">
@@ -344,16 +394,16 @@ function Sessions() {
             无法加载：{errorMessage(sessions.error)}
           </p>
         ) : (
-          <div className="divide-y">
+          <ul className="divide-y">
             {list.map((s) => (
               <SessionRow
                 key={s.id}
                 session={s}
                 pending={revoke.isPending}
-                onRevoke={() => revoke.mutate([s.id])}
+                onRevoke={() => revoke.mutate(s.id)}
               />
             ))}
-          </div>
+          </ul>
         )}
       </Card>
     </Section>

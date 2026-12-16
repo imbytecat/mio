@@ -20,6 +20,8 @@ import (
 	"time"
 
 	_ "modernc.org/sqlite"
+
+	"github.com/imbytecat/mio/internal/clientinfo"
 )
 
 var (
@@ -598,13 +600,23 @@ type Visit struct {
 	Error string `json:"error,omitempty"`
 }
 
+// MarshalJSON applies to both visit history and the latest visit on a link.
+// Keep the legacy agent field readable without exposing the stored header.
+func (v Visit) MarshalJSON() ([]byte, error) {
+	type fields Visit
+	client := clientinfo.Parse(v.Agent)
+	v.Agent = client.Label("未知客户端")
+	return json.Marshal(struct {
+		fields
+		Client clientinfo.Info `json:"client"`
+	}{fields(v), client})
+}
+
 // Visit records a request of a device to a link, as of now. A config the
 // device got is a use of the link. Losing a visit loses nothing else, so
 // failing to record one is not an error.
 func (s *Store) Visit(link string, v Visit) {
-	if len(v.Agent) > 200 {
-		v.Agent = v.Agent[:200]
-	}
+	v.Agent = clientinfo.Clean(v.Agent, clientinfo.VisitLimit)
 	tx, err := s.db.Begin()
 	if err != nil {
 		return

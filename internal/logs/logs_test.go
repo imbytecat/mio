@@ -69,6 +69,7 @@ func TestRedact(t *testing.T) {
 		"ss://YWVzLTEyOC1nY206czNjcjN0@1.1.1.1:8388#HK":                "ss://***",
 		"vmess://eyJpZCI6InMzY3IzdCJ9":                                 "vmess://***",
 		"GET /sub/S3CR3TTOKEN/geo/geosite":                             "GET /sub/***/geo/geosite",
+		"DELETE /api/sessions/session-id":                              "DELETE /api/sessions/***",
 		"/sub/S3CR3TTOKEN":                                             "/sub/***",
 		"Authorization: Bearer s3cr3t.token-x":                         "Authorization: Bearer ***",
 		"basic czNjcjN0OnBhc3M=":                                       "basic ***",

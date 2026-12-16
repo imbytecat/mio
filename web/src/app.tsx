@@ -1,10 +1,10 @@
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, type CSSProperties } from 'react'
-import { Toaster } from 'sonner'
+import { Toaster, toast } from 'sonner'
 import { Redirect, Route, Switch, useLocation } from 'wouter'
 
 import { Shell } from './components/shell'
-import { ConfirmHost } from './components/ui/confirm'
+import { ConfirmHost, dismissConfirmation } from './components/ui/confirm'
 import { TooltipProvider } from './components/ui/menu'
 import { Spinner } from './components/ui/misc'
 import { api, setUnauthorizedHandler } from './lib/api'
@@ -17,8 +17,10 @@ import { ProfileRoutes } from './pages/profile'
 import { RuleSetsPage } from './pages/rulesets'
 import { ProfilesPage, SettingsPage } from './pages/settings'
 import { SourcesPage } from './pages/sources'
+import { unloadProfile } from './store/editor'
 
 setUnauthorizedHandler(() => {
+  void queryClient.cancelQueries({ queryKey: ['session'] })
   queryClient.setQueryData(['session'], { setupRequired: false, authenticated: false })
 })
 
@@ -88,7 +90,22 @@ function Routes() {
 }
 
 export function App() {
-  const session = useQuery({ queryKey: ['session'], queryFn: api.session, staleTime: Infinity })
+  const session = useQuery({
+    queryKey: ['session'],
+    queryFn: api.session,
+    staleTime: Infinity,
+    refetchOnWindowFocus: (q) => (q.state.data?.authenticated ? 'always' : false),
+    refetchOnReconnect: (q) => (q.state.data?.authenticated ? 'always' : false),
+  })
+  const authenticated = session.data?.authenticated
+  useEffect(() => {
+    if (authenticated === false) {
+      dismissConfirmation()
+      unloadProfile()
+      queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== 'session' })
+      toast.dismiss()
+    }
+  }, [authenticated])
   const theme = useTheme((s) => s.theme)
   const [, navigate] = useLocation()
 
@@ -107,10 +124,10 @@ export function App() {
         <Spinner />
       </FullPage>
     )
-  } else if (session.isError) {
+  } else if (!session.data) {
     content = (
       <FullPage>
-        <p className="text-sm text-muted-foreground">无法连接到 Mio：{session.error.message}</p>
+        <p className="text-sm text-muted-foreground">无法连接到 Mio：{session.error?.message}</p>
       </FullPage>
     )
   } else if (session.data.setupRequired) {
@@ -124,7 +141,7 @@ export function App() {
   return (
     <TooltipProvider delayDuration={400}>
       {content}
-      <ConfirmHost />
+      {authenticated && <ConfirmHost />}
       <Toaster
         position="bottom-right"
         theme={theme}

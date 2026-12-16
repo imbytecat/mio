@@ -13,19 +13,23 @@ var (
 	// A link runs until whitespace, a quote, an angle bracket or the
 	// full-width punctuation that ends it in a Chinese sentence.
 	link = regexp.MustCompile(`(?i)\b[a-z][a-z0-9+.-]*://[^\s"'<>\x{3000}-\x{303F}\x{FF01}-\x{FF0F}\x{FF1A}-\x{FF20}]*`)
-	// The token of a device link.
+	// Per-session identifiers and device-link tokens.
+	sessionPath = regexp.MustCompile(`/api/sessions/[^/\s"'<>?#]+`)
 	deviceToken = regexp.MustCompile(`/sub/[^/\s"'<>?#]+`)
 	credentials = regexp.MustCompile(`(?i)\b(bearer|basic)\s+[a-z0-9._~+/=-]+`)
 )
 
-// Redact keeps only the scheme and host of links, and hides the tokens of
-// device links and Authorization values.
+// Redact retains link origins and masks session IDs, device link tokens
+// and Authorization values.
 func Redact(s string) string {
 	if strings.Contains(s, "://") {
 		s = link.ReplaceAllStringFunc(s, Origin)
 	}
 	if strings.Contains(s, "/sub/") {
 		s = deviceToken.ReplaceAllString(s, "/sub/"+hidden)
+	}
+	if strings.Contains(s, "/api/sessions/") {
+		s = sessionPath.ReplaceAllString(s, "/api/sessions/"+hidden)
 	}
 	return credentials.ReplaceAllString(s, "$1 "+hidden)
 }

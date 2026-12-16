@@ -182,7 +182,7 @@ func (s *Server) published(w http.ResponseWriter, r *http.Request, v store.Visit
 	}
 	if errors.Is(err, store.ErrNotFound) {
 		// A device still using a deleted or replaced link.
-		slog.Warn("设备订阅链接无效", "ip", logs.ClientIP(r), "ua", userAgent(r))
+		slog.Warn("设备订阅链接无效", "ip", logs.ClientIP(r), "client", clientLabel(r))
 		plainError(w, http.StatusNotFound, "订阅链接无效或已被删除")
 		return nil, nil, nil, false
 	}
@@ -193,7 +193,7 @@ func (s *Server) published(w http.ResponseWriter, r *http.Request, v store.Visit
 	}
 	if p.Published == nil {
 		slog.Warn("设备请求未发布的配置", "link", link.Label, "link_id", link.ID, "profile", p.Name,
-			"ip", logs.ClientIP(r), "ua", userAgent(r))
+			"ip", logs.ClientIP(r), "client", clientLabel(r))
 		v.Error = "配置尚未发布"
 		s.visit(r, link, v)
 		plainError(w, http.StatusServiceUnavailable, v.Error)
@@ -286,7 +286,7 @@ func (s *Server) deviceConfig(w http.ResponseWriter, r *http.Request) {
 		f = done.(*compiledFile)
 	}
 	slog.Info("设备拉取配置", "link", link.Label, "link_id", link.ID, "profile", p.Name,
-		"version", p.Published.Number, "format", t.ID, "ip", logs.ClientIP(r), "ua", userAgent(r))
+		"version", p.Published.Number, "format", t.ID, "ip", logs.ClientIP(r), "client", clientLabel(r))
 
 	hd := w.Header()
 	hd.Set("Content-Type", t.ContentType)
@@ -410,7 +410,7 @@ func (s *Server) deviceGeo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	slog.Info("设备下载 GEO 数据库", "name", name, "link", link.Label, "link_id", link.ID, "profile", p.Name,
-		"ip", logs.ClientIP(r), "ua", userAgent(r))
+		"ip", logs.ClientIP(r), "client", clientLabel(r))
 	s.visit(r, link, v)
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("Cache-Control", "no-cache")
