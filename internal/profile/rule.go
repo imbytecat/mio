@@ -87,7 +87,7 @@ func parseCond(kind, payload string, params []string) (*cond, error) {
 			c.children = append(c.children, child)
 		}
 	case "SUB-RULE":
-		return nil, errors.New("Mio 不支持子规则（SUB-RULE）")
+		return nil, errors.New("当前不支持子规则（SUB-RULE）")
 	case "GEOSITE", "GEOIP", "SRC-GEOIP":
 		// Validated against the device's databases at runtime.
 	case "IP-ASN", "SRC-IP-ASN":

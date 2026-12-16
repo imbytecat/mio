@@ -1,6 +1,7 @@
 package node
 
 import (
+	"fmt"
 	"regexp"
 	"slices"
 	"strconv"
@@ -284,4 +285,61 @@ func parseLinesPlain(text string) (Result, bool) {
 		}
 	}
 	return r, recognized
+}
+
+// bandwidth turns a rate in Mbit/s into Mihomo's text for it.
+func bandwidth(mbps string) string {
+	if _, err := strconv.ParseFloat(mbps, 64); err == nil {
+		return mbps + " Mbps"
+	}
+	return mbps
+}
+
+// lineHysteria2 shares node construction across line formats. Loon passes
+// its positional password; the other readers obtain it from named fields.
+func lineHysteria2(kind lineKind, name, server string, port int, password string, f *fields) (Node, error) {
+	if password == "" {
+		return nil, fmt.Errorf("缺少密码")
+	}
+	n := baseNode("hysteria2", name, server, port)
+	n["password"] = password
+	if down := f.str("download-bandwidth"); down != "" {
+		n["down"] = bandwidth(down)
+	}
+	portsKey, intervalKey := "port-hopping", "port-hopping-interval"
+	if kind == kindLoon {
+		portsKey, intervalKey = "server-ports", "hop-interval"
+	}
+	if ports := f.str(portsKey); ports != "" {
+		switch kind {
+		case kindSurge:
+			ports = strings.ReplaceAll(ports, ";", ",")
+		case kindLoon:
+			ports = strings.ReplaceAll(ports, ":", "-")
+		}
+		n["ports"] = ports
+		if v := f.num(intervalKey); v > 0 {
+			n["hop-interval"] = v
+		}
+	}
+	if key := f.str("salamander-password"); key != "" {
+		n["obfs"], n["obfs-password"] = "salamander", key
+	}
+	var t tlsSpec
+	var err error
+	switch kind {
+	case kindQuanX:
+		t, err = quanxTLS(f, true, "")
+	case kindLoon:
+		t, err = loonTLS(f, true)
+	default:
+		t, err = lineTLS(f, true)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if t.alpn == nil {
+		t.alpn = []string{"h3"}
+	}
+	return n, finish(n, t, transport{})
 }

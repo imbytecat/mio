@@ -1,4 +1,3 @@
-import { useEffect, useState } from 'react'
 import { Document, isMap, isSeq, parseDocument, type YAMLMap } from 'yaml'
 
 import type { Usage } from '@/lib/types'
@@ -283,14 +282,4 @@ export function summarize(node: YAMLMap): NodeSummary {
     server: str(node.get('server')),
     port: str(node.get('port')),
   }
-}
-
-/** A value that settles `ms` after it last changed. */
-export function useDebounced<T>(value: T, ms: number): T {
-  const [v, setV] = useState(value)
-  useEffect(() => {
-    const t = setTimeout(() => setV(value), ms)
-    return () => clearTimeout(t)
-  }, [value, ms])
-  return v
 }

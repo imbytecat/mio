@@ -141,7 +141,7 @@ export interface SetNode {
 let nextKey = 0
 export const newKey = () => ++nextKey
 
-export const SET_NAME = '自建节点'
+const SET_NAME = '自建节点'
 
 export function readNodes(text: string): SetNode[] {
   const doc = parseDocument(text)
@@ -265,7 +265,7 @@ export const INTERVALS = [
   { value: '86400', label: '每天' },
 ]
 
-export interface RenameRow extends Rename {
+interface RenameRow extends Rename {
   key: number
 }
 

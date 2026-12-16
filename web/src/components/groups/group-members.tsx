@@ -451,7 +451,7 @@ function hasSources(group: GroupView): boolean {
 }
 
 /** How many members the client shows, not counting the empty-fallback stand-in. */
-export function memberCount(group: GroupView, members: string[]): number {
+function memberCount(group: GroupView, members: string[]): number {
   return hasSources(group) && !onlyFallback(group, members) ? members.length : 0
 }
 

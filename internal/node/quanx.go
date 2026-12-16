@@ -127,7 +127,7 @@ func parseQuanX(line string) (Node, error) {
 			err = finish(n, t, transport{})
 		}
 	case "hysteria2":
-		n, err = quanxHysteria2(name, server, port, f)
+		n, err = lineHysteria2(kindQuanX, name, server, port, f.str("password"), f)
 	case "mieru":
 		return nil, fmt.Errorf("暂不支持 mieru")
 	default:
@@ -250,33 +250,4 @@ func quanxTrojan(name, server string, port int, f *fields) (Node, error) {
 		return nil, err
 	}
 	return n, finish(n, t, tr)
-}
-
-func quanxHysteria2(name, server string, port int, f *fields) (Node, error) {
-	password := f.str("password")
-	if password == "" {
-		return nil, fmt.Errorf("缺少密码")
-	}
-	n := baseNode("hysteria2", name, server, port)
-	n["password"] = password
-	if down := f.str("download-bandwidth"); down != "" {
-		n["down"] = bandwidth(down)
-	}
-	if ports := f.str("port-hopping"); ports != "" {
-		n["ports"] = ports
-		if v := f.num("port-hopping-interval"); v > 0 {
-			n["hop-interval"] = v
-		}
-	}
-	if key := f.str("salamander-password"); key != "" {
-		n["obfs"], n["obfs-password"] = "salamander", key
-	}
-	t, err := quanxTLS(f, true, "")
-	if err != nil {
-		return nil, err
-	}
-	if t.alpn == nil {
-		t.alpn = []string{"h3"}
-	}
-	return n, finish(n, t, transport{})
 }

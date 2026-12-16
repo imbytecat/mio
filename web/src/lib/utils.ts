@@ -100,14 +100,3 @@ export function saveYAML(fileName: string, text: string) {
   a.click()
   setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
-
-/** Hides credentials in subscription URLs: tokens in the path or query. */
-export function maskURL(raw: string): string {
-  try {
-    const u = new URL(raw)
-    const tail = u.pathname.length > 24 ? `${u.pathname.slice(0, 12)}…` : u.pathname
-    return `${u.protocol}//${u.host}${tail}${u.search ? '?…' : ''}`
-  } catch {
-    return raw.length > 40 ? `${raw.slice(0, 36)}…` : raw
-  }
-}

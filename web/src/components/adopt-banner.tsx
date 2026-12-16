@@ -2,8 +2,7 @@ import { useMutation } from '@tanstack/react-query'
 import { BookMarkedIcon, LibraryBigIcon } from 'lucide-react'
 import { toast } from 'sonner'
 
-import { sourcesChanged } from '@/components/library/source-sheet'
-import { ruleSetsChanged } from '@/components/rulesets/sheet'
+import { libraryChanged } from '@/components/library/use-library'
 import { Button } from '@/components/ui/button'
 import { api, errorMessage } from '@/lib/api'
 import type { Adoption, Diagnostic, Moved } from '@/lib/types'
@@ -51,8 +50,7 @@ export function AdoptBanner({ scope }: { scope: 'nodes' | 'rules' }) {
     },
     onSuccess: (res) => {
       setText(res.text, '导入节点库和规则库')
-      sourcesChanged()
-      ruleSetsChanged()
+      libraryChanged('sources', 'rulesets')
       announce(res)
     },
     onError: (err) => toast.error(errorMessage(err)),

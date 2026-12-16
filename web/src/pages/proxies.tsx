@@ -20,36 +20,29 @@ import { docOf, useDoc, useEditor, useSyntaxError } from '@/store/editor'
 
 const selector = (attr: string, name: string) => `[${attr}="${globalThis.CSS.escape(name)}"]`
 
-/** The sheet: a source to edit, or null to add one, and what becomes of it here once saved. */
-interface SheetState {
-  source: Source | null
-  after?: (saved: Source) => string | undefined
-}
+type AfterAdd = (source: Source) => string | undefined
 
 export function ProxiesPage() {
   const doc = useDoc()
   const syntax = useSyntaxError()
   const library = useQuery({ queryKey: ['sources'], queryFn: api.sources })
   const [picking, setPicking] = useState(false)
-  const [sheet, setSheet] = useState<SheetState | null>(null)
+  const [afterAdd, setAfterAdd] = useState<AfterAdd | null>(null)
   const [source, setSource] = useState<SourceFilter>(ALL)
   const [query, setQuery] = useState('')
   const allRef = useRef<HTMLDivElement>(null)
 
   const providers = useMemo(() => providersOf(doc), [doc])
+  const hasInlineNodes = namedItems(doc, 'proxies').length > 0
   const empty =
-    library.isSuccess &&
-    library.data.length === 0 &&
-    providers.length === 0 &&
-    namedItems(doc, 'proxies').length === 0
+    library.isSuccess && library.data.length === 0 && providers.length === 0 && !hasInlineNodes
 
   // What is added here is used here, unless it already is.
   const take = (src: Source) =>
     providersOf(docOf(useEditor.getState().text)).some((p) => p.id === src.id)
       ? undefined
       : takeSource(src)
-  const add = (after: (saved: Source) => string | undefined = take) =>
-    setSheet({ source: null, after })
+  const add = (after: AfterAdd = take) => setAfterAdd(() => after)
   const showNodes = (name: string) => {
     setSource(providerSource(name))
     setQuery('')
@@ -67,7 +60,7 @@ export function ProxiesPage() {
     )
   })
 
-  const close = () => setSheet(null)
+  const close = () => setAfterAdd(null)
 
   return (
     <div className="mx-auto grid max-w-4xl grid-cols-1 gap-7 px-4 py-6 md:px-6">
@@ -105,7 +98,7 @@ export function ProxiesPage() {
             onPicking={setPicking}
             onShowNodes={showNodes}
           />
-          {(providers.length > 0 || namedItems(doc, 'proxies').length > 0) && (
+          {(providers.length > 0 || hasInlineNodes) && (
             <div ref={allRef} className="scroll-mt-4">
               <AllNodes
                 source={
@@ -124,16 +117,8 @@ export function ProxiesPage() {
         </>
       )}
 
-      <Dialog open={sheet !== null} onOpenChange={(open) => !open && close()}>
-        {sheet && (
-          <SourceSheet
-            useAfter
-            key={sheet.source?.id ?? '+'}
-            source={sheet.source}
-            onDone={close}
-            onSaved={(src) => sheet.after?.(src)}
-          />
-        )}
+      <Dialog open={afterAdd !== null} onOpenChange={(open) => !open && close()}>
+        {afterAdd && <SourceSheet useAfter source={null} onDone={close} onSaved={afterAdd} />}
       </Dialog>
     </div>
   )

@@ -16,17 +16,18 @@ import { navigate } from 'wouter/use-browser-location'
 import { OutputLabel } from '@/components/distribution/format-label'
 import { DraftPreviewButton } from '@/components/distribution/output-preview'
 import { kindOf, providersOf } from '@/components/library/model'
+import { UsageBlock } from '@/components/library/source-status'
 import { DiagnosticList, goTo, usePublish } from '@/components/publish-dialog'
 import { useTester } from '@/components/tester'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { Card, Meter, Spinner } from '@/components/ui/misc'
+import { Card, Spinner } from '@/components/ui/misc'
 import { api } from '@/lib/api'
 import { request } from '@/lib/intent'
 import { readRows, splitRule } from '@/lib/rules'
 import { librarySets } from '@/lib/rulesets'
-import type { Diagnostic, SourceState, Usage } from '@/lib/types'
-import { cn, formatBytes, formatDate, formatTime, modKey, timeAgo } from '@/lib/utils'
+import type { Diagnostic, SourceState } from '@/lib/types'
+import { cn, formatTime, modKey, timeAgo } from '@/lib/utils'
 import { namedItems, seqOf, str } from '@/lib/yaml'
 import { useDiagnostics, useDirty, useDoc, useEditor, useSyntaxError } from '@/store/editor'
 
@@ -253,11 +254,6 @@ function Problems({ profileId }: { profileId: string }) {
               配置无法解析：<span className="text-muted-foreground">{fatal}</span>
             </span>
           </button>
-        ) : sorted.length === 0 ? (
-          <p className="flex items-center justify-center gap-2 px-2 py-8 text-sm text-muted-foreground">
-            <CircleCheckIcon className="size-4 text-success" />
-            未发现问题
-          </p>
         ) : (
           <>
             <DiagnosticList
@@ -312,33 +308,6 @@ function statusText(state: SourceState | undefined): string {
   }
 }
 
-function UsageLine({ usage }: { usage: Usage }) {
-  const used = Math.max(0, usage.upload) + Math.max(0, usage.download)
-  const total = Math.max(0, usage.total)
-  if (total === 0 && used === 0 && !usage.expire) return null
-  const days = usage.expire > 0 ? Math.ceil((usage.expire * 1000 - Date.now()) / 86_400_000) : null
-  return (
-    <div className="grid gap-1.5">
-      {total > 0 && <Meter value={used / total} />}
-      <div className="flex flex-wrap items-baseline justify-between gap-x-3 text-xs text-muted-foreground tabular">
-        <span>
-          已用 {formatBytes(used)}
-          {total > 0 ? ` / ${formatBytes(total)}` : ''}
-        </span>
-        {days !== null && (
-          <span className={cn(days < 0 ? 'text-destructive' : days <= 7 && 'text-warning')}>
-            {days < 0
-              ? `已于 ${formatDate(usage.expire)}到期`
-              : days === 0
-                ? '今天到期'
-                : `${formatDate(usage.expire)}到期${days <= 7 ? ` · 剩 ${days} 天` : ''}`}
-          </span>
-        )}
-      </div>
-    </div>
-  )
-}
-
 function Subscriptions({ profileId, names }: { profileId: string; names: string[] }) {
   const states = useEditor((s) => s.inspection?.providers)
   return (
@@ -352,55 +321,48 @@ function Subscriptions({ profileId, names }: { profileId: string; names: string[
           </Button>
         }
       />
-      {names.length === 0 ? (
-        <p className="px-4 pt-2 pb-8 text-center text-sm leading-relaxed text-muted-foreground">
-          暂无节点
-        </p>
-      ) : (
-        <ul className="divide-y border-t">
-          {names.map((name) => {
-            const state = states?.[name]
-            const busy = state?.status === 'pending' || state?.refreshing
-            const counted =
-              state &&
-              (state.status === 'ok' || state.status === 'stale' || state.status === 'local')
-            return (
-              <li key={name}>
-                <button
-                  type="button"
-                  onClick={() => openProxies(profileId, name)}
-                  className="grid w-full gap-2 px-4 py-3 text-left transition-colors outline-none hover:bg-accent/40 focus-visible:bg-accent/40"
-                >
-                  <div className="flex items-center gap-2">
-                    <span className="flex size-3 shrink-0 items-center justify-center">
-                      {busy ? <Spinner className="size-3" /> : <Dot tone={toneOf(state)} />}
+      <ul className="divide-y border-t">
+        {names.map((name) => {
+          const state = states?.[name]
+          const busy = state?.status === 'pending' || state?.refreshing
+          const counted =
+            state && (state.status === 'ok' || state.status === 'stale' || state.status === 'local')
+          return (
+            <li key={name}>
+              <button
+                type="button"
+                onClick={() => openProxies(profileId, name)}
+                className="grid w-full gap-2 px-4 py-3 text-left transition-colors outline-none hover:bg-accent/40 focus-visible:bg-accent/40"
+              >
+                <div className="flex items-center gap-2">
+                  <span className="flex size-3 shrink-0 items-center justify-center">
+                    {busy ? <Spinner className="size-3" /> : <Dot tone={toneOf(state)} />}
+                  </span>
+                  <span className="min-w-0 flex-1 truncate text-sm font-medium">{name}</span>
+                  {counted && (
+                    <span className="text-xs text-muted-foreground tabular">
+                      {state.count.toLocaleString('zh-CN')} 个节点
                     </span>
-                    <span className="min-w-0 flex-1 truncate text-sm font-medium">{name}</span>
-                    {counted && (
-                      <span className="text-xs text-muted-foreground tabular">
-                        {state.count.toLocaleString('zh-CN')} 个节点
-                      </span>
-                    )}
-                  </div>
-                  <p
-                    className={cn(
-                      'truncate pl-5 text-xs',
-                      state?.status === 'error' ? 'text-destructive' : 'text-muted-foreground',
-                    )}
-                  >
-                    {statusText(state)}
-                  </p>
-                  {state?.usage && (
-                    <div className="pl-5">
-                      <UsageLine usage={state.usage} />
-                    </div>
                   )}
-                </button>
-              </li>
-            )
-          })}
-        </ul>
-      )}
+                </div>
+                <p
+                  className={cn(
+                    'truncate pl-5 text-xs',
+                    state?.status === 'error' ? 'text-destructive' : 'text-muted-foreground',
+                  )}
+                >
+                  {statusText(state)}
+                </p>
+                {state?.usage && (
+                  <div className="pl-5">
+                    <UsageBlock state={state} />
+                  </div>
+                )}
+              </button>
+            </li>
+          )
+        })}
+      </ul>
     </Card>
   )
 }

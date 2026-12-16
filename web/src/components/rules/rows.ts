@@ -20,7 +20,7 @@ function matchLast(rows: RuleRow[]): boolean {
 }
 
 /** Puts the MATCH back after the last rule that counts. */
-export function pinMatch(rows: RuleRow[]) {
+function pinMatch(rows: RuleRow[]) {
   const at = rows.findIndex(isMatch)
   if (at < 0) return
   let last = -1

@@ -12,7 +12,7 @@ import {
   Trash2Icon,
   TriangleAlertIcon,
 } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 
 import { Button } from '@/components/ui/button'
@@ -45,6 +45,7 @@ import type { Link, Target, Visit } from '@/lib/types'
 import { cn, copyText, formatTime, timeAgo } from '@/lib/utils'
 import { useEditor } from '@/store/editor'
 
+import { NameEditor } from './name-editor'
 import { OutputPreview } from './output-preview'
 import { QRCode } from './qr-code'
 import { installURL, useTargets } from './targets'
@@ -111,43 +112,6 @@ function Usage({ link, onHistory }: { link: Link; onHistory: () => void }) {
         </>
       )}
     </span>
-  )
-}
-
-function LabelEditor({
-  initial,
-  onSave,
-  onCancel,
-}: {
-  initial: string
-  onSave: (label: string) => void
-  onCancel: () => void
-}) {
-  const [value, setValue] = useState(initial)
-  const ref = useRef<HTMLInputElement>(null)
-  useEffect(() => ref.current?.select(), [])
-  const finish = () => {
-    const v = value.trim()
-    if (v && v !== initial) onSave(v)
-    else onCancel()
-  }
-  return (
-    <Input
-      ref={ref}
-      autoFocus
-      value={value}
-      maxLength={60}
-      onChange={(e) => setValue(e.target.value)}
-      onBlur={finish}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
-          e.preventDefault()
-          finish()
-        }
-        if (e.key === 'Escape') onCancel()
-      }}
-      className="h-7 w-48"
-    />
   )
 }
 
@@ -236,7 +200,9 @@ export function LinkCard({
         </span>
         <div className="min-w-0 flex-1">
           {editing ? (
-            <LabelEditor
+            <NameEditor
+              label="设备名称"
+              className="w-48"
               initial={link.label}
               onCancel={() => setEditing(false)}
               onSave={(label) => {

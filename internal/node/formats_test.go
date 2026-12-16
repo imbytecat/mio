@@ -187,10 +187,10 @@ func TestSurge(t *testing.T) {
 	expect(t, nodes, "WG", map[string]string{"type": "wireguard", "server": "wg.example.com", "port": "51820", "ip": "10.0.0.2",
 		"ipv6": "fd00::2", "public-key": wgPeerKey, "pre-shared-key": wgPSK, "reserved": "[1,2,3]", "allowed-ips": `["0.0.0.0/0","::/0"]`,
 		"dns": `["1.1.1.1","8.8.8.8"]`, "persistent-keepalive": "25", "mtu": "1280"})
-	wantSkipped(t, r, "Jump", "Mihomo 不支持 ssh")
+	wantSkipped(t, r, "Jump", "当前输出格式不支持 ssh")
 	wantSkipped(t, r, "Bad VMess", "缺少 UUID")
-	wantSkipped(t, r, "Odd SS", "Mihomo 不支持 udp-port")
-	wantSkipped(t, r, "Odd VMess", "Mihomo 不支持 client-cert")
+	wantSkipped(t, r, "Odd SS", "当前输出格式不支持 udp-port")
+	wantSkipped(t, r, "Odd VMess", "当前输出格式不支持 client-cert")
 	if r.Skipped[0].Line == 0 {
 		t.Error("line number lost")
 	}
@@ -256,8 +256,8 @@ func TestLoon(t *testing.T) {
 	expect(t, nodes, "AnyTLS", map[string]string{"type": "anytls", "password": "anypass", "idle-session-timeout": "60", "udp": "true"})
 	expect(t, nodes, "WG", map[string]string{"type": "wireguard", "ip": "10.0.0.2", "ipv6": "fd00::2", "private-key": wgKey, "public-key": wgPeerKey,
 		"pre-shared-key": wgPSK, "reserved": "[1,2,3]", "server": "wg.example.com", "persistent-keepalive": "25"})
-	wantSkipped(t, r, "VLESS WS Pinned", "Mihomo 不支持 tls-pubkey-sha256")
-	wantSkipped(t, r, "Odd", "Mihomo 不支持 trojan 的 xhttp")
+	wantSkipped(t, r, "VLESS WS Pinned", "当前输出格式不支持 tls-pubkey-sha256")
+	wantSkipped(t, r, "Odd", "当前输出格式不支持 trojan 的 xhttp")
 	wantSkipped(t, r, "Gone", "缺少密码")
 }
 
@@ -315,9 +315,9 @@ func TestQuantumultX(t *testing.T) {
 	expect(t, nodes, "QX AnyTLS", map[string]string{"type": "anytls", "sni": "at.example.com", "password": "pw"})
 	expect(t, nodes, "QX Hy2", map[string]string{"type": "hysteria2", "down": "100 Mbps", "obfs": "salamander", "obfs-password": "obfs",
 		"ports": "20000-30000", "hop-interval": "30", "sni": "hy.example.com"})
-	wantSkipped(t, r, "QX SS TLS", "Mihomo 不支持 Shadowsocks 的 obfs=over-tls")
-	wantSkipped(t, r, "QX SS Pin", "Mihomo 不支持 tls-pubkey-sha256")
-	wantSkipped(t, r, "QX Gecko", "Mihomo 不支持 gecko-password")
+	wantSkipped(t, r, "QX SS TLS", "当前输出格式不支持 Shadowsocks 的 obfs=over-tls")
+	wantSkipped(t, r, "QX SS Pin", "当前输出格式不支持 tls-pubkey-sha256")
+	wantSkipped(t, r, "QX Gecko", "当前输出格式不支持 gecko-password")
 	wantSkipped(t, r, "QX Mieru", "暂不支持 mieru")
 }
 
@@ -425,10 +425,10 @@ func TestSingBox(t *testing.T) {
 	expect(t, nodes, "sb-wg", map[string]string{"type": "wireguard", "ip": "10.0.0.2", "server": "wg1.example.com", "persistent-keepalive": "25",
 		"peers": `[{"allowed-ips":["0.0.0.0/0"],"port":51820,"public-key":"` + wgPeerKey + `","reserved":[4,5,6],"server":"wg1.example.com"},` +
 			`{"allowed-ips":["10.1.0.0/16"],"port":51821,"public-key":"` + wgPeerKey + `","server":"wg2.example.com"}]`})
-	wantSkipped(t, r, "ssh: sb-ssh", "Mihomo 不支持 ssh")
-	wantSkipped(t, r, "sb-quic", "Mihomo 不支持 quic")
-	wantSkipped(t, r, "sb-fragment", "Mihomo 不支持 tls.fragment")
-	wantSkipped(t, r, "sb-notls", "总是使用 TLS")
+	wantSkipped(t, r, "ssh: sb-ssh", "当前输出格式不支持 ssh")
+	wantSkipped(t, r, "sb-quic", "当前输出格式不支持 quic")
+	wantSkipped(t, r, "sb-fragment", "当前输出格式不支持 tls.fragment")
+	wantSkipped(t, r, "sb-notls", "必须启用 TLS")
 	wantSkipped(t, r, "sb-lost-detour", "detour 指向的出站 nowhere 不存在")
 	wantSkipped(t, r, "lonely-stls", "shadow-tls")
 	for _, s := range r.Skipped {
@@ -508,8 +508,8 @@ func TestSIP008(t *testing.T) {
 			"plugin-opts.version": "3"})
 		expect(t, nodes, "Embedded", map[string]string{"plugin": "v2ray-plugin", "plugin-opts.host": "em.example.org"})
 		expect(t, nodes, "anon.example.com:443", map[string]string{"type": "ss"})
-		wantSkipped(t, r, "Kcp", "Mihomo 不支持 Shadowsocks 插件 kcptun")
-		wantSkipped(t, r, "Quic", "Mihomo 不支持 v2ray-plugin 的 quic 模式")
+		wantSkipped(t, r, "Kcp", "当前输出格式不支持 Shadowsocks 插件 kcptun")
+		wantSkipped(t, r, "Quic", "当前输出格式不支持 v2ray-plugin 的 quic 模式")
 		wantSkipped(t, r, "No password", "缺少密码")
 	}
 	// One server of ss-local's own config.
@@ -545,7 +545,7 @@ func TestMixedText(t *testing.T) {
 	for _, s := range r.Skipped {
 		got[s.Line] = s.Reason
 	}
-	for line, want := range map[int]string{7: "Mihomo 不支持", 8: "不是分享链接", 9: "无法识别的节点类型 bar", 10: "无法解析此分享链接"} {
+	for line, want := range map[int]string{7: "当前输出格式不支持 trojan 的 xhttp 传输", 8: "不是分享链接", 9: "无法识别的节点类型 bar", 10: "无法解析此分享链接"} {
 		if !strings.Contains(got[line], want) {
 			t.Errorf("line %d: %q, want %q (all: %v)", line, got[line], want, got)
 		}

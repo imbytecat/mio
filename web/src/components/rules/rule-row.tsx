@@ -41,7 +41,7 @@ function CATEGORY_DOT(category: RuleCategory | undefined): string {
 }
 
 /** The rule type as a coloured dot and its name: calm enough to repeat on every row. */
-export function RuleKind({
+function RuleKind({
   type,
   disabled,
   className,

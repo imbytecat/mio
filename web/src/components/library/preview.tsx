@@ -1,8 +1,8 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 
-import { useDebounced } from '@/components/proxies/helpers'
 import { api, errorMessage } from '@/lib/api'
 import type { SourceSpec } from '@/lib/types'
+import { useDebounced } from '@/lib/use-debounced'
 
 import { downloadHint } from './model'
 import { NodeComparison } from './node-comparison'

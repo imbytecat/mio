@@ -117,7 +117,7 @@ func parseSurge(pl proxyLine, wg map[string][]string) (Node, error) {
 	case "tuic", "tuic-v5":
 		n, err = surgeTUIC(pl.name, server, port, f)
 	case "hysteria2":
-		n, err = surgeHysteria2(pl.name, server, port, f)
+		n, err = lineHysteria2(kindSurge, pl.name, server, port, f.str("password"), f)
 	case "anytls":
 		n, err = surgeAnyTLS(pl.name, server, port, f)
 	default:
@@ -250,43 +250,6 @@ func surgeTUIC(name, server string, port int, f *fields) (Node, error) {
 			return nil, fmt.Errorf("缺少 UUID 或密码")
 		}
 		n["uuid"], n["password"] = uuid, password
-	}
-	t, err := lineTLS(f, true)
-	if err != nil {
-		return nil, err
-	}
-	if t.alpn == nil {
-		t.alpn = []string{"h3"}
-	}
-	return n, finish(n, t, transport{})
-}
-
-// bandwidth turns a rate in Mbit/s into Mihomo's text for it.
-func bandwidth(mbps string) string {
-	if _, err := strconv.ParseFloat(mbps, 64); err == nil {
-		return mbps + " Mbps"
-	}
-	return mbps
-}
-
-func surgeHysteria2(name, server string, port int, f *fields) (Node, error) {
-	password := f.str("password")
-	if password == "" {
-		return nil, fmt.Errorf("缺少密码")
-	}
-	n := baseNode("hysteria2", name, server, port)
-	n["password"] = password
-	if down := f.str("download-bandwidth"); down != "" {
-		n["down"] = bandwidth(down)
-	}
-	if ports := f.str("port-hopping"); ports != "" {
-		n["ports"] = strings.ReplaceAll(ports, ";", ",")
-		if v := f.num("port-hopping-interval"); v > 0 {
-			n["hop-interval"] = v
-		}
-	}
-	if key := f.str("salamander-password"); key != "" {
-		n["obfs"], n["obfs-password"] = "salamander", key
 	}
 	t, err := lineTLS(f, true)
 	if err != nil {

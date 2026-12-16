@@ -1,4 +1,3 @@
-import { useMutation, useQuery } from '@tanstack/react-query'
 import {
   ChevronRightIcon,
   MoreHorizontalIcon,
@@ -11,16 +10,15 @@ import {
   Trash2Icon,
 } from 'lucide-react'
 import { useState, useMemo, type ReactNode } from 'react'
-import { toast } from 'sonner'
 
 import { readNodes, sourceSpec } from '@/components/library/model'
 import { NodesPreview } from '@/components/library/preview'
-import { StatusText, UsageBlock } from '@/components/library/source-card'
-import { SourceSheet, sourcesChanged } from '@/components/library/source-sheet'
+import { SourceSheet } from '@/components/library/source-sheet'
+import { StatusText, UsageBlock } from '@/components/library/source-status'
+import { useLibrary } from '@/components/library/use-library'
 import { typeLabel, address } from '@/components/proxies/helpers'
 import { SectionHeader } from '@/components/proxies/section'
 import { Button } from '@/components/ui/button'
-import { confirm } from '@/components/ui/confirm'
 import { Dialog } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import {
@@ -33,21 +31,17 @@ import {
 import { Card, Empty, Spinner } from '@/components/ui/misc'
 import { api, errorMessage } from '@/lib/api'
 import { useIntentOf } from '@/lib/intent'
-import { queryClient } from '@/lib/query'
 import type { Source } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
-const busy = (s: Source) => s.state.status === 'pending' || Boolean(s.state.refreshing)
-
 /** The node library: every subscription and set of nodes, whichever profiles use them. */
 export function SourcesPage() {
-  const library = useQuery({
-    queryKey: ['sources'],
-    queryFn: api.sources,
-    staleTime: 0,
-    // New subscriptions download in the background.
-    refetchInterval: (q) => (q.state.data?.some(busy) ? 1500 : false),
-  })
+  const { library, refresh, refreshing, remove } = useLibrary(
+    'sources',
+    api.sources,
+    api.refreshSource,
+    api.deleteSource,
+  )
   // The source being edited; null while adding one.
   const [sheet, setSheet] = useState<{ source: Source | null; index?: number | undefined } | null>(
     null,
@@ -57,45 +51,6 @@ export function SourcesPage() {
   const list = library.data ?? []
   const subscriptions = list.filter((s) => s.kind === 'subscription')
   const sets = list.filter((s) => s.kind === 'nodes')
-
-  const replace = (src: Source) =>
-    queryClient.setQueryData<Source[]>(['sources'], (old) =>
-      old?.map((s) => (s.id === src.id ? src : s)),
-    )
-  const refresh = useMutation({
-    mutationFn: (ids: string[]) => Promise.all(ids.map((id) => api.refreshSource(id))),
-    onSuccess: (updated) => {
-      updated.forEach(replace)
-      sourcesChanged()
-      const failed = updated.filter((s) => s.state.status === 'error' || s.state.status === 'stale')
-      if (failed.length > 0) {
-        toast.error(`更新失败：${failed.map((s) => s.name).join('、')}`, {
-          description: failed[0]!.state.error,
-        })
-      } else {
-        toast.success(updated.length === 1 ? '订阅已更新' : `${updated.length} 个订阅已更新`)
-      }
-    },
-    onError: (err) => toast.error(errorMessage(err)),
-  })
-  const refreshing = (id: string) => refresh.isPending && (refresh.variables ?? []).includes(id)
-
-  const remove = async (src: Source) => {
-    const ok = await confirm({
-      title: `删除「${src.name}」？`,
-      description: '删除后无法恢复。',
-      confirm: '删除',
-      destructive: true,
-    })
-    if (!ok) return
-    try {
-      await api.deleteSource(src.id)
-      sourcesChanged()
-      toast.success(`已删除「${src.name}」`)
-    } catch (err) {
-      toast.error(errorMessage(err))
-    }
-  }
 
   const add = () => {
     setSearch('')
@@ -109,7 +64,7 @@ export function SourcesPage() {
       key={src.id}
       src={src}
       query={q}
-      busy={refreshing(src.id) || busy(src)}
+      busy={refreshing(src)}
       onRefresh={() => refresh.mutate([src.id])}
       onEdit={(i) => edit(src, i)}
       onRemove={() => void remove(src)}

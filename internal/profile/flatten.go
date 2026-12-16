@@ -65,8 +65,7 @@ func (c *Config) flatten(src Sources) error {
 	return nil
 }
 
-// sourceNodes are the nodes a provider gives devices: the ones of its
-// source, through the provider's dialer.
+// sourceNodes applies a profile's filters, renames and dialer to the library output.
 func sourceNodes(p ProxyProvider, src Sources) ([]node.Node, error) {
 	if p.Slot() {
 		return nil, fmt.Errorf("「%s」尚未关联节点来源", p.Name)
@@ -83,10 +82,14 @@ func sourceNodes(p ProxyProvider, src Sources) ([]node.Node, error) {
 	if len(nodes) == 0 {
 		return nil, fmt.Errorf("「%s」中无可用节点", p.Name)
 	}
-	out, err := p.Refine(nodes)
+	if !p.HasNodeRules() {
+		return nodes, nil
+	}
+	outcomes, err := node.Process(nodes, p.NodeRules())
 	if err != nil {
 		return nil, fmt.Errorf("「%s」：%v", p.Name, err)
 	}
+	out := node.Kept(outcomes)
 	if len(out) == 0 {
 		return nil, fmt.Errorf("「%s」在当前配置中无匹配节点，请调整筛选条件", p.Name)
 	}
@@ -105,25 +108,6 @@ func (p ProxyProvider) NodeRules() node.Rules {
 // HasNodeRules reports whether a profile transforms the library output.
 func (p ProxyProvider) HasNodeRules() bool {
 	return p.DialerProxy != "" || p.Filter != "" || p.ExcludeFilter != "" || p.ExcludeType != "" || len(p.Override) > 0
-}
-
-// Refine applies only this profile's changes to already processed library
-// nodes. Both inspection and compilation must see exactly the same names.
-func (p ProxyProvider) Refine(nodes []node.Node) ([]node.Node, error) {
-	if !p.HasNodeRules() {
-		return nodes, nil
-	}
-	outcomes, err := node.Process(nodes, p.NodeRules())
-	if err != nil {
-		return nil, err
-	}
-	out := make([]node.Node, 0, len(outcomes))
-	for _, o := range outcomes {
-		if o.Node != nil {
-			out = append(out, o.Node)
-		}
-	}
-	return out, nil
 }
 
 // reachable leaves out of the groups the nodes devices do not get. Sources

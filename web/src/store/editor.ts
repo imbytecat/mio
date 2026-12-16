@@ -276,7 +276,8 @@ export async function refreshInspection() {
   if (!profileId) return
   try {
     const inspection = await api.inspect(text)
-    if (get().profileId === profileId) setInspection(inspection)
+    const current = get()
+    if (current.profileId === profileId && current.text === text) setInspection(inspection)
   } catch {
     // The next save brings a new inspection.
   }
@@ -291,7 +292,7 @@ function stopFollowing() {
   follow = null
 }
 
-export function setInspection(inspection: Inspection) {
+function setInspection(inspection: Inspection) {
   set({ inspection })
   stopFollowing()
   const sources = [

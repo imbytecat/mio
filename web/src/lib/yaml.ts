@@ -188,15 +188,6 @@ export function strList(v: unknown): string[] {
   return []
 }
 
-/** Reads a key of a mapping node as a plain JS value. */
-export function value(map: YAMLMap | null | undefined, key: string): unknown {
-  if (!map) return undefined
-  const v = map.get(key, true)
-  if (v === undefined || v === null) return undefined
-  if (isScalar(v)) return v.value
-  return (v as { toJSON(): unknown }).toJSON()
-}
-
 /**
  * Sets key to a plain value, removing it for undefined, '' and empty lists.
  * Lists keep the flow style they had.

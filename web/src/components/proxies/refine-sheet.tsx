@@ -11,11 +11,12 @@ import { SheetContent, SheetLayout } from '@/components/ui/dialog'
 import { Field, Input } from '@/components/ui/input'
 import { Segmented, Select } from '@/components/ui/menu'
 import { api, errorMessage } from '@/lib/api'
+import { useDebounced } from '@/lib/use-debounced'
 import { cn } from '@/lib/utils'
 import { edit } from '@/lib/yaml'
 import { apply, useEditor } from '@/store/editor'
 
-import { useDebounced, typeLabel } from './helpers'
+import { typeLabel } from './helpers'
 import { exactPattern, refinement, setRefinement, type Refinement } from './refinement'
 import { Problems } from './section'
 

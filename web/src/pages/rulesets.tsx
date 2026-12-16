@@ -1,4 +1,3 @@
-import { useMutation, useQuery } from '@tanstack/react-query'
 import {
   AlertCircleIcon,
   BookMarkedIcon,
@@ -15,14 +14,13 @@ import {
   XIcon,
 } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
-import { toast } from 'sonner'
 
+import { useLibrary } from '@/components/library/use-library'
 import { SectionHeader } from '@/components/proxies/section'
 import { GeoSection } from '@/components/rulesets/geo'
 import { BEHAVIOR, findsSet, intervalLabel, urlLabel } from '@/components/rulesets/model'
-import { RuleSetSheet, ruleSetsChanged, type RuleSetTarget } from '@/components/rulesets/sheet'
+import { RuleSetSheet, type RuleSetTarget } from '@/components/rulesets/sheet'
 import { Button } from '@/components/ui/button'
-import { confirm } from '@/components/ui/confirm'
 import { Dialog } from '@/components/ui/dialog'
 import {
   DropdownMenu,
@@ -35,11 +33,9 @@ import {
 import { Badge, Card, Empty, Spinner } from '@/components/ui/misc'
 import { api, errorMessage } from '@/lib/api'
 import { useIntentOf } from '@/lib/intent'
-import { queryClient } from '@/lib/query'
 import type { RuleSet } from '@/lib/types'
 import { cn, timeAgo } from '@/lib/utils'
 
-const busy = (s: RuleSet) => s.state.status === 'pending' || Boolean(s.state.refreshing)
 const n = (v: number) => v.toLocaleString('zh-CN')
 
 function Status({ set, refreshing }: { set: RuleSet; refreshing: boolean }) {
@@ -172,13 +168,12 @@ function Row({
 
 /** Every rule set, whichever profiles use them. */
 export function RuleSetsPage() {
-  const library = useQuery({
-    queryKey: ['rulesets'],
-    queryFn: api.ruleSets,
-    staleTime: 0,
-    // New lists download in the background.
-    refetchInterval: (q) => (q.state.data?.some(busy) ? 1500 : false),
-  })
+  const { library, refresh, refreshing, remove } = useLibrary(
+    'rulesets',
+    api.ruleSets,
+    api.refreshRuleSet,
+    api.deleteRuleSet,
+  )
   const [sheet, setSheet] = useState<RuleSetTarget | null>(null)
   const [query, setQuery] = useState('')
   const [opening, setOpening] = useState<string | null>(null)
@@ -195,45 +190,6 @@ export function RuleSetsPage() {
     if (set) setSheet({ set })
   }, [opening, library.data])
 
-  const replace = (set: RuleSet) =>
-    queryClient.setQueryData<RuleSet[]>(['rulesets'], (old) =>
-      old?.map((s) => (s.id === set.id ? set : s)),
-    )
-  const refresh = useMutation({
-    mutationFn: (ids: string[]) => Promise.all(ids.map((id) => api.refreshRuleSet(id))),
-    onSuccess: (updated) => {
-      updated.forEach(replace)
-      ruleSetsChanged()
-      const failed = updated.filter((s) => s.state.status === 'error' || s.state.status === 'stale')
-      if (failed.length > 0) {
-        toast.error(`更新失败：${failed.map((s) => s.name).join('、')}`, {
-          description: failed[0]!.state.error,
-        })
-      } else {
-        toast.success(updated.length === 1 ? '已更新' : `${updated.length} 个规则集已更新`)
-      }
-    },
-    onError: (err) => toast.error(errorMessage(err)),
-  })
-  const refreshing = (id: string) => refresh.isPending && (refresh.variables ?? []).includes(id)
-
-  const remove = async (set: RuleSet) => {
-    const ok = await confirm({
-      title: `删除规则集「${set.name}」？`,
-      description: '删除后无法恢复。',
-      confirm: '删除',
-      destructive: true,
-    })
-    if (!ok) return
-    try {
-      await api.deleteRuleSet(set.id)
-      ruleSetsChanged()
-      toast.success(`已删除「${set.name}」`)
-    } catch (err) {
-      toast.error(errorMessage(err))
-    }
-  }
-
   const add = (kind: 'remote' | 'manual') => setSheet({ set: null, start: { kind } })
   const rows = (sets: RuleSet[], empty: string) =>
     sets.length > 0 ? (
@@ -242,7 +198,7 @@ export function RuleSetsPage() {
           <Row
             key={set.id}
             set={set}
-            refreshing={refreshing(set.id) || Boolean(set.state.refreshing)}
+            refreshing={refreshing(set)}
             onEdit={() => setSheet({ set })}
             onPreview={() => setSheet({ set, preview: true })}
             onRefresh={() => refresh.mutate([set.id])}

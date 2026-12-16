@@ -5,18 +5,10 @@ import { cn, formatBytes, formatDate, timeAgo } from '@/lib/utils'
 
 import { downloadHint } from './model'
 
-export function StatusText({
-  state,
-  proxy,
-}: {
-  state: SourceState | undefined
-  proxy: boolean | undefined
-}) {
-  if (!state) return <span className="text-muted-foreground">等待检查…</span>
+export function StatusText({ state, proxy }: { state: SourceState; proxy: boolean }) {
   if (state.status === 'pending')
     return <span className="text-muted-foreground">正在下载订阅…</span>
-  // Hints point at the download settings, which only the library has.
-  const hint = proxy === undefined ? null : downloadHint(state.error, proxy)
+  const hint = downloadHint(state.error, proxy)
   if (state.status === 'error') {
     return (
       <span className="text-destructive">
@@ -42,8 +34,8 @@ export function StatusText({
   )
 }
 
-export function UsageBlock({ state }: { state: SourceState | undefined }) {
-  const u = usageView(state?.usage)
+export function UsageBlock({ state }: { state: SourceState }) {
+  const u = usageView(state.usage)
   if (!u) return null
   const days = u.daysLeft
   return (

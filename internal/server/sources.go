@@ -291,17 +291,6 @@ func outcomesOf(st SourceState, raw []node.Node, rules node.Rules) (SourceState,
 	return st, outcomes
 }
 
-// kept lists the nodes outcomes keep.
-func kept(outcomes []node.Outcome) []node.Node {
-	out := make([]node.Node, 0, len(outcomes))
-	for _, o := range outcomes {
-		if o.Node != nil {
-			out = append(out, o.Node)
-		}
-	}
-	return out
-}
-
 // libraryNodes returns the nodes devices get from a source, from Mio's
 // copies as they are.
 func (s *Server) libraryNodes(spec source.Spec) ([]node.Node, error) {
@@ -322,7 +311,7 @@ func (s *Server) libraryNodes(spec source.Spec) ([]node.Node, error) {
 	if err != nil {
 		return nil, err
 	}
-	return kept(outcomes), nil
+	return node.Kept(outcomes), nil
 }
 
 var errUnknownSource = errors.New("引用的来源不存在，可能已被删除")

@@ -10,6 +10,7 @@ import {
 import { useMemo, useRef, useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
 
+import { libraryChanged } from '@/components/library/use-library'
 import {
   address,
   nameFromURL,
@@ -23,11 +24,9 @@ import { Field, Input, Textarea } from '@/components/ui/input'
 import { Segmented, Select, Tooltip } from '@/components/ui/menu'
 import { Mono } from '@/components/ui/misc'
 import { api, ApiError, errorMessage } from '@/lib/api'
-import { queryClient } from '@/lib/query'
 import type { Source } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import { uniqueName, edit, str, parseDoc } from '@/lib/yaml'
-import { refreshInspection, useEditor } from '@/store/editor'
 
 import {
   changed,
@@ -117,20 +116,6 @@ function announce(saved: Source, done: string, extra: string | undefined) {
   else toast.success(`${done}，${st.count.toLocaleString('zh-CN')} 个节点`, description)
 }
 
-/** Library editing invalidates what pages show about sources. */
-export function sourcesChanged() {
-  for (const key of [
-    'sources',
-    'compiled',
-    'resolve',
-    'inspect-live',
-    'preview-source',
-    'refinement-options',
-  ])
-    void queryClient.invalidateQueries({ queryKey: [key] })
-  if (useEditor.getState().profileId) void refreshInspection()
-}
-
 export type AddMode = 'subscription' | 'manual' | 'import'
 
 export function SourceSheet({
@@ -147,11 +132,8 @@ export function SourceSheet({
   /** The source to edit; null to add one. */
   source: Source | null
   onDone: () => void
-  /**
-   * After saving: `created` when the library did not have it. What it
-   * returns is said along with the result.
-   */
-  onSaved?: (saved: Source, created: boolean) => string | undefined
+  /** Optionally report how the new source is used in this profile. */
+  onSaved?: (saved: Source) => string | undefined
 }) {
   const [panel, setPanel] = useState<'settings' | 'preview'>('settings')
   const [mode, setMode] = useState<AddMode>(initialMode)
@@ -375,8 +357,8 @@ export function SourceSheet({
       return { saved: await api.updateSource(target.id, spec), created: false }
     },
     onSuccess: ({ saved, created }) => {
-      sourcesChanged()
-      const extra = onSaved?.(saved, created)
+      libraryChanged('sources')
+      const extra = onSaved?.(saved)
       if (editing) toast.success('已保存', extra ? { description: extra } : {})
       else if (!created)
         toast.success(`已加入「${saved.name}」`, extra ? { description: extra } : {})

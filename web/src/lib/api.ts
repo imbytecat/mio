@@ -147,15 +147,12 @@ export const api = {
 
   inspect: (text: string, previewProvider?: string) =>
     post<Inspection>('/api/inspect', { text, previewProvider }),
-  refresh: (text: string, opts: { proxies?: string[]; rules?: string[]; all?: boolean }) =>
-    post<Inspection>('/api/refresh', { text, ...opts }),
   resolve: (text: string, target: string, network: 'tcp' | 'udp') =>
     post<Resolution>('/api/resolve', { text, target, network }),
   sources: () => get<Source[]>('/api/sources'),
   createSource: (spec: SourceSpec) => post<Source>('/api/sources', spec),
   updateSource: (id: string, spec: SourceSpec) => put<Source>(`/api/sources/${enc(id)}`, spec),
   deleteSource: (id: string) => del<{ ok: true }>(`/api/sources/${enc(id)}`),
-  reorderSources: (ids: string[]) => post<{ ok: true }>('/api/sources/order', { ids }),
   /** Downloads a subscription now. */
   refreshSource: (id: string) => post<Source>(`/api/sources/${enc(id)}/refresh`),
   /** What a source being edited gives devices; starts downloading a new subscription. */

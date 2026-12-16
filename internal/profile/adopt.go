@@ -655,16 +655,7 @@ func blockEnd(lines []string, root *yaml.Node, i int) int {
 // entryLines writes a rule-provider of the adopted config.
 func (a *adopter) entryLines(p adoptedProvider, indent string) ([]string, bool) {
 	if p.id == "" {
-		m := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map", Content: []*yaml.Node{p.key, p.value}}
-		out, err := encode(&yaml.Node{Kind: yaml.DocumentNode, Content: []*yaml.Node{m}})
-		if err != nil {
-			return nil, false
-		}
-		var lines []string
-		for l := range strings.SplitSeq(strings.TrimRight(string(out), "\n"), "\n") {
-			lines = append(lines, indent+l)
-		}
-		return lines, true
+		return keptLines(p.key, p.value, indent)
 	}
 	var lines []string
 	line := indent + scalarText(p.name) + ": " + a.flow("type: http, url: "+ruleset.Ref(p.id))

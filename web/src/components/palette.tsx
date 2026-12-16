@@ -23,7 +23,7 @@ import {
   WaypointsIcon,
 } from 'lucide-react'
 import { Dialog as D } from 'radix-ui'
-import { useMemo, type ReactNode } from 'react'
+import { useCallback, useMemo, type ReactNode } from 'react'
 import { navigate } from 'wouter/use-browser-location'
 import { create } from 'zustand'
 
@@ -72,11 +72,14 @@ export function Palette({ editing }: { editing: boolean }) {
   const base = `/p/${profileId}`
 
   const close = () => setOpen(false)
-  const go = (path: string, intent?: Intent) => {
-    close()
-    navigate(path)
-    if (intent) request(intent)
-  }
+  const go = useCallback(
+    (path: string, intent?: Intent) => {
+      setOpen(false)
+      navigate(path)
+      if (intent) request(intent)
+    },
+    [setOpen],
+  )
 
   const pages: Action[] = profileId
     ? [
@@ -244,8 +247,7 @@ export function Palette({ editing }: { editing: boolean }) {
       })),
       ...sets,
     ]
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [doc, profileId, library.data, ruleSets.data])
+  }, [doc, profileId, base, go, library.data, ruleSets.data])
 
   return (
     <D.Root open={open} onOpenChange={setOpen}>

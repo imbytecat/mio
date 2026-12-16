@@ -55,7 +55,7 @@ func (t tlsSpec) apply(n Node) error {
 	}
 	if !t.on {
 		if !st.flag {
-			return fmt.Errorf("Mihomo 的 %s 总是使用 TLS，不能关闭", typ)
+			return fmt.Errorf("协议 %s 在 Mihomo 中必须启用 TLS", typ)
 		}
 		return nil
 	}

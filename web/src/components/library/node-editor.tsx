@@ -2,17 +2,13 @@ import { useQuery } from '@tanstack/react-query'
 import { ArrowRightIcon, ExternalLinkIcon } from 'lucide-react'
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react'
 
-import {
-  address,
-  looksLikeSubscription,
-  typeLabel,
-  useDebounced,
-} from '@/components/proxies/helpers'
+import { address, looksLikeSubscription, typeLabel } from '@/components/proxies/helpers'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/input'
 import { Mono, Spinner } from '@/components/ui/misc'
 import { api, errorMessage } from '@/lib/api'
 import type { Skipped } from '@/lib/types'
+import { useDebounced } from '@/lib/use-debounced'
 import { cn } from '@/lib/utils'
 
 import { nodesFromYAML, type Draft, type DraftCheck, type SetNode } from './model'

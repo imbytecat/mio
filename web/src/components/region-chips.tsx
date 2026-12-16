@@ -6,7 +6,7 @@ import type { Region } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
 /** The regions Mio recognizes; they do not change while the panel runs. */
-export function useRegions() {
+function useRegions() {
   return useQuery({ queryKey: ['regions'], queryFn: api.regions, staleTime: Infinity })
 }
 

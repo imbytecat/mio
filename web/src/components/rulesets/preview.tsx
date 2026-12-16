@@ -16,18 +16,10 @@ import { Segmented } from '@/components/ui/menu'
 import { Badge, Mono, Spinner } from '@/components/ui/misc'
 import { api, errorMessage } from '@/lib/api'
 import type { Behavior, RuleSetSpec, RuleSetView } from '@/lib/types'
+import { useDebounced } from '@/lib/use-debounced'
 import { cn, timeAgo } from '@/lib/utils'
 
 import { BEHAVIOR, betterBehavior, SKIP_KIND, skippedLines } from './model'
-
-function useDebounced<T>(value: T, ms: number): T {
-  const [v, setV] = useState(value)
-  useEffect(() => {
-    const t = setTimeout(() => setV(value), ms)
-    return () => clearTimeout(t)
-  }, [value, ms])
-  return v
-}
 
 const n = (v: number) => v.toLocaleString('zh-CN')
 

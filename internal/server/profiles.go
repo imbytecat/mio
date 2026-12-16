@@ -292,7 +292,7 @@ func (s *Server) publish(r *http.Request, b publishRequest) (any, error) {
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	s.ensure(ctx, s.downloads(c))
 	cancel()
-	_, placed := s.placed(c)
+	_, placed, _ := s.placeProviders(c, "")
 	if diags := append(c.Check(placed), s.libraryDiagnostics(c)...); profile.Errors(diags) > 0 {
 		return nil, apiErrorWith{apiError{http.StatusUnprocessableEntity, publishError{diags}.Error()}, publishError{diags}}
 	}

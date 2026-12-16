@@ -2,15 +2,14 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 
+import { libraryChanged } from '@/components/library/use-library'
 import { Button } from '@/components/ui/button'
 import { SheetContent, SheetLayout } from '@/components/ui/dialog'
 import { Field, Input, Textarea } from '@/components/ui/input'
 import { Segmented, Select } from '@/components/ui/menu'
 import { api, ApiError, errorMessage } from '@/lib/api'
-import { queryClient } from '@/lib/query'
 import type { Behavior, RuleSet } from '@/lib/types'
 import { uniqueName } from '@/lib/yaml'
-import { refreshInspection, useEditor } from '@/store/editor'
 
 import {
   BEHAVIOR,
@@ -25,13 +24,6 @@ import {
   type RuleSetForm,
 } from './model'
 import { RuleSetPreview } from './preview'
-
-/** Library editing invalidates what pages show about rule sets. */
-export function ruleSetsChanged() {
-  for (const key of ['rulesets', 'compiled', 'resolve', 'inspect-live'])
-    void queryClient.invalidateQueries({ queryKey: [key] })
-  if (useEditor.getState().profileId) void refreshInspection()
-}
 
 /** What the sheet edits. */
 export interface RuleSetTarget {
@@ -125,7 +117,7 @@ export function RuleSetSheet({
       return api.updateRuleSet(set.id, next)
     },
     onSuccess: (saved) => {
-      ruleSetsChanged()
+      libraryChanged('rulesets')
       announce(saved, Boolean(set))
       onSaved?.(saved)
       onDone()

@@ -151,6 +151,17 @@ func Process(nodes []Node, r Rules) ([]Outcome, error) {
 	return out, nil
 }
 
+// Kept returns the transformed nodes in output order, omitting rejected rows.
+func Kept(outcomes []Outcome) []Node {
+	out := make([]Node, 0, len(outcomes))
+	for _, o := range outcomes {
+		if o.Node != nil {
+			out = append(out, o.Node)
+		}
+	}
+	return out
+}
+
 // CheckOverride reports a proxy-name rule that does not compile.
 func CheckOverride(override map[string]any) error {
 	_, err := nameRules(override)

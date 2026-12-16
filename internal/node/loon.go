@@ -61,7 +61,7 @@ func parseLoon(pl proxyLine) (Node, error) {
 		n["password"] = secret
 		n, err = loonStream(n, f, true)
 	case "hysteria2":
-		n, err = loonHysteria2(pl.name, server, port, secret, f)
+		n, err = lineHysteria2(kindLoon, pl.name, server, port, secret, f)
 	case "anytls":
 		n = baseNode("anytls", pl.name, server, port)
 		n["password"] = secret
@@ -167,32 +167,6 @@ func loonSSR(name, server string, port int, cipher, password string, f *fields) 
 		n["obfs-param"] = v
 	}
 	return n, nil
-}
-
-func loonHysteria2(name, server string, port int, password string, f *fields) (Node, error) {
-	n := baseNode("hysteria2", name, server, port)
-	n["password"] = password
-	if down := f.str("download-bandwidth"); down != "" {
-		n["down"] = bandwidth(down)
-	}
-	if ports := f.str("server-ports"); ports != "" {
-		// Loon writes a range with a colon, Mihomo with a dash.
-		n["ports"] = strings.ReplaceAll(ports, ":", "-")
-		if v := f.num("hop-interval"); v > 0 {
-			n["hop-interval"] = v
-		}
-	}
-	if key := f.str("salamander-password"); key != "" {
-		n["obfs"], n["obfs-password"] = "salamander", key
-	}
-	t, err := loonTLS(f, true)
-	if err != nil {
-		return nil, err
-	}
-	if t.alpn == nil {
-		t.alpn = []string{"h3"}
-	}
-	return n, finish(n, t, transport{})
 }
 
 func loonWireGuard(pl proxyLine) (Node, error) {

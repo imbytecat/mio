@@ -134,13 +134,8 @@ func (s *Server) inspectWithPreview(text []byte, provider string) *Inspection {
 	return ins
 }
 
-// placed reads the state of every proxy-provider of a config, and names the
-// nodes of the ones whose nodes Mio knows as devices get them.
-func (s *Server) placed(c *profile.Config) (map[string]SourceState, map[string][]profile.ProviderNode) {
-	states, placed, _ := s.placeProviders(c, "")
-	return states, placed
-}
-
+// placeProviders resolves the device names and, for the requested provider
+// only, keeps a comparison with the original library entries.
 func (s *Server) placeProviders(c *profile.Config, provider string) (map[string]SourceState, map[string][]profile.ProviderNode, []previewNode) {
 	states := map[string]SourceState{}
 	known := map[string][]node.Summary{}
@@ -238,7 +233,7 @@ func (s *Server) proxyState(p profile.ProxyProvider, compare bool) (SourceState,
 		st.Total = st.Count
 		return st, outcomes
 	}
-	state, processed := outcomesOf(st, kept(outcomes), p.NodeRules())
+	state, processed := outcomesOf(st, node.Kept(outcomes), p.NodeRules())
 	if processed == nil {
 		state.Count, state.Total = 0, st.Count
 		return state, []node.Outcome{}

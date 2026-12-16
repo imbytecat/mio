@@ -15,7 +15,7 @@ var errIgnore = errors.New("not a proxy")
 
 // unsupported reports a setting Mihomo cannot express. Converting a node
 // without it would silently change how it behaves, so the node is skipped.
-func unsupported(what string) error { return fmt.Errorf("Mihomo 不支持 %s", what) }
+func unsupported(what string) error { return fmt.Errorf("当前输出格式不支持 %s", what) }
 
 // fields reads the settings of one entry and remembers which were used, so
 // that a setting nobody mapped is reported instead of dropped.

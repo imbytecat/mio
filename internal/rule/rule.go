@@ -83,8 +83,6 @@ type List struct {
 // problem is why a line yields no rule.
 type problem struct{ kind, reason string }
 
-func (p *problem) Error() string { return p.reason }
-
 func invalid(format string, a ...any) *problem {
 	return &problem{Invalid, fmt.Sprintf(format, a...)}
 }

@@ -74,7 +74,6 @@ function showInYAML(profileId: string | null, p: Provider) {
 
 const SYNTAX = 'YAML 语法错误，请先在 YAML 页修复'
 
-/** Which groups use a provider, or that none does. */
 /** The groups a provider's nodes end up in. */
 function GroupsLine({ name, groups }: { name: string; groups: GroupInfo[] }) {
   const inspection = useEditor((s) => s.inspection)

@@ -172,7 +172,7 @@ func (p ProxyProvider) validateRefinement() error {
 			return fmt.Errorf("不支持 override.%s", k)
 		}
 	}
-	_, err := p.Refine(nil)
+	_, err := node.Process(nil, p.NodeRules())
 	return err
 }
 

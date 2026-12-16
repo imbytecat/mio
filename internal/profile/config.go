@@ -332,7 +332,7 @@ func ReadRuleProvider(name string, spec map[string]any) RuleProvider {
 // match.
 func (c *Config) readRules() {
 	if n := lookup(c.root, "sub-rules"); !isNull(n) {
-		c.problem("error", n.Line, "Mio 不支持子规则（sub-rules），请删除", "sub-rules")
+		c.problem("error", n.Line, "当前不支持子规则（sub-rules），请删除", "sub-rules")
 	}
 	seq := c.section("rules", yaml.SequenceNode)
 	if seq == nil {

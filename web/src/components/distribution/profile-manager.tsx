@@ -26,7 +26,7 @@ import {
   Share2Icon,
   Trash2Icon,
 } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import { navigate } from 'wouter/use-browser-location'
 
@@ -55,44 +55,8 @@ import { cn, timeAgo } from '@/lib/utils'
 import { uniqueName } from '@/lib/yaml'
 import { flush, renameLoaded, unloadProfile, useEditor } from '@/store/editor'
 
+import { NameEditor } from './name-editor'
 import { ShareDialog } from './share-dialog'
-
-function NameEditor({
-  initial,
-  onSave,
-  onCancel,
-}: {
-  initial: string
-  onSave: (name: string) => void
-  onCancel: () => void
-}) {
-  const [value, setValue] = useState(initial)
-  const ref = useRef<HTMLInputElement>(null)
-  useEffect(() => ref.current?.select(), [])
-  const finish = () => {
-    const v = value.trim()
-    if (v && v !== initial) onSave(v)
-    else onCancel()
-  }
-  return (
-    <Input
-      ref={ref}
-      autoFocus
-      value={value}
-      maxLength={60}
-      onChange={(e) => setValue(e.target.value)}
-      onBlur={finish}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
-          e.preventDefault()
-          finish()
-        }
-        if (e.key === 'Escape') onCancel()
-      }}
-      className="h-7 max-w-64"
-    />
-  )
-}
 
 function Row({
   profile,
@@ -147,6 +111,8 @@ function Row({
         <div className="flex items-center gap-2">
           {editing ? (
             <NameEditor
+              label="配置名称"
+              className="max-w-64"
               initial={profile.name}
               onCancel={() => setEditing(false)}
               onSave={(name) => {
