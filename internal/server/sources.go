@@ -17,7 +17,7 @@ import (
 	"github.com/imbytecat/mio/internal/store"
 )
 
-// The source library: subscriptions and sets of nodes written by hand that
+// The node library: subscriptions and sets of nodes written by hand that
 // every profile can use, through proxy-providers whose url is
 // mio://sources/<id>. Mio processes their nodes itself, so devices get them
 // filtered and renamed whatever their client supports.
@@ -91,7 +91,7 @@ func (s *Server) librarySources() ([]*source.Source, error) {
 // what names a kind of source in messages.
 func what(kind source.Kind) string {
 	if kind == source.Nodes {
-		return "手动节点"
+		return "节点"
 	}
 	return "订阅"
 }
@@ -175,7 +175,7 @@ func (s *Server) updateSource(r *http.Request, spec source.Spec) (any, error) {
 	}
 	spec.Clean()
 	if spec.Kind != old.Kind {
-		return nil, badRequest("订阅和手动节点不能互相转换")
+		return nil, badRequest("订阅和自己的节点不能互相转换")
 	}
 	if err := s.checkSpec(spec); err != nil {
 		return nil, err
@@ -212,7 +212,7 @@ func (s *Server) deleteSource(id string) error {
 	if len(users) > 0 {
 		this := "这个订阅"
 		if src.Kind == source.Nodes {
-			this = "这组手动节点"
+			this = "这组节点"
 		}
 		return apiError{http.StatusConflict, fmt.Sprintf("「%s」还在用%s，先从这些配置里移除它", strings.Join(users, "」「"), this)}
 	}
@@ -324,29 +324,28 @@ func (s *Server) libraryNodes(spec source.Spec) ([]node.Node, error) {
 	return kept(outcomes), nil
 }
 
-var errUnknownSource = errors.New("引用的订阅或手动节点不在订阅库里，可能已被删除")
+var errUnknownSource = errors.New("用的订阅或节点不在节点库里，可能已被删除")
 
 // errNoSource is a slot, see source.Slot.
-var errNoSource = errors.New("还没有指定订阅")
+var errNoSource = errors.New("还没有选用节点库里的订阅或节点")
 
-// librarySource resolves a proxy-provider that uses the library; false for
-// other providers.
-func (s *Server) librarySource(p profile.ProxyProvider) (*source.Source, bool, error) {
-	if p.Type != "http" {
-		return nil, false, nil
+// errNotLibrary is a provider written into the config.
+var errNotLibrary = errors.New("写在配置里，移入节点库后才能使用")
+
+// librarySource resolves the source of the library a proxy-provider uses.
+func (s *Server) librarySource(p profile.ProxyProvider) (*source.Source, error) {
+	if p.Slot() {
+		return nil, errNoSource
 	}
-	if source.IsSlot(p.URL) {
-		return nil, true, errNoSource
-	}
-	id, ok := source.IDOf(p.URL)
+	id, ok := p.Library()
 	if !ok {
-		return nil, false, nil
+		return nil, errNotLibrary
 	}
 	src, err := s.loadSource(id)
 	if errors.Is(err, store.ErrNotFound) {
 		err = errUnknownSource
 	}
-	return src, true, err
+	return src, err
 }
 
 // libraryDiagnostics reports providers using what the libraries do not
@@ -354,9 +353,9 @@ func (s *Server) librarySource(p profile.ProxyProvider) (*source.Source, bool, e
 func (s *Server) libraryDiagnostics(c *profile.Config) []profile.Diagnostic {
 	var out []profile.Diagnostic
 	for _, p := range c.ProxyProviders {
-		if _, _, err := s.librarySource(p); errors.Is(err, errUnknownSource) {
+		if _, err := s.librarySource(p); errors.Is(err, errUnknownSource) {
 			out = append(out, profile.Diagnostic{Level: "error", Line: p.Line, Path: []any{"proxy-providers", p.Name},
-				Message: "代理集合 " + p.Name + " " + err.Error()})
+				Message: p.Name + " " + err.Error()})
 		}
 	}
 	for _, p := range c.RuleProviders {

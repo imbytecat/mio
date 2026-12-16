@@ -41,9 +41,11 @@ function useLinks(profileId: string) {
   return useQuery({ queryKey: ['links', profileId], queryFn: () => api.links(profileId) })
 }
 
-function openProxies(profileId: string, provider?: string) {
+/** Opens the 节点 page at a provider, or adding nodes when the library has none to pick. */
+function openProxies(profileId: string, provider?: string, add = false) {
   navigate(`/p/${profileId}/proxies`)
-  request(provider ? { kind: 'proxy-provider', name: provider } : { kind: 'add-subscription' })
+  if (provider) request({ kind: 'proxy-provider', name: provider })
+  else if (add) request({ kind: 'add-nodes' })
 }
 
 // Status ----------------------------------------------------------------------
@@ -326,7 +328,7 @@ function statusText(state: SourceState | undefined): string {
     case 'error':
       return state.error || '下载失败'
     case 'local':
-      return '手动节点'
+      return '自己的节点'
   }
 }
 
@@ -357,14 +359,27 @@ function UsageLine({ usage }: { usage: Usage }) {
   )
 }
 
-function Subscriptions({ profileId, names }: { profileId: string; names: string[] }) {
+function Subscriptions({
+  profileId,
+  names,
+  empty,
+}: {
+  profileId: string
+  names: string[]
+  /** Whether the library has nothing to pick yet. */
+  empty: boolean
+}) {
   const states = useEditor((s) => s.inspection?.providers)
   return (
     <Card className="overflow-hidden">
       <CardHeader
-        title="订阅与手动节点"
+        title="订阅和自己的节点"
         aside={
-          <Button variant="ghost" size="xs" onClick={() => openProxies(profileId)}>
+          <Button
+            variant="ghost"
+            size="xs"
+            onClick={() => openProxies(profileId, undefined, empty)}
+          >
             <PlusIcon />
             添加
           </Button>
@@ -372,7 +387,7 @@ function Subscriptions({ profileId, names }: { profileId: string; names: string[
       />
       {names.length === 0 ? (
         <p className="px-4 pt-2 pb-8 text-center text-sm leading-relaxed text-muted-foreground">
-          还没有节点。粘贴机场给的订阅地址，Mio 会定时下载里面的节点；自建的节点可以手动添加。
+          还没有用上节点。在「节点」页勾选节点库里的订阅和节点，或者粘贴机场给的订阅地址添加新的。
         </p>
       ) : (
         <ul className="divide-y border-t">
@@ -484,6 +499,7 @@ export function OverviewPage() {
     return {
       sources: providersOf(doc).map((p) => ({
         name: p.name,
+        id: p.id,
         set: kindOf(p, library.data) === 'nodes',
       })),
       loose: namedItems(doc, 'proxies').length,
@@ -508,13 +524,18 @@ export function OverviewPage() {
   const failedSets = setStates.filter((s) => s.status === 'error').length
   const pendingSets = setStates.filter((s) => s.status === 'pending').length
 
-  const subscriptions = draft.sources.filter((s) => !s.set).length
-  const sets = draft.sources.length - subscriptions
+  // Ticked sources of the library; '' is a slot left to pick, null one to move into it.
+  const picked = draft.sources.filter((s) => s.id)
+  const subscriptions = picked.filter((s) => !s.set).length
+  const sets = picked.length - subscriptions
+  const slots = draft.sources.filter((s) => s.id === '').length
+  const adopt = draft.loose > 0 || draft.sources.some((s) => s.id === null)
   const nodeSub =
     [
       subscriptions && `${subscriptions} 个订阅`,
-      sets && `${sets} 组手动节点`,
-      draft.loose && `${draft.loose} 个 proxies 节点`,
+      sets && `${sets} 组自己的节点`,
+      slots && `${slots} 个待选用`,
+      adopt && '有节点待移入节点库',
     ]
       .filter(Boolean)
       .join(' · ') || '还没有节点'
@@ -542,11 +563,11 @@ export function OverviewPage() {
   const steps: Step[] = [
     {
       key: 'nodes',
-      title: '添加订阅',
-      hint: '粘贴机场给的订阅地址，Mio 会定时下载里面的节点；也可以手动添加节点。',
-      done: draft.sources.length > 0 || draft.loose > 0,
-      action: '添加订阅',
-      run: () => openProxies(profileId),
+      title: '选用节点',
+      hint: '在「节点」页勾选节点库里的订阅和节点；节点库是空的就先粘贴机场给的订阅地址添加。',
+      done: picked.length > 0,
+      action: '选用节点',
+      run: () => openProxies(profileId, undefined, library.data?.length === 0),
     },
     {
       key: 'groups',
@@ -624,7 +645,11 @@ export function OverviewPage() {
       </div>
       <div className="grid items-start gap-5 lg:grid-cols-2">
         <Problems profileId={profileId} />
-        <Subscriptions profileId={profileId} names={draft.sources.map((s) => s.name)} />
+        <Subscriptions
+          profileId={profileId}
+          names={draft.sources.map((s) => s.name)}
+          empty={library.data?.length === 0}
+        />
       </div>
       <TestDomain />
     </div>

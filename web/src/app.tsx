@@ -55,7 +55,7 @@ function Routes() {
         </Shell>
       </Route>
       <Route path="/sources">
-        <Shell title="订阅库">
+        <Shell title="节点库">
           <SourcesPage />
         </Shell>
       </Route>

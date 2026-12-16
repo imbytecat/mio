@@ -45,7 +45,7 @@ import { setsByName } from '@/lib/rulesets'
 import type { Diagnostic, RuleSet } from '@/lib/types'
 import { isMac } from '@/lib/utils'
 import { BUILTINS, outboundNames, uniqueName } from '@/lib/yaml'
-import { undo, useDiagnostics, useDoc, useEditor } from '@/store/editor'
+import { undo, useDiagnostics, useDoc, useEditor, useOutboundNames } from '@/store/editor'
 
 import { SectionAdd } from './add-rule'
 import { geoHint } from './condition'
@@ -260,10 +260,10 @@ export function RuleList({
     }
     return m
   }, [diagnostics])
+  const outbounds = useOutboundNames()
   const targetKind = useMemo(() => {
-    const { groups, proxies } = outboundNames(doc)
-    const g = new Set(groups)
-    const p = new Set(proxies)
+    const g = new Set(outbounds.groups)
+    const p = new Set(outbounds.proxies)
     return (target: string): TargetKind => {
       if (target === 'DIRECT') return 'direct'
       if (target === 'REJECT' || target === 'REJECT-DROP') return 'reject'
@@ -272,7 +272,7 @@ export function RuleList({
       if (p.has(target)) return 'proxy'
       return 'missing'
     }
-  }, [doc])
+  }, [outbounds])
   const firstMatch = useMemo(() => rows.findIndex(isMatch), [rows])
 
   // Latest values for the stable action callbacks.

@@ -143,17 +143,25 @@ export function readGroups(doc: Doc): GroupView[] {
   return namedItems(doc, 'proxy-groups').map(readGroup)
 }
 
-/** Why a name cannot be used for a group, or null. */
-export function nameProblem(doc: Doc, name: string, current: string | null): string | null {
+/**
+ * Why a name cannot be used for a group, or null. `nodes` are the names
+ * devices get the library's nodes under: a group named like one would take
+ * its name, and what names it.
+ */
+export function nameProblem(
+  doc: Doc,
+  name: string,
+  current: string | null,
+  nodes: readonly string[] = [],
+): string | null {
   const n = name.trim()
   if (!n) return '请填写名称'
   if (n === current) return null
   if (n.includes(',')) return '名称里不能有逗号，规则会读错'
   if ((BUILTINS as readonly string[]).includes(n.toUpperCase())) return `${n} 是内置出口的名字`
   if (namedItems(doc, 'proxy-groups').some((g) => g.name === n)) return '已有同名的策略组'
-  if (namedItems(doc, 'proxies').some((p) => p.name === n)) return '已有同名的节点'
-  if (keyedItems(doc, 'proxy-providers').some((p) => p.name === n))
-    return '与代理集合重名，Mihomo 会报错'
+  if (namedItems(doc, 'proxies').some((p) => p.name === n) || nodes.includes(n))
+    return '已有同名的节点'
   return null
 }
 
@@ -349,9 +357,13 @@ export function inertKeys(group: GroupView): string[] {
 /** What a member name refers to. */
 export type MemberKind = 'group' | 'proxy' | 'builtin' | 'provider' | 'self' | 'missing'
 
-export function memberKinds(doc: Doc): (name: string, self: string) => MemberKind {
+/** What member names refer to; `nodes` are the names devices get the library's nodes under. */
+export function memberKinds(
+  doc: Doc,
+  nodes: Iterable<string> = [],
+): (name: string, self: string) => MemberKind {
   const groups = new Set(namedItems(doc, 'proxy-groups').map((g) => g.name))
-  const proxies = new Set(namedItems(doc, 'proxies').map((p) => p.name))
+  const proxies = new Set([...namedItems(doc, 'proxies').map((p) => p.name), ...nodes])
   const providers = new Set(keyedItems(doc, 'proxy-providers').map((p) => p.name))
   const builtins = new Set<string>(BUILTINS)
   return (name, self) => {

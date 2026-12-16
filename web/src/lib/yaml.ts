@@ -5,6 +5,7 @@ import {
   isSeq,
   parseDocument,
   Scalar,
+  visit,
   YAMLMap,
   YAMLSeq,
   type ErrorCode,
@@ -20,14 +21,14 @@ export function parseDoc(text: string): Doc {
 }
 
 // Formatting is inferred from the user's text, so a structured edit does
-// not reformat every untouched line.
-export function formatOptions(text: string): ToStringOptions {
+// not reformat every untouched line. `node` was parsed from the text.
+export function formatOptions(text: string, node: YNode | Document): ToStringOptions {
   return {
     lineWidth: 0,
     minContentWidth: 0,
     indent: detectIndent(text),
     indentSeq: !/^[\w"'-][^\n#]*:[ \t]*\n- /m.test(text),
-    flowCollectionPadding: detectPadding(text),
+    flowCollectionPadding: flowPadding(node, text) ?? true,
   }
 }
 
@@ -38,15 +39,23 @@ function detectIndent(text: string): number {
   return n >= 2 && n <= 8 ? n : 2
 }
 
-function detectPadding(text: string): boolean {
-  const padded = (text.match(/[[{] \S/g) ?? []).length
-  const tight = (text.match(/[[{][^\s\]}]/g) ?? []).length
-  return padded >= tight
-}
-
-function stringify(doc: Doc, original: string): string {
-  const out = doc.toString(formatOptions(original))
-  return out === '{}\n' || out === 'null\n' ? '' : out
+/**
+ * Whether the flow collections under a node are written with spaces inside
+ * their brackets, { a: 1 } rather than {a: 1}, as most of them are in the
+ * text it was parsed from; null when it has none.
+ */
+function flowPadding(node: YNode | Document, text: string): boolean | null {
+  let padded = 0
+  let tight = 0
+  const count = (_: unknown, n: YAMLMap | YAMLSeq) => {
+    const at = n.range?.[0]
+    if (!n.flow || n.items.length === 0 || at === undefined) return
+    if (text[at] !== '{' && text[at] !== '[') return
+    if (text[at + 1] === ' ') padded++
+    else tight++
+  }
+  visit(node, { Map: count, Seq: count })
+  return padded + tight === 0 ? null : padded >= tight
 }
 
 /** The text with a document edited in place, or null when the text does not parse. */
@@ -58,8 +67,11 @@ export function edit(text: string, fn: (doc: Doc) => void): string | null {
       return null
     doc.contents = new YAMLMap() as unknown as typeof doc.contents
   }
+  // Read before the edit, which may take the nodes that tell.
+  const options = formatOptions(text, doc)
   fn(doc)
-  return stringify(doc, text)
+  const out = doc.toString(options)
+  return out === '{}\n' || out === 'null\n' ? '' : out
 }
 
 export function root(doc: Doc): YAMLMap {
@@ -115,7 +127,11 @@ function setSection(doc: Doc, key: string, value: YNode) {
     return
   }
   const pair = doc.createPair(key, value)
-  map.items.splice(insertPosition(map, key), 0, pair)
+  const at = insertPosition(map, key)
+  // A config that parts its sections with blank lines gets one before this too.
+  const spaced = map.items.some((p, i) => i > 0 && isScalar(p.key) && p.key.spaceBefore)
+  if (at > 0 && spaced && isScalar(pair.key)) pair.key.spaceBefore = true
+  map.items.splice(at, 0, pair)
 }
 
 export function ensureSeq(doc: Doc, key: string): YAMLSeq {

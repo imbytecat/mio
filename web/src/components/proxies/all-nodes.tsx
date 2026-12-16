@@ -69,11 +69,7 @@ export function AllNodes({
   // Sets of the library open in the sheet; others are edited as YAML.
   const sets = useMemo(
     () =>
-      new Set(
-        list
-          .filter((p) => p.kind === 'library' && kindOf(p, library.data) === 'nodes')
-          .map((p) => p.name),
-      ),
+      new Set(list.filter((p) => p.id && kindOf(p, library.data) === 'nodes').map((p) => p.name)),
     [list, library.data],
   )
   const pending = providers.filter((p) => {
@@ -143,7 +139,7 @@ export function AllNodes({
       <SectionHeader
         title="全部节点"
         count={shown === total ? total : `${shown} / ${total}`}
-        description="订阅和手动节点汇总在这里，名称是设备上看到的样子。订阅里的节点由机场决定，只能查看。"
+        description="选用的订阅和自己的节点汇总在这里，名称是设备上看到的样子，策略组和规则可以直接用这些名称。订阅里的节点由机场决定，只能查看。"
       />
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative min-w-48 flex-1 sm:max-w-xs">

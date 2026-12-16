@@ -26,8 +26,7 @@ import { flush } from '@/store/editor'
 type Source = 'template' | 'yaml' | 'url' | 'copy'
 
 /** Whether a config shared from another Mio waits for subscriptions of this one. */
-const hasSlots = (text: string) =>
-  providersOf(parseDoc(text)).some((p) => p.kind === 'library' && p.id === '')
+const hasSlots = (text: string) => providersOf(parseDoc(text)).some((p) => p.id === '')
 
 /** A profile name from a file's, without what sharing added to it. */
 const nameOfFile = (file: string) =>
@@ -210,7 +209,7 @@ export function Onboarding() {
           {source === 'yaml' && (
             <Field
               label="Mihomo 配置"
-              hint="原样保存，注释和顺序都会保留。朋友分享的配置也粘贴在这里，或者读取发来的文件，创建后在「节点」页给每个订阅选一个你自己的。"
+              hint="注释和顺序都会保留，配置里直接写的节点和规则会移进节点库和规则库。朋友分享的配置也粘贴在这里，或者读取发来的文件，创建后在「节点」页给每个订阅选一个你自己的。"
               aside={
                 <Button
                   variant="ghost"
@@ -254,7 +253,7 @@ export function Onboarding() {
           {source === 'url' && (
             <Field
               label="配置文件地址"
-              hint="下载一次完整的 Mihomo / Clash 配置作为起点。只想添加机场节点的话，用模板创建后在「节点」里添加订阅更合适。"
+              hint="下载一次完整的 Mihomo / Clash 配置作为起点。只想添加机场节点的话，用模板创建后在「节点」页添加订阅更合适。"
             >
               <Input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://…" />
             </Field>

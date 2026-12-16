@@ -16,7 +16,7 @@ export type Intent =
   | { kind: 'line'; line: number }
   | { kind: 'add-rule' }
   | { kind: 'new-section' }
-  | { kind: 'add-subscription' }
+  | { kind: 'add-nodes' }
   | { kind: 'add-link' }
   | { kind: 'ruleset'; id: string }
 

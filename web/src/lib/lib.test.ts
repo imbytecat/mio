@@ -252,6 +252,31 @@ describe('structured edits', () => {
     expect(out).toContain('rules:\n    - MATCH,A')
   })
 
+  it('write flow collections as most are written, not as text in quotes looks', () => {
+    const text =
+      'dns:\n  nameserver: [ https://1.1.1.1/dns-query ]\n' +
+      'proxy-groups:\n  - name: HK\n    filter: "[港]|(?<![A-Za-z])HK(?![A-Za-z])"\n'
+    const out = edit(text, (doc) => {
+      ensureMap(doc, 'proxy-providers').set(
+        'sub',
+        doc.createNode({ type: 'http', url: 'mio://sources/x' }, { flow: true }),
+      )
+    })!
+    expect(out).toContain('nameserver: [ https://1.1.1.1/dns-query ]')
+    expect(out).toContain('sub: { type: http, url: mio://sources/x }')
+  })
+
+  it('part new sections with a blank line where the config parts its own', () => {
+    const spaced = edit('mixed-port: 7890\n\nrules:\n  - MATCH,DIRECT\n', (doc) => {
+      ensureMap(doc, 'rule-providers').set('a', 1)
+    })!
+    expect(spaced).toBe('mixed-port: 7890\n\nrule-providers:\n  a: 1\n\nrules:\n  - MATCH,DIRECT\n')
+    const dense = edit('mixed-port: 7890\nrules:\n  - MATCH,DIRECT\n', (doc) => {
+      ensureMap(doc, 'rule-providers').set('a', 1)
+    })!
+    expect(dense).toBe('mixed-port: 7890\nrule-providers:\n  a: 1\nrules:\n  - MATCH,DIRECT\n')
+  })
+
   it('refuse to edit broken YAML', () => {
     expect(edit('rules: [\n', () => {})).toBeNull()
   })

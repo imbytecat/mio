@@ -174,6 +174,8 @@ const PASTED = new Set(['insertFromPaste', 'insertFromPasteAsQuotation', 'insert
 export function PasteBox({
   taken,
   autoFocus = false,
+  placeholder,
+  action = '加入这组',
   aside,
   onAdd,
   onRemove,
@@ -182,13 +184,19 @@ export function PasteBox({
   /** Names already in the set. */
   taken: string[]
   autoFocus?: boolean
+  placeholder: string
+  /** What the button that takes recognised nodes says. */
+  action?: string
   /** Shown at the end of the line under the box. */
   aside?: ReactNode
   onAdd: (nodes: SetNode[]) => void
   /** Takes back what the last paste added. */
   onRemove: (keys: number[]) => void
-  /** A single subscription link was given. */
-  onSubscribe: (url: string) => void
+  /**
+   * A single subscription link was given: pasted, it goes here right away.
+   * Without it, the box says a set holds nodes only.
+   */
+  onSubscribe?: ((url: string) => void) | undefined
 }) {
   const [input, setInput] = useState('')
   // A paste is recognised at once and added without asking.
@@ -231,6 +239,11 @@ export function PasteBox({
   useEffect(() => {
     if (pasted && data) recognised()
   }, [pasted, data])
+  // A pasted subscription link is one.
+  const subscribed = useEffectEvent((url: string) => onSubscribe?.(url))
+  useEffect(() => {
+    if (pasted && subscription) subscribed(subscription)
+  }, [pasted, subscription])
 
   const undo = () => {
     if (!added) return
@@ -241,7 +254,7 @@ export function PasteBox({
 
   let status: ReactNode = null
   if (subscription) {
-    status = (
+    status = onSubscribe ? (
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-muted/60 px-3 py-2 text-[13px]">
         <span>这是一个订阅链接。添加为订阅后，节点会跟着机场自动更新。</span>
         <Button type="button" size="xs" onClick={() => onSubscribe(subscription)}>
@@ -249,6 +262,10 @@ export function PasteBox({
           <ArrowRightIcon />
         </Button>
       </div>
+    ) : (
+      <p className="rounded-md bg-muted/60 px-3 py-2 text-[13px]">
+        这是一个订阅链接，一组节点里只能放节点。订阅请在「添加节点」里单独添加。
+      </p>
     )
   } else if (trimmed && ((converted.isFetching && current) || (pasted && data))) {
     status = (
@@ -268,7 +285,7 @@ export function PasteBox({
           </span>
           {data.proxies.length > 0 && (
             <Button type="button" size="xs" onClick={add}>
-              加入这组
+              {action}
             </Button>
           )}
         </div>
@@ -307,9 +324,7 @@ export function PasteBox({
           setAdded(null)
           setInput(e.target.value)
         }}
-        placeholder={
-          '粘贴分享链接（vless://、ss://、trojan:// 等），一行一个，粘贴后自动加入\n也可以是 Base64 订阅内容，或 Clash、sing-box 等格式的节点'
-        }
+        placeholder={placeholder}
         className="min-h-[4.5rem] font-mono text-[12.5px] break-all"
       />
       {(status || aside) && (

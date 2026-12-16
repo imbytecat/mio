@@ -1,5 +1,5 @@
-// Package source describes the library of node sources every profile can
-// use: subscriptions Mio downloads and sets of nodes written by hand. A
+// Package source describes the node library every profile takes its nodes
+// from: subscriptions Mio downloads and sets of nodes written by hand. A
 // profile uses one through an http proxy-provider whose url is the source's
 // address, mio://sources/<id>; Mio builds its nodes in when compiling, so
 // devices never see the address.
@@ -11,7 +11,9 @@ package source
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"net/url"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -163,7 +165,7 @@ func (s Spec) Validate() error {
 			seen[name] = true
 		}
 	default:
-		return errors.New("来源只能是订阅或手动节点")
+		return errors.New("只能是订阅或自己的节点")
 	}
 	for k := range s.Set {
 		if !slices.Contains(Settable, k) {
@@ -175,6 +177,30 @@ func (s Spec) Validate() error {
 	}
 	_, err := node.Process(nil, s.Rules())
 	return err
+}
+
+// Same reports whether two specs give devices the same nodes: the same
+// download or the same nodes written by hand, processed alike. Names,
+// download settings and how the nodes are written down do not count.
+func (s Spec) Same(o Spec) bool {
+	if s.Kind != o.Kind {
+		return false
+	}
+	switch s.Kind {
+	case Subscription:
+		if s.URL != o.URL || !maps.EqualFunc(s.Header, o.Header, slices.Equal) {
+			return false
+		}
+	case Nodes:
+		a, errA := s.Local()
+		b, errB := o.Local()
+		if errA != nil || errB != nil || !reflect.DeepEqual(a.Nodes, b.Nodes) {
+			return false
+		}
+	}
+	return s.Filter == o.Filter && s.ExcludeFilter == o.ExcludeFilter && s.ExcludeType == o.ExcludeType &&
+		slices.Equal(s.Rename, o.Rename) && s.Flag == o.Flag && s.Prefix == o.Prefix && s.Suffix == o.Suffix &&
+		maps.Equal(s.Set, o.Set)
 }
 
 // Request is the download of a subscription.

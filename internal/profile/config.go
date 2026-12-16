@@ -3,19 +3,23 @@
 //
 // Profiles are written in Mihomo's config dialect, extended with the
 // libraries: proxy-providers whose url is mio://sources/<id> and
-// rule-providers whose url is mio://rulesets/<id>. A profile is stored as
-// the YAML text the user edits; parsing keeps the original yaml.Node so
-// comments and key order survive compiling.
+// rule-providers whose url is mio://rulesets/<id>. Nodes and rule sets only
+// come from the libraries; the nodes of the sources a profile uses can be
+// named like any outbound. A profile is stored as the YAML text the user
+// edits; parsing keeps the original yaml.Node so comments and key order
+// survive editing.
 package profile
 
 import (
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strconv"
 	"strings"
 
-	"github.com/imbytecat/mio/internal/node"
 	"github.com/imbytecat/mio/internal/ruleset"
+	"github.com/imbytecat/mio/internal/source"
 	"go.yaml.in/yaml/v3"
 )
 
@@ -29,6 +33,9 @@ type Proxy struct {
 	Line int
 }
 
+// ProxyProvider is a proxy-provider. Profiles only use sources of the node
+// library, with a dialer of their own at most; others are read to move them
+// there.
 type ProxyProvider struct {
 	Name          string
 	Type          string
@@ -40,17 +47,24 @@ type ProxyProvider struct {
 	ExcludeType   string
 	DialerProxy   string
 	Override      map[string]any
-	// HealthCheck is the provider's health-check mapping, nil without one.
-	HealthCheck map[string]any
-	Payload     []map[string]any
-	Line        int
+	Payload       []map[string]any
+	// Keys are the keys the entry is written with, sorted.
+	Keys []string
+	Line int
 }
 
-// Rules is how the provider keeps and renames the nodes of its source.
-func (p ProxyProvider) Rules() node.Rules {
-	return node.Rules{Filter: p.Filter, ExcludeFilter: p.ExcludeFilter, ExcludeType: p.ExcludeType,
-		DialerProxy: p.DialerProxy, Override: p.Override}
+// Library is the ID of the source of the node library the provider uses;
+// false for a provider written into the config and for one waiting for a
+// source, see source.Slot.
+func (p ProxyProvider) Library() (string, bool) {
+	if p.Type != "http" {
+		return "", false
+	}
+	return source.IDOf(p.URL)
 }
+
+// Slot reports whether the provider waits for a source of the library.
+func (p ProxyProvider) Slot() bool { return p.Type == "http" && source.IsSlot(p.URL) }
 
 type Group struct {
 	Name                string
@@ -109,8 +123,8 @@ type Diagnostic struct {
 	Fix string `json:"fix,omitempty"`
 }
 
-// FixAdopt marks what moving the config's own rules into the rule library
-// fixes, see Adopt.
+// FixAdopt marks what moving the config's own nodes and rules into the
+// libraries fixes, see Adopt.
 const FixAdopt = "adopt"
 
 func (c *Config) problem(level string, line int, msg string, path ...any) {
@@ -219,7 +233,7 @@ func providerFrom(name string, spec map[string]any) ProxyProvider {
 		DialerProxy: str(spec["dialer-proxy"]),
 	}
 	p.Override, _ = spec["override"].(map[string]any)
-	p.HealthCheck, _ = spec["health-check"].(map[string]any)
+	p.Keys = slices.Sorted(maps.Keys(spec))
 	if raw, ok := spec["payload"].([]any); ok {
 		for _, item := range raw {
 			if proxy, ok := item.(map[string]any); ok {

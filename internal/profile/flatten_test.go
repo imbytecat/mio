@@ -57,23 +57,13 @@ proxy-groups:
 
 const flattenSource = `# 我的配置
 x-groups: &auto {type: url-test, include-all: true, tolerance: 50}
-x-check: &check {enable: true, url: "https://cp.test/204", interval: 600, lazy: false, expected-status: 204}
-proxies:
-  - {name: 🏠 Home, type: socks5, server: 10.0.0.1, port: 1080}
 proxy-providers:
-  airport:
-    type: http
-    url: "https://airport.test/sub?token=secret"
-    filter: "HK|JP"
-    health-check: *check
-  chain:
-    type: inline
-    payload:
-      - {name: Exit, type: socks5, server: 10.0.0.2, port: 1080, dialer-proxy: 🇭🇰 HK 01}
-      - {name: 🇭🇰 HK 01, type: socks5, server: 10.0.0.3, port: 1080}
+  airport: {type: http, url: "mio://sources/airport"}
+  chain: {type: http, url: "mio://sources/chain"}
+  home: {type: http, url: "mio://sources/home", dialer-proxy: 🇯🇵 JP 01}
 proxy-groups:
   # 全部节点
-  - {<<: *auto, name: Auto}
+  - {<<: *auto, name: Auto, url: "https://cp.test/204", interval: 600}
   - name: HK
     type: select
     include-all: true
@@ -83,21 +73,35 @@ proxy-groups:
     proxies:
       - Auto
       - DIRECT
+      - 🏠 Home
     use: [chain]
 rules:
+  - GEOIP,private,🏠 Home
   - MATCH,Auto
 `
 
-var flattenSources = Sources{
-	ProxyNodes: func(ProxyProvider) ([]node.Node, error) {
-		return []node.Node{
-			{"name": "🇭🇰 HK 01", "type": "ss", "server": "1.1.1.1", "port": 1, "cipher": "aes-128-gcm", "password": "x"},
-			{"name": "🇯🇵 JP 01", "type": "ss", "server": "1.1.1.2", "port": 1, "cipher": "aes-128-gcm", "password": "x"},
-			{"name": "🇺🇸 US 01", "type": "ss", "server": "1.1.1.3", "port": 1, "cipher": "aes-128-gcm", "password": "x"},
-		}, nil
-	},
-	GeoBase: "https://mio.test/sub/TOKEN/geo",
+// sourcesOf has every source give the nodes listed for it.
+func sourcesOf(nodes map[string][]node.Node) Sources {
+	return Sources{
+		ProxyNodes: func(p ProxyProvider) ([]node.Node, error) {
+			id, _ := p.Library()
+			return nodes[id], nil
+		},
+		GeoBase: "https://mio.test/sub/TOKEN/geo",
+	}
 }
+
+var flattenSources = sourcesOf(map[string][]node.Node{
+	"airport": {
+		{"name": "🇭🇰 HK 01", "type": "ss", "server": "1.1.1.1", "port": 1, "cipher": "aes-128-gcm", "password": "x"},
+		{"name": "🇯🇵 JP 01", "type": "ss", "server": "1.1.1.2", "port": 1, "cipher": "aes-128-gcm", "password": "x"},
+	},
+	"chain": {
+		{"name": "Exit", "type": "socks5", "server": "10.0.0.2", "port": 1080, "dialer-proxy": "🇭🇰 HK 01"},
+		{"name": "🇭🇰 HK 01", "type": "socks5", "server": "10.0.0.3", "port": 1080},
+	},
+	"home": {{"name": "🏠 Home", "type": "socks5", "server": "10.0.0.1", "port": 1080}},
+})
 
 func TestCompileFlattens(t *testing.T) {
 	out, err := mustParse(t, flattenSource).Compile(flattenSources, true)
@@ -109,29 +113,31 @@ func TestCompileFlattens(t *testing.T) {
 	if err := yaml.Unmarshal(out, &doc); err != nil {
 		t.Fatalf("compiled YAML does not parse: %v\n%s", err, out)
 	}
-	// Nodes of providers follow the proxies, the second 🇭🇰 HK 01 renamed,
-	// and the chain inside its provider still goes through its own node.
+	// The nodes of the sources where the providers were, the second
+	// 🇭🇰 HK 01 renamed: the chain inside its source still goes through its
+	// own node, and the dialer of a provider reaches every node of it.
 	for _, want := range []string{
-		"proxies:\n  - {name: 🏠 Home, type: socks5, server: 10.0.0.1, port: 1080}\n" +
+		"proxies:\n" +
 			"  - {name: 🇭🇰 HK 01, type: ss, server: 1.1.1.1, port: 1, cipher: aes-128-gcm, password: x}\n" +
 			"  - {name: 🇯🇵 JP 01, type: ss, server: 1.1.1.2, port: 1, cipher: aes-128-gcm, password: x}\n" +
 			"  - {name: Exit, type: socks5, server: 10.0.0.2, port: 1080, dialer-proxy: 🇭🇰 HK 01 (2)}\n" +
-			"  - {name: 🇭🇰 HK 01 (2), type: socks5, server: 10.0.0.3, port: 1080}\n",
-		// The merge key written out and the name first; an url-test group
-		// tests as the provider did.
-		"  - {name: Auto, type: url-test, proxies: [🏠 Home, 🇭🇰 HK 01, 🇯🇵 JP 01, Exit, 🇭🇰 HK 01 (2)], " +
-			"url: 'https://cp.test/204', interval: 600, lazy: false, expected-status: 204, tolerance: 50}\n",
-		// A select group only tests when asked to, with the provider's url.
-		"  - name: HK\n    type: select\n    proxies: [🇭🇰 HK 01, 🇭🇰 HK 01 (2)]\n    url: https://cp.test/204\n",
-		// A list written one per line stays so; chain has no health check.
-		"  - name: Pick\n    type: select\n    proxies:\n      - Auto\n      - DIRECT\n      - Exit\n      - 🇭🇰 HK 01 (2)\nrules:\n",
+			"  - {name: 🇭🇰 HK 01 (2), type: socks5, server: 10.0.0.3, port: 1080}\n" +
+			"  - {name: 🏠 Home, type: socks5, server: 10.0.0.1, port: 1080, dialer-proxy: 🇯🇵 JP 01}\n",
+		// The merge key written out and the name first.
+		"  - {name: Auto, type: url-test, proxies: [🇭🇰 HK 01, 🇯🇵 JP 01, Exit, 🇭🇰 HK 01 (2), 🏠 Home], tolerance: 50, " +
+			"url: \"https://cp.test/204\", interval: 600}\n",
+		"  - name: HK\n    type: select\n    proxies: [🇭🇰 HK 01, 🇭🇰 HK 01 (2)]\n",
+		// A list written one per line stays so; a node is named like any
+		// outbound.
+		"  - name: Pick\n    type: select\n    proxies:\n      - Auto\n      - DIRECT\n      - 🏠 Home\n      - Exit\n      - 🇭🇰 HK 01 (2)\nrules:\n" +
+			"  - GEOIP,private,🏠 Home\n",
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("compiled config lacks\n%s\nin:\n%s", want, text)
 		}
 	}
 	// Devices get no comment either.
-	for _, gone := range []string{"proxy-providers", "include-all", "filter", "use:", "<<", "&", "*", "x-groups", "x-check", "\\U", "secret", "#"} {
+	for _, gone := range []string{"proxy-providers", "include-all", "filter", "use:", "<<", "&", "*", "x-groups", "\\U", "mio://", "#"} {
 		if strings.Contains(text, gone) {
 			t.Errorf("compiled config has %q:\n%s", gone, text)
 		}
@@ -162,7 +168,7 @@ func TestCompileMinified(t *testing.T) {
 		t.Errorf("JSON reads as\n%v\nthe layout as\n%v", b, a)
 	}
 	// Keys in their order, numbers as numbers.
-	if !bytes.HasPrefix(out, []byte(`{"proxies":[{"name":"🏠 Home","type":"socks5","server":"10.0.0.1","port":1080},`)) {
+	if !bytes.HasPrefix(out, []byte(`{"proxies":[{"name":"🇭🇰 HK 01","type":"ss","server":"1.1.1.1","port":1,`)) {
 		t.Errorf("not as written:\n%.200s", out)
 	}
 }
@@ -216,23 +222,24 @@ func mustNode(t *testing.T, text string) *yaml.Node {
 }
 
 func TestCompileChains(t *testing.T) {
-	compile := func(payload string) error {
-		_, err := mustParse(t, "proxy-providers:\n  set:\n    type: inline\n    payload:\n"+payload).Compile(flattenSources, false)
+	compile := func(nodes ...node.Node) error {
+		_, err := mustParse(t, "proxy-providers:\n  set: {type: http, url: mio://sources/set}\n").
+			Compile(sourcesOf(map[string][]node.Node{"set": nodes}), false)
 		return err
 	}
-	err := compile("      - {name: A, type: socks5, server: 1.1.1.1, port: 1, dialer-proxy: Nowhere}\n")
-	if err == nil || err.Error() != "代理集合「set」的节点「A」的前置代理「Nowhere」不存在" {
+	err := compile(node.Node{"name": "A", "type": "socks5", "server": "1.1.1.1", "port": 1, "dialer-proxy": "Nowhere"})
+	if err == nil || err.Error() != "「set」的节点「A」的前置代理「Nowhere」不存在" {
 		t.Errorf("missing dialer: %v", err)
 	}
 	// Mihomo found no node of a provider by name; written out, they are
 	// found, and refused when they go round in a circle.
-	err = compile("      - {name: A, type: socks5, server: 1.1.1.1, port: 1, dialer-proxy: B}\n" +
-		"      - {name: B, type: socks5, server: 1.1.1.2, port: 1, dialer-proxy: A}\n")
+	err = compile(node.Node{"name": "A", "type": "socks5", "server": "1.1.1.1", "port": 1, "dialer-proxy": "B"},
+		node.Node{"name": "B", "type": "socks5", "server": "1.1.1.2", "port": 1, "dialer-proxy": "A"})
 	if err == nil || err.Error() != "前置代理循环：A → B → A" {
 		t.Errorf("circle: %v", err)
 	}
-	if err := compile("      - {name: A, type: socks5, server: 1.1.1.1, port: 1, dialer-proxy: B}\n" +
-		"      - {name: B, type: socks5, server: 1.1.1.2, port: 1, dialer-proxy: DIRECT}\n"); err != nil {
+	if err := compile(node.Node{"name": "A", "type": "socks5", "server": "1.1.1.1", "port": 1, "dialer-proxy": "B"},
+		node.Node{"name": "B", "type": "socks5", "server": "1.1.1.2", "port": 1, "dialer-proxy": "DIRECT"}); err != nil {
 		t.Errorf("chain: %v", err)
 	}
 }
@@ -358,7 +365,23 @@ proxy-groups:
   - {name: Nested, type: select, proxies: [Manual, HK, REJECT]}
 `
 	want := mihomoGroups(t, text)
-	out, err := mustParse(t, text).Compile(Sources{}, false)
+	// Mio has the nodes in its library, processed as the providers did.
+	mihomo := mustParse(t, text)
+	library := map[string][]node.Node{}
+	for _, p := range mihomo.ProxyProviders {
+		outcomes, err := node.Process(p.Payload, node.Rules{Filter: p.Filter, ExcludeFilter: p.ExcludeFilter, ExcludeType: p.ExcludeType, Override: p.Override})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, o := range outcomes {
+			if o.Node != nil {
+				library[p.Name] = append(library[p.Name], o.Node)
+			}
+		}
+	}
+	start, end := strings.Index(text, "proxy-providers:"), strings.Index(text, "proxy-groups:")
+	mio := text[:start] + "proxy-providers:\n  subA: {type: http, url: mio://sources/subA}\n  subB: {type: http, url: mio://sources/subB}\n" + text[end:]
+	out, err := mustParse(t, mio).Compile(sourcesOf(library), false)
 	if err != nil {
 		t.Fatal(err)
 	}

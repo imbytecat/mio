@@ -11,8 +11,8 @@ import {
 } from '@/components/ui/command'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/menu'
 import { cn } from '@/lib/utils'
-import { BUILTINS, outboundNames } from '@/lib/yaml'
-import { useDoc } from '@/store/editor'
+import { BUILTINS } from '@/lib/yaml'
+import { useOutboundNames } from '@/store/editor'
 
 export interface Outbounds {
   groups: string[]
@@ -21,11 +21,11 @@ export interface Outbounds {
 }
 
 function useOutbounds(): Outbounds {
-  const doc = useDoc()
-  return useMemo(() => {
-    const { groups, proxies } = outboundNames(doc)
-    return { groups, proxies, builtins: BUILTINS.filter((b) => b !== 'COMPATIBLE') }
-  }, [doc])
+  const { groups, proxies } = useOutboundNames()
+  return useMemo(
+    () => ({ groups, proxies, builtins: BUILTINS.filter((b) => b !== 'COMPATIBLE') }),
+    [groups, proxies],
+  )
 }
 
 const BUILTIN_HINT: Record<string, string> = {

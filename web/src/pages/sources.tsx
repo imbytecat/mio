@@ -1,23 +1,10 @@
 import { useMutation, useQuery } from '@tanstack/react-query'
-import {
-  ClipboardPasteIcon,
-  LibraryBigIcon,
-  PencilIcon,
-  PencilLineIcon,
-  PlusIcon,
-  RefreshCwIcon,
-  Trash2Icon,
-} from 'lucide-react'
+import { LibraryBigIcon, PencilIcon, PlusIcon, RefreshCwIcon, Trash2Icon } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
 
 import { SourceCard, SourceOrigin } from '@/components/library/source-card'
-import {
-  SourceSheet,
-  sourcesChanged,
-  type SheetTarget,
-  type Start,
-} from '@/components/library/source-sheet'
+import { SourceSheet, sourcesChanged } from '@/components/library/source-sheet'
 import { SectionHeader } from '@/components/proxies/section'
 import { Button } from '@/components/ui/button'
 import { confirm } from '@/components/ui/confirm'
@@ -25,13 +12,14 @@ import { Dialog } from '@/components/ui/dialog'
 import { DropdownMenuItem, DropdownMenuSeparator } from '@/components/ui/menu'
 import { Card, Empty, Spinner } from '@/components/ui/misc'
 import { api, errorMessage } from '@/lib/api'
+import { useIntentOf } from '@/lib/intent'
 import { queryClient } from '@/lib/query'
-import type { Source, SourceKind } from '@/lib/types'
+import type { Source } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
 const busy = (s: Source) => s.state.status === 'pending' || Boolean(s.state.refreshing)
 
-/** Every subscription and set of nodes, whichever profiles use them. */
+/** The node library: every subscription and set of nodes, whichever profiles use them. */
 export function SourcesPage() {
   const library = useQuery({
     queryKey: ['sources'],
@@ -39,7 +27,8 @@ export function SourcesPage() {
     // New subscriptions download in the background.
     refetchInterval: (q) => (q.state.data?.some(busy) ? 1500 : false),
   })
-  const [sheet, setSheet] = useState<SheetTarget | null>(null)
+  // The source being edited; null while adding one.
+  const [sheet, setSheet] = useState<{ source: Source | null } | null>(null)
   const list = library.data ?? []
   const subscriptions = list.filter((s) => s.kind === 'subscription')
   const sets = list.filter((s) => s.kind === 'nodes')
@@ -83,10 +72,9 @@ export function SourcesPage() {
     }
   }
 
-  const add = (kind: SourceKind, start?: Start, url?: string) =>
-    setSheet({ source: null, kind, ...(start ? { start } : {}), ...(url ? { url } : {}) })
-  const edit = (src: Source, start?: Start) =>
-    setSheet({ source: src, kind: src.kind, ...(start ? { start } : {}) })
+  const add = () => setSheet({ source: null })
+  const edit = (src: Source) => setSheet({ source: src })
+  useIntentOf('add-nodes', add)
 
   const card = (src: Source) => (
     <SourceCard
@@ -106,18 +94,6 @@ export function SourcesPage() {
             <PencilIcon />
             编辑
           </DropdownMenuItem>
-          {src.kind === 'nodes' && (
-            <>
-              <DropdownMenuItem onSelect={() => edit(src, 'paste')}>
-                <ClipboardPasteIcon />
-                粘贴分享链接
-              </DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => edit(src, 'write')}>
-                <PencilLineIcon />
-                手动填写节点
-              </DropdownMenuItem>
-            </>
-          )}
           <DropdownMenuSeparator />
           <DropdownMenuItem
             destructive
@@ -158,84 +134,64 @@ export function SourcesPage() {
       <Card className="shadow-none">
         <Empty
           icon={<LibraryBigIcon />}
-          title="订阅库是空的"
+          title="节点库是空的"
           action={
-            <div className="flex flex-wrap justify-center gap-2">
-              <Button size="sm" onClick={() => add('subscription')}>
-                <PlusIcon />
-                添加订阅
-              </Button>
-              <Button size="sm" variant="outline" onClick={() => add('nodes', 'paste')}>
-                <ClipboardPasteIcon />
-                粘贴分享链接
-              </Button>
-              <Button size="sm" variant="outline" onClick={() => add('nodes', 'write')}>
-                <PencilLineIcon />
-                手动填写
-              </Button>
-            </div>
+            <Button size="sm" onClick={add}>
+              <PlusIcon />
+              添加节点
+            </Button>
           }
         >
-          机场的订阅和自己的节点都存在这里，每份配置按需选用。在这里改了筛选和改名，用到它的配置都跟着变。
+          机场的订阅和自己的节点都存在这里，每份配置在「节点」页勾选要用的。筛选和改名在这里设一次，用到它的配置都跟着变。
         </Empty>
       </Card>
     )
   } else {
     body = (
       <>
-        <section className="grid gap-4">
-          <SectionHeader
-            title="订阅"
-            count={subscriptions.length}
-            description="Mio 按各自的间隔在后台下载，没有配置在用的也一样，流量和到期时间随时可查。"
-            actions={
-              <>
-                {subscriptions.length > 1 && (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => refresh.mutate(subscriptions.map((s) => s.id))}
-                    disabled={refresh.isPending}
-                  >
-                    <RefreshCwIcon className={cn(refresh.isPending && 'animate-spin')} />
-                    全部更新
-                  </Button>
-                )}
-                <Button size="sm" onClick={() => add('subscription')}>
-                  <PlusIcon />
-                  添加订阅
+        <SectionHeader
+          title="节点库"
+          description="机场的订阅和自己的节点都存在这里，每份配置在「节点」页勾选要用的。在这里改了筛选和改名，用到它的配置都跟着变，不需要重新发布。"
+          actions={
+            <>
+              {subscriptions.length > 1 && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => refresh.mutate(subscriptions.map((s) => s.id))}
+                  disabled={refresh.isPending}
+                >
+                  <RefreshCwIcon className={cn(refresh.isPending && 'animate-spin')} />
+                  全部更新
                 </Button>
-              </>
-            }
-          />
-          {subscriptions.length > 0 ? (
-            <div className="grid gap-3 md:grid-cols-2">{subscriptions.map(card)}</div>
-          ) : (
-            <p className="rounded-xl border border-dashed px-4 py-3.5 text-sm text-muted-foreground">
-              还没有订阅。
-            </p>
-          )}
-        </section>
-        <section className="grid gap-4">
-          <SectionHeader
-            title="手动节点"
-            count={sets.length}
-            description="自建的服务器或单独买的线路，按用途分组，不随订阅更新。"
-            actions={
-              <Button size="sm" variant="outline" onClick={() => add('nodes')}>
+              )}
+              <Button size="sm" onClick={add}>
                 <PlusIcon />
-                新建一组
+                添加节点
               </Button>
-            }
-          />
-          {sets.length > 0 ? (
+            </>
+          }
+        />
+        {subscriptions.length > 0 && (
+          <section className="grid gap-4">
+            <SectionHeader
+              title="订阅"
+              count={subscriptions.length}
+              description="Mio 按各自的间隔在后台下载，没有配置在用的也一样，流量和到期时间随时可查。"
+            />
+            <div className="grid gap-3 md:grid-cols-2">{subscriptions.map(card)}</div>
+          </section>
+        )}
+        {sets.length > 0 && (
+          <section className="grid gap-4">
+            <SectionHeader
+              title="自己的节点"
+              count={sets.length}
+              description="自建的服务器或单独买的线路，按用途分组，不随订阅更新。"
+            />
             <div className="grid gap-3 md:grid-cols-2">{sets.map(card)}</div>
-          ) : (
-            <p className="rounded-xl border border-dashed px-4 py-3.5 text-sm text-muted-foreground">
-              还没有手动节点。
-            </p>
-          )}
-        </section>
+          </section>
+        )}
       </>
     )
   }
@@ -246,10 +202,9 @@ export function SourcesPage() {
       <Dialog open={sheet !== null} onOpenChange={(open) => !open && setSheet(null)}>
         {sheet && (
           <SourceSheet
-            key={`${sheet.kind}:${sheet.source?.id ?? '+'}:${sheet.url ?? ''}:${sheet.start ?? ''}`}
-            target={sheet}
+            key={sheet.source?.id ?? '+'}
+            source={sheet.source}
             onDone={() => setSheet(null)}
-            onSubscribe={(url) => add('subscription', undefined, url)}
           />
         )}
       </Dialog>

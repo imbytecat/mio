@@ -222,19 +222,13 @@ func (s *Server) createProfile(r *http.Request, b createRequest) (any, error) {
 		if _, err := profile.Parse([]byte(body)); err != nil {
 			return nil, badRequest("这不是有效的 Mihomo 配置：" + err.Error())
 		}
-		// Rules only use the library: what the config writes itself
-		// moves there. A template's sets are the ones of the same name
-		// the library has, edited or not.
-		l, err := s.librarian(template)
+		// Profiles only use the libraries: what the config writes itself
+		// moves there.
+		a, err := s.adopt([]byte(body), name, template)
 		if err != nil {
 			return nil, err
 		}
-		adopted, err := profile.Adopt([]byte(body), l.add)
-		if err != nil {
-			return nil, err
-		}
-		body = string(adopted)
-		l.log()
+		body = a.Text
 	}
 	p, err := s.store.CreateProfile(name, body)
 	if err != nil {
@@ -291,7 +285,12 @@ func (s *Server) publish(r *http.Request, b publishRequest) (any, error) {
 	if err != nil {
 		return nil, badRequest(err.Error())
 	}
-	if diags := append(c.Check(), s.libraryDiagnostics(c)...); profile.Errors(diags) > 0 {
+	// Names of nodes are only certain once Mio has every source.
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	s.ensure(ctx, s.downloads(c))
+	cancel()
+	_, placed := s.placed(c)
+	if diags := append(c.Check(placed), s.libraryDiagnostics(c)...); profile.Errors(diags) > 0 {
 		return nil, apiErrorWith{apiError{http.StatusUnprocessableEntity, publishError{diags}.Error()}, publishError{diags}}
 	}
 	// Devices would get an error instead of this version.

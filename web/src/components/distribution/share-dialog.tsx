@@ -23,16 +23,16 @@ import { shareable, type ShareReport } from './share'
 function summarize(report: ShareReport): string[] {
   const out: string[] = []
   if (report.slots.length > 0) {
-    const names = report.slots
-      .map((s) => `「${s.name}」${s.kind === 'nodes' ? '（手动节点）' : ''}`)
-      .join('')
-    out.push(`订阅和手动节点只留下名称：${names}，朋友换成自己的`)
+    const names = report.slots.map((s) => `「${s}」`).join('')
+    out.push(`用到的订阅和节点只留下名称：${names}，朋友从自己的节点库里选`)
   }
   if (report.ruleSets.length > 0)
     out.push(
       `规则用到的 ${report.ruleSets.length} 个规则集合一起带上，朋友导入时会放进自己的规则库`,
     )
   if (report.nodes.length > 0) out.push(`去掉了直接写在配置里的 ${report.nodes.length} 个节点`)
+  if (report.named.length > 0)
+    out.push(`去掉了按名称用到的 ${report.named.length} 个节点，朋友那边没有它们`)
   if (report.removed.length > 0) out.push(`去掉了 ${report.removed.join('、')}`)
   out.push('策略组、规则、DNS 和其他设置原样保留，注释也在')
   return out
@@ -48,13 +48,15 @@ export function ShareDialog({
   text: string
   onClose: () => void
 }) {
-  const library = useQuery({ queryKey: ['sources'], queryFn: api.sources })
   const ruleSets = useQuery({ queryKey: ['rulesets'], queryFn: api.ruleSets })
+  // The names the library's nodes have here, which groups and rules may use.
+  const inspection = useQuery({ queryKey: ['inspect', text], queryFn: () => api.inspect(text) })
   // Sets of the rule library go as what they hold, so they are needed first.
-  const shared = useMemo(
-    () => (ruleSets.data ? shareable(text, library.data, ruleSets.data) : undefined),
-    [text, library.data, ruleSets.data],
-  )
+  const shared = useMemo(() => {
+    if (!ruleSets.data || inspection.isPending) return undefined
+    const nodes = (inspection.data?.nodes ?? []).filter((n) => n.source !== '').map((n) => n.name)
+    return shareable(text, ruleSets.data, nodes)
+  }, [text, ruleSets.data, inspection.isPending, inspection.data])
 
   const copy = async () => {
     if (!shared) return
@@ -69,7 +71,7 @@ export function ShareDialog({
           <DialogTitle>分享「{name}」</DialogTitle>
           <DialogDescription>
             发出去的是去掉隐私数据的副本。朋友在自己的 Mio 里「新建配置 → 粘贴
-            YAML」粘贴或读取文件，再在「节点」页给每个订阅选一个自己的。
+            YAML」粘贴或读取文件，再在「节点」页从自己的节点库里选上订阅和节点。
           </DialogDescription>
         </DialogHeader>
         {shared === undefined ? (

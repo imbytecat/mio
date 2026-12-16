@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/imbytecat/mio/internal/ruleset"
+	"github.com/imbytecat/mio/internal/source"
 	"github.com/imbytecat/mio/internal/store"
 )
 
@@ -287,7 +288,8 @@ rules:
 		t.Fatalf("library: %v", names)
 	}
 	for _, want := range []string{
-		"  ads: { type: http, url: " + ruleset.Ref(list[0].ID) + " }",
+		// Written as the config writes its own.
+		"  ads: {type: http, url: " + ruleset.Ref(list[0].ID) + "}",
 		"  - RULE-SET,公司（域名）,DIRECT\n  - RULE-SET,公司（IP 段）,DIRECT,no-resolve\n",
 	} {
 		if !strings.Contains(p.Draft, want) {
@@ -300,15 +302,12 @@ rules:
 
 	// The panel's fix for a config written by hand takes the sets the
 	// library has.
-	var adopted struct {
-		Text            string
-		Created, Reused []string
-	}
-	if code := f.call("POST", "/api/rulesets/adopt", map[string]string{"text": text}, &adopted); code != 200 ||
-		adopted.Text != p.Draft || len(adopted.Created) != 0 || !slices.Equal(adopted.Reused, []string{"广告", "公司（域名）", "公司（IP 段）"}) {
+	var adopted adoptionJSON
+	if code := f.call("POST", "/api/adopt", map[string]string{"text": text, "name": "导入"}, &adopted); code != 200 ||
+		adopted.Text != p.Draft || len(adopted.RuleSets.Created) != 0 || !slices.Equal(adopted.RuleSets.Reused, []string{"广告", "公司（域名）", "公司（IP 段）"}) {
 		t.Errorf("adopt: %d %+v", code, adopted)
 	}
-	if code := f.call("POST", "/api/rulesets/adopt", map[string]string{"text": "rules: [\n"}, &adopted); code != http.StatusBadRequest {
+	if code := f.call("POST", "/api/adopt", map[string]string{"text": "rules: [\n"}, &adopted); code != http.StatusBadRequest {
 		t.Errorf("adopt unreadable: %d", code)
 	}
 
@@ -331,6 +330,74 @@ rules:
 	for _, d := range ins.Diagnostics {
 		if d.Level == "error" {
 			t.Errorf("recommended: %s", d.Message)
+		}
+	}
+}
+
+type adoptionJSON struct {
+	Text              string
+	RuleSets, Sources struct{ Created, Reused []string }
+}
+
+// Nodes a config writes itself move into the node library alike, and a
+// profile made from a template uses every source of it.
+func TestAdoptNodes(t *testing.T) {
+	captureLogs(t, slog.LevelInfo)
+	f := newFixture(t)
+	f.login()
+	text := fmt.Sprintf(`proxies:
+  - {name: 家宽, type: socks5, server: 10.0.0.1, port: 1080}
+proxy-providers:
+  # 机场
+  airport:
+    type: http
+    url: "%s/sub"
+    header: {Authorization: [Bearer secret]}
+    override: {additional-prefix: "✈ "}
+proxy-groups:
+  - {name: Proxy, type: select, include-all: true}
+  - {name: 回家, type: select, proxies: [家宽]}
+rules:
+  - GEOIP,private,家宽
+  - MATCH,Proxy
+`, f.upstream.URL)
+	var p struct{ ID, Draft string }
+	if code := f.call("POST", "/api/profiles", map[string]string{"name": "导入", "yaml": text}, &p); code != 200 {
+		t.Fatalf("create: %d", code)
+	}
+	var list []sourceJSON
+	f.call("GET", "/api/sources", nil, &list)
+	if len(list) != 2 || list[0].Name != "机场" || list[0].Kind != "subscription" || list[0].Prefix != "✈ " ||
+		list[1].Name != "导入" || list[1].Kind != "nodes" || !slices.Equal(list[1].Users, []string{"导入"}) {
+		t.Fatalf("library: %+v", list)
+	}
+	for _, want := range []string{"  airport: {type: http, url: " + source.Ref(list[0].ID) + "}\n", "  导入: {type: http, url: " + source.Ref(list[1].ID) + "}\n"} {
+		if !strings.Contains(p.Draft, want) || strings.Contains(p.Draft, "proxies:\n") {
+			t.Errorf("draft lacks %q:\n%s", want, p.Draft)
+		}
+	}
+	if got := logged(t, "已把配置里的节点移入节点库"); got["created"] != "2" || got["reused"] != "0" {
+		t.Errorf("logged: %v", got)
+	}
+	var ins inspection
+	f.call("POST", "/api/inspect", map[string]string{"text": p.Draft}, &ins)
+	if len(ins.Diagnostics) != 0 || !slices.Equal(ins.Groups["回家"].Members, []string{"家宽"}) {
+		t.Errorf("inspection: %+v", ins)
+	}
+
+	// The same nodes again are the sources the library has.
+	var adopted adoptionJSON
+	if code := f.call("POST", "/api/adopt", map[string]string{"text": text, "name": "导入"}, &adopted); code != 200 ||
+		adopted.Text != p.Draft || len(adopted.Sources.Created) != 0 || !slices.Equal(adopted.Sources.Reused, []string{"机场", "导入"}) {
+		t.Errorf("adopt: %d %+v", code, adopted)
+	}
+
+	// A template uses every source of the library.
+	var tpl struct{ Draft string }
+	f.call("POST", "/api/profiles", map[string]string{"name": "推荐", "template": "recommended"}, &tpl)
+	for _, want := range []string{"  机场: { type: http, url: " + source.Ref(list[0].ID) + " }\n", "  导入: { type: http, url: " + source.Ref(list[1].ID) + " }\n"} {
+		if !strings.Contains(tpl.Draft, want) {
+			t.Errorf("template lacks %q:\n%s", want, tpl.Draft)
 		}
 	}
 }

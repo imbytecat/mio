@@ -51,7 +51,9 @@ describe('names', () => {
     expect(nameProblem(doc, '自动', null)).toBe('已有同名的策略组')
     expect(nameProblem(doc, 'A', null)).toBe('已有同名的节点')
     expect(nameProblem(doc, 'direct', null)).toContain('内置出口')
-    expect(nameProblem(doc, 'sub', null)).toContain('代理集合')
+    expect(nameProblem(doc, 'HK-1', null, ['HK-1'])).toBe('已有同名的节点')
+    // Providers are named apart from groups.
+    expect(nameProblem(doc, 'sub', null)).toBeNull()
     expect(nameProblem(doc, 'a,b', null)).toContain('逗号')
     expect(nameProblem(doc, '自动', '自动')).toBeNull()
     expect(nameProblem(doc, '新的', '自动')).toBeNull()

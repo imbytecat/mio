@@ -2,6 +2,8 @@
 // filter can be previewed while it is typed. Mirrors internal/profile/groups.go,
 // which mirrors Mihomo's adapter/outboundgroup.
 
+import { isSeq } from 'yaml'
+
 import type { Inspection } from '@/lib/types'
 import { BUILTINS, keyedItems, namedItems, str, type Doc } from '@/lib/yaml'
 
@@ -45,6 +47,7 @@ const ADAPTER_TYPES: Record<string, string> = {
 }
 
 export interface MemberSpec {
+  name: string
   proxies: string[]
   use: string[]
   includeAll: boolean
@@ -67,12 +70,16 @@ export interface Pool {
   providerNodes: Map<string, string[]>
   /** The name in its provider of a node devices see under another, which filters match. */
   original: Map<string, string>
+  /** Whether a node connects through a group, see loops. */
+  loops: (group: string, node: string) => boolean
 }
 
 export interface Members {
   members: string[]
   /** Providers whose nodes are not known yet. */
   pending: string[]
+  /** Nodes of providers left out because they connect through the group. */
+  through?: string[]
 }
 
 /** Go sorts strings by bytes, which for UTF-8 is code point order. */
@@ -145,7 +152,14 @@ export function members(g: MemberSpec, pool: Pool): Members | { error: string } 
   const excludes = exclude.list ?? []
   const fallback = g.emptyFallback || 'COMPATIBLE'
   const pending: string[] = []
+  const through: string[] = []
   const nameOf = (m: string) => pool.original.get(m) ?? m
+  // Nodes that connect through the group stay out of it.
+  const take = (n: string) => {
+    if (!pool.loops(g.name, n)) return true
+    if (!through.includes(n)) through.push(n)
+    return false
+  }
 
   const listed = [...g.proxies]
   const use = g.includeAll || g.includeAllProviders ? pool.allProviders : g.use
@@ -171,7 +185,7 @@ export function members(g: MemberSpec, pool: Pool): Members | { error: string } 
     }
     providers++
     if (!filters) {
-      all.push(...nodes)
+      all.push(...nodes.filter(take))
       continue
     }
     const seen = new Set<string>()
@@ -179,7 +193,7 @@ export function members(g: MemberSpec, pool: Pool): Members | { error: string } 
       for (const n of nodes) {
         if (!seen.has(n) && test(re, nameOf(n))) {
           seen.add(n)
-          all.push(n)
+          if (take(n)) all.push(n)
         }
       }
     }
@@ -220,7 +234,43 @@ export function members(g: MemberSpec, pool: Pool): Members | { error: string } 
     out.push(m)
   }
   if (out.length === 0 && pending.length === 0) out.push(fallback)
-  return { members: out, pending }
+  return { members: out, pending, ...(through.length > 0 ? { through } : {}) }
+}
+
+/**
+ * Whether a node connects through a group: its dialer, or the dialer of the
+ * node it connects through and so on, is a group that can pick the group,
+ * itself or through groups it lists. Mirrors loops in groups.go.
+ */
+function loopsOf(
+  lists: Map<string, string[]>,
+  dialer: Map<string, string>,
+): (group: string, node: string) => boolean {
+  const reach = new Map<string, Set<string>>()
+  const picks = (from: string) => {
+    let r = reach.get(from)
+    if (r) return r
+    r = new Set([from])
+    const queue = [from]
+    for (let at = queue.shift(); at !== undefined; at = queue.shift()) {
+      for (const next of lists.get(at) ?? []) {
+        if (!r.has(next)) {
+          r.add(next)
+          queue.push(next)
+        }
+      }
+    }
+    reach.set(from, r)
+    return r
+  }
+  return (group, node) => {
+    const seen = new Set([node])
+    for (let d = dialer.get(node) ?? ''; d !== '' && !seen.has(d); d = dialer.get(d) ?? '') {
+      if (lists.has(d)) return picks(d).has(group)
+      seen.add(d)
+    }
+    return false
+  }
 }
 
 const KNOWN = new Set(['ok', 'stale', 'local'])
@@ -231,16 +281,34 @@ export function poolOf(doc: Doc, inspection: Inspection | null): Pool {
   for (const b of BUILTINS) types.set(b, b.toLowerCase())
   const proxies = namedItems(doc, 'proxies')
   for (const p of proxies) types.set(p.name, str(p.node.get('type')))
-  for (const g of namedItems(doc, 'proxy-groups')) types.set(g.name, str(g.node.get('type')))
-  const providers = keyedItems(doc, 'proxy-providers').map((p) => p.name)
+  const groups = namedItems(doc, 'proxy-groups')
+  const lists = new Map<string, string[]>()
+  for (const g of groups) {
+    types.set(g.name, str(g.node.get('type')))
+    lists.set(g.name, [])
+  }
+  for (const g of groups) {
+    const list = g.node.get('proxies', true)
+    if (!isSeq(list)) continue
+    for (const item of list.items) {
+      const m = str(item)
+      if (m !== g.name && lists.has(m)) lists.get(g.name)!.push(m)
+    }
+  }
+  const keyed = keyedItems(doc, 'proxy-providers')
+  const providers = keyed.map((p) => p.name)
   const providerNodes = new Map<string, string[]>()
   const original = new Map<string, string>()
-  for (const name of providers) {
+  const dialer = new Map<string, string>()
+  for (const { name, node } of keyed) {
     if (!KNOWN.has(inspection?.providers[name]?.status ?? '')) continue
     const nodes = (inspection?.nodes ?? []).filter((n) => n.source === name)
+    const via = str(node.get('dialer-proxy'))
     for (const n of nodes) {
       types.set(n.name, n.type)
       if (n.original !== undefined) original.set(n.name, n.original)
+      const d = via || n.dialer
+      if (d) dialer.set(n.name, d)
     }
     providerNodes.set(
       name,
@@ -253,5 +321,6 @@ export function poolOf(doc: Doc, inspection: Inspection | null): Pool {
     allProviders: [...providers].sort(byCodePoint),
     providerNodes,
     original,
+    loops: loopsOf(lists, dialer),
   }
 }

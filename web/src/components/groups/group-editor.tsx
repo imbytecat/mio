@@ -29,7 +29,14 @@ import { renameOutbound } from '@/lib/refs'
 import type { Diagnostic } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import { lineOf, setValue } from '@/lib/yaml'
-import { apply, diagnosticsAt, useDiagnostics, useDoc, useEditor } from '@/store/editor'
+import {
+  apply,
+  diagnosticsAt,
+  useDiagnostics,
+  useDoc,
+  useEditor,
+  useOutboundNames,
+} from '@/store/editor'
 
 import { CommitInput, Section } from './fields'
 import { typeLabel } from './group-list'
@@ -102,6 +109,7 @@ export function GroupEditor({
   onDelete: () => void
 }) {
   const doc = useDoc()
+  const { proxies: known } = useOutboundNames()
   const text = useEditor((s) => s.text)
   const saved = useEditor((s) => s.saved)
   const inspection = useEditor((s) => s.inspection)
@@ -191,7 +199,7 @@ export function GroupEditor({
               value={group.name}
               disabled={readOnly}
               aria-label="策略组名称"
-              validate={(v) => nameProblem(doc, v, group.name)}
+              validate={(v) => nameProblem(doc, v, group.name, known)}
               onCommit={rename}
               className="h-9 border-transparent bg-transparent px-2 text-lg font-semibold tracking-tight shadow-none hover:border-input disabled:opacity-100"
             />

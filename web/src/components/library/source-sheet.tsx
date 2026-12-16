@@ -10,66 +10,42 @@ import {
 import { useMemo, useRef, useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
 
-import { OutboundPicker } from '@/components/outbound-picker'
-import { GroupChecklist } from '@/components/proxies/group-checklist'
-import { address, groupInfos, nameFromURL, typeLabel } from '@/components/proxies/helpers'
+import { address, nameFromURL, typeLabel } from '@/components/proxies/helpers'
 import { RegionChips } from '@/components/region-chips'
 import { Button } from '@/components/ui/button'
 import { SheetContent, SheetLayout } from '@/components/ui/dialog'
 import { Field, Input, Textarea } from '@/components/ui/input'
-import { Select, Switch, Tooltip } from '@/components/ui/menu'
+import { Segmented, Select, Tooltip } from '@/components/ui/menu'
 import { Mono } from '@/components/ui/misc'
 import { api, ApiError, errorMessage } from '@/lib/api'
 import { queryClient } from '@/lib/query'
-import type { Source, SourceKind } from '@/lib/types'
+import type { Source } from '@/lib/types'
 import { cn } from '@/lib/utils'
-import { keyedItems, outboundNames, uniqueName } from '@/lib/yaml'
-import { apply, refreshInspection, useDoc, useEditor } from '@/store/editor'
+import { uniqueName } from '@/lib/yaml'
+import { refreshInspection, useEditor } from '@/store/editor'
 
 import {
   changed,
   checkDraft,
   customDownload,
+  distinct,
   formOf,
   INTERVALS,
   newKey,
   newNodeText,
   processes,
-  readUse,
   sameSpec,
   SETTABLE,
   specOf,
   validateForm,
-  validateUse,
   validURL,
   withDraft,
-  writeRef,
   type Draft,
   type SetNode,
   type SourceForm,
-  type UseForm,
 } from './model'
 import { NODE_EDITOR, NodeEditor, PasteBox } from './node-editor'
 import { NodesPreview } from './preview'
-
-/** Where a new set starts: the box to paste into, or a node to write. */
-export type Start = 'paste' | 'write'
-
-/** What the sheet edits. */
-export interface SheetTarget {
-  /** The source of the library; null to add one. */
-  source: Source | null
-  kind: SourceKind
-  /** Prefills the link of a new subscription. */
-  url?: string
-  start?: Start
-  /**
-   * Opened from a profile: the provider that uses the source there, or that
-   * waits for a new one; null when the profile does not use it yet.
-   * Undefined on the library page.
-   */
-  provider?: string | null
-}
 
 function Collapsible({
   open,
@@ -119,23 +95,19 @@ const FLAG_OPTIONS = [
 ] as const
 
 /**
- * Says what saving did. The preview downloads with the same request as the
- * saved subscription, so its nodes are usually there already.
+ * Says what saving did, with what the page did about it. The preview
+ * downloads with the same request as the saved subscription, so its nodes
+ * are usually there already.
  */
-function announce(saved: Source, edited: boolean) {
-  const subscription = saved.kind === 'subscription'
-  const done = edited
-    ? '已保存'
-    : subscription
-      ? `已添加订阅「${saved.name}」`
-      : `已添加「${saved.name}」`
+function announce(saved: Source, done: string, extra: string | undefined) {
   const st = saved.state
-  if (!subscription) toast.success(done)
+  const description = extra ? { description: extra } : {}
+  if (saved.kind !== 'subscription') toast.success(done, description)
   else if (st.status === 'error')
-    toast.warning(`${done}，但节点没下载下来：${st.error || '原因不明'}`)
-  else if (st.status === 'pending' || st.refreshing) toast.success(`${done}，正在下载节点…`)
-  else if (edited) toast.success(done)
-  else toast.success(`${done}，${st.count.toLocaleString('zh-CN')} 个节点`)
+    toast.warning(`${done}，但节点没下载下来：${st.error || '原因不明'}`, description)
+  else if (st.status === 'pending' || st.refreshing)
+    toast.success(`${done}，正在下载节点…`, description)
+  else toast.success(`${done}，${st.count.toLocaleString('zh-CN')} 个节点`, description)
 }
 
 /** Library editing invalidates what pages show about sources. */
@@ -146,65 +118,52 @@ export function sourcesChanged() {
 
 /**
  * Adds or edits a source of the library, with what devices get previewed
- * next to the form. Opened from a profile, it also sets how the profile
- * uses the source.
+ * next to the form. Adding starts from one box: a subscription link makes a
+ * subscription, anything else is read as nodes, for a new set or one the
+ * library has.
  */
 export function SourceSheet({
-  target,
+  source: editing,
   onDone,
-  onSubscribe,
+  onSaved,
 }: {
-  target: SheetTarget
+  /** The source to edit; null to add one. */
+  source: Source | null
   onDone: () => void
-  /** A subscription link was pasted where nodes were expected. */
-  onSubscribe: (url: string) => void
+  /**
+   * After saving: `created` when the library did not have it. What it
+   * returns is said along with the result.
+   */
+  onSaved?: (saved: Source, created: boolean) => string | undefined
 }) {
-  const { source, kind, provider } = target
-  const inProfile = provider !== undefined
-  const doc = useDoc()
   const profileName = useEditor((s) => s.name)
+  const profileId = useEditor((s) => s.profileId)
   const library = useQuery({ queryKey: ['sources'], queryFn: api.sources })
-  const groups = useMemo(() => (inProfile ? groupInfos(doc) : []), [doc, inProfile])
+  // A set the nodes being added go into; '' for a new one.
+  const [into, setInto] = useState('')
+  const target = editing ?? library.data?.find((s) => s.id === into) ?? null
   const others = useMemo(
-    () => (library.data ?? []).filter((s) => s.id !== source?.id).map((s) => s.name),
-    [library.data, source],
+    () => (library.data ?? []).filter((s) => s.id !== target?.id).map((s) => s.name),
+    [library.data, target],
   )
-  const profile = useMemo(
-    () =>
-      inProfile
-        ? {
-            providers: keyedItems(doc, 'proxy-providers')
-              .map((p) => p.name)
-              .filter((n) => n !== provider),
-            groups: outboundNames(doc).groups,
-          }
-        : null,
-    [doc, inProfile, provider],
-  )
-  const taken = useMemo(
-    () => [...others, ...(profile ? [...profile.providers, ...profile.groups] : [])],
-    [others, profile],
-  )
+  const sets = (library.data ?? []).filter((s) => s.kind === 'nodes')
 
-  const [initial] = useState<SourceForm>(() => {
-    const f = formOf(source, kind, target.url ?? '', taken)
-    // A provider waiting for a source keeps its name, as its groups and rules use it.
-    return !source && provider && !taken.includes(provider) ? { ...f, name: provider } : f
-  })
+  const [initial] = useState<SourceForm>(() =>
+    editing ? formOf(editing, editing.kind) : formOf(null, 'nodes', '', others),
+  )
   const [form, setForm] = useState<SourceForm>(initial)
-  const [initialUse] = useState<UseForm>(() => readUse(doc, provider ?? null, groups))
-  const [use, setUseForm] = useState<UseForm>(initialUse)
-  const [nameTouched, setNameTouched] = useState(Boolean(source) || initial.name === provider)
+  // Adding starts from the box until it knows what it is given.
+  const [chosen, setChosen] = useState(Boolean(editing))
+  // The new set's form, kept while the nodes go into another.
+  const [fresh, setFresh] = useState<SourceForm | null>(null)
+  // Nodes the set had before this sheet added to it.
+  const [had, setHad] = useState<ReadonlySet<number>>(() => new Set())
+  const [nameTouched, setNameTouched] = useState(Boolean(editing))
   const [touched, setTouched] = useState(false)
   const [processing, setProcessing] = useState(() => processes(initial))
   const [downloading, setDownloading] = useState(() => customDownload(initial))
-  const [advanced, setAdvanced] = useState(() => Boolean(initialUse.dialer) || initialUse.hcEnable)
   const [nameError, setNameError] = useState<string | null>(null)
-  const [draft, setDraft] = useState<Draft | null>(() => {
-    if (target.start !== 'write') return null
-    const text = newNodeText(initial.nodes.map((n) => n.summary.name))
-    return { key: null, text, original: text, touched: false }
-  })
+  const [draft, setDraft] = useState<Draft | null>(null)
   const nodeList = useRef<HTMLDivElement>(null)
   const writeButton = useRef<HTMLButtonElement>(null)
 
@@ -217,23 +176,18 @@ export function SourceSheet({
   const current = useMemo(() => (nodes === form.nodes ? form : { ...form, nodes }), [form, nodes])
   const draftBroken = changed(draft) && draftCheck !== null && 'error' in draftCheck
 
-  const errors = {
-    ...validateForm(current, others, profile),
-    ...(inProfile ? validateUse(use) : {}),
-  }
+  const errors = validateForm(current, others)
   if (draftBroken) errors.nodes = '正在编辑的节点还有错误，改好或者取消编辑后再保存'
   if (nameError && !errors.name) errors.name = nameError
-  const valid = Object.keys(errors).length === 0
+  const valid = chosen && Object.keys(errors).length === 0
   const set = <K extends keyof SourceForm>(key: K, v: SourceForm[K]) =>
     setForm((f) => ({ ...f, [key]: v }))
-  const setUse = <K extends keyof UseForm>(key: K, v: UseForm[K]) =>
-    setUseForm((u) => ({ ...u, [key]: v }))
   const show = (key: keyof typeof errors) => (touched ? errors[key] : undefined)
-  const subscription = form.kind === 'subscription'
+  const subscription = chosen && form.kind === 'subscription'
   const spec = useMemo(() => specOf(current), [current])
   const names = nodes.map((n) => n.summary.name)
   // Other profiles see what changes here.
-  const sharedWith = (source?.users ?? []).filter((u) => !inProfile || u !== profileName)
+  const sharedWith = (target?.users ?? []).filter((u) => !profileId || u !== profileName)
 
   const setURL = (url: string) => {
     setNameError(null)
@@ -241,10 +195,25 @@ export function SourceSheet({
       const next = { ...f, url }
       if (!nameTouched) {
         const base = nameFromURL(url)
-        next.name = base ? uniqueName(base, taken) : ''
+        next.name = base ? uniqueName(base, others) : ''
       }
       return next
     })
+  }
+
+  /** A subscription link was given where adding starts. */
+  const subscribe = (url: string) => {
+    setForm(formOf(null, 'subscription', url, others))
+    setNameTouched(false)
+    setChosen(true)
+  }
+
+  /** Back to the box, to give nodes instead. */
+  const restart = () => {
+    setForm(formOf(null, 'nodes', '', others))
+    setChosen(false)
+    setTouched(false)
+    setNameError(null)
   }
 
   // Focus goes back where the editor was opened from.
@@ -285,6 +254,27 @@ export function SourceSheet({
     if (draft?.key === key || !settle()) return
     const text = form.nodes.find((n) => n.key === key)?.text ?? newNodeText(names)
     setDraft({ key, text, original: text, touched: false })
+    setChosen(true)
+  }
+
+  /** Puts the nodes this sheet adds into a set of the library, or a new one. */
+  const pickInto = (id: string) => {
+    if (id === into || !settle()) return
+    const next = id ? library.data?.find((s) => s.id === id) : undefined
+    if (id && !next) return
+    const base = next ? formOf(next, 'nodes') : null
+    if (!into) setFresh(form)
+    setForm((f) => {
+      const added = f.nodes.filter((n) => !had.has(n.key))
+      if (!base) return { ...(fresh ?? f), nodes: added }
+      const taken = base.nodes.map((n) => n.summary.name)
+      return { ...base, nodes: [...base.nodes, ...distinct(added, taken)] }
+    })
+    setHad(new Set(base?.nodes.map((n) => n.key)))
+    setInto(id)
+    setTouched(false)
+    setNameError(null)
+    setProcessing(base ? processes(base) : false)
   }
 
   const saveDraft = () => {
@@ -304,24 +294,24 @@ export function SourceSheet({
     refocus(draft.key)
   }
 
-  const what = subscription ? '订阅' : '手动节点'
   const save = useMutation({
-    mutationFn: async (): Promise<Source> => {
-      if (!source) return api.createSource(spec)
-      if (sameSpec(spec, specOf(initial))) return source
-      return api.updateSource(source.id, spec)
+    mutationFn: async (): Promise<{ saved: Source; created: boolean }> => {
+      if (!target) return { saved: await api.createSource(spec), created: true }
+      if (editing && sameSpec(spec, specOf(initial))) return { saved: editing, created: false }
+      return { saved: await api.updateSource(target.id, spec), created: false }
     },
-    onSuccess: (saved) => {
-      const name = saved.name
-      if (inProfile) {
-        const label = source ? `编辑${what} ${name}` : `添加${what} ${name}`
-        // The source exists either way; only this profile's use of it can fail.
-        if (!apply((d) => writeRef(d, provider ?? null, name, saved.id, use, groups), label)) {
-          toast.error('已存进订阅库，但 YAML 有语法错误，没能加进这份配置')
-        }
-      }
+    onSuccess: ({ saved, created }) => {
       sourcesChanged()
-      announce(saved, Boolean(source))
+      const extra = onSaved?.(saved, created)
+      if (editing) toast.success('已保存', extra ? { description: extra } : {})
+      else if (!created)
+        toast.success(`已加入「${saved.name}」`, extra ? { description: extra } : {})
+      else
+        announce(
+          saved,
+          saved.kind === 'subscription' ? `已添加订阅「${saved.name}」` : `已添加「${saved.name}」`,
+          extra,
+        )
       onDone()
     },
     onError: (err) => {
@@ -334,14 +324,10 @@ export function SourceSheet({
   })
 
   const submit = () => {
+    if (!chosen) return
     setTouched(true)
     if (draftBroken) setDraft({ ...draft, touched: true })
-    if (!valid) {
-      if (errors.headers) setProcessing(true)
-      if (errors.hcInterval || errors.hcTimeout) setAdvanced(true)
-      return
-    }
-    save.mutate()
+    if (valid) save.mutate()
   }
 
   const intervalOptions =
@@ -361,6 +347,25 @@ export function SourceSheet({
     />
   )
 
+  const title = editing
+    ? editing.kind === 'subscription'
+      ? `编辑订阅「${editing.name}」`
+      : `编辑「${editing.name}」`
+    : target
+      ? `添加到「${target.name}」`
+      : subscription
+        ? '添加订阅'
+        : '添加节点'
+  const description = editing
+    ? '所有用到它的配置都跟着变，设备下次更新时拿到，不需要重新发布。'
+    : target
+      ? '节点加进这一组，筛选和改名照这一组的设置，用到它的配置都跟着变。'
+      : !chosen
+        ? '粘贴机场给的订阅链接，或者节点的分享链接、Base64、Clash 和 sing-box 等格式的节点，也可以手动填写。存进节点库后，每份配置在「节点」页勾选要用的。'
+        : subscription
+          ? '订阅存进节点库，Mio 定时下载，节点跟着机场自动更新。'
+          : '自建的服务器或单独买的线路放在一组里，存进节点库，不随订阅更新。'
+
   return (
     <SheetContent
       className="lg:max-w-4xl"
@@ -374,35 +379,15 @@ export function SourceSheet({
       }}
     >
       <SheetLayout
-        title={
-          source
-            ? subscription
-              ? `编辑订阅「${source.name}」`
-              : `编辑「${source.name}」`
-            : provider
-              ? subscription
-                ? `为「${provider}」添加订阅`
-                : `为「${provider}」新建一组手动节点`
-              : subscription
-                ? '添加订阅'
-                : '新建一组手动节点'
-        }
-        description={
-          source
-            ? inProfile
-              ? '订阅链接、筛选和改名存在订阅库里，所有用到它的配置共用。'
-              : '所有用到它的配置都跟着变，设备下次更新时拿到，不需要重新发布。'
-            : subscription
-              ? '粘贴机场给的订阅链接，右边会显示下载到的节点。订阅存进订阅库，其他配置也能直接选用。'
-              : '自建的服务器或单独买的线路放在一组里，存进订阅库，策略组像使用订阅一样使用整组。'
-        }
+        title={title}
+        description={description}
         footer={
           <>
             <Button variant="outline" onClick={onDone}>
               取消
             </Button>
-            <Button onClick={submit} disabled={(touched && !valid) || save.isPending}>
-              {source ? '保存' : '添加'}
+            <Button onClick={submit} disabled={!chosen || (touched && !valid) || save.isPending}>
+              {editing ? '保存' : target ? '加入' : '添加'}
             </Button>
           </>
         }
@@ -420,10 +405,33 @@ export function SourceSheet({
                 <span className="text-foreground">
                   {sharedWith.map((u) => `「${u}」`).join('')}
                 </span>
-                {inProfile
-                  ? `也在用这${subscription ? '个订阅' : '组节点'}，这里改的链接、筛选和改名对${sharedWith.length > 1 ? '它们' : '它'}同样生效。`
-                  : `在用这${subscription ? '个订阅' : '组节点'}，保存后${sharedWith.length > 1 ? '它们' : '它'}的设备下次更新时拿到新的节点。`}
+                {`${editing ? '' : '也'}在用这${form.kind === 'subscription' ? '个订阅' : '组节点'}，保存后${sharedWith.length > 1 ? '它们' : '它'}的设备下次更新时拿到新的节点。`}
               </p>
+            )}
+
+            {!editing && chosen && !subscription && sets.length > 0 && (
+              <Field label="放到">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Segmented
+                    value={into ? 'set' : 'new'}
+                    onChange={(v) => pickInto(v === 'new' ? '' : into || sets[0]!.id)}
+                    options={[
+                      { value: 'new', label: '新的一组' },
+                      { value: 'set', label: '已有的一组' },
+                    ]}
+                  />
+                  {into && (
+                    <Select
+                      size="sm"
+                      className="w-auto min-w-36"
+                      aria-label="放到哪一组"
+                      value={into}
+                      onChange={pickInto}
+                      options={sets.map((s) => ({ value: s.id, label: s.name }))}
+                    />
+                  )}
+                </div>
+              </Field>
             )}
 
             {subscription && (
@@ -432,35 +440,52 @@ export function SourceSheet({
                 htmlFor="source-url"
                 error={show('url')}
                 hint="链接里通常带着账号令牌，不要外传。设备拿到的配置里只有节点，不含这个链接。"
+                {...(editing
+                  ? {}
+                  : {
+                      aside: (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="xs"
+                          className="text-muted-foreground"
+                          onClick={restart}
+                        >
+                          改成粘贴节点
+                        </Button>
+                      ),
+                    })}
               >
                 <Input
                   id="source-url"
                   value={form.url}
                   onChange={(e) => setURL(e.target.value)}
                   placeholder="https://…"
-                  autoFocus={!source}
+                  autoFocus={!editing}
                   autoComplete="off"
                 />
               </Field>
             )}
 
-            <Field
-              label="名称"
-              htmlFor="source-name"
-              error={show('name') ?? nameError ?? undefined}
-              hint={inProfile ? '策略组用这个名称引用它。' : '在订阅库和各个配置里显示的名称。'}
-            >
-              <Input
-                id="source-name"
-                value={form.name}
-                onChange={(e) => {
-                  setNameTouched(true)
-                  setNameError(null)
-                  set('name', e.target.value)
-                }}
-                placeholder={subscription ? '例如 机场A' : '例如 家宽'}
-              />
-            </Field>
+            {chosen && (
+              <Field
+                label="名称"
+                htmlFor="source-name"
+                error={show('name') ?? nameError ?? undefined}
+                hint="在节点库和各个配置里显示的名称。"
+              >
+                <Input
+                  id="source-name"
+                  value={form.name}
+                  onChange={(e) => {
+                    setNameTouched(true)
+                    setNameError(null)
+                    set('name', e.target.value)
+                  }}
+                  placeholder={subscription ? '例如 机场A' : '例如 家宽'}
+                />
+              </Field>
+            )}
 
             {subscription ? (
               <Field label="Mio 多久更新一次" hint="设备下次更新配置时拿到新的节点。">
@@ -472,7 +497,10 @@ export function SourceSheet({
                 />
               </Field>
             ) : (
-              <Field label={`节点 ${form.nodes.length}`} error={show('nodes')}>
+              <Field
+                label={chosen ? `节点 ${form.nodes.length}` : '订阅链接或节点'}
+                error={show('nodes')}
+              >
                 <div className="grid gap-2">
                   {(form.nodes.length > 0 || draft?.key === null) && (
                     <div ref={nodeList} className="divide-y overflow-hidden rounded-lg border">
@@ -490,8 +518,13 @@ export function SourceSheet({
                               className="grid min-w-0 flex-1 gap-0.5 rounded-sm text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
                               onClick={() => openDraft(n.key)}
                             >
-                              <span className="truncate text-sm">
-                                {n.summary.name || '（未命名）'}
+                              <span className="flex min-w-0 items-center gap-2 text-sm">
+                                <span className="truncate">{n.summary.name || '（未命名）'}</span>
+                                {into && !had.has(n.key) && (
+                                  <span className="tone tone-green shrink-0 rounded-full px-1.5 text-[11px] leading-4">
+                                    新加
+                                  </span>
+                                )}
                               </span>
                               <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
                                 <span className="shrink-0">
@@ -544,8 +577,17 @@ export function SourceSheet({
                   )}
                   <PasteBox
                     taken={names}
-                    autoFocus={target.start === 'paste'}
-                    onAdd={(added) => setForm((f) => ({ ...f, nodes: [...f.nodes, ...added] }))}
+                    autoFocus={!editing}
+                    placeholder={
+                      chosen
+                        ? '粘贴更多节点：分享链接（vless://、ss://、trojan:// 等）一行一个，粘贴后自动加入；也可以是 Base64 订阅内容，或 Clash、sing-box 等格式的节点'
+                        : '粘贴机场的订阅链接，或者节点的分享链接（vless://、ss://、trojan:// 等）、Base64 订阅内容、Clash 和 sing-box 等格式的节点'
+                    }
+                    action={chosen ? '加入这组' : '添加这些节点'}
+                    onAdd={(added) => {
+                      setForm((f) => ({ ...f, nodes: [...f.nodes, ...added] }))
+                      setChosen(true)
+                    }}
                     onRemove={(keys) => {
                       if (draft?.key != null && keys.includes(draft.key)) setDraft(null)
                       setForm((f) => ({
@@ -553,7 +595,9 @@ export function SourceSheet({
                         nodes: f.nodes.filter((n) => !keys.includes(n.key)),
                       }))
                     }}
-                    onSubscribe={onSubscribe}
+                    {...(!editing && !target && form.nodes.length === 0
+                      ? { onSubscribe: subscribe }
+                      : {})}
                     aside={
                       draft?.key !== null && (
                         <Button
@@ -574,194 +618,188 @@ export function SourceSheet({
               </Field>
             )}
 
-            {inProfile && (
-              <Field
-                label="加入策略组"
-                hint={`勾选的策略组会通过 use 引用这${subscription ? '个订阅' : '组'}里的全部节点。`}
+            {chosen && (
+              <Collapsible
+                open={processing}
+                onToggle={() => setProcessing((o) => !o)}
+                title="筛选和改名"
+                summary="保留、排除、改名、国旗、统一设置 · 所有配置共用"
               >
-                <GroupChecklist
-                  groups={groups}
-                  value={use.groups}
-                  onChange={(v) => setUse('groups', v)}
-                />
-              </Field>
-            )}
-
-            <Collapsible
-              open={processing}
-              onToggle={() => setProcessing((o) => !o)}
-              title="筛选和改名"
-              summary="保留、排除、改名、国旗、统一设置 · 所有配置共用"
-            >
-              <Field
-                htmlFor="source-filter"
-                label="只保留名称匹配的节点"
-                hint="点地区自动填写，也可以直接写正则；多个用 ` 分隔，按顺序排列"
-              >
-                <div className="grid gap-2">
-                  <Input
-                    id="source-filter"
-                    value={form.filter}
-                    onChange={(e) => set('filter', e.target.value)}
-                    className="font-mono"
-                  />
-                  <RegionChips value={form.filter} onChange={(v) => set('filter', v)} />
-                </div>
-              </Field>
-              <Field
-                htmlFor="source-exclude"
-                label="排除名称匹配的节点"
-                hint="正则，例如 到期|剩余|官网"
-              >
-                <div className="grid gap-2">
-                  <Input
-                    id="source-exclude"
-                    value={form.excludeFilter}
-                    onChange={(e) => set('excludeFilter', e.target.value)}
-                    className="font-mono"
-                  />
-                  <RegionChips
-                    exclude
-                    value={form.excludeFilter}
-                    onChange={(v) => set('excludeFilter', v)}
-                  />
-                </div>
-              </Field>
-              <div className="grid gap-5 sm:grid-cols-2">
                 <Field
-                  htmlFor="source-exclude-type"
-                  label="排除协议"
-                  hint="用 | 分隔，例如 ss|http"
+                  htmlFor="source-filter"
+                  label="只保留名称匹配的节点"
+                  hint="点地区自动填写，也可以直接写正则；多个用 ` 分隔，按顺序排列"
                 >
-                  <Input
-                    id="source-exclude-type"
-                    value={form.excludeType}
-                    onChange={(e) => set('excludeType', e.target.value)}
-                    className="font-mono"
-                  />
-                </Field>
-                <Field label="国旗" hint="加上的国旗放在名称最前面">
-                  <Select
-                    aria-label="国旗"
-                    value={form.flag || 'keep'}
-                    onChange={(v) => set('flag', v === 'keep' ? '' : v)}
-                    options={[...FLAG_OPTIONS]}
-                  />
-                </Field>
-                <div className="grid grid-cols-2 gap-3 sm:col-span-2">
-                  <Field htmlFor="source-prefix" label="名称前缀">
+                  <div className="grid gap-2">
                     <Input
-                      id="source-prefix"
-                      value={form.prefix}
-                      onChange={(e) => set('prefix', e.target.value)}
-                      placeholder="例如 A | "
+                      id="source-filter"
+                      value={form.filter}
+                      onChange={(e) => set('filter', e.target.value)}
+                      className="font-mono"
+                    />
+                    <RegionChips value={form.filter} onChange={(v) => set('filter', v)} />
+                  </div>
+                </Field>
+                <Field
+                  htmlFor="source-exclude"
+                  label="排除名称匹配的节点"
+                  hint="正则，例如 到期|剩余|官网"
+                >
+                  <div className="grid gap-2">
+                    <Input
+                      id="source-exclude"
+                      value={form.excludeFilter}
+                      onChange={(e) => set('excludeFilter', e.target.value)}
+                      className="font-mono"
+                    />
+                    <RegionChips
+                      exclude
+                      value={form.excludeFilter}
+                      onChange={(v) => set('excludeFilter', v)}
+                    />
+                  </div>
+                </Field>
+                <div className="grid gap-5 sm:grid-cols-2">
+                  <Field
+                    htmlFor="source-exclude-type"
+                    label="排除协议"
+                    hint="用 | 分隔，例如 ss|http"
+                  >
+                    <Input
+                      id="source-exclude-type"
+                      value={form.excludeType}
+                      onChange={(e) => set('excludeType', e.target.value)}
+                      className="font-mono"
                     />
                   </Field>
-                  <Field htmlFor="source-suffix" label="名称后缀">
-                    <Input
-                      id="source-suffix"
-                      value={form.suffix}
-                      onChange={(e) => set('suffix', e.target.value)}
+                  <Field label="国旗" hint="加上的国旗放在名称最前面">
+                    <Select
+                      aria-label="国旗"
+                      value={form.flag || 'keep'}
+                      onChange={(v) => set('flag', v === 'keep' ? '' : v)}
+                      options={[...FLAG_OPTIONS]}
                     />
                   </Field>
-                </div>
-              </div>
-
-              <Field
-                label="改名"
-                hint="按顺序把名称里匹配正则的部分换掉，可以用 $1 引用括号里的内容；替换为空就是删掉。国旗、前缀和后缀在改名之后加。"
-              >
-                <div className="grid gap-2">
-                  {renameRows.map((r, i) => (
-                    <div key={r.key} className="flex items-center gap-1.5">
+                  <div className="grid grid-cols-2 gap-3 sm:col-span-2">
+                    <Field htmlFor="source-prefix" label="名称前缀">
                       <Input
-                        value={r.pattern}
-                        onChange={(e) =>
-                          set(
-                            'renames',
-                            renameRows.map((x) =>
-                              x.key === r.key ? { ...x, pattern: e.target.value } : x,
-                            ),
-                          )
-                        }
-                        placeholder="正则，例如 \s*\[.*?\]"
-                        aria-label={`第 ${i + 1} 条改名的正则`}
-                        className="font-mono"
+                        id="source-prefix"
+                        value={form.prefix}
+                        onChange={(e) => set('prefix', e.target.value)}
+                        placeholder="例如 A | "
                       />
-                      <span className="shrink-0 text-xs text-muted-foreground">换成</span>
+                    </Field>
+                    <Field htmlFor="source-suffix" label="名称后缀">
                       <Input
-                        value={r.target}
-                        onChange={(e) =>
-                          set(
-                            'renames',
-                            renameRows.map((x) =>
-                              x.key === r.key ? { ...x, target: e.target.value } : x,
-                            ),
-                          )
-                        }
-                        placeholder="留空即删掉"
-                        aria-label={`第 ${i + 1} 条改名替换成`}
-                        className="font-mono"
+                        id="source-suffix"
+                        value={form.suffix}
+                        onChange={(e) => set('suffix', e.target.value)}
                       />
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-sm"
-                        aria-label={`删除第 ${i + 1} 条改名`}
-                        className="shrink-0 text-muted-foreground"
-                        onClick={() =>
-                          set(
-                            'renames',
-                            renameRows.filter((x) => x.key !== r.key),
-                          )
-                        }
-                      >
-                        <XIcon />
-                      </Button>
-                    </div>
-                  ))}
-                  <div>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      onClick={() =>
-                        set('renames', [...renameRows, { key: newKey(), pattern: '', target: '' }])
-                      }
-                    >
-                      <PlusIcon />
-                      添加一条改名
-                    </Button>
+                    </Field>
                   </div>
                 </div>
-              </Field>
 
-              <Field label="统一设置" hint="覆盖每个节点自己的设置，留在「保持原样」就不改。">
-                <div className="grid gap-px overflow-hidden rounded-lg border">
-                  {SETTABLE.map(({ key, label, hint }) => (
-                    <div key={key} className="flex items-center gap-3 px-3 py-2">
-                      <span className="grid min-w-0 flex-1 gap-0.5">
-                        <span className="text-sm">{label}</span>
-                        <span className="text-xs text-muted-foreground">{hint}</span>
-                      </span>
-                      <Select
+                <Field
+                  label="改名"
+                  hint="按顺序把名称里匹配正则的部分换掉，可以用 $1 引用括号里的内容；替换为空就是删掉。国旗、前缀和后缀在改名之后加。"
+                >
+                  <div className="grid gap-2">
+                    {renameRows.map((r, i) => (
+                      <div key={r.key} className="flex items-center gap-1.5">
+                        <Input
+                          value={r.pattern}
+                          onChange={(e) =>
+                            set(
+                              'renames',
+                              renameRows.map((x) =>
+                                x.key === r.key ? { ...x, pattern: e.target.value } : x,
+                              ),
+                            )
+                          }
+                          placeholder="正则，例如 \s*\[.*?\]"
+                          aria-label={`第 ${i + 1} 条改名的正则`}
+                          className="font-mono"
+                        />
+                        <span className="shrink-0 text-xs text-muted-foreground">换成</span>
+                        <Input
+                          value={r.target}
+                          onChange={(e) =>
+                            set(
+                              'renames',
+                              renameRows.map((x) =>
+                                x.key === r.key ? { ...x, target: e.target.value } : x,
+                              ),
+                            )
+                          }
+                          placeholder="留空即删掉"
+                          aria-label={`第 ${i + 1} 条改名替换成`}
+                          className="font-mono"
+                        />
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-sm"
+                          aria-label={`删除第 ${i + 1} 条改名`}
+                          className="shrink-0 text-muted-foreground"
+                          onClick={() =>
+                            set(
+                              'renames',
+                              renameRows.filter((x) => x.key !== r.key),
+                            )
+                          }
+                        >
+                          <XIcon />
+                        </Button>
+                      </div>
+                    ))}
+                    <div>
+                      <Button
+                        type="button"
                         size="sm"
-                        className="w-28 shrink-0"
-                        aria-label={label}
-                        value={form.set[key] === undefined ? 'keep' : form.set[key] ? 'on' : 'off'}
-                        onChange={(v) =>
-                          set('set', {
-                            ...form.set,
-                            [key]: v === 'keep' ? undefined : v === 'on',
-                          })
+                        variant="outline"
+                        onClick={() =>
+                          set('renames', [
+                            ...renameRows,
+                            { key: newKey(), pattern: '', target: '' },
+                          ])
                         }
-                        options={[...SET_OPTIONS]}
-                      />
+                      >
+                        <PlusIcon />
+                        添加一条改名
+                      </Button>
                     </div>
-                  ))}
-                </div>
-              </Field>
-            </Collapsible>
+                  </div>
+                </Field>
+
+                <Field label="统一设置" hint="覆盖每个节点自己的设置，留在「保持原样」就不改。">
+                  <div className="grid gap-px overflow-hidden rounded-lg border">
+                    {SETTABLE.map(({ key, label, hint }) => (
+                      <div key={key} className="flex items-center gap-3 px-3 py-2">
+                        <span className="grid min-w-0 flex-1 gap-0.5">
+                          <span className="text-sm">{label}</span>
+                          <span className="text-xs text-muted-foreground">{hint}</span>
+                        </span>
+                        <Select
+                          size="sm"
+                          className="w-28 shrink-0"
+                          aria-label={label}
+                          value={
+                            form.set[key] === undefined ? 'keep' : form.set[key] ? 'on' : 'off'
+                          }
+                          onChange={(v) =>
+                            set('set', {
+                              ...form.set,
+                              [key]: v === 'keep' ? undefined : v === 'on',
+                            })
+                          }
+                          options={[...SET_OPTIONS]}
+                        />
+                      </div>
+                    ))}
+                  </div>
+                </Field>
+              </Collapsible>
+            )}
 
             {subscription && (
               <Collapsible
@@ -802,114 +840,19 @@ export function SourceSheet({
               </Collapsible>
             )}
 
-            {inProfile && (
-              <Collapsible
-                open={advanced}
-                onToggle={() => setAdvanced((a) => !a)}
-                title="前置代理和健康检查"
-                summary="只影响这份配置"
-              >
-                <Field label="所有节点的前置代理" hint="dialer-proxy：先连到它，再连节点。">
-                  <div className="flex items-center gap-1">
-                    <OutboundPicker
-                      value={use.dialer}
-                      onChange={(v) => setUse('dialer', v)}
-                      include={['groups', 'proxies']}
-                      placeholder="不使用"
-                    />
-                    {use.dialer && (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-sm"
-                        onClick={() => setUse('dialer', '')}
-                        aria-label="不使用前置代理"
-                        className="shrink-0 text-muted-foreground"
-                      >
-                        <XIcon />
-                      </Button>
-                    )}
-                  </div>
-                </Field>
-
-                <div className="grid gap-4 rounded-lg border p-3">
-                  <label className="flex items-center justify-between gap-3">
-                    <span className="grid gap-0.5">
-                      <span className="text-sm font-medium">健康检查</span>
-                      <span className="text-xs text-muted-foreground">
-                        定期测试节点是否可用，客户端里能看到延迟。
-                      </span>
-                    </span>
-                    <Switch checked={use.hcEnable} onCheckedChange={(v) => setUse('hcEnable', v)} />
-                  </label>
-                  {use.hcEnable && (
-                    <div className="grid gap-4 sm:grid-cols-2">
-                      <Field htmlFor="source-hc-url" label="测试地址" className="sm:col-span-2">
-                        <Input
-                          id="source-hc-url"
-                          value={use.hcURL}
-                          onChange={(e) => setUse('hcURL', e.target.value)}
-                          placeholder="https://www.gstatic.com/generate_204"
-                        />
-                      </Field>
-                      <Field
-                        htmlFor="source-hc-interval"
-                        label="间隔（秒）"
-                        error={show('hcInterval')}
-                      >
-                        <Input
-                          id="source-hc-interval"
-                          value={use.hcInterval}
-                          onChange={(e) => setUse('hcInterval', e.target.value)}
-                          placeholder="300"
-                          inputMode="numeric"
-                        />
-                      </Field>
-                      <Field
-                        htmlFor="source-hc-timeout"
-                        label="超时（毫秒）"
-                        error={show('hcTimeout')}
-                      >
-                        <Input
-                          id="source-hc-timeout"
-                          value={use.hcTimeout}
-                          onChange={(e) => setUse('hcTimeout', e.target.value)}
-                          placeholder="5000"
-                          inputMode="numeric"
-                        />
-                      </Field>
-                      <Field
-                        htmlFor="source-hc-expected"
-                        label="期望的状态码"
-                        hint="例如 204 或 200/204"
-                      >
-                        <Input
-                          id="source-hc-expected"
-                          value={use.hcExpected}
-                          onChange={(e) => setUse('hcExpected', e.target.value)}
-                          placeholder="任意"
-                        />
-                      </Field>
-                      <label className="flex items-center justify-between gap-3 self-end pb-2">
-                        <span className="text-sm">只在使用时检查</span>
-                        <Switch checked={use.hcLazy} onCheckedChange={(v) => setUse('hcLazy', v)} />
-                      </label>
-                    </div>
-                  )}
-                </div>
-              </Collapsible>
-            )}
             <button type="submit" hidden />
           </form>
 
           <aside className="lg:sticky lg:top-0 lg:h-[calc(100dvh-12.5rem)] lg:self-start">
             <NodesPreview
               spec={spec}
-              ready={subscription ? validURL(form.url) : form.nodes.length > 0}
+              ready={subscription ? validURL(form.url) : nodes.length > 0}
               waiting={
-                subscription
-                  ? '填好订阅链接后，这里会显示下载到的节点。'
-                  : '加了节点后，这里会显示设备上的名称。'
+                !chosen
+                  ? '粘贴之后，这里会显示设备上的节点。'
+                  : subscription
+                    ? '填好订阅链接后，这里会显示下载到的节点。'
+                    : '加了节点后，这里会显示设备上的名称。'
               }
             />
           </aside>

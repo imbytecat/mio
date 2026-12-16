@@ -7,7 +7,7 @@ export interface Diagnostic {
   path: (string | number)[]
   line?: number
   message: string
-  /** adopt: moving what the config writes itself into the rule library fixes it. */
+  /** adopt: moving what the config writes itself into the libraries fixes it. */
   fix?: 'adopt'
 }
 
@@ -134,6 +134,8 @@ export interface SourcePreview {
 export interface GroupMembers {
   members: string[]
   pending?: string[]
+  /** Nodes left out because they connect through the group. */
+  through?: string[]
 }
 
 export interface Inspection {
@@ -340,11 +342,17 @@ export interface RuleSet extends RuleSetSpec {
   users: string[]
 }
 
-/** What moving a config's own rules into the library did. */
-export interface Adoption {
-  text: string
+/** What moving into a library added to it, and what it found there. */
+export interface Moved {
   created: string[]
   reused: string[]
+}
+
+/** What moving a config's own nodes and rules into the libraries did. */
+export interface Adoption {
+  text: string
+  ruleSets: Moved
+  sources: Moved
 }
 
 /** How Mio reads a rule set being edited: what devices get and what is left out. */

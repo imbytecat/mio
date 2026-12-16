@@ -16,7 +16,7 @@ type Library struct {
 }
 
 var (
-	Sources  = Library{"sources", "订阅库"}
+	Sources  = Library{"sources", "节点库"}
 	RuleSets = Library{"rulesets", "规则库"}
 )
 

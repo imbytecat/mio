@@ -177,7 +177,8 @@ export const api = {
   previewRuleSet: (spec: RuleSetSpec, query = '') =>
     post<RuleSetView>('/api/preview/ruleset', { spec, query }),
   /** Moves what a config writes itself into the rule library; returns the config using it. */
-  adoptRules: (text: string) => post<Adoption>('/api/rulesets/adopt', { text }),
+  /** Moves what a config writes itself into the libraries; its nodes go into a set named `name`. */
+  adopt: (text: string, name: string) => post<Adoption>('/api/adopt', { text, name }),
 }
 
 export function errorMessage(err: unknown): string {

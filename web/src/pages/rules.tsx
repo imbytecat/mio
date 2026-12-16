@@ -1,70 +1,29 @@
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import {
   AlertCircleIcon,
   ChevronsDownUpIcon,
   ChevronsUpDownIcon,
   FolderPlusIcon,
-  BookMarkedIcon,
   ScanSearchIcon,
   SearchIcon,
   XIcon,
 } from 'lucide-react'
 import { useCallback, useMemo, useRef, useState } from 'react'
-import { toast } from 'sonner'
 import { Link } from 'wouter'
 
+import { AdoptBanner } from '@/components/adopt-banner'
 import { AddRule } from '@/components/rules/add-rule'
 import { RuleList, setFolds } from '@/components/rules/rule-list'
-import { ruleSetsChanged } from '@/components/rulesets/sheet'
 import { useTester } from '@/components/tester'
 import { Button } from '@/components/ui/button'
 import { Kbd } from '@/components/ui/input'
 import { Tooltip } from '@/components/ui/menu'
-import { api, errorMessage } from '@/lib/api'
+import { api } from '@/lib/api'
 import { request, useHotkeys, useIntentOf } from '@/lib/intent'
 import { readRows, sections } from '@/lib/rules'
 import { setsByName } from '@/lib/rulesets'
-import type { Adoption } from '@/lib/types'
 import { seqOf } from '@/lib/yaml'
-import { docOf, setText, useDiagnostics, useDoc, useEditor, useSyntaxError } from '@/store/editor'
-
-function adopted(res: Adoption): string {
-  const made = res.created.length
-  const kept = res.reused.length
-  if (made && kept) return `新建了 ${made} 个规则集合，复用了规则库里的 ${kept} 个`
-  if (made) return `新建了 ${made} 个规则集合`
-  return `复用了规则库里的 ${kept} 个规则集合`
-}
-
-/** Offers to move what the config writes itself into the rule library. */
-function AdoptBanner() {
-  const diagnostics = useDiagnostics()
-  const count = diagnostics.filter((d) => d.fix === 'adopt').length
-  const adopt = useMutation({
-    mutationFn: () => api.adoptRules(useEditor.getState().text),
-    onSuccess: (res) => {
-      setText(res.text, '移入规则库')
-      ruleSetsChanged()
-      toast.success(`已移入规则库：${adopted(res)}`, {
-        description: [...res.created, ...res.reused].join('、'),
-      })
-    },
-    onError: (err) => toast.error(errorMessage(err)),
-  })
-  if (count === 0) return null
-  return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-brand/25 bg-brand/5 px-3 py-2 text-sm">
-      <BookMarkedIcon className="size-4 shrink-0 text-brand" />
-      <span className="min-w-0 flex-1">
-        有 {count} 处规则直接写在配置里，移入规则库后才能使用。Mio
-        会把它们整理成规则集合，规则库里已有相同内容的直接复用。
-      </span>
-      <Button size="xs" onClick={() => adopt.mutate()} disabled={adopt.isPending}>
-        移入规则库
-      </Button>
-    </div>
-  )
-}
+import { docOf, useDoc, useEditor, useSyntaxError } from '@/store/editor'
 
 export function RulesPage() {
   const doc = useDoc()
@@ -118,7 +77,7 @@ export function RulesPage() {
             </Button>
           </div>
         )}
-        {!syntax && <AdoptBanner />}
+        {!syntax && <AdoptBanner scope="rules" />}
         {!syntax && <AddRule openNonce={addNonce} />}
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative min-w-0 flex-1 sm:max-w-xs">

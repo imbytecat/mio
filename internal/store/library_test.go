@@ -13,7 +13,7 @@ func TestLibrary(t *testing.T) {
 		t.Fatalf("create: %+v %v", a, err)
 	}
 	b, _ := s.CreateEntry(Sources, "家", `{"kind":"nodes"}`)
-	if _, err := s.CreateEntry(Sources, "机场", `{}`); !errors.Is(err, ErrNameTaken) || err.Error() != "订阅库里已经有这个名字了" {
+	if _, err := s.CreateEntry(Sources, "机场", `{}`); !errors.Is(err, ErrNameTaken) || err.Error() != "节点库里已经有这个名字了" {
 		t.Errorf("same name: %v", err)
 	}
 	// Each library has names of its own.

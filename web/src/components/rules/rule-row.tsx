@@ -35,11 +35,6 @@ import { cn, modKey } from '@/lib/utils'
 
 import { geoHint } from './condition'
 
-/** A tinted chip in the colour of a kind of rule. */
-export function CATEGORY_BADGE(category: RuleCategory | undefined): string {
-  return category ? `tone ${CATEGORY_TONE[category]}` : 'tone tone-gray'
-}
-
 /** A small dot in the colour of a kind of rule. */
 function CATEGORY_DOT(category: RuleCategory | undefined): string {
   return category ? `tone-dot ${CATEGORY_TONE[category]}` : 'tone-dot tone-gray'

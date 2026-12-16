@@ -18,6 +18,7 @@ import (
 	"github.com/imbytecat/mio/internal/node"
 	"github.com/imbytecat/mio/internal/profile"
 	"github.com/imbytecat/mio/internal/ruleset"
+	"github.com/imbytecat/mio/internal/source"
 )
 
 // library is a rule library kept in memory, which takes sets with the same
@@ -71,7 +72,9 @@ func (l *library) ruleSet(id string) (*profile.RuleSet, error) {
 // into the library.
 func adopted(t *testing.T, l *library, tpl Template, body string) *profile.Config {
 	t.Helper()
-	out, err := profile.Adopt([]byte(body), l.add)
+	out, err := profile.Adopt([]byte(body), profile.Library{AddSet: l.add, AddSource: func(spec source.Spec) (string, string, error) {
+		return "", "", fmt.Errorf("%s writes nodes itself: %s", tpl.ID, spec.Name)
+	}})
 	if err != nil {
 		t.Fatalf("%s: %v", tpl.ID, err)
 	}
@@ -86,7 +89,7 @@ func TestTemplatesAreValid(t *testing.T) {
 	l := &library{}
 	for _, tpl := range All {
 		c := adopted(t, l, tpl, tpl.Body)
-		for _, d := range c.Check() {
+		for _, d := range c.Check(nil) {
 			t.Errorf("%s line %d: %s %s", tpl.ID, d.Line, d.Level, d.Message)
 		}
 		if len(c.Groups) == 0 || len(c.Rules) == 0 {
@@ -131,10 +134,7 @@ func TestTemplatesUseRegionPatterns(t *testing.T) {
 }
 
 const sampleProvider = `proxy-providers:
-  airport:
-    type: http
-    url: "https://airport.example/sub"
-    interval: 3600
+  airport: {type: http, url: "mio://sources/airport"}
 `
 
 const sampleProxies = `proxies:
@@ -166,7 +166,7 @@ func TestTemplatesLoadInMihomo(t *testing.T) {
 		http.Redirect(w, r, geo[path.Base(r.URL.Path)], http.StatusFound)
 	}))
 	defer mio.Close()
-	// Give every template a subscription to build in.
+	// Give every template a subscription of the library to build in.
 	withProvider := func(body string) string {
 		return strings.Replace(body, "proxy-providers: {}\n", sampleProvider, 1)
 	}

@@ -1,22 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { parse } from 'yaml'
 
-import type { RuleSet, Source } from '@/lib/types'
+import type { RuleSet } from '@/lib/types'
 
 import { privateDNS, shareable } from './share'
-
-const library: Source[] = [
-  {
-    id: 'abcdefghij',
-    name: '机场',
-    kind: 'subscription',
-    url: 'https://sub.example.com/link?token=LIBRARYTOKEN',
-    created: 0,
-    updated: 0,
-    users: [],
-    state: { status: 'ok', count: 3 },
-  },
-]
 
 const ruleSets: RuleSet[] = [
   {
@@ -98,7 +85,7 @@ rules:
 `
 
 describe('sharing a profile', () => {
-  const shared = shareable(config, library, ruleSets)!
+  const shared = shareable(config, ruleSets)!
   const out = parse(shared.yaml) as Record<string, unknown>
 
   it('leaves out what is the sender’s alone', () => {
@@ -106,7 +93,6 @@ describe('sharing a profile', () => {
       'hunter2',
       'user:pass',
       'SUBTOKEN',
-      'LIBRARYTOKEN',
       'abcdefghij',
       'sub.example.com',
       '1.2.3.4',
@@ -138,12 +124,7 @@ describe('sharing a profile', () => {
       自建: { type: 'http', url: 'mio://sources/' },
       空位: { type: 'http', url: 'mio://sources/' },
     })
-    expect(shared.report.slots).toEqual([
-      { name: '机场', kind: 'subscription' },
-      { name: '直连', kind: 'subscription' },
-      { name: '自建', kind: 'nodes' },
-      { name: '空位', kind: null },
-    ])
+    expect(shared.report.slots).toEqual(['机场', '直连', '自建', '空位'])
     // Comments stay, the ones that went with an address too.
     expect(shared.yaml).toContain('# 月付十五')
   })
@@ -161,7 +142,7 @@ describe('sharing a profile', () => {
       'MATCH,节点选择',
     ])
     expect(shared.report.checks).toEqual([
-      '策略组「家」只有直接写在配置里的节点，分享后是空的',
+      '策略组「家」只有你的节点，分享后是空的',
       '规则「RULE-SET,work,家里」用的节点「家里」分享后就没有了',
       '规则集合「丢了」在规则库里找不到，朋友收到后要自己补上',
       '自己写的规则集合「公司」会原样发出去，确认里面没有家里、公司或你自己服务器的地址',
@@ -171,6 +152,40 @@ describe('sharing a profile', () => {
       'DNS「https://1.1.1.1/dns-query#ecs=114.114.114.0/24」带着 ECS 子网，可能暴露你的大致位置',
       'hosts 里有 1 条自定义解析（nas.home），确认没有家里、公司或你自己服务器的地址',
       `第 ${shared.yaml.split('\n').findIndex((l) => l.includes('ads.txt')) + 1} 行的链接带参数或账号，确认里面没有令牌`,
+    ])
+  })
+
+  it('takes the library’s nodes out where they are named', () => {
+    const text = `proxy-providers:
+  机场: {type: http, url: "mio://sources/abcdefghij", dialer-proxy: 家宽}
+  落地: {type: http, url: "mio://sources/abcdefghij", dialer-proxy: 节点选择}
+proxy-groups:
+  - {name: 节点选择, type: select, proxies: [HK-1, DIRECT], use: [机场]}
+  - {name: 家, type: select, proxies: [家宽]}
+  - {name: 日本, type: select, use: [机场], filter: 日本, empty-fallback: HK-1}
+rules:
+  - DOMAIN,example.com,HK-1
+  - MATCH,节点选择
+`
+    const shared = shareable(text, ruleSets, ['HK-1', '家宽', 'JP-1'])!
+    expect(parse(shared.yaml)).toEqual({
+      'proxy-providers': {
+        机场: { type: 'http', url: 'mio://sources/' },
+        落地: { type: 'http', url: 'mio://sources/', 'dialer-proxy': '节点选择' },
+      },
+      'proxy-groups': [
+        { name: '节点选择', type: 'select', proxies: ['DIRECT'], use: ['机场'] },
+        { name: '家', type: 'select' },
+        { name: '日本', type: 'select', use: ['机场'], filter: '日本' },
+      ],
+      rules: ['DOMAIN,example.com,HK-1', 'MATCH,节点选择'],
+    })
+    expect(shared.report.nodes).toEqual([])
+    expect(shared.report.named).toEqual(['HK-1', '家宽'])
+    expect(shared.report.checks).toEqual([
+      '策略组「家」只有你的节点，分享后是空的',
+      '「机场」的前置代理「家宽」是你的节点，分享后去掉了',
+      '规则「DOMAIN,example.com,HK-1」用的节点「HK-1」分享后就没有了',
     ])
   })
 
@@ -202,20 +217,20 @@ describe('sharing a profile', () => {
       name,
     }))
     const text = `rule-providers:\n${sets.map((s) => `  ${s.id}: {type: http, url: mio://rulesets/${s.id}}`).join('\n')}\nrules:\n${sets.map((s) => `  - RULE-SET,${s.id},DIRECT`).join('\n')}\n`
-    expect(shareable(text, library, sets)?.report.checks).toEqual([
+    expect(shareable(text, sets)?.report.checks).toEqual([
       '4 个自己写的规则集合会原样发出去，确认里面没有家里、公司或你自己服务器的地址：「甲」「乙」「丙」「丁」',
     ])
   })
 
   it('needs YAML that parses', () => {
-    expect(shareable('proxies: [', library, ruleSets)).toBeNull()
+    expect(shareable('proxies: [', ruleSets)).toBeNull()
   })
 
   it('leaves a profile without anything private as it is', () => {
     const plain = 'mixed-port: 7890\nrules:\n  - MATCH,DIRECT # 全部直连\n'
-    expect(shareable(plain, library, ruleSets)).toEqual({
+    expect(shareable(plain, ruleSets)).toEqual({
       yaml: plain,
-      report: { nodes: [], slots: [], ruleSets: [], removed: [], checks: [] },
+      report: { nodes: [], named: [], slots: [], ruleSets: [], removed: [], checks: [] },
     })
   })
 })

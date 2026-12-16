@@ -142,7 +142,7 @@ export function TestSection({ group }: { group: GroupView }) {
           label="测速网址"
           htmlFor="group-url"
           className="sm:col-span-2"
-          hint="留空时使用代理集合的测速网址，没有则用 generate_204。"
+          hint="留空时用 generate_204。"
         >
           <CommitInput
             id="group-url"
@@ -157,9 +157,7 @@ export function TestSection({ group }: { group: GroupView }) {
         <Field
           label="测速间隔"
           htmlFor="group-interval"
-          hint={
-            auto ? '留空为 300 秒，代理集合的节点按代理集合自己的设置。' : '留空表示不定时测速。'
-          }
+          hint={auto ? '留空为 300 秒。' : '留空表示不定时测速。'}
         >
           <NumberInput
             id="group-interval"

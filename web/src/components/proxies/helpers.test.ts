@@ -5,7 +5,6 @@ import { edit, parseDoc, seqOf } from '@/lib/yaml'
 import {
   address,
   checkProxyYAML,
-  defaultProviderGroups,
   formatHeaders,
   groupInfos,
   itemText,
@@ -119,11 +118,6 @@ describe('groups', () => {
       ['自动', [], false],
       ['全部', [], true],
     ])
-  })
-  it('suggests groups for new providers', () => {
-    const groups = groupInfos(parseDoc(profile))
-    expect(defaultProviderGroups(groups)).toEqual(['选择'])
-    expect(defaultProviderGroups([])).toEqual([])
   })
   it('adds and removes providers in the group style', () => {
     const out = edit(profile, (d) => {

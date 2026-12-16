@@ -5,7 +5,7 @@ import { api, ApiError, errorMessage } from '@/lib/api'
 import { queryClient } from '@/lib/query'
 import { pruneRuleSets } from '@/lib/rulesets'
 import type { Diagnostic, Inspection, Profile } from '@/lib/types'
-import { describeYamlError, edit, parseDoc, type Doc } from '@/lib/yaml'
+import { describeYamlError, edit, outboundNames, parseDoc, type Doc } from '@/lib/yaml'
 
 interface Entry {
   text: string
@@ -304,6 +304,19 @@ export function docOf(text: string): Doc {
 export function useDoc(): Doc {
   const text = useEditor((s) => s.text)
   return useMemo(() => docOf(text), [text])
+}
+
+/**
+ * The names groups and rules can use: groups, and every node devices get,
+ * those of the node library under the names devices see.
+ */
+export function useOutboundNames(): { groups: string[]; proxies: string[] } {
+  const doc = useDoc()
+  const nodes = useEditor((s) => s.inspection?.nodes)
+  return useMemo(() => {
+    const { groups, proxies } = outboundNames(doc)
+    return { groups, proxies: [...new Set([...proxies, ...(nodes ?? []).map((n) => n.name)])] }
+  }, [doc, nodes])
 }
 
 /** YAML syntax problems of the current text, before the server sees it. */

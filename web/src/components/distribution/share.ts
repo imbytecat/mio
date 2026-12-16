@@ -1,10 +1,10 @@
 import { isCollection, isMap, isScalar, isSeq, visit } from 'yaml'
 
-import { idOf, SLOT } from '@/components/library/model'
+import { SLOT } from '@/components/library/model'
 import { ruleLines } from '@/components/rulesets/model'
 import { splitRule } from '@/lib/rules'
 import { ruleSetIdOf } from '@/lib/rulesets'
-import type { RuleSet, Source, SourceKind } from '@/lib/types'
+import type { RuleSet } from '@/lib/types'
 import {
   bool,
   edit,
@@ -21,22 +21,18 @@ import {
 
 // A profile goes to someone else's Mio without what is the sender's alone:
 // nodes, where subscriptions come from, passwords and keys. Its groups,
-// rules and settings go as they are, comments included, and the rule sets
-// of the library as what they hold, which the receiver's Mio puts into its
-// own library.
-
-/** A provider the receiver points at a source of their own. */
-export interface ShareSlot {
-  name: string
-  /** What it used here, when known. */
-  kind: SourceKind | null
-}
+// rules and settings go as they are, comments included, less the nodes
+// they name, and the rule sets of the library as what they hold, which the
+// receiver's Mio puts into its own library.
 
 /** What sharing took out, and what is worth a look before sending. */
 export interface ShareReport {
   /** Nodes written into the config, taken out of their groups too. */
   nodes: string[]
-  slots: ShareSlot[]
+  /** Nodes of the library that groups, dialers or fallbacks named, taken out there. */
+  named: string[]
+  /** Providers the receiver points at sources of their own. */
+  slots: string[]
   /** Sets of the rule library written out. */
   ruleSets: string[]
   /** Settings that hold passwords or keys. */
@@ -59,16 +55,26 @@ const SECRETS: [string, string][] = [
   ['tuic-server', 'tuic-server（入站密码）'],
 ]
 
-/** The profile as it can be shared, or null when its YAML does not parse. */
+/**
+ * The profile as it can be shared, or null when its YAML does not parse.
+ * `nodes` are the names devices get the nodes of its library sources under.
+ */
 export function shareable(
   text: string,
-  library: Source[] | undefined,
   ruleSets: RuleSet[] | undefined,
+  nodes: readonly string[] = [],
 ): { yaml: string; report: ShareReport } | null {
-  const report: ShareReport = { nodes: [], slots: [], ruleSets: [], removed: [], checks: [] }
+  const report: ShareReport = {
+    nodes: [],
+    named: [],
+    slots: [],
+    ruleSets: [],
+    removed: [],
+    checks: [],
+  }
   const yaml = edit(text, (doc) => {
-    dropNodes(doc, report)
-    leaveSlots(doc, library, report)
+    dropNodes(doc, nodes, report)
+    leaveSlots(doc, report)
     writeRuleSets(doc, ruleSets, report)
     dropSecrets(doc, report)
     review(doc, report)
@@ -84,47 +90,59 @@ export function shareable(
   return { yaml, report }
 }
 
-function dropNodes(doc: Doc, report: ShareReport) {
+/** Takes the sender's nodes out: those written into the config, and the library's where named. */
+function dropNodes(doc: Doc, library: readonly string[], report: ShareReport) {
   const top = root(doc)
-  if (!top.has('proxies')) return
-  report.nodes = namedItems(doc, 'proxies')
+  const loose = namedItems(doc, 'proxies')
     .map((n) => n.name)
     .filter(Boolean)
-  top.delete('proxies')
-  const gone = new Set(report.nodes)
+  if (top.has('proxies')) {
+    report.nodes = loose
+    top.delete('proxies')
+  }
+  const gone = new Set([...loose, ...library])
   if (gone.size === 0) return
+  const named = new Set<string>()
   for (const g of namedItems(doc, 'proxy-groups')) {
+    const fallback = str(g.node.get('empty-fallback'))
+    if (gone.has(fallback)) {
+      g.node.delete('empty-fallback')
+      named.add(fallback)
+    }
     const list = g.node.get('proxies', true)
     if (!isSeq(list)) continue
-    const kept = list.items.filter((item) => !(isScalar(item) && gone.has(String(item.value))))
+    const kept = list.items.filter((item) => {
+      const name = isScalar(item) ? String(item.value) : ''
+      if (!gone.has(name)) return true
+      named.add(name)
+      return false
+    })
     if (kept.length === list.items.length) continue
     list.items = kept
     if (kept.length > 0) continue
     g.node.delete('proxies')
     const more = g.node.has('use') || bool(g.node.get('include-all'))
     if (!more && !bool(g.node.get('include-all-providers')))
-      report.checks.push(`策略组「${g.name}」只有直接写在配置里的节点，分享后是空的`)
+      report.checks.push(`策略组「${g.name}」只有你的节点，分享后是空的`)
+  }
+  for (const { name, node } of keyedItems(doc, 'proxy-providers')) {
+    const dialer = str(node.get('dialer-proxy'))
+    if (!gone.has(dialer)) continue
+    node.delete('dialer-proxy')
+    named.add(dialer)
+    report.checks.push(`「${name}」的前置代理「${dialer}」是你的节点，分享后去掉了`)
   }
   for (const item of seqOf(doc, 'rules')?.items ?? []) {
     const rule = isScalar(item) ? String(item.value) : ''
     const { target } = splitRule(rule)
     if (gone.has(target)) report.checks.push(`规则「${rule}」用的节点「${target}」分享后就没有了`)
   }
+  report.named = [...named].filter((n) => !loose.includes(n))
 }
 
-function leaveSlots(doc: Doc, library: Source[] | undefined, report: ShareReport) {
+function leaveSlots(doc: Doc, report: ShareReport) {
   for (const { name, node } of keyedItems(doc, 'proxy-providers')) {
-    const type = str(node.get('type'))
-    const url = str(node.get('url'))
-    const id = type === 'http' ? idOf(url) : null
-    const kind: SourceKind | null = id
-      ? (library?.find((s) => s.id === id)?.kind ?? null)
-      : type === 'inline'
-        ? 'nodes'
-        : type === 'http' && url !== SLOT
-          ? 'subscription'
-          : null
-    report.slots.push({ name, kind })
+    report.slots.push(name)
     for (const key of ORIGIN) node.delete(key)
     setValue(doc, node, 'type', 'http')
     const at = node.items.findIndex((p) => keyOf(p.key) === 'type')

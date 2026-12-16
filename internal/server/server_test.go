@@ -20,6 +20,7 @@ import (
 	"github.com/imbytecat/mio/internal/node"
 	"github.com/imbytecat/mio/internal/profile"
 	"github.com/imbytecat/mio/internal/ruleset"
+	"github.com/imbytecat/mio/internal/source"
 	"github.com/imbytecat/mio/internal/store"
 	"github.com/imbytecat/mio/internal/upstream"
 )
@@ -39,8 +40,9 @@ type fixture struct {
 	upstream *httptest.Server
 	hits     atomic.Int32
 	moreAds  atomic.Bool
-	// The rule library's sets profileYAML uses, once it has added them.
-	ads, google string
+	// The sets of the rule library and the subscription of the node
+	// library profileYAML uses, once it has added them.
+	ads, google, airport string
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -153,24 +155,31 @@ func (f *fixture) ruleSet(spec map[string]any) string {
 	return set.ID
 }
 
-// profileYAML is a config with a subscription and the rule library's sets
-// of ads, downloaded, and of Google, written by hand.
+// source adds a source to the node library and returns its ID.
+func (f *fixture) source(spec map[string]any) string {
+	f.t.Helper()
+	var src struct{ ID string }
+	if code := f.call("POST", "/api/sources", spec, &src); code != 200 {
+		f.t.Fatalf("add source %v: %d", spec["name"], code)
+	}
+	return src.ID
+}
+
+// profileYAML is a config with a subscription of the node library and the
+// rule library's sets of ads, downloaded, and of Google, written by hand.
 func (f *fixture) profileYAML() string {
 	f.t.Helper()
 	if f.ads == "" {
 		f.google = f.ruleSet(map[string]any{"name": "谷歌", "kind": "manual", "behavior": "domain", "text": "+.google.com"})
 		f.ads = f.ruleSet(map[string]any{"name": "广告", "kind": "remote", "behavior": "domain", "url": f.upstream.URL + "/ads.txt"})
+		f.airport = f.source(map[string]any{"name": "机场", "kind": "subscription", "url": f.upstream.URL + "/sub",
+			"header": map[string][]string{"Authorization": {"Bearer secret"}}, "interval": 3600})
 	}
 	return fmt.Sprintf(`mixed-port: 7890
 geox-url:
   geosite: "%[1]s/geosite.dat"
 proxy-providers:
-  airport:
-    type: http
-    url: "%[1]s/sub"
-    header:
-      Authorization: [Bearer secret]
-    interval: 3600
+  airport: {type: http, url: "%[4]s"}
 proxy-groups:
   - {name: Proxy, type: select, include-all: true}
   - {name: HK, type: url-test, use: [airport], filter: HK}
@@ -181,15 +190,13 @@ rules:
   - RULE-SET,ads,REJECT
   - RULE-SET,google,HK
   - MATCH,Proxy
-`, f.upstream.URL, ruleset.Ref(f.ads), ruleset.Ref(f.google))
+`, f.upstream.URL, ruleset.Ref(f.ads), ruleset.Ref(f.google), source.Ref(f.airport))
 }
 
 type inspection struct {
-	Error       string `json:"error"`
-	Diagnostics []struct {
-		Level, Message string
-	} `json:"diagnostics"`
-	Providers map[string]struct {
+	Error       string       `json:"error"`
+	Diagnostics []diagnostic `json:"diagnostics"`
+	Providers   map[string]struct {
 		Status string
 		Error  string
 		Count  int
@@ -575,8 +582,9 @@ func TestTools(t *testing.T) {
 	if f.call("GET", "/api/targets", nil, &targets); len(targets) == 0 || targets[0].ID != "mihomo" || targets[0].Install == "" {
 		t.Errorf("targets: %+v", targets)
 	}
-	text = fmt.Sprintf("proxy-providers:\n  a: {type: http, url: \"%s/gone\"}\n", f.upstream.URL)
-	if code := f.call("POST", "/api/compile", map[string]string{"text": text}, &compiled); code != 400 || !strings.Contains(compiled.Error, "代理集合「a」下载失败") {
+	gone := f.source(map[string]any{"name": "失效", "kind": "subscription", "url": f.upstream.URL + "/gone"})
+	text = fmt.Sprintf("proxy-providers:\n  a: {type: http, url: \"%s\"}\n", source.Ref(gone))
+	if code := f.call("POST", "/api/compile", map[string]string{"text": text}, &compiled); code != 400 || !strings.Contains(compiled.Error, "「a」下载失败") {
 		t.Errorf("compile preview without a download: %d %+v", code, compiled)
 	}
 }
@@ -611,14 +619,16 @@ func TestUsageHeader(t *testing.T) {
 		DraftRev int64
 	}
 	f.call("POST", "/api/profiles", map[string]string{"name": "家里", "template": "blank"}, &p)
+	plain := f.source(map[string]any{"name": "plain", "kind": "subscription", "url": f.upstream.URL + "/sub3"})
+	main := f.source(map[string]any{"name": "main", "kind": "subscription", "url": f.upstream.URL + "/sub2", "prefix": "B "})
 	text := fmt.Sprintf(`proxy-providers:
-  plain: {type: http, url: "%[1]s/sub3"}
-  main: {type: http, url: "%[1]s/sub2", override: {additional-prefix: "B "}}
+  plain: {type: http, url: "%s"}
+  main: {type: http, url: "%s"}
 proxy-groups:
   - {name: Proxy, type: select, use: [plain, main]}
 rules:
   - MATCH,Proxy
-`, f.upstream.URL)
+`, source.Ref(plain), source.Ref(main))
 	var draft struct{ Rev int64 }
 	f.call("PUT", "/api/profiles/"+p.ID+"/draft", map[string]any{"text": text, "rev": p.DraftRev}, &draft)
 	if code := f.call("POST", "/api/profiles/"+p.ID+"/publish", map[string]any{"rev": draft.Rev}, nil); code != 200 {

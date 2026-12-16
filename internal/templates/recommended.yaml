@@ -1,6 +1,6 @@
 # Mio 推荐配置：可直接加载的 Mihomo 起始配置。
 # 分流面向中国大陆用户设计：国内直连或走 CN 组，境外服务按品牌分组出口。
-# 节点来自在面板里添加的 proxy-providers；代理组用 filter / exclude-filter 的正则按节点名挑选节点，
+# 节点来自节点库，在面板的「节点」页勾选；代理组用 filter / exclude-filter 的正则按节点名挑选节点，
 # 设备拿到的配置里由 Mio 直接列出挑中的节点。
 
 mixed-port: 7890
@@ -63,7 +63,7 @@ dns:
   nameserver-policy:
     geosite:gfw: [ https://1.1.1.1/dns-query#RULES, https://8.8.8.8/dns-query#RULES ]
 
-# 订阅和手动节点组都在这里，在面板的「节点」页添加。
+# 这份配置用节点库里的哪些订阅和节点，在面板的「节点」页勾选。
 proxy-providers: {}
 
 proxy-groups:
@@ -73,9 +73,8 @@ proxy-groups:
     tolerance: 50
     include-all: true
     exclude-filter: "🇨🇳|回国|回國|中国(?![香台澳]|移动|联通|电信)|中國(?![香台澳]|移動|聯通|電信)|China(?! ?(?:Mobile|Unicom|Telecom))|CHINA(?! ?(?:MOBILE|UNICOM|TELECOM))|(?<![A-Za-z])(?:CN(?!2)|CHN)(?![A-Za-z])"
-  # 落地节点（ExitNode、Surfshark、PrivateVPN）的前置代理。
-  # 落地节点（经 Dialer 转发的出口）：在对应 proxy-provider 上设置
-  # override: { dialer-proxy: Dialer }，它们不会参与 UrlTest，也不会被选作入口。
+  # 落地节点（ExitNode、Surfshark、PrivateVPN）的前置代理：在「节点」页给落地节点选前置代理 Dialer。
+  # 经 Dialer 连接的节点不会放进 UrlTest 和 Dialer（选中会绕回自己），在 Proxy 和各分组里照常可选。
   - name: Dialer
     type: select
     proxies: [ UrlTest, DIRECT ]

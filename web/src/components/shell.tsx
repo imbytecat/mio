@@ -297,7 +297,7 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
           className={cn(navItem, pathname.startsWith('/sources') && navActive)}
         >
           <LibraryBigIcon />
-          订阅库
+          节点库
         </Link>
         <Link
           href="~/rulesets"

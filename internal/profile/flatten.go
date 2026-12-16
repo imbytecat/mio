@@ -13,23 +13,14 @@ import (
 
 // Devices get a config with nothing left to work out: Mio does what Mihomo
 // would do with providers and group filters, and writes down the result.
-// Every node of the proxy-providers is listed in `proxies`, with the
-// provider's filters and override applied, and every group lists its
-// members by name. Aliases and merge keys are written out too.
+// Every node of the sources the config uses is listed in `proxies`, as the
+// node library processed it, and every group lists its members by name.
+// Aliases and merge keys are written out too.
 
 // drawKeys are what a group draws its members with. Devices get the
 // members instead.
 var drawKeys = []string{"proxies", "use", "include-all", "include-all-proxies", "include-all-providers",
 	"filter", "exclude-filter", "exclude-type", "empty-fallback"}
-
-// testKeys are how a group tests its members, in the order they are written.
-var testKeys = []string{"url", "interval", "timeout", "lazy", "expected-status"}
-
-// Mihomo's defaults for a group that lists its members.
-const (
-	defaultTestURL  = "https://www.gstatic.com/generate_204"
-	defaultInterval = 300
-)
 
 // mihomoKeys are the top-level keys Mihomo reads (RawConfig of v1.19.35).
 // Any other top-level key that holds anchors is only there to be aliased.
@@ -52,49 +43,99 @@ func (c *Config) flatten(src Sources) error {
 	known := map[string][]node.Summary{}
 	kept := map[string][]node.Node{}
 	for _, p := range c.ProxyProviders {
-		raw, err := rawNodes(p, src)
+		nodes, err := sourceNodes(p, src)
 		if err != nil {
 			return err
 		}
-		outcomes, err := node.Process(raw, p.Rules())
-		if err != nil {
-			return fmt.Errorf("代理集合「%s」：%v", p.Name, err)
+		list := make([]node.Summary, len(nodes))
+		for i, n := range nodes {
+			list[i] = node.Describe(n, p.Name)
 		}
-		list := []node.Summary{}
-		for _, o := range outcomes {
-			if o.Node != nil {
-				kept[p.Name] = append(kept[p.Name], o.Node)
-				list = append(list, node.Describe(o.Node, p.Name))
-			}
-		}
-		known[p.Name] = list
+		kept[p.Name], known[p.Name] = nodes, list
 	}
 	placed := c.Place(known)
 	if err := c.listNodes(kept, placed); err != nil {
 		return err
 	}
-	c.listMembers(c.Members(placed))
+	members, err := c.reachable(c.Members(placed), placed)
+	if err != nil {
+		return err
+	}
+	c.listMembers(members)
 	return nil
 }
 
-// rawNodes are the nodes a provider starts from.
-func rawNodes(p ProxyProvider, src Sources) ([]node.Node, error) {
-	switch p.Type {
-	case "inline":
-		return p.Payload, nil
-	case "http":
-		nodes, err := src.ProxyNodes(p)
-		if err != nil {
-			return nil, fmt.Errorf("代理集合「%s」%v", p.Name, err)
-		}
-		// An empty subscription is far more likely a failing one than the
-		// end of the service; devices keep what they have instead.
-		if len(nodes) == 0 {
-			return nil, fmt.Errorf("代理集合「%s」里没有节点", p.Name)
-		}
+// sourceNodes are the nodes a provider gives devices: the ones of its
+// source, through the provider's dialer.
+func sourceNodes(p ProxyProvider, src Sources) ([]node.Node, error) {
+	if p.Slot() {
+		return nil, fmt.Errorf("「%s」还没有选用节点库里的订阅或节点", p.Name)
+	}
+	if _, ok := p.Library(); !ok {
+		return nil, fmt.Errorf("代理集合「%s」写在配置里，需要先移入节点库", p.Name)
+	}
+	nodes, err := src.ProxyNodes(p)
+	if err != nil {
+		return nil, fmt.Errorf("「%s」%v", p.Name, err)
+	}
+	// An empty subscription is far more likely a failing one than the end
+	// of the service; devices keep what they have instead.
+	if len(nodes) == 0 {
+		return nil, fmt.Errorf("「%s」里没有节点", p.Name)
+	}
+	if p.DialerProxy == "" {
 		return nodes, nil
 	}
-	return nil, fmt.Errorf("代理集合「%s」的 type 只能是 http 或 inline", p.Name)
+	outcomes, err := node.Process(nodes, node.Rules{DialerProxy: p.DialerProxy})
+	if err != nil {
+		return nil, fmt.Errorf("「%s」：%v", p.Name, err)
+	}
+	out := make([]node.Node, 0, len(outcomes))
+	for _, o := range outcomes {
+		if o.Node != nil {
+			out = append(out, o.Node)
+		}
+	}
+	return out, nil
+}
+
+// reachable leaves out of the groups the nodes devices do not get. Sources
+// change after a config is published, and a node a group names may have
+// left its source; devices get the group without it rather than no config.
+// A rule cannot do without its target.
+func (c *Config) reachable(members map[string]GroupMembers, placed map[string][]ProviderNode) (map[string]GroupMembers, error) {
+	device := map[string]bool{}
+	for _, name := range reserved {
+		device[name] = true
+	}
+	for _, p := range c.Proxies {
+		device[p.Name] = true
+	}
+	for _, list := range placed {
+		for _, n := range list {
+			device[n.As] = true
+		}
+	}
+	for _, g := range c.Groups {
+		device[g.Name] = true
+	}
+	for _, g := range c.Groups {
+		m := members[g.Name]
+		m.Members = slices.DeleteFunc(slices.Clone(m.Members), func(name string) bool { return !device[name] })
+		if len(m.Members) == 0 {
+			m.Members = []string{"COMPATIBLE"}
+			if g.EmptyFallback != "" && device[g.EmptyFallback] {
+				m.Members = []string{g.EmptyFallback}
+			}
+		}
+		members[g.Name] = m
+	}
+	for _, r := range c.Rules {
+		if r.Err == "" && r.Target != "" && !device[r.Target] {
+			return nil, fmt.Errorf("规则「%s」的出口「%s」不存在", r.Raw, r.Target)
+		}
+	}
+	return members, nil
 }
 
 // listNodes moves the nodes of the providers into `proxies`, under the
@@ -152,7 +193,7 @@ func (c *Config) listNodes(kept map[string][]node.Node, placed map[string][]Prov
 	for _, ch := range chains {
 		if !known[ch.dialer] {
 			if ch.provider != "" {
-				return fmt.Errorf("代理集合「%s」的节点「%s」的前置代理「%s」不存在", ch.provider, ch.name, ch.dialer)
+				return fmt.Errorf("「%s」的节点「%s」的前置代理「%s」不存在", ch.provider, ch.name, ch.dialer)
 			}
 			return fmt.Errorf("节点「%s」的前置代理「%s」不存在", ch.name, ch.dialer)
 		}
@@ -199,24 +240,17 @@ func (c *Config) listMembers(members map[string]GroupMembers) {
 	if seq == nil || seq.Kind != yaml.SequenceNode {
 		return
 	}
-	var providers []string
-	for _, p := range c.ProxyProviders {
-		providers = append(providers, p.Name)
-	}
-	slices.Sort(providers)
 	for i, item := range seq.Content {
-		name := str(valueOf(lookup(item, "name")))
-		m, ok := members[name]
-		j := slices.IndexFunc(c.Groups, func(g Group) bool { return g.Name == name })
-		if !ok || j < 0 || item.Kind != yaml.MappingNode {
+		m, ok := members[str(valueOf(lookup(item, "name")))]
+		if !ok || item.Kind != yaml.MappingNode {
 			continue
 		}
-		seq.Content[i] = c.explicit(item, c.Groups[j], m.Members, providers)
+		seq.Content[i] = explicit(item, m.Members)
 	}
 }
 
 // explicit rewrites a group to list members, in place of what drew them.
-func (c *Config) explicit(m *yaml.Node, g Group, members, providers []string) *yaml.Node {
+func explicit(m *yaml.Node, members []string) *yaml.Node {
 	out := &yaml.Node{Kind: yaml.MappingNode, Tag: m.Tag, Style: m.Style, Line: m.Line}
 	list := stringList(members)
 	list.Style = yaml.FlowStyle
@@ -237,79 +271,12 @@ func (c *Config) explicit(m *yaml.Node, g Group, members, providers []string) *y
 		}
 	}
 	if at < 0 {
-		at = len(out.Content)
 		out.Content = append(out.Content, scalar("proxies"), list)
 	}
-
-	testing := c.testing(g, providers)
-	var add []*yaml.Node
-	for _, key := range testKeys {
-		v, ok := testing[key]
-		if !ok || lookup(out, key) != nil {
-			continue
-		}
-		// A status goes with the url it was expected from.
-		if key == "expected-status" && lookup(out, "url") != nil {
-			continue
-		}
-		var value yaml.Node
-		if value.Encode(v) == nil {
-			add = append(add, scalar(key), &value)
-		}
-	}
-	out.Content = slices.Insert(out.Content, at+2, add...)
 	// Merge keys can leave the name anywhere; it reads best first.
 	if i := keyIndex(out, "name"); i > 0 {
 		pair := slices.Clone(out.Content[i : i+2])
 		out.Content = slices.Insert(slices.Delete(out.Content, i, i+2), 0, pair...)
-	}
-	return out
-}
-
-// testing is how the providers of a group tested its nodes, which the
-// group now does itself. Mihomo has a group without url go by the first of
-// its providers that has a health-check url, and a provider tested its
-// nodes only with its health check on. Settings that are the group's
-// defaults anyway are left out.
-func (c *Config) testing(g Group, providers []string) map[string]any {
-	use := g.Use
-	if g.IncludeAll || g.IncludeAllProviders {
-		use = providers
-	}
-	out := map[string]any{}
-	for _, name := range use {
-		if p := c.ProxyProvider(name); p != nil && str(p.HealthCheck["url"]) != "" {
-			if u := str(p.HealthCheck["url"]); u != defaultTestURL {
-				out["url"] = u
-			}
-			break
-		}
-	}
-	// Mihomo tests the members of a select group only when asked to. Given
-	// the providers' interval, every such group in use would test every
-	// node it lists, where a provider tested each once.
-	if g.Type == "select" || g.Type == "relay" {
-		return out
-	}
-	for _, name := range use {
-		p := c.ProxyProvider(name)
-		if p == nil || !boolean(p.HealthCheck["enable"]) || str(p.HealthCheck["url"]) == "" {
-			continue
-		}
-		hc := p.HealthCheck
-		if v := integer(hc["interval"]); v > 0 && v != defaultInterval {
-			out["interval"] = v
-		}
-		if v := integer(hc["timeout"]); v > 0 {
-			out["timeout"] = v
-		}
-		if v, ok := hc["lazy"]; ok && !boolean(v) {
-			out["lazy"] = false
-		}
-		if v := hc["expected-status"]; str(v) != "" {
-			out["expected-status"] = v
-		}
-		break
 	}
 	return out
 }

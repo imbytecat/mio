@@ -42,7 +42,7 @@ dns:
   nameserver-policy:
     "geosite:geolocation-!cn": [ "https://1.1.1.1/dns-query#RULES", "https://8.8.8.8/dns-query#RULES" ]
 
-# 订阅和手动节点组都在这里，在面板的「节点」页添加。
+# 这份配置用节点库里的哪些订阅和节点，在面板的「节点」页勾选。
 proxy-providers: {}
 
 proxy-groups:

@@ -1,9 +1,9 @@
-import { Document, isMap, isSeq, parseDocument, type YAMLMap } from 'yaml'
+import { isMap, isSeq, parseDocument, type YAMLMap } from 'yaml'
 
 import {
   checkProxyYAML,
-  defaultProviderGroups,
   formatHeaders,
+  groupInfos,
   itemText,
   nameFromURL,
   NEW_PROXY,
@@ -13,19 +13,17 @@ import {
   type GroupInfo,
   type NodeSummary,
 } from '@/components/proxies/helpers'
-import { renameProxyProvider } from '@/lib/refs'
+import { removeProviderUse } from '@/lib/refs'
 import type { FlagMode, Rename, Settable, Source, SourceKind, SourceSpec } from '@/lib/types'
 import {
-  bool,
   ensureMap,
   findKeyed,
   keyedItems,
+  mapOf,
   namedItems,
-  num,
   setValue,
   str,
   uniqueName,
-  value,
   type Doc,
 } from '@/lib/yaml'
 
@@ -58,24 +56,75 @@ export function assignSource(d: Doc, name: string, id: string) {
   setValue(d, node, 'url', refOf(id))
 }
 
-/** What a profile's proxy-provider is, as the nodes page lists it. */
-export type Provider =
-  /** id is empty for a slot. */
-  | { kind: 'library'; name: string; id: string; node: YAMLMap }
-  | { kind: 'raw'; name: string; type: string; url: string; nodes: string[]; node: YAMLMap }
+/**
+ * A profile's proxy-provider. Profiles take their nodes from the library, so
+ * one is a source of it, a slot a shared profile left for one, or written
+ * into the config by an import, waiting to move into the library.
+ */
+export interface Provider {
+  name: string
+  /** The source it uses; '' for a slot, null when written into the config. */
+  id: string | null
+  /** What its nodes connect through: dialer-proxy. */
+  dialer: string
+  node: YAMLMap
+}
 
 export function providersOf(doc: Doc): Provider[] {
   return keyedItems(doc, 'proxy-providers').map(({ name, node }) => {
-    const type = str(node.get('type'))
     const url = str(node.get('url'))
-    const id = type === 'http' ? (url === SLOT ? '' : idOf(url)) : null
-    if (id !== null) return { kind: 'library', name, id, node }
-    const payload = node.get('payload', true)
-    const nodes = isSeq(payload)
-      ? payload.items.map((i) => (isMap(i) ? str(i.get('name')) : '')).filter(Boolean)
-      : []
-    return { kind: 'raw', name, type, url, nodes, node }
+    const id = str(node.get('type')) === 'http' ? (url === SLOT ? '' : idOf(url)) : null
+    return { name, id, dialer: str(node.get('dialer-proxy')), node }
   })
+}
+
+/** Whether a provider lists downloaded or hand-written nodes. */
+export function kindOf(p: Provider, library: Source[] | undefined): SourceKind {
+  return library?.find((s) => s.id === p.id)?.kind ?? 'subscription'
+}
+
+/**
+ * The groups a source joins when a profile starts using it: those that use
+ * every source the profile has, as a list of their own. Groups with
+ * include-all take it by themselves; when none does and the profile has no
+ * source yet, the first select group gets it, so its nodes reach devices.
+ * Lists of some sources only are left alone.
+ */
+export function groupsForNew(groups: GroupInfo[], providers: string[]): string[] {
+  const lists = groups.filter((g) => !g.allProviders && g.use.length > 0)
+  const all = lists.filter((g) => providers.every((p) => g.use.includes(p)))
+  if (providers.length > 0) return all.map((g) => g.name)
+  if (groups.some((g) => g.allProviders)) return []
+  const first = groups.find((g) => g.type === 'select')
+  return first ? [first.name] : []
+}
+
+/** Makes a profile use a source of the library; says under which name and in which groups. */
+export function addSource(d: Doc, src: Source): { name: string; joined: string[] } {
+  const groups = groupInfos(d)
+  const providers = keyedItems(d, 'proxy-providers').map((p) => p.name)
+  const name = uniqueName(src.name, [...providers, ...groups.map((g) => g.name)])
+  ensureMap(d, 'proxy-providers').set(
+    name,
+    d.createNode({ type: 'http', url: refOf(src.id) }, { flow: true }),
+  )
+  const joined = groupsForNew(groups, providers)
+  for (const g of namedItems(d, 'proxy-groups')) {
+    if (joined.includes(g.name)) setUse(d, g.node, name, true)
+  }
+  return { name, joined }
+}
+
+/** Stops a profile using a provider, in its groups too. */
+export function dropSource(d: Doc, name: string) {
+  removeProviderUse(d, name)
+  mapOf(d, 'proxy-providers')?.delete(name)
+}
+
+/** Sets what the nodes of a provider connect through; '' for nothing. */
+export function setDialer(d: Doc, name: string, dialer: string) {
+  const node = findKeyed(d, 'proxy-providers', name)?.node
+  if (node) setValue(d, node, 'dialer-proxy', dialer || undefined)
 }
 
 // ---------------------------------------------------------------------------
@@ -92,7 +141,7 @@ export interface SetNode {
 let nextKey = 0
 export const newKey = () => ++nextKey
 
-export const SET_NAME = '手动节点'
+export const SET_NAME = '自己的节点'
 
 export function readNodes(text: string): SetNode[] {
   const doc = parseDocument(text)
@@ -130,7 +179,22 @@ export function nodesFromYAML(
     const name = uniqueName(p.name.trim() || '节点', names)
     names.add(name)
     node.set('name', name)
-    return [{ key: newKey(), text: itemText(node, ''), summary: summarize(node) }]
+    return [{ key: newKey(), text: itemText(node, p.yaml), summary: summarize(node) }]
+  })
+}
+
+/** The nodes renamed where they clash with `taken` or one another, as a set needs. */
+export function distinct(nodes: SetNode[], taken: Iterable<string>): SetNode[] {
+  const names = new Set(taken)
+  return nodes.map((n) => {
+    const name = uniqueName(n.summary.name.trim() || '节点', names)
+    names.add(name)
+    if (name === n.summary.name) return n
+    const doc = parseDocument(n.text)
+    if (!isMap(doc.contents)) return n
+    const node = doc.contents as YAMLMap
+    node.set('name', name)
+    return { ...n, text: itemText(node, n.text), summary: { ...n.summary, name } }
   })
 }
 
@@ -320,30 +384,19 @@ function canonical(v: unknown): unknown {
   )
 }
 
-export type Errors = Partial<
-  Record<'name' | 'url' | 'proxy' | 'nodes' | 'headers' | 'hcInterval' | 'hcTimeout', string>
->
+export type Errors = Partial<Record<'name' | 'url' | 'proxy' | 'nodes' | 'headers', string>>
 
 export function validURL(url: string): boolean {
   return /^https?:\/\/[^\s/]+\S*$/.test(url.trim())
 }
 
-/**
- * Problems of a form. `library` names the other sources, `profile` the
- * providers and groups a name must not clash with in the profile at hand.
- */
-export function validateForm(
-  f: SourceForm,
-  library: string[],
-  profile: { providers: string[]; groups: string[] } | null,
-): Errors {
+/** Problems of a form; `library` names the other sources. */
+export function validateForm(f: SourceForm, library: string[]): Errors {
   const e: Errors = {}
   const name = f.name.trim()
   if (!name) e.name = '请填写名称'
   else if (Array.from(name).length > 64) e.name = '名称最多 64 个字'
-  else if (library.includes(name)) e.name = '订阅库里已经有这个名字了'
-  else if (profile?.providers.includes(name)) e.name = '这份配置里已有同名的代理集合'
-  else if (profile?.groups.includes(name)) e.name = `和策略组「${name}」同名，Mihomo 会报错`
+  else if (library.includes(name)) e.name = '节点库里已经有这个名字了'
   if (f.kind === 'subscription' && !validURL(f.url)) e.url = '请填写 http(s) 开头的订阅链接'
   if (f.kind === 'subscription' && f.proxy.trim() && !validProxy(f.proxy))
     e.proxy = '代理地址要写成 http://主机:端口 或 socks5://主机:端口'
@@ -392,228 +445,4 @@ export function downloadHint(error: string | undefined, proxy: boolean): string 
       ? '检查代理地址，以及代理是否在运行。'
       : 'Mio 所在的网络连不上这个地址，可以在「下载设置」里填一个代理。'
   return null
-}
-
-// ---------------------------------------------------------------------------
-// The profile part of the sheet: how one profile uses a source.
-
-export interface UseForm {
-  groups: string[]
-  dialer: string
-  hcEnable: boolean
-  hcURL: string
-  hcInterval: string
-  hcLazy: boolean
-  hcTimeout: string
-  hcExpected: string
-}
-
-function numText(v: unknown): string {
-  const n = num(v)
-  return n === null ? '' : String(n)
-}
-
-export function readUse(doc: Doc, name: string | null, groups: GroupInfo[]): UseForm {
-  const found = name ? findKeyed(doc, 'proxy-providers', name) : null
-  if (!found) {
-    return {
-      groups: defaultProviderGroups(groups),
-      dialer: '',
-      hcEnable: false,
-      hcURL: '',
-      hcInterval: '',
-      hcLazy: true,
-      hcTimeout: '',
-      hcExpected: '',
-    }
-  }
-  const n = found.node
-  const hc = n.get('health-check', true)
-  const h = isMap(hc) ? hc : null
-  return {
-    groups: groups.filter((g) => g.use.includes(found.name)).map((g) => g.name),
-    dialer: str(n.get('dialer-proxy')),
-    hcEnable: h ? bool(h.get('enable')) : false,
-    hcURL: h ? str(h.get('url')) : '',
-    hcInterval: h ? numText(h.get('interval')) : '',
-    hcLazy: h && h.has('lazy') ? bool(h.get('lazy')) : true,
-    hcTimeout: h ? numText(h.get('timeout')) : '',
-    hcExpected: h ? str(h.get('expected-status')) : '',
-  }
-}
-
-export function validateUse(u: UseForm): Errors {
-  const e: Errors = {}
-  for (const key of ['hcInterval', 'hcTimeout'] as const) {
-    if (u[key].trim() && !/^\d+$/.test(u[key].trim())) e[key] = '请填写整数'
-  }
-  return e
-}
-
-/**
- * Makes the profile use a source of the library under `name`, renaming the
- * provider it had as `from`, and sets which groups use it.
- */
-export function writeRef(
-  d: Doc,
-  from: string | null,
-  name: string,
-  id: string,
-  use: UseForm,
-  groups: GroupInfo[],
-) {
-  const map = ensureMap(d, 'proxy-providers')
-  if (from && from !== name) renameProxyProvider(d, from, name)
-  let node = findKeyed(d, 'proxy-providers', name)?.node
-  if (!node) {
-    const flow = map.items.length > 0 && map.items.every((p) => isMap(p.value) && p.value.flow)
-    node = d.createNode({}, { flow }) as YAMLMap
-    map.set(name, node)
-  }
-  setValue(d, node, 'type', 'http')
-  setValue(d, node, 'url', refOf(id))
-  setValue(d, node, 'dialer-proxy', use.dialer || undefined)
-
-  const hc = node.get('health-check', true)
-  let h: YAMLMap | null = isMap(hc) ? hc : null
-  if (!h && use.hcEnable) {
-    h = d.createNode({}, { flow: node.flow ?? false }) as YAMLMap
-    node.set('health-check', h)
-  }
-  if (h) {
-    setValue(d, h, 'enable', use.hcEnable)
-    setValue(d, h, 'url', use.hcURL.trim() || undefined)
-    setValue(d, h, 'interval', use.hcInterval.trim() ? Number(use.hcInterval) : undefined)
-    if (!use.hcLazy || h.has('lazy')) setValue(d, h, 'lazy', use.hcLazy)
-    setValue(d, h, 'timeout', use.hcTimeout.trim() ? Number(use.hcTimeout) : undefined)
-    setValue(d, h, 'expected-status', use.hcExpected.trim() || undefined)
-    // A switched-off check with nothing else set is just noise.
-    if (!use.hcEnable && h.items.length === 1) node.delete('health-check')
-  }
-
-  for (const g of namedItems(d, 'proxy-groups')) {
-    if (groups.find((x) => x.name === g.name)?.allProviders) continue
-    setUse(d, g.node, name, use.groups.includes(g.name))
-  }
-}
-
-/** Adds sources of the library to a profile, used by the given groups. */
-export function addRefs(d: Doc, sources: Source[], groups: string[]): string[] {
-  const taken = [
-    ...keyedItems(d, 'proxy-providers').map((p) => p.name),
-    ...namedItems(d, 'proxy-groups').map((g) => g.name),
-  ]
-  const infos = namedItems(d, 'proxy-groups')
-  const names: string[] = []
-  for (const src of sources) {
-    const name = uniqueName(src.name, taken)
-    taken.push(name)
-    names.push(name)
-    const map = ensureMap(d, 'proxy-providers')
-    const flow = map.items.length > 0 && map.items.every((p) => isMap(p.value) && p.value.flow)
-    map.set(name, d.createNode({ type: 'http', url: refOf(src.id) }, { flow }))
-    for (const g of infos) {
-      if (groups.includes(g.name)) setUse(d, g.node, name, true)
-    }
-  }
-  return names
-}
-
-// ---------------------------------------------------------------------------
-// Providers written into a profile, as imported configs have them, move to
-// the library: the library takes their download or nodes and processing,
-// the profile keeps how it uses them.
-
-/** The override keys a source handles itself. */
-const MOVED_OVERRIDES = [
-  'proxy-name',
-  'additional-prefix',
-  'additional-suffix',
-  'udp',
-  'tfo',
-  'mptcp',
-  'skip-cert-verify',
-]
-const MOVED_KEYS = [
-  'payload',
-  'header',
-  'interval',
-  'path',
-  'proxy',
-  'size-limit',
-  'filter',
-  'exclude-filter',
-  'exclude-type',
-]
-
-/** What the library keeps of a provider written into the config, or null for one it cannot. */
-export function specFromProvider(p: Provider, taken: Iterable<string>): SourceSpec | null {
-  if (p.kind !== 'raw') return null
-  const n = p.node
-  let spec: SourceSpec
-  if (p.type === 'http') {
-    spec = { name: uniqueName(p.name, taken), kind: 'subscription', url: p.url }
-    const headers = parseHeaders(formatHeaders(value(n, 'header')))
-    if ('headers' in headers && Object.keys(headers.headers).length > 0)
-      spec.header = headers.headers
-    const interval = num(n.get('interval'))
-    if (interval) spec.interval = interval
-  } else if (p.type === 'inline') {
-    const payload = value(n, 'payload')
-    const list = Array.isArray(payload) ? payload.filter((x) => x && typeof x === 'object') : []
-    // Through plain values, so anchors elsewhere in the file resolve.
-    const nodes = list.map((item) => ({ text: new Document(item).toString() }))
-    spec = { name: uniqueName(p.name, taken), kind: 'nodes', nodes: writeNodes(nodes) }
-  } else {
-    return null
-  }
-  const filter = str(n.get('filter'))
-  const excludeFilter = str(n.get('exclude-filter'))
-  const excludeType = str(n.get('exclude-type'))
-  if (filter) spec.filter = filter
-  if (excludeFilter) spec.excludeFilter = excludeFilter
-  if (excludeType) spec.excludeType = excludeType
-  const override = n.get('override', true)
-  if (isMap(override)) {
-    const names = value(override, 'proxy-name')
-    if (Array.isArray(names)) {
-      const rename = names.flatMap((r: unknown) => {
-        if (!r || typeof r !== 'object') return []
-        const m = r as Record<string, unknown>
-        return str(m['pattern']) ? [{ pattern: str(m['pattern']), target: str(m['target']) }] : []
-      })
-      if (rename.length > 0) spec.rename = rename
-    }
-    const prefix = str(override.get('additional-prefix'))
-    const suffix = str(override.get('additional-suffix'))
-    if (prefix) spec.prefix = prefix
-    if (suffix) spec.suffix = suffix
-    const set: Partial<Record<Settable, boolean>> = {}
-    for (const { key } of SETTABLE) {
-      const v = value(override, key)
-      if (typeof v === 'boolean') set[key] = v
-    }
-    if (Object.keys(set).length > 0) spec.set = set
-  }
-  return spec
-}
-
-/** Points a provider written into the config at the source that took it over. */
-export function moveToLibrary(d: Doc, name: string, id: string) {
-  const node = findKeyed(d, 'proxy-providers', name)?.node
-  if (!node) return
-  setValue(d, node, 'type', 'http')
-  setValue(d, node, 'url', refOf(id))
-  for (const key of MOVED_KEYS) node.delete(key)
-  const override = node.get('override', true)
-  if (isMap(override)) {
-    for (const key of MOVED_OVERRIDES) override.delete(key)
-    if (override.items.length === 0) node.delete('override')
-  }
-}
-
-/** Whether a provider lists downloaded or hand-written nodes. */
-export function kindOf(p: Provider, library: Source[] | undefined): SourceKind {
-  if (p.kind === 'raw') return p.type === 'inline' ? 'nodes' : 'subscription'
-  return library?.find((s) => s.id === p.id)?.kind ?? 'subscription'
 }

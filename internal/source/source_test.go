@@ -36,18 +36,18 @@ func TestValidate(t *testing.T) {
 		t.Errorf("proxy: %q", sub.Proxy)
 	}
 	bad := map[string]Spec{
-		"请填写名称":      {Kind: Subscription, URL: "https://a.example"},
-		"订阅链接":       {Name: "a", Kind: Subscription, URL: "ftp://a.example"},
-		"至少添加一个节点":   {Name: "a", Kind: Nodes},
-		"多个节点叫 a":    {Name: "a", Kind: Nodes, Nodes: nodes + nodes},
-		"缺少 type":    {Name: "a", Kind: Nodes, Nodes: "- {name: a}\n"},
-		"第 1 行不是节点":  {Name: "a", Kind: Nodes, Nodes: "- a\n"},
-		"正则":         {Name: "a", Kind: Nodes, Nodes: nodes, Filter: "("},
-		"proxy-name": {Name: "a", Kind: Nodes, Nodes: nodes, Rename: []Rename{{Pattern: "(", Target: ""}}},
-		"不能统一设置":     {Name: "a", Kind: Nodes, Nodes: nodes, Set: map[string]bool{"name": true}},
-		"只能是订阅或手动节点": {Name: "a"},
-		"国旗只能加上或去掉":  {Name: "a", Kind: Nodes, Nodes: nodes, Flag: "both"},
-		"代理地址":       {Name: "a", Kind: Subscription, URL: "https://a.example", Proxy: "ftp://h:21"},
+		"请填写名称":       {Kind: Subscription, URL: "https://a.example"},
+		"订阅链接":        {Name: "a", Kind: Subscription, URL: "ftp://a.example"},
+		"至少添加一个节点":    {Name: "a", Kind: Nodes},
+		"多个节点叫 a":     {Name: "a", Kind: Nodes, Nodes: nodes + nodes},
+		"缺少 type":     {Name: "a", Kind: Nodes, Nodes: "- {name: a}\n"},
+		"第 1 行不是节点":   {Name: "a", Kind: Nodes, Nodes: "- a\n"},
+		"正则":          {Name: "a", Kind: Nodes, Nodes: nodes, Filter: "("},
+		"proxy-name":  {Name: "a", Kind: Nodes, Nodes: nodes, Rename: []Rename{{Pattern: "(", Target: ""}}},
+		"不能统一设置":      {Name: "a", Kind: Nodes, Nodes: nodes, Set: map[string]bool{"name": true}},
+		"只能是订阅或自己的节点": {Name: "a"},
+		"国旗只能加上或去掉":   {Name: "a", Kind: Nodes, Nodes: nodes, Flag: "both"},
+		"代理地址":        {Name: "a", Kind: Subscription, URL: "https://a.example", Proxy: "ftp://h:21"},
 	}
 	for want, s := range bad {
 		s.Clean()

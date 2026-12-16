@@ -4,7 +4,6 @@ import {
   Popover as P,
   Select as S,
   Switch as SW,
-  Tabs as T,
   ToggleGroup as TG,
   Tooltip as TT,
 } from 'radix-ui'
@@ -235,35 +234,6 @@ export function Switch({ className, ...props }: ComponentProps<typeof SW.Root>) 
     >
       <SW.Thumb className="pointer-events-none block size-4 rounded-full bg-white shadow-sm data-[state=checked]:bg-primary-foreground ring-0 transition-transform data-[state=checked]:translate-x-4 data-[state=unchecked]:translate-x-0.5" />
     </SW.Root>
-  )
-}
-
-// Tabs ------------------------------------------------------------------------
-
-export const Tabs = T.Root
-export const TabsContent = T.Content
-
-export function TabsList({ className, ...props }: ComponentProps<typeof T.List>) {
-  return (
-    <T.List
-      className={cn(
-        'inline-flex h-9 items-center gap-1 rounded-lg bg-muted p-1 text-muted-foreground',
-        className,
-      )}
-      {...props}
-    />
-  )
-}
-
-export function TabsTrigger({ className, ...props }: ComponentProps<typeof T.Trigger>) {
-  return (
-    <T.Trigger
-      className={cn(
-        'inline-flex h-7 items-center justify-center gap-1.5 rounded-md px-3 text-[13px] font-medium whitespace-nowrap transition outline-none focus-visible:ring-2 focus-visible:ring-ring/40 data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:shadow-sm [&_svg]:size-3.5',
-        className,
-      )}
-      {...props}
-    />
   )
 }
 

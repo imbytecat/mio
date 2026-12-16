@@ -34,7 +34,7 @@ func TestSourceLibrary(t *testing.T) {
 	if code := f.call("POST", "/api/sources", airport, &sub); code != 200 || sub.Name != "机场" || len(sub.ID) != 10 {
 		t.Fatalf("create subscription: %d %+v", code, sub)
 	}
-	home := map[string]any{"name": "家", "kind": "nodes",
+	home := map[string]any{"name": "家", "kind": "nodes", "suffix": " ⌂",
 		"nodes": "- {name: 家宽, type: socks5, server: 10.0.0.1, port: 1080}\n"}
 	var set sourceJSON
 	if code := f.call("POST", "/api/sources", home, &set); code != 200 || set.State.Status != "local" || set.State.Count != 1 {
@@ -108,7 +108,8 @@ func TestSourceLibrary(t *testing.T) {
 		t.Errorf("regions: %d %+v", code, regions)
 	}
 
-	// Profiles use library sources by address.
+	// Profiles use library sources by address, with a dialer of their own,
+	// and name their nodes like any outbound.
 	var p struct {
 		ID       string
 		DraftRev int64
@@ -116,11 +117,13 @@ func TestSourceLibrary(t *testing.T) {
 	f.call("POST", "/api/profiles", map[string]string{"name": "家里", "template": "blank"}, &p)
 	text := fmt.Sprintf(`proxy-providers:
   机场: {type: http, url: "%s"}
-  家: {type: http, url: "%s", override: {additional-suffix: " ⌂"}}
+  家: {type: http, url: "%s", dialer-proxy: HK}
 proxy-groups:
   - {name: HK, type: select, use: [机场], filter: HK}
   - {name: 全部, type: select, use: [机场, 家]}
+  - {name: 回家, type: select, proxies: [家宽 ⌂, DIRECT]}
 rules:
+  - GEOIP,private,家宽 ⌂
   - MATCH,全部
 `, source.Ref(sub.ID), source.Ref(set.ID))
 	var draft struct {
@@ -150,7 +153,8 @@ rules:
 	// Devices get the nodes as the library processed them, and nothing of
 	// where they come from.
 	resp, body := f.get("/sub/" + link.Token)
-	for _, want := range []string{`"name":"机场 | HK-1"`, `"udp":true`, `"name":"家宽 ⌂"`, `{"name":"HK","type":"select","proxies":["机场 | HK-1"]}`} {
+	for _, want := range []string{`"name":"机场 | HK-1"`, `"udp":true`, `{"name":"家宽 ⌂","type":"socks5","server":"10.0.0.1","port":1080,"dialer-proxy":"HK"}`,
+		`{"name":"HK","type":"select","proxies":["机场 | HK-1"]}`, `{"name":"回家","type":"select","proxies":["家宽 ⌂","DIRECT"]}`, `"GEOIP,private,家宽 ⌂"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("compiled config lacks %q:\n%s", want, body)
 		}
@@ -183,7 +187,9 @@ rules:
 	// A profile using a source the library does not have cannot be published.
 	gone := strings.Replace(text, source.Ref(set.ID), source.Ref("abcdefghij"), 1)
 	f.call("PUT", "/api/profiles/"+p.ID+"/draft", map[string]any{"text": gone, "rev": draft.Rev}, &draft)
-	if d := draft.Inspection.Diagnostics; len(d) != 1 || d[0].Level != "error" || !strings.Contains(d[0].Message, "不在订阅库里") {
+	// Its nodes never come, so names of them are missing for sure.
+	if d := draft.Inspection.Diagnostics; !hasDiagnostic(d, "error", "家 用的订阅或节点不在节点库里") ||
+		!hasDiagnostic(d, "error", "出口 家宽 ⌂ 不存在") || hasDiagnostic(d, "warning", "") {
 		t.Errorf("unknown source: %+v", d)
 	}
 	if code := f.call("POST", "/api/profiles/"+p.ID+"/publish", map[string]any{"rev": draft.Rev}, nil); code != http.StatusUnprocessableEntity {
@@ -193,14 +199,14 @@ rules:
 	// A shared profile waits for sources of this library, downloading nothing.
 	slot := strings.Replace(text, source.Ref(set.ID), source.Slot, 1)
 	f.call("PUT", "/api/profiles/"+p.ID+"/draft", map[string]any{"text": slot, "rev": draft.Rev}, &draft)
-	if d := draft.Inspection.Diagnostics; len(d) != 1 || d[0].Level != "error" || !strings.Contains(d[0].Message, "家 还没有指定订阅") {
+	if d := draft.Inspection.Diagnostics; !hasDiagnostic(d, "error", "家 还没有选用节点库里的订阅或节点") || hasDiagnostic(d, "warning", "") {
 		t.Errorf("slot: %+v", d)
 	}
-	if st := draft.Inspection.Providers["家"]; st.Status != "error" || st.Error != "还没有指定订阅" {
+	if st := draft.Inspection.Providers["家"]; st.Status != "error" || st.Error != "还没有选用节点库里的订阅或节点" {
 		t.Errorf("slot state: %+v", st)
 	}
 	var compiled struct{ Error string }
-	if code := f.call("POST", "/api/compile", map[string]string{"text": slot}, &compiled); code != 400 || !strings.Contains(compiled.Error, "代理集合「家」还没有指定订阅") {
+	if code := f.call("POST", "/api/compile", map[string]string{"text": slot}, &compiled); code != 400 || !strings.Contains(compiled.Error, "「家」还没有选用节点库里的订阅或节点") {
 		t.Errorf("compiled a slot: %d %q", code, compiled.Error)
 	}
 	if code := f.call("POST", "/api/profiles/"+p.ID+"/publish", map[string]any{"rev": draft.Rev}, nil); code != http.StatusUnprocessableEntity {
@@ -235,6 +241,16 @@ rules:
 		time.Since(time.Unix(sub.State.Fetched, 0)) > time.Minute {
 		t.Errorf("refresh: %d %+v", code, sub.State)
 	}
+}
+
+type diagnostic struct{ Level, Message string }
+
+// hasDiagnostic reports whether list has a diagnostic of the level whose
+// message contains msg.
+func hasDiagnostic(list []diagnostic, level, msg string) bool {
+	return slices.ContainsFunc(list, func(d diagnostic) bool {
+		return d.Level == level && strings.Contains(d.Message, msg)
+	})
 }
 
 // with returns a copy of base with the changes.

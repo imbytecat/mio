@@ -183,6 +183,7 @@ func (s *Server) Handler() http.Handler {
 	s.toolRoutes(api)
 	s.sourceRoutes(api)
 	s.ruleSetRoutes(api)
+	s.adoptRoutes(api)
 	s.backupRoutes(api)
 	s.geoRoutes(api)
 	api.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {

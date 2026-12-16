@@ -27,7 +27,7 @@ import { Spinner } from '@/components/ui/misc'
 import type { GroupMembers, SourceState } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import { keyedItems, move, namedItems, setValue, str } from '@/lib/yaml'
-import { useDoc, useEditor } from '@/store/editor'
+import { useDoc, useEditor, useOutboundNames } from '@/store/editor'
 
 import { CommitInput, Section, SwitchRow } from './fields'
 import { adapterName, type Members } from './members'
@@ -55,7 +55,7 @@ const KIND_NOTE: Record<MemberKind, string> = {
   group: '策略组',
   proxy: '节点',
   builtin: '内置',
-  provider: '是代理集合，应放在代理集合里',
+  provider: '是订阅或节点组，应在「订阅和节点」里勾选',
   self: '不能包含自己',
   missing: '不存在',
 }
@@ -102,7 +102,7 @@ function MemberRow({
       <span className={cn('min-w-0 flex-1 truncate', bad && 'text-destructive')}>{name}</span>
       {kind === 'provider' ? (
         <Button variant="ghost" size="xs" className="text-destructive" onClick={onMoveToUse}>
-          移到代理集合
+          改为勾选
         </Button>
       ) : (
         <span
@@ -125,7 +125,8 @@ function MemberRow({
 
 function ExplicitMembers({ group }: { group: GroupView }) {
   const doc = useDoc()
-  const kindOf = useMemo(() => memberKinds(doc), [doc])
+  const { proxies: known } = useOutboundNames()
+  const kindOf = useMemo(() => memberKinds(doc, known), [doc, known])
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }))
   const ref = { index: group.index, name: group.name }
   // Stable across moves, so rows keep their identity when the list is reordered.
@@ -150,7 +151,7 @@ function ExplicitMembers({ group }: { group: GroupView }) {
   }
 
   const moveToUse = (name: string, i: number) =>
-    editGroup(ref, `把 ${name} 移到「${group.name}」的代理集合`, (doc, node) => {
+    editGroup(ref, `「${group.name}」改为勾选 ${name}`, (doc, node) => {
       removeFromList(node, 'proxies', i)
       if (!group.use.includes(name)) addToList(doc, node, 'use', name)
     })
@@ -216,7 +217,7 @@ function ExplicitMembers({ group }: { group: GroupView }) {
 // include-all
 
 function toggleIncludeAll(group: GroupView, which: 'proxies' | 'providers', on: boolean) {
-  const what = which === 'proxies' ? '包含全部节点' : '包含全部代理集合'
+  const what = which === 'proxies' ? '包含全部节点' : '包含全部订阅和节点'
   editGroup(
     { index: group.index, name: group.name },
     `${on ? '打开' : '关闭'}「${group.name}」的${what}`,
@@ -251,7 +252,7 @@ function Providers({ group }: { group: GroupView }) {
   const ref = { index: group.index, name: group.name }
 
   const toggle = (name: string, on: boolean) =>
-    editGroup(ref, `「${group.name}」${on ? '使用' : '不再使用'}代理集合 ${name}`, (doc, node) => {
+    editGroup(ref, `「${group.name}」${on ? '使用' : '不再使用'} ${name}`, (doc, node) => {
       const i = group.use.indexOf(name)
       if (on && i < 0) addToList(doc, node, 'use', name)
       if (!on && i >= 0) removeFromList(node, 'use', i)
@@ -260,23 +261,23 @@ function Providers({ group }: { group: GroupView }) {
   return (
     <div className="grid gap-2.5">
       <SwitchRow
-        label="代理集合"
+        label="订阅和节点"
         hint={
           all
-            ? '包含全部代理集合，以后新加的也会自动包含。'
-            : '订阅和手动节点组。打开右边的开关可以包含全部代理集合。'
+            ? '包含这份配置选用的全部订阅和节点，以后新选用的也会自动包含。'
+            : '这份配置选用的订阅和自己的节点。打开右边的开关就包含全部。'
         }
         control={
           <Switch
             checked={all}
-            aria-label="包含全部代理集合"
+            aria-label="包含全部订阅和节点"
             onCheckedChange={(on) => toggleIncludeAll(group, 'providers', on)}
           />
         }
       />
       {providers.length === 0 && missing.length === 0 ? (
         <p className="text-xs text-muted-foreground">
-          还没有代理集合，可以在「节点」页添加订阅或手动节点。
+          这份配置还没有选用节点库里的订阅或节点，可以在「节点」页勾选。
         </p>
       ) : (
         <ul className="grid overflow-hidden rounded-lg border">
@@ -384,7 +385,7 @@ function Filters({ group, onDraft }: { group: GroupView; onDraft: (d: FilterDraf
         />
         <RegionChips value={group.filter} onChange={set('filter', '节点筛选')} />
         <p className="text-xs leading-relaxed text-muted-foreground">
-          正则表达式，作用于代理集合和「包含全部节点」，手动添加的不受影响。点地区自动填写；多个表达式用
+          正则表达式，作用于勾选的订阅和节点、「包含全部节点」，手动添加的不受影响。点地区自动填写；多个表达式用
           ` 分隔，满足任意一个即可，成员按表达式的顺序排列。
         </p>
       </div>
@@ -492,7 +493,8 @@ function Effective({
 }) {
   const [expanded, setExpanded] = useState(false)
   const doc = useDoc()
-  const kindOf = useMemo(() => memberKinds(doc), [doc])
+  const { proxies: known } = useOutboundNames()
+  const kindOf = useMemo(() => memberKinds(doc, known), [doc, known])
   const states = useEditor((s) => s.inspection?.providers)
   const pending = useMemo(() => realPending(doc, list?.pending), [doc, list])
   // Downloads finish; files on the device and broken subscriptions stay unknown here.
@@ -502,7 +504,7 @@ function Effective({
   if (!hasSources(group)) {
     return (
       <p className="text-[13px] leading-relaxed text-muted-foreground">
-        还没有成员。手动添加，或者选择代理集合。
+        还没有成员。手动添加，或者勾选订阅和节点。
       </p>
     )
   }
@@ -531,6 +533,13 @@ function Effective({
       {unseen.length > 0 && (
         <p className="text-xs leading-relaxed text-muted-foreground">
           {unseen.join('、')} 的节点在这里看不到，客户端里的成员会更多。
+        </p>
+      )}
+      {list.through && list.through.length > 0 && (
+        <p className="text-xs leading-relaxed text-muted-foreground">
+          {list.through.slice(0, 3).join('、')}
+          {list.through.length > 3 ? ` 等 ${list.through.length} 个节点` : ''}
+          经这个组连接，没有放进来，免得选中后绕回自己。
         </p>
       )}
       {fallback ? (
@@ -601,7 +610,7 @@ export function MembersSection({
     <>
       <Section
         title="成员"
-        description="依次收集手动添加的成员和代理集合（订阅、手动节点组）里的节点。"
+        description="依次收集手动添加的成员，和勾选的订阅、自己的节点里的节点。"
       >
         <ExplicitMembers group={group} />
         {(loose || group.includeAllProxies) && (

@@ -17,7 +17,7 @@ import { Field, Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/menu'
 import { referencesTo } from '@/lib/refs'
 import { ensureSeq, newItem } from '@/lib/yaml'
-import { apply, undo, useDoc } from '@/store/editor'
+import { apply, undo, useDoc, useOutboundNames } from '@/store/editor'
 
 import { SwitchRow } from './fields'
 import { TypeIcon } from './group-list'
@@ -41,13 +41,14 @@ function AddGroupForm({
   onCancel: () => void
 }) {
   const doc = useDoc()
+  const { proxies: known } = useOutboundNames()
   const regions = useRegions().data?.regions
   const [name, setName] = useState('')
   const [type, setType] = useState<GroupType>('select')
   const [all, setAll] = useState(true)
   const [filter, setFilter] = useState('')
   const trimmed = name.trim()
-  const problem = trimmed ? nameProblem(doc, trimmed, null) : null
+  const problem = trimmed ? nameProblem(doc, trimmed, null, known) : null
 
   // Picking one region names the group after it, unless a name was typed.
   const regionName = (f: string) => {
@@ -61,7 +62,7 @@ function AddGroupForm({
   }
 
   const create = () => {
-    if (!trimmed || nameProblem(doc, trimmed, null)) return
+    if (!trimmed || problem) return
     const ok = apply((d) => {
       const seq = ensureSeq(d, 'proxy-groups')
       const value: Record<string, unknown> = { name: trimmed, type }
@@ -127,11 +128,9 @@ function AddGroupForm({
         </RadioGroup.Root>
       </div>
       <SwitchRow
-        label="先包含全部节点和代理集合"
+        label="先包含全部节点"
         hint="之后可以用筛选缩小范围，或者关掉它手动挑选成员。"
-        control={
-          <Switch checked={all} onCheckedChange={setAll} aria-label="包含全部节点和代理集合" />
-        }
+        control={<Switch checked={all} onCheckedChange={setAll} aria-label="包含全部节点" />}
       />
       {all && (
         <div className="grid gap-1.5">

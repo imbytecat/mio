@@ -31,7 +31,6 @@ func (s *Server) ruleSetRoutes(api *http.ServeMux) {
 	api.HandleFunc("POST /api/rulesets/order", s.admin(withBody(func(_ *http.Request, b struct{ IDs []string }) (any, error) {
 		return nil, s.store.ReorderEntries(store.RuleSets, b.IDs)
 	})))
-	api.HandleFunc("POST /api/rulesets/adopt", s.admin(withBody(s.adoptRules)))
 	api.HandleFunc("PUT /api/rulesets/{id}", s.admin(withBody(s.updateRuleSet)))
 	api.HandleFunc("DELETE /api/rulesets/{id}", s.admin(func(_ http.ResponseWriter, r *http.Request) (any, error) {
 		return nil, s.deleteRuleSet(r.PathValue("id"))
@@ -303,31 +302,6 @@ func (s *Server) refreshRuleSet(_ http.ResponseWriter, r *http.Request) (any, er
 	return s.ruleSetView(set)
 }
 
-// What adopting a config's rules did to the library.
-type adoption struct {
-	Text    string   `json:"text"`
-	Created []string `json:"created"`
-	Reused  []string `json:"reused"`
-}
-
-// adoptRules moves what a config writes itself into the library, see
-// profile.Adopt, and returns the config using the library instead.
-func (s *Server) adoptRules(_ *http.Request, b struct{ Text string }) (any, error) {
-	if _, err := profile.Parse([]byte(b.Text)); err != nil {
-		return nil, badRequest(err.Error())
-	}
-	l, err := s.librarian(false)
-	if err != nil {
-		return nil, err
-	}
-	out, err := profile.Adopt([]byte(b.Text), l.add)
-	if err != nil {
-		return nil, err
-	}
-	l.log()
-	return adoption{Text: string(out), Created: l.created, Reused: l.reused}, nil
-}
-
 // librarian adds the sets adopting asks for to the library, taking what the
 // library has where it can.
 type librarian struct {
@@ -380,12 +354,6 @@ func (l *librarian) add(spec ruleset.Spec) (string, string, error) {
 	l.sets = append(l.sets, set)
 	l.created = append(l.created, set.Name)
 	return set.ID, set.Name, nil
-}
-
-func (l *librarian) log() {
-	if len(l.created)+len(l.reused) > 0 {
-		slog.Info("已把配置里的规则移入规则库", "created", len(l.created), "reused", len(l.reused))
-	}
 }
 
 // How much of a rule set a preview carries. Searching reaches the rest.

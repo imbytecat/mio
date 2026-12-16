@@ -83,9 +83,9 @@ export function Palette() {
         { id: 'overview', label: '概览', icon: <LayoutDashboardIcon />, run: () => go(base) },
         {
           id: 'proxies',
-          label: '节点与订阅',
+          label: '节点',
           icon: <ServerIcon />,
-          keywords: ['proxy', 'subscription'],
+          keywords: ['proxy', 'subscription', '订阅'],
           run: () => go(`${base}/proxies`),
         },
         {
@@ -157,10 +157,11 @@ export function Palette() {
             run: () => go(`${base}/rules`, { kind: 'add-rule' }),
           },
           {
-            id: 'add-sub',
-            label: '添加订阅',
+            id: 'add-nodes',
+            label: '添加节点',
             icon: <PlusIcon />,
-            run: () => go(`${base}/proxies`, { kind: 'add-subscription' }),
+            keywords: ['subscription', '订阅'],
+            run: () => go(`${base}/proxies`, { kind: 'add-nodes' }),
           },
           {
             id: 'undo',
@@ -195,9 +196,9 @@ export function Palette() {
     },
     {
       id: 'sources',
-      label: '订阅库',
+      label: '节点库',
       icon: <LibraryBigIcon />,
-      keywords: ['library', 'subscription', '订阅', '节点'],
+      keywords: ['library', 'subscription', '订阅'],
       run: () => go('/sources'),
     },
     {
@@ -236,7 +237,7 @@ export function Palette() {
       ...providersOf(doc).map((p) => ({
         id: `pp:${p.name}`,
         label: p.name,
-        hint: kindOf(p, library.data) === 'nodes' ? '手动节点' : '订阅',
+        hint: kindOf(p, library.data) === 'nodes' ? '自己的节点' : '订阅',
         icon: <ServerIcon />,
         run: () => go(`${base}/proxies`, { kind: 'proxy-provider', name: p.name }),
       })),

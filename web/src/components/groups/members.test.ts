@@ -89,6 +89,47 @@ proxy-groups:
     expect(members(group('NotTwo'), pool)).toEqual({ members: ['HK (2)'], pending: [] })
   })
 
+  // The same case as TestMembersThroughDialer.
+  it('leaves nodes out of the groups they connect through', () => {
+    const chained = parseDoc(`
+proxy-providers:
+  机场: {type: http, url: mio://sources/airport}
+  落地: {type: http, url: mio://sources/exit, dialer-proxy: Dialer}
+  中转: {type: http, url: mio://sources/relay}
+proxy-groups:
+  - {name: UrlTest, type: url-test, include-all: true}
+  - {name: Dialer, type: select, proxies: [UrlTest, DIRECT], include-all: true}
+  - {name: Proxy, type: select, proxies: [UrlTest, Dialer], include-all: true}
+  - {name: Exit, type: select, proxies: [EX-1], use: [落地]}
+`)
+    const pool = poolOf(chained, {
+      ...inspection,
+      providers: {
+        机场: { status: 'ok', count: 1 },
+        落地: { status: 'ok', count: 1 },
+        中转: { status: 'local', count: 1 },
+      },
+      nodes: [
+        { name: 'HK-1', type: 'ss', source: '机场' },
+        { name: 'EX-1', type: 'ss', source: '落地' },
+        { name: 'RE-1', type: 'ss', source: '中转', dialer: 'EX-1' },
+      ],
+    })
+    const group = (name: string) =>
+      members(readGroup(findNamed(chained, 'proxy-groups', name)!), pool)
+    expect(group('UrlTest')).toEqual({ members: ['HK-1'], pending: [], through: ['RE-1', 'EX-1'] })
+    expect(group('Dialer')).toEqual({
+      members: ['UrlTest', 'DIRECT', 'HK-1'],
+      pending: [],
+      through: ['RE-1', 'EX-1'],
+    })
+    expect(group('Proxy')).toEqual({
+      members: ['UrlTest', 'Dialer', 'RE-1', 'HK-1', 'EX-1'],
+      pending: [],
+    })
+    expect(group('Exit')).toEqual({ members: ['EX-1'], pending: [] })
+  })
+
   it('reports filters it cannot preview', () => {
     expect(members({ ...groups.get('HK')!, filter: '(?<=x' }, pool)).toHaveProperty('error')
   })

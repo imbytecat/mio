@@ -74,33 +74,44 @@ func TestParseRule(t *testing.T) {
 	}
 }
 
+// placedNodes places nodes of sources by name, with their type.
+func placedNodes(c *Config, nodes map[string][]string) map[string][]ProviderNode {
+	known := map[string][]node.Summary{}
+	for provider, names := range nodes {
+		known[provider] = []node.Summary{}
+		for _, name := range names {
+			known[provider] = append(known[provider], node.Summary{Name: name, Type: "ss", Source: provider})
+		}
+	}
+	return c.Place(known)
+}
+
 func TestCheck(t *testing.T) {
 	c := mustParse(t, `
 proxies:
-  - {name: a, type: ss, server: 1.1.1.1, port: 1, cipher: aes-128-gcm, password: x, dialer-proxy: b}
-  - {name: b, type: ss, server: 1.1.1.1, port: 1, cipher: aes-128-gcm, password: x, dialer-proxy: a}
   - {name: DIRECT, type: ss}
-  - {name: c, type: ss, dialer-proxy: ghost}
+  - {name: c, type: ss}
 proxy-providers:
   sub:
     type: http
     url: not-a-url
-  Clash: {type: inline, payload: []}
+  raw: {type: http, url: "https://example.com/sub"}
   home:
     type: inline
     payload:
-      - {name: x, type: ss, dialer-proxy: ghost2}
       - {name: x, type: ss}
-      - {type: ss}
-      - {name: y}
+      - {name: x, type: ss}
+  dev: {type: file, path: ./a.yaml}
+  机场: {type: http, url: mio://sources/s1, dialer-proxy: 落地 1, health-check: {enable: true}}
+  落地: {type: http, url: mio://sources/s2, dialer-proxy: 港 1}
+  idle: {type: http, url: mio://sources/s3}
 proxy-groups:
   - {name: G1, type: select, proxies: [G2]}
   - {name: G2, type: select, proxies: [G1, missing]}
-  - {name: G3, type: relay, proxies: [a]}
+  - {name: G3, type: relay, proxies: [港 1]}
   - {name: G4, type: select, proxies: [sub]}
   - {name: G5, type: select}
-  - {name: G6, type: select, proxies: [a], empty-fallback: G1, filter: "(unclosed"}
-  - {name: Clash, type: select, proxies: [a]}
+  - {name: G6, type: select, proxies: [美 1], empty-fallback: G1, filter: "(unclosed"}
 rule-providers:
   unused: {type: http, url: mio://rulesets/u1}
   ads: {type: inline, behavior: domain, payload: [example.com]}
@@ -117,7 +128,7 @@ rules:
   - RULE-SET,bad,G1
   - RULE-SET,broken,G1
   - RULE-SET,nope,G1
-  - GEOSITE,cn,G1
+  - GEOSITE,cn,港 1
   - DOMAIN,example.com,nowhere
   - FOO,bar,G1
   - SUB-RULE,(NETWORK,tcp),absent
@@ -125,25 +136,24 @@ rules:
   - MATCH,G1
   - DOMAIN,late.com,G1
 `)
-	got := messages(c.Check())
+	placed := placedNodes(c, map[string][]string{"机场": {"港 1", "美 1"}, "落地": {"落地 1"}, "idle": {"闲 1"}})
+	got := messages(c.Check(placed))
 	want := []string{
 		"error: 节点不能命名为内置出口 DIRECT",
-		"error: 节点 c 的前置代理 ghost 不存在",
-		"error: 前置代理循环：a → b → a",
-		"error: 代理集合 sub 需要完整的 http(s) 订阅地址",
-		"warning: 代理集合 sub 没有被任何策略组使用",
+		"error: 有 2 个节点直接写在配置里，节点不能命名为内置出口 DIRECT，改好后移入节点库才能使用",
+		"error: 代理集合 sub 需要完整的 http(s) 订阅地址，移不进节点库，请删除或改写",
+		"error: 代理集合 raw 写在配置里，移入节点库后才能使用",
+		"error: 代理集合 home 里有多个节点叫 x，移不进节点库，请删除或改写",
+		"error: 代理集合 dev 是设备上的文件，Mio 读不到，移不进节点库，请删除或改写",
+		"error: 机场 的 health-check 在节点库里设置，配置里只能给它选前置代理（dialer-proxy）",
+		"error: 前置代理循环：机场 → 落地 → 机场",
+		"warning: idle 的节点没有用在任何策略组里",
 		"error: 策略组循环引用：G1 → G2 → G1",
 		"error: 成员 missing 不存在",
 		"error: 策略组 G3 的类型 relay 无效",
 		"error: sub 是代理集合，请放到 use 而不是 proxies",
 		"error: 策略组 G5 没有成员：添加 proxies、use 或打开 include-all",
 		"error: 策略组 G6 的 empty-fallback 需要是节点或内置出口",
-		"error: 策略组 Clash 与代理集合重名",
-		"warning: 代理集合 Clash 还没有节点",
-		"error: 节点 x 的前置代理 ghost2 不存在",
-		"warning: 代理集合 home 里有多个节点叫 x，只有第一个生效",
-		"error: 代理集合 home 的第 3 个节点缺少 name",
-		"error: 节点 y 缺少 type",
 		"warning: 规则集合 unused 没有被任何规则使用",
 		"error: 规则集合 ads 写在配置里，移入规则库后才能使用",
 		"error: 规则集合 bad 是设备上的文件，Mio 读不到，移不进规则库，请删除或改写",
@@ -162,20 +172,26 @@ rules:
 			t.Errorf("missing diagnostic %q", w)
 		}
 	}
+	// Nodes of the sources are outbounds like any other.
+	for _, name := range []string{"港 1", "美 1", "落地 1"} {
+		if slices.ContainsFunc(got, func(s string) bool { return strings.Contains(s, name+" 不存在") }) {
+			t.Errorf("%s reported missing: %q", name, got)
+		}
+	}
 	if !slices.ContainsFunc(got, func(s string) bool { return strings.HasPrefix(s, "error: 策略组 G6 的 filter：") }) {
 		t.Error("invalid filter regex not reported")
 	}
 	if n := strings.Count(strings.Join(got, "\n"), "前置代理循环"); n != 1 {
 		t.Errorf("dialer cycle reported %d times", n)
 	}
-	// Moving into the rule library fixes what is written into the config.
+	// Moving into the libraries fixes what is written into the config.
 	var fixable []string
-	for _, d := range c.Check() {
+	for _, d := range c.Check(placed) {
 		if d.Fix == FixAdopt {
 			fixable = append(fixable, fmt.Sprintf("%v", d.Path))
 		}
 	}
-	if !slices.Equal(fixable, []string{"[rule-providers ads]", "[rules 0]", "[rules 6]", "[rules 11]"}) {
+	if !slices.Equal(fixable, []string{"[rules 0]", "[rules 6]", "[rules 11]", "[proxy-providers raw]", "[rule-providers ads]"}) {
 		t.Errorf("fixable: %v", fixable)
 	}
 	// Settings that match on sets use them too.
@@ -187,21 +203,39 @@ rules:
 	}
 
 	clean := mustParse(t, `
-proxies:
-  - {name: hk, type: ss, server: 1.1.1.1, port: 1, cipher: aes-128-gcm, password: x}
 proxy-providers:
-  sub: {type: http, url: "https://example.com/sub"}
-  home:
-    type: inline
-    payload:
-      - {name: h1, type: ss, server: 1.1.1.1, port: 1, cipher: aes-128-gcm, password: x, dialer-proxy: Proxy}
+  sub: {type: http, url: "mio://sources/s1"}
+  home: {type: http, url: "mio://sources/s2", dialer-proxy: 港 1}
 proxy-groups:
   - {name: Proxy, type: select, include-all: true}
+  - {name: 家, type: select, proxies: [家 1, Proxy]}
+rules:
+  - GEOIP,private,家 1
+  - MATCH,Proxy
+`)
+	if d := clean.Check(placedNodes(clean, map[string][]string{"sub": {"港 1"}, "home": {"家 1"}})); len(d) != 0 {
+		t.Errorf("clean config reported %v", messages(d))
+	}
+	// Until Mio has the nodes of a source, a name may be one of them.
+	if got := messages(clean.Check(placedNodes(clean, map[string][]string{"sub": {"港 1"}}))); !slices.Equal(got, []string{
+		"warning: 成员 家 1 不存在，除非它在还没下载好的「home」里",
+		"warning: 出口 家 1 不存在，除非它在还没下载好的「home」里",
+	}) {
+		t.Errorf("pending: %q", got)
+	}
+	// All proxies are the ones written into the config.
+	own := mustParse(t, `
+proxy-providers:
+  sub: {type: http, url: "mio://sources/s1"}
+proxy-groups:
+  - {name: Proxy, type: select, include-all-proxies: true, use: [sub]}
 rules:
   - MATCH,Proxy
 `)
-	if d := clean.Check(); len(d) != 0 {
-		t.Errorf("clean config reported %v", messages(d))
+	if got := messages(own.Check(placedNodes(own, map[string][]string{"sub": {"港 1"}}))); !slices.Equal(got, []string{
+		"warning: 策略组 Proxy 的 include-all-proxies 只选直接写在配置里的节点，这里没有；节点库的节点用 include-all 或 use 选",
+	}) {
+		t.Errorf("include-all-proxies: %q", got)
 	}
 }
 
@@ -213,7 +247,7 @@ proxy-groups:
 rules:
   - MATCH,全部
 `)
-	if got, want := messages(c.Check()), []string{"error: 代理集合 机场 还没有指定订阅，在「节点」页给它选一个"}; !slices.Equal(got, want) {
+	if got, want := messages(c.Check(nil)), []string{"error: 机场 还没有选用节点库里的订阅或节点，在「节点」页给它选一个"}; !slices.Equal(got, want) {
 		t.Errorf("got %q, want %q", got, want)
 	}
 }
@@ -223,7 +257,7 @@ func TestParseKeepsGoingAfterStructuralErrors(t *testing.T) {
 	if len(c.Rules) != 1 {
 		t.Fatalf("rules not read after a broken section")
 	}
-	if got := messages(c.Check()); !slices.Contains(got, "error: proxies 需要是列表") {
+	if got := messages(c.Check(nil)); !slices.Contains(got, "error: proxies 需要是列表") {
 		t.Errorf("got %v", got)
 	}
 	if _, err := Parse([]byte("rules: [\n")); err == nil {
@@ -289,6 +323,40 @@ proxy-groups:
 	check("Excluded", []string{"A-HK", "A-JP", "B-HK"})
 	// A provider that does not exist is an error, not a download in progress.
 	check("Missing", []string{"A-HK", "A-US", "A-JP"})
+}
+
+// Nodes that connect through a group stay out of it, and out of the groups
+// it can pick: picked there, they would connect through themselves.
+func TestMembersThroughDialer(t *testing.T) {
+	c := mustParse(t, `
+proxy-providers:
+  机场: {type: http, url: mio://sources/airport}
+  落地: {type: http, url: mio://sources/exit, dialer-proxy: Dialer}
+  中转: {type: http, url: mio://sources/relay}
+proxy-groups:
+  - {name: UrlTest, type: url-test, include-all: true}
+  - {name: Dialer, type: select, proxies: [UrlTest, DIRECT], include-all: true}
+  - {name: Proxy, type: select, proxies: [UrlTest, Dialer], include-all: true}
+  - {name: Exit, type: select, proxies: [EX-1], use: [落地]}
+`)
+	got := c.Members(c.Place(map[string][]node.Summary{
+		"机场": {{Name: "HK-1", Type: "ss"}},
+		"落地": {{Name: "EX-1", Type: "ss"}},
+		// Through a node of 落地, so through Dialer as well.
+		"中转": {{Name: "RE-1", Type: "ss", Dialer: "EX-1"}},
+	}))
+	// include-all takes providers sorted by name: 中转, 机场, 落地.
+	for group, want := range map[string]GroupMembers{
+		"UrlTest": {Members: []string{"HK-1"}, Through: []string{"RE-1", "EX-1"}},
+		"Dialer":  {Members: []string{"UrlTest", "DIRECT", "HK-1"}, Through: []string{"RE-1", "EX-1"}},
+		"Proxy":   {Members: []string{"UrlTest", "Dialer", "RE-1", "HK-1", "EX-1"}},
+		// What a group lists itself stays.
+		"Exit": {Members: []string{"EX-1"}},
+	} {
+		if g := got[group]; !slices.Equal(g.Members, want.Members) || !slices.Equal(g.Through, want.Through) {
+			t.Errorf("%s = %+v, want %+v", group, g, want)
+		}
+	}
 }
 
 func resolveConfig(t *testing.T) *Config {
@@ -606,13 +674,7 @@ geox-url:
   geosite: https://geo.test/geosite.dat # 自己的镜像
 proxy-providers:
   # 机场
-  airport:
-    type: http
-    url: "https://airport.test/sub?token=secret"
-    header:
-      Authorization: [Bearer secret]
-    interval: 3600
-    filter: "HK"
+  airport: {type: http, url: mio://sources/airport}
 proxy-groups:
   - {name: Proxy, type: select, use: [airport]}
 rule-providers:
@@ -711,12 +773,28 @@ func TestCompileErrors(t *testing.T) {
 	}
 	empty := testSources
 	empty.ProxyNodes = func(ProxyProvider) ([]node.Node, error) { return nil, nil }
-	if _, err := mustParse(t, compileSource).Compile(empty, false); err == nil || !strings.Contains(err.Error(), "没有节点") {
+	if _, err := mustParse(t, compileSource).Compile(empty, false); err == nil || err.Error() != "「airport」里没有节点" {
 		t.Errorf("empty subscription: %v", err)
 	}
-	file := "proxy-providers:\n  local: {type: file, path: ./local.yaml}\n"
-	if _, err := mustParse(t, file).Compile(testSources, false); err == nil {
-		t.Error("a file on the device compiled")
+	for text, want := range map[string]string{
+		"proxy-providers:\n  local: {type: file, path: ./local.yaml}\n":        "代理集合「local」写在配置里，需要先移入节点库",
+		"proxy-providers:\n  sub: {type: http, url: \"https://a.test/sub\"}\n": "代理集合「sub」写在配置里，需要先移入节点库",
+		"proxy-providers:\n  sub: {type: http, url: \"mio://sources/\"}\n":     "「sub」还没有选用节点库里的订阅或节点",
+	} {
+		if _, err := mustParse(t, text).Compile(testSources, false); err == nil || err.Error() != want {
+			t.Errorf("%s: %v", text, err)
+		}
+	}
+	// A node the source no longer has leaves the groups that name it; a
+	// rule cannot do without it.
+	gone := "proxy-providers:\n  airport: {type: http, url: mio://sources/airport}\nproxy-groups:\n" +
+		"  - {name: P, type: select, proxies: [HK 9, HK 1]}\n  - {name: Q, type: select, proxies: [HK 9], empty-fallback: HK 8}\n"
+	if out, err := mustParse(t, gone).Compile(testSources, true); err != nil ||
+		!strings.Contains(string(out), "  - {name: P, type: select, proxies: [HK 1]}\n  - {name: Q, type: select, proxies: [COMPATIBLE]}\n") {
+		t.Errorf("node gone from a group: %v\n%s", err, out)
+	}
+	if _, err := mustParse(t, gone+"rules:\n  - MATCH,HK 9\n").Compile(testSources, false); err == nil || err.Error() != "规则「MATCH,HK 9」的出口「HK 9」不存在" {
+		t.Errorf("node gone from a rule: %v", err)
 	}
 	// A config without geox-url gets one.
 	out, err := mustParse(t, "mode: rule\nrules:\n  - GEOIP,CN,DIRECT\n").Compile(testSources, true)

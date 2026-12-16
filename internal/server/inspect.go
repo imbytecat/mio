@@ -16,6 +16,7 @@ import (
 	"github.com/imbytecat/mio/internal/node"
 	"github.com/imbytecat/mio/internal/profile"
 	"github.com/imbytecat/mio/internal/ruleset"
+	"github.com/imbytecat/mio/internal/source"
 	"github.com/imbytecat/mio/internal/store"
 	"github.com/imbytecat/mio/internal/target"
 	"github.com/imbytecat/mio/internal/upstream"
@@ -99,19 +100,12 @@ func (s *Server) inspect(text []byte) *Inspection {
 		ins.Error = err.Error()
 		return ins
 	}
-	ins.Diagnostics = append(c.Check(), s.libraryDiagnostics(c)...)
+	var placed map[string][]profile.ProviderNode
+	ins.Providers, placed = s.placed(c)
+	ins.Diagnostics = append(c.Check(placed), s.libraryDiagnostics(c)...)
 	for _, p := range c.Proxies {
 		ins.Nodes = append(ins.Nodes, deviceNode{Summary: node.Describe(p.Spec, "")})
 	}
-	known := map[string][]node.Summary{}
-	for _, p := range c.ProxyProviders {
-		state, nodes := s.proxyState(p)
-		ins.Providers[p.Name] = state
-		if nodes != nil {
-			known[p.Name] = nodes
-		}
-	}
-	placed := c.Place(known)
 	for _, p := range c.ProxyProviders {
 		var renamed []string
 		for _, n := range placed[p.Name] {
@@ -134,6 +128,21 @@ func (s *Server) inspect(text []byte) *Inspection {
 	return ins
 }
 
+// placed reads the state of every proxy-provider of a config, and names the
+// nodes of the ones whose nodes Mio knows as devices get them.
+func (s *Server) placed(c *profile.Config) (map[string]SourceState, map[string][]profile.ProviderNode) {
+	states := map[string]SourceState{}
+	known := map[string][]node.Summary{}
+	for _, p := range c.ProxyProviders {
+		state, nodes := s.proxyState(p)
+		states[p.Name] = state
+		if nodes != nil {
+			known[p.Name] = nodes
+		}
+	}
+	return states, c.Place(known)
+}
+
 // renamedWarning says that devices get nodes of a provider under other
 // names, because nodes, groups or earlier providers took theirs.
 func renamedWarning(p profile.ProxyProvider, renamed []string) profile.Diagnostic {
@@ -143,12 +152,8 @@ func renamedWarning(p profile.ProxyProvider, renamed []string) profile.Diagnosti
 		more = " 等"
 	}
 	return profile.Diagnostic{Level: "warning", Line: p.Line, Path: []any{"proxy-providers", p.Name},
-		Message: fmt.Sprintf("代理集合 %s 有 %d 个节点和前面的节点或策略组重名，设备上会叫「%s」%s；想分清的话，给它加个名称前缀",
+		Message: fmt.Sprintf("%s 有 %d 个节点和前面的节点或策略组重名，设备上会叫「%s」%s；想分清的话，在节点库里给它加个名称前缀",
 			p.Name, len(renamed), strings.Join(examples, "」「"), more)}
-}
-
-func proxyRequest(p profile.ProxyProvider) upstream.Request {
-	return upstream.Request{Kind: upstream.KindProxy, URL: p.URL, Header: p.Header}
 }
 
 // snapshotState fills the download part of a state. It returns the snapshot,
@@ -178,55 +183,15 @@ func (s *Server) snapshotState(req upstream.Request) (SourceState, *store.Snapsh
 	return st, sn
 }
 
-// proxySource returns the proxies a provider lists before filtering, nil when
-// its content is unknown.
-func (s *Server) proxySource(p profile.ProxyProvider) (SourceState, []map[string]any) {
-	switch p.Type {
-	case "inline":
-		if p.Payload == nil {
-			return SourceState{Status: "local"}, []map[string]any{}
-		}
-		return SourceState{Status: "local"}, p.Payload
-	case "http":
-		// A source of the library gives what its processing keeps.
-		if src, ok, err := s.librarySource(p); ok {
-			if err != nil {
-				return SourceState{Status: "error", Error: err.Error()}, nil
-			}
-			st, outcomes := s.sourceOutcomes(src.Spec)
-			if outcomes == nil {
-				return st, nil
-			}
-			return st, kept(outcomes)
-		}
-		req := proxyRequest(p)
-		st, sn := s.snapshotState(req)
-		if sn == nil {
-			return st, nil
-		}
-		st.Usage = parseUsage(sn.Info)
-		raw, err := s.proxies(req, sn)
-		if err != nil {
-			st.Status, st.Error = "error", err.Error()
-			return st, nil
-		}
-		return st, raw
-	}
-	return SourceState{Status: "error", Error: "type 需要是 http 或 inline"}, nil
-}
-
-// proxyOutcomes runs a provider over its proxies, nil when they are unknown.
-func (s *Server) proxyOutcomes(p profile.ProxyProvider) (SourceState, []node.Outcome) {
-	st, raw := s.proxySource(p)
-	if raw == nil {
-		return st, nil
-	}
-	return outcomesOf(st, raw, p.Rules())
-}
-
-// proxyState returns nil nodes when the provider's content is unknown.
+// proxyState describes a proxy-provider: the state of its source, and the
+// nodes devices get from it; nil nodes when they are not known yet. A
+// provider without a source of the library has none.
 func (s *Server) proxyState(p profile.ProxyProvider) (SourceState, []node.Summary) {
-	st, outcomes := s.proxyOutcomes(p)
+	src, err := s.librarySource(p)
+	if err != nil {
+		return SourceState{Status: "error", Error: err.Error()}, []node.Summary{}
+	}
+	st, outcomes := s.sourceOutcomes(src.Spec)
 	if outcomes == nil {
 		return st, nil
 	}
@@ -272,8 +237,8 @@ func (s *Server) refresh(r *http.Request, b refreshRequest) (any, error) {
 	}
 	var reqs []upstream.Request
 	for _, p := range c.ProxyProviders {
-		if d, ok := s.proxyDownload(p); ok && (b.All || slices.Contains(b.Proxies, p.Name)) {
-			reqs = append(reqs, d.req)
+		if src, err := s.librarySource(p); err == nil && src.Kind == source.Subscription && (b.All || slices.Contains(b.Proxies, p.Name)) {
+			reqs = append(reqs, src.Request())
 		}
 	}
 	for _, p := range c.RuleProviders {

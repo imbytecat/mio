@@ -10,47 +10,54 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/imbytecat/mio/internal/ruleset"
+	"github.com/imbytecat/mio/internal/source"
 )
 
 // Profiles build their rules on sets of the rule library, so what a config
 // writes itself moves there: rule-providers written into it, and runs of
 // rules other than rule sets, Geo categories and MATCH, which become sets
-// of their own. Importing a config adopts it right away; the panel adopts
-// what is typed into the YAML when asked.
+// of their own. Nodes move into the node library alike, see adopt_nodes.go.
+// Importing a config adopts it right away; the panel adopts what is typed
+// into the YAML when asked.
 
-// AddSet returns the ID and name of a set of the rule library with the
-// rules of spec, adding one when the library has none.
-type AddSet func(spec ruleset.Spec) (id, name string, err error)
+// Library is where Adopt moves what a config writes itself.
+type Library struct {
+	// AddSet returns the ID and name of a set of the rule library with the
+	// rules of spec, adding one when the library has none.
+	AddSet func(spec ruleset.Spec) (id, name string, err error)
+	// AddSource does the same for a source of the node library.
+	AddSource func(spec source.Spec) (id, name string, err error)
+	// Nodes names the set the nodes of `proxies` become, unless a comment
+	// above them does.
+	Nodes string
+}
 
-// Adopt moves what the config writes itself into the rule library and
-// returns it pointing at the library instead. Lines it does not move stay
-// as written, comments included; the text comes back as it is when there
-// is nothing to move.
-func Adopt(text []byte, add AddSet) ([]byte, error) {
+// Adopt moves what the config writes itself into the libraries and returns
+// it using the libraries instead. Lines it does not move stay as written,
+// comments included; the text comes back as it is when there is nothing to
+// move.
+func Adopt(text []byte, lib Library) ([]byte, error) {
 	text = []byte(strings.ReplaceAll(string(text), "\r\n", "\n"))
 	c, err := Parse(text)
 	if err != nil {
 		return nil, err
 	}
-	a := &adopter{c: c, add: add, keys: map[string]bool{}, byID: map[string]string{}}
+	a := newAdopter(c, lib)
+	if err := a.moveNodes(); err != nil {
+		return nil, err
+	}
 	if err := a.moveProviders(); err != nil {
 		return nil, err
 	}
 	if err := a.moveRules(); err != nil {
 		return nil, err
 	}
-	if !a.moved {
-		return text, nil
-	}
-	if out, ok := a.splice(string(text)); ok {
-		return []byte(out), nil
-	}
-	return a.rewrite()
+	return a.write(text)
 }
 
 type adopter struct {
 	c   *Config
-	add AddSet
+	lib Library
 	// keys are the names of rule-providers; byID the name a set of the
 	// library goes by.
 	keys map[string]bool
@@ -58,8 +65,40 @@ type adopter struct {
 	// providers are the rule-providers once adopted, in order.
 	providers []adoptedProvider
 	// runs are rules replaced by rules on sets.
-	runs  []run
-	moved bool
+	runs       []run
+	movedRules bool
+
+	// sources are the proxy-providers once adopted, in order.
+	sources []adoptedSource
+	// own is the proxy-provider the nodes of `proxies` became; "" when they
+	// stay.
+	own string
+	// regroup names the groups that drew every node of `proxies`, which use
+	// own instead.
+	regroup    []string
+	movedNodes bool
+
+	// padded is how the config writes flow collections, { a: 1 } or {a: 1},
+	// so the entries written in look like the rest.
+	padded bool
+	// spaced is whether blank lines part its top-level keys.
+	spaced bool
+}
+
+func newAdopter(c *Config, lib Library) *adopter {
+	return &adopter{c: c, lib: lib, keys: map[string]bool{}, byID: map[string]string{}}
+}
+
+// write returns the text with what the adoption did, or as it is when it
+// did nothing.
+func (a *adopter) write(text []byte) ([]byte, error) {
+	if !a.movedRules && !a.movedNodes {
+		return text, nil
+	}
+	if out, ok := a.splice(string(text)); ok {
+		return []byte(out), nil
+	}
+	return a.rewrite()
 }
 
 type adoptedProvider struct {
@@ -91,11 +130,11 @@ func (a *adopter) moveProviders() error {
 			if id, ok := p.Library(); ok {
 				entry.id = id
 			} else if unadoptable(*p) == "" {
-				id, _, err := a.add(providerSpec(*p, k, v))
+				id, _, err := a.lib.AddSet(providerSpec(*p, k, v))
 				if err != nil {
 					return err
 				}
-				entry.id, entry.moved, a.moved = id, true, true
+				entry.id, entry.moved, a.movedRules = id, true, true
 			}
 			if _, ok := a.byID[entry.id]; !ok && entry.id != "" {
 				a.byID[entry.id] = k.Value
@@ -363,7 +402,7 @@ func (a *adopter) run(seq *yaml.Node, idx []int) error {
 		}
 		spec := ruleset.Spec{Name: setName(name), Kind: ruleset.Manual, Behavior: runSets[kind].behavior,
 			Text: strings.Join(lines[kind], "\n")}
-		id, got, err := a.add(spec)
+		id, got, err := a.lib.AddSet(spec)
 		if err != nil {
 			return err
 		}
@@ -374,7 +413,7 @@ func (a *adopter) run(seq *yaml.Node, idx []int) error {
 		out.rules = append(out.rules, rule)
 	}
 	a.runs = append(a.runs, out)
-	a.moved = true
+	a.movedRules = true
 	return nil
 }
 
@@ -404,31 +443,65 @@ func (a *adopter) keyFor(id, name string) string {
 	return key
 }
 
+// edit replaces lines[start:end] with with.
+type edit struct {
+	start, end int
+	with       []string
+}
+
 // splice writes the adoption into the text, leaving every other line as it
 // is. False when the config is written in a way it cannot follow.
 func (a *adopter) splice(text string) (string, bool) {
 	lines := strings.Split(text, "\n")
-	type edit struct {
-		start, end int // lines[start:end] become with
-		with       []string
+	a.padded = paddedFlow(lines, a.c.root)
+	a.spaced = spacedKeys(lines, a.c.root)
+	var edits []edit
+	for _, moved := range []struct {
+		did   bool
+		edits func([]string) ([]edit, bool)
+	}{{a.movedRules, a.ruleEdits}, {a.movedNodes, a.nodeEdits}} {
+		if !moved.did {
+			continue
+		}
+		more, ok := moved.edits(lines)
+		if !ok {
+			return "", false
+		}
+		edits = append(edits, more...)
 	}
+	slices.SortFunc(edits, func(x, y edit) int { return y.start - x.start })
+	for i, e := range edits {
+		if i > 0 && e.end > edits[i-1].start {
+			return "", false
+		}
+		lines = slices.Replace(lines, e.start, e.end, e.with...)
+	}
+	out := strings.Join(lines, "\n")
+	if !a.check(out) {
+		return "", false
+	}
+	return out, true
+}
+
+// ruleEdits replaces the runs of rules and the rule-providers.
+func (a *adopter) ruleEdits(lines []string) ([]edit, bool) {
 	var edits []edit
 	if len(a.runs) > 0 {
 		seq := lookup(a.c.root, "rules")
 		if seq.Style&yaml.FlowStyle != 0 {
-			return "", false
+			return nil, false
 		}
 		for _, r := range a.runs {
 			first, last := seq.Content[r.first], seq.Content[r.last]
 			for i := r.first; i <= r.last; i++ {
 				if !ownLine(lines, seq.Content[i]) {
-					return "", false
+					return nil, false
 				}
 			}
 			// Only the run's own lines and blank ones go.
 			for l := first.Line; l < last.Line-1; l++ {
 				if t := strings.TrimSpace(lines[l]); t != "" && !strings.HasPrefix(t, "-") {
-					return "", false
+					return nil, false
 				}
 			}
 			line := lines[first.Line-1]
@@ -440,55 +513,101 @@ func (a *adopter) splice(text string) (string, bool) {
 			edits = append(edits, edit{first.Line - 1, last.Line, with})
 		}
 	}
+	block, ok := a.block(lines, "rule-providers", len(a.providers), func(i int, indent string) ([]string, bool) {
+		return a.entryLines(a.providers[i], indent)
+	})
+	if !ok {
+		return nil, false
+	}
+	return append(edits, block...), true
+}
 
-	block := []string{"rule-providers:"}
+// nodeEdits replaces the proxy-providers and drops `proxies` when its nodes
+// moved. Groups drawing those nodes are left to rewrite.
+func (a *adopter) nodeEdits(lines []string) ([]edit, bool) {
+	if len(a.regroup) > 0 {
+		return nil, false
+	}
+	block, ok := a.block(lines, "proxy-providers", len(a.sources), func(i int, indent string) ([]string, bool) {
+		return a.sourceLines(lines, i, indent)
+	})
+	if !ok || a.own == "" {
+		return block, ok
+	}
+	at := keyIndex(a.c.root, "proxies")
+	key := a.c.root.Content[at]
+	if key.Column != 1 {
+		return nil, false
+	}
+	// The comment above named the set the nodes became.
+	start, end := key.Line-1, blockEnd(lines, a.c.root, at)
+	for start > 0 && strings.HasPrefix(lines[start-1], "#") {
+		start--
+	}
+	if keyIndex(a.c.root, "proxy-providers") < 0 {
+		// The providers take the place of the nodes.
+		return []edit{{start, end, block[0].with}}, true
+	}
+	// With the blank lines after, when blank lines come before.
+	if start > 0 && strings.TrimSpace(lines[start-1]) == "" {
+		for end < len(lines) && strings.TrimSpace(lines[end]) == "" {
+			end++
+		}
+	}
+	return append(block, edit{start, end, nil}), true
+}
+
+// block writes a top-level mapping of n entries in place of the one the
+// config has, or adds it above the keys that come after it.
+func (a *adopter) block(lines []string, name string, n int, entry func(int, string) ([]string, bool)) ([]edit, bool) {
+	with := []string{name + ":"}
 	indent := "  "
-	at := keyIndex(a.c.root, "rule-providers")
+	at := keyIndex(a.c.root, name)
 	if at >= 0 {
 		if v := a.c.root.Content[at+1]; v.Kind == yaml.MappingNode && v.Style&yaml.FlowStyle == 0 && len(v.Content) > 0 {
 			indent = strings.Repeat(" ", max(v.Content[0].Column-1, 1))
 		}
 	}
-	for _, p := range a.providers {
-		entry, ok := a.entryLines(p, indent)
+	for i := range n {
+		more, ok := entry(i, indent)
 		if !ok {
-			return "", false
+			return nil, false
 		}
-		block = append(block, entry...)
+		with = append(with, more...)
+	}
+	if n == 0 {
+		with[0] += " {}"
 	}
 	if at >= 0 {
 		key := a.c.root.Content[at]
 		if key.Column != 1 {
-			return "", false
+			return nil, false
 		}
-		edits = append(edits, edit{key.Line - 1, blockEnd(lines, a.c.root, at), block})
-	} else {
-		pos := len(lines)
-		if i := keyIndex(a.c.root, "rules"); i >= 0 {
-			pos = a.c.root.Content[i].Line - 1
-			// Above the comment on rules, which is about them.
+		return []edit{{key.Line - 1, blockEnd(lines, a.c.root, at), with}}, true
+	}
+	// Above what follows it in a config, with the comment that is about
+	// that.
+	next := map[string][]string{"proxy-providers": {"proxy-groups", "rule-providers", "rules"}, "rule-providers": {"rules"}}[name]
+	for _, key := range next {
+		if i := keyIndex(a.c.root, key); i >= 0 {
+			pos := a.c.root.Content[i].Line - 1
 			for pos > 0 && strings.HasPrefix(lines[pos-1], "#") {
 				pos--
 			}
-			block = append(block, "")
-		} else {
-			for pos > 0 && lines[pos-1] == "" {
-				pos--
+			if a.spaced {
+				with = append(with, "")
 			}
-			block = append([]string{""}, block...)
+			return []edit{{pos, pos, with}}, true
 		}
-		edits = append(edits, edit{pos, pos, block})
 	}
-
-	slices.SortFunc(edits, func(x, y edit) int { return y.start - x.start })
-	for _, e := range edits {
-		lines = slices.Replace(lines, e.start, e.end, e.with...)
+	pos := len(lines)
+	for pos > 0 && lines[pos-1] == "" {
+		pos--
 	}
-	out := strings.Join(lines, "\n")
-	if !a.check(out) {
-		return "", false
+	if a.spaced {
+		with = append([]string{""}, with...)
 	}
-	return out, true
+	return []edit{{pos, pos, with}}, true
 }
 
 // ownLine reports whether an item of a block sequence is a scalar on a line
@@ -546,7 +665,7 @@ func (a *adopter) entryLines(p adoptedProvider, indent string) ([]string, bool) 
 		return lines, true
 	}
 	var lines []string
-	line := indent + scalarText(p.name) + ": { type: http, url: " + ruleset.Ref(p.id) + " }"
+	line := indent + scalarText(p.name) + ": " + a.flow("type: http, url: "+ruleset.Ref(p.id))
 	// A set already in the library keeps what was written about it.
 	if p.key != nil && !p.moved {
 		for l := range strings.SplitSeq(p.key.HeadComment, "\n") {
@@ -561,6 +680,65 @@ func (a *adopter) entryLines(p adoptedProvider, indent string) ([]string, bool) 
 	return append(lines, line), true
 }
 
+// flow writes the entries of a flow mapping as the config writes its own.
+func (a *adopter) flow(entries string) string {
+	if a.padded {
+		return "{ " + entries + " }"
+	}
+	return "{" + entries + "}"
+}
+
+// paddedFlow reports whether the flow collections under a node are written
+// with spaces inside their brackets, { a: 1 } rather than {a: 1}, as most
+// of them are; so when there are none, as the panel takes it.
+func paddedFlow(lines []string, n *yaml.Node) bool {
+	padded, tight := 0, 0
+	var walk func(*yaml.Node)
+	walk = func(n *yaml.Node) {
+		collection := n.Kind == yaml.MappingNode || n.Kind == yaml.SequenceNode
+		if collection && n.Style&yaml.FlowStyle != 0 && len(n.Content) > 0 && n.Line >= 1 && n.Line <= len(lines) {
+			// Columns count characters, from an anchor or a tag before the bracket.
+			line := []rune(lines[n.Line-1])
+			at := n.Column - 1
+			for at >= 0 && at < len(line) && (line[at] == '&' || line[at] == '!') {
+				for at < len(line) && line[at] != ' ' {
+					at++
+				}
+				for at < len(line) && line[at] == ' ' {
+					at++
+				}
+			}
+			if at >= 0 && at+1 < len(line) && (line[at] == '{' || line[at] == '[') {
+				if line[at+1] == ' ' {
+					padded++
+				} else {
+					tight++
+				}
+			}
+		}
+		for _, c := range n.Content {
+			walk(c)
+		}
+	}
+	walk(n)
+	return padded >= tight
+}
+
+// spacedKeys reports whether a blank line comes before some top-level key
+// of the root, or the comment above it.
+func spacedKeys(lines []string, root *yaml.Node) bool {
+	for i := 2; i < len(root.Content); i += 2 {
+		pos := root.Content[i].Line - 1
+		for pos > 0 && pos <= len(lines) && strings.HasPrefix(lines[pos-1], "#") {
+			pos--
+		}
+		if pos > 0 && pos <= len(lines) && strings.TrimSpace(lines[pos-1]) == "" {
+			return true
+		}
+	}
+	return false
+}
+
 // scalarText writes a string as YAML, quoted only when it has to be.
 func scalarText(s string) string {
 	out, err := encode(&yaml.Node{Kind: yaml.DocumentNode, Content: []*yaml.Node{{Kind: yaml.ScalarNode, Tag: "!!str", Value: s}}})
@@ -571,23 +749,44 @@ func scalarText(s string) string {
 }
 
 // check reports whether an adopted text says what the adoption meant: the
-// rules in their new number, and every provider using the library.
+// rules in their new number, every provider using the library, and the
+// nodes of `proxies` gone.
 func (a *adopter) check(text string) bool {
 	c, err := Parse([]byte(text))
 	if err != nil {
 		return false
 	}
-	want := len(a.c.Rules)
-	for _, r := range a.runs {
-		want += len(r.rules) - (r.last - r.first + 1)
-	}
-	if len(c.Rules) != want || len(c.RuleProviders) != len(a.providers) {
-		return false
-	}
-	for i, p := range a.providers {
-		got := c.RuleProviders[i]
-		if id, _ := got.Library(); got.Name != p.name || id != p.id {
+	if a.movedRules {
+		want := len(a.c.Rules)
+		for _, r := range a.runs {
+			want += len(r.rules) - (r.last - r.first + 1)
+		}
+		if len(c.Rules) != want || len(c.RuleProviders) != len(a.providers) {
 			return false
+		}
+		for i, p := range a.providers {
+			got := c.RuleProviders[i]
+			if id, _ := got.Library(); got.Name != p.name || id != p.id {
+				return false
+			}
+		}
+	}
+	if a.movedNodes {
+		m := lookup(c.root, "proxy-providers")
+		if m == nil || len(m.Content) != 2*len(a.sources) || (a.own != "" && lookup(c.root, "proxies") != nil) {
+			return false
+		}
+		for i, s := range a.sources {
+			if m.Content[2*i].Value != s.name {
+				return false
+			}
+			if s.id == "" {
+				continue
+			}
+			got := c.ProxyProvider(s.name)
+			if id, _ := got.Library(); got == nil || id != s.id || got.DialerProxy != s.dialer {
+				return false
+			}
 		}
 	}
 	return true
@@ -597,20 +796,55 @@ func (a *adopter) check(text string) bool {
 // configs splice cannot follow. Blank lines and the layout of flow
 // collections are lost; comments stay.
 func (a *adopter) rewrite() ([]byte, error) {
-	m := lookup(a.c.root, "rule-providers")
+	if a.movedRules {
+		a.rewriteRules()
+	}
+	if a.movedNodes {
+		m := a.mapping("proxy-providers", "proxy-groups")
+		m.Content = nil
+		for _, s := range a.sources {
+			k, v := sourceNode(s)
+			m.Content = append(m.Content, k, v)
+		}
+		if a.own != "" {
+			i := keyIndex(a.c.root, "proxies")
+			a.c.root.Content = slices.Delete(a.c.root.Content, i, i+2)
+		}
+	}
+	if err := a.c.unalias(); err != nil {
+		return nil, err
+	}
+	// After the aliases, which may hold what a group draws with.
+	a.regroupNodes(a.c.root)
+	return encode(a.c.doc)
+}
+
+// mapping is the top-level mapping name, block style, added above the
+// first of next the config has when it has none.
+func (a *adopter) mapping(name string, next ...string) *yaml.Node {
+	m := lookup(a.c.root, name)
 	if m == nil || m.Kind != yaml.MappingNode {
 		m = &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
-		if i := keyIndex(a.c.root, "rule-providers"); i >= 0 {
+		if i := keyIndex(a.c.root, name); i >= 0 {
 			a.c.root.Content[i+1] = m
 		} else {
-			at := keyIndex(a.c.root, "rules")
-			if at < 0 {
-				at = len(a.c.root.Content)
+			at := len(a.c.root.Content)
+			for _, key := range slices.Backward(next) {
+				if i := keyIndex(a.c.root, key); i >= 0 {
+					at = i
+				}
 			}
-			a.c.root.Content = slices.Insert(a.c.root.Content, at, scalar("rule-providers"), m)
+			a.c.root.Content = slices.Insert(a.c.root.Content, at, scalar(name), m)
 		}
 	}
 	m.Style = 0
+	return m
+}
+
+// rewriteRules writes the rule-providers and the runs of rules into the
+// node tree.
+func (a *adopter) rewriteRules() {
+	m := a.mapping("rule-providers", "rules")
 	m.Content = nil
 	for _, p := range a.providers {
 		if p.id == "" {
@@ -644,10 +878,6 @@ func (a *adopter) rewrite() ([]byte, error) {
 		}
 		seq.Content = append(items, seq.Content[next:]...)
 	}
-	if err := a.c.unalias(); err != nil {
-		return nil, err
-	}
-	return encode(a.c.doc)
 }
 
 // disabledRuleSet finds the set of a rule turned off by commenting it out,

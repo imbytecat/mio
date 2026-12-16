@@ -1,7 +1,7 @@
 import { isMap, isScalar, isSeq, Scalar, type YAMLMap, type YAMLSeq } from 'yaml'
 
 import { splitRule, withTarget } from './rules'
-import { keyedItems, mapOf, namedItems, renameKey, section, seqOf, str, type Doc } from './yaml'
+import { keyedItems, namedItems, section, seqOf, str, type Doc } from './yaml'
 
 export interface Reference {
   /** Where, in words: "规则 #12", "策略组 节点选择 的成员" … */
@@ -88,7 +88,7 @@ export function referencesTo(doc: Doc, name: string): Reference[] {
       str(p.node.get('dialer-proxy')) === name ||
       (isMap(override) && str(override.get('dialer-proxy')) === name)
     ) {
-      out.push({ where: `代理集合「${p.name}」的前置代理`, path: ['proxy-providers', p.name] })
+      out.push({ where: `「${p.name}」的前置代理`, path: ['proxy-providers', p.name] })
     }
   }
   ruleItems(doc).forEach((item, i) => {
@@ -157,24 +157,7 @@ export function removeMember(doc: Doc, name: string) {
   }
 }
 
-export function renameProxyProvider(doc: Doc, from: string, to: string) {
-  const map = mapOf(doc, 'proxy-providers')
-  if (!map || !renameKey(map, from, to)) return
-  for (const g of namedItems(doc, 'proxy-groups')) {
-    const use = g.node.get('use', true)
-    if (isSeq(use)) use.items.forEach((u) => str(u) === from && setScalar(u, to))
-  }
-}
-
-export function providerUsers(doc: Doc, name: string): string[] {
-  return namedItems(doc, 'proxy-groups')
-    .filter((g) => {
-      const use = g.node.get('use', true)
-      return isSeq(use) && use.items.some((u) => str(u) === name)
-    })
-    .map((g) => g.name)
-}
-
+/** Takes a provider out of every group's `use`. */
 export function removeProviderUse(doc: Doc, name: string) {
   for (const g of namedItems(doc, 'proxy-groups')) {
     const use = g.node.get('use', true)

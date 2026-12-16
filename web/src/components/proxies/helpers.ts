@@ -198,17 +198,6 @@ export function groupInfos(doc: Doc): GroupInfo[] {
   })
 }
 
-/**
- * Groups a new subscription or set of nodes should join: the ones that already
- * use other providers, otherwise the first select group.
- */
-export function defaultProviderGroups(groups: GroupInfo[]): string[] {
-  const users = groups.filter((g) => !g.allProviders && g.use.length > 0).map((g) => g.name)
-  if (users.length > 0) return users
-  const first = groups.find((g) => g.type === 'select' && !g.allProviders)
-  return first ? [first.name] : []
-}
-
 /** Adds or removes a provider in the `use` list of a group, keeping its style. */
 export function setUse(doc: Doc, group: YAMLMap, name: string, on: boolean) {
   const list = group.get('use', true)
@@ -253,7 +242,7 @@ export function itemText(node: YAMLMap, original: string): string {
   // The comment above an item usually belongs to the list, not the item.
   delete copy.commentBefore
   delete copy.spaceBefore
-  return new Document(copy).toString(formatOptions(original))
+  return new Document(copy).toString(formatOptions(original, node))
 }
 
 export const NEW_PROXY = `name: 新节点

@@ -126,9 +126,11 @@ export function SourceOrigin({
 }) {
   if (slot)
     return (
-      <span className="truncate text-xs text-muted-foreground">分享来的配置，还没有指定订阅</span>
+      <span className="truncate text-xs text-muted-foreground">
+        分享来的配置，还没有选节点库里的订阅或节点
+      </span>
     )
-  if (!source) return <span className="truncate text-xs text-muted-foreground">订阅库里没有它</span>
+  if (!source) return <span className="truncate text-xs text-muted-foreground">节点库里没有它</span>
   if (kind === 'subscription') {
     return (
       <Mono className="truncate text-xs text-muted-foreground">
@@ -159,6 +161,8 @@ export function SourceCard({
   onRefresh,
   onOpen,
   menu,
+  toggle,
+  inactive = false,
   action,
   footer,
   problems = [],
@@ -175,15 +179,25 @@ export function SourceCard({
   onRefresh?: (() => void) | undefined
   onOpen: () => void
   menu: ReactNode
-  /** What the card needs done, in place of its status. */
+  /** A switch at the end of the title row. */
+  toggle?: ReactNode
+  /** Not in use where it is shown: the card says less. */
+  inactive?: boolean
+  /** What the card needs done, in place of its status and status dot. */
   action?: ReactNode
-  footer: ReactNode
+  footer?: ReactNode
   problems?: Diagnostic[]
   /** Whether a source of the library downloads through a proxy; undefined for others. */
   proxy?: boolean | undefined
 }) {
   return (
-    <Card data-provider={id} className="grid content-start gap-3 p-4">
+    <Card
+      data-provider={id}
+      className={cn(
+        'grid content-start gap-3 p-4',
+        inactive && 'border border-dashed bg-transparent shadow-none',
+      )}
+    >
       <div className="flex items-start gap-2.5">
         <div className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground [&_svg]:size-3.5">
           {kind === 'subscription' ? <GlobeIcon /> : <ListIcon />}
@@ -191,7 +205,7 @@ export function SourceCard({
         <button type="button" onClick={onOpen} className="grid min-w-0 flex-1 gap-0.5 text-left">
           <span className="flex min-w-0 items-center gap-2">
             <span className="truncate font-medium">{title}</span>
-            <StatusDot state={refreshing ? { status: 'pending', count: 0 } : state} />
+            {!action && <StatusDot state={refreshing ? { status: 'pending', count: 0 } : state} />}
             {badge}
           </span>
           {origin}
@@ -218,6 +232,7 @@ export function SourceCard({
             </DropdownMenuTrigger>
             <DropdownMenuContent>{menu}</DropdownMenuContent>
           </DropdownMenu>
+          {toggle && <span className="ml-1.5 flex">{toggle}</span>}
         </div>
       </div>
 
@@ -226,9 +241,11 @@ export function SourceCard({
           <StatusText state={state} proxy={proxy} />
         </div>
       )}
-      <UsageBlock state={state} />
+      {!inactive && <UsageBlock state={state} />}
 
-      <div className="flex min-w-0 items-center gap-1.5 border-t pt-3 text-xs">{footer}</div>
+      {footer && (
+        <div className="flex min-w-0 items-center gap-1.5 border-t pt-3 text-xs">{footer}</div>
+      )}
       <Problems items={problems} />
     </Card>
   )

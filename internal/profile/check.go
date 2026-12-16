@@ -7,21 +7,26 @@ import (
 	"strings"
 
 	"github.com/imbytecat/mio/internal/node"
-	"github.com/imbytecat/mio/internal/source"
 )
 
 var groupTypes = []string{"select", "url-test", "fallback", "load-balance"}
 
 // Check returns structural and semantic problems. Errors would make Mihomo
-// refuse the config; warnings point at things that are probably mistakes.
-func (c *Config) Check() []Diagnostic {
-	d := &checker{c: c, out: slices.Clone(c.Problems)}
+// refuse the config, or keep Mio from compiling it; warnings point at things
+// that are probably mistakes.
+//
+// placed is what Place gives for the providers whose nodes Mio knows. Their
+// nodes can be named like any outbound: as group members, rule targets and
+// dialers. While the nodes of a source are not known yet, a name nothing
+// else has may be one of them, which is only a warning.
+func (c *Config) Check(placed map[string][]ProviderNode) []Diagnostic {
+	d := &checker{c: c, out: slices.Clone(c.Problems), placed: placed, nodeOf: map[string]string{}, named: map[string]bool{}}
 	d.names()
 	d.proxies()
-	d.proxyProviders()
 	d.groups()
-	d.ruleProviders()
 	d.rules()
+	d.proxyProviders()
+	d.ruleProviders()
 	if d.out == nil {
 		d.out = []Diagnostic{}
 	}
@@ -31,12 +36,34 @@ func (c *Config) Check() []Diagnostic {
 type checker struct {
 	c   *Config
 	out []Diagnostic
-	// outbound names usable as a rule target or group member
+	// outbounds are the names a rule target or group member can be, by
+	// kind: builtin, proxy, node or group.
 	outbounds map[string]string
+	placed    map[string][]ProviderNode
+	// nodeOf names the provider of every node it places.
+	nodeOf map[string]string
+	// pending names the providers whose nodes are not known yet.
+	pending []string
+	// named holds the outbounds the config names somewhere.
+	named map[string]bool
 }
 
 func (d *checker) add(level string, line int, msg string, path ...any) {
 	d.out = append(d.out, Diagnostic{Level: level, Path: path, Line: line, Message: msg})
+}
+
+// outbound checks a name the config uses as an outbound. msg says it is
+// missing, which is certain only once the nodes of every source are known.
+func (d *checker) outbound(name string, line int, msg string, path ...any) {
+	d.named[name] = true
+	if _, ok := d.outbounds[name]; ok {
+		return
+	}
+	if len(d.pending) > 0 {
+		d.add("warning", line, fmt.Sprintf("%s，除非它在还没下载好的「%s」里", msg, strings.Join(d.pending, "」「")), path...)
+		return
+	}
+	d.add("error", line, msg, path...)
 }
 
 func (d *checker) names() {
@@ -69,50 +96,39 @@ func (d *checker) names() {
 			d.add("error", g.Line, fmt.Sprintf("策略组 %s 与%s重名", g.Name, what), "proxy-groups", i)
 			continue
 		}
-		// The group's own members become a provider named after the group.
-		if d.c.ProxyProvider(g.Name) != nil && (len(g.Proxies) > 0 || g.IncludeAll || g.IncludeAllProxies) {
-			d.add("error", g.Line, fmt.Sprintf("策略组 %s 与代理集合重名", g.Name), "proxy-groups", i)
-		}
 		d.outbounds[g.Name] = "group"
+	}
+	// Place gives nodes names nothing else has.
+	for _, p := range d.c.ProxyProviders {
+		nodes, known := d.placed[p.Name]
+		if _, ok := p.Library(); ok && !known {
+			d.pending = append(d.pending, p.Name)
+		}
+		for _, n := range nodes {
+			d.outbounds[n.As] = "node"
+			d.nodeOf[n.As] = p.Name
+		}
 	}
 }
 
+// proxies checks the nodes written into the config, which have to move into
+// the node library.
 func (d *checker) proxies() {
-	dialers := map[string]string{}
+	if len(d.c.Proxies) == 0 {
+		return
+	}
 	for i, p := range d.c.Proxies {
-		if p.Type == "" {
+		if p.Type == "" && p.Name != "" {
 			d.add("error", p.Line, fmt.Sprintf("节点 %s 缺少 type", p.Name), "proxies", i)
 		}
-		if dialer := str(p.Spec["dialer-proxy"]); dialer != "" {
-			if _, ok := d.outbounds[dialer]; !ok {
-				d.add("error", p.Line, fmt.Sprintf("节点 %s 的前置代理 %s 不存在", p.Name, dialer), "proxies", i)
-			} else if dialer == p.Name {
-				d.add("error", p.Line, fmt.Sprintf("节点 %s 不能把自己作为前置代理", p.Name), "proxies", i)
-			} else {
-				dialers[p.Name] = dialer
-			}
-		}
 	}
-	// Mihomo refuses chains that come back to where they started.
-	reported := map[string]bool{}
-	for i, p := range d.c.Proxies {
-		chain := []string{p.Name}
-		for next, ok := dialers[p.Name]; ok; next, ok = dialers[next] {
-			chain = append(chain, next)
-			if next == p.Name {
-				if !reported[p.Name] {
-					for _, n := range chain {
-						reported[n] = true
-					}
-					d.add("error", p.Line, "前置代理循环："+strings.Join(chain, " → "), "proxies", i)
-				}
-				break
-			}
-			if len(chain) > len(dialers)+1 {
-				break
-			}
-		}
+	line := lookup(d.c.root, "proxies").Line
+	if why := unadoptableProxies(d.c.Proxies); why != "" {
+		d.add("error", line, fmt.Sprintf("有 %d 个节点直接写在配置里，%s，改好后移入节点库才能使用", len(d.c.Proxies), why), "proxies")
+		return
 	}
+	d.out = append(d.out, Diagnostic{Level: "error", Path: []any{"proxies"}, Line: line, Fix: FixAdopt,
+		Message: fmt.Sprintf("有 %d 个节点直接写在配置里，移入节点库后才能使用", len(d.c.Proxies))})
 }
 
 func validURL(s string) bool {
@@ -120,91 +136,77 @@ func validURL(s string) bool {
 	return err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != ""
 }
 
+// libraryKeys are what an entry using a source of the library may say: the
+// rest is the source's, in the library.
+var libraryKeys = []string{"type", "url", "dialer-proxy"}
+
 func (d *checker) proxyProviders() {
-	used := map[string]bool{}
-	all := false
-	for _, g := range d.c.Groups {
-		all = all || g.IncludeAll || g.IncludeAllProviders
-		for _, name := range g.Use {
-			used[name] = true
+	// Through whose nodes the nodes of a provider connect.
+	via := map[string]string{}
+	for _, p := range d.c.ProxyProviders {
+		if _, ok := p.Library(); ok && p.DialerProxy != "" {
+			d.outbound(p.DialerProxy, p.Line, fmt.Sprintf("%s 的前置代理 %s 不存在", p.Name, p.DialerProxy), "proxy-providers", p.Name)
+			if from, ok := d.nodeOf[p.DialerProxy]; ok {
+				via[p.Name] = from
+			}
 		}
 	}
+	all := slices.ContainsFunc(d.c.Groups, func(g Group) bool { return g.IncludeAll || g.IncludeAllProviders })
 	for _, p := range d.c.ProxyProviders {
 		path := []any{"proxy-providers", p.Name}
-		switch p.Type {
-		case "http":
-			if source.IsSlot(p.URL) {
-				d.add("error", p.Line, fmt.Sprintf("代理集合 %s 还没有指定订阅，在「节点」页给它选一个", p.Name), path...)
-			} else if _, ok := source.IDOf(p.URL); !ok && !validURL(p.URL) {
-				d.add("error", p.Line, fmt.Sprintf("代理集合 %s 需要完整的 http(s) 订阅地址", p.Name), path...)
-			}
-		case "file":
-			d.add("error", p.Line, fmt.Sprintf("代理集合 %s 是设备上的文件，Mio 无法把它编译进配置，请改用 http 或 inline", p.Name), path...)
-		case "inline":
-			if len(p.Payload) == 0 {
-				d.add("warning", p.Line, fmt.Sprintf("代理集合 %s 还没有节点", p.Name), path...)
-			}
-			d.payload(p)
-		case "":
-			d.add("error", p.Line, fmt.Sprintf("代理集合 %s 缺少 type（http 或 inline）", p.Name), path...)
-		default:
-			d.add("error", p.Line, fmt.Sprintf("代理集合 %s 的 type 只能是 http 或 inline", p.Name), path...)
-		}
-		for _, key := range []struct{ value, label string }{{p.Filter, "filter"}, {p.ExcludeFilter, "exclude-filter"}} {
-			if _, err := node.ParsePatterns(key.value); err != nil {
-				d.add("error", p.Line, fmt.Sprintf("代理集合 %s 的 %s：%s", p.Name, key.label, err.Error()), path...)
-			}
-		}
-		if err := node.CheckOverride(p.Override); err != nil {
-			d.add("error", p.Line, fmt.Sprintf("代理集合 %s：%s", p.Name, err.Error()), path...)
-		}
-		for _, dialer := range []string{p.DialerProxy, str(p.Override["dialer-proxy"])} {
-			if dialer == "" {
-				continue
-			}
-			if _, ok := d.outbounds[dialer]; !ok {
-				d.add("error", p.Line, fmt.Sprintf("代理集合 %s 的前置代理 %s 不存在", p.Name, dialer), path...)
-			}
-		}
-		if !all && !used[p.Name] {
-			d.add("warning", p.Line, fmt.Sprintf("代理集合 %s 没有被任何策略组使用", p.Name), path...)
-		}
-	}
-}
-
-// payload checks the proxies an inline provider lists.
-func (d *checker) payload(p ProxyProvider) {
-	seen := map[string]bool{}
-	for i, m := range p.Payload {
-		path := []any{"proxy-providers", p.Name, "payload", i}
-		name := str(m["name"])
-		if name == "" {
-			d.add("error", p.Line, fmt.Sprintf("代理集合 %s 的第 %d 个节点缺少 name", p.Name, i+1), path...)
+		if p.Slot() {
+			d.add("error", p.Line, fmt.Sprintf("%s 还没有选用节点库里的订阅或节点，在「节点」页给它选一个", p.Name), path...)
 			continue
 		}
-		if seen[name] {
-			d.add("warning", p.Line, fmt.Sprintf("代理集合 %s 里有多个节点叫 %s，只有第一个生效", p.Name, name), path...)
+		if _, ok := p.Library(); !ok {
+			if why := unadoptableProvider(p); why != "" {
+				d.add("error", p.Line, fmt.Sprintf("代理集合 %s %s，移不进节点库，请删除或改写", p.Name, why), path...)
+				continue
+			}
+			d.out = append(d.out, Diagnostic{Level: "error", Path: path, Line: p.Line, Fix: FixAdopt,
+				Message: fmt.Sprintf("代理集合 %s 写在配置里，移入节点库后才能使用", p.Name)})
+			continue
 		}
-		seen[name] = true
-		if str(m["type"]) == "" {
-			d.add("error", p.Line, fmt.Sprintf("节点 %s 缺少 type", name), path...)
+		if extra := slices.DeleteFunc(slices.Clone(p.Keys), func(k string) bool { return slices.Contains(libraryKeys, k) }); len(extra) > 0 {
+			d.add("error", p.Line, fmt.Sprintf("%s 的 %s 在节点库里设置，配置里只能给它选前置代理（dialer-proxy）", p.Name, strings.Join(extra, "、")), path...)
 		}
-		if dialer := str(m["dialer-proxy"]); dialer != "" {
-			if _, ok := d.outbounds[dialer]; !ok {
-				d.add("error", p.Line, fmt.Sprintf("节点 %s 的前置代理 %s 不存在", name, dialer), path...)
+		used := all || slices.ContainsFunc(d.c.Groups, func(g Group) bool { return slices.Contains(g.Use, p.Name) }) ||
+			slices.ContainsFunc(d.placed[p.Name], func(n ProviderNode) bool { return d.named[n.As] })
+		if _, known := d.placed[p.Name]; !used && known {
+			d.add("warning", p.Line, fmt.Sprintf("%s 的节点没有用在任何策略组里", p.Name), path...)
+		}
+	}
+	// Nodes that connect through their own source, at the end of the day,
+	// never connect.
+	reported := map[string]bool{}
+	for _, p := range d.c.ProxyProviders {
+		chain := []string{p.Name}
+		for at, ok := via[p.Name]; ok && !reported[p.Name]; at, ok = via[at] {
+			chain = append(chain, at)
+			if at == p.Name {
+				msg := fmt.Sprintf("%s 的节点不能用自己的节点作前置代理", p.Name)
+				if len(chain) > 2 {
+					msg = "前置代理循环：" + strings.Join(chain, " → ")
+				}
+				for _, name := range chain {
+					reported[name] = true
+				}
+				d.add("error", p.Line, msg, "proxy-providers", p.Name)
+				break
+			}
+			if len(chain) > len(via)+1 {
+				break // a circle further along, reported from one of its providers
 			}
 		}
 	}
 }
 
 func (d *checker) member(name string, line int, path ...any) {
-	if _, ok := d.outbounds[name]; !ok {
-		if d.c.ProxyProvider(name) != nil {
-			d.add("error", line, fmt.Sprintf("%s 是代理集合，请放到 use 而不是 proxies", name), path...)
-			return
-		}
-		d.add("error", line, fmt.Sprintf("成员 %s 不存在", name), path...)
+	if _, ok := d.outbounds[name]; !ok && d.c.ProxyProvider(name) != nil {
+		d.add("error", line, fmt.Sprintf("%s 是代理集合，请放到 use 而不是 proxies", name), path...)
+		return
 	}
+	d.outbound(name, line, fmt.Sprintf("成员 %s 不存在", name), path...)
 }
 
 func (d *checker) groups() {
@@ -231,14 +233,21 @@ func (d *checker) groups() {
 		if len(g.Proxies) == 0 && len(g.Use) == 0 && !g.IncludeAll && !g.IncludeAllProxies && !g.IncludeAllProviders {
 			d.add("error", g.Line, fmt.Sprintf("策略组 %s 没有成员：添加 proxies、use 或打开 include-all", g.Name), path...)
 		}
+		// All proxies are the ones written into the config, which have to
+		// move into the library.
+		if g.IncludeAllProxies && !g.IncludeAll && !g.IncludeAllProviders && len(d.c.Proxies) == 0 {
+			d.add("warning", g.Line, fmt.Sprintf("策略组 %s 的 include-all-proxies 只选直接写在配置里的节点，这里没有；节点库的节点用 include-all 或 use 选", g.Name), path...)
+		}
 		for _, key := range []struct{ value, label string }{{g.Filter, "filter"}, {g.ExcludeFilter, "exclude-filter"}} {
 			if _, err := node.ParsePatterns(key.value); err != nil {
 				d.add("error", g.Line, fmt.Sprintf("策略组 %s 的 %s：%s", g.Name, key.label, err.Error()), path...)
 			}
 		}
 		if g.EmptyFallback != "" {
-			if kind := d.outbounds[g.EmptyFallback]; kind == "" || kind == "group" {
+			if d.outbounds[g.EmptyFallback] == "group" {
 				d.add("error", g.Line, fmt.Sprintf("策略组 %s 的 empty-fallback 需要是节点或内置出口", g.Name), path...)
+			} else {
+				d.outbound(g.EmptyFallback, g.Line, fmt.Sprintf("策略组 %s 的 empty-fallback %s 不存在", g.Name, g.EmptyFallback), path...)
 			}
 		}
 	}
@@ -337,9 +346,7 @@ func (d *checker) rules() {
 		default:
 			d.add("error", r.Line, "规则只能用规则集合、GEOSITE、GEOIP 或 MATCH，这条也放不进规则集合，请改写或删除", path...)
 		}
-		if _, ok := d.outbounds[r.Target]; !ok {
-			d.add("error", r.Line, fmt.Sprintf("出口 %s 不存在", r.Target), path...)
-		}
+		d.outbound(r.Target, r.Line, fmt.Sprintf("出口 %s 不存在", r.Target), path...)
 	}
 	if len(d.c.Rules) > 0 && matchAt < 0 {
 		d.add("warning", 0, "最后没有 MATCH 规则：没命中任何规则的连接会直连", "rules")

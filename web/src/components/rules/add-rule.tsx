@@ -12,8 +12,8 @@ import { insertRules, splitRule } from '@/lib/rules'
 import { setsByName } from '@/lib/rulesets'
 import type { RuleSet } from '@/lib/types'
 import { cn } from '@/lib/utils'
-import { BUILTINS, outboundNames } from '@/lib/yaml'
-import { docOf, useDoc, useEditor } from '@/store/editor'
+import { BUILTINS } from '@/lib/yaml'
+import { docOf, useEditor, useOutboundNames } from '@/store/editor'
 
 import { conditionKey, conditionOf, newRule, type Condition } from './condition'
 import { ConditionPicker } from './condition-picker'
@@ -51,13 +51,13 @@ export function AddRule({
   const profileId = useEditor((s) => s.profileId)
   const library = useQuery({ queryKey: ['rulesets'], queryFn: api.ruleSets })
   const [condition, setCondition] = useState<Condition | null>(null)
-  const doc = useDoc()
   const [chosen, setTarget] = useState(() => localStorage.getItem(targetKey(profileId)) ?? '')
   // An exit remembered from before that has since been renamed or removed is no choice.
-  const target = useMemo(() => {
-    const { groups, proxies } = outboundNames(doc)
-    return [...groups, ...proxies, ...BUILTINS].includes(chosen) ? chosen : ''
-  }, [doc, chosen])
+  const { groups, proxies } = useOutboundNames()
+  const target = useMemo(
+    () => ([...groups, ...proxies, ...BUILTINS].includes(chosen) ? chosen : ''),
+    [groups, proxies, chosen],
+  )
   const [picking, setPicking] = useState(false)
   const [choosingTarget, setChoosingTarget] = useState(false)
   const addButton = useRef<HTMLButtonElement>(null)

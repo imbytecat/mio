@@ -6,29 +6,29 @@ import type { Source } from '@/lib/types'
 import { edit, parseDoc } from '@/lib/yaml'
 
 import {
-  addRefs,
+  addSource,
   assignSource,
   changed,
   checkDraft,
+  distinct,
   downloadHint,
+  dropSource,
   formOf,
+  groupsForNew,
   idOf,
   kindOf,
-  moveToLibrary,
   newNodeText,
   nodesFromYAML,
   providersOf,
   readNodes,
-  readUse,
   refOf,
   sameSpec,
-  specFromProvider,
+  setDialer,
   specOf,
   validateForm,
   validProxy,
   withDraft,
   writeNodes,
-  writeRef,
   type Draft,
 } from './model'
 
@@ -50,28 +50,22 @@ describe('addresses', () => {
     expect(idOf('https://example.com/sub')).toBeNull()
   })
 
-  it('tells library providers from those written into the config', () => {
+  it('tells library providers from slots and those written into the config', () => {
     const doc = parseDoc(`proxy-providers:
-  a: {type: http, url: "mio://sources/abcdefghij"}
+  a: {type: http, url: "mio://sources/abcdefghij", dialer-proxy: 中转}
   b: {type: http, url: "https://example.com/sub"}
   c: {type: inline, payload: [{name: x, type: direct}]}
+  d: {type: http, url: "mio://sources/"}
 `)
     const list = providersOf(doc)
-    expect(list.map((p) => [p.name, p.kind])).toEqual([
-      ['a', 'library'],
-      ['b', 'raw'],
-      ['c', 'raw'],
+    expect(list.map((p) => [p.name, p.id, p.dialer])).toEqual([
+      ['a', 'abcdefghij', '中转'],
+      ['b', null, ''],
+      ['c', null, ''],
+      ['d', '', ''],
     ])
-    expect(list[2]!.kind === 'raw' && list[2]!.nodes).toEqual(['x'])
     expect(kindOf(list[0]!, [source('abcdefghij', 'A', 'nodes')])).toBe('nodes')
-    expect(kindOf(list[2]!, undefined)).toBe('nodes')
-  })
-
-  it('reads the slot a shared profile left as a library provider without a source', () => {
-    const [slot] = providersOf(
-      parseDoc('proxy-providers:\n  机场: {type: http, url: "mio://sources/"}\n'),
-    )
-    expect(slot).toMatchObject({ kind: 'library', name: '机场', id: '' })
+    expect(kindOf(list[0]!, undefined)).toBe('subscription')
   })
 })
 
@@ -93,6 +87,20 @@ describe('nodes of a set', () => {
   it('keeps block scalars valid', () => {
     const text = writeNodes([{ text: 'name: a\ntype: ss\nnote: |\n  line one\n\n  line two\n' }])
     expect(parse(text)).toEqual([{ name: 'a', type: 'ss', note: 'line one\n\nline two\n' }])
+  })
+
+  it('names nodes going into a set apart from what it has', () => {
+    const added = nodesFromYAML(
+      [
+        { yaml: '{name: 家宽, type: socks5, server: a, port: 1}', name: '家宽' },
+        { yaml: '{name: 公司, type: http, server: b, port: 2}', name: '公司' },
+      ],
+      [],
+    )
+    const into = distinct(added, ['家宽'])
+    expect(into.map((n) => n.summary.name)).toEqual(['家宽 2', '公司'])
+    expect(parse(into[0]!.text)).toMatchObject({ name: '家宽 2', server: 'a' })
+    expect(into[1]).toBe(added[1])
   })
 
   it('names pasted nodes apart from the set', () => {
@@ -177,141 +185,81 @@ describe('the library form', () => {
     expect(sameSpec({ ...spec, set: { udp: true, 'skip-cert-verify': false } }, spec)).toBe(true)
   })
 
-  it('checks names against the library and the profile', () => {
+  it('checks names against the library', () => {
     const form = formOf(null, 'nodes')
-    expect(validateForm(form, [], null)).toEqual({ nodes: '至少添加一个节点' })
+    expect(validateForm(form, [])).toEqual({ nodes: '至少添加一个节点' })
     form.name = 'A'
-    expect(validateForm(form, ['A'], null).name).toBe('订阅库里已经有这个名字了')
-    expect(validateForm(form, [], { providers: ['A'], groups: [] }).name).toContain('代理集合')
-    expect(validateForm(form, [], { providers: [], groups: ['A'] }).name).toContain('策略组')
+    expect(validateForm(form, ['A']).name).toBe('节点库里已经有这个名字了')
   })
 })
 
-describe('using a source in a profile', () => {
-  const base = `proxy-groups:
-  - {name: 选择, type: select, proxies: [DIRECT], use: [old]}
-  - {name: 自动, type: url-test, include-all: true}
-proxy-providers:
-  old: {type: http, url: "mio://sources/aaaaaaaaaa"}
-`
+describe('using sources in a profile', () => {
+  const groups = (text: string) => groupInfos(parseDoc(text))
 
-  it('renames, links and joins groups', () => {
-    const groups = groupInfos(parseDoc(base))
-    const use = { ...readUse(parseDoc(base), 'old', groups), dialer: '中转', hcEnable: true }
-    expect(use.groups).toEqual(['选择'])
-    const out = edit(base, (d) => writeRef(d, 'old', '机场', 'bbbbbbbbbb', use, groups))!
-    expect(parse(out)).toEqual({
+  it('joins the groups that list every source, or lets include-all take it', () => {
+    const lists = `proxy-groups:
+  - {name: 全部, type: select, use: [机场, 家]}
+  - {name: 香港, type: url-test, use: [机场], filter: 港}
+  - {name: 自动, type: url-test, include-all: true}
+`
+    expect(groupsForNew(groups(lists), ['机场', '家'])).toEqual(['全部'])
+    expect(groupsForNew(groups(lists), ['机场', '家', '备用'])).toEqual([])
+    // The first source goes where devices see it.
+    const plain = 'proxy-groups:\n  - {name: 选择, type: select, proxies: [DIRECT]}\n'
+    expect(groupsForNew(groups(plain), [])).toEqual(['选择'])
+    expect(groupsForNew(groups(lists), [])).toEqual([])
+  })
+
+  it('adds a source under a name of its own, and takes it away again', () => {
+    const base = `proxy-groups:
+  - {name: 选择, type: select, proxies: [DIRECT], use: [机场]}
+  - {name: 家, type: select, proxies: [DIRECT]}
+proxy-providers:
+  机场: {type: http, url: "mio://sources/aaaaaaaaaa"}
+`
+    let done: ReturnType<typeof addSource> | undefined
+    const out = edit(base, (d) => {
+      done = addSource(d, source('bbbbbbbbbb', '家', 'nodes'))
+    })!
+    expect(done).toEqual({ name: '家 2', joined: ['选择'] })
+    expect(out).toContain('家 2: {type: http, url: mio://sources/bbbbbbbbbb}')
+    expect(out).toContain('use: [机场, 家 2]')
+
+    const back = edit(out, (d) => dropSource(d, '家 2'))!
+    expect(parse(back)).toEqual(parse(base))
+    const none = edit(base, (d) => dropSource(d, '机场'))!
+    expect(parse(none)).toEqual({
       'proxy-groups': [
-        { name: '选择', type: 'select', proxies: ['DIRECT'], use: ['机场'] },
-        { name: '自动', type: 'url-test', 'include-all': true },
+        { name: '选择', type: 'select', proxies: ['DIRECT'] },
+        { name: '家', type: 'select', proxies: ['DIRECT'] },
       ],
+      'proxy-providers': {},
+    })
+  })
+
+  it('sets what nodes connect through', () => {
+    const base = 'proxy-providers:\n  机场: {type: http, url: "mio://sources/aaaaaaaaaa"}\n'
+    const out = edit(base, (d) => setDialer(d, '机场', '中转'))!
+    expect(parse(out)).toEqual({
       'proxy-providers': {
-        机场: {
-          type: 'http',
-          url: 'mio://sources/bbbbbbbbbb',
-          'dialer-proxy': '中转',
-          'health-check': { enable: true },
-        },
+        机场: { type: 'http', url: 'mio://sources/aaaaaaaaaa', 'dialer-proxy': '中转' },
       },
     })
+    expect(parse(edit(out, (d) => setDialer(d, '机场', ''))!)).toEqual(parse(base))
   })
 
   it('fills a slot with a source of the library, keeping its name and use', () => {
     const shared = `proxy-groups:
   - {name: 选择, type: select, use: [机场]}
 proxy-providers:
-  机场: {type: http, url: "mio://sources/", filter: 香港}
+  机场: {type: http, url: "mio://sources/", dialer-proxy: 中转}
 `
     const out = edit(shared, (d) => assignSource(d, '机场', 'bbbbbbbbbb'))!
     expect(parse(out)).toEqual({
       'proxy-groups': [{ name: '选择', type: 'select', use: ['机场'] }],
       'proxy-providers': {
-        机场: { type: 'http', url: 'mio://sources/bbbbbbbbbb', filter: '香港' },
+        机场: { type: 'http', url: 'mio://sources/bbbbbbbbbb', 'dialer-proxy': '中转' },
       },
-    })
-  })
-
-  it('fills a slot with a new source, under the name the source got', () => {
-    const shared = `proxy-groups:
-  - {name: 选择, type: select, use: [机场]}
-proxy-providers:
-  机场: {type: http, url: "mio://sources/", health-check: {enable: true, interval: 300}}
-`
-    const groups = groupInfos(parseDoc(shared))
-    const use = readUse(parseDoc(shared), '机场', groups)
-    expect(use).toMatchObject({ groups: ['选择'], hcEnable: true, hcInterval: '300' })
-    const out = edit(shared, (d) => writeRef(d, '机场', '我的机场', 'cccccccccc', use, groups))!
-    expect(parse(out)).toEqual({
-      'proxy-groups': [{ name: '选择', type: 'select', use: ['我的机场'] }],
-      'proxy-providers': {
-        我的机场: {
-          type: 'http',
-          url: 'mio://sources/cccccccccc',
-          'health-check': { enable: true, interval: 300 },
-        },
-      },
-    })
-  })
-
-  it('adds sources of the library under names of their own', () => {
-    const out = edit(base, (d) => {
-      expect(
-        addRefs(d, [source('cccccccccc', 'old'), source('dddddddddd', '家')], ['选择']),
-      ).toEqual(['old 2', '家'])
-    })!
-    const doc = parse(out) as Record<string, Record<string, unknown>>
-    expect(Object.keys(doc['proxy-providers']!)).toEqual(['old', 'old 2', '家'])
-    expect(out).toContain('use: [old, old 2, 家]')
-  })
-})
-
-describe('moving providers into the library', () => {
-  const text = `proxy-providers:
-  机场:
-    type: http
-    url: https://example.com/sub
-    interval: 86400
-    header: {User-Agent: [clash.meta]}
-    filter: 港
-    health-check: {enable: true, url: https://cp.cloudflare.com}
-    override:
-      additional-prefix: "A | "
-      proxy-name: [{pattern: IPLC, target: 专线}]
-      udp: true
-      ip-version: ipv4
-  家:
-    type: inline
-    payload:
-      - {name: a, type: direct}
-`
-
-  it('takes over downloads, nodes and processing', () => {
-    const [airport, home] = providersOf(parseDoc(text))
-    expect(specFromProvider(airport!, ['机场'])).toEqual({
-      name: '机场 2',
-      kind: 'subscription',
-      url: 'https://example.com/sub',
-      header: { 'User-Agent': ['clash.meta'] },
-      interval: 86400,
-      filter: '港',
-      rename: [{ pattern: 'IPLC', target: '专线' }],
-      prefix: 'A | ',
-      set: { udp: true },
-    })
-    const set = specFromProvider(home!, [])!
-    expect(set.kind).toBe('nodes')
-    expect(parse(set.nodes!)).toEqual([{ name: 'a', type: 'direct' }])
-  })
-
-  it('leaves the profile only how it uses them', () => {
-    const out = edit(text, (d) => moveToLibrary(d, '机场', 'eeeeeeeeee'))!
-    expect(
-      (parse(out) as Record<string, Record<string, unknown>>)['proxy-providers']!['机场'],
-    ).toEqual({
-      type: 'http',
-      url: 'mio://sources/eeeeeeeeee',
-      'health-check': { enable: true, url: 'https://cp.cloudflare.com' },
-      override: { 'ip-version': 'ipv4' },
     })
   })
 })
