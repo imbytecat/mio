@@ -7,6 +7,7 @@ LABEL org.opencontainers.image.title=Mio \
       org.opencontainers.image.licenses=GPL-3.0-only
 # 由 nonroot 用户创建，Docker 首次挂载空卷时会沿用它的属主。
 WORKDIR /data
+ENV MIO_CONTAINER=1
 COPY dist/release/mio_linux_${TARGETARCH}_*/mio /mio
 EXPOSE 8787
 ENTRYPOINT ["/mio"]

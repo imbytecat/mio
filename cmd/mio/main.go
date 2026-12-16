@@ -19,6 +19,7 @@ import (
 	"github.com/imbytecat/mio/internal/logs"
 	"github.com/imbytecat/mio/internal/server"
 	"github.com/imbytecat/mio/internal/store"
+	"github.com/imbytecat/mio/internal/update"
 	"github.com/imbytecat/mio/internal/upstream"
 	"github.com/imbytecat/mio/web"
 )
@@ -67,7 +68,11 @@ func main() {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(2)
 	}
-	if err := run(*addr, *dir); err != nil {
+	updates := update.New(version)
+	if err = run(*addr, *dir, updates); err == nil {
+		err = updates.RestartIfReady()
+	}
+	if err != nil {
 		slog.Error("Mio 异常退出", "error", err)
 		os.Exit(1)
 	}
@@ -80,7 +85,7 @@ func envOr(key, fallback string) string {
 	return fallback
 }
 
-func run(addr, dir string) error {
+func run(addr, dir string, updates *update.Manager) error {
 	listener, err := net.Listen("tcp", addr)
 	if err != nil {
 		return err
@@ -101,14 +106,18 @@ func run(addr, dir string) error {
 	defer stop()
 	// Each download sets its own deadline.
 	fetcher := upstream.New(ctx, st, &http.Client{})
-	srv := server.New(st, a, fetcher, web.FS())
+	srv := server.New(st, a, fetcher, web.FS(), updates)
 
 	httpServer := http.Server{Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: time.Minute,
 		ErrorLog: slog.NewLogLogger(slog.Default().Handler(), slog.LevelError)}
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		<-ctx.Done()
+		select {
+		case <-ctx.Done():
+		case <-updates.Ready():
+			stop()
+		}
 		slog.Info("正在关闭 Mio")
 		shutdown, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()

@@ -20,6 +20,8 @@ import type {
   Source,
   SourcePreview,
   SourceSpec,
+  SystemInfo,
+  SystemUpdate,
   Target,
   Template,
   Version,
@@ -110,6 +112,10 @@ export const api = {
   changePassword: (current: string, next: string) =>
     post<{ ok: true }>('/api/password', { current, next }),
   sessions: () => get<BrowserSession[]>('/api/sessions'),
+  system: () => get<SystemInfo>('/api/system'),
+  checkUpdate: () => get<SystemUpdate>('/api/system/update'),
+  installUpdate: ({ version, assetId }: SystemUpdate) =>
+    post<{ ok: true }>('/api/system/update', { version, assetId }),
   revokeOtherSessions: () => del<{ revoked: number }>('/api/sessions/others'),
   revokeSession: (id: string) => del<{ ok: true }>(`/api/sessions/${enc(id)}`),
   /** Replaces configs, the libraries and links with the backup file's. */

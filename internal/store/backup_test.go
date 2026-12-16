@@ -173,3 +173,28 @@ func TestRestoreRejectsOtherFiles(t *testing.T) {
 		t.Errorf("temporary files left: %v", left)
 	}
 }
+
+func TestBackupBeforeUpdate(t *testing.T) {
+	s := open(t)
+	for _, name := range []string{"first", "second"} {
+		if _, err := s.CreateProfile(name, "rules: []"); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.BackupBeforeUpdate(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := take(t, s)
+	f, err := os.Open(filepath.Join(s.dir, "mio-before-update.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	restored := open(t)
+	if _, err := restored.Restore(f); err != nil {
+		t.Fatal(err)
+	}
+	if got := take(t, restored); !reflect.DeepEqual(got, want) {
+		t.Errorf("restored backup: got %+v, want %+v", got, want)
+	}
+}

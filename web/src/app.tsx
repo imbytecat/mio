@@ -17,6 +17,7 @@ import { ProfileRoutes } from './pages/profile'
 import { RuleSetsPage } from './pages/rulesets'
 import { ProfilesPage, SettingsPage } from './pages/settings'
 import { SourcesPage } from './pages/sources'
+import { SystemPage } from './pages/system'
 import { unloadProfile } from './store/editor'
 
 setUnauthorizedHandler(() => {
@@ -59,6 +60,11 @@ function Routes() {
       <Route path="/settings">
         <Shell title="系统设置">
           <SettingsPage />
+        </Shell>
+      </Route>
+      <Route path="/system">
+        <Shell title="系统信息">
+          <SystemPage />
         </Shell>
       </Route>
       <Route path="/sources">

@@ -22,6 +22,7 @@ import (
 	"github.com/imbytecat/mio/internal/ruleset"
 	"github.com/imbytecat/mio/internal/source"
 	"github.com/imbytecat/mio/internal/store"
+	"github.com/imbytecat/mio/internal/update"
 	"github.com/imbytecat/mio/internal/upstream"
 )
 
@@ -92,7 +93,7 @@ func newFixture(t *testing.T) *fixture {
 	fetcher := upstream.New(ctx, st, &http.Client{Timeout: 5 * time.Second})
 	web := fstest.MapFS{"index.html": {Data: []byte("<!doctype html><title>Mio</title>")}}
 	f.store = st
-	f.server = New(st, a, fetcher, web)
+	f.server = New(st, a, fetcher, web, update.New("dev"))
 	f.srv = httptest.NewServer(f.server.Handler())
 	t.Cleanup(f.srv.Close)
 	jar, _ := cookiejar.New(nil)

@@ -5,6 +5,7 @@ import {
   FileTextIcon,
   GlobeIcon,
   HistoryIcon,
+  InfoIcon,
   LayoutDashboardIcon,
   LibraryBigIcon,
   LinkIcon,
@@ -190,6 +191,13 @@ export function Palette({ editing }: { editing: boolean }) {
       icon: <MoonIcon />,
       keywords: ['theme', 'dark'],
       run: () => cycleTheme(),
+    },
+    {
+      id: 'system',
+      label: '系统信息',
+      icon: <InfoIcon />,
+      keywords: ['system', 'version', 'update', '版本', '检查更新', '运行状态'],
+      run: () => go('/system'),
     },
     {
       id: 'settings',

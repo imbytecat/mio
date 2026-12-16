@@ -9,6 +9,7 @@ import {
   CommandIcon,
   GlobeIcon,
   HistoryIcon,
+  InfoIcon,
   LayersIcon,
   LayoutDashboardIcon,
   LibraryBigIcon,
@@ -343,6 +344,14 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
         >
           <ScrollTextIcon />
           日志
+        </Link>
+        <Link
+          href="~/system"
+          onClick={onNavigate}
+          className={cn(navItem, pathname === '/system' && navActive)}
+        >
+          <InfoIcon />
+          系统信息
         </Link>
         <Link
           href="~/settings"

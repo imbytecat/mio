@@ -10,11 +10,13 @@ import (
 	"net/http"
 	"path"
 	"strings"
+	"time"
 
 	"golang.org/x/sync/singleflight"
 
 	"github.com/imbytecat/mio/internal/auth"
 	"github.com/imbytecat/mio/internal/store"
+	"github.com/imbytecat/mio/internal/update"
 	"github.com/imbytecat/mio/internal/upstream"
 )
 
@@ -26,10 +28,13 @@ type Server struct {
 	cache   *parseCache
 	files   compiledFiles
 	flights singleflight.Group
+	updates *update.Manager
+	started time.Time
 }
 
-func New(st *store.Store, a *auth.Auth, f *upstream.Fetcher, web fs.FS) *Server {
+func New(st *store.Store, a *auth.Auth, f *upstream.Fetcher, web fs.FS, updates *update.Manager) *Server {
 	return &Server{store: st, auth: a, fetcher: f, web: web, cache: newParseCache(256),
+		updates: updates, started: time.Now(),
 		files: compiledFiles{links: map[fileKey]*compiledFile{}}}
 }
 
@@ -183,6 +188,7 @@ func (s *Server) Handler() http.Handler {
 		return nil, s.auth.Revoke(r.Context(), r.PathValue("id"))
 	}))
 	s.logRoutes(api)
+	s.systemRoutes(api)
 	s.profileRoutes(api)
 	s.toolRoutes(api)
 	s.sourceRoutes(api)
@@ -211,7 +217,7 @@ func (s *Server) Handler() http.Handler {
 		}
 		limit := int64(maxRequestBytes)
 		switch r.URL.Path {
-		case "/api/setup", "/api/session", "/api/password":
+		case "/api/setup", "/api/session", "/api/password", "/api/system/update":
 			limit = maxAuthBytes
 		case "/api/backup":
 			limit = maxBackupBytes

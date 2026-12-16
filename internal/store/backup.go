@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 )
@@ -16,6 +17,20 @@ var ErrBackup = errors.New("这不是 Mio 的备份文件")
 
 // ErrBackupData is returned when the tables of a backup do not load.
 var ErrBackupData = errors.New("备份数据无效，无法恢复")
+
+// BackupBeforeUpdate keeps one restorable copy next to the live database.
+// The export has the same exclusions as a backup downloaded from the panel.
+func (s *Store) BackupBeforeUpdate() error {
+	path, err := s.Export()
+	if err != nil {
+		return err
+	}
+	defer os.Remove(path)
+	if err := os.Rename(path, filepath.Join(s.dir, "mio-before-update.sqlite")); err != nil {
+		return ErrStorage
+	}
+	return nil
+}
 
 // A backup holds what the user made. Sessions, the password and the download
 // cache stay out: restoring must neither log anyone out nor change the

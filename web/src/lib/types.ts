@@ -2,6 +2,30 @@
 
 type Level = 'error' | 'warning'
 
+export interface SystemInfo {
+  version: string
+  channel: 'stable' | 'prerelease' | 'development'
+  deployment: 'docker' | 'binary'
+  canInstall: boolean
+  revision?: string
+  os: string
+  arch: string
+  cpus: number
+  goVersion: string
+  sqlite: string
+  started: number
+  uptime: number
+  heapBytes: number
+  goroutines: number
+  dbBytes: number
+}
+
+export interface SystemUpdate {
+  version: string
+  assetId: number
+  available: boolean
+}
+
 export interface Diagnostic {
   code?: string
   level: Level

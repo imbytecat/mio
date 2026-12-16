@@ -25,7 +25,7 @@ func accessLog(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// The log page polls, and the panel's files never change; recording
 		// either would only bury the rest.
-		if r.URL.Path == "/api/logs" || strings.HasPrefix(r.URL.Path, "/assets/") ||
+		if r.URL.Path == "/api/logs" || r.URL.Path == "/api/system" || strings.HasPrefix(r.URL.Path, "/assets/") ||
 			!slog.Default().Enabled(r.Context(), slog.LevelDebug) {
 			next.ServeHTTP(w, r)
 			return
