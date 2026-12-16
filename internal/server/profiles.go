@@ -85,7 +85,7 @@ func (s *Server) profileRoutes(api *http.ServeMux) {
 		}
 		usage := strings.TrimSpace(b.Usage)
 		if len([]rune(usage)) > 128 {
-			return nil, badRequest("代理集合名称太长")
+			return nil, badRequest("节点来源名称太长")
 		}
 		if err := s.store.SetUsage(p.ID, usage); err != nil {
 			return nil, err
@@ -297,7 +297,7 @@ func (s *Server) publish(r *http.Request, b publishRequest) (any, error) {
 		return nil, apiErrorWith{apiError{http.StatusUnprocessableEntity, publishError{diags}.Error()}, publishError{diags}}
 	}
 	// Devices would get an error instead of this version.
-	if _, err := s.compile(r.Context(), target.All[0], c, "", false); err != nil {
+	if _, err := s.compile(r.Context(), target.Default(), c, "", false); err != nil {
 		slog.Warn("发布失败：无法编译", "profile", p.Name, "profile_id", id, "error", err)
 		return nil, apiError{http.StatusUnprocessableEntity, "无法编译：" + err.Error()}
 	}

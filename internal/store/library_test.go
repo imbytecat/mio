@@ -13,7 +13,7 @@ func TestLibrary(t *testing.T) {
 		t.Fatalf("create: %+v %v", a, err)
 	}
 	b, _ := s.CreateEntry(Sources, "家", `{"kind":"nodes"}`)
-	if _, err := s.CreateEntry(Sources, "机场", `{}`); !errors.Is(err, ErrNameTaken) || err.Error() != "节点库里已经有这个名字了" {
+	if _, err := s.CreateEntry(Sources, "机场", `{}`); !errors.Is(err, ErrNameTaken) || err.Error() != "节点库中已存在同名来源" {
 		t.Errorf("same name: %v", err)
 	}
 	// Each library has names of its own.
@@ -21,7 +21,7 @@ func TestLibrary(t *testing.T) {
 	if err != nil {
 		t.Fatalf("rule set: %v", err)
 	}
-	if _, err := s.CreateEntry(RuleSets, "机场", `{}`); err == nil || err.Error() != "规则库里已经有这个名字了" {
+	if _, err := s.CreateEntry(RuleSets, "机场", `{}`); err == nil || err.Error() != "规则库中已存在同名规则集" {
 		t.Errorf("same rule set name: %v", err)
 	}
 	if list, _ := s.Entries(RuleSets); len(list) != 1 || list[0].ID != r.ID {

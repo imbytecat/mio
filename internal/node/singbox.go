@@ -114,7 +114,7 @@ func singboxResult(outbounds []any) Result {
 	// A ShadowTLS outbound only means something under a Shadowsocks one.
 	for _, o := range outbounds {
 		if m, ok := o.(map[string]any); ok && Str(m["type"]) == "shadowtls" && !s.consumed[Str(m["tag"])] {
-			skip(m, "Mihomo 里 shadow-tls 只能配合 Shadowsocks 使用，没有 Shadowsocks 节点经由它连接")
+			skip(m, "Mihomo 仅支持将 shadow-tls 与 Shadowsocks 配合使用，未找到关联的 Shadowsocks 节点")
 		}
 	}
 	uniqueNames(r.Nodes)
@@ -753,7 +753,7 @@ func parseDuration(s string) (time.Duration, error) {
 	}
 	d, err := time.ParseDuration(s)
 	if err != nil {
-		return 0, fmt.Errorf("时间 %q 不对", s)
+		return 0, fmt.Errorf("时间 %q 无效", s)
 	}
 	return d, nil
 }

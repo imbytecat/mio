@@ -83,13 +83,13 @@ func TestParse(t *testing.T) {
 	for _, s := range r.Skipped {
 		reasons = append(reasons, s.Text+": "+s.Reason)
 	}
-	if want := []string{"not a link: 不是分享链接", "foo://bar: 无法解析这个分享链接"}; !slices.Equal(reasons, want) {
+	if want := []string{"not a link: 不是分享链接", "foo://bar: 无法解析此分享链接"}; !slices.Equal(reasons, want) {
 		t.Errorf("skipped %v, want %v", reasons, want)
 	}
 	for body, want := range map[string]string{
 		"":                      "空的",
 		"<!doctype html><html>": "网页",
-		"mixed-port: 7890\n":    "没有 proxies",
+		"mixed-port: 7890\n":    "缺少 proxies",
 		"hello world":           "无法识别",
 		"proxies: {name: a}\n":  "节点列表",
 	} {

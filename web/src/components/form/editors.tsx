@@ -228,7 +228,7 @@ export function ListEditor({
       if (next.includes(f)) dupes++
       else next.push(f)
     }
-    if (dupes > 0) toast(`${dupes} 项已经在列表里`)
+    if (dupes > 0) toast(`${dupes} 项已存在`)
     if (next.length !== items.length) onChange(next)
   }
 
@@ -245,7 +245,7 @@ export function ListEditor({
         <div className="border-b px-3 py-2 last:border-b-0">
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs text-muted-foreground">
-              未设置，Mihomo 默认使用下面这些，添加后替换：
+              当前使用默认值。添加自定义项将替换以下列表。
             </span>
             {!disabled && (
               <button
@@ -253,7 +253,7 @@ export function ListEditor({
                 onClick={() => onChange(fallback)}
                 className="rounded px-1.5 py-0.5 text-xs text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/40"
               >
-                在此基础上修改
+                编辑默认列表
               </button>
             )}
           </div>
@@ -389,7 +389,7 @@ export function MapEditor({
     const list = values(newValues)
     if (!key || list.length === 0) return
     if (entries.some((e) => e.key === key)) {
-      toast.error(`「${key}」已经存在`)
+      toast.error(`「${key}」已存在`)
       return
     }
     onAdd(key, list)
@@ -430,7 +430,7 @@ export function MapEditor({
                       className="max-w-[40%] flex-[2]"
                       onCommit={(v) => {
                         if (!v) onRemove(entry.key)
-                        else if (entries.some((e) => e.key === v)) toast.error(`「${v}」已经存在`)
+                        else if (entries.some((e) => e.key === v)) toast.error(`「${v}」已存在`)
                         else onRename(entry.key, v)
                       }}
                     />

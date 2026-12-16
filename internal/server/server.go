@@ -112,7 +112,7 @@ func (s *Server) serve(fn handler) http.HandlerFunc {
 		if err != nil {
 			status := statusOf(err)
 			if status >= 500 {
-				slog.Error("请求出错", "method", r.Method, "path", r.URL.Path, "status", status, "error", err)
+				slog.Error("请求处理失败", "method", r.Method, "path", r.URL.Path, "status", status, "error", err)
 			}
 			body := map[string]any{"error": err.Error()}
 			var detailed interface{ Details() map[string]any }
@@ -187,7 +187,7 @@ func (s *Server) Handler() http.Handler {
 	s.backupRoutes(api)
 	s.geoRoutes(api)
 	api.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "没有这个接口"})
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "接口不存在"})
 	})
 
 	mux := http.NewServeMux()

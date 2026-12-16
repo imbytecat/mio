@@ -40,7 +40,7 @@ func noun(kind string) string {
 	case KindRule:
 		return "规则集"
 	case KindGeo:
-		return "Geo 数据库"
+		return "GEO 数据库"
 	}
 	return "配置"
 }
@@ -89,7 +89,7 @@ func ParseProxy(s string) (*url.URL, error) {
 			return u, nil
 		}
 	}
-	return nil, errors.New("代理地址要写成 http://主机:端口 或 socks5://主机:端口")
+	return nil, errors.New("代理地址格式应为 http://主机:端口 或 socks5://主机:端口")
 }
 
 // Key identifies a download. Different request headers may yield different
@@ -301,7 +301,7 @@ func logDownload(req Request, start time.Time, res response, err error) {
 
 func (f *Fetcher) download(ctx context.Context, req Request) (response, error) {
 	if !validURL(req.URL) {
-		return response{}, errors.New("需要完整的 http(s) 地址")
+		return response{}, errors.New("需要完整的 HTTP 或 HTTPS 地址")
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout(req.Kind))
 	defer cancel()
@@ -345,7 +345,7 @@ func (f *Fetcher) download(ctx context.Context, req Request) (response, error) {
 		return res, errTooLarge
 	}
 	if len(body) == 0 {
-		return res, errors.New("上游返回了空内容")
+		return res, errors.New("上游返回空内容")
 	}
 	res.body, res.info = body, resp.Header.Get("Subscription-Userinfo")
 	return res, nil

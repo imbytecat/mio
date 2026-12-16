@@ -50,7 +50,7 @@ export function NodeEditor({
     <div ref={box} data-node-editor className="grid gap-2 bg-muted/40 p-3">
       <div className="flex items-baseline justify-between gap-3">
         <span className="text-[13px] font-medium">
-          {draft.key === null ? '手动填写节点' : '编辑节点'}
+          {draft.key === null ? '手动添加节点' : '编辑节点'}
         </span>
         <a
           href={DOCS}
@@ -58,7 +58,7 @@ export function NodeEditor({
           rel="noreferrer"
           className="inline-flex shrink-0 items-center gap-0.5 text-xs text-muted-foreground underline decoration-border underline-offset-4 hover:text-foreground hover:decoration-foreground"
         >
-          各协议的写法
+          协议文档
           <ExternalLinkIcon className="size-3" />
         </a>
       </div>
@@ -91,7 +91,7 @@ export function NodeEditor({
             取消
           </Button>
           <Button type="button" size="sm" onClick={onSave} disabled={draft.touched && !!error}>
-            {draft.key === null ? '加入这组' : '完成'}
+            {draft.key === null ? '添加到分组' : '完成'}
           </Button>
         </div>
       </div>
@@ -114,7 +114,7 @@ function SkippedLines({ skipped, intro }: { skipped: Skipped[]; intro: string })
             <span className="shrink-0">{s.reason}</span>
           </li>
         ))}
-        {skipped.length > 3 && <li>还有 {skipped.length - 3} 行</li>}
+        {skipped.length > 3 && <li>另有 {skipped.length - 3} 行</li>}
       </ul>
     </div>
   )
@@ -133,7 +133,7 @@ export function PasteBox({
   taken,
   autoFocus = false,
   placeholder,
-  action = '加入这组',
+  action = '添加到分组',
   aside,
   onAdd,
   onRemove,
@@ -160,9 +160,12 @@ export function PasteBox({
   const [input, setInput] = useState(initialText)
   // A paste is recognised at once and added without asking.
   const [pasted, setPasted] = useState(Boolean(initialText))
-  const [added, setAdded] = useState<{ keys: number[]; skipped: Skipped[]; text: string } | null>(
-    null,
-  )
+  const [added, setAdded] = useState<{
+    keys: number[]
+    skipped: Skipped[]
+    text: string
+    format: string
+  } | null>(null)
   const trimmed = input.trim()
   const debounced = useDebounced(trimmed, 350)
   const text = pasted ? trimmed : debounced
@@ -187,7 +190,12 @@ export function PasteBox({
       taken,
     )
     onAdd(nodes)
-    setAdded({ keys: nodes.map((n) => n.key), skipped: data.skipped, text: input })
+    setAdded({
+      keys: nodes.map((n) => n.key),
+      skipped: data.skipped,
+      text: input,
+      format: data.format,
+    })
     setInput('')
     setPasted(false)
   }
@@ -215,7 +223,7 @@ export function PasteBox({
   if (subscription) {
     status = onSubscribe ? (
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-muted/60 px-3 py-2 text-[13px]">
-        <span>这是一个订阅链接。添加为订阅后，节点会跟着机场自动更新。</span>
+        <span>已识别订阅链接，可定期更新节点。</span>
         <Button type="button" size="xs" onClick={() => onSubscribe(subscription)}>
           添加为订阅
           <ArrowRightIcon />
@@ -223,7 +231,7 @@ export function PasteBox({
       </div>
     ) : (
       <p className="rounded-md bg-muted/60 px-3 py-2 text-[13px]">
-        这是一个订阅链接，一组节点里只能放节点。订阅请在「添加节点」里单独添加。
+        当前分组仅支持独立节点。请通过「添加订阅」导入订阅链接。
       </p>
     )
   } else if (trimmed && ((converted.isFetching && current) || (pasted && data))) {
@@ -240,7 +248,8 @@ export function PasteBox({
       <div className="grid gap-2">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
           <span className="text-xs text-muted-foreground">
-            识别出 <span className="text-foreground tabular">{data.proxies.length}</span> 个节点
+            {data.format && data.format + ' · '}已识别{' '}
+            <span className="text-foreground tabular">{data.proxies.length}</span> 个节点
           </span>
           {data.proxies.length > 0 && (
             <Button type="button" size="xs" onClick={add}>
@@ -248,14 +257,15 @@ export function PasteBox({
             </Button>
           )}
         </div>
-        <SkippedLines skipped={data.skipped} intro="这些行没认出来：" />
+        <SkippedLines skipped={data.skipped} intro="以下内容无法识别：" />
       </div>
     )
   } else if (added && !trimmed) {
     status = (
       <div className="grid gap-2">
         <p className="text-xs text-muted-foreground">
-          已加入 <span className="text-foreground tabular">{added.keys.length}</span> 个节点
+          {added.format && added.format + ' · '}已添加{' '}
+          <span className="text-foreground tabular">{added.keys.length}</span> 个节点
           <span aria-hidden> · </span>
           <button
             type="button"
@@ -265,7 +275,7 @@ export function PasteBox({
             撤销
           </button>
         </p>
-        <SkippedLines skipped={added.skipped} intro="这些行没认出来，没有加入：" />
+        <SkippedLines skipped={added.skipped} intro="以下内容未识别，已跳过：" />
       </div>
     )
   }

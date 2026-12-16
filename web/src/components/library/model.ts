@@ -141,7 +141,7 @@ export interface SetNode {
 let nextKey = 0
 export const newKey = () => ++nextKey
 
-export const SET_NAME = '自己的节点'
+export const SET_NAME = '自建节点'
 
 export function readNodes(text: string): SetNode[] {
   const doc = parseDocument(text)
@@ -198,7 +198,7 @@ export function distinct(nodes: SetNode[], taken: Iterable<string>): SetNode[] {
   })
 }
 
-/** What 手动填写 starts from, named apart from the set. */
+/** What 手动添加 starts from, named apart from the set. */
 export function newNodeText(taken: Iterable<string>): string {
   return NEW_PROXY.replace('name: 新节点', `name: ${uniqueName('新节点', taken)}`)
 }
@@ -221,7 +221,7 @@ export function checkDraft(draft: Draft, nodes: SetNode[]): DraftCheck {
   const check = checkProxyYAML(draft.text)
   if ('error' in check) return check
   if (nodes.some((n) => n.key !== draft.key && n.summary.name.trim() === check.name))
-    return { error: `这组里已经有叫「${check.name}」的节点了` }
+    return { error: `当前分组已存在同名节点「${check.name}」` }
   return { node: { key: draft.key ?? 0, text: draft.text, summary: summarize(check.node) } }
 }
 
@@ -248,13 +248,13 @@ export function withDraft(
 
 /** The settings a source can force on all its nodes, in the order shown. */
 export const SETTABLE: { key: Settable; label: string; hint: string }[] = [
-  { key: 'udp', label: 'UDP', hint: '让节点转发 UDP，游戏和语音通话需要。' },
-  { key: 'tfo', label: 'TCP Fast Open', hint: '握手时就带上数据，节点和系统都支持时更快。' },
-  { key: 'mptcp', label: 'Multipath TCP', hint: '同时走多条网络路径，需要节点支持。' },
+  { key: 'udp', label: 'UDP', hint: '启用 UDP 转发，适用于游戏和语音通话。' },
+  { key: 'tfo', label: 'TCP Fast Open', hint: '在握手阶段发送数据，需节点和系统支持。' },
+  { key: 'mptcp', label: 'Multipath TCP', hint: '通过多条网络路径传输数据，需节点支持。' },
   {
     key: 'skip-cert-verify',
     label: '跳过证书验证',
-    hint: '节点用自签证书时才需要，会降低安全性。',
+    hint: '关闭证书验证会降低连接安全性。',
   },
 ]
 
@@ -407,11 +407,11 @@ export function validateForm(f: SourceForm, library: string[]): Errors {
   const e: Errors = {}
   const name = f.name.trim()
   if (!name) e.name = '请填写名称'
-  else if (Array.from(name).length > 64) e.name = '名称最多 64 个字'
-  else if (library.includes(name)) e.name = '节点库里已经有这个名字了'
-  if (f.kind === 'subscription' && !validURL(f.url)) e.url = '请填写 http(s) 开头的订阅链接'
+  else if (Array.from(name).length > 64) e.name = '名称不能超过 64 个字符'
+  else if (library.includes(name)) e.name = '节点库中已存在同名来源'
+  if (f.kind === 'subscription' && !validURL(f.url)) e.url = '请输入有效的 HTTP 或 HTTPS 订阅链接'
   if (f.kind === 'subscription' && f.proxy.trim() && !validProxy(f.proxy))
-    e.proxy = '代理地址要写成 http://主机:端口 或 socks5://主机:端口'
+    e.proxy = '代理地址格式应为 http://主机:端口 或 socks5://主机:端口'
   if (f.kind === 'nodes' && f.nodes.length === 0) e.nodes = '至少添加一个节点'
   const headers = parseHeaders(f.headers)
   if ('error' in headers) e.headers = headers.error
@@ -448,13 +448,13 @@ export function downloadHint(error: string | undefined, proxy: boolean): string 
   if (!error) return null
   if (/HTTP 403/.test(error))
     return proxy
-      ? '服务商拒绝了下载：订阅链接可能已经重置，或者服务商不接受这个代理的 IP。'
-      : '服务商拒绝了下载：订阅链接可能已经重置，或者服务商不接受 Mio 所在的网络（比如机房或海外 IP），可以在「下载设置」里填一个代理。'
-  if (/HTTP (401|404|410)/.test(error)) return '订阅链接可能已经失效，到服务商那里重新复制一次。'
-  if (/HTTP 5\d\d/.test(error)) return '服务商那边暂时出错，Mio 会按更新间隔自动重试。'
+      ? '订阅服务拒绝访问，请检查订阅链接及代理 IP 的访问权限。'
+      : '订阅服务拒绝访问。请检查订阅链接，或在「下载设置」中指定代理。'
+  if (/HTTP (401|404|410)/.test(error)) return '订阅链接可能已失效，请获取最新链接。'
+  if (/HTTP 5\d\d/.test(error)) return '订阅服务暂时不可用，Mio 将按更新间隔重试。'
   if (/无法连接|连接超时/.test(error))
     return proxy
-      ? '检查代理地址，以及代理是否在运行。'
-      : 'Mio 所在的网络连不上这个地址，可以在「下载设置」里填一个代理。'
+      ? '请检查代理地址和代理服务状态。'
+      : 'Mio 无法访问该地址，可在「下载设置」中指定代理。'
   return null
 }

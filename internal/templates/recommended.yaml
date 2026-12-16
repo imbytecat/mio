@@ -1,7 +1,7 @@
 # Mio 推荐配置：可直接加载的 Mihomo 起始配置。
-# 分流面向中国大陆用户设计：国内直连或走 CN 组，境外服务按品牌分组出口。
-# 节点来自节点库，在面板的「节点」页勾选；代理组用 filter / exclude-filter 的正则按节点名挑选节点，
-# 设备拿到的配置里由 Mio 直接列出挑中的节点。
+# 适用于中国大陆网络。境内流量默认直连，境外服务按类别分流。
+# 在「节点」页选择来源，通过策略组的 filter 和 exclude-filter 按节点名称筛选成员。
+# Mio 在分发配置时将筛选结果展开为成员列表。
 
 mixed-port: 7890
 allow-lan: false
@@ -30,8 +30,8 @@ geox-url:
 geo-auto-update: true
 geo-update-interval: 24
 
-# DNS 默认国内 DoH：Apple、微软、游戏下载才能拿到国内 CDN；
-# 被墙域名（geosite:gfw）交给国外 DoH，查询本身按分流规则走代理。
+# 默认使用境内 DoH 解析 Apple、Microsoft 和游戏下载域名，以便匹配就近的 CDN。
+# geosite:gfw 分类使用境外 DoH，DNS 查询遵循分流规则。
 dns:
   enable: true
   ipv6: false
@@ -63,18 +63,18 @@ dns:
   nameserver-policy:
     geosite:gfw: [ https://1.1.1.1/dns-query#RULES, https://8.8.8.8/dns-query#RULES ]
 
-# 这份配置用节点库里的哪些订阅和节点，在面板的「节点」页勾选。
+# 在「节点」页选择当前配置使用的节点来源。
 proxy-providers: {}
 
 proxy-groups:
-  # 多数分组默认经它出口：新节点快 50ms 以上才切换，出口 IP 不随测速抖动来回变。
+  # 多数策略组默认使用此出口。延迟改善达到 50 毫秒时切换节点，减少频繁切换。
   - name: UrlTest
     type: url-test
     tolerance: 50
     include-all: true
     exclude-filter: "🇨🇳|回国|回國|中国(?![香台澳]|移动|联通|电信)|中國(?![香台澳]|移動|聯通|電信)|China(?! ?(?:Mobile|Unicom|Telecom))|CHINA(?! ?(?:MOBILE|UNICOM|TELECOM))|(?<![A-Za-z])(?:CN(?!2)|CHN)(?![A-Za-z])"
-  # 落地节点（ExitNode、Surfshark、PrivateVPN）的前置代理：在「节点」页给落地节点选前置代理 Dialer。
-  # 经 Dialer 连接的节点不会放进 UrlTest 和 Dialer（选中会绕回自己），在 Proxy 和各分组里照常可选。
+  # 在「节点」页为 ExitNode、Surfshark、PrivateVPN 等节点配置前置代理 Dialer。
+  # 为避免循环引用，UrlTest 和 Dialer 自动排除经 Dialer 连接的节点。其他策略组仍可引用这些节点。
   - name: Dialer
     type: select
     proxies: [ UrlTest, DIRECT ]
@@ -85,28 +85,28 @@ proxy-groups:
     proxies: [ UrlTest, Dialer ]
     include-all: true
     exclude-filter: "🇨🇳|回国|回國|中国(?![香台澳]|移动|联通|电信)|中國(?![香台澳]|移動|聯通|電信)|China(?! ?(?:Mobile|Unicom|Telecom))|CHINA(?! ?(?:MOBILE|UNICOM|TELECOM))|(?<![A-Za-z])(?:CN(?!2)|CHN)(?![A-Za-z])"
-  # DIRECT 在前：在国内直连；身在国外时手动选回国节点，国内服务即按中国 IP 访问。
+  # 默认使用 DIRECT。在境外可手动选择中国大陆节点访问境内服务。
   - name: 🇨🇳 CN
     type: select
     proxies: [ DIRECT ]
     include-all: true
     filter: "🇨🇳|回国|回國|中国(?![香台澳]|移动|联通|电信)|中國(?![香台澳]|移動|聯通|電信)|China(?! ?(?:Mobile|Unicom|Telecom))|CHINA(?! ?(?:MOBILE|UNICOM|TELECOM))|(?<![A-Za-z])(?:CN(?!2)|CHN)(?![A-Za-z])"
-  # 国家组默认 Proxy：没有对应国家节点、也没人手动选过时，经 UrlTest 照样能上网。
-  # 想让某个国家组地区优先：把它 proxies 里的 Proxy 删掉，组内第一个国家节点即成默认值
-  # （没有该国节点时组为空，需自行处理）。Mihomo 无法把 Proxy 追加到节点之后。
-  # 手动选择：选定的出口不会因测速或一次健康检查失败被换掉，银行与 AI 依赖这一点。
+  # 地区策略组默认使用 Proxy。无匹配节点且未手动选择时，由 UrlTest 选择出口。
+  # 如需优先使用本地区节点，可从 proxies 中移除 Proxy。此时首个匹配节点将成为默认出口。
+  # 移除前请确认该地区有可用节点。Mihomo 不支持将 Proxy 追加至自动匹配的节点之后。
+  # 手动选择可避免测速或单次健康检查失败导致出口切换，适用于银行和 AI 服务。
   - name: 🇩🇪 DE
     type: select
     proxies: [ Proxy ]
     include-all: true
     filter: "🇩🇪|德国|德國|法兰克福|法蘭克福|杜塞尔多夫|柏林|Germany|Deutschland|Frankfurt|Berlin|Dusseldorf|Düsseldorf|GERMANY|DEUTSCHLAND|FRANKFURT|BERLIN|DUSSELDORF|DÜSSELDORF|(?<![A-Za-z])(?:DE|DEU)(?![A-Za-z])"
-  # 手动选择：选定的出口不会因测速或一次健康检查失败被换掉，银行与 AI 依赖这一点。
+  # 手动选择可避免测速或单次健康检查失败导致出口切换，适用于银行和 AI 服务。
   - name: 🇭🇰 HK
     type: select
     proxies: [ Proxy ]
     include-all: true
     filter: "🇭🇰|香港|[广深沪京莞]港|Hong ?[Kk]ong|HONG ?KONG|(?<![A-Za-z])(?:HK|HKG)(?![A-Za-z])"
-  # 手动选择：选定的出口不会因测速或一次健康检查失败被换掉，银行与 AI 依赖这一点。
+  # 手动选择可避免测速或单次健康检查失败导致出口切换，适用于银行和 AI 服务。
   - name: 🇺🇸 US
     type: select
     proxies: [ Proxy ]
@@ -208,7 +208,7 @@ rule-providers:
       - DOMAIN-SUFFIX,szbdyd.com
       - DOMAIN-SUFFIX,edge.mountaintoys.cn
 
-  # 须走代理的例外
+  # 代理例外规则
   proxyOverrides:
     type: inline
     behavior: classical
@@ -220,7 +220,7 @@ rule-providers:
       # VS Code 实验分组服务，AI Suite 会将其归入 Copilot
       - DOMAIN,default.exp-tas.com
 
-      # 在被墙域名列表里、服务器在境外，却被 .cn 规则或国内列表整段收走；DNS 已走国外 DoH，出口也走代理
+      # 此类境外服务同时匹配 geosite:gfw 和境内域名规则，优先使用代理出口。
       - DOMAIN-SUFFIX,bloomberg.cn
       - DOMAIN-SUFFIX,lightnovel.cn
       - DOMAIN-SUFFIX,baidu.jp
@@ -249,7 +249,7 @@ rule-providers:
       - DOMAIN-SUFFIX,db-ip.com
 
   # AI 服务（自维护）
-  # 上游 AI 列表没有点名、或被流媒体聚合列表收走的 AI 服务。
+  # 补充上游 AI 规则集未收录或被流媒体规则集匹配的 AI 服务。
   ai:
     type: inline
     behavior: classical
@@ -289,11 +289,11 @@ rule-providers:
       - DOMAIN-SUFFIX,notebooklm.google.com
       - DOMAIN-SUFFIX,notebooklm.google
 
-      # Claude：流媒体聚合列表带有这两个关键词，AI 列表未点名的主机名（如 claude.site）会被它归入 Streaming
+      # 优先匹配 Claude 主机名（如 claude.site），避免归入 Streaming。
       - DOMAIN-KEYWORD,anthropic
       - DOMAIN-KEYWORD,claude
 
-      # 流媒体聚合列表点名、AI 列表没有的 AI 服务：必应聊天、Azure AI Foundry、JetBrains AI、Together AI
+      # 补充流媒体规则集收录的 AI 服务，包括 Bing Chat、Azure AI Foundry、JetBrains AI 和 Together AI。
       - DOMAIN,sydney.bing.com
       - DOMAIN-SUFFIX,ai.azure.com
       - DOMAIN-SUFFIX,grazie.ai
@@ -340,7 +340,7 @@ rule-providers:
       - DOMAIN-SUFFIX,toolsforhumanity.com
 
   # 美国本土服务
-  # 银行、券商、信用局、运营商、寄件与返利：风控按出口地区判断。新增同类服务直接加在这里。
+  # 银行、证券、征信、运营商、物流和返利服务可能校验出口地区。
   usServices:
     type: inline
     behavior: classical
@@ -406,7 +406,7 @@ rule-providers:
       - DOMAIN,mascns.t-mobile.com
       - DOMAIN,ns.sipgeo.t-mobile.com
 
-      # T-Mobile USA 网段，只匹配直接连 IP 的流量
+      # T-Mobile USA 网段，仅匹配目标为 IP 地址的连接。
       - IP-CIDR,66.94.0.0/19,no-resolve
       - IP-CIDR,206.29.177.36/32,no-resolve
       - IP-CIDR,208.54.0.0/16,no-resolve
@@ -415,7 +415,7 @@ rule-providers:
       - DOMAIN-SUFFIX,pirateship.com
 
       # Rakuten Rewards（原 Ebates）美国返利站。公共列表收的是整个乐天集团，
-      # 日本乐天、Viber、Kobo 不该跟着走美国，所以只列返利站自己的域名
+      # 仅匹配返利服务域名，避免影响日本乐天、Viber 和 Kobo。
       - DOMAIN-SUFFIX,rakuten.com
       - DOMAIN-SUFFIX,ebates.com
       - DOMAIN-SUFFIX,ecbsn.com
@@ -447,15 +447,15 @@ rule-providers:
       - DOMAIN-SUFFIX,tech26.de
 
   # Apple 推送
-  # 全系统共用的一条长连接（TCP 5223，回退 443）。出口在大陆时，Telegram、X 等未在国区上架的
-  # 应用收不到推送；它只要求出口不在大陆，不挑地区，因此随 Proxy，不单独设组。
+  # Apple 推送使用系统共享长连接（TCP 5223，备用端口 443）。
+  # 为兼容不同地区的应用，使用 Proxy 策略组，不固定出口地区。
   apns:
     type: inline
     behavior: classical
     payload:
       - DOMAIN-SUFFIX,push.apple.com
 
-      # Apple 公布的 APNs 网段，只匹配直接连 IP 的流量
+      # Apple 公布的 APNs 网段，仅匹配目标为 IP 地址的连接。
       - IP-CIDR,17.249.0.0/16,no-resolve
       - IP-CIDR,17.252.0.0/16,no-resolve
       - IP-CIDR,17.57.144.0/22,no-resolve
@@ -467,8 +467,8 @@ rule-providers:
       - IP-CIDR6,2a01:b740:a42::/48,no-resolve
 
   # PlayStation 下载
-  # PSN 的游戏下载与系统更新：CDN 上的静态文件，主下载域名在国内有节点，不随 PSN 其余部分走
-  # 代理。上游的游戏下载列表没有收录 PlayStation，因此写在本地。
+  # PSN 游戏下载和系统更新使用境内 CDN，独立于其他 PSN 流量处理。
+  # 此规则集补充上游游戏下载列表未收录的 PlayStation 域名。
   playstationDownloads:
     type: inline
     behavior: classical
@@ -491,8 +491,8 @@ rule-providers:
       - DOMAIN-SUFFIX,sonyentertainmentnetwork.com
 
   # Duolingo 的 .cn 入口
-  # 国际版 App 在国内也请求 duolingo.cn，直连时国际账号加载不出课程和排行榜。Duolingo 只看出
-  # 口是否在大陆，不挑地区，因此随 Proxy，不固定国家。
+  # 国际版应用也会请求 duolingo.cn。为支持课程和排行榜加载，
+  # 该域名使用 Proxy 策略组，不固定出口地区。
   duolingoChina:
     type: inline
     behavior: classical
@@ -500,8 +500,8 @@ rule-providers:
       - DOMAIN-SUFFIX,duolingo.cn
 
   # PayPal 全部域名
-  # paypal.com.cn 跳转到全球站，paypal.cn 是贝宝的国区站点；风控对出口 IP 敏感，整个品牌只用
-  # 一个出口。
+  # paypal.com.cn 指向全球站点，paypal.cn 为中国大陆站点。
+  # 为保持出口 IP 一致，全部 PayPal 域名使用同一策略组。
   paypalKeyword:
     type: inline
     behavior: classical
@@ -513,18 +513,18 @@ rule-providers:
     type: inline
     behavior: classical
     payload:
-      # 在 geosite:gfw 里，DNS 交给国外 DoH，解析出的境外地址直连不通；开发者镜像站经代理同样可用
+      # geosite:gfw 域名使用境外 DoH 解析，开发者镜像站点使用代理访问。
       - DOMAIN-SUFFIX,google.cn
 
-      # 国行 Android 的 Play 服务入口：直连会分到境内下载节点，这些节点随 Google 列表走代理，下载一直等待
+      # Android 的 Google Play 下载入口使用代理，以保持 DNS 解析结果和下载出口一致。
       - DOMAIN-SUFFIX,googleapis.cn
 
       # 同在 geosite:gfw 里，国内列表整段收录 .ms
       - DOMAIN-SUFFIX,google.ms
 
   # 测速节点
-  # 国内运营商的测速节点多挂在 .cn 域名下，与测速站点同走 Speedtest 组：该组选了节点，测到的
-  # 才是那条线路。
+  # 境内运营商的 .cn 测速节点与测速站点统一使用 Speedtest 策略组，
+  # 确保测速结果对应所选线路。
   speedtestKeyword:
     type: inline
     behavior: classical
@@ -532,13 +532,13 @@ rule-providers:
       - DOMAIN-KEYWORD,speedtest
 
   # 国区站点与国内 CDN
-  # 上游服务与流媒体列表按品牌整段收录的国区版本和国内 CDN，在它们之前交回国内。
+  # 优先匹配中国大陆版服务和境内 CDN，避免命中上游聚合规则。
   chinaOverrides:
     type: inline
     behavior: classical
     payload:
-      # .cn：国内列表本就整段收录，提前到服务列表之前，独立运营的国区版本（暴雪国服、xboxlive.cn 等）
-      # 不再跟随品牌分组。国际版仍在使用的 .cn 入口单独成组，须排在这条之前
+      # .cn 域名优先匹配境内规则，避免独立运营的中国大陆版服务误用国际版出口。
+      # 国际版服务使用的 .cn 域名需在本规则之前匹配。
       - DOMAIN-SUFFIX,cn
 
       # 暴雪国服，由网易运营
@@ -823,20 +823,20 @@ rule-providers:
 
 rules:
   # 内网与本机
-  # 本机和局域网直连。可在本地规则中添加自己的订阅服务域名。
+  # 本机和局域网流量直连。可在本地规则中补充订阅服务域名。
   - RULE-SET,direct,DIRECT
   - RULE-SET,lan,DIRECT,no-resolve
 
   # QUIC 与屏蔽
-  # 国内 QUIC 交给 CN 组，其余 QUIC 拒绝，并屏蔽 PCDN。
+  # 中国大陆 QUIC 流量使用 CN 策略组，拒绝其他 QUIC 流量并屏蔽 PCDN。
   - RULE-SET,chinaQuic,🇨🇳 CN
   - RULE-SET,block,REJECT
 
-  # 个人规则：在这里添加自己的域名例外
+  # 自定义域名例外
   # 自维护服务
-  # 本仓库核实过归属的服务域名，先于任何上游列表。上游服务与流媒体列表按品牌整段收录的国区站
-  # 点和国内 CDN，也在这一层末尾先交回 CN；国际版仍在使用的 .cn 入口（Duolingo、PayPal、
-  # Google、测速节点）排在它之前，与各自上游列表的出口一致。
+  # 本地维护的服务规则优先于上游规则集。
+  # 中国大陆版服务和境内 CDN 使用 CN 策略组。国际版服务使用的 .cn 域名
+  # （Duolingo、PayPal、Google 和测速节点）优先匹配对应服务的出口。
   - RULE-SET,proxyOverrides,Proxy
   - RULE-SET,ipinfo,📍 IPinfo
   - RULE-SET,ai,🤖️ AI
@@ -855,17 +855,17 @@ rules:
   - RULE-SET,chinaOverrides,🇨🇳 CN
 
   # 多站共用平台
-  # 上游服务列表（AI Suite、OpenAI、Gemini、Xbox）与流媒体聚合列表会顺带收录的共用平台，这里
-  # 先定归属。人机验证跟随 AI，与 AI 列表的做法一致；银行登录页的设备指纹跟随 US，与美卡出口
-  # 一致，也不会落到 GEOIP 被国内 DNS 解析；Google 公共资源归 Google；账号、统计、客服等通用
-  # 服务归 Proxy。
+  # 共享平台规则优先于各服务和流媒体聚合规则。
+  # 人机验证使用 AI 策略组，银行登录设备指纹使用 US 策略组，
+  # Google 公共资源使用 Google 策略组，
+  # 账号、统计和客服等通用服务使用 Proxy 策略组。
   - RULE-SET,verification,🤖️ AI
   - RULE-SET,riskProfiling,🇺🇸 US
   - RULE-SET,googleShared,🔍 Google
   - RULE-SET,sharedServices,Proxy
 
   # 上游服务列表
-  # 单一服务或品类的上游列表。游戏下载 CDN 直连并排在各平台之前。
+  # 各服务的专用规则集。游戏下载 CDN 的直连规则优先于各游戏平台规则。
   - RULE-SET,steamCn,DIRECT,no-resolve
   - RULE-SET,gameCdn,DIRECT,no-resolve
   - RULE-SET,speedtest,🚀 Speedtest,no-resolve
@@ -885,19 +885,19 @@ rules:
   - RULE-SET,twitter,🇺🇸 US,no-resolve
 
   # 公共云与 CDN
-  # 流媒体聚合列表整段收录了公共云后缀，在聚合列表前交回 Proxy；服务列表点名的具体主机名已在
-  # 上一层匹配，不受影响。
+  # 公共云域名优先使用 Proxy 策略组，避免命中流媒体聚合规则。
+  # 已匹配的具体服务主机名不受影响。
   - RULE-SET,cloudPlatforms,Proxy
 
   # 上游聚合列表
-  # 流媒体、国内、Google、全球代理聚合列表，IP 规则在解析时统一补齐 no-resolve。国内流量（含
-  # QUIC 与最后的 GEOIP,CN）都走 CN 组：默认 DIRECT，出国时可选回国节点。
+  # IP 规则在解析时补充 no-resolve。中国大陆流量（包括 QUIC 和 GEOIP,CN）使用 CN 策略组，
+  # 默认使用 DIRECT，也可手动选择其他出口。
   - RULE-SET,streaming,🎬 Streaming,no-resolve
   - RULE-SET,china,🇨🇳 CN,no-resolve
   - RULE-SET,wechat,🇨🇳 CN,no-resolve
   - RULE-SET,google,🔍 Google,no-resolve
   - RULE-SET,proxy,Proxy,no-resolve
 
-  # 兜底
+  # 默认规则
   - GEOIP,CN,🇨🇳 CN
   - MATCH,Proxy

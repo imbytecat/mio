@@ -21,14 +21,14 @@ type GeoSite struct {
 func LoadGeoSite(data []byte) (*GeoSite, error) {
 	var list router.GeoSiteList
 	if err := proto.Unmarshal(data, &list); err != nil {
-		return nil, errors.New("geosite 数据损坏或格式不符")
+		return nil, errors.New("GeoSite 数据损坏或格式不符")
 	}
 	g := &GeoSite{lists: map[string][]*router.Domain{}, matchers: map[string]router.DomainMatcher{}}
 	for _, entry := range list.GetEntry() {
 		g.lists[strings.ToLower(entry.GetCountryCode())] = entry.GetDomain()
 	}
 	if len(g.lists) == 0 {
-		return nil, errors.New("geosite 数据是空的")
+		return nil, errors.New("GeoSite 数据为空")
 	}
 	return g, nil
 }
@@ -67,7 +67,7 @@ func (g *GeoSite) matcher(code string) (router.DomainMatcher, error) {
 	parts := strings.Split(code, "@")
 	domains, ok := g.lists[strings.TrimSpace(parts[0])]
 	if !ok {
-		return nil, errors.New("geosite 里没有 " + parts[0])
+		return nil, errors.New("未找到 GEOSITE 分类 " + parts[0])
 	}
 	if attrs := parts[1:]; len(attrs) > 0 {
 		var filtered []*router.Domain
@@ -80,7 +80,7 @@ func (g *GeoSite) matcher(code string) (router.DomainMatcher, error) {
 	}
 	m, err := router.NewSuccinctMatcherGroup(domains)
 	if err != nil {
-		return nil, errors.New("无法读取 geosite 的 " + code)
+		return nil, errors.New("无法读取 GeoSite 分类 " + code)
 	}
 	g.matchers[code] = m
 	return m, nil
@@ -91,7 +91,7 @@ func (g *GeoSite) Match(code, host string) (bool, error) {
 	not := strings.HasPrefix(code, "!")
 	code = strings.TrimPrefix(code, "!")
 	if code == "" {
-		return false, errors.New("geosite 分类是空的")
+		return false, errors.New("GEOSITE 分类为空")
 	}
 	m, err := g.matcher(code)
 	if err != nil {

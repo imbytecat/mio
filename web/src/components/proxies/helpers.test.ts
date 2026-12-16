@@ -58,7 +58,7 @@ describe('checkProxyYAML', () => {
     expect(checkProxyYAML('type: ss\nserver: a\nport: 1')).toEqual({ error: '缺少 name' })
     expect(checkProxyYAML('name: a\ntype: nope')).toHaveProperty(
       'error',
-      'Mihomo 不认识类型「nope」',
+      'Mihomo 不支持节点类型「nope」',
     )
     expect(checkProxyYAML('name: a\ntype: ss\nport: 1')).toEqual({ error: '缺少 server' })
     expect(checkProxyYAML('name: a\ntype: ss\nserver: b\nport: 70000')).toHaveProperty('error')

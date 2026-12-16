@@ -71,11 +71,13 @@ type SourceState struct {
 	Total      int    `json:"total,omitempty"`
 	Skipped    int    `json:"skipped,omitempty"`
 	Refreshing bool   `json:"refreshing,omitempty"`
-	// Format names what a rule list was written for.
+	// Format is the detected input format of a subscription or rule list.
 	Format string `json:"format,omitempty"`
 }
 
 type Inspection struct {
+	// Only requested by the profile's node settings panel.
+	Preview     []previewNode                   `json:"preview,omitempty"`
 	Error       string                          `json:"error,omitempty"`
 	Diagnostics []profile.Diagnostic            `json:"diagnostics"`
 	Providers   map[string]SourceState          `json:"providers"`
@@ -93,6 +95,10 @@ type deviceNode struct {
 }
 
 func (s *Server) inspect(text []byte) *Inspection {
+	return s.inspectWithPreview(text, "")
+}
+
+func (s *Server) inspectWithPreview(text []byte, provider string) *Inspection {
 	ins := &Inspection{Diagnostics: []profile.Diagnostic{}, Providers: map[string]SourceState{},
 		RuleSets: map[string]SourceState{}, Nodes: []deviceNode{}, Groups: map[string]profile.GroupMembers{}}
 	c, err := profile.Parse(text)
@@ -101,7 +107,7 @@ func (s *Server) inspect(text []byte) *Inspection {
 		return ins
 	}
 	var placed map[string][]profile.ProviderNode
-	ins.Providers, placed = s.placed(c)
+	ins.Providers, placed, ins.Preview = s.placeProviders(c, provider)
 	ins.Diagnostics = append(c.Check(placed), s.libraryDiagnostics(c)...)
 	for _, p := range c.Proxies {
 		ins.Nodes = append(ins.Nodes, deviceNode{Summary: node.Describe(p.Spec, "")})
@@ -131,16 +137,47 @@ func (s *Server) inspect(text []byte) *Inspection {
 // placed reads the state of every proxy-provider of a config, and names the
 // nodes of the ones whose nodes Mio knows as devices get them.
 func (s *Server) placed(c *profile.Config) (map[string]SourceState, map[string][]profile.ProviderNode) {
+	states, placed, _ := s.placeProviders(c, "")
+	return states, placed
+}
+
+func (s *Server) placeProviders(c *profile.Config, provider string) (map[string]SourceState, map[string][]profile.ProviderNode, []previewNode) {
 	states := map[string]SourceState{}
 	known := map[string][]node.Summary{}
+	var preview []previewNode
 	for _, p := range c.ProxyProviders {
-		state, nodes := s.proxyState(p)
+		compare := provider != "" && provider == p.Name
+		state, outcomes := s.proxyState(p, compare)
 		states[p.Name] = state
-		if nodes != nil {
-			known[p.Name] = nodes
+		if outcomes == nil {
+			continue
+		}
+		nodes := make([]node.Summary, 0, state.Count)
+		for _, o := range outcomes {
+			if o.Node != nil {
+				nodes = append(nodes, node.Describe(o.Node, p.Name))
+			}
+		}
+		known[p.Name] = nodes
+		if compare {
+			preview = previewNodes(outcomes)
 		}
 	}
-	return states, c.Place(known)
+	placed := c.Place(known)
+	// Process lists kept rows first, in the same order as Place. Apply
+	// device name disambiguation without losing the original library name.
+	if len(preview) == 0 {
+		return states, placed, nil
+	}
+	for i, n := range placed[provider] {
+		if n.Name != n.As {
+			if preview[i].Original == "" {
+				preview[i].Original = n.Name
+			}
+			preview[i].Name = n.As
+		}
+	}
+	return states, placed, preview
 }
 
 // renamedWarning says that devices get nodes of a provider under other
@@ -152,7 +189,7 @@ func renamedWarning(p profile.ProxyProvider, renamed []string) profile.Diagnosti
 		more = " 等"
 	}
 	return profile.Diagnostic{Level: "warning", Line: p.Line, Path: []any{"proxy-providers", p.Name},
-		Message: fmt.Sprintf("%s 有 %d 个节点和前面的节点或策略组重名，设备上会叫「%s」%s；想分清的话，在这份配置里给它加个名称前缀",
+		Message: fmt.Sprintf("%s 中有 %d 个节点发生命名冲突，已自动重命名为「%s」%s。可在「节点设置」中添加名称前缀",
 			p.Name, len(renamed), strings.Join(examples, "」「"), more)}
 }
 
@@ -186,31 +223,32 @@ func (s *Server) snapshotState(req upstream.Request) (SourceState, *store.Snapsh
 // proxyState describes a proxy-provider: the state of its source, and the
 // nodes devices get from it; nil nodes when they are not known yet. A
 // provider without a source of the library has none.
-func (s *Server) proxyState(p profile.ProxyProvider) (SourceState, []node.Summary) {
+func (s *Server) proxyState(p profile.ProxyProvider, compare bool) (SourceState, []node.Outcome) {
 	src, err := s.librarySource(p)
 	if err != nil {
-		return SourceState{Status: "error", Error: err.Error()}, []node.Summary{}
+		return SourceState{Status: "error", Error: err.Error()}, []node.Outcome{}
 	}
 	st, outcomes := s.sourceOutcomes(src.Spec)
 	if outcomes == nil {
 		return st, nil
 	}
-	refined, err := p.Refine(kept(outcomes))
-	st.Total, st.Count = st.Count, len(refined)
-	if err != nil {
-		st.Status, st.Error = "error", err.Error()
-		return st, []node.Summary{}
+	// Most providers inherit the library unchanged. Skip a second copy of
+	// every mapping unless we need to compare names or apply local settings.
+	if !compare && !p.HasNodeRules() {
+		st.Total = st.Count
+		return st, outcomes
 	}
-	nodes := make([]node.Summary, 0, st.Count)
-	for _, n := range refined {
-		nodes = append(nodes, node.Describe(n, p.Name))
+	state, processed := outcomesOf(st, kept(outcomes), p.NodeRules())
+	if processed == nil {
+		state.Count, state.Total = 0, st.Count
+		return state, []node.Outcome{}
 	}
-	return st, nodes
+	return state, processed
 }
 
 func (s *Server) toolRoutes(api *http.ServeMux) {
-	api.HandleFunc("POST /api/inspect", s.admin(withBody(func(_ *http.Request, b struct{ Text string }) (any, error) {
-		return s.inspect([]byte(b.Text)), nil
+	api.HandleFunc("POST /api/inspect", s.admin(withBody(func(_ *http.Request, b struct{ Text, PreviewProvider string }) (any, error) {
+		return s.inspectWithPreview([]byte(b.Text), b.PreviewProvider), nil
 	})))
 	api.HandleFunc("POST /api/refresh", s.admin(withBody(s.refresh)))
 	api.HandleFunc("POST /api/resolve", s.admin(withBody(s.resolve)))
@@ -282,16 +320,16 @@ func (s *Server) resolve(_ *http.Request, b resolveRequest) (any, error) {
 	sets := func(name string) (*profile.RuleSet, string) {
 		p := c.RuleProvider(name)
 		if p == nil {
-			return nil, "规则集合 " + name + " 不存在"
+			return nil, "规则集 " + name + " 不存在"
 		}
 		st, set := s.ruleState(*p)
 		if set != nil {
 			return set, ""
 		}
 		if st.Status == "pending" {
-			return nil, "规则集合 " + name + " 正在下载"
+			return nil, "规则集 " + name + " 正在下载"
 		}
-		return nil, "规则集合 " + name + " " + st.Error
+		return nil, "规则集 " + name + " " + st.Error
 	}
 	var once sync.Once
 	var geo *profile.GeoSite
@@ -306,7 +344,7 @@ func (s *Server) resolve(_ *http.Request, b resolveRequest) (any, error) {
 	return c.Resolve(profile.Query{Host: host, IP: ip, Port: port, Network: network}, sets, geosite), nil
 }
 
-var errGeoPending = errors.New("geosite 数据正在下载，稍后再试")
+var errGeoPending = errors.New("GeoSite 数据正在下载，稍后再试")
 
 // geosite loads the geosite data the config points at, or the default.
 func (s *Server) geosite(url string) (*profile.GeoSite, error) {
@@ -320,9 +358,9 @@ func (s *Server) geosite(url string) (*profile.GeoSite, error) {
 			return nil, errGeoPending
 		}
 		if sn != nil && sn.Error != "" {
-			return nil, errors.New("geosite 数据下载失败：" + sn.Error)
+			return nil, errors.New("GeoSite 数据下载失败：" + sn.Error)
 		}
-		return nil, errors.New("geosite 地址无效")
+		return nil, errors.New("GeoSite 地址无效")
 	}
 	v, err := s.parsed("g", req, sn, func(body []byte) (any, error) { return profile.LoadGeoSite(body) })
 	g, _ := v.(*profile.GeoSite)
@@ -355,7 +393,7 @@ func (s *Server) convert(_ *http.Request, b struct{ Text string }) (any, error) 
 	if skipped == nil {
 		skipped = []node.Skipped{}
 	}
-	return map[string]any{"proxies": out, "skipped": skipped}, nil
+	return map[string]any{"format": parsed.Format.Label(), "proxies": out, "skipped": skipped}, nil
 }
 
 // preview is what devices get for a config in a format: laid out for
@@ -371,7 +409,7 @@ type preview struct {
 func (s *Server) compilePreview(r *http.Request, b struct{ Text, Format string }) (any, error) {
 	t, ok := target.Lookup(b.Format)
 	if !ok {
-		return nil, badRequest("不支持的格式「" + b.Format + "」")
+		return nil, badRequest("不支持输出格式「" + b.Format + "」")
 	}
 	compile := func(readable bool) ([]byte, error) {
 		c, err := profile.Parse([]byte(b.Text))
@@ -452,12 +490,14 @@ func (s *Server) parsed(kind string, req upstream.Request, sn *store.Snapshot, p
 	})
 }
 
-func (s *Server) proxies(req upstream.Request, sn *store.Snapshot) ([]map[string]any, error) {
+func (s *Server) proxies(req upstream.Request, sn *store.Snapshot) (node.Result, error) {
 	v, err := s.parsed("p", req, sn, func(body []byte) (any, error) {
 		r, err := node.Parse(body)
-		return r.Nodes, err
+		// Skip records can contain the original subscription text.
+		r.Skipped = nil
+		return r, err
 	})
-	list, _ := v.([]node.Node)
+	list, _ := v.(node.Result)
 	return list, err
 }
 

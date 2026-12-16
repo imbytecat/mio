@@ -133,7 +133,7 @@ func TestLinks(t *testing.T) {
 	}
 	s.Visit(l.ID, Visit{IP: "10.0.0.2", Agent: "clash-verge/v2", Kind: VisitConfig, Name: "mihomo", Version: 3})
 	s.Visit(l.ID, Visit{IP: "10.0.0.2", Agent: "clash-verge/v2", Kind: VisitGeo, Name: "geosite"})
-	s.Visit(l.ID, Visit{IP: "10.0.0.3", Agent: "FlClash", Kind: VisitConfig, Name: "mihomo", Error: "这份配置还没有发布"})
+	s.Visit(l.ID, Visit{IP: "10.0.0.3", Agent: "FlClash", Kind: VisitConfig, Name: "mihomo", Error: "配置尚未发布"})
 	if err := s.UpdateLink(l.ID, "电脑"); err != nil {
 		t.Fatal(err)
 	}

@@ -44,9 +44,9 @@ export const useTester = create<{
 }))
 
 const GROUP_HINT: Record<string, string> = {
-  select: '在客户端里手动选择',
-  'url-test': '自动选延迟最低的',
-  fallback: '按顺序用第一个可用的',
+  select: '由客户端手动选择',
+  'url-test': '自动选择延迟最低的成员',
+  fallback: '按顺序选择首个可用成员',
   'load-balance': '在成员间分配连接',
 }
 
@@ -119,7 +119,7 @@ function Chain({
         <div className="flex gap-2 pl-1">
           <CornerDownRightIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
           <div className="grid gap-1">
-            <span className="text-xs text-muted-foreground">默认选中第一个成员：</span>
+            <span className="text-xs text-muted-foreground">默认成员</span>
             <Chain target={first} depth={depth + 1} doc={doc} groups={groups} live={live} />
           </div>
         </div>
@@ -195,14 +195,14 @@ function OverrideRule({ res }: { res: Resolution }) {
       return insertRules(rows, [raw])
     })
     if (ok)
-      toast.success('已在草稿中将 ' + subject + ' 改走 ' + target, {
-        description: '发布后设备下次更新时生效',
+      toast.success('已更新草稿中的分流规则 · ' + subject + ' → ' + target, {
+        description: '发布后，设备下次更新订阅时生效',
       })
   }
   return (
     <div className="grid gap-2 rounded-lg border border-dashed p-3">
       <div className="flex flex-wrap items-center gap-2">
-        <span className="text-sm">改为走</span>
+        <span className="text-sm">指定出口</span>
         <div className="min-w-36 flex-1">
           <OutboundPicker value={target} onChange={setTarget} placeholder="选择出口" />
         </div>
@@ -212,7 +212,7 @@ function OverrideRule({ res }: { res: Resolution }) {
         </Button>
       </div>
       <p className="break-all text-xs text-muted-foreground">
-        {already ? '当前已经走这个出口。' : '只匹配 ' + subject + '，排在本配置规则最前面。'}
+        {already ? '当前已使用该出口。' : '精确匹配 ' + subject + '，优先级最高。'}
       </p>
     </div>
   )
@@ -265,9 +265,9 @@ export function Tester() {
   return (
     <Dialog open={open} onOpenChange={(o) => !o && hide()}>
       <DialogContent className="top-[12dvh] max-w-2xl translate-y-0 gap-0 p-0">
-        <DialogTitle className="sr-only">测试域名</DialogTitle>
+        <DialogTitle className="sr-only">测试分流</DialogTitle>
         <DialogDescription className="sr-only">
-          输入域名、网址或 IP，查看它会命中哪条规则
+          输入域名、网址或 IP，查看匹配规则和出口
         </DialogDescription>
         <div className="flex items-center gap-2 border-b px-4 py-3 pr-12">
           <ScanSearchIcon className="size-5 shrink-0 text-muted-foreground" />
@@ -323,7 +323,7 @@ export function Tester() {
                 <div className="grid gap-1.5 rounded-lg bg-warning/8 p-3">
                   <div className="flex items-center gap-1.5 text-sm font-medium">
                     <CircleHelpIcon className="size-4 text-warning" />
-                    {res.unknown.length} 条更靠前的规则要在设备上才能确定
+                    {res.unknown.length} 条更高优先级的规则需由客户端判断
                   </div>
                   <ul className="grid gap-1">
                     {res.unknown.slice(0, 6).map((u) => (
@@ -344,9 +344,7 @@ export function Tester() {
                       </li>
                     ))}
                   </ul>
-                  <p className="text-xs text-muted-foreground">
-                    如果其中一条在设备上命中，连接会走那条规则，而不是下面这条。
-                  </p>
+                  <p className="text-xs text-muted-foreground">客户端将优先使用首条匹配的规则。</p>
                 </div>
               )}
               {res.unknown.length > 0 && res.match && (
@@ -384,8 +382,7 @@ export function Tester() {
                 </div>
               ) : (
                 <div className={cn('rounded-lg border p-3 text-sm')}>
-                  没有命中任何规则：Mihomo 会直接连接（DIRECT）。建议在最后加一条 <Mono>MATCH</Mono>{' '}
-                  规则。
+                  未匹配任何规则，默认直连（DIRECT）。建议在末尾添加 <Mono>MATCH</Mono> 规则。
                 </div>
               )}
               {!live && <OverrideRule key={query} res={res} />}

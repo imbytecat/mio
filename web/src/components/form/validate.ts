@@ -72,15 +72,15 @@ const SCHEMES = new Set([
 export function checkServer(s: string): string | null {
   if (s === 'system') return null
   const m = /^([a-z][a-z\d+.-]*):\/\//i.exec(s)
-  if (m && !SCHEMES.has(m[1]!.toLowerCase())) return `Mihomo 不支持 ${m[1]}:// 这种 DNS 地址`
-  if (!m && /[/\s]/.test(s)) return '地址格式不对，如 223.5.5.5 或 https://doh.pub/dns-query'
+  if (m && !SCHEMES.has(m[1]!.toLowerCase())) return `Mihomo 不支持 DNS 协议 ${m[1]}://`
+  if (!m && /[/\s]/.test(s)) return '地址格式无效，如 223.5.5.5 或 https://doh.pub/dns-query'
   return null
 }
 
 /** default-nameserver resolves the other servers, so it cannot use a domain itself. */
 export function checkIPServer(s: string): string | null {
   if (s === 'system' || s.startsWith('system://')) return null
-  return isIP(serverHost(s)) ? null : '这里只能用 IP 地址，不能写域名'
+  return isIP(serverHost(s)) ? null : '仅支持 IP 地址，不支持域名'
 }
 
 /** "443" or "8080-8880". */

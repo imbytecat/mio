@@ -68,7 +68,7 @@ func main() {
 		os.Exit(2)
 	}
 	if err := run(*addr, *dir); err != nil {
-		slog.Error("Mio 出错退出", "error", err)
+		slog.Error("Mio 异常退出", "error", err)
 		os.Exit(1)
 	}
 }

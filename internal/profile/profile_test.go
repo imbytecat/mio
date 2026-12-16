@@ -47,11 +47,11 @@ func TestParseRule(t *testing.T) {
 		{line: "MATCH,Proxy", kind: "MATCH", target: "Proxy"},
 		{line: "GEOSITE,cn,DIRECT", kind: "GEOSITE", payload: "cn", target: "DIRECT"},
 		{line: "DST-PORT,80/443,DIRECT", kind: "DST-PORT", payload: "80/443", target: "DIRECT"},
-		{line: "DOMAIN,example.com", err: "缺少出口"},
+		{line: "DOMAIN,example.com", err: "缺少规则出口"},
 		{line: "OR,((DOMAIN,a.com),(DOMAIN,b.com),DIRECT", err: "括号不配对"},
 		{line: "NOT,((DOMAIN,a.com),(DOMAIN,b.com)),DIRECT", err: "NOT 只能包含一个条件"},
-		{line: "AND,((MATCH)),DIRECT", err: "逻辑规则里不能使用 MATCH"},
-		{line: "FOO,bar,DIRECT", err: "不认识的规则类型 FOO"},
+		{line: "AND,((MATCH)),DIRECT", err: "逻辑规则不支持 MATCH"},
+		{line: "FOO,bar,DIRECT", err: "未知规则类型 FOO"},
 		{line: "IP-CIDR,not-an-ip,DIRECT", err: "IP-CIDR 的内容有误"},
 		{line: "IP-ASN,abc,DIRECT", err: "ASN 需要是数字"},
 		{line: "  ", err: "规则是空的"},
@@ -140,30 +140,30 @@ rules:
 	got := messages(c.Check(placed))
 	want := []string{
 		"error: 节点不能命名为内置出口 DIRECT",
-		"error: 有 2 个节点直接写在配置里，节点不能命名为内置出口 DIRECT，改好后移入节点库才能使用",
-		"error: 代理集合 sub 需要完整的 http(s) 订阅地址，移不进节点库，请删除或改写",
-		"error: 代理集合 raw 写在配置里，移入节点库后才能使用",
-		"error: 代理集合 home 里有多个节点叫 x，移不进节点库，请删除或改写",
-		"error: 代理集合 dev 是设备上的文件，Mio 读不到，移不进节点库，请删除或改写",
+		"error: 配置包含 2 个内联节点，节点不能命名为内置出口 DIRECT，请修正后导入节点库",
+		"error: 节点来源 sub 需要完整的 HTTP 或 HTTPS 订阅地址，无法导入节点库，请修改或删除",
+		"error: 节点来源 raw 为内联定义，请先导入节点库",
+		"error: 节点来源 home 中节点名称重复：x，无法导入节点库，请修改或删除",
+		"error: 节点来源 dev 为设备本地文件，Mio 无法读取，无法导入节点库，请修改或删除",
 		"error: 机场 引用节点库时不支持 health-check，请在节点库管理来源",
 		"error: 前置代理循环：机场 → 落地 → 机场",
-		"warning: idle 的节点没有用在任何策略组里",
+		"warning: idle 的节点未被策略组引用",
 		"error: 策略组循环引用：G1 → G2 → G1",
 		"error: 成员 missing 不存在",
 		"error: 策略组 G3 的类型 relay 无效",
-		"error: sub 是代理集合，请放到 use 而不是 proxies",
-		"error: 策略组 G5 没有成员：添加 proxies、use 或打开 include-all",
+		"error: sub 为代理集合，请通过 use 引用",
+		"error: 策略组 G5 未配置成员，请设置 proxies、use 或启用 include-all",
 		"error: 策略组 G6 的 empty-fallback 需要是节点或内置出口",
-		"warning: 规则集合 unused 没有被任何规则使用",
-		"error: 规则集合 ads 写在配置里，移入规则库后才能使用",
-		"error: 规则集合 bad 是设备上的文件，Mio 读不到，移不进规则库，请删除或改写",
-		"error: 规则集合 broken 的地址不是规则库里的集合，移不进规则库，请删除或改写",
+		"warning: 规则集 unused 未被引用",
+		"error: 规则集 ads 为内联定义，请先导入规则库",
+		"error: 规则集 bad 为设备本地文件，Mio 无法读取，无法导入规则库，请修改或删除",
+		"error: 规则集 broken 的规则集地址无效，无法导入规则库，请修改或删除",
 		"error: Mio 不支持子规则（sub-rules），请删除",
-		"error: 规则集合 nope 不存在",
+		"error: 规则集 nope 不存在",
 		"error: 出口 nowhere 不存在",
-		"error: 不认识的规则类型 FOO",
+		"error: 未知规则类型 FOO",
 		"error: Mio 不支持子规则（SUB-RULE）",
-		"error: 不支持这条复杂规则，请改写为单条条件或使用规则集合",
+		"error: 不支持此复合规则，请改用单一条件或规则集",
 		"warning: MATCH 之后的规则不会生效",
 	}
 	for _, w := range want {
@@ -217,8 +217,8 @@ rules:
 	}
 	// Until Mio has the nodes of a source, a name may be one of them.
 	if got := messages(clean.Check(placedNodes(clean, map[string][]string{"sub": {"港 1"}}))); !slices.Equal(got, []string{
-		"warning: 成员 家 1 不存在，除非它在还没下载好的「home」里",
-		"warning: 出口 家 1 不存在，除非它在还没下载好的「home」里",
+		"warning: 成员 家 1 不存在，来源「home」尚未下载完成，暂无法确认",
+		"warning: 出口 家 1 不存在，来源「home」尚未下载完成，暂无法确认",
 	}) {
 		t.Errorf("pending: %q", got)
 	}
@@ -232,7 +232,7 @@ rules:
   - MATCH,Proxy
 `)
 	if got := messages(own.Check(placedNodes(own, map[string][]string{"sub": {"港 1"}}))); !slices.Equal(got, []string{
-		"warning: 策略组 Proxy 的 include-all-proxies 只选直接写在配置里的节点，这里没有；节点库的节点用 include-all 或 use 选",
+		"warning: 策略组 Proxy 的 include-all-proxies 仅包含内联节点。请使用 include-all 或 use 引用节点库中的节点",
 	}) {
 		t.Errorf("include-all-proxies: %q", got)
 	}
@@ -246,7 +246,7 @@ proxy-groups:
 rules:
   - MATCH,全部
 `)
-	if got, want := messages(c.Check(nil)), []string{"error: 机场 还没有选用节点库里的订阅或节点，在「节点」页给它选一个"}; !slices.Equal(got, want) {
+	if got, want := messages(c.Check(nil)), []string{"error: 机场 尚未关联节点来源，请在「节点」页选择来源"}; !slices.Equal(got, want) {
 		t.Errorf("got %q, want %q", got, want)
 	}
 }
@@ -524,7 +524,7 @@ func TestParseRuleSet(t *testing.T) {
 		"IP-CIDR,23.246.0.0/18,no-resolve", "IP-CIDR6,2a00:86c0::/32,no-resolve", "PROCESS-NAME,Netflix",
 		"DST-PORT,8443", "SRC-IP-CIDR,192.168.1.2/32", "NETWORK,udp", "AND,((DOMAIN-SUFFIX,a.com),(DST-PORT,443))",
 	}
-	if set.Format != "Surge / Loon 规则" || !slices.Equal(set.Entries, want) {
+	if set.Format != "Surge" || !slices.Equal(set.Entries, want) {
 		t.Errorf("surge as classical: %s\n%s", set.Format, strings.Join(set.Entries, "\n"))
 	}
 	if set.Sources[0] != "" || set.Sources[6] != "DEST-PORT,8443" {
@@ -577,7 +577,7 @@ func TestParseRuleSet(t *testing.T) {
 
 	// Clash's ".example.com" keeps meaning the subdomains only.
 	set, _ = ParseRuleSet("domain", []byte("payload:\n  - '.sub.test'\n  - '+.both.test'\n"))
-	if !slices.Equal(set.Entries, []string{".sub.test", "+.both.test"}) || set.Format != "Clash YAML" {
+	if !slices.Equal(set.Entries, []string{".sub.test", "+.both.test"}) || set.Format != "Mihomo" {
 		t.Errorf("clash yaml: %v %s", set.Entries, set.Format)
 	}
 	if _, ok := set.matchDomain("sub.test"); ok {
@@ -762,23 +762,23 @@ func TestCompile(t *testing.T) {
 
 func TestCompileErrors(t *testing.T) {
 	missing := testSources
-	missing.RuleSet = func(string) (*RuleSet, error) { return nil, errors.New("还没有下载成功") }
-	if _, err := mustParse(t, compileSource).Compile(missing, false); err == nil || err.Error() != "规则集合「ads」还没有下载成功" {
+	missing.RuleSet = func(string) (*RuleSet, error) { return nil, errors.New("尚未成功下载") }
+	if _, err := mustParse(t, compileSource).Compile(missing, false); err == nil || err.Error() != "规则集「ads」尚未成功下载" {
 		t.Errorf("missing rule list: %v", err)
 	}
 	written := "rule-providers:\n  ads: {type: inline, behavior: domain, payload: [a.test]}\nrules:\n  - RULE-SET,ads,DIRECT\n"
-	if _, err := mustParse(t, written).Compile(testSources, false); err == nil || err.Error() != "规则集合「ads」写在配置里，需要先移入规则库" {
+	if _, err := mustParse(t, written).Compile(testSources, false); err == nil || err.Error() != "规则集「ads」为内联定义，请先导入规则库" {
 		t.Errorf("rule set written into the config: %v", err)
 	}
 	empty := testSources
 	empty.ProxyNodes = func(ProxyProvider) ([]node.Node, error) { return nil, nil }
-	if _, err := mustParse(t, compileSource).Compile(empty, false); err == nil || err.Error() != "「airport」里没有节点" {
+	if _, err := mustParse(t, compileSource).Compile(empty, false); err == nil || err.Error() != "「airport」中无可用节点" {
 		t.Errorf("empty subscription: %v", err)
 	}
 	for text, want := range map[string]string{
-		"proxy-providers:\n  local: {type: file, path: ./local.yaml}\n":        "代理集合「local」写在配置里，需要先移入节点库",
-		"proxy-providers:\n  sub: {type: http, url: \"https://a.test/sub\"}\n": "代理集合「sub」写在配置里，需要先移入节点库",
-		"proxy-providers:\n  sub: {type: http, url: \"mio://sources/\"}\n":     "「sub」还没有选用节点库里的订阅或节点",
+		"proxy-providers:\n  local: {type: file, path: ./local.yaml}\n":        "节点来源「local」为内联定义，请先导入节点库",
+		"proxy-providers:\n  sub: {type: http, url: \"https://a.test/sub\"}\n": "节点来源「sub」为内联定义，请先导入节点库",
+		"proxy-providers:\n  sub: {type: http, url: \"mio://sources/\"}\n":     "「sub」尚未关联节点来源",
 	} {
 		if _, err := mustParse(t, text).Compile(testSources, false); err == nil || err.Error() != want {
 			t.Errorf("%s: %v", text, err)

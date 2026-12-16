@@ -90,15 +90,15 @@ function Collapsible({
 }
 
 const SET_OPTIONS = [
-  { value: 'keep', label: '保持原样' },
+  { value: 'keep', label: '保持不变' },
   { value: 'on', label: '全部开启' },
   { value: 'off', label: '全部关闭' },
 ] as const
 
 const FLAG_OPTIONS = [
-  { value: 'keep', label: '保持原样' },
-  { value: 'add', label: '加上', hint: '按名称里的地区加上，原来的旗帜不对就换掉' },
-  { value: 'remove', label: '去掉' },
+  { value: 'keep', label: '保持不变' },
+  { value: 'add', label: '自动添加', hint: '根据节点名称识别地区并更新标识' },
+  { value: 'remove', label: '移除' },
 ] as const
 
 /**
@@ -111,7 +111,7 @@ function announce(saved: Source, done: string, extra: string | undefined) {
   const description = extra ? { description: extra } : {}
   if (saved.kind !== 'subscription') toast.success(done, description)
   else if (st.status === 'error')
-    toast.warning(`${done}，但节点没下载下来：${st.error || '原因不明'}`, description)
+    toast.warning(`${done}，节点下载失败：${st.error || '未知错误'}`, description)
   else if (st.status === 'pending' || st.refreshing)
     toast.success(`${done}，正在下载节点…`, description)
   else toast.success(`${done}，${st.count.toLocaleString('zh-CN')} 个节点`, description)
@@ -153,6 +153,7 @@ export function SourceSheet({
    */
   onSaved?: (saved: Source, created: boolean) => string | undefined
 }) {
+  const [panel, setPanel] = useState<'settings' | 'preview'>('settings')
   const [mode, setMode] = useState<AddMode>(initialMode)
   const [pasted, setPasted] = useState('')
   const stash = useRef<Partial<Record<AddMode, { form: SourceForm; nameTouched: boolean }>>>({})
@@ -234,7 +235,7 @@ export function SourceSheet({
 
   const errors = validateForm(current, others)
   if (standalone?.error) errors.nodes = standalone.error
-  if (draftBroken) errors.nodes = '正在编辑的节点还有错误，改好或者取消编辑后再保存'
+  if (draftBroken) errors.nodes = '节点信息有误，请修正后再保存'
   if (nameError && !errors.name) errors.name = nameError
   const valid = chosen && Object.keys(errors).length === 0
   const set = <K extends keyof SourceForm>(key: K, v: SourceForm[K]) =>
@@ -252,6 +253,7 @@ export function SourceSheet({
       stash.current[m]?.form ??
       formOf(null, m === 'subscription' ? 'subscription' : 'nodes', '', others)
     setForm(next)
+    setPanel('settings')
     setMode(m)
     setChosen(m !== 'import' || next.nodes.length > 0)
     setNameTouched(stash.current[m]?.nameTouched ?? false)
@@ -427,14 +429,14 @@ export function SourceSheet({
         ? '添加到「' + target.name + '」'
         : '添加节点'
   const description = sharedWith.length
-    ? '同步到 ' + sharedWith.map((s) => '「' + s + '」').join('、')
+    ? '同步至 ' + sharedWith.map((s) => '「' + s + '」').join('、')
     : useAfter
-      ? '存入节点库并选入当前草稿。'
+      ? '保存至节点库并添加到当前草稿。'
       : undefined
   const wide = !single && (!!editing || (chosen && !subscription))
   return (
     <SheetContent
-      className={wide ? 'lg:max-w-4xl' : ''}
+      className={wide ? 'md:max-w-[min(72rem,calc(100vw-1rem))]' : ''}
       onEscapeKeyDown={(e) => {
         // Escape leaves the node being edited, then the sheet.
         const at = e.target instanceof Element ? e.target : null
@@ -445,6 +447,7 @@ export function SourceSheet({
       }}
     >
       <SheetLayout
+        bodyClassName={wide ? 'flex min-h-0 flex-col overflow-hidden' : ''}
         title={title}
         description={description}
         footer={
@@ -480,6 +483,17 @@ export function SourceSheet({
             ]}
           />
         )}
+        {wide && (
+          <Segmented
+            className="mb-3 flex w-full shrink-0 md:hidden [&>button]:h-9 [&>button]:flex-1"
+            value={panel}
+            onChange={setPanel}
+            options={[
+              { value: 'settings', label: '来源设置' },
+              { value: 'preview', label: '节点预览' },
+            ]}
+          />
+        )}
         {single ? (
           <div className="grid gap-3">
             <NodeFields
@@ -495,30 +509,41 @@ export function SourceSheet({
             )}
           </div>
         ) : (
-          <div className={cn('grid gap-5', wide && 'lg:grid-cols-[minmax(0,1fr)_minmax(0,19rem)]')}>
+          <div
+            className={cn(
+              'grid gap-5 grid-cols-1',
+              wide &&
+                'min-h-0 flex-1 grid-rows-[minmax(0,1fr)] md:grid-cols-[minmax(0,0.92fr)_minmax(0,1.08fr)]',
+            )}
+          >
             <form
-              className="grid content-start gap-5"
+              className={cn(
+                'grid min-w-0 content-start gap-5',
+                wide &&
+                  'overflow-y-auto overscroll-contain max-md:col-start-1 max-md:row-start-1 p-1',
+                wide && panel !== 'settings' && 'max-md:invisible',
+              )}
               onSubmit={(e) => {
                 e.preventDefault()
                 submit()
               }}
             >
               {!editing && !useAfter && chosen && !subscription && sets.length > 0 && (
-                <Field label="放到">
+                <Field label="目标分组">
                   <div className="flex flex-wrap items-center gap-2">
                     <Segmented
                       value={into ? 'set' : 'new'}
                       onChange={(v) => pickInto(v === 'new' ? '' : into || sets[0]!.id)}
                       options={[
-                        { value: 'new', label: '新的一组' },
-                        { value: 'set', label: '已有的一组' },
+                        { value: 'new', label: '新建分组' },
+                        { value: 'set', label: '现有分组' },
                       ]}
                     />
                     {into && (
                       <Select
                         size="sm"
                         className="w-auto min-w-36"
-                        aria-label="放到哪一组"
+                        aria-label="选择分组"
                         value={into}
                         onChange={pickInto}
                         options={sets.map((s) => ({ value: s.id, label: s.name }))}
@@ -563,7 +588,7 @@ export function SourceSheet({
                       setNameError(null)
                       set('name', e.target.value)
                     }}
-                    placeholder={subscription ? '例如 机场A' : '例如 家宽'}
+                    placeholder={subscription ? '例如 主订阅' : '例如 家庭网络'}
                   />
                 </Field>
               )}
@@ -603,7 +628,7 @@ export function SourceSheet({
                                   <span className="truncate">{n.summary.name || '（未命名）'}</span>
                                   {into && !had.has(n.key) && (
                                     <span className="tone tone-green shrink-0 rounded-full px-1.5 text-[11px] leading-4">
-                                      新加
+                                      新增
                                     </span>
                                   )}
                                 </span>
@@ -663,9 +688,9 @@ export function SourceSheet({
                       placeholder={
                         chosen
                           ? '粘贴更多分享链接，每行一个'
-                          : '粘贴分享链接、Base64、Clash 或 sing-box 节点'
+                          : '粘贴分享链接或节点配置，自动识别格式'
                       }
-                      action={chosen ? '加入这组' : '添加这些节点'}
+                      action={chosen ? '添加到分组' : '导入已识别节点'}
                       onAdd={(added) => {
                         setForm((f) => ({
                           ...f,
@@ -701,7 +726,7 @@ export function SourceSheet({
                             onClick={() => openDraft(null)}
                           >
                             <PencilLineIcon />
-                            手动填写
+                            手动添加
                           </Button>
                         )
                       }
@@ -714,14 +739,10 @@ export function SourceSheet({
                 <Collapsible
                   open={processing}
                   onToggle={() => setProcessing((o) => !o)}
-                  title="筛选和改名"
-                  summary="保留、排除、改名、国旗、统一设置 · 所有配置共用"
+                  title="筛选与重命名"
+                  summary="适用于所有引用该来源的配置"
                 >
-                  <Field
-                    htmlFor="source-filter"
-                    label="只保留名称匹配的节点"
-                    hint="点地区自动填写，也可以直接写正则；多个用 ` 分隔，按顺序排列"
-                  >
+                  <Field htmlFor="source-filter" label="保留节点" hint="选择地区或输入正则表达式">
                     <div className="grid gap-2">
                       <Input
                         id="source-filter"
@@ -734,8 +755,8 @@ export function SourceSheet({
                   </Field>
                   <Field
                     htmlFor="source-exclude"
-                    label="排除名称匹配的节点"
-                    hint="正则，例如 到期|剩余|官网"
+                    label="排除节点"
+                    hint="正则表达式，例如 到期|剩余|官网"
                   >
                     <div className="grid gap-2">
                       <Input
@@ -764,9 +785,9 @@ export function SourceSheet({
                         className="font-mono"
                       />
                     </Field>
-                    <Field label="国旗" hint="加上的国旗放在名称最前面">
+                    <Field label="地区标识" hint="在节点名称前显示地区旗帜">
                       <Select
-                        aria-label="国旗"
+                        aria-label="地区标识"
                         value={form.flag || 'keep'}
                         onChange={(v) => set('flag', v === 'keep' ? '' : v)}
                         options={[...FLAG_OPTIONS]}
@@ -792,8 +813,8 @@ export function SourceSheet({
                   </div>
 
                   <Field
-                    label="改名"
-                    hint="按顺序把名称里匹配正则的部分换掉，可以用 $1 引用括号里的内容；替换为空就是删掉。国旗、前缀和后缀在改名之后加。"
+                    label="重命名规则"
+                    hint="按顺序替换匹配内容。用 $1 引用第一个捕获组，留空则删除匹配内容。"
                   >
                     <div className="grid gap-2">
                       {renameRows.map((r, i) => (
@@ -808,11 +829,11 @@ export function SourceSheet({
                                 ),
                               )
                             }
-                            placeholder="正则，例如 \s*\[.*?\]"
-                            aria-label={`第 ${i + 1} 条改名的正则`}
+                            placeholder="正则表达式，例如 \s*\[.*?\]"
+                            aria-label={`第 ${i + 1} 条重命名规则的匹配表达式`}
                             className="font-mono"
                           />
-                          <span className="shrink-0 text-xs text-muted-foreground">换成</span>
+                          <span className="shrink-0 text-xs text-muted-foreground">替换为</span>
                           <Input
                             value={r.target}
                             onChange={(e) =>
@@ -823,15 +844,15 @@ export function SourceSheet({
                                 ),
                               )
                             }
-                            placeholder="留空即删掉"
-                            aria-label={`第 ${i + 1} 条改名替换成`}
+                            placeholder="留空删除匹配内容"
+                            aria-label={`第 ${i + 1} 条重命名规则的替换内容`}
                             className="font-mono"
                           />
                           <Button
                             type="button"
                             variant="ghost"
                             size="icon-sm"
-                            aria-label={`删除第 ${i + 1} 条改名`}
+                            aria-label={`删除第 ${i + 1} 条重命名规则`}
                             className="shrink-0 text-muted-foreground"
                             onClick={() =>
                               set(
@@ -857,13 +878,13 @@ export function SourceSheet({
                           }
                         >
                           <PlusIcon />
-                          添加一条改名
+                          添加重命名规则
                         </Button>
                       </div>
                     </div>
                   </Field>
 
-                  <Field label="统一设置" hint="覆盖每个节点自己的设置，留在「保持原样」就不改。">
+                  <Field label="统一设置" hint="选择「保持不变」可保留节点原有设置。">
                     <div className="grid gap-px overflow-hidden rounded-lg border">
                       {SETTABLE.map(({ key, label, hint }) => (
                         <div key={key} className="flex items-center gap-3 px-3 py-2">
@@ -898,19 +919,19 @@ export function SourceSheet({
                   open={downloading || Boolean(show('proxy') ?? show('headers'))}
                   onToggle={() => setDownloading((o) => !o)}
                   title="下载设置"
-                  summary="代理、请求头 · 所有配置共用"
+                  summary="下载代理与请求头"
                 >
                   <Field
                     htmlFor="source-proxy"
                     label="下载代理"
                     error={show('proxy')}
-                    hint="Mio 下载这个订阅时经过的代理，例如局域网里 Mihomo 的 7890 端口；只写「主机:端口」就是 HTTP 代理。设备不受影响。"
+                    hint="仅用于下载订阅。「主机:端口」默认使用 HTTP 代理。"
                   >
                     <Input
                       id="source-proxy"
                       value={form.proxy}
                       onChange={(e) => set('proxy', e.target.value)}
-                      placeholder="不填就直接下载，例如 192.168.1.2:7890、socks5://127.0.0.1:1080"
+                      placeholder="留空表示直连，例如 192.168.1.2:7890、socks5://127.0.0.1:1080"
                       className="font-mono"
                       autoComplete="off"
                     />
@@ -919,7 +940,7 @@ export function SourceSheet({
                     htmlFor="source-headers"
                     label="请求头"
                     error={show('headers')}
-                    hint="每行一个「名称: 值」。有些机场按 User-Agent 返回不同格式，可以写 User-Agent: clash.meta"
+                    hint="每行一个请求头，例如 User-Agent: clash.meta"
                   >
                     <Textarea
                       id="source-headers"
@@ -937,19 +958,20 @@ export function SourceSheet({
 
             {(wide || (subscription && validURL(form.url))) && (
               <aside
-                className={
-                  wide ? 'lg:sticky lg:top-0 lg:h-[calc(100dvh-12.5rem)] lg:self-start' : 'h-64'
-                }
+                className={cn(
+                  wide ? 'min-w-0 min-h-0 max-md:col-start-1 max-md:row-start-1' : 'h-80',
+                  wide && panel !== 'preview' && 'max-md:invisible',
+                )}
               >
                 <NodesPreview
                   spec={spec}
                   ready={subscription ? validURL(form.url) : nodes.length > 0}
                   waiting={
                     !chosen
-                      ? '粘贴之后，这里会显示设备上的节点。'
+                      ? '请粘贴节点信息以预览。'
                       : subscription
-                        ? '填好订阅链接后，这里会显示下载到的节点。'
-                        : '加了节点后，这里会显示设备上的名称。'
+                        ? '请输入订阅链接以预览节点。'
+                        : '请添加节点以预览名称。'
                   }
                 />
               </aside>

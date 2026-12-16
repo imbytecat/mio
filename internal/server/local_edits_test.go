@@ -115,3 +115,50 @@ rules:
 		}
 	}
 }
+
+func TestNodeComparison(t *testing.T) {
+	f := newFixture(t)
+	f.login()
+	var src sourceJSON
+	if code := f.call("POST", "/api/sources", map[string]any{
+		"name": "Example", "kind": "nodes", "prefix": "Library-", "excludeFilter": "skip",
+		"nodes": "- {name: skip, type: http, server: a.example.org, port: 80}\n- {name: A, type: http, server: a.example.org, port: 80}\n- {name: B, type: socks5, server: b.example.org, port: 1080}\n- {name: C, type: http, server: c.example.org, port: 80}\n- {name: D, type: http, server: d.example.org, port: 80}\n- {name: E, type: http, server: e.example.org, port: 80}\n",
+	}, &src); code != 200 {
+		t.Fatal(code)
+	}
+	text := fmt.Sprintf("proxy-providers:\n  original: {type: http, url: %s}\n  local:\n    type: http\n    url: %s\n    filter: 'D`A'\n    exclude-filter: 'C'\n    exclude-type: socks5\n    override: {proxy-name: [{pattern: '.*[AD]$', target: 'One'}]}\nproxy-groups:\n  - {name: One, type: select, include-all: true}\nrules:\n  - MATCH,One\n", source.Ref(src.ID), source.Ref(src.ID))
+	inspect := func(name string) Inspection {
+		var ins Inspection
+		if code := f.call("POST", "/api/inspect", map[string]string{"text": text, "previewProvider": name}, &ins); code != 200 || ins.Error != "" {
+			t.Fatalf("inspect: %d %+v", code, ins)
+		}
+		return ins
+	}
+	normal := inspect("")
+	if normal.Preview != nil || len(normal.Nodes) != 7 {
+		t.Fatalf("ordinary inspection: %+v", normal)
+	}
+	original := inspect("original")
+	if len(original.Preview) != 5 || original.Preview[0].Name != "Library-A" || original.Preview[0].Original != "" {
+		t.Fatalf("inherited: %+v", original.Preview)
+	}
+	local := inspect("local")
+	if len(local.Preview) != 5 || local.Providers["local"].Count != 2 || local.Providers["local"].Total != 5 {
+		t.Fatalf("summary: %+v", local)
+	}
+	for i, want := range []struct {
+		index                   int
+		name, original, dropped string
+	}{
+		{3, "One (2)", "Library-D", ""}, {0, "One (3)", "Library-A", ""},
+		{1, "Library-B", "", "type"}, {2, "Library-C", "", "exclude"}, {4, "Library-E", "", "filter"},
+	} {
+		n := local.Preview[i]
+		if n.Index != want.index || n.Name != want.name || n.Original != want.original || n.Dropped != want.dropped {
+			t.Errorf("row %d: %+v, want %+v", i, n, want)
+		}
+		if n.Dropped == "" && n.Name != normal.Nodes[5+i].Name {
+			t.Errorf("preview differs from actual node: %+v", n)
+		}
+	}
+}

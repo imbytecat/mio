@@ -12,6 +12,7 @@ import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'rea
 import { Link } from 'wouter'
 import type { YAMLMap } from 'yaml'
 
+import { NativeSetting } from '@/components/distribution/format-label'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Segmented, Select, Switch, Tooltip, type Option } from '@/components/ui/menu'
@@ -57,9 +58,9 @@ export function SyntaxBanner() {
   return (
     <div className="flex items-center gap-2 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm">
       <AlertCircleIcon className="size-4 shrink-0 text-destructive" />
-      <span className="min-w-0 flex-1 truncate">YAML 有语法错误，修复前这里只能查看：{error}</span>
+      <span className="min-w-0 flex-1 truncate">YAML 语法错误，修复前仅可查看：{error}</span>
       <Button asChild size="xs" variant="outline">
-        <Link href="/yaml">去修复</Link>
+        <Link href="/yaml">修复 YAML</Link>
       </Button>
     </div>
   )
@@ -146,6 +147,7 @@ export function Section({
   description,
   enable,
   defaultOpen = true,
+  setting,
   children,
 }: {
   id: string
@@ -153,6 +155,7 @@ export function Section({
   description?: ReactNode | undefined
   enable?: Enable | undefined
   defaultOpen?: boolean | undefined
+  setting?: string
   children: ReactNode
 }) {
   const [open, setOpen] = useOpen(id, defaultOpen)
@@ -163,7 +166,10 @@ export function Section({
           <Collapsible.Trigger className="group/fold flex min-w-0 flex-1 items-center gap-2 rounded-md py-0.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/40">
             <ChevronRightIcon className="size-4 shrink-0 text-muted-foreground/70 transition-transform duration-200 group-data-[state=open]/fold:rotate-90" />
             <span className="min-w-0">
-              <span className="block text-sm font-semibold tracking-tight">{title}</span>
+              <span className="flex flex-wrap items-center gap-x-2 text-sm font-semibold tracking-tight">
+                {title}
+                {setting && <NativeSetting path={setting} />}
+              </span>
               {description && (
                 <span className="block text-xs leading-relaxed text-muted-foreground">
                   {description}
@@ -203,7 +209,7 @@ function OffNote({ path, def }: Enable) {
   if (asBool(value) ?? def) return null
   return (
     <p className="bg-muted/40 px-4 py-2 text-xs text-muted-foreground">
-      未启用，下面的设置暂不生效。
+      当前功能未启用，相关设置暂不生效。
     </p>
   )
 }
@@ -233,6 +239,7 @@ export function Row({
   label,
   hint,
   yamlKey,
+  setting,
   htmlFor,
   stacked = false,
   inline = false,
@@ -245,6 +252,7 @@ export function Row({
   hint?: ReactNode | undefined
   /** The key as written in YAML, shown on hover for those who know it. */
   yamlKey?: string | undefined
+  setting?: string
   htmlFor?: string | undefined
   stacked?: boolean | undefined
   /** A small control (a switch) that stays beside the label on phones too. */
@@ -272,10 +280,11 @@ export function Row({
         )}
       >
         <div className="min-w-0 flex-1">
-          <div className="flex min-h-6 items-center gap-2">
+          <div className="flex min-h-6 items-center gap-2 max-sm:flex-wrap">
             <Label htmlFor={htmlFor} className="text-[13px] font-medium">
               {label}
             </Label>
+            {setting && <NativeSetting path={setting} />}
             {yamlKey && (
               <code className="hidden truncate font-mono text-[11px] text-muted-foreground/70 opacity-0 transition-opacity group-hover/row:opacity-100 sm:inline">
                 {yamlKey}
@@ -331,6 +340,7 @@ export function SwitchRow({
       htmlFor={id}
       inline
       yamlKey={last(path)}
+      setting={path.join('.')}
       below={notice}
       onReset={
         !locked && set && checked !== def
@@ -520,6 +530,7 @@ export function TextRow({
       hint={hint}
       htmlFor={id}
       yamlKey={last(path)}
+      setting={path.join('.')}
       error={error}
       below={problem && <Notice>{problem}</Notice>}
     >
@@ -589,7 +600,7 @@ export function ChoiceRow<V extends string>({
   const shown = typeof hint === 'function' ? hint(current) : hint
   const warning = unknown ? (
     <Notice>
-      当前值 <code className="font-mono">{raw}</code> 不是 Mihomo 支持的选项，Mihomo 会拒绝加载。
+      当前值 <code className="font-mono">{raw}</code> 不是 Mihomo 支持的选项，请修改后再加载配置。
     </Notice>
   ) : (
     notice
@@ -601,6 +612,7 @@ export function ChoiceRow<V extends string>({
       hint={shown}
       htmlFor={segmented ? undefined : id}
       yamlKey={last(path)}
+      setting={path.join('.')}
       onReset={reset}
       below={warning}
     >
@@ -668,6 +680,7 @@ export function ListRow({
       label={label}
       hint={hint}
       yamlKey={last(path)}
+      setting={path.join('.')}
       below={notice}
       onReset={!locked && set && def ? () => commit(path, undefined, `${label}：恢复默认`) : null}
     >
@@ -720,7 +733,14 @@ export function MapRow({
     })
 
   return (
-    <Row stacked label={label} hint={hint} yamlKey={last(path)} below={notice}>
+    <Row
+      stacked
+      label={label}
+      hint={hint}
+      yamlKey={last(path)}
+      setting={path.join('.')}
+      below={notice}
+    >
       <MapEditor
         entries={entries}
         disabled={locked}

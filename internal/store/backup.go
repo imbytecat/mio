@@ -15,7 +15,7 @@ import (
 var ErrBackup = errors.New("这不是 Mio 的备份文件")
 
 // ErrBackupData is returned when the tables of a backup do not load.
-var ErrBackupData = errors.New("备份文件里的数据有误，无法恢复")
+var ErrBackupData = errors.New("备份数据无效，无法恢复")
 
 // A backup holds what the user made. Sessions, the password and the download
 // cache stay out: restoring must neither log anyone out nor change the

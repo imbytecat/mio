@@ -545,7 +545,7 @@ func TestMixedText(t *testing.T) {
 	for _, s := range r.Skipped {
 		got[s.Line] = s.Reason
 	}
-	for line, want := range map[int]string{7: "Mihomo 不支持", 8: "不是分享链接", 9: "无法识别的节点类型 bar", 10: "无法解析这个分享链接"} {
+	for line, want := range map[int]string{7: "Mihomo 不支持", 8: "不是分享链接", 9: "无法识别的节点类型 bar", 10: "无法解析此分享链接"} {
 		if !strings.Contains(got[line], want) {
 			t.Errorf("line %d: %q, want %q (all: %v)", line, got[line], want, got)
 		}
@@ -564,10 +564,10 @@ func TestMixedText(t *testing.T) {
 		t.Errorf("duplicates: %+v", r.Nodes)
 	}
 	// Nothing recognizable still fails, and says what is supported.
-	if _, err := Parse([]byte("hello world")); err == nil || !strings.Contains(err.Error(), "Surge") {
+	if _, err := Parse([]byte("hello world")); err == nil || err.Error() != "无法识别订阅格式，请检查订阅内容" {
 		t.Errorf("unknown: %v", err)
 	}
-	if _, err := ParsePasted("hello world"); err == nil || !strings.Contains(err.Error(), "Quantumult X") {
+	if _, err := ParsePasted("hello world"); err == nil || err.Error() != "未识别到节点，请检查分享链接或节点配置" {
 		t.Errorf("unknown paste: %v", err)
 	}
 }
@@ -592,5 +592,13 @@ func TestLineDetails(t *testing.T) {
 	r, _ = ParsePasted("wg = wireguard, section-name=nowhere")
 	if len(r.Nodes) != 0 || len(r.Skipped) != 1 || !strings.Contains(r.Skipped[0].Reason, "[WireGuard nowhere]") {
 		t.Errorf("missing section: %+v", r)
+	}
+}
+
+func TestFormatLabels(t *testing.T) {
+	for f, want := range map[Format]string{Clash: "Mihomo", Surge: "Surge", SingBox: "singbox", Loon: "Loon", QuanX: "Quantumult X", SIP008: "SIP008"} {
+		if got := f.Label(); got != want {
+			t.Errorf("%s: label %q, want %q", f, got, want)
+		}
 	}
 }

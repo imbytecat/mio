@@ -142,16 +142,16 @@ describe('sharing a profile', () => {
       'MATCH,节点选择',
     ])
     expect(shared.report.checks).toEqual([
-      '策略组「家」只有你的节点，分享后是空的',
-      '规则「RULE-SET,work,家里」用的节点「家里」分享后就没有了',
-      '规则集合「丢了」在规则库里找不到，朋友收到后要自己补上',
-      '自己写的规则集合「公司」会原样发出去，确认里面没有家里、公司或你自己服务器的地址',
-      '控制接口 0.0.0.0:9090 对外开放，去掉 secret 后没有密码，提醒对方自己设一个',
-      'DNS「https://dns.nextdns.io/abc123」可能是你的私人 DNS 地址',
-      'DNS「quic://abc123.dns.nextdns.io」可能是你的私人 DNS 地址',
-      'DNS「https://1.1.1.1/dns-query#ecs=114.114.114.0/24」带着 ECS 子网，可能暴露你的大致位置',
-      'hosts 里有 1 条自定义解析（nas.home），确认没有家里、公司或你自己服务器的地址',
-      `第 ${shared.yaml.split('\n').findIndex((l) => l.includes('ads.txt')) + 1} 行的链接带参数或账号，确认里面没有令牌`,
+      '策略组「家」在分享副本中无可用成员',
+      '规则「RULE-SET,work,家里」引用的节点「家里」未包含在分享副本中',
+      '规则集「丢了」不存在，接收方需手动补充',
+      '自定义规则集「公司」将完整导出，请检查是否包含内网或私人服务器地址',
+      '控制接口 0.0.0.0:9090 对外开放，副本已移除访问密钥，接收方需重新设置',
+      'DNS「https://dns.nextdns.io/abc123」可能包含私人 DNS 标识',
+      'DNS「quic://abc123.dns.nextdns.io」可能包含私人 DNS 标识',
+      'DNS「https://1.1.1.1/dns-query#ecs=114.114.114.0/24」包含 ECS 子网信息，可能泄露大致位置',
+      'Hosts 包含 1 条自定义解析（nas.home），请检查是否包含内网或私人服务器地址',
+      `第 ${shared.yaml.split('\n').findIndex((l) => l.includes('ads.txt')) + 1} 行的链接包含参数或账号，请检查是否含有令牌`,
     ])
   })
 
@@ -183,9 +183,9 @@ rules:
     expect(shared.report.nodes).toEqual([])
     expect(shared.report.named).toEqual(['HK-1', '家宽'])
     expect(shared.report.checks).toEqual([
-      '策略组「家」只有你的节点，分享后是空的',
-      '「机场」的前置代理「家宽」是你的节点，分享后去掉了',
-      '规则「DOMAIN,example.com,HK-1」用的节点「HK-1」分享后就没有了',
+      '策略组「家」在分享副本中无可用成员',
+      '「机场」的前置代理「家宽」已从分享副本中移除',
+      '规则「DOMAIN,example.com,HK-1」引用的节点「HK-1」未包含在分享副本中',
     ])
   })
 
@@ -218,7 +218,7 @@ rules:
     }))
     const text = `rule-providers:\n${sets.map((s) => `  ${s.id}: {type: http, url: mio://rulesets/${s.id}}`).join('\n')}\nrules:\n${sets.map((s) => `  - RULE-SET,${s.id},DIRECT`).join('\n')}\n`
     expect(shareable(text, sets)?.report.checks).toEqual([
-      '4 个自己写的规则集合会原样发出去，确认里面没有家里、公司或你自己服务器的地址：「甲」「乙」「丙」「丁」',
+      '4 个自定义规则集将完整导出，请检查是否包含内网或私人服务器地址：「甲」「乙」「丙」「丁」',
     ])
   })
 

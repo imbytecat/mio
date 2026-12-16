@@ -41,10 +41,10 @@ const PORT = { min: 0, max: 65535 }
 // Ports ---------------------------------------------------------------------------
 
 const PORTS = [
-  { key: 'mixed-port', label: '混合端口', hint: 'HTTP 和 SOCKS5 共用，最常用' },
+  { key: 'mixed-port', label: '混合端口', hint: '同时支持 HTTP 和 SOCKS5' },
   { key: 'port', label: 'HTTP 端口', hint: '只接受 HTTP 代理' },
   { key: 'socks-port', label: 'SOCKS5 端口', hint: '只接受 SOCKS5 代理' },
-  { key: 'redir-port', label: '透明代理端口', hint: 'Linux、macOS 上用防火墙重定向过来的流量' },
+  { key: 'redir-port', label: '透明代理端口', hint: '接收 Linux 和 macOS 防火墙重定向的流量' },
   { key: 'tproxy-port', label: 'TProxy 端口', hint: 'Linux 上的 TProxy 透明代理' },
 ] as const
 
@@ -57,7 +57,7 @@ function usePortClash(): string | null {
       if (n > 0) users.set(n, [...(users.get(n) ?? []), p.label])
     }
     for (const [n, labels] of users)
-      if (labels.length > 1) return `${labels.join('、')}都用了端口 ${n}，只有一个能启动`
+      if (labels.length > 1) return `${labels.join('、')}端口冲突（${n}），请指定不同端口`
     return null
   }, [doc])
 }
@@ -65,14 +65,14 @@ function usePortClash(): string | null {
 function Ports() {
   const clash = usePortClash()
   return (
-    <Section id="general.ports" title="端口" description="代理入口监听的端口，留空表示不开启">
+    <Section id="general.ports" title="端口" description="留空表示禁用对应的监听端口">
       {PORTS.map((p) => (
         <TextRow
           key={p.key}
           path={[p.key]}
           label={p.label}
           hint={p.hint}
-          placeholder="不开启"
+          placeholder="未启用"
           number={PORT}
         />
       ))}
@@ -88,20 +88,20 @@ function Lan() {
       defaultOpen={false}
       id="general.lan"
       title="局域网与认证"
-      description="其他设备怎样连接这里的代理"
+      description="局域网访问范围和身份验证"
     >
       <SwitchRow
         path={['allow-lan']}
         label="允许局域网连接"
         def={false}
-        hint="其他设备可以用这台设备的 IP 和端口连接代理"
+        hint="允许局域网设备通过本机 IP 地址和端口访问代理"
       />
       {allowLan && (
         <>
           <TextRow
             path={['bind-address']}
             label="监听地址"
-            hint="* 表示所有网卡，也可以只填一个网卡的 IP"
+            hint="使用 * 监听所有网卡，或指定网卡 IP 地址"
             placeholder="*"
           />
           <ListRow
@@ -124,15 +124,15 @@ function Lan() {
       <ListRow
         path={['authentication']}
         label="代理认证"
-        hint="连接代理需要用户名和密码，每项写成 用户名:密码"
+        hint="使用用户名和密码验证代理连接，格式为 用户名:密码"
         placeholder="添加，如 user:password"
         commas={false}
-        validate={(s) => (s.includes(':') ? null : '格式是 用户名:密码')}
+        validate={(s) => (s.includes(':') ? null : '请输入 用户名:密码')}
       />
       <ListRow
         path={['skip-auth-prefixes']}
         label="免认证的设备"
-        hint="这些网段连接时不需要认证"
+        hint="指定网段可免认证访问"
         placeholder="添加，如 127.0.0.1/8"
         validate={checkCIDR}
       />
@@ -146,12 +146,12 @@ type Mode = 'rule' | 'global' | 'direct'
 
 const MODE_HINT: Record<Mode, string> = {
   rule: '按规则分流',
-  global: '所有连接都走 GLOBAL 组选中的出口',
+  global: '所有连接均使用 GLOBAL 策略组的当前出口',
   direct: '所有连接都直连',
 }
 
 const LOG_LEVELS: Option<'debug' | 'info' | 'warning' | 'error' | 'silent'>[] = [
-  { value: 'debug', label: 'debug', hint: '最详细，排查问题时用' },
+  { value: 'debug', label: 'debug', hint: '详细调试信息' },
   { value: 'info', label: 'info' },
   { value: 'warning', label: 'warning' },
   { value: 'error', label: 'error', hint: '只记录错误' },
@@ -159,9 +159,9 @@ const LOG_LEVELS: Option<'debug' | 'info' | 'warning' | 'error' | 'silent'>[] = 
 ]
 
 const FIND_PROCESS: Option<'strict' | 'always' | 'off'>[] = [
-  { value: 'strict', label: '按需', hint: '规则用到进程时才查找' },
-  { value: 'always', label: '始终', hint: '每个连接都查找，更耗电' },
-  { value: 'off', label: '关闭', hint: '不查找，进程规则不生效' },
+  { value: 'strict', label: '按需', hint: '仅在匹配进程规则时查询' },
+  { value: 'always', label: '始终', hint: '查询所有连接的进程信息，功耗较高' },
+  { value: 'off', label: '关闭', hint: '禁用进程查询和进程规则' },
 ]
 
 function Running() {
@@ -169,7 +169,7 @@ function Running() {
     <Section id="general.running" title="运行">
       <ChoiceRow
         path={['mode']}
-        label="出站模式"
+        label="运行模式"
         segmented
         def="rule"
         options={[
@@ -185,20 +185,20 @@ function Running() {
         path={['unified-delay']}
         label="统一延迟"
         def={false}
-        hint="测速时去掉握手耗时，不同协议的延迟更好比较"
+        hint="测速时排除握手耗时，便于比较不同协议的延迟"
       />
       <SwitchRow
         path={['tcp-concurrent']}
-        label="TCP 并发连接"
+        label="TCP 并发"
         def={false}
-        hint="域名有多个 IP 时同时连接，用最先连上的"
+        hint="并发连接多个 IP，采用首个成功的连接"
       />
       <ChoiceRow
         path={['find-process-mode']}
-        label="查找进程"
+        label="进程匹配模式"
         def="strict"
         options={FIND_PROCESS}
-        hint="匹配 PROCESS-NAME 等规则需要知道连接来自哪个进程"
+        hint="用于匹配 PROCESS-NAME 等进程规则"
       />
       <TextRow
         path={['keep-alive-interval']}
@@ -242,14 +242,15 @@ function Controller() {
     <Section
       defaultOpen={false}
       id="general.controller"
-      title="外部控制"
-      description="供 Web 面板和其他工具控制 Mihomo"
+      setting="external-controller"
+      title="外部控制器"
+      description="通过 RESTful API 管理代理服务"
     >
       <TextRow
         path={['external-controller']}
-        label="API 地址"
-        hint="如 127.0.0.1:9090，只填端口时监听所有网卡"
-        placeholder="不开启"
+        label="API 监听地址"
+        hint="例如 127.0.0.1:9090。仅指定端口时监听所有网卡"
+        placeholder="未启用"
       />
       <TextRow
         path={['secret']}
@@ -265,8 +266,7 @@ function Controller() {
               aria-label="生成随机密钥"
               disabled={locked}
               onClick={() => {
-                if (commit(['secret'], randomSecret(), '生成密钥'))
-                  toast.success('已生成新密钥，点眼睛图标可以查看')
+                if (commit(['secret'], randomSecret(), '生成密钥')) toast.success('已生成新密钥')
               }}
             >
               <KeyRoundIcon />
@@ -276,7 +276,7 @@ function Controller() {
       />
       {open && (
         <SectionNotice tone="danger">
-          API 对其他设备开放却没有密钥，同一网络里的任何人都能控制 Mihomo。请设置密钥，或只监听
+          API 对外开放且未设置密钥，同一网络中的其他设备均可访问控制接口。请设置密钥或仅监听
           127.0.0.1。
         </SectionNotice>
       )}
@@ -284,25 +284,25 @@ function Controller() {
         path={['external-ui']}
         label="面板目录"
         hint="存放 Web 面板文件的目录，如 ui"
-        placeholder="不开启"
+        placeholder="未启用"
       />
       <TextRow
         path={['external-ui-name']}
         label="面板子目录"
-        hint="下载的面板放在面板目录下的这个子目录里"
+        hint="指定面板文件的安装子目录"
         placeholder="不使用"
       />
       <TextRow
         path={['external-ui-url']}
         label="面板下载地址"
-        hint="更新面板时下载的 zip"
+        hint="面板更新包地址（ZIP）"
         placeholder={UI_URL}
         wide
       />
       <ListRow
         path={['external-controller-cors', 'allow-origins']}
-        label="允许跨域的网页"
-        hint="哪些网页可以直接访问 API"
+        label="允许的跨域来源"
+        hint="允许访问 API"
         def={['*']}
         placeholder="添加，如 https://metacubex.github.io"
       />
@@ -310,7 +310,7 @@ function Controller() {
         path={['external-controller-cors', 'allow-private-network']}
         label="允许私有网络访问"
         def
-        hint="允许公网上的面板访问局域网里的 API"
+        hint="允许公网面板访问局域网中的 API"
       />
     </Section>
   )
@@ -321,20 +321,21 @@ function Profile() {
     <Section
       defaultOpen={false}
       id="general.profile"
-      title="重启后保留"
-      description="Mihomo 重启后恢复这些状态"
+      setting="profile"
+      title="缓存设置"
+      description="重启后恢复已保存的状态"
     >
       <SwitchRow
         path={['profile', 'store-selected']}
-        label="策略组的选择"
+        label="保存策略组选择"
         def
-        hint="记住每个策略组手动选中的出口"
+        hint="保存各策略组手动选择的出口"
       />
       <SwitchRow
         path={['profile', 'store-fake-ip']}
-        label="假 IP 映射"
+        label="保存 Fake IP 映射"
         def={false}
-        hint="保留域名和假 IP 的对应，重启后连接不中断"
+        hint="保留域名与 Fake IP 的映射关系"
       />
     </Section>
   )
@@ -344,7 +345,7 @@ function Profile() {
 
 const STACKS: Option<'mips' | 'mixed' | 'gvisor' | 'system'>[] = [
   { value: 'mips', label: 'mips', hint: 'Mihomo 自带的用户态网络栈' },
-  { value: 'mixed', label: 'mixed', hint: 'TCP 用 system，UDP 用 gVisor' },
+  { value: 'mixed', label: 'mixed', hint: 'TCP 使用 system，UDP 使用 gVisor' },
   { value: 'gvisor', label: 'gvisor', hint: '用户态网络栈，兼容性好' },
   { value: 'system', label: 'system', hint: '系统网络栈，性能好' },
 ]
@@ -356,10 +357,10 @@ function Tun() {
       defaultOpen={false}
       id="general.tun"
       title="TUN"
-      description="创建虚拟网卡接管系统流量，不用为每个应用设置代理"
+      description="通过虚拟网卡接管系统流量"
       enable={{ path: tun('enable'), def: false, label: 'TUN' }}
     >
-      <ChoiceRow path={tun('stack')} label="网络栈" def="mips" options={STACKS} />
+      <ChoiceRow path={tun('stack')} label="TUN 协议栈" def="mips" options={STACKS} />
       <TextRow
         path={tun('device')}
         label="网卡名称"
@@ -370,7 +371,7 @@ function Tun() {
         path={tun('auto-route')}
         label="自动设置路由"
         def
-        hint="把系统流量路由到 TUN 网卡"
+        hint="将系统流量路由至 TUN 网卡"
       />
       <SwitchRow
         path={tun('auto-redirect')}
@@ -392,15 +393,15 @@ function Tun() {
       />
       <ListRow
         path={tun('dns-hijack')}
-        label="劫持 DNS"
-        hint="发往这些地址的 DNS 查询交给 Mihomo，any:53 表示全部"
+        label="DNS 劫持"
+        hint="将匹配的请求转发至内置 DNS。any:53 匹配任意目标的 53 端口"
         def={['0.0.0.0:53']}
         placeholder="添加，如 any:53"
       />
       <TextRow path={tun('mtu')} label="MTU" placeholder="9000" number={{ min: 576, max: 65535 }} />
       <ListRow
         path={tun('route-exclude-address')}
-        label="不经过 TUN 的网段"
+        label="排除路由网段"
         hint="发往这些地址的流量不进入 TUN"
         placeholder="添加，如 192.168.0.0/16"
         validate={checkCIDR}
@@ -524,8 +525,9 @@ function Sniffer() {
     <Section
       defaultOpen={false}
       id="general.sniffer"
+      setting="sniffer"
       title="域名嗅探"
-      description="从连接内容里读出域名，只有 IP 的连接也能按域名分流"
+      description="从连接内容中提取域名，用于域名分流"
       enable={{ path: sniffer('enable'), def: false, label: '域名嗅探' }}
     >
       {PROTOCOLS.map((p) => (
@@ -535,29 +537,29 @@ function Sniffer() {
         path={sniffer('override-destination')}
         label="改写目标地址"
         def
-        hint="用嗅探到的域名代替原来的 IP 去连接"
+        hint="使用嗅探到的域名替换原始目标 IP"
       />
       <SwitchRow
         path={sniffer('force-dns-mapping')}
         label="嗅探 DNS 映射的连接"
         def
-        hint="已从 DNS 记录知道域名的连接也再嗅探一次"
+        hint="对已有 DNS 映射的连接再次嗅探"
       />
       <SwitchRow
         path={sniffer('parse-pure-ip')}
         label="嗅探纯 IP 连接"
         def
-        hint="没有对应域名的连接也尝试嗅探"
+        hint="尝试嗅探无域名映射的连接"
       />
       <ListRow
         path={sniffer('force-domain')}
-        label="总是嗅探的域名"
+        label="强制嗅探域名"
         placeholder="添加，如 +.v2ex.com"
       />
       <ListRow
         path={sniffer('skip-domain')}
-        label="不嗅探的域名"
-        hint="嗅探后会出问题的域名，如苹果推送"
+        label="跳过嗅探域名"
+        hint="无需嗅探的域名，例如 Apple 推送服务"
         placeholder="添加，如 +.push.apple.com"
       />
     </Section>
@@ -570,7 +572,7 @@ function Sniffer() {
 const GEOX = [
   {
     key: 'geoip',
-    label: 'GeoIP dat 下载地址',
+    label: 'GeoIP（DAT）下载地址',
     def: 'https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/geoip.dat',
   },
   {
@@ -580,7 +582,7 @@ const GEOX = [
   },
   {
     key: 'mmdb',
-    label: 'GeoIP mmdb 下载地址',
+    label: 'GeoIP（MMDB）下载地址',
     def: 'https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/geoip.metadb',
   },
   {
@@ -596,23 +598,24 @@ function Geo() {
     <Section
       defaultOpen={false}
       id="general.geo"
-      title="GEO 数据"
-      description="GEOIP、GEOSITE 等规则使用的数据库。设备从 Mio 下载，Mio 从下面的地址获取并缓存，下载状态在「规则库」里看。"
+      setting="geox-url"
+      title="GEO 数据库"
+      description="GEOIP、GEOSITE 等规则使用的数据库。Mio 负责下载和缓存，可在「规则库」查看状态。"
     >
       <SwitchRow
         path={['geodata-mode']}
-        label="GeoIP 使用 dat 格式"
+        label="使用 GeoIP DAT 格式"
         def={false}
-        hint="关闭时使用 mmdb 格式"
+        hint="关闭时使用 MMDB 格式"
       />
       <ChoiceRow
         path={['geodata-loader']}
-        label="dat 加载方式"
+        label="GEO 文件加载模式"
         segmented
         def="memconservative"
         aliases={{ memc: 'memconservative' }}
         options={[
-          { value: 'memconservative', label: '省内存' },
+          { value: 'memconservative', label: '低内存' },
           { value: 'standard', label: '标准' },
         ]}
         hint={(v) => (v === 'standard' ? '一次读入整个文件，加载更快' : '按需读取，占用内存少')}

@@ -153,18 +153,18 @@ func unadoptable(p RuleProvider) string {
 	switch p.Type {
 	case "http":
 		if strings.HasPrefix(p.URL, ruleset.Scheme) {
-			return "的地址不是规则库里的集合"
+			return "的规则集地址无效"
 		}
 		if !validURL(p.URL) {
-			return "需要完整的 http(s) 地址"
+			return "需要完整的 HTTP 或 HTTPS 地址"
 		}
 	case "inline":
 		set, err := InlineRuleSet(behaviorOf(p), p.Payload)
 		if err != nil || set.Count() == 0 {
-			return "的 payload 里没有能用的规则"
+			return "的 payload 中无有效规则"
 		}
 	case "file":
-		return "是设备上的文件，Mio 读不到"
+		return "为设备本地文件，Mio 无法读取"
 	default:
 		return "的 type 需要是 http 或 inline"
 	}

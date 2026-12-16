@@ -79,8 +79,8 @@ func (s *Server) libraryRuleSets() ([]*ruleset.Set, error) {
 }
 
 var (
-	errNotInLibrary   = errors.New("写在配置里，需要移入规则库")
-	errUnknownRuleSet = errors.New("用的规则集合不在规则库里，可能已被删除")
+	errNotInLibrary   = errors.New("为内联定义，请先导入规则库")
+	errUnknownRuleSet = errors.New("引用的规则集不存在，可能已被删除")
 )
 
 // librarySet resolves a rule-provider to the set of the library it uses.
@@ -159,7 +159,7 @@ func (s *Server) deviceRuleSet(id string) (*profile.RuleSet, error) {
 		if sn != nil && sn.Error != "" {
 			return nil, errors.New("下载失败：" + sn.Error)
 		}
-		return nil, errors.New("还没有下载成功")
+		return nil, errors.New("尚未成功下载")
 	}
 	return s.ruleSet(req, sn, set.Behavior)
 }
@@ -221,9 +221,9 @@ func (s *Server) checkRuleSet(spec ruleset.Spec) error {
 	st, set := s.ruleSetContent(spec)
 	if set != nil && set.Count() == 0 {
 		if st.Status == "local" {
-			return badRequest(fmt.Sprintf("没有一行能放进「%s」类型的集合", behaviorLabels[spec.Behavior]))
+			return badRequest(fmt.Sprintf("未找到符合「%s」类型的规则", behaviorLabels[spec.Behavior]))
 		}
-		return badRequest(fmt.Sprintf("这个列表没有一行能放进「%s」类型的集合", behaviorLabels[spec.Behavior]))
+		return badRequest(fmt.Sprintf("此列表未包含符合「%s」类型的规则", behaviorLabels[spec.Behavior]))
 	}
 	return nil
 }
@@ -241,7 +241,7 @@ func (s *Server) createRuleSet(_ *http.Request, spec ruleset.Spec) (any, error) 
 	if err != nil {
 		return nil, err
 	}
-	slog.Info("已添加规则集合", logRuleSet(set)...)
+	slog.Info("已添加规则集", logRuleSet(set)...)
 	return s.ruleSetView(set)
 }
 
@@ -265,7 +265,7 @@ func (s *Server) updateRuleSet(r *http.Request, spec ruleset.Spec) (any, error) 
 	if old.Name != set.Name {
 		attrs = append(attrs, "was", old.Name)
 	}
-	slog.Info("已修改规则集合", attrs...)
+	slog.Info("已修改规则集", attrs...)
 	return s.ruleSetView(set)
 }
 
@@ -279,12 +279,12 @@ func (s *Server) deleteRuleSet(id string) error {
 		return err
 	}
 	if len(users) > 0 {
-		return apiError{http.StatusConflict, fmt.Sprintf("「%s」还在用这个规则集合，先从这些配置的规则里去掉它", strings.Join(users, "」「"))}
+		return apiError{http.StatusConflict, fmt.Sprintf("「%s」仍引用此规则集，请先移除相关引用", strings.Join(users, "」「"))}
 	}
 	if err := s.store.DeleteEntry(store.RuleSets, id); err != nil {
 		return err
 	}
-	slog.Info("已删除规则集合", logRuleSet(set)...)
+	slog.Info("已删除规则集", logRuleSet(set)...)
 	return nil
 }
 
@@ -341,7 +341,7 @@ func (l *librarian) add(spec ruleset.Spec) (string, string, error) {
 		spec.Name = base + " " + strconv.Itoa(i)
 	}
 	if err := spec.Validate(); err != nil {
-		return "", "", fmt.Errorf("规则集合「%s」：%w", spec.Name, err)
+		return "", "", fmt.Errorf("规则集「%s」：%w", spec.Name, err)
 	}
 	e, err := l.s.store.CreateEntry(store.RuleSets, spec.Name, encodeRuleSet(spec))
 	if err != nil {

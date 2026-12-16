@@ -236,7 +236,7 @@ export function ConditionPicker({
                 )}
                 {library.data && sets.length === 0 && (
                   <p className="px-2 py-1.5 text-sm text-muted-foreground">
-                    {library.data.length === 0 ? '规则库还是空的。' : '没有匹配的规则集合。'}
+                    {library.data.length === 0 ? '暂无规则集。' : '未找到匹配的规则集。'}
                   </p>
                 )}
                 {sets.map((set) => (
@@ -267,13 +267,13 @@ export function ConditionPicker({
                 >
                   <PlusIcon />
                   <span className="truncate">
-                    {q ? `新建共享规则集，从「${q}」开始` : '新建共享规则集…'}
+                    {q ? `使用「${q}」新建共享规则集` : '新建共享规则集…'}
                   </span>
                 </CommandItem>
               </CommandGroup>
 
               {sites.length > 0 && (
-                <CommandGroup heading={q ? 'geosite 域名分类' : '常用的 geosite 域名分类'}>
+                <CommandGroup heading={q ? 'GEOSITE 域名分类' : '常用的 GEOSITE 域名分类'}>
                   {sites.map((code) => {
                     const c: Condition = { type: 'GEOSITE', code }
                     return (
@@ -294,7 +294,7 @@ export function ConditionPicker({
               )}
 
               {ips.length > 0 && (
-                <CommandGroup heading="geoip IP 归属地">
+                <CommandGroup heading="GEOIP 地址归属地">
                   {ips.map((code) => {
                     const c: Condition = { type: 'GEOIP', code }
                     return (
@@ -302,7 +302,7 @@ export function ConditionPicker({
                         <MapPinIcon />
                         <span className="shrink-0 font-mono text-[12.5px]">{code}</span>
                         <span className="truncate text-xs text-muted-foreground">
-                          {GEOIP_HINTS[code] ?? (code.length === 2 ? '这个国家或地区的 IP' : '')}
+                          {GEOIP_HINTS[code] ?? (code.length === 2 ? '该国家或地区的 IP' : '')}
                         </span>
                         {check(c)}
                       </CommandItem>

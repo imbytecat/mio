@@ -3,7 +3,6 @@ import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
 
 import { OutboundPicker } from '@/components/outbound-picker'
-import { patternParts, RegionChips, useRegions } from '@/components/region-chips'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -42,24 +41,11 @@ function AddGroupForm({
 }) {
   const doc = useDoc()
   const { proxies: known } = useOutboundNames()
-  const regions = useRegions().data?.regions
   const [name, setName] = useState('')
   const [type, setType] = useState<GroupType>('select')
   const [all, setAll] = useState(true)
-  const [filter, setFilter] = useState('')
   const trimmed = name.trim()
   const problem = trimmed ? nameProblem(doc, trimmed, null, known) : null
-
-  // Picking one region names the group after it, unless a name was typed.
-  const regionName = (f: string) => {
-    const parts = patternParts(f)
-    const r = parts.length === 1 ? regions?.find((x) => x.pattern === parts[0]) : undefined
-    return r ? `${r.flag} ${r.name}` : ''
-  }
-  const pickRegions = (next: string) => {
-    if (!trimmed || trimmed === regionName(filter)) setName(regionName(next))
-    setFilter(next)
-  }
 
   const create = () => {
     if (!trimmed || problem) return
@@ -67,11 +53,10 @@ function AddGroupForm({
       const seq = ensureSeq(d, 'proxy-groups')
       const value: Record<string, unknown> = { name: trimmed, type }
       if (all) value['include-all'] = true
-      if (all && filter) value.filter = filter
       seq.items.push(newItem(d, seq, value))
     }, `新建策略组「${trimmed}」`)
     if (!ok) {
-      toast.error('YAML 有语法错误，请先在 YAML 页修复')
+      toast.error('YAML 语法错误，请先在 YAML 页修复')
       return
     }
     onCreated(trimmed)
@@ -87,24 +72,26 @@ function AddGroupForm({
     >
       <DialogHeader>
         <DialogTitle>新建策略组</DialogTitle>
-        <DialogDescription>规则把流量交给策略组，策略组再决定用哪个节点。</DialogDescription>
+        <DialogDescription className="sr-only">
+          创建后可在策略组详情中设置成员筛选条件。
+        </DialogDescription>
       </DialogHeader>
       <Field label="名称" htmlFor="new-group-name" error={problem}>
         <Input
           id="new-group-name"
           autoFocus
           value={name}
-          placeholder="例如 节点选择、流媒体、自动选择"
+          placeholder="输入策略组名称"
           aria-invalid={problem !== null}
           onChange={(e) => setName(e.target.value)}
         />
       </Field>
       <div className="grid gap-1.5">
-        <span className="text-[13px] font-medium">类型</span>
+        <span className="text-[13px] font-medium">策略类型</span>
         <RadioGroup.Root
           value={type}
           onValueChange={(v) => setType(v as GroupType)}
-          aria-label="类型"
+          aria-label="策略类型"
           className="grid gap-2 sm:grid-cols-2"
         >
           {GROUP_TYPES.map((t) => (
@@ -128,19 +115,9 @@ function AddGroupForm({
         </RadioGroup.Root>
       </div>
       <SwitchRow
-        label="先包含全部节点"
-        hint="之后可以用筛选缩小范围，或者关掉它手动挑选成员。"
+        label="包含全部节点"
         control={<Switch checked={all} onCheckedChange={setAll} aria-label="包含全部节点" />}
       />
-      {all && (
-        <div className="grid gap-1.5">
-          <span className="text-[13px] font-medium">只要这些地区的节点</span>
-          <RegionChips value={filter} onChange={pickRegions} />
-          <p className="text-xs leading-relaxed text-muted-foreground">
-            可选。不选就是全部节点，以后也可以在「成员」里修改。
-          </p>
-        </div>
-      )}
       <DialogFooter>
         <Button variant="outline" onClick={onCancel}>
           取消
@@ -199,7 +176,7 @@ function DeleteForm({
   const run = () => {
     const ok = apply((d) => deleteGroup(d, group, target), `删除策略组「${group.name}」`)
     if (!ok) {
-      toast.error('YAML 有语法错误，请先在 YAML 页修复')
+      toast.error('YAML 语法错误，请先在 YAML 页修复')
       return
     }
     onDone()
@@ -213,12 +190,12 @@ function DeleteForm({
       <DialogHeader>
         <DialogTitle>删除策略组「{group.name}」？</DialogTitle>
         <DialogDescription>
-          {refs.length === 0 ? '没有地方用到它，可以直接删除。' : '删除前先处理用到它的地方。'}
+          {refs.length === 0 ? '该策略组未被引用。' : '请先确认以下引用的处理方式。'}
         </DialogDescription>
       </DialogHeader>
 
       {rules.length > 0 && (
-        <Field label={`${rules.length} 条规则指向它，改为指向`} hint="这些规则会改用你选的出口。">
+        <Field label={`${rules.length} 条关联规则的新出口`}>
           <OutboundPicker
             value={target}
             onChange={setTarget}
@@ -230,7 +207,7 @@ function DeleteForm({
 
       {members.length > 0 && (
         <p className="text-[13px] leading-relaxed text-muted-foreground">
-          会从这些策略组的成员中移除：
+          将从以下策略组中移除：
           <span className="text-foreground">
             {members.map((r) => r.where.replace(/^策略组「(.*)」的成员$/, '$1')).join('、')}
           </span>
@@ -239,7 +216,7 @@ function DeleteForm({
 
       {others.length > 0 && (
         <div className="grid gap-1.5 rounded-lg bg-warning/10 px-3 py-2.5 text-[13px]">
-          <span>这些地方也用到了它，删除后需要手动修改：</span>
+          <span>删除后需手动更新以下引用：</span>
           <ul className="grid gap-0.5 text-muted-foreground">
             {others.map((r) => (
               <li key={r.path.join('/') + r.where}>· {r.where}</li>

@@ -49,13 +49,13 @@ func TestRuleLibrary(t *testing.T) {
 		code int
 		want string
 	}{
-		{map[string]any{"name": "广告", "kind": "manual", "behavior": "domain", "text": "a.com"}, http.StatusConflict, "规则库里已经有这个名字了"},
+		{map[string]any{"name": "广告", "kind": "manual", "behavior": "domain", "text": "a.com"}, http.StatusConflict, "规则库中已存在同名规则集"},
 		{map[string]any{"name": "a,b", "kind": "manual", "behavior": "domain", "text": "a.com"}, http.StatusBadRequest, "英文逗号"},
 		{map[string]any{"name": "x", "kind": "manual", "behavior": "domains", "text": "a.com"}, http.StatusBadRequest, "内容类型"},
-		{map[string]any{"name": "x", "kind": "remote", "behavior": "domain", "url": "ftp://x"}, http.StatusBadRequest, "http(s)"},
-		{map[string]any{"name": "x", "kind": "manual", "behavior": "domain", "text": "\n# 空\n"}, http.StatusBadRequest, "没有一行能放进「域名」"},
+		{map[string]any{"name": "x", "kind": "remote", "behavior": "domain", "url": "ftp://x"}, http.StatusBadRequest, "HTTP 或 HTTPS"},
+		{map[string]any{"name": "x", "kind": "manual", "behavior": "domain", "text": "\n# 空\n"}, http.StatusBadRequest, "未找到符合「域名」类型的规则"},
 		{map[string]any{"name": "x", "kind": "manual", "behavior": "domain", "text": " "}, http.StatusBadRequest, "至少写一条规则"},
-		{map[string]any{"name": "x", "kind": "manual", "behavior": "domain", "text": "IP-CIDR,1.1.1.0/24"}, http.StatusBadRequest, "没有一行能放进「域名」"},
+		{map[string]any{"name": "x", "kind": "manual", "behavior": "domain", "text": "IP-CIDR,1.1.1.0/24"}, http.StatusBadRequest, "未找到符合「域名」类型的规则"},
 		{map[string]any{"name": "x", "kind": "file", "behavior": "domain"}, http.StatusBadRequest, "下载或手写"},
 	} {
 		failed.Error = ""
@@ -140,14 +140,14 @@ rules:
 
 	// A set in use stays.
 	if code := f.call("DELETE", "/api/rulesets/"+manual.ID, nil, &failed); code != http.StatusConflict ||
-		failed.Error != "「家里」还在用这个规则集合，先从这些配置的规则里去掉它" {
+		failed.Error != "「家里」仍引用此规则集，请先移除相关引用" {
 		t.Errorf("delete in use: %d %q", code, failed.Error)
 	}
 
 	// A profile using a set the library does not have cannot be published.
 	gone := strings.Replace(text, ruleset.Ref(manual.ID), ruleset.Ref("abcdefghij"), 1)
 	f.call("PUT", "/api/profiles/"+p.ID+"/draft", map[string]any{"text": gone, "rev": draft.Rev}, &draft)
-	if d := draft.Inspection.Diagnostics; len(d) != 1 || d[0].Level != "error" || !strings.Contains(d[0].Message, "lan 用的规则集合不在规则库里") {
+	if d := draft.Inspection.Diagnostics; len(d) != 1 || d[0].Level != "error" || !strings.Contains(d[0].Message, "lan 引用的规则集不存在") {
 		t.Errorf("unknown set: %+v", d)
 	}
 	if st := draft.Inspection.RuleSets["lan"]; st.Status != "error" {
@@ -201,7 +201,7 @@ func TestRuleSetPreview(t *testing.T) {
 	if code := f.call("POST", "/api/preview/ruleset", map[string]any{"spec": manual}, &v); code != 200 {
 		t.Fatalf("preview: %d", code)
 	}
-	if v.State.Status != "local" || v.State.Format != "Quantumult X 规则" || v.State.Count != 2 || v.State.Skipped != 2 ||
+	if v.State.Status != "local" || v.State.Format != "Quantumult X" || v.State.Count != 2 || v.State.Skipped != 2 ||
 		v.Converted != 1 || v.Matched != 2 || v.Fit != "domain" || v.Keeps["classical"] != 3 || v.Resolves {
 		t.Errorf("manual preview: %+v", v)
 	}
@@ -296,7 +296,7 @@ rules:
 			t.Errorf("draft lacks %q:\n%s", want, p.Draft)
 		}
 	}
-	if got := logged(t, "已把配置里的规则移入规则库"); got["created"] != "3" || got["reused"] != "0" {
+	if got := logged(t, "已将配置中的规则导入规则库"); got["created"] != "3" || got["reused"] != "0" {
 		t.Errorf("logged: %v", got)
 	}
 
@@ -376,7 +376,7 @@ rules:
 			t.Errorf("draft lacks %q:\n%s", want, p.Draft)
 		}
 	}
-	if got := logged(t, "已把配置里的节点移入节点库"); got["created"] != "2" || got["reused"] != "0" {
+	if got := logged(t, "已将配置中的节点导入节点库"); got["created"] != "2" || got["reused"] != "0" {
 		t.Errorf("logged: %v", got)
 	}
 	var ins inspection

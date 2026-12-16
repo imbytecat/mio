@@ -108,7 +108,7 @@ func Parse(body []byte) (*List, error) {
 	case bytes.HasPrefix(body, zstdMagic):
 		return readMRS(body)
 	case bytes.HasPrefix(body, []byte("SRS")) && len(body) > 4 && body[3] < 8:
-		return nil, errors.New("这是 sing-box 的二进制规则集（.srs），请改用同名的 .json 源文件")
+		return nil, errors.New("不支持 singbox 二进制规则集（.srs），请导入 JSON 源文件")
 	case bytes.IndexByte(head, 0) >= 0:
 		return nil, errors.New("下载到的是二进制文件，不是规则列表")
 	case trimmed[0] == '<':
@@ -119,7 +119,7 @@ func Parse(body []byte) (*List, error) {
 	}
 	list := readText(string(body), false)
 	if len(list.Rules) == 0 && len(list.Skipped) == 0 {
-		return nil, errors.New("内容里没有规则，只有注释")
+		return nil, errors.New("内容仅包含注释，无有效规则")
 	}
 	return list, nil
 }
@@ -159,10 +159,10 @@ func readStructured(body []byte) (*List, error) {
 		}
 	}
 	if len(lines) == 0 && len(odd) == 0 {
-		return nil, errors.New("没有找到 payload 规则列表")
+		return nil, errors.New("未找到 payload 规则列表")
 	}
 	list := readLines(lines, true)
-	list.Format = "Clash YAML"
+	list.Format = "Mihomo"
 	list.Skipped = append(list.Skipped, odd...)
 	return list, nil
 }
@@ -182,7 +182,7 @@ func readText(text string, mihomo bool) *List {
 	}
 	list := readLines(lines, mihomo)
 	if surgio && len(lines) > 0 {
-		list.Format = "Surgio 片段"
+		list.Format = "Surgio"
 	}
 	return list
 }
@@ -342,20 +342,20 @@ func (r *reader) format() string {
 		}
 		return "无法识别的格式"
 	case r.plainSuffix:
-		return "v2fly 域名列表"
+		return "V2Fly"
 	}
 	switch slices.Index(counts, most) {
 	case 0:
 		switch {
 		case r.qx:
-			return "Quantumult X 规则"
+			return "Quantumult X"
 		case r.surge:
-			return "Surge / Loon 规则"
+			return "Surge"
 		}
 		return "规则列表"
 	case 1:
 		if r.dotSuffix {
-			return "Surge DOMAIN-SET"
+			return "Surge"
 		}
 		return "域名列表"
 	case 2:
@@ -363,7 +363,7 @@ func (r *reader) format() string {
 	case 3:
 		return "hosts 文件"
 	case 4:
-		return "AdGuard / AdBlock 规则"
+		return "AdBlock"
 	}
-	return "v2fly 域名列表"
+	return "V2Fly"
 }

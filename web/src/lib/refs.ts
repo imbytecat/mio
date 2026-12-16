@@ -77,7 +77,7 @@ export function referencesTo(doc: Doc, name: string): Reference[] {
   eachPayloadProxy(doc, (provider, i, node) => {
     if (str(node.get('dialer-proxy')) === name) {
       out.push({
-        where: `「${provider}」里节点「${str(node.get('name'))}」的前置代理`,
+        where: `「${provider}」中节点「${str(node.get('name'))}」的前置代理`,
         path: ['proxy-providers', provider, 'payload', i],
       })
     }

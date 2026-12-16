@@ -187,11 +187,11 @@ function Row({
           </DropdownMenuItem>
           <DropdownMenuItem onSelect={onDuplicate}>
             <CopyPlusIcon />
-            复制一份
+            复制配置
           </DropdownMenuItem>
           <DropdownMenuItem onSelect={onShare}>
             <Share2Icon />
-            分享给朋友
+            分享配置
           </DropdownMenuItem>
           <DropdownMenuSeparator />
           <DropdownMenuItem destructive onSelect={onDelete}>
@@ -234,7 +234,7 @@ function DeleteDialog({ profile, onClose }: { profile: ProfileInfo | null; onClo
         <DialogHeader>
           <DialogTitle>删除「{profile?.name}」？</DialogTitle>
           <DialogDescription>
-            草稿、所有历史版本和订阅链接都会删除，用这些链接的设备将无法再更新。这一步不能撤销。
+            此操作将永久删除草稿、历史版本和订阅链接。关联设备将无法继续更新配置。
           </DialogDescription>
         </DialogHeader>
         <form
@@ -310,8 +310,8 @@ export function ProfileManager() {
     },
     onSuccess: (created) => {
       void queryClient.invalidateQueries({ queryKey: ['profiles'] })
-      toast.success(`已复制为「${created.name}」`, {
-        description: '复制的是草稿，不含历史版本和订阅链接。',
+      toast.success(`已创建副本「${created.name}」`, {
+        description: '副本仅包含草稿，不含历史版本和设备订阅链接。',
         action: { label: '打开', onClick: () => navigate(`/p/${created.id}`) },
       })
     },
@@ -358,7 +358,7 @@ export function ProfileManager() {
       <Card className="overflow-hidden">
         {list.length === 0 ? (
           <Empty
-            title="还没有配置"
+            title="暂无配置"
             action={
               <Button size="sm" onClick={() => navigate('/new')}>
                 <PlusIcon />

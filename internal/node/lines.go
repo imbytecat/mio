@@ -224,7 +224,7 @@ func parseLinesPlain(text string) (Result, bool) {
 		case kindLink:
 			converted, err := convert.ConvertsV2Ray([]byte(line))
 			if err != nil || len(converted) == 0 {
-				skip("无法解析这个分享链接")
+				skip("无法解析此分享链接")
 				continue
 			}
 			for _, n := range converted {

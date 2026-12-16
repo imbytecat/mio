@@ -382,7 +382,7 @@ dns:
 			t.Errorf("%v from\n%s", got, text)
 		}
 		for _, d := range c.Check(nil) {
-			if strings.Contains(d.Message, "没有被任何规则使用") && !strings.Contains(d.Message, " c ") {
+			if strings.Contains(d.Message, "未被引用") && !strings.Contains(d.Message, " c ") {
 				t.Errorf("%s", d.Message)
 			}
 		}

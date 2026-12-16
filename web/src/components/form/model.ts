@@ -226,7 +226,7 @@ export function writeEntry(doc: Doc, map: YAMLMap, key: string, values: string[]
 /** Edits the draft as one undo step. False when the YAML cannot be edited. */
 export function change(label: string, fn: (doc: Doc) => void): boolean {
   const ok = apply(fn, label)
-  if (!ok) toast.error('YAML 有语法错误，请先在 YAML 页修复')
+  if (!ok) toast.error('YAML 语法错误，请先在 YAML 页修复')
   return ok
 }
 

@@ -23,7 +23,7 @@ import (
 )
 
 var (
-	ErrNotFound = errors.New("找不到这个项目")
+	ErrNotFound = errors.New("指定的项目不存在")
 	ErrConflict = errors.New("草稿已在别处修改，请刷新后再试")
 	ErrStorage  = errors.New("无法读写数据库，请检查数据目录")
 )
@@ -171,7 +171,7 @@ func Open(dir string, create bool) (*Store, error) {
 
 // ErrOldSchema is a database written by an earlier Mio. Mio keeps no
 // migrations: it refuses the file rather than fail on every query.
-var ErrOldSchema = errors.New("数据目录里的数据库来自不兼容的旧版本 Mio，请换一个空的数据目录")
+var ErrOldSchema = errors.New("数据目录中的数据库版本不兼容，请指定空目录")
 
 // checkSchema verifies db has every column of the current schema.
 func checkSchema(db *sql.DB) error {

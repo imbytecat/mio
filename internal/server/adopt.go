@@ -75,10 +75,10 @@ func (s *Server) adopt(text []byte, name string, template, localRules bool, ids 
 	}
 	a := &adoption{Text: string(out), RuleSets: moved{sets.created, sets.reused}, Sources: moved{sources.created, sources.reused}}
 	if n := len(a.RuleSets.Created) + len(a.RuleSets.Reused); n > 0 {
-		slog.Info("已把配置里的规则移入规则库", "created", len(a.RuleSets.Created), "reused", len(a.RuleSets.Reused))
+		slog.Info("已将配置中的规则导入规则库", "created", len(a.RuleSets.Created), "reused", len(a.RuleSets.Reused))
 	}
 	if n := len(a.Sources.Created) + len(a.Sources.Reused); n > 0 {
-		slog.Info("已把配置里的节点移入节点库", "created", len(a.Sources.Created), "reused", len(a.Sources.Reused))
+		slog.Info("已将配置中的节点导入节点库", "created", len(a.Sources.Created), "reused", len(a.Sources.Reused))
 	}
 	return a, nil
 }

@@ -49,7 +49,7 @@ export function Login() {
   return (
     <AuthCard
       title="登录 Mio"
-      description="Mihomo 配置管理"
+      description="代理订阅转换与配置管理"
       footer={
         <>
           忘记密码？在服务器上运行{' '}
@@ -100,15 +100,14 @@ export function Setup() {
     return (
       <AuthCard title="欢迎使用 Mio" description="首次启动需要设置管理员密码">
         <p className="text-sm leading-relaxed text-muted-foreground">
-          请打开 Mio 启动时在终端或日志里打印的设置链接（带有{' '}
-          <code className="font-mono">#setup=</code>
-          ）。链接 15 分钟内有效，过期后重启 Mio 即可获得新的链接。
+          请打开 Mio 启动时在终端输出的初始化链接（包含 <code className="font-mono">#setup=</code>
+          ）。链接有效期为 15 分钟。过期后请重启 Mio 获取新链接。
         </p>
       </AuthCard>
     )
   }
   return (
-    <AuthCard title="欢迎使用 Mio" description="设置管理员密码后开始使用">
+    <AuthCard title="欢迎使用 Mio" description="设置管理员密码">
       <form
         className="grid gap-4"
         onSubmit={(e) => {
@@ -127,7 +126,7 @@ export function Setup() {
           />
         </Field>
         <Field
-          label="再次输入"
+          label="确认密码"
           htmlFor="pw2"
           error={mismatch ? '两次输入不一致' : setup.error ? errorMessage(setup.error) : undefined}
         >

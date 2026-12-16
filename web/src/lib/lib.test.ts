@@ -316,9 +316,9 @@ describe('references', () => {
 describe('yaml errors', () => {
   it('are described in plain Chinese', () => {
     const say = (text: string) => describeYamlError(parseDoc(text).errors[0]!)
-    expect(say('a: b: c\n')).toBe('键的位置不对，可能缩进有误')
+    expect(say('a: b: c\n')).toBe('键的位置无效，请检查缩进')
     expect(say('a:\n\t- x\n')).toBe('不能用 Tab 缩进，请改用空格')
-    expect(say('a: 1\na: 2\n')).toBe('同一层里有重复的键')
-    expect(say('a: "x\n')).toBe('引号或括号没有闭合')
+    expect(say('a: 1\na: 2\n')).toBe('同一层级存在重复的键')
+    expect(say('a: "x\n')).toBe('引号或括号未闭合')
   })
 })

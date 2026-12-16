@@ -1,7 +1,5 @@
 import { useMutation, useQuery } from '@tanstack/react-query'
 import {
-  CheckIcon,
-  ChevronDownIcon,
   CopyIcon,
   EyeIcon,
   HistoryIcon,
@@ -17,7 +15,6 @@ import {
 import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 
-import { CodeEditor } from '@/components/code-editor'
 import { Button } from '@/components/ui/button'
 import { confirm } from '@/components/ui/confirm'
 import {
@@ -38,15 +35,17 @@ import {
   Popover,
   PopoverContent,
   PopoverTrigger,
+  Select,
   Tooltip,
 } from '@/components/ui/menu'
 import { Card, Empty, Mono, Spinner } from '@/components/ui/misc'
 import { api, errorMessage, linkURL } from '@/lib/api'
 import { queryClient } from '@/lib/query'
 import type { Link, Target, Visit } from '@/lib/types'
-import { cn, copyText, formatBytes, formatTime, timeAgo } from '@/lib/utils'
+import { cn, copyText, formatTime, timeAgo } from '@/lib/utils'
 import { useEditor } from '@/store/editor'
 
+import { OutputPreview } from './output-preview'
 import { QRCode } from './qr-code'
 import { installURL, useTargets } from './targets'
 
@@ -62,7 +61,7 @@ function replaceLink(next: Link) {
 
 async function copyLink(url: string, target?: Target) {
   if (await copyText(url)) toast.success(target ? `已复制 ${target.name} 订阅链接` : '已复制链接')
-  else toast.error('复制失败，请手动选择复制')
+  else toast.error('自动复制失败，请手动复制')
 }
 
 function maskedURL(token: string): string {
@@ -71,7 +70,7 @@ function maskedURL(token: string): string {
 
 /** What a device asked for, in words. */
 function asked(v: Visit, targets: Target[]): string {
-  if (v.kind === 'geo') return `Geo 数据库 ${v.name}`
+  if (v.kind === 'geo') return `GEO 数据库 ${v.name}`
   const format = targets.find((t) => t.id === v.name)?.name ?? v.name
   return `${format} 配置${v.version ? ` · 第 ${v.version} 版` : ''}`
 }
@@ -86,8 +85,8 @@ function Usage({ link, onHistory }: { link: Link; onHistory: () => void }) {
         <span className="flex min-w-0 items-center gap-1 text-warning" title={refused.error}>
           <TriangleAlertIcon className="size-3.5 shrink-0" />
           <span className="truncate">
-            {timeAgo(refused.at)}有设备没拿到
-            {refused.kind === 'geo' ? ` Geo 数据库 ${refused.name}` : '配置'}：{refused.error}
+            {timeAgo(refused.at)}获取失败 ·{' '}
+            {refused.kind === 'geo' ? ` GEO 数据库 ${refused.name}` : '配置'}：{refused.error}
           </span>
         </span>
       ) : link.uses > 0 ? (
@@ -112,61 +111,6 @@ function Usage({ link, onHistory }: { link: Link; onHistory: () => void }) {
         </>
       )}
     </span>
-  )
-}
-
-/** The format a link gives, and the clients that read it. */
-function FormatPicker({
-  targets,
-  value,
-  onChange,
-}: {
-  targets: Target[]
-  value: Target
-  onChange: (id: string) => void
-}) {
-  const [open, setOpen] = useState(false)
-  return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild>
-        <button
-          type="button"
-          className="flex h-full shrink-0 items-center gap-1 rounded-l-md border-r px-2.5 text-xs font-medium transition-colors hover:bg-muted"
-          aria-label={`格式：${value.name}`}
-        >
-          {value.name}
-          <ChevronDownIcon className="size-3 text-muted-foreground" />
-        </button>
-      </PopoverTrigger>
-      <PopoverContent align="start" className="w-80 p-1.5">
-        <p className="px-2 pt-1 pb-1.5 text-xs text-muted-foreground">链接给哪种客户端</p>
-        {targets.map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            aria-pressed={t.id === value.id}
-            onClick={() => {
-              onChange(t.id)
-              setOpen(false)
-            }}
-            className="flex w-full items-start gap-2 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-muted"
-          >
-            <CheckIcon
-              className={cn(
-                'mt-0.5 size-4 shrink-0 text-primary',
-                t.id !== value.id && 'invisible',
-              )}
-            />
-            <span className="min-w-0">
-              <span className="block text-sm font-medium">{t.name}</span>
-              <span className="block text-xs leading-relaxed text-muted-foreground">
-                {t.clients.join('、')}
-              </span>
-            </span>
-          </button>
-        ))}
-      </PopoverContent>
-    </Popover>
   )
 }
 
@@ -237,7 +181,7 @@ export function LinkCard({
     mutationFn: () => api.rotateLink(link.id),
     onSuccess: (next) => {
       replaceLink(next)
-      toast.success('已换成新的链接地址', {
+      toast.success('已重置订阅链接', {
         description: '旧地址已失效，请在设备上重新导入。',
         action: {
           label: '复制新地址',
@@ -266,10 +210,9 @@ export function LinkCard({
 
   const askRotate = async () => {
     const ok = await confirm({
-      title: '换一个链接地址？',
-      description:
-        '会生成新的地址，旧地址立即失效。已经导入旧地址的设备需要重新导入，适合链接泄露的时候。',
-      confirm: '换新地址',
+      title: '重置订阅链接？',
+      description: '原链接将立即失效。已关联的设备需重新导入新链接。',
+      confirm: '重置链接',
       destructive: true,
     })
     if (ok) rotate.mutate()
@@ -278,7 +221,7 @@ export function LinkCard({
   const askRemove = async () => {
     const ok = await confirm({
       title: `删除链接「${link.label}」？`,
-      description: '用这个链接的设备将无法再更新配置。',
+      description: '使用此链接的设备将无法继续更新配置。',
       confirm: '删除',
       destructive: true,
     })
@@ -332,7 +275,7 @@ export function LinkCard({
             </DropdownMenuItem>
             <DropdownMenuItem onSelect={() => void askRotate()}>
               <RotateCcwKeyIcon />
-              换一个地址
+              重置链接
             </DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem destructive onSelect={() => void askRemove()}>
@@ -345,11 +288,20 @@ export function LinkCard({
 
       <div className="mt-3 flex flex-wrap items-center gap-2">
         <div className="flex h-8 min-w-0 basis-full items-center rounded-md border bg-muted/40 md:flex-1">
-          {target && <FormatPicker targets={targets} value={target} onChange={setFormat} />}
+          {target && targets.length > 1 && (
+            <Select
+              size="sm"
+              aria-label="输出格式"
+              className="w-auto"
+              value={target.id}
+              onChange={setFormat}
+              options={targets.map((t) => ({ value: t.id, label: t.name }))}
+            />
+          )}
           <button
             type="button"
             onClick={() => void copyLink(url, target)}
-            className="flex h-full min-w-0 flex-1 items-center gap-2 rounded-r-md px-2.5 text-left transition-colors hover:bg-muted"
+            className="flex h-full min-w-0 flex-1 items-center gap-2 rounded-md px-2.5 text-left transition-colors hover:bg-muted"
             title="复制完整链接"
           >
             <Mono className="truncate text-muted-foreground">{maskedURL(link.token)}</Mono>
@@ -374,17 +326,13 @@ export function LinkCard({
             </p>
           </PopoverContent>
         </Popover>
-        {target && install && (
-          <Tooltip
-            content={`在本机已安装的 ${target.clients.slice(0, 3).join('、')} 等客户端中打开`}
-          >
-            <Button size="sm" variant="outline" asChild>
-              <a href={install}>
-                <SquareArrowOutUpRightIcon />
-                一键导入
-              </a>
-            </Button>
-          </Tooltip>
+        {install && (
+          <Button size="sm" variant="outline" asChild>
+            <a href={install}>
+              <SquareArrowOutUpRightIcon />
+              一键导入
+            </a>
+          </Button>
         )}
         <Tooltip content={published ? undefined : '发布后才能预览'}>
           <span>
@@ -401,56 +349,11 @@ export function LinkCard({
         </Tooltip>
       </div>
 
-      {target && <PreviewDialog open={preview} onOpenChange={setPreview} target={target} />}
+      {target && preview && (
+        <OutputPreview open={preview} onOpenChange={setPreview} linkTarget={target} />
+      )}
       <VisitsDialog link={link} targets={targets} open={history} onOpenChange={setHistory} />
     </Card>
-  )
-}
-
-/** The config devices get in a format: the published version, compiled. */
-function PreviewDialog({
-  open,
-  onOpenChange,
-  target,
-}: {
-  open: boolean
-  onOpenChange: (open: boolean) => void
-  target: Target
-}) {
-  const profileId = useEditor((s) => s.profileId)
-  const number = useEditor((s) => s.publishedNumber)
-  const compiled = useQuery({
-    queryKey: ['compiled', profileId, number, target.id],
-    queryFn: () => api.compile(useEditor.getState().published, target.id),
-    enabled: open && number !== null,
-    staleTime: 30_000,
-  })
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex h-[min(86dvh,880px)] max-w-4xl flex-col gap-0 overflow-hidden p-0">
-        <DialogHeader className="border-b px-5 py-4">
-          <DialogTitle>设备拿到的配置</DialogTitle>
-          <DialogDescription>
-            第 {number} 版 · {target.name}
-            {compiled.data &&
-              ` · ${formatBytes(compiled.data.bytes)}，传输时再压缩为 ${formatBytes(compiled.data.gzip)}`}
-            · 已隐藏链接令牌
-          </DialogDescription>
-        </DialogHeader>
-        <div className="min-h-0 flex-1">
-          {compiled.isPending ? (
-            <div className="flex h-full items-center justify-center gap-2 text-sm text-muted-foreground">
-              <Spinner />
-              正在生成…
-            </div>
-          ) : compiled.isError ? (
-            <p className="p-5 text-sm text-destructive">{errorMessage(compiled.error)}</p>
-          ) : (
-            <CodeEditor value={compiled.data.text} readOnly />
-          )}
-        </div>
-      </DialogContent>
-    </Dialog>
   )
 }
 
@@ -479,8 +382,7 @@ function VisitsDialog({
         <DialogHeader className="border-b px-5 py-4">
           <DialogTitle>「{link.label}」的访问记录</DialogTitle>
           <DialogDescription>
-            设备每次来拿配置或 Geo 数据库都记一条，保留最近 200 条；客户端一栏是设备发来的
-            User-Agent。
+            保留最近 200 条配置和 GEO 数据库访问记录。客户端信息来自请求头 User-Agent。
           </DialogDescription>
         </DialogHeader>
         <div className="min-h-0 flex-1 overflow-auto">
@@ -491,8 +393,8 @@ function VisitsDialog({
           ) : visits.isError ? (
             <p className="p-5 text-sm text-destructive">{errorMessage(visits.error)}</p>
           ) : list.length === 0 ? (
-            <Empty icon={<HistoryIcon />} title="还没有访问记录">
-              设备导入这个链接后，每次更新配置都会出现在这里。
+            <Empty icon={<HistoryIcon />} title="暂无访问记录">
+              设备首次请求订阅后将显示访问记录。
             </Empty>
           ) : (
             <table className="w-full text-sm">
@@ -521,7 +423,7 @@ function VisitsDialog({
                         {asked(v, targets)}
                       </span>
                       {v.error && (
-                        <span className="block text-xs text-destructive">没拿到：{v.error}</span>
+                        <span className="block text-xs text-destructive">获取失败：{v.error}</span>
                       )}
                     </td>
                     <td className="max-w-64 py-2 pr-5 pl-2" title={v.agent}>
@@ -584,7 +486,7 @@ export function CreateLinkDialog({
             <DialogTitle>导入到「{created.label}」</DialogTitle>
             <DialogDescription>
               {!published
-                ? '发布后链接可用。'
+                ? '发布配置后链接生效。'
                 : isLoopback()
                   ? '仅限本机。跨设备导入请用设备能访问的地址打开 Mio。'
                   : '在客户端扫码或粘贴订阅链接。'}
@@ -631,7 +533,7 @@ export function CreateLinkDialog({
               value={label}
               maxLength={60}
               onChange={(e) => setLabel(e.target.value)}
-              placeholder="例如：手机、笔记本、家里的路由器"
+              placeholder="例如 手机、笔记本或路由器"
             />
           </Field>
           <DialogFooter>

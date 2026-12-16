@@ -160,19 +160,19 @@ func TestEventsAreLoggedWithoutSecrets(t *testing.T) {
 		"已设置管理员密码":            {"level": "info", "ip": "127.0.0.1"},
 		"登录失败：密码不正确":          {"level": "warn", "ip": "127.0.0.1"},
 		"已创建配置":               {"profile": "家里", "from": "yaml"},
-		"已添加规则集合":             {"ruleset": "广告", "ruleset_id": f.ads, "origin": origin},
+		"已添加规则集":              {"ruleset": "广告", "ruleset_id": f.ads, "origin": origin},
 		"订阅下载成功":              {"level": "info", "kind": "proxy", "source": origin, "status": "200"},
 		"规则集下载成功":             {"source": origin},
-		"Geo 数据库下载成功":         {"kind": "geo", "source": origin},
+		"GEO 数据库下载成功":         {"kind": "geo", "source": origin},
 		"规则集下载失败":             {"level": "warn", "source": origin, "status": "404", "error": "上游返回 HTTP 404"},
 		"已发布配置":               {"profile": "家里", "version": "2"},
 		"已回滚配置":               {"profile": "家里", "version": "3", "restored": "1"},
 		"已创建订阅链接":             {"link": "手机", "link_id": link.ID},
 		"设备拉取配置":              {"link": "手机", "link_id": link.ID, "profile": "家里", "version": "1", "ip": "127.0.0.1", "ua": "clash-verge/v2.0"},
-		"设备下载 Geo 数据库":        {"name": "geosite", "link": "手机", "profile": "家里"},
-		"设备使用了无效的订阅链接":        {"level": "warn", "ip": "127.0.0.1"},
+		"设备下载 GEO 数据库":        {"name": "geosite", "link": "手机", "profile": "家里"},
+		"设备订阅链接无效":            {"level": "warn", "ip": "127.0.0.1"},
 		"已更换订阅链接地址，旧地址失效":     {"link": "手机"},
-		"后台刷新：所有下载都还新":        {"level": "debug"},
+		"后台刷新：所有缓存均在有效期内":     {"level": "debug"},
 		"登录成功":                {"level": "info", "ip": "127.0.0.1", "device": revoked},
 		"已让一个浏览器退出登录":         {"level": "info", "device": revoked},
 		"已修改管理员密码，其他浏览器已退出登录": {"level": "info", "ip": "127.0.0.1"},
@@ -235,7 +235,7 @@ func TestServerErrorsAreLogged(t *testing.T) {
 	if rec.Code != 500 {
 		t.Fatalf("status: %d", rec.Code)
 	}
-	if got := logged(t, "请求出错"); got["level"] != "error" || got["status"] != "500" || got["path"] != "/api/profiles" || got["error"] != store.ErrStorage.Error() {
+	if got := logged(t, "请求处理失败"); got["level"] != "error" || got["status"] != "500" || got["path"] != "/api/profiles" || got["error"] != store.ErrStorage.Error() {
 		t.Errorf("logged: %v", got)
 	}
 

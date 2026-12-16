@@ -121,7 +121,7 @@ function compileList(pattern: string): Compiled {
     try {
       list.push(toRegExp(part))
     } catch {
-      return { ok: false, error: `正则表达式「${part}」在浏览器里无法预览` }
+      return { ok: false, error: `正则表达式「${part}」无法在浏览器中预览` }
     }
   }
   return { ok: true, list }

@@ -75,7 +75,7 @@ export function edit(text: string, fn: (doc: Doc) => void): string | null {
 }
 
 export function root(doc: Doc): YAMLMap {
-  if (!isMap(doc.contents)) throw new Error('配置的最外层需要是键值映射')
+  if (!isMap(doc.contents)) throw new Error('配置顶层必须为键值映射')
   return doc.contents as YAMLMap
 }
 
@@ -319,14 +319,14 @@ export function lineOf(text: string, node: unknown): number | null {
 
 // The parser's wording, said plainly for the errors people actually hit.
 const PLAIN: Partial<Record<ErrorCode, string>> = {
-  DUPLICATE_KEY: '同一层里有重复的键',
+  DUPLICATE_KEY: '同一层级存在重复的键',
   TAB_AS_INDENT: '不能用 Tab 缩进，请改用空格',
-  BAD_INDENT: '缩进没有对齐',
-  MISSING_CHAR: '引号或括号没有闭合',
-  MULTILINE_IMPLICIT_KEY: '键不能跨行，可能少了冒号或缩进不对',
-  BLOCK_AS_IMPLICIT_KEY: '键的位置不对，可能缩进有误',
-  BAD_SCALAR_START: '值的开头有特殊字符，试试给它加上引号',
-  UNEXPECTED_TOKEN: '这里出现了多余的内容',
+  BAD_INDENT: '缩进未对齐',
+  MISSING_CHAR: '引号或括号未闭合',
+  MULTILINE_IMPLICIT_KEY: '键不能跨行，请检查冒号和缩进',
+  BLOCK_AS_IMPLICIT_KEY: '键的位置无效，请检查缩进',
+  BAD_SCALAR_START: '值以特殊字符开头，请使用引号包裹',
+  UNEXPECTED_TOKEN: '存在多余内容',
 }
 
 /** A parser error or warning in plain Chinese, without the position. */

@@ -53,7 +53,7 @@ export function mutateRows(
     writeRows(seq, rows)
   }, label)
   if (!ok) {
-    toast.error('YAML 有语法错误，请先在 YAML 页修复')
+    toast.error('YAML 语法错误，请先在 YAML 页修复')
     return { ok }
   }
   if (out.focus === undefined) return { ok }

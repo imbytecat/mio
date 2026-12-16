@@ -147,29 +147,29 @@ export function GroupEditor({
     const ok = apply((d) => {
       renameOutbound(d, from, name)
       renameDefaultSelected(d, from, name)
-    }, `把策略组「${from}」改名为「${name}」`)
+    }, `策略组「${from}」重命名为「${name}」`)
     if (!ok) {
-      toast.error('YAML 有语法错误，请先在 YAML 页修复')
+      toast.error('YAML 语法错误，请先在 YAML 页修复')
       return
     }
     onRenamed(name)
   }
 
   const setType = (t: GroupType) =>
-    editGroup(ref, `把「${group.name}」改为${TYPE_INFO[t].label}`, (d, node) =>
+    editGroup(ref, `将策略组「${group.name}」的类型更改为${TYPE_INFO[t].label}`, (d, node) =>
       setValue(d, node, 'type', t),
     )
 
   const memberOptions = useMemo(() => {
     const names = [...new Set(list?.members ?? [])]
     const options = [
-      { value: FIRST, label: '第一个成员', hint: names[0] ?? undefined },
+      { value: FIRST, label: '首个成员', hint: names[0] ?? undefined },
       ...names.map((n) => ({ value: n, label: n })),
     ]
     if (group.defaultSelected && !names.includes(group.defaultSelected)) {
       options.push({
         value: group.defaultSelected,
-        label: `${group.defaultSelected}（不在成员里）`,
+        label: `${group.defaultSelected}（非当前成员）`,
       })
     }
     return options
@@ -178,8 +178,8 @@ export function GroupEditor({
   const typeHint = isGroupType(group.type)
     ? TYPE_INFO[group.type].hint
     : group.type
-      ? `「${group.type}」不是有效的类型，请选择一个。`
-      : '还没有设置类型，请选择一个。'
+      ? `不支持策略类型「${group.type}」，请选择其他类型。`
+      : '请选择策略类型。'
 
   return (
     <div className="mx-auto w-full max-w-3xl px-4 pt-4 pb-16 md:px-8 md:pt-6">

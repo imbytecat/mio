@@ -80,7 +80,7 @@ export function ProfileRoutes({ id }: { id: string }) {
     }
     return (
       <Shell>
-        <Empty title="无法加载这份配置">{profile.error.message}</Empty>
+        <Empty title="无法加载配置">{profile.error.message}</Empty>
       </Shell>
     )
   }

@@ -92,9 +92,9 @@ const LABELS: Record<string, string> = {
 }
 
 const VALUES: Record<string, Record<string, string>> = {
-  kind: { proxy: '订阅', rule: '规则集', geo: 'Geo 数据库', config: '配置' },
+  kind: { proxy: '订阅', rule: '规则集', geo: 'GEO 数据库', config: '配置' },
   format: { mihomo: 'Mihomo' },
-  from: { template: '模板', yaml: '粘贴 YAML', url: '从网址导入', copy: '复制' },
+  from: { template: '模板', yaml: '粘贴 YAML', url: '通过链接导入', copy: '复制' },
   log_level: LEVEL_LABEL,
 }
 

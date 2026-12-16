@@ -14,10 +14,10 @@ import { cn, formatBytes, timeAgo } from '@/lib/utils'
 
 /** What each database of geox-url is for in Mihomo. */
 const PURPOSE: Record<string, string> = {
-  geosite: '域名分类，GEOSITE 规则和 DNS 的 geosite: 用它',
-  geoip: 'IP 归属地，开了 geodata-mode 时 GEOIP 规则用它',
-  mmdb: 'IP 归属地，GEOIP 规则默认用它',
-  asn: 'IP 所属的网络，IP-ASN 规则用它',
+  geosite: '用于 GEOSITE 规则和 DNS 域名分类',
+  geoip: '启用 geodata-mode 时用于 GEOIP 匹配',
+  mmdb: 'GEOIP 默认使用的 IP 归属地数据库',
+  asn: '用于 IP-ASN 规则的自治系统匹配',
 }
 
 function Status({ db, refreshing }: { db: GeoDatabase; refreshing: boolean }) {
@@ -36,14 +36,14 @@ function Status({ db, refreshing }: { db: GeoDatabase; refreshing: boolean }) {
         <span className="truncate">下载失败：{db.error}</span>
       </span>
     ) : (
-      <span className="text-muted-foreground">还没有下载，设备第一次用到时下载</span>
+      <span className="text-muted-foreground">尚未下载，首次请求时自动下载</span>
     )
   }
   const copy = `${formatBytes(db.size ?? 0)} · ${timeAgo(db.fetched)}更新`
   return db.error ? (
     <Tooltip content={db.error}>
       <span className="truncate text-warning">
-        {formatBytes(db.size ?? 0)} · 最近一次更新失败，用的是{timeAgo(db.fetched)}的内容
+        {formatBytes(db.size ?? 0)} · 更新失败，使用{timeAgo(db.fetched)}的缓存
       </span>
     </Tooltip>
   ) : (
@@ -72,7 +72,7 @@ export function GeoSection() {
   return (
     <section className="grid gap-4">
       <SectionHeader
-        title="Geo 数据库"
+        title="GEO 数据库"
         count={geo.data ? list.length : undefined}
         description="按需下载，每天自动更新。"
       />
@@ -116,15 +116,15 @@ export function GeoSection() {
                 >
                   {db.profiles.length > 0
                     ? `用于${db.profiles.map((p) => `「${p}」`).join('')}`
-                    : '新建的配置会用它'}
+                    : '新配置默认使用'}
                 </span>
-                <Tooltip content={db.fetched ? '立即更新' : '现在下载'}>
+                <Tooltip content={db.fetched ? '立即更新' : '立即下载'}>
                   <Button
                     variant="ghost"
                     size="icon-xs"
                     onClick={() => refresh.mutate(db.url)}
                     disabled={busy}
-                    aria-label={db.fetched ? `立即更新 ${db.name}` : `现在下载 ${db.name}`}
+                    aria-label={db.fetched ? `立即更新 ${db.name}` : `立即下载 ${db.name}`}
                   >
                     {db.fetched ? (
                       <RefreshCwIcon className={cn(busy && 'animate-spin')} />

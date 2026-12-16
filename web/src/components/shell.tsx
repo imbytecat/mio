@@ -392,7 +392,7 @@ function SaveState() {
         className="flex items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium text-warning hover:bg-warning/10"
       >
         <AlertTriangleIcon className="size-3.5" />
-        YAML 有语法错误
+        YAML 语法错误
       </Link>
     )
   }
@@ -432,16 +432,16 @@ function ConflictDialog() {
         onPointerDownOutside={(e) => e.preventDefault()}
       >
         <DialogHeader>
-          <DialogTitle>这份配置在别处被修改了</DialogTitle>
+          <DialogTitle>草稿版本冲突</DialogTitle>
           <DialogDescription>
-            另一个浏览器窗口保存了新的草稿。你可以保留这里的修改并覆盖它，或者载入那边的内容（之后仍可用撤销找回这里的修改）。
+            服务器上已有更新的草稿。可加载最新版本，或用当前修改覆盖服务器草稿。
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>
           <Button variant="outline" onClick={() => resolveConflict('theirs')}>
-            载入那边的内容
+            加载最新草稿
           </Button>
-          <Button onClick={() => resolveConflict('mine')}>保留我的修改</Button>
+          <Button onClick={() => resolveConflict('mine')}>覆盖服务器草稿</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -513,17 +513,14 @@ function TopBar({
               </Button>
             </Tooltip>
           </div>
-          <Tooltip content="测试一个域名会走哪条规则" shortcut={`${modKey} J`}>
+          <Tooltip content="测试分流规则" shortcut={`${modKey} J`}>
             <Button variant="outline" size="sm" aria-label="测试分流" onClick={() => openTester()}>
               <ScanSearchIcon />
               <span className="hidden lg:inline">测试</span>
             </Button>
           </Tooltip>
           {!overview && (
-            <Tooltip
-              content={dirty ? '把草稿发布给设备' : '查看已发布的版本'}
-              shortcut={`${modKey} S`}
-            >
+            <Tooltip content={dirty ? '发布当前草稿' : '查看已发布的版本'} shortcut={`${modKey} S`}>
               <Button
                 size="sm"
                 variant={dirty ? 'default' : 'outline'}

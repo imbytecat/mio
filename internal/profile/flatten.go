@@ -69,10 +69,10 @@ func (c *Config) flatten(src Sources) error {
 // source, through the provider's dialer.
 func sourceNodes(p ProxyProvider, src Sources) ([]node.Node, error) {
 	if p.Slot() {
-		return nil, fmt.Errorf("「%s」还没有选用节点库里的订阅或节点", p.Name)
+		return nil, fmt.Errorf("「%s」尚未关联节点来源", p.Name)
 	}
 	if _, ok := p.Library(); !ok {
-		return nil, fmt.Errorf("代理集合「%s」写在配置里，需要先移入节点库", p.Name)
+		return nil, fmt.Errorf("节点来源「%s」为内联定义，请先导入节点库", p.Name)
 	}
 	nodes, err := src.ProxyNodes(p)
 	if err != nil {
@@ -81,28 +81,39 @@ func sourceNodes(p ProxyProvider, src Sources) ([]node.Node, error) {
 	// An empty subscription is far more likely a failing one than the end
 	// of the service; devices keep what they have instead.
 	if len(nodes) == 0 {
-		return nil, fmt.Errorf("「%s」里没有节点", p.Name)
+		return nil, fmt.Errorf("「%s」中无可用节点", p.Name)
 	}
 	out, err := p.Refine(nodes)
 	if err != nil {
 		return nil, fmt.Errorf("「%s」：%v", p.Name, err)
 	}
 	if len(out) == 0 {
-		return nil, fmt.Errorf("「%s」在这份配置里没有匹配的节点，请调整筛选条件", p.Name)
+		return nil, fmt.Errorf("「%s」在当前配置中无匹配节点，请调整筛选条件", p.Name)
 	}
 	return out, nil
+}
+
+// NodeRules applies profile settings after shared source settings. Inspection
+// retains dropped rows for comparison, compilation retains only active nodes.
+func (p ProxyProvider) NodeRules() node.Rules {
+	return node.Rules{
+		KeepDuplicates: true, Filter: p.Filter, ExcludeFilter: p.ExcludeFilter, ExcludeType: p.ExcludeType,
+		DialerProxy: p.DialerProxy, Override: p.Override,
+	}
+}
+
+// HasNodeRules reports whether a profile transforms the library output.
+func (p ProxyProvider) HasNodeRules() bool {
+	return p.DialerProxy != "" || p.Filter != "" || p.ExcludeFilter != "" || p.ExcludeType != "" || len(p.Override) > 0
 }
 
 // Refine applies only this profile's changes to already processed library
 // nodes. Both inspection and compilation must see exactly the same names.
 func (p ProxyProvider) Refine(nodes []node.Node) ([]node.Node, error) {
-	if p.DialerProxy == "" && p.Filter == "" && p.ExcludeFilter == "" && p.ExcludeType == "" && len(p.Override) == 0 {
+	if !p.HasNodeRules() {
 		return nodes, nil
 	}
-	outcomes, err := node.Process(nodes, node.Rules{
-		KeepDuplicates: true, Filter: p.Filter, ExcludeFilter: p.ExcludeFilter, ExcludeType: p.ExcludeType,
-		DialerProxy: p.DialerProxy, Override: p.Override,
-	})
+	outcomes, err := node.Process(nodes, p.NodeRules())
 	if err != nil {
 		return nil, err
 	}
@@ -349,7 +360,7 @@ type unaliaser struct {
 
 func (u *unaliaser) copy(n *yaml.Node) (*yaml.Node, error) {
 	if u.left--; u.left < 0 {
-		return nil, errors.New("配置里的锚点（&）展开后太大")
+		return nil, errors.New("配置中的锚点（&）展开后超出大小限制")
 	}
 	if n.Kind == yaml.AliasNode && n.Alias != nil {
 		u.used[n.Alias] = true

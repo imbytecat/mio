@@ -72,7 +72,7 @@ function showInYAML(profileId: string | null, p: Provider) {
   if (line) request({ kind: 'line', line })
 }
 
-const SYNTAX = 'YAML 有语法错误，请先在 YAML 页修复'
+const SYNTAX = 'YAML 语法错误，请先在 YAML 页修复'
 
 /** Which groups use a provider, or that none does. */
 /** The groups a provider's nodes end up in. */
@@ -106,10 +106,10 @@ function GroupsLine({ name, groups }: { name: string; groups: GroupInfo[] }) {
 
 /** What a source a profile starts using joined, said after the fact. */
 function joinedText(joined: string[], groups: GroupInfo[]): string {
-  if (joined.length > 0) return `加入了策略组${joined.map((g) => `「${g}」`).join('')}`
+  if (joined.length > 0) return `已加入策略组${joined.map((g) => `「${g}」`).join('')}`
   const all = groups.filter((g) => g.allProviders)
-  if (all.length > 0) return `包含全部节点的 ${all.length} 个策略组会自动用上它`
-  return '还没有策略组用它，到「策略组」页把它加进需要的组'
+  if (all.length > 0) return `已自动加入 ${all.length} 个策略组`
+  return '尚未关联策略组，可在「策略组」中添加该来源'
 }
 
 /** Makes the profile use a source; says what that did, or nothing when it could not. */
@@ -123,15 +123,12 @@ export function takeSource(src: Source): string | undefined {
   return said
 }
 
-// The card says these itself.
-const notUsed = (message: string) => message.includes('没有用在任何策略组里')
-const noSource = (message: string) =>
-  message.includes('还没有选用节点库里的') || message.includes('不在节点库里')
-
 /** What the nodes of a provider connect through. */
 function DialerControl({ provider, own }: { provider: Provider; own: string[] }) {
   const set = (dialer: string) => {
-    const label = dialer ? `${provider.name} 经 ${dialer} 连接` : `${provider.name} 不用前置代理`
+    const label = dialer
+      ? `${provider.name} 的前置代理设为 ${dialer}`
+      : `${provider.name} 移除前置代理`
     if (!apply((d) => setDialer(d, provider.name, dialer), label)) toast.error(SYNTAX)
   }
   return (
@@ -160,7 +157,7 @@ function DialerControl({ provider, own }: { provider: Provider; own: string[] })
           variant="ghost"
           size="icon-xs"
           className="text-muted-foreground"
-          aria-label="不用前置代理"
+          aria-label="移除前置代理"
           onClick={() => set('')}
         >
           <XIcon />
@@ -187,7 +184,7 @@ function AssignSource({
     <DropdownMenu modal={false}>
       <DropdownMenuTrigger asChild>
         <Button size="sm" className="justify-self-start">
-          选一个
+          选择来源
           <ChevronDownIcon />
         </Button>
       </DropdownMenuTrigger>
@@ -198,7 +195,7 @@ function AssignSource({
       >
         {choices.length > 0 && (
           <>
-            <DropdownMenuLabel>节点库里的</DropdownMenuLabel>
+            <DropdownMenuLabel>节点库</DropdownMenuLabel>
             {choices.map((s) => (
               <DropdownMenuItem key={s.id} onSelect={() => onPick(s)}>
                 {s.kind === 'subscription' ? <GlobeIcon /> : <ListIcon />}
@@ -290,14 +287,14 @@ export function ProfileSources({
     const named = nodesOf(p.name).filter((n) => referencesTo(current, n).length > 0)
     if (emptied.length > 0 || named.length > 0) {
       const ok = await confirm({
-        title: `不再用「${p.name}」？`,
+        title: `从当前配置移除「${p.name}」？`,
         description: (
           <>
             {lists.length > 0 &&
-              `它会从策略组${lists.map((g) => `「${g.name}」`).join('')}里去掉。`}
+              `将同时从策略组${lists.map((g) => `「${g.name}」`).join('、')}中移除该来源。`}
             {emptied.length > 0 && (
               <span className="mt-2 block text-warning">
-                {emptied.map((g) => `「${g.name}」`).join('')}之后就没有节点了。
+                {emptied.map((g) => `「${g.name}」`).join('')}将不再包含任何节点。
               </span>
             )}
             {named.length > 0 && (
@@ -307,38 +304,38 @@ export function ProfileSources({
                   .map((n) => `「${n}」`)
                   .join('')}
                 {named.length > 3 ? ` 等 ${named.length} 个节点` : ''}
-                在策略组、规则或前置代理里点名用到，去掉后要改掉这些地方才能发布。
+                仍被策略组、规则或前置代理引用。发布前请更新相关引用。
               </span>
             )}
           </>
         ),
-        confirm: '不再使用',
+        confirm: '移除',
         destructive: true,
       })
       if (!ok) return
     }
-    if (!apply((d) => dropSource(d, p.name), `不再使用 ${p.name}`)) {
+    if (!apply((d) => dropSource(d, p.name), `移除 ${p.name}`)) {
       toast.error(SYNTAX)
       return
     }
-    toast.success(`这份配置不再用「${p.name}」`, {
-      description: '节点库里的它还在，其他配置照常使用',
+    toast.success(`已从当前配置移除「${p.name}」`, {
+      description: '节点库和其他配置不受影响',
       action: undoAction(),
     })
   }
 
   const assign = (p: Provider, s: Source) => {
-    if (!apply((d) => assignSource(d, p.name, s.id), `给 ${p.name} 选用 ${s.name}`)) {
+    if (!apply((d) => assignSource(d, p.name, s.id), `将 ${p.name} 关联至 ${s.name}`)) {
       toast.error(SYNTAX)
       return
     }
-    toast.success(`「${p.name}」用上了节点库里的「${s.name}」`)
+    toast.success(`已将「${p.name}」关联至「${s.name}」`)
   }
 
   const remove = async (p: Provider) => {
     const ok = await confirm({
       title: `删除「${p.name}」？`,
-      description: '策略组里对它的引用也会去掉。',
+      description: '将同时移除策略组中的相关引用。',
       confirm: '删除',
       destructive: true,
     })
@@ -347,7 +344,7 @@ export function ProfileSources({
   }
 
   const problemsOf = (name: string) =>
-    diagnosticsAt(diagnostics, 'proxy-providers', name).filter((d) => !notUsed(d.message))
+    diagnosticsAt(diagnostics, 'proxy-providers', name).filter((d) => d.code !== 'unused-source')
 
   const waitingCard = (p: Provider) => (
     <div
@@ -359,7 +356,7 @@ export function ProfileSources({
         <div className="grid min-w-0 flex-1 gap-1">
           <strong className="truncate text-sm font-medium">{p.name}</strong>
           <span className="text-xs text-muted-foreground">
-            {p.id === '' ? '等待选择来源' : '原来源已移除'}
+            {p.id === '' ? '待关联' : '原来源已移除'}
           </span>
         </div>
         <AssignSource
@@ -385,7 +382,7 @@ export function ProfileSources({
             <DropdownMenuSeparator />
             <DropdownMenuItem destructive onSelect={() => void remove(p)}>
               <Trash2Icon />
-              从本配置移除
+              从当前配置移除
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
@@ -393,7 +390,7 @@ export function ProfileSources({
       <div className="flex text-xs">
         <GroupsLine name={p.name} groups={groups} />
       </div>
-      <Problems items={problemsOf(p.name).filter((d) => !noSource(d.message))} />
+      <Problems items={problemsOf(p.name).filter((d) => d.code !== 'missing-source')} />
     </div>
   )
 
@@ -404,7 +401,7 @@ export function ProfileSources({
           <SectionHeader
             title="待关联来源"
             count={waiting.length}
-            description="从节点库选择对应来源，沿用原有策略组和规则。"
+            description="关联节点来源后将保留原有策略组和规则。"
           />
           {waiting.map(waitingCard)}
         </section>
@@ -426,7 +423,7 @@ export function ProfileSources({
           <p className="text-destructive">{errorMessage(library.error)}</p>
         ) : chosen.length === 0 ? (
           <div className="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">
-            还没有选用节点
+            尚未添加节点
           </div>
         ) : (
           <div className="grid min-w-0 divide-y rounded-xl border bg-card shadow-xs">
@@ -467,7 +464,7 @@ export function ProfileSources({
                     </Button>
                     <Button variant="outline" size="sm" onClick={() => setEditing(p.name)}>
                       <SlidersHorizontalIcon />
-                      精修
+                      节点设置
                     </Button>
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>
@@ -486,7 +483,7 @@ export function ProfileSources({
                         <DropdownMenuSeparator />
                         <DropdownMenuItem destructive onSelect={() => void drop(p)}>
                           <Trash2Icon />
-                          从本配置移除
+                          从当前配置移除
                         </DropdownMenuItem>
                       </DropdownMenuContent>
                     </DropdownMenu>
@@ -505,19 +502,14 @@ export function ProfileSources({
       </section>
       <Dialog open={!!provider} onOpenChange={(open) => !open && setEditing('')}>
         {provider && (
-          <RefineSheet
-            key={provider.name}
-            source={list.find((s) => s.id === provider.id)}
-            provider={provider}
-            onDone={() => setEditing('')}
-          />
+          <RefineSheet key={provider.name} provider={provider} onDone={() => setEditing('')} />
         )}
       </Dialog>
       <Dialog open={picking} onOpenChange={(open) => !open && closePicker()}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle>从节点库添加</DialogTitle>
-            <DialogDescription>多选要使用的来源。添加后仍会跟随订阅更新。</DialogDescription>
+            <DialogDescription>可选择多个来源，订阅将自动更新。</DialogDescription>
           </DialogHeader>
           {choices.length > 0 && (
             <Input
@@ -555,10 +547,10 @@ export function ProfileSources({
                   : library.isError
                     ? errorMessage(library.error)
                     : choices.length
-                      ? '没有匹配的来源'
+                      ? '未找到匹配的来源'
                       : list.length
                         ? '已使用节点库中的全部来源'
-                        : '节点库还是空的'}
+                        : '节点库暂无可用来源'}
               </p>
             )}
           </div>
@@ -572,11 +564,11 @@ export function ProfileSources({
               }}
             >
               <PlusIcon />
-              新建并选用
+              新建并添加
             </Button>
             {choices.length > 0 && (
               <Button disabled={!picked.length} onClick={takePicked}>
-                添加到本配置{picked.length ? ' · ' + picked.length : ''}
+                添加到当前配置{picked.length ? ' · ' + picked.length : ''}
               </Button>
             )}
           </DialogFooter>

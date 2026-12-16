@@ -49,7 +49,7 @@ const SECRETS: [string, string][] = [
   ['secret', 'secret（控制接口密码）'],
   ['authentication', 'authentication（代理的用户名和密码）'],
   ['tls', 'tls（证书和私钥）'],
-  ['listeners', 'listeners（入站和它们的密码）'],
+  ['listeners', 'listeners（入站配置及密码）'],
   ['ss-config', 'ss-config（入站密码）'],
   ['vmess-config', 'vmess-config（入站密码）'],
   ['tuic-server', 'tuic-server（入站密码）'],
@@ -84,7 +84,7 @@ export function shareable(
   yaml.split('\n').forEach((line, i) => {
     for (const [url] of line.matchAll(/\b[a-z][\w+.-]*:\/\/[^\s'"<>,\]}]+/gi)) {
       if (credentialed(url))
-        report.checks.push(`第 ${i + 1} 行的链接带参数或账号，确认里面没有令牌`)
+        report.checks.push(`第 ${i + 1} 行的链接包含参数或账号，请检查是否含有令牌`)
     }
   })
   return { yaml, report }
@@ -123,19 +123,20 @@ function dropNodes(doc: Doc, library: readonly string[], report: ShareReport) {
     g.node.delete('proxies')
     const more = g.node.has('use') || bool(g.node.get('include-all'))
     if (!more && !bool(g.node.get('include-all-providers')))
-      report.checks.push(`策略组「${g.name}」只有你的节点，分享后是空的`)
+      report.checks.push(`策略组「${g.name}」在分享副本中无可用成员`)
   }
   for (const { name, node } of keyedItems(doc, 'proxy-providers')) {
     const dialer = str(node.get('dialer-proxy'))
     if (!gone.has(dialer)) continue
     node.delete('dialer-proxy')
     named.add(dialer)
-    report.checks.push(`「${name}」的前置代理「${dialer}」是你的节点，分享后去掉了`)
+    report.checks.push(`「${name}」的前置代理「${dialer}」已从分享副本中移除`)
   }
   for (const item of seqOf(doc, 'rules')?.items ?? []) {
     const rule = isScalar(item) ? String(item.value) : ''
     const { target } = splitRule(rule)
-    if (gone.has(target)) report.checks.push(`规则「${rule}」用的节点「${target}」分享后就没有了`)
+    if (gone.has(target))
+      report.checks.push(`规则「${rule}」引用的节点「${target}」未包含在分享副本中`)
   }
   report.named = [...named].filter((n) => !loose.includes(n))
 }
@@ -165,7 +166,7 @@ function writeRuleSets(doc: Doc, library: RuleSet[] | undefined, report: ShareRe
     if (!id) continue
     const set = byId.get(id)
     if (!set) {
-      report.checks.push(`规则集合「${name}」在规则库里找不到，朋友收到后要自己补上`)
+      report.checks.push(`规则集「${name}」不存在，接收方需手动补充`)
       continue
     }
     pair.value =
@@ -193,14 +194,12 @@ function writeRuleSets(doc: Doc, library: RuleSet[] | undefined, report: ShareRe
     report.ruleSets.push(set.name)
     if (set.kind === 'manual') written.push(`「${set.name}」`)
   }
-  const check = '确认里面没有家里、公司或你自己服务器的地址'
+  const check = '请检查是否包含内网或私人服务器地址'
   // A long list goes after the sentence, so the sentence still reads.
   if (written.length > 3)
-    report.checks.push(
-      `${written.length} 个自己写的规则集合会原样发出去，${check}：${written.join('')}`,
-    )
+    report.checks.push(`${written.length} 个自定义规则集将完整导出，${check}：${written.join('')}`)
   else if (written.length > 0)
-    report.checks.push(`自己写的规则集合${written.join('')}会原样发出去，${check}`)
+    report.checks.push(`自定义规则集${written.join('')}将完整导出，${check}`)
 }
 
 function dropSecrets(doc: Doc, report: ShareReport) {
@@ -214,9 +213,7 @@ function dropSecrets(doc: Doc, report: ShareReport) {
   }
   const controller = str(top.get('external-controller'))
   if (secret && open(controller))
-    report.checks.push(
-      `控制接口 ${controller} 对外开放，去掉 secret 后没有密码，提醒对方自己设一个`,
-    )
+    report.checks.push(`控制接口 ${controller} 对外开放，副本已移除访问密钥，接收方需重新设置`)
 }
 
 /** Whether an address listens beyond this device. */
@@ -248,7 +245,7 @@ function review(doc: Doc, report: ShareReport) {
   if (own.length > 0) {
     const names = own.slice(0, 3).join('、') + (own.length > 3 ? ' 等' : '')
     report.checks.push(
-      `hosts 里有 ${own.length} 条自定义解析（${names}），确认没有家里、公司或你自己服务器的地址`,
+      `Hosts 包含 ${own.length} 条自定义解析（${names}），请检查是否包含内网或私人服务器地址`,
     )
   }
 }
@@ -262,7 +259,7 @@ function loopback(value: unknown): boolean {
 /** Why a DNS server may be the sender's own, or null. */
 export function privateDNS(server: string): string | null {
   const [address = '', params = ''] = server.split('#', 2)
-  if (/(^|&)ecs=/.test(params)) return '带着 ECS 子网，可能暴露你的大致位置'
+  if (/(^|&)ecs=/.test(params)) return '包含 ECS 子网信息，可能泄露大致位置'
   let u: URL
   try {
     u = new URL(address)
@@ -272,7 +269,7 @@ export function privateDNS(server: string): string | null {
   const personal = /\.(dns\.nextdns\.io|d\.adguard-dns\.com|cloudflare-gateway\.com)$/
   const plainPath = ['', '/', '/dns-query', '/resolve', '/query'].includes(u.pathname)
   if (personal.test(u.hostname) || (/^(https|h3):$/.test(u.protocol) && !plainPath))
-    return '可能是你的私人 DNS 地址'
+    return '可能包含私人 DNS 标识'
   return null
 }
 

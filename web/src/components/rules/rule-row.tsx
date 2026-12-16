@@ -212,7 +212,7 @@ function Grip({ drag, enabled, label }: { drag: DragProps; enabled: boolean; lab
 /** Where the drag handle would be, for the final MATCH, which stays last. */
 function Pin() {
   return (
-    <Tooltip content="兜底规则总在最后">
+    <Tooltip content="默认规则总在最后">
       <span className="flex h-7 w-5 shrink-0 items-center justify-center text-muted-foreground/50 opacity-0 max-md:opacity-100 pointer-coarse:opacity-100 group-hover:opacity-100">
         <PinIcon className="size-3.5" />
       </span>
@@ -341,9 +341,9 @@ export function RuleLine({
         </span>
       )}
       {unreachable && !disabled && (
-        <Tooltip content="在 MATCH 之后，永远不会被匹配到">
+        <Tooltip content="位于 MATCH 之后，不参与匹配">
           <span className="tone tone-amber shrink-0 rounded-full px-1.5 py-px text-[11px]">
-            不会生效
+            未生效
           </span>
         </Tooltip>
       )}
@@ -426,31 +426,31 @@ function RowMenu({
         )}
         <DropdownMenuItem onSelect={() => actions.toggle(id)}>
           {disabled ? <EyeIcon /> : <EyeOffIcon />}
-          {disabled ? '启用' : '停用（注释掉）'}
+          {disabled ? '启用规则' : '停用规则'}
           <MenuShortcut>{modKey} /</MenuShortcut>
         </DropdownMenuItem>
         {!match && (
           <DropdownMenuItem onSelect={() => actions.duplicate(id)}>
             <CopyPlusIcon />
-            复制一条
+            复制规则
             <MenuShortcut>{modKey} D</MenuShortcut>
           </DropdownMenuItem>
         )}
         {!pinned && (
           <DropdownMenuItem onSelect={() => actions.moveTop(id)}>
             <ArrowUpToLineIcon />
-            移到最前面
+            移至顶部
           </DropdownMenuItem>
         )}
         {!match && (
           <DropdownMenuItem onSelect={() => actions.moveEnd(id)}>
             <ArrowDownToLineIcon />
-            移到最后（MATCH 之前）
+            移至末尾（MATCH 之前）
           </DropdownMenuItem>
         )}
         <DropdownMenuItem onSelect={() => actions.insertHeader(id)}>
           <HeadingIcon />
-          从这条开始新分组
+          从此处新建分组
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem destructive onSelect={() => actions.remove(id)}>

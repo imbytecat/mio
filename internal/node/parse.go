@@ -29,6 +29,27 @@ const (
 	QuanX Format = "quanx"
 )
 
+// Label identifies the detected input syntax independently of any output target.
+func (f Format) Label() string {
+	switch f {
+	case Clash:
+		return "Mihomo"
+	case Links:
+		return "节点链接"
+	case SingBox:
+		return "singbox"
+	case SIP008:
+		return "SIP008"
+	case Surge:
+		return "Surge"
+	case Loon:
+		return "Loon"
+	case QuanX:
+		return "Quantumult X"
+	}
+	return string(f)
+}
+
 // Skipped is an entry of the input that did not become a node.
 type Skipped struct {
 	// Line is 1-based, 0 when unknown.
@@ -46,7 +67,7 @@ type Result struct {
 	Skipped []Skipped
 }
 
-var errUnknown = errors.New("无法识别订阅内容：支持 Clash/Mihomo、sing-box、SIP008、Surge、Loon、Quantumult X 和分享链接")
+var errUnknown = errors.New("无法识别订阅格式，请检查订阅内容")
 
 // Parse reads a subscription in any supported format.
 func Parse(body []byte) (Result, error) {
@@ -68,7 +89,7 @@ func Parse(body []byte) (Result, error) {
 		if r, _ := parseLines(text); len(r.Nodes) > 0 {
 			return r, nil
 		}
-		return Result{}, errors.New("订阅内容里没有 proxies 字段")
+		return Result{}, errors.New("订阅内容缺少 proxies 字段")
 	}
 	if r, recognized := parseLines(text); recognized || len(r.Nodes) > 0 {
 		return r, nil
@@ -103,7 +124,7 @@ func ParsePasted(text string) (Result, error) {
 			if list := valueOf(root, "proxies"); list != nil {
 				r, err := proxyList(list)
 				if err == nil && len(r.Nodes) == 0 {
-					err = errors.New("proxies 里没有节点")
+					err = errors.New("proxies 中无可用节点")
 				}
 				return r, err
 			}
@@ -120,7 +141,7 @@ func ParsePasted(text string) (Result, error) {
 		case yaml.SequenceNode:
 			r, err := proxyList(root)
 			if err != nil || len(r.Skipped) > 0 || len(r.Nodes) == 0 {
-				return Result{}, errors.New("节点列表格式有误，每一项都需要 name 和 type")
+				return Result{}, errors.New("节点列表格式有误，每项均须包含 name 和 type")
 			}
 			return r, nil
 		}
@@ -132,7 +153,7 @@ func ParsePasted(text string) (Result, error) {
 // pastedNodes insists on a node, as pasting nothing usable is a mistake.
 func pastedNodes(r Result) (Result, error) {
 	if len(r.Nodes) == 0 {
-		return r, errors.New("没有识别出节点：支持分享链接、Base64 订阅，以及 Clash、sing-box、SIP008、Surge、Loon、Quantumult X 格式")
+		return r, errors.New("未识别到节点，请检查分享链接或节点配置")
 	}
 	return r, nil
 }
@@ -167,7 +188,7 @@ func proxyList(list *yaml.Node) (Result, error) {
 		if list.Tag == "!!null" {
 			return r, nil
 		}
-		return Result{}, errors.New("proxies 需要是节点列表")
+		return Result{}, errors.New("proxies 必须为节点列表")
 	}
 	for _, item := range list.Content {
 		var n Node

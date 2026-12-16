@@ -124,13 +124,13 @@ func (s *Server) downloaded(req upstream.Request) ([]node.Node, error) {
 		if sn != nil && sn.Error != "" {
 			return nil, errors.New("下载失败：" + sn.Error)
 		}
-		return nil, errors.New("还没有下载成功")
+		return nil, errors.New("尚未成功下载")
 	}
-	nodes, err := s.proxies(req, sn)
+	parsed, err := s.proxies(req, sn)
 	if err != nil && !errors.Is(err, errNoBody) {
 		return nil, fmt.Errorf("的内容无法读取：%w", err)
 	}
-	return nodes, err
+	return parsed.Nodes, err
 }
 
 // compile renders a config for a target from what Mio has, downloading
@@ -182,7 +182,7 @@ func (s *Server) published(w http.ResponseWriter, r *http.Request, v store.Visit
 	}
 	if errors.Is(err, store.ErrNotFound) {
 		// A device still using a deleted or replaced link.
-		slog.Warn("设备使用了无效的订阅链接", "ip", logs.ClientIP(r), "ua", userAgent(r))
+		slog.Warn("设备订阅链接无效", "ip", logs.ClientIP(r), "ua", userAgent(r))
 		plainError(w, http.StatusNotFound, "订阅链接无效或已被删除")
 		return nil, nil, nil, false
 	}
@@ -192,9 +192,9 @@ func (s *Server) published(w http.ResponseWriter, r *http.Request, v store.Visit
 		return nil, nil, nil, false
 	}
 	if p.Published == nil {
-		slog.Warn("设备拉取了还没有发布的配置", "link", link.Label, "link_id", link.ID, "profile", p.Name,
+		slog.Warn("设备请求未发布的配置", "link", link.Label, "link_id", link.ID, "profile", p.Name,
 			"ip", logs.ClientIP(r), "ua", userAgent(r))
-		v.Error = "这份配置还没有发布"
+		v.Error = "配置尚未发布"
 		s.visit(r, link, v)
 		plainError(w, http.StatusServiceUnavailable, v.Error)
 		return nil, nil, nil, false
@@ -226,7 +226,7 @@ func (s *Server) deviceConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !known {
-		v.Error = fmt.Sprintf("不支持的格式「%s」，可以用：%s", format, strings.Join(target.IDs(), "、"))
+		v.Error = fmt.Sprintf("不支持输出格式「%s」，可用格式为 %s", format, strings.Join(target.IDs(), "、"))
 		s.visit(r, link, v)
 		plainError(w, http.StatusBadRequest, v.Error)
 		return
@@ -391,7 +391,7 @@ func (s *Server) deviceGeo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !slices.Contains(profile.GeoNames, name) {
-		v.Error = "没有这个 Geo 数据库"
+		v.Error = "指定的 GEO 数据库不存在"
 		s.visit(r, link, v)
 		plainError(w, http.StatusNotFound, v.Error)
 		return
@@ -402,14 +402,14 @@ func (s *Server) deviceGeo(w http.ResponseWriter, r *http.Request) {
 	s.fetcher.Ensure(ctx, req)
 	sn := s.fetcher.Load(req)
 	if sn == nil {
-		slog.Error("设备要的 Geo 数据库下载不到，也没有存档", "name", name, "source", logs.Origin(req.URL),
+		slog.Error("设备请求的 GEO 数据库下载失败且无可用缓存", "name", name, "source", logs.Origin(req.URL),
 			"link", link.Label, "link_id", link.ID, "profile", p.Name)
-		v.Error = "Geo 数据库暂时下载不到，Mio 也没有存档"
+		v.Error = "GEO 数据库下载失败且无可用缓存"
 		s.visit(r, link, v)
 		plainError(w, http.StatusBadGateway, v.Error)
 		return
 	}
-	slog.Info("设备下载 Geo 数据库", "name", name, "link", link.Label, "link_id", link.ID, "profile", p.Name,
+	slog.Info("设备下载 GEO 数据库", "name", name, "link", link.Label, "link_id", link.ID, "profile", p.Name,
 		"ip", logs.ClientIP(r), "ua", userAgent(r))
 	s.visit(r, link, v)
 	w.Header().Set("Content-Type", "application/octet-stream")
@@ -479,7 +479,7 @@ func (s *Server) refreshPublished(ctx context.Context) {
 		}
 	}
 	if len(due) == 0 {
-		slog.Debug("后台刷新：所有下载都还新")
+		slog.Debug("后台刷新：所有缓存均在有效期内")
 		return
 	}
 	start := time.Now()
@@ -561,11 +561,11 @@ func (s *Server) prune() {
 		}
 	}
 	if !known {
-		slog.Debug("清理：有配置无法解析，暂不清理下载")
+		slog.Debug("清理：配置解析失败，已跳过缓存清理")
 	} else if n, err := s.store.PruneSnapshots(used, time.Now().Add(-unusedFor).Unix()); err != nil {
-		slog.Error("清理：无法删除不再使用的下载", "error", err)
+		slog.Error("清理：无法清理未引用的缓存", "error", err)
 	} else if n > 0 {
-		slog.Info("已清理不再使用的下载", "count", n)
+		slog.Info("已清理未引用的缓存", "count", n)
 	}
 	s.files.mu.Lock()
 	defer s.files.mu.Unlock()

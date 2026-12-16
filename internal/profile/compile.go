@@ -331,11 +331,11 @@ func (c *Config) inlineRules(src Sources) error {
 		}
 		id, ok := p.Library()
 		if !ok {
-			return fmt.Errorf("规则集合「%s」写在配置里，需要先移入规则库", name)
+			return fmt.Errorf("规则集「%s」为内联定义，请先导入规则库", name)
 		}
 		set, err := src.RuleSet(id)
 		if err != nil {
-			return fmt.Errorf("规则集合「%s」%v", name, err)
+			return fmt.Errorf("规则集「%s」%v", name, err)
 		}
 		m.Content[i+1] = &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map",
 			Content: []*yaml.Node{scalar("type"), scalar("inline"), scalar("behavior"), scalar(set.Behavior),

@@ -47,8 +47,8 @@ func TestSourceLibrary(t *testing.T) {
 		code int
 		want string
 	}{
-		{map[string]any{"name": "机场", "kind": "nodes", "nodes": "- {name: a, type: direct}"}, http.StatusConflict, "已经有这个名字"},
-		{map[string]any{"name": "x", "kind": "subscription", "url": "ftp://x"}, http.StatusBadRequest, "http(s)"},
+		{map[string]any{"name": "机场", "kind": "nodes", "nodes": "- {name: a, type: direct}"}, http.StatusConflict, "已存在同名来源"},
+		{map[string]any{"name": "x", "kind": "subscription", "url": "ftp://x"}, http.StatusBadRequest, "HTTP 或 HTTPS"},
 		{map[string]any{"name": "x", "kind": "nodes", "nodes": "- {name: a, type: direct}", "filter": "("}, http.StatusBadRequest, "正则"},
 		{map[string]any{"name": "x", "kind": "nodes", "nodes": "- {name: a, type: direct}", "set": map[string]bool{"password": true}}, http.StatusBadRequest, "password"},
 	} {
@@ -58,7 +58,7 @@ func TestSourceLibrary(t *testing.T) {
 	}
 	// A source that would leave devices without nodes is not saved.
 	if code := f.call("PUT", "/api/sources/"+set.ID, with(home, map[string]any{"filter": "nothing"}), &failed); code != http.StatusBadRequest ||
-		!strings.Contains(failed.Error, "一个节点都不剩") {
+		!strings.Contains(failed.Error, "筛选后无可用节点") {
 		t.Errorf("filtered everything out: %d %q", code, failed.Error)
 	}
 	// A subscription stays one.
@@ -76,7 +76,7 @@ func TestSourceLibrary(t *testing.T) {
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
-	if len(list) != 2 || list[0].ID != sub.ID || list[0].State.Count != 2 || list[0].State.Usage == nil || list[1].ID != set.ID {
+	if len(list) != 2 || list[0].ID != sub.ID || list[0].State.Count != 2 || list[0].State.Usage == nil || list[0].State.Format == "" || list[1].State.Format != "" || list[1].ID != set.ID {
 		t.Fatalf("library: %+v", list)
 	}
 
@@ -188,7 +188,7 @@ rules:
 	gone := strings.Replace(text, source.Ref(set.ID), source.Ref("abcdefghij"), 1)
 	f.call("PUT", "/api/profiles/"+p.ID+"/draft", map[string]any{"text": gone, "rev": draft.Rev}, &draft)
 	// Its nodes never come, so names of them are missing for sure.
-	if d := draft.Inspection.Diagnostics; !hasDiagnostic(d, "error", "家 用的订阅或节点不在节点库里") ||
+	if d := draft.Inspection.Diagnostics; !hasDiagnostic(d, "error", "家 引用的来源不存在") ||
 		!hasDiagnostic(d, "error", "出口 家宽 ⌂ 不存在") || hasDiagnostic(d, "warning", "") {
 		t.Errorf("unknown source: %+v", d)
 	}
@@ -199,14 +199,14 @@ rules:
 	// A shared profile waits for sources of this library, downloading nothing.
 	slot := strings.Replace(text, source.Ref(set.ID), source.Slot, 1)
 	f.call("PUT", "/api/profiles/"+p.ID+"/draft", map[string]any{"text": slot, "rev": draft.Rev}, &draft)
-	if d := draft.Inspection.Diagnostics; !hasDiagnostic(d, "error", "家 还没有选用节点库里的订阅或节点") || hasDiagnostic(d, "warning", "") {
+	if d := draft.Inspection.Diagnostics; !hasDiagnostic(d, "error", "家 尚未关联节点来源") || hasDiagnostic(d, "warning", "") {
 		t.Errorf("slot: %+v", d)
 	}
-	if st := draft.Inspection.Providers["家"]; st.Status != "error" || st.Error != "还没有选用节点库里的订阅或节点" {
+	if st := draft.Inspection.Providers["家"]; st.Status != "error" || st.Error != "尚未关联节点来源" {
 		t.Errorf("slot state: %+v", st)
 	}
 	var compiled struct{ Error string }
-	if code := f.call("POST", "/api/compile", map[string]string{"text": slot}, &compiled); code != 400 || !strings.Contains(compiled.Error, "「家」还没有选用节点库里的订阅或节点") {
+	if code := f.call("POST", "/api/compile", map[string]string{"text": slot}, &compiled); code != 400 || !strings.Contains(compiled.Error, "「家」尚未关联节点来源") {
 		t.Errorf("compiled a slot: %d %q", code, compiled.Error)
 	}
 	if code := f.call("POST", "/api/profiles/"+p.ID+"/publish", map[string]any{"rev": draft.Rev}, nil); code != http.StatusUnprocessableEntity {

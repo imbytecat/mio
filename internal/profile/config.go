@@ -114,7 +114,15 @@ type Config struct {
 	Problems []Diagnostic
 }
 
+// Codes let the UI suppress a duplicate diagnostic when the source row
+// already describes it, independently of the displayed language.
+const (
+	MissingSource = "missing-source"
+	UnusedSource  = "unused-source"
+)
+
 type Diagnostic struct {
+	Code    string `json:"code,omitempty"`
 	Level   string `json:"level"` // error | warning
 	Path    []any  `json:"path"`
 	Line    int    `json:"line,omitempty"`
@@ -148,7 +156,7 @@ func Parse(text []byte) (*Config, error) {
 	}
 	c.root = doc.Content[0]
 	if c.root.Kind != yaml.MappingNode {
-		return nil, errors.New("配置的最外层需要是键值映射")
+		return nil, errors.New("配置顶层必须为键值映射")
 	}
 	c.readProxies()
 	c.readProxyProviders()
@@ -253,7 +261,7 @@ func (c *Config) readProxyProviders() {
 		name, value := m.Content[i].Value, m.Content[i+1]
 		spec, ok := decodeMap(value)
 		if !ok {
-			c.problem("error", value.Line, "代理集合需要是一组键值", "proxy-providers", name)
+			c.problem("error", value.Line, "代理集合（proxy-providers）必须为键值映射", "proxy-providers", name)
 			continue
 		}
 		p := providerFrom(name, spec)
@@ -302,7 +310,7 @@ func (c *Config) readRuleProviders() {
 		name, value := m.Content[i].Value, m.Content[i+1]
 		spec, ok := decodeMap(value)
 		if !ok {
-			c.problem("error", value.Line, "规则集合需要是一组键值", "rule-providers", name)
+			c.problem("error", value.Line, "规则集需要是一组键值", "rule-providers", name)
 			continue
 		}
 		p := ReadRuleProvider(name, spec)

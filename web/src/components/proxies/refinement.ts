@@ -42,8 +42,8 @@ export function refinement(provider?: Provider): Refinement {
 export function describe(f: Refinement) {
   const parts = []
   if (f.filter || f.exclude || f.types) parts.push('已筛选')
-  if (f.prefix || f.suffix || f.rename.length) parts.push('已改名')
-  if (Object.keys(f.set).length) parts.push('已调整参数')
+  if (f.prefix || f.suffix || f.rename.length) parts.push('已重命名')
+  if (Object.keys(f.set).length) parts.push('已覆盖参数')
   return parts.join(' · ')
 }
 

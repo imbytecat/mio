@@ -53,7 +53,7 @@ PROTOCOL,UDP
 IP-ASN,2906,no-resolve
 AND,((DOMAIN-SUFFIX,a.com),(DEST-PORT,443)),REJECT
 FINAL,DIRECT`,
-		format: "Surge / Loon 规则",
+		format: "Surge",
 		rules: []string{"DOMAIN netflix.com", "DOMAIN-SUFFIX nflxvideo.net", "DOMAIN-KEYWORD netflixdnstest",
 			"IP-CIDR 23.246.0.0/18 no-resolve", "IP-CIDR 2a00:86c0::/32 no-resolve", "USER-AGENT Argo*",
 			"DST-PORT 8443", "SRC-IP-CIDR 192.168.1.2/32", "NETWORK udp", "IP-ASN 2906 no-resolve",
@@ -67,7 +67,7 @@ host-wildcard, *.cdn.example.net, proxy
 ip6-cidr, 2001:db8::/32, proxy, no-resolve
 ip-cidr, 10.0.0.0/8, direct
 geoip, cn, direct`,
-		format: "Quantumult X 规则",
+		format: "Quantumult X",
 		rules: []string{"DOMAIN www.example.com", "DOMAIN-SUFFIX example.org", "DOMAIN-KEYWORD tracker",
 			"DOMAIN-WILDCARD *.cdn.example.net", "IP-CIDR 2001:db8::/32 no-resolve", "IP-CIDR 10.0.0.0/8", "GEOIP cn"},
 	}, {
@@ -75,11 +75,11 @@ geoip, cn, direct`,
 		body:    "IP-CIDR,192.168.0.0/16,src\nGEOIP,private,src\nDOMAIN-REGEX,^a{1,3}\\.example\\.com$\nfoo,bar\n",
 		format:  "规则列表",
 		rules:   []string{"SRC-IP-CIDR 192.168.0.0/16", "SRC-GEOIP private", `DOMAIN-REGEX ^a{1,3}\.example\.com$`},
-		skipped: []string{"invalid: 不认识的规则类型 foo"},
+		skipped: []string{"invalid: 未知规则类型 foo"},
 	}, {
 		name:    "surge domain set",
 		body:    "# reject\n.example.com\nads.example.net\n.cdn.*.example.org\nbad domain\n",
-		format:  "Surge DOMAIN-SET",
+		format:  "Surge",
 		rules:   []string{"DOMAIN-SUFFIX example.com", "DOMAIN ads.example.net", "DOMAIN-PATTERN +.cdn.*.example.org"},
 		skipped: []string{"invalid: 无法识别"},
 	}, {
@@ -90,7 +90,7 @@ geoip, cn, direct`,
 	}, {
 		name:    "clash yaml",
 		body:    "# header\npayload:\n  - '+.google.com'\n  - '.only-subs.com'\n  - DOMAIN-SUFFIX,x.com,Proxy\n  - {a: 1}\n",
-		format:  "Clash YAML",
+		format:  "Mihomo",
 		rules:   []string{"DOMAIN-SUFFIX google.com", "DOMAIN-WILDCARD *.only-subs.com", "DOMAIN-SUFFIX x.com"},
 		skipped: []string{"invalid: 不是一行文本"},
 	}, {
@@ -104,8 +104,8 @@ fe80::1%lo0 localhost
 0.0.0.0	a.test b.test`,
 		format: "hosts 文件",
 		rules:  []string{"DOMAIN ads.example.com", "DOMAIN a.test", "DOMAIN b.test"},
-		skipped: []string{"ignored: hosts 文件里本机自己的名称", "ignored: hosts 文件里本机自己的名称", "ignored: hosts 文件里本机自己的名称",
-			"ignored: hosts 文件里本机自己的名称", "ignored: hosts 文件里本机自己的名称"},
+		skipped: []string{"ignored: hosts 文件中的本地主机名", "ignored: hosts 文件中的本地主机名", "ignored: hosts 文件中的本地主机名",
+			"ignored: hosts 文件中的本地主机名", "ignored: hosts 文件中的本地主机名"},
 	}, {
 		name: "adguard",
 		body: `! Title: AdGuard DNS filter
@@ -122,11 +122,11 @@ example.com##.banner
 |https://x.example/|
 .elements.example^
 x.example$badfilter`,
-		format: "AdGuard / AdBlock 规则",
+		format: "AdBlock",
 		rules:  []string{"DOMAIN-SUFFIX ads.example.com", "DOMAIN-SUFFIX tracker.example.org", "DOMAIN-SUFFIX no-caret.example"},
-		skipped: []string{"unsupported: AdBlock 的例外规则（@@）没法转换", "unsupported: 带通配符的过滤规则没法转换",
-			"unsupported: 带 $ 修饰的过滤规则没法转换", "unsupported: 匹配任意顶级域名的过滤规则没法转换",
-			"unsupported: 正则写法的过滤规则没法转换", "unsupported: 网页元素过滤规则没法转换",
+		skipped: []string{"unsupported: AdBlock 的例外规则（@@）无法转换", "unsupported: 带通配符的过滤规则无法转换",
+			"unsupported: 带 $ 修饰的过滤规则无法转换", "unsupported: 匹配任意顶级域名的过滤规则无法转换",
+			"unsupported: 正则写法的过滤规则无法转换", "unsupported: 网页元素过滤规则无法转换",
 			"unsupported: 只能转换 ||域名^ 这种过滤规则", "unsupported: 只能转换 ||域名^ 这种过滤规则",
 			"unsupported: 只能转换 ||域名^ 这种过滤规则"},
 	}, {
@@ -138,10 +138,10 @@ keyword:nflx
 regexp:^ad[0-9]+\.example\.com$
 include:other
 fast.com @cn`,
-		format: "v2fly 域名列表",
+		format: "V2Fly",
 		rules: []string{"DOMAIN-SUFFIX netflix.com", "DOMAIN www.example.com", "DOMAIN-KEYWORD nflx",
 			`DOMAIN-REGEX ^ad[0-9]+\.example\.com$`, "DOMAIN-SUFFIX fast.com"},
-		skipped: []string{"unsupported: 引用了别的列表，Mio 不会展开"},
+		skipped: []string{"unsupported: 不支持嵌套规则列表"},
 	}, {
 		name:   "ip list",
 		body:   "1.1.1.1\n10.0.0.0/8\n2001:db8::/32\n",
@@ -157,7 +157,7 @@ IP-CIDR,1.2.3.0/24,{{ rule }},no-resolve
 DOMAIN-REGEX,^a\.example\.com$,{{ rule }}
 AND,((DOMAIN,b.com),(NETWORK,UDP)),{{ proxy }}
 {% endmacro %}`,
-		format: "Surgio 片段",
+		format: "Surgio",
 		rules: []string{"DOMAIN-SUFFIX example.com", "IP-CIDR 1.2.3.0/24 no-resolve", `DOMAIN-REGEX ^a\.example\.com$`,
 			"AND(DOMAIN b.com; NETWORK udp)"},
 	}, {
@@ -169,16 +169,16 @@ AND,((DOMAIN,b.com),(NETWORK,UDP)),{{ proxy }}
   {"package_name": ["com.example.app"]},
   {"wifi_ssid": ["home"]}
 ]}`,
-		format: "sing-box 规则集",
+		format: "singbox",
 		rules: []string{"DOMAIN a.com", "DOMAIN-WILDCARD *.b.com", "DOMAIN-SUFFIX c.com", "IP-CIDR 1.1.1.0/24",
 			"AND(DOMAIN-KEYWORD x; DST-PORT 443)", "NOT(OR(NETWORK udp; DST-PORT 1000-2000))", "PACKAGE-NAME com.example.app"},
-		skipped: []string{"unsupported: sing-box 的 wifi_ssid 条件没有对应的规则"},
+		skipped: []string{"unsupported: 当前格式不支持 singbox 条件 wifi_ssid"},
 	}, {
 		name:   "broken lines",
 		body:   "FOO,bar\nIP-CIDR,999.1.1.1/8\nDOMAIN,bad domain\nAND,((DOMAIN,a.com)\nNOT,((DOMAIN,a.com),(DOMAIN,b.com))\nOR,((DOMAIN,a.com),(BAR,b))\n",
 		format: "规则列表",
-		skipped: []string{"invalid: 不认识的规则类型 FOO", "invalid: 不是有效的 IP 段", "invalid: 不是有效的域名",
-			"invalid: 组合规则的括号不配对", "invalid: NOT 只能包含一个条件", "invalid: 组合规则里的条件：不认识的规则类型 BAR"},
+		skipped: []string{"invalid: 未知规则类型 FOO", "invalid: 不是有效的 IP 段", "invalid: 不是有效的域名",
+			"invalid: 组合规则的括号不配对", "invalid: NOT 只能包含一个条件", "invalid: 组合规则中的条件：未知规则类型 BAR"},
 	}}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -222,7 +222,7 @@ func TestParseErrors(t *testing.T) {
 		"<!DOCTYPE html><html>":         "网页",
 		"\x00\x01binary":                "二进制",
 		"SRS\x03x\x9c":                  ".srs",
-		"# only\n// comments\n":         "只有注释",
+		"# only\n// comments\n":         "仅包含注释",
 		"payload:\n":                    "payload",
 		"payload: [a\n":                 "YAML 格式有误",
 		"\x28\xb5\x2f\xfdnot zstd data": "MRS",

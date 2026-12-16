@@ -38,14 +38,14 @@ func TestCleanAndValidate(t *testing.T) {
 		}
 	}
 	for want, s := range map[string]Spec{
-		"请填写名称":   {Kind: Manual, Behavior: "domain", Text: "a.com"},
-		"名称太长":    {Name: strings.Repeat("集", 65), Kind: Manual, Behavior: "domain", Text: "a.com"},
-		"英文逗号":    {Name: "a,b", Kind: Manual, Behavior: "domain", Text: "a.com"},
-		"内容类型":    {Name: "x", Kind: Manual, Behavior: "rules", Text: "a.com"},
-		"http(s)": {Name: "x", Kind: Remote, Behavior: "domain", URL: "ftp://x.test"},
-		"负数":      {Name: "x", Kind: Remote, Behavior: "domain", URL: "https://x.test", Interval: -1},
-		"至少写一条规则": {Name: "x", Kind: Manual, Behavior: "domain"},
-		"只能下载或手写": {Name: "x", Kind: "file", Behavior: "domain"},
+		"请填写名称":         {Kind: Manual, Behavior: "domain", Text: "a.com"},
+		"名称不能超过 64 个字符": {Name: strings.Repeat("集", 65), Kind: Manual, Behavior: "domain", Text: "a.com"},
+		"英文逗号":          {Name: "a,b", Kind: Manual, Behavior: "domain", Text: "a.com"},
+		"内容类型":          {Name: "x", Kind: Manual, Behavior: "rules", Text: "a.com"},
+		"HTTP 或 HTTPS":  {Name: "x", Kind: Remote, Behavior: "domain", URL: "ftp://x.test"},
+		"负数":            {Name: "x", Kind: Remote, Behavior: "domain", URL: "https://x.test", Interval: -1},
+		"至少写一条规则":       {Name: "x", Kind: Manual, Behavior: "domain"},
+		"只能下载或手写":       {Name: "x", Kind: "file", Behavior: "domain"},
 	} {
 		if err := s.Validate(); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%+v: %v, want %q", s, err, want)

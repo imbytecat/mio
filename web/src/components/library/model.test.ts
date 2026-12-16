@@ -128,7 +128,7 @@ describe('nodes of a set', () => {
     expect(added.map((n) => n.summary.name)).toEqual(['家宽', '公司'])
 
     const clash = { ...written, text: written.text.replace('公司', '家宽') }
-    expect(checkDraft(clash, set)).toEqual({ error: '这组里已经有叫「家宽」的节点了' })
+    expect(checkDraft(clash, set)).toEqual({ error: '当前分组已存在同名节点「家宽」' })
     expect(withDraft(set, clash, checkDraft(clash, set))).toBe(set)
 
     const first = set[0]!
@@ -189,7 +189,7 @@ describe('the library form', () => {
     const form = formOf(null, 'nodes')
     expect(validateForm(form, [])).toEqual({ nodes: '至少添加一个节点' })
     form.name = 'A'
-    expect(validateForm(form, ['A']).name).toBe('节点库里已经有这个名字了')
+    expect(validateForm(form, ['A']).name).toBe('节点库中已存在同名来源')
   })
 })
 
@@ -279,11 +279,11 @@ describe('downloads', () => {
 
   it('explains failed downloads', () => {
     expect(downloadHint('上游返回 HTTP 403', false)).toContain('下载设置')
-    expect(downloadHint('上游返回 HTTP 403', true)).toContain('代理的 IP')
+    expect(downloadHint('上游返回 HTTP 403', true)).toContain('代理 IP')
     expect(downloadHint('上游返回 HTTP 404', false)).toContain('失效')
     expect(downloadHint('无法连接：connection refused', false)).toContain('下载设置')
-    expect(downloadHint('通过代理无法连接：connection refused', true)).toContain('代理是否在运行')
-    expect(downloadHint('上游返回了空内容', false)).toBeNull()
+    expect(downloadHint('通过代理无法连接：connection refused', true)).toContain('代理服务状态')
+    expect(downloadHint('上游返回空内容', false)).toBeNull()
     expect(downloadHint(undefined, false)).toBeNull()
   })
 })

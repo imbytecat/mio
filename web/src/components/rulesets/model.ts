@@ -10,19 +10,19 @@ import type {
 export const BEHAVIORS: Behavior[] = ['domain', 'ipcidr', 'classical']
 
 export const BEHAVIOR: Record<Behavior, { label: string; hint: string }> = {
-  domain: { label: '域名', hint: '只放域名，Mihomo 匹配得最快' },
-  ipcidr: { label: 'IP 段', hint: '只放 IP 段，匹配前要先把域名解析成 IP' },
-  classical: { label: '完整规则', hint: '什么规则都能放，例如 DOMAIN-KEYWORD、PROCESS-NAME' },
+  domain: { label: '域名', hint: '按域名或域名后缀匹配' },
+  ipcidr: { label: 'IP 段', hint: '按 IP 地址和网段匹配' },
+  classical: { label: '完整规则', hint: '支持多种匹配条件，例如 DOMAIN-KEYWORD、PROCESS-NAME' },
 }
 
 export const SKIP_KIND: Record<SkipKind, { label: string; tone: 'warning' | 'outline' }> = {
   misfit: { label: '内容类型不符', tone: 'warning' },
-  unsupported: { label: 'Mihomo 不支持', tone: 'warning' },
+  unsupported: { label: '输出格式不支持', tone: 'warning' },
   invalid: { label: '无法识别', tone: 'warning' },
   ignored: { label: '已忽略', tone: 'outline' },
 }
 
-export const KIND: Record<RuleSetKind, string> = { remote: '下载', manual: '手写' }
+export const KIND: Record<RuleSetKind, string> = { remote: '远程规则集', manual: '自定义规则集' }
 
 /** How often Mio downloads a remote list; '' is the default, daily. */
 export const INTERVALS = [
@@ -103,12 +103,12 @@ export function validateForm(f: RuleSetForm, taken: string[]): FormErrors {
   const errors: FormErrors = {}
   const name = f.name.trim()
   if (!name) errors.name = '请填写名称'
-  else if (Array.from(name).length > 64) errors.name = '名称太长，最多 64 个字'
-  else if (name.includes(',')) errors.name = '名称里不能有英文逗号，规则会读错'
-  else if (taken.includes(name)) errors.name = '规则库里已经有这个名字了'
+  else if (Array.from(name).length > 64) errors.name = '名称不能超过 64 个字符'
+  else if (name.includes(',')) errors.name = '名称不能包含英文逗号'
+  else if (taken.includes(name)) errors.name = '规则库中已存在同名规则集'
   if (f.kind === 'remote' && !/^https?:\/\/[^\s/]+\S*$/.test(f.url.trim()))
-    errors.url = '请填写 http(s) 开头的地址'
-  if (f.kind === 'manual' && ruleLines(f.text).length === 0) errors.text = '至少写一条规则'
+    errors.url = '请输入有效的 HTTP 或 HTTPS 地址'
+  if (f.kind === 'manual' && ruleLines(f.text).length === 0) errors.text = '请至少添加一条规则'
   return errors
 }
 

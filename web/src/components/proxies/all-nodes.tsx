@@ -31,7 +31,7 @@ const HEADER = 34
 type Row = { kind: 'header'; source: string; count: number } | { kind: 'node'; node: Node }
 
 function sourceLabel(source: string): string {
-  return source === '' ? 'proxies 里的节点' : source
+  return source === '' ? '内联节点' : source
 }
 
 /** Opens the YAML page at a node of `proxies`. */
@@ -164,7 +164,7 @@ export function AllNodes({
         {pending.length > 0 && (
           <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
             <Spinner className="size-3.5" />
-            {pending.length === 1 ? `${pending[0]} 还在下载` : `${pending.length} 个订阅还在下载`}
+            {pending.length === 1 ? `${pending[0]} 正在下载` : `${pending.length} 个订阅正在下载`}
           </span>
         )}
       </div>
@@ -179,9 +179,9 @@ export function AllNodes({
           <p className="px-4 py-10 text-center text-sm text-muted-foreground">
             {total === 0
               ? pending.length > 0
-                ? '订阅下载完成后，节点会出现在这里。'
-                : '还没有节点。'
-              : '没有匹配的节点。'}
+                ? '正在加载订阅节点。'
+                : '暂无节点。'
+              : '未找到匹配的节点。'}
           </p>
         ) : (
           <div ref={scrollRef} className="max-h-[min(60vh,560px)] overflow-y-auto">
@@ -222,7 +222,7 @@ export function AllNodes({
                     </span>
                     {n.original !== undefined && (
                       <Tooltip
-                        content={`在订阅里叫「${n.original}」，和前面的节点或策略组重名，设备上用现在这个名字`}
+                        content={`原名「${n.original}」与其他节点或策略组重名，已自动重命名`}
                       >
                         <Badge variant="warning">重名</Badge>
                       </Tooltip>

@@ -85,7 +85,7 @@ func (w wgConfig) node() (Node, error) {
 	for _, a := range w.addresses {
 		addr, err := netip.ParseAddr(strings.TrimSpace(strings.SplitN(a, "/", 2)[0]))
 		if err != nil {
-			return nil, fmt.Errorf("本机地址 %q 不对", a)
+			return nil, fmt.Errorf("本机地址 %q 无效", a)
 		}
 		key := "ip"
 		if addr.Is6() {

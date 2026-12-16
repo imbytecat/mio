@@ -73,7 +73,7 @@ export function SourcesPage() {
           description: failed[0]!.state.error,
         })
       } else {
-        toast.success(updated.length === 1 ? '订阅已更新' : `${updated.length} 个订阅都已更新`)
+        toast.success(updated.length === 1 ? '订阅已更新' : `${updated.length} 个订阅已更新`)
       }
     },
     onError: (err) => toast.error(errorMessage(err)),
@@ -83,7 +83,7 @@ export function SourcesPage() {
   const remove = async (src: Source) => {
     const ok = await confirm({
       title: `删除「${src.name}」？`,
-      description: '没有配置在用它，删除后不能恢复。',
+      description: '删除后无法恢复。',
       confirm: '删除',
       destructive: true,
     })
@@ -130,7 +130,7 @@ export function SourcesPage() {
       <Card className="shadow-none">
         <Empty
           icon={<LibraryBigIcon />}
-          title="节点库是空的"
+          title="暂无节点"
           action={
             <Button size="sm" onClick={add}>
               <PlusIcon />
@@ -194,7 +194,7 @@ export function SourcesPage() {
         )}
         {q && (
           <p className="hidden text-center text-sm text-muted-foreground [div:not(:has(.library-entry))>_&]:block">
-            没有匹配的来源
+            未找到匹配的来源
           </p>
         )}
       </>
@@ -321,7 +321,7 @@ function LibraryRow({
             <DropdownMenuSeparator />
             <DropdownMenuItem destructive disabled={src.users.length > 0} onSelect={onRemove}>
               <Trash2Icon />
-              {src.users.length ? '有配置在用，不能删除' : '从节点库删除'}
+              {src.users.length ? '已被配置引用，无法删除' : '从节点库删除'}
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>

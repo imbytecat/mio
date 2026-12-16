@@ -36,7 +36,7 @@ func ParseRule(line string) Rule {
 		return r
 	}
 	if r.Target == "" {
-		r.Err = "缺少出口：规则的最后一项需要是策略组或节点"
+		r.Err = "缺少规则出口，请指定策略组、节点或内置出口"
 		return r
 	}
 	c, err := parseCond(r.Type, r.Payload, r.Params)
@@ -100,7 +100,7 @@ func parseCond(kind, payload string, params []string) (*cond, error) {
 		rule, err := R.ParseRule(kind, payload, "", params, nil)
 		if err != nil {
 			if strings.HasPrefix(err.Error(), "unsupported rule type") {
-				return nil, fmt.Errorf("不认识的规则类型 %s", kind)
+				return nil, fmt.Errorf("未知规则类型 %s", kind)
 			}
 			return nil, fmt.Errorf("%s 的内容有误：%s", kind, err.Error())
 		}
@@ -115,7 +115,7 @@ func parseSubCond(text string) (*cond, error) {
 	case "":
 		return nil, fmt.Errorf("条件 %q 格式有误", text)
 	case "MATCH", "SUB-RULE":
-		return nil, fmt.Errorf("逻辑规则里不能使用 %s", kind)
+		return nil, fmt.Errorf("逻辑规则不支持 %s", kind)
 	}
 	return parseCond(kind, payload, params)
 }
@@ -124,7 +124,7 @@ func parseSubCond(text string) (*cond, error) {
 // It follows Mihomo's own bracket matching.
 func splitLogic(payload string) ([]string, error) {
 	if !strings.HasPrefix(payload, "(") || !strings.HasSuffix(payload, ")") {
-		return nil, errors.New("逻辑规则的条件需要写成 ((条件1),(条件2))")
+		return nil, errors.New("逻辑规则的条件格式应为 ((条件1),(条件2))")
 	}
 	type span struct{ start, end int }
 	var stack []int
@@ -278,7 +278,7 @@ func (e *evaluator) eval(c *cond) outcome {
 			return outcome{v: miss}
 		}
 		if e.geosite == nil {
-			return outcome{v: unknown, reason: "需要 geosite 数据"}
+			return outcome{v: unknown, reason: "需要 GeoSite 数据"}
 		}
 		ok, err := e.geosite(c.payload, e.q.Host)
 		if err != nil {
@@ -381,7 +381,7 @@ func (e *evaluator) ruleSet(c *cond) outcome {
 		return outcome{v: unknown, reason: "需要先解析域名的 IP"}
 	}
 	if e.depth > 4 {
-		return outcome{v: unknown, reason: "规则集合嵌套过深"}
+		return outcome{v: unknown, reason: "规则集嵌套过深"}
 	}
 	e.depth++
 	defer func() { e.depth-- }()

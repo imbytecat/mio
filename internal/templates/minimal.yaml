@@ -1,5 +1,5 @@
-# 简洁配置：节点选择、自动测速和几个常用地区分组。国内直连，其余走代理。
-# 在「节点」页添加机场订阅即可使用；地区分组按节点名里的国旗和地名挑选节点。
+# 简洁配置支持自动测速和地区分组。中国大陆流量默认直连，其余流量使用代理。
+# 在「节点」页添加订阅。地区策略组根据节点名称中的地区标识自动筛选成员。
 
 mixed-port: 7890
 allow-lan: false
@@ -29,7 +29,7 @@ sniffer:
       ports: [ 80, 8080-8880 ]
       override-destination: true
 
-# 国内域名用国内 DoH 解析，拿到就近的 CDN；境外域名的解析按分流规则走代理。
+# 中国大陆域名使用境内 DoH 解析，其他域名的 DNS 查询遵循分流规则。
 dns:
   enable: true
   ipv6: false
@@ -42,7 +42,7 @@ dns:
   nameserver-policy:
     "geosite:geolocation-!cn": [ "https://1.1.1.1/dns-query#RULES", "https://8.8.8.8/dns-query#RULES" ]
 
-# 这份配置用节点库里的哪些订阅和节点，在面板的「节点」页勾选。
+# 在「节点」页选择当前配置使用的节点来源。
 proxy-providers: {}
 
 proxy-groups:
@@ -51,7 +51,7 @@ proxy-groups:
     type: select
     proxies: [ ♻️ 自动选择, 🇭🇰 香港, 🇯🇵 日本, 🇸🇬 新加坡, 🇺🇸 美国, DIRECT ]
     include-all: true
-  # 每 5 分钟测速，新节点快 50ms 以上才切换。
+  # 每 5 分钟测速，切换阈值为 50 毫秒。
   - name: ♻️ 自动选择
     type: url-test
     include-all: true
@@ -77,8 +77,8 @@ proxy-groups:
     type: url-test
     include-all: true
     filter: "🇺🇸|美国|美國|美西|美东|美東|洛杉矶|洛杉磯|圣何塞|硅谷|西雅图|芝加哥|纽约|紐約|达拉斯|[广深沪京]美|United ?States|America|Los ?Angeles|San ?Jose|Silicon ?Valley|Seattle|Chicago|New ?York|Dallas|UNITED ?STATES|AMERICA|LOS ?ANGELES|SAN ?JOSE|SILICON ?VALLEY|SEATTLE|CHICAGO|NEW ?YORK|DALLAS|(?<![A-Za-z])(?:US|USA)(?![A-Za-z])"
-  # 没有命中任何规则的连接。
-  - name: 🐟 漏网之鱼
+  # 处理未匹配其他规则的连接。
+  - name: 默认出口
     type: select
     proxies: [ 🚀 节点选择, DIRECT ]
 
@@ -97,5 +97,5 @@ rules:
   - GEOSITE,cn,DIRECT
   - GEOIP,CN,DIRECT
 
-  # 兜底
-  - MATCH,🐟 漏网之鱼
+  # 默认规则
+  - MATCH,默认出口

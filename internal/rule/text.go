@@ -104,16 +104,16 @@ func (r *reader) read(line string) {
 	switch {
 	case strings.HasPrefix(line, "@@"):
 		r.adblock++
-		r.list.skip(line, unsupported("AdBlock 的例外规则（@@）没法转换"))
+		r.list.skip(line, unsupported("AdBlock 的例外规则（@@）无法转换"))
 	case strings.HasPrefix(line, "|"):
 		r.adblock++
 		r.readAdblock(line)
 	case len(line) > 2 && line[0] == '/' && line[len(line)-1] == '/':
 		r.adblock++
-		r.list.skip(line, unsupported("正则写法的过滤规则没法转换"))
+		r.list.skip(line, unsupported("正则写法的过滤规则无法转换"))
 	case strings.Contains(line, "##") || strings.Contains(line, "#@#"):
 		r.adblock++
-		r.list.skip(line, unsupported("网页元素过滤规则没法转换"))
+		r.list.skip(line, unsupported("网页元素过滤规则无法转换"))
 	case strings.Contains(line, ","):
 		r.rules++
 		rule, p := readRule(line)
@@ -143,7 +143,7 @@ func readRule(line string) (Rule, *problem) {
 		typ = to
 	}
 	if !knownTypes[typ] {
-		return Rule{}, invalid("不认识的规则类型 %s", head)
+		return Rule{}, invalid("未知规则类型 %s", head)
 	}
 	rest = strings.TrimSpace(rest)
 	r := Rule{Type: typ, Line: line}
@@ -184,7 +184,7 @@ func readLogic(r Rule, rest string) (Rule, *problem) {
 	parts, ok := splitGroups(payload)
 	switch {
 	case !ok || len(parts) == 0:
-		return Rule{}, invalid("组合规则需要写成 ((条件1),(条件2))")
+		return Rule{}, invalid("组合规则格式应为 ((条件1),(条件2))")
 	case r.Type == Not && len(parts) != 1:
 		return Rule{}, invalid("NOT 只能包含一个条件")
 	}
@@ -192,7 +192,7 @@ func readLogic(r Rule, rest string) (Rule, *problem) {
 		part = strings.TrimSpace(part)
 		child, p := readRule(part)
 		if p != nil {
-			return Rule{}, &problem{p.kind, "组合规则里的条件：" + p.reason}
+			return Rule{}, &problem{p.kind, "组合规则中的条件：" + p.reason}
 		}
 		r.Rules = append(r.Rules, child)
 	}
@@ -329,7 +329,7 @@ func (r *reader) readHosts(line string, names []string) {
 		n = strings.ToLower(strings.TrimSuffix(n, "."))
 		switch {
 		case hostsLocal[n]:
-			r.list.skip(line, &problem{Ignored, "hosts 文件里本机自己的名称"})
+			r.list.skip(line, &problem{Ignored, "hosts 文件中的本地主机名"})
 		case IsDomain(n):
 			r.add(Rule{Type: Domain, Value: n, Line: line})
 		default:
@@ -343,13 +343,13 @@ func (r *reader) readAdblock(line string) {
 	m := adblockDomain.FindStringSubmatch(line)
 	switch {
 	case m == nil && strings.Contains(line, "*"):
-		r.list.skip(line, unsupported("带通配符的过滤规则没法转换"))
+		r.list.skip(line, unsupported("带通配符的过滤规则无法转换"))
 	case m == nil:
 		r.list.skip(line, unsupported("只能转换 ||域名^ 这种过滤规则"))
 	case m[2] != "" && m[2] != "important":
-		r.list.skip(line, unsupported("带 $ 修饰的过滤规则没法转换"))
+		r.list.skip(line, unsupported("带 $ 修饰的过滤规则无法转换"))
 	case strings.HasSuffix(m[1], "."):
-		r.list.skip(line, unsupported("匹配任意顶级域名的过滤规则没法转换"))
+		r.list.skip(line, unsupported("匹配任意顶级域名的过滤规则无法转换"))
 	default:
 		rule := Rule{Type: DomainSuffix, Value: m[1], Line: line}
 		if p := rule.check(); p != nil {
@@ -374,7 +374,7 @@ func (r *reader) readV2fly(line, kind, value string) bool {
 	case "regexp":
 		rule.Type = DomainRegex
 	case "include", "ext":
-		r.list.skip(line, unsupported("引用了别的列表，Mio 不会展开"))
+		r.list.skip(line, unsupported("不支持嵌套规则列表"))
 		return true
 	default:
 		return false

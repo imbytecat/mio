@@ -65,13 +65,13 @@ export function checkProxyYAML(
       ...(line === undefined ? {} : { line }),
     }
   }
-  if (!isMap(doc.contents)) return { error: '需要是一组键值，例如 name: 香港' }
+  if (!isMap(doc.contents)) return { error: '应为键值映射，例如 name: 香港' }
   const node = doc.contents as YAMLMap
   const name = str(node.get('name')).trim()
   if (!name) return { error: '缺少 name' }
   const type = str(node.get('type')).trim().toLowerCase()
   if (!type) return { error: '缺少 type' }
-  if (!(type in TYPE_LABEL)) return { error: `Mihomo 不认识类型「${type}」` }
+  if (!(type in TYPE_LABEL)) return { error: `Mihomo 不支持节点类型「${type}」` }
   if (!NO_SERVER.has(type)) {
     if (!str(node.get('server')).trim()) return { error: '缺少 server' }
     const port = Number(str(node.get('port')))
@@ -136,7 +136,7 @@ export function parseHeaders(
     const line = raw.trim()
     if (!line) continue
     const i = line.indexOf(':')
-    if (i <= 0) return { error: `「${line}」需要写成「名称: 值」` }
+    if (i <= 0) return { error: `「${line}」应使用「名称: 值」格式` }
     const key = line.slice(0, i).trim()
     const value = line.slice(i + 1).trim()
     if (!/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(key))
@@ -262,10 +262,10 @@ export function looksLikeSubscription(text: string): string | null {
 
 /** Why a provider leaves a proxy out, see PreviewNode.dropped. */
 export const DROP_REASON: Record<string, string> = {
-  type: '协议被排除',
+  type: '协议已排除',
   exclude: '匹配排除规则',
-  filter: '不匹配保留规则',
-  duplicate: '重名，只保留第一个',
+  filter: '未匹配保留条件',
+  duplicate: '节点名称重复',
 }
 
 /** What the panel shows about a node written as YAML. */

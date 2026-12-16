@@ -21,11 +21,16 @@ var (
 )
 
 // ErrNameTaken is returned when another entry of the library has the name.
-var ErrNameTaken = errors.New("这个名字已经有了")
+var ErrNameTaken = errors.New("名称已存在")
 
 type nameTaken struct{ library string }
 
-func (e nameTaken) Error() string        { return e.library + "里已经有这个名字了" }
+func (e nameTaken) Error() string {
+	if e.library == Sources.name {
+		return "节点库中已存在同名来源"
+	}
+	return "规则库中已存在同名规则集"
+}
 func (e nameTaken) Is(target error) bool { return target == ErrNameTaken }
 
 // Entry is an entry of a library as stored.

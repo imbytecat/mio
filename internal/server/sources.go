@@ -146,7 +146,7 @@ func (s *Server) checkSpec(spec source.Spec) error {
 	}
 	// Devices of every profile using it would stop getting updates.
 	if st, outcomes := s.sourceOutcomes(spec); outcomes != nil && st.Count == 0 && st.Total > 0 {
-		return badRequest("这样设置后一个节点都不剩，用到它的配置会无法更新")
+		return badRequest("筛选后无可用节点，请调整筛选条件")
 	}
 	return nil
 }
@@ -175,7 +175,7 @@ func (s *Server) updateSource(r *http.Request, spec source.Spec) (any, error) {
 	}
 	spec.Clean()
 	if spec.Kind != old.Kind {
-		return nil, badRequest("订阅和自己的节点不能互相转换")
+		return nil, badRequest("无法更改节点来源类型")
 	}
 	if err := s.checkSpec(spec); err != nil {
 		return nil, err
@@ -210,11 +210,11 @@ func (s *Server) deleteSource(id string) error {
 		return err
 	}
 	if len(users) > 0 {
-		this := "这个订阅"
+		this := "该订阅"
 		if src.Kind == source.Nodes {
-			this = "这组节点"
+			this = "该节点组"
 		}
-		return apiError{http.StatusConflict, fmt.Sprintf("「%s」还在用%s，先从这些配置里移除它", strings.Join(users, "」「"), this)}
+		return apiError{http.StatusConflict, fmt.Sprintf("「%s」仍引用%s，请先从相关配置中移除", strings.Join(users, "」「"), this)}
 	}
 	if err := s.store.DeleteEntry(store.Sources, id); err != nil {
 		return err
@@ -253,12 +253,13 @@ func (s *Server) sourceNodes(spec source.Spec) (SourceState, []node.Node) {
 		return st, nil
 	}
 	st.Usage = parseUsage(sn.Info)
-	nodes, err := s.proxies(req, sn)
+	parsed, err := s.proxies(req, sn)
 	if err != nil {
 		st.Status, st.Error = "error", err.Error()
 		return st, nil
 	}
-	return st, nodes
+	st.Format = parsed.Format.Label()
+	return st, parsed.Nodes
 }
 
 // sourceOutcomes runs a source's processing over its nodes, nil when they
@@ -324,13 +325,13 @@ func (s *Server) libraryNodes(spec source.Spec) ([]node.Node, error) {
 	return kept(outcomes), nil
 }
 
-var errUnknownSource = errors.New("用的订阅或节点不在节点库里，可能已被删除")
+var errUnknownSource = errors.New("引用的来源不存在，可能已被删除")
 
 // errNoSource is a slot, see source.Slot.
-var errNoSource = errors.New("还没有选用节点库里的订阅或节点")
+var errNoSource = errors.New("尚未关联节点来源")
 
 // errNotLibrary is a provider written into the config.
-var errNotLibrary = errors.New("写在配置里，移入节点库后才能使用")
+var errNotLibrary = errors.New("为内联定义，请先导入节点库")
 
 // librarySource resolves the source of the library a proxy-provider uses.
 func (s *Server) librarySource(p profile.ProxyProvider) (*source.Source, error) {
@@ -354,14 +355,14 @@ func (s *Server) libraryDiagnostics(c *profile.Config) []profile.Diagnostic {
 	var out []profile.Diagnostic
 	for _, p := range c.ProxyProviders {
 		if _, err := s.librarySource(p); errors.Is(err, errUnknownSource) {
-			out = append(out, profile.Diagnostic{Level: "error", Line: p.Line, Path: []any{"proxy-providers", p.Name},
+			out = append(out, profile.Diagnostic{Code: profile.MissingSource, Level: "error", Line: p.Line, Path: []any{"proxy-providers", p.Name},
 				Message: p.Name + " " + err.Error()})
 		}
 	}
 	for _, p := range c.RuleProviders {
 		if _, err := s.librarySet(p); errors.Is(err, errUnknownRuleSet) {
 			out = append(out, profile.Diagnostic{Level: "error", Line: p.Line, Path: []any{"rule-providers", p.Name},
-				Message: "规则集合 " + p.Name + " " + err.Error()})
+				Message: "规则集 " + p.Name + " " + err.Error()})
 		}
 	}
 	return out
@@ -369,6 +370,7 @@ func (s *Server) libraryDiagnostics(c *profile.Config) []profile.Diagnostic {
 
 // previewNode is one node of a source being edited.
 type previewNode struct {
+	Index int `json:"index"`
 	node.Summary
 	// Original is the name in the source, when the source renames it.
 	Original string `json:"original,omitempty"`
@@ -380,7 +382,7 @@ type previewNode struct {
 func previewNodes(outcomes []node.Outcome) []previewNode {
 	out := make([]previewNode, 0, len(outcomes))
 	for _, o := range outcomes {
-		n := previewNode{Dropped: o.Dropped}
+		n := previewNode{Index: o.Index, Dropped: o.Dropped}
 		if o.Node != nil {
 			n.Summary = node.Describe(o.Node, "")
 		} else {

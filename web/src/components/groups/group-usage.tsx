@@ -64,11 +64,9 @@ export function UsageSection({
 
   return (
     <Section
-      title="在哪里用到"
+      title="引用关系"
       description={
-        refs.length > 0
-          ? `${refs.length} 处引用了这个策略组，点一下可以跳过去。`
-          : '还没有规则或其他策略组用到它，流量不会经过这里。'
+        refs.length > 0 ? `${refs.length} 处引用，点击可定位。` : '暂无规则或策略组引用。'
       }
     >
       {refs.length > 0 && (
@@ -99,7 +97,7 @@ export function UsageSection({
               className="justify-self-start text-xs text-muted-foreground hover:text-foreground"
               onClick={() => setAll((v) => !v)}
             >
-              {all ? '收起' : `还有 ${refs.length - SHOWN} 处`}
+              {all ? '收起' : `展开其余 ${refs.length - SHOWN} 处`}
             </button>
           )}
         </div>

@@ -3,6 +3,7 @@
 type Level = 'error' | 'warning'
 
 export interface Diagnostic {
+  code?: string
   level: Level
   path: (string | number)[]
   line?: number
@@ -29,7 +30,7 @@ export interface SourceState {
   total?: number
   skipped?: number
   refreshing?: boolean
-  /** What a rule list was written for, such as "Surge DOMAIN-SET". */
+  /** Detected input format of a subscription or rule list. */
   format?: string
 }
 
@@ -51,6 +52,7 @@ export interface Node {
 
 /** One node of a source being edited, see POST /api/preview/source. */
 export interface PreviewNode extends Node {
+  index: number
   /** The name in the source, when the provider renames it. */
   original?: string
   /** Why the provider leaves the proxy out. */
@@ -139,6 +141,7 @@ export interface GroupMembers {
 }
 
 export interface Inspection {
+  preview?: PreviewNode[]
   error?: string
   diagnostics: Diagnostic[]
   providers: Record<string, SourceState>
@@ -207,12 +210,11 @@ export interface Visit {
   error?: string
 }
 
-/** A kind of client: the file a link gives it, with ?format=<id>. */
+/** An output format selected via ?format=<id>. */
 export interface Target {
+  nativeSettings?: string[]
   id: string
   name: string
-  /** Apps that read the file, best known first. */
-  clients: string[]
   /** Opens a link in an installed client; {url} and {name} stand for the link and the profile's name. */
   install?: string
 }

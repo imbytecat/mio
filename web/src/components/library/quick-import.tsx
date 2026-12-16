@@ -30,7 +30,7 @@ export function QuickImport({ onText }: { onText: (value: string) => void }) {
     try {
       const value = image ? await decode(image) : await navigator.clipboard.readText()
       if (value?.trim()) onText(value.trim())
-      else toast.error(image ? '没有识别出二维码' : '剪贴板中没有文字')
+      else toast.error(image ? '未识别到二维码' : '剪贴板无文本内容')
     } catch {
       toast.error(image ? '无法读取图片' : '无法读取剪贴板，请手动粘贴')
     } finally {

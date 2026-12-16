@@ -69,15 +69,15 @@ export function RegionChips({
     )
   }
   const region = (r: Region) =>
-    chip(r.code, `${r.flag} ${r.name}`, r.pattern, `${exclude ? '排除' : '只保留'}${r.name}的节点`)
+    chip(r.code, `${r.flag} ${r.name}`, r.pattern, `${exclude ? '排除' : '保留'}${r.name}的节点`)
   return (
     <div className="flex flex-wrap items-center gap-1.5">
       {exclude &&
         chip(
           'notices',
-          '剩余流量、到期等提示',
+          '订阅信息',
           data.notices,
-          '排除订阅里用来显示流量、到期时间、官网的假节点',
+          '排除仅用于显示流量、到期时间或服务地址的订阅条目',
         )}
       {lead.map(region)}
       {shown.map(region)}

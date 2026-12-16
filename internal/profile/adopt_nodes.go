@@ -21,7 +21,7 @@ import (
 
 // defaultNodes names the set the nodes of a config become when nothing else
 // does.
-const defaultNodes = "自己的节点"
+const defaultNodes = "自建节点"
 
 // adoptedSource is a proxy-provider of the adopted config.
 type adoptedSource struct {
@@ -44,20 +44,20 @@ func unadoptableProvider(p ProxyProvider) string {
 	switch p.Type {
 	case "http":
 		if strings.HasPrefix(p.URL, source.Scheme) {
-			return "的地址不是节点库里的订阅或节点"
+			return "的节点来源地址无效"
 		}
 		if !validURL(p.URL) {
-			return "需要完整的 http(s) 订阅地址"
+			return "需要完整的 HTTP 或 HTTPS 订阅地址"
 		}
 	case "inline":
 		if len(p.Payload) == 0 {
-			return "里没有节点"
+			return "中无可用节点"
 		}
 		if why := unadoptableList(p.Payload); why != "" {
-			return "里" + why
+			return "中" + why
 		}
 	case "file":
-		return "是设备上的文件，Mio 读不到"
+		return "为设备本地文件，Mio 无法读取"
 	case "":
 		return "缺少 type（http 或 inline）"
 	default:
@@ -80,7 +80,7 @@ func unadoptableProvider(p ProxyProvider) string {
 		}
 	}
 	if len(unknown) > 0 {
-		return "的 override 里的 " + strings.Join(unknown, "、") + " 节点库不支持"
+		return "的 override 包含不支持的字段：" + strings.Join(unknown, "、")
 	}
 	return ""
 }
@@ -105,11 +105,11 @@ func unadoptableList(nodes []map[string]any) string {
 		name := str(n["name"])
 		switch {
 		case name == "":
-			return "有节点缺少 name"
+			return "节点缺少 name"
 		case str(n["type"]) == "":
 			return fmt.Sprintf("节点 %s 缺少 type", name)
 		case seen[name]:
-			return "有多个节点叫 " + name
+			return "节点名称重复：" + name
 		}
 		seen[name] = true
 	}

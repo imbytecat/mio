@@ -44,9 +44,9 @@ export interface RuleSetTarget {
 }
 
 function announce(saved: RuleSet, edited: boolean) {
-  const done = edited ? '已保存' : `已添加规则集合「${saved.name}」`
+  const done = edited ? '已保存' : `已添加规则集「${saved.name}」`
   const st = saved.state
-  if (st.status === 'error') toast.warning(`${done}，但没下载下来：${st.error || '原因不明'}`)
+  if (st.status === 'error') toast.warning(`${done}，下载失败：${st.error || '未知错误'}`)
   else if (st.status === 'pending' || st.refreshing) toast.success(`${done}，正在下载…`)
   else if (edited) toast.success(done)
   else toast.success(`${done}，${st.count.toLocaleString('zh-CN')} 条规则`)
@@ -150,9 +150,9 @@ export function RuleSetSheet({
   return (
     <SheetContent className="lg:max-w-5xl">
       <SheetLayout
-        title={set ? `编辑规则集合「${set.name}」` : '添加规则集合'}
+        title={set ? `编辑规则集「${set.name}」` : '添加规则集'}
         description={
-          users.length ? '同步到 ' + users.map((u) => '「' + u + '」').join('、') : '全局规则库'
+          users.length ? '同步至 ' + users.map((u) => '「' + u + '」').join('、') : '全局规则库'
         }
         footer={
           <>
@@ -185,12 +185,7 @@ export function RuleSetSheet({
             </Field>
 
             {remote ? (
-              <Field
-                label="地址"
-                htmlFor="ruleset-url"
-                error={show('url')}
-                hint="Surge、Quantumult X、Clash 等格式的规则列表都可以。Mio 定时下载并转换成 Mihomo 的写法交给设备，设备不用访问这个地址。"
-              >
+              <Field label="地址" htmlFor="ruleset-url" error={show('url')}>
                 <Input
                   id="ruleset-url"
                   value={form.url}
@@ -206,7 +201,7 @@ export function RuleSetSheet({
                 label="规则"
                 htmlFor="ruleset-text"
                 error={show('text')}
-                hint="每行一条，# 开头的行是注释。Surge、Quantumult X、Clash 等格式的规则可以直接粘贴，Mio 会转换成 Mihomo 的写法。"
+                hint="每行一条规则，以 # 开头的行视为注释。"
               >
                 <Textarea
                   id="ruleset-text"
@@ -225,12 +220,7 @@ export function RuleSetSheet({
               </Field>
             )}
 
-            <Field
-              label="名称"
-              htmlFor="ruleset-name"
-              error={show('name')}
-              hint="在规则库和各个配置的规则里显示的名称。"
-            >
+            <Field label="名称" htmlFor="ruleset-name" error={show('name')}>
               <Input
                 id="ruleset-name"
                 value={form.name}
@@ -243,11 +233,7 @@ export function RuleSetSheet({
               />
             </Field>
 
-            <Field
-              label="说明"
-              htmlFor="ruleset-note"
-              hint="可以不填。写下它管哪些网站，以后好找。"
-            >
+            <Field label="说明" htmlFor="ruleset-note" hint="可选，简述匹配范围或用途。">
               <Input
                 id="ruleset-note"
                 value={form.note}
@@ -257,11 +243,11 @@ export function RuleSetSheet({
             </Field>
 
             <Field
-              label="内容类型"
+              label="规则类型"
               hint={
                 picked
                   ? BEHAVIOR[form.behavior].hint
-                  : `${BEHAVIOR[form.behavior].hint}。Mio 会按内容自动选择`
+                  : `${BEHAVIOR[form.behavior].hint}。Mio 将根据内容自动识别`
               }
             >
               <Segmented
@@ -272,7 +258,7 @@ export function RuleSetSheet({
             </Field>
 
             {remote && (
-              <Field label="Mio 多久更新一次" hint="设备下次更新配置时拿到新的内容。">
+              <Field label="更新间隔" hint="设备下次更新订阅时生效。">
                 <Select
                   value={form.interval}
                   onChange={(v) => put('interval', v)}

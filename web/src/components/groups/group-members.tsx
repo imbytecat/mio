@@ -55,8 +55,8 @@ const KIND_NOTE: Record<MemberKind, string> = {
   group: '策略组',
   proxy: '节点',
   builtin: '内置',
-  provider: '是订阅或节点组，应在「订阅和节点」里勾选',
-  self: '不能包含自己',
+  provider: '节点来源需通过来源列表添加',
+  self: '不能引用自身',
   missing: '不存在',
 }
 
@@ -102,7 +102,7 @@ function MemberRow({
       <span className={cn('min-w-0 flex-1 truncate', bad && 'text-destructive')}>{name}</span>
       {kind === 'provider' ? (
         <Button variant="ghost" size="xs" className="text-destructive" onClick={onMoveToUse}>
-          改为勾选
+          关联来源
         </Button>
       ) : (
         <span
@@ -151,7 +151,7 @@ function ExplicitMembers({ group }: { group: GroupView }) {
   }
 
   const moveToUse = (name: string, i: number) =>
-    editGroup(ref, `「${group.name}」改为勾选 ${name}`, (doc, node) => {
+    editGroup(ref, `「${group.name}」关联来源 ${name}`, (doc, node) => {
       removeFromList(node, 'proxies', i)
       if (!group.use.includes(name)) addToList(doc, node, 'use', name)
     })
@@ -364,7 +364,7 @@ function Filters({ group, onDraft }: { group: GroupView; onDraft: (d: FilterDraf
     <div className="grid gap-5">
       <div className="grid gap-1.5">
         <label htmlFor="group-filter" className="text-[13px] font-medium">
-          只保留名称匹配的节点
+          包含名称（正则表达式）
         </label>
         <CommitInput
           id="group-filter"
@@ -376,13 +376,12 @@ function Filters({ group, onDraft }: { group: GroupView; onDraft: (d: FilterDraf
         />
         <RegionChips value={group.filter} onChange={set('filter', '节点筛选')} />
         <p className="text-xs leading-relaxed text-muted-foreground">
-          正则表达式，作用于勾选的订阅和节点、「包含全部节点」，手动添加的不受影响。点地区自动填写；多个表达式用
-          ` 分隔，满足任意一个即可，成员按表达式的顺序排列。
+          仅适用于自动添加的节点。多个表达式用 ` 分隔。
         </p>
       </div>
       <div className="grid gap-1.5">
         <label htmlFor="group-exclude" className="text-[13px] font-medium">
-          去掉名称匹配的成员
+          排除名称（正则表达式）
         </label>
         <CommitInput
           id="group-exclude"
@@ -398,11 +397,11 @@ function Filters({ group, onDraft }: { group: GroupView; onDraft: (d: FilterDraf
           onChange={set('exclude-filter', '排除筛选')}
         />
         <p className="text-xs leading-relaxed text-muted-foreground">
-          对所有成员生效，包括手动添加的。
+          适用于所有成员，包括手动添加的节点。
         </p>
       </div>
       <div className="grid gap-2">
-        <span className="text-[13px] font-medium">去掉这些协议</span>
+        <span className="text-[13px] font-medium">排除协议</span>
         {protocols.length > 0 ? (
           <div className="flex flex-wrap gap-1.5">
             {protocols.map((t) => {
@@ -426,10 +425,10 @@ function Filters({ group, onDraft }: { group: GroupView; onDraft: (d: FilterDraf
             })}
           </div>
         ) : (
-          <p className="text-xs text-muted-foreground">节点加载后可以在这里按协议排除。</p>
+          <p className="text-xs text-muted-foreground">节点加载后可按协议筛选。</p>
         )}
         <p className="text-xs leading-relaxed text-muted-foreground">
-          对所有成员生效。点一下排除，再点一下恢复。
+          选中的协议将从所有成员中排除。
         </p>
       </div>
     </div>
@@ -439,7 +438,7 @@ function Filters({ group, onDraft }: { group: GroupView; onDraft: (d: FilterDraf
 // ---------------------------------------------------------------------------
 // What the group ends up with
 
-const PREVIEW = 48
+const PREVIEW = 12
 
 function hasSources(group: GroupView): boolean {
   return (
@@ -493,7 +492,7 @@ function Effective({
   if (!hasSources(group)) {
     return (
       <p className="text-[13px] leading-relaxed text-muted-foreground">
-        还没有成员。手动添加，或者勾选订阅和节点。
+        暂无成员。请添加成员或选择节点来源。
       </p>
     )
   }
@@ -510,26 +509,26 @@ function Effective({
       {downloading.length > 0 && (
         <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
           <Spinner className="size-3" />
-          {downloading.join('、')} 还在下载，成员会更多
+          {downloading.join('、')} 正在下载，成员列表尚未完整
         </span>
       )}
       {unseen.length > 0 && (
         <p className="text-xs leading-relaxed text-muted-foreground">
-          {unseen.join('、')} 的节点在这里看不到，客户端里的成员会更多。
+          {unseen.join('、')} 的节点尚未加载，实际成员以客户端为准。
         </p>
       )}
       {list.through && list.through.length > 0 && (
         <p className="text-xs leading-relaxed text-muted-foreground">
           {list.through.slice(0, 3).join('、')}
           {list.through.length > 3 ? ` 等 ${list.through.length} 个节点` : ''}
-          经这个组连接，没有放进来，免得选中后绕回自己。
+          通过当前策略组连接，为避免循环引用已自动排除。
         </p>
       )}
       {fallback ? (
         <p className="text-[13px] leading-relaxed text-muted-foreground">
           {group.emptyFallback
-            ? `没有成员时，连接交给 ${group.emptyFallback}。`
-            : '没有成员时，连接交给 COMPATIBLE，相当于直连。可以在「高级」里换成别的出口。'}
+            ? `无可用成员，使用备用出口 ${group.emptyFallback}。`
+            : '无可用成员，默认使用 COMPATIBLE（直连）。可在「高级」中更改备用出口。'}
         </p>
       ) : (
         <div className="flex flex-wrap gap-1.5">
@@ -551,13 +550,13 @@ function Effective({
               className="h-6 px-1.5 text-xs text-muted-foreground hover:text-foreground"
               onClick={() => setExpanded((e) => !e)}
             >
-              {expanded ? '收起' : `还有 ${members.length - PREVIEW} 个`}
+              {expanded ? '收起' : `展开其余 ${members.length - PREVIEW} 个`}
             </button>
           )}
         </div>
       )}
       {error && stale && (
-        <p className="text-xs text-muted-foreground">{error}，这里显示的是上次保存的结果。</p>
+        <p className="text-xs text-muted-foreground">{error}，当前显示上次保存的结果。</p>
       )}
     </div>
   )
@@ -589,6 +588,21 @@ export function MembersSection({
   const error = 'error' in result ? result.error : null
   const count = list && hasSources(group) ? memberCount(group, list.members) : null
 
+  const filters = (
+    <Section
+      title="成员筛选"
+      aside={
+        typing &&
+        count !== null && (
+          <span className="text-xs text-muted-foreground tabular">匹配 {count} 个</span>
+        )
+      }
+    >
+      <Filters group={group} onDraft={onDraft} />
+    </Section>
+  )
+  const automatic =
+    group.includeAll || group.includeAllProxies || group.includeAllProviders || group.use.length > 0
   return (
     <>
       <Section
@@ -602,12 +616,13 @@ export function MembersSection({
       >
         <Effective group={group} list={list} error={error} stale={error !== null && preferLocal} />
       </Section>
+      {automatic && filters}
       <section className="grid gap-5 border-t py-5">
         <ExplicitMembers group={group} />
         {(loose || group.includeAllProxies) && (
           <SwitchRow
             label="包含全部节点"
-            hint="proxies 里直接写的所有节点，按名称排序，会经过下面的筛选。"
+            hint="按名称排序的内联节点，同样适用筛选条件。"
             control={
               <Switch
                 checked={group.includeAll || group.includeAllProxies}
@@ -619,17 +634,7 @@ export function MembersSection({
         )}
         <Providers group={group} />
       </section>
-      <Section
-        title="筛选"
-        aside={
-          typing &&
-          count !== null && (
-            <span className="text-xs text-muted-foreground tabular">匹配 {count} 个</span>
-          )
-        }
-      >
-        <Filters group={group} onDraft={onDraft} />
-      </Section>
+      {!automatic && filters}
     </>
   )
 }

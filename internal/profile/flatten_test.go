@@ -419,7 +419,7 @@ func TestCompileAliasBomb(t *testing.T) {
 		b.WriteString("a" + string(rune('0'+i)) + ": &a" + string(rune('0'+i)) + " [" + strings.Repeat(prev+", ", 7) + prev + "]\n")
 	}
 	_, err := mustParse(t, b.String()).Compile(flattenSources, false)
-	if err == nil || !strings.Contains(err.Error(), "太大") {
+	if err == nil || !strings.Contains(err.Error(), "超出大小限制") {
 		t.Errorf("alias bomb: %v", err)
 	}
 }

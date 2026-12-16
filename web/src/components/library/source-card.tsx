@@ -28,6 +28,7 @@ export function StatusText({
   const total = state.total ?? state.count
   return (
     <span className="text-muted-foreground">
+      {state.format && <span>{state.format} · </span>}
       <span className="text-foreground tabular">{state.count.toLocaleString('zh-CN')}</span> 个节点
       {total > state.count && `（筛选前 ${total.toLocaleString('zh-CN')} 个）`}
       {state.fetched ? ` · ${timeAgo(state.fetched)}更新` : ''}

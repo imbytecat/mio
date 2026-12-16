@@ -96,10 +96,10 @@ func (s Spec) Validate() error {
 	case s.Name == "":
 		return errors.New("请填写名称")
 	case len([]rune(s.Name)) > 64:
-		return errors.New("名称太长，最多 64 个字")
+		return errors.New("名称不能超过 64 个字符")
 	case strings.Contains(s.Name, ","):
 		// Rules name the set between commas.
-		return errors.New("名称里不能有英文逗号")
+		return errors.New("名称不能包含英文逗号")
 	case !slices.Contains(Behaviors, s.Behavior):
 		return errors.New("内容类型只能是域名、IP 段或完整规则")
 	}
@@ -107,7 +107,7 @@ func (s Spec) Validate() error {
 	case Remote:
 		u, err := url.Parse(s.URL)
 		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-			return errors.New("请填写 http(s) 开头的地址")
+			return errors.New("请输入有效的 HTTP 或 HTTPS 地址")
 		}
 		if s.Interval < 0 {
 			return errors.New("更新间隔不能是负数")
@@ -117,7 +117,7 @@ func (s Spec) Validate() error {
 			return errors.New("至少写一条规则")
 		}
 	default:
-		return errors.New("规则集合只能下载或手写")
+		return errors.New("规则集只能下载或手写")
 	}
 	return nil
 }

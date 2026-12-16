@@ -228,7 +228,7 @@ func hostPort(s string) (string, int, bool) {
 func parsePort(s string) (int, error) {
 	port, err := strconv.Atoi(strings.TrimSpace(s))
 	if err != nil || port <= 0 || port > 65535 {
-		return 0, fmt.Errorf("端口 %q 不对", s)
+		return 0, fmt.Errorf("端口 %q 无效", s)
 	}
 	return port, nil
 }

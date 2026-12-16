@@ -44,6 +44,22 @@ describe('writeAt', () => {
     expect(out).toContain('rules:\n  - MATCH,DIRECT')
   })
 
+  it('preserves legacy keys during unrelated changes and writes canonical DNS modes', () => {
+    const legacy =
+      'dns:\n  enable: true\n  enhanced-mode: redir-host\n  fallback-filter:\n    geosite: [private] # legacy\n'
+    const out = edit(legacy, (doc) => {
+      writeAt(doc, ['dns', 'enhanced-mode'], 'fake-ip')
+      writeAt(doc, ['dns', 'fake-ip-filter-mode'], 'whitelist')
+      writeAt(doc, ['dns', 'fallback-filter', 'geoip-code'], 'JP')
+    })!
+    expect(out).toContain('    geosite: [private] # legacy')
+    expect(out).toContain('enhanced-mode: fake-ip')
+    expect(out).toContain('fake-ip-filter-mode: whitelist')
+    expect(out).not.toContain('Fake IP')
+    const clean = edit(base, (d) => writeAt(d, ['dns', 'fallback-filter', 'geoip-code'], 'CN'))
+    expect(clean).not.toContain('geosite:')
+  })
+
   it('fills an empty block', () => {
     const out = edit('dns:\nrules: []\n', (doc) => writeAt(doc, ['dns', 'enable'], true))!
     expect(out).toBe('dns:\n  enable: true\nrules: []\n')

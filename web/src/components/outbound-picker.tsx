@@ -123,7 +123,7 @@ export function OutboundPicker({
         <Command>
           <CommandInput placeholder="搜索…" />
           <CommandList className={onSelectMany ? 'max-h-[min(40dvh,20rem)]' : undefined}>
-            <CommandEmpty>没有匹配的出口</CommandEmpty>
+            <CommandEmpty>未找到匹配的出口</CommandEmpty>
             {sections
               .filter((s) => include.includes(s.key))
               .map((s) => {

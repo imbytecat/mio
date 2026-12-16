@@ -64,11 +64,11 @@ export function RuleDialog({
       ? null
       : parts.type === 'RULE-SET'
         ? library.data
-          ? `规则集合 ${parts.payload} 不在规则库里`
+          ? `规则集 ${parts.payload} 不在规则库中`
           : null
-        : `${parts.type} 规则要放进规则集合才能使用，选一个规则集合或分类代替它`
+        : `${parts.type} 规则需通过规则集引用，请选择匹配条件`
   const errors = {
-    condition: !match && !condition ? '请选择规则集合或分类' : undefined,
+    condition: !match && !condition ? '请选择匹配条件' : undefined,
     target: !target ? '请选择出口' : undefined,
   }
   const valid = !errors.condition && !errors.target
@@ -102,11 +102,11 @@ export function RuleDialog({
       }}
     >
       <DialogHeader>
-        <DialogTitle>{match ? '编辑兜底规则' : '编辑规则'}</DialogTitle>
+        <DialogTitle>{match ? '编辑默认规则' : '编辑规则'}</DialogTitle>
         <DialogDescription>
           {match
-            ? '没有命中任何规则的连接走这里。它总在最后。'
-            : '修改保存在本配置草稿，发布后设备才能获取。'}
+            ? '默认规则位于列表末尾，处理未匹配的连接。'
+            : '更改仅保存至当前草稿，发布后生效。'}
         </DialogDescription>
       </DialogHeader>
 
@@ -125,17 +125,16 @@ export function RuleDialog({
           </Field>
         )}
 
-        <Field label="命中后走" error={touched ? errors.target : undefined}>
+        <Field label="匹配出口" error={touched ? errors.target : undefined}>
           <OutboundPicker value={target} onChange={setTarget} />
         </Field>
 
         {condition && resolves(condition) && (
           <label className="flex items-start justify-between gap-3 text-sm">
             <span className="grid gap-0.5">
-              <span>不为它解析域名（no-resolve）</span>
+              <span>跳过域名解析（no-resolve）</span>
               <span className="text-xs leading-relaxed text-muted-foreground">
-                它按 IP 匹配。打开后，访问域名的连接不会为了这条规则去查 DNS，只有直接访问 IP
-                的连接会命中；规则排在前面时建议打开。
+                仅使用已有的目标 IP 进行匹配，不触发额外的 DNS 查询。
               </span>
             </span>
             <Switch checked={noResolve} onCheckedChange={setNoResolve} className="mt-0.5" />
@@ -147,7 +146,7 @@ export function RuleDialog({
             id={noteId}
             value={note}
             onChange={(e) => setNote(e.target.value)}
-            placeholder="可以不填"
+            placeholder="可选"
           />
         </Field>
       </div>

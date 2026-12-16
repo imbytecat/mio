@@ -363,7 +363,7 @@ func TestProfileLifecycle(t *testing.T) {
 	if resp, _ := f.get("/sub/" + link.Token + "?format=surge"); resp.StatusCode != http.StatusBadRequest {
 		t.Errorf("unknown format: %d", resp.StatusCode)
 	}
-	if visits = visitsOf(); len(visits) != 2 || visits[0].Name != "surge" || visits[0].Version != 0 || !strings.Contains(visits[0].Error, "不支持的格式") {
+	if visits = visitsOf(); len(visits) != 2 || visits[0].Name != "surge" || visits[0].Version != 0 || !strings.Contains(visits[0].Error, "不支持输出格式") {
 		t.Errorf("refused visit: %+v", visits)
 	}
 	if !resp.Uncompressed {
@@ -399,7 +399,7 @@ func TestProfileLifecycle(t *testing.T) {
 		t.Errorf("refresh an address no profile uses: %d", code)
 	}
 	if visits = visitsOf(); len(visits) != 4 ||
-		visits[1].Kind != store.VisitGeo || visits[1].Name != "geosite" || visits[1].Error != "" || visits[0].Error != "没有这个 Geo 数据库" {
+		visits[1].Kind != store.VisitGeo || visits[1].Name != "geosite" || visits[1].Error != "" || visits[0].Error != "指定的 GEO 数据库不存在" {
 		t.Errorf("Geo visits: %+v", visits)
 	}
 
@@ -414,7 +414,7 @@ func TestProfileLifecycle(t *testing.T) {
 		resp.Header.Get("Content-Type") != "text/yaml; charset=utf-8" || f.server.files.links[fileKey{link.ID, "mihomo"}] != compiled {
 		t.Errorf("?format=mihomo: %d %q", resp.StatusCode, resp.Header.Get("Content-Type"))
 	}
-	if resp, msg := f.get("/sub/" + link.Token + "?format=surge"); resp.StatusCode != http.StatusBadRequest || !strings.Contains(msg, "不支持的格式「surge」，可以用：mihomo") {
+	if resp, msg := f.get("/sub/" + link.Token + "?format=surge"); resp.StatusCode != http.StatusBadRequest || !strings.Contains(msg, "不支持输出格式「surge」，可用格式为 mihomo") {
 		t.Errorf("unknown format: %d %q", resp.StatusCode, msg)
 	}
 	// Mio downloads outdated sources of published configs in the background.
@@ -439,7 +439,7 @@ func TestProfileLifecycle(t *testing.T) {
 	f.call("PUT", "/api/profiles/"+p.ID+"/draft", map[string]any{"text": missing, "rev": 4}, &draft)
 	var refusedCompile struct{ Error string }
 	if code := f.call("POST", "/api/profiles/"+p.ID+"/publish", map[string]any{"rev": draft.Rev}, &refusedCompile); code != http.StatusUnprocessableEntity ||
-		!strings.Contains(refusedCompile.Error, "规则集合「gone」下载失败：上游返回 HTTP 404") {
+		!strings.Contains(refusedCompile.Error, "规则集「gone」下载失败：上游返回 HTTP 404") {
 		t.Errorf("publish without a rule list: %d %+v", code, refusedCompile)
 	}
 	f.call("PUT", "/api/profiles/"+p.ID+"/draft", map[string]any{"text": text, "rev": draft.Rev}, &draft)
@@ -557,11 +557,12 @@ func TestTools(t *testing.T) {
 		t.Errorf("resolve: %d %+v", code, res.Match)
 	}
 	var converted struct {
+		Format  string
 		Proxies []struct{ YAML, Name, Type string }
 		Skipped []node.Skipped
 	}
 	f.call("POST", "/api/convert", map[string]string{"text": "trojan://pw@example.com:443#Tokyo\n"}, &converted)
-	if len(converted.Proxies) != 1 || converted.Proxies[0].Name != "Tokyo" || !strings.HasPrefix(converted.Proxies[0].YAML, "{name: Tokyo, type: trojan") || converted.Skipped == nil || len(converted.Skipped) != 0 {
+	if converted.Format != "节点链接" || len(converted.Proxies) != 1 || converted.Proxies[0].Name != "Tokyo" || !strings.HasPrefix(converted.Proxies[0].YAML, "{name: Tokyo, type: trojan") || converted.Skipped == nil || len(converted.Skipped) != 0 {
 		t.Errorf("convert: %+v", converted)
 	}
 	converted.Skipped = nil
@@ -578,8 +579,11 @@ func TestTools(t *testing.T) {
 		compiled.Bytes == 0 || compiled.Gzip == 0 {
 		t.Errorf("compile preview: %+v", compiled)
 	}
-	var targets []struct{ ID, Name, Install string }
-	if f.call("GET", "/api/targets", nil, &targets); len(targets) == 0 || targets[0].ID != "mihomo" || targets[0].Install == "" {
+	var targets []struct {
+		ID, Name, Install string
+		NativeSettings    []string
+	}
+	if f.call("GET", "/api/targets", nil, &targets); len(targets) == 0 || targets[0].ID != "mihomo" || targets[0].Install == "" || len(targets[0].NativeSettings) == 0 {
 		t.Errorf("targets: %+v", targets)
 	}
 	gone := f.source(map[string]any{"name": "失效", "kind": "subscription", "url": f.upstream.URL + "/gone"})

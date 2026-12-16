@@ -124,13 +124,13 @@ func (s Spec) Validate() error {
 		return errors.New("请填写名称")
 	}
 	if len([]rune(s.Name)) > 64 {
-		return errors.New("名称太长，最多 64 个字")
+		return errors.New("名称不能超过 64 个字符")
 	}
 	switch s.Kind {
 	case Subscription:
 		u, err := url.Parse(s.URL)
 		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-			return errors.New("请填写 http(s) 开头的订阅链接")
+			return errors.New("请输入有效的 HTTP 或 HTTPS 订阅链接")
 		}
 		if s.Interval < 0 {
 			return errors.New("更新间隔不能是负数")
@@ -156,16 +156,16 @@ func (s Spec) Validate() error {
 			name := node.Str(n["name"])
 			switch {
 			case name == "":
-				return errors.New("有节点缺少 name")
+				return errors.New("节点缺少 name")
 			case node.Str(n["type"]) == "":
 				return fmt.Errorf("节点 %s 缺少 type", name)
 			case seen[name]:
-				return fmt.Errorf("有多个节点叫 %s", name)
+				return fmt.Errorf("节点名称重复：%s", name)
 			}
 			seen[name] = true
 		}
 	default:
-		return errors.New("只能是订阅或自己的节点")
+		return errors.New("节点来源类型仅支持订阅和自建节点")
 	}
 	for k := range s.Set {
 		if !slices.Contains(Settable, k) {
@@ -173,7 +173,7 @@ func (s Spec) Validate() error {
 		}
 	}
 	if s.Flag != "" && s.Flag != node.FlagAdd && s.Flag != node.FlagRemove {
-		return fmt.Errorf("国旗只能加上或去掉，不认识 %s", s.Flag)
+		return fmt.Errorf("无效的地区标识设置：%s", s.Flag)
 	}
 	_, err := node.Process(nil, s.Rules())
 	return err

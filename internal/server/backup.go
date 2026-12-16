@@ -38,7 +38,7 @@ func (s *Server) exportBackup(w http.ResponseWriter, _ *http.Request) (any, erro
 	h.Set("Content-Length", strconv.FormatInt(info.Size(), 10))
 	h.Set("Cache-Control", "no-store")
 	if _, err := f.WriteTo(w); err != nil {
-		slog.Warn("备份没有发完", "error", err)
+		slog.Warn("备份传输中断", "error", err)
 		return nil, errHandled
 	}
 	slog.Info("已导出备份", "size", info.Size())

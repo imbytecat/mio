@@ -216,9 +216,9 @@ func classicalText(r rule.Rule) (string, *refusal) {
 	typ, value := r.Type, r.Value
 	switch typ {
 	case rule.Match:
-		return "", &refusal{rule.Unsupported, "规则集合里不能有兜底规则（MATCH / FINAL）"}
+		return "", &refusal{rule.Unsupported, "规则集不支持默认规则（MATCH / FINAL）"}
 	case "RULE-SET", "DOMAIN-SET", "SUB-RULE":
-		return "", &refusal{rule.Unsupported, "规则集合里不能再引用别的规则集合"}
+		return "", &refusal{rule.Unsupported, "规则集不支持嵌套引用"}
 	case "PROTOCOL":
 		return "", &refusal{rule.Unsupported, fmt.Sprintf("Mihomo 只能区分 TCP 和 UDP，不能按 %s 匹配", value)}
 	case rule.And, rule.Or, rule.Not:
@@ -226,7 +226,7 @@ func classicalText(r rule.Rule) (string, *refusal) {
 		for i, child := range r.Rules {
 			text, why := classicalText(child)
 			if why != nil {
-				return "", &refusal{why.kind, "组合规则里的条件：" + why.reason}
+				return "", &refusal{why.kind, "组合规则中的条件：" + why.reason}
 			}
 			parts[i] = text
 		}
@@ -244,7 +244,7 @@ func classicalText(r rule.Rule) (string, *refusal) {
 		return "", &refusal{rule.Unsupported, why}
 	}
 	if strings.Contains(value, ",") && !wholePayload[typ] {
-		return "", &refusal{rule.Invalid, "内容里有逗号，Mihomo 会读错"}
+		return "", &refusal{rule.Invalid, "匹配内容不允许包含英文逗号"}
 	}
 	text := typ + "," + value
 	if r.NoResolve && resolvingTypes[typ] {
@@ -293,7 +293,7 @@ func domainEntry(r rule.Rule) (string, string) {
 	case rule.DomainRegex:
 		return "", "域名集合不支持正则" + toClassical
 	case rule.IPCIDR:
-		return "", "IP 段要放在「IP 段」类型的集合里"
+		return "", "IP 网段仅适用于「IP 段」类型的规则集"
 	}
 	return "", fmt.Sprintf("域名集合放不下 %s 规则%s", r.Type, toClassical)
 }
@@ -304,7 +304,7 @@ func ipcidrEntry(r rule.Rule) (string, string) {
 	case rule.IPCIDR:
 		return r.Value, ""
 	case rule.Domain, rule.DomainSuffix, rule.DomainWildcard, rule.DomainPattern:
-		return "", "域名要放在「域名」类型的集合里"
+		return "", "域名仅适用于「域名」类型的规则集"
 	}
 	return "", fmt.Sprintf("IP 段集合放不下 %s 规则%s", r.Type, toClassical)
 }

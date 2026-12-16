@@ -63,7 +63,7 @@ function rowIds(groups: GroupView[]): string[] {
 function memberSummary(group: GroupView, members: GroupMembers, pending: boolean): string {
   const count = onlyFallback(group, members.members) ? 0 : members.members.length
   if (pending) return `${count} 个成员，订阅加载中`
-  return count === 0 ? '没有成员' : `${count} 个成员`
+  return count === 0 ? '暂无成员' : `${count} 个成员`
 }
 
 function Row({

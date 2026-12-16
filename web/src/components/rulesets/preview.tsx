@@ -10,6 +10,7 @@ import {
 } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 
+import { OutputLabel } from '@/components/distribution/format-label'
 import { Button } from '@/components/ui/button'
 import { Segmented } from '@/components/ui/menu'
 import { Badge, Mono, Spinner } from '@/components/ui/misc'
@@ -78,14 +79,12 @@ export function RuleSetPreview({
     <section className={cn('grid min-w-0 content-start gap-3', className)}>
       <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
         <h3 className="text-sm font-medium">解析结果</h3>
-        {view?.state.format && <Badge variant="outline">{view.state.format}</Badge>}
+        {view?.state.format && <OutputLabel input={view.state.format} />}
         {preview.isFetching && <Spinner className="size-3.5 text-muted-foreground" />}
       </div>
 
       {!spec ? (
-        <Placeholder>
-          填好地址或内容后，这里会显示 Mio 读出的规则，以及没用上的行和原因。
-        </Placeholder>
+        <Placeholder>输入地址或规则内容后可预览解析结果。</Placeholder>
       ) : preview.error ? (
         <Problem>{errorMessage(preview.error)}</Problem>
       ) : !view ? (
@@ -160,9 +159,8 @@ function Result({
   return (
     <>
       <p className="text-xs text-muted-foreground">
-        设备拿到 {n(state.count)} 条
-        {view.converted > 0 && `，其中 ${n(view.converted)} 条由 Mio 转换成 Mihomo 的写法`}
-        {state.skipped ? `；${n(state.skipped)} 行没用上` : ''}
+        有效规则 {n(state.count)} 条{view.converted > 0 && `，已转换 ${n(view.converted)} 条`}
+        {state.skipped ? `；${n(state.skipped)} 行已跳过` : ''}
         {state.fetched ? ` · ${timeAgo(state.fetched)}下载` : ''}
         {state.status === 'stale' && (
           <span className="text-warning"> · 最近一次更新失败：{state.error}</span>
@@ -173,10 +171,10 @@ function Result({
         <div className="flex flex-wrap items-center gap-2 rounded-lg bg-brand/5 px-3 py-2 text-sm">
           <WandSparklesIcon className="size-4 shrink-0 text-brand" />
           <span className="min-w-0 flex-1">
-            改成「{BEHAVIOR[better.behavior].label}」类型能多用上 {n(better.gain)} 行
+            切换为「{BEHAVIOR[better.behavior].label}」可多解析 {n(better.gain)} 行
           </span>
           <Button size="xs" variant="outline" onClick={() => onBehavior(better.behavior)}>
-            改成{BEHAVIOR[better.behavior].label}
+            切换为{BEHAVIOR[better.behavior].label}
           </Button>
         </div>
       )}
@@ -188,7 +186,7 @@ function Result({
           onChange={onTab}
           options={[
             { value: 'entries', label: `规则 ${n(searching ? view.matched : state.count)}` },
-            { value: 'skipped', label: `没用上 ${n(skipped)}` },
+            { value: 'skipped', label: `已跳过 ${n(skipped)}` },
           ]}
         />
         <div className="relative min-w-40 flex-1">
@@ -247,8 +245,8 @@ function Entries({
     return (
       <Placeholder>
         {searching
-          ? '没有匹配的规则。'
-          : `没有能放进「${BEHAVIOR[behavior].label}」类型集合的规则，看看「没用上」里的原因。`}
+          ? '未找到匹配的规则。'
+          : `未找到符合「${BEHAVIOR[behavior].label}」类型的规则，请查看「已跳过」。`}
       </Placeholder>
     )
   }
@@ -287,7 +285,7 @@ function Entries({
       </div>
       {view.matched > rows.length && (
         <p className="text-xs text-muted-foreground">
-          只列出前 {n(rows.length)} 条，共 {n(view.matched)} 条，用搜索找其余的。
+          只显示前 {n(rows.length)} 条，共 {n(view.matched)} 条。
         </p>
       )}
     </div>
@@ -299,7 +297,7 @@ const FOLDED = 3
 function Skipped({ view, searching }: { view: RuleSetView; searching: boolean }) {
   const [open, setOpen] = useState<Set<number>>(new Set())
   if (view.skipped.length === 0) {
-    return <Placeholder>{searching ? '没有匹配的行。' : '每一行都用上了。'}</Placeholder>
+    return <Placeholder>{searching ? '未找到匹配的行。' : '所有规则均已解析。'}</Placeholder>
   }
   const toggle = (i: number) =>
     setOpen((s) => {
@@ -343,7 +341,7 @@ function Skipped({ view, searching }: { view: RuleSetView; searching: boolean })
                   </button>
                 )}
                 {expanded && g.count > g.lines.length && (
-                  <span>还有 {n(g.count - g.lines.length)} 行没有列出，可以用搜索查找</span>
+                  <span>另有 {n(g.count - g.lines.length)} 行，可通过搜索查看</span>
                 )}
               </div>
             )}

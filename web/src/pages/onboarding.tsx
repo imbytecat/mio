@@ -151,13 +151,13 @@ export function Onboarding() {
               {
                 icon: GlobeIcon,
                 title: '添加订阅',
-                hint: '用机场订阅地址快速开始',
+                hint: '通过订阅链接导入节点',
                 run: () => setMode('subscription'),
               },
               {
                 icon: ServerIcon,
                 title: '添加节点',
-                hint: '手动填写、粘贴链接或识别二维码',
+                hint: '手动添加、链接导入或二维码识别',
                 run: () => setMode('manual'),
               },
               {
@@ -172,7 +172,7 @@ export function Onboarding() {
               {
                 icon: LayoutTemplateIcon,
                 title: '从模板创建',
-                hint: library.data?.length ? '选用节点库里的来源' : '简洁、精细分流或空白配置',
+                hint: library.data?.length ? '从节点库选择来源' : '简洁、精细分流或空白配置',
                 run: () => {
                   setSource('template')
                   setStart(false)
@@ -240,7 +240,7 @@ export function Onboarding() {
         <div className="flex flex-col items-center text-center">
           <img src={logo} alt="" className="mb-5 size-11 drop-shadow-sm" />
           <h1 className="text-xl font-semibold tracking-tight">
-            {first ? '创建第一份配置' : '新建配置'}
+            {first ? '创建首个配置' : '新建配置'}
           </h1>
         </div>
         <div className="grid gap-5 rounded-xl bg-card p-5 shadow-panel sm:p-6">
@@ -272,7 +272,7 @@ export function Onboarding() {
                 label: (
                   <>
                     <DownloadIcon />
-                    从网址导入
+                    通过链接导入
                   </>
                 ),
               },
@@ -284,7 +284,7 @@ export function Onboarding() {
                       label: (
                         <>
                           <CopyIcon />
-                          复制现有
+                          复制配置
                         </>
                       ),
                     },
@@ -307,7 +307,7 @@ export function Onboarding() {
           )}
           {source === 'template' && !!library.data?.length && (
             <Field
-              label="从节点库选用"
+              label="节点来源"
               aside={
                 <button
                   className="text-xs text-brand"
@@ -346,7 +346,7 @@ export function Onboarding() {
           {source === 'yaml' && (
             <Field
               label="Mihomo 配置"
-              hint="节点和远程列表会存入共享库。"
+              hint="节点和远程规则集将保存到共享库。"
               aside={
                 <Button
                   variant="ghost"
@@ -355,7 +355,7 @@ export function Onboarding() {
                   onClick={() => fileInput.current?.click()}
                 >
                   <FileUpIcon />
-                  读取文件
+                  选择文件
                 </Button>
               }
             >
@@ -388,12 +388,15 @@ export function Onboarding() {
             </Field>
           )}
           {source === 'url' && (
-            <Field label="配置文件地址" hint="仅导入一次完整配置。机场订阅请从「添加订阅」开始。">
+            <Field
+              label="配置文件地址"
+              hint="仅导入当前版本。如需定期更新节点，请使用「添加订阅」。"
+            >
               <Input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://…" />
             </Field>
           )}
           {source === 'copy' && (
-            <Field label="复制哪一份" hint="复制当前草稿，不包括订阅链接和历史版本。">
+            <Field label="源配置" hint="复制草稿及共享资源引用，不包含设备订阅链接和历史版本。">
               <Select
                 value={from}
                 onChange={setFrom}

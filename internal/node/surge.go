@@ -362,7 +362,7 @@ func surgeWireGuard(pl proxyLine, sections map[string][]string) (Node, error) {
 	name := f.str("section-name")
 	lines, ok := sections[name]
 	if !ok {
-		return nil, fmt.Errorf("找不到 [WireGuard %s] 段", name)
+		return nil, fmt.Errorf("未找到 [WireGuard %s] 配置段", name)
 	}
 	var w wgConfig
 	var peers []string

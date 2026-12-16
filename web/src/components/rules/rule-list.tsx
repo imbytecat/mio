@@ -409,7 +409,7 @@ export function RuleList({
         if (!res.ok) return
         select(res.id)
         focusList()
-        toast(current.kind === 'header' ? '已删除分组标题，规则都还在' : '已删除规则', {
+        toast(current.kind === 'header' ? '已删除分组标题，保留组内规则' : '已删除规则', {
           action: undoAction(),
         })
       },
@@ -444,7 +444,7 @@ export function RuleList({
         select(res.id)
       },
       retarget: (id, target) => {
-        const res = mutateRows(`规则改走 ${target}`, (rows) => {
+        const res = mutateRows(`规则出口变更为 ${target}`, (rows) => {
           const hit = ruleAt(rows, id)
           if (!hit) return
           rows[hit.i] = { ...hit.row, raw: withTarget(hit.row.raw, target) }
@@ -453,7 +453,7 @@ export function RuleList({
         select(res.id)
       },
       moveTop: (id) => {
-        const res = mutateRows('移到最前面', (rows) => {
+        const res = mutateRows('移至顶部', (rows) => {
           const i = rows.findIndex((r) => r.id === id)
           if (i <= 0 || isMatch(rows[i]!)) return
           const [row] = rows.splice(i, 1)
@@ -466,7 +466,7 @@ export function RuleList({
         if (res.id) setPendingScroll(res.id)
       },
       moveEnd: (id) => {
-        const res = mutateRows('移到最后', (rows) => {
+        const res = mutateRows('移至末尾', (rows) => {
           const i = rows.findIndex((r) => r.id === id)
           if (i < 0 || isMatch(rows[i]!)) return
           const [row] = rows.splice(i, 1)
@@ -673,15 +673,15 @@ export function RuleList({
 
   if (rows.length === 0) {
     return (
-      <Empty icon={<ListPlusIcon />} title="还没有规则">
-        输入一个域名，再选择出口。
+      <Empty icon={<ListPlusIcon />} title="暂无分流规则">
+        输入域名并选择出口。
       </Empty>
     )
   }
   if (items.length === 0 && filter) {
     return (
-      <Empty icon={<SearchXIcon />} title="没有匹配的规则">
-        试试域名、规则集或出口名称。
+      <Empty icon={<SearchXIcon />} title="未找到匹配的规则">
+        可按域名、规则集或出口名称搜索。
       </Empty>
     )
   }
@@ -826,7 +826,7 @@ function NoMatch() {
   return (
     <div className="flex flex-wrap items-center gap-2 border-t border-dashed bg-warning/5 px-4 py-3 text-sm">
       <span className="text-muted-foreground">
-        没有兜底规则（MATCH）：没命中任何规则的连接会
+        未设置默认规则（MATCH），未匹配的连接将
         <strong className="font-medium text-foreground">直连</strong>。
       </span>
       <div className="ml-auto flex items-center gap-2">
@@ -853,7 +853,7 @@ function NoMatch() {
             })
           }}
         >
-          添加兜底规则
+          添加默认规则
         </Button>
       </div>
     </div>

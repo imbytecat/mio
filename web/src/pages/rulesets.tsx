@@ -44,7 +44,7 @@ const n = (v: number) => v.toLocaleString('zh-CN')
 
 function Status({ set, refreshing }: { set: RuleSet; refreshing: boolean }) {
   const st = set.state
-  const skipped = st.skipped ? ` · ${n(st.skipped)} 行没用上` : ''
+  const skipped = st.skipped ? ` · ${n(st.skipped)} 行未导入` : ''
   if (refreshing || st.status === 'pending') {
     return (
       <span className="flex items-center gap-1.5 text-muted-foreground">
@@ -66,7 +66,7 @@ function Status({ set, refreshing }: { set: RuleSet; refreshing: boolean }) {
       <Tooltip content={st.error}>
         <span className="truncate text-warning">
           {n(st.count)} 条 · 最近一次更新失败
-          {st.fetched ? `，用的是 ${timeAgo(st.fetched)}的内容` : ''}
+          {st.fetched ? `，使用 ${timeAgo(st.fetched)}的缓存` : ''}
         </span>
       </Tooltip>
     )
@@ -121,7 +121,7 @@ function Row({
         className="hidden max-w-48 shrink-0 truncate text-xs text-muted-foreground md:block"
         title={used ? set.users.join('、') : undefined}
       >
-        {used ? `用于${set.users.map((u) => `「${u}」`).join('')}` : '没有配置在用'}
+        {used ? `用于${set.users.map((u) => `「${u}」`).join('')}` : '未被引用'}
       </span>
       <div className="flex shrink-0 items-center">
         {remote && (
@@ -161,7 +161,7 @@ function Row({
             <DropdownMenuSeparator />
             <DropdownMenuItem destructive disabled={used} onSelect={onRemove}>
               <Trash2Icon />
-              {used ? '有配置在用，不能删除' : '删除'}
+              {used ? '已被配置引用，无法删除' : '删除'}
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
@@ -210,7 +210,7 @@ export function RuleSetsPage() {
           description: failed[0]!.state.error,
         })
       } else {
-        toast.success(updated.length === 1 ? '已更新' : `${updated.length} 个规则集合都已更新`)
+        toast.success(updated.length === 1 ? '已更新' : `${updated.length} 个规则集已更新`)
       }
     },
     onError: (err) => toast.error(errorMessage(err)),
@@ -219,8 +219,8 @@ export function RuleSetsPage() {
 
   const remove = async (set: RuleSet) => {
     const ok = await confirm({
-      title: `删除规则集合「${set.name}」？`,
-      description: '没有配置在用它，删除后不能恢复。',
+      title: `删除规则集「${set.name}」？`,
+      description: '删除后无法恢复。',
       confirm: '删除',
       destructive: true,
     })
@@ -252,7 +252,7 @@ export function RuleSetsPage() {
       </Card>
     ) : (
       <p className="rounded-xl border border-dashed px-4 py-3.5 text-sm text-muted-foreground">
-        {query ? '没有匹配的规则集合。' : empty}
+        {query ? '未找到匹配的规则集。' : empty}
       </p>
     )
 
@@ -270,21 +270,21 @@ export function RuleSetsPage() {
       <Card className="shadow-none">
         <Empty
           icon={<BookMarkedIcon />}
-          title="规则库是空的"
+          title="暂无规则集"
           action={
             <div className="flex flex-wrap justify-center gap-2">
               <Button size="sm" onClick={() => add('remote')}>
                 <PlusIcon />
-                添加规则列表
+                添加远程规则集
               </Button>
               <Button size="sm" variant="outline" onClick={() => add('manual')}>
                 <PencilLineIcon />
-                自己写
+                新建规则集
               </Button>
             </div>
           }
         >
-          把多个配置都会用到的域名和 IP 存在这里。
+          添加远程规则集或新建自定义规则集，供多个配置引用。
         </Empty>
       </Card>
     )
@@ -300,7 +300,7 @@ export function RuleSetsPage() {
             onKeyDown={(e) => e.key === 'Escape' && setQuery('')}
             placeholder="搜索名称、说明或地址"
             spellCheck={false}
-            aria-label="搜索规则集合"
+            aria-label="搜索规则集"
             className="h-8 w-full rounded-md border border-input bg-card pr-8 pl-8 text-sm shadow-xs outline-none placeholder:text-muted-foreground/70 focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/25"
           />
           {query && (
@@ -317,9 +317,9 @@ export function RuleSetsPage() {
         <div className="grid gap-10">
           <section className="grid gap-4">
             <SectionHeader
-              title="下载的列表"
+              title="远程规则集"
               count={remote.length}
-              description="自动更新，所有引用的配置共享。"
+              description="按设定的间隔自动更新。"
               actions={
                 <>
                   {remoteAll.length > 1 && (
@@ -335,25 +335,25 @@ export function RuleSetsPage() {
                   )}
                   <Button size="sm" onClick={() => add('remote')}>
                     <PlusIcon />
-                    添加规则列表
+                    添加远程规则集
                   </Button>
                 </>
               }
             />
-            {rows(remote, '还没有下载的列表。')}
+            {rows(remote, '暂无远程规则集。')}
           </section>
           <section className="grid gap-4">
             <SectionHeader
-              title="自己写的"
+              title="自定义规则集"
               count={manual.length}
               actions={
                 <Button size="sm" variant="outline" onClick={() => add('manual')}>
                   <PencilLineIcon />
-                  自己写
+                  新建规则集
                 </Button>
               }
             />
-            {rows(manual, '还没有自己写的规则集合。')}
+            {rows(manual, '暂无自定义规则集。')}
           </section>
         </div>
       </>

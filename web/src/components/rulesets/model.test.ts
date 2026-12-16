@@ -62,13 +62,13 @@ describe('the form', () => {
   it('says what keeps it from being saved', () => {
     const form = formOf(null, { name: '广告', url: 'ftp://x' })
     expect(validateForm(form, ['广告'])).toEqual({
-      name: '规则库里已经有这个名字了',
-      url: '请填写 http(s) 开头的地址',
+      name: '规则库中已存在同名规则集',
+      url: '请输入有效的 HTTP 或 HTTPS 地址',
     })
-    expect(validateForm({ ...form, name: 'a,b' }, []).name).toBe('名称里不能有英文逗号，规则会读错')
-    expect(validateForm({ ...form, name: '好'.repeat(65) }, []).name).toBe('名称太长，最多 64 个字')
+    expect(validateForm({ ...form, name: 'a,b' }, []).name).toBe('名称不能包含英文逗号')
+    expect(validateForm({ ...form, name: '好'.repeat(65) }, []).name).toBe('名称不能超过 64 个字符')
     const manual = formOf(null, { kind: 'manual', name: 'x', text: '# 只有注释\n\n' })
-    expect(validateForm(manual, [])).toEqual({ text: '至少写一条规则' })
+    expect(validateForm(manual, [])).toEqual({ text: '请至少添加一条规则' })
     expect(validateForm({ ...manual, text: '+.a.com' }, [])).toEqual({})
   })
 })

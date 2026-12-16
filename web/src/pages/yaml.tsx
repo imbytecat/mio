@@ -14,6 +14,7 @@ import { CodeEditor, type LineDiagnostic } from '@/components/code-editor'
 import { ShareDialog } from '@/components/distribution/share-dialog'
 import { Button } from '@/components/ui/button'
 import { Tooltip } from '@/components/ui/menu'
+import { Badge } from '@/components/ui/misc'
 import { useIntentOf } from '@/lib/intent'
 import { cn, copyText, saveYAML, yamlFileName } from '@/lib/utils'
 import { describeYamlError } from '@/lib/yaml'
@@ -86,7 +87,7 @@ export function YamlPage() {
 
   const copy = async () => {
     if (await copyText(text)) toast.success('已复制 YAML')
-    else toast.error('复制失败，请在编辑器里全选后手动复制')
+    else toast.error('复制失败，请在编辑器中手动复制')
   }
 
   const download = () => saveYAML(yamlFileName(name), text)
@@ -96,13 +97,16 @@ export function YamlPage() {
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex h-10 shrink-0 items-center gap-2 border-b px-2 md:px-3">
+        <Badge variant="outline" className="hidden sm:flex">
+          Mihomo
+        </Badge>
         {diagnostics.length === 0 ? (
           <span className="flex items-center gap-1.5 px-1.5 text-xs text-muted-foreground">
             <CheckIcon className="size-3.5 text-success" />
-            没有发现问题
+            未发现问题
           </span>
         ) : (
-          <Tooltip content="跳到下一个问题">
+          <Tooltip content="定位下一个问题">
             <Button variant="ghost" size="xs" onClick={jumpNext} className="tabular-nums">
               {errors > 0 && (
                 <span className="flex items-center gap-1">
@@ -129,9 +133,7 @@ export function YamlPage() {
           )}
         </span>
         <Tooltip
-          content={
-            canCompare ? `和已发布的第 ${publishedNumber} 版对比` : '还没有发布过，没有可对比的版本'
-          }
+          content={canCompare ? `和已发布的第 ${publishedNumber} 版对比` : '暂无已发布版本可供对比'}
         >
           {/* A wrapper keeps the tooltip working while the button is disabled. */}
           <span>
@@ -148,11 +150,11 @@ export function YamlPage() {
             </Button>
           </span>
         </Tooltip>
-        <Tooltip content="分享给朋友：去掉订阅、节点和密码">
+        <Tooltip content="分享配置副本（移除节点、订阅地址和密码）">
           <Button
             variant="ghost"
             size="icon-xs"
-            aria-label="分享给朋友"
+            aria-label="分享配置"
             onClick={() => setSharing(true)}
           >
             <Share2Icon />
@@ -177,7 +179,7 @@ export function YamlPage() {
         onRedo={() => notify(redo(), '已重做')}
         diagnostics={diagnostics}
         focusLine={focus}
-        placeholder="# 在这里编写 Mihomo 配置"
+        placeholder="# 输入 Mihomo 配置"
         original={comparing ? published : undefined}
       />
       {sharing && <ShareDialog name={name} text={text} onClose={() => setSharing(false)} />}

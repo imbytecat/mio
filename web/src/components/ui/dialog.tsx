@@ -100,11 +100,13 @@ export function SheetLayout({
   description,
   children,
   footer,
+  bodyClassName,
 }: {
   title: ReactNode
   description?: ReactNode
   children: ReactNode
   footer?: ReactNode
+  bodyClassName?: string
 }) {
   return (
     <>
@@ -118,7 +120,7 @@ export function SheetLayout({
           <D.Description className="sr-only">编辑</D.Description>
         )}
       </div>
-      <div className="flex-1 overflow-y-auto px-5 py-4">{children}</div>
+      <div className={cn('flex-1 overflow-y-auto px-5 py-4', bodyClassName)}>{children}</div>
       {footer && <div className="flex justify-end gap-2 border-t px-5 py-3">{footer}</div>}
     </>
   )

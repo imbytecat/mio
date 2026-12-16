@@ -25,10 +25,10 @@ export const GROUP_TYPES = ['select', 'url-test', 'fallback', 'load-balance'] as
 export type GroupType = (typeof GROUP_TYPES)[number]
 
 export const TYPE_INFO: Record<GroupType, { label: string; hint: string }> = {
-  select: { label: '手动选择', hint: '在客户端里手动挑一个成员来用。' },
-  'url-test': { label: '自动测速', hint: '定时测延迟，自动用最快的成员。' },
-  fallback: { label: '故障转移', hint: '按顺序用第一个能连通的成员，前面的不可用时才换下一个。' },
-  'load-balance': { label: '负载均衡', hint: '把连接分散到所有可用的成员上。' },
+  select: { label: '手动选择', hint: '在客户端手动选择成员。' },
+  'url-test': { label: '自动测速', hint: '定期测速，自动选择延迟最低的成员。' },
+  fallback: { label: '故障转移', hint: '按优先级选择首个可用成员。' },
+  'load-balance': { label: '负载均衡', hint: '在可用成员之间分配连接。' },
 }
 
 export function isGroupType(t: string): t is GroupType {
@@ -36,12 +36,12 @@ export function isGroupType(t: string): t is GroupType {
 }
 
 export const STRATEGIES = [
-  { value: 'consistent-hashing', label: '按目标固定', hint: '同一个网站总走同一个成员（默认）' },
-  { value: 'round-robin', label: '轮流使用', hint: '每个连接换下一个成员' },
+  { value: 'consistent-hashing', label: '一致性哈希', hint: '按目标地址固定分配成员（默认）' },
+  { value: 'round-robin', label: '轮询', hint: '按顺序轮流分配连接' },
   {
     value: 'sticky-sessions',
-    label: '按来源和目标固定',
-    hint: '同一设备访问同一网站时走同一个成员',
+    label: '会话保持',
+    hint: '同一设备访问同一目标时固定使用同一成员',
   },
 ]
 
@@ -157,8 +157,8 @@ export function nameProblem(
   const n = name.trim()
   if (!n) return '请填写名称'
   if (n === current) return null
-  if (n.includes(',')) return '名称里不能有逗号，规则会读错'
-  if ((BUILTINS as readonly string[]).includes(n.toUpperCase())) return `${n} 是内置出口的名字`
+  if (n.includes(',')) return '名称不能包含英文逗号'
+  if ((BUILTINS as readonly string[]).includes(n.toUpperCase())) return `${n} 为内置出口保留名称`
   if (namedItems(doc, 'proxy-groups').some((g) => g.name === n)) return '已有同名的策略组'
   if (namedItems(doc, 'proxies').some((p) => p.name === n) || nodes.includes(n))
     return '已有同名的节点'
@@ -188,7 +188,7 @@ export function editGroup(
     const g = findGroup(doc, ref.index, ref.name)
     if (g) fn(doc, g.node)
   }, label)
-  if (!ok) toast.error('YAML 有语法错误，请先在 YAML 页修复')
+  if (!ok) toast.error('YAML 语法错误，请先在 YAML 页修复')
   return ok
 }
 

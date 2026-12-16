@@ -51,7 +51,7 @@ var (
 	ErrSession     = errors.New("登录已过期，请重新登录")
 	ErrThrottled   = errors.New("尝试过于频繁，请稍后再试")
 	ErrStorage     = errors.New("无法读写数据库，请检查数据目录")
-	ErrNotFound    = errors.New("找不到这个会话")
+	ErrNotFound    = errors.New("指定的会话不存在")
 	ErrCurrentOnly = errors.New("请使用「退出登录」结束当前会话")
 )
 

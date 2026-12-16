@@ -144,12 +144,11 @@ export function LogsPage() {
       <div className="min-w-0">
         <h2 className="text-sm font-medium">运行日志</h2>
         <p className="mt-0.5 text-[13px] leading-relaxed text-muted-foreground">
-          最近 {KEEP}{' '}
-          条，只保存在内存里，重启后清空。订阅和规则集的地址只记录域名，令牌和密码不会出现在日志里。
+          最近 {KEEP} 条，日志仅保存在内存中，重启后清空。订阅和规则集地址仅记录域名。
           {recorded !== 'debug' && (
             <>
               当前记录「{LEVEL_LABEL[recorded]}」及以上；用{' '}
-              <code className="font-mono">-log-level debug</code> 启动可以看到每个请求。
+              <code className="font-mono">-log-level debug</code> 启动可记录每次请求。
             </>
           )}
         </p>
@@ -198,7 +197,7 @@ export function LogsPage() {
         ) : shown.length === 0 ? (
           filtered ? (
             <Empty
-              title="没有匹配的日志"
+              title="未找到匹配的日志"
               action={
                 <Button
                   variant="outline"
@@ -213,8 +212,8 @@ export function LogsPage() {
               }
             />
           ) : (
-            <Empty icon={<ScrollTextIcon />} title="还没有日志">
-              下载订阅、设备拉取配置、登录和发布等事件会记录在这里。
+            <Empty icon={<ScrollTextIcon />} title="暂无日志">
+              记录订阅下载、设备请求、登录和发布等事件。
             </Empty>
           )
         ) : (

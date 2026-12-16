@@ -145,7 +145,8 @@ export const api = {
   /** What devices asked a link for, newest first. */
   visits: (id: string) => get<Visit[]>(`/api/links/${enc(id)}/visits`),
 
-  inspect: (text: string) => post<Inspection>('/api/inspect', { text }),
+  inspect: (text: string, previewProvider?: string) =>
+    post<Inspection>('/api/inspect', { text, previewProvider }),
   refresh: (text: string, opts: { proxies?: string[]; rules?: string[]; all?: boolean }) =>
     post<Inspection>('/api/refresh', { text, ...opts }),
   resolve: (text: string, target: string, network: 'tcp' | 'udp') =>
@@ -161,7 +162,9 @@ export const api = {
   previewSource: (spec: SourceSpec) => post<SourcePreview>('/api/preview/source', { spec }),
   regions: () => get<Regions>('/api/regions'),
   convert: (text: string) =>
-    post<{ proxies: ConvertedProxy[]; skipped: Skipped[] }>('/api/convert', { text }),
+    post<{ format: string; proxies: ConvertedProxy[]; skipped: Skipped[] }>('/api/convert', {
+      text,
+    }),
   /** What devices get for a config in a format, compiled from Mio's copies of its downloads. */
   compile: (text: string, format: string) => post<Compiled>('/api/compile', { text, format }),
   geosite: (url = '') => get<{ codes: string[]; error?: string }>(`/api/geosite?url=${enc(url)}`),

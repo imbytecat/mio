@@ -49,11 +49,9 @@ function SyntaxBanner({ message }: { message: string }) {
     <div className="shrink-0 border-b px-4 py-2 md:px-6">
       <div className="flex items-center gap-2 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm">
         <AlertCircleIcon className="size-4 shrink-0 text-destructive" />
-        <span className="min-w-0 flex-1 truncate">
-          YAML 有语法错误，策略组暂时不能在这里修改：{message}
-        </span>
+        <span className="min-w-0 flex-1 truncate">YAML 语法错误，策略组暂不可编辑：{message}</span>
         <Button asChild size="xs" variant="outline">
-          <Link href="/yaml">去修复</Link>
+          <Link href="/yaml">修复 YAML</Link>
         </Button>
       </div>
     </div>
@@ -100,7 +98,7 @@ export function GroupsPage() {
 
   useIntentOf('group', (intent) => {
     if (groups.some((g) => g.name === intent.name)) select(intent.name)
-    else toast.error(`没有找到策略组「${intent.name}」`)
+    else toast.error(`未找到策略组「${intent.name}」`)
   })
 
   const onMove = (from: number, to: number) => {
@@ -123,7 +121,7 @@ export function GroupsPage() {
       if (src && seq) seq.items.splice(src.index + 1, 0, cloneGroup(src.node, name))
     }, `复制策略组「${g.name}」`)
     if (!ok) {
-      toast.error('YAML 有语法错误，请先在 YAML 页修复')
+      toast.error('YAML 语法错误，请先在 YAML 页修复')
       return
     }
     select(name)
@@ -147,7 +145,7 @@ export function GroupsPage() {
         <div className="flex flex-1 items-center justify-center">
           <Empty
             icon={<WaypointsIcon />}
-            title="还没有策略组"
+            title="暂无策略组"
             action={
               <Button onClick={() => setAdding(true)} disabled={readOnly}>
                 <PlusIcon />
@@ -155,7 +153,7 @@ export function GroupsPage() {
               </Button>
             }
           >
-            策略组决定流量走哪个节点：手动挑选、自动选最快的，或者出问题时自动切换。规则再把流量交给策略组。
+            通过策略组管理出口选择、自动测速、故障转移和负载均衡。
           </Empty>
         </div>
         {dialogs}
@@ -202,7 +200,7 @@ export function GroupsPage() {
             footer={
               groups.length > 1 && !readOnly ? (
                 <p className="shrink-0 px-5 py-3 text-xs leading-relaxed text-muted-foreground">
-                  拖动调整顺序，客户端按这个顺序显示。
+                  拖动可调整客户端显示顺序。
                 </p>
               ) : null
             }

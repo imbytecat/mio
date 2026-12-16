@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { LinkIcon, PlusIcon, RocketIcon, TriangleAlertIcon } from 'lucide-react'
 import { useState } from 'react'
 
+import { OutputLabel } from '@/components/distribution/format-label'
 import { CreateLinkDialog, LinkCard, isLoopback } from '@/components/distribution/link-card'
 import { UsageChoice } from '@/components/distribution/usage-choice'
 import { usePublish } from '@/components/publish-dialog'
@@ -30,13 +31,13 @@ function PublishNotice() {
       <p className="min-w-0 flex-1 text-muted-foreground">
         {unpublished ? (
           <>
-            <span className="font-medium text-foreground">还没有发布。</span>
+            <span className="font-medium text-foreground">尚未发布。</span>
             发布后链接可用。
           </>
         ) : (
           <>
-            <span className="font-medium text-foreground">草稿里有未发布的修改。</span>
-            设备拿到的仍是第 {number} 版（{timeAgo(at)}发布）。
+            <span className="font-medium text-foreground">草稿包含未发布的更改。</span>
+            当前分发版本为第 {number} 版（{timeAgo(at)}发布）。
           </>
         )}
       </p>
@@ -60,9 +61,10 @@ export function LinksPage() {
   return (
     <div className="mx-auto grid max-w-4xl gap-5 px-4 py-6 md:px-6">
       <div className="flex items-center justify-between gap-3">
-        <h2 className="text-base font-semibold">
+        <h2 className="flex flex-wrap items-center gap-1.5 text-base font-semibold">
           设备订阅{' '}
           <span className="ml-1 text-sm font-normal text-muted-foreground">{list.length}</span>
+          <OutputLabel onlySingle />
         </h2>
         {list.length > 0 && (
           <Button size="sm" onClick={() => setCreating(true)}>
@@ -86,7 +88,7 @@ export function LinksPage() {
         <Card>
           <Empty
             icon={<LinkIcon />}
-            title="还没有添加设备"
+            title="暂无设备"
             action={
               <Button onClick={() => setCreating(true)}>
                 <PlusIcon />

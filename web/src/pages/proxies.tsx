@@ -74,11 +74,9 @@ export function ProxiesPage() {
       {syntax && (
         <div className="flex items-center gap-2 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm">
           <AlertCircleIcon className="size-4 shrink-0 text-destructive" />
-          <span className="min-w-0 flex-1 truncate">
-            YAML 有语法错误，节点暂时不能在这里修改：{syntax}
-          </span>
+          <span className="min-w-0 flex-1 truncate">YAML 语法错误，节点暂不可编辑：{syntax}</span>
           <Button asChild size="xs" variant="outline">
-            <Link href="/yaml">去修复</Link>
+            <Link href="/yaml">修复 YAML</Link>
           </Button>
         </div>
       )}
@@ -88,7 +86,7 @@ export function ProxiesPage() {
         <Card className="shadow-none">
           <Empty
             icon={<ServerIcon />}
-            title="还没有节点"
+            title="暂无节点"
             action={
               <Button size="sm" onClick={() => add()}>
                 <PlusIcon />

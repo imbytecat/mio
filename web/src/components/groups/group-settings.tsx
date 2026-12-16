@@ -2,6 +2,7 @@ import { AlertTriangleIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { isScalar, stringify } from 'yaml'
 
+import { NativeSetting } from '@/components/distribution/format-label'
 import { OutboundPicker } from '@/components/outbound-picker'
 import { Button } from '@/components/ui/button'
 import { Field } from '@/components/ui/input'
@@ -60,7 +61,7 @@ function Strategy({ group }: { group: GroupView }) {
   const value = group.strategy || 'consistent-hashing'
   const options = STRATEGIES.map((s) => ({ value: s.value, label: s.label, hint: s.hint }))
   if (!options.some((o) => o.value === value)) {
-    options.push({ value, label: `${value}（无效）`, hint: 'Mihomo 不认识这个值' })
+    options.push({ value, label: `${value}（无效）`, hint: '当前输出格式不支持该值' })
   }
   return (
     <>
@@ -80,8 +81,13 @@ function Strategy({ group }: { group: GroupView }) {
       </Field>
       {value !== 'round-robin' && (
         <SwitchRow
-          label="按登录用户分配"
-          hint="连接带有入站用户名时（例如设置了 authentication），同一个用户总走同一个成员。"
+          label={
+            <span className="flex items-center gap-2">
+              按登录用户分配
+              <NativeSetting path="proxy-groups.hash-key" />
+            </span>
+          }
+          hint="根据入站用户名分配连接，同一用户固定使用同一成员。"
           control={
             <Switch
               checked={group.hashKey === 'in-user'}
@@ -114,8 +120,8 @@ function Strategy({ group }: { group: GroupView }) {
           }
         >
           {value === 'round-robin'
-            ? '轮流使用时不能设置 hash-key，Mihomo 会拒绝加载。'
-            : `hash-key 只支持 in-user，「${group.hashKey}」会让 Mihomo 拒绝加载。`}
+            ? '轮询模式不支持 hash-key。'
+            : `hash-key 仅支持 in-user，当前值「${group.hashKey}」无效。`}
         </Notice>
       )}
     </>
@@ -133,16 +139,16 @@ export function TestSection({ group }: { group: GroupView }) {
       title="测速"
       description={
         auto
-          ? '定时测试成员的延迟，用来挑选或跳过成员。留空的项使用 Mihomo 的默认值。'
-          : '手动选择不会自动切换成员，这些设置只影响测速。'
+          ? '定期检测成员延迟。未设置的参数使用默认值。'
+          : '手动选择模式下，测速结果不触发自动切换。'
       }
     >
       <div className="grid gap-x-4 gap-y-5 sm:grid-cols-2">
         <Field
-          label="测速网址"
+          label="测速地址"
           htmlFor="group-url"
           className="sm:col-span-2"
-          hint="留空时用 generate_204。"
+          hint="默认使用 generate_204。"
         >
           <CommitInput
             id="group-url"
@@ -151,13 +157,13 @@ export function TestSection({ group }: { group: GroupView }) {
             value={group.url}
             placeholder={DEFAULT_TEST_URL}
             validate={urlProblem}
-            onCommit={(v) => set('url', '测速网址')(v.trim() || undefined)}
+            onCommit={(v) => set('url', '测速地址')(v.trim() || undefined)}
           />
         </Field>
         <Field
           label="测速间隔"
           htmlFor="group-interval"
-          hint={auto ? '留空为 300 秒。' : '留空表示不定时测速。'}
+          hint={auto ? '默认 300 秒。' : '留空表示禁用定时测速。'}
         >
           <NumberInput
             id="group-interval"
@@ -167,7 +173,7 @@ export function TestSection({ group }: { group: GroupView }) {
             onCommit={set('interval', '测速间隔')}
           />
         </Field>
-        <Field label="超时" htmlFor="group-timeout" hint="超过这个时间算失败，留空为 5000 毫秒。">
+        <Field label="超时" htmlFor="group-timeout" hint="超时视为失败，默认 5000 毫秒。">
           <NumberInput
             id="group-timeout"
             value={group.timeout}
@@ -177,9 +183,9 @@ export function TestSection({ group }: { group: GroupView }) {
           />
         </Field>
         <Field
-          label="算作成功的状态码"
+          label="期望状态码"
           htmlFor="group-status"
-          hint="如 204、200/204 或 200-299，留空表示任何状态码都算成功。"
+          hint="例如 204、200/204 或 200-299。留空表示接受所有状态码。"
         >
           <CommitInput
             id="group-status"
@@ -191,9 +197,9 @@ export function TestSection({ group }: { group: GroupView }) {
           />
         </Field>
         <Field
-          label="失败几次后重新测速"
+          label="连续失败阈值"
           htmlFor="group-failed"
-          hint="连接连续失败达到这个次数时立即测速，留空为 5。"
+          hint="连续失败达到指定次数时立即测速，默认 5 次。"
         >
           <NumberInput
             id="group-failed"
@@ -206,7 +212,7 @@ export function TestSection({ group }: { group: GroupView }) {
           <Field
             label="切换容差"
             htmlFor="group-tolerance"
-            hint="更快的成员要快出这么多才切换，避免来回跳。留空为 0。"
+            hint="延迟改善超过此阈值时切换成员，默认 0 毫秒。"
           >
             <NumberInput
               id="group-tolerance"
@@ -221,7 +227,7 @@ export function TestSection({ group }: { group: GroupView }) {
       </div>
       <SwitchRow
         label="闲置时暂停测速"
-        hint="一个测速间隔内没有连接用到这个策略组时，跳过这次测速。默认打开。"
+        hint="测速间隔内无连接时跳过本次测速。默认启用。"
         control={
           <Switch
             checked={group.lazy}
@@ -259,8 +265,13 @@ export function AdvancedSection({ group, onReveal }: { group: GroupView; onRevea
   return (
     <Section title="高级">
       <Field
-        label="没有成员时"
-        hint="例如订阅全部失效时，连接交给这个出口。默认 COMPATIBLE，相当于直连。"
+        label={
+          <span className="flex items-center gap-2">
+            备用出口
+            <NativeSetting path="proxy-groups.empty-fallback" />
+          </span>
+        }
+        hint="无可用成员时使用此出口，默认 COMPATIBLE（直连）。"
         aside={
           group.emptyFallback && (
             <Button
@@ -279,21 +290,21 @@ export function AdvancedSection({ group, onReveal }: { group: GroupView; onRevea
           include={['builtins', 'proxies']}
           placeholder="COMPATIBLE（默认）"
           onChange={(name) =>
-            editGroup(ref, `修改「${group.name}」没有成员时的出口`, (doc, node) =>
+            editGroup(ref, `修改「${group.name}」的备用出口`, (doc, node) =>
               setValue(doc, node, 'empty-fallback', name),
             )
           }
         />
       </Field>
       <SwitchRow
-        label="不接 UDP"
-        hint="UDP 连接会跳过指向这个策略组的规则，继续匹配后面的规则。"
+        label="禁用 UDP"
+        hint="UDP 连接将跳过指向此策略组的规则，继续匹配后续规则。"
         control={
           <Switch
             checked={group.disableUdp}
-            aria-label="不接 UDP"
+            aria-label="禁用 UDP"
             onCheckedChange={(on) =>
-              editGroup(ref, `${on ? '打开' : '关闭'}「${group.name}」的不接 UDP`, (doc, node) =>
+              editGroup(ref, `${on ? '禁用' : '启用'}「${group.name}」的 UDP 转发`, (doc, node) =>
                 setFlag(doc, node, 'disable-udp', on),
               )
             }
@@ -302,7 +313,7 @@ export function AdvancedSection({ group, onReveal }: { group: GroupView; onRevea
       />
       <SwitchRow
         label="在面板中隐藏"
-        hint="Mihomo 的面板和客户端不显示这个策略组，规则照常可以用它。"
+        hint="在客户端隐藏此策略组，不影响规则引用。"
         control={
           <Switch
             checked={group.hidden}
@@ -315,7 +326,7 @@ export function AdvancedSection({ group, onReveal }: { group: GroupView; onRevea
           />
         }
       />
-      <Field label="图标" htmlFor="group-icon" hint="客户端里显示的图标网址。">
+      <Field label="图标" htmlFor="group-icon" hint="客户端显示的图标地址。">
         <CommitInput
           id="group-icon"
           mono
@@ -362,7 +373,7 @@ export function AdvancedSection({ group, onReveal }: { group: GroupView; onRevea
                   {preview(group.node.get(key, true))}
                 </span>
                 <span className="shrink-0 text-xs text-muted-foreground">
-                  {inert.includes(key) ? '当前类型不使用' : 'Mihomo 不使用'}
+                  {inert.includes(key) ? '当前类型不使用' : '当前输出格式不支持'}
                 </span>
                 <Button variant="ghost" size="xs" onClick={() => remove(key)}>
                   删除

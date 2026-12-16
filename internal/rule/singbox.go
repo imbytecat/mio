@@ -32,7 +32,7 @@ var singBoxFields = map[string]struct{ group, typ string }{
 var singBoxShape = setOf("type", "mode", "rules", "invert")
 
 func readSingBox(rules []any) *List {
-	list := &List{Format: "sing-box 规则集"}
+	list := &List{Format: "singbox"}
 	for _, raw := range rules {
 		m, ok := raw.(map[string]any)
 		if !ok {
@@ -56,7 +56,7 @@ func readSingBoxRule(list *List, m map[string]any) {
 		}
 		f, ok := singBoxFields[key]
 		if !ok {
-			list.skip(line, unsupported("sing-box 的 %s 条件没有对应的规则", key))
+			list.skip(line, unsupported("当前格式不支持 singbox 条件 %s", key))
 			return
 		}
 		groups[f.group] = true
@@ -99,7 +99,7 @@ func singBoxValue(key, value string) (Rule, *problem) {
 	case "port_range", "source_port_range":
 		from, to, ok := strings.Cut(value, ":")
 		if !ok {
-			return Rule{}, invalid("端口范围需要写成 起:止")
+			return Rule{}, invalid("端口范围格式应为 起始端口:结束端口")
 		}
 		if from == "" {
 			from = "0"
@@ -125,7 +125,7 @@ func singBoxCond(m map[string]any) (Rule, *problem) {
 		for _, raw := range list {
 			sub, ok := raw.(map[string]any)
 			if !ok {
-				return Rule{}, invalid("组合规则里有无法识别的条件")
+				return Rule{}, invalid("组合规则包含未知条件")
 			}
 			child, p := singBoxCond(sub)
 			if p != nil {
@@ -146,7 +146,7 @@ func singBoxCond(m map[string]any) (Rule, *problem) {
 			}
 			f, ok := singBoxFields[key]
 			if !ok {
-				return Rule{}, unsupported("sing-box 的 %s 条件没有对应的规则", key)
+				return Rule{}, unsupported("当前格式不支持 singbox 条件 %s", key)
 			}
 			for _, value := range jsonStrings(m[key]) {
 				child, p := singBoxValue(key, value)

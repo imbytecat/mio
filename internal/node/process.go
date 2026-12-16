@@ -67,6 +67,8 @@ type Rules struct {
 
 // Outcome is what processing does with one node of the source.
 type Outcome struct {
+	// Index identifies this row before filtering or reordering.
+	Index int
 	// Name is the node's name in the source.
 	Name   string
 	Source Node
@@ -132,7 +134,7 @@ func Process(nodes []Node, r Rules) ([]Outcome, error) {
 				m["dialer-proxy"] = r.DialerProxy
 			}
 			applyOverride(m, r.Override, renames, r.Flag)
-			out = append(out, Outcome{Name: name, Source: n, Node: m})
+			out = append(out, Outcome{Index: i, Name: name, Source: n, Node: m})
 		}
 	}
 	for i, n := range nodes {
@@ -144,7 +146,7 @@ func Process(nodes []Node, r Rules) ([]Outcome, error) {
 		if reason == "" {
 			reason = "duplicate"
 		}
-		out = append(out, Outcome{Name: name, Source: n, Dropped: reason})
+		out = append(out, Outcome{Index: i, Name: name, Source: n, Dropped: reason})
 	}
 	return out, nil
 }

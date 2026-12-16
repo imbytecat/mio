@@ -112,7 +112,7 @@ func (s *Server) refreshGeo(r *http.Request, b struct{ URL string }) (any, error
 		return nil, err
 	}
 	if !slices.ContainsFunc(list, func(d geoDatabase) bool { return d.URL == b.URL }) {
-		return nil, badRequest("没有配置用这个地址的 Geo 数据库")
+		return nil, badRequest("没有配置引用此 GEO 数据库地址")
 	}
 	// The databases are large and some mirrors slow.
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)

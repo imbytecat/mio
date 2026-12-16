@@ -13,6 +13,8 @@ import { useMemo, useState, type FormEvent, type ReactNode } from 'react'
 import { Link } from 'wouter'
 import { navigate } from 'wouter/use-browser-location'
 
+import { OutputLabel } from '@/components/distribution/format-label'
+import { DraftPreviewButton } from '@/components/distribution/output-preview'
 import { kindOf, providersOf } from '@/components/library/model'
 import { DiagnosticList, goTo, usePublish } from '@/components/publish-dialog'
 import { useTester } from '@/components/tester'
@@ -86,8 +88,8 @@ function StatusCard({ profileId }: { profileId: string }) {
       : noSource
         ? { label: '添加节点', click: () => openProxies(profileId, undefined, true) }
         : dirty
-          ? { label: setup ? '发布第一版' : '查看并发布', click: () => openPublish(true) }
-          : { label: firstDevice ? '添加设备' : used ? '管理设备' : '导入设备', click: goDevice }
+          ? { label: setup ? '首次发布' : '查看并发布', click: () => openPublish(true) }
+          : { label: firstDevice ? '添加设备' : used ? '管理设备' : '导入客户端', click: goDevice }
   const status =
     problem || failed
       ? '需要检查'
@@ -104,7 +106,7 @@ function StatusCard({ profileId }: { profileId: string }) {
         <div className="grid min-w-0 gap-2">
           <p className="flex items-center gap-2 text-xs text-muted-foreground">
             <Dot tone={problem || failed ? 'red' : setup ? 'gray' : dirty ? 'amber' : 'green'} />
-            {status}
+            {status} <OutputLabel />
             {number !== null && (
               <Link className="hover:underline" href="/history" title={formatTime(at)}>
                 · 第 {number} 版 · {timeAgo(at)}
@@ -114,7 +116,7 @@ function StatusCard({ profileId }: { profileId: string }) {
           <h1 className="truncate text-2xl font-semibold tracking-tight">{name}</h1>
           {number !== null && (
             <span className="text-sm text-muted-foreground">
-              {list.length} 个设备链接{used ? ' · ' + timeAgo(used) + '获取过配置' : ''}
+              {list.length} 个设备链接{used ? ' · ' + timeAgo(used) + '获取配置' : ''}
             </span>
           )}
         </div>
@@ -134,7 +136,7 @@ function StatusCard({ profileId }: { profileId: string }) {
           {[
             { label: '选用节点', done: !!inspection?.nodes.length },
             { label: '发布配置', done: !setup },
-            { label: '导入设备', done: !!used },
+            { label: '导入客户端', done: !!used },
           ].map(({ label, done }, i) => (
             <span
               key={label}
@@ -254,7 +256,7 @@ function Problems({ profileId }: { profileId: string }) {
         ) : sorted.length === 0 ? (
           <p className="flex items-center justify-center gap-2 px-2 py-8 text-sm text-muted-foreground">
             <CircleCheckIcon className="size-4 text-success" />
-            没有发现问题
+            未发现问题
           </p>
         ) : (
           <>
@@ -300,13 +302,13 @@ function statusText(state: SourceState | undefined): string {
     case 'ok':
       return state.fetched ? `${timeAgo(state.fetched)}更新` : '已下载'
     case 'stale':
-      return `最近一次更新失败，正在用${timeAgo(state.fetched ?? 0)}下载的内容`
+      return `更新失败，使用${timeAgo(state.fetched ?? 0)}下载的内容`
     case 'pending':
       return '正在首次下载…'
     case 'error':
       return state.error || '下载失败'
     case 'local':
-      return '自己的节点'
+      return '自建节点'
   }
 }
 
@@ -488,23 +490,23 @@ export function OverviewPage() {
   const nodeSub =
     [
       subscriptions && `${subscriptions} 个订阅`,
-      sets && `${sets} 个自建来源`,
-      slots && `${slots} 个待选用`,
-      adopt && '有节点待移入节点库',
+      sets && `${sets} 个自建节点来源`,
+      slots && `${slots} 个来源待关联`,
+      adopt && '存在待导入节点',
     ]
       .filter(Boolean)
-      .join(' · ') || '还没有节点'
+      .join(' · ') || '暂无节点'
   const groupSub =
     draft.groups.length === 0
-      ? '还没有策略组'
+      ? '暂无策略组'
       : emptyGroups > 0
-        ? `${emptyGroups} 个空组`
+        ? `${emptyGroups} 个策略组无成员`
         : '成员已配置'
   const ruleSub = draft.fallback
-    ? `兜底：${draft.fallback}`
+    ? `默认出口：${draft.fallback}`
     : draft.rules > 0
       ? '未匹配的连接直连'
-      : '还没有规则'
+      : '暂无规则'
   const setSub =
     failedSets > 0
       ? `${failedSets} 个下载失败`
@@ -512,7 +514,7 @@ export function OverviewPage() {
         ? `${pendingSets} 个正在下载`
         : draft.ruleSets > 0
           ? '已就绪'
-          : '没有使用'
+          : '未使用'
 
   return (
     <div className="mx-auto grid max-w-4xl grid-cols-1 gap-4 px-4 py-6 md:px-6">
@@ -535,13 +537,14 @@ export function OverviewPage() {
         <Stat href="/rules" label="规则" value={draft.rules} sub={ruleSub} />
         <Stat
           href="/rules"
-          label="规则集合"
+          label="规则集"
           value={draft.ruleSets}
           sub={setSub}
           attention={failedSets > 0}
         />
       </div>
       <div className="flex flex-wrap gap-2">
+        <DraftPreviewButton />
         <Button
           variant="outline"
           size="sm"

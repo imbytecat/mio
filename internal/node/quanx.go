@@ -30,7 +30,7 @@ func alpnFromHex(s string) ([]string, error) {
 	for len(b) > 0 {
 		n := int(b[0])
 		if n == 0 || len(b) < 1+n {
-			return nil, fmt.Errorf("tls-alpn 格式不对")
+			return nil, fmt.Errorf("tls-alpn 格式无效")
 		}
 		out = append(out, string(b[1:1+n]))
 		b = b[1+n:]
@@ -88,7 +88,7 @@ func parseQuanX(line string) (Node, error) {
 	args := splitArgs(right)
 	server, port, ok := hostPort(args[0])
 	if !ok {
-		return nil, fmt.Errorf("地址 %q 不对", args[0])
+		return nil, fmt.Errorf("地址 %q 无效", args[0])
 	}
 	f, err := kvFields(args[1:])
 	if err != nil {

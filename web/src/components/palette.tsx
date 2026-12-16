@@ -145,7 +145,7 @@ export function Palette({ editing }: { editing: boolean }) {
           },
           {
             id: 'test',
-            label: '测试域名',
+            label: '测试分流',
             icon: <ScanSearchIcon />,
             shortcut: `${modKey} J`,
             run: () => (close(), useTester.getState().show()),
@@ -206,7 +206,7 @@ export function Palette({ editing }: { editing: boolean }) {
       id: 'rulesets',
       label: '规则库',
       icon: <BookMarkedIcon />,
-      keywords: ['rule', 'ruleset', '规则集合'],
+      keywords: ['rule', 'ruleset', '规则集'],
       run: () => go('/rulesets'),
     },
     {
@@ -222,7 +222,7 @@ export function Palette({ editing }: { editing: boolean }) {
     const sets = (ruleSets.data ?? []).map((s) => ({
       id: `rs:${s.id}`,
       label: s.name,
-      hint: '规则集合',
+      hint: '规则集',
       icon: <FileTextIcon />,
       run: () => go('/rulesets', { kind: 'ruleset', id: s.id }),
     }))
@@ -238,7 +238,7 @@ export function Palette({ editing }: { editing: boolean }) {
       ...providersOf(doc).map((p) => ({
         id: `pp:${p.name}`,
         label: p.name,
-        hint: kindOf(p, library.data) === 'nodes' ? '自己的节点' : '订阅',
+        hint: kindOf(p, library.data) === 'nodes' ? '自建节点' : '订阅',
         icon: <ServerIcon />,
         run: () => go(`${base}/proxies`, { kind: 'proxy-provider', name: p.name }),
       })),
@@ -253,7 +253,7 @@ export function Palette({ editing }: { editing: boolean }) {
         <D.Overlay className="fixed inset-0 z-50 bg-black/20 backdrop-blur-[2px] dark:bg-black/50 data-[state=open]:animate-in data-[state=open]:fade-in-0" />
         <D.Content className="fixed top-[14dvh] left-1/2 z-50 w-[calc(100%-2rem)] max-w-xl -translate-x-1/2 overflow-hidden rounded-xl bg-popover shadow-popover data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-98">
           <D.Title className="sr-only">命令面板</D.Title>
-          <D.Description className="sr-only">搜索页面、操作和配置里的条目</D.Description>
+          <D.Description className="sr-only">搜索页面、操作或配置项</D.Description>
           <Command loop>
             <CommandInput placeholder="搜索页面、操作、策略组、订阅…" autoFocus />
             <CommandList className="max-h-[56dvh]">

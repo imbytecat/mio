@@ -58,7 +58,7 @@ function VersionItem({
           version.note ? 'text-foreground/80' : 'text-muted-foreground',
         )}
       >
-        {version.note || '没有说明'}
+        {version.note || '无版本说明'}
       </p>
       <p className="text-xs text-muted-foreground tabular">
         {formatTime(version.created)} · {formatBytes(version.size)}
@@ -102,16 +102,16 @@ export function HistoryPage() {
     return (
       <Empty
         icon={<HistoryIcon />}
-        title="还没有发布过"
+        title="暂无发布记录"
         className="h-full"
         action={
           <Button onClick={() => openPublish(true)}>
             <RocketIcon />
-            发布第一版
+            首次发布
           </Button>
         }
       >
-        每次发布都会留下一个版本，可以在这里对比改动，或者把旧版本恢复到草稿。
+        发布后可对比历史版本，或将指定版本恢复至草稿。
       </Empty>
     )
   }
@@ -126,8 +126,8 @@ export function HistoryPage() {
   const restore = () => {
     if (text === undefined) return
     setText(text, `恢复第 ${selected.number} 版`)
-    toast.success(`已把第 ${selected.number} 版恢复到草稿`, {
-      description: '发布之后设备才会拿到。',
+    toast.success(`已将第 ${selected.number} 版恢复至草稿`, {
+      description: '发布后，设备下次更新订阅时生效。',
       action: undoAction(),
     })
   }
@@ -163,7 +163,7 @@ export function HistoryPage() {
                 ? `从第 ${selected.number} 版到当前草稿的改动`
                 : previous
                   ? `第 ${selected.number} 版相对第 ${previous.number} 版的改动`
-                  : '这是保留下来的最早一版，显示完整内容'}
+                  : '当前为最早保留的版本，显示完整配置'}
             </p>
           </div>
           <Segmented

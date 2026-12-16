@@ -91,7 +91,7 @@ function Appearance() {
     <Card className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5">
       <div>
         <p className="text-sm">主题</p>
-        <p className="text-xs text-muted-foreground">只在这个浏览器生效。</p>
+        <p className="text-xs text-muted-foreground">仅对当前浏览器生效。</p>
       </div>
       <Segmented value={theme} onChange={setTheme} options={THEMES} />
     </Card>
@@ -118,7 +118,7 @@ function PasswordForm() {
       setAgain('')
       setErrors({})
       void queryClient.invalidateQueries({ queryKey: ['sessions'] })
-      toast.success('已修改密码', { description: '其他浏览器已退出登录，需要用新密码重新登录。' })
+      toast.success('已修改密码', { description: '其他浏览器已退出登录，请使用新密码重新登录。' })
     },
     onError: (err) => {
       const message = errorMessage(err)
@@ -177,7 +177,7 @@ function PasswordForm() {
             }}
           />
         </Field>
-        <Field label="再输入一次新密码" htmlFor="password-again" error={errors.again}>
+        <Field label="确认新密码" htmlFor="password-again" error={errors.again}>
           <Input
             id="password-again"
             type="password"
@@ -241,7 +241,7 @@ function Backup() {
     onSuccess: (counts) => {
       void queryClient.invalidateQueries()
       toast.success('已从备份恢复', {
-        description: `${counts.profiles} 份配置、节点库里的 ${counts.sources} 项、${counts.ruleSets} 个规则集合、${counts.links} 条订阅链接。订阅和规则列表会在后台重新下载。`,
+        description: `${counts.profiles} 份配置、${counts.sources} 个节点来源、${counts.ruleSets} 个规则集、${counts.links} 条订阅链接。订阅和规则列表会在后台重新下载。`,
       })
       navigate('/')
     },
@@ -254,7 +254,7 @@ function Backup() {
     const ok = await confirm({
       title: '从备份恢复？',
       description:
-        '当前的配置、节点库、规则库和订阅链接会被备份里的替换，无法撤销。备份里的订阅链接恢复后可以继续使用，不在备份里的当前链接会失效。登录密码和登录状态不受影响。',
+        '恢复备份将覆盖当前配置、节点库、规则库和订阅链接，且无法撤销。备份中的链接将恢复有效，其余链接将失效。管理员密码和登录状态不受影响。',
       confirm: '替换并恢复',
       destructive: true,
     })
@@ -305,7 +305,7 @@ function Sessions() {
       queryClient.setQueryData<BrowserSession[]>(['sessions'], (current) =>
         current?.filter((s) => !ids.includes(s.id)),
       )
-      toast.success(ids.length > 1 ? `已退出 ${ids.length} 个浏览器` : '已退出这个浏览器')
+      toast.success(ids.length > 1 ? `已注销 ${ids.length} 个会话` : '已注销该会话')
     },
     onError: (err) => toast.error(errorMessage(err)),
     onSettled: () => void queryClient.invalidateQueries({ queryKey: ['sessions'] }),
@@ -313,8 +313,8 @@ function Sessions() {
 
   const revokeOthers = async () => {
     const ok = await confirm({
-      title: `退出其他 ${others.length} 个浏览器？`,
-      description: '这些浏览器需要重新输入密码才能登录。当前浏览器不受影响。',
+      title: `注销其他 ${others.length} 个会话？`,
+      description: '其他设备需重新登录，当前会话不受影响。',
       confirm: '全部退出',
       destructive: true,
     })
@@ -323,8 +323,8 @@ function Sessions() {
 
   return (
     <Section
-      title="登录的浏览器"
-      description="怀疑密码泄露时，先修改密码，其他浏览器会一并退出。"
+      title="登录会话"
+      description="修改密码将同时注销其他登录会话。"
       action={
         others.length > 1 && (
           <Button variant="outline" size="sm" disabled={revoke.isPending} onClick={revokeOthers}>
@@ -365,7 +365,7 @@ export function ProfilesPage() {
     <div className="mx-auto grid max-w-4xl gap-8 px-4 py-6 md:px-6">
       <Section
         title="配置"
-        description="拖动左侧把手调整顺序，切换配置的菜单按这个顺序显示。"
+        description="拖动可调整配置菜单中的显示顺序。"
         action={
           <Button variant="outline" size="sm" onClick={() => navigate('/new')}>
             <PlusIcon />

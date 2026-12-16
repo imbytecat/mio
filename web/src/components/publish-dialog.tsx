@@ -30,6 +30,8 @@ import { docOf, flush, markPublished, useEditor } from '@/store/editor'
 
 import { Changes } from './changes'
 import { CodeEditor } from './code-editor'
+import { OutputLabel } from './distribution/format-label'
+import { DraftPreviewButton } from './distribution/output-preview'
 
 export const usePublish = create<{ open: boolean; setOpen: (open: boolean) => void }>((set) => ({
   open: false,
@@ -144,7 +146,7 @@ export function PublishDialog() {
 
   const publish = useMutation({
     mutationFn: async () => {
-      if (!(await flush())) throw new Error('草稿还没有保存，请稍后再试')
+      if (!(await flush())) throw new Error('草稿尚未保存，请稍后重试')
       const { profileId: id, rev, text: body } = useEditor.getState()
       return { version: await api.publish(id!, rev, note), body, id }
     },
@@ -178,8 +180,9 @@ export function PublishDialog() {
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogContent className="flex max-h-[min(88dvh,900px)] max-w-3xl flex-col gap-0 overflow-hidden p-0">
         <DialogHeader className="border-b px-5 py-4">
-          <DialogTitle>
+          <DialogTitle className="flex flex-wrap items-center gap-2">
             {publishedNumber === null ? '首次发布' : `发布第 ${publishedNumber + 1} 版`}
+            <OutputLabel />
           </DialogTitle>
           <DialogDescription>
             {links.data?.length === 0
@@ -199,7 +202,7 @@ export function PublishDialog() {
               {errors.length > 0 && (
                 <div className="border-b bg-destructive/5 px-4 py-3">
                   <p className="mb-1.5 px-2 text-sm font-medium text-destructive">
-                    有 {errors.length} 个错误，Mihomo 会拒绝这份配置，修正后才能发布
+                    检测到 {errors.length} 个错误，请修正后再发布
                   </p>
                   <DiagnosticList items={errors} onPick={pick} />
                 </div>
@@ -211,7 +214,7 @@ export function PublishDialog() {
                 >
                   <summary className="flex cursor-pointer list-none items-center gap-1.5 px-2 text-sm font-medium text-muted-foreground select-none hover:text-foreground [&::-webkit-details-marker]:hidden">
                     <ChevronRightIcon className="size-3.5 transition-transform group-open:rotate-90" />
-                    {warnings.length} 个提醒（不影响发布）
+                    {warnings.length} 项警告（不影响发布）
                   </summary>
                   <div className="mt-1.5">
                     <DiagnosticList items={warnings} onPick={pick} />
@@ -223,7 +226,7 @@ export function PublishDialog() {
                   {publishedNumber === null
                     ? '配置内容'
                     : unchanged
-                      ? '没有待发布的更改'
+                      ? '暂无待发布的更改'
                       : '相对第 ' + publishedNumber + ' 版'}
                 </p>
                 {publishedNumber === null && inspection ? (
@@ -241,6 +244,9 @@ export function PublishDialog() {
                 ) : (
                   <Changes before={published} after={text} />
                 )}
+                <div className="justify-self-start">
+                  <DraftPreviewButton />
+                </div>
                 <details className="group">
                   <summary className="flex cursor-pointer list-none items-center gap-1 text-xs text-muted-foreground hover:text-foreground">
                     <ChevronRightIcon className="size-3.5 group-open:rotate-90" />

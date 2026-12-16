@@ -18,7 +18,7 @@ func ParseList(text string) (Result, error) {
 		return Result{}, errors.New("节点不是有效的 YAML")
 	}
 	if len(doc.Content) == 0 || doc.Content[0].Kind != yaml.SequenceNode {
-		return Result{}, errors.New("节点需要写成列表")
+		return Result{}, errors.New("节点必须使用列表格式")
 	}
 	return proxyList(doc.Content[0])
 }

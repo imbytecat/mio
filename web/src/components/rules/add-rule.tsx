@@ -78,7 +78,7 @@ export function AddRule({
     const found = existing(condition, target, library.data)
     if (found !== null) {
       request({ kind: 'rule', index: found })
-      toast.info('已经有这条规则了')
+      toast.info('该规则已存在')
       return
     }
     let raw = ''
@@ -122,7 +122,9 @@ export function AddRule({
   )
   const controls = (
     <div className={cn('flex items-center gap-2', !section && 'w-full sm:w-auto')}>
-      <span className="shrink-0 text-sm text-muted-foreground">走</span>
+      <span className="shrink-0 text-sm text-muted-foreground" aria-hidden="true">
+        →
+      </span>
       <OutboundPicker
         value={target}
         onChange={pickTarget}
@@ -142,7 +144,7 @@ export function AddRule({
       <div className="grid gap-2">
         <p className="truncate text-[13px] font-medium">
           添加到「{section.title || '无标题'}」
-          <span className="ml-1.5 font-normal text-muted-foreground">排在这一组最前面</span>
+          <span className="ml-1.5 font-normal text-muted-foreground">插入分组首位</span>
         </p>
         {picker}
         {controls}
@@ -164,13 +166,13 @@ export function SectionAdd({ section, title }: { section: string; title: string 
   const [open, setOpen] = useState(false)
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      <Tooltip content="在这个分组里添加规则">
+      <Tooltip content="在当前分组中添加规则">
         <PopoverTrigger asChild>
           <button
             type="button"
             onClick={stop}
             onDoubleClick={stop}
-            aria-label={`在「${title}」里添加规则`}
+            aria-label={`在「${title}」中添加规则`}
             className="flex size-6 shrink-0 items-center justify-center rounded text-muted-foreground/80 hover:bg-background/60 hover:text-foreground data-[state=open]:bg-background/60 data-[state=open]:text-foreground"
           >
             <PlusIcon className="size-4" />

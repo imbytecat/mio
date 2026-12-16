@@ -61,7 +61,7 @@ func (d *checker) outbound(name string, line int, msg string, path ...any) {
 		return
 	}
 	if len(d.pending) > 0 {
-		d.add("warning", line, fmt.Sprintf("%s，除非它在还没下载好的「%s」里", msg, strings.Join(d.pending, "」「")), path...)
+		d.add("warning", line, fmt.Sprintf("%s，来源「%s」尚未下载完成，暂无法确认", msg, strings.Join(d.pending, "」「")), path...)
 		return
 	}
 	d.add("error", line, msg, path...)
@@ -125,11 +125,11 @@ func (d *checker) proxies() {
 	}
 	line := lookup(d.c.root, "proxies").Line
 	if why := unadoptableProxies(d.c.Proxies); why != "" {
-		d.add("error", line, fmt.Sprintf("有 %d 个节点直接写在配置里，%s，改好后移入节点库才能使用", len(d.c.Proxies), why), "proxies")
+		d.add("error", line, fmt.Sprintf("配置包含 %d 个内联节点，%s，请修正后导入节点库", len(d.c.Proxies), why), "proxies")
 		return
 	}
 	d.out = append(d.out, Diagnostic{Level: "error", Path: []any{"proxies"}, Line: line, Fix: FixAdopt,
-		Message: fmt.Sprintf("有 %d 个节点直接写在配置里，移入节点库后才能使用", len(d.c.Proxies))})
+		Message: fmt.Sprintf("配置包含 %d 个内联节点，请先导入节点库", len(d.c.Proxies))})
 }
 
 func validURL(s string) bool {
@@ -159,13 +159,13 @@ func (p ProxyProvider) validateRefinement() error {
 		case k == "proxy-name":
 			rules, ok := v.([]any)
 			if !ok {
-				return fmt.Errorf("override.proxy-name 需要改名规则列表")
+				return fmt.Errorf("override.proxy-name 需要重命名规则列表")
 			}
 			for _, item := range rules {
 				m, _ := item.(map[string]any)
 				_, target := m["target"].(string)
 				if pattern, ok := m["pattern"].(string); !ok || pattern == "" || !target {
-					return fmt.Errorf("改名规则需要填写 pattern 和 target")
+					return fmt.Errorf("重命名规则需要填写 pattern 和 target")
 				}
 			}
 		default:
@@ -191,16 +191,17 @@ func (d *checker) proxyProviders() {
 	for _, p := range d.c.ProxyProviders {
 		path := []any{"proxy-providers", p.Name}
 		if p.Slot() {
-			d.add("error", p.Line, fmt.Sprintf("%s 还没有选用节点库里的订阅或节点，在「节点」页给它选一个", p.Name), path...)
+			d.out = append(d.out, Diagnostic{Code: MissingSource, Level: "error", Path: path, Line: p.Line,
+				Message: fmt.Sprintf("%s 尚未关联节点来源，请在「节点」页选择来源", p.Name)})
 			continue
 		}
 		if _, ok := p.Library(); !ok {
 			if why := unadoptableProvider(p); why != "" {
-				d.add("error", p.Line, fmt.Sprintf("代理集合 %s %s，移不进节点库，请删除或改写", p.Name, why), path...)
+				d.add("error", p.Line, fmt.Sprintf("节点来源 %s %s，无法导入节点库，请修改或删除", p.Name, why), path...)
 				continue
 			}
 			d.out = append(d.out, Diagnostic{Level: "error", Path: path, Line: p.Line, Fix: FixAdopt,
-				Message: fmt.Sprintf("代理集合 %s 写在配置里，移入节点库后才能使用", p.Name)})
+				Message: fmt.Sprintf("节点来源 %s 为内联定义，请先导入节点库", p.Name)})
 			continue
 		}
 		if extra := slices.DeleteFunc(slices.Clone(p.Keys), func(k string) bool { return slices.Contains(libraryKeys, k) }); len(extra) > 0 {
@@ -209,12 +210,13 @@ func (d *checker) proxyProviders() {
 		if err := p.validateRefinement(); err != nil {
 			d.add("error", p.Line, fmt.Sprintf("%s：%s", p.Name, err), path...)
 		} else if nodes, known := d.placed[p.Name]; known && len(nodes) == 0 && (p.Filter != "" || p.ExcludeFilter != "" || p.ExcludeType != "") {
-			d.add("error", p.Line, p.Name+" 在这份配置里没有匹配的节点，请调整筛选条件", path...)
+			d.add("error", p.Line, p.Name+" 在当前配置中无匹配节点，请调整筛选条件", path...)
 		}
 		used := all || slices.ContainsFunc(d.c.Groups, func(g Group) bool { return slices.Contains(g.Use, p.Name) }) ||
 			slices.ContainsFunc(d.placed[p.Name], func(n ProviderNode) bool { return d.named[n.As] })
 		if _, known := d.placed[p.Name]; !used && known {
-			d.add("warning", p.Line, fmt.Sprintf("%s 的节点没有用在任何策略组里", p.Name), path...)
+			d.out = append(d.out, Diagnostic{Code: UnusedSource, Level: "warning", Path: path, Line: p.Line,
+				Message: fmt.Sprintf("%s 的节点未被策略组引用", p.Name)})
 		}
 	}
 	// Nodes that connect through their own source, at the end of the day,
@@ -225,7 +227,7 @@ func (d *checker) proxyProviders() {
 		for at, ok := via[p.Name]; ok && !reported[p.Name]; at, ok = via[at] {
 			chain = append(chain, at)
 			if at == p.Name {
-				msg := fmt.Sprintf("%s 的节点不能用自己的节点作前置代理", p.Name)
+				msg := fmt.Sprintf("%s 的节点不能将同一来源的节点设为前置代理", p.Name)
 				if len(chain) > 2 {
 					msg = "前置代理循环：" + strings.Join(chain, " → ")
 				}
@@ -244,7 +246,7 @@ func (d *checker) proxyProviders() {
 
 func (d *checker) member(name string, line int, path ...any) {
 	if _, ok := d.outbounds[name]; !ok && d.c.ProxyProvider(name) != nil {
-		d.add("error", line, fmt.Sprintf("%s 是代理集合，请放到 use 而不是 proxies", name), path...)
+		d.add("error", line, fmt.Sprintf("%s 为代理集合，请通过 use 引用", name), path...)
 		return
 	}
 	d.outbound(name, line, fmt.Sprintf("成员 %s 不存在", name), path...)
@@ -261,23 +263,23 @@ func (d *checker) groups() {
 		}
 		for j, m := range g.Proxies {
 			if m == g.Name {
-				d.add("error", g.Line, fmt.Sprintf("策略组 %s 不能包含自己", g.Name), append(path, "proxies", j)...)
+				d.add("error", g.Line, fmt.Sprintf("策略组 %s 不能引用自身", g.Name), append(path, "proxies", j)...)
 				continue
 			}
 			d.member(m, g.Line, append(path, "proxies", j)...)
 		}
 		for j, name := range g.Use {
 			if d.c.ProxyProvider(name) == nil {
-				d.add("error", g.Line, fmt.Sprintf("策略组 %s 使用的代理集合 %s 不存在", g.Name, name), append(path, "use", j)...)
+				d.add("error", g.Line, fmt.Sprintf("策略组 %s 使用的节点来源 %s 不存在", g.Name, name), append(path, "use", j)...)
 			}
 		}
 		if len(g.Proxies) == 0 && len(g.Use) == 0 && !g.IncludeAll && !g.IncludeAllProxies && !g.IncludeAllProviders {
-			d.add("error", g.Line, fmt.Sprintf("策略组 %s 没有成员：添加 proxies、use 或打开 include-all", g.Name), path...)
+			d.add("error", g.Line, fmt.Sprintf("策略组 %s 未配置成员，请设置 proxies、use 或启用 include-all", g.Name), path...)
 		}
 		// All proxies are the ones written into the config, which have to
 		// move into the library.
 		if g.IncludeAllProxies && !g.IncludeAll && !g.IncludeAllProviders && len(d.c.Proxies) == 0 {
-			d.add("warning", g.Line, fmt.Sprintf("策略组 %s 的 include-all-proxies 只选直接写在配置里的节点，这里没有；节点库的节点用 include-all 或 use 选", g.Name), path...)
+			d.add("warning", g.Line, fmt.Sprintf("策略组 %s 的 include-all-proxies 仅包含内联节点。请使用 include-all 或 use 引用节点库中的节点", g.Name), path...)
 		}
 		for _, key := range []struct{ value, label string }{{g.Filter, "filter"}, {g.ExcludeFilter, "exclude-filter"}} {
 			if _, err := node.ParsePatterns(key.value); err != nil {
@@ -342,16 +344,16 @@ func (d *checker) ruleProviders() {
 		path := []any{"rule-providers", p.Name}
 		if _, ok := p.Library(); ok {
 			if !used[p.Name] {
-				d.add("warning", p.Line, fmt.Sprintf("规则集合 %s 没有被任何规则使用", p.Name), path...)
+				d.add("warning", p.Line, fmt.Sprintf("规则集 %s 未被引用", p.Name), path...)
 			}
 			continue
 		}
 		if why := unadoptable(p); why != "" {
-			d.add("error", p.Line, fmt.Sprintf("规则集合 %s %s，移不进规则库，请删除或改写", p.Name, why), path...)
+			d.add("error", p.Line, fmt.Sprintf("规则集 %s %s，无法导入规则库，请修改或删除", p.Name, why), path...)
 			continue
 		}
 		d.out = append(d.out, Diagnostic{Level: "error", Path: path, Line: p.Line, Fix: FixAdopt,
-			Message: fmt.Sprintf("规则集合 %s 写在配置里，移入规则库后才能使用", p.Name)})
+			Message: fmt.Sprintf("规则集 %s 为内联定义，请先导入规则库", p.Name)})
 	}
 }
 
@@ -382,19 +384,19 @@ func (d *checker) rules() {
 			}
 		case r.Type == "RULE-SET":
 			if d.c.RuleProvider(r.Payload) == nil {
-				d.add("error", r.Line, fmt.Sprintf("规则集合 %s 不存在", r.Payload), path...)
+				d.add("error", r.Line, fmt.Sprintf("规则集 %s 不存在", r.Payload), path...)
 			}
 		case directRules[r.Type] || localRules[r.Type]:
 		case setLine(r) != "":
 			d.out = append(d.out, Diagnostic{Level: "error", Path: path, Line: r.Line, Fix: FixAdopt,
-				Message: fmt.Sprintf("%s 规则要放进规则集合才能使用", r.Type)})
+				Message: fmt.Sprintf("%s 规则需通过规则集引用", r.Type)})
 		default:
-			d.add("error", r.Line, "不支持这条复杂规则，请改写为单条条件或使用规则集合", path...)
+			d.add("error", r.Line, "不支持此复合规则，请改用单一条件或规则集", path...)
 		}
 		d.outbound(r.Target, r.Line, fmt.Sprintf("出口 %s 不存在", r.Target), path...)
 	}
 	if len(d.c.Rules) > 0 && matchAt < 0 {
-		d.add("warning", 0, "最后没有 MATCH 规则：没命中任何规则的连接会直连", "rules")
+		d.add("warning", 0, "未设置 MATCH 规则，未匹配的连接将直连", "rules")
 	}
 }
 

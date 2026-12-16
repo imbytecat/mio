@@ -18,9 +18,9 @@ function said(m: Moved, unit: string): string {
   const made = m.created.length
   const kept = m.reused.length
   const names = [...m.created, ...m.reused].join('、')
-  if (made && kept) return `新建了 ${made} ${unit}，复用了 ${kept} ${unit}：${names}`
-  if (made) return `新建了 ${made} ${unit}：${names}`
-  return `复用了 ${kept} ${unit}：${names}`
+  if (made && kept) return `新建 ${made} ${unit}，复用 ${kept} ${unit}：${names}`
+  if (made) return `新建 ${made} ${unit}：${names}`
+  return `复用 ${kept} ${unit}：${names}`
 }
 
 /** What moving the config's own nodes and rules did. */
@@ -29,9 +29,9 @@ function announce(res: Adoption) {
   const rules = res.ruleSets.created.length + res.ruleSets.reused.length > 0
   const lines = [
     nodes && `节点库：${said(res.sources, '项')}`,
-    rules && `规则库：${said(res.ruleSets, '个规则集合')}`,
+    rules && `规则库：${said(res.ruleSets, '个规则集')}`,
   ].filter(Boolean)
-  toast.success(nodes && rules ? '已移入节点库和规则库' : nodes ? '已移入节点库' : '已移入规则库', {
+  toast.success(nodes && rules ? '已导入节点库和规则库' : nodes ? '已导入节点库' : '已导入规则库', {
     description: lines.join('；'),
   })
 }
@@ -50,7 +50,7 @@ export function AdoptBanner({ scope }: { scope: 'nodes' | 'rules' }) {
       return api.adopt(text, name)
     },
     onSuccess: (res) => {
-      setText(res.text, '移入节点库和规则库')
+      setText(res.text, '导入节点库和规则库')
       sourcesChanged()
       ruleSetsChanged()
       announce(res)
@@ -59,30 +59,17 @@ export function AdoptBanner({ scope }: { scope: 'nodes' | 'rules' }) {
   })
   if (fixes.length === 0) return null
 
-  let message: string
-  if (scope === 'nodes') {
-    const loose = fixes.some((d) => d.path[0] === 'proxies')
-    const providers = fixes.filter((d) => d.path[0] === 'proxy-providers').length
-    const what = [loose && '节点', providers > 0 && `${providers} 个代理集合`]
-      .filter(Boolean)
-      .join('和')
-    const how = [
-      providers > 0 && '代理集合变成节点库里的订阅或一组节点',
-      loose && '直接写的节点放进一组',
-    ]
-      .filter(Boolean)
-      .join('，')
-    message = `配置里直接写着${what}，移入节点库后才能使用。${how}，节点库里已有相同内容的直接复用。`
-  } else {
-    message = `有 ${fixes.length} 处规则直接写在配置里，移入规则库后才能使用。Mio 会把它们整理成规则集合，规则库里已有相同内容的直接复用。`
-  }
+  const message =
+    scope === 'nodes'
+      ? '配置包含尚未导入节点库的节点来源。相同来源将自动复用。'
+      : '部分规则需导入规则库后才能使用。相同规则集将自动复用。'
   const Icon = scope === 'nodes' ? LibraryBigIcon : BookMarkedIcon
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-brand/25 bg-brand/5 px-3 py-2 text-sm">
       <Icon className="size-4 shrink-0 text-brand" />
       <span className="min-w-0 flex-1">{message}</span>
       <Button size="xs" onClick={() => adopt.mutate()} disabled={adopt.isPending}>
-        {scope === 'nodes' ? '移入节点库' : '移入规则库'}
+        {scope === 'nodes' ? '导入节点库' : '导入规则库'}
       </Button>
     </div>
   )
