@@ -52,12 +52,31 @@ mio reset-password [-data data]
 
 ## 登录会话与设备识别
 
-在「系统设置 → 登录会话」中查看浏览器、系统、登录时间及其他会话的最近活动时间。可单独退出指定会话，或一次退出当前浏览器以外的所有会话。修改管理员密码会注销其他会话。退出管理面板不影响设备订阅链接。
+在「系统设置 → 登录会话」中查看浏览器、系统、登录时间及其他会话的最近活动时间。可单独退出指定会话，或一次退出当前浏览器以外的所有会话。修改管理员密码会注销其他会话并撤销所有 MCP 密钥。退出管理面板不影响设备订阅链接和 MCP 密钥。
 
 - 会话最长有效期为 30 天，连续 7 天未活动会提前失效。最近活动时间按面板请求统计，后台请求也可能更新此时间。
 - 服务端根据登录时的 User-Agent 识别浏览器和设备类型，结果仅用于展示。浏览器可能省略或简化版本信息。同一设备上的不同浏览器可以建立多个会话。
 - 登录时的 User-Agent 经清理后随会话保存在本机 SQLite 数据库中，最多 512 字节。会话注销时删除，过期记录由后台定期清理。
 - 订阅访问记录为每条链接保留最近 200 次请求，包含 IP 地址和最多 200 字节的 User-Agent。会话列表、访问记录接口和应用日志仅展示解析后的客户端摘要。面板导出的备份不含登录会话和访问记录。
+
+## MCP 接入
+
+1. 在「系统设置 → MCP 接入」选择「创建密钥」。为 Agent 命名，选择可访问的配置、访问权限和有效期。默认仅查询，有效期 90 天。
+2. 选择客户端格式，点击「复制 MCP 配置」，将 `mio` 条目合并到客户端配置中。支持通用 JSON（如 Claude Code 的 `.mcp.json`）、Cursor 的 `.cursor/mcp.json` 和 Codex 的 `config.toml`。
+3. 如果客户端单独填写密钥，使用「复制密钥」和面板显示的服务地址。选择 Streamable HTTP，使用 Bearer 认证。连接后可让 Agent 列出允许访问的配置，再测试某个域名的分流结果。
+
+**密钥仅在创建或重新生成时显示一次。** 复制的配置包含完整密钥，勿将其提交到代码仓库。Mio 在 SQLite 中保存密钥摘要和显示前缀。重新生成会立即使旧密钥失效，保留访问范围与权限，并重新计算有效期。可随时撤销单个密钥。
+
+| 访问权限 | 可用工具（每档包含上一级） |
+| --- | --- |
+| 仅查询 | `mio_list_profiles`、`mio_list_targets`、`mio_inspect`、`mio_resolve`、`mio_list_versions` |
+| 读取配置 | `mio_get_config`、`mio_list_nodes`，可读取可能含有敏感信息的 YAML |
+| 编辑草稿 | `mio_validate_draft`、`mio_save_draft`，写入前校验 YAML 和草稿修订号 |
+| 编辑并发布 | `mio_publish`，设备下次更新订阅时生效 |
+
+密钥可以限定为单份配置，也可以访问全部配置（含以后新建的配置）。删除配置会撤销绑定该配置的密钥。账号管理、系统更新、备份和设备订阅令牌不对 MCP 开放。
+
+服务地址为面板所在站点的 `/mcp`。其他设备上的 Agent 需要能访问这个地址，请使用 HTTPS 并让反向代理转发 `Authorization`、`Accept` 和 MCP 协议请求头。如果 Mio 监听回环地址，请让反向代理将上游 `Host` 设为 Mio 的本地监听地址。客户端配置格式见 [Claude Code](https://code.claude.com/docs/en/mcp)、[Cursor](https://cursor.com/docs/context/mcp) 和 [Codex](https://developers.openai.com/codex/mcp/) 文档。
 
 ## 日志与备份
 
@@ -68,9 +87,9 @@ Mio 将日志写入标准错误流。默认格式为文本，可通过 `-log-for
 - Docker Compose 默认保留 3 个日志文件，每个上限 10 MB。使用 `docker compose logs mio` 查看日志。
 - 使用 systemd 时，运行 `journalctl -u mio` 查看日志。
 
-忘记管理员密码时，请运行 `mio reset-password`。Docker Compose 用户可运行 `docker compose exec mio /mio reset-password -data /data`。重置密码将注销所有会话，不影响配置和订阅链接。
+忘记管理员密码时，请运行 `mio reset-password`。Docker Compose 用户可运行 `docker compose exec mio /mio reset-password -data /data`。重置密码将注销所有会话并撤销全部 MCP 密钥，不影响配置和订阅链接。
 
-在「系统设置」中可下载或恢复 SQLite 备份。恢复备份将覆盖当前配置、历史版本、节点库、规则库和订阅链接，保留管理员密码和登录状态。订阅内容和远程规则集将在后台重新下载。也可停止服务后备份整个数据目录。
+在「系统设置」中可下载或恢复 SQLite 备份。恢复备份将覆盖当前配置、历史版本、节点库、规则库和订阅链接，保留管理员密码和登录状态。备份不含 MCP 密钥。恢复会撤销绑定单份配置的密钥，授权给全部配置的密钥继续有效。订阅内容和远程规则集将在后台重新下载。也可停止服务后备份整个数据目录。
 
 ## 快速开始
 
@@ -161,6 +180,7 @@ Connect 的基础路径为 `/api`，例如 `POST /api/mio.v1.ProfileService/List
 | 服务 | 职责 |
 | --- | --- |
 | `SessionService` | 管理员登录、密码与会话 |
+| `McpKeyService` | 创建、列出、重新生成和撤销 MCP 密钥 |
 | `SystemService` | 系统信息、更新、日志查询和实时日志 |
 | `ProfileService` | 配置、模板、草稿、发布与历史版本 |
 | `SubscriptionService` | 设备链接与访问记录 |
@@ -172,7 +192,7 @@ Connect 的基础路径为 `/api`，例如 `POST /api/mio.v1.ProfileService/List
 - `WatchLogs` 使用 Connect HTTP 服务端流。反向代理应及时转发响应，避免缓冲日志。不需要额外配置 WebSocket。
 - 设备订阅 `/sub/{token}`、Geo 文件 `/sub/{token}/geo/{name}` 和 SQLite 备份 `/api/backup` 沿用 HTTP 文件传输。旧面板管理路由已移除，从旧版更新后请刷新页面。
 
-Mio 当前未提供 MCP 入口。后续接入 Agent 时，可用 [MCP Go SDK](https://github.com/modelcontextprotocol/go-sdk) 为选定的操作定义工具，通过 Connect 的进程内客户端调用服务。工具应独立授权并限制输入和返回字段。比如分流测试只接收目标地址和已获授权的配置标识，返回匹配结果，配置正文留在服务端。
+MCP 使用 [官方 Go SDK](https://github.com/modelcontextprotocol/go-sdk) 的无状态 Streamable HTTP 传输。每次请求均验证密钥。工具通过 Connect 进程内客户端调用明确授权的服务方法，并单独定义输入和输出。`mio_save_draft` 和 `mio_publish` 接受 `expected_revision`，对应 `mio_get_config` 读取草稿时返回的 `revision`。
 
 ### 格式扩展
 

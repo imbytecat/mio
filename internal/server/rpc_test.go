@@ -1,7 +1,6 @@
 package server
 
 import (
-	"context"
 	"errors"
 	"net/http"
 	"testing"
@@ -11,6 +10,7 @@ import (
 
 	v1 "github.com/imbytecat/mio/gen/mio/v1"
 	rpc "github.com/imbytecat/mio/gen/mio/v1/miov1connect"
+	"github.com/imbytecat/mio/internal/auth"
 )
 
 func TestPanelProceduresRequireLogin(t *testing.T) {
@@ -48,14 +48,7 @@ func TestUnexpectedErrorsStayLocal(t *testing.T) {
 // An in-process consumer can select one operation without forwarding an
 // administrator's browser session or granting other operations on the service.
 func TestScopedInProcessClient(t *testing.T) {
-	readOnly := connect.NewServer(rpcErrors, func(next connect.ServerFunc) connect.ServerFunc {
-		return func(ctx context.Context, spec connect.Spec, stream connect.ServerStream) error {
-			if spec.Procedure != rpc.ConfigServiceResolveProcedure {
-				return connect.NewError(connect.CodePermissionDenied, "未授权的操作")
-			}
-			return next(ctx, spec, stream)
-		}
-	})
+	readOnly := connect.NewServer(rpcErrors, agentPolicy(auth.MCPInspect))
 	rpc.RegisterConfigServiceHandler(readOnly, &Server{})
 	client := rpc.NewConfigServiceClient(connect.NewClient(connectinprocess.New(readOnly)))
 	got, err := client.Resolve(t.Context(), &v1.ResolveRequest{Target: "www.example.org", Text: "rules:\n  - DOMAIN-SUFFIX,example.org,REJECT\n  - MATCH,DIRECT\n"})

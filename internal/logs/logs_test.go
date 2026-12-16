@@ -61,6 +61,7 @@ func msgs(entries []Entry) string {
 
 func TestRedact(t *testing.T) {
 	cases := map[string]string{
+		"mio_mcp_" + strings.Repeat("x", 43):                           "***",
 		"https://sub.example.com/api/v1/client/subscribe?token=s3cr3t": "https://sub.example.com",
 		"下载失败：http://user:pa55@10.0.0.1:8080/link/s3cr3t?x=1，已重试":      "下载失败：http://10.0.0.1:8080，已重试",
 		`Get "https://example.com/s3cr3t": EOF`:                        `Get "https://example.com": EOF`,

@@ -20,6 +20,7 @@ import (
 func (s *Server) panelRPC() *connect.Server {
 	server := connect.NewServer(rpcErrors, s.authorize)
 	rpc.RegisterSessionServiceHandler(server, s)
+	rpc.RegisterMcpKeyServiceHandler(server, s)
 	rpc.RegisterSystemServiceHandler(server, s)
 	rpc.RegisterProfileServiceHandler(server, s)
 	rpc.RegisterSubscriptionServiceHandler(server, s)
@@ -36,7 +37,9 @@ func (s *Server) mountRPC(mux *http.ServeMux) {
 		connecthttp.WithConditionalOptions(func(spec connect.Spec) []connecthttp.Option {
 			switch spec.Procedure {
 			case rpc.SessionServiceSetupProcedure, rpc.SessionServiceLoginProcedure,
-				rpc.SessionServiceChangePasswordProcedure, rpc.SystemServiceInstallUpdateProcedure:
+				rpc.SessionServiceChangePasswordProcedure, rpc.SystemServiceInstallUpdateProcedure,
+				rpc.McpKeyServiceListMcpKeysProcedure, rpc.McpKeyServiceCreateMcpKeyProcedure,
+				rpc.McpKeyServiceRotateMcpKeyProcedure, rpc.McpKeyServiceRevokeMcpKeyProcedure:
 				return []connecthttp.Option{connecthttp.WithReadMaxBytes(maxAuthBytes)}
 			}
 			return nil
@@ -86,7 +89,7 @@ func rpcError(err error) *connect.Error {
 		code = connect.CodeCanceled
 	case errors.Is(err, context.DeadlineExceeded):
 		code = connect.CodeDeadlineExceeded
-	case errors.Is(err, store.ErrNotFound), errors.Is(err, auth.ErrNotFound):
+	case errors.Is(err, store.ErrNotFound), errors.Is(err, auth.ErrNotFound), errors.Is(err, auth.ErrMCPKeyNotFound), errors.Is(err, auth.ErrMCPProfile):
 		code = connect.CodeNotFound
 	case errors.Is(err, store.ErrNameTaken), errors.Is(err, auth.ErrSetupDone):
 		code = connect.CodeAlreadyExists

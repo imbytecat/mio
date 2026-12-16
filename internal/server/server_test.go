@@ -39,6 +39,7 @@ const upstreamProxies = `proxies:
 
 type fixture struct {
 	rpc.SessionServiceClient
+	rpc.McpKeyServiceClient
 	rpc.SystemServiceClient
 	rpc.ProfileServiceClient
 	rpc.SubscriptionServiceClient
@@ -115,6 +116,7 @@ func newFixture(t *testing.T) *fixture {
 	f.client = &http.Client{Jar: jar, Timeout: 10 * time.Second}
 	client := connect.NewClient(connecthttp.NewTransport(f.client, f.srv.URL+"/api"))
 	f.SessionServiceClient = rpc.NewSessionServiceClient(client)
+	f.McpKeyServiceClient = rpc.NewMcpKeyServiceClient(client)
 	f.SystemServiceClient = rpc.NewSystemServiceClient(client)
 	f.ProfileServiceClient = rpc.NewProfileServiceClient(client)
 	f.SubscriptionServiceClient = rpc.NewSubscriptionServiceClient(client)

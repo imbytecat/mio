@@ -15,17 +15,20 @@ var (
 	link = regexp.MustCompile(`(?i)\b[a-z][a-z0-9+.-]*://[^\s"'<>\x{3000}-\x{303F}\x{FF01}-\x{FF0F}\x{FF1A}-\x{FF20}]*`)
 	// Device-link tokens and authorization headers.
 	deviceToken = regexp.MustCompile(`/sub/[^/\s"'<>?#]+`)
+	mcpSecret   = regexp.MustCompile(`mio_mcp_[A-Za-z0-9_-]{43}`)
 	credentials = regexp.MustCompile(`(?i)\b(bearer|basic)\s+[a-z0-9._~+/=-]+`)
 )
 
-// Redact retains link origins and masks device link tokens
-// and Authorization values.
+// Redact retains link origins and masks device tokens, MCP keys and Authorization values.
 func Redact(s string) string {
 	if strings.Contains(s, "://") {
 		s = link.ReplaceAllStringFunc(s, Origin)
 	}
 	if strings.Contains(s, "/sub/") {
 		s = deviceToken.ReplaceAllString(s, "/sub/"+hidden)
+	}
+	if strings.Contains(s, "mio_mcp_") {
+		s = mcpSecret.ReplaceAllString(s, hidden)
 	}
 	return credentials.ReplaceAllString(s, "$1 "+hidden)
 }

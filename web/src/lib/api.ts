@@ -4,6 +4,7 @@ import { createConnectTransport } from '@connectrpc/connect-web'
 
 import { ConfigService } from '@/gen/mio/v1/config_pb'
 import { GeoService } from '@/gen/mio/v1/geo_pb'
+import { McpKeyService, type McpAccess } from '@/gen/mio/v1/mcp_key_pb'
 import {
   type CreateProfileRequestSchema,
   DraftConflictSchema,
@@ -71,6 +72,7 @@ const transport = createConnectTransport({
   interceptors: [sessionInterceptor],
 })
 const auth = createClient(SessionService, transport)
+const keys = createClient(McpKeyService, transport)
 const system = createClient(SystemService, transport)
 const profiles = createClient(ProfileService, transport)
 const links = createClient(SubscriptionService, transport)
@@ -132,6 +134,22 @@ export const api = {
   system: async () => view.systemInfo(await system.getSystemInfo({})),
   checkUpdate: async () => fields(await system.checkUpdate({})),
   installUpdate: ({ version, assetId }: SystemUpdate) => system.installUpdate({ version, assetId }),
+  mcpKeys: async () => (await keys.listMcpKeys({})).keys,
+  createMcpKey: async (name: string, profileId: string, access: McpAccess, lifetimeDays: number) =>
+    required(
+      (
+        await keys.createMcpKey({
+          name,
+          access,
+          lifetimeDays,
+          scope: profileId
+            ? { case: 'profileId', value: profileId }
+            : { case: 'allProfiles', value: true },
+        })
+      ).issued,
+    ),
+  rotateMcpKey: async (id: string) => required((await keys.rotateMcpKey({ id })).issued),
+  revokeMcpKey: (id: string) => keys.revokeMcpKey({ id }),
   restoreBackup,
   logs: async (after = 0, signal?: AbortSignal) =>
     view.logPage(await system.listLogs({ after: BigInt(after) }, options(signal))),

@@ -200,7 +200,8 @@ function DeleteDialog({ profile, onClose }: { profile: ProfileInfo | null; onClo
         <DialogHeader>
           <DialogTitle>删除「{profile?.name}」？</DialogTitle>
           <DialogDescription>
-            此操作将永久删除草稿、历史版本和订阅链接。关联设备将无法继续更新配置。
+            此操作将永久删除草稿、历史版本和订阅链接，并撤销仅授权给此配置的 MCP
+            密钥。关联设备将无法继续更新配置。
           </DialogDescription>
         </DialogHeader>
         <form

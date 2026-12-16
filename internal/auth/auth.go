@@ -42,7 +42,7 @@ CREATE TABLE IF NOT EXISTS admin(
 INSERT OR IGNORE INTO admin(id, password_hash, generation) VALUES(1, '', 0);
 CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, data BLOB NOT NULL, expiry REAL NOT NULL);
 CREATE INDEX IF NOT EXISTS sessions_expiry_idx ON sessions(expiry);
-`
+` + mcpSchema
 
 var (
 	ErrSetupDone       = errors.New("管理员已设置，请直接登录")
@@ -148,7 +148,7 @@ func hashPassword(password string) (string, error) {
 	return hash, nil
 }
 
-// Changing the password and ending every session happen atomically.
+// Password changes revoke all browser sessions and MCP keys atomically.
 func savePassword(db *sql.DB, version int64, hash string) error {
 	tx, err := db.Begin()
 	if err != nil {
@@ -166,6 +166,9 @@ func savePassword(db *sql.DB, version int64, hash string) error {
 		return ErrSession
 	}
 	if _, err := tx.Exec(`DELETE FROM sessions`); err != nil {
+		return ErrStorage
+	}
+	if _, err := tx.Exec(`DELETE FROM mcp_keys`); err != nil {
 		return ErrStorage
 	}
 	if tx.Commit() != nil {

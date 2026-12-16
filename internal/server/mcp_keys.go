@@ -1,0 +1,72 @@
+package server
+
+import (
+	"context"
+	"log/slog"
+	"time"
+
+	v1 "github.com/imbytecat/mio/gen/mio/v1"
+	"github.com/imbytecat/mio/internal/auth"
+)
+
+var keyAccess = map[auth.MCPAccess]v1.McpAccess{
+	auth.MCPInspect: v1.McpAccess_MCP_ACCESS_INSPECT,
+	auth.MCPRead:    v1.McpAccess_MCP_ACCESS_READ,
+	auth.MCPEdit:    v1.McpAccess_MCP_ACCESS_EDIT,
+	auth.MCPPublish: v1.McpAccess_MCP_ACCESS_PUBLISH,
+}
+
+func keyMessage(k auth.MCPKey) *v1.McpKey {
+	return &v1.McpKey{
+		Id: k.ID, Name: k.Name, Prefix: k.Prefix, ProfileId: k.ProfileID, Access: keyAccess[k.Access],
+		Created: k.Created, Expires: k.Expires, LastUsed: k.LastUsed, Expired: k.Expires != 0 && k.Expires <= time.Now().Unix(),
+	}
+}
+
+func (s *Server) ListMcpKeys(ctx context.Context, _ *v1.ListMcpKeysRequest) (*v1.ListMcpKeysResponse, error) {
+	keys, err := s.auth.MCPKeys(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return &v1.ListMcpKeysResponse{Keys: mapSlice(keys, keyMessage)}, nil
+}
+
+func (s *Server) CreateMcpKey(ctx context.Context, req *v1.CreateMcpKeyRequest) (*v1.CreateMcpKeyResponse, error) {
+	name, err := cleanName(req.Name, "密钥名称")
+	if err != nil {
+		return nil, err
+	}
+	access, ok := enumKey(keyAccess, req.Access)
+	if !ok {
+		return nil, badRequest("请选择访问权限")
+	}
+	if !req.GetAllProfiles() && req.GetProfileId() == "" {
+		return nil, badRequest("请选择可访问的配置")
+	}
+	if req.LifetimeDays == nil || *req.LifetimeDays < 0 || *req.LifetimeDays > 365 {
+		return nil, badRequest("请选择密钥有效期")
+	}
+	key, secret, err := s.auth.CreateMCPKey(ctx, name, req.GetProfileId(), access, *req.LifetimeDays)
+	if err != nil {
+		return nil, err
+	}
+	slog.Info("已创建 MCP 密钥", "key_id", key.ID, "profile_id", key.ProfileID)
+	return &v1.CreateMcpKeyResponse{Issued: &v1.IssuedMcpKey{Key: keyMessage(key), Secret: secret}}, nil
+}
+
+func (s *Server) RotateMcpKey(ctx context.Context, req *v1.RotateMcpKeyRequest) (*v1.RotateMcpKeyResponse, error) {
+	key, secret, err := s.auth.RotateMCPKey(ctx, req.Id)
+	if err != nil {
+		return nil, err
+	}
+	slog.Info("已重新生成 MCP 密钥", "key_id", key.ID)
+	return &v1.RotateMcpKeyResponse{Issued: &v1.IssuedMcpKey{Key: keyMessage(key), Secret: secret}}, nil
+}
+
+func (s *Server) RevokeMcpKey(ctx context.Context, req *v1.RevokeMcpKeyRequest) (*v1.RevokeMcpKeyResponse, error) {
+	if err := s.auth.RevokeMCPKey(ctx, req.Id); err != nil {
+		return nil, err
+	}
+	slog.Info("已撤销 MCP 密钥", "key_id", req.Id)
+	return &v1.RevokeMcpKeyResponse{}, nil
+}

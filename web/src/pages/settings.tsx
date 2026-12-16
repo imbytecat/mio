@@ -20,6 +20,7 @@ import { toast } from 'sonner'
 import { navigate } from 'wouter/use-browser-location'
 
 import { ProfileManager } from '@/components/distribution/profile-manager'
+import { McpKeys } from '@/components/mcp-keys'
 import { Button } from '@/components/ui/button'
 import { confirm } from '@/components/ui/confirm'
 import { Field, Input } from '@/components/ui/input'
@@ -124,7 +125,8 @@ function PasswordForm() {
       setAgain('')
       setErrors({})
       void queryClient.invalidateQueries({ queryKey: ['sessions'] })
-      toast.success('已修改密码', { description: '其他浏览器已退出登录，请使用新密码重新登录。' })
+      void queryClient.invalidateQueries({ queryKey: ['mcp-keys'] })
+      toast.success('已修改密码', { description: '其他浏览器已退出登录，所有 MCP 密钥已撤销。' })
     },
     onError: (err) => {
       const message = errorMessage(err)
@@ -169,7 +171,7 @@ function PasswordForm() {
           label="新密码"
           htmlFor="password-next"
           error={errors.next}
-          hint="8 到 128 个字符。修改后，其他浏览器会退出登录。"
+          hint="8 到 128 个字符。修改密码会退出其他会话并撤销全部 MCP 密钥。"
         >
           <Input
             id="password-next"
@@ -281,7 +283,7 @@ function Backup() {
     const ok = await confirm({
       title: '从备份恢复？',
       description:
-        '恢复备份将覆盖当前配置、节点库、规则库和订阅链接，且无法撤销。备份中的链接将恢复有效，其余链接将失效。管理员密码和登录状态不受影响。',
+        '恢复备份将覆盖当前配置、节点库、规则库和订阅链接，且无法撤销。备份中的链接将恢复有效，其余链接将失效。仅授权给指定配置的 MCP 密钥将被撤销。管理员密码和登录状态不受影响。',
       confirm: '替换并恢复',
       destructive: true,
     })
@@ -435,6 +437,9 @@ export function SettingsPage() {
     <div className="mx-auto grid max-w-4xl gap-8 px-4 py-6 md:px-6">
       <Section title="外观">
         <Appearance />
+      </Section>
+      <Section title="MCP 接入" description="为 Agent 创建访问密钥，限定可访问的配置和操作。">
+        <McpKeys />
       </Section>
       <Section title="修改密码">
         <PasswordForm />

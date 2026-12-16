@@ -203,7 +203,7 @@ export function Palette({ editing }: { editing: boolean }) {
       id: 'settings',
       label: '系统设置',
       icon: <SettingsIcon />,
-      keywords: ['password', 'session'],
+      keywords: ['password', 'session', 'MCP', 'Agent', '密钥'],
       run: () => go('/settings'),
     },
     {

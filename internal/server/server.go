@@ -58,6 +58,7 @@ func (s *Server) Handler() http.Handler {
 
 	mux := http.NewServeMux()
 	mux.Handle("/api/", s.auth.Middleware(http.StripPrefix("/api", api)))
+	mux.Handle("/mcp", s.mcpHandler())
 	mux.HandleFunc("GET /sub/{token}", s.deviceConfig)
 	mux.HandleFunc("GET /sub/{token}/geo/{name}", s.deviceGeo)
 	mux.HandleFunc("GET /assets/", s.assets)
