@@ -26,6 +26,7 @@ var buildRevision = sync.OnceValue(func() string {
 
 var channels = map[string]v1.ReleaseChannel{
 	"stable":      v1.ReleaseChannel_RELEASE_CHANNEL_STABLE,
+	"nightly":     v1.ReleaseChannel_RELEASE_CHANNEL_NIGHTLY,
 	"prerelease":  v1.ReleaseChannel_RELEASE_CHANNEL_PRERELEASE,
 	"development": v1.ReleaseChannel_RELEASE_CHANNEL_DEVELOPMENT,
 }

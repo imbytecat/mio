@@ -11,8 +11,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -41,8 +43,8 @@ func newFixture(version string) fixture {
 			{ID: new(int64(2)), Name: new("checksums.txt"), Size: new(120)},
 		},
 	}
-	if strings.Contains(version, "SNAPSHOT-") {
-		r.TagName, r.Prerelease = "prerelease", true
+	if strings.Contains(version, "-nightly.") {
+		r.TagName, r.Prerelease = "nightly", true
 	}
 	return fixture{release: r}
 }
@@ -60,8 +62,8 @@ func (f fixture) manager(t *testing.T, current string) *Manager {
 	m := newManager(current, path, false)
 	const base = "/api/v3/repos/imbytecat/mio/releases/"
 	endpoint := base + "latest"
-	if m.Build().Channel == "prerelease" {
-		endpoint = base + "tags/prerelease"
+	if m.Build().Channel == "nightly" {
+		endpoint = base + "tags/nightly"
 	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != "GET" || r.Header.Get("Authorization") != "" {
@@ -102,9 +104,12 @@ func TestCheckChannels(t *testing.T) {
 		{"5.0.0", "5.0.0", "stable", false},
 		{"5.1.0", "5.0.0", "stable", false},
 		{"dev", "5.0.0", "development", false},
-		{"5.0.0-SNAPSHOT-fffffff", "5.0.0-SNAPSHOT-0000001", "prerelease", true},
-		{"5.0.0-SNAPSHOT-fffffff", "5.0.0-SNAPSHOT-fffffff", "prerelease", false},
-		{"5.1.0-SNAPSHOT-a123456", "5.0.0-SNAPSHOT-b123456", "prerelease", false},
+		{"5.0.1-nightly.20261224090000", "5.0.1-nightly.20261224120000", "nightly", true},
+		{"5.0.1-nightly.20261224090000", "5.0.1-nightly.20261224090000", "nightly", false},
+		{"5.0.1-nightly.20261224090000", "5.0.1-nightly.20261223120000", "nightly", false},
+		{"5.0.1-nightly.20261224090000", "6.0.1-nightly.20261225090000", "nightly", true},
+		{"6.0.0-rc.1", "6.0.0", "prerelease", true},
+		{"6.0.0-rc.1", "5.0.0", "prerelease", false},
 	} {
 		t.Run(tc.current+" to "+tc.latest, func(t *testing.T) {
 			m := newFixture(tc.latest).manager(t, tc.current)
@@ -134,10 +139,10 @@ func TestCheckRejectsIncompleteReleases(t *testing.T) {
 			}
 		})
 	}
-	f := newFixture("5.0.0-SNAPSHOT-a123456")
-	f.release.Assets = append(f.release.Assets, newFixture("5.0.0-SNAPSHOT-b123456").release.Assets[0])
-	if _, err := f.manager(t, "5.0.0-SNAPSHOT-c123456").Check(t.Context()); !errors.Is(err, ErrPackage) {
-		t.Fatalf("mixed rolling builds: %v", err)
+	f := newFixture("5.0.1-nightly.20261225090000")
+	f.release.Assets = append(f.release.Assets, newFixture("5.0.1-nightly.20261226090000").release.Assets[0])
+	if _, err := f.manager(t, "5.0.1-nightly.20261224090000").Check(t.Context()); !errors.Is(err, ErrPackage) {
+		t.Fatalf("mixed nightly builds: %v", err)
 	}
 }
 
@@ -164,7 +169,9 @@ func TestInstallRefusesUnsupportedBuildsAndStaleChoices(t *testing.T) {
 	}
 }
 
-func withProgram(t *testing.T, version string) fixture {
+// withProgram releases a program that notes the arguments of -check in the
+// directory of the one it replaces, and exits with the given status.
+func withProgram(t *testing.T, version string, check int) fixture {
 	t.Helper()
 	if runtime.GOOS == "windows" {
 		t.Skip("test program is a shell script")
@@ -172,7 +179,13 @@ func withProgram(t *testing.T, version string) fixture {
 	var buf bytes.Buffer
 	gz := gzip.NewWriter(&buf)
 	tw := tar.NewWriter(gz)
-	program := "#!/bin/sh\n[ \"$1\" = -version ] || exit 1\necho 'Mio " + version + "'\n"
+	program := fmt.Sprintf(`#!/bin/sh
+case "$1" in
+-version) echo 'Mio %s' ;;
+-check) printf '%%s\n' "$@" > "$(dirname "$0")/../checked"; echo refused >&2; exit %d ;;
+*) exit 1 ;;
+esac
+`, version, check)
 	if err := tw.WriteHeader(&tar.Header{Name: "mio", Size: int64(len(program)), Mode: 0o755}); err != nil {
 		t.Fatal(err)
 	}
@@ -192,8 +205,61 @@ func withProgram(t *testing.T, version string) fixture {
 	return f
 }
 
+// names are the files next to the program.
+func names(t *testing.T, m *Manager) []string {
+	t.Helper()
+	files, err := os.ReadDir(filepath.Dir(m.path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for _, f := range files {
+		out = append(out, f.Name())
+	}
+	return out
+}
+
+func TestReplace(t *testing.T) {
+	dir := t.TempDir()
+	program, path := filepath.Join(dir, "next"), filepath.Join(dir, "mio")
+	for i, want := range []string{"one", "two", "three"} {
+		if err := os.WriteFile(program, []byte(want), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if i == 0 {
+			if err := os.Rename(program, path); err != nil {
+				t.Fatal(err)
+			}
+			continue
+		}
+		before, _ := os.ReadFile(path)
+		if err := replace(program, path); err != nil {
+			t.Fatal(err)
+		}
+		now, _ := os.ReadFile(path)
+		old, _ := os.ReadFile(path + ".old")
+		if string(now) != want || !bytes.Equal(old, before) {
+			t.Errorf("%q in place of %q", now, old)
+		}
+	}
+	// Without a program to put there, everything stays.
+	if err := replace(program, path); err == nil {
+		t.Error("replaced by nothing")
+	}
+	if now, _ := os.ReadFile(path); string(now) != "three" {
+		t.Errorf("then %q", now)
+	}
+	if err := duplicate(path, program); err != nil {
+		t.Fatal(err)
+	}
+	if info, err := os.Stat(program); err != nil || info.Mode().Perm()&0o100 == 0 && runtime.GOOS != "windows" {
+		t.Errorf("a copy that does not run: %v %v", info, err)
+	}
+}
+
 func TestInstallAndSignal(t *testing.T) {
-	m := withProgram(t, "6.0.0").manager(t, "5.0.0")
+	m := withProgram(t, "6.0.0", 0).manager(t, "5.0.0")
+	m.args = []string{"-data", "my data"}
 	backups := 0
 	err := m.Install(t.Context(), "6.0.0", 1, func() error {
 		backups++
@@ -213,6 +279,15 @@ func TestInstallAndSignal(t *testing.T) {
 	if old, err := os.ReadFile(m.path + ".old"); err != nil || string(old) != "original" {
 		t.Fatalf("old program: %q, %v", old, err)
 	}
+	if out, err := exec.Command(m.path, "-version").Output(); err != nil || string(out) != "Mio 6.0.0\n" {
+		t.Errorf("installed: %q, %v", out, err)
+	}
+	if args, err := os.ReadFile(filepath.Join(filepath.Dir(m.path), "checked")); err != nil || string(args) != "-check\n-data\nmy data\n" {
+		t.Errorf("checked with %q, %v", args, err)
+	}
+	if got := names(t, m); !slices.Equal(got, []string{"checked", "mio", "mio.old"}) {
+		t.Errorf("left: %v", got)
+	}
 	if err := m.Install(t.Context(), "6.0.0", 1, nil); !errors.Is(err, ErrBusy) {
 		t.Errorf("second install before restart: %v", err)
 	}
@@ -229,9 +304,10 @@ func TestFailedInstallPreservesProgram(t *testing.T) {
 		{"bad checksum", ErrVerify, 0},
 		{"backup failed", ErrBackup, 1},
 		{"wrong executable version", ErrVerify, 1},
+		{"database refused", ErrData, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			f := withProgram(t, "6.0.0")
+			f := withProgram(t, "6.0.0", 0)
 			switch tc.name {
 			case "interrupted":
 				f.archive = nil
@@ -240,9 +316,15 @@ func TestFailedInstallPreservesProgram(t *testing.T) {
 			case "bad checksum":
 				f.archive[0] ^= 1
 			case "wrong executable version":
-				f = withProgram(t, "5.0.0")
+				f = withProgram(t, "5.0.0", 0)
+			case "database refused":
+				f = withProgram(t, "6.0.0", 1)
 			}
 			m := f.manager(t, "5.0.0")
+			// What an update before that was interrupted left.
+			if err := prepare(filepath.Join(filepath.Dir(m.path), ".mio-update", "mio")); err != nil {
+				t.Fatal(err)
+			}
 			count := 0
 			err := m.Install(t.Context(), "6.0.0", 1, func() error {
 				count++
@@ -256,6 +338,9 @@ func TestFailedInstallPreservesProgram(t *testing.T) {
 			}
 			if got, err := os.ReadFile(m.path); err != nil || string(got) != "original" {
 				t.Fatalf("original program was lost: %q, %v", got, err)
+			}
+			if left := names(t, m); !slices.Equal(slices.DeleteFunc(left, func(s string) bool { return s == "checked" }), []string{"mio"}) {
+				t.Errorf("left: %v", left)
 			}
 			select {
 			case <-m.Ready():

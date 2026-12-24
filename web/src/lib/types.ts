@@ -21,7 +21,7 @@ export type SystemInfo = Optional<
   Fields<system.GetSystemInfoResponse, 'channel' | 'deployment' | 'uptimeSeconds'>,
   'revision'
 > & {
-  channel: 'stable' | 'prerelease' | 'development'
+  channel: 'stable' | 'nightly' | 'prerelease' | 'development'
   deployment: 'docker' | 'binary'
   uptime: number
 }

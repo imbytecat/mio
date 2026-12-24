@@ -3,6 +3,7 @@ import { formatBytes, formatTime } from './utils'
 
 export const channelLabel = {
   stable: '正式版',
+  nightly: 'Nightly 版',
   prerelease: '预发布版',
   development: '开发版',
 }

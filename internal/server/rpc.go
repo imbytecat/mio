@@ -110,7 +110,7 @@ func rpcError(err error) *connect.Error {
 	case errors.Is(err, update.ErrCheck), errors.Is(err, update.ErrPackage), errors.As(err, new(errGeo)):
 		code = connect.CodeUnavailable
 	case errors.Is(err, store.ErrStorage), errors.Is(err, auth.ErrStorage), errors.Is(err, auth.ErrPasswordHash),
-		errors.Is(err, update.ErrInstall), errors.Is(err, update.ErrVerify),
+		errors.Is(err, update.ErrInstall), errors.Is(err, update.ErrVerify), errors.Is(err, update.ErrData),
 		errors.Is(err, update.ErrBackup), errors.Is(err, update.ErrRollback):
 		code = connect.CodeInternal
 	default:

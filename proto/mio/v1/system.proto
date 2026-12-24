@@ -15,8 +15,11 @@ service SystemService {
 enum ReleaseChannel {
   RELEASE_CHANNEL_UNSPECIFIED = 0;
   RELEASE_CHANNEL_STABLE = 1;
+  // Tested ahead of a stable release, such as 6.0.0-rc.1.
   RELEASE_CHANNEL_PRERELEASE = 2;
   RELEASE_CHANNEL_DEVELOPMENT = 3;
+  // The latest build of main.
+  RELEASE_CHANNEL_NIGHTLY = 4;
 }
 enum Deployment {
   DEPLOYMENT_UNSPECIFIED = 0;

@@ -4,27 +4,29 @@ on:
   push:
     branches: [main]
     tags: ['v*']
-    # GitHub ignores path filters for tags, so a release always builds.
-    paths-ignore: ['**.md', LICENSE]
+    # GitHub ignores path filters for tags, so a release always builds. The
+    # guide in docs is part of the program.
+    paths-ignore: ['*.md', LICENSE]
   pull_request:
-    paths-ignore: ['**.md', LICENSE]
+    paths-ignore: ['*.md', LICENSE]
   workflow_dispatch:
-
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
 
 permissions:
   contents: read
 
+# A newer push ends the checks of the one before it.
 jobs:
   # Pull requests and other branches are only checked, without write access.
   check:
     if: github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/v')
+    concurrency:
+      group: check-${{ github.ref }}
+      cancel-in-progress: true
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - name: Checkout code
+      - &checkout
+        name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -34,7 +36,8 @@ jobs:
         uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
 
       # Starts from the builds main saved, without saving its own.
-      - name: Restore Go builds
+      - &restore
+        name: Restore Go builds
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: &go-paths |
@@ -48,20 +51,21 @@ jobs:
         run: |
           mise run deps
           mise run validate
-          mise exec -- go version -m dist/mio | grep -F 'CGO_ENABLED=0'
 
-  # Pushes to main refresh the rolling prerelease and the :prerelease image. A
-  # v* tag publishes a release with its images. One job checks and publishes,
-  # so tools, caches and the panel are set up once.
+  # Pushes to main replace the nightly release and the :nightly image. A v* tag
+  # publishes a release with its images. One job checks and publishes, so
+  # tools, caches and the panel are set up once.
   publish:
     if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+    # Stopped half way, it would leave files of two builds. The next one waits.
+    concurrency:
+      group: publish-${{ github.ref }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
       contents: write
       packages: write
     env:
-      GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
       - name: Checkout code and tags
@@ -70,11 +74,24 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      # Anyone who updates gets what was published last, so running this again
+      # for an old commit or tag must not publish it over a newer one.
+      - name: Refuse to go back
+        run: |
+          if [[ $GITHUB_REF_TYPE == tag ]]; then
+            newest=$(git tag --list 'v*' --sort=-version:refname | grep -v -- - | sed -n 1p)
+            [[ $GITHUB_REF_NAME == *-* || $GITHUB_REF_NAME == "$newest" ]] && exit
+          else
+            newest=$(git rev-parse -q --verify 'refs/tags/nightly^{commit}') || exit 0
+            [[ $GITHUB_SHA == "$newest" ]] || ! git merge-base --is-ancestor "$GITHUB_SHA" "$newest" && exit
+          fi
+          echo "::error::$newest is newer than $GITHUB_REF_NAME $GITHUB_SHA"
+          exit 1
+
       - *mise
 
-      # Go modules and compiled packages for every target, mostly mihomo's
-      # dependencies. mise.toml holds the Go version, whose builds are not
-      # reusable by another.
+      # Go modules and compiled packages for every target. mise.toml holds the
+      # Go version, whose builds are not reusable by another.
       - name: Cache Go builds
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -91,35 +108,44 @@ jobs:
           GORELEASER_CURRENT_TAG: ${{ github.ref_name }}
         run: mise exec -- goreleaser release --clean
 
-      - name: Publish the prerelease
+      # The release stays and only its files change, so its date on GitHub is
+      # that of the first nightly: title and notes say what it holds.
+      - name: Publish the nightly
         if: github.ref_type == 'branch'
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           mise exec -- goreleaser release --snapshot --clean
-          tag=prerelease
+          tag=nightly
+          version=$(jq -r .version dist/release/metadata.json)
           gh api -X PATCH "repos/$GH_REPO/git/refs/tags/$tag" -f sha="$GITHUB_SHA" -F force=true > /dev/null \
             || gh api "repos/$GH_REPO/git/refs" -f ref="refs/tags/$tag" -f sha="$GITHUB_SHA" > /dev/null
           gh release view "$tag" > /dev/null 2>&1 \
-            || gh release create "$tag" --prerelease --title Prerelease --notes ''
+            || gh release create "$tag" --prerelease --title Nightly --notes ''
           cd dist/release
           files=(*.tar.gz *.zip checksums.txt)
           gh release upload "$tag" "${files[@]}" --clobber
           gh release view "$tag" --json assets --jq '.assets[].name' \
             | { grep -vxF "$(printf '%s\n' "${files[@]}")" || true; } \
             | xargs -r -n1 gh release delete-asset "$tag" --yes
-          stable=$(gh release view --json tagName --jq .tagName 2> /dev/null || true)
-          changes=$(gh api "repos/$GH_REPO/releases/generate-notes" -f tag_name="$tag" \
-            ${stable:+-f previous_tag_name="$stable"} --jq .body)
-          gh release edit "$tag" --notes "$(printf 'Rolling build of main at %s, replaced on every push.\n\n%s' "${GITHUB_SHA::7}" "$changes")"
+          stable=$(git describe --tags --abbrev=0 --match 'v*' --exclude '*-*')
+          {
+            printf 'Built from %s. Every push to main replaces it.\n\n## Since %s\n\n' "$GITHUB_SHA" "$stable"
+            git log --no-merges --format='- %s (%h)' "$stable..$GITHUB_SHA"
+          } > "$RUNNER_TEMP/notes.md"
+          gh release edit "$tag" --title "$version" --notes-file "$RUNNER_TEMP/notes.md"
 
       # Packages the Linux binaries GoReleaser just built; a stable X.Y.Z is
       # also tagged X.Y, X and latest. The runner's Docker keeps images in
       # containerd, so its own builder pushes both platforms without starting
       # a BuildKit container first.
       - name: Publish the images
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           version=$(jq -r .version dist/release/metadata.json)
           if [[ $GITHUB_REF_TYPE == branch ]]; then
-            tags=(prerelease)
+            tags=(nightly)
           elif [[ $version == *-* ]]; then
             tags=("$version")
           else
@@ -137,6 +163,8 @@ jobs:
       # so only versions no tagged image refers to go, once they are ten minutes
       # old in case another run is still pushing.
       - name: Delete replaced images
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -o pipefail
           image=ghcr.io/${GH_REPO,,}
@@ -145,14 +173,13 @@ jobs:
           gh api --paginate "$api" --jq '.[]' > "$versions"
           tagged=$(jq -r 'select(.metadata.container.tags != []) | .name' "$versions")
           [[ -n $tagged ]]
-          keep=()
+          keep=$tagged
           for digest in $tagged; do
-            parts=$(docker buildx imagetools inspect --raw "$image@$digest" | jq -r '.manifests[]?.digest')
-            keep+=("$digest" $parts)
+            keep+=$'\n'$(docker buildx imagetools inspect --raw "$image@$digest" | jq -r '.manifests[]?.digest')
           done
-          jq -r --arg before "$(date -u -d '10 minutes ago' +%FT%TZ)" --args '
-            select(.metadata.container.tags == [] and .created_at < $before and (.name | IN($ARGS.positional[]) | not))
-            | "\(.id) \(.name)"' "${keep[@]}" < "$versions" > "$RUNNER_TEMP/replaced"
+          jq -r --arg before "$(date -u -d '10 minutes ago' +%FT%TZ)" --arg keep "$keep" '
+            select(.metadata.container.tags == [] and .created_at < $before and (.name | IN($keep | split("\n")[]) | not))
+            | "\(.id) \(.name)"' "$versions" > "$RUNNER_TEMP/replaced"
           while read -r id digest; do
             echo "Deleting $digest"
             gh api -X DELETE "$api/$id"

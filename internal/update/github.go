@@ -14,31 +14,33 @@ import (
 const (
 	owner = "imbytecat"
 	repo  = "mio"
+	// nightlyTag moves with every push to main (.github/workflows/ci.yaml).
+	nightlyTag = "nightly"
 )
 
-// Query the two release endpoints directly. The rolling tag can fall off
+// Query the two release endpoints directly. The nightly tag can fall off
 // the first page of releases, and is not itself a semantic version.
 type githubSource struct {
 	api     *github.RepositoriesService
-	rolling bool
+	nightly bool
 }
 
 func (s githubSource) ListReleases(ctx context.Context, _ selfupdate.Repository) ([]selfupdate.SourceRelease, error) {
 	var r *github.RepositoryRelease
 	var err error
-	if s.rolling {
-		r, _, err = s.api.GetReleaseByTag(ctx, owner, repo, "prerelease")
+	if s.nightly {
+		r, _, err = s.api.GetReleaseByTag(ctx, owner, repo, nightlyTag)
 	} else {
 		r, _, err = s.api.GetLatestRelease(ctx, owner, repo)
 	}
 	if err != nil {
 		return nil, err
 	}
-	if r.Draft || r.Prerelease != s.rolling {
+	if r.Draft || r.Prerelease != s.nightly {
 		return nil, selfupdate.ErrInvalidRelease
 	}
-	if s.rolling {
-		if r.TagName != "prerelease" {
+	if s.nightly {
+		if r.TagName != nightlyTag {
 			return nil, selfupdate.ErrInvalidRelease
 		}
 		// During publication both the old and new archives may be listed.
@@ -57,7 +59,7 @@ func (s githubSource) ListReleases(ctx context.Context, _ selfupdate.Repository)
 		}
 	}
 	v, err := semver.StrictNewVersion(strings.TrimPrefix(r.TagName, "v"))
-	if err != nil || isSnapshot(v) != s.rolling || (!s.rolling && v.Prerelease() != "") {
+	if err != nil || isNightly(v) != s.nightly || (!s.nightly && v.Prerelease() != "") {
 		return nil, selfupdate.ErrInvalidRelease
 	}
 	for _, a := range r.Assets {

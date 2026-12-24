@@ -3,8 +3,14 @@ project_name: mio
 dist: dist/release
 
 git:
-  # The rolling prerelease tag is not a version.
-  ignore_tags: [prerelease]
+  # This tag moves and is not a version.
+  ignore_tags: [nightly]
+
+# Builds of main sort after the last release, before the next one, and by
+# the time of their commit. internal/update recognises them by "nightly.".
+snapshot:
+  version_template: >-
+    {{ incpatch .Version }}-nightly.{{ replace (replace (replace (slice .CommitDate 0 19) "-" "") ":" "") "T" "" }}
 
 builds:
   - main: ./cmd/mio
@@ -12,7 +18,7 @@ builds:
     env:
       - CGO_ENABLED=0
     tags: [release]
-    flags: [-trimpath, -mod=readonly]
+    flags: [-trimpath]
     ldflags:
       - -s -w -X main.version={{ .Version }}
     goos: [linux, darwin, windows]

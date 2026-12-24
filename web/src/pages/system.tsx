@@ -50,7 +50,7 @@ function VersionCard({
   })
   const release = check.isError ? undefined : check.data
   const busy = install.isPending || restarting
-  const tag = info.channel === 'prerelease' ? 'prerelease' : 'v' + release?.version
+  const tag = info.channel === 'nightly' ? 'nightly' : 'v' + release?.version
   const notes = release ? releases + '/tag/' + encodeURIComponent(tag) : releases
 
   const update = async () => {

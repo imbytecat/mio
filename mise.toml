@@ -80,11 +80,13 @@ env = { GOOS = "linux" }
 run = ["goreleaser build --snapshot --clean --single-target", "docker build -t mio ."]
 
 [tasks.release]
-description = "Release a pushed main commit: mise run release 4.0.1"
+description = "Release a pushed main commit: mise run release 6.0.0"
 usage = 'arg "<version>"'
 run = [
   "git fetch -q origin main",
   "git merge-base --is-ancestor HEAD origin/main",
+  # Everyone gets the version released last.
+  'test "$({ git tag --list "v*" | grep -v -- -; echo "v${usage_version}"; } | sort -V | tail -n 1)" = "v${usage_version}"',
   'git tag -a "v${usage_version}" -m "v${usage_version}"',
   'git push origin "v${usage_version}"',
 ]

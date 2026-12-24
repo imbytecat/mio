@@ -47,6 +47,7 @@ func main() {
 		flag.PrintDefaults()
 	}
 	showVersion := flag.Bool("version", false, "显示版本后退出")
+	check := flag.Bool("check", false, "检查此版本能否读取现有的数据库后退出")
 	addr := flag.String("listen", "127.0.0.1:8787", "监听地址")
 	dir := flag.String("data", defaultDataDir, "数据目录（SQLite 数据库）")
 	logLevel := flag.String("log-level", envOr("MIO_LOG_LEVEL", "info"), "日志级别：debug、info、warn 或 error，也可用环境变量 MIO_LOG_LEVEL")
@@ -67,6 +68,16 @@ func main() {
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(2)
+	}
+	// The updater asks a new program for this, with the arguments it will be
+	// started with, before it gives up the old one.
+	if *check {
+		if err := store.Check(*dir); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		fmt.Println("数据库可以使用")
+		return
 	}
 	updates := update.New(version)
 	if err = run(*addr, *dir, updates); err == nil {

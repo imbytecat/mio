@@ -26,8 +26,11 @@ type ReleaseChannel int32
 const (
 	ReleaseChannel_RELEASE_CHANNEL_UNSPECIFIED ReleaseChannel = 0
 	ReleaseChannel_RELEASE_CHANNEL_STABLE      ReleaseChannel = 1
+	// Tested ahead of a stable release, such as 6.0.0-rc.1.
 	ReleaseChannel_RELEASE_CHANNEL_PRERELEASE  ReleaseChannel = 2
 	ReleaseChannel_RELEASE_CHANNEL_DEVELOPMENT ReleaseChannel = 3
+	// The latest build of main.
+	ReleaseChannel_RELEASE_CHANNEL_NIGHTLY ReleaseChannel = 4
 )
 
 // Enum value maps for ReleaseChannel.
@@ -37,12 +40,14 @@ var (
 		1: "RELEASE_CHANNEL_STABLE",
 		2: "RELEASE_CHANNEL_PRERELEASE",
 		3: "RELEASE_CHANNEL_DEVELOPMENT",
+		4: "RELEASE_CHANNEL_NIGHTLY",
 	}
 	ReleaseChannel_value = map[string]int32{
 		"RELEASE_CHANNEL_UNSPECIFIED": 0,
 		"RELEASE_CHANNEL_STABLE":      1,
 		"RELEASE_CHANNEL_PRERELEASE":  2,
 		"RELEASE_CHANNEL_DEVELOPMENT": 3,
+		"RELEASE_CHANNEL_NIGHTLY":     4,
 	}
 )
 
@@ -932,12 +937,13 @@ const file_mio_v1_system_proto_rawDesc = "" +
 	"\x05after\x18\x01 \x01(\x03R\x05after\"g\n" +
 	"\x11WatchLogsResponse\x12&\n" +
 	"\x05level\x18\x01 \x01(\x0e2\x10.mio.v1.LogLevelR\x05level\x12*\n" +
-	"\aentries\x18\x02 \x03(\v2\x10.mio.v1.LogEntryR\aentries*\x8e\x01\n" +
+	"\aentries\x18\x02 \x03(\v2\x10.mio.v1.LogEntryR\aentries*\xab\x01\n" +
 	"\x0eReleaseChannel\x12\x1f\n" +
 	"\x1bRELEASE_CHANNEL_UNSPECIFIED\x10\x00\x12\x1a\n" +
 	"\x16RELEASE_CHANNEL_STABLE\x10\x01\x12\x1e\n" +
 	"\x1aRELEASE_CHANNEL_PRERELEASE\x10\x02\x12\x1f\n" +
-	"\x1bRELEASE_CHANNEL_DEVELOPMENT\x10\x03*V\n" +
+	"\x1bRELEASE_CHANNEL_DEVELOPMENT\x10\x03\x12\x1b\n" +
+	"\x17RELEASE_CHANNEL_NIGHTLY\x10\x04*V\n" +
 	"\n" +
 	"Deployment\x12\x1a\n" +
 	"\x16DEPLOYMENT_UNSPECIFIED\x10\x00\x12\x15\n" +
