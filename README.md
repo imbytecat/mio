@@ -2,15 +2,23 @@
 
 **自托管的代理订阅转换与配置管理平台**
 
-Mio 集中管理节点订阅、规则集和配置版本。不同格式的资源可以在同一份配置中使用，再按目标格式编译，通过独立订阅链接分发至设备。
+Mio 集中管理节点订阅、规则集和配置版本。节点和规则可以来自不同格式的来源，配置只写一份，Mio 为每台设备生成对应内核的文件，通过独立的订阅链接分发。
 
-[下载正式版](https://github.com/imbytecat/mio/releases/latest) · [预发布版](https://github.com/imbytecat/mio/releases/tag/prerelease)
+[下载正式版](https://github.com/imbytecat/mio/releases/latest) · [Nightly 版](https://github.com/imbytecat/mio/releases/tag/nightly)
 
 ## 格式支持
 
-节点和规则集支持多格式导入，Mio 根据内容识别输入格式。完整配置使用 Mihomo YAML 编辑，当前输出格式为 **Mihomo**。平台特有参数在设置项旁标注。格式名称表示配置语法。客户端负责导入订阅，代理内核负责执行配置。
+| 输出格式 | 设备拿到的文件 | 要求 |
+| --- | --- | --- |
+| Mihomo | 标准 YAML | Mihomo 内核或使用它的客户端 |
+| sing-box | JSON | sing-box 1.14 或更新版本 |
+| dae | dae 配置 | dae 2.1 或更新版本，仅 Linux |
 
-规则集预览显示转换结果和跳过原因。在「概览」或发布窗口打开「输出预览」可检查草稿。设备订阅使用已发布版本。
+- **输入** 节点支持分享链接、Clash / Mihomo、sing-box、Surge、Loon、Quantumult X 和 SIP008，规则集支持这些客户端的规则列表、Mihomo 的 MRS 和 sing-box 的 JSON 源文件。Mio 根据内容识别格式。
+- **配置** 写法沿用 Clash，见[配置格式](docs/config.md)。各内核通用的设置只写一次，只有某个内核支持的设置写在它自己的部分，用它自己的写法。
+- **差异** 某个内核没有对应功能时，Mio 尽量换成接近的写法，并在面板中逐条说明。差异不影响发布。
+
+规则集预览显示转换结果和跳过原因。在「概览」或发布窗口打开「输出预览」，可查看草稿生成的文件，内容与设备下载的一致。设备订阅使用已发布版本。
 
 ## 使用 Docker Compose 部署
 
@@ -25,9 +33,9 @@ docker compose logs mio
 
 首次启动时，日志会输出**有效期为 15 分钟的初始化链接**。请使用此链接设置管理员密码。链接过期后，重启服务可生成新链接。请勿转发链接或公开启动日志。
 
-默认访问地址为 <http://127.0.0.1:8787>。SQLite 数据库文件 `mio.sqlite` 保存在 `mio-data` 命名卷中。默认仅允许本机访问。如需从其他设备访问面板或更新订阅，请配置 HTTPS 反向代理，并传递 `X-Forwarded-Proto: https`。
+默认访问地址为 <http://127.0.0.1:8787>。SQLite 数据库文件 `mio.sqlite` 保存在 `mio-data` 命名卷中。默认仅允许本机访问。如需从其他设备访问面板或更新订阅，请配置 HTTPS 反向代理，并传递 `X-Forwarded-Proto: https` 和 `X-Forwarded-For`。缺少后者时，访问记录只有代理的地址，不同来源的登录失败也会合并计数。
 
-运行 `docker compose pull && docker compose up -d` 更新服务。镜像标签 `latest` 对应最新正式版，`prerelease` 对应 `main` 分支的最新预发布版。如需固定主版本或次版本，可在 `compose.yaml` 中指定 `4` 或 `4.0` 等标签。
+运行 `docker compose pull && docker compose up -d` 更新服务。镜像标签 `latest` 对应最新正式版，`nightly` 对应 `main` 分支的最新构建。如需固定主版本或次版本，可在 `compose.yaml` 中指定 `6` 或 `6.0` 等标签。
 
 ## 直接运行
 
@@ -35,6 +43,7 @@ docker compose logs mio
 
 ```text
 mio [-listen 127.0.0.1:8787] [-data data] [-log-level info] [-log-format text]
+mio -check [-data data]             # 检查此版本能否读取现有的数据库，不改动数据
 mio reset-password [-data data]
 ```
 
@@ -42,13 +51,20 @@ mio reset-password [-data data]
 
 「系统信息」显示 Mio 版本、运行时长、Go 堆内存、协程数、SQLite 数据库大小和运行环境。「复制系统信息」仅复制页面上的版本和运行数据，便于反馈问题。Go 堆内存统计 Go 堆上的对象，数据库大小按 SQLite 逻辑页计算。
 
-打开此页时，发布版会向 GitHub 检查更新。正式版跟踪最新正式版，预发布版跟踪 `prerelease`。检查更新不会自动安装。
+打开此页时，发布版会向 GitHub 检查更新，不会自动安装。正式版和预发布版（如 `6.0.0-rc.1`）跟踪最新正式版。Nightly 版跟踪 `main` 分支的最新构建，版本号末尾是提交时间（UTC），例如 `6.0.1-nightly.20261224072655`。
 
-- **独立程序** 选择「安装更新」并确认后，Mio 会下载当前平台的安装包，核对 `checksums.txt` 中的 SHA-256，备份配置并替换程序。新程序通过版本检查后，服务将使用原启动参数重启。程序文件应保留原名 `mio` 或 `mio.exe`，运行账号需要程序目录和数据目录的写入权限。
+- **独立程序** 选择「安装更新」并确认后，Mio 会下载当前平台的安装包，核对 `checksums.txt` 中的 SHA-256 并备份数据库。新程序通过版本检查，并确认能读取现有的数据库和启动参数后，才会替换旧程序，用原启动参数重启。检查未通过时，旧程序保持不变。程序文件应保留原名 `mio` 或 `mio.exe`，运行账号需要程序目录和数据目录的写入权限。
 - **Docker** 使用镜像更新。在 Compose 目录运行 `docker compose pull && docker compose up -d`。固定版本标签的部署需先调整标签。
 - **开发版** 可以手动查询正式版，通过重新构建更新程序。
 
-更新保留一份旧程序（`mio.old` 或 `mio.exe.old`）和一份配置备份（数据目录中的 `mio-before-update.sqlite`）。备份范围与面板下载的备份相同。新程序未通过版本检查时，Mio 会尝试恢复原程序。若服务启动后出现异常，可停止服务、恢复旧程序并重新启动，按需在「系统设置」中恢复配置备份。
+### 数据格式与版本回退
+
+Mio 仍在快速开发，数据格式可能随版本变化，每个版本只读取自己的格式。遇到其他格式的数据库时，Mio 不会启动，日志会提示原因，原有数据保持不变。此时可以换回原来的版本，或指定空的数据目录重新开始（Docker 部署在 `compose.yaml` 中换用新的数据卷）。在线更新会提前检查，格式不同时不会替换程序。
+
+在线更新保留一份旧程序（`mio.old` 或 `mio.exe.old`），并在替换前将配置、节点库、规则库和订阅链接备份为数据目录中的 `mio-before-update.sqlite`。这份备份含有订阅地址和节点密码，请勿分享。如需回退：
+
+1. 停止服务，换回旧程序并启动。Docker 部署请将 `compose.yaml` 中的镜像改为旧版本标签。
+2. 更新后所做的修改仍然保留。如需放弃这些修改，请在「系统设置」中恢复 `mio-before-update.sqlite`。
 
 ## 登录会话与设备识别
 
@@ -69,12 +85,14 @@ mio reset-password [-data data]
 
 | 访问权限 | 可用工具（每档包含上一级） |
 | --- | --- |
-| 仅查询 | `mio_list_profiles`、`mio_list_targets`、`mio_inspect`、`mio_resolve`、`mio_list_versions` |
-| 读取配置 | `mio_get_config`、`mio_list_nodes`，可读取可能含有敏感信息的 YAML |
-| 编辑草稿 | `mio_validate_draft`、`mio_save_draft`，写入前校验 YAML 和草稿修订号 |
+| 仅查询 | `mio_config_guide`、`mio_list_profiles`、`mio_list_targets`、`mio_inspect`、`mio_resolve`、`mio_list_versions` |
+| 读取配置 | `mio_get_config`、`mio_list_nodes`、`mio_list_library`，可读取可能含有敏感信息的 YAML |
+| 编辑草稿 | `mio_validate_draft`、`mio_edit_draft`、`mio_save_draft`，写入前校验 YAML 和草稿修订号 |
 | 编辑并发布 | `mio_publish`，设备下次更新订阅时生效 |
 
-密钥可以限定为单份配置，也可以访问全部配置（含以后新建的配置）。删除配置会撤销绑定该配置的密钥。账号管理、系统更新、备份和设备订阅令牌不对 MCP 开放。
+Agent 和面板编辑同一份 YAML。`mio_config_guide` 返回[配置格式](docs/config.md)的完整说明，`mio_list_library` 列出共享库中可以引用的节点来源和规则集，`mio_edit_draft` 只替换指定的片段，检查结果注明所在的行。`mio_inspect` 和 `mio_validate_draft` 可以指定输出格式，列出配置在该格式中的差异。
+
+密钥可以限定为单份配置，也可以访问全部配置（含以后新建的配置）。限定为单份配置的密钥只能看到该配置已引用的共享资源。删除配置会撤销绑定该配置的密钥。账号管理、系统更新、备份和设备订阅令牌不对 MCP 开放。
 
 服务地址为面板所在站点的 `/mcp`。其他设备上的 Agent 需要能访问这个地址，请使用 HTTPS 并让反向代理转发 `Authorization`、`Accept` 和 MCP 协议请求头。如果 Mio 监听回环地址，请让反向代理将上游 `Host` 设为 Mio 的本地监听地址。客户端配置格式见 [Claude Code](https://code.claude.com/docs/en/mcp)、[Cursor](https://cursor.com/docs/context/mcp) 和 [Codex](https://developers.openai.com/codex/mcp/) 文档。
 
@@ -89,7 +107,7 @@ Mio 将日志写入标准错误流。默认格式为文本，可通过 `-log-for
 
 忘记管理员密码时，请运行 `mio reset-password`。Docker Compose 用户可运行 `docker compose exec mio /mio reset-password -data /data`。重置密码将注销所有会话并撤销全部 MCP 密钥，不影响配置和订阅链接。
 
-在「系统设置」中可下载或恢复 SQLite 备份。恢复备份将覆盖当前配置、历史版本、节点库、规则库和订阅链接，保留管理员密码和登录状态。备份不含 MCP 密钥。恢复会撤销绑定单份配置的密钥，授权给全部配置的密钥继续有效。订阅内容和远程规则集将在后台重新下载。也可停止服务后备份整个数据目录。
+在「系统设置」中可下载或恢复 SQLite 备份。恢复备份将覆盖当前配置、历史版本、节点库、规则库和订阅链接，保留管理员密码和登录状态。备份不含 MCP 密钥。恢复会撤销绑定单份配置的密钥，授权给全部配置的密钥继续有效。订阅内容和远程规则集将在后台重新下载。备份只能由数据格式相同的版本恢复，也可以选择更新前自动保存的 `mio-before-update.sqlite`。需要完整副本时，请停止服务后备份整个数据目录。
 
 ## 快速开始
 
@@ -102,12 +120,12 @@ Mio 将日志写入标准错误流。默认格式为文本，可通过 `-log-for
 | 操作 | 影响范围 | 生效时间 |
 | --- | --- | --- |
 | 编辑节点库或规则库 | 所有引用该资源的配置 | 设备下次更新订阅时 |
-| 编辑节点设置、策略组、分流规则、DNS 或通用设置 | 当前配置草稿 | 发布后，设备下次更新订阅时 |
+| 编辑节点设置、策略组、分流规则、DNS、通用设置或输出格式 | 当前配置草稿 | 发布后，设备下次更新订阅时 |
 | 恢复历史版本 | 当前配置草稿 | 重新发布后，设备下次更新订阅时 |
 
 ### 节点与策略组
 
-「节点库」集中管理订阅和自建节点。可手动输入节点参数，也可通过剪贴板、二维码图片或 YAML 导入节点。
+「节点库」集中管理订阅和自建节点。可手动输入节点参数，也可通过剪贴板、二维码图片或 YAML 导入节点。无法使用的节点（例如缺少密码或端口无效）会被跳过，不影响其他节点，节点库会列出原因。
 
 在配置的「节点」页选择来源，打开「节点设置」即可按地区、名称或协议筛选节点，设置名称前后缀、重命名规则及 UDP 等参数。Mio 先应用节点库设置，再应用当前配置的设置。
 
@@ -117,24 +135,26 @@ Mio 将日志写入标准错误流。默认格式为文本，可通过 `-log-for
 
 ### 分流与发布
 
-- **分流规则** 按顺序匹配，支持域名、网址、IP 网段、端口、应用、共享规则集、GEOSITE 和 GEOIP 分类。规则可分组、排序和停用。
+- **分流规则** 按顺序匹配，支持域名、网址、IP 网段、端口、应用、共享规则集、GEOSITE 和 GEOIP 分类，也可以输入完整的条件，例如 `AND,((NETWORK,udp),(DST-PORT,443))`。规则可以写备注、分组、排序和停用，分组可以整组停用。
 - **测试分流** 可分别模拟草稿和已发布版本。「指定出口」为当前域名或 IP 添加精确匹配规则，优先级最高。更改写入草稿，可撤销。
 - **历史版本** 保留最近 50 个版本，支持对比和恢复。恢复仅还原配置文件，引用的共享资源仍使用最新内容。
 - **设备与订阅** 支持为不同设备创建独立链接。访问记录显示获取时间和版本。跨设备导入时，请使用目标设备可访问的地址打开面板。
 
-### DNS 与平台参数
+### DNS、通用设置与输出格式
 
-DNS 表单使用 Fake IP 作为功能名称。增强模式、过滤模式等枚举值按目标格式写入，示例见 [Mihomo DNS 配置文档](https://wiki.metacubex.one/config/dns/#enhanced-mode)。使用「域名解析策略」（`nameserver-policy`）指定不同域名的 DNS 服务器。表单不再提供已弃用的 `fallback-filter.geosite`，编辑其他字段时会保留原配置中的旧值。
+「DNS」和「通用设置」只包含各内核通用的设置。只有某个内核支持的设置在「输出格式」页，每种格式一个标签页，列出常用的专属设置，以及当前配置在这种格式中的差异。没有列出的设置可以写进 YAML 中 `mihomo`、`sing-box` 或 `dae` 部分，使用该内核自己的写法，合并方式见[配置格式](docs/config.md#只属于某个客户端的设置)。
+
+导入现成的 Clash / Mihomo 配置时，Mio 会将节点和规则集移入共享库，并将 Mihomo 专属设置移入 `mihomo` 部分。规则上方的简短注释会成为分组名称，规则后的注释会成为备注，其余注释原样保留。此后注释只是注释，Mio 不读取其中的内容，生成的文件也不含注释。
 
 ### 配置管理与分享
 
 「管理配置」支持新建、复制、重命名、分享和删除。复制配置时保留草稿和共享资源引用，不复制订阅链接和历史版本。
 
-在「YAML 编辑器」或「管理配置」中选择「分享配置」。分享副本移除节点、订阅地址、控制接口密钥和入站账号等信息，保留节点来源名称、策略组、分流规则、DNS 设置及注释。远程规则集保留地址，自定义规则集保留完整内容。分享前请核对私人 DNS、Hosts、规则内容和链接参数。接收方导入副本后，需在「节点」页重新关联来源。
+在「YAML 编辑器」或「管理配置」中选择「分享配置」。分享副本移除节点、订阅地址、控制接口密钥和入站账号等信息，包括各内核专属部分中的内容，保留节点来源名称、策略组、分流规则、DNS 设置及注释。远程规则集保留地址，自定义规则集保留完整内容。分享前请核对私人 DNS、Hosts、规则内容和链接参数。接收方导入副本后，需在「节点」页重新关联来源。
 
 ### 配置分发与缓存
 
-Mio 将处理后的节点写入 `proxies`，将策略组的 `filter`、`exclude-filter`、`include-all` 和 `use` 展开为成员列表，并内联远程规则集、展开 YAML 锚点和合并键。分发格式为单行 JSON，面板预览以 YAML 展示。节点重名时，Mio 自动添加序号，可在「节点设置」中设置名称前缀。
+Mio 先算出每个策略组的成员，再连同节点和规则集一起写入设备的文件，设备无需自行下载订阅和规则。Geo 数据按各内核的方式提供：Mihomo 从 Mio 下载数据库，sing-box 从 Mio 下载用到的分类，dae 的文件直接包含用到的内容。GEOSITE 的 `cn` 分类有十万多个域名，dae 读取时需要几百 MB 内存，内存小的路由器可换用 `geolocation-cn`。节点重名时，Mio 自动添加序号，可在「节点设置」中设置名称前缀。
 
 Mio 定期下载并缓存节点订阅和远程规则集。更新失败时使用最近一次成功下载的内容。首次下载失败且没有可用缓存时，相关配置无法发布。GEO 数据库在首次请求时下载，此后每天更新，可在「规则库」查看状态或手动更新。
 
@@ -161,14 +181,17 @@ mise run dev:panel      # 单独运行 Vite 热更新
 mise run generate       # 修改 .proto 后重新生成 Go 和 TypeScript 代码
 mise run check:proto    # 检查契约格式和生成代码是否一致
 mise run validate       # 检查、测试并构建 dist/mio
-mise run test:kernel    # 用真实的 Mihomo 内核加载内置模板
+mise run test:kernel    # 用三个内核的官方程序加载 Mio 生成的文件
+mise run audit          # 检查代码和依赖的已知漏洞
 mise run image          # 构建本机架构的 Docker 镜像
-mise run release 4.0.1  # 把 main 上已推送的提交发布为 v4.0.1
+mise run release 6.0.0  # 把 main 上已推送的提交发布为 v6.0.0
 ```
 
-推送至 `main` 后，CI 自动运行测试并更新预发布版和 `prerelease` 镜像。发布正式版时，CI 将构建各平台的压缩包和镜像，并根据提交记录生成更新说明。
+推送至 `main` 后，CI 自动运行测试，用三个内核的官方程序验证生成的文件，全部通过后更新 Nightly 版和 `nightly` 镜像。发布正式版时，CI 将构建各平台的压缩包和镜像，并根据提交记录生成更新说明。漏洞检查每周运行一次，不影响发布。`nightly` 标签会随推送移动，拉取标签时请使用 `git fetch --tags --force`。
 
-- 后端：Go，配置的解析、校验、规则匹配和节点格式转换直接使用 [Mihomo 的 Go 包](https://github.com/MetaCubeX/mihomo)，数据存放在 SQLite。
+修改 `internal/store` 中的表结构或存入数据库的内容格式时，请增加 `store.go` 中的 `format`。表结构变化而 `format` 未变时，测试会失败。
+
+- 后端：Go，数据存放在 SQLite。配置的解析与校验、规则匹配和格式转换均由 Mio 实现。[Mihomo](https://github.com/MetaCubeX/mihomo)、[sing-box](https://github.com/SagerNet/sing-box) 和 [dae](https://github.com/daeuniverse/dae) 只作为行为参考，并用它们的官方程序验证生成的文件。
 - 面板：React、TypeScript、Vite、Tailwind CSS、Radix UI、CodeMirror，用 `yaml` 库在保留格式的前提下修改配置。依赖由 `web/` 下的 pnpm 管理。
 
 ### 管理接口
@@ -190,17 +213,22 @@ Connect 的基础路径为 `/api`，例如 `POST /api/mio.v1.ProfileService/List
 
 - `SaveDraft` 和 `Publish` 校验草稿修订号。冲突时返回 `ABORTED` 和 `DraftConflict`，其中包含最新草稿和修订号。发布校验失败时返回 `FAILED_PRECONDITION` 和 `PublishDiagnostics`。
 - `WatchLogs` 使用 Connect HTTP 服务端流。反向代理应及时转发响应，避免缓冲日志。不需要额外配置 WebSocket。
-- 设备订阅 `/sub/{token}`、Geo 文件 `/sub/{token}/geo/{name}` 和 SQLite 备份 `/api/backup` 沿用 HTTP 文件传输。旧面板管理路由已移除，从旧版更新后请刷新页面。
+- 设备订阅 `/sub/{token}`、Geo 文件 `/sub/{token}/geo/{name}` 和 SQLite 备份 `/api/backup` 使用 HTTP 文件传输。
 
-MCP 使用 [官方 Go SDK](https://github.com/modelcontextprotocol/go-sdk) 的无状态 Streamable HTTP 传输。每次请求均验证密钥。工具通过 Connect 进程内客户端调用明确授权的服务方法，并单独定义输入和输出。`mio_save_draft` 和 `mio_publish` 接受 `expected_revision`，对应 `mio_get_config` 读取草稿时返回的 `revision`。
+MCP 使用 [官方 Go SDK](https://github.com/modelcontextprotocol/go-sdk) 的无状态 Streamable HTTP 传输。每次请求均验证密钥。工具通过 Connect 进程内客户端调用明确授权的服务方法，并单独定义输入和输出。`mio_edit_draft`、`mio_save_draft` 和 `mio_publish` 接受 `expected_revision`，对应 `mio_get_config` 读取草稿时返回的 `revision`。
 
 ### 格式扩展
 
-- `internal/node` 和 `internal/rule` 分别负责解析节点与规则。输入格式检测独立于输出格式注册。
-- `internal/source` 和 `internal/ruleset` 管理共享资源，`internal/profile` 负责草稿解析、引用校验和配置编译。
-- `internal/target` 注册输出格式、专属设置和渲染函数。`ConfigService.ListTargets` 提供输出格式元数据。设备链接通过 `?format=<id>` 指定输出格式，省略时使用默认格式。
-- `internal/server` 提供 HTTP 接口，`internal/store` 负责持久化，`internal/upstream` 负责下载与缓存。
+配置经过三步变成设备的文件，中间一步不涉及任何内核：
+
+1. **读取** `internal/node` 和 `internal/rule` 将各种写法的节点和规则读成统一的形式，`internal/source` 和 `internal/ruleset` 管理共享资源。新的输入格式只需在这里增加识别和读取。
+2. **规划** `internal/profile` 解析草稿、检查引用、算出策略组成员，得到 `Plan`：用户想要什么。
+3. **生成** `internal/target` 中的每个 `Target` 将 `Plan` 写成一种内核的文件，记录无法表达的部分，最后合并配置中该内核的专属部分。
+
+新增输出格式时，在 `internal/target` 中声明一个 `Target`（名称、要求、专属设置和生成函数）并加入 `All`。面板的表单、差异列表、设备链接和 MCP 工具由声明得出，无需修改。设备链接通过 `?format=<id>` 指定输出格式，省略时使用列表中的第一个。
+
+`internal/server` 提供 HTTP 接口和 MCP，`internal/store` 负责持久化，`internal/upstream` 负责下载与缓存。
 
 ## 许可
 
-Mio 使用 [GNU GPL v3.0](LICENSE)（GPL-3.0-only），并使用了 [Mihomo](https://github.com/MetaCubeX/mihomo) 的 Go 包。面板中的 emoji 来自 [Twemoji](https://github.com/jdecked/twemoji)（图形 © Twitter, Inc. 及其他贡献者，[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)）。外部规则列表由各自的维护者提供。分发修改版或二进制前请遵守相应许可证并提供对应源码。
+Mio 使用 [GNU GPL v3.0](LICENSE)（GPL-3.0-only）。面板中的 emoji 来自 [Twemoji](https://github.com/jdecked/twemoji)（图形 © Twitter, Inc. 及其他贡献者，[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)）。外部规则列表由各自的维护者提供。分发修改版或二进制前请遵守相应许可证并提供对应源码。
