@@ -2,6 +2,7 @@ package auth
 
 import (
 	"errors"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -30,6 +31,8 @@ func newAuth(t *testing.T) *Auth {
 type browser struct {
 	a       *Auth
 	cookies map[string]*http.Cookie
+	// ip is where requests come from, httptest's address when empty.
+	ip string
 }
 
 func newBrowser(a *Auth) *browser { return &browser{a: a, cookies: map[string]*http.Cookie{}} }
@@ -41,6 +44,9 @@ func (b *browser) do(fn func(r *http.Request) error) error {
 func (b *browser) doWithAgent(agent string, fn func(r *http.Request) error) error {
 	req := httptest.NewRequest(http.MethodPost, "/", nil)
 	req.Header.Set("User-Agent", agent)
+	if b.ip != "" {
+		req.RemoteAddr = net.JoinHostPort(b.ip, "1234")
+	}
 	for _, c := range b.cookies {
 		req.AddCookie(c)
 	}

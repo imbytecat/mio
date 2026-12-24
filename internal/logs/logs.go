@@ -47,7 +47,7 @@ func ParseLevel(s string) (slog.Level, error) {
 		return slog.LevelDebug, nil
 	case "info":
 		return slog.LevelInfo, nil
-	case "warn", "warning":
+	case "warn":
 		return slog.LevelWarn, nil
 	case "error":
 		return slog.LevelError, nil
@@ -113,7 +113,6 @@ type recorder struct {
 	mu      sync.Mutex
 	buf     []Entry
 	next    int // where the next entry goes
-	full    bool
 	last    int64
 	changed chan struct{}
 }
@@ -131,9 +130,6 @@ func (r *recorder) add(t time.Time, level slog.Level, msg string, attrs []Field)
 	r.last = max(t.UnixMicro(), r.last+1)
 	r.buf[r.next] = Entry{Seq: r.last, Time: t.UnixMilli(), Level: LevelName(level), Msg: msg, Attrs: attrs}
 	r.next = (r.next + 1) % len(r.buf)
-	if r.next == 0 {
-		r.full = true
-	}
 	if r.changed != nil {
 		close(r.changed)
 		r.changed = nil
@@ -159,13 +155,10 @@ func (r *recorder) since(seq int64) []Entry {
 }
 
 func (r *recorder) sinceLocked(seq int64) []Entry {
-	n, start := r.next, 0
-	if r.full {
-		n, start = len(r.buf), r.next
-	}
-	out := []Entry{}
-	for i := range n {
-		if e := r.buf[(start+i)%len(r.buf)]; e.Seq > seq {
+	var out []Entry
+	for _, e := range slices.Concat(r.buf[r.next:], r.buf[:r.next]) {
+		// Places not used yet have no number.
+		if e.Seq > max(seq, 0) {
 			out = append(out, e)
 		}
 	}
@@ -193,9 +186,6 @@ func (h *handler) Handle(ctx context.Context, r slog.Record) error {
 		fields = flatten(fields, h.prefix, a)
 		return true
 	})
-	if fields == nil {
-		fields = []Field{}
-	}
 	h.rec.add(r.Time, r.Level, clean.Message, fields)
 	return h.out.Handle(ctx, clean)
 }

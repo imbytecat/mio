@@ -21,7 +21,6 @@ import (
 	"github.com/alexedwards/argon2id"
 	"github.com/alexedwards/scs/sqlite3store"
 	"github.com/alexedwards/scs/v2"
-	"golang.org/x/time/rate"
 
 	"github.com/imbytecat/mio/internal/clientinfo"
 	"github.com/imbytecat/mio/internal/logs"
@@ -65,8 +64,10 @@ type Auth struct {
 	sessions *scs.SessionManager
 	stop     func()
 	// Serialize memory-heavy password hashing without blocking other requests.
-	mu          sync.Mutex
-	attempts    *rate.Limiter
+	mu       sync.Mutex
+	attempts *limiter
+	// strangers logs what goes wrong before anyone is signed in.
+	strangers   *logs.Sparing
 	setupDigest [sha256.Size]byte
 	setupUntil  time.Time
 }
@@ -77,15 +78,20 @@ func New(db *sql.DB) (*Auth, error) {
 	}
 	store := sqlite3store.New(db)
 	return &Auth{
-		db:       db,
-		stop:     sync.OnceFunc(store.StopCleanup),
-		attempts: rate.NewLimiter(rate.Every(3*time.Second), 6),
+		db:        db,
+		stop:      sync.OnceFunc(store.StopCleanup),
+		attempts:  newLimiter(),
+		strangers: logs.NewSparing(),
 		sessions: &scs.SessionManager{
 			Store: &sessionStore{SQLite3Store: store, db: db},
 			Codec: scs.GobCodec{}, HashTokenInStore: true,
 			Lifetime: sessionLifetime, IdleTimeout: idleTimeout,
 			Cookie: scs.SessionCookie{Name: "mio", Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode, Persist: true},
-			ErrorFunc: func(w http.ResponseWriter, _ *http.Request, err error) {
+			ErrorFunc: func(w http.ResponseWriter, r *http.Request, err error) {
+				// Nobody waits for the answer of a request that was given up.
+				if r.Context().Err() != nil {
+					return
+				}
 				slog.Error("无法读写登录会话", "error", err)
 				http.Error(w, ErrStorage.Error(), http.StatusInternalServerError)
 			},
@@ -223,10 +229,29 @@ func (a *Auth) signIn(ctx context.Context, version int64) error {
 	a.sessions.Put(ctx, "generation", version)
 	a.sessions.Put(ctx, "id", rand.Text())
 	a.sessions.Put(ctx, "userAgent", requestInfo(ctx).agent)
-	now := time.Now().Unix()
-	a.sessions.Put(ctx, "created", now)
-	a.sessions.Put(ctx, "lastActive", now)
+	a.sessions.Put(ctx, "created", time.Now().Unix())
+	a.seen(ctx)
 	return nil
+}
+
+// seen records when and from where a session was last used.
+func (a *Auth) seen(ctx context.Context) {
+	a.sessions.Put(ctx, "lastActive", time.Now().Unix())
+	a.sessions.Put(ctx, "network", source(requestInfo(ctx).ip).String())
+}
+
+// knows reports whether someone is signed in from the network of an address.
+func (a *Auth) knows(ctx context.Context, ip string) bool {
+	version, err := generation(a.db)
+	if err != nil {
+		return false
+	}
+	network, found := source(ip).String(), false
+	err = a.sessions.Iterate(ctx, func(c context.Context) error {
+		found = found || a.sessions.GetInt64(c, "generation") == version && a.sessions.GetString(c, "network") == network
+		return nil
+	})
+	return err == nil && found
 }
 
 func (a *Auth) Setup(ctx context.Context, code, password string) error {
@@ -240,7 +265,7 @@ func (a *Auth) Setup(ctx context.Context, code, password string) error {
 	}
 	digest := sha256.Sum256([]byte(strings.TrimSpace(code)))
 	if !time.Now().Before(a.setupUntil) || subtle.ConstantTimeCompare(digest[:], a.setupDigest[:]) != 1 {
-		slog.Warn("设置管理员密码失败：设置码无效或已过期", "ip", requestInfo(ctx).ip)
+		a.strangers.Warn("设置管理员密码失败：设置码无效或已过期", "ip", requestInfo(ctx).ip)
 		return ErrSetupCode
 	}
 	hash, err := hashPassword(password)
@@ -279,15 +304,16 @@ func (a *Auth) verify(password string) (int64, error) {
 }
 
 func (a *Auth) Login(ctx context.Context, password string) error {
-	if !a.attempts.Allow() {
-		slog.Warn("登录尝试过于频繁，已拒绝", "ip", requestInfo(ctx).ip)
+	ip := requestInfo(ctx).ip
+	if !a.attempts.allow(ip, func() bool { return a.knows(ctx, ip) }) {
+		a.strangers.Warn("登录尝试过于频繁，已拒绝", "ip", ip)
 		return ErrThrottled
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	v, err := a.verify(password)
 	if errors.Is(err, ErrPassword) {
-		slog.Warn("登录失败：密码不正确", "ip", requestInfo(ctx).ip, "device", device(ctx))
+		a.strangers.Warn("登录失败：密码不正确", "ip", ip, "device", device(ctx))
 	}
 	if err != nil {
 		return err
@@ -295,7 +321,7 @@ func (a *Auth) Login(ctx context.Context, password string) error {
 	if err := a.signIn(ctx, v); err != nil {
 		return err
 	}
-	slog.Info("登录成功", "ip", requestInfo(ctx).ip, "device", device(ctx))
+	slog.Info("登录成功", "ip", ip, "device", device(ctx))
 	return nil
 }
 
@@ -314,7 +340,7 @@ func (a *Auth) Logout(ctx context.Context) error {
 }
 
 func (a *Auth) ChangePassword(ctx context.Context, current, next string) error {
-	if !a.attempts.Allow() {
+	if !a.attempts.allow(requestInfo(ctx).ip, func() bool { return true }) {
 		slog.Warn("修改密码的尝试过于频繁，已拒绝", "ip", requestInfo(ctx).ip)
 		return ErrThrottled
 	}
@@ -358,7 +384,7 @@ func (a *Auth) Authorized(ctx context.Context) (bool, error) {
 		return false, err
 	}
 	// SCS already updates the idle deadline on each authenticated request.
-	a.sessions.Put(ctx, "lastActive", time.Now().Unix())
+	a.seen(ctx)
 	return true, nil
 }
 

@@ -17,8 +17,8 @@ import (
 
 func TestRingKeepsTheNewestInOrder(t *testing.T) {
 	r := newRecorder(slog.LevelInfo, 3)
-	if got := r.since(0); len(got) != 0 || got == nil {
-		t.Fatalf("empty ring: %#v", got)
+	if got := r.since(0); len(got) != 0 {
+		t.Fatalf("empty ring: %+v", got)
 	}
 	at := time.UnixMilli(1_700_000_000_000)
 	for i, msg := range []string{"a", "b", "c", "d", "e"} {
@@ -172,7 +172,7 @@ func TestSetupRejectsUnknownFormats(t *testing.T) {
 	if err := Setup(&bytes.Buffer{}, slog.LevelInfo, "xml"); err == nil {
 		t.Error("xml accepted")
 	}
-	for in, want := range map[string]slog.Level{"debug": slog.LevelDebug, "INFO": slog.LevelInfo, "warn": slog.LevelWarn, "warning": slog.LevelWarn, "error": slog.LevelError} {
+	for in, want := range map[string]slog.Level{"debug": slog.LevelDebug, "INFO": slog.LevelInfo, "warn": slog.LevelWarn, "error": slog.LevelError} {
 		if got, err := ParseLevel(in); err != nil || got != want {
 			t.Errorf("ParseLevel(%q) = %v, %v", in, got, err)
 		}
@@ -224,6 +224,15 @@ func TestClientIP(t *testing.T) {
 		{"10.0.0.2:5000", "garbage, 203.0.113.9", "", "203.0.113.9"},
 		{"10.0.0.2:5000", "203.0.113.9, garbage", "", "10.0.0.2"},
 		{"[::ffff:10.0.0.2]:5000", "", "", "10.0.0.2"},
+		// Proxies that set both, one after another or each its own.
+		{"10.0.0.2:5000", "1.2.3.4, 203.0.113.9", "203.0.113.9", "203.0.113.9"},
+		{"10.0.0.2:5000", "203.0.113.9, 192.168.1.2", "192.168.1.2", "203.0.113.9"},
+		{"10.0.0.2:5000", "203.0.113.9, 192.168.1.2", "203.0.113.9:4711", "203.0.113.9"},
+		// Those that set one and pass on what the client made up.
+		{"10.0.0.2:5000", "1.2.3.4", "203.0.113.9", "10.0.0.2"},
+		{"10.0.0.2:5000", "203.0.113.9", "1.2.3.4", "10.0.0.2"},
+		{"10.0.0.2:5000", "1.2.3.4, 203.0.113.9", "1.2.3.4", "10.0.0.2"},
+		{"10.0.0.2:5000", "garbage", "203.0.113.9", "10.0.0.2"},
 	}
 	for _, c := range cases {
 		r := httptest.NewRequest("GET", "/", nil)
