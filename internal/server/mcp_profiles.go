@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 
+	"github.com/imbytecat/mio/docs"
 	v1 "github.com/imbytecat/mio/gen/mio/v1"
 	"github.com/imbytecat/mio/internal/auth"
 	"github.com/imbytecat/mio/internal/profile"
@@ -39,6 +40,14 @@ func (t agentTools) listProfiles(ctx context.Context, key auth.MCPKey, _ struct{
 		out.Profiles = append(out.Profiles, agentProfile{p.Id, p.Name, p.DraftRev, p.Dirty, p.Published.GetNumber(), p.Updated})
 	}
 	return out, nil
+}
+
+type agentGuide struct {
+	Markdown string `json:"markdown"`
+}
+
+func (t agentTools) guide(context.Context, auth.MCPKey, struct{}) (agentGuide, error) {
+	return agentGuide{docs.Config}, nil
 }
 
 // agentSetting is a setting of one client, by its place in the profile's

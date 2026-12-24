@@ -148,6 +148,15 @@ type saveArg struct {
 	candidateArg
 	revisionArg
 }
+type editArg struct {
+	profileArg
+	revisionArg
+	Edits []textEdit `json:"edits" jsonschema:"按顺序执行的替换"`
+}
+type textEdit struct {
+	Old string `json:"old_text" jsonschema:"草稿中的原文，需要完全一致并且只出现一次，可以包含多行"`
+	New string `json:"new_text" jsonschema:"替换成的内容，留空表示删除"`
+}
 type publishArg struct {
 	profileArg
 	ExpectedRevision int64  `json:"expected_revision" jsonschema:"已核对的草稿修订号"`
@@ -168,6 +177,30 @@ func (t agentTools) validate(ctx context.Context, key auth.MCPKey, in validateAr
 }
 
 var errRevision = errors.New("草稿版本已变化，请重新读取并核对修改")
+
+func (t agentTools) edit(ctx context.Context, key auth.MCPKey, in editArg) (agentReport, error) {
+	p, err := t.profile(ctx, key, in.ProfileID)
+	if err != nil {
+		return agentReport{}, err
+	}
+	if p.Info.DraftRev != in.ExpectedRevision {
+		return agentReport{}, errRevision
+	}
+	if len(in.Edits) == 0 {
+		return agentReport{}, errors.New("请提供至少一处替换")
+	}
+	text := p.Draft
+	for i, e := range in.Edits {
+		switch n := strings.Count(text, e.Old); {
+		case e.Old == "" || n == 0:
+			return agentReport{}, fmt.Errorf("第 %d 处替换在草稿中找不到原文，未保存", i+1)
+		case n > 1:
+			return agentReport{}, fmt.Errorf("第 %d 处替换的原文出现了 %d 次，请包含更多上下文，未保存", i+1, n)
+		}
+		text = strings.Replace(text, e.Old, e.New, 1)
+	}
+	return t.save(ctx, key, saveArg{candidateArg{in.profileArg, text}, in.revisionArg})
+}
 
 func (t agentTools) save(ctx context.Context, key auth.MCPKey, in saveArg) (agentReport, error) {
 	report, err := t.validate(ctx, key, validateArg{candidateArg: in.candidateArg})
