@@ -1,6 +1,7 @@
 package rule
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -172,7 +173,7 @@ AND,((DOMAIN,b.com),(NETWORK,UDP)),{{ proxy }}
 		format: "singbox",
 		rules: []string{"DOMAIN a.com", "DOMAIN-WILDCARD *.b.com", "DOMAIN-SUFFIX c.com", "IP-CIDR 1.1.1.0/24",
 			"AND(DOMAIN-KEYWORD x; DST-PORT 443)", "NOT(OR(NETWORK udp; DST-PORT 1000-2000))", "PACKAGE-NAME com.example.app"},
-		skipped: []string{"unsupported: 当前格式不支持 singbox 条件 wifi_ssid"},
+		skipped: []string{"unsupported: 不支持 sing-box 条件 wifi_ssid"},
 	}, {
 		name:   "broken lines",
 		body:   "FOO,bar\nIP-CIDR,999.1.1.1/8\nDOMAIN,bad domain\nAND,((DOMAIN,a.com)\nNOT,((DOMAIN,a.com),(DOMAIN,b.com))\nOR,((DOMAIN,a.com),(BAR,b))\n",
@@ -215,6 +216,33 @@ func TestParseLines(t *testing.T) {
 	}
 }
 
+func TestNestedRules(t *testing.T) {
+	nested := func(depth int) string {
+		return strings.Repeat("AND,((DOMAIN,a.com),(", depth) + "DOMAIN,b.com" + strings.Repeat("))", depth)
+	}
+	logical := func(depth int) string {
+		return `{"rules": [` + strings.Repeat(`{"type": "logical", "mode": "or", "rules": [{"port": 1}, `, depth) + `{"port": 2}` + strings.Repeat("]}", depth) + "]}"
+	}
+	for _, body := range []string{nested(maxDepth), logical(maxDepth)} {
+		list, err := Parse([]byte(body))
+		if err != nil || len(list.Rules) != 1 || len(list.Skipped) != 0 {
+			t.Errorf("%.60s: %+v %v", body, list.Skipped, err)
+		}
+	}
+	// The second one took half a minute when each level was read however deep.
+	for body, want := range map[string]string{
+		nested(maxDepth + 1):                       "组合规则中的条件：嵌套超过 32 层",
+		nested(30000):                              "组合规则中的条件：嵌套超过 32 层",
+		logical(maxDepth + 1):                      "组合规则嵌套超过 32 层",
+		"NOT,((OR,((DOMAIN,a.com),(DOMAIN,a b))))": "组合规则中的条件：不是有效的域名",
+	} {
+		list, err := Parse([]byte(body))
+		if err != nil || len(list.Rules) != 0 || len(list.Skipped) != 1 || list.Skipped[0].Reason != want {
+			t.Errorf("%.60s: %v, want %s", body, err, want)
+		}
+	}
+}
+
 func TestParseErrors(t *testing.T) {
 	for body, want := range map[string]string{
 		"":                              "空的",
@@ -242,6 +270,50 @@ func TestIsDomain(t *testing.T) {
 	} {
 		if IsDomain(s) != want {
 			t.Errorf("IsDomain(%q) = %v", s, !want)
+		}
+	}
+}
+
+// Clients without wildcards get regular expressions that match the same.
+func TestRegex(t *testing.T) {
+	for _, c := range []struct {
+		rule     Rule
+		yes, not []string
+	}{
+		{Rule{Type: DomainPattern, Value: "*.wild.test"}, []string{"a.wild.test"}, []string{"a.b.wild.test", "wild.test", "a.wildxtest"}},
+		{Rule{Type: DomainPattern, Value: "+.*.both.test"}, []string{"a.both.test", "x.a.both.test"}, []string{"both.test"}},
+		{Rule{Type: DomainPattern, Value: ".cdn.test"}, []string{"a.cdn.test", "a.b.cdn.test"}, []string{"cdn.test"}},
+		{Rule{Type: DomainWildcard, Value: "a*.wild.test"}, []string{"a.wild.test", "ab.c.wild.test"}, []string{"b.wild.test"}},
+		{Rule{Type: DomainWildcard, Value: "cdn?.test"}, []string{"cdn1.test"}, []string{"cdn.test", "cdn12.test"}},
+	} {
+		re := regexp.MustCompile(c.rule.Regex())
+		for _, host := range c.yes {
+			if !re.MatchString(host) {
+				t.Errorf("%s: %s does not match %s", c.rule, re, host)
+			}
+		}
+		for _, host := range c.not {
+			if re.MatchString(host) {
+				t.Errorf("%s: %s matches %s", c.rule, re, host)
+			}
+		}
+	}
+}
+
+func TestString(t *testing.T) {
+	r := Rule{Type: And, Rules: []Rule{{Type: Network, Value: "udp"}, {Type: Not, Rules: []Rule{{Type: DstPort, Value: "443"}}}}}
+	if got, want := r.String(), "AND,((NETWORK,udp),(NOT,((DST-PORT,443))))"; got != want {
+		t.Errorf("got %s, want %s", got, want)
+	}
+	if got := (Rule{Type: Match}).String(); got != "MATCH" {
+		t.Error(got)
+	}
+}
+
+func TestASCII(t *testing.T) {
+	for in, want := range map[string]string{"example.com": "example.com", "*.例子.中国": "*.xn--fsqu00a.xn--fiqs8s"} {
+		if got := ASCII(in); got != want {
+			t.Errorf("ASCII(%s) = %s, want %s", in, got, want)
 		}
 	}
 }

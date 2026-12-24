@@ -3,7 +3,6 @@ import {
   CopyIcon,
   EyeIcon,
   HistoryIcon,
-  MoreHorizontalIcon,
   PencilIcon,
   QrCodeIcon,
   RotateCcwKeyIcon,
@@ -12,7 +11,7 @@ import {
   Trash2Icon,
   TriangleAlertIcon,
 } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { toast } from 'sonner'
 
 import { Button } from '@/components/ui/button'
@@ -27,58 +26,106 @@ import {
 } from '@/components/ui/dialog'
 import { Field, Input } from '@/components/ui/input'
 import {
-  DropdownMenu,
-  DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
-  DropdownMenuTrigger,
+  MoreMenu,
   Popover,
   PopoverContent,
   PopoverTrigger,
+  Segmented,
   Select,
   Tooltip,
 } from '@/components/ui/menu'
-import { Card, Empty, Mono, Spinner } from '@/components/ui/misc'
+import { Card, Empty, Loading, Mono, Spinner } from '@/components/ui/misc'
 import { api, errorMessage, linkURL } from '@/lib/api'
 import { clientLabel } from '@/lib/client'
-import { queryClient } from '@/lib/query'
-import type { Link, Target, Visit } from '@/lib/types'
-import { cn, copyText, formatTime, timeAgo } from '@/lib/utils'
+import { copyText } from '@/lib/clipboard'
+import { queries, queryClient } from '@/lib/query'
+import type { Link, Target } from '@/lib/types'
+import { cn, formatTime, timeAgo } from '@/lib/utils'
 import { useEditor } from '@/store/editor'
 
 import { NameEditor } from './name-editor'
 import { OutputPreview } from './output-preview'
 import { QRCode } from './qr-code'
-import { installURL, useTargets } from './targets'
+import { askedFor, fetchCommand, installURL, useTargets } from './targets'
 
 export function isLoopback() {
   return ['localhost', '[::1]'].includes(location.hostname) || location.hostname.startsWith('127.')
 }
 
-function replaceLink(next: Link) {
-  queryClient.setQueryData<Link[]>(['links', next.profile], (list) =>
-    list?.map((l) => (l.id === next.id ? next : l)),
+function setLinks(profileId: string, change: (list: Link[]) => Link[]) {
+  queryClient.setQueryData(queries.links(profileId).queryKey, (list) => list && change(list))
+}
+
+const replaceLink = (next: Link) =>
+  setLinks(next.profile, (list) => list.map((l) => (l.id === next.id ? next : l)))
+
+const copyLink = (url: string, target?: Target) =>
+  copyText(url, target ? `已复制 ${target.name} 订阅链接` : '已复制链接')
+
+const copyCommand = (command: string) => copyText(command, '已复制命令')
+
+/** A token as shown on the screen, where others may see it. */
+const shortened = (token: string) => `${token.slice(0, 6)}…`
+
+/**
+ * A link in one of the formats: the one its device asked for last, or the
+ * default one, until another is chosen.
+ */
+function useFormat(link: Link) {
+  const targets = useTargets().data ?? []
+  const name = useEditor((s) => s.name)
+  const [chosen, choose] = useState('')
+  const last = link.lastVisit?.kind === 'config' ? link.lastVisit.name : ''
+  const target = targets.find((t) => t.id === (chosen || last)) ?? targets[0]
+  // The default format needs no ?format=.
+  const format = target && target !== targets[0] ? target.id : ''
+  const url = linkURL(link.token, format)
+  const install = target && installURL(target, url, name)
+  return {
+    targets,
+    target,
+    choose,
+    format,
+    url,
+    install,
+    // Clients of the default format scan the link itself, others what opens them.
+    scan: format ? install : url,
+    command: target && fetchCommand(target, url),
+  }
+}
+
+const commandHint = (target: Target) =>
+  `在设备上以 root 运行，下载配置并让 ${target.name} 重新加载。加入定时任务可以自动更新。`
+
+/** The command for a client that takes in no links; a click copies it. */
+function Command({ command, token }: { command: string; token: string }) {
+  return (
+    <button
+      type="button"
+      onClick={() => void copyCommand(command)}
+      title="复制命令"
+      className="flex min-w-0 items-start gap-2 rounded-md border bg-muted/40 px-2.5 py-2 text-left transition-colors hover:bg-muted"
+    >
+      <Mono className="min-w-0 flex-1 text-xs leading-relaxed wrap-anywhere text-muted-foreground">
+        {command.replace(token, shortened(token))}
+      </Mono>
+      <CopyIcon className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
+    </button>
   )
 }
 
-async function copyLink(url: string, target?: Target) {
-  if (await copyText(url)) toast.success(target ? `已复制 ${target.name} 订阅链接` : '已复制链接')
-  else toast.error('自动复制失败，请手动复制')
-}
-
-function maskedURL(token: string): string {
-  return `${location.host}/sub/${token.slice(0, 6)}…`
-}
-
-/** What a device asked for, in words. */
-function asked(v: Visit, targets: Target[]): string {
-  if (v.kind === 'geo') return `GEO 数据库 ${v.name}`
-  const format = targets.find((t) => t.id === v.name)?.name ?? v.name
-  return `${format} 配置${v.version ? ` · 第 ${v.version} 版` : ''}`
-}
-
 /** How devices use the link; a device refused since the last update shows first. */
-function Usage({ link, onHistory }: { link: Link; onHistory: () => void }) {
+function Usage({
+  link,
+  targets,
+  onHistory,
+}: {
+  link: Link
+  targets: Target[]
+  onHistory: () => void
+}) {
   const last = link.lastVisit
   const refused = last?.error && last.at >= link.lastUsed ? last : undefined
   return (
@@ -87,15 +134,13 @@ function Usage({ link, onHistory }: { link: Link; onHistory: () => void }) {
         <span className="flex min-w-0 items-center gap-1 text-warning" title={refused.error}>
           <TriangleAlertIcon className="size-3.5 shrink-0" />
           <span className="truncate">
-            {timeAgo(refused.at)}获取失败 ·{' '}
-            {refused.kind === 'geo' ? ` GEO 数据库 ${refused.name}` : '配置'}：{refused.error}
+            {timeAgo(refused.at)}获取失败 · {askedFor(refused, targets)}：{refused.error}
           </span>
         </span>
       ) : link.uses > 0 ? (
         <span className="truncate">
-          {timeAgo(link.lastUsed)}获取
-          {last?.kind === 'config' && last.version ? '第 ' + last.version + ' 版' : '配置'} · 共{' '}
-          {link.uses} 次
+          {timeAgo(link.lastUsed)}获取 {last?.kind === 'config' ? askedFor(last, targets) : '配置'}{' '}
+          · 共 {link.uses} 次
         </span>
       ) : (
         <span className="truncate">等待首次获取</span>
@@ -116,22 +161,10 @@ function Usage({ link, onHistory }: { link: Link; onHistory: () => void }) {
   )
 }
 
-export function LinkCard({
-  link,
-  profileName,
-  published,
-}: {
-  link: Link
-  profileName: string
-  /** Whether a version exists, so devices can get a config at all. */
-  published: boolean
-}) {
-  const targets = useTargets().data ?? []
-  const [format, setFormat] = useState('')
-  const target = targets.find((t) => t.id === format) ?? targets[0]
-  // The default format needs no ?format=.
-  const url = linkURL(link.token, target && target !== targets[0] ? target.id : '')
-  const install = target && installURL(target, url, profileName)
+export function LinkCard({ link }: { link: Link }) {
+  // Without a version devices get no config at all.
+  const published = useEditor((s) => s.publishedNumber !== null)
+  const { targets, target, choose, format, url, install, scan, command } = useFormat(link)
   const [editing, setEditing] = useState(false)
   const [preview, setPreview] = useState(false)
   const [history, setHistory] = useState(false)
@@ -150,11 +183,7 @@ export function LinkCard({
         description: '旧地址已失效，请在设备上重新导入。',
         action: {
           label: '复制新地址',
-          onClick: () =>
-            void copyLink(
-              linkURL(next.token, target && target !== targets[0] ? target.id : ''),
-              target,
-            ),
+          onClick: () => void copyLink(linkURL(next.token, format), target),
         },
       })
     },
@@ -164,10 +193,8 @@ export function LinkCard({
   const remove = useMutation({
     mutationFn: () => api.deleteLink(link.id),
     onSuccess: () => {
-      queryClient.setQueryData<Link[]>(['links', link.profile], (list) =>
-        list?.filter((l) => l.id !== link.id),
-      )
-      void queryClient.invalidateQueries({ queryKey: ['profiles'] })
+      setLinks(link.profile, (list) => list.filter((l) => l.id !== link.id))
+      void queryClient.invalidateQueries(queries.profiles)
       toast.success('已删除链接')
     },
     onError: (err) => toast.error(errorMessage(err)),
@@ -222,35 +249,28 @@ export function LinkCard({
             </button>
           )}
           <div className="mt-0.5 text-xs text-muted-foreground">
-            <Usage link={link} onHistory={() => setHistory(true)} />
+            <Usage link={link} targets={targets} onHistory={() => setHistory(true)} />
           </div>
         </div>
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button variant="ghost" size="icon-sm" aria-label="更多操作">
-              <MoreHorizontalIcon />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent>
-            <DropdownMenuItem onSelect={() => setEditing(true)}>
-              <PencilIcon />
-              重命名
-            </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => setHistory(true)}>
-              <HistoryIcon />
-              访问记录
-            </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => void askRotate()}>
-              <RotateCcwKeyIcon />
-              重置链接
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem destructive onSelect={() => void askRemove()}>
-              <Trash2Icon />
-              删除
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
+        <MoreMenu>
+          <DropdownMenuItem onSelect={() => setEditing(true)}>
+            <PencilIcon />
+            重命名
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => setHistory(true)}>
+            <HistoryIcon />
+            访问记录
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => void askRotate()}>
+            <RotateCcwKeyIcon />
+            重置链接
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem destructive onSelect={() => void askRemove()}>
+            <Trash2Icon />
+            删除
+          </DropdownMenuItem>
+        </MoreMenu>
       </div>
 
       <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -261,7 +281,7 @@ export function LinkCard({
               aria-label="输出格式"
               className="w-auto"
               value={target.id}
-              onChange={setFormat}
+              onChange={choose}
               options={targets.map((t) => ({ value: t.id, label: t.name }))}
             />
           )}
@@ -271,7 +291,7 @@ export function LinkCard({
             className="flex h-full min-w-0 flex-1 items-center gap-2 rounded-md px-2.5 text-left transition-colors hover:bg-muted"
             title="复制完整链接"
           >
-            <Mono className="truncate text-muted-foreground">{maskedURL(link.token)}</Mono>
+            <Mono className="truncate text-muted-foreground">{`${location.host}/sub/${shortened(link.token)}`}</Mono>
             <CopyIcon className="ml-auto size-3.5 shrink-0 text-muted-foreground" />
           </button>
         </div>
@@ -279,20 +299,22 @@ export function LinkCard({
           <CopyIcon />
           复制
         </Button>
-        <Popover>
-          <PopoverTrigger asChild>
-            <Button size="sm" variant="outline">
-              <QrCodeIcon />
-              二维码
-            </Button>
-          </PopoverTrigger>
-          <PopoverContent align="end" className="grid w-64 justify-items-center gap-2 p-4">
-            <QRCode value={url} className="size-52 p-1" />
-            <p className="text-center text-xs text-muted-foreground">
-              {isLoopback() ? '仅限本机，手机无法使用此地址' : '在设备的客户端扫码导入'}
-            </p>
-          </PopoverContent>
-        </Popover>
+        {scan && (
+          <Popover>
+            <PopoverTrigger asChild>
+              <Button size="sm" variant="outline">
+                <QrCodeIcon />
+                二维码
+              </Button>
+            </PopoverTrigger>
+            <PopoverContent align="end" className="grid w-64 justify-items-center gap-2 p-4">
+              <QRCode value={scan} className="size-52 p-1" />
+              <p className="text-center text-xs text-muted-foreground">
+                {isLoopback() ? '仅限本机，手机无法使用此地址' : '在设备的客户端扫码导入'}
+              </p>
+            </PopoverContent>
+          </Popover>
+        )}
         {install && (
           <Button size="sm" variant="outline" asChild>
             <a href={install}>
@@ -315,204 +337,195 @@ export function LinkCard({
           </span>
         </Tooltip>
       </div>
-
-      {target && preview && (
-        <OutputPreview open={preview} onOpenChange={setPreview} linkTarget={target} />
+      {target && command && (
+        <div className="mt-3 grid gap-1.5">
+          <p className="text-xs leading-relaxed text-muted-foreground">{commandHint(target)}</p>
+          <Command command={command} token={link.token} />
+        </div>
       )}
-      <VisitsDialog link={link} targets={targets} open={history} onOpenChange={setHistory} />
+
+      {target && preview && <OutputPreview linkTarget={target} onClose={() => setPreview(false)} />}
+      <Dialog open={history} onOpenChange={setHistory}>
+        <DialogContent className="flex max-h-[min(80dvh,720px)] max-w-3xl flex-col gap-0 overflow-hidden p-0">
+          <DialogHeader className="border-b px-5 py-4">
+            <DialogTitle>「{link.label}」的访问记录</DialogTitle>
+            <DialogDescription>
+              保留最近 200 条访问记录。客户端信息根据 User-Agent 识别。
+            </DialogDescription>
+          </DialogHeader>
+          <div className="min-h-0 flex-1 overflow-auto">
+            <Visits link={link} targets={targets} />
+          </div>
+        </DialogContent>
+      </Dialog>
     </Card>
   )
 }
 
 /** What devices asked the link for, newest first. */
-function VisitsDialog({
-  link,
-  targets,
-  open,
-  onOpenChange,
-}: {
-  link: Link
-  targets: Target[]
-  open: boolean
-  onOpenChange: (open: boolean) => void
-}) {
+function Visits({ link, targets }: { link: Link; targets: Target[] }) {
   const visits = useQuery({
     queryKey: ['visits', link.id],
     queryFn: () => api.visits(link.id),
-    enabled: open,
-    refetchInterval: open ? 15_000 : false,
+    refetchInterval: 15_000,
   })
-  const list = visits.data ?? []
+  if (visits.isPending) return <Loading className="py-16" />
+  if (visits.isError)
+    return <p className="p-5 text-sm text-destructive">{errorMessage(visits.error)}</p>
+  if (visits.data.length === 0)
+    return (
+      <Empty icon={<HistoryIcon />} title="暂无访问记录">
+        设备首次请求订阅后将显示访问记录。
+      </Empty>
+    )
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex max-h-[min(80dvh,720px)] max-w-3xl flex-col gap-0 overflow-hidden p-0">
-        <DialogHeader className="border-b px-5 py-4">
-          <DialogTitle>「{link.label}」的访问记录</DialogTitle>
-          <DialogDescription>
-            保留最近 200 条访问记录。客户端信息根据 User-Agent 识别。
-          </DialogDescription>
-        </DialogHeader>
-        <div className="min-h-0 flex-1 overflow-auto">
-          {visits.isPending ? (
-            <div className="flex items-center justify-center py-16">
-              <Spinner />
-            </div>
-          ) : visits.isError ? (
-            <p className="p-5 text-sm text-destructive">{errorMessage(visits.error)}</p>
-          ) : list.length === 0 ? (
-            <Empty icon={<HistoryIcon />} title="暂无访问记录">
-              设备首次请求订阅后将显示访问记录。
-            </Empty>
-          ) : (
-            <table className="w-full text-sm">
-              <thead className="sticky top-0 bg-background text-xs text-muted-foreground shadow-[inset_0_-1px_0] shadow-border">
-                <tr>
-                  <th className="py-2 pr-2 pl-5 text-left font-normal">时间</th>
-                  <th className="px-2 py-2 text-left font-normal">IP</th>
-                  <th className="px-2 py-2 text-left font-normal">内容</th>
-                  <th className="py-2 pr-5 pl-2 text-left font-normal">客户端</th>
-                </tr>
-              </thead>
-              <tbody>
-                {list.map((v, i) => (
-                  <tr key={`${v.at}-${i}`} className="border-b align-top last:border-0">
-                    <td
-                      className="py-2 pr-2 pl-5 whitespace-nowrap tabular-nums"
-                      title={timeAgo(v.at)}
-                    >
-                      {formatTime(v.at)}
-                    </td>
-                    <td className="px-2 py-2 whitespace-nowrap">
-                      <Mono className="text-xs">{v.ip || '—'}</Mono>
-                    </td>
-                    <td className="px-2 py-2">
-                      <span className={cn(v.error && 'text-muted-foreground')}>
-                        {asked(v, targets)}
-                      </span>
-                      {v.error && (
-                        <span className="block text-xs text-destructive">获取失败：{v.error}</span>
-                      )}
-                    </td>
-                    <td className="max-w-64 py-2 pr-5 pl-2" title={clientLabel(v.client)}>
-                      <Mono className="block truncate text-xs text-muted-foreground">
-                        {clientLabel(v.client)}
-                      </Mono>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-        </div>
-      </DialogContent>
-    </Dialog>
+    <table className="w-full text-sm">
+      <thead className="sticky top-0 bg-background text-xs text-muted-foreground shadow-[inset_0_-1px_0] shadow-border">
+        <tr>
+          <th className="py-2 pr-2 pl-5 text-left font-normal">时间</th>
+          <th className="px-2 py-2 text-left font-normal">IP</th>
+          <th className="px-2 py-2 text-left font-normal">内容</th>
+          <th className="py-2 pr-5 pl-2 text-left font-normal">客户端</th>
+        </tr>
+      </thead>
+      <tbody>
+        {visits.data.map((v, i) => (
+          <tr key={`${v.at}-${i}`} className="border-b align-top last:border-0">
+            <td className="py-2 pr-2 pl-5 whitespace-nowrap tabular-nums" title={timeAgo(v.at)}>
+              {formatTime(v.at)}
+            </td>
+            <td className="px-2 py-2 whitespace-nowrap">
+              <Mono className="text-xs">{v.ip || '—'}</Mono>
+            </td>
+            <td className="px-2 py-2">
+              <span className={cn(v.error && 'text-muted-foreground')}>{askedFor(v, targets)}</span>
+              {v.error && (
+                <span className="block text-xs text-destructive">获取失败：{v.error}</span>
+              )}
+            </td>
+            <td className="max-w-64 py-2 pr-5 pl-2" title={clientLabel(v.client)}>
+              <Mono className="block truncate text-xs text-muted-foreground">
+                {clientLabel(v.client)}
+              </Mono>
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  )
+}
+
+/** How to get a new link into its device. */
+function Import({ link, onDone }: { link: Link; onDone: () => void }) {
+  const published = useEditor((s) => s.publishedNumber !== null)
+  const { targets, target, choose, url, install, scan, command } = useFormat(link)
+  return (
+    <>
+      <DialogHeader>
+        <DialogTitle>导入到「{link.label}」</DialogTitle>
+        <DialogDescription>
+          {!published
+            ? '发布配置后链接生效。'
+            : isLoopback()
+              ? '仅限本机。跨设备导入请用设备能访问的地址打开 Mio。'
+              : target && command
+                ? commandHint(target)
+                : '在客户端扫码或粘贴订阅链接。'}
+        </DialogDescription>
+      </DialogHeader>
+      {target && targets.length > 1 && (
+        <Segmented
+          value={target.id}
+          onChange={choose}
+          options={targets.map((t) => ({ value: t.id, label: t.name }))}
+          className="justify-self-center"
+        />
+      )}
+      {scan && !isLoopback() && published && <QRCode value={scan} className="mx-auto size-52" />}
+      {command && <Command command={command} token={link.token} />}
+      <Button onClick={() => void (command ? copyCommand(command) : copyLink(url, target))}>
+        <CopyIcon />
+        {command ? '复制命令' : '复制订阅链接'}
+      </Button>
+      {install && published && (
+        <Button asChild variant="outline">
+          <a href={install}>
+            <SquareArrowOutUpRightIcon />
+            在本机打开
+          </a>
+        </Button>
+      )}
+      <Button variant="ghost" onClick={onDone}>
+        完成
+      </Button>
+    </>
+  )
+}
+
+/** Asks for the name of a device and makes a link for it. */
+function CreateLink({ first, onClose }: { first: boolean; onClose: () => void }) {
+  const profileId = useEditor((s) => s.profileId) ?? ''
+  const [label, setLabel] = useState(first ? '我的设备' : '')
+  const create = useMutation({
+    mutationFn: () => api.createLink(profileId, label.trim()),
+    onSuccess: (link) => {
+      setLinks(profileId, (list) => [...list, link])
+      void queryClient.invalidateQueries(queries.profiles)
+    },
+    onError: (err) => toast.error(errorMessage(err)),
+  })
+  if (create.data) return <Import link={create.data} onDone={onClose} />
+  return (
+    <>
+      <DialogHeader>
+        <DialogTitle>添加设备</DialogTitle>
+        <DialogDescription>生成专属订阅链接。</DialogDescription>
+      </DialogHeader>
+      <form
+        className="grid gap-5"
+        onSubmit={(e) => {
+          e.preventDefault()
+          if (label.trim()) create.mutate()
+        }}
+      >
+        <Field label="设备名称" htmlFor="link-label">
+          <Input
+            id="link-label"
+            autoFocus
+            value={label}
+            maxLength={60}
+            onChange={(e) => setLabel(e.target.value)}
+            placeholder="例如 手机、笔记本或路由器"
+          />
+        </Field>
+        <DialogFooter>
+          <Button type="button" variant="outline" onClick={onClose}>
+            取消
+          </Button>
+          <Button type="submit" disabled={!label.trim() || create.isPending}>
+            {create.isPending && <Spinner className="text-primary-foreground" />}
+            生成链接
+          </Button>
+        </DialogFooter>
+      </form>
+    </>
   )
 }
 
 export function CreateLinkDialog({
   open,
   onOpenChange,
-  profileId,
   first,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
-  profileId: string
   /** No links yet: suggest a label. */
   first: boolean
 }) {
-  const [label, setLabel] = useState('')
-  const [created, setCreated] = useState<Link | null>(null)
-  const published = useEditor((s) => s.publishedNumber !== null)
-  const profile = useEditor((s) => s.name)
-  const targets = useTargets().data
-
-  useEffect(() => {
-    if (open) setLabel(first ? '我的设备' : '')
-    else setCreated(null)
-  }, [open, first])
-
-  const create = useMutation({
-    mutationFn: () => api.createLink(profileId, label.trim()),
-    onSuccess: (link) => {
-      queryClient.setQueryData<Link[]>(['links', profileId], (list) => [...(list ?? []), link])
-      void queryClient.invalidateQueries({ queryKey: ['profiles'] })
-      setCreated(link)
-    },
-    onError: (err) => toast.error(errorMessage(err)),
-  })
-
-  if (created) {
-    const url = linkURL(created.token)
-    const target = targets?.[0]
-    const install = target && installURL(target, url, profile)
-    return (
-      <Dialog open={open} onOpenChange={onOpenChange}>
-        <DialogContent className="max-w-sm">
-          <DialogHeader>
-            <DialogTitle>导入到「{created.label}」</DialogTitle>
-            <DialogDescription>
-              {!published
-                ? '发布配置后链接生效。'
-                : isLoopback()
-                  ? '仅限本机。跨设备导入请用设备能访问的地址打开 Mio。'
-                  : '在客户端扫码或粘贴订阅链接。'}
-            </DialogDescription>
-          </DialogHeader>
-          {!isLoopback() && published && <QRCode value={url} className="mx-auto size-52" />}
-          <Button onClick={() => void copyLink(url, target)}>
-            <CopyIcon />
-            复制订阅链接
-          </Button>
-          {install && published && (
-            <Button asChild variant="outline">
-              <a href={install}>
-                <SquareArrowOutUpRightIcon />
-                在本机打开
-              </a>
-            </Button>
-          )}
-          <Button variant="ghost" onClick={() => onOpenChange(false)}>
-            完成
-          </Button>
-        </DialogContent>
-      </Dialog>
-    )
-  }
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>添加设备</DialogTitle>
-          <DialogDescription>生成专属订阅链接。</DialogDescription>
-        </DialogHeader>
-        <form
-          className="grid gap-5"
-          onSubmit={(e) => {
-            e.preventDefault()
-            if (label.trim()) create.mutate()
-          }}
-        >
-          <Field label="设备名称" htmlFor="link-label">
-            <Input
-              id="link-label"
-              autoFocus
-              value={label}
-              maxLength={60}
-              onChange={(e) => setLabel(e.target.value)}
-              placeholder="例如 手机、笔记本或路由器"
-            />
-          </Field>
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-              取消
-            </Button>
-            <Button type="submit" disabled={!label.trim() || create.isPending}>
-              {create.isPending && <Spinner className="text-primary-foreground" />}
-              生成链接
-            </Button>
-          </DialogFooter>
-        </form>
+      <DialogContent className="max-w-sm">
+        <CreateLink first={first} onClose={() => onOpenChange(false)} />
       </DialogContent>
     </Dialog>
   )

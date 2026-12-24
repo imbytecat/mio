@@ -1,60 +1,41 @@
 package templates
 
 import (
-	"bytes"
-	"context"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"os/exec"
 	"path"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
+	"github.com/imbytecat/mio/internal/kerneltest"
 	"github.com/imbytecat/mio/internal/node"
 	"github.com/imbytecat/mio/internal/profile"
 	"github.com/imbytecat/mio/internal/ruleset"
 	"github.com/imbytecat/mio/internal/source"
+	"github.com/imbytecat/mio/internal/target"
 )
 
-// library is a rule library kept in memory, which takes sets with the same
-// rules for one another like Mio's.
+// library is a rule library kept in memory.
 type library struct {
-	sets []ruleset.Set
-	// renamed counts the sets given a number to tell them apart.
-	renamed int
+	sets []profile.Item[ruleset.Spec]
 }
 
-func (l *library) add(spec ruleset.Spec) (string, string, error) {
-	spec.Clean()
-	if err := spec.Validate(); err != nil {
-		return "", "", err
-	}
-	for _, s := range l.sets {
-		if s.Same(spec) {
-			return s.ID, s.Name, nil
-		}
-	}
-	base := spec.Name
-	for i := 2; slices.ContainsFunc(l.sets, func(s ruleset.Set) bool { return s.Name == spec.Name }); i++ {
-		spec.Name = fmt.Sprintf("%s %d", base, i)
-		l.renamed++
-	}
+func (l *library) add(name string, spec ruleset.Spec) (string, error) {
+	spec.Name = name
 	id := fmt.Sprintf("s%d", len(l.sets)+1)
-	l.sets = append(l.sets, ruleset.Set{ID: id, Spec: spec})
-	return id, spec.Name, nil
+	l.sets = append(l.sets, profile.Item[ruleset.Spec]{ID: id, Name: name, Spec: spec})
+	return id, spec.Validate()
 }
 
 // ruleSet is what devices get from a set: a hand-written list as it is, a
 // downloaded one as a small list of its behavior.
-func (l *library) ruleSet(id string) (*profile.RuleSet, error) {
-	i := slices.IndexFunc(l.sets, func(s ruleset.Set) bool { return s.ID == id })
+func (l *library) ruleSet(p profile.RuleProvider) (*profile.RuleSet, error) {
+	id, _ := p.Library()
+	i := slices.IndexFunc(l.sets, func(s profile.Item[ruleset.Spec]) bool { return s.ID == id })
 	if i < 0 {
-		return nil, fmt.Errorf("no set %s", id)
+		return nil, fmt.Errorf("no set %q", id)
 	}
 	spec := l.sets[i].Spec
 	if spec.Kind == ruleset.Manual {
@@ -72,13 +53,19 @@ func (l *library) ruleSet(id string) (*profile.RuleSet, error) {
 // into the library.
 func adopted(t *testing.T, l *library, tpl Template, body string) *profile.Config {
 	t.Helper()
-	out, err := profile.Adopt([]byte(body), profile.Library{AddSet: l.add, AddSource: func(spec source.Spec) (string, string, error) {
-		return "", "", fmt.Errorf("%s writes nodes itself: %s", tpl.ID, spec.Name)
-	}})
+	out, err := profile.Adopt([]byte(body), profile.Library{
+		Sets: profile.Shelf[ruleset.Spec]{Items: l.sets, Add: l.add},
+		Sources: profile.Shelf[source.Spec]{Add: func(name string, _ source.Spec) (string, error) {
+			return "", fmt.Errorf("%s writes nodes itself: %s", tpl.ID, name)
+		}},
+	})
 	if err != nil {
 		t.Fatalf("%s: %v", tpl.ID, err)
 	}
-	c, err := profile.Parse(out)
+	if len(out.Settings) > 0 {
+		t.Errorf("%s has settings of Mihomo outside its section: %v", tpl.ID, out.Settings)
+	}
+	c, err := profile.Parse(out.Text)
 	if err != nil {
 		t.Fatalf("%s: %v", tpl.ID, err)
 	}
@@ -96,14 +83,14 @@ func TestTemplatesAreValid(t *testing.T) {
 			t.Errorf("%s: no groups or rules", tpl.ID)
 		}
 	}
-	if l.renamed > 0 {
-		t.Errorf("sets share names: %+v", l.sets)
-	}
 	for _, set := range l.sets {
-		if set.Kind != ruleset.Manual {
+		if strings.HasSuffix(set.Name, " 2") {
+			t.Errorf("templates give %s different rules", set.Name)
+		}
+		if set.Spec.Kind != ruleset.Manual {
 			continue
 		}
-		rs, err := profile.InlineRuleSet(set.Behavior, set.Lines())
+		rs, err := profile.InlineRuleSet(set.Spec.Behavior, set.Spec.Lines())
 		if err != nil {
 			t.Fatalf("%s: %v", set.Name, err)
 		}
@@ -142,60 +129,48 @@ const sampleProxies = `proxies:
   - {name: Japan 02, type: trojan, server: example.com, port: 443, password: x, sni: example.com}
 `
 
-// TestTemplatesLoadInMihomo compiles every template and asks a real Mihomo
-// binary to load the result. Set MIO_TEST_KERNEL to the binary (mise run
-// test:kernel does this).
-func TestTemplatesLoadInMihomo(t *testing.T) {
-	bin := os.Getenv("MIO_TEST_KERNEL")
-	if bin == "" {
-		t.Skip("MIO_TEST_KERNEL not set")
-	}
-	// Geo databases are downloaded once and reused across runs.
-	cache, err := os.UserCacheDir()
-	if err != nil {
-		t.Fatal(err)
-	}
-	home := filepath.Join(cache, "mio-kernel-test")
-	if err := os.MkdirAll(home, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	// Stands in for Mio's Geo endpoint: sends Mihomo on to where the
-	// template gets each database.
-	var geo map[string]string
-	mio := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		http.Redirect(w, r, geo[path.Base(r.URL.Path)], http.StatusFound)
-	}))
-	defer mio.Close()
-	// Give every template a subscription of the library to build in.
-	withProvider := func(body string) string {
-		return strings.Replace(body, "proxy-providers: {}\n", sampleProvider, 1)
-	}
+func TestTemplatesInMihomo(t *testing.T)  { readTemplates(t, target.Mihomo, kerneltest.Mihomo) }
+func TestTemplatesInSingBox(t *testing.T) { readTemplates(t, target.SingBox, kerneltest.SingBox) }
+func TestTemplatesInDae(t *testing.T)     { readTemplates(t, target.Dae, kerneltest.Dae) }
+
+// readTemplates has a kernel read what Mio makes of every template, with
+// nodes and the very Geo databases the template points at.
+func readTemplates(t *testing.T, format *target.Target, kernel kerneltest.Kernel) {
+	kernel.Program(t)
 	l := &library{}
 	for _, tpl := range All {
-		c := adopted(t, l, tpl, withProvider(tpl.Body))
-		// Before compiling, which points geox-url at Mio.
-		geo = map[string]string{}
+		c := adopted(t, l, tpl, strings.Replace(tpl.Body, "proxy-providers: {}\n", sampleProvider, 1))
+		geo := map[string][]byte{}
 		for _, name := range profile.GeoNames {
-			geo[name] = c.GeoURL(name)
+			geo[name] = kerneltest.Download(t, c.GeoURL(name))
 		}
-		out, err := c.Compile(profile.Sources{
+		mio := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Write(geo[path.Base(r.URL.Path)])
+		}))
+		defer mio.Close()
+		src := profile.Sources{
 			ProxyNodes: func(profile.ProxyProvider) ([]node.Node, error) {
 				r, err := node.Parse([]byte(sampleProxies))
 				return r.Nodes, err
 			},
 			RuleSet: l.ruleSet,
-			GeoBase: mio.URL + "/sub/TOKEN/geo",
-		}, false)
+			GeoSite: func() (*profile.GeoSite, error) { return profile.LoadGeoSite(geo["geosite"]) },
+			GeoIP:   func() (*profile.GeoIP, error) { return profile.LoadGeoIP(geo["geoip"]) },
+			GeoBase: mio.URL,
+		}
+		for _, d := range c.CheckSources(src) {
+			t.Errorf("%s line %d: %s %s", tpl.ID, d.Line, d.Level, d.Message)
+		}
+		plan, err := c.Plan(src)
 		if err != nil {
 			t.Fatalf("%s: %v", tpl.ID, err)
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
-		cmd := exec.CommandContext(ctx, bin, "-t", "-d", home, "-f", "-")
-		cmd.Stdin = bytes.NewReader(out)
-		result, err := cmd.CombinedOutput()
-		cancel()
+		out, _, err := format.Render(plan)
 		if err != nil {
-			t.Errorf("%s rejected by Mihomo: %v\n%s", tpl.ID, err, result)
+			t.Fatalf("%s: %v", tpl.ID, err)
+		}
+		if err := kernel.Check(t, t.TempDir(), out); err != nil {
+			t.Errorf("%s: %v", tpl.ID, err)
 		}
 	}
 }

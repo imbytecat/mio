@@ -1,8 +1,8 @@
-import { isMap, isNode, isSeq, visit } from 'yaml'
+import { isNode, isSeq, visit } from 'yaml'
 
-import { readRows } from './rules'
+import { ruleTexts } from './rules'
 import type { RuleSet } from './types'
-import { ensureMap, keyedItems, keyOf, mapOf, root, seqOf, str, uniqueName, type Doc } from './yaml'
+import { ensureMap, keyedItems, keyOf, mapOf, root, str, uniqueName, type Doc } from './yaml'
 
 // A profile's rules match on sets of the rule library through rule-providers
 // whose url is mio://rulesets/<id>, under a name of the profile's own. The
@@ -42,36 +42,36 @@ export function setsByName(doc: Doc, library: RuleSet[] | undefined): Map<string
 
 const RULE_SET = /(?:^|[(,])\s*RULE-SET\s*,\s*([^,()]+?)\s*(?=[,)]|$)/gi
 
+/** Settings that hold names of rule sets: the routes of tun, and rules of sing-box. */
+const SET_KEYS = /^(route-(exclude-)?address-set|rule_set)$/
+
 /**
  * The rule-providers something refers to: rules, those turned off
- * included, and settings that match on sets, such as the DNS policy, the
- * fake-ip filter, the sniffer and the routes of tun. Mirrors the server's
+ * included, settings that match on sets, such as the DNS policy and the
+ * fake-ip filter, and the sections of clients. Mirrors the server's
  * Config.ruleSetRefs.
  */
 export function ruleSetNamesInUse(doc: Doc): Set<string> {
   const used = new Set<string>()
-  for (const row of readRows(seqOf(doc, 'rules'))) {
-    if (row.kind !== 'rule') continue
-    for (const m of row.raw.matchAll(RULE_SET)) used.add(m[1]!)
+  const read = (text: string) => {
+    for (const m of text.matchAll(RULE_SET)) used.add(m[1]!)
+    if (/^rule-set:/i.test(text))
+      for (const name of text.slice('rule-set:'.length).split(',')) used.add(name.trim())
   }
-  for (const pair of root(doc).items) {
-    const key = keyOf(pair.key)
-    if (key === 'rules' || key === 'rule-providers') continue
-    if (key === 'tun' && isMap(pair.value)) {
-      for (const k of ['route-address-set', 'route-exclude-address-set']) {
-        const list = pair.value.get(k, true)
-        if (isSeq(list)) list.items.forEach((item) => used.add(str(item)))
-      }
-      continue
-    }
-    if (!isNode(pair.value)) continue
-    visit(pair.value, {
-      Scalar(_, node) {
-        const v = typeof node.value === 'string' ? node.value : ''
-        if (!/^rule-set:/i.test(v)) return
-        for (const name of v.slice('rule-set:'.length).split(',')) used.add(name.trim())
-      },
-    })
+  for (const { key, value } of root(doc).items) {
+    if (keyOf(key) === 'rules')
+      ruleTexts(isSeq(value) ? value.items : [])
+        .map(str)
+        .forEach(read)
+    else if (keyOf(key) !== 'rule-providers' && isNode(value))
+      visit(value, {
+        Scalar: (_, node) => read(str(node)),
+        Pair: (_, pair) => {
+          if (!SET_KEYS.test(keyOf(pair.key))) return
+          for (const name of isSeq(pair.value) ? pair.value.items : [pair.value])
+            if (str(name)) used.add(str(name))
+        },
+      })
   }
   return used
 }
@@ -88,16 +88,18 @@ export function ruleSetName(d: Doc, set: Pick<RuleSet, 'id' | 'name'>): string {
   return name
 }
 
-/** Removes the rule-providers of library sets nothing refers to anymore. */
-export function pruneRuleSets(d: Doc) {
+/**
+ * Removes the rule-providers of library sets nothing refers to anymore. One
+ * nothing referred to before is someone's own business.
+ */
+export function pruneRuleSets(d: Doc, before: Set<string>) {
   const map = mapOf(d, 'rule-providers')
   if (!map) return
   const library = librarySets(d)
-  if (library.size === 0) return
   const used = ruleSetNamesInUse(d)
   map.items = map.items.filter((pair) => {
     const name = keyOf(pair.key)
-    return !library.has(name) || used.has(name)
+    return !library.has(name) || !before.has(name) || used.has(name)
   })
   if (map.items.length === 0) root(d).delete('rule-providers')
 }

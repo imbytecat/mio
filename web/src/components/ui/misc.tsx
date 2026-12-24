@@ -1,32 +1,32 @@
-import { cva, type VariantProps } from 'class-variance-authority'
 import { LoaderCircleIcon } from 'lucide-react'
 import type { ComponentProps, ReactNode } from 'react'
 
 import { cn } from '@/lib/utils'
 
-export const badgeVariants = cva(
-  'inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-px text-xs font-medium whitespace-nowrap [&_svg]:size-3',
-  {
-    variants: {
-      variant: {
-        default: 'bg-brand/10 text-brand',
-        secondary: 'bg-secondary text-secondary-foreground ring-1 ring-border/60 ring-inset',
-        outline: 'text-muted-foreground ring-1 ring-border ring-inset',
-        destructive: 'tone tone-red',
-        warning: 'tone tone-amber',
-        success: 'tone tone-green',
-      },
-    },
-    defaultVariants: { variant: 'default' },
-  },
-)
+const badges = {
+  default: 'bg-brand/10 text-brand',
+  secondary: 'bg-secondary text-secondary-foreground ring-1 ring-border/60 ring-inset',
+  outline: 'text-muted-foreground ring-1 ring-border ring-inset',
+  destructive: 'tone tone-red',
+  warning: 'tone tone-amber',
+  success: 'tone tone-green',
+}
 
 export function Badge({
   className,
-  variant,
+  variant = 'default',
   ...props
-}: ComponentProps<'span'> & VariantProps<typeof badgeVariants>) {
-  return <span className={cn(badgeVariants({ variant }), className)} {...props} />
+}: ComponentProps<'span'> & { variant?: keyof typeof badges }) {
+  return (
+    <span
+      className={cn(
+        'inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-px text-xs font-medium whitespace-nowrap [&_svg]:size-3',
+        badges[variant],
+        className,
+      )}
+      {...props}
+    />
+  )
 }
 
 export function Card({ className, ...props }: ComponentProps<'div'>) {
@@ -50,6 +50,45 @@ export function Glow() {
 
 export function Spinner({ className }: { className?: string }) {
   return <LoaderCircleIcon className={cn('size-4 animate-spin text-muted-foreground', className)} />
+}
+
+/** Holds the place of what is still being loaded. */
+export function Loading({ className }: { className?: string }) {
+  return (
+    <div className={cn('flex items-center justify-center py-12', className)}>
+      <Spinner />
+    </div>
+  )
+}
+
+/** Title, count, a line of explanation and actions above a section. */
+export function SectionHeader({
+  title,
+  count,
+  description,
+  actions,
+}: {
+  title: string
+  count?: ReactNode
+  description?: string
+  actions?: ReactNode
+}) {
+  return (
+    <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
+      <div className="min-w-0">
+        <h2 className="flex items-baseline gap-2 text-[15px] font-semibold tracking-tight">
+          {title}
+          {count !== undefined && (
+            <span className="text-sm font-normal text-muted-foreground tabular-nums">{count}</span>
+          )}
+        </h2>
+        {description && (
+          <p className="mt-1 max-w-2xl text-sm text-muted-foreground">{description}</p>
+        )}
+      </div>
+      {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+    </div>
+  )
 }
 
 export function Empty({

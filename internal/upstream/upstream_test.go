@@ -2,6 +2,8 @@ package upstream
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -25,18 +27,26 @@ func newFetcher(t *testing.T) *Fetcher {
 }
 
 func TestFetchKeepsTheLastGoodCopy(t *testing.T) {
-	var fail atomic.Bool
+	var fail, junk atomic.Bool
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if fail.Load() {
+		switch {
+		case fail.Load():
 			http.Error(w, "down", http.StatusBadGateway)
-			return
+		case junk.Load():
+			w.Write([]byte("<html>try again later</html>"))
+		default:
+			w.Header().Set("Subscription-Userinfo", "upload=1; download=2; total=3")
+			w.Write([]byte("proxies: []\n"))
 		}
-		w.Header().Set("Subscription-Userinfo", "upload=1; download=2; total=3")
-		w.Write([]byte("proxies: []\n"))
 	}))
 	defer srv.Close()
 	f := newFetcher(t)
-	req := Request{Kind: KindProxy, URL: srv.URL + "/sub"}
+	req := Request{Kind: KindProxy, URL: srv.URL + "/sub", Check: func(body []byte) error {
+		if !strings.HasPrefix(string(body), "proxies:") {
+			return errors.New("not a subscription")
+		}
+		return nil
+	}}
 
 	sn, err := f.Fetch(t.Context(), req)
 	if err != nil {
@@ -56,6 +66,63 @@ func TestFetchKeepsTheLastGoodCopy(t *testing.T) {
 	}
 	if last := f.Load(req); last == nil || string(last.Body) != "proxies: []\n" {
 		t.Fatalf("the last good copy was lost: %+v", last)
+	}
+
+	// A page with an error is a failure, too.
+	fail.Store(false)
+	junk.Store(true)
+	if _, err := f.Fetch(t.Context(), req); err == nil || err.Error() != "not a subscription" {
+		t.Fatalf("junk: %v", err)
+	}
+	if last := f.Load(req); last == nil || string(last.Body) != "proxies: []\n" || last.Info == "" || last.Error != "not a subscription" {
+		t.Fatalf("the last good copy was lost: %+v", last)
+	}
+	junk.Store(false)
+	if sn, err := f.Fetch(t.Context(), req); err != nil || sn.Error != "" || f.State(req).Error != "" {
+		t.Fatalf("still failing: %+v %v", sn, err)
+	}
+}
+
+func TestHangingHostsHoldUpNoOthers(t *testing.T) {
+	asked, release := make(chan struct{}, 2*perHost), make(chan struct{})
+	hangs := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		asked <- struct{}{}
+		<-release
+	}))
+	defer hangs.Close()
+	defer close(release)
+	answers := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok")) }))
+	defer answers.Close()
+	f := newFetcher(t)
+	for i := range 2 * perHost {
+		f.Prefetch(Request{Kind: KindRule, URL: fmt.Sprintf("%s/%d", hangs.URL, i)})
+	}
+	for range perHost {
+		<-asked
+	}
+	if _, err := f.Fetch(t.Context(), Request{Kind: KindRule, URL: answers.URL + "/list"}); err != nil {
+		t.Error(err)
+	}
+	if len(asked) > 0 {
+		t.Errorf("%d more downloads from the host that hangs", len(asked))
+	}
+}
+
+// A download that hangs for minutes failed when it was given up.
+func TestFailuresCountFromTheirEnd(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		time.Sleep(time.Until(time.Now().Truncate(time.Second).Add(time.Second + 10*time.Millisecond)))
+		http.Error(w, "down", http.StatusBadGateway)
+	}))
+	defer srv.Close()
+	f := newFetcher(t)
+	req := Request{Kind: KindGeo, URL: srv.URL}
+	start := time.Now().Unix()
+	if _, err := f.Fetch(t.Context(), req); err == nil {
+		t.Fatal("no failure")
+	}
+	if sn := f.State(req); sn == nil || sn.Attempted <= start {
+		t.Errorf("failed at %+v, asked at %d", sn, start)
 	}
 }
 
@@ -126,6 +193,34 @@ func TestConcurrentFetchesShareOneDownload(t *testing.T) {
 	}
 	if f.Running(req) {
 		t.Fatal("still marked as running")
+	}
+}
+
+func TestFetchGoesOnWithoutTheCallerWhoStartedIt(t *testing.T) {
+	asked, release := make(chan struct{}, 2), make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked <- struct{}{}
+		<-release
+		w.Write([]byte("proxies: []\n"))
+	}))
+	defer srv.Close()
+	f := newFetcher(t)
+	req := Request{Kind: KindProxy, URL: srv.URL + "/sub"}
+
+	ctx, leave := context.WithCancel(t.Context())
+	first, second := make(chan error, 1), make(chan error, 1)
+	go func() { _, err := f.Fetch(ctx, req); first <- err }()
+	<-asked
+	go func() { _, err := f.Fetch(t.Context(), req); second <- err }()
+	// Let the second caller join the flight before the first one leaves.
+	time.Sleep(50 * time.Millisecond)
+	leave()
+	if err := <-first; err == nil {
+		t.Error("a caller who left was not let go")
+	}
+	close(release)
+	if err := <-second; err != nil {
+		t.Error(err)
 	}
 }
 

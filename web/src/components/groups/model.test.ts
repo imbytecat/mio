@@ -1,17 +1,15 @@
 import { describe, expect, it } from 'vitest'
 
-import { edit, findNamed, namedItems, parseDoc, seqOf } from '@/lib/yaml'
+import { edit, findNamed, namedItems, parseDoc } from '@/lib/yaml'
 
 import {
   addToList,
-  cloneGroup,
   deleteGroup,
-  inertKeys,
+  duplicateGroup,
   localMessage,
   nameProblem,
   onlyFallback,
   readGroup,
-  renameDefaultSelected,
   setFlag,
   setIncludeAll,
 } from './model'
@@ -31,7 +29,7 @@ proxy-groups:
     type: url-test
     include-all: true
     tolerance: 50
-  - {name: 只有自动, type: select, proxies: [自动], default-selected: 自动}
+  - {name: 只有自动, type: select, proxies: [自动], mihomo: {hidden: true}}
 rules:
   - DOMAIN,a.test,自动
   - MATCH,节点选择
@@ -69,13 +67,11 @@ describe('names', () => {
 })
 
 describe('reading', () => {
-  it('knows defaults and keys the type ignores', () => {
-    const g = group(base, '自动')
-    expect(g.lazy).toBe(true)
-    expect(g.includeAll).toBe(true)
-    expect(inertKeys(g)).toEqual([])
-    const select = group(base.replace('type: url-test', 'type: select'), '自动')
-    expect(inertKeys(select)).toEqual(['tolerance'])
+  it('takes from the section of Mihomo what its panels hide', () => {
+    expect(group(base, '自动').hidden).toBe(false)
+    expect(group(base, '只有自动').hidden).toBe(true)
+    // In the common part it is no setting.
+    expect(group(base.replace('tolerance: 50', 'hidden: true'), '自动').hidden).toBe(false)
   })
 
   it('spots a group that got only its empty-fallback', () => {
@@ -90,15 +86,11 @@ describe('editing', () => {
   const at = (doc: ReturnType<typeof parseDoc>, name: string) =>
     findNamed(doc, 'proxy-groups', name)!.node
 
-  it('leaves default flags out', () => {
-    const out = edit(base, (doc) => {
-      setFlag(doc, at(doc, '自动'), 'lazy', true, true)
-      setFlag(doc, at(doc, '自动'), 'hidden', true)
-    })!
-    expect(out).not.toContain('lazy')
-    expect(out).toContain('hidden: true')
-    const off = edit(out, (doc) => setFlag(doc, at(doc, '自动'), 'hidden', false))!
-    expect(off).not.toContain('hidden')
+  it('leaves out flags that are off', () => {
+    const on = edit(base, (doc) => setFlag(doc, at(doc, '自动'), 'include-all-proxies', true))!
+    expect(on).toContain('include-all-proxies: true')
+    const off = edit(on, (doc) => setFlag(doc, at(doc, '自动'), 'include-all-proxies', false))!
+    expect(off).toBe(base)
   })
 
   it('creates member lists next to the type', () => {
@@ -111,14 +103,8 @@ describe('editing', () => {
   it('splits include-all when half of it is turned off', () => {
     const out = edit(base, (doc) => setIncludeAll(doc, at(doc, '自动'), 'proxies', false))!
     const g = group(out, '自动')
-    expect(g.includeAll).toBe(false)
-    expect(g.includeAllProviders).toBe(true)
-    expect(g.includeAllProxies).toBe(false)
-  })
-
-  it('follows a rename in default-selected', () => {
-    const out = edit(base, (doc) => renameDefaultSelected(doc, '自动', '最快'))!
-    expect(out).toContain('default-selected: 最快')
+    expect(g.allProviders).toBe(true)
+    expect(g.allProxies).toBe(false)
   })
 
   it('deletes a group and cleans up after it', () => {
@@ -126,17 +112,43 @@ describe('editing', () => {
     const doc = parseDoc(out)
     expect(namedItems(doc, 'proxy-groups').map((g) => g.name)).toEqual(['节点选择', '只有自动'])
     expect(group(out, '节点选择').proxies).toEqual(['A', 'DIRECT'])
-    // The list became empty: the key goes, and so does the stale default.
-    expect(out).toContain('- {name: 只有自动, type: select}')
+    // The list became empty: the key goes.
+    expect(out).toContain('- {name: 只有自动, type: select, mihomo: {hidden: true}}')
     expect(out).toContain('DOMAIN,a.test,DIRECT')
     expect(out).toContain('# 主力')
   })
 
+  it('forgets a deleted group wherever others name it', () => {
+    const text = `proxy-groups:
+  - {name: G, type: select, proxies: [A]}
+  - {name: P, type: select, proxies: [G, A], default-selected: G, sing-box: {default: G}}
+  - name: Q
+    type: select
+    proxies: [A]
+    sing-box:
+      default: G
+      interrupt_exist_connections: true
+    mihomo: {proxies: [A, G]}
+rules:
+  - MATCH,P
+`
+    expect(edit(text, (doc) => deleteGroup(doc, { index: 0, name: 'G' }, ''))).toBe(`proxy-groups:
+  - {name: P, type: select, proxies: [A]}
+  - name: Q
+    type: select
+    proxies: [A]
+    sing-box:
+      interrupt_exist_connections: true
+    mihomo: {proxies: [A]}
+rules:
+  - MATCH,P
+`)
+  })
+
   it('copies a group with its formatting', () => {
-    const out = edit(base, (doc) => {
-      const g = findNamed(doc, 'proxy-groups', '节点选择')!
-      seqOf(doc, 'proxy-groups')!.items.splice(g.index + 1, 0, cloneGroup(g.node, '节点选择 副本'))
-    })!
+    const out = edit(base, (doc) =>
+      duplicateGroup(doc, { index: 0, name: '节点选择' }, '节点选择 副本'),
+    )!
     expect(out).toContain(
       '  - name: 节点选择 副本\n    type: select\n    proxies: [自动, A, DIRECT]',
     )

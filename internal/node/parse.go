@@ -1,7 +1,9 @@
 package node
 
 import (
+	"cmp"
 	"errors"
+	"slices"
 	"strings"
 
 	"go.yaml.in/yaml/v3"
@@ -53,8 +55,11 @@ func (f Format) Label() string {
 // Skipped is an entry of the input that did not become a node.
 type Skipped struct {
 	// Line is 1-based, 0 when unknown.
-	Line   int
-	Text   string
+	Line int
+	// Text is the line as written, or the name of an entry that is not one.
+	Text string
+	// Name is what the entry calls itself, "" when it does not.
+	Name   string
 	Reason string
 }
 
@@ -65,6 +70,33 @@ type Result struct {
 	Format  Format
 	Nodes   []Node
 	Skipped []Skipped
+}
+
+// take adds a node someone can use to the result, and reports any other as
+// skipped.
+func (r *Result) take(n Node, line int, name string) {
+	n, err := usable(n)
+	if err != nil {
+		r.skip(line, name, err.Error())
+		return
+	}
+	r.Nodes = append(r.Nodes, n)
+}
+
+func (r *Result) skip(line int, name, reason string) {
+	r.Skipped = append(r.Skipped, Skipped{Line: line, Text: name, Name: name, Reason: reason})
+}
+
+// Refused are the nodes among what was skipped. The rest, such as lines with
+// news in a subscription, is no loss to anyone.
+func (r Result) Refused() []Skipped {
+	var out []Skipped
+	for _, s := range r.Skipped {
+		if !slices.Contains(notNodes, s.Reason) {
+			out = append(out, s)
+		}
+	}
+	return out
 }
 
 var errUnknown = errors.New("无法识别订阅格式，请检查订阅内容")
@@ -123,27 +155,20 @@ func ParsePasted(text string) (Result, error) {
 		case yaml.MappingNode:
 			if list := valueOf(root, "proxies"); list != nil {
 				r, err := proxyList(list)
-				if err == nil && len(r.Nodes) == 0 {
-					err = errors.New("proxies 中无可用节点")
+				if err != nil {
+					return r, err
 				}
-				return r, err
+				return pastedNodes(r)
 			}
-			if valueOf(root, "type") != nil {
-				var single Node
-				if root.Decode(&single) == nil {
-					return Result{Format: Clash, Nodes: []Node{single}}, nil
-				}
+			if valueOf(root, "type") != nil || valueOf(root, "server") != nil {
+				return pastedNodes(proxies(root))
 			}
 			if r, _ := parseLines(text); len(r.Nodes) > 0 {
 				return r, nil
 			}
 			return Result{}, errors.New("请粘贴单个节点、节点列表，或含 proxies 的配置")
 		case yaml.SequenceNode:
-			r, err := proxyList(root)
-			if err != nil || len(r.Skipped) > 0 || len(r.Nodes) == 0 {
-				return Result{}, errors.New("节点列表格式有误，每项均须包含 name 和 type")
-			}
-			return r, nil
+			return pastedNodes(proxies(root.Content...))
 		}
 	}
 	r, _ := parseLines(text)
@@ -152,16 +177,32 @@ func ParsePasted(text string) (Result, error) {
 
 // pastedNodes insists on a node, as pasting nothing usable is a mistake.
 func pastedNodes(r Result) (Result, error) {
-	if len(r.Nodes) == 0 {
-		return r, errors.New("未识别到节点，请检查分享链接或节点配置")
+	if len(r.Nodes) > 0 {
+		return r, nil
 	}
-	return r, nil
+	if refused := r.Refused(); len(refused) > 0 {
+		return r, errors.New("没有可用的节点：" + refused[0].Reason)
+	}
+	return r, errors.New("未识别到节点，请检查分享链接或节点配置")
 }
 
+// notNodes are the reasons that say nothing about a node.
+var notNodes = []string{notNode, notLine, notShared}
+
+const (
+	notNode   = "不是节点"
+	notLine   = "无法识别"
+	notShared = "不是分享链接"
+)
+
 func clean(text string) string {
-	text = strings.TrimPrefix(text, "\ufeff")
+	text = strings.TrimPrefix(validText(text), "\ufeff")
 	return strings.TrimSpace(strings.ReplaceAll(text, "\r\n", "\n"))
 }
+
+// validText replaces what is not UTF-8, which neither the API nor a config
+// can carry: names cut in the middle of an emoji, for example.
+func validText(s string) string { return strings.ToValidUTF8(s, "\ufffd") }
 
 // yamlRoot is the top node of text read as YAML, nil when it is not YAML.
 func yamlRoot(text string) *yaml.Node {
@@ -181,22 +222,68 @@ func valueOf(m *yaml.Node, key string) *yaml.Node {
 	return nil
 }
 
-// proxyList reads a YAML list of proxy mappings.
-func proxyList(list *yaml.Node) (Result, error) {
-	r := Result{Format: Clash, Nodes: []Node{}}
-	if list.Kind != yaml.SequenceNode {
-		if list.Tag == "!!null" {
-			return r, nil
-		}
-		return Result{}, errors.New("proxies 必须为节点列表")
+// resolved is what an alias stands for, or the node itself.
+func resolved(n *yaml.Node) *yaml.Node {
+	if n.Kind == yaml.AliasNode && n.Alias != nil {
+		return n.Alias
 	}
-	for _, item := range list.Content {
-		var n Node
-		if item.Kind != yaml.MappingNode || item.Decode(&n) != nil {
-			r.Skipped = append(r.Skipped, Skipped{Line: item.Line, Text: item.Value, Reason: "不是节点"})
+	return n
+}
+
+// values counts the values of a YAML node, with what its aliases stand for,
+// up to a limit.
+func values(n *yaml.Node, limit int) int {
+	count := 1
+	for _, c := range resolved(n).Content {
+		if count == limit {
+			break
+		}
+		count += values(c, limit-count)
+	}
+	return count
+}
+
+// Aliases can make a few lines mean millions of values. No node has as many
+// as nodeValues, and no list as many as listValues.
+const (
+	nodeValues = 1 << 16
+	listValues = 1 << 21
+)
+
+// proxies reads YAML nodes as proxies, with how their values are written, as
+// YAML takes names such as 1.10 and passwords such as 0123 for something else
+// than text.
+func proxies(list ...*yaml.Node) Result {
+	r, left := Result{Format: Clash, Nodes: []Node{}}, listValues
+	for _, item := range list {
+		m := resolved(item)
+		if m.Kind != yaml.MappingNode {
+			r.skip(item.Line, m.Value, notNode)
 			continue
 		}
-		r.Nodes = append(r.Nodes, n)
+		count := values(m, nodeValues)
+		if left -= count; count == nodeValues || left < 0 {
+			r.skip(item.Line, "", "内容过多")
+			continue
+		}
+		var y yamlValue
+		if err := m.Decode(&y); err != nil {
+			r.skip(item.Line, "", "格式有误，或有重复的设置")
+			continue
+		}
+		n, _ := y.value.(map[string]any)
+		name, _ := text(n["name"])
+		server, _ := text(n["server"])
+		r.take(n, item.Line, cmp.Or(name, server))
 	}
-	return r, nil
+	return r
+}
+
+// proxyList reads a YAML list of proxies, which can be left empty.
+func proxyList(list *yaml.Node) (Result, error) {
+	list = resolved(list)
+	if list.Kind != yaml.SequenceNode && list.Tag != "!!null" {
+		return Result{}, errors.New("proxies 必须为节点列表")
+	}
+	return proxies(list.Content...), nil
 }

@@ -1,0 +1,96 @@
+{
+  "log": {
+    "disabled": true
+  },
+  "dns": {
+    "servers": [
+      {
+        "type": "local",
+        "tag": "system"
+      }
+    ],
+    "final": "system",
+    "reverse_mapping": true
+  },
+  "http_clients": [
+    {
+      "tag": "mio"
+    }
+  ],
+  "inbounds": [
+    {
+      "type": "mixed",
+      "tag": "mixed-in",
+      "listen": "127.0.0.1",
+      "listen_port": 7890
+    }
+  ],
+  "outbounds": [
+    {
+      "type": "selector",
+      "tag": "Proxy",
+      "outbounds": ["HK 01", "REJECT"]
+    },
+    {
+      "type": "selector",
+      "tag": "GLOBAL",
+      "outbounds": ["Proxy", "HK 01", "DIRECT"],
+      "default": "DIRECT"
+    },
+    {
+      "type": "shadowsocks",
+      "tag": "HK 01",
+      "server": "192.0.2.1",
+      "server_port": 8388,
+      "method": "aes-128-gcm",
+      "password": "pw",
+      "network": "tcp"
+    },
+    {
+      "type": "direct",
+      "tag": "DIRECT"
+    },
+    {
+      "type": "block",
+      "tag": "REJECT"
+    }
+  ],
+  "route": {
+    "rules": [
+      {
+        "clash_mode": "Direct",
+        "outbound": "DIRECT"
+      },
+      {
+        "clash_mode": "Global",
+        "outbound": "GLOBAL"
+      },
+      {
+        "domain_suffix": ["example.com"],
+        "outbound": "Proxy"
+      },
+      {
+        "rule_set": ["geoip-cn"],
+        "outbound": "DIRECT"
+      }
+    ],
+    "rule_set": [
+      {
+        "type": "remote",
+        "tag": "geoip-cn",
+        "format": "binary",
+        "url": "https://mio.example.com/sub/TOKEN/geo/geoip-cn.srs"
+      }
+    ],
+    "final": "Proxy",
+    "default_domain_resolver": "system"
+  },
+  "experimental": {
+    "cache_file": {
+      "enabled": true
+    },
+    "clash_api": {
+      "default_mode": "Global"
+    }
+  }
+}

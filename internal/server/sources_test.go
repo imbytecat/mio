@@ -2,6 +2,7 @@ package server
 
 import (
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -122,8 +123,8 @@ rules:
 	// Devices get the nodes as the library processed them, and nothing of
 	// where they come from.
 	resp, body := f.get("/sub/" + link.Token)
-	for _, want := range []string{`"name":"机场 | HK-1"`, `"udp":true`, `{"name":"家宽 ⌂","type":"socks5","server":"10.0.0.1","port":1080,"dialer-proxy":"HK"}`,
-		`{"name":"HK","type":"select","proxies":["机场 | HK-1"]}`, `{"name":"回家","type":"select","proxies":["家宽 ⌂","DIRECT"]}`, `"GEOIP,private,家宽 ⌂"`} {
+	for _, want := range []string{"{name: 机场 | HK-1, ", "udp: true}", "{name: 家宽 ⌂, type: socks5, server: 10.0.0.1, port: 1080, dialer-proxy: HK}",
+		"{name: HK, type: select, proxies: [机场 | HK-1]}", "{name: 回家, type: select, proxies: [家宽 ⌂, DIRECT]}", "- GEOIP,private,家宽 ⌂\n"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("compiled config lacks %q:\n%s", want, body)
 		}
@@ -144,7 +145,7 @@ rules:
 	if sub.Spec.Prefix != "✈ " {
 		t.Fatalf("update: %v", sub)
 	}
-	if _, body := f.get("/sub/" + link.Token); !strings.Contains(body, `"name":"✈ HK-1"`) {
+	if _, body := f.get("/sub/" + link.Token); !strings.Contains(body, "{name: ✈ HK-1, ") {
 		t.Errorf("edited source not compiled:\n%s", body)
 	}
 
@@ -185,22 +186,58 @@ rules:
 	f.publish(p.Id, draft.Rev)
 	call(f, f.DeleteSource, &v1.DeleteSourceRequest{Id: set.Id})
 	spare := f.source(&v1.SourceSpec{Name: "备用", Kind: nodes, Nodes: "- {name: b, type: direct}"})
-	call(f, f.ReorderSources, &v1.ReorderSourcesRequest{Ids: []string{spare.Id, sub.Id}})
-	if list = call(f, f.ListSources, &v1.ListSourcesRequest{}).Sources; len(list) != 2 || list[0].Id != spare.Id {
+	if list = call(f, f.ListSources, &v1.ListSourcesRequest{}).Sources; len(list) != 2 || list[0].Id != sub.Id || list[1].Id != spare.Id {
 		t.Errorf("order: %+v", list)
 	}
 	if _, err := f.store.DB().Exec(`UPDATE upstream SET fetched = fetched - 7 * 86400, attempted = attempted - 7 * 86400`); err != nil {
 		t.Fatal(err)
 	}
 	f.server.prune()
-	var n int
-	f.store.DB().QueryRow(`SELECT count(*) FROM upstream WHERE url = ?`, f.upstream.URL+"/sub").Scan(&n)
-	if n != 1 {
-		t.Errorf("the library's download was pruned")
+	if entry, err := f.server.sources.Get(sub.Id); err != nil || f.server.fetcher.State(entry.Spec.Request()) == nil {
+		t.Errorf("the library's download was pruned: %v", err)
 	}
 	sub = call(f, f.RefreshSource, &v1.RefreshSourceRequest{Id: sub.Id}).Source
 	if sub.State.Status != ready || time.Since(time.Unix(sub.State.Fetched, 0)) > time.Minute {
 		t.Errorf("refresh: %v", sub.State)
+	}
+}
+
+// Nodes nobody could use are left out and said to be, and what comes back in
+// place of a subscription does not cost devices the nodes from before.
+func TestSubscriptionProblems(t *testing.T) {
+	f := newFixture(t)
+	f.login()
+	var body atomic.Value
+	body.Store("trojan://s3cret@a.example:443#%E9%A6%99%E6%B8%AF\ntrojan://a.example:443#%E7%BE%8E%E5%9B%BD\nSTATUS=剩余 3 天\nss://bm90LWEtY2lwaGVyOnMzY3JldA@a.example:443#JP\n")
+	airport := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, body.Load().(string)) }))
+	defer airport.Close()
+	src := f.source(&v1.SourceSpec{Name: "机场", Kind: subscription, Url: airport.URL})
+	src = call(f, f.RefreshSource, &v1.RefreshSourceRequest{Id: src.Id}).Source
+	if src.State.Status != ready || src.State.Count != 1 || src.State.Total != 1 || src.State.Skipped != 2 {
+		t.Errorf("state: %v", src.State)
+	}
+	preview := call(f, f.PreviewSource, &v1.PreviewSourceRequest{Spec: src.Spec})
+	if len(preview.Nodes) != 1 || len(preview.Skipped) != 2 || preview.Skipped[0].Text != "美国" || preview.Skipped[0].Line != 2 ||
+		preview.Skipped[0].Reason != "缺少密码" || preview.Skipped[1].Text != "JP" || strings.Contains(preview.String(), "s3cret") {
+		t.Errorf("preview: %v", preview)
+	}
+
+	p := f.template("家里", "blank").Info
+	draft := f.draft(p.Id, p.DraftRev, "proxy-providers:\n  机场: {type: http, url: "+source.Ref(src.Id)+
+		"}\nproxy-groups:\n  - {name: P, type: select, include-all: true}\nrules:\n  - MATCH,P\n")
+	f.publish(p.Id, draft.Rev)
+	link := f.link(p.Id, "手机")
+	for junk, want := range map[string]string{
+		"<html>502</html>": "网页", "# maintenance": "无法识别", `{"error": "busy"}`: "proxies", "proxies: []": "没有节点", "trojan://a.example:443#a": "缺少密码",
+	} {
+		body.Store(junk)
+		src = call(f, f.RefreshSource, &v1.RefreshSourceRequest{Id: src.Id}).Source
+		if src.State.Status != staleState || src.State.Count != 1 || !strings.Contains(src.State.Error, want) {
+			t.Errorf("%s: %v", junk, src.State)
+		}
+		if resp, file := f.get("/sub/" + link.Token); resp.StatusCode != 200 || !strings.Contains(file, "{name: 香港, type: trojan") {
+			t.Errorf("%s: %d\n%s", junk, resp.StatusCode, file)
+		}
 	}
 }
 

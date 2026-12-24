@@ -6,7 +6,8 @@ import { Button } from '@/components/ui/button'
 import { Field, Input } from '@/components/ui/input'
 import { Glow } from '@/components/ui/misc'
 import { api, errorMessage } from '@/lib/api'
-import { queryClient } from '@/lib/query'
+import { queries, queryClient } from '@/lib/query'
+import { useEditor } from '@/store/editor'
 
 function AuthCard({
   title,
@@ -37,19 +38,19 @@ function AuthCard({
   )
 }
 
-function signedIn() {
-  // Keep the session query itself: the app is subscribed to it and re-renders on the update.
-  queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== 'session' })
-  queryClient.setQueryData(['session'], { setupRequired: false, authenticated: true })
-}
+const signedIn = () =>
+  queryClient.setQueryData(queries.session.queryKey, { setupRequired: false, authenticated: true })
 
 export function Login() {
   const [password, setPassword] = useState('')
   const login = useMutation({ mutationFn: () => api.login(password), onSuccess: signedIn })
+  const unsaved = useEditor((s) => s.text !== s.saved)
   return (
     <AuthCard
       title="登录 Mio"
-      description="代理订阅转换与配置管理"
+      description={
+        unsaved ? '登录已过期。重新登录后将继续保存未保存的修改。' : '代理订阅转换与配置管理'
+      }
       footer={
         <>
           忘记密码？在服务器上运行{' '}

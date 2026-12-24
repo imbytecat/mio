@@ -16,7 +16,7 @@ import { Field, Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/menu'
 import { referencesTo } from '@/lib/refs'
 import { ensureSeq, newItem } from '@/lib/yaml'
-import { apply, undoAction, useDoc, useOutboundNames } from '@/store/editor'
+import { change, undoAction, useDoc, useOutboundNames } from '@/store/editor'
 
 import { SwitchRow } from './fields'
 import { TypeIcon } from './group-list'
@@ -49,17 +49,12 @@ function AddGroupForm({
 
   const create = () => {
     if (!trimmed || problem) return
-    const ok = apply((d) => {
+    const made = change(`新建策略组「${trimmed}」`, (d) => {
       const seq = ensureSeq(d, 'proxy-groups')
-      const value: Record<string, unknown> = { name: trimmed, type }
-      if (all) value['include-all'] = true
+      const value = { name: trimmed, type, ...(all && { 'include-all': true }) }
       seq.items.push(newItem(d, seq, value))
-    }, `新建策略组「${trimmed}」`)
-    if (!ok) {
-      toast.error('YAML 语法错误，请先在 YAML 页修复')
-      return
-    }
-    onCreated(trimmed)
+    })
+    if (made) onCreated(trimmed)
   }
 
   return (
@@ -169,20 +164,14 @@ function DeleteForm({
   const doc = useDoc()
   const refs = useMemo(() => referencesTo(doc, group.name), [doc, group.name])
   const rules = refs.filter((r) => r.path[0] === 'rules')
-  const members = refs.filter((r) => r.path[0] === 'proxy-groups' && r.path[2] === 'proxies')
-  const others = refs.filter((r) => !rules.includes(r) && !members.includes(r))
+  const groups = [...new Set(refs.flatMap((r) => r.group ?? []))]
+  const others = refs.filter((r) => !rules.includes(r) && r.group === undefined)
   const [target, setTarget] = useState('')
 
   const run = () => {
-    const ok = apply((d) => deleteGroup(d, group, target), `删除策略组「${group.name}」`)
-    if (!ok) {
-      toast.error('YAML 语法错误，请先在 YAML 页修复')
-      return
-    }
+    if (!change(`删除策略组「${group.name}」`, (d) => deleteGroup(d, group, target))) return
     onDone()
-    toast.success(`已删除策略组「${group.name}」`, {
-      action: undoAction(),
-    })
+    toast.success(`已删除策略组「${group.name}」`, { action: undoAction() })
   }
 
   return (
@@ -205,12 +194,9 @@ function DeleteForm({
         </Field>
       )}
 
-      {members.length > 0 && (
+      {groups.length > 0 && (
         <p className="text-[13px] leading-relaxed text-muted-foreground">
-          将从以下策略组中移除：
-          <span className="text-foreground">
-            {members.map((r) => r.where.replace(/^策略组「(.*)」的成员$/, '$1')).join('、')}
-          </span>
+          将从以下策略组中移除：<span className="text-foreground">{groups.join('、')}</span>
         </p>
       )}
 

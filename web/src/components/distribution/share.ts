@@ -1,10 +1,13 @@
-import { isCollection, isMap, isScalar, isSeq, visit } from 'yaml'
+import { isCollection, isMap, isScalar, isSeq, visit, type YAMLMap } from 'yaml'
 
 import { SLOT } from '@/components/library/model'
 import { ruleLines } from '@/components/rulesets/model'
+import { anchorOf, sourcesOf, type Shared } from '@/lib/anchors'
+import { anchored, plainKey, SECTIONS, serverOutbound, withOutbound } from '@/lib/refs'
 import { splitRule } from '@/lib/rules'
-import { ruleSetIdOf } from '@/lib/rulesets'
+import { librarySets } from '@/lib/rulesets'
 import type { RuleSet } from '@/lib/types'
+import { quoted } from '@/lib/utils'
 import {
   bool,
   edit,
@@ -13,17 +16,30 @@ import {
   mapOf,
   namedItems,
   root,
-  seqOf,
+  section,
   setValue,
   str,
   type Doc,
 } from '@/lib/yaml'
 
+import {
+  commentsOut,
+  holdsCredential,
+  isCredential,
+  isCredentialKey,
+  isNode,
+  isSubscription,
+  linkWarning,
+  looksRandom,
+  withoutLogin,
+} from './secrets'
+
 // A profile goes to someone else's Mio without what is the sender's alone:
-// nodes, where subscriptions come from, passwords and keys. Its groups,
-// rules and settings go as they are, comments included, less the nodes
-// they name, and the rule sets of the library as what they hold, which the
-// receiver's Mio puts into its own library.
+// nodes, where subscriptions come from, passwords and keys, those in
+// anchors and in the settings of a single kernel included. Its groups, rules
+// and settings go as they are, comments included, less the nodes they name,
+// and the rule sets of the library as what they hold, which the receiver's
+// Mio puts into its own library.
 
 /** What sharing took out, and what is worth a look before sending. */
 export interface ShareReport {
@@ -44,8 +60,8 @@ export interface ShareReport {
 /** Keys of a provider that say where its nodes come from. */
 const ORIGIN = ['url', 'path', 'interval', 'header', 'proxy', 'size-limit', 'format', 'payload']
 
-/** Top-level settings with passwords, keys or inbound users, as the dialog names them. */
-const SECRETS: [string, string][] = [
+/** Settings of Mihomo with passwords, keys or inbound users, as the dialog names them. */
+const SECRETS = new Map([
   ['secret', 'secret（控制接口密码）'],
   ['authentication', 'authentication（代理的用户名和密码）'],
   ['tls', 'tls（证书和私钥）'],
@@ -53,7 +69,24 @@ const SECRETS: [string, string][] = [
   ['ss-config', 'ss-config（入站密码）'],
   ['vmess-config', 'vmess-config（入站密码）'],
   ['tuic-server', 'tuic-server（入站密码）'],
-]
+])
+
+// What settings mean, whichever kernel they are for; see plainKey.
+
+/** Lists whose entries are of no use without the credentials in them. */
+const ENTRIES = /^(proxies|outbounds|endpoints|inbounds)$/
+/** Mappings with names for keys, such as those of hosts. */
+const NAMED = /^(hosts|predefined|(proxy-server-)?nameserver-policy|sub-rules)$/
+/** Settings with names for values. */
+const NAMES = /^(name|tag|use|proxies|outbounds?|final|(.+-)?detour|dialer-proxy)$/
+/** What groups choose from, except for providers. */
+const MEMBERS = /^(proxies|outbounds)$/
+/** What a node or a download goes through. */
+const DIALER = /^(dialer-proxy|proxy|(.+-)?detour)$/
+/** What a group picks. */
+const CHOICE = /^(empty-fallback|default-selected|default)$/
+/** Request headers that say nothing about who sends them. */
+const PLAIN_HEADER = /^(user-agent|accept(-.+)?|host|referer)$/
 
 /**
  * The profile as it can be shared, or null when its YAML does not parse.
@@ -72,180 +105,348 @@ export function shareable(
     removed: [],
     checks: [],
   }
-  const yaml = edit(text, (doc) => {
-    dropNodes(doc, nodes, report)
-    leaveSlots(doc, report)
+  const yaml = edit(text, (doc, shared) => {
+    const sources = new Set<unknown>()
+    dropNodes(doc, shared, sources, report)
+    leaveSlots(doc, shared, sources, report)
+    const { subscriptions, unlocked } = dropPrivate(doc, shared, sources, report)
+    dropNames(doc, new Set([...report.nodes, ...nodes]), subscriptions, report)
     writeRuleSets(doc, ruleSets, report)
-    dropSecrets(doc, report)
-    review(doc, report)
+    review(doc, unlocked, report)
   })
   if (yaml === null) return null
-  // Links anywhere, comments included, may carry a token.
-  yaml.split('\n').forEach((line, i) => {
-    for (const [url] of line.matchAll(/\b[a-z][\w+.-]*:\/\/[^\s'"<>,\]}]+/gi)) {
-      if (credentialed(url))
-        report.checks.push(`第 ${i + 1} 行的链接包含参数或账号，请检查是否含有令牌`)
-    }
-  })
+  reviewLines(yaml, report)
   return { yaml, report }
 }
 
-/** Takes the sender's nodes out: those written into the config, and the library's where named. */
-function dropNodes(doc: Doc, library: readonly string[], report: ShareReport) {
-  const top = root(doc)
-  const loose = namedItems(doc, 'proxies')
-    .map((n) => n.name)
-    .filter(Boolean)
-  if (top.has('proxies')) {
-    report.nodes = loose
-    top.delete('proxies')
+/**
+ * Collects the anchored parts that something taken out was made of, as they
+ * say the same. Texts count when they are private themselves, unlike a
+ * cipher that nodes have in common.
+ */
+function addSources(to: Set<unknown>, shared: Shared, node: unknown, secret = true) {
+  for (const source of sourcesOf(shared, node)) {
+    if (to.has(source) || (isScalar(source) && !secret)) continue
+    to.add(source)
+    addSources(to, shared, source, secret)
   }
-  const gone = new Set([...loose, ...library])
-  if (gone.size === 0) return
-  const named = new Set<string>()
-  for (const g of namedItems(doc, 'proxy-groups')) {
-    const fallback = str(g.node.get('empty-fallback'))
-    if (gone.has(fallback)) {
-      g.node.delete('empty-fallback')
-      named.add(fallback)
-    }
-    const list = g.node.get('proxies', true)
-    if (!isSeq(list)) continue
-    const kept = list.items.filter((item) => {
-      const name = isScalar(item) ? String(item.value) : ''
-      if (!gone.has(name)) return true
-      named.add(name)
-      return false
-    })
-    if (kept.length === list.items.length) continue
-    list.items = kept
-    if (kept.length > 0) continue
-    g.node.delete('proxies')
-    const more = g.node.has('use') || bool(g.node.get('include-all'))
-    if (!more && !bool(g.node.get('include-all-providers')))
-      report.checks.push(`策略组「${g.name}」在分享副本中无可用成员`)
+  if (isSeq(node)) for (const item of node.items) addSources(to, shared, item, secret)
+  if (!isMap(node)) return
+  for (const { key, value } of node.items) {
+    const name = plainKey(key)
+    addSources(to, shared, value, name === 'server' || isCredentialKey(name))
   }
-  for (const { name, node } of keyedItems(doc, 'proxy-providers')) {
-    const dialer = str(node.get('dialer-proxy'))
-    if (!gone.has(dialer)) continue
-    node.delete('dialer-proxy')
-    named.add(dialer)
-    report.checks.push(`「${name}」的前置代理「${dialer}」已从分享副本中移除`)
-  }
-  for (const item of seqOf(doc, 'rules')?.items ?? []) {
-    const rule = isScalar(item) ? String(item.value) : ''
-    const { target } = splitRule(rule)
-    if (gone.has(target))
-      report.checks.push(`规则「${rule}」引用的节点「${target}」未包含在分享副本中`)
-  }
-  report.named = [...named].filter((n) => !loose.includes(n))
 }
 
-function leaveSlots(doc: Doc, report: ShareReport) {
-  for (const { name, node } of keyedItems(doc, 'proxy-providers')) {
+/** Takes out the nodes written into the config. */
+function dropNodes(doc: Doc, shared: Shared, sources: Set<unknown>, report: ShareReport) {
+  const top = root(doc)
+  report.nodes = namedItems(doc, 'proxies')
+    .map((n) => n.name)
+    .filter(Boolean)
+  addSources(sources, shared, top.get('proxies', true))
+  top.delete('proxies')
+}
+
+/** Leaves of every provider its name and how the profile uses it. */
+function leaveSlots(doc: Doc, shared: Shared, sources: Set<unknown>, report: ShareReport) {
+  const providers = keyedItems(doc, 'proxy-providers')
+  const { maps } = anchored(doc)
+  for (const { node } of providers) {
+    const from = sourcesOf(shared, node)
+    for (const map of [node, ...maps.filter((m) => from.has(m))]) {
+      for (const key of ['url', 'header', 'payload'])
+        addSources(sources, shared, map.get(key, true))
+      for (const key of ORIGIN) map.delete(key)
+    }
+  }
+  for (const { name, node } of providers) {
     report.slots.push(name)
-    for (const key of ORIGIN) node.delete(key)
     setValue(doc, node, 'type', 'http')
     const at = node.items.findIndex((p) => keyOf(p.key) === 'type')
     node.items.splice(at + 1, 0, doc.createPair('url', SLOT))
   }
 }
 
+/** Whether a value goes, by the keys down to it and the list or mapping it is in. */
+type Judge = (value: unknown, path: readonly string[], inside: unknown) => boolean
+
+/**
+ * Takes what goes out of a value, and what that leaves empty. True when the
+ * value goes itself. The items of a list have the path of the list.
+ */
+function prune(value: unknown, goes: Judge, path: string[] = [], inside: unknown = null): boolean {
+  if (goes(value, path, inside)) return true
+  if (!isCollection(value) || value.items.length === 0) return false
+  if (isMap(value))
+    value.items = value.items.filter((p) => !prune(p.value, goes, [...path, keyOf(p.key)], value))
+  else value.items = value.items.filter((item) => !prune(item, goes, path, value))
+  return value.items.length === 0
+}
+
+/** What an entry of a list is called, in Mihomo or in sing-box. */
+const nameOf = (map: YAMLMap) => str(map.get('name')) || str(map.get('tag'))
+
+/**
+ * Takes out what is private for certain, wherever it is and whatever the
+ * block around it is called. Returns the names of the subscriptions among
+ * it, and whether a control interface lost its password.
+ */
+function dropPrivate(doc: Doc, shared: Shared, sources: Set<unknown>, report: ShareReport) {
+  const nodes = new Set(report.nodes)
+  const removed = new Set<string>()
+  const checks = new Set<string>()
+  const subscriptions = new Set<string>()
+  let unlocked = false
+
+  const goes: Judge = (value, path) => {
+    const [section = ''] = path
+    const key = path.at(-1) ?? ''
+    const parent = plainKey(path.at(-2) ?? '')
+    const name = NAMED.test(parent) ? '' : plainKey(key)
+    const where = path.length > 1 ? `${section} 中的 ${key}` : key
+    const lose = (what = where) => {
+      addSources(sources, shared, value)
+      removed.add(what)
+      return true
+    }
+
+    if (sources.has(value) && !SECTIONS.has(section)) return true
+    const filled = isCollection(value) ? value.items.length > 0 : str(value) !== ''
+    if (name === 'secret' && filled) unlocked = true
+    // Settings of Mihomo are at the top, or in a section of their own.
+    const label = path.length === (section === 'mihomo' ? 2 : 1) ? SECRETS.get(name) : undefined
+    // An empty setting is not news.
+    if (label) return filled ? lose(label) : true
+    if (isCredential(name, value)) return lose()
+    if (section === 'dae' && path.length === 2 && /^(node|subscription)$/.test(name)) return lose()
+
+    if (isMap(value)) {
+      if (isNode(value) || (ENTRIES.test(name) && holdsCredential(value))) {
+        const node = nameOf(value)
+        if (!node || name === 'inbounds') return lose()
+        addSources(sources, shared, value)
+        nodes.add(node)
+        return true
+      }
+      if (!SECTIONS.has(section) && isSubscription(value)) {
+        subscriptions.add(key)
+        return lose(`${where}（订阅地址）`)
+      }
+    }
+    if (isScalar(value)) {
+      const text = str(value)
+      const header = /^headers?$/.test(parent)
+      if (withoutLogin(text) !== text) {
+        value.value = withoutLogin(text)
+        removed.add(`${where}（账号和密码）`)
+      } else if (header ? !PLAIN_HEADER.test(name) : !NAMES.test(name) && looksRandom(text)) {
+        checks.add(`${where} 可能是令牌或密钥，请检查`)
+      }
+    }
+    return false
+  }
+
+  // Anchors come before what is made of them, so finding more takes another look.
+  let known: number
+  do {
+    known = sources.size
+    prune(root(doc), goes)
+  } while (sources.size > known)
+
+  report.nodes = [...nodes]
+  report.removed.push(...removed)
+  report.checks.push(...checks)
+  for (const slot of report.slots) subscriptions.delete(slot)
+  return { subscriptions, unlocked }
+}
+
+/** The text of a rule in a line, which may have more to say about it. */
+const lineOf = (value: unknown, inside: unknown) =>
+  isMap(value) ? str(value.get('rule')) : isSeq(inside) ? str(value) : ''
+
+/** Where a rule sends traffic: one in a line, one of sing-box, or its final one. */
+function targetOf(value: unknown, key: string, inside: unknown): string {
+  const line = lineOf(value, inside)
+  if (line) return splitRule(line).target
+  if (isMap(value)) return str(value.get('outbound'))
+  return key === 'final' ? str(value) : ''
+}
+
+/** Takes the names of what is gone out of all that chooses from it or goes through it. */
+function dropNames(
+  doc: Doc,
+  gone: ReadonlySet<string>,
+  subscriptions: ReadonlySet<string>,
+  report: ShareReport,
+) {
+  const named = new Set<string>()
+  const checks = new Set<string>()
+  const isGone = (key: string, name: string) =>
+    key === 'use' ? subscriptions.has(name) : MEMBERS.test(key) && gone.has(name)
+
+  /** Whether a group chose only from what is gone. */
+  const isEmptied = (group: YAMLMap) => {
+    if (bool(group.get('include-all')) || bool(group.get('include-all-providers'))) return false
+    const members = group.items.flatMap(({ key, value }) => {
+      const name = plainKey(key)
+      if (!isSeq(value) || !(name === 'use' || MEMBERS.test(name))) return []
+      return value.items.map((item) => isGone(name, str(item)))
+    })
+    return members.length > 0 && members.every(Boolean)
+  }
+
+  const goes: Judge = (value, path, inside) => {
+    const [section = ''] = path
+    const key = plainKey(path.at(-1) ?? '')
+    const text = str(value)
+
+    const target = targetOf(value, key, inside)
+    if (gone.has(target)) {
+      // Mio has the receiver choose another outbound for rules of the
+      // profile, but a client does not even start with one of its own.
+      const line = lineOf(value, inside)
+      if (line && section !== 'mihomo') {
+        checks.add(`规则「${line}」引用的节点「${target}」未包含在分享副本中`)
+        return false
+      }
+      named.add(target)
+      checks.add(`${section} 中引用节点「${target}」的规则已从分享副本中移除`)
+      return true
+    }
+
+    if (isMap(value) && nameOf(value) && isEmptied(value))
+      checks.add(`策略组「${nameOf(value)}」在分享副本中无可用成员`)
+    if (!isScalar(value)) return false
+
+    // Anchors apart from the sections of the profile may be called anything.
+    const apart = !SECTIONS.has(section) && Boolean(anchorOf(value) ?? anchorOf(inside))
+    if (isGone(key, text) || (apart && (gone.has(text) || subscriptions.has(text)))) {
+      named.add(text)
+      return true
+    }
+    if (gone.has(text) && (DIALER.test(key) || CHOICE.test(key))) {
+      named.add(text)
+      if (DIALER.test(key)) {
+        const holders = path.slice(0, -1).filter((k) => k !== 'override')
+        const holder = (isMap(inside) && nameOf(inside)) || holders.at(-1)
+        checks.add(`「${holder}」的前置代理「${text}」已从分享副本中移除`)
+      }
+      return true
+    }
+    const outbound = serverOutbound(text)
+    if (gone.has(outbound) && (apart || path.some((k) => /^dns$|nameserver/.test(k)))) {
+      value.value = withOutbound(text, '')
+      named.add(outbound)
+      checks.add(`DNS「${text}」的出站「${outbound}」已从分享副本中移除`)
+    }
+    return false
+  }
+
+  // Groups first: what is left of them matters most.
+  prune(section(doc, 'proxy-groups'), goes, ['proxy-groups'])
+  prune(root(doc), goes)
+  report.named = [...named].filter((n) => gone.has(n) && !report.nodes.includes(n))
+  report.checks.push(...checks)
+}
+
 /**
  * Writes the sets of the rule library out: a list's address, or the rules
- * written by hand, under a comment that names it as the library does.
+ * written by hand, with the name and note they have in the library.
  */
 function writeRuleSets(doc: Doc, library: RuleSet[] | undefined, report: ShareReport) {
   const byId = new Map((library ?? []).map((s) => [s.id, s]))
+  const used = librarySets(doc)
   const written: string[] = []
   for (const pair of mapOf(doc, 'rule-providers')?.items ?? []) {
     const name = keyOf(pair.key)
-    const node = pair.value
-    const id =
-      isMap(node) && str(node.get('type')) === 'http' ? ruleSetIdOf(str(node.get('url'))) : null
+    const id = used.get(name)
     if (!id) continue
     const set = byId.get(id)
     if (!set) {
       report.checks.push(`规则集「${name}」不存在，接收方需手动补充`)
       continue
     }
+    const about = {
+      ...(set.name !== name ? { name: set.name } : {}),
+      ...(set.note ? { note: set.note } : {}),
+    }
     pair.value =
       set.kind === 'remote'
         ? doc.createNode(
             {
+              ...about,
               type: 'http',
               behavior: set.behavior,
-              url: set.url,
+              url: withoutLogin(set.url ?? ''),
               ...(set.interval ? { interval: set.interval } : {}),
             },
             { flow: true },
           )
         : doc.createNode({
+            ...about,
             type: 'inline',
             behavior: set.behavior,
             payload: ruleLines(set.text ?? ''),
           })
-    if (isScalar(pair.key)) {
-      pair.key.commentBefore = [set.name, set.note]
-        .filter(Boolean)
-        .map((l) => ` ${l}`)
-        .join('\n')
-    }
     report.ruleSets.push(set.name)
-    if (set.kind === 'manual') written.push(`「${set.name}」`)
+    if (set.url && withoutLogin(set.url) !== set.url)
+      report.removed.push(`规则集「${set.name}」链接（账号和密码）`)
+    if (set.kind === 'manual') written.push(set.name)
   }
   const check = '请检查是否包含内网或私人服务器地址'
   // A long list goes after the sentence, so the sentence still reads.
   if (written.length > 3)
-    report.checks.push(`${written.length} 个自定义规则集将完整导出，${check}：${written.join('')}`)
+    report.checks.push(`${written.length} 个自定义规则集将完整导出，${check}：${quoted(written)}`)
   else if (written.length > 0)
-    report.checks.push(`自定义规则集${written.join('')}将完整导出，${check}`)
+    report.checks.push(`自定义规则集${quoted(written)}将完整导出，${check}`)
 }
 
-function dropSecrets(doc: Doc, report: ShareReport) {
-  const top = root(doc)
-  const secret = str(top.get('secret'))
-  for (const [key, label] of SECRETS) {
-    const v: unknown = top.get(key, true)
-    if (!top.delete(key)) continue
-    const filled = isCollection(v) ? v.items.length > 0 : isScalar(v) && str(v.value) !== ''
-    if (filled) report.removed.push(label)
-  }
-  const controller = str(top.get('external-controller'))
-  if (secret && open(controller))
-    report.checks.push(`控制接口 ${controller} 对外开放，副本已移除访问密钥，接收方需重新设置`)
-}
+/** The addresses of this device for itself. */
+const LOOPBACK = /^(127(\.\d{1,3}){3}|::1|localhost)$/
 
 /** Whether an address listens beyond this device. */
 function open(address: string): boolean {
   if (!address) return false
   const at = address.lastIndexOf(':')
   const host = (at >= 0 ? address.slice(0, at) : address).replace(/^\[|\]$/g, '')
-  return !['127.0.0.1', 'localhost', '::1'].includes(host)
+  return !LOOPBACK.test(host)
 }
 
-function review(doc: Doc, report: ShareReport) {
-  const dns = mapOf(doc, 'dns')
-  if (dns) {
-    const seen = new Set<string>()
-    visit(dns, {
-      Scalar(_, node) {
-        const server = typeof node.value === 'string' ? node.value : ''
-        const why = privateDNS(server)
-        if (!why || seen.has(server)) return
-        seen.add(server)
-        report.checks.push(`DNS「${server}」${why}`)
-      },
-    })
+/** Finds what is worth a look: open control interfaces, personal DNS servers and hosts. */
+function review(doc: Doc, unlocked: boolean, report: ShareReport) {
+  const controllers = new Set<string>()
+  const servers = new Set<string>()
+  const hosts = new Set<string>()
+  const look = (server: string) => {
+    const why = privateDNS(server)
+    if (why) servers.add(`DNS「${server}」${why}`)
   }
-  // Templates point localhost at this device; anything else is the sender's.
-  const own = (mapOf(doc, 'hosts')?.items ?? [])
-    .filter((p) => !loopback(p.value))
-    .map((p) => keyOf(p.key))
-  if (own.length > 0) {
-    const names = own.slice(0, 3).join('、') + (own.length > 3 ? ' 等' : '')
+  visit(doc, {
+    Pair(_, { key, value }) {
+      const name = plainKey(key)
+      const address = str(value)
+      if (unlocked && name === 'external-controller' && open(address))
+        controllers.add(`控制接口 ${address} 对外开放，副本已移除访问密钥，接收方需重新设置`)
+      if (!isMap(value)) return
+      if (name === 'dns') {
+        visit(value, {
+          Scalar: (__, node) => look(str(node)),
+          // sing-box writes the parts of an address apart.
+          Map: (__, map) =>
+            look(`${str(map.get('type'))}://${str(map.get('server'))}${str(map.get('path'))}`),
+        })
+      }
+      // Templates point localhost at this device; anything else is the sender's.
+      if (name === 'hosts' || name === 'predefined')
+        for (const p of value.items) if (!loopback(p.value)) hosts.add(keyOf(p.key))
+    },
+  })
+  report.checks.push(...controllers, ...servers)
+  if (hosts.size > 0) {
+    const names = [...hosts].slice(0, 3).join('、') + (hosts.size > 3 ? ' 等' : '')
     report.checks.push(
-      `Hosts 包含 ${own.length} 条自定义解析（${names}），请检查是否包含内网或私人服务器地址`,
+      `Hosts 包含 ${hosts.size} 条自定义解析（${names}），请检查是否包含内网或私人服务器地址`,
     )
   }
 }
@@ -253,7 +454,7 @@ function review(doc: Doc, report: ShareReport) {
 /** Whether a hosts entry points only at this device. */
 function loopback(value: unknown): boolean {
   if (isSeq(value)) return value.items.length > 0 && value.items.every(loopback)
-  return isScalar(value) && /^(127(\.\d{1,3}){3}|::1|localhost)$/.test(str(value.value))
+  return isScalar(value) && LOOPBACK.test(str(value))
 }
 
 /** Why a DNS server may be the sender's own, or null. */
@@ -273,12 +474,14 @@ export function privateDNS(server: string): string | null {
   return null
 }
 
-/** Whether a link carries a query or credentials, where tokens usually are. */
-function credentialed(url: string): boolean {
-  try {
-    const u = new URL(url)
-    return u.search !== '' || u.username !== '' || u.password !== ''
-  } catch {
-    return false
-  }
+/** Finds links and comments that may still tell. Lines with the same trouble share a check. */
+function reviewLines(yaml: string, report: ShareReport) {
+  const lines = new Map<string, number[]>()
+  yaml.split('\n').forEach((line, i) => {
+    const links = line.match(/\b[a-z][\w+.-]*:\/\/[^\s'"<>,\]}]+/gi) ?? []
+    const reasons = new Set(links.map(linkWarning))
+    if (commentsOut(line)) reasons.add('的注释可能包含密码或密钥，请检查')
+    for (const why of reasons) if (why) lines.set(why, [...(lines.get(why) ?? []), i + 1])
+  })
+  for (const [why, at] of lines) report.checks.push(`第 ${at.join('、')} 行${why}`)
 }

@@ -3,18 +3,19 @@ package profile
 import (
 	"fmt"
 	"maps"
-	"net/url"
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/imbytecat/mio/internal/node"
+	"github.com/imbytecat/mio/internal/rule"
+	"github.com/imbytecat/mio/internal/source"
 )
 
 var groupTypes = []string{"select", "url-test", "fallback", "load-balance"}
 
-// Check returns structural and semantic problems. Errors would make Mihomo
-// refuse the config, or keep Mio from compiling it; warnings point at things
-// that are probably mistakes.
+// Check returns structural and semantic problems. Errors keep a profile from
+// being published; warnings point at things that are probably mistakes.
 //
 // placed is what Place gives for the providers whose nodes Mio knows. Their
 // nodes can be named like any outbound: as group members, rule targets and
@@ -22,15 +23,15 @@ var groupTypes = []string{"select", "url-test", "fallback", "load-balance"}
 // else has may be one of them, which is only a warning.
 func (c *Config) Check(placed map[string][]ProviderNode) []Diagnostic {
 	d := &checker{c: c, out: slices.Clone(c.Problems), placed: placed, nodeOf: map[string]string{}, named: map[string]bool{}}
+	d.settings()
+	d.sections()
 	d.names()
 	d.proxies()
 	d.groups()
 	d.rules()
+	d.exits()
 	d.proxyProviders()
 	d.ruleProviders()
-	if d.out == nil {
-		d.out = []Diagnostic{}
-	}
 	return d.out
 }
 
@@ -53,6 +54,11 @@ func (d *checker) add(level string, line int, msg string, path ...any) {
 	d.out = append(d.out, Diagnostic{Level: level, Path: path, Line: line, Message: msg})
 }
 
+// adoptable reports what Adopt moves to where profiles keep it.
+func (d *checker) adoptable(line int, msg string, path ...any) {
+	d.out = append(d.out, Diagnostic{Level: "error", Path: path, Line: line, Message: msg, Fix: FixAdopt})
+}
+
 // outbound checks a name the config uses as an outbound. msg says it is
 // missing, which is certain only once the nodes of every source are known.
 func (d *checker) outbound(name string, line int, msg string, path ...any) {
@@ -73,8 +79,10 @@ func (d *checker) names() {
 		d.outbounds[b] = "builtin"
 	}
 	for i, p := range d.c.Proxies {
+		if p.Err != "" {
+			d.add("error", p.Line, p.problem(), "proxies", i)
+		}
 		if p.Name == "" {
-			d.add("error", p.Line, "节点缺少 name", "proxies", i)
 			continue
 		}
 		if kind, taken := d.outbounds[p.Name]; taken {
@@ -87,14 +95,14 @@ func (d *checker) names() {
 		}
 		d.outbounds[p.Name] = "proxy"
 	}
-	for i, g := range d.c.Groups {
+	for _, g := range d.c.Groups {
 		if g.Name == "" {
-			d.add("error", g.Line, "策略组缺少 name", "proxy-groups", i)
+			d.add("error", g.Line, "策略组缺少 name", "proxy-groups", g.index)
 			continue
 		}
 		if kind, taken := d.outbounds[g.Name]; taken {
 			what := map[string]string{"builtin": "内置出口", "proxy": "节点", "group": "策略组"}[kind]
-			d.add("error", g.Line, fmt.Sprintf("策略组 %s 与%s重名", g.Name, what), "proxy-groups", i)
+			d.add("error", g.Line, fmt.Sprintf("策略组 %s 与%s重名", g.Name, what), "proxy-groups", g.index)
 			continue
 		}
 		d.outbounds[g.Name] = "group"
@@ -118,28 +126,22 @@ func (d *checker) proxies() {
 	if len(d.c.Proxies) == 0 {
 		return
 	}
-	for i, p := range d.c.Proxies {
-		if p.Type == "" && p.Name != "" {
-			d.add("error", p.Line, fmt.Sprintf("节点 %s 缺少 type", p.Name), "proxies", i)
-		}
-	}
 	line := lookup(d.c.root, "proxies").Line
 	if why := unadoptableProxies(d.c.Proxies); why != "" {
 		d.add("error", line, fmt.Sprintf("配置包含 %d 个内联节点，%s，请修正后导入节点库", len(d.c.Proxies), why), "proxies")
 		return
 	}
-	d.out = append(d.out, Diagnostic{Level: "error", Path: []any{"proxies"}, Line: line, Fix: FixAdopt,
-		Message: fmt.Sprintf("配置包含 %d 个内联节点，请先导入节点库", len(d.c.Proxies))})
-}
-
-func validURL(s string) bool {
-	u, err := url.Parse(s)
-	return err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != ""
+	d.adoptable(line, fmt.Sprintf("配置包含 %d 个内联节点，请先导入节点库", len(d.c.Proxies)), "proxies")
 }
 
 // libraryKeys are what an entry using a source of the library may say: the
 // rest is the source's, in the library.
 var libraryKeys = []string{"type", "url", "dialer-proxy", "filter", "exclude-filter", "exclude-type", "override"}
+
+// beyond are the keys that are none of the known ones.
+func beyond(keys []string, known ...string) []string {
+	return slices.DeleteFunc(slices.Clone(keys), func(k string) bool { return slices.Contains(known, k) })
+}
 
 func (p ProxyProvider) validateRefinement() error {
 	if slices.Contains(p.Keys, "override") && p.Override == nil {
@@ -148,7 +150,7 @@ func (p ProxyProvider) validateRefinement() error {
 	for _, k := range slices.Sorted(maps.Keys(p.Override)) {
 		v := p.Override[k]
 		switch {
-		case slices.Contains(overrideSettings, k):
+		case slices.Contains(source.Settable, k):
 			if _, ok := v.(bool); !ok {
 				return fmt.Errorf("override.%s 需要 true 或 false", k)
 			}
@@ -200,11 +202,10 @@ func (d *checker) proxyProviders() {
 				d.add("error", p.Line, fmt.Sprintf("节点来源 %s %s，无法导入节点库，请修改或删除", p.Name, why), path...)
 				continue
 			}
-			d.out = append(d.out, Diagnostic{Level: "error", Path: path, Line: p.Line, Fix: FixAdopt,
-				Message: fmt.Sprintf("节点来源 %s 为内联定义，请先导入节点库", p.Name)})
+			d.adoptable(p.Line, fmt.Sprintf("节点来源 %s 为内联定义，请先导入节点库", p.Name), path...)
 			continue
 		}
-		if extra := slices.DeleteFunc(slices.Clone(p.Keys), func(k string) bool { return slices.Contains(libraryKeys, k) }); len(extra) > 0 {
+		if extra := beyond(p.Keys, libraryKeys...); len(extra) > 0 {
 			d.add("error", p.Line, fmt.Sprintf("%s 引用节点库时不支持 %s，请在节点库管理来源", p.Name, strings.Join(extra, "、")), path...)
 		}
 		if err := p.validateRefinement(); err != nil {
@@ -223,22 +224,51 @@ func (d *checker) proxyProviders() {
 	// never connect.
 	reported := map[string]bool{}
 	for _, p := range d.c.ProxyProviders {
-		chain := []string{p.Name}
-		for at, ok := via[p.Name]; ok && !reported[p.Name]; at, ok = via[at] {
-			chain = append(chain, at)
-			if at == p.Name {
-				msg := fmt.Sprintf("%s 的节点不能将同一来源的节点设为前置代理", p.Name)
-				if len(chain) > 2 {
-					msg = "前置代理循环：" + strings.Join(chain, " → ")
-				}
-				for _, name := range chain {
-					reported[name] = true
-				}
-				d.add("error", p.Line, msg, "proxy-providers", p.Name)
-				break
+		way := circle(via, p.Name)
+		if way == nil || reported[p.Name] {
+			continue
+		}
+		msg := fmt.Sprintf("%s 的节点不能将同一来源的节点设为前置代理", p.Name)
+		if len(way) > 2 {
+			msg = "前置代理循环：" + strings.Join(way, " → ")
+		}
+		for _, name := range way {
+			reported[name] = true
+		}
+		d.add("error", p.Line, msg, "proxy-providers", p.Name)
+	}
+	d.chains(reported)
+}
+
+// chains checks what single nodes connect through. Providers in done have
+// been reported as a whole.
+func (d *checker) chains(done map[string]bool) {
+	next := map[string]string{}
+	for _, nodes := range d.placed {
+		for _, n := range nodes {
+			if n.Via != "" {
+				next[n.As] = n.Via
 			}
-			if len(chain) > len(via)+1 {
-				break // a circle further along, reported from one of its providers
+		}
+	}
+	for _, p := range d.c.ProxyProviders {
+		missing := map[string]bool{}
+		for _, n := range d.placed[p.Name] {
+			if n.Via == "" {
+				continue
+			}
+			if _, ok := d.outbounds[n.Via]; !ok && p.DialerProxy == "" && !missing[n.Via] {
+				missing[n.Via] = true
+				d.outbound(n.Via, p.Line, fmt.Sprintf("%s 的节点 %s 的前置代理 %s 不存在", p.Name, n.As, n.Via), "proxy-providers", p.Name)
+			}
+			if done[p.Name] {
+				continue
+			}
+			if way := circle(next, n.As); way != nil {
+				for _, name := range way {
+					done[d.nodeOf[name]] = true
+				}
+				d.add("error", p.Line, "前置代理循环："+strings.Join(way, " → "), "proxy-providers", p.Name)
 			}
 		}
 	}
@@ -253,8 +283,17 @@ func (d *checker) member(name string, line int, path ...any) {
 }
 
 func (d *checker) groups() {
-	for i, g := range d.c.Groups {
-		path := []any{"proxy-groups", i}
+	through := d.c.through(d.placed)
+	// Picked, such a node connects through itself, for ever.
+	loops := func(g Group, name, what string, path ...any) {
+		if via := through(g.Name, name); via == g.Name {
+			d.add("error", g.Line, fmt.Sprintf("节点 %s 通过策略组 %s 连接，不能作为它的%s", name, via, what), path...)
+		} else if via != "" {
+			d.add("error", g.Line, fmt.Sprintf("节点 %s 通过策略组 %s 连接，%s 又包含 %s，因此不能作为 %s 的%s", name, via, via, g.Name, g.Name, what), path...)
+		}
+	}
+	for _, g := range d.c.Groups {
+		path := []any{"proxy-groups", g.index}
 		switch {
 		case g.Type == "":
 			d.add("error", g.Line, fmt.Sprintf("策略组 %s 缺少 type", g.Name), path...)
@@ -267,6 +306,7 @@ func (d *checker) groups() {
 				continue
 			}
 			d.member(m, g.Line, append(path, "proxies", j)...)
+			loops(g, m, "成员", append(path, "proxies", j)...)
 		}
 		for j, name := range g.Use {
 			if d.c.ProxyProvider(name) == nil {
@@ -291,7 +331,11 @@ func (d *checker) groups() {
 				d.add("error", g.Line, fmt.Sprintf("策略组 %s 的 empty-fallback 需要是节点或内置出口", g.Name), path...)
 			} else {
 				d.outbound(g.EmptyFallback, g.Line, fmt.Sprintf("策略组 %s 的 empty-fallback %s 不存在", g.Name, g.EmptyFallback), path...)
+				loops(g, g.EmptyFallback, " empty-fallback", path...)
 			}
+		}
+		if name := g.DefaultSelected; name != "" && d.outbounds[name] == "" && len(d.pending) == 0 {
+			d.add("warning", g.Line, fmt.Sprintf("策略组 %s 的默认成员 %s 不存在，将使用第一个成员", g.Name, name), append(path, "default-selected")...)
 		}
 	}
 	d.cycles()
@@ -299,14 +343,7 @@ func (d *checker) groups() {
 
 // cycles reports groups that reach themselves through members.
 func (d *checker) cycles() {
-	edges := map[string][]string{}
-	for _, g := range d.c.Groups {
-		for _, m := range g.Proxies {
-			if d.outbounds[m] == "group" && m != g.Name {
-				edges[g.Name] = append(edges[g.Name], m)
-			}
-		}
-	}
+	edges := d.c.listedGroups()
 	state := map[string]int{} // 1 visiting, 2 done
 	var stack []string
 	reported := map[string]bool{}
@@ -323,8 +360,8 @@ func (d *checker) cycles() {
 				loop := append(slices.Clone(stack[start:]), next)
 				if !reported[next] {
 					reported[next] = true
-					i := slices.IndexFunc(d.c.Groups, func(g Group) bool { return g.Name == next })
-					d.add("error", d.c.Groups[i].Line, "策略组循环引用："+strings.Join(loop, " → "), "proxy-groups", i)
+					g := d.c.Groups[slices.IndexFunc(d.c.Groups, func(g Group) bool { return g.Name == next })]
+					d.add("error", g.Line, "策略组循环引用："+strings.Join(loop, " → "), "proxy-groups", g.index)
 				}
 			}
 		}
@@ -343,6 +380,9 @@ func (d *checker) ruleProviders() {
 	for _, p := range d.c.RuleProviders {
 		path := []any{"rule-providers", p.Name}
 		if _, ok := p.Library(); ok {
+			if extra := beyond(p.Keys, "type", "url"); len(extra) > 0 {
+				d.add("error", p.Line, fmt.Sprintf("规则集 %s 引用规则库时不支持 %s，请在规则库管理规则集", p.Name, strings.Join(extra, "、")), path...)
+			}
 			if !used[p.Name] {
 				d.add("warning", p.Line, fmt.Sprintf("规则集 %s 未被引用", p.Name), path...)
 			}
@@ -352,52 +392,48 @@ func (d *checker) ruleProviders() {
 			d.add("error", p.Line, fmt.Sprintf("规则集 %s %s，无法导入规则库，请修改或删除", p.Name, why), path...)
 			continue
 		}
-		d.out = append(d.out, Diagnostic{Level: "error", Path: path, Line: p.Line, Fix: FixAdopt,
-			Message: fmt.Sprintf("规则集 %s 为内联定义，请先导入规则库", p.Name)})
+		d.adoptable(p.Line, fmt.Sprintf("规则集 %s 为内联定义，请先导入规则库", p.Name), path...)
 	}
 }
-
-// Templates can group these conditions into shared rule sets. Imported
-// and edited profiles keep them as individual rules.
-var localRules = map[string]bool{
-	"DOMAIN": true, "DOMAIN-SUFFIX": true, "DOMAIN-KEYWORD": true, "IP-CIDR": true, "IP-CIDR6": true,
-	"PROCESS-NAME": true, "PROCESS-PATH": true, "DST-PORT": true,
-}
-
-var directRules = map[string]bool{"RULE-SET": true, "GEOSITE": true, "GEOIP": true, "MATCH": true}
 
 func (d *checker) rules() {
-	matchAt := -1
-	for i, r := range d.c.Rules {
-		path := []any{"rules", i}
-		if r.Err != "" {
-			d.add("error", r.Line, r.Err, path...)
+	matched := false
+	for _, r := range d.c.Rules {
+		if r.Disabled {
 			continue
 		}
-		if matchAt >= 0 {
-			d.add("warning", r.Line, "MATCH 之后的规则不会生效", path...)
+		if r.Err != "" {
+			d.add("error", r.Line, r.Err, r.Path...)
+			continue
 		}
-		switch {
-		case r.Type == "MATCH":
-			if matchAt < 0 {
-				matchAt = i
-			}
-		case r.Type == "RULE-SET":
-			if d.c.RuleProvider(r.Payload) == nil {
-				d.add("error", r.Line, fmt.Sprintf("规则集 %s 不存在", r.Payload), path...)
-			}
-		case directRules[r.Type] || localRules[r.Type]:
-		case setLine(r) != "":
-			d.out = append(d.out, Diagnostic{Level: "error", Path: path, Line: r.Line, Fix: FixAdopt,
-				Message: fmt.Sprintf("%s 规则需通过规则集引用", r.Type)})
-		default:
-			d.add("error", r.Line, "不支持此复合规则，请改用单一条件或规则集", path...)
+		if matched {
+			d.add("warning", r.Line, "MATCH 之后的规则不会生效", r.Path...)
 		}
-		d.outbound(r.Target, r.Line, fmt.Sprintf("出口 %s 不存在", r.Target), path...)
+		matched = matched || r.Type == rule.Match
+		if word := unmatchable(r.Condition); word != "" {
+			d.add("warning", r.Line, fmt.Sprintf("「%s」里的中文等文字匹配不到域名：连接中的域名是 xn-- 开头的形式。请使用 DOMAIN 或 DOMAIN-SUFFIX", word), r.Path...)
+		}
+		for _, name := range r.Providers() {
+			if d.c.RuleProvider(name) == nil {
+				d.add("error", r.Line, fmt.Sprintf("规则集 %s 不存在", name), r.Path...)
+			}
+		}
+		d.outbound(r.Target, r.Line, fmt.Sprintf("出口 %s 不存在", r.Target), r.Path...)
 	}
-	if len(d.c.Rules) > 0 && matchAt < 0 {
+	if len(d.c.Rules) > 0 && !matched {
 		d.add("warning", 0, "未设置 MATCH 规则，未匹配的连接将直连", "rules")
 	}
+}
+
+// unmatchable finds a condition on a part of a name with letters names do
+// not have in connections; "" when there is none.
+func unmatchable(r rule.Rule) string {
+	for c := range r.All() {
+		if (c.Type == rule.DomainKeyword || c.Type == rule.DomainRegex) && strings.ContainsFunc(c.Value, func(c rune) bool { return c > unicode.MaxASCII }) {
+			return c.Value
+		}
+	}
+	return ""
 }
 
 // Errors reports whether any diagnostic blocks publishing.

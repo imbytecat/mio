@@ -1,0 +1,13 @@
+# 只有几项设置，没有 DNS，TUN 关闭。
+mixed-port: 7890
+mode: global
+log-level: silent
+tun: {enable: false}
+proxies:
+  - {name: HK 01, type: ss, server: 192.0.2.1, port: 8388, cipher: aes-128-gcm, password: pw}
+proxy-groups:
+  - {name: Proxy, type: select, proxies: [HK 01, REJECT, PASS]}
+rules:
+  - DOMAIN-SUFFIX,example.com,Proxy
+  - GEOIP,CN,DIRECT
+  - MATCH,Proxy

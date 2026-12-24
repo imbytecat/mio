@@ -9,7 +9,10 @@ import { SheetContent, SheetLayout } from '@/components/ui/dialog'
 import { Field, Input, Textarea } from '@/components/ui/input'
 import { Segmented, Select } from '@/components/ui/menu'
 import { api, isCode, errorMessage } from '@/lib/api'
+import { downloading, withInterval } from '@/lib/library'
+import { queries } from '@/lib/query'
 import type { Behavior, RuleSet } from '@/lib/types'
+import { formatCount, quoted } from '@/lib/utils'
 import { uniqueName } from '@/lib/yaml'
 
 import {
@@ -36,13 +39,11 @@ export interface RuleSetTarget {
   preview?: boolean
 }
 
-function announce(saved: RuleSet, edited: boolean) {
-  const done = edited ? '已保存' : `已添加规则集「${saved.name}」`
-  const st = saved.state
-  if (st.status === 'error') toast.warning(`${done}，下载失败：${st.error || '未知错误'}`)
-  else if (st.status === 'pending' || st.refreshing) toast.success(`${done}，正在下载…`)
-  else if (edited) toast.success(done)
-  else toast.success(`${done}，${st.count.toLocaleString('zh-CN')} 条规则`)
+function announce({ name, state }: RuleSet, edited: boolean) {
+  const done = edited ? '已保存' : `已添加规则集「${name}」`
+  if (state.status === 'error') toast.warning(`${done}，下载失败：${state.error || '未知错误'}`)
+  else if (downloading(state)) toast.success(`${done}，正在下载…`)
+  else toast.success(edited ? done : `${done}，${formatCount(state.count)} 条规则`)
 }
 
 /**
@@ -60,7 +61,7 @@ export function RuleSetSheet({
   onSaved?: (set: RuleSet) => void
 }) {
   const { set } = target
-  const library = useQuery({ queryKey: ['rulesets'], queryFn: api.ruleSets })
+  const library = useQuery(queries.ruleSets)
   const taken = useMemo(
     () => (library.data ?? []).filter((s) => s.id !== set?.id).map((s) => s.name),
     [library.data, set],
@@ -134,19 +135,13 @@ export function RuleSetSheet({
     if (valid) save.mutate()
   }
 
-  const intervals =
-    form.interval === '' || INTERVALS.some((i) => i.value === form.interval)
-      ? INTERVALS
-      : [...INTERVALS, { value: form.interval, label: `每 ${form.interval} 秒` }]
   const users = set?.users ?? []
 
   return (
     <SheetContent className="lg:max-w-5xl">
       <SheetLayout
         title={set ? `编辑规则集「${set.name}」` : '添加规则集'}
-        description={
-          users.length ? '同步至 ' + users.map((u) => '「' + u + '」').join('、') : '全局规则库'
-        }
+        description={users.length > 0 ? '同步至 ' + quoted(users) : '全局规则库'}
         footer={
           <>
             <Button variant="outline" onClick={onDone}>
@@ -255,8 +250,7 @@ export function RuleSetSheet({
                 <Select
                   value={form.interval}
                   onChange={(v) => put('interval', v)}
-                  options={intervals}
-                  placeholder="每天"
+                  options={withInterval(INTERVALS, form.interval)}
                 />
               </Field>
             )}

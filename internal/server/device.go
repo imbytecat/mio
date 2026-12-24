@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -18,6 +19,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	v1 "github.com/imbytecat/mio/gen/mio/v1"
 	"github.com/imbytecat/mio/internal/logs"
 	"github.com/imbytecat/mio/internal/node"
 	"github.com/imbytecat/mio/internal/profile"
@@ -38,109 +40,139 @@ const refreshEvery = 10 * time.Minute
 // what the panel fetched for an edit in progress is still there when saved.
 const unusedFor = 24 * time.Hour
 
-// download is one download a config is compiled from, current for age.
-type download struct {
-	req upstream.Request
-	age time.Duration
-}
-
 // downloads lists what a config is compiled from.
-func (s *Server) downloads(c *profile.Config) []download {
-	var out []download
+func (s *Server) downloads(c *profile.Config) []upstream.Request {
+	var out []upstream.Request
 	for _, p := range c.ProxyProviders {
-		if src, err := s.librarySource(p); err == nil && src.Kind == source.Subscription {
-			out = append(out, download{src.Request(), src.MaxAge()})
+		if src, err := s.librarySource(p); err == nil && src.Spec.Kind == source.Subscription {
+			out = append(out, src.Spec.Request())
 		}
 	}
 	for _, p := range c.RuleProviders {
-		if set, err := s.librarySet(p); err == nil && set.Kind == ruleset.Remote {
-			out = append(out, download{set.Request(), set.MaxAge()})
+		if set, err := s.librarySet(p); err == nil && set.Spec.Kind == ruleset.Remote {
+			out = append(out, set.Spec.Request())
 		}
 	}
 	return out
 }
 
+// download is a download of the libraries, current for age.
+type download struct {
+	req upstream.Request
+	age time.Duration
+}
+
 // libraryDownloads lists the subscriptions and remote rule lists of the
 // libraries. Mio keeps them current whether or not a profile uses them yet.
 func (s *Server) libraryDownloads() ([]download, error) {
-	list, err := s.librarySources()
+	sources, err := s.sources.List()
+	if err != nil {
+		return nil, err
+	}
+	sets, err := s.ruleSets.List()
 	if err != nil {
 		return nil, err
 	}
 	var out []download
-	for _, src := range list {
-		if src.Kind == source.Subscription {
-			out = append(out, download{src.Spec.Request(), src.MaxAge()})
+	for _, src := range sources {
+		if src.Spec.Kind == source.Subscription {
+			out = append(out, download{src.Spec.Request(), src.Spec.MaxAge()})
 		}
 	}
-	sets, err := s.libraryRuleSets()
-	if err != nil {
-		return nil, err
-	}
 	for _, set := range sets {
-		if set.Kind == ruleset.Remote {
-			out = append(out, download{set.Request(), set.MaxAge()})
+		if set.Spec.Kind == ruleset.Remote {
+			out = append(out, download{set.Spec.Request(), set.Spec.MaxAge()})
 		}
 	}
 	return out, nil
 }
 
-func geoRequest(url string) upstream.Request {
-	return upstream.Request{Kind: upstream.KindGeo, URL: url}
-}
-
 // ensure downloads what Mio has no copy of yet, all at once.
-func (s *Server) ensure(ctx context.Context, list []download) {
+func (s *Server) ensure(ctx context.Context, list []upstream.Request) {
 	var wg sync.WaitGroup
-	for _, d := range list {
-		wg.Go(func() { s.fetcher.Ensure(ctx, d.req) })
+	for _, req := range list {
+		wg.Go(func() { s.fetcher.Ensure(ctx, req) })
 	}
 	wg.Wait()
 }
 
-// cached compiles from Mio's copies as they are.
-func (s *Server) cached(geoBase string) profile.Sources {
+// copies hands out what Mio has a copy of. Only a Geo database is waited
+// for when there is none yet: few configs and formats need one, which shows
+// when they ask for it.
+func (s *Server) copies(ctx context.Context, c *profile.Config, geoBase string) profile.Sources {
+	site, ip := c.GeoURL("geosite"), c.GeoURL("geoip")
 	return profile.Sources{
 		ProxyNodes: s.proxyNodes,
-		RuleSet:    s.deviceRuleSet,
-		GeoBase:    geoBase,
+		RuleSet:    s.providerRules,
+		GeoSite: sync.OnceValues(func() (*profile.GeoSite, error) {
+			s.fetcher.Ensure(ctx, geoRequest(site))
+			return loadGeo(s, site, profile.LoadGeoSite)
+		}),
+		GeoIP: sync.OnceValues(func() (*profile.GeoIP, error) {
+			s.fetcher.Ensure(ctx, geoRequest(ip))
+			return loadGeo(s, ip, profile.LoadGeoIP)
+		}),
+		GeoBase: geoBase,
 	}
 }
 
-// proxyNodes returns the nodes Mio has for a proxy-provider: what the
-// source of the library it uses keeps.
+// copyOf describes Mio's copy of a download, or says why there is none.
+func (s *Server) copyOf(req upstream.Request) (*store.Snapshot, error) {
+	sn := s.fetcher.State(req)
+	switch {
+	case sn != nil && sn.Fetched > 0:
+		return sn, nil
+	case sn != nil && sn.Error != "":
+		return nil, errors.New("下载失败：" + sn.Error)
+	}
+	return nil, errors.New("尚未成功下载")
+}
+
+// proxyNodes returns the nodes devices get from a proxy-provider, from
+// Mio's copy as it is.
 func (s *Server) proxyNodes(p profile.ProxyProvider) ([]node.Node, error) {
 	src, err := s.librarySource(p)
 	if err != nil {
 		return nil, err
 	}
-	return s.libraryNodes(src.Spec)
+	var raw node.Result
+	if src.Spec.Kind == source.Nodes {
+		raw, err = src.Spec.Local()
+	} else {
+		raw, err = s.downloaded(src.Spec.Request())
+	}
+	if err != nil {
+		return nil, err
+	}
+	outcomes, err := node.Process(raw.Nodes, src.Spec.Rules())
+	return node.Kept(outcomes), err
 }
 
-// downloaded returns the nodes of Mio's copy of a subscription.
-func (s *Server) downloaded(req upstream.Request) ([]node.Node, error) {
-	sn := s.fetcher.State(req)
-	if sn == nil || sn.Fetched == 0 {
-		if sn != nil && sn.Error != "" {
-			return nil, errors.New("下载失败：" + sn.Error)
-		}
-		return nil, errors.New("尚未成功下载")
+// downloaded reads Mio's copy of a subscription.
+func (s *Server) downloaded(req upstream.Request) (node.Result, error) {
+	sn, err := s.copyOf(req)
+	if err != nil {
+		return node.Result{}, err
 	}
-	parsed, err := s.proxies(req, sn)
+	r, err := s.proxies(req, sn)
 	if err != nil && !errors.Is(err, errNoBody) {
-		return nil, fmt.Errorf("的内容无法读取：%w", err)
+		err = fmt.Errorf("的内容无法读取：%w", err)
 	}
-	return parsed.Nodes, err
+	return r, err
 }
 
-// compile renders a config for a target from what Mio has, downloading
-// whatever it has no copy of yet: the file devices get, or the same laid
-// out for people.
-func (s *Server) compile(ctx context.Context, t *target.Target, c *profile.Config, geoBase string, readable bool) ([]byte, error) {
+// compile writes the file devices get for a config from what Mio has,
+// downloading whatever it has no copy of yet, and notes what the format has
+// no words for.
+func (s *Server) compile(ctx context.Context, t *target.Target, c *profile.Config, geoBase string) ([]byte, []target.Note, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	s.ensure(ctx, s.downloads(c))
-	return t.Render(c, s.cached(geoBase), readable)
+	plan, err := c.Plan(s.copies(ctx, c, geoBase))
+	if err != nil {
+		return nil, nil, err
+	}
+	return t.Render(plan)
 }
 
 // compiledFile is what a link serves in one format, kept until it would
@@ -153,11 +185,6 @@ type compiledFile struct {
 
 // fileKey names the file of a link in one format.
 type fileKey struct{ link, target string }
-
-type compiledFiles struct {
-	mu    sync.Mutex
-	links map[fileKey]*compiledFile
-}
 
 func plainError(w http.ResponseWriter, status int, msg string) {
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
@@ -181,8 +208,8 @@ func (s *Server) published(w http.ResponseWriter, r *http.Request, v store.Visit
 		p, err = s.store.Profile(link.Profile)
 	}
 	if errors.Is(err, store.ErrNotFound) {
-		// A device still using a deleted or replaced link.
-		slog.Warn("设备订阅链接无效", "ip", logs.ClientIP(r), "client", clientLabel(r))
+		// A device still using a deleted or replaced link, or a stranger.
+		s.strangers.Warn("设备订阅链接无效", "ip", logs.ClientIP(r), "client", clientLabel(r))
 		plainError(w, http.StatusNotFound, "订阅链接无效或已被删除")
 		return nil, nil, nil, false
 	}
@@ -226,7 +253,7 @@ func (s *Server) deviceConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !known {
-		v.Error = fmt.Sprintf("不支持输出格式「%s」，可用格式为 %s", format, strings.Join(target.IDs(), "、"))
+		v.Error = fmt.Sprintf("不支持输出格式「%s」，可用格式为 %s", format, strings.Join(profile.Sections, "、"))
 		s.visit(r, link, v)
 		plainError(w, http.StatusBadRequest, v.Error)
 		return
@@ -236,43 +263,44 @@ func (s *Server) deviceConfig(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	list := s.downloads(c)
 	s.ensure(ctx, list)
+	// Some formats write categories of these out.
+	list = append(list, geoRequest(c.GeoURL("geosite")), geoRequest(c.GeoURL("geoip")))
 
 	// The file changes with the format, the version, the link address, the
-	// sources of the library it uses and any download.
+	// entries of the libraries it uses and any download.
 	base := origin(r) + "/sub/" + url.PathEscape(link.Token)
 	h := sha256.New()
-	fmt.Fprintf(h, "%s\n%d\n%s\n", t.ID, p.Published.ID, base)
+	enc := json.NewEncoder(h)
+	enc.Encode([]any{t.ID, p.Published.ID, base})
 	for _, pp := range c.ProxyProviders {
 		if src, err := s.librarySource(pp); err == nil {
-			fmt.Fprintf(h, "%s %s\n", src.ID, encodeSpec(src.Spec))
+			enc.Encode(src.Spec)
 		}
 	}
 	for _, rp := range c.RuleProviders {
 		if set, err := s.librarySet(rp); err == nil {
-			fmt.Fprintf(h, "%s %s\n", set.ID, encodeRuleSet(set.Spec))
+			enc.Encode(set.Spec)
 		}
 	}
-	for _, d := range list {
-		if sn := s.fetcher.State(d.req); sn != nil {
-			fmt.Fprintf(h, "%s %s\n", sn.Key, sn.Hash)
+	for _, req := range list {
+		if sn := s.fetcher.State(req); sn != nil {
+			enc.Encode(sn.Hash)
 		}
 	}
 	info := s.usageInfo(c, p.Usage)
 	key := hex.EncodeToString(h.Sum(nil))
 	fk := fileKey{link.ID, t.ID}
-	s.files.mu.Lock()
-	f := s.files.links[fk]
-	s.files.mu.Unlock()
+	last, _ := s.files.Load(fk)
+	f, _ := last.(*compiledFile)
 	if f == nil || f.key != key {
 		done, err, _ := s.flights.Do(key, func() (any, error) {
-			out, err := t.Render(c, s.cached(base+"/geo"), false)
+			// Others may wait for this file after the first device left.
+			out, _, err := s.compile(context.WithoutCancel(ctx), t, c, base+"/geo")
 			if err != nil {
 				return nil, err
 			}
 			f := &compiledFile{key: key, body: out, gz: gzipped(out)}
-			s.files.mu.Lock()
-			s.files.links[fk] = f
-			s.files.mu.Unlock()
+			s.files.Store(fk, f)
 			return f, nil
 		})
 		if err != nil {
@@ -307,8 +335,8 @@ func (s *Server) deviceConfig(w http.ResponseWriter, r *http.Request) {
 	w.Write(body)
 }
 
-// UsageAll shows devices the traffic of every subscription added up.
-const UsageAll = "*"
+// usageAll shows devices the traffic of every subscription added up.
+const usageAll = "*"
 
 // usageInfo is the Subscription-Userinfo devices get, which clients show as
 // traffic and expiry: the chosen provider's, all of them added up, or the
@@ -317,10 +345,10 @@ func (s *Server) usageInfo(c *profile.Config, choice string) string {
 	var infos []string
 	for _, p := range c.ProxyProviders {
 		src, err := s.librarySource(p)
-		if err != nil || src.Kind != source.Subscription {
+		if err != nil || src.Spec.Kind != source.Subscription {
 			continue
 		}
-		sn := s.fetcher.State(src.Request())
+		sn := s.fetcher.State(src.Spec.Request())
 		if sn == nil || sn.Info == "" {
 			continue
 		}
@@ -332,7 +360,7 @@ func (s *Server) usageInfo(c *profile.Config, choice string) string {
 	switch {
 	case len(infos) == 0:
 		return ""
-	case choice == UsageAll && len(infos) > 1:
+	case choice == usageAll && len(infos) > 1:
 		return sumUsage(infos)
 	}
 	return infos[0]
@@ -341,7 +369,7 @@ func (s *Server) usageInfo(c *profile.Config, choice string) string {
 // sumUsage adds up traffic; the expiry is the earliest, the one to renew
 // first.
 func sumUsage(infos []string) string {
-	var sum Usage
+	var sum v1.Usage
 	for _, info := range infos {
 		u := parseUsage(info)
 		sum.Upload += u.Upload
@@ -367,7 +395,7 @@ func gzipped(b []byte) []byte {
 }
 
 func acceptsGzip(r *http.Request) bool {
-	for _, part := range strings.Split(r.Header.Get("Accept-Encoding"), ",") {
+	for part := range strings.SplitSeq(r.Header.Get("Accept-Encoding"), ",") {
 		name, params, _ := strings.Cut(part, ";")
 		if !strings.EqualFold(strings.TrimSpace(name), "gzip") {
 			continue
@@ -382,7 +410,8 @@ func acceptsGzip(r *http.Request) bool {
 	return false
 }
 
-// deviceGeo serves Mio's copy of a Geo database the config points at.
+// deviceGeo serves Mio's copy of a Geo database the config points at, or a
+// category of one as a rule set.
 func (s *Server) deviceGeo(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	v := store.Visit{Kind: store.VisitGeo, Name: name}
@@ -390,31 +419,60 @@ func (s *Server) deviceGeo(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if !slices.Contains(profile.GeoNames, name) {
-		v.Error = "指定的 GEO 数据库不存在"
+	fail := func(status int, reason string) {
+		v.Error = reason
 		s.visit(r, link, v)
-		plainError(w, http.StatusNotFound, v.Error)
+		plainError(w, status, reason)
+	}
+	database := name
+	kind, code, part := target.GeoSet(name)
+	if part {
+		database = strings.ToLower(kind)
+	}
+	if !slices.Contains(profile.GeoNames, database) {
+		fail(http.StatusNotFound, "指定的 GEO 数据库不存在")
 		return
 	}
-	req := geoRequest(c.GeoURL(name))
+	req := geoRequest(c.GeoURL(database))
 	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Minute)
 	defer cancel()
 	s.fetcher.Ensure(ctx, req)
-	sn := s.fetcher.Load(req)
-	if sn == nil {
-		slog.Error("设备请求的 GEO 数据库下载失败且无可用缓存", "name", name, "source", logs.Origin(req.URL),
-			"link", link.Label, "link_id", link.ID, "profile", p.Name)
-		v.Error = "GEO 数据库下载失败且无可用缓存"
-		s.visit(r, link, v)
-		plainError(w, http.StatusBadGateway, v.Error)
+	sn, err := s.copyOf(req)
+	if err != nil {
+		slog.Error("设备请求的 GEO 数据库没有可用缓存", "name", name, "source", logs.Origin(req.URL),
+			"link", link.Label, "link_id", link.ID, "profile", p.Name, "error", err)
+		fail(http.StatusBadGateway, "GEO 数据库"+err.Error())
 		return
 	}
-	slog.Info("设备下载 GEO 数据库", "name", name, "link", link.Label, "link_id", link.ID, "profile", p.Name,
-		"ip", logs.ClientIP(r), "client", clientLabel(r))
-	s.visit(r, link, v)
-	w.Header().Set("Content-Type", "application/octet-stream")
-	w.Header().Set("Cache-Control", "no-cache")
-	http.ServeContent(w, r, name, time.Unix(sn.Fetched, 0), bytes.NewReader(sn.Body))
+	attrs := []any{"name", name, "link", link.Label, "link_id", link.ID, "profile", p.Name,
+		"ip", logs.ClientIP(r), "client", clientLabel(r)}
+	var body []byte
+	if part {
+		if body, err = s.geoSet(s.copies(ctx, c, ""), sn, kind, code); err != nil {
+			fail(http.StatusBadGateway, err.Error())
+			return
+		}
+		if body == nil {
+			fail(http.StatusNotFound, "GEO 数据库里没有这个分类")
+			return
+		}
+		// A device downloads one for every category its rules name. That
+		// says no more than the visit for the config that names them.
+		slog.Debug("设备下载 GEO 分类", attrs...)
+	} else {
+		if sn = s.fetcher.Load(req); sn == nil {
+			fail(http.StatusBadGateway, errNoBody.Error())
+			return
+		}
+		body = sn.Body
+		slog.Info("设备下载 GEO 数据库", attrs...)
+		s.visit(r, link, v)
+	}
+	h := w.Header()
+	h.Set("Content-Type", "application/octet-stream")
+	h.Set("Cache-Control", "no-cache")
+	h.Set("ETag", `"`+sn.Hash+`"`)
+	http.ServeContent(w, r, name, time.Unix(sn.Fetched, 0), bytes.NewReader(body))
 }
 
 // KeepFresh downloads again whatever published configs are compiled from
@@ -442,14 +500,17 @@ func (s *Server) refreshPublished(ctx context.Context) {
 		return
 	}
 	due := map[string]upstream.Request{}
+	check := func(req upstream.Request, age time.Duration) {
+		if sn := s.fetcher.State(req); sn == nil || time.Since(time.Unix(sn.Fetched, 0)) >= age {
+			due[req.Key()] = req
+		}
+	}
 	library, err := s.libraryDownloads()
 	if err != nil {
-		slog.Error("后台刷新：无法读取节点库", "error", err)
+		slog.Error("后台刷新：无法读取共享库", "error", err)
 	}
 	for _, d := range library {
-		if s.outdated(d.req, d.age) {
-			due[d.req.Key()] = d.req
-		}
+		check(d.req, d.age)
 	}
 	for _, info := range list {
 		if info.Published == nil {
@@ -465,16 +526,11 @@ func (s *Server) refreshPublished(ctx context.Context) {
 			slog.Error("后台刷新：已发布的配置无法读取", "profile", info.Name)
 			continue
 		}
-		for _, d := range s.downloads(c) {
-			if s.outdated(d.req, d.age) {
-				due[d.req.Key()] = d.req
-			}
-		}
 		// Only the databases devices actually downloaded: Mio has a copy.
 		for _, name := range profile.GeoNames {
 			req := geoRequest(c.GeoURL(name))
-			if sn := s.fetcher.State(req); sn != nil && sn.Fetched > 0 && s.outdated(req, geoAge) {
-				due[req.Key()] = req
+			if _, err := s.copyOf(req); err == nil {
+				check(req, geoAge)
 			}
 		}
 	}
@@ -502,12 +558,6 @@ func (s *Server) refreshPublished(ctx context.Context) {
 	slog.Info("后台刷新完成", "total", len(due), "failed", failed.Load(), "duration", logs.Since(start))
 }
 
-// outdated reports whether Mio's copy is older than age, or missing.
-func (s *Server) outdated(req upstream.Request, age time.Duration) bool {
-	sn := s.fetcher.State(req)
-	return sn == nil || time.Since(time.Unix(sn.Fetched, 0)) >= age
-}
-
 // prune deletes the downloads no draft or published config uses once nobody
 // has tried them for unusedFor, and the compiled files of deleted links.
 func (s *Server) prune() {
@@ -518,10 +568,10 @@ func (s *Server) prune() {
 	}
 	library, err := s.libraryDownloads()
 	if err != nil {
-		slog.Error("清理：无法读取节点库", "error", err)
+		slog.Error("清理：无法读取共享库", "error", err)
 		return
 	}
-	used := []string{}
+	var used []string
 	for _, d := range library {
 		used = append(used, d.req.Key())
 	}
@@ -544,9 +594,6 @@ func (s *Server) prune() {
 				known = false
 				continue
 			}
-			for _, d := range s.downloads(c) {
-				used = append(used, d.req.Key())
-			}
 			for _, name := range profile.GeoNames {
 				used = append(used, geoRequest(c.GeoURL(name)).Key())
 			}
@@ -567,11 +614,10 @@ func (s *Server) prune() {
 	} else if n > 0 {
 		slog.Info("已清理未引用的缓存", "count", n)
 	}
-	s.files.mu.Lock()
-	defer s.files.mu.Unlock()
-	for k := range s.files.links {
-		if !links[k.link] {
-			delete(s.files.links, k)
+	s.files.Range(func(k, _ any) bool {
+		if !links[k.(fileKey).link] {
+			s.files.Delete(k)
 		}
-	}
+		return true
+	})
 }

@@ -4,24 +4,21 @@ import {
   AlertCircleIcon,
   ChevronDownIcon,
   CornerDownRightIcon,
-  SearchIcon,
   WandSparklesIcon,
-  XIcon,
 } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 
-import { OutputLabel } from '@/components/distribution/format-label'
 import { Button } from '@/components/ui/button'
+import { SearchInput } from '@/components/ui/input'
 import { Segmented } from '@/components/ui/menu'
 import { Badge, Mono, Spinner } from '@/components/ui/misc'
 import { api, errorMessage } from '@/lib/api'
+import { downloading } from '@/lib/library'
 import type { Behavior, RuleSetSpec, RuleSetView } from '@/lib/types'
 import { useDebounced } from '@/lib/use-debounced'
-import { cn, timeAgo } from '@/lib/utils'
+import { cn, formatCount, timeAgo } from '@/lib/utils'
 
 import { BEHAVIOR, betterBehavior, SKIP_KIND, skippedLines } from './model'
-
-const n = (v: number) => v.toLocaleString('zh-CN')
 
 /**
  * What Mio reads from a rule set as it is being edited: the entries devices
@@ -33,7 +30,6 @@ export function RuleSetPreview({
   behavior,
   onBehavior,
   autoFit,
-  className,
 }: {
   /** Null while there is nothing to read, such as no address yet. */
   spec: RuleSetSpec | null
@@ -41,13 +37,11 @@ export function RuleSetPreview({
   onBehavior: (b: Behavior) => void
   /** Switch to the behavior that uses the most lines without asking. */
   autoFit: boolean
-  className?: string
 }) {
   // The name and note change nothing about the rules.
   const key = useDebounced(spec ? JSON.stringify({ ...spec, name: 'x', note: '' }) : '', 400)
   const [query, setQuery] = useState('')
   const search = useDebounced(query.trim(), 250)
-  const [tab, setTab] = useState<'entries' | 'skipped'>('entries')
 
   const preview = useQuery({
     queryKey: ['ruleset-preview', key, search],
@@ -55,10 +49,7 @@ export function RuleSetPreview({
     enabled: key !== '',
     placeholderData: keepPreviousData,
     retry: false,
-    refetchInterval: (q) => {
-      const s = q.state.data?.state
-      return s && (s.status === 'pending' || s.refreshing) ? 1000 : false
-    },
+    refetchInterval: (q) => (downloading(q.state.data?.state) ? 1000 : false),
   })
   const view = key ? preview.data : undefined
   const better = view ? betterBehavior(view, behavior) : null
@@ -68,10 +59,10 @@ export function RuleSetPreview({
   }, [autoFit, better, preview.isPlaceholderData, onBehavior])
 
   return (
-    <section className={cn('grid min-w-0 content-start gap-3', className)}>
+    <section className="grid min-w-0 content-start gap-3">
       <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
         <h3 className="text-sm font-medium">解析结果</h3>
-        {view?.state.format && <OutputLabel input={view.state.format} />}
+        {view?.state.format && <Badge variant="outline">{view.state.format}</Badge>}
         {preview.isFetching && <Spinner className="size-3.5 text-muted-foreground" />}
       </div>
 
@@ -100,8 +91,6 @@ export function RuleSetPreview({
           query={query}
           onQuery={setQuery}
           searching={search !== ''}
-          tab={tab}
-          onTab={setTab}
         />
       )}
     </section>
@@ -133,8 +122,6 @@ function Result({
   query,
   onQuery,
   searching,
-  tab,
-  onTab,
 }: {
   view: RuleSetView
   behavior: Behavior
@@ -143,16 +130,16 @@ function Result({
   query: string
   onQuery: (q: string) => void
   searching: boolean
-  tab: 'entries' | 'skipped'
-  onTab: (t: 'entries' | 'skipped') => void
 }) {
+  const [tab, setTab] = useState<'entries' | 'skipped'>('entries')
   const { state } = view
   const skipped = skippedLines(view)
   return (
     <>
       <p className="text-xs text-muted-foreground">
-        有效规则 {n(state.count)} 条{view.converted > 0 && `，已转换 ${n(view.converted)} 条`}
-        {state.skipped ? `；${n(state.skipped)} 行已跳过` : ''}
+        有效规则 {formatCount(state.count)} 条
+        {view.converted > 0 && `，已转换 ${formatCount(view.converted)} 条`}
+        {state.skipped ? `；${formatCount(state.skipped)} 行已跳过` : ''}
         {state.fetched ? ` · ${timeAgo(state.fetched)}下载` : ''}
         {state.status === 'stale' && (
           <span className="text-warning"> · 最近一次更新失败：{state.error}</span>
@@ -163,7 +150,7 @@ function Result({
         <div className="flex flex-wrap items-center gap-2 rounded-lg bg-brand/5 px-3 py-2 text-sm">
           <WandSparklesIcon className="size-4 shrink-0 text-brand" />
           <span className="min-w-0 flex-1">
-            切换为「{BEHAVIOR[better.behavior].label}」可多解析 {n(better.gain)} 行
+            切换为「{BEHAVIOR[better.behavior].label}」可多解析 {formatCount(better.gain)} 行
           </span>
           <Button size="xs" variant="outline" onClick={() => onBehavior(better.behavior)}>
             切换为{BEHAVIOR[better.behavior].label}
@@ -175,33 +162,22 @@ function Result({
         <Segmented
           size="sm"
           value={tab}
-          onChange={onTab}
+          onChange={setTab}
           options={[
-            { value: 'entries', label: `规则 ${n(searching ? view.matched : state.count)}` },
-            { value: 'skipped', label: `已跳过 ${n(skipped)}` },
+            {
+              value: 'entries',
+              label: `规则 ${formatCount(searching ? view.matched : state.count)}`,
+            },
+            { value: 'skipped', label: `已跳过 ${formatCount(skipped)}` },
           ]}
         />
-        <div className="relative min-w-40 flex-1">
-          <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
-          <input
-            value={query}
-            onChange={(e) => onQuery(e.target.value)}
-            placeholder="搜索规则或原文"
-            spellCheck={false}
-            aria-label="搜索解析结果"
-            className="h-7 w-full rounded-md border border-input bg-card pr-7 pl-7 text-[13px] shadow-xs outline-none placeholder:text-muted-foreground/70 focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/25"
-          />
-          {query && (
-            <button
-              type="button"
-              onClick={() => onQuery('')}
-              aria-label="清除搜索"
-              className="absolute top-1/2 right-1 flex size-5 -translate-y-1/2 items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-foreground"
-            >
-              <XIcon className="size-3.5" />
-            </button>
-          )}
-        </div>
+        <SearchInput
+          value={query}
+          onChange={onQuery}
+          placeholder="搜索规则或原文"
+          aria-label="搜索解析结果"
+          className="min-w-40 flex-1"
+        />
       </div>
 
       {tab === 'entries' ? (
@@ -277,7 +253,7 @@ function Entries({
       </div>
       {view.matched > rows.length && (
         <p className="text-xs text-muted-foreground">
-          只显示前 {n(rows.length)} 条，共 {n(view.matched)} 条。
+          只显示前 {formatCount(rows.length)} 条，共 {formatCount(view.matched)} 条。
         </p>
       )}
     </div>
@@ -309,7 +285,9 @@ function Skipped({ view, searching }: { view: RuleSetView; searching: boolean })
             <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-sm">
               <Badge variant={kind.tone}>{kind.label}</Badge>
               <span className="min-w-0 flex-1">{g.reason}</span>
-              <span className="text-xs text-muted-foreground tabular">{n(g.count)} 行</span>
+              <span className="text-xs text-muted-foreground tabular-nums">
+                {formatCount(g.count)} 行
+              </span>
             </div>
             <div className="grid gap-0.5">
               {lines.map((line, j) => (
@@ -329,11 +307,11 @@ function Skipped({ view, searching }: { view: RuleSetView; searching: boolean })
                     <ChevronDownIcon
                       className={cn('size-3.5 transition', expanded && 'rotate-180')}
                     />
-                    {expanded ? '收起' : `展开 ${n(g.lines.length - FOLDED)} 行`}
+                    {expanded ? '收起' : `展开 ${formatCount(g.lines.length - FOLDED)} 行`}
                   </button>
                 )}
                 {expanded && g.count > g.lines.length && (
-                  <span>另有 {n(g.count - g.lines.length)} 行，可通过搜索查看</span>
+                  <span>另有 {formatCount(g.count - g.lines.length)} 行，可通过搜索查看</span>
                 )}
               </div>
             )}

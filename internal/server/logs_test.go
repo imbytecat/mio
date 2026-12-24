@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/cookiejar"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -55,10 +56,10 @@ func captureLogs(t *testing.T, level slog.Level) *lockedBuffer {
 func logged(t *testing.T, msg string) map[string]string {
 	t.Helper()
 	entries := logs.Recent(0)
-	for i := len(entries) - 1; i >= 0; i-- {
-		if entries[i].Msg == msg {
-			attrs := map[string]string{"level": entries[i].Level}
-			for _, f := range entries[i].Attrs {
+	for _, entry := range slices.Backward(entries) {
+		if entry.Msg == msg {
+			attrs := map[string]string{"level": entry.Level}
+			for _, f := range entry.Attrs {
 				attrs[f.Key] = f.Value
 			}
 			return attrs

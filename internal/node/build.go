@@ -1,21 +1,29 @@
 package node
 
 import (
+	"cmp"
+	"errors"
 	"fmt"
-	"strconv"
+	"maps"
+	"slices"
 	"strings"
-	"unicode"
 )
 
 // tlsSpec is the TLS side of a node in neutral terms; each format fills it
-// in, and apply writes it the way Mihomo spells it for the node's type.
+// in, and apply writes it with the keys the node's type has for it.
 type tlsSpec struct {
-	on       bool
-	sni      string
+	// err is why the settings cannot be followed, for apply to return.
+	err error
+	on  bool
+	sni string
+	// noSNI keeps the name to itself.
+	noSNI    bool
 	insecure bool
 	alpn     []string
-	// pin is the SHA-256 of the server certificate, Mihomo's fingerprint.
+	// pin is the SHA-256 of the server's certificate.
 	pin string
+	// certificate and key are the client's own, as text or the path of a file.
+	certificate, key string
 	// utls is the browser fingerprint to imitate.
 	utls string
 	// publicKey and shortID turn TLS into REALITY.
@@ -28,8 +36,8 @@ type tlsStyle struct {
 	// protocol always runs on TLS.
 	flag bool
 	// sni is the key of the server name, empty when the type has none.
-	sni                      string
-	alpn, utls, reality, ech bool
+	sni                             string
+	alpn, utls, reality, ech, noSNI bool
 }
 
 var tlsStyles = map[string]tlsStyle{
@@ -39,23 +47,25 @@ var tlsStyles = map[string]tlsStyle{
 	"anytls":    {sni: "sni", alpn: true, utls: true, ech: true},
 	"hysteria":  {sni: "sni", alpn: true, ech: true},
 	"hysteria2": {sni: "sni", alpn: true, ech: true},
-	"tuic":      {sni: "sni", alpn: true, ech: true},
+	"tuic":      {sni: "sni", alpn: true, ech: true, noSNI: true},
 	"http":      {flag: true, sni: "sni"},
 	"socks5":    {flag: true},
+	// The plugins of Shadowsocks that run on TLS have it in their options.
+	"v2ray-plugin": {flag: true},
+	"shadow-tls":   {sni: "host", alpn: true},
 }
 
-func (t tlsSpec) apply(n Node) error {
-	typ := Str(n["type"])
-	st, known := tlsStyles[typ]
-	if !known {
-		if t.on {
-			return unsupported(typ + " 使用 TLS")
-		}
-		return nil
+func (t tlsSpec) apply(n Node) error { return t.write(n, Str(n["type"])) }
+
+// write sets TLS on a mapping with the keys of a type.
+func (t tlsSpec) write(n Node, typ string) error {
+	st := tlsStyles[typ]
+	if t.err != nil {
+		return t.err
 	}
 	if !t.on {
 		if !st.flag {
-			return fmt.Errorf("协议 %s 在 Mihomo 中必须启用 TLS", typ)
+			return unsupported("没有 TLS 的 " + typ)
 		}
 		return nil
 	}
@@ -72,8 +82,15 @@ func (t tlsSpec) apply(n Node) error {
 	if t.insecure {
 		n["skip-cert-verify"] = true
 	}
-	if t.pin != "" {
-		n["fingerprint"] = t.pin
+	if t.noSNI {
+		if !st.noSNI {
+			return unsupported(typ + " 的 disable-sni")
+		}
+		n["disable-sni"] = true
+	}
+	set(n, "fingerprint", t.pin)
+	if t.certificate != "" || t.key != "" {
+		n["certificate"], n["private-key"] = t.certificate, t.key
 	}
 	if len(t.alpn) > 0 {
 		if !st.alpn {
@@ -81,21 +98,17 @@ func (t tlsSpec) apply(n Node) error {
 		}
 		n["alpn"] = t.alpn
 	}
+	if t.publicKey != "" {
+		if !st.reality {
+			return unsupported(typ + " 的 REALITY")
+		}
+		n["reality-opts"] = Node{"public-key": t.publicKey, "short-id": t.shortID}
+	}
 	if t.utls != "" {
 		if !st.utls {
 			return unsupported(typ + " 的 TLS 指纹伪装（client-fingerprint）")
 		}
 		n["client-fingerprint"] = t.utls
-	}
-	if t.publicKey != "" {
-		if !st.reality {
-			return unsupported(typ + " 的 REALITY")
-		}
-		r := Node{"public-key": t.publicKey}
-		if t.shortID != "" {
-			r["short-id"] = t.shortID
-		}
-		n["reality-opts"] = r
 	}
 	if t.ech != nil {
 		if !st.ech {
@@ -109,6 +122,8 @@ func (t tlsSpec) apply(n Node) error {
 // transport is how a node carries its stream over TLS or TCP: plain, or one
 // of the V2Ray transports.
 type transport struct {
+	// err is why the settings cannot be followed, for apply to return.
+	err error
 	// kind is "", "tcp", "ws", "httpupgrade", "http", "h2", "grpc" or "xhttp".
 	kind        string
 	path        string
@@ -120,9 +135,11 @@ type transport struct {
 	earlyHeader string
 	// fastOpen is the HTTP upgrade's early data switch.
 	fastOpen bool
+	// xhttp has the other settings of XHTTP, named as a node has them.
+	xhttp Node
 }
 
-// transports lists what each protocol of Mihomo can carry.
+// transports lists what can carry each protocol.
 var transports = map[string][]string{
 	"vmess":  {"ws", "httpupgrade", "http", "h2", "grpc"},
 	"vless":  {"ws", "httpupgrade", "http", "h2", "grpc", "xhttp"},
@@ -130,11 +147,11 @@ var transports = map[string][]string{
 }
 
 func (t transport) apply(n Node) error {
-	if t.kind == "" || t.kind == "tcp" {
-		return nil
+	if t.err != nil || t.kind == "" || t.kind == "tcp" {
+		return t.err
 	}
 	typ := Str(n["type"])
-	if !contains(transports[typ], t.kind) {
+	if !slices.Contains(transports[typ], t.kind) {
 		return unsupported(typ + " 的 " + t.kind + " 传输")
 	}
 	host := ""
@@ -145,13 +162,9 @@ func (t transport) apply(n Node) error {
 	case "ws", "httpupgrade":
 		n["network"] = "ws"
 		o := Node{}
-		if t.path != "" {
-			o["path"] = t.path
-		}
+		set(o, "path", t.path)
 		h := map[string]string{}
-		for k, v := range t.headers {
-			h[k] = v
-		}
+		maps.Copy(h, t.headers)
 		if host != "" {
 			h["Host"] = host
 		}
@@ -160,9 +173,7 @@ func (t transport) apply(n Node) error {
 		}
 		if t.earlyData > 0 {
 			o["max-early-data"] = t.earlyData
-			if t.earlyHeader != "" {
-				o["early-data-header-name"] = t.earlyHeader
-			}
+			set(o, "early-data-header-name", t.earlyHeader)
 		}
 		if t.kind == "httpupgrade" {
 			o["v2ray-http-upgrade"] = true
@@ -173,17 +184,22 @@ func (t transport) apply(n Node) error {
 		n["ws-opts"] = o
 	case "http":
 		n["network"] = "http"
-		o := Node{"path": []string{orDefault(t.path, "/")}}
-		if t.method != "" {
-			o["method"] = t.method
+		o := Node{"path": []string{cmp.Or(t.path, "/")}}
+		set(o, "method", t.method)
+		h := map[string][]string{}
+		for k, v := range t.headers {
+			h[k] = []string{v}
 		}
 		if len(t.hosts) > 0 {
-			o["headers"] = map[string][]string{"Host": t.hosts}
+			h["Host"] = t.hosts
+		}
+		if len(h) > 0 {
+			o["headers"] = h
 		}
 		n["http-opts"] = o
 	case "h2":
 		n["network"] = "h2"
-		o := Node{"path": orDefault(t.path, "/")}
+		o := Node{"path": cmp.Or(t.path, "/")}
 		if len(t.hosts) > 0 {
 			o["host"] = t.hosts
 		}
@@ -193,34 +209,30 @@ func (t transport) apply(n Node) error {
 		n["grpc-opts"] = Node{"grpc-service-name": t.service}
 	case "xhttp":
 		n["network"] = "xhttp"
-		o := Node{"path": orDefault(t.path, "/")}
-		if host != "" {
-			o["host"] = host
+		o := Node{"path": cmp.Or(t.path, "/")}
+		set(o, "host", host)
+		if len(t.headers) > 0 {
+			o["headers"] = t.headers
 		}
+		maps.Copy(o, t.xhttp)
 		n["xhttp-opts"] = o
 	}
 	return nil
 }
 
-func contains(list []string, s string) bool {
-	for _, x := range list {
-		if x == s {
-			return true
-		}
+// finish sets the TLS and transport of a node.
+func finish(n Node, t tlsSpec, tr transport) error {
+	if err := t.apply(n); err != nil {
+		return err
 	}
-	return false
+	return tr.apply(n)
 }
 
-func orDefault(s, d string) string {
-	if s == "" {
-		return d
-	}
-	return s
+// switchesUDP is true for the types with a `udp` switch. Those on QUIC always
+// relay UDP.
+func switchesUDP(typ string) bool {
+	return slices.ContainsFunc(types[typ].settings, func(s setting) bool { return s.key == "udp" })
 }
-
-// udpTypes are the types with a `udp` switch in Mihomo; hysteria, hysteria2
-// and tuic always relay UDP.
-var udpTypes = []string{"ss", "ssr", "vmess", "vless", "trojan", "socks5", "snell", "wireguard", "anytls"}
 
 // ipVersions turns the spellings of the per-node IP preference into
 // Mihomo's.
@@ -241,12 +253,9 @@ var lineHarmless = []string{"test-url", "test-timeout", "test-udp", "server_chec
 // applyCommon sets what every line format spells alike: TCP fast open, UDP
 // relay, the dialer behind it and the IP preference.
 func applyCommon(n Node, f *fields) error {
-	if f.on("tfo", "fast-open") {
-		n["tfo"] = true
-	}
-	typ := Str(n["type"])
-	if udp, set := f.flag("udp", "udp-relay"); set && udp {
-		if contains(udpTypes, typ) {
+	f.copy(n, "tfo:bool fast-open:bool>tfo")
+	if typ := Str(n["type"]); f.on("udp", "udp-relay") {
+		if switchesUDP(typ) {
 			n["udp"] = true
 		} else if typ == "http" {
 			return unsupported("http 的 UDP 转发")
@@ -267,7 +276,7 @@ func applyCommon(n Node, f *fields) error {
 
 // pluginOptions reads SIP003 plugin options, `k=v;flag;k=v`, where a
 // backslash escapes the separators.
-func pluginOptions(s string) (map[string]string, error) {
+func pluginOptions(s string) map[string]string {
 	out := map[string]string{}
 	var cur strings.Builder
 	var parts []string
@@ -294,92 +303,73 @@ func pluginOptions(s string) (map[string]string, error) {
 		k, v, _ := strings.Cut(p, "=")
 		out[k] = v
 	}
-	return out, nil
+	return out
 }
 
-// ssPlugin maps a SIP003 plugin of a Shadowsocks server to a plugin of
-// Mihomo, where server is the address the plugin connects to.
-func ssPlugin(name, options, server string) (string, Node, error) {
-	opts, err := pluginOptions(options)
-	if err != nil {
-		return "", nil, err
-	}
-	// Options that only matter to the plugin's own logging or server side.
-	harmless := map[string]bool{"loglevel": true, "fast-open": true, "cert": true, "key": true, "certraw": true,
-		"failover": true, "obfs-uri": true, "server": true, "localaddr": true}
+// obfsOptions are the options of simple-obfs, which Snell has, too.
+func obfsOptions(mode, host string) Node {
+	o := Node{"mode": mode}
+	set(o, "host", host)
+	return o
+}
+
+// pluginHarmless are options that only matter to a plugin's own log or to the
+// server's side.
+const pluginHarmless = "loglevel fast-open cert key certraw failover obfs-uri server localaddr address port"
+
+// ssPlugin sets a SIP003 plugin of a Shadowsocks node. An option without a
+// counterpart is an error, which comes after all others are set.
+func ssPlugin(n Node, name string, opts map[string]string) error {
 	take := func(keys ...string) string {
-		var v string
+		v := ""
 		for _, k := range keys {
-			if x, ok := opts[k]; ok {
-				if v == "" {
-					v = x
-				}
-				delete(opts, k)
-			}
+			v = cmp.Or(v, opts[k])
+			delete(opts, k)
 		}
 		return v
 	}
-	rest := func(prefix string) error {
-		for k := range opts {
-			if !harmless[strings.ToLower(k)] {
-				return unsupported(prefix + " 的选项 " + k)
-			}
-		}
-		return nil
-	}
-	switch strings.ToLower(name) {
+	var o Node
+	plugin := strings.ToLower(name)
+	switch plugin {
 	case "obfs-local", "simple-obfs", "obfs":
 		mode := take("obfs", "mode")
-		if mode != "http" && mode != "tls" {
-			return "", nil, unsupported("obfs 模式 " + mode)
+		if mode == "" {
+			return errors.New("缺少 obfs 模式")
 		}
-		o := Node{"mode": mode}
-		if h := take("obfs-host", "host"); h != "" {
-			o["host"] = h
-		}
-		return "obfs", o, rest("obfs")
+		plugin, o = "obfs", obfsOptions(mode, take("obfs-host", "host"))
 	case "v2ray-plugin", "xray-plugin", "gost-plugin":
-		plugin := strings.ToLower(name)
 		if plugin == "xray-plugin" {
 			// Its WebSocket mode speaks the same protocol as v2ray-plugin's.
 			plugin = "v2ray-plugin"
 		}
-		mode := orDefault(take("mode"), "websocket")
-		if mode != "websocket" {
-			return "", nil, unsupported(name + " 的 " + mode + " 模式")
-		}
-		o := Node{"mode": "websocket"}
-		if _, ok := opts["tls"]; ok {
-			delete(opts, "tls")
+		// The plugin itself falls back to the server's name.
+		o = Node{"mode": cmp.Or(take("mode", "obfs"), "websocket"), "host": cmp.Or(take("host", "obfs-host"), Str(n["server"]))}
+		if _, ok := opts["tls"]; ok && !oneOf("0 false", take("tls")) {
 			o["tls"] = true
 		}
-		// Mihomo falls back to bing.com, v2ray-plugin to the server.
-		o["host"] = orDefault(take("host"), server)
-		if p := take("path"); p != "" {
-			o["path"] = p
+		set(o, "path", take("path"))
+		if mux := take("mux"); mux != "" {
+			o["mux"] = !oneOf("0 false", mux)
 		}
-		if m := take("mux"); m != "" {
-			o["mux"] = m != "0" && m != "false"
-		}
-		return plugin, o, rest(name)
 	case "shadow-tls", "shadowtls":
-		o := Node{}
-		if h := take("host", "sni"); h != "" {
-			o["host"] = h
-		}
-		if p := take("password"); p != "" {
-			o["password"] = p
-		}
-		if v := take("version"); v != "" {
-			o["version"] = Int(v)
-		}
-		return "shadow-tls", o, rest(name)
+		plugin, o = "shadow-tls", Node{}
+		set(o, "host", take("host", "sni"))
+		set(o, "password", take("password"))
+		set(o, "version", take("version"))
+	default:
+		return unsupported("Shadowsocks 插件 " + name)
 	}
-	return "", nil, unsupported("Shadowsocks 插件 " + name)
+	n["plugin"], n["plugin-opts"] = plugin, o
+	for _, k := range slices.Sorted(maps.Keys(opts)) {
+		if !oneOf(pluginHarmless, strings.ToLower(k)) {
+			return unsupported(name + " 的选项 " + k)
+		}
+	}
+	return nil
 }
 
-// uniqueNames numbers repeated names the way Mihomo's link converter does,
-// so that no node is lost to the duplicate check of processing.
+// uniqueNames numbers repeated names, so that no node is lost to the
+// duplicate check of processing.
 func uniqueNames(nodes []Node) {
 	seen := map[string]int{}
 	for _, n := range nodes {
@@ -393,23 +383,15 @@ func uniqueNames(nodes []Node) {
 	}
 }
 
-// defaultName names a node that has no name after its address.
-func defaultName(server string, port int) string {
-	return server + ":" + strconv.Itoa(port)
+// set writes a setting that says something.
+func set(n Node, key, value string) {
+	if value != "" {
+		n[key] = value
+	}
 }
 
 // stripBrackets removes the brackets of an IPv6 literal.
 func stripBrackets(s string) string { return strings.Trim(strings.TrimSpace(s), "[]") }
-
-// pinHex normalizes a certificate fingerprint to bare hex.
-func pinHex(s string) string {
-	return strings.ToLower(strings.Map(func(r rune) rune {
-		if r == ':' || unicode.IsSpace(r) {
-			return -1
-		}
-		return r
-	}, s))
-}
 
 // baseNode starts a node with the fields every type has.
 func baseNode(typ, name, server string, port int) Node {

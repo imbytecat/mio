@@ -3,26 +3,60 @@ import { useMemo } from 'react'
 import { isMap, isSeq, isPair, isScalar } from 'yaml'
 
 import { providersOf } from '@/components/library/model'
-import { api } from '@/lib/api'
+import { queries } from '@/lib/query'
+import { allRules, groupsOf, readRules, splitRule } from '@/lib/rules'
 import { librarySets } from '@/lib/rulesets'
 import { parseDoc, str } from '@/lib/yaml'
+
+/** Stands for the groups of `rules`, whose rules are counted by themselves. */
+const RULE_GROUPS = 'rules/groups'
 
 const labels: Record<string, string> = {
   'proxy-providers': '节点来源',
   proxies: '节点',
   'proxy-groups': '策略组',
   rules: '分流规则',
+  [RULE_GROUPS]: '规则分组',
   'rule-providers': '规则集',
+}
+
+/** Sections that are one thing, however many settings they have. */
+const settings: Record<string, string> = {
   dns: 'DNS',
   tun: 'TUN',
   hosts: 'Hosts',
+  mihomo: 'Mihomo',
+  'sing-box': 'sing-box',
+  dae: 'dae',
 }
+
+type Item = { id: string; signature: string }
 
 function snapshot(text: string) {
   const doc = parseDoc(text)
-  const result = new Map<string, { id: string; signature: string }[]>()
+  const result = new Map<string, Item[]>()
+  let layout = ''
   if (isMap(doc.contents)) {
     for (const { key, value } of doc.contents.items) {
+      if (str(key) === 'rules' && isSeq(value)) {
+        const entries = readRules(value)
+        result.set(
+          'rules',
+          allRules(entries).map(({ raw, note, disabled }) => {
+            const { type, payload } = splitRule(raw)
+            return { id: `${type},${payload}`, signature: JSON.stringify([raw, note, disabled]) }
+          }),
+        )
+        result.set(
+          RULE_GROUPS,
+          groupsOf(entries).map(({ name, note, disabled }) => ({
+            id: name,
+            signature: JSON.stringify([name, note, disabled]),
+          })),
+        )
+        layout = entries.map((e) => (e.kind === 'group' ? e.rules.length : '-')).join()
+        continue
+      }
       const items = isSeq(value) ? value.items : isMap(value) ? value.items : [value]
       result.set(
         str(key),
@@ -34,14 +68,14 @@ function snapshot(text: string) {
       )
     }
   }
-  return result
+  return { result, layout }
 }
 
 export function changes(before: string, after: string) {
   if (before === after) return []
-  const a = snapshot(before)
-  const b = snapshot(after)
-  const summary = []
+  const { result: a, layout: grouped } = snapshot(before)
+  const { result: b, layout: regrouped } = snapshot(after)
+  const summary: string[] = []
   let other = 0
   for (const key of new Set([...a.keys(), ...b.keys()])) {
     const prev = a.get(key) ?? []
@@ -52,13 +86,13 @@ export function changes(before: string, after: string) {
       prev.every((v, i) => v.signature === next[i]?.signature)
     )
       continue
+    if (Object.hasOwn(settings, key)) {
+      summary.push(settings[key] + ' 设置')
+      continue
+    }
     const label = Object.hasOwn(labels, key) ? labels[key] : undefined
     if (!label) {
       other++
-      continue
-    }
-    if (['dns', 'tun', 'hosts'].includes(key)) {
-      summary.push(label + ' 设置')
       continue
     }
     if (!before) {
@@ -86,6 +120,9 @@ export function changes(before: string, after: string) {
     ].filter(Boolean)
     summary.push(label + ' · ' + (changes.join('，') || '顺序调整'))
   }
+  // Rules that only went into or out of a group are the same, in the same order.
+  if (before && grouped !== regrouped && !summary.some((s) => s.startsWith(labels.rules!)))
+    summary.push(labels.rules + ' · 分组调整')
   if (other) summary.push('其他设置 · ' + other + ' 项')
   return summary.length ? summary : ['格式或注释']
 }
@@ -105,8 +142,8 @@ export function Changes({ before, after }: { before: string; after: string }) {
 
 /** A published version pins profile text, but follows its shared resources. */
 export function ResourceUpdates({ text, at }: { text: string; at: number }) {
-  const sources = useQuery({ queryKey: ['sources'], queryFn: api.sources })
-  const sets = useQuery({ queryKey: ['rulesets'], queryFn: api.ruleSets })
+  const sources = useQuery(queries.sources)
+  const sets = useQuery(queries.ruleSets)
   const ids = useMemo(() => {
     const doc = parseDoc(text)
     return {

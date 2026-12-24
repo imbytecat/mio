@@ -1,0 +1,28 @@
+Mihomo
+
+sing-box
+lost [proxies] sing-box 不支持 ShadowsocksR 节点，已去掉 1 个节点：SSR
+changed [proxy-groups 2] sing-box 没有故障转移组：改用自动选择组，按顺序选第一个可用的成员，但它恢复后不会自动切回
+lost [proxy-groups 5] 策略组「旧线路」没有 sing-box 能用的成员，经过它的连接会被拒绝
+changed [tun] 配置里没有 TUN 设置：sing-box 的客户端要靠它接管流量，已自动加上。不需要时可在「通用设置」里关闭 TUN
+lost [rule-providers 拦截] 规则集「拦截」：sing-box 不支持 IP-SUFFIX 规则，已去掉 1 条规则：IP-SUFFIX,0.0.0.66/8
+lost [rules 12] sing-box 不支持 IN-TYPE 规则，已去掉 1 条规则：IN-TYPE,HTTP,节点选择
+changed [proxy-groups] sing-box 只为默认成员提前解析域名：把策略组切换到 WireGuard 节点后，使用 fake-ip 的 UDP 连接会失败。把 WireGuard 节点设为默认成员可以避免。涉及 1 个策略组：节点选择
+changed [rules] 经过代理端口的连接只有域名：sing-box 不会为了匹配 IP 规则而解析它，IP 条件都视为不匹配，NOT 里的则视为匹配。经过 TUN 的连接不受影响
+
+dae
+changed [proxies] dae 的链式代理只能经过固定的节点：前置代理是策略组的节点，会固定经过它的默认成员
+lost [proxies] dae 不支持 WireGuard 节点，已去掉 1 个节点：WG
+changed [proxy-groups 1 url] dae 用自带的 cp.cloudflare.com 测速，没有使用策略组的测速地址：它由设备自己解析这个地址，DNS 被污染时所有节点都会显示不可用。需要时可以在 dae 的设置里修改
+changed [proxy-groups 0] dae 的策略组只能包含节点，不能切换到其他策略组或 DIRECT：默认成员不是节点时，会固定使用它。涉及 2 个策略组：节点选择、国内
+changed [proxy-groups 3] dae 的策略组只能包含节点，已去掉其他策略组和 DIRECT 这样的成员。涉及 1 个策略组：🎬 Video
+changed [proxy-groups] dae 的策略组只能用英文和数字命名，其他名称已改用编号：自动选择（group）、稳定（group_2）、旧线路（group_3）。可以在策略组的 dae 设置里指定名称
+changed [dns enhanced-mode] dae 按真实 IP 分流，不使用 fake-ip
+changed [dns] dae 每次只向一个 DNS 服务器查询：填写了多个时，只使用第一个
+lost [rule-providers 拦截] 规则集「拦截」：dae 不支持 IP-SUFFIX 规则，已去掉 1 条规则：IP-SUFFIX,0.0.0.66/8
+lost [rules 12] dae 不支持 IN-TYPE 规则，已去掉 1 条规则：IN-TYPE,HTTP,节点选择
+lost [mixed-port] dae 直接接管流量，没有代理端口
+changed [dae global lan_interface] 现在只接管这台设备自己的流量。用作网关时，请在 dae 的设置里填写局域网网卡（lan_interface）
+lost [hosts] dae 没有自定义 Hosts（hosts），已忽略 2 条
+changed [external-controller] 控制接口（external-controller）换成了 dae 自己的接口，Clash 面板不能使用
+

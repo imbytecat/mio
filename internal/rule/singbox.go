@@ -3,6 +3,8 @@ package rule
 import (
 	"encoding/json"
 	"fmt"
+	"iter"
+	"maps"
 	"slices"
 	"strings"
 )
@@ -50,19 +52,11 @@ func readSingBox(rules []any) *List {
 func readSingBoxRule(list *List, m map[string]any) {
 	line := compactJSON(m)
 	groups := map[string]bool{}
-	for key := range m {
-		if singBoxShape[key] {
-			continue
-		}
-		f, ok := singBoxFields[key]
-		if !ok {
-			list.skip(line, unsupported("当前格式不支持 singbox 条件 %s", key))
-			return
-		}
-		groups[f.group] = true
+	for key := range singBoxValues(m) {
+		groups[singBoxFields[key].group] = true
 	}
-	if m["type"] == "logical" || m["invert"] == true || len(groups) != 1 {
-		rule, p := singBoxCond(m)
+	if m["type"] == "logical" || m["invert"] == true || len(groups) != 1 || groups[""] {
+		rule, p := singBoxCond(m, 0)
 		if p != nil {
 			list.skip(line, p)
 			return
@@ -71,24 +65,39 @@ func readSingBoxRule(list *List, m map[string]any) {
 		list.Rules = append(list.Rules, rule)
 		return
 	}
-	for _, key := range sortedKeys(m) {
-		if singBoxShape[key] {
+	for key, value := range singBoxValues(m) {
+		rule, p := singBoxValue(key, value)
+		if p != nil {
+			list.skip(key+": "+value, p)
 			continue
 		}
-		for _, value := range jsonStrings(m[key]) {
-			rule, p := singBoxValue(key, value)
-			if p != nil {
-				list.skip(key+": "+value, p)
+		list.Rules = append(list.Rules, rule)
+	}
+}
+
+// singBoxValues goes through the fields of a rule in order, with each of
+// their values.
+func singBoxValues(m map[string]any) iter.Seq2[string, string] {
+	return func(yield func(key, value string) bool) {
+		for _, key := range slices.Sorted(maps.Keys(m)) {
+			if singBoxShape[key] {
 				continue
 			}
-			list.Rules = append(list.Rules, rule)
+			for _, value := range jsonStrings(m[key]) {
+				if !yield(key, value) {
+					return
+				}
+			}
 		}
 	}
 }
 
 // singBoxValue reads one value of a field.
 func singBoxValue(key, value string) (Rule, *problem) {
-	f := singBoxFields[key]
+	f, ok := singBoxFields[key]
+	if !ok {
+		return Rule{}, unsupported("不支持 sing-box 条件 %s", key)
+	}
 	r := Rule{Type: f.typ, Value: value, Line: key + ": " + value}
 	switch key {
 	case "domain_suffix":
@@ -112,62 +121,52 @@ func singBoxValue(key, value string) (Rule, *problem) {
 	return r, r.check()
 }
 
-// singBoxCond reads a rule as one condition.
-func singBoxCond(m map[string]any) (Rule, *problem) {
-	var r Rule
+// singBoxCond reads a rule as one condition, inside depth logical rules.
+func singBoxCond(m map[string]any, depth int) (Rule, *problem) {
+	mode := And
+	var parts []Rule
 	if m["type"] == "logical" {
-		mode := strings.ToUpper(fmt.Sprint(m["mode"]))
+		if depth == maxDepth {
+			return Rule{}, invalid("组合规则嵌套超过 %d 层", maxDepth)
+		}
+		mode = strings.ToUpper(fmt.Sprint(m["mode"]))
 		if mode != And && mode != Or {
 			return Rule{}, invalid("组合规则的 mode 需要是 and 或 or")
 		}
-		r.Type = mode
 		list, _ := m["rules"].([]any)
 		for _, raw := range list {
 			sub, ok := raw.(map[string]any)
 			if !ok {
 				return Rule{}, invalid("组合规则包含未知条件")
 			}
-			child, p := singBoxCond(sub)
+			part, p := singBoxCond(sub, depth+1)
 			if p != nil {
 				return Rule{}, p
 			}
-			r.Rules = append(r.Rules, child)
+			parts = append(parts, part)
 		}
-		if len(r.Rules) == 0 {
-			return Rule{}, invalid("组合规则是空的")
-		}
-		r = combine(mode, r.Rules)
 	} else {
 		groups := map[string][]Rule{}
 		var order []string
-		for _, key := range sortedKeys(m) {
-			if singBoxShape[key] {
-				continue
+		for key, value := range singBoxValues(m) {
+			r, p := singBoxValue(key, value)
+			if p != nil {
+				return Rule{}, p
 			}
-			f, ok := singBoxFields[key]
-			if !ok {
-				return Rule{}, unsupported("当前格式不支持 singbox 条件 %s", key)
+			group := singBoxFields[key].group
+			if groups[group] == nil {
+				order = append(order, group)
 			}
-			for _, value := range jsonStrings(m[key]) {
-				child, p := singBoxValue(key, value)
-				if p != nil {
-					return Rule{}, p
-				}
-				if _, seen := groups[f.group]; !seen {
-					order = append(order, f.group)
-				}
-				groups[f.group] = append(groups[f.group], child)
-			}
+			groups[group] = append(groups[group], r)
 		}
-		if len(order) == 0 {
-			return Rule{}, invalid("规则是空的")
+		for _, group := range order {
+			parts = append(parts, combine(Or, groups[group]))
 		}
-		parts := make([]Rule, len(order))
-		for i, g := range order {
-			parts[i] = combine(Or, groups[g])
-		}
-		r = combine(And, parts)
 	}
+	if len(parts) == 0 {
+		return Rule{}, invalid("规则是空的")
+	}
+	r := combine(mode, parts)
 	if m["invert"] == true {
 		r = Rule{Type: Not, Rules: []Rule{r}}
 	}
@@ -179,15 +178,6 @@ func combine(typ string, rules []Rule) Rule {
 		return rules[0]
 	}
 	return Rule{Type: typ, Rules: rules}
-}
-
-func sortedKeys(m map[string]any) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	slices.Sort(keys)
-	return keys
 }
 
 func jsonStrings(v any) []string {

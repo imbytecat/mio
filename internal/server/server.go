@@ -8,39 +8,50 @@ import (
 	"net/http"
 	"path"
 	"strings"
+	"sync"
 	"time"
 
 	"golang.org/x/sync/singleflight"
 
 	"github.com/imbytecat/mio/internal/auth"
+	"github.com/imbytecat/mio/internal/logs"
+	"github.com/imbytecat/mio/internal/ruleset"
+	"github.com/imbytecat/mio/internal/source"
 	"github.com/imbytecat/mio/internal/store"
 	"github.com/imbytecat/mio/internal/update"
 	"github.com/imbytecat/mio/internal/upstream"
 )
 
 type Server struct {
-	store   *store.Store
-	auth    *auth.Auth
-	fetcher *upstream.Fetcher
-	web     fs.FS
-	cache   *parseCache
-	files   compiledFiles
+	store    *store.Store
+	sources  store.Library[source.Spec]
+	ruleSets store.Library[ruleset.Spec]
+	auth     *auth.Auth
+	fetcher  *upstream.Fetcher
+	web      fs.FS
+	cache    *parseCache
+	// files has the *compiledFile for every fileKey.
+	files   sync.Map
 	flights singleflight.Group
 	updates *update.Manager
 	done    <-chan struct{}
 	started time.Time
+	// strangers logs what requests without a valid token do.
+	strangers *logs.Sparing
 }
 
 func New(ctx context.Context, st *store.Store, a *auth.Auth, f *upstream.Fetcher, web fs.FS, updates *update.Manager) *Server {
-	return &Server{store: st, auth: a, fetcher: f, web: web, cache: newParseCache(256),
-		updates: updates, started: time.Now(), done: ctx.Done(),
-		files: compiledFiles{links: map[fileKey]*compiledFile{}}}
+	return &Server{store: st, sources: store.Sources[source.Spec](st), ruleSets: store.RuleSets[ruleset.Spec](st),
+		auth: a, fetcher: f, web: web, cache: newParseCache(maxParsed),
+		updates: updates, started: time.Now(), done: ctx.Done(), strangers: logs.NewSparing()}
 }
 
 const (
 	maxRequestBytes = 16 << 20
 	maxAuthBytes    = 4 << 10
-	maxBackupBytes  = 64 << 20
+	// Written to disk as it arrives. A copy of a whole database, with the
+	// downloads, can be restored too.
+	maxBackupBytes = 1 << 30
 )
 
 // Scripts only from our origin. Component libraries position popovers with

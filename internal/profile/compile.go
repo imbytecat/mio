@@ -1,17 +1,16 @@
 package profile
 
 import (
-	"bytes"
+	"cmp"
 	"errors"
 	"fmt"
-	"math"
+	"net/url"
 	"slices"
-	"sort"
-	"strconv"
-	"strings"
+
+	"go.yaml.in/yaml/v3"
 
 	"github.com/imbytecat/mio/internal/node"
-	"go.yaml.in/yaml/v3"
+	"github.com/imbytecat/mio/internal/rule"
 )
 
 // GeoNames are the Geo databases a device may download: the keys of geox-url.
@@ -32,371 +31,222 @@ func DefaultGeoURL(name string) string { return defaultGeoURL[name] }
 // GeoURL is where the config gets a Geo database ("geoip", "geosite", "mmdb"
 // or "asn").
 func (c *Config) GeoURL(name string) string {
-	if u := str(valueOf(lookup(lookup(c.root, "geox-url"), name))); u != "" {
-		return u
-	}
-	return defaultGeoURL[name]
+	return cmp.Or(textOf(c.setting("geox-url", name)), DefaultGeoURL(name))
 }
 
-// Sources hands the compiler Mio's copies of what a config depends on.
+// Sources hands out Mio's copies of what a config depends on.
 type Sources struct {
-	// ProxyNodes returns the nodes Mio has for an http provider, from the
-	// source library or a download, or why there are none.
+	// ProxyNodes returns the nodes Mio has for a proxy-provider, or why
+	// there are none.
 	ProxyNodes func(ProxyProvider) ([]node.Node, error)
-	// RuleSet returns the rules a set of the rule library gives devices,
-	// or why there are none.
-	RuleSet func(id string) (*RuleSet, error)
-	// GeoBase is where devices download Geo databases instead, followed by
-	// "/" and the name.
+	// RuleSet returns the rules Mio has for a rule-provider, or why there
+	// are none.
+	RuleSet func(RuleProvider) (*RuleSet, error)
+	// GeoSite and GeoIP load the databases the config points at, where Mio
+	// has to look into them itself.
+	GeoSite func() (*GeoSite, error)
+	GeoIP   func() (*GeoIP, error)
+	// GeoBase is where devices download Geo databases, followed by "/" and
+	// the name.
 	GeoBase string
 }
 
-// Compile produces the file devices get. Subscriptions and rule lists are
-// built in, so a device downloads nothing from their upstreams and gets
-// them as fresh as Mio has them, and nodes and group members are written
-// out, so it has nothing to work out either. Geo databases are far too
-// large for that and stay binary files, which the device downloads from
-// Mio's copies.
+// Plan is a profile with everything worked out: the nodes of its sources
+// under the names devices see, the members of its groups, the content of
+// its rule sets, and its settings. It is what every output format is
+// rendered from, so none of them has to know how a profile is written.
 //
-// Devices read the file, people do not: it is JSON on one line, without a
-// comment, which Mihomo reads as the YAML it also is. Every YAML parser
-// reads JSON alike, where plain YAML leaves room for doubt, such as
-// whether no is a word. Readable lays the same content out as YAML for
-// people instead.
-//
-// It rewrites this Config's node tree, so compile a fresh Parse.
-func (c *Config) Compile(src Sources, readable bool) ([]byte, error) {
-	if err := c.flatten(src); err != nil {
+// Devices download nothing from the upstreams of a profile. They get what
+// Mio has, and nothing is left for them to work out. Formats only read a
+// plan, so one serves any number of them.
+type Plan struct {
+	Settings Settings
+	Nodes    []node.Node
+	Groups   []PlannedGroup
+	Rules    []PlannedRule
+	Sets     []PlannedSet
+
+	src    Sources
+	config *Config
+}
+
+// PlannedGroup is a group with its members by name: nodes, other groups and
+// builtin outbounds.
+type PlannedGroup struct {
+	Name    string
+	Type    string // select, url-test, fallback or load-balance
+	Members []string
+	GroupOptions
+	// Index is the group's place in proxy-groups.
+	Index int
+
+	spec *yaml.Node
+}
+
+// ByChoice lists the members in the order a group comes to them by itself:
+// first the one a select group uses until another one is chosen.
+func (g PlannedGroup) ByChoice() []string {
+	i := slices.Index(g.Members, g.Selected)
+	if g.Type != "select" || i <= 0 {
+		return g.Members
+	}
+	return slices.Concat(g.Members[i:i+1], g.Members[:i], g.Members[i+1:])
+}
+
+// PlannedRule sends the connections that match a condition to an outbound.
+type PlannedRule struct {
+	rule.Rule
+	Outbound string
+	// Path is the rule's place in the profile.
+	Path []any
+}
+
+// PlannedSet is a rule set and its rules, under the name rules use.
+type PlannedSet struct {
+	Name string
+	*RuleSet
+}
+
+// Plan works a config out.
+func (c *Config) Plan(src Sources) (*Plan, error) {
+	c = c.device()
+	nodes, members, err := c.flatten(src)
+	if err != nil {
 		return nil, err
 	}
-	if err := c.inlineRules(src); err != nil {
-		return nil, err
+	tidy(c.root, configSettings)
+	p := &Plan{Settings: readSettings(c.root), src: src, config: c}
+	for _, own := range c.Proxies {
+		if own.Err == "" {
+			p.Nodes = append(p.Nodes, own.Spec)
+		}
 	}
-	geo := lookup(c.root, "geox-url")
-	if geo == nil || geo.Kind != yaml.MappingNode {
-		geo = &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
-		setKey(c.root, "geox-url", geo)
+	p.Nodes = append(p.Nodes, nodes...)
+	groups := lookup(c.root, "proxy-groups")
+	for _, g := range c.Groups {
+		planned := PlannedGroup{Name: g.Name, Type: g.Type, Members: members[g.Name].Members, Index: g.index, spec: groups.Content[g.index]}
+		tidy(planned.spec, groupSettings)
+		readInto(planned.spec, &planned.GroupOptions)
+		p.Groups = append(p.Groups, planned)
+	}
+	for _, r := range c.Rules {
+		if r.Err == "" && !r.Disabled {
+			planned := PlannedRule{Rule: r.Condition, Outbound: r.Target, Path: r.Path}
+			planned.Line = r.Raw
+			p.Rules = append(p.Rules, planned)
+		}
+	}
+	for _, rp := range c.RuleProviders {
+		set, err := src.RuleSet(rp)
+		if err != nil {
+			return nil, fmt.Errorf("规则集「%s」%v", rp.Name, err)
+		}
+		p.Sets = append(p.Sets, PlannedSet{rp.Name, set})
+	}
+	return p, nil
+}
+
+// device is the config with a tree of its own, less the keys that only hold
+// what aliases name.
+func (c *Config) device() *Config {
+	out, held := *c, holders(c.written)
+	out.root = clone(without(c.root, func(key string) bool { _, ok := held[key]; return ok }))
+	return &out
+}
+
+// Section is what the config says in the section of one target; nil when it
+// has none.
+func (c *Config) Section(id string) *yaml.Node { return mapping(lookup(c.root, id)) }
+
+// Mentions reports whether the config or one of its groups has a section
+// for a target.
+func (c *Config) Mentions(id string) bool {
+	return lookup(c.root, id) != nil || slices.ContainsFunc(c.Groups, func(g Group) bool { return lookup(g.node, id) != nil })
+}
+
+// Section is what the profile says in the section of one target.
+func (p *Plan) Section(id string) *yaml.Node { return p.config.Section(id) }
+
+// Section is what the group says in the section of one target.
+func (g PlannedGroup) Section(id string) *yaml.Node { return mapping(lookup(g.spec, id)) }
+
+// Set finds a rule set by name.
+func (p *Plan) Set(name string) *PlannedSet {
+	return find(p.Sets, func(s PlannedSet) bool { return s.Name == name })
+}
+
+// Document is the profile in the dialect it is written in, everything
+// worked out: Clash's, which Mihomo reads. Rule sets stay rule sets: Mihomo
+// matches a large one in one lookup, the same rules written out one by one
+// in as many. Geo databases are far too large to be written out and stay
+// files, which the device downloads from Mio's copies.
+//
+// The sections of the targets are left out. The tree is the caller's.
+func (p *Plan) Document() *yaml.Node {
+	section := func(key string) bool { return slices.Contains(Sections, key) }
+	root := without(clone(p.config.root), section)
+	groups := lookup(root, "proxy-groups")
+	for _, g := range p.Groups {
+		groups.Content[g.Index] = without(groups.Content[g.Index], section)
+	}
+	for key, value := range pairs(lookup(root, "rule-providers")) {
+		if set := p.Set(key.Value); set != nil {
+			*value = *blockMapping()
+			value.Content = []*yaml.Node{scalar("type"), scalar("inline"), scalar("behavior"), scalar(set.Behavior),
+				scalar("payload"), stringList(set.Entries)}
+		}
+	}
+	if lookup(root, "rules") != nil {
+		lines := make([]string, len(p.Rules))
+		for i, r := range p.Rules {
+			lines[i] = rule.InASCII(r.Line, true)
+		}
+		setKey(root, "rules", stringList(lines))
+	}
+	geo := mapping(lookup(root, "geox-url"))
+	if geo == nil {
+		geo = blockMapping()
+		setKey(root, "geox-url", geo)
 	}
 	for _, name := range GeoNames {
-		setKey(geo, name, scalar(src.GeoBase+"/"+name))
+		setKey(geo, name, scalar(p.src.GeoBase+"/"+name))
 	}
-	if !readable {
-		return minified(c.root)
-	}
-	uncomment(c.doc)
-	out, err := encode(c.doc)
+	return root
+}
+
+// EncodeYAML writes a tree as a YAML file, without comments: they are the
+// user's notes, not the device's business.
+func EncodeYAML(root *yaml.Node) ([]byte, error) {
+	doc := &yaml.Node{Kind: yaml.DocumentNode, Content: []*yaml.Node{root}}
+	uncomment(doc)
+	out, err := encode(doc)
 	if err != nil {
 		return nil, errors.New("无法生成配置文件")
 	}
 	return out, nil
 }
 
-// uncomment drops every comment of a tree.
-func uncomment(n *yaml.Node) {
-	n.HeadComment, n.LineComment, n.FootComment = "", "", ""
-	for _, child := range n.Content {
-		uncomment(child)
-	}
-}
-
-// minified writes a tree as JSON on one line.
-func minified(n *yaml.Node) ([]byte, error) {
-	var b bytes.Buffer
-	if err := writeJSON(&b, n); err != nil {
-		return nil, err
-	}
-	return b.Bytes(), nil
-}
-
-func writeJSON(b *bytes.Buffer, n *yaml.Node) error {
-	if n.Kind == yaml.AliasNode && n.Alias != nil {
-		n = n.Alias
-	}
-	switch n.Kind {
-	case yaml.MappingNode:
-		b.WriteByte('{')
-		for i := 0; i+1 < len(n.Content); i += 2 {
-			if i > 0 {
-				b.WriteByte(',')
-			}
-			k := n.Content[i]
-			if k.Kind == yaml.AliasNode && k.Alias != nil {
-				k = k.Alias
-			}
-			if k.Kind != yaml.ScalarNode {
-				return fmt.Errorf("第 %d 行：键只能是文本", k.Line)
-			}
-			writeString(b, k.Value)
-			b.WriteByte(':')
-			if err := writeJSON(b, n.Content[i+1]); err != nil {
-				return err
-			}
-		}
-		b.WriteByte('}')
-	case yaml.SequenceNode:
-		b.WriteByte('[')
-		for i, item := range n.Content {
-			if i > 0 {
-				b.WriteByte(',')
-			}
-			if err := writeJSON(b, item); err != nil {
-				return err
-			}
-		}
-		b.WriteByte(']')
-	case yaml.ScalarNode:
-		return writeScalar(b, n)
-	default:
-		return fmt.Errorf("第 %d 行无法写出", n.Line)
-	}
-	return nil
-}
-
-// writeScalar writes a value as Mihomo reads it: numbers in decimal, a
-// float with a point, everything that is not a number, a bool or null as
-// a string.
-func writeScalar(b *bytes.Buffer, n *yaml.Node) error {
-	tag := n.ShortTag()
-	switch tag {
-	case "!!null":
-		b.WriteString("null")
-		return nil
-	case "!!bool", "!!int", "!!float":
-	default:
-		writeString(b, n.Value)
-		return nil
-	}
-	var v any
-	if err := n.Decode(&v); err != nil {
-		return fmt.Errorf("第 %d 行的「%s」无法读取", n.Line, n.Value)
-	}
-	switch x := v.(type) {
-	case bool:
-		b.WriteString(strconv.FormatBool(x))
-	case int:
-		b.WriteString(strconv.Itoa(x))
-	case int64:
-		b.WriteString(strconv.FormatInt(x, 10))
-	case uint64:
-		b.WriteString(strconv.FormatUint(x, 10))
-	case float64:
-		if math.IsInf(x, 0) || math.IsNaN(x) {
-			return fmt.Errorf("第 %d 行的「%s」不是有限的数", n.Line, n.Value)
-		}
-		// Without exponent: YAML 1.1 parsers read 1e+21 as a string.
-		f := strconv.FormatFloat(x, 'f', -1, 64)
-		if tag == "!!float" && !strings.Contains(f, ".") {
-			f += ".0"
-		}
-		b.WriteString(f)
-	default:
-		writeString(b, n.Value)
-	}
-	return nil
-}
-
-// writeString writes a JSON string. Beyond what JSON escapes, it escapes
-// what YAML does not allow unescaped and what YAML 1.1 parsers take for a
-// line break, so every parser reads the same text.
-func writeString(b *bytes.Buffer, s string) {
-	const hex = "0123456789abcdef"
-	b.WriteByte('"')
-	for _, r := range s {
-		switch {
-		case r == '"' || r == '\\':
-			b.WriteByte('\\')
-			b.WriteRune(r)
-		case r == '\n':
-			b.WriteString(`\n`)
-		case r == '\r':
-			b.WriteString(`\r`)
-		case r == '\t':
-			b.WriteString(`\t`)
-		case r < 0x20, r >= 0x7f && r < 0xa0, r == 0x2028, r == 0x2029, r == 0xfeff, r == 0xfffe, r == 0xffff:
-			b.WriteString(`\u`)
-			b.WriteByte(hex[r>>12&0xf])
-			b.WriteByte(hex[r>>8&0xf])
-			b.WriteByte(hex[r>>4&0xf])
-			b.WriteByte(hex[r&0xf])
-		default:
-			b.WriteRune(r)
-		}
-	}
-	b.WriteByte('"')
-}
-
-// encode writes a document as YAML. The encoder escapes every character
-// beyond the Basic Multilingual Plane, emoji above all, as in
-// "\U0001F1ED\U0001F1F0 HK": valid, but unreadable. Such characters are
-// swapped for ASCII markers to encode, then swapped back, so they are
-// written as they are.
-func encode(doc *yaml.Node) ([]byte, error) {
-	var nodes, swapped []*yaml.Node
-	var originals []string
-	var walk func(n *yaml.Node)
-	walk = func(n *yaml.Node) {
-		nodes = append(nodes, n)
-		if n.Kind == yaml.ScalarNode && strings.ContainsFunc(n.Value, astral) {
-			swapped = append(swapped, n)
-			originals = append(originals, n.Value)
-		}
-		for _, child := range n.Content {
-			walk(child)
-		}
-	}
-	walk(doc)
-	// The marker must not occur in the document already. It overlaps
-	// itself nowhere, so it cannot be found across text and a marker.
-	marker := "MioRune"
-	for slices.ContainsFunc(nodes, func(n *yaml.Node) bool {
-		return strings.Contains(n.Value, marker) || strings.Contains(n.HeadComment, marker) ||
-			strings.Contains(n.LineComment, marker) || strings.Contains(n.FootComment, marker)
-	}) {
-		marker += "x"
-	}
-	styles := make([]yaml.Style, len(swapped))
-	for i, n := range swapped {
-		// Double quotes may be only there to escape them: the encoder
-		// decides again, and can no longer take any such scalar for
-		// another type.
-		styles[i] = n.Style
-		if n.Style == yaml.DoubleQuotedStyle {
-			n.Style = 0
-		}
-		var b strings.Builder
-		for _, r := range n.Value {
-			if astral(r) {
-				fmt.Fprintf(&b, "%s%06X", marker, r)
-			} else {
-				b.WriteRune(r)
-			}
-		}
-		n.Value = b.String()
-	}
-	defer func() {
-		for i, n := range swapped {
-			n.Value, n.Style = originals[i], styles[i]
-		}
-	}()
-
-	var buf bytes.Buffer
-	enc := yaml.NewEncoder(&buf)
-	enc.SetIndent(2)
-	if err := enc.Encode(doc); err != nil {
-		return nil, err
-	}
-	if err := enc.Close(); err != nil {
-		return nil, err
-	}
-	out := buf.Bytes()
-	if len(swapped) == 0 {
-		return out, nil
-	}
-	text := string(out)
-	var b strings.Builder
-	for {
-		i := strings.Index(text, marker)
-		if i < 0 || i+len(marker)+6 > len(text) {
-			break
-		}
-		r, err := strconv.ParseUint(text[i+len(marker):i+len(marker)+6], 16, 32)
+// GeoRules are the rules of a category of the Geo databases, kind being
+// GEOSITE or GEOIP. There are none in a category the databases lack.
+func (src Sources) GeoRules(kind, code string) ([]rule.Rule, error) {
+	if kind == "GEOIP" {
+		db, err := src.GeoIP()
 		if err != nil {
 			return nil, err
 		}
-		b.WriteString(text[:i])
-		b.WriteRune(rune(r))
-		text = text[i+len(marker)+6:]
+		rules, _ := db.Rules(code)
+		return rules, nil
 	}
-	b.WriteString(text)
-	return []byte(b.String()), nil
+	db, err := src.GeoSite()
+	if err != nil {
+		return nil, err
+	}
+	rules, _ := db.Rules(code)
+	return rules, nil
 }
 
-// astral reports a character beyond the Basic Multilingual Plane.
-func astral(r rune) bool { return r > 0xFFFF }
+// GeoRules are the rules of a category, see Sources.
+func (p *Plan) GeoRules(kind, code string) ([]rule.Rule, error) { return p.src.GeoRules(kind, code) }
 
-// inlineRules builds the rules of every set of the rule library in,
-// written for Mihomo whatever the list was written in. Rule sets stay rule
-// sets: Mihomo matches a large one in one lookup, the same rules written
-// out one by one in as many.
-func (c *Config) inlineRules(src Sources) error {
-	m := lookup(c.root, "rule-providers")
-	if m == nil || m.Kind != yaml.MappingNode {
-		return nil
-	}
-	for i := 0; i+1 < len(m.Content); i += 2 {
-		name := m.Content[i].Value
-		p := c.RuleProvider(name)
-		if p == nil {
-			continue
-		}
-		id, ok := p.Library()
-		if !ok {
-			return fmt.Errorf("规则集「%s」为内联定义，请先导入规则库", name)
-		}
-		set, err := src.RuleSet(id)
-		if err != nil {
-			return fmt.Errorf("规则集「%s」%v", name, err)
-		}
-		m.Content[i+1] = &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map",
-			Content: []*yaml.Node{scalar("type"), scalar("inline"), scalar("behavior"), scalar(set.Behavior),
-				scalar("payload"), stringList(set.Entries)}}
-	}
-	return nil
-}
-
-func scalar(v string) *yaml.Node {
-	return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: v}
-}
-
-func setKey(m *yaml.Node, key string, value *yaml.Node) {
-	for i := 0; i+1 < len(m.Content); i += 2 {
-		if m.Content[i].Value == key {
-			m.Content[i+1] = value
-			return
-		}
-	}
-	m.Content = append(m.Content, scalar(key), value)
-}
-
-func stringList(items []string) *yaml.Node {
-	n := &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq", Content: make([]*yaml.Node, len(items))}
-	for i, item := range items {
-		n.Content[i] = scalar(item)
-	}
-	return n
-}
-
-// Proxies read best as one flow mapping per line, name and type first.
-var leadingKeys = []string{"name", "type", "server", "port"}
-
-func proxyNode(p map[string]any) *yaml.Node {
-	m := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map", Style: yaml.FlowStyle}
-	keys := make([]string, 0, len(p))
-	for k := range p {
-		if !slices.Contains(leadingKeys, k) {
-			keys = append(keys, k)
-		}
-	}
-	sort.Strings(keys)
-	for _, k := range append(slices.Clone(leadingKeys), keys...) {
-		v, ok := p[k]
-		if !ok {
-			continue
-		}
-		var value yaml.Node
-		if value.Encode(v) != nil {
-			continue
-		}
-		m.Content = append(m.Content, scalar(k), &value)
-	}
-	return m
-}
-
-// ProxyYAML renders proxies for the panel to insert into `proxies`.
-func ProxyYAML(proxies []map[string]any) []*yaml.Node {
-	out := make([]*yaml.Node, len(proxies))
-	for i, p := range proxies {
-		out[i] = proxyNode(p)
-	}
-	return out
-}
+// GeoFile is where devices download a file made from the Geo databases.
+func (p *Plan) GeoFile(name string) string { return p.src.GeoBase + "/" + url.PathEscape(name) }

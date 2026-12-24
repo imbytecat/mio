@@ -1,14 +1,18 @@
 import { useQuery } from '@tanstack/react-query'
-import { useEffect, type CSSProperties } from 'react'
+import { useEffect, type ComponentType, type CSSProperties, type ReactNode } from 'react'
 import { Toaster, toast } from 'sonner'
-import { Redirect, Route, Switch, useLocation } from 'wouter'
+import { Redirect, Route, Switch } from 'wouter'
+import { navigate } from 'wouter/use-browser-location'
 
+import { ErrorBoundary } from './components/error-boundary'
 import { Shell } from './components/shell'
 import { ConfirmHost, dismissConfirmation } from './components/ui/confirm'
 import { TooltipProvider } from './components/ui/menu'
-import { Spinner } from './components/ui/misc'
-import { api, errorMessage, setUnauthorizedHandler } from './lib/api'
-import { queryClient } from './lib/query'
+import { Loading } from './components/ui/misc'
+import { errorMessage, setUnauthorizedHandler } from './lib/api'
+import { lastProfile } from './lib/last-profile'
+import { GLOBAL_PAGES } from './lib/pages'
+import { queries, queryClient, signedOut } from './lib/query'
 import { useTheme } from './lib/theme'
 import { Login, Setup } from './pages/auth'
 import { LogsPage } from './pages/logs'
@@ -18,32 +22,25 @@ import { RuleSetsPage } from './pages/rulesets'
 import { ProfilesPage, SettingsPage } from './pages/settings'
 import { SourcesPage } from './pages/sources'
 import { SystemPage } from './pages/system'
-import { unloadProfile } from './store/editor'
+import { flush, isUnsaved, unloadProfile } from './store/editor'
 
-setUnauthorizedHandler(() => {
-  void queryClient.cancelQueries({ queryKey: ['session'] })
-  queryClient.setQueryData(['session'], { setupRequired: false, authenticated: false })
-})
+setUnauthorizedHandler(() => void signedOut())
 
-function FullPage({ children }: { children: React.ReactNode }) {
-  return <div className="flex min-h-full items-center justify-center p-6">{children}</div>
+/** Sends "/" to a profile, or to onboarding when there is none. */
+function Home() {
+  const profiles = useQuery(queries.profiles)
+  if (profiles.isPending) return <Loading className="h-full" />
+  const profile = lastProfile(profiles.data)
+  return profile ? <Redirect to={`/p/${profile.id}`} replace /> : <Onboarding />
 }
 
-/** Sends "/" to the first profile, or to onboarding when there is none. */
-function Home() {
-  const profiles = useQuery({ queryKey: ['profiles'], queryFn: api.profiles })
-  if (profiles.isPending) {
-    return (
-      <FullPage>
-        <Spinner />
-      </FullPage>
-    )
-  }
-  const first = profiles.data?.[0]
-  if (!first) return <Onboarding />
-  const last = localStorage.getItem('mio-last-profile')
-  const target = profiles.data?.find((p) => p.id === last) ?? first
-  return <Redirect to={`/p/${target.id}`} replace />
+const CONTENTS: Record<string, ComponentType> = {
+  sources: SourcesPage,
+  rulesets: RuleSetsPage,
+  profiles: ProfilesPage,
+  logs: LogsPage,
+  system: SystemPage,
+  settings: SettingsPage,
 }
 
 function Routes() {
@@ -52,36 +49,18 @@ function Routes() {
       <Route path="/p/:id" nest>
         {(params) => <ProfileRoutes id={params.id} />}
       </Route>
-      <Route path="/profiles">
-        <Shell title="管理配置">
-          <ProfilesPage />
-        </Shell>
-      </Route>
-      <Route path="/settings">
-        <Shell title="系统设置">
-          <SettingsPage />
-        </Shell>
-      </Route>
-      <Route path="/system">
-        <Shell title="系统信息">
-          <SystemPage />
-        </Shell>
-      </Route>
-      <Route path="/sources">
-        <Shell title="节点库">
-          <SourcesPage />
-        </Shell>
-      </Route>
-      <Route path="/rulesets">
-        <Shell title="规则库">
-          <RuleSetsPage />
-        </Shell>
-      </Route>
-      <Route path="/logs">
-        <Shell title="日志">
-          <LogsPage />
-        </Shell>
-      </Route>
+      {GLOBAL_PAGES.map(({ path, label }) => {
+        const Contents = CONTENTS[path]!
+        return (
+          <Route key={path} path={`/${path}`}>
+            <Shell title={label}>
+              <ErrorBoundary>
+                <Contents />
+              </ErrorBoundary>
+            </Shell>
+          </Route>
+        )
+      })}
       <Route path="/new">
         <Onboarding />
       </Route>
@@ -97,8 +76,7 @@ function Routes() {
 
 export function App() {
   const session = useQuery({
-    queryKey: ['session'],
-    queryFn: api.session,
+    ...queries.session,
     staleTime: Infinity,
     refetchOnWindowFocus: (q) => (q.state.data?.authenticated ? 'always' : false),
     refetchOnReconnect: (q) => (q.state.data?.authenticated ? 'always' : false),
@@ -107,36 +85,29 @@ export function App() {
   useEffect(() => {
     if (authenticated === false) {
       dismissConfirmation()
-      unloadProfile()
+      // Edits the ended session could not save stay here until the next login.
+      if (!isUnsaved()) unloadProfile()
       queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== 'session' })
       toast.dismiss()
+    } else if (authenticated) {
+      void flush()
     }
   }, [authenticated])
   const theme = useTheme((s) => s.theme)
-  const [, navigate] = useLocation()
 
   // Leaving a setup link in the address bar would leak the code.
   useEffect(() => {
-    if (session.data?.authenticated && location.hash.startsWith('#setup=')) {
-      history.replaceState(null, '', location.pathname)
-      navigate('/', { replace: true })
-    }
-  }, [session.data?.authenticated, navigate])
+    if (authenticated && location.hash.startsWith('#setup=')) navigate('/', { replace: true })
+  }, [authenticated])
 
-  let content: React.ReactNode
+  let content: ReactNode
   if (session.isPending) {
-    content = (
-      <FullPage>
-        <Spinner />
-      </FullPage>
-    )
+    content = <Loading className="h-full" />
   } else if (!session.data) {
     content = (
-      <FullPage>
-        <p className="text-sm text-muted-foreground">
-          {session.error ? errorMessage(session.error) : '无法连接到 Mio'}
-        </p>
-      </FullPage>
+      <p className="flex min-h-full items-center justify-center p-6 text-sm text-muted-foreground">
+        {errorMessage(session.error)}
+      </p>
     )
   } else if (session.data.setupRequired) {
     content = <Setup />
@@ -148,7 +119,7 @@ export function App() {
 
   return (
     <TooltipProvider delayDuration={400}>
-      {content}
+      <ErrorBoundary key={String(authenticated)}>{content}</ErrorBoundary>
       {authenticated && <ConfirmHost />}
       <Toaster
         position="bottom-right"

@@ -1,0 +1,65 @@
+global {
+    wan_interface: auto
+    check_interval: 600s
+    bootstrap_resolver: '114.114.114.114:53'
+    lan_interface: br-lan
+    dial_mode: 'domain++'
+    tcp_check_url: 'http://cp.cloudflare.com'
+}
+
+node {
+    'ss://aes-128-gcm:pw@192.0.2.1:8388#HK 01'
+    'trojan://pw@us.example.com:443?sni=us.example.com#US 01'
+}
+
+group {
+    proxy {
+        filter: name('HK 01', 'US 01')
+        policy: select
+    }
+    Auto {
+        filter: name(keyword: 'HK')
+        filter: name(keyword: 'US') [add_latency: 50ms]
+        policy: min_avg10
+    }
+}
+
+dns {
+    upstream {
+        dns_223.5.5.5: 'udp://223.5.5.5:53'
+        dns_119.29.29.29: 'udp://119.29.29.29:53'
+    }
+    routing {
+        request {
+            qname(suffix: first.example) -> reject
+            qtype(aaaa) -> reject
+            qname(
+                suffix: cn, suffix: baidu.com, full: www.example.org, keyword: taobao, regex: '^cdn\d+\.example\.net$',
+                suffix: xn--fsqu00a.xn--fiqs8s
+            ) -> dns_119.29.29.29
+            fallback: dns_223.5.5.5
+        }
+    }
+    ipversion_prefer: 4
+}
+
+routing {
+    pname(frpc) -> must_direct
+    pname(NetworkManager) -> direct
+    dip(224.0.0.0/3, 'ff00::/8') -> direct
+    dip(223.5.5.5, 119.29.29.29) && dport(53) -> direct
+    domain(suffix: lan) -> direct
+    dip(10.0.0.0/8) -> direct
+    domain(
+        suffix: cn, suffix: baidu.com, full: www.example.org, keyword: taobao, regex: '^cdn\d+\.example\.net$',
+        suffix: xn--fsqu00a.xn--fiqs8s
+    ) -> direct
+    dip(1.0.1.0/24, 223.5.5.0/24, '2001:250::/35') -> direct
+    domain(suffix: example.com) -> Auto
+    dport(25) -> block
+    fallback: Auto
+}
+
+subscription {
+    backup: 'https://example.com/sub'
+}

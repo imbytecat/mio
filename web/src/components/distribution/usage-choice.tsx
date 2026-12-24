@@ -6,9 +6,9 @@ import { kindOf, providersOf } from '@/components/library/model'
 import { Select } from '@/components/ui/menu'
 import { Card } from '@/components/ui/misc'
 import { api, errorMessage } from '@/lib/api'
+import { queries } from '@/lib/query'
 import { useDoc, useEditor } from '@/store/editor'
 
-const AUTO = 'auto'
 const ALL = '*'
 
 /**
@@ -19,7 +19,7 @@ export function UsageChoice() {
   const doc = useDoc()
   const profileId = useEditor((s) => s.profileId) ?? ''
   const usage = useEditor((s) => s.usage)
-  const library = useQuery({ queryKey: ['sources'], queryFn: api.sources })
+  const library = useQuery(queries.sources)
   const save = useMutation({
     mutationFn: (next: string) => api.setUsage(profileId, next),
     onMutate: (next) => {
@@ -38,11 +38,11 @@ export function UsageChoice() {
     .map((p) => p.name)
   if (names.length < 2) return null
   const options = [
-    { value: AUTO, label: '自动', hint: '首个提供流量信息的订阅' },
+    { value: '', label: '自动', hint: '首个提供流量信息的订阅' },
     ...names.map((n) => ({ value: n, label: n })),
     { value: ALL, label: '全部订阅合计', hint: '汇总流量，采用最早的到期时间' },
   ]
-  if (usage && usage !== ALL && !names.includes(usage))
+  if (!options.some((o) => o.value === usage))
     options.push({ value: usage, label: `${usage}（已移除，使用自动模式）` })
 
   return (
@@ -58,8 +58,8 @@ export function UsageChoice() {
         size="sm"
         className="w-56"
         aria-label="订阅用量与到期时间"
-        value={usage || AUTO}
-        onChange={(v) => save.mutate(v === AUTO ? '' : v)}
+        value={usage}
+        onChange={(v) => save.mutate(v)}
         options={options}
       />
     </Card>

@@ -44,7 +44,7 @@ func (s *Server) backup(w http.ResponseWriter, r *http.Request) {
 			fail(http.StatusRequestEntityTooLarge, "备份文件过大")
 		case errors.Is(err, store.ErrStorage):
 			fail(http.StatusInternalServerError, err.Error())
-		case errors.Is(err, store.ErrBackup), errors.Is(err, store.ErrBackupData):
+		case errors.Is(err, store.ErrBackup), errors.Is(err, store.ErrBackupFormat), errors.Is(err, store.ErrBackupData):
 			fail(http.StatusBadRequest, err.Error())
 		default:
 			fail(http.StatusBadRequest, "上传中断，请重试")
@@ -52,9 +52,7 @@ func (s *Server) backup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Files compiled from the old configs and links are stale.
-	s.files.mu.Lock()
-	clear(s.files.links)
-	s.files.mu.Unlock()
+	s.files.Clear()
 	slog.Info("已从备份恢复", "profiles", counts.Profiles, "sources", counts.Sources, "rulesets", counts.RuleSets, "links", counts.Links)
 	// The restored configs download what they need soon, not at the next tick.
 	go func() {
@@ -92,6 +90,6 @@ func (s *Server) exportBackup(w http.ResponseWriter) error {
 		slog.Warn("备份传输中断", "error", err)
 		return nil
 	}
-	slog.Info("已导出备份", "size", info.Size())
+	slog.Info("已导出备份", "bytes", info.Size())
 	return nil
 }

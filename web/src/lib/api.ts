@@ -2,7 +2,7 @@ import type { MessageInitShape } from '@bufbuild/protobuf'
 import { Code, ConnectError, createClient, type Interceptor } from '@connectrpc/connect'
 import { createConnectTransport } from '@connectrpc/connect-web'
 
-import { ConfigService } from '@/gen/mio/v1/config_pb'
+import { ConfigService, Network } from '@/gen/mio/v1/config_pb'
 import { GeoService } from '@/gen/mio/v1/geo_pb'
 import { McpKeyService, type McpAccess } from '@/gen/mio/v1/mcp_key_pb'
 import {
@@ -190,14 +190,17 @@ export const api = {
   deleteLink: (id: string) => links.deleteLink({ id }),
   visits: async (linkId: string) => (await links.listVisits({ linkId })).visits.map(view.visit),
 
-  targets: async () => (await config.listTargets({})).targets.map(fields),
+  targets: async () => (await config.listTargets({})).targets.map(view.target),
   inspect: async (text: string, previewProvider = '', signal?: AbortSignal) =>
     view.inspection(
       required((await config.inspect({ text, previewProvider }, options(signal))).inspection),
     ),
   resolve: async (text: string, target: string, network: 'tcp' | 'udp', signal?: AbortSignal) =>
     view.resolution(
-      await config.resolve({ text, target, network: view.networks[network] }, options(signal)),
+      await config.resolve(
+        { text, target, network: view.valueOf(Network, network) },
+        options(signal),
+      ),
     ),
   convert: async (text: string, signal?: AbortSignal) => {
     const reply = await config.convertNodes({ text }, options(signal))
@@ -207,16 +210,15 @@ export const api = {
       skipped: reply.skipped.map(fields),
     }
   },
-  compile: async (text: string, format: string, signal?: AbortSignal) => {
-    const reply = await config.compile({ text, format }, options(signal))
-    return { text: reply.text, bytes: Number(reply.bytes), gzip: Number(reply.gzip) }
-  },
+  compile: async (text: string, format: string, signal?: AbortSignal) =>
+    view.compiled(await config.compile({ text, format }, options(signal))),
   adopt: async (text: string, name: string) => {
     const reply = await config.adopt({ text, name })
     return {
       text: reply.text,
       ruleSets: fields(required(reply.ruleSets)),
       sources: fields(required(reply.sources)),
+      settings: reply.settings,
     }
   },
 

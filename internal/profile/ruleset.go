@@ -3,14 +3,11 @@ package profile
 import (
 	"errors"
 	"fmt"
-	"net/netip"
-	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/imbytecat/mio/internal/rule"
 	"github.com/imbytecat/mio/internal/ruleset"
-	RC "github.com/metacubex/mihomo/rules/common"
 )
 
 // Rendering rule lists for Mihomo's rule-providers. Package rule reads a list
@@ -28,26 +25,18 @@ type RuleSet struct {
 	// line was already its entry.
 	Sources []string
 	// Skipped are the lines left out.
-	Skipped []RuleSkip
+	Skipped []rule.Skip
 	// Keeps counts the lines each behavior can use.
 	Keeps map[string]int
 
-	classical []*cond
-	exact     map[string]string
-	suffix    map[string]string
-	wildcard  []string
-	prefixes  []netip.Prefix
+	// classical holds the rules a classical set was made from, one for each
+	// entry. They say more than the entries: Mihomo has one type for the
+	// names of programs and of Android apps.
+	classical []rule.Rule
 }
 
-// RuleSkip is a line a rule set leaves out. Kind is one of package rule's
-// kinds, or Misfit.
-type RuleSkip struct {
-	Line   string
-	Kind   string
-	Reason string
-}
-
-// Misfit marks a line the provider's behavior cannot hold but another can.
+// Misfit is the kind of a skipped line the provider's behavior cannot hold but
+// another can. The other kinds are package rule's.
 const Misfit = "misfit"
 
 var errBehavior = errors.New("behavior 需要是 domain、ipcidr 或 classical")
@@ -79,20 +68,26 @@ func (s *RuleSet) Count() int { return len(s.Entries) }
 // Resolves reports whether the set matches on IP addresses, which a domain
 // only has once it is resolved. Rules on the set say whether to.
 func (s *RuleSet) Resolves() bool {
-	switch s.Behavior {
-	case "ipcidr":
-		return len(s.Entries) > 0
-	case "classical":
-		return slices.ContainsFunc(s.classical, (*cond).resolves)
-	}
-	return false
+	return s.Behavior == "ipcidr" && len(s.Entries) > 0 || slices.ContainsFunc(s.classical, resolves)
 }
 
-func (c *cond) resolves() bool {
-	if resolvingTypes[c.kind] && !noResolve(c.params) {
-		return true
+// Rules are the entries of a set.
+func (s *RuleSet) Rules() []rule.Rule {
+	out := make([]rule.Rule, len(s.Entries))
+	for i := range out {
+		out[i] = s.rule(i)
 	}
-	return slices.ContainsFunc(c.children, (*cond).resolves)
+	return out
+}
+
+func (s *RuleSet) rule(i int) rule.Rule {
+	switch s.Behavior {
+	case "domain":
+		return domainRule(s.Entries[i])
+	case "ipcidr":
+		return rule.Rule{Type: rule.IPCIDR, Value: s.Entries[i]}
+	}
+	return s.classical[i]
 }
 
 // Fit is the behavior that uses the most lines, preferring domain and
@@ -108,18 +103,12 @@ func (s *RuleSet) Fit() string {
 }
 
 func renderRuleSet(behavior string, list *rule.List) *RuleSet {
-	s := &RuleSet{Behavior: behavior, Format: list.Format, Keeps: map[string]int{}}
-	for _, sk := range list.Skipped {
-		s.Skipped = append(s.Skipped, RuleSkip(sk))
-	}
-	if behavior == "domain" {
-		s.exact, s.suffix = map[string]string{}, map[string]string{}
-	}
+	s := &RuleSet{Behavior: behavior, Format: list.Format, Skipped: list.Skipped, Keeps: map[string]int{}}
 	seen := make(map[string]bool, len(list.Rules))
 	for _, r := range list.Rules {
-		text, c, skip := classicalRule(r, behavior == "classical")
-		if skip != nil {
-			s.Skipped = append(s.Skipped, *skip)
+		text, no := classicalText(r)
+		if no != nil {
+			s.Skipped = append(s.Skipped, rule.Skip{Line: r.Line, Kind: no.kind, Reason: no.reason})
 			continue
 		}
 		s.Keeps["classical"]++
@@ -140,10 +129,10 @@ func renderRuleSet(behavior string, list *rule.List) *RuleSet {
 		}
 		switch {
 		case why != "":
-			s.Skipped = append(s.Skipped, RuleSkip{r.Line, Misfit, why})
+			s.Skipped = append(s.Skipped, rule.Skip{Line: r.Line, Kind: Misfit, Reason: why})
 			continue
 		case seen[entry]:
-			s.Skipped = append(s.Skipped, RuleSkip{r.Line, rule.Ignored, "和前面的条目重复"})
+			s.Skipped = append(s.Skipped, rule.Skip{Line: r.Line, Kind: rule.Ignored, Reason: "和前面的条目重复"})
 			continue
 		}
 		seen[entry] = true
@@ -153,42 +142,11 @@ func renderRuleSet(behavior string, list *rule.List) *RuleSet {
 		}
 		s.Entries = append(s.Entries, entry)
 		s.Sources = append(s.Sources, source)
-		switch behavior {
-		case "domain":
-			s.addDomain(entry)
-		case "ipcidr":
-			p, _ := netip.ParsePrefix(entry)
-			s.prefixes = append(s.prefixes, p.Masked())
-		default:
-			s.classical = append(s.classical, c)
+		if behavior == "classical" {
+			s.classical = append(s.classical, r)
 		}
 	}
 	return s
-}
-
-// Types whose values package rule has already checked as Mihomo needs them.
-var checkedTypes = map[string]bool{
-	rule.Domain: true, rule.DomainSuffix: true, rule.DomainKeyword: true,
-	rule.DomainPattern: true, rule.IPCIDR: true, rule.SrcIPCIDR: true,
-}
-
-// classicalRule writes a rule as a classical rule set holds it, or says why
-// Mihomo cannot use it. The condition comes along when wanted, or when it
-// is needed to tell whether Mihomo accepts the rule.
-func classicalRule(r rule.Rule, wantCond bool) (string, *cond, *RuleSkip) {
-	text, why := classicalText(r)
-	if why != nil {
-		return "", nil, &RuleSkip{r.Line, why.kind, why.reason}
-	}
-	if !wantCond && checkedTypes[r.Type] {
-		return text, nil, nil
-	}
-	kind, payload, _, params := RC.ParseRulePayload(text, false)
-	c, err := parseCond(kind, payload, params)
-	if err != nil {
-		return "", nil, &RuleSkip{r.Line, rule.Invalid, err.Error()}
-	}
-	return text, c, nil
 }
 
 // refusal is why Mihomo cannot use a rule.
@@ -196,31 +154,27 @@ type refusal struct{ kind, reason string }
 
 // What other apps match on that Mihomo cannot.
 var foreignRules = map[string]string{
-	"USER-AGENT":       "Mihomo 不能按 User-Agent 匹配",
-	"URL-REGEX":        "Mihomo 不能按网址匹配",
-	"SUBNET":           "Mihomo 不能按所在网络匹配",
-	"SCRIPT":           "Mihomo 不能用脚本匹配",
-	"DEVICE-NAME":      "Mihomo 不能按设备名匹配",
-	"HOSTNAME-TYPE":    "Mihomo 不能按主机名类型匹配",
-	"CELLULAR-RADIO":   "Mihomo 不能按蜂窝网络制式匹配",
-	"CELLULAR-CARRIER": "Mihomo 不能按运营商匹配",
+	"USER-AGENT":       "不支持按 User-Agent 匹配",
+	"URL-REGEX":        "不支持按网址匹配",
+	"SUBNET":           "不支持按所在网络匹配",
+	"SCRIPT":           "不支持用脚本匹配",
+	"DEVICE-NAME":      "不支持按设备名匹配",
+	"HOSTNAME-TYPE":    "不支持按主机名类型匹配",
+	"CELLULAR-RADIO":   "不支持按蜂窝网络制式匹配",
+	"CELLULAR-CARRIER": "不支持按运营商匹配",
 }
 
-// Rule types Mihomo reads the rest of the line for, commas included.
-var wholePayload = map[string]bool{"DOMAIN-REGEX": true, "PROCESS-NAME-REGEX": true, "PROCESS-PATH-REGEX": true}
-
-// Rule types whose no-resolve Mihomo reads.
-var resolvingTypes = map[string]bool{"IP-CIDR": true, "IP-CIDR6": true, "IP-ASN": true, "GEOIP": true, "IP-SUFFIX": true}
-
+// classicalText writes a rule as a classical rule set holds it, or says why
+// there is no such rule.
 func classicalText(r rule.Rule) (string, *refusal) {
 	typ, value := r.Type, r.Value
 	switch typ {
 	case rule.Match:
 		return "", &refusal{rule.Unsupported, "规则集不支持默认规则（MATCH / FINAL）"}
-	case "RULE-SET", "DOMAIN-SET", "SUB-RULE":
+	case "RULE-SET", "SRC-RULE-SET", "DOMAIN-SET", "SUB-RULE":
 		return "", &refusal{rule.Unsupported, "规则集不支持嵌套引用"}
 	case "PROTOCOL":
-		return "", &refusal{rule.Unsupported, fmt.Sprintf("Mihomo 只能区分 TCP 和 UDP，不能按 %s 匹配", value)}
+		return "", &refusal{rule.Unsupported, fmt.Sprintf("规则只能区分 TCP 和 UDP，不能按 %s 匹配", value)}
 	case rule.And, rule.Or, rule.Not:
 		parts := make([]string, len(r.Rules))
 		for i, child := range r.Rules {
@@ -232,7 +186,7 @@ func classicalText(r rule.Rule) (string, *refusal) {
 		}
 		return typ + ",((" + strings.Join(parts, "),(") + "))", nil
 	case rule.DomainPattern:
-		typ, value = "DOMAIN-REGEX", patternRegex(value)
+		typ, value = "DOMAIN-REGEX", r.Regex()
 	case rule.IPCIDR:
 		if strings.Contains(value, ":") {
 			typ = "IP-CIDR6"
@@ -243,34 +197,14 @@ func classicalText(r rule.Rule) (string, *refusal) {
 	if why, ok := foreignRules[typ]; ok {
 		return "", &refusal{rule.Unsupported, why}
 	}
-	if strings.Contains(value, ",") && !wholePayload[typ] {
+	if strings.Contains(value, ",") && !rule.RestOfLine[typ] {
 		return "", &refusal{rule.Invalid, "匹配内容不允许包含英文逗号"}
 	}
 	text := typ + "," + value
-	if r.NoResolve && resolvingTypes[typ] {
+	if r.NoResolve && addressTypes[r.Type] {
 		text += ",no-resolve"
 	}
 	return text, nil
-}
-
-// patternRegex spells a domain pattern with "*" labels, which only domain
-// sets understand, as a regular expression.
-func patternRegex(p string) string {
-	prefix := ""
-	if rest, ok := strings.CutPrefix(p, "+."); ok {
-		prefix, p = `(?:.+\.)?`, rest
-	} else if rest, ok := strings.CutPrefix(p, "."); ok {
-		prefix, p = `.+\.`, rest
-	}
-	labels := strings.Split(p, ".")
-	for i, l := range labels {
-		if l == "*" {
-			labels[i] = `[^.]+`
-		} else {
-			labels[i] = regexp.QuoteMeta(l)
-		}
-	}
-	return "^" + prefix + strings.Join(labels, `\.`) + "$"
 }
 
 const toClassical = "，改成「完整规则」类型才能用"
@@ -284,8 +218,8 @@ func domainEntry(r rule.Rule) (string, string) {
 		return "+." + r.Value, ""
 	case rule.DomainWildcard:
 		// "*.example.com" is a domain set's ".example.com".
-		if rest, ok := strings.CutPrefix(r.Value, "*."); ok && rule.IsDomain(rest) {
-			return "." + rest, ""
+		if domain := r.Below(); domain != "" {
+			return "." + domain, ""
 		}
 		return "", "域名集合只支持 *.example.com 这种通配符" + toClassical
 	case rule.DomainKeyword:
@@ -307,86 +241,4 @@ func ipcidrEntry(r rule.Rule) (string, string) {
 		return "", "域名仅适用于「域名」类型的规则集"
 	}
 	return "", fmt.Sprintf("IP 段集合放不下 %s 规则%s", r.Type, toClassical)
-}
-
-func (s *RuleSet) addDomain(entry string) {
-	switch {
-	case strings.Contains(entry, "*"):
-		s.wildcard = append(s.wildcard, entry)
-	case strings.HasPrefix(entry, "+."):
-		setOnce(s.exact, entry[2:], entry)
-		setOnce(s.suffix, entry[2:], entry)
-	case strings.HasPrefix(entry, "."):
-		setOnce(s.suffix, entry[1:], entry)
-	default:
-		setOnce(s.exact, entry, entry)
-	}
-}
-
-func setOnce(m map[string]string, key, value string) {
-	if _, ok := m[key]; !ok {
-		m[key] = value
-	}
-}
-
-// matchDomain follows Mihomo's domain trie: "+.x" matches x and every
-// subdomain, ".x" only subdomains, "*" exactly one label.
-func (s *RuleSet) matchDomain(host string) (string, bool) {
-	host = strings.ToLower(strings.TrimSuffix(host, "."))
-	if e, ok := s.exact[host]; ok {
-		return e, true
-	}
-	for rest := host; ; {
-		_, parent, found := strings.Cut(rest, ".")
-		if !found {
-			break
-		}
-		if e, ok := s.suffix[parent]; ok {
-			return e, true
-		}
-		rest = parent
-	}
-	labels := strings.Split(host, ".")
-	for _, e := range s.wildcard {
-		if wildcardMatch(e, labels) {
-			return e, true
-		}
-	}
-	return "", false
-}
-
-func wildcardMatch(entry string, host []string) bool {
-	self, sub := true, true
-	switch {
-	case strings.HasPrefix(entry, "+."):
-		entry = entry[2:]
-	case strings.HasPrefix(entry, "."):
-		entry, self = entry[1:], false
-	default:
-		sub = false
-	}
-	pattern := strings.Split(entry, ".")
-	if len(host) < len(pattern) {
-		return false
-	}
-	extra := len(host) - len(pattern)
-	if extra == 0 && !self || extra > 0 && !sub {
-		return false
-	}
-	for i, p := range pattern {
-		if p != "*" && p != host[extra+i] {
-			return false
-		}
-	}
-	return true
-}
-
-func (s *RuleSet) matchIP(ip netip.Addr) (string, bool) {
-	ip = ip.Unmap()
-	for i, p := range s.prefixes {
-		if p.Contains(ip) {
-			return s.Entries[i], true
-		}
-	}
-	return "", false
 }

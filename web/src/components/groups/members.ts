@@ -50,9 +50,10 @@ export interface MemberSpec {
   name: string
   proxies: string[]
   use: string[]
-  includeAll: boolean
-  includeAllProxies: boolean
-  includeAllProviders: boolean
+  /** Takes in all of `proxies` by itself: include-all, or its half for them. */
+  allProxies: boolean
+  /** The same for proxy-providers. */
+  allProviders: boolean
   filter: string
   excludeFilter: string
   excludeType: string
@@ -111,25 +112,17 @@ export function toRegExp(source: string): RegExp {
   return new RegExp(body, flags)
 }
 
-type Compiled = { ok: true; list: RegExp[] | null } | { ok: false; error: string }
-
 /** Several expressions separated by a backtick, as filter and exclude-filter take them. */
-function compileList(pattern: string): Compiled {
-  if (!pattern) return { ok: true, list: null }
+function compileList(pattern: string): RegExp[] | { error: string } {
   const list: RegExp[] = []
-  for (const part of pattern.split('`')) {
+  for (const part of pattern ? pattern.split('`') : []) {
     try {
       list.push(toRegExp(part))
     } catch {
-      return { ok: false, error: `正则表达式「${part}」无法在浏览器中预览` }
+      return { error: `正则表达式「${part}」无法在浏览器中预览` }
     }
   }
-  return { ok: true, list }
-}
-
-const test = (re: RegExp, s: string) => {
-  re.lastIndex = 0
-  return re.test(s)
+  return list
 }
 
 /** The adapter name Mihomo reports for a config type, e.g. ss → Shadowsocks. */
@@ -144,12 +137,10 @@ function excludedType(kind: string | undefined, excluded: string[]): boolean {
 
 /** The members of one group, or an error when a filter cannot be compiled here. */
 export function members(g: MemberSpec, pool: Pool): Members | { error: string } {
-  const filter = compileList(g.filter)
-  if (!filter.ok) return { error: filter.error }
-  const exclude = compileList(g.excludeFilter)
-  if (!exclude.ok) return { error: exclude.error }
-  const filters = filter.list
-  const excludes = exclude.list ?? []
+  const filters = compileList(g.filter)
+  if (!Array.isArray(filters)) return filters
+  const excludes = compileList(g.excludeFilter)
+  if (!Array.isArray(excludes)) return excludes
   const fallback = g.emptyFallback || 'COMPATIBLE'
   const pending: string[] = []
   const through: string[] = []
@@ -162,11 +153,11 @@ export function members(g: MemberSpec, pool: Pool): Members | { error: string } 
   }
 
   const listed = [...g.proxies]
-  const use = g.includeAll || g.includeAllProviders ? pool.allProviders : g.use
-  if (g.includeAll || g.includeAllProxies) {
-    if (filters) {
+  const use = g.allProviders ? pool.allProviders : g.use
+  if (g.allProxies) {
+    if (filters.length > 0) {
       for (const p of pool.allProxies) {
-        for (const re of filters) if (test(re, p)) listed.push(p)
+        for (const re of filters) if (re.test(p)) listed.push(p)
       }
     } else {
       listed.push(...pool.allProxies)
@@ -184,14 +175,14 @@ export function members(g: MemberSpec, pool: Pool): Members | { error: string } 
       continue
     }
     providers++
-    if (!filters) {
+    if (filters.length === 0) {
       all.push(...nodes.filter(take))
       continue
     }
     const seen = new Set<string>()
     for (const re of filters) {
       for (const n of nodes) {
-        if (!seen.has(n) && test(re, nameOf(n))) {
+        if (!seen.has(n) && re.test(nameOf(n))) {
           seen.add(n)
           if (take(n)) all.push(n)
         }
@@ -200,12 +191,12 @@ export function members(g: MemberSpec, pool: Pool): Members | { error: string } 
   }
   // With several providers and filters, Mihomo orders the whole list by filter.
   if (listed.length > 0) providers++
-  if (filters && providers > 1 && filters.length > 1) {
+  if (providers > 1 && filters.length > 1) {
     const seen = new Set<string>()
     const ordered: string[] = []
     for (const re of filters) {
       for (const m of all) {
-        if (!seen.has(m) && test(re, nameOf(m))) {
+        if (!seen.has(m) && re.test(nameOf(m))) {
           seen.add(m)
           ordered.push(m)
         }
@@ -226,7 +217,7 @@ export function members(g: MemberSpec, pool: Pool): Members | { error: string } 
   for (const m of all) {
     if (
       seen.has(m) ||
-      excludes.some((re) => test(re, nameOf(m))) ||
+      excludes.some((re) => re.test(nameOf(m))) ||
       excludedType(pool.types.get(m), excludeTypes)
     )
       continue

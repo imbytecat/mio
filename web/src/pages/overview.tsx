@@ -1,7 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import {
   ArrowUpRightIcon,
-  CircleAlertIcon,
   CircleCheckIcon,
   PlusIcon,
   RocketIcon,
@@ -13,21 +12,22 @@ import { useMemo, useState, type FormEvent, type ReactNode } from 'react'
 import { Link } from 'wouter'
 import { navigate } from 'wouter/use-browser-location'
 
-import { OutputLabel } from '@/components/distribution/format-label'
+import { FormatDifferences } from '@/components/distribution/differences'
 import { DraftPreviewButton } from '@/components/distribution/output-preview'
 import { kindOf, providersOf } from '@/components/library/model'
 import { UsageBlock } from '@/components/library/source-status'
-import { DiagnosticList, goTo, usePublish } from '@/components/publish-dialog'
+import { DiagnosticList, goTo, LevelIcon } from '@/components/problems'
+import { usePublish } from '@/components/publish-dialog'
 import { useTester } from '@/components/tester'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Card, Spinner } from '@/components/ui/misc'
-import { api } from '@/lib/api'
 import { request } from '@/lib/intent'
-import { readRows, splitRule } from '@/lib/rules'
+import { queries } from '@/lib/query'
+import { activeRules, readRules, splitRule } from '@/lib/rules'
 import { librarySets } from '@/lib/rulesets'
-import type { Diagnostic, SourceState } from '@/lib/types'
-import { cn, formatTime, modKey, timeAgo } from '@/lib/utils'
+import type { SourceState } from '@/lib/types'
+import { cn, formatCount, formatTime, modKey, timeAgo } from '@/lib/utils'
 import { namedItems, seqOf, str } from '@/lib/yaml'
 import { useDiagnostics, useDirty, useDoc, useEditor, useSyntaxError } from '@/store/editor'
 
@@ -37,19 +37,11 @@ function Dot({ tone }: { tone: Tone }) {
   return <span className={cn('tone-dot size-1.5 shrink-0 rounded-full', `tone-${tone}`)} />
 }
 
-function count(n: number | null): string {
-  return n === null ? '—' : n.toLocaleString('zh-CN')
-}
+const openProvider = (name: string) => goTo({ path: ['proxy-providers', name] })
 
-function useLinks(profileId: string) {
-  return useQuery({ queryKey: ['links', profileId], queryFn: () => api.links(profileId) })
-}
-
-/** Opens the 节点 page at a provider, or adding nodes when the library has none to pick. */
-function openProxies(profileId: string, provider?: string, add = false) {
+function addNodes(profileId: string) {
   navigate(`/p/${profileId}/proxies`)
-  if (provider) request({ kind: 'proxy-provider', name: provider })
-  else if (add) request({ kind: 'add-nodes' })
+  request({ kind: 'add-nodes' })
 }
 
 // Status ----------------------------------------------------------------------
@@ -62,7 +54,7 @@ function StatusCard({ profileId }: { profileId: string }) {
   const errors = useDiagnostics().filter((d) => d.level === 'error')
   const dirty = useDirty()
   const openPublish = usePublish((s) => s.setOpen)
-  const links = useLinks(profileId)
+  const links = useQuery(queries.links(profileId))
   const list = links.data ?? []
   const used = list.reduce((time, l) => Math.max(time, l.lastUsed), 0)
   const setup = number === null
@@ -83,11 +75,11 @@ function StatusCard({ profileId }: { profileId: string }) {
     if (firstDevice) request({ kind: 'add-link' })
   }
   const action = problem
-    ? { label: '查看问题', click: () => goTo(profileId, problem) }
+    ? { label: '查看问题', click: () => goTo(problem) }
     : failed
-      ? { label: '检查节点', click: () => openProxies(profileId, failed[0]) }
+      ? { label: '检查节点', click: () => openProvider(failed[0]) }
       : noSource
-        ? { label: '添加节点', click: () => openProxies(profileId, undefined, true) }
+        ? { label: '添加节点', click: () => addNodes(profileId) }
         : dirty
           ? { label: setup ? '首次发布' : '查看并发布', click: () => openPublish(true) }
           : { label: firstDevice ? '添加设备' : used ? '管理设备' : '导入客户端', click: goDevice }
@@ -107,7 +99,7 @@ function StatusCard({ profileId }: { profileId: string }) {
         <div className="grid min-w-0 gap-2">
           <p className="flex items-center gap-2 text-xs text-muted-foreground">
             <Dot tone={problem || failed ? 'red' : setup ? 'gray' : dirty ? 'amber' : 'green'} />
-            {status} <OutputLabel />
+            {status}
             {number !== null && (
               <Link className="hover:underline" href="/history" title={formatTime(at)}>
                 · 第 {number} 版 · {timeAgo(at)}
@@ -187,8 +179,8 @@ function Stat({
           {label}
           <ArrowUpRightIcon className="size-3.5 opacity-0 transition-opacity group-hover:opacity-100" />
         </div>
-        <p className="mt-3 text-3xl leading-none font-semibold tracking-tight tabular">
-          {count(value)}
+        <p className="mt-3 text-3xl leading-none font-semibold tracking-tight tabular-nums">
+          {value === null ? '—' : formatCount(value)}
         </p>
         <p className="mt-3 flex items-center gap-1.5 text-xs text-muted-foreground">
           {attention && <Dot tone="amber" />}
@@ -201,8 +193,6 @@ function Stat({
 
 // Problems --------------------------------------------------------------------
 
-const SHOWN = 6
-
 function CardHeader({ title, aside }: { title: string; aside?: ReactNode }) {
   return (
     <div className="flex min-h-8 items-center justify-between gap-2 px-4 pt-4 pb-2">
@@ -214,22 +204,17 @@ function CardHeader({ title, aside }: { title: string; aside?: ReactNode }) {
 
 function Problems({ profileId }: { profileId: string }) {
   const diagnostics = useDiagnostics()
-  const syntax = useSyntaxError()
-  const parseError = useEditor((s) => s.inspection?.error)
-  const [all, setAll] = useState(false)
+  const fatal = useSyntaxError()
   const sorted = useMemo(
     () =>
-      [...diagnostics].sort(
-        (a: Diagnostic, b: Diagnostic) => Number(a.level !== 'error') - Number(b.level !== 'error'),
-      ),
+      [...diagnostics].sort((a, b) => Number(a.level !== 'error') - Number(b.level !== 'error')),
     [diagnostics],
   )
   const errors = sorted.filter((d) => d.level === 'error').length
   const warnings = sorted.length - errors
-  const fatal = syntax ?? parseError ?? null
 
   if (!fatal && !sorted.length) return null
-  const summary = [errors && `${errors} 个错误`, warnings && `${warnings} 个提醒`]
+  const summary = [errors && `${errors} 个错误`, warnings && `${warnings} 个警告`]
     .filter(Boolean)
     .join(' · ')
 
@@ -239,7 +224,7 @@ function Problems({ profileId }: { profileId: string }) {
         title="问题"
         aside={
           !fatal &&
-          summary && <span className="text-xs text-muted-foreground tabular">{summary}</span>
+          summary && <span className="text-xs text-muted-foreground tabular-nums">{summary}</span>
         }
       />
       <div className="px-2 pb-2">
@@ -249,28 +234,13 @@ function Problems({ profileId }: { profileId: string }) {
             onClick={() => navigate(`/p/${profileId}/yaml`)}
             className="flex w-full items-start gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent/60"
           >
-            <CircleAlertIcon className="mt-0.5 size-4 shrink-0 text-destructive" />
+            <LevelIcon level="error" className="mt-0.5" />
             <span className="min-w-0 flex-1">
               配置无法解析：<span className="text-muted-foreground">{fatal}</span>
             </span>
           </button>
         ) : (
-          <>
-            <DiagnosticList
-              items={all ? sorted : sorted.slice(0, SHOWN)}
-              onPick={(d) => goTo(profileId, d)}
-            />
-            {sorted.length > SHOWN && (
-              <Button
-                variant="ghost"
-                size="sm"
-                className="mt-1 text-muted-foreground"
-                onClick={() => setAll((v) => !v)}
-              >
-                {all ? '收起' : `显示全部 ${sorted.length} 个`}
-              </Button>
-            )}
-          </>
+          <DiagnosticList items={sorted} limit={6} onPick={goTo} />
         )}
       </div>
     </Card>
@@ -315,7 +285,7 @@ function Subscriptions({ profileId, names }: { profileId: string; names: string[
       <CardHeader
         title="节点来源"
         aside={
-          <Button variant="ghost" size="xs" onClick={() => openProxies(profileId, undefined, true)}>
+          <Button variant="ghost" size="xs" onClick={() => addNodes(profileId)}>
             <PlusIcon />
             添加
           </Button>
@@ -331,7 +301,7 @@ function Subscriptions({ profileId, names }: { profileId: string; names: string[
             <li key={name}>
               <button
                 type="button"
-                onClick={() => openProxies(profileId, name)}
+                onClick={() => openProvider(name)}
                 className="grid w-full gap-2 px-4 py-3 text-left transition-colors outline-none hover:bg-accent/40 focus-visible:bg-accent/40"
               >
                 <div className="flex items-center gap-2">
@@ -340,8 +310,8 @@ function Subscriptions({ profileId, names }: { profileId: string; names: string[
                   </span>
                   <span className="min-w-0 flex-1 truncate text-sm font-medium">{name}</span>
                   {counted && (
-                    <span className="text-xs text-muted-foreground tabular">
-                      {state.count.toLocaleString('zh-CN')} 个节点
+                    <span className="text-xs text-muted-foreground tabular-nums">
+                      {formatCount(state.count)} 个节点
                     </span>
                   )}
                 </div>
@@ -408,12 +378,10 @@ export function OverviewPage() {
   const profileId = useEditor((s) => s.profileId) ?? ''
   const doc = useDoc()
   const inspection = useEditor((s) => s.inspection)
-  const library = useQuery({ queryKey: ['sources'], queryFn: api.sources })
+  const library = useQuery(queries.sources)
   const draft = useMemo(() => {
-    const rules = readRows(seqOf(doc, 'rules')).flatMap((r) =>
-      r.kind === 'rule' && !r.disabled ? [r] : [],
-    )
-    const last = rules[rules.length - 1]
+    const rules = activeRules(readRules(seqOf(doc, 'rules')))
+    const last = rules.at(-1)
     const final = last ? splitRule(last.raw) : null
     return {
       sources: providersOf(doc).map((p) => ({
@@ -433,9 +401,8 @@ export function OverviewPage() {
     }
   }, [doc, library.data])
 
-  const members = (name: string) => inspection?.groups[name]
   const emptyGroups = draft.groups.filter(({ name, fallback }) => {
-    const g = members(name)
+    const g = inspection?.groups[name]
     if (!g || g.pending?.length) return false
     return g.members.length === 0 || (g.members.length === 1 && g.members[0] === fallback)
   }).length
@@ -482,6 +449,7 @@ export function OverviewPage() {
     <div className="mx-auto grid max-w-4xl grid-cols-1 gap-4 px-4 py-6 md:px-6">
       <StatusCard profileId={profileId} />
       <Problems profileId={profileId} />
+      <FormatDifferences />
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat
           href="/proxies"

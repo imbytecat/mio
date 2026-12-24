@@ -1379,86 +1379,6 @@ func (*DeleteSourceResponse) Descriptor() ([]byte, []int) {
 	return file_mio_v1_source_proto_rawDescGZIP(), []int{17}
 }
 
-type ReorderSourcesRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Ids           []string               `protobuf:"bytes,1,rep,name=ids,proto3" json:"ids,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *ReorderSourcesRequest) Reset() {
-	*x = ReorderSourcesRequest{}
-	mi := &file_mio_v1_source_proto_msgTypes[18]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *ReorderSourcesRequest) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*ReorderSourcesRequest) ProtoMessage() {}
-
-func (x *ReorderSourcesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mio_v1_source_proto_msgTypes[18]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use ReorderSourcesRequest.ProtoReflect.Descriptor instead.
-func (*ReorderSourcesRequest) Descriptor() ([]byte, []int) {
-	return file_mio_v1_source_proto_rawDescGZIP(), []int{18}
-}
-
-func (x *ReorderSourcesRequest) GetIds() []string {
-	if x != nil {
-		return x.Ids
-	}
-	return nil
-}
-
-type ReorderSourcesResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *ReorderSourcesResponse) Reset() {
-	*x = ReorderSourcesResponse{}
-	mi := &file_mio_v1_source_proto_msgTypes[19]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *ReorderSourcesResponse) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*ReorderSourcesResponse) ProtoMessage() {}
-
-func (x *ReorderSourcesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_mio_v1_source_proto_msgTypes[19]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use ReorderSourcesResponse.ProtoReflect.Descriptor instead.
-func (*ReorderSourcesResponse) Descriptor() ([]byte, []int) {
-	return file_mio_v1_source_proto_rawDescGZIP(), []int{19}
-}
-
 type RefreshSourceRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -1468,7 +1388,7 @@ type RefreshSourceRequest struct {
 
 func (x *RefreshSourceRequest) Reset() {
 	*x = RefreshSourceRequest{}
-	mi := &file_mio_v1_source_proto_msgTypes[20]
+	mi := &file_mio_v1_source_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1480,7 +1400,7 @@ func (x *RefreshSourceRequest) String() string {
 func (*RefreshSourceRequest) ProtoMessage() {}
 
 func (x *RefreshSourceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mio_v1_source_proto_msgTypes[20]
+	mi := &file_mio_v1_source_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1493,7 +1413,7 @@ func (x *RefreshSourceRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RefreshSourceRequest.ProtoReflect.Descriptor instead.
 func (*RefreshSourceRequest) Descriptor() ([]byte, []int) {
-	return file_mio_v1_source_proto_rawDescGZIP(), []int{20}
+	return file_mio_v1_source_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *RefreshSourceRequest) GetId() string {
@@ -1512,7 +1432,7 @@ type RefreshSourceResponse struct {
 
 func (x *RefreshSourceResponse) Reset() {
 	*x = RefreshSourceResponse{}
-	mi := &file_mio_v1_source_proto_msgTypes[21]
+	mi := &file_mio_v1_source_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1524,7 +1444,7 @@ func (x *RefreshSourceResponse) String() string {
 func (*RefreshSourceResponse) ProtoMessage() {}
 
 func (x *RefreshSourceResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_mio_v1_source_proto_msgTypes[21]
+	mi := &file_mio_v1_source_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1537,7 +1457,7 @@ func (x *RefreshSourceResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RefreshSourceResponse.ProtoReflect.Descriptor instead.
 func (*RefreshSourceResponse) Descriptor() ([]byte, []int) {
-	return file_mio_v1_source_proto_rawDescGZIP(), []int{21}
+	return file_mio_v1_source_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *RefreshSourceResponse) GetSource() *Source {
@@ -1556,7 +1476,7 @@ type PreviewSourceRequest struct {
 
 func (x *PreviewSourceRequest) Reset() {
 	*x = PreviewSourceRequest{}
-	mi := &file_mio_v1_source_proto_msgTypes[22]
+	mi := &file_mio_v1_source_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1568,7 +1488,7 @@ func (x *PreviewSourceRequest) String() string {
 func (*PreviewSourceRequest) ProtoMessage() {}
 
 func (x *PreviewSourceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mio_v1_source_proto_msgTypes[22]
+	mi := &file_mio_v1_source_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1581,7 +1501,7 @@ func (x *PreviewSourceRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PreviewSourceRequest.ProtoReflect.Descriptor instead.
 func (*PreviewSourceRequest) Descriptor() ([]byte, []int) {
-	return file_mio_v1_source_proto_rawDescGZIP(), []int{22}
+	return file_mio_v1_source_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *PreviewSourceRequest) GetSpec() *SourceSpec {
@@ -1602,7 +1522,7 @@ type PreviewSourceResponse struct {
 
 func (x *PreviewSourceResponse) Reset() {
 	*x = PreviewSourceResponse{}
-	mi := &file_mio_v1_source_proto_msgTypes[23]
+	mi := &file_mio_v1_source_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1614,7 +1534,7 @@ func (x *PreviewSourceResponse) String() string {
 func (*PreviewSourceResponse) ProtoMessage() {}
 
 func (x *PreviewSourceResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_mio_v1_source_proto_msgTypes[23]
+	mi := &file_mio_v1_source_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1627,7 +1547,7 @@ func (x *PreviewSourceResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PreviewSourceResponse.ProtoReflect.Descriptor instead.
 func (*PreviewSourceResponse) Descriptor() ([]byte, []int) {
-	return file_mio_v1_source_proto_rawDescGZIP(), []int{23}
+	return file_mio_v1_source_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *PreviewSourceResponse) GetState() *SourceState {
@@ -1659,7 +1579,7 @@ type ListRegionsRequest struct {
 
 func (x *ListRegionsRequest) Reset() {
 	*x = ListRegionsRequest{}
-	mi := &file_mio_v1_source_proto_msgTypes[24]
+	mi := &file_mio_v1_source_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1671,7 +1591,7 @@ func (x *ListRegionsRequest) String() string {
 func (*ListRegionsRequest) ProtoMessage() {}
 
 func (x *ListRegionsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mio_v1_source_proto_msgTypes[24]
+	mi := &file_mio_v1_source_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1684,7 +1604,7 @@ func (x *ListRegionsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListRegionsRequest.ProtoReflect.Descriptor instead.
 func (*ListRegionsRequest) Descriptor() ([]byte, []int) {
-	return file_mio_v1_source_proto_rawDescGZIP(), []int{24}
+	return file_mio_v1_source_proto_rawDescGZIP(), []int{22}
 }
 
 type ListRegionsResponse struct {
@@ -1697,7 +1617,7 @@ type ListRegionsResponse struct {
 
 func (x *ListRegionsResponse) Reset() {
 	*x = ListRegionsResponse{}
-	mi := &file_mio_v1_source_proto_msgTypes[25]
+	mi := &file_mio_v1_source_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1709,7 +1629,7 @@ func (x *ListRegionsResponse) String() string {
 func (*ListRegionsResponse) ProtoMessage() {}
 
 func (x *ListRegionsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_mio_v1_source_proto_msgTypes[25]
+	mi := &file_mio_v1_source_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1722,7 +1642,7 @@ func (x *ListRegionsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListRegionsResponse.ProtoReflect.Descriptor instead.
 func (*ListRegionsResponse) Descriptor() ([]byte, []int) {
-	return file_mio_v1_source_proto_rawDescGZIP(), []int{25}
+	return file_mio_v1_source_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *ListRegionsResponse) GetRegions() []*Region {
@@ -1833,10 +1753,7 @@ const file_mio_v1_source_proto_rawDesc = "" +
 	"\x06source\x18\x01 \x01(\v2\x0e.mio.v1.SourceR\x06source\"%\n" +
 	"\x13DeleteSourceRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"\x16\n" +
-	"\x14DeleteSourceResponse\")\n" +
-	"\x15ReorderSourcesRequest\x12\x10\n" +
-	"\x03ids\x18\x01 \x03(\tR\x03ids\"\x18\n" +
-	"\x16ReorderSourcesResponse\"&\n" +
+	"\x14DeleteSourceResponse\"&\n" +
 	"\x14RefreshSourceRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"?\n" +
 	"\x15RefreshSourceResponse\x12&\n" +
@@ -1873,13 +1790,12 @@ const file_mio_v1_source_proto_rawDesc = "" +
 	"\x10DROP_REASON_TYPE\x10\x01\x12\x17\n" +
 	"\x13DROP_REASON_EXCLUDE\x10\x02\x12\x16\n" +
 	"\x12DROP_REASON_FILTER\x10\x03\x12\x19\n" +
-	"\x15DROP_REASON_DUPLICATE\x10\x042\xed\x04\n" +
+	"\x15DROP_REASON_DUPLICATE\x10\x042\x9c\x04\n" +
 	"\rSourceService\x12F\n" +
 	"\vListSources\x12\x1a.mio.v1.ListSourcesRequest\x1a\x1b.mio.v1.ListSourcesResponse\x12I\n" +
 	"\fCreateSource\x12\x1b.mio.v1.CreateSourceRequest\x1a\x1c.mio.v1.CreateSourceResponse\x12I\n" +
 	"\fUpdateSource\x12\x1b.mio.v1.UpdateSourceRequest\x1a\x1c.mio.v1.UpdateSourceResponse\x12I\n" +
-	"\fDeleteSource\x12\x1b.mio.v1.DeleteSourceRequest\x1a\x1c.mio.v1.DeleteSourceResponse\x12O\n" +
-	"\x0eReorderSources\x12\x1d.mio.v1.ReorderSourcesRequest\x1a\x1e.mio.v1.ReorderSourcesResponse\x12L\n" +
+	"\fDeleteSource\x12\x1b.mio.v1.DeleteSourceRequest\x1a\x1c.mio.v1.DeleteSourceResponse\x12L\n" +
 	"\rRefreshSource\x12\x1c.mio.v1.RefreshSourceRequest\x1a\x1d.mio.v1.RefreshSourceResponse\x12L\n" +
 	"\rPreviewSource\x12\x1c.mio.v1.PreviewSourceRequest\x1a\x1d.mio.v1.PreviewSourceResponse\x12F\n" +
 	"\vListRegions\x12\x1a.mio.v1.ListRegionsRequest\x1a\x1b.mio.v1.ListRegionsResponseB}\n" +
@@ -1899,47 +1815,45 @@ func file_mio_v1_source_proto_rawDescGZIP() []byte {
 }
 
 var file_mio_v1_source_proto_enumTypes = make([]protoimpl.EnumInfo, 4)
-var file_mio_v1_source_proto_msgTypes = make([]protoimpl.MessageInfo, 28)
+var file_mio_v1_source_proto_msgTypes = make([]protoimpl.MessageInfo, 26)
 var file_mio_v1_source_proto_goTypes = []any{
-	(SourceKind)(0),                // 0: mio.v1.SourceKind
-	(FlagMode)(0),                  // 1: mio.v1.FlagMode
-	(SourceStatus)(0),              // 2: mio.v1.SourceStatus
-	(DropReason)(0),                // 3: mio.v1.DropReason
-	(*Rename)(nil),                 // 4: mio.v1.Rename
-	(*HeaderValues)(nil),           // 5: mio.v1.HeaderValues
-	(*SourceSpec)(nil),             // 6: mio.v1.SourceSpec
-	(*Source)(nil),                 // 7: mio.v1.Source
-	(*Usage)(nil),                  // 8: mio.v1.Usage
-	(*SourceState)(nil),            // 9: mio.v1.SourceState
-	(*Node)(nil),                   // 10: mio.v1.Node
-	(*PreviewNode)(nil),            // 11: mio.v1.PreviewNode
-	(*Skipped)(nil),                // 12: mio.v1.Skipped
-	(*Region)(nil),                 // 13: mio.v1.Region
-	(*ListSourcesRequest)(nil),     // 14: mio.v1.ListSourcesRequest
-	(*ListSourcesResponse)(nil),    // 15: mio.v1.ListSourcesResponse
-	(*CreateSourceRequest)(nil),    // 16: mio.v1.CreateSourceRequest
-	(*CreateSourceResponse)(nil),   // 17: mio.v1.CreateSourceResponse
-	(*UpdateSourceRequest)(nil),    // 18: mio.v1.UpdateSourceRequest
-	(*UpdateSourceResponse)(nil),   // 19: mio.v1.UpdateSourceResponse
-	(*DeleteSourceRequest)(nil),    // 20: mio.v1.DeleteSourceRequest
-	(*DeleteSourceResponse)(nil),   // 21: mio.v1.DeleteSourceResponse
-	(*ReorderSourcesRequest)(nil),  // 22: mio.v1.ReorderSourcesRequest
-	(*ReorderSourcesResponse)(nil), // 23: mio.v1.ReorderSourcesResponse
-	(*RefreshSourceRequest)(nil),   // 24: mio.v1.RefreshSourceRequest
-	(*RefreshSourceResponse)(nil),  // 25: mio.v1.RefreshSourceResponse
-	(*PreviewSourceRequest)(nil),   // 26: mio.v1.PreviewSourceRequest
-	(*PreviewSourceResponse)(nil),  // 27: mio.v1.PreviewSourceResponse
-	(*ListRegionsRequest)(nil),     // 28: mio.v1.ListRegionsRequest
-	(*ListRegionsResponse)(nil),    // 29: mio.v1.ListRegionsResponse
-	nil,                            // 30: mio.v1.SourceSpec.HeaderEntry
-	nil,                            // 31: mio.v1.SourceSpec.SetEntry
+	(SourceKind)(0),               // 0: mio.v1.SourceKind
+	(FlagMode)(0),                 // 1: mio.v1.FlagMode
+	(SourceStatus)(0),             // 2: mio.v1.SourceStatus
+	(DropReason)(0),               // 3: mio.v1.DropReason
+	(*Rename)(nil),                // 4: mio.v1.Rename
+	(*HeaderValues)(nil),          // 5: mio.v1.HeaderValues
+	(*SourceSpec)(nil),            // 6: mio.v1.SourceSpec
+	(*Source)(nil),                // 7: mio.v1.Source
+	(*Usage)(nil),                 // 8: mio.v1.Usage
+	(*SourceState)(nil),           // 9: mio.v1.SourceState
+	(*Node)(nil),                  // 10: mio.v1.Node
+	(*PreviewNode)(nil),           // 11: mio.v1.PreviewNode
+	(*Skipped)(nil),               // 12: mio.v1.Skipped
+	(*Region)(nil),                // 13: mio.v1.Region
+	(*ListSourcesRequest)(nil),    // 14: mio.v1.ListSourcesRequest
+	(*ListSourcesResponse)(nil),   // 15: mio.v1.ListSourcesResponse
+	(*CreateSourceRequest)(nil),   // 16: mio.v1.CreateSourceRequest
+	(*CreateSourceResponse)(nil),  // 17: mio.v1.CreateSourceResponse
+	(*UpdateSourceRequest)(nil),   // 18: mio.v1.UpdateSourceRequest
+	(*UpdateSourceResponse)(nil),  // 19: mio.v1.UpdateSourceResponse
+	(*DeleteSourceRequest)(nil),   // 20: mio.v1.DeleteSourceRequest
+	(*DeleteSourceResponse)(nil),  // 21: mio.v1.DeleteSourceResponse
+	(*RefreshSourceRequest)(nil),  // 22: mio.v1.RefreshSourceRequest
+	(*RefreshSourceResponse)(nil), // 23: mio.v1.RefreshSourceResponse
+	(*PreviewSourceRequest)(nil),  // 24: mio.v1.PreviewSourceRequest
+	(*PreviewSourceResponse)(nil), // 25: mio.v1.PreviewSourceResponse
+	(*ListRegionsRequest)(nil),    // 26: mio.v1.ListRegionsRequest
+	(*ListRegionsResponse)(nil),   // 27: mio.v1.ListRegionsResponse
+	nil,                           // 28: mio.v1.SourceSpec.HeaderEntry
+	nil,                           // 29: mio.v1.SourceSpec.SetEntry
 }
 var file_mio_v1_source_proto_depIdxs = []int32{
 	0,  // 0: mio.v1.SourceSpec.kind:type_name -> mio.v1.SourceKind
-	30, // 1: mio.v1.SourceSpec.header:type_name -> mio.v1.SourceSpec.HeaderEntry
+	28, // 1: mio.v1.SourceSpec.header:type_name -> mio.v1.SourceSpec.HeaderEntry
 	4,  // 2: mio.v1.SourceSpec.rename:type_name -> mio.v1.Rename
 	1,  // 3: mio.v1.SourceSpec.flag:type_name -> mio.v1.FlagMode
-	31, // 4: mio.v1.SourceSpec.set:type_name -> mio.v1.SourceSpec.SetEntry
+	29, // 4: mio.v1.SourceSpec.set:type_name -> mio.v1.SourceSpec.SetEntry
 	6,  // 5: mio.v1.Source.spec:type_name -> mio.v1.SourceSpec
 	9,  // 6: mio.v1.Source.state:type_name -> mio.v1.SourceState
 	2,  // 7: mio.v1.SourceState.status:type_name -> mio.v1.SourceStatus
@@ -1962,20 +1876,18 @@ var file_mio_v1_source_proto_depIdxs = []int32{
 	16, // 24: mio.v1.SourceService.CreateSource:input_type -> mio.v1.CreateSourceRequest
 	18, // 25: mio.v1.SourceService.UpdateSource:input_type -> mio.v1.UpdateSourceRequest
 	20, // 26: mio.v1.SourceService.DeleteSource:input_type -> mio.v1.DeleteSourceRequest
-	22, // 27: mio.v1.SourceService.ReorderSources:input_type -> mio.v1.ReorderSourcesRequest
-	24, // 28: mio.v1.SourceService.RefreshSource:input_type -> mio.v1.RefreshSourceRequest
-	26, // 29: mio.v1.SourceService.PreviewSource:input_type -> mio.v1.PreviewSourceRequest
-	28, // 30: mio.v1.SourceService.ListRegions:input_type -> mio.v1.ListRegionsRequest
-	15, // 31: mio.v1.SourceService.ListSources:output_type -> mio.v1.ListSourcesResponse
-	17, // 32: mio.v1.SourceService.CreateSource:output_type -> mio.v1.CreateSourceResponse
-	19, // 33: mio.v1.SourceService.UpdateSource:output_type -> mio.v1.UpdateSourceResponse
-	21, // 34: mio.v1.SourceService.DeleteSource:output_type -> mio.v1.DeleteSourceResponse
-	23, // 35: mio.v1.SourceService.ReorderSources:output_type -> mio.v1.ReorderSourcesResponse
-	25, // 36: mio.v1.SourceService.RefreshSource:output_type -> mio.v1.RefreshSourceResponse
-	27, // 37: mio.v1.SourceService.PreviewSource:output_type -> mio.v1.PreviewSourceResponse
-	29, // 38: mio.v1.SourceService.ListRegions:output_type -> mio.v1.ListRegionsResponse
-	31, // [31:39] is the sub-list for method output_type
-	23, // [23:31] is the sub-list for method input_type
+	22, // 27: mio.v1.SourceService.RefreshSource:input_type -> mio.v1.RefreshSourceRequest
+	24, // 28: mio.v1.SourceService.PreviewSource:input_type -> mio.v1.PreviewSourceRequest
+	26, // 29: mio.v1.SourceService.ListRegions:input_type -> mio.v1.ListRegionsRequest
+	15, // 30: mio.v1.SourceService.ListSources:output_type -> mio.v1.ListSourcesResponse
+	17, // 31: mio.v1.SourceService.CreateSource:output_type -> mio.v1.CreateSourceResponse
+	19, // 32: mio.v1.SourceService.UpdateSource:output_type -> mio.v1.UpdateSourceResponse
+	21, // 33: mio.v1.SourceService.DeleteSource:output_type -> mio.v1.DeleteSourceResponse
+	23, // 34: mio.v1.SourceService.RefreshSource:output_type -> mio.v1.RefreshSourceResponse
+	25, // 35: mio.v1.SourceService.PreviewSource:output_type -> mio.v1.PreviewSourceResponse
+	27, // 36: mio.v1.SourceService.ListRegions:output_type -> mio.v1.ListRegionsResponse
+	30, // [30:37] is the sub-list for method output_type
+	23, // [23:30] is the sub-list for method input_type
 	23, // [23:23] is the sub-list for extension type_name
 	23, // [23:23] is the sub-list for extension extendee
 	0,  // [0:23] is the sub-list for field type_name
@@ -1992,7 +1904,7 @@ func file_mio_v1_source_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_mio_v1_source_proto_rawDesc), len(file_mio_v1_source_proto_rawDesc)),
 			NumEnums:      4,
-			NumMessages:   28,
+			NumMessages:   26,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

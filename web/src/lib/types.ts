@@ -92,7 +92,8 @@ export interface SourcePreview {
 export type GroupMembers = Optional<Fields<config.GroupMembers>, 'pending' | 'through'>
 export interface Inspection {
   preview?: PreviewNode[]
-  error?: string
+  /** Why the text cannot be read as YAML. */
+  error?: Diagnostic
   diagnostics: Diagnostic[]
   providers: Record<string, SourceState>
   ruleSets: Record<string, SourceState>
@@ -110,7 +111,29 @@ export type Visit = Optional<Fields<subscription.Visit, 'client' | 'kind'>, 'ver
   client: ClientInfo
   kind: 'config' | 'geo'
 }
-export type Target = Optional<Fields<config.Target>, 'nativeSettings' | 'install'>
+
+/** A setting only one client has, which the panel makes a form of. */
+export type Setting = Fields<config.Setting, 'kind' | 'options'> & {
+  kind: 'switch' | 'choice' | 'text' | 'number' | 'list'
+  options: Fields<config.SettingOption>[]
+}
+interface SettingGroup {
+  title: string
+  settings: Setting[]
+}
+/** An output format, with the settings of the clients that read it. */
+export type Target = Fields<config.Target, 'settings' | 'groupSettings'> & {
+  settings: SettingGroup[]
+  groupSettings: Setting[]
+}
+/** Where a file falls short of its profile. */
+export type Note = Fields<config.Note, 'kind' | 'path'> & {
+  /** The client cannot do it, or does it differently. */
+  kind: 'lost' | 'changed'
+  path: (string | number)[]
+}
+export type Compiled = Fields<config.CompileResponse, 'notes'> & { notes: Note[] }
+
 export type GeoDatabase = Fields<geo.GeoDatabase, 'isDefault'> & { default: boolean }
 type RuleMatch = Optional<Fields<config.RuleMatch>, 'detail' | 'reason'>
 export type Resolution = Optional<
@@ -138,6 +161,8 @@ export interface Adoption {
   text: string
   ruleSets: Moved
   sources: Moved
+  /** The settings that moved into the section of Mihomo. */
+  settings: string[]
 }
 export type RuleSetView = Fields<
   rules.PreviewRuleSetResponse,

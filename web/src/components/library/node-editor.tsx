@@ -2,23 +2,50 @@ import { useQuery } from '@tanstack/react-query'
 import { ArrowRightIcon, ExternalLinkIcon } from 'lucide-react'
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react'
 
-import { address, looksLikeSubscription, typeLabel } from '@/components/proxies/helpers'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/input'
 import { Mono, Spinner } from '@/components/ui/misc'
 import { api, errorMessage } from '@/lib/api'
+import { isHTTP } from '@/lib/library'
 import type { Skipped } from '@/lib/types'
 import { useDebounced } from '@/lib/use-debounced'
 import { cn } from '@/lib/utils'
 
 import { nodesFromYAML, type Draft, type DraftCheck, type SetNode } from './model'
+import { address, typeLabel } from './node'
 import { NodeFields } from './node-fields'
 import { QuickImport } from './quick-import'
+import { SkippedNodes } from './skipped'
 
 const DOCS = 'https://wiki.metacubex.one/config/proxies/'
 
 /** Where Escape belongs to the node being edited, not the sheet. */
 export const NODE_EDITOR = '[data-node-editor]'
+
+/** The type and the address of a node. */
+export function NodeLine({
+  node: {
+    summary: { type, server, port },
+  },
+  className,
+}: {
+  node: SetNode
+  className?: string
+}) {
+  return (
+    <span
+      className={cn('flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground', className)}
+    >
+      <span className="shrink-0">{typeLabel(type || '未知类型')}</span>
+      {server && (
+        <>
+          <span aria-hidden>·</span>
+          <Mono className="truncate text-xs">{address(server, port)}</Mono>
+        </>
+      )}
+    </span>
+  )
+}
 
 /** Writes a node of a set as YAML, in the list or in place of its row. */
 export function NodeEditor({
@@ -35,7 +62,6 @@ export function NodeEditor({
   onCancel: () => void
 }) {
   const box = useRef<HTMLDivElement>(null)
-  const error = 'error' in check ? check : null
   // Opened by a click or a key: typing goes here.
   useEffect(() => {
     box.current?.scrollIntoView({ block: 'nearest' })
@@ -46,7 +72,7 @@ export function NodeEditor({
     <div ref={box} data-node-editor className="grid gap-2 bg-muted/40 p-3">
       <div className="flex items-baseline justify-between gap-3">
         <span className="text-[13px] font-medium">
-          {draft.key === null ? '手动添加节点' : '编辑节点'}
+          {draft.creating ? '手动添加节点' : '编辑节点'}
         </span>
         <a
           href={DOCS}
@@ -58,60 +84,29 @@ export function NodeEditor({
           <ExternalLinkIcon className="size-3" />
         </a>
       </div>
-      <NodeFields text={draft.text} onChange={onChange} creating={draft.key === null} />
+      <NodeFields text={draft.text} onChange={onChange} creating={draft.creating} />
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        {error ? (
+        {'error' in check ? (
           <p
             className={cn(
               'min-w-0 flex-1 text-xs',
               draft.touched ? 'text-destructive' : 'text-muted-foreground',
             )}
           >
-            {error.error}
+            {check.error}
           </p>
-        ) : 'node' in check ? (
-          <p className="flex min-w-0 flex-1 items-center gap-1.5 text-xs text-muted-foreground">
-            <span className="shrink-0">{typeLabel(check.node.summary.type)}</span>
-            {check.node.summary.server && (
-              <>
-                <span aria-hidden>·</span>
-                <Mono className="truncate text-xs">
-                  {address(check.node.summary.server, check.node.summary.port)}
-                </Mono>
-              </>
-            )}
-          </p>
-        ) : null}
+        ) : (
+          <NodeLine node={check.node} className="flex-1" />
+        )}
         <div className="ml-auto flex gap-2">
-          <Button type="button" size="sm" variant="ghost" onClick={onCancel}>
+          <Button size="sm" variant="ghost" onClick={onCancel}>
             取消
           </Button>
-          <Button type="button" size="sm" onClick={onSave} disabled={draft.touched && !!error}>
-            {draft.key === null ? '添加到分组' : '完成'}
+          <Button size="sm" onClick={onSave} disabled={draft.touched && 'error' in check}>
+            {draft.creating ? '添加到分组' : '完成'}
           </Button>
         </div>
       </div>
-    </div>
-  )
-}
-
-/** What a recognition left out, and why. */
-function SkippedLines({ skipped, intro }: { skipped: Skipped[]; intro: string }) {
-  if (skipped.length === 0) return null
-  return (
-    <div className="grid gap-1 text-xs text-muted-foreground">
-      <span>{intro}</span>
-      <ul className="grid gap-0.5">
-        {skipped.slice(0, 3).map((s, i) => (
-          <li key={i} className="flex min-w-0 items-baseline gap-2">
-            <Mono className="min-w-0 truncate text-xs text-foreground" title={s.text}>
-              {s.text}
-            </Mono>
-            <span className="shrink-0">{s.reason}</span>
-          </li>
-        ))}
-        {skipped.length > 3 && <li>另有 {skipped.length - 3} 行</li>}
-      </ul>
     </div>
   )
 }
@@ -122,28 +117,29 @@ const PASTED = new Set(['insertFromPaste', 'insertFromPasteAsQuotation', 'insert
 /**
  * Takes share links, Base64 subscriptions or Clash nodes. What is pasted
  * joins the set as soon as it is recognised, with a way back; what is
- * typed waits for 加入.
+ * typed waits for the button.
  */
 export function PasteBox({
-  initialText = '',
+  initialText,
   taken,
-  autoFocus = false,
+  autoFocus,
   placeholder,
-  action = '添加到分组',
+  action,
   aside,
   onAdd,
   onRemove,
   onSubscribe,
 }: {
-  initialText?: string
+  /** Pasted elsewhere, and to be recognised here. */
+  initialText: string
   /** Names already in the set. */
   taken: string[]
-  autoFocus?: boolean
+  autoFocus: boolean
   placeholder: string
   /** What the button that takes recognised nodes says. */
-  action?: string
+  action: string
   /** Shown at the end of the line under the box. */
-  aside?: ReactNode
+  aside: ReactNode
   onAdd: (nodes: SetNode[]) => void
   /** Takes back what the last paste added. */
   onRemove: (keys: number[]) => void
@@ -151,7 +147,7 @@ export function PasteBox({
    * A single subscription link was given: pasted, it goes here right away.
    * Without it, the box says a set holds nodes only.
    */
-  onSubscribe?: ((url: string) => void) | undefined
+  onSubscribe: ((url: string) => void) | undefined
 }) {
   const [input, setInput] = useState(initialText)
   // A paste is recognised at once and added without asking.
@@ -165,11 +161,11 @@ export function PasteBox({
   const trimmed = input.trim()
   const debounced = useDebounced(trimmed, 350)
   const text = pasted ? trimmed : debounced
-  const subscription = looksLikeSubscription(input)
+  const subscription = isHTTP(trimmed)
   const converted = useQuery({
     queryKey: ['convert', text],
     queryFn: ({ signal }) => api.convert(text, signal),
-    enabled: text !== '' && !looksLikeSubscription(text),
+    enabled: text !== '' && !isHTTP(text),
     retry: false,
     staleTime: Infinity,
     gcTime: 60_000,
@@ -202,10 +198,9 @@ export function PasteBox({
   useEffect(() => {
     if (pasted && data) recognised()
   }, [pasted, data])
-  // A pasted subscription link is one.
-  const subscribed = useEffectEvent((url: string) => onSubscribe?.(url))
+  const subscribe = useEffectEvent(() => onSubscribe?.(trimmed))
   useEffect(() => {
-    if (pasted && subscription) subscribed(subscription)
+    if (pasted && subscription) subscribe()
   }, [pasted, subscription])
 
   const undo = () => {
@@ -220,7 +215,7 @@ export function PasteBox({
     status = onSubscribe ? (
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-muted/60 px-3 py-2 text-[13px]">
         <span>已识别订阅链接，可定期更新节点。</span>
-        <Button type="button" size="xs" onClick={() => onSubscribe(subscription)}>
+        <Button size="xs" onClick={() => onSubscribe(trimmed)}>
           添加为订阅
           <ArrowRightIcon />
         </Button>
@@ -245,15 +240,15 @@ export function PasteBox({
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
           <span className="text-xs text-muted-foreground">
             {data.format && data.format + ' · '}已识别{' '}
-            <span className="text-foreground tabular">{data.proxies.length}</span> 个节点
+            <span className="text-foreground tabular-nums">{data.proxies.length}</span> 个节点
           </span>
           {data.proxies.length > 0 && (
-            <Button type="button" size="xs" onClick={add}>
+            <Button size="xs" onClick={add}>
               {action}
             </Button>
           )}
         </div>
-        <SkippedLines skipped={data.skipped} intro="以下内容无法识别：" />
+        <SkippedNodes skipped={data.skipped} intro="以下内容无法添加：" />
       </div>
     )
   } else if (added && !trimmed) {
@@ -261,7 +256,7 @@ export function PasteBox({
       <div className="grid gap-2">
         <p className="text-xs text-muted-foreground">
           {added.format && added.format + ' · '}已添加{' '}
-          <span className="text-foreground tabular">{added.keys.length}</span> 个节点
+          <span className="text-foreground tabular-nums">{added.keys.length}</span> 个节点
           <span aria-hidden> · </span>
           <button
             type="button"
@@ -271,7 +266,7 @@ export function PasteBox({
             撤销
           </button>
         </p>
-        <SkippedLines skipped={added.skipped} intro="以下内容未识别，已跳过：" />
+        <SkippedNodes skipped={added.skipped} intro="以下内容未添加：" />
       </div>
     )
   }

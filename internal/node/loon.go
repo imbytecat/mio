@@ -1,6 +1,8 @@
 package node
 
 import (
+	"cmp"
+	"errors"
 	"fmt"
 	"strings"
 )
@@ -11,8 +13,8 @@ func parseLoon(pl proxyLine) (Node, error) {
 	switch pl.typ {
 	case "wireguard":
 		return loonWireGuard(pl)
-	case "http", "https", "socks5", "socks5-tls":
-		return proxyAuthNode(pl)
+	case "http", "https", "socks5":
+		return lineProxy(pl)
 	}
 	// How many arguments are written without a key.
 	count := map[string]int{"shadowsocks": 4, "shadowsocksr": 4, "vmess": 4, "vless": 3, "trojan": 3,
@@ -20,153 +22,60 @@ func parseLoon(pl proxyLine) (Node, error) {
 	if count == 0 {
 		return nil, fmt.Errorf("无法识别的节点类型 %s", pl.typ)
 	}
-	pos, f, err := positional(pl.args, count)
+	n, more, f, err := pl.start(count)
 	if err != nil {
 		return nil, err
 	}
-	server, port, err := endpoint(pos)
-	if err != nil {
-		return nil, err
-	}
-	secret := pos[count-1]
-	if pl.typ == "vless" {
-		// Some exports write the encryption in front, `none:uuid`.
-		secret = secret[strings.LastIndex(secret, ":")+1:]
-	}
+	secret := more[len(more)-1]
 	if secret == "" {
-		return nil, fmt.Errorf("缺少密码")
+		return nil, errors.New("缺少密码")
 	}
-	var n Node
 	switch pl.typ {
 	case "shadowsocks":
-		n, err = loonSS(pl.name, server, port, pos[2], secret, f)
+		n["type"], n["cipher"], n["password"] = "ss", more[0], secret
+		f.copy(n, "udp-over-tcp:bool udp-over-tcp-version:int")
+		err = linePlugin(n, f, f.str("obfs-name"))
 	case "shadowsocksr":
-		n, err = loonSSR(pl.name, server, port, pos[2], secret, f)
+		n["type"], n["cipher"], n["password"], n["protocol"], n["obfs"] = "ssr", more[0], secret, "origin", "plain"
+		f.copy(n, "protocol protocol-param obfs obfs-param")
 	case "vmess":
-		n = baseNode("vmess", pl.name, server, port)
-		n["uuid"], n["cipher"], n["alterId"] = secret, orDefault(pos[2], "auto"), f.num("alterid")
-		n, err = loonStream(n, f, false)
+		n["cipher"], n["uuid"] = more[0], secret
+		f.copy(n, "alterid:int>alterId")
+		err = loonStream(n, f, f.on("over-tls"))
 	case "vless":
-		n = baseNode("vless", pl.name, server, port)
-		n["uuid"] = secret
-		if flow := f.str("flow"); flow != "" {
-			if flow != "xtls-rprx-vision" {
-				return nil, unsupported("flow=" + flow)
-			}
-			n["flow"] = flow
-		}
-		n, err = loonStream(n, f, false)
+		// Some exports write the encryption in front, `none:uuid`.
+		set(n, "uuid", secret[strings.LastIndex(secret, ":")+1:])
+		f.copy(n, "flow")
+		err = loonStream(n, f, f.on("over-tls"))
 	case "trojan":
-		n = baseNode("trojan", pl.name, server, port)
 		n["password"] = secret
-		n, err = loonStream(n, f, true)
+		err = loonStream(n, f, !f.off("over-tls"))
 	case "hysteria2":
-		n, err = lineHysteria2(kindLoon, pl.name, server, port, secret, f)
+		err = lineHysteria2(n, f, secret, loonTLS(f, true))
 	case "anytls":
-		n = baseNode("anytls", pl.name, server, port)
 		n["password"] = secret
-		if v := f.num("idle-session-timeout"); v > 0 {
-			n["idle-session-timeout"] = v
-		}
-		var t tlsSpec
-		if t, err = loonTLS(f, true); err == nil {
-			err = finish(n, t, transport{})
-		}
+		f.copy(n, "idle-session-timeout:int")
+		err = loonTLS(f, true).apply(n)
 	}
 	return finishLine(n, f, err)
 }
 
 // loonTLS is lineTLS where a public key means REALITY, which needs TLS.
-func loonTLS(f *fields, on bool) (tlsSpec, error) {
-	t, err := lineTLS(f, on)
+func loonTLS(f *fields, on bool) tlsSpec {
+	t := lineTLS(f, on)
 	t.on = t.on || t.publicKey != ""
-	return t, err
+	return t
 }
 
 // loonStream sets the transport and TLS of vmess, vless and trojan, which
-// Loon writes alike. Trojan is on TLS unless it says otherwise.
-func loonStream(n Node, f *fields, tlsDefault bool) (Node, error) {
-	on := tlsDefault
-	if v, set := f.flag("over-tls"); set {
-		on = v
-	}
-	t, err := loonTLS(f, on)
-	if err != nil {
-		return nil, err
-	}
-	tr := transport{kind: strings.ToLower(f.str("transport")), path: f.str("path")}
+// Loon writes alike.
+func loonStream(n Node, f *fields, tls bool) error {
+	t := transport{kind: strings.ToLower(f.str("transport")), path: f.str("path")}
 	if host := f.str("host"); host != "" {
-		tr.hosts = []string{host}
+		t.hosts = []string{host}
 	}
-	tr.service = orDefault(f.str("service-name", "grpc-service-name"), tr.path)
-	if tr.kind != "" && tr.kind != "tcp" && !contains(transports[Str(n["type"])], tr.kind) {
-		return nil, unsupported(Str(n["type"]) + " 的 " + tr.kind + " 传输")
-	}
-	return n, finish(n, t, tr)
-}
-
-func loonSS(name, server string, port int, cipher, password string, f *fields) (Node, error) {
-	n := baseNode("ss", name, server, port)
-	n["cipher"], n["password"] = cipher, password
-	obfs, host := f.str("obfs-name"), f.str("obfs-host")
-	f.str("obfs-uri")
-	shadowTLS, sni, version := f.str("shadow-tls-password"), f.str("shadow-tls-sni"), f.num("shadow-tls-version")
-	insecure, pin := f.on("skip-cert-verify"), pinHex(f.str("tls-cert-sha256"))
-	if sni == "" {
-		sni = f.str("sni")
-	}
-	if f.on("udp-over-tcp") {
-		n["udp-over-tcp"] = true
-		if v := f.num("udp-over-tcp-version"); v > 0 {
-			n["udp-over-tcp-version"] = v
-		}
-	}
-	switch {
-	case obfs == "none":
-		obfs = ""
-	case obfs != "" && shadowTLS != "":
-		return nil, unsupported("同时使用 obfs 和 shadow-tls")
-	}
-	switch {
-	case obfs != "":
-		if obfs != "http" && obfs != "tls" {
-			return nil, unsupported("obfs-name=" + obfs)
-		}
-		o := Node{"mode": obfs}
-		if host != "" {
-			o["host"] = host
-		}
-		n["plugin"], n["plugin-opts"] = "obfs", o
-	case shadowTLS != "":
-		o := Node{"password": shadowTLS}
-		if sni != "" {
-			o["host"] = sni
-		}
-		if version != 0 {
-			o["version"] = version
-		}
-		if insecure {
-			o["skip-cert-verify"] = true
-		}
-		if pin != "" {
-			o["fingerprint"] = pin
-		}
-		n["plugin"], n["plugin-opts"] = "shadow-tls", o
-	}
-	return n, nil
-}
-
-func loonSSR(name, server string, port int, cipher, password string, f *fields) (Node, error) {
-	n := baseNode("ssr", name, server, port)
-	n["cipher"], n["password"] = cipher, password
-	n["protocol"], n["obfs"] = orDefault(f.str("protocol"), "origin"), orDefault(f.str("obfs"), "plain")
-	if v := f.str("protocol-param"); v != "" {
-		n["protocol-param"] = v
-	}
-	if v := f.str("obfs-param"); v != "" {
-		n["obfs-param"] = v
-	}
-	return n, nil
+	t.service = cmp.Or(f.str("service-name", "grpc-service-name"), t.path)
+	return finish(n, loonTLS(f, tls), t)
 }
 
 func loonWireGuard(pl proxyLine) (Node, error) {
@@ -174,50 +83,12 @@ func loonWireGuard(pl proxyLine) (Node, error) {
 	if err != nil {
 		return nil, err
 	}
-	w := wgConfig{name: pl.name, privateKey: f.str("private-key"), mtu: f.num("mtu")}
-	for _, a := range []string{f.str("interface-ip"), f.str("interface-ipv6")} {
-		if a != "" {
-			w.addresses = append(w.addresses, a)
-		}
-	}
-	for _, d := range []string{f.str("dns"), f.str("dnsv6")} {
-		if d != "" {
-			w.dns = append(w.dns, d)
-		}
-	}
-	keepalive := f.num("keepalive")
-	peers := strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(f.str("peers")), "["), "]"))
-	for _, item := range splitArgs(peers) {
-		item = strings.TrimSpace(item)
-		if item == "" {
-			continue
-		}
-		p, err := loonWGPeer(strings.TrimSuffix(strings.TrimPrefix(item, "{"), "}"))
-		if err != nil {
-			return nil, err
-		}
-		p.keepalive = keepalive
-		w.peers = append(w.peers, p)
-	}
-	n, err := w.node()
-	return finishLine(n, f, err)
-}
-
-func loonWGPeer(s string) (wgPeer, error) {
-	f, err := kvFields(splitArgs(s))
+	n := Node{"name": pl.name}
+	f.copy(n, "private-key mtu:int keepalive:int>persistent-keepalive")
+	peers, err := linePeers(n, f.str("peers"))
 	if err != nil {
-		return wgPeer{}, err
+		return nil, err
 	}
-	p := wgPeer{publicKey: f.str("public-key"), preSharedKey: f.str("preshared-key"), allowedIPs: f.list(",", "allowed-ips")}
-	host, port, ok := hostPort(f.str("endpoint"))
-	if !ok {
-		return wgPeer{}, fmt.Errorf("WireGuard 对端缺少 endpoint")
-	}
-	p.server, p.port = host, port
-	if r := strings.Trim(f.str("reserved"), "[] "); r != "" {
-		if p.reserved, err = reservedFrom(r); err != nil {
-			return wgPeer{}, err
-		}
-	}
-	return p, f.done("WireGuard 对端的 ")
+	return finishLine(n, f, wireguard(n, []string{f.str("interface-ip"), f.str("interface-ipv6")},
+		append(f.list(",", "dns"), f.list(",", "dnsv6")...), peers))
 }

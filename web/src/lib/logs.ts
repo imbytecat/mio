@@ -61,6 +61,7 @@ export function filterLogs(entries: LogEntry[], min: LevelFilter, query: string)
 const LABELS: Record<string, string> = {
   profile: '配置',
   profile_id: '配置 ID',
+  profiles: '配置数',
   link: '链接',
   link_id: '链接 ID',
   links: '链接数',
@@ -70,7 +71,17 @@ const LABELS: Record<string, string> = {
   from: '来源方式',
   kind: '类型',
   name: '名称',
+  was: '原名称',
   source: '来源',
+  source_id: '来源 ID',
+  sources: '来源数',
+  origin: '地址',
+  ruleset: '规则集',
+  ruleset_id: '规则集 ID',
+  rulesets: '规则集数',
+  usage: '流量信息来源',
+  created: '新建',
+  reused: '沿用已有',
   status: '状态码',
   bytes: '大小',
   duration: '耗时',
@@ -78,6 +89,7 @@ const LABELS: Record<string, string> = {
   total: '总数',
   failed: '失败',
   count: '数量',
+  omitted: '另外省略',
   ip: 'IP',
   client: '客户端',
   format: '格式',
@@ -89,6 +101,7 @@ const LABELS: Record<string, string> = {
   key_id: '密钥 ID',
   success: '成功',
   code: '错误代码',
+  output: '程序输出',
   path: '路径',
   listen: '监听',
   panel: '面板',
@@ -99,6 +112,7 @@ const LABELS: Record<string, string> = {
 const VALUES: Record<string, Record<string, string>> = {
   kind: { proxy: '订阅', rule: '规则集', geo: 'GEO 数据库', config: '配置' },
   format: { mihomo: 'Mihomo' },
+  success: { true: '是', false: '否' },
   from: { template: '模板', yaml: '粘贴 YAML', url: '通过链接导入', copy: '复制' },
   log_level: LEVEL_LABEL,
 }
@@ -133,13 +147,9 @@ export function formatLogTimestamp(ms: number): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${formatLogTime(ms)}.${pad(d.getMilliseconds(), 3)}`
 }
 
-function dayKey(d: Date): string {
-  return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`
-}
-
 /** Whether two times fall on the same local day. */
-export function sameDay(a: number, b: number): boolean {
-  return dayKey(new Date(a)) === dayKey(new Date(b))
+export function sameDay(a: number | Date, b: number | Date): boolean {
+  return new Date(a).toDateString() === new Date(b).toDateString()
 }
 
 /** "今天", "昨天", "12月14日", or with the year when it is not this year. */
@@ -148,7 +158,7 @@ export function dayLabel(ms: number, now = Date.now()): string {
   const today = new Date(now)
   if (sameDay(ms, now)) return '今天'
   const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1)
-  if (dayKey(d) === dayKey(yesterday)) return '昨天'
+  if (sameDay(d, yesterday)) return '昨天'
   const date = `${d.getMonth() + 1}月${d.getDate()}日`
   return d.getFullYear() === today.getFullYear() ? date : `${d.getFullYear()}年${date}`
 }

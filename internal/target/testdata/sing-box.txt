@@ -1,0 +1,779 @@
+What sing-box gets for single settings, see cases_test.go. Profiles that do
+not say otherwise have the nodes A, by its address, and B, by its name, the
+group G of both, and the one rule MATCH,G.
+
+=== a profile without settings
+--- log
+{"level": "info"}
+--- inbounds
+{"type": "tun", "tag": "tun-in", "address": ["172.19.0.1/30", "fdfe:dcba:9876::1/126"], "auto_route": true}
+--- outbounds
+{"type": "selector", "tag": "G", "outbounds": ["A", "B"]}
+{"type": "selector", "tag": "GLOBAL", "outbounds": ["G", "A", "B", "DIRECT"], "default": "DIRECT"}
+{"type": "shadowsocks", "tag": "A", "server": "192.0.2.1", "server_port": 8388, "method": "aes-128-gcm", "password": "pw", "network": "tcp"}
+{"type": "shadowsocks", "tag": "B", "server": "b.example.com", "server_port": 8388, "method": "aes-128-gcm", "password": "pw", "network": "tcp"}
+{"type": "direct", "tag": "DIRECT"}
+{"type": "block", "tag": "REJECT"}
+--- dns
+{"servers": [{"type": "local", "tag": "system"}], "final": "system", "reverse_mapping": true}
+--- route
+{"rules": [{"port": [53], "action": "hijack-dns"}, {"clash_mode": "Direct", "outbound": "DIRECT"}, {"clash_mode": "Global", "outbound": "GLOBAL"}], "final": "G", "auto_detect_interface": true, "default_domain_resolver": "system"}
+--- experimental
+{"cache_file": {"enabled": true}}
+--- notes
+changed [tun] 配置里没有 TUN 设置：sing-box 的客户端要靠它接管流量，已自动加上。不需要时可在「通用设置」里关闭 TUN
+
+=== ways in
+mixed-port: 7890
+port: 8080
+socks-port: 1080
+redir-port: 7892
+tproxy-port: 7893
+allow-lan: true
+authentication: ["user:pass:word", "other:x"]
+tun: {enable: false}
+--- inbounds
+{"type": "mixed", "tag": "mixed-in", "listen": "::", "listen_port": 7890, "users": [{"username": "user", "password": "pass:word"}, {"username": "other", "password": "x"}]}
+{"type": "http", "tag": "http-in", "listen": "::", "listen_port": 8080, "users": [{"username": "user", "password": "pass:word"}, {"username": "other", "password": "x"}]}
+{"type": "socks", "tag": "socks-in", "listen": "::", "listen_port": 1080, "users": [{"username": "user", "password": "pass:word"}, {"username": "other", "password": "x"}]}
+{"type": "redirect", "tag": "redirect-in", "listen": "::", "listen_port": 7892}
+--- notes
+changed [tun] TUN 已关闭：手机等设备上的 sing-box 客户端将无法接管流量，只提供代理端口
+lost [tproxy-port] 透明代理端口（tproxy-port）只能在 Linux 上使用，其他系统的 sing-box 会拒绝启动，因此没有写入。需要时可以在 YAML 的 sing-box 部分加上 tproxy 入站
+
+=== ways in for one address
+mixed-port: 7890
+allow-lan: true
+bind-address: "[fd00::1]"
+tun: {enable: false}
+--- inbounds
+{"type": "mixed", "tag": "mixed-in", "listen": "fd00::1", "listen_port": 7890}
+
+=== addresses only one device has
+mixed-port: 7890
+allow-lan: true
+bind-address: 192.168.1.5
+external-controller: 192.168.1.5:9090
+secret: a
+dns: {enable: true, listen: "192.168.1.6:53", nameserver: [223.5.5.5]}
+tun: {enable: true}
+--- notes
+changed [bind-address] 监听地址是 192.168.1.5：在没有这个地址的设备上，sing-box 会拒绝启动
+changed [dns listen] 监听地址是 192.168.1.6：在没有这个地址的设备上，sing-box 会拒绝启动
+
+=== ways in for this device
+mixed-port: 7890
+bind-address: 192.168.1.2
+tun: {enable: false}
+--- inbounds
+{"type": "mixed", "tag": "mixed-in", "listen": "127.0.0.1", "listen_port": 7890}
+
+=== nothing to listen on
+tun: {enable: false}
+--- inbounds
+[]
+
+=== TUN
+ipv6: true
+tun:
+  enable: true
+  stack: gvisor
+  auto-route: false
+  strict-route: true
+  mtu: 9000
+  inet4-address: [172.18.0.1/30]
+  dns-hijack: ["any:53", "tcp://any:5353", "udp://8.8.8.8:54"]
+  route-address: [0.0.0.0/1]
+  route-exclude-address: [10.0.0.0/8]
+  include-uid: [1000]
+  exclude-package: [com.example.app]
+--- inbounds
+{"type": "tun", "tag": "tun-in", "address": ["172.18.0.1/30", "fdfe:dcba:9876::1/126"], "mtu": 9000, "strict_route": true, "stack": "gvisor", "route_address": ["0.0.0.0/1"], "route_exclude_address": ["10.0.0.0/8"], "include_uid": [1000], "exclude_package": ["com.example.app"]}
+--- route.rules
+{"port": [53, 5353, 54], "action": "hijack-dns"}
+{"clash_mode": "Direct", "outbound": "DIRECT"}
+{"clash_mode": "Global", "outbound": "GLOBAL"}
+--- notes
+
+
+=== no IPv6
+ipv6: false
+tun: {enable: true}
+dns: {enable: true, ipv6: true, enhanced-mode: fake-ip, nameserver: [223.5.5.5]}
+--- inbounds
+{"type": "tun", "tag": "tun-in", "address": ["172.19.0.1/30"], "auto_route": true}
+--- dns
+{"servers": [{"type": "udp", "tag": "223.5.5.5", "server": "223.5.5.5"}, {"type": "fakeip", "tag": "fakeip", "inet4_range": "198.18.0.1/16"}], "rules": [{"type": "logical", "mode": "and", "rules": [{"query_type": ["A", "AAAA", "HTTPS", "SVCB"]}, {"rule_set": ["fake-ip-filter"], "invert": true}], "server": "fakeip"}], "final": "223.5.5.5", "strategy": "ipv4_only", "reverse_mapping": true}
+
+=== the network card
+interface-name: en0
+tun: {enable: true, auto-detect-interface: false}
+--- route
+{"rules": [{"port": [53], "action": "hijack-dns"}, {"clash_mode": "Direct", "outbound": "DIRECT"}, {"clash_mode": "Global", "outbound": "GLOBAL"}], "final": "G", "default_interface": "en0", "default_domain_resolver": "system"}
+
+=== a controller
+external-controller: 0.0.0.0:9090
+secret: x
+external-ui: ui
+external-ui-url: https://example.com/ui.zip
+external-controller-cors: {allow-origins: ["https://board.example.com"], allow-private-network: false}
+mode: Direct
+profile: {store-selected: false}
+--- experimental
+{"clash_api": {"external_controller": "0.0.0.0:9090", "external_ui": "ui", "external_ui_download_url": "https://example.com/ui.zip", "secret": "x", "access_control_allow_origin": ["https://board.example.com"], "default_mode": "Direct"}}
+
+=== a mode without a controller
+mode: global
+log-level: silent
+profile: {store-fake-ip: true}
+--- experimental
+{"cache_file": {"enabled": true, "store_fakeip": true}, "clash_api": {"default_mode": "Global"}}
+--- log
+{"disabled": true}
+
+=== hosts
+hosts:
+  one.test: 127.0.0.1
+  "two.test": ["10.0.0.1", "fd00::1"]
+  "+.wide.test": ["10.0.0.2", "fd00::2"]
+  "*.star.test": 10.0.0.3
+  alias.test: example.org
+--- dns
+{"servers": [{"type": "local", "tag": "system"}, {"type": "hosts", "tag": "hosts", "predefined": {"one.test": ["127.0.0.1"], "two.test": ["10.0.0.1", "fd00::1"]}}], "rules": [{"preferred_by": ["hosts"], "server": "hosts"}, {"query_type": ["A"], "domain_regex": ["^[^.]+\\.star\\.test$"], "action": "predefined", "answer": ["*. IN A 10.0.0.3"]}, {"query_type": ["AAAA"], "domain_regex": ["^[^.]+\\.star\\.test$"], "action": "predefined"}, {"query_type": ["A"], "domain_suffix": ["wide.test"], "action": "predefined", "answer": ["*. IN A 10.0.0.2"]}, {"query_type": ["AAAA"], "domain_suffix": ["wide.test"], "action": "predefined", "answer": ["*. IN AAAA fd00::2"]}], "final": "system", "reverse_mapping": true}
+--- route.rules
+{"port": [53], "action": "hijack-dns"}
+{"clash_mode": "Direct", "outbound": "DIRECT"}
+{"clash_mode": "Global", "outbound": "GLOBAL"}
+{"domain_regex": ["^[^.]+\\.star\\.test$"], "domain": ["one.test", "two.test"], "domain_suffix": ["wide.test"], "action": "resolve"}
+--- notes
+changed [tun] 配置里没有 TUN 设置：sing-box 的客户端要靠它接管流量，已自动加上。不需要时可在「通用设置」里关闭 TUN
+lost [hosts] hosts 里的 alias.test 指向的不是 IP 地址，sing-box 不支持
+
+=== only the hosts of the system
+hosts: {a.test: 127.0.0.1}
+dns: {enable: true, use-hosts: false, use-system-hosts: true, nameserver: [223.5.5.5]}
+--- dns
+{"servers": [{"type": "udp", "tag": "223.5.5.5", "server": "223.5.5.5"}, {"type": "hosts", "tag": "hosts"}], "rules": [{"preferred_by": ["hosts"], "server": "hosts"}], "final": "223.5.5.5", "strategy": "ipv4_only", "reverse_mapping": true}
+
+=== only the hosts of the profile
+hosts: {a.test: 127.0.0.1}
+dns: {enable: true, use-system-hosts: false, nameserver: [223.5.5.5]}
+--- dns
+{"servers": [{"type": "udp", "tag": "223.5.5.5", "server": "223.5.5.5"}, {"type": "hosts", "tag": "hosts", "path": "/dev/null", "predefined": {"a.test": ["127.0.0.1"]}}], "rules": [{"preferred_by": ["hosts"], "server": "hosts"}], "final": "223.5.5.5", "strategy": "ipv4_only", "reverse_mapping": true}
+
+=== DNS servers of all kinds
+tun: {enable: true}
+dns:
+  enable: true
+  default-nameserver: [114.114.114.114]
+  nameserver: ["tls://dot.example.com:8853"]
+  nameserver-policy:
+    a.test: "https://doh.example.com/custom#G"
+    b.test: "https://1.1.1.1/dns-query#h3=true&skip-cert-verify=true"
+    c.test: quic://doq.example.com
+    d.test: tcp://1.0.0.1
+    e.test: system
+    f.test: "dhcp://en0"
+    g.test: rcode://refused
+    h.test: "8.8.8.8#Gone"
+    i.test: "8.8.4.4#DIRECT"
+    j.test: ["http://10.0.0.1", "ts://net"]
+    k.test: "https://me:p%40ss@dns.example.com/dns-query#ecs=1.1.1.0/24&disable-ipv6=true"
+--- dns.servers
+{"type": "tls", "tag": "tls://dot.example.com:8853", "server": "dot.example.com", "server_port": 8853, "domain_resolver": "114.114.114.114"}
+{"type": "https", "tag": "https://doh.example.com/custom", "server": "doh.example.com", "path": "/custom", "domain_resolver": "114.114.114.114", "detour": "G"}
+{"type": "h3", "tag": "https://1.1.1.1/dns-query", "server": "1.1.1.1", "tls": {"insecure": true}}
+{"type": "quic", "tag": "quic://doq.example.com", "server": "doq.example.com", "domain_resolver": "114.114.114.114"}
+{"type": "tcp", "tag": "tcp://1.0.0.1", "server": "1.0.0.1"}
+{"type": "local", "tag": "system"}
+{"type": "dhcp", "tag": "dhcp://en0", "interface": "en0"}
+{"type": "udp", "tag": "8.8.8.8", "server": "8.8.8.8"}
+{"type": "udp", "tag": "8.8.4.4", "server": "8.8.4.4"}
+{"type": "https", "tag": "https://dns.example.com/dns-query", "server": "dns.example.com", "headers": {"Authorization": "Basic bWU6cEBzcw=="}, "domain_resolver": "114.114.114.114"}
+{"type": "udp", "tag": "114.114.114.114", "server": "114.114.114.114"}
+--- dns.rules
+{"domain": ["a.test"], "server": "https://doh.example.com/custom"}
+{"domain": ["b.test"], "server": "https://1.1.1.1/dns-query"}
+{"domain": ["c.test"], "server": "quic://doq.example.com"}
+{"domain": ["d.test"], "server": "tcp://1.0.0.1"}
+{"domain": ["e.test"], "server": "system"}
+{"domain": ["f.test"], "server": "dhcp://en0"}
+{"domain": ["g.test"], "action": "predefined", "rcode": "REFUSED"}
+{"domain": ["h.test"], "server": "8.8.8.8"}
+{"domain": ["i.test"], "server": "8.8.4.4"}
+{"domain": ["k.test"], "server": "https://dns.example.com/dns-query"}
+--- route.default_domain_resolver
+"tls://dot.example.com:8853"
+--- notes
+lost [dns] sing-box 不支持 DNS 服务器 http://10.0.0.1，已跳过
+lost [dns] sing-box 不支持 DNS 服务器 ts://net，已跳过
+lost [dns] DNS 服务器 dns.example.com 的参数 ecs、disable-ipv6 只有 Mihomo 支持，sing-box 会忽略它
+changed [dns] DNS 服务器 8.8.8.8 的出口「Gone」在 sing-box 里不可用，已改为直连
+
+=== a server that is reached as the rules say
+dns: {enable: true, respect-rules: true, nameserver: ["https://doh.example.com/dns-query", "https://home.test/dns-query"], proxy-server-nameserver: [223.5.5.5]}
+rules: ["DOMAIN,home.test,DIRECT", "MATCH,G"]
+--- dns.servers
+{"type": "udp", "tag": "223.5.5.5", "server": "223.5.5.5"}
+{"type": "https", "tag": "https://doh.example.com/dns-query", "server": "doh.example.com", "domain_resolver": "114.114.114.114", "detour": "G"}
+{"type": "https", "tag": "https://home.test/dns-query", "server": "home.test", "domain_resolver": "114.114.114.114"}
+{"type": "udp", "tag": "114.114.114.114", "server": "114.114.114.114"}
+--- route.default_domain_resolver
+"223.5.5.5"
+
+=== several servers at once
+dns:
+  enable: true
+  nameserver: [223.5.5.5, 119.29.29.29]
+  nameserver-policy:
+    "+.a.test": [1.1.1.1, 8.8.8.8]
+    "geosite:cn": 180.76.76.76
+--- dns.rules
+{"domain_suffix": ["a.test"], "action": "evaluate", "server": "1.1.1.1", "tag": "1-1"}
+{"domain_suffix": ["a.test"], "action": "evaluate", "server": "8.8.8.8", "tag": "1-2"}
+{"response_rcode": "NOERROR", "match_response": "1-1", "action": "respond", "race": true}
+{"response_rcode": "NXDOMAIN", "match_response": "1-1", "action": "respond", "race": true}
+{"response_rcode": "NOERROR", "match_response": "1-2", "action": "respond", "race": true}
+{"response_rcode": "NXDOMAIN", "match_response": "1-2", "action": "respond", "race": true}
+{"domain_suffix": ["a.test"], "action": "predefined", "rcode": "SERVFAIL"}
+{"rule_set": ["geosite-cn"], "server": "180.76.76.76"}
+{"action": "evaluate", "server": "223.5.5.5", "tag": "2-1", "speculative": true}
+{"action": "evaluate", "server": "119.29.29.29", "tag": "2-2", "speculative": true}
+{"response_rcode": "NOERROR", "match_response": "2-1", "action": "respond", "race": true}
+{"response_rcode": "NXDOMAIN", "match_response": "2-1", "action": "respond", "race": true}
+{"response_rcode": "NOERROR", "match_response": "2-2", "action": "respond", "race": true}
+{"response_rcode": "NXDOMAIN", "match_response": "2-2", "action": "respond", "race": true}
+--- dns.final
+"223.5.5.5"
+
+=== servers for direct connections
+tun: {enable: true}
+dns: {enable: true, nameserver: ["https://1.1.1.1/dns-query#G"], direct-nameserver: [223.5.5.5]}
+rules: ["GEOSITE,cn,DIRECT", "MATCH,G"]
+--- outbounds.DIRECT
+{"type": "direct", "tag": "DIRECT", "domain_resolver": "223.5.5.5"}
+--- route.rules
+{"port": [53], "action": "hijack-dns"}
+{"clash_mode": "Direct", "outbound": "DIRECT"}
+{"clash_mode": "Global", "outbound": "GLOBAL"}
+{"rule_set": ["geosite-cn"], "outbound": "DIRECT"}
+
+=== a fallback
+dns:
+  enable: true
+  nameserver: [223.5.5.5]
+  fallback: ["tls://8.8.8.8"]
+  fallback-filter: {geoip: true, geoip-code: CN, ipcidr: [240.0.0.0/4], domain: ["+.google.com"], geosite: [gfw]}
+--- dns.rules
+{"type": "logical", "mode": "and", "rules": [{"query_type": ["A", "AAAA"]}, {"type": "logical", "mode": "or", "rules": [{"domain_suffix": ["google.com"]}, {"rule_set": ["geosite-gfw"]}]}], "server": "tls://8.8.8.8"}
+{"query_type": ["A", "AAAA"], "action": "evaluate", "server": "223.5.5.5"}
+{"type": "logical", "mode": "and", "rules": [{"type": "logical", "mode": "or", "rules": [{"rule_set": ["geoip-cn"], "match_response": true}, {"ip_is_private": true, "match_response": true}]}, {"ip_cidr": ["240.0.0.0/4"], "match_response": true, "invert": true}], "action": "respond"}
+{"query_type": ["A", "AAAA"], "server": "tls://8.8.8.8"}
+--- route.rule_set
+{"type": "remote", "tag": "geosite-gfw", "format": "binary", "url": "https://mio.example.com/sub/TOKEN/geo/geosite-gfw.srs"}
+{"type": "remote", "tag": "geoip-cn", "format": "binary", "url": "https://mio.example.com/sub/TOKEN/geo/geoip-cn.srs"}
+--- notes
+changed [tun] 配置里没有 TUN 设置：sing-box 的客户端要靠它接管流量，已自动加上。不需要时可在「通用设置」里关闭 TUN
+
+=== a fallback that only looks at addresses
+dns: {enable: true, nameserver: [223.5.5.5, 119.29.29.29], fallback: ["tls://8.8.8.8", "tls://1.1.1.1"], fallback-filter: {geoip: false}}
+--- dns.rules
+{"query_type": ["A", "AAAA"], "action": "evaluate", "server": "223.5.5.5"}
+{"ip_accept_any": true, "match_response": true, "action": "respond"}
+{"query_type": ["A", "AAAA"], "action": "evaluate", "server": "tls://8.8.8.8", "tag": "1-1"}
+{"query_type": ["A", "AAAA"], "action": "evaluate", "server": "tls://1.1.1.1", "tag": "1-2"}
+{"response_rcode": "NOERROR", "match_response": "1-1", "action": "respond", "race": true}
+{"response_rcode": "NXDOMAIN", "match_response": "1-1", "action": "respond", "race": true}
+{"response_rcode": "NOERROR", "match_response": "1-2", "action": "respond", "race": true}
+{"response_rcode": "NXDOMAIN", "match_response": "1-2", "action": "respond", "race": true}
+{"query_type": ["A", "AAAA"], "action": "predefined", "rcode": "SERVFAIL"}
+{"action": "evaluate", "server": "223.5.5.5", "tag": "2-1", "speculative": true}
+{"action": "evaluate", "server": "119.29.29.29", "tag": "2-2", "speculative": true}
+{"response_rcode": "NOERROR", "match_response": "2-1", "action": "respond", "race": true}
+{"response_rcode": "NXDOMAIN", "match_response": "2-1", "action": "respond", "race": true}
+{"response_rcode": "NOERROR", "match_response": "2-2", "action": "respond", "race": true}
+{"response_rcode": "NXDOMAIN", "match_response": "2-2", "action": "respond", "race": true}
+--- notes
+changed [tun] 配置里没有 TUN 设置：sing-box 的客户端要靠它接管流量，已自动加上。不需要时可在「通用设置」里关闭 TUN
+changed [dns fallback] 填写了备用 DNS 服务器（fallback）时，sing-box 只向第一个 nameserver 查询地址并判断结果，不使用其他 nameserver
+
+=== a fallback for a country that is not in the database
+dns: {enable: true, nameserver: [223.5.5.5], fallback: ["tls://8.8.8.8"], fallback-filter: {geoip-code: XX}}
+--- dns.rules
+{"query_type": ["A", "AAAA"], "action": "evaluate", "server": "223.5.5.5"}
+{"ip_accept_any": true, "match_response": true, "action": "respond"}
+{"query_type": ["A", "AAAA"], "server": "tls://8.8.8.8"}
+--- notes
+changed [tun] 配置里没有 TUN 设置：sing-box 的客户端要靠它接管流量，已自动加上。不需要时可在「通用设置」里关闭 TUN
+lost [dns fallback-filter] fallback-filter：Geo 数据库里没有 GEOIP 分类 xx，已忽略按 IP 所在地的判断
+
+=== fake addresses for all but some names
+tun: {enable: true}
+dns: {enable: true, enhanced-mode: fake-ip, fake-ip-filter: ["+.lan", "*", "time.*.com", "geosite:private"], nameserver: [223.5.5.5]}
+--- dns.servers
+{"type": "udp", "tag": "223.5.5.5", "server": "223.5.5.5"}
+{"type": "fakeip", "tag": "fakeip", "inet4_range": "198.18.0.1/16"}
+--- dns.rules
+{"type": "logical", "mode": "and", "rules": [{"query_type": ["A", "AAAA", "HTTPS", "SVCB"]}, {"rule_set": ["geosite-private", "fake-ip-filter"], "invert": true}], "server": "fakeip"}
+--- route.rule_set
+{"type": "inline", "tag": "fake-ip-filter", "rules": [{"domain_suffix": ["lan"], "domain_regex": ["^[^.]+$", "^time\\.[^.]+\\.com$"]}]}
+{"type": "remote", "tag": "geosite-private", "format": "binary", "url": "https://mio.example.com/sub/TOKEN/geo/geosite-private.srs"}
+--- notes
+
+
+=== fake addresses for some names
+dns: {enable: true, enhanced-mode: fake-ip, fake-ip-filter-mode: whitelist, fake-ip-filter: ["+.google.com"], nameserver: [223.5.5.5]}
+--- dns.rules
+{"query_type": ["A", "AAAA", "HTTPS", "SVCB"], "rule_set": ["fake-ip-filter"], "server": "fakeip"}
+
+=== fake addresses for the names Mihomo lists itself
+dns: {enable: true, enhanced-mode: fake-ip, fake-ip-filter-mode: whitelist, nameserver: [223.5.5.5]}
+--- dns.rules
+{"query_type": ["A", "AAAA", "HTTPS", "SVCB"], "rule_set": ["fake-ip-filter"], "server": "fakeip"}
+
+=== fake addresses by rules
+dns:
+  enable: true
+  enhanced-mode: fake-ip
+  fake-ip-filter-mode: rule
+  fake-ip-filter: ["DOMAIN-SUFFIX,a.test,real-ip", "DOMAIN-SUFFIX,b.test,fake-ip", "MATCH,real-ip"]
+  nameserver: [223.5.5.5]
+--- dns.rules
+{"type": "logical", "mode": "and", "rules": [{"query_type": ["A", "AAAA", "HTTPS", "SVCB"], "rule_set": ["fake-ip-filter"]}, {"rule_set": ["fake-ip-filter (2)"], "invert": true}], "server": "fakeip"}
+
+=== rules on addresses with fake addresses
+tun: {enable: true}
+ipv6: true
+dns:
+  enable: true
+  ipv6: true
+  enhanced-mode: fake-ip
+  fake-ip-range6: fdfe:dcba:9876::1/64
+  nameserver: [223.5.5.5, 119.29.29.29]
+  nameserver-policy: {"+.corp.test": 10.0.0.53}
+rules:
+  - DOMAIN-SUFFIX,early.test,G
+  - IP-CIDR,10.0.0.0/8,DIRECT,no-resolve
+  - GEOIP,cn,DIRECT
+  - IP-CIDR,8.8.8.0/24,G
+  - DOMAIN-SUFFIX,late.test,G
+  - AND,((GEOIP,telegram),(NETWORK,TCP)),G
+  - NOT,((GEOIP,private)),G
+  - MATCH,DIRECT
+--- dns.rules
+{"type": "logical", "mode": "and", "rules": [{"query_type": ["A", "AAAA", "HTTPS", "SVCB"], "domain_suffix": ["early.test"]}, {"rule_set": ["fake-ip-filter"], "invert": true}], "server": "fakeip"}
+{"type": "logical", "mode": "and", "rules": [{"query_type": ["A", "AAAA"], "domain_suffix": ["corp.test"]}, {"rule_set": ["fake-ip-filter"], "invert": true}], "action": "evaluate", "server": "10.0.0.53", "tag": "1-1"}
+{"rule_set": ["geoip-cn"], "match_response": "1-1", "action": "respond"}
+{"ip_cidr": ["8.8.8.0/24"], "match_response": "1-1", "action": "respond"}
+{"type": "logical", "mode": "and", "rules": [{"ip_accept_any": true, "match_response": "1-1"}, {"domain_suffix": ["late.test"]}], "server": "fakeip"}
+{"ip_accept_any": true, "match_response": "1-1", "action": "respond"}
+{"query_type": ["AAAA"], "response_rcode": "NOERROR", "match_response": "1-1", "action": "respond"}
+{"response_rcode": "NXDOMAIN", "match_response": "1-1", "server": "fakeip"}
+{"type": "logical", "mode": "and", "rules": [{"query_type": ["A", "AAAA"]}, {"rule_set": ["fake-ip-filter"], "invert": true}, {"domain_suffix": ["corp.test"], "invert": true}], "action": "evaluate", "server": "223.5.5.5", "tag": "2-1"}
+{"type": "logical", "mode": "and", "rules": [{"query_type": ["A", "AAAA"]}, {"rule_set": ["fake-ip-filter"], "invert": true}, {"domain_suffix": ["corp.test"], "invert": true}], "action": "evaluate", "server": "119.29.29.29", "tag": "2-2"}
+{"rule_set": ["geoip-cn"], "match_response": "2-1", "action": "respond", "race": true}
+{"ip_cidr": ["8.8.8.0/24"], "match_response": "2-1", "action": "respond", "race": true}
+{"type": "logical", "mode": "and", "rules": [{"ip_accept_any": true, "match_response": "2-1"}, {"domain_suffix": ["late.test"]}], "server": "fakeip", "race": true}
+{"ip_accept_any": true, "match_response": "2-1", "action": "respond", "race": true}
+{"query_type": ["AAAA"], "response_rcode": "NOERROR", "match_response": "2-1", "action": "respond", "race": true}
+{"response_rcode": "NOERROR", "match_response": "2-1", "server": "fakeip", "race": true}
+{"response_rcode": "NXDOMAIN", "match_response": "2-1", "server": "fakeip", "race": true}
+{"rule_set": ["geoip-cn"], "match_response": "2-2", "action": "respond", "race": true}
+{"ip_cidr": ["8.8.8.0/24"], "match_response": "2-2", "action": "respond", "race": true}
+{"type": "logical", "mode": "and", "rules": [{"ip_accept_any": true, "match_response": "2-2"}, {"domain_suffix": ["late.test"]}], "server": "fakeip", "race": true}
+{"ip_accept_any": true, "match_response": "2-2", "action": "respond", "race": true}
+{"query_type": ["AAAA"], "response_rcode": "NOERROR", "match_response": "2-2", "action": "respond", "race": true}
+{"response_rcode": "NOERROR", "match_response": "2-2", "server": "fakeip", "race": true}
+{"response_rcode": "NXDOMAIN", "match_response": "2-2", "server": "fakeip", "race": true}
+{"type": "logical", "mode": "and", "rules": [{"query_type": ["A", "HTTPS", "SVCB"]}, {"rule_set": ["fake-ip-filter"], "invert": true}], "server": "fakeip"}
+{"domain_suffix": ["corp.test"], "server": "10.0.0.53"}
+{"action": "evaluate", "server": "223.5.5.5", "tag": "3-1", "speculative": true}
+{"action": "evaluate", "server": "119.29.29.29", "tag": "3-2", "speculative": true}
+{"response_rcode": "NOERROR", "match_response": "3-1", "action": "respond", "race": true}
+{"response_rcode": "NXDOMAIN", "match_response": "3-1", "action": "respond", "race": true}
+{"response_rcode": "NOERROR", "match_response": "3-2", "action": "respond", "race": true}
+{"response_rcode": "NXDOMAIN", "match_response": "3-2", "action": "respond", "race": true}
+--- route.rules
+{"port": [53], "action": "hijack-dns"}
+{"clash_mode": "Direct", "outbound": "DIRECT"}
+{"clash_mode": "Global", "outbound": "GLOBAL"}
+{"domain_suffix": ["early.test"], "outbound": "G"}
+{"ip_cidr": ["10.0.0.0/8"], "outbound": "DIRECT"}
+{"rule_set": ["geoip-cn"], "outbound": "DIRECT"}
+{"ip_cidr": ["8.8.8.0/24"], "outbound": "G"}
+{"domain_suffix": ["late.test"], "outbound": "G"}
+{"rule_set": ["geoip-telegram"], "network": ["tcp"], "outbound": "G"}
+{"ip_is_private": true, "invert": true, "outbound": "G"}
+{"action": "resolve"}
+
+=== rules on addresses that are not some
+tun: {enable: true}
+dns: {enable: true, enhanced-mode: fake-ip, fake-ip-filter: [], nameserver: [223.5.5.5]}
+rules:
+  - AND,((NETWORK,UDP),(NOT,((GEOIP,cn)))),REJECT
+  - DOMAIN-SUFFIX,early.test,G
+  - IP-CIDR,8.8.8.0/24,G
+  - AND,((DOMAIN-SUFFIX,home.test),(NOT,((GEOIP,cn)))),G
+  - DOMAIN-SUFFIX,late.test,G
+  - NOT,((GEOIP,cn)),G
+  - DOMAIN-SUFFIX,never.test,G
+  - GEOIP,private,DIRECT
+  - MATCH,DIRECT
+--- dns.rules
+{"query_type": ["A", "AAAA", "HTTPS", "SVCB"], "domain_suffix": ["early.test"], "server": "fakeip"}
+{"query_type": ["A", "AAAA"], "action": "evaluate", "server": "223.5.5.5", "tag": "1-1"}
+{"type": "logical", "mode": "and", "rules": [{"ip_accept_any": true, "match_response": "1-1"}, {"ip_cidr": ["8.8.8.0/24"], "domain_suffix": ["home.test"], "match_response": "1-1"}], "server": "223.5.5.5"}
+{"type": "logical", "mode": "and", "rules": [{"ip_accept_any": true, "match_response": "1-1"}, {"domain_suffix": ["late.test"]}], "server": "fakeip"}
+{"ip_accept_any": true, "match_response": "1-1", "action": "respond"}
+{"query_type": ["A", "AAAA", "HTTPS", "SVCB"], "server": "fakeip"}
+--- notes
+changed [rules] 使用 fake-ip 的连接只有域名：规则在 IP 之外还有端口、协议等条件时，sing-box 不会为它解析域名，结果可能不同。可以改用域名条件，例如 GEOSITE。涉及 1 条规则：AND,((NETWORK,UDP),(NOT,((GEOIP,cn)))),REJECT
+
+=== rules of every kind
+tun: {enable: true}
+rules:
+  - DOMAIN,例子.测试,G
+  - DOMAIN-SUFFIX,a.test,G
+  - DOMAIN-KEYWORD,ads,REJECT
+  - DOMAIN-WILDCARD,*.b?.test,G
+  - DOMAIN-WILDCARD,*.sub.test,G
+  - "DOMAIN-REGEX,^Ad\\d+\\.test$,REJECT"
+  - "DOMAIN-REGEX,^(?=x)y$,REJECT"
+  - GEOSITE,cn,DIRECT
+  - GEOSITE,lookahead,DIRECT
+  - GEOIP,private,DIRECT,no-resolve
+  - SRC-GEOIP,cn,DIRECT
+  - IP-CIDR6,2001:db8::/32,DIRECT,no-resolve
+  - SRC-IP-CIDR,192.168.1.0/24,REJECT-DROP
+  - DST-PORT,80/443/8000-9000,G
+  - SRC-PORT,1000-2000,G
+  - NETWORK,UDP,G
+  - PROCESS-NAME,curl,DIRECT
+  - PROCESS-NAME,com.example.app,DIRECT
+  - PROCESS-NAME,update.exe,DIRECT
+  - PROCESS-PATH,/usr/bin/curl,DIRECT
+  - PROCESS-PATH-WILDCARD,/opt/*/run,DIRECT
+  - "PROCESS-PATH-REGEX,^/Opt/.*,DIRECT"
+  - PROCESS-NAME-REGEX,^c.*,DIRECT
+  - UID,1000,DIRECT
+  - UID,1000-2000,DIRECT
+  - IN-USER,alice/bob,G
+  - IN-TYPE,HTTP,G
+  - DSCP,4,G
+  - DOMAIN,gone.test,PASS
+  - MATCH,REJECT
+--- route.rules
+{"port": [53], "action": "hijack-dns"}
+{"clash_mode": "Direct", "outbound": "DIRECT"}
+{"clash_mode": "Global", "outbound": "GLOBAL"}
+{"domain": ["xn--fsqu00a.xn--0zwm56d"], "outbound": "G"}
+{"domain_suffix": ["a.test"], "outbound": "G"}
+{"domain_keyword": ["ads"], "action": "reject"}
+{"domain_regex": ["^.*\\.b.\\.test$"], "outbound": "G"}
+{"domain_suffix": [".sub.test"], "outbound": "G"}
+{"domain_regex": ["(?i)^Ad\\d+\\.test$"], "action": "reject"}
+{"rule_set": ["geosite-cn"], "outbound": "DIRECT"}
+{"rule_set": ["geosite-lookahead"], "outbound": "DIRECT"}
+{"ip_is_private": true, "outbound": "DIRECT"}
+{"rule_set": ["geoip-cn"], "rule_set_ip_cidr_match_source": true, "outbound": "DIRECT"}
+{"ip_cidr": ["2001:db8::/32"], "outbound": "DIRECT"}
+{"source_ip_cidr": ["192.168.1.0/24"], "action": "reject", "method": "drop"}
+{"port": [80, 443], "port_range": ["8000:9000"], "outbound": "G"}
+{"source_port_range": ["1000:2000"], "outbound": "G"}
+{"network": ["udp"], "outbound": "G"}
+{"process_name": ["curl"], "outbound": "DIRECT"}
+{"type": "logical", "mode": "or", "rules": [{"process_name": ["com.example.app"]}, {"package_name": ["com.example.app"]}], "outbound": "DIRECT"}
+{"process_name": ["update.exe"], "outbound": "DIRECT"}
+{"process_path": ["/usr/bin/curl"], "outbound": "DIRECT"}
+{"process_path_regex": ["(?i)^/opt/.*/run$"], "outbound": "DIRECT"}
+{"process_path_regex": ["(?i)^/Opt/.*"], "outbound": "DIRECT"}
+{"user_id": [1000], "outbound": "DIRECT"}
+{"auth_user": ["alice", "bob"], "outbound": "G"}
+--- route.final
+"REJECT"
+--- notes
+lost [rules 28] sing-box 没有 PASS，已跳过使用它的规则
+lost [rules 6] sing-box 不支持使用环视等语法的正则表达式，已去掉 1 条规则：DOMAIN-REGEX,^(?=x)y$,REJECT
+lost [rules 22] sing-box 不支持 PROCESS-NAME-REGEX 规则，已去掉 1 条规则：PROCESS-NAME-REGEX,^c.*,DIRECT
+lost [rules 24] sing-box 不支持用户 ID 范围，已去掉 1 条规则：UID,1000-2000,DIRECT
+lost [rules 26] sing-box 不支持 IN-TYPE 规则，已去掉 1 条规则：IN-TYPE,HTTP,G
+lost [rules 27] sing-box 不支持 DSCP 规则，已去掉 1 条规则：DSCP,4,G
+
+=== rules put together
+rules:
+  - AND,((DOMAIN-SUFFIX,a.test),(NETWORK,UDP),(DST-PORT,443)),REJECT
+  - AND,((GEOSITE,cn),(DOMAIN-KEYWORD,x)),G
+  - AND,((GEOSITE,cn),(NOT,((GEOIP,cn)))),G
+  - OR,((DOMAIN,a.test),(DOMAIN-SUFFIX,b.test),(DST-PORT,22)),G
+  - NOT,((OR,((DOMAIN,a.test),(IP-CIDR,10.0.0.0/8)))),G
+  - AND,((OR,((DOMAIN,a.test),(DST-PORT,80))),(OR,((DOMAIN,b.test),(DST-PORT,81)))),G
+  - OR,((DOMAIN,c.test),(DSCP,4)),G
+  - OR,((DOMAIN,c.test),(GEOSITE,nowhere)),G
+  - NOT,((OR,((DOMAIN,c.test),(DSCP,4)))),G
+  - AND,((DOMAIN,d.test),(IP-SUFFIX,0.0.0.8/8)),G
+  - "GEOSITE,!cn,G"
+  - "AND,((GEOIP,!cn),(NETWORK,UDP)),G"
+  - "NOT,((GEOIP,!cn)),G"
+  - MATCH,DIRECT
+--- route.rules
+{"port": [53], "action": "hijack-dns"}
+{"clash_mode": "Direct", "outbound": "DIRECT"}
+{"clash_mode": "Global", "outbound": "GLOBAL"}
+{"domain_suffix": ["a.test"], "network": ["udp"], "port": [443], "action": "reject"}
+{"type": "logical", "mode": "and", "rules": [{"rule_set": ["geosite-cn"]}, {"domain_keyword": ["x"]}], "outbound": "G"}
+{"type": "logical", "mode": "and", "rules": [{"rule_set": ["geosite-cn"]}, {"rule_set": ["geoip-cn"], "invert": true}], "outbound": "G"}
+{"type": "logical", "mode": "or", "rules": [{"domain": ["a.test"], "domain_suffix": ["b.test"]}, {"port": [22]}], "outbound": "G"}
+{"domain": ["a.test"], "ip_cidr": ["10.0.0.0/8"], "invert": true, "outbound": "G"}
+{"type": "logical", "mode": "and", "rules": [{"type": "logical", "mode": "or", "rules": [{"domain": ["a.test"]}, {"port": [80]}]}, {"type": "logical", "mode": "or", "rules": [{"domain": ["b.test"]}, {"port": [81]}]}], "outbound": "G"}
+{"domain": ["c.test"], "outbound": "G"}
+{"domain": ["c.test"], "outbound": "G"}
+{"type": "logical", "mode": "and", "rules": [{"domain_regex": ["."]}, {"rule_set": ["geosite-cn"], "invert": true}], "outbound": "G"}
+{"type": "logical", "mode": "and", "rules": [{"ip_cidr": ["0.0.0.0/0", "::/0"], "network": ["udp"]}, {"rule_set": ["geoip-cn"], "invert": true}], "outbound": "G"}
+{"type": "logical", "mode": "and", "rules": [{"ip_cidr": ["0.0.0.0/0", "::/0"]}, {"rule_set": ["geoip-cn"], "invert": true}], "invert": true, "outbound": "G"}
+--- notes
+changed [tun] 配置里没有 TUN 设置：sing-box 的客户端要靠它接管流量，已自动加上。不需要时可在「通用设置」里关闭 TUN
+lost [] sing-box 不支持 DSCP 规则，已去掉 OR 规则里的这个条件：DSCP,4
+lost [] Geo 数据库里没有 GEOSITE 分类 nowhere，已去掉 OR 规则里的这个条件：GEOSITE,nowhere
+lost [rules 8] sing-box 不支持 DSCP 规则，已去掉 1 条规则：NOT,((OR,((DOMAIN,c.test),(DSCP,4)))),G
+lost [rules 9] sing-box 不支持 IP-SUFFIX 规则，已去掉 1 条规则：AND,((DOMAIN,d.test),(IP-SUFFIX,0.0.0.8/8)),G
+
+=== rule sets
+rule-providers:
+  mixed:
+    type: inline
+    behavior: classical
+    payload:
+      - DOMAIN-SUFFIX,a.test
+      - IP-CIDR,10.0.0.0/8,no-resolve
+      - DOMAIN,b.test
+      - GEOSITE,cn
+      - AND,((DOMAIN,c.test),(DST-PORT,80))
+      - IN-TYPE,HTTP
+  names: {type: inline, behavior: domain, payload: ["+.d.test", "*.e.test", ".f.test", "a.*.test"]}
+  nets: {type: inline, behavior: ipcidr, payload: [192.0.2.0/24, "2001:db8::/32"]}
+  odd: {type: inline, behavior: classical, payload: ["IN-TYPE,HTTP"]}
+  unused: {type: inline, behavior: domain, payload: [unused.test]}
+rules:
+  - RULE-SET,mixed,G
+  - RULE-SET,names,DIRECT
+  - RULE-SET,nets,DIRECT,src
+  - RULE-SET,names,DIRECT,src
+  - RULE-SET,odd,DIRECT
+  - NOT,((RULE-SET,mixed)),G
+  - AND,((RULE-SET,nets),(NETWORK,TCP)),G
+  - MATCH,DIRECT
+--- route.rules
+{"port": [53], "action": "hijack-dns"}
+{"clash_mode": "Direct", "outbound": "DIRECT"}
+{"clash_mode": "Global", "outbound": "GLOBAL"}
+{"rule_set": ["mixed", "mixed · IP", "geosite-cn"], "outbound": "G"}
+{"rule_set": ["names"], "outbound": "DIRECT"}
+{"rule_set": ["nets"], "rule_set_ip_cidr_match_source": true, "outbound": "DIRECT"}
+{"rule_set": ["nets"], "network": ["tcp"], "outbound": "G"}
+--- route.rule_set
+{"type": "inline", "tag": "mixed", "rules": [{"domain_suffix": ["a.test"], "domain": ["b.test"]}, {"domain": ["c.test"], "port": [80]}]}
+{"type": "inline", "tag": "mixed · IP", "rules": [{"ip_cidr": ["10.0.0.0/8"]}]}
+{"type": "inline", "tag": "names", "rules": [{"domain_suffix": ["d.test", ".f.test"], "domain_regex": ["^[^.]+\\.e\\.test$", "^a\\.[^.]+\\.test$"]}]}
+{"type": "inline", "tag": "nets", "rules": [{"ip_cidr": ["192.0.2.0/24", "2001:db8::/32"]}]}
+{"type": "inline", "tag": "unused", "rules": [{"domain": ["unused.test"]}]}
+{"type": "remote", "tag": "geosite-cn", "format": "binary", "url": "https://mio.example.com/sub/TOKEN/geo/geosite-cn.srs"}
+--- notes
+changed [tun] 配置里没有 TUN 设置：sing-box 的客户端要靠它接管流量，已自动加上。不需要时可在「通用设置」里关闭 TUN
+lost [rule-providers mixed] 规则集「mixed」：sing-box 不支持 IN-TYPE 规则，已去掉 1 条规则：IN-TYPE,HTTP
+lost [rule-providers odd] 规则集「odd」：sing-box 不支持 IN-TYPE 规则，已去掉 1 条规则：IN-TYPE,HTTP
+lost [rules 3] sing-box 不支持按来源匹配没有 IP 段的规则集，已去掉 1 条规则：RULE-SET,names,DIRECT,src
+lost [rules 4] 规则集「odd」没有 sing-box 能用的规则，已去掉 1 条规则：RULE-SET,odd,DIRECT
+lost [rules 5] sing-box 不支持规则集「mixed」里的一部分规则，已去掉 1 条规则：NOT,((RULE-SET,mixed)),G
+
+=== groups
+proxies:
+  - {name: A, type: ss, server: 192.0.2.1, port: 8388, cipher: aes-128-gcm, password: pw}
+  - {name: B, type: ss, server: 192.0.2.2, port: 8388, cipher: aes-128-gcm, password: pw}
+  - {name: Old, type: ssr, server: 192.0.2.3, port: 1, cipher: aes-256-cfb, password: pw, obfs: plain, protocol: origin}
+proxy-groups:
+  - {name: G, type: select, proxies: [Auto, A, Old, REJECT-DROP, REJECT, COMPATIBLE, PASS]}
+  - {name: Auto, type: url-test, proxies: [A, B], url: "https://www.gstatic.com/generate_204", interval: 300, tolerance: 50}
+  - {name: Slow, type: url-test, proxies: [A, B], interval: 3600}
+  - {name: Safe, type: fallback, proxies: [B, A], interval: 60}
+  - {name: Even, type: load-balance, proxies: [A, B], strategy: round-robin}
+  - {name: Gone, type: select, proxies: [Old]}
+rules: ["DOMAIN,a.test,Old", "DOMAIN,b.test,Gone", "MATCH,G"]
+--- outbounds
+{"type": "selector", "tag": "G", "outbounds": ["Auto", "A", "REJECT", "DIRECT"]}
+{"type": "urltest", "tag": "Auto", "outbounds": ["A", "B"], "url": "https://www.gstatic.com/generate_204", "interval": "300s", "tolerance": 50}
+{"type": "urltest", "tag": "Slow", "outbounds": ["A", "B"], "interval": "3600s", "idle_timeout": "3600s"}
+{"type": "urltest", "tag": "Safe", "outbounds": ["B", "A"], "interval": "60s", "tolerance": 50000}
+{"type": "urltest", "tag": "Even", "outbounds": ["A", "B"], "interval": "300s"}
+{"type": "selector", "tag": "Gone", "outbounds": ["REJECT"]}
+{"type": "selector", "tag": "GLOBAL", "outbounds": ["G", "Auto", "Slow", "Safe", "Even", "Gone", "A", "B", "DIRECT"], "default": "DIRECT"}
+{"type": "shadowsocks", "tag": "A", "server": "192.0.2.1", "server_port": 8388, "method": "aes-128-gcm", "password": "pw", "network": "tcp"}
+{"type": "shadowsocks", "tag": "B", "server": "192.0.2.2", "server_port": 8388, "method": "aes-128-gcm", "password": "pw", "network": "tcp"}
+{"type": "direct", "tag": "DIRECT"}
+{"type": "block", "tag": "REJECT"}
+--- route.rules
+{"port": [53], "action": "hijack-dns"}
+{"clash_mode": "Direct", "outbound": "DIRECT"}
+{"clash_mode": "Global", "outbound": "GLOBAL"}
+{"domain": ["a.test"], "action": "reject"}
+{"domain": ["b.test"], "outbound": "Gone"}
+--- notes
+lost [proxies] sing-box 不支持 ShadowsocksR 节点，已去掉 1 个节点：Old
+lost [proxy-groups 0] sing-box 没有 PASS，已从策略组里去掉
+changed [proxy-groups 3] sing-box 没有故障转移组：改用自动选择组，按顺序选第一个可用的成员，但它恢复后不会自动切回
+changed [proxy-groups 4] sing-box 没有负载均衡组，已改用自动选择组
+lost [proxy-groups 5] 策略组「Gone」没有 sing-box 能用的成员，经过它的连接会被拒绝
+changed [tun] 配置里没有 TUN 设置：sing-box 的客户端要靠它接管流量，已自动加上。不需要时可在「通用设置」里关闭 TUN
+changed [rules] 规则指定的节点在 sing-box 里不可用，匹配的连接会被拒绝：1 条规则：DOMAIN,a.test,Old
+
+=== the members groups begin with
+proxies:
+  - {name: A, type: ss, server: 192.0.2.1, port: 8388, cipher: aes-128-gcm, password: pw}
+  - {name: Old, type: ssr, server: 192.0.2.3, port: 1, cipher: aes-256-cfb, password: pw, obfs: plain, protocol: origin}
+proxy-groups:
+  - {name: G, type: select, proxies: [A, DIRECT], default-selected: DIRECT}
+  - {name: First, type: select, proxies: [A, G], default-selected: A}
+  - {name: Other, type: select, proxies: [A, DIRECT], default-selected: REJECT}
+  - {name: Gone, type: select, proxies: [A, Old], default-selected: Old}
+  - {name: Auto, type: url-test, proxies: [A, DIRECT], default-selected: DIRECT}
+rules: ["MATCH,G"]
+--- outbounds
+{"type": "selector", "tag": "G", "outbounds": ["A", "DIRECT"], "default": "DIRECT"}
+{"type": "selector", "tag": "First", "outbounds": ["A", "G"]}
+{"type": "selector", "tag": "Other", "outbounds": ["A", "DIRECT"]}
+{"type": "selector", "tag": "Gone", "outbounds": ["A"]}
+{"type": "urltest", "tag": "Auto", "outbounds": ["A", "DIRECT"], "interval": "300s"}
+{"type": "selector", "tag": "GLOBAL", "outbounds": ["G", "First", "Other", "Gone", "Auto", "A", "DIRECT"], "default": "DIRECT"}
+{"type": "shadowsocks", "tag": "A", "server": "192.0.2.1", "server_port": 8388, "method": "aes-128-gcm", "password": "pw", "network": "tcp"}
+{"type": "direct", "tag": "DIRECT"}
+{"type": "block", "tag": "REJECT"}
+--- notes
+lost [proxies] sing-box 不支持 ShadowsocksR 节点，已去掉 1 个节点：Old
+changed [tun] 配置里没有 TUN 设置：sing-box 的客户端要靠它接管流量，已自动加上。不需要时可在「通用设置」里关闭 TUN
+
+=== a GLOBAL group of the profile
+proxy-groups:
+  - {name: G, type: select, proxies: [A, B]}
+  - {name: GLOBAL, type: select, proxies: [B, G]}
+--- outbounds
+{"type": "selector", "tag": "G", "outbounds": ["A", "B"]}
+{"type": "selector", "tag": "GLOBAL", "outbounds": ["B", "G"]}
+{"type": "shadowsocks", "tag": "A", "server": "192.0.2.1", "server_port": 8388, "method": "aes-128-gcm", "password": "pw", "network": "tcp"}
+{"type": "shadowsocks", "tag": "B", "server": "b.example.com", "server_port": 8388, "method": "aes-128-gcm", "password": "pw", "network": "tcp"}
+{"type": "direct", "tag": "DIRECT"}
+{"type": "block", "tag": "REJECT"}
+
+=== WireGuard nodes get addresses
+tun: {enable: true}
+dns: {enable: true, enhanced-mode: fake-ip, nameserver: [223.5.5.5]}
+proxies:
+  - {name: A, type: ss, server: 192.0.2.1, port: 8388, cipher: aes-128-gcm, password: pw}
+  - {name: W, type: wireguard, server: 192.0.2.2, port: 51820, ip: 10.7.0.2, private-key: aIYYQNz3IhDKcUuYQZVyMCzcUCPzZhXhCWyWTlhKWXU=, public-key: aIYYQNz3IhDKcUuYQZVyMCzcUCPzZhXhCWyWTlhKWXU=}
+proxy-groups:
+  - {name: First, type: select, proxies: [W, A]}
+  - {name: Later, type: select, proxies: [A, W]}
+rules: ["DOMAIN-SUFFIX,first.test,First", "GEOIP,cn,First,no-resolve", "DOMAIN-SUFFIX,later.test,Later", "MATCH,First"]
+--- route.rules
+{"port": [53], "action": "hijack-dns"}
+{"clash_mode": "Direct", "outbound": "DIRECT"}
+{"clash_mode": "Global", "outbound": "GLOBAL"}
+{"domain_suffix": ["first.test"], "action": "resolve"}
+{"domain_suffix": ["first.test"], "outbound": "First"}
+{"rule_set": ["geoip-cn"], "outbound": "First"}
+{"domain_suffix": ["later.test"], "outbound": "Later"}
+{"action": "resolve"}
+--- notes
+changed [proxy-groups] sing-box 只为默认成员提前解析域名：把策略组切换到 WireGuard 节点后，使用 fake-ip 的 UDP 连接会失败。把 WireGuard 节点设为默认成员可以避免。涉及 1 个策略组：Later
+
+=== names are resolved by the rules for DNS before direct connections
+dns: {enable: true, nameserver: [223.5.5.5], nameserver-policy: {"+.corp.test": 10.0.0.53}}
+rules: ["DOMAIN,a.test,DIRECT", "DOMAIN,b.test,COMPATIBLE", "DOMAIN,c.test,G", "MATCH,G"]
+--- route.rules
+{"port": [53], "action": "hijack-dns"}
+{"clash_mode": "Direct", "outbound": "DIRECT"}
+{"clash_mode": "Global", "outbound": "GLOBAL"}
+{"domain": ["a.test"], "action": "resolve"}
+{"domain": ["a.test"], "outbound": "DIRECT"}
+{"domain": ["b.test"], "action": "resolve"}
+{"domain": ["b.test"], "outbound": "DIRECT"}
+{"domain": ["c.test"], "outbound": "G"}
+
+=== real addresses and sniffing
+tun: {enable: true}
+sniffer: {enable: true, sniff: {TLS: {}, HTTP: {}}}
+dns: {enable: true, enhanced-mode: redir-host, listen: ":1053", nameserver: [223.5.5.5]}
+--- inbounds
+{"type": "tun", "tag": "tun-in", "address": ["172.19.0.1/30", "fdfe:dcba:9876::1/126"], "auto_route": true}
+{"type": "direct", "tag": "dns-in", "listen": "::", "listen_port": 1053}
+--- route.rules
+{"action": "sniff", "sniffer": ["tls", "http", "dns"]}
+{"type": "logical", "mode": "or", "rules": [{"inbound": ["dns-in"]}, {"protocol": ["dns"]}, {"port": [53]}], "action": "hijack-dns"}
+{"clash_mode": "Direct", "outbound": "DIRECT"}
+{"clash_mode": "Global", "outbound": "GLOBAL"}
+--- notes
+changed [dns enhanced-mode] 没有使用 fake-ip 时，sing-box 嗅探到的域名只用来匹配规则，连接节点时仍使用原来的 IP
+
+=== a section of the profile
+mixed-port: 7890
+tun: {enable: true}
+rule-providers: {home: {type: inline, behavior: domain, payload: ["+.lan"]}}
+proxy-groups:
+  - {name: G, type: select, proxies: [A, B], sing-box: {default: B, interrupt_exist_connections: true}}
+rules: ["MATCH,G"]
+sing-box:
+  log: {timestamp: true}
+  inbounds: {tun-in: {mtu: 1400, exclude_package: [com.example.app]}, mixed-in: null}
+  outbounds:
+    - {type: ssh, tag: Tunnel, server: 192.0.2.9, user: root}
+    - {tag: A, multiplex: {enabled: true}}
+  dns:
+    rules+: [{domain: [last.test], server: system}]
+  route:
+    +rules: [{rule_set: home, outbound: Tunnel}]
+  experimental!: {clash_api: {external_controller: "127.0.0.1:9091"}}
+--- log
+{"level": "info", "timestamp": true}
+--- inbounds
+{"type": "tun", "tag": "tun-in", "address": ["172.19.0.1/30", "fdfe:dcba:9876::1/126"], "auto_route": true, "mtu": 1400, "exclude_package": ["com.example.app"]}
+--- outbounds
+{"type": "selector", "tag": "G", "outbounds": ["A", "B"], "default": "B", "interrupt_exist_connections": true}
+{"type": "selector", "tag": "GLOBAL", "outbounds": ["G", "A", "B", "DIRECT"], "default": "DIRECT"}
+{"type": "shadowsocks", "tag": "A", "server": "192.0.2.1", "server_port": 8388, "method": "aes-128-gcm", "password": "pw", "network": "tcp", "multiplex": {"enabled": true}}
+{"type": "shadowsocks", "tag": "B", "server": "b.example.com", "server_port": 8388, "method": "aes-128-gcm", "password": "pw", "network": "tcp"}
+{"type": "direct", "tag": "DIRECT"}
+{"type": "block", "tag": "REJECT"}
+{"type": "ssh", "tag": "Tunnel", "server": "192.0.2.9", "user": "root"}
+--- dns.rules
+{"domain": ["last.test"], "server": "system"}
+--- route
+{"rules": [{"rule_set": "home", "outbound": "Tunnel"}, {"port": [53], "action": "hijack-dns"}, {"clash_mode": "Direct", "outbound": "DIRECT"}, {"clash_mode": "Global", "outbound": "GLOBAL"}], "rule_set": [{"type": "inline", "tag": "home", "rules": [{"domain_suffix": ["lan"]}]}], "final": "G", "auto_detect_interface": true, "default_domain_resolver": "system"}
+--- experimental
+{"clash_api": {"external_controller": "127.0.0.1:9091"}}
+
+=== a section with entries that are not there
+tun: {enable: false}
+mixed-port: 7890
+sing-box:
+  inbounds: {tun-in: {mtu: 1400}, mixed-in: {set_system_proxy: true}}
+  outbounds: {Gone: {multiplex: {enabled: true}}}
+--- inbounds
+{"type": "mixed", "tag": "mixed-in", "listen": "127.0.0.1", "listen_port": 7890, "set_system_proxy": true}
+--- outbounds
+{"type": "selector", "tag": "G", "outbounds": ["A", "B"]}
+{"type": "selector", "tag": "GLOBAL", "outbounds": ["G", "A", "B", "DIRECT"], "default": "DIRECT"}
+{"type": "shadowsocks", "tag": "A", "server": "192.0.2.1", "server_port": 8388, "method": "aes-128-gcm", "password": "pw", "network": "tcp"}
+{"type": "shadowsocks", "tag": "B", "server": "b.example.com", "server_port": 8388, "method": "aes-128-gcm", "password": "pw", "network": "tcp"}
+{"type": "direct", "tag": "DIRECT"}
+{"type": "block", "tag": "REJECT"}
+
+=== queries that are not taken
+mixed-port: 7890
+tun: {enable: true, dns-hijack: []}
+dns: {enable: true, nameserver: [223.5.5.5]}
+--- inbounds
+{"type": "tun", "tag": "tun-in", "address": ["172.19.0.1/30", "fdfe:dcba:9876::1/126"], "auto_route": true, "dns_mode": "native"}
+{"type": "mixed", "tag": "mixed-in", "listen": "127.0.0.1", "listen_port": 7890}
+--- route.rules
+{"clash_mode": "Direct", "outbound": "DIRECT"}
+{"clash_mode": "Global", "outbound": "GLOBAL"}
+--- notes
+

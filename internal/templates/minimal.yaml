@@ -6,8 +6,6 @@ allow-lan: false
 mode: rule
 log-level: info
 ipv6: false
-unified-delay: true
-tcp-concurrent: true
 profile:
   store-selected: true
   store-fake-ip: true
@@ -17,17 +15,12 @@ geox-url:
   geosite: https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/geosite.dat
   mmdb: https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/country.mmdb
   asn: https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/GeoLite2-ASN.mmdb
-geo-auto-update: true
-geo-update-interval: 24
 
 sniffer:
   enable: true
   sniff:
-    TLS:
-      ports: [ 443, 8443 ]
-    HTTP:
-      ports: [ 80, 8080-8880 ]
-      override-destination: true
+    TLS: {}
+    HTTP: {}
 
 # 中国大陆域名使用境内 DoH 解析，其他域名的 DNS 查询遵循分流规则。
 dns:
@@ -83,19 +76,32 @@ proxy-groups:
     proxies: [ 🚀 节点选择, DIRECT ]
 
 rules:
-  # 局域网与本机
-  - GEOSITE,private,DIRECT
-  - GEOIP,private,DIRECT,no-resolve
-
-  # AI 服务需要固定在支持的地区
-  - GEOSITE,category-ai-!cn,🤖 AI
-
-  # 境外网站
-  - GEOSITE,geolocation-!cn,🚀 节点选择
-
-  # 国内网站与国内 IP
-  - GEOSITE,cn,DIRECT
-  - GEOIP,CN,DIRECT
-
-  # 默认规则
+  - name: 局域网与本机
+    rules:
+      - GEOSITE,private,DIRECT
+      - GEOIP,private,DIRECT,no-resolve
+  - name: AI
+    note: AI 服务需要固定在支持的地区。
+    rules:
+      - GEOSITE,category-ai-!cn,🤖 AI
+  - name: 境外网站
+    rules:
+      - GEOSITE,geolocation-!cn,🚀 节点选择
+  - name: 国内网站与 IP
+    rules:
+      - GEOSITE,cn,DIRECT
+      - GEOIP,CN,DIRECT
   - MATCH,默认出口
+
+# 仅在输出为 Mihomo 时使用的设置。
+mihomo:
+  unified-delay: true
+  tcp-concurrent: true
+  geo-auto-update: true
+  geo-update-interval: 24
+  sniffer:
+    sniff:
+      TLS:
+        ports: [ 443, 8443 ]
+      HTTP:
+        ports: [ 80, 8080-8880 ]

@@ -1,7 +1,8 @@
-import { toast } from 'sonner'
-import { isSeq, Scalar, type YAMLMap, type YAMLSeq } from 'yaml'
+import { isMap, isSeq, Scalar, type YAMLMap, type YAMLSeq } from 'yaml'
 
+import { unanchored } from '@/lib/anchors'
 import { removeMember, retargetRules } from '@/lib/refs'
+import type { Inspection } from '@/lib/types'
 import {
   BUILTINS,
   bool,
@@ -12,12 +13,13 @@ import {
   num,
   seqOf,
   setValue,
+  settleFirst,
   str,
   strList,
   type Doc,
   type Named,
 } from '@/lib/yaml'
-import { apply } from '@/store/editor'
+import { change } from '@/store/editor'
 
 import type { MemberSpec } from './members'
 
@@ -45,96 +47,43 @@ export const STRATEGIES = [
   },
 ]
 
-/** Keys of a group this page edits. Anything else is listed as "其他字段". */
-const KNOWN_KEYS = new Set([
-  'name',
-  'type',
-  'proxies',
-  'use',
-  'include-all',
-  'include-all-proxies',
-  'include-all-providers',
-  'filter',
-  'exclude-filter',
-  'exclude-type',
-  'empty-fallback',
-  'url',
-  'interval',
-  'timeout',
-  'lazy',
-  'expected-status',
-  'max-failed-times',
-  'tolerance',
-  'strategy',
-  'hash-key',
-  'default-selected',
-  'disable-udp',
-  'hidden',
-  'icon',
-])
-
-/** Keys that only work on nodes, with where to set them instead. */
-export const MISPLACED_KEYS: Record<string, string> = {
-  'dialer-proxy': '策略组不能设置 dialer-proxy，请设置在节点上',
-}
-
 export interface GroupView extends MemberSpec {
   index: number
   name: string
   type: string
+  /** The member used until another one is chosen; '' for the first. */
+  defaultSelected: string
   url: string
   interval: number | null
-  timeout: number | null
-  /** Mihomo's default is true. */
-  lazy: boolean
-  expectedStatus: string
-  maxFailedTimes: number | null
   tolerance: number | null
   strategy: string
-  hashKey: string
-  defaultSelected: string
-  disableUdp: boolean
+  /** Not shown by the panels of Mihomo. */
   hidden: boolean
-  icon: string
-  /** Keys present that Mihomo ignores or rejects on groups. */
-  misplaced: string[]
-  /** Other keys this page does not edit. */
-  other: string[]
   node: YAMLMap
 }
 
 export function readGroup(g: Named): GroupView {
   const n = g.node
-  const keys = n.items.map((p) => str(p.key))
-  const lazy = n.get('lazy', true)
+  const all = bool(n.get('include-all'))
+  const mihomo = n.get('mihomo', true)
   return {
     index: g.index,
     name: g.name,
     type: str(n.get('type')),
     proxies: strList(n.get('proxies', true)),
     use: strList(n.get('use', true)),
-    includeAll: bool(n.get('include-all', true)),
-    includeAllProxies: bool(n.get('include-all-proxies', true)),
-    includeAllProviders: bool(n.get('include-all-providers', true)),
+    allProxies: all || bool(n.get('include-all-proxies')),
+    allProviders: all || bool(n.get('include-all-providers')),
     filter: str(n.get('filter')),
     excludeFilter: str(n.get('exclude-filter')),
     excludeType: str(n.get('exclude-type')),
     emptyFallback: str(n.get('empty-fallback')),
+    defaultSelected: str(n.get('default-selected')),
     url: str(n.get('url')),
     interval: num(n.get('interval', true)),
-    timeout: num(n.get('timeout', true)),
-    lazy: lazy === undefined ? true : bool(lazy),
-    expectedStatus: str(n.get('expected-status')),
-    maxFailedTimes: num(n.get('max-failed-times', true)),
     tolerance: num(n.get('tolerance', true)),
     strategy: str(n.get('strategy')),
-    hashKey: str(n.get('hash-key')),
-    defaultSelected: str(n.get('default-selected')),
-    disableUdp: bool(n.get('disable-udp', true)),
-    hidden: bool(n.get('hidden', true)),
-    icon: str(n.get('icon')),
-    misplaced: keys.filter((k) => k in MISPLACED_KEYS),
-    other: keys.filter((k) => !KNOWN_KEYS.has(k) && !(k in MISPLACED_KEYS)),
+    hidden: isMap(mihomo) && bool(mihomo.get('hidden', true)),
     node: n,
   }
 }
@@ -168,8 +117,10 @@ export function nameProblem(
 // ---------------------------------------------------------------------------
 // Editing
 
-/** The group at index, or the first one with the name when the list moved. */
-export function findGroup(doc: Doc, index: number, name: string): Named | null {
+type GroupRef = Pick<GroupView, 'index' | 'name'>
+
+/** The group at its index, or the first one with its name when the list moved. */
+function findGroup(doc: Doc, { index, name }: GroupRef): Named | null {
   const items = namedItems(doc, 'proxy-groups')
   return (
     items.find((g) => g.index === index && g.name === name) ??
@@ -179,34 +130,26 @@ export function findGroup(doc: Doc, index: number, name: string): Named | null {
 }
 
 /** Edits one group as one undo step. */
-export function editGroup(
-  ref: { index: number; name: string },
+export const editGroup = (
+  group: GroupRef,
   label: string,
   fn: (doc: Doc, node: YAMLMap) => void,
-): boolean {
-  const ok = apply((doc) => {
-    const g = findGroup(doc, ref.index, ref.name)
-    if (g) fn(doc, g.node)
-  }, label)
-  if (!ok) toast.error('YAML 语法错误，请先在 YAML 页修复')
-  return ok
+): boolean =>
+  change(label, (doc) => {
+    const found = findGroup(doc, group)
+    if (found) fn(doc, found.node)
+  })
+
+/** Sets a flag, which is off when it is not there. */
+export function setFlag(doc: Doc, node: YAMLMap, key: string, on: boolean) {
+  setValue(doc, node, key, on || undefined)
 }
 
-/**
- * Sets a flag, leaving it out when it has Mihomo's default value, unless the
- * user wrote it out already.
- */
-export function setFlag(doc: Doc, node: YAMLMap, key: string, on: boolean, dflt = false) {
-  if (on === dflt) {
-    if (dflt && node.has(key)) setValue(doc, node, key, on)
-    else node.delete(key)
-    return
-  }
-  setValue(doc, node, key, on)
-}
+/** The lists of a group that name what it takes its members from. */
+type ListKey = 'proxies' | 'use'
 
 /** The list under key, if it is one. */
-export function listAt(node: YAMLMap, key: string): YAMLSeq | null {
+export function listAt(node: YAMLMap, key: ListKey): YAMLSeq | null {
   const v = node.get(key, true)
   return isSeq(v) ? v : null
 }
@@ -214,27 +157,23 @@ export function listAt(node: YAMLMap, key: string): YAMLSeq | null {
 /** Where new keys go, so a created list sits near the top as people write it. */
 const KEY_ORDER = ['name', 'type', 'proxies', 'use']
 
-/** Appends a name to a list, creating the list in the style of its group. */
-export function addToList(doc: Doc, node: YAMLMap, key: string, name: string) {
+/** Appends a name to a list, creating the list in the style of the other one, or of the group. */
+export function addToList(doc: Doc, node: YAMLMap, key: ListKey, name: string) {
   const seq = listAt(node, key)
   if (seq) {
     seq.items.push(new Scalar(name))
     return
   }
-  setValue(doc, node, key, [name])
-  const rank = KEY_ORDER.indexOf(key)
-  if (rank < 0) return
+  const { flow } = listAt(node, key === 'use' ? 'proxies' : 'use') ?? node
+  node.set(key, doc.createNode([name], { flow: Boolean(flow) }))
+  const before = KEY_ORDER.slice(0, KEY_ORDER.indexOf(key))
   const from = node.items.findIndex((p) => keyOf(p.key) === key)
-  let to = 0
-  node.items.forEach((p, i) => {
-    const r = KEY_ORDER.indexOf(keyOf(p.key))
-    if (r >= 0 && r < rank) to = Math.max(to, i + 1)
-  })
-  if (from > to) move(node.items, from, to)
+  const to = node.items.findLastIndex((p) => before.includes(keyOf(p.key))) + 1
+  if (to < from) move(node.items, from, to)
 }
 
 /** Removes the entry at position i, and the key when the list becomes empty. */
-export function removeFromList(node: YAMLMap, key: string, i: number) {
+export function removeFromList(node: YAMLMap, key: ListKey, i: number) {
   const seq = listAt(node, key)
   if (!seq) return
   seq.items.splice(i, 1)
@@ -266,47 +205,29 @@ export function setIncludeAll(
   setFlag(doc, node, `include-all-${which}`, on)
 }
 
-/** Points default-selected at a renamed member; renameOutbound leaves it alone. */
-export function renameDefaultSelected(doc: Doc, from: string, to: string) {
-  for (const g of namedItems(doc, 'proxy-groups')) {
-    if (str(g.node.get('default-selected')) === from) setValue(doc, g.node, 'default-selected', to)
-  }
-}
-
 /** Deletes a group: rules move to another outbound, member lists drop it. */
-export function deleteGroup(doc: Doc, group: { index: number; name: string }, retarget: string) {
-  const g = findGroup(doc, group.index, group.name)
-  if (!g) return
+export function deleteGroup(doc: Doc, group: GroupRef, retarget: string) {
+  const found = findGroup(doc, group)
+  if (!found) return
   if (retarget) retargetRules(doc, group.name, retarget)
   removeMember(doc, group.name)
-  // Drop lists left empty; the group's own check then reports it has no members.
-  for (const other of namedItems(doc, 'proxy-groups')) {
-    const list = other.node.get('proxies', true)
-    if (isSeq(list) && list.items.length === 0) other.node.delete('proxies')
-  }
-  for (const other of namedItems(doc, 'proxy-groups')) {
-    if (str(other.node.get('default-selected')) === group.name)
-      other.node.delete('default-selected')
-  }
-  seqOf(doc, 'proxy-groups')?.items.splice(g.index, 1)
+  const { items } = seqOf(doc, 'proxy-groups')!
+  const [gone] = items.splice(found.index, 1)
+  settleFirst(items, gone)
 }
 
-/** A copy of a group that keeps comments and formatting. */
-export function cloneGroup(node: YAMLMap, name: string): YAMLMap {
-  const copy = node.clone() as YAMLMap
-  const n = copy.get('name', true)
-  if (n instanceof Scalar) {
-    n.value = name
-    n.type = Scalar.PLAIN
-  } else {
-    copy.set('name', name)
-  }
+/** Puts a copy of a group behind it, with its comments and formatting. */
+export function duplicateGroup(doc: Doc, group: GroupRef, name: string) {
+  const found = findGroup(doc, group)
+  if (!found) return
+  const copy = unanchored(found.node)
+  setValue(doc, copy, 'name', name)
   copy.commentBefore = null
   copy.spaceBefore = false
-  return copy
+  seqOf(doc, 'proxy-groups')!.items.splice(found.index + 1, 0, copy)
 }
 
-/** Whether a group got no members and Mihomo filled in its empty-fallback. */
+/** Whether a group got no members, and its empty-fallback instead. */
 export function onlyFallback(group: GroupView, members: string[]): boolean {
   return (
     members.length === 0 ||
@@ -316,14 +237,25 @@ export function onlyFallback(group: GroupView, members: string[]): boolean {
   )
 }
 
+/** How many members a group has, not counting what stands in for none. */
+export const memberCount = (group: GroupView, members: string[]): number =>
+  onlyFallback(group, members) ? 0 : members.length
+
 /**
- * Pending providers that exist. Names missing from proxy-providers also come
- * back as pending, but they are errors, reported as such elsewhere.
+ * The providers whose nodes a group waits for: those being downloaded, and
+ * those that stay unseen here. Names missing from proxy-providers are left
+ * out: they are errors, reported as such elsewhere.
  */
-export function realPending(doc: Doc, pending: string[] | undefined): string[] {
-  if (!pending?.length) return []
-  const names = new Set(keyedItems(doc, 'proxy-providers').map((p) => p.name))
-  return pending.filter((p) => names.has(p))
+export function waitingFor(
+  doc: Doc,
+  pending: string[] = [],
+  states: Inspection['providers'] = {},
+): { downloading?: string[]; unseen?: string[] } {
+  const there = new Set(keyedItems(doc, 'proxy-providers').map((p) => p.name))
+  return Object.groupBy(
+    pending.filter((name) => there.has(name)),
+    (name) => ((states[name]?.status ?? 'pending') === 'pending' ? 'downloading' : 'unseen'),
+  )
 }
 
 /** Every name an outbound or provider already uses. */
@@ -341,17 +273,6 @@ export function localMessage(message: string, name: string): string {
   const prefix = `策略组 ${name}`
   if (!name || !message.startsWith(prefix)) return message
   return message.slice(prefix.length).replace(/^\s*(?:的\s*)?/, '') || message
-}
-
-/** Keys the current type does not read, e.g. tolerance on a fallback group. */
-export function inertKeys(group: GroupView): string[] {
-  const out: string[] = []
-  const has = (k: string) => group.node.has(k)
-  if (group.type !== 'url-test' && has('tolerance')) out.push('tolerance')
-  if (group.type !== 'load-balance')
-    for (const k of ['strategy', 'hash-key']) if (has(k)) out.push(k)
-  if (group.type !== 'select' && has('default-selected')) out.push('default-selected')
-  return out
 }
 
 /** What a member name refers to. */

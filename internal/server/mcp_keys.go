@@ -50,7 +50,11 @@ func (s *Server) CreateMcpKey(ctx context.Context, req *v1.CreateMcpKeyRequest) 
 	if err != nil {
 		return nil, err
 	}
-	slog.Info("已创建 MCP 密钥", "key_id", key.ID, "profile_id", key.ProfileID)
+	attrs := []any{"key_id", key.ID}
+	if key.ProfileID != "" {
+		attrs = append(attrs, "profile_id", key.ProfileID)
+	}
+	slog.Info("已创建 MCP 密钥", attrs...)
 	return &v1.CreateMcpKeyResponse{Issued: &v1.IssuedMcpKey{Key: keyMessage(key), Secret: secret}}, nil
 }
 

@@ -11,7 +11,7 @@ export const permissions = [
     value: 'read',
     label: '读取配置',
     access: McpAccess.READ,
-    hint: '可查询并读取节点列表、草稿和已发布的 YAML，内容可能包含敏感信息。',
+    hint: '可查询并读取节点列表、共享库目录、草稿和已发布的 YAML，内容可能包含敏感信息。',
   },
   {
     value: 'edit',

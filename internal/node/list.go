@@ -22,3 +22,12 @@ func ParseList(text string) (Result, error) {
 	}
 	return proxyList(doc.Content[0])
 }
+
+// FromYAML reads a single node of a list.
+func FromYAML(item *yaml.Node) (Node, error) {
+	r := proxies(item)
+	if len(r.Skipped) > 0 {
+		return nil, errors.New(r.Skipped[0].Reason)
+	}
+	return r.Nodes[0], nil
+}

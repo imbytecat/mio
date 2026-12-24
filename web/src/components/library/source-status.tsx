@@ -1,9 +1,8 @@
-import { usageView } from '@/components/proxies/helpers'
 import { Meter } from '@/components/ui/misc'
 import type { SourceState } from '@/lib/types'
-import { cn, formatBytes, formatDate, timeAgo } from '@/lib/utils'
+import { cn, formatBytes, formatCount, formatDate, timeAgo } from '@/lib/utils'
 
-import { downloadHint } from './model'
+import { downloadHint, usageView } from './subscription'
 
 export function StatusText({ state, proxy }: { state: SourceState; proxy: boolean }) {
   if (state.status === 'pending')
@@ -21,8 +20,11 @@ export function StatusText({ state, proxy }: { state: SourceState; proxy: boolea
   return (
     <span className="text-muted-foreground">
       {state.format && <span>{state.format} · </span>}
-      <span className="text-foreground tabular">{state.count.toLocaleString('zh-CN')}</span> 个节点
-      {total > state.count && `（筛选前 ${total.toLocaleString('zh-CN')} 个）`}
+      <span className="text-foreground tabular-nums">{formatCount(state.count)}</span> 个节点
+      {total > state.count && `（筛选前 ${formatCount(total)} 个）`}
+      {!!state.skipped && (
+        <span className="text-warning"> · {formatCount(state.skipped)} 个无法使用</span>
+      )}
       {state.fetched ? ` · ${timeAgo(state.fetched)}更新` : ''}
       {state.status === 'stale' && (
         <span className="text-warning"> · 最近一次更新失败：{state.error}</span>
@@ -42,14 +44,14 @@ export function UsageBlock({ state }: { state: SourceState }) {
     <div className="grid gap-1.5">
       {u.ratio !== null && <Meter value={u.ratio} />}
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
-        <span className="tabular">
+        <span className="tabular-nums">
           已用 {formatBytes(u.used)}
           {u.total > 0 ? ` / ${formatBytes(u.total)}` : ''}
         </span>
         {u.expire > 0 && days !== null && (
           <span
             className={cn(
-              'tabular',
+              'tabular-nums',
               days < 0 ? 'text-destructive' : days <= 7 ? 'text-warning' : '',
             )}
           >

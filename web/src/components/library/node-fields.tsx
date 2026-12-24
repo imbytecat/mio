@@ -1,105 +1,64 @@
 import { CodeIcon, EyeIcon, EyeOffIcon } from 'lucide-react'
 import { useMemo, useState } from 'react'
-import { isMap, parseDocument, stringify } from 'yaml'
+import { isMap } from 'yaml'
 
 import { CodeEditor } from '@/components/code-editor'
-import { typeLabel } from '@/components/proxies/helpers'
+import { writeAt } from '@/components/form/model'
 import { Button } from '@/components/ui/button'
 import { Field, Input } from '@/components/ui/input'
 import { Select, Switch } from '@/components/ui/menu'
-import { bool, edit, str } from '@/lib/yaml'
+import { bool, edit, parseDoc, str } from '@/lib/yaml'
 
-const protocols = [
-  'ss',
-  'vmess',
-  'vless',
-  'trojan',
-  'hysteria2',
-  'tuic',
-  'anytls',
-  'socks5',
-  'http',
-]
-const ciphers = [
-  'aes-128-gcm',
-  'aes-256-gcm',
-  'chacha20-ietf-poly1305',
-  '2022-blake3-aes-128-gcm',
-  '2022-blake3-aes-256-gcm',
-  '2022-blake3-chacha20-poly1305',
-]
-const usesUUID = (type: string) => ['vmess', 'vless', 'tuic'].includes(type)
-const usesAuth = (type: string) => type === 'socks5' || type === 'http'
-const usesPassword = (type: string) => !['vmess', 'vless'].includes(type)
-const supportsTLS = (type: string) => usesAuth(type) || type === 'vmess' || type === 'vless'
+import {
+  blankNode,
+  CIPHERS,
+  needsPassword,
+  PROTOCOLS,
+  typeLabel,
+  usesLogin,
+  usesPassword,
+  usesUUID,
+} from './node'
+
+/** What a node cannot do without keeps its place while it is empty. */
+const REQUIRED = new Set(['name', 'server', 'port', 'uuid', 'password'])
+const supportsTLS = (type: string) => usesLogin(type) || type === 'vmess' || type === 'vless'
 const serverName = (type: string) => (type === 'vmess' || type === 'vless' ? 'servername' : 'sni')
 
-export function blankNode(type: string, name = '', server = '', port = 443) {
-  return stringify({
-    name,
-    type,
-    server,
-    port,
-    ...(type === 'ss' ? { cipher: ciphers[0] } : {}),
-    ...(type === 'vmess' ? { cipher: 'auto', alterId: 0 } : {}),
-    ...(usesUUID(type) ? { uuid: '' } : {}),
-    ...(usesPassword(type) ? { password: '' } : {}),
-    ...(type === 'vless' ? { tls: true } : {}),
-    ...(type === 'tuic' ? { alpn: ['h3'], 'congestion-controller': 'bbr' } : {}),
-    ...(type !== 'http' ? { udp: true } : {}),
-  })
-}
+const TRANSPORTS = [
+  { value: 'tcp', label: 'TCP' },
+  { value: 'ws', label: 'WebSocket' },
+  { value: 'grpc', label: 'gRPC' },
+]
 
-export function manualError(text: string) {
-  const doc = parseDocument(text)
-  if (doc.errors.length || !isMap(doc.contents)) return '请检查 YAML 格式'
-  const get = (k: string) => str(doc.get(k)).trim()
-  const kind = get('type')
-  if (!protocols.includes(kind)) return ''
-  if (!get('server') || /[\s/]/.test(get('server'))) return '请填写服务器域名或 IP'
-  if (!/^\d+$/.test(get('port')) || Number(get('port')) < 1 || Number(get('port')) > 65535)
-    return '端口范围为 1 到 65535'
-  if (usesUUID(kind) && !get('uuid') && !(kind === 'tuic' && get('token'))) return '请填写 UUID'
-  if (
-    usesPassword(kind) &&
-    !usesAuth(kind) &&
-    !get('password') &&
-    !(kind === 'tuic' && get('token'))
-  )
-    return '请填写密码'
-  return ''
-}
+/** The options, with the value in use when it is none of them. */
+const withValue = (options: { value: string; label: string }[], value: string) =>
+  !value || options.some((o) => o.value === value) ? options : [...options, { value, label: value }]
 
 /** Edits individual scalars in place. More advanced YAML keys survive a form edit. */
 export function NodeFields({
   text,
   onChange,
-  creating = false,
+  creating,
 }: {
   text: string
   onChange: (text: string) => void
-  creating?: boolean
+  creating: boolean
 }) {
   const [yaml, setYaml] = useState(false)
   const [show, setShow] = useState(false)
+  // What was written for a type, for when it is picked again.
   const [drafts, setDrafts] = useState<Record<string, string>>({})
-  const doc = useMemo(() => parseDocument(text), [text])
+  const doc = useMemo(() => parseDoc(text), [text])
   const type = str(doc.get('type'))
-  const canEdit = doc.errors.length === 0 && isMap(doc.contents) && protocols.includes(type)
+  const canEdit = doc.errors.length === 0 && isMap(doc.contents) && PROTOCOLS.includes(type)
   const raw = yaml || !canEdit
   const set = (key: string, value: unknown) => {
-    const out = edit(text, (d) => {
-      const path = key.split('.')
-      if (value === undefined) {
-        d.deleteIn(path)
-        for (let i = path.length - 1; i > 0; i--) {
-          const parent = path.slice(0, i)
-          const item = d.getIn(parent)
-          if (isMap(item) && !item.items.length) d.deleteIn(parent)
-        }
-      } else d.setIn(path, value)
-    })
-    if (out) onChange(out)
+    const path = key.split('.')
+    const out = edit(text, (d) =>
+      value === '' && REQUIRED.has(key) ? d.setIn(path, '') : writeAt(d, path, value),
+    )
+    if (out !== null) onChange(out)
   }
   const control = (k: string, label: string, placeholder = '', password = false) => (
     <Field label={label}>
@@ -114,7 +73,7 @@ export function NodeFields({
           value={str(doc.getIn(k.split('.')))}
           onChange={(e) => {
             const v = e.target.value
-            set(k, k === 'port' && /^\d+$/.test(v) ? Number(v) : v === '' ? undefined : v)
+            set(k, k === 'port' && /^\d+$/.test(v) ? Number(v) : v)
           }}
         />
         {password && (
@@ -142,16 +101,8 @@ export function NodeFields({
     </label>
   )
   const network = str(doc.get('network')) || 'tcp'
-  const transports = [
-    { value: 'tcp', label: 'TCP' },
-    { value: 'ws', label: 'WebSocket' },
-    { value: 'grpc', label: 'gRPC' },
-  ]
-  if (!transports.some((o) => o.value === network))
-    transports.push({ value: network, label: network })
   const tls = !supportsTLS(type) || bool(doc.get('tls'))
   const cipher = str(doc.get('cipher'))
-  const options = ciphers.includes(cipher) || !cipher ? ciphers : [cipher, ...ciphers]
   return (
     <div className="grid min-w-0 gap-4">
       {raw ? (
@@ -165,9 +116,9 @@ export function NodeFields({
               <Select
                 aria-label="类型"
                 value={type}
-                options={protocols.map((value) => ({ value, label: typeLabel(value) }))}
+                options={PROTOCOLS.map((value) => ({ value, label: typeLabel(value) }))}
                 onChange={(v) => {
-                  setDrafts((prev) => ({ ...prev, [type]: text }))
+                  setDrafts({ ...drafts, [type]: text })
                   setShow(false)
                   onChange(
                     drafts[v] ??
@@ -188,20 +139,24 @@ export function NodeFields({
             {control('server', '服务器', '域名或 IP')}
             {control('port', '端口', '443')}
           </div>
-          {usesAuth(type) && control('username', '用户名', '可选')}
+          {usesLogin(type) && control('username', '用户名', '可选')}
           {usesUUID(type) && control('uuid', 'UUID')}
-          {usesPassword(type) && control('password', '密码', usesAuth(type) ? '可选' : '', true)}
+          {usesPassword(type) &&
+            control('password', '密码', needsPassword(type) ? '' : '可选', true)}
           {type === 'ss' && (
             <Field label="加密方式">
               <Select
                 aria-label="加密方式"
                 value={cipher}
-                options={options.map((value) => ({ value, label: value }))}
+                options={withValue(
+                  CIPHERS.map((value) => ({ value, label: value })),
+                  cipher,
+                )}
                 onChange={(v) => set('cipher', v)}
               />
             </Field>
           )}
-          {control('name', '备注', creating ? '默认使用服务器地址' : '节点名称')}
+          {control('name', '备注', '默认使用服务器地址')}
           <details className="group rounded-lg border px-3 py-2.5">
             <summary className="cursor-pointer text-sm font-medium">高级设置</summary>
             <div className="mt-4 grid gap-4 pb-2">
@@ -218,7 +173,7 @@ export function NodeFields({
                     <Select
                       aria-label="传输方式"
                       value={network}
-                      options={transports}
+                      options={withValue(TRANSPORTS, network)}
                       onChange={(v) => set('network', v === 'tcp' ? undefined : v)}
                     />
                   </Field>

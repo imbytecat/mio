@@ -53,6 +53,29 @@ func TestCleanAndValidate(t *testing.T) {
 	}
 }
 
+// What comes back in place of a list does not replace the one from before.
+func TestDownloadsAreLists(t *testing.T) {
+	check := Spec{Kind: Remote, URL: "https://x.test/a.txt"}.Request().Check
+	for _, good := range []string{"a.com\n", "payload:\n  - '+.a.com'\n", `{"version": 1, "rules": [{"domain": ["a.com"]}]}`, "USER-AGENT,x\n", "404: Not Found\na.com\n"} {
+		if err := check([]byte(good)); err != nil {
+			t.Errorf("%q: %v", good, err)
+		}
+	}
+	for junk, want := range map[string]string{
+		"<!doctype html><title>502</title>": "网页",
+		"# nothing yet\n":                   "仅包含注释",
+		`{"error": "not found"}`:            "payload",
+		"404: Not Found":                    "没有可以识别的规则：",
+		"payload: []":                       "payload",
+		"payload: ['0.0.0.0\t#x']":          "仅包含注释",
+		`{"rules": [{"domain": []}]}`:       "规则是空的",
+	} {
+		if err := check([]byte(junk)); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: %v, want %q", junk, err, want)
+		}
+	}
+}
+
 func TestSame(t *testing.T) {
 	a := Spec{Name: "a", Kind: Manual, Behavior: "domain", Text: "# 一\na.com\n\nb.com"}
 	b := Spec{Name: "b", Kind: Manual, Behavior: "domain", Text: "a.com\n# 二\n b.com"}

@@ -2,6 +2,7 @@ package node
 
 import (
 	"encoding/base64"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -15,7 +16,6 @@ func TestProcess(t *testing.T) {
 		{"name": "剩余流量：10G", "type": "ss"},
 		{"name": "HK 01", "type": "ss"},
 		{"name": "JP 01", "type": "ss"},
-		{"type": "ss"},
 	}
 	r := Rules{
 		Filter: "US`HK", ExcludeFilter: "流量", ExcludeType: "VMess", DialerProxy: "relay",
@@ -62,10 +62,64 @@ func TestProcess(t *testing.T) {
 	}
 }
 
+// A node that connects through another one of its source goes on to do so,
+// whatever that one is called now.
+func TestProcessChains(t *testing.T) {
+	nodes := []Node{
+		{"name": "Relay", "type": "ss"},
+		{"name": "Exit", "type": "ss", "dialer-proxy": "Relay"},
+		{"name": "Other", "type": "ss", "dialer-proxy": "Elsewhere"},
+	}
+	rename := map[string]any{"additional-prefix": "[A] "}
+	for name, c := range map[string]struct {
+		rules Rules
+		want  []string
+	}{
+		"renamed":       {Rules{Override: rename}, []string{"<nil>", "[A] Relay", "Elsewhere"}},
+		"as they were":  {Rules{}, []string{"<nil>", "Relay", "Elsewhere"}},
+		"left out":      {Rules{Override: rename, ExcludeFilter: "Relay"}, []string{"Relay", "Elsewhere"}},
+		"through a new": {Rules{Override: rename, DialerProxy: "Relay"}, []string{"Relay", "Relay", "Relay"}},
+		"overridden":    {Rules{Override: map[string]any{"dialer-proxy": "Exit"}}, []string{"Exit", "Exit", "Exit"}},
+	} {
+		outcomes, err := Process(nodes, c.rules)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, n := range Kept(outcomes) {
+			got = append(got, fmt.Sprint(n["dialer-proxy"]))
+		}
+		if !slices.Equal(got, c.want) {
+			t.Errorf("%s: through %v, want %v", name, got, c.want)
+		}
+	}
+	if nodes[1]["dialer-proxy"] != "Relay" {
+		t.Error("input was modified")
+	}
+}
+
+// Mihomo refuses the first versions of Snell with UDP, also when a source
+// switches it on for all its nodes.
+func TestProcessUDPOfSnell(t *testing.T) {
+	nodes := []Node{{"name": "a", "type": "snell"}, {"name": "b", "type": "snell", "version": 2},
+		{"name": "c", "type": "snell", "version": 3}, {"name": "d", "type": "ss"}}
+	outcomes, err := Process(nodes, Rules{Override: map[string]any{"udp": true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []any
+	for _, n := range Kept(outcomes) {
+		got = append(got, n["udp"])
+	}
+	if want := []any{nil, nil, true, true}; !slices.Equal(got, want) {
+		t.Errorf("udp %v, want %v", got, want)
+	}
+}
+
 const links = "ss://YWVzLTEyOC1nY206cGFzcw@1.2.3.4:8388#HK%2001\ntrojan://secret@example.com:443?sni=example.com#US\nnot a link\nfoo://bar\n"
 
 func TestParse(t *testing.T) {
-	r, err := Parse([]byte("proxies:\n  - {name: a, type: ss}\n  - just text\n  - {name: b, type: ss}\n"))
+	r, err := Parse([]byte("proxies:\n  - {name: a, type: direct}\n  - just text\n  - {name: b, type: direct}\n"))
 	if err != nil || r.Format != Clash || len(r.Nodes) != 2 || len(r.Skipped) != 1 || r.Skipped[0].Line != 3 {
 		t.Errorf("clash: %+v %v", r, err)
 	}
@@ -83,7 +137,7 @@ func TestParse(t *testing.T) {
 	for _, s := range r.Skipped {
 		reasons = append(reasons, s.Text+": "+s.Reason)
 	}
-	if want := []string{"not a link: 不是分享链接", "foo://bar: 无法解析此分享链接"}; !slices.Equal(reasons, want) {
+	if want := []string{"not a link: 不是分享链接", "foo://bar: 不支持 foo:// 链接"}; !slices.Equal(reasons, want) {
 		t.Errorf("skipped %v, want %v", reasons, want)
 	}
 	for body, want := range map[string]string{
@@ -110,13 +164,13 @@ func TestParsePasted(t *testing.T) {
 	if r, err := ParsePasted(base64.StdEncoding.EncodeToString([]byte(links))); err != nil || len(r.Nodes) != 2 {
 		t.Errorf("base64: %+v %v", r, err)
 	}
-	if r, err := ParsePasted("proxies:\n  - {name: a, type: ss}\n  - {name: b, type: ss}\n"); err != nil || len(r.Nodes) != 2 {
+	if r, err := ParsePasted("proxies:\n  - {name: a, type: direct}\n  - {name: b, type: direct}\n"); err != nil || len(r.Nodes) != 2 {
 		t.Errorf("config: %+v %v", r, err)
 	}
-	if r, err := ParsePasted("- {name: a, type: ss}\n"); err != nil || len(r.Nodes) != 1 {
+	if r, err := ParsePasted("- {name: a, type: direct}\n"); err != nil || len(r.Nodes) != 1 {
 		t.Errorf("list: %+v %v", r, err)
 	}
-	if r, err := ParsePasted("name: a\ntype: ss\nserver: 1.1.1.1\n"); err != nil || len(r.Nodes) != 1 {
+	if r, err := ParsePasted("name: a\ntype: socks5\nserver: 1.1.1.1\nport: 1080\n"); err != nil || len(r.Nodes) != 1 {
 		t.Errorf("single: %+v %v", r, err)
 	}
 	for _, text := range []string{"hello world", "mixed-port: 7890", "- a\n- b\n", "proxies: []"} {
@@ -124,10 +178,18 @@ func TestParsePasted(t *testing.T) {
 			t.Errorf("%q accepted", text)
 		}
 	}
+	// This is a node that lacks something, and nothing else than a node.
+	for _, text := range []string{"- {name: a}", "proxies: [{name: a}]", "{name: a, server: a.example.com}",
+		`{"outbounds": [{"tag": "a", "server": "a.example.com"}]}`} {
+		r, err := ParsePasted(text)
+		if err == nil || err.Error() != "没有可用的节点：缺少 type" || len(r.Skipped) != 1 || r.Skipped[0].Text != "a" {
+			t.Errorf("%s: %+v %v", text, r, err)
+		}
+	}
 }
 
 func TestParseList(t *testing.T) {
-	r, err := ParseList("# 家里\n- name: a\n  type: ss\n- {name: b, type: vmess}\n- oops\n")
+	r, err := ParseList("# 家里\n- name: a\n  type: direct\n- {name: b, type: dns}\n- oops\n")
 	if err != nil || len(r.Nodes) != 2 || len(r.Skipped) != 1 || r.Skipped[0].Line != 5 {
 		t.Errorf("list: %+v %v", r, err)
 	}

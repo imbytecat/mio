@@ -7,6 +7,7 @@ import (
 
 	v1 "github.com/imbytecat/mio/gen/mio/v1"
 	"github.com/imbytecat/mio/internal/auth"
+	"github.com/imbytecat/mio/internal/profile"
 )
 
 // The public MCP shapes deliberately omit device tokens, raw subscription
@@ -40,9 +41,22 @@ func (t agentTools) listProfiles(ctx context.Context, key auth.MCPKey, _ struct{
 	return out, nil
 }
 
+// agentSetting is a setting of one client, by its place in the profile's
+// section for the client.
+type agentSetting struct {
+	Key     string   `json:"key"`
+	Label   string   `json:"label"`
+	Hint    string   `json:"hint,omitempty"`
+	Kind    string   `json:"kind"`
+	Default string   `json:"default,omitempty"`
+	Values  []string `json:"values,omitempty"`
+}
 type agentTarget struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
+	ID            string         `json:"id"`
+	Name          string         `json:"name"`
+	Requires      string         `json:"requires,omitempty"`
+	Settings      []agentSetting `json:"settings"`
+	GroupSettings []agentSetting `json:"group_settings"`
 }
 type agentTargets struct {
 	Targets []agentTarget `json:"targets"`
@@ -53,7 +67,17 @@ func (t agentTools) listTargets(ctx context.Context, _ auth.MCPKey, _ struct{}) 
 	if err != nil {
 		return agentTargets{}, err
 	}
-	return agentTargets{Targets: mapSlice(reply.Targets, func(item *v1.Target) agentTarget { return agentTarget{item.Id, item.Name} })}, nil
+	setting := func(set *v1.Setting) agentSetting {
+		kind, _ := enumKey(settingKinds, set.Kind)
+		return agentSetting{strings.Join(set.Path, "."), set.Label, set.Hint, kind, set.Default, mapSlice(set.Options, (*v1.SettingOption).GetValue)}
+	}
+	return agentTargets{Targets: mapSlice(reply.Targets, func(item *v1.Target) agentTarget {
+		out := agentTarget{ID: item.Id, Name: item.Name, Requires: item.Requires, Settings: []agentSetting{}, GroupSettings: mapSlice(item.GroupSettings, setting)}
+		for _, g := range item.Settings {
+			out.Settings = append(out.Settings, mapSlice(g.Settings, setting)...)
+		}
+		return out
+	})}, nil
 }
 
 type profileArg struct {
@@ -139,9 +163,6 @@ func (t agentTools) getConfig(ctx context.Context, key auth.MCPKey, in getConfig
 	if in.Version == 0 {
 		return agentConfig{YAML: p.Draft, Revision: p.Info.DraftRev}, nil
 	}
-	if in.Version == p.Info.Published.GetNumber() {
-		return agentConfig{YAML: p.PublishedBody, Version: in.Version}, nil
-	}
 	// Look up the local version number in this profile. Never accept an
 	// absolute version row ID from a caller.
 	versions, err := t.profiles.ListVersions(ctx, &v1.ListVersionsRequest{ProfileId: in.ProfileID})
@@ -174,7 +195,18 @@ type agentDecision struct {
 	Matched    bool   `json:"matched"`
 	Policy     string `json:"policy,omitempty"`
 	RuleNumber int32  `json:"rule_number,omitempty"`
-	Undecided  int    `json:"undecided"`
+	Line       int32  `json:"line,omitempty"`
+	Rule       string `json:"rule,omitempty"`
+	Group      string `json:"group,omitempty"`
+	// Undecided counts the rules before the match that only a device can
+	// decide. They may match first there.
+	Undecided      int              `json:"undecided"`
+	UndecidedRules []agentUndecided `json:"undecided_rules,omitempty"`
+}
+type agentUndecided struct {
+	Line   int32  `json:"line"`
+	Rule   string `json:"rule"`
+	Reason string `json:"reason"`
 }
 
 func (t agentTools) resolve(ctx context.Context, key auth.MCPKey, in resolveArg) (agentDecision, error) {
@@ -202,6 +234,14 @@ func (t agentTools) resolve(ctx context.Context, key auth.MCPKey, in resolveArg)
 		out.Matched = true
 		out.Policy = res.Match.Target
 		out.RuleNumber = res.Match.Index + 1
+		out.Line = res.Match.Line
+	}
+	// Rules are part of the draft.
+	if key.Access >= auth.MCPRead {
+		out.Rule, out.Group = res.Match.GetRule(), res.Match.GetGroup()
+		for _, r := range res.Unknown[:min(len(res.Unknown), 20)] {
+			out.UndecidedRules = append(out.UndecidedRules, agentUndecided{r.Line, r.Rule, r.Reason})
+		}
 	}
 	return out, nil
 }
@@ -237,8 +277,8 @@ func (t agentTools) listNodes(ctx context.Context, key auth.MCPKey, in listNodes
 	if err != nil {
 		return agentNodes{}, err
 	}
-	if reply.Inspection.Error != "" {
-		return agentNodes{}, errors.New(reply.Inspection.Error)
+	if e := reply.Inspection.Error; e != nil {
+		return agentNodes{}, &profile.SyntaxError{Line: int(e.Line), Message: e.Message}
 	}
 	query := strings.ToLower(strings.TrimSpace(in.Query))
 	out := agentNodes{Nodes: []agentNode{}}

@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { ArchiveRestoreIcon, CopyIcon, DownloadIcon, HistoryIcon, RocketIcon } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { toast } from 'sonner'
 
 import { Changes, ResourceUpdates } from '@/components/changes'
@@ -8,10 +8,11 @@ import { CodeEditor } from '@/components/code-editor'
 import { usePublish } from '@/components/publish-dialog'
 import { Button } from '@/components/ui/button'
 import { Segmented, Tooltip } from '@/components/ui/menu'
-import { Badge, Empty, Spinner } from '@/components/ui/misc'
+import { Badge, Empty, Loading } from '@/components/ui/misc'
 import { api, errorMessage } from '@/lib/api'
+import { copyText } from '@/lib/clipboard'
 import type { VersionInfo } from '@/lib/types'
-import { cn, copyText, formatBytes, formatTime, saveYAML, timeAgo, yamlFileName } from '@/lib/utils'
+import { cn, formatBytes, formatTime, saveYAML, timeAgo, yamlFileName } from '@/lib/utils'
 import { setText, undoAction, useEditor } from '@/store/editor'
 
 type Compare = 'draft' | 'previous'
@@ -48,7 +49,7 @@ function VersionItem({
       )}
     >
       <div className="flex items-center gap-2">
-        <span className="text-sm font-medium tabular">第 {version.number} 版</span>
+        <span className="text-sm font-medium tabular-nums">第 {version.number} 版</span>
         {live && <Badge variant="success">线上</Badge>}
         <span className="ml-auto text-xs text-muted-foreground">{timeAgo(version.created)}</span>
       </div>
@@ -60,7 +61,7 @@ function VersionItem({
       >
         {version.note || '无版本说明'}
       </p>
-      <p className="text-xs text-muted-foreground tabular">
+      <p className="text-xs text-muted-foreground tabular-nums">
         {formatTime(version.created)} · {formatBytes(version.size)}
       </p>
     </button>
@@ -76,10 +77,8 @@ export function HistoryPage() {
     queryKey: ['versions', profileId],
     queryFn: () => api.versions(profileId),
   })
-  const list = useMemo(
-    () => [...(versions.data ?? [])].sort((a, b) => b.number - a.number),
-    [versions.data],
-  )
+  // The newest first.
+  const list = versions.data ?? []
   const [selectedId, setSelectedId] = useState<number | null>(null)
   const [compare, setCompare] = useState<Compare>('draft')
 
@@ -88,13 +87,7 @@ export function HistoryPage() {
   const body = useVersionBody(selected?.id)
   const previousBody = useVersionBody(compare === 'previous' ? previous?.id : undefined)
 
-  if (versions.isPending) {
-    return (
-      <div className="flex h-full items-center justify-center">
-        <Spinner />
-      </div>
-    )
-  }
+  if (versions.isPending) return <Loading className="h-full" />
   if (versions.isError) {
     return <Empty title="无法加载历史版本">{errorMessage(versions.error)}</Empty>
   }
@@ -195,12 +188,7 @@ export function HistoryPage() {
                 variant="ghost"
                 aria-label="复制"
                 disabled={text === undefined}
-                onClick={() => {
-                  if (text === undefined) return
-                  void copyText(text).then((ok) =>
-                    ok ? toast.success('已复制') : toast.error('复制失败'),
-                  )
-                }}
+                onClick={() => text !== undefined && void copyText(text, '已复制')}
               >
                 <CopyIcon />
               </Button>
@@ -241,9 +229,7 @@ export function HistoryPage() {
           ) : ready ? (
             <CodeEditor key={`${selected.id}:${compare}`} value={target} original={base} readOnly />
           ) : (
-            <div className="flex h-full items-center justify-center">
-              <Spinner />
-            </div>
+            <Loading className="h-full" />
           )}
         </div>
       </section>

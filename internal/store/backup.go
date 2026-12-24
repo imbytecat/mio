@@ -6,27 +6,46 @@ import (
 	"database/sql"
 	"errors"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
+	"time"
 )
 
-// ErrBackup is returned when a file given to Restore is not a Mio backup.
-var ErrBackup = errors.New("这不是 Mio 的备份文件")
+var (
+	// ErrBackup is returned when a file given to Restore is not an intact
+	// database of Mio.
+	ErrBackup = errors.New("这不是 Mio 的备份文件")
+	// ErrBackupFormat is returned for a backup this Mio cannot read.
+	ErrBackupFormat = errors.New("备份由其他版本的 Mio 导出，此版本无法恢复")
+	// ErrBackupData is returned when the tables of a backup do not load.
+	ErrBackupData = errors.New("备份数据无效，无法恢复")
+)
 
-// ErrBackupData is returned when the tables of a backup do not load.
-var ErrBackupData = errors.New("备份数据无效，无法恢复")
+// unfinished ends the names of the files a backup is written to or read
+// from. They are gone afterwards, unless Mio is killed.
+const unfinished = "*.tmp"
 
-// BackupBeforeUpdate keeps one restorable copy next to the live database.
-// The export has the same exclusions as a backup downloaded from the panel.
+func removeUnfinished(dir string) {
+	for _, name := range []string{"backup-", "restore-"} {
+		left, _ := filepath.Glob(filepath.Join(dir, name+unfinished))
+		for _, path := range left {
+			os.Remove(path)
+		}
+	}
+}
+
+// BackupBeforeUpdate keeps a backup, as downloaded from the panel, next to
+// the database.
 func (s *Store) BackupBeforeUpdate() error {
 	path, err := s.Export()
 	if err != nil {
 		return err
 	}
-	defer os.Remove(path)
+	// Renamed once complete, so a failure keeps the previous one.
 	if err := os.Rename(path, filepath.Join(s.dir, "mio-before-update.sqlite")); err != nil {
+		os.Remove(path)
 		return ErrStorage
 	}
 	return nil
@@ -50,18 +69,18 @@ type Counts struct {
 // Export writes a consistent copy of the user data to a new temporary file
 // in the data directory and returns its path. The caller removes it.
 func (s *Store) Export() (string, error) {
-	f, err := os.CreateTemp(s.dir, "backup-*.tmp")
+	f, err := os.CreateTemp(s.dir, "backup-"+unfinished)
 	if err != nil {
 		return "", ErrStorage
 	}
 	path := f.Name()
 	f.Close()
 	// VACUUM INTO accepts an empty file and reads one snapshot, even in WAL mode.
-	if _, err := s.db.Exec(`VACUUM INTO ?`, path); err != nil {
-		os.Remove(path)
-		return "", ErrStorage
+	if _, err = s.db.Exec(`VACUUM INTO ?`, path); err == nil {
+		err = stripBackup(path)
 	}
-	if err := stripBackup(path); err != nil {
+	if err != nil {
+		slog.Error("无法备份数据库", "error", err)
 		os.Remove(path)
 		return "", ErrStorage
 	}
@@ -70,32 +89,21 @@ func (s *Store) Export() (string, error) {
 
 // stripBackup drops every table that is not user data and compacts the file.
 func stripBackup(path string) error {
-	db, err := sql.Open("sqlite", path)
+	db, err := sql.Open("sqlite", dataSource(path, nil))
 	if err != nil {
 		return err
 	}
 	defer db.Close()
 	db.SetMaxOpenConns(1)
-	rows, err := db.Query(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite\_%' ESCAPE '\'`)
+	rows, err := db.Query(`SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite\_%' ESCAPE '\'`)
+	tables, err := all(rows, err, scanText)
 	if err != nil {
 		return err
 	}
-	var drop []string
-	for rows.Next() {
-		var name string
-		if err := rows.Scan(&name); err != nil {
-			rows.Close()
-			return err
+	for _, name := range tables {
+		if slices.Contains(backupTables, name) {
+			continue
 		}
-		if !slices.Contains(backupTables, name) {
-			drop = append(drop, name)
-		}
-	}
-	rows.Close()
-	if rows.Err() != nil {
-		return rows.Err()
-	}
-	for _, name := range drop {
 		if _, err := db.Exec(`DROP TABLE "` + name + `"`); err != nil {
 			return err
 		}
@@ -128,7 +136,7 @@ func (e *errReader) Read(p []byte) (int, error) {
 // An error from reading r is returned as it is.
 func (s *Store) Restore(r io.Reader) (Counts, error) {
 	var counts Counts
-	f, err := os.CreateTemp(s.dir, "restore-*.tmp")
+	f, err := os.CreateTemp(s.dir, "restore-"+unfinished)
 	if err != nil {
 		return counts, ErrStorage
 	}
@@ -150,6 +158,9 @@ func (s *Store) Restore(r io.Reader) (Counts, error) {
 	if !bytes.Equal(header[:n], []byte("SQLite format 3\x00")) {
 		return counts, ErrBackup
 	}
+	if err := checkBackup(path); err != nil {
+		return counts, err
+	}
 
 	// ATTACH belongs to one connection, so pin it.
 	ctx := context.Background()
@@ -164,10 +175,6 @@ func (s *Store) Restore(r io.Reader) (Counts, error) {
 	// Detach before the file goes away; Windows cannot delete it while open.
 	defer conn.ExecContext(ctx, `DETACH DATABASE backup`)
 
-	columns, err := checkBackup(ctx, conn)
-	if err != nil {
-		return counts, err
-	}
 	tx, err := conn.BeginTx(ctx, nil)
 	if err != nil {
 		return counts, ErrStorage
@@ -179,8 +186,7 @@ func (s *Store) Restore(r io.Reader) (Counts, error) {
 		}
 	}
 	for _, t := range backupTables {
-		cols := strings.Join(columns[t], ", ")
-		res, err := tx.ExecContext(ctx, `INSERT INTO main.`+t+`(`+cols+`) SELECT `+cols+` FROM backup.`+t)
+		res, err := tx.ExecContext(ctx, `INSERT INTO main.`+t+` SELECT * FROM backup.`+t)
 		if err != nil {
 			return counts, ErrBackupData
 		}
@@ -196,52 +202,41 @@ func (s *Store) Restore(r io.Reader) (Counts, error) {
 			counts.Links = int(n)
 		}
 	}
+	// Editors still have the drafts from before open. Revisions beyond every
+	// one there has been keep them from saving over the restored ones.
+	if _, err := tx.ExecContext(ctx, `UPDATE main.profiles SET draft_rev = ?`, time.Now().UnixMilli()); err != nil {
+		return counts, ErrStorage
+	}
 	if tx.Commit() != nil {
 		return Counts{}, ErrStorage
 	}
 	return counts, nil
 }
 
-// checkBackup verifies the attached file is intact and has every table with
-// every column of the current schema. It returns those columns per table.
-func checkBackup(ctx context.Context, conn *sql.Conn) (map[string][]string, error) {
-	var verdict string
-	if err := conn.QueryRowContext(ctx, `PRAGMA backup.quick_check`).Scan(&verdict); err != nil || verdict != "ok" {
-		return nil, ErrBackup
-	}
-	columns := map[string][]string{}
-	for _, t := range backupTables {
-		have, err := tableColumns(ctx, conn, t, "main")
-		if err != nil {
-			return nil, ErrStorage
-		}
-		got, err := tableColumns(ctx, conn, t, "backup")
-		if err != nil {
-			return nil, ErrBackup
-		}
-		for _, c := range have {
-			if !slices.Contains(got, c) {
-				return nil, ErrBackup
-			}
-		}
-		columns[t] = have
-	}
-	return columns, nil
-}
-
-func tableColumns(ctx context.Context, conn *sql.Conn, table, schema string) ([]string, error) {
-	rows, err := conn.QueryContext(ctx, `SELECT name FROM pragma_table_info(?, ?)`, table, schema)
+// checkBackup verifies that a file is an intact database of Mio, in the
+// format this one reads.
+func checkBackup(path string) error {
+	db, err := sql.Open("sqlite", dataSource(path, nil))
 	if err != nil {
-		return nil, err
+		return ErrStorage
 	}
-	defer rows.Close()
-	var list []string
-	for rows.Next() {
-		var name string
-		if err := rows.Scan(&name); err != nil {
-			return nil, err
-		}
-		list = append(list, name)
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	var verdict string
+	if err := db.QueryRow(`PRAGMA quick_check`).Scan(&verdict); err != nil || verdict != "ok" {
+		return ErrBackup
 	}
-	return list, rows.Err()
+	rows, err := db.Query(`SELECT name FROM sqlite_schema WHERE type = 'table'`)
+	tables, err := all(rows, err, scanText)
+	if err != nil || !slices.Contains(tables, "profiles") || !slices.Contains(tables, "sources") {
+		return ErrBackup
+	}
+	if _, err := readable(db); err != nil {
+		return ErrBackupFormat
+	}
+	// Leave a single file, whatever journal mode it came with.
+	if _, err := db.Exec(`PRAGMA journal_mode = DELETE`); err != nil {
+		return ErrStorage
+	}
+	return nil
 }

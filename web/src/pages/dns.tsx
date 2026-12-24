@@ -4,37 +4,24 @@ import type { YAMLMap } from 'yaml'
 
 import {
   ChoiceRow,
-  FormPage,
   ListRow,
   MapRow,
-  Notice,
   Section,
   SectionNotice,
   SwitchRow,
-  SyntaxBanner,
   TextRow,
 } from '@/components/form/fields'
-import {
-  asBool,
-  asList,
-  asString,
-  change,
-  hasKey,
-  useLocked,
-  useSetting,
-  writeAt,
-  type Path,
-} from '@/components/form/model'
-import { checkCIDR, checkIPServer, checkIPv4CIDR, checkServer } from '@/components/form/validate'
+import { asList, hasKey, useLocked, useSetting, writeAt, type Path } from '@/components/form/model'
+import { FormPage, PageProblems } from '@/components/form/page'
 import { Button } from '@/components/ui/button'
 import type { Option } from '@/components/ui/menu'
 import { Card, Empty } from '@/components/ui/misc'
-import type { Doc } from '@/lib/yaml'
-import { useDoc } from '@/store/editor'
+import { bool, str, type Doc } from '@/lib/yaml'
+import { change, useDoc } from '@/store/editor'
 
 const dns = (...keys: string[]): Path => ['dns', ...keys]
 
-// Mihomo 1.19's defaults, used while a key is not set.
+// What applies while a key is not set, the same as in internal/profile/neutral.go.
 const DEFAULT_NAMESERVER = ['https://doh.pub/dns-query', 'tls://223.5.5.5:853']
 const DEFAULT_BOOTSTRAP = ['114.114.114.114', '223.5.5.5', '8.8.8.8', '1.0.0.1']
 const DEFAULT_FAKE_IP_FILTER = ['dns.msftncsi.com', 'www.msftncsi.com', 'www.msftconnecttest.com']
@@ -65,14 +52,6 @@ const FILTER_HINT: Record<FilterMode, string> = {
   blacklist: '列表中的域名返回真实 IP，其余域名使用 Fake IP。',
   whitelist: '仅为列表中的域名分配 Fake IP。',
   rule: '按规则顺序决定返回 Fake IP 或真实 IP。',
-}
-
-function checkFilterRule(s: string): string | null {
-  const parts = s.split(',').map((p) => p.trim().toLowerCase())
-  if (parts.length < 2) return '规则格式：类型,内容,fake-ip 或 real-ip'
-  if (!parts.includes('fake-ip') && !parts.includes('real-ip'))
-    return '规则须以 fake-ip 或 real-ip 结尾'
-  return null
 }
 
 // The recommended block, the same as in Mio's recommended template.
@@ -153,10 +132,9 @@ function Intro({ onManual }: { onManual: () => void }) {
 }
 
 function FakeIP() {
-  const filterMode = (asString(useSetting(dns('fake-ip-filter-mode')).value).toLowerCase() ||
-    'blacklist') as FilterMode
-  const filter = useSetting(dns('fake-ip-filter'))
-  const rules = filterMode === 'rule'
+  const filterMode = str(useSetting(dns('fake-ip-filter-mode')).value).toLowerCase()
+  const ipv6 = bool(useSetting(dns('ipv6')).value)
+  const range6 = useSetting(dns('fake-ip-range6'))
   return (
     <>
       <TextRow
@@ -164,8 +142,15 @@ function FakeIP() {
         label="Fake IP 地址范围"
         hint="用于分配 Fake IP 的 IPv4 网段"
         placeholder="198.18.0.1/16"
-        warn={checkIPv4CIDR}
       />
+      {(ipv6 || range6.set) && (
+        <TextRow
+          path={dns('fake-ip-range6')}
+          label="Fake IPv6 地址范围"
+          hint="解析 IPv6 时用于分配 Fake IP 的 IPv6 网段"
+          placeholder="不使用"
+        />
+      )}
       <ChoiceRow
         path={dns('fake-ip-filter-mode')}
         label="Fake IP 过滤模式"
@@ -174,17 +159,13 @@ function FakeIP() {
         options={FILTER_MODES}
         hint={(v) => FILTER_HINT[v]}
       />
-      {rules ? (
+      {filterMode === 'rule' ? (
         <ListRow
           path={dns('fake-ip-filter')}
           label="Fake IP 过滤规则"
           hint="按顺序匹配，例如 GEOSITE,cn,real-ip。可使用 MATCH,fake-ip 作为默认规则"
           placeholder="添加，如 DOMAIN-SUFFIX,lan,real-ip"
           commas={false}
-          validate={checkFilterRule}
-          notice={
-            !filter.set && <Notice tone="danger">规则模式下必须指定 Fake IP 过滤规则。</Notice>
-          }
         />
       ) : (
         <ListRow
@@ -200,13 +181,8 @@ function FakeIP() {
 }
 
 function Form() {
-  const mode = (asString(useSetting(dns('enhanced-mode')).value).toLowerCase() ||
-    'redir-host') as Mode
-  const respect = asBool(useSetting(dns('respect-rules')).value) ?? false
-  const proxyServers = asList(useSetting(dns('proxy-server-nameserver')).value)
-  const direct = asList(useSetting(dns('direct-nameserver')).value)
+  const mode = str(useSetting(dns('enhanced-mode')).value).toLowerCase()
   const fallback = asList(useSetting(dns('fallback')).value)
-  const needsProxyServer = respect && proxyServers.length === 0
 
   return (
     <>
@@ -246,7 +222,6 @@ function Form() {
           hint="用于未指定解析策略的域名"
           def={DEFAULT_NAMESERVER}
           placeholder="添加，如 https://dns.alidns.com/dns-query"
-          validate={checkServer}
         />
         <MapRow
           path={dns('nameserver-policy')}
@@ -254,57 +229,36 @@ function Form() {
           hint="按顺序匹配域名并指定 DNS 服务器"
           keyPlaceholder="geosite:cn 或 +.example.com"
           valuePlaceholder="服务器，多个用逗号分隔"
-          validateValue={checkServer}
         />
         <ListRow
           path={dns('proxy-server-nameserver')}
           label="代理节点 DNS"
           hint="用于解析代理节点的域名，留空时遵循域名解析策略及主、回退 DNS 设置"
           placeholder="添加，如 https://doh.pub/dns-query"
-          validate={checkServer}
-          notice={
-            needsProxyServer && (
-              <Notice tone="danger">
-                已启用「遵循路由规则」，请至少指定一个代理节点 DNS 服务器。
-              </Notice>
-            )
-          }
         />
         <ListRow
           path={dns('direct-nameserver')}
           label="直连 DNS"
           hint="用于直连出口的域名解析，留空时遵循域名解析策略及主、回退 DNS 设置"
           placeholder="添加，如 system"
-          validate={checkServer}
         />
-        {direct.length > 0 && (
-          <SwitchRow
-            path={dns('direct-nameserver-follow-policy')}
-            label="直连 DNS 遵循解析策略"
-            def={false}
-            hint="直连查询优先匹配「域名解析策略」"
-          />
-        )}
         <ListRow
           path={dns('default-nameserver')}
           label="默认 DNS 服务器"
           hint="用于解析上游 DNS 服务器的域名，须指定 IP 地址"
           def={DEFAULT_BOOTSTRAP}
           placeholder="添加，如 223.5.5.5"
-          validate={checkIPServer}
         />
         <ListRow
           path={dns('fallback')}
           label="回退 DNS 服务器"
           hint="主 DNS 解析结果符合回退条件时使用"
           placeholder="添加，如 https://1.1.1.1/dns-query"
-          validate={checkServer}
         />
       </Section>
 
       <Section
         id="dns.fallback-filter"
-        setting="dns.fallback-filter"
         title="回退过滤"
         description="符合条件时采用回退 DNS 的解析结果"
         defaultOpen={fallback.length > 0}
@@ -329,13 +283,18 @@ function Form() {
           label="回退 IP 网段"
           hint="解析结果位于指定网段时使用回退 DNS"
           placeholder="添加，如 240.0.0.0/4"
-          validate={checkCIDR}
         />
         <ListRow
           path={dns('fallback-filter', 'domain')}
           label="回退域名"
           hint="匹配的域名仅使用回退 DNS"
           placeholder="添加，如 +.google.com"
+        />
+        <ListRow
+          path={dns('fallback-filter', 'geosite')}
+          label="回退分类"
+          hint="这些 GeoSite 分类中的域名仅使用回退 DNS"
+          placeholder="添加，如 gfw"
         />
       </Section>
 
@@ -344,12 +303,7 @@ function Form() {
           path={dns('respect-rules')}
           label="遵循路由规则"
           def={false}
-          hint="DNS 查询也按分流规则选择出口，减少 DNS 泄漏"
-          notice={
-            needsProxyServer && (
-              <Notice tone="danger">请同时配置「代理节点 DNS」，否则配置无法加载。</Notice>
-            )
-          }
+          hint="DNS 查询也按分流规则选择出口，减少 DNS 泄漏。需要同时填写「代理节点 DNS」"
         />
         <SwitchRow
           path={dns('use-hosts')}
@@ -364,17 +318,6 @@ function Form() {
           def={false}
           hint="服务器支持时使用 HTTP/3 查询"
         />
-        <ChoiceRow
-          path={dns('cache-algorithm')}
-          label="缓存算法"
-          segmented
-          def="lru"
-          options={[
-            { value: 'lru', label: 'LRU' },
-            { value: 'arc', label: 'ARC' },
-          ]}
-          hint={(v) => (v === 'arc' ? '自适应缓存，命中率更高' : '优先移除最久未访问的记录')}
-        />
       </Section>
     </>
   )
@@ -386,7 +329,7 @@ export function DnsPage() {
   const [manual, setManual] = useState(false)
   return (
     <FormPage>
-      <SyntaxBanner />
+      <PageProblems address="dns" />
       {exists || manual ? <Form /> : <Intro onManual={() => setManual(true)} />}
     </FormPage>
   )

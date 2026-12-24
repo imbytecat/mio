@@ -4,16 +4,11 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
-	"fmt"
 	"log/slog"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
-
-	"connectrpc.com/connect/v2"
 
 	v1 "github.com/imbytecat/mio/gen/mio/v1"
 	"github.com/imbytecat/mio/internal/logs"
@@ -24,14 +19,6 @@ import (
 )
 
 // The rule library: the rule sets every profile's rules match on.
-
-func (s *Server) ReorderRuleSets(_ context.Context, req *v1.ReorderRuleSetsRequest) (*v1.ReorderRuleSetsResponse, error) {
-	return &v1.ReorderRuleSetsResponse{}, s.store.ReorderEntries(store.RuleSets, req.Ids)
-}
-
-func (s *Server) DeleteRuleSet(_ context.Context, req *v1.DeleteRuleSetRequest) (*v1.DeleteRuleSetResponse, error) {
-	return &v1.DeleteRuleSetResponse{}, s.deleteRuleSet(req.Id)
-}
 
 var ruleKinds = map[ruleset.Kind]v1.RuleSetKind{
 	ruleset.Remote: v1.RuleSetKind_RULE_SET_KIND_REMOTE,
@@ -66,44 +53,7 @@ func ruleSpec(in *v1.RuleSetSpec) (ruleset.Spec, error) {
 	return spec, nil
 }
 
-func decodeRuleSet(e *store.Entry) (*ruleset.Set, error) {
-	var spec ruleset.Spec
-	if err := json.Unmarshal([]byte(e.Spec), &spec); err != nil {
-		return nil, store.ErrStorage
-	}
-	spec.Name = e.Name
-	return &ruleset.Set{ID: e.ID, Spec: spec, Created: e.Created, Updated: e.Updated}, nil
-}
-
-// encodeRuleSet is how a spec is stored; the name has a column of its own.
-func encodeRuleSet(spec ruleset.Spec) string {
-	spec.Name = ""
-	b, _ := json.Marshal(spec)
-	return string(b)
-}
-
-func (s *Server) loadRuleSet(id string) (*ruleset.Set, error) {
-	e, err := s.store.Entry(store.RuleSets, id)
-	if err != nil {
-		return nil, err
-	}
-	return decodeRuleSet(e)
-}
-
-// libraryRuleSets reads the whole library, skipping what does not decode.
-func (s *Server) libraryRuleSets() ([]*ruleset.Set, error) {
-	entries, err := s.store.Entries(store.RuleSets)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]*ruleset.Set, 0, len(entries))
-	for i := range entries {
-		if set, err := decodeRuleSet(&entries[i]); err == nil {
-			out = append(out, set)
-		}
-	}
-	return out, nil
-}
+type ruleSetEntry = store.Entry[ruleset.Spec]
 
 var (
 	errNotInLibrary   = errors.New("为内联定义，请先导入规则库")
@@ -111,12 +61,12 @@ var (
 )
 
 // librarySet resolves a rule-provider to the set of the library it uses.
-func (s *Server) librarySet(p profile.RuleProvider) (*ruleset.Set, error) {
+func (s *Server) librarySet(p profile.RuleProvider) (*ruleSetEntry, error) {
 	id, ok := p.Library()
 	if !ok {
 		return nil, errNotInLibrary
 	}
-	set, err := s.loadRuleSet(id)
+	set, err := s.ruleSets.Get(id)
 	if errors.Is(err, store.ErrNotFound) {
 		err = errUnknownRuleSet
 	}
@@ -125,107 +75,102 @@ func (s *Server) librarySet(p profile.RuleProvider) (*ruleset.Set, error) {
 
 // ruleState describes the set a rule-provider uses, with its rules when
 // they are known.
-func (s *Server) ruleState(p profile.RuleProvider) (SourceState, *profile.RuleSet) {
+func (s *Server) ruleState(p profile.RuleProvider) (*v1.SourceState, *profile.RuleSet) {
 	set, err := s.librarySet(p)
 	if err != nil {
-		return SourceState{Status: "error", Error: err.Error()}, nil
+		return broken(&v1.SourceState{}, err), nil
 	}
 	return s.ruleSetContent(set.Spec)
 }
 
 // ruleSetContent reads a set: its state, and its rules when they are
 // known. A remote list without a copy starts downloading.
-func (s *Server) ruleSetContent(spec ruleset.Spec) (SourceState, *profile.RuleSet) {
+func (s *Server) ruleSetContent(spec ruleset.Spec) (*v1.SourceState, *profile.RuleSet) {
+	st := &v1.SourceState{Status: v1.SourceStatus_SOURCE_STATUS_LOCAL}
+	var set *profile.RuleSet
+	var err error
 	if spec.Kind == ruleset.Manual {
-		set, err := s.manualRuleSet(spec)
-		if err != nil {
-			return SourceState{Status: "error", Error: err.Error()}, nil
+		set, err = s.manualRuleSet(spec)
+	} else {
+		var sn *store.Snapshot
+		if st, sn = s.snapshotState(spec.Request()); sn == nil {
+			return st, nil
 		}
-		return SourceState{Status: "local", Count: set.Count(), Skipped: len(set.Skipped), Format: set.Format}, set
+		set, err = s.ruleSet(spec.Request(), sn, spec.Behavior)
 	}
-	req := spec.Request()
-	st, sn := s.snapshotState(req)
-	if sn == nil {
-		return st, nil
-	}
-	set, err := s.ruleSet(req, sn, spec.Behavior)
 	if err != nil {
-		st.Status, st.Error = "error", err.Error()
-		return st, nil
+		return broken(st, err), nil
 	}
-	st.Count, st.Skipped, st.Format = set.Count(), len(set.Skipped), set.Format
+	st.Count, st.Skipped, st.Format = int32(set.Count()), int32(len(set.Skipped)), set.Format
 	return st, set
 }
 
 // manualRuleSet reads a list written by hand, once for every content.
 func (s *Server) manualRuleSet(spec ruleset.Spec) (*profile.RuleSet, error) {
 	sum := sha256.Sum256([]byte(spec.Text))
-	v, err := s.cache.get("m:"+spec.Behavior+":"+hex.EncodeToString(sum[:]), func() (any, error) {
-		return profile.InlineRuleSet(spec.Behavior, spec.Lines())
+	v, err := s.cache.get("m:"+spec.Behavior+":"+hex.EncodeToString(sum[:]), "", func() (any, int, error) {
+		set, err := profile.InlineRuleSet(spec.Behavior, spec.Lines())
+		return set, len(spec.Text), err
 	})
 	set, _ := v.(*profile.RuleSet)
 	return set, err
 }
 
-// deviceRuleSet returns the rules devices get from a set of the library,
-// from Mio's copy as it is.
-func (s *Server) deviceRuleSet(id string) (*profile.RuleSet, error) {
-	set, err := s.loadRuleSet(id)
-	if errors.Is(err, store.ErrNotFound) {
-		return nil, errUnknownRuleSet
-	}
+// providerRules returns the rules devices get from a rule-provider, from
+// Mio's copy as it is.
+func (s *Server) providerRules(p profile.RuleProvider) (*profile.RuleSet, error) {
+	set, err := s.librarySet(p)
 	if err != nil {
 		return nil, err
 	}
-	if set.Kind == ruleset.Manual {
+	if set.Spec.Kind == ruleset.Manual {
 		return s.manualRuleSet(set.Spec)
 	}
-	req := set.Request()
-	sn := s.fetcher.State(req)
-	if sn == nil || sn.Fetched == 0 {
-		if sn != nil && sn.Error != "" {
-			return nil, errors.New("下载失败：" + sn.Error)
-		}
-		return nil, errors.New("尚未成功下载")
+	sn, err := s.copyOf(set.Spec.Request())
+	if err != nil {
+		return nil, err
 	}
-	return s.ruleSet(req, sn, set.Behavior)
+	return s.ruleSet(set.Spec.Request(), sn, set.Spec.Behavior)
 }
 
 // logRuleSet names a set in log attributes, without its address.
-func logRuleSet(set *ruleset.Set) []any {
-	attrs := []any{"ruleset", set.Name, "ruleset_id", set.ID}
-	if set.Kind == ruleset.Remote {
-		attrs = append(attrs, "origin", logs.Origin(set.URL))
+func logRuleSet(set *ruleSetEntry) []any {
+	attrs := []any{"ruleset", set.Spec.Name, "ruleset_id", set.ID}
+	if set.Spec.Kind == ruleset.Remote {
+		attrs = append(attrs, "origin", logs.Origin(set.Spec.URL))
 	}
 	return attrs
 }
 
-func (s *Server) ruleSetView(set *ruleset.Set) (*v1.RuleSet, error) {
+func ruleSpecMessage(in ruleset.Spec) *v1.RuleSetSpec {
+	return &v1.RuleSetSpec{Name: in.Name, Kind: ruleKinds[in.Kind], Behavior: behaviors[in.Behavior], Note: in.Note, Url: in.URL,
+		IntervalSeconds: int32(in.Interval), Text: in.Text}
+}
+
+func (s *Server) ruleSetView(set *ruleSetEntry) (*v1.RuleSet, error) {
 	st, rules := s.ruleSetContent(set.Spec)
 	users, err := s.store.ProfilesMentioning(ruleset.Ref(set.ID))
 	if err != nil {
 		return nil, err
 	}
-	return &v1.RuleSet{Id: set.ID, Spec: &v1.RuleSetSpec{
-		Name: set.Name, Kind: ruleKinds[set.Kind], Behavior: behaviors[set.Behavior], Note: set.Note, Url: set.URL,
-		IntervalSeconds: int32(set.Interval), Text: set.Text,
-	}, State: stateMessage(st), Users: users, Resolves: rules != nil && rules.Resolves(), Created: set.Created, Updated: set.Updated}, nil
+	return &v1.RuleSet{Id: set.ID, Spec: ruleSpecMessage(set.Spec), State: st, Users: users, Resolves: rules != nil && rules.Resolves(),
+		Created: set.Created, Updated: set.Updated}, nil
 }
 
 func (s *Server) ListRuleSets(context.Context, *v1.ListRuleSetsRequest) (*v1.ListRuleSetsResponse, error) {
-	list, err := s.libraryRuleSets()
+	list, err := s.ruleSets.List()
 	if err != nil {
 		return nil, err
 	}
-	out := make([]*v1.RuleSet, 0, len(list))
+	out := &v1.ListRuleSetsResponse{}
 	for _, set := range list {
-		v, err := s.ruleSetView(set)
+		view, err := s.ruleSetView(set)
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, v)
+		out.RuleSets = append(out.RuleSets, view)
 	}
-	return &v1.ListRuleSetsResponse{RuleSets: out}, nil
+	return out, nil
 }
 
 var behaviorLabels = map[string]string{"domain": "域名", "ipcidr": "IP 段", "classical": "完整规则"}
@@ -236,12 +181,8 @@ func (s *Server) checkRuleSet(spec ruleset.Spec) error {
 		return badRequest(err.Error())
 	}
 	// Devices of every profile using it would match nothing.
-	st, set := s.ruleSetContent(spec)
-	if set != nil && set.Count() == 0 {
-		if st.Status == "local" {
-			return badRequest(fmt.Sprintf("未找到符合「%s」类型的规则", behaviorLabels[spec.Behavior]))
-		}
-		return badRequest(fmt.Sprintf("此列表未包含符合「%s」类型的规则", behaviorLabels[spec.Behavior]))
+	if _, set := s.ruleSetContent(spec); set != nil && set.Count() == 0 {
+		return badRequest("未找到符合「" + behaviorLabels[spec.Behavior] + "」类型的规则")
 	}
 	return nil
 }
@@ -254,11 +195,7 @@ func (s *Server) CreateRuleSet(_ context.Context, req *v1.CreateRuleSetRequest) 
 	if err := s.checkRuleSet(spec); err != nil {
 		return nil, err
 	}
-	e, err := s.store.CreateEntry(store.RuleSets, spec.Name, encodeRuleSet(spec))
-	if err != nil {
-		return nil, err
-	}
-	set, err := decodeRuleSet(e)
+	set, err := s.ruleSets.Add(spec)
 	if err != nil {
 		return nil, err
 	}
@@ -268,7 +205,7 @@ func (s *Server) CreateRuleSet(_ context.Context, req *v1.CreateRuleSetRequest) 
 }
 
 func (s *Server) UpdateRuleSet(_ context.Context, req *v1.UpdateRuleSetRequest) (*v1.UpdateRuleSetResponse, error) {
-	old, err := s.loadRuleSet(req.Id)
+	old, err := s.ruleSets.Get(req.Id)
 	if err != nil {
 		return nil, err
 	}
@@ -279,108 +216,47 @@ func (s *Server) UpdateRuleSet(_ context.Context, req *v1.UpdateRuleSetRequest) 
 	if err := s.checkRuleSet(spec); err != nil {
 		return nil, err
 	}
-	if err := s.store.UpdateEntry(store.RuleSets, old.ID, spec.Name, encodeRuleSet(spec)); err != nil {
-		return nil, err
-	}
-	set, err := s.loadRuleSet(old.ID)
+	set, err := s.ruleSets.Update(old.ID, spec)
 	if err != nil {
 		return nil, err
 	}
 	attrs := logRuleSet(set)
-	if old.Name != set.Name {
-		attrs = append(attrs, "was", old.Name)
+	if old.Spec.Name != spec.Name {
+		attrs = append(attrs, "was", old.Spec.Name)
 	}
 	slog.Info("已修改规则集", attrs...)
 	view, err := s.ruleSetView(set)
 	return &v1.UpdateRuleSetResponse{RuleSet: view}, err
 }
 
-func (s *Server) deleteRuleSet(id string) error {
-	set, err := s.loadRuleSet(id)
-	if err != nil {
-		return err
-	}
-	users, err := s.store.ProfilesMentioning(ruleset.Ref(id))
-	if err != nil {
-		return err
-	}
-	if len(users) > 0 {
-		return connect.Errorf(connect.CodeFailedPrecondition, "「%s」仍引用此规则集，请先移除相关引用", strings.Join(users, "」「"))
-	}
-	if err := s.store.DeleteEntry(store.RuleSets, id); err != nil {
-		return err
-	}
-	slog.Info("已删除规则集", logRuleSet(set)...)
-	return nil
-}
-
-// refreshRuleSet downloads a remote list now.
-func (s *Server) RefreshRuleSet(ctx context.Context, req *v1.RefreshRuleSetRequest) (*v1.RefreshRuleSetResponse, error) {
-	set, err := s.loadRuleSet(req.Id)
+func (s *Server) DeleteRuleSet(_ context.Context, req *v1.DeleteRuleSetRequest) (*v1.DeleteRuleSetResponse, error) {
+	set, err := s.ruleSets.Get(req.Id)
 	if err != nil {
 		return nil, err
 	}
-	if set.Kind == ruleset.Remote {
+	if err := s.unused(ruleset.Ref(set.ID), "规则集"); err != nil {
+		return nil, err
+	}
+	if err := s.ruleSets.Delete(set.ID); err != nil {
+		return nil, err
+	}
+	slog.Info("已删除规则集", logRuleSet(set)...)
+	return &v1.DeleteRuleSetResponse{}, nil
+}
+
+// RefreshRuleSet downloads a remote list now.
+func (s *Server) RefreshRuleSet(ctx context.Context, req *v1.RefreshRuleSetRequest) (*v1.RefreshRuleSetResponse, error) {
+	set, err := s.ruleSets.Get(req.Id)
+	if err != nil {
+		return nil, err
+	}
+	if set.Spec.Kind == ruleset.Remote {
 		ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
 		defer cancel()
-		s.fetcher.Fetch(ctx, set.Request())
+		s.fetcher.Fetch(ctx, set.Spec.Request())
 	}
 	view, err := s.ruleSetView(set)
 	return &v1.RefreshRuleSetResponse{RuleSet: view}, err
-}
-
-// librarian adds the sets adopting asks for to the library, taking what the
-// library has where it can.
-type librarian struct {
-	s    *Server
-	sets []*ruleset.Set
-	// byName takes a set of the same name and kind for one of a template,
-	// which may have been edited since.
-	byName          bool
-	created, reused []string
-}
-
-func (s *Server) librarian(byName bool) (*librarian, error) {
-	sets, err := s.libraryRuleSets()
-	if err != nil {
-		return nil, err
-	}
-	return &librarian{s: s, sets: sets, byName: byName, created: []string{}, reused: []string{}}, nil
-}
-
-func (l *librarian) add(spec ruleset.Spec) (string, string, error) {
-	spec.Clean()
-	found := slices.IndexFunc(l.sets, func(set *ruleset.Set) bool { return set.Same(spec) })
-	if found < 0 && l.byName {
-		found = slices.IndexFunc(l.sets, func(set *ruleset.Set) bool {
-			return set.Name == spec.Name && set.Kind == spec.Kind && set.Behavior == spec.Behavior
-		})
-	}
-	if found >= 0 {
-		set := l.sets[found]
-		if !slices.Contains(l.reused, set.Name) {
-			l.reused = append(l.reused, set.Name)
-		}
-		return set.ID, set.Name, nil
-	}
-	base := spec.Name
-	for i := 2; slices.ContainsFunc(l.sets, func(set *ruleset.Set) bool { return set.Name == spec.Name }); i++ {
-		spec.Name = base + " " + strconv.Itoa(i)
-	}
-	if err := spec.Validate(); err != nil {
-		return "", "", fmt.Errorf("规则集「%s」：%w", spec.Name, err)
-	}
-	e, err := l.s.store.CreateEntry(store.RuleSets, spec.Name, encodeRuleSet(spec))
-	if err != nil {
-		return "", "", err
-	}
-	set, err := decodeRuleSet(e)
-	if err != nil {
-		return "", "", err
-	}
-	l.sets = append(l.sets, set)
-	l.created = append(l.created, set.Name)
-	return set.ID, set.Name, nil
 }
 
 // How much of a rule set a preview carries. Searching reaches the rest.
@@ -399,7 +275,7 @@ func (s *Server) PreviewRuleSet(_ context.Context, req *v1.PreviewRuleSetRequest
 		return nil, err
 	}
 	state, set := s.ruleSetContent(spec)
-	view := &v1.PreviewRuleSetResponse{State: stateMessage(state)}
+	view := &v1.PreviewRuleSetResponse{State: state}
 	if set == nil {
 		return view, nil
 	}

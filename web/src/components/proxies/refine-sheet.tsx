@@ -1,32 +1,41 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { PlusIcon, RotateCcwIcon, Trash2Icon } from 'lucide-react'
+import { RotateCcwIcon } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
 
-import { SETTABLE, type Provider } from '@/components/library/model'
+import { ProblemNotice } from '@/components/form/fields'
+import { incomplete, type Provider } from '@/components/library/model'
+import { typeLabel } from '@/components/library/node'
 import { NodeComparison } from '@/components/library/node-comparison'
+import { ForcedSettings, RenameRules } from '@/components/library/node-settings'
 import { RegionChips, patternParts, togglePattern } from '@/components/region-chips'
 import { Button } from '@/components/ui/button'
 import { SheetContent, SheetLayout } from '@/components/ui/dialog'
 import { Field, Input } from '@/components/ui/input'
-import { Segmented, Select } from '@/components/ui/menu'
+import { Segmented } from '@/components/ui/menu'
 import { api, errorMessage } from '@/lib/api'
 import { useDebounced } from '@/lib/use-debounced'
 import { cn } from '@/lib/utils'
 import { edit } from '@/lib/yaml'
-import { apply, useEditor } from '@/store/editor'
+import { change, useEditor } from '@/store/editor'
 
-import { typeLabel } from './helpers'
-import { exactPattern, refinement, setRefinement, type Refinement } from './refinement'
-import { Problems } from './section'
+import {
+  exactPattern,
+  refined,
+  refinement,
+  setRefinement,
+  type RefinementEdits,
+} from './refinement'
 
 export function RefineSheet({ provider, onDone }: { provider: Provider; onDone: () => void }) {
   const name = provider.name
   const text = useEditor((s) => s.text)
   const profile = useEditor((s) => s.name)
-  const [form, setForm] = useState(() => refinement(provider))
-  const change = (v: Partial<Refinement>) => setForm((f) => ({ ...f, ...v }))
-  const next = useMemo(() => edit(text, (d) => setRefinement(d, name, form)), [text, name, form])
+  const [edits, setEdits] = useState<RefinementEdits>({})
+  const form = useMemo(() => refined(refinement(provider), edits), [provider, edits])
+  const patch = (v: RefinementEdits) =>
+    setEdits((e) => ({ ...e, ...v, set: { ...e.set, ...v.set } }))
+  const next = useMemo(() => edit(text, (d) => setRefinement(d, name, edits)), [text, name, edits])
   const draft = useDebounced(next, 220)
   const preview = useQuery({
     queryKey: ['refine', name, draft],
@@ -40,13 +49,10 @@ export function RefineSheet({ provider, onDone }: { provider: Provider; onDone: 
   const [panel, setPanel] = useState<'settings' | 'preview'>('settings')
   const excluded = new Set(patternParts(form.exclude))
   const nodes = useMemo(() => preview.data?.preview ?? [], [preview.data])
-  const protocols = [
-    ...new Set([
-      ...nodes.map((n) => n.type.toLowerCase()),
-      ...form.types.toLowerCase().split('|').filter(Boolean),
-    ]),
-  ].sort()
   const disabledTypes = form.types.toLowerCase().split('|').filter(Boolean)
+  const protocols = [
+    ...new Set([...nodes.map((n) => n.type.toLowerCase()), ...disabledTypes]),
+  ].sort()
   const manualPatterns = useMemo(
     () => new Set(nodes.map((n) => exactPattern(n.original ?? n.name))),
     [nodes],
@@ -58,10 +64,9 @@ export function RefineSheet({ provider, onDone }: { provider: Provider; onDone: 
     preview.data?.diagnostics.filter(
       (d) => d.path[0] === 'proxy-providers' && d.path[1] === name,
     ) ?? []
-  const error = preview.error ? errorMessage(preview.error) : preview.data?.error
-  const incomplete = form.rename.some((r) => !r.pattern && r.target)
+  const error = preview.error ? errorMessage(preview.error) : preview.data?.error?.message
   const save = () => {
-    if (!apply((d) => setRefinement(d, name, form), '调整 ' + name + ' 的节点')) return
+    if (!change('调整 ' + name + ' 的节点', (d) => setRefinement(d, name, edits))) return
     toast.success('已写入「' + profile + '」草稿')
     onDone()
   }
@@ -76,7 +81,7 @@ export function RefineSheet({ provider, onDone }: { provider: Provider; onDone: 
             <Button
               variant="ghost"
               className="mr-auto max-sm:px-1"
-              onClick={() => setForm(refinement())}
+              onClick={() => setEdits(refinement())}
             >
               <RotateCcwIcon />
               恢复默认
@@ -86,7 +91,11 @@ export function RefineSheet({ provider, onDone }: { provider: Provider; onDone: 
             </Button>
             <Button
               disabled={
-                busy || !next || !!error || incomplete || problems.some((p) => p.level === 'error')
+                busy ||
+                !next ||
+                !!error ||
+                incomplete(form.rename) ||
+                problems.some((p) => p.level === 'error')
               }
               onClick={save}
             >
@@ -121,16 +130,16 @@ export function RefineSheet({ provider, onDone }: { provider: Provider; onDone: 
               {state?.error && !problems.length && (
                 <p className="text-sm text-warning">{state.error}</p>
               )}
-              <Problems items={problems} />
+              {problems.length > 0 && <ProblemNotice problems={problems} />}
               <Field label="保留节点" htmlFor="keep-pattern">
                 <Input
                   id="keep-pattern"
                   type="search"
                   value={form.filter}
                   placeholder="正则表达式，留空保留全部"
-                  onChange={(e) => change({ filter: e.target.value })}
+                  onChange={(e) => patch({ filter: e.target.value })}
                 />
-                <RegionChips value={form.filter} onChange={(filter) => change({ filter })} />
+                <RegionChips value={form.filter} onChange={(filter) => patch({ filter })} />
               </Field>
               <Field
                 label="排除节点"
@@ -141,7 +150,7 @@ export function RefineSheet({ provider, onDone }: { provider: Provider; onDone: 
                       type="button"
                       className="text-xs text-brand"
                       onClick={() =>
-                        change({
+                        patch({
                           exclude: patternParts(form.exclude)
                             .filter((p) => !manualPatterns.has(p))
                             .join('`'),
@@ -158,12 +167,12 @@ export function RefineSheet({ provider, onDone }: { provider: Provider; onDone: 
                   type="search"
                   value={form.exclude}
                   placeholder="正则表达式，例如 试用|过期"
-                  onChange={(e) => change({ exclude: e.target.value })}
+                  onChange={(e) => patch({ exclude: e.target.value })}
                 />
                 <RegionChips
                   exclude
                   value={form.exclude}
-                  onChange={(exclude) => change({ exclude })}
+                  onChange={(exclude) => patch({ exclude })}
                 />
               </Field>
               <Field label="排除协议" htmlFor="drop-types">
@@ -176,7 +185,7 @@ export function RefineSheet({ provider, onDone }: { provider: Provider; onDone: 
                         type="button"
                         aria-pressed={on}
                         onClick={() =>
-                          change({
+                          patch({
                             types: (on
                               ? disabledTypes.filter((k) => k !== t)
                               : [...disabledTypes, t]
@@ -199,7 +208,7 @@ export function RefineSheet({ provider, onDone }: { provider: Provider; onDone: 
                   id="drop-types"
                   value={form.types}
                   placeholder="协议标识，例如 http|socks5"
-                  onChange={(e) => change({ types: e.target.value })}
+                  onChange={(e) => patch({ types: e.target.value })}
                 />
               </Field>
               <section className="grid gap-3 border-t pt-4">
@@ -209,78 +218,21 @@ export function RefineSheet({ provider, onDone }: { provider: Provider; onDone: 
                       <Input
                         id={k}
                         value={form[k]}
-                        onChange={(e) => change({ [k]: e.target.value })}
+                        onChange={(e) => patch({ [k]: e.target.value })}
                       />
                     </Field>
                   ))}
                 </div>
-                {form.rename.map((r, i) => (
-                  <div key={i} className="flex items-center gap-2">
-                    {(['pattern', 'target'] as const).map((k) => (
-                      <Input
-                        key={k}
-                        aria-label={k === 'pattern' ? '查找' : '替换为'}
-                        placeholder={k === 'pattern' ? '正则表达式' : '替换为，留空删除'}
-                        value={r[k]}
-                        onChange={(e) =>
-                          change({
-                            rename: form.rename.map((old, at) =>
-                              at === i ? { ...old, [k]: e.target.value } : old,
-                            ),
-                          })
-                        }
-                      />
-                    ))}
-                    <Button
-                      size="icon-sm"
-                      variant="ghost"
-                      aria-label="删除重命名规则"
-                      onClick={() => change({ rename: form.rename.filter((_, at) => at !== i) })}
-                    >
-                      <Trash2Icon />
-                    </Button>
-                  </div>
-                ))}
-                {incomplete && <p className="text-xs text-destructive">请填写查找表达式</p>}
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="justify-self-start"
-                  onClick={() => change({ rename: [...form.rename, { pattern: '', target: '' }] })}
-                >
-                  <PlusIcon />
-                  添加重命名规则
-                </Button>
+                <RenameRules value={form.rename} onChange={(rename) => patch({ rename })} />
               </section>
               <details className="border-t pt-4">
                 <summary className="cursor-pointer text-sm font-medium">节点参数</summary>
-                <section className="mt-4 grid gap-4">
-                  {SETTABLE.map(({ key, label, hint }) => (
-                    <div key={key} className="flex items-center justify-between gap-4">
-                      <div className="grid gap-1 text-sm">
-                        {label}
-                        <span className="text-xs text-muted-foreground">{hint}</span>
-                      </div>
-                      <Select
-                        className="w-28 shrink-0"
-                        size="sm"
-                        aria-label={label}
-                        options={[
-                          { value: 'keep', label: '继承' },
-                          { value: 'on', label: '开启' },
-                          { value: 'off', label: '关闭' },
-                        ]}
-                        value={form.set[key] === undefined ? 'keep' : form.set[key] ? 'on' : 'off'}
-                        onChange={(v) => {
-                          const set = { ...form.set }
-                          if (v === 'keep') delete set[key]
-                          else set[key] = v === 'on'
-                          change({ set })
-                        }}
-                      />
-                    </div>
-                  ))}
-                </section>
+                <div className="mt-4">
+                  <ForcedSettings
+                    value={form.set}
+                    onChange={(key, on) => patch({ set: { [key]: on } })}
+                  />
+                </div>
               </details>
             </div>
           </div>
@@ -296,11 +248,13 @@ export function RefineSheet({ provider, onDone }: { provider: Provider; onDone: 
               nodes={nodes}
               busy={busy}
               message={
-                error || state?.error || (problems.length ? <Problems items={problems} /> : null)
+                error ||
+                state?.error ||
+                (problems.length > 0 && <ProblemNotice problems={problems} />)
               }
               selection={{
                 excluded: (n) => excluded.has(exactPattern(n)),
-                toggle: (n) => change({ exclude: togglePattern(form.exclude, exactPattern(n)) }),
+                toggle: (n) => patch({ exclude: togglePattern(form.exclude, exactPattern(n)) }),
               }}
             />
           </aside>

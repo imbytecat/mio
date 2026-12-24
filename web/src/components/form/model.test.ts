@@ -2,8 +2,16 @@ import { describe, expect, it } from 'vitest'
 
 import { edit, mapOf, parseDoc } from '@/lib/yaml'
 
-import { ensureMapAt, readAt, writeAt, writeEntry, writeListAt } from './model'
-import { checkIPServer, checkPort, checkServer, isCIDR, isExposed, serverHost } from './validate'
+import {
+  ensureMapAt,
+  itemsOf,
+  ownSetting,
+  readAt,
+  writeAt,
+  writeEntry,
+  writeListAt,
+  type Path,
+} from './model'
 
 const base = `# 配置
 mixed-port: 7890
@@ -42,22 +50,6 @@ describe('writeAt', () => {
     expect(out).toContain('# 腾讯')
     expect(out).toContain('  ipv6: false')
     expect(out).toContain('rules:\n  - MATCH,DIRECT')
-  })
-
-  it('preserves legacy keys during unrelated changes and writes canonical DNS modes', () => {
-    const legacy =
-      'dns:\n  enable: true\n  enhanced-mode: redir-host\n  fallback-filter:\n    geosite: [private] # legacy\n'
-    const out = edit(legacy, (doc) => {
-      writeAt(doc, ['dns', 'enhanced-mode'], 'fake-ip')
-      writeAt(doc, ['dns', 'fake-ip-filter-mode'], 'whitelist')
-      writeAt(doc, ['dns', 'fallback-filter', 'geoip-code'], 'JP')
-    })!
-    expect(out).toContain('    geosite: [private] # legacy')
-    expect(out).toContain('enhanced-mode: fake-ip')
-    expect(out).toContain('fake-ip-filter-mode: whitelist')
-    expect(out).not.toContain('Fake IP')
-    const clean = edit(base, (d) => writeAt(d, ['dns', 'fallback-filter', 'geoip-code'], 'CN'))
-    expect(clean).not.toContain('geosite:')
   })
 
   it('fills an empty block', () => {
@@ -140,45 +132,113 @@ describe('writeEntry', () => {
   })
 })
 
-describe('validate', () => {
-  it('reads server hosts', () => {
-    expect(serverHost('tls://1.1.1.1:853')).toBe('1.1.1.1')
-    expect(serverHost('https://[2400:3200::1]/dns-query')).toBe('2400:3200::1')
-    expect(serverHost('2400:3200::1')).toBe('2400:3200::1')
-    expect(serverHost('223.5.5.5:53')).toBe('223.5.5.5')
-    expect(serverHost('https://doh.pub/dns-query#DIRECT')).toBe('doh.pub')
+describe('the section of a client', () => {
+  const mtu = ['sing-box', 'inbounds', 'tun-in', 'mtu']
+  const set = (text: string, path: Path, v: unknown) => edit(text, (doc) => writeAt(doc, path, v))!
+
+  it('goes to the end, parted from the others like they are', () => {
+    const out = set(base, ['dae', 'global', 'dial_mode'], 'domain+')
+    expect(out).toBe(`${base}dae:\n  global:\n    dial_mode: domain+\n`)
+    // In front of the ones that come after it.
+    expect(set(out, mtu, 1400)).toContain(
+      '  - MATCH,DIRECT\nsing-box:\n  inbounds:\n    tun-in:\n      mtu: 1400\ndae:\n',
+    )
+    const spaced = 'mode: rule\n\ndns:\n  enable: true\n\nrules:\n  - MATCH,DIRECT\n'
+    expect(set(spaced, ['mihomo', 'unified-delay'], true)).toBe(
+      `${spaced}\nmihomo:\n  unified-delay: true\n`,
+    )
   })
 
-  it('wants IP addresses for default-nameserver', () => {
-    expect(checkIPServer('223.5.5.5')).toBeNull()
-    expect(checkIPServer('tls://1.1.1.1:853')).toBeNull()
-    expect(checkIPServer('system')).toBeNull()
-    expect(checkIPServer('https://doh.pub/dns-query')).not.toBeNull()
+  it('goes with its last setting, unless it has comments', () => {
+    const out = set(set(base, mtu, 1400), ['sing-box', 'route', 'find_process'], true)
+    const one = set(out, mtu, undefined)
+    expect(one).toBe(`${base}sing-box:\n  route:\n    find_process: true\n`)
+    expect(set(one, ['sing-box', 'route', 'find_process'], undefined)).toBe(base)
+
+    const noted = 'dae:\n  # 旁路由\n  global:\n    dial_mode: ip\n'
+    const left = set(noted, ['dae', 'global', 'dial_mode'], undefined)
+    expect(left).toContain('# 旁路由')
+    expect(left).not.toContain('global')
   })
 
-  it('knows the schemes Mihomo supports', () => {
-    expect(checkServer('quic://dns.adguard.com')).toBeNull()
-    expect(checkServer('system')).toBeNull()
-    expect(checkServer('dhcp://en0')).toBeNull()
-    expect(checkServer('h3://1.1.1.1')).not.toBeNull()
+  const list = `sing-box:
+  inbounds:
+    - {tag: mine, type: http}
+    - tag: tun-in # TUN
+      mtu: 1400
+`
+
+  it('may have a list where the form has a mapping by tag', () => {
+    expect(readAt(parseDoc(list), mtu)).toBe(1400)
+    expect(set(list, [...mtu.slice(0, -1), 'udp_timeout'], '5m')).toBe(
+      `${list}      udp_timeout: 5m\n`,
+    )
+    // An entry with nothing but its name says nothing.
+    expect(set(list, mtu, undefined)).toBe(
+      'sing-box:\n  inbounds:\n    - {tag: mine, type: http}\n',
+    )
+    expect(set(list, ['sing-box', 'inbounds', 'mixed-in', 'listen_port'], 7890)).toBe(
+      `${list}    - tag: mixed-in\n      listen_port: 7890\n`,
+    )
   })
 
-  it('checks ports, ranges and networks', () => {
-    expect(checkPort('443')).toBeNull()
-    expect(checkPort('8080-8880')).toBeNull()
-    expect(checkPort('70000')).not.toBeNull()
-    expect(checkPort('9-1')).not.toBeNull()
-    expect(isCIDR('198.18.0.1/16', 4)).toBe(true)
-    expect(isCIDR('fc00::/7', 4)).toBe(false)
-    expect(isCIDR('fc00::/7')).toBe(true)
-    expect(isCIDR('10.0.0.0/33')).toBe(false)
+  it('stays inside a group written on one line', () => {
+    const text = 'proxy-groups:\n  - {name: Auto, type: url-test}\n'
+    const hidden = ['proxy-groups', 0, 'mihomo', 'hidden']
+    const out = set(text, hidden, true)
+    expect(out).toBe('proxy-groups:\n  - {name: Auto, type: url-test, mihomo: {hidden: true}}\n')
+    expect(set(out, hidden, undefined)).toBe(text)
+  })
+})
+
+describe('ownSetting', () => {
+  const state = (text: string, path: string, kind: 'switch' | 'text' | 'list' = 'text') =>
+    ownSetting(parseDoc(text), ['sing-box'], { path: path.split('.'), kind }).state
+
+  it('tells what is not set', () => {
+    expect(state('mode: rule\n', 'log.level')).toBe('unset')
+    expect(state('sing-box:\n', 'log.level')).toBe('unset')
+    expect(state('sing-box: {log: {output: a}}\n', 'log.level')).toBe('unset')
+    expect(state('sing-box: {inbounds: [{tag: a}]}\n', 'inbounds.tun-in.mtu')).toBe('unset')
   })
 
-  it('tells local listeners from exposed ones', () => {
-    expect(isExposed('127.0.0.1:9090')).toBe(false)
-    expect(isExposed('[::1]:9090')).toBe(false)
-    expect(isExposed('localhost:9090')).toBe(false)
-    expect(isExposed(':9090')).toBe(true)
-    expect(isExposed('0.0.0.0:9090')).toBe(true)
+  it('reads values that fit the form, in mappings and lists by tag', () => {
+    expect(state('sing-box: {log: {level: warn}}\n', 'log.level')).toBe('set')
+    expect(state('sing-box: {ntp: {enabled: "true"}}\n', 'ntp.enabled', 'switch')).toBe('set')
+    expect(state('sing-box: {a: [b, c]}\n', 'a', 'list')).toBe('set')
+    // One value is as good as a list of one.
+    expect(state('sing-box: {a: b}\n', 'a', 'list')).toBe('set')
+    expect(state('sing-box: {inbounds: {tun-in: {mtu: 9}}}\n', 'inbounds.tun-in.mtu')).toBe('set')
+    expect(state('sing-box: {inbounds: [{tag: tun-in, mtu: 9}]}\n', 'inbounds.tun-in.mtu')).toBe(
+      'set',
+    )
+  })
+
+  it('leaves to YAML what a form cannot say', () => {
+    // Another kind of value.
+    expect(state('sing-box: {log: {level: [warn]}}\n', 'log.level')).toBe('other')
+    expect(state('sing-box: {ntp: {enabled: maybe}}\n', 'ntp.enabled', 'switch')).toBe('other')
+    expect(state('sing-box: {a: [{b: c}]}\n', 'a', 'list')).toBe('other')
+    // Something else where the way to it leads.
+    expect(state('sing-box: 3\n', 'log.level')).toBe('other')
+    expect(state('sing-box: {log: 3}\n', 'log.level')).toBe('other')
+    expect(state('sing-box: {inbounds: []}\n', 'inbounds.tun-in.mtu')).toBe('other')
+    // Taken away, or going over what is generated in another way.
+    expect(state('sing-box: {log: {level: null}}\n', 'log.level')).toBe('other')
+    expect(state('sing-box: {log: null}\n', 'log.level')).toBe('other')
+    expect(state('sing-box: {log!: {level: warn}}\n', 'log.level')).toBe('other')
+    expect(state('sing-box: {a+: [b]}\n', 'a', 'list')).toBe('other')
+    expect(state('sing-box: {+a: [b]}\n', 'a', 'list')).toBe('other')
+  })
+})
+
+describe('itemsOf', () => {
+  it('keeps the place of each text', () => {
+    expect(itemsOf(['', 'a', null, 1])).toEqual([
+      { text: 'a', at: 1 },
+      { text: '1', at: 3 },
+    ])
+    expect(itemsOf('a')).toEqual([{ text: 'a', at: 0 }])
+    expect(itemsOf(undefined)).toEqual([])
   })
 })

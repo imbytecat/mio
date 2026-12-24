@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { parse } from 'yaml'
 
-import { groupInfos } from '@/components/proxies/helpers'
+import { readGroups } from '@/components/groups/model'
 import type { Source } from '@/lib/types'
 import { edit, parseDoc } from '@/lib/yaml'
 
@@ -11,25 +11,24 @@ import {
   changed,
   checkDraft,
   distinct,
-  downloadHint,
+  draftOf,
   dropSource,
   formOf,
   groupsForNew,
   idOf,
   kindOf,
+  newDraft,
+  newForm,
   newNodeText,
   nodesFromYAML,
   providersOf,
   readNodes,
   refOf,
-  sameSpec,
   setDialer,
   specOf,
   validateForm,
-  validProxy,
   withDraft,
   writeNodes,
-  type Draft,
 } from './model'
 
 const source = (id: string, name: string, kind: Source['kind'] = 'subscription'): Source => ({
@@ -84,9 +83,92 @@ describe('nodes of a set', () => {
     expect(parse(written)).toEqual(parse(text))
   })
 
+  it('keeps what is written between the nodes with the one it is about', () => {
+    const text = `# 自己搭的
+
+# 家里，电信
+# 每月 1 号重启
+- name: 家宽
+  type: socks5
+  server: 10.0.0.1
+  port: 1080
+# 公司，勿动
+- name: 公司
+  type: http
+  server: 10.0.0.2 # 内网
+  port: 0808
+  # headers: {}
+# 到此为止
+`
+    const nodes = readNodes(text)
+    expect(nodes.map((n) => n.text)).toEqual([
+      '# 自己搭的\n\n# 家里，电信\n# 每月 1 号重启\nname: 家宽\ntype: socks5\nserver: 10.0.0.1\nport: 1080\n',
+      '# 公司，勿动\nname: 公司\ntype: http\nserver: 10.0.0.2 # 内网\nport: 0808\n# headers: {}\n# 到此为止\n',
+    ])
+    // Only the last line moves in, below the node it now belongs to.
+    expect(writeNodes(nodes)).toBe(text.replace('# 到此', '  # 到此'))
+    expect(readNodes(writeNodes(nodes)).map((n) => n.text)).toEqual(nodes.map((n) => n.text))
+    expect(writeNodes(nodes.toReversed()).startsWith('# 公司，勿动\n- name: 公司\n')).toBe(true)
+  })
+
+  it('writes what nodes share out for each', () => {
+    const nodes = readNodes(`- &base
+  name: a
+  type: ss
+  server: a.example.com
+  port: 8388
+  cipher: aes-128-gcm
+  password: &key x
+- <<: *base
+  name: b
+- {<<: *base, name: c, server: c.example.com, password: *key}
+`)
+    expect(nodes.map((n) => n.summary)).toEqual([
+      { name: 'a', type: 'ss', server: 'a.example.com', port: '8388' },
+      { name: 'b', type: 'ss', server: 'a.example.com', port: '8388' },
+      { name: 'c', type: 'ss', server: 'c.example.com', port: '8388' },
+    ])
+    const written = writeNodes(nodes.slice(1))
+    expect(written).not.toMatch(/[&*]/)
+    expect(parse(written)).toMatchObject([
+      { name: 'b', cipher: 'aes-128-gcm', password: 'x' },
+      { name: 'c', cipher: 'aes-128-gcm', password: 'x' },
+    ])
+  })
+
+  it('renames a node where it stands', () => {
+    const [node] = readNodes('# 家里\n- name: 001 # 主\n  type: direct\n')
+    expect(node!.summary.name).toBe('001')
+    expect(distinct([node!], ['001'])[0]!.text).toBe('# 家里\nname: 001 2 # 主\ntype: direct\n')
+  })
+
   it('keeps block scalars valid', () => {
     const text = writeNodes([{ text: 'name: a\ntype: ss\nnote: |\n  line one\n\n  line two\n' }])
     expect(parse(text)).toEqual([{ name: 'a', type: 'ss', note: 'line one\n\nline two\n' }])
+  })
+
+  it('takes a node written as a document of its own', () => {
+    const fields = 'name: a\ntype: http\nserver: b.example\nport: 1\n'
+    const flow = '{name: a, type: http, server: b.example, port: 1}\n'
+    for (const [typed, stored] of [
+      ['---\n' + fields, fields],
+      ['\uFEFF# 家里\n---\n' + fields + '...\n', '# 家里\n' + fields],
+      ['%YAML 1.2\n--- # 家里\n' + fields, '# 家里\n' + fields],
+      ['--- ' + flow, flow],
+      [fields + 'note: ---\n', fields + 'note: ---\n'],
+    ] as const) {
+      expect(checkDraft(newDraft(typed), [])).toMatchObject({
+        node: { text: stored, summary: { name: 'a' } },
+      })
+      expect(parse(writeNodes([{ text: stored }]))).toMatchObject([{ name: 'a', port: 1 }])
+    }
+  })
+
+  it('calls a node without a name after its server', () => {
+    const unnamed = '# 家里\ntype: http\nserver: b.example\nport: 1\n'
+    expect(checkDraft(newDraft(unnamed), [])).toMatchObject({
+      node: { text: unnamed + 'name: b.example\n', summary: { name: 'b.example' } },
+    })
   })
 
   it('names nodes going into a set apart from what it has', () => {
@@ -116,10 +198,9 @@ describe('nodes of a set', () => {
 
   it('saves what is typed in the editor, mistakes aside', () => {
     const set = readNodes('- {name: 家宽, type: socks5, server: 10.0.0.1, port: 1080}\n')
-    const text = newNodeText(set.map((n) => n.summary.name))
-    const fresh: Draft = { key: null, text, original: text, touched: false }
+    const fresh = newDraft(newNodeText(set.map((n) => n.summary.name)))
     // The template is no node yet; left as it is, it is no change either.
-    expect(checkDraft(fresh, set)).toEqual({ error: '缺少 server' })
+    expect(checkDraft(fresh, set)).toEqual({ error: '请填写服务器域名或 IP' })
     expect(withDraft(set, fresh, checkDraft(fresh, set))).toBe(set)
 
     const written = { ...fresh, text: 'name: 公司\ntype: http\nserver: 10.0.0.2\nport: 8080\n' }
@@ -132,12 +213,7 @@ describe('nodes of a set', () => {
     expect(withDraft(set, clash, checkDraft(clash, set))).toBe(set)
 
     const first = set[0]!
-    const edit: Draft = {
-      key: first.key,
-      text: first.text.replace('1080', '1081'),
-      original: first.text,
-      touched: false,
-    }
+    const edit = { ...draftOf(first), text: first.text.replace('1080', '1081') }
     const edited = withDraft(set, edit, checkDraft(edit, set))
     expect(edited).toHaveLength(1)
     expect(edited[0]).toMatchObject({ key: first.key, summary: { name: '家宽', port: '1081' } })
@@ -146,17 +222,17 @@ describe('nodes of a set', () => {
 
 describe('the library form', () => {
   it('saves only what is set', () => {
-    const form = formOf(null, 'subscription', 'https://sub.example.com/x', [])
-    expect(form.name).toBe('example')
+    const form = newForm('subscription', ['example'], 'https://sub.example.com/x')
+    expect(form.name).toBe('example 2')
     form.headers = 'User-Agent: clash.meta'
     form.renames = [
-      { key: 1, pattern: '^\\[(.+?)\\]', target: '$1 ' },
-      { key: 2, pattern: '', target: 'ignored' },
+      { pattern: '^\\[(.+?)\\]', target: '$1 ' },
+      { pattern: '', target: '' },
     ]
     form.set = { udp: true, tfo: undefined }
     form.flag = 'add'
     expect(specOf(form)).toEqual({
-      name: 'example',
+      name: 'example 2',
       kind: 'subscription',
       url: 'https://sub.example.com/x',
       header: { 'User-Agent': ['clash.meta'] },
@@ -175,26 +251,35 @@ describe('the library form', () => {
       flag: 'remove' as const,
       set: { 'skip-cert-verify': false, udp: true },
     }
-    const again = specOf(formOf(spec, 'nodes'))
+    const again = specOf(formOf(spec))
     // Nodes come back in block style, the way the sheet writes them.
+    expect(again).toEqual({ ...spec, nodes: again.nodes })
     expect(parse(again.nodes!)).toEqual(parse(spec.nodes))
-    expect(sameSpec(again, { ...spec, nodes: again.nodes! })).toBe(true)
-    expect(sameSpec(specOf(formOf(again, 'nodes')), again)).toBe(true)
-    expect(sameSpec(again, { ...again, prefix: '' })).toBe(false)
-    expect(sameSpec(again, { ...again, flag: 'add' })).toBe(false)
-    expect(sameSpec({ ...spec, set: { udp: true, 'skip-cert-verify': false } }, spec)).toBe(true)
+    expect(specOf(formOf(again))).toEqual(again)
+    const sub = { name: '机场', kind: 'subscription' as const, url: 'https://a.example/x' }
+    expect(specOf(formOf({ ...sub, interval: 86400 }))).toEqual({ ...sub, interval: 86400 })
+    expect(specOf(formOf({ ...sub, interval: 3600 }))).toEqual(sub)
   })
 
   it('checks names against the library', () => {
-    const form = formOf(null, 'nodes')
+    const form = newForm('nodes', [])
     expect(validateForm(form, [])).toEqual({ nodes: '至少添加一个节点' })
     form.name = 'A'
     expect(validateForm(form, ['A']).name).toBe('节点库中已存在同名来源')
   })
+
+  it('says what a subscription is missing', () => {
+    const form = newForm('subscription', [], 'https://sub.example.com/x')
+    form.renames = [{ pattern: '', target: '香港' }]
+    form.headers = 'User-Agent'
+    form.proxy = '127.0.0.1'
+    expect(Object.keys(validateForm(form, []))).toEqual(['proxy', 'headers', 'renames'])
+  })
 })
 
 describe('using sources in a profile', () => {
-  const groups = (text: string) => groupInfos(parseDoc(text))
+  const forNew = (text: string, providers: string[]) =>
+    groupsForNew(readGroups(parseDoc(text)), providers).map((g) => g.name)
 
   it('joins the groups that list every source, or lets include-all take it', () => {
     const lists = `proxy-groups:
@@ -202,12 +287,12 @@ describe('using sources in a profile', () => {
   - {name: 香港, type: url-test, use: [机场], filter: 港}
   - {name: 自动, type: url-test, include-all: true}
 `
-    expect(groupsForNew(groups(lists), ['机场', '家'])).toEqual(['全部'])
-    expect(groupsForNew(groups(lists), ['机场', '家', '备用'])).toEqual([])
+    expect(forNew(lists, ['机场', '家'])).toEqual(['全部'])
+    expect(forNew(lists, ['机场', '家', '备用'])).toEqual([])
     // The first source goes where devices see it.
     const plain = 'proxy-groups:\n  - {name: 选择, type: select, proxies: [DIRECT]}\n'
-    expect(groupsForNew(groups(plain), [])).toEqual(['选择'])
-    expect(groupsForNew(groups(lists), [])).toEqual([])
+    expect(forNew(plain, [])).toEqual(['选择'])
+    expect(forNew(lists, [])).toEqual([])
   })
 
   it('adds a source under a name of its own, and takes it away again', () => {
@@ -261,29 +346,5 @@ proxy-providers:
         机场: { type: 'http', url: 'mio://sources/bbbbbbbbbb', 'dialer-proxy': '中转' },
       },
     })
-  })
-})
-
-describe('downloads', () => {
-  it('takes proxies the way the server does', () => {
-    for (const ok of [
-      'http://127.0.0.1:7890',
-      'socks5://u:p@h:1080',
-      '192.168.1.2:7890',
-      'proxy.lan:8080',
-    ])
-      expect(validProxy(ok)).toBe(true)
-    for (const bad of ['ftp://h:21', '127.0.0.1', 'http://', 'http://h/path'])
-      expect(validProxy(bad)).toBe(false)
-  })
-
-  it('explains failed downloads', () => {
-    expect(downloadHint('上游返回 HTTP 403', false)).toContain('下载设置')
-    expect(downloadHint('上游返回 HTTP 403', true)).toContain('代理 IP')
-    expect(downloadHint('上游返回 HTTP 404', false)).toContain('失效')
-    expect(downloadHint('无法连接：connection refused', false)).toContain('下载设置')
-    expect(downloadHint('通过代理无法连接：connection refused', true)).toContain('代理服务状态')
-    expect(downloadHint('上游返回空内容', false)).toBeNull()
-    expect(downloadHint(undefined, false)).toBeNull()
   })
 })

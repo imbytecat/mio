@@ -1,78 +1,60 @@
 import { useQuery } from '@tanstack/react-query'
-import { AlertCircleIcon, PlusIcon, ServerIcon } from 'lucide-react'
+import { PlusIcon, ServerIcon } from 'lucide-react'
 import { useMemo, useRef, useState } from 'react'
-import { Link } from 'wouter'
 
 import { AdoptBanner } from '@/components/adopt-banner'
 import { providersOf } from '@/components/library/model'
 import { SourceSheet } from '@/components/library/source-sheet'
 import { ALL, AllNodes, providerSource, type SourceFilter } from '@/components/proxies/all-nodes'
-import { reveal } from '@/components/proxies/helpers'
 import { ProfileSources, takeSource } from '@/components/proxies/providers'
+import { SyntaxBanner } from '@/components/syntax-banner'
 import { Button } from '@/components/ui/button'
 import { Dialog } from '@/components/ui/dialog'
 import { Card, Empty } from '@/components/ui/misc'
-import { api } from '@/lib/api'
-import { useIntentOf } from '@/lib/intent'
+import { reveal, shownAs, useIntentOf } from '@/lib/intent'
+import { queries } from '@/lib/query'
 import type { Source } from '@/lib/types'
 import { namedItems } from '@/lib/yaml'
 import { docOf, useDoc, useEditor, useSyntaxError } from '@/store/editor'
 
-const selector = (attr: string, name: string) => `[${attr}="${globalThis.CSS.escape(name)}"]`
-
 type AfterAdd = (source: Source) => string | undefined
+
+/** What is added here is used here, unless it already is. */
+const take: AfterAdd = (src) =>
+  providersOf(docOf(useEditor.getState().text)).some((p) => p.id === src.id)
+    ? undefined
+    : takeSource(src)
 
 export function ProxiesPage() {
   const doc = useDoc()
   const syntax = useSyntaxError()
-  const library = useQuery({ queryKey: ['sources'], queryFn: api.sources })
+  const library = useQuery(queries.sources)
   const [picking, setPicking] = useState(false)
   const [afterAdd, setAfterAdd] = useState<AfterAdd | null>(null)
   const [source, setSource] = useState<SourceFilter>(ALL)
   const [query, setQuery] = useState('')
   const allRef = useRef<HTMLDivElement>(null)
 
-  const providers = useMemo(() => providersOf(doc), [doc])
-  const hasInlineNodes = namedItems(doc, 'proxies').length > 0
-  const empty =
-    library.isSuccess && library.data.length === 0 && providers.length === 0 && !hasInlineNodes
+  const hasSources = useMemo(() => providersOf(doc).length > 0, [doc])
+  const hasNodes = hasSources || namedItems(doc, 'proxies').length > 0
+  const empty = library.data?.length === 0 && !hasNodes
 
-  // What is added here is used here, unless it already is.
-  const take = (src: Source) =>
-    providersOf(docOf(useEditor.getState().text)).some((p) => p.id === src.id)
-      ? undefined
-      : takeSource(src)
   const add = (after: AfterAdd = take) => setAfterAdd(() => after)
-  const showNodes = (name: string) => {
-    setSource(providerSource(name))
-    setQuery('')
+  const close = () => setAfterAdd(null)
+  const show = (from: SourceFilter, name: string) => {
+    setSource(from)
+    setQuery(name)
     requestAnimationFrame(() =>
       allRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }),
     )
   }
-  useIntentOf('add-nodes', () => (library.data?.length === 0 ? add() : setPicking(true)))
-  useIntentOf('proxy-provider', (i) => reveal(selector('data-provider', i.name)))
-  useIntentOf('proxy', (i) => {
-    setSource(ALL)
-    setQuery(i.name)
-    requestAnimationFrame(() =>
-      allRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }),
-    )
-  })
-
-  const close = () => setAfterAdd(null)
+  useIntentOf('add-nodes', () => (empty ? add() : setPicking(true)), !library.isPending)
+  useIntentOf('proxy-provider', ({ name }) => reveal(shownAs('data-provider', name)))
+  useIntentOf('proxy', ({ name }) => show(ALL, name))
 
   return (
     <div className="mx-auto grid max-w-4xl grid-cols-1 gap-7 px-4 py-6 md:px-6">
-      {syntax && (
-        <div className="flex items-center gap-2 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm">
-          <AlertCircleIcon className="size-4 shrink-0 text-destructive" />
-          <span className="min-w-0 flex-1 truncate">YAML 语法错误，节点暂不可编辑：{syntax}</span>
-          <Button asChild size="xs" variant="outline">
-            <Link href="/yaml">修复 YAML</Link>
-          </Button>
-        </div>
-      )}
+      <SyntaxBanner />
       {!syntax && <AdoptBanner scope="nodes" />}
 
       {empty && !picking ? (
@@ -96,22 +78,11 @@ export function ProxiesPage() {
             onAdd={add}
             picking={picking}
             onPicking={setPicking}
-            onShowNodes={showNodes}
+            onShowNodes={(name) => show(providerSource(name), '')}
           />
-          {(providers.length > 0 || hasInlineNodes) && (
+          {hasNodes && (
             <div ref={allRef} className="scroll-mt-4">
-              <AllNodes
-                source={
-                  source !== ALL &&
-                  !providers.some((p) => providerSource(p.name) === source) &&
-                  source !== 'loose'
-                    ? ALL
-                    : source
-                }
-                onSource={setSource}
-                query={query}
-                onQuery={setQuery}
-              />
+              <AllNodes source={source} onSource={setSource} query={query} onQuery={setQuery} />
             </div>
           )}
         </>

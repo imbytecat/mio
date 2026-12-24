@@ -4,43 +4,32 @@ import {
   GlobeIcon,
   ListChecksIcon,
   ListIcon,
-  MoreHorizontalIcon,
   PencilIcon,
   PencilLineIcon,
   PlusIcon,
   RefreshCwIcon,
-  SearchIcon,
   Trash2Icon,
-  XIcon,
 } from 'lucide-react'
-import { useEffect, useState, type ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 
+import { RefreshAll } from '@/components/library/refresh-all'
 import { useLibrary } from '@/components/library/use-library'
-import { SectionHeader } from '@/components/proxies/section'
 import { GeoSection } from '@/components/rulesets/geo'
 import { BEHAVIOR, findsSet, intervalLabel, urlLabel } from '@/components/rulesets/model'
 import { RuleSetSheet, type RuleSetTarget } from '@/components/rulesets/sheet'
 import { Button } from '@/components/ui/button'
 import { Dialog } from '@/components/ui/dialog'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-  Tooltip,
-} from '@/components/ui/menu'
-import { Badge, Card, Empty, Spinner } from '@/components/ui/misc'
+import { SearchInput } from '@/components/ui/input'
+import { DropdownMenuItem, DropdownMenuSeparator, MoreMenu, Tooltip } from '@/components/ui/menu'
+import { Badge, Card, Empty, Loading, SectionHeader, Spinner } from '@/components/ui/misc'
 import { api, errorMessage } from '@/lib/api'
 import { useIntentOf } from '@/lib/intent'
+import { queries } from '@/lib/query'
 import type { RuleSet } from '@/lib/types'
-import { cn, timeAgo } from '@/lib/utils'
-
-const n = (v: number) => v.toLocaleString('zh-CN')
+import { cn, formatCount, quoted, timeAgo } from '@/lib/utils'
 
 function Status({ set, refreshing }: { set: RuleSet; refreshing: boolean }) {
   const st = set.state
-  const skipped = st.skipped ? ` · ${n(st.skipped)} 行未导入` : ''
   if (refreshing || st.status === 'pending') {
     return (
       <span className="flex items-center gap-1.5 text-muted-foreground">
@@ -61,7 +50,7 @@ function Status({ set, refreshing }: { set: RuleSet; refreshing: boolean }) {
     return (
       <Tooltip content={st.error}>
         <span className="truncate text-warning">
-          {n(st.count)} 条 · 最近一次更新失败
+          {formatCount(st.count)} 条 · 最近一次更新失败
           {st.fetched ? `，使用 ${timeAgo(st.fetched)}的缓存` : ''}
         </span>
       </Tooltip>
@@ -69,8 +58,8 @@ function Status({ set, refreshing }: { set: RuleSet; refreshing: boolean }) {
   }
   return (
     <span className="truncate text-muted-foreground">
-      {n(st.count)} 条{st.fetched ? ` · ${timeAgo(st.fetched)}更新` : ''}
-      {skipped}
+      {formatCount(st.count)} 条{st.fetched ? ` · ${timeAgo(st.fetched)}更新` : ''}
+      {!!st.skipped && ` · ${formatCount(st.skipped)} 行未导入`}
     </span>
   )
 }
@@ -117,7 +106,7 @@ function Row({
         className="hidden max-w-48 shrink-0 truncate text-xs text-muted-foreground md:block"
         title={used ? set.users.join('、') : undefined}
       >
-        {used ? `用于${set.users.map((u) => `「${u}」`).join('')}` : '未被引用'}
+        {used ? `用于${quoted(set.users)}` : '未被引用'}
       </span>
       <div className="flex shrink-0 items-center">
         {remote && (
@@ -133,34 +122,27 @@ function Row({
             </Button>
           </Tooltip>
         )}
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button variant="ghost" size="icon-xs" aria-label="更多操作">
-              <MoreHorizontalIcon />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent>
-            <DropdownMenuItem onSelect={onEdit}>
-              <PencilIcon />
-              编辑
+        <MoreMenu size="icon-xs">
+          <DropdownMenuItem onSelect={onEdit}>
+            <PencilIcon />
+            编辑
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={onPreview}>
+            <ListChecksIcon />
+            查看解析结果
+          </DropdownMenuItem>
+          {remote && (
+            <DropdownMenuItem onSelect={onRefresh}>
+              <RefreshCwIcon />
+              立即更新
             </DropdownMenuItem>
-            <DropdownMenuItem onSelect={onPreview}>
-              <ListChecksIcon />
-              查看解析结果
-            </DropdownMenuItem>
-            {remote && (
-              <DropdownMenuItem onSelect={onRefresh}>
-                <RefreshCwIcon />
-                立即更新
-              </DropdownMenuItem>
-            )}
-            <DropdownMenuSeparator />
-            <DropdownMenuItem destructive disabled={used} onSelect={onRemove}>
-              <Trash2Icon />
-              {used ? '已被配置引用，无法删除' : '删除'}
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
+          )}
+          <DropdownMenuSeparator />
+          <DropdownMenuItem destructive disabled={used} onSelect={onRemove}>
+            <Trash2Icon />
+            {used ? '已被配置引用，无法删除' : '删除'}
+          </DropdownMenuItem>
+        </MoreMenu>
       </div>
     </div>
   )
@@ -170,25 +152,25 @@ function Row({
 export function RuleSetsPage() {
   const { library, refresh, refreshing, remove } = useLibrary(
     'rulesets',
-    api.ruleSets,
+    queries.ruleSets,
     api.refreshRuleSet,
     api.deleteRuleSet,
   )
   const [sheet, setSheet] = useState<RuleSetTarget | null>(null)
   const [query, setQuery] = useState('')
-  const [opening, setOpening] = useState<string | null>(null)
   const list = library.data ?? []
   const found = list.filter((s) => findsSet(s, query))
   const remote = found.filter((s) => s.kind === 'remote')
   const manual = found.filter((s) => s.kind === 'manual')
 
-  useIntentOf('ruleset', (i) => setOpening(i.id))
-  useEffect(() => {
-    if (!opening || !library.data) return
-    setOpening(null)
-    const set = library.data.find((s) => s.id === opening)
-    if (set) setSheet({ set })
-  }, [opening, library.data])
+  useIntentOf(
+    'ruleset',
+    ({ id }) => {
+      const set = list.find((s) => s.id === id)
+      if (set) setSheet({ set })
+    },
+    library.isSuccess,
+  )
 
   const add = (kind: 'remote' | 'manual') => setSheet({ set: null, start: { kind } })
   const rows = (sets: RuleSet[], empty: string) =>
@@ -214,11 +196,7 @@ export function RuleSetsPage() {
 
   let body: ReactNode
   if (library.isPending) {
-    body = (
-      <div className="flex justify-center py-16">
-        <Spinner />
-      </div>
-    )
+    body = <Loading className="py-16" />
   } else if (library.isError) {
     body = <p className="text-sm text-destructive">{errorMessage(library.error)}</p>
   } else if (list.length === 0) {
@@ -245,31 +223,15 @@ export function RuleSetsPage() {
       </Card>
     )
   } else {
-    const remoteAll = list.filter((s) => s.kind === 'remote')
     body = (
       <>
-        <div className="relative max-w-sm">
-          <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-          <input
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={(e) => e.key === 'Escape' && setQuery('')}
-            placeholder="搜索名称、说明或地址"
-            spellCheck={false}
-            aria-label="搜索规则集"
-            className="h-8 w-full rounded-md border border-input bg-card pr-8 pl-8 text-sm shadow-xs outline-none placeholder:text-muted-foreground/70 focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/25"
-          />
-          {query && (
-            <button
-              type="button"
-              onClick={() => setQuery('')}
-              className="absolute top-1/2 right-2 -translate-y-1/2 rounded p-0.5 text-muted-foreground hover:bg-accent"
-              aria-label="清除搜索"
-            >
-              <XIcon className="size-3.5" />
-            </button>
-          )}
-        </div>
+        <SearchInput
+          value={query}
+          onChange={setQuery}
+          placeholder="搜索名称、说明或地址"
+          aria-label="搜索规则集"
+          className="max-w-sm"
+        />
         <div className="grid gap-10">
           <section className="grid gap-4">
             <SectionHeader
@@ -278,17 +240,7 @@ export function RuleSetsPage() {
               description="按设定的间隔自动更新。"
               actions={
                 <>
-                  {remoteAll.length > 1 && (
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => refresh.mutate(remoteAll.map((s) => s.id))}
-                      disabled={refresh.isPending}
-                    >
-                      <RefreshCwIcon className={cn(refresh.isPending && 'animate-spin')} />
-                      全部更新
-                    </Button>
-                  )}
+                  <RefreshAll entries={list.filter((s) => s.kind === 'remote')} refresh={refresh} />
                   <Button size="sm" onClick={() => add('remote')}>
                     <PlusIcon />
                     添加远程规则集

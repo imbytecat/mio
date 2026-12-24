@@ -10,7 +10,6 @@ service RuleSetService {
   rpc CreateRuleSet(CreateRuleSetRequest) returns (CreateRuleSetResponse);
   rpc UpdateRuleSet(UpdateRuleSetRequest) returns (UpdateRuleSetResponse);
   rpc DeleteRuleSet(DeleteRuleSetRequest) returns (DeleteRuleSetResponse);
-  rpc ReorderRuleSets(ReorderRuleSetsRequest) returns (ReorderRuleSetsResponse);
   rpc RefreshRuleSet(RefreshRuleSetRequest) returns (RefreshRuleSetResponse);
   rpc PreviewRuleSet(PreviewRuleSetRequest) returns (PreviewRuleSetResponse);
 }
@@ -81,10 +80,6 @@ message DeleteRuleSetRequest {
   string id = 1;
 }
 message DeleteRuleSetResponse {}
-message ReorderRuleSetsRequest {
-  repeated string ids = 1;
-}
-message ReorderRuleSetsResponse {}
 message RefreshRuleSetRequest {
   string id = 1;
 }

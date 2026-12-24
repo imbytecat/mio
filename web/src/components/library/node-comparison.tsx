@@ -1,29 +1,33 @@
 import { useVirtualizer } from '@tanstack/react-virtual'
-import { ArrowRightIcon, CheckIcon, CircleMinusIcon, RotateCcwIcon, SearchIcon } from 'lucide-react'
+import { ArrowRightIcon, CheckIcon, CircleMinusIcon, RotateCcwIcon } from 'lucide-react'
 import { useMemo, useRef, useState, type ReactNode } from 'react'
 
-import { DROP_REASON, typeLabel } from '@/components/proxies/helpers'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
+import { SearchInput } from '@/components/ui/input'
 import { Tooltip } from '@/components/ui/menu'
 import { Spinner } from '@/components/ui/misc'
 import type { PreviewNode } from '@/lib/types'
-import { cn } from '@/lib/utils'
+import { cn, finds } from '@/lib/utils'
+
+import { typeLabel } from './node'
 
 type Tab = 'all' | 'kept' | 'dropped' | 'renamed'
 
+/** Why a node is left out, see PreviewNode.dropped. */
+const DROP_REASON: Record<string, string> = {
+  type: '协议已排除',
+  exclude: '匹配排除规则',
+  filter: '未匹配保留条件',
+  duplicate: '节点名称重复',
+}
+
 /** Keep the source order stable while editing. The retained tab follows output order. */
 export function comparisonRows(nodes: PreviewNode[], tab: Tab, search: string) {
-  const terms = search.trim().toLowerCase().split(/\s+/).filter(Boolean)
   const rows = nodes.filter((n) => {
     if (tab === 'kept' && n.dropped) return false
     if (tab === 'dropped' && !n.dropped) return false
     if (tab === 'renamed' && (!n.original || n.dropped)) return false
-    if (!terms.length) return true
-    const haystack = [n.name, n.original, n.type, typeLabel(n.type), n.server]
-      .join(' ')
-      .toLowerCase()
-    return terms.every((term) => haystack.includes(term))
+    return finds(search, n.name, n.original, n.type, typeLabel(n.type), n.server)
   })
   return tab === 'kept' ? rows : rows.sort((a, b) => a.index - b.index)
 }
@@ -40,7 +44,6 @@ export function NodeComparison({
   message,
   from = '原始名称',
   format,
-  className,
 }: {
   nodes: PreviewNode[]
   busy: boolean
@@ -48,7 +51,6 @@ export function NodeComparison({
   message?: ReactNode
   from?: string
   format?: string | undefined
-  className?: string
 }) {
   const [tab, setTab] = useState<Tab>('all')
   const [search, setSearch] = useState('')
@@ -84,12 +86,7 @@ export function NodeComparison({
       : 'grid-cols-[minmax(0,1fr)_1rem_minmax(0,1fr)]',
   )
   return (
-    <div
-      className={cn(
-        'flex h-full min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border bg-card',
-        className,
-      )}
-    >
+    <div className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border bg-card">
       <div className="grid min-w-0 gap-3 p-3">
         <div className="flex items-center gap-2">
           <h3 className="text-sm font-semibold">节点预览</h3>
@@ -102,26 +99,21 @@ export function NodeComparison({
             </span>
           )}
           {busy && <Spinner className="size-3.5 text-muted-foreground" />}
-          <span className="ml-auto text-xs text-muted-foreground tabular" aria-live="polite">
+          <span className="ml-auto text-xs text-muted-foreground tabular-nums" aria-live="polite">
             {search.trim()
               ? '匹配 ' + rows.length + ' 个'
               : '保留 ' + (nodes.length - dropped) + ' / ' + nodes.length}
           </span>
         </div>
-        <div className="relative">
-          <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            aria-label="搜索预览节点"
-            type="search"
-            className="h-8 pl-8 text-[13px]"
-            placeholder="搜索节点名称、协议或服务器"
-            value={search}
-            onChange={(e) => {
-              setSearch(e.target.value)
-              reset()
-            }}
-          />
-        </div>
+        <SearchInput
+          aria-label="搜索预览节点"
+          placeholder="搜索节点名称、协议或服务器"
+          value={search}
+          onChange={(text) => {
+            setSearch(text)
+            reset()
+          }}
+        />
         <div className="flex flex-wrap items-center gap-1" role="group" aria-label="预览范围">
           {options.map(([value, label, n]) => (
             <button
@@ -129,7 +121,7 @@ export function NodeComparison({
               key={value}
               aria-pressed={tab === value}
               className={cn(
-                'flex items-center gap-1 rounded-md px-2 py-1.5 text-xs font-medium tabular transition-colors',
+                'flex items-center gap-1 rounded-md px-2 py-1.5 text-xs font-medium tabular-nums transition-colors',
                 tab === value ? 'bg-brand/10 text-brand' : 'text-muted-foreground hover:bg-muted',
               )}
               onClick={() => {

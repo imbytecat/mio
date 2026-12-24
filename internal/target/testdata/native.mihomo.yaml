@@ -1,0 +1,56 @@
+tun: {enable: true, stack: mips, gso: true}
+dns:
+  enable: true
+  enhanced-mode: fake-ip
+  fake-ip-filter-mode: rule
+  fake-ip-filter:
+    - RULE-SET,home,real-ip
+    - GEOSITE,geolocation-!cn,fake-ip
+    - DOMAIN-SUFFIX,example.net,real-ip
+    - GEOSITE,cn,real-ip
+    - MATCH,fake-ip
+  nameserver:
+    - 223.5.5.5
+    - 180.76.76.76
+  nameserver-policy: {"geosite:cn": 119.29.29.29}
+  cache-algorithm: arc
+geox-url:
+  geoip: https://mio.example.com/sub/TOKEN/geo/geoip
+  geosite: https://mio.example.com/sub/TOKEN/geo/geosite
+  mmdb: https://mio.example.com/sub/TOKEN/geo/mmdb
+  asn: https://mio.example.com/sub/TOKEN/geo/asn
+unified-delay: true
+tcp-concurrent: true
+sniffer:
+  enable: true
+  sniff: {TLS: {ports: [443, 8443]}}
+  skip-domain: ["+.push.apple.com"]
+proxies:
+  - {name: HK 01, type: ss, server: 192.0.2.1, port: 8388, cipher: aes-128-gcm, password: pw}
+  - {name: US 01, type: trojan, server: us.example.com, port: 443, password: pw, sni: us.example.com}
+proxy-groups:
+  - name: 选择
+    type: select
+    proxies: [HK 01, US 01, DIRECT]
+    icon: "https://example.com/选择.png"
+  - name: Auto
+    type: url-test
+    proxies: [HK 01, US 01]
+    url: https://www.gstatic.com/generate_204
+    interval: 600
+    lazy: false
+    hidden: true
+rule-providers:
+  home:
+    type: inline
+    behavior: classical
+    payload:
+      - DOMAIN-SUFFIX,lan
+      - IP-CIDR,10.0.0.0/8,no-resolve
+rules:
+  - PROCESS-NAME,frpc,DIRECT
+  - RULE-SET,home,DIRECT
+  - GEOSITE,cn,DIRECT
+  - GEOIP,CN,DIRECT
+  - DOMAIN-SUFFIX,example.com,Auto
+  - MATCH,选择

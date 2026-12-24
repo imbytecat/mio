@@ -72,7 +72,9 @@ func rpcErrors(next connect.ServerFunc) connect.ServerFunc {
 			return nil
 		}
 		out := rpcError(err)
-		if out.Code() == connect.CodeInternal || out.Code() == connect.CodeUnavailable {
+		// Waiting for a download is no failure.
+		_, waiting := errors.AsType[errGeo](err)
+		if out.Code() == connect.CodeInternal || out.Code() == connect.CodeUnavailable && !waiting {
 			slog.Error("请求处理失败", "procedure", spec.Procedure, "code", out.Code().String(), "error", err)
 		}
 		return out
@@ -91,7 +93,7 @@ func rpcError(err error) *connect.Error {
 		code = connect.CodeDeadlineExceeded
 	case errors.Is(err, store.ErrNotFound), errors.Is(err, auth.ErrNotFound), errors.Is(err, auth.ErrMCPKeyNotFound), errors.Is(err, auth.ErrMCPProfile):
 		code = connect.CodeNotFound
-	case errors.Is(err, store.ErrNameTaken), errors.Is(err, auth.ErrSetupDone):
+	case errors.As(err, new(store.NameTaken)), errors.Is(err, auth.ErrSetupDone):
 		code = connect.CodeAlreadyExists
 	case errors.Is(err, store.ErrConflict), errors.Is(err, update.ErrChanged), errors.Is(err, update.ErrBusy):
 		code = connect.CodeAborted
@@ -105,7 +107,7 @@ func rpcError(err error) *connect.Error {
 		code = connect.CodeFailedPrecondition
 	case errors.Is(err, update.ErrDisabled), errors.Is(err, auth.ErrCurrentPassword):
 		code = connect.CodePermissionDenied
-	case errors.Is(err, update.ErrCheck), errors.Is(err, update.ErrPackage):
+	case errors.Is(err, update.ErrCheck), errors.Is(err, update.ErrPackage), errors.As(err, new(errGeo)):
 		code = connect.CodeUnavailable
 	case errors.Is(err, store.ErrStorage), errors.Is(err, auth.ErrStorage), errors.Is(err, auth.ErrPasswordHash),
 		errors.Is(err, update.ErrInstall), errors.Is(err, update.ErrVerify),

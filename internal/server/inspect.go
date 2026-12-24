@@ -1,6 +1,8 @@
 package server
 
 import (
+	"cmp"
+	"container/list"
 	"context"
 	"errors"
 	"fmt"
@@ -8,38 +10,27 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"time"
 
 	"go.yaml.in/yaml/v3"
+	"golang.org/x/sync/singleflight"
 
 	v1 "github.com/imbytecat/mio/gen/mio/v1"
 	"github.com/imbytecat/mio/internal/node"
 	"github.com/imbytecat/mio/internal/profile"
-	"github.com/imbytecat/mio/internal/ruleset"
-	"github.com/imbytecat/mio/internal/source"
+	"github.com/imbytecat/mio/internal/rule"
 	"github.com/imbytecat/mio/internal/store"
 	"github.com/imbytecat/mio/internal/target"
 	"github.com/imbytecat/mio/internal/upstream"
 )
 
-type Usage struct {
-	Upload   int64
-	Download int64
-	Total    int64
-	Expire   int64
-}
-
 // parseUsage reads "upload=1; download=2; total=3; expire=4".
-func parseUsage(info string) *Usage {
+func parseUsage(info string) *v1.Usage {
 	if info == "" {
 		return nil
 	}
-	u := &Usage{}
-	for _, part := range strings.Split(info, ";") {
-		k, v, ok := strings.Cut(strings.TrimSpace(part), "=")
-		if !ok {
-			continue
-		}
+	u := &v1.Usage{}
+	for part := range strings.SplitSeq(info, ";") {
+		k, v, _ := strings.Cut(part, "=")
 		n, _ := strconv.ParseFloat(strings.TrimSpace(v), 64)
 		switch strings.TrimSpace(k) {
 		case "upload":
@@ -55,62 +46,30 @@ func parseUsage(info string) *Usage {
 	return u
 }
 
-// SourceState describes a proxy-provider or rule-provider.
-//
-//	ok       content known
-//	stale    content known, but the latest download failed
-//	pending  downloading for the first time
-//	error    no content, the download failed
-//	local    inline content
-type SourceState struct {
-	Status     string
-	Fetched    int64
-	Error      string
-	Usage      *Usage
-	Count      int
-	Total      int
-	Skipped    int
-	Refreshing bool
-	// Format is the detected input format of a subscription or rule list.
-	Format string
-}
-
-var sourceStatuses = map[string]v1.SourceStatus{
-	"ok":      v1.SourceStatus_SOURCE_STATUS_OK,
-	"stale":   v1.SourceStatus_SOURCE_STATUS_STALE,
-	"pending": v1.SourceStatus_SOURCE_STATUS_PENDING,
-	"error":   v1.SourceStatus_SOURCE_STATUS_ERROR,
-	"local":   v1.SourceStatus_SOURCE_STATUS_LOCAL,
-}
-
-func stateMessage(st SourceState) *v1.SourceState {
-	m := &v1.SourceState{
-		Status: sourceStatuses[st.Status], Fetched: st.Fetched, Error: st.Error,
-		Count: int32(st.Count), Total: int32(st.Total), Skipped: int32(st.Skipped), Refreshing: st.Refreshing, Format: st.Format,
-	}
-	if u := st.Usage; u != nil {
-		m.Usage = &v1.Usage{Upload: u.Upload, Download: u.Download, Total: u.Total, Expire: u.Expire}
-	}
-	return m
+// broken marks the state of something Mio has no use of, and says why.
+func broken(st *v1.SourceState, err error) *v1.SourceState {
+	st.Status, st.Error = v1.SourceStatus_SOURCE_STATUS_ERROR, err.Error()
+	return st
 }
 
 func diagnosticMessage(d profile.Diagnostic) *v1.Diagnostic {
-	out := &v1.Diagnostic{Code: d.Code, Line: int32(d.Line), Message: d.Message, Fix: d.Fix}
+	out := &v1.Diagnostic{Code: d.Code, Path: pathMessage(d.Path), Line: int32(d.Line), Message: d.Message, Fix: d.Fix}
 	switch d.Level {
 	case "warning":
 		out.Level = v1.Severity_SEVERITY_WARNING
 	case "error":
 		out.Level = v1.Severity_SEVERITY_ERROR
 	}
-	for _, part := range d.Path {
-		switch value := part.(type) {
-		case int:
-			out.Path = append(out.Path, &v1.PathSegment{Segment: &v1.PathSegment_Index{Index: int32(value)}})
-		case string:
-			out.Path = append(out.Path, &v1.PathSegment{Segment: &v1.PathSegment_Key{Key: value}})
-		}
-	}
 	return out
+}
+
+func pathMessage(path []any) []*v1.PathSegment {
+	return mapSlice(path, func(part any) *v1.PathSegment {
+		if i, ok := part.(int); ok {
+			return &v1.PathSegment{Segment: &v1.PathSegment_Index{Index: int32(i)}}
+		}
+		return &v1.PathSegment{Segment: &v1.PathSegment_Key{Key: part.(string)}}
+	})
 }
 
 func (s *Server) Inspect(_ context.Context, req *v1.InspectRequest) (*v1.InspectResponse, error) {
@@ -120,45 +79,58 @@ func (s *Server) Inspect(_ context.Context, req *v1.InspectRequest) (*v1.Inspect
 func (s *Server) inspect(text []byte, provider string) *v1.Inspection {
 	ins := &v1.Inspection{RuleSets: map[string]*v1.SourceState{}}
 	c, err := profile.Parse(text)
-	if err != nil {
-		ins.Error = err.Error()
+	if e, ok := errors.AsType[*profile.SyntaxError](err); ok {
+		ins.Error = diagnosticMessage(profile.Diagnostic{Level: "error", Line: e.Line, Message: e.Message})
 		return ins
 	}
-	states, placed, preview := s.placeProviders(c, provider)
-	ins.Providers, ins.Preview = mapValues(states, stateMessage), preview
-	diagnostics := append(c.Check(placed), s.libraryDiagnostics(c)...)
+	var placed map[string][]profile.ProviderNode
+	ins.Providers, placed, ins.Preview = s.placeProviders(c, provider)
+	ins.Diagnostics = mapSlice(s.diagnose(c, placed, s.atHand(c)), diagnosticMessage)
 	for _, p := range c.Proxies {
 		ins.Nodes = append(ins.Nodes, nodeMessage(node.Describe(p.Spec, "")))
 	}
 	for _, p := range c.ProxyProviders {
-		var renamed []string
 		for _, n := range placed[p.Name] {
 			d := nodeMessage(n.Summary)
 			if n.As != n.Name {
 				d.Name, d.Original = n.As, n.Name
-				renamed = append(renamed, n.As)
 			}
 			ins.Nodes = append(ins.Nodes, d)
 		}
-		if len(renamed) > 0 {
-			diagnostics = append(diagnostics, renamedWarning(p, renamed))
-		}
 	}
-	ins.Diagnostics = mapSlice(diagnostics, diagnosticMessage)
 	ins.Groups = mapValues(c.Members(placed), func(group profile.GroupMembers) *v1.GroupMembers {
 		return &v1.GroupMembers{Members: group.Members, Pending: group.Pending, Through: group.Through}
 	})
 	for _, p := range c.RuleProviders {
-		state, _ := s.ruleState(p)
-		ins.RuleSets[p.Name] = stateMessage(state)
+		ins.RuleSets[p.Name], _ = s.ruleState(p)
 	}
 	return ins
 }
 
+// diagnose checks a config by itself, against the libraries and against the
+// Geo databases and rule sets src has. The problems are in the order of the
+// lines they are about.
+func (s *Server) diagnose(c *profile.Config, placed map[string][]profile.ProviderNode, src profile.Sources) []profile.Diagnostic {
+	out := slices.Concat(c.Check(placed), s.libraryDiagnostics(c), c.CheckSources(src))
+	for _, p := range c.ProxyProviders {
+		var renamed []string
+		for _, n := range placed[p.Name] {
+			if n.As != n.Name {
+				renamed = append(renamed, n.As)
+			}
+		}
+		if len(renamed) > 0 {
+			out = append(out, renamedWarning(p, renamed))
+		}
+	}
+	slices.SortStableFunc(out, func(a, b profile.Diagnostic) int { return cmp.Compare(a.Line, b.Line) })
+	return out
+}
+
 // placeProviders resolves the device names and, for the requested provider
 // only, keeps a comparison with the original library entries.
-func (s *Server) placeProviders(c *profile.Config, provider string) (map[string]SourceState, map[string][]profile.ProviderNode, []*v1.PreviewNode) {
-	states := map[string]SourceState{}
+func (s *Server) placeProviders(c *profile.Config, provider string) (map[string]*v1.SourceState, map[string][]profile.ProviderNode, []*v1.PreviewNode) {
+	states := map[string]*v1.SourceState{}
 	known := map[string][]node.Summary{}
 	var preview []*v1.PreviewNode
 	for _, p := range c.ProxyProviders {
@@ -211,38 +183,31 @@ func renamedWarning(p profile.ProxyProvider, renamed []string) profile.Diagnosti
 
 // snapshotState fills the download part of a state. It returns the snapshot,
 // without body, when content is available.
-func (s *Server) snapshotState(req upstream.Request) (SourceState, *store.Snapshot) {
-	var st SourceState
+func (s *Server) snapshotState(req upstream.Request) (*v1.SourceState, *store.Snapshot) {
 	sn := s.fetcher.State(req)
-	if sn == nil || sn.Fetched == 0 {
-		if s.fetcher.Prefetch(req) {
-			st.Status = "pending"
-			return st, nil
-		}
-		st.Status = "error"
-		st.Error = "地址无效"
-		if sn != nil && sn.Error != "" {
-			st.Error = sn.Error
-		}
-		return st, nil
+	switch {
+	case sn != nil && sn.Fetched > 0:
+	case s.fetcher.Prefetch(req):
+		return &v1.SourceState{Status: v1.SourceStatus_SOURCE_STATUS_PENDING}, nil
+	case sn != nil && sn.Error != "":
+		return broken(&v1.SourceState{}, errors.New(sn.Error)), nil
+	default:
+		return broken(&v1.SourceState{}, errors.New("地址无效")), nil
 	}
-	st.Status = "ok"
-	st.Fetched = sn.Fetched
-	if sn.Error != "" && sn.Attempted > sn.Fetched {
-		st.Status = "stale"
-		st.Error = sn.Error
+	st := &v1.SourceState{Status: v1.SourceStatus_SOURCE_STATUS_OK, Fetched: sn.Fetched, Error: sn.Error, Refreshing: s.fetcher.Running(req)}
+	if sn.Error != "" {
+		st.Status = v1.SourceStatus_SOURCE_STATUS_STALE
 	}
-	st.Refreshing = s.fetcher.Running(req)
 	return st, sn
 }
 
 // proxyState describes a proxy-provider: the state of its source, and the
 // nodes devices get from it; nil nodes when they are not known yet. A
 // provider without a source of the library has none.
-func (s *Server) proxyState(p profile.ProxyProvider, compare bool) (SourceState, []node.Outcome) {
+func (s *Server) proxyState(p profile.ProxyProvider, compare bool) (*v1.SourceState, []node.Outcome) {
 	src, err := s.librarySource(p)
 	if err != nil {
-		return SourceState{Status: "error", Error: err.Error()}, []node.Outcome{}
+		return broken(&v1.SourceState{}, err), []node.Outcome{}
 	}
 	st, outcomes := s.sourceOutcomes(src.Spec)
 	if outcomes == nil {
@@ -250,53 +215,49 @@ func (s *Server) proxyState(p profile.ProxyProvider, compare bool) (SourceState,
 	}
 	// Most providers inherit the library unchanged. Skip a second copy of
 	// every mapping unless we need to compare names or apply local settings.
+	st.Total = st.Count
 	if !compare && !p.HasNodeRules() {
-		st.Total = st.Count
 		return st, outcomes
 	}
-	state, processed := outcomesOf(st, node.Kept(outcomes), p.NodeRules())
-	if processed == nil {
-		state.Count, state.Total = 0, st.Count
-		return state, []node.Outcome{}
+	if outcomes = outcomesOf(st, node.Kept(outcomes), p.NodeRules()); outcomes == nil {
+		st.Count = 0
+		return st, []node.Outcome{}
 	}
-	return state, processed
+	return st, outcomes
+}
+
+var settingKinds = map[string]v1.SettingKind{
+	target.Switch: v1.SettingKind_SETTING_KIND_SWITCH,
+	target.Choice: v1.SettingKind_SETTING_KIND_CHOICE,
+	target.Text:   v1.SettingKind_SETTING_KIND_TEXT,
+	target.Number: v1.SettingKind_SETTING_KIND_NUMBER,
+	target.List:   v1.SettingKind_SETTING_KIND_LIST,
+}
+
+func settingMessage(set target.Setting) *v1.Setting {
+	return &v1.Setting{
+		Path: set.Path, Label: set.Label, Hint: set.Hint, Kind: settingKinds[set.Kind], Default: set.Default,
+		Options: mapSlice(set.Options, func(o target.Option) *v1.SettingOption {
+			return &v1.SettingOption{Value: o.Value, Label: o.Label}
+		}),
+	}
 }
 
 func (s *Server) ListTargets(context.Context, *v1.ListTargetsRequest) (*v1.ListTargetsResponse, error) {
 	return &v1.ListTargetsResponse{Targets: mapSlice(target.All, func(t *target.Target) *v1.Target {
-		return &v1.Target{Id: t.ID, Name: t.Name, Install: t.Install, NativeSettings: t.NativeSettings}
+		return &v1.Target{
+			Id: t.ID, Name: t.Name, Requires: t.Requires, Install: t.Install, Extension: t.Ext,
+			Settings: mapSlice(t.Settings, func(g target.SettingGroup) *v1.SettingGroup {
+				return &v1.SettingGroup{Title: g.Title, Settings: mapSlice(g.Settings, settingMessage)}
+			}),
+			GroupSettings: mapSlice(t.GroupSettings, settingMessage),
+		}
 	})}, nil
 }
 
-// RefreshProviders downloads the named providers and returns a new inspection.
-func (s *Server) RefreshProviders(ctx context.Context, req *v1.RefreshProvidersRequest) (*v1.RefreshProvidersResponse, error) {
-	c, err := profile.Parse([]byte(req.Text))
-	if err != nil {
-		return nil, badRequest(err.Error())
-	}
-	var reqs []upstream.Request
-	for _, p := range c.ProxyProviders {
-		if src, err := s.librarySource(p); err == nil && src.Kind == source.Subscription && (req.All || slices.Contains(req.Proxies, p.Name)) {
-			reqs = append(reqs, src.Request())
-		}
-	}
-	for _, p := range c.RuleProviders {
-		if set, err := s.librarySet(p); err == nil && set.Kind == ruleset.Remote && (req.All || slices.Contains(req.Rules, p.Name)) {
-			reqs = append(reqs, set.Request())
-		}
-	}
-	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
-	defer cancel()
-	var wg sync.WaitGroup
-	for _, req := range reqs {
-		wg.Go(func() { s.fetcher.Fetch(ctx, req) })
-	}
-	wg.Wait()
-	return &v1.RefreshProvidersResponse{Inspection: s.inspect([]byte(req.Text), "")}, nil
-}
-
 func ruleMatchMessage(m profile.RuleMatch) *v1.RuleMatch {
-	return &v1.RuleMatch{Index: int32(m.Index), Rule: m.Rule, Target: m.Target, Detail: m.Detail, Reason: m.Reason}
+	return &v1.RuleMatch{Index: int32(m.Index), Line: int32(m.Line), Group: m.Group, Rule: m.Rule, Target: m.Target,
+		Detail: m.Detail, Reason: m.Reason}
 }
 
 func (s *Server) Resolve(_ context.Context, req *v1.ResolveRequest) (*v1.ResolveResponse, error) {
@@ -308,68 +269,43 @@ func (s *Server) Resolve(_ context.Context, req *v1.ResolveRequest) (*v1.Resolve
 	if err != nil {
 		return nil, badRequest(err.Error())
 	}
-	network := "tcp"
-	networkType := v1.Network_NETWORK_TCP
-	switch req.Network {
-	case v1.Network_NETWORK_UDP:
-		network, networkType = "udp", v1.Network_NETWORK_UDP
-	case v1.Network_NETWORK_TCP, v1.Network_NETWORK_UNSPECIFIED:
-	default:
+	network := cmp.Or(req.Network, v1.Network_NETWORK_TCP)
+	name, ok := map[v1.Network]string{v1.Network_NETWORK_TCP: "tcp", v1.Network_NETWORK_UDP: "udp"}[network]
+	if !ok {
 		return nil, badRequest("不支持的网络类型")
 	}
-	sets := func(name string) (*profile.RuleSet, string) {
-		p := c.RuleProvider(name)
-		if p == nil {
-			return nil, "规则集 " + name + " 不存在"
-		}
-		st, set := s.ruleState(*p)
-		if set != nil {
-			return set, ""
-		}
-		if st.Status == "pending" {
-			return nil, "规则集 " + name + " 正在下载"
-		}
-		return nil, "规则集 " + name + " " + st.Error
+	r := c.Resolve(rule.Query{Host: host, IP: ip, Port: port, Network: name}, s.atHand(c))
+	out := &v1.ResolveResponse{Host: host, Port: int32(port), Network: network, Unknown: mapSlice(r.Unknown, ruleMatchMessage)}
+	if ip.IsValid() {
+		out.Ip = ip.String()
 	}
-	var once sync.Once
-	var geo *profile.GeoSite
-	var geoErr error
-	geosite := func(code, host string) (bool, error) {
-		once.Do(func() { geo, geoErr = s.geosite(c.GeoURL("geosite")) })
-		if geoErr != nil {
-			return false, geoErr
-		}
-		return geo.Match(code, host)
-	}
-	r := c.Resolve(profile.Query{Host: host, IP: ip, Port: port, Network: network}, sets, geosite)
-	out := &v1.ResolveResponse{Host: r.Host, Ip: r.IP, Port: int32(r.Port), Network: networkType, Unknown: mapSlice(r.Unknown, ruleMatchMessage)}
 	if r.Match != nil {
 		out.Match = ruleMatchMessage(*r.Match)
 	}
 	return out, nil
 }
 
-var errGeoPending = errors.New("GeoSite 数据正在下载，稍后再试")
-
-// geosite loads the geosite data the config points at, or the default.
-func (s *Server) geosite(url string) (*profile.GeoSite, error) {
-	if url == "" {
-		url = profile.DefaultGeoURL("geosite")
+// atHand is what the panel can say right away about what a config depends
+// on. What Mio has no copy of starts to download.
+func (s *Server) atHand(c *profile.Config) profile.Sources {
+	return profile.Sources{
+		RuleSet: func(p profile.RuleProvider) (*profile.RuleSet, error) {
+			state, set := s.ruleState(p)
+			switch {
+			case set != nil:
+				return set, nil
+			case state.Status == v1.SourceStatus_SOURCE_STATUS_PENDING:
+				return nil, errors.New("正在下载")
+			}
+			return nil, errors.New(state.Error)
+		},
+		GeoSite: sync.OnceValues(func() (*profile.GeoSite, error) {
+			return loadGeo(s, c.GeoURL("geosite"), profile.LoadGeoSite)
+		}),
+		GeoIP: sync.OnceValues(func() (*profile.GeoIP, error) {
+			return loadGeo(s, c.GeoURL("geoip"), profile.LoadGeoIP)
+		}),
 	}
-	req := upstream.Request{Kind: upstream.KindGeo, URL: url}
-	sn := s.fetcher.State(req)
-	if sn == nil || sn.Fetched == 0 {
-		if s.fetcher.Prefetch(req) {
-			return nil, errGeoPending
-		}
-		if sn != nil && sn.Error != "" {
-			return nil, errors.New("GeoSite 数据下载失败：" + sn.Error)
-		}
-		return nil, errors.New("GeoSite 地址无效")
-	}
-	v, err := s.parsed("g", req, sn, func(body []byte) (any, error) { return profile.LoadGeoSite(body) })
-	g, _ := v.(*profile.GeoSite)
-	return g, err
 }
 
 func (s *Server) ConvertNodes(_ context.Context, req *v1.ConvertNodesRequest) (*v1.ConvertNodesResponse, error) {
@@ -389,97 +325,144 @@ func (s *Server) ConvertNodes(_ context.Context, req *v1.ConvertNodesRequest) (*
 	return &v1.ConvertNodesResponse{Format: parsed.Format.Label(), Proxies: out, Skipped: mapSlice(parsed.Skipped, skippedMessage)}, nil
 }
 
-// Compile returns a readable preview and sizes for the actual device file.
+var noteKinds = map[string]v1.NoteKind{
+	target.Lost:    v1.NoteKind_NOTE_KIND_LOST,
+	target.Changed: v1.NoteKind_NOTE_KIND_CHANGED,
+}
+
+// Compile returns the file devices get for a text, and what the format has
+// no words for.
 func (s *Server) Compile(ctx context.Context, req *v1.CompileRequest) (*v1.CompileResponse, error) {
 	base, _ := ctx.Value(originKey{}).(string)
 	t, ok := target.Lookup(req.Format)
 	if !ok {
 		return nil, badRequest("不支持输出格式「" + req.Format + "」")
 	}
-	compile := func(readable bool) ([]byte, error) {
-		c, err := profile.Parse([]byte(req.Text))
-		if err != nil {
-			return nil, badRequest(err.Error())
-		}
-		out, err := s.compile(ctx, t, c, base+"/sub/<令牌>/geo", readable)
-		if err != nil {
-			return nil, badRequest(err.Error())
-		}
-		return out, nil
-	}
-	text, err := compile(true)
+	c, err := profile.Parse([]byte(req.Text))
 	if err != nil {
+		return nil, badRequest(err.Error())
+	}
+	file, notes, err := s.compile(ctx, t, c, base+"/sub/<令牌>/geo")
+	if geo, ok := errors.AsType[errGeo](err); ok && geo.pending {
 		return nil, err
 	}
-	file, err := compile(false)
 	if err != nil {
-		return nil, err
+		return nil, badRequest(err.Error())
 	}
-	return &v1.CompileResponse{Text: string(text), Bytes: int64(len(file)), Gzip: int64(len(gzipped(file)))}, nil
+	return &v1.CompileResponse{
+		Text: string(file), Bytes: int64(len(file)), Gzip: int64(len(gzipped(file))),
+		Notes: mapSlice(notes, func(n target.Note) *v1.Note {
+			return &v1.Note{Kind: noteKinds[n.Kind], Path: pathMessage(n.Path), Message: n.Message}
+		}),
+	}, nil
 }
 
-// parseCache keeps parsed upstream content keyed by download, so repeated
-// inspections neither reload nor re-read large lists.
+// parseCache keeps what downloads were parsed into, so repeated inspections
+// neither reload nor re-read large lists. It has one version of each
+// download, and drops those not used for longest when all of them together
+// get too large.
 type parseCache struct {
+	flights singleflight.Group
+
 	mu    sync.Mutex
 	max   int
-	keys  []string
-	items map[string]cached
+	size  int
+	items map[string]*list.Element
+	// order has every *cached, the last used first.
+	order list.List
 }
 
 type cached struct {
-	value any
-	err   error
+	key, version string
+	value        any
+	err          error
+	size         int
 }
 
+// Sizes are in bytes of source text, which takes four to eight times the
+// memory once parsed. maxParsed is plenty for the lists people use.
+const (
+	maxParsed = 64 << 20
+	// itemSize is what an item takes besides its content.
+	itemSize = 4 << 10
+	// entrySize is about the length of a line in a rule list, to measure
+	// compressed lists by.
+	entrySize = 32
+)
+
 func newParseCache(max int) *parseCache {
-	return &parseCache{max: max, items: map[string]cached{}}
+	return &parseCache{max: max, items: map[string]*list.Element{}}
 }
 
 var errNoBody = errors.New("下载内容已丢失，请刷新")
 
-func (pc *parseCache) get(key string, load func() (any, error)) (any, error) {
+// get returns the value of key as of version, from load when the cache has
+// none or another one. load also says how large the value is.
+func (pc *parseCache) get(key, version string, load func() (any, int, error)) (any, error) {
 	pc.mu.Lock()
-	if c, ok := pc.items[key]; ok {
-		pc.mu.Unlock()
-		return c.value, c.err
-	}
-	pc.mu.Unlock()
-	v, err := load()
-	if errors.Is(err, errNoBody) {
-		return nil, err
-	}
-	pc.mu.Lock()
-	defer pc.mu.Unlock()
-	if _, ok := pc.items[key]; !ok {
-		pc.keys = append(pc.keys, key)
-		if len(pc.keys) > pc.max {
-			delete(pc.items, pc.keys[0])
-			pc.keys = pc.keys[1:]
+	if e, ok := pc.items[key]; ok {
+		if c := e.Value.(*cached); c.version == version {
+			pc.order.MoveToFront(e)
+			pc.mu.Unlock()
+			return c.value, c.err
 		}
 	}
-	pc.items[key] = cached{v, err}
+	pc.mu.Unlock()
+	// Clients ask for many parts of one download at once.
+	v, err, _ := pc.flights.Do(key+"\n"+version, func() (any, error) {
+		v, size, err := load()
+		if errors.Is(err, errNoBody) {
+			return nil, err
+		}
+		pc.mu.Lock()
+		defer pc.mu.Unlock()
+		if e, ok := pc.items[key]; ok {
+			pc.drop(e)
+		}
+		c := &cached{key, version, v, err, size + itemSize}
+		pc.items[key] = pc.order.PushFront(c)
+		pc.size += c.size
+		// The new value stays however large it is, as it is in use.
+		for pc.size > pc.max && pc.order.Len() > 1 {
+			pc.drop(pc.order.Back())
+		}
+		return v, err
+	})
 	return v, err
+}
+
+func (pc *parseCache) drop(e *list.Element) {
+	c := pc.order.Remove(e).(*cached)
+	delete(pc.items, c.key)
+	pc.size -= c.size
 }
 
 // parsed returns the parsed body of the download described by sn, which
 // carries no body itself.
 func (s *Server) parsed(kind string, req upstream.Request, sn *store.Snapshot, parse func([]byte) (any, error)) (any, error) {
-	key := kind + ":" + sn.Hash
-	return s.cache.get(key, func() (any, error) {
+	return s.cache.get(kind+":"+req.Key(), sn.Hash, func() (any, int, error) {
 		full := s.fetcher.Load(req)
 		if full == nil {
-			return nil, errNoBody
+			return nil, 0, errNoBody
 		}
-		return parse(full.Body)
+		v, err := parse(full.Body)
+		size := len(full.Body)
+		if set, ok := v.(*profile.RuleSet); ok && set != nil {
+			size = max(size, set.Count()*entrySize)
+		}
+		return v, size, err
 	})
 }
 
 func (s *Server) proxies(req upstream.Request, sn *store.Snapshot) (node.Result, error) {
 	v, err := s.parsed("p", req, sn, func(body []byte) (any, error) {
 		r, err := node.Parse(body)
-		// Skip records can contain the original subscription text.
-		r.Skipped = nil
+		// The text of an entry has an address and a password in it, which
+		// nobody needs to see to know which one it is.
+		r.Skipped = r.Refused()
+		for i := range r.Skipped {
+			r.Skipped[i].Text = r.Skipped[i].Name
+		}
 		return r, err
 	})
 	list, _ := v.(node.Result)

@@ -8,12 +8,16 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"iter"
 	"net/netip"
+	"regexp"
 	"slices"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"go.yaml.in/yaml/v3"
+	"golang.org/x/net/idna"
 )
 
 // Rule types. Readers translate other spellings to these; a type with one
@@ -41,10 +45,16 @@ const (
 	Match         = "MATCH" // everything: the final rule of a config
 )
 
+// RestOfLine are the types whose pattern may contain commas: the rest of the
+// line is the pattern, as Mihomo reads it.
+var RestOfLine = setOf(DomainRegex, "PROCESS-NAME-REGEX", "PROCESS-PATH-REGEX")
+
 // Rule is one condition of a rule list. A list has no policies: the rule
 // that uses the list decides where matching connections go.
 type Rule struct {
-	Type  string
+	Type string
+	// Value is what to look for. Names are written as DNS has them, see
+	// ASCII.
 	Value string
 	// NoResolve: an IP condition does not resolve a domain name to match.
 	NoResolve bool
@@ -54,12 +64,93 @@ type Rule struct {
 	Line string
 }
 
+// String writes a rule as Clash does.
+func (r Rule) String() string {
+	if len(r.Rules) > 0 {
+		parts := make([]string, len(r.Rules))
+		for i, child := range r.Rules {
+			parts[i] = "(" + child.String() + ")"
+		}
+		return r.Type + ",(" + strings.Join(parts, ",") + ")"
+	}
+	if r.Value == "" {
+		return r.Type
+	}
+	return r.Type + "," + r.Value
+}
+
+// All goes through a rule and all the conditions in it.
+func (r Rule) All() iter.Seq[Rule] {
+	return func(yield func(Rule) bool) { r.each(yield) }
+}
+
+func (r Rule) each(yield func(Rule) bool) bool {
+	return yield(r) && !slices.ContainsFunc(r.Rules, func(child Rule) bool { return !child.each(yield) })
+}
+
+// Below is the domain whose subdomains a rule with wildcards stands for, as
+// ".example.com" and "*.example.com" do; "" for any other rule.
+func (r Rule) Below() string {
+	prefix := "."
+	switch r.Type {
+	case DomainPattern:
+	case DomainWildcard:
+		prefix = "*."
+	default:
+		return ""
+	}
+	if domain, ok := strings.CutPrefix(r.Value, prefix); ok && IsDomain(domain) {
+		return domain
+	}
+	return ""
+}
+
+// Regex spells the wildcards of a rule as a regular expression, for clients
+// that have no such rules.
+func (r Rule) Regex() string {
+	if r.Type != DomainPattern {
+		text := regexp.QuoteMeta(r.Value)
+		return "^" + strings.NewReplacer(`\*`, `.*`, `\?`, `.`).Replace(text) + "$"
+	}
+	prefix, value := "", r.Value
+	if rest, ok := strings.CutPrefix(value, "+."); ok {
+		prefix, value = `(?:.+\.)?`, rest
+	} else if rest, ok := strings.CutPrefix(value, "."); ok {
+		prefix, value = `.+\.`, rest
+	}
+	labels := strings.Split(value, ".")
+	for i, l := range labels {
+		if l == "*" {
+			labels[i] = `[^.]+`
+		} else {
+			labels[i] = regexp.QuoteMeta(l)
+		}
+	}
+	return "^" + prefix + strings.Join(labels, `\.`) + "$"
+}
+
+// ASCII writes a domain name as DNS and TLS do, which is what clients
+// compare with. Wildcards stay as they are.
+func ASCII(name string) string {
+	if ascii(name) {
+		return name
+	}
+	if out, err := idna.ToASCII(name); err == nil {
+		return out
+	}
+	return name
+}
+
+func ascii(s string) bool {
+	return !strings.ContainsFunc(s, func(r rune) bool { return r >= utf8.RuneSelf })
+}
+
 // Why a line is skipped.
 const (
 	// Invalid lines are not anything Mio can read.
 	Invalid = "invalid"
-	// Unsupported lines are understood, but cannot be expressed as a rule
-	// of the target, such as AdBlock exceptions or Surge's USER-AGENT.
+	// Unsupported lines are understood, but there is no such rule here, such
+	// as AdBlock exceptions or Surge's USER-AGENT.
 	Unsupported = "unsupported"
 	// Ignored lines have nothing to match, such as a hosts file's own names.
 	Ignored = "ignored"
@@ -95,9 +186,17 @@ func (l *List) skip(line string, p *problem) {
 	l.Skipped = append(l.Skipped, Skip{Line: line, Kind: p.kind, Reason: p.reason})
 }
 
-// Parse reads a downloaded rule list, recognizing its format.
+// Parse reads a downloaded rule list, recognizing its format. A list it
+// returns has rules, or lines that yield none.
 func Parse(body []byte) (*List, error) {
-	body = bytes.TrimPrefix(body, []byte("\ufeff"))
+	list, err := parse(bytes.TrimPrefix(body, []byte("\ufeff")))
+	if err == nil && len(list.Rules)+len(list.Skipped) == 0 {
+		return nil, errors.New("内容仅包含注释，无有效规则")
+	}
+	return list, err
+}
+
+func parse(body []byte) (*List, error) {
 	trimmed := bytes.TrimSpace(body)
 	head := trimmed[:min(len(trimmed), 1024)]
 	switch {
@@ -115,11 +214,7 @@ func Parse(body []byte) (*List, error) {
 		// A JSON object, not a Nunjucks tag of a Surgio snippet.
 		return readStructured(body)
 	}
-	list := readText(string(body), false)
-	if len(list.Rules) == 0 && len(list.Skipped) == 0 {
-		return nil, errors.New("内容仅包含注释，无有效规则")
-	}
-	return list, nil
+	return readText(string(body), false), nil
 }
 
 // ParsePayload reads the payload of a rule-provider written into a Clash or
@@ -280,8 +375,8 @@ func isWildcard(s string) bool {
 	return s != "" && IsDomain(strings.NewReplacer("*", "a", "?", "a").Replace(s))
 }
 
-// readPrefix reads an IP prefix or a single address.
-func readPrefix(s string) (string, bool) {
+// Prefix reads an IP prefix or a single address, which it writes as one.
+func Prefix(s string) (string, bool) {
 	if _, err := netip.ParsePrefix(s); err == nil {
 		return s, true
 	}
@@ -289,44 +384,6 @@ func readPrefix(s string) (string, bool) {
 		return netip.PrefixFrom(a, a.BitLen()).String(), true
 	}
 	return "", false
-}
-
-// check validates a rule's value for its type and writes it one way.
-func (r *Rule) check() *problem {
-	switch r.Type {
-	case Match:
-		r.Value = ""
-		return nil
-	case Domain, DomainSuffix:
-		v := strings.ToLower(strings.TrimSuffix(r.Value, "."))
-		if r.Type == DomainSuffix {
-			v = strings.TrimPrefix(strings.TrimPrefix(v, "+"), ".")
-		}
-		if !IsDomain(v) {
-			return invalid("不是有效的域名")
-		}
-		r.Value = v
-	case DomainWildcard:
-		v := strings.ToLower(r.Value)
-		if !isWildcard(v) {
-			return invalid("不是有效的域名通配符")
-		}
-		r.Value = v
-	case DomainKeyword:
-		r.Value = strings.ToLower(r.Value)
-	case IPCIDR, SrcIPCIDR:
-		p, ok := readPrefix(r.Value)
-		if !ok {
-			return invalid("不是有效的 IP 段")
-		}
-		r.Value = p
-	case Network:
-		r.Value = strings.ToLower(r.Value)
-	}
-	if r.Value == "" && len(r.Rules) == 0 {
-		return invalid("缺少匹配内容")
-	}
-	return nil
 }
 
 // format names what a text list was written for by its most common syntax.

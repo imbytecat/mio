@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { create } from 'zustand'
 
+import type { Path } from './rules'
 import { isMac } from './utils'
 
 /**
@@ -8,57 +9,66 @@ import { isMac } from './utils'
  * reveal something. Pages consume and clear the request they handle.
  */
 export type Intent =
-  | { kind: 'rule'; index: number }
+  /** By its number among all rules, or its place in the config, which may be that of a group. */
+  | { kind: 'rule'; at: number | Path }
   | { kind: 'group'; name: string }
   | { kind: 'proxy-provider'; name: string }
   | { kind: 'rule-provider'; name: string }
   | { kind: 'proxy'; name: string }
+  /** The row of a setting, or its line when the form has none for it. */
+  | { kind: 'setting'; path: Path; line?: number | undefined }
   | { kind: 'line'; line: number }
   | { kind: 'add-rule' }
-  | { kind: 'new-section' }
+  | { kind: 'new-rule-group' }
   | { kind: 'add-nodes' }
   | { kind: 'add-link' }
   | { kind: 'ruleset'; id: string }
 
-const useIntent = create<{ intent: Intent | null; nonce: number }>(() => ({
-  intent: null,
-  nonce: 0,
-}))
+const useIntent = create<{ intent: Intent | null }>(() => ({ intent: null }))
 
 export function request(intent: Intent) {
-  useIntent.setState((s) => ({ intent, nonce: s.nonce + 1 }))
+  useIntent.setState({ intent })
 }
 
-function consume() {
-  useIntent.setState({ intent: null })
-}
-
-/** Runs handler for intents of one kind, once each. */
+/** Runs handler for intents of one kind, once each, as soon as the page is ready for them. */
 export function useIntentOf<K extends Intent['kind']>(
   kind: K,
   handler: (intent: Extract<Intent, { kind: K }>) => void,
+  ready = true,
 ) {
   const intent = useIntent((s) => s.intent)
-  const nonce = useIntent((s) => s.nonce)
   const ref = useRef(handler)
   ref.current = handler
   useEffect(() => {
-    if (intent?.kind === kind) {
-      consume()
+    if (ready && intent?.kind === kind) {
+      useIntent.setState({ intent: null })
       // Let the page render the target first.
       requestAnimationFrame(() => ref.current(intent as Extract<Intent, { kind: K }>))
     }
-  }, [intent, nonce, kind])
+  }, [intent, kind, ready])
+}
+
+/** The element that shows something, by an attribute that names it. */
+export const shownAs = (attribute: string, name: string) =>
+  document.querySelector(`[${attribute}="${CSS.escape(name)}"]`)
+
+/** Scrolls an element into view and plays the highlight animation. */
+export function reveal(el: Element | null) {
+  if (!el) return
+  el.scrollIntoView({ block: 'center', behavior: 'smooth' })
+  el.classList.remove('flash')
+  // Restart the animation when it is still running: force a reflow.
+  el.getBoundingClientRect()
+  el.classList.add('flash')
+  setTimeout(() => el.classList.remove('flash'), 1900)
 }
 
 // ---------------------------------------------------------------------------
 
 function isTyping(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false
-  return Boolean(
-    target.closest(
-      'input, textarea, select, [contenteditable="true"], .cm-editor, [role="dialog"] [cmdk-input]',
-    ),
+  return (
+    target instanceof HTMLElement &&
+    target.closest('input, textarea, select, [contenteditable="true"], .cm-editor') !== null
   )
 }
 

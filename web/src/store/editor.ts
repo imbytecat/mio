@@ -1,12 +1,14 @@
 import { Code } from '@connectrpc/connect'
 import { useMemo } from 'react'
+import { toast } from 'sonner'
 import { create } from 'zustand'
 
 import { api, isCode, draftConflict, errorMessage } from '@/lib/api'
-import { queryClient } from '@/lib/query'
-import { pruneRuleSets } from '@/lib/rulesets'
+import { downloading } from '@/lib/library'
+import { queries, queryClient } from '@/lib/query'
+import { pruneRuleSets, ruleSetNamesInUse } from '@/lib/rulesets'
 import type { Diagnostic, Inspection, Profile } from '@/lib/types'
-import { describeYamlError, edit, outboundNames, parseDoc, type Doc } from '@/lib/yaml'
+import { edit, outboundNames, parseDoc, type Doc } from '@/lib/yaml'
 
 interface Entry {
   text: string
@@ -69,6 +71,19 @@ const SAVE_DELAY = 500
 
 let timer: ReturnType<typeof setTimeout> | null = null
 let inflight: Promise<void> | null = null
+/** Counts the changes made from here, to tell replies from before one from those after. */
+let changes = 0
+/**
+ * What was sent since the server last answered. It may have any of it, as
+ * when only the reply got lost.
+ */
+let unanswered: string[] = []
+
+/** Whether the server may have another draft than the one shown. */
+export function isUnsaved(): boolean {
+  const { text, saved } = get()
+  return text !== saved || unanswered.length > 0
+}
 
 function scheduleSave(delay = SAVE_DELAY) {
   if (timer) clearTimeout(timer)
@@ -81,32 +96,29 @@ function scheduleSave(delay = SAVE_DELAY) {
 async function save(): Promise<void> {
   while (inflight) await inflight
   const s = get()
-  if (!s.profileId || s.conflict || s.text === s.saved) {
-    if (s.status === 'saving') set({ status: 'idle' })
+  if (!s.profileId || s.conflict) return
+  if (!isUnsaved()) {
+    if (s.status !== 'idle') set({ status: 'idle', saveError: null })
     return
   }
   const { profileId: id, text, rev } = s
+  unanswered = [...unanswered, text].slice(-HISTORY_LIMIT)
   set({ status: 'saving' })
   inflight = (async () => {
     try {
       const res = await api.saveDraft(id, text, rev)
+      changes++
       if (get().profileId !== id) return
       const pending = get().text !== text
-      set({ rev: res.rev, saved: text, status: pending ? 'saving' : 'idle', saveError: null })
-      setInspection(res.inspection)
+      stored({ rev: res.rev, text })
+      set({ status: pending ? 'saving' : 'idle', saveError: null })
+      setInspection(res.inspection, text)
       if (pending) scheduleSave(0)
-      // The global library rows show the profiles using each resource.
-      for (const kind of ['sources', 'rulesets']) {
-        const refs = (v: string) =>
-          v.match(new RegExp('mio://' + kind + '/[a-z0-9]+', 'gi'))?.join('|')
-        if (refs(s.saved) !== refs(text)) void queryClient.invalidateQueries({ queryKey: [kind] })
-      }
-      void queryClient.invalidateQueries({ queryKey: ['profiles'] })
     } catch (err) {
       if (get().profileId !== id) return
       const conflict = draftConflict(err)
       if (conflict) {
-        set({ status: 'conflict', conflict })
+        meet(conflict)
       } else if (isCode(err, Code.Unauthenticated)) {
         set({ status: 'error', saveError: '登录已过期，请重新登录后继续' })
       } else {
@@ -120,6 +132,43 @@ async function save(): Promise<void> {
   await inflight
 }
 
+interface Draft {
+  rev: number
+  text: string
+}
+
+/** The server has a draft that came from here. */
+function stored({ rev, text }: Draft) {
+  const before = get().saved
+  unanswered = []
+  set({ rev, saved: text })
+  // The global library rows show the profiles using each resource.
+  for (const kind of ['sources', 'rulesets']) {
+    const refs = (v: string) => v.match(new RegExp('mio://' + kind + '/[a-z0-9]+', 'gi'))?.join('|')
+    if (refs(before) !== refs(text)) void queryClient.invalidateQueries({ queryKey: [kind] })
+  }
+  void queryClient.invalidateQueries(queries.profiles)
+}
+
+/** The server has another draft than was known here. Returns whether it is loaded in place of the text. */
+function meet(theirs: Draft): boolean {
+  const s = get()
+  if (unanswered.includes(theirs.text)) {
+    // Saved from here, only the reply got lost.
+    stored(theirs)
+    if (s.text === theirs.text) void refreshInspection()
+    scheduleSave(0)
+    return false
+  }
+  unanswered = []
+  if (s.text !== s.saved && s.text !== theirs.text) {
+    set({ status: 'conflict', conflict: theirs })
+    return false
+  }
+  takeDraft(theirs)
+  return s.text !== theirs.text
+}
+
 /** Saves now. Resolves once the server has the current text. */
 export async function flush(): Promise<boolean> {
   if (timer) {
@@ -127,38 +176,93 @@ export async function flush(): Promise<boolean> {
     timer = null
   }
   await save()
-  const s = get()
-  return s.text === s.saved && !s.conflict
+  return !isUnsaved() && !get().conflict
 }
 
 // ---------------------------------------------------------------------------
-// Editing
+// Loading
+
+/** What the editor shows of a profile besides its draft. */
+const about = (p: Profile) => ({
+  name: p.name,
+  published: p.publishedBody,
+  publishedNumber: p.published?.number ?? null,
+  publishedAt: p.published?.created ?? 0,
+  usage: p.usage,
+})
+
+/** A profile as the server had it after `since` changes made from here. */
+export interface Snapshot {
+  profile: Profile
+  since: number
+}
+
+export async function fetchProfile(id: string): Promise<Snapshot> {
+  const since = changes
+  return { profile: await api.profile(id), since }
+}
 
 export function loadProfile(p: Profile) {
   if (timer) clearTimeout(timer)
   timer = null
+  unanswered = []
   stopFollowing()
   set({
     ...initial,
+    ...about(p),
     profileId: p.id,
-    name: p.name,
     text: p.draft,
     saved: p.draft,
     rev: p.draftRev,
-    published: p.publishedBody,
-    publishedNumber: p.published?.number ?? null,
-    publishedAt: p.published?.created ?? 0,
-    usage: p.usage,
   })
+  void refreshInspection()
+}
+
+/**
+ * Takes in how the server has the loaded profile now: an agent, another
+ * window or a restored backup may have changed it. Its draft is loaded when
+ * nothing is unsaved here, and is a conflict otherwise. Resolves to whether
+ * the text was replaced.
+ */
+export async function syncProfile({ profile: p, since }: Snapshot): Promise<boolean> {
+  while (inflight) await inflight
+  if (get().profileId !== p.id) return false
+  if (since !== changes) {
+    // Sent before a change made here, the reply may be the older one.
+    void queryClient.invalidateQueries({ queryKey: ['profile', p.id] })
+    return false
+  }
+  set(about(p))
+  const s = get()
+  if (p.draftRev === s.rev && p.draft === s.saved) return false
+  return meet({ rev: p.draftRev, text: p.draft })
+}
+
+/** Goes on with the server's draft. Undoable, so nothing typed here is lost for good. */
+function takeDraft({ rev, text }: Draft) {
+  const s = get()
+  set({ rev, saved: text, status: 'idle', saveError: null, conflict: null })
+  if (text !== s.text) {
+    set({
+      text,
+      past: [...s.past, { text: s.text, label: '载入服务器上的草稿' }].slice(-HISTORY_LIMIT),
+      future: [],
+      lastEdit: null,
+    })
+  }
   void refreshInspection()
 }
 
 export function unloadProfile() {
   if (timer) clearTimeout(timer)
   timer = null
+  unanswered = []
   stopFollowing()
   set(initial)
 }
+
+// ---------------------------------------------------------------------------
+// Editing
 
 /**
  * Replaces the draft text. Edits with the same coalesce key in quick
@@ -180,17 +284,35 @@ export function setText(text: string, label = '编辑', coalesce?: string) {
 }
 
 /**
- * Applies a structured edit to the draft as one undo step. Returns false
- * when the draft has YAML errors and cannot be edited structurally.
- * Rule-providers of library sets that nothing refers to anymore go with
- * the edit that left them unused.
+ * Replaces the draft text with what a request made of it. Returns false,
+ * changing nothing, when it was edited or another profile opened meanwhile.
  */
-export function apply(fn: (doc: Doc) => void, label = '编辑'): boolean {
+export function setTextFrom(
+  from: Pick<EditorState, 'profileId' | 'text'>,
+  text: string,
+  label: string,
+): boolean {
+  const s = get()
+  if (s.profileId !== from.profileId || s.text !== from.text) return false
+  setText(text, label)
+  return true
+}
+
+/**
+ * Edits the draft as one undo step. When its YAML has errors it changes
+ * nothing, says so and returns false. Rule-providers of library sets that
+ * nothing refers to anymore go with the edit that left them unused.
+ */
+export function change(label: string, fn: (doc: Doc) => void): boolean {
   const next = edit(get().text, (doc) => {
+    const used = ruleSetNamesInUse(doc)
     fn(doc)
-    pruneRuleSets(doc)
+    pruneRuleSets(doc, used)
   })
-  if (next === null) return false
+  if (next === null) {
+    toast.error('YAML 语法错误，请先在 YAML 页修复')
+    return false
+  }
   setText(next, label)
   return true
 }
@@ -207,66 +329,48 @@ export function undoAction() {
   }
 }
 
-export function undo(): string | null {
+/** Goes to the last text of one list, and leaves the one there is now in the other. */
+function step(from: 'past' | 'future', to: 'past' | 'future', did: string) {
   const s = get()
-  const last = s.past[s.past.length - 1]
-  if (!last) return null
+  const entry = s[from].at(-1)
+  if (!entry) return
   set({
-    text: last.text,
-    past: s.past.slice(0, -1),
-    future: [...s.future, { text: s.text, label: last.label }],
+    text: entry.text,
+    [from]: s[from].slice(0, -1),
+    [to]: [...s[to], { text: s.text, label: entry.label }],
     lastEdit: null,
   })
   scheduleSave()
-  return last.label
+  toast(`${did}：${entry.label}`, { duration: 1500 })
 }
 
-export function redo(): string | null {
-  const s = get()
-  const next = s.future[s.future.length - 1]
-  if (!next) return null
-  set({
-    text: next.text,
-    future: s.future.slice(0, -1),
-    past: [...s.past, { text: s.text, label: next.label }],
-    lastEdit: null,
-  })
-  scheduleSave()
-  return next.label
-}
+export const undo = () => step('past', 'future', '已撤销')
+export const redo = () => step('future', 'past', '已重做')
 
 /** After a conflict: keep this browser's text, or take the server's. */
 export function resolveConflict(choice: 'mine' | 'theirs') {
   const c = get().conflict
   if (!c) return
-  if (choice === 'mine') {
-    set({ conflict: null, rev: c.rev, status: 'saving' })
-    scheduleSave(0)
+  if (choice === 'theirs') {
+    takeDraft(c)
     return
   }
-  const s = get()
-  // Taking theirs is undoable, so nothing typed here is lost for good.
-  set({
-    conflict: null,
-    rev: c.rev,
-    saved: c.text,
-    text: c.text,
-    status: 'idle',
-    past: [...s.past, { text: s.text, label: '载入其他窗口的修改' }].slice(-HISTORY_LIMIT),
-    future: [],
-  })
-  void refreshInspection()
+  // Theirs is what the server has now, so this text counts as unsaved again.
+  set({ conflict: null, rev: c.rev, saved: c.text, status: 'saving' })
+  scheduleSave(0)
 }
 
 export function markPublished(text: string, number: number, at: number) {
+  changes++
   set({ published: text, publishedNumber: number, publishedAt: at })
-  void queryClient.invalidateQueries({ queryKey: ['profiles'] })
+  void queryClient.invalidateQueries(queries.profiles)
   void queryClient.invalidateQueries({ queryKey: ['versions'] })
   for (const kind of ['sources', 'rulesets'])
     void queryClient.invalidateQueries({ queryKey: [kind] })
 }
 
 export function renameLoaded(name: string) {
+  changes++
   set({ name })
 }
 
@@ -277,7 +381,7 @@ export async function refreshInspection() {
   try {
     const inspection = await api.inspect(text)
     const current = get()
-    if (current.profileId === profileId && current.text === text) setInspection(inspection)
+    if (current.profileId === profileId && current.text === text) setInspection(inspection, text)
   } catch {
     // The next save brings a new inspection.
   }
@@ -292,14 +396,14 @@ function stopFollowing() {
   follow = null
 }
 
-function setInspection(inspection: Inspection) {
-  set({ inspection })
+/** Takes in what the server says about a text. */
+function setInspection({ error, ...inspection }: Inspection, about: string) {
+  // The parser here tells of the errors it finds too, and as one types.
+  const more = error && docOf(about).errors.length === 0
+  set({ inspection: more ? { ...inspection, error } : inspection })
   stopFollowing()
-  const sources = [
-    ...Object.values(inspection.providers ?? {}),
-    ...Object.values(inspection.ruleSets ?? {}),
-  ]
-  if (sources.some((s) => s.status === 'pending' || s.refreshing)) {
+  const states = [...Object.values(inspection.providers), ...Object.values(inspection.ruleSets)]
+  if (states.some(downloading)) {
     follow = setTimeout(() => {
       follow = null
       void refreshInspection()
@@ -313,7 +417,7 @@ function setInspection(inspection: Inspection) {
 let cachedText: string | null = null
 let cachedDoc: Doc | null = null
 
-/** The parsed draft. Shared and read-only: edit through apply(). */
+/** The parsed draft. Shared and read-only: edit through change(). */
 export function docOf(text: string): Doc {
   if (text !== cachedText || !cachedDoc) {
     cachedDoc = parseDoc(text)
@@ -340,13 +444,13 @@ export function useOutboundNames(): { groups: string[]; proxies: string[] } {
   }, [doc, nodes])
 }
 
-/** YAML syntax problems of the current text, before the server sees it. */
+/** Why the text cannot be read as YAML: said here as one types, else by the server, which decides. */
 export function useSyntaxError(): string | null {
-  const doc = useDoc()
-  const e = doc.errors[0]
-  if (!e) return null
-  const line = e.linePos?.[0].line
-  return line ? `${describeYamlError(e)}（第 ${line} 行）` : describeYamlError(e)
+  const e = useDoc().errors[0]
+  const theirs = useEditor((s) => s.inspection?.error)
+  const message = e ? e.message : theirs?.message
+  const line = e ? e.linePos?.[0].line : theirs?.line
+  return message ? message + (line ? `（第 ${line} 行）` : '') : null
 }
 
 const EMPTY: Diagnostic[] = []
@@ -360,14 +464,15 @@ export function diagnosticsAt(list: Diagnostic[], ...prefix: (string | number)[]
   return list.filter((d) => prefix.every((p, i) => d.path[i] === p))
 }
 
-export function useDirty(): boolean {
-  return useEditor((s) => s.publishedNumber === null || s.text !== s.published)
-}
+const dirty = (s: EditorState): boolean => s.publishedNumber === null || s.text !== s.published
+
+/** Whether devices get something else than the draft. */
+export const isDirty = (): boolean => dirty(get())
+export const useDirty = (): boolean => useEditor(dirty)
 
 if (typeof window !== 'undefined') {
   window.addEventListener('beforeunload', (e) => {
-    const s = get()
-    if (s.profileId && s.text !== s.saved) {
+    if (get().profileId && isUnsaved()) {
       void flush()
       e.preventDefault()
     }

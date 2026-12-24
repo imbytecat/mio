@@ -36,9 +36,6 @@ const (
 	// RuleSetServiceDeleteRuleSetProcedure is the procedure name of the RuleSetService's DeleteRuleSet
 	// RPC.
 	RuleSetServiceDeleteRuleSetProcedure = "/mio.v1.RuleSetService/DeleteRuleSet"
-	// RuleSetServiceReorderRuleSetsProcedure is the procedure name of the RuleSetService's
-	// ReorderRuleSets RPC.
-	RuleSetServiceReorderRuleSetsProcedure = "/mio.v1.RuleSetService/ReorderRuleSets"
 	// RuleSetServiceRefreshRuleSetProcedure is the procedure name of the RuleSetService's
 	// RefreshRuleSet RPC.
 	RuleSetServiceRefreshRuleSetProcedure = "/mio.v1.RuleSetService/RefreshRuleSet"
@@ -76,13 +73,6 @@ var (
 			Procedure:  RuleSetServiceDeleteRuleSetProcedure,
 		}
 	})
-	ruleSetServiceReorderRuleSetsSpec = sync.OnceValue(func() connect.Spec {
-		return connect.Spec{
-			StreamType: connect.StreamTypeUnary,
-			Schema:     v1.File_mio_v1_rule_set_proto.Services().ByName("RuleSetService").Methods().ByName("ReorderRuleSets"),
-			Procedure:  RuleSetServiceReorderRuleSetsProcedure,
-		}
-	})
 	ruleSetServiceRefreshRuleSetSpec = sync.OnceValue(func() connect.Spec {
 		return connect.Spec{
 			StreamType: connect.StreamTypeUnary,
@@ -105,7 +95,6 @@ type RuleSetServiceClient interface {
 	CreateRuleSet(context.Context, *v1.CreateRuleSetRequest) (*v1.CreateRuleSetResponse, error)
 	UpdateRuleSet(context.Context, *v1.UpdateRuleSetRequest) (*v1.UpdateRuleSetResponse, error)
 	DeleteRuleSet(context.Context, *v1.DeleteRuleSetRequest) (*v1.DeleteRuleSetResponse, error)
-	ReorderRuleSets(context.Context, *v1.ReorderRuleSetsRequest) (*v1.ReorderRuleSetsResponse, error)
 	RefreshRuleSet(context.Context, *v1.RefreshRuleSetRequest) (*v1.RefreshRuleSetResponse, error)
 	PreviewRuleSet(context.Context, *v1.PreviewRuleSetRequest) (*v1.PreviewRuleSetResponse, error)
 }
@@ -122,7 +111,6 @@ type RuleSetServiceHandler interface {
 	CreateRuleSet(context.Context, *v1.CreateRuleSetRequest) (*v1.CreateRuleSetResponse, error)
 	UpdateRuleSet(context.Context, *v1.UpdateRuleSetRequest) (*v1.UpdateRuleSetResponse, error)
 	DeleteRuleSet(context.Context, *v1.DeleteRuleSetRequest) (*v1.DeleteRuleSetResponse, error)
-	ReorderRuleSets(context.Context, *v1.ReorderRuleSetsRequest) (*v1.ReorderRuleSetsResponse, error)
 	RefreshRuleSet(context.Context, *v1.RefreshRuleSetRequest) (*v1.RefreshRuleSetResponse, error)
 	PreviewRuleSet(context.Context, *v1.PreviewRuleSetRequest) (*v1.PreviewRuleSetResponse, error)
 }
@@ -136,7 +124,6 @@ func RegisterRuleSetServiceHandler(server *connect.Server, svc RuleSetServiceHan
 		connect.Method{Spec: ruleSetServiceCreateRuleSetSpec(), Handler: adapter.createRuleSet},
 		connect.Method{Spec: ruleSetServiceUpdateRuleSetSpec(), Handler: adapter.updateRuleSet},
 		connect.Method{Spec: ruleSetServiceDeleteRuleSetSpec(), Handler: adapter.deleteRuleSet},
-		connect.Method{Spec: ruleSetServiceReorderRuleSetsSpec(), Handler: adapter.reorderRuleSets},
 		connect.Method{Spec: ruleSetServiceRefreshRuleSetSpec(), Handler: adapter.refreshRuleSet},
 		connect.Method{Spec: ruleSetServicePreviewRuleSetSpec(), Handler: adapter.previewRuleSet},
 	)
@@ -159,10 +146,6 @@ func (UnimplementedRuleSetServiceHandler) UpdateRuleSet(context.Context, *v1.Upd
 
 func (UnimplementedRuleSetServiceHandler) DeleteRuleSet(context.Context, *v1.DeleteRuleSetRequest) (*v1.DeleteRuleSetResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "mio.v1.RuleSetService.DeleteRuleSet is not implemented")
-}
-
-func (UnimplementedRuleSetServiceHandler) ReorderRuleSets(context.Context, *v1.ReorderRuleSetsRequest) (*v1.ReorderRuleSetsResponse, error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, "mio.v1.RuleSetService.ReorderRuleSets is not implemented")
 }
 
 func (UnimplementedRuleSetServiceHandler) RefreshRuleSet(context.Context, *v1.RefreshRuleSetRequest) (*v1.RefreshRuleSetResponse, error) {
@@ -204,14 +187,6 @@ func (c *ruleSetServiceClient) UpdateRuleSet(ctx context.Context, req *v1.Update
 func (c *ruleSetServiceClient) DeleteRuleSet(ctx context.Context, req *v1.DeleteRuleSetRequest) (*v1.DeleteRuleSetResponse, error) {
 	var res v1.DeleteRuleSetResponse
 	if err := c.client.CallUnary(ctx, ruleSetServiceDeleteRuleSetSpec(), req, &res); err != nil {
-		return nil, err
-	}
-	return &res, nil
-}
-
-func (c *ruleSetServiceClient) ReorderRuleSets(ctx context.Context, req *v1.ReorderRuleSetsRequest) (*v1.ReorderRuleSetsResponse, error) {
-	var res v1.ReorderRuleSetsResponse
-	if err := c.client.CallUnary(ctx, ruleSetServiceReorderRuleSetsSpec(), req, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -277,18 +252,6 @@ func (h ruleSetServiceHandler) deleteRuleSet(ctx context.Context, _ connect.Spec
 		return err
 	}
 	res, err := h.svc.DeleteRuleSet(ctx, &req)
-	if err != nil {
-		return err
-	}
-	return stream.Send(res)
-}
-
-func (h ruleSetServiceHandler) reorderRuleSets(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
-	var req v1.ReorderRuleSetsRequest
-	if err := stream.Receive(&req); err != nil {
-		return err
-	}
-	res, err := h.svc.ReorderRuleSets(ctx, &req)
 	if err != nil {
 		return err
 	}

@@ -1,0 +1,308 @@
+{
+  "log": {
+    "level": "info",
+    "timestamp": true
+  },
+  "dns": {
+    "servers": [
+      {
+        "type": "udp",
+        "tag": "223.5.5.5",
+        "server": "223.5.5.5"
+      },
+      {
+        "type": "udp",
+        "tag": "119.29.29.29",
+        "server": "119.29.29.29"
+      },
+      {
+        "type": "fakeip",
+        "tag": "fakeip",
+        "inet4_range": "198.18.0.1/16"
+      }
+    ],
+    "rules": [
+      {
+        "type": "logical",
+        "mode": "and",
+        "rules": [
+          {
+            "query_type": ["A", "AAAA", "HTTPS", "SVCB"],
+            "rule_set": ["home", "geosite-cn"]
+          },
+          {
+            "rule_set": ["home"],
+            "invert": true
+          },
+          {
+            "type": "logical",
+            "mode": "or",
+            "rules": [
+              {
+                "rule_set": ["geosite-geolocation-!cn"]
+              },
+              {
+                "rule_set": ["geosite-cn", "fake-ip-filter"],
+                "invert": true
+              }
+            ]
+          }
+        ],
+        "server": "fakeip"
+      },
+      {
+        "type": "logical",
+        "mode": "and",
+        "rules": [
+          {
+            "query_type": ["A", "AAAA"]
+          },
+          {
+            "rule_set": ["home"],
+            "invert": true
+          },
+          {
+            "type": "logical",
+            "mode": "or",
+            "rules": [
+              {
+                "rule_set": ["geosite-geolocation-!cn"]
+              },
+              {
+                "rule_set": ["geosite-cn", "fake-ip-filter"],
+                "invert": true
+              }
+            ]
+          }
+        ],
+        "action": "evaluate",
+        "server": "223.5.5.5",
+        "tag": "1-1"
+      },
+      {
+        "rule_set": ["geoip-cn"],
+        "match_response": "1-1",
+        "action": "respond"
+      },
+      {
+        "type": "logical",
+        "mode": "and",
+        "rules": [
+          {
+            "query_type": ["A", "AAAA", "HTTPS", "SVCB"]
+          },
+          {
+            "rule_set": ["home"],
+            "invert": true
+          },
+          {
+            "type": "logical",
+            "mode": "or",
+            "rules": [
+              {
+                "rule_set": ["geosite-geolocation-!cn"]
+              },
+              {
+                "rule_set": ["geosite-cn", "fake-ip-filter"],
+                "invert": true
+              }
+            ]
+          }
+        ],
+        "server": "fakeip"
+      },
+      {
+        "rule_set": ["geosite-cn"],
+        "server": "119.29.29.29"
+      }
+    ],
+    "final": "223.5.5.5",
+    "strategy": "ipv4_only",
+    "reverse_mapping": true,
+    "optimistic": true,
+    "cache_capacity": 8192,
+    "client_subnet": "1.2.3.0/24"
+  },
+  "http_clients": [
+    {
+      "tag": "mio"
+    }
+  ],
+  "inbounds": [
+    {
+      "type": "tun",
+      "tag": "tun-in",
+      "address": ["172.19.0.1/30", "fdfe:dcba:9876::1/126"],
+      "auto_route": true,
+      "mtu": 1400,
+      "exclude_package": ["com.example.app"]
+    }
+  ],
+  "outbounds": [
+    {
+      "type": "selector",
+      "tag": "选择",
+      "outbounds": ["HK 01", "US 01", "DIRECT"],
+      "interrupt_exist_connections": true
+    },
+    {
+      "type": "urltest",
+      "tag": "Auto",
+      "outbounds": ["HK 01", "US 01"],
+      "url": "https://www.gstatic.com/generate_204",
+      "interval": "600s",
+      "idle_timeout": "1h"
+    },
+    {
+      "type": "selector",
+      "tag": "GLOBAL",
+      "outbounds": ["选择", "Auto", "HK 01", "US 01", "DIRECT"],
+      "default": "Auto"
+    },
+    {
+      "type": "shadowsocks",
+      "tag": "HK 01",
+      "server": "192.0.2.1",
+      "server_port": 8388,
+      "method": "aes-128-gcm",
+      "password": "pw",
+      "network": "tcp"
+    },
+    {
+      "type": "trojan",
+      "tag": "US 01",
+      "server": "us.example.com",
+      "server_port": 443,
+      "password": "pw",
+      "network": "tcp",
+      "tls": {
+        "enabled": true,
+        "server_name": "us.example.com"
+      }
+    },
+    {
+      "type": "direct",
+      "tag": "DIRECT"
+    },
+    {
+      "type": "block",
+      "tag": "REJECT"
+    },
+    {
+      "type": "ssh",
+      "tag": "Tunnel",
+      "server": "192.0.2.9",
+      "user": "root",
+      "password": "pw"
+    }
+  ],
+  "route": {
+    "rules": [
+      {
+        "domain": ["first.example"],
+        "action": "reject"
+      },
+      {
+        "rule_set": "home",
+        "outbound": "Tunnel"
+      },
+      {
+        "port": [53],
+        "action": "hijack-dns"
+      },
+      {
+        "clash_mode": "Direct",
+        "outbound": "DIRECT"
+      },
+      {
+        "clash_mode": "Global",
+        "outbound": "GLOBAL"
+      },
+      {
+        "rule_set": ["home"],
+        "action": "resolve"
+      },
+      {
+        "rule_set": ["home", "home · IP"],
+        "outbound": "DIRECT"
+      },
+      {
+        "rule_set": ["geosite-cn"],
+        "action": "resolve"
+      },
+      {
+        "rule_set": ["geosite-cn"],
+        "outbound": "DIRECT"
+      },
+      {
+        "rule_set": ["geoip-cn"],
+        "outbound": "DIRECT"
+      },
+      {
+        "domain_suffix": ["example.com"],
+        "outbound": "Auto"
+      }
+    ],
+    "rule_set": [
+      {
+        "type": "inline",
+        "tag": "fake-ip-filter",
+        "rules": [
+          {
+            "domain_suffix": ["example.net"]
+          }
+        ]
+      },
+      {
+        "type": "inline",
+        "tag": "home",
+        "rules": [
+          {
+            "domain_suffix": ["lan"]
+          }
+        ]
+      },
+      {
+        "type": "inline",
+        "tag": "home · IP",
+        "rules": [
+          {
+            "ip_cidr": ["10.0.0.0/8"]
+          }
+        ]
+      },
+      {
+        "type": "remote",
+        "tag": "geosite-cn",
+        "format": "binary",
+        "url": "https://mio.example.com/sub/TOKEN/geo/geosite-cn.srs"
+      },
+      {
+        "type": "remote",
+        "tag": "geosite-geolocation-!cn",
+        "format": "binary",
+        "url": "https://mio.example.com/sub/TOKEN/geo/geosite-geolocation-%21cn.srs"
+      },
+      {
+        "type": "remote",
+        "tag": "geoip-cn",
+        "format": "binary",
+        "url": "https://mio.example.com/sub/TOKEN/geo/geoip-cn.srs"
+      }
+    ],
+    "final": "选择",
+    "auto_detect_interface": true,
+    "default_domain_resolver": "223.5.5.5",
+    "find_process": true
+  },
+  "experimental": {
+    "cache_file": {
+      "enabled": true,
+      "store_dns": true
+    }
+  },
+  "ntp": {
+    "enabled": true,
+    "server": "time.apple.com"
+  }
+}

@@ -1,21 +1,14 @@
 package profile
 
 import (
-	"bytes"
-	"encoding/json"
-	"reflect"
 	"slices"
 	"strings"
 	"testing"
 
-	"github.com/imbytecat/mio/internal/node"
-	"github.com/metacubex/mihomo/adapter"
-	"github.com/metacubex/mihomo/adapter/outbound"
-	"github.com/metacubex/mihomo/adapter/outboundgroup"
-	"github.com/metacubex/mihomo/adapter/provider"
-	C "github.com/metacubex/mihomo/constant"
-	P "github.com/metacubex/mihomo/constant/provider"
 	"go.yaml.in/yaml/v3"
+
+	"github.com/imbytecat/mio/internal/kerneltest"
+	"github.com/imbytecat/mio/internal/node"
 )
 
 func TestPlace(t *testing.T) {
@@ -103,8 +96,18 @@ var flattenSources = sourcesOf(map[string][]node.Node{
 	"home": {{"name": "🏠 Home", "type": "socks5", "server": "10.0.0.1", "port": 1080}},
 })
 
-func TestCompileFlattens(t *testing.T) {
-	out, err := mustParse(t, flattenSource).Compile(flattenSources, true)
+// document is the YAML of a config with everything worked out, sections
+// left out: what Mihomo gets.
+func document(c *Config, src Sources) ([]byte, error) {
+	p, err := c.Plan(src)
+	if err != nil {
+		return nil, err
+	}
+	return EncodeYAML(p.Document())
+}
+
+func TestPlanFlattens(t *testing.T) {
+	out, err := document(mustParse(t, flattenSource), flattenSources)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -144,91 +147,14 @@ func TestCompileFlattens(t *testing.T) {
 	}
 }
 
-// Devices get the same content as JSON on one line.
-func TestCompileMinified(t *testing.T) {
-	readable, err := mustParse(t, flattenSource).Compile(flattenSources, true)
-	if err != nil {
-		t.Fatal(err)
-	}
-	out, err := mustParse(t, flattenSource).Compile(flattenSources, false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !json.Valid(out) || bytes.Contains(out, []byte("\n")) {
-		t.Fatalf("not JSON on one line:\n%s", out)
-	}
-	var a, b any
-	if err := yaml.Unmarshal(readable, &a); err != nil {
-		t.Fatal(err)
-	}
-	if err := yaml.Unmarshal(out, &b); err != nil {
-		t.Fatal(err)
-	}
-	if !reflect.DeepEqual(a, b) {
-		t.Errorf("JSON reads as\n%v\nthe layout as\n%v", b, a)
-	}
-	// Keys in their order, numbers as numbers.
-	if !bytes.HasPrefix(out, []byte(`{"proxies":[{"name":"🇭🇰 HK 01","type":"ss","server":"1.1.1.1","port":1,`)) {
-		t.Errorf("not as written:\n%.200s", out)
-	}
-}
-
-// Every value reads as Mihomo reads it from the config, whatever the YAML
-// parser of the client.
-func TestMinifiedValues(t *testing.T) {
-	text := "a: no\nb: \"no\"\nc: 0x10\nd: 1e3\ne: .5\nf: ~\ng: true\nh: \"true\"\ni: 2001-12-14\n" +
-		"j: !!str 123\nk: \"引号\\\" 反斜杠\\\\ 换行\\n 制表\\t \\u2028 \\u0085 \\x01 🇭🇰\"\nl: 1.0\nm: 12345678901234567890\nn: -7\n" +
-		"o: [1, \"1\", one]\np: {q: null}\n"
-	var want map[string]any
-	if err := yaml.Unmarshal([]byte(text), &want); err != nil {
-		t.Fatal(err)
-	}
-	var doc yaml.Node
-	if err := yaml.Unmarshal([]byte(text), &doc); err != nil {
-		t.Fatal(err)
-	}
-	out, err := minified(doc.Content[0])
-	if err != nil {
-		t.Fatal(err)
-	}
-	const expect = `{"a":"no","b":"no","c":16,"d":1000.0,"e":0.5,"f":null,"g":true,"h":"true","i":"2001-12-14",` +
-		`"j":"123","k":"引号\" 反斜杠\\ 换行\n 制表\t \u2028 \u0085 \u0001 🇭🇰","l":1.0,"m":12345678901234567890,"n":-7,` +
-		`"o":[1,"1","one"],"p":{"q":null}}`
-	if string(out) != expect {
-		t.Errorf("got\n%s\nwant\n%s", out, expect)
-	}
-	var got map[string]any
-	if err := yaml.Unmarshal(out, &got); err != nil {
-		t.Fatal(err)
-	}
-	// A date stays the text it is: Mihomo reads none.
-	delete(got, "i")
-	delete(want, "i")
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("reads as\n%v\nnot\n%v", got, want)
-	}
-	if _, err := minified(mustNode(t, "x: .inf\n")); err == nil {
-		t.Error("infinity written into JSON")
-	}
-}
-
-func mustNode(t *testing.T, text string) *yaml.Node {
-	t.Helper()
-	var doc yaml.Node
-	if err := yaml.Unmarshal([]byte(text), &doc); err != nil {
-		t.Fatal(err)
-	}
-	return doc.Content[0]
-}
-
-func TestCompileChains(t *testing.T) {
+func TestPlanChains(t *testing.T) {
 	compile := func(nodes ...node.Node) error {
 		_, err := mustParse(t, "proxy-providers:\n  set: {type: http, url: mio://sources/set}\n").
-			Compile(sourcesOf(map[string][]node.Node{"set": nodes}), false)
+			Plan(sourcesOf(map[string][]node.Node{"set": nodes}))
 		return err
 	}
 	err := compile(node.Node{"name": "A", "type": "socks5", "server": "1.1.1.1", "port": 1, "dialer-proxy": "Nowhere"})
-	if err == nil || err.Error() != "「set」的节点「A」的前置代理「Nowhere」不存在" {
+	if err == nil || err.Error() != "节点「A」的前置代理「Nowhere」不存在" {
 		t.Errorf("missing dialer: %v", err)
 	}
 	// Mihomo found no node of a provider by name; written out, they are
@@ -263,70 +189,13 @@ func TestEncodeAstral(t *testing.T) {
 	}
 }
 
-// mihomoGroups has Mihomo's own code load the proxies, providers and groups
-// of a config, as its config package does, and lists every group's members.
-// Groups must come after the groups they list.
-func mihomoGroups(t *testing.T, text string) map[string][]string {
-	t.Helper()
-	var raw struct {
-		Proxies   []map[string]any          `yaml:"proxies"`
-		Providers map[string]map[string]any `yaml:"proxy-providers"`
-		Groups    []map[string]any          `yaml:"proxy-groups"`
-	}
-	if err := yaml.Unmarshal([]byte(text), &raw); err != nil {
-		t.Fatal(err)
-	}
-	proxies := map[string]C.Proxy{
-		"DIRECT":      adapter.NewProxy(outbound.NewDirect()),
-		"REJECT":      adapter.NewProxy(outbound.NewReject()),
-		"REJECT-DROP": adapter.NewProxy(outbound.NewRejectDrop()),
-		"COMPATIBLE":  adapter.NewProxy(outbound.NewCompatible()),
-		"PASS":        adapter.NewProxy(outbound.NewPass()),
-	}
-	var all, allProviders []string
-	for _, m := range raw.Proxies {
-		p, err := adapter.ParseProxy(m)
-		if err != nil {
-			t.Fatalf("Mihomo refuses proxy %v: %v", m, err)
-		}
-		proxies[p.Name()] = p
-		all = append(all, p.Name())
-	}
-	providers := map[string]P.ProxyProvider{}
-	for name, m := range raw.Providers {
-		pd, err := provider.ParseProxyProvider(name, m, nil)
-		if err != nil {
-			t.Fatalf("Mihomo refuses provider %s: %v", name, err)
-		}
-		providers[name] = pd
-		allProviders = append(allProviders, name)
-	}
-	slices.Sort(all)
-	slices.Sort(allProviders)
-	out := map[string][]string{}
-	for _, m := range raw.Groups {
-		g, err := outboundgroup.ParseProxyGroup(m, proxies, providers, all, allProviders)
-		if err != nil {
-			t.Fatalf("Mihomo refuses group %v: %v", m["name"], err)
-		}
-		proxies[g.Name()] = adapter.NewProxy(g)
-		names := []string{}
-		for _, p := range g.Proxies() {
-			names = append(names, p.Name())
-		}
-		out[g.Name()] = names
-	}
-	return out
-}
-
 func ss(name string) string {
 	return "{name: " + name + ", type: ss, server: 1.1.1.1, port: 1, cipher: aes-128-gcm, password: x}"
 }
 
-// Mihomo, given the config with its providers, puts in every group what
-// Mio writes into it, and reads the same from what Mio writes.
-func TestFlattenMatchesMihomo(t *testing.T) {
-	text := `proxies:
+// providerGroups is a config that leaves all the work to Mihomo: providers
+// with rules of their own, and groups that pick nodes from them.
+var providerGroups = `proxies:
   - ` + ss("HK-1") + `
   - {name: JP-1, type: trojan, server: 1.1.1.1, port: 443, password: x}
   - {name: US-1, type: vmess, server: 1.1.1.1, port: 443, uuid: 8e7c2a8a-0c3c-4bd4-9b5a-6d5a3e0f8c11, alterId: 0, cipher: auto}
@@ -364,62 +233,78 @@ proxy-groups:
   - {name: Mixed, type: load-balance, proxies: [All, US-1], include-all-providers: true, exclude-filter: "JP", exclude-type: "Trojan"}
   - {name: Nested, type: select, proxies: [Manual, HK, REJECT]}
 `
-	want := mihomoGroups(t, text)
-	// Mio has the nodes in its library, processed as the providers did.
-	mihomo := mustParse(t, text)
+
+// membersInMihomo is what Mihomo makes of it, which the kernel tests confirm.
+var membersInMihomo = map[string][]string{
+	"All":      {"HK-1", "JP-1", "US-1", "A·HK 01", "A·US 01", "A·JP 01", "A·SG 01", "B-US", "B-HK"},
+	"HK":       {"HK-1", "A·HK 01", "B-HK"},
+	"Manual":   {"HK", "DIRECT", "A·JP 01"},
+	"NoVmess":  {"HK-1", "JP-1"},
+	"Empty":    {"COMPATIBLE"},
+	"Fallback": {"DIRECT"},
+	"Ordered":  {"US-1", "A·US 01", "B-US", "A·HK 01", "B-HK", "JP-1"},
+	"Excluded": {"A·HK 01", "A·JP 01", "A·SG 01", "B-HK"},
+	"Mixed":    {"All", "US-1", "A·HK 01", "A·US 01", "B-US"},
+	"Nested":   {"Manual", "HK", "REJECT"},
+}
+
+// flattenedGroups is what devices get for providerGroups, with the nodes in
+// Mio's library processed as the providers did.
+func flattenedGroups(t *testing.T) []byte {
+	t.Helper()
 	library := map[string][]node.Node{}
-	for _, p := range mihomo.ProxyProviders {
-		outcomes, err := node.Process(p.Payload, node.Rules{Filter: p.Filter, ExcludeFilter: p.ExcludeFilter, ExcludeType: p.ExcludeType, Override: p.Override})
+	for _, p := range mustParse(t, providerGroups).ProxyProviders {
+		var nodes []node.Node
+		for _, n := range p.Payload {
+			nodes = append(nodes, n.Spec)
+		}
+		outcomes, err := node.Process(nodes, node.Rules{Filter: p.Filter, ExcludeFilter: p.ExcludeFilter, ExcludeType: p.ExcludeType, Override: p.Override})
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, o := range outcomes {
-			if o.Node != nil {
-				library[p.Name] = append(library[p.Name], o.Node)
-			}
-		}
+		library[p.Name] = node.Kept(outcomes)
 	}
-	start, end := strings.Index(text, "proxy-providers:"), strings.Index(text, "proxy-groups:")
-	mio := text[:start] + "proxy-providers:\n  subA: {type: http, url: mio://sources/subA}\n  subB: {type: http, url: mio://sources/subB}\n" + text[end:]
-	out, err := mustParse(t, mio).Compile(sourcesOf(library), false)
+	start, end := strings.Index(providerGroups, "proxy-providers:"), strings.Index(providerGroups, "proxy-groups:")
+	text := providerGroups[:start] + "proxy-providers:\n  subA: {type: http, url: mio://sources/subA}\n  subB: {type: http, url: mio://sources/subB}\n" + providerGroups[end:]
+	out, err := document(mustParse(t, text), sourcesOf(library))
 	if err != nil {
 		t.Fatal(err)
 	}
+	return out
+}
+
+func sameGroups(t *testing.T, who string, got map[string][]string) {
+	t.Helper()
+	for name, want := range membersInMihomo {
+		if !slices.Equal(got[name], want) {
+			t.Errorf("%s has %q in %s, want %q", who, got[name], name, want)
+		}
+	}
+}
+
+// Mio puts in every group what Mihomo would.
+func TestFlattenedGroups(t *testing.T) {
 	var doc struct {
 		Groups []struct {
 			Name    string
 			Proxies []string
 		} `yaml:"proxy-groups"`
 	}
-	if err := yaml.Unmarshal(out, &doc); err != nil {
+	if err := yaml.Unmarshal(flattenedGroups(t), &doc); err != nil {
 		t.Fatal(err)
 	}
-	again := mihomoGroups(t, string(out))
-	if len(doc.Groups) != len(want) {
-		t.Fatalf("%d groups, Mihomo has %d", len(doc.Groups), len(want))
-	}
+	got := map[string][]string{}
 	for _, g := range doc.Groups {
-		if !slices.Equal(g.Proxies, want[g.Name]) {
-			t.Errorf("%s: Mio writes %v, Mihomo has %v", g.Name, g.Proxies, want[g.Name])
-		}
-		if !slices.Equal(again[g.Name], want[g.Name]) {
-			t.Errorf("%s: Mihomo reads %v from Mio's file, %v from the config", g.Name, again[g.Name], want[g.Name])
-		}
+		got[g.Name] = g.Proxies
 	}
-	if !slices.Equal(want["Fallback"], []string{"DIRECT"}) || len(want["Ordered"]) < 4 {
-		t.Errorf("fixture misses a case: %v", want)
+	if len(got) != len(membersInMihomo) {
+		t.Errorf("%d groups, want %d", len(got), len(membersInMihomo))
 	}
+	sameGroups(t, "Mio", got)
 }
 
-func TestCompileAliasBomb(t *testing.T) {
-	var b strings.Builder
-	b.WriteString("a0: &a0 [x, x, x, x, x, x, x, x]\n")
-	for i := 1; i < 9; i++ {
-		prev := "*a" + string(rune('0'+i-1))
-		b.WriteString("a" + string(rune('0'+i)) + ": &a" + string(rune('0'+i)) + " [" + strings.Repeat(prev+", ", 7) + prev + "]\n")
-	}
-	_, err := mustParse(t, b.String()).Compile(flattenSources, false)
-	if err == nil || !strings.Contains(err.Error(), "超出大小限制") {
-		t.Errorf("alias bomb: %v", err)
-	}
+func TestFlattenedGroupsInMihomo(t *testing.T) {
+	kerneltest.Mihomo.Program(t)
+	sameGroups(t, "Mihomo with providers", kerneltest.Groups(t, []byte(providerGroups)))
+	sameGroups(t, "Mihomo with Mio's file", kerneltest.Groups(t, flattenedGroups(t)))
 }

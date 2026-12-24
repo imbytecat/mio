@@ -45,5 +45,7 @@ export default defineConfig({
   },
   test: {
     include: ['src/**/*.test.ts'],
+    // For tests that hang. Those with random configs take a while on a small machine.
+    testTimeout: 60_000,
   },
 })

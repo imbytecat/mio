@@ -12,15 +12,13 @@ import * as subscription from '@/gen/mio/v1/subscription_pb'
 import * as system from '@/gen/mio/v1/system_pb'
 
 import type {
-  Behavior,
   BrowserSession,
   ClientInfo,
+  Compiled,
   Diagnostic,
-  FlagMode,
   GeoDatabase,
   Inspection,
   Link,
-  LogLevel,
   LogPage,
   Node,
   PreviewNode,
@@ -28,15 +26,15 @@ import type {
   ProfileInfo,
   Resolution,
   RuleSet,
-  RuleSetKind,
   RuleSetSpec,
   RuleSetView,
+  Setting,
   Source,
-  SourceKind,
   SourcePreview,
   SourceSpec,
   SourceState,
   SystemInfo,
+  Target,
   VersionInfo,
   Visit,
 } from './types'
@@ -60,24 +58,24 @@ export function safeNumber(n: bigint): number {
   return value
 }
 
-function enumKey<K extends string>(values: Record<K, number>, value: number): K {
-  for (const key in values) if (values[key] === value) return key
-  return malformed()
+type Enum = Readonly<Record<string, number>>
+/** The names of an enum's values as the panel has them: 'ok' for SourceStatus.OK. */
+type NameOf<E extends Enum> = Lowercase<Exclude<keyof E & string, 'UNSPECIFIED'>>
+
+function nameOf<E extends Enum>(values: E, value: number): NameOf<E> {
+  const name = Object.keys(values).find((key) => values[key] === value)
+  return name && value !== 0 ? (name.toLowerCase() as NameOf<E>) : malformed()
 }
+
+export const valueOf = <E extends Enum>(values: E, name: NameOf<E>): E[keyof E] =>
+  values[name.toUpperCase() as keyof E]
 
 function mapValues<T, U>(values: Record<string, T>, convert: (v: T) => U): Record<string, U> {
   return Object.fromEntries(Object.entries(values).map(([key, value]) => [key, convert(value)]))
 }
 
-const devices = {
-  unknown: auth.DeviceType.UNSPECIFIED,
-  desktop: auth.DeviceType.DESKTOP,
-  mobile: auth.DeviceType.MOBILE,
-  tablet: auth.DeviceType.TABLET,
-  bot: auth.DeviceType.BOT,
-}
-function clientInfo(info: auth.ClientInfo): ClientInfo {
-  return { name: info.name, version: info.version, os: info.os, type: enumKey(devices, info.type) }
+function clientInfo({ type, ...info }: auth.ClientInfo): ClientInfo {
+  return { ...info, type: type ? nameOf(auth.DeviceType, type) : 'unknown' }
 }
 export function session(s: auth.BrowserSession): BrowserSession {
   return {
@@ -93,18 +91,8 @@ export function systemInfo(info: system.GetSystemInfoResponse): SystemInfo {
   const { channel, deployment, started, uptimeSeconds, heapBytes, dbBytes, ...rest } = fields(info)
   return {
     ...rest,
-    channel: enumKey(
-      {
-        stable: system.ReleaseChannel.STABLE,
-        prerelease: system.ReleaseChannel.PRERELEASE,
-        development: system.ReleaseChannel.DEVELOPMENT,
-      },
-      channel,
-    ),
-    deployment: enumKey(
-      { binary: system.Deployment.BINARY, docker: system.Deployment.DOCKER },
-      deployment,
-    ),
+    channel: nameOf(system.ReleaseChannel, channel),
+    deployment: nameOf(system.Deployment, deployment),
     started: Number(started),
     uptime: Number(uptimeSeconds),
     heapBytes: Number(heapBytes),
@@ -112,19 +100,13 @@ export function systemInfo(info: system.GetSystemInfoResponse): SystemInfo {
   }
 }
 
-const levels = {
-  debug: system.LogLevel.DEBUG,
-  info: system.LogLevel.INFO,
-  warn: system.LogLevel.WARN,
-  error: system.LogLevel.ERROR,
-} satisfies Record<LogLevel, system.LogLevel>
 export function logPage(page: system.ListLogsResponse | system.WatchLogsResponse): LogPage {
   return {
-    level: enumKey(levels, page.level),
+    level: nameOf(system.LogLevel, page.level),
     entries: page.entries.map((e) => ({
       seq: safeNumber(e.seq),
       time: Number(e.time),
-      level: enumKey(levels, e.level),
+      level: nameOf(system.LogLevel, e.level),
       msg: e.msg,
       attrs: e.attrs.map(fields),
     })),
@@ -157,10 +139,7 @@ export function visit(v: subscription.Visit): Visit {
     ...fields(v),
     at: Number(v.at),
     client: clientInfo(required(v.client)),
-    kind: enumKey(
-      { config: subscription.VisitKind.CONFIG, geo: subscription.VisitKind.GEO },
-      v.kind,
-    ),
+    kind: nameOf(subscription.VisitKind, v.kind),
   }
 }
 export function link(l: subscription.SubscriptionLink): Link {
@@ -174,18 +153,11 @@ export function link(l: subscription.SubscriptionLink): Link {
   }
 }
 
-const statuses = {
-  ok: sources.SourceStatus.OK,
-  stale: sources.SourceStatus.STALE,
-  pending: sources.SourceStatus.PENDING,
-  error: sources.SourceStatus.ERROR,
-  local: sources.SourceStatus.LOCAL,
-}
 function state(s: sources.SourceState): SourceState {
   const { usage, status, fetched, total, error, ...rest } = fields(s)
   return {
     ...rest,
-    status: enumKey(statuses, status),
+    status: nameOf(sources.SourceStatus, status),
     fetched: Number(fetched),
     ...(total ? { total } : {}),
     ...(error ? { error } : {}),
@@ -201,23 +173,15 @@ function state(s: sources.SourceState): SourceState {
       : {}),
   }
 }
-const sourceKinds = {
-  subscription: sources.SourceKind.SUBSCRIPTION,
-  nodes: sources.SourceKind.NODES,
-} satisfies Record<SourceKind, sources.SourceKind>
-const flags = { add: sources.FlagMode.ADD, remove: sources.FlagMode.REMOVE } satisfies Record<
-  FlagMode,
-  sources.FlagMode
->
 
 export function sourceInput(spec: SourceSpec): MessageInitShape<typeof sources.SourceSpecSchema> {
   const { kind, header, interval, flag, ...rest } = spec
   return {
     ...rest,
-    kind: sourceKinds[kind],
+    kind: valueOf(sources.SourceKind, kind),
     header: mapValues(header ?? {}, (values) => ({ values })),
     intervalSeconds: interval ?? 0,
-    flag: flag ? flags[flag] : sources.FlagMode.UNSPECIFIED,
+    ...(flag ? { flag: valueOf(sources.FlagMode, flag) } : {}),
   }
 }
 
@@ -230,7 +194,7 @@ export function source(item: sources.Source): Source {
     users: item.users,
     state: state(required(item.state)),
     name: spec.name,
-    kind: enumKey(sourceKinds, spec.kind),
+    kind: nameOf(sources.SourceKind, spec.kind),
   }
   for (const k of [
     'url',
@@ -245,19 +209,13 @@ export function source(item: sources.Source): Source {
     if (spec[k]) out[k] = spec[k]
   }
   if (spec.intervalSeconds) out.interval = spec.intervalSeconds
-  if (spec.flag) out.flag = enumKey(flags, spec.flag)
+  if (spec.flag) out.flag = nameOf(sources.FlagMode, spec.flag)
   if (spec.rename.length) out.rename = spec.rename.map(fields)
   if (Object.keys(spec.header).length) out.header = mapValues(spec.header, (h) => h.values)
   if (Object.keys(spec.set).length) out.set = spec.set
   return out
 }
 
-const drops = {
-  type: sources.DropReason.TYPE,
-  exclude: sources.DropReason.EXCLUDE,
-  filter: sources.DropReason.FILTER,
-  duplicate: sources.DropReason.DUPLICATE,
-}
 function node(n: sources.Node): Node {
   const { original, ...rest } = fields(n)
   return { ...rest, ...(original ? { original } : {}) }
@@ -266,7 +224,7 @@ function previewNode(row: sources.PreviewNode): PreviewNode {
   return {
     ...node(required(row.node)),
     index: row.index,
-    ...(row.dropped ? { dropped: enumKey(drops, row.dropped) } : {}),
+    ...(row.dropped ? { dropped: nameOf(sources.DropReason, row.dropped) } : {}),
   }
 }
 export function sourcePreview(view: sources.PreviewSourceResponse): SourcePreview {
@@ -277,28 +235,12 @@ export function sourcePreview(view: sources.PreviewSourceResponse): SourcePrevie
   }
 }
 
-const ruleKinds = {
-  remote: rules.RuleSetKind.REMOTE,
-  manual: rules.RuleSetKind.MANUAL,
-} satisfies Record<RuleSetKind, rules.RuleSetKind>
-const behaviors = {
-  domain: rules.RuleBehavior.DOMAIN,
-  ipcidr: rules.RuleBehavior.IPCIDR,
-  classical: rules.RuleBehavior.CLASSICAL,
-} satisfies Record<Behavior, rules.RuleBehavior>
-const skipKinds = {
-  misfit: rules.SkipKind.MISFIT,
-  unsupported: rules.SkipKind.UNSUPPORTED,
-  invalid: rules.SkipKind.INVALID,
-  ignored: rules.SkipKind.IGNORED,
-}
-
 export function ruleInput(spec: RuleSetSpec): MessageInitShape<typeof rules.RuleSetSpecSchema> {
   const { kind, behavior, interval, ...rest } = spec
   return {
     ...rest,
-    kind: ruleKinds[kind],
-    behavior: behaviors[behavior],
+    kind: valueOf(rules.RuleSetKind, kind),
+    behavior: valueOf(rules.RuleBehavior, behavior),
     intervalSeconds: interval ?? 0,
   }
 }
@@ -312,8 +254,8 @@ export function ruleSet(item: rules.RuleSet): RuleSet {
     updated: Number(item.updated),
     state: state(required(item.state)),
     name: spec.name,
-    kind: enumKey(ruleKinds, spec.kind),
-    behavior: enumKey(behaviors, spec.behavior),
+    kind: nameOf(rules.RuleSetKind, spec.kind),
+    behavior: nameOf(rules.RuleBehavior, spec.behavior),
     ...(spec.url ? { url: spec.url } : {}),
     ...(spec.text ? { text: spec.text } : {}),
     ...(spec.note ? { note: spec.note } : {}),
@@ -323,20 +265,48 @@ export function ruleSet(item: rules.RuleSet): RuleSet {
 export function rulePreview(view: rules.PreviewRuleSetResponse): RuleSetView {
   return {
     state: state(required(view.state)),
-    ...(view.fit ? { fit: enumKey(behaviors, view.fit) } : {}),
+    ...(view.fit ? { fit: nameOf(rules.RuleBehavior, view.fit) } : {}),
     keeps: view.keeps,
     converted: view.converted,
     resolves: view.resolves,
     matched: view.matched,
     entries: view.entries.map(fields),
-    skipped: view.skipped.map((row) => ({ ...fields(row), kind: enumKey(skipKinds, row.kind) })),
+    skipped: view.skipped.map((row) => ({
+      ...fields(row),
+      kind: nameOf(rules.SkipKind, row.kind),
+    })),
+  }
+}
+
+function setting(s: config.Setting): Setting {
+  return { ...fields(s), kind: nameOf(config.SettingKind, s.kind), options: s.options.map(fields) }
+}
+export function target(t: config.Target): Target {
+  return {
+    ...fields(t),
+    settings: t.settings.map((g) => ({ title: g.title, settings: g.settings.map(setting) })),
+    groupSettings: t.groupSettings.map(setting),
+  }
+}
+
+const pathOf = (path: config.PathSegment[]) => path.map((part) => required(part.segment.value))
+export function compiled(reply: config.CompileResponse): Compiled {
+  return {
+    text: reply.text,
+    bytes: Number(reply.bytes),
+    gzip: Number(reply.gzip),
+    notes: reply.notes.map((n) => ({
+      kind: nameOf(config.NoteKind, n.kind),
+      path: pathOf(n.path),
+      message: n.message,
+    })),
   }
 }
 
 export function diagnostic(d: config.Diagnostic): Diagnostic {
   return {
-    level: enumKey({ error: config.Severity.ERROR, warning: config.Severity.WARNING }, d.level),
-    path: d.path.map((part) => required(part.segment.value)),
+    level: nameOf(config.Severity, d.level),
+    path: pathOf(d.path),
     message: d.message,
     ...(d.line ? { line: d.line } : {}),
     ...(d.code ? { code: d.code } : {}),
@@ -346,7 +316,7 @@ export function diagnostic(d: config.Diagnostic): Diagnostic {
 
 export function inspection(report: config.Inspection): Inspection {
   return {
-    error: report.error,
+    ...(report.error ? { error: diagnostic(report.error) } : {}),
     diagnostics: report.diagnostics.map(diagnostic),
     providers: mapValues(report.providers, state),
     ruleSets: mapValues(report.ruleSets, state),
@@ -356,11 +326,10 @@ export function inspection(report: config.Inspection): Inspection {
   }
 }
 
-export const networks = { tcp: config.Network.TCP, udp: config.Network.UDP }
 export function resolution(reply: config.ResolveResponse): Resolution {
   return {
     ...fields(reply),
-    network: enumKey(networks, reply.network),
+    network: nameOf(config.Network, reply.network),
     match: reply.match ? fields(reply.match) : null,
     unknown: reply.unknown.map(fields),
   }

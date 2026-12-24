@@ -1,0 +1,80 @@
+mixed-port: 7890
+allow-lan: true
+authentication: ["user:secret"]
+ipv6: true
+external-controller: 0.0.0.0:9090
+secret: s3cret
+external-ui: ui
+external-ui-url: https://example.com/ui.zip
+external-controller-cors: {allow-origins: ["https://board.example.com", "*"]}
+interface-name: en0
+redir-port: 7892
+tproxy-port: 7893
+routing-mark: 6666
+tun:
+  enable: true
+  stack: mixed
+  dns-hijack: ["any:53", "tcp://any:5353"]
+  auto-redirect: true
+  device: mio0
+  mtu: 1500
+  route-exclude-address: [192.168.100.0/24]
+  include-interface: [br-lan]
+  exclude-package: [com.android.captiveportallogin]
+sniffer: {enable: true, sniff: {TLS: {}, HTTP: {}}}
+hosts: {"*.dev.test": 127.0.0.1, gw.test: example.org, printer.test: ["10.0.0.9", "fd00::9"]}
+dns:
+  enable: true
+  listen: 0.0.0.0:1053
+  ipv6: true
+  enhanced-mode: redir-host
+  use-system-hosts: false
+  default-nameserver: [223.5.5.5]
+  nameserver: [223.5.5.5, "tls://dot.pub", "dhcp://en0", "system"]
+  direct-nameserver: [119.29.29.29]
+  fallback: ["https://1.1.1.1/dns-query#Proxy", "tls://8.8.8.8#Proxy", "quic://dns.adguard-dns.com", "https://dns.google/dns-query#Proxy&h3=true&skip-cert-verify=true"]
+  fallback-filter: {geoip: true, geoip-code: CN, geosite: [gfw, "geolocation-!cn"], ipcidr: [240.0.0.0/4, "0.0.0.0/32"], domain: ["+.google.com", "+.facebook.com"]}
+  nameserver-policy:
+    "rule-set:corp": [10.0.0.53]
+    "+.block.test,*.x.test": "rcode://name_error"
+geox-url:
+  geoip: https://mio.example.com/sub/TOKEN/geo/geoip
+  geosite: https://mio.example.com/sub/TOKEN/geo/geosite
+  mmdb: https://mio.example.com/sub/TOKEN/geo/mmdb
+  asn: https://mio.example.com/sub/TOKEN/geo/asn
+proxies:
+  - {name: HK 01, type: ss, server: hk.example.com, port: 8388, cipher: aes-128-gcm, password: pw, udp: true}
+  - {name: US 01, type: trojan, server: us.example.com, port: 443, password: pw, sni: us.example.com, udp: true}
+  - {name: WG, type: wireguard, server: wg.example.com, port: 51820, ip: 10.7.0.2, ipv6: "fd01::2", private-key: aIYYQNz3IhDKcUuYQZVyMCzcUCPzZhXhCWyWTlhKWXU=, public-key: aIYYQNz3IhDKcUuYQZVyMCzcUCPzZhXhCWyWTlhKWXU=, udp: true, reserved: [1, 2, 3]}
+proxy-groups:
+  - {name: Proxy, type: select, proxies: [WG, HK 01, US 01, DIRECT], default-selected: HK 01}
+  - {name: Balance, type: load-balance, proxies: [HK 01, US 01, WG], strategy: consistent-hashing}
+rule-providers:
+  corp:
+    type: inline
+    behavior: domain
+    payload:
+      - +.corp.test
+      - a.corp.test
+      - .sub.test
+      - '*.w.test'
+  nets:
+    type: inline
+    behavior: ipcidr
+    payload:
+      - 10.0.0.0/8
+      - 2001:db8::/32
+rules:
+  - RULE-SET,corp,DIRECT
+  - RULE-SET,nets,Balance
+  - RULE-SET,nets,REJECT,src
+  - SRC-IP-CIDR,192.168.1.5/32,REJECT-DROP
+  - AND,((NETWORK,UDP),(NOT,((GEOIP,CN)))),REJECT
+  - PROCESS-PATH-WILDCARD,*/curl,DIRECT
+  - DOMAIN-WILDCARD,*.w?.example,HK 01
+  - IP-SUFFIX,0.0.0.8/8,Proxy
+  - DSCP,4,DIRECT
+  - UID,1000,DIRECT
+  - GEOIP,LAN,DIRECT,no-resolve
+  - GEOIP,CN,DIRECT
+  - MATCH,Proxy

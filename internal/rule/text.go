@@ -48,31 +48,21 @@ var (
 		"SRC-IP":        SrcIPCIDR,
 		"FINAL":         Match,
 	}
-	// The source address versions of types, which Mihomo writes with "src".
+	// What a condition on an address becomes when it says "src", which is to
+	// compare the source of the connection. The last one is Mio's own.
 	sourceTypes = map[string]string{
 		IPCIDR:      SrcIPCIDR,
 		"GEOIP":     "SRC-GEOIP",
 		"IP-ASN":    "SRC-IP-ASN",
 		"IP-SUFFIX": "SRC-IP-SUFFIX",
+		"RULE-SET":  "SRC-RULE-SET",
 	}
-	// knownTypes are the rule types of Mihomo, Clash, Stash, Surge, Loon,
-	// Shadowrocket and Quantumult X, after translating aliases.
-	knownTypes = setOf(
-		Domain, DomainSuffix, DomainKeyword, DomainWildcard, DomainRegex,
-		"GEOSITE", "GEOIP", "SRC-GEOIP", "IP-ASN", "SRC-IP-ASN",
-		IPCIDR, SrcIPCIDR, "IP-SUFFIX", "SRC-IP-SUFFIX",
-		DstPort, SrcPort, "IN-PORT", "DSCP",
-		ProcessName, "PROCESS-PATH", "PROCESS-NAME-REGEX", "PROCESS-PATH-REGEX",
-		"PROCESS-NAME-WILDCARD", "PROCESS-PATH-WILDCARD",
-		Network, "UID", "IN-TYPE", "IN-USER", "IN-NAME", "REMATCH-NAME",
-		And, Or, Not, Match, "RULE-SET", "DOMAIN-SET", "SUB-RULE",
-		"USER-AGENT", "URL-REGEX", "PROTOCOL", "SUBNET", "SCRIPT", "DEVICE-NAME",
-		"HOSTNAME-TYPE", "CELLULAR-RADIO", "CELLULAR-CARRIER",
-	)
-	// Types whose pattern may contain commas: the rest of the line is the
-	// pattern, as Mihomo reads it.
-	restOfLine = setOf(DomainRegex, "PROCESS-NAME-REGEX", "PROCESS-PATH-REGEX")
-	surgeOnly  = setOf("DEST-PORT", "SRC-IP", "PROTOCOL", "USER-AGENT", "URL-REGEX", "SUBNET",
+	// foreignTypes are those a rule set for Mihomo cannot have: the ones only
+	// Surge, Loon, Shadowrocket or Quantumult X knows, after translating
+	// aliases, and sub-rules, which are a part of a config.
+	foreignTypes = setOf("DOMAIN-SET", "SUB-RULE", "USER-AGENT", "URL-REGEX", "PROTOCOL", "SUBNET", "SCRIPT",
+		"DEVICE-NAME", "HOSTNAME-TYPE", "CELLULAR-RADIO", "CELLULAR-CARRIER")
+	surgeOnly = setOf("DEST-PORT", "SRC-IP", "PROTOCOL", "USER-AGENT", "URL-REGEX", "SUBNET",
 		"SCRIPT", "DEVICE-NAME", "HOSTNAME-TYPE", "CELLULAR-RADIO", "CELLULAR-CARRIER", "DOMAIN-SET")
 
 	// Names a hosts file gives the machine itself.
@@ -116,7 +106,7 @@ func (r *reader) read(line string) {
 		r.list.skip(line, unsupported("网页元素过滤规则无法转换"))
 	case strings.Contains(line, ","):
 		r.rules++
-		rule, p := readRule(line)
+		rule, p := readRule(line, 0)
 		if p != nil {
 			r.list.skip(line, p)
 			return
@@ -132,25 +122,31 @@ func (r *reader) read(line string) {
 	}
 }
 
+// maxDepth is how deep AND, OR and NOT may nest. People write a few levels,
+// and as every level reads all below it again, a limit is what keeps the
+// time a list takes in proportion to its length.
+const maxDepth = 32
+
 // readRule reads a rule of Mihomo, Clash, Stash, Surge, Loon, Shadowrocket
 // or Quantumult X: "TYPE,value", maybe followed by a policy and options.
-// Only no-resolve and src mean anything without the policy.
-func readRule(line string) (Rule, *problem) {
+// Only no-resolve and src mean anything without the policy. depth counts the
+// combinations around the rule.
+func readRule(line string, depth int) (Rule, *problem) {
 	head, rest, _ := strings.Cut(line, ",")
 	head = strings.TrimSpace(head)
 	typ := strings.ToUpper(head)
 	if to, ok := aliases[typ]; ok {
 		typ = to
 	}
-	if !knownTypes[typ] {
+	if !clashTypes[typ] && !foreignTypes[typ] {
 		return Rule{}, invalid("未知规则类型 %s", head)
 	}
 	rest = strings.TrimSpace(rest)
 	r := Rule{Type: typ, Line: line}
 	switch {
 	case typ == And || typ == Or || typ == Not:
-		return readLogic(r, rest)
-	case restOfLine[typ]:
+		return readLogic(r, rest, depth)
+	case RestOfLine[typ]:
 		r.Value = rest
 		return r, r.check()
 	}
@@ -176,7 +172,10 @@ func readRule(line string) (Rule, *problem) {
 
 // readLogic reads the conditions of AND, OR and NOT: "((A),(B))", maybe
 // followed by a policy.
-func readLogic(r Rule, rest string) (Rule, *problem) {
+func readLogic(r Rule, rest string, depth int) (Rule, *problem) {
+	if depth == maxDepth {
+		return Rule{}, invalid("嵌套超过 %d 层", maxDepth)
+	}
 	payload, ok := enclosed(rest)
 	if !ok {
 		return Rule{}, invalid("组合规则的括号不配对")
@@ -190,9 +189,12 @@ func readLogic(r Rule, rest string) (Rule, *problem) {
 	}
 	for _, part := range parts {
 		part = strings.TrimSpace(part)
-		child, p := readRule(part)
+		child, p := readRule(part, depth+1)
+		if p != nil && depth == 0 {
+			p = &problem{p.kind, "组合规则中的条件：" + p.reason}
+		}
 		if p != nil {
-			return Rule{}, &problem{p.kind, "组合规则中的条件：" + p.reason}
+			return Rule{}, p
 		}
 		r.Rules = append(r.Rules, child)
 	}
@@ -268,7 +270,7 @@ func (r *reader) readWord(line string) {
 		}
 		text = fields[0]
 	}
-	if prefix, ok := readPrefix(text); ok {
+	if prefix, ok := Prefix(text); ok {
 		r.ips++
 		r.add(Rule{Type: IPCIDR, Value: prefix, Line: line})
 		return
@@ -300,6 +302,7 @@ func (r *reader) readDomain(line, s string) {
 		name, dot = rest, true
 	}
 	if IsDomain(name) {
+		name = ASCII(name)
 		switch {
 		case plus || dot && r.dotSuffix || !dot && r.plainSuffix:
 			r.add(Rule{Type: DomainSuffix, Value: name, Line: line})
@@ -314,7 +317,7 @@ func (r *reader) readDomain(line, s string) {
 		s = "+" + s
 	}
 	if isPattern(s) {
-		r.add(Rule{Type: DomainPattern, Value: s, Line: line})
+		r.add(Rule{Type: DomainPattern, Value: ASCII(s), Line: line})
 		return
 	}
 	r.list.skip(line, invalid("不是有效的域名"))
@@ -331,7 +334,7 @@ func (r *reader) readHosts(line string, names []string) {
 		case hostsLocal[n]:
 			r.list.skip(line, &problem{Ignored, "hosts 文件中的本地主机名"})
 		case IsDomain(n):
-			r.add(Rule{Type: Domain, Value: n, Line: line})
+			r.add(Rule{Type: Domain, Value: ASCII(n), Line: line})
 		default:
 			r.list.skip(line, invalid("不是有效的域名"))
 		}

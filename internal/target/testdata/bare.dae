@@ -1,0 +1,22 @@
+global {
+    log_level: error
+    wan_interface: auto
+}
+
+node {
+    'ss://aes-128-gcm:pw@192.0.2.1:8388#HK 01'
+}
+
+group {
+    Proxy {
+        policy: select
+    }
+}
+
+routing {
+    pname(NetworkManager) -> direct
+    dip(224.0.0.0/3, 'ff00::/8') -> direct
+    domain(suffix: example.com) -> Proxy
+    dip(1.0.1.0/24, 223.5.5.0/24, '2001:250::/35') -> direct
+    fallback: Proxy
+}

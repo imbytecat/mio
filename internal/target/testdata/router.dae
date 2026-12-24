@@ -1,0 +1,78 @@
+global {
+    wan_interface: en0
+    lan_interface: br-lan
+    so_mark_from_dae: 6666
+    bootstrap_resolver: '223.5.5.5:53'
+}
+
+node {
+    'ss://aes-128-gcm:pw@hk.example.com:8388#HK 01'
+    'trojan://pw@us.example.com:443?sni=us.example.com#US 01'
+}
+
+group {
+    Proxy {
+        policy: select
+    }
+    Balance {
+        policy: random
+    }
+    HK_01 {
+        filter: name('HK 01')
+        policy: fixed(0)
+    }
+}
+
+dns {
+    bind: 'tcp+udp://0.0.0.0:1053'
+    upstream {
+        dns_223.5.5.5: 'udp://223.5.5.5:53'
+        dns_10.0.0.53: 'udp://10.0.0.53:53'
+        dns_1.1.1.1: 'https://1.1.1.1:443/dns-query'
+        dns_119.29.29.29: 'udp://119.29.29.29:53'
+    }
+    routing {
+        request {
+            qname(suffix: corp.test, full: a.corp.test, suffix: .sub.test, regex: '^[^.]+\.w\.test$') -> dns_10.0.0.53
+            qname(suffix: block.test, regex: '^[^.]+\.x\.test$') -> reject
+            qname(
+                suffix: google.com, suffix: facebook.com, suffix: github.com, full: ads.example.net,
+                regex: '^r\d+\.googlevideo\.com$'
+            ) -> dns_1.1.1.1
+            qname(suffix: corp.test, full: a.corp.test, suffix: .sub.test, regex: '^[^.]+\.w\.test$') -> dns_119.29.29.29
+            fallback: dns_223.5.5.5
+        }
+        response {
+            !qtype(a, aaaa) -> accept
+            !upstream(dns_223.5.5.5) -> accept
+            ip(240.0.0.0/4, 0.0.0.0/32) -> dns_1.1.1.1
+            ip(1.0.1.0/24, 223.5.5.0/24, '2001:250::/35', 10.0.0.0/8, 127.0.0.0/8, 192.168.0.0/16, 'fc00::/7') -> accept
+            fallback: dns_1.1.1.1
+        }
+    }
+}
+
+routing {
+    pname(NetworkManager) -> direct
+    dip(224.0.0.0/3, 'ff00::/8') -> direct
+    dip(192.168.100.0/24) -> must_direct
+    dip(223.5.5.5, 10.0.0.53, 119.29.29.29) && dport(53) -> direct
+    dip(1.1.1.1) && dport(443) -> Proxy
+    domain(suffix: corp.test, full: a.corp.test, suffix: .sub.test, regex: '^[^.]+\.w\.test$') -> direct
+    dip(10.0.0.0/8, '2001:db8::/32') -> Balance
+    sip(10.0.0.0/8, '2001:db8::/32') -> block
+    sip(192.168.1.5/32) -> block
+    l4proto(udp) && !dip(1.0.1.0/24, 223.5.5.0/24, '2001:250::/35') -> block
+    domain(regex: '^.*\.w.\.example$') -> HK_01
+    dscp(4) -> direct
+    dip(10.0.0.0/8, 127.0.0.0/8, 192.168.0.0/16, 'fc00::/7') -> direct
+    dip(1.0.1.0/24, 223.5.5.0/24, '2001:250::/35') -> direct
+    fallback: Proxy
+}
+
+api {
+    enabled: true
+    listen: '0.0.0.0:9090'
+    secret: s3cret
+    allow_origins: 'https://board.example.com'
+}

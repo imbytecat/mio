@@ -1,4 +1,3 @@
-# Mio 推荐配置：可直接加载的 Mihomo 起始配置。
 # 适用于中国大陆网络。境内流量默认直连，境外服务按类别分流。
 # 在「节点」页选择来源，通过策略组的 filter 和 exclude-filter 按节点名称筛选成员。
 # Mio 在分发配置时将筛选结果展开为成员列表。
@@ -6,7 +5,6 @@
 mixed-port: 7890
 allow-lan: false
 mode: rule
-find-process-mode: "off"
 ipv6: false
 log-level: info
 profile:
@@ -17,18 +15,13 @@ hosts:
   "*.localhost": 127.0.0.1
 sniffer:
   enable: true
-  parse-pure-ip: true
-  override-destination: false
   sniff:
-    TLS:
-      ports: [ 443 ]
+    TLS: {}
 geox-url:
   asn: https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/GeoLite2-ASN.mmdb
   mmdb: https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/country.mmdb
   geoip: https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/geoip.dat
   geosite: https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/geosite.dat
-geo-auto-update: true
-geo-update-interval: 24
 
 # 默认使用境内 DoH 解析 Apple、Microsoft 和游戏下载域名，以便匹配就近的 CDN。
 # geosite:gfw 分类使用境外 DoH，DNS 查询遵循分流规则。
@@ -93,7 +86,7 @@ proxy-groups:
     filter: "🇨🇳|回国|回國|中国(?![香台澳]|移动|联通|电信)|中國(?![香台澳]|移動|聯通|電信)|China(?! ?(?:Mobile|Unicom|Telecom))|CHINA(?! ?(?:MOBILE|UNICOM|TELECOM))|(?<![A-Za-z])(?:CN(?!2)|CHN)(?![A-Za-z])"
   # 地区策略组默认使用 Proxy。无匹配节点且未手动选择时，由 UrlTest 选择出口。
   # 如需优先使用本地区节点，可从 proxies 中移除 Proxy。此时首个匹配节点将成为默认出口。
-  # 移除前请确认该地区有可用节点。Mihomo 不支持将 Proxy 追加至自动匹配的节点之后。
+  # 移除前请确认该地区有可用节点。自动匹配的节点总是排在 proxies 之后。
   # 手动选择可避免测速或单次健康检查失败导致出口切换，适用于银行和 AI 服务。
   - name: 🇩🇪 DE
     type: select
@@ -159,10 +152,9 @@ proxy-groups:
     exclude-filter: "🇨🇳|回国|回國|中国(?![香台澳]|移动|联通|电信)|中國(?![香台澳]|移動|聯通|電信)|China(?! ?(?:Mobile|Unicom|Telecom))|CHINA(?! ?(?:MOBILE|UNICOM|TELECOM))|(?<![A-Za-z])(?:CN(?!2)|CHN)(?![A-Za-z])"
 
 rule-providers:
-
-  # 本机与私有网络
-  # 无需下载远程规则即可访问本机和局域网。
   direct:
+    name: 本机与私有网络
+    note: 无需下载远程规则即可访问本机和局域网。
     type: inline
     behavior: classical
     payload:
@@ -178,24 +170,24 @@ rule-providers:
       - IP-CIDR6,fc00::/7,no-resolve
       - IP-CIDR6,fe80::/10,no-resolve
 
-  # 局域网（Lan）
   lan:
+    name: 局域网（Lan）
     type: http
     behavior: classical
     url: https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/Lan/Lan.list
     interval: 86400
 
-  # 国内 QUIC
-  # 国内站点的 QUIC 放行，排在拒绝其余 QUIC 的规则之前。
   chinaQuic:
+    name: 国内 QUIC
+    note: 国内站点的 QUIC 放行，排在拒绝其余 QUIC 的规则之前。
     type: inline
     behavior: classical
     payload:
       - AND,((NETWORK,UDP),(DST-PORT,443),(GEOSITE,CN))
       - AND,((NETWORK,UDP),(DST-PORT,443),(GEOIP,CN,no-resolve))
 
-  # QUIC 与 PCDN
   block:
+    name: QUIC 与 PCDN
     type: inline
     behavior: classical
     payload:
@@ -208,8 +200,8 @@ rule-providers:
       - DOMAIN-SUFFIX,szbdyd.com
       - DOMAIN-SUFFIX,edge.mountaintoys.cn
 
-  # 代理例外规则
   proxyOverrides:
+    name: 代理例外规则
     type: inline
     behavior: classical
     payload:
@@ -226,8 +218,8 @@ rule-providers:
       - DOMAIN-SUFFIX,baidu.jp
       - DOMAIN-SUFFIX,c.mi.com
 
-  # IP 检测
   ipinfo:
+    name: IP 检测
     type: inline
     behavior: classical
     payload:
@@ -248,9 +240,9 @@ rule-providers:
       - DOMAIN-SUFFIX,ipwhois.io
       - DOMAIN-SUFFIX,db-ip.com
 
-  # AI 服务（自维护）
-  # 补充上游 AI 规则集未收录或被流媒体规则集匹配的 AI 服务。
   ai:
+    name: AI 服务（自维护）
+    note: 补充上游 AI 规则集未收录或被流媒体规则集匹配的 AI 服务。
     type: inline
     behavior: classical
     payload:
@@ -300,8 +292,8 @@ rule-providers:
       - DOMAIN-SUFFIX,grazie.aws.intellij.net
       - DOMAIN,api.together.xyz
 
-  # Stripe
   stripe:
+    name: Stripe
     type: inline
     behavior: classical
     payload:
@@ -315,9 +307,9 @@ rule-providers:
       # Link
       - DOMAIN-SUFFIX,link.com
 
-  # 加密货币（自维护）
-  # 上游 Crypto 列表之外的交易所与钱包。
   cryptoExtra:
+    name: 加密货币（自维护）
+    note: 上游 Crypto 列表之外的交易所与钱包。
     type: inline
     behavior: classical
     payload:
@@ -339,9 +331,9 @@ rule-providers:
       - DOMAIN-SUFFIX,xmtp.network
       - DOMAIN-SUFFIX,toolsforhumanity.com
 
-  # 美国本土服务
-  # 银行、证券、征信、运营商、物流和返利服务可能校验出口地区。
   usServices:
+    name: 美国本土服务
+    note: 银行、证券、征信、运营商、物流和返利服务可能校验出口地区。
     type: inline
     behavior: classical
     payload:
@@ -428,16 +420,16 @@ rule-providers:
       - DOMAIN-SUFFIX,topcashback.com
       - DOMAIN,usp.tcb-cdn.com
 
-  # 香港本土服务
   hkServices:
+    name: 香港本土服务
     type: inline
     behavior: classical
     payload:
       # HSBC HK
       - DOMAIN-SUFFIX,hsbc.com.hk
 
-  # 德国本土服务
   deServices:
+    name: 德国本土服务
     type: inline
     behavior: classical
     payload:
@@ -446,10 +438,9 @@ rule-providers:
       - DOMAIN-SUFFIX,number26.de
       - DOMAIN-SUFFIX,tech26.de
 
-  # Apple 推送
-  # Apple 推送使用系统共享长连接（TCP 5223，备用端口 443）。
-  # 为兼容不同地区的应用，使用 Proxy 策略组，不固定出口地区。
   apns:
+    name: Apple 推送
+    note: Apple 推送使用系统共享长连接（TCP 5223，备用端口 443）。为兼容不同地区的应用，使用 Proxy 策略组，不固定出口地区。
     type: inline
     behavior: classical
     payload:
@@ -466,19 +457,18 @@ rule-providers:
       - IP-CIDR6,2403:300:a51::/48,no-resolve
       - IP-CIDR6,2a01:b740:a42::/48,no-resolve
 
-  # PlayStation 下载
-  # PSN 游戏下载和系统更新使用境内 CDN，独立于其他 PSN 流量处理。
-  # 此规则集补充上游游戏下载列表未收录的 PlayStation 域名。
   playstationDownloads:
+    name: PlayStation 下载
+    note: PSN 游戏下载和系统更新使用境内 CDN，独立于其他 PSN 流量处理。此规则集补充上游游戏下载列表未收录的 PlayStation 域名。
     type: inline
     behavior: classical
     payload:
       - DOMAIN-SUFFIX,dl.playstation.net
       - DOMAIN-SUFFIX,update.playstation.net
 
-  # PlayStation Network
-  # 登录、商店与联机接口，与其他游戏平台同组。
   playstation:
+    name: PlayStation Network
+    note: 登录、商店与联机接口，与其他游戏平台同组。
     type: inline
     behavior: classical
     payload:
@@ -490,26 +480,24 @@ rule-providers:
       - DOMAIN-SUFFIX,account.sony.com
       - DOMAIN-SUFFIX,sonyentertainmentnetwork.com
 
-  # Duolingo 的 .cn 入口
-  # 国际版应用也会请求 duolingo.cn。为支持课程和排行榜加载，
-  # 该域名使用 Proxy 策略组，不固定出口地区。
   duolingoChina:
+    name: Duolingo 的 .cn 入口
+    note: 国际版应用也会请求 duolingo.cn。为支持课程和排行榜加载，该域名使用 Proxy 策略组，不固定出口地区。
     type: inline
     behavior: classical
     payload:
       - DOMAIN-SUFFIX,duolingo.cn
 
-  # PayPal 全部域名
-  # paypal.com.cn 指向全球站点，paypal.cn 为中国大陆站点。
-  # 为保持出口 IP 一致，全部 PayPal 域名使用同一策略组。
   paypalKeyword:
+    name: PayPal 全部域名
+    note: paypal.com.cn 指向全球站点，paypal.cn 为中国大陆站点。为保持出口 IP 一致，全部 PayPal 域名使用同一策略组。
     type: inline
     behavior: classical
     payload:
       - DOMAIN-KEYWORD,paypal
 
-  # Google 的国区域名
   googleChina:
+    name: Google 的国区域名
     type: inline
     behavior: classical
     payload:
@@ -522,18 +510,17 @@ rule-providers:
       # 同在 geosite:gfw 里，国内列表整段收录 .ms
       - DOMAIN-SUFFIX,google.ms
 
-  # 测速节点
-  # 境内运营商的 .cn 测速节点与测速站点统一使用 Speedtest 策略组，
-  # 确保测速结果对应所选线路。
   speedtestKeyword:
+    name: 测速节点
+    note: 境内运营商的 .cn 测速节点与测速站点统一使用 Speedtest 策略组，确保测速结果对应所选线路。
     type: inline
     behavior: classical
     payload:
       - DOMAIN-KEYWORD,speedtest
 
-  # 国区站点与国内 CDN
-  # 优先匹配中国大陆版服务和境内 CDN，避免命中上游聚合规则。
   chinaOverrides:
+    name: 国区站点与国内 CDN
+    note: 优先匹配中国大陆版服务和境内 CDN，避免命中上游聚合规则。
     type: inline
     behavior: classical
     payload:
@@ -554,8 +541,8 @@ rule-providers:
       - DOMAIN-SUFFIX,smtcdns.com
       - DOMAIN-SUFFIX,smtcdns.net
 
-  # 人机验证
   verification:
+    name: 人机验证
     type: inline
     behavior: classical
     payload:
@@ -572,8 +559,8 @@ rule-providers:
       - DOMAIN,jnn-pa.googleapis.com
       - DOMAIN,waa-pa.clients6.google.com
 
-  # 设备指纹
   riskProfiling:
+    name: 设备指纹
     type: inline
     behavior: classical
     payload:
@@ -587,8 +574,8 @@ rule-providers:
       # InAuth 设备风控，American Express 登录页加载
       - DOMAIN-SUFFIX,cdn-path.com
 
-  # Google 公共资源
   googleShared:
+    name: Google 公共资源
     type: inline
     behavior: classical
     payload:
@@ -618,8 +605,8 @@ rule-providers:
       - DOMAIN-SUFFIX,gvt1.com
       - DOMAIN-SUFFIX,gvt2.com
 
-  # 通用服务
   sharedServices:
+    name: 通用服务
     type: inline
     behavior: classical
     payload:
@@ -658,127 +645,127 @@ rule-providers:
       - DOMAIN-SUFFIX,cookielaw.org
       - DOMAIN-SUFFIX,onetrust.com
 
-  # Steam 国区（SteamCN）
   steamCn:
+    name: Steam 国区（SteamCN）
     type: http
     behavior: classical
     url: https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/SteamCN/SteamCN.list
     interval: 86400
 
-  # 游戏下载（GameDownload）
   gameCdn:
+    name: 游戏下载（GameDownload）
     type: http
     behavior: classical
     url: https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/Game/GameDownload/GameDownload.list
     interval: 86400
 
-  # Speedtest
   speedtest:
+    name: Speedtest
     type: http
     behavior: classical
     url: https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/Speedtest/Speedtest.list
     interval: 86400
 
-  # AI Suite
   aiSuite:
+    name: AI Suite
     type: http
     behavior: classical
     url: https://raw.githubusercontent.com/dler-io/Rules/main/Surge/Surge%203/Provider/AI%20Suite.list
     interval: 86400
 
-  # Gemini
   gemini:
+    name: Gemini
     type: http
     behavior: classical
     url: https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/Gemini/Gemini.list
     interval: 86400
 
-  # OpenAI
   openai:
+    name: OpenAI
     type: http
     behavior: classical
     url: https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/OpenAI/OpenAI.list
     interval: 86400
 
-  # PayPal
   paypal:
+    name: PayPal
     type: http
     behavior: classical
     url: https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/PayPal/PayPal.list
     interval: 86400
 
-  # 加密货币（Crypto）
   crypto:
+    name: 加密货币（Crypto）
     type: http
     behavior: classical
     url: https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/Crypto/Crypto.list
     interval: 86400
 
-  # Blizzard
   blizzard:
+    name: Blizzard
     type: http
     behavior: classical
     url: https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/Blizzard/Blizzard.list
     interval: 86400
 
-  # Discord
   discord:
+    name: Discord
     type: http
     behavior: classical
     url: https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/Discord/Discord.list
     interval: 86400
 
-  # EA
   ea:
+    name: EA
     type: http
     behavior: classical
     url: https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/EA/EA.list
     interval: 86400
 
-  # Epic
   epic:
+    name: Epic
     type: http
     behavior: classical
     url: https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/Epic/Epic.list
     interval: 86400
 
-  # Steam
   steam:
+    name: Steam
     type: http
     behavior: classical
     url: https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/Steam/Steam.list
     interval: 86400
 
-  # Xbox
   xbox:
+    name: Xbox
     type: http
     behavior: classical
     url: https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/Xbox/Xbox.list
     interval: 86400
 
-  # Duolingo
   duolingo:
+    name: Duolingo
     type: http
     behavior: classical
     url: https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/Duolingo/Duolingo.list
     interval: 86400
 
-  # Reddit
   reddit:
+    name: Reddit
     type: http
     behavior: classical
     url: https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/Reddit/Reddit.list
     interval: 86400
 
-  # Twitter
   twitter:
+    name: Twitter
     type: http
     behavior: classical
     url: https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/Twitter/Twitter.list
     interval: 86400
 
-  # 公共云与 CDN
   cloudPlatforms:
+    name: 公共云与 CDN
     type: inline
     behavior: classical
     payload:
@@ -786,118 +773,126 @@ rule-providers:
       - DOMAIN-SUFFIX,cloudfront.net
       - DOMAIN-SUFFIX,bootstrapcdn.com
 
-  # 流媒体（GlobalMedia）
   streaming:
+    name: 流媒体（GlobalMedia）
     type: http
     behavior: classical
     url: https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/GlobalMedia/GlobalMedia_All_No_Resolve.list
     interval: 86400
 
-  # 国内站点（China）
   china:
+    name: 国内站点（China）
     type: http
     behavior: classical
     url: https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/China/China_All_No_Resolve.list
     interval: 86400
 
-  # 微信（WeChat）
   wechat:
+    name: 微信（WeChat）
     type: http
     behavior: classical
     url: https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/WeChat/WeChat.list
     interval: 86400
 
-  # Google
   google:
+    name: Google
     type: http
     behavior: classical
     url: https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/Google/Google.list
     interval: 86400
 
-  # 全球代理（Proxy）
   proxy:
+    name: 全球代理（Proxy）
     type: http
     behavior: classical
     url: https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/Proxy/Proxy_All_No_Resolve.list
     interval: 86400
 
 rules:
-  # 内网与本机
-  # 本机和局域网流量直连。可在本地规则中补充订阅服务域名。
-  - RULE-SET,direct,DIRECT
-  - RULE-SET,lan,DIRECT,no-resolve
+  - name: 内网与本机
+    note: 本机和局域网流量直连。可在本地规则中补充订阅服务域名。
+    rules:
+      - RULE-SET,direct,DIRECT
+      - RULE-SET,lan,DIRECT,no-resolve
 
-  # QUIC 与屏蔽
-  # 中国大陆 QUIC 流量使用 CN 策略组，拒绝其他 QUIC 流量并屏蔽 PCDN。
-  - RULE-SET,chinaQuic,🇨🇳 CN
-  - RULE-SET,block,REJECT
+  - name: QUIC 与屏蔽
+    note: 中国大陆 QUIC 流量使用 CN 策略组，拒绝其他 QUIC 流量并屏蔽 PCDN。
+    rules:
+      - RULE-SET,chinaQuic,🇨🇳 CN
+      - RULE-SET,block,REJECT
 
-  # 自定义域名例外
-  # 自维护服务
-  # 本地维护的服务规则优先于上游规则集。
-  # 中国大陆版服务和境内 CDN 使用 CN 策略组。国际版服务使用的 .cn 域名
-  # （Duolingo、PayPal、Google 和测速节点）优先匹配对应服务的出口。
-  - RULE-SET,proxyOverrides,Proxy
-  - RULE-SET,ipinfo,📍 IPinfo
-  - RULE-SET,ai,🤖️ AI
-  - RULE-SET,stripe,💳 Stripe
-  - RULE-SET,cryptoExtra,📈 Crypto
-  - RULE-SET,usServices,🇺🇸 US
-  - RULE-SET,hkServices,🇭🇰 HK
-  - RULE-SET,deServices,🇩🇪 DE
-  - RULE-SET,apns,Proxy
-  - RULE-SET,playstationDownloads,DIRECT
-  - RULE-SET,playstation,🎮 Gaming
-  - RULE-SET,duolingoChina,Proxy
-  - RULE-SET,paypalKeyword,💳 PayPal
-  - RULE-SET,googleChina,🔍 Google
-  - RULE-SET,speedtestKeyword,🚀 Speedtest
-  - RULE-SET,chinaOverrides,🇨🇳 CN
+  - name: 自维护服务
+    note: 本地维护的服务规则优先于上游规则集。中国大陆版服务和境内 CDN 使用 CN 策略组。国际版服务使用的 .cn 域名（Duolingo、PayPal、Google 和测速节点）优先匹配对应服务的出口。
+    rules:
+      - RULE-SET,proxyOverrides,Proxy
+      - RULE-SET,ipinfo,📍 IPinfo
+      - RULE-SET,ai,🤖️ AI
+      - RULE-SET,stripe,💳 Stripe
+      - RULE-SET,cryptoExtra,📈 Crypto
+      - RULE-SET,usServices,🇺🇸 US
+      - RULE-SET,hkServices,🇭🇰 HK
+      - RULE-SET,deServices,🇩🇪 DE
+      - RULE-SET,apns,Proxy
+      - RULE-SET,playstationDownloads,DIRECT
+      - RULE-SET,playstation,🎮 Gaming
+      - RULE-SET,duolingoChina,Proxy
+      - RULE-SET,paypalKeyword,💳 PayPal
+      - RULE-SET,googleChina,🔍 Google
+      - RULE-SET,speedtestKeyword,🚀 Speedtest
+      - RULE-SET,chinaOverrides,🇨🇳 CN
 
-  # 多站共用平台
-  # 共享平台规则优先于各服务和流媒体聚合规则。
-  # 人机验证使用 AI 策略组，银行登录设备指纹使用 US 策略组，
-  # Google 公共资源使用 Google 策略组，
-  # 账号、统计和客服等通用服务使用 Proxy 策略组。
-  - RULE-SET,verification,🤖️ AI
-  - RULE-SET,riskProfiling,🇺🇸 US
-  - RULE-SET,googleShared,🔍 Google
-  - RULE-SET,sharedServices,Proxy
+  - name: 多站共用平台
+    note: 共享平台规则优先于各服务和流媒体聚合规则。人机验证使用 AI 策略组，银行登录设备指纹使用 US 策略组，Google 公共资源使用 Google 策略组，账号、统计和客服等通用服务使用 Proxy 策略组。
+    rules:
+      - RULE-SET,verification,🤖️ AI
+      - RULE-SET,riskProfiling,🇺🇸 US
+      - RULE-SET,googleShared,🔍 Google
+      - RULE-SET,sharedServices,Proxy
 
-  # 上游服务列表
-  # 各服务的专用规则集。游戏下载 CDN 的直连规则优先于各游戏平台规则。
-  - RULE-SET,steamCn,DIRECT,no-resolve
-  - RULE-SET,gameCdn,DIRECT,no-resolve
-  - RULE-SET,speedtest,🚀 Speedtest,no-resolve
-  - RULE-SET,aiSuite,🤖️ AI,no-resolve
-  - RULE-SET,gemini,🤖️ AI,no-resolve
-  - RULE-SET,openai,🤖️ AI,no-resolve
-  - RULE-SET,paypal,💳 PayPal,no-resolve
-  - RULE-SET,crypto,📈 Crypto,no-resolve
-  - RULE-SET,blizzard,🎮 Gaming,no-resolve
-  - RULE-SET,discord,🎮 Gaming,no-resolve
-  - RULE-SET,ea,🎮 Gaming,no-resolve
-  - RULE-SET,epic,🎮 Gaming,no-resolve
-  - RULE-SET,steam,🎮 Gaming,no-resolve
-  - RULE-SET,xbox,🎮 Gaming,no-resolve
-  - RULE-SET,duolingo,Proxy,no-resolve
-  - RULE-SET,reddit,🇺🇸 US,no-resolve
-  - RULE-SET,twitter,🇺🇸 US,no-resolve
+  - name: 上游服务列表
+    note: 各服务的专用规则集。游戏下载 CDN 的直连规则优先于各游戏平台规则。
+    rules:
+      - RULE-SET,steamCn,DIRECT,no-resolve
+      - RULE-SET,gameCdn,DIRECT,no-resolve
+      - RULE-SET,speedtest,🚀 Speedtest,no-resolve
+      - RULE-SET,aiSuite,🤖️ AI,no-resolve
+      - RULE-SET,gemini,🤖️ AI,no-resolve
+      - RULE-SET,openai,🤖️ AI,no-resolve
+      - RULE-SET,paypal,💳 PayPal,no-resolve
+      - RULE-SET,crypto,📈 Crypto,no-resolve
+      - RULE-SET,blizzard,🎮 Gaming,no-resolve
+      - RULE-SET,discord,🎮 Gaming,no-resolve
+      - RULE-SET,ea,🎮 Gaming,no-resolve
+      - RULE-SET,epic,🎮 Gaming,no-resolve
+      - RULE-SET,steam,🎮 Gaming,no-resolve
+      - RULE-SET,xbox,🎮 Gaming,no-resolve
+      - RULE-SET,duolingo,Proxy,no-resolve
+      - RULE-SET,reddit,🇺🇸 US,no-resolve
+      - RULE-SET,twitter,🇺🇸 US,no-resolve
 
-  # 公共云与 CDN
-  # 公共云域名优先使用 Proxy 策略组，避免命中流媒体聚合规则。
-  # 已匹配的具体服务主机名不受影响。
-  - RULE-SET,cloudPlatforms,Proxy
+  - name: 公共云与 CDN
+    note: 公共云域名优先使用 Proxy 策略组，避免命中流媒体聚合规则。已匹配的具体服务主机名不受影响。
+    rules:
+      - RULE-SET,cloudPlatforms,Proxy
 
-  # 上游聚合列表
-  # IP 规则在解析时补充 no-resolve。中国大陆流量（包括 QUIC 和 GEOIP,CN）使用 CN 策略组，
-  # 默认使用 DIRECT，也可手动选择其他出口。
-  - RULE-SET,streaming,🎬 Streaming,no-resolve
-  - RULE-SET,china,🇨🇳 CN,no-resolve
-  - RULE-SET,wechat,🇨🇳 CN,no-resolve
-  - RULE-SET,google,🔍 Google,no-resolve
-  - RULE-SET,proxy,Proxy,no-resolve
+  - name: 上游聚合列表
+    note: IP 规则在解析时补充 no-resolve。中国大陆流量（包括 QUIC 和 GEOIP,CN）使用 CN 策略组，默认使用 DIRECT，也可手动选择其他出口。
+    rules:
+      - RULE-SET,streaming,🎬 Streaming,no-resolve
+      - RULE-SET,china,🇨🇳 CN,no-resolve
+      - RULE-SET,wechat,🇨🇳 CN,no-resolve
+      - RULE-SET,google,🔍 Google,no-resolve
+      - RULE-SET,proxy,Proxy,no-resolve
 
-  # 默认规则
-  - GEOIP,CN,🇨🇳 CN
+  - name: 国内 IP
+    rules:
+      - GEOIP,CN,🇨🇳 CN
   - MATCH,Proxy
+
+# 仅在输出为 Mihomo 时使用的设置。
+mihomo:
+  find-process-mode: "off"
+  geo-auto-update: true
+  geo-update-interval: 24
+  sniffer:
+    override-destination: false

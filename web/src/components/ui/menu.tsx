@@ -1,4 +1,4 @@
-import { CheckIcon, ChevronDownIcon } from 'lucide-react'
+import { CheckIcon, ChevronDownIcon, ChevronRightIcon, MoreHorizontalIcon } from 'lucide-react'
 import {
   DropdownMenu as DM,
   Popover as P,
@@ -10,6 +10,9 @@ import {
 import type { ComponentProps, ReactNode } from 'react'
 
 import { cn } from '@/lib/utils'
+
+import { Button } from './button'
+import { fieldLook } from './input'
 
 const floating =
   'z-50 rounded-lg bg-popover text-popover-foreground shadow-popover outline-none data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 data-[side=bottom]:slide-in-from-top-1 data-[side=top]:slide-in-from-bottom-1'
@@ -44,12 +47,10 @@ export const TooltipProvider = TT.Provider
 export function Tooltip({
   content,
   children,
-  side = 'top',
   shortcut,
 }: {
   content: ReactNode
   children: ReactNode
-  side?: 'top' | 'bottom' | 'left' | 'right'
   shortcut?: string
 }) {
   if (!content) return <>{children}</>
@@ -58,7 +59,6 @@ export function Tooltip({
       <TT.Trigger asChild>{children}</TT.Trigger>
       <TT.Portal>
         <TT.Content
-          side={side}
           sideOffset={6}
           className="z-50 flex max-w-xs items-center gap-2 rounded-md bg-foreground px-2 py-1 text-xs leading-relaxed text-background shadow-popover data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=delayed-open]:animate-in data-[state=delayed-open]:fade-in-0"
         >
@@ -72,13 +72,19 @@ export function Tooltip({
 
 // Dropdown menu ---------------------------------------------------------------
 
-export const DropdownMenu = DM.Root
+/** Not modal: a modal menu takes the focus back from what an item opens. */
+export function DropdownMenu(props: ComponentProps<typeof DM.Root>) {
+  return <DM.Root modal={false} {...props} />
+}
+
 export const DropdownMenuTrigger = DM.Trigger
 
+/** The focus goes back to the button, unless what an item opened has it by now. */
 export function DropdownMenuContent({
   className,
   align = 'end',
   sideOffset = 4,
+  onCloseAutoFocus,
   ...props
 }: ComponentProps<typeof DM.Content>) {
   return (
@@ -86,10 +92,36 @@ export function DropdownMenuContent({
       <DM.Content
         align={align}
         sideOffset={sideOffset}
+        onCloseAutoFocus={(e) => {
+          if (document.activeElement === document.body) onCloseAutoFocus?.(e)
+          else e.preventDefault()
+        }}
         className={cn(floating, 'min-w-40 p-1', className)}
         {...props}
       />
     </DM.Portal>
+  )
+}
+
+/** What else can be done with something. */
+export function MoreMenu({
+  label = '更多操作',
+  size = 'icon-sm',
+  children,
+}: {
+  label?: string
+  size?: 'icon-sm' | 'icon-xs'
+  children: ReactNode
+}) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button variant="ghost" size={size} aria-label={label}>
+          <MoreHorizontalIcon />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent>{children}</DropdownMenuContent>
+    </DropdownMenu>
   )
 }
 
@@ -111,6 +143,41 @@ export function DropdownMenuItem({
       )}
       {...props}
     />
+  )
+}
+
+export const DropdownMenuSub = DM.Sub
+
+export function DropdownMenuSubTrigger({
+  className,
+  children,
+  ...props
+}: ComponentProps<typeof DM.SubTrigger>) {
+  return (
+    <DM.SubTrigger className={cn(menuItem, 'data-[state=open]:bg-accent', className)} {...props}>
+      {children}
+      <ChevronRightIcon className="ml-auto" />
+    </DM.SubTrigger>
+  )
+}
+
+export function DropdownMenuSubContent({
+  className,
+  ...props
+}: ComponentProps<typeof DM.SubContent>) {
+  return (
+    <DM.Portal>
+      <DM.SubContent
+        sideOffset={2}
+        collisionPadding={8}
+        className={cn(
+          floating,
+          'max-h-(--radix-dropdown-menu-content-available-height) max-w-64 min-w-40 overflow-y-auto p-1',
+          className,
+        )}
+        {...props}
+      />
+    </DM.Portal>
   )
 }
 
@@ -150,9 +217,18 @@ export function MenuShortcut({ children }: { children: ReactNode }) {
 
 export interface Option<V extends string = string> {
   value: V
-  label: ReactNode
-  hint?: ReactNode
+  label: string
+  /** Shown below the label in a Select. */
+  hint?: string
+  /** Shown before the label in a Segmented. */
+  icon?: ReactNode
 }
+
+/** Radix takes '' for no choice at all, so the option '' goes by another name there. */
+const EMPTY = '-'
+const toRadix = (value: string, options: Option[]) =>
+  options.some((o) => o.value === value) ? value || EMPTY : ''
+const fromRadix = <V extends string>(value: string) => (value === EMPTY ? '' : value) as V
 
 export function Select<V extends string>({
   value,
@@ -164,7 +240,8 @@ export function Select<V extends string>({
   size = 'default',
   ...rest
 }: {
-  value: V | ''
+  /** The placeholder is shown for what is none of the options. */
+  value: string
   onChange: (v: V) => void
   options: Option<V>[]
   placeholder?: string
@@ -176,13 +253,14 @@ export function Select<V extends string>({
 }) {
   return (
     <S.Root
-      value={value === '' ? undefined : value}
-      onValueChange={(v) => onChange(v as V)}
+      value={toRadix(value, options)}
+      onValueChange={(v) => onChange(fromRadix(v))}
       disabled={disabled ?? false}
     >
       <S.Trigger
         className={cn(
-          'flex w-full items-center justify-between gap-2 rounded-md border border-input bg-card px-2.5 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/25 disabled:opacity-50 data-[placeholder]:text-muted-foreground [&>span]:truncate',
+          fieldLook,
+          'flex items-center justify-between gap-2 data-[placeholder]:text-muted-foreground [&>span]:truncate',
           size === 'sm' ? 'h-8' : 'h-9',
           className,
         )}
@@ -204,7 +282,7 @@ export function Select<V extends string>({
         >
           <S.Viewport className="p-1">
             {options.map((o) => (
-              <S.Item key={o.value} value={o.value} className={cn(menuItem, 'pr-8')}>
+              <S.Item key={o.value} value={o.value || EMPTY} className={cn(menuItem, 'pr-8')}>
                 <div className="grid">
                   <S.ItemText>{o.label}</S.ItemText>
                   {o.hint && <span className="text-xs text-muted-foreground">{o.hint}</span>}
@@ -245,32 +323,30 @@ export function Segmented<V extends string>({
   options,
   className,
   size = 'default',
-  disabled = false,
 }: {
-  value: V
+  value: string
   onChange: (v: V) => void
   options: Option<V>[]
   className?: string
   size?: 'default' | 'sm'
-  disabled?: boolean
 }) {
   return (
     <TG.Root
       type="single"
-      value={value}
-      disabled={disabled}
-      onValueChange={(v) => v && onChange(v as V)}
+      value={toRadix(value, options)}
+      onValueChange={(v) => v && onChange(fromRadix(v))}
       className={cn('inline-flex items-center gap-0.5 rounded-lg bg-muted p-0.5', className)}
     >
       {options.map((o) => (
         <TG.Item
           key={o.value}
-          value={o.value}
+          value={o.value || EMPTY}
           className={cn(
             'inline-flex items-center justify-center gap-1.5 rounded-md px-2.5 font-medium whitespace-nowrap text-muted-foreground transition outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/40 disabled:pointer-events-none disabled:opacity-60 data-[state=on]:bg-card data-[state=on]:text-foreground data-[state=on]:shadow-sm [&_svg]:size-3.5',
             size === 'sm' ? 'h-6 text-xs' : 'h-7 text-[13px]',
           )}
         >
+          {o.icon}
           {o.label}
         </TG.Item>
       ))}

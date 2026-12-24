@@ -1,62 +1,51 @@
 package node
 
 import (
+	"errors"
 	"fmt"
-	"strconv"
 	"strings"
 )
 
-// positional takes the first n arguments, which Surge and Loon write without
-// a key, and reads the rest as key=value settings.
-func positional(args []string, n int) ([]string, *fields, error) {
-	if len(args) < n {
-		return nil, nil, fmt.Errorf("缺少参数：需要服务器地址和端口")
+// start reads what every line of Surge and Loon opens with: the server, the
+// port and, up to count, what else comes without a key. The rest are settings.
+func (pl proxyLine) start(count int) (n Node, more []string, f *fields, err error) {
+	if len(pl.args) < count {
+		return nil, nil, nil, errors.New("缺少参数：需要服务器地址和端口")
 	}
-	pos := make([]string, n)
-	for i := range pos {
-		pos[i] = unquote(args[i])
+	bare := make([]string, count)
+	for i := range bare {
+		bare[i] = unquote(pl.args[i])
 	}
-	f, err := kvFields(args[n:])
-	return pos, f, err
-}
-
-// endpoint reads the server and port that open every node line.
-func endpoint(pos []string) (string, int, error) {
-	server := stripBrackets(pos[0])
-	if server == "" {
-		return "", 0, fmt.Errorf("缺少服务器地址")
+	port, err := parsePort(bare[1])
+	if err != nil {
+		return nil, nil, nil, err
 	}
-	port, err := parsePort(pos[1])
-	return server, port, err
+	f, err = kvFields(pl.args[count:])
+	return baseNode(pl.typ, pl.name, bare[0], port), bare[2:], f, err
 }
 
 // lineTLS reads the TLS settings Surge and Loon share.
-func lineTLS(f *fields, on bool) (tlsSpec, error) {
+func lineTLS(f *fields, on bool) tlsSpec {
 	t := tlsSpec{on: on, sni: f.str("sni", "tls-name"), insecure: f.on("skip-cert-verify"),
-		pin: pinHex(f.str("server-cert-fingerprint-sha256", "tls-cert-sha256")), alpn: f.list(",", "alpn"),
+		pin: f.str("server-cert-fingerprint-sha256", "tls-cert-sha256"), alpn: f.list(",", "alpn"),
 		publicKey: f.str("public-key"), shortID: f.str("short-id")}
 	if strings.EqualFold(t.sni, "off") {
-		return t, unsupported("sni=off（不发送服务器名称）")
+		t.err = unsupported("sni=off（不发送服务器名称）")
 	}
-	return t, nil
+	return t
 }
 
 // headerList reads `Name:Value|Name:Value` into the Host and other headers.
 func headerList(s string) (hosts []string, headers map[string]string) {
-	for _, h := range strings.Split(s, "|") {
-		k, v, ok := strings.Cut(h, ":")
-		k, v = strings.TrimSpace(k), strings.TrimSpace(v)
-		if !ok || k == "" {
-			continue
-		}
-		if strings.EqualFold(k, "host") {
+	headers = map[string]string{}
+	for h := range strings.SplitSeq(s, "|") {
+		k, v, _ := strings.Cut(h, ":")
+		switch k, v = strings.TrimSpace(k), unquote(v); {
+		case strings.EqualFold(k, "host"):
 			hosts = append(hosts, v)
-			continue
+		case k != "" && v != "":
+			headers[k] = v
 		}
-		if headers == nil {
-			headers = map[string]string{}
-		}
-		headers[k] = v
 	}
 	return hosts, headers
 }
@@ -69,18 +58,7 @@ func finishLine(n Node, f *fields, err error) (Node, error) {
 	if err := applyCommon(n, f); err != nil {
 		return nil, err
 	}
-	if err := f.done("", lineHarmless...); err != nil {
-		return nil, err
-	}
-	return n, nil
-}
-
-// finish sets the TLS and transport of a node, in that order.
-func finish(n Node, t tlsSpec, tr transport) error {
-	if err := t.apply(n); err != nil {
-		return err
-	}
-	return tr.apply(n)
+	return n, f.done("", lineHarmless...)
 }
 
 // parseSurge reads one `Name = type, …` line of Surge. wg are its
@@ -94,225 +72,100 @@ func parseSurge(pl proxyLine, wg map[string][]string) (Node, error) {
 	case "wireguard":
 		return surgeWireGuard(pl, wg)
 	case "http", "https", "socks5", "socks5-tls":
-		return proxyAuthNode(pl)
+		return lineProxy(pl)
 	}
-	pos, f, err := positional(pl.args, 2)
+	n, _, f, err := pl.start(2)
 	if err != nil {
 		return nil, err
 	}
-	server, port, err := endpoint(pos)
-	if err != nil {
-		return nil, err
-	}
-	var n Node
 	switch pl.typ {
 	case "ss":
-		n, err = surgeSS(pl.name, server, port, f)
+		n["cipher"], n["password"] = f.str("encrypt-method"), f.str("password")
+		err = linePlugin(n, f, f.str("obfs"))
 	case "vmess":
-		n, err = surgeVMess(pl.name, server, port, f)
+		n["cipher"] = "aes-128-gcm"
+		f.copy(n, "username>uuid encrypt-method>cipher")
+		err = finish(n, lineTLS(f, f.on("tls")), surgeTransport(f))
 	case "trojan":
-		n, err = surgeTrojan(pl.name, server, port, f)
+		f.copy(n, "password")
+		err = finish(n, lineTLS(f, true), surgeTransport(f))
 	case "snell":
-		n, err = surgeSnell(pl.name, server, port, f)
+		f.copy(n, "psk version:int reuse:bool mode")
+		if obfs, host := f.str("obfs"), f.str("obfs-host"); obfs != "" {
+			n["obfs-opts"] = obfsOptions(obfs, host)
+		}
+		f.str("obfs-uri")
 	case "tuic", "tuic-v5":
-		n, err = surgeTUIC(pl.name, server, port, f)
+		n["type"] = "tuic"
+		f.copy(n, "token uuid password")
+		err = lineTLS(f, true).apply(n)
 	case "hysteria2":
-		n, err = lineHysteria2(kindSurge, pl.name, server, port, f.str("password"), f)
+		err = lineHysteria2(n, f, f.str("password"), lineTLS(f, true))
 	case "anytls":
-		n, err = surgeAnyTLS(pl.name, server, port, f)
-	default:
-		return nil, fmt.Errorf("无法识别的节点类型 %s", pl.typ)
+		f.copy(n, "password")
+		if f.off("reuse") {
+			n["disable-reuse"] = true
+		}
+		err = lineTLS(f, true).apply(n)
 	}
 	return finishLine(n, f, err)
 }
 
-func surgeSS(name, server string, port int, f *fields) (Node, error) {
-	cipher := f.str("encrypt-method")
-	if cipher == "" {
-		return nil, fmt.Errorf("缺少加密方式")
-	}
-	password := f.str("password")
-	if password == "" && cipher != "none" {
-		return nil, fmt.Errorf("缺少密码")
-	}
-	n := baseNode("ss", name, server, port)
-	n["cipher"], n["password"] = cipher, password
-	obfs, host, shadowTLS := f.str("obfs"), f.str("obfs-host"), f.str("shadow-tls-password")
+// linePlugin reads what a Shadowsocks node of Surge or Loon hides behind:
+// obfs, or ShadowTLS.
+func linePlugin(n Node, f *fields, obfs string) error {
+	host, password, t := f.str("obfs-host"), f.str("shadow-tls-password"), lineTLS(f, true)
+	t.sni = f.str("shadow-tls-sni", "sni")
 	// The path only matters to the server's HTTP camouflage, which ignores it.
 	f.str("obfs-uri")
-	sni, version := f.str("shadow-tls-sni"), f.num("shadow-tls-version")
-	switch {
-	case obfs != "" && shadowTLS != "":
-		return nil, unsupported("同时使用 obfs 和 shadow-tls")
-	case obfs != "":
-		if obfs != "http" && obfs != "tls" {
-			return nil, unsupported("obfs=" + obfs)
-		}
-		o := Node{"mode": obfs}
-		if host != "" {
-			o["host"] = host
-		}
-		n["plugin"], n["plugin-opts"] = "obfs", o
-	case shadowTLS != "":
-		o := Node{"password": shadowTLS}
-		if sni != "" {
-			o["host"] = sni
-		}
-		if version != 0 {
-			o["version"] = version
-		}
+	o := Node{}
+	f.copy(o, "shadow-tls-password>password shadow-tls-version:int>version")
+	switch hides := obfs != "" && obfs != "none"; {
+	case hides && password != "":
+		return unsupported("同时使用 obfs 和 shadow-tls")
+	case hides:
+		n["plugin"], n["plugin-opts"] = "obfs", obfsOptions(obfs, host)
+	case password != "":
 		n["plugin"], n["plugin-opts"] = "shadow-tls", o
+		return t.write(o, "shadow-tls")
 	}
-	return n, nil
+	return nil
 }
 
-// wsTransport reads Surge's WebSocket settings, shared by vmess and trojan.
-func wsTransport(f *fields) transport {
-	hosts, headers := headerList(f.str("ws-headers"))
-	path, upgrade, fast := f.str("ws-path"), f.on("ws-http-upgrade"), f.on("ws-http-upgrade-fast-open")
-	if !f.on("ws") {
+// surgeTransport reads the WebSocket settings of vmess and trojan.
+func surgeTransport(f *fields) transport {
+	t := transport{kind: "ws", path: f.str("ws-path")}
+	t.hosts, t.headers = headerList(f.str("ws-headers"))
+	upgrade, fast := f.on("ws-http-upgrade"), f.on("ws-http-upgrade-fast-open")
+	switch {
+	case !f.on("ws"):
 		return transport{}
-	}
-	t := transport{kind: "ws", path: path, hosts: hosts, headers: headers}
-	if upgrade {
+	case upgrade:
 		t.kind, t.fastOpen = "httpupgrade", fast
 	}
 	return t
 }
 
-func surgeVMess(name, server string, port int, f *fields) (Node, error) {
-	uuid := f.str("username")
-	if uuid == "" {
-		return nil, fmt.Errorf("缺少 UUID")
-	}
-	n := baseNode("vmess", name, server, port)
-	n["uuid"], n["alterId"], n["cipher"] = uuid, 0, orDefault(f.str("encrypt-method"), "aes-128-gcm")
-	t, err := lineTLS(f, f.on("tls"))
-	if err != nil {
-		return nil, err
-	}
-	return n, finish(n, t, wsTransport(f))
-}
-
-func surgeTrojan(name, server string, port int, f *fields) (Node, error) {
-	password := f.str("password")
-	if password == "" {
-		return nil, fmt.Errorf("缺少密码")
-	}
-	n := baseNode("trojan", name, server, port)
-	n["password"] = password
-	t, err := lineTLS(f, true)
-	if err != nil {
-		return nil, err
-	}
-	return n, finish(n, t, wsTransport(f))
-}
-
-func surgeSnell(name, server string, port int, f *fields) (Node, error) {
-	psk := f.str("psk")
-	if psk == "" {
-		return nil, fmt.Errorf("缺少密码（psk）")
-	}
-	n := baseNode("snell", name, server, port)
-	version := f.num("version")
-	if version == 0 {
-		version = 1
-	}
-	n["psk"], n["version"] = psk, version
-	if f.on("reuse") {
-		n["reuse"] = true
-	}
-	if mode := f.str("mode"); mode != "" && mode != "default" {
-		n["mode"] = mode
-	}
-	obfs, host := f.str("obfs"), f.str("obfs-host")
-	f.str("obfs-uri")
-	if obfs != "" {
-		if obfs != "http" && obfs != "tls" {
-			return nil, unsupported("obfs=" + obfs)
-		}
-		o := Node{"mode": obfs}
-		if host != "" {
-			o["host"] = host
-		}
-		n["obfs-opts"] = o
-	}
-	return n, nil
-}
-
-func surgeTUIC(name, server string, port int, f *fields) (Node, error) {
-	n := baseNode("tuic", name, server, port)
-	if token := f.str("token"); token != "" {
-		n["token"] = token
-	} else {
-		uuid, password := f.str("uuid"), f.str("password")
-		if uuid == "" || password == "" {
-			return nil, fmt.Errorf("缺少 UUID 或密码")
-		}
-		n["uuid"], n["password"] = uuid, password
-	}
-	t, err := lineTLS(f, true)
-	if err != nil {
-		return nil, err
-	}
-	if t.alpn == nil {
-		t.alpn = []string{"h3"}
-	}
-	return n, finish(n, t, transport{})
-}
-
-func surgeAnyTLS(name, server string, port int, f *fields) (Node, error) {
-	password := f.str("password")
-	if password == "" {
-		return nil, fmt.Errorf("缺少密码")
-	}
-	n := baseNode("anytls", name, server, port)
-	n["password"] = password
-	if reuse, set := f.flag("reuse"); set && !reuse {
-		n["disable-reuse"] = true
-	}
-	t, err := lineTLS(f, true)
-	if err != nil {
-		return nil, err
-	}
-	return n, finish(n, t, transport{})
-}
-
-// proxyAuthNode reads the HTTP and SOCKS5 lines of Surge and Loon, which
-// put the user name and password in place and may have TLS.
-func proxyAuthNode(pl proxyLine) (Node, error) {
+// lineProxy reads the HTTP and SOCKS5 lines of Surge and Loon, which put the
+// user name and password in place and may have TLS.
+func lineProxy(pl proxyLine) (Node, error) {
 	count := 2
-	for count < len(pl.args) && count < 4 {
+	for count < min(len(pl.args), 4) {
 		if _, _, isSetting := keyValue(pl.args[count]); isSetting {
 			break
 		}
 		count++
 	}
-	pos, f, err := positional(pl.args, count)
+	n, login, f, err := pl.start(count)
 	if err != nil {
 		return nil, err
-	}
-	server, port, err := endpoint(pos)
-	if err != nil {
-		return nil, err
-	}
-	typ := "http"
-	if strings.HasPrefix(pl.typ, "socks5") {
-		typ = "socks5"
-	}
-	n := baseNode(typ, pl.name, server, port)
-	if len(pos) > 2 && pos[2] != "" {
-		n["username"] = pos[2]
-	}
-	if len(pos) > 3 && pos[3] != "" {
-		n["password"] = pos[3]
 	}
 	on := pl.typ == "https" || pl.typ == "socks5-tls" || f.on("over-tls", "tls")
-	t, err := lineTLS(f, on)
-	if err != nil {
-		return nil, err
+	n["type"] = strings.TrimSuffix(strings.TrimSuffix(pl.typ, "-tls"), "s")
+	for i, value := range login {
+		set(n, []string{"username", "password"}[i], value)
 	}
-	return finishLine(n, f, finish(n, t, transport{}))
+	return finishLine(n, f, lineTLS(f, on).apply(n))
 }
 
 // surgeWireGuard reads a wireguard node, whose keys and peers are in the
@@ -323,67 +176,50 @@ func surgeWireGuard(pl proxyLine, sections map[string][]string) (Node, error) {
 		return nil, err
 	}
 	name := f.str("section-name")
-	lines, ok := sections[name]
+	lines, ok := sections[strings.ToLower(name)]
 	if !ok {
 		return nil, fmt.Errorf("未找到 [WireGuard %s] 配置段", name)
 	}
-	var w wgConfig
-	var peers []string
-	for _, line := range lines {
-		k, v, found := strings.Cut(line, "=")
-		k, v = strings.ToLower(strings.TrimSpace(k)), strings.TrimSpace(v)
-		if !found {
-			continue
-		}
-		switch k {
-		case "private-key":
-			w.privateKey = unquote(v)
-		case "self-ip", "self-ip-v6":
-			w.addresses = append(w.addresses, unquote(v))
-		case "dns-server":
-			for _, d := range splitArgs(v) {
-				if d = unquote(d); d != "" {
-					w.dns = append(w.dns, d)
-				}
-			}
-		case "mtu":
-			w.mtu, _ = strconv.Atoi(v)
-		case "peer":
-			peers = append(peers, splitArgs(v)...)
-		default:
-			return nil, unsupported("[WireGuard] 的 " + k)
-		}
+	s, err := kvFields(lines)
+	if err != nil {
+		return nil, err
 	}
-	for _, p := range peers {
-		peer, err := surgeWGPeer(p)
-		if err != nil {
-			return nil, err
-		}
-		w.peers = append(w.peers, peer)
+	n := Node{"name": pl.name}
+	s.copy(n, "private-key mtu:int")
+	peers, err := linePeers(n, s.str("peer"))
+	if err != nil {
+		return nil, err
 	}
-	w.name = pl.name
-	n, err := w.node()
+	err = wireguard(n, []string{s.str("self-ip"), s.str("self-ip-v6")}, s.list(",", "dns-server"), peers)
+	if err := s.done("[WireGuard] 的 "); err != nil {
+		return nil, err
+	}
 	return finishLine(n, f, err)
 }
 
-func surgeWGPeer(s string) (wgPeer, error) {
-	s = strings.TrimSpace(s)
-	s = strings.TrimSuffix(strings.TrimPrefix(s, "("), ")")
-	f, err := kvFields(splitArgs(s))
-	if err != nil {
-		return wgPeer{}, err
-	}
-	p := wgPeer{publicKey: f.str("public-key"), preSharedKey: f.str("preshared-key"),
-		allowedIPs: f.list(",", "allowed-ips"), keepalive: f.num("keepalive")}
-	host, port, ok := hostPort(f.str("endpoint"))
-	if !ok {
-		return wgPeer{}, fmt.Errorf("WireGuard 对端缺少 endpoint")
-	}
-	p.server, p.port = host, port
-	if id := f.str("client-id"); id != "" {
-		if p.reserved, err = reservedFrom(id); err != nil {
-			return wgPeer{}, err
+// linePeers reads the peers of a WireGuard node of Surge or Loon, which are in
+// brackets. Some have a setting the node has for all of them.
+func linePeers(n Node, text string) ([]Node, error) {
+	var peers []Node
+	for _, item := range splitArgs(strings.Trim(text, "[]")) {
+		if item == "" {
+			continue
 		}
+		f, err := kvFields(splitArgs(strings.Trim(item, "(){}")))
+		if err != nil {
+			return nil, err
+		}
+		server, port, ok := hostPort(f.str("endpoint"))
+		if !ok {
+			return nil, errors.New("WireGuard 对端缺少 endpoint")
+		}
+		p := Node{"server": server, "port": port}
+		f.copy(p, "public-key preshared-key>pre-shared-key allowed-ips client-id>reserved reserved")
+		f.copy(n, "keepalive:int>persistent-keepalive")
+		if err := f.done("WireGuard 对端的 "); err != nil {
+			return nil, err
+		}
+		peers = append(peers, p)
 	}
-	return p, f.done("WireGuard 对端的 ")
+	return peers, nil
 }

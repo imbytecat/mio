@@ -62,7 +62,7 @@ rules:
 	}
 	f.publish(p.Info.Id, saved.Rev)
 	_, after := f.get("/sub/" + link.Token)
-	for _, part := range []string{"Phone-HK", `"udp":false`, "DOMAIN,docs.example.org,DIRECT", "PROCESS-NAME,app.exe,Auto", "IP-CIDR,192.0.2.0/24,DIRECT,no-resolve"} {
+	for _, part := range []string{"Phone-HK", "udp: false", "DOMAIN,docs.example.org,DIRECT", "PROCESS-NAME,app.exe,Auto", "IP-CIDR,192.0.2.0/24,DIRECT,no-resolve"} {
 		if !strings.Contains(after, part) {
 			t.Errorf("missing %q in %s", part, after)
 		}
@@ -105,7 +105,7 @@ func TestNodeComparison(t *testing.T) {
 	text := fmt.Sprintf("proxy-providers:\n  original: {type: http, url: %s}\n  local:\n    type: http\n    url: %s\n    filter: 'D`A'\n    exclude-filter: 'C'\n    exclude-type: socks5\n    override: {proxy-name: [{pattern: '.*[AD]$', target: 'One'}]}\nproxy-groups:\n  - {name: One, type: select, include-all: true}\nrules:\n  - MATCH,One\n", source.Ref(src.Id), source.Ref(src.Id))
 	inspect := func(name string) *v1.Inspection {
 		ins := call(f, f.Inspect, &v1.InspectRequest{Text: text, PreviewProvider: name}).Inspection
-		if ins.Error != "" {
+		if ins.Error != nil {
 			t.Fatalf("inspect: %v", ins)
 		}
 		return ins

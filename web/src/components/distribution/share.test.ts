@@ -74,11 +74,15 @@ proxy-groups:
   - {name: 家, type: select, proxies: [家里]}
 rule-providers:
   广告: {type: http, url: mio://rulesets/ads}
-  # 旧的说明
+  # 我的说明
   work: {type: http, url: mio://rulesets/work}
   丢了: {type: http, url: mio://rulesets/gone}
 rules:
-  - RULE-SET,work,家里
+  - name: 工作
+    note: 走家里
+    rules:
+      - RULE-SET,work,家里
+      - {rule: "DOMAIN,nas.home,家里", note: 以后再说, disabled: true}
   - RULE-SET,广告,REJECT
   - RULE-SET,丢了,DIRECT
   - MATCH,节点选择
@@ -136,7 +140,14 @@ describe('sharing a profile', () => {
       { name: '家', type: 'select' },
     ])
     expect(out['rules']).toEqual([
-      'RULE-SET,work,家里',
+      {
+        name: '工作',
+        note: '走家里',
+        rules: [
+          'RULE-SET,work,家里',
+          { rule: 'DOMAIN,nas.home,家里', note: '以后再说', disabled: true },
+        ],
+      },
       'RULE-SET,广告,REJECT',
       'RULE-SET,丢了,DIRECT',
       'MATCH,节点选择',
@@ -144,6 +155,7 @@ describe('sharing a profile', () => {
     expect(shared.report.checks).toEqual([
       '策略组「家」在分享副本中无可用成员',
       '规则「RULE-SET,work,家里」引用的节点「家里」未包含在分享副本中',
+      '规则「DOMAIN,nas.home,家里」引用的节点「家里」未包含在分享副本中',
       '规则集「丢了」不存在，接收方需手动补充',
       '自定义规则集「公司」将完整导出，请检查是否包含内网或私人服务器地址',
       '控制接口 0.0.0.0:9090 对外开放，副本已移除访问密钥，接收方需重新设置',
@@ -192,21 +204,21 @@ rules:
   it('writes the rule sets of the library out, named as the library names them', () => {
     expect(out['rule-providers']).toEqual({
       广告: {
+        note: '拦截广告和跟踪',
         type: 'http',
         behavior: 'domain',
         url: 'https://example.com/ads.txt?key=abc',
         interval: 43200,
       },
       work: {
+        name: '公司',
         type: 'inline',
         behavior: 'classical',
         payload: ['DOMAIN-SUFFIX,corp.example', 'IP-CIDR,10.8.0.0/16,no-resolve'],
       },
       丢了: { type: 'http', url: 'mio://rulesets/gone' },
     })
-    expect(shared.yaml).toContain('rule-providers:\n  # 广告\n  # 拦截广告和跟踪\n  广告: {')
-    expect(shared.yaml).toContain('  # 公司\n  work:\n')
-    expect(shared.yaml).not.toContain('旧的说明')
+    expect(shared.yaml).toContain('  # 我的说明\n  work:\n    name: 公司\n')
     expect(shared.report.ruleSets).toEqual(['广告', '公司'])
   })
 
@@ -232,6 +244,230 @@ rules:
       yaml: plain,
       report: { nodes: [], named: [], slots: [], ruleSets: [], removed: [], checks: [] },
     })
+  })
+})
+
+describe('sharing what is private elsewhere', () => {
+  const share = (text: string, nodes?: string[]) => shareable(text, ruleSets, nodes)!
+
+  it('looks through anchors, which say the same as what is made of them', () => {
+    const { yaml, report } = share(`x-auth: &auth
+  Authorization: [Bearer abcdef]
+x-airport: &airport
+  type: http
+  url: https://sub.example.com/link/AbC123dEf456
+  interval: 3600
+  health-check: {enable: true, interval: 300}
+x-spare: &spare
+  type: http
+  url: https://sub.example.com/link/GhI789jKl012
+x-url: &url https://sub.example.com/link/MnO345pQr678
+x-ss: &ss {type: ss, server: 1.2.3.4, port: 443, cipher: aes-128-gcm}
+x-password: &password hunter2
+proxies:
+  - {<<: *ss, name: HK, password: *password}
+proxy-providers:
+  A: {<<: *airport, filter: 香港}
+  B: {<<: *airport, filter: 日本}
+  C: {type: http, url: *url, header: *auth}
+rule-providers:
+  ads: {type: http, behavior: domain, url: https://example.com/ads.txt, header: *auth}
+rules:
+  - RULE-SET,ads,REJECT
+`)
+    expect(yaml).toBe(`x-airport: &airport
+  type: http
+  health-check: {enable: true, interval: 300}
+proxy-providers:
+  A: {<<: *airport, url: mio://sources/, filter: 香港}
+  B: {<<: *airport, url: mio://sources/, filter: 日本}
+  C: {type: http, url: mio://sources/}
+rule-providers:
+  ads: {type: http, behavior: domain, url: https://example.com/ads.txt}
+rules:
+  - RULE-SET,ads,REJECT
+`)
+    expect(report).toEqual({
+      nodes: ['HK'],
+      named: [],
+      slots: ['A', 'B', 'C'],
+      ruleSets: [],
+      removed: ['x-spare（订阅地址）', 'rule-providers 中的 Authorization'],
+      checks: [],
+    })
+  })
+
+  it('takes nodes out of members that groups share', () => {
+    const { yaml, report } = share(`x-members: &members [HK, DIRECT]
+x-group: &group {type: select, proxies: *members}
+proxies:
+  - {name: HK, type: socks5, server: 1.2.3.4, port: 1080}
+proxy-groups:
+  - {<<: *group, name: 甲}
+  - {<<: *group, name: 乙}
+  - {name: 丙, type: select, proxies: &all [甲, HK]}
+  - {name: 丁, type: select, proxies: *all}
+  - {name: 戊, type: select, proxies: &one [HK]}
+  - {name: 己, type: select, proxies: *one}
+`)
+    expect(yaml).toBe(`x-members: &members [DIRECT]
+x-group: &group {type: select, proxies: *members}
+proxy-groups:
+  - {<<: *group, name: 甲}
+  - {<<: *group, name: 乙}
+  - {name: 丙, type: select, proxies: &all [甲]}
+  - {name: 丁, type: select, proxies: *all}
+  - {name: 戊, type: select}
+  - {name: 己, type: select}
+`)
+    expect(report.checks).toEqual([
+      '策略组「戊」在分享副本中无可用成员',
+      '策略组「己」在分享副本中无可用成员',
+    ])
+  })
+
+  it('goes through the settings of every kernel', () => {
+    const { yaml, report } = share(`x-base: &base {server: vps.example.com, server_port: 443}
+mihomo:
+  external-controller: 0.0.0.0:9090
+  secret: hunter2
+  tcp-concurrent: true
+  proxies+:
+    - {name: M, type: ss, server: 1.2.3.4, port: 443, cipher: none, password: x}
+  +rules: ["DOMAIN,a.com,M", "DOMAIN,b.com,选择"]
+  proxy-providers:
+    直连: {type: http, url: https://sub.example.com/link}
+sing-box:
+  experimental:
+    clash_api: {external_controller: "127.0.0.1:9090", secret: hunter2}
+  inbounds+:
+    - {type: mixed, tag: lan, users: [{username: me, password: hunter2}]}
+    - {type: tun, tag: tun-in, mtu: 9000}
+  endpoints:
+    - {type: wireguard, tag: 家, private_key: hunter2, peers: [{address: home.example.com}]}
+  outbounds+:
+    - {<<: *base, type: trojan, tag: S, password: hunter2}
+    - {type: selector, tag: 甲, outbounds: [S, DIRECT], default: S}
+    - {type: selector, tag: 乙, outbounds: [S]}
+  dns:
+    servers:
+      - {type: https, tag: d, server: dns.nextdns.io, path: /abc123, detour: S}
+  route:
+    rules:
+      - {domain_suffix: [corp.example], outbound: 家}
+      - {protocol: dns, action: hijack-dns}
+    final: S
+dae:
+  global: {lan_interface: auto}
+  node: {a: "ss://YWVzOmh1bnRlcjI@1.2.3.4:443"}
+  subscription: [https://sub.example.com/dae]
+proxy-groups:
+  - {name: 选择, type: select, proxies: [M, DIRECT], use: [直连], sing-box: {default: S}}
+  - {name: 自动, type: url-test, use: [直连]}
+`)
+    expect(yaml).toBe(`mihomo:
+  external-controller: 0.0.0.0:9090
+  tcp-concurrent: true
+  +rules: ["DOMAIN,b.com,选择"]
+sing-box:
+  experimental:
+    clash_api: {external_controller: "127.0.0.1:9090"}
+  inbounds+:
+    - {type: tun, tag: tun-in, mtu: 9000}
+  outbounds+:
+    - {type: selector, tag: 甲, outbounds: [DIRECT]}
+    - {type: selector, tag: 乙}
+  dns:
+    servers:
+      - {type: https, tag: d, server: dns.nextdns.io, path: /abc123}
+  route:
+    rules:
+      - {protocol: dns, action: hijack-dns}
+dae:
+  global: {lan_interface: auto}
+proxy-groups:
+  - {name: 选择, type: select, proxies: [DIRECT]}
+  - {name: 自动, type: url-test}
+`)
+    expect(report).toEqual({
+      nodes: ['M', '家', 'S'],
+      named: [],
+      slots: [],
+      ruleSets: [],
+      removed: [
+        'secret（控制接口密码）',
+        'mihomo 中的 直连（订阅地址）',
+        'sing-box 中的 secret',
+        'sing-box 中的 inbounds+',
+        'dae 中的 node',
+        'dae 中的 subscription',
+      ],
+      checks: [
+        '策略组「自动」在分享副本中无可用成员',
+        'mihomo 中引用节点「M」的规则已从分享副本中移除',
+        '策略组「乙」在分享副本中无可用成员',
+        '「d」的前置代理「S」已从分享副本中移除',
+        'sing-box 中引用节点「家」的规则已从分享副本中移除',
+        'sing-box 中引用节点「S」的规则已从分享副本中移除',
+        '控制接口 0.0.0.0:9090 对外开放，副本已移除访问密钥，接收方需重新设置',
+        'DNS「https://dns.nextdns.io/abc123」可能包含私人 DNS 标识',
+      ],
+    })
+  })
+
+  it('leaves no node behind that DNS, downloads or rules in other places go through', () => {
+    const { yaml, report } = share(
+      `dns:
+  nameserver: ["https://1.1.1.1/dns-query#HK&h3=true", "tls://8.8.8.8#HK", "tls://9.9.9.9#甲"]
+rule-providers:
+  geo: {type: http, behavior: domain, url: https://example.com/geo.txt, proxy: HK}
+sub-rules:
+  auth: ["DOMAIN,a.com,HK"]
+`,
+      ['HK'],
+    )
+    expect(yaml).toBe(`dns:
+  nameserver: ["https://1.1.1.1/dns-query#h3=true", "tls://8.8.8.8", "tls://9.9.9.9#甲"]
+rule-providers:
+  geo: {type: http, behavior: domain, url: https://example.com/geo.txt}
+sub-rules:
+  auth: ["DOMAIN,a.com,HK"]
+`)
+    expect(report.named).toEqual(['HK'])
+    expect(report.checks).toEqual([
+      'DNS「https://1.1.1.1/dns-query#HK&h3=true」的出站「HK」已从分享副本中移除',
+      'DNS「tls://8.8.8.8#HK」的出站「HK」已从分享副本中移除',
+      '「geo」的前置代理「HK」已从分享副本中移除',
+      '规则「DOMAIN,a.com,HK」引用的节点「HK」未包含在分享副本中',
+    ])
+  })
+
+  it('takes logins out of links, and points at what may be a token', () => {
+    const { yaml, report } = share(`x-note: 4f9d2c7be81a4f6d9c0b
+rule-providers:
+  a:
+    type: http
+    behavior: domain
+    url: https://me:hunter2@example.com/a.txt
+    header: {User-Agent: [mihomo], X-Access: [letmein], X-Api-Key: [hunter2]}
+  # 备用 https://example.com/9f8e7d6c5b4a39281706f5e4/a.txt
+  b: {type: http, behavior: domain, url: https://example.com/9f8e7d6c5b4a39281706f5e4/b.txt}
+# password: hunter2
+rules:
+  - MATCH,DIRECT # 密码：hunter3
+`)
+    expect(yaml).toContain('    url: https://example.com/a.txt\n')
+    expect(yaml).toContain('    header: {User-Agent: [mihomo], X-Access: [letmein]}\n')
+    expect(report.removed).toEqual([
+      'rule-providers 中的 url（账号和密码）',
+      'rule-providers 中的 X-Api-Key',
+    ])
+    expect(report.checks).toEqual([
+      'x-note 可能是令牌或密钥，请检查',
+      'rule-providers 中的 X-Access 可能是令牌或密钥，请检查',
+      '第 8、9 行的链接可能包含令牌，请检查',
+      '第 10、12 行的注释可能包含密码或密钥，请检查',
+    ])
   })
 })
 

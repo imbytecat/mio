@@ -9,18 +9,52 @@ import "mio/v1/source.proto";
 service ConfigService {
   rpc ListTargets(ListTargetsRequest) returns (ListTargetsResponse);
   rpc Inspect(InspectRequest) returns (InspectResponse);
-  rpc RefreshProviders(RefreshProvidersRequest) returns (RefreshProvidersResponse);
   rpc Resolve(ResolveRequest) returns (ResolveResponse);
   rpc ConvertNodes(ConvertNodesRequest) returns (ConvertNodesResponse);
   rpc Compile(CompileRequest) returns (CompileResponse);
   rpc Adopt(AdoptRequest) returns (AdoptResponse);
 }
 
+// Target is a format devices can ask a link for. A profile has a section of
+// the same name for what only this client knows.
 message Target {
   string id = 1;
   string name = 2;
-  repeated string native_settings = 3;
+  // Which versions of the client read the file.
+  string requires = 3;
+  // Opens a link in a client on the computer, with {url} and {name}.
   string install = 4;
+  // The extension of the file, with its dot.
+  string extension = 5;
+  // The client's own settings the panel has a form for, and those of its
+  // groups, by their place in the section.
+  repeated SettingGroup settings = 6;
+  repeated Setting group_settings = 7;
+}
+message SettingGroup {
+  string title = 1;
+  repeated Setting settings = 2;
+}
+enum SettingKind {
+  SETTING_KIND_UNSPECIFIED = 0;
+  SETTING_KIND_SWITCH = 1;
+  SETTING_KIND_CHOICE = 2;
+  SETTING_KIND_TEXT = 3;
+  SETTING_KIND_NUMBER = 4;
+  SETTING_KIND_LIST = 5;
+}
+message Setting {
+  repeated string path = 1;
+  string label = 2;
+  string hint = 3;
+  SettingKind kind = 4;
+  // What the client does without it, or an example for a text.
+  string default = 5;
+  repeated SettingOption options = 6;
+}
+message SettingOption {
+  string value = 1;
+  string label = 2;
 }
 message ListTargetsRequest {}
 message ListTargetsResponse {
@@ -53,7 +87,8 @@ message GroupMembers {
 }
 message Inspection {
   repeated Diagnostic diagnostics = 1;
-  string error = 2;
+  // Why the text cannot be read as YAML. Nothing else is known of it then.
+  Diagnostic error = 2;
   map<string, SourceState> providers = 3;
   map<string, SourceState> rule_sets = 4;
   repeated Node nodes = 5;
@@ -68,15 +103,6 @@ message InspectRequest {
 message InspectResponse {
   Inspection inspection = 1;
 }
-message RefreshProvidersRequest {
-  string text = 1;
-  repeated string proxies = 2;
-  repeated string rules = 3;
-  bool all = 4;
-}
-message RefreshProvidersResponse {
-  Inspection inspection = 1;
-}
 
 enum Network {
   NETWORK_UNSPECIFIED = 0;
@@ -89,11 +115,16 @@ message ResolveRequest {
   Network network = 3;
 }
 message RuleMatch {
+  // The rule's number in the profile, counted from 0, with those of groups
+  // and disabled ones.
   int32 index = 1;
-  string rule = 2;
-  string target = 3;
-  string detail = 4;
-  string reason = 5;
+  int32 line = 2;
+  // The name of the group it is in.
+  string group = 3;
+  string rule = 4;
+  string target = 5;
+  string detail = 6;
+  string reason = 7;
 }
 message ResolveResponse {
   string host = 1;
@@ -122,10 +153,26 @@ message CompileRequest {
   string text = 1;
   string format = 2;
 }
+enum NoteKind {
+  NOTE_KIND_UNSPECIFIED = 0;
+  // The client has no counterpart.
+  NOTE_KIND_LOST = 1;
+  // The client does it differently.
+  NOTE_KIND_CHANGED = 2;
+}
+// Note says where a file falls short of its profile.
+message Note {
+  NoteKind kind = 1;
+  // The part of the profile it is about.
+  repeated PathSegment path = 2;
+  string message = 3;
+}
 message CompileResponse {
+  // The file devices get.
   string text = 1;
   int64 bytes = 2;
   int64 gzip = 3;
+  repeated Note notes = 4;
 }
 message AdoptRequest {
   string text = 1;
@@ -139,4 +186,6 @@ message AdoptResponse {
   string text = 1;
   Moved rule_sets = 2;
   Moved sources = 3;
+  // The settings that moved into Mihomo's section.
+  repeated string settings = 4;
 }

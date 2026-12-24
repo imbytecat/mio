@@ -1,5 +1,5 @@
 import { CheckIcon, ChevronsUpDownIcon, ServerIcon, ShieldIcon, WaypointsIcon } from 'lucide-react'
-import { useMemo, useState, type ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 
 import { Button } from '@/components/ui/button'
 import {
@@ -10,36 +10,22 @@ import {
   CommandItem,
   CommandList,
 } from '@/components/ui/command'
+import { fieldLook } from '@/components/ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/menu'
 import { cn } from '@/lib/utils'
 import { BUILTINS } from '@/lib/yaml'
 import { useOutboundNames } from '@/store/editor'
 
-export interface Outbounds {
-  groups: string[]
-  proxies: string[]
-  builtins: string[]
-}
+/** What the outbounds do that every client has. */
+export const BUILTIN_HINT = new Map([
+  ['DIRECT', '直连'],
+  ['REJECT', '拒绝'],
+  ['REJECT-DROP', '静默丢弃'],
+  ['PASS', '跳过，继续匹配'],
+  ['COMPATIBLE', '兼容占位'],
+])
 
-function useOutbounds(): Outbounds {
-  const { groups, proxies } = useOutboundNames()
-  return useMemo(
-    () => ({ groups, proxies, builtins: BUILTINS.filter((b) => b !== 'COMPATIBLE') }),
-    [groups, proxies],
-  )
-}
-
-const BUILTIN_HINT: Record<string, string> = {
-  DIRECT: '直连',
-  REJECT: '拒绝',
-  'REJECT-DROP': '静默丢弃',
-  PASS: '跳过，继续匹配',
-  COMPATIBLE: '兼容占位',
-}
-
-export function builtinHint(name: string): string | undefined {
-  return BUILTIN_HINT[name]
-}
+type Kind = 'groups' | 'builtins' | 'proxies'
 
 /** Searchable picker for a rule target or group member. */
 export function OutboundPicker({
@@ -47,6 +33,7 @@ export function OutboundPicker({
   onChange,
   onSelectMany,
   exclude = [],
+  only,
   include = ['groups', 'builtins', 'proxies'],
   placeholder = '选择出口',
   className,
@@ -56,7 +43,9 @@ export function OutboundPicker({
   onOpenChange,
 }: {
   exclude?: string[]
-  include?: ('groups' | 'builtins' | 'proxies')[]
+  /** The names there are to pick from; all outbounds when not given. */
+  only?: string[] | undefined
+  include?: Kind[]
   placeholder?: string
   className?: string
   /** Custom trigger element; defaults to a select-like button. */
@@ -77,7 +66,7 @@ export function OutboundPicker({
     setOpenState(next)
     onOpenChange?.(next)
   }
-  const outbounds = useOutbounds()
+  const { groups, proxies } = useOutboundNames()
   const pick = (name: string) => {
     if (onSelectMany) {
       setSelected((prev) =>
@@ -88,15 +77,11 @@ export function OutboundPicker({
     onChange(name)
     setOpen(false)
   }
-  const sections: {
-    key: 'groups' | 'builtins' | 'proxies'
-    title: string
-    icon: ReactNode
-    names: string[]
-  }[] = [
-    { key: 'groups', title: '策略组', icon: <WaypointsIcon />, names: outbounds.groups },
-    { key: 'builtins', title: '内置', icon: <ShieldIcon />, names: outbounds.builtins },
-    { key: 'proxies', title: '节点', icon: <ServerIcon />, names: outbounds.proxies },
+  const builtins = BUILTINS.filter((name) => name !== 'COMPATIBLE')
+  const sections: { key: Kind; title: string; icon: ReactNode; names: string[] }[] = [
+    { key: 'groups', title: '策略组', icon: <WaypointsIcon />, names: groups },
+    { key: 'builtins', title: '内置', icon: <ShieldIcon />, names: builtins },
+    { key: 'proxies', title: '节点', icon: <ServerIcon />, names: proxies },
   ]
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -104,10 +89,7 @@ export function OutboundPicker({
         {trigger ?? (
           <button
             type="button"
-            className={cn(
-              'flex h-9 w-full min-w-0 items-center justify-between gap-2 rounded-md border border-input bg-card px-2.5 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/25',
-              className,
-            )}
+            className={cn(fieldLook, 'flex h-9 items-center justify-between gap-2', className)}
           >
             <span className={cn('truncate', !value && 'text-muted-foreground')}>
               {value || placeholder}
@@ -127,7 +109,9 @@ export function OutboundPicker({
             {sections
               .filter((s) => include.includes(s.key))
               .map((s) => {
-                const names = s.names.filter((n) => !exclude.includes(n))
+                const names = s.names.filter(
+                  (n) => !exclude.includes(n) && (!only || only.includes(n)),
+                )
                 if (names.length === 0) return null
                 return (
                   <CommandGroup key={s.key} heading={s.title}>
@@ -154,7 +138,7 @@ export function OutboundPicker({
                         <span className="truncate">{name}</span>
                         {s.key === 'builtins' && (
                           <span className="ml-auto text-xs text-muted-foreground">
-                            {BUILTIN_HINT[name]}
+                            {BUILTIN_HINT.get(name)}
                           </span>
                         )}
                         {name === value && <CheckIcon className="ml-auto !text-primary" />}

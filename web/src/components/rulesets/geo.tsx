@@ -2,22 +2,21 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import { AlertCircleIcon, DatabaseIcon, DownloadIcon, RefreshCwIcon } from 'lucide-react'
 import { toast } from 'sonner'
 
-import { SectionHeader } from '@/components/proxies/section'
 import { urlLabel } from '@/components/rulesets/model'
 import { Button } from '@/components/ui/button'
 import { Tooltip } from '@/components/ui/menu'
-import { Badge, Card, Spinner } from '@/components/ui/misc'
+import { Badge, Card, Loading, SectionHeader, Spinner } from '@/components/ui/misc'
 import { api, errorMessage } from '@/lib/api'
 import { queryClient } from '@/lib/query'
 import type { GeoDatabase } from '@/lib/types'
-import { cn, formatBytes, timeAgo } from '@/lib/utils'
+import { cn, formatBytes, quoted, timeAgo } from '@/lib/utils'
 
 /** What each database of geox-url is for in Mihomo. */
 const PURPOSE: Record<string, string> = {
   geosite: '用于 GEOSITE 规则和 DNS 域名分类',
-  geoip: '启用 geodata-mode 时用于 GEOIP 匹配',
-  mmdb: 'GEOIP 默认使用的 IP 归属地数据库',
-  asn: '用于 IP-ASN 规则的自治系统匹配',
+  geoip: '用于 GEOIP 规则。Mihomo 只在启用 geodata-mode 时使用',
+  mmdb: 'Mihomo 默认用它匹配 GEOIP 规则',
+  asn: 'Mihomo 用它匹配 IP-ASN 规则',
 }
 
 function Status({ db, refreshing }: { db: GeoDatabase; refreshing: boolean }) {
@@ -39,15 +38,17 @@ function Status({ db, refreshing }: { db: GeoDatabase; refreshing: boolean }) {
       <span className="text-muted-foreground">尚未下载，首次请求时自动下载</span>
     )
   }
-  const copy = `${formatBytes(db.size ?? 0)} · ${timeAgo(db.fetched)}更新`
+  const size = formatBytes(db.size ?? 0)
   return db.error ? (
     <Tooltip content={db.error}>
       <span className="truncate text-warning">
-        {formatBytes(db.size ?? 0)} · 更新失败，使用{timeAgo(db.fetched)}的缓存
+        {size} · 更新失败，使用{timeAgo(db.fetched)}的缓存
       </span>
     </Tooltip>
   ) : (
-    <span className="truncate text-muted-foreground">{copy}</span>
+    <span className="truncate text-muted-foreground">
+      {size} · {timeAgo(db.fetched)}更新
+    </span>
   )
 }
 
@@ -77,9 +78,7 @@ export function GeoSection() {
         description="按需下载，每天自动更新。"
       />
       {geo.isPending ? (
-        <div className="flex justify-center py-8">
-          <Spinner />
-        </div>
+        <Loading className="py-8" />
       ) : geo.isError ? (
         <p className="text-sm text-destructive">{errorMessage(geo.error)}</p>
       ) : (
@@ -114,9 +113,7 @@ export function GeoSection() {
                   className="hidden max-w-48 shrink-0 truncate text-xs text-muted-foreground md:block"
                   title={db.profiles.join('、')}
                 >
-                  {db.profiles.length > 0
-                    ? `用于${db.profiles.map((p) => `「${p}」`).join('')}`
-                    : '新配置默认使用'}
+                  {db.profiles.length > 0 ? `用于${quoted(db.profiles)}` : '新配置默认使用'}
                 </span>
                 <Tooltip content={db.fetched ? '立即更新' : '立即下载'}>
                   <Button

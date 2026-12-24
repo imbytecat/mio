@@ -1,18 +1,13 @@
-import { AlertCircleIcon, PlusIcon, WaypointsIcon } from 'lucide-react'
+import { PlusIcon, WaypointsIcon } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
-import { Link } from 'wouter'
 
+import { AdoptBanner } from '@/components/adopt-banner'
 import { AddGroupDialog, DeleteGroupDialog } from '@/components/groups/group-dialogs'
 import { GroupEditor } from '@/components/groups/group-editor'
 import { GroupList } from '@/components/groups/group-list'
-import {
-  cloneGroup,
-  findGroup,
-  readGroups,
-  takenNames,
-  type GroupView,
-} from '@/components/groups/model'
+import { duplicateGroup, readGroups, takenNames, type GroupView } from '@/components/groups/model'
+import { SyntaxBanner } from '@/components/syntax-banner'
 import { Button } from '@/components/ui/button'
 import { Tooltip } from '@/components/ui/menu'
 import { Empty } from '@/components/ui/misc'
@@ -20,7 +15,7 @@ import { useIntentOf } from '@/lib/intent'
 import { cn } from '@/lib/utils'
 import { move, namedItems, seqOf, uniqueName } from '@/lib/yaml'
 import {
-  apply,
+  change,
   diagnosticsAt,
   useDiagnostics,
   useDoc,
@@ -44,28 +39,13 @@ function positionOf(groups: GroupView[], name: string | null): number {
   )
 }
 
-function SyntaxBanner({ message }: { message: string }) {
-  return (
-    <div className="shrink-0 border-b px-4 py-2 md:px-6">
-      <div className="flex items-center gap-2 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm">
-        <AlertCircleIcon className="size-4 shrink-0 text-destructive" />
-        <span className="min-w-0 flex-1 truncate">YAML 语法错误，策略组暂不可编辑：{message}</span>
-        <Button asChild size="xs" variant="outline">
-          <Link href="/yaml">修复 YAML</Link>
-        </Button>
-      </div>
-    </div>
-  )
-}
-
 export function GroupsPage() {
   const doc = useDoc()
-  const syntax = useSyntaxError()
+  const readOnly = useSyntaxError() !== null
   const profileId = useEditor((s) => s.profileId)
   const inspection = useEditor((s) => s.inspection)
   const diagnostics = useDiagnostics()
   const groups = useMemo(() => readGroups(doc), [doc])
-  const readOnly = syntax !== null
 
   const [sel, setSel] = useState<Selection>(() => {
     const name = (profileId && remembered.get(profileId)) || groups[0]?.name || null
@@ -101,32 +81,24 @@ export function GroupsPage() {
     else toast.error(`未找到策略组「${intent.name}」`)
   })
 
-  const onMove = (from: number, to: number) => {
-    const name = groups[from]?.name ?? ''
-    apply((d) => {
-      const seq = seqOf(d, 'proxy-groups')
+  const onMove = (from: number, to: number) =>
+    change(`移动策略组「${groups[from]!.name}」`, (d) => {
       const items = namedItems(d, 'proxy-groups')
-      const a = items[from]
-      const b = items[to]
       // Move the YAML nodes so comments travel with their group.
-      if (seq && a && b) move(seq.items, a.index, b.index)
-    }, `移动策略组「${name}」`)
+      move(seqOf(d, 'proxy-groups')!.items, items[from]!.index, items[to]!.index)
+    })
+
+  const duplicate = (group: GroupView) => {
+    const name = uniqueName(`${group.name} 副本`, takenNames(doc))
+    if (change(`复制策略组「${group.name}」`, (d) => duplicateGroup(d, group, name))) select(name)
   }
 
-  const duplicate = (g: GroupView) => {
-    const name = uniqueName(`${g.name} 副本`, takenNames(doc))
-    const ok = apply((d) => {
-      const src = findGroup(d, g.index, g.name)
-      const seq = seqOf(d, 'proxy-groups')
-      if (src && seq) seq.items.splice(src.index + 1, 0, cloneGroup(src.node, name))
-    }, `复制策略组「${g.name}」`)
-    if (!ok) {
-      toast.error('YAML 语法错误，请先在 YAML 页修复')
-      return
-    }
-    select(name)
-  }
-
+  const notices = (
+    <div className="grid shrink-0 gap-2 border-b px-4 py-2 empty:hidden md:px-6">
+      <SyntaxBanner />
+      <AdoptBanner scope="settings" />
+    </div>
+  )
   const dialogs = (
     <>
       <AddGroupDialog open={adding} onOpenChange={setAdding} onCreated={select} />
@@ -141,7 +113,7 @@ export function GroupsPage() {
   if (groups.length === 0) {
     return (
       <div className="flex h-full flex-col">
-        {syntax && <SyntaxBanner message={syntax} />}
+        {notices}
         <div className="flex flex-1 items-center justify-center">
           <Empty
             icon={<WaypointsIcon />}
@@ -163,7 +135,7 @@ export function GroupsPage() {
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      {syntax && <SyntaxBanner message={syntax} />}
+      {notices}
       <div className="flex min-h-0 flex-1">
         <aside
           className={cn(
@@ -181,7 +153,7 @@ export function GroupsPage() {
             onMove={onMove}
             header={
               <div className="flex shrink-0 items-center justify-between gap-2 py-2 pr-3 pl-5">
-                <span className="text-xs text-muted-foreground tabular">
+                <span className="text-xs text-muted-foreground tabular-nums">
                   {groups.length} 个策略组
                 </span>
                 <Tooltip content="新建策略组">
@@ -215,7 +187,6 @@ export function GroupsPage() {
               group={current}
               readOnly={readOnly}
               onBack={() => setDetail(false)}
-              onSelectGroup={select}
               onRenamed={(name) => setSel((s) => ({ ...s, name }))}
               onDuplicate={() => duplicate(current)}
               onDelete={() => setDeleting(current)}

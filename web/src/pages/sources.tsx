@@ -1,6 +1,5 @@
 import {
   ChevronRightIcon,
-  MoreHorizontalIcon,
   GlobeIcon,
   ServerIcon,
   LibraryBigIcon,
@@ -11,34 +10,45 @@ import {
 } from 'lucide-react'
 import { useState, useMemo, type ReactNode } from 'react'
 
-import { readNodes, sourceSpec } from '@/components/library/model'
+import { formOf, readNodes, specOf } from '@/components/library/model'
+import { typeLabel, address, type NodeSummary } from '@/components/library/node'
 import { NodesPreview } from '@/components/library/preview'
+import { RefreshAll } from '@/components/library/refresh-all'
 import { SourceSheet } from '@/components/library/source-sheet'
 import { StatusText, UsageBlock } from '@/components/library/source-status'
 import { useLibrary } from '@/components/library/use-library'
-import { typeLabel, address } from '@/components/proxies/helpers'
-import { SectionHeader } from '@/components/proxies/section'
 import { Button } from '@/components/ui/button'
 import { Dialog } from '@/components/ui/dialog'
-import { Input } from '@/components/ui/input'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuTrigger,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-} from '@/components/ui/menu'
-import { Card, Empty, Spinner } from '@/components/ui/misc'
+import { SearchInput } from '@/components/ui/input'
+import { DropdownMenuItem, DropdownMenuSeparator, MoreMenu } from '@/components/ui/menu'
+import { Card, Empty, Loading, SectionHeader } from '@/components/ui/misc'
 import { api, errorMessage } from '@/lib/api'
 import { useIntentOf } from '@/lib/intent'
+import { queries } from '@/lib/query'
 import type { Source } from '@/lib/types'
-import { cn } from '@/lib/utils'
+import { cn, finds } from '@/lib/utils'
+
+/** A source with the nodes written in it. */
+interface Entry {
+  src: Source
+  nodes: NodeSummary[]
+}
+
+/** The places of the nodes a search finds in a source; null when it finds nothing there. */
+function search({ src, nodes }: Entry, query: string): { all: boolean; at: number[] } | null {
+  const all = finds(query, src.name)
+  const at = [...nodes.keys()].filter((i) => {
+    const { name, server, type } = nodes[i]!
+    return all || finds(query, name, server, type, typeLabel(type))
+  })
+  return all || at.length > 0 ? { all, at } : null
+}
 
 /** The node library: every subscription and set of nodes, whichever profiles use them. */
 export function SourcesPage() {
   const { library, refresh, refreshing, remove } = useLibrary(
     'sources',
-    api.sources,
+    queries.sources,
     api.refreshSource,
     api.deleteSource,
   )
@@ -46,41 +56,32 @@ export function SourcesPage() {
   const [sheet, setSheet] = useState<{ source: Source | null; index?: number | undefined } | null>(
     null,
   )
-  const [search, setSearch] = useState('')
-  const q = search.toLowerCase().trim()
-  const list = library.data ?? []
-  const subscriptions = list.filter((s) => s.kind === 'subscription')
-  const sets = list.filter((s) => s.kind === 'nodes')
+  const [query, setQuery] = useState('')
+  const entries = useMemo(
+    () =>
+      (library.data ?? []).map((src): Entry => ({
+        src,
+        nodes: readNodes(src.nodes ?? '').map((n) => n.summary),
+      })),
+    [library.data],
+  )
+  const found = entries.flatMap((entry) => {
+    const hits = search(entry, query)
+    return hits ? [{ ...entry, hits }] : []
+  })
 
   const add = () => {
-    setSearch('')
+    setQuery('')
     setSheet({ source: null })
   }
-  const edit = (src: Source, index?: number) => setSheet({ source: src, index })
   useIntentOf('add-nodes', add)
-
-  const card = (src: Source) => (
-    <LibraryRow
-      key={src.id}
-      src={src}
-      query={q}
-      busy={refreshing(src)}
-      onRefresh={() => refresh.mutate([src.id])}
-      onEdit={(i) => edit(src, i)}
-      onRemove={() => void remove(src)}
-    />
-  )
 
   let body: ReactNode
   if (library.isPending) {
-    body = (
-      <div className="flex justify-center py-16">
-        <Spinner />
-      </div>
-    )
+    body = <Loading className="py-16" />
   } else if (library.isError) {
     body = <p className="text-sm text-destructive">{errorMessage(library.error)}</p>
-  } else if (list.length === 0) {
+  } else if (entries.length === 0) {
     body = (
       <Card className="shadow-none">
         <Empty
@@ -102,21 +103,14 @@ export function SourcesPage() {
       <>
         <SectionHeader
           title="全部节点"
-          count={list.reduce((n, s) => n + s.state.count, 0)}
+          count={library.data.reduce((n, s) => n + s.state.count, 0)}
           description="全局资源"
           actions={
             <>
-              {subscriptions.length > 1 && (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => refresh.mutate(subscriptions.map((s) => s.id))}
-                  disabled={refresh.isPending}
-                >
-                  <RefreshCwIcon className={cn(refresh.isPending && 'animate-spin')} />
-                  全部更新
-                </Button>
-              )}
+              <RefreshAll
+                entries={library.data.filter((s) => s.kind === 'subscription')}
+                refresh={refresh}
+              />
               <Button size="sm" onClick={add}>
                 <PlusIcon />
                 添加节点
@@ -124,33 +118,41 @@ export function SourcesPage() {
             </>
           }
         />
-        <Input
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
+        <SearchInput
+          value={query}
+          onChange={setQuery}
           placeholder="搜索来源、自建节点或服务器"
           aria-label="搜索节点库"
         />
-        {[
-          { title: '自建节点', items: sets },
-          { title: '订阅', items: subscriptions },
-        ].map(
-          ({ title, items }) =>
+        {(['nodes', 'subscription'] as const).map((kind) => {
+          const items = found.filter(({ src }) => src.kind === kind)
+          return (
             items.length > 0 && (
-              <section className="grid min-w-0 gap-2 has-[.library-list:empty]:hidden" key={title}>
+              <section className="grid min-w-0 gap-2" key={kind}>
                 <SectionHeader
-                  title={title}
-                  count={items.reduce((sum, s) => sum + s.state.count, 0) + ' 个节点'}
+                  title={kind === 'nodes' ? '自建节点' : '订阅'}
+                  count={items.reduce((n, { src }) => n + src.state.count, 0) + ' 个节点'}
                 />
-                <div className="library-list min-w-0 divide-y overflow-hidden rounded-xl border bg-card">
-                  {items.map(card)}
+                <div className="min-w-0 divide-y overflow-hidden rounded-xl border bg-card">
+                  {items.map(({ src, nodes, hits }) => (
+                    <LibraryRow
+                      key={src.id}
+                      src={src}
+                      nodes={nodes}
+                      hits={hits}
+                      busy={refreshing(src)}
+                      onRefresh={() => refresh.mutate([src.id])}
+                      onEdit={(index) => setSheet({ source: src, index })}
+                      onRemove={() => void remove(src)}
+                    />
+                  ))}
                 </div>
               </section>
-            ),
-        )}
-        {q && (
-          <p className="hidden text-center text-sm text-muted-foreground [div:not(:has(.library-entry))>_&]:block">
-            未找到匹配的来源
-          </p>
+            )
+          )
+        })}
+        {found.length === 0 && (
+          <p className="text-center text-sm text-muted-foreground">未找到匹配的来源</p>
         )}
       </>
     )
@@ -175,40 +177,30 @@ export function SourcesPage() {
 
 function LibraryRow({
   src,
-  query,
+  nodes,
+  hits,
   busy,
   onRefresh,
   onEdit,
   onRemove,
-}: {
-  src: Source
-  query: string
+}: Entry & {
+  hits: { all: boolean; at: number[] }
   busy: boolean
   onRefresh: () => void
   onEdit: (index?: number) => void
   onRemove: () => void
 }) {
-  const sub = src.kind === 'subscription'
-  const nodes = useMemo(() => readNodes(src.nodes ?? ''), [src.nodes])
   const [expanded, setExpanded] = useState(false)
-  const single = !sub && nodes.length === 1
-  const first = nodes[0]?.summary
-  const matches = src.name.toLowerCase().includes(query)
-  const visible = nodes.flatMap(({ summary }, i) =>
-    matches ||
-    [summary.name, summary.server, summary.type, typeLabel(summary.type)].some((v) =>
-      v.toLowerCase().includes(query),
-    )
-      ? [{ ...summary, i }]
-      : [],
-  )
-  if (!matches && !visible.length) return null
-  const open = expanded || (!matches && !!visible.length)
+  const sub = src.kind === 'subscription'
+  const single = !sub && nodes.length === 1 ? nodes[0] : undefined
+  // Shows the nodes that were found, when it is not the source itself.
+  const open = expanded || !hits.all
   const Icon = sub ? GlobeIcon : ServerIcon
   return (
-    <article className="library-entry min-w-0">
+    <article className="min-w-0">
       <div className="flex items-center gap-1.5 px-3 py-3 sm:px-4">
         <button
+          type="button"
           className="flex min-w-0 flex-1 items-center gap-3 text-left"
           aria-expanded={single ? undefined : open}
           onClick={() => (single ? onEdit(0) : setExpanded(!expanded))}
@@ -229,8 +221,8 @@ function LibraryRow({
               )}
             </span>
             <span className="truncate text-xs text-muted-foreground">
-              {single && first ? (
-                typeLabel(first.type) + ' · ' + address(first.server, first.port)
+              {single ? (
+                typeLabel(single.type) + ' · ' + address(single.server, single.port)
               ) : (
                 <StatusText state={src.state} proxy={Boolean(src.proxy)} />
               )}
@@ -241,7 +233,7 @@ function LibraryRow({
           className="hidden max-w-44 truncate text-xs text-muted-foreground sm:block"
           title={src.users.join('、')}
         >
-          {src.users.length ? '用于 ' + src.users.join('、') : '未使用'}
+          {src.users.length > 0 ? '用于 ' + src.users.join('、') : '未使用'}
         </span>
         {sub && (
           <Button
@@ -258,30 +250,23 @@ function LibraryRow({
           size="icon-sm"
           aria-label={'编辑 ' + src.name}
           variant="ghost"
-          onClick={() => onEdit(single ? 0 : undefined)}
+          onClick={() => onEdit(single && 0)}
         >
           <PencilIcon />
         </Button>
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button size="icon-sm" aria-label={'管理 ' + src.name} variant="ghost">
-              <MoreHorizontalIcon />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            <DropdownMenuItem onSelect={() => onEdit()}>
-              <PencilIcon />
-              编辑共享设置
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem destructive disabled={src.users.length > 0} onSelect={onRemove}>
-              <Trash2Icon />
-              {src.users.length ? '已被配置引用，无法删除' : '从节点库删除'}
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
+        <MoreMenu label={'管理 ' + src.name}>
+          <DropdownMenuItem onSelect={() => onEdit()}>
+            <PencilIcon />
+            编辑共享设置
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem destructive disabled={src.users.length > 0} onSelect={onRemove}>
+            <Trash2Icon />
+            {src.users.length > 0 ? '已被配置引用，无法删除' : '从节点库删除'}
+          </DropdownMenuItem>
+        </MoreMenu>
       </div>
-      {!!src.users.length && (
+      {src.users.length > 0 && (
         <p className="truncate px-4 pb-2 text-xs text-muted-foreground sm:hidden">
           用于 {src.users.join('、')}
         </p>
@@ -295,24 +280,28 @@ function LibraryRow({
         <div className="border-t bg-muted/20">
           {sub ? (
             <div className="h-80 p-3">
-              <NodesPreview spec={sourceSpec(src)} ready waiting="" />
+              <NodesPreview spec={specOf(formOf(src))} ready waiting="" />
             </div>
           ) : (
             <div className="max-h-80 divide-y overflow-y-auto">
-              {visible.map((n) => (
-                <button
-                  key={n.i}
-                  onClick={() => onEdit(n.i)}
-                  className="flex w-full min-w-0 items-center gap-3 px-4 py-3 text-left text-sm hover:bg-muted sm:pl-16"
-                >
-                  <span className="min-w-0 flex-1 truncate">{n.name}</span>
-                  <span className="text-xs text-muted-foreground">{typeLabel(n.type)}</span>
-                  <span className="hidden max-w-48 truncate font-mono text-xs text-muted-foreground sm:block">
-                    {address(n.server, n.port)}
-                  </span>
-                  <ChevronRightIcon className="size-4 text-muted-foreground" />
-                </button>
-              ))}
+              {hits.at.map((i) => {
+                const { name, type, server, port } = nodes[i]!
+                return (
+                  <button
+                    type="button"
+                    key={i}
+                    onClick={() => onEdit(i)}
+                    className="flex w-full min-w-0 items-center gap-3 px-4 py-3 text-left text-sm hover:bg-muted sm:pl-16"
+                  >
+                    <span className="min-w-0 flex-1 truncate">{name}</span>
+                    <span className="text-xs text-muted-foreground">{typeLabel(type)}</span>
+                    <span className="hidden max-w-48 truncate font-mono text-xs text-muted-foreground sm:block">
+                      {address(server, port)}
+                    </span>
+                    <ChevronRightIcon className="size-4 text-muted-foreground" />
+                  </button>
+                )
+              })}
             </div>
           )}
         </div>

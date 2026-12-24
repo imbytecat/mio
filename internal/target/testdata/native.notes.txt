@@ -1,0 +1,8 @@
+Mihomo
+
+sing-box
+
+dae
+changed [proxy-groups 0] dae 的策略组只能包含节点，已去掉其他策略组和 DIRECT 这样的成员。涉及 1 个策略组：选择
+changed [dns enhanced-mode] dae 按真实 IP 分流，不使用 fake-ip
+

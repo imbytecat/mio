@@ -1,15 +1,4 @@
 import {
-  closestCenter,
-  DndContext,
-  PointerSensor,
-  useSensor,
-  useSensors,
-  type DragEndEvent,
-} from '@dnd-kit/core'
-import { restrictToParentElement, restrictToVerticalAxis } from '@dnd-kit/modifiers'
-import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
-import { CSS as DndCSS } from '@dnd-kit/utilities'
-import {
   GripVerticalIcon,
   PlusIcon,
   ServerIcon,
@@ -22,24 +11,27 @@ import { useMemo, useState } from 'react'
 import { OutboundPicker } from '@/components/outbound-picker'
 import { RegionChips } from '@/components/region-chips'
 import { Button } from '@/components/ui/button'
+import { CommitInput } from '@/components/ui/commit-input'
 import { Switch } from '@/components/ui/menu'
 import { Spinner } from '@/components/ui/misc'
+import { SortableList, uniqueIds, useRow } from '@/components/ui/sortable'
 import type { GroupMembers, SourceState } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import { keyedItems, move, namedItems, setValue, str } from '@/lib/yaml'
 import { useDoc, useEditor, useOutboundNames } from '@/store/editor'
 
-import { CommitInput, Section, SwitchRow } from './fields'
-import { adapterName, type Members } from './members'
+import { Section, SwitchRow } from './fields'
+import { adapterName } from './members'
 import {
   addToList,
   editGroup,
   listAt,
+  memberCount,
   memberKinds,
   onlyFallback,
-  realPending,
   removeFromList,
   setIncludeAll,
+  waitingFor,
   type GroupView,
   type MemberKind,
 } from './model'
@@ -76,25 +68,21 @@ function MemberRow({
   onRemove: () => void
   onMoveToUse: () => void
 }) {
-  const s = useSortable({ id, animateLayoutChanges: () => false })
+  const { row, grip, dragging } = useRow(id)
   const bad = kind === 'provider' || kind === 'self' || kind === 'missing'
   return (
     <li
-      ref={s.setNodeRef}
-      style={{ transform: DndCSS.Translate.toString(s.transform), transition: s.transition }}
+      {...row}
       className={cn(
         'group/member flex min-h-9 items-center gap-2 border-b bg-card pr-1.5 pl-1 text-sm last:border-b-0',
-        s.isDragging && 'relative z-10 shadow-md',
+        dragging && 'relative z-10 shadow-md',
       )}
     >
       <button
         type="button"
-        ref={s.setActivatorNodeRef}
-        {...s.attributes}
-        {...s.listeners}
-        tabIndex={-1}
-        aria-label="拖动排序"
-        className="flex h-7 w-5 shrink-0 cursor-grab touch-none items-center justify-center text-muted-foreground/50 hover:text-muted-foreground active:cursor-grabbing"
+        {...grip}
+        aria-label={`调整「${name}」的顺序`}
+        className="flex h-7 w-5 shrink-0 cursor-grab touch-none items-center justify-center rounded text-muted-foreground/50 outline-none hover:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring/40 active:cursor-grabbing"
       >
         <GripVerticalIcon className="size-3.5" />
       </button>
@@ -127,31 +115,16 @@ function ExplicitMembers({ group }: { group: GroupView }) {
   const doc = useDoc()
   const { proxies: known } = useOutboundNames()
   const kindOf = useMemo(() => memberKinds(doc, known), [doc, known])
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }))
-  const ref = { index: group.index, name: group.name }
-  // Stable across moves, so rows keep their identity when the list is reordered.
-  const ids = useMemo(() => {
-    const seen = new Map<string, number>()
-    return group.proxies.map((p) => {
-      const n = (seen.get(p) ?? 0) + 1
-      seen.set(p, n)
-      return `${p}\u0000${n}`
-    })
-  }, [group.proxies])
+  const ids = useMemo(() => uniqueIds(group.proxies), [group.proxies])
 
-  const onDragEnd = (e: DragEndEvent) => {
-    if (!e.over || e.active.id === e.over.id) return
-    const from = ids.indexOf(String(e.active.id))
-    const to = ids.indexOf(String(e.over.id))
-    if (from < 0 || to < 0) return
-    editGroup(ref, `调整「${group.name}」的成员顺序`, (_doc, node) => {
+  const onMove = (from: number, to: number) =>
+    editGroup(group, `调整「${group.name}」的成员顺序`, (_doc, node) => {
       const seq = listAt(node, 'proxies')
       if (seq) move(seq.items, from, to)
     })
-  }
 
   const moveToUse = (name: string, i: number) =>
-    editGroup(ref, `「${group.name}」关联来源 ${name}`, (doc, node) => {
+    editGroup(group, `「${group.name}」关联来源 ${name}`, (doc, node) => {
       removeFromList(node, 'proxies', i)
       if (!group.use.includes(name)) addToList(doc, node, 'use', name)
     })
@@ -162,13 +135,9 @@ function ExplicitMembers({ group }: { group: GroupView }) {
         <div className="self-center text-sm font-semibold">手动成员</div>
         <OutboundPicker
           onSelectMany={(names) =>
-            editGroup(
-              ref,
-              '向「' + group.name + '」添加 ' + names.length + ' 个成员',
-              (d, node) => {
-                for (const name of names) addToList(d, node, 'proxies', name)
-              },
-            )
+            editGroup(group, `向「${group.name}」添加 ${names.length} 个成员`, (doc, node) => {
+              for (const name of names) addToList(doc, node, 'proxies', name)
+            })
           }
           exclude={[group.name, ...group.proxies]}
           align="end"
@@ -181,31 +150,24 @@ function ExplicitMembers({ group }: { group: GroupView }) {
         />
       </div>
       {group.proxies.length > 0 && (
-        <DndContext
-          sensors={sensors}
-          collisionDetection={closestCenter}
-          modifiers={[restrictToVerticalAxis, restrictToParentElement]}
-          onDragEnd={onDragEnd}
-        >
-          <SortableContext items={ids} strategy={verticalListSortingStrategy}>
-            <ul className="overflow-hidden rounded-lg border">
-              {group.proxies.map((name, i) => (
-                <MemberRow
-                  key={ids[i]}
-                  id={ids[i]!}
-                  name={name}
-                  kind={kindOf(name, group.name)}
-                  onMoveToUse={() => moveToUse(name, i)}
-                  onRemove={() =>
-                    editGroup(ref, `「${group.name}」移除成员 ${name}`, (_doc, node) =>
-                      removeFromList(node, 'proxies', i),
-                    )
-                  }
-                />
-              ))}
-            </ul>
-          </SortableContext>
-        </DndContext>
+        <SortableList ids={ids} onMove={onMove}>
+          <ul className="overflow-hidden rounded-lg border">
+            {group.proxies.map((name, i) => (
+              <MemberRow
+                key={ids[i]}
+                id={ids[i]!}
+                name={name}
+                kind={kindOf(name, group.name)}
+                onMoveToUse={() => moveToUse(name, i)}
+                onRemove={() =>
+                  editGroup(group, `「${group.name}」移除成员 ${name}`, (_doc, node) =>
+                    removeFromList(node, 'proxies', i),
+                  )
+                }
+              />
+            ))}
+          </ul>
+        </SortableList>
       )}
     </div>
   )
@@ -216,10 +178,8 @@ function ExplicitMembers({ group }: { group: GroupView }) {
 
 function toggleIncludeAll(group: GroupView, which: 'proxies' | 'providers', on: boolean) {
   const what = which === 'proxies' ? '包含全部节点' : '包含全部订阅和节点'
-  editGroup(
-    { index: group.index, name: group.name },
-    `${on ? '打开' : '关闭'}「${group.name}」的${what}`,
-    (doc, node) => setIncludeAll(doc, node, which, on),
+  editGroup(group, `${on ? '打开' : '关闭'}「${group.name}」的${what}`, (doc, node) =>
+    setIncludeAll(doc, node, which, on),
   )
 }
 
@@ -245,12 +205,11 @@ function Providers({ group }: { group: GroupView }) {
   const doc = useDoc()
   const states = useEditor((s) => s.inspection?.providers)
   const providers = useMemo(() => keyedItems(doc, 'proxy-providers').map((p) => p.name), [doc])
-  const all = group.includeAll || group.includeAllProviders
+  const all = group.allProviders
   const missing = group.use.filter((u) => !providers.includes(u))
-  const ref = { index: group.index, name: group.name }
 
   const toggle = (name: string, on: boolean) =>
-    editGroup(ref, `「${group.name}」${on ? '使用' : '不再使用'} ${name}`, (doc, node) => {
+    editGroup(group, `「${group.name}」${on ? '使用' : '不再使用'} ${name}`, (doc, node) => {
       const i = group.use.indexOf(name)
       if (on && i < 0) addToList(doc, node, 'use', name)
       if (!on && i >= 0) removeFromList(node, 'use', i)
@@ -329,15 +288,14 @@ export interface FilterDrafts {
 function Filters({ group, onDraft }: { group: GroupView; onDraft: (d: FilterDrafts) => void }) {
   const doc = useDoc()
   const nodes = useEditor((s) => s.inspection?.nodes)
-  const ref = { index: group.index, name: group.name }
-  const set = (key: string, label: string) => (v: string) =>
-    editGroup(ref, `修改「${group.name}」的${label}`, (doc, node) =>
-      setValue(doc, node, key, v.trim() || undefined),
+  const set = (key: string, label: string) => (text: string) =>
+    editGroup(group, `修改「${group.name}」的${label}`, (doc, node) =>
+      setValue(doc, node, key, text),
     )
-  const excluded = useMemo(
-    () => (group.excludeType ? group.excludeType.split('|').filter(Boolean) : []),
-    [group.excludeType],
-  )
+  const setFilter = set('filter', '节点筛选')
+  const setExcluded = set('exclude-filter', '排除筛选')
+  const setTypes = set('exclude-type', '排除协议')
+  const excluded = useMemo(() => group.excludeType.split('|').filter(Boolean), [group.excludeType])
   // Protocols of the nodes in proxies and subscriptions, plus whatever is excluded already.
   const protocols = useMemo(() => {
     const names = new Map<string, string>()
@@ -352,12 +310,8 @@ function Filters({ group, onDraft }: { group: GroupView; onDraft: (d: FilterDraf
   const isExcluded = (t: string) => excluded.some((x) => x.toLowerCase() === t.toLowerCase())
 
   const toggleType = (t: string) => {
-    const next = isExcluded(t)
-      ? excluded.filter((x) => x.toLowerCase() !== t.toLowerCase())
-      : [...excluded, t]
-    editGroup(ref, `修改「${group.name}」排除的协议`, (doc, node) =>
-      setValue(doc, node, 'exclude-type', next.join('|') || undefined),
-    )
+    const rest = excluded.filter((x) => x.toLowerCase() !== t.toLowerCase())
+    setTypes((rest.length < excluded.length ? rest : [...excluded, t]).join('|'))
   }
 
   return (
@@ -371,10 +325,10 @@ function Filters({ group, onDraft }: { group: GroupView; onDraft: (d: FilterDraf
           mono
           value={group.filter}
           placeholder="例如 (?i)港|hk|hong kong"
-          onDraft={(v) => onDraft({ filter: v })}
-          onCommit={set('filter', '节点筛选')}
+          onDraft={(filter) => onDraft({ filter })}
+          onCommit={setFilter}
         />
-        <RegionChips value={group.filter} onChange={set('filter', '节点筛选')} />
+        <RegionChips value={group.filter} onChange={setFilter} />
         <p className="text-xs leading-relaxed text-muted-foreground">
           仅适用于自动添加的节点。多个表达式用 ` 分隔。
         </p>
@@ -388,14 +342,10 @@ function Filters({ group, onDraft }: { group: GroupView; onDraft: (d: FilterDraf
           mono
           value={group.excludeFilter}
           placeholder="例如 (?i)剩余|到期|官网"
-          onDraft={(v) => onDraft({ excludeFilter: v })}
-          onCommit={set('exclude-filter', '排除筛选')}
+          onDraft={(excludeFilter) => onDraft({ excludeFilter })}
+          onCommit={setExcluded}
         />
-        <RegionChips
-          exclude
-          value={group.excludeFilter}
-          onChange={set('exclude-filter', '排除筛选')}
-        />
+        <RegionChips exclude value={group.excludeFilter} onChange={setExcluded} />
         <p className="text-xs leading-relaxed text-muted-foreground">
           适用于所有成员，包括手动添加的节点。
         </p>
@@ -441,29 +391,7 @@ function Filters({ group, onDraft }: { group: GroupView; onDraft: (d: FilterDraf
 const PREVIEW = 12
 
 function hasSources(group: GroupView): boolean {
-  return (
-    group.proxies.length > 0 ||
-    group.use.length > 0 ||
-    group.includeAll ||
-    group.includeAllProxies ||
-    group.includeAllProviders
-  )
-}
-
-/** How many members the client shows, not counting the empty-fallback stand-in. */
-function memberCount(group: GroupView, members: string[]): number {
-  return hasSources(group) && !onlyFallback(group, members) ? members.length : 0
-}
-
-/** The list to show: Mihomo's own result when it is current, the browser preview otherwise. */
-export function shownMembers(
-  result: Members | { error: string },
-  server: GroupMembers | undefined,
-  preferLocal: boolean,
-): GroupMembers | null {
-  if ('error' in result) return server ?? null
-  if (!preferLocal && server) return server
-  return result
+  return group.proxies.length > 0 || group.use.length > 0 || group.allProxies || group.allProviders
 }
 
 function Effective({
@@ -476,7 +404,7 @@ function Effective({
   list: GroupMembers | null
   /** Why the browser cannot work the list out itself. */
   error: string | null
-  /** The list is the last saved result while the draft has changed. */
+  /** The draft has changed since the server looked at it. */
   stale: boolean
 }) {
   const [expanded, setExpanded] = useState(false)
@@ -484,10 +412,10 @@ function Effective({
   const { proxies: known } = useOutboundNames()
   const kindOf = useMemo(() => memberKinds(doc, known), [doc, known])
   const states = useEditor((s) => s.inspection?.providers)
-  const pending = useMemo(() => realPending(doc, list?.pending), [doc, list])
-  // Downloads finish; files on the device and broken subscriptions stay unknown here.
-  const downloading = pending.filter((p) => (states?.[p]?.status ?? 'pending') === 'pending')
-  const unseen = pending.filter((p) => !downloading.includes(p))
+  const { downloading = [], unseen = [] } = useMemo(
+    () => waitingFor(doc, list?.pending, states),
+    [doc, list, states],
+  )
 
   if (!hasSources(group)) {
     return (
@@ -527,8 +455,8 @@ function Effective({
       {fallback ? (
         <p className="text-[13px] leading-relaxed text-muted-foreground">
           {group.emptyFallback
-            ? `无可用成员，使用备用出口 ${group.emptyFallback}。`
-            : '无可用成员，默认使用 COMPATIBLE（直连）。可在「高级」中更改备用出口。'}
+            ? `无可用成员，使用备用出口「${group.emptyFallback}」。`
+            : '无可用成员，默认直连，可在「备用出口」中更改。'}
         </p>
       ) : (
         <div className="flex flex-wrap gap-1.5">
@@ -566,17 +494,12 @@ function Effective({
 
 export function MembersSection({
   group,
-  result,
-  server,
-  preferLocal,
+  list,
+  error,
+  stale,
   typing,
   onDraft,
-}: {
-  group: GroupView
-  result: Members | { error: string }
-  server: GroupMembers | undefined
-  /** The draft differs from what the server inspected. */
-  preferLocal: boolean
+}: Parameters<typeof Effective>[0] & {
   /** A filter is being typed. */
   typing: boolean
   onDraft: (d: FilterDrafts) => void
@@ -584,8 +507,6 @@ export function MembersSection({
   const doc = useDoc()
   // Only configs pasted with nodes in `proxies` itself have any.
   const loose = namedItems(doc, 'proxies').length > 0
-  const list = shownMembers(result, server, preferLocal)
-  const error = 'error' in result ? result.error : null
   const count = list && hasSources(group) ? memberCount(group, list.members) : null
 
   const filters = (
@@ -594,15 +515,14 @@ export function MembersSection({
       aside={
         typing &&
         count !== null && (
-          <span className="text-xs text-muted-foreground tabular">匹配 {count} 个</span>
+          <span className="text-xs text-muted-foreground tabular-nums">匹配 {count} 个</span>
         )
       }
     >
       <Filters group={group} onDraft={onDraft} />
     </Section>
   )
-  const automatic =
-    group.includeAll || group.includeAllProxies || group.includeAllProviders || group.use.length > 0
+  const automatic = group.allProxies || group.allProviders || group.use.length > 0
   return (
     <>
       <Section
@@ -610,22 +530,22 @@ export function MembersSection({
         className="border-t-0 pt-0"
         aside={
           count !== null && (
-            <span className="text-xs text-muted-foreground tabular">{count} 个成员</span>
+            <span className="text-xs text-muted-foreground tabular-nums">{count} 个成员</span>
           )
         }
       >
-        <Effective group={group} list={list} error={error} stale={error !== null && preferLocal} />
+        <Effective group={group} list={list} error={error} stale={stale} />
       </Section>
       {automatic && filters}
       <section className="grid gap-5 border-t py-5">
         <ExplicitMembers group={group} />
-        {(loose || group.includeAllProxies) && (
+        {(loose || (group.allProxies && !group.allProviders)) && (
           <SwitchRow
             label="包含全部节点"
             hint="按名称排序的内联节点，同样适用筛选条件。"
             control={
               <Switch
-                checked={group.includeAll || group.includeAllProxies}
+                checked={group.allProxies}
                 aria-label="包含全部节点"
                 onCheckedChange={(on) => toggleIncludeAll(group, 'proxies', on)}
               />

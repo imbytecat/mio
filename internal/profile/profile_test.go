@@ -1,19 +1,18 @@
 package profile
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
-	"net/netip"
-	"regexp"
+	"os"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
 
-	"github.com/imbytecat/mio/internal/node"
-	P "github.com/metacubex/mihomo/constant/provider"
-	RP "github.com/metacubex/mihomo/rules/provider"
 	"go.yaml.in/yaml/v3"
+
+	"github.com/imbytecat/mio/internal/node"
+	"github.com/imbytecat/mio/internal/rule"
 )
 
 func mustParse(t *testing.T, text string) *Config {
@@ -34,42 +33,33 @@ func messages(list []Diagnostic) []string {
 }
 
 func TestParseRule(t *testing.T) {
-	cases := []struct {
-		line, kind, payload, target string
-		params                      []string
-		err                         string
-	}{
-		{line: "DOMAIN-SUFFIX,google.com,Proxy", kind: "DOMAIN-SUFFIX", payload: "google.com", target: "Proxy"},
-		{line: "domain-suffix, google.com ,Proxy", kind: "DOMAIN-SUFFIX", payload: "google.com", target: "Proxy"},
-		{line: "IP-CIDR,1.1.1.0/24,DIRECT,no-resolve", kind: "IP-CIDR", payload: "1.1.1.0/24", target: "DIRECT", params: []string{"no-resolve"}},
-		{line: "AND,((DOMAIN,a.com),(NETWORK,udp)),REJECT", kind: "AND", payload: "((DOMAIN,a.com),(NETWORK,udp))", target: "REJECT"},
+	for _, tc := range []struct{ line, condition, target, err string }{
+		{line: "DOMAIN-SUFFIX,google.com,Proxy", condition: "DOMAIN-SUFFIX,google.com", target: "Proxy"},
+		{line: "domain-suffix, google.com ,Proxy", condition: "DOMAIN-SUFFIX,google.com", target: "Proxy"},
+		{line: "IP-CIDR,1.1.1.0/24,DIRECT,no-resolve", condition: "IP-CIDR,1.1.1.0/24", target: "DIRECT"},
+		{line: "AND,((DOMAIN,a.com),(NETWORK,udp)),REJECT", condition: "AND,((DOMAIN,a.com),(NETWORK,udp))", target: "REJECT"},
 		{line: "SUB-RULE,(NETWORK,tcp),web", err: "当前不支持子规则（SUB-RULE）"},
-		{line: "MATCH,Proxy", kind: "MATCH", target: "Proxy"},
-		{line: "GEOSITE,cn,DIRECT", kind: "GEOSITE", payload: "cn", target: "DIRECT"},
-		{line: "DST-PORT,80/443,DIRECT", kind: "DST-PORT", payload: "80/443", target: "DIRECT"},
+		{line: "MATCH,Proxy", condition: "MATCH", target: "Proxy"},
+		{line: "GEOSITE,cn,DIRECT", condition: "GEOSITE,cn", target: "DIRECT"},
+		{line: "DST-PORT,80/443,DIRECT", condition: "DST-PORT,80/443", target: "DIRECT"},
 		{line: "DOMAIN,example.com", err: "缺少规则出口"},
 		{line: "OR,((DOMAIN,a.com),(DOMAIN,b.com),DIRECT", err: "括号不配对"},
 		{line: "NOT,((DOMAIN,a.com),(DOMAIN,b.com)),DIRECT", err: "NOT 只能包含一个条件"},
 		{line: "AND,((MATCH)),DIRECT", err: "逻辑规则不支持 MATCH"},
 		{line: "FOO,bar,DIRECT", err: "未知规则类型 FOO"},
-		{line: "IP-CIDR,not-an-ip,DIRECT", err: "IP-CIDR 的内容有误"},
+		{line: "IP-CIDR,not-an-ip,DIRECT", err: "不是有效的 IP 段"},
 		{line: "IP-ASN,abc,DIRECT", err: "ASN 需要是数字"},
 		{line: "  ", err: "规则是空的"},
-	}
-	for _, tc := range cases {
+	} {
 		r := ParseRule(tc.line)
-		if tc.err != "" {
-			if !strings.Contains(r.Err, tc.err) {
+		if tc.err != "" || r.Err != "" {
+			if tc.err == "" || !strings.Contains(r.Err, tc.err) {
 				t.Errorf("%q: error %q, want %q", tc.line, r.Err, tc.err)
 			}
 			continue
 		}
-		if r.Err != "" {
-			t.Errorf("%q: unexpected error %q", tc.line, r.Err)
-			continue
-		}
-		if r.Type != tc.kind || r.Payload != tc.payload || r.Target != tc.target || !slices.Equal(r.Params, tc.params) && len(tc.params) > 0 {
-			t.Errorf("%q: got %s|%s|%s|%v", tc.line, r.Type, r.Payload, r.Target, r.Params)
+		if r.Condition.String() != tc.condition || r.Type != r.Condition.Type || r.Target != tc.target || r.Condition.NoResolve != strings.Contains(tc.line, "no-resolve") {
+			t.Errorf("%q: got %+v", tc.line, r)
 		}
 	}
 }
@@ -89,8 +79,9 @@ func placedNodes(c *Config, nodes map[string][]string) map[string][]ProviderNode
 func TestCheck(t *testing.T) {
 	c := mustParse(t, `
 proxies:
-  - {name: DIRECT, type: ss}
-  - {name: c, type: ss}
+  - {name: DIRECT, type: direct}
+  - {name: c, type: ss, server: c.example.com}
+  - d
 proxy-providers:
   sub:
     type: http
@@ -99,8 +90,9 @@ proxy-providers:
   home:
     type: inline
     payload:
-      - {name: x, type: ss}
-      - {name: x, type: ss}
+      - {name: x, type: direct}
+      - {name: x, type: direct}
+  half: {type: inline, payload: [{name: x, type: trojan, server: x.example.com, port: 443}]}
   dev: {type: file, path: ./a.yaml}
   机场: {type: http, url: mio://sources/s1, dialer-proxy: 落地 1, health-check: {enable: true}}
   落地: {type: http, url: mio://sources/s2, dialer-proxy: 港 1}
@@ -112,11 +104,14 @@ proxy-groups:
   - {name: G4, type: select, proxies: [sub]}
   - {name: G5, type: select}
   - {name: G6, type: select, proxies: [美 1], empty-fallback: G1, filter: "(unclosed"}
+  - {name: G7, type: select, proxies: [美 1, 港 1], default-selected: 港 1}
+  - {name: G8, type: select, proxies: [美 1, 港 1], default-selected: 港 2}
 rule-providers:
   unused: {type: http, url: mio://rulesets/u1}
   ads: {type: inline, behavior: domain, payload: [example.com]}
   bad: {type: file, behavior: classical, path: ./a.yaml}
   broken: {type: http, url: "mio://rulesets/"}
+  more: {type: http, url: mio://rulesets/u2, interval: 60, behavior: domain}
 dns:
   fake-ip-filter: ["rule-set:dns"]
   nameserver-policy: {"rule-set:policy,more": 1.1.1.1}
@@ -132,7 +127,10 @@ rules:
   - DOMAIN,example.com,nowhere
   - FOO,bar,G1
   - SUB-RULE,(NETWORK,tcp),absent
-  - AND,((RULE-SET,ads),(NETWORK,udp)),G1
+  - AND,((RULE-SET,nested),(NETWORK,udp)),G1
+  - {rule: "RULE-SET,off,gone", disabled: true}
+  - DOMAIN-SUFFIX,例子.中国,G1
+  - OR,((DOMAIN,a.com),(DOMAIN-KEYWORD,例子)),G1
   - MATCH,G1
   - DOMAIN,late.com,G1
 `)
@@ -140,10 +138,13 @@ rules:
 	got := messages(c.Check(placed))
 	want := []string{
 		"error: 节点不能命名为内置出口 DIRECT",
-		"error: 配置包含 2 个内联节点，节点不能命名为内置出口 DIRECT，请修正后导入节点库",
+		"error: 节点「c」：缺少端口",
+		"error: 有一项：不是节点",
+		"error: 配置包含 3 个内联节点，节点不能命名为内置出口 DIRECT，请修正后导入节点库",
 		"error: 节点来源 sub 需要完整的 HTTP 或 HTTPS 订阅地址，无法导入节点库，请修改或删除",
 		"error: 节点来源 raw 为内联定义，请先导入节点库",
 		"error: 节点来源 home 中节点名称重复：x，无法导入节点库，请修改或删除",
+		"error: 节点来源 half 中节点「x」：缺少密码，无法导入节点库，请修改或删除",
 		"error: 节点来源 dev 为设备本地文件，Mio 无法读取，无法导入节点库，请修改或删除",
 		"error: 机场 引用节点库时不支持 health-check，请在节点库管理来源",
 		"error: 前置代理循环：机场 → 落地 → 机场",
@@ -154,16 +155,19 @@ rules:
 		"error: sub 为代理集合，请通过 use 引用",
 		"error: 策略组 G5 未配置成员，请设置 proxies、use 或启用 include-all",
 		"error: 策略组 G6 的 empty-fallback 需要是节点或内置出口",
+		"warning: 策略组 G8 的默认成员 港 2 不存在，将使用第一个成员",
 		"warning: 规则集 unused 未被引用",
 		"error: 规则集 ads 为内联定义，请先导入规则库",
 		"error: 规则集 bad 为设备本地文件，Mio 无法读取，无法导入规则库，请修改或删除",
+		"error: 规则集 more 引用规则库时不支持 behavior、interval，请在规则库管理规则集",
 		"error: 规则集 broken 的规则集地址无效，无法导入规则库，请修改或删除",
 		"error: 当前不支持子规则（sub-rules），请删除",
 		"error: 规则集 nope 不存在",
 		"error: 出口 nowhere 不存在",
 		"error: 未知规则类型 FOO",
 		"error: 当前不支持子规则（SUB-RULE）",
-		"error: 不支持此复合规则，请改用单一条件或规则集",
+		"error: 规则集 nested 不存在",
+		"warning: 「例子」里的中文等文字匹配不到域名：连接中的域名是 xn-- 开头的形式。请使用 DOMAIN 或 DOMAIN-SUFFIX",
 		"warning: MATCH 之后的规则不会生效",
 	}
 	for _, w := range want {
@@ -171,11 +175,17 @@ rules:
 			t.Errorf("missing diagnostic %q", w)
 		}
 	}
+	if slices.ContainsFunc(got, func(s string) bool { return strings.Contains(s, " off ") || strings.Contains(s, " gone ") }) {
+		t.Errorf("a disabled rule is checked: %q", got)
+	}
 	// Nodes of the sources are outbounds like any other.
 	for _, name := range []string{"港 1", "美 1", "落地 1"} {
 		if slices.ContainsFunc(got, func(s string) bool { return strings.Contains(s, name+" 不存在") }) {
 			t.Errorf("%s reported missing: %q", name, got)
 		}
+	}
+	if slices.ContainsFunc(got, func(s string) bool { return strings.Contains(s, "G7") }) {
+		t.Errorf("a default member that is there: %q", got)
 	}
 	if !slices.ContainsFunc(got, func(s string) bool { return strings.HasPrefix(s, "error: 策略组 G6 的 filter：") }) {
 		t.Error("invalid filter regex not reported")
@@ -248,6 +258,93 @@ rules:
 `)
 	if got, want := messages(c.Check(nil)), []string{"error: 机场 尚未关联节点来源，请在「节点」页选择来源"}; !slices.Equal(got, want) {
 		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+func TestRules(t *testing.T) {
+	c := mustParse(t, `shared: &off {disabled: true}
+rules:
+  - DOMAIN,a.test,DIRECT
+  - name: 国内
+    note: 直连
+    rules:
+      - GEOSITE,cn,DIRECT
+      - rule: GEOIP,CN,DIRECT
+        note: 暂时不用
+        disabled: true
+  - {rule: "DOMAIN,b.test,DIRECT", <<: *off}
+  - {name: 广告, disabled: true, rules: ["GEOSITE,ads,REJECT", {rule: "DOMAIN,ads.test,REJECT", disabled: false}]}
+  - {name: 空的, rules: []}
+  - MATCH,DIRECT
+`)
+	if d := c.Check(nil); len(d) != 0 {
+		t.Errorf("problems: %q", messages(d))
+	}
+	want := []Rule{
+		{Raw: "DOMAIN,a.test,DIRECT", Path: []any{"rules", 0}, Line: 3},
+		{Raw: "GEOSITE,cn,DIRECT", Group: "国内", Path: []any{"rules", 1, "rules", 0}, Line: 7},
+		{Raw: "GEOIP,CN,DIRECT", Group: "国内", Note: "暂时不用", Disabled: true, Path: []any{"rules", 1, "rules", 1}, Line: 8},
+		{Raw: "DOMAIN,b.test,DIRECT", Disabled: true, Path: []any{"rules", 2}, Line: 11},
+		{Raw: "GEOSITE,ads,REJECT", Group: "广告", Disabled: true, Path: []any{"rules", 3, "rules", 0}, Line: 12},
+		{Raw: "DOMAIN,ads.test,REJECT", Group: "广告", Disabled: true, Path: []any{"rules", 3, "rules", 1}, Line: 12},
+		{Raw: "MATCH,DIRECT", Path: []any{"rules", 5}, Line: 14},
+	}
+	if len(c.Rules) != len(want) {
+		t.Fatalf("rules: %+v", c.Rules)
+	}
+	for i, r := range c.Rules {
+		got := Rule{Raw: r.Raw, Note: r.Note, Group: r.Group, Disabled: r.Disabled, Path: r.Path, Line: r.Line, Err: r.Err}
+		if !reflect.DeepEqual(got, want[i]) {
+			t.Errorf("rule %d: %+v, want %+v", i, got, want[i])
+		}
+	}
+	p, err := c.Plan(Sources{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var planned []string
+	for _, r := range p.Rules {
+		planned = append(planned, fmt.Sprintf("%v %s", r.Path, r.Line))
+	}
+	if want := []string{"[rules 0] DOMAIN,a.test,DIRECT", "[rules 1 rules 0] GEOSITE,cn,DIRECT", "[rules 5] MATCH,DIRECT"}; !slices.Equal(planned, want) {
+		t.Errorf("planned: %q, want %q", planned, want)
+	}
+	if got := texts(lookup(p.Document(), "rules")); !slices.Equal(got, []string{"DOMAIN,a.test,DIRECT", "GEOSITE,cn,DIRECT", "MATCH,DIRECT"}) {
+		t.Errorf("document: %q", got)
+	}
+}
+
+func TestBrokenRules(t *testing.T) {
+	c := mustParse(t, `rules:
+  - [DOMAIN, a.test, DIRECT]
+  - {rule: "DOMAIN,b.test,DIRECT", enabled: false}
+  - {note: x}
+  - {rule: "DOMAIN,c.test,DIRECT", disabled: maybe}
+  - {rule: [a]}
+  - {name: 甲, rules: [{name: 乙, rules: []}, "DOMAIN,d.test"]}
+  - {name: 丙}
+  - {rules: ["DOMAIN,e.test,DIRECT"]}
+  - {name: 丁, rules: {}, icon: x}
+  - MATCH,DIRECT
+`)
+	var got []string
+	for _, d := range c.Check(nil) {
+		got = append(got, fmt.Sprintf("%d %v %s", d.Line, d.Path, d.Message))
+	}
+	want := []string{
+		"8 [rules 6] 规则分组 丙 有误：缺少 rules",
+		"9 [rules 7] 规则分组 有误：缺少 name",
+		"10 [rules 8] 规则分组 丁 有误：不支持 icon，可用的有 name、note、disabled、rules",
+		"2 [rules 0] 每条规则需要是一行文本，或带 rule 的一组键值",
+		"3 [rules 1] 不支持 enabled，可用的有 rule、note、disabled",
+		"4 [rules 2] 缺少 rule",
+		"5 [rules 3] disabled 需要是 true 或 false",
+		"6 [rules 4] rule 需要是文本",
+		"7 [rules 5 rules 0] 规则分组不能再包含分组",
+		"7 [rules 5 rules 1] 缺少规则出口，请指定策略组、节点或内置出口",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("problems:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }
 
@@ -337,26 +434,67 @@ proxy-groups:
   - {name: Dialer, type: select, proxies: [UrlTest, DIRECT], include-all: true}
   - {name: Proxy, type: select, proxies: [UrlTest, Dialer], include-all: true}
   - {name: Exit, type: select, proxies: [EX-1], use: [落地]}
+  - {name: Own, type: select, proxies: [EX-1, HK-1]}
+  - {name: Listed, type: select, proxies: [RE-1], empty-fallback: EX-1}
+  - {name: Entry, type: select, proxies: [Own, Listed]}
+rules:
+  - MATCH,Proxy
 `)
-	got := c.Members(c.Place(map[string][]node.Summary{
+	placed := c.Place(map[string][]node.Summary{
 		"机场": {{Name: "HK-1", Type: "ss"}},
 		"落地": {{Name: "EX-1", Type: "ss"}},
 		// Through a node of 落地, so through Dialer as well.
 		"中转": {{Name: "RE-1", Type: "ss", Dialer: "EX-1"}},
-	}))
+	})
+	got := c.Members(placed)
 	// include-all takes providers sorted by name: 中转, 机场, 落地.
 	for group, want := range map[string]GroupMembers{
 		"UrlTest": {Members: []string{"HK-1"}, Through: []string{"RE-1", "EX-1"}},
 		"Dialer":  {Members: []string{"UrlTest", "DIRECT", "HK-1"}, Through: []string{"RE-1", "EX-1"}},
 		"Proxy":   {Members: []string{"UrlTest", "Dialer", "RE-1", "HK-1", "EX-1"}},
-		// What a group lists itself stays.
-		"Exit": {Members: []string{"EX-1"}},
+		"Exit":    {Members: []string{"EX-1"}},
+		"Own":     {Members: []string{"EX-1", "HK-1"}},
+		"Listed":  {Members: []string{"RE-1"}},
 	} {
 		if g := got[group]; !slices.Equal(g.Members, want.Members) || !slices.Equal(g.Through, want.Through) {
 			t.Errorf("%s = %+v, want %+v", group, g, want)
 		}
 	}
+	if list := messages(c.Check(placed)); len(list) > 0 {
+		t.Errorf("reported: %q", list)
+	}
+
+	// A group must not list such a node either: Mihomo crashes the first
+	// time it is used.
+	c = mustParse(t, memberLoops)
+	placed = c.Place(map[string][]node.Summary{"机场": {{Name: "HK-1", Type: "ss"}}, "落地": {{Name: "EX-1", Type: "ss"}}})
+	if list := messages(c.Check(placed)); !slices.Equal(list, []string{
+		"error: 节点 EX-1 通过策略组 Dialer 连接，Dialer 又包含 Inner，因此不能作为 Inner 的成员",
+		"error: 节点 EX-1 通过策略组 Dialer 连接，不能作为它的成员",
+		"error: 节点 EX-1 通过策略组 Dialer 连接，Dialer 又包含 Empty，因此不能作为 Empty 的 empty-fallback",
+	}) {
+		t.Errorf("loops: %q", list)
+	}
+	got = c.Members(placed)
+	for group, want := range map[string][]string{"Inner": {"HK-1"}, "Dialer": {"Inner", "Empty"}, "Empty": {"COMPATIBLE"}} {
+		if !slices.Equal(got[group].Members, want) {
+			t.Errorf("%s = %+v, want %v", group, got[group], want)
+		}
+	}
 }
+
+const memberLoops = `
+proxy-providers:
+  机场: {type: http, url: mio://sources/airport}
+  落地: {type: http, url: mio://sources/exit, dialer-proxy: Dialer}
+proxy-groups:
+  - {name: Inner, type: select, proxies: [EX-1, HK-1]}
+  - {name: Dialer, type: select, proxies: [Inner, EX-1, Empty]}
+  - {name: Empty, type: select, use: [机场], filter: nothing, empty-fallback: EX-1}
+  - {name: Out, type: select, use: [落地]}
+rules:
+  - MATCH,Out
+`
 
 func resolveConfig(t *testing.T) *Config {
 	return mustParse(t, `
@@ -382,17 +520,7 @@ rules:
 
 func TestResolve(t *testing.T) {
 	c := resolveConfig(t)
-	sets := func(name string) (*RuleSet, string) {
-		p := c.RuleProvider(name)
-		if p == nil {
-			return nil, "missing"
-		}
-		set, err := InlineRuleSet(p.Behavior, p.Payload)
-		if err != nil {
-			return nil, err.Error()
-		}
-		return set, ""
-	}
+	src := Sources{RuleSet: func(p RuleProvider) (*RuleSet, error) { return InlineRuleSet(p.Behavior, p.Payload) }}
 	cases := []struct {
 		target, network string
 		index           int
@@ -422,7 +550,7 @@ func TestResolve(t *testing.T) {
 		if network == "" {
 			network = "tcp"
 		}
-		res := c.Resolve(Query{Host: host, IP: ip, Port: port, Network: network}, sets, nil)
+		res := c.Resolve(rule.Query{Host: host, IP: ip, Port: port, Network: network}, src)
 		if res.Match == nil {
 			t.Errorf("%s: no match", tc.target)
 			continue
@@ -441,26 +569,45 @@ func TestResolve(t *testing.T) {
 	}
 }
 
-func TestResolveGeoSite(t *testing.T) {
-	c := mustParse(t, "rules:\n  - GEOSITE,cn,DIRECT\n  - GEOSITE,geolocation-!cn,REJECT\n  - MATCH,DIRECT\n")
-	geo := func(code, host string) (bool, error) {
-		cn := strings.HasSuffix(host, ".cn")
-		if strings.EqualFold(code, "cn") {
-			return cn, nil
+func TestResolveGeo(t *testing.T) {
+	c := mustParse(t, "rules:\n  - GEOSITE,CN,DIRECT\n  - GEOIP,cn,REJECT\n  - GEOIP,!private,PASS\n  - GEOSITE,other,PASS\n  - MATCH,DIRECT\n")
+	resolve := func(target string, src Sources) string {
+		host, ip, port, err := ParseTarget(target)
+		if err != nil {
+			t.Fatal(err)
 		}
-		return !cn, nil
+		res := c.Resolve(rule.Query{Host: host, IP: ip, Port: port, Network: "tcp"}, src)
+		out := fmt.Sprintf("%d %s", res.Match.Index, res.Match.Detail)
+		for _, u := range res.Unknown {
+			out += fmt.Sprintf(", %d %s", u.Index, u.Reason)
+		}
+		return out
 	}
-	res := c.Resolve(Query{Host: "baidu.cn", Port: 443, Network: "tcp"}, nil, geo)
-	if res.Match == nil || res.Match.Index != 0 || res.Match.Detail != "geosite:cn" {
-		t.Errorf("baidu.cn: %+v", res.Match)
+	loaded := Sources{
+		GeoSite: func() (*GeoSite, error) { return LoadGeoSite(testSite) },
+		GeoIP:   func() (*GeoIP, error) { return LoadGeoIP(testIP) },
 	}
-	res = c.Resolve(Query{Host: "google.com", Port: 443, Network: "tcp"}, nil, geo)
-	if res.Match == nil || res.Match.Index != 1 {
-		t.Errorf("google.com: %+v", res.Match)
+	missing := errors.New("正在下载")
+	pending := Sources{
+		GeoSite: func() (*GeoSite, error) { return nil, missing },
+		GeoIP:   func() (*GeoIP, error) { return nil, missing },
 	}
-	res = c.Resolve(Query{Host: "google.com", Port: 443, Network: "tcp"}, nil, nil)
-	if res.Match == nil || res.Match.Index != 2 || len(res.Unknown) != 2 {
-		t.Errorf("without geosite data: %+v %+v", res.Match, res.Unknown)
+	for _, tc := range []struct {
+		target string
+		src    Sources
+		want   string
+	}{
+		{"www.example.cn", loaded, "0 geosite:cn"},
+		{"google.com", loaded, "4 , 1 需要先解析域名的 IP, 2 需要先解析域名的 IP, 3 未找到 GEOSITE 分类 other"},
+		{"1.0.1.9", loaded, "1 geoip:cn"},
+		{"1.0.2.9", loaded, "2 geoip:!private"},
+		{"10.1.2.3", loaded, "4 "},
+		{"www.example.cn", pending, "4 , 0 正在下载, 1 需要先解析域名的 IP, 2 需要先解析域名的 IP, 3 正在下载"},
+		{"1.0.1.9", pending, "4 , 1 正在下载, 2 正在下载"},
+	} {
+		if got := resolve(tc.target, tc.src); got != tc.want {
+			t.Errorf("%s: %s, want %s", tc.target, got, tc.want)
+		}
 	}
 }
 
@@ -541,8 +688,8 @@ func TestParseRuleSet(t *testing.T) {
 	if set.Keeps["classical"] != 11 || set.Keeps["domain"] != 3 || set.Keeps["ipcidr"] != 2 || set.Fit() != "classical" {
 		t.Errorf("keeps %v fit %s", set.Keeps, set.Fit())
 	}
-	if set.classical[0] == nil || len(set.classical) != len(set.Entries) {
-		t.Error("conditions not aligned with entries")
+	if rules := set.Rules(); len(rules) != len(set.Entries) || rules[5].Type != rule.ProcessName || rules[9].Rules[1].Value != "443" {
+		t.Errorf("rules: %+v", rules)
 	}
 
 	// The same list for a domain set keeps the domains, and says why not the rest.
@@ -565,14 +712,10 @@ func TestParseRuleSet(t *testing.T) {
 	if !slices.Equal(set.Entries, []string{"+.google.com", "example.org", "+.cdn.*.example.net"}) || len(set.Skipped) != 1 || set.Fit() != "domain" {
 		t.Errorf("domain set: %v %+v", set.Entries, set.Skipped)
 	}
-	if e, ok := set.matchDomain("google.com"); !ok || e != "+.google.com" {
-		t.Errorf("suffix match: %q %v", e, ok)
-	}
-	if _, ok := set.matchDomain("sub.example.org"); ok {
-		t.Error("plain entry matched a subdomain")
-	}
-	if e, ok := set.matchDomain("a.cdn.x.example.net"); !ok || e != "+.cdn.*.example.net" {
-		t.Errorf("pattern match: %q %v", e, ok)
+	for host, want := range map[string]string{"google.com": "+.google.com", "sub.example.org": "", "a.cdn.x.example.net": "+.cdn.*.example.net"} {
+		if got := entryFor(set, host); got != want {
+			t.Errorf("%s meets %q, want %q", host, got, want)
+		}
 	}
 
 	// Clash's ".example.com" keeps meaning the subdomains only.
@@ -580,8 +723,8 @@ func TestParseRuleSet(t *testing.T) {
 	if !slices.Equal(set.Entries, []string{".sub.test", "+.both.test"}) || set.Format != "Mihomo" {
 		t.Errorf("clash yaml: %v %s", set.Entries, set.Format)
 	}
-	if _, ok := set.matchDomain("sub.test"); ok {
-		t.Error(".sub.test matched sub.test")
+	if got := entryFor(set, "sub.test"); got != "" {
+		t.Errorf("sub.test meets %s", got)
 	}
 
 	// Mihomo rejects a bare address in an IP set: it becomes a prefix.
@@ -589,24 +732,14 @@ func TestParseRuleSet(t *testing.T) {
 	if !slices.Equal(set.Entries, []string{"1.1.1.1/32", "10.0.0.0/8", "2001:db8::1/128"}) || len(set.Skipped) != 1 || set.Skipped[0].Kind != Misfit {
 		t.Errorf("ipcidr: %v %+v", set.Entries, set.Skipped)
 	}
-	if _, ok := set.matchIP(netip.MustParseAddr("2001:db8::1")); !ok {
-		t.Error("single address entry did not match")
+	if got := entryFor(set, "[2001:db8::1]"); got != "2001:db8::1/128" {
+		t.Errorf("single address: %q", got)
 	}
 
 	// Patterns only domain sets understand become regular expressions.
 	set, _ = InlineRuleSet("classical", []string{"*.wild.test", "+.*.both.test", ".sub.test"})
 	if !slices.Equal(set.Entries, []string{`DOMAIN-REGEX,^[^.]+\.wild\.test$`, `DOMAIN-REGEX,^(?:.+\.)?[^.]+\.both\.test$`, "DOMAIN-WILDCARD,*.sub.test"}) {
 		t.Errorf("patterns: %v", set.Entries)
-	}
-	for pattern, hosts := range map[string][2]string{
-		"*.wild.test":   {"a.wild.test", "a.b.wild.test"},
-		"+.*.both.test": {"x.a.both.test", "both.test"},
-		".cdn.test":     {"a.b.cdn.test", "cdn.test"},
-	} {
-		re := regexp.MustCompile(patternRegex(pattern))
-		if !re.MatchString(hosts[0]) || re.MatchString(hosts[1]) {
-			t.Errorf("%s: %s", pattern, re)
-		}
 	}
 
 	if _, err := ParseRuleSet("domain", []byte("<html><body>login</body></html>")); err == nil || !strings.Contains(err.Error(), "网页") {
@@ -618,53 +751,62 @@ func TestParseRuleSet(t *testing.T) {
 }
 
 func TestParseRuleSetMRS(t *testing.T) {
-	var domains bytes.Buffer
-	if err := RP.ConvertToMrs([]byte("+.google.com\nexample.org\n*.wild.test\n.sub.test\n"), P.Domain, P.TextRule, &domains); err != nil {
-		t.Fatal(err)
+	// Made by mihomo convert-ruleset, see package rule.
+	read := func(name string) []byte {
+		body, err := os.ReadFile("../rule/testdata/" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return body
 	}
-	set, err := ParseRuleSet("domain", domains.Bytes())
+	domains, cidrs := read("domain.mrs"), read("ipcidr.mrs")
+	set, err := ParseRuleSet("domain", domains)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if set.Format != "MRS" || set.Count() != 4 || len(set.Skipped) != 0 || slices.ContainsFunc(set.Sources, func(s string) bool { return s != "" }) {
-		t.Errorf("mrs domains: %v %v %+v", set.Entries, set.Sources, set.Skipped)
+	if set.Format != "MRS" || set.Count() != 5 || len(set.Skipped) != 0 {
+		t.Errorf("mrs domains: %v %+v", set.Entries, set.Skipped)
 	}
-	for _, host := range []string{"google.com", "www.google.com", "example.org", "a.wild.test", "a.sub.test"} {
-		if _, ok := set.matchDomain(host); !ok {
-			t.Errorf("mrs domain set does not match %s (entries %v)", host, set.Entries)
-		}
-	}
-	for _, host := range []string{"www.example.org", "sub.test"} {
-		if _, ok := set.matchDomain(host); ok {
-			t.Errorf("mrs domain set matches %s", host)
+	for host, want := range map[string]string{"google.com": "+.google.com", "www.google.com": "+.google.com", "example.org": "example.org",
+		"a.wild.test": "*.wild.test", "a.sub.test": ".sub.test", "www.例子.中国": "+.xn--fsqu00a.xn--fiqs8s", "www.example.org": "", "sub.test": ""} {
+		if got := entryFor(set, host); got != want {
+			t.Errorf("%s meets %q, want %q", host, got, want)
 		}
 	}
 	// A domain MRS for an IP set: nothing fits, and the set says so.
-	set, err = ParseRuleSet("ipcidr", domains.Bytes())
-	if err != nil || set.Count() != 0 || set.Fit() != "domain" || set.Keeps["domain"] != 4 {
+	set, err = ParseRuleSet("ipcidr", domains)
+	if err != nil || set.Count() != 0 || set.Fit() != "domain" || set.Keeps["domain"] != 5 {
 		t.Errorf("behavior mismatch: %v %v %v", err, set.Entries, set.Keeps)
 	}
 
-	var cidrs bytes.Buffer
-	if err := RP.ConvertToMrs([]byte("10.0.0.0/8\n2001:db8::/32\n"), P.IPCIDR, P.TextRule, &cidrs); err != nil {
-		t.Fatal(err)
-	}
-	set, err = ParseRuleSet("ipcidr", cidrs.Bytes())
+	set, err = ParseRuleSet("ipcidr", cidrs)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, ip := range []string{"10.9.8.7", "2001:db8::5"} {
-		if _, ok := set.matchIP(netip.MustParseAddr(ip)); !ok {
-			t.Errorf("mrs ipcidr set does not match %s (entries %v)", ip, set.Entries)
+	for ip, want := range map[string]string{"10.9.8.7": "10.0.0.0/8", "[2001:db8::5]": "2001:db8::/32", "1.1.1.2": ""} {
+		if got := entryFor(set, ip); got != want {
+			t.Errorf("%s meets %q, want %q", ip, got, want)
 		}
 	}
-	set, _ = ParseRuleSet("classical", cidrs.Bytes())
-	if !slices.Equal(set.Entries, []string{"IP-CIDR,10.0.0.0/8", "IP-CIDR6,2001:db8::/32"}) {
+	set, _ = ParseRuleSet("classical", cidrs)
+	if !slices.Equal(set.Entries, []string{"IP-CIDR,1.1.1.1/32", "IP-CIDR,10.0.0.0/8", "IP-CIDR6,2001:db8::/32"}) {
 		t.Errorf("mrs as classical: %v", set.Entries)
 	}
 	if _, err := ParseRuleSet("domain", append([]byte{0x28, 0xb5, 0x2f, 0xfd}, "garbage"...)); err == nil {
 		t.Error("corrupt mrs accepted")
 	}
+}
+
+// entryFor names the entry of a rule set that a target meets.
+func entryFor(set *RuleSet, target string) string {
+	host, ip, port, _ := ParseTarget(target)
+	c := &Config{Rules: []Rule{ParseRule("RULE-SET,x,DIRECT")}, RuleProviders: []RuleProvider{{Name: "x"}}}
+	res := c.Resolve(rule.Query{Host: host, IP: ip, Port: port, Network: "tcp"},
+		Sources{RuleSet: func(RuleProvider) (*RuleSet, error) { return set, nil }})
+	if res.Match == nil {
+		return ""
+	}
+	return res.Match.Detail
 }
 
 const compileSource = `# 我的配置
@@ -691,8 +833,8 @@ var testSources = Sources{
 	ProxyNodes: func(ProxyProvider) ([]node.Node, error) {
 		return []node.Node{{"name": "HK 1", "type": "ss", "server": "1.1.1.1", "port": 1, "cipher": "aes-128-gcm", "password": "x"}}, nil
 	},
-	RuleSet: func(id string) (*RuleSet, error) {
-		if id == "ads" {
+	RuleSet: func(p RuleProvider) (*RuleSet, error) {
+		if p.Name == "ads" {
 			// A Surge DOMAIN-SET: ".ads.test" includes ads.test.
 			return ParseRuleSet("domain", []byte(".ads.test\nads.example\n"))
 		}
@@ -706,7 +848,7 @@ func section(doc map[string]any, kind, name string) map[string]any {
 	return m
 }
 
-func TestCompile(t *testing.T) {
+func TestPlanDocument(t *testing.T) {
 	c := mustParse(t, compileSource)
 	if got := c.GeoURL("geosite"); got != "https://geo.test/geosite.dat" {
 		t.Errorf("configured geosite = %s", got)
@@ -714,7 +856,7 @@ func TestCompile(t *testing.T) {
 	if got := c.GeoURL("mmdb"); got != DefaultGeoURL("mmdb") || got == "" {
 		t.Errorf("default mmdb = %s", got)
 	}
-	out, err := c.Compile(testSources, true)
+	out, err := document(c, testSources)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -760,43 +902,30 @@ func TestCompile(t *testing.T) {
 	}
 }
 
-func TestCompileErrors(t *testing.T) {
+func TestPlanErrors(t *testing.T) {
 	missing := testSources
-	missing.RuleSet = func(string) (*RuleSet, error) { return nil, errors.New("尚未成功下载") }
-	if _, err := mustParse(t, compileSource).Compile(missing, false); err == nil || err.Error() != "规则集「ads」尚未成功下载" {
+	missing.RuleSet = func(RuleProvider) (*RuleSet, error) { return nil, errors.New("尚未成功下载") }
+	if _, err := mustParse(t, compileSource).Plan(missing); err == nil || err.Error() != "规则集「ads」尚未成功下载" {
 		t.Errorf("missing rule list: %v", err)
-	}
-	written := "rule-providers:\n  ads: {type: inline, behavior: domain, payload: [a.test]}\nrules:\n  - RULE-SET,ads,DIRECT\n"
-	if _, err := mustParse(t, written).Compile(testSources, false); err == nil || err.Error() != "规则集「ads」为内联定义，请先导入规则库" {
-		t.Errorf("rule set written into the config: %v", err)
 	}
 	empty := testSources
 	empty.ProxyNodes = func(ProxyProvider) ([]node.Node, error) { return nil, nil }
-	if _, err := mustParse(t, compileSource).Compile(empty, false); err == nil || err.Error() != "「airport」中无可用节点" {
+	if _, err := mustParse(t, compileSource).Plan(empty); err == nil || err.Error() != "「airport」中无可用节点" {
 		t.Errorf("empty subscription: %v", err)
-	}
-	for text, want := range map[string]string{
-		"proxy-providers:\n  local: {type: file, path: ./local.yaml}\n":        "节点来源「local」为内联定义，请先导入节点库",
-		"proxy-providers:\n  sub: {type: http, url: \"https://a.test/sub\"}\n": "节点来源「sub」为内联定义，请先导入节点库",
-		"proxy-providers:\n  sub: {type: http, url: \"mio://sources/\"}\n":     "「sub」尚未关联节点来源",
-	} {
-		if _, err := mustParse(t, text).Compile(testSources, false); err == nil || err.Error() != want {
-			t.Errorf("%s: %v", text, err)
-		}
 	}
 	// A node the source no longer has leaves the groups that name it; a
 	// rule cannot do without it.
 	gone := "proxy-providers:\n  airport: {type: http, url: mio://sources/airport}\nproxy-groups:\n" +
 		"  - {name: P, type: select, proxies: [HK 9, HK 1]}\n  - {name: Q, type: select, proxies: [HK 9], empty-fallback: HK 8}\n"
-	if out, err := mustParse(t, gone).Compile(testSources, true); err != nil ||
+	if out, err := document(mustParse(t, gone), testSources); err != nil ||
 		!strings.Contains(string(out), "  - {name: P, type: select, proxies: [HK 1]}\n  - {name: Q, type: select, proxies: [COMPATIBLE]}\n") {
 		t.Errorf("node gone from a group: %v\n%s", err, out)
 	}
-	if _, err := mustParse(t, gone+"rules:\n  - MATCH,HK 9\n").Compile(testSources, false); err == nil || err.Error() != "规则「MATCH,HK 9」的出口「HK 9」不存在" {
+	if _, err := mustParse(t, gone+"rules:\n  - MATCH,HK 9\n").Plan(testSources); err == nil || err.Error() != "规则「MATCH,HK 9」的出口「HK 9」不存在" {
 		t.Errorf("node gone from a rule: %v", err)
 	}
 	// A config without geox-url gets one.
-	out, err := mustParse(t, "mode: rule\nrules:\n  - GEOIP,CN,DIRECT\n").Compile(testSources, true)
+	out, err := document(mustParse(t, "mode: rule\nrules:\n  - GEOIP,CN,DIRECT\n"), testSources)
 	if err != nil || !strings.Contains(string(out), "geox-url:\n  geoip: https://mio.test/sub/TOKEN/geo/geoip\n") {
 		t.Errorf("geox-url not added: %v\n%s", err, out)
 	}

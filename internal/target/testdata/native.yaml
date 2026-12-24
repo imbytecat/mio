@@ -1,0 +1,84 @@
+# 每个客户端自己的设置写在各自的分区里，通用部分很短。
+mode: rule
+tun: {enable: true}
+dns:
+  enable: true
+  enhanced-mode: fake-ip
+  fake-ip-filter-mode: rule
+  fake-ip-filter:
+    - RULE-SET,home,real-ip
+    - GEOSITE,geolocation-!cn,fake-ip
+    - DOMAIN-SUFFIX,example.net,real-ip
+    - GEOSITE,cn,real-ip
+    - MATCH,fake-ip
+  nameserver: [223.5.5.5]
+  nameserver-policy: {"geosite:cn": 119.29.29.29}
+proxies:
+  - {name: HK 01, type: ss, server: 192.0.2.1, port: 8388, cipher: aes-128-gcm, password: pw}
+  - {name: US 01, type: trojan, server: us.example.com, port: 443, password: pw, sni: us.example.com}
+proxy-groups:
+  - name: 选择
+    type: select
+    proxies: [HK 01, US 01, DIRECT]
+    mihomo: {icon: "https://example.com/选择.png"}
+    sing-box: {interrupt_exist_connections: true}
+    dae: {name: proxy}
+  - name: Auto
+    type: url-test
+    proxies: [HK 01, US 01]
+    url: https://www.gstatic.com/generate_204
+    interval: 600
+    mihomo: {lazy: false, hidden: true}
+    sing-box: {idle_timeout: 1h}
+    dae: {policy: min_avg10, filter: ["name(keyword: 'HK')", "name(keyword: 'US') [add_latency: 50ms]"]}
+rule-providers:
+  home: {type: inline, behavior: classical, payload: ["DOMAIN-SUFFIX,lan", "IP-CIDR,10.0.0.0/8,no-resolve"]}
+rules:
+  - RULE-SET,home,DIRECT
+  - GEOSITE,cn,DIRECT
+  - GEOIP,CN,DIRECT
+  - DOMAIN-SUFFIX,example.com,Auto
+  - MATCH,选择
+
+mihomo:
+  unified-delay: true
+  tcp-concurrent: true
+  tun: {stack: mips, gso: true}
+  dns: {cache-algorithm: arc, nameserver+: [180.76.76.76]}
+  sniffer:
+    enable: true
+    sniff: {TLS: {ports: [443, 8443]}}
+    skip-domain: ["+.push.apple.com"]
+  +rules:
+    - PROCESS-NAME,frpc,DIRECT
+  mode: null
+
+sing-box:
+  log: {timestamp: true}
+  inbounds:
+    tun-in: {mtu: 1400, exclude_package: [com.example.app]}
+    not-there: {listen: "::"}
+  outbounds:
+    - {type: ssh, tag: Tunnel, server: 192.0.2.9, user: root, password: pw}
+    - {tag: GLOBAL, default: Auto}
+  dns: {optimistic: true, cache_capacity: 8192, client_subnet: 1.2.3.0/24}
+  route:
+    find_process: true
+    +rules: [{domain: [first.example], action: reject}, {rule_set: home, outbound: Tunnel}]
+  experimental: {cache_file: {store_dns: true}}
+  ntp: {enabled: true, server: time.apple.com}
+
+dae:
+  global:
+    lan_interface: br-lan
+    dial_mode: domain++
+    tcp_check_url: http://cp.cloudflare.com
+  subscription:
+    - backup: https://example.com/sub
+  dns:
+    ipversion_prefer: 4
+    routing: {request: {+rules: ["qname(suffix: first.example) -> reject"]}}
+  routing:
+    +rules: ["pname(frpc) -> must_direct"]
+    rules+: ["dport(25) -> block"]
+    fallback: Auto

@@ -1,6 +1,7 @@
 package node
 
 import (
+	"cmp"
 	"fmt"
 	"maps"
 	"slices"
@@ -19,7 +20,7 @@ func ParsePatterns(list string) (Patterns, error) {
 		return nil, nil
 	}
 	var out Patterns
-	for _, part := range strings.Split(list, "`") {
+	for part := range strings.SplitSeq(list, "`") {
 		re, err := regexp2.Compile(part, regexp2.None)
 		if err != nil {
 			return nil, fmt.Errorf("正则表达式 %q 有误：%s", part, err.Error())
@@ -83,9 +84,9 @@ type Outcome struct {
 
 // Process keeps and renames nodes like Mihomo's provider parser: every
 // filter in order, then exclude-type, exclude-filter, dialer-proxy and
-// override, with Mio's flags. Names are deduplicated by their original value. Kept nodes come
-// first, in Mihomo's order, then the dropped ones in source order; nodes
-// without a name have no outcome. The source is not modified.
+// override, with Mio's flags. Names are deduplicated by their original
+// value. Kept nodes come first, in Mihomo's order, then the dropped ones in
+// source order. The source is not modified.
 func Process(nodes []Node, r Rules) ([]Outcome, error) {
 	filters, err := ParsePatterns(r.Filter)
 	if err != nil {
@@ -105,10 +106,9 @@ func Process(nodes []Node, r Rules) ([]Outcome, error) {
 	}
 	reasons := make([]string, len(nodes))
 	for i, n := range nodes {
-		name, _ := n["name"].(string)
-		kind, _ := n["type"].(string)
+		name := Str(n["name"])
 		switch {
-		case slices.ContainsFunc(excludeTypes, func(t string) bool { return strings.EqualFold(kind, t) }):
+		case slices.ContainsFunc(excludeTypes, func(t string) bool { return strings.EqualFold(Str(n["type"]), t) }):
 			reasons[i] = "type"
 		case excludes.MatchAny(name):
 			reasons[i] = "exclude"
@@ -119,13 +119,13 @@ func Process(nodes []Node, r Rules) ([]Outcome, error) {
 	if filters == nil {
 		filters = Patterns{nil}
 	}
-	var out []Outcome
+	out := make([]Outcome, 0, len(nodes))
 	kept := make([]bool, len(nodes))
 	seen := map[string]bool{}
 	for _, filter := range filters {
 		for i, n := range nodes {
-			name, ok := n["name"].(string)
-			if !ok || kept[i] || reasons[i] != "" || (!r.KeepDuplicates && seen[name]) || !Match(filter, name) {
+			name := Str(n["name"])
+			if kept[i] || reasons[i] != "" || (!r.KeepDuplicates && seen[name]) || !Match(filter, name) {
 				continue
 			}
 			seen[name], kept[i] = true, true
@@ -137,18 +137,31 @@ func Process(nodes []Node, r Rules) ([]Outcome, error) {
 			out = append(out, Outcome{Index: i, Name: name, Source: n, Node: m})
 		}
 	}
+	if _, set := r.Override["dialer-proxy"]; !set && r.DialerProxy == "" {
+		followRenames(out)
+	}
 	for i, n := range nodes {
-		name, ok := n["name"].(string)
-		if !ok || kept[i] {
-			continue
+		if !kept[i] {
+			out = append(out, Outcome{Index: i, Name: Str(n["name"]), Source: n, Dropped: cmp.Or(reasons[i], "duplicate")})
 		}
-		reason := reasons[i]
-		if reason == "" {
-			reason = "duplicate"
-		}
-		out = append(out, Outcome{Index: i, Name: name, Source: n, Dropped: reason})
 	}
 	return out, nil
+}
+
+// followRenames has nodes that connect through another of the list go on to
+// do so, whatever that one is called now.
+func followRenames(kept []Outcome) {
+	now := map[string]string{}
+	for _, o := range kept {
+		if _, ok := now[o.Name]; !ok {
+			now[o.Name] = Str(o.Node["name"])
+		}
+	}
+	for _, o := range kept {
+		if name, ok := now[Str(o.Source["dialer-proxy"])]; ok {
+			o.Node["dialer-proxy"] = name
+		}
+	}
 }
 
 // Kept returns the transformed nodes in output order, omitting rejected rows.
@@ -194,7 +207,7 @@ var overrideKeys = []string{"tfo", "mptcp", "udp", "udp-over-tcp", "up", "down",
 
 func applyOverride(m Node, override map[string]any, renames []rename, flagMode string) {
 	for _, key := range overrideKeys {
-		if v, ok := override[key]; ok {
+		if v, ok := override[key]; ok && (key != "udp" || mayRelayUDP(m)) {
 			m[key] = v
 		}
 	}
@@ -216,3 +229,7 @@ func applyOverride(m Node, override map[string]any, renames []rename, flagMode s
 	}
 	m["name"] = name
 }
+
+// mayRelayUDP is false for the nodes Mihomo refuses with UDP switched on:
+// the first versions of Snell have none.
+func mayRelayUDP(n Node) bool { return Str(n["type"]) != "snell" || Int(n["version"]) > 2 }

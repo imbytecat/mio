@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -79,6 +80,7 @@ func (s *Server) CreateProfile(ctx context.Context, req *v1.CreateProfileRequest
 	}
 	var body string
 	var from []any
+	move := profile.Import
 	switch input := req.Input.(type) {
 	case *v1.CreateProfileRequest_CopyFrom:
 		p, err := s.store.Profile(input.CopyFrom)
@@ -108,6 +110,7 @@ func (s *Server) CreateProfile(ctx context.Context, req *v1.CreateProfileRequest
 			return nil, badRequest("请选择一个模板")
 		}
 		body = t.Body
+		move = profile.Adopt
 		from = []any{"from", "template", "source", t.ID}
 	default:
 		return nil, badRequest("请选择配置来源")
@@ -116,7 +119,7 @@ func (s *Server) CreateProfile(ctx context.Context, req *v1.CreateProfileRequest
 		return nil, badRequest("配置文件过大")
 	}
 	if req.GetCopyFrom() == "" {
-		a, err := s.adopt([]byte(body), name, req.GetTemplate())
+		a, err := s.adopt([]byte(body), name, move, req.GetTemplate())
 		if err != nil {
 			return nil, err
 		}
@@ -158,7 +161,7 @@ func (s *Server) SetProfileUsage(_ context.Context, req *v1.SetProfileUsageReque
 	if err := s.store.SetUsage(p.ID, usage); err != nil {
 		return nil, err
 	}
-	slog.Info("已修改设备显示的流量信息", "profile", p.Name, "profile_id", p.ID, "usage", usage)
+	slog.Info("已修改设备显示的流量信息", "profile", p.Name, "profile_id", p.ID, "usage", cmp.Or(usage, "自动"))
 	return &v1.SetProfileUsageResponse{}, nil
 }
 
@@ -220,24 +223,39 @@ func (s *Server) Publish(ctx context.Context, req *v1.PublishRequest) (*v1.Publi
 		return nil, err
 	}
 	if p.DraftRev != req.Rev {
-		return nil, withDetail(connect.CodeAborted, store.ErrConflict.Error(), &v1.DraftConflict{Rev: p.DraftRev, Text: p.Draft})
+		return nil, s.draftError(id, store.ErrConflict)
 	}
 	c, err := profile.Parse([]byte(p.Draft))
 	if err != nil {
 		return nil, badRequest(err.Error())
 	}
-	// Names of nodes are only certain once Mio has every source.
+	// Names of nodes are only certain once Mio has every source, and those of
+	// Geo categories once it has the databases.
 	fetchCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
 	s.ensure(fetchCtx, s.downloads(c))
-	cancel()
+	src := s.copies(fetchCtx, c, "")
 	_, placed, _ := s.placeProviders(c, "")
-	if diags := append(c.Check(placed), s.libraryDiagnostics(c)...); profile.Errors(diags) > 0 {
+	if diags := s.diagnose(c, placed, src); profile.Errors(diags) > 0 {
 		return nil, withDetail(connect.CodeFailedPrecondition, fmt.Sprintf("配置有 %d 个错误，修正后才能发布", profile.Errors(diags)), &v1.PublishDiagnostics{Diagnostics: mapSlice(diags, diagnosticMessage)})
 	}
 	// Devices would get an error instead of this version.
-	if _, err := s.compile(ctx, target.Default(), c, "", false); err != nil {
+	plan, err := c.Plan(src)
+	if err != nil {
 		slog.Warn("发布失败：无法编译", "profile", p.Name, "profile_id", id, "error", err)
-		return nil, connect.NewError(connect.CodeFailedPrecondition, "无法编译："+err.Error())
+		return nil, connect.Errorf(connect.CodeFailedPrecondition, "无法生成配置：%s", err)
+	}
+	for _, t := range target.All {
+		// Someone who writes settings for a format uses it too.
+		if t != target.Default() && !c.Mentions(t.ID) {
+			continue
+		}
+		_, _, err := t.Render(plan)
+		// A Geo database Mio cannot get now is no fault of the profile.
+		if _, missing := errors.AsType[errGeo](err); err != nil && !missing {
+			slog.Warn("发布失败：无法编译", "profile", p.Name, "profile_id", id, "format", t.ID, "error", err)
+			return nil, connect.Errorf(connect.CodeFailedPrecondition, "无法生成 %s 配置：%s", t.Name, err)
+		}
 	}
 	note := strings.TrimSpace(req.Note)
 	if utf8.RuneCountInString(note) > 200 {

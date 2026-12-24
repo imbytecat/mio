@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { AlertTriangleIcon } from 'lucide-react'
 import { useId, useMemo, useState } from 'react'
+import { toast } from 'sonner'
 
 import { OutboundPicker } from '@/components/outbound-picker'
 import { Button } from '@/components/ui/button'
@@ -14,32 +15,28 @@ import {
 import { Field, Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/menu'
 import { Mono } from '@/components/ui/misc'
-import { api } from '@/lib/api'
-import { splitRule } from '@/lib/rules'
+import { queries } from '@/lib/query'
+import { findEntry, splitRule, type RuleItem } from '@/lib/rules'
 import { setsByName } from '@/lib/rulesets'
 import { useDoc } from '@/store/editor'
 
 import { conditionOf, hasNoResolve, resolves, ruleFor, type Condition } from './condition'
 import { ConditionPicker } from './condition-picker'
-import { mutateRows } from './rows'
-
-export interface EditedRule {
-  id: string
-  raw: string
-  note: string
-}
+import { editRules, GONE } from './model'
 
 /** Edits a rule: what it matches on, where matches go, and its note. */
 export function RuleDialog({
   rule,
   onDone,
+  onCloseAutoFocus,
 }: {
-  rule: EditedRule
+  rule: RuleItem
   /** With the id the rule has once saved. */
   onDone: (id?: string) => void
+  onCloseAutoFocus: (e: Event) => void
 }) {
   const doc = useDoc()
-  const library = useQuery({ queryKey: ['rulesets'], queryFn: api.ruleSets })
+  const library = useQuery(queries.ruleSets)
   const parts = useMemo(() => splitRule(rule.raw), [rule.raw])
   const match = parts.type === 'MATCH'
   const sets = useMemo(() => setsByName(doc, library.data), [doc, library.data])
@@ -57,16 +54,13 @@ export function RuleDialog({
     setPicked(next)
   }
 
-  // What the rule used before it is replaced: a set the library lacks, or a
-  // rule that belongs in a set.
+  // Why what the rule matches on cannot be kept.
   const was =
-    picked || condition || match
+    condition || match || (parts.type === 'RULE-SET' && !library.data)
       ? null
       : parts.type === 'RULE-SET'
-        ? library.data
-          ? `规则集 ${parts.payload} 不在规则库中`
-          : null
-        : `${parts.type} 规则需通过规则集引用，请选择匹配条件`
+        ? `规则集 ${parts.payload} 不在规则库中`
+        : '无法识别匹配条件，请重新选择'
   const errors = {
     condition: !match && !condition ? '请选择匹配条件' : undefined,
     target: !target ? '请选择出口' : undefined,
@@ -76,22 +70,27 @@ export function RuleDialog({
   const save = () => {
     setTouched(true)
     if (!valid) return
-    const res = mutateRows('编辑规则', (rows, d) => {
-      const i = rows.findIndex((r) => r.id === rule.id)
-      const row = rows[i]
-      if (row?.kind !== 'rule') return
-      const raw = condition
-        ? ruleFor(d, condition, target, noResolve, parts.params)
-        : `MATCH,${target}`
-      rows[i] = { ...row, raw, note: note.trim() }
-      return i
+    const same = !picked && target === parts.target && noResolve === hasNoResolve(parts)
+    const { ok, entry } = editRules('编辑规则', (entries, d) => {
+      const edited = findEntry(entries, rule.id)
+      if (edited?.kind !== 'rule') return
+      // What was not changed here stays as it is written, or was changed to meanwhile.
+      if (!same) {
+        edited.raw = condition
+          ? ruleFor(d, condition, target, noResolve, parts.params)
+          : `MATCH,${target}`
+      }
+      if (note.trim() !== rule.note) edited.note = note.trim()
+      return edited
     })
-    onDone(res.id)
+    if (entry) onDone(entry.id)
+    else if (ok) toast.error(`这条规则${GONE}`)
   }
 
   return (
     <DialogContent
       className="max-w-md"
+      onCloseAutoFocus={onCloseAutoFocus}
       onKeyDown={(e) => {
         // Enter in a field of its own saves; pickers open from it are portals.
         const own = e.target instanceof HTMLInputElement && e.currentTarget.contains(e.target)
@@ -117,7 +116,8 @@ export function RuleDialog({
               <p className="flex items-start gap-1.5 text-xs text-warning">
                 <AlertTriangleIcon className="mt-px size-3.5 shrink-0" />
                 <span className="min-w-0">
-                  <Mono className="break-all">{rule.raw}</Mono>：{was}
+                  {rule.raw && <Mono className="break-all">{rule.raw}：</Mono>}
+                  {was}
                 </span>
               </p>
             )}

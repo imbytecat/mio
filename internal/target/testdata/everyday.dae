@@ -1,0 +1,92 @@
+global {
+    log_level: info
+    wan_interface: auto
+    check_interval: 300s
+    check_tolerance: 50ms
+    bootstrap_resolver: '223.5.5.5:53'
+}
+
+node {
+    'ss://aes-128-gcm:p%27w@hk.example.com:8388#香港 01'
+    'vmess://eyJhZGQiOiJqcC5leGFtcGxlLmNvbSIsImFpZCI6IjAiLCJhbHBuIjoiIiwiaG9zdCI6ImNkbi5leGFtcGxlLmNvbSIsImlkIjoiOGQzYjFmNGUtOGQwYy00YjdlLThjM2EtMGM1ZjFjNmUxYTExIiwibmV0Ijoid3MiLCJwYXRoIjoiL3dzIiwicG9ydCI6IjQ0MyIsInBzIjoi8J+Hr/Cfh7Ug5pel5pysIDAxIiwic25pIjoiY2RuLmV4YW1wbGUuY29tIiwidGxzIjoidGxzIiwidHlwZSI6Im5vbmUiLCJ2IjoiMiJ9'
+    'trojan://pw@us.example.com:443?sni=us.example.com#US 01'
+    'ssr://c3NyLmV4YW1wbGUuY29tOjQ0MzpvcmlnaW46YWVzLTI1Ni1jZmI6cGxhaW46Y0hjLz9vYmZzcGFyYW09JnByb3RvcGFyYW09JnJlbWFya3M9VTFOUw'
+    'socks5://192.0.2.4:1080#落地 -> ss://aes-128-gcm:p%27w@hk.example.com:8388'
+}
+
+group {
+    group {
+        filter: name('香港 01', '🇯🇵 日本 01', 'US 01')
+        policy: min_moving_avg
+    }
+    group_2 {
+        filter: name('US 01')
+        filter: name('香港 01') [add_latency: 10s]
+        policy: min_moving_avg
+    }
+    Video {
+        filter: name('US 01')
+        policy: select
+    }
+    group_3 {
+        filter: name(SSR)
+        policy: select
+    }
+    node_01 {
+        filter: name('香港 01')
+        policy: fixed(0)
+    }
+}
+
+dns {
+    upstream {
+        dns.alidns.com: 'https://dns.alidns.com:443/dns-query'
+        dns_1.1.1.1: 'https://1.1.1.1:443/dns-query'
+        dns_10.0.0.53: 'udp://10.0.0.53:53'
+    }
+    routing {
+        request {
+            node(name_regex: '.*') -> dns.alidns.com
+            qtype(aaaa) -> reject
+            qname(suffix: google.com, suffix: github.com, full: ads.example.net, regex: '^r\d+\.googlevideo\.com$') -> dns_1.1.1.1
+            qname(suffix: internal.test) -> dns_10.0.0.53
+            fallback: dns.alidns.com
+        }
+    }
+}
+
+routing {
+    pname(NetworkManager) -> direct
+    dip(224.0.0.0/3, 'ff00::/8') -> direct
+    domain(full: dns.alidns.com) && dport(443) -> direct
+    dip(10.0.0.53) && dport(53) -> direct
+    domain(suffix: lan) -> direct
+    dip(10.0.0.0/8, 'fe80::/10') -> direct
+    domain(suffix: lan, suffix: home.arpa, full: localhost) -> direct
+    dip(10.0.0.0/8, 127.0.0.0/8, 192.168.0.0/16, 'fc00::/7') -> direct
+    l4proto(udp) && dport(443) && domain(
+        suffix: cn, suffix: baidu.com, full: www.example.org, keyword: taobao, regex: '^cdn\d+\.example\.net$',
+        suffix: xn--fsqu00a.xn--fiqs8s
+    ) -> block
+    domain(keyword: ads, regex: '^ad\d+\.example\.com$') -> block
+    pname(com.evil.app) -> block
+    dport(6881-6889, 51413) -> block
+    domain(suffix: video.test, regex: '^[^.]+\.live\.test$', suffix: .only-below.test, full: cdn.video-host.test) -> Video
+    domain(suffix: xn--fsqu00a.xn--0zwm56d) -> group_2
+    domain(suffix: google.com, suffix: github.com, full: ads.example.net, regex: '^r\d+\.googlevideo\.com$') -> group
+    domain(
+        suffix: cn, suffix: baidu.com, full: www.example.org, keyword: taobao, regex: '^cdn\d+\.example\.net$',
+        suffix: xn--fsqu00a.xn--fiqs8s
+    ) -> direct
+    dip(91.108.4.0/22, '2001:67c:4e8::/48') -> group
+    dip(1.0.1.0/24, 223.5.5.0/24, '2001:250::/35') -> direct
+    domain(full: old.example.com) -> group_3
+    !domain(full: a.example.com) -> node_01
+    fallback: group
+}
+
+api {
+    enabled: true
+    listen: '127.0.0.1:9090'
+    allow_anonymous_loopback: true
+}

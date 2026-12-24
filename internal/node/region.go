@@ -81,7 +81,8 @@ var Regions = func() []Region {
 	for i, d := range regionDefs {
 		flag := FlagOf(d.code)
 		parts := []string{flag, d.zh}
-		for _, en := range []string{d.en, sameCase(strings.ToUpper(d.en))} {
+		// The classes for one letter in both cases are two of a kind then.
+		for _, en := range []string{d.en, strings.ReplaceAll(strings.ToUpper(d.en), "[KK]", "K")} {
 			if !slices.Contains(parts, en) {
 				parts = append(parts, en)
 			}
@@ -91,22 +92,6 @@ var Regions = func() []Region {
 	}
 	return out
 }()
-
-// sameCase turns classes like [KK], left from changing the case of [Kk],
-// back into the letter.
-func sameCase(s string) string {
-	rs := []rune(s)
-	var b strings.Builder
-	for i := 0; i < len(rs); i++ {
-		if rs[i] == '[' && i+3 < len(rs) && rs[i+1] == rs[i+2] && rs[i+3] == ']' {
-			b.WriteRune(rs[i+1])
-			i += 3
-			continue
-		}
-		b.WriteRune(rs[i])
-	}
-	return b.String()
-}
 
 // Notices matches what subscription services put among nodes to tell
 // traffic left, expiry or their website.

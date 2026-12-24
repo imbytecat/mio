@@ -13,14 +13,15 @@ import {
 } from '@/components/ui/dialog'
 import { Select } from '@/components/ui/menu'
 import { Badge, Spinner } from '@/components/ui/misc'
-import { api, errorMessage } from '@/lib/api'
+import { errorMessage } from '@/lib/api'
 import type { Target } from '@/lib/types'
 import { formatBytes } from '@/lib/utils'
 import { useEditor } from '@/store/editor'
 
-import { useTargets } from './targets'
+import { outputOf, useTargets } from './targets'
 
-export function DraftPreviewButton() {
+/** Shows what devices get of the draft, first in the given format. */
+export function DraftPreviewButton({ format }: { format?: string }) {
   const [open, setOpen] = useState(false)
   return (
     <>
@@ -28,37 +29,32 @@ export function DraftPreviewButton() {
         <EyeIcon />
         输出预览
       </Button>
-      {open && <OutputPreview open onOpenChange={setOpen} />}
+      {open && <OutputPreview format={format} onClose={() => setOpen(false)} />}
     </>
   )
 }
 
 /** A link fixes the published version and output format. Draft previews never publish. */
 export function OutputPreview({
-  open,
-  onOpenChange,
   linkTarget,
+  format = '',
+  onClose,
 }: {
-  open: boolean
-  onOpenChange: (open: boolean) => void
   linkTarget?: Target
+  /** The format to begin with. */
+  format?: string | undefined
+  onClose: () => void
 }) {
   const formats = useTargets()
-  const [chosen, setChosen] = useState('')
+  const [chosen, setChosen] = useState(format)
   const targets = formats.data ?? []
   const target = linkTarget ?? targets.find((t) => t.id === chosen) ?? targets[0]
   const text = useEditor((s) => (linkTarget ? s.published : s.text))
   const version = useEditor((s) => s.publishedNumber)
-  const compiled = useQuery({
-    queryKey: ['compiled', target?.id, text],
-    queryFn: ({ signal }) => api.compile(text, target!.id, signal),
-    enabled: open && !!target && (!linkTarget || version !== null),
-    gcTime: 0,
-    retry: false,
-  })
+  const compiled = useQuery(outputOf(target?.id, text, !linkTarget || version !== null))
   const error = formats.error ?? compiled.error
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="flex h-[min(86dvh,880px)] max-w-4xl flex-col gap-0 overflow-hidden p-0">
         <DialogHeader className="border-b px-5 py-4 pr-12">
           <DialogTitle className="flex flex-wrap items-center gap-2">
@@ -97,7 +93,12 @@ export function OutputPreview({
               正在生成预览…
             </div>
           ) : (
-            <CodeEditor key={target?.id} value={compiled.data.text} readOnly />
+            <CodeEditor
+              key={target?.id}
+              value={compiled.data.text}
+              extension={target?.extension}
+              readOnly
+            />
           )}
         </div>
       </DialogContent>

@@ -4,7 +4,15 @@ import { splitRule } from '@/lib/rules'
 import type { RuleSet } from '@/lib/types'
 import { edit } from '@/lib/yaml'
 
-import { localConditions, conditionKey, conditionOf, newRule, resolves, ruleFor } from './condition'
+import {
+  localConditions,
+  conditionKey,
+  conditionOf,
+  newRule,
+  queryFor,
+  resolves,
+  ruleFor,
+} from './condition'
 
 const set = (id: string, name: string, ip: boolean): RuleSet => ({
   id,
@@ -36,7 +44,11 @@ describe('conditions', () => {
       type: 'GEOIP',
       code: 'CN',
     })
-    for (const raw of ['RULE-SET,gone,P', 'MATCH,P', 'GEOSITE,,P']) {
+    expect(conditionOf(splitRule('AND,((DOMAIN,a.com),(NETWORK,udp)),P'), sets)).toEqual({
+      type: 'AND',
+      code: '((DOMAIN,a.com),(NETWORK,udp))',
+    })
+    for (const raw of ['RULE-SET,gone,P', 'MATCH,P', 'GEOSITE,,P', 'SUB-RULE,(DOMAIN,a.com),x']) {
       expect(conditionOf(splitRule(raw), sets), raw).toBeNull()
     }
   })
@@ -100,8 +112,35 @@ describe('direct profile rules', () => {
       expect(d).not.toContain('rule-providers')
     }
   })
+  it('takes conditions of every type as they are written in rules', () => {
+    for (const [typed, type, code] of [
+      ['DOMAIN-REGEX,^ad{1,2}\\.', 'DOMAIN-REGEX', '^ad{1,2}\\.'],
+      ['src-ip-cidr, 192.168.1.0/24', 'SRC-IP-CIDR', '192.168.1.0/24'],
+      ['IP-ASN,13335,Proxy,no-resolve', 'IP-ASN', '13335'],
+      ['AND,((DOMAIN,a.com),(NETWORK,udp)),REJECT', 'AND', '((DOMAIN,a.com),(NETWORK,udp))'],
+      ['DOMAIN,example.com,P', 'DOMAIN', 'example.com'],
+    ] as const) {
+      expect(localConditions(typed), typed).toEqual([{ type, code }])
+      const again = localConditions(queryFor({ type, code }))
+      expect(again, typed).toContainEqual({ type, code })
+    }
+    expect(queryFor({ type: 'DOMAIN', code: 'a.com' })).toBe('a.com')
+    expect(queryFor({ type: 'GEOIP', code: 'CN' })).toBe('CN')
+    expect(resolves({ type: 'IP-ASN', code: '13335' })).toBe(true)
+    expect(resolves({ type: 'SRC-IP-CIDR', code: '10.0.0.0/8' })).toBe(false)
+  })
   it('rejects rule separators, multiline values and malformed networks', () => {
-    for (const value of ['x,y', 'x\ny', '999.0.0.0', '192.0.2.1/33', '2001:db8::1/129', '::a::b'])
+    for (const value of [
+      'x,y',
+      'MATCH,P',
+      'RULE-SET,ads,P',
+      'AND,x',
+      'x\ny',
+      '999.0.0.0',
+      '192.0.2.1/33',
+      '2001:db8::1/129',
+      '::a::b',
+    ])
       expect(localConditions(value)).toEqual([])
   })
 })

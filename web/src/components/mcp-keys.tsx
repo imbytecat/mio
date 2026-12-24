@@ -1,13 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import {
-  CheckIcon,
-  CopyIcon,
-  EyeIcon,
-  EyeOffIcon,
-  KeyRoundIcon,
-  PlusIcon,
-  RefreshCwIcon,
-} from 'lucide-react'
+import { CopyIcon, EyeIcon, EyeOffIcon, KeyRoundIcon, PlusIcon, RefreshCwIcon } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import { toast } from 'sonner'
 
@@ -23,13 +15,15 @@ import {
 } from '@/components/ui/dialog'
 import { Field, Input } from '@/components/ui/input'
 import { Select } from '@/components/ui/menu'
-import { Badge, Card, Spinner } from '@/components/ui/misc'
+import { Badge, Card, Loading, Spinner } from '@/components/ui/misc'
 import type { IssuedMcpKey, McpKey } from '@/gen/mio/v1/mcp_key_pb'
 import { api, errorMessage } from '@/lib/api'
+import { copyText } from '@/lib/clipboard'
+import { lastProfile } from '@/lib/last-profile'
 import { clients, mcpConfig, mcpEndpoint, permissions, type McpClient } from '@/lib/mcp'
-import { queryClient } from '@/lib/query'
+import { queries, queryClient } from '@/lib/query'
 import type { ProfileInfo } from '@/lib/types'
-import { cn, copyText, formatTime, timeAgo } from '@/lib/utils'
+import { cn, formatTime, timeAgo } from '@/lib/utils'
 
 const keyQuery = ['mcp-keys'] as const
 const allProfiles = '*'
@@ -39,19 +33,6 @@ const lifetimes = [
   { value: '365', label: '1 年' },
   { value: '0', label: '永久有效' },
 ]
-
-async function copy(text: string, label: string) {
-  try {
-    if (await copyText(text)) {
-      toast.success(label === 'MCP 配置' ? '已复制 MCP 配置' : '已复制' + label)
-      return true
-    }
-  } catch {
-    // Some browsers disable programmatic clipboard access.
-  }
-  toast.error('复制失败，请检查浏览器权限或手动复制')
-  return false
-}
 
 function KeyForm({
   profiles,
@@ -65,12 +46,7 @@ function KeyForm({
   pending: boolean
 }) {
   const [name, setName] = useState('')
-  const [scope, setScope] = useState(
-    () =>
-      profiles.find((p) => p.id === localStorage.getItem('mio-last-profile'))?.id ??
-      profiles[0]?.id ??
-      allProfiles,
-  )
+  const [scope, setScope] = useState(() => lastProfile(profiles)?.id ?? allProfiles)
   const [permission, setPermission] = useState<(typeof permissions)[number]['value']>('inspect')
   const [days, setDays] = useState('90')
   const selected = permissions.find((item) => item.value === permission)!
@@ -153,15 +129,8 @@ function Connection({
 }) {
   const [client, setClient] = useState<McpClient>('json')
   const [visible, setVisible] = useState(false)
-  const [copied, setCopied] = useState<'key' | 'config' | null>(null)
   const display = visible ? issued.secret : (issued.key?.prefix ?? 'mio_mcp_') + '••••••••'
   const config = clients.find((x) => x.value === client)!
-  const copyKey = async () => {
-    if (await copy(issued.secret, '密钥')) setCopied('key')
-  }
-  const copyConfig = async () => {
-    if (await copy(mcpConfig(client, endpoint, issued.secret), 'MCP 配置')) setCopied('config')
-  }
   return (
     <>
       <DialogHeader>
@@ -190,8 +159,13 @@ function Connection({
           >
             {display}
           </code>
-          <Button variant="outline" size="sm" onClick={() => void copyKey()}>
-            {copied === 'key' ? <CheckIcon /> : <CopyIcon />}复制密钥
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => void copyText(issued.secret, '已复制密钥')}
+          >
+            <CopyIcon />
+            复制密钥
           </Button>
         </div>
       </div>
@@ -203,10 +177,7 @@ function Connection({
             size="sm"
             className="w-36"
             value={client}
-            onChange={(next) => {
-              setClient(next)
-              setCopied(null)
-            }}
+            onChange={setClient}
             options={[...clients]}
           />
         </div>
@@ -227,8 +198,13 @@ function Connection({
         <Button variant="outline" onClick={close}>
           完成
         </Button>
-        <Button onClick={() => void copyConfig()}>
-          {copied === 'config' ? <CheckIcon /> : <CopyIcon />}复制 MCP 配置
+        <Button
+          onClick={() =>
+            void copyText(mcpConfig(client, endpoint, issued.secret), '已复制 MCP 配置')
+          }
+        >
+          <CopyIcon />
+          复制 MCP 配置
         </Button>
       </DialogFooter>
     </>
@@ -237,7 +213,7 @@ function Connection({
 
 export function McpKeys() {
   const endpoint = mcpEndpoint(window.location.origin)
-  const profiles = useQuery({ queryKey: ['profiles'], queryFn: api.profiles })
+  const profiles = useQuery(queries.profiles)
   const list = useQuery({
     queryKey: keyQuery,
     queryFn: api.mcpKeys,
@@ -314,7 +290,7 @@ export function McpKeys() {
                 variant="ghost"
                 size="icon-xs"
                 aria-label="复制 MCP 服务地址"
-                onClick={() => void copy(endpoint, '服务地址')}
+                onClick={() => void copyText(endpoint, '已复制服务地址')}
               >
                 <CopyIcon />
               </Button>
@@ -346,9 +322,7 @@ export function McpKeys() {
           </div>
         )}
         {list.isPending ? (
-          <div className="grid place-items-center p-4">
-            <Spinner />
-          </div>
+          <Loading className="py-4" />
         ) : (
           !!list.data?.length && (
             <ul className="divide-y">

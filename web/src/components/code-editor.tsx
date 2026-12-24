@@ -7,12 +7,13 @@ import {
   foldKeymap,
   HighlightStyle,
   indentOnInput,
+  StreamLanguage,
   syntaxHighlighting,
 } from '@codemirror/language'
 import { lintGutter, setDiagnostics, type Diagnostic as CMDiagnostic } from '@codemirror/lint'
 import { unifiedMergeView } from '@codemirror/merge'
 import { highlightSelectionMatches, search, searchKeymap } from '@codemirror/search'
-import { Compartment, EditorState, type Extension } from '@codemirror/state'
+import { EditorState, type Extension } from '@codemirror/state'
 import {
   drawSelection,
   EditorView,
@@ -163,6 +164,23 @@ const highlight = HighlightStyle.define([
   { tag: t.invalid, color: 'var(--destructive)' },
 ])
 
+/** The config format of dae. */
+const dae = StreamLanguage.define({
+  token(stream) {
+    if (stream.eatSpace()) return null
+    if (stream.match(/^#.*/)) return 'comment'
+    if (stream.match(/^('[^']*'|"[^"]*")/)) return 'string'
+    if (stream.match(/^[\w.-]+(?=\s*[:{])/)) return 'propertyName'
+    if (stream.match(/^[\w-]+(?=\()/)) return 'keyword'
+    if (stream.match(/^(->|&&|[!()[\]{}:,])/)) return 'punctuation'
+    if (!stream.match(/^[^\s'"#!()[\]{}:,]+/)) stream.next()
+    return null
+  },
+})
+
+/** How to read a file with this extension; JSON is YAML too. */
+const languageOf = (extension: string): Extension => (extension === '.dae' ? dae : yaml())
+
 export interface LineDiagnostic {
   line: number
   level: 'error' | 'warning'
@@ -207,6 +225,8 @@ export interface CodeEditorProps {
   value: string
   onChange?: (value: string) => void
   readOnly?: boolean
+  /** The extension of the file this is, for the highlighting. */
+  extension?: string | undefined
   diagnostics?: LineDiagnostic[]
   onUndo?: () => void
   onRedo?: () => void
@@ -214,7 +234,6 @@ export interface CodeEditorProps {
   original?: string | undefined
   className?: string
   placeholder?: string
-  lineNumbers?: boolean
   /** Moves the cursor to this line when it changes. */
   focusLine?: { line: number; nonce: number } | null
 }
@@ -223,20 +242,19 @@ export function CodeEditor({
   value,
   onChange,
   readOnly = false,
+  extension = '.yaml',
   diagnostics,
   onUndo,
   onRedo,
   original,
   className,
   placeholder,
-  lineNumbers: showLines = true,
   focusLine,
 }: CodeEditorProps) {
   const host = useRef<HTMLDivElement>(null)
   const view = useRef<EditorView | null>(null)
   const handlers = useRef({ onChange, onUndo, onRedo })
   handlers.current = { onChange, onUndo, onRedo }
-  const readOnlyConf = useRef(new Compartment())
 
   useEffect(() => {
     // Editors without undo handlers (sheets, dialogs) keep their own history.
@@ -257,7 +275,7 @@ export function CodeEditor({
       theme,
       phrases,
       syntaxHighlighting(highlight),
-      yaml(),
+      languageOf(extension),
       drawSelection(),
       highlightActiveLine(),
       highlightSelectionMatches(),
@@ -266,10 +284,12 @@ export function CodeEditor({
       indentOnInput(),
       search({ top: true }),
       EditorState.tabSize.of(2),
-      readOnlyConf.current.of([
-        EditorState.readOnly.of(readOnly),
-        EditorView.editable.of(!readOnly),
-      ]),
+      lineNumbers(),
+      highlightActiveLineGutter(),
+      foldGutter(),
+      lintGutter(),
+      EditorState.readOnly.of(readOnly),
+      EditorView.editable.of(!readOnly),
       keymap.of([...undoKeys, indentWithTab, ...searchKeymap, ...foldKeymap, ...defaultKeymap]),
       EditorView.updateListener.of((u) => {
         if (u.docChanged && !u.transactions.some((tr) => tr.isUserEvent('external'))) {
@@ -277,8 +297,6 @@ export function CodeEditor({
         }
       }),
     ]
-    if (showLines)
-      extensions.push(lineNumbers(), highlightActiveLineGutter(), foldGutter(), lintGutter())
     if (placeholder) extensions.push(placeholderExt(placeholder))
     if (original !== undefined) {
       extensions.push(
@@ -301,22 +319,13 @@ export function CodeEditor({
       v.destroy()
       view.current = null
     }
-    // The editor is rebuilt only when the diff base changes.
+    // The editor is rebuilt only when the diff base or the language changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [original, showLines])
+  }, [original, extension])
 
   useEffect(() => {
     if (view.current) syncValue(view.current, value)
   }, [value])
-
-  useEffect(() => {
-    view.current?.dispatch({
-      effects: readOnlyConf.current.reconfigure([
-        EditorState.readOnly.of(readOnly),
-        EditorView.editable.of(!readOnly),
-      ]),
-    })
-  }, [readOnly])
 
   useEffect(() => {
     const v = view.current
@@ -329,7 +338,8 @@ export function CodeEditor({
     if (!v || !focusLine) return
     const line = v.state.doc.line(Math.max(1, Math.min(v.state.doc.lines, focusLine.line)))
     v.dispatch({
-      selection: { anchor: line.from },
+      // Behind a key that has its value below, or none yet.
+      selection: { anchor: line.text.endsWith(':') ? line.to : line.from },
       effects: EditorView.scrollIntoView(line.from, { y: 'center' }),
     })
     v.focus()

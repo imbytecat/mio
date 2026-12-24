@@ -1,20 +1,11 @@
 import { useQuery } from '@tanstack/react-query'
 import {
   AlertTriangleIcon,
-  BookMarkedIcon,
   CheckIcon,
   ChevronsUpDownIcon,
   CloudAlertIcon,
-  CodeIcon,
   CommandIcon,
-  GlobeIcon,
-  HistoryIcon,
-  InfoIcon,
   LayersIcon,
-  LayoutDashboardIcon,
-  LibraryBigIcon,
-  LinkIcon,
-  ListTreeIcon,
   LogOutIcon,
   MenuIcon,
   MonitorIcon,
@@ -23,13 +14,8 @@ import {
   Redo2Icon,
   RocketIcon,
   ScanSearchIcon,
-  ScrollTextIcon,
-  ServerIcon,
-  SettingsIcon,
-  SlidersHorizontalIcon,
   SunIcon,
   Undo2Icon,
-  WaypointsIcon,
 } from 'lucide-react'
 import { Dialog as D } from 'radix-ui'
 import { useEffect, useState, type ReactNode } from 'react'
@@ -59,17 +45,30 @@ import {
   Tooltip,
 } from '@/components/ui/menu'
 import { Spinner } from '@/components/ui/misc'
+import { confirmDiscard } from '@/components/unsaved'
 import { api, errorMessage } from '@/lib/api'
 import { useHotkeys } from '@/lib/intent'
-import { queryClient } from '@/lib/query'
+import { lastProfile } from '@/lib/last-profile'
+import {
+  addressOf,
+  DELIVERY_PAGES,
+  EDIT_PAGES,
+  LIBRARY_PAGES,
+  pageAt,
+  SYSTEM_PAGES,
+  type Page,
+} from '@/lib/pages'
+import { queries, signedOut } from '@/lib/query'
 import { cycleTheme, useTheme } from '@/lib/theme'
-import type { Diagnostic, ProfileInfo } from '@/lib/types'
+import type { ProfileInfo } from '@/lib/types'
 import { cn, modKey } from '@/lib/utils'
 import {
   flush,
+  isDirty,
   redo,
   resolveConflict,
   undo,
+  unloadProfile,
   useDiagnostics,
   useDirty,
   useEditor,
@@ -80,76 +79,44 @@ import { Palette, usePalette } from './palette'
 import { PublishDialog, usePublish } from './publish-dialog'
 import { Tester, useTester } from './tester'
 
-interface NavItem {
-  path: string
-  label: string
-  icon: ReactNode
-  /** Top-level keys whose diagnostics show on this item. */
-  keys?: string[]
-}
-
-const PROFILE_NAV: NavItem[] = [
-  { path: '', label: '概览', icon: <LayoutDashboardIcon /> },
-  { path: '/proxies', label: '节点', icon: <ServerIcon />, keys: ['proxies', 'proxy-providers'] },
-  { path: '/groups', label: '策略组', icon: <WaypointsIcon />, keys: ['proxy-groups'] },
-  {
-    path: '/rules',
-    label: '分流规则',
-    icon: <ListTreeIcon />,
-    keys: ['rules', 'rule-providers'],
-  },
-  { path: '/dns', label: 'DNS', icon: <GlobeIcon />, keys: ['dns'] },
-  { path: '/general', label: '通用设置', icon: <SlidersHorizontalIcon /> },
-  { path: '/yaml', label: 'YAML 编辑器', icon: <CodeIcon /> },
-]
-
-const DELIVERY_NAV: NavItem[] = [
-  { path: '/links', label: '设备与订阅', icon: <LinkIcon /> },
-  { path: '/history', label: '历史版本', icon: <HistoryIcon /> },
-]
-
-const KNOWN_KEYS = new Set(PROFILE_NAV.flatMap((n) => n.keys ?? []))
-
-function countFor(item: NavItem, diagnostics: Diagnostic[]): number {
-  return diagnostics.filter((d) => {
-    if (d.level !== 'error') return false
-    const key = String(d.path[0] ?? '')
-    if (item.keys) return item.keys.includes(key)
-    return item.path === '/general' && key !== '' && !KNOWN_KEYS.has(key)
-  }).length
-}
-
 const navItem =
   'flex h-8 items-center gap-2.5 rounded-md px-2.5 text-[13.5px] text-muted-foreground transition-colors hover:bg-black/[0.035] hover:text-foreground dark:hover:bg-white/[0.045] [&_svg]:size-4 [&_svg]:opacity-80'
 const navActive =
   'bg-card font-medium text-foreground shadow-xs ring-1 ring-black/[0.05] hover:bg-card dark:bg-white/[0.07] dark:ring-white/[0.06] dark:hover:bg-white/[0.07] [&_svg]:opacity-100'
 
-function NavLink({
-  item,
-  base,
+function NavLinks({
+  pages,
+  base = '',
   onNavigate,
 }: {
-  item: NavItem
-  base: string
-  onNavigate?: () => void
+  pages: Page[]
+  /** The address of the profile they are about. */
+  base?: string
+  onNavigate: (() => void) | undefined
 }) {
   const pathname = usePathname()
-  const href = base + item.path
-  const active =
-    item.path === '' ? pathname === base || pathname === `${base}/` : pathname.startsWith(href)
-  const diagnostics = useDiagnostics()
-  const errors = countFor(item, diagnostics)
-  return (
-    <Link href={`~${href}`} onClick={onNavigate} className={cn(navItem, active && navActive)}>
-      {item.icon}
-      <span className="flex-1 truncate">{item.label}</span>
-      {errors > 0 && (
-        <span className="tone tone-red rounded-full px-1.5 text-[11px] leading-4 font-semibold tabular">
-          {errors}
-        </span>
-      )}
-    </Link>
-  )
+  const errors = useDiagnostics().filter((d) => d.level === 'error')
+  const inside = pathname === base || pathname.startsWith(`${base}/`)
+  const at = inside ? (pathname.slice(base.length).split('/')[1] ?? '') : null
+  return pages.map((page) => {
+    const wrong = errors.filter((d) => pageAt(addressOf(d.path)) === page).length
+    return (
+      <Link
+        key={page.path}
+        href={`~${base}${page.path && '/'}${page.path}`}
+        onClick={onNavigate}
+        className={cn(navItem, page.path === at && navActive)}
+      >
+        <page.icon />
+        <span className="flex-1 truncate">{page.label}</span>
+        {wrong > 0 && (
+          <span className="tone tone-red rounded-full px-1.5 text-[11px] leading-4 font-semibold tabular-nums">
+            {wrong}
+          </span>
+        )}
+      </Link>
+    )
+  })
 }
 
 /** A profile's initial, filled for the profile being edited. */
@@ -177,20 +144,17 @@ function PublishState({ profile }: { profile: ProfileInfo }) {
   )
 }
 
+/** The profile being edited, or the one to go back to. */
 function useNavigationProfile() {
   const active = useEditor((s) => s.profileId)
-  const profiles = useQuery({ queryKey: ['profiles'], queryFn: api.profiles })
-  const last = active ?? localStorage.getItem('mio-last-profile')
-  return profiles.data?.find((p) => p.id === last) ?? profiles.data?.[0]
+  const profiles = useQuery(queries.profiles).data
+  return profiles?.find((p) => p.id === active) ?? lastProfile(profiles)
 }
 
-function ProfileSwitcher({ onNavigate }: { onNavigate?: () => void }) {
-  const profiles = useQuery({ queryKey: ['profiles'], queryFn: api.profiles })
+function ProfileSwitcher({ onNavigate }: { onNavigate: (() => void) | undefined }) {
+  const profiles = useQuery(queries.profiles)
   const profile = useNavigationProfile()
-  const current = profile?.id
-  const name = profile?.name ?? ''
-  const go = async (id: string) => {
-    await flush()
+  const go = (id: string) => {
     onNavigate?.()
     navigate(`/p/${id}`)
   }
@@ -201,25 +165,25 @@ function ProfileSwitcher({ onNavigate }: { onNavigate?: () => void }) {
           type="button"
           className="flex h-10 w-full items-center gap-2.5 rounded-lg bg-card px-2 text-left text-sm shadow-xs ring-1 ring-black/[0.06] outline-none hover:bg-card/80 focus-visible:ring-2 focus-visible:ring-ring/40 dark:bg-white/[0.05] dark:ring-white/[0.08]"
         >
-          {current ? (
-            <ProfileBadge name={name} active />
+          {profile ? (
+            <ProfileBadge name={profile.name} active />
           ) : (
             <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
               <LayersIcon className="size-3.5" />
             </span>
           )}
-          <span className="min-w-0 flex-1 truncate font-medium">{current ? name : '选择配置'}</span>
+          <span className="min-w-0 flex-1 truncate font-medium">{profile?.name ?? '选择配置'}</span>
           <ChevronsUpDownIcon className="size-3.5 shrink-0 text-muted-foreground" />
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="w-64">
         <DropdownMenuLabel>配置</DropdownMenuLabel>
-        <DropdownMenuRadioGroup value={current ?? ''} onValueChange={(id) => void go(id)}>
+        <DropdownMenuRadioGroup value={profile?.id ?? ''} onValueChange={go}>
           {profiles.data?.map((p) => (
             <DropdownMenuRadioItem key={p.id} value={p.id} className="gap-2.5">
-              <ProfileBadge name={p.name} active={p.id === current} />
+              <ProfileBadge name={p.name} active={p === profile} />
               <span className="grid min-w-0 flex-1">
-                <span className={cn('truncate', p.id === current && 'font-medium')}>{p.name}</span>
+                <span className={cn('truncate', p === profile && 'font-medium')}>{p.name}</span>
                 <span className="truncate text-xs text-muted-foreground">
                   <PublishState profile={p} />
                 </span>
@@ -247,20 +211,19 @@ function ThemeIcon() {
 }
 
 async function logout() {
-  await flush()
+  if (!(await flush()) && !(await confirmDiscard('退出登录'))) return
   try {
     await api.logout()
-    await queryClient.cancelQueries({ queryKey: ['session'] })
-    queryClient.setQueryData(['session'], { setupRequired: false, authenticated: false })
+    unloadProfile()
+    await signedOut()
   } catch (err) {
     toast.error('退出登录失败', { description: errorMessage(err) })
   }
 }
 
 function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
-  const profileId = useNavigationProfile()?.id
-  const pathname = usePathname()
-  const base = profileId ? `/p/${profileId}` : ''
+  const profile = useNavigationProfile()
+  const base = `/p/${profile?.id}`
   const openPalette = usePalette((s) => s.setOpen)
   return (
     <div className="flex h-full flex-col gap-3 overflow-y-auto px-3 py-3 [&>*]:shrink-0">
@@ -284,83 +247,23 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
       </div>
       <div className="grid gap-0.5">
         <div className="px-2.5 pb-1 text-xs font-medium text-muted-foreground">全局资源</div>
-        <Link
-          href="~/sources"
-          onClick={onNavigate}
-          className={cn(navItem, pathname.startsWith('/sources') && navActive)}
-        >
-          <LibraryBigIcon />
-          节点库
-        </Link>
-        <Link
-          href="~/rulesets"
-          onClick={onNavigate}
-          className={cn(navItem, pathname.startsWith('/rulesets') && navActive)}
-        >
-          <BookMarkedIcon />
-          规则库
-        </Link>
+        <NavLinks pages={LIBRARY_PAGES} onNavigate={onNavigate} />
       </div>
       <div className="grid gap-2 border-t pt-3">
         <div className="px-2.5 text-xs font-medium text-muted-foreground">当前配置</div>
-        <ProfileSwitcher {...(onNavigate ? { onNavigate } : {})} />
+        <ProfileSwitcher onNavigate={onNavigate} />
       </div>
-      {profileId && (
+      {profile && (
         <nav className="grid gap-0.5">
-          {PROFILE_NAV.map((item) => (
-            <NavLink
-              key={item.path}
-              item={item}
-              base={base}
-              {...(onNavigate ? { onNavigate } : {})}
-            />
-          ))}
+          <NavLinks pages={EDIT_PAGES} base={base} onNavigate={onNavigate} />
           <div className="mt-2 mb-1 px-2.5 text-[11px] font-medium tracking-wider text-muted-foreground/70">
             发布与分发
           </div>
-          {DELIVERY_NAV.map((item) => (
-            <NavLink
-              key={item.path}
-              item={item}
-              base={base}
-              {...(onNavigate ? { onNavigate } : {})}
-            />
-          ))}
+          <NavLinks pages={DELIVERY_PAGES} base={base} onNavigate={onNavigate} />
         </nav>
       )}
       <div className="mt-auto grid gap-0.5 border-t pt-2">
-        <Link
-          href="~/profiles"
-          onClick={onNavigate}
-          className={cn(navItem, pathname === '/profiles' && navActive)}
-        >
-          <LayersIcon />
-          管理配置
-        </Link>
-        <Link
-          href="~/logs"
-          onClick={onNavigate}
-          className={cn(navItem, pathname.startsWith('/logs') && navActive)}
-        >
-          <ScrollTextIcon />
-          日志
-        </Link>
-        <Link
-          href="~/system"
-          onClick={onNavigate}
-          className={cn(navItem, pathname === '/system' && navActive)}
-        >
-          <InfoIcon />
-          系统信息
-        </Link>
-        <Link
-          href="~/settings"
-          onClick={onNavigate}
-          className={cn(navItem, pathname.startsWith('/settings') && navActive)}
-        >
-          <SettingsIcon />
-          系统设置
-        </Link>
+        <NavLinks pages={SYSTEM_PAGES} onNavigate={onNavigate} />
         <div className="flex items-center gap-1">
           <button
             type="button"
@@ -459,6 +362,12 @@ function ConflictDialog() {
   )
 }
 
+/** Opens the dialog to publish the draft, or the versions when it is published. */
+function openPublish() {
+  if (isDirty()) usePublish.getState().setOpen(true)
+  else navigate(`/p/${useEditor.getState().profileId}/history`)
+}
+
 function TopBar({
   title,
   onMenu,
@@ -476,7 +385,6 @@ function TopBar({
   const dirty = useDirty()
   const publishedNumber = useEditor((s) => s.publishedNumber)
   const openTester = useTester((s) => s.show)
-  const openPublish = usePublish((s) => s.setOpen)
   return (
     <header className="z-20 flex h-12 shrink-0 items-center gap-1.5 border-b px-3 md:px-4">
       <Button
@@ -505,7 +413,7 @@ function TopBar({
                 variant="ghost"
                 size="icon-sm"
                 disabled={!canUndo}
-                onClick={() => notify(undo(), '已撤销')}
+                onClick={undo}
                 aria-label="撤销"
               >
                 <Undo2Icon />
@@ -517,7 +425,7 @@ function TopBar({
                 className="max-sm:disabled:hidden"
                 size="icon-sm"
                 disabled={!canRedo}
-                onClick={() => notify(redo(), '已重做')}
+                onClick={redo}
                 aria-label="重做"
               >
                 <Redo2Icon />
@@ -532,11 +440,7 @@ function TopBar({
           </Tooltip>
           {!overview && (
             <Tooltip content={dirty ? '发布当前草稿' : '查看已发布的版本'} shortcut={`${modKey} S`}>
-              <Button
-                size="sm"
-                variant={dirty ? 'default' : 'outline'}
-                onClick={() => (dirty ? openPublish(true) : navigate(`/p/${profileId}/history`))}
-              >
+              <Button size="sm" variant={dirty ? 'default' : 'outline'} onClick={openPublish}>
                 <RocketIcon />
                 {dirty ? '发布' : `第 ${publishedNumber} 版`}
               </Button>
@@ -546,10 +450,6 @@ function TopBar({
       )}
     </header>
   )
-}
-
-function notify(label: string | null, verb: string) {
-  if (label) toast(`${verb}：${label}`, { duration: 1500 })
 }
 
 export function Shell({
@@ -563,9 +463,6 @@ export function Shell({
 }) {
   const [menu, setMenu] = useState(false)
   const profileId = useEditor((s) => s.profileId)
-  const openTester = useTester((s) => s.show)
-  const openPublish = usePublish((s) => s.setOpen)
-  const dirty = useDirty()
   const setPalette = usePalette((s) => s.setOpen)
   useEffect(() => {
     if (!editing) {
@@ -578,15 +475,11 @@ export function Shell({
     { combo: 'mod+k', handler: () => setPalette(true), inInputs: true },
     ...(editing && profileId
       ? [
-          { combo: 'mod+j', handler: () => profileId && openTester(), inInputs: true },
-          {
-            combo: 'mod+s',
-            handler: () => (dirty ? openPublish(true) : navigate('/p/' + profileId + '/history')),
-            inInputs: true,
-          },
-          { combo: 'mod+z', handler: () => notify(undo(), '已撤销') },
-          { combo: 'mod+shift+z', handler: () => notify(redo(), '已重做') },
-          { combo: 'mod+y', handler: () => notify(redo(), '已重做') },
+          { combo: 'mod+j', handler: () => useTester.getState().show(), inInputs: true },
+          { combo: 'mod+s', handler: openPublish, inInputs: true },
+          { combo: 'mod+z', handler: undo },
+          { combo: 'mod+shift+z', handler: redo },
+          { combo: 'mod+y', handler: redo },
         ]
       : []),
   ])
@@ -599,7 +492,14 @@ export function Shell({
       <D.Root open={menu} onOpenChange={setMenu}>
         <D.Portal>
           <D.Overlay className="fixed inset-0 z-40 bg-black/30 md:hidden" />
-          <D.Content className="fixed inset-y-0 left-0 z-50 w-64 bg-app shadow-popover md:hidden">
+          <D.Content
+            className="fixed inset-y-0 left-0 z-50 w-64 bg-app shadow-popover outline-none md:hidden"
+            // The first button would show its tooltip.
+            onOpenAutoFocus={(e) => {
+              e.preventDefault()
+              if (e.currentTarget instanceof HTMLElement) e.currentTarget.focus()
+            }}
+          >
             <D.Title className="sr-only">菜单</D.Title>
             <D.Description className="sr-only">导航</D.Description>
             <Sidebar onNavigate={() => setMenu(false)} />

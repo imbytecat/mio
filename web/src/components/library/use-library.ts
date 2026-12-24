@@ -1,8 +1,9 @@
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, type UseQueryOptions } from '@tanstack/react-query'
 import { toast } from 'sonner'
 
 import { confirm } from '@/components/ui/confirm'
 import { errorMessage } from '@/lib/api'
+import { downloading } from '@/lib/library'
 import { queryClient } from '@/lib/query'
 import type { RuleSet, Source } from '@/lib/types'
 import { refreshInspection } from '@/store/editor'
@@ -19,29 +20,25 @@ export function libraryChanged(...libraries: Library[]) {
   void refreshInspection()
 }
 
-function downloading(item: Entry) {
-  return item.state.status === 'pending' || Boolean(item.state.refreshing)
-}
-
 /** Shared operations for the two global resource lists. */
 export function useLibrary<T extends Entry>(
   key: Library,
-  load: () => Promise<T[]>,
+  list: UseQueryOptions<T[], Error, T[], string[]>,
   update: (id: string) => Promise<T>,
   destroy: (id: string) => Promise<unknown>,
 ) {
   const label = key === 'sources' ? '订阅' : '规则集'
   const library = useQuery({
-    queryKey: [key],
-    queryFn: load,
+    ...list,
     staleTime: 0,
-    refetchInterval: (q) => (q.state.data?.some(downloading) ? 1500 : false),
+    refetchInterval: (q) =>
+      q.state.data?.some((entry) => downloading(entry.state)) ? 1500 : false,
   })
   const refresh = useMutation({
     mutationFn: (ids: string[]) => Promise.all(ids.map((id) => update(id))),
     onSuccess: (updated) => {
       const byID = new Map(updated.map((entry) => [entry.id, entry]))
-      queryClient.setQueryData<T[]>([key], (old) =>
+      queryClient.setQueryData<T[]>(list.queryKey, (old) =>
         old?.map((entry) => byID.get(entry.id) ?? entry),
       )
       const failed = updated.filter((s) => s.state.status === 'error' || s.state.status === 'stale')
@@ -57,7 +54,7 @@ export function useLibrary<T extends Entry>(
     onSettled: () => libraryChanged(key),
   })
   const refreshing = (entry: T) =>
-    downloading(entry) || (refresh.isPending && refresh.variables.includes(entry.id))
+    downloading(entry.state) || (refresh.isPending && refresh.variables.includes(entry.id))
   const remove = async (entry: T) => {
     const ok = await confirm({
       title: '删除' + (key === 'rulesets' ? '规则集' : '') + '「' + entry.name + '」？',

@@ -1,23 +1,14 @@
-import {
-  AlertCircleIcon,
-  AlertTriangleIcon,
-  CheckIcon,
-  CopyIcon,
-  DownloadIcon,
-  GitCompareArrowsIcon,
-  Share2Icon,
-} from 'lucide-react'
+import { CheckIcon, CopyIcon, DownloadIcon, GitCompareArrowsIcon, Share2Icon } from 'lucide-react'
 import { useMemo, useState } from 'react'
-import { toast } from 'sonner'
 
 import { CodeEditor, type LineDiagnostic } from '@/components/code-editor'
 import { ShareDialog } from '@/components/distribution/share-dialog'
+import { LevelIcon } from '@/components/problems'
 import { Button } from '@/components/ui/button'
 import { Tooltip } from '@/components/ui/menu'
-import { Badge } from '@/components/ui/misc'
+import { copyText } from '@/lib/clipboard'
 import { useIntentOf } from '@/lib/intent'
-import { cn, copyText, saveYAML, yamlFileName } from '@/lib/utils'
-import { describeYamlError } from '@/lib/yaml'
+import { cn, saveYAML, yamlFileName } from '@/lib/utils'
 import { docOf, redo, setText, undo, useDiagnostics, useEditor } from '@/store/editor'
 
 function localDiagnostics(text: string): LineDiagnostic[] {
@@ -26,18 +17,14 @@ function localDiagnostics(text: string): LineDiagnostic[] {
     ...doc.errors.map((e) => ({
       line: e.linePos?.[0].line ?? 1,
       level: 'error' as const,
-      message: `YAML 语法错误：${describeYamlError(e)}`,
+      message: `YAML 语法错误：${e.message}`,
     })),
     ...doc.warnings.map((w) => ({
       line: w.linePos?.[0].line ?? 1,
       level: 'warning' as const,
-      message: describeYamlError(w),
+      message: w.message,
     })),
   ]
-}
-
-function notify(label: string | null, verb: string) {
-  if (label) toast(`${verb}：${label}`, { duration: 1500 })
 }
 
 export function YamlPage() {
@@ -45,23 +32,27 @@ export function YamlPage() {
   const name = useEditor((s) => s.name)
   const published = useEditor((s) => s.published)
   const publishedNumber = useEditor((s) => s.publishedNumber)
-  const inspection = useDiagnostics()
+  const problems = useDiagnostics()
+  const unreadable = useEditor((s) => s.inspection?.error)
   const [compare, setCompare] = useState(false)
   const [sharing, setSharing] = useState(false)
   const [focus, setFocus] = useState<{ line: number; nonce: number } | null>(null)
   const [current, setCurrent] = useState<LineDiagnostic | null>(null)
 
   const diagnostics = useMemo(() => {
-    const local = localDiagnostics(text)
-    const hasLocal = local.some((d) => d.level === 'error')
-    // The server's syntax errors are older than what the parser here sees.
-    const server = inspection.flatMap((d) =>
-      d.line && !(hasLocal && d.message.startsWith('YAML 语法错误'))
-        ? [{ line: d.line, level: d.level, message: d.message }]
-        : [],
-    )
-    return [...local, ...server].sort((a, b) => a.line - b.line)
-  }, [text, inspection])
+    const syntax = unreadable
+      ? [
+          {
+            ...unreadable,
+            line: unreadable.line ?? 1,
+            message: `YAML 语法错误：${unreadable.message}`,
+          },
+        ]
+      : []
+    return [...localDiagnostics(text), ...syntax, ...problems]
+      .flatMap(({ line, level, message }) => (line ? [{ line, level, message }] : []))
+      .sort((a, b) => a.line - b.line)
+  }, [text, unreadable, problems])
 
   const errors = diagnostics.filter((d) => d.level === 'error').length
   const warnings = diagnostics.length - errors
@@ -85,21 +76,11 @@ export function YamlPage() {
     setFocus({ line: next.line, nonce: Date.now() })
   }
 
-  const copy = async () => {
-    if (await copyText(text)) toast.success('已复制 YAML')
-    else toast.error('复制失败，请在编辑器中手动复制')
-  }
-
-  const download = () => saveYAML(yamlFileName(name), text)
-
   const shown = current && diagnostics.includes(current) ? current : null
 
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex h-10 shrink-0 items-center gap-2 border-b px-2 md:px-3">
-        <Badge variant="outline" className="hidden sm:flex">
-          Mihomo
-        </Badge>
         {diagnostics.length === 0 ? (
           <span className="flex items-center gap-1.5 px-1.5 text-xs text-muted-foreground">
             <CheckIcon className="size-3.5 text-success" />
@@ -110,13 +91,13 @@ export function YamlPage() {
             <Button variant="ghost" size="xs" onClick={jumpNext} className="tabular-nums">
               {errors > 0 && (
                 <span className="flex items-center gap-1">
-                  <AlertCircleIcon className="text-destructive" />
+                  <LevelIcon level="error" className="size-3.5" />
                   {errors} 个错误
                 </span>
               )}
               {warnings > 0 && (
                 <span className="flex items-center gap-1">
-                  <AlertTriangleIcon className="text-warning" />
+                  <LevelIcon level="warning" className="size-3.5" />
                   {warnings} 个警告
                 </span>
               )}
@@ -161,12 +142,22 @@ export function YamlPage() {
           </Button>
         </Tooltip>
         <Tooltip content="复制">
-          <Button variant="ghost" size="icon-xs" aria-label="复制 YAML" onClick={() => void copy()}>
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            aria-label="复制 YAML"
+            onClick={() => void copyText(text, '已复制 YAML')}
+          >
             <CopyIcon />
           </Button>
         </Tooltip>
         <Tooltip content={`下载 ${yamlFileName(name)}`}>
-          <Button variant="ghost" size="icon-xs" aria-label="下载 YAML" onClick={download}>
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            aria-label="下载 YAML"
+            onClick={() => saveYAML(yamlFileName(name), text)}
+          >
             <DownloadIcon />
           </Button>
         </Tooltip>
@@ -175,11 +166,11 @@ export function YamlPage() {
         className="flex-1"
         value={text}
         onChange={(t) => setText(t, '编辑 YAML', 'yaml')}
-        onUndo={() => notify(undo(), '已撤销')}
-        onRedo={() => notify(redo(), '已重做')}
+        onUndo={undo}
+        onRedo={redo}
         diagnostics={diagnostics}
         focusLine={focus}
-        placeholder="# 输入 Mihomo 配置"
+        placeholder="输入 YAML 配置"
         original={comparing ? published : undefined}
       />
       {sharing && <ShareDialog name={name} text={text} onClose={() => setSharing(false)} />}

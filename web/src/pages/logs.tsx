@@ -4,12 +4,13 @@ import {
   useQuery,
   type QueryFunctionContext,
 } from '@tanstack/react-query'
-import { RefreshCwIcon, ScrollTextIcon, SearchIcon, XIcon } from 'lucide-react'
+import { RefreshCwIcon, ScrollTextIcon } from 'lucide-react'
 import { Fragment, memo, useEffect, useMemo, useState } from 'react'
 
 import { Button } from '@/components/ui/button'
+import { SearchInput } from '@/components/ui/input'
 import { Segmented, Switch, type Option } from '@/components/ui/menu'
-import { Badge, Card, Empty, Spinner } from '@/components/ui/misc'
+import { Badge, Card, Empty, Loading } from '@/components/ui/misc'
 import { api, errorMessage, isCode } from '@/lib/api'
 import {
   KEEP,
@@ -64,7 +65,7 @@ const LogRow = memo(function LogRow({ entry }: { entry: LogEntry }) {
       <time
         dateTime={new Date(entry.time).toISOString()}
         title={formatLogTimestamp(entry.time)}
-        className="shrink-0 pt-px font-mono text-xs leading-5 text-muted-foreground tabular"
+        className="shrink-0 pt-px font-mono text-xs leading-5 text-muted-foreground tabular-nums"
       >
         {formatLogTime(entry.time)}
       </time>
@@ -99,38 +100,6 @@ const LogRow = memo(function LogRow({ entry }: { entry: LogEntry }) {
     </div>
   )
 })
-
-function SearchBox({ value, onChange }: { value: string; onChange: (v: string) => void }) {
-  return (
-    <div className="relative min-w-48 flex-1 sm:max-w-xs">
-      <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-      <input
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === 'Escape' && value) {
-            e.preventDefault()
-            onChange('')
-          }
-        }}
-        placeholder="搜索内容、配置、IP…"
-        spellCheck={false}
-        aria-label="搜索日志"
-        className="h-8 w-full rounded-md border border-input bg-card pr-8 pl-8 text-sm shadow-xs outline-none placeholder:text-muted-foreground/70 focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/25"
-      />
-      {value && (
-        <button
-          type="button"
-          onClick={() => onChange('')}
-          aria-label="清除搜索"
-          className="absolute top-1/2 right-1.5 flex size-5 -translate-y-1/2 items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-foreground"
-        >
-          <XIcon className="size-3.5" />
-        </button>
-      )}
-    </div>
-  )
-}
 
 export function LogsPage() {
   const [level, setLevel] = useState<LevelFilter>('all')
@@ -182,7 +151,13 @@ export function LogsPage() {
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
-        <SearchBox value={query} onChange={setQuery} />
+        <SearchInput
+          value={query}
+          onChange={setQuery}
+          placeholder="搜索内容、配置、IP…"
+          aria-label="搜索日志"
+          className="min-w-48 flex-1 sm:max-w-xs"
+        />
         <Segmented
           value={levels.some((o) => o.value === level) ? level : 'all'}
           onChange={setLevel}
@@ -190,7 +165,7 @@ export function LogsPage() {
         />
         <div className="ml-auto flex items-center gap-3">
           {entries && (
-            <span className="text-xs text-muted-foreground tabular">
+            <span className="text-xs text-muted-foreground tabular-nums">
               {filtered ? `${shown.length} / ${entries.length} 条` : `${entries.length} 条`}
             </span>
           )}
@@ -224,9 +199,7 @@ export function LogsPage() {
       )}
       <Card className="overflow-hidden">
         {logs.isPending && logs.isFetching ? (
-          <div className="flex justify-center py-10">
-            <Spinner />
-          </div>
+          <Loading className="py-10" />
         ) : logs.isError && !entries ? (
           <Empty icon={<ScrollTextIcon />} title="无法加载日志" />
         ) : shown.length === 0 ? (

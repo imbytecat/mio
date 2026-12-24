@@ -16,3 +16,33 @@ it('identifies ordering changes and never prints rule contents', () => {
   expect(changes(a, b)).toEqual(['分流规则 · 顺序调整'])
   expect(changes(a, b + '  - MATCH,DIRECT\n')).toEqual(['分流规则 · 新增 1'])
 })
+
+it('counts the rules inside groups, and the groups by themselves', () => {
+  const base = `rules:
+  - name: 广告
+    rules:
+      - DOMAIN,a.com,REJECT
+      - DOMAIN,b.com,REJECT
+  - MATCH,DIRECT
+`
+  const edited = (from: string, to: string) => changes(base, base.replace(from, to))
+  expect(edited('b.com,REJECT', 'b.com,DIRECT')).toEqual(['分流规则 · 修改 1'])
+  expect(
+    edited('- DOMAIN,b.com,REJECT', '- { rule: "DOMAIN,b.com,REJECT", disabled: true }'),
+  ).toEqual(['分流规则 · 修改 1'])
+  expect(edited('    rules:', '    disabled: true\n    rules:')).toEqual(['规则分组 · 修改 1'])
+  expect(
+    edited('  - MATCH', '  - name: 新\n    rules: ["DOMAIN,c.com,DIRECT"]\n  - MATCH'),
+  ).toEqual(['分流规则 · 新增 1', '规则分组 · 新增 1'])
+  expect(edited('      - DOMAIN,b.com', '  - DOMAIN,b.com')).toEqual(['分流规则 · 分组调整'])
+  expect(edited('- DOMAIN,a.com,REJECT', '# 备注\n      - DOMAIN,a.com,REJECT')).toEqual([
+    '格式或注释',
+  ])
+  expect(changes('', base)).toEqual(['3 项分流规则', '1 项规则分组'])
+})
+
+it('names the sections of the clients', () => {
+  expect(changes('mode: rule\n', 'mode: rule\nsing-box:\n  log: {level: warn}\n')).toEqual([
+    'sing-box 设置',
+  ])
+})

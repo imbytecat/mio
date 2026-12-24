@@ -1,15 +1,16 @@
 import { useQuery } from '@tanstack/react-query'
-import { LinkIcon, PlusIcon, RocketIcon, TriangleAlertIcon } from 'lucide-react'
+import { LinkIcon, PlusIcon, RocketIcon } from 'lucide-react'
 import { useState } from 'react'
 
-import { OutputLabel } from '@/components/distribution/format-label'
 import { CreateLinkDialog, LinkCard, isLoopback } from '@/components/distribution/link-card'
 import { UsageChoice } from '@/components/distribution/usage-choice'
+import { LevelIcon } from '@/components/problems'
 import { usePublish } from '@/components/publish-dialog'
 import { Button } from '@/components/ui/button'
-import { Card, Empty, Spinner } from '@/components/ui/misc'
-import { api, errorMessage } from '@/lib/api'
+import { Card, Empty, Loading } from '@/components/ui/misc'
+import { errorMessage } from '@/lib/api'
 import { useIntentOf } from '@/lib/intent'
+import { queries } from '@/lib/query'
 import { cn, timeAgo } from '@/lib/utils'
 import { useDirty, useEditor } from '@/store/editor'
 
@@ -27,7 +28,7 @@ function PublishNotice() {
         unpublished ? 'border-warning/40 bg-warning/5' : 'bg-muted/40',
       )}
     >
-      {unpublished && <TriangleAlertIcon className="size-4 shrink-0 text-warning" />}
+      {unpublished && <LevelIcon level="warning" />}
       <p className="min-w-0 flex-1 text-muted-foreground">
         {unpublished ? (
           <>
@@ -51,20 +52,17 @@ function PublishNotice() {
 
 export function LinksPage() {
   const profileId = useEditor((s) => s.profileId) ?? ''
-  const name = useEditor((s) => s.name)
-  const published = useEditor((s) => s.publishedNumber !== null)
-  const links = useQuery({ queryKey: ['links', profileId], queryFn: () => api.links(profileId) })
+  const links = useQuery(queries.links(profileId))
   const [creating, setCreating] = useState(false)
-  useIntentOf('add-link', () => setCreating(true))
+  useIntentOf('add-link', () => setCreating(true), links.isSuccess)
   const list = links.data ?? []
 
   return (
-    <div className="mx-auto grid max-w-4xl gap-5 px-4 py-6 md:px-6">
+    <div className="mx-auto grid max-w-4xl grid-cols-1 gap-5 px-4 py-6 md:px-6">
       <div className="flex items-center justify-between gap-3">
-        <h2 className="flex flex-wrap items-center gap-1.5 text-base font-semibold">
-          设备订阅{' '}
-          <span className="ml-1 text-sm font-normal text-muted-foreground">{list.length}</span>
-          <OutputLabel onlySingle />
+        <h2 className="text-base font-semibold">
+          设备订阅
+          <span className="ml-2 text-sm font-normal text-muted-foreground">{list.length}</span>
         </h2>
         {list.length > 0 && (
           <Button size="sm" onClick={() => setCreating(true)}>
@@ -77,9 +75,7 @@ export function LinksPage() {
       <PublishNotice />
 
       {links.isPending ? (
-        <div className="flex justify-center py-12">
-          <Spinner />
-        </div>
+        <Loading />
       ) : links.isError ? (
         <Card>
           <Empty title="无法加载订阅链接">{errorMessage(links.error)}</Empty>
@@ -100,9 +96,9 @@ export function LinksPage() {
           </Empty>
         </Card>
       ) : (
-        <div className="grid gap-3">
+        <div className="grid grid-cols-1 gap-3">
           {list.map((link) => (
-            <LinkCard key={link.id} link={link} profileName={name} published={published} />
+            <LinkCard key={link.id} link={link} />
           ))}
         </div>
       )}
@@ -111,16 +107,11 @@ export function LinksPage() {
 
       {list.length > 0 && isLoopback() && (
         <p className="flex items-center gap-2 rounded-lg bg-warning/10 px-3 py-2 text-sm">
-          <TriangleAlertIcon className="size-4 shrink-0 text-warning" />
+          <LevelIcon level="warning" />
           当前链接仅限本机。请用其他设备能访问的地址打开 Mio 再复制链接。
         </p>
       )}
-      <CreateLinkDialog
-        open={creating}
-        onOpenChange={setCreating}
-        profileId={profileId}
-        first={list.length === 0}
-      />
+      <CreateLinkDialog open={creating} onOpenChange={setCreating} first={list.length === 0} />
     </div>
   )
 }

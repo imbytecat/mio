@@ -8,7 +8,7 @@ import {
   PlusIcon,
   TagIcon,
 } from 'lucide-react'
-import { useMemo, useState, type ReactNode } from 'react'
+import { useMemo, useState } from 'react'
 
 import { BEHAVIOR, entryFor, findsSet, type RuleSetForm } from '@/components/rulesets/model'
 import { RuleSetSheet } from '@/components/rulesets/sheet'
@@ -20,12 +20,14 @@ import {
   CommandList,
 } from '@/components/ui/command'
 import { Dialog } from '@/components/ui/dialog'
+import { fieldLook } from '@/components/ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/menu'
-import { Spinner } from '@/components/ui/misc'
+import { Mono, Spinner } from '@/components/ui/misc'
 import { api } from '@/lib/api'
+import { queries } from '@/lib/query'
 import { ruleType } from '@/lib/rules'
 import type { RuleSet } from '@/lib/types'
-import { cn } from '@/lib/utils'
+import { cn, finds } from '@/lib/utils'
 import { mapOf, str } from '@/lib/yaml'
 import { useDoc } from '@/store/editor'
 
@@ -35,6 +37,7 @@ import {
   GEOIP_HINTS,
   GEOSITE_HINTS,
   geoHint,
+  queryFor,
   type Condition,
 } from './condition'
 
@@ -74,7 +77,7 @@ function startFrom(query: string): Partial<RuleSetForm> {
 
 /** A condition in a line: what it is, and what it holds. */
 export function ConditionLabel({ value }: { value: Condition }) {
-  if (value.type === 'RULE-SET') {
+  if ('set' in value) {
     const { set } = value
     return (
       <span className="flex min-w-0 items-center gap-2">
@@ -118,8 +121,6 @@ export function ConditionPicker({
   onOpenChange,
   placeholder = '输入域名、IP 或选择规则集',
   className,
-  align = 'start',
-  trigger,
 }: {
   value: Condition | null
   onChange: (c: Condition) => void
@@ -127,20 +128,18 @@ export function ConditionPicker({
   onOpenChange?: (open: boolean) => void
   placeholder?: string
   className?: string
-  align?: 'start' | 'end' | 'center'
-  trigger?: ReactNode
 }) {
   const [openState, setOpenState] = useState(false)
   const open = openProp ?? openState
   const setOpen = (o: boolean) => {
-    if (o && value && value.type !== 'RULE-SET') setQuery(value.code)
+    if (o && value) setQuery(queryFor(value))
     setOpenState(o)
     onOpenChange?.(o)
     if (!o) setQuery('')
   }
   const [query, setQuery] = useState('')
   const [creating, setCreating] = useState<Partial<RuleSetForm> | null>(null)
-  const library = useQuery({ queryKey: ['rulesets'], queryFn: api.ruleSets })
+  const library = useQuery(queries.ruleSets)
   const geosite = useGeosite(open)
   const q = query.trim()
 
@@ -156,9 +155,7 @@ export function ConditionPicker({
   const ips = useMemo(() => {
     const common = Object.keys(GEOIP_HINTS)
     if (!q) return common
-    const found = common.filter(
-      (c) => c.toLowerCase().includes(q.toLowerCase()) || GEOIP_HINTS[c]!.includes(q),
-    )
+    const found = common.filter((c) => finds(q, c, GEOIP_HINTS[c]))
     const typed = /^[a-z]{2}$/i.test(q)
       ? q.toUpperCase()
       : /^[\w-]{3,}$/.test(q)
@@ -179,24 +176,23 @@ export function ConditionPicker({
     <>
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger asChild>
-          {trigger ?? (
-            <button
-              type="button"
-              className={cn(
-                'flex h-9 w-full min-w-0 items-center justify-between gap-2 rounded-md border border-input bg-card px-2.5 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/25 [&_svg]:size-4 [&_svg]:shrink-0 [&_svg]:text-muted-foreground',
-                className,
-              )}
-            >
-              {value ? (
-                <ConditionLabel value={value} />
-              ) : (
-                <span className="truncate text-muted-foreground">{placeholder}</span>
-              )}
-              <ChevronsUpDownIcon className="opacity-50" />
-            </button>
-          )}
+          <button
+            type="button"
+            className={cn(
+              fieldLook,
+              'flex h-9 items-center justify-between gap-2 [&_svg]:size-4 [&_svg]:shrink-0 [&_svg]:text-muted-foreground',
+              className,
+            )}
+          >
+            {value ? (
+              <ConditionLabel value={value} />
+            ) : (
+              <span className="truncate text-muted-foreground">{placeholder}</span>
+            )}
+            <ChevronsUpDownIcon className="opacity-50" />
+          </button>
         </PopoverTrigger>
-        <PopoverContent className="w-[22rem] max-w-[calc(100vw-2rem)] p-0" align={align}>
+        <PopoverContent className="w-[22rem] max-w-[calc(100vw-2rem)] p-0">
           <Command shouldFilter={false}>
             <CommandInput
               value={query}
@@ -224,7 +220,8 @@ export function ConditionPicker({
               )}
               {!q && (
                 <p className="border-b px-3 py-2 text-xs text-muted-foreground">
-                  输入 example.com、IP 段或应用名，直接添加到本配置。
+                  输入 example.com、IP 段或应用名，直接添加到本配置。也可以写完整的条件，例如{' '}
+                  <Mono>DOMAIN-REGEX,^ads?\.</Mono>。
                 </p>
               )}
               <CommandGroup heading="共享规则库">

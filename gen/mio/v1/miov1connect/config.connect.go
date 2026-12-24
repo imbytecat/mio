@@ -28,9 +28,6 @@ const (
 	ConfigServiceListTargetsProcedure = "/mio.v1.ConfigService/ListTargets"
 	// ConfigServiceInspectProcedure is the procedure name of the ConfigService's Inspect RPC.
 	ConfigServiceInspectProcedure = "/mio.v1.ConfigService/Inspect"
-	// ConfigServiceRefreshProvidersProcedure is the procedure name of the ConfigService's
-	// RefreshProviders RPC.
-	ConfigServiceRefreshProvidersProcedure = "/mio.v1.ConfigService/RefreshProviders"
 	// ConfigServiceResolveProcedure is the procedure name of the ConfigService's Resolve RPC.
 	ConfigServiceResolveProcedure = "/mio.v1.ConfigService/Resolve"
 	// ConfigServiceConvertNodesProcedure is the procedure name of the ConfigService's ConvertNodes RPC.
@@ -54,13 +51,6 @@ var (
 			StreamType: connect.StreamTypeUnary,
 			Schema:     v1.File_mio_v1_config_proto.Services().ByName("ConfigService").Methods().ByName("Inspect"),
 			Procedure:  ConfigServiceInspectProcedure,
-		}
-	})
-	configServiceRefreshProvidersSpec = sync.OnceValue(func() connect.Spec {
-		return connect.Spec{
-			StreamType: connect.StreamTypeUnary,
-			Schema:     v1.File_mio_v1_config_proto.Services().ByName("ConfigService").Methods().ByName("RefreshProviders"),
-			Procedure:  ConfigServiceRefreshProvidersProcedure,
 		}
 	})
 	configServiceResolveSpec = sync.OnceValue(func() connect.Spec {
@@ -97,7 +87,6 @@ var (
 type ConfigServiceClient interface {
 	ListTargets(context.Context, *v1.ListTargetsRequest) (*v1.ListTargetsResponse, error)
 	Inspect(context.Context, *v1.InspectRequest) (*v1.InspectResponse, error)
-	RefreshProviders(context.Context, *v1.RefreshProvidersRequest) (*v1.RefreshProvidersResponse, error)
 	Resolve(context.Context, *v1.ResolveRequest) (*v1.ResolveResponse, error)
 	ConvertNodes(context.Context, *v1.ConvertNodesRequest) (*v1.ConvertNodesResponse, error)
 	Compile(context.Context, *v1.CompileRequest) (*v1.CompileResponse, error)
@@ -114,7 +103,6 @@ func NewConfigServiceClient(client *connect.Client) ConfigServiceClient {
 type ConfigServiceHandler interface {
 	ListTargets(context.Context, *v1.ListTargetsRequest) (*v1.ListTargetsResponse, error)
 	Inspect(context.Context, *v1.InspectRequest) (*v1.InspectResponse, error)
-	RefreshProviders(context.Context, *v1.RefreshProvidersRequest) (*v1.RefreshProvidersResponse, error)
 	Resolve(context.Context, *v1.ResolveRequest) (*v1.ResolveResponse, error)
 	ConvertNodes(context.Context, *v1.ConvertNodesRequest) (*v1.ConvertNodesResponse, error)
 	Compile(context.Context, *v1.CompileRequest) (*v1.CompileResponse, error)
@@ -127,7 +115,6 @@ func RegisterConfigServiceHandler(server *connect.Server, svc ConfigServiceHandl
 	server.Register(
 		connect.Method{Spec: configServiceListTargetsSpec(), Handler: adapter.listTargets},
 		connect.Method{Spec: configServiceInspectSpec(), Handler: adapter.inspect},
-		connect.Method{Spec: configServiceRefreshProvidersSpec(), Handler: adapter.refreshProviders},
 		connect.Method{Spec: configServiceResolveSpec(), Handler: adapter.resolve},
 		connect.Method{Spec: configServiceConvertNodesSpec(), Handler: adapter.convertNodes},
 		connect.Method{Spec: configServiceCompileSpec(), Handler: adapter.compile},
@@ -144,10 +131,6 @@ func (UnimplementedConfigServiceHandler) ListTargets(context.Context, *v1.ListTa
 
 func (UnimplementedConfigServiceHandler) Inspect(context.Context, *v1.InspectRequest) (*v1.InspectResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "mio.v1.ConfigService.Inspect is not implemented")
-}
-
-func (UnimplementedConfigServiceHandler) RefreshProviders(context.Context, *v1.RefreshProvidersRequest) (*v1.RefreshProvidersResponse, error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, "mio.v1.ConfigService.RefreshProviders is not implemented")
 }
 
 func (UnimplementedConfigServiceHandler) Resolve(context.Context, *v1.ResolveRequest) (*v1.ResolveResponse, error) {
@@ -181,14 +164,6 @@ func (c *configServiceClient) ListTargets(ctx context.Context, req *v1.ListTarge
 func (c *configServiceClient) Inspect(ctx context.Context, req *v1.InspectRequest) (*v1.InspectResponse, error) {
 	var res v1.InspectResponse
 	if err := c.client.CallUnary(ctx, configServiceInspectSpec(), req, &res); err != nil {
-		return nil, err
-	}
-	return &res, nil
-}
-
-func (c *configServiceClient) RefreshProviders(ctx context.Context, req *v1.RefreshProvidersRequest) (*v1.RefreshProvidersResponse, error) {
-	var res v1.RefreshProvidersResponse
-	if err := c.client.CallUnary(ctx, configServiceRefreshProvidersSpec(), req, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -246,18 +221,6 @@ func (h configServiceHandler) inspect(ctx context.Context, _ connect.Spec, strea
 		return err
 	}
 	res, err := h.svc.Inspect(ctx, &req)
-	if err != nil {
-		return err
-	}
-	return stream.Send(res)
-}
-
-func (h configServiceHandler) refreshProviders(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
-	var req v1.RefreshProvidersRequest
-	if err := stream.Receive(&req); err != nil {
-		return err
-	}
-	res, err := h.svc.RefreshProviders(ctx, &req)
 	if err != nil {
 		return err
 	}

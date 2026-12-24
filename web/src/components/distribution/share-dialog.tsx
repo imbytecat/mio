@@ -1,7 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { AlertTriangleIcon, CheckIcon, CopyIcon, DownloadIcon } from 'lucide-react'
 import { useMemo } from 'react'
-import { toast } from 'sonner'
 
 import { CodeEditor } from '@/components/code-editor'
 import { Button } from '@/components/ui/button'
@@ -13,19 +12,19 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { Spinner } from '@/components/ui/misc'
+import { Loading } from '@/components/ui/misc'
 import { api, errorMessage } from '@/lib/api'
-import { copyText, saveYAML, yamlFileName } from '@/lib/utils'
+import { copyText } from '@/lib/clipboard'
+import { queries } from '@/lib/query'
+import { quoted, saveYAML, yamlFileName } from '@/lib/utils'
 
 import { shareable, type ShareReport } from './share'
 
 /** What sharing took out, in a few lines. */
 function summarize(report: ShareReport): string[] {
   const out: string[] = []
-  if (report.slots.length > 0) {
-    const names = report.slots.map((s) => `「${s}」`).join('')
-    out.push(`仅保留来源名称（${names}），导入后需重新关联`)
-  }
+  if (report.slots.length > 0)
+    out.push(`仅保留来源名称（${quoted(report.slots)}），导入后需重新关联`)
   if (report.ruleSets.length > 0)
     out.push(`包含 ${report.ruleSets.length} 个规则集，导入时将添加到接收方的规则库`)
   if (report.nodes.length > 0) out.push(`已移除 ${report.nodes.length} 个内联节点`)
@@ -45,7 +44,17 @@ export function ShareDialog({
   text: string
   onClose: () => void
 }) {
-  const ruleSets = useQuery({ queryKey: ['rulesets'], queryFn: api.ruleSets })
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="flex flex-col sm:max-w-2xl">
+        <Shared name={name} text={text} />
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function Shared({ name, text }: { name: string; text: string }) {
+  const ruleSets = useQuery(queries.ruleSets)
   // The names the library's nodes have here, which groups and rules may use.
   const inspection = useQuery({
     queryKey: ['inspect', text],
@@ -58,75 +67,68 @@ export function ShareDialog({
     return shareable(text, ruleSets.data, nodes)
   }, [text, ruleSets.data, inspection.isPending, inspection.data])
 
-  const copy = async () => {
-    if (!shared) return
-    if (await copyText(shared.yaml)) toast.success('已复制配置副本')
-    else toast.error('复制失败，请下载配置文件')
-  }
-
   return (
-    <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="flex flex-col sm:max-w-2xl">
-        <DialogHeader>
-          <DialogTitle>分享「{name}」</DialogTitle>
-          <DialogDescription>
-            分享前请检查副本中的地址和规则。接收方可通过「新建配置」导入文件或粘贴 YAML。
-          </DialogDescription>
-        </DialogHeader>
-        {shared === undefined ? (
-          ruleSets.isError ? (
-            <p className="text-sm text-destructive">{errorMessage(ruleSets.error)}</p>
-          ) : (
-            <div className="flex justify-center py-10">
-              <Spinner />
-            </div>
-          )
-        ) : shared ? (
-          <div className="flex min-h-0 flex-col gap-4">
-            <ul className="grid shrink-0 gap-1.5 text-sm">
-              {summarize(shared.report).map((line) => (
-                <li key={line} className="flex gap-2">
-                  <CheckIcon className="mt-0.5 size-4 shrink-0 text-success" />
-                  <span>{line}</span>
-                </li>
-              ))}
-            </ul>
-            {shared.report.checks.length > 0 && (
-              <div className="tone tone-amber grid shrink-0 gap-1.5 rounded-lg px-3 py-2.5 text-sm">
-                <span className="flex items-center gap-2 font-medium">
-                  <AlertTriangleIcon className="size-4 shrink-0" />
-                  分享前请确认
-                </span>
-                <ul className="grid list-disc gap-1 pl-10">
-                  {shared.report.checks.map((check) => (
-                    <li key={check}>{check}</li>
-                  ))}
-                </ul>
-              </div>
-            )}
-            {/* Gives way on short screens, so the buttons stay in sight. */}
-            <div className="h-64 min-h-28 overflow-hidden rounded-lg border">
-              <CodeEditor value={shared.yaml} readOnly />
-            </div>
-          </div>
+    <>
+      <DialogHeader>
+        <DialogTitle>分享「{name}」</DialogTitle>
+        <DialogDescription>
+          分享前请检查副本中的地址和规则。接收方可通过「新建配置」导入文件或粘贴 YAML。
+        </DialogDescription>
+      </DialogHeader>
+      {shared === undefined ? (
+        ruleSets.isError ? (
+          <p className="text-sm text-destructive">{errorMessage(ruleSets.error)}</p>
         ) : (
-          <p className="text-sm text-destructive">YAML 语法错误，请修复后再分享。</p>
-        )}
-        <DialogFooter>
-          <Button
-            variant="outline"
-            disabled={!shared}
-            onClick={() => shared && saveYAML(yamlFileName(`${name} 分享`), shared.yaml)}
-          >
-            <DownloadIcon />
-            下载文件
-          </Button>
-          <Button disabled={!shared} onClick={() => void copy()}>
-            <CopyIcon />
-            复制
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+          <Loading className="py-10" />
+        )
+      ) : shared ? (
+        <div className="flex min-h-0 flex-col gap-4">
+          <ul className="grid shrink-0 gap-1.5 text-sm">
+            {summarize(shared.report).map((line) => (
+              <li key={line} className="flex gap-2">
+                <CheckIcon className="mt-0.5 size-4 shrink-0 text-success" />
+                <span>{line}</span>
+              </li>
+            ))}
+          </ul>
+          {shared.report.checks.length > 0 && (
+            <div className="tone tone-amber grid shrink-0 gap-1.5 rounded-lg px-3 py-2.5 text-sm">
+              <span className="flex items-center gap-2 font-medium">
+                <AlertTriangleIcon className="size-4 shrink-0" />
+                分享前请确认
+              </span>
+              <ul className="grid list-disc gap-1 pl-10">
+                {shared.report.checks.map((check) => (
+                  <li key={check}>{check}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {/* Gives way on short screens, so the buttons stay in sight. */}
+          <div className="h-64 min-h-28 overflow-hidden rounded-lg border">
+            <CodeEditor value={shared.yaml} readOnly />
+          </div>
+        </div>
+      ) : (
+        <p className="text-sm text-destructive">YAML 语法错误，请修复后再分享。</p>
+      )}
+      <DialogFooter>
+        <Button
+          variant="outline"
+          disabled={!shared}
+          onClick={() => shared && saveYAML(yamlFileName(`${name} 分享`), shared.yaml)}
+        >
+          <DownloadIcon />
+          下载文件
+        </Button>
+        <Button
+          disabled={!shared}
+          onClick={() => shared && void copyText(shared.yaml, '已复制配置副本')}
+        >
+          <CopyIcon />
+          复制
+        </Button>
+      </DialogFooter>
+    </>
   )
 }

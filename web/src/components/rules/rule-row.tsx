@@ -1,55 +1,60 @@
-import type { DraggableAttributes, DraggableSyntheticListeners } from '@dnd-kit/core'
 import {
-  AlertCircleIcon,
-  AlertTriangleIcon,
   ArrowDownToLineIcon,
   ArrowUpToLineIcon,
+  BookMarkedIcon,
   ChevronDownIcon,
   ChevronRightIcon,
   CopyPlusIcon,
   EyeIcon,
   EyeOffIcon,
+  FolderInputIcon,
+  FolderPlusIcon,
+  FolderXIcon,
   GripVerticalIcon,
-  HeadingIcon,
-  BookMarkedIcon,
+  MessageSquareTextIcon,
   MoreHorizontalIcon,
   PencilIcon,
   PinIcon,
   Trash2Icon,
 } from 'lucide-react'
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import type { ReactNode, SyntheticEvent } from 'react'
 
 import { OutboundPicker } from '@/components/outbound-picker'
+import { ProblemMark } from '@/components/problems'
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
   MenuShortcut,
   Tooltip,
 } from '@/components/ui/menu'
-import { CATEGORY_TONE, headerTitle, ruleType, splitRule, type RuleCategory } from '@/lib/rules'
+import type { SortableRow } from '@/components/ui/sortable'
+import {
+  CATEGORY_TONE,
+  ruleType,
+  splitRule,
+  type RuleCategory,
+  type RuleEntry,
+  type RuleGroup,
+  type RuleItem,
+} from '@/lib/rules'
 import type { Diagnostic, RuleSet, SourceState } from '@/lib/types'
-import { cn, modKey } from '@/lib/utils'
+import { cn, formatCount, modKey } from '@/lib/utils'
 
 import { geoHint } from './condition'
 
 /** A small dot in the colour of a kind of rule. */
-function CATEGORY_DOT(category: RuleCategory | undefined): string {
+function dot(category: RuleCategory | undefined): string {
   return category ? `tone-dot ${CATEGORY_TONE[category]}` : 'tone-dot tone-gray'
 }
 
 /** The rule type as a coloured dot and its name: calm enough to repeat on every row. */
-function RuleKind({
-  type,
-  disabled,
-  className,
-}: {
-  type: string
-  disabled?: boolean
-  className?: string
-}) {
+function RuleKind({ type, off, className }: { type: string; off?: boolean; className?: string }) {
   const t = ruleType(type)
   return (
     <span
@@ -59,39 +64,35 @@ function RuleKind({
       <span
         className={cn(
           'size-1.5 shrink-0 rounded-full',
-          disabled ? 'bg-muted-foreground/35' : CATEGORY_DOT(t?.category),
+          off ? 'bg-muted-foreground/35' : dot(t?.category),
         )}
       />
-      <span className="truncate">{t?.label ?? type}</span>
+      <span className="truncate">{t?.label ?? (type || '无法识别')}</span>
     </span>
   )
 }
 
-export interface DragProps {
-  attributes: DraggableAttributes
-  listeners: DraggableSyntheticListeners
-  setActivatorNodeRef: (el: HTMLElement | null) => void
-  setNodeRef: (el: HTMLElement | null) => void
-  style: CSSProperties
-  /** This row is the one being dragged (an overlay follows the pointer). */
-  dragging: boolean
-}
-
+/** What can be done with the entries of the list, by their id. */
 export interface RuleActions {
   select: (id: string) => void
-  /** Opens the editor: a dialog for rules, the title in place for headers. */
-  startEdit: (id: string) => void
-  cancelEdit: () => void
+  edit: (id: string) => void
   /** Edits the set of the rule library a rule uses, where it is. */
   editSet: (set: RuleSet) => void
-  remove: (id: string) => void
-  duplicate: (id: string) => void
   toggle: (id: string) => void
+  duplicate: (id: string) => void
   retarget: (id: string, target: string) => void
   moveTop: (id: string) => void
   /** To the end, before the MATCH rule when there is one. */
   moveEnd: (id: string) => void
-  insertHeader: (id: string) => void
+  /** Into a group, or out of the one it is in. */
+  moveInto: (id: string, group: string | null) => void
+  /** Puts a rule and those after it into a new group. */
+  groupFrom: (id: string) => void
+  /** Removes a rule, or a group: its rules stay unless they go with it. */
+  remove: (id: string, rules?: boolean) => void
+  fold: (id: string) => void
+  /** Keeps the focus with the selected row, which what was picked in the menu may have changed. */
+  menuClosed: (id: string, e: Event) => void
 }
 
 export type TargetKind = 'group' | 'proxy' | 'direct' | 'reject' | 'pass' | 'missing'
@@ -109,7 +110,7 @@ function ruleSetLabel(
   state: SourceState | undefined,
 ): { text: string; tone: 'muted' | 'warn' | 'error' } | null {
   if (!state) return null
-  const count = `${state.count.toLocaleString('zh-CN')} 条`
+  const count = `${formatCount(state.count)} 条`
   switch (state.status) {
     case 'ok':
     case 'local':
@@ -123,85 +124,39 @@ function ruleSetLabel(
   }
 }
 
-function Problems({ items }: { items: Diagnostic[] }) {
-  if (items.length === 0) return null
-  const error = items.some((d) => d.level === 'error')
+function Note({ children }: { children: string }) {
+  if (!children) return null
   return (
-    <Tooltip content={items.map((d) => d.message).join('；')}>
-      {error ? (
-        <AlertCircleIcon className="size-4 shrink-0 text-destructive" />
-      ) : (
-        <AlertTriangleIcon className="size-4 shrink-0 text-warning" />
-      )}
-    </Tooltip>
+    <span className="ml-2 text-xs text-muted-foreground">
+      <MessageSquareTextIcon className="mr-1 inline size-3 align-[-2px] opacity-60" />
+      {children}
+    </span>
   )
 }
 
-/** Inline editor for a header title. Enter saves, Escape cancels, leaving the field saves. */
-function EditInput({
-  initial,
-  onCommit,
-  onCancel,
-  placeholder,
-}: {
-  initial: string
-  onCommit: (value: string) => void
-  onCancel: () => void
-  placeholder?: string
-}) {
-  const [value, setValue] = useState(initial)
-  const ref = useRef<HTMLInputElement>(null)
-  const done = useRef(false)
-  useEffect(() => {
-    ref.current?.focus()
-    ref.current?.select()
-  }, [])
-  const finish = (commit: boolean) => {
-    if (done.current) return
-    done.current = true
-    const v = value.trim()
-    if (commit && v && v !== initial.trim()) onCommit(v)
-    else onCancel()
-  }
-  return (
-    <div className="grid min-w-0 flex-1 py-1">
-      <input
-        ref={ref}
-        value={value}
-        spellCheck={false}
-        placeholder={placeholder}
-        onChange={(e) => setValue(e.target.value)}
-        onClick={(e) => e.stopPropagation()}
-        onDoubleClick={(e) => e.stopPropagation()}
-        onKeyDown={(e) => {
-          e.stopPropagation()
-          if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
-            e.preventDefault()
-            finish(true)
-          }
-          if (e.key === 'Escape') {
-            e.preventDefault()
-            finish(false)
-          }
-        }}
-        onBlur={() => finish(true)}
-        className="h-7 w-full min-w-0 rounded-md border border-ring bg-card px-2 text-[13px] ring-[3px] ring-ring/20 outline-none"
-      />
-    </div>
-  )
-}
+const Off = () => (
+  <span className="shrink-0 rounded-full px-1.5 py-px text-[11px] text-muted-foreground ring-1 ring-border ring-inset">
+    已停用
+  </span>
+)
 
-function Grip({ drag, enabled, label }: { drag: DragProps; enabled: boolean; label: string }) {
+/** What a row only shows on hover, or always where there is none. */
+const ON_HOVER =
+  'opacity-0 max-md:opacity-100 pointer-coarse:opacity-100 group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100'
+
+const stop = (e: SyntheticEvent) => e.stopPropagation()
+
+function Grip({ drag, label }: { drag: SortableRow; label: string }) {
   return (
     <button
       type="button"
-      ref={drag.setActivatorNodeRef}
-      {...drag.attributes}
-      {...drag.listeners}
-      disabled={!enabled}
+      {...drag.grip}
       tabIndex={-1}
-      onClick={(e) => e.stopPropagation()}
-      className="flex h-7 w-5 shrink-0 cursor-grab touch-none items-center justify-center rounded text-muted-foreground/50 opacity-0 max-md:opacity-100 pointer-coarse:opacity-100 group-hover:opacity-100 hover:bg-accent active:cursor-grabbing disabled:invisible"
+      onClick={stop}
+      className={cn(
+        ON_HOVER,
+        'flex h-7 w-5 shrink-0 cursor-grab touch-none items-center justify-center rounded text-muted-foreground/50 hover:bg-accent active:cursor-grabbing disabled:invisible',
+      )}
       aria-label={label}
     >
       <GripVerticalIcon className="size-3.5" />
@@ -213,19 +168,45 @@ function Grip({ drag, enabled, label }: { drag: DragProps; enabled: boolean; lab
 function Pin() {
   return (
     <Tooltip content="默认规则总在最后">
-      <span className="flex h-7 w-5 shrink-0 items-center justify-center text-muted-foreground/50 opacity-0 max-md:opacity-100 pointer-coarse:opacity-100 group-hover:opacity-100">
+      <span
+        className={cn(
+          ON_HOVER,
+          'flex h-7 w-5 shrink-0 items-center justify-center text-muted-foreground/50',
+        )}
+      >
         <PinIcon className="size-3.5" />
       </span>
     </Tooltip>
   )
 }
 
+/** The line down the rules of a group, from the arrow that folds it. */
+function Indent() {
+  return (
+    <span aria-hidden className="-ml-1 flex w-6 shrink-0 justify-center self-stretch">
+      <span className="w-px bg-border" />
+    </span>
+  )
+}
+
+interface LineProps {
+  selected: boolean
+  problems: Diagnostic[]
+  drag: SortableRow
+  actions: RuleActions
+}
+
+/** A click selects a row and two open it. Where there is only touch, one tap does something. */
+const press = (actions: RuleActions, id: string, tap: (id: string) => void) => ({
+  onClick: () => (window.matchMedia('(pointer: coarse)').matches ? tap(id) : actions.select(id)),
+  onDoubleClick: () => actions.edit(id),
+})
+
 export function RuleLine({
-  id,
-  raw,
-  note,
-  index,
-  disabled,
+  rule,
+  group,
+  groups,
+  indent,
   unreachable,
   pinned,
   selected,
@@ -234,45 +215,37 @@ export function RuleLine({
   set,
   state,
   targetKind,
-  section,
   drag,
-  draggable,
   actions,
-}: {
-  id: string
-  raw: string
-  note: string
-  index: number
-  disabled: boolean
+}: LineProps & {
+  rule: RuleItem
+  /** The group it is in. */
+  group: RuleGroup | null
+  /** Those it can be moved to. */
+  groups: RuleGroup[]
+  /** Shown as part of a group, which it is about to become while dragged. */
+  indent: boolean
   unreachable: boolean
   /** The final MATCH, which stays last. */
   pinned: boolean
-  selected: boolean
   flash: boolean
-  problems: Diagnostic[]
   /** The set of the rule library a RULE-SET rule uses. */
   set: RuleSet | undefined
   /** What the profile reads from that set. */
   state: SourceState | undefined
   targetKind: TargetKind
-  /** Shown while filtering, when section headers are hidden. */
-  section?: string | undefined
-  drag: DragProps
-  draggable: boolean
-  actions: RuleActions
 }) {
+  const { id, raw, note, disabled } = rule
+  const off = disabled || Boolean(group?.disabled)
   const parts = splitRule(raw)
-  const status = parts.type === 'RULE-SET' && !disabled ? ruleSetLabel(state ?? set?.state) : null
+  const status = parts.type === 'RULE-SET' && !off ? ruleSetLabel(state ?? set?.state) : null
   const hint = geoHint(parts.type, parts.payload)
   return (
     <div
-      ref={drag.setNodeRef}
-      style={drag.style}
+      {...drag.row}
+      role="gridcell"
       data-row={id}
-      onClick={() =>
-        window.matchMedia('(pointer: coarse)').matches ? actions.startEdit(id) : actions.select(id)
-      }
-      onDoubleClick={() => actions.startEdit(id)}
+      {...press(actions, id, actions.edit)}
       className={cn(
         'group relative flex min-h-9 items-center gap-2 border-b border-border/50 pr-2 pl-1 text-sm',
         selected
@@ -282,28 +255,26 @@ export function RuleLine({
         flash && 'flash',
       )}
     >
-      {pinned ? <Pin /> : <Grip drag={drag} enabled={draggable} label="拖动排序" />}
+      {pinned ? <Pin /> : <Grip drag={drag} label="拖动排序" />}
+      {indent && <Indent />}
       <span
         className={cn(
-          'w-8 shrink-0 text-right text-xs text-muted-foreground/70 tabular',
-          unreachable && 'line-through',
+          'w-8 shrink-0 text-right text-xs text-muted-foreground/70 tabular-nums',
+          (off || unreachable) && 'line-through',
         )}
       >
-        {index >= 0 ? index + 1 : '–'}
+        {rule.index + 1}
       </span>
       <RuleKind
         type={parts.type}
-        disabled={disabled}
+        off={off}
         className="sm:w-[5.5rem] max-sm:[&>span:last-child]:hidden"
       />
       <span
-        className={cn(
-          'min-w-0 flex-1 truncate',
-          (disabled || unreachable) && 'text-muted-foreground',
-        )}
+        className={cn('min-w-0 flex-1 truncate', (off || unreachable) && 'text-muted-foreground')}
         title={set ? `${set.name}${set.note ? ` · ${set.note}` : ''}\n${raw}` : raw}
       >
-        <span className={cn(disabled && 'line-through decoration-muted-foreground/50')}>
+        <span className={cn(off && 'line-through decoration-muted-foreground/50')}>
           {parts.type === 'MATCH' ? (
             '其余所有连接'
           ) : set ? (
@@ -332,27 +303,18 @@ export function RuleLine({
             {status.text}
           </span>
         )}
-        {note && <span className="ml-2 text-xs text-muted-foreground"># {note}</span>}
-        {section && <span className="ml-2 text-xs text-muted-foreground/70">· {section}</span>}
+        <Note>{note}</Note>
       </span>
-      {disabled && (
-        <span className="shrink-0 rounded-full px-1.5 py-px text-[11px] text-muted-foreground ring-1 ring-border ring-inset">
-          已停用
-        </span>
-      )}
-      {unreachable && !disabled && (
+      {disabled && <Off />}
+      {unreachable && !off && (
         <Tooltip content="位于 MATCH 之后，不参与匹配">
           <span className="tone tone-amber shrink-0 rounded-full px-1.5 py-px text-[11px]">
             未生效
           </span>
         </Tooltip>
       )}
-      <Problems items={problems} />
-      <span
-        className="shrink-0"
-        onClick={(e) => e.stopPropagation()}
-        onDoubleClick={(e) => e.stopPropagation()}
-      >
+      <ProblemMark problems={problems} />
+      <span className="shrink-0" onClick={stop} onDoubleClick={stop}>
         <OutboundPicker
           value={parts.target}
           onChange={(t) => actions.retarget(id, t)}
@@ -362,7 +324,7 @@ export function RuleLine({
               type="button"
               className={cn(
                 'block max-w-44 truncate rounded-md px-2 py-0.5 text-xs font-medium transition-shadow hover:ring-2 hover:ring-ring/25',
-                disabled
+                off
                   ? 'text-muted-foreground ring-1 ring-border ring-inset'
                   : TARGET_STYLE[targetKind],
               )}
@@ -373,47 +335,8 @@ export function RuleLine({
           }
         />
       </span>
-      <RowMenu
-        id={id}
-        match={parts.type === 'MATCH'}
-        set={set}
-        disabled={disabled}
-        pinned={pinned}
-        actions={actions}
-      />
-    </div>
-  )
-}
-
-function RowMenu({
-  id,
-  match,
-  set,
-  disabled,
-  pinned,
-  actions,
-}: {
-  id: string
-  match: boolean
-  set: RuleSet | undefined
-  disabled: boolean
-  pinned: boolean
-  actions: RuleActions
-}) {
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <button
-          type="button"
-          onClick={(e) => e.stopPropagation()}
-          className="flex size-6 shrink-0 items-center justify-center rounded text-muted-foreground opacity-0 max-md:opacity-100 pointer-coarse:opacity-100 group-hover:opacity-100 hover:bg-accent focus-visible:opacity-100 data-[state=open]:opacity-100"
-          aria-label="更多操作"
-        >
-          <MoreHorizontalIcon className="size-4" />
-        </button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent onClick={(e) => e.stopPropagation()} className="w-56">
-        <DropdownMenuItem onSelect={() => actions.startEdit(id)}>
+      <RowMenu id={id} actions={actions}>
+        <DropdownMenuItem onSelect={() => actions.edit(id)}>
           <PencilIcon />
           编辑
           <MenuShortcut>Enter</MenuShortcut>
@@ -424,91 +347,157 @@ function RowMenu({
             <span className="truncate">在规则库编辑「{set.name}」</span>
           </DropdownMenuItem>
         )}
-        <DropdownMenuItem onSelect={() => actions.toggle(id)}>
-          {disabled ? <EyeIcon /> : <EyeOffIcon />}
-          {disabled ? '启用规则' : '停用规则'}
-          <MenuShortcut>{modKey} /</MenuShortcut>
-        </DropdownMenuItem>
-        {!match && (
-          <DropdownMenuItem onSelect={() => actions.duplicate(id)}>
-            <CopyPlusIcon />
-            复制规则
-            <MenuShortcut>{modKey} D</MenuShortcut>
-          </DropdownMenuItem>
+        <Toggle entry={rule} name="规则" actions={actions} />
+        {parts.type !== 'MATCH' && (
+          <>
+            <DropdownMenuItem onSelect={() => actions.duplicate(id)}>
+              <CopyPlusIcon />
+              复制规则
+              <MenuShortcut>{modKey} D</MenuShortcut>
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            {groups.length > 0 && (
+              <DropdownMenuSub>
+                <DropdownMenuSubTrigger>
+                  <FolderInputIcon />
+                  移到分组
+                </DropdownMenuSubTrigger>
+                <DropdownMenuSubContent onClick={stop}>
+                  {groups.map((g) => (
+                    <DropdownMenuItem
+                      key={g.id}
+                      disabled={g.id === group?.id}
+                      onSelect={() => actions.moveInto(id, g.id)}
+                    >
+                      <span className="truncate">{g.name}</span>
+                    </DropdownMenuItem>
+                  ))}
+                  {group && (
+                    <>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem onSelect={() => actions.moveInto(id, null)}>
+                        移出分组
+                      </DropdownMenuItem>
+                    </>
+                  )}
+                </DropdownMenuSubContent>
+              </DropdownMenuSub>
+            )}
+            {rule !== group?.rules[0] && (
+              <DropdownMenuItem onSelect={() => actions.groupFrom(id)}>
+                <FolderPlusIcon />
+                从此处新建分组
+              </DropdownMenuItem>
+            )}
+          </>
         )}
-        {!pinned && (
-          <DropdownMenuItem onSelect={() => actions.moveTop(id)}>
-            <ArrowUpToLineIcon />
-            移至顶部
-          </DropdownMenuItem>
-        )}
-        {!match && (
-          <DropdownMenuItem onSelect={() => actions.moveEnd(id)}>
-            <ArrowDownToLineIcon />
-            移至末尾（MATCH 之前）
-          </DropdownMenuItem>
-        )}
-        <DropdownMenuItem onSelect={() => actions.insertHeader(id)}>
-          <HeadingIcon />
-          从此处新建分组
-        </DropdownMenuItem>
+        {!pinned && <Moves id={id} actions={actions} />}
         <DropdownMenuSeparator />
         <DropdownMenuItem destructive onSelect={() => actions.remove(id)}>
           <Trash2Icon />
           删除
           <MenuShortcut>Del</MenuShortcut>
         </DropdownMenuItem>
+      </RowMenu>
+    </div>
+  )
+}
+
+function RowMenu({
+  id,
+  actions,
+  children,
+}: {
+  id: string
+  actions: RuleActions
+  children: ReactNode
+}) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button
+          type="button"
+          onClick={stop}
+          onDoubleClick={stop}
+          className={cn(
+            ON_HOVER,
+            'flex size-6 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-accent',
+          )}
+          aria-label="更多操作"
+        >
+          <MoreHorizontalIcon className="size-4" />
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent
+        onClick={stop}
+        onDoubleClick={stop}
+        onCloseAutoFocus={(e) => actions.menuClosed(id, e)}
+        className="w-56"
+      >
+        {children}
       </DropdownMenuContent>
     </DropdownMenu>
   )
 }
 
-export function HeaderLine({
-  id,
-  text,
-  count,
-  disabledCount,
-  collapsed,
-  editing,
-  selected,
-  sticky,
-  drag,
-  draggable,
-  onToggle,
-  onSelect,
-  onStartEdit,
-  onCommit,
-  onCancel,
-  onRemove,
-  add,
+function Toggle({
+  entry,
+  name,
+  actions,
 }: {
-  id: string
-  text: string
-  count: number
-  disabledCount: number
-  collapsed: boolean
-  editing: boolean
-  selected: boolean
+  entry: RuleEntry
+  name: string
+  actions: RuleActions
+}) {
+  return (
+    <DropdownMenuItem onSelect={() => actions.toggle(entry.id)}>
+      {entry.disabled ? <EyeIcon /> : <EyeOffIcon />}
+      {entry.disabled ? '启用' : '停用'}
+      {name}
+      <MenuShortcut>{modKey} /</MenuShortcut>
+    </DropdownMenuItem>
+  )
+}
+
+function Moves({ id, actions }: { id: string; actions: RuleActions }) {
+  return (
+    <>
+      <DropdownMenuItem onSelect={() => actions.moveTop(id)}>
+        <ArrowUpToLineIcon />
+        移至顶部
+      </DropdownMenuItem>
+      <DropdownMenuItem onSelect={() => actions.moveEnd(id)}>
+        <ArrowDownToLineIcon />
+        移至末尾（MATCH 之前）
+      </DropdownMenuItem>
+    </>
+  )
+}
+
+export function GroupLine({
+  group,
+  folded,
+  sticky,
+  selected,
+  problems,
+  drag,
+  actions,
+  add,
+}: LineProps & {
+  group: RuleGroup
+  folded: boolean
   sticky: boolean
-  drag: DragProps
-  draggable: boolean
-  onToggle: (id: string) => void
-  onSelect: (id: string) => void
-  onStartEdit: (id: string) => void
-  onCommit: (id: string, title: string) => void
-  onCancel: () => void
-  onRemove: (id: string) => void
-  /** Adds rules into this section. */
+  /** Adds rules to it. */
   add?: ReactNode
 }) {
-  const [first, ...rest] = text.split('\n')
+  const { id, name, note, disabled, rules } = group
+  const off = rules.filter((r) => r.disabled).length
   return (
     <div
-      ref={drag.setNodeRef}
-      style={drag.style}
+      {...drag.row}
+      role="gridcell"
       data-row={id}
-      onClick={() => onSelect(id)}
-      onDoubleClick={() => onStartEdit(id)}
+      {...press(actions, id, actions.fold)}
       className={cn(
         'group flex min-h-9 items-center gap-1 border-b pr-2 pl-1',
         selected ? 'bg-accent' : 'bg-[color-mix(in_oklch,var(--muted)_65%,var(--card))]',
@@ -516,118 +505,117 @@ export function HeaderLine({
         drag.dragging && 'opacity-40',
       )}
     >
-      <Grip drag={drag} enabled={draggable} label="拖动整个分组" />
+      <Grip drag={drag} label="拖动整个分组" />
       <button
         type="button"
         onClick={(e) => {
-          e.stopPropagation()
-          onToggle(id)
+          stop(e)
+          actions.fold(id)
         }}
+        onDoubleClick={stop}
         className="flex size-6 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-background/60"
-        aria-label={collapsed ? '展开' : '收起'}
+        aria-label={folded ? '展开' : '收起'}
+        aria-expanded={!folded}
       >
-        {collapsed ? (
-          <ChevronRightIcon className="size-4" />
-        ) : (
-          <ChevronDownIcon className="size-4" />
-        )}
+        {folded ? <ChevronRightIcon className="size-4" /> : <ChevronDownIcon className="size-4" />}
       </button>
-      {editing ? (
-        <EditInput
-          initial={first ?? ''}
-          onCommit={(v) => onCommit(id, v)}
-          onCancel={onCancel}
-          placeholder="分组标题"
-        />
-      ) : (
-        <div className="min-w-0 flex-1 py-1.5">
-          <div className="flex items-baseline gap-2">
-            <span className="truncate text-[13px] font-semibold">
-              {headerTitle(text) || '（无标题）'}
-            </span>
-            <span className="shrink-0 text-xs text-muted-foreground tabular">
-              {count} 条{disabledCount > 0 ? `，${disabledCount} 条停用` : ''}
-            </span>
-          </div>
-          {rest.length > 0 && (
-            <p className="truncate text-xs text-muted-foreground">{rest.join(' ')}</p>
+      <div className="flex min-w-0 flex-1 items-baseline">
+        <span
+          className={cn(
+            'max-w-full shrink-0 truncate text-[13px] font-semibold',
+            disabled && 'text-muted-foreground line-through decoration-muted-foreground/50',
           )}
-        </div>
-      )}
-      {!editing && (
-        <div className="flex shrink-0 items-center opacity-0 max-md:opacity-100 pointer-coarse:opacity-100 group-hover:opacity-100">
-          <IconButton label="重命名" onClick={() => onStartEdit(id)}>
-            <PencilIcon className="size-3.5" />
-          </IconButton>
-          <IconButton label="删除标题（规则保留）" onClick={() => onRemove(id)} danger>
-            <Trash2Icon className="size-3.5" />
-          </IconButton>
-        </div>
-      )}
-      {!editing && add}
+        >
+          {name || '（无名称）'}
+        </span>
+        <span className="ml-2 shrink-0 text-xs text-muted-foreground tabular-nums">
+          {rules.length} 条{off > 0 && !disabled ? `，${off} 条停用` : ''}
+        </span>
+        <span className="min-w-0 truncate" title={note}>
+          <Note>{note}</Note>
+        </span>
+      </div>
+      {disabled && <Off />}
+      <ProblemMark problems={problems} />
+      <RowMenu id={id} actions={actions}>
+        <DropdownMenuItem onSelect={() => actions.edit(id)}>
+          <PencilIcon />
+          编辑名称和备注
+          <MenuShortcut>Enter</MenuShortcut>
+        </DropdownMenuItem>
+        <Toggle entry={group} name="整组" actions={actions} />
+        <DropdownMenuSeparator />
+        <Moves id={id} actions={actions} />
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onSelect={() => actions.remove(id)}>
+          <FolderXIcon />
+          {rules.length > 0 ? '取消分组，保留规则' : '删除分组'}
+          <MenuShortcut>Del</MenuShortcut>
+        </DropdownMenuItem>
+        {rules.length > 0 && (
+          <DropdownMenuItem destructive onSelect={() => actions.remove(id, true)}>
+            <Trash2Icon />
+            删除分组和 {rules.length} 条规则
+          </DropdownMenuItem>
+        )}
+      </RowMenu>
+      {add}
     </div>
   )
 }
 
-function IconButton({
-  label,
-  onClick,
-  danger,
-  children,
-}: {
-  label: string
-  onClick: () => void
-  danger?: boolean
-  children: ReactNode
-}) {
+/** The room for rules in a group without any. */
+export function EmptyLine({ drag }: { drag: SortableRow }) {
   return (
-    <Tooltip content={label}>
-      <button
-        type="button"
-        aria-label={label}
-        onClick={(e) => {
-          e.stopPropagation()
-          onClick()
-        }}
-        className={cn(
-          'flex size-6 items-center justify-center rounded text-muted-foreground hover:bg-background/60',
-          danger && 'hover:text-destructive',
-        )}
-      >
-        {children}
-      </button>
-    </Tooltip>
+    <div
+      {...drag.row}
+      role="gridcell"
+      className="flex min-h-9 items-center gap-2 border-b border-border/50 pr-2 pl-1 text-xs text-muted-foreground"
+    >
+      <span className="w-5 shrink-0" />
+      <Indent />
+      将规则拖到这里，或点击右上方的 + 添加
+    </div>
   )
 }
 
 /** What a dragged row looks like under the pointer. */
 export function DragPreview({
-  text,
-  header,
+  entry,
+  into,
   label,
 }: {
-  text: string
-  header: boolean
+  entry: RuleEntry
+  /** The group it is in if it is dropped now. */
+  into: RuleGroup | null
   /** The name of the set of the rule library the rule uses. */
   label?: string | undefined
 }) {
-  if (header) {
+  if (entry.kind === 'group') {
     return (
       <div className="flex h-9 items-center gap-2 rounded-md bg-muted px-3 text-[13px] font-semibold shadow-popover">
         <GripVerticalIcon className="size-3.5 text-muted-foreground" />
-        {headerTitle(text)}
+        <span className="truncate">{entry.name}</span>
+        <span className="text-xs font-normal text-muted-foreground">{entry.rules.length} 条</span>
       </div>
     )
   }
-  const parts = splitRule(text)
+  const parts = splitRule(entry.raw)
   return (
-    <div className="flex h-9 items-center gap-2 rounded-md bg-card px-3 text-sm shadow-popover">
-      <GripVerticalIcon className="size-3.5 text-muted-foreground" />
+    <div
+      className={cn(
+        'flex h-9 items-center gap-2 rounded-md bg-card px-3 text-sm shadow-popover transition-[padding]',
+        into && 'pl-10',
+      )}
+    >
+      <GripVerticalIcon className="size-3.5 shrink-0 text-muted-foreground" />
       <RuleKind type={parts.type} />
       <span className={cn('min-w-0 flex-1 truncate', !label && 'font-mono text-[12.5px]')}>
-        {parts.type === 'MATCH' ? '其余所有连接' : (label ?? parts.payload)}
+        {label ?? parts.payload}
       </span>
-      <span className="text-xs text-muted-foreground">{parts.target}</span>
+      <span className="shrink-0 text-xs text-muted-foreground">
+        {into ? `分组「${into.name}」` : '不分组'}
+      </span>
     </div>
   )
 }

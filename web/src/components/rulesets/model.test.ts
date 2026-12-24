@@ -12,7 +12,7 @@ import {
   ruleLines,
   skippedLines,
   specOf,
-  specOfSet,
+  urlLabel,
   validateForm,
 } from './model'
 
@@ -35,8 +35,7 @@ describe('the form', () => {
   it('reads a set and writes the spec back', () => {
     const form = formOf(set)
     expect(form).toMatchObject({ name: '广告', kind: 'remote', interval: '43200' })
-    expect(specOf(form)).toEqual(specOfSet(set))
-    expect(specOfSet(set)).toEqual({
+    expect(specOf(form)).toEqual({
       name: '广告',
       kind: 'remote',
       behavior: 'domain',
@@ -86,6 +85,12 @@ describe('helpers', () => {
     expect(nameFromURL('https://example.com/a%20b.yaml?x=1')).toBe('a b')
     expect(nameFromURL('https://example.com/')).toBe('')
     expect(nameFromURL('not a url')).toBe('')
+  })
+
+  it('say where a list comes from', () => {
+    expect(urlLabel('https://example.com/rules/Netflix.list')).toBe('example.com · Netflix.list')
+    expect(urlLabel('https://example.com/')).toBe('example.com')
+    expect(urlLabel('not a url')).toBe('not a url')
   })
 
   it('find sets by name, note or address', () => {

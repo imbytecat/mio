@@ -1,0 +1,84 @@
+# 日常配置：自动选择节点，按类别分流，DNS 使用 fake-ip。
+# 注释只给编辑配置的人看，设备拿到的文件里没有。
+mixed-port: 7890
+mode: rule # 按规则分流
+log-level: info
+ipv6: false
+external-controller: 127.0.0.1:9090
+profile: {store-selected: true, store-fake-ip: true}
+hosts:
+  router.lan: 192.168.1.1
+  "+.corp.test": [10.0.0.1, 10.0.0.2]
+sniffer:
+  enable: true
+  sniff: {TLS: {}, HTTP: {}, QUIC: {}}
+
+dns:
+  enable: true
+  enhanced-mode: fake-ip
+  fake-ip-range: 198.18.0.1/16
+  # 局域网里的名字要拿到真实地址。
+  fake-ip-filter: ["+.lan", "+.stun.*.*", "geosite:private"]
+  default-nameserver: [223.5.5.5, 119.29.29.29]
+  nameserver: [https://dns.alidns.com/dns-query, https://doh.pub/dns-query]
+  proxy-server-nameserver: [https://dns.alidns.com/dns-query]
+  nameserver-policy:
+    "geosite:geolocation-!cn": ["https://1.1.1.1/dns-query#RULES", "https://8.8.8.8/dns-query#RULES"]
+    "+.internal.test": 10.0.0.53
+
+proxies:
+  - {name: 香港 01, type: ss, server: hk.example.com, port: 8388, cipher: aes-128-gcm, password: "p'w", udp: true}
+  - {name: 🇯🇵 日本 01, type: vmess, server: jp.example.com, port: 443, uuid: 8d3b1f4e-8d0c-4b7e-8c3a-0c5f1c6e1a11, alterId: 0, cipher: auto, tls: true, network: ws, ws-opts: {path: /ws, headers: {Host: cdn.example.com}}}
+  - {name: US 01, type: trojan, server: us.example.com, port: 443, password: pw, sni: us.example.com, udp: true}
+  - {name: SSR, type: ssr, server: ssr.example.com, port: 443, cipher: aes-256-cfb, password: pw, obfs: plain, protocol: origin}
+  # 经过自动选择的节点连接。
+  - {name: 落地, type: socks5, server: 192.0.2.4, port: 1080, dialer-proxy: 自动选择}
+  - {name: WG, type: wireguard, server: wg.example.com, port: 51820, ip: 10.7.0.2, private-key: aIYYQNz3IhDKcUuYQZVyMCzcUCPzZhXhCWyWTlhKWXU=, public-key: aIYYQNz3IhDKcUuYQZVyMCzcUCPzZhXhCWyWTlhKWXU=, udp: true}
+
+proxy-groups:
+  - {name: 节点选择, type: select, proxies: [自动选择, 香港 01, 🇯🇵 日本 01, US 01, SSR, 落地, WG, DIRECT]}
+  # 每 5 分钟测速一次。
+  - {name: 自动选择, type: url-test, proxies: [香港 01, 🇯🇵 日本 01, US 01], url: "https://www.gstatic.com/generate_204", interval: 300, tolerance: 50}
+  - {name: 稳定, type: fallback, proxies: [US 01, 香港 01]}
+  - {name: 🎬 Video, type: select, proxies: [US 01, 节点选择]}
+  - {name: 国内, type: select, proxies: [DIRECT, 节点选择]}
+  - {name: 旧线路, type: select, proxies: [SSR]}
+
+rule-providers:
+  内网:
+    type: inline
+    behavior: classical
+    payload:
+      - DOMAIN-SUFFIX,lan
+      - IP-CIDR,10.0.0.0/8,no-resolve
+      - IP-CIDR6,fe80::/10,no-resolve
+  拦截:
+    type: inline
+    behavior: classical
+    payload:
+      - AND,((NETWORK,UDP),(DST-PORT,443),(GEOSITE,CN))
+      - DOMAIN-KEYWORD,ads
+      - DOMAIN-REGEX,^ad\d+\.example\.com$
+      - PROCESS-NAME,com.evil.app
+      - DST-PORT,6881-6889/51413
+      - IP-SUFFIX,0.0.0.66/8
+  视频:
+    type: inline
+    behavior: domain
+    payload: ["+.video.test", "*.live.test", ".only-below.test", "cdn.video-host.test"]
+
+rules:
+  - RULE-SET,内网,DIRECT
+  - GEOSITE,private,DIRECT
+  - GEOIP,private,DIRECT,no-resolve
+  - RULE-SET,拦截,REJECT
+  - RULE-SET,视频,🎬 Video
+  - DOMAIN-SUFFIX,例子.测试,稳定
+  - GEOSITE,geolocation-!cn,节点选择
+  - GEOSITE,cn,国内
+  - GEOIP,telegram,节点选择
+  - GEOIP,CN,国内
+  - DOMAIN,old.example.com,旧线路
+  - NOT,((DOMAIN,a.example.com)),香港 01
+  - IN-TYPE,HTTP,节点选择
+  - MATCH,节点选择

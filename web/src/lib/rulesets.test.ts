@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { readRows, writeRows } from './rules'
+import { newRuleItem, readRules, writeRules } from './rules'
 import {
   librarySets,
   pruneRuleSets,
@@ -13,9 +13,17 @@ import {
 import type { RuleSet } from './types'
 import { edit, ensureSeq, parseDoc } from './yaml'
 
-const text = `tun:
-  enable: true
-  route-exclude-address-set: [lan]
+const text = `mihomo:
+  tun:
+    enable: true
+    route-exclude-address-set: [lan]
+  sub-rules:
+    x: ["OR,((RULE-SET,sub),(NETWORK,udp)),P"]
+sing-box:
+  route:
+    +rules:
+      - {rule_set: sb, outbound: P}
+      - {rule_set: [sb-1, sb-2], outbound: P}
 dns:
   nameserver-policy:
     'rule-set:cn,cn-ip': 223.5.5.5
@@ -28,7 +36,12 @@ rule-providers:
   raw: {type: http, behavior: domain, url: https://example.com/list.txt}
 rules:
   - RULE-SET,cn,DIRECT
-  # - RULE-SET,off,REJECT
+  # - RULE-SET,gone,REJECT
+  - name: 广告
+    rules:
+      - rule: RULE-SET,off,REJECT
+        note: 不用 RULE-SET,raw 了
+        disabled: true
   - MATCH,P
 `
 
@@ -73,18 +86,30 @@ describe('rule library references', () => {
     ])
   })
 
-  it('see every use: rules turned off, the DNS policy and tun', () => {
-    expect([...ruleSetNamesInUse(parseDoc(text))].sort()).toEqual(['cn', 'cn-ip', 'lan', 'off'])
+  it('see every use: rules turned off, the DNS policy and what single clients get', () => {
+    expect([...ruleSetNamesInUse(parseDoc(text))].sort()).toEqual([
+      'cn',
+      'cn-ip',
+      'lan',
+      'off',
+      'sb',
+      'sb-1',
+      'sb-2',
+      'sub',
+    ])
   })
 
-  it('go when nothing uses them, written sets stay', () => {
-    const out = edit(text, pruneRuleSets)!
-    expect(out).not.toContain('gone')
+  it('go when nothing uses them any more, written sets stay', () => {
+    const prune = (from: string, ...used: string[]) =>
+      edit(from, (d) => pruneRuleSets(d, new Set(used)))!
+    const out = prune(text, 'gone', 'off', 'raw')
+    expect(out).not.toContain('  gone: ')
     expect(out).toContain('  off: {type: http, url: mio://rulesets/d}')
     expect(out).toContain('  raw: {type: http')
+    expect(prune(text, 'off')).toContain('  gone: ')
     // Without uses left, the block goes too.
     const bare = 'rule-providers:\n  a: {type: http, url: mio://rulesets/a}\nrules:\n  - MATCH,P\n'
-    expect(edit(bare, pruneRuleSets)).toBe('rules:\n  - MATCH,P\n')
+    expect(prune(bare, 'a')).toBe('rules:\n  - MATCH,P\n')
   })
 
   it('are added under a name of the profile', () => {
@@ -92,16 +117,7 @@ describe('rule library references', () => {
     const out = edit(text, (d) => {
       names = [ruleSetName(d, { id: 'a', name: '中国' }), ruleSetName(d, { id: 'z', name: 'cn' })]
       const seq = ensureSeq(d, 'rules')
-      const rows = readRows(seq)
-      rows.unshift({
-        kind: 'rule',
-        id: 'n',
-        raw: 'RULE-SET,cn 2,P',
-        note: '',
-        index: -1,
-        node: null,
-      })
-      writeRows(seq, rows)
+      writeRules(seq, [newRuleItem('RULE-SET,cn 2,P'), ...readRules(seq)])
     })!
     expect(names).toEqual(['cn', 'cn 2'])
     expect(out).toContain(

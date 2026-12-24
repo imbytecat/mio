@@ -1,0 +1,660 @@
+{
+  "log": {
+    "level": "info"
+  },
+  "dns": {
+    "servers": [
+      {
+        "type": "https",
+        "tag": "https://dns.alidns.com/dns-query",
+        "server": "dns.alidns.com",
+        "domain_resolver": "223.5.5.5"
+      },
+      {
+        "type": "https",
+        "tag": "https://doh.pub/dns-query",
+        "server": "doh.pub",
+        "domain_resolver": "223.5.5.5"
+      },
+      {
+        "type": "udp",
+        "tag": "10.0.0.53",
+        "server": "10.0.0.53"
+      },
+      {
+        "type": "https",
+        "tag": "https://1.1.1.1/dns-query",
+        "server": "1.1.1.1",
+        "detour": "香港 01"
+      },
+      {
+        "type": "https",
+        "tag": "https://8.8.8.8/dns-query",
+        "server": "8.8.8.8",
+        "detour": "香港 01"
+      },
+      {
+        "type": "udp",
+        "tag": "223.5.5.5",
+        "server": "223.5.5.5"
+      },
+      {
+        "type": "fakeip",
+        "tag": "fakeip",
+        "inet4_range": "198.18.0.1/16"
+      },
+      {
+        "type": "hosts",
+        "tag": "hosts",
+        "predefined": {
+          "router.lan": ["192.168.1.1"]
+        }
+      }
+    ],
+    "rules": [
+      {
+        "preferred_by": ["hosts"],
+        "server": "hosts"
+      },
+      {
+        "query_type": ["A"],
+        "domain_suffix": ["corp.test"],
+        "action": "predefined",
+        "answer": ["*. IN A 10.0.0.1", "*. IN A 10.0.0.2"]
+      },
+      {
+        "query_type": ["AAAA"],
+        "domain_suffix": ["corp.test"],
+        "action": "predefined"
+      },
+      {
+        "type": "logical",
+        "mode": "and",
+        "rules": [
+          {
+            "query_type": ["A", "AAAA", "HTTPS", "SVCB"]
+          },
+          {
+            "rule_set": ["geosite-private", "fake-ip-filter"],
+            "invert": true
+          },
+          {
+            "type": "logical",
+            "mode": "or",
+            "rules": [
+              {
+                "rule_set": ["内网", "geosite-private", "拦截", "视频", "geosite-geolocation-!cn", "geosite-cn"]
+              },
+              {
+                "domain_suffix": ["xn--fsqu00a.xn--0zwm56d"]
+              }
+            ]
+          }
+        ],
+        "server": "fakeip"
+      },
+      {
+        "type": "logical",
+        "mode": "and",
+        "rules": [
+          {
+            "query_type": ["A", "AAAA"],
+            "domain_suffix": ["internal.test"]
+          },
+          {
+            "rule_set": ["geosite-private", "fake-ip-filter"],
+            "invert": true
+          }
+        ],
+        "action": "evaluate",
+        "server": "10.0.0.53",
+        "tag": "1-1"
+      },
+      {
+        "rule_set": ["geoip-telegram", "geoip-cn"],
+        "match_response": "1-1",
+        "action": "respond"
+      },
+      {
+        "type": "logical",
+        "mode": "and",
+        "rules": [
+          {
+            "query_type": ["A", "AAAA"]
+          },
+          {
+            "rule_set": ["geosite-private", "fake-ip-filter"],
+            "invert": true
+          },
+          {
+            "domain_suffix": ["internal.test"],
+            "invert": true
+          }
+        ],
+        "action": "evaluate",
+        "server": "https://dns.alidns.com/dns-query",
+        "tag": "2-1"
+      },
+      {
+        "type": "logical",
+        "mode": "and",
+        "rules": [
+          {
+            "query_type": ["A", "AAAA"]
+          },
+          {
+            "rule_set": ["geosite-private", "fake-ip-filter"],
+            "invert": true
+          },
+          {
+            "domain_suffix": ["internal.test"],
+            "invert": true
+          }
+        ],
+        "action": "evaluate",
+        "server": "https://doh.pub/dns-query",
+        "tag": "2-2"
+      },
+      {
+        "rule_set": ["geoip-telegram", "geoip-cn"],
+        "match_response": "2-1",
+        "action": "respond",
+        "race": true
+      },
+      {
+        "response_rcode": "NOERROR",
+        "match_response": "2-1",
+        "server": "fakeip",
+        "race": true
+      },
+      {
+        "response_rcode": "NXDOMAIN",
+        "match_response": "2-1",
+        "server": "fakeip",
+        "race": true
+      },
+      {
+        "rule_set": ["geoip-telegram", "geoip-cn"],
+        "match_response": "2-2",
+        "action": "respond",
+        "race": true
+      },
+      {
+        "response_rcode": "NOERROR",
+        "match_response": "2-2",
+        "server": "fakeip",
+        "race": true
+      },
+      {
+        "response_rcode": "NXDOMAIN",
+        "match_response": "2-2",
+        "server": "fakeip",
+        "race": true
+      },
+      {
+        "type": "logical",
+        "mode": "and",
+        "rules": [
+          {
+            "query_type": ["A", "AAAA", "HTTPS", "SVCB"]
+          },
+          {
+            "rule_set": ["geosite-private", "fake-ip-filter"],
+            "invert": true
+          }
+        ],
+        "server": "fakeip"
+      },
+      {
+        "rule_set": ["geosite-geolocation-!cn"],
+        "action": "evaluate",
+        "server": "https://1.1.1.1/dns-query",
+        "tag": "3-1",
+        "speculative": true
+      },
+      {
+        "rule_set": ["geosite-geolocation-!cn"],
+        "action": "evaluate",
+        "server": "https://8.8.8.8/dns-query",
+        "tag": "3-2",
+        "speculative": true
+      },
+      {
+        "response_rcode": "NOERROR",
+        "match_response": "3-1",
+        "action": "respond",
+        "race": true
+      },
+      {
+        "response_rcode": "NXDOMAIN",
+        "match_response": "3-1",
+        "action": "respond",
+        "race": true
+      },
+      {
+        "response_rcode": "NOERROR",
+        "match_response": "3-2",
+        "action": "respond",
+        "race": true
+      },
+      {
+        "response_rcode": "NXDOMAIN",
+        "match_response": "3-2",
+        "action": "respond",
+        "race": true
+      },
+      {
+        "rule_set": ["geosite-geolocation-!cn"],
+        "action": "predefined",
+        "rcode": "SERVFAIL"
+      },
+      {
+        "domain_suffix": ["internal.test"],
+        "server": "10.0.0.53"
+      },
+      {
+        "action": "evaluate",
+        "server": "https://dns.alidns.com/dns-query",
+        "tag": "4-1",
+        "speculative": true
+      },
+      {
+        "action": "evaluate",
+        "server": "https://doh.pub/dns-query",
+        "tag": "4-2",
+        "speculative": true
+      },
+      {
+        "response_rcode": "NOERROR",
+        "match_response": "4-1",
+        "action": "respond",
+        "race": true
+      },
+      {
+        "response_rcode": "NXDOMAIN",
+        "match_response": "4-1",
+        "action": "respond",
+        "race": true
+      },
+      {
+        "response_rcode": "NOERROR",
+        "match_response": "4-2",
+        "action": "respond",
+        "race": true
+      },
+      {
+        "response_rcode": "NXDOMAIN",
+        "match_response": "4-2",
+        "action": "respond",
+        "race": true
+      }
+    ],
+    "final": "https://dns.alidns.com/dns-query",
+    "strategy": "ipv4_only",
+    "reverse_mapping": true
+  },
+  "http_clients": [
+    {
+      "tag": "mio"
+    }
+  ],
+  "endpoints": [
+    {
+      "type": "wireguard",
+      "tag": "WG",
+      "address": ["10.7.0.2/32"],
+      "private_key": "aIYYQNz3IhDKcUuYQZVyMCzcUCPzZhXhCWyWTlhKWXU=",
+      "peers": [
+        {
+          "address": "wg.example.com",
+          "port": 51820,
+          "public_key": "aIYYQNz3IhDKcUuYQZVyMCzcUCPzZhXhCWyWTlhKWXU=",
+          "allowed_ips": ["0.0.0.0/0", "::/0"]
+        }
+      ]
+    }
+  ],
+  "inbounds": [
+    {
+      "type": "tun",
+      "tag": "tun-in",
+      "address": ["172.19.0.1/30"],
+      "auto_route": true
+    },
+    {
+      "type": "mixed",
+      "tag": "mixed-in",
+      "listen": "127.0.0.1",
+      "listen_port": 7890
+    }
+  ],
+  "outbounds": [
+    {
+      "type": "selector",
+      "tag": "节点选择",
+      "outbounds": ["自动选择", "香港 01", "🇯🇵 日本 01", "US 01", "落地", "WG", "DIRECT"]
+    },
+    {
+      "type": "urltest",
+      "tag": "自动选择",
+      "outbounds": ["香港 01", "🇯🇵 日本 01", "US 01"],
+      "url": "https://www.gstatic.com/generate_204",
+      "interval": "300s",
+      "tolerance": 50
+    },
+    {
+      "type": "urltest",
+      "tag": "稳定",
+      "outbounds": ["US 01", "香港 01"],
+      "interval": "300s",
+      "tolerance": 50000
+    },
+    {
+      "type": "selector",
+      "tag": "🎬 Video",
+      "outbounds": ["US 01", "节点选择"]
+    },
+    {
+      "type": "selector",
+      "tag": "国内",
+      "outbounds": ["DIRECT", "节点选择"]
+    },
+    {
+      "type": "selector",
+      "tag": "旧线路",
+      "outbounds": ["REJECT"]
+    },
+    {
+      "type": "selector",
+      "tag": "GLOBAL",
+      "outbounds": [
+        "节点选择",
+        "自动选择",
+        "稳定",
+        "🎬 Video",
+        "国内",
+        "旧线路",
+        "香港 01",
+        "🇯🇵 日本 01",
+        "US 01",
+        "落地",
+        "WG",
+        "DIRECT"
+      ],
+      "default": "DIRECT"
+    },
+    {
+      "type": "shadowsocks",
+      "tag": "香港 01",
+      "server": "hk.example.com",
+      "server_port": 8388,
+      "method": "aes-128-gcm",
+      "password": "p'w"
+    },
+    {
+      "type": "vmess",
+      "tag": "🇯🇵 日本 01",
+      "server": "jp.example.com",
+      "server_port": 443,
+      "uuid": "8d3b1f4e-8d0c-4b7e-8c3a-0c5f1c6e1a11",
+      "security": "auto",
+      "network": "tcp",
+      "tls": {
+        "enabled": true,
+        "server_name": "cdn.example.com"
+      },
+      "transport": {
+        "type": "ws",
+        "path": "/ws",
+        "headers": {
+          "Host": "cdn.example.com"
+        }
+      }
+    },
+    {
+      "type": "trojan",
+      "tag": "US 01",
+      "server": "us.example.com",
+      "server_port": 443,
+      "password": "pw",
+      "tls": {
+        "enabled": true,
+        "server_name": "us.example.com"
+      }
+    },
+    {
+      "type": "socks",
+      "tag": "落地",
+      "server": "192.0.2.4",
+      "server_port": 1080,
+      "network": "tcp",
+      "detour": "自动选择"
+    },
+    {
+      "type": "direct",
+      "tag": "DIRECT"
+    },
+    {
+      "type": "block",
+      "tag": "REJECT"
+    }
+  ],
+  "route": {
+    "rules": [
+      {
+        "action": "sniff",
+        "sniffer": ["tls", "http", "quic", "dns"]
+      },
+      {
+        "type": "logical",
+        "mode": "or",
+        "rules": [
+          {
+            "protocol": ["dns"]
+          },
+          {
+            "port": [53]
+          }
+        ],
+        "action": "hijack-dns"
+      },
+      {
+        "clash_mode": "Direct",
+        "outbound": "DIRECT"
+      },
+      {
+        "clash_mode": "Global",
+        "outbound": "GLOBAL"
+      },
+      {
+        "domain": ["router.lan"],
+        "domain_suffix": ["corp.test"],
+        "action": "resolve"
+      },
+      {
+        "rule_set": ["内网"],
+        "action": "resolve"
+      },
+      {
+        "rule_set": ["内网", "内网 · IP"],
+        "outbound": "DIRECT"
+      },
+      {
+        "rule_set": ["geosite-private"],
+        "action": "resolve"
+      },
+      {
+        "rule_set": ["geosite-private"],
+        "outbound": "DIRECT"
+      },
+      {
+        "ip_is_private": true,
+        "outbound": "DIRECT"
+      },
+      {
+        "type": "logical",
+        "mode": "or",
+        "rules": [
+          {
+            "rule_set": ["拦截"]
+          },
+          {
+            "type": "logical",
+            "mode": "and",
+            "rules": [
+              {
+                "network": ["udp"],
+                "port": [443]
+              },
+              {
+                "rule_set": ["geosite-cn"]
+              }
+            ]
+          }
+        ],
+        "action": "reject"
+      },
+      {
+        "rule_set": ["视频"],
+        "outbound": "🎬 Video"
+      },
+      {
+        "domain_suffix": ["xn--fsqu00a.xn--0zwm56d"],
+        "outbound": "稳定"
+      },
+      {
+        "rule_set": ["geosite-geolocation-!cn"],
+        "outbound": "节点选择"
+      },
+      {
+        "rule_set": ["geosite-cn"],
+        "action": "resolve"
+      },
+      {
+        "rule_set": ["geosite-cn"],
+        "outbound": "国内"
+      },
+      {
+        "rule_set": ["geoip-telegram"],
+        "outbound": "节点选择"
+      },
+      {
+        "rule_set": ["geoip-cn"],
+        "outbound": "国内"
+      },
+      {
+        "domain": ["old.example.com"],
+        "outbound": "旧线路"
+      },
+      {
+        "domain": ["a.example.com"],
+        "invert": true,
+        "outbound": "香港 01"
+      }
+    ],
+    "rule_set": [
+      {
+        "type": "inline",
+        "tag": "fake-ip-filter",
+        "rules": [
+          {
+            "domain_suffix": ["lan"],
+            "domain_regex": ["^(?:.+\\.)?stun\\.[^.]+\\.[^.]+$"]
+          }
+        ]
+      },
+      {
+        "type": "inline",
+        "tag": "内网",
+        "rules": [
+          {
+            "domain_suffix": ["lan"]
+          }
+        ]
+      },
+      {
+        "type": "inline",
+        "tag": "内网 · IP",
+        "rules": [
+          {
+            "ip_cidr": ["10.0.0.0/8", "fe80::/10"]
+          }
+        ]
+      },
+      {
+        "type": "inline",
+        "tag": "拦截",
+        "rules": [
+          {
+            "domain_keyword": ["ads"],
+            "domain_regex": ["^ad\\d+\\.example\\.com$"]
+          },
+          {
+            "process_name": ["com.evil.app"]
+          },
+          {
+            "package_name": ["com.evil.app"]
+          },
+          {
+            "port": [51413],
+            "port_range": ["6881:6889"]
+          }
+        ]
+      },
+      {
+        "type": "inline",
+        "tag": "视频",
+        "rules": [
+          {
+            "domain_suffix": ["video.test", ".only-below.test"],
+            "domain_regex": ["^[^.]+\\.live\\.test$"],
+            "domain": ["cdn.video-host.test"]
+          }
+        ]
+      },
+      {
+        "type": "remote",
+        "tag": "geosite-geolocation-!cn",
+        "format": "binary",
+        "url": "https://mio.example.com/sub/TOKEN/geo/geosite-geolocation-%21cn.srs"
+      },
+      {
+        "type": "remote",
+        "tag": "geosite-private",
+        "format": "binary",
+        "url": "https://mio.example.com/sub/TOKEN/geo/geosite-private.srs"
+      },
+      {
+        "type": "remote",
+        "tag": "geosite-cn",
+        "format": "binary",
+        "url": "https://mio.example.com/sub/TOKEN/geo/geosite-cn.srs"
+      },
+      {
+        "type": "remote",
+        "tag": "geoip-telegram",
+        "format": "binary",
+        "url": "https://mio.example.com/sub/TOKEN/geo/geoip-telegram.srs"
+      },
+      {
+        "type": "remote",
+        "tag": "geoip-cn",
+        "format": "binary",
+        "url": "https://mio.example.com/sub/TOKEN/geo/geoip-cn.srs"
+      }
+    ],
+    "final": "节点选择",
+    "auto_detect_interface": true,
+    "default_domain_resolver": "https://dns.alidns.com/dns-query"
+  },
+  "experimental": {
+    "cache_file": {
+      "enabled": true,
+      "store_fakeip": true
+    },
+    "clash_api": {
+      "external_controller": "127.0.0.1:9090",
+      "access_control_allow_private_network": true
+    }
+  }
+}

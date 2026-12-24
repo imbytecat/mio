@@ -1,34 +1,33 @@
-import { joinRule, type RuleParts } from '@/lib/rules'
+import { joinRule, ruleType, type RuleParts } from '@/lib/rules'
 import { ruleSetName } from '@/lib/rulesets'
 import type { RuleSet } from '@/lib/types'
 import type { Doc } from '@/lib/yaml'
 
-const LOCAL = [
-  'DOMAIN',
-  'DOMAIN-SUFFIX',
-  'DOMAIN-KEYWORD',
-  'IP-CIDR',
-  'IP-CIDR6',
-  'PROCESS-NAME',
-  'PROCESS-PATH',
-  'DST-PORT',
-] as const
-type LocalType = (typeof LOCAL)[number]
-export type LocalCondition = { type: LocalType; code: string }
-export type Condition =
-  | { type: 'RULE-SET'; set: RuleSet }
-  | { type: 'GEOSITE'; code: string }
-  | { type: 'GEOIP'; code: string }
-  | LocalCondition
+/** What a rule matches on: a set of the rule library, or what the line says itself. */
+export type Condition = { type: 'RULE-SET'; set: RuleSet } | WrittenCondition
+export type WrittenCondition = { type: string; code: string }
 
-function local(type: string): type is LocalType {
-  return LOCAL.some((t) => t === type)
+/** A condition typed as it is written in a rule, with or without the outbound of one behind it. */
+function written(q: string): WrittenCondition[] {
+  const [, name = '', rest = ''] = /^([a-z][\da-z-]*)\s*,\s*(.+)$/i.exec(q) ?? []
+  const type = ruleType(name)
+  if (!type || type.type === 'MATCH' || type.type === 'RULE-SET') return []
+  // Those of others end at the last bracket, and a pattern may hold anything.
+  const code =
+    type.category === 'logic'
+      ? rest.slice(0, rest.lastIndexOf(')') + 1)
+      : type.type.endsWith('-REGEX')
+        ? rest
+        : rest.split(',')[0]!.trim()
+  return code ? [{ type: type.type, code }] : []
 }
 
 /** Preserve the exact host. A broader suffix is a separate explicit choice. */
-export function localConditions(text: string): LocalCondition[] {
+export function localConditions(text: string): WrittenCondition[] {
   let q = text.trim()
   if (!q || /[\r\n]/.test(q)) return []
+  const typed = written(q)
+  if (typed.length > 0) return typed
   if (/^https?:\/\//i.test(q)) {
     try {
       q = new URL(q).hostname
@@ -64,8 +63,8 @@ export function localConditions(text: string): LocalCondition[] {
   return domainOptions(q)
 }
 
-function domainOptions(q: string): LocalCondition[] {
-  const out: LocalCondition[] = []
+function domainOptions(q: string): WrittenCondition[] {
+  const out: WrittenCondition[] = []
   const host = q
     .replace(/^[+*]\./, '')
     .replace(/\.$/, '')
@@ -74,10 +73,17 @@ function domainOptions(q: string): LocalCondition[] {
     out.push({ type: 'DOMAIN-SUFFIX', code: host }, { type: 'DOMAIN', code: host })
   }
   out.push({ type: 'DOMAIN-KEYWORD', code: q })
-  const process: LocalCondition = { type: 'PROCESS-NAME', code: q }
+  const process = { type: 'PROCESS-NAME', code: q }
   if (/\.exe$/i.test(q) || q.includes(' ')) out.unshift(process)
   else out.push(process)
   return out
+}
+
+/** What to type to find a condition again. */
+export function queryFor(c: Condition): string {
+  if ('set' in c) return ''
+  const plain = c.type.startsWith('GEO') || localConditions(c.code).some((o) => o.type === c.type)
+  return plain ? c.code : `${c.type},${c.code}`
 }
 
 /** Categories most configs use, with what they hold. */
@@ -102,36 +108,24 @@ export function geoHint(type: string, code: string): string | undefined {
 }
 
 /** Whether matching needs the IP address of a domain, which takes a DNS query. */
-export function resolves(c: Condition): boolean {
-  return (
-    c.type === 'IP-CIDR' ||
-    c.type === 'IP-CIDR6' ||
-    c.type === 'GEOIP' ||
-    (c.type === 'RULE-SET' && c.set.resolves)
-  )
-}
+export const resolves = (c: Condition): boolean =>
+  'set' in c ? c.set.resolves : /^(IP-|GEOIP$)/.test(c.type)
 
 /** A key that is the same for the same condition. */
 export function conditionKey(c: Condition): string {
-  if (c.type === 'RULE-SET') return `RULE-SET:${c.set.id}`
-  if (local(c.type))
-    return c.type + ':' + (c.type.startsWith('DOMAIN') ? c.code.toLowerCase() : c.code)
-  return c.type === 'GEOSITE' ? `GEOSITE:${c.code.toLowerCase()}` : `GEOIP:${c.code.toUpperCase()}`
+  if ('set' in c) return `RULE-SET:${c.set.id}`
+  const anyCase = /^(DOMAIN|GEO)/.test(c.type) && !c.type.endsWith('-REGEX')
+  return `${c.type}:${anyCase ? c.code.toLowerCase() : c.code}`
 }
 
-/** The condition of a rule; null for MATCH, sets the library lacks and other rules. */
+/** The condition of a rule; null for MATCH, sets the library lacks and what is no rule. */
 export function conditionOf(parts: RuleParts, sets: Map<string, RuleSet>): Condition | null {
-  if (local(parts.type) && parts.payload) return { type: parts.type, code: parts.payload }
-  switch (parts.type) {
-    case 'RULE-SET': {
-      const set = sets.get(parts.payload)
-      return set ? { type: 'RULE-SET', set } : null
-    }
-    case 'GEOSITE':
-    case 'GEOIP':
-      return parts.payload ? { type: parts.type, code: parts.payload } : null
+  if (parts.type === 'RULE-SET') {
+    const set = sets.get(parts.payload)
+    return set ? { type: 'RULE-SET', set } : null
   }
-  return null
+  if (parts.type === 'MATCH' || !ruleType(parts.type) || !parts.payload) return null
+  return { type: parts.type, code: parts.payload }
 }
 
 export const hasNoResolve = (parts: RuleParts) =>
@@ -148,7 +142,7 @@ export function ruleFor(
   noResolve: boolean,
   params: string[] = [],
 ): string {
-  const payload = c.type === 'RULE-SET' ? ruleSetName(d, c.set) : c.code
+  const payload = 'set' in c ? ruleSetName(d, c.set) : c.code
   const rest = params.filter((p) => p.toLowerCase() !== 'no-resolve')
   return joinRule({
     type: c.type,

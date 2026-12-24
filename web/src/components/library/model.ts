@@ -1,31 +1,27 @@
-import { isMap, isSeq, parseDocument, type YAMLMap } from 'yaml'
+import { isMap, isSeq, type YAMLMap } from 'yaml'
 
-import {
-  checkProxyYAML,
-  formatHeaders,
-  groupInfos,
-  itemText,
-  nameFromURL,
-  NEW_PROXY,
-  parseHeaders,
-  setUse,
-  summarize,
-  type GroupInfo,
-  type NodeSummary,
-} from '@/components/proxies/helpers'
+import { addToList, readGroups, type GroupView } from '@/components/groups/model'
+import { addAbove } from '@/lib/comments'
+import { isHTTP } from '@/lib/library'
 import { removeProviderUse } from '@/lib/refs'
 import type { FlagMode, Rename, Settable, Source, SourceKind, SourceSpec } from '@/lib/types'
 import {
+  edit,
   ensureMap,
   findKeyed,
   keyedItems,
   mapOf,
-  namedItems,
+  parseDoc,
+  root,
   setValue,
   str,
+  textOf,
   uniqueName,
   type Doc,
 } from '@/lib/yaml'
+
+import { blankNode, checkNode, summarize, type NodeSummary } from './node'
+import { formatHeaders, nameFromURL, parseHeaders, validProxy } from './subscription'
 
 // ---------------------------------------------------------------------------
 // Addresses: a profile uses a source of the library through a proxy-provider
@@ -90,18 +86,19 @@ export function kindOf(p: Provider, library: Source[] | undefined): SourceKind {
  * source yet, the first select group gets it, so its nodes reach devices.
  * Lists of some sources only are left alone.
  */
-export function groupsForNew(groups: GroupInfo[], providers: string[]): string[] {
-  const lists = groups.filter((g) => !g.allProviders && g.use.length > 0)
-  const all = lists.filter((g) => providers.every((p) => g.use.includes(p)))
-  if (providers.length > 0) return all.map((g) => g.name)
+export function groupsForNew(groups: GroupView[], providers: string[]): GroupView[] {
+  if (providers.length > 0)
+    return groups.filter(
+      (g) => !g.allProviders && g.use.length > 0 && providers.every((p) => g.use.includes(p)),
+    )
   if (groups.some((g) => g.allProviders)) return []
   const first = groups.find((g) => g.type === 'select')
-  return first ? [first.name] : []
+  return first ? [first] : []
 }
 
 /** Makes a profile use a source of the library; says under which name and in which groups. */
 export function addSource(d: Doc, src: Source): { name: string; joined: string[] } {
-  const groups = groupInfos(d)
+  const groups = readGroups(d)
   const providers = keyedItems(d, 'proxy-providers').map((p) => p.name)
   const name = uniqueName(src.name, [...providers, ...groups.map((g) => g.name)])
   ensureMap(d, 'proxy-providers').set(
@@ -109,10 +106,8 @@ export function addSource(d: Doc, src: Source): { name: string; joined: string[]
     d.createNode({ type: 'http', url: refOf(src.id) }, { flow: true }),
   )
   const joined = groupsForNew(groups, providers)
-  for (const g of namedItems(d, 'proxy-groups')) {
-    if (joined.includes(g.name)) setUse(d, g.node, name, true)
-  }
-  return { name, joined }
+  for (const g of joined) addToList(d, g.node, 'use', name)
+  return { name, joined: joined.map((g) => g.name) }
 }
 
 /** Stops a profile using a provider, in its groups too. */
@@ -133,36 +128,40 @@ export function setDialer(d: Doc, name: string, dialer: string) {
 /** One node of a set, as the sheet edits it. */
 export interface SetNode {
   key: number
-  /** Block YAML of the node. */
+  /** Block YAML of the node, below what is written above it in the list. */
   text: string
   summary: NodeSummary
 }
 
 let nextKey = 0
-export const newKey = () => ++nextKey
-
-const SET_NAME = '自建节点'
+const newKey = () => ++nextKey
 
 export function readNodes(text: string): SetNode[] {
-  const doc = parseDocument(text)
-  if (!isSeq(doc.contents)) return []
-  return doc.contents.items.flatMap((item) => {
-    if (!isMap(item)) return []
-    return [{ key: newKey(), text: itemText(item, text), summary: summarize(item) }]
-  })
+  const doc = parseDoc(text)
+  const list = doc.contents
+  if (!isSeq(list)) return []
+  const nodes = list.items.filter((item) => isMap(item))
+  // What is written about the whole list stays with the nodes it is next to.
+  const above = [doc.commentBefore, list.commentBefore].filter(Boolean).join('\n\n')
+  const below = [nodes.at(-1)?.comment, list.comment, doc.comment].filter(Boolean).join('\n')
+  if (nodes[0] && above) addAbove(nodes[0], above + '\n')
+  if (below) nodes.at(-1)!.comment = below
+  return nodes.map((item) => ({
+    key: newKey(),
+    text: textOf(item, text),
+    summary: summarize(item),
+  }))
 }
 
 /** The nodes as a block YAML list, each written as it was edited. */
 export function writeNodes(nodes: { text: string }[]): string {
   return nodes
-    .map((n) =>
-      n.text
-        .trimEnd()
-        .split('\n')
-        .map((line, i) => (i === 0 ? '- ' : line ? '  ' : '') + line)
-        .join('\n'),
-    )
-    .map((item) => item + '\n')
+    .map(({ text }) => {
+      const lines = text.trimEnd().split('\n')
+      const first = lines.findIndex((line) => !/^\s*(#|$)/.test(line))
+      const item = lines.slice(first).map((line, i) => (i === 0 ? '- ' : line && '  ') + line)
+      return [...lines.slice(0, first), ...item, ''].join('\n')
+    })
     .join('')
 }
 
@@ -173,13 +172,13 @@ export function nodesFromYAML(
 ): SetNode[] {
   const names = new Set(taken)
   return list.flatMap((p) => {
-    const doc = parseDocument(p.yaml)
+    const doc = parseDoc(p.yaml)
     if (doc.errors.length > 0 || !isMap(doc.contents)) return []
-    const node = doc.contents as YAMLMap
+    const node = root(doc)
     const name = uniqueName(p.name.trim() || '节点', names)
     names.add(name)
-    node.set('name', name)
-    return [{ key: newKey(), text: itemText(node, p.yaml), summary: summarize(node) }]
+    setValue(doc, node, 'name', name)
+    return [{ key: newKey(), text: textOf(node, p.yaml), summary: summarize(node) }]
   })
 }
 
@@ -189,24 +188,19 @@ export function distinct(nodes: SetNode[], taken: Iterable<string>): SetNode[] {
   return nodes.map((n) => {
     const name = uniqueName(n.summary.name.trim() || '节点', names)
     names.add(name)
-    if (name === n.summary.name) return n
-    const doc = parseDocument(n.text)
-    if (!isMap(doc.contents)) return n
-    const node = doc.contents as YAMLMap
-    node.set('name', name)
-    return { ...n, text: itemText(node, n.text), summary: { ...n.summary, name } }
+    const text = name !== n.summary.name && edit(n.text, (d) => setValue(d, root(d), 'name', name))
+    return text ? { ...n, text, summary: { ...n.summary, name } } : n
   })
 }
 
 /** What 手动添加 starts from, named apart from the set. */
-export function newNodeText(taken: Iterable<string>): string {
-  return NEW_PROXY.replace('name: 新节点', `name: ${uniqueName('新节点', taken)}`)
-}
+export const newNodeText = (taken: Iterable<string>): string =>
+  blankNode('ss', uniqueName('新节点', taken))
 
-/** A node being written in the list, or edited in place of its row. */
+/** A node being written: a new one, or one of the set. */
 export interface Draft {
-  /** The node edited; null for a new one. */
-  key: number | null
+  key: number
+  creating: boolean
   text: string
   /** The text it opened with: an unchanged draft is no change. */
   original: string
@@ -214,15 +208,40 @@ export interface Draft {
   touched: boolean
 }
 
-/** A draft as a node of the set, or what keeps it from being one. */
-export type DraftCheck = { node: SetNode } | { error: string; line?: number }
+export const newDraft = (text: string): Draft => ({
+  key: newKey(),
+  creating: true,
+  text,
+  original: text,
+  touched: false,
+})
 
+export const draftOf = ({ key, text }: SetNode): Draft => ({
+  key,
+  creating: false,
+  text,
+  original: text,
+  touched: false,
+})
+
+/** A draft as a node of the set, or what keeps it from being one. */
+export type DraftCheck = { node: SetNode } | { error: string }
+
+/** What makes a text a YAML document of its own, which a node in a list is not. */
+const MARKS = /^\uFEFF?(?:%.*\n|(?:---|\.\.\.)(?:[ \t]*(?:\n|$)|[ \t]+))?/gm
+
+/** Checks a draft against the rest of the set. A node without a name goes by its server. */
 export function checkDraft(draft: Draft, nodes: SetNode[]): DraftCheck {
-  const check = checkProxyYAML(draft.text)
+  const check = checkNode(draft.text)
   if ('error' in check) return check
-  if (nodes.some((n) => n.key !== draft.key && n.summary.name.trim() === check.name))
-    return { error: `当前分组已存在同名节点「${check.name}」` }
-  return { node: { key: draft.key ?? 0, text: draft.text, summary: summarize(check.node) } }
+  const { node, name } = check
+  if (nodes.some((n) => n.key !== draft.key && n.summary.name.trim() === name))
+    return { error: `当前分组已存在同名节点「${name}」` }
+  const plain = draft.text.replace(MARKS, '')
+  const text = str(node.get('name')).trim()
+    ? plain
+    : (edit(plain, (d) => setValue(d, root(d), 'name', name)) ?? plain)
+  return { node: { key: draft.key, text, summary: { ...summarize(node), name } } }
 }
 
 export const changed = (draft: Draft | null): draft is Draft =>
@@ -238,9 +257,9 @@ export function withDraft(
   draft: Draft | null,
   check: DraftCheck | null,
 ): SetNode[] {
-  if (!changed(draft) || !check || !('node' in check)) return nodes
-  if (draft.key === null) return [...nodes, check.node]
-  return nodes.map((n) => (n.key === draft.key ? { ...check.node, key: n.key } : n))
+  if (!changed(draft) || !check || 'error' in check) return nodes
+  if (draft.creating) return [...nodes, check.node]
+  return nodes.map((n) => (n.key === draft.key ? check.node : n))
 }
 
 // ---------------------------------------------------------------------------
@@ -258,22 +277,19 @@ export const SETTABLE: { key: Settable; label: string; hint: string }[] = [
   },
 ]
 
+/** How often Mio downloads a subscription; '' is the default, hourly. */
 export const INTERVALS = [
-  { value: '3600', label: '每小时' },
+  { value: '', label: '每小时' },
   { value: '21600', label: '每 6 小时' },
   { value: '43200', label: '每 12 小时' },
   { value: '86400', label: '每天' },
 ]
 
-interface RenameRow extends Rename {
-  key: number
-}
-
 export interface SourceForm {
   name: string
   kind: SourceKind
   url: string
-  /** Seconds; '' means hourly. */
+  /** Seconds; '' for the default. */
   interval: string
   /** "Name: value" lines. */
   headers: string
@@ -282,7 +298,7 @@ export interface SourceForm {
   filter: string
   excludeFilter: string
   excludeType: string
-  renames: RenameRow[]
+  renames: Rename[]
   /** '' leaves flags as they are. */
   flag: FlagMode | ''
   prefix: string
@@ -291,49 +307,30 @@ export interface SourceForm {
   set: Partial<Record<Settable, boolean | undefined>>
 }
 
-export function formOf(
-  src: SourceSpec | null,
-  kind: SourceKind,
-  url = '',
-  taken: Iterable<string> = [],
-): SourceForm {
-  if (!src) {
-    const base = kind === 'subscription' ? nameFromURL(url) : SET_NAME
-    return {
-      name: base ? uniqueName(base, taken) : '',
-      kind,
-      url,
-      interval: '',
-      headers: '',
-      proxy: '',
-      nodes: [],
-      filter: '',
-      excludeFilter: '',
-      excludeType: '',
-      renames: [],
-      flag: '',
-      prefix: '',
-      suffix: '',
-      set: {},
-    }
-  }
+export function formOf(src: SourceSpec): SourceForm {
   return {
     name: src.name,
     kind: src.kind,
     url: src.url ?? '',
-    interval: src.interval ? String(src.interval) : '',
+    interval: src.interval && src.interval !== 3600 ? String(src.interval) : '',
     headers: formatHeaders(src.header),
     proxy: src.proxy ?? '',
     nodes: readNodes(src.nodes ?? ''),
     filter: src.filter ?? '',
     excludeFilter: src.excludeFilter ?? '',
     excludeType: src.excludeType ?? '',
-    renames: (src.rename ?? []).map((r) => ({ ...r, key: newKey() })),
+    renames: src.rename ?? [],
     flag: src.flag ?? '',
     prefix: src.prefix ?? '',
     suffix: src.suffix ?? '',
-    set: { ...src.set },
+    set: src.set ?? {},
   }
+}
+
+/** What adding a source starts from, named apart from the library. */
+export function newForm(kind: SourceKind, taken: Iterable<string>, url = ''): SourceForm {
+  const name = kind === 'subscription' ? nameFromURL(url) : '自建节点'
+  return formOf({ kind, name: name && uniqueName(name, taken), url })
 }
 
 /** The spec the server stores for a form, without empty fields. */
@@ -355,9 +352,7 @@ export function specOf(f: SourceForm): SourceSpec {
   if (filter) spec.filter = filter
   if (excludeFilter) spec.excludeFilter = excludeFilter
   if (excludeType) spec.excludeType = excludeType
-  const rename = f.renames
-    .filter((r) => r.pattern !== '')
-    .map(({ pattern, target }) => ({ pattern, target }))
+  const rename = f.renames.filter((r) => r.pattern)
   if (rename.length > 0) spec.rename = rename
   if (f.flag) spec.flag = f.flag
   if (f.prefix) spec.prefix = f.prefix
@@ -367,40 +362,13 @@ export function specOf(f: SourceForm): SourceSpec {
   return spec
 }
 
-/** Exclude library metadata when previewing an existing source. */
-export function sourceSpec({
-  id: _id,
-  created: _created,
-  updated: _updated,
-  state: _state,
-  users: _users,
-  ...spec
-}: Source): SourceSpec {
-  return spec
-}
+/** Whether some rule says what to put in, but not where. */
+export const incomplete = (renames: Rename[]): boolean =>
+  renames.some((r) => !r.pattern && r.target)
 
-/** Whether two specs save the same thing. */
-export function sameSpec(a: SourceSpec, b: SourceSpec): boolean {
-  return JSON.stringify(canonical(a)) === JSON.stringify(canonical(b))
-}
-
-/** A value with its keys sorted and undefined fields left out. */
-function canonical(v: unknown): unknown {
-  if (Array.isArray(v)) return v.map(canonical)
-  if (!v || typeof v !== 'object') return v
-  return Object.fromEntries(
-    Object.entries(v)
-      .filter(([, x]) => x !== undefined)
-      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-      .map(([k, x]) => [k, canonical(x)]),
-  )
-}
-
-export type Errors = Partial<Record<'name' | 'url' | 'proxy' | 'nodes' | 'headers', string>>
-
-export function validURL(url: string): boolean {
-  return /^https?:\/\/[^\s/]+\S*$/.test(url.trim())
-}
+export type Errors = Partial<
+  Record<'name' | 'url' | 'proxy' | 'nodes' | 'headers' | 'renames', string>
+>
 
 /** Problems of a form; `library` names the other sources. */
 export function validateForm(f: SourceForm, library: string[]): Errors {
@@ -409,19 +377,14 @@ export function validateForm(f: SourceForm, library: string[]): Errors {
   if (!name) e.name = '请填写名称'
   else if (Array.from(name).length > 64) e.name = '名称不能超过 64 个字符'
   else if (library.includes(name)) e.name = '节点库中已存在同名来源'
-  if (f.kind === 'subscription' && !validURL(f.url)) e.url = '请输入有效的 HTTP 或 HTTPS 订阅链接'
+  if (f.kind === 'subscription' && !isHTTP(f.url)) e.url = '请输入有效的 HTTP 或 HTTPS 订阅链接'
   if (f.kind === 'subscription' && f.proxy.trim() && !validProxy(f.proxy))
     e.proxy = '代理地址格式应为 http://主机:端口 或 socks5://主机:端口'
   if (f.kind === 'nodes' && f.nodes.length === 0) e.nodes = '至少添加一个节点'
   const headers = parseHeaders(f.headers)
   if ('error' in headers) e.headers = headers.error
+  if (incomplete(f.renames)) e.renames = '请填写查找表达式'
   return e
-}
-
-/** A proxy address as the server takes it; host:port means an HTTP proxy. */
-export function validProxy(proxy: string): boolean {
-  const p = proxy.trim()
-  return /^(https?|socks5h?):\/\/[^\s/]+\/?$/.test(p) || /^[^\s:/]+:\d+$/.test(p)
 }
 
 /** Whether the form changes nodes beyond listing them. */
@@ -441,20 +404,4 @@ export function processes(f: SourceForm): boolean {
 /** Whether a subscription downloads in a way of its own. */
 export function customDownload(f: SourceForm): boolean {
   return Boolean(f.headers.trim() || f.proxy.trim())
-}
-
-/** What to do about a failed download, from its error. */
-export function downloadHint(error: string | undefined, proxy: boolean): string | null {
-  if (!error) return null
-  if (/HTTP 403/.test(error))
-    return proxy
-      ? '订阅服务拒绝访问，请检查订阅链接及代理 IP 的访问权限。'
-      : '订阅服务拒绝访问。请检查订阅链接，或在「下载设置」中指定代理。'
-  if (/HTTP (401|404|410)/.test(error)) return '订阅链接可能已失效，请获取最新链接。'
-  if (/HTTP 5\d\d/.test(error)) return '订阅服务暂时不可用，Mio 将按更新间隔重试。'
-  if (/无法连接|连接超时/.test(error))
-    return proxy
-      ? '请检查代理地址和代理服务状态。'
-      : 'Mio 无法访问该地址，可在「下载设置」中指定代理。'
-  return null
 }

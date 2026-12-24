@@ -7,14 +7,14 @@ import {
   PlusIcon,
   ScanSearchIcon,
 } from 'lucide-react'
-import { useDeferredValue, useEffect, useMemo, useState } from 'react'
+import { useDeferredValue, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import { navigate } from 'wouter/use-browser-location'
 import { create } from 'zustand'
 
 import { conditionOf, localConditions, newRule } from '@/components/rules/condition'
 import { ConditionLabel } from '@/components/rules/condition-picker'
-import { mutateRows } from '@/components/rules/rows'
+import { editRules } from '@/components/rules/model'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
@@ -22,14 +22,15 @@ import { Segmented } from '@/components/ui/menu'
 import { Badge, Mono, Spinner } from '@/components/ui/misc'
 import { api, errorMessage } from '@/lib/api'
 import { request } from '@/lib/intent'
-import { insertRules, splitRule } from '@/lib/rules'
+import { queries } from '@/lib/query'
+import { activeRules, newRuleItem, removeEntry, splitRule } from '@/lib/rules'
 import { setsByName } from '@/lib/rulesets'
 import type { Resolution, RuleSet, Inspection } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import { findNamed, str, type Doc } from '@/lib/yaml'
 import { docOf, useEditor } from '@/store/editor'
 
-import { builtinHint, OutboundPicker } from './outbound-picker'
+import { BUILTIN_HINT, OutboundPicker } from './outbound-picker'
 
 export const useTester = create<{
   open: boolean
@@ -66,8 +67,8 @@ function Chain({
 }) {
   const members = groups?.[target]
   const group = findNamed(doc, 'proxy-groups', target)
-  const hint = builtinHint(target)
   if (!group) {
+    const hint = BUILTIN_HINT.get(target)
     return (
       <div className="flex items-center gap-2 text-sm">
         <Badge
@@ -176,10 +177,8 @@ function OverrideRule({ res }: { res: Resolution }) {
   if (!condition) return null
   const already = !!target && res.match?.target === target && res.unknown.length === 0
   const add = () => {
-    const { ok } = mutateRows('调整分流 · ' + subject, (rows, d) => {
-      const raw = newRule(d, condition, target)
-      const at = rows.findIndex((r) => {
-        if (r.kind !== 'rule' || r.disabled) return false
+    const { ok } = editRules('调整分流 · ' + subject, (entries, d) => {
+      const same = activeRules(entries).find((r) => {
         const p = splitRule(r.raw)
         return (
           p.type === condition.type &&
@@ -187,12 +186,11 @@ function OverrideRule({ res }: { res: Resolution }) {
           p.params.every((x) => x === 'no-resolve')
         )
       })
-      if (at >= 0) {
-        const [row] = rows.splice(at, 1)
-        if (row?.kind === 'rule') rows.unshift({ ...row, raw })
-        return 0
-      }
-      return insertRules(rows, [raw])
+      const rule = same ?? newRuleItem('')
+      if (same) removeEntry(entries, same)
+      rule.raw = newRule(d, condition, target)
+      entries.unshift(rule)
+      return rule
     })
     if (ok)
       toast.success('已更新草稿中的分流规则 · ' + subject + ' → ' + target, {
@@ -219,7 +217,22 @@ function OverrideRule({ res }: { res: Resolution }) {
 }
 
 export function Tester() {
-  const { open, target, hide } = useTester()
+  const { open, hide } = useTester()
+  return (
+    <Dialog open={open} onOpenChange={(next) => !next && hide()}>
+      <DialogContent className="top-[12dvh] max-w-2xl translate-y-0 gap-0 p-0">
+        <DialogTitle className="sr-only">测试分流</DialogTitle>
+        <DialogDescription className="sr-only">
+          输入域名、网址或 IP，查看匹配规则和出口
+        </DialogDescription>
+        <Test />
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function Test() {
+  const { target, hide } = useTester()
   const [input, setInput] = useState(target)
   const [network, setNetwork] = useState<'tcp' | 'udp'>('tcp')
   const [version, setVersion] = useState<'draft' | 'live'>('draft')
@@ -231,27 +244,18 @@ export function Tester() {
   const released = useQuery({
     queryKey: ['inspect-live', published],
     queryFn: ({ signal }) => api.inspect(published, '', signal),
-    enabled: open && live,
+    enabled: live,
     staleTime: 0,
   })
   const profileId = useEditor((s) => s.profileId)
   const query = useDeferredValue(input.trim())
-  const draft = text
   const doc = useMemo(() => docOf(text), [text])
-  const library = useQuery({ queryKey: ['rulesets'], queryFn: api.ruleSets, enabled: open })
+  const library = useQuery(queries.ruleSets)
   const sets = useMemo(() => setsByName(doc, library.data), [doc, library.data])
-
-  useEffect(() => {
-    if (open) {
-      setInput(target)
-      setVersion('draft')
-    }
-  }, [open, target])
-
   const result = useQuery({
-    queryKey: ['resolve', draft, query, network],
-    queryFn: ({ signal }) => api.resolve(draft, query, network, signal),
-    enabled: open && query !== '',
+    queryKey: ['resolve', text, query, network],
+    queryFn: ({ signal }) => api.resolve(text, query, network, signal),
+    enabled: query !== '',
     staleTime: 5_000,
   })
   const res = query && query === input.trim() ? result.data : undefined
@@ -259,137 +263,131 @@ export function Tester() {
   const reveal = (index: number) => {
     hide()
     navigate(`/p/${profileId}/rules`)
-    request({ kind: 'rule', index })
+    request({ kind: 'rule', at: index })
   }
 
   return (
-    <Dialog open={open} onOpenChange={(o) => !o && hide()}>
-      <DialogContent className="top-[12dvh] max-w-2xl translate-y-0 gap-0 p-0">
-        <DialogTitle className="sr-only">测试分流</DialogTitle>
-        <DialogDescription className="sr-only">
-          输入域名、网址或 IP，查看匹配规则和出口
-        </DialogDescription>
-        <div className="flex items-center gap-2 border-b px-4 py-3 pr-12">
-          <ScanSearchIcon className="size-5 shrink-0 text-muted-foreground" />
-          <Input
-            autoFocus
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            placeholder="输入域名、网址或 IP，例如 chat.openai.com"
-            className="h-9 border-none bg-transparent px-1 text-[15px] shadow-none focus-visible:ring-0"
-          />
-          {result.isFetching && <Spinner />}
+    <>
+      <div className="flex items-center gap-2 border-b px-4 py-3 pr-12">
+        <ScanSearchIcon className="size-5 shrink-0 text-muted-foreground" />
+        <Input
+          autoFocus
+          value={input}
+          onChange={(e) => setInput(e.target.value)}
+          placeholder="输入域名、网址或 IP，例如 chat.openai.com"
+          className="h-9 border-none bg-transparent px-1 text-[15px] shadow-none focus-visible:ring-0"
+        />
+        {result.isFetching && <Spinner />}
+        <Segmented
+          size="sm"
+          value={network}
+          onChange={setNetwork}
+          options={[
+            { value: 'tcp', label: 'TCP' },
+            { value: 'udp', label: 'UDP' },
+          ]}
+        />
+      </div>
+      {number !== null && (
+        <div className="flex items-center gap-3 border-b px-4 py-2">
           <Segmented
             size="sm"
-            value={network}
-            onChange={setNetwork}
+            value={version}
+            onChange={setVersion}
             options={[
-              { value: 'tcp', label: 'TCP' },
-              { value: 'udp', label: 'UDP' },
+              { value: 'draft', label: '当前草稿' },
+              { value: 'live', label: '已发布 · 第 ' + number + ' 版' },
             ]}
           />
+          {live && <span className="text-xs text-muted-foreground">只读 · 使用最新共享资源</span>}
         </div>
-        {number !== null && (
-          <div className="flex items-center gap-3 border-b px-4 py-2">
-            <Segmented
-              size="sm"
-              value={version}
-              onChange={setVersion}
-              options={[
-                { value: 'draft', label: '当前草稿' },
-                { value: 'live', label: '已发布 · 第 ' + number + ' 版' },
-              ]}
-            />
-            {live && <span className="text-xs text-muted-foreground">只读 · 使用最新共享资源</span>}
-          </div>
+      )}
+      <div className="max-h-[56dvh] overflow-y-auto p-4">
+        {!query && (
+          <p className="py-6 text-center text-sm text-muted-foreground">
+            按所选版本的规则从上到下模拟匹配。
+          </p>
         )}
-        <div className="max-h-[56dvh] overflow-y-auto p-4">
-          {!query && (
-            <p className="py-6 text-center text-sm text-muted-foreground">
-              按所选版本的规则从上到下模拟匹配。
-            </p>
-          )}
-          {query && result.isError && (
-            <p className="text-sm text-destructive">{errorMessage(result.error)}</p>
-          )}
-          {res && (
-            <div className="grid gap-4">
-              <div className="text-xs text-muted-foreground">
-                {res.host || res.ip}
-                {res.ip && res.host ? ` (${res.ip})` : ''} · 端口 {res.port} ·{' '}
-                {res.network.toUpperCase()}
-              </div>
-              {res.unknown.length > 0 && (
-                <div className="grid gap-1.5 rounded-lg bg-warning/8 p-3">
-                  <div className="flex items-center gap-1.5 text-sm font-medium">
-                    <CircleHelpIcon className="size-4 text-warning" />
-                    {res.unknown.length} 条更高优先级的规则需由客户端判断
-                  </div>
-                  <ul className="grid gap-1">
-                    {res.unknown.slice(0, 6).map((u) => (
-                      <li
-                        key={`${u.index}-${u.rule}`}
-                        className="flex items-baseline gap-2 text-xs"
-                      >
-                        <button
-                          type="button"
-                          className="shrink-0 tabular text-muted-foreground hover:underline"
-                          disabled={live}
-                          onClick={() => reveal(u.index)}
-                        >
-                          #{u.index + 1}
-                        </button>
-                        <RuleText rule={u.rule} sets={sets} target className="text-xs" />
-                        <span className="ml-auto shrink-0 text-muted-foreground">{u.reason}</span>
-                      </li>
-                    ))}
-                  </ul>
-                  <p className="text-xs text-muted-foreground">客户端将优先使用首条匹配的规则。</p>
+        {query && result.isError && (
+          <p className="text-sm text-destructive">{errorMessage(result.error)}</p>
+        )}
+        {res && (
+          <div className="grid gap-4">
+            <div className="text-xs text-muted-foreground">
+              {res.host || res.ip}
+              {res.ip && res.host ? ` (${res.ip})` : ''} · 端口 {res.port} ·{' '}
+              {res.network.toUpperCase()}
+            </div>
+            {res.unknown.length > 0 && (
+              <div className="grid gap-1.5 rounded-lg bg-warning/8 p-3">
+                <div className="flex items-center gap-1.5 text-sm font-medium">
+                  <CircleHelpIcon className="size-4 text-warning" />
+                  {res.unknown.length} 条更高优先级的规则需由客户端判断
                 </div>
-              )}
-              {res.unknown.length > 0 && res.match && (
-                <ArrowDownIcon className="mx-auto size-4 text-muted-foreground" />
-              )}
-              {res.match ? (
-                <div className="grid gap-3 rounded-lg border p-3">
-                  <div className="flex items-start gap-2">
-                    <Badge variant="default" className="tabular">
-                      #{res.match.index + 1}
-                    </Badge>
-                    <div className="min-w-0 flex-1">
-                      <RuleText rule={res.match.rule} sets={sets} />
-                      {res.match.detail && (
-                        <p className="mt-0.5 text-xs text-muted-foreground">
-                          命中 {res.match.detail}
-                        </p>
-                      )}
-                    </div>
-                    {!live && (
-                      <Button variant="ghost" size="xs" onClick={() => reveal(res.match!.index)}>
-                        <ListTreeIcon />
-                        定位
-                      </Button>
+                <ul className="grid gap-1">
+                  {res.unknown.slice(0, 6).map((u) => (
+                    <li key={`${u.index}-${u.rule}`} className="flex items-baseline gap-2 text-xs">
+                      <button
+                        type="button"
+                        className="shrink-0 tabular-nums text-muted-foreground hover:underline"
+                        disabled={live}
+                        onClick={() => reveal(u.index)}
+                      >
+                        #{u.index + 1}
+                      </button>
+                      <RuleText rule={u.rule} sets={sets} target className="text-xs" />
+                      <span className="ml-auto shrink-0 text-muted-foreground">{u.reason}</span>
+                    </li>
+                  ))}
+                </ul>
+                <p className="text-xs text-muted-foreground">客户端将优先使用首条匹配的规则。</p>
+              </div>
+            )}
+            {res.unknown.length > 0 && res.match && (
+              <ArrowDownIcon className="mx-auto size-4 text-muted-foreground" />
+            )}
+            {res.match ? (
+              <div className="grid gap-3 rounded-lg border p-3">
+                <div className="flex items-start gap-2">
+                  <Badge className="tabular-nums">#{res.match.index + 1}</Badge>
+                  <div className="min-w-0 flex-1">
+                    <RuleText rule={res.match.rule} sets={sets} />
+                    {(res.match.detail || res.match.group) && (
+                      <p className="mt-0.5 text-xs text-muted-foreground">
+                        {[
+                          res.match.detail && `命中 ${res.match.detail}`,
+                          res.match.group && `分组「${res.match.group}」`,
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </p>
                     )}
                   </div>
-                  <div className="border-t pt-3">
-                    <Chain
-                      target={res.match.target}
-                      doc={doc}
-                      groups={(live ? released.data : current)?.groups}
-                      live={live}
-                    />
-                  </div>
+                  {!live && (
+                    <Button variant="ghost" size="xs" onClick={() => reveal(res.match!.index)}>
+                      <ListTreeIcon />
+                      定位
+                    </Button>
+                  )}
                 </div>
-              ) : (
-                <div className={cn('rounded-lg border p-3 text-sm')}>
-                  未匹配任何规则，默认直连（DIRECT）。建议在末尾添加 <Mono>MATCH</Mono> 规则。
+                <div className="border-t pt-3">
+                  <Chain
+                    target={res.match.target}
+                    doc={doc}
+                    groups={(live ? released.data : current)?.groups}
+                    live={live}
+                  />
                 </div>
-              )}
-              {!live && <OverrideRule key={query} res={res} />}
-            </div>
-          )}
-        </div>
-      </DialogContent>
-    </Dialog>
+              </div>
+            ) : (
+              <div className="rounded-lg border p-3 text-sm">
+                未匹配任何规则，默认直连（DIRECT）。建议在末尾添加 <Mono>MATCH</Mono> 规则。
+              </div>
+            )}
+            {!live && <OverrideRule key={query} res={res} />}
+          </div>
+        )}
+      </div>
+    </>
   )
 }

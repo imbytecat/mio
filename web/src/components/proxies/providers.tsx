@@ -5,17 +5,18 @@ import {
   LinkIcon,
   ListIcon,
   ListTreeIcon,
-  MoreHorizontalIcon,
   SlidersHorizontalIcon,
   PlusIcon,
   SquareCodeIcon,
   Trash2Icon,
   XIcon,
 } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
-import { navigate } from 'wouter/use-browser-location'
 
+import { ProblemNotice } from '@/components/form/fields'
+import { showInYaml } from '@/components/form/model'
+import { readGroups, type GroupView } from '@/components/groups/model'
 import {
   addSource,
   assignSource,
@@ -35,7 +36,7 @@ import {
   DialogHeader,
   DialogFooter,
 } from '@/components/ui/dialog'
-import { Input } from '@/components/ui/input'
+import { SearchInput } from '@/components/ui/input'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -43,16 +44,16 @@ import {
   DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
+  MoreMenu,
 } from '@/components/ui/menu'
-import { Spinner } from '@/components/ui/misc'
-import { api, errorMessage } from '@/lib/api'
-import { request } from '@/lib/intent'
+import { SectionHeader, Spinner } from '@/components/ui/misc'
+import { errorMessage } from '@/lib/api'
+import { queries } from '@/lib/query'
 import { referencesTo } from '@/lib/refs'
 import type { Source } from '@/lib/types'
-import { cn } from '@/lib/utils'
-import { lineOf } from '@/lib/yaml'
+import { cn, finds, quoted } from '@/lib/utils'
 import {
-  apply,
+  change,
   diagnosticsAt,
   docOf,
   undoAction,
@@ -61,34 +62,90 @@ import {
   useEditor,
 } from '@/store/editor'
 
-import { groupInfos, type GroupInfo } from './helpers'
 import { RefineSheet } from './refine-sheet'
 import { refinement, describe } from './refinement'
-import { SectionHeader, Problems } from './section'
 
-function showInYAML(profileId: string | null, p: Provider) {
-  const line = lineOf(useEditor.getState().text, p.node)
-  navigate(`/p/${profileId}/yaml`)
-  if (line) request({ kind: 'line', line })
+/** The names devices get the nodes of a provider under, once they are known. */
+const nodesOf = (provider: string): string[] =>
+  (useEditor.getState().inspection?.nodes ?? [])
+    .filter((n) => n.source === provider)
+    .map((n) => n.name)
+
+/** What a source a profile starts using joined, said after the fact. */
+function joinedText(joined: string[], groups: GroupView[]): string {
+  if (joined.length > 0) return `已加入策略组${quoted(joined)}`
+  const all = groups.filter((g) => g.allProviders)
+  if (all.length > 0) return `已自动加入 ${all.length} 个策略组`
+  return '尚未关联策略组，可在「策略组」中添加该来源'
 }
 
-const SYNTAX = 'YAML 语法错误，请先在 YAML 页修复'
+/** Makes the profile use a source; says what that did, or nothing when it could not. */
+export function takeSource(src: Source): string | undefined {
+  let said: string | undefined
+  change(`选用 ${src.name}`, (d) => {
+    const { joined } = addSource(d, src)
+    said = joinedText(joined, readGroups(d))
+  })
+  return said
+}
+
+function assign({ name }: Provider, src: Source) {
+  if (change(`将 ${name} 关联至 ${src.name}`, (d) => assignSource(d, name, src.id)))
+    toast.success(`已将「${name}」关联至「${src.name}」`)
+}
+
+/** Stops the profile using a provider; asks first when that leaves something without nodes. */
+async function drop({ name }: Provider) {
+  const doc = docOf(useEditor.getState().text)
+  const users = readGroups(doc).filter((g) => g.use.includes(name))
+  const emptied = users.filter(
+    (g) => !g.allProviders && !g.allProxies && g.proxies.length === 0 && g.use.length === 1,
+  )
+  // Its nodes that groups, rules and dialers name, which then point nowhere.
+  const named = nodesOf(name).filter((n) => referencesTo(doc, n).length > 0)
+  if (emptied.length > 0 || named.length > 0) {
+    const ok = await confirm({
+      title: `从当前配置移除「${name}」？`,
+      description: (
+        <>
+          {users.length > 0 && `将同时从策略组${quoted(users.map((g) => g.name))}中移除该来源。`}
+          {emptied.length > 0 && (
+            <span className="mt-2 block text-warning">
+              {quoted(emptied.map((g) => g.name))}将不再包含任何节点。
+            </span>
+          )}
+          {named.length > 0 && (
+            <span className="mt-2 block text-warning">
+              {quoted(named.slice(0, 3))}
+              {named.length > 3 && ` 等 ${named.length} 个节点`}
+              仍被策略组、规则或前置代理引用。发布前请更新相关引用。
+            </span>
+          )}
+        </>
+      ),
+      confirm: '移除',
+      destructive: true,
+    })
+    if (!ok) return
+  }
+  if (change(`移除 ${name}`, (d) => dropSource(d, name)))
+    toast.success(`已从当前配置移除「${name}」`, {
+      description: '节点库和其他配置不受影响',
+      action: undoAction(),
+    })
+}
 
 /** The groups a provider's nodes end up in. */
-function GroupsLine({ name, groups }: { name: string; groups: GroupInfo[] }) {
+function GroupsLine({ name, groups }: { name: string; groups: GroupView[] }) {
   const inspection = useEditor((s) => s.inspection)
   const users = useMemo(() => {
-    const draws = (g: GroupInfo) => g.allProviders || g.use.includes(name)
-    const own = new Set(
-      (inspection?.nodes ?? []).filter((n) => n.source === name).map((n) => n.name),
-    )
-    // Until its nodes are known, the groups that draw on it; then where they
-    // are, past filters and the groups they connect through.
-    if (!inspection || own.size === 0) return groups.filter(draws).map((g) => g.name)
+    const own = new Set(nodesOf(name))
     return groups
       .filter((g) => {
-        const members = inspection.groups[g.name]?.members
-        return members ? members.some((m) => own.has(m)) : draws(g)
+        // Until its nodes are known, the groups that draw on it; then where
+        // they are, past filters and the groups they connect through.
+        const members = own.size > 0 && inspection?.groups[g.name]?.members
+        return members ? members.some((m) => own.has(m)) : g.allProviders || g.use.includes(name)
       })
       .map((g) => g.name)
   }, [inspection, name, groups])
@@ -103,55 +160,32 @@ function GroupsLine({ name, groups }: { name: string; groups: GroupInfo[] }) {
   )
 }
 
-/** What a source a profile starts using joined, said after the fact. */
-function joinedText(joined: string[], groups: GroupInfo[]): string {
-  if (joined.length > 0) return `已加入策略组${joined.map((g) => `「${g}」`).join('')}`
-  const all = groups.filter((g) => g.allProviders)
-  if (all.length > 0) return `已自动加入 ${all.length} 个策略组`
-  return '尚未关联策略组，可在「策略组」中添加该来源'
-}
-
-/** Makes the profile use a source; says what that did, or nothing when it could not. */
-export function takeSource(src: Source): string | undefined {
-  let said: string | undefined
-  const ok = apply((d) => {
-    const { joined } = addSource(d, src)
-    said = joinedText(joined, groupInfos(d))
-  }, `选用 ${src.name}`)
-  if (!ok) toast.error(SYNTAX)
-  return said
-}
-
 /** What the nodes of a provider connect through. */
-function DialerControl({ provider, own }: { provider: Provider; own: string[] }) {
-  const set = (dialer: string) => {
-    const label = dialer
-      ? `${provider.name} 的前置代理设为 ${dialer}`
-      : `${provider.name} 移除前置代理`
-    if (!apply((d) => setDialer(d, provider.name, dialer), label)) toast.error(SYNTAX)
-  }
+function DialerControl({ provider: { name, dialer } }: { provider: Provider }) {
+  const set = (to: string) =>
+    change(to ? `${name} 的前置代理设为 ${to}` : `${name} 移除前置代理`, (d) =>
+      setDialer(d, name, to),
+    )
   return (
     <span className="flex shrink-0 items-center">
       <OutboundPicker
-        value={provider.dialer}
+        value={dialer}
         onChange={set}
         include={['groups', 'proxies']}
-        exclude={own}
+        exclude={nodesOf(name)}
         align="end"
         trigger={
           <Button
             variant="ghost"
             size="xs"
-            className={cn('max-w-48', !provider.dialer && 'text-muted-foreground')}
+            className={cn('max-w-48', !dialer && 'text-muted-foreground')}
           >
             <LinkIcon />
-            <span className="truncate">
-              {provider.dialer ? `经「${provider.dialer}」` : '前置代理'}
-            </span>
+            <span className="truncate">{dialer ? `经「${dialer}」` : '前置代理'}</span>
           </Button>
         }
       />
-      {provider.dialer && (
+      {dialer && (
         <Button
           variant="ghost"
           size="icon-xs"
@@ -178,20 +212,14 @@ function AssignSource({
   onAdd: () => void
 }) {
   return (
-    // Not modal: a modal menu takes back the focus the sheet an item opens
-    // gives its first field.
-    <DropdownMenu modal={false}>
+    <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button size="sm" className="justify-self-start">
           选择来源
           <ChevronDownIcon />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent
-        align="start"
-        className="max-h-80 overflow-y-auto"
-        onCloseAutoFocus={(e) => e.preventDefault()}
-      >
+      <DropdownMenuContent align="start" className="max-h-80 overflow-y-auto">
         {choices.length > 0 && (
           <>
             <DropdownMenuLabel>节点库</DropdownMenuLabel>
@@ -213,6 +241,128 @@ function AssignSource({
   )
 }
 
+function ProviderMenu({ provider, children }: { provider: Provider; children?: ReactNode }) {
+  return (
+    <MoreMenu label={'管理 ' + provider.name}>
+      {children}
+      <DropdownMenuItem onSelect={() => showInYaml(provider.node)}>
+        <SquareCodeIcon />在 YAML 中查看
+      </DropdownMenuItem>
+      <DropdownMenuSeparator />
+      <DropdownMenuItem destructive onSelect={() => void drop(provider)}>
+        <Trash2Icon />
+        从当前配置移除
+      </DropdownMenuItem>
+    </MoreMenu>
+  )
+}
+
+/** Problems of a provider, besides those `shown` in another way. */
+function ProviderProblems({ name, shown }: { name: string; shown: string[] }) {
+  const problems = diagnosticsAt(useDiagnostics(), 'proxy-providers', name).filter(
+    ({ code }) => !code || !shown.includes(code),
+  )
+  return problems.length > 0 && <ProblemNotice problems={problems} />
+}
+
+/** Lists the sources of the library to pick some for the profile. */
+function SourcePicker({
+  choices,
+  onNew,
+  onDone,
+}: {
+  /** Sources of the library the profile does not use yet. */
+  choices: Source[]
+  onNew: () => void
+  onDone: () => void
+}) {
+  const library = useQuery(queries.sources)
+  const [search, setSearch] = useState('')
+  const [selected, setSelected] = useState<string[]>([])
+  const found = choices.filter((s) => finds(search, s.name))
+  const picked = choices.filter((s) => selected.includes(s.id))
+
+  const take = () => {
+    const taken = change('选用 ' + picked.map((s) => s.name).join('、'), (d) => {
+      for (const src of picked) addSource(d, src)
+    })
+    if (!taken) return
+    onDone()
+    toast.success('已选用 ' + picked.length + ' 个来源', {
+      description: '已写入草稿',
+      action: undoAction(),
+    })
+  }
+
+  return (
+    <>
+      <DialogHeader>
+        <DialogTitle>从节点库添加</DialogTitle>
+        <DialogDescription>可选择多个来源，订阅将自动更新。</DialogDescription>
+      </DialogHeader>
+      {choices.length > 0 && (
+        <SearchInput
+          placeholder="搜索订阅或自建节点"
+          aria-label="搜索节点库"
+          value={search}
+          onChange={setSearch}
+        />
+      )}
+      <div className="max-h-[45dvh] divide-y overflow-auto rounded-lg border">
+        {found.map((s) => (
+          <label
+            key={s.id}
+            className="flex cursor-pointer items-center gap-3 p-3 text-sm hover:bg-muted"
+          >
+            <input
+              type="checkbox"
+              className="size-4 accent-brand"
+              checked={selected.includes(s.id)}
+              onChange={(e) =>
+                setSelected(
+                  e.target.checked ? [...selected, s.id] : selected.filter((id) => id !== s.id),
+                )
+              }
+            />
+            <span className="min-w-0 flex-1 truncate">{s.name}</span>
+            <span className="text-xs text-muted-foreground">
+              {s.kind === 'subscription' ? '订阅' : '自建'} · {s.state.count} 个节点
+            </span>
+          </label>
+        ))}
+        {found.length === 0 && (
+          <p className="p-5 text-center text-sm text-muted-foreground">
+            {library.isPending
+              ? '正在读取…'
+              : library.isError
+                ? errorMessage(library.error)
+                : choices.length > 0
+                  ? '未找到匹配的来源'
+                  : library.data.length > 0
+                    ? '已使用节点库中的全部来源'
+                    : '节点库暂无可用来源'}
+          </p>
+        )}
+      </div>
+      <DialogFooter>
+        <Button
+          className="mr-auto"
+          variant={choices.length > 0 ? 'ghost' : 'default'}
+          onClick={onNew}
+        >
+          <PlusIcon />
+          新建并添加
+        </Button>
+        {choices.length > 0 && (
+          <Button disabled={picked.length === 0} onClick={take}>
+            添加到当前配置{picked.length > 0 && ' · ' + picked.length}
+          </Button>
+        )}
+      </DialogFooter>
+    </>
+  )
+}
+
 export function ProfileSources({
   onAdd,
   onShowNodes,
@@ -225,173 +375,29 @@ export function ProfileSources({
   onPicking: (open: boolean) => void
 }) {
   const [editing, setEditing] = useState('')
-  const [search, setSearch] = useState('')
-  const [selected, setSelected] = useState<string[]>([])
   const doc = useDoc()
-  const profileId = useEditor((s) => s.profileId)
   const states = useEditor((s) => s.inspection?.providers)
-  const nodes = useEditor((s) => s.inspection?.nodes)
-  const diagnostics = useDiagnostics()
-  const library = useQuery({ queryKey: ['sources'], queryFn: api.sources })
+  const library = useQuery(queries.sources)
   const providers = useMemo(() => providersOf(doc), [doc])
-  const groups = useMemo(() => groupInfos(doc), [doc])
+  const groups = useMemo(() => readGroups(doc), [doc])
   const list = library.data ?? []
-  const has = (id: string | null) => list.some((s) => s.id === id)
   // Slots of a shared profile, and sources the library no longer has.
-  const waiting = providers.filter((p) => p.id === '' || (p.id && library.isSuccess && !has(p.id)))
-  const usedBy = (src: Source) => providers.find((p) => p.id === src.id)
-  const choices = list.filter((s) => !usedBy(s))
-  const nodesOf = (provider: string) =>
-    (nodes ?? []).filter((n) => n.source === provider).map((n) => n.name)
-
+  const waiting = providers.filter(
+    (p) => p.id === '' || (p.id && library.isSuccess && !list.some((s) => s.id === p.id)),
+  )
   const chosen = providers.flatMap((p) => {
     const src = list.find((s) => s.id === p.id)
     return src ? [{ p, src }] : []
   })
+  const choices = list.filter((s) => !providers.some((p) => p.id === s.id))
+
   const provider = providers.find((p) => p.name === editing)
-  const filtered = choices.filter((s) => s.name.toLowerCase().includes(search.trim().toLowerCase()))
-  const picked = choices.filter((s) => selected.includes(s.id))
-  const closePicker = () => {
-    onPicking(false)
-    setSelected([])
-    setSearch('')
-  }
-  const takePicked = () => {
-    if (
-      !apply(
-        (d) => {
-          for (const src of picked) addSource(d, src)
-        },
-        '选用 ' + picked.map((s) => s.name).join('、'),
-      )
-    ) {
-      toast.error(SYNTAX)
-      return
-    }
-    closePicker()
-    toast.success('已选用 ' + picked.length + ' 个来源', {
-      description: '已写入草稿',
-      action: undoAction(),
-    })
-  }
-
-  const drop = async (p: Provider) => {
-    const current = docOf(useEditor.getState().text)
-    const lists = groupInfos(current).filter((g) => g.use.includes(p.name))
-    // Groups left with nothing to choose from.
-    const emptied = lists.filter(
-      (g) => !g.allProviders && !g.allProxies && g.proxies.length === 0 && g.use.length === 1,
-    )
-    // Nodes of it named in groups, rules and dialers, which then point nowhere.
-    const named = nodesOf(p.name).filter((n) => referencesTo(current, n).length > 0)
-    if (emptied.length > 0 || named.length > 0) {
-      const ok = await confirm({
-        title: `从当前配置移除「${p.name}」？`,
-        description: (
-          <>
-            {lists.length > 0 &&
-              `将同时从策略组${lists.map((g) => `「${g.name}」`).join('、')}中移除该来源。`}
-            {emptied.length > 0 && (
-              <span className="mt-2 block text-warning">
-                {emptied.map((g) => `「${g.name}」`).join('')}将不再包含任何节点。
-              </span>
-            )}
-            {named.length > 0 && (
-              <span className="mt-2 block text-warning">
-                {named
-                  .slice(0, 3)
-                  .map((n) => `「${n}」`)
-                  .join('')}
-                {named.length > 3 ? ` 等 ${named.length} 个节点` : ''}
-                仍被策略组、规则或前置代理引用。发布前请更新相关引用。
-              </span>
-            )}
-          </>
-        ),
-        confirm: '移除',
-        destructive: true,
-      })
-      if (!ok) return
-    }
-    if (!apply((d) => dropSource(d, p.name), `移除 ${p.name}`)) {
-      toast.error(SYNTAX)
-      return
-    }
-    toast.success(`已从当前配置移除「${p.name}」`, {
-      description: '节点库和其他配置不受影响',
-      action: undoAction(),
-    })
-  }
-
-  const assign = (p: Provider, s: Source) => {
-    if (!apply((d) => assignSource(d, p.name, s.id), `将 ${p.name} 关联至 ${s.name}`)) {
-      toast.error(SYNTAX)
-      return
-    }
-    toast.success(`已将「${p.name}」关联至「${s.name}」`)
-  }
-
-  const remove = async (p: Provider) => {
-    const ok = await confirm({
-      title: `删除「${p.name}」？`,
-      description: '将同时移除策略组中的相关引用。',
-      confirm: '删除',
-      destructive: true,
-    })
-    if (!ok) return
-    if (!apply((d) => dropSource(d, p.name), `删除 ${p.name}`)) toast.error(SYNTAX)
-  }
-
-  const problemsOf = (name: string) =>
-    diagnosticsAt(diagnostics, 'proxy-providers', name).filter((d) => d.code !== 'unused-source')
-
-  const waitingCard = (p: Provider) => (
-    <div
-      key={p.name}
-      data-provider={p.name}
-      className="grid gap-2 rounded-xl border border-dashed p-4"
-    >
-      <div className="flex items-center gap-2">
-        <div className="grid min-w-0 flex-1 gap-1">
-          <strong className="truncate text-sm font-medium">{p.name}</strong>
-          <span className="text-xs text-muted-foreground">
-            {p.id === '' ? '待关联' : '原来源已移除'}
-          </span>
-        </div>
-        <AssignSource
-          choices={choices}
-          onPick={(s) => assign(p, s)}
-          onAdd={() =>
-            onAdd((saved) => {
-              assign(p, saved)
-              return undefined
-            })
-          }
-        />
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button variant="ghost" size="icon-sm" aria-label={'管理 ' + p.name}>
-              <MoreHorizontalIcon />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            <DropdownMenuItem onSelect={() => showInYAML(profileId, p)}>
-              <SquareCodeIcon />在 YAML 中查看
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem destructive onSelect={() => void remove(p)}>
-              <Trash2Icon />
-              从当前配置移除
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </div>
-      <div className="flex text-xs">
-        <GroupsLine name={p.name} groups={groups} />
-      </div>
-      <Problems items={problemsOf(p.name).filter((d) => d.code !== 'missing-source')} />
-    </div>
-  )
+  const gone = editing !== '' && !provider
+  useEffect(() => {
+    if (!gone) return
+    toast.error(`「${editing}」已在其他地方移除或重命名，未写入草稿的设置已放弃`)
+    setEditing('')
+  }, [gone, editing])
 
   return (
     <>
@@ -402,7 +408,37 @@ export function ProfileSources({
             count={waiting.length}
             description="关联节点来源后将保留原有策略组和规则。"
           />
-          {waiting.map(waitingCard)}
+          {waiting.map((p) => (
+            <div
+              key={p.name}
+              data-provider={p.name}
+              className="grid gap-2 rounded-xl border border-dashed p-4"
+            >
+              <div className="flex items-center gap-2">
+                <div className="grid min-w-0 flex-1 gap-1">
+                  <strong className="truncate text-sm font-medium">{p.name}</strong>
+                  <span className="text-xs text-muted-foreground">
+                    {p.id === '' ? '待关联' : '原来源已移除'}
+                  </span>
+                </div>
+                <AssignSource
+                  choices={choices}
+                  onPick={(src) => assign(p, src)}
+                  onAdd={() =>
+                    onAdd((saved) => {
+                      assign(p, saved)
+                      return undefined
+                    })
+                  }
+                />
+                <ProviderMenu provider={p} />
+              </div>
+              <div className="flex text-xs">
+                <GroupsLine name={p.name} groups={groups} />
+              </div>
+              <ProviderProblems name={p.name} shown={['unused-source', 'missing-source']} />
+            </div>
+          ))}
         </section>
       )}
       <section className="grid gap-4">
@@ -428,12 +464,12 @@ export function ProfileSources({
           <div className="grid min-w-0 divide-y rounded-xl border bg-card shadow-xs">
             {chosen.map(({ p, src }) => {
               const state = states?.[p.name] ?? src.state
-              const detail = describe(refinement(p))
               const Icon = src.kind === 'subscription' ? GlobeIcon : ListIcon
               return (
                 <div key={p.name} data-provider={p.name} className="grid min-w-0 gap-2.5 p-4">
                   <div className="flex min-w-0 items-center gap-2">
                     <button
+                      type="button"
                       className="flex min-w-0 flex-1 items-center gap-3 text-left"
                       onClick={() => setEditing(p.name)}
                     >
@@ -443,8 +479,8 @@ export function ProfileSources({
                       <span className="grid min-w-0 gap-0.5">
                         <span className="truncate text-sm font-medium">{p.name}</span>
                         <span className="truncate text-xs text-muted-foreground">
-                          {src.name !== p.name ? src.name + ' · ' : ''}
-                          {detail || '继承节点库设置'}
+                          {src.name !== p.name && src.name + ' · '}
+                          {describe(refinement(p)) || '继承节点库设置'}
                         </span>
                       </span>
                     </button>
@@ -452,12 +488,12 @@ export function ProfileSources({
                       size="xs"
                       variant="ghost"
                       onClick={() => onShowNodes(p.name)}
-                      className="tabular text-brand"
+                      className="tabular-nums text-brand"
                     >
                       {state.status === 'pending' ? (
                         <Spinner />
                       ) : (
-                        state.count + ' / ' + (state.total ?? src.state.count)
+                        `${state.count} / ${state.total ?? src.state.count}`
                       )}{' '}
                       <span className="hidden sm:inline">个节点</span>
                     </Button>
@@ -465,34 +501,19 @@ export function ProfileSources({
                       <SlidersHorizontalIcon />
                       节点设置
                     </Button>
-                    <DropdownMenu>
-                      <DropdownMenuTrigger asChild>
-                        <Button size="icon-sm" variant="ghost" aria-label={'管理 ' + p.name}>
-                          <MoreHorizontalIcon />
-                        </Button>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="end">
-                        <DropdownMenuItem onSelect={() => onShowNodes(p.name)}>
-                          <ListTreeIcon />
-                          查看节点
-                        </DropdownMenuItem>
-                        <DropdownMenuItem onSelect={() => showInYAML(profileId, p)}>
-                          <SquareCodeIcon />在 YAML 中查看
-                        </DropdownMenuItem>
-                        <DropdownMenuSeparator />
-                        <DropdownMenuItem destructive onSelect={() => void drop(p)}>
-                          <Trash2Icon />
-                          从当前配置移除
-                        </DropdownMenuItem>
-                      </DropdownMenuContent>
-                    </DropdownMenu>
+                    <ProviderMenu provider={p}>
+                      <DropdownMenuItem onSelect={() => onShowNodes(p.name)}>
+                        <ListTreeIcon />
+                        查看节点
+                      </DropdownMenuItem>
+                    </ProviderMenu>
                   </div>
                   <div className="flex min-w-0 items-center justify-between gap-2 text-xs">
                     <GroupsLine name={p.name} groups={groups} />
-                    <DialerControl provider={p} own={nodesOf(p.name)} />
+                    <DialerControl provider={p} />
                   </div>
                   {state.error && <p className="text-xs text-warning">{state.error}</p>}
-                  <Problems items={problemsOf(p.name)} />
+                  <ProviderProblems name={p.name} shown={['unused-source']} />
                 </div>
               )
             })}
@@ -504,73 +525,16 @@ export function ProfileSources({
           <RefineSheet key={provider.name} provider={provider} onDone={() => setEditing('')} />
         )}
       </Dialog>
-      <Dialog open={picking} onOpenChange={(open) => !open && closePicker()}>
+      <Dialog open={picking} onOpenChange={onPicking}>
         <DialogContent>
-          <DialogHeader>
-            <DialogTitle>从节点库添加</DialogTitle>
-            <DialogDescription>可选择多个来源，订阅将自动更新。</DialogDescription>
-          </DialogHeader>
-          {choices.length > 0 && (
-            <Input
-              placeholder="搜索订阅或自建节点"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
-          )}
-          <div className="max-h-[45dvh] divide-y overflow-auto rounded-lg border">
-            {filtered.map((s) => (
-              <label
-                key={s.id}
-                className="flex cursor-pointer items-center gap-3 p-3 text-sm hover:bg-muted"
-              >
-                <input
-                  type="checkbox"
-                  className="size-4 accent-brand"
-                  checked={selected.includes(s.id)}
-                  onChange={(e) =>
-                    setSelected(
-                      e.target.checked ? [...selected, s.id] : selected.filter((id) => id !== s.id),
-                    )
-                  }
-                />
-                <span className="min-w-0 flex-1 truncate">{s.name}</span>
-                <span className="text-xs text-muted-foreground">
-                  {s.kind === 'subscription' ? '订阅' : '自建'} · {s.state.count} 个节点
-                </span>
-              </label>
-            ))}
-            {!filtered.length && (
-              <p className="p-5 text-center text-sm text-muted-foreground">
-                {library.isPending
-                  ? '正在读取…'
-                  : library.isError
-                    ? errorMessage(library.error)
-                    : choices.length
-                      ? '未找到匹配的来源'
-                      : list.length
-                        ? '已使用节点库中的全部来源'
-                        : '节点库暂无可用来源'}
-              </p>
-            )}
-          </div>
-          <DialogFooter>
-            <Button
-              className="mr-auto"
-              variant={choices.length ? 'ghost' : 'default'}
-              onClick={() => {
-                closePicker()
-                onAdd()
-              }}
-            >
-              <PlusIcon />
-              新建并添加
-            </Button>
-            {choices.length > 0 && (
-              <Button disabled={!picked.length} onClick={takePicked}>
-                添加到当前配置{picked.length ? ' · ' + picked.length : ''}
-              </Button>
-            )}
-          </DialogFooter>
+          <SourcePicker
+            choices={choices}
+            onNew={() => {
+              onPicking(false)
+              onAdd()
+            }}
+            onDone={() => onPicking(false)}
+          />
         </DialogContent>
       </Dialog>
     </>

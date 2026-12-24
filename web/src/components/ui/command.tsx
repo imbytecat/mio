@@ -18,7 +18,7 @@ export function Command({ className, ...props }: ComponentProps<typeof C>) {
 
 export function CommandInput({ className, ...props }: ComponentProps<typeof C.Input>) {
   return (
-    <div className="flex items-center gap-2 border-b px-3" cmdk-input-wrapper="">
+    <div className="flex items-center gap-2 border-b px-3">
       <SearchIcon className="size-4 shrink-0 text-muted-foreground" />
       <C.Input
         className={cn(

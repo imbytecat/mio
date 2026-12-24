@@ -23,7 +23,8 @@ import { Field, Input, Textarea } from '@/components/ui/input'
 import { Segmented, Select } from '@/components/ui/menu'
 import { Glow } from '@/components/ui/misc'
 import { api, errorMessage } from '@/lib/api'
-import { queryClient } from '@/lib/query'
+import { isHTTP } from '@/lib/library'
+import { queries, queryClient } from '@/lib/query'
 import { cn } from '@/lib/utils'
 import { parseDoc } from '@/lib/yaml'
 import { flush } from '@/store/editor'
@@ -81,8 +82,8 @@ function Choice({
 /** First run and "新建配置": start from a template, pasted YAML, a URL or a copy. */
 export function Onboarding() {
   const templates = useQuery({ queryKey: ['templates'], queryFn: api.templates })
-  const profiles = useQuery({ queryKey: ['profiles'], queryFn: api.profiles })
-  const library = useQuery({ queryKey: ['sources'], queryFn: api.sources })
+  const profiles = useQuery(queries.profiles)
+  const library = useQuery(queries.sources)
   const [selected, setSelected] = useState<string[]>([])
   const [start, setStart] = useState(true)
   const [mode, setMode] = useState<AddMode | null>(null)
@@ -119,9 +120,9 @@ export function Onboarding() {
       }
     },
     onSuccess: (p) => {
-      void queryClient.invalidateQueries({ queryKey: ['profiles'] })
-      void queryClient.invalidateQueries({ queryKey: ['sources'] })
-      void queryClient.invalidateQueries({ queryKey: ['rulesets'] })
+      void queryClient.invalidateQueries(queries.profiles)
+      void queryClient.invalidateQueries(queries.sources)
+      void queryClient.invalidateQueries(queries.ruleSets)
       // A shared config wants its subscriptions first.
       navigate(source === 'yaml' && hasSlots(yaml) ? `/p/${p.id}/proxies` : `/p/${p.id}`)
     },
@@ -141,7 +142,7 @@ export function Onboarding() {
   const valid =
     (source === 'template' && template) ||
     (source === 'yaml' && yaml.trim()) ||
-    (source === 'url' && /^https?:\/\/\S+$/.test(url.trim())) ||
+    (source === 'url' && isHTTP(url)) ||
     (source === 'copy' && from)
 
   if (profiles.isPending) return null
@@ -233,17 +234,15 @@ export function Onboarding() {
   return (
     <div className="relative isolate min-h-full overflow-hidden bg-app px-4 py-12 sm:py-16">
       <Glow />
-      {
-        <Button
-          variant="ghost"
-          size="sm"
-          className="absolute top-4 left-4 text-muted-foreground"
-          onClick={() => (first ? setStart(true) : history.back())}
-        >
-          <ArrowLeftIcon />
-          返回
-        </Button>
-      }
+      <Button
+        variant="ghost"
+        size="sm"
+        className="absolute top-4 left-4 text-muted-foreground"
+        onClick={() => (first ? setStart(true) : history.back())}
+      >
+        <ArrowLeftIcon />
+        返回
+      </Button>
       <div className="mx-auto grid max-w-2xl gap-7">
         <div className="flex flex-col items-center text-center">
           <img src={logo} alt="" className="mb-5 size-11 drop-shadow-sm" />
@@ -251,52 +250,22 @@ export function Onboarding() {
             {first ? '创建首个配置' : '新建配置'}
           </h1>
         </div>
-        <div className="grid gap-5 rounded-xl bg-card p-5 shadow-panel sm:p-6">
+        <form
+          className="grid gap-5 rounded-xl bg-card p-5 shadow-panel sm:p-6"
+          onSubmit={(e) => {
+            e.preventDefault()
+            if (valid && !create.isPending) create.mutate(undefined)
+          }}
+        >
           <Segmented
             className="max-sm:grid max-sm:grid-cols-2"
             value={source}
             onChange={setSource}
             options={[
-              {
-                value: 'template',
-                label: (
-                  <>
-                    <LayoutTemplateIcon />
-                    模板
-                  </>
-                ),
-              },
-              {
-                value: 'yaml',
-                label: (
-                  <>
-                    <ClipboardPasteIcon />
-                    粘贴 YAML
-                  </>
-                ),
-              },
-              {
-                value: 'url',
-                label: (
-                  <>
-                    <DownloadIcon />
-                    通过链接导入
-                  </>
-                ),
-              },
-              ...(first
-                ? []
-                : [
-                    {
-                      value: 'copy' as const,
-                      label: (
-                        <>
-                          <CopyIcon />
-                          复制配置
-                        </>
-                      ),
-                    },
-                  ]),
+              { value: 'template', label: '模板', icon: <LayoutTemplateIcon /> },
+              { value: 'yaml', label: '粘贴 YAML', icon: <ClipboardPasteIcon /> },
+              { value: 'url', label: '通过链接导入', icon: <DownloadIcon /> },
+              ...(first ? [] : [{ value: 'copy' as const, label: '复制配置', icon: <CopyIcon /> }]),
             ]}
           />
           {source === 'template' && (
@@ -318,6 +287,7 @@ export function Onboarding() {
               label="节点来源"
               aside={
                 <button
+                  type="button"
                   className="text-xs text-brand"
                   onClick={() =>
                     setSelected(
@@ -353,7 +323,7 @@ export function Onboarding() {
           )}
           {source === 'yaml' && (
             <Field
-              label="Mihomo 配置"
+              label="Clash / Mihomo 配置"
               hint="节点和远程规则集将保存到共享库。"
               aside={
                 <Button
@@ -422,11 +392,11 @@ export function Onboarding() {
             />
           </Field>
           <div className="flex justify-end">
-            <Button disabled={!valid || create.isPending} onClick={() => create.mutate(undefined)}>
+            <Button type="submit" disabled={!valid || create.isPending}>
               {create.isPending ? '正在创建…' : '创建并打开'}
             </Button>
           </div>
-        </div>
+        </form>
       </div>
     </div>
   )

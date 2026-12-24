@@ -1,3 +1,4 @@
+import { isHTTP, withInterval } from '@/lib/library'
 import type {
   Behavior,
   RuleSet,
@@ -6,6 +7,7 @@ import type {
   RuleSetView,
   SkipKind,
 } from '@/lib/types'
+import { finds } from '@/lib/utils'
 
 export const BEHAVIORS: Behavior[] = ['domain', 'ipcidr', 'classical']
 
@@ -17,7 +19,7 @@ export const BEHAVIOR: Record<Behavior, { label: string; hint: string }> = {
 
 export const SKIP_KIND: Record<SkipKind, { label: string; tone: 'warning' | 'outline' }> = {
   misfit: { label: '内容类型不符', tone: 'warning' },
-  unsupported: { label: '输出格式不支持', tone: 'warning' },
+  unsupported: { label: '无法转换', tone: 'warning' },
   invalid: { label: '无法识别', tone: 'warning' },
   ignored: { label: '已忽略', tone: 'outline' },
 }
@@ -32,9 +34,13 @@ export const INTERVALS = [
   { value: '604800', label: '每周' },
 ]
 
-export function intervalLabel(interval: number | undefined): string {
-  const v = interval && interval !== 86400 ? String(interval) : ''
-  return INTERVALS.find((i) => i.value === v)?.label ?? `每 ${v} 秒`
+/** An interval as the options have it. */
+const intervalOf = (seconds: number | undefined): string =>
+  seconds && seconds !== 86400 ? String(seconds) : ''
+
+export function intervalLabel(seconds: number | undefined): string {
+  const value = intervalOf(seconds)
+  return withInterval(INTERVALS, value).find((i) => i.value === value)!.label
 }
 
 /** A set as the editor holds it. */
@@ -56,23 +62,9 @@ export function formOf(set: RuleSetSpec | null, start: Partial<RuleSetForm> = {}
     kind: set?.kind ?? 'remote',
     behavior: set?.behavior ?? 'domain',
     url: set?.url ?? '',
-    interval: set?.interval && set.interval !== 86400 ? String(set.interval) : '',
+    interval: intervalOf(set?.interval),
     text: set?.text ?? '',
     ...start,
-  }
-}
-
-/** What a set of the library is, without what the library adds. */
-export function specOfSet(set: RuleSet): RuleSetSpec {
-  const { name, kind, behavior, note, url, interval, text } = set
-  return {
-    name,
-    kind,
-    behavior,
-    ...(note ? { note } : {}),
-    ...(url ? { url } : {}),
-    ...(interval ? { interval } : {}),
-    ...(text !== undefined ? { text } : {}),
   }
 }
 
@@ -106,8 +98,7 @@ export function validateForm(f: RuleSetForm, taken: string[]): FormErrors {
   else if (Array.from(name).length > 64) errors.name = '名称不能超过 64 个字符'
   else if (name.includes(',')) errors.name = '名称不能包含英文逗号'
   else if (taken.includes(name)) errors.name = '规则库中已存在同名规则集'
-  if (f.kind === 'remote' && !/^https?:\/\/[^\s/]+\S*$/.test(f.url.trim()))
-    errors.url = '请输入有效的 HTTP 或 HTTPS 地址'
+  if (f.kind === 'remote' && !isHTTP(f.url)) errors.url = '请输入有效的 HTTP 或 HTTPS 地址'
   if (f.kind === 'manual' && ruleLines(f.text).length === 0) errors.text = '请至少添加一条规则'
   return errors
 }
@@ -131,38 +122,34 @@ export function skippedLines(view: Pick<RuleSetView, 'skipped'>): number {
   return view.skipped.reduce((n, g) => n + g.count, 0)
 }
 
-/** A name for a list from the file its address ends in, such as Netflix for …/Netflix.list. */
-export function nameFromURL(raw: string): string {
+/** An address with the file it ends in, or null for a text that is none. */
+function parseURL(raw: string): { host: string; file: string } | null {
   try {
-    const path = new URL(raw.trim()).pathname.split('/').filter(Boolean)
-    const file = decodeURIComponent(path[path.length - 1] ?? '')
-    return file
-      .replace(/\.(list|txt|ya?ml|conf|json|mrs|srs)$/i, '')
-      .replaceAll(',', ' ')
-      .trim()
-      .slice(0, 64)
+    const { host, pathname } = new URL(raw.trim())
+    return { host, file: decodeURIComponent(pathname.split('/').filter(Boolean).at(-1) ?? '') }
   } catch {
-    return ''
+    return null
   }
 }
+
+/** A name for a list from the file its address ends in, such as Netflix for …/Netflix.list. */
+export const nameFromURL = (raw: string): string =>
+  (parseURL(raw)?.file ?? '')
+    .replace(/\.(list|txt|ya?ml|conf|json|mrs|srs)$/i, '')
+    .replaceAll(',', ' ')
+    .trim()
+    .slice(0, 64)
 
 /** Where a remote list comes from, in a few words. */
 export function urlLabel(raw: string): string {
-  try {
-    const u = new URL(raw)
-    const file = decodeURIComponent(u.pathname.split('/').filter(Boolean).pop() ?? '')
-    return file ? `${u.host} · ${file}` : u.host
-  } catch {
-    return raw
-  }
+  const url = parseURL(raw)
+  if (!url) return raw
+  return url.file ? `${url.host} · ${url.file}` : url.host
 }
 
 /** Whether a search finds a set: by name, note or address. */
-export function findsSet(set: RuleSet, query: string): boolean {
-  const q = query.trim().toLowerCase()
-  if (!q) return true
-  return [set.name, set.note ?? '', set.url ?? ''].some((t) => t.toLowerCase().includes(q))
-}
+export const findsSet = (set: RuleSet, search: string): boolean =>
+  finds(search, set.name, set.note, set.url)
 
 const IPV4 = /^(\d{1,3})(\.\d{1,3}){3}$/
 

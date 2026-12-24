@@ -14,19 +14,14 @@ import { Link } from 'wouter'
 import logo from '@/assets/mio.svg'
 import { Button } from '@/components/ui/button'
 import { confirm } from '@/components/ui/confirm'
-import { Badge, Card, Empty, Spinner } from '@/components/ui/misc'
+import { Badge, Card, Empty, Loading, Spinner } from '@/components/ui/misc'
 import { api, isCode, errorMessage } from '@/lib/api'
+import { copyText } from '@/lib/clipboard'
 import { channelLabel, systemEnvironment, systemStats, systemSummary } from '@/lib/system'
 import type { SystemInfo } from '@/lib/types'
-import { copyText } from '@/lib/utils'
 
 const releases = 'https://github.com/imbytecat/mio/releases'
 const composeUpdate = 'docker compose pull && docker compose up -d'
-
-async function copy(text: string, message: string) {
-  if (await copyText(text)) toast.success(message)
-  else toast.error('复制失败，请检查浏览器权限')
-}
 
 function VersionCard({
   info,
@@ -63,7 +58,7 @@ function VersionCard({
     const ok = await confirm({
       title: `更新至 Mio ${release.version}？`,
       description:
-        '安装前会自动备份配置并保留当前程序。安装完成后，Mio 将重启，面板和订阅服务会短暂中断。',
+        '安装前会自动备份数据库并保留当前程序。安装完成后，Mio 将重启，面板和订阅服务会短暂中断。',
       confirm: '安装并重启',
     })
     if (ok) install.mutate(release)
@@ -133,7 +128,7 @@ function VersionCard({
               <Button
                 variant="ghost"
                 size="sm"
-                onClick={() => void copy(composeUpdate, '已复制更新命令')}
+                onClick={() => void copyText(composeUpdate, '已复制更新命令')}
               >
                 <CopyIcon />
                 复制命令
@@ -180,12 +175,7 @@ export function SystemPage() {
     return () => window.clearTimeout(timer)
   }, [waitingFor, info?.version])
 
-  if (system.isPending)
-    return (
-      <div className="grid place-items-center py-16">
-        <Spinner />
-      </div>
-    )
+  if (system.isPending) return <Loading className="py-16" />
   if (!info) {
     return (
       <Empty
@@ -225,7 +215,7 @@ export function SystemPage() {
             {systemStats(info).map(([label, value]) => (
               <div key={label} className="px-4 even:border-l @2xl:px-5 @2xl:not-first:border-l">
                 <dt className="text-[13px] text-muted-foreground">{label}</dt>
-                <dd className="mt-1.5 text-base font-medium tracking-tight tabular @2xl:text-lg">
+                <dd className="mt-1.5 text-base font-medium tracking-tight tabular-nums @2xl:text-lg">
                   {value}
                 </dd>
               </div>
@@ -241,7 +231,7 @@ export function SystemPage() {
             variant="ghost"
             size="sm"
             className="text-muted-foreground"
-            onClick={() => void copy(systemSummary(info), '已复制系统信息')}
+            onClick={() => void copyText(systemSummary(info), '已复制系统信息')}
           >
             <CopyIcon />
             复制系统信息
@@ -252,7 +242,7 @@ export function SystemPage() {
             {systemEnvironment(info).map(([label, value]) => (
               <div key={label} className="flex items-center justify-between gap-3 py-3.5 text-sm">
                 <dt className="shrink-0 text-muted-foreground">{label}</dt>
-                <dd className="text-right wrap-anywhere tabular">{value}</dd>
+                <dd className="text-right wrap-anywhere tabular-nums">{value}</dd>
               </div>
             ))}
           </dl>

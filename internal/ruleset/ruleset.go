@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/imbytecat/mio/internal/rule"
 	"github.com/imbytecat/mio/internal/upstream"
 )
 
@@ -82,7 +83,7 @@ func (s *Spec) Clean() {
 
 // cleanText drops trailing spaces and the blank lines around a list.
 func cleanText(text string) string {
-	lines := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
+	lines := strings.Split(text, "\n")
 	for i, l := range lines {
 		lines[i] = strings.TrimRight(l, " \t\r")
 	}
@@ -127,7 +128,16 @@ func (s Spec) Lines() []string { return strings.Split(s.Text, "\n") }
 
 // Request is the download of a remote list.
 func (s Spec) Request() upstream.Request {
-	return upstream.Request{Kind: upstream.KindRule, URL: s.URL}
+	return upstream.Request{Kind: upstream.KindRule, URL: s.URL, Check: check}
+}
+
+// check fails for a download that is no list of rules.
+func check(body []byte) error {
+	list, err := rule.Parse(body)
+	if err != nil || len(list.Rules) > 0 {
+		return err
+	}
+	return errors.New("没有可以识别的规则：" + list.Skipped[0].Reason)
 }
 
 // Same reports whether two specs give devices the same rules: the same
@@ -151,12 +161,4 @@ func rules(text string) []string {
 		}
 	}
 	return out
-}
-
-// Set is a set of the library.
-type Set struct {
-	ID string
-	Spec
-	Created int64
-	Updated int64
 }

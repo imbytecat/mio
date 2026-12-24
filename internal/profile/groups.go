@@ -3,6 +3,7 @@ package profile
 import (
 	"cmp"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -17,6 +18,9 @@ type ProviderNode struct {
 	// `proxies`, where names are unique, so a node named like a group, a
 	// node of `proxies` or a node of an earlier provider gets a number.
 	As string
+	// Via is the outbound it connects through, as devices call it; "" when
+	// it connects directly.
+	Via string
 }
 
 // reserved are the names Mihomo gives outbounds of its own.
@@ -26,16 +30,8 @@ var reserved = append(slices.Clone(Builtins), "PASS-RULE", "GLOBAL")
 // the config's order. Providers missing from nodes are not known yet and
 // get nothing.
 func (c *Config) Place(nodes map[string][]node.Summary) map[string][]ProviderNode {
-	taken := map[string]bool{}
-	for _, name := range reserved {
-		taken[name] = true
-	}
-	for _, g := range c.Groups {
-		taken[g.Name] = true
-	}
-	for _, p := range c.Proxies {
-		taken[p.Name] = true
-	}
+	fixed := c.outbounds()
+	taken := maps.Clone(fixed)
 	out := map[string][]ProviderNode{}
 	for _, p := range c.ProxyProviders {
 		list, ok := nodes[p.Name]
@@ -53,6 +49,21 @@ func (c *Config) Place(nodes map[string][]node.Summary) map[string][]ProviderNod
 		}
 		out[p.Name] = placed
 	}
+	// Names mean the same whatever the providers hold when they are those of
+	// builtins, nodes of `proxies` or groups. Any other is first that of a
+	// node of the same provider, whatever devices call it.
+	for _, p := range c.ProxyProviders {
+		own := map[string]string{}
+		for _, n := range out[p.Name] {
+			if _, ok := own[n.Name]; !ok && !fixed[n.Name] {
+				own[n.Name] = n.As
+			}
+		}
+		for i, n := range out[p.Name] {
+			via := cmp.Or(p.DialerProxy, n.Dialer)
+			out[p.Name][i].Via = cmp.Or(own[via], via)
+		}
+	}
 	return out
 }
 
@@ -61,8 +72,8 @@ type GroupMembers struct {
 	Members []string
 	// Pending lists providers whose nodes are not known yet.
 	Pending []string
-	// Through lists the nodes of providers the group leaves out because
-	// they connect through it: picked, they would connect through themselves.
+	// Through lists the nodes the group leaves out because they connect
+	// through it: picked, they would connect through themselves.
 	Through []string
 }
 
@@ -112,18 +123,16 @@ func (c *Config) Members(providerNodes map[string][]ProviderNode) map[string]Gro
 	slices.Sort(allProxies)
 	slices.Sort(allProviders)
 
-	loops := c.loops(providerNodes)
+	through := c.through(providerNodes)
 	out := make(map[string]GroupMembers, len(c.Groups))
 	for _, g := range c.Groups {
-		out[g.Name] = c.members(g, providerNodes, types, original, allProxies, allProviders, loops)
+		out[g.Name] = c.members(g, providerNodes, types, original, allProxies, allProviders, through)
 	}
 	return out
 }
 
-// loops tells whether a node connects through a group: its dialer, or the
-// dialer of the node it connects through, and so on, is a group that can
-// pick the group, itself or through groups it lists.
-func (c *Config) loops(providerNodes map[string][]ProviderNode) func(group, node string) bool {
+// listedGroups are the other groups that each group lists as members.
+func (c *Config) listedGroups() map[string][]string {
 	lists := map[string][]string{}
 	for _, g := range c.Groups {
 		lists[g.Name] = nil
@@ -135,10 +144,19 @@ func (c *Config) loops(providerNodes map[string][]ProviderNode) func(group, node
 			}
 		}
 	}
+	return lists
+}
+
+// through tells which group a node connects through when that can pick the
+// given group, itself or through groups it lists: its dialer, or the dialer
+// of the node it connects through, and so on. There is none, "", for a node
+// the group can have as a member.
+func (c *Config) through(providerNodes map[string][]ProviderNode) func(group, node string) string {
+	lists := c.listedGroups()
 	dialer := map[string]string{}
 	for _, p := range c.ProxyProviders {
 		for _, n := range providerNodes[p.Name] {
-			dialer[n.As] = cmp.Or(p.DialerProxy, n.Dialer)
+			dialer[n.As] = n.Via
 		}
 	}
 	reach := map[string]map[string]bool{}
@@ -158,43 +176,46 @@ func (c *Config) loops(providerNodes map[string][]ProviderNode) func(group, node
 		reach[from] = r
 		return r
 	}
-	return func(group, node string) bool {
+	return func(group, node string) string {
 		seen := map[string]bool{node: true}
 		for d := dialer[node]; d != "" && !seen[d]; d = dialer[d] {
 			if _, ok := lists[d]; ok {
-				return picks(d)[group]
+				if picks(d)[group] {
+					return d
+				}
+				return ""
 			}
 			seen[d] = true
 		}
-		return false
+		return ""
 	}
 }
 
-func (c *Config) members(g Group, providerNodes map[string][]ProviderNode, types, original map[string]string, allProxies, allProviders []string, loops func(group, node string) bool) GroupMembers {
+func (c *Config) members(g Group, providerNodes map[string][]ProviderNode, types, original map[string]string, allProxies, allProviders []string, through func(group, node string) string) GroupMembers {
 	var result GroupMembers
 	// Nodes that connect through the group stay out of it.
-	take := func(n ProviderNode) bool {
-		if loops(g.Name, n.As) {
-			if !slices.Contains(result.Through, n.As) {
-				result.Through = append(result.Through, n.As)
-			}
-			return false
+	take := func(name string) bool {
+		if through(g.Name, name) == "" {
+			return true
 		}
-		return true
-	}
-	nameOf := func(m string) string {
-		if n, ok := original[m]; ok {
-			return n
+		if !slices.Contains(result.Through, name) {
+			result.Through = append(result.Through, name)
 		}
-		return m
+		return false
 	}
+	nameOf := func(m string) string { return cmp.Or(original[m], m) }
 	filters, _ := node.ParsePatterns(g.Filter)
 	excludes, _ := node.ParsePatterns(g.ExcludeFilter)
 	fallback := g.EmptyFallback
-	if fallback == "" {
+	if fallback == "" || !take(fallback) {
 		fallback = "COMPATIBLE"
 	}
-	listed := slices.Clone(g.Proxies)
+	var listed []string
+	for _, name := range g.Proxies {
+		if take(name) {
+			listed = append(listed, name)
+		}
+	}
 	use := g.Use
 	if g.IncludeAll || g.IncludeAllProviders {
 		use = allProviders
@@ -231,7 +252,7 @@ func (c *Config) members(g Group, providerNodes map[string][]ProviderNode, types
 		providers++
 		if filters == nil {
 			for _, n := range nodes {
-				if take(n) {
+				if take(n.As) {
 					members = append(members, n.As)
 				}
 			}
@@ -242,7 +263,7 @@ func (c *Config) members(g Group, providerNodes map[string][]ProviderNode, types
 			for _, n := range nodes {
 				if ok, _ := re.MatchString(n.Name); ok && !seen[n.Name] {
 					seen[n.Name] = true
-					if take(n) {
+					if take(n.As) {
 						members = append(members, n.As)
 					}
 				}
@@ -287,9 +308,6 @@ func (c *Config) members(g Group, providerNodes map[string][]ProviderNode, types
 	}
 	if len(result.Members) == 0 && len(result.Pending) == 0 {
 		result.Members = []string{fallback}
-	}
-	if result.Members == nil {
-		result.Members = []string{}
 	}
 	return result
 }

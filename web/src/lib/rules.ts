@@ -1,4 +1,17 @@
-import { isScalar, Scalar, YAMLSeq } from 'yaml'
+import {
+  isMap,
+  isNode,
+  isScalar,
+  isSeq,
+  Pair,
+  Scalar,
+  YAMLMap,
+  YAMLSeq,
+  type Node as YNode,
+} from 'yaml'
+
+import { addAbove, commentsOn } from './comments'
+import { bool, setScalar, settleFirst, str } from './yaml'
 
 // Mirrors Mihomo's rules/common.ParseRulePayload.
 const WHOLE_PAYLOAD = new Set([
@@ -61,8 +74,7 @@ export interface RuleType {
   category: RuleCategory
 }
 
-// Every type Mihomo knows, so rules written in YAML read as what they are,
-// including advanced conditions that are only editable as YAML.
+// Every type a rule can have, as on the server.
 const RULE_TYPES: RuleType[] = [
   { type: 'RULE-SET', label: '规则集', category: 'set' },
   { type: 'GEOSITE', label: '域名分类', category: 'geo' },
@@ -95,6 +107,7 @@ const RULE_TYPES: RuleType[] = [
   { type: 'IN-TYPE', label: '入站类型', category: 'source' },
   { type: 'IN-USER', label: '入站用户', category: 'source' },
   { type: 'IN-NAME', label: '入站名称', category: 'source' },
+  { type: 'REMATCH-NAME', label: '重匹配名称', category: 'source' },
   { type: 'DSCP', label: 'DSCP 标记', category: 'source' },
   { type: 'AND', label: '同时满足', category: 'logic' },
   { type: 'OR', label: '满足其一', category: 'logic' },
@@ -121,269 +134,294 @@ export const CATEGORY_TONE: Record<RuleCategory, string> = {
 }
 
 // ---------------------------------------------------------------------------
-// Rows: the `rules` list as the panel shows it. Comment paragraphs between
-// rules become section headers, commented-out rules ("# - DOMAIN,…") become
-// disabled rules, and a trailing comment stays with its rule as a note.
+// The `rules` list as the panel edits it: rules, and groups of them. Both can
+// have a note and be turned off, which is part of the config:
+//
+//   rules:
+//     - DOMAIN,example.com,Proxy
+//     - name: 国内
+//       rules:
+//         - GEOSITE,cn,DIRECT
+//         - rule: GEOIP,CN,DIRECT
+//           note: 暂时不用
+//           disabled: true
+//     - MATCH,Proxy
+//
+// Comments are the user's own. They mean nothing here and stay with what they
+// were written above of or behind.
 
-interface HeaderRow {
-  kind: 'header'
-  id: string
-  text: string
-  /** A blank line before it. */
-  blank?: boolean
-  /** The comment lines it was read from, reused while the text is unchanged. */
-  lines?: string[]
-}
+export type Path = (string | number)[]
 
-interface RuleItem {
-  kind: 'rule'
+interface Entry {
+  /** Follows from the content, so React and dragging keep track of it across edits. */
   id: string
-  raw: string
+  /** Where it is in the config, as problems name it. */
+  path: Path
   note: string
-  /** Position in the YAML list; -1 for disabled and new rules. */
+  disabled: boolean
+}
+
+export interface RuleItem extends Entry {
+  kind: 'rule'
+  raw: string
+  /** Its number among all rules, those of groups and those turned off included. */
   index: number
-  node: Scalar | null
-  /** Commented out: kept in the file, ignored by Mihomo. */
-  disabled?: boolean
-  blank?: boolean
-  lines?: string[]
+  /** What it was read from; null for a new one. */
+  node: YNode | null
 }
 
-export type RuleRow = HeaderRow | RuleItem
-
-function uncomment(line: string): string {
-  return line.startsWith(' ') ? line.slice(1) : line
+export interface RuleGroup extends Entry {
+  kind: 'group'
+  name: string
+  rules: RuleItem[]
+  node: YAMLMap | null
 }
 
-function commentText(comment: string | null | undefined): string {
-  if (!comment) return ''
-  return comment.split('\n').map(uncomment).join('\n').trim()
+export type RuleEntry = RuleItem | RuleGroup
+
+const fresh = { id: '', path: [], note: '', disabled: false, node: null }
+
+export const newRuleItem = (raw: string): RuleItem => ({ ...fresh, kind: 'rule', raw, index: -1 })
+
+export const newRuleGroup = (name: string, note = '', rules: RuleItem[] = []): RuleGroup => ({
+  ...fresh,
+  kind: 'group',
+  name,
+  note,
+  rules,
+})
+
+const isGroup = (item: unknown): item is YAMLMap =>
+  isMap(item) && !item.has('rule') && (item.has('name') || item.has('rules'))
+
+const rulesOf = (group: YAMLMap): unknown[] => {
+  const list = group.get('rules', true)
+  return isSeq(list) ? list.items : []
 }
 
-function toComment(text: string): string {
-  return text
-    .split('\n')
-    .map((l) => (l ? ` ${l}` : ''))
-    .join('\n')
+/** The node with the text of a rule, which may have more to say about it. */
+const textNode = (item: unknown) => (isMap(item) ? item.get('rule', true) : item)
+
+/** The text nodes of every rule in a list, those in groups included. */
+export function ruleTexts(items: readonly unknown[]): unknown[] {
+  return items.flatMap((item) => (isGroup(item) ? rulesOf(item) : [item])).map(textNode)
 }
 
-function headerText(lines: string[]): string {
-  return lines
-    .map((l) => uncomment(l).trimEnd())
-    .join('\n')
-    .trim()
-}
-
-/** A commented-out rule: "- DOMAIN,a.com,DIRECT # note". */
-function parseDisabled(line: string): { raw: string; note: string } | null {
-  const m = /^-\s+(.+)$/.exec(line.trim())
-  if (!m) return null
-  let body = m[1]!
-  let note = ''
-  const hash = body.search(/\s#/)
-  if (hash >= 0) {
-    note = body
-      .slice(hash)
-      .replace(/^\s#\s?/, '')
-      .trim()
-    body = body.slice(0, hash)
+function readRule(item: unknown): RuleItem {
+  const said = isMap(item) ? item : null
+  return {
+    ...newRuleItem(str(textNode(item))),
+    note: str(said?.get('note')),
+    disabled: bool(said?.get('disabled')),
+    node: isNode(item) ? item : null,
   }
-  body = body.trim().replace(/^(['"])(.*)\1$/, '$2')
-  if (!body.includes(',') || !ruleType(body.split(',')[0]!.trim())) return null
-  return { raw: body, note }
 }
 
-/** Stable ids from content and occurrence, so React and drag state survive re-parsing. */
-function idMaker() {
+/** Reads the list. Whatever is no group counts as a rule, as it does on the server. */
+export function readRules(seq: YAMLSeq | null): RuleEntry[] {
+  const entries = (seq?.items ?? []).map((item): RuleEntry => {
+    if (!isGroup(item)) return readRule(item)
+    return {
+      ...newRuleGroup(str(item.get('name')), str(item.get('note')), rulesOf(item).map(readRule)),
+      disabled: bool(item.get('disabled')),
+      node: item,
+    }
+  })
+  settle(entries)
+  return entries
+}
+
+/** Works out ids, numbers and places, which edits change. */
+export function settle(entries: RuleEntry[]) {
   const seen = new Map<string, number>()
-  return (key: string) => {
+  const name = (key: string) => {
     const n = (seen.get(key) ?? 0) + 1
     seen.set(key, n)
     return n === 1 ? key : `${key}#${n}`
   }
-}
-
-export function readRows(seq: YAMLSeq | null): RuleRow[] {
-  if (!seq) return []
-  const rows: RuleRow[] = []
-  const id = idMaker()
-
-  // Adds the rows of a comment block. Returns whether a blank line follows it.
-  const block = (comment: string | null | undefined, blank: boolean): boolean => {
-    if (!comment) return blank
-    let open: HeaderRow | null = null
-    const close = (h: HeaderRow | null): null => {
-      if (h) {
-        h.text = headerText(h.lines!)
-        h.id = id(`h:${h.text}`)
-      }
-      return null
-    }
-    for (const line of comment.split('\n')) {
-      const text = uncomment(line)
-      if (!text.trim()) {
-        open = close(open)
-        blank = true
-        continue
-      }
-      const off = parseDisabled(text)
-      if (off) {
-        open = close(open)
-        rows.push({
-          kind: 'rule',
-          id: id(`r:${off.raw}`),
-          raw: off.raw,
-          note: off.note,
-          index: -1,
-          node: null,
-          disabled: true,
-          blank,
-          lines: [line],
-        })
-      } else if (open) {
-        open.lines!.push(line)
-      } else {
-        open = { kind: 'header', id: '', text: '', blank, lines: [line] }
-        rows.push(open)
-      }
-      blank = false
-    }
-    close(open)
-    return blank
+  let index = 0
+  const rule = (r: RuleItem, path: Path) => {
+    Object.assign(r, { id: name(`r:${r.raw}`), index: index++, path })
   }
-
-  seq.items.forEach((item, index) => {
-    const node = isScalar(item) ? item : null
-    const meta = item as {
-      commentBefore?: string | null
-      comment?: string | null
-      spaceBefore?: boolean
-    }
-    // Before the first item the parser attaches comments to the list itself.
-    let blank = index === 0 ? block(seq.commentBefore, false) : Boolean(meta.spaceBefore)
-    blank = block(meta.commentBefore, blank)
-    const v = node?.value
-    const raw =
-      typeof v === 'string'
-        ? v
-        : typeof v === 'number' || typeof v === 'boolean'
-          ? String(v)
-          : node
-            ? ''
-            : String(item)
-    rows.push({
-      kind: 'rule',
-      id: id(`r:${raw}`),
-      raw,
-      note: commentText(meta.comment),
-      index,
-      node,
-      blank,
-    })
+  entries.forEach((entry, i) => {
+    const path = ['rules', i]
+    if (entry.kind === 'rule') return rule(entry, path)
+    Object.assign(entry, { id: name(`g:${entry.name}`), path })
+    entry.rules.forEach((r, j) => rule(r, [...path, 'rules', j]))
   })
-  block(seq.comment, false)
-  return rows
 }
 
-function headerLines(row: HeaderRow): string[] {
-  if (row.lines && headerText(row.lines) === row.text) return row.lines
-  return row.text
-    .split('\n')
-    .filter((l) => l.trim())
-    .map((l) => ` ${l.trim()}`)
+/** Every rule in the order they apply. */
+export const allRules = (entries: RuleEntry[]): RuleItem[] =>
+  entries.flatMap((e) => (e.kind === 'group' ? e.rules : [e]))
+
+/** The rules that count: neither turned off themselves nor with their group. */
+export const activeRules = (entries: RuleEntry[]): RuleItem[] =>
+  allRules(entries.filter((e) => !e.disabled)).filter((r) => !r.disabled)
+
+export const groupsOf = (entries: RuleEntry[]): RuleGroup[] =>
+  entries.filter((e) => e.kind === 'group')
+
+export const isMatch = (rule: RuleItem) => splitRule(rule.raw).type === 'MATCH'
+
+/** The first rule that counts and catches everything. */
+export const matchRule = (entries: RuleEntry[]): RuleItem | undefined =>
+  activeRules(entries).find(isMatch)
+
+/** The entry with an id, or at a place in the config or in something of it. */
+export function findEntry(entries: RuleEntry[], at: string | Path): RuleEntry | undefined {
+  const all = entries.flatMap((e) => (e.kind === 'group' ? [e, ...e.rules] : [e]))
+  if (typeof at === 'string') return all.find((e) => e.id === at)
+  return all.findLast((e) => e.path.every((step, i) => step === at[i]))
 }
 
-function disabledLines(row: RuleItem): string[] {
-  const kept = row.lines?.length === 1 ? parseDisabled(uncomment(row.lines[0]!)) : null
-  if (kept && kept.raw === row.raw && kept.note === row.note) return row.lines!
-  return [` - ${row.raw}${row.note ? ` # ${row.note}` : ''}`]
-}
+/** The group a rule is in, or null. */
+export const groupWith = (entries: RuleEntry[], entry: RuleEntry): RuleGroup | null =>
+  groupsOf(entries).find((g) => g.rules.some((r) => r === entry)) ?? null
 
-/** Rewrites seq from rows. Unchanged rules and comments keep their exact text. */
-export function writeRows(seq: YAMLSeq, rows: RuleRow[]) {
-  // A blank line between the last comment and the next key belongs to the list.
-  const tailBlank = typeof seq.comment === 'string' && seq.comment.endsWith('\n')
-  const items: Scalar[] = []
-  let block: string[] = []
-  let blockBlank = false
-  let last: 'header' | 'disabled' | null = null
-  seq.commentBefore = null
-  seq.comment = null
-  for (const row of rows) {
-    if (row.kind === 'header' || row.disabled) {
-      const own = row.kind === 'header' ? headerLines(row) : disabledLines(row)
-      if (own.length === 0) continue
-      if (block.length === 0) blockBlank = Boolean(row.blank)
-      // Two headers in a row need a blank line, or they read back as one.
-      else if (row.blank || (row.kind === 'header' && last === 'header')) block.push('')
-      block.push(...own)
-      last = row.kind === 'header' ? 'header' : 'disabled'
-      continue
-    }
-    const node = row.node && String(row.node.value) === row.raw ? row.node : new Scalar(row.raw)
-    if (node !== row.node || commentText(node.comment) !== row.note)
-      node.comment = row.note ? toComment(row.note) : null
-    let comment: string | null = null
-    let space = Boolean(row.blank)
-    if (block.length > 0) {
-      if (row.blank) block.push('')
-      comment = block.join('\n')
-      space = blockBlank
-    }
-    if (items.length === 0) {
-      seq.commentBefore = comment
-      node.commentBefore = null
-      node.spaceBefore = false
-    } else {
-      node.commentBefore = comment
-      node.spaceBefore = space
-    }
-    block = []
-    blockBlank = false
-    last = null
-    items.push(node)
-  }
-  if (block.length > 0) seq.comment = block.join('\n') + (tailBlank ? '\n' : '')
-  seq.items = items
-  seq.flow = false
-}
+const listWith = (entries: RuleEntry[], entry: RuleEntry): RuleEntry[] =>
+  groupWith(entries, entry)?.rules ?? entries
 
-/** The section each row belongs to, by position. Disabled rules count separately. */
-export function sections(
-  rows: RuleRow[],
-): { id: string; title: string; start: number; count: number; disabled: number }[] {
-  const out: { id: string; title: string; start: number; count: number; disabled: number }[] = []
-  rows.forEach((row, i) => {
-    if (row.kind === 'header')
-      out.push({ id: row.id, title: headerTitle(row.text), start: i, count: 0, disabled: 0 })
-    else if (out.length > 0) out[out.length - 1]![row.disabled ? 'disabled' : 'count']++
-  })
-  return out
+export function removeEntry(entries: RuleEntry[], entry: RuleEntry) {
+  const list = listWith(entries, entry)
+  list.splice(list.indexOf(entry), 1)
 }
 
 /**
- * Adds rules at the top of the list, or first in the section under a header.
- * Returns the row index of the first one.
+ * Moves an entry, or adds a new one: above or below another entry, in the
+ * group that one is in, or into a group as its first or last rule. Groups
+ * are not put into groups, but beside them.
  */
-export function insertRules(rows: RuleRow[], raws: string[], section?: string | null): number {
-  const at = section ? rows.findIndex((r) => r.kind === 'header' && r.id === section) + 1 : 0
-  const next = rows[at]
-  // Rules added above the first section stay a paragraph of their own.
-  if (at === 0 && next?.kind === 'header') rows[at] = { ...next, blank: true }
-  const added = raws.map((raw, i): RuleRow => ({
-    kind: 'rule',
-    id: `new-${i}`,
-    raw,
-    note: '',
-    index: -1,
-    node: null,
-  }))
-  rows.splice(at, 0, ...added)
-  return at
+export function moveEntry(
+  entries: RuleEntry[],
+  entry: RuleEntry,
+  where: 'above' | 'below' | 'first' | 'last',
+  to: RuleEntry,
+) {
+  if (entry === to) return
+  if (listWith(entries, entry).includes(entry)) removeEntry(entries, entry)
+  if (entry.kind === 'rule' && to.kind === 'group' && (where === 'first' || where === 'last')) {
+    to.rules.splice(where === 'first' ? 0 : to.rules.length, 0, entry)
+    return
+  }
+  const beside = (entry.kind === 'group' && groupWith(entries, to)) || to
+  const list = listWith(entries, beside)
+  list.splice(list.indexOf(beside) + (where === 'above' || where === 'first' ? 0 : 1), 0, entry)
 }
 
-/** The first line of a header without decoration like "# ==== 广告 ====". */
-export function headerTitle(text: string): string {
-  const first = text.split('\n')[0] ?? ''
-  return first.replace(/^[\s#=*~\-–—>|]+|[\s#=*~\-–—<|]+$/g, '') || first.trim()
+// Writing. What an edit left alone keeps its node, and with it its comments
+// and the way it was written.
+
+const FIELDS = ['rule', 'name', 'note', 'disabled', 'rules']
+
+/**
+ * Sets a field of a rule or group in its usual place, or removes it for ''
+ * and false. What was written about it stays, above all of them.
+ */
+function setField(map: YAMLMap, key: string, value: string | boolean) {
+  const old = map.get(key, true)
+  if (value === (typeof value === 'string' ? str(old) : bool(old))) return
+  if (!value) {
+    const gone = map.items.filter((p) => str(p.key) === key)
+    map.items = map.items.filter((p) => !gone.includes(p))
+    addBelow(map, commentsOn(gone))
+  } else if (isScalar(old)) {
+    setScalar(old, value)
+  } else {
+    map.delete(key)
+    insertField(map, key, new Scalar(value))
+  }
+}
+
+function insertField(map: YAMLMap, key: string, value: YNode) {
+  const before = (p: Pair) => FIELDS.indexOf(str(p.key)) < FIELDS.indexOf(key)
+  map.items.splice(map.items.findLastIndex(before) + 1, 0, new Pair(new Scalar(key), value))
+}
+
+/** Hands what is written above an entry over to what takes its place. */
+function passOn(from: YNode, to: YNode) {
+  to.commentBefore = from.commentBefore ?? null
+  to.spaceBefore = from.spaceBefore ?? false
+  from.commentBefore = null
+  from.spaceBefore = false
+}
+
+/** Adds a comment right above an entry, below what is written there. */
+function addBelow(node: YNode, comment: string | null) {
+  if (comment) node.commentBefore = [node.commentBefore, comment].filter(Boolean).join('\n')
+}
+
+/** A line, or a mapping when there is more to say. */
+function ruleNode(rule: RuleItem): YNode {
+  const { node, raw, note, disabled } = rule
+  if (node) {
+    const was = readRule(node)
+    if (was.raw === raw && was.note === note && was.disabled === disabled) return node
+  }
+  const old = textNode(node)
+  const text = isScalar(old) ? old : new Scalar(raw)
+  if (str(text) !== raw) setScalar(text, raw)
+  const map = isMap(node) ? node : new YAMLMap()
+  if (map !== node) passOn(text, map)
+  if (map.get('rule', true) !== text) {
+    map.delete('rule')
+    insertField(map, 'rule', text)
+  }
+  setField(map, 'note', note)
+  setField(map, 'disabled', disabled)
+  // Whatever else is there is a mistake, and not for this edit to hide.
+  if (map.items.length > 1) return map
+  addBelow(map, commentsOn(map.items, text))
+  addBelow(map, map.comment ?? null)
+  passOn(map, text)
+  return text
+}
+
+function groupNode(group: RuleGroup): YNode {
+  const map = group.node ?? new YAMLMap()
+  setField(map, 'name', group.name)
+  setField(map, 'note', group.note)
+  setField(map, 'disabled', group.disabled)
+  const old = map.get('rules', true)
+  const list: unknown = isSeq(old) ? old : new YAMLSeq()
+  if (list !== old) {
+    map.delete('rules')
+    insertField(map, 'rules', list as YAMLSeq)
+  }
+  fill(list as YAMLSeq, group.rules, ruleNode)
+  return map
+}
+
+/** Leaves the rules of a group without it, turned off if it was. Comments stay where they were. */
+export function ungroup(entries: RuleEntry[], group: RuleGroup) {
+  const at = entries.indexOf(group)
+  const next = entries[at + 1]?.node
+  entries.splice(at, 1, ...group.rules)
+  if (group.disabled) for (const rule of group.rules) rule.disabled = true
+
+  const { node } = group
+  const first = group.rules[0]?.node
+  const last = group.rules.at(-1)?.node
+  if (!node || !first || !last) return
+  const list = node.get('rules', true)
+  // Below the rules there may be some that are commented out.
+  const below = isSeq(list) ? [list.comment, node.comment].filter(Boolean).join('\n') : null
+  if (next) addAbove(next, below)
+  else addBelow(last, below)
+  addAbove(first, commentsOn(node.items, list))
+  addAbove(first, node.commentBefore)
+  first.spaceBefore = node.spaceBefore ?? false
+}
+
+/** Rewrites the list from what was read from it, as edited. */
+export function writeRules(seq: YAMLSeq, entries: RuleEntry[]) {
+  fill(seq, entries, (e) => (e.kind === 'group' ? groupNode(e) : ruleNode(e)))
+}
+
+function fill<T>(seq: YAMLSeq, entries: T[], write: (entry: T) => YNode) {
+  const items = entries.map(write)
+  settleFirst(items, seq.items[0])
+  // Nothing is written as [], and what comes into it below each other again.
+  if (items.length === 0 || seq.items.length === 0) seq.flow = items.length === 0
+  seq.items = items
 }

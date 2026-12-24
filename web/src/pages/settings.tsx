@@ -25,13 +25,14 @@ import { Button } from '@/components/ui/button'
 import { confirm } from '@/components/ui/confirm'
 import { Field, Input } from '@/components/ui/input'
 import { Segmented, type Option } from '@/components/ui/menu'
-import { Badge, Card, Spinner } from '@/components/ui/misc'
+import { Badge, Card, Loading, Spinner } from '@/components/ui/misc'
 import { api, isCode, errorMessage } from '@/lib/api'
 import { clientLabel } from '@/lib/client'
 import { queryClient } from '@/lib/query'
 import { setTheme, useTheme, type Theme } from '@/lib/theme'
 import type { BrowserSession } from '@/lib/types'
 import { formatTime, timeAgo } from '@/lib/utils'
+import { unloadProfile } from '@/store/editor'
 
 function Section({
   title,
@@ -63,33 +64,9 @@ function Section({
 }
 
 const THEMES: Option<Theme>[] = [
-  {
-    value: 'system',
-    label: (
-      <>
-        <MonitorIcon />
-        跟随系统
-      </>
-    ),
-  },
-  {
-    value: 'light',
-    label: (
-      <>
-        <SunIcon />
-        浅色
-      </>
-    ),
-  },
-  {
-    value: 'dark',
-    label: (
-      <>
-        <MoonIcon />
-        深色
-      </>
-    ),
-  },
+  { value: 'system', label: '跟随系统', icon: <MonitorIcon /> },
+  { value: 'light', label: '浅色', icon: <SunIcon /> },
+  { value: 'dark', label: '深色', icon: <MoonIcon /> },
 ]
 
 function Appearance() {
@@ -142,7 +119,6 @@ function PasswordForm() {
     const found: PasswordErrors = {}
     // Characters as the server counts them (code points).
     const length = Array.from(next).length
-    if (!current) found.current = '请输入当前密码'
     if (length < 8 || length > 128 || !next.trim()) {
       found.next = '新密码需要 8 到 128 个字符，不能全是空白'
     } else if (next === current) found.next = '新密码须与当前密码不同'
@@ -153,7 +129,7 @@ function PasswordForm() {
 
   return (
     <Card>
-      <form className="grid max-w-sm gap-4 p-4" onSubmit={submit} noValidate>
+      <form className="grid max-w-sm gap-4 p-4" onSubmit={submit}>
         <Field label="当前密码" htmlFor="password-current" error={errors.current}>
           <Input
             id="password-current"
@@ -268,6 +244,8 @@ function Backup() {
   const restore = useMutation({
     mutationFn: (file: File) => api.restoreBackup(file),
     onSuccess: (counts) => {
+      // What was being edited is replaced too.
+      unloadProfile()
       void queryClient.invalidateQueries()
       toast.success('已从备份恢复', {
         description: `${counts.profiles} 份配置、${counts.sources} 个节点来源、${counts.ruleSets} 个规则集、${counts.links} 条订阅链接。订阅和规则列表会在后台重新下载。`,
@@ -389,9 +367,7 @@ function Sessions() {
     >
       <Card className="overflow-hidden">
         {sessions.isPending ? (
-          <div className="flex justify-center py-6">
-            <Spinner />
-          </div>
+          <Loading className="py-6" />
         ) : sessions.isError ? (
           <p className="px-4 py-3 text-sm text-muted-foreground">
             无法加载：{errorMessage(sessions.error)}

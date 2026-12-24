@@ -1,7 +1,7 @@
 package node
 
 import (
-	"fmt"
+	"cmp"
 	"strings"
 )
 
@@ -12,16 +12,16 @@ func sip008(servers []any) Result {
 	for _, item := range servers {
 		m, ok := item.(map[string]any)
 		if !ok {
-			r.Skipped = append(r.Skipped, Skipped{Text: Str(item), Reason: "不是节点"})
+			r.skip(0, Str(item), notNode)
 			continue
 		}
+		text := cmp.Or(Str(m["remarks"]), Str(m["server"]))
 		n, err := sip008Server(m)
 		if err != nil {
-			text := orDefault(Str(m["remarks"]), Str(m["server"]))
-			r.Skipped = append(r.Skipped, Skipped{Text: text, Reason: err.Error()})
+			r.skip(0, text, err.Error())
 			continue
 		}
-		r.Nodes = append(r.Nodes, n)
+		r.take(n, 0, text)
 	}
 	uniqueNames(r.Nodes)
 	return r
@@ -29,30 +29,12 @@ func sip008(servers []any) Result {
 
 func sip008Server(m map[string]any) (Node, error) {
 	f := newFields(m)
-	server, port := stripBrackets(f.str("server")), f.num("server_port")
-	if server == "" || port <= 0 || port > 65535 {
-		return nil, fmt.Errorf("缺少服务器地址或端口")
+	n := baseNode("ss", f.str("remarks"), f.str("server"), f.num("server_port"))
+	n["cipher"], n["password"] = f.str("method"), f.str("password")
+	// Some tools write `plugin;options` in one field.
+	plugin, options, _ := strings.Cut(f.str("plugin"), ";")
+	if plugin == "" {
+		return n, nil
 	}
-	method, password := f.str("method"), f.str("password")
-	if method == "" {
-		return nil, fmt.Errorf("缺少加密方式")
-	}
-	if password == "" && method != "none" {
-		return nil, fmt.Errorf("缺少密码")
-	}
-	n := baseNode("ss", orDefault(f.str("remarks"), defaultName(server, port)), server, port)
-	n["cipher"], n["password"] = method, password
-	plugin, options := f.str("plugin"), f.str("plugin_opts")
-	if i := strings.Index(plugin, ";"); i >= 0 && options == "" {
-		// Some tools write `plugin;options` in one field.
-		plugin, options = plugin[:i], plugin[i+1:]
-	}
-	if plugin != "" {
-		p, o, err := ssPlugin(plugin, options, server)
-		if err != nil {
-			return nil, err
-		}
-		n["plugin"], n["plugin-opts"] = p, o
-	}
-	return n, nil
+	return n, ssPlugin(n, plugin, pluginOptions(cmp.Or(f.str("plugin_opts"), options)))
 }

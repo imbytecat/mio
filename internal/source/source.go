@@ -146,7 +146,11 @@ func (s Spec) Validate() error {
 			return err
 		}
 		if len(r.Skipped) > 0 {
-			return fmt.Errorf("第 %d 行不是节点", r.Skipped[0].Line)
+			sk, name := r.Skipped[0], ""
+			if sk.Text != "" {
+				name = "「" + sk.Text + "」"
+			}
+			return fmt.Errorf("第 %d 行%s：%s", sk.Line, name, sk.Reason)
 		}
 		if len(r.Nodes) == 0 {
 			return errors.New("至少添加一个节点")
@@ -154,12 +158,7 @@ func (s Spec) Validate() error {
 		seen := map[string]bool{}
 		for _, n := range r.Nodes {
 			name := node.Str(n["name"])
-			switch {
-			case name == "":
-				return errors.New("节点缺少 name")
-			case node.Str(n["type"]) == "":
-				return fmt.Errorf("节点 %s 缺少 type", name)
-			case seen[name]:
+			if seen[name] {
 				return fmt.Errorf("节点名称重复：%s", name)
 			}
 			seen[name] = true
@@ -205,7 +204,20 @@ func (s Spec) Same(o Spec) bool {
 
 // Request is the download of a subscription.
 func (s Spec) Request() upstream.Request {
-	return upstream.Request{Kind: upstream.KindProxy, URL: s.URL, Header: s.Header, Proxy: s.Proxy}
+	return upstream.Request{Kind: upstream.KindProxy, URL: s.URL, Header: s.Header, Proxy: s.Proxy, Check: check}
+}
+
+// check fails for a download without a node anyone could use. The nodes from
+// before are better than none: groups without any let everything through.
+func check(body []byte) error {
+	r, err := node.Parse(body)
+	if err != nil || len(r.Nodes) > 0 {
+		return err
+	}
+	if refused := r.Refused(); len(refused) > 0 {
+		return errors.New("订阅中没有可用的节点：" + refused[0].Reason)
+	}
+	return errors.New("订阅中没有节点")
 }
 
 // Local returns the nodes of a set written by hand.
@@ -231,12 +243,4 @@ func (s Spec) Rules() node.Rules {
 		override["additional-suffix"] = s.Suffix
 	}
 	return node.Rules{Filter: s.Filter, ExcludeFilter: s.ExcludeFilter, ExcludeType: s.ExcludeType, Override: override, Flag: s.Flag}
-}
-
-// Source is a source of the library.
-type Source struct {
-	ID string
-	Spec
-	Created int64
-	Updated int64
 }

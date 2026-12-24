@@ -1,8 +1,18 @@
-import { clsx, type ClassValue } from 'clsx'
-import { twMerge } from 'tailwind-merge'
+export { twMerge as cn } from 'tailwind-merge'
 
-export function cn(...inputs: ClassValue[]) {
-  return twMerge(clsx(inputs))
+/** A number with its thousands parted, such as 12,345. */
+export const formatCount = (n: number): string => n.toLocaleString('zh-CN')
+
+/** Names in a row: 「A」「B」. */
+export const quoted = (names: string[]): string => names.map((name) => `「${name}」`).join('')
+
+/** Whether some texts have every word of a search. */
+export function finds(search: string, ...texts: (string | undefined)[]): boolean {
+  const all = texts.join('\n').toLowerCase()
+  return search
+    .toLowerCase()
+    .split(/\s+/)
+    .every((word) => all.includes(word))
 }
 
 export function formatBytes(n: number): string {
@@ -66,46 +76,6 @@ export function formatDate(unix: number): string {
 
 export const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform)
 export const modKey = isMac ? '⌘' : 'Ctrl'
-
-/** Copies text, falling back to a hidden textarea on plain-HTTP origins. */
-export async function copyText(text: string): Promise<boolean> {
-  try {
-    await navigator.clipboard.writeText(text)
-    return true
-  } catch {
-    // A modal traps focus. A textarea outside it can lose selection while
-    // execCommand still reports success.
-    const previous = document.activeElement
-    const container =
-      previous?.closest('[role="dialog"], [role="alertdialog"]') ??
-      document.querySelector('[role="dialog"][data-state="open"]') ??
-      document.body
-    const area = document.createElement('textarea')
-    area.value = text
-    area.readOnly = true
-    area.tabIndex = -1
-    area.style.position = 'fixed'
-    area.style.top = '0'
-    area.style.opacity = '0'
-    container.append(area)
-    try {
-      area.focus({ preventScroll: true })
-      area.select()
-      return (
-        document.activeElement === area &&
-        area.selectionStart === 0 &&
-        area.selectionEnd === area.value.length &&
-        document.execCommand('copy')
-      )
-    } catch {
-      return false
-    } finally {
-      area.value = ''
-      area.remove()
-      if (previous instanceof HTMLElement) previous.focus({ preventScroll: true })
-    }
-  }
-}
 
 /** A file name for a config, safe on every system. */
 export function yamlFileName(name: string): string {

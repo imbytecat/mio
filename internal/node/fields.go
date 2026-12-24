@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
+	"unicode/utf8"
 )
 
 // errIgnore marks an entry that is not a proxy (direct, reject, selector…).
@@ -13,15 +15,22 @@ import (
 // are not reported.
 var errIgnore = errors.New("not a proxy")
 
-// unsupported reports a setting Mihomo cannot express. Converting a node
-// without it would silently change how it behaves, so the node is skipped.
-func unsupported(what string) error { return fmt.Errorf("当前输出格式不支持 %s", what) }
+// unsupported reports a setting a node here has no place for. Taking the
+// node without it would silently change how it behaves, so it is skipped.
+func unsupported(what string) error {
+	if what != "" && what[0] < utf8.RuneSelf {
+		what = " " + what
+	}
+	return errors.New("暂不支持" + what)
+}
 
 // fields reads the settings of one entry and remembers which were used, so
 // that a setting nobody mapped is reported instead of dropped.
 type fields struct {
 	m    map[string]any
 	used map[string]bool
+	// err is about a setting that could not be read, for done to report.
+	err error
 }
 
 func newFields(m map[string]any) *fields { return &fields{m: m, used: map[string]bool{}} }
@@ -81,24 +90,59 @@ func (f *fields) num(keys ...string) int {
 	return Int(v)
 }
 
-// flag is the boolean value of a setting and whether it was set at all.
-func (f *fields) flag(keys ...string) (value, set bool) {
-	v, ok := f.get(keys...)
-	if !ok {
-		return false, false
+// on is a flag that is switched on, off one that is there and is not.
+func (f *fields) on(keys ...string) bool  { v, _ := f.get(keys...); return Bool(v) }
+func (f *fields) off(keys ...string) bool { v, set := f.get(keys...); return set && !Bool(v) }
+
+// duration reads one the way sing-box writes it, `30s` or `1m30s`, as a number
+// of units. A bare number is seconds.
+func (f *fields) duration(key string, unit time.Duration) int {
+	s := f.str(key)
+	if s == "" {
+		return 0
 	}
-	if s, isStr := v.(string); isStr {
-		switch strings.ToLower(strings.TrimSpace(s)) {
-		case "1", "true", "yes", "on":
-			return true, true
-		}
-		return false, true
+	if _, err := strconv.Atoi(s); err == nil {
+		s += "s"
 	}
-	return Bool(v), true
+	d, err := time.ParseDuration(s)
+	if err != nil {
+		f.err = invalid("时间", s)
+	}
+	return int(d / unit)
 }
 
-// on is a flag that counts as false when absent.
-func (f *fields) on(keys ...string) bool { v, _ := f.flag(keys...); return v }
+// copy writes settings to a node, by a table like those of the schema: the
+// key, its kind unless it is text, and after a > what the node calls it if
+// that is not the key with - for _. Kinds are int, bool, s and ms for
+// durations, and any for what the schema can read itself. Whatever says
+// nothing is left out, so that the schema finds what is missing.
+func (f *fields) copy(n Node, table string) {
+	for word := range strings.FieldsSeq(table) {
+		key, name, renamed := strings.Cut(word, ">")
+		key, kind, _ := strings.Cut(key, ":")
+		if !renamed {
+			name = settingKey(key)
+		}
+		var v any
+		switch kind {
+		case "":
+			v = f.str(key)
+		case "int":
+			v = max(f.num(key), 0)
+		case "bool":
+			v = f.on(key)
+		case "s":
+			v = f.duration(key, time.Second)
+		case "ms":
+			v = f.duration(key, time.Millisecond)
+		case "any":
+			v, _ = f.get(key)
+		}
+		if v != nil && v != "" && v != 0 && v != false {
+			n[name] = v
+		}
+	}
+}
 
 // list reads a JSON array, or a string separated by sep.
 func (f *fields) list(sep string, keys ...string) []string {
@@ -115,7 +159,7 @@ func (f *fields) list(sep string, keys ...string) []string {
 			}
 		}
 	case string:
-		for _, s := range strings.Split(x, sep) {
+		for s := range strings.SplitSeq(x, sep) {
 			if s = strings.TrimSpace(s); s != "" {
 				out = append(out, s)
 			}
@@ -124,18 +168,19 @@ func (f *fields) list(sep string, keys ...string) []string {
 	return out
 }
 
-// sub is a nested object, nil when absent.
+// sub is a nested object, an empty one when absent.
 func (f *fields) sub(key string) *fields {
 	f.used[key] = true
-	if m, ok := f.m[key].(map[string]any); ok {
-		return newFields(m)
-	}
-	return nil
+	m, _ := f.m[key].(map[string]any)
+	return newFields(m)
 }
 
 // done fails for the first setting nobody used, except the ones that are
 // harmless to leave out; prefix names the object for nested ones.
 func (f *fields) done(prefix string, harmless ...string) error {
+	if f.err != nil {
+		return f.err
+	}
 	var left []string
 	for k, v := range f.m {
 		if !f.used[k] && !slices.Contains(harmless, k) && !isZero(v) {
@@ -149,30 +194,69 @@ func (f *fields) done(prefix string, harmless ...string) error {
 	return unsupported(prefix + left[0])
 }
 
-// splitArgs splits on commas outside quotes, brackets, braces and
-// parentheses, the way Surge-style lines nest their values.
+// closers are the brackets that group values, and what ends each group.
+var closers = map[byte]byte{'(': ')', '[': ']', '{': '}'}
+
+// splitArgs splits on commas the way Surge-style lines nest their values: a
+// quote or bracket groups what it encloses, but only at the start of a
+// value. Later in one, or without an end, it is text, as in a password.
 func splitArgs(s string) []string {
-	var out []string
-	depth, start := 0, 0
-	var quote rune
-	for i, r := range s {
+	args, closed := splitGroups(s, true)
+	if !closed {
+		args, _ = splitGroups(s, false)
+	}
+	return args
+}
+
+// splitGroups splits with or without regard to brackets. The bool says
+// whether all of them were closed.
+func splitGroups(s string, brackets bool) ([]string, bool) {
+	var args []string
+	var open []byte // what ends the groups around i, innermost last
+	start := 0
+	fresh := true  // a value can start at i
+	keyed := false // the key of the argument is behind i
+	text := 0      // parentheses before this index group nothing
+	for i := 0; i < len(s); i++ {
+		c := s[i]
 		switch {
-		case quote != 0:
-			if r == quote {
-				quote = 0
+		case c == ' ' || c == '\t':
+		case c == ',':
+			if len(open) == 0 {
+				args = append(args, strings.TrimSpace(s[start:i]))
+				start = i + 1
 			}
-		case r == '"' || r == '\'':
-			quote = r
-		case r == '(' || r == '[' || r == '{':
-			depth++
-		case r == ')' || r == ']' || r == '}':
-			depth--
-		case r == ',' && depth == 0:
-			out = append(out, strings.TrimSpace(s[start:i]))
-			start = i + 1
+			fresh, keyed = true, false
+		case c == '=' && !keyed:
+			fresh, keyed = true, true
+		case len(open) > 0 && c == open[len(open)-1]:
+			open = open[:len(open)-1]
+			fresh, keyed = false, true
+		case fresh && brackets && closers[c] != 0:
+			open = append(open, closers[c])
+			keyed = false
+		case fresh && (c == '"' || c == '\''):
+			if n := strings.IndexByte(s[i+1:], c); n >= 0 {
+				i += n + 1
+			}
+			fresh = false
+		case c == '(' && i >= text:
+			// Browsers' names, in ws-headers, have "(KHTML, like Gecko)". A
+			// parenthesis that is still open at the next setting is text.
+			switch n := strings.IndexAny(s[i:], ")="); {
+			case n < 0:
+				text = len(s)
+			case s[i+n] == '=':
+				text = i + n
+			default:
+				i += n
+			}
+			fresh = false
+		default:
+			fresh = false
 		}
 	}
-	return append(out, strings.TrimSpace(s[start:]))
+	return append(args, strings.TrimSpace(s[start:])), len(open) == 0
 }
 
 // unquote strips one pair of surrounding quotes.
@@ -212,17 +296,12 @@ func kvFields(args []string) (*fields, error) {
 
 // hostPort splits `host:port`, with an IPv6 host in brackets or not.
 func hostPort(s string) (string, int, bool) {
-	s = strings.TrimSpace(s)
-	i := strings.LastIndex(s, ":")
-	if i <= 0 {
+	host, after, _ := strings.CutLast(s, ":")
+	port, err := parsePort(after)
+	if host = stripBrackets(host); err != nil || host == "" {
 		return "", 0, false
 	}
-	port, err := strconv.Atoi(strings.TrimSpace(s[i+1:]))
-	if err != nil || port <= 0 || port > 65535 {
-		return "", 0, false
-	}
-	host := strings.Trim(strings.TrimSpace(s[:i]), "[]")
-	return host, port, host != ""
+	return host, port, true
 }
 
 func parsePort(s string) (int, error) {

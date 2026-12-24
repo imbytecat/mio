@@ -2,7 +2,6 @@ package server
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -24,6 +23,7 @@ import (
 	v1 "github.com/imbytecat/mio/gen/mio/v1"
 	rpc "github.com/imbytecat/mio/gen/mio/v1/miov1connect"
 	"github.com/imbytecat/mio/internal/auth"
+	"github.com/imbytecat/mio/internal/geotest"
 	"github.com/imbytecat/mio/internal/profile"
 	"github.com/imbytecat/mio/internal/ruleset"
 	"github.com/imbytecat/mio/internal/source"
@@ -62,6 +62,9 @@ type fixture struct {
 	ads, google, airport string
 }
 
+// siteDatabase is the Geo database profileYAML names.
+var siteDatabase = geotest.GeoSite(map[string][]string{"cn": {"domain:example.cn"}})
+
 func newFixture(t *testing.T) *fixture {
 	f := &fixture{t: t}
 	f.upstream = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -87,7 +90,13 @@ func newFixture(t *testing.T) *fixture {
 				io.WriteString(w, "+.new-ads.example\n")
 			}
 		case "/geosite.dat":
-			io.WriteString(w, "GEOSITE")
+			w.Write(siteDatabase)
+		case "/small/geosite.dat":
+			w.Write(geotest.GeoSite(map[string][]string{"cn": {"domain:example.cn"}, "openai": {"domain:openai.com", "full:chat.example.com"}}))
+		case "/slow/geosite.dat":
+			<-r.Context().Done()
+		case "/small/geoip.dat":
+			w.Write(geotest.GeoIP(map[string][]string{"cn": {"1.0.1.0/24"}}))
 		default:
 			http.NotFound(w, r)
 		}
@@ -106,7 +115,7 @@ func newFixture(t *testing.T) *fixture {
 	t.Cleanup(a.Close)
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
-	fetcher := upstream.New(ctx, st, &http.Client{Timeout: 5 * time.Second})
+	fetcher := upstream.New(ctx, st, &http.Client{Timeout: 5 * time.Second, Transport: offline{}})
 	web := fstest.MapFS{"index.html": {Data: []byte("<!doctype html><title>Mio</title>")}}
 	f.store = st
 	f.server = New(ctx, st, a, fetcher, web, update.New("dev"))
@@ -194,9 +203,21 @@ const (
 	classical    = v1.RuleBehavior_RULE_BEHAVIOR_CLASSICAL
 	ipcidr       = v1.RuleBehavior_RULE_BEHAVIOR_IPCIDR
 	ready        = v1.SourceStatus_SOURCE_STATUS_OK
+	staleState   = v1.SourceStatus_SOURCE_STATUS_STALE
 	local        = v1.SourceStatus_SOURCE_STATUS_LOCAL
 	failedState  = v1.SourceStatus_SOURCE_STATUS_ERROR
 )
+
+// offline reaches the test's own servers only, so that no test depends on
+// what the real Geo databases hold, or on there being a network.
+type offline struct{}
+
+func (offline) RoundTrip(r *http.Request) (*http.Response, error) {
+	if r.URL.Hostname() != "127.0.0.1" {
+		return nil, errors.New("tests stay offline")
+	}
+	return http.DefaultTransport.RoundTrip(r)
+}
 
 func (f *fixture) login() {
 	f.t.Helper()
@@ -221,6 +242,13 @@ func (f *fixture) publish(id string, rev int64) *v1.VersionInfo {
 func (f *fixture) link(profile, label string) *v1.SubscriptionLink {
 	f.t.Helper()
 	return call(f, f.CreateLink, &v1.CreateLinkRequest{ProfileId: profile, Label: label}).Link
+}
+
+// compiled is the file Mio keeps for a link.
+func (f *fixture) compiled(link string) *compiledFile {
+	file, _ := f.server.files.Load(fileKey{link, "mihomo"})
+	out, _ := file.(*compiledFile)
+	return out
 }
 func (f *fixture) ruleSet(spec *v1.RuleSetSpec) *v1.RuleSet {
 	f.t.Helper()
@@ -405,8 +433,9 @@ func TestProfileLifecycle(t *testing.T) {
 	// Devices get the config compiled: subscriptions and rule lists built
 	// in, upstream addresses and credentials kept here.
 	resp, body := f.get("/sub/" + link.Token)
-	if resp.StatusCode != 200 || !json.Valid([]byte(body)) || !strings.Contains(body, `"type":"inline"`) || !strings.Contains(body, `"HK 01"`) ||
-		!strings.Contains(body, `"+.ads.example"`) || strings.Contains(body, "secret") || strings.Contains(body, f.upstream.URL) {
+	if resp.StatusCode != 200 || !strings.Contains(body, "type: inline") || !strings.Contains(body, "proxies: [HK 01]") ||
+		!strings.Contains(body, "- +.ads.example\n") ||
+		strings.Contains(body, "secret") || strings.Contains(body, f.upstream.URL) {
 		t.Fatalf("compiled config: %d\n%s", resp.StatusCode, body)
 	}
 	visitsOf := func() []*v1.Visit {
@@ -431,11 +460,11 @@ func TestProfileLifecycle(t *testing.T) {
 	}
 	// Geo databases come from Mio's copy.
 	geo := f.srv.URL + "/sub/" + link.Token + "/geo/"
-	if !strings.Contains(body, `"geosite":"`+geo+`geosite"`) {
+	if !strings.Contains(body, "  geosite: "+geo+"geosite\n") {
 		t.Errorf("geox-url:\n%s", body)
 	}
-	if resp, body := f.get("/sub/" + link.Token + "/geo/geosite"); resp.StatusCode != 200 || body != "GEOSITE" {
-		t.Errorf("geosite: %d %q", resp.StatusCode, body)
+	if resp, body := f.get("/sub/" + link.Token + "/geo/geosite"); resp.StatusCode != 200 || body != string(siteDatabase) || resp.Header.Get("ETag") == "" {
+		t.Errorf("geosite: %d %q %v", resp.StatusCode, body, resp.Header)
 	}
 	if resp, _ := f.get("/sub/" + link.Token + "/geo/nope"); resp.StatusCode != 404 {
 		t.Errorf("unknown database: %d", resp.StatusCode)
@@ -444,7 +473,7 @@ func TestProfileLifecycle(t *testing.T) {
 	dbs := call(f, f.ListGeoDatabases, &v1.ListGeoDatabasesRequest{}).Databases
 	i := slices.IndexFunc(dbs, func(d *v1.GeoDatabase) bool { return d.Name == "geosite" && !d.IsDefault })
 	if len(dbs) != len(profile.GeoNames) || !dbs[0].IsDefault || dbs[0].Name != "geoip" || i != 1 ||
-		dbs[i].Url != f.upstream.URL+"/geosite.dat" || dbs[i].Fetched == 0 || dbs[i].Size != int64(len("GEOSITE")) || !slices.Equal(dbs[i].Profiles, []string{"家里"}) {
+		dbs[i].Url != f.upstream.URL+"/geosite.dat" || dbs[i].Fetched == 0 || dbs[i].Size != int64(len(siteDatabase)) || !slices.Equal(dbs[i].Profiles, []string{"家里"}) {
 		t.Errorf("Geo databases: %+v", dbs)
 	}
 	hits := f.hits.Load()
@@ -459,17 +488,18 @@ func TestProfileLifecycle(t *testing.T) {
 	}
 
 	// The compiled file is reused until a download it was built from changes.
-	compiled := f.server.files.links[fileKey{link.Id, "mihomo"}]
 	f.get("/sub/" + link.Token)
-	if f.server.files.links[fileKey{link.Id, "mihomo"}] != compiled {
+	compiled := f.compiled(link.Id)
+	f.get("/sub/" + link.Token)
+	if f.compiled(link.Id) != compiled {
 		t.Error("compiled again without a change")
 	}
 	// Links choose a client with ?format=, Mihomo when they don't.
 	if resp, again := f.get("/sub/" + link.Token + "?format=mihomo"); resp.StatusCode != 200 || again != body ||
-		resp.Header.Get("Content-Type") != "text/yaml; charset=utf-8" || f.server.files.links[fileKey{link.Id, "mihomo"}] != compiled {
+		resp.Header.Get("Content-Type") != "text/yaml; charset=utf-8" || f.compiled(link.Id) != compiled {
 		t.Errorf("?format=mihomo: %d %q", resp.StatusCode, resp.Header.Get("Content-Type"))
 	}
-	if resp, msg := f.get("/sub/" + link.Token + "?format=surge"); resp.StatusCode != http.StatusBadRequest || !strings.Contains(msg, "不支持输出格式「surge」，可用格式为 mihomo") {
+	if resp, msg := f.get("/sub/" + link.Token + "?format=surge"); resp.StatusCode != http.StatusBadRequest || !strings.Contains(msg, "不支持输出格式「surge」，可用格式为 mihomo、sing-box、dae") {
 		t.Errorf("unknown format: %d %q", resp.StatusCode, msg)
 	}
 	// Mio downloads outdated sources of published configs in the background.
@@ -483,7 +513,7 @@ func TestProfileLifecycle(t *testing.T) {
 	if n := f.hits.Load() - hits; n != 3 {
 		t.Errorf("%d downloads in the background, want 3", n)
 	}
-	if _, body := f.get("/sub/" + link.Token); f.server.files.links[fileKey{link.Id, "mihomo"}] == compiled || !strings.Contains(body, "+.new-ads.example") {
+	if _, body := f.get("/sub/" + link.Token); f.compiled(link.Id) == compiled || !strings.Contains(body, "+.new-ads.example") {
 		t.Errorf("not compiled again after a download changed:\n%s", body)
 	}
 
@@ -549,36 +579,41 @@ func TestPrune(t *testing.T) {
 		t.Fatal(err)
 	}
 	week := time.Now().Add(-7 * 24 * time.Hour).Unix()
-	f.store.PutSnapshot(&store.Snapshot{Key: "removed", URL: "https://removed.example/sub", Fetched: week, Attempted: week, Body: []byte("x")})
-	f.store.FailSnapshot("typing", "https://exampl", time.Now().Unix(), "无法连接")
+	f.store.PutSnapshot(&store.Snapshot{Key: "removed", Fetched: week, Attempted: week, Body: []byte("x")})
+	f.store.FailSnapshot("typing", time.Now().Unix(), "无法连接")
+	names := map[string]string{"removed": "removed", "typing": "typing", geoRequest(f.upstream.URL + "/geosite.dat").Key(): "geosite"}
+	for _, path := range []string{"/ads.txt", "/ads.txt?more", "/ads.txt?spare", "/ads.txt?old"} {
+		names[ruleset.Spec{URL: f.upstream.URL + path}.Request().Key()] = path
+	}
+	if airport, err := f.server.sources.Get(f.airport); err != nil {
+		t.Fatal(err)
+	} else {
+		names[airport.Spec.Request().Key()] = "airport"
+	}
 	downloads := func() string {
-		rows, err := f.store.DB().Query(`SELECT url FROM upstream ORDER BY url`)
-		if err != nil {
-			t.Fatal(err)
+		var left []string
+		for key, name := range names {
+			if _, err := f.store.SnapshotInfo(key); err == nil {
+				left = append(left, name)
+			}
 		}
-		defer rows.Close()
-		var urls []string
-		for rows.Next() {
-			var u string
-			rows.Scan(&u)
-			urls = append(urls, strings.TrimPrefix(u, f.upstream.URL))
-		}
-		return strings.Join(urls, " ")
+		slices.Sort(left)
+		return strings.Join(left, " ")
 	}
 
 	// A draft Mio cannot read may name anything, so nothing goes.
 	draft = f.draft(p.Id, draft.Rev, "rules: [\n")
 	f.server.prune()
-	if got := downloads(); !strings.Contains(got, "removed.example") {
-		t.Errorf("pruned with an unreadable draft: %s", got)
+	if got, want := downloads(), "/ads.txt /ads.txt?more /ads.txt?old /ads.txt?spare airport geosite removed typing"; got != want {
+		t.Errorf("pruned with an unreadable draft:\n got %s\nwant %s", got, want)
 	}
 	f.draft(p.Id, draft.Rev, withMore)
 	f.server.prune()
-	if got, want := downloads(), "/ads.txt /ads.txt?more /ads.txt?spare /geosite.dat /sub https://exampl"; got != want {
+	if got, want := downloads(), "/ads.txt /ads.txt?more /ads.txt?spare airport geosite typing"; got != want {
 		t.Errorf("downloads kept:\n got %s\nwant %s", got, want)
 	}
-	if f.server.files.links[fileKey{kept.Id, "mihomo"}] == nil || f.server.files.links[fileKey{deleted.Id, "mihomo"}] != nil {
-		t.Errorf("compiled files: %v", f.server.files.links)
+	if f.compiled(kept.Id) == nil || f.compiled(deleted.Id) != nil {
+		t.Error("the compiled files are not those of the links there are")
 	}
 }
 
@@ -604,8 +639,17 @@ func TestTools(t *testing.T) {
 		t.Errorf("compile preview: %+v", compiled)
 	}
 	targets := call(f, f.ListTargets, &v1.ListTargetsRequest{}).Targets
-	if len(targets) == 0 || targets[0].Id != "mihomo" || targets[0].Install == "" || len(targets[0].NativeSettings) == 0 {
+	if len(targets) != 3 || targets[0].Id != "mihomo" || targets[0].Install == "" || targets[0].Extension != ".yaml" {
 		t.Errorf("targets: %+v", targets)
+	}
+	for _, target := range targets {
+		for _, g := range target.Settings {
+			for _, set := range append(g.Settings, target.GroupSettings...) {
+				if len(set.Path) == 0 || set.Label == "" || set.Kind == 0 || (set.Kind == v1.SettingKind_SETTING_KIND_CHOICE) != (len(set.Options) > 0) {
+					t.Errorf("%s: %+v", target.Id, set)
+				}
+			}
+		}
 	}
 	gone := f.source(&v1.SourceSpec{Name: "失效", Kind: subscription, Url: f.upstream.URL + "/gone"}).Id
 	text = fmt.Sprintf("proxy-providers:\n  a: {type: http, url: \"%s\"}\n", source.Ref(gone))

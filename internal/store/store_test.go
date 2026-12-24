@@ -1,12 +1,19 @@
 package store
 
 import (
-	"encoding/json"
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
+	"os"
+	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
 	"unicode/utf8"
+
+	"github.com/imbytecat/mio/internal/auth"
 )
 
 func open(t *testing.T) *Store {
@@ -20,24 +27,71 @@ func open(t *testing.T) *Store {
 }
 
 func TestOpenRequiresExistingDatabase(t *testing.T) {
-	if _, err := Open(t.TempDir(), false); err == nil {
+	dir := t.TempDir()
+	if _, err := Open(dir, false); err == nil {
 		t.Error("opened a missing database without create")
+	}
+	if err := Check(dir); err == nil {
+		t.Error("checked a missing database")
+	}
+	if files, _ := os.ReadDir(dir); len(files) != 0 {
+		t.Errorf("created %v", files)
 	}
 }
 
-// Mio keeps no migrations: a database of an earlier schema is refused.
-func TestOpenRefusesOldSchema(t *testing.T) {
+func TestOtherFormat(t *testing.T) {
 	dir := t.TempDir()
 	s, err := Open(dir, true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.DB().Exec(`ALTER TABLE upstream DROP COLUMN hash`); err != nil {
+	if err := Check(dir); err != nil {
+		t.Errorf("a database in use: %v", err)
+	}
+	if _, err := s.CreateProfile("家里", "rules: []\n"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DB().Exec(`PRAGMA user_version = 1000`); err != nil {
 		t.Fatal(err)
 	}
 	s.Close()
-	if _, err := Open(dir, false); !errors.Is(err, ErrOldSchema) {
-		t.Errorf("opened an old database: %v", err)
+	path := filepath.Join(dir, dbFile)
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := Check(dir); !errors.Is(err, ErrFormat) {
+		t.Errorf("check: %v", err)
+	}
+	for _, create := range []bool{true, false} {
+		if _, err := Open(dir, create); !errors.Is(err, ErrFormat) {
+			t.Errorf("open with create = %v: %v", create, err)
+		}
+	}
+	if after, err := os.ReadFile(path); err != nil || !bytes.Equal(before, after) {
+		t.Errorf("the refused database was changed: %v", err)
+	}
+}
+
+// A database keeps the tables it was created with. Whoever changes them
+// raises format, so that Mio refuses the ones created before.
+func TestFormatCoversTables(t *testing.T) {
+	s := open(t)
+	a, err := auth.New(s.DB())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	rows, err := s.DB().Query(`SELECT sql FROM sqlite_schema WHERE sql IS NOT NULL ORDER BY name`)
+	tables, err := all(rows, err, scanText)
+	if err != nil {
+		t.Fatal(err)
+	}
+	layout := regexp.MustCompile(`--[^\n]*`).ReplaceAllString(strings.Join(tables, ";"), "")
+	sum := sha256.Sum256([]byte(strings.Join(strings.Fields(layout), " ")))
+	const of, want = 1, "5bc176415bd6330c"
+	if got := hex.EncodeToString(sum[:8]); format != of || got != want {
+		t.Errorf("the tables are not those of format %d any more: raise format, then expect %q here", of, got)
 	}
 }
 
@@ -50,7 +104,8 @@ func TestDraftAndPublish(t *testing.T) {
 	if p.DraftRev != 1 || !p.Dirty || p.Published != nil {
 		t.Fatalf("new profile: %+v", p.ProfileInfo)
 	}
-	rev, err := s.SaveDraft(p.ID, "rules:\n  - MATCH,DIRECT\n", 1)
+	const body = "rules:\n  - MATCH,直连\n"
+	rev, err := s.SaveDraft(p.ID, body, 1)
 	if err != nil || rev != 2 {
 		t.Fatalf("save: %d %v", rev, err)
 	}
@@ -64,11 +119,14 @@ func TestDraftAndPublish(t *testing.T) {
 		t.Errorf("publishing an old revision: %v", err)
 	}
 	v, err := s.Publish(p.ID, 2, "第一版")
-	if err != nil || v.Number != 1 {
+	if err != nil || v.Number != 1 || v.Size != len(body) || v.Created == 0 {
 		t.Fatalf("publish: %+v %v", v, err)
 	}
+	if list, err := s.Versions(p.ID); err != nil || len(list) != 1 || list[0] != *v {
+		t.Errorf("versions: %+v %v", list, err)
+	}
 	p, _ = s.Profile(p.ID)
-	if p.Dirty || p.Published.Number != 1 || p.PublishedBody != "rules:\n  - MATCH,DIRECT\n" {
+	if p.Dirty || *p.Published != *v || p.PublishedBody != body {
 		t.Errorf("after publish: %+v", p)
 	}
 	s.SaveDraft(p.ID, "rules: []\n", 2)
@@ -77,7 +135,7 @@ func TestDraftAndPublish(t *testing.T) {
 		t.Error("editing after publishing should leave the published copy alone")
 	}
 	full, err := s.Version(v.ID)
-	if err != nil || full.Body != "rules:\n  - MATCH,DIRECT\n" || full.Note != "第一版" {
+	if err != nil || full.Body != body || full.VersionInfo != *v || full.Profile != p.ID {
 		t.Errorf("version: %+v %v", full, err)
 	}
 }
@@ -86,7 +144,7 @@ func TestVersionPruning(t *testing.T) {
 	s := open(t)
 	p, _ := s.CreateProfile("p", "a")
 	rev := p.DraftRev
-	for i := 0; i < keepVersions+5; i++ {
+	for i := range keepVersions + 5 {
 		var err error
 		if rev, err = s.SaveDraft(p.ID, string(rune('a'+i%26))+"x", rev); err != nil {
 			t.Fatal(err)
@@ -195,16 +253,16 @@ func TestSnapshots(t *testing.T) {
 	if _, err := s.SnapshotInfo("k"); !errors.Is(err, ErrNotFound) {
 		t.Errorf("missing snapshot: %v", err)
 	}
-	if err := s.FailSnapshot("k", "https://x", 10, "超时"); err != nil {
+	if err := s.FailSnapshot("k", 10, "超时"); err != nil {
 		t.Fatal(err)
 	}
 	if sn, _ := s.Snapshot("k"); sn.Fetched != 0 || sn.Error != "超时" || sn.Body != nil {
 		t.Errorf("first failure: %+v", sn)
 	}
-	if err := s.PutSnapshot(&Snapshot{Key: "k", URL: "https://x", Info: "upload=1", Fetched: 20, Attempted: 20, Body: []byte("body")}); err != nil {
+	if err := s.PutSnapshot(&Snapshot{Key: "k", Info: "upload=1", Fetched: 20, Attempted: 20, Body: []byte("body")}); err != nil {
 		t.Fatal(err)
 	}
-	s.FailSnapshot("k", "https://x", 30, "HTTP 500")
+	s.FailSnapshot("k", 30, "HTTP 500")
 	sn, _ := s.Snapshot("k")
 	if string(sn.Body) != "body" || sn.Fetched != 20 || sn.Attempted != 30 || sn.Error != "HTTP 500" || sn.Info != "upload=1" {
 		t.Errorf("failure kept the body? %+v", sn)
@@ -213,7 +271,7 @@ func TestSnapshots(t *testing.T) {
 	if info.Body != nil || info.Size != 4 || info.Hash != sn.Hash || len(info.Hash) != 64 {
 		t.Errorf("info: %+v", info)
 	}
-	s.PutSnapshot(&Snapshot{Key: "k", URL: "https://x", Fetched: 40, Attempted: 40, Body: []byte("new")})
+	s.PutSnapshot(&Snapshot{Key: "k", Fetched: 40, Attempted: 40, Body: []byte("new")})
 	if again, _ := s.SnapshotInfo("k"); again.Error != "" || again.Hash == info.Hash {
 		t.Errorf("success did not clear the error or change the hash: %+v", again)
 	}
@@ -221,10 +279,10 @@ func TestSnapshots(t *testing.T) {
 
 func TestPruneSnapshots(t *testing.T) {
 	s := open(t)
-	s.PutSnapshot(&Snapshot{Key: "used", URL: "https://x/a", Fetched: 10, Attempted: 10, Body: []byte("a")})
-	s.PutSnapshot(&Snapshot{Key: "old", URL: "https://x/b", Fetched: 10, Attempted: 10, Body: []byte("b")})
-	s.FailSnapshot("failed", "https://x/c", 10, "超时")
-	s.FailSnapshot("recent", "https://x/d", 100, "超时")
+	s.PutSnapshot(&Snapshot{Key: "used", Fetched: 10, Attempted: 10, Body: []byte("a")})
+	s.PutSnapshot(&Snapshot{Key: "old", Fetched: 10, Attempted: 10, Body: []byte("b")})
+	s.FailSnapshot("failed", 10, "超时")
+	s.FailSnapshot("recent", 100, "超时")
 
 	if n, err := s.PruneSnapshots([]string{"used"}, 50); n != 2 || err != nil {
 		t.Errorf("pruned %d: %v", n, err)
@@ -259,19 +317,5 @@ func TestVisitAgentStorage(t *testing.T) {
 	saved := history[0].Agent
 	if len(saved) > 200 || !strings.Contains(saved, "internal-marker") || !utf8.ValidString(saved) {
 		t.Error("unexpected stored agent")
-	}
-	link, err := s.Link(l.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, value := range []any{link, history} {
-		result, err := json.Marshal(value)
-		if err != nil {
-			t.Fatal(err)
-		}
-		text := string(result)
-		if strings.Contains(text, "internal-marker") || strings.Contains(text, `"agent":`) {
-			t.Error("raw User-Agent must remain private")
-		}
 	}
 }

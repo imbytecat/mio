@@ -2,7 +2,14 @@ import { create, fromBinary, toBinary } from '@bufbuild/protobuf'
 import { Code, ConnectError } from '@connectrpc/connect'
 import { describe, it, expect, vi, afterEach } from 'vitest'
 
-import { InspectionSchema, Severity } from '@/gen/mio/v1/config_pb'
+import {
+  CompileResponseSchema,
+  InspectionSchema,
+  NoteKind,
+  SettingKind,
+  Severity,
+  TargetSchema,
+} from '@/gen/mio/v1/config_pb'
 import {
   DraftConflictSchema,
   PublishDiagnosticsSchema,
@@ -14,7 +21,16 @@ import { SourceSchema, SourceStatus, DropReason } from '@/gen/mio/v1/source_pb'
 import { LogLevel, WatchLogsResponseSchema } from '@/gen/mio/v1/system_pb'
 
 import { api, draftConflict, errorMessage, publishDiagnostics, setUnauthorizedHandler } from './api'
-import { inspection, logPage, ruleInput, ruleSet, source, sourceInput } from './messages'
+import {
+  compiled,
+  inspection,
+  logPage,
+  ruleInput,
+  ruleSet,
+  source,
+  sourceInput,
+  target,
+} from './messages'
 import type { SourceSpec, RuleSetSpec } from './types'
 
 describe('panel messages', () => {
@@ -108,6 +124,43 @@ describe('panel messages', () => {
     expect(publishDiagnostics(failed)).toEqual([
       { level: 'error', message: 'err', path: ['rules', 0] },
     ])
+  })
+  it('reads the settings of a format and what is different in its files', () => {
+    const ipVersion = {
+      path: ['dns', 'ipversion_prefer'],
+      kind: SettingKind.CHOICE,
+      options: [{ value: '4', label: 'IPv4' }],
+    }
+    const { settings, groupSettings } = target(
+      create(TargetSchema, {
+        settings: [{ title: 'DNS', settings: [ipVersion] }],
+        groupSettings: [{ path: ['policy'], kind: SettingKind.TEXT }],
+      }),
+    )
+    expect(settings[0]?.settings[0]).toMatchObject({ ...ipVersion, kind: 'choice' })
+    expect(groupSettings[0]).toMatchObject({ path: ['policy'], kind: 'text', options: [] })
+    expect(JSON.stringify([settings, groupSettings])).not.toContain('$typeName')
+
+    const path = [{ segment: { case: 'key' as const, value: 'rules' } }]
+    const first = { segment: { case: 'index' as const, value: 0 } }
+    const reply = create(CompileResponseSchema, {
+      text: '{}',
+      bytes: 2n,
+      gzip: 1n,
+      notes: [
+        { kind: NoteKind.LOST, path: [...path, first], message: 'a' },
+        { kind: NoteKind.CHANGED, path, message: 'b' },
+      ],
+    })
+    expect(compiled(reply)).toEqual({
+      text: '{}',
+      bytes: 2,
+      gzip: 1,
+      notes: [
+        { kind: 'lost', path: ['rules', 0], message: 'a' },
+        { kind: 'changed', path: ['rules'], message: 'b' },
+      ],
+    })
   })
   it('preserves the log cursor across stream batches and rejects unsafe values', () => {
     const response = create(WatchLogsResponseSchema, {

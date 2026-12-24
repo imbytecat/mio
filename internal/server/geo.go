@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"slices"
@@ -9,6 +10,9 @@ import (
 
 	v1 "github.com/imbytecat/mio/gen/mio/v1"
 	"github.com/imbytecat/mio/internal/profile"
+	"github.com/imbytecat/mio/internal/store"
+	"github.com/imbytecat/mio/internal/target"
+	"github.com/imbytecat/mio/internal/upstream"
 )
 
 func (s *Server) ListGeoDatabases(_ context.Context, _ *v1.ListGeoDatabasesRequest) (*v1.ListGeoDatabasesResponse, error) {
@@ -17,11 +21,61 @@ func (s *Server) ListGeoDatabases(_ context.Context, _ *v1.ListGeoDatabasesReque
 }
 
 func (s *Server) ListGeoSiteCodes(_ context.Context, req *v1.ListGeoSiteCodesRequest) (*v1.ListGeoSiteCodesResponse, error) {
-	g, err := s.geosite(req.Url)
+	db, err := loadGeo(s, cmp.Or(req.Url, profile.DefaultGeoURL("geosite")), profile.LoadGeoSite)
 	if err != nil {
-		return &v1.ListGeoSiteCodesResponse{Error: err.Error(), Pending: errors.Is(err, errGeoPending)}, nil
+		missing, _ := errors.AsType[errGeo](err)
+		return &v1.ListGeoSiteCodesResponse{Error: err.Error(), Pending: missing.pending}, nil
 	}
-	return &v1.ListGeoSiteCodesResponse{Codes: g.Codes()}, nil
+	return &v1.ListGeoSiteCodesResponse{Codes: db.Codes()}, nil
+}
+
+func geoRequest(url string) upstream.Request {
+	return upstream.Request{Kind: upstream.KindGeo, URL: url, Check: profile.CheckGeo}
+}
+
+// errGeo says why there is no Geo database to look into.
+type errGeo struct {
+	reason  string
+	pending bool
+}
+
+func (e errGeo) Error() string { return e.reason }
+
+// loadGeo reads Mio's copy of a Geo database. Without one, it starts to
+// download it.
+func loadGeo[T any](s *Server, url string, read func([]byte) (T, error)) (T, error) {
+	var none T
+	req := geoRequest(url)
+	sn := s.fetcher.State(req)
+	switch {
+	case sn != nil && sn.Fetched > 0:
+	case s.fetcher.Prefetch(req):
+		return none, errGeo{"GEO 数据库正在下载，请稍后再试", true}
+	case sn != nil && sn.Error != "":
+		return none, errGeo{"GEO 数据库下载失败：" + sn.Error, false}
+	default:
+		return none, errGeo{"GEO 数据库的地址无效", false}
+	}
+	v, err := s.parsed("g", req, sn, func(body []byte) (any, error) { return read(body) })
+	if err != nil {
+		return none, errGeo{err.Error(), false}
+	}
+	return v.(T), nil
+}
+
+// geoSet writes a category of a Geo database as a rule set, once for every
+// copy of the database. There is none when the database lacks the category.
+func (s *Server) geoSet(src profile.Sources, sn *store.Snapshot, kind, code string) ([]byte, error) {
+	v, err := s.cache.get("s:"+kind+":"+code+":"+sn.Key, sn.Hash, func() (any, int, error) {
+		rules, err := src.GeoRules(kind, code)
+		if err != nil || len(rules) == 0 {
+			return nil, 0, err
+		}
+		body, err := target.EncodeGeoSet(rules)
+		return body, len(body), err
+	})
+	body, _ := v.([]byte)
+	return body, err
 }
 
 // geoDatabases lists every Geo database a profile, its draft or what
@@ -36,7 +90,7 @@ func (s *Server) geoDatabases() ([]*v1.GeoDatabase, error) {
 	add := func(name, url, user string) {
 		i := slices.IndexFunc(out, func(d *v1.GeoDatabase) bool { return d.Name == name && d.Url == url })
 		if i < 0 {
-			out = append(out, &v1.GeoDatabase{Name: name, Url: url, IsDefault: url == profile.DefaultGeoURL(name), Profiles: []string{}})
+			out = append(out, &v1.GeoDatabase{Name: name, Url: url, IsDefault: url == profile.DefaultGeoURL(name)})
 			i = len(out) - 1
 		}
 		if user != "" && !slices.Contains(out[i].Profiles, user) {
@@ -85,17 +139,14 @@ func (s *Server) geoDatabases() ([]*v1.GeoDatabase, error) {
 	for i := range out {
 		req := geoRequest(out[i].Url)
 		if sn := s.fetcher.State(req); sn != nil {
-			out[i].Fetched, out[i].Size = sn.Fetched, int64(sn.Size)
-			if sn.Error != "" && sn.Attempted >= sn.Fetched {
-				out[i].Error = sn.Error
-			}
+			out[i].Fetched, out[i].Size, out[i].Error = sn.Fetched, int64(sn.Size), sn.Error
 		}
 		out[i].Refreshing = s.fetcher.Running(req)
 	}
 	return out, nil
 }
 
-// refreshGeo downloads a Geo database of the list now.
+// RefreshGeoDatabase downloads a Geo database of the list now.
 func (s *Server) RefreshGeoDatabase(ctx context.Context, req *v1.RefreshGeoDatabaseRequest) (*v1.RefreshGeoDatabaseResponse, error) {
 	list, err := s.geoDatabases()
 	if err != nil {

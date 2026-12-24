@@ -65,12 +65,17 @@ func useTool[T any](t *testing.T, c *mcp.ClientSession, name string, args map[st
 	return result
 }
 
-func deniedTool(t *testing.T, c *mcp.ClientSession, name string, args map[string]any) {
+func deniedTool(t *testing.T, c *mcp.ClientSession, name string, args map[string]any) string {
 	t.Helper()
 	reply, err := c.CallTool(t.Context(), &mcp.CallToolParams{Name: name, Arguments: args})
-	if err == nil && !reply.IsError {
-		t.Errorf("%s unexpectedly succeeded", name)
+	if err != nil {
+		return err.Error()
 	}
+	if !reply.IsError {
+		t.Errorf("%s unexpectedly succeeded", name)
+		return ""
+	}
+	return reply.Content[0].(*mcp.TextContent).Text
 }
 
 func TestMCPAccess(t *testing.T) {
@@ -158,6 +163,12 @@ func TestMCPWrite(t *testing.T) {
 	if got.YAML != change["yaml"] {
 		t.Error("published body differs")
 	}
+	// The panel can save a draft with errors. An agent is told where they are.
+	draft := f.draft(id, saved.Revision, "rules:\n  - DOMAIN,a.com,Nowhere\n  - MATCH,DIRECT\n")
+	said := deniedTool(t, c, "mio_publish", map[string]any{"profile_id": id, "expected_revision": draft.Rev})
+	if want := "配置有 1 个错误，未发布\n- 第 2 行：出口 Nowhere 不存在"; said != want {
+		t.Errorf("refused with %q, want %q", said, want)
+	}
 }
 
 func TestMCPReadingProfileVersionsAndNodes(t *testing.T) {
@@ -177,8 +188,12 @@ rules:
 	session := f.agent(f.issueKey(v1.McpAccess_MCP_ACCESS_READ, p.Info.Id).Secret)
 	args := map[string]any{"profile_id": p.Info.Id}
 	targets := useTool[agentTargets](t, session, "mio_list_targets", map[string]any{})
-	if len(targets.Targets) == 0 || targets.Targets[0].ID != "mihomo" {
+	if len(targets.Targets) != 3 || targets.Targets[0].ID != "mihomo" {
 		t.Fatal("unexpected targets")
+	}
+	if i := slices.IndexFunc(targets.Targets[0].Settings, func(s agentSetting) bool { return s.Key == "dns.cache-algorithm" }); i < 0 ||
+		targets.Targets[0].Settings[i].Kind != "choice" || !slices.Equal(targets.Targets[0].Settings[i].Values, []string{"lru", "arc"}) {
+		t.Errorf("settings: %+v", targets.Targets[0].Settings)
 	}
 	versions := useTool[agentVersions](t, session, "mio_list_versions", args)
 	if len(versions.Versions) != 2 || versions.Versions[0].Number != 2 {
@@ -222,7 +237,7 @@ func TestMCPInspectionOmitsDiagnosticContent(t *testing.T) {
 	}
 	reader := f.agent(f.issueKey(v1.McpAccess_MCP_ACCESS_READ, p.Info.Id).Secret)
 	r = useTool[agentReport](t, reader, "mio_inspect", args)
-	if r.Errors == 0 || len(r.Issues) == 0 {
-		t.Fatal("expected diagnostics for a key with YAML access")
+	if r.Errors == 0 || len(r.Issues) == 0 || r.Issues[0].Line != 2 || r.Issues[0].Place != "rules[0]" {
+		t.Fatalf("expected diagnostics for a key with YAML access: %+v", r)
 	}
 }

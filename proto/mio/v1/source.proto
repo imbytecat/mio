@@ -8,7 +8,6 @@ service SourceService {
   rpc CreateSource(CreateSourceRequest) returns (CreateSourceResponse);
   rpc UpdateSource(UpdateSourceRequest) returns (UpdateSourceResponse);
   rpc DeleteSource(DeleteSourceRequest) returns (DeleteSourceResponse);
-  rpc ReorderSources(ReorderSourcesRequest) returns (ReorderSourcesResponse);
   rpc RefreshSource(RefreshSourceRequest) returns (RefreshSourceResponse);
   // May fetch remote content. Never changes the saved specification.
   rpc PreviewSource(PreviewSourceRequest) returns (PreviewSourceResponse);
@@ -140,10 +139,6 @@ message DeleteSourceRequest {
   string id = 1;
 }
 message DeleteSourceResponse {}
-message ReorderSourcesRequest {
-  repeated string ids = 1;
-}
-message ReorderSourcesResponse {}
 message RefreshSourceRequest {
   string id = 1;
 }

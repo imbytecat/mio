@@ -1,22 +1,17 @@
 // Package node is Mio's format-neutral layer for proxy nodes. Whatever a
 // subscription or a paste is written in, its nodes become proxy mappings in
-// one canonical schema: Mihomo's, which covers the most protocols. Processing
-// (filters, renames) works on that schema, and each output target renders it
-// in its own format.
+// one canonical schema: the one of Clash as Mihomo has extended it, which
+// covers the most protocols. Processing (filters, renames) works on that
+// schema, and each output target writes it in its own format.
 package node
 
 import (
 	"fmt"
 	"strconv"
 	"strings"
-
-	"github.com/metacubex/mihomo/log"
 )
 
-// Converter warnings can include whole share URLs with credentials.
-func init() { log.SetLevel(log.SILENT) }
-
-// Node is one proxy in the canonical schema: a Mihomo proxy mapping.
+// Node is one proxy in the canonical schema.
 type Node = map[string]any
 
 // Summary is what the panel shows about a node.
@@ -38,14 +33,17 @@ func Describe(n Node, source string) Summary {
 		Dialer: Str(n["dialer-proxy"]), UDP: Bool(n["udp"]), Source: source}
 }
 
-// Str, Int and Bool convert loosely, like Mihomo, which decodes with weakly
-// typed input.
+// Str, Int and Bool convert loosely, as clients of the schema do: a port in
+// quotes is as good as a number.
 func Str(v any) string {
 	switch x := v.(type) {
 	case string:
 		return x
-	case int, int64, uint64, float64, bool:
+	case int, int64, uint64, bool:
 		return fmt.Sprint(x)
+	case float64:
+		// Never with an exponent, which no client reads.
+		return strconv.FormatFloat(x, 'f', -1, 64)
 	}
 	return ""
 }
@@ -67,15 +65,4 @@ func Int(v any) int {
 	return 0
 }
 
-func Bool(v any) bool {
-	switch x := v.(type) {
-	case bool:
-		return x
-	case string:
-		b, _ := strconv.ParseBool(x)
-		return b
-	case int:
-		return x != 0
-	}
-	return false
-}
+func Bool(v any) bool { b, _ := truth(v); return b }

@@ -1,26 +1,28 @@
 // Package profile reads profiles, explains them (nodes, group members, rule
-// matches, problems) and compiles the copy Mihomo devices get.
+// matches, problems) and works them out into the Plan every output format is
+// rendered from.
 //
-// Profiles are written in Mihomo's config dialect, extended with the
-// libraries: proxy-providers whose url is mio://sources/<id> and
-// rule-providers whose url is mio://rulesets/<id>. Nodes and rule sets only
-// come from the libraries; the nodes of the sources a profile uses can be
-// named like any outbound. A profile is stored as the YAML text the user
-// edits; parsing keeps the original yaml.Node so comments and key order
-// survive editing.
+// Profiles are written in Clash's config dialect. A profile has a common
+// part, which says what the user wants whatever client reads it, and a
+// section for what belongs to one client only, see Settings and Sections.
+// Mio's own are the libraries: proxy-providers whose url is
+// mio://sources/<id> and rule-providers whose url is mio://rulesets/<id>.
+// Nodes and rule sets only come from there, and the nodes of the sources a
+// profile uses can be named like any outbound. A profile is stored as the
+// YAML text the user edits; parsing keeps the original yaml.Node so comments
+// and key order survive editing.
 package profile
 
 import (
-	"errors"
 	"fmt"
 	"maps"
 	"slices"
-	"strconv"
-	"strings"
 
+	"go.yaml.in/yaml/v3"
+
+	"github.com/imbytecat/mio/internal/node"
 	"github.com/imbytecat/mio/internal/ruleset"
 	"github.com/imbytecat/mio/internal/source"
-	"go.yaml.in/yaml/v3"
 )
 
 // Builtin outbounds that need no definition.
@@ -29,12 +31,14 @@ var Builtins = []string{"DIRECT", "REJECT", "REJECT-DROP", "PASS", "COMPATIBLE"}
 type Proxy struct {
 	Name string
 	Type string
-	Spec map[string]any
+	Spec node.Node
 	Line int
+	// Err says why the node cannot be used; "" when it can be.
+	Err string
 }
 
 // ProxyProvider is a proxy-provider. Profiles only use sources of the node
-// library, with local refinements. Others are read to move them
+// library, with refinements of their own. Others are read to move them
 // there.
 type ProxyProvider struct {
 	Name          string
@@ -47,7 +51,7 @@ type ProxyProvider struct {
 	ExcludeType   string
 	DialerProxy   string
 	Override      map[string]any
-	Payload       []map[string]any
+	Payload       []Proxy
 	// Keys are the keys the entry is written with, sorted.
 	Keys []string
 	Line int
@@ -78,7 +82,12 @@ type Group struct {
 	ExcludeFilter       string
 	ExcludeType         string
 	EmptyFallback       string
+	DefaultSelected     string
 	Line                int
+
+	// index is its place in proxy-groups, node what is written there.
+	index int
+	node  *yaml.Node
 }
 
 // RuleProvider is a rule-provider. Profiles only use sets of the rule
@@ -90,7 +99,13 @@ type RuleProvider struct {
 	URL      string
 	Interval int
 	Payload  []string
-	Line     int
+	// Title and Note are what the library calls the set, in a profile
+	// shared by another Mio.
+	Title string
+	Note  string
+	// Keys are the keys the entry is written with, sorted.
+	Keys []string
+	Line int
 }
 
 // Library is the ID of the set of the rule library the provider uses;
@@ -103,8 +118,11 @@ func (p RuleProvider) Library() (string, bool) {
 }
 
 type Config struct {
-	doc            *yaml.Node
-	root           *yaml.Node
+	doc *yaml.Node
+	// written is the top-level mapping as the text has it, and root what it
+	// says: the same with its aliases and merge keys written out.
+	written, root *yaml.Node
+
 	Proxies        []Proxy
 	ProxyProviders []ProxyProvider
 	Groups         []Group
@@ -135,30 +153,27 @@ type Diagnostic struct {
 // libraries fixes, see Adopt.
 const FixAdopt = "adopt"
 
-func (c *Config) problem(level string, line int, msg string, path ...any) {
-	c.Problems = append(c.Problems, Diagnostic{Level: level, Path: path, Line: line, Message: msg})
+func (c *Config) problem(line int, msg string, path ...any) {
+	c.Problems = append(c.Problems, Diagnostic{Level: "error", Path: path, Line: line, Message: msg})
 }
 
-var ErrSyntax = errors.New("YAML 语法错误")
-
-// Parse reads a config. Only YAML syntax errors and a non-mapping document
-// fail; structural problems are reported in Problems so the panel can still
-// show everything else.
+// Parse reads a config. It fails with a SyntaxError only; structural
+// problems are reported in Problems so the panel can still show everything
+// else.
 func Parse(text []byte) (*Config, error) {
-	var doc yaml.Node
-	if err := yaml.Unmarshal(text, &doc); err != nil {
-		return nil, fmt.Errorf("%w：%s", ErrSyntax, strings.TrimPrefix(err.Error(), "yaml: "))
+	doc, err := readYAML(text)
+	if err != nil {
+		return nil, err
 	}
-	c := &Config{doc: &doc}
-	if doc.Kind == 0 || len(doc.Content) == 0 {
-		// An empty document is an empty config.
-		doc = yaml.Node{Kind: yaml.DocumentNode, Content: []*yaml.Node{{Kind: yaml.MappingNode, Tag: "!!map"}}}
+	c := &Config{doc: doc, written: doc.Content[0]}
+	if c.written.Kind != yaml.MappingNode {
+		return nil, &SyntaxError{c.written.Line, "配置顶层必须为键值映射"}
 	}
-	c.root = doc.Content[0]
-	if c.root.Kind != yaml.MappingNode {
-		return nil, errors.New("配置顶层必须为键值映射")
+	c.wellFormed(c.written, nil)
+	if c.root, err = plain(c.written); err != nil {
+		return nil, err
 	}
-	c.readProxies()
+	c.Proxies = nodesIn(c.section("proxies", yaml.SequenceNode))
 	c.readProxyProviders()
 	c.readGroups()
 	c.readRuleProviders()
@@ -166,21 +181,27 @@ func Parse(text []byte) (*Config, error) {
 	return c, nil
 }
 
-// lookup returns the value node of key in a mapping node.
-func lookup(m *yaml.Node, key string) *yaml.Node {
-	if m == nil || m.Kind != yaml.MappingNode {
-		return nil
-	}
-	for i := 0; i+1 < len(m.Content); i += 2 {
-		if m.Content[i].Value == key {
-			return m.Content[i+1]
+// wellFormed reports what clients refuse a file for, wherever in it that is:
+// keys a mapping has twice, and merge keys for something they cannot merge.
+func (c *Config) wellFormed(n *yaml.Node, path []any) {
+	if n.Kind == yaml.SequenceNode {
+		for i, item := range n.Content {
+			c.wellFormed(item, append(slices.Clone(path), i))
 		}
 	}
-	return nil
-}
-
-func isNull(n *yaml.Node) bool {
-	return n == nil || n.Kind == yaml.ScalarNode && n.Tag == "!!null"
+	first := map[string]int{}
+	for key, value := range pairs(n) {
+		at := append(slices.Clone(path), key.Value)
+		if line, ok := first[key.Value]; ok && key.Kind == yaml.ScalarNode {
+			c.problem(key.Line, fmt.Sprintf("%s 重复，第 %d 行已经写过", key.Value, line), at...)
+			continue
+		}
+		first[key.Value] = key.Line
+		if isMerge(key) && slices.ContainsFunc(merged(value), func(from *yaml.Node) bool { return mapping(follow(from)) == nil }) {
+			c.problem(key.Line, "合并（<<）只能用于一组键值", path...)
+		}
+		c.wellFormed(value, at)
+	}
 }
 
 func (c *Config) section(key string, kind yaml.Kind) *yaml.Node {
@@ -193,16 +214,13 @@ func (c *Config) section(key string, kind yaml.Kind) *yaml.Node {
 		if kind == yaml.MappingNode {
 			want = "键值映射"
 		}
-		c.problem("error", n.Line, fmt.Sprintf("%s 需要是%s", key, want), key)
+		c.problem(n.Line, fmt.Sprintf("%s 需要是%s", key, want), key)
 		return nil
 	}
 	return n
 }
 
 func decodeMap(n *yaml.Node) (map[string]any, bool) {
-	if n.Kind == yaml.AliasNode && n.Alias != nil {
-		n = n.Alias
-	}
 	if n.Kind != yaml.MappingNode {
 		return nil, false
 	}
@@ -216,61 +234,46 @@ func decodeMap(n *yaml.Node) (map[string]any, bool) {
 	return m, true
 }
 
-func (c *Config) readProxies() {
-	seq := c.section("proxies", yaml.SequenceNode)
-	if seq == nil {
-		return
+// nodesIn reads the nodes a config writes itself, as the node library does.
+func nodesIn(list *yaml.Node) []Proxy {
+	if list == nil || list.Kind != yaml.SequenceNode {
+		return nil
 	}
-	for i, item := range seq.Content {
-		m, ok := decodeMap(item)
-		if !ok {
-			c.problem("error", item.Line, "每个节点需要是一组键值", "proxies", i)
-			continue
+	out := make([]Proxy, len(list.Content))
+	for i, item := range list.Content {
+		p := Proxy{Line: item.Line}
+		var err error
+		if p.Spec, err = node.FromYAML(item); err != nil {
+			p.Err = err.Error()
+			// What it says still tells which one it is.
+			p.Spec, _ = decodeMap(item)
 		}
-		p := Proxy{Name: str(m["name"]), Type: str(m["type"]), Spec: m, Line: item.Line}
-		c.Proxies = append(c.Proxies, p)
+		p.Name, p.Type = node.Str(p.Spec["name"]), node.Str(p.Spec["type"])
+		out[i] = p
 	}
-}
-
-// providerFrom reads a proxy-provider from its mapping.
-func providerFrom(name string, spec map[string]any) ProxyProvider {
-	p := ProxyProvider{
-		Name: name, Type: str(spec["type"]), URL: str(spec["url"]),
-		Interval: integer(spec["interval"]), Header: header(spec["header"]),
-		Filter: str(spec["filter"]), ExcludeFilter: str(spec["exclude-filter"]), ExcludeType: str(spec["exclude-type"]),
-		DialerProxy: str(spec["dialer-proxy"]),
-	}
-	p.Override, _ = spec["override"].(map[string]any)
-	p.Keys = slices.Sorted(maps.Keys(spec))
-	if raw, ok := spec["payload"].([]any); ok {
-		for _, item := range raw {
-			if proxy, ok := item.(map[string]any); ok {
-				p.Payload = append(p.Payload, proxy)
-			}
-		}
-	}
-	return p
+	return out
 }
 
 func (c *Config) readProxyProviders() {
-	m := c.section("proxy-providers", yaml.MappingNode)
-	if m == nil {
-		return
-	}
-	for i := 0; i+1 < len(m.Content); i += 2 {
-		name, value := m.Content[i].Value, m.Content[i+1]
+	for key, value := range pairs(c.section("proxy-providers", yaml.MappingNode)) {
 		spec, ok := decodeMap(value)
 		if !ok {
-			c.problem("error", value.Line, "代理集合（proxy-providers）必须为键值映射", "proxy-providers", name)
+			c.problem(value.Line, "代理集合（proxy-providers）必须为键值映射", "proxy-providers", key.Value)
 			continue
 		}
-		p := providerFrom(name, spec)
-		p.Line = m.Content[i].Line
+		p := ProxyProvider{
+			Name: key.Value, Type: node.Str(spec["type"]), URL: node.Str(spec["url"]),
+			Interval: node.Int(spec["interval"]), Header: header(spec["header"]),
+			Filter: node.Str(spec["filter"]), ExcludeFilter: node.Str(spec["exclude-filter"]), ExcludeType: node.Str(spec["exclude-type"]),
+			DialerProxy: node.Str(spec["dialer-proxy"]), Payload: nodesIn(lookup(value, "payload")),
+			Keys: slices.Sorted(maps.Keys(spec)), Line: key.Line,
+		}
+		p.Override, _ = spec["override"].(map[string]any)
 		if _, ok := p.Library(); ok {
 			for _, k := range []string{"filter", "exclude-filter", "exclude-type", "dialer-proxy"} {
 				if v, has := spec[k]; has {
 					if _, valid := v.(string); !valid {
-						c.problem("error", p.Line, k+" 需要字符串", "proxy-providers", name)
+						c.problem(p.Line, k+" 需要字符串", "proxy-providers", p.Name)
 					}
 				}
 			}
@@ -287,83 +290,50 @@ func (c *Config) readGroups() {
 	for i, item := range seq.Content {
 		m, ok := decodeMap(item)
 		if !ok {
-			c.problem("error", item.Line, "每个策略组需要是一组键值", "proxy-groups", i)
+			c.problem(item.Line, "每个策略组需要是一组键值", "proxy-groups", i)
 			continue
 		}
-		g := Group{
-			Name: str(m["name"]), Type: str(m["type"]), Proxies: strs(m["proxies"]), Use: strs(m["use"]),
-			IncludeAll: boolean(m["include-all"]), IncludeAllProxies: boolean(m["include-all-proxies"]),
-			IncludeAllProviders: boolean(m["include-all-providers"]),
-			Filter:              str(m["filter"]), ExcludeFilter: str(m["exclude-filter"]), ExcludeType: str(m["exclude-type"]),
-			EmptyFallback: str(m["empty-fallback"]), Line: item.Line,
-		}
-		c.Groups = append(c.Groups, g)
+		c.Groups = append(c.Groups, Group{
+			Name: node.Str(m["name"]), Type: node.Str(m["type"]), Proxies: strs(m["proxies"]), Use: strs(m["use"]),
+			IncludeAll: node.Bool(m["include-all"]), IncludeAllProxies: node.Bool(m["include-all-proxies"]),
+			IncludeAllProviders: node.Bool(m["include-all-providers"]),
+			Filter:              node.Str(m["filter"]), ExcludeFilter: node.Str(m["exclude-filter"]), ExcludeType: node.Str(m["exclude-type"]),
+			EmptyFallback: node.Str(m["empty-fallback"]), DefaultSelected: node.Str(m["default-selected"]),
+			Line: item.Line, index: i, node: item,
+		})
 	}
 }
 
+// readRuleProviders does not read the format of a set: Mio recognizes that
+// of the content.
 func (c *Config) readRuleProviders() {
-	m := c.section("rule-providers", yaml.MappingNode)
-	if m == nil {
-		return
-	}
-	for i := 0; i+1 < len(m.Content); i += 2 {
-		name, value := m.Content[i].Value, m.Content[i+1]
+	for key, value := range pairs(c.section("rule-providers", yaml.MappingNode)) {
 		spec, ok := decodeMap(value)
 		if !ok {
-			c.problem("error", value.Line, "规则集需要是一组键值", "rule-providers", name)
+			c.problem(value.Line, "规则集需要是一组键值", "rule-providers", key.Value)
 			continue
 		}
-		p := ReadRuleProvider(name, spec)
-		p.Line = m.Content[i].Line
-		c.RuleProviders = append(c.RuleProviders, p)
-	}
-}
-
-// ReadRuleProvider reads a rule-provider's settings. Mio recognizes the
-// format of the content, so format is not read.
-func ReadRuleProvider(name string, spec map[string]any) RuleProvider {
-	return RuleProvider{
-		Name: name, Type: str(spec["type"]), Behavior: str(spec["behavior"]),
-		URL: str(spec["url"]), Interval: integer(spec["interval"]), Payload: strs(spec["payload"]),
-	}
-}
-
-// readRules reads one Rule for every item of `rules`, so their indexes
-// match.
-func (c *Config) readRules() {
-	if n := lookup(c.root, "sub-rules"); !isNull(n) {
-		c.problem("error", n.Line, "当前不支持子规则（sub-rules），请删除", "sub-rules")
-	}
-	seq := c.section("rules", yaml.SequenceNode)
-	if seq == nil {
-		return
-	}
-	for i, item := range seq.Content {
-		if item.Kind != yaml.ScalarNode {
-			c.problem("error", item.Line, "每条规则需要是一行文本", "rules", i)
-			c.Rules = append(c.Rules, Rule{Raw: "", Line: item.Line, Err: "不是文本"})
-			continue
-		}
-		r := ParseRule(item.Value)
-		r.Line = item.Line
-		c.Rules = append(c.Rules, r)
+		c.RuleProviders = append(c.RuleProviders, RuleProvider{
+			Name: key.Value, Type: node.Str(spec["type"]), Behavior: node.Str(spec["behavior"]),
+			URL: node.Str(spec["url"]), Interval: node.Int(spec["interval"]), Payload: strs(spec["payload"]),
+			Title: node.Str(spec["name"]), Note: node.Str(spec["note"]),
+			Keys: slices.Sorted(maps.Keys(spec)), Line: key.Line,
+		})
 	}
 }
 
 func (c *Config) RuleProvider(name string) *RuleProvider {
-	for i := range c.RuleProviders {
-		if c.RuleProviders[i].Name == name {
-			return &c.RuleProviders[i]
-		}
-	}
-	return nil
+	return find(c.RuleProviders, func(p RuleProvider) bool { return p.Name == name })
 }
 
 func (c *Config) ProxyProvider(name string) *ProxyProvider {
-	for i := range c.ProxyProviders {
-		if c.ProxyProviders[i].Name == name {
-			return &c.ProxyProviders[i]
-		}
+	return find(c.ProxyProviders, func(p ProxyProvider) bool { return p.Name == name })
+}
+
+// find is the first of a list that fits; nil when none does.
+func find[T any](list []T, fits func(T) bool) *T {
+	if i := slices.IndexFunc(list, fits); i >= 0 {
+		return &list[i]
 	}
 	return nil
 }
@@ -377,46 +347,18 @@ func valueOf(n *yaml.Node) any {
 	return v
 }
 
-// Loose conversions follow Mihomo, which decodes with weakly typed input.
-func str(v any) string {
-	switch x := v.(type) {
-	case string:
-		return x
-	case int, int64, uint64, float64, bool:
-		return fmt.Sprint(x)
+// textOf is the text of a scalar as written, whatever it reads like, such as
+// a number or a date; "" for anything else.
+func textOf(n *yaml.Node) string {
+	if isNull(n) || n.Kind != yaml.ScalarNode {
+		return ""
 	}
-	return ""
+	return n.Value
 }
 
-func integer(v any) int {
-	switch x := v.(type) {
-	case int:
-		return x
-	case int64:
-		return int(x)
-	case uint64:
-		return int(x)
-	case float64:
-		return int(x)
-	case string:
-		n, _ := strconv.Atoi(strings.TrimSpace(x))
-		return n
-	}
-	return 0
-}
+func numberOf(n *yaml.Node) int { return node.Int(valueOf(n)) }
 
-func boolean(v any) bool {
-	switch x := v.(type) {
-	case bool:
-		return x
-	case string:
-		b, _ := strconv.ParseBool(x)
-		return b
-	case int:
-		return x != 0
-	}
-	return false
-}
+func isOn(n *yaml.Node) bool { return node.Bool(valueOf(n)) }
 
 func strs(v any) []string {
 	list, ok := v.([]any)
@@ -425,7 +367,7 @@ func strs(v any) []string {
 	}
 	out := make([]string, 0, len(list))
 	for _, item := range list {
-		out = append(out, str(item))
+		out = append(out, node.Str(item))
 	}
 	return out
 }
@@ -439,7 +381,7 @@ func header(v any) map[string][]string {
 	for k, val := range m {
 		if list := strs(val); list != nil {
 			h[k] = list
-		} else if s := str(val); s != "" {
+		} else if s := node.Str(val); s != "" {
 			h[k] = []string{s}
 		}
 	}

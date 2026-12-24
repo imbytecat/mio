@@ -1,0 +1,708 @@
+{
+  "log": {
+    "level": "info"
+  },
+  "dns": {
+    "servers": [
+      {
+        "type": "udp",
+        "tag": "223.5.5.5",
+        "server": "223.5.5.5"
+      },
+      {
+        "type": "udp",
+        "tag": "119.29.29.29",
+        "server": "119.29.29.29"
+      },
+      {
+        "type": "tls",
+        "tag": "tls://dot.pub",
+        "server": "dot.pub",
+        "domain_resolver": "223.5.5.5"
+      },
+      {
+        "type": "dhcp",
+        "tag": "dhcp://en0",
+        "interface": "en0"
+      },
+      {
+        "type": "local",
+        "tag": "system"
+      },
+      {
+        "type": "udp",
+        "tag": "10.0.0.53",
+        "server": "10.0.0.53"
+      },
+      {
+        "type": "https",
+        "tag": "https://1.1.1.1/dns-query",
+        "server": "1.1.1.1",
+        "detour": "Proxy"
+      },
+      {
+        "type": "tls",
+        "tag": "tls://8.8.8.8",
+        "server": "8.8.8.8",
+        "detour": "Proxy"
+      },
+      {
+        "type": "quic",
+        "tag": "quic://dns.adguard-dns.com",
+        "server": "dns.adguard-dns.com",
+        "domain_resolver": "223.5.5.5"
+      },
+      {
+        "type": "h3",
+        "tag": "https://dns.google/dns-query",
+        "server": "dns.google",
+        "tls": {
+          "insecure": true
+        },
+        "domain_resolver": "223.5.5.5",
+        "detour": "Proxy"
+      },
+      {
+        "type": "hosts",
+        "tag": "hosts",
+        "path": "/dev/null",
+        "predefined": {
+          "printer.test": ["10.0.0.9", "fd00::9"]
+        }
+      }
+    ],
+    "rules": [
+      {
+        "preferred_by": ["hosts"],
+        "server": "hosts"
+      },
+      {
+        "query_type": ["A"],
+        "domain_regex": ["^[^.]+\\.dev\\.test$"],
+        "action": "predefined",
+        "answer": ["*. IN A 127.0.0.1"]
+      },
+      {
+        "query_type": ["AAAA"],
+        "domain_regex": ["^[^.]+\\.dev\\.test$"],
+        "action": "predefined"
+      },
+      {
+        "rule_set": ["corp"],
+        "server": "10.0.0.53"
+      },
+      {
+        "domain_suffix": ["block.test"],
+        "domain_regex": ["^[^.]+\\.x\\.test$"],
+        "action": "predefined",
+        "rcode": "NXDOMAIN"
+      },
+      {
+        "type": "logical",
+        "mode": "and",
+        "rules": [
+          {
+            "query_type": ["A", "AAAA"]
+          },
+          {
+            "type": "logical",
+            "mode": "or",
+            "rules": [
+              {
+                "domain_suffix": ["google.com", "facebook.com"]
+              },
+              {
+                "rule_set": ["geosite-gfw", "geosite-geolocation-!cn"]
+              }
+            ]
+          }
+        ],
+        "action": "evaluate",
+        "server": "https://1.1.1.1/dns-query",
+        "tag": "1-1"
+      },
+      {
+        "type": "logical",
+        "mode": "and",
+        "rules": [
+          {
+            "query_type": ["A", "AAAA"]
+          },
+          {
+            "type": "logical",
+            "mode": "or",
+            "rules": [
+              {
+                "domain_suffix": ["google.com", "facebook.com"]
+              },
+              {
+                "rule_set": ["geosite-gfw", "geosite-geolocation-!cn"]
+              }
+            ]
+          }
+        ],
+        "action": "evaluate",
+        "server": "tls://8.8.8.8",
+        "tag": "1-2"
+      },
+      {
+        "type": "logical",
+        "mode": "and",
+        "rules": [
+          {
+            "query_type": ["A", "AAAA"]
+          },
+          {
+            "type": "logical",
+            "mode": "or",
+            "rules": [
+              {
+                "domain_suffix": ["google.com", "facebook.com"]
+              },
+              {
+                "rule_set": ["geosite-gfw", "geosite-geolocation-!cn"]
+              }
+            ]
+          }
+        ],
+        "action": "evaluate",
+        "server": "quic://dns.adguard-dns.com",
+        "tag": "1-3"
+      },
+      {
+        "type": "logical",
+        "mode": "and",
+        "rules": [
+          {
+            "query_type": ["A", "AAAA"]
+          },
+          {
+            "type": "logical",
+            "mode": "or",
+            "rules": [
+              {
+                "domain_suffix": ["google.com", "facebook.com"]
+              },
+              {
+                "rule_set": ["geosite-gfw", "geosite-geolocation-!cn"]
+              }
+            ]
+          }
+        ],
+        "action": "evaluate",
+        "server": "https://dns.google/dns-query",
+        "tag": "1-4"
+      },
+      {
+        "response_rcode": "NOERROR",
+        "match_response": "1-1",
+        "action": "respond",
+        "race": true
+      },
+      {
+        "response_rcode": "NXDOMAIN",
+        "match_response": "1-1",
+        "action": "respond",
+        "race": true
+      },
+      {
+        "response_rcode": "NOERROR",
+        "match_response": "1-2",
+        "action": "respond",
+        "race": true
+      },
+      {
+        "response_rcode": "NXDOMAIN",
+        "match_response": "1-2",
+        "action": "respond",
+        "race": true
+      },
+      {
+        "response_rcode": "NOERROR",
+        "match_response": "1-3",
+        "action": "respond",
+        "race": true
+      },
+      {
+        "response_rcode": "NXDOMAIN",
+        "match_response": "1-3",
+        "action": "respond",
+        "race": true
+      },
+      {
+        "response_rcode": "NOERROR",
+        "match_response": "1-4",
+        "action": "respond",
+        "race": true
+      },
+      {
+        "response_rcode": "NXDOMAIN",
+        "match_response": "1-4",
+        "action": "respond",
+        "race": true
+      },
+      {
+        "type": "logical",
+        "mode": "and",
+        "rules": [
+          {
+            "query_type": ["A", "AAAA"]
+          },
+          {
+            "type": "logical",
+            "mode": "or",
+            "rules": [
+              {
+                "domain_suffix": ["google.com", "facebook.com"]
+              },
+              {
+                "rule_set": ["geosite-gfw", "geosite-geolocation-!cn"]
+              }
+            ]
+          }
+        ],
+        "action": "predefined",
+        "rcode": "SERVFAIL"
+      },
+      {
+        "query_type": ["A", "AAAA"],
+        "action": "evaluate",
+        "server": "223.5.5.5",
+        "speculative": true
+      },
+      {
+        "type": "logical",
+        "mode": "and",
+        "rules": [
+          {
+            "type": "logical",
+            "mode": "or",
+            "rules": [
+              {
+                "rule_set": ["geoip-cn"],
+                "match_response": true
+              },
+              {
+                "ip_is_private": true,
+                "match_response": true
+              }
+            ]
+          },
+          {
+            "ip_cidr": ["240.0.0.0/4", "0.0.0.0/32"],
+            "match_response": true,
+            "invert": true
+          }
+        ],
+        "action": "respond"
+      },
+      {
+        "query_type": ["A", "AAAA"],
+        "action": "evaluate",
+        "server": "https://1.1.1.1/dns-query",
+        "tag": "2-1",
+        "speculative": true
+      },
+      {
+        "query_type": ["A", "AAAA"],
+        "action": "evaluate",
+        "server": "tls://8.8.8.8",
+        "tag": "2-2",
+        "speculative": true
+      },
+      {
+        "query_type": ["A", "AAAA"],
+        "action": "evaluate",
+        "server": "quic://dns.adguard-dns.com",
+        "tag": "2-3",
+        "speculative": true
+      },
+      {
+        "query_type": ["A", "AAAA"],
+        "action": "evaluate",
+        "server": "https://dns.google/dns-query",
+        "tag": "2-4",
+        "speculative": true
+      },
+      {
+        "response_rcode": "NOERROR",
+        "match_response": "2-1",
+        "action": "respond",
+        "race": true
+      },
+      {
+        "response_rcode": "NXDOMAIN",
+        "match_response": "2-1",
+        "action": "respond",
+        "race": true
+      },
+      {
+        "response_rcode": "NOERROR",
+        "match_response": "2-2",
+        "action": "respond",
+        "race": true
+      },
+      {
+        "response_rcode": "NXDOMAIN",
+        "match_response": "2-2",
+        "action": "respond",
+        "race": true
+      },
+      {
+        "response_rcode": "NOERROR",
+        "match_response": "2-3",
+        "action": "respond",
+        "race": true
+      },
+      {
+        "response_rcode": "NXDOMAIN",
+        "match_response": "2-3",
+        "action": "respond",
+        "race": true
+      },
+      {
+        "response_rcode": "NOERROR",
+        "match_response": "2-4",
+        "action": "respond",
+        "race": true
+      },
+      {
+        "response_rcode": "NXDOMAIN",
+        "match_response": "2-4",
+        "action": "respond",
+        "race": true
+      },
+      {
+        "query_type": ["A", "AAAA"],
+        "action": "predefined",
+        "rcode": "SERVFAIL"
+      },
+      {
+        "action": "evaluate",
+        "server": "223.5.5.5",
+        "tag": "3-1",
+        "speculative": true
+      },
+      {
+        "action": "evaluate",
+        "server": "tls://dot.pub",
+        "tag": "3-2",
+        "speculative": true
+      },
+      {
+        "action": "evaluate",
+        "server": "dhcp://en0",
+        "tag": "3-3",
+        "speculative": true
+      },
+      {
+        "action": "evaluate",
+        "server": "system",
+        "tag": "3-4",
+        "speculative": true
+      },
+      {
+        "response_rcode": "NOERROR",
+        "match_response": "3-1",
+        "action": "respond",
+        "race": true
+      },
+      {
+        "response_rcode": "NXDOMAIN",
+        "match_response": "3-1",
+        "action": "respond",
+        "race": true
+      },
+      {
+        "response_rcode": "NOERROR",
+        "match_response": "3-2",
+        "action": "respond",
+        "race": true
+      },
+      {
+        "response_rcode": "NXDOMAIN",
+        "match_response": "3-2",
+        "action": "respond",
+        "race": true
+      },
+      {
+        "response_rcode": "NOERROR",
+        "match_response": "3-3",
+        "action": "respond",
+        "race": true
+      },
+      {
+        "response_rcode": "NXDOMAIN",
+        "match_response": "3-3",
+        "action": "respond",
+        "race": true
+      },
+      {
+        "response_rcode": "NOERROR",
+        "match_response": "3-4",
+        "action": "respond",
+        "race": true
+      },
+      {
+        "response_rcode": "NXDOMAIN",
+        "match_response": "3-4",
+        "action": "respond",
+        "race": true
+      }
+    ],
+    "final": "223.5.5.5",
+    "reverse_mapping": true
+  },
+  "http_clients": [
+    {
+      "tag": "mio"
+    }
+  ],
+  "endpoints": [
+    {
+      "type": "wireguard",
+      "tag": "WG",
+      "address": ["10.7.0.2/32", "fd01::2/128"],
+      "private_key": "aIYYQNz3IhDKcUuYQZVyMCzcUCPzZhXhCWyWTlhKWXU=",
+      "peers": [
+        {
+          "address": "wg.example.com",
+          "port": 51820,
+          "public_key": "aIYYQNz3IhDKcUuYQZVyMCzcUCPzZhXhCWyWTlhKWXU=",
+          "allowed_ips": ["0.0.0.0/0", "::/0"],
+          "reserved": [1, 2, 3]
+        }
+      ]
+    }
+  ],
+  "inbounds": [
+    {
+      "type": "tun",
+      "tag": "tun-in",
+      "address": ["172.19.0.1/30", "fdfe:dcba:9876::1/126"],
+      "mtu": 1500,
+      "auto_route": true,
+      "stack": "mixed",
+      "route_exclude_address": ["192.168.100.0/24"],
+      "include_interface": ["br-lan"],
+      "exclude_package": ["com.android.captiveportallogin"]
+    },
+    {
+      "type": "mixed",
+      "tag": "mixed-in",
+      "listen": "::",
+      "listen_port": 7890,
+      "users": [
+        {
+          "username": "user",
+          "password": "secret"
+        }
+      ]
+    },
+    {
+      "type": "redirect",
+      "tag": "redirect-in",
+      "listen": "::",
+      "listen_port": 7892
+    },
+    {
+      "type": "direct",
+      "tag": "dns-in",
+      "listen": "0.0.0.0",
+      "listen_port": 1053
+    }
+  ],
+  "outbounds": [
+    {
+      "type": "selector",
+      "tag": "Proxy",
+      "outbounds": ["WG", "HK 01", "US 01", "DIRECT"],
+      "default": "HK 01"
+    },
+    {
+      "type": "urltest",
+      "tag": "Balance",
+      "outbounds": ["HK 01", "US 01", "WG"],
+      "interval": "300s"
+    },
+    {
+      "type": "selector",
+      "tag": "GLOBAL",
+      "outbounds": ["Proxy", "Balance", "HK 01", "US 01", "WG", "DIRECT"],
+      "default": "DIRECT"
+    },
+    {
+      "type": "shadowsocks",
+      "tag": "HK 01",
+      "server": "hk.example.com",
+      "server_port": 8388,
+      "method": "aes-128-gcm",
+      "password": "pw"
+    },
+    {
+      "type": "trojan",
+      "tag": "US 01",
+      "server": "us.example.com",
+      "server_port": 443,
+      "password": "pw",
+      "tls": {
+        "enabled": true,
+        "server_name": "us.example.com"
+      }
+    },
+    {
+      "type": "direct",
+      "tag": "DIRECT",
+      "domain_resolver": "119.29.29.29"
+    },
+    {
+      "type": "block",
+      "tag": "REJECT"
+    }
+  ],
+  "route": {
+    "rules": [
+      {
+        "action": "sniff",
+        "sniffer": ["tls", "http", "dns"]
+      },
+      {
+        "type": "logical",
+        "mode": "or",
+        "rules": [
+          {
+            "inbound": ["dns-in"]
+          },
+          {
+            "protocol": ["dns"]
+          },
+          {
+            "port": [53, 5353]
+          }
+        ],
+        "action": "hijack-dns"
+      },
+      {
+        "clash_mode": "Direct",
+        "outbound": "DIRECT"
+      },
+      {
+        "clash_mode": "Global",
+        "outbound": "GLOBAL"
+      },
+      {
+        "domain_regex": ["^[^.]+\\.dev\\.test$"],
+        "domain": ["printer.test"],
+        "action": "resolve"
+      },
+      {
+        "rule_set": ["corp"],
+        "outbound": "DIRECT"
+      },
+      {
+        "rule_set": ["nets"],
+        "outbound": "Balance"
+      },
+      {
+        "rule_set": ["nets"],
+        "rule_set_ip_cidr_match_source": true,
+        "action": "reject"
+      },
+      {
+        "source_ip_cidr": ["192.168.1.5/32"],
+        "action": "reject",
+        "method": "drop"
+      },
+      {
+        "type": "logical",
+        "mode": "and",
+        "rules": [
+          {
+            "network": ["udp"]
+          },
+          {
+            "rule_set": ["geoip-cn"],
+            "invert": true
+          }
+        ],
+        "action": "reject"
+      },
+      {
+        "process_path_regex": ["(?i)^.*/curl$"],
+        "outbound": "DIRECT"
+      },
+      {
+        "domain_regex": ["^.*\\.w.\\.example$"],
+        "outbound": "HK 01"
+      },
+      {
+        "user_id": [1000],
+        "outbound": "DIRECT"
+      },
+      {
+        "ip_is_private": true,
+        "outbound": "DIRECT"
+      },
+      {
+        "rule_set": ["geoip-cn"],
+        "outbound": "DIRECT"
+      }
+    ],
+    "rule_set": [
+      {
+        "type": "inline",
+        "tag": "corp",
+        "rules": [
+          {
+            "domain_suffix": ["corp.test", ".sub.test"],
+            "domain": ["a.corp.test"],
+            "domain_regex": ["^[^.]+\\.w\\.test$"]
+          }
+        ]
+      },
+      {
+        "type": "inline",
+        "tag": "nets",
+        "rules": [
+          {
+            "ip_cidr": ["10.0.0.0/8", "2001:db8::/32"]
+          }
+        ]
+      },
+      {
+        "type": "remote",
+        "tag": "geosite-gfw",
+        "format": "binary",
+        "url": "https://mio.example.com/sub/TOKEN/geo/geosite-gfw.srs"
+      },
+      {
+        "type": "remote",
+        "tag": "geosite-geolocation-!cn",
+        "format": "binary",
+        "url": "https://mio.example.com/sub/TOKEN/geo/geosite-geolocation-%21cn.srs"
+      },
+      {
+        "type": "remote",
+        "tag": "geoip-cn",
+        "format": "binary",
+        "url": "https://mio.example.com/sub/TOKEN/geo/geoip-cn.srs"
+      }
+    ],
+    "final": "Proxy",
+    "default_interface": "en0",
+    "default_domain_resolver": "223.5.5.5"
+  },
+  "experimental": {
+    "cache_file": {
+      "enabled": true
+    },
+    "clash_api": {
+      "external_controller": "0.0.0.0:9090",
+      "external_ui": "ui",
+      "external_ui_download_url": "https://example.com/ui.zip",
+      "secret": "s3cret",
+      "access_control_allow_origin": ["https://board.example.com", "*"],
+      "access_control_allow_private_network": true
+    }
+  }
+}

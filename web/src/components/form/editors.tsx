@@ -1,37 +1,13 @@
-import {
-  closestCenter,
-  DndContext,
-  KeyboardSensor,
-  PointerSensor,
-  useSensor,
-  useSensors,
-  type DragEndEvent,
-} from '@dnd-kit/core'
-import { restrictToParentElement, restrictToVerticalAxis } from '@dnd-kit/modifiers'
-import {
-  arrayMove,
-  SortableContext,
-  sortableKeyboardCoordinates,
-  useSortable,
-  verticalListSortingStrategy,
-} from '@dnd-kit/sortable'
-import { CSS } from '@dnd-kit/utilities'
-import { AlertTriangleIcon, ArrowRightIcon, GripVerticalIcon, PlusIcon, XIcon } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { arrayMove } from '@dnd-kit/sortable'
+import { ArrowRightIcon, GripVerticalIcon, PlusIcon, XIcon } from 'lucide-react'
+import { useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import { toast } from 'sonner'
 
-import { Tooltip } from '@/components/ui/menu'
+import { ProblemMark } from '@/components/problems'
+import { SortableList, uniqueIds, useRow } from '@/components/ui/sortable'
+import type { Diagnostic } from '@/lib/types'
+import { useDraft } from '@/lib/use-draft'
 import { cn } from '@/lib/utils'
-
-/** Stable ids from content and occurrence, so drag state survives edits. */
-function idsOf(items: string[]): string[] {
-  const seen = new Map<string, number>()
-  return items.map((item) => {
-    const n = (seen.get(item) ?? 0) + 1
-    seen.set(item, n)
-    return `${item}\u0000${n}`
-  })
-}
 
 function splitItems(text: string, commas: boolean): string[] {
   return text
@@ -40,156 +16,102 @@ function splitItems(text: string, commas: boolean): string[] {
     .filter(Boolean)
 }
 
-function useSortSensors() {
-  return useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
-    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
-  )
-}
-
 const plain =
-  'h-7 min-w-0 flex-1 rounded-md bg-transparent px-1.5 text-[12.5px] outline-none placeholder:text-muted-foreground/60 focus-visible:bg-muted/60'
+  'h-7 min-w-0 flex-1 rounded-md bg-transparent px-1.5 font-mono text-[12.5px] outline-none placeholder:text-muted-foreground/60 focus-visible:bg-muted/60'
 
 /** A field that saves on Enter or when it loses focus; Escape restores it. */
 function LineInput({
   value,
   onCommit,
-  placeholder,
-  mono,
-  autoFocus,
-  disabled,
-  className,
-  clearOnCommit,
-  ariaLabel,
   onPasteLines,
+  className,
+  ...props
 }: {
+  /** What the entry says, or '' for a field to add one, which is empty again after saving. */
   value: string
-  onCommit: (v: string) => void
-  placeholder?: string | undefined
-  mono?: boolean | undefined
-  autoFocus?: boolean | undefined
-  disabled?: boolean | undefined
-  className?: string | undefined
-  /** For "add" fields: empty again after saving. */
-  clearOnCommit?: boolean | undefined
-  ariaLabel?: string | undefined
+  onCommit: (text: string) => void
   /** Text fields drop line breaks: take a multi-line paste whole instead. */
-  onPasteLines?: ((text: string) => void) | undefined
-}) {
-  const [draft, setDraft] = useState(value)
-  const focused = useRef(false)
-  const cancelled = useRef(false)
-  useEffect(() => {
-    if (!focused.current) setDraft(value)
-  }, [value])
-  const save = () => {
-    if (draft.trim() !== value.trim()) onCommit(draft.trim())
-    if (clearOnCommit) setDraft('')
-  }
+  onPasteLines?: (text: string) => void
+} & Pick<ComponentProps<'input'>, 'placeholder' | 'disabled' | 'className' | 'aria-label'>) {
+  const { field } = useDraft(value, (text) => {
+    if (text.trim() !== value.trim()) onCommit(text.trim())
+  })
   return (
     <input
-      value={draft}
-      disabled={disabled}
-      autoFocus={autoFocus}
+      {...props}
+      {...field}
       spellCheck={false}
-      aria-label={ariaLabel}
-      placeholder={placeholder}
-      onChange={(e) => setDraft(e.target.value)}
       onPaste={(e) => {
         const text = e.clipboardData.getData('text')
         if (!onPasteLines || !/[\r\n]/.test(text)) return
         e.preventDefault()
         onPasteLines(text)
       }}
-      onFocus={() => {
-        focused.current = true
-      }}
-      onBlur={() => {
-        focused.current = false
-        if (cancelled.current) {
-          cancelled.current = false
-          setDraft(value)
-          return
-        }
-        save()
-      }}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
-          e.preventDefault()
-          save()
-        } else if (e.key === 'Escape') {
-          e.preventDefault()
-          cancelled.current = true
-          e.currentTarget.blur()
-        }
-      }}
-      className={cn(plain, mono && 'font-mono', className)}
+      className={cn(plain, className)}
     />
   )
 }
 
-function Grip({
-  sortable,
-  disabled,
-}: {
-  sortable: ReturnType<typeof useSortable>
-  disabled: boolean
-}) {
-  return (
-    <button
-      type="button"
-      ref={sortable.setActivatorNodeRef}
-      {...sortable.attributes}
-      {...sortable.listeners}
-      disabled={disabled}
-      aria-label="拖动排序"
-      className="flex h-7 w-4 shrink-0 cursor-grab touch-none items-center justify-center text-muted-foreground/40 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 active:cursor-grabbing disabled:invisible"
-    >
-      <GripVerticalIcon className="size-3.5" />
-    </button>
-  )
-}
+/** Shows a control with the row it is in, or always where nothing can point at the row. */
+const WITH_ROW =
+  'opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100'
 
-function RemoveButton({ onClick, disabled }: { onClick: () => void; disabled?: boolean }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={disabled}
-      aria-label="删除"
-      className="flex size-6 shrink-0 items-center justify-center rounded text-muted-foreground opacity-0 group-hover:opacity-100 hover:bg-accent hover:text-foreground focus-visible:opacity-100 disabled:hidden"
-    >
-      <XIcon className="size-3.5" />
-    </button>
-  )
-}
-
-function SortableRow({
+/** An entry: its fields, between the handle to drag it by and the button that removes it. */
+function EntryRow({
   id,
+  movable,
   disabled,
+  problems,
+  onRemove,
   children,
 }: {
   id: string
+  movable: boolean
   disabled: boolean
-  children: (sortable: ReturnType<typeof useSortable>) => ReactNode
+  problems: Diagnostic[]
+  onRemove: () => void
+  children: ReactNode
 }) {
-  const sortable = useSortable({ id, disabled })
+  const { row, grip, dragging } = useRow(id, disabled || !movable)
   return (
     <div
-      ref={sortable.setNodeRef}
-      style={{
-        transform: CSS.Translate.toString(sortable.transform),
-        transition: sortable.transition,
-      }}
+      {...row}
       className={cn(
         'group flex min-h-9 items-center gap-1 border-b bg-card px-1.5 last:border-b-0',
-        sortable.isDragging && 'relative z-10 rounded-md shadow-md',
+        dragging && 'relative z-10 rounded-md shadow-md',
       )}
     >
-      {children(sortable)}
+      <button
+        type="button"
+        {...grip}
+        aria-label="拖动排序"
+        className={cn(
+          WITH_ROW,
+          'flex h-7 w-4 shrink-0 cursor-grab touch-none items-center justify-center text-muted-foreground/40 active:cursor-grabbing disabled:invisible',
+        )}
+      >
+        <GripVerticalIcon className="size-3.5" />
+      </button>
+      {children}
+      <ProblemMark problems={problems} />
+      {!disabled && (
+        <button
+          type="button"
+          onClick={onRemove}
+          aria-label="删除"
+          className={cn(
+            WITH_ROW,
+            'flex size-6 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-foreground',
+          )}
+        >
+          <XIcon className="size-3.5" />
+        </button>
+      )}
     </div>
   )
 }
+
+const Unset = () => <p className="px-3 py-2 text-xs text-muted-foreground">未设置</p>
 
 // ---------------------------------------------------------------------------
 
@@ -198,50 +120,35 @@ export function ListEditor({
   items,
   onChange,
   placeholder = '添加…',
-  validate,
+  problemsAt,
   commas = true,
-  mono = true,
-  disabled = false,
-  fallback,
+  disabled,
+  fallback = [],
 }: {
   items: string[]
   onChange: (next: string[]) => void
   placeholder?: string | undefined
-  /** A warning for an item, shown next to it. */
-  validate?: ((item: string) => string | null) | undefined
+  /** What is wrong with an item, by its position. */
+  problemsAt: (i: number) => Diagnostic[]
   /** Split pasted text on commas as well as lines. */
   commas?: boolean | undefined
-  mono?: boolean | undefined
-  disabled?: boolean | undefined
-  /** What Mihomo uses while the list is not set. */
+  disabled: boolean
+  /** What applies while the list is not set. */
   fallback?: string[] | undefined
 }) {
-  const ids = useMemo(() => idsOf(items), [items])
-  const showFallback = items.length === 0 && fallback !== undefined && fallback.length > 0
-  const sensors = useSortSensors()
+  const ids = useMemo(() => uniqueIds(items), [items])
+  const empty = items.length === 0
 
   const add = (text: string) => {
-    const fresh = splitItems(text, commas)
-    const next = [...items]
-    let dupes = 0
-    for (const f of fresh) {
-      if (next.includes(f)) dupes++
-      else next.push(f)
-    }
-    if (dupes > 0) toast(`${dupes} 项已存在`)
-    if (next.length !== items.length) onChange(next)
-  }
-
-  const onDragEnd = (e: DragEndEvent) => {
-    if (!e.over || e.active.id === e.over.id) return
-    const from = ids.indexOf(String(e.active.id))
-    const to = ids.indexOf(String(e.over.id))
-    if (from >= 0 && to >= 0) onChange(arrayMove(items, from, to))
+    const given = splitItems(text, commas)
+    const fresh = [...new Set(given)].filter((item) => !items.includes(item))
+    if (fresh.length < given.length) toast(`${given.length - fresh.length} 项已存在`)
+    if (fresh.length > 0) onChange([...items, ...fresh])
   }
 
   return (
     <div className="overflow-hidden rounded-lg border bg-card">
-      {showFallback && (
+      {empty && fallback.length > 0 && (
         <div className="border-b px-3 py-2 last:border-b-0">
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs text-muted-foreground">
@@ -257,12 +164,7 @@ export function ListEditor({
               </button>
             )}
           </div>
-          <ul
-            className={cn(
-              'mt-1 grid gap-0.5 text-[12.5px] text-muted-foreground',
-              mono && 'font-mono',
-            )}
-          >
+          <ul className="mt-1 grid gap-0.5 font-mono text-[12.5px] text-muted-foreground">
             {fallback.map((f) => (
               <li key={f} className="truncate">
                 {f}
@@ -271,63 +173,33 @@ export function ListEditor({
           </ul>
         </div>
       )}
-      <DndContext
-        sensors={sensors}
-        collisionDetection={closestCenter}
-        modifiers={[restrictToVerticalAxis, restrictToParentElement]}
-        onDragEnd={onDragEnd}
-      >
-        <SortableContext items={ids} strategy={verticalListSortingStrategy}>
-          {items.map((item, i) => {
-            const problem = validate?.(item) ?? null
-            return (
-              <SortableRow key={ids[i]} id={ids[i]!} disabled={disabled || items.length < 2}>
-                {(sortable) => (
-                  <>
-                    <Grip sortable={sortable} disabled={disabled || items.length < 2} />
-                    <LineInput
-                      value={item}
-                      mono={mono}
-                      disabled={disabled}
-                      ariaLabel={`第 ${i + 1} 项`}
-                      onCommit={(v) => {
-                        const parts = splitItems(v, commas)
-                        const next = [...items]
-                        next.splice(i, 1, ...parts)
-                        onChange(next)
-                      }}
-                    />
-                    {problem && (
-                      <Tooltip content={problem}>
-                        <AlertTriangleIcon
-                          className="size-3.5 shrink-0 text-warning"
-                          aria-label={problem}
-                        />
-                      </Tooltip>
-                    )}
-                    <RemoveButton
-                      disabled={disabled}
-                      onClick={() => onChange(items.filter((_, j) => j !== i))}
-                    />
-                  </>
-                )}
-              </SortableRow>
-            )
-          })}
-        </SortableContext>
-      </DndContext>
-      {disabled && items.length === 0 && !showFallback && (
-        <p className="px-3 py-2 text-xs text-muted-foreground">未设置</p>
-      )}
+      <SortableList ids={ids} onMove={(from, to) => onChange(arrayMove(items, from, to))}>
+        {items.map((item, i) => (
+          <EntryRow
+            key={ids[i]}
+            id={ids[i]!}
+            movable={items.length > 1}
+            disabled={disabled}
+            problems={problemsAt(i)}
+            onRemove={() => onChange(items.toSpliced(i, 1))}
+          >
+            <LineInput
+              value={item}
+              disabled={disabled}
+              aria-label={`第 ${i + 1} 项`}
+              onCommit={(text) => onChange(items.toSpliced(i, 1, ...splitItems(text, commas)))}
+            />
+          </EntryRow>
+        ))}
+      </SortableList>
+      {disabled && empty && fallback.length === 0 && <Unset />}
       {!disabled && (
         <div className="flex items-center gap-1 px-1.5">
           <PlusIcon className="ml-0.5 size-3.5 shrink-0 text-muted-foreground/60" />
           <LineInput
             value=""
-            clearOnCommit
-            mono={mono}
             placeholder={placeholder}
-            ariaLabel="添加"
+            aria-label="添加"
             onCommit={add}
             onPasteLines={add}
             className="h-9"
@@ -347,7 +219,7 @@ export interface MapEntry {
 
 /**
  * Key → value(s) pairs, such as nameserver-policy or hosts. Values are
- * separated by commas or spaces.
+ * separated by commas: a server may name a group with spaces in its name.
  */
 export function MapEditor({
   entries,
@@ -358,8 +230,8 @@ export function MapEditor({
   onAdd,
   keyPlaceholder,
   valuePlaceholder,
-  validateValue,
-  disabled = false,
+  problemsAt,
+  disabled,
 }: {
   entries: MapEntry[]
   onRename: (from: string, to: string) => void
@@ -369,103 +241,68 @@ export function MapEditor({
   onAdd: (key: string, values: string[]) => void
   keyPlaceholder: string
   valuePlaceholder: string
-  validateValue?: ((v: string) => string | null) | undefined
-  disabled?: boolean | undefined
+  problemsAt: (key: string) => Diagnostic[]
+  disabled: boolean
 }) {
-  const ids = useMemo(() => idsOf(entries.map((e) => e.key)), [entries])
-  const sensors = useSortSensors()
+  const ids = useMemo(() => uniqueIds(entries.map((e) => e.key)), [entries])
   const [newKey, setNewKey] = useState('')
   const [newValues, setNewValues] = useState('')
   const valueField = useRef<HTMLInputElement>(null)
 
-  const values = (text: string) =>
-    text
-      .split(/[\s,，]+/)
-      .map((s) => s.trim())
-      .filter(Boolean)
+  /** Whether there is an entry with this key, which it says. */
+  const taken = (key: string) => {
+    const found = entries.some((e) => e.key === key)
+    if (found) toast.error(`「${key}」已存在`)
+    return found
+  }
 
   const add = () => {
     const key = newKey.trim()
-    const list = values(newValues)
-    if (!key || list.length === 0) return
-    if (entries.some((e) => e.key === key)) {
-      toast.error(`「${key}」已存在`)
-      return
-    }
-    onAdd(key, list)
+    const values = splitItems(newValues, true)
+    if (!key || values.length === 0 || taken(key)) return
+    onAdd(key, values)
     setNewKey('')
     setNewValues('')
   }
 
-  const onDragEnd = (e: DragEndEvent) => {
-    if (!e.over || e.active.id === e.over.id) return
-    const from = ids.indexOf(String(e.active.id))
-    const to = ids.indexOf(String(e.over.id))
-    if (from >= 0 && to >= 0) onMove(from, to)
-  }
-
   return (
     <div className="overflow-hidden rounded-lg border bg-card">
-      <DndContext
-        sensors={sensors}
-        collisionDetection={closestCenter}
-        modifiers={[restrictToVerticalAxis, restrictToParentElement]}
-        onDragEnd={onDragEnd}
-      >
-        <SortableContext items={ids} strategy={verticalListSortingStrategy}>
-          {entries.map((entry, i) => {
-            const problems = validateValue
-              ? entry.values.map(validateValue).filter((p): p is string => p !== null)
-              : []
-            return (
-              <SortableRow key={ids[i]} id={ids[i]!} disabled={disabled || entries.length < 2}>
-                {(sortable) => (
-                  <>
-                    <Grip sortable={sortable} disabled={disabled || entries.length < 2} />
-                    <LineInput
-                      value={entry.key}
-                      mono
-                      disabled={disabled}
-                      ariaLabel="匹配"
-                      className="max-w-[40%] flex-[2]"
-                      onCommit={(v) => {
-                        if (!v) onRemove(entry.key)
-                        else if (entries.some((e) => e.key === v)) toast.error(`「${v}」已存在`)
-                        else onRename(entry.key, v)
-                      }}
-                    />
-                    <ArrowRightIcon className="size-3.5 shrink-0 text-muted-foreground/50" />
-                    <LineInput
-                      value={entry.values.join(', ')}
-                      mono
-                      disabled={disabled}
-                      ariaLabel="值"
-                      className="flex-[3]"
-                      onCommit={(v) => {
-                        const list = values(v)
-                        if (list.length === 0) onRemove(entry.key)
-                        else onSet(entry.key, list)
-                      }}
-                    />
-                    {problems.length > 0 && (
-                      <Tooltip content={problems.join('；')}>
-                        <AlertTriangleIcon
-                          className="size-3.5 shrink-0 text-warning"
-                          aria-label={problems[0]}
-                        />
-                      </Tooltip>
-                    )}
-                    <RemoveButton disabled={disabled} onClick={() => onRemove(entry.key)} />
-                  </>
-                )}
-              </SortableRow>
-            )
-          })}
-        </SortableContext>
-      </DndContext>
-      {disabled && entries.length === 0 && (
-        <p className="px-3 py-2 text-xs text-muted-foreground">未设置</p>
-      )}
+      <SortableList ids={ids} onMove={onMove}>
+        {entries.map(({ key, values }, i) => (
+          <EntryRow
+            key={ids[i]}
+            id={ids[i]!}
+            movable={entries.length > 1}
+            disabled={disabled}
+            problems={problemsAt(key)}
+            onRemove={() => onRemove(key)}
+          >
+            <LineInput
+              value={key}
+              disabled={disabled}
+              aria-label="匹配"
+              className="max-w-[40%] flex-[2]"
+              onCommit={(text) => {
+                if (!text) onRemove(key)
+                else if (!taken(text)) onRename(key, text)
+              }}
+            />
+            <ArrowRightIcon className="size-3.5 shrink-0 text-muted-foreground/50" />
+            <LineInput
+              value={values.join(', ')}
+              disabled={disabled}
+              aria-label="值"
+              className="flex-[3]"
+              onCommit={(text) => {
+                const next = splitItems(text, true)
+                if (next.length === 0) onRemove(key)
+                else onSet(key, next)
+              }}
+            />
+          </EntryRow>
+        ))}
+      </SortableList>
+      {disabled && entries.length === 0 && <Unset />}
       {!disabled && (
         <form
           className="flex items-center gap-1 px-1.5"
@@ -488,20 +325,18 @@ export function MapEditor({
             placeholder={keyPlaceholder}
             spellCheck={false}
             aria-label="新的匹配"
-            className={cn(plain, 'h-9 max-w-[40%] flex-[2] font-mono')}
+            className={cn(plain, 'h-9 max-w-[40%] flex-[2]')}
           />
           <ArrowRightIcon className="size-3.5 shrink-0 text-muted-foreground/30" />
           <input
             ref={valueField}
             value={newValues}
             onChange={(e) => setNewValues(e.target.value)}
-            onBlur={() => {
-              if (newKey.trim() && newValues.trim()) add()
-            }}
+            onBlur={add}
             placeholder={valuePlaceholder}
             spellCheck={false}
             aria-label="新的值"
-            className={cn(plain, 'h-9 flex-[3] font-mono')}
+            className={cn(plain, 'h-9 flex-[3]')}
           />
           <button type="submit" hidden />
         </form>

@@ -117,7 +117,7 @@ rules:
 	edited.Name = "国内 IP"
 	fail(f, f.UpdateRuleSet, &v1.UpdateRuleSetRequest{Id: manual.Id, Spec: edited}, connect.CodeAlreadyExists)
 	err := fail(f, f.DeleteRuleSet, &v1.DeleteRuleSetRequest{Id: manual.Id}, connect.CodeFailedPrecondition)
-	if err.Message() != "「家里」仍引用此规则集，请先移除相关引用" {
+	if err.Message() != "「家里」仍引用该规则集，请先从相关配置中移除" {
 		t.Errorf("delete in use: %v", err)
 	}
 	// A profile using a set the library does not have cannot be published.
@@ -134,9 +134,8 @@ rules:
 	draft = f.draft(p.Id, draft.Rev, "rules:\n  - MATCH,DIRECT\n")
 	f.publish(p.Id, draft.Rev)
 	call(f, f.DeleteRuleSet, &v1.DeleteRuleSetRequest{Id: manual.Id})
-	call(f, f.ReorderRuleSets, &v1.ReorderRuleSetsRequest{Ids: []string{cn.Id, remote.Id}})
 	list = call(f, f.ListRuleSets, &v1.ListRuleSetsRequest{}).RuleSets
-	if len(list) != 2 || list[0].Id != cn.Id {
+	if len(list) != 2 || list[0].Id != remote.Id || list[1].Id != cn.Id {
 		t.Errorf("order: %v", list)
 	}
 	hits := f.hits.Load()
@@ -201,7 +200,8 @@ func TestAdoptRules(t *testing.T) {
 	captureLogs(t, slog.LevelInfo)
 	f := newFixture(t)
 	f.login()
-	text := fmt.Sprintf(`proxy-groups:
+	text := fmt.Sprintf(`unified-delay: true
+proxy-groups:
   - {name: Proxy, type: select, proxies: [DIRECT]}
 rule-providers:
   # 广告
@@ -218,13 +218,14 @@ rules:
 `, f.upstream.URL)
 	p := f.importProfile("导入", text)
 	list := call(f, f.ListRuleSets, &v1.ListRuleSetsRequest{}).RuleSets
-	if len(list) != 1 || list[0].Spec.Name != "广告" || list[0].Spec.Kind != remoteSet || list[0].Spec.Behavior != domain {
+	if len(list) != 1 || list[0].Spec.Name != "ads" || list[0].Spec.Kind != remoteSet || list[0].Spec.Behavior != domain {
 		t.Fatalf("library: %v", list)
 	}
-	// Inline conditions stay editable in the draft.
+	// Conditions stay in the draft, in the groups its comments make.
 	for _, want := range []string{
-		"  ads: {type: http, url: " + ruleset.Ref(list[0].Id) + "}",
-		"  - DOMAIN-SUFFIX,corp.example,DIRECT\n  - IP-CIDR,10.0.0.0/8,DIRECT,no-resolve\n",
+		"  # 广告\n  ads: {type: http, url: " + ruleset.Ref(list[0].Id) + "}\n",
+		"  - name: 公司\n    rules:\n      - DOMAIN-SUFFIX,corp.example,DIRECT\n      - IP-CIDR,10.0.0.0/8,DIRECT,no-resolve\n  - MATCH,Proxy\n",
+		"mihomo:\n  unified-delay: true\n",
 	} {
 		if !strings.Contains(p.Draft, want) {
 			t.Errorf("draft lacks %q:\n%s", want, p.Draft)
@@ -233,19 +234,23 @@ rules:
 	if got := logged(t, "已将配置中的规则导入规则库"); got["created"] != "1" || got["reused"] != "0" {
 		t.Errorf("logged: %v", got)
 	}
+	// In a draft, comments are only comments.
 	adopted := call(f, f.Adopt, &v1.AdoptRequest{Text: text, Name: "导入"})
-	if adopted.Text != p.Draft || len(adopted.RuleSets.Created) != 0 || !slices.Equal(adopted.RuleSets.Reused, []string{"广告"}) {
+	if !strings.Contains(adopted.Text, "  # 公司\n  - DOMAIN-SUFFIX,corp.example,DIRECT\n") || len(adopted.RuleSets.Created) != 0 ||
+		!slices.Equal(adopted.RuleSets.Reused, []string{"ads"}) || !slices.Equal(adopted.Settings, []string{"unified-delay"}) {
 		t.Errorf("adopt: %v", adopted)
+	}
+	if again := call(f, f.Adopt, &v1.AdoptRequest{Text: adopted.Text, Name: "导入"}); again.Text != adopted.Text ||
+		len(again.RuleSets.Reused) != 0 || len(again.Settings) != 0 {
+		t.Errorf("adopt again: %v", again)
 	}
 	fail(f, f.Adopt, &v1.AdoptRequest{Text: "rules: [\n"}, connect.CodeInvalidArgument)
 	first := f.template("推荐", "recommended")
 	list = call(f, f.ListRuleSets, &v1.ListRuleSetsRequest{}).RuleSets
 	n := len(list)
-	i := slices.IndexFunc(list, func(s *v1.RuleSet) bool {
-		return s.Spec.Kind == manualSet && strings.HasPrefix(s.Spec.Name, "IP 检测")
-	})
+	i := slices.IndexFunc(list, func(s *v1.RuleSet) bool { return s.Spec.Kind == manualSet && s.Spec.Name == "IP 检测" })
 	if i < 0 {
-		t.Fatalf("library: %v", list)
+		t.Fatalf("no set of the template among %d", n)
 	}
 	list[i].Spec.Text = "DOMAIN-SUFFIX,ip.example"
 	call(f, f.UpdateRuleSet, &v1.UpdateRuleSetRequest{Id: list[i].Id, Spec: list[i].Spec})
@@ -283,7 +288,7 @@ rules:
 `, f.upstream.URL)
 	p := f.importProfile("导入", text)
 	list := call(f, f.ListSources, &v1.ListSourcesRequest{}).Sources
-	if len(list) != 2 || list[0].Spec.Name != "机场" || list[0].Spec.Kind != subscription || list[0].Spec.Prefix != "✈ " ||
+	if len(list) != 2 || list[0].Spec.Name != "airport" || list[0].Spec.Kind != subscription || list[0].Spec.Prefix != "✈ " ||
 		list[1].Spec.Name != "导入" || list[1].Spec.Kind != nodes || !slices.Equal(list[1].Users, []string{"导入"}) {
 		t.Fatalf("library: %v", list)
 	}
@@ -302,11 +307,11 @@ rules:
 
 	// The same nodes again are the sources the library has.
 	adopted := call(f, f.Adopt, &v1.AdoptRequest{Text: text, Name: "导入"})
-	if adopted.Text != p.Draft || len(adopted.Sources.Created) != 0 || !slices.Equal(adopted.Sources.Reused, []string{"机场", "导入"}) {
+	if adopted.Text != p.Draft || len(adopted.Sources.Created) != 0 || !slices.Equal(adopted.Sources.Reused, []string{"airport", "导入"}) {
 		t.Errorf("adopt: %v", adopted)
 	}
 	tpl := f.template("推荐", "recommended", list[0].Id, list[1].Id)
-	for _, want := range []string{"  机场: { type: http, url: " + source.Ref(list[0].Id) + " }\n", "  导入: { type: http, url: " + source.Ref(list[1].Id) + " }\n"} {
+	for _, want := range []string{"  airport: { type: http, url: " + source.Ref(list[0].Id) + " }\n", "  导入: { type: http, url: " + source.Ref(list[1].Id) + " }\n"} {
 		if !strings.Contains(tpl.Draft, want) {
 			t.Errorf("template lacks %q:\n%s", want, tpl.Draft)
 		}
