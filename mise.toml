@@ -73,6 +73,16 @@ MIO_TEST_DAE = "{% if os() == 'linux' %}dae{% endif %}" # there is none for othe
 depends = ["check", "build"]
 run = ["pnpm --dir web run test", "go test -tags release -count=1 ./..."]
 
+[tasks.audit]
+description = "Look up known vulnerabilities in the code and its dependencies"
+tools = { "go:golang.org/x/vuln/cmd/govulncheck" = "1.11.0" }
+run = """
+status=0
+govulncheck ./... || status=1
+pnpm --dir web audit || status=1
+exit $status
+"""
+
 [tasks.image]
 description = "Build the container image for this machine"
 depends = ["build:web"]
