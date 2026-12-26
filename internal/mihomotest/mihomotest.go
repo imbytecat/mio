@@ -31,6 +31,15 @@ func Program(t testing.TB) string {
 	return bin
 }
 
+// command runs Mihomo. It reads some settings for IPv6 only on a computer that
+// has an address for that, unless it is told not to look.
+func command(ctx context.Context, t testing.TB, args ...string) *exec.Cmd {
+	t.Helper()
+	cmd := exec.CommandContext(ctx, Program(t), args...)
+	cmd.Env = append(os.Environ(), "SKIP_SYSTEM_IPV6_CHECK=true")
+	return cmd
+}
+
 // Accepts has Mihomo read a config, and fails the test with what it says when
 // it does not take it.
 func Accepts(t testing.TB, what string, config []byte) {
@@ -46,7 +55,7 @@ func Check(t testing.TB, dir string, config []byte) error {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
 	defer cancel()
-	if out, err := exec.CommandContext(ctx, Program(t), "-t", "-d", dir, "-f", file(t, config)).CombinedOutput(); err != nil {
+	if out, err := command(ctx, t, "-t", "-d", dir, "-f", file(t, config)).CombinedOutput(); err != nil {
 		return fmt.Errorf("Mihomo refuses it: %w\n%s", err, bytes.TrimSpace(out))
 	}
 	return nil
@@ -57,7 +66,7 @@ func Check(t testing.TB, dir string, config []byte) error {
 func Start(t testing.TB, dir string, config []byte, ready func() bool) {
 	t.Helper()
 	var log bytes.Buffer
-	cmd := exec.Command(Program(t), "-d", dir, "-f", file(t, config))
+	cmd := command(context.Background(), t, "-d", dir, "-f", file(t, config))
 	cmd.Stdout, cmd.Stderr = &log, &log
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
