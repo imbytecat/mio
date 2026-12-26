@@ -1,9 +1,10 @@
 // One node, as it is written in YAML.
 import { isMap, stringify, type YAMLMap } from 'yaml'
 
-import { parseDoc, str } from '@/lib/yaml'
+import { parseDoc } from '@/lib/yaml/doc'
+import { keyOf, str } from '@/lib/yaml/values'
 
-/** The types of nodes Mihomo v1.19 has (adapter/parser.go), with their names. */
+/** The types of nodes there are, with their names. The server knows the same, see internal/node/check.go. */
 const TYPES = new Map([
   ['ss', 'Shadowsocks'],
   ['ssr', 'ShadowsocksR'],
@@ -26,6 +27,7 @@ const TYPES = new Map([
   ['ssh', 'SSH'],
   ['mieru', 'Mieru'],
   ['anytls', 'AnyTLS'],
+  ['naive', 'NaiveProxy'],
   ['sudoku', 'Sudoku'],
   ['masque', 'MASQUE'],
   ['trusttunnel', 'TrustTunnel'],
@@ -35,14 +37,54 @@ const TYPES = new Map([
   ['easytier', 'EasyTier'],
 ])
 
-export const typeLabel = (type: string): string => TYPES.get(type.toLowerCase()) ?? type
+/** Mihomo has other names for these types where a group leaves out types. */
+const TYPE_NAMES = new Map([
+  ['shadowsocks', 'ss'],
+  ['shadowsocksr', 'ssr'],
+  ['gostrelay', 'gost-relay'],
+])
+
+/** A type as nodes have it. */
+export function nodeType(name: string): string {
+  const type = name.trim().toLowerCase()
+  return TYPE_NAMES.get(type) ?? type
+}
+
+export const typeLabel = (type: string): string => TYPES.get(nodeType(type)) ?? type
 
 /** "host:port", with brackets around IPv6 hosts. */
 export function address(server = '', port: number | string = ''): string {
   if (!server) return ''
   const host = server.includes(':') && !server.startsWith('[') ? `[${server}]` : server
-  return port === '' ? host : `${host}:${port}`
+  return ['', '0'].includes(String(port)) ? host : `${host}:${port}`
 }
+
+/** A name as the server compares those of settings: in any case, and with - for _. */
+const bare = (name: string) => name.trim().toLowerCase().replaceAll('_', '-')
+
+/** What other apps call settings there is a field for, by type. To the server they are the same. */
+const OTHER_NAMES: Record<string, Record<string, string>> = {
+  hysteria2: { password: 'auth' },
+  wireguard: { 'persistent-keepalive': 'keepalive' },
+}
+
+/** Where a setting such as "ws-opts.path" is in a node, by the names that are written there. */
+export function placeIn(node: unknown, setting: string): string[] {
+  const type = setting === 'type' ? '' : nodeType(str(settingIn(node, 'type')))
+  const other = OTHER_NAMES[type]?.[setting]
+  let at = node
+  return setting.split('.').map((name) => {
+    const names = isMap(at) ? at.items.map((pair) => keyOf(pair.key)).toSorted() : []
+    const like = (wanted?: string) => wanted && names.find((n) => bare(n) === bare(wanted))
+    const written = names.includes(name) ? name : like(name) || like(other) || name
+    at = isMap(at) ? at.get(written) : undefined
+    return written
+  })
+}
+
+/** A setting of a node, whichever way its name is written. */
+export const settingIn = (node: unknown, setting: string): unknown =>
+  isMap(node) ? node.getIn(placeIn(node, setting)) : undefined
 
 /** What the panel shows about a node. */
 export interface NodeSummary {
@@ -54,10 +96,10 @@ export interface NodeSummary {
 
 export function summarize(node: YAMLMap): NodeSummary {
   return {
-    name: str(node.get('name')),
-    type: str(node.get('type')),
-    server: str(node.get('server')),
-    port: str(node.get('port')),
+    name: str(settingIn(node, 'name')),
+    type: str(settingIn(node, 'type')),
+    server: str(settingIn(node, 'server')),
+    port: str(settingIn(node, 'port')),
   }
 }
 
@@ -72,6 +114,8 @@ export const PROTOCOLS = [
   'hysteria2',
   'tuic',
   'anytls',
+  'naive',
+  'wireguard',
   'socks5',
   'http',
 ]
@@ -86,12 +130,24 @@ export const CIPHERS = [
 ]
 
 export const usesUUID = (type: string) => ['vmess', 'vless', 'tuic'].includes(type)
-export const usesLogin = (type: string) => type === 'socks5' || type === 'http'
-export const usesPassword = (type: string) => type !== 'vmess' && type !== 'vless'
+export const usesLogin = (type: string) => ['socks5', 'http', 'naive'].includes(type)
+export const usesPassword = (type: string) => !['vmess', 'vless', 'wireguard'].includes(type)
 /** Others can do without a password. */
 export const needsPassword = (type: string) => ['ss', 'trojan', 'anytls'].includes(type)
 
-export function blankNode(type: string, name = '', server = '', port = 443): string {
+/**
+ * The others have no switch for UDP: HTTP cannot carry it, QUIC always does, and
+ * NaiveProxy needs a server that takes it over TCP.
+ */
+export const switchesUDP = (type: string) => !['http', 'hysteria2', 'tuic', 'naive'].includes(type)
+
+/** What a WireGuard node cannot do without. */
+const KEYS = { 'private-key': '私钥', 'public-key': '服务器公钥', ip: '本机地址' }
+
+/** The port that most servers of a type are at. */
+export const usualPort = (type: string) => (type === 'wireguard' ? 51820 : 443)
+
+export function blankNode(type: string, name = '', server = '', port = usualPort(type)): string {
   return stringify({
     name,
     type,
@@ -101,37 +157,80 @@ export function blankNode(type: string, name = '', server = '', port = 443): str
     ...(type === 'vmess' ? { cipher: 'auto', alterId: 0 } : {}),
     ...(usesUUID(type) ? { uuid: '' } : {}),
     ...(usesPassword(type) ? { password: '' } : {}),
+    ...(type === 'wireguard' ? { 'private-key': '', 'public-key': '', ip: '' } : {}),
     ...(type === 'vless' ? { tls: true } : {}),
     ...(type === 'tuic' ? { alpn: ['h3'], 'congestion-controller': 'bbr' } : {}),
-    ...(type !== 'http' ? { udp: true } : {}),
+    ...(switchesUDP(type) ? { udp: true } : {}),
   })
+}
+
+const hasUsualPort = (node: unknown) =>
+  str(settingIn(node, 'port')) === String(usualPort(nodeType(str(settingIn(node, 'type')))))
+
+/** What stays of a node that becomes one of another type, and which types have it. */
+const LASTING: [key: string, has: (type: string) => boolean][] = [
+  ['name', () => true],
+  ['server', () => true],
+  ['port', () => true],
+  ['username', usesLogin],
+  ['uuid', usesUUID],
+  ['password', usesPassword],
+]
+
+/** A node as one of another type, which is what it `was` before, or a new one. */
+export function withType(text: string, type: string, was = blankNode(type)): string {
+  const from = parseDoc(text).contents
+  const to = parseDoc(was)
+  const before = nodeType(str(settingIn(from, 'type')))
+  for (const [key, has] of LASTING) {
+    if (!has(type)) continue
+    // Nobody has chosen the ones they began with.
+    if (key === 'port' && hasUsualPort(from) && hasUsualPort(to.contents)) continue
+    const value = settingIn(from, key)
+    if (value !== undefined) to.setIn(placeIn(to.contents, key), value)
+    // It was taken out, unless that type has none.
+    else if (has(before)) to.deleteIn(placeIn(to.contents, key))
+  }
+  return to.toString()
+}
+
+/** What keeps a text from being a node, and the key it is about if there is one. */
+export interface Mistake {
+  error: string
+  at?: string
 }
 
 /**
  * A node as typed, or what keeps it from being one: what the form asks for
  * is missing. The server checks everything else.
  */
-export function checkNode(text: string): { node: YAMLMap; name: string } | { error: string } {
+export function checkNode(text: string): { node: YAMLMap; name: string } | Mistake {
   const doc = parseDoc(text)
   const [wrong] = doc.errors
   if (wrong) return { error: `YAML 格式有误：${wrong.message}` }
   const node: unknown = doc.contents
   if (!isMap(node)) return { error: '应为键值映射，例如 name: 香港' }
-  const at = (key: string) => str(node.get(key)).trim()
+  const at = (key: string) => str(settingIn(node, key)).trim()
   const type = at('type').toLowerCase()
   if (!type) return { error: '请填写节点类型，例如 type: ss' }
-  if (!TYPES.has(type)) return { error: `不支持节点类型「${type}」` }
+  if (!TYPES.has(type)) return { error: `暂不支持节点类型 ${type}` }
   const server = at('server')
-  if (PROTOCOLS.includes(type)) {
-    if (!server || /[\s/]/.test(server)) return { error: '请填写服务器域名或 IP' }
+  // The peers of WireGuard have what would be the node's.
+  if (PROTOCOLS.includes(type) && settingIn(node, 'peers') === undefined) {
+    if (!server) return { error: '请填写服务器域名或 IP', at: 'server' }
+    if (/[\s/]/.test(server))
+      return { error: '服务器只填域名或 IP，不能包含空格或 /', at: 'server' }
     const port = Number(at('port'))
     if (!at('ports') && !(Number.isInteger(port) && port >= 1 && port <= 65535))
-      return { error: '端口范围为 1 到 65535' }
+      return { error: '端口范围为 1 到 65535', at: 'port' }
     if (usesUUID(type) && !at('uuid') && !(type === 'tuic' && at('token')))
-      return { error: '请填写 UUID' }
+      return { error: '请填写 UUID', at: 'uuid' }
     if (needsPassword(type) && !at('password') && at('cipher') !== 'none')
-      return { error: '请填写密码' }
+      return { error: '请填写密码', at: 'password' }
+    if (type === 'wireguard')
+      for (const [key, what] of Object.entries(KEYS))
+        if (!at(key) && !(key === 'ip' && at('ipv6'))) return { error: `请填写${what}`, at: key }
   }
   const name = at('name') || server
-  return name ? { node, name } : { error: '请填写节点名称' }
+  return name ? { node, name } : { error: '请填写节点名称', at: 'name' }
 }

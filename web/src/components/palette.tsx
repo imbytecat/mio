@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import {
   FileTextIcon,
   ListPlusIcon,
+  MonitorSmartphoneIcon,
   MoonIcon,
   PlusIcon,
   Redo2Icon,
@@ -23,20 +24,19 @@ import {
   CommandInput,
   CommandItem,
   CommandList,
-  CommandSeparator,
 } from '@/components/ui/command'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { Kbd } from '@/components/ui/input'
+import { namedItems } from '@/lib/config'
 import { request, type Intent } from '@/lib/intent'
-import { GLOBAL_PAGES, PAGES, type Page } from '@/lib/pages'
+import { LIBRARY_PAGES, MANAGE_PAGE, PAGES, SETTINGS_PAGES, type Page } from '@/lib/pages'
 import { queries } from '@/lib/query'
-import { cycleTheme } from '@/lib/theme'
 import { modKey } from '@/lib/utils'
-import { namedItems } from '@/lib/yaml'
-import { redo, undo, useDoc, useEditor } from '@/store/editor'
+import { redo, undo, useDirty, useDoc, useEditor } from '@/store/editor'
 
-import { usePublish } from './publish-dialog'
+import { openPublish } from './publish-dialog'
 import { useTester } from './tester'
+import { switchTheme } from './theme-button'
 
 export const usePalette = create<{ open: boolean; setOpen: (open: boolean) => void }>((set) => ({
   open: false,
@@ -83,43 +83,48 @@ function go(path: string, intent?: Intent) {
   if (intent) request(intent)
 }
 
-const pageEntries = (pages: Page[], base = ''): Entry[] =>
+const pageEntries = (pages: Page[], base = '', hint?: string): Entry[] =>
   pages.map(({ path, label, icon: Icon, keywords = [] }) => ({
     id: `page:${path || 'overview'}`,
     label,
     icon: <Icon />,
     keywords,
+    ...(hint && { hint }),
     run: () => go(path ? `${base}/${path}` : base),
   }))
-
-const EDITING: Entry[] = [
-  {
-    id: 'publish',
-    label: '发布',
-    icon: <RocketIcon />,
-    shortcut: `${modKey} S`,
-    run: () => usePublish.getState().setOpen(true),
-  },
-  {
-    id: 'test',
-    label: '测试分流',
-    icon: <ScanSearchIcon />,
-    shortcut: `${modKey} J`,
-    run: () => useTester.getState().show(),
-  },
-  { id: 'undo', label: '撤销', icon: <Undo2Icon />, shortcut: `${modKey} Z`, run: undo },
-  { id: 'redo', label: '重做', icon: <Redo2Icon />, shortcut: `${modKey} ⇧ Z`, run: redo },
-]
 
 function Entries({ editing }: { editing: boolean }) {
   const profileId = useEditor((s) => s.profileId)
   const doc = useDoc()
+  const dirty = useDirty()
+  const canUndo = useEditor((s) => s.past.length > 0)
+  const canRedo = useEditor((s) => s.future.length > 0)
   const profiles = useQuery(queries.profiles).data ?? []
   const library = useQuery(queries.sources).data
   const ruleSets = useQuery(queries.ruleSets).data ?? []
   const base = `/p/${profileId}`
 
   const actions: Entry[] = [
+    {
+      id: 'publish',
+      label: dirty ? '发布' : '查看已发布的版本',
+      icon: <RocketIcon />,
+      shortcut: `${modKey} S`,
+      run: openPublish,
+    },
+    {
+      id: 'test',
+      label: '测试分流',
+      icon: <ScanSearchIcon />,
+      shortcut: `${modKey} J`,
+      run: () => useTester.getState().show(),
+    },
+    ...(canUndo
+      ? [{ id: 'undo', label: '撤销', icon: <Undo2Icon />, shortcut: `${modKey} Z`, run: undo }]
+      : []),
+    ...(canRedo
+      ? [{ id: 'redo', label: '重做', icon: <Redo2Icon />, shortcut: `${modKey} ⇧ Z`, run: redo }]
+      : []),
     {
       id: 'add-rule',
       label: '添加规则',
@@ -132,6 +137,13 @@ function Entries({ editing }: { editing: boolean }) {
       icon: <PlusIcon />,
       keywords: ['subscription', '订阅'],
       run: () => go(`${base}/proxies`, { kind: 'add-nodes' }),
+    },
+    {
+      id: 'add-device',
+      label: '添加设备',
+      icon: <MonitorSmartphoneIcon />,
+      keywords: ['link', 'qr', '二维码', '配置链接'],
+      run: () => go(`${base}/devices`, { kind: 'add-device' }),
     },
   ]
   const contents: Entry[] = [
@@ -156,19 +168,24 @@ function Entries({ editing }: { editing: boolean }) {
       <Group
         heading="操作"
         entries={[
-          ...(editing && profileId ? [...EDITING, ...actions] : []),
+          ...(editing && profileId ? actions : []),
           { id: 'new', label: '新建配置', icon: <PlusIcon />, run: () => go('/new') },
           {
             id: 'theme',
             label: '切换外观',
             icon: <MoonIcon />,
             keywords: ['theme', 'dark'],
-            run: cycleTheme,
+            run: switchTheme,
           },
         ]}
       />
-      <Group heading="全局" entries={pageEntries(GLOBAL_PAGES)} />
-      <CommandSeparator />
+      <Group
+        heading="所有配置共用"
+        entries={[
+          ...pageEntries([...LIBRARY_PAGES, MANAGE_PAGE]),
+          ...pageEntries(SETTINGS_PAGES, '', '设置'),
+        ]}
+      />
       {profileId && <Group heading="当前配置" entries={contents} />}
       <Group
         heading="规则库"

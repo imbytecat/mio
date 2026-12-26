@@ -12,6 +12,9 @@ snapshot:
   version_template: >-
     {{ incpatch .Version }}-nightly.{{ replace (replace (replace (slice .CommitDate 0 19) "-" "") ":" "") "T" "" }}
 
+before:
+  hooks: [mise run licenses]
+
 builds:
   - main: ./cmd/mio
     binary: mio
@@ -29,8 +32,10 @@ archives:
     format_overrides:
       - goos: windows
         formats: [zip]
-    # Only the binary; without this GoReleaser adds the README and LICENSE.
-    files: [none*]
+    files:
+      - LICENSE
+      - src: dist/THIRD-PARTY-LICENSES.md
+        strip_parent: true
 
 checksum:
   name_template: checksums.txt

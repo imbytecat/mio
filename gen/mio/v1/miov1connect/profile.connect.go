@@ -32,6 +32,9 @@ const (
 	ProfileServiceListProfilesProcedure = "/mio.v1.ProfileService/ListProfiles"
 	// ProfileServiceGetProfileProcedure is the procedure name of the ProfileService's GetProfile RPC.
 	ProfileServiceGetProfileProcedure = "/mio.v1.ProfileService/GetProfile"
+	// ProfileServiceListProblemsProcedure is the procedure name of the ProfileService's ListProblems
+	// RPC.
+	ProfileServiceListProblemsProcedure = "/mio.v1.ProfileService/ListProblems"
 	// ProfileServiceCreateProfileProcedure is the procedure name of the ProfileService's CreateProfile
 	// RPC.
 	ProfileServiceCreateProfileProcedure = "/mio.v1.ProfileService/CreateProfile"
@@ -78,6 +81,13 @@ var (
 			StreamType: connect.StreamTypeUnary,
 			Schema:     v1.File_mio_v1_profile_proto.Services().ByName("ProfileService").Methods().ByName("GetProfile"),
 			Procedure:  ProfileServiceGetProfileProcedure,
+		}
+	})
+	profileServiceListProblemsSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_mio_v1_profile_proto.Services().ByName("ProfileService").Methods().ByName("ListProblems"),
+			Procedure:  ProfileServiceListProblemsProcedure,
 		}
 	})
 	profileServiceCreateProfileSpec = sync.OnceValue(func() connect.Spec {
@@ -150,6 +160,9 @@ type ProfileServiceClient interface {
 	ListTemplates(context.Context, *v1.ListTemplatesRequest) (*v1.ListTemplatesResponse, error)
 	ListProfiles(context.Context, *v1.ListProfilesRequest) (*v1.ListProfilesResponse, error)
 	GetProfile(context.Context, *v1.GetProfileRequest) (*v1.GetProfileResponse, error)
+	// ListProblems says what is wrong with the versions devices get. It has
+	// their files worked out, which takes a while when something has changed.
+	ListProblems(context.Context, *v1.ListProblemsRequest) (*v1.ListProblemsResponse, error)
 	CreateProfile(context.Context, *v1.CreateProfileRequest) (*v1.CreateProfileResponse, error)
 	RenameProfile(context.Context, *v1.RenameProfileRequest) (*v1.RenameProfileResponse, error)
 	ReorderProfiles(context.Context, *v1.ReorderProfilesRequest) (*v1.ReorderProfilesResponse, error)
@@ -172,6 +185,9 @@ type ProfileServiceHandler interface {
 	ListTemplates(context.Context, *v1.ListTemplatesRequest) (*v1.ListTemplatesResponse, error)
 	ListProfiles(context.Context, *v1.ListProfilesRequest) (*v1.ListProfilesResponse, error)
 	GetProfile(context.Context, *v1.GetProfileRequest) (*v1.GetProfileResponse, error)
+	// ListProblems says what is wrong with the versions devices get. It has
+	// their files worked out, which takes a while when something has changed.
+	ListProblems(context.Context, *v1.ListProblemsRequest) (*v1.ListProblemsResponse, error)
 	CreateProfile(context.Context, *v1.CreateProfileRequest) (*v1.CreateProfileResponse, error)
 	RenameProfile(context.Context, *v1.RenameProfileRequest) (*v1.RenameProfileResponse, error)
 	ReorderProfiles(context.Context, *v1.ReorderProfilesRequest) (*v1.ReorderProfilesResponse, error)
@@ -191,6 +207,7 @@ func RegisterProfileServiceHandler(server *connect.Server, svc ProfileServiceHan
 		connect.Method{Spec: profileServiceListTemplatesSpec(), Handler: adapter.listTemplates},
 		connect.Method{Spec: profileServiceListProfilesSpec(), Handler: adapter.listProfiles},
 		connect.Method{Spec: profileServiceGetProfileSpec(), Handler: adapter.getProfile},
+		connect.Method{Spec: profileServiceListProblemsSpec(), Handler: adapter.listProblems},
 		connect.Method{Spec: profileServiceCreateProfileSpec(), Handler: adapter.createProfile},
 		connect.Method{Spec: profileServiceRenameProfileSpec(), Handler: adapter.renameProfile},
 		connect.Method{Spec: profileServiceReorderProfilesSpec(), Handler: adapter.reorderProfiles},
@@ -216,6 +233,10 @@ func (UnimplementedProfileServiceHandler) ListProfiles(context.Context, *v1.List
 
 func (UnimplementedProfileServiceHandler) GetProfile(context.Context, *v1.GetProfileRequest) (*v1.GetProfileResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "mio.v1.ProfileService.GetProfile is not implemented")
+}
+
+func (UnimplementedProfileServiceHandler) ListProblems(context.Context, *v1.ListProblemsRequest) (*v1.ListProblemsResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "mio.v1.ProfileService.ListProblems is not implemented")
 }
 
 func (UnimplementedProfileServiceHandler) CreateProfile(context.Context, *v1.CreateProfileRequest) (*v1.CreateProfileResponse, error) {
@@ -277,6 +298,14 @@ func (c *profileServiceClient) ListProfiles(ctx context.Context, req *v1.ListPro
 func (c *profileServiceClient) GetProfile(ctx context.Context, req *v1.GetProfileRequest) (*v1.GetProfileResponse, error) {
 	var res v1.GetProfileResponse
 	if err := c.client.CallUnary(ctx, profileServiceGetProfileSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *profileServiceClient) ListProblems(ctx context.Context, req *v1.ListProblemsRequest) (*v1.ListProblemsResponse, error) {
+	var res v1.ListProblemsResponse
+	if err := c.client.CallUnary(ctx, profileServiceListProblemsSpec(), req, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -386,6 +415,18 @@ func (h profileServiceHandler) getProfile(ctx context.Context, _ connect.Spec, s
 		return err
 	}
 	res, err := h.svc.GetProfile(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h profileServiceHandler) listProblems(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ListProblemsRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ListProblems(ctx, &req)
 	if err != nil {
 		return err
 	}

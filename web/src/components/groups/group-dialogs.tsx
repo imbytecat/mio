@@ -1,28 +1,33 @@
-import { RadioGroup } from 'radix-ui'
 import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
 
 import { OutboundPicker } from '@/components/outbound-picker'
 import { Button } from '@/components/ui/button'
+import { Choices } from '@/components/ui/choices'
 import {
+  Cancel,
   Dialog,
   DialogContent,
   DialogDescription,
   DialogFooter,
+  DialogFor,
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { Field, Input } from '@/components/ui/input'
+import { Field } from '@/components/ui/field'
+import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/menu'
-import { referencesTo } from '@/lib/refs'
-import { ensureSeq, newItem } from '@/lib/yaml'
-import { change, undoAction, useDoc, useOutboundNames } from '@/store/editor'
+import { ensureSeq } from '@/lib/config'
+import { misfit, referencesTo } from '@/lib/refs'
+import { firstFew, formatCount, quotedFew } from '@/lib/utils'
+import { newItem } from '@/lib/yaml/values'
+import { change, undoable, useDoc, useEditor, useOutboundNames } from '@/store/editor'
 
-import { SwitchRow } from './fields'
-import { TypeIcon } from './group-list'
 import {
   deleteGroup,
+  dialingThrough,
   GROUP_TYPES,
+  isSole,
   nameProblem,
   TYPE_INFO,
   type GroupType,
@@ -32,13 +37,7 @@ import {
 // ---------------------------------------------------------------------------
 // New group
 
-function AddGroupForm({
-  onCreated,
-  onCancel,
-}: {
-  onCreated: (name: string) => void
-  onCancel: () => void
-}) {
+function AddGroupForm({ onCreated }: { onCreated: (name: string) => void }) {
   const doc = useDoc()
   const { proxies: known } = useOutboundNames()
   const [name, setName] = useState('')
@@ -67,56 +66,35 @@ function AddGroupForm({
     >
       <DialogHeader>
         <DialogTitle>新建策略组</DialogTitle>
-        <DialogDescription className="sr-only">
-          创建后可在策略组详情中设置成员筛选条件。
-        </DialogDescription>
+        <DialogDescription>创建后可以继续添加成员、筛选节点。</DialogDescription>
       </DialogHeader>
-      <Field label="名称" htmlFor="new-group-name" error={problem}>
+      <Field label="名称" error={problem}>
         <Input
-          id="new-group-name"
           autoFocus
           value={name}
-          placeholder="输入策略组名称"
-          aria-invalid={problem !== null}
+          placeholder="例如 香港、流媒体"
           onChange={(e) => setName(e.target.value)}
         />
       </Field>
-      <div className="grid gap-1.5">
-        <span className="text-[13px] font-medium">策略类型</span>
-        <RadioGroup.Root
+      <Field label="策略类型" group>
+        <Choices
           value={type}
-          onValueChange={(v) => setType(v as GroupType)}
-          aria-label="策略类型"
-          className="grid gap-2 sm:grid-cols-2"
-        >
-          {GROUP_TYPES.map((t) => (
-            <RadioGroup.Item
-              key={t}
-              value={t}
-              className="group/type flex items-start gap-2.5 rounded-lg border px-3 py-2.5 text-left transition-colors outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring/40 data-[state=checked]:border-foreground/25 data-[state=checked]:bg-accent"
-            >
-              <TypeIcon
-                type={t}
-                className="mt-0.5 text-muted-foreground group-data-[state=checked]/type:text-brand"
-              />
-              <span className="grid gap-0.5">
-                <span className="text-sm font-medium">{TYPE_INFO[t].label}</span>
-                <span className="text-xs leading-relaxed text-muted-foreground">
-                  {TYPE_INFO[t].hint}
-                </span>
-              </span>
-            </RadioGroup.Item>
-          ))}
-        </RadioGroup.Root>
-      </div>
-      <SwitchRow
-        label="包含全部节点"
-        control={<Switch checked={all} onCheckedChange={setAll} aria-label="包含全部节点" />}
-      />
+          onChange={setType}
+          options={GROUP_TYPES.map((t) => ({ value: t, ...TYPE_INFO[t] }))}
+          className="sm:grid-cols-2"
+        />
+      </Field>
+      <label className="flex items-start justify-between gap-4 text-[13px]">
+        <span className="grid gap-0.5">
+          <span className="font-medium">加入全部来源的节点</span>
+          <span className="text-xs leading-relaxed text-muted-foreground">
+            包括以后添加的来源。关闭后由你选择成员。
+          </span>
+        </span>
+        <Switch checked={all} onCheckedChange={setAll} />
+      </label>
       <DialogFooter>
-        <Button variant="outline" onClick={onCancel}>
-          取消
-        </Button>
+        <Cancel />
         <Button type="submit" disabled={!trimmed || problem !== null}>
           创建
         </Button>
@@ -138,7 +116,6 @@ export function AddGroupDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-xl">
         <AddGroupForm
-          onCancel={() => onOpenChange(false)}
           onCreated={(name) => {
             onOpenChange(false)
             onCreated(name)
@@ -152,70 +129,77 @@ export function AddGroupDialog({
 // ---------------------------------------------------------------------------
 // Delete
 
-function DeleteForm({
-  group,
-  onDone,
-  onCancel,
-}: {
-  group: GroupView
-  onDone: () => void
-  onCancel: () => void
-}) {
+function DeleteForm({ group, onDone }: { group: GroupView; onDone: () => void }) {
   const doc = useDoc()
-  const refs = useMemo(() => referencesTo(doc, group.name), [doc, group.name])
-  const rules = refs.filter((r) => r.path[0] === 'rules')
+  const nodes = useEditor((s) => s.inspection?.nodes)
+  const sole = isSole(doc, group.name)
+  const refs = useMemo(() => (sole ? referencesTo(doc, group.name) : []), [doc, sole, group.name])
+  const dialing = sole ? [...dialingThrough(doc, nodes ?? [], group.name).values()].flat() : []
   const groups = [...new Set(refs.flatMap((r) => r.group ?? []))]
-  const others = refs.filter((r) => !rules.includes(r) && r.group === undefined)
-  const [target, setTarget] = useState('')
+  // What else names it needs another outbound.
+  const rules = refs.filter((r) => r.rule !== undefined).length
+  const others = refs.filter((r) => r.group === undefined && r.rule === undefined)
+  const uses = [
+    ...(rules > 0 ? [`${formatCount(rules)} 条规则`] : []),
+    ...new Set(others.map((r) => r.where)),
+  ]
+  const [instead, setInstead] = useState('')
+  const unfit = instead ? misfit(doc, group.name, instead) : null
 
   const run = () => {
-    if (!change(`删除策略组「${group.name}」`, (d) => deleteGroup(d, group, target))) return
+    if (!change(`删除策略组「${group.name}」`, (d) => deleteGroup(d, group, instead))) return
     onDone()
-    toast.success(`已删除策略组「${group.name}」`, { action: undoAction() })
+    toast.success(`已删除策略组「${group.name}」`, undoable())
   }
 
   return (
     <div className="grid gap-5">
       <DialogHeader>
-        <DialogTitle>删除策略组「{group.name}」？</DialogTitle>
+        <DialogTitle>
+          {group.name ? `删除策略组「${group.name}」？` : '删除未命名的策略组？'}
+        </DialogTitle>
         <DialogDescription>
-          {refs.length === 0 ? '该策略组未被引用。' : '请先确认以下引用的处理方式。'}
+          {refs.length > 0
+            ? '配置中引用它的地方会一并更新。'
+            : dialing.length > 0
+              ? '配置中没有引用它的地方。'
+              : sole || !group.name
+                ? '该策略组未被引用。'
+                : '同名的另一个会保留，引用它的地方不变。'}
         </DialogDescription>
       </DialogHeader>
 
-      {rules.length > 0 && (
-        <Field label={`${rules.length} 条关联规则的新出口`}>
+      {uses.length > 0 && (
+        <Field label="替代出口" hint={`${firstFew(uses, '处')}将改用它。`} error={unfit}>
           <OutboundPicker
-            value={target}
-            onChange={setTarget}
+            rule={rules > 0}
+            value={instead}
+            onChange={setInstead}
             exclude={[group.name]}
-            placeholder="选择新的出口"
+            placeholder="选择替代出口"
           />
         </Field>
       )}
 
       {groups.length > 0 && (
-        <p className="text-[13px] leading-relaxed text-muted-foreground">
+        <p className="text-[13px] leading-relaxed wrap-anywhere text-muted-foreground">
           将从以下策略组中移除：<span className="text-foreground">{groups.join('、')}</span>
         </p>
       )}
 
-      {others.length > 0 && (
-        <div className="grid gap-1.5 rounded-lg bg-warning/10 px-3 py-2.5 text-[13px]">
-          <span>删除后需手动更新以下引用：</span>
-          <ul className="grid gap-0.5 text-muted-foreground">
-            {others.map((r) => (
-              <li key={r.path.join('/') + r.where}>· {r.where}</li>
-            ))}
-          </ul>
-        </div>
+      {dialing.length > 0 && (
+        <p className="text-[13px] leading-relaxed wrap-anywhere text-warning">
+          节点库中的{quotedFew(dialing, '个节点')}以它为前置代理，发布前需要在节点库中修改。
+        </p>
       )}
 
       <DialogFooter>
-        <Button variant="outline" onClick={onCancel}>
-          取消
-        </Button>
-        <Button variant="destructive" disabled={rules.length > 0 && !target} onClick={run}>
+        <Cancel />
+        <Button
+          variant="destructive"
+          disabled={uses.length > 0 && (!instead || unfit !== null)}
+          onClick={run}
+        >
           删除
         </Button>
       </DialogFooter>
@@ -232,24 +216,19 @@ export function DeleteGroupDialog({
   onClose: () => void
   onDeleted: () => void
 }) {
-  // Keep showing the group while the dialog animates out.
-  const [kept, setKept] = useState(group)
-  if (group && group !== kept) setKept(group)
-  const shown = group ?? kept
   return (
-    <Dialog open={group !== null} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent>
-        {shown && (
+    <DialogFor value={group} onClose={onClose}>
+      {(group) => (
+        <DialogContent>
           <DeleteForm
-            group={shown}
-            onCancel={onClose}
+            group={group}
             onDone={() => {
               onClose()
               onDeleted()
             }}
           />
-        )}
-      </DialogContent>
-    </Dialog>
+        </DialogContent>
+      )}
+    </DialogFor>
   )
 }

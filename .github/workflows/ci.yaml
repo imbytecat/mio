@@ -75,9 +75,10 @@ jobs:
   publish:
     if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
     needs: kernels
-    # Stopped half way, it would leave files of two builds. The next one waits.
+    # Stopped half way, it would leave files of two builds. The next one waits,
+    # so that what was released last is also published last.
     concurrency:
-      group: publish-${{ github.ref }}
+      group: publish-${{ github.ref_type }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -124,7 +125,14 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           GORELEASER_CURRENT_TAG: ${{ github.ref_name }}
-        run: mise exec -- goreleaser release --clean
+        run: |
+          # What is new in a stable release is so since the last stable one,
+          # not since a prerelease of it.
+          if [[ $GITHUB_REF_NAME != *-* ]]; then
+            GORELEASER_PREVIOUS_TAG=$(git describe --tags --abbrev=0 --match 'v*' --exclude '*-*' "$GITHUB_REF_NAME^")
+            export GORELEASER_PREVIOUS_TAG
+          fi
+          mise exec -- goreleaser release --clean
 
       # The release stays and only its files change, so its date on GitHub is
       # that of the first nightly: title and notes say what it holds.
@@ -133,6 +141,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # Counted from the highest version. The tag nearest to this commit can
+          # be a patch that came after a prerelease of the next version.
+          GORELEASER_CURRENT_TAG=$(git -c versionsort.suffix=- tag --merged HEAD --list 'v*' --sort=-version:refname | sed -n 1p)
+          export GORELEASER_CURRENT_TAG
           mise exec -- goreleaser release --snapshot --clean
           tag=nightly
           version=$(jq -r .version dist/release/metadata.json)

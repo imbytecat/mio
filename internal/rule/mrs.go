@@ -47,17 +47,18 @@ func readMRS(raw []byte) (*List, error) {
 	if err != nil || len(data) < 21 || !bytes.HasPrefix(data, mrsHeader) {
 		return nil, errMRS
 	}
-	kind, count := data[4], binary.BigEndian.Uint64(data[5:13])
+	// Between them is how many rules the file was made of, which nobody needs.
+	kind := data[4]
 	_, payload := mrsVector(data[13:], 1) // reserved header extension
 	switch {
 	case kind > mrsIPCIDR:
 		return nil, errors.New("MRS 规则集只能是域名或 IP 段")
-	case count == 0 || count > maxMRSRules || len(payload) == 0 || payload[0] != mrsVersion:
+	case len(payload) == 0 || payload[0] != mrsVersion:
 		return nil, errMRS
 	case kind == mrsIPCIDR:
-		return readMRSRanges(payload[1:], int(count))
+		return readMRSRanges(payload[1:])
 	}
-	return readMRSDomains(payload[1:], int(count))
+	return readMRSDomains(payload[1:])
 }
 
 // mrsVector cuts the list off that data begins with: how many elements there
@@ -75,26 +76,28 @@ func mrsVector(data []byte, width int) (items, rest []byte) {
 	return data[8:end], data[end:]
 }
 
-func readMRSRanges(data []byte, count int) (*List, error) {
+func readMRSRanges(data []byte) (*List, error) {
 	ranges, rest := mrsVector(data, 32)
 	if len(ranges) == 0 || len(rest) != 0 {
 		return nil, errMRS
 	}
-	list := &List{Format: "MRS"}
-	var prev netip.Addr
-	var prefixes []netip.Prefix
-	for len(ranges) > 0 {
-		from := netip.AddrFrom16([16]byte(ranges)).Unmap()
-		to := netip.AddrFrom16([16]byte(ranges[16:])).Unmap()
-		ranges = ranges[32:]
-		r := netipx.IPRangeFrom(from, to)
-		if !r.IsValid() || !prev.Less(from) {
+	// Not every program that makes such files puts the ranges in order.
+	var all netipx.IPSetBuilder
+	for ; len(ranges) > 0; ranges = ranges[32:] {
+		r := netipx.IPRangeFrom(netip.AddrFrom16([16]byte(ranges)).Unmap(), netip.AddrFrom16([16]byte(ranges[16:])).Unmap())
+		if !r.IsValid() {
 			return nil, errMRS
 		}
-		prev = to
-		prefixes = r.AppendPrefixes(prefixes[:0])
-		count -= len(prefixes)
-		if count < 0 {
+		all.AddRange(r)
+	}
+	set, err := all.IPSet()
+	if err != nil {
+		return nil, errMRS
+	}
+	list := &List{Format: "MRS"}
+	for _, r := range set.Ranges() {
+		prefixes := r.Prefixes()
+		if len(list.Rules)+len(prefixes) > maxMRSRules {
 			return nil, errMRS
 		}
 		for _, prefix := range prefixes {
@@ -107,8 +110,8 @@ func readMRSRanges(data []byte, count int) (*List, error) {
 // readMRSDomains reads the names of a domain set, which come out in Clash's
 // domain list syntax and are read as such. One for a domain and its
 // subdomains is there twice: as the domain, and with a "+." for what is below
-// it.
-func readMRSDomains(data []byte, count int) (*List, error) {
+// it. Whoever makes a set may put anything into it.
+func readMRSDomains(data []byte) (*List, error) {
 	ends, data := mrsVector(data, 8)
 	branches, data := mrsVector(data, 8)
 	labels, rest := mrsVector(data, 1)
@@ -119,17 +122,19 @@ func readMRSDomains(data []byte, count int) (*List, error) {
 	if err != nil {
 		return nil, errMRS
 	}
-	var out []string
+	var out, odd []string
 	domains := map[string]bool{}
-	size := 0
+	size, count := 0, 0
 	for name := range names {
-		size += len(name) + 1
-		if len(out)+len(domains) >= 2*count || size > 2*maxMRSBytes || !mrsDomain.MatchString(name) {
+		size, count = size+len(name)+1, count+1
+		switch {
+		case count > 2*maxMRSRules || size > 2*maxMRSBytes:
 			return nil, errMRS
-		}
-		if strings.HasPrefix(name, "+.") {
+		case !mrsDomain.MatchString(name):
+			odd = append(odd, name)
+		case strings.HasPrefix(name, "+."):
 			out = append(out, name)
-		} else {
+		default:
 			domains[name] = true
 		}
 	}
@@ -141,12 +146,12 @@ func readMRSDomains(data []byte, count int) (*List, error) {
 		}
 	}
 	out = slices.AppendSeq(out, maps.Keys(domains))
-	if len(out) == 0 || len(out) > count {
-		return nil, errMRS
-	}
 	slices.Sort(out)
 	list := readLines(out, true)
 	list.Format = "MRS"
+	for _, name := range odd {
+		list.skip(strings.ToValidUTF8(name, "\ufffd"), invalid("不是有效的域名"))
+	}
 	return list, nil
 }
 

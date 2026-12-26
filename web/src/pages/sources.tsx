@@ -1,311 +1,227 @@
 import {
-  ChevronRightIcon,
   GlobeIcon,
-  ServerIcon,
   LibraryBigIcon,
   PencilIcon,
   PlusIcon,
   RefreshCwIcon,
+  ServerIcon,
   Trash2Icon,
 } from 'lucide-react'
-import { useState, useMemo, type ReactNode } from 'react'
+import { useMemo, useState } from 'react'
 
-import { formOf, readNodes, specOf } from '@/components/library/model'
-import { typeLabel, address, type NodeSummary } from '@/components/library/node'
-import { NodesPreview } from '@/components/library/preview'
+import { alone, formOf, type SourceForm } from '@/components/library/model'
+import { typeLabel } from '@/components/library/node'
+import { NodeFacts, NodeLines } from '@/components/library/node-list'
 import { RefreshAll } from '@/components/library/refresh-all'
 import { SourceSheet } from '@/components/library/source-sheet'
 import { StatusText, UsageBlock } from '@/components/library/source-status'
-import { useLibrary } from '@/components/library/use-library'
+import { useSources } from '@/components/library/use-library'
+import { Awaiting } from '@/components/ui/awaiting'
 import { Button } from '@/components/ui/button'
-import { Dialog } from '@/components/ui/dialog'
+import { DialogFor } from '@/components/ui/dialog'
 import { SearchInput } from '@/components/ui/input'
-import { DropdownMenuItem, DropdownMenuSeparator, MoreMenu } from '@/components/ui/menu'
-import { Card, Empty, Loading, SectionHeader } from '@/components/ui/misc'
-import { api, errorMessage } from '@/lib/api'
+import { Item, Items } from '@/components/ui/item'
+import { DropdownMenuItem, DropdownMenuSeparator, MoreMenu, Tooltip } from '@/components/ui/menu'
+import { Card, Empty, SectionHeader } from '@/components/ui/misc'
+import { Page, Toolbar } from '@/components/ui/page'
 import { useIntentOf } from '@/lib/intent'
-import { queries } from '@/lib/query'
-import type { Source } from '@/lib/types'
-import { cn, finds } from '@/lib/utils'
+import type { Source, SourceKind } from '@/lib/types'
+import { finds, formatCount } from '@/lib/utils'
 
-/** A source with the nodes written in it. */
+/** A source as the list shows it. */
 interface Entry {
   src: Source
-  nodes: NodeSummary[]
+  form: SourceForm
 }
 
-/** The places of the nodes a search finds in a source; null when it finds nothing there. */
-function search({ src, nodes }: Entry, query: string): { all: boolean; at: number[] } | null {
-  const all = finds(query, src.name)
-  const at = [...nodes.keys()].filter((i) => {
-    const { name, server, type } = nodes[i]!
-    return all || finds(query, name, server, type, typeLabel(type))
+/** The places of the nodes that a search finds in a source; null when it finds neither them nor it. */
+function search({ src, form }: Entry, query: string): number[] | null {
+  if (finds(query, src.name)) return []
+  const found = [...form.nodes.keys()].filter((i) => {
+    const { name, server, type } = form.nodes[i]!.summary
+    return finds(query, name, server, type, typeLabel(type))
   })
-  return all || at.length > 0 ? { all, at } : null
+  return found.length > 0 ? found : null
 }
 
-/** The node library: every subscription and set of nodes, whichever profiles use them. */
-export function SourcesPage() {
-  const { library, refresh, refreshing, remove } = useLibrary(
-    'sources',
-    queries.sources,
-    api.refreshSource,
-    api.deleteSource,
-  )
-  // The source being edited; null while adding one.
-  const [sheet, setSheet] = useState<{ source: Source | null; index?: number | undefined } | null>(
-    null,
-  )
-  const [query, setQuery] = useState('')
-  const entries = useMemo(
-    () =>
-      (library.data ?? []).map((src): Entry => ({
-        src,
-        nodes: readNodes(src.nodes ?? '').map((n) => n.summary),
-      })),
-    [library.data],
-  )
-  const found = entries.flatMap((entry) => {
-    const hits = search(entry, query)
-    return hits ? [{ ...entry, hits }] : []
-  })
-
-  const add = () => {
-    setQuery('')
-    setSheet({ source: null })
-  }
-  useIntentOf('add-nodes', add)
-
-  let body: ReactNode
-  if (library.isPending) {
-    body = <Loading className="py-16" />
-  } else if (library.isError) {
-    body = <p className="text-sm text-destructive">{errorMessage(library.error)}</p>
-  } else if (entries.length === 0) {
-    body = (
-      <Card className="shadow-none">
-        <Empty
-          icon={<LibraryBigIcon />}
-          title="暂无节点"
-          action={
-            <Button size="sm" onClick={add}>
-              <PlusIcon />
-              添加节点
-            </Button>
-          }
-        >
-          添加订阅、单个节点，或导入分享链接。
-        </Empty>
-      </Card>
-    )
-  } else {
-    body = (
-      <>
-        <SectionHeader
-          title="全部节点"
-          count={library.data.reduce((n, s) => n + s.state.count, 0)}
-          description="全局资源"
-          actions={
-            <>
-              <RefreshAll
-                entries={library.data.filter((s) => s.kind === 'subscription')}
-                refresh={refresh}
-              />
-              <Button size="sm" onClick={add}>
-                <PlusIcon />
-                添加节点
-              </Button>
-            </>
-          }
-        />
-        <SearchInput
-          value={query}
-          onChange={setQuery}
-          placeholder="搜索来源、自建节点或服务器"
-          aria-label="搜索节点库"
-        />
-        {(['nodes', 'subscription'] as const).map((kind) => {
-          const items = found.filter(({ src }) => src.kind === kind)
-          return (
-            items.length > 0 && (
-              <section className="grid min-w-0 gap-2" key={kind}>
-                <SectionHeader
-                  title={kind === 'nodes' ? '自建节点' : '订阅'}
-                  count={items.reduce((n, { src }) => n + src.state.count, 0) + ' 个节点'}
-                />
-                <div className="min-w-0 divide-y overflow-hidden rounded-xl border bg-card">
-                  {items.map(({ src, nodes, hits }) => (
-                    <LibraryRow
-                      key={src.id}
-                      src={src}
-                      nodes={nodes}
-                      hits={hits}
-                      busy={refreshing(src)}
-                      onRefresh={() => refresh.mutate([src.id])}
-                      onEdit={(index) => setSheet({ source: src, index })}
-                      onRemove={() => void remove(src)}
-                    />
-                  ))}
-                </div>
-              </section>
-            )
-          )
-        })}
-        {found.length === 0 && (
-          <p className="text-center text-sm text-muted-foreground">未找到匹配的来源</p>
-        )}
-      </>
-    )
-  }
-
-  return (
-    <div className="mx-auto grid max-w-4xl grid-cols-1 gap-6 px-4 py-6 md:px-6">
-      {body}
-      <Dialog open={sheet !== null} onOpenChange={(open) => !open && setSheet(null)}>
-        {sheet && (
-          <SourceSheet
-            key={sheet.source?.id ?? '+'}
-            source={sheet.source}
-            editIndex={sheet.index}
-            onDone={() => setSheet(null)}
-          />
-        )}
-      </Dialog>
-    </div>
-  )
-}
-
-function LibraryRow({
-  src,
-  nodes,
-  hits,
+function Row({
+  entry: { src, form },
+  found,
   busy,
+  onOpen,
   onRefresh,
-  onEdit,
   onRemove,
-}: Entry & {
-  hits: { all: boolean; at: number[] }
+}: {
+  entry: Entry
+  /** The nodes of it that a search found. */
+  found: number[]
   busy: boolean
+  onOpen: (node?: number) => void
   onRefresh: () => void
-  onEdit: (index?: number) => void
   onRemove: () => void
 }) {
-  const [expanded, setExpanded] = useState(false)
-  const sub = src.kind === 'subscription'
-  const single = !sub && nodes.length === 1 ? nodes[0] : undefined
-  // Shows the nodes that were found, when it is not the source itself.
-  const open = expanded || !hits.all
-  const Icon = sub ? GlobeIcon : ServerIcon
+  const remote = src.kind === 'subscription'
+  const used = src.users.length > 0
+  const only = alone(form)
   return (
-    <article className="min-w-0">
-      <div className="flex items-center gap-1.5 px-3 py-3 sm:px-4">
-        <button
-          type="button"
-          className="flex min-w-0 flex-1 items-center gap-3 text-left"
-          aria-expanded={single ? undefined : open}
-          onClick={() => (single ? onEdit(0) : setExpanded(!expanded))}
-        >
-          <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-muted text-muted-foreground">
-            <Icon className="size-4" />
-          </span>
-          <span className="grid min-w-0 flex-1 gap-1">
-            <span className="flex min-w-0 items-center gap-1.5">
-              <span className="truncate text-sm font-medium">{src.name}</span>
-              {!single && (
-                <ChevronRightIcon
-                  className={cn(
-                    'size-3.5 shrink-0 text-muted-foreground transition',
-                    open && 'rotate-90',
-                  )}
-                />
-              )}
-            </span>
-            <span className="truncate text-xs text-muted-foreground">
-              {single ? (
-                typeLabel(single.type) + ' · ' + address(single.server, single.port)
-              ) : (
-                <StatusText state={src.state} proxy={Boolean(src.proxy)} />
-              )}
-            </span>
-          </span>
-        </button>
-        <span
-          className="hidden max-w-44 truncate text-xs text-muted-foreground sm:block"
-          title={src.users.join('、')}
-        >
-          {src.users.length > 0 ? '用于 ' + src.users.join('、') : '未使用'}
-        </span>
-        {sub && (
-          <Button
-            aria-label={'更新 ' + src.name}
-            size="icon-sm"
-            variant="ghost"
-            disabled={busy}
-            onClick={onRefresh}
-          >
-            <RefreshCwIcon className={busy ? 'animate-spin' : ''} />
-          </Button>
-        )}
-        <Button
-          size="icon-sm"
-          aria-label={'编辑 ' + src.name}
-          variant="ghost"
-          onClick={() => onEdit(single && 0)}
-        >
-          <PencilIcon />
-        </Button>
-        <MoreMenu label={'管理 ' + src.name}>
-          <DropdownMenuItem onSelect={() => onEdit()}>
-            <PencilIcon />
-            编辑共享设置
-          </DropdownMenuItem>
-          <DropdownMenuSeparator />
-          <DropdownMenuItem destructive disabled={src.users.length > 0} onSelect={onRemove}>
-            <Trash2Icon />
-            {src.users.length > 0 ? '已被配置引用，无法删除' : '从节点库删除'}
-          </DropdownMenuItem>
-        </MoreMenu>
-      </div>
-      {src.users.length > 0 && (
-        <p className="truncate px-4 pb-2 text-xs text-muted-foreground sm:hidden">
-          用于 {src.users.join('、')}
-        </p>
-      )}
+    <Item
+      icon={remote ? GlobeIcon : ServerIcon}
+      name={src.name}
+      detail={
+        only ? (
+          <NodeFacts {...form.nodes[0]!.summary} />
+        ) : (
+          <StatusText state={src.state} proxy={Boolean(src.proxy)} />
+        )
+      }
+      aside={
+        <span title={src.users.join('、')}>{used ? `用于 ${src.users.join('、')}` : '未使用'}</span>
+      }
+      onOpen={() => onOpen()}
+      actions={
+        <>
+          {remote && (
+            <Tooltip content="立即更新">
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                onClick={onRefresh}
+                disabled={busy}
+                aria-label={`更新「${src.name}」`}
+              >
+                <RefreshCwIcon className={busy ? 'animate-spin' : ''} />
+              </Button>
+            </Tooltip>
+          )}
+          <MoreMenu label={`管理「${src.name}」`}>
+            <DropdownMenuItem onSelect={() => onOpen()}>
+              <PencilIcon />
+              编辑
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem destructive disabled={used} onSelect={onRemove}>
+              <Trash2Icon />
+              {used ? '正在使用，无法删除' : '删除'}
+            </DropdownMenuItem>
+          </MoreMenu>
+        </>
+      }
+    >
       {src.state.usage && (
-        <div className="px-4 pb-3">
+        <div className="px-3 pb-3.5 sm:pr-4 sm:pl-16">
           <UsageBlock state={src.state} />
         </div>
       )}
-      {!single && open && (
-        <div className="border-t bg-muted/20">
-          {sub ? (
-            <div className="h-80 p-3">
-              <NodesPreview spec={specOf(formOf(src))} ready waiting="" />
-            </div>
-          ) : (
-            <div className="max-h-80 divide-y overflow-y-auto">
-              {hits.at.map((i) => {
-                const { name, type, server, port } = nodes[i]!
-                return (
-                  <button
-                    type="button"
-                    key={i}
-                    onClick={() => onEdit(i)}
-                    className="flex w-full min-w-0 items-center gap-3 px-4 py-3 text-left text-sm hover:bg-muted sm:pl-16"
-                  >
-                    <span className="min-w-0 flex-1 truncate">{name}</span>
-                    <span className="text-xs text-muted-foreground">{typeLabel(type)}</span>
-                    <span className="hidden max-w-48 truncate font-mono text-xs text-muted-foreground sm:block">
-                      {address(server, port)}
-                    </span>
-                    <ChevronRightIcon className="size-4 text-muted-foreground" />
-                  </button>
-                )
-              })}
-            </div>
-          )}
-        </div>
+      {!only && found.length > 0 && (
+        <ul className="max-h-80 divide-y overflow-y-auto border-t bg-muted/20">
+          {found.map((i) => {
+            const { summary, key } = form.nodes[i]!
+            return (
+              <li key={key}>
+                <button
+                  type="button"
+                  onClick={() => onOpen(i)}
+                  className="grid w-full min-w-0 gap-0.5 py-2 pr-4 pl-4 text-left outline-none hover:bg-muted focus-visible:bg-muted sm:pl-16"
+                >
+                  <NodeLines summary={summary} />
+                </button>
+              </li>
+            )
+          })}
+        </ul>
       )}
-    </article>
+    </Item>
+  )
+}
+
+const KINDS: { kind: SourceKind; title: string }[] = [
+  { kind: 'subscription', title: '订阅' },
+  { kind: 'nodes', title: '自建节点' },
+]
+
+/** The node library: every subscription and set of nodes, whichever profiles use them. */
+export function SourcesPage() {
+  const { library, refresh, refreshing, remove } = useSources()
+  // The source being edited; null while adding one.
+  const [sheet, setSheet] = useState<{ source: Source | null; node?: number | undefined } | null>(
+    null,
+  )
+  const [query, setQuery] = useState('')
+  const list = library.data ?? []
+  const entries = useMemo(
+    () => (library.data ?? []).map((src): Entry => ({ src, form: formOf(src) })),
+    [library.data],
+  )
+  const shown = entries.flatMap((entry) => {
+    const found = search(entry, query)
+    return found ? [{ entry, found }] : []
+  })
+
+  useIntentOf('add-nodes', () => setSheet({ source: null }))
+
+  const add = (
+    <Button size="sm" onClick={() => setSheet({ source: null })}>
+      <PlusIcon />
+      添加节点
+    </Button>
+  )
+  return (
+    <Page>
+      {!library.data ? (
+        <Awaiting of={library} className="py-16" />
+      ) : list.length === 0 ? (
+        <Card>
+          <Empty icon={<LibraryBigIcon />} title="暂无节点" action={add}>
+            添加订阅链接或自己的节点，之后可以在任意配置中使用。
+          </Empty>
+        </Card>
+      ) : (
+        <>
+          <Toolbar>
+            <SearchInput
+              value={query}
+              onChange={setQuery}
+              placeholder="搜索名称或服务器"
+              aria-label="搜索节点库"
+              className="mr-auto min-w-40 flex-1 sm:max-w-xs"
+            />
+            <RefreshAll entries={list.filter((s) => s.kind === 'subscription')} refresh={refresh} />
+            {add}
+          </Toolbar>
+          {KINDS.map(({ kind, title }) => {
+            const rows = shown.filter(({ entry }) => entry.src.kind === kind)
+            const nodes = rows.reduce((n, { entry }) => n + entry.src.state.count, 0)
+            return (
+              rows.length > 0 && (
+                <section key={kind} className="grid grid-cols-1 gap-3">
+                  <SectionHeader title={title} count={`${formatCount(nodes)} 个节点`} />
+                  <Items>
+                    {rows.map(({ entry, found }) => (
+                      <Row
+                        key={entry.src.id}
+                        entry={entry}
+                        found={found}
+                        busy={refreshing(entry.src)}
+                        onOpen={(node) => setSheet({ source: entry.src, node })}
+                        onRefresh={() => refresh.mutate([entry.src.id])}
+                        onRemove={() => void remove(entry.src)}
+                      />
+                    ))}
+                  </Items>
+                </section>
+              )
+            )
+          })}
+          {shown.length === 0 && (
+            <p className="py-6 text-center text-sm text-muted-foreground">未找到匹配的来源或节点</p>
+          )}
+        </>
+      )}
+      <DialogFor value={sheet} onClose={() => setSheet(null)}>
+        {({ source, node }) => (
+          <SourceSheet source={source} node={node} onDone={() => setSheet(null)} />
+        )}
+      </DialogFor>
+    </Page>
   )
 }

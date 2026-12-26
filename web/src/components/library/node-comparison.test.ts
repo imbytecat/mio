@@ -9,14 +9,14 @@ describe('node comparison', () => {
     {
       index: 3,
       type: 'ss',
-      source: 'sub',
+      provider: 'sub',
       name: 'New name (2)',
       original: 'Old D',
       server: 'sample.example.net',
     },
-    { index: 0, type: 'http', source: 'sub', name: 'A' },
-    { index: 1, type: 'http', source: 'sub', name: 'B', dropped: 'filter' },
-    { index: 2, type: 'vmess', source: 'sub', name: 'C', dropped: 'exclude' },
+    { index: 0, type: 'http', provider: 'sub', name: 'A' },
+    { index: 1, type: 'http', provider: 'sub', name: 'B', dropped: 'filter' },
+    { index: 2, type: 'vmess', provider: 'sub', name: 'C', dropped: 'exclude' },
   ]
   it('keeps the source order for comparison and the device order for retained nodes', () => {
     expect(comparisonRows(nodes, 'all', '').map((n) => n.index)).toEqual([0, 1, 2, 3])
@@ -40,7 +40,7 @@ describe('node comparison', () => {
     const list = Array.from({ length: 503 }, (_, index) => ({
       index,
       type: 'ss',
-      source: 'sub',
+      provider: 'sub',
       name: 'Node ' + index,
     }))
     expect(comparisonRows(list, 'all', '')).toHaveLength(503)

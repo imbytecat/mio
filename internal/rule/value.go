@@ -5,9 +5,11 @@ import (
 	"net/netip"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/dlclark/regexp2"
+
+	"github.com/imbytecat/mio/internal/idn"
+	"github.com/imbytecat/mio/internal/pattern"
 )
 
 // What the values of rules may be, and what they mean.
@@ -19,20 +21,12 @@ func (r *Rule) check() *problem {
 		r.Value = ""
 		return nil
 	case Domain, DomainSuffix:
-		v := strings.ToLower(strings.TrimSuffix(r.Value, "."))
+		r.Value = strings.TrimSuffix(idn.ASCII(strings.ToLower(r.Value)), ".")
 		if r.Type == DomainSuffix {
-			v = strings.TrimPrefix(strings.TrimPrefix(v, "+"), ".")
+			_, r.Value = cutSigns(r.Value)
 		}
-		if !IsDomain(v) {
-			return invalid("不是有效的域名")
-		}
-		r.Value = ASCII(v)
 	case DomainWildcard:
-		v := strings.ToLower(r.Value)
-		if !isWildcard(v) {
-			return invalid("不是有效的域名通配符")
-		}
-		r.Value = ASCII(v)
+		r.Value = idn.ASCII(strings.ToLower(r.Value))
 	case DomainKeyword:
 		r.Value = strings.ToLower(r.Value)
 	case IPCIDR, SrcIPCIDR:
@@ -43,12 +37,77 @@ func (r *Rule) check() *problem {
 	case Network:
 		r.Value = strings.ToLower(r.Value)
 	}
-	return r.valid()
+	if p := r.valid(); p != nil {
+		return p
+	}
+	if why := r.idle(); why != "" {
+		return invalid("%s", why)
+	}
+	return nil
+}
+
+// cutSigns takes off what lists have in front of a domain for its subdomains.
+func cutSigns(name string) (signs, domain string) {
+	for _, signs := range []string{"+.", "*.", "."} {
+		if domain, ok := strings.CutPrefix(name, signs); ok {
+			return signs, domain
+		}
+	}
+	return "", name
+}
+
+// Idle finds a condition no connection can match, although clients take it, and
+// says why. It is "" when there is none.
+func (r Rule) Idle() (value, why string) {
+	for c := range r.All() {
+		if why := c.idle(); why != "" {
+			return c.Value, why
+		}
+	}
+	return "", ""
+}
+
+func (r Rule) idle() string {
+	switch r.Type {
+	case Domain, DomainSuffix:
+		signs, domain := cutSigns(r.Value)
+		_, isAddress := Prefix(r.Value)
+		switch {
+		case IsDomain(r.Value):
+		case isAddress:
+			return "这是 IP 地址，请使用 IP-CIDR"
+		case signs != "" && IsDomain(domain) && r.Type == DomainSuffix:
+			return "开头的 " + signs + " 是多余的，只写域名即可"
+		case signs != "" && IsDomain(domain):
+			return "不是有效的域名，匹配子域名请使用 DOMAIN-SUFFIX"
+		default:
+			return "不是有效的域名"
+		}
+	case DomainWildcard:
+		if !isWildcard(r.Value) {
+			return "不是有效的域名通配符"
+		}
+	case DomainKeyword, DomainRegex:
+		switch {
+		case !idn.IsASCII(r.Value) && (r.Type == DomainKeyword || !strings.ContainsAny(r.Value, "|?*{[")):
+			return "包含中文等文字，而连接中的域名是 xn-- 开头的形式，请使用 DOMAIN 或 DOMAIN-SUFFIX"
+		case r.Type == DomainRegex || !strings.ContainsFunc(strings.ReplaceAll(r.Value, ".", ""), notInNames):
+		case strings.ContainsAny(r.Value, "*?"):
+			return "包含通配符，请使用 DOMAIN-WILDCARD"
+		default:
+			return "包含域名中不会出现的字符"
+		}
+	case ProcessName:
+		if strings.ContainsAny(r.Value, `/\`) {
+			return "这是路径，请使用 PROCESS-PATH"
+		}
+	}
+	return ""
 }
 
 // The kinds of inbound Mihomo has.
 var inboundTypes = setOf("HTTP", "HTTPS", "SOCKS", "SOCKS4", "SOCKS5", "SHADOWSOCKS", "SNELL", "VMESS", "VLESS", "REDIR",
-	"TPROXY", "TROJAN", "TUNNEL", "TUN", "TUIC", "HYSTERIA2", "ANYTLS", "MIERU", "SUDOKU", "TRUSTTUNNEL", "SHADOWQUIC", "INNER")
+	"TPROXY", "TROJAN", "TUNNEL", "TUN", "TUIC", "HYSTERIA2", "ANYTLS", "MIERU", "SUDOKU", "TRUSTTUNNEL", "NAIVE", "SHADOWQUIC", "INNER")
 
 // valid checks that a value is one a client can use. Mihomo refuses a whole
 // config for a rule it cannot read.
@@ -81,7 +140,7 @@ func (r Rule) valid() *problem {
 		}
 	case DomainRegex, "PROCESS-NAME-REGEX", "PROCESS-PATH-REGEX":
 		if _, err := compile(r.Value); err != nil {
-			return invalid("正则表达式有误：%s", err)
+			return invalid("%s", err)
 		}
 	case "IN-TYPE", "IN-USER", "IN-NAME", "REMATCH-NAME":
 		for v := range strings.SplitSeq(r.Value, "/") {
@@ -142,13 +201,8 @@ func ranged(value, what string, most uint32) *problem {
 	return nil
 }
 
-// compile reads a regular expression of a config: .NET's, with lookarounds
-// and the like, for which upper and lower case are the same. Some take
-// forever to fail, so there is a limit.
-func compile(pattern string) (*regexp2.Regexp, error) {
-	re, err := regexp2.Compile(pattern, regexp2.IgnoreCase)
-	if err == nil {
-		re.MatchTimeout = 100 * time.Millisecond
-	}
-	return re, err
+// compile reads the expression of a rule, for which upper and lower case are
+// the same.
+func compile(expr string) (*regexp2.Regexp, error) {
+	return pattern.Compile(expr, regexp2.IgnoreCase)
 }

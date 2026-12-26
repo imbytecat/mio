@@ -4,12 +4,12 @@ import (
 	"cmp"
 	"maps"
 	"slices"
-	"strconv"
 	"strings"
 
 	"go.yaml.in/yaml/v3"
 
 	"github.com/imbytecat/mio/internal/node"
+	"github.com/imbytecat/mio/internal/yaml/tree"
 )
 
 // Nodes as sing-box outbounds.
@@ -19,42 +19,40 @@ var shadowsocksCiphers = strings.Fields(`none aes-128-gcm aes-192-gcm aes-256-gc
 	xchacha20-ietf-poly1305 2022-blake3-aes-128-gcm 2022-blake3-aes-256-gcm 2022-blake3-chacha20-poly1305
 	aes-128-ctr aes-192-ctr aes-256-ctr aes-128-cfb aes-192-cfb aes-256-cfb rc4-md5 chacha20-ietf xchacha20`)
 
-// typeNames are the types of nodes for people.
-var typeNames = map[string]string{"ss": "Shadowsocks", "ssr": "ShadowsocksR", "vmess": "VMess", "vless": "VLESS",
-	"trojan": "Trojan", "socks5": "SOCKS5", "http": "HTTP", "snell": "Snell", "hysteria": "Hysteria",
-	"hysteria2": "Hysteria2", "tuic": "TUIC", "wireguard": "WireGuard", "ssh": "SSH", "anytls": "AnyTLS",
-	"mieru": "Mieru", "sudoku": "Sudoku", "masque": "MASQUE", "trusttunnel": "TrustTunnel", "openvpn": "OpenVPN",
-	"tailscale": "Tailscale", "zerotier": "ZeroTier", "easytier": "EasyTier", "dns": "DNS 类型的"}
-
-func typeName(typ string) string {
-	if name, ok := typeNames[typ]; ok {
-		return name
-	}
-	return typ
-}
-
 // outbound turns a node into an outbound, or an endpoint. One it runs over
 // comes after it.
 func (s *singbox) outbound(p proxy) ([]*yaml.Node, error) {
-	typ := p.str("type")
-	switch typ {
-	case "ss":
-		return s.shadowsocks(p)
-	case "wireguard":
-		return s.wireguard(p)
+	typ, dialer := p.str("type"), p.str("dialer-proxy")
+	if endpoint := endpoints[typ]; endpoint != nil {
+		out, err := endpoint(s, p)
+		if err != nil {
+			return nil, err
+		}
+		s.dial(out, p)
+		return []*yaml.Node{out}, nil
 	}
-	kind := typ
-	if typ == "socks5" {
-		kind = "socks"
+	if typ == "direct" && !s.straight(dialer) {
+		// A node that only leads to another one. Where sing-box connects
+		// directly, it takes no detour.
+		return []*yaml.Node{obj("type", "selector", "tag", p.str("name"), "outbounds", []string{dialer})}, nil
 	}
+	kind := cmp.Or(outboundTypes[typ], typ)
 	out := obj("type", kind, "tag", p.str("name"))
-	if typ != "direct" {
+	// ShadowTLS is an outbound of its own, which makes the connections.
+	var under *yaml.Node
+	var err error
+	if p.overTLS() {
+		if under, err = s.shadowTLS(p); err != nil {
+			return nil, err
+		}
+	} else if typ != "direct" {
 		put(out, "server", p.str("server"), "server_port", positive(p.num("port")))
 	}
-	udp := when(!p.on("udp"), "tcp")
-	var err error
+	udp := when(!node.TakesUDP(p.Node), "tcp")
 	switch typ {
 	case "direct":
+	case "ss":
+		err = shadowsocks(out, p)
 	case "vmess":
 		put(out, "uuid", p.str("uuid"), "security", p.str("cipher"), "alter_id", positive(p.num("alterId")),
 			"global_padding", when(p.on("global-padding"), true), "authenticated_length", when(p.on("authenticated-length"), true),
@@ -78,9 +76,12 @@ func (s *singbox) outbound(p proxy) ([]*yaml.Node, error) {
 		}
 		put(out, "username", p.str("username"), "password", p.str("password"), "network", udp)
 	case "snell":
-		o := p.sub("obfs-opts")
-		mode := o.str("mode")
-		if mode != "" && mode != "http" && mode != "tls" {
+		mode, o := p.plugged()
+		switch mode {
+		case "", "http", "tls":
+		case "shadow-tls":
+			mode = ""
+		default:
 			return nil, unable("Snell 的 %s", mode)
 		}
 		switch version := p.num("version"); version {
@@ -98,7 +99,7 @@ func (s *singbox) outbound(p proxy) ([]*yaml.Node, error) {
 			return nil, unable("Hysteria 的 %s 模式", proto)
 		}
 		hopping(out, p)
-		put(out, "up_mbps", mbps(p.str("up")), "down_mbps", mbps(p.str("down")), "obfs", p.str("obfs"), "auth", p.str("auth"),
+		put(out, "up_mbps", p.mbps("up"), "down_mbps", p.mbps("down"), "obfs", p.str("obfs"), "auth", p.str("auth"),
 			"auth_str", p.str("auth-str"))
 		err = s.stream(out, p)
 	case "hysteria2":
@@ -106,8 +107,7 @@ func (s *singbox) outbound(p proxy) ([]*yaml.Node, error) {
 			return nil, unable("Hysteria2 的 Realm")
 		}
 		hopping(out, p)
-		put(out, "up_mbps", when(p.str("up") != "", mbps(p.str("up"))), "down_mbps", when(p.str("down") != "", mbps(p.str("down"))),
-			"password", p.str("password"))
+		put(out, "up_mbps", positive(p.mbps("up")), "down_mbps", positive(p.mbps("down")), "password", p.str("password"))
 		if kind := p.str("obfs"); kind != "" {
 			put(out, "obfs", obj("type", kind, "password", p.str("obfs-password"),
 				"min_packet_size", positive(p.num("obfs-min-packet-size")), "max_packet_size", positive(p.num("obfs-max-packet-size"))))
@@ -128,6 +128,8 @@ func (s *singbox) outbound(p proxy) ([]*yaml.Node, error) {
 		put(out, "password", p.str("password"), "idle_session_check_interval", seconds(p.num("idle-session-check-interval")),
 			"idle_session_timeout", seconds(p.num("idle-session-timeout")), "min_idle_session", positive(p.num("min-idle-session")))
 		err = s.stream(out, p)
+	case "naive":
+		err = s.naive(out, p)
 	case "ssh":
 		put(out, "user", p.str("username"), "password", p.str("password"))
 		if key := p.str("private-key"); strings.Contains(key, "PRIVATE KEY") {
@@ -138,28 +140,91 @@ func (s *singbox) outbound(p proxy) ([]*yaml.Node, error) {
 		put(out, "private_key_passphrase", p.str("private-key-passphrase"), "host_key", p.strs("host-key"),
 			"host_key_algorithms", p.strs("host-key-algorithms"))
 	default:
-		return nil, unable("%s 节点", typeName(typ))
+		return nil, unable("%s 节点", node.TypeName(typ))
 	}
 	if err != nil {
 		return nil, err
+	}
+	if under != nil {
+		put(out, "detour", tree.Lookup(under, "tag"))
+		return []*yaml.Node{out, under}, nil
 	}
 	s.dial(out, p)
 	return []*yaml.Node{out}, nil
 }
 
+// outboundTypes are the types sing-box has other names for.
+var outboundTypes = map[string]string{"ss": "shadowsocks", "socks5": "socks"}
+
 // dial puts how a node connects at the end of its outbound.
 func (s *singbox) dial(out *yaml.Node, p proxy) {
 	dialer := p.str("dialer-proxy")
-	put(out, "detour", when(!straight(dialer), dialer), "bind_interface", p.str("interface-name"))
+	put(out, "detour", when(!s.straight(dialer), dialer), "bind_interface", p.str("interface-name"))
 	if p.num("routing-mark") > 0 {
 		s.lost("节点的路由标记（routing-mark）只能在 Linux 上使用，其他系统的 sing-box 会拒绝启动，因此没有写入", "proxies")
 	}
 	put(out,
 		// AnyTLS has no use for it, and sing-box refuses it there.
 		"tcp_fast_open", when(p.on("tfo") && p.str("type") != "anytls", true), "tcp_multi_path", when(p.on("mptcp"), true))
-	if strategy := strategies[strings.ToLower(p.str("ip-version"))]; strategy != "" {
-		put(out, "domain_resolver", obj("server", s.resolver, "strategy", strategy))
+	resolver := s.resolver
+	switch {
+	case p.str("type") == "direct":
+		// It finds what it connects to.
+		resolver = s.finderOfDirect()
+	case s.straight(dialer):
+		resolver = s.finderOf(p)
 	}
+	if strategy := strategies[strings.ToLower(p.str("ip-version"))]; strategy != "" {
+		put(out, "domain_resolver", obj("server", resolver, "strategy", strategy))
+	} else {
+		put(out, "domain_resolver", when(resolver != s.resolver, resolver))
+	}
+}
+
+// finderOf is the server to ask where a node is. One with several peers has
+// them all found by the same one.
+func (s *singbox) finderOf(p proxy) string {
+	names := p.hosts()
+	if len(names) == 0 {
+		return s.resolver
+	}
+	// A server is also asked how to encrypt the first message to a node.
+	if tag := s.hosts.server(names...); tag != "" {
+		if t, _ := p.security(); !t.asksDNS() {
+			return tag
+		}
+		s.changed("从 DNS 查询 ECH 配置的节点，在 sing-box 中不使用 hosts 里的地址，而是由同一个 DNS 服务器解析", "hosts")
+	}
+	host := names[0]
+	if _, known := s.finders[host]; !known {
+		servers, _ := s.plan.NodeServers(s.dnsFrom, host)
+		s.finders[host] = s.finder(servers)
+		if !slices.ContainsFunc(servers, s.near) {
+			s.finds(s.finders[host], behindNodes)
+		}
+	}
+	return s.finders[host]
+}
+
+// finderOfDirect is the server to ask where connections without a proxy go.
+func (s *singbox) finderOfDirect() string {
+	if len(s.dnsFrom.Direct) > 0 {
+		return s.first(s.dnsFrom.Direct)
+	}
+	return s.first(s.dnsFrom.Main)
+}
+
+// unproxied reports whether connections to an outbound, which is no group, go
+// where they are meant to without a proxy.
+func (s *singbox) unproxied(outbound string) bool { return straight(s.byName.past(outbound, nil)) }
+
+// straight reports whether to go through an outbound is to go without. That
+// is so for a node that connects directly and has no settings for it, and
+// sing-box does not start with one on the way.
+func (s *singbox) straight(outbound string) bool {
+	return straight(s.byName.past(outbound, func(p proxy) bool {
+		return p.str("interface-name") != "" || p.on("tfo") || p.on("mptcp") || strategies[strings.ToLower(p.str("ip-version"))] != ""
+	}))
 }
 
 var strategies = map[string]string{"ipv4": "ipv4_only", "ipv6": "ipv6_only", "ipv4-prefer": "prefer_ipv4", "ipv6-prefer": "prefer_ipv6"}
@@ -190,14 +255,7 @@ func (s *singbox) stream(out *yaml.Node, p proxy) error {
 		if typ != "hysteria" && typ != "hysteria2" && typ != "tuic" {
 			put(tls, "utls", imitating(t.fingerprint))
 		}
-		if t.ech {
-			ech := obj("enabled", true, "query_server_name", t.echName)
-			if t.echConfig != "" {
-				put(ech, "config", []string{"-----BEGIN ECH CONFIGS-----", t.echConfig, "-----END ECH CONFIGS-----"})
-			}
-			put(tls, "ech", ech)
-		}
-		put(out, "tls", tls)
+		put(out, "tls", put(tls, "ech", encrypted(t)))
 	}
 	if path, _, more := strings.Cut(c.path, "?"); more {
 		// sing-box would escape the question mark.
@@ -216,13 +274,25 @@ func (s *singbox) stream(out *yaml.Node, p proxy) error {
 		put(out, "transport", obj("type", "httpupgrade", "host", c.host(), "path", c.path, "headers", headers(c.headers)))
 	case "http", "h2":
 		if (c.kind == "h2") != t.on {
-			return unable("%s 的 HTTP/1.1 over TLS 传输", typeName(typ))
+			return unable("%s 的 HTTP/1.1 over TLS 传输", node.TypeName(typ))
 		}
 		put(out, "transport", obj("type", "http", "host", c.hosts, "path", c.path, "method", c.method, "headers", headers(c.headers)))
 	case "grpc":
 		put(out, "transport", obj("type", "grpc", "service_name", c.service))
 	}
 	return nil
+}
+
+// encrypted is how to encrypt the first message; nil for not at all.
+func encrypted(t security) *yaml.Node {
+	if !t.ech {
+		return nil
+	}
+	out := obj("enabled", true, "query_server_name", t.echName)
+	if t.echConfig != "" {
+		put(out, "config", []string{"-----BEGIN ECH CONFIGS-----", t.echConfig, "-----END ECH CONFIGS-----"})
+	}
+	return out
 }
 
 // pem puts a certificate or key, given as its text or as a path.
@@ -250,7 +320,7 @@ func multiplex(p proxy) *yaml.Node {
 	out := obj("enabled", true, "protocol", m.str("protocol"), "max_connections", positive(m.num("max-connections")),
 		"min_streams", positive(m.num("min-streams")), "max_streams", positive(m.num("max-streams")), "padding", when(m.on("padding"), true))
 	if b := m.sub("brutal-opts"); b.on("enabled") {
-		put(out, "brutal", obj("enabled", true, "up_mbps", mbps(b.str("up")), "down_mbps", mbps(b.str("down"))))
+		put(out, "brutal", obj("enabled", true, "up_mbps", b.mbps("up"), "down_mbps", b.mbps("down")))
 	}
 	return out
 }
@@ -268,49 +338,77 @@ func hopping(out *yaml.Node, p proxy) {
 	if len(ports) == 0 {
 		return
 	}
-	low, high, _ := strings.Cut(p.str("hop-interval"), "-")
-	from, _ := strconv.Atoi(low)
-	to, _ := strconv.Atoi(high)
-	put(out, "server_ports", ports, "hop_interval", seconds(from), "hop_interval_max", seconds(to))
+	least, most := p.hops()
+	put(out, "server_ports", ports, "hop_interval", seconds(least), "hop_interval_max", seconds(most))
 }
 
-func (s *singbox) shadowsocks(p proxy) ([]*yaml.Node, error) {
-	cipher, uot := p.str("cipher"), p.on("udp-over-tcp")
+// naiveCongestion are the names sing-box has for the ways NaiveProxy avoids
+// congestion.
+var naiveCongestion = map[string]string{"bbr": "bbr", "bbr2": "bbr2", "cubic": "cubic", "reno": "reno", "new-reno": "reno", "new_reno": "reno"}
+
+// naive adds what a NaiveProxy node has. A browser does the rest, and lets
+// nobody tell it how.
+func (s *singbox) naive(out *yaml.Node, p proxy) error {
+	if p.str("protocol") == "http" {
+		return unable("不使用 TLS 的 NaiveProxy")
+	}
+	t, err := p.security()
+	if err = cmp.Or(err, p.nameless()); err != nil {
+		return err
+	}
+	if t.insecure {
+		s.changed(naiveVerifies, "proxies")
+	}
+	s.changed("一些 sing-box 程序不带 NaiveProxy，例如部分 Linux 版，它们会拒绝整份配置。sing-box version 列出的 Tags 里要有 with_naive_outbound", "proxies")
+	extra := map[string]string{}
+	for line := range strings.SplitSeq(p.str("extra-headers"), "\r\n") {
+		if name, value, ok := strings.Cut(line, ":"); ok {
+			extra[name] = strings.TrimSpace(value)
+		}
+	}
+	quic := p.str("protocol") == "quic"
+	put(out, "username", p.str("username"), "password", p.str("password"),
+		// Every one of them is a browser.
+		"insecure_concurrency", positive(min(p.num("insecure-concurrency"), 8)), "extra_headers", headers(extra), "quic", when(quic, true),
+		"quic_congestion_control", when(quic, naiveCongestion[strings.ToLower(p.str("congestion-controller"))]),
+		"udp_over_tcp", when(p.on("udp"), overTCP(p)))
+	tls := obj("enabled", true, "server_name", t.sni)
+	pem(tls, "certificate", p.str("ca"))
+	put(out, "tls", put(tls, "ech", encrypted(t)))
+	return nil
+}
+
+// overTCP is how a node carries UDP over TCP; nil when it does not.
+func overTCP(p proxy) *yaml.Node {
+	if !p.on("udp-over-tcp") {
+		return nil
+	}
+	return obj("enabled", true, "version", max(1, p.num("udp-over-tcp-version")))
+}
+
+// shadowsocks adds what a Shadowsocks node has. Over ShadowTLS, UDP only gets
+// through as TCP.
+func shadowsocks(out *yaml.Node, p proxy) error {
+	cipher, uot, shared := p.str("cipher"), p.on("udp-over-tcp"), multiplex(p)
 	if !slices.Contains(shadowsocksCiphers, cipher) {
-		return nil, unable("Shadowsocks 加密方式 %s", cipher)
+		return unable("Shadowsocks 加密方式 %s", cipher)
 	}
-	out := obj("type", "shadowsocks", "tag", p.str("name"))
-	var plugin, options string
-	var under *yaml.Node
-	var err error
-	if p.str("plugin") == "shadow-tls" {
-		under, err = s.shadowTLS(p)
-	} else {
-		put(out, "server", p.str("server"), "server_port", p.num("port"))
-		plugin, options, err = p.plugin()
-	}
-	if err != nil {
-		return nil, err
-	}
+	plugin, options, err := p.plugin()
 	put(out, "method", cipher, "password", p.str("password"), "plugin", plugin, "plugin_opts", options,
-		"network", when(!p.on("udp") || under != nil && !uot, "tcp"),
-		"udp_over_tcp", when(uot, obj("enabled", true, "version", max(1, p.num("udp-over-tcp-version")))),
-		"multiplex", multiplex(p), "detour", at(under, "tag"))
-	if under != nil {
-		return []*yaml.Node{out, under}, nil
-	}
-	s.dial(out, p)
-	return []*yaml.Node{out}, nil
+		"network", when(!node.TakesUDP(p.Node) || p.overTLS() && !uot && shared == nil, "tcp"),
+		"udp_over_tcp", overTCP(p),
+		"multiplex", shared)
+	return err
 }
 
-// shadowTLS is the outbound that makes the connections for a Shadowsocks
-// node with this plugin, which is not a plugin here.
+// shadowTLS is the outbound that makes the connections for a node that hides
+// behind ShadowTLS, which is not a plugin here.
 func (s *singbox) shadowTLS(p proxy) (*yaml.Node, error) {
 	version, password, t, err := p.shadowTLS()
 	if err != nil {
 		return nil, err
 	}
-	out := obj("type", "shadowtls", "tag", unique(p.str("name")+" · ShadowTLS", s.tags), "server", p.str("server"), "server_port", p.num("port"),
+	out := obj("type", "shadowtls", "tag", s.tags.Own(p.str("name")+" · ShadowTLS"), "server", p.str("server"), "server_port", p.num("port"),
 		"version", version, "password", password, "tls", obj("enabled", true, "server_name", t.sni, "insecure", when(t.insecure, true),
 			"alpn", t.alpn, "utls", imitating(t.fingerprint)))
 	s.dial(out, p)
@@ -326,7 +424,7 @@ func imitating(browser string) any {
 func (p proxy) plugin() (name, options string, err error) {
 	o := p.sub("plugin-opts")
 	switch name := p.str("plugin"); name {
-	case "":
+	case "", "shadow-tls":
 		return "", "", nil
 	case "obfs":
 		return "obfs-local", "obfs=" + o.str("mode") + ";obfs-host=" + cmp.Or(o.str("host"), "bing.com"), nil
@@ -357,48 +455,4 @@ func (p proxy) plugin() (name, options string, err error) {
 
 func escapePlugin(s string) string {
 	return strings.NewReplacer(`\`, `\\`, `;`, `\;`, `=`, `\=`).Replace(s)
-}
-
-func (s *singbox) wireguard(p proxy) ([]*yaml.Node, error) {
-	if p.set("amnezia-wg-option") {
-		return nil, unable("AmneziaWG")
-	}
-	var addresses []string
-	for _, key := range [][2]string{{"ip", "/32"}, {"ipv6", "/128"}} {
-		v := p.str(key[0])
-		if v == "" {
-			continue
-		}
-		if !strings.Contains(v, "/") {
-			v += key[1]
-		}
-		addresses = append(addresses, v)
-	}
-	peers := []proxy{p}
-	if list, _ := p.Node["peers"].([]any); len(list) > 0 {
-		peers = nil
-		for _, item := range list {
-			m, _ := item.(map[string]any)
-			peers = append(peers, proxy{m})
-		}
-	}
-	nodes := make([]*yaml.Node, 0, len(peers))
-	for _, peer := range peers {
-		allowed := peer.strs("allowed-ips")
-		if len(allowed) == 0 {
-			allowed = []string{"0.0.0.0/0", "::/0"}
-		}
-		var reserved []int
-		bytes, _ := peer.Node["reserved"].([]any)
-		for _, b := range bytes {
-			reserved = append(reserved, node.Int(b))
-		}
-		nodes = append(nodes, obj("address", peer.str("server"), "port", peer.num("port"), "public_key", peer.str("public-key"),
-			"pre_shared_key", peer.str("pre-shared-key"), "allowed_ips", allowed,
-			"persistent_keepalive_interval", positive(p.num("persistent-keepalive")), "reserved", reserved))
-	}
-	out := obj("type", "wireguard", "tag", p.str("name"), "address", addresses, "private_key", p.str("private-key"),
-		"mtu", positive(p.num("mtu")), "workers", positive(p.num("workers")), "peers", nodes)
-	s.dial(out, p)
-	return []*yaml.Node{out}, nil
 }

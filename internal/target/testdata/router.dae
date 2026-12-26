@@ -2,6 +2,7 @@ global {
     wan_interface: en0
     lan_interface: br-lan
     so_mark_from_dae: 6666
+    check_interval: 300s
     bootstrap_resolver: '223.5.5.5:53'
 }
 
@@ -33,20 +34,24 @@ dns {
     }
     routing {
         request {
+            node(name_regex: '.*') -> dns_223.5.5.5
             qname(suffix: corp.test, full: a.corp.test, suffix: .sub.test, regex: '^[^.]+\.w\.test$') -> dns_10.0.0.53
             qname(suffix: block.test, regex: '^[^.]+\.x\.test$') -> reject
+            qname(suffix: corp.test, full: a.corp.test, suffix: .sub.test, regex: '^[^.]+\.w\.test$') -> dns_119.29.29.29
             qname(
                 suffix: google.com, suffix: facebook.com, suffix: github.com, full: ads.example.net,
                 regex: '^r\d+\.googlevideo\.com$'
             ) -> dns_1.1.1.1
-            qname(suffix: corp.test, full: a.corp.test, suffix: .sub.test, regex: '^[^.]+\.w\.test$') -> dns_119.29.29.29
             fallback: dns_223.5.5.5
         }
         response {
             !qtype(a, aaaa) -> accept
             !upstream(dns_223.5.5.5) -> accept
             ip(240.0.0.0/4, 0.0.0.0/32) -> dns_1.1.1.1
-            ip(1.0.1.0/24, 223.5.5.0/24, '2001:250::/35', 10.0.0.0/8, 127.0.0.0/8, 192.168.0.0/16, 'fc00::/7') -> accept
+            ip(
+                1.0.1.0/24, 223.5.5.0/24, '2001:250::/35', 0.0.0.0/32, 10.0.0.0/8, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12,
+                192.168.0.0/16, 224.0.0.0/4, '::/128', '::1/128', 'fc00::/7', 'fe80::/10', 'ff00::/8'
+            ) -> accept
             fallback: dns_1.1.1.1
         }
     }
@@ -65,7 +70,10 @@ routing {
     l4proto(udp) && !dip(1.0.1.0/24, 223.5.5.0/24, '2001:250::/35') -> block
     domain(regex: '^.*\.w.\.example$') -> HK_01
     dscp(4) -> direct
-    dip(10.0.0.0/8, 127.0.0.0/8, 192.168.0.0/16, 'fc00::/7') -> direct
+    dip(
+        0.0.0.0/32, 10.0.0.0/8, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16, 224.0.0.0/4, '::/128', '::1/128',
+        'fc00::/7', 'fe80::/10', 'ff00::/8'
+    ) -> direct
     dip(1.0.1.0/24, 223.5.5.0/24, '2001:250::/35') -> direct
     fallback: Proxy
 }

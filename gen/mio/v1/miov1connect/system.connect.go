@@ -80,7 +80,8 @@ var (
 type SystemServiceClient interface {
 	GetSystemInfo(context.Context, *v1.GetSystemInfoRequest) (*v1.GetSystemInfoResponse, error)
 	CheckUpdate(context.Context, *v1.CheckUpdateRequest) (*v1.CheckUpdateResponse, error)
-	// Installs only the confirmed asset from the current channel, then restarts.
+	// Starts to install the confirmed asset of the current channel. The system
+	// info tells how that goes; Mio restarts when it is done.
 	InstallUpdate(context.Context, *v1.InstallUpdateRequest) (*v1.InstallUpdateResponse, error)
 	ListLogs(context.Context, *v1.ListLogsRequest) (*v1.ListLogsResponse, error)
 	// Sends the backlog and follows new entries. Resume with the last sequence.
@@ -117,7 +118,8 @@ func (s SystemServiceWatchLogsClientStream) Close() error {
 type SystemServiceHandler interface {
 	GetSystemInfo(context.Context, *v1.GetSystemInfoRequest) (*v1.GetSystemInfoResponse, error)
 	CheckUpdate(context.Context, *v1.CheckUpdateRequest) (*v1.CheckUpdateResponse, error)
-	// Installs only the confirmed asset from the current channel, then restarts.
+	// Starts to install the confirmed asset of the current channel. The system
+	// info tells how that goes; Mio restarts when it is done.
 	InstallUpdate(context.Context, *v1.InstallUpdateRequest) (*v1.InstallUpdateResponse, error)
 	ListLogs(context.Context, *v1.ListLogsRequest) (*v1.ListLogsResponse, error)
 	// Sends the backlog and follows new entries. Resume with the last sequence.

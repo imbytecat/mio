@@ -3,26 +3,44 @@ import { Code, ConnectError, createClient, type Interceptor } from '@connectrpc/
 import { createConnectTransport } from '@connectrpc/connect-web'
 
 import { ConfigService, Network } from '@/gen/mio/v1/config_pb'
+import { DeviceService } from '@/gen/mio/v1/device_pb'
 import { GeoService } from '@/gen/mio/v1/geo_pb'
 import { McpKeyService, type McpAccess } from '@/gen/mio/v1/mcp_key_pb'
 import {
   type CreateProfileRequestSchema,
   DraftConflictSchema,
+  OnlyNodesSchema,
   ProfileService,
   PublishDiagnosticsSchema,
 } from '@/gen/mio/v1/profile_pb'
 import { RuleSetService } from '@/gen/mio/v1/rule_set_pb'
 import { SessionService } from '@/gen/mio/v1/session_pb'
-import { SourceService } from '@/gen/mio/v1/source_pb'
-import { SubscriptionService } from '@/gen/mio/v1/subscription_pb'
+import { InvalidNodeSchema, InvalidRuleSchema, SourceService } from '@/gen/mio/v1/source_pb'
 import { SystemService } from '@/gen/mio/v1/system_pb'
 
 import * as view from './messages'
-import type { BackupCounts, RuleSetSpec, SourceSpec, SystemUpdate } from './types'
+import type { BackupCounts, DeviceSpec, RuleSetSpec, SourceSpec, SystemUpdate } from './types'
 
 let onUnauthorized: () => void = () => {}
 export function setUnauthorizedHandler(fn: () => void) {
   onUnauthorized = fn
+}
+
+/** How often someone signed in here. */
+let logins = 0
+
+/** What to do when a request from now on is refused, unless someone signs in before its answer. */
+function whenRefused(): () => void {
+  const at = logins
+  return () => {
+    if (at === logins) onUnauthorized()
+  }
+}
+
+/** Signs in with a request. */
+async function signIn(request: Promise<unknown>) {
+  await request
+  logins++
 }
 
 export function isCode<T extends Code>(err: unknown, code: T): err is ConnectError & { code: T } {
@@ -39,6 +57,9 @@ export function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err)
 }
 
+/** Whether asking the same again may help: not when the server refuses what it was asked. */
+export const mayPass = (err: unknown): boolean => !isCode(err, Code.InvalidArgument)
+
 export function draftConflict(err: unknown) {
   if (!isCode(err, Code.Aborted)) return
   const detail = err.findDetails(DraftConflictSchema)[0]
@@ -50,7 +71,26 @@ export function publishDiagnostics(err: unknown) {
   return err.findDetails(PublishDiagnosticsSchema)[0]?.diagnostics.map(view.diagnostic)
 }
 
+/** Whether something is no config because it has nothing but nodes. */
+export const isOnlyNodes = (err: unknown): boolean =>
+  isCode(err, Code.InvalidArgument) && err.findDetails(OnlyNodesSchema).length > 0
+
+/** What a config has the expression under that the server cannot read, when that is why it refused. */
+export function invalidRule(err: unknown): string | undefined {
+  if (!isCode(err, Code.InvalidArgument)) return
+  return err.findDetails(InvalidRuleSchema)[0]?.key
+}
+
+/** The node no client could use, when that is why the server refused, and the setting that is wrong if it is one. */
+export function invalidNode(
+  err: unknown,
+): { name: string; key: string; reason: string } | undefined {
+  if (!isCode(err, Code.InvalidArgument)) return
+  return err.findDetails(InvalidNodeSchema)[0]
+}
+
 const sessionInterceptor: Interceptor = (next) => async (req) => {
+  const refused = whenRefused()
   try {
     return await next(req)
   } catch (err) {
@@ -60,7 +100,7 @@ const sessionInterceptor: Interceptor = (next) => async (req) => {
       req.method !== SessionService.method.login &&
       req.method !== SessionService.method.setup
     ) {
-      onUnauthorized()
+      refused()
     }
     throw err
   }
@@ -75,7 +115,7 @@ const auth = createClient(SessionService, transport)
 const keys = createClient(McpKeyService, transport)
 const system = createClient(SystemService, transport)
 const profiles = createClient(ProfileService, transport)
-const links = createClient(SubscriptionService, transport)
+const devices = createClient(DeviceService, transport)
 const config = createClient(ConfigService, transport)
 const sources = createClient(SourceService, transport)
 const rules = createClient(RuleSetService, transport)
@@ -83,6 +123,7 @@ const geo = createClient(GeoService, transport)
 
 // File upload bypasses message framing so the server can stream it to disk.
 async function restoreBackup(file: Blob): Promise<BackupCounts> {
+  const refused = whenRefused()
   let res: Response
   try {
     res = await fetch('/api/backup', {
@@ -93,21 +134,22 @@ async function restoreBackup(file: Blob): Promise<BackupCounts> {
   } catch {
     throw new Error('无法连接到 Mio，请检查网络')
   }
-  if (res.status === 401) onUnauthorized()
+  if (res.status === 401) refused()
   if (!res.ok) {
     const body = await res.json().catch(() => null)
-    throw new Error(typeof body?.error === 'string' ? body.error : '无法恢复备份')
+    throw new Error(typeof body?.message === 'string' ? body.message : '无法恢复备份')
   }
   return res.json()
 }
 
 async function* watchLogs(after: number, signal: AbortSignal) {
+  const refused = whenRefused()
   try {
     for await (const batch of system.watchLogs({ after: BigInt(after) }, options(signal))) {
       yield view.logPage(batch)
     }
   } catch (err) {
-    if (!signal.aborted && isCode(err, Code.Unauthenticated)) onUnauthorized()
+    if (!signal.aborted && isCode(err, Code.Unauthenticated)) refused()
     throw err
   }
 }
@@ -124,8 +166,8 @@ function options(signal?: AbortSignal) {
 
 export const api = {
   session: async () => fields(await auth.getSession({})),
-  login: (password: string) => auth.login({ password }),
-  setup: (code: string, password: string) => auth.setup({ code, password }),
+  login: (password: string) => signIn(auth.login({ password })),
+  setup: (code: string, password: string) => signIn(auth.setup({ code, password })),
   logout: () => auth.logout({}),
   changePassword: (current: string, next: string) => auth.changePassword({ current, next }),
   sessions: async () => (await auth.listSessions({})).sessions.map(view.session),
@@ -157,6 +199,14 @@ export const api = {
 
   templates: async () => (await profiles.listTemplates({})).templates.map(fields),
   profiles: async () => (await profiles.listProfiles({})).profiles.map(view.profileInfo),
+  /** What is wrong with the versions devices get, by the ID of the profile. */
+  problems: async () =>
+    Object.fromEntries(
+      (await profiles.listProblems({})).profiles.map((p) => [
+        p.profileId,
+        p.problems.map(view.diagnostic),
+      ]),
+    ),
   profile: async (id: string) =>
     view.profile(required((await profiles.getProfile({ id })).profile)),
   createProfile: async (name: string, input: ProfileInput) =>
@@ -171,38 +221,52 @@ export const api = {
       inspection: view.inspection(required(reply.inspection)),
     }
   },
-  setUsage: (id: string, usage: string) => profiles.setProfileUsage({ id, usage }),
+  setUsage: (id: string, usage: string) =>
+    profiles.setProfileUsage({ id, usage: view.usageInput(usage) }),
   publish: async (id: string, rev: number, note: string) =>
     view.versionInfo(required((await profiles.publish({ id, rev: BigInt(rev), note })).version)),
   versions: async (profileId: string) =>
     (await profiles.listVersions({ profileId })).versions.map(view.versionInfo),
-  version: async (id: number) => {
-    const v = await profiles.getVersion({ id: BigInt(id) })
-    return { ...view.versionInfo(required(v.info)), profile: v.profile, body: v.body }
-  },
+  /** The text of a published version. */
+  version: async (profileId: string, number: number) =>
+    (await profiles.getVersion({ profileId, number })).body,
 
-  links: async (profileId: string) => (await links.listLinks({ profileId })).links.map(view.link),
-  createLink: async (profileId: string, label: string) =>
-    view.link(required((await links.createLink({ profileId, label })).link)),
-  renameLink: async (id: string, label: string) =>
-    view.link(required((await links.renameLink({ id, label })).link)),
-  rotateLink: async (id: string) => view.link(required((await links.rotateLink({ id })).link)),
-  deleteLink: (id: string) => links.deleteLink({ id }),
-  visits: async (linkId: string) => (await links.listVisits({ linkId })).visits.map(view.visit),
+  devices: async (profileId: string) =>
+    (await devices.listDevices({ profileId })).devices.map(view.device),
+  createDevice: async (spec: DeviceSpec) =>
+    view.device(required((await devices.createDevice(spec)).device)),
+  updateDevice: async (id: string, spec: DeviceSpec) =>
+    view.device(required((await devices.updateDevice({ id, ...spec })).device)),
+  rotateDevice: async (id: string) =>
+    view.device(required((await devices.rotateDevice({ id })).device)),
+  deleteDevice: (id: string) => devices.deleteDevice({ id }),
+  visits: async (deviceId: string) =>
+    (await devices.listVisits({ deviceId })).visits.map(view.visit),
 
   targets: async () => (await config.listTargets({})).targets.map(view.target),
-  inspect: async (text: string, previewProvider = '', signal?: AbortSignal) =>
-    view.inspection(
-      required((await config.inspect({ text, previewProvider }, options(signal))).inspection),
-    ),
-  resolve: async (text: string, target: string, network: 'tcp' | 'udp', signal?: AbortSignal) =>
+  /**
+   * `ask` for the nodes of a provider before and after, to wait for what has
+   * to be downloaded, or what the clients of a profile make of the text.
+   */
+  inspect: async (
+    text: string,
+    ask: { previewProvider?: string; wait?: boolean; profileId?: string } = {},
+    signal?: AbortSignal,
+  ) =>
+    view.inspection(required((await config.inspect({ text, ...ask }, options(signal))).inspection)),
+  resolve: async (
+    text: string,
+    destination: string,
+    network: 'tcp' | 'udp',
+    signal?: AbortSignal,
+  ) =>
     view.resolution(
       await config.resolve(
-        { text, target, network: view.valueOf(Network, network) },
+        { text, destination, network: view.valueOf(Network, network) },
         options(signal),
       ),
     ),
-  convert: async (text: string, signal?: AbortSignal) => {
+  convertNodes: async (text: string, signal?: AbortSignal) => {
     const reply = await config.convertNodes({ text }, options(signal))
     return {
       format: reply.format,
@@ -210,8 +274,10 @@ export const api = {
       skipped: reply.skipped.map(fields),
     }
   },
-  compile: async (text: string, format: string, signal?: AbortSignal) =>
-    view.compiled(await config.compile({ text, format }, options(signal))),
+  convertRules: async (text: string, signal?: AbortSignal) =>
+    view.convertedRules(await config.convertRules({ text }, options(signal))),
+  compile: async (text: string, target: string, signal?: AbortSignal) =>
+    view.compiled(await config.compile({ text, target }, options(signal))),
   adopt: async (text: string, name: string) => {
     const reply = await config.adopt({ text, name })
     return {
@@ -219,22 +285,27 @@ export const api = {
       ruleSets: fields(required(reply.ruleSets)),
       sources: fields(required(reply.sources)),
       settings: reply.settings,
+      removed: reply.removed,
     }
   },
 
   sources: async () => (await sources.listSources({})).sources.map(view.source),
   createSource: async (spec: SourceSpec) =>
     view.source(required((await sources.createSource({ spec: view.sourceInput(spec) })).source)),
-  updateSource: async (id: string, spec: SourceSpec) =>
+  /** Fails with ABORTED when it has another revision than `rev` by now. */
+  updateSource: async (id: string, rev: number, spec: SourceSpec) =>
     view.source(
-      required((await sources.updateSource({ id, spec: view.sourceInput(spec) })).source),
+      required(
+        (await sources.updateSource({ id, rev: BigInt(rev), spec: view.sourceInput(spec) })).source,
+      ),
     ),
   deleteSource: (id: string) => sources.deleteSource({ id }),
   refreshSource: async (id: string) =>
     view.source(required((await sources.refreshSource({ id })).source)),
-  previewSource: async (spec: SourceSpec, signal?: AbortSignal) =>
+  /** What a spec gives before it is saved, for the source with an ID or, for '', a new one. */
+  previewSource: async (id: string, spec: SourceSpec, signal?: AbortSignal) =>
     view.sourcePreview(
-      await sources.previewSource({ spec: view.sourceInput(spec) }, options(signal)),
+      await sources.previewSource({ id, spec: view.sourceInput(spec) }, options(signal)),
     ),
   regions: async () => {
     const reply = await sources.listRegions({})
@@ -243,23 +314,29 @@ export const api = {
   ruleSets: async () => (await rules.listRuleSets({})).ruleSets.map(view.ruleSet),
   createRuleSet: async (spec: RuleSetSpec) =>
     view.ruleSet(required((await rules.createRuleSet({ spec: view.ruleInput(spec) })).ruleSet)),
-  updateRuleSet: async (id: string, spec: RuleSetSpec) =>
-    view.ruleSet(required((await rules.updateRuleSet({ id, spec: view.ruleInput(spec) })).ruleSet)),
+  /** The same for a rule set. */
+  updateRuleSet: async (id: string, rev: number, spec: RuleSetSpec) =>
+    view.ruleSet(
+      required(
+        (await rules.updateRuleSet({ id, rev: BigInt(rev), spec: view.ruleInput(spec) })).ruleSet,
+      ),
+    ),
   deleteRuleSet: (id: string) => rules.deleteRuleSet({ id }),
   refreshRuleSet: async (id: string) =>
     view.ruleSet(required((await rules.refreshRuleSet({ id })).ruleSet)),
-  previewRuleSet: async (spec: RuleSetSpec, query = '', signal?: AbortSignal) =>
+  /** The same for a rule set, and the rules of it that a query finds. */
+  previewRuleSet: async (id: string, spec: RuleSetSpec, query = '', signal?: AbortSignal) =>
     view.rulePreview(
-      await rules.previewRuleSet({ spec: view.ruleInput(spec), query }, options(signal)),
+      await rules.previewRuleSet({ id, spec: view.ruleInput(spec), query }, options(signal)),
     ),
-  geosite: async (url = '') => fields(await geo.listGeoSiteCodes({ url })),
+  geosite: async () => fields(await geo.listGeoSiteCodes({})),
   geo: async () => (await geo.listGeoDatabases({})).databases.map(view.database),
-  refreshGeo: async (url: string) =>
-    (await geo.refreshGeoDatabase({ url })).databases.map(view.database),
+  /** Downloads it from another address, and from there on when that works; '' is the default one. */
+  updateGeo: async (name: string, url: string) =>
+    view.database(required((await geo.updateGeoDatabase({ name, url })).database)),
+  refreshGeo: async (name: string) =>
+    view.database(required((await geo.refreshGeoDatabase({ name })).database)),
 }
 
-/** A device can request another output format through the same subscription link. */
-export function linkURL(token: string, format = ''): string {
-  const url = `${location.origin}/sub/${token}`
-  return format ? `${url}?format=${encodeURIComponent(format)}` : url
-}
+/** The address a device gets its config from. */
+export const configURL = (token: string): string => `${location.origin}/sub/${token}`

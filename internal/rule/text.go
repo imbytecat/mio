@@ -4,6 +4,8 @@ import (
 	"net/netip"
 	"regexp"
 	"strings"
+
+	"github.com/imbytecat/mio/internal/idn"
 )
 
 // reader reads the lines of one text list.
@@ -14,7 +16,10 @@ type reader struct {
 	// plainSuffix: "example.com" also matches its subdomains, as in v2fly's
 	// domain lists.
 	plainSuffix bool
-	list        List
+	// own: the list is one of a config, or was written here. What stands behind
+	// a rule there is a mistake rather than something of an app.
+	own  bool
+	list List
 	// How many lines each syntax has, and the rule types only Quantumult X
 	// or only Surge and Loon write, to name the format.
 	rules, domains, ips, hosts, adblock, v2fly int
@@ -23,6 +28,8 @@ type reader struct {
 
 var (
 	structured = regexp.MustCompile(`(?m)^(?:payload|rules)\s*:`)
+	// object is how one of JSON begins, but no Nunjucks tag of a Surgio snippet.
+	object = regexp.MustCompile(`^\{(?:[^%#{]|$)`)
 	// AdBlock's domain rules: "||example.com^" is the domain and its
 	// subdomains. Without "^" it also matches longer names, which DNS
 	// filters rarely mean.
@@ -30,7 +37,6 @@ var (
 
 	// Surgio's remote snippets are Surge lists inside Nunjucks macros, with
 	// placeholders for the policy.
-	nunjucks          = regexp.MustCompile(`^\{[%#{]`)
 	surgioComment     = regexp.MustCompile(`(?s)\{#.*?#\}`)
 	surgioTag         = regexp.MustCompile(`(?m)^[ \t]*\{[%{].*[%}]\}[ \t]*$`)
 	surgioPlaceholder = regexp.MustCompile(`\s*,\s*\{\{[^{}]*\}\}`)
@@ -47,6 +53,8 @@ var (
 		"DEST-PORT":     DstPort,
 		"SRC-IP":        SrcIPCIDR,
 		"FINAL":         Match,
+		// Surge's name for a set with nothing but domains.
+		"DOMAIN-SET": "RULE-SET",
 	}
 	// What a condition on an address becomes when it says "src", which is to
 	// compare the source of the connection. The last one is Mio's own.
@@ -55,13 +63,8 @@ var (
 		"GEOIP":     "SRC-GEOIP",
 		"IP-ASN":    "SRC-IP-ASN",
 		"IP-SUFFIX": "SRC-IP-SUFFIX",
-		"RULE-SET":  "SRC-RULE-SET",
+		"RULE-SET":  SrcRuleSet,
 	}
-	// foreignTypes are those a rule set for Mihomo cannot have: the ones only
-	// Surge, Loon, Shadowrocket or Quantumult X knows, after translating
-	// aliases, and sub-rules, which are a part of a config.
-	foreignTypes = setOf("DOMAIN-SET", "SUB-RULE", "USER-AGENT", "URL-REGEX", "PROTOCOL", "SUBNET", "SCRIPT",
-		"DEVICE-NAME", "HOSTNAME-TYPE", "CELLULAR-RADIO", "CELLULAR-CARRIER")
 	surgeOnly = setOf("DEST-PORT", "SRC-IP", "PROTOCOL", "USER-AGENT", "URL-REGEX", "SUBNET",
 		"SCRIPT", "DEVICE-NAME", "HOSTNAME-TYPE", "CELLULAR-RADIO", "CELLULAR-CARRIER", "DOMAIN-SET")
 
@@ -92,6 +95,9 @@ func (r *reader) add(rule Rule) { r.list.Rules = append(r.list.Rules, rule) }
 
 func (r *reader) read(line string) {
 	switch {
+	case line[0] == '{':
+		r.rules++
+		r.readObject(line)
 	case strings.HasPrefix(line, "@@"):
 		r.adblock++
 		r.list.skip(line, unsupported("AdBlock 的例外规则（@@）无法转换"))
@@ -107,6 +113,9 @@ func (r *reader) read(line string) {
 	case strings.Contains(line, ","):
 		r.rules++
 		rule, p := readRule(line, 0)
+		if p == nil && r.own {
+			p = second(line)
+		}
 		if p != nil {
 			r.list.skip(line, p)
 			return
@@ -122,10 +131,53 @@ func (r *reader) read(line string) {
 	}
 }
 
+// readObject reads a rule of sing-box on a line of its own. What a route does
+// with a connection is as little a part of a list as the outbound of a rule.
+func (r *reader) readObject(line string) {
+	m, ok := decoded(line).(map[string]any)
+	if !ok {
+		r.list.skip(line, invalid("不是完整的 JSON"))
+		return
+	}
+	if _, p := singBoxAction(m); p != nil {
+		r.list.skip(line, p)
+		return
+	}
+	singBoxSet.read(&r.list, m)
+}
+
 // maxDepth is how deep AND, OR and NOT may nest. People write a few levels,
 // and as every level reads all below it again, a limit is what keeps the
 // time a list takes in proportion to its length.
 const maxDepth = 32
+
+// Foreign has the types only Surge, Loon, Shadowrocket or Quantumult X knows,
+// after translating aliases, with why no client of Mio can do the same.
+var Foreign = map[string]string{
+	"PROTOCOL":         "规则只能区分 TCP 和 UDP，不支持按其他协议匹配",
+	"USER-AGENT":       "不支持按 User-Agent 匹配",
+	"URL-REGEX":        "不支持按网址匹配",
+	"SUBNET":           "不支持按所在网络匹配",
+	"SCRIPT":           "不支持用脚本匹配",
+	"DEVICE-NAME":      "不支持按设备名匹配",
+	"HOSTNAME-TYPE":    "不支持按主机名类型匹配",
+	"CELLULAR-RADIO":   "不支持按蜂窝网络制式匹配",
+	"CELLULAR-CARRIER": "不支持按运营商匹配",
+}
+
+// canonical is the type a line begins with by its usual name.
+func canonical(typ string) string {
+	typ = strings.ToUpper(strings.TrimSpace(typ))
+	if to, ok := aliases[typ]; ok {
+		return to
+	}
+	return typ
+}
+
+// isType reports whether there is such a type of rules in any app.
+func isType(typ string) bool {
+	return clashTypes[typ] || Foreign[typ] != "" || typ == "SUB-RULE"
+}
 
 // readRule reads a rule of Mihomo, Clash, Stash, Surge, Loon, Shadowrocket
 // or Quantumult X: "TYPE,value", maybe followed by a policy and options.
@@ -134,11 +186,12 @@ const maxDepth = 32
 func readRule(line string, depth int) (Rule, *problem) {
 	head, rest, _ := strings.Cut(line, ",")
 	head = strings.TrimSpace(head)
-	typ := strings.ToUpper(head)
-	if to, ok := aliases[typ]; ok {
-		typ = to
-	}
-	if !clashTypes[typ] && !foreignTypes[typ] {
+	typ := canonical(head)
+	switch {
+	case isType(typ):
+	case strings.ContainsAny(head, ".:"):
+		return Rule{}, invalid("%s 前面缺少规则类型，如 DOMAIN-SUFFIX", head)
+	default:
 		return Rule{}, invalid("未知规则类型 %s", head)
 	}
 	rest = strings.TrimSpace(rest)
@@ -176,22 +229,20 @@ func readLogic(r Rule, rest string, depth int) (Rule, *problem) {
 	if depth == maxDepth {
 		return Rule{}, invalid("嵌套超过 %d 层", maxDepth)
 	}
-	payload, ok := enclosed(rest)
-	if !ok {
-		return Rule{}, invalid("组合规则的括号不配对")
-	}
-	parts, ok := splitGroups(payload)
+	conditions, _ := cutConditions(rest)
+	parts, p := splitConditions(conditions)
 	switch {
-	case !ok || len(parts) == 0:
-		return Rule{}, invalid("组合规则格式应为 ((条件1),(条件2))")
+	case p != nil:
+		return Rule{}, p
+	case len(parts) == 0:
+		return Rule{}, invalid("逻辑规则至少需要一个条件")
 	case r.Type == Not && len(parts) != 1:
 		return Rule{}, invalid("NOT 只能包含一个条件")
 	}
 	for _, part := range parts {
-		part = strings.TrimSpace(part)
-		child, p := readRule(part, depth+1)
+		child, p := readRule(strings.TrimSpace(part), depth+1)
 		if p != nil && depth == 0 {
-			p = &problem{p.kind, "组合规则中的条件：" + p.reason}
+			p = &problem{p.kind, "逻辑规则中的条件：" + p.reason}
 		}
 		if p != nil {
 			return Rule{}, p
@@ -201,53 +252,32 @@ func readLogic(r Rule, rest string, depth int) (Rule, *problem) {
 	return r, nil
 }
 
-// enclosed returns the parenthesized start of s: "((A),(B))" of
-// "((A),(B)),Policy".
-func enclosed(s string) (string, bool) {
-	if !strings.HasPrefix(s, "(") {
-		return "", false
-	}
-	depth := 0
-	for i, ch := range s {
-		switch ch {
-		case '(':
+// cutConditions takes the conditions of AND, OR and NOT off the start of a
+// text: "((A),(B))", or "(A),(B)". Where the brackets do not match, that is
+// all of it.
+func cutConditions(s string) (conditions, behind string) {
+	inner, _ := strings.CutPrefix(s, "(")
+	around := strings.HasPrefix(strings.TrimLeft(inner, " "), "(")
+	depth, end := 0, len(s)
+	for i := range len(s) {
+		switch c := s[i]; {
+		case c == '(':
 			depth++
-		case ')':
-			depth--
-			if depth == 0 {
-				return s[:i+1], true
+		case c == ')':
+			if depth--; depth == 0 {
+				end = i + 1
 			}
+		case depth == 0 && c != ' ' && c != ',':
+			return s[:end], s[end:]
+		}
+		if around && depth == 0 {
+			break
 		}
 	}
-	return "", false
-}
-
-// splitGroups returns the top-level groups of "((A),(B))": "A" and "B".
-func splitGroups(payload string) ([]string, bool) {
-	if len(payload) < 2 || payload[0] != '(' || payload[len(payload)-1] != ')' {
-		return nil, false
+	if depth != 0 {
+		return s, ""
 	}
-	inner := payload[1 : len(payload)-1]
-	var parts []string
-	depth, start := 0, 0
-	for i, ch := range inner {
-		switch ch {
-		case '(':
-			if depth == 0 {
-				start = i + 1
-			}
-			depth++
-		case ')':
-			depth--
-			switch {
-			case depth < 0:
-				return nil, false
-			case depth == 0:
-				parts = append(parts, inner[start:i])
-			}
-		}
-	}
-	return parts, depth == 0
+	return s[:end], s[end:]
 }
 
 // readWord reads a line that is not a rule: a domain, an IP prefix, a hosts
@@ -287,14 +317,31 @@ func (r *reader) readWord(line string) {
 		r.list.skip(line, unsupported("只能转换 ||域名^ 这种过滤规则"))
 		return
 	}
+	if strings.Contains(text, "://") {
+		r.list.skip(line, unsupported("不支持按网址匹配，只写其中的域名即可"))
+		return
+	}
+	if isRange(text) {
+		r.ips++
+		r.list.skip(line, unsupported("不支持 IP 范围，请写成 IP 段，如 192.0.2.0/24"))
+		return
+	}
 	r.domains++
 	r.readDomain(line, text)
+}
+
+// isRange tells the first and the last address of a range.
+func isRange(s string) bool {
+	first, last, _ := strings.Cut(s, "-")
+	_, err := netip.ParseAddr(first)
+	_, err2 := netip.ParseAddr(last)
+	return err == nil && err2 == nil
 }
 
 // readDomain reads "example.com", "+.example.com", ".example.com" or a
 // pattern with "*" labels.
 func (r *reader) readDomain(line, s string) {
-	s = strings.ToLower(strings.TrimSuffix(s, "."))
+	s = strings.TrimSuffix(idn.ASCII(strings.ToLower(s)), ".")
 	name, plus, dot := s, false, false
 	if rest, ok := strings.CutPrefix(s, "+."); ok {
 		name, plus = rest, true
@@ -302,7 +349,6 @@ func (r *reader) readDomain(line, s string) {
 		name, dot = rest, true
 	}
 	if IsDomain(name) {
-		name = ASCII(name)
 		switch {
 		case plus || dot && r.dotSuffix || !dot && r.plainSuffix:
 			r.add(Rule{Type: DomainSuffix, Value: name, Line: line})
@@ -316,8 +362,8 @@ func (r *reader) readDomain(line, s string) {
 	if dot && r.dotSuffix {
 		s = "+" + s
 	}
-	if isPattern(s) {
-		r.add(Rule{Type: DomainPattern, Value: ASCII(s), Line: line})
+	if IsPattern(s) {
+		r.add(Rule{Type: DomainPattern, Value: s, Line: line})
 		return
 	}
 	r.list.skip(line, invalid("不是有效的域名"))
@@ -329,12 +375,12 @@ func (r *reader) readHosts(line string, names []string) {
 		if strings.HasPrefix(n, "#") {
 			break
 		}
-		n = strings.ToLower(strings.TrimSuffix(n, "."))
+		n = strings.TrimSuffix(idn.ASCII(strings.ToLower(n)), ".")
 		switch {
 		case hostsLocal[n]:
 			r.list.skip(line, &problem{Ignored, "hosts 文件中的本地主机名"})
 		case IsDomain(n):
-			r.add(Rule{Type: Domain, Value: ASCII(n), Line: line})
+			r.add(Rule{Type: Domain, Value: n, Line: line})
 		default:
 			r.list.skip(line, invalid("不是有效的域名"))
 		}
@@ -355,6 +401,9 @@ func (r *reader) readAdblock(line string) {
 		r.list.skip(line, unsupported("匹配任意顶级域名的过滤规则无法转换"))
 	default:
 		rule := Rule{Type: DomainSuffix, Value: m[1], Line: line}
+		if prefix, ok := Prefix(strings.Trim(m[1], "[]")); ok {
+			rule.Type, rule.Value = IPCIDR, prefix
+		}
 		if p := rule.check(); p != nil {
 			r.list.skip(line, p)
 			return
@@ -376,6 +425,9 @@ func (r *reader) readV2fly(line, kind, value string) bool {
 		rule.Type = DomainKeyword
 	case "regexp":
 		rule.Type = DomainRegex
+	case "geosite", "geoip":
+		// What a route of V2Ray names the categories by.
+		rule.Type = strings.ToUpper(kind)
 	case "include", "ext":
 		r.list.skip(line, unsupported("不支持嵌套规则列表"))
 		return true

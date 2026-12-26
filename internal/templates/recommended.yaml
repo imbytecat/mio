@@ -17,11 +17,6 @@ sniffer:
   enable: true
   sniff:
     TLS: {}
-geox-url:
-  asn: https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/GeoLite2-ASN.mmdb
-  mmdb: https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/country.mmdb
-  geoip: https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/geoip.dat
-  geosite: https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/geosite.dat
 
 # 默认使用境内 DoH 解析 Apple、Microsoft 和游戏下载域名，以便匹配就近的 CDN。
 # geosite:gfw 分类使用境外 DoH，DNS 查询遵循分流规则。
@@ -65,25 +60,25 @@ proxy-groups:
     type: url-test
     tolerance: 50
     include-all: true
-    exclude-filter: "🇨🇳|回国|回國|中国(?![香台澳]|移动|联通|电信)|中國(?![香台澳]|移動|聯通|電信)|China(?! ?(?:Mobile|Unicom|Telecom))|CHINA(?! ?(?:MOBILE|UNICOM|TELECOM))|(?<![A-Za-z])(?:CN(?!2)|CHN)(?![A-Za-z])"
+    exclude-filter: "🇨🇳(?<!^(?=.*(?:[香台臺澳]|Hong|HONG|Tai[wp]|TAI[WP]|Maca|MACA|(?:HK|TW|MO)(?![A-Za-z]))).*)|回国|回國|中国(?![-_ (（]*(?:[香台澳]|移动|联通|电信))|中國(?![-_ (（]*(?:[香台臺澳]|移動|聯通|電信))|China(?![-_ (（]*(?:Mobile|Unicom|Telecom|Hong|Taiwan|Taipei|Maca[uo]|HK|TW|MO))|CHINA(?![-_ (（]*(?:MOBILE|UNICOM|TELECOM|HONG|TAIWAN|TAIPEI|MACA[UO]|HK|TW|MO))|(?<![A-Za-z])(?:CN(?!2|[-_ (（]*(?:HK|TW|MO))|CHN)(?![A-Za-z])"
   # 在「节点」页为 ExitNode、Surfshark、PrivateVPN 等节点配置前置代理 Dialer。
   # 为避免循环引用，UrlTest 和 Dialer 自动排除经 Dialer 连接的节点。其他策略组仍可引用这些节点。
   - name: Dialer
     type: select
     proxies: [ UrlTest, DIRECT ]
     include-all: true
-    exclude-filter: "🇨🇳|回国|回國|中国(?![香台澳]|移动|联通|电信)|中國(?![香台澳]|移動|聯通|電信)|China(?! ?(?:Mobile|Unicom|Telecom))|CHINA(?! ?(?:MOBILE|UNICOM|TELECOM))|(?<![A-Za-z])(?:CN(?!2)|CHN)(?![A-Za-z])"
+    exclude-filter: "🇨🇳(?<!^(?=.*(?:[香台臺澳]|Hong|HONG|Tai[wp]|TAI[WP]|Maca|MACA|(?:HK|TW|MO)(?![A-Za-z]))).*)|回国|回國|中国(?![-_ (（]*(?:[香台澳]|移动|联通|电信))|中國(?![-_ (（]*(?:[香台臺澳]|移動|聯通|電信))|China(?![-_ (（]*(?:Mobile|Unicom|Telecom|Hong|Taiwan|Taipei|Maca[uo]|HK|TW|MO))|CHINA(?![-_ (（]*(?:MOBILE|UNICOM|TELECOM|HONG|TAIWAN|TAIPEI|MACA[UO]|HK|TW|MO))|(?<![A-Za-z])(?:CN(?!2|[-_ (（]*(?:HK|TW|MO))|CHN)(?![A-Za-z])"
   - name: Proxy
     type: select
     proxies: [ UrlTest, Dialer ]
     include-all: true
-    exclude-filter: "🇨🇳|回国|回國|中国(?![香台澳]|移动|联通|电信)|中國(?![香台澳]|移動|聯通|電信)|China(?! ?(?:Mobile|Unicom|Telecom))|CHINA(?! ?(?:MOBILE|UNICOM|TELECOM))|(?<![A-Za-z])(?:CN(?!2)|CHN)(?![A-Za-z])"
+    exclude-filter: "🇨🇳(?<!^(?=.*(?:[香台臺澳]|Hong|HONG|Tai[wp]|TAI[WP]|Maca|MACA|(?:HK|TW|MO)(?![A-Za-z]))).*)|回国|回國|中国(?![-_ (（]*(?:[香台澳]|移动|联通|电信))|中國(?![-_ (（]*(?:[香台臺澳]|移動|聯通|電信))|China(?![-_ (（]*(?:Mobile|Unicom|Telecom|Hong|Taiwan|Taipei|Maca[uo]|HK|TW|MO))|CHINA(?![-_ (（]*(?:MOBILE|UNICOM|TELECOM|HONG|TAIWAN|TAIPEI|MACA[UO]|HK|TW|MO))|(?<![A-Za-z])(?:CN(?!2|[-_ (（]*(?:HK|TW|MO))|CHN)(?![A-Za-z])"
   # 默认使用 DIRECT。在境外可手动选择中国大陆节点访问境内服务。
   - name: 🇨🇳 CN
     type: select
     proxies: [ DIRECT ]
     include-all: true
-    filter: "🇨🇳|回国|回國|中国(?![香台澳]|移动|联通|电信)|中國(?![香台澳]|移動|聯通|電信)|China(?! ?(?:Mobile|Unicom|Telecom))|CHINA(?! ?(?:MOBILE|UNICOM|TELECOM))|(?<![A-Za-z])(?:CN(?!2)|CHN)(?![A-Za-z])"
+    filter: "🇨🇳(?<!^(?=.*(?:[香台臺澳]|Hong|HONG|Tai[wp]|TAI[WP]|Maca|MACA|(?:HK|TW|MO)(?![A-Za-z]))).*)|回国|回國|中国(?![-_ (（]*(?:[香台澳]|移动|联通|电信))|中國(?![-_ (（]*(?:[香台臺澳]|移動|聯通|電信))|China(?![-_ (（]*(?:Mobile|Unicom|Telecom|Hong|Taiwan|Taipei|Maca[uo]|HK|TW|MO))|CHINA(?![-_ (（]*(?:MOBILE|UNICOM|TELECOM|HONG|TAIWAN|TAIPEI|MACA[UO]|HK|TW|MO))|(?<![A-Za-z])(?:CN(?!2|[-_ (（]*(?:HK|TW|MO))|CHN)(?![A-Za-z])"
   # 地区策略组默认使用 Proxy。无匹配节点且未手动选择时，由 UrlTest 选择出口。
   # 如需优先使用本地区节点，可从 proxies 中移除 Proxy。此时首个匹配节点将成为默认出口。
   # 移除前请确认该地区有可用节点。自动匹配的节点总是排在 proxies 之后。
@@ -104,59 +99,58 @@ proxy-groups:
     type: select
     proxies: [ Proxy ]
     include-all: true
-    filter: "🇺🇸|美国|美國|美西|美东|美東|洛杉矶|洛杉磯|圣何塞|硅谷|西雅图|芝加哥|纽约|紐約|达拉斯|[广深沪京]美|United ?States|America|Los ?Angeles|San ?Jose|Silicon ?Valley|Seattle|Chicago|New ?York|Dallas|UNITED ?STATES|AMERICA|LOS ?ANGELES|SAN ?JOSE|SILICON ?VALLEY|SEATTLE|CHICAGO|NEW ?YORK|DALLAS|(?<![A-Za-z])(?:US|USA)(?![A-Za-z])"
+    filter: "🇺🇸|美国|美國|美西|美东|美東|洛杉矶|洛杉磯|圣何塞|硅谷|西雅图|芝加哥|纽约|紐約|达拉斯|[广深沪京]美|United ?States|(?<!(?:South|Latin|Central) ?)America|Los ?Angeles|San ?Jose|Silicon ?Valley|Seattle|Chicago|New ?York|Dallas|UNITED ?STATES|(?<!(?:SOUTH|LATIN|CENTRAL) ?)AMERICA|LOS ?ANGELES|SAN ?JOSE|SILICON ?VALLEY|SEATTLE|CHICAGO|NEW ?YORK|DALLAS|(?<![A-Za-z])(?:US|USA)(?![A-Za-z])"
   - name: 🔍 Google
     type: select
     proxies: [ Proxy, 🇺🇸 US ]
     include-all: true
-    exclude-filter: "🇨🇳|回国|回國|中国(?![香台澳]|移动|联通|电信)|中國(?![香台澳]|移動|聯通|電信)|China(?! ?(?:Mobile|Unicom|Telecom))|CHINA(?! ?(?:MOBILE|UNICOM|TELECOM))|(?<![A-Za-z])(?:CN(?!2)|CHN)(?![A-Za-z])"
+    exclude-filter: "🇨🇳(?<!^(?=.*(?:[香台臺澳]|Hong|HONG|Tai[wp]|TAI[WP]|Maca|MACA|(?:HK|TW|MO)(?![A-Za-z]))).*)|回国|回國|中国(?![-_ (（]*(?:[香台澳]|移动|联通|电信))|中國(?![-_ (（]*(?:[香台臺澳]|移動|聯通|電信))|China(?![-_ (（]*(?:Mobile|Unicom|Telecom|Hong|Taiwan|Taipei|Maca[uo]|HK|TW|MO))|CHINA(?![-_ (（]*(?:MOBILE|UNICOM|TELECOM|HONG|TAIWAN|TAIPEI|MACA[UO]|HK|TW|MO))|(?<![A-Za-z])(?:CN(?!2|[-_ (（]*(?:HK|TW|MO))|CHN)(?![A-Za-z])"
   - name: 🎬 Streaming
     type: select
     proxies: [ Proxy, 🇭🇰 HK ]
     include-all: true
-    exclude-filter: "🇨🇳|回国|回國|中国(?![香台澳]|移动|联通|电信)|中國(?![香台澳]|移動|聯通|電信)|China(?! ?(?:Mobile|Unicom|Telecom))|CHINA(?! ?(?:MOBILE|UNICOM|TELECOM))|(?<![A-Za-z])(?:CN(?!2)|CHN)(?![A-Za-z])"
+    exclude-filter: "🇨🇳(?<!^(?=.*(?:[香台臺澳]|Hong|HONG|Tai[wp]|TAI[WP]|Maca|MACA|(?:HK|TW|MO)(?![A-Za-z]))).*)|回国|回國|中国(?![-_ (（]*(?:[香台澳]|移动|联通|电信))|中國(?![-_ (（]*(?:[香台臺澳]|移動|聯通|電信))|China(?![-_ (（]*(?:Mobile|Unicom|Telecom|Hong|Taiwan|Taipei|Maca[uo]|HK|TW|MO))|CHINA(?![-_ (（]*(?:MOBILE|UNICOM|TELECOM|HONG|TAIWAN|TAIPEI|MACA[UO]|HK|TW|MO))|(?<![A-Za-z])(?:CN(?!2|[-_ (（]*(?:HK|TW|MO))|CHN)(?![A-Za-z])"
   - name: 🤖️ AI
     type: select
     proxies: [ 🇺🇸 US, Proxy, 🇩🇪 DE ]
     include-all: true
-    exclude-filter: "🇨🇳|回国|回國|中国(?![香台澳]|移动|联通|电信)|中國(?![香台澳]|移動|聯通|電信)|China(?! ?(?:Mobile|Unicom|Telecom))|CHINA(?! ?(?:MOBILE|UNICOM|TELECOM))|(?<![A-Za-z])(?:CN(?!2)|CHN)(?![A-Za-z])"
+    exclude-filter: "🇨🇳(?<!^(?=.*(?:[香台臺澳]|Hong|HONG|Tai[wp]|TAI[WP]|Maca|MACA|(?:HK|TW|MO)(?![A-Za-z]))).*)|回国|回國|中国(?![-_ (（]*(?:[香台澳]|移动|联通|电信))|中國(?![-_ (（]*(?:[香台臺澳]|移動|聯通|電信))|China(?![-_ (（]*(?:Mobile|Unicom|Telecom|Hong|Taiwan|Taipei|Maca[uo]|HK|TW|MO))|CHINA(?![-_ (（]*(?:MOBILE|UNICOM|TELECOM|HONG|TAIWAN|TAIPEI|MACA[UO]|HK|TW|MO))|(?<![A-Za-z])(?:CN(?!2|[-_ (（]*(?:HK|TW|MO))|CHN)(?![A-Za-z])"
   - name: 💳 PayPal
     type: select
     proxies: [ Proxy, 🇩🇪 DE, 🇺🇸 US ]
     include-all: true
-    exclude-filter: "🇨🇳|回国|回國|中国(?![香台澳]|移动|联通|电信)|中國(?![香台澳]|移動|聯通|電信)|China(?! ?(?:Mobile|Unicom|Telecom))|CHINA(?! ?(?:MOBILE|UNICOM|TELECOM))|(?<![A-Za-z])(?:CN(?!2)|CHN)(?![A-Za-z])"
+    exclude-filter: "🇨🇳(?<!^(?=.*(?:[香台臺澳]|Hong|HONG|Tai[wp]|TAI[WP]|Maca|MACA|(?:HK|TW|MO)(?![A-Za-z]))).*)|回国|回國|中国(?![-_ (（]*(?:[香台澳]|移动|联通|电信))|中國(?![-_ (（]*(?:[香台臺澳]|移動|聯通|電信))|China(?![-_ (（]*(?:Mobile|Unicom|Telecom|Hong|Taiwan|Taipei|Maca[uo]|HK|TW|MO))|CHINA(?![-_ (（]*(?:MOBILE|UNICOM|TELECOM|HONG|TAIWAN|TAIPEI|MACA[UO]|HK|TW|MO))|(?<![A-Za-z])(?:CN(?!2|[-_ (（]*(?:HK|TW|MO))|CHN)(?![A-Za-z])"
   - name: 💳 Stripe
     type: select
     proxies: [ 🇺🇸 US, Proxy ]
     include-all: true
-    exclude-filter: "🇨🇳|回国|回國|中国(?![香台澳]|移动|联通|电信)|中國(?![香台澳]|移動|聯通|電信)|China(?! ?(?:Mobile|Unicom|Telecom))|CHINA(?! ?(?:MOBILE|UNICOM|TELECOM))|(?<![A-Za-z])(?:CN(?!2)|CHN)(?![A-Za-z])"
+    exclude-filter: "🇨🇳(?<!^(?=.*(?:[香台臺澳]|Hong|HONG|Tai[wp]|TAI[WP]|Maca|MACA|(?:HK|TW|MO)(?![A-Za-z]))).*)|回国|回國|中国(?![-_ (（]*(?:[香台澳]|移动|联通|电信))|中國(?![-_ (（]*(?:[香台臺澳]|移動|聯通|電信))|China(?![-_ (（]*(?:Mobile|Unicom|Telecom|Hong|Taiwan|Taipei|Maca[uo]|HK|TW|MO))|CHINA(?![-_ (（]*(?:MOBILE|UNICOM|TELECOM|HONG|TAIWAN|TAIPEI|MACA[UO]|HK|TW|MO))|(?<![A-Za-z])(?:CN(?!2|[-_ (（]*(?:HK|TW|MO))|CHN)(?![A-Za-z])"
   - name: 📈 Crypto
     type: select
     proxies: [ Proxy, 🇩🇪 DE, 🇺🇸 US ]
     include-all: true
-    exclude-filter: "🇨🇳|回国|回國|中国(?![香台澳]|移动|联通|电信)|中國(?![香台澳]|移動|聯通|電信)|China(?! ?(?:Mobile|Unicom|Telecom))|CHINA(?! ?(?:MOBILE|UNICOM|TELECOM))|(?<![A-Za-z])(?:CN(?!2)|CHN)(?![A-Za-z])"
+    exclude-filter: "🇨🇳(?<!^(?=.*(?:[香台臺澳]|Hong|HONG|Tai[wp]|TAI[WP]|Maca|MACA|(?:HK|TW|MO)(?![A-Za-z]))).*)|回国|回國|中国(?![-_ (（]*(?:[香台澳]|移动|联通|电信))|中國(?![-_ (（]*(?:[香台臺澳]|移動|聯通|電信))|China(?![-_ (（]*(?:Mobile|Unicom|Telecom|Hong|Taiwan|Taipei|Maca[uo]|HK|TW|MO))|CHINA(?![-_ (（]*(?:MOBILE|UNICOM|TELECOM|HONG|TAIWAN|TAIPEI|MACA[UO]|HK|TW|MO))|(?<![A-Za-z])(?:CN(?!2|[-_ (（]*(?:HK|TW|MO))|CHN)(?![A-Za-z])"
   - name: 🎮 Gaming
     type: select
     proxies: [ Proxy, DIRECT ]
     include-all: true
-    exclude-filter: "🇨🇳|回国|回國|中国(?![香台澳]|移动|联通|电信)|中國(?![香台澳]|移動|聯通|電信)|China(?! ?(?:Mobile|Unicom|Telecom))|CHINA(?! ?(?:MOBILE|UNICOM|TELECOM))|(?<![A-Za-z])(?:CN(?!2)|CHN)(?![A-Za-z])"
+    exclude-filter: "🇨🇳(?<!^(?=.*(?:[香台臺澳]|Hong|HONG|Tai[wp]|TAI[WP]|Maca|MACA|(?:HK|TW|MO)(?![A-Za-z]))).*)|回国|回國|中国(?![-_ (（]*(?:[香台澳]|移动|联通|电信))|中國(?![-_ (（]*(?:[香台臺澳]|移動|聯通|電信))|China(?![-_ (（]*(?:Mobile|Unicom|Telecom|Hong|Taiwan|Taipei|Maca[uo]|HK|TW|MO))|CHINA(?![-_ (（]*(?:MOBILE|UNICOM|TELECOM|HONG|TAIWAN|TAIPEI|MACA[UO]|HK|TW|MO))|(?<![A-Za-z])(?:CN(?!2|[-_ (（]*(?:HK|TW|MO))|CHN)(?![A-Za-z])"
   - name: 📍 IPinfo
     type: select
     proxies: [ Proxy, DIRECT ]
     include-all: true
-    exclude-filter: "🇨🇳|回国|回國|中国(?![香台澳]|移动|联通|电信)|中國(?![香台澳]|移動|聯通|電信)|China(?! ?(?:Mobile|Unicom|Telecom))|CHINA(?! ?(?:MOBILE|UNICOM|TELECOM))|(?<![A-Za-z])(?:CN(?!2)|CHN)(?![A-Za-z])"
+    exclude-filter: "🇨🇳(?<!^(?=.*(?:[香台臺澳]|Hong|HONG|Tai[wp]|TAI[WP]|Maca|MACA|(?:HK|TW|MO)(?![A-Za-z]))).*)|回国|回國|中国(?![-_ (（]*(?:[香台澳]|移动|联通|电信))|中國(?![-_ (（]*(?:[香台臺澳]|移動|聯通|電信))|China(?![-_ (（]*(?:Mobile|Unicom|Telecom|Hong|Taiwan|Taipei|Maca[uo]|HK|TW|MO))|CHINA(?![-_ (（]*(?:MOBILE|UNICOM|TELECOM|HONG|TAIWAN|TAIPEI|MACA[UO]|HK|TW|MO))|(?<![A-Za-z])(?:CN(?!2|[-_ (（]*(?:HK|TW|MO))|CHN)(?![A-Za-z])"
   - name: 🚀 Speedtest
     type: select
     proxies: [ DIRECT, Proxy ]
     include-all: true
-    exclude-filter: "🇨🇳|回国|回國|中国(?![香台澳]|移动|联通|电信)|中國(?![香台澳]|移動|聯通|電信)|China(?! ?(?:Mobile|Unicom|Telecom))|CHINA(?! ?(?:MOBILE|UNICOM|TELECOM))|(?<![A-Za-z])(?:CN(?!2)|CHN)(?![A-Za-z])"
+    exclude-filter: "🇨🇳(?<!^(?=.*(?:[香台臺澳]|Hong|HONG|Tai[wp]|TAI[WP]|Maca|MACA|(?:HK|TW|MO)(?![A-Za-z]))).*)|回国|回國|中国(?![-_ (（]*(?:[香台澳]|移动|联通|电信))|中國(?![-_ (（]*(?:[香台臺澳]|移動|聯通|電信))|China(?![-_ (（]*(?:Mobile|Unicom|Telecom|Hong|Taiwan|Taipei|Maca[uo]|HK|TW|MO))|CHINA(?![-_ (（]*(?:MOBILE|UNICOM|TELECOM|HONG|TAIWAN|TAIPEI|MACA[UO]|HK|TW|MO))|(?<![A-Za-z])(?:CN(?!2|[-_ (（]*(?:HK|TW|MO))|CHN)(?![A-Za-z])"
 
 rule-providers:
   direct:
     name: 本机与私有网络
     note: 无需下载远程规则即可访问本机和局域网。
     type: inline
-    behavior: classical
     payload:
       - DOMAIN-SUFFIX,localhost
       - DOMAIN-SUFFIX,local
@@ -173,7 +167,6 @@ rule-providers:
   lan:
     name: 局域网（Lan）
     type: http
-    behavior: classical
     url: https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/Lan/Lan.list
     interval: 86400
 
@@ -181,7 +174,6 @@ rule-providers:
     name: 国内 QUIC
     note: 国内站点的 QUIC 放行，排在拒绝其余 QUIC 的规则之前。
     type: inline
-    behavior: classical
     payload:
       - AND,((NETWORK,UDP),(DST-PORT,443),(GEOSITE,CN))
       - AND,((NETWORK,UDP),(DST-PORT,443),(GEOIP,CN,no-resolve))
@@ -189,7 +181,6 @@ rule-providers:
   block:
     name: QUIC 与 PCDN
     type: inline
-    behavior: classical
     payload:
       # QUIC
       - AND,((NETWORK,UDP),(DST-PORT,443))
@@ -203,7 +194,6 @@ rule-providers:
   proxyOverrides:
     name: 代理例外规则
     type: inline
-    behavior: classical
     payload:
       # Visual Studio
       - DOMAIN-SUFFIX,visualstudio.com
@@ -221,7 +211,6 @@ rule-providers:
   ipinfo:
     name: IP 检测
     type: inline
-    behavior: classical
     payload:
       - DOMAIN-SUFFIX,ipinfo.io
       - DOMAIN-SUFFIX,ipqualityscore.com
@@ -244,7 +233,6 @@ rule-providers:
     name: AI 服务（自维护）
     note: 补充上游 AI 规则集未收录或被流媒体规则集匹配的 AI 服务。
     type: inline
-    behavior: classical
     payload:
       # Windsurf
       - DOMAIN-SUFFIX,windsurf.com
@@ -295,7 +283,6 @@ rule-providers:
   stripe:
     name: Stripe
     type: inline
-    behavior: classical
     payload:
       - DOMAIN-SUFFIX,stripe.com
       - DOMAIN-SUFFIX,stripeassets.com
@@ -311,7 +298,6 @@ rule-providers:
     name: 加密货币（自维护）
     note: 上游 Crypto 列表之外的交易所与钱包。
     type: inline
-    behavior: classical
     payload:
       # Kraken
       - DOMAIN-SUFFIX,kraken.com
@@ -335,7 +321,6 @@ rule-providers:
     name: 美国本土服务
     note: 银行、证券、征信、运营商、物流和返利服务可能校验出口地区。
     type: inline
-    behavior: classical
     payload:
       # 美国信用局与信用评分
       - DOMAIN-SUFFIX,equifax.com
@@ -423,7 +408,6 @@ rule-providers:
   hkServices:
     name: 香港本土服务
     type: inline
-    behavior: classical
     payload:
       # HSBC HK
       - DOMAIN-SUFFIX,hsbc.com.hk
@@ -431,7 +415,6 @@ rule-providers:
   deServices:
     name: 德国本土服务
     type: inline
-    behavior: classical
     payload:
       # N26
       - DOMAIN-SUFFIX,n26.com
@@ -442,7 +425,6 @@ rule-providers:
     name: Apple 推送
     note: Apple 推送使用系统共享长连接（TCP 5223，备用端口 443）。为兼容不同地区的应用，使用 Proxy 策略组，不固定出口地区。
     type: inline
-    behavior: classical
     payload:
       - DOMAIN-SUFFIX,push.apple.com
 
@@ -461,7 +443,6 @@ rule-providers:
     name: PlayStation 下载
     note: PSN 游戏下载和系统更新使用境内 CDN，独立于其他 PSN 流量处理。此规则集补充上游游戏下载列表未收录的 PlayStation 域名。
     type: inline
-    behavior: classical
     payload:
       - DOMAIN-SUFFIX,dl.playstation.net
       - DOMAIN-SUFFIX,update.playstation.net
@@ -470,7 +451,6 @@ rule-providers:
     name: PlayStation Network
     note: 登录、商店与联机接口，与其他游戏平台同组。
     type: inline
-    behavior: classical
     payload:
       - DOMAIN-SUFFIX,playstation.com
       - DOMAIN-SUFFIX,playstation.net
@@ -484,7 +464,6 @@ rule-providers:
     name: Duolingo 的 .cn 入口
     note: 国际版应用也会请求 duolingo.cn。为支持课程和排行榜加载，该域名使用 Proxy 策略组，不固定出口地区。
     type: inline
-    behavior: classical
     payload:
       - DOMAIN-SUFFIX,duolingo.cn
 
@@ -492,14 +471,12 @@ rule-providers:
     name: PayPal 全部域名
     note: paypal.com.cn 指向全球站点，paypal.cn 为中国大陆站点。为保持出口 IP 一致，全部 PayPal 域名使用同一策略组。
     type: inline
-    behavior: classical
     payload:
       - DOMAIN-KEYWORD,paypal
 
   googleChina:
     name: Google 的国区域名
     type: inline
-    behavior: classical
     payload:
       # geosite:gfw 域名使用境外 DoH 解析，开发者镜像站点使用代理访问。
       - DOMAIN-SUFFIX,google.cn
@@ -514,7 +491,6 @@ rule-providers:
     name: 测速节点
     note: 境内运营商的 .cn 测速节点与测速站点统一使用 Speedtest 策略组，确保测速结果对应所选线路。
     type: inline
-    behavior: classical
     payload:
       - DOMAIN-KEYWORD,speedtest
 
@@ -522,7 +498,6 @@ rule-providers:
     name: 国区站点与国内 CDN
     note: 优先匹配中国大陆版服务和境内 CDN，避免命中上游聚合规则。
     type: inline
-    behavior: classical
     payload:
       # .cn 域名优先匹配境内规则，避免独立运营的中国大陆版服务误用国际版出口。
       # 国际版服务使用的 .cn 域名需在本规则之前匹配。
@@ -544,7 +519,6 @@ rule-providers:
   verification:
     name: 人机验证
     type: inline
-    behavior: classical
     payload:
       # Cloudflare Turnstile
       - DOMAIN,challenges.cloudflare.com
@@ -562,7 +536,6 @@ rule-providers:
   riskProfiling:
     name: 设备指纹
     type: inline
-    behavior: classical
     payload:
       # LexisNexis ThreatMetrix 设备指纹
       - DOMAIN-SUFFIX,online-metrix.net
@@ -577,7 +550,6 @@ rule-providers:
   googleShared:
     name: Google 公共资源
     type: inline
-    behavior: classical
     payload:
       # Google 静态资源、字体与地图
       - DOMAIN-SUFFIX,gstatic.com
@@ -608,7 +580,6 @@ rule-providers:
   sharedServices:
     name: 通用服务
     type: inline
-    behavior: classical
     payload:
       # 微软账号与 GitHub API
       - DOMAIN,login.live.com
@@ -648,126 +619,108 @@ rule-providers:
   steamCn:
     name: Steam 国区（SteamCN）
     type: http
-    behavior: classical
     url: https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/SteamCN/SteamCN.list
     interval: 86400
 
   gameCdn:
     name: 游戏下载（GameDownload）
     type: http
-    behavior: classical
     url: https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/Game/GameDownload/GameDownload.list
     interval: 86400
 
   speedtest:
     name: Speedtest
     type: http
-    behavior: classical
     url: https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/Speedtest/Speedtest.list
     interval: 86400
 
   aiSuite:
     name: AI Suite
     type: http
-    behavior: classical
     url: https://raw.githubusercontent.com/dler-io/Rules/main/Surge/Surge%203/Provider/AI%20Suite.list
     interval: 86400
 
   gemini:
     name: Gemini
     type: http
-    behavior: classical
     url: https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/Gemini/Gemini.list
     interval: 86400
 
   openai:
     name: OpenAI
     type: http
-    behavior: classical
     url: https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/OpenAI/OpenAI.list
     interval: 86400
 
   paypal:
     name: PayPal
     type: http
-    behavior: classical
     url: https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/PayPal/PayPal.list
     interval: 86400
 
   crypto:
     name: 加密货币（Crypto）
     type: http
-    behavior: classical
     url: https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/Crypto/Crypto.list
     interval: 86400
 
   blizzard:
     name: Blizzard
     type: http
-    behavior: classical
     url: https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/Blizzard/Blizzard.list
     interval: 86400
 
   discord:
     name: Discord
     type: http
-    behavior: classical
     url: https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/Discord/Discord.list
     interval: 86400
 
   ea:
     name: EA
     type: http
-    behavior: classical
     url: https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/EA/EA.list
     interval: 86400
 
   epic:
     name: Epic
     type: http
-    behavior: classical
     url: https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/Epic/Epic.list
     interval: 86400
 
   steam:
     name: Steam
     type: http
-    behavior: classical
     url: https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/Steam/Steam.list
     interval: 86400
 
   xbox:
     name: Xbox
     type: http
-    behavior: classical
     url: https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/Xbox/Xbox.list
     interval: 86400
 
   duolingo:
     name: Duolingo
     type: http
-    behavior: classical
     url: https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/Duolingo/Duolingo.list
     interval: 86400
 
   reddit:
     name: Reddit
     type: http
-    behavior: classical
     url: https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/Reddit/Reddit.list
     interval: 86400
 
   twitter:
     name: Twitter
     type: http
-    behavior: classical
     url: https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/Twitter/Twitter.list
     interval: 86400
 
   cloudPlatforms:
     name: 公共云与 CDN
     type: inline
-    behavior: classical
     payload:
       - DOMAIN-SUFFIX,amazonaws.com
       - DOMAIN-SUFFIX,cloudfront.net
@@ -776,35 +729,30 @@ rule-providers:
   streaming:
     name: 流媒体（GlobalMedia）
     type: http
-    behavior: classical
     url: https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/GlobalMedia/GlobalMedia_All_No_Resolve.list
     interval: 86400
 
   china:
     name: 国内站点（China）
     type: http
-    behavior: classical
     url: https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/China/China_All_No_Resolve.list
     interval: 86400
 
   wechat:
     name: 微信（WeChat）
     type: http
-    behavior: classical
     url: https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/WeChat/WeChat.list
     interval: 86400
 
   google:
     name: Google
     type: http
-    behavior: classical
     url: https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/Google/Google.list
     interval: 86400
 
   proxy:
     name: 全球代理（Proxy）
     type: http
-    behavior: classical
     url: https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Surge/Proxy/Proxy_All_No_Resolve.list
     interval: 86400
 

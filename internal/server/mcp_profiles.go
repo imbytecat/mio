@@ -5,10 +5,13 @@ import (
 	"errors"
 	"strings"
 
+	"connectrpc.com/connect/v2"
+
 	"github.com/imbytecat/mio/docs"
 	v1 "github.com/imbytecat/mio/gen/mio/v1"
 	"github.com/imbytecat/mio/internal/auth"
 	"github.com/imbytecat/mio/internal/profile"
+	"github.com/imbytecat/mio/internal/yaml/tree"
 )
 
 // The public MCP shapes deliberately omit device tokens, raw subscription
@@ -20,6 +23,8 @@ type agentProfile struct {
 	Revision    int64  `json:"revision"`
 	Unpublished bool   `json:"unpublished_changes"`
 	Published   int32  `json:"published_version"`
+	Errors      int    `json:"published_errors"`
+	Warnings    int    `json:"published_warnings"`
 	Updated     int64  `json:"updated_at"`
 }
 
@@ -33,11 +38,27 @@ func (t agentTools) listProfiles(ctx context.Context, key auth.MCPKey, _ struct{
 	if err != nil {
 		return out, err
 	}
+	found, err := t.profiles.ListProblems(ctx, &v1.ListProblemsRequest{ProfileId: key.ProfileID})
+	if err != nil {
+		return out, err
+	}
+	problems := map[string][]*v1.Diagnostic{}
+	for _, p := range found.Profiles {
+		problems[p.ProfileId] = p.Problems
+	}
 	for _, p := range reply.Profiles {
 		if key.ProfileID != "" && key.ProfileID != p.Id {
 			continue
 		}
-		out.Profiles = append(out.Profiles, agentProfile{p.Id, p.Name, p.DraftRev, p.Dirty, p.Published.GetNumber(), p.Updated})
+		item := agentProfile{ID: p.Id, Name: p.Name, Revision: p.DraftRev, Unpublished: p.Dirty, Published: p.Published.GetNumber(), Updated: p.Updated}
+		for _, d := range problems[p.Id] {
+			if d.Level == v1.Severity_SEVERITY_ERROR {
+				item.Errors++
+			} else {
+				item.Warnings++
+			}
+		}
+		out.Profiles = append(out.Profiles, item)
 	}
 	return out, nil
 }
@@ -53,12 +74,13 @@ func (t agentTools) guide(context.Context, auth.MCPKey, struct{}) (agentGuide, e
 // agentSetting is a setting of one client, by its place in the profile's
 // section for the client.
 type agentSetting struct {
-	Key     string   `json:"key"`
+	Path    []string `json:"path"`
 	Label   string   `json:"label"`
 	Hint    string   `json:"hint,omitempty"`
 	Kind    string   `json:"kind"`
 	Default string   `json:"default,omitempty"`
 	Values  []string `json:"values,omitempty"`
+	Groups  []string `json:"group_types_or_strategies,omitempty"`
 }
 type agentTarget struct {
 	ID            string         `json:"id"`
@@ -78,7 +100,7 @@ func (t agentTools) listTargets(ctx context.Context, _ auth.MCPKey, _ struct{}) 
 	}
 	setting := func(set *v1.Setting) agentSetting {
 		kind, _ := enumKey(settingKinds, set.Kind)
-		return agentSetting{strings.Join(set.Path, "."), set.Label, set.Hint, kind, set.Default, mapSlice(set.Options, (*v1.SettingOption).GetValue)}
+		return agentSetting{set.Path, set.Label, set.Hint, kind, set.Default, mapSlice(set.Options, (*v1.SettingOption).GetValue), set.Groups}
 	}
 	return agentTargets{Targets: mapSlice(reply.Targets, func(item *v1.Target) agentTarget {
 		out := agentTarget{ID: item.Id, Name: item.Name, Requires: item.Requires, Settings: []agentSetting{}, GroupSettings: mapSlice(item.GroupSettings, setting)}
@@ -172,47 +194,46 @@ func (t agentTools) getConfig(ctx context.Context, key auth.MCPKey, in getConfig
 	if in.Version == 0 {
 		return agentConfig{YAML: p.Draft, Revision: p.Info.DraftRev}, nil
 	}
-	// Look up the local version number in this profile. Never accept an
-	// absolute version row ID from a caller.
-	versions, err := t.profiles.ListVersions(ctx, &v1.ListVersionsRequest{ProfileId: in.ProfileID})
-	if err != nil {
-		return agentConfig{}, err
+	v, err := t.profiles.GetVersion(ctx, &v1.GetVersionRequest{ProfileId: in.ProfileID, Number: in.Version})
+	if connect.CodeOf(err) == connect.CodeNotFound {
+		return agentConfig{}, errors.New("没有找到指定的发布版本")
 	}
-	for _, info := range versions.Versions {
-		if info.Number != in.Version {
-			continue
-		}
-		v, err := t.profiles.GetVersion(ctx, &v1.GetVersionRequest{Id: info.Id})
-		if err != nil {
-			return agentConfig{}, err
-		}
-		if v.Profile != in.ProfileID {
-			return agentConfig{}, errProfileDenied
-		}
-		return agentConfig{YAML: v.Body, Version: in.Version}, nil
-	}
-	return agentConfig{}, errors.New("没有找到指定的发布版本")
+	return agentConfig{YAML: v.GetBody(), Version: in.Version}, err
 }
 
 type resolveArg struct {
 	selectionArg
-	Target  string `json:"target" jsonschema:"要测试的域名、网址或 IP 地址"`
-	Network string `json:"network,omitempty" jsonschema:"tcp 或 udp，默认为 tcp"`
+	Destination string `json:"destination" jsonschema:"要测试的域名、网址或 IP 地址"`
+	Network     string `json:"network,omitempty" jsonschema:"tcp 或 udp，默认为 tcp"`
 }
 
 type agentDecision struct {
-	Matched    bool   `json:"matched"`
-	Policy     string `json:"policy,omitempty"`
-	RuleNumber int32  `json:"rule_number,omitempty"`
-	Line       int32  `json:"line,omitempty"`
-	Rule       string `json:"rule,omitempty"`
-	Group      string `json:"group,omitempty"`
+	Matched  bool   `json:"matched"`
+	Outbound string `json:"outbound,omitempty"`
+	// Path is where that leads, by way of the members groups use by default.
+	Path       []string `json:"path,omitempty"`
+	RuleNumber int32    `json:"rule_number,omitempty"`
+	Line       int32    `json:"line,omitempty"`
+	Rule       string   `json:"rule,omitempty"`
+	Group      string   `json:"group,omitempty"`
+	// Entry is what in a rule set or Geo database matched.
+	Entry string `json:"matched_entry,omitempty"`
 	// Undecided counts the rules before the match that only a device can
 	// decide. They may match first there.
-	Undecided      int              `json:"undecided"`
-	UndecidedRules []agentUndecided `json:"undecided_rules,omitempty"`
+	Undecided      int            `json:"undecided"`
+	UndecidedRules []agentWaiting `json:"undecided_rules,omitempty"`
+	// Skipped are the rules before the match that fit as well, but lead where
+	// the connection does not go.
+	SkippedRules []agentWaiting `json:"skipped_rules,omitempty"`
+	// Host and Addresses are what the rules see because of the config's hosts.
+	Host      string   `json:"host,omitempty"`
+	Addresses []string `json:"addresses,omitempty"`
+	// Mode is that of a config that does not go by rules.
+	Mode string `json:"mode,omitempty"`
+	// OtherRules are the clients whose sections have rules of their own.
+	OtherRules []string `json:"clients_with_own_rules,omitempty"`
 }
-type agentUndecided struct {
+type agentWaiting struct {
 	Line   int32  `json:"line"`
 	Rule   string `json:"rule"`
 	Reason string `json:"reason"`
@@ -231,25 +252,32 @@ func (t agentTools) resolve(ctx context.Context, key auth.MCPKey, in resolveArg)
 	default:
 		return agentDecision{}, errors.New("网络类型仅支持 tcp 或 udp")
 	}
-	res, err := t.config.Resolve(ctx, &v1.ResolveRequest{Text: text, Target: in.Target, Network: network})
+	res, err := t.config.Resolve(ctx, &v1.ResolveRequest{Text: text, Destination: in.Destination, Network: network})
 	if err != nil {
 		if key.Access == auth.MCPInspect {
-			return agentDecision{}, errors.New("无法测试分流，请检查目标地址或配置")
+			return agentDecision{}, errors.New("无法测试分流，请检查要测试的地址或配置")
 		}
 		return agentDecision{}, err
 	}
-	out := agentDecision{Undecided: len(res.Unknown)}
+	out := agentDecision{Undecided: len(res.Unknown), Mode: res.Mode, OtherRules: res.Clients}
 	if res.Match != nil {
 		out.Matched = true
-		out.Policy = res.Match.Target
+		out.Outbound = res.Match.Outbound
 		out.RuleNumber = res.Match.Index + 1
 		out.Line = res.Match.Line
 	}
 	// Rules are part of the draft.
 	if key.Access >= auth.MCPRead {
-		out.Rule, out.Group = res.Match.GetRule(), res.Match.GetGroup()
-		for _, r := range res.Unknown[:min(len(res.Unknown), 20)] {
-			out.UndecidedRules = append(out.UndecidedRules, agentUndecided{r.Line, r.Rule, r.Reason})
+		out.Rule, out.Group, out.Entry, out.Path = res.Match.GetRule(), res.Match.GetGroup(), res.Match.GetDetail(), res.Way
+		first := func(list []*v1.RuleMatch) []agentWaiting {
+			return mapSlice(list[:min(len(list), 20)], func(r *v1.RuleMatch) agentWaiting { return agentWaiting{r.Line, r.Rule, r.Reason} })
+		}
+		out.UndecidedRules, out.SkippedRules = first(res.Unknown), first(res.Skipped)
+		if res.Asked != "" {
+			out.Host = res.Host
+		}
+		if res.Host != "" {
+			out.Addresses = res.Addresses
 		}
 	}
 	return out, nil
@@ -262,13 +290,15 @@ type listNodesArg struct {
 	Limit  int    `json:"limit,omitempty" jsonschema:"最多返回 100 项，默认 50"`
 }
 type agentNode struct {
-	Name   string `json:"name"`
-	Type   string `json:"type"`
-	Source string `json:"source"`
+	Name     string `json:"name"`
+	Type     string `json:"type"`
+	Provider string `json:"provider"`
 }
 type agentNodes struct {
 	Total int         `json:"total"`
 	Nodes []agentNode `json:"nodes"`
+	// Missing says of which providers there are none, and why.
+	Missing []string `json:"missing,omitempty"`
 }
 
 func (t agentTools) listNodes(ctx context.Context, key auth.MCPKey, in listNodesArg) (agentNodes, error) {
@@ -282,12 +312,12 @@ func (t agentTools) listNodes(ctx context.Context, key auth.MCPKey, in listNodes
 	if in.Limit == 0 {
 		in.Limit = 50
 	}
-	reply, err := t.config.Inspect(ctx, &v1.InspectRequest{Text: text})
+	reply, err := t.config.Inspect(ctx, &v1.InspectRequest{Text: text, Wait: true})
 	if err != nil {
 		return agentNodes{}, err
 	}
 	if e := reply.Inspection.Error; e != nil {
-		return agentNodes{}, &profile.SyntaxError{Line: int(e.Line), Message: e.Message}
+		return agentNodes{}, &tree.SyntaxError{Line: int(e.Line), Message: e.Message}
 	}
 	query := strings.ToLower(strings.TrimSpace(in.Query))
 	out := agentNodes{Nodes: []agentNode{}}
@@ -296,9 +326,14 @@ func (t agentTools) listNodes(ctx context.Context, key auth.MCPKey, in listNodes
 			continue
 		}
 		if out.Total >= in.Offset && len(out.Nodes) < in.Limit {
-			out.Nodes = append(out.Nodes, agentNode{n.Name, n.Type, n.Source})
+			out.Nodes = append(out.Nodes, agentNode{n.Name, n.Type, n.Provider})
 		}
 		out.Total++
+	}
+	for _, d := range reply.Inspection.Diagnostics {
+		if (d.Code == profile.Unavailable || d.Code == profile.MissingSource) && strings.HasPrefix(placeOf(d.Path), "proxy-providers.") {
+			out.Missing = append(out.Missing, d.Message)
+		}
 	}
 	return out, nil
 }

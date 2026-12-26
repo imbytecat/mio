@@ -1,10 +1,30 @@
 import { afterEach, describe, expect, it } from 'vitest'
 
+import { parseDoc } from '@/lib/yaml/doc'
 import { useEditor } from '@/store/editor'
 
-import { intentFor } from './problems'
+import { intentFor, onItsPage } from './problems'
 
-afterEach(() => useEditor.setState({ text: '' }))
+afterEach(() => useEditor.setState({ text: '', inspection: null }))
+
+describe('onItsPage', () => {
+  it('leaves out the name of the group', () => {
+    const doc = parseDoc('proxy-groups: [{name: 甲}, {name: 自动}]\nproxies: [{name: 甲}]\n')
+    const said = (message: string, path: (string | number)[]) =>
+      onItsPage(doc, [{ level: 'error', path, line: 1, message }])[0]?.message
+    expect(said('策略组「自动」没有成员：添加 proxies', ['proxy-groups', 1])).toBe(
+      '没有成员：添加 proxies',
+    )
+    expect(said('策略组「自动」的 mihomo.timeout 需要是整数', ['proxy-groups', 1, 'mihomo'])).toBe(
+      'mihomo.timeout 需要是整数',
+    )
+    expect(said('策略组循环引用：自动 → 自动', ['proxy-groups', 1])).toBe(
+      '策略组循环引用：自动 → 自动',
+    )
+    expect(said('策略组「甲」', ['proxy-groups', 0])).toBe('策略组「甲」')
+    expect(said('策略组「甲」无效', ['proxies', 0])).toBe('策略组「甲」无效')
+  })
+})
 
 describe('intentFor', () => {
   it('leads to the row of a setting', () => {
@@ -26,15 +46,20 @@ describe('intentFor', () => {
   })
 
   it('leads to groups, nodes, sources and rules by what names them', () => {
+    const node = { provider: '', type: 'ss' }
+    const found = { diagnostics: [], providers: {}, ruleSets: {}, groups: {} }
     useEditor.setState({
-      text: 'proxies: [{name: 甲, type: ss}]\nproxy-groups: [{name: A}, {name: B}, {}]\n',
+      text: 'proxies: [{name: 甲, type: ss}, "ss://a"]\nproxy-groups: [{name: A}, {name: B}, {}, 丙]\n',
+      inspection: { ...found, nodes: ['甲', '乙'].map((name) => ({ ...node, name })) },
     })
-    expect(intentFor({ path: ['proxy-groups', 1, 'proxies', 0] })).toEqual({
-      kind: 'group',
-      name: 'B',
-    })
-    expect(intentFor({ path: ['proxy-groups', 2] })).toBeUndefined()
+    const path = ['proxy-groups', 1, 'proxies', 0]
+    expect(intentFor({ path, line: 2 })).toEqual({ kind: 'group', name: 'B', path, line: 2 })
+    const nameless = ['proxy-groups', 2, 'name']
+    expect(intentFor({ path: nameless })).toEqual({ kind: 'group', name: '', path: nameless })
+    expect(intentFor({ path: ['proxy-groups', 3], line: 2 })).toEqual({ kind: 'line', line: 2 })
     expect(intentFor({ path: ['proxies', 0] })).toEqual({ kind: 'proxy', name: '甲' })
+    expect(intentFor({ path: ['proxies', 1] })).toEqual({ kind: 'proxy', name: '乙' })
+    expect(intentFor({ path: ['proxies', 2] })).toEqual({ kind: 'proxy', name: '' })
     expect(intentFor({ path: ['proxy-providers', 'sub', 'url'] })).toEqual({
       kind: 'proxy-provider',
       name: 'sub',

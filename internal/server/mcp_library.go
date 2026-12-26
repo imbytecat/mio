@@ -2,10 +2,12 @@ package server
 
 import (
 	"context"
+	"slices"
 	"strings"
 
 	v1 "github.com/imbytecat/mio/gen/mio/v1"
 	"github.com/imbytecat/mio/internal/auth"
+	"github.com/imbytecat/mio/internal/profile"
 	"github.com/imbytecat/mio/internal/ruleset"
 	"github.com/imbytecat/mio/internal/source"
 )
@@ -13,10 +15,9 @@ import (
 // agentResource is an entry of the shared library. Where it is downloaded
 // from and what it holds stay out: the url is how configs refer to it.
 type agentResource struct {
-	Name     string `json:"name"`
-	URL      string `json:"url"`
-	Kind     string `json:"kind"`
-	Behavior string `json:"behavior,omitempty"`
+	Name string `json:"name"`
+	URL  string `json:"url"`
+	Kind string `json:"kind"`
 	agentResourceState
 }
 type agentResourceState struct {
@@ -48,16 +49,17 @@ func (t agentTools) listLibrary(ctx context.Context, key auth.MCPKey, _ struct{}
 		if err != nil {
 			return out, err
 		}
-		visible = func(url string) bool { return strings.Contains(p.Draft, url) }
+		used := profile.Uses([]byte(p.Draft))
+		visible = func(id string) bool { return slices.Contains(used, id) }
 	}
 	sources, err := t.sources.ListSources(ctx, &v1.ListSourcesRequest{})
 	if err != nil {
 		return out, err
 	}
 	for _, src := range sources.Sources {
-		if url := source.Ref(src.Id); visible(url) {
+		if visible(src.Id) {
 			kind, _ := enumKey(sourceKinds, src.Spec.Kind)
-			out.Sources = append(out.Sources, agentResource{src.Spec.Name, url, string(kind), "", resourceState(src.State)})
+			out.Sources = append(out.Sources, agentResource{src.Spec.Name, source.Ref(src.Id), string(kind), resourceState(src.State)})
 		}
 	}
 	sets, err := t.sets.ListRuleSets(ctx, &v1.ListRuleSetsRequest{})
@@ -65,10 +67,9 @@ func (t agentTools) listLibrary(ctx context.Context, key auth.MCPKey, _ struct{}
 		return out, err
 	}
 	for _, set := range sets.RuleSets {
-		if url := ruleset.Ref(set.Id); visible(url) {
+		if visible(set.Id) {
 			kind, _ := enumKey(ruleKinds, set.Spec.Kind)
-			behavior, _ := enumKey(behaviors, set.Spec.Behavior)
-			out.RuleSets = append(out.RuleSets, agentResource{set.Spec.Name, url, string(kind), behavior, resourceState(set.State)})
+			out.RuleSets = append(out.RuleSets, agentResource{set.Spec.Name, ruleset.Ref(set.Id), string(kind), resourceState(set.State)})
 		}
 	}
 	return out, nil

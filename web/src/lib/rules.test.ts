@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
+import { edit, ensureSeq, seqOf } from './config'
 import {
   activeRules,
   allRules,
@@ -10,14 +11,16 @@ import {
   newRuleItem,
   readRules,
   removeEntry,
+  rerouted,
   settle,
+  splitRule,
   ungroup,
   writeRules,
   type RuleEntry,
   type RuleGroup,
   type RuleItem,
 } from './rules'
-import { edit, ensureSeq, parseDoc, seqOf } from './yaml'
+import { parseDoc } from './yaml/doc'
 
 const text = `mode: rule
 # 规则从上到下匹配
@@ -302,6 +305,38 @@ describe('writing rules', () => {
     )
   })
 
+  it('leaves alone what is commented out of a group', () => {
+    const off = `rules:
+  - name: 组
+    rules:
+      # - DOMAIN,old,P
+  - name: 空
+    rules: []
+  # 甲
+  - DOMAIN,a.com,P
+`
+    expect(change(off, () => {})).toBe(off)
+    expect(change(off, (e) => removeEntry(e, group(e, '空')))).toBe(
+      off.replace('  - name: 空\n    rules: []\n', ''),
+    )
+    const into = (name: string) =>
+      change(off, (e) => moveEntry(e, rule(e, 'DOMAIN,a.com,P'), 'last', group(e, name)))
+    expect(into('空')).toBe(
+      off.replace(' []\n  # 甲\n  - DOMAIN,a.com,P\n', '\n      # 甲\n      - DOMAIN,a.com,P\n'),
+    )
+    expect(into('组')).toBe(`rules:
+  - name: 组
+    rules:
+      # 甲
+      - DOMAIN,a.com,P
+      # - DOMAIN,old,P
+  - name: 空
+    rules: []
+`)
+    const bare = 'rules:\n  - name: 组\n    rules:\n  - name: 空\n  - MATCH,P\n'
+    expect(change(bare, () => {})).toBe(bare)
+  })
+
   it('keeps what it cannot read until it is replaced', () => {
     const odd =
       'rules:\n  - {rule: "DOMAIN,a.com,P", foo: 1}\n  - [1]\n  - {note: x}\n  - MATCH,P\n'
@@ -349,6 +384,8 @@ describe('moving entries', () => {
     expect(moved((e) => moveEntry(e, at(e, 'a'), 'last', group(e, '空')))).toBe(
       '组[b.com c.com] 空[a.com] d.com P',
     )
+    // Not beside one of its own rules.
+    expect(moved((e) => moveEntry(e, group(e, '组'), 'above', at(e, 'c')))).toBe(moved(() => {}))
     expect(moved((e) => moveEntry(e, at(e, 'd'), 'below', at(e, 'b')))).toBe(
       'a.com 组[b.com d.com c.com] 空[] P',
     )
@@ -400,5 +437,23 @@ describe('moving entries', () => {
   it('removes rules and groups', () => {
     expect(moved((e) => removeEntry(e, at(e, 'b')))).toBe('a.com 组[c.com] 空[] d.com P')
     expect(moved((e) => removeEntry(e, group(e, '组')))).toBe('a.com 空[] d.com P')
+  })
+})
+
+describe('splitRule', () => {
+  it('follows Mihomo', () => {
+    expect(splitRule('DOMAIN-SUFFIX, a.com ,Proxy,no-resolve')).toEqual({
+      type: 'DOMAIN-SUFFIX',
+      payload: 'a.com',
+      outbound: 'Proxy',
+      params: ['no-resolve'],
+    })
+    expect(splitRule('AND,((DOMAIN,a.com),(NETWORK,udp)),REJECT')).toMatchObject({
+      payload: '((DOMAIN,a.com),(NETWORK,udp))',
+      outbound: 'REJECT',
+    })
+    expect(splitRule('match,Proxy')).toMatchObject({ type: 'MATCH', outbound: 'Proxy' })
+    expect(rerouted('IP-CIDR,1.1.1.0/24,A,no-resolve', 'B')).toBe('IP-CIDR,1.1.1.0/24,B,no-resolve')
+    expect(rerouted('OR,((DOMAIN,a),(DOMAIN,b)),A', 'B')).toBe('OR,((DOMAIN,a),(DOMAIN,b)),B')
   })
 })

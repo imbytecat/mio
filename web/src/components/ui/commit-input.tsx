@@ -1,5 +1,5 @@
 import { EyeIcon, EyeOffIcon } from 'lucide-react'
-import { useState, type ComponentProps } from 'react'
+import { useId, useState, type ComponentProps } from 'react'
 
 import { useDraft } from '@/lib/use-draft'
 import { cn } from '@/lib/utils'
@@ -41,9 +41,10 @@ export function CommitInput({
   mono?: boolean | undefined
 } & Pick<
   ComponentProps<'input'>,
-  'id' | 'placeholder' | 'inputMode' | 'disabled' | 'className' | 'aria-label'
+  'placeholder' | 'inputMode' | 'disabled' | 'className' | 'aria-label'
 >) {
   const [shown, setShown] = useState(false)
+  const reason = useId()
   const { field, refused } = useDraft(
     value,
     (typed) => {
@@ -63,7 +64,7 @@ export function CommitInput({
         <Input
           {...props}
           {...field}
-          aria-invalid={Boolean(problem)}
+          {...(problem && { 'aria-invalid': true, 'aria-describedby': reason })}
           type={secret && !shown ? 'password' : 'text'}
           // Keep password managers from filling in or saving the secret.
           autoComplete={secret ? 'new-password' : 'off'}
@@ -82,7 +83,11 @@ export function CommitInput({
           </button>
         )}
       </div>
-      {problem && <p className="text-xs text-destructive">{problem}</p>}
+      {problem && (
+        <p id={reason} className="text-xs leading-relaxed text-destructive">
+          {problem}
+        </p>
+      )}
     </div>
   )
 }

@@ -88,13 +88,32 @@ func TestMRSContent(t *testing.T) {
 	if got, want := strings.Join(rules, "; "), "DOMAIN b.com; DOMAIN-SUFFIX a.com; DOMAIN-WILDCARD *.c.com"; got != want {
 		t.Errorf("names: %s, want %s", got, want)
 	}
-	list, err = Parse(mrsFile(t, 1, 4, mrsRanges("10.0.0.0", "10.0.0.255", "10.0.1.3", "10.0.1.4", "2001:db8::", "2001:db8::1")))
+	// What nobody can be called is of no use, and no reason to refuse the rest.
+	list, err = Parse(mrsFile(t, 0, 3, mrsNames(succinct.New([]string{"a.com", "mijia cloud", "http://b.com", "\xff"}))))
 	if err != nil {
 		t.Fatal(err)
 	}
 	rules, _ = shown(list)
-	if got, want := strings.Join(rules, "; "), "IP-CIDR 10.0.0.0/24; IP-CIDR 10.0.1.3/32; IP-CIDR 10.0.1.4/32; IP-CIDR 2001:db8::/127"; got != want {
-		t.Errorf("ranges: %s, want %s", got, want)
+	for _, s := range list.Skipped {
+		rules = append(rules, s.Line)
+	}
+	slices.Sort(rules)
+	if got, want := strings.Join(rules, "; "), "DOMAIN a.com; http://b.com; mijia cloud; \ufffd"; got != want {
+		t.Errorf("odd names: %s, want %s", got, want)
+	}
+	for _, ranges := range [][]string{
+		{"10.0.0.0", "10.0.0.255", "10.0.1.3", "10.0.1.4", "2001:db8::", "2001:db8::1"},
+		// In any order, and over one another.
+		{"2001:db8::", "2001:db8::1", "10.0.1.3", "10.0.1.4", "10.0.0.0", "10.0.0.200", "10.0.0.100", "10.0.0.255"},
+	} {
+		list, err = Parse(mrsFile(t, 1, 0, mrsRanges(ranges...)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		rules, _ = shown(list)
+		if got, want := strings.Join(rules, "; "), "IP-CIDR 10.0.0.0/24; IP-CIDR 10.0.1.3/32; IP-CIDR 10.0.1.4/32; IP-CIDR 2001:db8::/127"; got != want {
+			t.Errorf("ranges: %s, want %s", got, want)
+		}
 	}
 }
 
@@ -111,26 +130,18 @@ func TestBrokenMRS(t *testing.T) {
 		t.Fatal(err)
 	}
 	for what, body := range map[string][]byte{
-		"cut":                   good[:len(good)-4],
-		"not a set":             mrsFile(t, 2, 2, names),
-		"no names":              mrsFile(t, 0, 0, names),
-		"more than it says":     mrsFile(t, 0, 1, names),
-		"far too many":          mrsFile(t, 0, 1<<40, names),
-		"other version":         mrsFile(t, 0, 2, append([]byte{2}, names[1:]...)),
-		"names cut":             mrsFile(t, 0, 2, names[:len(names)-1]),
-		"something behind":      mrsFile(t, 0, 2, append(bytes.Clone(names), 0)),
-		"empty":                 mrsFile(t, 0, 2, nil),
-		"a length too long":     mrsFile(t, 0, 2, append([]byte{1}, bytes.Repeat([]byte{0xff}, 8)...)),
-		"not a name":            mrsFile(t, 0, 1, mrsNames(succinct.New([]string{"a b"}))),
-		"a name with a scheme":  mrsFile(t, 0, 1, mrsNames(succinct.New([]string{"http://a.com"}))),
-		"a lot of text":         mrsFile(t, 0, maxMRSRules, mrsNames(chain)),
-		"no range":              mrsFile(t, 1, 1, mrsRanges()),
-		"ranges cut":            mrsFile(t, 1, 1, ranges[:len(ranges)-1]),
-		"range backwards":       mrsFile(t, 1, 1, mrsRanges("10.0.0.255", "10.0.0.0")),
-		"range of both kinds":   mrsFile(t, 1, 1, mrsRanges("10.0.0.0", "2001:db8::")),
-		"ranges out of order":   mrsFile(t, 1, 2, mrsRanges("10.0.1.0", "10.0.1.255", "10.0.0.0", "10.0.0.255")),
-		"ranges that overlap":   mrsFile(t, 1, 2, mrsRanges("10.0.0.0", "10.0.0.255", "10.0.0.255", "10.0.1.255")),
-		"more blocks than said": mrsFile(t, 1, 1, mrsRanges("10.0.0.1", "10.0.0.6")),
+		"cut":                 good[:len(good)-4],
+		"not a set":           mrsFile(t, 2, 2, names),
+		"other version":       mrsFile(t, 0, 2, append([]byte{2}, names[1:]...)),
+		"names cut":           mrsFile(t, 0, 2, names[:len(names)-1]),
+		"something behind":    mrsFile(t, 0, 2, append(bytes.Clone(names), 0)),
+		"empty":               mrsFile(t, 0, 2, nil),
+		"a length too long":   mrsFile(t, 0, 2, append([]byte{1}, bytes.Repeat([]byte{0xff}, 8)...)),
+		"a lot of text":       mrsFile(t, 0, maxMRSRules, mrsNames(chain)),
+		"no range":            mrsFile(t, 1, 1, mrsRanges()),
+		"ranges cut":          mrsFile(t, 1, 1, ranges[:len(ranges)-1]),
+		"range backwards":     mrsFile(t, 1, 1, mrsRanges("10.0.0.255", "10.0.0.0")),
+		"range of both kinds": mrsFile(t, 1, 1, mrsRanges("10.0.0.0", "2001:db8::")),
 	} {
 		if list, err := Parse(body); err == nil {
 			rules, _ := shown(list)

@@ -10,7 +10,7 @@ import type { Message, UnknownEnum } from "@bufbuild/protobuf";
  * Describes the file mio/v1/source.proto.
  */
 export const file_mio_v1_source: GenFile = /*@__PURE__*/
-  fileDesc("ChNtaW8vdjEvc291cmNlLnByb3RvEgZtaW8udjEiKQoGUmVuYW1lEg8KB3BhdHRlcm4YASABKAkSDgoGdGFyZ2V0GAIgASgJIh4KDEhlYWRlclZhbHVlcxIOCgZ2YWx1ZXMYASADKAki6gMKClNvdXJjZVNwZWMSDAoEbmFtZRgBIAEoCRIgCgRraW5kGAIgASgOMhIubWlvLnYxLlNvdXJjZUtpbmQSCwoDdXJsGAMgASgJEi4KBmhlYWRlchgEIAMoCzIeLm1pby52MS5Tb3VyY2VTcGVjLkhlYWRlckVudHJ5Eg0KBXByb3h5GAUgASgJEhgKEGludGVydmFsX3NlY29uZHMYBiABKAUSDQoFbm9kZXMYByABKAkSDgoGZmlsdGVyGAggASgJEhYKDmV4Y2x1ZGVfZmlsdGVyGAkgASgJEhQKDGV4Y2x1ZGVfdHlwZRgKIAEoCRIeCgZyZW5hbWUYCyADKAsyDi5taW8udjEuUmVuYW1lEh4KBGZsYWcYDCABKA4yEC5taW8udjEuRmxhZ01vZGUSDgoGcHJlZml4GA0gASgJEg4KBnN1ZmZpeBgOIAEoCRIoCgNzZXQYDyADKAsyGy5taW8udjEuU291cmNlU3BlYy5TZXRFbnRyeRpDCgtIZWFkZXJFbnRyeRILCgNrZXkYASABKAkSIwoFdmFsdWUYAiABKAsyFC5taW8udjEuSGVhZGVyVmFsdWVzOgI4ARoqCghTZXRFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAg6AjgBIosBCgZTb3VyY2USCgoCaWQYASABKAkSIAoEc3BlYxgCIAEoCzISLm1pby52MS5Tb3VyY2VTcGVjEg8KB2NyZWF0ZWQYAyABKAMSDwoHdXBkYXRlZBgEIAEoAxIiCgVzdGF0ZRgFIAEoCzITLm1pby52MS5Tb3VyY2VTdGF0ZRINCgV1c2VycxgGIAMoCSJICgVVc2FnZRIOCgZ1cGxvYWQYASABKAMSEAoIZG93bmxvYWQYAiABKAMSDQoFdG90YWwYAyABKAMSDgoGZXhwaXJlGAQgASgDIsQBCgtTb3VyY2VTdGF0ZRIkCgZzdGF0dXMYASABKA4yFC5taW8udjEuU291cmNlU3RhdHVzEg8KB2ZldGNoZWQYAiABKAMSDQoFZXJyb3IYAyABKAkSHAoFdXNhZ2UYBCABKAsyDS5taW8udjEuVXNhZ2USDQoFY291bnQYBSABKAUSDQoFdG90YWwYBiABKAUSDwoHc2tpcHBlZBgHIAEoBRISCgpyZWZyZXNoaW5nGAggASgIEg4KBmZvcm1hdBgJIAEoCSJ/CgROb2RlEgwKBG5hbWUYASABKAkSDAoEdHlwZRgCIAEoCRIOCgZzZXJ2ZXIYAyABKAkSDAoEcG9ydBgEIAEoBRIOCgZkaWFsZXIYBSABKAkSCwoDdWRwGAYgASgIEg4KBnNvdXJjZRgHIAEoCRIQCghvcmlnaW5hbBgIIAEoCSJdCgtQcmV2aWV3Tm9kZRINCgVpbmRleBgBIAEoBRIaCgRub2RlGAIgASgLMgwubWlvLnYxLk5vZGUSIwoHZHJvcHBlZBgDIAEoDjISLm1pby52MS5Ecm9wUmVhc29uIjUKB1NraXBwZWQSDAoEbGluZRgBIAEoBRIMCgR0ZXh0GAIgASgJEg4KBnJlYXNvbhgDIAEoCSJDCgZSZWdpb24SDAoEY29kZRgBIAEoCRIMCgRmbGFnGAIgASgJEgwKBG5hbWUYAyABKAkSDwoHcGF0dGVybhgEIAEoCSIUChJMaXN0U291cmNlc1JlcXVlc3QiNgoTTGlzdFNvdXJjZXNSZXNwb25zZRIfCgdzb3VyY2VzGAEgAygLMg4ubWlvLnYxLlNvdXJjZSI3ChNDcmVhdGVTb3VyY2VSZXF1ZXN0EiAKBHNwZWMYASABKAsyEi5taW8udjEuU291cmNlU3BlYyI2ChRDcmVhdGVTb3VyY2VSZXNwb25zZRIeCgZzb3VyY2UYASABKAsyDi5taW8udjEuU291cmNlIkMKE1VwZGF0ZVNvdXJjZVJlcXVlc3QSCgoCaWQYASABKAkSIAoEc3BlYxgCIAEoCzISLm1pby52MS5Tb3VyY2VTcGVjIjYKFFVwZGF0ZVNvdXJjZVJlc3BvbnNlEh4KBnNvdXJjZRgBIAEoCzIOLm1pby52MS5Tb3VyY2UiIQoTRGVsZXRlU291cmNlUmVxdWVzdBIKCgJpZBgBIAEoCSIWChREZWxldGVTb3VyY2VSZXNwb25zZSIiChRSZWZyZXNoU291cmNlUmVxdWVzdBIKCgJpZBgBIAEoCSI3ChVSZWZyZXNoU291cmNlUmVzcG9uc2USHgoGc291cmNlGAEgASgLMg4ubWlvLnYxLlNvdXJjZSI4ChRQcmV2aWV3U291cmNlUmVxdWVzdBIgCgRzcGVjGAEgASgLMhIubWlvLnYxLlNvdXJjZVNwZWMigQEKFVByZXZpZXdTb3VyY2VSZXNwb25zZRIiCgVzdGF0ZRgBIAEoCzITLm1pby52MS5Tb3VyY2VTdGF0ZRIiCgVub2RlcxgCIAMoCzITLm1pby52MS5QcmV2aWV3Tm9kZRIgCgdza2lwcGVkGAMgAygLMg8ubWlvLnYxLlNraXBwZWQiFAoSTGlzdFJlZ2lvbnNSZXF1ZXN0IkcKE0xpc3RSZWdpb25zUmVzcG9uc2USHwoHcmVnaW9ucxgBIAMoCzIOLm1pby52MS5SZWdpb24SDwoHbm90aWNlcxgCIAEoCSpeCgpTb3VyY2VLaW5kEhsKF1NPVVJDRV9LSU5EX1VOU1BFQ0lGSUVEEAASHAoYU09VUkNFX0tJTkRfU1VCU0NSSVBUSU9OEAESFQoRU09VUkNFX0tJTkRfTk9ERVMQAipOCghGbGFnTW9kZRIZChVGTEFHX01PREVfVU5TUEVDSUZJRUQQABIRCg1GTEFHX01PREVfQUREEAESFAoQRkxBR19NT0RFX1JFTU9WRRACKqkBCgxTb3VyY2VTdGF0dXMSHQoZU09VUkNFX1NUQVRVU19VTlNQRUNJRklFRBAAEhQKEFNPVVJDRV9TVEFUVVNfT0sQARIXChNTT1VSQ0VfU1RBVFVTX1NUQUxFEAISGQoVU09VUkNFX1NUQVRVU19QRU5ESU5HEAMSFwoTU09VUkNFX1NUQVRVU19FUlJPUhAEEhcKE1NPVVJDRV9TVEFUVVNfTE9DQUwQBSqLAQoKRHJvcFJlYXNvbhIbChdEUk9QX1JFQVNPTl9VTlNQRUNJRklFRBAAEhQKEERST1BfUkVBU09OX1RZUEUQARIXChNEUk9QX1JFQVNPTl9FWENMVURFEAISFgoSRFJPUF9SRUFTT05fRklMVEVSEAMSGQoVRFJPUF9SRUFTT05fRFVQTElDQVRFEAQynAQKDVNvdXJjZVNlcnZpY2USRgoLTGlzdFNvdXJjZXMSGi5taW8udjEuTGlzdFNvdXJjZXNSZXF1ZXN0GhsubWlvLnYxLkxpc3RTb3VyY2VzUmVzcG9uc2USSQoMQ3JlYXRlU291cmNlEhsubWlvLnYxLkNyZWF0ZVNvdXJjZVJlcXVlc3QaHC5taW8udjEuQ3JlYXRlU291cmNlUmVzcG9uc2USSQoMVXBkYXRlU291cmNlEhsubWlvLnYxLlVwZGF0ZVNvdXJjZVJlcXVlc3QaHC5taW8udjEuVXBkYXRlU291cmNlUmVzcG9uc2USSQoMRGVsZXRlU291cmNlEhsubWlvLnYxLkRlbGV0ZVNvdXJjZVJlcXVlc3QaHC5taW8udjEuRGVsZXRlU291cmNlUmVzcG9uc2USTAoNUmVmcmVzaFNvdXJjZRIcLm1pby52MS5SZWZyZXNoU291cmNlUmVxdWVzdBodLm1pby52MS5SZWZyZXNoU291cmNlUmVzcG9uc2USTAoNUHJldmlld1NvdXJjZRIcLm1pby52MS5QcmV2aWV3U291cmNlUmVxdWVzdBodLm1pby52MS5QcmV2aWV3U291cmNlUmVzcG9uc2USRgoLTGlzdFJlZ2lvbnMSGi5taW8udjEuTGlzdFJlZ2lvbnNSZXF1ZXN0GhsubWlvLnYxLkxpc3RSZWdpb25zUmVzcG9uc2VCfQoKY29tLm1pby52MUILU291cmNlUHJvdG9QAVopZ2l0aHViLmNvbS9pbWJ5dGVjYXQvbWlvL2dlbi9taW8vdjE7bWlvdjGiAgNNWFiqAgZNaW8uVjHKAgZNaW9cVjHiAhJNaW9cVjFcR1BCTWV0YWRhdGHqAgdNaW86OlYxYgZwcm90bzM");
+  fileDesc("ChNtaW8vdjEvc291cmNlLnByb3RvEgZtaW8udjEiKQoGUmVuYW1lEg8KB3BhdHRlcm4YASABKAkSDgoGdGFyZ2V0GAIgASgJIh4KDEhlYWRlclZhbHVlcxIOCgZ2YWx1ZXMYASADKAki6gMKClNvdXJjZVNwZWMSDAoEbmFtZRgBIAEoCRIgCgRraW5kGAIgASgOMhIubWlvLnYxLlNvdXJjZUtpbmQSCwoDdXJsGAMgASgJEi4KBmhlYWRlchgEIAMoCzIeLm1pby52MS5Tb3VyY2VTcGVjLkhlYWRlckVudHJ5Eg0KBXByb3h5GAUgASgJEhgKEGludGVydmFsX3NlY29uZHMYBiABKAUSDQoFbm9kZXMYByABKAkSDgoGZmlsdGVyGAggASgJEhYKDmV4Y2x1ZGVfZmlsdGVyGAkgASgJEhQKDGV4Y2x1ZGVfdHlwZRgKIAEoCRIeCgZyZW5hbWUYCyADKAsyDi5taW8udjEuUmVuYW1lEh4KBGZsYWcYDCABKA4yEC5taW8udjEuRmxhZ01vZGUSDgoGcHJlZml4GA0gASgJEg4KBnN1ZmZpeBgOIAEoCRIoCgNzZXQYDyADKAsyGy5taW8udjEuU291cmNlU3BlYy5TZXRFbnRyeRpDCgtIZWFkZXJFbnRyeRILCgNrZXkYASABKAkSIwoFdmFsdWUYAiABKAsyFC5taW8udjEuSGVhZGVyVmFsdWVzOgI4ARoqCghTZXRFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAg6AjgBIpgBCgZTb3VyY2USCgoCaWQYASABKAkSCwoDcmV2GAIgASgDEiAKBHNwZWMYAyABKAsyEi5taW8udjEuU291cmNlU3BlYxIPCgdjcmVhdGVkGAQgASgDEg8KB3VwZGF0ZWQYBSABKAMSIgoFc3RhdGUYBiABKAsyEy5taW8udjEuU291cmNlU3RhdGUSDQoFdXNlcnMYByADKAkiSAoFVXNhZ2USDgoGdXBsb2FkGAEgASgDEhAKCGRvd25sb2FkGAIgASgDEg0KBXRvdGFsGAMgASgDEg4KBmV4cGlyZRgEIAEoAyLVAQoLU291cmNlU3RhdGUSJAoGc3RhdHVzGAEgASgOMhQubWlvLnYxLlNvdXJjZVN0YXR1cxIPCgdmZXRjaGVkGAIgASgDEg8KB2NoYW5nZWQYAyABKAMSDQoFZXJyb3IYBCABKAkSHAoFdXNhZ2UYBSABKAsyDS5taW8udjEuVXNhZ2USDQoFY291bnQYBiABKAUSDQoFdG90YWwYByABKAUSDwoHc2tpcHBlZBgIIAEoBRISCgpyZWZyZXNoaW5nGAkgASgIEg4KBmZvcm1hdBgKIAEoCSKBAQoETm9kZRIMCgRuYW1lGAEgASgJEgwKBHR5cGUYAiABKAkSDgoGc2VydmVyGAMgASgJEgwKBHBvcnQYBCABKAUSDgoGZGlhbGVyGAUgASgJEgsKA3VkcBgGIAEoCBIQCghwcm92aWRlchgHIAEoCRIQCghvcmlnaW5hbBgIIAEoCSJdCgtQcmV2aWV3Tm9kZRINCgVpbmRleBgBIAEoBRIaCgRub2RlGAIgASgLMgwubWlvLnYxLk5vZGUSIwoHZHJvcHBlZBgDIAEoDjISLm1pby52MS5Ecm9wUmVhc29uIjUKB1NraXBwZWQSDAoEbGluZRgBIAEoBRIMCgR0ZXh0GAIgASgJEg4KBnJlYXNvbhgDIAEoCSJDCgZSZWdpb24SDAoEY29kZRgBIAEoCRIMCgRmbGFnGAIgASgJEgwKBG5hbWUYAyABKAkSDwoHcGF0dGVybhgEIAEoCSIUChJMaXN0U291cmNlc1JlcXVlc3QiNgoTTGlzdFNvdXJjZXNSZXNwb25zZRIfCgdzb3VyY2VzGAEgAygLMg4ubWlvLnYxLlNvdXJjZSI3ChNDcmVhdGVTb3VyY2VSZXF1ZXN0EiAKBHNwZWMYASABKAsyEi5taW8udjEuU291cmNlU3BlYyI2ChRDcmVhdGVTb3VyY2VSZXNwb25zZRIeCgZzb3VyY2UYASABKAsyDi5taW8udjEuU291cmNlIlAKE1VwZGF0ZVNvdXJjZVJlcXVlc3QSCgoCaWQYASABKAkSCwoDcmV2GAIgASgDEiAKBHNwZWMYAyABKAsyEi5taW8udjEuU291cmNlU3BlYyI2ChRVcGRhdGVTb3VyY2VSZXNwb25zZRIeCgZzb3VyY2UYASABKAsyDi5taW8udjEuU291cmNlIiEKE0RlbGV0ZVNvdXJjZVJlcXVlc3QSCgoCaWQYASABKAkiFgoURGVsZXRlU291cmNlUmVzcG9uc2UiIgoUUmVmcmVzaFNvdXJjZVJlcXVlc3QSCgoCaWQYASABKAkiNwoVUmVmcmVzaFNvdXJjZVJlc3BvbnNlEh4KBnNvdXJjZRgBIAEoCzIOLm1pby52MS5Tb3VyY2UiGgoLSW52YWxpZFJ1bGUSCwoDa2V5GAEgASgJIjgKC0ludmFsaWROb2RlEgwKBG5hbWUYASABKAkSCwoDa2V5GAIgASgJEg4KBnJlYXNvbhgDIAEoCSJEChRQcmV2aWV3U291cmNlUmVxdWVzdBIgCgRzcGVjGAEgASgLMhIubWlvLnYxLlNvdXJjZVNwZWMSCgoCaWQYAiABKAkigQEKFVByZXZpZXdTb3VyY2VSZXNwb25zZRIiCgVzdGF0ZRgBIAEoCzITLm1pby52MS5Tb3VyY2VTdGF0ZRIiCgVub2RlcxgCIAMoCzITLm1pby52MS5QcmV2aWV3Tm9kZRIgCgdza2lwcGVkGAMgAygLMg8ubWlvLnYxLlNraXBwZWQiFAoSTGlzdFJlZ2lvbnNSZXF1ZXN0IkcKE0xpc3RSZWdpb25zUmVzcG9uc2USHwoHcmVnaW9ucxgBIAMoCzIOLm1pby52MS5SZWdpb24SDwoHbm90aWNlcxgCIAEoCSpeCgpTb3VyY2VLaW5kEhsKF1NPVVJDRV9LSU5EX1VOU1BFQ0lGSUVEEAASHAoYU09VUkNFX0tJTkRfU1VCU0NSSVBUSU9OEAESFQoRU09VUkNFX0tJTkRfTk9ERVMQAipOCghGbGFnTW9kZRIZChVGTEFHX01PREVfVU5TUEVDSUZJRUQQABIRCg1GTEFHX01PREVfQUREEAESFAoQRkxBR19NT0RFX1JFTU9WRRACKsQBCgxTb3VyY2VTdGF0dXMSHQoZU09VUkNFX1NUQVRVU19VTlNQRUNJRklFRBAAEhQKEFNPVVJDRV9TVEFUVVNfT0sQARIXChNTT1VSQ0VfU1RBVFVTX1NUQUxFEAISGQoVU09VUkNFX1NUQVRVU19QRU5ESU5HEAMSFwoTU09VUkNFX1NUQVRVU19FUlJPUhAEEhcKE1NPVVJDRV9TVEFUVVNfTE9DQUwQBRIZChVTT1VSQ0VfU1RBVFVTX01JU1NJTkcQBiqIAQoKRHJvcFJlYXNvbhIbChdEUk9QX1JFQVNPTl9VTlNQRUNJRklFRBAAEhQKEERST1BfUkVBU09OX1RZUEUQARIXChNEUk9QX1JFQVNPTl9FWENMVURFEAISFgoSRFJPUF9SRUFTT05fRklMVEVSEAMSFgoSRFJPUF9SRUFTT05fRElBTEVSEAQynAQKDVNvdXJjZVNlcnZpY2USRgoLTGlzdFNvdXJjZXMSGi5taW8udjEuTGlzdFNvdXJjZXNSZXF1ZXN0GhsubWlvLnYxLkxpc3RTb3VyY2VzUmVzcG9uc2USSQoMQ3JlYXRlU291cmNlEhsubWlvLnYxLkNyZWF0ZVNvdXJjZVJlcXVlc3QaHC5taW8udjEuQ3JlYXRlU291cmNlUmVzcG9uc2USSQoMVXBkYXRlU291cmNlEhsubWlvLnYxLlVwZGF0ZVNvdXJjZVJlcXVlc3QaHC5taW8udjEuVXBkYXRlU291cmNlUmVzcG9uc2USSQoMRGVsZXRlU291cmNlEhsubWlvLnYxLkRlbGV0ZVNvdXJjZVJlcXVlc3QaHC5taW8udjEuRGVsZXRlU291cmNlUmVzcG9uc2USTAoNUmVmcmVzaFNvdXJjZRIcLm1pby52MS5SZWZyZXNoU291cmNlUmVxdWVzdBodLm1pby52MS5SZWZyZXNoU291cmNlUmVzcG9uc2USTAoNUHJldmlld1NvdXJjZRIcLm1pby52MS5QcmV2aWV3U291cmNlUmVxdWVzdBodLm1pby52MS5QcmV2aWV3U291cmNlUmVzcG9uc2USRgoLTGlzdFJlZ2lvbnMSGi5taW8udjEuTGlzdFJlZ2lvbnNSZXF1ZXN0GhsubWlvLnYxLkxpc3RSZWdpb25zUmVzcG9uc2VCfQoKY29tLm1pby52MUILU291cmNlUHJvdG9QAVopZ2l0aHViLmNvbS9pbWJ5dGVjYXQvbWlvL2dlbi9taW8vdjE7bWlvdjGiAgNNWFiqAgZNaW8uVjHKAgZNaW9cVjHiAhJNaW9cVjFcR1BCTWV0YWRhdGHqAgdNaW86OlYxYgZwcm90bzM");
 
 /**
  * @generated from message mio.v1.Rename
@@ -154,27 +154,34 @@ export type Source = Message<"mio.v1.Source"> & {
   id: string;
 
   /**
-   * @generated from field: mio.v1.SourceSpec spec = 2;
+   * Goes up with every change of the spec.
+   *
+   * @generated from field: int64 rev = 2;
+   */
+  rev: bigint;
+
+  /**
+   * @generated from field: mio.v1.SourceSpec spec = 3;
    */
   spec?: SourceSpec | undefined;
 
   /**
-   * @generated from field: int64 created = 3;
+   * @generated from field: int64 created = 4;
    */
   created: bigint;
 
   /**
-   * @generated from field: int64 updated = 4;
+   * @generated from field: int64 updated = 5;
    */
   updated: bigint;
 
   /**
-   * @generated from field: mio.v1.SourceState state = 5;
+   * @generated from field: mio.v1.SourceState state = 6;
    */
   state?: SourceState | undefined;
 
   /**
-   * @generated from field: repeated string users = 6;
+   * @generated from field: repeated string users = 7;
    */
   users: string[];
 };
@@ -233,37 +240,46 @@ export type SourceState = Message<"mio.v1.SourceState"> & {
   fetched: bigint;
 
   /**
-   * @generated from field: string error = 3;
+   * When a download last got something else than the one before.
+   *
+   * @generated from field: int64 changed = 3;
+   */
+  changed: bigint;
+
+  /**
+   * Why the last download failed, or why no node is there or left.
+   *
+   * @generated from field: string error = 4;
    */
   error: string;
 
   /**
-   * @generated from field: mio.v1.Usage usage = 4;
+   * @generated from field: mio.v1.Usage usage = 5;
    */
   usage?: Usage | undefined;
 
   /**
-   * @generated from field: int32 count = 5;
+   * @generated from field: int32 count = 6;
    */
   count: number;
 
   /**
-   * @generated from field: int32 total = 6;
+   * @generated from field: int32 total = 7;
    */
   total: number;
 
   /**
-   * @generated from field: int32 skipped = 7;
+   * @generated from field: int32 skipped = 8;
    */
   skipped: number;
 
   /**
-   * @generated from field: bool refreshing = 8;
+   * @generated from field: bool refreshing = 9;
    */
   refreshing: boolean;
 
   /**
-   * @generated from field: string format = 9;
+   * @generated from field: string format = 10;
    */
   format: string;
 };
@@ -310,11 +326,15 @@ export type Node = Message<"mio.v1.Node"> & {
   udp: boolean;
 
   /**
-   * @generated from field: string source = 7;
+   * What the config calls the source it is from.
+   *
+   * @generated from field: string provider = 7;
    */
-  source: string;
+  provider: string;
 
   /**
+   * Its name there, if devices know it by another.
+   *
    * @generated from field: string original = 8;
    */
   original: string;
@@ -478,6 +498,8 @@ export const CreateSourceResponseSchema: GenMessage<CreateSourceResponse> = /*@_
   messageDesc(file_mio_v1_source, 13);
 
 /**
+ * Fails with ABORTED when the source has another revision.
+ *
  * @generated from message mio.v1.UpdateSourceRequest
  */
 export type UpdateSourceRequest = Message<"mio.v1.UpdateSourceRequest"> & {
@@ -487,7 +509,12 @@ export type UpdateSourceRequest = Message<"mio.v1.UpdateSourceRequest"> & {
   id: string;
 
   /**
-   * @generated from field: mio.v1.SourceSpec spec = 2;
+   * @generated from field: int64 rev = 2;
+   */
+  rev: bigint;
+
+  /**
+   * @generated from field: mio.v1.SourceSpec spec = 3;
    */
   spec?: SourceSpec | undefined;
 };
@@ -581,6 +608,58 @@ export const RefreshSourceResponseSchema: GenMessage<RefreshSourceResponse> = /*
   messageDesc(file_mio_v1_source, 19);
 
 /**
+ * Error detail returned with INVALID_ARGUMENT for an expression that cannot
+ * be read or a filter that leaves out every node: what a config has it under,
+ * as in exclude-filter.
+ *
+ * @generated from message mio.v1.InvalidRule
+ */
+export type InvalidRule = Message<"mio.v1.InvalidRule"> & {
+  /**
+   * @generated from field: string key = 1;
+   */
+  key: string;
+};
+
+/**
+ * Describes the message mio.v1.InvalidRule.
+ * Use `create(InvalidRuleSchema)` to create a new message.
+ */
+export const InvalidRuleSchema: GenMessage<InvalidRule> = /*@__PURE__*/
+  messageDesc(file_mio_v1_source, 20);
+
+/**
+ * Error detail returned with INVALID_ARGUMENT for a node written by hand that
+ * no client could use: its name, the setting that is wrong when it is one, as
+ * in reality-opts.public-key, and why.
+ *
+ * @generated from message mio.v1.InvalidNode
+ */
+export type InvalidNode = Message<"mio.v1.InvalidNode"> & {
+  /**
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * @generated from field: string key = 2;
+   */
+  key: string;
+
+  /**
+   * @generated from field: string reason = 3;
+   */
+  reason: string;
+};
+
+/**
+ * Describes the message mio.v1.InvalidNode.
+ * Use `create(InvalidNodeSchema)` to create a new message.
+ */
+export const InvalidNodeSchema: GenMessage<InvalidNode> = /*@__PURE__*/
+  messageDesc(file_mio_v1_source, 21);
+
+/**
  * @generated from message mio.v1.PreviewSourceRequest
  */
 export type PreviewSourceRequest = Message<"mio.v1.PreviewSourceRequest"> & {
@@ -588,6 +667,14 @@ export type PreviewSourceRequest = Message<"mio.v1.PreviewSourceRequest"> & {
    * @generated from field: mio.v1.SourceSpec spec = 1;
    */
   spec?: SourceSpec | undefined;
+
+  /**
+   * The source the spec is for, if there is one. Mio's copy of it is used as
+   * long as the spec has it come from the same place.
+   *
+   * @generated from field: string id = 2;
+   */
+  id: string;
 };
 
 /**
@@ -595,7 +682,7 @@ export type PreviewSourceRequest = Message<"mio.v1.PreviewSourceRequest"> & {
  * Use `create(PreviewSourceRequestSchema)` to create a new message.
  */
 export const PreviewSourceRequestSchema: GenMessage<PreviewSourceRequest> = /*@__PURE__*/
-  messageDesc(file_mio_v1_source, 20);
+  messageDesc(file_mio_v1_source, 22);
 
 /**
  * @generated from message mio.v1.PreviewSourceResponse
@@ -622,7 +709,7 @@ export type PreviewSourceResponse = Message<"mio.v1.PreviewSourceResponse"> & {
  * Use `create(PreviewSourceResponseSchema)` to create a new message.
  */
 export const PreviewSourceResponseSchema: GenMessage<PreviewSourceResponse> = /*@__PURE__*/
-  messageDesc(file_mio_v1_source, 21);
+  messageDesc(file_mio_v1_source, 23);
 
 /**
  * @generated from message mio.v1.ListRegionsRequest
@@ -635,7 +722,7 @@ export type ListRegionsRequest = Message<"mio.v1.ListRegionsRequest"> & {
  * Use `create(ListRegionsRequestSchema)` to create a new message.
  */
 export const ListRegionsRequestSchema: GenMessage<ListRegionsRequest> = /*@__PURE__*/
-  messageDesc(file_mio_v1_source, 22);
+  messageDesc(file_mio_v1_source, 24);
 
 /**
  * @generated from message mio.v1.ListRegionsResponse
@@ -657,7 +744,7 @@ export type ListRegionsResponse = Message<"mio.v1.ListRegionsResponse"> & {
  * Use `create(ListRegionsResponseSchema)` to create a new message.
  */
 export const ListRegionsResponseSchema: GenMessage<ListRegionsResponse> = /*@__PURE__*/
-  messageDesc(file_mio_v1_source, 23);
+  messageDesc(file_mio_v1_source, 25);
 
 /**
  * @generated from enum mio.v1.SourceKind
@@ -731,29 +818,46 @@ export const SourceStatus = {
   UNSPECIFIED: 0,
 
   /**
+   * What the last download got.
+   *
    * @generated from enum value: SOURCE_STATUS_OK = 1;
    */
   OK: 1,
 
   /**
+   * From before the last download failed.
+   *
    * @generated from enum value: SOURCE_STATUS_STALE = 2;
    */
   STALE: 2,
 
   /**
+   * Downloaded for the first time.
+   *
    * @generated from enum value: SOURCE_STATUS_PENDING = 3;
    */
   PENDING: 3,
 
   /**
+   * Never there, as the download failed.
+   *
    * @generated from enum value: SOURCE_STATUS_ERROR = 4;
    */
   ERROR: 4,
 
   /**
+   * Written in Mio.
+   *
    * @generated from enum value: SOURCE_STATUS_LOCAL = 5;
    */
   LOCAL: 5,
+
+  /**
+   * The config names no entry of the library, or one that is gone.
+   *
+   * @generated from enum value: SOURCE_STATUS_MISSING = 6;
+   */
+  MISSING: 6,
 } as const;
 
 /**
@@ -792,9 +896,11 @@ export const DropReason = {
   FILTER: 3,
 
   /**
-   * @generated from enum value: DROP_REASON_DUPLICATE = 4;
+   * The node it connects through is left out.
+   *
+   * @generated from enum value: DROP_REASON_DIALER = 4;
    */
-  DUPLICATE: 4,
+  DIALER: 4,
 } as const;
 
 /**

@@ -2,24 +2,13 @@ import { useMemo } from 'react'
 import { navigate } from 'wouter/use-browser-location'
 import { isMap, isScalar, isSeq, YAMLMap, type Scalar, type YAMLSeq } from 'yaml'
 
-import { addAbove, headOf } from '@/lib/comments'
+import { ensureMap, setTop } from '@/lib/config'
 import { request } from '@/lib/intent'
 import type { Setting } from '@/lib/types'
-import {
-  asBool,
-  ensureMap,
-  isEmpty,
-  keyOf,
-  lineOf,
-  newItem,
-  root,
-  setTop,
-  settleFirst,
-  setValue,
-  str,
-  type Doc,
-} from '@/lib/yaml'
-import { change, useDoc, useEditor, useSyntaxError } from '@/store/editor'
+import { addBelow, headOf, isNoted, takeComments, takeFrom } from '@/lib/yaml/comments'
+import { lineOf, root, type Doc } from '@/lib/yaml/doc'
+import { asBool, isEmpty, keyOf, newItem, put, setValue, str } from '@/lib/yaml/values'
+import { change, shownText, useDoc, useEditor } from '@/store/editor'
 
 /**
  * A setting's place in the config, from the top. In a list, a number is a
@@ -77,11 +66,6 @@ export function readAt(doc: Doc, path: Path): unknown {
   return plainOf(nodeAt(doc, path))
 }
 
-function hasComments(node: unknown): boolean {
-  const n = node as { comment?: string | null; commentBefore?: string | null } | null
-  return Boolean(n?.comment || n?.commentBefore)
-}
-
 /** The mapping at path, created (with its parents) when missing. */
 export function ensureMapAt(doc: Doc, path: Path): YAMLMap {
   let at: YAMLMap | YAMLSeq = root(doc)
@@ -102,28 +86,28 @@ export function ensureMapAt(doc: Doc, path: Path): YAMLMap {
     } else {
       const created = new YAMLMap()
       if (at.flow) created.flow = true
-      at.set(key, created)
+      put(at, String(key), created)
       at = created
     }
   }
   return at as YAMLMap
 }
 
-/** Removes what a removal leaves empty, unless it carries comments. */
+/** Removes what a removal leaves empty, unless there are comments about it. */
 function prune(doc: Doc, path: Path) {
   for (let depth = path.length; depth > 0; depth--) {
     const key = path[depth - 1]!
     const node = nodeAt(doc, path.slice(0, depth))
     const parent = nodeAt(doc, path.slice(0, depth - 1))
-    if (!(isMap(node) || isSeq(node)) || hasComments(node)) return
+    if (!(isMap(node) || isSeq(node)) || isNoted(node.comment)) return
     if (isMap(parent)) {
-      const head = headOf(parent.items.find((p) => keyOf(p.key) === key))
-      if (node.items.length > 0) return
-      if (head && hasComments(head)) {
-        // What stands above all there is may as well be about what it is in.
+      const pair = parent.items.find((p) => keyOf(p.key) === key)
+      const head = headOf(pair)
+      if (!pair || node.items.length > 0) return
+      if (isNoted(head?.commentBefore, head?.comment)) {
+        // What is about all there is may as well be about what that is in.
         if (parent.items.length > 1) return
-        addAbove(parent, head.comment)
-        addAbove(parent, head.commentBefore)
+        addBelow(parent, takeComments([pair]))
       }
       parent.delete(key)
     } else {
@@ -172,7 +156,6 @@ export function syncItems<T, N>(
     const at = old[i]
     return is(at) && !used.has(at) ? write(items[i]!, at) : write(items[i]!)
   })
-  settleFirst(seq.items, old[0])
 }
 
 function syncSeq(doc: Doc, seq: YAMLSeq, items: unknown[]) {
@@ -189,12 +172,14 @@ function syncSeq(doc: Doc, seq: YAMLSeq, items: unknown[]) {
 }
 
 /**
- * Sets a list value; [] removes the key. New lists follow their siblings'
- * style, and short ones are written inline: `[a, b]`.
+ * Sets a list value; [] removes the key, unless there are entries commented
+ * out. New lists follow their siblings' style, and short ones are written
+ * inline: `[a, b]`.
  */
 export function writeListAt(doc: Doc, path: Path, items: unknown[]) {
+  const now = nodeAt(doc, path)
   if (items.length === 0) {
-    writeAt(doc, path, undefined)
+    if (!isSeq(now) || takeFrom(now, () => true)) writeAt(doc, path, undefined)
     return
   }
   const key = String(path.at(-1))
@@ -209,9 +194,9 @@ export function writeListAt(doc: Doc, path: Path, items: unknown[]) {
   const flow =
     parent.flow ||
     (siblings.length > 0 ? siblings.every((s) => s.flow) : items.join(', ').length <= 60)
-  const node = doc.createNode(items, { flow })
+  const node = doc.createNode(items, { flow }) as YAMLSeq
   if (parentPath.length === 0) setTop(doc, key, node)
-  else parent.set(key, node)
+  else put(parent, key, node)
 }
 
 /** Sets a map entry to one value or a list of them, keeping a list a list. */
@@ -219,7 +204,7 @@ export function writeEntry(doc: Doc, map: YAMLMap, key: string, values: string[]
   const old = map.get(key, true)
   if (isSeq(old)) syncSeq(doc, old, values)
   else if (values.length === 1) setValue(doc, map, key, values[0])
-  else map.set(key, doc.createNode(values, { flow: true }))
+  else put(map, key, doc.createNode(values, { flow: true }) as YAMLSeq)
 }
 
 // ---------------------------------------------------------------------------
@@ -267,18 +252,43 @@ export function ownSetting(
   return { state: fits ? 'set' : 'other', node }
 }
 
+/** How words in a config stand for the options of a choice. */
+export type Spelling = Pick<Setting, 'also' | 'anyCase'>
+
+/** The option a word stands for. Mio does not mind the case of common settings, a client may. */
+export function optionOf<O extends { value: string }>(
+  options: O[],
+  word: string,
+  { also, anyCase }: Spelling = { also: {}, anyCase: true },
+): O | undefined {
+  const said = also[word] ?? word
+  const exact = options.find((o) => o.value === said)
+  if (exact || !anyCase) return exact
+  return options.find((o) => o.value.toLowerCase() === said.toLowerCase())
+}
+
 /** Opens the YAML page at a node of the current draft. */
 export function showInYaml(node: unknown) {
-  const { text, profileId } = useEditor.getState()
-  const line = lineOf(text, node)
-  navigate(`/p/${profileId}/yaml`)
+  const state = useEditor.getState()
+  const line = lineOf(shownText(state), node)
+  navigate(`/p/${state.profileId}/yaml`)
   if (line) request({ kind: 'line', line })
 }
 
-/** Forms are read-only while the YAML does not parse. */
-export function useLocked(): boolean {
-  return useSyntaxError() !== null
-}
+/**
+ * An entry of several sets, as in "rule-set:a,b", or any text up to a comma. The outbound a DNS
+ * server has behind "#" may have a Chinese one in its name: that only parts it from an address.
+ */
+const ENTRY =
+  /\s*(?:rule-set|geosite):[^\s,，]+(?:,[^\s,，]+)*|[^,，#]*#(?:[^,，]|，(?!\s*[\w.:/[\]-]+\s*(?:[#,，]|$)))*|[^,，]+/gi
+
+/** The entries in a text someone typed or pasted: one per line, or also between commas. */
+export const splitItems = (text: string, commas: boolean): string[] =>
+  text
+    .split('\n')
+    .flatMap((line) => (commas ? (line.trim().match(ENTRY) ?? []) : [line]))
+    .map((item) => item.trim())
+    .filter(Boolean)
 
 /** The texts of a list, each with its place there. One text is a list too. */
 export function itemsOf(v: unknown): { text: string; at: number }[] {

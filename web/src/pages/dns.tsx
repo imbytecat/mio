@@ -1,6 +1,5 @@
 import { GlobeIcon } from 'lucide-react'
 import { useState } from 'react'
-import type { YAMLMap } from 'yaml'
 
 import {
   ChoiceRow,
@@ -11,20 +10,16 @@ import {
   SwitchRow,
   TextRow,
 } from '@/components/form/fields'
-import { asList, hasKey, useLocked, useSetting, writeAt, type Path } from '@/components/form/model'
+import { asList, hasKey, useSetting, writeAt, type Path } from '@/components/form/model'
 import { FormPage, PageProblems } from '@/components/form/page'
 import { Button } from '@/components/ui/button'
 import type { Option } from '@/components/ui/menu'
 import { Card, Empty } from '@/components/ui/misc'
-import { bool, str, type Doc } from '@/lib/yaml'
-import { change, useDoc } from '@/store/editor'
+import { DNS_DEFAULTS, recommendedDns } from '@/lib/dns'
+import { bool, str } from '@/lib/yaml/values'
+import { change, useDoc, useLocked } from '@/store/editor'
 
 const dns = (...keys: string[]): Path => ['dns', ...keys]
-
-// What applies while a key is not set, the same as in internal/profile/neutral.go.
-const DEFAULT_NAMESERVER = ['https://doh.pub/dns-query', 'tls://223.5.5.5:853']
-const DEFAULT_BOOTSTRAP = ['114.114.114.114', '223.5.5.5', '8.8.8.8', '1.0.0.1']
-const DEFAULT_FAKE_IP_FILTER = ['dns.msftncsi.com', 'www.msftncsi.com', 'www.msftconnecttest.com']
 
 type Mode = 'fake-ip' | 'redir-host' | 'normal'
 
@@ -54,49 +49,6 @@ const FILTER_HINT: Record<FilterMode, string> = {
   rule: '按规则顺序决定返回 Fake IP 或真实 IP。',
 }
 
-// The recommended block, the same as in Mio's recommended template.
-const DOMESTIC = ['https://dns.alidns.com/dns-query', 'https://doh.pub/dns-query']
-const FOREIGN = ['https://1.1.1.1/dns-query#RULES', 'https://8.8.8.8/dns-query#RULES']
-const RECOMMENDED_FILTER = [
-  '+.localhost',
-  '+.local',
-  '+.lan',
-  '*.msftncsi.com',
-  '*.msftconnecttest.com',
-  'localhost.sec.qq.com',
-  'localhost.ptlogin2.qq.com',
-  'localhost.work.weixin.qq.com',
-  'localhost.weixin.qq.com',
-  '+.stun.*.*',
-  '+.stun.*.*.*',
-  '+.stun.*.*.*.*',
-  '+.stun.*.*.*.*.*',
-  'lens.l.google.com',
-  '+.stun.playstation.net',
-  '*.n.n.srv.nintendo.net',
-  'xbox.*.*.microsoft.com',
-  '*.*.xboxlive.com',
-]
-
-function addRecommended(doc: Doc) {
-  const inline = (items: string[]) => doc.createNode(items, { flow: true })
-  const block = doc.createNode({
-    enable: true,
-    ipv6: false,
-    'use-hosts': true,
-    'enhanced-mode': 'fake-ip',
-    'fake-ip-range': '198.18.0.1/16',
-    'fake-ip-filter': RECOMMENDED_FILTER,
-  }) as YAMLMap
-  block.set('default-nameserver', inline(['114.114.114.114', '223.5.5.5', '119.29.29.29']))
-  block.set('nameserver', inline(DOMESTIC))
-  block.set('proxy-server-nameserver', inline(DOMESTIC))
-  const policy = doc.createNode({}) as YAMLMap
-  policy.set(doc.createNode('geosite:gfw'), inline(FOREIGN))
-  block.set('nameserver-policy', policy)
-  writeAt(doc, ['dns'], block)
-}
-
 function Intro({ onManual }: { onManual: () => void }) {
   const locked = useLocked()
   return (
@@ -106,7 +58,12 @@ function Intro({ onManual }: { onManual: () => void }) {
         title="未启用 DNS"
         action={
           <div className="flex flex-wrap justify-center gap-2">
-            <Button disabled={locked} onClick={() => change('使用推荐的 DNS 设置', addRecommended)}>
+            <Button
+              disabled={locked}
+              onClick={() =>
+                change('使用推荐的 DNS 设置', (doc) => writeAt(doc, ['dns'], recommendedDns()))
+              }
+            >
               应用推荐设置
             </Button>
             <Button variant="outline" onClick={onManual}>
@@ -173,7 +130,7 @@ function FakeIP() {
           label={filterMode === 'whitelist' ? 'Fake IP 白名单' : 'Fake IP 黑名单'}
           hint="支持 +.lan、*.example.com，以及 geosite:cn、rule-set:名称"
           placeholder="添加，如 +.lan"
-          def={DEFAULT_FAKE_IP_FILTER}
+          def={DNS_DEFAULTS.fakeIPFilter}
         />
       )}
     </>
@@ -220,13 +177,13 @@ function Form() {
           path={dns('nameserver')}
           label="主 DNS 服务器"
           hint="用于未指定解析策略的域名"
-          def={DEFAULT_NAMESERVER}
+          def={DNS_DEFAULTS.nameserver}
           placeholder="添加，如 https://dns.alidns.com/dns-query"
         />
         <MapRow
           path={dns('nameserver-policy')}
           label="域名解析策略"
-          hint="按顺序匹配域名并指定 DNS 服务器"
+          hint="为指定的域名换用其他服务器。写得更精确的域名优先，geosite 等分类按顺序匹配"
           keyPlaceholder="geosite:cn 或 +.example.com"
           valuePlaceholder="服务器，多个用逗号分隔"
         />
@@ -246,7 +203,7 @@ function Form() {
           path={dns('default-nameserver')}
           label="默认 DNS 服务器"
           hint="用于解析上游 DNS 服务器的域名，须指定 IP 地址"
-          def={DEFAULT_BOOTSTRAP}
+          def={DNS_DEFAULTS.bootstrap}
           placeholder="添加，如 223.5.5.5"
         />
         <ListRow
@@ -301,7 +258,7 @@ function Form() {
       <Section defaultOpen={false} id="dns.behavior" title="查询行为">
         <SwitchRow
           path={dns('respect-rules')}
-          label="遵循路由规则"
+          label="遵循分流规则"
           def={false}
           hint="DNS 查询也按分流规则选择出口，减少 DNS 泄漏。需要同时填写「代理节点 DNS」"
         />

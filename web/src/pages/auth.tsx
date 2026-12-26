@@ -1,13 +1,17 @@
+import { Code } from '@connectrpc/connect'
 import { useMutation } from '@tanstack/react-query'
+import { Dialog as D } from 'radix-ui'
 import { useState } from 'react'
+import { useLocationProperty } from 'wouter/use-browser-location'
 
 import logo from '@/assets/mio.svg'
 import { Button } from '@/components/ui/button'
-import { Field, Input } from '@/components/ui/input'
+import { Field, useRefusal } from '@/components/ui/field'
+import { giveBack, openerNow } from '@/components/ui/focus'
+import { Input } from '@/components/ui/input'
 import { Glow } from '@/components/ui/misc'
-import { api, errorMessage } from '@/lib/api'
+import { api, errorMessage, isCode } from '@/lib/api'
 import { queries, queryClient } from '@/lib/query'
-import { useEditor } from '@/store/editor'
 
 function AuthCard({
   title,
@@ -21,7 +25,7 @@ function AuthCard({
   children: React.ReactNode
 }) {
   return (
-    <div className="relative isolate flex min-h-full items-center justify-center overflow-hidden bg-app p-6">
+    <main className="relative isolate flex min-h-full items-center justify-center overflow-hidden bg-app p-6">
       <Glow />
       <div className="w-full max-w-[22rem] pb-[8vh]">
         <div className="mb-7 flex flex-col items-center text-center">
@@ -34,23 +38,21 @@ function AuthCard({
           <p className="mt-5 text-center text-xs leading-relaxed text-muted-foreground">{footer}</p>
         )}
       </div>
-    </div>
+    </main>
   )
 }
 
 const signedIn = () =>
   queryClient.setQueryData(queries.session.queryKey, { setupRequired: false, authenticated: true })
 
-export function Login() {
+export function Login({ again = false }: { again?: boolean }) {
   const [password, setPassword] = useState('')
   const login = useMutation({ mutationFn: () => api.login(password), onSuccess: signedIn })
-  const unsaved = useEditor((s) => s.text !== s.saved)
+  const { around } = useRefusal<HTMLFormElement>(login.error)
   return (
     <AuthCard
       title="登录 Mio"
-      description={
-        unsaved ? '登录已过期。重新登录后将继续保存未保存的修改。' : '代理订阅转换与配置管理'
-      }
+      description={again ? '登录已过期，重新登录后继续编辑。' : '代理订阅转换与配置管理'}
       footer={
         <>
           忘记密码？在服务器上运行{' '}
@@ -61,25 +63,23 @@ export function Login() {
       }
     >
       <form
+        ref={around}
         className="grid gap-4"
         onSubmit={(e) => {
           e.preventDefault()
           if (password) login.mutate()
         }}
       >
-        <Field
-          label="管理员密码"
-          htmlFor="password"
-          error={login.error ? errorMessage(login.error) : undefined}
-        >
+        <Field label="管理员密码" error={login.error ? errorMessage(login.error) : undefined}>
           <Input
-            id="password"
             type="password"
             autoComplete="current-password"
             autoFocus
             value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            aria-invalid={login.isError}
+            onChange={(e) => {
+              setPassword(e.target.value)
+              login.reset()
+            }}
           />
         </Field>
         <Button type="submit" disabled={!password || login.isPending}>
@@ -90,12 +90,39 @@ export function Login() {
   )
 }
 
+/** Covers the page when the session has ended, with all that is being filled in still behind it. */
+export function LoginAgain() {
+  const [from] = useState(openerNow)
+  const stay = (e: Event) => e.preventDefault()
+  return (
+    <D.Root open>
+      <D.Portal>
+        <D.Content
+          className="fixed inset-0 z-50 overflow-y-auto bg-app outline-none"
+          aria-describedby={undefined}
+          onEscapeKeyDown={stay}
+          onInteractOutside={stay}
+          onCloseAutoFocus={(e) => giveBack(e, from)}
+        >
+          <D.Title className="sr-only">登录已过期</D.Title>
+          <Login again />
+        </D.Content>
+      </D.Portal>
+    </D.Root>
+  )
+}
+
+/** The code of the setup link, which may be opened where this page already is. */
+const setupCode = () => new URLSearchParams(location.hash.slice(1)).get('setup') ?? ''
+
 export function Setup() {
-  const code = new URLSearchParams(location.hash.slice(1)).get('setup') ?? ''
+  const code = useLocationProperty(setupCode)
   const [password, setPassword] = useState('')
   const [again, setAgain] = useState('')
   const setup = useMutation({ mutationFn: () => api.setup(code, password), onSuccess: signedIn })
+  const { around } = useRefusal<HTMLFormElement>(setup.error)
   const mismatch = again !== '' && again !== password
+  const unfit = isCode(setup.error, Code.InvalidArgument)
 
   if (!code) {
     return (
@@ -110,36 +137,38 @@ export function Setup() {
   return (
     <AuthCard title="欢迎使用 Mio" description="设置管理员密码">
       <form
+        ref={around}
         className="grid gap-4"
         onSubmit={(e) => {
           e.preventDefault()
           if (password && !mismatch) setup.mutate()
         }}
       >
-        <Field label="新密码" htmlFor="pw" hint="8 到 128 个字符">
+        <Field label="新密码" hint="8 到 128 个字符" error={unfit && errorMessage(setup.error)}>
           <Input
-            id="pw"
             type="password"
             autoComplete="new-password"
             autoFocus
             value={password}
-            onChange={(e) => setPassword(e.target.value)}
+            onChange={(e) => {
+              setPassword(e.target.value)
+              setup.reset()
+            }}
           />
         </Field>
-        <Field
-          label="确认密码"
-          htmlFor="pw2"
-          error={mismatch ? '两次输入不一致' : setup.error ? errorMessage(setup.error) : undefined}
-        >
+        <Field label="确认密码" error={mismatch && '两次输入不一致'}>
           <Input
-            id="pw2"
             type="password"
             autoComplete="new-password"
             value={again}
             onChange={(e) => setAgain(e.target.value)}
-            aria-invalid={mismatch}
           />
         </Field>
+        {setup.error && !unfit && (
+          <p role="alert" className="text-sm text-destructive">
+            {errorMessage(setup.error)}
+          </p>
+        )}
         <Button type="submit" disabled={!password || !again || mismatch || setup.isPending}>
           {setup.isPending ? '正在设置…' : '设置密码并进入'}
         </Button>

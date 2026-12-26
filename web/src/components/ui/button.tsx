@@ -1,3 +1,4 @@
+import { LoaderCircleIcon } from 'lucide-react'
 import { Slot } from 'radix-ui'
 import type { ComponentProps } from 'react'
 
@@ -29,18 +30,33 @@ export function Button({
   size = 'default',
   asChild = false,
   type = 'button',
+  pending = false,
+  disabled = false,
+  children,
   ...props
 }: ComponentProps<'button'> & {
   variant?: keyof typeof variants
   size?: keyof typeof sizes
   asChild?: boolean
+  /** What it started is underway: it says so in the place of its icon, and waits. */
+  pending?: boolean
 }) {
-  const Comp = asChild ? Slot.Root : 'button'
+  const look = cn(base, variants[variant], sizes[size], className)
+  if (asChild)
+    return (
+      <Slot.Root className={look} {...props}>
+        {children}
+      </Slot.Root>
+    )
   return (
-    <Comp
-      type={asChild ? undefined : type}
-      className={cn(base, variants[variant], sizes[size], className)}
+    <button
+      type={type}
+      className={cn(look, pending && '[&>svg~svg]:hidden')}
+      disabled={disabled || pending}
       {...props}
-    />
+    >
+      {pending && <LoaderCircleIcon className="animate-spin" />}
+      {children}
+    </button>
   )
 }

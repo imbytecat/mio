@@ -1,0 +1,765 @@
+What edits make of the text of a config. The server and the panel write it by the same rules, and the
+tests of both read these. A case has a text, edits of it that are done at once, and what the text is then:
+
+  remove PATH            takes an entry out
+  move PATH to PATH N    puts an entry into a list or mapping, as number N
+  add PATH N VALUE       adds an item to a list, or an entry to a mapping
+  set PATH VALUE         gives a key or an item another value
+  group PATH N NAME      puts N items from there on into a group in their place
+
+A path has the keys and the numbers of items on the way, with dots in between; the one to all of the
+config is a dot. Each edit goes by what those before it have left.
+
+== an entry goes, with the comment right above it
+a: 1
+# 端口
+b: 2   # 不用了
+c:  3
+-- remove b
+a: 1
+c:  3
+
+== what stands on its own stays where it is
+rules:
+  # ---- 广告 ----
+
+  # 常见的
+  - a
+  - b
+
+  # ---- 国内 ----
+
+  - c
+  - d
+-- remove rules.0
+-- move rules.1 to rules 2
+rules:
+  # ---- 广告 ----
+
+  - b
+
+  # ---- 国内 ----
+
+  - d
+  - c
+
+== entries that go elsewhere together keep what is between them
+a:
+  - 1
+
+  # 甲
+
+  # 乙
+  - 2
+
+  # 丙
+
+  - 3
+  - 4
+b: [ x ]
+-- add . 2 c: []
+-- move a.1 to c 0
+-- move a.1 to c 1
+a:
+  - 1
+
+  # 甲
+
+  - 4
+b: [ x ]
+c:
+  # 乙
+  - 2
+
+  # 丙
+
+  - 3
+
+== what is new is where the entries in it were
+rules:
+  - a
+
+  # ---- 国内 ----
+
+  - b
+  # 说明
+  - c
+
+  # ---- 国外 ----
+
+  - d
+  - e
+-- group rules.1 2 国内
+-- group rules.2 1 国外
+rules:
+  - a
+
+  # ---- 国内 ----
+
+  - name: 国内
+    rules:
+      - b
+      # 说明
+      - c
+
+  # ---- 国外 ----
+
+  - name: 国外
+    rules:
+      - d
+  - e
+
+== of two that change places, the one that goes down leaves its place
+a:
+  # 甲
+
+  - 1
+  - 2
+
+  # 乙
+
+  - 3
+  - 4
+b:
+  - 1
+
+  # 丙
+
+  - 2
+-- move a.1 to a 0
+-- move a.2 to a 3
+-- move b.0 to b 1
+a:
+  # 甲
+
+  - 2
+  - 1
+
+  # 乙
+
+  - 4
+  - 3
+b:
+  # 丙
+
+  - 2
+
+  - 1
+
+== a comment that the text starts with may be about all of it
+# 家里用的
+a: 1
+b: 2
+-- remove a
+# 家里用的
+
+b: 2
+
+== nothing gets above the first lines of a list
+a:
+
+  # 从上到下匹配
+
+  - x
+
+  - y
+-- move a.1 to a 0
+a:
+
+  # 从上到下匹配
+
+  - y
+
+  - x
+
+== a new entry is parted where all of them are
+a:
+  - x
+
+  - y
+b:
+  - x
+  - y
+
+  - z
+-- add a 2 new
+-- add b 3 new
+a:
+  - x
+
+  - y
+
+  - new
+b:
+  - x
+  - y
+
+  - z
+  - new
+
+== only the line of a changed value is written anew
+dns:            # 解析
+  enable:   true      # 总开关
+  ipv6: false # 没有
+  "nameserver":
+    -   1.1.1.1       # 主
+        # 更多见说明
+
+    # 备用
+    - 8.8.8.8
+-- set dns.enable false
+-- set dns.nameserver.0 223.5.5.5
+dns:            # 解析
+  enable: false      # 总开关
+  ipv6: false # 没有
+  "nameserver":
+    - 223.5.5.5       # 主
+        # 更多见说明
+
+    # 备用
+    - 8.8.8.8
+
+== a comment stays in the column it shares with others, or else as far apart as it was
+a: 1            # 一
+b: 2
+
+# 说明
+c: 3            # 三
+d: {x: 有很长很长的一行, y: 2}   # 四
+e: 5  # 五
+      # 还有
+-- set a 100
+-- set c 一二三四五六七八九十一二三四五
+-- set d 4
+-- set e 50
+a: 100          # 一
+b: 2
+
+# 说明
+c: 一二三四五六七八九十一二三四五 # 三
+d: 4   # 四
+e: 50 # 五
+      # 还有
+
+== every list goes on the way it is
+a:
+    b:
+    - x
+    c:
+        - y
+    d: {x: 1,  y: [ 1, 2 ]}
+e:
+  - x:  1
+    y: 2
+  -   x: 1
+f: [1,2]
+-- add a.b 1 new
+-- add a.c 1 new
+-- add a.d 2 z: [3]
+-- add e.0 2 z: 3
+-- add e.1 1 z: 3
+-- add f 2 3
+a:
+    b:
+    - x
+    - new
+    c:
+        - y
+        - new
+    d: {x: 1, y: [ 1, 2 ], z: [ 3 ]}
+e:
+  - x:  1
+    y: 2
+    z: 3
+  -   x: 1
+      z: 3
+f: [1, 2, 3]
+
+== what is new looks like the rest of its section
+a:
+    b: { x: 1 }
+    c:
+        - 1
+d:
+  e: [1]
+  f:
+  - 1
+-- add a 2 new: {x: 1}
+-- add d 2 new: {x: [1]}
+-- set d.e {x: 1}
+a:
+    b: { x: 1 }
+    c:
+        - 1
+    new: { x: 1 }
+d:
+  e: { x: 1 }
+  f:
+  - 1
+  new: { x: [1] }
+
+== brackets on several lines become lines
+a: [
+  x,  # 一
+  "y",
+]
+b: {c: 1,
+  d: [1, 2]}
+-- add a 2 z
+-- set b.c 2
+a:
+  - x
+  - "y"
+  - z
+  # 一
+b:
+  c: 2
+  d: [1, 2]
+
+== a key without a value has what is commented out below it
+a: # 成员
+# - x
+# - y
+# 接下来
+b: 1
+c:
+  # d: 1
+
+  # e: 1
+f: 1
+-- set a [z]
+-- set f 2
+a: # 成员
+  - z
+  # - x
+  # - y
+# 接下来
+b: 1
+c:
+  # d: 1
+
+  # e: 1
+f: 2
+
+== a comment below a list in the column of its key is about the next one
+a:
+  b:
+  - x
+  # 是否启用
+  c: true
+-- set a.b.0 z
+-- remove a.c
+a:
+  b:
+  - z
+
+== what is below a value stays below what takes its place
+a: 1 # 甲
+  # 乙
+
+    # 丙
+b: 1
+-- set a 2
+a: 2 # 甲
+  # 乙
+
+    # 丙
+b: 1
+
+== texts of several lines go along
+a:
+  - k: |-   # 原样
+      one
+
+        two
+    l: "x
+      y"
+  - m: >+
+      z
+
+b: 1
+-- move a.0 to a 1
+a:
+  - m: >+
+      z
+
+  - k: |-   # 原样
+      one
+
+        two
+    l: "x
+      y"
+b: 1
+
+== values are written so that every parser reads them the same
+a: [x]
+b:
+  - x
+-- add a 1 https://a.test/x
+-- add a 2 "no"
+-- add a 3 "1:20"
+-- add a 4 "🇭🇰 香港"
+-- add b 1 "https://a.test/?q=1"
+-- add b 2 "a, b"
+-- add b 3 "one\ntwo"
+a: [x, https://a.test/x, "no", "1:20", 🇭🇰 香港]
+b:
+  - x
+  - https://a.test/?q=1
+  - a, b
+  - |-
+    one
+    two
+
+== a config in brackets gets lines for its sections
+{"mode": "rule", "a": ["x", "y"], "b": {"c": [1]}}
+-- add a 2 z
+"mode": "rule"
+"a":
+  - "x"
+  - "y"
+  - z
+"b":
+  "c": [1]
+
+== a comment that gets below a text stays out of it
+a:
+      # 甲在右边
+  # 甲
+  one: 1
+
+  two: |
+    text
+b:
+  - x
+  - |-
+    text
+      # 不是注释
+-- move a.two to a 0
+-- add b 0 z
+a:
+  two: |
+    text
+
+  # 甲在右边
+  # 甲
+  one: 1
+b:
+  - z
+  - x
+  - |-
+    text
+      # 不是注释
+
+== what is shared stays shared around a change elsewhere
+a: &a {x: 1, y: [2]}
+b: *a   # 同上
+c:
+  # 共用
+  <<: *a
+  z: 3
+d: 4
+-- set d 5
+-- add c 3 w: 6
+a: &a {x: 1, y: [2]}
+b: *a   # 同上
+c:
+  # 共用
+  <<: *a
+  z: 3
+  w: 6
+d: 5
+
+== what an entry changes of what it shares is its own
+a: &a
+  x: 1
+  y: 2
+b:
+  <<: *a
+  z: 3
+c: *a
+d: *a
+-- set b.y 5
+-- add c 2 z: 4
+a: &a
+  x: 1
+  y: 2
+b:
+  <<: *a
+  y: 5
+  z: 3
+c:
+  x: 1
+  y: 2
+  z: 4
+d: *a
+
+== several mappings merged at once, by a list of their own as well
+a: &a {x: 1, y: 1}
+b: &b {y: 2, z: 2}
+both: &both [*a, *b]
+c:
+  <<: *both
+  w: 3
+d:
+  <<: [*b, *a]
+  w: 3
+e:
+  <<: [*b, {v: 4}]
+-- set c.w 4
+-- set d.x 5
+-- add e 0 u: 6
+a: &a {x: 1, y: 1}
+b: &b {y: 2, z: 2}
+both: &both [*a, *b]
+c:
+  <<: *both
+  w: 4
+d:
+  <<: [*b, *a]
+  x: 5
+  w: 3
+e:
+  u: 6
+  <<: [*b, {v: 4}]
+
+== what a list does not give anymore is written out below its merge key
+a: &a {x: 1}
+b: &b [*a, {y: 2}]
+c:
+  <<: *b
+  z: 3
+d: *a
+-- remove b.1
+a: &a {x: 1}
+b: &b [*a]
+c:
+  <<: *b
+  y: 2
+  z: 3
+d: *a
+
+== a name given again stands for what has it last
+a: &x {k: 1}
+b: *x
+c: &x
+  k: 2
+d: *x
+e:
+  <<: *x
+  l: 3
+-- add . 5 f: 4
+-- set e.l 5
+a: &x {k: 1}
+b: *x
+c: &x
+  k: 2
+d: *x
+e:
+  <<: *x
+  l: 5
+f: 4
+
+== what comes to where its name stands for something else is written out
+a: &x {k: 1}
+b: *x
+c: &x
+  l: 2
+d: *x
+-- move b to . 3
+a: &x {k: 1}
+c: &x
+  l: 2
+d: *x
+b: {k: 1}
+
+== a merge key is written out where its name stands for no mapping
+a: &x {k: 1}
+b:
+  <<: *x
+  l: 2
+c: &x [1, 2]
+d: *x
+-- move b to . 2
+a: &x {k: 1}
+c: &x [1, 2]
+b:
+  k: 1
+  l: 2
+d: *x
+
+== a name does not stand for what is inside of what has it now
+a: &x {k: 1}
+b: *x
+c: &x
+  l: 2
+d: *x
+e: &x 3
+f: *x
+-- move b to c 1
+a: &x {k: 1}
+c: &x
+  l: 2
+  b: {k: 1}
+d:
+  l: 2
+e: &x 3
+f: *x
+
+== a name given in a merge key is gone along with it
+a:
+  <<: &x {k: 1, l: 2}
+  m: 3
+b:
+  <<: *x
+  m: 4
+c:
+  <<: &y {n: 5}
+  m: 6
+d:
+  <<: *y
+  m: 7
+-- remove a.l
+a:
+  k: 1
+  m: 3
+b:
+  k: 1
+  l: 2
+  m: 4
+c:
+  <<: &y {n: 5}
+  m: 6
+d:
+  <<: *y
+  m: 7
+
+== a name given again inside of what has it stands for what is inside
+a: &x
+  k: &x 1
+b: *x
+c:
+  - &x
+    k: &x {l: 2}
+  - *x
+  - m: 3
+-- set c.2.m 4
+-- move b to . 0
+b: 1
+a: &x
+  k: &x 1
+c:
+  - &x
+    k: &x {l: 2}
+  - *x
+  - m: 4
+
+== a line of blanks does not become part of a text above it
+a:   |
+  x
+b: 1
+    
+c: 2
+-- remove b
+a:   |
+  x
+
+c: 2
+
+== what is around a config does not become part of a text at its end
+--- # 甲
+a: |
+  x
+b: 1
+    
+-- remove b
+# 甲
+a: |
+  x
+
+
+== keys below marks that they are some are written like others
+# 甲
+?
+  a
+: 1
+?
+  b
+: {k: 1}
+-- set b.k 2
+# 甲
+a: 1
+b: {k: 2}
+
+== what is further left than its key gets where it goes
+?
+    a
+:
+  - 1
+  - b:
+      c: 1
+-- remove a.0
+a:
+  - b:
+      c: 1
+
+== a mapping in the column of its key goes further right
+?
+  a
+:
+  b: 1
+-- set a.b 2
+a:
+  b: 2
+
+== a key that is a list stays as it is
+a:
+  - [1, 2]: b
+c: 3
+-- set c 4
+a:
+  - [1, 2]: b
+c: 4
+
+== only a value starts below a sign
+? |-
+  a
+: 1
+? >-
+  2
+: |-
+  b
+-- add . 0 c: 3
+c: 3
+a: 1
+"2": |-
+  b
+
+== a key of several lines gets quotes
+? |-
+  🇭🇰
+  HK
+: 1
+-- add . 0 c: 3
+c: 3
+"🇭🇰\nHK": 1
+
+== marks of where a document starts and ends stay
+# 开头
+--- # 正文
+# 甲
+a: 1
+
+...
+# 结尾
+
+-- add . 1 b: 2
+# 开头
+--- # 正文
+# 甲
+a: 1
+b: 2
+
+...
+# 结尾
+

@@ -2,55 +2,20 @@ package server
 
 import (
 	"cmp"
-	"container/list"
 	"context"
 	"errors"
-	"fmt"
+	"net/netip"
 	"slices"
-	"strconv"
-	"strings"
-	"sync"
-
-	"go.yaml.in/yaml/v3"
-	"golang.org/x/sync/singleflight"
 
 	v1 "github.com/imbytecat/mio/gen/mio/v1"
+	"github.com/imbytecat/mio/internal/library"
 	"github.com/imbytecat/mio/internal/node"
 	"github.com/imbytecat/mio/internal/profile"
 	"github.com/imbytecat/mio/internal/rule"
 	"github.com/imbytecat/mio/internal/store"
 	"github.com/imbytecat/mio/internal/target"
-	"github.com/imbytecat/mio/internal/upstream"
+	"github.com/imbytecat/mio/internal/yaml/tree"
 )
-
-// parseUsage reads "upload=1; download=2; total=3; expire=4".
-func parseUsage(info string) *v1.Usage {
-	if info == "" {
-		return nil
-	}
-	u := &v1.Usage{}
-	for part := range strings.SplitSeq(info, ";") {
-		k, v, _ := strings.Cut(part, "=")
-		n, _ := strconv.ParseFloat(strings.TrimSpace(v), 64)
-		switch strings.TrimSpace(k) {
-		case "upload":
-			u.Upload = int64(n)
-		case "download":
-			u.Download = int64(n)
-		case "total":
-			u.Total = int64(n)
-		case "expire":
-			u.Expire = int64(n)
-		}
-	}
-	return u
-}
-
-// broken marks the state of something Mio has no use of, and says why.
-func broken(st *v1.SourceState, err error) *v1.SourceState {
-	st.Status, st.Error = v1.SourceStatus_SOURCE_STATUS_ERROR, err.Error()
-	return st
-}
 
 func diagnosticMessage(d profile.Diagnostic) *v1.Diagnostic {
 	out := &v1.Diagnostic{Code: d.Code, Path: pathMessage(d.Path), Line: int32(d.Line), Message: d.Message, Fix: d.Fix}
@@ -72,192 +37,179 @@ func pathMessage(path []any) []*v1.PathSegment {
 	})
 }
 
-func (s *Server) Inspect(_ context.Context, req *v1.InspectRequest) (*v1.InspectResponse, error) {
-	return &v1.InspectResponse{Inspection: s.inspect([]byte(req.Text), req.PreviewProvider)}, nil
+// levels say how bad it is that something is not there.
+type levels struct {
+	// pending is for what is on its way. Nothing is said of it for "".
+	pending string
+	// database is for a Geo database that a file cannot be written without. It
+	// is no fault of the config that Mio cannot get one.
+	database string
+	// consequences says that there is no file for a client also when that
+	// follows from something else that is wrong.
+	consequences bool
 }
 
-func (s *Server) inspect(text []byte, provider string) *v1.Inspection {
-	ins := &v1.Inspection{RuleSets: map[string]*v1.SourceState{}}
-	c, err := profile.Parse(text)
-	if e, ok := errors.AsType[*profile.SyntaxError](err); ok {
-		ins.Error = diagnosticMessage(profile.Diagnostic{Level: "error", Line: e.Line, Message: e.Message})
-		return ins
+var (
+	// writing is for someone at work on a config: what is on its way soon
+	// comes.
+	writing = levels{database: "warning"}
+	// publishing is for someone who is done, and has waited.
+	publishing = levels{pending: "error", database: "warning"}
+	// using is for the devices, which get nothing without one.
+	using = levels{database: "error", consequences: true}
+)
+
+// assessment is what comes of a config.
+type assessment struct {
+	config *profile.Config
+	supply *library.Supply
+	placed *profile.Placed
+	// found is what is wrong with it, in the order of the lines. Why a file
+	// could not be written comes last.
+	found []profile.Diagnostic
+	// files are those that could, in the order of the targets.
+	files []*v1.TargetReport
+}
+
+// assess puts the nodes of a config in place, finds what is wrong with it, and
+// writes it for targets. It waits for what Mio has never downloaded for as long
+// as ctx lasts.
+func (s *Server) assess(ctx context.Context, c *profile.Config, level levels, targets []*target.Target) assessment {
+	supply := s.library.Supply(ctx, c)
+	placed := c.Place(supply.Nodes)
+	a := assessment{config: c, supply: supply, placed: placed,
+		found: slices.Concat(placed.Check(), supply.Check(level.pending), c.CheckSources(supply.Sources))}
+	for _, t := range target.All {
+		a.found = append(a.found, t.Check(c)...)
 	}
-	var placed map[string][]profile.ProviderNode
-	ins.Providers, placed, ins.Preview = s.placeProviders(c, provider)
-	ins.Diagnostics = mapSlice(s.diagnose(c, placed, s.atHand(c)), diagnosticMessage)
-	for _, p := range c.Proxies {
-		ins.Nodes = append(ins.Nodes, nodeMessage(node.Describe(p.Spec, "")))
+	slices.SortStableFunc(a.found, func(a, b profile.Diagnostic) int { return cmp.Compare(a.Line, b.Line) })
+	// What is missing is among what was found, unless it is on its way.
+	if supply.Err() != nil {
+		return a
 	}
-	for _, p := range c.ProxyProviders {
-		for _, n := range placed[p.Name] {
+	for _, t := range targets {
+		f, err := s.file(ctx, t, c)
+		if err == nil {
+			a.files = append(a.files, &v1.TargetReport{Target: t.ID, Notes: mapSlice(f.notes, noteMessage)})
+			continue
+		}
+		if errors.As(err, new(unplanned)) {
+			if profile.Errors(a.found) == 0 {
+				a.found = append(a.found, profile.Diagnostic{Level: "error", Message: "无法生成配置：" + err.Error()})
+			}
+			break
+		}
+		d := profile.Diagnostic{Level: "error", Path: []any{t.ID}, Message: "无法生成 " + t.Name + " 配置：" + err.Error()}
+		if missing, ok := errors.AsType[library.NoDatabase](err); ok {
+			if missing.Status == library.Pending && level.pending == "" {
+				continue
+			}
+			d.Level, d.Code = level.database, profile.Unavailable
+		} else if !level.consequences && slices.ContainsFunc(a.found, func(d profile.Diagnostic) bool {
+			return d.Level == "error" && d.Concerns(t.ID)
+		}) {
+			continue
+		}
+		a.found = append(a.found, d)
+	}
+	return a
+}
+
+// targetsOf are the targets a profile has to work for: those of its devices,
+// and those it has settings for. Without any, the first stands for what may
+// come.
+func (s *Server) targetsOf(c *profile.Config, id string) ([]*target.Target, error) {
+	devices, err := s.store.Devices(id)
+	if err != nil {
+		return nil, err
+	}
+	var out []*target.Target
+	for _, t := range target.All {
+		used := slices.ContainsFunc(devices, func(d store.Device) bool { return d.Target == t.ID })
+		if used || c.Mentions(t.ID) {
+			out = append(out, t)
+		}
+	}
+	if len(out) == 0 {
+		out = append(out, target.All[0])
+	}
+	return out, nil
+}
+
+func (s *Server) Inspect(ctx context.Context, req *v1.InspectRequest) (*v1.InspectResponse, error) {
+	c, err := profile.Parse([]byte(req.Text))
+	if err != nil {
+		return &v1.InspectResponse{Inspection: unreadable(err)}, nil
+	}
+	var targets []*target.Target
+	if req.ProfileId != "" {
+		if targets, err = s.targetsOf(c, req.ProfileId); err != nil {
+			return nil, err
+		}
+	}
+	if req.Target != "" {
+		t, err := targetFor(req.Target)
+		if err != nil {
+			return nil, err
+		}
+		if !slices.Contains(targets, t) {
+			targets = append(targets, t)
+		}
+	}
+	ctx, cancel := s.patiently(ctx)
+	defer cancel()
+	level := publishing
+	if !req.Wait {
+		ctx, level = library.AtHand, writing
+	}
+	return &v1.InspectResponse{Inspection: inspection(s.assess(ctx, c, level, targets), req.PreviewProvider)}, nil
+}
+
+// unreadable says why there is no config in a text.
+func unreadable(err error) *v1.Inspection {
+	d := profile.Diagnostic{Level: "error", Message: err.Error()}
+	if e, ok := errors.AsType[*tree.SyntaxError](err); ok {
+		d.Line, d.Message = e.Line, e.Message
+	}
+	return &v1.Inspection{Error: diagnosticMessage(d)}
+}
+
+// inspection explains a config. For one provider, it compares the nodes with
+// those in the library.
+func inspection(a assessment, provider string) *v1.Inspection {
+	ins := &v1.Inspection{
+		Diagnostics: mapSlice(a.found, diagnosticMessage),
+		Providers:   mapValues(a.supply.Providers, stateMessage),
+		RuleSets:    mapValues(a.supply.RuleSets, stateMessage),
+		Groups: mapValues(a.placed.Members, func(group profile.GroupMembers) *v1.GroupMembers {
+			return &v1.GroupMembers{Members: group.Members, Fallback: group.Fallback, Pending: group.Pending, Through: group.Through}
+		}),
+		Preview: previewNodes(a.supply.Compare(provider)),
+		Targets: a.files,
+	}
+	for _, p := range a.config.Proxies {
+		ins.Nodes = append(ins.Nodes, nodeMessage(node.Describe(p.Spec)))
+	}
+	for _, p := range a.config.ProxyProviders {
+		for i, n := range a.placed.Nodes[p.Name] {
 			d := nodeMessage(n.Summary)
-			if n.As != n.Name {
+			if d.Provider = p.Name; n.As != n.Name {
 				d.Name, d.Original = n.As, n.Name
 			}
 			ins.Nodes = append(ins.Nodes, d)
+			// The nodes that are kept come first there, in the same order.
+			if p.Name == provider && n.As != n.Name {
+				row := ins.Preview[i].Node
+				row.Name, row.Original = n.As, cmp.Or(row.Original, n.Name)
+			}
 		}
-	}
-	ins.Groups = mapValues(c.Members(placed), func(group profile.GroupMembers) *v1.GroupMembers {
-		return &v1.GroupMembers{Members: group.Members, Pending: group.Pending, Through: group.Through}
-	})
-	for _, p := range c.RuleProviders {
-		ins.RuleSets[p.Name], _ = s.ruleState(p)
 	}
 	return ins
 }
 
-// diagnose checks a config by itself, against the libraries and against the
-// Geo databases and rule sets src has. The problems are in the order of the
-// lines they are about.
-func (s *Server) diagnose(c *profile.Config, placed map[string][]profile.ProviderNode, src profile.Sources) []profile.Diagnostic {
-	out := slices.Concat(c.Check(placed), s.libraryDiagnostics(c), c.CheckSources(src))
-	for _, p := range c.ProxyProviders {
-		var renamed []string
-		for _, n := range placed[p.Name] {
-			if n.As != n.Name {
-				renamed = append(renamed, n.As)
-			}
-		}
-		if len(renamed) > 0 {
-			out = append(out, renamedWarning(p, renamed))
-		}
-	}
-	slices.SortStableFunc(out, func(a, b profile.Diagnostic) int { return cmp.Compare(a.Line, b.Line) })
-	return out
-}
-
-// placeProviders resolves the device names and, for the requested provider
-// only, keeps a comparison with the original library entries.
-func (s *Server) placeProviders(c *profile.Config, provider string) (map[string]*v1.SourceState, map[string][]profile.ProviderNode, []*v1.PreviewNode) {
-	states := map[string]*v1.SourceState{}
-	known := map[string][]node.Summary{}
-	var preview []*v1.PreviewNode
-	for _, p := range c.ProxyProviders {
-		compare := provider != "" && provider == p.Name
-		state, outcomes := s.proxyState(p, compare)
-		states[p.Name] = state
-		if outcomes == nil {
-			continue
-		}
-		nodes := make([]node.Summary, 0, state.Count)
-		for _, o := range outcomes {
-			if o.Node != nil {
-				nodes = append(nodes, node.Describe(o.Node, p.Name))
-			}
-		}
-		known[p.Name] = nodes
-		if compare {
-			preview = previewNodes(outcomes)
-		}
-	}
-	placed := c.Place(known)
-	// Process lists kept rows first, in the same order as Place. Apply
-	// device name disambiguation without losing the original library name.
-	if len(preview) == 0 {
-		return states, placed, nil
-	}
-	for i, n := range placed[provider] {
-		if n.Name != n.As {
-			if preview[i].Node.Original == "" {
-				preview[i].Node.Original = n.Name
-			}
-			preview[i].Node.Name = n.As
-		}
-	}
-	return states, placed, preview
-}
-
-// renamedWarning says that devices get nodes of a provider under other
-// names, because nodes, groups or earlier providers took theirs.
-func renamedWarning(p profile.ProxyProvider, renamed []string) profile.Diagnostic {
-	examples := renamed[:min(len(renamed), 2)]
-	more := ""
-	if len(renamed) > len(examples) {
-		more = " 等"
-	}
-	return profile.Diagnostic{Level: "warning", Line: p.Line, Path: []any{"proxy-providers", p.Name},
-		Message: fmt.Sprintf("%s 中有 %d 个节点发生命名冲突，已自动重命名为「%s」%s。可在「节点设置」中添加名称前缀",
-			p.Name, len(renamed), strings.Join(examples, "」「"), more)}
-}
-
-// snapshotState fills the download part of a state. It returns the snapshot,
-// without body, when content is available.
-func (s *Server) snapshotState(req upstream.Request) (*v1.SourceState, *store.Snapshot) {
-	sn := s.fetcher.State(req)
-	switch {
-	case sn != nil && sn.Fetched > 0:
-	case s.fetcher.Prefetch(req):
-		return &v1.SourceState{Status: v1.SourceStatus_SOURCE_STATUS_PENDING}, nil
-	case sn != nil && sn.Error != "":
-		return broken(&v1.SourceState{}, errors.New(sn.Error)), nil
-	default:
-		return broken(&v1.SourceState{}, errors.New("地址无效")), nil
-	}
-	st := &v1.SourceState{Status: v1.SourceStatus_SOURCE_STATUS_OK, Fetched: sn.Fetched, Error: sn.Error, Refreshing: s.fetcher.Running(req)}
-	if sn.Error != "" {
-		st.Status = v1.SourceStatus_SOURCE_STATUS_STALE
-	}
-	return st, sn
-}
-
-// proxyState describes a proxy-provider: the state of its source, and the
-// nodes devices get from it; nil nodes when they are not known yet. A
-// provider without a source of the library has none.
-func (s *Server) proxyState(p profile.ProxyProvider, compare bool) (*v1.SourceState, []node.Outcome) {
-	src, err := s.librarySource(p)
-	if err != nil {
-		return broken(&v1.SourceState{}, err), []node.Outcome{}
-	}
-	st, outcomes := s.sourceOutcomes(src.Spec)
-	if outcomes == nil {
-		return st, nil
-	}
-	// Most providers inherit the library unchanged. Skip a second copy of
-	// every mapping unless we need to compare names or apply local settings.
-	st.Total = st.Count
-	if !compare && !p.HasNodeRules() {
-		return st, outcomes
-	}
-	if outcomes = outcomesOf(st, node.Kept(outcomes), p.NodeRules()); outcomes == nil {
-		st.Count = 0
-		return st, []node.Outcome{}
-	}
-	return st, outcomes
-}
-
-var settingKinds = map[string]v1.SettingKind{
-	target.Switch: v1.SettingKind_SETTING_KIND_SWITCH,
-	target.Choice: v1.SettingKind_SETTING_KIND_CHOICE,
-	target.Text:   v1.SettingKind_SETTING_KIND_TEXT,
-	target.Number: v1.SettingKind_SETTING_KIND_NUMBER,
-	target.List:   v1.SettingKind_SETTING_KIND_LIST,
-}
-
-func settingMessage(set target.Setting) *v1.Setting {
-	return &v1.Setting{
-		Path: set.Path, Label: set.Label, Hint: set.Hint, Kind: settingKinds[set.Kind], Default: set.Default,
-		Options: mapSlice(set.Options, func(o target.Option) *v1.SettingOption {
-			return &v1.SettingOption{Value: o.Value, Label: o.Label}
-		}),
-	}
-}
-
-func (s *Server) ListTargets(context.Context, *v1.ListTargetsRequest) (*v1.ListTargetsResponse, error) {
-	return &v1.ListTargetsResponse{Targets: mapSlice(target.All, func(t *target.Target) *v1.Target {
-		return &v1.Target{
-			Id: t.ID, Name: t.Name, Requires: t.Requires, Install: t.Install, Extension: t.Ext,
-			Settings: mapSlice(t.Settings, func(g target.SettingGroup) *v1.SettingGroup {
-				return &v1.SettingGroup{Title: g.Title, Settings: mapSlice(g.Settings, settingMessage)}
-			}),
-			GroupSettings: mapSlice(t.GroupSettings, settingMessage),
-		}
-	})}, nil
-}
-
 func ruleMatchMessage(m profile.RuleMatch) *v1.RuleMatch {
-	return &v1.RuleMatch{Index: int32(m.Index), Line: int32(m.Line), Group: m.Group, Rule: m.Rule, Target: m.Target,
-		Detail: m.Detail, Reason: m.Reason}
+	return &v1.RuleMatch{Index: int32(m.Index), Line: int32(m.Line), Group: m.Group, Rule: m.Rule, Outbound: m.Outbound,
+		Detail: m.Detail, Reason: m.Reason, Elsewhere: m.Elsewhere}
 }
 
 func (s *Server) Resolve(_ context.Context, req *v1.ResolveRequest) (*v1.ResolveResponse, error) {
@@ -265,7 +217,7 @@ func (s *Server) Resolve(_ context.Context, req *v1.ResolveRequest) (*v1.Resolve
 	if err != nil {
 		return nil, badRequest(err.Error())
 	}
-	host, ip, port, err := profile.ParseTarget(req.Target)
+	host, ip, port, err := profile.ParseDestination(req.Destination)
 	if err != nil {
 		return nil, badRequest(err.Error())
 	}
@@ -274,10 +226,12 @@ func (s *Server) Resolve(_ context.Context, req *v1.ResolveRequest) (*v1.Resolve
 	if !ok {
 		return nil, badRequest("不支持的网络类型")
 	}
-	r := c.Resolve(rule.Query{Host: host, IP: ip, Port: port, Network: name}, s.atHand(c))
-	out := &v1.ResolveResponse{Host: host, Port: int32(port), Network: network, Unknown: mapSlice(r.Unknown, ruleMatchMessage)}
-	if ip.IsValid() {
-		out.Ip = ip.String()
+	supply := s.library.Supply(library.AtHand, c)
+	r := c.Place(supply.Nodes).Resolve(rule.Query{Host: host, IP: ip, Port: port, Network: name}, supply.Sources)
+	out := &v1.ResolveResponse{Host: r.Host, Addresses: mapSlice(r.Addresses, netip.Addr.String), Port: int32(port), Network: network,
+		Way: r.Way, Unknown: mapSlice(r.Unknown, ruleMatchMessage), Skipped: mapSlice(r.Skipped, ruleMatchMessage), Mode: r.Mode, Clients: r.Clients}
+	if r.Host != host {
+		out.Asked = host
 	}
 	if r.Match != nil {
 		out.Match = ruleMatchMessage(*r.Match)
@@ -285,27 +239,16 @@ func (s *Server) Resolve(_ context.Context, req *v1.ResolveRequest) (*v1.Resolve
 	return out, nil
 }
 
-// atHand is what the panel can say right away about what a config depends
-// on. What Mio has no copy of starts to download.
-func (s *Server) atHand(c *profile.Config) profile.Sources {
-	return profile.Sources{
-		RuleSet: func(p profile.RuleProvider) (*profile.RuleSet, error) {
-			state, set := s.ruleState(p)
-			switch {
-			case set != nil:
-				return set, nil
-			case state.Status == v1.SourceStatus_SOURCE_STATUS_PENDING:
-				return nil, errors.New("正在下载")
-			}
-			return nil, errors.New(state.Error)
-		},
-		GeoSite: sync.OnceValues(func() (*profile.GeoSite, error) {
-			return loadGeo(s, c.GeoURL("geosite"), profile.LoadGeoSite)
-		}),
-		GeoIP: sync.OnceValues(func() (*profile.GeoIP, error) {
-			return loadGeo(s, c.GeoURL("geoip"), profile.LoadGeoIP)
-		}),
+func (s *Server) ConvertRules(_ context.Context, req *v1.ConvertRulesRequest) (*v1.ConvertRulesResponse, error) {
+	if len(req.Text) > maxDraftBytes {
+		return nil, badRequest("内容超过 8 MB")
 	}
+	parts, skipped := profile.ReadRules(req.Text)
+	return &v1.ConvertRulesResponse{Parts: mapSlice(parts, func(p profile.CopiedRules) *v1.ConvertedRules {
+		return &v1.ConvertedRules{Group: p.Group, Note: p.Note, Disabled: p.Disabled, Rules: mapSlice(p.Rules, func(r profile.CopiedRule) *v1.ConvertedRule {
+			return &v1.ConvertedRule{Type: r.Type, Value: r.Value, Options: r.Options, Outbound: r.Outbound, Builtin: r.Builtin, Note: r.Note, Disabled: r.Disabled}
+		})}
+	}), Skipped: skippedRules(skipped, func(string) bool { return true })}, nil
 }
 
 func (s *Server) ConvertNodes(_ context.Context, req *v1.ConvertNodesRequest) (*v1.ConvertNodesResponse, error) {
@@ -314,165 +257,13 @@ func (s *Server) ConvertNodes(_ context.Context, req *v1.ConvertNodesRequest) (*
 		return nil, badRequest(err.Error())
 	}
 	out := make([]*v1.ConvertedProxy, 0, len(parsed.Nodes))
-	for i, item := range profile.ProxyYAML(parsed.Nodes) {
-		text, err := yaml.Marshal(item)
+	for _, n := range parsed.Nodes {
+		text, err := node.Text(n)
 		if err != nil {
 			continue
 		}
-		d := node.Describe(parsed.Nodes[i], "")
-		out = append(out, &v1.ConvertedProxy{Yaml: strings.TrimSpace(string(text)), Name: d.Name, Type: d.Type, Server: d.Server, Port: int32(d.Port)})
+		d := node.Describe(n)
+		out = append(out, &v1.ConvertedProxy{Yaml: text, Name: d.Name, Type: d.Type, Server: d.Server, Port: int32(d.Port)})
 	}
 	return &v1.ConvertNodesResponse{Format: parsed.Format.Label(), Proxies: out, Skipped: mapSlice(parsed.Skipped, skippedMessage)}, nil
-}
-
-var noteKinds = map[string]v1.NoteKind{
-	target.Lost:    v1.NoteKind_NOTE_KIND_LOST,
-	target.Changed: v1.NoteKind_NOTE_KIND_CHANGED,
-}
-
-// Compile returns the file devices get for a text, and what the format has
-// no words for.
-func (s *Server) Compile(ctx context.Context, req *v1.CompileRequest) (*v1.CompileResponse, error) {
-	base, _ := ctx.Value(originKey{}).(string)
-	t, ok := target.Lookup(req.Format)
-	if !ok {
-		return nil, badRequest("不支持输出格式「" + req.Format + "」")
-	}
-	c, err := profile.Parse([]byte(req.Text))
-	if err != nil {
-		return nil, badRequest(err.Error())
-	}
-	file, notes, err := s.compile(ctx, t, c, base+"/sub/<令牌>/geo")
-	if geo, ok := errors.AsType[errGeo](err); ok && geo.pending {
-		return nil, err
-	}
-	if err != nil {
-		return nil, badRequest(err.Error())
-	}
-	return &v1.CompileResponse{
-		Text: string(file), Bytes: int64(len(file)), Gzip: int64(len(gzipped(file))),
-		Notes: mapSlice(notes, func(n target.Note) *v1.Note {
-			return &v1.Note{Kind: noteKinds[n.Kind], Path: pathMessage(n.Path), Message: n.Message}
-		}),
-	}, nil
-}
-
-// parseCache keeps what downloads were parsed into, so repeated inspections
-// neither reload nor re-read large lists. It has one version of each
-// download, and drops those not used for longest when all of them together
-// get too large.
-type parseCache struct {
-	flights singleflight.Group
-
-	mu    sync.Mutex
-	max   int
-	size  int
-	items map[string]*list.Element
-	// order has every *cached, the last used first.
-	order list.List
-}
-
-type cached struct {
-	key, version string
-	value        any
-	err          error
-	size         int
-}
-
-// Sizes are in bytes of source text, which takes four to eight times the
-// memory once parsed. maxParsed is plenty for the lists people use.
-const (
-	maxParsed = 64 << 20
-	// itemSize is what an item takes besides its content.
-	itemSize = 4 << 10
-	// entrySize is about the length of a line in a rule list, to measure
-	// compressed lists by.
-	entrySize = 32
-)
-
-func newParseCache(max int) *parseCache {
-	return &parseCache{max: max, items: map[string]*list.Element{}}
-}
-
-var errNoBody = errors.New("下载内容已丢失，请刷新")
-
-// get returns the value of key as of version, from load when the cache has
-// none or another one. load also says how large the value is.
-func (pc *parseCache) get(key, version string, load func() (any, int, error)) (any, error) {
-	pc.mu.Lock()
-	if e, ok := pc.items[key]; ok {
-		if c := e.Value.(*cached); c.version == version {
-			pc.order.MoveToFront(e)
-			pc.mu.Unlock()
-			return c.value, c.err
-		}
-	}
-	pc.mu.Unlock()
-	// Clients ask for many parts of one download at once.
-	v, err, _ := pc.flights.Do(key+"\n"+version, func() (any, error) {
-		v, size, err := load()
-		if errors.Is(err, errNoBody) {
-			return nil, err
-		}
-		pc.mu.Lock()
-		defer pc.mu.Unlock()
-		if e, ok := pc.items[key]; ok {
-			pc.drop(e)
-		}
-		c := &cached{key, version, v, err, size + itemSize}
-		pc.items[key] = pc.order.PushFront(c)
-		pc.size += c.size
-		// The new value stays however large it is, as it is in use.
-		for pc.size > pc.max && pc.order.Len() > 1 {
-			pc.drop(pc.order.Back())
-		}
-		return v, err
-	})
-	return v, err
-}
-
-func (pc *parseCache) drop(e *list.Element) {
-	c := pc.order.Remove(e).(*cached)
-	delete(pc.items, c.key)
-	pc.size -= c.size
-}
-
-// parsed returns the parsed body of the download described by sn, which
-// carries no body itself.
-func (s *Server) parsed(kind string, req upstream.Request, sn *store.Snapshot, parse func([]byte) (any, error)) (any, error) {
-	return s.cache.get(kind+":"+req.Key(), sn.Hash, func() (any, int, error) {
-		full := s.fetcher.Load(req)
-		if full == nil {
-			return nil, 0, errNoBody
-		}
-		v, err := parse(full.Body)
-		size := len(full.Body)
-		if set, ok := v.(*profile.RuleSet); ok && set != nil {
-			size = max(size, set.Count()*entrySize)
-		}
-		return v, size, err
-	})
-}
-
-func (s *Server) proxies(req upstream.Request, sn *store.Snapshot) (node.Result, error) {
-	v, err := s.parsed("p", req, sn, func(body []byte) (any, error) {
-		r, err := node.Parse(body)
-		// The text of an entry has an address and a password in it, which
-		// nobody needs to see to know which one it is.
-		r.Skipped = r.Refused()
-		for i := range r.Skipped {
-			r.Skipped[i].Text = r.Skipped[i].Name
-		}
-		return r, err
-	})
-	list, _ := v.(node.Result)
-	return list, err
-}
-
-func (s *Server) ruleSet(req upstream.Request, sn *store.Snapshot, behavior string) (*profile.RuleSet, error) {
-	v, err := s.parsed("r:"+behavior, req, sn, func(body []byte) (any, error) {
-		return profile.ParseRuleSet(behavior, body)
-	})
-	set, _ := v.(*profile.RuleSet)
-	return set, err
 }

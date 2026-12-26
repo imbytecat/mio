@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -20,6 +21,11 @@ import (
 func TestRoutesInMihomo(t *testing.T)  { followRoutes(t, Mihomo) }
 func TestRoutesInSingBox(t *testing.T) { followRoutes(t, SingBox) }
 
+func TestRoutesBySplitSetsInMihomo(t *testing.T) {
+	splitAt(t, 1)
+	followRoutes(t, Mihomo)
+}
+
 // followRoutes asks for hosts through a kernel, by rules that send some of
 // them to the first exit, others to the second, and the rest nowhere.
 func followRoutes(t *testing.T, target *Target) {
@@ -31,8 +37,8 @@ func followRoutes(t *testing.T, target *Target) {
 	}{
 		{"rules", `
 rule-providers:
-  names: {type: inline, behavior: domain, payload: ["+.plus.test", "*.star.test", ".dot.test", "a.*.mid.test", "full.test"]}
-  mixed: {type: inline, behavior: classical, payload: ["DOMAIN-SUFFIX,mixed.test", "AND,((DOMAIN,and.mixed2.test),(DST-PORT,81))", "IP-CIDR,198.51.100.0/24,no-resolve"]}
+  names: {type: inline, payload: ["+.plus.test", "*.star.test", ".dot.test", "a.*.mid.test", "full.test"]}
+  mixed: {type: inline, payload: ["DOMAIN-SUFFIX,mixed.test", "AND,((DOMAIN,and.mixed2.test),(DST-PORT,81))", "IP-CIDR,198.51.100.0/24,no-resolve"]}
 `, `
   - DOMAIN,reject.test,REJECT
   - DOMAIN-SUFFIX,例子.测试,G
@@ -87,17 +93,24 @@ rule-providers:
 }
 
 // start has the kernel work with rules for the nodes One and Two, and the
-// group G that has chosen the first of them. It returns what asks for a host
-// and says which node the request went through, or "nowhere".
+// group G that has chosen the first of them, which only the hosts of the
+// profile know. It returns what asks for a host and says which node the
+// request went through, or "nowhere".
 func (r reader) start(t *testing.T, exits [2]int, settings, rules string) func(host string) string {
 	t.Helper()
 	port := kerneltest.FreePort(t)
+	if !strings.Contains(settings, "\nhosts: {") {
+		settings += "\nhosts: {}"
+	}
+	settings = strings.Replace(settings, "\nhosts: {", `
+hosts: {node.example: 127.0.0.1, "*.node.example": node.example, `, 1)
 	out, _, err := r.target.Render(planned(t, withDatFiles(fmt.Sprintf(`
 mixed-port: %d
 tun: {enable: false}
 proxies:
-  - {name: One, type: http, server: 127.0.0.1, port: %d}
+  - {name: One, type: http, server: one.node.example, port: %d, dialer-proxy: Straight}
   - {name: Two, type: http, server: 127.0.0.1, port: %d}
+  - {name: Straight, type: direct}
 proxy-groups: [{name: G, type: select, proxies: [One, Two]}]
 %s
 rules:
@@ -123,9 +136,41 @@ rules:
 	return ask
 }
 
+// Without fake addresses, connections come with the real ones devices were
+// told. Mihomo remembers the names and leaves it to a node to find them, while
+// sing-box hands the address on, which the notes say.
+func TestRealAddressesInMihomo(t *testing.T)  { handOn(t, Mihomo, "a.test:80") }
+func TestRealAddressesInSingBox(t *testing.T) { handOn(t, SingBox, "192.0.2.77:80") }
+
+func handOn(t *testing.T, target *Target, want string) {
+	r := newReader(t, target)
+	var seen []string
+	var mu sync.Mutex
+	exits := newExits(t, func(_, to string) {
+		mu.Lock()
+		defer mu.Unlock()
+		seen = append(seen, to)
+	})
+	listen := fmt.Sprintf("127.0.0.1:%d", kerneltest.FreePort(t))
+	ask := r.start(t, exits, fmt.Sprintf("dns: {enable: true, listen: %q, enhanced-mode: redir-host, nameserver: [%s]}",
+		listen, nameServer(t, near, func(string) string { return "192.0.2.77" })), "  - DOMAIN,a.test,G\n  - MATCH,Two\n")
+	if got := lookUp(t, listen, "a.test", 5*time.Second); got != "192.0.2.77" {
+		t.Fatal(got)
+	}
+	if got := ask("192.0.2.77"); got != "One" {
+		t.Error("goes to", got)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if got := seen[len(seen)-1]; got != want && got+":80" != want {
+		t.Errorf("the node gets %s, want %s", got, want)
+	}
+}
+
 // newExits starts two HTTP proxies that answer every request with their
-// name, One and Two, and gives their ports.
-func newExits(t *testing.T) (ports [2]int) {
+// name, One and Two, and gives their ports. seen gets to know what they are
+// asked to connect to.
+func newExits(t *testing.T, seen ...func(exit, to string)) (ports [2]int) {
 	t.Helper()
 	for i, name := range []string{"One", "Two"} {
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -135,6 +180,9 @@ func newExits(t *testing.T) (ports [2]int) {
 				return
 			}
 			defer conn.Close()
+			for _, tell := range seen {
+				tell(name, r.Host)
+			}
 			if r.Method == http.MethodConnect {
 				fmt.Fprint(conn, "HTTP/1.1 200 OK\r\n\r\n")
 				if _, err := http.ReadRequest(buffered.Reader); err != nil {

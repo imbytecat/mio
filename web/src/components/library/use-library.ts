@@ -1,27 +1,69 @@
-import { useMutation, useQuery, type UseQueryOptions } from '@tanstack/react-query'
+import { Code } from '@connectrpc/connect'
+import {
+  useMutation,
+  useMutationState,
+  useQuery,
+  type FetchQueryOptions,
+  type UseQueryOptions,
+} from '@tanstack/react-query'
 import { toast } from 'sonner'
 
 import { confirm } from '@/components/ui/confirm'
-import { errorMessage } from '@/lib/api'
-import { downloading } from '@/lib/library'
-import { queryClient } from '@/lib/query'
+import { api, isCode } from '@/lib/api'
+import { complain } from '@/lib/complain'
+import { downloading, unavailable } from '@/lib/library'
+import { queries, queryClient } from '@/lib/query'
 import type { RuleSet, Source } from '@/lib/types'
+import { firstFew } from '@/lib/utils'
 import { refreshInspection } from '@/store/editor'
 
 type Entry = Source | RuleSet
 type Library = 'sources' | 'rulesets'
 
-/** Refresh derived views once, even when importing both kinds of resource. */
-export function libraryChanged(...libraries: Library[]) {
-  const keys = [...libraries, 'compiled', 'resolve', 'inspect', 'inspect-live', 'refine']
-  if (libraries.includes('sources')) keys.push('preview-source')
-  if (libraries.includes('rulesets')) keys.push('ruleset-preview')
-  for (const key of keys) void queryClient.invalidateQueries({ queryKey: [key] })
+/** What shows the contents of something that profiles share. */
+const CONTENTS = { sources: 'preview-source', rulesets: 'ruleset-preview', geo: 'geosite' }
+
+/** Has all that depends on it asked for again, once, even when several kinds changed. */
+export function libraryChanged(...changed: (keyof typeof CONTENTS)[]) {
+  const keys = [...changed, ...changed.map((key) => CONTENTS[key])]
+  for (const key of [...keys, 'profiles', 'compiled', 'resolve', 'inspect'])
+    void queryClient.invalidateQueries({ queryKey: [key] })
   void refreshInspection()
 }
 
-/** Shared operations for the two global resource lists. */
-export function useLibrary<T extends Entry>(
+/**
+ * Saves an entry someone may have changed elsewhere since it was opened: over
+ * how it is now, when `may` agrees, which asks unless something else is given.
+ * Resolves to null when it does not.
+ */
+export async function saveEntry<T extends Entry>(
+  list: FetchQueryOptions<T[], Error, T[], string[]>,
+  entry: T,
+  write: (now: T) => Promise<T>,
+  may: () => Promise<boolean> = () =>
+    confirm({
+      title: `「${entry.name}」已在别处修改`,
+      description: '继续保存会覆盖那里的修改。要先查看最新内容，请取消并重新打开。',
+      confirm: '覆盖保存',
+      destructive: true,
+    }),
+): Promise<T | null> {
+  for (let now = entry; ;) {
+    try {
+      return await write(now)
+    } catch (err) {
+      if (!isCode(err, Code.Aborted)) throw err
+      const entries = await queryClient.fetchQuery({ ...list, staleTime: 0 })
+      const latest = entries.find((e) => e.id === entry.id)
+      if (!latest) throw err
+      if (!(await may())) return null
+      now = latest
+    }
+  }
+}
+
+/** One of the libraries, and what can be done with its entries. */
+function useLibrary<T extends Entry>(
   key: Library,
   list: UseQueryOptions<T[], Error, T[], string[]>,
   update: (id: string) => Promise<T>,
@@ -34,27 +76,32 @@ export function useLibrary<T extends Entry>(
     refetchInterval: (q) =>
       q.state.data?.some((entry) => downloading(entry.state)) ? 1500 : false,
   })
+  const mutationKey = ['refresh', key]
   const refresh = useMutation({
+    mutationKey,
     mutationFn: (ids: string[]) => Promise.all(ids.map((id) => update(id))),
     onSuccess: (updated) => {
       const byID = new Map(updated.map((entry) => [entry.id, entry]))
       queryClient.setQueryData<T[]>(list.queryKey, (old) =>
         old?.map((entry) => byID.get(entry.id) ?? entry),
       )
-      const failed = updated.filter((s) => s.state.status === 'error' || s.state.status === 'stale')
+      const failed = updated.filter(({ state }) => unavailable(state) || state.status === 'stale')
       if (failed.length) {
-        toast.error('更新失败：' + failed.map((s) => s.name).join('、'), {
-          description: failed[0]!.state.error,
-        })
+        const names = failed.map((s) => s.name)
+        toast.error(`更新失败：${firstFew(names, '个')}`, { description: failed[0]!.state.error })
       } else {
         toast.success((updated.length === 1 ? '' : updated.length + ' 个') + label + '已更新')
       }
     },
-    onError: (err) => toast.error(errorMessage(err)),
+    onError: (err) => complain(err),
     onSettled: () => libraryChanged(key),
   })
-  const refreshing = (entry: T) =>
-    downloading(entry.state) || (refresh.isPending && refresh.variables.includes(entry.id))
+  // Each click is a request of its own, and several may be under way.
+  const asked = useMutationState({
+    filters: { mutationKey, status: 'pending' },
+    select: (m) => m.state.variables as string[],
+  }).flat()
+  const refreshing = (entry: T) => downloading(entry.state) || asked.includes(entry.id)
   const remove = async (entry: T) => {
     const ok = await confirm({
       title: '删除' + (key === 'rulesets' ? '规则集' : '') + '「' + entry.name + '」？',
@@ -68,8 +115,14 @@ export function useLibrary<T extends Entry>(
       libraryChanged(key)
       toast.success('已删除「' + entry.name + '」')
     } catch (err) {
-      toast.error(errorMessage(err))
+      complain(err)
     }
   }
   return { library, refresh, refreshing, remove }
 }
+
+export const useSources = () =>
+  useLibrary('sources', queries.sources, api.refreshSource, api.deleteSource)
+
+export const useRuleSets = () =>
+  useLibrary('rulesets', queries.ruleSets, api.refreshRuleSet, api.deleteRuleSet)

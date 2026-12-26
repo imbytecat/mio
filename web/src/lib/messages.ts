@@ -3,24 +3,26 @@ import type { Message, MessageInitShape } from '@bufbuild/protobuf'
 import { Code, ConnectError } from '@connectrpc/connect'
 
 import * as config from '@/gen/mio/v1/config_pb'
+import * as devices from '@/gen/mio/v1/device_pb'
 import type * as geo from '@/gen/mio/v1/geo_pb'
 import type * as profiles from '@/gen/mio/v1/profile_pb'
 import * as rules from '@/gen/mio/v1/rule_set_pb'
 import * as auth from '@/gen/mio/v1/session_pb'
 import * as sources from '@/gen/mio/v1/source_pb'
-import * as subscription from '@/gen/mio/v1/subscription_pb'
 import * as system from '@/gen/mio/v1/system_pb'
 
 import type {
   BrowserSession,
   ClientInfo,
   Compiled,
+  ConvertedRules,
+  Device,
   Diagnostic,
   GeoDatabase,
   Inspection,
-  Link,
   LogPage,
   Node,
+  Note,
   PreviewNode,
   Profile,
   ProfileInfo,
@@ -29,6 +31,7 @@ import type {
   RuleSetSpec,
   RuleSetView,
   Setting,
+  SkippedRules,
   Source,
   SourcePreview,
   SourceSpec,
@@ -114,12 +117,21 @@ export function logPage(page: system.ListLogsResponse | system.WatchLogsResponse
 }
 
 export function versionInfo(v: profiles.VersionInfo): VersionInfo {
+  return { ...fields(v), created: Number(v.created), size: Number(v.size) }
+}
+
+/** All subscriptions added up, where a choice of one is its ID. */
+export const SUM = 'sum'
+
+function usage(u: profiles.UsageChoice | undefined): string {
+  const { choice } = u ?? {}
+  if (choice?.case === 'sum') return choice.value ? SUM : ''
+  return choice?.value ?? ''
+}
+export function usageInput(choice: string): MessageInitShape<typeof profiles.UsageChoiceSchema> {
+  if (choice === '') return {}
   return {
-    id: safeNumber(v.id),
-    number: v.number,
-    note: v.note,
-    created: Number(v.created),
-    size: Number(v.size),
+    choice: choice === SUM ? { case: 'sum', value: true } : { case: 'sourceId', value: choice },
   }
 }
 export function profileInfo(p: profiles.ProfileInfo): ProfileInfo {
@@ -129,36 +141,42 @@ export function profileInfo(p: profiles.ProfileInfo): ProfileInfo {
     created: Number(p.created),
     updated: Number(p.updated),
     published: p.published ? versionInfo(p.published) : null,
+    usage: usage(p.usage),
   }
 }
 export function profile(p: profiles.Profile): Profile {
   return { ...profileInfo(required(p.info)), draft: p.draft, publishedBody: p.publishedBody }
 }
-export function visit(v: subscription.Visit): Visit {
+export function visit(v: devices.Visit): Visit {
   return {
     ...fields(v),
     at: Number(v.at),
     client: clientInfo(required(v.client)),
-    kind: nameOf(subscription.VisitKind, v.kind),
+    kind: nameOf(devices.VisitKind, v.kind),
   }
 }
-export function link(l: subscription.SubscriptionLink): Link {
-  const { lastVisit, ...rest } = fields(l)
+export function device(d: devices.Device): Device {
+  const { lastVisit, ...rest } = fields(d)
   return {
     ...rest,
-    created: Number(l.created),
-    lastUsed: Number(l.lastUsed),
-    uses: Number(l.uses),
+    created: Number(d.created),
+    lastUsed: Number(d.lastUsed),
+    uses: Number(d.uses),
     ...(lastVisit ? { lastVisit: visit(lastVisit) } : {}),
   }
 }
 
 function state(s: sources.SourceState): SourceState {
-  const { usage, status, fetched, total, error, ...rest } = fields(s)
+  const { usage, status, fetched, changed, total, error, ...rest } = fields(s)
   return {
     ...rest,
-    status: nameOf(sources.SourceStatus, status),
+    // What failed the first time is awaited again while it is tried again.
+    status:
+      status === sources.SourceStatus.ERROR && s.refreshing
+        ? 'pending'
+        : nameOf(sources.SourceStatus, status),
     fetched: Number(fetched),
+    changed: Number(changed),
     ...(total ? { total } : {}),
     ...(error ? { error } : {}),
     ...(usage
@@ -189,6 +207,7 @@ export function source(item: sources.Source): Source {
   const spec = required(item.spec)
   const out: Source = {
     id: item.id,
+    rev: safeNumber(item.rev),
     created: Number(item.created),
     updated: Number(item.updated),
     users: item.users,
@@ -236,11 +255,10 @@ export function sourcePreview(view: sources.PreviewSourceResponse): SourcePrevie
 }
 
 export function ruleInput(spec: RuleSetSpec): MessageInitShape<typeof rules.RuleSetSpecSchema> {
-  const { kind, behavior, interval, ...rest } = spec
+  const { kind, interval, ...rest } = spec
   return {
     ...rest,
     kind: valueOf(rules.RuleSetKind, kind),
-    behavior: valueOf(rules.RuleBehavior, behavior),
     intervalSeconds: interval ?? 0,
   }
 }
@@ -248,6 +266,7 @@ export function ruleSet(item: rules.RuleSet): RuleSet {
   const spec = required(item.spec)
   return {
     id: item.id,
+    rev: safeNumber(item.rev),
     users: item.users,
     resolves: item.resolves,
     created: Number(item.created),
@@ -255,26 +274,27 @@ export function ruleSet(item: rules.RuleSet): RuleSet {
     state: state(required(item.state)),
     name: spec.name,
     kind: nameOf(rules.RuleSetKind, spec.kind),
-    behavior: nameOf(rules.RuleBehavior, spec.behavior),
     ...(spec.url ? { url: spec.url } : {}),
     ...(spec.text ? { text: spec.text } : {}),
     ...(spec.note ? { note: spec.note } : {}),
     ...(spec.intervalSeconds ? { interval: spec.intervalSeconds } : {}),
   }
 }
+function skippedRules(row: rules.SkippedRules): SkippedRules {
+  return { ...fields(row), kind: nameOf(rules.SkipKind, row.kind) }
+}
 export function rulePreview(view: rules.PreviewRuleSetResponse): RuleSetView {
   return {
     state: state(required(view.state)),
-    ...(view.fit ? { fit: nameOf(rules.RuleBehavior, view.fit) } : {}),
-    keeps: view.keeps,
-    converted: view.converted,
-    resolves: view.resolves,
     matched: view.matched,
     entries: view.entries.map(fields),
-    skipped: view.skipped.map((row) => ({
-      ...fields(row),
-      kind: nameOf(rules.SkipKind, row.kind),
-    })),
+    skipped: view.skipped.map(skippedRules),
+  }
+}
+export function convertedRules(reply: config.ConvertRulesResponse): ConvertedRules {
+  return {
+    parts: reply.parts.map((part) => ({ ...fields(part), rules: part.rules.map(fields) })),
+    skipped: reply.skipped.map(skippedRules),
   }
 }
 
@@ -290,16 +310,15 @@ export function target(t: config.Target): Target {
 }
 
 const pathOf = (path: config.PathSegment[]) => path.map((part) => required(part.segment.value))
+function note(n: config.Note): Note {
+  return { kind: nameOf(config.NoteKind, n.kind), path: pathOf(n.path), message: n.message }
+}
 export function compiled(reply: config.CompileResponse): Compiled {
   return {
     text: reply.text,
     bytes: Number(reply.bytes),
     gzip: Number(reply.gzip),
-    notes: reply.notes.map((n) => ({
-      kind: nameOf(config.NoteKind, n.kind),
-      path: pathOf(n.path),
-      message: n.message,
-    })),
+    notes: reply.notes.map(note),
   }
 }
 
@@ -323,6 +342,7 @@ export function inspection(report: config.Inspection): Inspection {
     groups: mapValues(report.groups, fields),
     nodes: report.nodes.map(node),
     preview: report.preview.map(previewNode),
+    targets: report.targets.map((t) => ({ target: t.target, notes: t.notes.map(note) })),
   }
 }
 
@@ -332,10 +352,10 @@ export function resolution(reply: config.ResolveResponse): Resolution {
     network: nameOf(config.Network, reply.network),
     match: reply.match ? fields(reply.match) : null,
     unknown: reply.unknown.map(fields),
+    skipped: reply.skipped.map(fields),
   }
 }
 
 export function database(db: geo.GeoDatabase): GeoDatabase {
-  const { isDefault, size, fetched, ...rest } = fields(db)
-  return { ...rest, default: isDefault, size: Number(size), fetched: Number(fetched) }
+  return { ...fields(db), size: Number(db.size), fetched: Number(db.fetched) }
 }

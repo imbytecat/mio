@@ -8,17 +8,16 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/imbytecat/mio/internal/jsonc"
 )
 
 // parseJSON reads a text written in JSON as a sing-box config, a SIP008
 // document, or a list or a single one of their entries. Clash configs in
-// JSON are left to the YAML reader, which they are as well.
+// JSON are left to the reader of YAML.
 func parseJSON(text string) (Result, bool) {
-	if !strings.HasPrefix(text, "{") && !strings.HasPrefix(text, "[") {
-		return Result{}, false
-	}
 	var v any
-	if json.Unmarshal([]byte(text), &v) != nil {
+	if json.Unmarshal(jsonc.Strict([]byte(text)), &v) != nil {
 		return Result{}, false
 	}
 	switch x := v.(type) {
@@ -71,8 +70,8 @@ func asList(v any) []any {
 	return list
 }
 
-// singbox converts outbounds, which may need each other: a Shadowsocks
-// outbound goes through ShadowTLS, any outbound may dial through a detour.
+// singbox converts outbounds, which may need each other: Shadowsocks and
+// Snell go through ShadowTLS, any outbound may dial through a detour.
 type singbox struct {
 	byTag map[string]map[string]any
 	// used has the ShadowTLS outbounds that became part of another node.
@@ -87,6 +86,10 @@ const singboxStructure = "direct block dns selector urltest"
 // without changing where it goes.
 var singboxHarmless = []string{"reuse_addr", "connect_timeout", "udp_fragment", "tcp_keep_alive",
 	"tcp_keep_alive_interval", "disable_tcp_keep_alive", "bind_address_no_port", "brutal_debug", "gso"}
+
+// singboxDial are those that say how to make a connection.
+var singboxDial = []string{"detour", "tcp_fast_open", "tcp_multi_path", "routing_mark", "bind_interface",
+	"domain_resolver", "domain_strategy"}
 
 // singboxTypes has what an outbound of each type is called here, and those of
 // its settings that need no more than another name.
@@ -104,8 +107,11 @@ var singboxTypes = map[string]struct{ typ, settings string }{
 	"tuic": {"tuic", `uuid password congestion_control>congestion-controller udp_relay_mode udp_over_stream:bool
 		zero_rtt_handshake:bool>reduce-rtt heartbeat:ms>heartbeat-interval`},
 	"anytls": {"anytls", "password idle_session_check_interval:s idle_session_timeout:s min_idle_session:int"},
+	"naive":  {"naive", "username password insecure_concurrency:int quic_congestion_control>congestion-controller"},
 	"snell":  {"snell", "psk version:int userkey mode reuse:bool"},
 	"ssh":    {"ssh", "user>username password private_key_passphrase host_key:any host_key_algorithms:any"},
+	"tailscale": {"tailscale", `state_directory>state-dir auth_key control_url ephemeral:bool hostname advertise_tags:any exit_node
+		exit_node_allow_lan_access:bool`},
 }
 
 func singboxResult(outbounds []any) Result {
@@ -116,7 +122,7 @@ func singboxResult(outbounds []any) Result {
 		}
 	}
 	r := Result{Format: SingBox, Nodes: []Node{}}
-	named := func(m map[string]any) string { return strings.Trim(Str(m["type"])+": "+Str(m["tag"]), ": ") }
+	named := func(m map[string]any) string { return cmp.Or(Str(m["tag"]), Str(m["type"])) }
 	for _, o := range outbounds {
 		m, ok := o.(map[string]any)
 		if !ok {
@@ -132,13 +138,12 @@ func singboxResult(outbounds []any) Result {
 			r.take(n, 0, named(m))
 		}
 	}
-	// A ShadowTLS outbound only means something under a Shadowsocks one.
+	// A ShadowTLS outbound only means something under one of the others.
 	for _, o := range outbounds {
 		if m, ok := o.(map[string]any); ok && Str(m["type"]) == "shadowtls" && !s.used[Str(m["tag"])] {
-			r.skip(0, named(m), "Mihomo 仅支持将 shadow-tls 与 Shadowsocks 配合使用，未找到关联的 Shadowsocks 节点")
+			r.skip(0, named(m), "ShadowTLS 只能配合 Shadowsocks 或 Snell 使用，没有这样的节点经过它")
 		}
 	}
-	uniqueNames(r.Nodes)
 	return r
 }
 
@@ -153,9 +158,12 @@ func (s *singbox) node(m map[string]any) (Node, error) {
 	}
 	n := Node{"name": tag}
 	var err error
-	if typ == "wireguard" {
+	switch typ {
+	case "wireguard":
 		err = singboxWireGuard(n, f)
-	} else {
+	case "openvpn-client":
+		err = singboxOpenVPN(n, f)
+	default:
 		err = s.build(typ, n, f)
 	}
 	if err != nil {
@@ -208,7 +216,7 @@ func (s *singbox) build(typ string, n Node, f *fields) error {
 	case "hysteria", "hysteria2":
 		for _, way := range []string{"up", "down"} {
 			if n[way] == nil {
-				set(n, way, bandwidth(f.str(way+"_mbps")))
+				set(n, way, f.str(way+"_mbps"))
 			}
 		}
 		if typ == "hysteria2" {
@@ -223,13 +231,40 @@ func (s *singbox) build(typ string, n Node, f *fields) error {
 		f.on("disable_chrome_parrot")
 		hopping(n, f)
 	case "snell":
-		if mode, host := f.str("obfs_mode"), f.str("obfs_host"); mode != "" && mode != "none" {
-			n["obfs-opts"] = obfsOptions(mode, host)
+		mode, host := f.str("obfs_mode"), f.str("obfs_host")
+		if mode == "none" {
+			mode = ""
+		}
+		if over, err := s.overShadowTLS(n, f, mode != ""); over || err != nil {
+			return err
+		}
+		if mode != "" {
+			hide(n, "obfs", obfsOptions(mode, host))
 		}
 	case "ssh":
 		set(n, "private-key", pemText(f, "private_key"))
 		// What the client says it is.
 		f.str("client_version")
+	case "naive":
+		if f.on("quic") {
+			n["protocol"] = "quic"
+		}
+		if h, ok := f.get("extra_headers"); ok {
+			headers, err := headerValues(h)
+			if err != nil {
+				return err
+			}
+			n["extra-headers"] = headers
+		}
+		// How much may be on its way at a time.
+		f.get("stream_receive_window", "quic_session_receive_window")
+		if err := overTCP(n, f); err != nil {
+			return err
+		}
+	case "tailscale":
+		// Off unless switched on, while Mihomo asks the device.
+		n["accept-routes"] = f.on("accept_routes")
+		f.get("listen_port", "udp_timeout", "system_interface_name", "system_interface_mtu")
 	}
 	if _, has := tlsStyles[here.typ]; !has {
 		return nil
@@ -247,45 +282,65 @@ func pemText(f *fields, key string) string {
 
 // shadowsocks maps the plugin and ShadowTLS detour of a Shadowsocks outbound.
 func (s *singbox) shadowsocks(n Node, f *fields) error {
-	n["cipher"], n["password"] = f.str("method"), f.str("password")
-	plugin, options, detour := f.str("plugin"), f.str("plugin_opts"), f.str("detour")
-	var err error
-	if st := s.byTag[detour]; Str(st["type"]) == "shadowtls" {
-		if plugin != "" {
-			return unsupported("同时使用插件和 ShadowTLS")
-		}
-		delete(f.m, "detour")
-		s.used[detour] = true
-		err = shadowTLS(n, st)
-	} else if plugin != "" {
+	n["cipher"], n["password"] = f.str("method"), f.secret("password")
+	plugin, options := f.str("plugin"), f.str("plugin_opts")
+	over, err := s.overShadowTLS(n, f, plugin != "")
+	if !over && err == nil && plugin != "" {
 		err = ssPlugin(n, plugin, pluginOptions(options))
 	}
 	if err != nil {
 		return err
 	}
-	// A bare true is the whole setting.
-	if u := f.sub("udp_over_tcp"); u.on("enabled") || f.on("udp_over_tcp") {
-		n["udp-over-tcp"] = true
-		u.copy(n, "version:int>udp-over-tcp-version")
-		return u.done("udp_over_tcp.")
-	}
-	return nil
+	return overTCP(n, f)
 }
 
-// shadowTLS folds a ShadowTLS outbound into the Shadowsocks node running
-// over it: Mihomo has it as a plugin of the Shadowsocks node, which then
-// connects to the ShadowTLS server.
-func shadowTLS(n Node, st map[string]any) error {
-	f := newFields(st)
-	f.get("type", "tag")
+// overTCP reads whether UDP goes over the connections of a node. The version is
+// the newer one unless it says otherwise, for Mihomo it is the older one.
+func overTCP(n Node, f *fields) error {
+	u := f.sub("udp_over_tcp")
+	// A bare true is the whole setting.
+	if !u.on("enabled") && !f.on("udp_over_tcp") {
+		return nil
+	}
+	n["udp-over-tcp"], n["udp-over-tcp-version"] = true, cmp.Or(u.num("version"), 2)
+	return u.done("udp_over_tcp.")
+}
+
+// overShadowTLS folds the ShadowTLS outbound a node runs over into it: here
+// it is a plugin of the node, which then connects to the ShadowTLS server.
+// hidden tells that the node has another plugin. The bool is false for a node
+// that does not run over any.
+func (s *singbox) overShadowTLS(n Node, f *fields, hidden bool) (bool, error) {
+	detour := f.str("detour")
+	st := s.byTag[detour]
+	if Str(st["type"]) != "shadowtls" {
+		return false, nil
+	}
+	if hidden {
+		return true, unsupported("同时使用插件和 ShadowTLS")
+	}
+	s.used[detour] = true
+	// The other one makes the connections, the way it says.
+	for _, k := range singboxDial {
+		delete(f.m, k)
+		if v, ok := st[k]; ok {
+			f.m[k] = v
+		}
+	}
+	return true, shadowTLS(n, newFields(st))
+}
+
+func shadowTLS(n Node, f *fields) error {
+	f.get(append(singboxDial, "type", "tag")...)
 	n["server"], n["port"] = f.str("server"), f.num("server_port")
 	o := Node{"version": 1}
 	f.copy(o, "password version:int")
 	t := singboxTLS(f)
+	t.sni = cmp.Or(t.sni, Str(n["server"]))
 	// The browser to imitate is a setting of the node.
 	set(n, "client-fingerprint", t.utls)
 	t.utls = ""
-	n["plugin"], n["plugin-opts"] = "shadow-tls", o
+	hide(n, "shadow-tls", o)
 	if err := t.write(o, "shadow-tls"); err != nil {
 		return err
 	}
@@ -315,7 +370,8 @@ func headerValues(v any) (map[string]string, error) {
 func singboxTLS(owner *fields) tlsSpec {
 	f := owner.sub("tls")
 	t := tlsSpec{on: f.on("enabled"), sni: f.str("server_name"), noSNI: f.on("disable_sni"), insecure: f.on("insecure"),
-		alpn: f.list(",", "alpn"), certificate: pemText(f, "client_certificate"), key: pemText(f, "client_key")}
+		alpn: f.list(",", "alpn"), certificate: pemText(f, "client_certificate"), key: pemText(f, "client_key"),
+		ca: pemText(f, "certificate")}
 	if u := f.sub("utls"); u.on("enabled") {
 		t.utls = cmp.Or(u.str("fingerprint"), "chrome")
 		t.err = u.done("tls.utls.")
@@ -417,6 +473,66 @@ func singboxWireGuard(n Node, f *fields) error {
 	return wireguard(n, addresses, nil, peers)
 }
 
+// singboxOpenVPN reads the endpoint of an OpenVPN client. The routes it has are
+// for what uses it as an interface, and no connection from here asks for them.
+func singboxOpenVPN(n Node, f *fields) error {
+	n["type"] = "openvpn"
+	if mode := f.str("mode"); mode != "" && mode != "tls" {
+		return unsupported("OpenVPN 的 " + mode + " 模式")
+	}
+	f.copy(n, "network>proto")
+	remote := f
+	if list, ok := f.get("servers"); ok {
+		if servers := asList(list); len(servers) == 1 {
+			m, _ := servers[0].(map[string]any)
+			remote = newFields(m)
+		} else {
+			return unsupported("一个 OpenVPN 节点有多个服务器")
+		}
+	}
+	remote.copy(n, "server server_port:int>port network>proto")
+	f.copy(n, `username password mtu:int ping_interval:s>ping ping_restart:s handshake_window:s>handshake-timeout
+		data_ciphers_fallback data_ciphers_fallback>cipher data_ciphers:any`)
+	// Without them these are on offer, and this is how packets are signed.
+	if n["data-ciphers"] == nil {
+		n["data-ciphers"] = []string{"AES-256-GCM", "AES-128-GCM", "CHACHA20-POLY1305"}
+	}
+	n["auth"] = cmp.Or(f.str("auth"), "SHA1")
+	// All the others mark packets alike, and only differ in what is compressed.
+	if lzo := f.str("compression_lzo"); !oneOf("none disabled off", cmp.Or(lzo, "none")) {
+		n["comp-lzo"] = "adaptive"
+	}
+	if v := f.str("compression"); v != "" && !oneOf("none no disabled off", v) {
+		return unsupported("OpenVPN 的 compression " + v)
+	}
+	f.get("name", "udp_timeout", "udp_mapping", "udp_filtering", "udp_nat_max", "remote_random", "auth_retry", "mss_fix",
+		"mss_fix_disabled", "mss_fix_mode", "replay_window", "replay_window_time", "allow_compression", "route_no_pull",
+		"pull_filters", "routes", "route_gateway", "route_metric", "redirect_gateway", "redirect_gateway_flags",
+		"redirect_private", "block_ipv6", "topology", "ping_restart_disabled", "renegotiate_interval", "renegotiate_disabled",
+		"renegotiate_bytes", "renegotiate_packets", "tls_timeout", "explicit_exit_notify")
+	t := f.sub("tls")
+	set(n, "ca", pemText(t, "certificate"))
+	set(n, "cert", pemText(t, "client_certificate"))
+	set(n, "key", pemText(t, "client_key"))
+	if v := t.str("remote_certificate_tls"); v != "" && v != "server" {
+		return unsupported("tls.remote_certificate_tls " + v)
+	}
+	w := t.sub("control_wrap")
+	switch kind := w.str("type"); {
+	case oneOf("tls_auth tls_crypt tls_crypt_v2", kind):
+		n[settingKey(kind)] = pemText(w, "key")
+	case kind != "":
+		return unsupported("tls.control_wrap.type " + kind)
+	}
+	switch w.str("direction") {
+	case "server":
+		n["key-direction"] = "0"
+	case "client":
+		n["key-direction"] = "1"
+	}
+	return cmp.Or(w.done("tls.control_wrap."), t.done("tls.", "version_min", "version_max", "cipher", "groups", "certificate_profile"))
+}
+
 // singboxStrategies are the names here of what domain_strategy can say.
 var singboxStrategies = map[string]string{"prefer_ipv4": "ipv4-prefer", "prefer_ipv6": "ipv6-prefer", "ipv4_only": "ipv4",
 	"ipv6_only": "ipv6"}
@@ -433,25 +549,29 @@ func (s *singbox) common(n Node, f *fields) error {
 	}
 	if tag := f.str("detour"); tag != "" {
 		target, ok := s.byTag[tag]
-		switch {
+		switch typ := Str(target["type"]); {
 		case !ok:
-			return fmt.Errorf("detour 指向的出站 %s 不存在", tag)
-		case Str(target["type"]) != "direct":
+			return fmt.Errorf("detour 指向的出站「%s」不存在", tag)
+		case oneOf("block dns", typ):
+			return fmt.Errorf("detour 指向的出站「%s」不是代理", tag)
+		case typ != "direct":
 			n["dialer-proxy"] = tag
 		}
 	}
-	// Both are on unless a network is picked.
-	if network := f.str("network"); switchesUDP(Str(n["type"])) && network != "tcp" {
+	m := f.sub("multiplex")
+	// Both are on unless a network is picked. ShadowTLS and NaiveProxy have none
+	// but TCP, where UDP needs something to ride in.
+	rides := n["plugin"] != "shadow-tls" && n["type"] != "naive" || m.on("enabled") || Bool(n["udp-over-tcp"])
+	if network := f.str("network"); switchesUDP(Str(n["type"])) && network != "tcp" && rides {
 		n["udp"] = true
 	}
-	m := f.sub("multiplex")
 	if !m.on("enabled") {
 		return nil
 	}
 	smux := Node{"enabled": true}
 	m.copy(smux, "protocol max_connections:int min_streams:int max_streams:int padding:bool")
 	if b := m.sub("brutal"); b.on("enabled") {
-		smux["brutal-opts"] = Node{"enabled": true, "up": bandwidth(b.str("up_mbps")), "down": bandwidth(b.str("down_mbps"))}
+		smux["brutal-opts"] = Node{"enabled": true, "up": b.str("up_mbps"), "down": b.str("down_mbps")}
 		if err := b.done("multiplex.brutal."); err != nil {
 			return err
 		}

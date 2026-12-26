@@ -68,9 +68,12 @@ func TestRedact(t *testing.T) {
 		"HTTPS://EXAMPLE.COM/s3cr3t#frag":                              "https://EXAMPLE.COM",
 		"https://[2001:db8::1]:8443/s3cr3t":                            "https://[2001:db8::1]:8443",
 		"ss://YWVzLTEyOC1nY206czNjcjN0@1.1.1.1:8388#HK":                "ss://***",
+		"1https://example.com/s3cr3t":                                  "1https://example.com",
 		"vmess://eyJpZCI6InMzY3IzdCJ9":                                 "vmess://***",
 		"GET /sub/S3CR3TTOKEN/geo/geosite":                             "GET /sub/***/geo/geosite",
 		"/sub/S3CR3TTOKEN":                                             "/sub/***",
+		"GET /sub//S3CR3TTOKEN/geo":                                    "GET /sub//***/geo",
+		"/sub/.././S3CR3TTOKEN?x":                                      "/sub/.././***?x",
 		"Authorization: Bearer s3cr3t.token-x":                         "Authorization: Bearer ***",
 		"basic czNjcjN0OnBhc3M=":                                       "basic ***",
 		"Mio 已启动":                                                      "Mio 已启动",
@@ -91,6 +94,22 @@ func capture(t *testing.T, level slog.Level, format string) *bytes.Buffer {
 	}
 	t.Cleanup(func() { Setup(&bytes.Buffer{}, slog.LevelInfo, "text") })
 	return &buf
+}
+
+// Whoever can have something logged cannot fill the memory with it.
+func TestLongTextIsCutShort(t *testing.T) {
+	buf := capture(t, slog.LevelInfo, "text")
+	long := strings.Repeat("长", 1<<20)
+	slog.Info(long, "path", long, "error", errors.New(long), slog.Group("g", "x", long))
+	entry := Recent(0)[0]
+	for _, f := range append(entry.Attrs, Field{"msg", entry.Msg}) {
+		if text, cut := strings.CutSuffix(f.Value, "…"); !cut || len(text) > maxText || strings.Trim(text, "长") != "" {
+			t.Errorf("%s: %d bytes", f.Key, len(f.Value))
+		}
+	}
+	if len(entry.Attrs) != 3 || buf.Len() > 5*maxText {
+		t.Errorf("%d attributes, %d bytes written", len(entry.Attrs), buf.Len())
+	}
 }
 
 func TestRecordsAreRedactedEverywhere(t *testing.T) {
@@ -210,29 +229,19 @@ func TestHandlerConformance(t *testing.T) {
 
 func TestClientIP(t *testing.T) {
 	cases := []struct {
-		remote, forwarded, real, want string
+		remote, forwarded, want string
 	}{
-		{"198.51.100.7:5000", "", "", "198.51.100.7"},
+		{"198.51.100.7:5000", "", "198.51.100.7"},
 		// A client on the internet cannot choose what is logged.
-		{"198.51.100.7:5000", "203.0.113.9", "", "198.51.100.7"},
-		{"127.0.0.1:5000", "", "", "127.0.0.1"},
-		{"127.0.0.1:5000", "203.0.113.9", "", "203.0.113.9"},
-		{"172.17.0.1:5000", "1.2.3.4, 203.0.113.9, 10.0.0.2", "", "203.0.113.9"},
-		{"[::1]:5000", "192.168.1.20", "", "192.168.1.20"},
-		{"10.0.0.2:5000", "", "203.0.113.9", "203.0.113.9"},
-		{"10.0.0.2:5000", "203.0.113.9:4711", "", "203.0.113.9"},
-		{"10.0.0.2:5000", "garbage, 203.0.113.9", "", "203.0.113.9"},
-		{"10.0.0.2:5000", "203.0.113.9, garbage", "", "10.0.0.2"},
-		{"[::ffff:10.0.0.2]:5000", "", "", "10.0.0.2"},
-		// Proxies that set both, one after another or each its own.
-		{"10.0.0.2:5000", "1.2.3.4, 203.0.113.9", "203.0.113.9", "203.0.113.9"},
-		{"10.0.0.2:5000", "203.0.113.9, 192.168.1.2", "192.168.1.2", "203.0.113.9"},
-		{"10.0.0.2:5000", "203.0.113.9, 192.168.1.2", "203.0.113.9:4711", "203.0.113.9"},
-		// Those that set one and pass on what the client made up.
-		{"10.0.0.2:5000", "1.2.3.4", "203.0.113.9", "10.0.0.2"},
-		{"10.0.0.2:5000", "203.0.113.9", "1.2.3.4", "10.0.0.2"},
-		{"10.0.0.2:5000", "1.2.3.4, 203.0.113.9", "1.2.3.4", "10.0.0.2"},
-		{"10.0.0.2:5000", "garbage", "203.0.113.9", "10.0.0.2"},
+		{"198.51.100.7:5000", "203.0.113.9", "198.51.100.7"},
+		{"127.0.0.1:5000", "", "127.0.0.1"},
+		{"127.0.0.1:5000", "203.0.113.9", "203.0.113.9"},
+		{"172.17.0.1:5000", "1.2.3.4, 203.0.113.9, 10.0.0.2", "203.0.113.9"},
+		{"[::1]:5000", "192.168.1.20", "192.168.1.20"},
+		{"10.0.0.2:5000", "203.0.113.9:4711", "203.0.113.9"},
+		{"10.0.0.2:5000", "garbage, 203.0.113.9", "203.0.113.9"},
+		{"10.0.0.2:5000", "203.0.113.9, garbage", "10.0.0.2"},
+		{"[::ffff:10.0.0.2]:5000", "", "10.0.0.2"},
 	}
 	for _, c := range cases {
 		r := httptest.NewRequest("GET", "/", nil)
@@ -240,9 +249,8 @@ func TestClientIP(t *testing.T) {
 		if c.forwarded != "" {
 			r.Header.Set("X-Forwarded-For", c.forwarded)
 		}
-		if c.real != "" {
-			r.Header.Set("X-Real-IP", c.real)
-		}
+		// Proxies pass this one on as the client made it up.
+		r.Header.Set("X-Real-IP", "1.2.3.4")
 		if got := ClientIP(r); got != c.want {
 			t.Errorf("%+v: got %s", c, got)
 		}

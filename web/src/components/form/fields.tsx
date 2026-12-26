@@ -4,13 +4,15 @@ import type { YAMLMap } from 'yaml'
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 
-import { levelOf, messagesOf } from '@/components/problems'
+import { levelOf, messagesOf, onItsPage } from '@/components/problems'
 import { CommitInput, intProblem } from '@/components/ui/commit-input'
+import { FieldContext, useFieldParts } from '@/components/ui/field'
 import { Segmented, Select, Switch, Tooltip, type Option } from '@/components/ui/menu'
 import type { Diagnostic } from '@/lib/types'
 import { cn } from '@/lib/utils'
-import { asBool, keyOf, move, renameKey, str, type Doc } from '@/lib/yaml'
-import { change, diagnosticsAt, useDiagnostics, useDoc } from '@/store/editor'
+import type { Doc } from '@/lib/yaml/doc'
+import { asBool, keyOf, move, renameKey, str } from '@/lib/yaml/values'
+import { change, diagnosticsAt, useDiagnostics, useDoc, useLocked } from '@/store/editor'
 
 import { ListEditor, MapEditor, type MapEntry } from './editors'
 import {
@@ -19,13 +21,14 @@ import {
   ensureMapAt,
   itemsOf,
   mapAt,
+  optionOf,
   plainOf,
-  useLocked,
   useSetting,
   writeAt,
   writeEntry,
   writeListAt,
   type Path,
+  type Spelling,
 } from './model'
 
 const last = (path: Path) => String(path.at(-1))
@@ -84,7 +87,7 @@ export interface Enable {
 
 /** On a folded section too, where the rows that say more are out of sight. */
 const PROBLEM_DOT =
-  'hidden size-1.5 rounded-full group-has-data-[problem=warning]/section:block group-has-data-[problem=warning]/section:bg-warning group-has-data-[problem=error]/section:block group-has-data-[problem=error]/section:bg-destructive'
+  'hidden size-1.5 rounded-full group-has-data-[problem=warning]/section:block group-has-data-[problem=warning]/section:bg-warning group-has-data-[problem=error]/section:block group-has-data-[problem=error]/section:bg-destructive!'
 
 /** A settings card: a title that folds it, an optional on/off switch, then rows. */
 export function Section({
@@ -203,7 +206,12 @@ export const settingId = (path: Path) => path.join('/')
 /** What is wrong with a setting, apart from what the page offers to move. */
 function useProblems(path: Path | undefined): Diagnostic[] {
   const all = useDiagnostics()
-  return path ? diagnosticsAt(all, ...path).filter((d) => d.fix !== 'adopt') : []
+  const doc = useDoc()
+  if (!path) return []
+  return onItsPage(
+    doc,
+    diagnosticsAt(all, ...path).filter((d) => d.fix !== 'adopt'),
+  )
 }
 
 /** A long list may have mistakes all over. */
@@ -231,69 +239,75 @@ export function Row({
   path,
   label,
   hint,
-  htmlFor,
   stacked = false,
   inline = false,
+  group = stacked,
   onReset,
-  below,
   children,
 }: {
   path: Path
   label: string
   hint?: ReactNode | undefined
-  htmlFor?: string | undefined
   stacked?: boolean | undefined
   /** A small control (a switch) that stays beside the label on phones too. */
   inline?: boolean | undefined
+  /** See useFieldParts. */
+  group?: boolean | undefined
   /** Shown when the key is set: removes it so the default applies. */
   onReset?: (() => void) | null | undefined
-  /** Under the row: a warning, or controls that belong to it. */
-  below?: ReactNode | undefined
   children?: ReactNode | undefined
 }) {
   const problems = useProblems(path)
-  const Label = htmlFor ? 'label' : 'span'
+  const { Label, ...parts } = useFieldParts({
+    group,
+    hint: Boolean(hint),
+    problem: problems.length > 0,
+    invalid: levelOf(problems) === 'error',
+  })
   return (
-    <div className="group/row px-4 py-3" data-setting={settingId(path)}>
+    <div {...parts.root} className="group/row px-4 py-3" data-setting={settingId(path)}>
+      {/* What it is, its reset button and the control, which phones show below. */}
       <div
         className={cn(
-          'flex gap-2',
-          inline
-            ? 'flex-row items-center gap-4 sm:gap-6'
-            : stacked
-              ? 'flex-col'
-              : 'flex-col sm:flex-row sm:items-center sm:gap-6',
+          'grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-1 gap-y-2',
+          inline && 'grid-cols-[minmax(0,1fr)_auto_auto]',
+          !stacked && 'sm:grid-cols-[minmax(0,1fr)_auto_auto]',
         )}
       >
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 sm:pr-5">
           <div className="flex min-h-6 items-center gap-2 max-sm:flex-wrap">
-            <Label htmlFor={htmlFor} className="text-[13px] font-medium">
+            <Label {...parts.label} className="text-[13px] font-medium">
               {label}
             </Label>
             {/* The key as written in YAML, for those who know it. */}
-            <code className="hidden truncate font-mono text-[11px] text-muted-foreground/70 opacity-0 transition-opacity group-hover/row:opacity-100 sm:inline">
+            <code className="hidden truncate font-mono text-[11px] text-muted-foreground opacity-0 transition-opacity group-hover/row:opacity-100 sm:inline">
               {last(path)}
             </code>
-            {stacked && onReset && (
-              <span className="ml-auto">
-                <ResetButton onClick={onReset} label={label} />
-              </span>
-            )}
           </div>
-          {hint && <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">{hint}</p>}
+          {hint && (
+            <p {...parts.hint} className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
+              {hint}
+            </p>
+          )}
         </div>
-        {stacked
-          ? children
-          : children && (
-              <div className="flex shrink-0 items-center gap-1 sm:justify-end">
-                {onReset && <ResetButton onClick={onReset} label={label} />}
-                {children}
-              </div>
+        <span className={cn('flex', !inline && 'self-start', !stacked && 'sm:self-center')}>
+          {onReset && <ResetButton onClick={onReset} label={label} />}
+        </span>
+        {children && (
+          <div
+            className={cn(
+              'min-w-0',
+              stacked && 'col-span-2',
+              !stacked && 'flex items-center sm:justify-end',
+              !stacked && !inline && 'max-sm:col-span-2',
             )}
+          >
+            <FieldContext value={parts.control}>{children}</FieldContext>
+          </div>
+        )}
       </div>
-      {below && <div className="mt-2.5">{below}</div>}
       {problems.length > 0 && (
-        <div data-problem={levelOf(problems)} className="mt-2.5">
+        <div {...parts.problem} data-problem={levelOf(problems)} className="mt-2.5">
           <ProblemNotice problems={problems} />
         </div>
       )}
@@ -317,14 +331,12 @@ export function SwitchRow({
 }) {
   const { value, set } = useSetting(path)
   const locked = useLocked()
-  const id = useId()
   const checked = asBool(value) ?? def
   return (
     <Row
       path={path}
       label={label}
       hint={hint}
-      htmlFor={id}
       inline
       onReset={
         !locked && set && checked !== def
@@ -333,7 +345,6 @@ export function SwitchRow({
       }
     >
       <Switch
-        id={id}
         checked={checked}
         disabled={locked}
         onCheckedChange={(v) =>
@@ -368,15 +379,12 @@ export function TextRow({
 }) {
   const { value } = useSetting(path)
   const locked = useLocked()
-  const id = useId()
-
   return (
-    <Row path={path} label={label} hint={hint} htmlFor={id}>
+    <Row path={path} label={label} hint={hint}>
       <div className={cn('flex w-full items-start gap-1.5', wide ? 'sm:w-80' : 'sm:w-60')}>
         <CommitInput
-          id={id}
           mono
-          className="h-8 placeholder:text-muted-foreground/60"
+          className="h-8"
           value={str(value)}
           placeholder={placeholder}
           inputMode={number && 'numeric'}
@@ -401,7 +409,7 @@ export function ChoiceRow<V extends string>({
   def,
   options,
   segmented = false,
-  own = false,
+  own,
 }: {
   path: Path
   label: string
@@ -412,16 +420,12 @@ export function ChoiceRow<V extends string>({
   /** Side by side buttons instead of a menu, for two to four short options. */
   segmented?: boolean | undefined
   /** A client's own setting: its section only says what is not the default. */
-  own?: boolean | undefined
+  own?: Spelling | undefined
 }) {
   const { value, set } = useSetting(path)
   const locked = useLocked()
-  const id = useId()
   const raw = str(value)
-  // Mio does not mind the case of common settings, a client may: "gVisor" is "gvisor".
-  const match = options.find(
-    (o) => o.value === raw || (!own && o.value.toLowerCase() === raw.toLowerCase()),
-  )
+  const match = optionOf(options, raw, own)
   const unknown = raw !== '' && !match
   const current = match?.value ?? def
 
@@ -438,22 +442,9 @@ export function ChoiceRow<V extends string>({
       ? () => commit(path, undefined, `${label}：恢复默认`)
       : null
   const shown = typeof hint === 'function' ? hint(current) : hint
-  // Of common settings, the config's problems tell.
-  const warning = unknown && own && (
-    <Notice>
-      当前值 <code className="font-mono">{raw}</code> 不在选项中，会原样交给客户端。
-    </Notice>
-  )
 
   return (
-    <Row
-      path={path}
-      label={label}
-      hint={shown}
-      htmlFor={segmented ? undefined : id}
-      onReset={reset}
-      below={warning}
-    >
+    <Row path={path} label={label} hint={shown} group={segmented} onReset={reset}>
       {segmented ? (
         <fieldset disabled={locked} className="contents">
           <Segmented {...control} options={options} className={cn(locked && 'opacity-50')} />
@@ -461,7 +452,6 @@ export function ChoiceRow<V extends string>({
       ) : (
         <Select
           {...control}
-          id={id}
           placeholder={raw}
           disabled={locked}
           size="sm"

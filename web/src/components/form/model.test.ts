@@ -1,12 +1,15 @@
 import { describe, expect, it } from 'vitest'
 
-import { edit, mapOf, parseDoc } from '@/lib/yaml'
+import { edit, mapOf } from '@/lib/config'
+import { parseDoc } from '@/lib/yaml/doc'
 
 import {
   ensureMapAt,
   itemsOf,
+  optionOf,
   ownSetting,
   readAt,
+  splitItems,
   writeAt,
   writeEntry,
   writeListAt,
@@ -104,6 +107,32 @@ describe('writeListAt', () => {
     expect(out).not.toContain('fake-ip-filter')
   })
 
+  it('leaves what is commented out, and what is said behind the value', () => {
+    const off = `dns:
+  nameserver:
+    # - 223.5.5.5
+  # 备用
+  fallback: 8.8.8.8 # 谷歌
+  proxy-server-nameserver: # 以后
+`
+    const set = (text: string, key: string, items: string[]) =>
+      edit(text, (doc) => writeListAt(doc, ['dns', key], items))!
+    const one = set(off, 'nameserver', ['1.1.1.1'])
+    expect(one).toBe(off.replace('    # - 223', '    - 1.1.1.1\n    # - 223'))
+    expect(set(one, 'nameserver', [])).toBe(off)
+    expect(set(off, 'fallback', ['8.8.8.8', '1.1.1.1'])).toContain(
+      '  # 备用\n  fallback: [ 8.8.8.8, 1.1.1.1 ] # 谷歌\n',
+    )
+    expect(set(off, 'proxy-server-nameserver', ['1.1.1.1'])).toContain(
+      '  proxy-server-nameserver: [ 1.1.1.1 ] # 以后\n',
+    )
+    // The section of a client says something else with nothing than with an empty list.
+    const own = 'sing-box:\n  dns:\n    rules:\n      - a\n      # - b\n'
+    const none = edit(own, (doc) => writeListAt(doc, ['sing-box', 'dns', 'rules'], []))!
+    expect(parseDoc(none).toJSON()).toEqual({ 'sing-box': { dns: { rules: [] } } })
+    expect(none).toContain('# - b')
+  })
+
   it('writes numbers as numbers', () => {
     const out = edit('sniffer:\n  enable: true\n', (doc) =>
       writeListAt(doc, ['sniffer', 'sniff', 'HTTP', 'ports'], [80, '8080-8880']),
@@ -121,6 +150,17 @@ describe('writeEntry', () => {
     })!
     expect(one).toContain('b.lan: 2.2.2.2')
     expect(one).toContain('a.lan: [ 1.1.1.1, 3.3.3.3 ]')
+  })
+
+  it('keeps what is said about the value', () => {
+    const text = 'hosts:\n  a.lan: 1.1.1.1 # 路由器\n  # b.lan: 2.2.2.2\n'
+    const two = edit(text, (doc) =>
+      writeEntry(doc, ensureMapAt(doc, ['hosts']), 'a.lan', ['1.1.1.1', '3.3.3.3']),
+    )
+    expect(two).toBe(text.replace('1.1.1.1', '[ 1.1.1.1, 3.3.3.3 ]'))
+    expect(edit(text, (doc) => writeAt(doc, ['hosts', 'a.lan'], undefined))).toBe(
+      'hosts:\n  # b.lan: 2.2.2.2\n',
+    )
   })
 
   it('keeps a list a list', () => {
@@ -229,6 +269,69 @@ describe('ownSetting', () => {
     expect(state('sing-box: {log!: {level: warn}}\n', 'log.level')).toBe('other')
     expect(state('sing-box: {a+: [b]}\n', 'a', 'list')).toBe('other')
     expect(state('sing-box: {+a: [b]}\n', 'a', 'list')).toBe('other')
+  })
+})
+
+describe('optionOf', () => {
+  const options = [{ value: 'strict' }, { value: 'off' }]
+  it('reads a common setting in any case', () => {
+    expect(optionOf(options, 'Strict')?.value).toBe('strict')
+    expect(optionOf(options, 'other')).toBeUndefined()
+  })
+  it('reads the setting of a client as that does', () => {
+    const own = { also: { none: 'off' }, anyCase: false }
+    expect(optionOf(options, 'strict', own)?.value).toBe('strict')
+    expect(optionOf(options, 'Strict', own)).toBeUndefined()
+    expect(optionOf(options, 'none', own)?.value).toBe('off')
+    expect(optionOf(options, 'NONE', { also: {}, anyCase: true })).toBeUndefined()
+    expect(optionOf(options, 'OFF', { also: {}, anyCase: true })?.value).toBe('off')
+  })
+})
+
+describe('splitItems', () => {
+  it('parts what is typed or pasted by lines and commas', () => {
+    expect(splitItems(' a.com, +.lan，b.com\n\n c.com ,\r\n', true)).toEqual([
+      'a.com',
+      '+.lan',
+      'b.com',
+      'c.com',
+    ])
+    expect(splitItems('DOMAIN,a.com,real-ip\nMATCH,fake-ip', false)).toEqual([
+      'DOMAIN,a.com,real-ip',
+      'MATCH,fake-ip',
+    ])
+  })
+
+  it('leaves several sets in one entry together', () => {
+    for (const one of ['rule-set:a,b', 'geosite:cn,category-ads@cn', 'RULE-SET:a,b,c'])
+      expect(splitItems(one, true)).toEqual([one])
+    expect(splitItems('+.lan, geosite:cn,google, rule-set:a', true)).toEqual([
+      '+.lan',
+      'geosite:cn,google',
+      'rule-set:a',
+    ])
+  })
+})
+
+describe('the outbound behind an address', () => {
+  it('may have a Chinese comma in its name', () => {
+    expect(splitItems('1.1.1.1#香港，日本, 8.8.8.8#代理', true)).toEqual([
+      '1.1.1.1#香港，日本',
+      '8.8.8.8#代理',
+    ])
+    for (const one of [
+      'tls://1.1.1.1#甲，乙，丙',
+      'https://a.b/dns-query#你好，世界&ecs=1.2.3.0/24',
+    ])
+      expect(splitItems(one, true)).toEqual([one])
+  })
+
+  it('ends where another address starts', () => {
+    expect(splitItems('1.1.1.1#代理，8.8.8.8，tls://9.9.9.9#香港，日本', true)).toEqual([
+      '1.1.1.1#代理',
+      '8.8.8.8',
+      'tls://9.9.9.9#香港，日本',
+    ])
   })
 })
 

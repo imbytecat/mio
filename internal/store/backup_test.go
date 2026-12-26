@@ -12,17 +12,16 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/imbytecat/mio/internal/auth"
 )
 
 type snapshot struct {
 	Profiles []ProfileInfo
 	Drafts   []string
 	Versions [][]VersionInfo
-	Links    [][]Link
+	Devices  [][]Device
 	Sources  []*Entry[thing]
 	RuleSets []*Entry[thing]
+	Geo      map[string]string
 }
 
 func take(t *testing.T, s *Store) snapshot {
@@ -39,17 +38,24 @@ func take(t *testing.T, s *Store) snapshot {
 		out.Drafts = append(out.Drafts, full.Draft+"|"+full.PublishedBody)
 		v, _ := s.Versions(p.ID)
 		out.Versions = append(out.Versions, v)
-		l, _ := s.Links(p.ID)
+		devices, _ := s.Devices(p.ID)
 		// Visits are not user data: a backup leaves them out.
-		for i := range l {
-			l[i].LastVisit = nil
+		for i := range devices {
+			devices[i].LastVisit = nil
 		}
-		out.Links = append(out.Links, l)
+		out.Devices = append(out.Devices, devices)
 	}
 	if out.Sources, err = Sources[thing](s).List(); err != nil {
 		t.Fatal(err)
 	}
 	if out.RuleSets, err = RuleSets[thing](s).List(); err != nil {
+		t.Fatal(err)
+	}
+	// So do the entries of the library.
+	for _, e := range slices.Concat(out.Sources, out.RuleSets) {
+		e.Rev = 0
+	}
+	if out.Geo, err = s.GeoAddresses(); err != nil {
 		t.Fatal(err)
 	}
 	return out
@@ -71,30 +77,28 @@ func exported(t *testing.T, s *Store) []byte {
 
 func TestBackupRoundTrip(t *testing.T) {
 	s := open(t)
-	a, err := auth.New(s.DB())
-	if err != nil {
+	// What other packages keep in the database is none of the user's data.
+	if _, err := s.DB().Exec(`CREATE TABLE sessions(token TEXT PRIMARY KEY); INSERT INTO sessions VALUES('t')`); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(a.Close)
-	s.DB().Exec(`UPDATE admin SET password_hash = 'hash' WHERE id = 1`)
-	s.DB().Exec(`INSERT INTO sessions(token, data, expiry) VALUES('t', x'00', 1e12)`)
 	s.PutSnapshot(&Snapshot{Key: "k", Body: []byte("cache")})
 
-	p, _ := s.CreateProfile("家里", "rules: []\n")
+	p, _ := s.CreateProfile("家里", "rules: []\n", "")
 	rev, _ := s.SaveDraft(p.ID, "a", 1)
 	s.Publish(p.ID, rev, "第一版")
 	s.SaveDraft(p.ID, "b", rev)
-	s.CreateProfile("公司", "c")
-	link, _ := s.CreateLink(p.ID, "手机")
-	s.Visit(link.ID, Visit{Kind: VisitConfig, Name: "mihomo"})
+	s.CreateProfile("公司", "c", "")
+	device, _ := s.CreateDevice(p.ID, "手机", "sing-box")
+	s.Visit(device.ID, Visit{Kind: VisitConfig, Name: "sing-box"})
 	for _, name := range []string{"机场", "家", "备用"} {
 		Sources[thing](s).Add(thing{Name: name})
 	}
 	RuleSets[thing](s).Add(thing{Name: "广告"})
+	s.SetGeoAddress("geosite", "https://example.com/geosite.dat")
 	want := take(t, s)
 
 	data := exported(t, s)
-	// Not user data: the password, sessions and downloads.
+	// Nor are visits and downloads.
 	copyPath := filepath.Join(t.TempDir(), "copy.sqlite")
 	os.WriteFile(copyPath, data, 0o600)
 	db, err := sql.Open("sqlite", copyPath)
@@ -110,56 +114,57 @@ func TestBackupRoundTrip(t *testing.T) {
 		tables = append(tables, n)
 	}
 	rows.Close()
-	if !reflect.DeepEqual(tables, []string{"links", "profiles", "rulesets", "sources", "versions"}) {
+	if !reflect.DeepEqual(tables, []string{"devices", "geo", "profiles", "rulesets", "sources", "versions"}) {
 		t.Fatalf("backup tables: %v", tables)
 	}
 	db.Close()
 
 	// Change everything, then restore.
 	s.DeleteProfile(p.ID)
-	s.CreateProfile("别的", "z")
+	s.CreateProfile("别的", "z", "")
 	Sources[thing](s).Add(thing{Name: "别的源"})
 	s.DB().Exec(`DELETE FROM sources WHERE spec ->> 'name' = '机场'`)
 	s.DB().Exec(`DELETE FROM rulesets`)
+	s.SetGeoAddress("geosite", "")
+	s.SetGeoAddress("geoip", "https://example.com/geoip.dat")
 	counts, err := s.Restore(bytes.NewReader(data))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if counts != (Counts{Profiles: 2, Sources: 3, RuleSets: 1, Links: 1}) {
+	if counts != (Counts{Profiles: 2, Sources: 3, RuleSets: 1, Devices: 1}) {
 		t.Errorf("counts: %+v", counts)
 	}
 	if got := take(t, s); !reflect.DeepEqual(got, want) {
 		t.Errorf("restored data differs:\n got %+v\nwant %+v", got, want)
 	}
-	if _, err := s.LinkByToken(link.Token); err != nil {
-		t.Errorf("link token: %v", err)
+	if _, err := s.DeviceByToken(device.Token); err != nil {
+		t.Errorf("device token: %v", err)
 	}
-	if visits, _ := s.Visits(link.ID); len(visits) != 0 {
+	if visits, _ := s.Visits(device.ID); len(visits) != 0 {
 		t.Errorf("visits restored: %+v", visits)
 	}
 
-	var hash string
-	s.DB().QueryRow(`SELECT password_hash FROM admin`).Scan(&hash)
 	var sessions int
-	s.DB().QueryRow(`SELECT count(*) FROM sessions`).Scan(&sessions)
-	if hash != "hash" || sessions != 1 {
-		t.Errorf("auth changed: %q %d", hash, sessions)
+	if s.DB().QueryRow(`SELECT count(*) FROM sessions`).Scan(&sessions); sessions != 1 {
+		t.Errorf("%d sessions left", sessions)
 	}
 	if sn, err := s.Snapshot("k"); err != nil || string(sn.Body) != "cache" {
 		t.Errorf("download cache: %v", err)
 	}
 	// New rows continue after the restored ones.
-	if _, err := s.CreateProfile("新", "n"); err != nil {
+	if _, err := s.CreateProfile("新", "n", ""); err != nil {
 		t.Errorf("create after restore: %v", err)
 	}
 }
 
-// An editor that had the draft open before does not save over the restored
-// one, whatever revision it had in the backup.
+// An editor that had something open before does not save over what was
+// restored, whatever revision that had in the backup.
 func TestRestoreOutdatesOpenEditors(t *testing.T) {
 	s := open(t)
-	p, _ := s.CreateProfile("家里", "a")
+	p, _ := s.CreateProfile("家里", "a", "")
 	s.SaveDraft(p.ID, "b", 1)
+	entry, _ := Sources[thing](s).Add(thing{Name: "机场"})
+	set, _ := RuleSets[thing](s).Add(thing{Name: "广告"})
 	backup := exported(t, s)
 	open := int64(2)
 	for range 3 {
@@ -168,6 +173,12 @@ func TestRestoreOutdatesOpenEditors(t *testing.T) {
 		}
 		if _, err := s.SaveDraft(p.ID, "from an old tab", open); !errors.Is(err, ErrConflict) {
 			t.Errorf("revision %d: %v", open, err)
+		}
+		if _, err := Sources[thing](s).Update(entry.ID, entry.Rev, thing{Name: "old"}); !errors.Is(err, ErrConflict) {
+			t.Errorf("revision %d of a source: %v", entry.Rev, err)
+		}
+		if _, err := RuleSets[thing](s).Update(set.ID, set.Rev, thing{Name: "old"}); !errors.Is(err, ErrConflict) {
+			t.Errorf("revision %d of a rule set: %v", set.Rev, err)
 		}
 		restored, _ := s.Profile(p.ID)
 		if restored.Draft != "b" || restored.DraftRev <= open {
@@ -189,17 +200,21 @@ func TestDataDirectories(t *testing.T) {
 		if err := os.Mkdir(dir, 0o755); err != nil {
 			t.Fatal(err)
 		}
-		left := filepath.Join(dir, "restore-123.tmp")
-		os.WriteFile(left, []byte("half of an upload"), 0o600)
+		left := []string{"restore-123.tmp", "backup-123.tmp", "backup-123.tmp-journal"}
+		for _, file := range left {
+			os.WriteFile(filepath.Join(dir, file), []byte("half of it"), 0o600)
+		}
 		s, err := Open(dir, true)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := os.Stat(left); err == nil {
-			t.Errorf("%s: an upload is left from a crash", name)
+		for _, file := range left {
+			if _, err := os.Stat(filepath.Join(dir, file)); err == nil {
+				t.Errorf("%s: %s is left from a crash", name, file)
+			}
 		}
 		s.DB().Exec(`CREATE TABLE admin(password_hash TEXT)`)
-		s.CreateProfile("家里", "secret")
+		s.CreateProfile("家里", "secret", "")
 		files, _ := os.ReadDir(dir)
 		if len(files) != 3 {
 			t.Errorf("%s: %v", name, files)
@@ -230,7 +245,7 @@ func TestDataDirectories(t *testing.T) {
 
 func TestRestoreRejectsOtherFiles(t *testing.T) {
 	s := open(t)
-	s.CreateProfile("保留", "x")
+	s.CreateProfile("保留", "x", "")
 
 	altered := func(data []byte, statements string) []byte {
 		path := filepath.Join(t.TempDir(), "altered.sqlite")
@@ -260,7 +275,7 @@ func TestRestoreRejectsOtherFiles(t *testing.T) {
 		// Of other versions of Mio.
 		"older":   {altered(backup, `PRAGMA user_version = 0`), ErrBackupFormat},
 		"newer":   {altered(backup, `PRAGMA user_version = 1000`), ErrBackupFormat},
-		"damaged": {altered(backup, `ALTER TABLE links DROP COLUMN label`), ErrBackupData},
+		"damaged": {altered(backup, `ALTER TABLE devices DROP COLUMN name`), ErrBackupData},
 	} {
 		if _, err := s.Restore(bytes.NewReader(tc.data)); !errors.Is(err, tc.want) {
 			t.Errorf("%s: %v", name, err)
@@ -277,7 +292,7 @@ func TestRestoreRejectsOtherFiles(t *testing.T) {
 func TestBackupBeforeUpdate(t *testing.T) {
 	s := open(t)
 	for _, name := range []string{"first", "second"} {
-		if _, err := s.CreateProfile(name, "rules: []"); err != nil {
+		if _, err := s.CreateProfile(name, "rules: []", ""); err != nil {
 			t.Fatal(err)
 		}
 		if err := s.BackupBeforeUpdate(); err != nil {

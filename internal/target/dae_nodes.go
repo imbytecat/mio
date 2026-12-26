@@ -2,6 +2,7 @@ package target
 
 import (
 	"cmp"
+	"crypto/sha1"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -11,9 +12,10 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"uuid"
 
 	"github.com/imbytecat/mio/internal/node"
-	"github.com/imbytecat/mio/internal/rule"
+	"github.com/imbytecat/mio/internal/profile"
 )
 
 // Nodes as links, the only form dae reads them in. dae passes over what it
@@ -25,191 +27,267 @@ var daeCiphers = strings.Fields(`none aes-128-gcm aes-256-gcm chacha20-ietf-poly
 	2022-blake3-aes-128-gcm 2022-blake3-aes-256-gcm 2022-blake3-chacha20-poly1305
 	aes-128-cfb aes-192-cfb aes-256-cfb aes-128-ctr aes-192-ctr aes-256-ctr rc4-md5 chacha20-ietf`)
 
+// daeLink is a link in the making.
+type daeLink struct {
+	url.URL
+	query url.Values
+	// label is the name to put behind it.
+	label string
+}
+
+func (l *daeLink) set(key, value string) {
+	if value != "" {
+		l.query.Set(key, value)
+	}
+}
+
+// encoded makes a link of text that is all in Base64, its name included.
+func (l *daeLink) encoded(text string) { l.Opaque, l.label = "//"+text, "" }
+
+// daeLinks write the links of each type of node.
+var daeLinks = map[string]func(*dae, proxy, *daeLink) error{
+	"ss":        (*dae).shadowsocks,
+	"ssr":       (*dae).shadowsocksR,
+	"vmess":     (*dae).v2ray,
+	"vless":     (*dae).v2ray,
+	"trojan":    (*dae).trojan,
+	"tuic":      (*dae).tuic,
+	"hysteria2": (*dae).hysteria2,
+	"anytls":    (*dae).anytls,
+	"naive":     (*dae).naive,
+	"socks5":    (*dae).plain,
+	"http":      (*dae).plain,
+}
+
 // link writes a node as a link. Without a label it is a hop on the way to
 // another node.
 func (d *dae) link(p proxy, label string) (string, error) {
-	typ := p.str("type")
-	port := strconv.Itoa(p.num("port"))
-	u := url.URL{Scheme: typ, Host: net.JoinHostPort(rule.ASCII(p.str("server")), port)}
-	q := url.Values{}
-	set := func(key, value string) {
-		if value != "" {
-			q.Set(key, value)
-		}
-	}
 	d.pass(p)
-	switch typ {
-	case "ss":
-		cipher := p.str("cipher")
-		if !slices.Contains(daeCiphers, cipher) {
-			return "", unable("Shadowsocks 加密方式 %s", cipher)
-		}
-		if p.on("udp-over-tcp") {
-			d.skip("UDP over TCP")
-		}
-		if p.str("plugin") == "shadow-tls" {
-			// As a plugin it would shake hands the way dae is told to for
-			// all nodes, which versions 1 and 3 fail with for a browser.
-			version, password, t, err := p.shadowTLS()
-			if err != nil {
-				return "", err
-			}
-			u.Scheme = "shadowtls"
-			set("version", strconv.Itoa(version))
-			set("password", password)
-			set("sni", t.sni)
-			set("allowInsecure", flag(t.insecure))
-			set("inner-cipher", cipher)
-			// There has to be one even for no encryption.
-			set("inner-ss-pass", cmp.Or(p.str("password"), "none"))
-			set("tlsImplementation", "tls")
-			if version == 2 && t.fingerprint != "" {
-				set("tlsImplementation", "utls")
-				set("utlsImitate", lookalike(t.fingerprint))
-			}
-			break
-		}
-		u.User = url.UserPassword(cipher, p.str("password"))
-		plugin, err := d.plugin(p)
-		if err != nil {
-			return "", err
-		}
-		set("plugin", plugin)
-	case "ssr":
-		text := func(s string) string { return base64.RawURLEncoding.EncodeToString([]byte(s)) }
-		// The server goes without the brackets of IPv6.
-		body := fmt.Sprintf("%s:%s:%s:%s:%s:%s/?obfsparam=%s&protoparam=%s&remarks=%s", u.Hostname(), port, p.str("protocol"), p.str("cipher"),
-			p.str("obfs"), text(p.str("password")), text(p.str("obfs-param")), text(p.str("protocol-param")), text(label))
-		return "ssr://" + text(body), nil
-	case "vmess", "vless":
-		return d.v2ray(p, u, label)
-	case "trojan":
-		t, err := d.security(p)
-		if err != nil {
-			return "", err
-		}
-		c, err := p.carrier()
-		if err != nil {
-			return "", err
-		}
-		u.User = url.User(p.str("password"))
-		set("sni", cmp.Or(t.sni, u.Hostname()))
-		set("allowInsecure", flag(t.insecure))
-		switch c.kind {
-		case "":
-		case "ws", "httpupgrade":
-			set("host", c.host())
-			set("path", c.path)
-			d.passHeaders(c)
-			set("type", c.kind)
-		case "grpc":
-			set("serviceName", c.service)
-			set("type", c.kind)
-		default:
-			return "", unable("Trojan 的 %s 传输", c.kind)
-		}
-	case "tuic":
-		if err := p.tuic(); err != nil {
-			return "", err
-		}
-		t, err := d.security(p)
-		if err != nil {
-			return "", err
-		}
-		u.User = url.UserPassword(p.str("uuid"), p.str("password"))
-		set("sni", t.sni)
-		set("allow_insecure", flag(t.insecure))
-		set("disable_sni", flag(p.on("disable-sni")))
-		set("alpn", cmp.Or(strings.Join(t.alpn, ","), "h3"))
-		set("congestion_control", p.congestion())
-		set("udp_relay_mode", p.str("udp-relay-mode"))
-	case "hysteria2":
-		if p.sub("realm-opts").on("enable") {
-			return "", unable("Hysteria2 的 Realm")
-		}
-		t, err := d.security(p.without("fingerprint"))
-		if err != nil {
-			return "", err
-		}
-		u.User = url.User(p.str("password"))
-		if ports := p.str("ports"); ports != "" {
-			u.Host = net.JoinHostPort(u.Hostname(), "") + ports
-			d.hop = cmp.Or(d.hop, p.str("hop-interval"))
-		}
-		set("sni", t.sni)
-		set("insecure", flag(t.insecure))
-		set("pinSHA256", p.str("fingerprint"))
-		if t.ech && t.echConfig == "" {
-			return "", unable("从 DNS 查询 ECH 配置")
-		}
-		set("ech", t.echConfig)
-		switch obfs := p.str("obfs"); obfs {
-		case "":
-		case "salamander":
-			if len(p.str("obfs-password")) < 4 {
-				// Everyone else fails too, but dae goes down with it.
-				return "", lacking("Hysteria2 的混淆密码至少要有 4 个字符")
-			}
-			set("obfs", obfs)
-			set("obfs-password", p.str("obfs-password"))
-		default:
-			return "", unable("Hysteria2 混淆方式 %s", obfs)
-		}
-		// Only both make a difference.
-		if up, down := mbps(p.str("up")), mbps(p.str("down")); up > 0 && down > 0 {
-			set("upmbps", strconv.Itoa(up))
-			set("downmbps", strconv.Itoa(down))
-		}
-	case "anytls":
-		t, err := d.security(p)
-		if err != nil {
-			return "", err
-		}
-		u.User = url.User(p.str("password"))
-		set("sni", t.sni)
-		set("insecure", flag(t.insecure))
-	case "socks5", "http":
-		if p.str("username") != "" {
-			u.User = url.UserPassword(p.str("username"), p.str("password"))
-		}
-		if !p.on("tls") {
-			break
-		}
-		if typ == "socks5" {
-			return "", unable("使用 TLS 的 SOCKS5")
-		}
-		t, err := d.security(p)
-		if err != nil {
-			return "", err
-		}
-		u.Scheme = "https"
-		set("sni", cmp.Or(t.sni, u.Hostname()))
-		// Skipping all checks does not reach these on its own.
-		set("allowInsecure", flag(t.insecure || d.insecure))
-		if p.set("headers") {
-			d.skip("HTTP 代理的请求头")
-		}
-	default:
-		return "", unable("%s 节点", typeName(typ))
+	typ := p.str("type")
+	write, known := daeLinks[typ]
+	if !known {
+		return "", unable("%s 节点", node.TypeName(typ))
 	}
-	u.RawQuery = q.Encode()
-	return labelled(u.String(), label), nil
+	l := &daeLink{query: url.Values{}, label: label}
+	l.Scheme, l.Host = typ, net.JoinHostPort(p.str("server"), strconv.Itoa(p.num("port")))
+	if err := write(d, p, l); err != nil {
+		return "", err
+	}
+	l.RawQuery = l.query.Encode()
+	return labelled(l.String(), l.label), nil
 }
 
-// v2ray writes a VMess or VLESS node, which have the same transports.
-func (d *dae) v2ray(p proxy, u url.URL, label string) (string, error) {
-	typ := p.str("type")
+func (d *dae) shadowsocks(p proxy, l *daeLink) error {
+	cipher := p.str("cipher")
+	if !slices.Contains(daeCiphers, cipher) {
+		return unable("Shadowsocks 加密方式 %s", cipher)
+	}
+	if p.on("udp-over-tcp") {
+		d.skip("UDP over TCP")
+	}
+	if !p.overTLS() {
+		l.User = url.UserPassword(cipher, p.str("password"))
+		plugin, err := d.plugin(p)
+		l.set("plugin", plugin)
+		return err
+	}
+	// As a plugin it would shake hands the way dae is told to for all nodes,
+	// which versions 1 and 3 fail with for a browser.
+	version, password, t, err := p.shadowTLS()
+	switch {
+	case err != nil:
+		return err
+	case version > 1 && password == "":
+		return unable("没有密码的 ShadowTLS")
+	}
+	l.Scheme = "shadowtls"
+	l.set("version", strconv.Itoa(version))
+	l.set("password", password)
+	l.set("sni", t.sni)
+	l.set("allowInsecure", flag(t.insecure))
+	l.set("inner-cipher", cipher)
+	// There has to be one even for no encryption.
+	l.set("inner-ss-pass", cmp.Or(p.str("password"), "none"))
+	l.set("tlsImplementation", "tls")
+	if version == 2 && t.fingerprint != "" {
+		l.set("tlsImplementation", "utls")
+		l.set("utlsImitate", lookalike(t.fingerprint))
+	}
+	return nil
+}
+
+func (d *dae) shadowsocksR(p proxy, l *daeLink) error {
+	text := func(s string) string { return base64.RawURLEncoding.EncodeToString([]byte(s)) }
+	// The server goes without the brackets of IPv6.
+	l.encoded(text(fmt.Sprintf("%s:%s:%s:%s:%s:%s/?obfsparam=%s&protoparam=%s&remarks=%s", l.Hostname(), l.Port(), p.str("protocol"), p.str("cipher"),
+		p.str("obfs"), text(p.str("password")), text(p.str("obfs-param")), text(p.str("protocol-param")), text(l.label))))
+	return nil
+}
+
+func (d *dae) trojan(p proxy, l *daeLink) error {
 	t, err := d.security(p)
 	if err != nil {
-		return "", err
+		return err
 	}
 	c, err := p.carrier()
 	if err != nil {
-		return "", err
+		return err
+	}
+	l.User = url.User(p.str("password"))
+	l.set("sni", cmp.Or(t.sni, l.Hostname()))
+	l.set("allowInsecure", flag(t.insecure))
+	l.set("type", c.kind)
+	switch c.kind {
+	case "":
+	case "ws", "httpupgrade":
+		// The others ask for the name in TLS, dae for the server's address.
+		l.set("host", cmp.Or(c.host(), t.sni))
+		l.set("path", c.path)
+		d.passHeaders(c)
+	case "grpc":
+		l.set("serviceName", c.service)
+	default:
+		return unable("Trojan 的 %s 传输", c.kind)
+	}
+	return nil
+}
+
+func (d *dae) tuic(p proxy, l *daeLink) error {
+	if err := p.tuic(); err != nil {
+		return err
+	}
+	t, err := d.security(p)
+	if err != nil {
+		return err
+	}
+	l.User = url.UserPassword(p.str("uuid"), p.str("password"))
+	l.set("sni", t.sni)
+	l.set("allow_insecure", flag(t.insecure))
+	l.set("disable_sni", flag(p.on("disable-sni")))
+	l.set("alpn", cmp.Or(strings.Join(t.alpn, ","), "h3"))
+	l.set("congestion_control", p.congestion())
+	l.set("udp_relay_mode", p.str("udp-relay-mode"))
+	return nil
+}
+
+func (d *dae) hysteria2(p proxy, l *daeLink) error {
+	if p.sub("realm-opts").on("enable") {
+		return unable("Hysteria2 的 Realm")
+	}
+	t, err := d.security(p.without("fingerprint"))
+	if err != nil {
+		return err
+	}
+	l.User = url.User(p.str("password"))
+	if ports := p.str("ports"); ports != "" {
+		l.Host = net.JoinHostPort(l.Hostname(), "") + ports
+	}
+	l.set("sni", t.sni)
+	l.set("insecure", flag(t.insecure))
+	l.set("pinSHA256", p.str("fingerprint"))
+	if t.asksDNS() {
+		return unable("从 DNS 查询 ECH 配置")
+	}
+	l.set("ech", t.echConfig)
+	switch obfs := p.str("obfs"); obfs {
+	case "":
+	case "salamander":
+		if len(p.str("obfs-password")) < 4 {
+			// Everyone else fails too, but dae goes down with it.
+			return lacking("Hysteria2 的混淆密码至少要有 4 个字符")
+		}
+		l.set("obfs", obfs)
+		l.set("obfs-password", p.str("obfs-password"))
+	default:
+		return unable("Hysteria2 混淆方式 %s", obfs)
+	}
+	// It goes by both or by none.
+	switch up, down := p.mbps("up"), p.mbps("down"); {
+	case up > 0 && down > 0:
+		l.set("upmbps", strconv.Itoa(up))
+		l.set("downmbps", strconv.Itoa(down))
+	case up > 0 || down > 0:
+		d.skip("只有一个方向的速度（up 或 down）")
+	}
+	return nil
+}
+
+func (d *dae) anytls(p proxy, l *daeLink) error {
+	t, err := d.security(p)
+	if err != nil {
+		return err
+	}
+	l.User = url.User(p.str("password"))
+	l.set("sni", t.sni)
+	l.set("insecure", flag(t.insecure))
+	return nil
+}
+
+func (d *dae) naive(p proxy, l *daeLink) error {
+	switch p.str("protocol") {
+	case "quic":
+		return unable("NaiveProxy 的 QUIC 模式")
+	case "http":
+		return unable("不使用 TLS 的 NaiveProxy")
+	}
+	t, err := d.security(p)
+	if err = cmp.Or(err, p.nameless(), p.refuse("ca", "NaiveProxy 的 CA 证书（ca）")); err != nil {
+		return err
+	}
+	if p.set("extra-headers") {
+		d.skip("NaiveProxy 的请求头（extra-headers）")
+	}
+	if p.on("udp") && p.on("udp-over-tcp") {
+		d.skip("NaiveProxy 的 UDP（udp-over-tcp）")
+	}
+	l.Scheme = "naive+https"
+	if p.str("username") != "" {
+		l.User = url.UserPassword(p.str("username"), p.str("password"))
+	}
+	l.set("sni", t.sni)
+	l.set("allowInsecure", flag(t.insecure))
+	return nil
+}
+
+// plain writes a SOCKS5 or HTTP proxy.
+func (d *dae) plain(p proxy, l *daeLink) error {
+	if p.str("username") != "" {
+		l.User = url.UserPassword(p.str("username"), p.str("password"))
+	}
+	if p.set("headers") {
+		d.skip("HTTP 代理的请求头")
+	}
+	if !p.on("tls") {
+		return nil
+	}
+	if p.str("type") == "socks5" {
+		return unable("使用 TLS 的 SOCKS5")
+	}
+	t, err := d.security(p)
+	if err != nil {
+		return err
+	}
+	l.Scheme = "https"
+	l.set("sni", cmp.Or(t.sni, l.Hostname()))
+	// Skipping all checks does not reach these on its own.
+	l.set("allowInsecure", flag(t.insecure || d.insecure))
+	return nil
+}
+
+// v2ray writes a VMess or VLESS node, which have the same transports.
+func (d *dae) v2ray(p proxy, l *daeLink) error {
+	typ := p.str("type")
+	t, err := d.security(p)
+	if err != nil {
+		return err
+	}
+	c, err := p.carrier()
+	if err != nil {
+		return err
 	}
 	security, sni := "none", ""
 	if t.on {
-		security, sni = "tls", cmp.Or(serverName(t, c, typ), u.Hostname())
+		security, sni = "tls", cmp.Or(serverName(t, c, typ), l.Hostname())
 	}
 	network, header := cmp.Or(c.kind, "tcp"), "none"
 	switch c.kind {
@@ -221,10 +299,10 @@ func (d *dae) v2ray(p proxy, u url.URL, label string) (string, error) {
 		d.passHeaders(c)
 	case "h2", "grpc":
 		if !t.on {
-			return "", unable("不使用 TLS 的 %s 传输", c.kind)
+			return unable("不使用 TLS 的 %s 传输", c.kind)
 		}
 		if c.kind == "h2" && d.says("tls_implementation") == "utls" {
-			return "", lacking("dae 选择 uTLS 后不能使用 h2 传输")
+			return lacking("dae 选择 uTLS 后不能使用 h2 传输")
 		}
 		if c.kind == "grpc" {
 			c.path = c.service
@@ -233,57 +311,73 @@ func (d *dae) v2ray(p proxy, u url.URL, label string) (string, error) {
 	if t.publicKey != "" {
 		switch {
 		case typ == "vmess":
-			return "", unable("VMess 的 REALITY")
+			return unable("VMess 的 REALITY")
 		case c.kind != "":
-			return "", unable("REALITY 配合 %s 传输", c.kind)
+			return unable("REALITY 配合 %s 传输", c.kind)
 		}
 		security = "reality"
 	}
 	if typ == "vmess" {
 		if p.num("alterId") > 0 {
-			return "", unable("VMess 的旧式认证（alterId 大于 0）")
+			return unable("VMess 的旧式认证（alterId 大于 0）")
 		}
-		info := map[string]any{"v": "2", "ps": label, "add": u.Hostname(), "port": u.Port(), "id": p.str("uuid"), "aid": "0",
+		info := map[string]any{"v": "2", "ps": l.label, "add": l.Hostname(), "port": l.Port(), "id": userID(p.str("uuid")), "aid": "0",
 			"net": network, "type": header, "host": c.host(), "path": c.path, "tls": map[bool]string{true: security}[t.on], "sni": sni,
 			"alpn": strings.Join(t.alpn, ",")}
 		if t.insecure {
 			info["allowInsecure"] = true
 		}
 		b, err := json.Marshal(info)
-		return "vmess://" + base64.StdEncoding.EncodeToString(b), err
+		l.encoded(base64.StdEncoding.EncodeToString(b))
+		return err
 	}
 	if t.insecure && !d.insecure {
-		return "", lacking("dae 不能单独为 VLESS 节点跳过证书验证。需要时可以在 dae 的设置里跳过所有证书验证（allow_insecure）")
+		return lacking("dae 不能单独为 VLESS 节点跳过证书验证。需要时可以在 dae 的设置里跳过所有证书验证（allow_insecure）")
 	}
 	if p.set("encryption") {
-		return "", unable("VLESS 加密（encryption）")
+		return unable("VLESS 加密（encryption）")
 	}
-	q := url.Values{}
-	for _, param := range [][2]string{{"type", network}, {"security", security}, {"sni", sni}, {"host", c.host()}, {"flow", p.str("flow")}} {
-		if param[1] != "" {
-			q.Set(param[0], param[1])
-		}
-	}
+	l.User = url.User(userID(p.str("uuid")))
+	l.set("type", network)
+	l.set("security", security)
+	l.set("sni", sni)
+	l.set("host", c.host())
+	l.set("flow", p.str("flow"))
 	if header != "none" {
-		q.Set("headerType", header)
+		l.set("headerType", header)
 	}
 	if c.kind == "grpc" {
-		q.Set("serviceName", c.service)
-	} else if c.path != "" {
-		q.Set("path", c.path)
+		l.set("serviceName", c.service)
+	} else {
+		l.set("path", c.path)
 	}
-	if len(t.alpn) > 0 {
-		q.Set("alpn", strings.Join(t.alpn, ","))
-	}
+	l.set("alpn", strings.Join(t.alpn, ","))
 	if security == "reality" {
-		q.Set("pbk", t.publicKey)
-		q.Set("sid", t.shortID)
-		q.Set("fp", t.fingerprint)
+		l.query.Set("pbk", t.publicKey)
+		l.query.Set("sid", t.shortID)
+		l.query.Set("fp", t.fingerprint)
 	}
-	u.User = url.User(p.str("uuid"))
-	u.RawQuery = q.Encode()
-	return labelled(u.String(), label), nil
+	return nil
 }
+
+// userID is the user of a VMess or VLESS node. It can be any text, and every
+// client makes the same UUID of that, but dae with the escapes of a link in it.
+func userID(text string) string {
+	id, err := uuid.Parse(text)
+	if err != nil {
+		sum := sha1.Sum(append(make([]byte, len(id)), text...))
+		copy(id[:], sum[:])
+		id[6], id[8] = id[6]&0x0f|0x50, id[8]&0x3f|0x80
+	}
+	return id.String()
+}
+
+// Links of the first types say what to speak over TLS. The others speak the
+// one thing dae knows.
+var (
+	withALPN  = []string{"vmess", "vless", "tuic"}
+	usualALPN = map[string]string{"hysteria2": "h3"}
+)
 
 // security is the TLS side of a node, as far as dae has it.
 func (d *dae) security(p proxy) (security, error) {
@@ -293,9 +387,11 @@ func (d *dae) security(p proxy) (security, error) {
 	case t.certificate != "" || t.key != "":
 		err = unable("客户端证书")
 	case t.ech && p.str("type") != "hysteria2":
-		err = unable("%s 的 ECH", typeName(p.str("type")))
+		err = unable("%s 的 ECH", node.TypeName(p.str("type")))
 	case t.publicKey != "" && p.str("type") == "trojan":
 		err = unable("Trojan 的 REALITY")
+	case len(t.alpn) > 0 && !slices.Contains(withALPN, p.str("type")) && strings.Join(t.alpn, ",") != usualALPN[p.str("type")]:
+		d.skip("ALPN（alpn）")
 	}
 	return t, err
 }
@@ -348,6 +444,9 @@ func (d *dae) plugin(p proxy) (string, error) {
 // works without.
 func (d *dae) pass(p proxy) {
 	d.mptcp = d.mptcp || p.on("mptcp")
+	if _, said := p.Node["udp"]; said && !p.on("udp") && p.str("type") != "naive" {
+		d.skip("关闭 UDP（udp: false）")
+	}
 	if p.sub("smux").on("enabled") {
 		d.skip("多路复用（smux）")
 	}
@@ -400,16 +499,20 @@ func labelled(link, label string) string {
 // nodes turns the nodes into links, without those dae cannot use or that
 // connect through one of them.
 func (d *dae) nodes() error {
-	byName := map[string]node.Node{}
-	for _, n := range d.plan.Nodes {
-		byName[node.Str(n["name"])] = n
-	}
+	byName := proxiesOf(d.plan)
 	lost := d.refused()
 	var plain []string
+	// What dae cannot write is gone from the names, which may be all that
+	// told two apart.
+	labels := node.Names{}
 	for _, n := range d.plan.Nodes {
 		name := node.Str(n["name"])
-		label := quotable(name)
+		label := labels.Own(quotable(name))
 		way, err := d.way(proxy{n}, byName)
+		if err == nil && len(way) == 0 {
+			d.straights[name] = true
+			continue
+		}
 		var link string
 		if err == nil {
 			link, err = d.chain(way, label)
@@ -422,6 +525,16 @@ func (d *dae) nodes() error {
 			plain = append(plain, name)
 		}
 		d.labels[name] = label
+		// What is behind another node is found from there, and keeps to one
+		// port.
+		first := way[len(way)-1]
+		if hosts := first.hosts(); len(hosts) > 0 {
+			d.hosts[name] = hosts[0]
+		}
+		if first.str("ports") != "" {
+			least, _ := first.hops()
+			d.hops[cmp.Or(least, usualHop)]++
+		}
 		d.order = append(d.order, name)
 		d.links = append(d.links, link)
 	}
@@ -430,13 +543,32 @@ func (d *dae) nodes() error {
 		clear(d.browsers)
 		d.changed("dae 只能让所有节点一起模仿浏览器（client-fingerprint），而有的节点这样会连不上，因此没有模仿。需要时可以在 dae 的设置里选择 uTLS。会连不上的有 "+counted(plain, "个节点"), "proxies")
 	}
+	if len(d.browsers) > 1 && d.says("utls_imitate") == "" {
+		d.changed("dae 只能让所有节点模仿同一个浏览器（client-fingerprint），已选用最多节点使用的 "+majority(d.browsers), "proxies")
+	}
+	if len(d.hops) > 1 && d.says("udphop_interval") == "" {
+		d.changed("dae 所有节点使用同一个端口跳跃间隔（hop-interval），已选用最多节点使用的 "+strconv.Itoa(majority(d.hops))+" 秒", "proxies")
+	}
 	if len(d.skipped) > 0 {
 		d.changed("dae 没有这些节点设置，已忽略："+strings.Join(d.skipped, "、"), "proxies")
 	}
-	if len(d.links) == 0 && len(d.plan.Nodes) > 0 {
+	if len(d.links) == 0 && len(d.straights) < len(d.plan.Nodes) {
 		return errNoNodes
 	}
 	return nil
+}
+
+// usualHop is how many seconds clients stay on a port unless a node says so.
+const usualHop = 30
+
+// majority is what most nodes want where dae has one setting for all of them.
+func majority[T cmp.Ordered](wanted map[T]int) (value T) {
+	for _, v := range slices.Sorted(maps.Keys(wanted)) {
+		if wanted[v] > wanted[value] {
+			value = v
+		}
+	}
+	return value
 }
 
 // imitate counts the browsers the nodes on a way want to look like. dae
@@ -475,53 +607,107 @@ func lookalike(browser string) string {
 }
 
 // way lists a node and those it is reached through, the closest to it first.
-func (d *dae) way(p proxy, nodes map[string]node.Node) ([]proxy, error) {
-	way := []proxy{p}
-	dialer := p.str("dialer-proxy")
-	for range len(nodes) + len(d.plan.Groups) + 1 {
-		if g := d.byName[dialer]; g != nil {
-			d.changed("dae 的链式代理只能经过固定的节点：前置代理是策略组的节点，会固定经过它的默认成员", "proxies")
-			// Groups of all nodes have the node itself in them.
-			members := g.ByChoice()
-			first := slices.IndexFunc(members, func(m string) bool {
-				return !slices.ContainsFunc(way, func(p proxy) bool { return node.Str(p.Node["name"]) == m })
-			})
-			if first < 0 {
-				return nil, lacking("前置代理在 dae 里不可用")
+// Nodes that connect directly are no part of it, so there may be none. A group
+// on the way stands for the first of its members that dae can go through.
+func (d *dae) way(p proxy, nodes proxies) ([]proxy, error) {
+	// path has the nodes so far, and hop is what the last one connects through.
+	var next func(path []proxy, hop string) ([]proxy, error)
+	grouped := false
+	// What a node cannot go through once, it cannot go through again.
+	failed := map[[2]string]error{}
+	next = func(path []proxy, hop string) ([]proxy, error) {
+		if straight(hop) {
+			return path, nil
+		}
+		in := func(name string) bool {
+			return slices.ContainsFunc(path, func(p proxy) bool { return p.str("name") == name })
+		}
+		var last proxy
+		for _, p := range path {
+			if p.str("type") != "direct" {
+				last = p
 			}
-			dialer = members[first]
-			continue
 		}
-		if straight(dialer) {
-			return way, nil
+		key := [2]string{last.str("name"), hop}
+		if err := failed[key]; err != nil {
+			return nil, err
 		}
-		n, ok := nodes[dialer]
-		if !ok {
-			return nil, lacking("前置代理在 dae 里不可用")
+		loop := lacking("前置代理互相引用")
+		// This holds while it is being looked into.
+		failed[key] = loop
+		found, err := []proxy(nil), lacking("前置代理在 dae 里不可用")
+		if g := d.byName[hop]; g != nil {
+			var first error
+			for _, member := range g.ByChoice() {
+				// Groups of all nodes have those on the way in them.
+				if in(member) {
+					continue
+				}
+				if found, err = next(path, member); err == nil {
+					grouped = true
+					break
+				}
+				first = cmp.Or(first, err)
+			}
+			if err != nil {
+				err = cmp.Or(first, err)
+			}
+		} else if n, ok := nodes[hop]; ok && d.writable(n) {
+			err = loop
+			if !in(hop) {
+				if err = nil; last.Node != nil && n.str("type") != "direct" {
+					err = through(last, n)
+				}
+				if err == nil {
+					found, err = next(append(slices.Clip(path), n), n.str("dialer-proxy"))
+				}
+			}
 		}
-		way = append(way, proxy{n})
-		dialer = node.Str(n["dialer-proxy"])
+		if failed[key] = err; err != nil {
+			return nil, err
+		}
+		return found, nil
 	}
-	return nil, lacking("前置代理互相引用")
+	path, err := next([]proxy{p}, p.str("dialer-proxy"))
+	if err != nil {
+		return nil, err
+	}
+	if grouped {
+		d.changed("dae 的链式代理只能经过固定的节点：前置代理是策略组的节点，会固定经过它的默认成员，默认成员不能用时经过组里下一个能用的", "proxies")
+	}
+	var way []proxy
+	for _, p := range path {
+		if p.str("type") == "direct" {
+			d.pass(p)
+		} else {
+			way = append(way, p)
+		}
+	}
+	return way, nil
+}
+
+// writable reports whether dae can have a node.
+func (d *dae) writable(p proxy) bool {
+	name := p.str("name")
+	ok, known := d.fine[name]
+	if !known {
+		// What the link leaves out does not matter unless it is used.
+		_, err := (&dae{own: d.own, insecure: d.insecure}).link(p, "")
+		ok = err == nil || p.str("type") == "direct"
+		d.fine[name] = ok
+	}
+	return ok
 }
 
 // chain is the link of a node with those of the nodes on its way.
 func (d *dae) chain(way []proxy, label string) (string, error) {
 	var links []string
 	for i, p := range way {
-		if i+1 < len(way) {
-			if err := through(p, way[i+1]); err != nil {
-				return "", err
-			}
-			if p.str("ports") != "" {
-				p = p.onePort()
-				d.skip("经过前置代理的端口跳跃（ports）")
-			}
+		if i+1 < len(way) && p.str("ports") != "" {
+			p = p.onePort()
+			d.skip("经过前置代理的端口跳跃（ports）")
 		}
 		link, err := d.link(p, label)
-		if err != nil && i > 0 {
-			err = lacking("前置代理在 dae 里不可用")
-		}
 		if err != nil {
 			return "", err
 		}
@@ -536,13 +722,16 @@ func (d *dae) chain(way []proxy, label string) (string, error) {
 // the latter takes dae down.
 func through(p, hop proxy) error {
 	typ, over := p.str("type"), hop.str("type")
-	name, vision, fine := typeName(typ), over == "vless" && hop.set("flow"), true
+	name, vision, fine := node.TypeName(typ), over == "vless" && hop.set("flow"), true
 	switch {
+	case over == "naive" && (typ == "hysteria2" || typ == "tuic"):
+		// It only carries TCP.
+		fine = false
 	case typ == "anytls":
 		fine = vision || hop.is2022() || slices.Contains([]string{"anytls", "socks5", "tuic", "hysteria2"}, over)
 	case p.is2022():
-		// The last two have no UDP at all.
-		fine = vision || over == "anytls" || over == "http" || hop.str("plugin") == "shadow-tls"
+		// The last three have no UDP at all.
+		fine = vision || over == "anytls" || over == "http" || over == "naive" || hop.overTLS()
 		name += " 2022"
 	case typ == "hysteria2":
 		fine = over != "anytls" || p.str("obfs") != ""
@@ -556,7 +745,7 @@ func through(p, hop proxy) error {
 	if fine {
 		return nil
 	}
-	return unable("经过 %s 节点连接%s", typeName(over), spaced(name))
+	return unable("经过 %s 节点连接%s", node.TypeName(over), profile.Spaced(name))
 }
 
 func (p proxy) is2022() bool { return strings.HasPrefix(p.str("cipher"), "2022-") }

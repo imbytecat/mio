@@ -1,14 +1,17 @@
 package target
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"net"
+	"slices"
 	"strconv"
 	"strings"
 
 	"go.yaml.in/yaml/v3"
 
+	"github.com/imbytecat/mio/internal/idn"
 	"github.com/imbytecat/mio/internal/profile"
 	"github.com/imbytecat/mio/internal/rule"
 )
@@ -49,16 +52,80 @@ func (d *dae) upstream(srv profile.DNSServer) string {
 
 // pick is the server to ask out of a list.
 func (d *dae) pick(servers []profile.DNSServer) string {
+	d.onlyOne(servers)
+	return d.upstream(servers[0])
+}
+
+func (d *dae) onlyOne(servers []profile.DNSServer) {
 	if len(servers) > 1 {
 		d.changed("dae 每次只向一个 DNS 服务器查询：填写了多个时，只使用第一个", "dns")
 	}
-	return d.upstream(servers[0])
+}
+
+// finders say who is asked where nodes are. dae asks its bootstrap server for
+// those they leave out.
+func (d *dae) finders(request *daeLines, from profile.DNSServers) {
+	d.onlyOne(from.Nodes)
+	find := func(servers []profile.DNSServer) string {
+		for _, srv := range servers {
+			if !d.straightTo(srv) {
+				// It takes a node to get there.
+				continue
+			}
+			if up := d.upstream(srv); up != asIs && up != refuse {
+				return up
+			}
+		}
+		return ""
+	}
+	rest := cmp.Or(find(from.Nodes), find(from.Main))
+	byHost, labels := map[string]string{}, map[string][]string{}
+	var ups []string
+	for _, name := range d.order {
+		host := d.hosts[name]
+		if host == "" {
+			continue
+		}
+		up, known := byHost[host]
+		if !known {
+			servers, _ := d.plan.NodeServers(from, host)
+			up = find(servers)
+			byHost[host] = up
+		}
+		if up == "" {
+			server := cmp.Or(d.bootstrap, "dae 默认的服务器")
+			if i := slices.IndexFunc(d.servers, func(s dnsServer) bool { return s.tag == rest }); i >= 0 {
+				server = called(d.servers[i].DNSServer)
+			}
+			reason := behindNodes
+			servers, _ := d.plan.NodeServers(from, host)
+			if slices.ContainsFunc(servers, func(srv profile.DNSServer) bool { return srv.Type == "system" || srv.Type == "dhcp" }) {
+				reason = ofTheDevice
+			}
+			d.finds(server, reason)
+			continue
+		}
+		if up == rest {
+			continue
+		}
+		if labels[up] == nil {
+			ups = append(ups, up)
+		}
+		labels[up] = append(labels[up], d.labels[name])
+	}
+	for _, up := range ups {
+		request.add(among("node", labels[up]...), up)
+	}
+	if rest != "" {
+		// dae's own form for all of them, without values, is for later versions.
+		request.add(on("node", param{"name_regex", ".*"}), rest)
+	}
 }
 
 // queries is a condition on the names of a DNS setting.
 func (d *dae) queries(list []rule.Rule, path ...any) (condition, error) {
 	lost := d.refused()
-	c, err := d.anyOf(list, func(r rule.Rule, err error) { lost.add(r.String(), err, path...) })
+	c, _, err := d.anyOf(list, func(r rule.Rule, err error) { lost.add(r.String(), err, path...) })
 	if err != nil {
 		return nil, err
 	}
@@ -71,8 +138,8 @@ func (d *dae) dns() (*yaml.Node, error) {
 	if !set.Enable {
 		return nil, nil
 	}
-	from := set.Servers()
-	d.noServers(from)
+	from := set.Servers(profile.DNSServer.OnlyMihomo)
+	d.noServers(set, from)
 	if set.FakeIP() {
 		d.changed("dae 按真实 IP 分流，不使用 fake-ip", "dns", "enhanced-mode")
 	}
@@ -83,44 +150,69 @@ func (d *dae) dns() (*yaml.Node, error) {
 		}
 	}
 	var request daeLines
-	for _, srv := range from.Nodes {
-		// One that is reached through a node cannot find it.
-		if d.exit(srv) != daeDirect {
-			continue
-		}
-		if up := d.upstream(srv); up != asIs && up != refuse {
-			request.add(on("node", param{"name_regex", ".*"}), up)
-			break
-		}
-	}
+	d.finders(&request, from)
 	if !d.plan.Settings.ResolvesIPv6() {
 		request.add(among("qtype", "aaaa"), refuse)
 	}
 	main := d.pick(from.Main)
+	// settled are the names the main server is asked for because the profile
+	// says so, whatever the answer.
+	var settled condition
 	for _, p := range from.Policy {
 		c, err := d.queries(p.Names, "dns", "nameserver-policy")
 		if err != nil {
 			return nil, err
 		}
 		if len(c) > 0 {
-			request.add(c, d.pick(p.Servers))
+			server := d.pick(p.Servers)
+			request.add(c, server)
+			if server == main {
+				settled = append(settled, c...)
+			}
 		}
 	}
-	rest, other := main, main
+	// doubted are the names the main server cannot be trusted with.
+	var doubted condition
+	other := main
 	if len(from.Fallback) > 0 {
 		other = d.pick(from.Fallback)
-		if err := d.fallback(&request, main, other); err != nil {
+	}
+	if other != main {
+		var err error
+		if doubted, err = d.queries(set.Filter.Names(), "dns", "fallback-filter"); err != nil {
 			return nil, err
 		}
 	}
+	rest, direct := main, main
 	if len(from.Direct) > 0 {
-		direct, err := d.directNames(&request, main, d.pick(from.Direct))
+		direct = d.pick(from.Direct)
+	}
+	if len(from.Direct) > 0 && (direct != main || other != main) {
+		lists, others, err := d.directNames()
 		if err != nil {
 			return nil, err
 		}
-		rest = direct
+		if direct != main || len(doubted) > 0 {
+			for _, names := range lists {
+				if names.direct {
+					request.add(names.condition, direct)
+					continue
+				}
+				if c, err := names.and(doubted); err == nil {
+					request.add(c, other)
+				}
+				request.add(names.condition, main)
+			}
+		}
+		if direct == main {
+			settled = append(settled, believed(lists, others)...)
+		}
+		if others {
+			rest, doubted = direct, nil
+		}
 	}
-	response, err := d.judge(main, other)
+	request.add(doubted, other)
+	response, err := d.judge(main, other, settled)
 	if err != nil {
 		return nil, err
 	}
@@ -139,25 +231,11 @@ func (d *dae) dns() (*yaml.Node, error) {
 	return obj("bind", bind, "upstream", servers, "routing", routing), nil
 }
 
-// fallback turns to another server for the names the main one cannot be
-// trusted with.
-func (d *dae) fallback(request *daeLines, main, other string) error {
-	if other == main {
-		return nil
-	}
-	names, err := d.queries(d.plan.Settings.DNS.Filter.Names(), "dns", "fallback-filter")
-	if err != nil {
-		return err
-	}
-	request.add(names, other)
-	return nil
-}
-
 // judge turns to another server when an answer of the main one cannot be
-// trusted. The servers must all be known by now.
-func (d *dae) judge(main, other string) (response daeLines, err error) {
+// trusted, but for the settled names. The servers must all be known by now.
+func (d *dae) judge(main, other string, settled condition) (response daeLines, err error) {
 	switch {
-	case other == main, main == refuse:
+	case other == main, main == refuse, slices.ContainsFunc(settled, func(terms []term) bool { return len(terms) == 0 }):
 		return response, nil
 	case other == asIs:
 		// Only names can go there.
@@ -169,7 +247,7 @@ func (d *dae) judge(main, other string) (response daeLines, err error) {
 	if profile.On(filter.GeoIP, true) {
 		home, err = d.geo("GEOIP", filter.GeoIPCode)
 		if e, ok := errors.AsType[errUnable](err); ok {
-			d.lost("fallback-filter："+e.in(d.client)+"，已忽略按 IP 所在地的判断", "dns", "fallback-filter")
+			d.lost("fallback-filter："+e.in(d.target.ID)+"，已忽略按 IP 所在地的判断", "dns", "fallback-filter")
 		} else if err != nil {
 			return response, err
 		}
@@ -186,41 +264,41 @@ func (d *dae) judge(main, other string) (response daeLines, err error) {
 		}
 		response.add(among("upstream", others...), believe)
 	}
+	response.add(settled, believe)
 	if len(filter.IPCIDR) > 0 {
 		response.add(among("ip", filter.IPCIDR...), other)
 	}
 	response.fallback = believe
 	if len(home) > 0 {
-		private, err := d.geo("GEOIP", "private")
+		lan, err := d.geo("GEOIP", "lan")
 		if err != nil && !errors.As(err, new(errUnable)) {
 			return response, err
 		}
-		response.add(either(home, private).seen("dip", "ip"), believe)
+		response.add(either(home, lan).seen("dip", "ip"), believe)
 		response.fallback = other
 	}
 	return response, nil
 }
 
-// directNames asks a server of their own for names whose connections go
-// without a proxy: what it answers is where these go. It returns the server
-// for the names no rule is about.
-func (d *dae) directNames(request *daeLines, main, direct string) (string, error) {
-	if direct == main {
-		return main, nil
-	}
-	type part struct {
-		condition
-		server string
-	}
-	var parts []part
-	rest := direct
+// nameList are the names a rule is about, and whether their connections go
+// without a proxy.
+type nameList struct {
+	condition
+	direct bool
+}
+
+// directNames finds the names whose connections go without a proxy, by the
+// rules in their order. There is a server of their own for these, and what it
+// answers is where they go. others says so for names no rule is about.
+func (d *dae) directNames() (lists []nameList, others bool, err error) {
+	others = true
 	for _, r := range d.plan.Rules {
-		server := main
-		if d.outbound(r.Outbound) == daeDirect {
-			server = direct
+		if r.Outbound == pass {
+			continue
 		}
+		direct := d.outbound(r.Outbound) == daeDirect
 		if r.Type == rule.Match {
-			rest = server
+			others = direct
 			break
 		}
 		c, err := d.condition(r.Rule, false)
@@ -228,20 +306,36 @@ func (d *dae) directNames(request *daeLines, main, direct string) (string, error
 			continue
 		}
 		if err != nil {
-			return "", err
+			return nil, false, err
 		}
 		if c = c.seen("domain", "qname"); len(c) > 0 {
-			parts = append(parts, part{c, server})
+			lists = append(lists, nameList{c, direct})
 		}
 	}
 	// What the last ones say goes without them.
-	for len(parts) > 0 && parts[len(parts)-1].server == rest {
-		parts = parts[:len(parts)-1]
+	for len(lists) > 0 && lists[len(lists)-1].direct == others {
+		lists = lists[:len(lists)-1]
 	}
-	for _, p := range parts {
-		request.add(p.condition, p.server)
+	return lists, others, nil
+}
+
+// believed puts the names of direct connections into one condition.
+func believed(lists []nameList, others bool) condition {
+	var out, proxied condition
+	for _, names := range slices.Concat(lists, []nameList{{condition{nil}, others}}) {
+		if !names.direct {
+			proxied = either(proxied, names.condition)
+			continue
+		}
+		c, err := proxied.not()
+		if err == nil {
+			c, err = names.and(c)
+		}
+		if err == nil {
+			out = append(out, c...)
+		}
 	}
-	return rest, nil
+	return out
 }
 
 // exit is what a server is reached through; "" to let the rules say.
@@ -252,11 +346,21 @@ func (d *dae) exit(srv profile.DNSServer) string {
 	case "":
 		return daeDirect
 	}
-	if d.exits[srv.Outbound] == "" && daeExits[canonical(srv.Outbound)] == "" && d.labels[srv.Outbound] == "" {
-		d.changed(fmt.Sprintf("DNS 服务器 %s 的出口「%s」在 dae 里不可用，已改为直连", srv.Host, srv.Outbound), "dns")
+	if d.exits[srv.Outbound] == "" && d.builtin(srv.Outbound) == "" && d.labels[srv.Outbound] == "" {
+		d.changed(fmt.Sprintf("DNS 服务器「%s」的出口「%s」在 dae 里不可用，已改为直连", srv.Host, srv.Outbound), "dns")
 		return daeDirect
 	}
 	return d.outbound(srv.Outbound)
+}
+
+// straightTo reports whether a server is reached without a proxy.
+func (d *dae) straightTo(srv profile.DNSServer) bool {
+	exit := d.exit(srv)
+	if exit == "" {
+		out, _ := d.plan.Route(srv)
+		exit = d.outbound(out)
+	}
+	return exit == daeDirect
 }
 
 // pins send dae's own queries where the profile wants them, whatever its
@@ -266,15 +370,19 @@ func (d *dae) pins(lines *daeLines) {
 		fn, port, exit string
 	}
 	var ways []way
+	var apart []string
 	hosts := map[way][]param{}
 	for _, srv := range d.servers {
 		w := way{"domain", strconv.Itoa(srv.Port), d.exit(srv.DNSServer)}
-		host := param{"full", rule.ASCII(strings.ToLower(srv.Host))}
+		host := param{"full", idn.ASCII(strings.ToLower(srv.Host))}
 		if srv.IsAddress() {
 			w.fn, host = "dip", param{value: srv.Host}
 		}
 		if w.exit == "" {
 			continue
+		}
+		if out, _ := d.plan.Route(srv.DNSServer); d.outbound(out) != w.exit {
+			apart = append(apart, net.JoinHostPort(srv.Host, w.port))
 		}
 		if hosts[w] == nil {
 			ways = append(ways, w)
@@ -283,5 +391,8 @@ func (d *dae) pins(lines *daeLines) {
 	}
 	for _, w := range ways {
 		lines.add(condition{{{fn: w.fn, params: hosts[w]}, {fn: "dport", params: []param{{value: w.port}}}}}, w.exit)
+	}
+	if len(apart) > 0 {
+		d.changed("dae 分不清连接是自己的 DNS 查询还是来自其他程序，因此到这些 DNS 服务器的连接都使用 DNS 设置里的出口，不看分流规则："+strings.Join(apart, "、"), "dns")
 	}
 }

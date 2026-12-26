@@ -10,36 +10,43 @@ import (
 )
 
 func TestGuessingDoesNotLockTheOwnerOut(t *testing.T) {
-	a := newAuth(t)
-	owner := setUp(t, a)
-	guess := func(ip string) error {
-		b := newBrowser(a)
-		b.ip = ip
-		return b.do(func(r *http.Request) error { return a.Login(r.Context(), "not the password") })
-	}
-	for range sourceBurst {
-		if err := guess("203.0.113.9"); !errors.Is(err, ErrPassword) {
-			t.Fatal(err)
+	// Time stands still while this runs: on a busy machine checking a few
+	// passwords takes longer than an attempt needs to come back.
+	now := time.Now()
+	synctest.Test(t, func(t *testing.T) {
+		// The database goes by the real clock.
+		time.Sleep(time.Until(now))
+		a := newAuth(t)
+		owner := setUp(t, a)
+		guess := func(ip string) error {
+			b := newBrowser(a)
+			b.ip = ip
+			return b.do(func(r *http.Request) error { return a.Login(r.Context(), "not the password") })
 		}
-	}
-	if err := guess("203.0.113.9"); !errors.Is(err, ErrThrottled) {
-		t.Fatalf("guessing goes on: %v", err)
-	}
-	if err := newBrowser(a).do(func(r *http.Request) error { return a.Login(r.Context(), firstPassword) }); err != nil {
-		t.Errorf("the owner cannot sign in: %v", err)
-	}
-	// Even when strangers have used up everything there is for strangers.
-	for i := 0; a.attempts.allow(fmt.Sprintf("198.51.100.%d", i), stranger); i++ {
-	}
-	if err := guess("192.0.2.77"); !errors.Is(err, ErrThrottled) {
-		t.Errorf("password checks are not limited in total: %v", err)
-	}
-	if err := newBrowser(a).do(func(r *http.Request) error { return a.Login(r.Context(), firstPassword) }); err != nil {
-		t.Errorf("the owner cannot sign in where another browser is signed in: %v", err)
-	}
-	if err := owner.do(func(r *http.Request) error { return a.ChangePassword(r.Context(), firstPassword, secondPassword) }); err != nil {
-		t.Errorf("the owner cannot change the password: %v", err)
-	}
+		for range sourceBurst {
+			if err := guess("203.0.113.9"); !errors.Is(err, ErrPassword) {
+				t.Fatal(err)
+			}
+		}
+		if err := guess("203.0.113.9"); !errors.Is(err, ErrThrottled) {
+			t.Fatalf("guessing goes on: %v", err)
+		}
+		if err := newBrowser(a).do(func(r *http.Request) error { return a.Login(r.Context(), firstPassword) }); err != nil {
+			t.Errorf("the owner cannot sign in: %v", err)
+		}
+		// Even when strangers have used up everything there is for strangers.
+		for i := 0; a.attempts.allow(fmt.Sprintf("198.51.100.%d", i), stranger); i++ {
+		}
+		if err := guess("192.0.2.77"); !errors.Is(err, ErrThrottled) {
+			t.Errorf("password checks are not limited in total: %v", err)
+		}
+		if err := newBrowser(a).do(func(r *http.Request) error { return a.Login(r.Context(), firstPassword) }); err != nil {
+			t.Errorf("the owner cannot sign in where another browser is signed in: %v", err)
+		}
+		if err := owner.do(func(r *http.Request) error { return a.ChangePassword(r.Context(), firstPassword, secondPassword) }); err != nil {
+			t.Errorf("the owner cannot change the password: %v", err)
+		}
+	})
 }
 
 func stranger() bool { return false }

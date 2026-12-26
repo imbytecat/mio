@@ -11,8 +11,13 @@ import (
 	"connectrpc.com/connect/v2/connectproto"
 	"google.golang.org/protobuf/proto"
 
+	v1 "github.com/imbytecat/mio/gen/mio/v1"
 	rpc "github.com/imbytecat/mio/gen/mio/v1/miov1connect"
 	"github.com/imbytecat/mio/internal/auth"
+	"github.com/imbytecat/mio/internal/library"
+	"github.com/imbytecat/mio/internal/logs"
+	"github.com/imbytecat/mio/internal/node"
+	"github.com/imbytecat/mio/internal/source"
 	"github.com/imbytecat/mio/internal/store"
 	"github.com/imbytecat/mio/internal/update"
 )
@@ -23,7 +28,7 @@ func (s *Server) panelRPC() *connect.Server {
 	rpc.RegisterMcpKeyServiceHandler(server, s)
 	rpc.RegisterSystemServiceHandler(server, s)
 	rpc.RegisterProfileServiceHandler(server, s)
-	rpc.RegisterSubscriptionServiceHandler(server, s)
+	rpc.RegisterDeviceServiceHandler(server, s)
 	rpc.RegisterSourceServiceHandler(server, s)
 	rpc.RegisterRuleSetServiceHandler(server, s)
 	rpc.RegisterConfigServiceHandler(server, s)
@@ -36,7 +41,9 @@ func (s *Server) mountRPC(mux *http.ServeMux) {
 		connecthttp.WithReadMaxBytes(maxRequestBytes),
 		connecthttp.WithConditionalOptions(func(spec connect.Spec) []connecthttp.Option {
 			switch spec.Procedure {
-			case rpc.SessionServiceSetupProcedure, rpc.SessionServiceLoginProcedure,
+			// What anyone can send, and what is never long.
+			case rpc.SessionServiceGetSessionProcedure, rpc.SessionServiceSetupProcedure,
+				rpc.SessionServiceLoginProcedure, rpc.SessionServiceLogoutProcedure,
 				rpc.SessionServiceChangePasswordProcedure, rpc.SystemServiceInstallUpdateProcedure,
 				rpc.McpKeyServiceListMcpKeysProcedure, rpc.McpKeyServiceCreateMcpKeyProcedure,
 				rpc.McpKeyServiceRotateMcpKeyProcedure, rpc.McpKeyServiceRevokeMcpKeyProcedure:
@@ -66,14 +73,18 @@ func (s *Server) authorize(next connect.ServerFunc) connect.ServerFunc {
 }
 
 func rpcErrors(next connect.ServerFunc) connect.ServerFunc {
+	answer := func(ctx context.Context, spec connect.Spec, stream connect.ServerStream) (err error) {
+		defer logs.Caught(&err)
+		return next(ctx, spec, stream)
+	}
 	return func(ctx context.Context, spec connect.Spec, stream connect.ServerStream) error {
-		err := next(ctx, spec, stream)
+		err := answer(ctx, spec, stream)
 		if err == nil {
 			return nil
 		}
 		out := rpcError(err)
 		// Waiting for a download is no failure.
-		_, waiting := errors.AsType[errGeo](err)
+		_, waiting := errors.AsType[library.NoDatabase](err)
 		if out.Code() == connect.CodeInternal || out.Code() == connect.CodeUnavailable && !waiting {
 			slog.Error("请求处理失败", "procedure", spec.Procedure, "code", out.Code().String(), "error", err)
 		}
@@ -87,6 +98,8 @@ func rpcError(err error) *connect.Error {
 	switch {
 	case errors.As(err, &ce):
 		return ce
+	case errors.As(err, new(library.Invalid)):
+		return invalid(err)
 	case errors.Is(err, context.Canceled):
 		code = connect.CodeCanceled
 	case errors.Is(err, context.DeadlineExceeded):
@@ -103,15 +116,15 @@ func rpcError(err error) *connect.Error {
 		code = connect.CodeResourceExhausted
 	case errors.Is(err, auth.ErrInvalidPassword), errors.Is(err, auth.ErrSamePassword):
 		code = connect.CodeInvalidArgument
-	case errors.Is(err, auth.ErrCurrentOnly), errors.Is(err, auth.ErrSetupRequired):
+	case errors.Is(err, auth.ErrCurrentOnly), errors.Is(err, auth.ErrSetupRequired),
+		errors.Is(err, store.ErrGone), errors.As(err, new(store.InUse)):
 		code = connect.CodeFailedPrecondition
 	case errors.Is(err, update.ErrDisabled), errors.Is(err, auth.ErrCurrentPassword):
 		code = connect.CodePermissionDenied
-	case errors.Is(err, update.ErrCheck), errors.Is(err, update.ErrPackage), errors.As(err, new(errGeo)):
+	case errors.Is(err, update.ErrCheck), errors.Is(err, update.ErrPackage), errors.As(err, new(library.NoDatabase)):
 		code = connect.CodeUnavailable
-	case errors.Is(err, store.ErrStorage), errors.Is(err, auth.ErrStorage), errors.Is(err, auth.ErrPasswordHash),
-		errors.Is(err, update.ErrInstall), errors.Is(err, update.ErrVerify), errors.Is(err, update.ErrData),
-		errors.Is(err, update.ErrBackup), errors.Is(err, update.ErrRollback):
+	case errors.Is(err, store.ErrStorage), errors.Is(err, update.ErrInstall), errors.Is(err, update.ErrVerify), errors.Is(err, update.ErrData),
+		errors.Is(err, update.ErrBackup), errors.Is(err, update.ErrRollback), errors.Is(err, logs.ErrCrash):
 		code = connect.CodeInternal
 	default:
 		// Unclassified causes are for the server log only.
@@ -122,7 +135,22 @@ func rpcError(err error) *connect.Error {
 
 func badRequest(msg string) error { return connect.NewError(connect.CodeInvalidArgument, msg) }
 
-func withDetail(code connect.Code, message string, data proto.Message) error {
+// invalid refuses a spec for what is wrong with it, and says of a filter or a
+// node which one it is: the panel shows it there.
+func invalid(err error) *connect.Error {
+	if bad := (*source.NodeError)(nil); errors.As(err, &bad) {
+		return withDetail(connect.CodeInvalidArgument, err.Error(), &v1.InvalidNode{Name: bad.Name, Key: bad.Key, Reason: bad.Reason})
+	}
+	if rule := (*node.RuleError)(nil); errors.As(err, &rule) {
+		return withDetail(connect.CodeInvalidArgument, rule.Err.Error(), &v1.InvalidRule{Key: rule.Key})
+	}
+	if none := (*source.NoneLeft)(nil); errors.As(err, &none) {
+		return withDetail(connect.CodeInvalidArgument, err.Error(), &v1.InvalidRule{Key: none.Key})
+	}
+	return connect.NewError(connect.CodeInvalidArgument, err.Error())
+}
+
+func withDetail(code connect.Code, message string, data proto.Message) *connect.Error {
 	detail, err := connectproto.NewErrorDetail(data)
 	if err != nil {
 		return connect.NewError(connect.CodeInternal, "无法编码错误详情").WithCause(err)

@@ -21,7 +21,6 @@ import (
 	rpc "github.com/imbytecat/mio/gen/mio/v1/miov1connect"
 	"github.com/imbytecat/mio/internal/logs"
 	"github.com/imbytecat/mio/internal/store"
-	"github.com/imbytecat/mio/internal/upstream"
 )
 
 type lockedBuffer struct {
@@ -74,22 +73,23 @@ func TestEventsAreLoggedWithoutSecrets(t *testing.T) {
 	f := newFixture(t)
 	f.login()
 	fail(f, f.Login, &v1.LoginRequest{Password: "wrong-s3cr3t"}, connect.CodeUnauthenticated)
-	text := strings.Replace(f.profileYAML(), `/sub"`, `/sub?token=s3cr3t-query"`, 1)
+	f.geo("")
+	text := f.profileYAML()
 	p := f.importProfile("家里", text).Info
 	call(f, f.Publish, &v1.PublishRequest{Id: p.Id, Rev: p.DraftRev, Note: "第一版"})
-	link := f.link(p.Id, "手机")
-	req, _ := http.NewRequest("GET", f.srv.URL+"/sub/"+link.Token, nil)
+	device := f.device(p.Id, "手机", "mihomo")
+	req, _ := http.NewRequest("GET", f.srv.URL+"/sub/"+device.Token, nil)
 	req.Header.Set("User-Agent", "clash-verge/v2.0 (internal-ua-marker)")
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil || resp.StatusCode != 200 {
 		t.Fatalf("device pull: %v %v", err, resp)
 	}
 	resp.Body.Close()
-	if resp, _ := f.get("/sub/" + link.Token + "/geo/geosite"); resp.StatusCode != 200 {
+	if resp, _ := f.get("/sub/" + device.Token + "/geo/geosite"); resp.StatusCode != 200 {
 		t.Fatalf("geo: %d", resp.StatusCode)
 	}
 	if resp, _ := f.get("/sub/NOSUCHTOKEN"); resp.StatusCode != 404 {
-		t.Fatalf("unknown link: %d", resp.StatusCode)
+		t.Fatalf("a stranger: %d", resp.StatusCode)
 	}
 
 	// Publish a change, then go back to the first version.
@@ -97,9 +97,11 @@ func TestEventsAreLoggedWithoutSecrets(t *testing.T) {
 	f.publish(p.Id, draft.Rev)
 	draft = f.draft(p.Id, draft.Rev, text)
 	f.publish(p.Id, draft.Rev)
-	rotated := call(f, f.RotateLink, &v1.RotateLinkRequest{Id: link.Id}).Link
-	f.server.fetcher.Fetch(context.Background(), upstream.Request{Kind: upstream.KindRule, URL: f.upstream.URL + "/gone?token=s3cr3t-fail"})
-	f.server.refreshPublished(context.Background())
+	rotated := call(f, f.RotateDevice, &v1.RotateDeviceRequest{Id: device.Id}).Device
+	gone := f.remote("失效", "/gone?token=s3cr3t-fail")
+	call(f, f.RefreshRuleSet, &v1.RefreshRuleSetRequest{Id: gone})
+	call(f, f.DeleteRuleSet, &v1.DeleteRuleSetRequest{Id: gone})
+	f.library.Refresh(t.Context())
 
 	page := call(f, f.ListLogs, &v1.ListLogsRequest{})
 	if page.Level != v1.LogLevel_LOG_LEVEL_DEBUG || len(page.Entries) == 0 {
@@ -134,26 +136,26 @@ func TestEventsAreLoggedWithoutSecrets(t *testing.T) {
 
 	origin := f.upstream.URL
 	checks := map[string]map[string]string{
-		"已设置管理员密码":            {"level": "info", "ip": "127.0.0.1"},
-		"登录失败：密码不正确":          {"level": "warn", "ip": "127.0.0.1"},
-		"已创建配置":               {"profile": "家里", "from": "yaml"},
-		"已添加规则集":              {"ruleset": "广告", "ruleset_id": f.ads, "origin": origin},
-		"订阅下载成功":              {"level": "info", "kind": "proxy", "source": origin, "status": "200"},
-		"规则集下载成功":             {"source": origin},
-		"GEO 数据库下载成功":         {"kind": "geo", "source": origin},
-		"规则集下载失败":             {"level": "warn", "source": origin, "status": "404", "error": "上游返回 HTTP 404"},
-		"已发布配置":               {"profile": "家里", "version": "2"},
-		"已回滚配置":               {"profile": "家里", "version": "3", "restored": "1"},
-		"已创建订阅链接":             {"link": "手机", "link_id": link.Id},
-		"设备拉取配置":              {"link": "手机", "link_id": link.Id, "profile": "家里", "version": "1", "ip": "127.0.0.1", "client": "clash-verge"},
-		"设备下载 GEO 数据库":        {"name": "geosite", "link": "手机", "profile": "家里"},
-		"设备订阅链接无效":            {"level": "warn", "ip": "127.0.0.1"},
-		"已更换订阅链接地址，旧地址失效":     {"link": "手机"},
-		"后台刷新：所有缓存均在有效期内":     {"level": "debug"},
-		"登录成功":                {"level": "info", "ip": "127.0.0.1", "device": revoked},
-		"已注销登录会话":             {"level": "info", "device": revoked},
+		"已设置管理员密码":         {"level": "info", "ip": "127.0.0.1"},
+		"登录失败：密码不正确":       {"level": "warn", "ip": "127.0.0.1"},
+		"已创建配置":            {"profile": "家里", "from": "yaml"},
+		"已删除规则集":           {"ruleset": "失效", "ruleset_id": gone, "origin": origin},
+		"订阅下载成功":           {"level": "info", "kind": "proxy", "source": origin, "status": "200"},
+		"规则集下载成功":          {"source": origin},
+		"GEO 数据库下载成功":      {"kind": "geo", "source": origin},
+		"规则集下载失败":          {"level": "warn", "source": origin, "status": "404", "error": "上游返回 HTTP 404"},
+		"已发布配置":            {"profile": "家里", "version": "2"},
+		"已回滚配置":            {"profile": "家里", "version": "3", "restored": "1"},
+		"已添加设备":            {"device": "手机", "device_id": device.Id, "target": "mihomo", "profile_id": p.Id},
+		"设备拉取配置":           {"device": "手机", "device_id": device.Id, "profile": "家里", "version": "1", "ip": "127.0.0.1", "client": "clash-verge"},
+		"设备下载 GEO 数据库":     {"name": "geosite", "device": "手机", "profile": "家里"},
+		"配置链接无效":           {"level": "warn", "ip": "127.0.0.1"},
+		"已重置设备的配置链接，旧链接失效": {"device": "手机"},
+		"后台刷新：所有缓存均在有效期内":  {"level": "debug"},
+		"登录成功":             {"level": "info", "ip": "127.0.0.1", "browser": revoked},
+		"已注销登录会话":          {"level": "info", "browser": revoked},
 		"已修改管理员密码，其他浏览器已退出登录": {"level": "info", "ip": "127.0.0.1"},
-		"已退出登录":               {"ip": "127.0.0.1"},
+		"已退出登录": {"ip": "127.0.0.1"},
 	}
 	for msg, want := range checks {
 		got := logged(t, msg)
@@ -173,7 +175,7 @@ func TestEventsAreLoggedWithoutSecrets(t *testing.T) {
 	if !strings.Contains(log, "path=/sub/***/geo/geosite") || strings.Contains(log, rpc.SystemServiceListLogsProcedure) {
 		t.Errorf("access log:\n%s", log)
 	}
-	secrets := []string{"internal-ua-marker", "Mozilla/5.0", "AppleWebKit/", "clash-verge/v2.0", "correct horse", "battery staple", "wrong-s3cr3t", "s3cr3t", "Bearer secret", f.code, link.Token, rotated.Token, "NOSUCHTOKEN", cookie}
+	secrets := []string{"internal-ua-marker", "Mozilla/5.0", "AppleWebKit/", "clash-verge/v2.0", "correct horse", "battery staple", "wrong-s3cr3t", "s3cr3t", "Bearer secret", f.code, device.Token, rotated.Token, "NOSUCHTOKEN", cookie}
 	for _, where := range []string{log, string(stored), string(panel)} {
 		for _, secret := range secrets {
 			if secret != "" && strings.Contains(where, secret) {
@@ -261,9 +263,9 @@ func TestServerErrorsAreLogged(t *testing.T) {
 		t.Errorf("api without a database: %d", resp.StatusCode)
 	}
 	if resp, _ := f.get("/sub/ANYTOKEN"); resp.StatusCode != 500 {
-		t.Errorf("device link without a database: %d", resp.StatusCode)
+		t.Errorf("a device without a database: %d", resp.StatusCode)
 	}
-	for _, msg := range []string{"无法读写登录会话", "无法读取订阅链接"} {
+	for _, msg := range []string{"无法读写登录会话", "数据库操作失败"} {
 		if got := logged(t, msg); got["level"] != "error" {
 			t.Errorf("%s: %v", msg, got)
 		}

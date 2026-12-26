@@ -81,8 +81,8 @@ domain(full: c.test) -> block
 domain(full: d.test) -> Pass
 fallback: Auto
 --- notes
-changed [proxy-groups 0] dae 的策略组只能包含节点，不能切换到其他策略组或 DIRECT：默认成员不是节点时，会固定使用它。涉及 4 个策略组：Proxy、Home、Ads 等
-changed [proxy-groups 3] dae 的策略组只能包含节点，已去掉其他策略组和 DIRECT 这样的成员。涉及 1 个策略组：Pass
+changed [proxy-groups 0] dae 的策略组只能包含代理节点，不能切换到其他策略组或直连：默认成员不是代理节点时，会固定使用它。涉及 4 个策略组：Proxy、Home、Ads 等
+changed [proxy-groups 3] dae 的策略组只能包含代理节点，已去掉其他策略组和 DIRECT 这样的成员。涉及 1 个策略组：Pass
 changed [dae global lan_interface] 现在只接管这台设备自己的流量。用作网关时，请在 dae 的设置里填写局域网网卡（lan_interface）
 
 === the members groups begin with
@@ -110,8 +110,8 @@ domain(full: b.test) -> Away
 domain(full: c.test) -> Other
 fallback: G
 --- notes
-changed [proxy-groups 1] dae 的策略组只能包含节点，不能切换到其他策略组或 DIRECT：默认成员不是节点时，会固定使用它。涉及 1 个策略组：Home
-changed [proxy-groups 2] dae 的策略组只能包含节点，已去掉其他策略组和 DIRECT 这样的成员。涉及 1 个策略组：Away
+changed [proxy-groups 1] dae 的策略组只能包含代理节点，不能切换到其他策略组或直连：默认成员不是代理节点时，会固定使用它。涉及 1 个策略组：Home
+changed [proxy-groups 2] dae 的策略组只能包含代理节点，已去掉其他策略组和 DIRECT 这样的成员。涉及 1 个策略组：Away
 changed [dae global lan_interface] 现在只接管这台设备自己的流量。用作网关时，请在 dae 的设置里填写局域网网卡（lan_interface）
 
 === groups with members dae cannot use
@@ -148,11 +148,60 @@ domain(full: e.test) -> A
 fallback: Second
 --- notes
 lost [proxies] dae 不支持 WireGuard 节点，已去掉 1 个节点：W
-changed [proxy-groups 3] dae 的策略组只能包含节点，不能切换到其他策略组或 DIRECT：默认成员不是节点时，会固定使用它。涉及 2 个策略组：Left、Lost
-changed [proxy-groups 0] dae 的策略组只能包含节点，已去掉其他策略组和 DIRECT 这样的成员。涉及 2 个策略组：Second、Nested
-changed [proxy-groups 1] dae 的策略组只能包含节点，嵌套的策略组已换成其中的节点。涉及 1 个策略组：Nested
-changed [proxy-groups 2] 没有 dae 能用的节点，经过这些策略组的连接会被拒绝：1 个策略组：Gone
+changed [proxy-groups 0] dae 的策略组只能包含代理节点，已去掉其他策略组和 DIRECT 这样的成员。涉及 2 个策略组：Second、Nested
+changed [proxy-groups 1] dae 的策略组只能包含代理节点，嵌套的策略组已换成其中的节点。涉及 1 个策略组：Nested
+changed [proxy-groups 2] 没有 dae 能用的节点，经过这些策略组的连接会被拒绝。涉及 2 个策略组：Gone、Lost
+changed [proxy-groups 3] dae 的策略组只能包含代理节点，不能切换到其他策略组或直连：默认成员不是代理节点时，会固定使用它。涉及 1 个策略组：Left
 changed [rules] 规则指定的节点在 dae 里不可用，匹配的连接会被拒绝：1 条规则：DOMAIN,d.test,W
+changed [dae global lan_interface] 现在只接管这台设备自己的流量。用作网关时，请在 dae 的设置里填写局域网网卡（lan_interface）
+
+=== groups left without members
+proxies:
+  - {name: A, type: ss, server: 192.0.2.1, port: 8388, cipher: aes-128-gcm, password: pw}
+  - {name: S, type: snell, server: 192.0.2.3, port: 44046, psk: pw}
+proxy-groups:
+  - {name: AI, type: select, proxies: [US, JP, Auto]}
+  - {name: US, type: url-test, proxies: [S]}
+  - {name: JP, type: url-test, proxies: [S], empty-fallback: Auto}
+  - {name: Auto, type: url-test, proxies: [A, S]}
+  - {name: Only US, type: select, proxies: [US]}
+rules: ["DOMAIN,a.test,Only US", "MATCH,AI"]
+--- group
+JP {
+    policy: min_moving_avg
+}
+Auto {
+    policy: min_moving_avg
+}
+--- routing
+pname(NetworkManager) -> direct
+dip(224.0.0.0/3, 'ff00::/8') -> direct
+domain(full: a.test) -> block
+fallback: JP
+--- notes
+lost [proxies] dae 不支持 Snell 节点，已去掉 1 个节点：S
+changed [proxy-groups 0] dae 的策略组只能包含代理节点，不能切换到其他策略组或直连：默认成员不是代理节点时，会固定使用它。涉及 1 个策略组：AI
+changed [proxy-groups 2] dae 的策略组只能包含代理节点，嵌套的策略组已换成其中的节点。涉及 1 个策略组：JP
+changed [proxy-groups 4] 没有 dae 能用的节点，经过这些策略组的连接会被拒绝。涉及 1 个策略组：Only US
+changed [dae global lan_interface] 现在只接管这台设备自己的流量。用作网关时，请在 dae 的设置里填写局域网网卡（lan_interface）
+
+=== a fallback without members
+proxies:
+  - {name: A, type: ss, server: 192.0.2.1, port: 8388, cipher: aes-128-gcm, password: pw}
+  - {name: S, type: snell, server: 192.0.2.3, port: 44046, psk: pw}
+proxy-groups:
+  - {name: JP, type: url-test, proxies: [S], empty-fallback: Auto}
+  - {name: Auto, type: url-test, include-all-proxies: true, filter: 没有}
+rules: ["DOMAIN,a.test,Auto", "MATCH,JP"]
+--- routing
+pname(NetworkManager) -> direct
+dip(224.0.0.0/3, 'ff00::/8') -> direct
+domain(full: a.test) -> direct
+fallback: block
+--- notes
+lost [proxies] dae 不支持 Snell 节点，已去掉 1 个节点：S
+changed [proxy-groups 0] 没有 dae 能用的节点，经过这些策略组的连接会被拒绝。涉及 1 个策略组：JP
+changed [proxy-groups 1] dae 的策略组只能包含代理节点，不能切换到其他策略组或直连：默认成员不是代理节点时，会固定使用它。涉及 1 个策略组：Auto
 changed [dae global lan_interface] 现在只接管这台设备自己的流量。用作网关时，请在 dae 的设置里填写局域网网卡（lan_interface）
 
 === groups of every type
@@ -195,9 +244,46 @@ group_5 {
     policy: select(1)
 }
 --- notes
-changed [proxy-groups 1 url] dae 用自带的 cp.cloudflare.com 测速，没有使用策略组的测速地址：它由设备自己解析这个地址，DNS 被污染时所有节点都会显示不可用。需要时可以在 dae 的设置里修改
-changed [proxy-groups 3] dae 的负载均衡组只能随机选择节点
 changed [proxy-groups] dae 的策略组只能用英文和数字命名，其他名称已改用编号：自动（group）、备用（group_2）、均衡（group_3）、粘滞（group_4）、手动（group_5）。可以在策略组的 dae 设置里指定名称
+changed [proxy-groups 1 url] dae 用自带的 cp.cloudflare.com 测速，没有使用策略组的测速地址：它由设备自己解析这个地址，DNS 被污染时所有节点都会显示不可用。需要时可以在 dae 的设置里修改。涉及 1 个策略组：备用
+changed [proxy-groups 2] dae 的负载均衡组只能随机选择节点。涉及 2 个策略组：均衡、粘滞
+changed [dae global lan_interface] 现在只接管这台设备自己的流量。用作网关时，请在 dae 的设置里填写局域网网卡（lan_interface）
+
+=== groups that test their nodes in different ways
+proxy-groups:
+  - {name: Calm, type: url-test, proxies: [A, B], tolerance: 150}
+  - {name: Quick, type: url-test, proxies: [A, B], interval: 60, tolerance: 30}
+  - {name: Usual, type: url-test, proxies: [A, B], interval: 300, tolerance: 30}
+  - {name: Safe, type: fallback, proxies: [A, B], interval: 60}
+  - {name: Even, type: load-balance, proxies: [A, B]}
+rules: ["MATCH,Calm"]
+--- global
+wan_interface: auto
+check_interval: 300s
+check_tolerance: 30ms
+--- group
+Calm {
+    policy: min_moving_avg
+    check_tolerance: 150ms
+}
+Quick {
+    policy: min_moving_avg
+    check_interval: 60s
+}
+Usual {
+    policy: min_moving_avg
+}
+Safe {
+    filter: name(A)
+    filter: name(B) [add_latency: 10s]
+    policy: min_moving_avg
+    check_interval: 60s
+}
+Even {
+    policy: random
+}
+--- notes
+changed [proxy-groups 4] dae 的负载均衡组只能随机选择节点。涉及 1 个策略组：Even
 changed [dae global lan_interface] 现在只接管这台设备自己的流量。用作网关时，请在 dae 的设置里填写局域网网卡（lan_interface）
 
 === names of groups
@@ -241,6 +327,37 @@ fallback: direct_2
 changed [proxy-groups] dae 的策略组只能用英文和数字命名，其他名称已改用编号：1号（group_1）、二号（group）。可以在策略组的 dae 设置里指定名称
 changed [dae global lan_interface] 现在只接管这台设备自己的流量。用作网关时，请在 dae 的设置里填写局域网网卡（lan_interface）
 
+=== names of nodes
+proxies:
+  - {name: 'x\', type: socks5, server: 192.0.2.1, port: 1}
+  - {name: it's "x", type: socks5, server: 192.0.2.2, port: 1}
+  - {name: it's ”x”, type: socks5, server: 192.0.2.3, port: 1, udp: false}
+  - {name: "a\tb", type: socks5, server: 192.0.2.4, port: 1}
+  - {name: a b, type: socks5, server: 192.0.2.5, port: 1}
+proxy-groups:
+  - {name: G, type: select, proxies: [it's ”x”, a b, 'x\']}
+rules: ["DOMAIN-KEYWORD,x\\,G", "PROCESS-NAME,a\\,G", "PROCESS-NAME,b\\c,G", "MATCH,G"]
+--- node
+'socks5://192.0.2.1:1#x＼'
+'socks5://192.0.2.2:1#it%27s ”x”'
+'socks5://192.0.2.3:1#it%27s ”x” (2)'
+'socks5://192.0.2.4:1#a b'
+'socks5://192.0.2.5:1#a b (2)'
+--- group
+G {
+    filter: name("it's ”x” (2)", 'a b (2)', 'x＼')
+    policy: select(1)
+}
+--- routing
+pname(NetworkManager) -> direct
+dip(224.0.0.0/3, 'ff00::/8') -> direct
+pname('b\c') -> G
+fallback: G
+--- notes
+changed [proxies] dae 没有这些节点设置，已忽略：关闭 UDP（udp: false）
+lost [rules 0] dae 不支持同时包含单引号和双引号，或以反斜杠结尾的内容，已去掉 2 条规则：DOMAIN-KEYWORD,x\,G、PROCESS-NAME,a\,G
+changed [dae global lan_interface] 现在只接管这台设备自己的流量。用作网关时，请在 dae 的设置里填写局域网网卡（lan_interface）
+
 === groups with settings of their own
 proxy-groups:
   - {name: G, type: select, proxies: [A, B], dae: {policy: min}}
@@ -256,8 +373,8 @@ Deep {
     tcp_check_url: 'http://example.com/204'
 }
 Own {
-    filter: name(keyword: A)
     policy: select
+    filter: name(keyword: A)
 }
 --- routing
 pname(NetworkManager) -> direct
@@ -265,8 +382,8 @@ dip(224.0.0.0/3, 'ff00::/8') -> direct
 domain(full: a.test) -> Deep
 fallback: G
 --- notes
-changed [proxy-groups 1] dae 的策略组只能包含节点，已去掉其他策略组和 DIRECT 这样的成员。涉及 2 个策略组：Deep、Own
-changed [proxy-groups 1] dae 的策略组只能包含节点，嵌套的策略组已换成其中的节点。涉及 1 个策略组：Deep
+changed [proxy-groups 1] dae 的策略组只能包含代理节点，嵌套的策略组已换成其中的节点。涉及 1 个策略组：Deep
+changed [proxy-groups 1] dae 的策略组只能包含代理节点，已去掉其他策略组和 DIRECT 这样的成员。涉及 2 个策略组：Deep、Own
 changed [dae global lan_interface] 现在只接管这台设备自己的流量。用作网关时，请在 dae 的设置里填写局域网网卡（lan_interface）
 
 === rules of every kind
@@ -312,9 +429,22 @@ domain(
     suffix: cn, suffix: baidu.com, full: www.example.org, keyword: taobao, regex: '^cdn\d+\.example\.net$',
     suffix: xn--fsqu00a.xn--fiqs8s
 ) -> direct
-dip(10.0.0.0/8, 127.0.0.0/8, 192.168.0.0/16, 'fc00::/7') -> direct
-dip(10.0.0.0/8, 127.0.0.0/8, 192.168.0.0/16, 'fc00::/7') -> direct
-sip(10.0.0.0/8, 127.0.0.0/8, 192.168.0.0/16, 'fc00::/7') -> direct
+dip(
+    0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.0.0.0/24, 192.0.2.0/24,
+    192.31.196.0/24, 192.52.193.0/24, 192.88.99.0/24, 192.168.0.0/16, 198.18.0.0/15, 198.51.100.0/24, 203.0.113.0/24,
+    224.0.0.0/3, '::/127', '64:ff9b::/96', '64:ff9b:1::/48', '100::/64', '2001::/23', '2001:db8::/32',
+    '2620:4f:8000::/48', '3fff::/20', '5f00::/16', 'fc00::/7', 'fe80::/10', 'ff00::/8'
+) -> direct
+dip(
+    0.0.0.0/32, 10.0.0.0/8, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16, 224.0.0.0/4, '::/128', '::1/128',
+    'fc00::/7', 'fe80::/10', 'ff00::/8'
+) -> direct
+sip(
+    0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.0.0.0/24, 192.0.2.0/24,
+    192.31.196.0/24, 192.52.193.0/24, 192.88.99.0/24, 192.168.0.0/16, 198.18.0.0/15, 198.51.100.0/24, 203.0.113.0/24,
+    224.0.0.0/3, '::/127', '64:ff9b::/96', '64:ff9b:1::/48', '100::/64', '2001::/23', '2001:db8::/32',
+    '2620:4f:8000::/48', '3fff::/20', '5f00::/16', 'fc00::/7', 'fe80::/10', 'ff00::/8'
+) -> direct
 dip('2001:db8::/32') -> direct
 sip(192.168.1.0/24) -> block
 dport(80, 443, 8000-9000) -> G
@@ -326,10 +456,9 @@ dscp(4) -> G
 dscp(8, 10, 11, 12) -> G
 fallback: block
 --- notes
-lost [rules 25] dae 没有 PASS，已跳过使用它的规则
 lost [rules 7] dae 不支持使用环视等语法的正则表达式，已去掉 1 条规则：DOMAIN-REGEX,^(?=x)y$,REJECT
-lost [rules 9] GEOSITE 分类 lookahead 没有 dae 能用的内容，已去掉 1 条规则：GEOSITE,lookahead,DIRECT
-lost [rules 10] Geo 数据库里没有 GEOSITE 分类 missing，已去掉 1 条规则：GEOSITE,missing,DIRECT
+lost [rules 9] GEOSITE 分类「lookahead」没有 dae 能用的内容，已去掉 1 条规则：GEOSITE,lookahead,DIRECT
+lost [rules 10] GEO 数据库里没有 GEOSITE 分类「missing」，已去掉 1 条规则：GEOSITE,missing,DIRECT
 lost [rules 21] dae 不支持 PROCESS-PATH 规则，已去掉 1 条规则：PROCESS-PATH,/usr/bin/curl,DIRECT
 lost [rules 24] dae 不支持 IN-TYPE 规则，已去掉 1 条规则：IN-TYPE,HTTP,G
 changed [dae global lan_interface] 现在只接管这台设备自己的流量。用作网关时，请在 dae 的设置里填写局域网网卡（lan_interface）
@@ -377,7 +506,7 @@ dip(1.0.1.0/24, 223.5.5.0/24, '2001:250::/35') -> G
 fallback: direct
 --- notes
 lost [] dae 不支持 UID 规则，已去掉 OR 规则里的这个条件：UID,4
-lost [] Geo 数据库里没有 GEOSITE 分类 nowhere，已去掉 OR 规则里的这个条件：GEOSITE,nowhere
+lost [] GEO 数据库里没有 GEOSITE 分类「nowhere」，已去掉 OR 规则里的这个条件：GEOSITE,nowhere
 lost [rules 9] dae 不支持 UID 规则，已去掉 1 条规则：NOT,((OR,((DOMAIN,c.test),(UID,4)))),G
 lost [rules 10] dae 不支持 IP-SUFFIX 规则，已去掉 1 条规则：AND,((DOMAIN,d.test),(IP-SUFFIX,0.0.0.8/8)),G
 changed [dae global lan_interface] 现在只接管这台设备自己的流量。用作网关时，请在 dae 的设置里填写局域网网卡（lan_interface）
@@ -386,21 +515,23 @@ changed [dae global lan_interface] 现在只接管这台设备自己的流量。
 rule-providers:
   mixed:
     type: inline
-    behavior: classical
     payload:
       - DOMAIN-SUFFIX,a.test
       - IP-CIDR,10.0.0.0/8,no-resolve
       - DOMAIN,b.test
       - AND,((DOMAIN,c.test),(DST-PORT,80))
       - IN-TYPE,HTTP
-  names: {type: inline, behavior: domain, payload: ["+.d.test", "*.e.test", ".f.test", "a.*.test"]}
-  nets: {type: inline, behavior: ipcidr, payload: [192.0.2.0/24, "2001:db8::/32"]}
-  odd: {type: inline, behavior: classical, payload: ["IN-TYPE,HTTP"]}
+  names: {type: inline, payload: ["+.d.test", "*.e.test", ".f.test", "a.*.test"]}
+  nets: {type: inline, payload: [192.0.2.0/24, "2001:db8::/32"]}
+  sides: {type: inline, payload: ["DOMAIN,g.test", "IP-CIDR,10.1.0.0/16", "GEOIP,cn", "GEOIP,lan", "SRC-PORT,53", "DSCP,4"]}
+  odd: {type: inline, payload: ["IN-TYPE,HTTP"]}
 rules:
   - RULE-SET,mixed,G
   - RULE-SET,names,DIRECT
   - RULE-SET,nets,DIRECT,src
   - RULE-SET,names,DIRECT,src
+  - RULE-SET,sides,DIRECT,src
+  - RULE-SET,sides,DIRECT
   - RULE-SET,odd,DIRECT
   - NOT,((RULE-SET,mixed)),G
   - NOT,((RULE-SET,nets)),G
@@ -413,14 +544,92 @@ dip(10.0.0.0/8) -> G
 domain(full: c.test) && dport(80) -> G
 domain(suffix: d.test, regex: '^[^.]+\.e\.test$', suffix: .f.test, regex: '^a\.[^.]+\.test$') -> direct
 sip(192.0.2.0/24, '2001:db8::/32') -> direct
+domain(suffix: d.test, regex: '^[^.]+\.e\.test$', suffix: .f.test, regex: '^a\.[^.]+\.test$') -> direct
+domain(full: g.test) -> direct
+sip(
+    10.1.0.0/16, 1.0.1.0/24, 223.5.5.0/24, '2001:250::/35', 0.0.0.0/32, 10.0.0.0/8, 127.0.0.0/8, 169.254.0.0/16,
+    172.16.0.0/12, 192.168.0.0/16, 224.0.0.0/4, '::/128', '::1/128', 'fc00::/7', 'fe80::/10', 'ff00::/8'
+) -> direct
+dport(53) -> direct
+dscp(4) -> direct
+domain(full: g.test) -> direct
+dip(
+    10.1.0.0/16, 1.0.1.0/24, 223.5.5.0/24, '2001:250::/35', 0.0.0.0/32, 10.0.0.0/8, 127.0.0.0/8, 169.254.0.0/16,
+    172.16.0.0/12, 192.168.0.0/16, 224.0.0.0/4, '::/128', '::1/128', 'fc00::/7', 'fe80::/10', 'ff00::/8'
+) -> direct
+sport(53) -> direct
+dscp(4) -> direct
 !dip(192.0.2.0/24, '2001:db8::/32') -> G
 fallback: direct
 --- notes
 lost [rule-providers mixed] 规则集「mixed」：dae 不支持 IN-TYPE 规则，已去掉 1 条规则：IN-TYPE,HTTP
 lost [rule-providers odd] 规则集「odd」：dae 不支持 IN-TYPE 规则，已去掉 1 条规则：IN-TYPE,HTTP
-lost [rules 3] 规则集「names」没有 dae 能用的规则，已去掉 1 条规则：RULE-SET,names,DIRECT,src
-lost [rules 4] 规则集「odd」没有 dae 能用的规则，已去掉 1 条规则：RULE-SET,odd,DIRECT
-lost [rules 5] dae 不支持规则集「mixed」里的一部分规则，已去掉 1 条规则：NOT,((RULE-SET,mixed)),G
+lost [rules 6] 规则集「odd」没有 dae 能用的规则，已去掉 1 条规则：RULE-SET,odd,DIRECT
+lost [rules 7] dae 不支持规则集「mixed」里的一部分规则，已去掉 1 条规则：NOT,((RULE-SET,mixed)),G
+changed [dae global lan_interface] 现在只接管这台设备自己的流量。用作网关时，请在 dae 的设置里填写局域网网卡（lan_interface）
+
+=== a rule set that lacks a part of a rule
+rule-providers: {most: {type: inline, payload: ["OR,((DOMAIN,a.test),(UID,4))"]}}
+rules:
+  - RULE-SET,most,DIRECT
+  - NOT,((RULE-SET,most)),DIRECT
+  - DOMAIN-KEYWORD,b'"c,DIRECT
+  - MATCH,G
+--- routing
+pname(NetworkManager) -> direct
+dip(224.0.0.0/3, 'ff00::/8') -> direct
+domain(full: a.test) -> direct
+fallback: G
+--- notes
+lost [] dae 不支持 UID 规则，已去掉 OR 规则里的这个条件：UID,4
+lost [rules 1] dae 不支持规则集「most」里的一部分规则，已去掉 1 条规则：NOT,((RULE-SET,most)),DIRECT
+lost [rules 2] dae 不支持同时包含单引号和双引号，或以反斜杠结尾的内容，已去掉 1 条规则：DOMAIN-KEYWORD,b'"c,DIRECT
+changed [dae global lan_interface] 现在只接管这台设备自己的流量。用作网关时，请在 dae 的设置里填写局域网网卡（lan_interface）
+
+=== nodes that connect directly
+proxies:
+  - {name: Plain, type: direct}
+  - {name: Again, type: direct, dialer-proxy: Plain, interface-name: eth9}
+  - {name: Over, type: direct, dialer-proxy: B}
+  - {name: A, type: ss, server: 192.0.2.1, port: 8388, cipher: aes-128-gcm, password: pw, udp: true, dialer-proxy: Again}
+  - {name: B, type: ss, server: 192.0.2.2, port: 8388, cipher: aes-128-gcm, password: pw, udp: true}
+proxy-groups:
+  - {name: G, type: select, proxies: [A, Plain, Over]}
+  - {name: Home, type: select, proxies: [Plain, A]}
+  - {name: Fast, type: url-test, proxies: [Plain, A, B]}
+dns: {enable: true, nameserver: ["1.1.1.1#Again"]}
+rules: ["DOMAIN,a.test,Plain", "DOMAIN,b.test,Home", "DOMAIN,c.test,Fast", "DOMAIN,d.test,Over", "MATCH,G"]
+--- node
+'ss://aes-128-gcm:pw@192.0.2.2:8388#Over'
+'ss://aes-128-gcm:pw@192.0.2.1:8388#A'
+'ss://aes-128-gcm:pw@192.0.2.2:8388#B'
+--- group
+G {
+    filter: name(A, Over)
+    policy: select(1)
+}
+Fast {
+    filter: name(A, B)
+    policy: min_moving_avg
+}
+Over {
+    filter: name(Over)
+    policy: fixed(0)
+}
+--- routing
+pname(NetworkManager) -> direct
+dip(224.0.0.0/3, 'ff00::/8') -> direct
+dip(1.1.1.1) && dport(53) -> direct
+domain(full: a.test) -> direct
+domain(full: b.test) -> direct
+domain(full: c.test) -> Fast
+domain(full: d.test) -> Over
+fallback: G
+--- notes
+changed [proxies] dae 没有这些节点设置，已忽略：出口网卡（interface-name）
+changed [proxy-groups 0] dae 的策略组只能包含代理节点，已去掉其他策略组和 DIRECT 这样的成员。涉及 2 个策略组：G、Fast
+changed [proxy-groups 1] dae 的策略组只能包含代理节点，不能切换到其他策略组或直连：默认成员不是代理节点时，会固定使用它。涉及 1 个策略组：Home
+changed [dns] dae 分不清连接是自己的 DNS 查询还是来自其他程序，因此到这些 DNS 服务器的连接都使用 DNS 设置里的出口，不看分流规则：1.1.1.1:53
 changed [dae global lan_interface] 现在只接管这台设备自己的流量。用作网关时，请在 dae 的设置里填写局域网网卡（lan_interface）
 
 === DNS
@@ -440,11 +649,15 @@ dns:
     e.test: system
     f.test: "dhcp://en0"
     g.test: rcode://refused
-    "+.h.test,*.h2.test": ["8.8.4.4#Gone", 1.0.0.1]
+    "+.h.test,*.h2.test": ["8.8.4.4#GLOBAL", 1.0.0.1]
     "geosite:private,gfw": 10.0.0.53
     i.test: "https://1.1.1.1/dns-query#RULES"
     j.test: ["http://10.0.0.1", "ts://net"]
     k.test: "https://me:p%40ss@dns.example.com/dns-query#ecs=1.1.1.0/24&disable-ipv6=true"
+proxies:
+  - {name: A, type: ss, server: 192.0.2.1, port: 8388, cipher: aes-128-gcm, password: pw, udp: true}
+  - {name: B, type: ss, server: b.example.com, port: 8388, cipher: aes-128-gcm, password: pw, udp: true}
+  - {name: net, type: tailscale, udp: true, accept-routes: true}
 --- global
 wan_interface: auto
 bootstrap_resolver: '114.114.114.114:53'
@@ -491,13 +704,96 @@ domain(full: doq.example.com) && dport(853) -> direct
 domain(full: dns.example.com) && dport(443) -> direct
 fallback: G
 --- notes
-lost [dns] dae 不支持 DNS 服务器 http://10.0.0.1，已跳过
-lost [dns] dae 不支持 DNS 服务器 ts://net，已跳过
+lost [proxies] dae 不支持 Tailscale 节点，已去掉 1 个节点：net
+lost [dns] dae 不支持 DNS 服务器「http://10.0.0.1」，已跳过
+lost [dns] dae 不支持 DNS 服务器「ts://net」，已跳过
 changed [dns] dae 每次只向一个 DNS 服务器查询：填写了多个时，只使用第一个
 lost [dns] dae 不能为 DNS 服务器跳过证书验证：1.1.1.1
 lost [dns] dae 不能登录 DNS 服务器：dns.example.com
-lost [dns] DNS 服务器 dns.example.com 的参数 ecs、disable-ipv6 只有 Mihomo 支持，dae 会忽略它
-changed [dns] DNS 服务器 8.8.4.4 的出口「Gone」在 dae 里不可用，已改为直连
+lost [dns] DNS 服务器「dns.example.com」的参数 ecs、disable-ipv6 只有 Mihomo 支持，dae 会忽略它
+changed [dns] DNS 服务器「8.8.4.4」的出口「GLOBAL」在 dae 里不可用，已改为直连
+changed [dns] dae 分不清连接是自己的 DNS 查询还是来自其他程序，因此到这些 DNS 服务器的连接都使用 DNS 设置里的出口，不看分流规则：223.5.5.5:53、dot.example.com:8853、8.8.4.4:53、1.1.1.1:443、doq.example.com:853、1.0.0.1:53、10.0.0.53:53、dns.example.com:443
+changed [dae global lan_interface] 现在只接管这台设备自己的流量。用作网关时，请在 dae 的设置里填写局域网网卡（lan_interface）
+
+=== servers that find nodes
+proxies:
+  - {name: A, type: ss, server: 192.0.2.1, port: 8388, cipher: aes-128-gcm, password: pw, udp: true}
+  - {name: B, type: ss, server: b.example.com, port: 8388, cipher: aes-128-gcm, password: pw, udp: true}
+  - {name: Office, type: ss, server: Office.corp.test, port: 8388, cipher: aes-128-gcm, password: pw, udp: true, ip-version: ipv4}
+  - {name: Office 2, type: ss, server: office.corp.test, port: 8389, cipher: aes-128-gcm, password: pw, udp: true}
+  - {name: Home, type: ss, server: home.lan.test, port: 8388, cipher: aes-128-gcm, password: pw, udp: true}
+  - {name: Behind, type: ss, server: inside.corp.test, port: 8388, cipher: aes-128-gcm, password: pw, udp: true, dialer-proxy: B}
+dns:
+  enable: true
+  nameserver: ["https://1.1.1.1/dns-query#G", 223.5.5.5]
+  nameserver-policy:
+    "+.corp.test": ["8.8.8.8#G", 10.0.0.53]
+    "rule-set:lan": 10.0.0.54
+    "+.away.test": "1.0.0.1#G"
+rule-providers: {lan: {type: inline, behavior: domain, payload: ["+.lan.test"]}}
+--- dns.routing.request
+node(Office, 'Office 2') -> dns_10.0.0.53
+node(Home) -> dns_10.0.0.54
+node(name_regex: '.*') -> dns_223.5.5.5
+qtype(aaaa) -> reject
+qname(suffix: corp.test) -> dns_8.8.8.8
+qname(suffix: lan.test) -> dns_10.0.0.54
+qname(suffix: away.test) -> dns_1.0.0.1
+fallback: dns_1.1.1.1
+--- notes
+changed [proxies] dae 没有这些节点设置，已忽略：IP 版本（ip-version）
+changed [dns] dae 每次只向一个 DNS 服务器查询：填写了多个时，只使用第一个
+changed [dns] dae 分不清连接是自己的 DNS 查询还是来自其他程序，因此到这些 DNS 服务器的连接都使用 DNS 设置里的出口，不看分流规则：223.5.5.5:53、10.0.0.53:53、10.0.0.54:53
+changed [dae global lan_interface] 现在只接管这台设备自己的流量。用作网关时，请在 dae 的设置里填写局域网网卡（lan_interface）
+
+=== no server near for nodes
+dns: {enable: true, nameserver: ["https://1.1.1.1/dns-query#G"], nameserver-policy: {"+.a.test": "8.8.8.8#G"}}
+--- global
+wan_interface: auto
+bootstrap_resolver: '114.114.114.114:53'
+--- dns
+upstream {
+    dns_1.1.1.1: 'https://1.1.1.1:443/dns-query'
+    dns_8.8.8.8: 'udp://8.8.8.8:53'
+}
+routing {
+    request {
+        qtype(aaaa) -> reject
+        qname(suffix: a.test) -> dns_8.8.8.8
+        fallback: dns_1.1.1.1
+    }
+}
+--- notes
+changed [dns proxy-server-nameserver] 节点的域名由 114.114.114.114:53 解析：原本负责解析的 DNS 服务器要经过代理，连接节点之前无法使用。可以在「代理节点 DNS」中填写能直连的服务器
+changed [dae global lan_interface] 现在只接管这台设备自己的流量。用作网关时，请在 dae 的设置里填写局域网网卡（lan_interface）
+
+=== hosts that only nodes need
+hosts: {node.test: 10.1.2.3, other.test: 10.1.2.4}
+dns: {enable: true, use-hosts: false, nameserver: [223.5.5.5]}
+proxies: [{name: A, type: ss, server: node.test, port: 8388, cipher: aes-128-gcm, password: pw, udp: true}, {name: B, type: socks5, server: 192.0.2.1, port: 1080, udp: true}]
+--- notes
+changed [dns] dae 分不清连接是自己的 DNS 查询还是来自其他程序，因此到这些 DNS 服务器的连接都使用 DNS 设置里的出口，不看分流规则：223.5.5.5:53
+changed [dae global lan_interface] 现在只接管这台设备自己的流量。用作网关时，请在 dae 的设置里填写局域网网卡（lan_interface）
+lost [hosts] dae 没有自定义 Hosts（hosts），已忽略 2 条
+
+=== hosts that do not answer
+hosts: {other.test: 10.1.2.4}
+dns: {enable: true, use-hosts: false, nameserver: [223.5.5.5]}
+--- notes
+changed [dns] dae 分不清连接是自己的 DNS 查询还是来自其他程序，因此到这些 DNS 服务器的连接都使用 DNS 设置里的出口，不看分流规则：223.5.5.5:53
+changed [dae global lan_interface] 现在只接管这台设备自己的流量。用作网关时，请在 dae 的设置里填写局域网网卡（lan_interface）
+lost [hosts] dae 没有自定义 Hosts（hosts），已忽略 1 条
+
+=== several servers for nodes
+dns: {enable: true, nameserver: [223.5.5.5], nameserver-policy: {"b.example.com": 10.0.0.53}, proxy-server-nameserver: ["8.8.8.8#G", 119.29.29.29]}
+--- dns.routing.request
+node(name_regex: '.*') -> dns_119.29.29.29
+qtype(aaaa) -> reject
+qname(full: b.example.com) -> dns_10.0.0.53
+fallback: dns_223.5.5.5
+--- notes
+changed [dns] dae 每次只向一个 DNS 服务器查询：填写了多个时，只使用第一个
+changed [dns] dae 分不清连接是自己的 DNS 查询还是来自其他程序，因此到这些 DNS 服务器的连接都使用 DNS 设置里的出口，不看分流规则：119.29.29.29:53、223.5.5.5:53、10.0.0.53:53
 changed [dae global lan_interface] 现在只接管这台设备自己的流量。用作网关时，请在 dae 的设置里填写局域网网卡（lan_interface）
 
 === no IPv6
@@ -509,6 +805,7 @@ upstream {
 }
 routing {
     request {
+        node(name_regex: '.*') -> dns_223.5.5.5
         qtype(aaaa) -> reject
         fallback: dns_223.5.5.5
     }
@@ -530,19 +827,118 @@ upstream {
 }
 routing {
     request {
+        node(name_regex: '.*') -> dns_223.5.5.5
         qtype(aaaa) -> reject
-        qname(suffix: google.com, suffix: facebook.com) -> dns_8.8.8.8
         qname(suffix: cn) -> dns_119.29.29.29
+        qname(suffix: google.com, suffix: facebook.com) -> dns_8.8.8.8
         fallback: dns_223.5.5.5
     }
     response {
         !qtype(a, aaaa) -> accept
         !upstream(dns_223.5.5.5) -> accept
         ip(240.0.0.0/4) -> dns_8.8.8.8
-        ip(1.0.1.0/24, 223.5.5.0/24, '2001:250::/35', 10.0.0.0/8, 127.0.0.0/8, 192.168.0.0/16, 'fc00::/7') -> accept
+        ip(
+            1.0.1.0/24, 223.5.5.0/24, '2001:250::/35', 0.0.0.0/32, 10.0.0.0/8, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12,
+            192.168.0.0/16, 224.0.0.0/4, '::/128', '::1/128', 'fc00::/7', 'fe80::/10', 'ff00::/8'
+        ) -> accept
         fallback: dns_8.8.8.8
     }
 }
+
+=== names of direct connections come before a fallback
+dns:
+  enable: true
+  nameserver: [223.5.5.5]
+  direct-nameserver: [119.29.29.29]
+  fallback: ["tls://8.8.8.8#G"]
+  fallback-filter: {domain: ["+.google.com"]}
+rules: ["DOMAIN-SUFFIX,a.google.com,G", "DOMAIN-SUFFIX,google.com,DIRECT", "DOMAIN-SUFFIX,b.test,G", "MATCH,DIRECT"]
+--- dns.routing
+request {
+    node(name_regex: '.*') -> dns_223.5.5.5
+    qtype(aaaa) -> reject
+    qname(suffix: a.google.com) && qname(suffix: google.com) -> dns_8.8.8.8
+    qname(suffix: a.google.com) -> dns_223.5.5.5
+    qname(suffix: google.com) -> dns_119.29.29.29
+    qname(suffix: b.test) && qname(suffix: google.com) -> dns_8.8.8.8
+    qname(suffix: b.test) -> dns_223.5.5.5
+    fallback: dns_119.29.29.29
+}
+response {
+    !qtype(a, aaaa) -> accept
+    !upstream(dns_223.5.5.5) -> accept
+    ip(
+        1.0.1.0/24, 223.5.5.0/24, '2001:250::/35', 0.0.0.0/32, 10.0.0.0/8, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12,
+        192.168.0.0/16, 224.0.0.0/4, '::/128', '::1/128', 'fc00::/7', 'fe80::/10', 'ff00::/8'
+    ) -> accept
+    fallback: dns_8.8.8.8
+}
+
+=== names of direct connections are not judged
+dns: {enable: true, nameserver: [223.5.5.5], direct-nameserver: [223.5.5.5], fallback: ["tls://8.8.8.8#G"]}
+rules: ["DOMAIN-SUFFIX,a.cn,G", "OR,((DOMAIN,b.test),(DOMAIN-KEYWORD,c)),DIRECT", "DOMAIN-SUFFIX,cn,DIRECT", "AND,((DOMAIN-SUFFIX,d.test),(NOT,((DOMAIN,x.d.test)))),G", "DOMAIN-SUFFIX,test,DIRECT", "MATCH,G"]
+--- dns.routing
+request {
+    node(name_regex: '.*') -> dns_223.5.5.5
+    qtype(aaaa) -> reject
+    fallback: dns_223.5.5.5
+}
+response {
+    !qtype(a, aaaa) -> accept
+    !upstream(dns_223.5.5.5) -> accept
+    qname(full: b.test, keyword: c) && !qname(suffix: a.cn) -> accept
+    qname(suffix: cn) && !qname(suffix: a.cn) -> accept
+    qname(suffix: test) && !qname(suffix: a.cn) && !qname(suffix: d.test) -> accept
+    qname(suffix: test) && !qname(suffix: a.cn) && qname(full: x.d.test) -> accept
+    ip(
+        1.0.1.0/24, 223.5.5.0/24, '2001:250::/35', 0.0.0.0/32, 10.0.0.0/8, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12,
+        192.168.0.0/16, 224.0.0.0/4, '::/128', '::1/128', 'fc00::/7', 'fe80::/10', 'ff00::/8'
+    ) -> accept
+    fallback: dns_8.8.8.8
+}
+
+=== nothing is judged when everything goes directly
+dns: {enable: true, nameserver: [223.5.5.5], direct-nameserver: [223.5.5.5], fallback: ["tls://8.8.8.8#G"], fallback-filter: {domain: ["+.google.com"]}}
+rules: ["DOMAIN-SUFFIX,cn,DIRECT", "MATCH,DIRECT"]
+--- dns.routing
+request {
+    node(name_regex: '.*') -> dns_223.5.5.5
+    qtype(aaaa) -> reject
+    fallback: dns_223.5.5.5
+}
+
+=== everything goes directly but for some names
+dns: {enable: true, nameserver: [system], direct-nameserver: [system], nameserver-policy: {p.test: system}, fallback: ["tls://8.8.8.8#G"], fallback-filter: {domain: ["+.google.com"]}}
+rules: ["DOMAIN-SUFFIX,a.test,G", "MATCH,DIRECT"]
+--- dns.routing
+request {
+    qtype(aaaa) -> reject
+    qname(full: p.test) -> asis
+    qname(suffix: a.test) && qname(suffix: google.com) -> dns_8.8.8.8
+    qname(suffix: a.test) -> asis
+    fallback: asis
+}
+response {
+    !qtype(a, aaaa) -> accept
+    upstream(dns_8.8.8.8) -> accept
+    qname(full: p.test) -> accept
+    !qname(suffix: a.test) -> accept
+    ip(
+        1.0.1.0/24, 223.5.5.0/24, '2001:250::/35', 0.0.0.0/32, 10.0.0.0/8, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12,
+        192.168.0.0/16, 224.0.0.0/4, '::/128', '::1/128', 'fc00::/7', 'fe80::/10', 'ff00::/8'
+    ) -> accept
+    fallback: dns_8.8.8.8
+}
+
+=== HTTP/3 where there is some
+dns: {enable: true, prefer-h3: true, nameserver: ["https://1.1.1.1/dns-query"], fallback: ["https://8.8.8.8/dns-query#h3=true"]}
+--- dns.upstream
+dns_1.1.1.1: 'https://1.1.1.1:443/dns-query'
+dns_8.8.8.8: 'h3://8.8.8.8:443/dns-query'
+--- notes
+changed [dns prefer-h3] dae 不会在 HTTP/3 不可用时改用 HTTP/2，因此 DoH 服务器都使用 HTTP/2。确定支持 HTTP/3 的，可以在地址后面写 #h3=true
+changed [dns] dae 分不清连接是自己的 DNS 查询还是来自其他程序，因此到这些 DNS 服务器的连接都使用 DNS 设置里的出口，不看分流规则：1.1.1.1:443、8.8.8.8:443
+changed [dae global lan_interface] 现在只接管这台设备自己的流量。用作网关时，请在 dae 的设置里填写局域网网卡（lan_interface）
 
 === a fallback that only looks at addresses
 dns: {enable: true, nameserver: [223.5.5.5], fallback: ["tls://8.8.8.8"], fallback-filter: {geoip: false, ipcidr: [240.0.0.0/4]}}
@@ -553,6 +949,7 @@ upstream {
 }
 routing {
     request {
+        node(name_regex: '.*') -> dns_223.5.5.5
         qtype(aaaa) -> reject
         fallback: dns_223.5.5.5
     }
@@ -580,7 +977,10 @@ routing {
     response {
         !qtype(a, aaaa) -> accept
         upstream(dns_10.0.0.53, dns_8.8.8.8) -> accept
-        ip(1.0.1.0/24, 223.5.5.0/24, '2001:250::/35', 10.0.0.0/8, 127.0.0.0/8, 192.168.0.0/16, 'fc00::/7') -> accept
+        ip(
+            1.0.1.0/24, 223.5.5.0/24, '2001:250::/35', 0.0.0.0/32, 10.0.0.0/8, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12,
+            192.168.0.0/16, 224.0.0.0/4, '::/128', '::1/128', 'fc00::/7', 'fe80::/10', 'ff00::/8'
+        ) -> accept
         fallback: dns_8.8.8.8
     }
 }
@@ -593,6 +993,7 @@ upstream {
 }
 routing {
     request {
+        node(name_regex: '.*') -> dns_223.5.5.5
         qtype(aaaa) -> reject
         qname(suffix: google.com) -> asis
         fallback: dns_223.5.5.5
@@ -600,6 +1001,7 @@ routing {
 }
 --- notes
 lost [dns fallback] dae 看过结果之后不能再改用系统 DNS 查询，已忽略 fallback 对解析结果的判断
+changed [dns] dae 分不清连接是自己的 DNS 查询还是来自其他程序，因此到这些 DNS 服务器的连接都使用 DNS 设置里的出口，不看分流规则：223.5.5.5:53
 changed [dae global lan_interface] 现在只接管这台设备自己的流量。用作网关时，请在 dae 的设置里填写局域网网卡（lan_interface）
 
 === servers for direct connections
@@ -655,6 +1057,33 @@ routing {
     }
 }
 
+=== servers for direct connections and names rules pass on
+dns: {enable: true, nameserver: ["https://1.1.1.1/dns-query#G"], direct-nameserver: [223.5.5.5]}
+rules: ["DOMAIN-SUFFIX,a.test,PASS", "DOMAIN-SUFFIX,b.a.test,G", "DOMAIN-SUFFIX,test,DIRECT", "MATCH,PASS", "DOMAIN,last.example,DIRECT", "MATCH,G"]
+--- dns
+upstream {
+    dns_1.1.1.1: 'https://1.1.1.1:443/dns-query'
+    dns_223.5.5.5: 'udp://223.5.5.5:53'
+}
+routing {
+    request {
+        qtype(aaaa) -> reject
+        qname(suffix: b.a.test) -> dns_1.1.1.1
+        qname(suffix: test) -> dns_223.5.5.5
+        qname(full: last.example) -> dns_223.5.5.5
+        fallback: dns_1.1.1.1
+    }
+}
+--- routing
+pname(NetworkManager) -> direct
+dip(224.0.0.0/3, 'ff00::/8') -> direct
+dip(1.1.1.1) && dport(443) -> G
+dip(223.5.5.5) && dport(53) -> direct
+domain(suffix: b.a.test) -> G
+domain(suffix: test) -> direct
+domain(full: last.example) -> direct
+fallback: G
+
 === a controller
 external-controller: ":9090"
 secret: s3cret
@@ -690,7 +1119,61 @@ secret: 密码
 nothing
 --- notes
 changed [dae global lan_interface] 现在只接管这台设备自己的流量。用作网关时，请在 dae 的设置里填写局域网网卡（lan_interface）
-lost [secret] 没有写入 dae 的控制接口：它的密钥只能包含英文、数字和除逗号以外的符号
+lost [secret] 没有写入 dae 的控制接口：它的密钥只能包含英文、数字和除逗号以外的符号，不能同时有单引号和双引号，也不能以反斜杠结尾
+
+=== a secret with quotes of both kinds
+external-controller: 127.0.0.1:9090
+secret: "a'b\"c"
+--- api
+nothing
+--- notes
+changed [dae global lan_interface] 现在只接管这台设备自己的流量。用作网关时，请在 dae 的设置里填写局域网网卡（lan_interface）
+lost [secret] 没有写入 dae 的控制接口：它的密钥只能包含英文、数字和除逗号以外的符号，不能同时有单引号和双引号，也不能以反斜杠结尾
+
+=== a secret with a backslash at its end
+external-controller: 127.0.0.1:9090
+secret: 'abc\'
+--- api
+nothing
+--- notes
+changed [dae global lan_interface] 现在只接管这台设备自己的流量。用作网关时，请在 dae 的设置里填写局域网网卡（lan_interface）
+lost [secret] 没有写入 dae 的控制接口：它的密钥只能包含英文、数字和除逗号以外的符号，不能同时有单引号和双引号，也不能以反斜杠结尾
+
+=== settings of groups that use another one
+proxy-groups:
+  - {name: Auto, type: url-test, proxies: [A, B], interval: 60, dae: {name: auto, check_tolerance: 50ms}}
+  - {name: Video, type: select, proxies: [Auto, A], dae: {name: video, tcp_check_url: "http://video.example.com"}}
+  - {name: Deep, type: select, proxies: [Video, B], dae: {check_tolerance: 70ms}}
+  - {name: Plain, type: select, proxies: [Deep], dae: {}}
+  - {name: Home, type: select, proxies: [DIRECT, A], dae: {name: home}}
+rules: ["DOMAIN,v.test,Video", "DOMAIN,d.test,Deep", "DOMAIN,p.test,Plain", "DOMAIN,h.test,Home", "MATCH,Auto"]
+--- group
+auto {
+    policy: min_moving_avg
+    check_tolerance: 50ms
+}
+video {
+    policy: min_moving_avg
+    check_tolerance: 50ms
+    tcp_check_url: 'http://video.example.com'
+}
+Deep {
+    policy: min_moving_avg
+    check_tolerance: 70ms
+    tcp_check_url: 'http://video.example.com'
+}
+--- routing
+pname(NetworkManager) -> direct
+dip(224.0.0.0/3, 'ff00::/8') -> direct
+domain(full: v.test) -> video
+domain(full: d.test) -> Deep
+domain(full: p.test) -> Deep
+domain(full: h.test) -> direct
+fallback: auto
+--- notes
+changed [proxy-groups 1] dae 的策略组只能包含代理节点，不能切换到其他策略组或直连：默认成员不是代理节点时，会固定使用它。涉及 4 个策略组：Video、Deep、Plain 等
+lost [proxy-groups 4 dae] 默认成员是直连或拒绝的策略组不会写进 dae 的配置，它们的 dae 设置不起作用。涉及 1 个策略组：Home
+changed [dae global lan_interface] 现在只接管这台设备自己的流量。用作网关时，请在 dae 的设置里填写局域网网卡（lan_interface）
 
 === a section of the profile
 dns: {enable: true, nameserver: [223.5.5.5]}
@@ -735,6 +1218,7 @@ upstream {
 routing {
     request {
         qname(suffix: corp.test) -> office
+        node(name_regex: '.*') -> dns_223.5.5.5
         qtype(aaaa) -> reject
         fallback: asis
     }
@@ -746,3 +1230,411 @@ dip(224.0.0.0/3, 'ff00::/8') -> direct
 dip(223.5.5.5) && dport(53) -> direct
 dport(25) -> block
 fallback: own
+
+=== a section with the names of the profile
+proxies:
+  - {name: A, type: ss, server: 192.0.2.1, port: 8388, cipher: aes-128-gcm, password: pw}
+  - {name: "香港 01", type: ss, server: 192.0.2.2, port: 8388, cipher: aes-128-gcm, password: pw}
+proxy-groups:
+  - {name: G, type: select, proxies: [A, "香港 01"]}
+  - {name: "🎬 视频", type: select, proxies: ["香港 01", A]}
+  - {name: "视频 2", type: select, proxies: ["香港 01", A], dae: {name: video}}
+  - {name: Home, type: select, proxies: [DIRECT, A]}
+rules: ["DOMAIN,v.test,🎬 视频", "MATCH,G"]
+dae:
+  node: {extra: "socks5://192.0.2.9:1080"}
+  subscription: {mine: "https://example.com/sub"}
+  group: {own: {filter: "name(extra)", policy: fixed(0)}}
+  routing:
+    +rules:
+      - "dip(192.0.2.128/25) -> 🎬 视频 # 视频"
+      - "domain(regex: 'a->b') -> must_视频 2"
+      - "dport(22) -> 香港 01(must)"
+      - "dport(23) -> own"
+      - "dport(24) -> Home"
+      - "dport(25) -> REJECT"
+      - "dport(26) -> must_direct"
+      - "dport(27) -> video(mark: 0x10)"
+      - "pname(dnsmasq) -> must_rules"
+    fallback: DIRECT
+--- subscription
+mine: 'https://example.com/sub'
+--- node
+'ss://aes-128-gcm:pw@192.0.2.1:8388#A'
+'ss://aes-128-gcm:pw@192.0.2.2:8388#香港 01'
+extra: 'socks5://192.0.2.9:1080'
+--- group
+G {
+    filter: name(A, '香港 01')
+    policy: select
+}
+group {
+    filter: name('香港 01', A)
+    policy: select(1)
+}
+video {
+    filter: name('香港 01', A)
+    policy: select(1)
+}
+node_01 {
+    filter: name('香港 01')
+    policy: fixed(0)
+}
+own {
+    filter: name(extra)
+    policy: fixed(0)
+}
+--- routing
+dip(192.0.2.128/25) -> group # 视频
+domain(regex: 'a->b') -> must_video
+dport(22) -> node_01(must)
+dport(23) -> own
+dport(24) -> direct
+dport(25) -> block
+dport(26) -> must_direct
+dport(27) -> video(mark: 0x10)
+pname(dnsmasq) -> must_rules
+pname(NetworkManager) -> direct
+dip(224.0.0.0/3, 'ff00::/8') -> direct
+domain(full: v.test) -> group
+fallback: direct
+--- notes
+changed [proxy-groups 3] dae 的策略组只能包含代理节点，不能切换到其他策略组或直连：默认成员不是代理节点时，会固定使用它。涉及 1 个策略组：Home
+changed [proxy-groups] dae 的策略组只能用英文和数字命名，其他名称已改用编号：🎬 视频（group）。可以在策略组的 dae 设置里指定名称
+changed [dae global lan_interface] 现在只接管这台设备自己的流量。用作网关时，请在 dae 的设置里填写局域网网卡（lan_interface）
+
+=== a section with names that have signs in them
+proxies:
+  - {name: A, type: ss, server: 192.0.2.1, port: 8388, cipher: aes-128-gcm, password: pw}
+  - {name: "香港 01 (2)", type: ss, server: 192.0.2.2, port: 8388, cipher: aes-128-gcm, password: pw}
+proxy-groups:
+  - {name: "#1 首选", type: select, proxies: [A, "香港 01 (2)"]}
+  - {name: "香港(自动)", type: url-test, proxies: ["香港 01 (2)", A], dae: {name: hk}}
+  - {name: "A->B", type: select, proxies: ["香港 01 (2)"]}
+rules: ["MATCH,#1 首选"]
+dae:
+  routing:
+    +rules:
+      - "dport(1) -> 香港(自动)"
+      - "dport(2) -> must_香港(自动)(mark: 1) # 香港 (自动)"
+      - "dport(3) -> 香港 01 (2)"
+      - "dport(4) -> A->B"
+      - "# 其余"
+    fallback: "#1 首选 # 默认"
+--- group
+group_1 {
+    policy: select
+}
+hk {
+    policy: min_moving_avg
+}
+A-_B {
+    filter: name('香港 01 (2)')
+    policy: select
+}
+node_01_2 {
+    filter: name('香港 01 (2)')
+    policy: fixed(0)
+}
+--- routing
+dport(1) -> hk
+dport(2) -> must_hk(mark: 1) # 香港 (自动)
+dport(3) -> node_01_2
+dport(4) -> A-_B
+# 其余
+pname(NetworkManager) -> direct
+dip(224.0.0.0/3, 'ff00::/8') -> direct
+fallback: group_1 # 默认
+--- notes
+changed [proxy-groups] dae 的策略组只能用英文和数字命名，其他名称已改用编号：#1 首选（group_1）。可以在策略组的 dae 设置里指定名称
+changed [dae global lan_interface] 现在只接管这台设备自己的流量。用作网关时，请在 dae 的设置里填写局域网网卡（lan_interface）
+
+=== a section that changes groups by the names of the profile
+proxy-groups:
+  - {name: "节点 选择", type: select, proxies: [自动 1, 自动 2]}
+  - {name: "自动 1", type: url-test, proxies: [A, B], interval: 60}
+  - {name: "自动 2", type: url-test, proxies: [A, B], interval: 60, dae: {name: auto}}
+  - {name: Home, type: select, proxies: [DIRECT, A]}
+rules: ["MATCH,节点 选择"]
+dae:
+  group:
+    "节点 选择": {policy: random}
+    自动 1: {filter: "name(keyword: 'A')"}
+    自动 2: {policy: min}
+    own: {filter: name(A), policy: "fixed(0)"}
+    Home: {policy: min}
+--- group
+group {
+    policy: random
+}
+group_1 {
+    filter: name(keyword: 'A')
+    policy: min_moving_avg
+}
+auto {
+    policy: min
+}
+Home {
+    filter: name(A)
+    policy: min
+}
+own {
+    filter: name(A)
+    policy: fixed(0)
+}
+--- routing
+pname(NetworkManager) -> direct
+dip(224.0.0.0/3, 'ff00::/8') -> direct
+fallback: group
+--- notes
+changed [proxy-groups 0] dae 的策略组只能包含代理节点，嵌套的策略组已换成其中的节点。涉及 1 个策略组：节点 选择
+changed [proxy-groups 3] dae 的策略组只能包含代理节点，已去掉其他策略组和 DIRECT 这样的成员。涉及 1 个策略组：Home
+changed [proxy-groups] dae 的策略组只能用英文和数字命名，其他名称已改用编号：节点 选择（group）、自动 1（group_1）。可以在策略组的 dae 设置里指定名称
+changed [dae global lan_interface] 现在只接管这台设备自己的流量。用作网关时，请在 dae 的设置里填写局域网网卡（lan_interface）
+
+=== groups whose filters come on top
+proxy-groups:
+  - {name: First, type: url-test, include-all: true, dae: {+filter: "name(keyword: B) [add_latency: -500ms]"}}
+  - {name: Last, type: url-test, include-all: true, dae: {filter+: "name(keyword: C)"}}
+  - {name: Ranked, type: fallback, proxies: [B, A], dae: {filter+: "name(keyword: C) [add_latency: 60s]"}}
+  - {name: Picked, type: select, proxies: [DIRECT, A], dae: {filter+: name(B)}}
+  - {name: Alone, type: select, proxies: [DIRECT], dae: {filter+: name(B)}}
+  - {name: Tested, type: select, proxies: [DIRECT, A], dae: {policy!: min}}
+  - {name: Whole, type: select, proxies: [DIRECT, A], dae: {filter: }}
+rules:
+  - DOMAIN,first.test,First
+  - DOMAIN,last.test,Last
+  - DOMAIN,ranked.test,Ranked
+  - DOMAIN,picked.test,Picked
+  - DOMAIN,alone.test,Alone
+  - DOMAIN,tested.test,Tested
+  - MATCH,Whole
+--- group
+First {
+    filter: name(keyword: B) [add_latency: -500ms]
+    filter: name(A, B)
+    policy: min_moving_avg
+}
+Last {
+    filter: name(A, B)
+    filter: name(keyword: C)
+    policy: min_moving_avg
+}
+Ranked {
+    filter: name(B)
+    filter: name(A) [add_latency: 10s]
+    filter: name(keyword: C) [add_latency: 60s]
+    policy: min_moving_avg
+}
+Picked {
+    filter: name(A)
+    filter: name(B)
+    policy: select
+}
+Alone {
+    policy: select
+    filter: name(B)
+}
+Tested {
+    filter: name(A)
+    policy: min
+}
+Whole {
+    policy: select
+}
+--- routing
+pname(NetworkManager) -> direct
+dip(224.0.0.0/3, 'ff00::/8') -> direct
+domain(full: first.test) -> First
+domain(full: last.test) -> Last
+domain(full: ranked.test) -> Ranked
+domain(full: picked.test) -> Picked
+domain(full: alone.test) -> Alone
+domain(full: tested.test) -> Tested
+fallback: Whole
+--- notes
+changed [proxy-groups 3] dae 的策略组只能包含代理节点，已去掉其他策略组和 DIRECT 这样的成员。涉及 4 个策略组：Picked、Alone、Tested 等
+changed [dae global lan_interface] 现在只接管这台设备自己的流量。用作网关时，请在 dae 的设置里填写局域网网卡（lan_interface）
+
+=== a section whose nodes come on top
+proxy-groups:
+  - {name: G, type: select, proxies: [A, B]}
+dae:
+  node: ["socks5://192.0.2.9:1080", {extra: "socks5://192.0.2.10:1080"}]
+--- node
+'ss://aes-128-gcm:pw@192.0.2.1:8388#A'
+'ss://aes-128-gcm:pw@b.example.com:8388#B'
+'socks5://192.0.2.9:1080'
+extra: 'socks5://192.0.2.10:1080'
+--- group
+G {
+    filter: name(A, B)
+    policy: select
+}
+
+=== a section with nothing but its own nodes
+dae:
+  node!: "socks5://192.0.2.9:1080#A"
+--- node
+'socks5://192.0.2.9:1080#A'
+
+=== names the profile gives to the main server
+dns:
+  enable: true
+  nameserver: ["https://doh.pub/dns-query"]
+  fallback: ["tls://8.8.8.8#G"]
+  fallback-filter: {geoip: false, ipcidr: [240.0.0.0/4]}
+  nameserver-policy:
+    +.a.test: ["https://doh.pub/dns-query", 223.5.5.5]
+    b.test: 223.5.5.5
+--- dns
+upstream {
+    doh.pub: 'https://doh.pub:443/dns-query'
+    dns_223.5.5.5: 'udp://223.5.5.5:53'
+    dns_8.8.8.8: 'tls://8.8.8.8:853'
+}
+routing {
+    request {
+        node(name_regex: '.*') -> doh.pub
+        qtype(aaaa) -> reject
+        qname(suffix: a.test) -> doh.pub
+        qname(full: b.test) -> dns_223.5.5.5
+        fallback: doh.pub
+    }
+    response {
+        !qtype(a, aaaa) -> accept
+        !upstream(doh.pub) -> accept
+        qname(suffix: a.test) -> accept
+        ip(240.0.0.0/4) -> dns_8.8.8.8
+        fallback: accept
+    }
+}
+
+=== a server that nothing is asked of
+dns:
+  enable: true
+  nameserver: [223.5.5.5]
+  proxy-server-nameserver: ["https://dns.example.com/dns-query#G"]
+--- dns
+upstream {
+    dns_223.5.5.5: 'udp://223.5.5.5:53'
+}
+routing {
+    request {
+        node(name_regex: '.*') -> dns_223.5.5.5
+        qtype(aaaa) -> reject
+        fallback: dns_223.5.5.5
+    }
+}
+--- routing
+pname(NetworkManager) -> direct
+dip(224.0.0.0/3, 'ff00::/8') -> direct
+dip(223.5.5.5) && dport(53) -> direct
+fallback: G
+--- notes
+changed [dns proxy-server-nameserver] 节点的域名由 223.5.5.5 解析：原本负责解析的 DNS 服务器要经过代理，连接节点之前无法使用。可以在「代理节点 DNS」中填写能直连的服务器
+changed [dns] dae 分不清连接是自己的 DNS 查询还是来自其他程序，因此到这些 DNS 服务器的连接都使用 DNS 设置里的出口，不看分流规则：223.5.5.5:53
+changed [dae global lan_interface] 现在只接管这台设备自己的流量。用作网关时，请在 dae 的设置里填写局域网网卡（lan_interface）
+
+=== nodes the server of the system should find
+dns: {enable: true, nameserver: [system], default-nameserver: [114.114.114.114]}
+--- dns
+routing {
+    request {
+        qtype(aaaa) -> reject
+        fallback: asis
+    }
+}
+--- notes
+changed [dns proxy-server-nameserver] 节点的域名由 114.114.114.114:53 解析：dae 自己查询时不能使用系统或 DHCP 提供的 DNS。可以在「代理节点 DNS」中填写能直连的服务器
+changed [dae global lan_interface] 现在只接管这台设备自己的流量。用作网关时，请在 dae 的设置里填写局域网网卡（lan_interface）
+
+=== what links cannot say
+proxies:
+  - {name: A, type: http, server: 192.0.2.1, port: 8080, headers: {X-Token: t}}
+  - {name: B, type: trojan, server: 192.0.2.2, port: 443, password: pw, sni: b.test, alpn: [h2]}
+  - {name: C, type: hysteria2, server: 192.0.2.3, port: 443, password: pw, sni: c.test, alpn: [h3], up: 50}
+--- node
+'http://192.0.2.1:8080#A'
+'trojan://pw@192.0.2.2:443?sni=b.test#B'
+'hysteria2://pw@192.0.2.3:443?sni=c.test#C'
+--- notes
+changed [proxies] dae 没有这些节点设置，已忽略：HTTP 代理的请求头、ALPN（alpn）、只有一个方向的速度（up 或 down）
+changed [dae global lan_interface] 现在只接管这台设备自己的流量。用作网关时，请在 dae 的设置里填写局域网网卡（lan_interface）
+
+=== a section with files of its own
+dae:
+  include: ["config.d/*.dae"]
+  +global: {lan_interface: [br-lan, eth1]}
+--- include
+'config.d/*.dae'
+--- global
+wan_interface: auto
+lan_interface: 'br-lan,eth1'
+--- group
+G {
+    filter: name(A, B)
+    policy: select
+}
+--- notes
+
+
+=== a switch in other words
+proxies: [{name: A, type: trojan, server: 192.0.2.1, port: 443, password: pw, skip-cert-verify: true}]
+proxy-groups: [{name: G, type: select, proxies: [A]}]
+dae: {global: {allow_insecure: Yes}}
+--- node
+'trojan://pw@192.0.2.1:443?allowInsecure=1&sni=192.0.2.1#A'
+--- notes
+changed [dae global lan_interface] 现在只接管这台设备自己的流量。用作网关时，请在 dae 的设置里填写局域网网卡（lan_interface）
+
+=== times between ports that differ
+proxies:
+  - {name: A, type: hysteria2, server: 192.0.2.1, port: 443, password: pw, ports: 1000-2000, hop-interval: 10}
+  - {name: B, type: hysteria2, server: 192.0.2.2, port: 443, password: pw, ports: 1000-2000, hop-interval: 10}
+  - {name: C, type: hysteria2, server: 192.0.2.3, port: 443, password: pw, ports: 1000-2000}
+proxy-groups: [{name: G, type: select, proxies: [A, B, C]}]
+--- global
+wan_interface: auto
+udphop_interval: 10s
+--- notes
+changed [proxies] dae 所有节点使用同一个端口跳跃间隔（hop-interval），已选用最多节点使用的 10 秒
+changed [dae global lan_interface] 现在只接管这台设备自己的流量。用作网关时，请在 dae 的设置里填写局域网网卡（lan_interface）
+
+=== the usual time between ports for most nodes
+proxies:
+  - {name: A, type: hysteria2, server: 192.0.2.1, port: 443, password: pw, ports: 1000-2000, hop-interval: 10}
+  - {name: B, type: hysteria2, server: 192.0.2.2, port: 443, password: pw, ports: 1000-2000, hop-interval: 30}
+  - {name: C, type: hysteria2, server: 192.0.2.3, port: 443, password: pw, ports: 1000-2000}
+proxy-groups: [{name: G, type: select, proxies: [A, B, C]}]
+--- global
+wan_interface: auto
+--- notes
+changed [proxies] dae 所有节点使用同一个端口跳跃间隔（hop-interval），已选用最多节点使用的 30 秒
+changed [dae global lan_interface] 现在只接管这台设备自己的流量。用作网关时，请在 dae 的设置里填写局域网网卡（lan_interface）
+
+=== browsers that differ
+proxies:
+  - {name: A, type: trojan, server: 192.0.2.1, port: 443, password: pw, client-fingerprint: firefox}
+  - {name: B, type: trojan, server: 192.0.2.2, port: 443, password: pw, client-fingerprint: safari}
+  - {name: C, type: trojan, server: 192.0.2.3, port: 443, password: pw, client-fingerprint: safari}
+proxy-groups: [{name: G, type: select, proxies: [A, B, C]}]
+--- global
+wan_interface: auto
+tls_implementation: utls
+utls_imitate: safari
+--- notes
+changed [proxies] dae 只能让所有节点模仿同一个浏览器（client-fingerprint），已选用最多节点使用的 safari
+changed [dae global lan_interface] 现在只接管这台设备自己的流量。用作网关时，请在 dae 的设置里填写局域网网卡（lan_interface）
+
+=== a browser of the section for nodes that want others
+proxies:
+  - {name: A, type: trojan, server: 192.0.2.1, port: 443, password: pw, client-fingerprint: firefox}
+  - {name: B, type: trojan, server: 192.0.2.2, port: 443, password: pw, client-fingerprint: safari}
+dae: {global: {utls_imitate: chrome}}
+--- global
+wan_interface: auto
+tls_implementation: utls
+utls_imitate: chrome
+--- notes
+changed [dae global lan_interface] 现在只接管这台设备自己的流量。用作网关时，请在 dae 的设置里填写局域网网卡（lan_interface）

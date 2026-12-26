@@ -45,7 +45,7 @@ type Info struct {
 
 var (
 	product = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9.+_-]{0,39}( [a-zA-Z][a-zA-Z0-9.+_-]{0,19})?$`)
-	version = regexp.MustCompile(`^[vV]?([0-9]{1,6}(?:[.][0-9]{1,8}){0,4})(?:[-+][a-zA-Z0-9.-]+)?$`)
+	version = regexp.MustCompile(`^[vV]?([0-9]{1,6}(?:[.][0-9]{1,8}){0,4})(?:[-+][a-zA-Z0-9.-]+|[.][a-zA-Z][a-zA-Z0-9.-]*)?$`)
 )
 
 // Parse also handles standalone subscription clients which identify

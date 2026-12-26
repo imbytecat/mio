@@ -1,0 +1,215 @@
+package library
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/imbytecat/mio/internal/download"
+	"github.com/imbytecat/mio/internal/geo"
+	"github.com/imbytecat/mio/internal/node"
+	"github.com/imbytecat/mio/internal/profile"
+	"github.com/imbytecat/mio/internal/ruleset"
+)
+
+// Supply is what the library has of everything a config uses. Whoever looks at
+// a config, publishes it or gets it on a device goes by the same.
+type Supply struct {
+	profile.Sources
+	// Providers and RuleSets tell how each is, by what the config calls it.
+	Providers, RuleSets map[string]State
+	// Nodes are those of the providers, after what the config does to them.
+	// Those of a provider that is not there are not known.
+	Nodes map[string][]node.Node
+
+	config *profile.Config
+	// given are the nodes of the providers as the library has them.
+	given map[string][]node.Node
+}
+
+// AtHand is for whoever goes by what there is right now. It is a context that
+// is over.
+var AtHand, _ = context.WithDeadline(context.Background(), time.Time{})
+
+// Supply collects what a config uses, after waiting for what the library has
+// never had, for as long as ctx lasts. That starts to download in any case.
+func (l *Library) Supply(ctx context.Context, c *profile.Config) *Supply {
+	l.Ensure(ctx, c)
+	out := &Supply{Sources: l.geoSources(ctx), Providers: map[string]State{}, RuleSets: map[string]State{},
+		Nodes: map[string][]node.Node{}, config: c, given: map[string][]node.Node{}}
+	for _, p := range c.ProxyProviders {
+		src, err := l.SourceOf(p)
+		if err != nil {
+			out.Providers[p.Name] = missing(err)
+			continue
+		}
+		st, outcomes, _ := l.Nodes(src)
+		if outcomes != nil {
+			given := node.Kept(outcomes)
+			out.given[p.Name] = given
+			// The config reports what cannot be done with them.
+			processed, _ := node.Process(given, p.Processing)
+			out.Nodes[p.Name] = node.Kept(processed)
+			st.Total, st.Count = len(given), len(out.Nodes[p.Name])
+		}
+		out.Providers[p.Name] = st
+	}
+	sets := map[string]*ruleset.Set{}
+	for _, p := range c.RuleProviders {
+		if set, err := l.RuleSetOf(p); err != nil {
+			out.RuleSets[p.Name] = missing(err)
+		} else {
+			out.RuleSets[p.Name], sets[p.Name] = l.Rules(set)
+		}
+	}
+	out.RuleSet = func(p profile.RuleProvider) (*ruleset.Set, error) {
+		if set := sets[p.Name]; set != nil {
+			return set, nil
+		}
+		return nil, errors.New(out.RuleSets[p.Name].why())
+	}
+	return out
+}
+
+// Compare tells what a config does to each node of a provider.
+func (s *Supply) Compare(name string) []node.Outcome {
+	if p := s.config.ProxyProvider(name); p != nil && s.given[name] != nil {
+		out, _ := node.Process(s.given[name], p.Processing)
+		return out
+	}
+	return nil
+}
+
+// Err says what is not there that no file can be written without.
+func (s *Supply) Err() error {
+	for _, p := range s.config.ProxyProviders {
+		if s.Nodes[p.Name] == nil {
+			return fmt.Errorf("来源「%s」%s", p.Name, s.Providers[p.Name].why())
+		}
+	}
+	for _, p := range s.config.RuleProviders {
+		if _, err := s.RuleSet(p); err != nil {
+			return fmt.Errorf("规则集「%s」%w", p.Name, err)
+		}
+	}
+	return nil
+}
+
+// Check reports what a config refers to and the library does not have. What is
+// still on its way is of the level pending says, or not mentioned for "".
+func (s *Supply) Check(pending string) []profile.Diagnostic {
+	var out []profile.Diagnostic
+	add := func(st State, whose string, line int, path ...any) {
+		d := profile.Diagnostic{Level: "error", Path: path, Line: line, Message: whose + st.why()}
+		switch st.Status {
+		case Missing:
+			d.Code = profile.MissingSource
+		case Failed:
+			d.Code = profile.Unavailable
+		case Pending:
+			if d.Level, d.Code = pending, profile.Unavailable; pending == "" {
+				return
+			}
+		default:
+			return
+		}
+		out = append(out, d)
+	}
+	// The config itself reports those that name no entry.
+	for _, p := range s.config.ProxyProviders {
+		if _, ok := p.Library(); ok {
+			add(s.Providers[p.Name], "来源「"+p.Name+"」", p.Line, "proxy-providers", p.Name)
+		}
+	}
+	for _, p := range s.config.RuleProviders {
+		if _, ok := p.Library(); ok {
+			add(s.RuleSets[p.Name], "规则集「"+p.Name+"」", p.Line, "rule-providers", p.Name)
+		}
+	}
+	return out
+}
+
+// downloadsOf are those a config uses, but for the Geo databases.
+func (l *Library) downloadsOf(c *profile.Config) []download.Request {
+	var out []download.Request
+	add := func(req download.Request, remote bool) {
+		if remote && !slices.ContainsFunc(out, func(r download.Request) bool { return r.Key() == req.Key() }) {
+			out = append(out, req)
+		}
+	}
+	for _, p := range c.ProxyProviders {
+		if src, err := l.SourceOf(p); err == nil {
+			add(l.Sources.own(src))
+		}
+	}
+	for _, p := range c.RuleProviders {
+		if set, err := l.RuleSetOf(p); err == nil {
+			add(l.RuleSets.own(set))
+		}
+	}
+	return out
+}
+
+// Ensure downloads what a config uses and the library has never had, for as
+// long as ctx lasts.
+func (l *Library) Ensure(ctx context.Context, c *profile.Config) {
+	var wg sync.WaitGroup
+	for _, req := range l.downloadsOf(c) {
+		wg.Go(func() { l.fetcher.Ensure(ctx, req) })
+	}
+	wg.Wait()
+}
+
+// Fingerprint changes whenever what a config gets from the library does.
+func (l *Library) Fingerprint(c *profile.Config) string {
+	h := sha256.New()
+	enc := json.NewEncoder(h)
+	for _, p := range c.ProxyProviders {
+		if src, err := l.SourceOf(p); err == nil {
+			enc.Encode(src.Spec)
+		}
+	}
+	for _, p := range c.RuleProviders {
+		if set, err := l.RuleSetOf(p); err == nil {
+			enc.Encode(set.Spec)
+		}
+	}
+	// Some formats write categories of these out.
+	from, _ := l.store.GeoAddresses()
+	for _, req := range append(l.downloadsOf(c), geoRequest("geosite", from), geoRequest("geoip", from)) {
+		sn := l.fetcher.State(req)
+		switch {
+		case sn == nil:
+			enc.Encode(nil)
+		case sn.Fetched == 0:
+			// Why there is nothing.
+			enc.Encode(sn.Error)
+		default:
+			enc.Encode(sn.Hash)
+		}
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+// geoSources hands out the Geo databases. It only waits for one that someone
+// looks into, as few configs and formats need them.
+func (l *Library) geoSources(ctx context.Context) profile.Sources {
+	from, _ := l.store.GeoAddresses()
+	return profile.Sources{
+		GeoSite: sync.OnceValues(func() (*geo.Site, error) {
+			l.EnsureDatabase(ctx, "geosite")
+			return openDatabase(l, "geosite", geo.LoadSite)
+		}),
+		GeoIP: sync.OnceValues(func() (*geo.IP, error) {
+			l.EnsureDatabase(ctx, "geoip")
+			return openDatabase(l, "geoip", geo.LoadIP)
+		}),
+		OtherCountries: !geo.Addresses(from).SameCountries(),
+	}
+}

@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { PlusIcon } from 'lucide-react'
-import { useMemo, useRef, useState, type SyntheticEvent } from 'react'
+import { useRef, useState, type SyntheticEvent } from 'react'
 import { toast } from 'sonner'
 
 import { OutboundPicker } from '@/components/outbound-picker'
@@ -8,29 +8,19 @@ import { Button } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger, Tooltip } from '@/components/ui/menu'
 import { request, useIntentOf } from '@/lib/intent'
 import { queries } from '@/lib/query'
-import { activeRules, splitRule } from '@/lib/rules'
+import { newRuleGroup, newRuleItem, type RuleEntry } from '@/lib/rules'
 import { setsByName } from '@/lib/rulesets'
-import type { RuleSet } from '@/lib/types'
-import { cn } from '@/lib/utils'
-import { BUILTINS } from '@/lib/yaml'
-import { docOf, useEditor, useOutboundNames } from '@/store/editor'
+import { cn, formatCount } from '@/lib/utils'
+import { docOf } from '@/lib/yaml/doc'
+import { undoable, useEditor, useKnownOutbounds } from '@/store/editor'
 
-import { conditionKey, conditionOf, newRule, type Condition } from './condition'
+import { newRule, type CopiedRules, type TypedCondition } from './condition'
 import { ConditionPicker } from './condition-picker'
-import { editRules, insertRule, rulesNow } from './model'
+import { editRules, freshRules, insertEntries, rulesNow } from './model'
 
-const targetKey = (profile: string | null) => `mio-rule-target:${profile ?? ''}`
+const outboundKey = (profile: string | null) => `mio-rule-outbound:${profile ?? ''}`
 
-/** Where the rule using a condition and target is, when the list has one. */
-function existing(c: Condition, target: string, library: RuleSet[] | undefined): number | null {
-  const sets = setsByName(docOf(useEditor.getState().text), library)
-  for (const { raw, index } of activeRules(rulesNow())) {
-    const parts = splitRule(raw)
-    const found = conditionOf(parts, sets)
-    if (found && parts.target === target && conditionKey(found) === conditionKey(c)) return index
-  }
-  return null
-}
+const rulesIn = (parts: CopiedRules[]) => parts.flatMap((part) => part.rules)
 
 /** Adds a rule at the top of the list, where it matches first, or of a group. */
 export function AddRule({
@@ -42,69 +32,105 @@ export function AddRule({
 }) {
   const profileId = useEditor((s) => s.profileId)
   const library = useQuery(queries.ruleSets)
-  const [condition, setCondition] = useState<Condition | null>(null)
-  const [chosen, setTarget] = useState(() => localStorage.getItem(targetKey(profileId)) ?? '')
-  // An exit remembered from before that has since been renamed or removed is no choice.
-  const { groups, proxies } = useOutboundNames()
-  const target = useMemo(
-    () => ([...groups, ...proxies, ...BUILTINS].includes(chosen) ? chosen : ''),
-    [groups, proxies, chosen],
-  )
+  /** One condition, or rules that were pasted. */
+  const [picked, setPicked] = useState<CopiedRules[]>([])
+  const several = rulesIn(picked).length > 1 || picked.some((part) => part.group)
+  const [chosen, setOutbound] = useState(() => localStorage.getItem(outboundKey(profileId)) ?? '')
+  // One remembered from before that has since been renamed or removed is no choice.
+  const known = useKnownOutbounds()
+  const outbound = known.has(chosen) ? chosen : ''
   const [picking, setPicking] = useState(false)
-  const [choosingTarget, setChoosingTarget] = useState(false)
+  const [choosingOutbound, setChoosingOutbound] = useState(false)
   const addButton = useRef<HTMLButtonElement>(null)
 
   useIntentOf('add-rule', () => {
     if (!group) setPicking(true)
   })
 
-  const add = () => {
-    if (!condition) {
+  // A pasted rule keeps its outbound when there is one of that name here.
+  const outboundOf = (c: TypedCondition) =>
+    c.outbound && known.has(c.outbound) ? c.outbound : outbound
+
+  const add = (parts = picked) => {
+    const rules = rulesIn(parts)
+    if (rules.length === 0) {
       setPicking(true)
       return
     }
-    if (!target) {
-      setChoosingTarget(true)
+    if (!rules.every(outboundOf)) {
+      setChoosingOutbound(true)
       return
     }
-    const found = existing(condition, target, library.data)
-    if (found !== null) {
-      request({ kind: 'rule', at: found })
-      toast.info('该规则已存在')
+    const sets = setsByName(docOf(useEditor.getState().text), library.data)
+    const { fresh, there } = freshRules(rulesNow(), parts, sets, outboundOf)
+    const count = rulesIn(fresh).length
+    if (count === 0) {
+      if (there !== undefined) request({ kind: 'rule', at: there })
+      toast.info(rules.length > 1 ? '这些规则都已存在' : '该规则已存在')
       return
     }
-    let raw = ''
-    const { entry } = editRules('添加规则', (entries, d) => {
-      raw = newRule(d, condition, target)
-      return insertRule(entries, raw, group?.id)
+    const label = count > 1 ? `添加 ${formatCount(count)} 条规则` : '添加规则'
+    const { entry } = editRules(label, (entries, d) => {
+      const written = (rule: TypedCondition) => ({
+        ...newRuleItem(newRule(d, rule, outboundOf(rule))),
+        note: rule.note ?? '',
+        disabled: rule.disabled ?? false,
+      })
+      const added = fresh.flatMap(({ group, rules }): RuleEntry[] =>
+        group
+          ? [
+              {
+                ...newRuleGroup(group.name, group.note, rules.map(written)),
+                disabled: group.disabled,
+              },
+            ]
+          : rules.map(written),
+      )
+      return insertEntries(entries, added, group?.id)
     })
     if (!entry) return
-    localStorage.setItem(targetKey(profileId), target)
-    setCondition(null)
+    localStorage.setItem(outboundKey(profileId), outbound)
+    setPicked([])
     onAdded?.()
     request({ kind: 'rule', at: entry.path })
-    toast.success('已添加规则', { description: raw })
+    if (rules.length === 1 && entry.kind === 'rule')
+      toast.success('已添加规则', { description: entry.raw })
+    else
+      toast.success(`已${label}`, {
+        description: count < rules.length && `其余 ${formatCount(rules.length - count)} 条已存在`,
+        ...undoable(),
+      })
   }
 
-  const focusAdd = () => requestAnimationFrame(() => addButton.current?.focus())
-
-  // Picking a condition goes on to the exit when there is none yet, then to
+  // Picking a condition goes on to the outbound when there is none yet, then to
   // the button, where Enter adds the rule.
-  const pick = (c: Condition) => {
-    setCondition(c)
-    if (target) focusAdd()
-    else requestAnimationFrame(() => setChoosingTarget(true))
+  const next = (ready: boolean) =>
+    requestAnimationFrame(() => (ready ? addButton.current?.focus() : setChoosingOutbound(true)))
+
+  const pick = ({ outbound: to = outbound, ...condition }: TypedCondition) => {
+    setPicked([{ rules: [condition] }])
+    setOutbound(to)
+    next(known.has(to))
   }
 
-  const pickTarget = (name: string) => {
-    setTarget(name)
-    if (condition) focusAdd()
+  const pickSeveral = (parts: CopiedRules[]) => {
+    if (rulesIn(parts).every((rule) => known.has(rule.outbound ?? ''))) return add(parts)
+    setPicked(parts)
+    next(!!outbound)
+  }
+
+  const pickOutbound = (name: string) => {
+    setOutbound(name)
+    if (picked.length > 0) next(true)
   }
 
   const picker = (
     <ConditionPicker
-      value={condition}
+      aria-label="匹配"
+      value={several ? null : (picked[0]?.rules[0] ?? null)}
       onChange={pick}
+      onRules={pickSeveral}
+      several={several ? rulesIn(picked).length : 0}
       open={picking}
       onOpenChange={setPicking}
       placeholder={group ? '输入域名、IP 或选择规则集' : '输入域名、IP、应用，或选择规则集'}
@@ -117,13 +143,15 @@ export function AddRule({
         →
       </span>
       <OutboundPicker
-        value={target}
-        onChange={pickTarget}
-        open={choosingTarget}
-        onOpenChange={setChoosingTarget}
+        rule
+        aria-label="出口"
+        value={outbound}
+        onChange={pickOutbound}
+        open={choosingOutbound}
+        onOpenChange={setChoosingOutbound}
         className={cn('min-w-0 flex-1', !group && 'sm:w-44 sm:flex-none')}
       />
-      <Button ref={addButton} onClick={add} className="max-sm:px-2.5">
+      <Button ref={addButton} onClick={() => add()} className="max-sm:px-2.5">
         <PlusIcon />
         <span className="max-sm:sr-only">添加</span>
       </Button>
@@ -153,7 +181,13 @@ export function AddRule({
 const stop = (e: SyntheticEvent) => e.stopPropagation()
 
 /** The "+" on the head of a group: adds a rule to it, right where it is. */
-export function GroupAdd({ group }: { group: { id: string; name: string } }) {
+export function GroupAdd({
+  group,
+  tabIndex,
+}: {
+  group: { id: string; name: string }
+  tabIndex: number
+}) {
   const [open, setOpen] = useState(false)
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -161,10 +195,11 @@ export function GroupAdd({ group }: { group: { id: string; name: string } }) {
         <PopoverTrigger asChild>
           <button
             type="button"
+            tabIndex={tabIndex}
             onClick={stop}
             onDoubleClick={stop}
             aria-label={`在「${group.name}」中添加规则`}
-            className="flex size-6 shrink-0 items-center justify-center rounded text-muted-foreground/80 hover:bg-background/60 hover:text-foreground data-[state=open]:bg-background/60 data-[state=open]:text-foreground"
+            className="flex size-6 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-background/60 hover:text-foreground data-[state=open]:bg-background/60 data-[state=open]:text-foreground"
           >
             <PlusIcon className="size-4" />
           </button>
@@ -173,6 +208,7 @@ export function GroupAdd({ group }: { group: { id: string; name: string } }) {
       {/* Events from the portal still bubble through the row in React. */}
       <PopoverContent
         align="end"
+        aria-label="添加规则"
         className="w-[24rem] max-w-[calc(100vw-2rem)] p-3"
         onClick={stop}
         onDoubleClick={stop}

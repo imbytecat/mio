@@ -6,11 +6,13 @@ import (
 	"database/sql"
 	"errors"
 	"io"
-	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
 	"time"
+
+	"modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
 )
 
 var (
@@ -24,12 +26,13 @@ var (
 )
 
 // unfinished ends the names of the files a backup is written to or read
-// from. They are gone afterwards, unless Mio is killed.
+// from. They are gone afterwards, unless Mio is killed. SQLite may leave its
+// own next to them then, with more in them than belongs into a backup.
 const unfinished = "*.tmp"
 
 func removeUnfinished(dir string) {
 	for _, name := range []string{"backup-", "restore-"} {
-		left, _ := filepath.Glob(filepath.Join(dir, name+unfinished))
+		left, _ := filepath.Glob(filepath.Join(dir, name+unfinished+"*"))
 		for _, path := range left {
 			os.Remove(path)
 		}
@@ -46,7 +49,7 @@ func (s *Store) BackupBeforeUpdate() error {
 	// Renamed once complete, so a failure keeps the previous one.
 	if err := os.Rename(path, filepath.Join(s.dir, "mio-before-update.sqlite")); err != nil {
 		os.Remove(path)
-		return ErrStorage
+		return Failed(err)
 	}
 	return nil
 }
@@ -56,14 +59,14 @@ func (s *Store) BackupBeforeUpdate() error {
 // password, and Mio downloads the cache again.
 //
 // Listed in the order they can be inserted; deleting goes the other way.
-var backupTables = []string{"profiles", "sources", "rulesets", "versions", "links"}
+var backupTables = []string{"sources", "rulesets", "geo", "profiles", "versions", "devices"}
 
 // Counts is what a restore brought in.
 type Counts struct {
 	Profiles int `json:"profiles"`
 	Sources  int `json:"sources"`
 	RuleSets int `json:"ruleSets"`
-	Links    int `json:"links"`
+	Devices  int `json:"devices"`
 }
 
 // Export writes a consistent copy of the user data to a new temporary file
@@ -71,7 +74,7 @@ type Counts struct {
 func (s *Store) Export() (string, error) {
 	f, err := os.CreateTemp(s.dir, "backup-"+unfinished)
 	if err != nil {
-		return "", ErrStorage
+		return "", Failed(err)
 	}
 	path := f.Name()
 	f.Close()
@@ -80,9 +83,8 @@ func (s *Store) Export() (string, error) {
 		err = stripBackup(path)
 	}
 	if err != nil {
-		slog.Error("无法备份数据库", "error", err)
 		os.Remove(path)
-		return "", ErrStorage
+		return "", Failed(err)
 	}
 	return path, nil
 }
@@ -131,17 +133,18 @@ func (e *errReader) Read(p []byte) (int, error) {
 	return n, err
 }
 
-// Restore replaces profiles, versions, links and both libraries with the contents
-// of a backup in one transaction. Sessions, the password and downloads stay.
-// An error from reading r is returned as it is.
-func (s *Store) Restore(r io.Reader) (Counts, error) {
-	var counts Counts
+// received puts an upload into a file next to the database, and looks whether
+// it is a backup. An error from reading r is returned as it is.
+func (s *Store) received(r io.Reader) (path string, err error) {
 	f, err := os.CreateTemp(s.dir, "restore-"+unfinished)
 	if err != nil {
-		return counts, ErrStorage
+		return "", Failed(err)
 	}
-	path := f.Name()
-	defer os.Remove(path)
+	defer func() {
+		if err != nil {
+			os.Remove(f.Name())
+		}
+	}()
 	in := &errReader{r: r}
 	_, err = io.Copy(f, in)
 	header := make([]byte, 16)
@@ -149,68 +152,91 @@ func (s *Store) Restore(r io.Reader) (Counts, error) {
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}
-	if in.err != nil {
-		return counts, in.err
+	switch {
+	case in.err != nil:
+		return "", in.err
+	case err != nil:
+		return "", Failed(err)
+	case !bytes.Equal(header[:n], []byte("SQLite format 3\x00")):
+		return "", ErrBackup
 	}
+	return f.Name(), checkBackup(f.Name())
+}
+
+// Restore replaces profiles, versions, devices and the library with those of
+// a backup in one transaction. Sessions, the password and downloads stay. An
+// error from reading r is returned as it is.
+func (s *Store) Restore(r io.Reader) (Counts, error) {
+	path, err := s.received(r)
 	if err != nil {
-		return counts, ErrStorage
+		return Counts{}, err
 	}
-	if !bytes.Equal(header[:n], []byte("SQLite format 3\x00")) {
-		return counts, ErrBackup
-	}
-	if err := checkBackup(path); err != nil {
-		return counts, err
-	}
+	defer os.Remove(path)
 
 	// ATTACH belongs to one connection, so pin it.
 	ctx := context.Background()
 	conn, err := s.db.Conn(ctx)
 	if err != nil {
-		return counts, ErrStorage
+		return Counts{}, Failed(err)
 	}
 	defer conn.Close()
 	if _, err := conn.ExecContext(ctx, `ATTACH DATABASE ? AS backup`, path); err != nil {
-		return counts, ErrBackup
+		return Counts{}, ErrBackup
 	}
 	// Detach before the file goes away; Windows cannot delete it while open.
 	defer conn.ExecContext(ctx, `DETACH DATABASE backup`)
 
 	tx, err := conn.BeginTx(ctx, nil)
 	if err != nil {
-		return counts, ErrStorage
+		return Counts{}, Failed(err)
 	}
 	defer tx.Rollback()
+	counts, err := takeOver(ctx, tx)
+	if err != nil {
+		return Counts{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return Counts{}, Failed(err)
+	}
+	return counts, nil
+}
+
+// takeOver has the attached backup take the place of what there is.
+func takeOver(ctx context.Context, tx *sql.Tx) (Counts, error) {
+	var counts Counts
+	count := map[string]*int{"profiles": &counts.Profiles, "sources": &counts.Sources, "rulesets": &counts.RuleSets, "devices": &counts.Devices}
 	for _, t := range slices.Backward(backupTables) {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM main.`+t); err != nil {
-			return counts, ErrStorage
+			return counts, Failed(err)
 		}
 	}
 	for _, t := range backupTables {
 		res, err := tx.ExecContext(ctx, `INSERT INTO main.`+t+` SELECT * FROM backup.`+t)
-		if err != nil {
+		if err != nil && ofTheDisk(err) {
+			return counts, Failed(err)
+		} else if err != nil {
 			return counts, ErrBackupData
 		}
-		n, _ := res.RowsAffected()
-		switch t {
-		case "profiles":
-			counts.Profiles = int(n)
-		case "sources":
-			counts.Sources = int(n)
-		case "rulesets":
-			counts.RuleSets = int(n)
-		case "links":
-			counts.Links = int(n)
+		if to := count[t]; to != nil {
+			n, _ := res.RowsAffected()
+			*to = int(n)
 		}
 	}
-	// Editors still have the drafts from before open. Revisions beyond every
-	// one there has been keep them from saving over the restored ones.
-	if _, err := tx.ExecContext(ctx, `UPDATE main.profiles SET draft_rev = ?`, time.Now().UnixMilli()); err != nil {
-		return counts, ErrStorage
-	}
-	if tx.Commit() != nil {
-		return Counts{}, ErrStorage
+	// Editors still have what was there before open. Revisions beyond every
+	// one there has been keep them from saving over what was restored.
+	rev := time.Now().UnixMilli()
+	for _, query := range []string{`UPDATE main.profiles SET draft_rev = ?`, `UPDATE main.sources SET rev = ?`, `UPDATE main.rulesets SET rev = ?`} {
+		if _, err := tx.ExecContext(ctx, query, rev); err != nil {
+			return counts, Failed(err)
+		}
 	}
 	return counts, nil
+}
+
+// ofTheDisk tells a disk that takes no more from rows SQLite refuses.
+func ofTheDisk(err error) bool {
+	e, ok := errors.AsType[*sqlite.Error](err)
+	return ok && slices.Contains([]int{sqlite3.SQLITE_FULL, sqlite3.SQLITE_IOERR, sqlite3.SQLITE_READONLY}, e.Code()&0xff)
 }
 
 // checkBackup verifies that a file is an intact database of Mio, in the
@@ -218,7 +244,7 @@ func (s *Store) Restore(r io.Reader) (Counts, error) {
 func checkBackup(path string) error {
 	db, err := sql.Open("sqlite", dataSource(path, nil))
 	if err != nil {
-		return ErrStorage
+		return Failed(err)
 	}
 	defer db.Close()
 	db.SetMaxOpenConns(1)
@@ -236,7 +262,7 @@ func checkBackup(path string) error {
 	}
 	// Leave a single file, whatever journal mode it came with.
 	if _, err := db.Exec(`PRAGMA journal_mode = DELETE`); err != nil {
-		return ErrStorage
+		return Failed(err)
 	}
 	return nil
 }

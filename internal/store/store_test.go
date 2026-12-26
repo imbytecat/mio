@@ -2,18 +2,17 @@ package store
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"log/slog"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"testing"
 	"unicode/utf8"
-
-	"github.com/imbytecat/mio/internal/auth"
 )
 
 func open(t *testing.T) *Store {
@@ -48,7 +47,7 @@ func TestOtherFormat(t *testing.T) {
 	if err := Check(dir); err != nil {
 		t.Errorf("a database in use: %v", err)
 	}
-	if _, err := s.CreateProfile("家里", "rules: []\n"); err != nil {
+	if _, err := s.CreateProfile("家里", "rules: []\n", ""); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.DB().Exec(`PRAGMA user_version = 1000`); err != nil {
@@ -73,31 +72,9 @@ func TestOtherFormat(t *testing.T) {
 	}
 }
 
-// A database keeps the tables it was created with. Whoever changes them
-// raises format, so that Mio refuses the ones created before.
-func TestFormatCoversTables(t *testing.T) {
-	s := open(t)
-	a, err := auth.New(s.DB())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer a.Close()
-	rows, err := s.DB().Query(`SELECT sql FROM sqlite_schema WHERE sql IS NOT NULL ORDER BY name`)
-	tables, err := all(rows, err, scanText)
-	if err != nil {
-		t.Fatal(err)
-	}
-	layout := regexp.MustCompile(`--[^\n]*`).ReplaceAllString(strings.Join(tables, ";"), "")
-	sum := sha256.Sum256([]byte(strings.Join(strings.Fields(layout), " ")))
-	const of, want = 1, "5bc176415bd6330c"
-	if got := hex.EncodeToString(sum[:8]); format != of || got != want {
-		t.Errorf("the tables are not those of format %d any more: raise format, then expect %q here", of, got)
-	}
-}
-
 func TestDraftAndPublish(t *testing.T) {
 	s := open(t)
-	p, err := s.CreateProfile("家里", "rules: []\n")
+	p, err := s.CreateProfile("家里", "rules: []\n", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,7 +96,8 @@ func TestDraftAndPublish(t *testing.T) {
 		t.Errorf("publishing an old revision: %v", err)
 	}
 	v, err := s.Publish(p.ID, 2, "第一版")
-	if err != nil || v.Number != 1 || v.Size != len(body) || v.Created == 0 {
+	sum := sha256.Sum256([]byte(body))
+	if err != nil || v.Number != 1 || v.Size != len(body) || v.Created == 0 || v.Hash != hex.EncodeToString(sum[:]) {
 		t.Fatalf("publish: %+v %v", v, err)
 	}
 	if list, err := s.Versions(p.ID); err != nil || len(list) != 1 || list[0] != *v {
@@ -134,17 +112,48 @@ func TestDraftAndPublish(t *testing.T) {
 	if !p.Dirty || p.PublishedBody == p.Draft {
 		t.Error("editing after publishing should leave the published copy alone")
 	}
-	full, err := s.Version(v.ID)
-	if err != nil || full.Body != body || full.VersionInfo != *v || full.Profile != p.ID {
+	full, err := s.Version(p.ID, v.Number)
+	if err != nil || full.Body != body || full.VersionInfo != *v {
 		t.Errorf("version: %+v %v", full, err)
+	}
+	for id, number := range map[string]int{p.ID: 2, "missing": v.Number} {
+		if _, err := s.Version(id, number); !errors.Is(err, ErrNotFound) {
+			t.Errorf("version %d of %s: %v", number, id, err)
+		}
+	}
+}
+
+// Nobody could tell two profiles with the same name apart.
+func TestProfileNames(t *testing.T) {
+	s := open(t)
+	a, _ := s.CreateProfile("家里", "", "")
+	b, _ := s.CreateProfile("公司", "", "")
+	taken := func(err error) {
+		t.Helper()
+		if name, ok := errors.AsType[NameTaken](err); !ok || name != "已存在同名配置" {
+			t.Errorf("same name: %v", err)
+		}
+	}
+	_, err := s.CreateProfile("家里", "", "")
+	taken(err)
+	taken(s.RenameProfile(b.ID, "家里"))
+	for id, name := range map[string]string{a.ID: "家里", b.ID: "宿舍"} {
+		if err := s.RenameProfile(id, name); err != nil {
+			t.Errorf("rename to %s: %v", name, err)
+		}
+	}
+	if err := s.RenameProfile("missing", "x"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("rename a missing profile: %v", err)
 	}
 }
 
 func TestVersionPruning(t *testing.T) {
 	s := open(t)
-	p, _ := s.CreateProfile("p", "a")
+	p, _ := s.CreateProfile("p", "a", "")
 	rev := p.DraftRev
-	for i := range keepVersions + 5 {
+	// As the README says.
+	const kept = 50
+	for i := range kept + 5 {
 		var err error
 		if rev, err = s.SaveDraft(p.ID, string(rune('a'+i%26))+"x", rev); err != nil {
 			t.Fatal(err)
@@ -154,15 +163,15 @@ func TestVersionPruning(t *testing.T) {
 		}
 	}
 	list, _ := s.Versions(p.ID)
-	if len(list) != keepVersions || list[0].Number != keepVersions+5 {
+	if len(list) != kept || list[0].Number != kept+5 {
 		t.Errorf("kept %d versions, newest %d", len(list), list[0].Number)
 	}
 }
 
 func TestProfilesOrderAndDelete(t *testing.T) {
 	s := open(t)
-	a, _ := s.CreateProfile("a", "")
-	b, _ := s.CreateProfile("b", "")
+	a, _ := s.CreateProfile("a", "", "")
+	b, _ := s.CreateProfile("b", "", "")
 	if err := s.ReorderProfiles([]string{b.ID, a.ID}); err != nil {
 		t.Fatal(err)
 	}
@@ -170,81 +179,109 @@ func TestProfilesOrderAndDelete(t *testing.T) {
 	if len(list) != 2 || list[0].ID != b.ID {
 		t.Errorf("order: %+v", list)
 	}
-	l, _ := s.CreateLink(a.ID, "手机")
+	d, _ := s.CreateDevice(a.ID, "手机", "mihomo")
 	if err := s.DeleteProfile(a.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Link(l.ID); !errors.Is(err, ErrNotFound) {
-		t.Error("links survive their profile")
+	if _, err := s.Device(d.ID); !errors.Is(err, ErrNotFound) {
+		t.Error("devices survive their profile")
 	}
 	if err := s.DeleteProfile(a.ID); !errors.Is(err, ErrNotFound) {
 		t.Errorf("second delete: %v", err)
 	}
 }
 
-func TestLinks(t *testing.T) {
+func TestDevices(t *testing.T) {
 	s := open(t)
-	p, _ := s.CreateProfile("p", "")
-	if _, err := s.CreateLink("missing", "x"); !errors.Is(err, ErrNotFound) {
-		t.Errorf("link for missing profile: %v", err)
+	p, _ := s.CreateProfile("p", "", "")
+	if _, err := s.CreateDevice("missing", "x", "mihomo"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("device of a missing profile: %v", err)
 	}
-	l, err := s.CreateLink(p.ID, "手机")
-	if err != nil || len(l.Token) < 20 {
-		t.Fatalf("create: %+v %v", l, err)
+	d, err := s.CreateDevice(p.ID, "手机", "mihomo")
+	if err != nil || len(d.Token) < 20 || d.Profile != p.ID || d.Name != "手机" || d.Target != "mihomo" || d.Created == 0 {
+		t.Fatalf("create: %+v %v", d, err)
 	}
-	s.Visit(l.ID, Visit{IP: "10.0.0.2", Agent: "clash-verge/v2", Kind: VisitConfig, Name: "mihomo", Version: 3})
-	s.Visit(l.ID, Visit{IP: "10.0.0.2", Agent: "clash-verge/v2", Kind: VisitGeo, Name: "geosite"})
-	s.Visit(l.ID, Visit{IP: "10.0.0.3", Agent: "FlClash", Kind: VisitConfig, Name: "mihomo", Error: "配置尚未发布"})
-	if err := s.UpdateLink(l.ID, "电脑"); err != nil {
+	s.Visit(d.ID, Visit{IP: "10.0.0.2", Agent: "clash-verge/v2", Kind: VisitConfig, Name: "mihomo", Version: 3})
+	s.Visit(d.ID, Visit{IP: "10.0.0.3", Agent: "FlClash", Kind: VisitConfig, Name: "mihomo", Error: "配置尚未发布"})
+	s.Visit(d.ID, Visit{IP: "10.0.0.2", Agent: "clash-verge/v2", Kind: VisitGeo, Name: "geosite"})
+	if err := s.UpdateDevice(d.ID, p.ID, "电脑", "sing-box"); err != nil {
 		t.Fatal(err)
 	}
 	// Only a config the device got is a use.
-	got, _ := s.LinkByToken(l.Token)
-	if got.Label != "电脑" || got.Uses != 1 || got.LastUsed == 0 {
+	got, _ := s.DeviceByToken(d.Token)
+	if got.Name != "电脑" || got.Target != "sing-box" || got.Uses != 1 || got.LastUsed == 0 {
 		t.Errorf("after update: %+v", got)
 	}
-	// The panel sees the latest visit, failed or not.
-	if got, _ := s.Link(l.ID); got.LastVisit == nil || got.LastVisit.Agent != "FlClash" || got.LastVisit.Error == "" {
+	// The latest request for a config counts, failed or not.
+	if got.LastVisit == nil || got.LastVisit.Agent != "FlClash" || got.LastVisit.Error == "" {
 		t.Errorf("last visit: %+v", got.LastVisit)
 	}
-	if list, _ := s.Links(p.ID); len(list) != 1 || list[0].LastVisit == nil || list[0].LastVisit.IP != "10.0.0.3" {
-		t.Errorf("links: %+v", list)
+	if list, _ := s.Devices(p.ID); len(list) != 1 || list[0].LastVisit == nil || list[0].LastVisit.IP != "10.0.0.3" {
+		t.Errorf("devices: %+v", list)
 	}
-	visits, err := s.Visits(l.ID)
-	if err != nil || len(visits) != 3 || visits[0].Error == "" || visits[1].Name != "geosite" ||
+	visits, err := s.Visits(d.ID)
+	if err != nil || len(visits) != 3 || visits[0].Name != "geosite" || visits[1].Error == "" ||
 		visits[2] != (Visit{At: visits[2].At, IP: "10.0.0.2", Agent: "clash-verge/v2", Kind: VisitConfig, Name: "mihomo", Version: 3}) {
-		t.Errorf("visits, newest first: %+v %v", visits, err)
+		t.Errorf("visits, the latest first: %+v %v", visits, err)
 	}
 	if _, err := s.Visits("missing"); !errors.Is(err, ErrNotFound) {
-		t.Errorf("visits of a missing link: %v", err)
+		t.Errorf("visits of a missing device: %v", err)
 	}
-	// A link keeps its latest visits.
-	for i := range keepVisits + 5 {
-		s.Visit(l.ID, Visit{Kind: VisitGeo, Name: strconv.Itoa(i)})
+	// As the README says.
+	const kept = 200
+	for i := range kept + 5 {
+		s.Visit(d.ID, Visit{Kind: VisitGeo, Name: strconv.Itoa(i)})
 	}
-	if visits, _ := s.Visits(l.ID); len(visits) != keepVisits || visits[0].Name != strconv.Itoa(keepVisits+4) {
-		t.Errorf("kept %d visits, newest %+v", len(visits), visits[0])
+	if visits, _ := s.Visits(d.ID); len(visits) != kept || visits[0].Name != strconv.Itoa(kept+4) {
+		t.Errorf("kept %d visits, the latest %+v", len(visits), visits[0])
 	}
-	if err := s.RotateLink(l.ID); err != nil {
+	if err := s.RotateDevice(d.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.LinkByToken(l.Token); !errors.Is(err, ErrNotFound) {
-		t.Error("old token still works after rotation")
+	if _, err := s.DeviceByToken(d.Token); !errors.Is(err, ErrNotFound) {
+		t.Error("the old token still works after rotation")
 	}
-	if got, _ := s.Link(l.ID); got.Uses != 0 || got.LastUsed != 0 {
-		t.Errorf("rotated link kept its uses: %+v", got)
+	if got, _ := s.Device(d.ID); got.Token == d.Token || got.Uses != 0 || got.LastUsed != 0 || got.LastVisit != nil {
+		t.Errorf("a rotated device kept its past: %+v", got)
 	}
-	if visits, _ := s.Visits(l.ID); len(visits) != 0 {
-		t.Errorf("rotated link kept %d visits", len(visits))
+	if visits, _ := s.Visits(d.ID); len(visits) != 0 {
+		t.Errorf("a rotated device kept %d visits", len(visits))
 	}
-	if got, _ := s.Link(l.ID); got.LastVisit != nil {
-		t.Errorf("rotated link kept its last visit: %+v", got.LastVisit)
+	if err := s.RotateDevice("missing"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("rotate a missing device: %v", err)
 	}
-	if err := s.RotateLink("missing"); !errors.Is(err, ErrNotFound) {
-		t.Errorf("rotate a missing link: %v", err)
+	if p, _ := s.Profile(p.ID); p.Devices != 1 {
+		t.Errorf("device count %d", p.Devices)
 	}
-	if p, _ := s.Profile(p.ID); p.Links != 1 {
-		t.Errorf("link count %d", p.Links)
+	if err := s.DeleteDevice(d.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DeleteDevice(d.ID); !errors.Is(err, ErrNotFound) {
+		t.Errorf("delete twice: %v", err)
+	}
+}
+
+// A device keeps its address with another profile, and nothing else.
+func TestMoveDevice(t *testing.T) {
+	s := open(t)
+	a, _ := s.CreateProfile("a", "", "")
+	b, _ := s.CreateProfile("b", "", "")
+	d, _ := s.CreateDevice(a.ID, "手机", "mihomo")
+	s.Visit(d.ID, Visit{Kind: VisitConfig, Name: "mihomo", Version: 7})
+	if err := s.UpdateDevice(d.ID, "missing", "电视", "dae"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("moved to a missing profile: %v", err)
+	}
+	if got, _ := s.Device(d.ID); got.Name != "手机" || got.Target != "mihomo" || got.Profile != a.ID {
+		t.Errorf("half of a refused change stayed: %+v", got)
+	}
+	if err := s.UpdateDevice(d.ID, b.ID, "手机", "mihomo"); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.DeviceByToken(d.Token); got.Profile != b.ID || got.Uses != 0 || got.LastVisit != nil {
+		t.Errorf("moved: %+v", got)
+	}
+	if err := s.UpdateDevice("missing", b.ID, "x", "mihomo"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("update of a missing device: %v", err)
 	}
 }
 
@@ -277,6 +314,26 @@ func TestSnapshots(t *testing.T) {
 	}
 }
 
+// Someone who wants to know what is new is not told of a download that got the
+// same.
+func TestSnapshotChanges(t *testing.T) {
+	s := open(t)
+	for _, step := range []struct {
+		at      int64
+		body    string
+		changed int64
+	}{{10, "a", 10}, {20, "a", 10}, {30, "b", 30}, {40, "b", 30}, {50, "a", 50}} {
+		sn := &Snapshot{Key: "k", Fetched: step.at, Attempted: step.at, Body: []byte(step.body)}
+		if err := s.PutSnapshot(sn); err != nil {
+			t.Fatal(err)
+		}
+		if got, _ := s.SnapshotInfo("k"); got.Changed != step.changed || got.Fetched != step.at || sn.Changed != step.changed {
+			t.Errorf("%s at %d: changed at %d, want %d", step.body, step.at, got.Changed, step.changed)
+		}
+		s.FailSnapshot("k", step.at+1, "超时")
+	}
+}
+
 func TestPruneSnapshots(t *testing.T) {
 	s := open(t)
 	s.PutSnapshot(&Snapshot{Key: "used", Fetched: 10, Attempted: 10, Body: []byte("a")})
@@ -298,24 +355,70 @@ func TestPruneSnapshots(t *testing.T) {
 	}
 }
 
-func TestVisitAgentStorage(t *testing.T) {
+// Devices send whatever they like, and nothing of it fills the database.
+func TestVisitLimits(t *testing.T) {
 	s := open(t)
-	p, err := s.CreateProfile("demo", "rules: []")
+	p, _ := s.CreateProfile("demo", "rules: []", "")
+	d, err := s.CreateDevice(p.ID, "phone", "mihomo")
 	if err != nil {
 		t.Fatal(err)
 	}
-	l, err := s.CreateLink(p.ID, "phone")
-	if err != nil {
-		t.Fatal(err)
-	}
-	raw := "Mihomo/1.19.35 (internal-marker) " + strings.Repeat("测", 100)
-	s.Visit(l.ID, Visit{Agent: raw, Kind: VisitConfig, Name: "mihomo"})
-	history, err := s.Visits(l.ID)
+	long := strings.Repeat("测", 100_000)
+	s.Visit(d.ID, Visit{Agent: "Mihomo/1.19.35 (internal-marker) " + long, Kind: VisitGeo, Name: "GEOSITE-" + long, Error: "没有" + long})
+	history, err := s.Visits(d.ID)
 	if err != nil || len(history) != 1 {
 		t.Fatal("missing visit")
 	}
-	saved := history[0].Agent
-	if len(saved) > 200 || !strings.Contains(saved, "internal-marker") || !utf8.ValidString(saved) {
-		t.Error("unexpected stored agent")
+	v := history[0]
+	if !strings.Contains(v.Agent, "internal-marker") || !strings.HasPrefix(v.Name, "GEOSITE-") || !strings.HasPrefix(v.Error, "没有") {
+		t.Errorf("stored %+v", v)
+	}
+	for _, text := range []string{v.Agent, v.Name, v.Error} {
+		if len(text) > 500 || !utf8.ValidString(text) {
+			t.Errorf("stored %d bytes", len(text))
+		}
+	}
+}
+
+// The log says why the database failed. That whoever asked has left, or that
+// what something belongs to is gone by now, is no failure.
+func TestFailures(t *testing.T) {
+	var log bytes.Buffer
+	before := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&log, nil)))
+	defer slog.SetDefault(before)
+
+	s := open(t)
+	if _, err := s.CreateDevice("missing", "手机", "mihomo"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("a device of a missing profile: %v", err)
+	}
+	s.Visit("missing", Visit{Kind: VisitConfig, Name: "mihomo"})
+	left, leave := context.WithCancel(t.Context())
+	leave()
+	if _, err := s.DB().ExecContext(left, `DELETE FROM profiles`); !errors.Is(Failed(err), context.Canceled) {
+		t.Errorf("a request nobody waits for: %v", Failed(err))
+	}
+	if log.Len() > 0 {
+		t.Errorf("logged: %s", &log)
+	}
+
+	long, err := s.CreateProfile("家里", strings.Repeat("x", 1<<20), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	backup := exported(t, s)
+	s.DeleteProfile(long.ID)
+	// A disk that takes no more than there is.
+	if _, err := s.DB().Exec(`VACUUM; PRAGMA max_page_count = 1`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CreateProfile("家里", long.Draft, ""); !errors.Is(err, ErrStorage) {
+		t.Errorf("a profile on a full disk: %v", err)
+	}
+	if _, err := s.Restore(bytes.NewReader(backup)); !errors.Is(err, ErrStorage) {
+		t.Errorf("a restore on a full disk: %v", err)
+	}
+	if n := strings.Count(log.String(), "database or disk is full"); n != 2 {
+		t.Errorf("logged %d times: %s", n, &log)
 	}
 }

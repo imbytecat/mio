@@ -62,9 +62,9 @@ const LABELS: Record<string, string> = {
   profile: '配置',
   profile_id: '配置 ID',
   profiles: '配置数',
-  link: '链接',
-  link_id: '链接 ID',
-  links: '链接数',
+  device: '设备',
+  device_id: '设备 ID',
+  devices: '设备数',
   version: '版本',
   restored: '恢复自',
   note: '说明',
@@ -86,19 +86,21 @@ const LABELS: Record<string, string> = {
   bytes: '大小',
   duration: '耗时',
   error: '原因',
+  stack: '调用栈',
   total: '总数',
   failed: '失败',
   count: '数量',
   omitted: '另外省略',
   ip: 'IP',
-  client: '客户端',
-  format: '格式',
-  device: '浏览器',
+  target: '客户端',
+  client: '访问程序',
+  browser: '浏览器',
   by: '操作来源',
   method: '方法',
   procedure: 'RPC 方法',
   tool: '工具',
-  key_id: '密钥 ID',
+  agent: 'Agent',
+  agent_id: 'Agent ID',
   success: '成功',
   code: '错误代码',
   output: '程序输出',
@@ -111,17 +113,20 @@ const LABELS: Record<string, string> = {
 
 const VALUES: Record<string, Record<string, string>> = {
   kind: { proxy: '订阅', rule: '规则集', geo: 'GEO 数据库', config: '配置' },
-  format: { mihomo: 'Mihomo' },
+  target: { mihomo: 'Mihomo' },
   success: { true: '是', false: '否' },
   from: { template: '模板', yaml: '粘贴 YAML', url: '通过链接导入', copy: '复制' },
   log_level: LEVEL_LABEL,
 }
 
 export interface FieldView {
+  key: string
   label: string
   value: string
   /** A technical value, such as an address, best read in monospace. */
   mono: boolean
+  /** The ID of what the value is the name of. */
+  id?: string | undefined
 }
 
 /** A field as people read it: a Chinese label and a formatted value. */
@@ -130,7 +135,15 @@ export function describeField({ key, value }: LogField): FieldView {
   if (key === 'bytes' && /^\d+$/.test(value)) shown = formatBytes(Number(value))
   else if ((key === 'version' || key === 'restored') && /^\d+$/.test(value))
     shown = `第 ${value} 版`
-  return { label: LABELS[key] ?? key, value: shown, mono: /^[\x21-\x7e]+$/.test(shown) }
+  return { key, label: LABELS[key] ?? key, value: shown, mono: /^[\x21-\x7e]+$/.test(shown) }
+}
+
+/** The fields of an entry as people read them. An ID goes with its name, if that is there. */
+export function describeFields(attrs: LogField[]): FieldView[] {
+  const values = new Map(attrs.map((a) => [a.key, a.value]))
+  return attrs
+    .filter((a) => !a.key.endsWith('_id') || !values.has(a.key.slice(0, -'_id'.length)))
+    .map((a) => ({ ...describeField(a), id: values.get(`${a.key}_id`) }))
 }
 
 const pad = (n: number, width = 2) => String(n).padStart(width, '0')

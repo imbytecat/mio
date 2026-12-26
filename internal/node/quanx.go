@@ -46,10 +46,16 @@ func alpnFromHex(s string) ([]string, error) {
 
 // quanxTLS reads the TLS settings. Quantumult X checks the server
 // certificate only when told to, so a line without tls-verification has
-// skip-cert-verify.
+// skip-cert-verify. That may also be the name the certificate is for.
 func quanxTLS(f *fields, on bool, sni string) tlsSpec {
 	t := tlsSpec{on: on, sni: cmp.Or(f.str("tls-host"), sni), insecure: !f.on("tls-verification"), pin: f.str("tls-cert-sha256"),
 		publicKey: f.str("reality-base64-pubkey"), shortID: f.str("reality-hex-shortid")}
+	if name := f.str("tls-verification"); strings.Contains(name, ".") {
+		t.insecure = false
+		if name != t.sni {
+			t.certName = name
+		}
+	}
 	t.on = t.on || t.publicKey != ""
 	t.alpn, t.err = alpnFromHex(f.str("tls-alpn"))
 	return t
@@ -113,7 +119,7 @@ func parseQuanX(line string) (Node, error) {
 		f.copy(n, "password")
 		err = quanxTLS(f, !f.off("over-tls"), "").apply(n)
 	case "hysteria2":
-		err = lineHysteria2(n, f, f.str("password"), quanxTLS(f, true, ""))
+		err = lineHysteria2(n, f, f.secret("password"), quanxTLS(f, true, ""))
 	case "mieru":
 		return nil, unsupported("mieru")
 	}
@@ -122,7 +128,7 @@ func parseQuanX(line string) (Node, error) {
 
 func quanxSS(n Node, f *fields) error {
 	obfs, host, path, t := f.str("obfs"), f.str("obfs-host"), f.str("obfs-uri"), quanxTLS(f, false, "")
-	n["cipher"], n["password"] = f.str("method"), f.str("password")
+	n["cipher"], n["password"] = f.str("method"), f.secret("password")
 	if f.has("ssr-protocol") {
 		n["type"], n["obfs"] = "ssr", cmp.Or(obfs, "plain")
 		f.copy(n, "ssr-protocol>protocol ssr-protocol-param>protocol-param obfs-host>obfs-param")

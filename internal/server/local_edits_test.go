@@ -28,8 +28,8 @@ func TestProfileEditsStayLocalUntilPublish(t *testing.T) {
 		t.Fatalf("empty selection: %s", empty.Draft)
 	}
 	f.publish(p.Info.Id, p.Info.DraftRev)
-	link := f.link(p.Info.Id, "phone")
-	_, before := f.get("/sub/" + link.Token)
+	device := f.device(p.Info.Id, "phone", "mihomo")
+	_, before := f.get("/sub/" + device.Token)
 	if !strings.Contains(before, "A-HK") || !strings.Contains(before, "A-JP") {
 		t.Fatal(before)
 	}
@@ -57,11 +57,11 @@ rules:
 	if len(ins.Diagnostics) > 0 || len(ins.Nodes) != 1 || ins.Nodes[0].Name != "Phone-HK" || ins.Providers["selected"].Total != 2 || ins.Providers["selected"].Count != 1 || strings.Join(ins.Groups["Auto"].Members, ",") != "Phone-HK" {
 		t.Fatalf("inspection: %+v", ins)
 	}
-	if _, online := f.get("/sub/" + link.Token); online != before {
-		t.Fatal("draft changed published subscription")
+	if _, online := f.get("/sub/" + device.Token); online != before {
+		t.Fatal("the draft changed what devices get")
 	}
 	f.publish(p.Info.Id, saved.Rev)
-	_, after := f.get("/sub/" + link.Token)
+	_, after := f.get("/sub/" + device.Token)
 	for _, part := range []string{"Phone-HK", "udp: false", "DOMAIN,docs.example.org,DIRECT", "PROCESS-NAME,app.exe,Auto", "IP-CIDR,192.0.2.0/24,DIRECT,no-resolve"} {
 		if !strings.Contains(after, part) {
 			t.Errorf("missing %q in %s", part, after)
@@ -75,7 +75,7 @@ rules:
 		t.Fatalf("copy: %s", copyOfP.Draft)
 	}
 	f.draft(copyOfP.Info.Id, copyOfP.Info.DraftRev, strings.ReplaceAll(draft, "Phone-", "Laptop-"))
-	if _, online := f.get("/sub/" + link.Token); online != after {
+	if _, online := f.get("/sub/" + device.Token); online != after {
 		t.Fatal("editing copy changed original")
 	}
 	imported := f.importProfile("导入", draft)

@@ -1,26 +1,16 @@
 import { isMap, isSeq, type YAMLMap } from 'yaml'
 
 import { addToList, readGroups, type GroupView } from '@/components/groups/model'
-import { addAbove } from '@/lib/comments'
+import { edit, ensureMap, findKeyed, keyedItems, mapOf, seqOf } from '@/lib/config'
 import { isHTTP } from '@/lib/library'
-import { removeProviderUse } from '@/lib/refs'
+import { removeProviderUse, replaceOutbound } from '@/lib/refs'
 import type { FlagMode, Rename, Settable, Source, SourceKind, SourceSpec } from '@/lib/types'
-import {
-  edit,
-  ensureMap,
-  findKeyed,
-  keyedItems,
-  mapOf,
-  parseDoc,
-  root,
-  setValue,
-  str,
-  textOf,
-  uniqueName,
-  type Doc,
-} from '@/lib/yaml'
+import { uniqueName } from '@/lib/utils'
+import { addBelow, below, takeFrom } from '@/lib/yaml/comments'
+import { root, textsOf, type Doc } from '@/lib/yaml/doc'
+import { keyOf, setValue, str } from '@/lib/yaml/values'
 
-import { blankNode, checkNode, summarize, type NodeSummary } from './node'
+import { blankNode, checkNode, summarize, type Mistake, type NodeSummary } from './node'
 import { formatHeaders, nameFromURL, parseHeaders, validProxy } from './subscription'
 
 // ---------------------------------------------------------------------------
@@ -89,9 +79,9 @@ export function kindOf(p: Provider, library: Source[] | undefined): SourceKind {
 export function groupsForNew(groups: GroupView[], providers: string[]): GroupView[] {
   if (providers.length > 0)
     return groups.filter(
-      (g) => !g.allProviders && g.use.length > 0 && providers.every((p) => g.use.includes(p)),
+      (g) => !g.all && g.use.length > 0 && providers.every((p) => g.use.includes(p)),
     )
-  if (groups.some((g) => g.allProviders)) return []
+  if (groups.some((g) => g.all)) return []
   const first = groups.find((g) => g.type === 'select')
   return first ? [first] : []
 }
@@ -113,13 +103,40 @@ export function addSource(d: Doc, src: Source): { name: string; joined: string[]
 /** Stops a profile using a provider, in its groups too. */
 export function dropSource(d: Doc, name: string) {
   removeProviderUse(d, name)
-  mapOf(d, 'proxy-providers')?.delete(name)
+  const providers = mapOf(d, 'proxy-providers')
+  if (providers && takeFrom(providers, (pair) => keyOf(pair.key) === name))
+    root(d).delete('proxy-providers')
 }
 
-/** Sets what the nodes of a provider connect through; '' for nothing. */
-export function setDialer(d: Doc, name: string, dialer: string) {
-  const node = findKeyed(d, 'proxy-providers', name)?.node
-  if (node) setValue(d, node, 'dialer-proxy', dialer || undefined)
+/**
+ * What tells a node of `proxies` from the others: its name, or its share link,
+ * as only the server knows what that calls it.
+ */
+const markOf = (item: unknown): string => str(isMap(item) ? item.get('name') : item)
+
+/**
+ * Where each node a config had in `proxies` is now, one after the other when
+ * several look the same; undefined for one that is gone.
+ */
+export function placesOf(before: Doc, now: Doc): (number | undefined)[] {
+  const places = new Map<string, number[]>()
+  for (const [i, item] of (seqOf(now, 'proxies')?.items ?? []).entries()) {
+    const mark = markOf(item)
+    places.set(mark, [...(places.get(mark) ?? []), i])
+  }
+  return (seqOf(before, 'proxies')?.items ?? []).map((item) => places.get(markOf(item))?.shift())
+}
+
+/**
+ * Takes out a node that is written into the config itself. Groups do without
+ * the name that nothing has anymore, '' when there is another of that name.
+ */
+export function dropNode(d: Doc, at: number, name: string) {
+  const list = seqOf(d, 'proxies')
+  const gone: unknown = list?.items[at]
+  if (!list || gone === undefined) return
+  if (takeFrom(list, (node) => node === gone)) root(d).delete('proxies')
+  if (name) replaceOutbound(d, name, '')
 }
 
 // ---------------------------------------------------------------------------
@@ -137,20 +154,15 @@ let nextKey = 0
 const newKey = () => ++nextKey
 
 export function readNodes(text: string): SetNode[] {
-  const doc = parseDoc(text)
-  const list = doc.contents
-  if (!isSeq(list)) return []
-  const nodes = list.items.filter((item) => isMap(item))
-  // What is written about the whole list stays with the nodes it is next to.
-  const above = [doc.commentBefore, list.commentBefore].filter(Boolean).join('\n\n')
-  const below = [nodes.at(-1)?.comment, list.comment, doc.comment].filter(Boolean).join('\n')
-  if (nodes[0] && above) addAbove(nodes[0], above + '\n')
-  if (below) nodes.at(-1)!.comment = below
-  return nodes.map((item) => ({
-    key: newKey(),
-    text: textOf(item, text),
-    summary: summarize(item),
-  }))
+  let nodes: YAMLMap[] = []
+  const texts = textsOf(text, ({ contents }) => {
+    if (!isSeq(contents)) return nodes
+    nodes = contents.items.filter((item) => isMap(item))
+    // What is written below the whole list stays with the node it is next to.
+    if (nodes.length > 0) addBelow(nodes.at(-1)!, below(contents))
+    return nodes
+  })
+  return nodes.map((item, i) => ({ key: newKey(), text: texts[i]!, summary: summarize(item) }))
 }
 
 /** The nodes as a block YAML list, each written as it was edited. */
@@ -172,13 +184,16 @@ export function nodesFromYAML(
 ): SetNode[] {
   const names = new Set(taken)
   return list.flatMap((p) => {
-    const doc = parseDoc(p.yaml)
-    if (doc.errors.length > 0 || !isMap(doc.contents)) return []
-    const node = root(doc)
-    const name = uniqueName(p.name.trim() || '节点', names)
-    names.add(name)
-    setValue(doc, node, 'name', name)
-    return [{ key: newKey(), text: textOf(node, p.yaml), summary: summarize(node) }]
+    let node: YAMLMap | null = null
+    const [text] = textsOf(p.yaml, (doc) => {
+      if (!isMap(doc.contents)) return []
+      node = root(doc)
+      const name = uniqueName(p.name.trim() || '节点', names)
+      names.add(name)
+      setValue(doc, node, 'name', name)
+      return [node]
+    })
+    return text && node ? [{ key: newKey(), text, summary: summarize(node) }] : []
   })
 }
 
@@ -193,7 +208,7 @@ export function distinct(nodes: SetNode[], taken: Iterable<string>): SetNode[] {
   })
 }
 
-/** What 手动添加 starts from, named apart from the set. */
+/** What a node written by hand starts from, named apart from the set. */
 export const newNodeText = (taken: Iterable<string>): string =>
   blankNode('ss', uniqueName('新节点', taken))
 
@@ -204,8 +219,8 @@ export interface Draft {
   text: string
   /** The text it opened with: an unchanged draft is no change. */
   original: string
-  /** Saving it was tried, so what is wrong shows. */
-  touched: boolean
+  /** How often it could not be saved: what is wrong shows from the first time on. */
+  refusals: number
 }
 
 export const newDraft = (text: string): Draft => ({
@@ -213,34 +228,40 @@ export const newDraft = (text: string): Draft => ({
   creating: true,
   text,
   original: text,
-  touched: false,
+  refusals: 0,
 })
+
+/** A draft that could not be saved as it is. */
+export const refused = (draft: Draft): Draft => ({ ...draft, refusals: draft.refusals + 1 })
 
 export const draftOf = ({ key, text }: SetNode): Draft => ({
   key,
   creating: false,
   text,
   original: text,
-  touched: false,
+  refusals: 0,
 })
 
 /** A draft as a node of the set, or what keeps it from being one. */
-export type DraftCheck = { node: SetNode } | { error: string }
+export type DraftCheck = { node: SetNode } | Mistake
 
 /** What makes a text a YAML document of its own, which a node in a list is not. */
 const MARKS = /^\uFEFF?(?:%.*\n|(?:---|\.\.\.)(?:[ \t]*(?:\n|$)|[ \t]+))?/gm
 
-/** Checks a draft against the rest of the set. A node without a name goes by its server. */
-export function checkDraft(draft: Draft, nodes: SetNode[]): DraftCheck {
+/**
+ * Checks a draft against the rest of the set. A node without a name goes by
+ * its server, apart from the names in `taken`, too.
+ */
+export function checkDraft(draft: Draft, nodes: SetNode[], taken: string[] = []): DraftCheck {
   const check = checkNode(draft.text)
   if ('error' in check) return check
-  const { node, name } = check
-  if (nodes.some((n) => n.key !== draft.key && n.summary.name.trim() === name))
-    return { error: `当前分组已存在同名节点「${name}」` }
+  const { node } = check
+  const others = nodes.filter((n) => n.key !== draft.key).map((n) => n.summary.name.trim())
+  const typed = str(node.get('name')).trim()
+  if (others.includes(typed)) return { error: `已有同名的节点「${typed}」`, at: 'name' }
+  const name = typed || uniqueName(check.name, [...others, ...taken])
   const plain = draft.text.replace(MARKS, '')
-  const text = str(node.get('name')).trim()
-    ? plain
-    : (edit(plain, (d) => setValue(d, root(d), 'name', name)) ?? plain)
+  const text = typed ? plain : (edit(plain, (d) => setValue(d, root(d), 'name', name)) ?? plain)
   return { node: { key: draft.key, text, summary: { ...summarize(node), name } } }
 }
 
@@ -285,7 +306,38 @@ export const INTERVALS = [
   { value: '86400', label: '每天' },
 ]
 
-export interface SourceForm {
+/** What happens to nodes: which are kept, what they are called and how they connect. */
+export interface Processing {
+  filter: string
+  excludeFilter: string
+  excludeType: string
+  renames: Rename[]
+  prefix: string
+  suffix: string
+  /** undefined keeps what each node has. */
+  set: Partial<Record<Settable, boolean | undefined>>
+}
+
+export const filters = (p: Processing) => Boolean(p.filter || p.excludeFilter || p.excludeType)
+export const renames = (p: Processing) =>
+  Boolean(p.prefix || p.suffix || p.renames.some((r) => r.pattern))
+export const forces = (p: Processing) => Object.values(p.set).some((v) => v !== undefined)
+
+/**
+ * A form with an edit in it. Of the settings it forces only those named in
+ * the edit change.
+ */
+export const edited = <T extends Partial<Processing>>(form: T, edit: Partial<T>): T => ({
+  ...form,
+  ...edit,
+  set: { ...form.set, ...edit.set },
+})
+
+/** Whether edits leave anything different in a form. */
+export const alters = <T extends Partial<Processing>>(form: T, edits: Partial<T>): boolean =>
+  JSON.stringify(edited(form, edits)) !== JSON.stringify(form)
+
+export interface SourceForm extends Processing {
   name: string
   kind: SourceKind
   url: string
@@ -295,16 +347,8 @@ export interface SourceForm {
   headers: string
   proxy: string
   nodes: SetNode[]
-  filter: string
-  excludeFilter: string
-  excludeType: string
-  renames: Rename[]
   /** '' leaves flags as they are. */
   flag: FlagMode | ''
-  prefix: string
-  suffix: string
-  /** undefined keeps what each node has. */
-  set: Partial<Record<Settable, boolean | undefined>>
 }
 
 export function formOf(src: SourceSpec): SourceForm {
@@ -327,10 +371,40 @@ export function formOf(src: SourceSpec): SourceForm {
   }
 }
 
-/** What adding a source starts from, named apart from the library. */
-export function newForm(kind: SourceKind, taken: Iterable<string>, url = ''): SourceForm {
-  const name = kind === 'subscription' ? nameFromURL(url) : '自建节点'
-  return formOf({ kind, name: name && uniqueName(name, taken), url })
+/** The ways to add a source. */
+export type AddMode = 'subscription' | 'import' | 'manual'
+
+/**
+ * The form for a new source. Subscriptions list their traffic and expiry among the nodes, which is
+ * left out by the pattern for it.
+ */
+export const blankForm = (mode: AddMode, notices: string): SourceForm =>
+  mode === 'subscription'
+    ? { ...formOf({ kind: 'subscription', name: '' }), excludeFilter: notices }
+    : formOf({ kind: 'nodes', name: '' })
+
+/** Whether its nodes come out under other names than they have, or fewer of them. */
+export const processed = (f: SourceForm) => filters(f) || renames(f) || f.flag !== ''
+
+/** Whether a source is one node and nothing else: the two then share a name. */
+export const alone = (f: SourceForm) =>
+  f.kind === 'nodes' &&
+  f.nodes.length === 1 &&
+  f.nodes[0]!.summary.name === f.name &&
+  !processed(f) &&
+  !forces(f)
+
+/**
+ * A source that was given no name, with one that is not taken: where it is
+ * from, or that of its only node, which is then called the same.
+ */
+export function named(form: SourceForm, taken: Iterable<string>): SourceForm {
+  if (form.kind === 'nodes' && form.nodes.length === 1) {
+    const nodes = distinct(form.nodes, taken)
+    return { ...form, name: nodes[0]!.summary.name, nodes }
+  }
+  const name = form.kind === 'subscription' ? nameFromURL(form.url) : '自建节点'
+  return { ...form, name: name && uniqueName(name, taken) }
 }
 
 /** The spec the server stores for a form, without empty fields. */
@@ -366,9 +440,21 @@ export function specOf(f: SourceForm): SourceSpec {
 export const incomplete = (renames: Rename[]): boolean =>
   renames.some((r) => !r.pattern && r.target)
 
-export type Errors = Partial<
-  Record<'name' | 'url' | 'proxy' | 'nodes' | 'headers' | 'renames', string>
+/** The fields for expressions, by what a config has these under. */
+export const RULE_FIELDS = {
+  filter: 'filter',
+  'exclude-filter': 'excludeFilter',
+  'exclude-type': 'excludeType',
+  'override.proxy-name': 'renames',
+} as const
+
+/** What is wrong with the expressions that say which nodes to keep, and how to rename them. */
+export type RuleErrors = Partial<
+  Record<(typeof RULE_FIELDS)[keyof typeof RULE_FIELDS], string | undefined>
 >
+
+export type Errors = RuleErrors &
+  Partial<Record<'name' | 'url' | 'proxy' | 'nodes' | 'headers', string>>
 
 /** Problems of a form; `library` names the other sources. */
 export function validateForm(f: SourceForm, library: string[]): Errors {
@@ -383,25 +469,37 @@ export function validateForm(f: SourceForm, library: string[]): Errors {
   if (f.kind === 'nodes' && f.nodes.length === 0) e.nodes = '至少添加一个节点'
   const headers = parseHeaders(f.headers)
   if ('error' in headers) e.headers = headers.error
-  if (incomplete(f.renames)) e.renames = '请填写查找表达式'
+  if (incomplete(f.renames)) e.renames = '请填写查找内容'
   return e
 }
 
-/** Whether the form changes nodes beyond listing them. */
-export function processes(f: SourceForm): boolean {
-  return Boolean(
-    f.filter ||
-    f.excludeFilter ||
-    f.excludeType ||
-    f.renames.some((r) => r.pattern) ||
-    f.flag ||
-    f.prefix ||
-    f.suffix ||
-    Object.values(f.set).some((v) => v !== undefined),
-  )
+// What is set, in a few words; '' for nothing.
+
+const listed = (parts: (string | false)[]) => parts.filter(Boolean).join(' · ')
+
+export function namingText({
+  flag,
+  prefix,
+  suffix,
+  renames,
+}: Processing & { flag?: SourceForm['flag'] }): string {
+  const replaced = renames.filter((r) => r.pattern).length
+  return listed([
+    flag === 'add' ? '添加国旗' : flag === 'remove' && '移除国旗',
+    prefix && `前缀「${prefix}」`,
+    suffix && `后缀「${suffix}」`,
+    replaced > 0 && `替换 ${replaced} 处文字`,
+  ])
 }
 
-/** Whether a subscription downloads in a way of its own. */
-export function customDownload(f: SourceForm): boolean {
-  return Boolean(f.headers.trim() || f.proxy.trim())
+export const forcedText = ({ set }: Processing): string =>
+  listed(
+    SETTABLE.map(
+      ({ key, label }) => set[key] !== undefined && `${set[key] ? '开启' : '关闭'} ${label}`,
+    ),
+  )
+
+export function downloadText({ proxy, headers }: SourceForm): string {
+  const lines = headers.split('\n').filter((line) => line.trim()).length
+  return listed([proxy.trim() && `经 ${proxy.trim()}`, lines > 0 && `${lines} 个请求头`])
 }

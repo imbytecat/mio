@@ -1,5 +1,5 @@
 import { ClipboardPasteIcon, ImageIcon } from 'lucide-react'
-import { useRef, useState } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
 
 import { Button } from '@/components/ui/button'
@@ -13,6 +13,9 @@ async function decode(file: File) {
     canvas.height = Math.max(1, Math.round(bitmap.height * ratio))
     const ctx = canvas.getContext('2d')
     if (!ctx) return
+    // Nothing would come out black, as the code itself is.
+    ctx.fillStyle = 'white'
+    ctx.fillRect(0, 0, canvas.width, canvas.height)
     ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
     const image = ctx.getImageData(0, 0, canvas.width, canvas.height)
     const { default: readQR } = await import('jsqr')
@@ -22,7 +25,17 @@ async function decode(file: File) {
   }
 }
 
-export function QuickImport({ onText }: { onText: (value: string) => void }) {
+/** Browsers let pages read it over HTTPS and on localhost only. */
+const canPaste = typeof navigator.clipboard?.readText === 'function'
+
+/** Other ways to put a link or nodes in than typing them. */
+export function QuickImport({
+  onText,
+  children,
+}: {
+  onText: (value: string) => void
+  children?: ReactNode
+}) {
   const file = useRef<HTMLInputElement>(null)
   const [busy, setBusy] = useState(false)
   const read = async (image?: File) => {
@@ -30,7 +43,7 @@ export function QuickImport({ onText }: { onText: (value: string) => void }) {
     try {
       const value = image ? await decode(image) : await navigator.clipboard.readText()
       if (value?.trim()) onText(value.trim())
-      else toast.error(image ? '未识别到二维码' : '剪贴板无文本内容')
+      else toast.error(image ? '图片中没有找到二维码' : '剪贴板中没有文字')
     } catch {
       toast.error(image ? '无法读取图片' : '无法读取剪贴板，请手动粘贴')
     } finally {
@@ -39,10 +52,12 @@ export function QuickImport({ onText }: { onText: (value: string) => void }) {
   }
   return (
     <div className="flex flex-wrap gap-2">
-      <Button size="sm" variant="outline" disabled={busy} onClick={() => void read()}>
-        <ClipboardPasteIcon />
-        从剪贴板粘贴
-      </Button>
+      {canPaste && (
+        <Button size="sm" variant="outline" disabled={busy} onClick={() => void read()}>
+          <ClipboardPasteIcon />
+          从剪贴板粘贴
+        </Button>
+      )}
       <Button size="sm" variant="outline" disabled={busy} onClick={() => file.current?.click()}>
         <ImageIcon />
         识别二维码
@@ -59,6 +74,7 @@ export function QuickImport({ onText }: { onText: (value: string) => void }) {
           e.target.value = ''
         }}
       />
+      {children}
     </div>
   )
 }

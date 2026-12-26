@@ -8,14 +8,15 @@ import (
 	"slices"
 
 	v1 "github.com/imbytecat/mio/gen/mio/v1"
+	"github.com/imbytecat/mio/internal/library"
 	"github.com/imbytecat/mio/internal/profile"
 	"github.com/imbytecat/mio/internal/ruleset"
 	"github.com/imbytecat/mio/internal/source"
 	"github.com/imbytecat/mio/internal/store"
 )
 
-// Profiles take their nodes and rule sets from the libraries and keep what
-// only one client knows in a section of its own. What a config has elsewhere
+// Profiles take their nodes and rule sets from the library and keep what only
+// one client knows in a section of its own. What a config has elsewhere
 // moves there, see profile.Adopt. Creating a profile does it right away, the
 // panel when asked.
 
@@ -27,40 +28,36 @@ func (s *Server) Adopt(_ context.Context, req *v1.AdoptRequest) (*v1.AdoptRespon
 // given name. A template takes rule sets the library has under the same name.
 func (s *Server) adopt(text []byte, name string, move func([]byte, profile.Library) (*profile.Adopted, error),
 	template *v1.TemplateSelection) (*v1.AdoptResponse, error) {
-	sources, err := s.sources.List()
+	s.adopting.Lock()
+	defer s.adopting.Unlock()
+	sources, err := s.library.Sources.List()
 	if err != nil {
 		return nil, err
 	}
-	sets, err := s.ruleSets.List()
+	sets, err := s.library.RuleSets.List()
 	if err != nil {
 		return nil, err
 	}
 	lib := profile.Library{Nodes: name}
-	lib.Sources.Items = mapSlice(sources, func(e *sourceEntry) profile.Item[source.Spec] {
+	lib.Sources.Items = mapSlice(sources, func(e *library.Source) profile.Item[source.Spec] {
 		return profile.Item[source.Spec]{ID: e.ID, Name: e.Spec.Name, Spec: e.Spec}
 	})
 	lib.Sources.Add = func(name string, spec source.Spec) (string, error) {
 		spec.Name = name
-		if err := spec.Validate(); err != nil {
-			return "", fmt.Errorf("「%s」：%w", name, err)
-		}
 		src, err := s.addSource(spec)
 		if err != nil {
-			return "", err
+			return "", fmt.Errorf("来源「%s」：%w", name, err)
 		}
 		return src.ID, nil
 	}
-	lib.Sets.Items = mapSlice(sets, func(e *ruleSetEntry) profile.Item[ruleset.Spec] {
+	lib.Sets.Items = mapSlice(sets, func(e *library.RuleSet) profile.Item[ruleset.Spec] {
 		return profile.Item[ruleset.Spec]{ID: e.ID, Name: e.Spec.Name, Spec: e.Spec}
 	})
 	lib.Sets.Add = func(name string, spec ruleset.Spec) (string, error) {
 		spec.Name = name
-		if err := spec.Validate(); err != nil {
-			return "", fmt.Errorf("规则集「%s」：%w", name, err)
-		}
-		set, err := s.ruleSets.Add(spec)
+		set, err := s.addRuleSet(spec)
 		if err != nil {
-			return "", err
+			return "", fmt.Errorf("规则集「%s」：%w", name, err)
 		}
 		return set.ID, nil
 	}
@@ -76,7 +73,7 @@ func (s *Server) adopt(text []byte, name string, move func([]byte, profile.Libra
 		}
 		// They may have been edited since the last profile was made from it.
 		lib.Sets.Like = func(have, want profile.Item[ruleset.Spec]) bool {
-			return have.Name == want.Name && have.Spec.Kind == want.Spec.Kind && have.Spec.Behavior == want.Spec.Behavior
+			return have.Name == want.Name && have.Spec.Kind == want.Spec.Kind
 		}
 	}
 	out, err := move(text, lib)
@@ -89,7 +86,7 @@ func (s *Server) adopt(text []byte, name string, move func([]byte, profile.Libra
 	if err != nil {
 		return nil, badRequest(err.Error())
 	}
-	return &v1.AdoptResponse{Text: string(out.Text), Settings: out.Settings,
+	return &v1.AdoptResponse{Text: string(out.Text), Settings: out.Settings, Removed: out.Removed,
 		RuleSets: movedMessage("规则导入规则库", out.Sets), Sources: movedMessage("节点导入节点库", out.Sources)}, nil
 }
 

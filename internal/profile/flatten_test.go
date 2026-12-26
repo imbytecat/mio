@@ -1,6 +1,7 @@
 package profile
 
 import (
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -22,10 +23,10 @@ proxy-providers:
 proxy-groups:
   - {name: Proxy, type: select, use: [a, b]}
 `)
-	placed := c.Place(map[string][]node.Summary{
+	placed := c.Place(nodesOf(map[string][]node.Summary{
 		"b": {{Name: "HK"}, {Name: "JP"}, {Name: "Proxy"}, {Name: "DIRECT"}, {Name: "GLOBAL"}},
 		"a": {{Name: "JP"}, {Name: "HK (2)"}, {Name: "JP"}},
-	})
+	}))
 	names := func(list []ProviderNode) (out []string) {
 		for _, n := range list {
 			out = append(out, n.As)
@@ -34,17 +35,17 @@ proxy-groups:
 	}
 	// Providers in the config's order; a name is taken by the proxies,
 	// groups and builtins, then by every node before it.
-	if got := names(placed["a"]); !slices.Equal(got, []string{"JP", "HK (2)", "JP (2)"}) {
+	if got := names(placed.Nodes["a"]); !slices.Equal(got, []string{"JP", "HK (2)", "JP (2)"}) {
 		t.Errorf("a: %v", got)
 	}
-	if got := names(placed["b"]); !slices.Equal(got, []string{"HK (3)", "JP (3)", "Proxy (2)", "DIRECT (2)", "GLOBAL (2)"}) {
+	if got := names(placed.Nodes["b"]); !slices.Equal(got, []string{"HK (3)", "JP (3)", "Proxy (2)", "DIRECT (2)", "GLOBAL (2)"}) {
 		t.Errorf("b: %v", got)
 	}
-	if _, ok := placed["c"]; ok {
+	if _, ok := placed.Nodes["c"]; ok {
 		t.Error("a provider not known yet got nodes")
 	}
-	if placed["b"][0].Name != "HK" {
-		t.Errorf("the name in the provider is lost: %+v", placed["b"][0])
+	if placed.Nodes["b"][0].Name != "HK" {
+		t.Errorf("the name in the provider is lost: %+v", placed.Nodes["b"][0])
 	}
 }
 
@@ -73,18 +74,21 @@ rules:
   - MATCH,Auto
 `
 
-// sourcesOf has every source give the nodes listed for it.
-func sourcesOf(nodes map[string][]node.Node) Sources {
-	return Sources{
-		ProxyNodes: func(p ProxyProvider) ([]node.Node, error) {
-			id, _ := p.Library()
-			return nodes[id], nil
-		},
-		GeoBase: "https://mio.test/sub/TOKEN/geo",
+// planned works a config out with the nodes sources have, by their IDs.
+func planned(c *Config, sources map[string][]node.Node, src Sources) (*Plan, error) {
+	nodes := map[string][]node.Node{}
+	for _, p := range c.ProxyProviders {
+		id, _ := p.Library()
+		outcomes, err := node.Process(sources[id], p.Processing)
+		if err != nil {
+			return nil, err
+		}
+		nodes[p.Name] = node.Kept(outcomes)
 	}
+	return c.Place(nodes).Plan(src)
 }
 
-var flattenSources = sourcesOf(map[string][]node.Node{
+var flattenNodes = map[string][]node.Node{
 	"airport": {
 		{"name": "🇭🇰 HK 01", "type": "ss", "server": "1.1.1.1", "port": 1, "cipher": "aes-128-gcm", "password": "x"},
 		{"name": "🇯🇵 JP 01", "type": "ss", "server": "1.1.1.2", "port": 1, "cipher": "aes-128-gcm", "password": "x"},
@@ -94,12 +98,12 @@ var flattenSources = sourcesOf(map[string][]node.Node{
 		{"name": "🇭🇰 HK 01", "type": "socks5", "server": "10.0.0.3", "port": 1080},
 	},
 	"home": {{"name": "🏠 Home", "type": "socks5", "server": "10.0.0.1", "port": 1080}},
-})
+}
 
 // document is the YAML of a config with everything worked out, sections
 // left out: what Mihomo gets.
-func document(c *Config, src Sources) ([]byte, error) {
-	p, err := c.Plan(src)
+func document(c *Config, sources map[string][]node.Node, src Sources) ([]byte, error) {
+	p, err := planned(c, sources, src)
 	if err != nil {
 		return nil, err
 	}
@@ -107,7 +111,7 @@ func document(c *Config, src Sources) ([]byte, error) {
 }
 
 func TestPlanFlattens(t *testing.T) {
-	out, err := document(mustParse(t, flattenSource), flattenSources)
+	out, err := document(mustParse(t, flattenSource), flattenNodes, Sources{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -147,45 +151,33 @@ func TestPlanFlattens(t *testing.T) {
 	}
 }
 
+// Devices refuse the whole file for a node that connects through nothing or
+// through itself, so they get the others.
 func TestPlanChains(t *testing.T) {
-	compile := func(nodes ...node.Node) error {
-		_, err := mustParse(t, "proxy-providers:\n  set: {type: http, url: mio://sources/set}\n").
-			Plan(sourcesOf(map[string][]node.Node{"set": nodes}))
-		return err
-	}
-	err := compile(node.Node{"name": "A", "type": "socks5", "server": "1.1.1.1", "port": 1, "dialer-proxy": "Nowhere"})
-	if err == nil || err.Error() != "节点「A」的前置代理「Nowhere」不存在" {
-		t.Errorf("missing dialer: %v", err)
-	}
-	// Mihomo found no node of a provider by name; written out, they are
-	// found, and refused when they go round in a circle.
-	err = compile(node.Node{"name": "A", "type": "socks5", "server": "1.1.1.1", "port": 1, "dialer-proxy": "B"},
-		node.Node{"name": "B", "type": "socks5", "server": "1.1.1.2", "port": 1, "dialer-proxy": "A"})
-	if err == nil || err.Error() != "前置代理循环：A → B → A" {
-		t.Errorf("circle: %v", err)
-	}
-	if err := compile(node.Node{"name": "A", "type": "socks5", "server": "1.1.1.1", "port": 1, "dialer-proxy": "B"},
-		node.Node{"name": "B", "type": "socks5", "server": "1.1.1.2", "port": 1, "dialer-proxy": "DIRECT"}); err != nil {
-		t.Errorf("chain: %v", err)
-	}
-}
-
-func TestEncodeAstral(t *testing.T) {
-	var doc yaml.Node
-	src := "# 🌐\na: 🇭🇰 HK\nb: MioRune01F1ED\nc: \"🇭🇰: x\"\nd: [🇭🇰, 🇯🇵 JP]\n🔑: |\n  🇭🇰\n  line\n"
-	if err := yaml.Unmarshal([]byte(src), &doc); err != nil {
-		t.Fatal(err)
-	}
-	out, err := encode(&doc)
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := "# 🌐\na: 🇭🇰 HK\nb: MioRune01F1ED\nc: '🇭🇰: x'\nd: [🇭🇰, 🇯🇵 JP]\n🔑: |\n  🇭🇰\n  line\n"
-	if string(out) != want {
-		t.Errorf("encoded:\n%s\nwant:\n%s", out, want)
-	}
-	if doc.Content[0].Content[1].Value != "🇭🇰 HK" {
-		t.Errorf("document changed: %q", doc.Content[0].Content[1].Value)
+	for _, tc := range []struct {
+		nodes      []node.Summary
+		left, fail string
+	}{
+		{[]node.Summary{{Name: "A", Dialer: "B"}, {Name: "B", Dialer: "DIRECT"}}, "A B", ""},
+		{[]node.Summary{{Name: "A", Dialer: "Nowhere"}, {Name: "B", Dialer: "A"}, {Name: "C"}}, "C", ""},
+		{[]node.Summary{{Name: "A", Dialer: "B"}, {Name: "B", Dialer: "A"}, {Name: "C", Dialer: "G"}}, "C", ""},
+		{[]node.Summary{{Name: "A", Dialer: "Nowhere"}}, "", "所有节点来源都没有可用节点"},
+	} {
+		c := mustParse(t, "proxy-providers:\n  set: {type: http, url: mio://sources/set}\nproxy-groups:\n  - {name: G, type: select, proxies: [DIRECT, A]}\n")
+		p, err := planned(c, nodesOf(map[string][]node.Summary{"set": tc.nodes}), Sources{})
+		if err != nil {
+			if err.Error() != tc.fail {
+				t.Errorf("%+v: %v, want %q", tc.nodes, err, tc.fail)
+			}
+			continue
+		}
+		var left []string
+		for _, n := range p.Nodes {
+			left = append(left, node.Str(n["name"]))
+		}
+		if strings.Join(left, " ") != tc.left || slices.Contains(p.Groups[0].Members, "A") != slices.Contains(left, "A") {
+			t.Errorf("%+v: left %q, group %v", tc.nodes, left, p.Groups[0].Members)
+		}
 	}
 }
 
@@ -209,7 +201,6 @@ proxy-providers:
       - ` + ss("HK 01") + `
       - ` + ss("US 01") + `
       - {name: JP 01, type: vmess, server: 1.1.1.1, port: 443, uuid: 8e7c2a8a-0c3c-4bd4-9b5a-6d5a3e0f8c11, alterId: 0, cipher: auto}
-      - ` + ss("HK 01") + `
       - {name: SG 01, type: trojan, server: 1.1.1.1, port: 443, password: x}
       - ` + ss("UK 01") + `
   subB:
@@ -231,21 +222,39 @@ proxy-groups:
   - {name: Ordered, type: select, proxies: [JP-1, US-1], use: [subA, subB], filter: "US` + "`" + `HK"}
   - {name: Excluded, type: fallback, use: [subA, subB], exclude-filter: "US"}
   - {name: Mixed, type: load-balance, proxies: [All, US-1], include-all-providers: true, exclude-filter: "JP", exclude-type: "Trojan"}
-  - {name: Nested, type: select, proxies: [Manual, HK, REJECT]}
+  - {name: Nested, type: select, proxies: [Manual, Empty, HK, REJECT]}
+  - {name: Vacant, type: select, proxies: [Empty]}
+rules:
+  - DOMAIN,example.com,Vacant
+  - MATCH,Nested
 `
 
-// membersInMihomo is what Mihomo makes of it, which the kernel tests confirm.
-var membersInMihomo = map[string][]string{
+// providerMembers are the members of its groups. Nothing offers one without
+// members, and devices only get it when a rule names it.
+var providerMembers = map[string][]string{
 	"All":      {"HK-1", "JP-1", "US-1", "A·HK 01", "A·US 01", "A·JP 01", "A·SG 01", "B-US", "B-HK"},
 	"HK":       {"HK-1", "A·HK 01", "B-HK"},
 	"Manual":   {"HK", "DIRECT", "A·JP 01"},
-	"NoVmess":  {"HK-1", "JP-1"},
-	"Empty":    {"COMPATIBLE"},
+	"NoVmess":  {"JP-1"},
 	"Fallback": {"DIRECT"},
-	"Ordered":  {"US-1", "A·US 01", "B-US", "A·HK 01", "B-HK", "JP-1"},
+	"Ordered":  {"JP-1", "US-1", "A·US 01", "B-US", "A·HK 01", "B-HK"},
 	"Excluded": {"A·HK 01", "A·JP 01", "A·SG 01", "B-HK"},
 	"Mixed":    {"All", "US-1", "A·HK 01", "A·US 01", "B-US"},
 	"Nested":   {"Manual", "HK", "REJECT"},
+	"Vacant":   {"DIRECT"},
+}
+
+// membersInMihomo are those Mihomo gives them. It filters and orders the
+// members a group lists along with the nodes it draws, types go by one of
+// their names in a group, and a group without members is as good as any.
+func membersInMihomo() map[string][]string {
+	out := maps.Clone(providerMembers)
+	out["Empty"] = []string{"COMPATIBLE"}
+	out["Nested"] = []string{"Manual", "Empty", "HK", "REJECT"}
+	out["Vacant"] = []string{"Empty"}
+	out["NoVmess"] = []string{"HK-1", "JP-1"}
+	out["Ordered"] = []string{"US-1", "A·US 01", "B-US", "A·HK 01", "B-HK", "JP-1"}
+	return out
 }
 
 // flattenedGroups is what devices get for providerGroups, with the nodes in
@@ -258,7 +267,7 @@ func flattenedGroups(t *testing.T) []byte {
 		for _, n := range p.Payload {
 			nodes = append(nodes, n.Spec)
 		}
-		outcomes, err := node.Process(nodes, node.Rules{Filter: p.Filter, ExcludeFilter: p.ExcludeFilter, ExcludeType: p.ExcludeType, Override: p.Override})
+		outcomes, err := node.Process(nodes, p.Processing)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -266,23 +275,22 @@ func flattenedGroups(t *testing.T) []byte {
 	}
 	start, end := strings.Index(providerGroups, "proxy-providers:"), strings.Index(providerGroups, "proxy-groups:")
 	text := providerGroups[:start] + "proxy-providers:\n  subA: {type: http, url: mio://sources/subA}\n  subB: {type: http, url: mio://sources/subB}\n" + providerGroups[end:]
-	out, err := document(mustParse(t, text), sourcesOf(library))
+	out, err := document(mustParse(t, text), library, Sources{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	return out
 }
 
-func sameGroups(t *testing.T, who string, got map[string][]string) {
+func sameGroups(t *testing.T, who string, got, want map[string][]string) {
 	t.Helper()
-	for name, want := range membersInMihomo {
-		if !slices.Equal(got[name], want) {
-			t.Errorf("%s has %q in %s, want %q", who, got[name], name, want)
+	for name, list := range want {
+		if !slices.Equal(got[name], list) {
+			t.Errorf("%s has %q in %s, want %q", who, got[name], name, list)
 		}
 	}
 }
 
-// Mio puts in every group what Mihomo would.
 func TestFlattenedGroups(t *testing.T) {
 	var doc struct {
 		Groups []struct {
@@ -297,14 +305,14 @@ func TestFlattenedGroups(t *testing.T) {
 	for _, g := range doc.Groups {
 		got[g.Name] = g.Proxies
 	}
-	if len(got) != len(membersInMihomo) {
-		t.Errorf("%d groups, want %d", len(got), len(membersInMihomo))
+	if len(got) != len(providerMembers) {
+		t.Errorf("%d groups, want %d", len(got), len(providerMembers))
 	}
-	sameGroups(t, "Mio", got)
+	sameGroups(t, "Mio", got, providerMembers)
 }
 
 func TestFlattenedGroupsInMihomo(t *testing.T) {
 	kerneltest.Mihomo.Program(t)
-	sameGroups(t, "Mihomo with providers", kerneltest.Groups(t, []byte(providerGroups)))
-	sameGroups(t, "Mihomo with Mio's file", kerneltest.Groups(t, flattenedGroups(t)))
+	sameGroups(t, "Mihomo with providers", kerneltest.Groups(t, []byte(providerGroups)), membersInMihomo())
+	sameGroups(t, "Mihomo with Mio's file", kerneltest.Groups(t, flattenedGroups(t)), providerMembers)
 }

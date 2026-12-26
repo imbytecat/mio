@@ -12,7 +12,7 @@ import type { Message, UnknownEnum } from "@bufbuild/protobuf";
  * Describes the file mio/v1/rule_set.proto.
  */
 export const file_mio_v1_rule_set: GenFile = /*@__PURE__*/
-  fileDesc("ChVtaW8vdjEvcnVsZV9zZXQucHJvdG8SBm1pby52MSKpAQoLUnVsZVNldFNwZWMSDAoEbmFtZRgBIAEoCRIhCgRraW5kGAIgASgOMhMubWlvLnYxLlJ1bGVTZXRLaW5kEiYKCGJlaGF2aW9yGAMgASgOMhQubWlvLnYxLlJ1bGVCZWhhdmlvchIMCgRub3RlGAQgASgJEgsKA3VybBgFIAEoCRIYChBpbnRlcnZhbF9zZWNvbmRzGAYgASgFEgwKBHRleHQYByABKAkinwEKB1J1bGVTZXQSCgoCaWQYASABKAkSIQoEc3BlYxgCIAEoCzITLm1pby52MS5SdWxlU2V0U3BlYxIPCgdjcmVhdGVkGAMgASgDEg8KB3VwZGF0ZWQYBCABKAMSIgoFc3RhdGUYBSABKAsyEy5taW8udjEuU291cmNlU3RhdGUSEAoIcmVzb2x2ZXMYBiABKAgSDQoFdXNlcnMYByADKAkiKwoMUnVsZVNldEVudHJ5Eg0KBWVudHJ5GAEgASgJEgwKBGZyb20YAiABKAkiXAoMU2tpcHBlZFJ1bGVzEh4KBGtpbmQYASABKA4yEC5taW8udjEuU2tpcEtpbmQSDgoGcmVhc29uGAIgASgJEg0KBWNvdW50GAMgASgFEg0KBWxpbmVzGAQgAygJIhUKE0xpc3RSdWxlU2V0c1JlcXVlc3QiOgoUTGlzdFJ1bGVTZXRzUmVzcG9uc2USIgoJcnVsZV9zZXRzGAEgAygLMg8ubWlvLnYxLlJ1bGVTZXQiOQoUQ3JlYXRlUnVsZVNldFJlcXVlc3QSIQoEc3BlYxgBIAEoCzITLm1pby52MS5SdWxlU2V0U3BlYyI6ChVDcmVhdGVSdWxlU2V0UmVzcG9uc2USIQoIcnVsZV9zZXQYASABKAsyDy5taW8udjEuUnVsZVNldCJFChRVcGRhdGVSdWxlU2V0UmVxdWVzdBIKCgJpZBgBIAEoCRIhCgRzcGVjGAIgASgLMhMubWlvLnYxLlJ1bGVTZXRTcGVjIjoKFVVwZGF0ZVJ1bGVTZXRSZXNwb25zZRIhCghydWxlX3NldBgBIAEoCzIPLm1pby52MS5SdWxlU2V0IiIKFERlbGV0ZVJ1bGVTZXRSZXF1ZXN0EgoKAmlkGAEgASgJIhcKFURlbGV0ZVJ1bGVTZXRSZXNwb25zZSIjChVSZWZyZXNoUnVsZVNldFJlcXVlc3QSCgoCaWQYASABKAkiOwoWUmVmcmVzaFJ1bGVTZXRSZXNwb25zZRIhCghydWxlX3NldBgBIAEoCzIPLm1pby52MS5SdWxlU2V0IkkKFVByZXZpZXdSdWxlU2V0UmVxdWVzdBIhCgRzcGVjGAEgASgLMhMubWlvLnYxLlJ1bGVTZXRTcGVjEg0KBXF1ZXJ5GAIgASgJIssCChZQcmV2aWV3UnVsZVNldFJlc3BvbnNlEiIKBXN0YXRlGAEgASgLMhMubWlvLnYxLlNvdXJjZVN0YXRlEiEKA2ZpdBgCIAEoDjIULm1pby52MS5SdWxlQmVoYXZpb3ISOAoFa2VlcHMYAyADKAsyKS5taW8udjEuUHJldmlld1J1bGVTZXRSZXNwb25zZS5LZWVwc0VudHJ5EhEKCWNvbnZlcnRlZBgEIAEoBRIQCghyZXNvbHZlcxgFIAEoCBIPCgdtYXRjaGVkGAYgASgFEiUKB2VudHJpZXMYByADKAsyFC5taW8udjEuUnVsZVNldEVudHJ5EiUKB3NraXBwZWQYCCADKAsyFC5taW8udjEuU2tpcHBlZFJ1bGVzGiwKCktlZXBzRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgFOgI4ASpgCgtSdWxlU2V0S2luZBIdChlSVUxFX1NFVF9LSU5EX1VOU1BFQ0lGSUVEEAASGAoUUlVMRV9TRVRfS0lORF9NQU5VQUwQARIYChRSVUxFX1NFVF9LSU5EX1JFTU9URRACKn4KDFJ1bGVCZWhhdmlvchIdChlSVUxFX0JFSEFWSU9SX1VOU1BFQ0lGSUVEEAASGAoUUlVMRV9CRUhBVklPUl9ET01BSU4QARIYChRSVUxFX0JFSEFWSU9SX0lQQ0lEUhACEhsKF1JVTEVfQkVIQVZJT1JfQ0xBU1NJQ0FMEAMqhAEKCFNraXBLaW5kEhkKFVNLSVBfS0lORF9VTlNQRUNJRklFRBAAEhQKEFNLSVBfS0lORF9NSVNGSVQQARIZChVTS0lQX0tJTkRfVU5TVVBQT1JURUQQAhIVChFTS0lQX0tJTkRfSU5WQUxJRBADEhUKEVNLSVBfS0lORF9JR05PUkVEEAQy5wMKDlJ1bGVTZXRTZXJ2aWNlEkkKDExpc3RSdWxlU2V0cxIbLm1pby52MS5MaXN0UnVsZVNldHNSZXF1ZXN0GhwubWlvLnYxLkxpc3RSdWxlU2V0c1Jlc3BvbnNlEkwKDUNyZWF0ZVJ1bGVTZXQSHC5taW8udjEuQ3JlYXRlUnVsZVNldFJlcXVlc3QaHS5taW8udjEuQ3JlYXRlUnVsZVNldFJlc3BvbnNlEkwKDVVwZGF0ZVJ1bGVTZXQSHC5taW8udjEuVXBkYXRlUnVsZVNldFJlcXVlc3QaHS5taW8udjEuVXBkYXRlUnVsZVNldFJlc3BvbnNlEkwKDURlbGV0ZVJ1bGVTZXQSHC5taW8udjEuRGVsZXRlUnVsZVNldFJlcXVlc3QaHS5taW8udjEuRGVsZXRlUnVsZVNldFJlc3BvbnNlEk8KDlJlZnJlc2hSdWxlU2V0Eh0ubWlvLnYxLlJlZnJlc2hSdWxlU2V0UmVxdWVzdBoeLm1pby52MS5SZWZyZXNoUnVsZVNldFJlc3BvbnNlEk8KDlByZXZpZXdSdWxlU2V0Eh0ubWlvLnYxLlByZXZpZXdSdWxlU2V0UmVxdWVzdBoeLm1pby52MS5QcmV2aWV3UnVsZVNldFJlc3BvbnNlQn4KCmNvbS5taW8udjFCDFJ1bGVTZXRQcm90b1ABWilnaXRodWIuY29tL2ltYnl0ZWNhdC9taW8vZ2VuL21pby92MTttaW92MaICA01YWKoCBk1pby5WMcoCBk1pb1xWMeICEk1pb1xWMVxHUEJNZXRhZGF0YeoCB01pbzo6VjFiBnByb3RvMw", [file_mio_v1_source]);
+  fileDesc("ChVtaW8vdjEvcnVsZV9zZXQucHJvdG8SBm1pby52MSKBAQoLUnVsZVNldFNwZWMSDAoEbmFtZRgBIAEoCRIhCgRraW5kGAIgASgOMhMubWlvLnYxLlJ1bGVTZXRLaW5kEgwKBG5vdGUYAyABKAkSCwoDdXJsGAQgASgJEhgKEGludGVydmFsX3NlY29uZHMYBSABKAUSDAoEdGV4dBgGIAEoCSKsAQoHUnVsZVNldBIKCgJpZBgBIAEoCRILCgNyZXYYAiABKAMSIQoEc3BlYxgDIAEoCzITLm1pby52MS5SdWxlU2V0U3BlYxIPCgdjcmVhdGVkGAQgASgDEg8KB3VwZGF0ZWQYBSABKAMSIgoFc3RhdGUYBiABKAsyEy5taW8udjEuU291cmNlU3RhdGUSEAoIcmVzb2x2ZXMYByABKAgSDQoFdXNlcnMYCCADKAkiKgoMUnVsZVNldEVudHJ5EgwKBHJ1bGUYASABKAkSDAoEZnJvbRgCIAEoCSJcCgxTa2lwcGVkUnVsZXMSHgoEa2luZBgBIAEoDjIQLm1pby52MS5Ta2lwS2luZBIOCgZyZWFzb24YAiABKAkSDQoFY291bnQYAyABKAUSDQoFbGluZXMYBCADKAkiFQoTTGlzdFJ1bGVTZXRzUmVxdWVzdCI6ChRMaXN0UnVsZVNldHNSZXNwb25zZRIiCglydWxlX3NldHMYASADKAsyDy5taW8udjEuUnVsZVNldCI5ChRDcmVhdGVSdWxlU2V0UmVxdWVzdBIhCgRzcGVjGAEgASgLMhMubWlvLnYxLlJ1bGVTZXRTcGVjIjoKFUNyZWF0ZVJ1bGVTZXRSZXNwb25zZRIhCghydWxlX3NldBgBIAEoCzIPLm1pby52MS5SdWxlU2V0IlIKFFVwZGF0ZVJ1bGVTZXRSZXF1ZXN0EgoKAmlkGAEgASgJEgsKA3JldhgCIAEoAxIhCgRzcGVjGAMgASgLMhMubWlvLnYxLlJ1bGVTZXRTcGVjIjoKFVVwZGF0ZVJ1bGVTZXRSZXNwb25zZRIhCghydWxlX3NldBgBIAEoCzIPLm1pby52MS5SdWxlU2V0IiIKFERlbGV0ZVJ1bGVTZXRSZXF1ZXN0EgoKAmlkGAEgASgJIhcKFURlbGV0ZVJ1bGVTZXRSZXNwb25zZSIjChVSZWZyZXNoUnVsZVNldFJlcXVlc3QSCgoCaWQYASABKAkiOwoWUmVmcmVzaFJ1bGVTZXRSZXNwb25zZRIhCghydWxlX3NldBgBIAEoCzIPLm1pby52MS5SdWxlU2V0IlUKFVByZXZpZXdSdWxlU2V0UmVxdWVzdBIhCgRzcGVjGAEgASgLMhMubWlvLnYxLlJ1bGVTZXRTcGVjEg0KBXF1ZXJ5GAIgASgJEgoKAmlkGAMgASgJIpsBChZQcmV2aWV3UnVsZVNldFJlc3BvbnNlEiIKBXN0YXRlGAEgASgLMhMubWlvLnYxLlNvdXJjZVN0YXRlEg8KB21hdGNoZWQYAiABKAUSJQoHZW50cmllcxgDIAMoCzIULm1pby52MS5SdWxlU2V0RW50cnkSJQoHc2tpcHBlZBgEIAMoCzIULm1pby52MS5Ta2lwcGVkUnVsZXMqYAoLUnVsZVNldEtpbmQSHQoZUlVMRV9TRVRfS0lORF9VTlNQRUNJRklFRBAAEhgKFFJVTEVfU0VUX0tJTkRfTUFOVUFMEAESGAoUUlVMRV9TRVRfS0lORF9SRU1PVEUQAipuCghTa2lwS2luZBIZChVTS0lQX0tJTkRfVU5TUEVDSUZJRUQQABIZChVTS0lQX0tJTkRfVU5TVVBQT1JURUQQARIVChFTS0lQX0tJTkRfSU5WQUxJRBACEhUKEVNLSVBfS0lORF9JR05PUkVEEAMy5wMKDlJ1bGVTZXRTZXJ2aWNlEkkKDExpc3RSdWxlU2V0cxIbLm1pby52MS5MaXN0UnVsZVNldHNSZXF1ZXN0GhwubWlvLnYxLkxpc3RSdWxlU2V0c1Jlc3BvbnNlEkwKDUNyZWF0ZVJ1bGVTZXQSHC5taW8udjEuQ3JlYXRlUnVsZVNldFJlcXVlc3QaHS5taW8udjEuQ3JlYXRlUnVsZVNldFJlc3BvbnNlEkwKDVVwZGF0ZVJ1bGVTZXQSHC5taW8udjEuVXBkYXRlUnVsZVNldFJlcXVlc3QaHS5taW8udjEuVXBkYXRlUnVsZVNldFJlc3BvbnNlEkwKDURlbGV0ZVJ1bGVTZXQSHC5taW8udjEuRGVsZXRlUnVsZVNldFJlcXVlc3QaHS5taW8udjEuRGVsZXRlUnVsZVNldFJlc3BvbnNlEk8KDlJlZnJlc2hSdWxlU2V0Eh0ubWlvLnYxLlJlZnJlc2hSdWxlU2V0UmVxdWVzdBoeLm1pby52MS5SZWZyZXNoUnVsZVNldFJlc3BvbnNlEk8KDlByZXZpZXdSdWxlU2V0Eh0ubWlvLnYxLlByZXZpZXdSdWxlU2V0UmVxdWVzdBoeLm1pby52MS5QcmV2aWV3UnVsZVNldFJlc3BvbnNlQn4KCmNvbS5taW8udjFCDFJ1bGVTZXRQcm90b1ABWilnaXRodWIuY29tL2ltYnl0ZWNhdC9taW8vZ2VuL21pby92MTttaW92MaICA01YWKoCBk1pby5WMcoCBk1pb1xWMeICEk1pb1xWMVxHUEJNZXRhZGF0YeoCB01pbzo6VjFiBnByb3RvMw", [file_mio_v1_source]);
 
 /**
  * @generated from message mio.v1.RuleSetSpec
@@ -29,27 +29,29 @@ export type RuleSetSpec = Message<"mio.v1.RuleSetSpec"> & {
   kind: RuleSetKind;
 
   /**
-   * @generated from field: mio.v1.RuleBehavior behavior = 3;
-   */
-  behavior: RuleBehavior;
-
-  /**
-   * @generated from field: string note = 4;
+   * What the set is for.
+   *
+   * @generated from field: string note = 3;
    */
   note: string;
 
   /**
-   * @generated from field: string url = 5;
+   * @generated from field: string url = 4;
    */
   url: string;
 
   /**
-   * @generated from field: int32 interval_seconds = 6;
+   * Zero selects the default refresh interval.
+   *
+   * @generated from field: int32 interval_seconds = 5;
    */
   intervalSeconds: number;
 
   /**
-   * @generated from field: string text = 7;
+   * The rules of a manual set, one per line. A file that has them another way
+   * is put into lines.
+   *
+   * @generated from field: string text = 6;
    */
   text: string;
 };
@@ -71,32 +73,42 @@ export type RuleSet = Message<"mio.v1.RuleSet"> & {
   id: string;
 
   /**
-   * @generated from field: mio.v1.RuleSetSpec spec = 2;
+   * Goes up with every change of the spec.
+   *
+   * @generated from field: int64 rev = 2;
+   */
+  rev: bigint;
+
+  /**
+   * @generated from field: mio.v1.RuleSetSpec spec = 3;
    */
   spec?: RuleSetSpec | undefined;
 
   /**
-   * @generated from field: int64 created = 3;
+   * @generated from field: int64 created = 4;
    */
   created: bigint;
 
   /**
-   * @generated from field: int64 updated = 4;
+   * @generated from field: int64 updated = 5;
    */
   updated: bigint;
 
   /**
-   * @generated from field: mio.v1.SourceState state = 5;
+   * @generated from field: mio.v1.SourceState state = 6;
    */
   state?: SourceState | undefined;
 
   /**
-   * @generated from field: bool resolves = 6;
+   * Whether matching on it looks up the addresses of names. It may as long as
+   * nobody knows what is in it.
+   *
+   * @generated from field: bool resolves = 7;
    */
   resolves: boolean;
 
   /**
-   * @generated from field: repeated string users = 7;
+   * @generated from field: repeated string users = 8;
    */
   users: string[];
 };
@@ -113,11 +125,15 @@ export const RuleSetSchema: GenMessage<RuleSet> = /*@__PURE__*/
  */
 export type RuleSetEntry = Message<"mio.v1.RuleSetEntry"> & {
   /**
-   * @generated from field: string entry = 1;
+   * The rule as Clash has it.
+   *
+   * @generated from field: string rule = 1;
    */
-  entry: string;
+  rule: string;
 
   /**
+   * What the list has for it, if that is something else.
+   *
    * @generated from field: string from = 2;
    */
   from: string;
@@ -227,6 +243,8 @@ export const CreateRuleSetResponseSchema: GenMessage<CreateRuleSetResponse> = /*
   messageDesc(file_mio_v1_rule_set, 7);
 
 /**
+ * Fails with ABORTED when the rule set has another revision.
+ *
  * @generated from message mio.v1.UpdateRuleSetRequest
  */
 export type UpdateRuleSetRequest = Message<"mio.v1.UpdateRuleSetRequest"> & {
@@ -236,7 +254,12 @@ export type UpdateRuleSetRequest = Message<"mio.v1.UpdateRuleSetRequest"> & {
   id: string;
 
   /**
-   * @generated from field: mio.v1.RuleSetSpec spec = 2;
+   * @generated from field: int64 rev = 2;
+   */
+  rev: bigint;
+
+  /**
+   * @generated from field: mio.v1.RuleSetSpec spec = 3;
    */
   spec?: RuleSetSpec | undefined;
 };
@@ -342,6 +365,14 @@ export type PreviewRuleSetRequest = Message<"mio.v1.PreviewRuleSetRequest"> & {
    * @generated from field: string query = 2;
    */
   query: string;
+
+  /**
+   * The rule set the spec is for, if there is one. Mio's copy of it is used as
+   * long as the spec has it come from the same place.
+   *
+   * @generated from field: string id = 3;
+   */
+  id: string;
 };
 
 /**
@@ -361,39 +392,19 @@ export type PreviewRuleSetResponse = Message<"mio.v1.PreviewRuleSetResponse"> & 
   state?: SourceState | undefined;
 
   /**
-   * @generated from field: mio.v1.RuleBehavior fit = 2;
-   */
-  fit: RuleBehavior;
-
-  /**
-   * Counts by configuration behavior name.
+   * How many rules the query finds. Entries has the first of them.
    *
-   * @generated from field: map<string, int32> keeps = 3;
-   */
-  keeps: { [key: string]: number };
-
-  /**
-   * @generated from field: int32 converted = 4;
-   */
-  converted: number;
-
-  /**
-   * @generated from field: bool resolves = 5;
-   */
-  resolves: boolean;
-
-  /**
-   * @generated from field: int32 matched = 6;
+   * @generated from field: int32 matched = 2;
    */
   matched: number;
 
   /**
-   * @generated from field: repeated mio.v1.RuleSetEntry entries = 7;
+   * @generated from field: repeated mio.v1.RuleSetEntry entries = 3;
    */
   entries: RuleSetEntry[];
 
   /**
-   * @generated from field: repeated mio.v1.SkippedRules skipped = 8;
+   * @generated from field: repeated mio.v1.SkippedRules skipped = 4;
    */
   skipped: SkippedRules[];
 };
@@ -437,42 +448,6 @@ export const RuleSetKindSchema: GenEnum<RuleSetKind> = /*@__PURE__*/
   enumDesc(file_mio_v1_rule_set, 0);
 
 /**
- * @generated from enum mio.v1.RuleBehavior
- */
-export const RuleBehavior = {
-  /**
-   * @generated from enum value: RULE_BEHAVIOR_UNSPECIFIED = 0;
-   */
-  UNSPECIFIED: 0,
-
-  /**
-   * @generated from enum value: RULE_BEHAVIOR_DOMAIN = 1;
-   */
-  DOMAIN: 1,
-
-  /**
-   * @generated from enum value: RULE_BEHAVIOR_IPCIDR = 2;
-   */
-  IPCIDR: 2,
-
-  /**
-   * @generated from enum value: RULE_BEHAVIOR_CLASSICAL = 3;
-   */
-  CLASSICAL: 3,
-} as const;
-
-/**
- * @generated from enum mio.v1.RuleBehavior
- */
-export type RuleBehavior = (typeof RuleBehavior)[keyof typeof RuleBehavior] | UnknownEnum;
-
-/**
- * Describes the enum mio.v1.RuleBehavior.
- */
-export const RuleBehaviorSchema: GenEnum<RuleBehavior> = /*@__PURE__*/
-  enumDesc(file_mio_v1_rule_set, 1);
-
-/**
  * @generated from enum mio.v1.SkipKind
  */
 export const SkipKind = {
@@ -482,24 +457,19 @@ export const SkipKind = {
   UNSPECIFIED: 0,
 
   /**
-   * @generated from enum value: SKIP_KIND_MISFIT = 1;
+   * @generated from enum value: SKIP_KIND_UNSUPPORTED = 1;
    */
-  MISFIT: 1,
+  UNSUPPORTED: 1,
 
   /**
-   * @generated from enum value: SKIP_KIND_UNSUPPORTED = 2;
+   * @generated from enum value: SKIP_KIND_INVALID = 2;
    */
-  UNSUPPORTED: 2,
+  INVALID: 2,
 
   /**
-   * @generated from enum value: SKIP_KIND_INVALID = 3;
+   * @generated from enum value: SKIP_KIND_IGNORED = 3;
    */
-  INVALID: 3,
-
-  /**
-   * @generated from enum value: SKIP_KIND_IGNORED = 4;
-   */
-  IGNORED: 4,
+  IGNORED: 3,
 } as const;
 
 /**
@@ -511,7 +481,7 @@ export type SkipKind = (typeof SkipKind)[keyof typeof SkipKind] | UnknownEnum;
  * Describes the enum mio.v1.SkipKind.
  */
 export const SkipKindSchema: GenEnum<SkipKind> = /*@__PURE__*/
-  enumDesc(file_mio_v1_rule_set, 2);
+  enumDesc(file_mio_v1_rule_set, 1);
 
 /**
  * Shared rule lists. Preview may fetch a remote list without saving it.

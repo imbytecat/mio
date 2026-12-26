@@ -1,7 +1,7 @@
 Mihomo
 
 sing-box
-changed [proxy-groups 1] sing-box 没有负载均衡组，已改用自动选择组
+changed [proxy-groups 1] sing-box 没有负载均衡组，已改用自动选择组。涉及 1 个策略组：Balance
 lost [tun auto-redirect] 自动重定向（auto-redirect）只能在 Linux 上使用，其他系统的 sing-box 会拒绝启动，因此没有写入。需要时可以在 sing-box 的设置里打开
 lost [tun device] 没有写入 TUN 的网卡名称（device）：名称不合要求时 sing-box 会拒绝启动，例如 macOS 只接受 utun 开头。需要时可以在 sing-box 的设置里填写
 lost [tproxy-port] 透明代理端口（tproxy-port）只能在 Linux 上使用，其他系统的 sing-box 会拒绝启动，因此没有写入。需要时可以在 YAML 的 sing-box 部分加上 tproxy 入站
@@ -9,15 +9,16 @@ lost [hosts] hosts 里的 gw.test 指向的不是 IP 地址，sing-box 不支持
 changed [dns fallback] 填写了备用 DNS 服务器（fallback）时，sing-box 只向第一个 nameserver 查询地址并判断结果，不使用其他 nameserver
 lost [rules 7] sing-box 不支持 IP-SUFFIX 规则，已去掉 1 条规则：IP-SUFFIX,0.0.0.8/8,Proxy
 lost [rules 8] sing-box 不支持 DSCP 规则，已去掉 1 条规则：DSCP,4,DIRECT
-changed [dns enhanced-mode] 没有使用 fake-ip 时，sing-box 嗅探到的域名只用来匹配规则，连接节点时仍使用原来的 IP
+changed [dns enhanced-mode] 没有使用 fake-ip 时，sing-box 交给节点的是 DNS 查到的 IP，Mihomo 交给节点的是域名。查到的 IP 不可靠时，网站会打不开，可以改用 fake-ip
 changed [rules] 经过代理端口的连接只有域名：sing-box 不会为了匹配 IP 规则而解析它，IP 条件都视为不匹配，NOT 里的则视为匹配。经过 TUN 的连接不受影响
 lost [routing-mark] 路由标记（routing-mark）只能在 Linux 上使用，其他系统的 sing-box 会拒绝启动，因此没有写入。需要时可以在 sing-box 的设置里填写
 
 dae
 lost [proxies] dae 不支持 WireGuard 节点，已去掉 1 个节点：WG
-changed [proxy-groups 1] dae 的负载均衡组只能随机选择节点
-changed [proxy-groups 0] dae 的策略组只能包含节点，已去掉其他策略组和 DIRECT 这样的成员。涉及 1 个策略组：Proxy
+changed [proxy-groups 0] dae 的策略组只能包含代理节点，已去掉其他策略组和 DIRECT 这样的成员。涉及 1 个策略组：Proxy
+changed [proxy-groups 1] dae 的负载均衡组只能随机选择节点。涉及 1 个策略组：Balance
 changed [dns] dae 每次只向一个 DNS 服务器查询：填写了多个时，只使用第一个
+changed [dns] dae 分不清连接是自己的 DNS 查询还是来自其他程序，因此到这些 DNS 服务器的连接都使用 DNS 设置里的出口，不看分流规则：10.0.0.53:53、119.29.29.29:53
 lost [rules 5] dae 不支持 PROCESS-PATH-WILDCARD 规则，已去掉 1 条规则：PROCESS-PATH-WILDCARD,*/curl,DIRECT
 lost [rules 7] dae 不支持 IP-SUFFIX 规则，已去掉 1 条规则：IP-SUFFIX,0.0.0.8/8,Proxy
 lost [rules 9] dae 不支持 UID 规则，已去掉 1 条规则：UID,1000,DIRECT

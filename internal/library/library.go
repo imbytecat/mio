@@ -1,0 +1,271 @@
+// Package library is what all profiles share: the sources of nodes, the rule
+// sets and the Geo databases. It has Mio's copies of what comes from
+// elsewhere, reads each of them once, and keeps them current whether or not a
+// profile uses them yet. Changes to an entry reach the devices of every
+// profile that refers to it at once.
+//
+// An entry has one copy of its own. When it is changed to come from somewhere
+// else, it keeps what it has until something comes from there.
+package library
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"sync"
+	"time"
+	"weak"
+
+	"github.com/imbytecat/mio/internal/cache"
+	"github.com/imbytecat/mio/internal/download"
+	"github.com/imbytecat/mio/internal/profile"
+	"github.com/imbytecat/mio/internal/ruleset"
+	"github.com/imbytecat/mio/internal/source"
+	"github.com/imbytecat/mio/internal/store"
+	"github.com/imbytecat/mio/internal/upstream"
+)
+
+type (
+	Source  = store.Entry[source.Spec]
+	RuleSet = store.Entry[ruleset.Spec]
+)
+
+type Library struct {
+	Sources  Shelf[source.Spec]
+	RuleSets Shelf[ruleset.Spec]
+
+	store   *store.Store
+	fetcher *upstream.Fetcher
+	// read has what the content of the library says. Editing a profile looks
+	// at it several times a second.
+	read *cache.Cache
+
+	// databases are the files of Geo databases that are in use, see GeoFile.
+	inUse     sync.Mutex
+	databases map[string]weak.Pointer[store.Snapshot]
+	// moves are the addresses databases are to come from, by their name.
+	moving sync.Mutex
+	moves  map[string]*move
+}
+
+// maxRead is how much text the library remembers the content of, which takes
+// four to eight times the memory. It is plenty for the lists people use.
+const maxRead = 64 << 20
+
+func New(st *store.Store, f *upstream.Fetcher) *Library {
+	return &Library{Sources: Shelf[source.Spec]{store.Sources[source.Spec](st), f}, RuleSets: Shelf[ruleset.Spec]{store.RuleSets[ruleset.Spec](st), f},
+		store: st, fetcher: f, read: cache.New(maxRead), databases: map[string]weak.Pointer[store.Snapshot]{}, moves: map[string]*move{}}
+}
+
+// Shelf has the entries of one kind.
+type Shelf[T spec] struct {
+	store.Shelf[T]
+	fetcher *upstream.Fetcher
+}
+
+// spec describes an entry.
+type spec interface {
+	// Validate says what keeps it from being one.
+	Validate() error
+	// Download is how its content comes; ok is false when that is written in
+	// Mio.
+	Download() (req download.Request, ok bool)
+	// Check fails for a download that has nothing for it.
+	Check(body []byte) error
+	// MaxAge is how long a download stays current.
+	MaxAge() time.Duration
+}
+
+// Invalid is the error for a spec there can be no entry of.
+type Invalid struct{ Err error }
+
+func (e Invalid) Error() string { return e.Err.Error() }
+func (e Invalid) Unwrap() error { return e.Err }
+
+// Add adds an entry.
+func (s Shelf[T]) Add(spec T) (*store.Entry[T], error) {
+	// Without an entry there is no download to wait for.
+	return s.save(context.Background(), "", spec, func() (*store.Entry[T], error) { return s.Shelf.Add(spec) })
+}
+
+// Update changes an entry, unless someone else did since rev. It may have to
+// download what the new spec is for before.
+func (s Shelf[T]) Update(ctx context.Context, id string, rev int64, spec T) (*store.Entry[T], error) {
+	return s.save(ctx, id, spec, func() (*store.Entry[T], error) { return s.Shelf.Update(id, rev, spec) })
+}
+
+func (s Shelf[T]) save(ctx context.Context, id string, spec T, write func() (*store.Entry[T], error)) (*store.Entry[T], error) {
+	if err := spec.Validate(); err != nil {
+		return nil, Invalid{err}
+	}
+	if err := s.fits(ctx, id, spec); err != nil {
+		return nil, Invalid{err}
+	}
+	e, err := write()
+	if err != nil {
+		return nil, err
+	}
+	if req, remote := s.own(e); remote {
+		// What there was to see while someone wrote the spec will do.
+		seen, _ := e.Spec.Download()
+		s.fetcher.Obtain(req, seen, e.Spec.MaxAge())
+	}
+	return e, nil
+}
+
+// Delete removes an entry no profile uses.
+func (s Shelf[T]) Delete(id string) error { return s.Shelf.Delete(id, profile.Uses) }
+
+// fits fails for a spec that is known to give nothing: the devices of every
+// profile with the entry would get no more updates.
+func (s Shelf[T]) fits(ctx context.Context, id string, spec T) error {
+	from := s.shows(id, spec)
+	if len(from) == 0 {
+		return nil
+	}
+	now := s.fetcher.Load(from[0])
+	if len(from) > 1 {
+		// An entry whose copy will do goes on as before, whatever there is now.
+		var err error
+		if old := s.fetcher.Load(from[1]); old != nil {
+			if err = spec.Check(old.Body); err == nil {
+				return nil
+			}
+		}
+		if now == nil {
+			if now, _ = s.fetcher.Fetch(ctx, from[0]); now == nil {
+				return err
+			}
+		}
+	}
+	if now == nil {
+		return nil
+	}
+	return spec.Check(now.Body)
+}
+
+// own is the download of an entry.
+func (s Shelf[T]) own(e *store.Entry[T]) (download.Request, bool) {
+	req, remote := e.Spec.Download()
+	req.For, req.Check = e.ID, e.Spec.Check
+	return req, remote
+}
+
+// shows are the downloads to see from what a spec gives that is not saved yet,
+// the better one first; none when that is written in Mio. An entry has a copy
+// of what comes from the same place, unless the last download brought nothing,
+// or nothing for the entry as it is: that takes one for the spec itself. Until
+// there is one, devices have the copy, wherever it is from.
+func (s Shelf[T]) shows(id string, spec T) []download.Request {
+	req, remote := spec.Download()
+	if !remote {
+		return nil
+	}
+	if id != "" {
+		own := req
+		own.For = id
+		switch sn := s.fetcher.State(own); {
+		case sn == nil || sn.Fetched == 0:
+		case sn.Way == req.Way() && sn.Error == "":
+			return []download.Request{own}
+		case sn.Way == req.Way() || s.asks(id, req):
+			return []download.Request{req, own}
+		}
+	}
+	return []download.Request{req}
+}
+
+// asks reports whether an entry, as it is saved, asks for a download.
+func (s Shelf[T]) asks(id string, req download.Request) bool {
+	e, err := s.Get(id)
+	if err != nil {
+		return false
+	}
+	saved, remote := e.Spec.Download()
+	return remote && saved.Way() == req.Way()
+}
+
+// Refresh downloads an entry now. How that went is in its state.
+func (s Shelf[T]) Refresh(ctx context.Context, e *store.Entry[T]) {
+	if req, remote := s.own(e); remote {
+		s.fetcher.Fetch(ctx, req)
+	}
+}
+
+// What a config says of providers is completed by why there is nothing.
+var (
+	errSlot          = errors.New("尚未关联节点库") // see source.Slot
+	errInlineSource  = errors.New("直接写在配置里，请先导入节点库")
+	errInlineSet     = errors.New("直接写在配置里，请先导入规则库")
+	errUnknownSource = errors.New("引用的来源不存在，可能已被删除")
+	errUnknownSet    = errors.New("引用的规则集不存在，可能已被删除")
+)
+
+// SourceOf finds the source a proxy-provider stands for.
+func (l *Library) SourceOf(p profile.ProxyProvider) (*Source, error) {
+	if p.Slot() {
+		return nil, errSlot
+	}
+	id, ok := p.Library()
+	if !ok {
+		return nil, errInlineSource
+	}
+	src, err := l.Sources.Get(id)
+	if errors.Is(err, store.ErrNotFound) {
+		err = errUnknownSource
+	}
+	return src, err
+}
+
+// RuleSetOf finds the rule set a rule-provider stands for.
+func (l *Library) RuleSetOf(p profile.RuleProvider) (*RuleSet, error) {
+	id, ok := p.Library()
+	if !ok {
+		return nil, errInlineSet
+	}
+	set, err := l.RuleSets.Get(id)
+	if errors.Is(err, store.ErrNotFound) {
+		err = errUnknownSet
+	}
+	return set, err
+}
+
+// Import downloads a config to make a profile of, which the library does not
+// keep.
+func (l *Library) Import(ctx context.Context, url string) ([]byte, error) {
+	return l.fetcher.Get(ctx, url)
+}
+
+// Users names the profiles that use each entry, by its ID: in the draft or in
+// the version devices get.
+func (l *Library) Users() (map[string][]string, error) {
+	list, err := l.store.Profiles()
+	if err != nil {
+		return nil, err
+	}
+	out := map[string][]string{}
+	for _, p := range list {
+		published := 0
+		if p.Published != nil {
+			published = p.Published.Number
+		}
+		version := func() string { return fmt.Sprint(p.DraftRev, published) }
+		uses, err := cache.Get(l.read, "uses "+p.ID, version, func() ([]string, int, error) {
+			full, err := l.store.Profile(p.ID)
+			if err != nil {
+				return nil, 0, err
+			}
+			uses := append(profile.Uses([]byte(full.Draft)), profile.Uses([]byte(full.PublishedBody))...)
+			slices.Sort(uses)
+			return slices.Compact(uses), 0, nil
+		})
+		if err != nil {
+			return nil, err
+		}
+		for _, id := range uses {
+			out[id] = append(out[id], p.Name)
+		}
+	}
+	return out, nil
+}

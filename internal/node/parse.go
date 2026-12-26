@@ -1,12 +1,20 @@
 package node
 
 import (
+	"bytes"
 	"cmp"
+	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
+	"regexp"
 	"slices"
 	"strings"
 
 	"go.yaml.in/yaml/v3"
+
+	"github.com/imbytecat/mio/internal/jsonc"
+	"github.com/imbytecat/mio/internal/yaml/tree"
 )
 
 // Format is how a subscription or a paste writes its nodes.
@@ -29,6 +37,8 @@ const (
 	Loon Format = "loon"
 	// QuanX is Quantumult X's [server_local] section, or its node lines.
 	QuanX Format = "quanx"
+	// WireGuard is a config of WireGuard's own apps.
+	WireGuard Format = "wireguard"
 )
 
 // Label identifies the detected input syntax independently of any output target.
@@ -39,7 +49,7 @@ func (f Format) Label() string {
 	case Links:
 		return "节点链接"
 	case SingBox:
-		return "singbox"
+		return "sing-box"
 	case SIP008:
 		return "SIP008"
 	case Surge:
@@ -48,6 +58,8 @@ func (f Format) Label() string {
 		return "Loon"
 	case QuanX:
 		return "Quantumult X"
+	case WireGuard:
+		return "WireGuard"
 	}
 	return string(f)
 }
@@ -56,11 +68,14 @@ func (f Format) Label() string {
 type Skipped struct {
 	// Line is 1-based, 0 when unknown.
 	Line int
-	// Text is the line as written, or the name of an entry that is not one.
+	// Text is the line as written, or what tells an entry that is not one.
 	Text string
 	// Name is what the entry calls itself, "" when it does not.
 	Name   string
 	Reason string
+	// Key is the setting of the node that is the reason, "" when it is not
+	// about one.
+	Key string
 }
 
 // Result is what a parse found.
@@ -77,7 +92,11 @@ type Result struct {
 func (r *Result) take(n Node, line int, name string) {
 	n, err := usable(n)
 	if err != nil {
-		r.skip(line, name, err.Error())
+		sk := Skipped{Line: line, Text: name, Name: name, Reason: err.Error()}
+		if f := (*Flaw)(nil); errors.As(err, &f) {
+			sk.Key = f.Key
+		}
+		r.Skipped = append(r.Skipped, sk)
 		return
 	}
 	r.Nodes = append(r.Nodes, n)
@@ -85,6 +104,27 @@ func (r *Result) take(n Node, line int, name string) {
 
 func (r *Result) skip(line int, name, reason string) {
 	r.Skipped = append(r.Skipped, Skipped{Line: line, Text: name, Name: name, Reason: reason})
+}
+
+// settle finishes a result: nodes that connect through one that was skipped
+// are skipped as well, and names that repeat get a number, so that every node
+// can be told from the others.
+func (r *Result) settle() {
+	names, gone := make([]string, len(r.Skipped)), make([]bool, len(r.Nodes))
+	for i, s := range r.Skipped {
+		names[i] = s.Name
+	}
+	strand(r.Nodes, gone, names...)
+	kept := r.Nodes[:0]
+	for i, n := range r.Nodes {
+		if gone[i] {
+			r.skip(0, Str(n["name"]), fmt.Sprintf("前置代理「%s」不可用", Str(n["dialer-proxy"])))
+		} else {
+			kept = append(kept, n)
+		}
+	}
+	r.Nodes = kept
+	uniqueNames(r.Nodes)
 }
 
 // Refused are the nodes among what was skipped. The rest, such as lines with
@@ -99,10 +139,14 @@ func (r Result) Refused() []Skipped {
 	return out
 }
 
-var errUnknown = errors.New("无法识别订阅格式，请检查订阅内容")
-
 // Parse reads a subscription in any supported format.
 func Parse(body []byte) (Result, error) {
+	r, err := parse(body)
+	r.settle()
+	return r, err
+}
+
+func parse(body []byte) (Result, error) {
 	text := clean(string(body))
 	if text == "" {
 		return Result{}, errors.New("订阅内容是空的")
@@ -113,25 +157,26 @@ func Parse(body []byte) (Result, error) {
 	if r, ok := parseStructured(text); ok {
 		return r, nil
 	}
-	if root := yamlRoot(text); root != nil && root.Kind == yaml.MappingNode {
-		if list := valueOf(root, "proxies"); list != nil {
+	root := yamlRoot(text)
+	config := root != nil && root.Kind == yaml.MappingNode
+	if config {
+		if list := tree.Lookup(root, "proxies"); list != nil {
 			return proxyList(list)
 		}
-		// A node line can look like a YAML mapping, with a colon in its name.
-		if r, _ := parseLines(text); len(r.Nodes) > 0 {
-			return r, nil
-		}
-		return Result{}, errors.New("订阅内容缺少 proxies 字段")
 	}
-	if r, recognized := parseLines(text); recognized || len(r.Nodes) > 0 {
+	// A node line can look like a YAML mapping, with a colon in its name.
+	if r, ok := parseLines(text); ok {
 		return r, nil
 	}
-	return Result{}, errUnknown
+	if config {
+		return Result{}, errors.New("订阅内容缺少 proxies 字段")
+	}
+	return Result{}, errors.New("无法识别订阅格式，请检查订阅内容")
 }
 
 // parseStructured reads the texts that are decided by their shape alone: JSON
-// of sing-box and SIP008, and configs of Surge, Loon and Quantumult X, which
-// have sections for their nodes. The bool says the text is one of them.
+// of sing-box and SIP008, and configs of Surge, Loon, Quantumult X and
+// WireGuard, which have sections. The bool says the text is one of them.
 func parseStructured(text string) (Result, bool) {
 	if r, ok := parseJSON(text); ok {
 		return r, true
@@ -140,64 +185,89 @@ func parseStructured(text string) (Result, bool) {
 		r, _ := parseLinesPlain(text)
 		return r, true
 	}
-	return Result{}, false
+	return parseWireGuard(text)
 }
 
 // ParsePasted reads what people paste into the panel: anything Parse
-// reads, a list of proxies or a single proxy.
+// reads, a list of proxies or a single proxy. Pasting nothing usable is a
+// mistake.
 func ParsePasted(text string) (Result, error) {
-	text = clean(text)
+	r, err := parsePasted(clean(text))
+	if err != nil {
+		return r, err
+	}
+	if r.settle(); len(r.Nodes) > 0 {
+		return r, nil
+	}
+	if refused := r.Refused(); len(refused) > 0 {
+		return r, errors.New("没有可用的节点：" + refused[0].Reason)
+	}
+	if slices.ContainsFunc(r.Skipped, func(s Skipped) bool { return s.Reason == notProxy }) {
+		return r, errors.New(notProxy)
+	}
+	return r, errors.New("未识别到节点，请检查分享链接或节点配置")
+}
+
+func parsePasted(text string) (Result, error) {
+	text = listed(text)
 	if r, ok := parseStructured(text); ok {
-		return pastedNodes(r)
+		return r, nil
 	}
 	if root := yamlRoot(text); root != nil {
 		switch root.Kind {
 		case yaml.MappingNode:
-			if list := valueOf(root, "proxies"); list != nil {
-				r, err := proxyList(list)
-				if err != nil {
-					return r, err
-				}
-				return pastedNodes(r)
+			if list := tree.Lookup(root, "proxies"); list != nil {
+				return proxyList(list)
 			}
-			if valueOf(root, "type") != nil || valueOf(root, "server") != nil {
-				return pastedNodes(proxies(root))
+			if tree.Lookup(root, "type") != nil || tree.Lookup(root, "server") != nil {
+				return proxies(root), nil
 			}
 			if r, _ := parseLines(text); len(r.Nodes) > 0 {
 				return r, nil
 			}
 			return Result{}, errors.New("请粘贴单个节点、节点列表，或含 proxies 的配置")
 		case yaml.SequenceNode:
-			return pastedNodes(proxies(root.Content...))
+			// It may be links with a dash in front of each.
+			r := proxies(root.Content...)
+			if links, _ := parseLines(text); len(r.Nodes) == 0 && len(links.Nodes) > 0 {
+				r = links
+			}
+			return r, nil
 		}
 	}
 	r, _ := parseLines(text)
-	return pastedNodes(r)
+	return r, nil
 }
 
-// pastedNodes insists on a node, as pasting nothing usable is a mistake.
-func pastedNodes(r Result) (Result, error) {
-	if len(r.Nodes) > 0 {
-		return r, nil
+// objects is the place between two objects in lines of their own.
+var objects = regexp.MustCompile(`\}[ \t]*\n\s*\{`)
+
+// listed makes a list of objects copied out of a longer one, which have commas
+// or lines between them, and often a comma behind the last.
+func listed(text string) string {
+	if !strings.HasPrefix(text, "{") || jsonc.Strict([]byte(text)) != nil || yamlRoot(text) != nil {
+		return text
 	}
-	if refused := r.Refused(); len(refused) > 0 {
-		return r, errors.New("没有可用的节点：" + refused[0].Reason)
+	list := "[" + objects.ReplaceAllString(text, "},\n{") + "\n]"
+	if jsonc.Strict([]byte(list)) == nil && yamlRoot(list) == nil {
+		return text
 	}
-	return r, errors.New("未识别到节点，请检查分享链接或节点配置")
+	return list
 }
 
 // notNodes are the reasons that say nothing about a node.
-var notNodes = []string{notNode, notLine, notShared}
+var notNodes = []string{notNode, notLine, notShared, notProxy}
 
 const (
 	notNode   = "不是节点"
 	notLine   = "无法识别"
 	notShared = "不是分享链接"
+	notProxy  = "这是网址，不是节点链接"
 )
 
 func clean(text string) string {
 	text = strings.TrimPrefix(validText(text), "\ufeff")
-	return strings.TrimSpace(strings.ReplaceAll(text, "\r\n", "\n"))
+	return strings.TrimSpace(strings.NewReplacer("\r\n", "\n", "\r", "\n").Replace(text))
 }
 
 // validText replaces what is not UTF-8, which neither the API nor a config
@@ -206,35 +276,52 @@ func validText(s string) string { return strings.ToValidUTF8(s, "\ufffd") }
 
 // yamlRoot is the top node of text read as YAML, nil when it is not YAML.
 func yamlRoot(text string) *yaml.Node {
-	var doc yaml.Node
-	if yaml.Unmarshal([]byte(text), &doc) != nil || len(doc.Content) == 0 {
+	doc, err := document([]byte(text))
+	if err != nil {
+		doc, err = document(plainJSON(text))
+	}
+	if err != nil || len(doc.Content) == 0 {
 		return nil
 	}
 	return doc.Content[0]
 }
 
-func valueOf(m *yaml.Node, key string) *yaml.Node {
-	for i := 0; i+1 < len(m.Content); i += 2 {
-		if m.Content[i].Value == key {
-			return m.Content[i+1]
-		}
+// document reads the first document in a text. Unlike yaml.Unmarshal, it
+// fails when there is something behind it that is none: a line such as
+// "[SS] HK = ss, …" starts like a list.
+func document(text []byte) (*yaml.Node, error) {
+	var doc, next yaml.Node
+	in := yaml.NewDecoder(bytes.NewReader(text))
+	if err := in.Decode(&doc); err != nil {
+		return nil, err
 	}
-	return nil
+	if err := in.Decode(&next); err != nil && err != io.EOF {
+		return nil, err
+	}
+	return &doc, nil
 }
 
-// resolved is what an alias stands for, or the node itself.
-func resolved(n *yaml.Node) *yaml.Node {
-	if n.Kind == yaml.AliasNode && n.Alias != nil {
-		return n.Alias
+// plainJSON writes JSON again, without the escapes that YAML does not have:
+// those of slashes, and those that take two for one character. It gives
+// nothing for what is not JSON.
+func plainJSON(text string) []byte {
+	in := json.NewDecoder(strings.NewReader(text))
+	in.UseNumber()
+	var v, more any
+	var out bytes.Buffer
+	if in.Decode(&v) == nil && in.Decode(&more) == io.EOF {
+		to := json.NewEncoder(&out)
+		to.SetEscapeHTML(false)
+		_ = to.Encode(v)
 	}
-	return n
+	return out.Bytes()
 }
 
 // values counts the values of a YAML node, with what its aliases stand for,
 // up to a limit.
 func values(n *yaml.Node, limit int) int {
 	count := 1
-	for _, c := range resolved(n).Content {
+	for _, c := range tree.Follow(n).Content {
 		if count == limit {
 			break
 		}
@@ -256,7 +343,7 @@ const (
 func proxies(list ...*yaml.Node) Result {
 	r, left := Result{Format: Clash, Nodes: []Node{}}, listValues
 	for _, item := range list {
-		m := resolved(item)
+		m := tree.Follow(item)
 		if m.Kind != yaml.MappingNode {
 			r.skip(item.Line, m.Value, notNode)
 			continue
@@ -281,7 +368,7 @@ func proxies(list ...*yaml.Node) Result {
 
 // proxyList reads a YAML list of proxies, which can be left empty.
 func proxyList(list *yaml.Node) (Result, error) {
-	list = resolved(list)
+	list = tree.Follow(list)
 	if list.Kind != yaml.SequenceNode && list.Tag != "!!null" {
 		return Result{}, errors.New("proxies 必须为节点列表")
 	}

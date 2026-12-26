@@ -59,13 +59,13 @@ func TestSourceLibrary(t *testing.T) {
 	}
 	filtered := proto.CloneOf(home)
 	filtered.Filter = "nothing"
-	if err := fail(f, f.UpdateSource, &v1.UpdateSourceRequest{Id: set.Id, Spec: filtered}, connect.CodeInvalidArgument); !strings.Contains(err.Message(), "筛选后无可用节点") {
+	if err := fail(f, f.UpdateSource, &v1.UpdateSourceRequest{Id: set.Id, Rev: set.Rev, Spec: filtered}, connect.CodeInvalidArgument); err.Message() != "1 个节点都被筛选条件排除，例如「家宽」" || detail[*v1.InvalidRule](t, err).Key != "filter" {
 		t.Errorf("empty filter: %v", err)
 	}
-	fail(f, f.UpdateSource, &v1.UpdateSourceRequest{Id: sub.Id, Spec: home}, connect.CodeInvalidArgument)
+	fail(f, f.UpdateSource, &v1.UpdateSourceRequest{Id: sub.Id, Rev: sub.Rev, Spec: home}, connect.CodeInvalidArgument)
 
 	var list []*v1.Source
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(time.Minute)
 	for {
 		list = call(f, f.ListSources, &v1.ListSourcesRequest{}).Sources
 		if len(list) == 2 && list[0].State.Status == ready || time.Now().After(deadline) {
@@ -80,16 +80,33 @@ func TestSourceLibrary(t *testing.T) {
 	// The panel previews a source being edited.
 	edited := proto.CloneOf(airport)
 	edited.Filter = "HK"
-	preview := call(f, f.PreviewSource, &v1.PreviewSourceRequest{Spec: edited})
+	preview := call(f, f.PreviewSource, &v1.PreviewSourceRequest{Id: sub.Id, Spec: edited})
 	if len(preview.Nodes) != 2 || preview.Nodes[0].Node.Name != "机场 | HK-1" || preview.Nodes[0].Node.Original != "HK 01" ||
 		preview.Nodes[1].Node.Name != "US 01" || preview.Nodes[1].Dropped != v1.DropReason_DROP_REASON_FILTER || preview.State.Count != 1 || preview.State.Total != 2 {
 		t.Errorf("preview: %v", preview)
 	}
 	edited = proto.CloneOf(airport)
 	edited.Flag = v1.FlagMode_FLAG_MODE_ADD
-	flagged := call(f, f.PreviewSource, &v1.PreviewSourceRequest{Spec: edited})
+	flagged := call(f, f.PreviewSource, &v1.PreviewSourceRequest{Id: sub.Id, Spec: edited})
 	if len(flagged.Nodes) != 2 || flagged.Nodes[0].Node.Name != "🇭🇰 机场 | HK-1" || flagged.Nodes[1].Node.Name != "🇺🇸 机场 | US-1" {
 		t.Errorf("flags: %v", flagged)
+	}
+	// Of an expression that cannot be read it learns which one it is.
+	edited.ExcludeFilter = "("
+	for _, err := range []*connect.Error{
+		fail(f, f.PreviewSource, &v1.PreviewSourceRequest{Id: sub.Id, Spec: edited}, connect.CodeInvalidArgument),
+		fail(f, f.UpdateSource, &v1.UpdateSourceRequest{Id: sub.Id, Rev: sub.Rev, Spec: edited}, connect.CodeInvalidArgument),
+	} {
+		if rule := detail[*v1.InvalidRule](t, err); rule.Key != "exclude-filter" || err.Message() != "正则表达式「(」有误：括号未闭合" {
+			t.Errorf("%v: %v", rule, err)
+		}
+	}
+	// And of a node, which setting is wrong.
+	unfit := proto.CloneOf(home)
+	unfit.Nodes = "- {name: 家宽, type: wireguard, server: a.example.com, port: 51820, private-key: abc, public-key: abc, ip: 10.0.0.2}\n"
+	err := fail(f, f.UpdateSource, &v1.UpdateSourceRequest{Id: set.Id, Rev: set.Rev, Spec: unfit}, connect.CodeInvalidArgument)
+	if bad := detail[*v1.InvalidNode](t, err); bad.Name != "家宽" || bad.Key != "private-key" || err.Message() != "节点「家宽」："+bad.Reason {
+		t.Errorf("%v: %v", bad, err)
 	}
 	regions := call(f, f.ListRegions, &v1.ListRegionsRequest{})
 	if len(regions.Regions) < 40 || regions.Regions[0].Code != "HK" || regions.Regions[0].Name != "香港" || regions.Regions[0].Flag != "🇭🇰" || regions.Notices == "" {
@@ -119,10 +136,10 @@ rules:
 		t.Errorf("HK members: %v", got)
 	}
 	f.publish(p.Id, draft.Rev)
-	link := f.link(p.Id, "手机")
+	device := f.device(p.Id, "手机", "mihomo")
 	// Devices get the nodes as the library processed them, and nothing of
 	// where they come from.
-	resp, body := f.get("/sub/" + link.Token)
+	resp, body := f.get("/sub/" + device.Token)
 	for _, want := range []string{"{name: 机场 | HK-1, ", "udp: true}", "{name: 家宽 ⌂, type: socks5, server: 10.0.0.1, port: 1080, dialer-proxy: HK}",
 		"{name: HK, type: select, proxies: [机场 | HK-1]}", "{name: 回家, type: select, proxies: [家宽 ⌂, DIRECT]}", "- GEOIP,private,家宽 ⌂\n"} {
 		if !strings.Contains(body, want) {
@@ -141,11 +158,16 @@ rules:
 	// Editing a source reaches devices without publishing again.
 	edited = proto.CloneOf(airport)
 	edited.Prefix = "✈ "
-	sub = call(f, f.UpdateSource, &v1.UpdateSourceRequest{Id: sub.Id, Spec: edited}).Source
-	if sub.Spec.Prefix != "✈ " {
+	before := sub.Rev
+	sub = call(f, f.UpdateSource, &v1.UpdateSourceRequest{Id: sub.Id, Rev: before, Spec: edited}).Source
+	if sub.Spec.Prefix != "✈ " || sub.Rev == before {
 		t.Fatalf("update: %v", sub)
 	}
-	if _, body := f.get("/sub/" + link.Token); !strings.Contains(body, "{name: ✈ HK-1, ") {
+	// Someone who still has the old one open does not undo that.
+	if err := fail(f, f.UpdateSource, &v1.UpdateSourceRequest{Id: sub.Id, Rev: before, Spec: airport}, connect.CodeAborted); err.Message() != "内容已在别处修改，请刷新后再试" {
+		t.Errorf("conflict: %v", err)
+	}
+	if _, body := f.get("/sub/" + device.Token); !strings.Contains(body, "{name: ✈ HK-1, ") {
 		t.Errorf("edited source not compiled:\n%s", body)
 	}
 
@@ -160,9 +182,10 @@ rules:
 	// A profile using a source the library does not have cannot be published.
 	gone := strings.Replace(text, source.Ref(set.Id), source.Ref("abcdefghij"), 1)
 	draft = f.draft(p.Id, draft.Rev, gone)
-	// Its nodes never come, so names of them are missing for sure.
-	if d := draft.Inspection.Diagnostics; !hasDiagnostic(d, v1.Severity_SEVERITY_ERROR, "家 引用的来源不存在") ||
-		!hasDiagnostic(d, v1.Severity_SEVERITY_ERROR, "出口 家宽 ⌂ 不存在") || hasDiagnostic(d, v1.Severity_SEVERITY_WARNING, "") {
+	// That is what is wrong. Names of its nodes can be right again once there
+	// is another source.
+	if d := draft.Inspection.Diagnostics; !hasDiagnostic(d, v1.Severity_SEVERITY_ERROR, "来源「家」引用的来源不存在") ||
+		!hasDiagnostic(d, v1.Severity_SEVERITY_WARNING, "出口「家宽 ⌂」不存在，但来源「家」的节点尚未取得，暂无法确认") || errorsIn(d) != 1 {
 		t.Errorf("unknown source: %+v", d)
 	}
 	fail(f, f.Publish, &v1.PublishRequest{Id: p.Id, Rev: draft.Rev}, connect.CodeFailedPrecondition)
@@ -170,13 +193,13 @@ rules:
 	// A shared profile waits for sources of this library, downloading nothing.
 	slot := strings.Replace(text, source.Ref(set.Id), source.Slot, 1)
 	draft = f.draft(p.Id, draft.Rev, slot)
-	if d := draft.Inspection.Diagnostics; !hasDiagnostic(d, v1.Severity_SEVERITY_ERROR, "家 尚未关联节点来源") || hasDiagnostic(d, v1.Severity_SEVERITY_WARNING, "") {
+	if d := draft.Inspection.Diagnostics; !hasDiagnostic(d, v1.Severity_SEVERITY_ERROR, "来源「家」尚未关联节点库") || errorsIn(d) != 1 {
 		t.Errorf("slot: %+v", d)
 	}
-	if st := draft.Inspection.Providers["家"]; st.Status != failedState || st.Error != "尚未关联节点来源" {
+	if st := draft.Inspection.Providers["家"]; st.Status != missingState || st.Error != "尚未关联节点库" {
 		t.Errorf("slot state: %+v", st)
 	}
-	if err := fail(f, f.Compile, &v1.CompileRequest{Text: slot}, connect.CodeInvalidArgument); !strings.Contains(err.Message(), "「家」尚未关联节点来源") {
+	if err := fail(f, f.Compile, &v1.CompileRequest{Text: slot, Target: "mihomo"}, connect.CodeInvalidArgument); !strings.Contains(err.Message(), "来源「家」尚未关联节点库") {
 		t.Errorf("compiled a slot: %v", err)
 	}
 	fail(f, f.Publish, &v1.PublishRequest{Id: p.Id, Rev: draft.Rev}, connect.CodeFailedPrecondition)
@@ -189,15 +212,12 @@ rules:
 	if list = call(f, f.ListSources, &v1.ListSourcesRequest{}).Sources; len(list) != 2 || list[0].Id != sub.Id || list[1].Id != spare.Id {
 		t.Errorf("order: %+v", list)
 	}
-	if _, err := f.store.DB().Exec(`UPDATE upstream SET fetched = fetched - 7 * 86400, attempted = attempted - 7 * 86400`); err != nil {
+	if _, err := f.store.DB().Exec(`UPDATE upstream SET fetched = fetched - 7 * 86400, attempted = attempted - 7 * 86400, changed = changed - 7 * 86400`); err != nil {
 		t.Fatal(err)
 	}
-	f.server.prune()
-	if entry, err := f.server.sources.Get(sub.Id); err != nil || f.server.fetcher.State(entry.Spec.Request()) == nil {
-		t.Errorf("the library's download was pruned: %v", err)
-	}
+	// It is downloaded again, and still the same.
 	sub = call(f, f.RefreshSource, &v1.RefreshSourceRequest{Id: sub.Id}).Source
-	if sub.State.Status != ready || time.Since(time.Unix(sub.State.Fetched, 0)) > time.Minute {
+	if sub.State.Status != ready || time.Since(time.Unix(sub.State.Fetched, 0)) > time.Minute || time.Since(time.Unix(sub.State.Changed, 0)) < 6*24*time.Hour {
 		t.Errorf("refresh: %v", sub.State)
 	}
 }
@@ -216,7 +236,7 @@ func TestSubscriptionProblems(t *testing.T) {
 	if src.State.Status != ready || src.State.Count != 1 || src.State.Total != 1 || src.State.Skipped != 2 {
 		t.Errorf("state: %v", src.State)
 	}
-	preview := call(f, f.PreviewSource, &v1.PreviewSourceRequest{Spec: src.Spec})
+	preview := call(f, f.PreviewSource, &v1.PreviewSourceRequest{Id: src.Id, Spec: src.Spec})
 	if len(preview.Nodes) != 1 || len(preview.Skipped) != 2 || preview.Skipped[0].Text != "美国" || preview.Skipped[0].Line != 2 ||
 		preview.Skipped[0].Reason != "缺少密码" || preview.Skipped[1].Text != "JP" || strings.Contains(preview.String(), "s3cret") {
 		t.Errorf("preview: %v", preview)
@@ -226,7 +246,7 @@ func TestSubscriptionProblems(t *testing.T) {
 	draft := f.draft(p.Id, p.DraftRev, "proxy-providers:\n  机场: {type: http, url: "+source.Ref(src.Id)+
 		"}\nproxy-groups:\n  - {name: P, type: select, include-all: true}\nrules:\n  - MATCH,P\n")
 	f.publish(p.Id, draft.Rev)
-	link := f.link(p.Id, "手机")
+	device := f.device(p.Id, "手机", "mihomo")
 	for junk, want := range map[string]string{
 		"<html>502</html>": "网页", "# maintenance": "无法识别", `{"error": "busy"}`: "proxies", "proxies: []": "没有节点", "trojan://a.example:443#a": "缺少密码",
 	} {
@@ -235,10 +255,60 @@ func TestSubscriptionProblems(t *testing.T) {
 		if src.State.Status != staleState || src.State.Count != 1 || !strings.Contains(src.State.Error, want) {
 			t.Errorf("%s: %v", junk, src.State)
 		}
-		if resp, file := f.get("/sub/" + link.Token); resp.StatusCode != 200 || !strings.Contains(file, "{name: 香港, type: trojan") {
+		if resp, file := f.get("/sub/" + device.Token); resp.StatusCode != 200 || !strings.Contains(file, "{name: 香港, type: trojan") {
 			t.Errorf("%s: %d\n%s", junk, resp.StatusCode, file)
 		}
 	}
+}
+
+// A subscription that moves to another address keeps its nodes until there are
+// some from there.
+func TestMovedSubscription(t *testing.T) {
+	f := newFixture(t)
+	f.login()
+	spec := &v1.SourceSpec{Name: "机场", Kind: subscription, Url: f.upstream.URL + "/sub2"}
+	src := f.source(spec)
+	p := f.template("家里", "blank").Info
+	draft := f.draft(p.Id, p.DraftRev, "proxy-providers:\n  a: {type: http, url: "+source.Ref(src.Id)+
+		"}\nproxy-groups:\n  - {name: P, type: select, include-all: true}\nrules:\n  - MATCH,P\n")
+	f.publish(p.Id, draft.Rev)
+	device := f.device(p.Id, "手机", "mihomo").Token
+	served := func(want string) {
+		t.Helper()
+		if resp, body := f.get("/sub/" + device); resp.StatusCode != http.StatusOK || !strings.Contains(body, want) {
+			t.Errorf("%d, no %s\n%s", resp.StatusCode, want, body)
+		}
+	}
+	served("server: 1.1.1.1")
+	state := func(done func(st *v1.SourceState) bool) *v1.SourceState {
+		t.Helper()
+		for deadline := time.Now().Add(time.Minute); ; time.Sleep(10 * time.Millisecond) {
+			if st := call(f, f.ListSources, &v1.ListSourcesRequest{}).Sources[0].State; done(st) || time.Now().After(deadline) {
+				return st
+			}
+		}
+	}
+	spec.Url = f.upstream.URL + "/moved"
+	src = call(f, f.UpdateSource, &v1.UpdateSourceRequest{Id: src.Id, Rev: src.Rev, Spec: spec}).Source
+	if st := state(func(st *v1.SourceState) bool { return st.Error != "" && !st.Refreshing }); st.Status != staleState || st.Count != 2 || !strings.Contains(st.Error, "404") {
+		t.Errorf("nothing there: %v", st)
+	}
+	served("server: 1.1.1.1")
+
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		io.WriteString(w, strings.ReplaceAll(upstreamProxies, "1.1.1.1", "3.3.3.3"))
+	}))
+	defer other.Close()
+	spec.Url = other.URL
+	call(f, f.UpdateSource, &v1.UpdateSourceRequest{Id: src.Id, Rev: src.Rev, Spec: spec})
+	if st := state(func(st *v1.SourceState) bool { return st.Status == ready && !st.Refreshing }); st.Error != "" || st.Count != 2 {
+		t.Errorf("moved: %v", st)
+	}
+	served("server: 3.3.3.3")
+}
+
+func errorsIn(list []*v1.Diagnostic) int {
+	return len(slices.DeleteFunc(slices.Clone(list), func(d *v1.Diagnostic) bool { return d.Level != v1.Severity_SEVERITY_ERROR }))
 }
 
 func hasDiagnostic(list []*v1.Diagnostic, level v1.Severity, msg string) bool {
@@ -259,35 +329,31 @@ func TestSourceDownloadProxy(t *testing.T) {
 
 	spec := &v1.SourceSpec{Name: "机场", Kind: subscription, Url: f.upstream.URL + "/sub"}
 	src := f.source(spec)
-	wait := func(ok func() bool) {
+	wait := func(ok func(st *v1.SourceState) bool) {
 		t.Helper()
-		for deadline := time.Now().Add(5 * time.Second); !ok(); time.Sleep(20 * time.Millisecond) {
+		for deadline := time.Now().Add(time.Minute); !ok(call(f, f.ListSources, &v1.ListSourcesRequest{}).Sources[0].State); time.Sleep(20 * time.Millisecond) {
 			if time.Now().After(deadline) {
 				t.Fatal("timed out")
 			}
 		}
 	}
-	wait(func() bool {
-		call(f, f.ListSources, &v1.ListSourcesRequest{})
-		return f.server.fetcher.State(source.Spec{URL: f.upstream.URL + "/sub"}.Request()) != nil
-	})
+	// It needs a header, which this one lacks.
+	wait(func(st *v1.SourceState) bool { return st.Status == failedState })
 
 	// Typed as host:port, the way proxy ports are usually given.
 	spec.Proxy = strings.TrimPrefix(proxy.URL, "http://")
-	src = call(f, f.UpdateSource, &v1.UpdateSourceRequest{Id: src.Id, Spec: spec}).Source
+	src = call(f, f.UpdateSource, &v1.UpdateSourceRequest{Id: src.Id, Rev: src.Rev, Spec: spec}).Source
 	if src.Spec.Proxy != proxy.URL {
 		t.Fatalf("set proxy: %v", src)
 	}
-	wait(func() bool {
-		return hits.Load() > 0 && !f.server.fetcher.Running(source.Spec{URL: f.upstream.URL + "/sub"}.Request())
-	})
+	wait(func(st *v1.SourceState) bool { return hits.Load() == 1 && st.Status == ready })
 	spec.Proxy = proxy.URL
-	preview := call(f, f.PreviewSource, &v1.PreviewSourceRequest{Spec: spec})
+	preview := call(f, f.PreviewSource, &v1.PreviewSourceRequest{Id: src.Id, Spec: spec})
 	if len(preview.Nodes) != 1 || preview.Nodes[0].Node.Name != "经代理" {
 		t.Errorf("nodes after the proxy download: %v", preview)
 	}
 	spec.Proxy = "ftp://x"
-	if err := fail(f, f.UpdateSource, &v1.UpdateSourceRequest{Id: src.Id, Spec: spec}, connect.CodeInvalidArgument); !strings.Contains(err.Message(), "代理地址") {
+	if err := fail(f, f.UpdateSource, &v1.UpdateSourceRequest{Id: src.Id, Rev: src.Rev, Spec: spec}, connect.CodeInvalidArgument); !strings.Contains(err.Message(), "代理地址") {
 		t.Errorf("bad proxy: %v", err)
 	}
 }

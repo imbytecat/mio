@@ -60,7 +60,7 @@ description = "Have the official clients read what Mio writes for them"
 run = "go test -count=1 ./internal/... -run 'In(Mihomo|SingBox|Dae)$'"
 
 [tasks."test:kernel".tools]
-"github:MetaCubeX/mihomo" = "1.19.35"
+"github:MetaCubeX/mihomo" = "1.19.36"
 "github:SagerNet/sing-box" = "1.14.11"
 "github:daeuniverse/dae" = { version = "2.1.3", os = ["linux"] }
 
@@ -83,6 +83,34 @@ pnpm --dir web audit || status=1
 exit $status
 """
 
+[tasks.licenses]
+description = "Collect the licenses of what a built Mio is made of"
+run = """
+set -eu
+section() { printf '\\n## %s\\n\\n' "$1"; shift; [ $# = 0 ] || cat "$@"; }
+mkdir -p dist
+{
+  cat web/dist/.vite/license.md
+  # These have it in their sources instead of a file. The text of the Apache
+  # license is below, with the Go modules.
+  for file in @bufbuild/protobuf/dist/esm/index.js @bufbuild/protobuf/dist/esm/wire/varint.js \
+    @connectrpc/connect/dist/esm/index.js @connectrpc/connect-web/dist/esm/index.js; do
+    section "${file%/dist/*}"
+    awk '!/^[/][/]/ { exit } { sub("^// ?", ""); print }' "web/node_modules/$file"
+  done
+  # The list of the panel only knows scripts, not styles and fonts.
+  for dir in web/node_modules/tailwindcss web/node_modules/tw-animate-css web/node_modules/@fontsource-variable/* \
+    web/node_modules/@sableclient/twemoji-font; do
+    section "${dir#web/node_modules/}" "$dir"/LICENSE*
+  done
+  section Go "$(go env GOROOT)/LICENSE"
+  go list -tags release -deps -f '{% raw %}{{with .Module}}{{if .Version}}{{.Path}} {{.Version}} {{.Dir}}{{end}}{{end}}{% endraw %}' ./cmd/mio | sort -u |
+    while read -r name version dir; do
+      section "$name $version" $(find "$dir" -maxdepth 1 -type f ! -name '*.go' '(' -iname 'licen[cs]e*' -o -iname 'copying*' -o -iname 'notice*' ')' | sort)
+    done
+} > dist/THIRD-PARTY-LICENSES.md
+"""
+
 [tasks.image]
 description = "Build the container image for this machine"
 depends = ["build:web"]
@@ -93,7 +121,9 @@ run = ["goreleaser build --snapshot --clean --single-target", "docker build -t m
 description = "Release a pushed main commit: mise run release 6.0.0"
 usage = 'arg "<version>"'
 run = [
-  "git fetch -q origin main",
+  """echo "$usage_version" | grep -qxE '[0-9]+[.][0-9]+[.][0-9]+(-[0-9A-Za-z.-]+)?' || { echo 'A version is written like 6.0.0 or 6.0.0-rc.1' >&2; exit 1; }""",
+  # With all tags. The one of the nightly moves.
+  "git fetch -q --tags --force origin main",
   "git merge-base --is-ancestor HEAD origin/main",
   # Everyone gets the version released last.
   'test "$({ git tag --list "v*" | grep -v -- -; echo "v${usage_version}"; } | sort -V | tail -n 1)" = "v${usage_version}"',

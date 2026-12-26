@@ -22,15 +22,21 @@ const (
 )
 
 type GeoDatabase struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	Url           string                 `protobuf:"bytes,2,opt,name=url,proto3" json:"url,omitempty"`
-	IsDefault     bool                   `protobuf:"varint,3,opt,name=is_default,json=isDefault,proto3" json:"is_default,omitempty"`
-	Profiles      []string               `protobuf:"bytes,4,rep,name=profiles,proto3" json:"profiles,omitempty"`
-	Fetched       int64                  `protobuf:"varint,5,opt,name=fetched,proto3" json:"fetched,omitempty"`
-	Size          int64                  `protobuf:"varint,6,opt,name=size,proto3" json:"size,omitempty"`
-	Error         string                 `protobuf:"bytes,7,opt,name=error,proto3" json:"error,omitempty"`
-	Refreshing    bool                   `protobuf:"varint,8,opt,name=refreshing,proto3" json:"refreshing,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// geoip, geosite, mmdb or asn.
+	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Url  string `protobuf:"bytes,2,opt,name=url,proto3" json:"url,omitempty"`
+	// Where it comes from unless someone chose another address.
+	DefaultUrl string `protobuf:"bytes,3,opt,name=default_url,json=defaultUrl,proto3" json:"default_url,omitempty"`
+	Fetched    int64  `protobuf:"varint,4,opt,name=fetched,proto3" json:"fetched,omitempty"`
+	Size       int64  `protobuf:"varint,5,opt,name=size,proto3" json:"size,omitempty"`
+	// Why the last download failed.
+	Error      string `protobuf:"bytes,6,opt,name=error,proto3" json:"error,omitempty"`
+	Refreshing bool   `protobuf:"varint,7,opt,name=refreshing,proto3" json:"refreshing,omitempty"`
+	// The address it comes from as soon as there is a copy from there, and why
+	// there is none if that failed. It stays where it is until then.
+	NextUrl       string `protobuf:"bytes,8,opt,name=next_url,json=nextUrl,proto3" json:"next_url,omitempty"`
+	NextError     string `protobuf:"bytes,9,opt,name=next_error,json=nextError,proto3" json:"next_error,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -79,18 +85,11 @@ func (x *GeoDatabase) GetUrl() string {
 	return ""
 }
 
-func (x *GeoDatabase) GetIsDefault() bool {
+func (x *GeoDatabase) GetDefaultUrl() string {
 	if x != nil {
-		return x.IsDefault
+		return x.DefaultUrl
 	}
-	return false
-}
-
-func (x *GeoDatabase) GetProfiles() []string {
-	if x != nil {
-		return x.Profiles
-	}
-	return nil
+	return ""
 }
 
 func (x *GeoDatabase) GetFetched() int64 {
@@ -119,6 +118,20 @@ func (x *GeoDatabase) GetRefreshing() bool {
 		return x.Refreshing
 	}
 	return false
+}
+
+func (x *GeoDatabase) GetNextUrl() string {
+	if x != nil {
+		return x.NextUrl
+	}
+	return ""
+}
+
+func (x *GeoDatabase) GetNextError() string {
+	if x != nil {
+		return x.NextError
+	}
+	return ""
 }
 
 type ListGeoDatabasesRequest struct {
@@ -201,16 +214,114 @@ func (x *ListGeoDatabasesResponse) GetDatabases() []*GeoDatabase {
 	return nil
 }
 
+type UpdateGeoDatabaseRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Name  string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	// Empty for the default address. The one it has already takes back a change
+	// that is not through yet.
+	Url           string `protobuf:"bytes,2,opt,name=url,proto3" json:"url,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UpdateGeoDatabaseRequest) Reset() {
+	*x = UpdateGeoDatabaseRequest{}
+	mi := &file_mio_v1_geo_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UpdateGeoDatabaseRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UpdateGeoDatabaseRequest) ProtoMessage() {}
+
+func (x *UpdateGeoDatabaseRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_mio_v1_geo_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UpdateGeoDatabaseRequest.ProtoReflect.Descriptor instead.
+func (*UpdateGeoDatabaseRequest) Descriptor() ([]byte, []int) {
+	return file_mio_v1_geo_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *UpdateGeoDatabaseRequest) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *UpdateGeoDatabaseRequest) GetUrl() string {
+	if x != nil {
+		return x.Url
+	}
+	return ""
+}
+
+type UpdateGeoDatabaseResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Database      *GeoDatabase           `protobuf:"bytes,1,opt,name=database,proto3" json:"database,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UpdateGeoDatabaseResponse) Reset() {
+	*x = UpdateGeoDatabaseResponse{}
+	mi := &file_mio_v1_geo_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UpdateGeoDatabaseResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UpdateGeoDatabaseResponse) ProtoMessage() {}
+
+func (x *UpdateGeoDatabaseResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_mio_v1_geo_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UpdateGeoDatabaseResponse.ProtoReflect.Descriptor instead.
+func (*UpdateGeoDatabaseResponse) Descriptor() ([]byte, []int) {
+	return file_mio_v1_geo_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *UpdateGeoDatabaseResponse) GetDatabase() *GeoDatabase {
+	if x != nil {
+		return x.Database
+	}
+	return nil
+}
+
 type RefreshGeoDatabaseRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	Url           string                 `protobuf:"bytes,1,opt,name=url,proto3" json:"url,omitempty"`
+	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *RefreshGeoDatabaseRequest) Reset() {
 	*x = RefreshGeoDatabaseRequest{}
-	mi := &file_mio_v1_geo_proto_msgTypes[3]
+	mi := &file_mio_v1_geo_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -222,7 +333,7 @@ func (x *RefreshGeoDatabaseRequest) String() string {
 func (*RefreshGeoDatabaseRequest) ProtoMessage() {}
 
 func (x *RefreshGeoDatabaseRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mio_v1_geo_proto_msgTypes[3]
+	mi := &file_mio_v1_geo_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -235,26 +346,26 @@ func (x *RefreshGeoDatabaseRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RefreshGeoDatabaseRequest.ProtoReflect.Descriptor instead.
 func (*RefreshGeoDatabaseRequest) Descriptor() ([]byte, []int) {
-	return file_mio_v1_geo_proto_rawDescGZIP(), []int{3}
+	return file_mio_v1_geo_proto_rawDescGZIP(), []int{5}
 }
 
-func (x *RefreshGeoDatabaseRequest) GetUrl() string {
+func (x *RefreshGeoDatabaseRequest) GetName() string {
 	if x != nil {
-		return x.Url
+		return x.Name
 	}
 	return ""
 }
 
 type RefreshGeoDatabaseResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	Databases     []*GeoDatabase         `protobuf:"bytes,1,rep,name=databases,proto3" json:"databases,omitempty"`
+	Database      *GeoDatabase           `protobuf:"bytes,1,opt,name=database,proto3" json:"database,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *RefreshGeoDatabaseResponse) Reset() {
 	*x = RefreshGeoDatabaseResponse{}
-	mi := &file_mio_v1_geo_proto_msgTypes[4]
+	mi := &file_mio_v1_geo_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -266,7 +377,7 @@ func (x *RefreshGeoDatabaseResponse) String() string {
 func (*RefreshGeoDatabaseResponse) ProtoMessage() {}
 
 func (x *RefreshGeoDatabaseResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_mio_v1_geo_proto_msgTypes[4]
+	mi := &file_mio_v1_geo_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -279,26 +390,25 @@ func (x *RefreshGeoDatabaseResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RefreshGeoDatabaseResponse.ProtoReflect.Descriptor instead.
 func (*RefreshGeoDatabaseResponse) Descriptor() ([]byte, []int) {
-	return file_mio_v1_geo_proto_rawDescGZIP(), []int{4}
+	return file_mio_v1_geo_proto_rawDescGZIP(), []int{6}
 }
 
-func (x *RefreshGeoDatabaseResponse) GetDatabases() []*GeoDatabase {
+func (x *RefreshGeoDatabaseResponse) GetDatabase() *GeoDatabase {
 	if x != nil {
-		return x.Databases
+		return x.Database
 	}
 	return nil
 }
 
 type ListGeoSiteCodesRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	Url           string                 `protobuf:"bytes,1,opt,name=url,proto3" json:"url,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ListGeoSiteCodesRequest) Reset() {
 	*x = ListGeoSiteCodesRequest{}
-	mi := &file_mio_v1_geo_proto_msgTypes[5]
+	mi := &file_mio_v1_geo_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -310,7 +420,7 @@ func (x *ListGeoSiteCodesRequest) String() string {
 func (*ListGeoSiteCodesRequest) ProtoMessage() {}
 
 func (x *ListGeoSiteCodesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mio_v1_geo_proto_msgTypes[5]
+	mi := &file_mio_v1_geo_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -323,14 +433,7 @@ func (x *ListGeoSiteCodesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListGeoSiteCodesRequest.ProtoReflect.Descriptor instead.
 func (*ListGeoSiteCodesRequest) Descriptor() ([]byte, []int) {
-	return file_mio_v1_geo_proto_rawDescGZIP(), []int{5}
-}
-
-func (x *ListGeoSiteCodesRequest) GetUrl() string {
-	if x != nil {
-		return x.Url
-	}
-	return ""
+	return file_mio_v1_geo_proto_rawDescGZIP(), []int{7}
 }
 
 type ListGeoSiteCodesResponse struct {
@@ -344,7 +447,7 @@ type ListGeoSiteCodesResponse struct {
 
 func (x *ListGeoSiteCodesResponse) Reset() {
 	*x = ListGeoSiteCodesResponse{}
-	mi := &file_mio_v1_geo_proto_msgTypes[6]
+	mi := &file_mio_v1_geo_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -356,7 +459,7 @@ func (x *ListGeoSiteCodesResponse) String() string {
 func (*ListGeoSiteCodesResponse) ProtoMessage() {}
 
 func (x *ListGeoSiteCodesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_mio_v1_geo_proto_msgTypes[6]
+	mi := &file_mio_v1_geo_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -369,7 +472,7 @@ func (x *ListGeoSiteCodesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListGeoSiteCodesResponse.ProtoReflect.Descriptor instead.
 func (*ListGeoSiteCodesResponse) Descriptor() ([]byte, []int) {
-	return file_mio_v1_geo_proto_rawDescGZIP(), []int{6}
+	return file_mio_v1_geo_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *ListGeoSiteCodesResponse) GetCodes() []string {
@@ -397,35 +500,42 @@ var File_mio_v1_geo_proto protoreflect.FileDescriptor
 
 const file_mio_v1_geo_proto_rawDesc = "" +
 	"\n" +
-	"\x10mio/v1/geo.proto\x12\x06mio.v1\"\xd2\x01\n" +
+	"\x10mio/v1/geo.proto\x12\x06mio.v1\"\xf2\x01\n" +
 	"\vGeoDatabase\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x10\n" +
-	"\x03url\x18\x02 \x01(\tR\x03url\x12\x1d\n" +
+	"\x03url\x18\x02 \x01(\tR\x03url\x12\x1f\n" +
+	"\vdefault_url\x18\x03 \x01(\tR\n" +
+	"defaultUrl\x12\x18\n" +
+	"\afetched\x18\x04 \x01(\x03R\afetched\x12\x12\n" +
+	"\x04size\x18\x05 \x01(\x03R\x04size\x12\x14\n" +
+	"\x05error\x18\x06 \x01(\tR\x05error\x12\x1e\n" +
 	"\n" +
-	"is_default\x18\x03 \x01(\bR\tisDefault\x12\x1a\n" +
-	"\bprofiles\x18\x04 \x03(\tR\bprofiles\x12\x18\n" +
-	"\afetched\x18\x05 \x01(\x03R\afetched\x12\x12\n" +
-	"\x04size\x18\x06 \x01(\x03R\x04size\x12\x14\n" +
-	"\x05error\x18\a \x01(\tR\x05error\x12\x1e\n" +
+	"refreshing\x18\a \x01(\bR\n" +
+	"refreshing\x12\x19\n" +
+	"\bnext_url\x18\b \x01(\tR\anextUrl\x12\x1d\n" +
 	"\n" +
-	"refreshing\x18\b \x01(\bR\n" +
-	"refreshing\"\x19\n" +
+	"next_error\x18\t \x01(\tR\tnextError\"\x19\n" +
 	"\x17ListGeoDatabasesRequest\"M\n" +
 	"\x18ListGeoDatabasesResponse\x121\n" +
-	"\tdatabases\x18\x01 \x03(\v2\x13.mio.v1.GeoDatabaseR\tdatabases\"-\n" +
-	"\x19RefreshGeoDatabaseRequest\x12\x10\n" +
-	"\x03url\x18\x01 \x01(\tR\x03url\"O\n" +
-	"\x1aRefreshGeoDatabaseResponse\x121\n" +
-	"\tdatabases\x18\x01 \x03(\v2\x13.mio.v1.GeoDatabaseR\tdatabases\"+\n" +
-	"\x17ListGeoSiteCodesRequest\x12\x10\n" +
-	"\x03url\x18\x01 \x01(\tR\x03url\"`\n" +
+	"\tdatabases\x18\x01 \x03(\v2\x13.mio.v1.GeoDatabaseR\tdatabases\"@\n" +
+	"\x18UpdateGeoDatabaseRequest\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x10\n" +
+	"\x03url\x18\x02 \x01(\tR\x03url\"L\n" +
+	"\x19UpdateGeoDatabaseResponse\x12/\n" +
+	"\bdatabase\x18\x01 \x01(\v2\x13.mio.v1.GeoDatabaseR\bdatabase\"/\n" +
+	"\x19RefreshGeoDatabaseRequest\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\"M\n" +
+	"\x1aRefreshGeoDatabaseResponse\x12/\n" +
+	"\bdatabase\x18\x01 \x01(\v2\x13.mio.v1.GeoDatabaseR\bdatabase\"\x19\n" +
+	"\x17ListGeoSiteCodesRequest\"`\n" +
 	"\x18ListGeoSiteCodesResponse\x12\x14\n" +
 	"\x05codes\x18\x01 \x03(\tR\x05codes\x12\x14\n" +
 	"\x05error\x18\x02 \x01(\tR\x05error\x12\x18\n" +
-	"\apending\x18\x03 \x01(\bR\apending2\x97\x02\n" +
+	"\apending\x18\x03 \x01(\bR\apending2\xf1\x02\n" +
 	"\n" +
 	"GeoService\x12U\n" +
-	"\x10ListGeoDatabases\x12\x1f.mio.v1.ListGeoDatabasesRequest\x1a .mio.v1.ListGeoDatabasesResponse\x12[\n" +
+	"\x10ListGeoDatabases\x12\x1f.mio.v1.ListGeoDatabasesRequest\x1a .mio.v1.ListGeoDatabasesResponse\x12X\n" +
+	"\x11UpdateGeoDatabase\x12 .mio.v1.UpdateGeoDatabaseRequest\x1a!.mio.v1.UpdateGeoDatabaseResponse\x12[\n" +
 	"\x12RefreshGeoDatabase\x12!.mio.v1.RefreshGeoDatabaseRequest\x1a\".mio.v1.RefreshGeoDatabaseResponse\x12U\n" +
 	"\x10ListGeoSiteCodes\x12\x1f.mio.v1.ListGeoSiteCodesRequest\x1a .mio.v1.ListGeoSiteCodesResponseBz\n" +
 	"\n" +
@@ -443,30 +553,35 @@ func file_mio_v1_geo_proto_rawDescGZIP() []byte {
 	return file_mio_v1_geo_proto_rawDescData
 }
 
-var file_mio_v1_geo_proto_msgTypes = make([]protoimpl.MessageInfo, 7)
+var file_mio_v1_geo_proto_msgTypes = make([]protoimpl.MessageInfo, 9)
 var file_mio_v1_geo_proto_goTypes = []any{
 	(*GeoDatabase)(nil),                // 0: mio.v1.GeoDatabase
 	(*ListGeoDatabasesRequest)(nil),    // 1: mio.v1.ListGeoDatabasesRequest
 	(*ListGeoDatabasesResponse)(nil),   // 2: mio.v1.ListGeoDatabasesResponse
-	(*RefreshGeoDatabaseRequest)(nil),  // 3: mio.v1.RefreshGeoDatabaseRequest
-	(*RefreshGeoDatabaseResponse)(nil), // 4: mio.v1.RefreshGeoDatabaseResponse
-	(*ListGeoSiteCodesRequest)(nil),    // 5: mio.v1.ListGeoSiteCodesRequest
-	(*ListGeoSiteCodesResponse)(nil),   // 6: mio.v1.ListGeoSiteCodesResponse
+	(*UpdateGeoDatabaseRequest)(nil),   // 3: mio.v1.UpdateGeoDatabaseRequest
+	(*UpdateGeoDatabaseResponse)(nil),  // 4: mio.v1.UpdateGeoDatabaseResponse
+	(*RefreshGeoDatabaseRequest)(nil),  // 5: mio.v1.RefreshGeoDatabaseRequest
+	(*RefreshGeoDatabaseResponse)(nil), // 6: mio.v1.RefreshGeoDatabaseResponse
+	(*ListGeoSiteCodesRequest)(nil),    // 7: mio.v1.ListGeoSiteCodesRequest
+	(*ListGeoSiteCodesResponse)(nil),   // 8: mio.v1.ListGeoSiteCodesResponse
 }
 var file_mio_v1_geo_proto_depIdxs = []int32{
 	0, // 0: mio.v1.ListGeoDatabasesResponse.databases:type_name -> mio.v1.GeoDatabase
-	0, // 1: mio.v1.RefreshGeoDatabaseResponse.databases:type_name -> mio.v1.GeoDatabase
-	1, // 2: mio.v1.GeoService.ListGeoDatabases:input_type -> mio.v1.ListGeoDatabasesRequest
-	3, // 3: mio.v1.GeoService.RefreshGeoDatabase:input_type -> mio.v1.RefreshGeoDatabaseRequest
-	5, // 4: mio.v1.GeoService.ListGeoSiteCodes:input_type -> mio.v1.ListGeoSiteCodesRequest
-	2, // 5: mio.v1.GeoService.ListGeoDatabases:output_type -> mio.v1.ListGeoDatabasesResponse
-	4, // 6: mio.v1.GeoService.RefreshGeoDatabase:output_type -> mio.v1.RefreshGeoDatabaseResponse
-	6, // 7: mio.v1.GeoService.ListGeoSiteCodes:output_type -> mio.v1.ListGeoSiteCodesResponse
-	5, // [5:8] is the sub-list for method output_type
-	2, // [2:5] is the sub-list for method input_type
-	2, // [2:2] is the sub-list for extension type_name
-	2, // [2:2] is the sub-list for extension extendee
-	0, // [0:2] is the sub-list for field type_name
+	0, // 1: mio.v1.UpdateGeoDatabaseResponse.database:type_name -> mio.v1.GeoDatabase
+	0, // 2: mio.v1.RefreshGeoDatabaseResponse.database:type_name -> mio.v1.GeoDatabase
+	1, // 3: mio.v1.GeoService.ListGeoDatabases:input_type -> mio.v1.ListGeoDatabasesRequest
+	3, // 4: mio.v1.GeoService.UpdateGeoDatabase:input_type -> mio.v1.UpdateGeoDatabaseRequest
+	5, // 5: mio.v1.GeoService.RefreshGeoDatabase:input_type -> mio.v1.RefreshGeoDatabaseRequest
+	7, // 6: mio.v1.GeoService.ListGeoSiteCodes:input_type -> mio.v1.ListGeoSiteCodesRequest
+	2, // 7: mio.v1.GeoService.ListGeoDatabases:output_type -> mio.v1.ListGeoDatabasesResponse
+	4, // 8: mio.v1.GeoService.UpdateGeoDatabase:output_type -> mio.v1.UpdateGeoDatabaseResponse
+	6, // 9: mio.v1.GeoService.RefreshGeoDatabase:output_type -> mio.v1.RefreshGeoDatabaseResponse
+	8, // 10: mio.v1.GeoService.ListGeoSiteCodes:output_type -> mio.v1.ListGeoSiteCodesResponse
+	7, // [7:11] is the sub-list for method output_type
+	3, // [3:7] is the sub-list for method input_type
+	3, // [3:3] is the sub-list for extension type_name
+	3, // [3:3] is the sub-list for extension extendee
+	0, // [0:3] is the sub-list for field type_name
 }
 
 func init() { file_mio_v1_geo_proto_init() }
@@ -480,7 +595,7 @@ func file_mio_v1_geo_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_mio_v1_geo_proto_rawDesc), len(file_mio_v1_geo_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   7,
+			NumMessages:   9,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

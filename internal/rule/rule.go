@@ -6,6 +6,8 @@ package rule
 
 import (
 	"bytes"
+	"cmp"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"iter"
@@ -17,7 +19,8 @@ import (
 	"unicode/utf8"
 
 	"go.yaml.in/yaml/v3"
-	"golang.org/x/net/idna"
+
+	"github.com/imbytecat/mio/internal/jsonc"
 )
 
 // Rule types. Readers translate other spellings to these; a type with one
@@ -43,6 +46,9 @@ const (
 	Or            = "OR"
 	Not           = "NOT"
 	Match         = "MATCH" // everything: the final rule of a config
+	// SrcRuleSet compares a rule set with the source of the connection, which
+	// Clash writes as an option.
+	SrcRuleSet = "SRC-RULE-SET"
 )
 
 // RestOfLine are the types whose pattern may contain commas: the rest of the
@@ -64,7 +70,20 @@ type Rule struct {
 	Line string
 }
 
-// String writes a rule as Clash does.
+// ofAddress are the conditions on the address a connection goes to. For a
+// name, it has to be looked up first, unless a rule says no-resolve.
+var ofAddress = setOf(IPCIDR, "IP-SUFFIX", "IP-ASN", "GEOIP")
+
+// OfAddress reports whether a rule compares the address a connection goes to.
+func (r Rule) OfAddress() bool { return ofAddress[r.Type] }
+
+// Resolves reports whether clients look up the address of a name for a rule.
+func (r Rule) Resolves() bool {
+	return r.OfAddress() && !r.NoResolve || slices.ContainsFunc(r.Rules, Rule.Resolves)
+}
+
+// String writes a rule as Clash does, in the form its rule sets take. The
+// types Clash does not have become the ones that say the same.
 func (r Rule) String() string {
 	if len(r.Rules) > 0 {
 		parts := make([]string, len(r.Rules))
@@ -73,10 +92,71 @@ func (r Rule) String() string {
 		}
 		return r.Type + ",(" + strings.Join(parts, ",") + ")"
 	}
-	if r.Value == "" {
-		return r.Type
+	typ, value := r.Type, r.Value
+	if value == "" {
+		return typ
 	}
-	return r.Type + "," + r.Value
+	switch {
+	case typ == DomainPattern:
+		typ, value = DomainRegex, r.Regex()
+	case typ == IPCIDR && strings.Contains(value, ":"):
+		typ = "IP-CIDR6"
+	case typ == PackageName:
+		typ = ProcessName
+	case typ == SrcRuleSet:
+		typ, value = "RULE-SET", value+",src"
+	}
+	if r.NoResolve && (r.OfAddress() || r.Type == "RULE-SET") {
+		value += ",no-resolve"
+	}
+	return typ + "," + value
+}
+
+// NotInLine is why no line can have a rule, see InLine.
+const NotInLine = "匹配内容中的英文逗号、括号或首尾空格无法写进规则"
+
+// InLine tells whether text, which is what String writes, is read as the same
+// rule again. Commas and parentheses tell the parts of a line apart, so one in
+// a value may make another rule of it.
+func (r Rule) InLine(text string) bool {
+	odd := false
+	for part := range r.All() {
+		odd = odd || strings.ContainsAny(part.Value, ",() ")
+	}
+	if !odd {
+		return true
+	}
+	typ, value, _, options := Split(text, false)
+	back, err := Condition(typ, value, options)
+	return err == nil && same(r, back)
+}
+
+// same compares two rules, and all the conditions in them, by what is written.
+func same(a, b Rule) bool {
+	if len(a.Rules) == 0 || len(b.Rules) == 0 {
+		return len(a.Rules) == len(b.Rules) && a.String() == b.String()
+	}
+	return a.Type == b.Type && slices.EqualFunc(a.Rules, b.Rules, same)
+}
+
+// mirrored are the conditions on one side of a connection, with those on the
+// other.
+var mirrored = map[string]string{
+	IPCIDR: SrcIPCIDR, SrcIPCIDR: IPCIDR, "IP-SUFFIX": "SRC-IP-SUFFIX", "SRC-IP-SUFFIX": "IP-SUFFIX",
+	"IP-ASN": "SRC-IP-ASN", "SRC-IP-ASN": "IP-ASN", "GEOIP": "SRC-GEOIP", "SRC-GEOIP": "GEOIP",
+	DstPort: SrcPort, SrcPort: DstPort,
+}
+
+// Mirrored is what an entry of a rule set asks for when the set is compared
+// with the source: the sides of the connection trade places. A name is still
+// the one asked for, and is not looked up.
+func (r Rule) Mirrored() Rule {
+	r.Type, r.NoResolve = cmp.Or(mirrored[r.Type], r.Type), true
+	r.Rules = slices.Clone(r.Rules)
+	for i, child := range r.Rules {
+		r.Rules[i] = child.Mirrored()
+	}
+	return r
 }
 
 // All goes through a rule and all the conditions in it.
@@ -127,22 +207,6 @@ func (r Rule) Regex() string {
 		}
 	}
 	return "^" + prefix + strings.Join(labels, `\.`) + "$"
-}
-
-// ASCII writes a domain name as DNS and TLS do, which is what clients
-// compare with. Wildcards stay as they are.
-func ASCII(name string) string {
-	if ascii(name) {
-		return name
-	}
-	if out, err := idna.ToASCII(name); err == nil {
-		return out
-	}
-	return name
-}
-
-func ascii(s string) bool {
-	return !strings.ContainsFunc(s, func(r rune) bool { return r >= utf8.RuneSelf })
 }
 
 // Why a line is skipped.
@@ -205,16 +269,15 @@ func parse(body []byte) (*List, error) {
 	case bytes.HasPrefix(body, zstdMagic):
 		return readMRS(body)
 	case bytes.HasPrefix(body, []byte("SRS")) && len(body) > 4 && body[3] < 8:
-		return nil, errors.New("不支持 singbox 二进制规则集（.srs），请导入 JSON 源文件")
+		return nil, errors.New("不支持 sing-box 二进制规则集（.srs），请导入 JSON 源文件")
 	case bytes.IndexByte(head, 0) >= 0:
 		return nil, errors.New("下载到的是二进制文件，不是规则列表")
 	case trimmed[0] == '<':
 		return nil, errors.New("下载到的是网页而不是规则列表，请检查地址")
-	case trimmed[0] == '{' && !nunjucks.Match(trimmed) || structured.Match(body):
-		// A JSON object, not a Nunjucks tag of a Surgio snippet.
+	case object.Match(jsonc.Body(trimmed)) || structured.Match(body):
 		return readStructured(body)
 	}
-	return readText(string(body), false), nil
+	return readText(strings.ToValidUTF8(string(body), "\ufffd"), false), nil
 }
 
 // ParsePayload reads the payload of a rule-provider written into a Clash or
@@ -226,13 +289,20 @@ func ParsePayload(payload []string) *List {
 
 // readStructured reads a Clash YAML payload or a sing-box rule-set source.
 func readStructured(body []byte) (*List, error) {
-	var doc struct {
-		Payload []any `yaml:"payload"`
-		Rules   []any `yaml:"rules"`
+	type document struct {
+		Payload []any `yaml:"payload" json:"payload"`
+		Rules   []any `yaml:"rules" json:"rules"`
 	}
-	if err := yaml.Unmarshal(body, &doc); err != nil {
-		msg, _, _ := strings.Cut(err.Error(), "\n")
-		return nil, errors.New("YAML 格式有误：" + strings.TrimPrefix(msg, "yaml: "))
+	var doc document
+	// YAML does not have all the escapes of JSON, nor its comments.
+	in := json.NewDecoder(bytes.NewReader(jsonc.Strict(body)))
+	in.UseNumber()
+	if in.Decode(&doc) != nil {
+		doc = document{}
+		if err := yaml.Unmarshal(body, &doc); err != nil {
+			msg, _, _ := strings.Cut(err.Error(), "\n")
+			return nil, errors.New("YAML 格式有误：" + strings.TrimPrefix(msg, "yaml: "))
+		}
 	}
 	if len(doc.Rules) > 0 {
 		if _, ok := doc.Rules[0].(map[string]any); ok {
@@ -247,7 +317,7 @@ func readStructured(body []byte) (*List, error) {
 			odd = append(odd, Skip{Line: compactJSON(v), Kind: Invalid, Reason: "不是一行文本"})
 			continue
 		}
-		if line := trimComment(fmt.Sprint(v)); line != "" && !isComment(line) {
+		if line, _ := cutComment(fmt.Sprint(v)); line != "" && !isComment(line) {
 			lines = append(lines, line)
 		}
 	}
@@ -269,7 +339,7 @@ func readText(text string, mihomo bool) *List {
 		if line == "" || isComment(line) {
 			continue
 		}
-		if line = trimComment(line); line != "" {
+		if line, _ = cutComment(line); line != "" {
 			lines = append(lines, line)
 		}
 	}
@@ -290,16 +360,17 @@ func isComment(line string) bool {
 	return strings.HasPrefix(line, "//")
 }
 
-// trimComment drops comments some lists append to a line.
-func trimComment(line string) string {
-	line = strings.TrimSpace(line)
-	if i := strings.Index(line, " #"); i >= 0 {
-		line = strings.TrimSpace(line[:i])
+// cutComment takes the comment off that some lists append to a line, behind a
+// space.
+func cutComment(line string) (said, comment string) {
+	space := false
+	for i, c := range line {
+		if space && (c == '#' || strings.HasPrefix(line[i:], "//")) {
+			return strings.TrimSpace(line[:i]), strings.TrimSpace(strings.TrimLeft(line[i:], "#/ "))
+		}
+		space = unicode.IsSpace(c)
 	}
-	if i := strings.Index(line, " //"); i >= 0 {
-		line = strings.TrimSpace(line[:i])
-	}
-	return line
+	return strings.TrimSpace(line), ""
 }
 
 // readLines reads lines without comments. Mihomo's own lists keep their
@@ -307,7 +378,7 @@ func trimComment(line string) string {
 // it also matches example.com, never writes "+.example.com", which tells
 // the two apart.
 func readLines(lines []string, mihomo bool) *List {
-	r := &reader{}
+	r := &reader{own: mihomo}
 	plus, dot := false, false
 	for _, l := range lines {
 		switch {
@@ -331,43 +402,42 @@ func readLines(lines []string, mihomo bool) *List {
 	return &r.list
 }
 
-// IsDomain reports whether s is a lower-case domain name without wildcards.
+// IsDomain reports whether s is a lower-case domain name without wildcards. No
+// top-level domain is a number, so an address is not one.
 func IsDomain(s string) bool {
-	label := 0
-	for _, c := range s {
-		switch {
-		case c == '.':
-			if label == 0 {
-				return false
-			}
-			label = 0
-			continue
-		case 'a' <= c && c <= 'z', '0' <= c && c <= '9', c == '-', c == '_':
-		case c >= 0x80 && (unicode.IsLetter(c) || unicode.IsNumber(c) || unicode.Is(unicode.Mn, c)):
-		default:
+	last := ""
+	for label := range strings.SplitSeq(s, ".") {
+		if label == "" || strings.ContainsFunc(label, notInNames) {
 			return false
 		}
-		label++
+		last = label
 	}
-	return label > 0
+	return strings.Trim(last, "0123456789") != ""
 }
 
-// isPattern reports whether s is a Clash domain pattern with "*" labels.
-func isPattern(s string) bool {
-	if !strings.Contains(s, "*") {
+// notInNames tells the characters that no label of a lower-case name has.
+func notInNames(c rune) bool {
+	switch {
+	case 'a' <= c && c <= 'z', '0' <= c && c <= '9', c == '-', c == '_':
 		return false
 	}
-	if rest, ok := strings.CutPrefix(s, "+."); ok {
-		s = rest
-	} else {
-		s = strings.TrimPrefix(s, ".")
+	return c < utf8.RuneSelf || !unicode.IsLetter(c) && !unicode.IsNumber(c) && !unicode.Is(unicode.Mn, c)
+}
+
+// IsPattern reports whether s is a lower-case name as Clash's domain lists have
+// them, see DomainPattern.
+func IsPattern(s string) bool {
+	rest, ok := strings.CutPrefix(s, "+.")
+	if !ok {
+		rest = strings.TrimPrefix(s, ".")
 	}
-	for l := range strings.SplitSeq(s, ".") {
-		if l != "*" && !IsDomain(l) {
-			return false
+	labels := strings.Split(rest, ".")
+	for i, l := range labels {
+		if l == "*" {
+			labels[i] = "a"
 		}
 	}
-	return true
+	return IsDomain(strings.Join(labels, "."))
 }
 
 // isWildcard reports whether s is a domain with "*" and "?" wildcards.

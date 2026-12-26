@@ -1,96 +1,150 @@
 import { useQuery } from '@tanstack/react-query'
 import { PlusIcon, ServerIcon } from 'lucide-react'
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { toast } from 'sonner'
 
-import { AdoptBanner } from '@/components/adopt-banner'
 import { providersOf } from '@/components/library/model'
 import { SourceSheet } from '@/components/library/source-sheet'
-import { ALL, AllNodes, providerSource, type SourceFilter } from '@/components/proxies/all-nodes'
-import { ProfileSources, takeSource } from '@/components/proxies/providers'
-import { SyntaxBanner } from '@/components/syntax-banner'
+import {
+  ALL,
+  AllNodes,
+  LOOSE,
+  providerSource,
+  type SourceFilter,
+} from '@/components/proxies/all-nodes'
+import { RefineSheet } from '@/components/proxies/refine-sheet'
+import { SourceList } from '@/components/proxies/source-list'
+import { SourcePicker } from '@/components/proxies/source-picker'
+import { assign, takeSources } from '@/components/proxies/use-source'
 import { Button } from '@/components/ui/button'
-import { Dialog } from '@/components/ui/dialog'
-import { Card, Empty } from '@/components/ui/misc'
-import { reveal, shownAs, useIntentOf } from '@/lib/intent'
+import { DialogFor } from '@/components/ui/dialog'
+import { Card, Empty, SectionHeader } from '@/components/ui/misc'
+import { Page } from '@/components/ui/page'
+import { seqOf } from '@/lib/config'
+import { reveal, scrollTo, shownAs, useIntentOf } from '@/lib/intent'
 import { queries } from '@/lib/query'
 import type { Source } from '@/lib/types'
-import { namedItems } from '@/lib/yaml'
-import { docOf, useDoc, useEditor, useSyntaxError } from '@/store/editor'
+import { docOf } from '@/lib/yaml/doc'
+import { useDoc, useEditor, useLocked } from '@/store/editor'
 
-type AfterAdd = (source: Source) => string | undefined
+type Open =
+  | { kind: 'pick' }
+  /** Adds nodes to the library, for a place that waits for a source or as another one. */
+  | { kind: 'add'; for?: string }
+  | { kind: 'refine'; provider: string }
+  | { kind: 'edit'; source: Source }
 
-/** What is added here is used here, unless it already is. */
-const take: AfterAdd = (src) =>
+/** Has the profile use a source, unless it does already. */
+const take = (src: Source) =>
   providersOf(docOf(useEditor.getState().text)).some((p) => p.id === src.id)
     ? undefined
-    : takeSource(src)
+    : takeSources([src])
 
 export function ProxiesPage() {
   const doc = useDoc()
-  const syntax = useSyntaxError()
+  const locked = useLocked()
   const library = useQuery(queries.sources)
-  const [picking, setPicking] = useState(false)
-  const [afterAdd, setAfterAdd] = useState<AfterAdd | null>(null)
+  const [open, setOpen] = useState<Open | null>(null)
   const [source, setSource] = useState<SourceFilter>(ALL)
   const [query, setQuery] = useState('')
   const allRef = useRef<HTMLDivElement>(null)
 
-  const hasSources = useMemo(() => providersOf(doc).length > 0, [doc])
-  const hasNodes = hasSources || namedItems(doc, 'proxies').length > 0
-  const empty = library.data?.length === 0 && !hasNodes
+  const providers = useMemo(() => providersOf(doc), [doc])
+  const hasNodes = providers.length > 0 || Boolean(seqOf(doc, 'proxies')?.items.length)
+  const choices = (library.data ?? []).filter((s) => !providers.some((p) => p.id === s.id))
 
-  const add = (after: AfterAdd = take) => setAfterAdd(() => after)
-  const close = () => setAfterAdd(null)
+  const close = () => setOpen(null)
+  // Without anything to pick, there is only something new to add.
+  const add = () => {
+    if (!locked) setOpen({ kind: choices.length > 0 ? 'pick' : 'add' })
+  }
   const show = (from: SourceFilter, name: string) => {
     setSource(from)
     setQuery(name)
-    requestAnimationFrame(() =>
-      allRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }),
-    )
+    requestAnimationFrame(() => scrollTo(allRef.current, 'start'))
   }
-  useIntentOf('add-nodes', () => (empty ? add() : setPicking(true)), !library.isPending)
+  useIntentOf('add-nodes', add, !library.isPending)
   useIntentOf('proxy-provider', ({ name }) => reveal(shownAs('data-provider', name)))
-  useIntentOf('proxy', ({ name }) => show(ALL, name))
+  useIntentOf('proxy', ({ name }) => show(LOOSE, name))
 
+  // The source being set up may go or get another name meanwhile.
+  const refining = open?.kind === 'refine' ? open.provider : null
+  const gone = refining !== null && !providers.some((p) => p.name === refining)
+  useEffect(() => {
+    if (!gone) return
+    toast.error(`「${refining}」已被移除或重命名，没有保存的设置已放弃`)
+    setOpen(null)
+  }, [gone, refining])
+
+  const addButton = (
+    <Button size="sm" onClick={add} disabled={locked || library.isPending}>
+      <PlusIcon />
+      添加节点
+    </Button>
+  )
   return (
-    <div className="mx-auto grid max-w-4xl grid-cols-1 gap-7 px-4 py-6 md:px-6">
-      <SyntaxBanner />
-      {!syntax && <AdoptBanner scope="nodes" />}
-
-      {empty && !picking ? (
-        <Card className="shadow-none">
-          <Empty
-            icon={<ServerIcon />}
-            title="暂无节点"
-            action={
-              <Button size="sm" onClick={() => add()}>
-                <PlusIcon />
-                添加节点
-              </Button>
-            }
-          >
-            订阅、分享链接或手动添加
+    <Page>
+      {!hasNodes ? (
+        <Card>
+          <Empty icon={<ServerIcon />} title="暂无节点" action={addButton}>
+            {choices.length > 0
+              ? '从节点库选择来源，或添加新的订阅和节点。'
+              : '添加订阅链接、分享链接，或手动填写节点。'}
           </Empty>
         </Card>
       ) : (
         <>
-          <ProfileSources
-            onAdd={add}
-            picking={picking}
-            onPicking={setPicking}
-            onShowNodes={(name) => show(providerSource(name), '')}
-          />
-          {hasNodes && (
-            <div ref={allRef} className="scroll-mt-4">
-              <AllNodes source={source} onSource={setSource} query={query} onQuery={setQuery} />
-            </div>
-          )}
+          <section className="grid grid-cols-1 gap-3">
+            <SectionHeader title="节点来源" count={providers.length} actions={addButton} />
+            {providers.length > 0 && (
+              <SourceList
+                choices={choices}
+                onOpen={(provider) => setOpen({ kind: 'refine', provider })}
+                onShowNodes={(name) => show(providerSource(name), '')}
+                onEditSource={(source) => setOpen({ kind: 'edit', source })}
+                onAssignNew={(name) => setOpen({ kind: 'add', for: name })}
+              />
+            )}
+          </section>
+          <div ref={allRef} className="scroll-mt-4">
+            <AllNodes source={source} onSource={setSource} query={query} onQuery={setQuery} />
+          </div>
         </>
       )}
 
-      <Dialog open={afterAdd !== null} onOpenChange={(open) => !open && close()}>
-        {afterAdd && <SourceSheet useAfter source={null} onDone={close} onSaved={afterAdd} />}
-      </Dialog>
-    </div>
+      <DialogFor value={open} onClose={close}>
+        {(open) => {
+          switch (open.kind) {
+            case 'pick':
+              return (
+                <SourcePicker
+                  choices={choices}
+                  onNew={() => setOpen({ kind: 'add' })}
+                  onDone={close}
+                />
+              )
+            case 'add':
+              return (
+                <SourceSheet
+                  useAfter
+                  source={null}
+                  onDone={close}
+                  onSaved={(saved) => {
+                    if (open.for === undefined) return take(saved)
+                    assign(open.for, saved)
+                    return undefined
+                  }}
+                />
+              )
+            case 'refine': {
+              const provider = providers.find((p) => p.name === open.provider)
+              return provider && <RefineSheet provider={provider} onDone={close} />
+            }
+            case 'edit':
+              return <SourceSheet source={open.source} onDone={close} />
+          }
+        }}
+      </DialogFor>
+    </Page>
   )
 }

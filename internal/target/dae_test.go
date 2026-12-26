@@ -143,14 +143,15 @@ func lineList(c condition) string {
 func TestDaeRefuses(t *testing.T) {
 	base := completed("")
 	for section, want := range map[string]string{
-		`{group: {香港: {policy: min}}}`:            "「香港」这个名称",
-		`{group: {"1st": {policy: min}}}`:         "「1st」这个名称",
+		`{group: {香港: {policy: min}}}`:            "「香港」不是配置里的策略组",
+		`{group: {"1st": {policy: min}}}`:         "「1st」不是配置里的策略组",
+		`{global: {香港: 1}}`:                       "「香港」这个名称",
 		`{global: {lan_interface: "a\nb"}}`:       "不能换行",
 		`{global: {tcp_check_url: "it's \"x\""}}`: "单引号和双引号",
 		`{global: {lan_interface: [{a: 1}]}}`:     "只能是文本",
 		`{node+: ["a\nb"]}`:                       "不能换行",
 	} {
-		_, _, err := Dae.Render(planned(t, base+"dae: "+section+"\n", geoBase))
+		_, _, err := Dae.Render(unchecked(t, base+"dae: "+section+"\n", geoBase))
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: %v, want %q", section, err, want)
 		}
@@ -181,8 +182,11 @@ const tooMany = "规则太多"
 // fits reports whether Mio finds room for a profile in dae.
 func fits(t *testing.T, text string) bool {
 	t.Helper()
-	_, notes := render(t, Dae, text)
-	return !strings.Contains(listed(notes), tooMany)
+	_, _, err := Dae.Render(planned(t, text, geoBase))
+	if err != nil && !strings.HasPrefix(err.Error(), tooMany) {
+		t.Fatal(err)
+	}
+	return err == nil
 }
 
 // most is how many ports there is room for next to the rules of crowded.
@@ -208,6 +212,9 @@ func TestDaeWeight(t *testing.T) {
 	// and the one for all the rest.
 	if got, want := most(t), daeEntries-2-3*4-20-1; got != want {
 		t.Errorf("room for %d ports, want %d", got, want)
+	}
+	if !fits(t, crowded(daeEntries)+"dae: {routing: {rules!: ['dport(1) -> direct']}}\n") {
+		t.Error("no room for other rules")
 	}
 	var w weight
 	add := func(want int, outbound string, terms ...term) {
@@ -235,7 +242,7 @@ func TestDaeWeight(t *testing.T) {
 // The list of a category is only made once, so what a rule makes of it must
 // leave it as it is.
 func TestDaeGeoOnce(t *testing.T) {
-	d := newDae(planned(t, completed(""), geoBase), nil)
+	d := newDae(Dae, planned(t, completed(""), geoBase), nil)
 	first, err := d.condition(rule.Rule{Type: "GEOIP", Value: "CN"}, false)
 	if err != nil {
 		t.Fatal(err)
@@ -259,7 +266,7 @@ func TestDaeGeoOnce(t *testing.T) {
 func TestDaeLarge(t *testing.T) {
 	list := func(names int) string {
 		var b strings.Builder
-		b.WriteString("rule-providers:\n  names:\n    type: inline\n    behavior: domain\n    payload:\n")
+		b.WriteString("rule-providers:\n  names:\n    type: inline\n    payload:\n")
 		for i := range names {
 			fmt.Fprintf(&b, "      - +.name-%06d.example.com\n", i)
 		}

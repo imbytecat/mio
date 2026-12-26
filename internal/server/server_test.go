@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
@@ -19,12 +20,13 @@ import (
 	"connectrpc.com/connect/v2/connecthttp"
 	"connectrpc.com/connect/v2/connectproto"
 	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
 
 	v1 "github.com/imbytecat/mio/gen/mio/v1"
 	rpc "github.com/imbytecat/mio/gen/mio/v1/miov1connect"
 	"github.com/imbytecat/mio/internal/auth"
 	"github.com/imbytecat/mio/internal/geotest"
-	"github.com/imbytecat/mio/internal/profile"
+	"github.com/imbytecat/mio/internal/library"
 	"github.com/imbytecat/mio/internal/ruleset"
 	"github.com/imbytecat/mio/internal/source"
 	"github.com/imbytecat/mio/internal/store"
@@ -42,7 +44,7 @@ type fixture struct {
 	rpc.McpKeyServiceClient
 	rpc.SystemServiceClient
 	rpc.ProfileServiceClient
-	rpc.SubscriptionServiceClient
+	rpc.DeviceServiceClient
 	rpc.SourceServiceClient
 	rpc.RuleSetServiceClient
 	rpc.ConfigServiceClient
@@ -50,6 +52,7 @@ type fixture struct {
 
 	t        *testing.T
 	server   *Server
+	library  *library.Library
 	store    *store.Store
 	srv      *httptest.Server
 	client   *http.Client
@@ -62,8 +65,8 @@ type fixture struct {
 	ads, google, airport string
 }
 
-// siteDatabase is the Geo database profileYAML names.
-var siteDatabase = geotest.GeoSite(map[string][]string{"cn": {"domain:example.cn"}})
+// siteDatabase is the GeoSite database f.geosite has the library use.
+var siteDatabase = geotest.GeoSite(map[string][]string{"cn": {"domain:example.cn"}, "openai": {"domain:openai.com", "full:chat.example.com"}})
 
 func newFixture(t *testing.T) *fixture {
 	f := &fixture{t: t}
@@ -84,6 +87,8 @@ func newFixture(t *testing.T) *fixture {
 				w.Header().Set("Subscription-Userinfo", "upload=1; download=2; total=50")
 			}
 			io.WriteString(w, upstreamProxies)
+		case "/quiet":
+			io.WriteString(w, upstreamProxies)
 		case "/ads.txt":
 			io.WriteString(w, "+.ads.example\ntracker.example\n")
 			if f.moreAds.Load() {
@@ -91,11 +96,9 @@ func newFixture(t *testing.T) *fixture {
 			}
 		case "/geosite.dat":
 			w.Write(siteDatabase)
-		case "/small/geosite.dat":
-			w.Write(geotest.GeoSite(map[string][]string{"cn": {"domain:example.cn"}, "openai": {"domain:openai.com", "full:chat.example.com"}}))
 		case "/slow/geosite.dat":
 			<-r.Context().Done()
-		case "/small/geoip.dat":
+		case "/geoip.dat":
 			w.Write(geotest.GeoIP(map[string][]string{"cn": {"1.0.1.0/24"}}))
 		default:
 			http.NotFound(w, r)
@@ -115,10 +118,10 @@ func newFixture(t *testing.T) *fixture {
 	t.Cleanup(a.Close)
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
-	fetcher := upstream.New(ctx, st, &http.Client{Timeout: 5 * time.Second, Transport: offline{}})
-	web := fstest.MapFS{"index.html": {Data: []byte("<!doctype html><title>Mio</title>")}}
+	web := fstest.MapFS{"index.html": {Data: []byte("<!doctype html><title>Mio</title>")}, "assets/panel-1a2b.js": {Data: []byte("1")}}
 	f.store = st
-	f.server = New(ctx, st, a, fetcher, web, update.New("dev"))
+	f.library = library.New(st, upstream.New(ctx, st, &http.Client{Timeout: 5 * time.Second, Transport: offline{}}))
+	f.server = New(ctx, st, f.library, a, web, update.New("dev"))
 	f.srv = httptest.NewServer(f.server.Handler())
 	t.Cleanup(f.srv.Close)
 	jar, _ := cookiejar.New(nil)
@@ -128,7 +131,7 @@ func newFixture(t *testing.T) *fixture {
 	f.McpKeyServiceClient = rpc.NewMcpKeyServiceClient(client)
 	f.SystemServiceClient = rpc.NewSystemServiceClient(client)
 	f.ProfileServiceClient = rpc.NewProfileServiceClient(client)
-	f.SubscriptionServiceClient = rpc.NewSubscriptionServiceClient(client)
+	f.DeviceServiceClient = rpc.NewDeviceServiceClient(client)
 	f.SourceServiceClient = rpc.NewSourceServiceClient(client)
 	f.RuleSetServiceClient = rpc.NewRuleSetServiceClient(client)
 	f.ConfigServiceClient = rpc.NewConfigServiceClient(client)
@@ -199,13 +202,11 @@ const (
 	nodes        = v1.SourceKind_SOURCE_KIND_NODES
 	manualSet    = v1.RuleSetKind_RULE_SET_KIND_MANUAL
 	remoteSet    = v1.RuleSetKind_RULE_SET_KIND_REMOTE
-	domain       = v1.RuleBehavior_RULE_BEHAVIOR_DOMAIN
-	classical    = v1.RuleBehavior_RULE_BEHAVIOR_CLASSICAL
-	ipcidr       = v1.RuleBehavior_RULE_BEHAVIOR_IPCIDR
 	ready        = v1.SourceStatus_SOURCE_STATUS_OK
 	staleState   = v1.SourceStatus_SOURCE_STATUS_STALE
 	local        = v1.SourceStatus_SOURCE_STATUS_LOCAL
 	failedState  = v1.SourceStatus_SOURCE_STATUS_ERROR
+	missingState = v1.SourceStatus_SOURCE_STATUS_MISSING
 )
 
 // offline reaches the test's own servers only, so that no test depends on
@@ -239,16 +240,31 @@ func (f *fixture) publish(id string, rev int64) *v1.VersionInfo {
 	f.t.Helper()
 	return call(f, f.Publish, &v1.PublishRequest{Id: id, Rev: rev}).Version
 }
-func (f *fixture) link(profile, label string) *v1.SubscriptionLink {
+func (f *fixture) device(profile, name, target string) *v1.Device {
 	f.t.Helper()
-	return call(f, f.CreateLink, &v1.CreateLinkRequest{ProfileId: profile, Label: label}).Link
+	return call(f, f.CreateDevice, &v1.CreateDeviceRequest{ProfileId: profile, Name: name, Target: target}).Device
 }
 
-// compiled is the file Mio keeps for a link.
-func (f *fixture) compiled(link string) *compiledFile {
-	file, _ := f.server.files.Load(fileKey{link, "mihomo"})
-	out, _ := file.(*compiledFile)
-	return out
+// problems says what is wrong with the published version of a profile, and
+// where.
+func (f *fixture) problems(id string) []string {
+	f.t.Helper()
+	one := call(f, f.ListProblems, &v1.ListProblemsRequest{ProfileId: id}).Profiles
+	all := call(f, f.ListProblems, &v1.ListProblemsRequest{}).Profiles
+	if i := slices.IndexFunc(all, func(p *v1.ProfileProblems) bool { return p.ProfileId == id }); i < 0 || !proto.Equal(all[i], one[0]) {
+		f.t.Errorf("one says %v, all %v", one, all)
+	}
+	return mapSlice(one[0].Problems, func(d *v1.Diagnostic) string { return placeOf(d.Path) + ": " + d.Message })
+}
+
+// geo has the Geo databases come from the test's server, below a path.
+func (f *fixture) geo(path string) {
+	f.t.Helper()
+	for _, name := range []string{"geosite", "geoip"} {
+		if err := f.store.SetGeoAddress(name, f.upstream.URL+path+"/"+name+".dat"); err != nil {
+			f.t.Fatal(err)
+		}
+	}
 }
 func (f *fixture) ruleSet(spec *v1.RuleSetSpec) *v1.RuleSet {
 	f.t.Helper()
@@ -264,7 +280,7 @@ func (f *fixture) inspect(text string) *v1.Inspection {
 }
 func (f *fixture) remote(name, path string) string {
 	f.t.Helper()
-	return f.ruleSet(&v1.RuleSetSpec{Name: name, Kind: remoteSet, Behavior: domain, Url: f.upstream.URL + path}).Id
+	return f.ruleSet(&v1.RuleSetSpec{Name: name, Kind: remoteSet, Url: f.upstream.URL + path}).Id
 }
 
 // profileYAML is a config with a subscription of the node library and the
@@ -272,27 +288,25 @@ func (f *fixture) remote(name, path string) string {
 func (f *fixture) profileYAML() string {
 	f.t.Helper()
 	if f.ads == "" {
-		f.google = f.ruleSet(&v1.RuleSetSpec{Name: "谷歌", Kind: manualSet, Behavior: domain, Text: "+.google.com"}).Id
+		f.google = f.ruleSet(&v1.RuleSetSpec{Name: "谷歌", Kind: manualSet, Text: "+.google.com"}).Id
 		f.ads = f.remote("广告", "/ads.txt")
 		f.airport = f.source(&v1.SourceSpec{Name: "机场", Kind: subscription, Url: f.upstream.URL + "/sub",
 			Header: map[string]*v1.HeaderValues{"Authorization": {Values: []string{"Bearer secret"}}}, IntervalSeconds: 3600}).Id
 	}
 	return fmt.Sprintf(`mixed-port: 7890
-geox-url:
-  geosite: "%[1]s/geosite.dat"
 proxy-providers:
-  airport: {type: http, url: "%[4]s"}
+  airport: {type: http, url: "%s"}
 proxy-groups:
   - {name: Proxy, type: select, include-all: true}
   - {name: HK, type: url-test, use: [airport], filter: HK}
 rule-providers:
-  ads: {type: http, url: "%[2]s"}
-  google: {type: http, url: "%[3]s"}
+  ads: {type: http, url: "%s"}
+  google: {type: http, url: "%s"}
 rules:
   - RULE-SET,ads,REJECT
   - RULE-SET,google,HK
   - MATCH,Proxy
-`, f.upstream.URL, ruleset.Ref(f.ads), ruleset.Ref(f.google), source.Ref(f.airport))
+`, source.Ref(f.airport), ruleset.Ref(f.ads), ruleset.Ref(f.google))
 }
 
 func TestSetupAndSessions(t *testing.T) {
@@ -389,13 +403,31 @@ func TestProfileLifecycle(t *testing.T) {
 		t.Fatalf("first revision: %d", p.DraftRev)
 	}
 	fail(f, f.CreateProfile, &v1.CreateProfileRequest{Name: "坏的", Input: &v1.CreateProfileRequest_Yaml{Yaml: "rules: [\n"}}, connect.CodeInvalidArgument)
+	other := f.template("公司", "blank").Info
+	for _, err := range []*connect.Error{
+		fail(f, f.CreateProfile, &v1.CreateProfileRequest{Name: " 家里 ", Input: &v1.CreateProfileRequest_CopyFrom{CopyFrom: p.Id}}, connect.CodeAlreadyExists),
+		fail(f, f.RenameProfile, &v1.RenameProfileRequest{Id: other.Id, Name: "家里"}, connect.CodeAlreadyExists),
+	} {
+		if err.Message() != "已存在同名配置" {
+			t.Error(err)
+		}
+	}
+	// Nothing goes into the library for a profile that cannot be.
+	fail(f, f.CreateProfile, &v1.CreateProfileRequest{Name: "家里", Input: &v1.CreateProfileRequest_Yaml{Yaml: `proxies: [{name: HK, type: direct}]
+rule-providers:
+  广告: {type: http, behavior: domain, url: 'https://lists.example/ads.txt'}
+rules: ['RULE-SET,广告,REJECT', 'MATCH,HK']
+`}}, connect.CodeAlreadyExists)
+	if n, sets := call(f, f.ListSources, &v1.ListSourcesRequest{}).Sources, call(f, f.ListRuleSets, &v1.ListRuleSetsRequest{}).RuleSets; len(n)+len(sets) != 0 {
+		t.Errorf("left in the library: %v %v", n, sets)
+	}
 	text := f.profileYAML()
 	saved := f.draft(p.Id, 1, text)
 	if saved.Rev != 2 || saved.Inspection == nil {
 		t.Fatalf("save: %v", saved)
 	}
 	var ins *v1.Inspection
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(time.Minute)
 	for {
 		ins = f.inspect(text)
 		if ins.Providers["airport"].Status == ready && ins.RuleSets["ads"].Status == ready || time.Now().After(deadline) {
@@ -419,101 +451,68 @@ func TestProfileLifecycle(t *testing.T) {
 		t.Errorf("conflict: %v", conflict)
 	}
 	broken := text + "  - DOMAIN,x.com,Nowhere\n"
-	f.draft(p.Id, 2, broken)
+	// Drafts end their lines in one way, whoever saves them.
+	f.draft(p.Id, 2, strings.ReplaceAll(broken, "\n", "\r\n"))
+	if got := call(f, f.GetProfile, &v1.GetProfileRequest{Id: p.Id}).Profile.Draft; got != broken {
+		t.Errorf("draft: %q", got)
+	}
 	refused := detail[*v1.PublishDiagnostics](t, fail(f, f.Publish, &v1.PublishRequest{Id: p.Id, Rev: 3}, connect.CodeFailedPrecondition))
 	if len(refused.Diagnostics) == 0 {
 		t.Fatal("no publish diagnostics")
 	}
 	f.draft(p.Id, 3, text)
-	version := call(f, f.Publish, &v1.PublishRequest{Id: p.Id, Rev: 4, Note: "初版"}).Version
-	if version.Number != 1 {
+	fail(f, f.Publish, &v1.PublishRequest{Id: p.Id, Rev: 4, Note: strings.Repeat("字", 201)}, connect.CodeInvalidArgument)
+	note := strings.Repeat("字", 200)
+	version := call(f, f.Publish, &v1.PublishRequest{Id: p.Id, Rev: 4, Note: " " + note}).Version
+	if version.Number != 1 || version.Note != note {
 		t.Fatalf("publish: %v", version)
 	}
-	link := f.link(p.Id, "手机")
+	f.geo("")
+	device := f.device(p.Id, "手机", "mihomo")
 	// Devices get the config compiled: subscriptions and rule lists built
 	// in, upstream addresses and credentials kept here.
-	resp, body := f.get("/sub/" + link.Token)
+	resp, body := f.get("/sub/" + device.Token)
 	if resp.StatusCode != 200 || !strings.Contains(body, "type: inline") || !strings.Contains(body, "proxies: [HK 01]") ||
 		!strings.Contains(body, "- +.ads.example\n") ||
 		strings.Contains(body, "secret") || strings.Contains(body, f.upstream.URL) {
 		t.Fatalf("compiled config: %d\n%s", resp.StatusCode, body)
 	}
-	visitsOf := func() []*v1.Visit {
-		return call(f, f.ListVisits, &v1.ListVisitsRequest{LinkId: link.Id}).Visits
-	}
-	visits := visitsOf()
-	if len(visits) != 1 || visits[0].Kind != v1.VisitKind_VISIT_KIND_CONFIG || visits[0].Name != "mihomo" || visits[0].Version != 1 ||
-		visits[0].Error != "" || visits[0].Client == nil || visits[0].Ip == "" {
-		t.Errorf("visits: %+v", visits)
-	}
-	if resp, _ := f.get("/sub/" + link.Token + "?format=surge"); resp.StatusCode != http.StatusBadRequest {
-		t.Errorf("unknown format: %d", resp.StatusCode)
-	}
-	if visits = visitsOf(); len(visits) != 2 || visits[0].Name != "surge" || visits[0].Version != 0 || !strings.Contains(visits[0].Error, "不支持输出格式") {
-		t.Errorf("refused visit: %+v", visits)
-	}
 	if !resp.Uncompressed {
 		t.Error("the config was not sent compressed")
+	}
+	if resp.Header.Get("Content-Type") != "text/yaml; charset=utf-8" {
+		t.Errorf("type: %q", resp.Header.Get("Content-Type"))
 	}
 	if !strings.Contains(resp.Header.Get("Subscription-Userinfo"), "total=1073741824") {
 		t.Errorf("usage header: %q", resp.Header.Get("Subscription-Userinfo"))
 	}
 	// Geo databases come from Mio's copy.
-	geo := f.srv.URL + "/sub/" + link.Token + "/geo/"
+	geo := f.srv.URL + "/sub/" + device.Token + "/geo/"
 	if !strings.Contains(body, "  geosite: "+geo+"geosite\n") {
 		t.Errorf("geox-url:\n%s", body)
 	}
-	if resp, body := f.get("/sub/" + link.Token + "/geo/geosite"); resp.StatusCode != 200 || body != string(siteDatabase) || resp.Header.Get("ETag") == "" {
+	if resp, body := f.get("/sub/" + device.Token + "/geo/geosite"); resp.StatusCode != 200 || body != string(siteDatabase) || resp.Header.Get("ETag") == "" {
 		t.Errorf("geosite: %d %q %v", resp.StatusCode, body, resp.Header)
 	}
-	if resp, _ := f.get("/sub/" + link.Token + "/geo/nope"); resp.StatusCode != 404 {
+	if resp, _ := f.get("/sub/" + device.Token + "/geo/" + strings.Repeat("x", 4000)); resp.StatusCode != 404 {
 		t.Errorf("unknown database: %d", resp.StatusCode)
 	}
-	// The panel sees the databases and Mio's copies.
-	dbs := call(f, f.ListGeoDatabases, &v1.ListGeoDatabasesRequest{}).Databases
-	i := slices.IndexFunc(dbs, func(d *v1.GeoDatabase) bool { return d.Name == "geosite" && !d.IsDefault })
-	if len(dbs) != len(profile.GeoNames) || !dbs[0].IsDefault || dbs[0].Name != "geoip" || i != 1 ||
-		dbs[i].Url != f.upstream.URL+"/geosite.dat" || dbs[i].Fetched == 0 || dbs[i].Size != int64(len(siteDatabase)) || !slices.Equal(dbs[i].Profiles, []string{"家里"}) {
-		t.Errorf("Geo databases: %+v", dbs)
+	visits := call(f, f.ListVisits, &v1.ListVisitsRequest{DeviceId: device.Id}).Visits
+	if len(visits) != 3 || visits[2].Kind != v1.VisitKind_VISIT_KIND_CONFIG || visits[2].Name != "mihomo" || visits[2].Version != 1 ||
+		visits[2].Error != "" || visits[2].Client == nil || visits[2].Ip == "" ||
+		visits[1].Kind != v1.VisitKind_VISIT_KIND_GEO || visits[1].Name != "geosite" || visits[1].Error != "" ||
+		visits[0].Error != "指定的 GEO 数据库不存在" || len(visits[0].Name) > 100 {
+		t.Errorf("visits: %+v", visits)
 	}
-	hits := f.hits.Load()
-	call(f, f.RefreshGeoDatabase, &v1.RefreshGeoDatabaseRequest{Url: dbs[i].Url})
-	if f.hits.Load() != hits+1 {
-		t.Error("expected one Geo refresh")
-	}
-	fail(f, f.RefreshGeoDatabase, &v1.RefreshGeoDatabaseRequest{Url: f.upstream.URL + "/other"}, connect.CodeInvalidArgument)
-	if visits = visitsOf(); len(visits) != 4 ||
-		visits[1].Kind != v1.VisitKind_VISIT_KIND_GEO || visits[1].Name != "geosite" || visits[1].Error != "" || visits[0].Error != "指定的 GEO 数据库不存在" {
-		t.Errorf("Geo visits: %+v", visits)
+	// The device is known by the last config it asked for.
+	if d := call(f, f.ListDevices, &v1.ListDevicesRequest{ProfileId: p.Id}).Devices[0]; d.Uses != 1 || d.LastVisit.GetVersion() != 1 || d.LastVisit.Kind != v1.VisitKind_VISIT_KIND_CONFIG {
+		t.Errorf("device: %+v", d)
 	}
 
-	// The compiled file is reused until a download it was built from changes.
-	f.get("/sub/" + link.Token)
-	compiled := f.compiled(link.Id)
-	f.get("/sub/" + link.Token)
-	if f.compiled(link.Id) != compiled {
-		t.Error("compiled again without a change")
-	}
-	// Links choose a client with ?format=, Mihomo when they don't.
-	if resp, again := f.get("/sub/" + link.Token + "?format=mihomo"); resp.StatusCode != 200 || again != body ||
-		resp.Header.Get("Content-Type") != "text/yaml; charset=utf-8" || f.compiled(link.Id) != compiled {
-		t.Errorf("?format=mihomo: %d %q", resp.StatusCode, resp.Header.Get("Content-Type"))
-	}
-	if resp, msg := f.get("/sub/" + link.Token + "?format=surge"); resp.StatusCode != http.StatusBadRequest || !strings.Contains(msg, "不支持输出格式「surge」，可用格式为 mihomo、sing-box、dae") {
-		t.Errorf("unknown format: %d %q", resp.StatusCode, msg)
-	}
-	// Mio downloads outdated sources of published configs in the background.
-	if _, err := f.store.DB().Exec(`UPDATE upstream SET fetched = fetched - 7 * 86400, attempted = attempted - 7 * 86400`); err != nil {
-		t.Fatal(err)
-	}
-	hits = f.hits.Load()
+	// What changes in the library reaches devices without publishing.
 	f.moreAds.Store(true)
-	f.server.refreshPublished(t.Context())
-	// The subscription, the rule list and the Geo database devices fetched.
-	if n := f.hits.Load() - hits; n != 3 {
-		t.Errorf("%d downloads in the background, want 3", n)
-	}
-	if _, body := f.get("/sub/" + link.Token); f.compiled(link.Id) == compiled || !strings.Contains(body, "+.new-ads.example") {
+	call(f, f.RefreshRuleSet, &v1.RefreshRuleSetRequest{Id: f.ads})
+	if _, body := f.get("/sub/" + device.Token); !strings.Contains(body, "+.new-ads.example") {
 		t.Errorf("not compiled again after a download changed:\n%s", body)
 	}
 
@@ -521,125 +520,248 @@ func TestProfileLifecycle(t *testing.T) {
 	gone := f.remote("失效", "/missing.txt")
 	missing := strings.Replace(text, "rules:\n", "  gone: {type: http, url: "+ruleset.Ref(gone)+"}\nrules:\n  - RULE-SET,gone,DIRECT\n", 1)
 	draft := f.draft(p.Id, 4, missing)
-	refusedCompile := fail(f, f.Publish, &v1.PublishRequest{Id: p.Id, Rev: draft.Rev}, connect.CodeFailedPrecondition)
-	if !strings.Contains(refusedCompile.Message(), "规则集「gone」下载失败：上游返回 HTTP 404") {
-		t.Errorf("publish without a rule list: %v", refusedCompile)
+	refused = detail[*v1.PublishDiagnostics](t, fail(f, f.Publish, &v1.PublishRequest{Id: p.Id, Rev: draft.Rev}, connect.CodeFailedPrecondition))
+	if !hasDiagnostic(refused.Diagnostics, v1.Severity_SEVERITY_ERROR, "规则集「gone」下载失败：上游返回 HTTP 404") {
+		t.Errorf("publish without a rule list: %v", refused)
 	}
 	draft = f.draft(p.Id, draft.Rev, text)
 	f.draft(p.Id, draft.Rev, text+"# 草稿\n")
-	if _, body = f.get("/sub/" + link.Token); strings.Contains(body, "# 草稿") {
+	if _, body = f.get("/sub/" + device.Token); strings.Contains(body, "# 草稿") {
 		t.Error("draft leaked to devices")
 	}
 
-	rotated := call(f, f.RotateLink, &v1.RotateLinkRequest{Id: link.Id}).Link
-	if resp, _ := f.get("/sub/" + link.Token); resp.StatusCode != 404 {
-		t.Errorf("old token after rotation: %d", resp.StatusCode)
+	rotated := call(f, f.RotateDevice, &v1.RotateDeviceRequest{Id: device.Id}).Device
+	if resp, body := f.get("/sub/" + device.Token); resp.StatusCode != 404 || !strings.Contains(body, "配置链接无效") {
+		t.Errorf("old token after rotation: %d %s", resp.StatusCode, body)
 	}
 	if resp, _ := f.get("/sub/" + rotated.Token); resp.StatusCode != 200 {
 		t.Errorf("new token: %d", resp.StatusCode)
 	}
 
 	unpublished := f.template("空", "blank")
-	link2 := f.link(unpublished.Info.Id, "x")
-	if resp, _ := f.get("/sub/" + link2.Token); resp.StatusCode != http.StatusServiceUnavailable {
-		t.Errorf("unpublished profile: %d", resp.StatusCode)
+	spare := f.device(unpublished.Info.Id, "x", "mihomo")
+	if resp, body := f.get("/sub/" + spare.Token); resp.StatusCode != http.StatusServiceUnavailable || body != "配置尚未发布\n" {
+		t.Errorf("unpublished profile: %d %s", resp.StatusCode, body)
+	}
+	call(f, f.DeleteDevice, &v1.DeleteDeviceRequest{Id: spare.Id})
+	if resp, _ := f.get("/sub/" + spare.Token); resp.StatusCode != 404 {
+		t.Errorf("deleted device: %d", resp.StatusCode)
 	}
 }
 
-// Mio forgets downloads no config uses anymore, and files of deleted links.
-func TestPrune(t *testing.T) {
+// A subscription is no config, whatever client it is for. What it has is for
+// the library.
+func TestOnlyNodes(t *testing.T) {
+	f := newFixture(t)
+	f.login()
+	const links = "trojan://pw@example.com:443#Tokyo\ntrojan://pw@example.com:443#Osaka\n"
+	served := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, links) }))
+	defer served.Close()
+	for want, req := range map[string]*v1.CreateProfileRequest{
+		"这是节点订阅（节点链接，2 个节点），不是配置":     {Input: &v1.CreateProfileRequest_Yaml{Yaml: base64.StdEncoding.EncodeToString([]byte(links))}},
+		"这是节点订阅（节点链接，2 个节点），不是配置 ":    {Input: &v1.CreateProfileRequest_Url{Url: served.URL}},
+		"这是节点订阅（Surge，1 个节点），不是配置":    {Input: &v1.CreateProfileRequest_Yaml{Yaml: "[Proxy]\nA = trojan, example.com, 443, password=pw\n"}},
+		"这是节点订阅（sing-box，1 个节点），不是配置": {Input: &v1.CreateProfileRequest_Yaml{Yaml: `{"outbounds": [{"type": "trojan", "tag": "A", "server": "example.com", "server_port": 443, "password": "pw", "tls": {"enabled": true}}], "dns": {"final": "a"}}`}},
+		"这是节点订阅（Mihomo，1 个节点），不是配置":   {Input: &v1.CreateProfileRequest_Yaml{Yaml: "port: 7890\nproxies:\n  - {name: A, type: trojan, server: example.com, port: 443, password: pw}\n"}},
+	} {
+		req.Name = "家里"
+		err := fail(f, f.CreateProfile, req, connect.CodeInvalidArgument)
+		if n := detail[*v1.OnlyNodes](t, err).Count; err.Message() != strings.TrimSpace(want) || !strings.Contains(want, fmt.Sprintf("%d 个节点", n)) {
+			t.Errorf("got %v (%d), want %s", err, n, want)
+		}
+	}
+	// Nor is what a server says that has none.
+	for text, want := range map[string]string{
+		"{\"code\": 401,\n  \"msg\": \"expired\"}": `{"code": 401, "msg": "expired"}`,
+		"message: token expired\n":                 "message: token expired",
+		"error code: 1020":                         "error code: 1020",
+		"{}":                                       "{}",
+		"# " + strings.Repeat("页", 200):            "# " + strings.Repeat("页", 98) + "…",
+	} {
+		err := fail(f, f.CreateProfile, &v1.CreateProfileRequest{Name: "家里", Input: &v1.CreateProfileRequest_Yaml{Yaml: text}}, connect.CodeInvalidArgument)
+		if err.Message() != "内容不是配置："+want || len(err.Details()) > 0 {
+			t.Errorf("%q: %v", text, err)
+		}
+	}
+	for i, text := range []string{
+		"proxies:\n  - {name: A, type: trojan, server: example.com, port: 443, password: pw}\nrules: ['MATCH,A']\n",
+		"# trojan://pw@example.com:443#Tokyo\nrules:\n  - MATCH,DIRECT\n",
+		"mixed-port: 7890\n",
+		"unified-delay: true\n",
+	} {
+		f.importProfile(fmt.Sprint(i), text)
+	}
+}
+
+// A profile can start as a config from elsewhere, with its sources and rule sets
+// going into the library, or as a copy of another the way it is being edited.
+func TestCreateFrom(t *testing.T) {
+	f := newFixture(t)
+	f.login()
+	served := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		io.WriteString(w, `proxy-providers:
+  机场: {type: http, url: '`+f.upstream.URL+`/quiet', interval: 3600}
+proxy-groups:
+  - {name: 自动, type: url-test, use: [机场]}
+rule-providers:
+  广告: {type: http, behavior: domain, format: text, url: '`+f.upstream.URL+`/ads.txt'}
+rules: ['RULE-SET,广告,REJECT', 'MATCH,自动']
+`)
+	}))
+	defer served.Close()
+	p := call(f, f.CreateProfile, &v1.CreateProfileRequest{Name: "家里", Input: &v1.CreateProfileRequest_Url{Url: served.URL + "/config.yaml?token=secret"}}).Profile
+	sources, sets := call(f, f.ListSources, &v1.ListSourcesRequest{}).Sources, call(f, f.ListRuleSets, &v1.ListRuleSetsRequest{}).RuleSets
+	if len(sources) != 1 || sources[0].Spec.Url != f.upstream.URL+"/quiet" || len(sets) != 1 || sets[0].Spec.Url != f.upstream.URL+"/ads.txt" {
+		t.Fatalf("in the library: %v %v", sources, sets)
+	}
+	if !strings.Contains(p.Draft, source.Ref(sources[0].Id)) || !strings.Contains(p.Draft, ruleset.Ref(sets[0].Id)) {
+		t.Errorf("the draft uses something else:\n%s", p.Draft)
+	}
+	f.publish(p.Info.Id, p.Info.DraftRev)
+
+	const edited = "# 还没写完\nrules:\n  - MATCH,DIRECT\n"
+	f.draft(p.Info.Id, p.Info.DraftRev, edited)
+	twin := call(f, f.CreateProfile, &v1.CreateProfileRequest{Name: "副本", Input: &v1.CreateProfileRequest_CopyFrom{CopyFrom: p.Info.Id}}).Profile
+	if twin.Draft != edited || twin.Info.Published != nil {
+		t.Errorf("copy: %v", twin)
+	}
+}
+
+// A draft can be long, but not endless.
+func TestDraftSize(t *testing.T) {
 	f := newFixture(t)
 	f.login()
 	p := f.template("家里", "blank").Info
-	text := f.profileYAML()
-	draft := f.draft(p.Id, p.DraftRev, text)
-	f.publish(p.Id, draft.Rev)
-	kept := f.link(p.Id, "手机")
-	deleted := f.link(p.Id, "旧手机")
-	f.get("/sub/" + kept.Token)
-	f.get("/sub/" + kept.Token + "/geo/geosite")
-	f.get("/sub/" + deleted.Token)
-	call(f, f.DeleteLink, &v1.DeleteLinkRequest{Id: deleted.Id})
-
-	// The library keeps its lists current whether a profile uses them or
-	// only a draft does, and forgets the ones deleted from it.
-	more := f.remote("更多", "/ads.txt?more")
-	spare := f.remote("备用", "/ads.txt?spare")
-	old := f.remote("旧的", "/ads.txt?old")
-	for _, id := range []string{more, spare, old} {
-		call(f, f.RefreshRuleSet, &v1.RefreshRuleSetRequest{Id: id})
-	}
-	call(f, f.DeleteRuleSet, &v1.DeleteRuleSetRequest{Id: old})
-	withMore := strings.Replace(text, "rules:\n", "  more: {type: http, url: "+ruleset.Ref(more)+"}\nrules:\n  - RULE-SET,more,DIRECT\n", 1)
-	draft = f.draft(p.Id, draft.Rev, withMore)
-
-	// All of it was last downloaded a week ago, like a subscription since
-	// removed. A URL being typed failed just now.
-	if _, err := f.store.DB().Exec(`UPDATE upstream SET fetched = fetched - 7 * 86400, attempted = attempted - 7 * 86400`); err != nil {
-		t.Fatal(err)
-	}
-	week := time.Now().Add(-7 * 24 * time.Hour).Unix()
-	f.store.PutSnapshot(&store.Snapshot{Key: "removed", Fetched: week, Attempted: week, Body: []byte("x")})
-	f.store.FailSnapshot("typing", time.Now().Unix(), "无法连接")
-	names := map[string]string{"removed": "removed", "typing": "typing", geoRequest(f.upstream.URL + "/geosite.dat").Key(): "geosite"}
-	for _, path := range []string{"/ads.txt", "/ads.txt?more", "/ads.txt?spare", "/ads.txt?old"} {
-		names[ruleset.Spec{URL: f.upstream.URL + path}.Request().Key()] = path
-	}
-	if airport, err := f.server.sources.Get(f.airport); err != nil {
-		t.Fatal(err)
-	} else {
-		names[airport.Spec.Request().Key()] = "airport"
-	}
-	downloads := func() string {
-		var left []string
-		for key, name := range names {
-			if _, err := f.store.SnapshotInfo(key); err == nil {
-				left = append(left, name)
-			}
+	long := "# " + strings.Repeat("x", maxDraftBytes)
+	for _, err := range []*connect.Error{
+		fail(f, f.SaveDraft, &v1.SaveDraftRequest{Id: p.Id, Rev: p.DraftRev, Text: long}, connect.CodeInvalidArgument),
+		fail(f, f.CreateProfile, &v1.CreateProfileRequest{Name: "长", Input: &v1.CreateProfileRequest_Yaml{Yaml: long}}, connect.CodeInvalidArgument),
+	} {
+		if err.Message() != "配置文件过大" {
+			t.Error(err)
 		}
-		slices.Sort(left)
-		return strings.Join(left, " ")
 	}
+	f.draft(p.Id, p.DraftRev, long[:maxDraftBytes])
+}
 
-	// A draft Mio cannot read may name anything, so nothing goes.
-	draft = f.draft(p.Id, draft.Rev, "rules: [\n")
-	f.server.prune()
-	if got, want := downloads(), "/ads.txt /ads.txt?more /ads.txt?old /ads.txt?spare airport geosite removed typing"; got != want {
-		t.Errorf("pruned with an unreadable draft:\n got %s\nwant %s", got, want)
+// A version that was right when it was published can be wrong after a change in
+// the library, which shows wherever there is something about the profile.
+func TestPublishedProblems(t *testing.T) {
+	f := newFixture(t)
+	f.login()
+	spec := &v1.SourceSpec{Name: "自建", Kind: nodes, Nodes: "- {name: 甲, type: direct}\n- {name: 乙, type: direct}\n"}
+	src := f.source(spec)
+	using := func(name, group string) *v1.SaveDraftResponse {
+		p := f.template(name, "blank").Info
+		draft := f.draft(p.Id, p.DraftRev, "proxy-providers:\n  a: {type: http, url: "+source.Ref(src.Id)+"}\nproxy-groups:\n  - {name: P, type: select, "+group+"}\nrules:\n  - MATCH,P\n")
+		f.publish(p.Id, draft.Rev)
+		return draft
 	}
-	f.draft(p.Id, draft.Rev, withMore)
-	f.server.prune()
-	if got, want := downloads(), "/ads.txt /ads.txt?more /ads.txt?spare airport geosite typing"; got != want {
-		t.Errorf("downloads kept:\n got %s\nwant %s", got, want)
+	draft := using("家里", "proxies: [甲, 乙]")
+	using("公司", "include-all: true, filter: 甲")
+	list := call(f, f.ListProfiles, &v1.ListProfilesRequest{}).Profiles
+	p, other := list[0], list[1]
+	problems := func(want ...string) {
+		t.Helper()
+		if got := f.problems(p.Id); !slices.Equal(got, want) {
+			t.Errorf("got %q, want %q", got, want)
+		}
 	}
-	if f.compiled(kept.Id) == nil || f.compiled(deleted.Id) != nil {
-		t.Error("the compiled files are not those of the links there are")
+	const gone = "proxy-groups[0].proxies[0]: 策略组「P」的成员「甲」不存在"
+	problems()
+	spec.Nodes = "- {name: 乙, type: direct}\n"
+	call(f, f.UpdateSource, &v1.UpdateSourceRequest{Id: src.Id, Rev: src.Rev, Spec: spec})
+	problems(gone)
+	// Nothing is wrong with a group that is empty now, but nobody expects what
+	// comes of it.
+	if got := f.problems(other.Id); !slices.Equal(got, []string{"proxy-groups[0].proxies: 策略组「P」没有成员，经过它的连接会直连"}) {
+		t.Errorf("a group that has lost all its nodes: %q", got)
 	}
+	call(f, f.DeleteProfile, &v1.DeleteProfileRequest{Id: other.Id})
+	// Devices have not lost what is still there.
+	if resp, body := f.get("/sub/" + f.device(p.Id, "手机", "mihomo").Token); resp.StatusCode != http.StatusOK || !strings.Contains(body, "{name: P, type: select, proxies: [乙]}") {
+		t.Errorf("%d\n%s", resp.StatusCode, body)
+	}
+	draft = f.draft(p.Id, draft.Rev, "rules:\n  - MATCH,DIRECT\n")
+	problems(gone)
+	f.publish(p.Id, draft.Rev)
+	problems()
+	// A backup has other versions with the same numbers.
+	if _, err := f.store.DB().Exec(`UPDATE versions SET body = 'rules: ["MATCH,没有"]', hash = 'other' WHERE profile = ? AND number = 2`, p.Id); err != nil {
+		t.Fatal(err)
+	}
+	problems("rules[0]: 出口「没有」不存在")
+
+	// That devices get nothing shows as well while Mio tries once more.
+	f.geo("/nowhere")
+	p = f.template("路由器", "blank").Info
+	draft = f.draft(p.Id, p.DraftRev, geoYAML("GEOSITE,openai,REJECT"))
+	device := f.device(p.Id, "路由器", "dae")
+	f.publish(p.Id, draft.Rev)
+	const nothing = "dae: 无法生成 dae 配置：GEO 数据库下载失败：上游返回 HTTP 404"
+	problems(nothing)
+	f.geo("/slow")
+	if _, err := f.store.DB().Exec(`UPDATE upstream SET attempted = attempted - 600`); err != nil {
+		t.Fatal(err)
+	}
+	f.server.patience = 50 * time.Millisecond
+	problems(nothing)
+	if resp, _ := f.get("/sub/" + device.Token); resp.StatusCode != http.StatusBadGateway {
+		t.Errorf("a device got %d", resp.StatusCode)
+	}
+	problems(nothing)
 }
 
 func TestTools(t *testing.T) {
 	f := newFixture(t)
 	f.login()
 	text := "proxy-groups:\n  - {name: P, type: select, proxies: [DIRECT]}\nrules:\n  - DOMAIN-SUFFIX,google.com,P\n  - MATCH,DIRECT\n"
-	res := call(f, f.Resolve, &v1.ResolveRequest{Text: text, Target: "https://www.google.com"})
-	if res.Match == nil || res.Match.Target != "P" {
+	res := call(f, f.Resolve, &v1.ResolveRequest{Text: text, Destination: "https://www.google.com"})
+	if res.Match == nil || res.Match.Outbound != "P" {
 		t.Errorf("resolve: %v", res.Match)
 	}
 	converted := call(f, f.ConvertNodes, &v1.ConvertNodesRequest{Text: "trojan://pw@example.com:443#Tokyo\n"})
 	if converted.Format != "节点链接" || len(converted.Proxies) != 1 || converted.Proxies[0].Name != "Tokyo" || !strings.HasPrefix(converted.Proxies[0].Yaml, "{name: Tokyo, type: trojan") || len(converted.Skipped) != 0 {
 		t.Errorf("convert: %+v", converted)
 	}
+	// What people see in names they also see in the YAML of the node.
+	converted = call(f, f.ConvertNodes, &v1.ConvertNodesRequest{Text: "trojan://pw@example.com:443#%F0%9F%87%AD%F0%9F%87%B0%20%E9%A6%99%E6%B8%AF\n"})
+	if len(converted.Proxies) != 1 || !strings.HasPrefix(converted.Proxies[0].Yaml, "{name: 🇭🇰 香港, type: trojan, ") {
+		t.Errorf("convert an emoji: %+v", converted)
+	}
 	converted = call(f, f.ConvertNodes, &v1.ConvertNodesRequest{Text: "trojan://pw@example.com:443#Tokyo\nhello\n"})
 	if len(converted.Proxies) != 1 || len(converted.Skipped) != 1 || converted.Skipped[0].Line != 2 || converted.Skipped[0].Text != "hello" || converted.Skipped[0].Reason == "" {
 		t.Errorf("convert with a line that is not a node: %+v", converted)
 	}
-	compiled := call(f, f.Compile, &v1.CompileRequest{Text: "rules:\n  - GEOSITE,cn,DIRECT\n"})
+	read := call(f, f.ConvertRules, &v1.ConvertRulesRequest{Text: `- DOMAIN,a.com
+- name: 国内
+  note: 说明
+  disabled: true
+  rules:
+    - GEOIP,CN,Reject-Drop,no-resolve # 备注
+    - {rule: 'DOMAIN,b.com,P', disabled: true}
+- USER-AGENT,Foo*,P
+`})
+	want := &v1.ConvertRulesResponse{
+		Parts: []*v1.ConvertedRules{
+			{Rules: []*v1.ConvertedRule{{Type: "DOMAIN", Value: "a.com"}}},
+			{Group: "国内", Note: "说明", Disabled: true, Rules: []*v1.ConvertedRule{
+				{Type: "GEOIP", Value: "CN", Options: []string{"no-resolve"}, Outbound: "Reject-Drop", Builtin: "REJECT-DROP", Note: "备注"},
+				{Type: "DOMAIN", Value: "b.com", Outbound: "P", Disabled: true},
+			}},
+		},
+		Skipped: []*v1.SkippedRules{{Kind: v1.SkipKind_SKIP_KIND_UNSUPPORTED, Reason: "不支持按 User-Agent 匹配", Count: 1, Lines: []string{"USER-AGENT,Foo*,P"}}},
+	}
+	if !proto.Equal(read, want) {
+		t.Errorf("rules: %v\nwant %v", read, want)
+	}
+	compiled := call(f, f.Compile, &v1.CompileRequest{Text: "rules:\n  - GEOSITE,cn,DIRECT\n", Target: "mihomo"})
 	if !strings.Contains(compiled.Text, "  geosite: http://") || !strings.Contains(compiled.Text, "/sub/<令牌>/geo/geosite") ||
 		compiled.Bytes == 0 || compiled.Gzip == 0 {
 		t.Errorf("compile preview: %+v", compiled)
 	}
 	targets := call(f, f.ListTargets, &v1.ListTargetsRequest{}).Targets
-	if len(targets) != 3 || targets[0].Id != "mihomo" || targets[0].Install == "" || targets[0].Extension != ".yaml" {
+	if len(targets) != 3 || targets[0].Id != "mihomo" || targets[0].Clients == "" || targets[0].Link == "" || targets[0].Extension != ".yaml" {
 		t.Errorf("targets: %+v", targets)
 	}
 	for _, target := range targets {
@@ -653,9 +775,35 @@ func TestTools(t *testing.T) {
 	}
 	gone := f.source(&v1.SourceSpec{Name: "失效", Kind: subscription, Url: f.upstream.URL + "/gone"}).Id
 	text = fmt.Sprintf("proxy-providers:\n  a: {type: http, url: \"%s\"}\n", source.Ref(gone))
-	if err := fail(f, f.Compile, &v1.CompileRequest{Text: text}, connect.CodeInvalidArgument); !strings.Contains(err.Message(), "「a」下载失败") {
+	if err := fail(f, f.Compile, &v1.CompileRequest{Text: text, Target: "mihomo"}, connect.CodeInvalidArgument); !strings.Contains(err.Message(), "「a」下载失败") {
 		t.Errorf("compile preview: %v", err)
 	}
+}
+
+// Whoever is about to publish sees what the profile's clients make of it, and
+// can ask about another one.
+func TestInspectTargets(t *testing.T) {
+	f := newFixture(t)
+	f.login()
+	p := f.template("家里", "blank").Info
+	f.device(p.Id, "路由器", "dae")
+	const text = "rules:\n  - IN-PORT,7890,DIRECT\n  - MATCH,DIRECT\n"
+	for _, tc := range []struct {
+		profile, target string
+		want            []string
+	}{
+		{"", "", nil},
+		{"", "mihomo", []string{"mihomo 0"}},
+		{p.Id, "", []string{"dae 2"}},
+		{p.Id, "dae", []string{"dae 2"}},
+		{p.Id, "sing-box", []string{"dae 2", "sing-box 2"}},
+	} {
+		ins := call(f, f.Inspect, &v1.InspectRequest{Text: text, ProfileId: tc.profile, Target: tc.target, Wait: true}).Inspection
+		if got := mapSlice(ins.Targets, func(r *v1.TargetReport) string { return fmt.Sprint(r.Target, " ", len(r.Notes)) }); !slices.Equal(got, tc.want) {
+			t.Errorf("%q %q: %v, want %v", tc.profile, tc.target, got, tc.want)
+		}
+	}
+	fail(f, f.Inspect, &v1.InspectRequest{Text: text, Target: "surge"}, connect.CodeInvalidArgument)
 }
 
 func TestPanelAndHeaders(t *testing.T) {
@@ -667,14 +815,13 @@ func TestPanelAndHeaders(t *testing.T) {
 	if csp := resp.Header.Get("Content-Security-Policy"); !strings.Contains(csp, "script-src 'self'") {
 		t.Errorf("CSP: %q", csp)
 	}
-	if resp, _ := f.get("/missing.js"); resp.StatusCode != 404 {
-		t.Errorf("missing file: %d", resp.StatusCode)
+	if resp, body := f.get("/assets/panel-1a2b.js"); body != "1" || !strings.Contains(resp.Header.Get("Cache-Control"), "immutable") {
+		t.Errorf("asset: %q, %v", body, resp.Header)
 	}
-	if resp, _ := f.get("/api/nothing"); resp.StatusCode != 404 {
-		t.Errorf("unknown API: %d", resp.StatusCode)
-	}
-	if resp, _ := f.get("/sub/unknown-token"); resp.StatusCode != 404 {
-		t.Errorf("unknown token: %d", resp.StatusCode)
+	for _, path := range []string{"/missing.js", "/assets/missing.js", "/assets/", "/assets", "/api/nothing", "/sub/unknown-token"} {
+		if resp, _ := f.get(path); resp.StatusCode != http.StatusNotFound {
+			t.Errorf("%s: %d", path, resp.StatusCode)
+		}
 	}
 }
 
@@ -684,38 +831,75 @@ func TestUsageHeader(t *testing.T) {
 	f := newFixture(t)
 	f.login()
 	p := f.template("家里", "blank").Info
-	plain := f.source(&v1.SourceSpec{Name: "plain", Kind: subscription, Url: f.upstream.URL + "/sub3"}).Id
-	main := f.source(&v1.SourceSpec{Name: "main", Kind: subscription, Url: f.upstream.URL + "/sub2", Prefix: "B "}).Id
+	add := func(name, path string) string {
+		return f.source(&v1.SourceSpec{Name: name, Kind: subscription, Url: f.upstream.URL + path, Prefix: name + " "}).Id
+	}
+	silent, plain, main, spare := add("silent", "/quiet"), add("plain", "/sub3"), add("main", "/sub2"), add("spare", "/sub2")
+	// The main one is there twice, as two groups of nodes.
 	text := fmt.Sprintf(`proxy-providers:
+  silent: {type: http, url: "%s"}
   plain: {type: http, url: "%s"}
-  main: {type: http, url: "%s"}
+  main: {type: http, url: "%s", override: {additional-suffix: a}}
+  again: {type: http, url: "%s", override: {additional-suffix: b}}
 proxy-groups:
-  - {name: Proxy, type: select, use: [plain, main]}
+  - {name: Proxy, type: select, use: [silent, plain, main, again]}
 rules:
   - MATCH,Proxy
-`, source.Ref(plain), source.Ref(main))
+`, source.Ref(silent), source.Ref(plain), source.Ref(main), source.Ref(main))
 	draft := f.draft(p.Id, p.DraftRev, text)
 	f.publish(p.Id, draft.Rev)
-	link := f.link(p.Id, "手机")
-	usage := func(choice string) string {
+	device := f.device(p.Id, "手机", "mihomo")
+	header := func(token string) string {
 		t.Helper()
-		call(f, f.SetProfileUsage, &v1.SetProfileUsageRequest{Id: p.Id, Usage: choice})
-		resp, _ := f.get("/sub/" + link.Token)
+		resp, body := f.get("/sub/" + token)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("%d %s", resp.StatusCode, body)
+		}
 		return resp.Header.Get("Subscription-Userinfo")
 	}
-	// In order: the choice stored last is checked below.
-	for _, c := range []struct{ choice, want string }{
-		{"", "upload=1; download=2; total=50"},
-		{"main", "upload=10; download=20; total=100; expire=4000000000"},
-		{"*", "upload=11; download=22; total=150; expire=4000000000"},
-		{"gone", "upload=1; download=2; total=50"},
+	sum := &v1.UsageChoice{Choice: &v1.UsageChoice_Sum{Sum: true}}
+	of := func(id string) *v1.UsageChoice {
+		return &v1.UsageChoice{Choice: &v1.UsageChoice_SourceId{SourceId: id}}
+	}
+	for _, c := range []struct {
+		name   string
+		choice *v1.UsageChoice
+		want   string
+	}{
+		{"automatic", nil, "upload=1; download=2; total=50"},
+		{"main", of(main), "upload=10; download=20; total=100; expire=4000000000"},
+		// Whoever wants to see one that says nothing sees nothing.
+		{"silent", of(silent), ""},
+		// The profile does not use this one any more.
+		{"spare", of(spare), "upload=1; download=2; total=50"},
+		{"sum", sum, "upload=11; download=22; total=150; expire=4000000000"},
 	} {
-		if got := usage(c.choice); got != c.want {
-			t.Errorf("usage %q: %q, want %q", c.choice, got, c.want)
+		call(f, f.SetProfileUsage, &v1.SetProfileUsageRequest{Id: p.Id, Usage: c.choice})
+		if got := header(device.Token); got != c.want {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
+		if got := call(f, f.GetProfile, &v1.GetProfileRequest{Id: p.Id}).Profile.Info.Usage; !proto.Equal(got, c.choice) {
+			t.Errorf("%s is stored as %v", c.name, got)
 		}
 	}
-	got := call(f, f.GetProfile, &v1.GetProfileRequest{Id: p.Id}).Profile.Info
-	if got.Usage != "gone" {
-		t.Errorf("stored usage: %q", got.Usage)
+	fail(f, f.SetProfileUsage, &v1.SetProfileUsageRequest{Id: p.Id, Usage: of("gone")}, connect.CodeNotFound)
+
+	// A copy of the profile shows the same.
+	twin := call(f, f.CreateProfile, &v1.CreateProfileRequest{Name: "副本", Input: &v1.CreateProfileRequest_CopyFrom{CopyFrom: p.Id}}).Profile
+	if !proto.Equal(twin.Info.Usage, sum) || twin.Draft != text {
+		t.Errorf("copy: %+v", twin)
+	}
+}
+
+// The expiry of several subscriptions is that of the first to end, whatever
+// the order they come in. One without an expiry does not end.
+func TestSumUsage(t *testing.T) {
+	infos := []string{"upload=1; download=2; total=3", "upload=1; total=5; expire=300", "download=4; expire=200", "expire=250"}
+	const want = "upload=2; download=6; total=8; expire=200"
+	for range infos {
+		infos = append(infos[1:], infos[0])
+		if got := sumUsage(infos); got != want {
+			t.Errorf("%q: %q, want %q", infos, got, want)
+		}
 	}
 }

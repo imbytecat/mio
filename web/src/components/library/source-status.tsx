@@ -1,38 +1,48 @@
+import { Facts } from '@/components/ui/item'
 import { Meter } from '@/components/ui/misc'
+import { unavailable } from '@/lib/library'
 import type { SourceState } from '@/lib/types'
 import { cn, formatBytes, formatCount, formatDate, timeAgo } from '@/lib/utils'
 
 import { downloadHint, usageView } from './subscription'
 
-export function StatusText({ state, proxy }: { state: SourceState; proxy: boolean }) {
-  if (state.status === 'pending')
-    return <span className="text-muted-foreground">正在下载订阅…</span>
-  const hint = downloadHint(state.error, proxy)
-  if (state.status === 'error') {
+/** How many nodes a source has, how old they are and what is wrong with them. */
+export function StatusText({
+  state,
+  proxy = false,
+  saved = true,
+}: {
+  state: SourceState
+  /** It is downloaded through one. */
+  proxy?: boolean
+  /** It is in the library, not only a preview. */
+  saved?: boolean
+}) {
+  const { status, count, total = count, skipped, fetched, error } = state
+  if (status === 'pending') return <>正在下载…</>
+  const hint = downloadHint(error, { proxy, saved })
+  if (unavailable(state)) {
     return (
-      <span className="text-destructive">
-        {state.error || '无法读取订阅'}
-        {hint && <span className="block text-xs text-muted-foreground">{hint}</span>}
-      </span>
+      <>
+        <span className="text-destructive">{error || '无法读取订阅'}</span>
+        {hint && `。${hint}`}
+      </>
     )
   }
-  const total = state.total ?? state.count
   return (
-    <span className="text-muted-foreground">
-      {state.format && <span>{state.format} · </span>}
-      <span className="text-foreground tabular-nums">{formatCount(state.count)}</span> 个节点
-      {total > state.count && `（筛选前 ${formatCount(total)} 个）`}
-      {!!state.skipped && (
-        <span className="text-warning"> · {formatCount(state.skipped)} 个无法使用</span>
-      )}
-      {state.fetched ? ` · ${timeAgo(state.fetched)}更新` : ''}
-      {state.status === 'stale' && (
-        <span className="text-warning"> · 最近一次更新失败：{state.error}</span>
-      )}
-      {state.status === 'stale' && hint && (
-        <span className="block text-xs text-muted-foreground">{hint}</span>
-      )}
-    </span>
+    <Facts
+      of={[
+        `${formatCount(count)} 个节点${total > count ? `（共 ${formatCount(total)} 个）` : ''}`,
+        !!skipped && <span className="text-warning">{formatCount(skipped)} 个无法使用</span>,
+        fetched && `${timeAgo(fetched)}更新`,
+        status === 'stale' && (
+          <>
+            <span className="text-warning">最近一次更新失败：{error}</span>
+            {hint && `。${hint}`}
+          </>
+        ),
+      ]}
+    />
   )
 }
 
@@ -56,8 +66,8 @@ export function UsageBlock({ state }: { state: SourceState }) {
             )}
           >
             {days < 0
-              ? `已于 ${formatDate(u.expire)}到期`
-              : `${formatDate(u.expire)}到期 · ${days === 0 ? '今天' : `剩 ${days} 天`}`}
+              ? `已于 ${formatDate(u.expire)} 到期`
+              : `${formatDate(u.expire)} 到期 · ${days === 0 ? '今天' : `剩 ${days} 天`}`}
           </span>
         )}
       </div>

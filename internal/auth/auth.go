@@ -9,6 +9,7 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -24,6 +25,7 @@ import (
 
 	"github.com/imbytecat/mio/internal/clientinfo"
 	"github.com/imbytecat/mio/internal/logs"
+	"github.com/imbytecat/mio/internal/store"
 )
 
 const (
@@ -49,14 +51,12 @@ var (
 	ErrPassword        = errors.New("密码不正确")
 	ErrSession         = errors.New("登录已过期，请重新登录")
 	ErrThrottled       = errors.New("尝试过于频繁，请稍后再试")
-	ErrStorage         = errors.New("无法读写数据库，请检查数据目录")
 	ErrNotFound        = errors.New("指定的会话不存在")
 	ErrCurrentOnly     = errors.New("请使用「退出登录」结束当前会话")
 	ErrInvalidPassword = errors.New("密码需要 8 到 128 个字符，不能全是空白")
 	ErrCurrentPassword = errors.New("当前密码不正确")
 	ErrSamePassword    = errors.New("新密码须与当前密码不同")
 	ErrSetupRequired   = errors.New("请先通过启动时显示的设置链接创建管理员密码")
-	ErrPasswordHash    = errors.New("无法安全保存密码")
 )
 
 type Auth struct {
@@ -76,24 +76,33 @@ func New(db *sql.DB) (*Auth, error) {
 	if _, err := db.Exec(schema); err != nil {
 		return nil, err
 	}
-	store := sqlite3store.New(db)
+	rows := sqlite3store.New(db)
 	return &Auth{
 		db:        db,
-		stop:      sync.OnceFunc(store.StopCleanup),
+		stop:      sync.OnceFunc(rows.StopCleanup),
 		attempts:  newLimiter(),
 		strangers: logs.NewSparing(),
 		sessions: &scs.SessionManager{
-			Store: &sessionStore{SQLite3Store: store, db: db},
+			Store: &sessionStore{SQLite3Store: rows, db: db},
 			Codec: scs.GobCodec{}, HashTokenInStore: true,
 			Lifetime: sessionLifetime, IdleTimeout: idleTimeout,
 			Cookie: scs.SessionCookie{Name: "mio", Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode, Persist: true},
 			ErrorFunc: func(w http.ResponseWriter, r *http.Request, err error) {
-				// Nobody waits for the answer of a request that was given up.
-				if r.Context().Err() != nil {
+				// The browser may have a new session by now, as after changing the
+				// password. And nobody waits for the answer of a request that was given
+				// up.
+				if errors.Is(err, errEnded) || r.Context().Err() != nil {
 					return
 				}
 				slog.Error("无法读写登录会话", "error", err)
-				http.Error(w, ErrStorage.Error(), http.StatusInternalServerError)
+				// There is an answer already, which goes out without a cookie: only the
+				// time of the visit is not written down.
+				if requestInfo(r.Context()).answered {
+					return
+				}
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusInternalServerError)
+				json.NewEncoder(w).Encode(map[string]string{"code": "internal", "message": store.ErrStorage.Error()})
 			},
 		},
 	}, nil
@@ -104,14 +113,18 @@ func (a *Auth) Close() { a.stop() }
 func generation(db *sql.DB) (int64, error) {
 	var v int64
 	if err := db.QueryRow(`SELECT generation FROM admin WHERE id = 1`).Scan(&v); err != nil {
-		return 0, ErrStorage
+		return 0, store.Failed(err)
 	}
 	return v, nil
 }
 
 // Middleware loads the browser session. The cookie is marked Secure whenever
 // the request arrived over HTTPS, directly or through a trusted proxy.
-func (a *Auth) Middleware(next http.Handler) http.Handler {
+func (a *Auth) Middleware(answer http.Handler) http.Handler {
+	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requestInfo(r.Context()).answered = true
+		answer.ServeHTTP(w, r)
+	})
 	plain := a.sessions.LoadAndSave(next)
 	secure := *a.sessions
 	secure.Cookie.Secure = true
@@ -147,23 +160,19 @@ func hashPassword(password string) (string, error) {
 	if !utf8.ValidString(password) || n < 8 || n > 128 || strings.TrimSpace(password) == "" {
 		return "", ErrInvalidPassword
 	}
-	hash, err := argon2id.CreateHash(password, &argon2id.Params{Memory: 64 * 1024, Iterations: 3, Parallelism: 2, SaltLength: 16, KeyLength: 32})
-	if err != nil {
-		return "", ErrPasswordHash
-	}
-	return hash, nil
+	return argon2id.CreateHash(password, &argon2id.Params{Memory: 64 * 1024, Iterations: 3, Parallelism: 2, SaltLength: 16, KeyLength: 32})
 }
 
 // Password changes revoke all browser sessions and MCP keys atomically.
 func savePassword(db *sql.DB, version int64, hash string) error {
 	tx, err := db.Begin()
 	if err != nil {
-		return ErrStorage
+		return store.Failed(err)
 	}
 	defer tx.Rollback()
 	res, err := tx.Exec(`UPDATE admin SET password_hash = ?, generation = generation + 1 WHERE id = 1 AND generation = ?`, hash, version)
 	if err != nil {
-		return ErrStorage
+		return store.Failed(err)
 	}
 	if n, _ := res.RowsAffected(); n != 1 {
 		if version == 0 {
@@ -172,21 +181,18 @@ func savePassword(db *sql.DB, version int64, hash string) error {
 		return ErrSession
 	}
 	if _, err := tx.Exec(`DELETE FROM sessions`); err != nil {
-		return ErrStorage
+		return store.Failed(err)
 	}
 	if _, err := tx.Exec(`DELETE FROM mcp_keys`); err != nil {
-		return ErrStorage
+		return store.Failed(err)
 	}
-	if tx.Commit() != nil {
-		return ErrStorage
-	}
-	return nil
+	return store.Failed(tx.Commit())
 }
 
 // ResetPassword is the local recovery path used by `mio reset-password`.
 func ResetPassword(db *sql.DB, password string) error {
 	if _, err := db.Exec(schema); err != nil {
-		return ErrStorage
+		return store.Failed(err)
 	}
 	v, err := generation(db)
 	if err != nil {
@@ -214,7 +220,7 @@ func (a *Auth) Status(ctx context.Context) (Status, error) {
 
 // Device metadata is informational only. Keep the bounded input for the
 // lifetime of the session so parser improvements apply to existing sessions.
-func device(ctx context.Context) string {
+func browserOf(ctx context.Context) string {
 	return clientinfo.Parse(requestInfo(ctx).agent).Label("未知浏览器")
 }
 
@@ -224,14 +230,15 @@ func (a *Auth) client(ctx context.Context) clientinfo.Info {
 
 func (a *Auth) signIn(ctx context.Context, version int64) error {
 	if err := a.sessions.RenewToken(ctx); err != nil {
-		return ErrStorage
+		return store.Failed(err)
 	}
 	a.sessions.Put(ctx, "generation", version)
 	a.sessions.Put(ctx, "id", rand.Text())
 	a.sessions.Put(ctx, "userAgent", requestInfo(ctx).agent)
 	a.sessions.Put(ctx, "created", time.Now().Unix())
 	a.seen(ctx)
-	return nil
+	_, _, err := a.sessions.Commit(ctx)
+	return store.Failed(err)
 }
 
 // seen records when and from where a session was last used.
@@ -280,7 +287,7 @@ func (a *Auth) Setup(ctx context.Context, code, password string) error {
 	if err := a.signIn(ctx, 1); err != nil {
 		return err
 	}
-	slog.Info("已设置管理员密码", "ip", requestInfo(ctx).ip, "device", device(ctx))
+	slog.Info("已设置管理员密码", "ip", requestInfo(ctx).ip, "browser", browserOf(ctx))
 	return nil
 }
 
@@ -288,14 +295,14 @@ func (a *Auth) verify(password string) (int64, error) {
 	var hash string
 	var v int64
 	if err := a.db.QueryRow(`SELECT password_hash, generation FROM admin WHERE id = 1`).Scan(&hash, &v); err != nil {
-		return 0, ErrStorage
+		return 0, store.Failed(err)
 	}
 	if v == 0 {
 		return 0, ErrSetupRequired
 	}
 	ok, err := argon2id.ComparePasswordAndHash(password, hash)
 	if err != nil {
-		return 0, ErrStorage
+		return 0, store.Failed(err)
 	}
 	if !ok {
 		return 0, ErrPassword
@@ -313,7 +320,7 @@ func (a *Auth) Login(ctx context.Context, password string) error {
 	defer a.mu.Unlock()
 	v, err := a.verify(password)
 	if errors.Is(err, ErrPassword) {
-		a.strangers.Warn("登录失败：密码不正确", "ip", ip, "device", device(ctx))
+		a.strangers.Warn("登录失败：密码不正确", "ip", ip, "browser", browserOf(ctx))
 	}
 	if err != nil {
 		return err
@@ -321,7 +328,7 @@ func (a *Auth) Login(ctx context.Context, password string) error {
 	if err := a.signIn(ctx, v); err != nil {
 		return err
 	}
-	slog.Info("登录成功", "ip", ip, "device", device(ctx))
+	slog.Info("登录成功", "ip", ip, "browser", browserOf(ctx))
 	return nil
 }
 
@@ -331,10 +338,10 @@ func (a *Auth) Logout(ctx context.Context) error {
 		name = a.client(ctx).Label("未知浏览器")
 	}
 	if err := a.sessions.Destroy(ctx); err != nil {
-		return ErrStorage
+		return store.Failed(err)
 	}
 	if name != "" {
-		slog.Info("已退出登录", "ip", requestInfo(ctx).ip, "device", name)
+		slog.Info("已退出登录", "ip", requestInfo(ctx).ip, "browser", name)
 	}
 	return nil
 }
@@ -348,7 +355,7 @@ func (a *Auth) ChangePassword(ctx context.Context, current, next string) error {
 	defer a.mu.Unlock()
 	v, err := a.verify(current)
 	if errors.Is(err, ErrPassword) {
-		slog.Warn("修改密码失败：当前密码不正确", "ip", requestInfo(ctx).ip, "device", device(ctx))
+		slog.Warn("修改密码失败：当前密码不正确", "ip", requestInfo(ctx).ip, "browser", browserOf(ctx))
 		return ErrCurrentPassword
 	}
 	if err != nil {
@@ -364,7 +371,7 @@ func (a *Auth) ChangePassword(ctx context.Context, current, next string) error {
 	if err := savePassword(a.db, v, hash); err != nil {
 		return err
 	}
-	slog.Info("已修改管理员密码，其他浏览器已退出登录", "ip", requestInfo(ctx).ip, "device", device(ctx))
+	slog.Info("已修改管理员密码，其他浏览器已退出登录", "ip", requestInfo(ctx).ip, "browser", browserOf(ctx))
 	// The other sessions are gone; keep this browser signed in.
 	return a.signIn(ctx, v+1)
 }
@@ -399,7 +406,7 @@ func (a *Auth) StreamActive(ctx context.Context) error {
 	if err := a.db.QueryRowContext(ctx, `SELECT EXISTS(
 		SELECT 1 FROM sessions WHERE token=? AND expiry>julianday('now')
 	)`, info.loaded).Scan(&active); err != nil {
-		return ErrStorage
+		return store.Failed(err)
 	}
 	if !active {
 		return ErrSession
@@ -440,7 +447,7 @@ func (a *Auth) Sessions(ctx context.Context) ([]Session, error) {
 		return nil
 	})
 	if err != nil {
-		return nil, ErrStorage
+		return nil, store.Failed(err)
 	}
 	slices.SortFunc(list, func(x, y Session) int {
 		if x.Current != y.Current {
@@ -493,7 +500,7 @@ func (a *Auth) revoke(ctx context.Context, selected string) (int, error) {
 		return nil
 	})
 	if err != nil {
-		return 0, ErrStorage
+		return 0, store.Failed(err)
 	}
 	if len(keys) == 0 {
 		if selected != "" {
@@ -503,23 +510,23 @@ func (a *Auth) revoke(ctx context.Context, selected string) (int, error) {
 	}
 	tx, err := a.db.BeginTx(ctx, nil)
 	if err != nil {
-		return 0, ErrStorage
+		return 0, store.Failed(err)
 	}
 	defer tx.Rollback()
 	var count int
 	for _, key := range keys {
 		res, err := tx.ExecContext(ctx, "DELETE FROM sessions WHERE token = ?", key)
 		if err != nil {
-			return 0, ErrStorage
+			return 0, store.Failed(err)
 		}
 		n, err := res.RowsAffected()
 		if err != nil {
-			return 0, ErrStorage
+			return 0, store.Failed(err)
 		}
 		count += int(n)
 	}
 	if err := tx.Commit(); err != nil {
-		return 0, ErrStorage
+		return 0, store.Failed(err)
 	}
 	by := a.client(ctx).Label("未知浏览器")
 	if selected == "" {
@@ -528,7 +535,7 @@ func (a *Auth) revoke(ctx context.Context, selected string) (int, error) {
 		if count == 0 {
 			return 0, ErrNotFound
 		}
-		slog.Info("已注销登录会话", "device", name, "by", by)
+		slog.Info("已注销登录会话", "browser", name, "by", by)
 	}
 	return count, nil
 }

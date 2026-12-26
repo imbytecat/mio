@@ -1,44 +1,119 @@
 import {
+  isCollection,
   isMap,
-  isNode,
+  isPair,
   isScalar,
   isSeq,
-  visit,
-  type Scalar,
+  Scalar,
+  type Pair,
   type YAMLMap,
   type YAMLSeq,
 } from 'yaml'
 
-import { allRules, readRules, ruleTexts, ruleType, splitRule, withTarget, type Path } from './rules'
-import {
-  keyedItems,
-  keyOf,
-  namedItems,
-  section,
-  seqOf,
-  setScalar,
-  setValue,
-  str,
-  type Doc,
-} from './yaml'
+import { CLIENT_SECTIONS, CLIENTS, namedItems, plainKey, seqOf } from './config'
+import { rerouted, ruleTexts, ruleType, splitRule, type Path } from './rules'
+import { takeFrom } from './yaml/comments'
+import { root, type Doc } from './yaml/doc'
+import { keyOf, setScalar, setValue, str } from './yaml/values'
 
-export interface Reference {
-  /** Where, in words: "规则 #12", "策略组 节点选择 的成员" … */
-  where: string
-  path: Path
-  /** The text of the rule, if it is one. */
-  rule?: string
-  /** The group it is in, if it is in one. */
-  group?: string
+// A config names its outbounds in many places: as members of groups, in rules,
+// as dialers and beside DNS servers, and wherever clients have
+// settings for one in their sections. This is all there is to know about
+// them, so names are found, changed and taken out in the same places. The
+// server checks the same ones: references.yaml has every one, for the tests
+// of both.
+
+/** The sections of a profile that entries are in, unlike blocks that only hold anchors. */
+export const SECTIONS: ReadonlySet<string> = new Set([
+  'proxies',
+  'proxy-providers',
+  'proxy-groups',
+  'rule-providers',
+  'rules',
+  'dns',
+])
+
+/** What a part of a config is in, from the top: each list or mapping, with the item of it. */
+type Trail = [YAMLMap | YAMLSeq, unknown][]
+
+/** Takes something out, and what that leaves empty. */
+function takeOut(trail: Trail) {
+  for (const [from, item] of trail.toReversed())
+    if (!takeFrom(from, (other: unknown) => other === item)) return
 }
 
-const DNS_LISTS = [
-  'nameserver',
-  'fallback',
-  'default-nameserver',
-  'proxy-server-nameserver',
-  'direct-nameserver',
-]
+/** A value of a config, and where it is. */
+interface Value {
+  node: Scalar
+  path: Path
+  trail: Trail
+  /** The keys down to it, from the top of the config it belongs to, which may be that of a client. */
+  keys: string[]
+  /** The client whose config it belongs to; '' for the profile's own. */
+  client: string
+  /**
+   * It is in a block that only holds anchors, as in `x-base: &base {…}`. An
+   * edit to every entry that names something goes for what they share too,
+   * so they go on sharing it.
+   */
+  shared: boolean
+  /** It is anchored, alone or in a list, and may be used as anything. */
+  anchored: boolean
+}
+
+/** Every value of a config. */
+function valuesOf(doc: Doc): Value[] {
+  const out: Value[] = []
+  const walk = (node: unknown, at: Omit<Value, 'node'>) => {
+    const { path, trail, keys, client, shared } = at
+    if (isScalar(node)) {
+      out.push({ ...at, node, anchored: at.anchored || Boolean(node.anchor) })
+    } else if (isSeq(node)) {
+      const anchored = Boolean(node.anchor)
+      node.items.forEach((item, i) =>
+        walk(item, { ...at, path: [...path, i], trail: [...trail, [node, item]], anchored }),
+      )
+    } else if (isMap(node)) {
+      const top = path.length === 0
+      const entry = shared || (path[0] === 'proxy-groups' && path.length === 2)
+      for (const pair of node.items) {
+        const key = keyOf(pair.key)
+        const section = (top || entry) && CLIENT_SECTIONS.includes(key)
+        walk(pair.value, {
+          path: [...path, key],
+          trail: [...trail, [node, pair]],
+          keys: section ? [] : [...keys, plainKey(key)],
+          client: section ? key : client,
+          shared: top ? !section && !SECTIONS.has(key) : shared,
+          anchored: false,
+        })
+      }
+    }
+  }
+  walk(doc.contents, {
+    path: [],
+    trail: [],
+    keys: [],
+    client: '',
+    shared: false,
+    anchored: false,
+  })
+  return out
+}
+
+// ---------------------------------------------------------------------------
+// Values that name an outbound
+
+/** The outbound a value names. */
+interface Naming {
+  name: string
+  /** The value with another one in its place. */
+  naming: (to: string) => string
+  /** Of a value that has more in it than the name: what is wrong with a name that would not fit. */
+  part?: string
+  /** It is about that very one, and no other does as well. */
+  itself?: boolean
+}
 
 /**
  * The outbound a DNS server is dialed through, named after a "#" beside
@@ -51,6 +126,15 @@ export function serverOutbound(server: string): string {
   return parts.findLast((p) => p !== '' && !p.includes('=')) ?? ''
 }
 
+/**
+ * The DNS server of a network, which is asked through the node that is in it:
+ * "ts://name". Mihomo reads the name as the host of an address.
+ */
+const OF_NETWORK = /^(\s*(?:ts|tailscale|et|easytier):\/\/)([^\s/?#@:%\\^`{|}]+)((?:[/?#].*)?)$/is
+
+/** The node whose network a DNS server is of; '' for one of none. */
+export const serverNode = (server: string): string => OF_NETWORK.exec(server)?.[2] ?? ''
+
 /** A DNS server that has an outbound, dialed through another one, or directly for ''. */
 export function withOutbound(server: string, to: string): string {
   const from = serverOutbound(server)
@@ -60,262 +144,291 @@ export function withOutbound(server: string, to: string): string {
   return server.slice(0, at) + (kept.length > 0 ? `#${kept.join('&')}` : '')
 }
 
-function eachNameserver(doc: Doc, fn: (node: Scalar, server: string, outbound: string) => void) {
-  const dns = section(doc, 'dns')
-  if (!isMap(dns)) return
-  const visit = (node: unknown) => {
-    if (isScalar(node) && typeof node.value === 'string') {
-      const outbound = serverOutbound(node.value)
-      if (outbound) fn(node, node.value.slice(0, node.value.indexOf('#')), outbound)
-    } else if (isSeq(node)) {
-      node.items.forEach(visit)
-    }
+const inName = (text: string): Naming => ({ name: text, naming: (to) => to })
+
+const inServer = (text: string): Naming[] => {
+  const [, scheme = '', node, more = ''] = OF_NETWORK.exec(text) ?? []
+  if (node) {
+    return [
+      {
+        name: node,
+        naming: (to) => scheme + to + more,
+        part: 'DNS 服务器的地址里有它，名称不能包含空格和 / ? # @ : % 等符号',
+        itself: true,
+      },
+    ]
   }
-  for (const key of DNS_LISTS) visit(dns.get(key, true))
-  const policy = dns.get('nameserver-policy', true)
-  if (isMap(policy)) policy.items.forEach((p) => visit(p.value))
+  if (!text.includes('#')) return []
+  return [
+    {
+      name: serverOutbound(text),
+      naming: (to) => withOutbound(text, to),
+      part: 'DNS 服务器以它为出口，名称不能包含 & 和 =',
+    },
+  ]
 }
 
-/** A key as Mihomo writes it: the others use _, and + and ! say how to merge a value. */
-export const plainKey = (key: unknown) =>
-  keyOf(key)
-    .toLowerCase()
-    .replaceAll('_', '-')
-    .replace(/^\+(?=[a-z])|[+!]$/g, '')
-
-/** Settings of single clients that name outbounds. */
-const NAMES_OUTBOUND =
-  /^(proxy|proxies|outbounds?|final|default|(.+-)?detour|dialer-proxy|empty-fallback|default-selected)$/
-
-/** An outbound that the section of a client names, and where. */
-interface Named {
-  client: string
-  /** The keys that lead there in the section. */
-  keys: string[]
-  name: string
-  rename: (to: string) => void
-  /** Takes it out, and what that leaves empty. */
-  remove: () => void
+const inRule = (text: string): Naming => {
+  const { type, outbound } = splitRule(text)
+  // Mihomo's rule for a list of others names that list.
+  return {
+    name: type === 'SUB-RULE' ? '' : outbound,
+    naming: (to) => rerouted(text, to),
+    part: '规则以它为出口，名称不能包含英文逗号',
+  }
 }
+
+/** A tunnel of Mihomo in one line: "tcp/udp,127.0.0.1:6553,1.1.1.1:53,name". */
+const inTunnel = (text: string): Naming => {
+  const parts = text.split(',')
+  return {
+    name: parts.length === 4 ? parts[3]!.trim() : '',
+    naming: (to) => [...parts.slice(0, 3), to].join(','),
+    part: 'tunnels 以它为出口，名称不能包含英文逗号',
+  }
+}
+
+/** What a line of dae has in front of an outbound, "pname(sshd) && l4proto(tcp) -> must_", and behind. */
+const AIMED = /^((?:'[^']*'|"[^"]*"|[^'"#])*?->)?([\t\n\f\r ]*)(must_)?(.*)$/s
 
 /**
- * The outbounds that sections of clients name: those of the profile, or those
- * of a group. The one of dae has names of its own for them.
+ * A line of dae with the outbound at its end, or that by itself:
+ * "pname(sshd) -> must_name(mark: 1) # note". Names of the profile can have in
+ * them what ends one for dae, so those are looked for first. The server's Aim.
  */
-function namedByClients(owner: unknown): Named[] {
-  const out: Named[] = []
-  let client = ''
-  /** Goes through the pairs of a mapping, or the items of a list. */
-  const each = <T>(of: { items: T[] }, drop: () => void, fn: (item: T, drop: () => void) => void) =>
-    of.items.forEach((item) =>
-      fn(item, () => {
-        of.items = of.items.filter((other) => other !== item)
-        if (of.items.length === 0) drop()
-      }),
-    )
-  const walk = (value: unknown, path: string[], remove: () => void) => {
-    if (isMap(value)) each(value, remove, (p, drop) => walk(p.value, [...path, keyOf(p.key)], drop))
-    else if (isSeq(value)) each(value, remove, (item, drop) => walk(item, path, drop))
-    if (!isScalar(value)) return
-    const text = str(value)
-    const key = plainKey(path.at(-1))
-    const dns = path.some((k) => plainKey(k) === 'dns')
-    const add = (name: string, renamed: (to: string) => string) => {
-      const rename = (to: string) => setScalar(value, renamed(to))
-      if (name) out.push({ client, keys: path, name, rename, remove })
-    }
-    if (key === 'rules' || path.includes('sub-rules'))
-      add(splitRule(text).target, (to) => withTarget(text, to))
-    else if (dns && text.includes('#')) add(serverOutbound(text), (to) => withOutbound(text, to))
-    // The final one of DNS is a server.
-    else if (NAMES_OUTBOUND.test(key) && !(dns && key === 'final')) add(text, (to) => to)
-  }
-  if (!isMap(owner)) return out
-  for (client of ['mihomo', 'sing-box'])
-    walk(owner.get(client, true), [], () => owner.delete(client))
-  return out
-}
-
-/** Nodes inside inline proxy-providers. */
-function eachPayloadProxy(doc: Doc, fn: (provider: string, index: number, node: YAMLMap) => void) {
-  for (const p of keyedItems(doc, 'proxy-providers')) {
-    const payload = p.node.get('payload', true)
-    if (!isSeq(payload)) continue
-    payload.items.forEach((item, i) => {
-      if (isMap(item)) fn(p.name, i, item)
-    })
-  }
-}
-
-/** The sections of a profile that entries are in, unlike blocks that only hold anchors. */
-export const SECTIONS: ReadonlySet<string> = new Set([
-  'proxies',
-  'proxy-providers',
-  'proxy-groups',
-  'rule-providers',
-  'rules',
-  'dns',
-])
-
-/**
- * What entries share through anchors kept apart from them, as in
- * `x-base: &base {…}`. An edit to every entry that names something goes for
- * these too, so entries go on sharing them.
- */
-export function anchored(doc: Doc) {
-  const out: { maps: YAMLMap[]; lists: YAMLSeq[]; texts: Scalar[] } = {
-    maps: [],
-    lists: [],
-    texts: [],
-  }
-  if (!isMap(doc.contents)) return out
-  for (const { key, value } of doc.contents.items) {
-    if (SECTIONS.has(keyOf(key)) || !isNode(value)) continue
-    visit(value, {
-      Map: (_, n) => {
-        if (n.anchor) out.maps.push(n)
-      },
-      Seq: (_, n) => {
-        if (n.anchor) out.lists.push(n)
-      },
-      Scalar: (_, n) => {
-        if (n.anchor) out.texts.push(n)
-      },
-    })
-  }
-  return out
-}
-
-/** The mappings of groups, and those they share. */
-function groupMaps(doc: Doc): YAMLMap[] {
-  return [...namedItems(doc, 'proxy-groups').map((g) => g.node), ...anchored(doc).maps]
-}
-
-/** The lists groups have under a key, and those they share. */
-function groupLists(doc: Doc, key: 'proxies' | 'use'): YAMLSeq[] {
-  const own = groupMaps(doc).flatMap((g) => {
-    const list = g.get(key, true)
-    return isSeq(list) ? [list] : []
+const inLine = (text: string, known: ReadonlySet<string>): Naming => {
+  const [, arrow = '', blank = '', must = '', behind = ''] = AIMED.exec(text) ?? []
+  const cut = (end: number) => behind.slice(0, end).replace(/[\t\n\r ]+$/, '')
+  const naming = (sign: string, name: string): Naming => ({
+    name,
+    naming: (to) => arrow + blank + sign + to + text.slice((arrow + blank + sign + name).length),
+    part: 'dae 的规则以它为出口，名称不能是 rules 或 must_rules',
   })
-  return [...own, ...anchored(doc).lists]
+  const first = behind.search(/[(#]/)
+  const plain = cut(first < 0 ? behind.length : first)
+  // Has dae go by its rules, and is no outbound.
+  if (must + plain === 'must_rules') return naming(must, '')
+  let end = behind.length
+  while (end > 0) {
+    const name = cut(end)
+    if (must && known.has(must + name)) return naming('', must + name)
+    if (known.has(name)) return naming(must, name)
+    end = Math.max(behind.lastIndexOf('(', end - 1), behind.lastIndexOf('#', end - 1))
+  }
+  return naming(must, plain)
+}
+
+const OUTBOUNDS = ['proxy-groups', 'proxies'] as const
+
+/** Settings of a profile that hold the name of an outbound, and of clients. */
+const NAMES = /^(proxies|default-selected|empty-fallback|dialer-proxy)$/
+/** Sections whose entries say what to download them through. */
+const PROVIDERS = /^(proxy|rule)-providers$/
+/** Settings with keys of their own for what someone names: hosts, users of a listener, headers. */
+const NAMED = /^(hosts|predefined|users|headers?)$/
+const CLIENT_NAMES =
+  /^(proxy|proxies|outbounds?|final|default|(.+-)?detour|dialer-proxy|empty-fallback|default-selected)$/
+/** Those of sing-box for the network that a node joins, which no other one does as well. */
+const NETWORKS = /^(endpoint|verify-client-endpoint|preferred-by)$/
+
+/** What a value names: one outbound at most, unless only its use would tell. known are those there are. */
+function namings(
+  { node, keys, client, shared, anchored }: Value,
+  known: ReadonlySet<string>,
+): Naming[] {
+  const text = str(node)
+  const [section] = keys
+  const key = keys.at(-1) ?? ''
+  if (shared && !client) {
+    const network = NETWORKS.test(key)
+    const named = anchored || network || CLIENT_NAMES.test(key)
+    const out: Naming[] = named ? [{ ...inName(text), itself: network }] : []
+    out.push(...inServer(text))
+    if (ruleType(splitRule(text).type)) out.push(inRule(text))
+    return out
+  }
+  if (client === 'dae') {
+    const aims = section === 'routing' && keys.length === 2 && /^(rules|fallback)$/.test(key)
+    return aims ? [inLine(text, known)] : []
+  }
+  if (section === 'sub-rules' || (section === 'rules' && /^rules?$/.test(key)))
+    return [inRule(text)]
+  if (key === 'tunnels') return [inTunnel(text)]
+  if (section === 'dns' && client !== 'sing-box') return inServer(text)
+  // Of DNS, these are servers, and inbounds hand over to one another.
+  if (section === 'inbounds' || (section === 'dns' && /^(final|preferred-by)$/.test(key))) return []
+  if (client && keys.slice(0, -1).some((key) => NAMED.test(key))) return []
+  if (client && NETWORKS.test(key)) return [{ ...inName(text), itself: true }]
+  const download = PROVIDERS.test(section ?? '') && key === 'proxy'
+  return download || (client ? CLIENT_NAMES : NAMES).test(key) ? [inName(text)] : []
+}
+
+type Use = Value & Naming
+
+/** Whether a config has an outbound itself, not from a provider. */
+const has = (doc: Doc, name: string) =>
+  OUTBOUNDS.some((key) => namedItems(doc, key).some((n) => n.name === name))
+
+/** Every place that names an outbound, or that one. */
+function usesOf(doc: Doc, name?: string): Use[] {
+  const known = new Set(OUTBOUNDS.flatMap((key) => namedItems(doc, key).map((n) => n.name)))
+  if (name !== undefined) known.add(name)
+  return valuesOf(doc).flatMap((value) =>
+    namings(value, known)
+      .filter((n) => n.name !== '' && (name === undefined || n.name === name))
+      .map((naming) => ({ ...value, ...naming })),
+  )
+}
+
+/**
+ * Why some place that names an outbound cannot name one called `to` instead,
+ * or null: a rule and a DNS server have signs that part the name from what is
+ * beside it.
+ */
+export const misfit = (doc: Doc, name: string, to: string): string | null =>
+  usesOf(doc, name).find(
+    (use) =>
+      !namings({ ...use, node: new Scalar(use.naming(to)) }, new Set([to])).some(
+        (n) => n.name === to,
+      ),
+  )?.part ?? null
+
+/** Every outbound a config names. */
+export const outboundsInUse = (doc: Doc): Set<string> =>
+  new Set(usesOf(doc).flatMap(({ name, shared }) => (shared ? [] : [name])))
+
+// ---------------------------------------------------------------------------
+// Saying where
+
+export interface Reference {
+  /** Where, in words: "规则 #12", "策略组「节点选择」的成员" … */
+  where: string
+  path: Path
+  node: Scalar
+  /** The text of the rule, if it is one. */
+  rule?: string
+  /** The group it is in, if it is in one. */
+  group?: string
+}
+
+const IN_GROUP: Record<string, string> = {
+  proxies: '成员',
+  'default-selected': '默认成员',
+  'empty-fallback': '备用出口',
 }
 
 /** Places that send traffic to, or dial through, an outbound. */
 export function referencesTo(doc: Doc, name: string): Reference[] {
-  const out: Reference[] = []
-  for (const g of namedItems(doc, 'proxy-groups')) {
-    const add = (what: string, ...at: string[]) =>
-      out.push({
-        where: `策略组「${g.name}」的${what}`,
-        path: ['proxy-groups', g.index, ...at],
-        group: g.name,
-      })
-    const members = g.node.get('proxies', true)
-    if (isSeq(members) && members.items.some((m) => str(m) === name)) add('成员', 'proxies')
-    if (str(g.node.get('default-selected')) === name) add('默认成员', 'default-selected')
-    if (str(g.node.get('empty-fallback')) === name) add('备用出口', 'empty-fallback')
-    for (const n of namedByClients(g.node)) {
-      if (n.name === name) add(` ${n.client} 部分的 ${n.keys.join('.')}`, n.client, ...n.keys)
-    }
-  }
-  for (const p of namedItems(doc, 'proxies')) {
-    if (str(p.node.get('dialer-proxy')) === name) {
-      out.push({ where: `节点「${p.name}」的前置代理`, path: ['proxies', p.index] })
-    }
-  }
-  eachPayloadProxy(doc, (provider, i, node) => {
-    if (str(node.get('dialer-proxy')) === name) {
-      out.push({
-        where: `「${provider}」中节点「${str(node.get('name'))}」的前置代理`,
-        path: ['proxy-providers', provider, 'payload', i],
-      })
+  const numbers = new Map(ruleTexts(seqOf(doc, 'rules')?.items ?? []).map((n, i) => [n, i + 1]))
+  const nameAt = (path: Path) => str(doc.getIn([...path, 'name']))
+  const keysOf = (path: Path) => path.filter((key) => typeof key === 'string').join('.')
+
+  return usesOf(doc, name).flatMap(({ path, node, shared }): Reference[] => {
+    if (shared) return []
+    const [section, at, key = ''] = path
+    const text = str(node)
+    const here = { path, node }
+    switch (section) {
+      case 'proxy-groups': {
+        const group = nameAt(path.slice(0, 2))
+        const what = IN_GROUP[key] ?? ` ${key} 部分的 ${keysOf(path.slice(3))}`
+        return [{ ...here, where: `策略组「${group}」的${what}`, group }]
+      }
+      case 'proxies':
+        return [{ ...here, where: `节点「${nameAt(path.slice(0, 2))}」的前置代理` }]
+      case 'proxy-providers':
+      case 'rule-providers': {
+        const of = key === 'payload' ? `中节点「${nameAt(path.slice(0, 4))}」` : ''
+        return [{ ...here, where: `「${at}」${of}的${key === 'proxy' ? '下载出口' : '前置代理'}` }]
+      }
+      case 'rules':
+        return [{ ...here, where: `规则 #${numbers.get(node)}`, rule: text }]
+      case 'dns':
+        return [{ ...here, where: `DNS 服务器「${text.replace(/#.*/s, '')}」` }]
+      default:
+        return [{ ...here, where: `${section} 部分的 ${keysOf(path.slice(1))}` }]
     }
   })
-  for (const p of keyedItems(doc, 'proxy-providers')) {
-    const override = p.node.get('override', true)
-    if (
-      str(p.node.get('dialer-proxy')) === name ||
-      (isMap(override) && str(override.get('dialer-proxy')) === name)
-    ) {
-      out.push({ where: `「${p.name}」的前置代理`, path: ['proxy-providers', p.name] })
-    }
-  }
-  for (const { raw, index, path } of allRules(readRules(seqOf(doc, 'rules')))) {
-    if (splitRule(raw).target === name) out.push({ where: `规则 #${index + 1}`, path, rule: raw })
-  }
-  eachNameserver(doc, (_node, server, outbound) => {
-    if (outbound === name) out.push({ where: `DNS 服务器 ${server}`, path: ['dns'] })
-  })
-  for (const { client, keys, name: named } of namedByClients(doc.contents)) {
-    if (named === name)
-      out.push({ where: `${client} 部分的 ${keys.join('.')}`, path: [client, ...keys] })
-  }
-  return out
 }
+
+// ---------------------------------------------------------------------------
+// Editing
+
+/**
+ * Where sections of clients change an outbound: under its name, or in an entry
+ * of a list. Groups of dae go by names alone, also those of its own.
+ */
+function changesOf(doc: Doc, name: string) {
+  const top = root(doc)
+  const lists = CLIENTS.flatMap(({ id, lists, by }) => {
+    const section = top.items.find((p) => keyOf(p.key) === id)
+    const own = isMap(section?.value) ? section.value : undefined
+    return (own?.items ?? []).flatMap((list) =>
+      (lists.includes(plainKey(list.key)) || (id === 'dae' && plainKey(list.key) === 'group')) &&
+      isCollection(list.value)
+        ? [
+            {
+              id,
+              by,
+              value: list.value,
+              trail: [
+                [top, section],
+                [own, list],
+              ] as Trail,
+            },
+          ]
+        : [],
+    )
+  })
+  return lists.flatMap(({ id, by, value, trail }) => {
+    return (value.items as (Pair | YAMLMap)[]).flatMap((item) => {
+      const node = isPair(item) ? item.key : isMap(item) ? item.get(by, true) : undefined
+      if (!isScalar(node) || str(node) !== name) return []
+      // One with a type is an outbound of the client's own.
+      const own = id === 'dae' ? !has(doc, name) : isMap(item) && item.has('type')
+      return [{ node, own, list: value, trail: [...trail, [value, item]] as Trail }]
+    })
+  })
+}
+
+const rename = ({ node, naming }: Use, to: string) => setScalar(node, naming(to))
 
 /** Renames a group or proxy and every reference to it. */
 export function renameOutbound(doc: Doc, from: string, to: string) {
   if (from === to) return
-  const rename = (node: unknown) => {
-    if (isScalar(node) && str(node) === from) setScalar(node, to)
-  }
-  for (const key of ['proxy-groups', 'proxies'] as const) {
-    for (const { name, node } of namedItems(doc, key)) {
+  for (const use of usesOf(doc, from)) rename(use, to)
+  const changes = changesOf(doc, from)
+  // What was changed of the new name was for nothing until now, and a mapping
+  // cannot have it twice.
+  for (const { own, list, trail } of changesOf(doc, to))
+    if (!own || (isMap(list) && changes.some((c) => c.list === list))) takeOut(trail)
+  for (const { node } of changes) setScalar(node, to)
+  for (const key of OUTBOUNDS) {
+    for (const { name, node } of namedItems(doc, key))
       if (name === from) setValue(doc, node, 'name', to)
-    }
-  }
-  for (const members of groupLists(doc, 'proxies')) members.items.forEach(rename)
-  for (const g of groupMaps(doc)) {
-    rename(g.get('empty-fallback', true))
-    rename(g.get('default-selected', true))
-  }
-  const { maps, texts } = anchored(doc)
-  texts.forEach(rename)
-  for (const p of namedItems(doc, 'proxies')) rename(p.node.get('dialer-proxy', true))
-  eachPayloadProxy(doc, (_provider, _i, node) => rename(node.get('dialer-proxy', true)))
-  for (const p of [...keyedItems(doc, 'proxy-providers').map((p) => p.node), ...maps]) {
-    rename(p.get('dialer-proxy', true))
-    const override = p.get('override', true)
-    if (isMap(override)) rename(override.get('dialer-proxy', true))
-  }
-  retargetRules(doc, from, to)
-  eachNameserver(doc, (node, _server, outbound) => {
-    if (outbound === from) node.value = withOutbound(str(node), to)
-  })
-  for (const owner of [doc.contents, ...groupMaps(doc)]) {
-    for (const n of namedByClients(owner)) if (n.name === from) n.rename(to)
   }
 }
 
-/** Points every rule that targets `from` at `to`, used before deleting a group. */
-export function retargetRules(doc: Doc, from: string, to: string) {
-  const { maps, lists, texts } = anchored(doc)
-  const shared = ruleTexts([...texts, ...maps, ...lists.flatMap((l) => l.items)])
-  const own = ruleTexts(seqOf(doc, 'rules')?.items ?? [])
-  for (const text of [...own, ...shared.filter((t) => ruleType(splitRule(str(t)).type))]) {
-    const raw = str(text)
-    if (isScalar(text) && splitRule(raw).target === from) setScalar(text, withTarget(raw, to))
-  }
-}
+/** Whether a group has it as a member, or for one; what groups share included. */
+const isInGroup = ({ path, keys, shared, part }: Use) =>
+  path[0] === 'proxy-groups' || (shared && !part && keys.at(-1) !== 'dialer-proxy')
 
-/** Takes a name out of a list the groups have, and the lists that leaves empty. */
-function removeListed(doc: Doc, key: 'proxies' | 'use', name: string) {
-  for (const list of groupLists(doc, key)) list.items = list.items.filter((i) => str(i) !== name)
-  for (const g of groupMaps(doc)) {
-    const list = g.get(key, true)
-    if (isSeq(list) && list.items.length === 0) g.delete(key)
+/**
+ * Lets go of an outbound that is about to go: groups do without it, and what
+ * else names it uses another one, if there is one to use.
+ */
+export function replaceOutbound(doc: Doc, from: string, to: string) {
+  for (const use of usesOf(doc, from)) {
+    if (isInGroup(use)) takeOut(use.trail)
+    else if (to && !use.itself) rename(use, to)
   }
-}
-
-/** Takes a group or proxy out of the groups: their members, and what else they name. */
-export function removeMember(doc: Doc, name: string) {
-  removeListed(doc, 'proxies', name)
-  for (const g of groupMaps(doc)) {
-    for (const key of ['default-selected', 'empty-fallback'])
-      if (str(g.get(key)) === name) g.delete(key)
-    for (const n of namedByClients(g)) if (n.name === name) n.remove()
-  }
+  for (const { own, trail } of changesOf(doc, from)) if (!own) takeOut(trail)
 }
 
 /** Takes a provider out of every group's `use`. */
-export const removeProviderUse = (doc: Doc, name: string) => removeListed(doc, 'use', name)
+export function removeProviderUse(doc: Doc, name: string) {
+  for (const { node, trail, keys, client, shared, anchored } of valuesOf(doc)) {
+    if (client || str(node) !== name) continue
+    if (keys.at(-1) === 'use' || (shared && anchored)) takeOut(trail)
+  }
+}

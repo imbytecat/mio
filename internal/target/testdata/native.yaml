@@ -14,8 +14,8 @@ dns:
   nameserver: [223.5.5.5]
   nameserver-policy: {"geosite:cn": 119.29.29.29}
 proxies:
-  - {name: HK 01, type: ss, server: 192.0.2.1, port: 8388, cipher: aes-128-gcm, password: pw}
-  - {name: US 01, type: trojan, server: us.example.com, port: 443, password: pw, sni: us.example.com}
+  - {name: HK 01, type: ss, server: 192.0.2.1, port: 8388, cipher: aes-128-gcm, password: pw, udp: true}
+  - {name: US 01, type: trojan, server: us.example.com, port: 443, password: pw, sni: us.example.com, udp: true}
 proxy-groups:
   - name: 选择
     type: select
@@ -32,7 +32,7 @@ proxy-groups:
     sing-box: {idle_timeout: 1h}
     dae: {policy: min_avg10, filter: ["name(keyword: 'HK')", "name(keyword: 'US') [add_latency: 50ms]"]}
 rule-providers:
-  home: {type: inline, behavior: classical, payload: ["DOMAIN-SUFFIX,lan", "IP-CIDR,10.0.0.0/8,no-resolve"]}
+  home: {type: inline, payload: ["DOMAIN-SUFFIX,lan", "IP-CIDR,10.0.0.0/8,no-resolve"]}
 rules:
   - RULE-SET,home,DIRECT
   - GEOSITE,cn,DIRECT

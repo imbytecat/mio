@@ -10,10 +10,11 @@ import {
   CommandItem,
   CommandList,
 } from '@/components/ui/command'
+import { useField } from '@/components/ui/field'
 import { fieldLook } from '@/components/ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/menu'
+import { BUILTINS } from '@/lib/config'
 import { cn } from '@/lib/utils'
-import { BUILTINS } from '@/lib/yaml'
 import { useOutboundNames } from '@/store/editor'
 
 /** What the outbounds do that every client has. */
@@ -34,19 +35,27 @@ export function OutboundPicker({
   onSelectMany,
   exclude = [],
   only,
+  rule = false,
   include = ['groups', 'builtins', 'proxies'],
   placeholder = '选择出口',
+  clearable = false,
   className,
   trigger,
   align = 'start',
   open: openProp,
   onOpenChange,
+  'aria-label': label,
 }: {
   exclude?: string[]
   /** The names there are to pick from; all outbounds when not given. */
   only?: string[] | undefined
+  /** It is for a rule, which cannot name an outbound with a comma in its name. */
+  rule?: boolean
   include?: Kind[]
+  /** What is said while nothing is picked. */
   placeholder?: string
+  /** Offers to pick nothing, which is ''. */
+  clearable?: boolean
   className?: string
   /** Custom trigger element; defaults to a select-like button. */
   trigger?: ReactNode
@@ -54,6 +63,8 @@ export function OutboundPicker({
   /** Controls the list from outside, e.g. to open it right after another choice. */
   open?: boolean
   onOpenChange?: (open: boolean) => void
+  /** Unless a field around it says what it is for. */
+  'aria-label'?: string
 } & (
   | { value: string; onChange: (name: string) => void; onSelectMany?: never }
   | { value?: never; onChange?: never; onSelectMany: (names: string[]) => void }
@@ -66,6 +77,7 @@ export function OutboundPicker({
     setOpenState(next)
     onOpenChange?.(next)
   }
+  const field = useField()
   const { groups, proxies } = useOutboundNames()
   const pick = (name: string) => {
     if (onSelectMany) {
@@ -83,12 +95,18 @@ export function OutboundPicker({
     { key: 'builtins', title: '内置', icon: <ShieldIcon />, names: builtins },
     { key: 'proxies', title: '节点', icon: <ServerIcon />, names: proxies },
   ]
+  // The list opens at what is picked.
+  const from = sections.find((s) => s.names.includes(value))
+  const at = from ? `${from.key}:${value}`.trim() : ''
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         {trigger ?? (
           <button
+            {...field}
             type="button"
+            role="combobox"
+            aria-label={label}
             className={cn(fieldLook, 'flex h-9 items-center justify-between gap-2', className)}
           >
             <span className={cn('truncate', !value && 'text-muted-foreground')}>
@@ -99,13 +117,26 @@ export function OutboundPicker({
         )}
       </PopoverTrigger>
       <PopoverContent
-        className={cn('w-64 max-w-[calc(100vw-2rem)] p-0', onSelectMany && 'w-80')}
+        className={cn(
+          'w-64 max-w-[calc(100vw-2rem)] p-0',
+          !trigger && 'min-w-(--radix-popover-trigger-width)',
+          onSelectMany && 'w-80',
+        )}
         align={align}
+        aria-label={placeholder}
       >
-        <Command>
+        <Command label="搜索出口" defaultValue={at}>
           <CommandInput placeholder="搜索…" />
           <CommandList className={onSelectMany ? 'max-h-[min(40dvh,20rem)]' : undefined}>
             <CommandEmpty>未找到匹配的出口</CommandEmpty>
+            {clearable && (
+              <CommandGroup>
+                <CommandItem value="none" keywords={[placeholder]} onSelect={() => pick('')}>
+                  <span className="truncate">{placeholder}</span>
+                  {!value && <CheckIcon className="ml-auto !text-primary" />}
+                </CommandItem>
+              </CommandGroup>
+            )}
             {sections
               .filter((s) => include.includes(s.key))
               .map((s) => {
@@ -120,6 +151,7 @@ export function OutboundPicker({
                         key={`${s.key}:${name}`}
                         value={`${s.key}:${name}`}
                         keywords={[name]}
+                        disabled={rule && name.includes(',')}
                         onSelect={() => pick(name)}
                       >
                         {onSelectMany ? (
@@ -136,9 +168,9 @@ export function OutboundPicker({
                           s.icon
                         )}
                         <span className="truncate">{name}</span>
-                        {s.key === 'builtins' && (
-                          <span className="ml-auto text-xs text-muted-foreground">
-                            {BUILTIN_HINT.get(name)}
+                        {(s.key === 'builtins' || (rule && name.includes(','))) && (
+                          <span className="ml-auto shrink-0 text-xs text-muted-foreground">
+                            {BUILTIN_HINT.get(name) ?? '含逗号，规则不能引用'}
                           </span>
                         )}
                         {name === value && <CheckIcon className="ml-auto !text-primary" />}

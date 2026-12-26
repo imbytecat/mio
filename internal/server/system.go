@@ -46,6 +46,11 @@ func (s *Server) GetSystemInfo(ctx context.Context, _ *v1.GetSystemInfoRequest) 
 	if build.Deployment == "docker" {
 		info.Deployment = v1.Deployment_DEPLOYMENT_DOCKER
 	}
+	progress := s.updates.Progress()
+	info.Installing = progress.Installing
+	if progress.Failed != nil {
+		info.InstallError = progress.Failed.Error()
+	}
 	// Count logical pages, including committed changes still in the WAL.
 	if err := s.store.DB().QueryRowContext(ctx,
 		"SELECT sqlite_version(), page_count * page_size FROM pragma_page_count, pragma_page_size",

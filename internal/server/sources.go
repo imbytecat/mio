@@ -2,19 +2,16 @@ package server
 
 import (
 	"context"
-	"errors"
 	"log/slog"
+	"strconv"
 	"strings"
 	"time"
 
-	"connectrpc.com/connect/v2"
-
 	v1 "github.com/imbytecat/mio/gen/mio/v1"
+	"github.com/imbytecat/mio/internal/library"
 	"github.com/imbytecat/mio/internal/logs"
 	"github.com/imbytecat/mio/internal/node"
-	"github.com/imbytecat/mio/internal/profile"
 	"github.com/imbytecat/mio/internal/source"
-	"github.com/imbytecat/mio/internal/store"
 )
 
 // The node library: subscriptions and sets of nodes written by hand that
@@ -52,10 +49,12 @@ func sourceSpec(in *v1.SourceSpec) (source.Spec, error) {
 	}
 	spec := source.Spec{
 		Name: in.Name, Kind: kind, URL: in.Url, Proxy: in.Proxy, Interval: int(in.IntervalSeconds), Nodes: in.Nodes,
-		Filter: in.Filter, ExcludeFilter: in.ExcludeFilter, ExcludeType: in.ExcludeType,
-		Flag: flag, Prefix: in.Prefix, Suffix: in.Suffix, Set: in.Set,
 		Header: mapValues(in.Header, func(h *v1.HeaderValues) []string { return h.GetValues() }),
-		Rename: mapSlice(in.Rename, func(r *v1.Rename) source.Rename { return source.Rename{Pattern: r.GetPattern(), Target: r.GetTarget()} }),
+		Processing: node.Processing{
+			Filter: in.Filter, ExcludeFilter: in.ExcludeFilter, ExcludeType: in.ExcludeType,
+			Flag: flag, Prefix: in.Prefix, Suffix: in.Suffix, Set: in.Set,
+			Rename: mapSlice(in.Rename, func(r *v1.Rename) node.Rename { return node.Rename{Pattern: r.GetPattern(), Target: r.GetTarget()} }),
+		},
 	}
 	spec.Clean()
 	return spec, nil
@@ -67,22 +66,20 @@ func sourceSpecMessage(in source.Spec) *v1.SourceSpec {
 		Filter: in.Filter, ExcludeFilter: in.ExcludeFilter, ExcludeType: in.ExcludeType, Flag: flagModes[in.Flag],
 		Prefix: in.Prefix, Suffix: in.Suffix, Set: in.Set,
 		Header: mapValues(in.Header, func(values []string) *v1.HeaderValues { return &v1.HeaderValues{Values: values} }),
-		Rename: mapSlice(in.Rename, func(r source.Rename) *v1.Rename { return &v1.Rename{Pattern: r.Pattern, Target: r.Target} }),
+		Rename: mapSlice(in.Rename, func(r node.Rename) *v1.Rename { return &v1.Rename{Pattern: r.Pattern, Target: r.Target} }),
 	}
 }
-
-type sourceEntry = store.Entry[source.Spec]
 
 // what names a kind of source in messages.
 func what(kind source.Kind) string {
 	if kind == source.Nodes {
-		return "节点组"
+		return "自建节点"
 	}
 	return "订阅"
 }
 
 // logSource names a source in log attributes, without its address.
-func logSource(src *sourceEntry) []any {
+func logSource(src *library.Source) []any {
 	attrs := []any{"source", src.Spec.Name, "source_id", src.ID}
 	if src.Spec.Kind == source.Subscription {
 		attrs = append(attrs, "origin", logs.Origin(src.Spec.URL))
@@ -90,46 +87,36 @@ func logSource(src *sourceEntry) []any {
 	return attrs
 }
 
-func (s *Server) sourceView(src *sourceEntry) (*v1.Source, error) {
-	st, _ := s.sourceOutcomes(src.Spec)
-	users, err := s.store.ProfilesMentioning(source.Ref(src.ID))
+// sourceMessage describes a source. users has who uses what in the library.
+func (s *Server) sourceMessage(src *library.Source, users map[string][]string) *v1.Source {
+	st, _, _ := s.library.Nodes(src)
+	return &v1.Source{Id: src.ID, Rev: src.Rev, Spec: sourceSpecMessage(src.Spec), State: stateMessage(st), Users: users[src.ID],
+		Created: src.Created, Updated: src.Updated}
+}
+
+func (s *Server) sourceView(src *library.Source) (*v1.Source, error) {
+	users, err := s.library.Users()
 	if err != nil {
 		return nil, err
 	}
-	return &v1.Source{Id: src.ID, Spec: sourceSpecMessage(src.Spec), State: st, Users: users, Created: src.Created, Updated: src.Updated}, nil
+	return s.sourceMessage(src, users), nil
 }
 
 func (s *Server) ListSources(context.Context, *v1.ListSourcesRequest) (*v1.ListSourcesResponse, error) {
-	list, err := s.sources.List()
+	list, err := s.library.Sources.List()
 	if err != nil {
 		return nil, err
 	}
-	out := &v1.ListSourcesResponse{}
-	for _, src := range list {
-		view, err := s.sourceView(src)
-		if err != nil {
-			return nil, err
-		}
-		out.Sources = append(out.Sources, view)
+	users, err := s.library.Users()
+	if err != nil {
+		return nil, err
 	}
-	return out, nil
-}
-
-// checkSpec reports what keeps a spec from being saved.
-func (s *Server) checkSpec(spec source.Spec) error {
-	if err := spec.Validate(); err != nil {
-		return badRequest(err.Error())
-	}
-	// Devices of every profile using it would stop getting updates.
-	if st, outcomes := s.sourceOutcomes(spec); outcomes != nil && st.Count == 0 && st.Total > 0 {
-		return badRequest("筛选后无可用节点，请调整筛选条件")
-	}
-	return nil
+	return &v1.ListSourcesResponse{Sources: mapSlice(list, func(src *library.Source) *v1.Source { return s.sourceMessage(src, users) })}, nil
 }
 
 // addSource adds a source to the library.
-func (s *Server) addSource(spec source.Spec) (*sourceEntry, error) {
-	src, err := s.sources.Add(spec)
+func (s *Server) addSource(spec source.Spec) (*library.Source, error) {
+	src, err := s.library.Sources.Add(spec)
 	if err != nil {
 		return nil, err
 	}
@@ -142,9 +129,6 @@ func (s *Server) CreateSource(_ context.Context, req *v1.CreateSourceRequest) (*
 	if err != nil {
 		return nil, err
 	}
-	if err := s.checkSpec(spec); err != nil {
-		return nil, err
-	}
 	src, err := s.addSource(spec)
 	if err != nil {
 		return nil, err
@@ -153,8 +137,8 @@ func (s *Server) CreateSource(_ context.Context, req *v1.CreateSourceRequest) (*
 	return &v1.CreateSourceResponse{Source: view}, err
 }
 
-func (s *Server) UpdateSource(_ context.Context, req *v1.UpdateSourceRequest) (*v1.UpdateSourceResponse, error) {
-	old, err := s.sources.Get(req.Id)
+func (s *Server) UpdateSource(ctx context.Context, req *v1.UpdateSourceRequest) (*v1.UpdateSourceResponse, error) {
+	old, err := s.library.Sources.Get(req.Id)
 	if err != nil {
 		return nil, err
 	}
@@ -165,10 +149,7 @@ func (s *Server) UpdateSource(_ context.Context, req *v1.UpdateSourceRequest) (*
 	if spec.Kind != old.Spec.Kind {
 		return nil, badRequest("无法更改节点来源类型")
 	}
-	if err := s.checkSpec(spec); err != nil {
-		return nil, err
-	}
-	src, err := s.sources.Update(old.ID, spec)
+	src, err := s.library.Sources.Update(ctx, old.ID, req.Rev, spec)
 	if err != nil {
 		return nil, err
 	}
@@ -177,33 +158,16 @@ func (s *Server) UpdateSource(_ context.Context, req *v1.UpdateSourceRequest) (*
 		attrs = append(attrs, "was", old.Spec.Name)
 	}
 	slog.Info("已修改"+what(spec.Kind), attrs...)
-	// A new link starts downloading when it is first shown; a new proxy
-	// gets its try now rather than at the next update.
-	if spec.Kind == source.Subscription && spec.URL == old.Spec.URL && spec.Proxy != old.Spec.Proxy {
-		s.fetcher.Refetch(spec.Request())
-	}
 	view, err := s.sourceView(src)
 	return &v1.UpdateSourceResponse{Source: view}, err
 }
 
-// unused refuses to delete from a library what profiles use, by its address.
-func (s *Server) unused(ref, what string) error {
-	users, err := s.store.ProfilesMentioning(ref)
-	if err == nil && len(users) > 0 {
-		err = connect.Errorf(connect.CodeFailedPrecondition, "「%s」仍引用该%s，请先从相关配置中移除", strings.Join(users, "」「"), what)
-	}
-	return err
-}
-
 func (s *Server) DeleteSource(_ context.Context, req *v1.DeleteSourceRequest) (*v1.DeleteSourceResponse, error) {
-	src, err := s.sources.Get(req.Id)
+	src, err := s.library.Sources.Get(req.Id)
 	if err != nil {
 		return nil, err
 	}
-	if err := s.unused(source.Ref(src.ID), what(src.Spec.Kind)); err != nil {
-		return nil, err
-	}
-	if err := s.sources.Delete(src.ID); err != nil {
+	if err := s.library.Sources.Delete(src.ID); err != nil {
 		return nil, err
 	}
 	slog.Info("已删除"+what(src.Spec.Kind), logSource(src)...)
@@ -212,118 +176,65 @@ func (s *Server) DeleteSource(_ context.Context, req *v1.DeleteSourceRequest) (*
 
 // RefreshSource downloads a subscription now.
 func (s *Server) RefreshSource(ctx context.Context, req *v1.RefreshSourceRequest) (*v1.RefreshSourceResponse, error) {
-	src, err := s.sources.Get(req.Id)
+	src, err := s.library.Sources.Get(req.Id)
 	if err != nil {
 		return nil, err
 	}
-	if src.Spec.Kind == source.Subscription {
-		ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
-		defer cancel()
-		s.fetcher.Fetch(ctx, src.Spec.Request())
-	}
+	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
+	defer cancel()
+	s.library.Sources.Refresh(ctx, src)
 	view, err := s.sourceView(src)
 	return &v1.RefreshSourceResponse{Source: view}, err
 }
 
-// sourceNodes returns what a source has before its processing, no nodes at
-// all when they are unknown. A subscription without a copy starts
-// downloading.
-func (s *Server) sourceNodes(spec source.Spec) (*v1.SourceState, node.Result) {
-	if spec.Kind == source.Nodes {
-		r, err := spec.Local()
-		if err != nil {
-			return broken(&v1.SourceState{}, err), node.Result{}
-		}
-		return &v1.SourceState{Status: v1.SourceStatus_SOURCE_STATUS_LOCAL, Skipped: int32(len(r.Skipped))}, r
-	}
-	req := spec.Request()
-	st, sn := s.snapshotState(req)
-	if sn == nil {
-		return st, node.Result{}
-	}
-	st.Usage = parseUsage(sn.Info)
-	r, err := s.proxies(req, sn)
-	if err != nil {
-		return broken(st, err), node.Result{}
-	}
-	st.Format, st.Skipped = r.Format.Label(), int32(len(r.Skipped))
-	return st, r
+var statuses = map[library.Status]v1.SourceStatus{
+	library.Local:   v1.SourceStatus_SOURCE_STATUS_LOCAL,
+	library.Current: v1.SourceStatus_SOURCE_STATUS_OK,
+	library.Stale:   v1.SourceStatus_SOURCE_STATUS_STALE,
+	library.Pending: v1.SourceStatus_SOURCE_STATUS_PENDING,
+	library.Failed:  v1.SourceStatus_SOURCE_STATUS_ERROR,
+	library.Missing: v1.SourceStatus_SOURCE_STATUS_MISSING,
 }
 
-// sourceOutcomes runs a source's processing over its nodes, nil when they
-// are unknown.
-func (s *Server) sourceOutcomes(spec source.Spec) (*v1.SourceState, []node.Outcome) {
-	st, r := s.sourceNodes(spec)
-	return st, outcomesOf(st, r.Nodes, spec.Rules())
+func stateMessage(st library.State) *v1.SourceState {
+	return &v1.SourceState{
+		Status: statuses[st.Status], Fetched: st.Fetched, Changed: st.Changed, Error: st.Error, Refreshing: st.Refreshing, Format: st.Format,
+		Usage: parseUsage(st.Info), Count: int32(st.Count), Total: int32(st.Total), Skipped: int32(st.Skipped),
+	}
 }
 
-// outcomesOf processes nodes and counts what is kept into st. What is not
-// known stays nil.
-func outcomesOf(st *v1.SourceState, raw []node.Node, rules node.Rules) []node.Outcome {
-	if raw == nil {
+// parseUsage reads "upload=1; download=2; total=3; expire=4".
+func parseUsage(info string) *v1.Usage {
+	if info == "" {
 		return nil
 	}
-	outcomes, err := node.Process(raw, rules)
-	if err != nil {
-		broken(st, err)
-		return nil
-	}
-	st.Total, st.Count = int32(len(raw)), int32(len(node.Kept(outcomes)))
-	return outcomes
-}
-
-var errUnknownSource = errors.New("引用的来源不存在，可能已被删除")
-
-// errNoSource is a slot, see source.Slot.
-var errNoSource = errors.New("尚未关联节点来源")
-
-// errNotLibrary is a provider written into the config.
-var errNotLibrary = errors.New("为内联定义，请先导入节点库")
-
-// librarySource resolves the source of the library a proxy-provider uses.
-func (s *Server) librarySource(p profile.ProxyProvider) (*sourceEntry, error) {
-	if p.Slot() {
-		return nil, errNoSource
-	}
-	id, ok := p.Library()
-	if !ok {
-		return nil, errNotLibrary
-	}
-	src, err := s.sources.Get(id)
-	if errors.Is(err, store.ErrNotFound) {
-		err = errUnknownSource
-	}
-	return src, err
-}
-
-// libraryDiagnostics reports providers using what the libraries do not
-// have.
-func (s *Server) libraryDiagnostics(c *profile.Config) []profile.Diagnostic {
-	var out []profile.Diagnostic
-	for _, p := range c.ProxyProviders {
-		if _, err := s.librarySource(p); errors.Is(err, errUnknownSource) {
-			out = append(out, profile.Diagnostic{Code: profile.MissingSource, Level: "error", Line: p.Line, Path: []any{"proxy-providers", p.Name},
-				Message: p.Name + " " + err.Error()})
+	u := &v1.Usage{}
+	for part := range strings.SplitSeq(info, ";") {
+		k, v, _ := strings.Cut(part, "=")
+		n, _ := strconv.ParseFloat(strings.TrimSpace(v), 64)
+		switch strings.TrimSpace(k) {
+		case "upload":
+			u.Upload = int64(n)
+		case "download":
+			u.Download = int64(n)
+		case "total":
+			u.Total = int64(n)
+		case "expire":
+			u.Expire = int64(n)
 		}
 	}
-	for _, p := range c.RuleProviders {
-		if _, err := s.librarySet(p); errors.Is(err, errUnknownRuleSet) {
-			out = append(out, profile.Diagnostic{Level: "error", Line: p.Line, Path: []any{"rule-providers", p.Name},
-				Message: "规则集 " + p.Name + " " + err.Error()})
-		}
-	}
-	return out
+	return u
 }
 
 var dropReasons = map[string]v1.DropReason{
-	"type":      v1.DropReason_DROP_REASON_TYPE,
-	"exclude":   v1.DropReason_DROP_REASON_EXCLUDE,
-	"filter":    v1.DropReason_DROP_REASON_FILTER,
-	"duplicate": v1.DropReason_DROP_REASON_DUPLICATE,
+	"exclude-type":   v1.DropReason_DROP_REASON_TYPE,
+	"exclude-filter": v1.DropReason_DROP_REASON_EXCLUDE,
+	"filter":         v1.DropReason_DROP_REASON_FILTER,
+	"dialer-proxy":   v1.DropReason_DROP_REASON_DIALER,
 }
 
 func nodeMessage(n node.Summary) *v1.Node {
-	return &v1.Node{Name: n.Name, Type: n.Type, Server: n.Server, Port: int32(n.Port), Dialer: n.Dialer, Udp: n.UDP, Source: n.Source}
+	return &v1.Node{Name: n.Name, Type: n.Type, Server: n.Server, Port: int32(n.Port), Dialer: n.Dialer, Udp: n.UDP}
 }
 
 func previewNodes(outcomes []node.Outcome) []*v1.PreviewNode {
@@ -332,7 +243,7 @@ func previewNodes(outcomes []node.Outcome) []*v1.PreviewNode {
 		if item == nil {
 			item = o.Source
 		}
-		n := nodeMessage(node.Describe(item, ""))
+		n := nodeMessage(node.Describe(item))
 		if n.Name != o.Name {
 			n.Original = o.Name
 		}
@@ -349,8 +260,9 @@ func (s *Server) PreviewSource(_ context.Context, req *v1.PreviewSourceRequest) 
 	if err != nil {
 		return nil, err
 	}
-	state, r := s.sourceNodes(spec)
-	return &v1.PreviewSourceResponse{
-		Nodes: previewNodes(outcomesOf(state, r.Nodes, spec.Rules())), State: state, Skipped: mapSlice(r.Skipped, skippedMessage),
-	}, nil
+	if err := spec.Processing.Check(); err != nil {
+		return nil, library.Invalid{Err: err}
+	}
+	st, outcomes, skipped := s.library.PreviewNodes(req.Id, spec)
+	return &v1.PreviewSourceResponse{State: stateMessage(st), Nodes: previewNodes(outcomes), Skipped: mapSlice(skipped, skippedMessage)}, nil
 }

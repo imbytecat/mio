@@ -32,6 +32,8 @@ const (
 	ConfigServiceResolveProcedure = "/mio.v1.ConfigService/Resolve"
 	// ConfigServiceConvertNodesProcedure is the procedure name of the ConfigService's ConvertNodes RPC.
 	ConfigServiceConvertNodesProcedure = "/mio.v1.ConfigService/ConvertNodes"
+	// ConfigServiceConvertRulesProcedure is the procedure name of the ConfigService's ConvertRules RPC.
+	ConfigServiceConvertRulesProcedure = "/mio.v1.ConfigService/ConvertRules"
 	// ConfigServiceCompileProcedure is the procedure name of the ConfigService's Compile RPC.
 	ConfigServiceCompileProcedure = "/mio.v1.ConfigService/Compile"
 	// ConfigServiceAdoptProcedure is the procedure name of the ConfigService's Adopt RPC.
@@ -67,6 +69,13 @@ var (
 			Procedure:  ConfigServiceConvertNodesProcedure,
 		}
 	})
+	configServiceConvertRulesSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_mio_v1_config_proto.Services().ByName("ConfigService").Methods().ByName("ConvertRules"),
+			Procedure:  ConfigServiceConvertRulesProcedure,
+		}
+	})
 	configServiceCompileSpec = sync.OnceValue(func() connect.Spec {
 		return connect.Spec{
 			StreamType: connect.StreamTypeUnary,
@@ -89,6 +98,7 @@ type ConfigServiceClient interface {
 	Inspect(context.Context, *v1.InspectRequest) (*v1.InspectResponse, error)
 	Resolve(context.Context, *v1.ResolveRequest) (*v1.ResolveResponse, error)
 	ConvertNodes(context.Context, *v1.ConvertNodesRequest) (*v1.ConvertNodesResponse, error)
+	ConvertRules(context.Context, *v1.ConvertRulesRequest) (*v1.ConvertRulesResponse, error)
 	Compile(context.Context, *v1.CompileRequest) (*v1.CompileResponse, error)
 	Adopt(context.Context, *v1.AdoptRequest) (*v1.AdoptResponse, error)
 }
@@ -105,6 +115,7 @@ type ConfigServiceHandler interface {
 	Inspect(context.Context, *v1.InspectRequest) (*v1.InspectResponse, error)
 	Resolve(context.Context, *v1.ResolveRequest) (*v1.ResolveResponse, error)
 	ConvertNodes(context.Context, *v1.ConvertNodesRequest) (*v1.ConvertNodesResponse, error)
+	ConvertRules(context.Context, *v1.ConvertRulesRequest) (*v1.ConvertRulesResponse, error)
 	Compile(context.Context, *v1.CompileRequest) (*v1.CompileResponse, error)
 	Adopt(context.Context, *v1.AdoptRequest) (*v1.AdoptResponse, error)
 }
@@ -117,6 +128,7 @@ func RegisterConfigServiceHandler(server *connect.Server, svc ConfigServiceHandl
 		connect.Method{Spec: configServiceInspectSpec(), Handler: adapter.inspect},
 		connect.Method{Spec: configServiceResolveSpec(), Handler: adapter.resolve},
 		connect.Method{Spec: configServiceConvertNodesSpec(), Handler: adapter.convertNodes},
+		connect.Method{Spec: configServiceConvertRulesSpec(), Handler: adapter.convertRules},
 		connect.Method{Spec: configServiceCompileSpec(), Handler: adapter.compile},
 		connect.Method{Spec: configServiceAdoptSpec(), Handler: adapter.adopt},
 	)
@@ -139,6 +151,10 @@ func (UnimplementedConfigServiceHandler) Resolve(context.Context, *v1.ResolveReq
 
 func (UnimplementedConfigServiceHandler) ConvertNodes(context.Context, *v1.ConvertNodesRequest) (*v1.ConvertNodesResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "mio.v1.ConfigService.ConvertNodes is not implemented")
+}
+
+func (UnimplementedConfigServiceHandler) ConvertRules(context.Context, *v1.ConvertRulesRequest) (*v1.ConvertRulesResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "mio.v1.ConfigService.ConvertRules is not implemented")
 }
 
 func (UnimplementedConfigServiceHandler) Compile(context.Context, *v1.CompileRequest) (*v1.CompileResponse, error) {
@@ -180,6 +196,14 @@ func (c *configServiceClient) Resolve(ctx context.Context, req *v1.ResolveReques
 func (c *configServiceClient) ConvertNodes(ctx context.Context, req *v1.ConvertNodesRequest) (*v1.ConvertNodesResponse, error) {
 	var res v1.ConvertNodesResponse
 	if err := c.client.CallUnary(ctx, configServiceConvertNodesSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *configServiceClient) ConvertRules(ctx context.Context, req *v1.ConvertRulesRequest) (*v1.ConvertRulesResponse, error) {
+	var res v1.ConvertRulesResponse
+	if err := c.client.CallUnary(ctx, configServiceConvertRulesSpec(), req, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -245,6 +269,18 @@ func (h configServiceHandler) convertNodes(ctx context.Context, _ connect.Spec, 
 		return err
 	}
 	res, err := h.svc.ConvertNodes(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h configServiceHandler) convertRules(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ConvertRulesRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ConvertRules(ctx, &req)
 	if err != nil {
 		return err
 	}

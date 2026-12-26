@@ -34,6 +34,7 @@ export function CommandInput({ className, ...props }: ComponentProps<typeof C.In
 export function CommandList({ className, ...props }: ComponentProps<typeof C.List>) {
   return (
     <C.List
+      label="选项"
       className={cn('max-h-80 scroll-py-1 overflow-x-hidden overflow-y-auto', className)}
       {...props}
     />
@@ -66,8 +67,4 @@ export function CommandItem({ className, ...props }: ComponentProps<typeof C.Ite
       {...props}
     />
   )
-}
-
-export function CommandSeparator({ className, ...props }: ComponentProps<typeof C.Separator>) {
-  return <C.Separator className={cn('-mx-1 h-px bg-border', className)} {...props} />
 }

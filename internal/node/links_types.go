@@ -8,7 +8,8 @@ import (
 )
 
 // ssLink reads `ss://method:password@host:port`, with the first half plain or
-// in Base64 (https://shadowsocks.org/doc/sip002.html), or all of it.
+// in Base64 (https://shadowsocks.org/doc/sip002.html), or all of it. Panels
+// for Xray add the transport and TLS that its other links have.
 func ssLink(l link) (Node, error) {
 	l = l.unwrap()
 	n, err := l.node("ss")
@@ -21,6 +22,12 @@ func ssLink(l link) (Node, error) {
 	}
 	n["cipher"], n["password"] = method, password
 	f := l.settings
+	if l.secured() {
+		return nil, unsupported("ss 的 TLS")
+	}
+	if err := l.transport(f.str("type"), f.str("headertype"), "", "").apply(n); err != nil {
+		return nil, err
+	}
 	if f.on("udp-over-tcp", "uot") {
 		n["udp-over-tcp"] = true
 	}
@@ -81,11 +88,11 @@ func ssrLink(l link) (Node, error) {
 	l.name = cmp.Or(decoded(f.str("remarks")), l.name)
 	n, err := l.node("ssr")
 	if err != nil {
-		return nil, err
+		return n, err
 	}
 	password, ok := decodeText(parts[rest+4])
 	if !ok {
-		return nil, missing("password")
+		return n, missing("password")
 	}
 	n["protocol"], n["cipher"], n["obfs"], n["password"] = parts[rest+1], parts[rest+2], parts[rest+3], password
 	set(n, "obfs-param", decoded(f.str("obfsparam")))
@@ -99,7 +106,7 @@ func ssrLink(l link) (Node, error) {
 func vmessLink(l link) (Node, error) {
 	m, ok := decodeJSON(l.body)
 	if !ok {
-		if text, ok := decodeText(l.body); ok && strings.HasPrefix(text, "{") {
+		if b, ok := decodeBase64(l.body); ok && strings.HasPrefix(string(b), "{") {
 			return nil, errors.New("链接的内容不是有效的 JSON")
 		}
 		return v2rayLink("vmess", l)
@@ -109,7 +116,7 @@ func vmessLink(l link) (Node, error) {
 	l.host, l.port, l.name = stripBrackets(f.str("add")), f.str("port"), cmp.Or(f.str("ps", "remark"), l.name)
 	n, err := l.node("vmess")
 	if err != nil {
-		return nil, err
+		return n, err
 	}
 	n["xudp"] = true
 	f.copy(n, "id>uuid aid:int>alterId scy>cipher")
@@ -190,8 +197,7 @@ func trojanLink(l link) (Node, error) {
 			kind, host, path = "ws", o["obfs-host"], o["obfs-uri"]
 		}
 	}
-	on := !strings.EqualFold(f.str("security"), "none")
-	return n, finish(n, l.tls("trojan", on, "chrome", host), l.transport(kind, f.str("headertype"), host, path))
+	return n, finish(n, l.tls("trojan", l.wrapped(), "chrome", host), l.transport(kind, f.str("headertype"), host, path))
 }
 
 // hysteriaLink reads the links of the first Hysteria
@@ -207,10 +213,10 @@ func hysteriaLink(l link) (Node, error) {
 		return nil, err
 	}
 	f := l.settings
-	set(n, "up", bandwidth(f.str("up", "upmbps")))
-	set(n, "down", bandwidth(f.str("down", "downmbps")))
+	set(n, "up", f.str("up", "upmbps"))
+	set(n, "down", f.str("down", "downmbps"))
 	set(n, "ports", ports)
-	set(n, "auth-str", cmp.Or(f.str("auth"), l.secret()))
+	set(n, "auth-str", cmp.Or(f.secret("auth"), l.secret()))
 	if p := f.str("protocol"); p != "udp" {
 		set(n, "protocol", p)
 	}
@@ -251,10 +257,10 @@ func hysteria2Link(l link) (Node, error) {
 	}
 	set(n, "password", password)
 	set(n, "ports", ports)
-	set(n, "up", bandwidth(f.str("up", "upmbps")))
-	set(n, "down", bandwidth(f.str("down", "downmbps")))
+	set(n, "up", f.str("up", "upmbps"))
+	set(n, "down", f.str("down", "downmbps"))
 	if f.str("obfs") != "none" {
-		f.copy(n, "obfs obfs-password")
+		f.copy(n, "obfs obfs-password minpacketsize:int>obfs-min-packet-size maxpacketsize:int>obfs-max-packet-size")
 	}
 	return n, l.tls("hysteria2", true, "", "").apply(n)
 }
@@ -280,6 +286,7 @@ func tuicLink(l link) (Node, error) {
 // what follows a colon in it
 // (https://github.com/anytls/anytls-go/blob/main/docs/uri_scheme.md).
 func anytlsLink(l link) (Node, error) {
+	l.port = cmp.Or(l.port, "443")
 	n, err := l.node("anytls")
 	if err != nil {
 		return nil, err
@@ -288,7 +295,28 @@ func anytlsLink(l link) (Node, error) {
 		l.user = after
 	}
 	set(n, "password", l.secret())
-	return n, l.tls("anytls", true, "", "").apply(n)
+	return n, l.tls("anytls", l.wrapped(), "", "").apply(n)
+}
+
+// naiveLink reads the links of NaiveProxy
+// (https://gist.github.com/DuckSoft/ca03913b0a26fc77a1da4d01cc6ab2f1), with
+// what other apps have added to them.
+func naiveLink(l link) (Node, error) {
+	l.port = cmp.Or(l.port, "443")
+	n, err := l.node("naive")
+	if err != nil {
+		return nil, err
+	}
+	if l.scheme == "naive+quic" {
+		n["protocol"] = "quic"
+	}
+	user, password, _ := l.pair()
+	set(n, "username", user)
+	set(n, "password", password)
+	l.settings.copy(n, "insecure-concurrency:int extra-headers")
+	t := l.tls("naive", true, "", "")
+	t.ca = l.settings.str("cert")
+	return n, t.apply(n)
 }
 
 func socksLink(l link) (Node, error) { return proxyLink("socks5", l.unwrap()) }
@@ -297,7 +325,7 @@ func socksLink(l link) (Node, error) { return proxyLink("socks5", l.unwrap()) }
 // but hardly has a port and no path.
 func httpLink(l link) (Node, error) {
 	if l = l.unwrap(); l.port == "" || l.path != "" {
-		return nil, notLink("这是网址，不是节点链接")
+		return nil, errAddress
 	}
 	return proxyLink("http", l)
 }

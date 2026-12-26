@@ -23,7 +23,7 @@ export const permissions = [
     value: 'publish',
     label: '编辑并发布',
     access: McpAccess.PUBLISH,
-    hint: '可读取完整配置、修改草稿并直接发布。设备下次更新订阅时生效。',
+    hint: '可读取完整配置、修改草稿并直接发布。设备下次更新配置时生效。',
   },
 ] as const
 

@@ -11,7 +11,7 @@ import {
   syntaxHighlighting,
 } from '@codemirror/language'
 import { lintGutter, setDiagnostics, type Diagnostic as CMDiagnostic } from '@codemirror/lint'
-import { unifiedMergeView } from '@codemirror/merge'
+import { diff, unifiedMergeView } from '@codemirror/merge'
 import { highlightSelectionMatches, search, searchKeymap } from '@codemirror/search'
 import { EditorState, type Extension } from '@codemirror/state'
 import {
@@ -27,6 +27,7 @@ import { tags as t } from '@lezer/highlight'
 import { useEffect, useRef } from 'react'
 
 import { cn } from '@/lib/utils'
+import { unix } from '@/lib/yaml/doc'
 
 const theme = EditorView.theme({
   '&': {
@@ -41,7 +42,7 @@ const theme = EditorView.theme({
   '.cm-cursor': { borderLeftColor: 'var(--brand)', borderLeftWidth: '2px' },
   '.cm-gutters': {
     backgroundColor: 'var(--card)',
-    color: 'color-mix(in oklch, var(--muted-foreground) 70%, transparent)',
+    color: 'var(--muted-foreground)',
     border: 'none',
   },
   '.cm-activeLineGutter': { backgroundColor: 'transparent', color: 'var(--foreground)' },
@@ -96,7 +97,7 @@ const theme = EditorView.theme({
     backgroundColor: 'color-mix(in oklch, var(--success) 8%, transparent) !important',
   },
   '.cm-changedText': {
-    background: 'color-mix(in oklch, var(--success) 20%, transparent) !important',
+    background: 'color-mix(in oklch, var(--success) 14%, transparent) !important',
     borderRadius: '2px',
   },
   '.cm-deletedChunk': {
@@ -105,7 +106,7 @@ const theme = EditorView.theme({
   },
   '.cm-deletedChunk .cm-deletedLine': { paddingInline: '6px 0' },
   '.cm-deletedChunk .cm-deletedText': {
-    background: 'color-mix(in oklch, var(--destructive) 18%, transparent) !important',
+    background: 'color-mix(in oklch, var(--destructive) 12%, transparent) !important',
     borderRadius: '2px',
   },
   '.cm-changeGutter': { width: '2px', paddingLeft: '0' },
@@ -198,31 +199,26 @@ function toCM(state: EditorState, list: LineDiagnostic[]): CMDiagnostic[] {
   return out
 }
 
-/** Replaces only the changed middle part, so the cursor stays put. */
-function syncValue(view: EditorView, next: string) {
+/** Replaces only what is different, so the cursor and what is folded stay as they are. */
+function syncValue(view: EditorView, value: string) {
   const current = view.state.doc.toString()
+  const next = unix(value)
   if (current === next) return
-  let start = 0
-  const max = Math.min(current.length, next.length)
-  while (start < max && current.charCodeAt(start) === next.charCodeAt(start)) start++
-  let endA = current.length
-  let endB = next.length
-  while (
-    endA > start &&
-    endB > start &&
-    current.charCodeAt(endA - 1) === next.charCodeAt(endB - 1)
-  ) {
-    endA--
-    endB--
-  }
   view.dispatch({
-    changes: { from: start, to: endA, insert: next.slice(start, endB) },
+    // Whatever is hard to tell apart is replaced as a whole, not to keep anyone waiting.
+    changes: diff(current, next, { scanLimit: 500, timeout: 50 }).map((c) => ({
+      from: c.fromA,
+      to: c.toA,
+      insert: next.slice(c.fromB, c.toB),
+    })),
     userEvent: 'external',
   })
 }
 
 export interface CodeEditorProps {
   value: string
+  /** What the text is, for those who cannot see where it stands. */
+  label: string
   onChange?: (value: string) => void
   readOnly?: boolean
   /** The extension of the file this is, for the highlighting. */
@@ -240,6 +236,7 @@ export interface CodeEditorProps {
 
 export function CodeEditor({
   value,
+  label,
   onChange,
   readOnly = false,
   extension = '.yaml',
@@ -255,6 +252,8 @@ export function CodeEditor({
   const view = useRef<EditorView | null>(null)
   const handlers = useRef({ onChange, onUndo, onRedo })
   handlers.current = { onChange, onUndo, onRedo }
+  // What is folded away in a comparison is right for the two texts it began with.
+  const compared = readOnly && original !== undefined ? value : undefined
 
   useEffect(() => {
     // Editors without undo handlers (sheets, dialogs) keep their own history.
@@ -290,6 +289,8 @@ export function CodeEditor({
       lintGutter(),
       EditorState.readOnly.of(readOnly),
       EditorView.editable.of(!readOnly),
+      // Text that cannot be edited is still scrolled and searched with the keyboard.
+      EditorView.contentAttributes.of({ 'aria-label': label, tabindex: '0' }),
       keymap.of([...undoKeys, indentWithTab, ...searchKeymap, ...foldKeymap, ...defaultKeymap]),
       EditorView.updateListener.of((u) => {
         if (u.docChanged && !u.transactions.some((tr) => tr.isUserEvent('external'))) {
@@ -319,9 +320,9 @@ export function CodeEditor({
       v.destroy()
       view.current = null
     }
-    // The editor is rebuilt only when the diff base or the language changes.
+    // The editor is rebuilt only for something else to compare, or another language.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [original, extension])
+  }, [original, compared, extension])
 
   useEffect(() => {
     if (view.current) syncValue(view.current, value)
@@ -331,7 +332,8 @@ export function CodeEditor({
     const v = view.current
     if (!v) return
     v.dispatch(setDiagnostics(v.state, toCM(v.state, diagnostics ?? [])))
-  }, [diagnostics, value])
+    // Those of the first effect, as a new editor has none.
+  }, [diagnostics, value, original, extension])
 
   useEffect(() => {
     const v = view.current

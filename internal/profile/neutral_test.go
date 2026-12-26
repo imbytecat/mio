@@ -7,8 +7,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/imbytecat/mio/internal/geo"
 	"github.com/imbytecat/mio/internal/node"
 	"github.com/imbytecat/mio/internal/rule"
+	"github.com/imbytecat/mio/internal/ruleset"
+	"github.com/imbytecat/mio/internal/yaml/tree"
 )
 
 func said(rules []rule.Rule) string {
@@ -57,11 +60,12 @@ func TestParseDNSServer(t *testing.T) {
 			Outbound: "A", Extra: "ecs、disable-ipv6"},
 		"http://1.1.1.1:8053": {Type: "http", Host: "1.1.1.1", Port: 8053, Path: "/dns-query"},
 		"ts://My-Net":         {Type: "tailscale", Host: "My-Net"},
-		"easytier://net":      {Type: "easytier", Host: "net"},
-		"system":              {Type: "system"},
-		"dhcp://en0":          {Type: "dhcp", Host: "en0"},
-		"dhcp://system":       {Type: "system"},
-		"rcode://refused":     {Type: "rcode", Host: "refused"},
+		"tailscale://%E5%AE%B6:1/#A&ecs=1.1.1.0/24&x=1": {Type: "tailscale", Host: "家:1", Extra: "ecs", Unknown: "A、x"},
+		"easytier://net":  {Type: "easytier", Host: "net"},
+		"system":          {Type: "system"},
+		"dhcp://en0":      {Type: "dhcp", Host: "en0"},
+		"dhcp://system":   {Type: "system"},
+		"rcode://refused": {Type: "rcode", Host: "refused"},
 	} {
 		want.Raw = raw
 		if got, ok := ParseDNSServer(raw); !ok || got != want {
@@ -92,7 +96,8 @@ func servers(list []DNSServer) string {
 }
 
 func TestDNSServers(t *testing.T) {
-	read := func(text string) DNSServers { return readSettings(mustParse(t, "dns:\n"+text).root).DNS.Servers() }
+	settings := func(text string) DNS { return readSettings(mustParse(t, "dns:\n"+text).root).DNS }
+	read := func(text string) DNSServers { return settings(text).Servers(DNSServer.OnlyMihomo) }
 	s := read(`  enable: true
   respect-rules: true
   prefer-h3: true
@@ -109,7 +114,7 @@ func TestDNSServers(t *testing.T) {
     'broken.test': [ts://x]
 `)
 	for _, tc := range []struct{ what, got, want string }{
-		{"main", servers(s.Main), "h3:a.test#RULES tls:b.test#Proxy"},
+		{"main", servers(s.Main), "https:a.test#RULES tls:b.test#Proxy"},
 		{"bootstrap", servers(s.Bootstrap), "udp:1.1.1.1 system"},
 		{"nodes", servers(s.Nodes), "udp:223.5.5.5"},
 		{"direct", servers(s.Direct), "system"},
@@ -148,6 +153,47 @@ func TestDNSServers(t *testing.T) {
 	}
 }
 
+// Names are looked up the way Mihomo's trie does it.
+func TestCloseness(t *testing.T) {
+	want := []string{"www.a.test", "*.a.test", "a.test", ".a.test", "+.a.test", "x.*.test", "*.*.test", "*.test", ".*.test", "+.*.test", "+.test"}
+	got := slices.Clone(want)
+	slices.Reverse(got)
+	slices.SortStableFunc(got, func(a, b string) int { return strings.Compare(closeness(domainRule(a)), closeness(domainRule(b))) })
+	if !slices.Equal(got, want) {
+		t.Errorf("%q", got)
+	}
+	if closeness(rule.Rule{Type: "GEOSITE", Value: "cn"}) != "" {
+		t.Error("a category")
+	}
+}
+
+// Every name has one entry, the closest one or else the last, wherever they
+// are written.
+func TestNamesOfTwoEntries(t *testing.T) {
+	for text, want := range map[string]string{
+		"{a.test: 1, +.a.test: 2, +.b.test: 3, b.test: 4}":                             "a.test: 1 .a.test: 2 .b.test: 3 b.test: 4",
+		"{.a.test: 1, +.a.test: 2}":                                                    ".a.test: 1 a.test: 2",
+		"{.a.test: 1, a.test: 2, +.a.test: 3}":                                         ".a.test: 1 a.test: 2",
+		"{'a.test,+.b.test': 1, A.test: 2, '+.b.test,+.c.test': 3}":                    "a.test: 2 +.b.test,+.c.test: 3",
+		"{'+.a.test,a.test': 1, '*.a.test,*.a.test': 2}":                               "+.a.test,a.test: 1 *.a.test,*.a.test: 2",
+		"{'*.a.test': 1, '+.*.a.test': 2}":                                             "*.a.test: 1 .*.a.test: 2",
+		"{'+.a.test': 1, 'geosite:cn': 2, a.test: 3, .a.test: 4}":                      "+.a.test: 1 geosite:cn: 2",
+		"{'+.a.test,b.test': 1, b.test: 2, 'geosite:cn': 3, +.a.test: 4, +.b.test: 5}": "+.a.test: 1 b.test: 2 geosite:cn: 3 .b.test: 5",
+	} {
+		p, err := planned(mustParse(t, "rules: ['MATCH,DIRECT']\ndns: {enable: true, nameserver-policy: "+strings.ReplaceAll(text, ": ", ": 1.1.1.")+"}\n"), nil, testSources)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, e := range p.Settings.DNS.Policy {
+			got = append(got, e.Key+": "+strings.TrimPrefix(e.Values[0], "1.1.1."))
+		}
+		if got := strings.Join(got, " "); got != want {
+			t.Errorf("%s: %s, want %s", text, got, want)
+		}
+	}
+}
+
 func TestFakeRules(t *testing.T) {
 	for _, tc := range []struct {
 		dns  DNS
@@ -173,17 +219,21 @@ func TestFakeRules(t *testing.T) {
 
 func TestRoute(t *testing.T) {
 	src := testSources
-	src.GeoSite = func() (*GeoSite, error) { return LoadGeoSite(testSite) }
-	src.GeoIP = func() (*GeoIP, error) { return LoadGeoIP(testIP) }
-	src.RuleSet = func(RuleProvider) (*RuleSet, error) { return ParseRuleSet("domain", []byte("+.set.test\n")) }
-	p, err := mustParse(t, `rule-providers:
+	src.GeoSite = func() (*geo.Site, error) { return geo.LoadSite(testSite) }
+	src.GeoIP = func() (*geo.IP, error) { return geo.LoadIP(testIP) }
+	src.RuleSet = func(RuleProvider) (*ruleset.Set, error) { return ruleset.ReadLines([]string{"+.set.test"}), nil }
+	p, err := planned(mustParse(t, `hosts: {'*.known.test': alias.test, alias.test: 1.0.1.1}
+rule-providers:
   s: {type: http, url: mio://rulesets/s}
 rules:
   - {rule: "MATCH,DIRECT", disabled: true}
+  - DOMAIN-SUFFIX,test,PASS
   - DST-PORT,853,REJECT
+  - AND,((NETWORK,udp),(DST-PORT,53)),D
   - RULE-SET,s,A
   - GEOSITE,cn,B
-  - GEOIP,cn,C
+  - GEOIP,lan,DIRECT,no-resolve
+  - GEOIP,cn,C,no-resolve
   - IP-CIDR,10.0.0.0/8,D
   - PROCESS-NAME,x,E
   - MATCH,F
@@ -194,48 +244,120 @@ proxy-groups:
   - {name: D, type: select, proxies: [DIRECT]}
   - {name: E, type: select, proxies: [DIRECT]}
   - {name: F, type: select, proxies: [DIRECT]}
-`).Plan(src)
+`), nil, src)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for host, want := range map[string]string{"a.set.test": "A", "www.example.cn": "B", "1.0.1.1": "C", "10.1.1.1": "D", "other.test": "F", "9.9.9.9": "F"} {
-		if got := p.Route(host, 443); got != want {
+	for host, want := range map[string]string{"a.set.test": "A", "www.example.cn": "B", "1.0.1.1": "C", "10.1.1.1": "DIRECT", "9.9.9.9": "F",
+		"a.known.test": "C", "other.test": "F, or by GEOIP,cn,no-resolve C"} {
+		if got := routeOf(p, DNSServer{Type: "https", Host: host, Port: 443}); got != want {
 			t.Errorf("%s: %s, want %s", host, got, want)
 		}
 	}
-	if got := p.Route("other.test", 853); got != "REJECT" {
-		t.Errorf("port: %s", got)
+	for typ, want := range map[string]string{"tls": "REJECT", "quic": "REJECT", "udp": "D", "tcp": "F"} {
+		port := map[bool]int{true: 853, false: 53}[want == "REJECT"]
+		if got, _ := p.Route(DNSServer{Type: typ, Host: "other.test", Port: port}); got != want {
+			t.Errorf("%s: %s, want %s", typ, got, want)
+		}
 	}
 	// Categories the databases lack hold nothing.
 	if rules, err := p.GeoRules("GEOSITE", "nope"); err != nil || len(rules) != 0 {
 		t.Errorf("missing category: %v %v", rules, err)
 	}
-	if rules, err := p.GeoRules("GEOIP", "private"); err != nil || said(rules) != "IP-CIDR,10.0.0.0/8" {
-		t.Errorf("private: %v %v", rules, err)
+	// The addresses networks use for themselves are known without them.
+	for _, code := range []string{"lan", "Private"} {
+		if rules, err := (Sources{}).GeoRules("GEOIP", code); err != nil || !strings.Contains(said(rules), "IP-CIDR,10.0.0.0/8") {
+			t.Errorf("%s: %v %v", code, rules, err)
+		}
 	}
 	if got := p.GeoFile("geosite-geolocation-!cn.srs"); got != "https://mio.test/sub/TOKEN/geo/geosite-geolocation-%21cn.srs" {
 		t.Errorf("file: %s", got)
 	}
 }
 
+// routeOf is the way to a server, and those it takes with other addresses.
+func routeOf(p *Plan, srv DNSServer) string {
+	out, turns := p.Route(srv)
+	for _, turn := range turns {
+		out += ", or by " + turn.Rule.String() + " " + turn.Outbound
+	}
+	return out
+}
+
+// Nobody knows the address of a server here. It is taken for one that no rule
+// names, whichever way round the rules are written.
+func TestRouteByAddress(t *testing.T) {
+	src := testSources
+	src.GeoIP = func() (*geo.IP, error) { return geo.LoadIP(testIP) }
+	src.RuleSet = func(RuleProvider) (*ruleset.Set, error) {
+		return ruleset.ReadLines([]string{"DOMAIN,a.test", "IP-CIDR,8.8.8.0/24", "NOT,((IP-CIDR,9.9.9.0/24))"}), nil
+	}
+	for _, tc := range []struct{ rules, want string }{
+		{"GEOIP,cn,DIRECT;MATCH,G", "G, or by GEOIP,cn DIRECT"},
+		{"NOT,((GEOIP,cn)),G;MATCH,DIRECT", "G, or by NOT,((GEOIP,cn)) DIRECT"},
+		{"GEOIP,!cn,G;DST-PORT,53,REJECT;MATCH,DIRECT", "G, or by GEOIP,!cn DIRECT"},
+		{"NOT,((GEOIP,cn)),G", "G, or by NOT,((GEOIP,cn)) DIRECT"},
+		{"NOT,((GEOIP,cn)),G;IP-CIDR,1.0.1.0/24,H;DOMAIN,b.test,DIRECT;MATCH,H",
+			"G, or by NOT,((GEOIP,cn)) H, or by NOT,((GEOIP,cn)) DIRECT"},
+		{"IP-CIDR,8.8.8.8/32,G", "DIRECT, or by IP-CIDR,8.8.8.8/32 G"},
+		{"IP-CIDR,0.0.0.0/0,G", "G, or by IP-CIDR,0.0.0.0/0 DIRECT"},
+		// None of the addresses networks use for themselves.
+		{"GEOIP,private,DIRECT;IP-CIDR,192.168.1.0/24,DIRECT;MATCH,G", "G"},
+		{"NOT,((GEOIP,private)),G;MATCH,DIRECT", "G"},
+		{"GEOIP,!lan,G;MATCH,DIRECT", "G"},
+		// Other conditions may decide whatever the address is.
+		{"AND,((GEOIP,cn),(DST-PORT,53)),DIRECT;MATCH,G", "G"},
+		{"AND,((GEOIP,cn),(DST-PORT,443)),DIRECT;MATCH,G", "G, or by AND,((GEOIP,cn),(DST-PORT,443)) DIRECT"},
+		{"AND,((NOT,((GEOIP,cn))),(PROCESS-NAME,x)),G;MATCH,DIRECT", "DIRECT"},
+		{"OR,((GEOIP,cn),(DOMAIN,b.test)),DIRECT;MATCH,G", "DIRECT"},
+		{"OR,((GEOIP,cn),(DOMAIN,c.test)),DIRECT;MATCH,G", "G, or by OR,((GEOIP,cn),(DOMAIN,c.test)) DIRECT"},
+		{"OR,((NOT,((GEOIP,cn))),(DOMAIN,b.test)),G;MATCH,DIRECT", "G"},
+		{"OR,((NOT,((GEOIP,cn))),(PROCESS-NAME,x)),G;MATCH,DIRECT", "G, or by OR,((NOT,((GEOIP,cn))),(PROCESS-NAME,x)) DIRECT"},
+		{"RULE-SET,s,G;MATCH,DIRECT", "G, or by RULE-SET,s DIRECT"},
+		// A client's own connections come from nowhere.
+		{"NOT,((SRC-IP-CIDR,192.168.1.0/24)),G;MATCH,DIRECT", "G"},
+		{"AND,((NOT,((PROCESS-NAME,x))),(NOT,((IN-USER,x)))),G;MATCH,DIRECT", "G"},
+	} {
+		p, err := planned(mustParse(t, `rule-providers:
+  s: {type: http, url: mio://rulesets/s}
+proxy-groups:
+  - {name: G, type: select, proxies: [DIRECT]}
+  - {name: H, type: select, proxies: [DIRECT]}
+rules:
+  - "`+strings.ReplaceAll(tc.rules, ";", "\"\n  - \"")+`"
+`), nil, src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := routeOf(p, DNSServer{Type: "https", Host: "b.test", Port: 443}); got != tc.want {
+			t.Errorf("%s:\n got %s\nwant %s", tc.rules, got, tc.want)
+		}
+	}
+}
+
 func TestPlanGroups(t *testing.T) {
-	p, err := mustParse(t, `auto: &auto {type: url-test, include-all: true, interval: '300', mihomo: {lazy: false}}
+	p, err := planned(mustParse(t, `auto: &auto {type: url-test, include-all: true, interval: '60', mihomo: {lazy: false}}
 mihomo: {tcp-concurrent: true}
 proxy-providers:
   airport: {type: http, url: mio://sources/airport}
 proxy-groups:
   - {name: A, <<: *auto, tolerance: 50, url: https://cp.test}
   - {name: B, type: load-balance, proxies: [A], strategy: round-robin}
+  - {name: 2024-01-01, type: select, proxies: [A]}
 rules:
   - DOMAIN-SUFFIX,中国,DIRECT
   - DOMAIN,Example.COM,节点
+  - DOMAIN,a.test,2024-01-01
   - MATCH,B
-`+"proxies:\n  - {name: 节点, type: direct}\n").Plan(testSources)
+`+"proxies:\n  - {name: 节点, type: direct}\n"), testNodes, testSources)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := (GroupOptions{URL: "https://cp.test", Interval: 300, Tolerance: 50}); p.Groups[0].GroupOptions != want || p.Groups[1].Strategy != "round-robin" {
-		t.Errorf("options: %+v %+v", p.Groups[0].GroupOptions, p.Groups[1].GroupOptions)
+	// Only groups that test their members have to know how often.
+	for i, want := range []GroupOptions{{URL: "https://cp.test", Interval: 60, Tolerance: 50}, {Strategy: "round-robin", Interval: 300}, {}} {
+		if got := p.Groups[i].GroupOptions; got != want {
+			t.Errorf("options: %+v, want %+v", got, want)
+		}
 	}
 	if !slices.Equal(p.Groups[0].Members, []string{"节点", "HK 1"}) || !slices.Equal(p.Groups[1].Members, []string{"A"}) {
 		t.Errorf("members: %v %v", p.Groups[0].Members, p.Groups[1].Members)
@@ -251,8 +373,55 @@ rules:
 	if err != nil || strings.Contains(string(out), "mihomo") || strings.Contains(string(out), "auto") {
 		t.Errorf("document: %v\n%s", err, out)
 	}
-	if want := "rules:\n  - DOMAIN-SUFFIX,xn--fiqs8s,DIRECT\n  - DOMAIN,Example.COM,节点\n  - MATCH,B\n"; !strings.Contains(string(out), want) {
-		t.Errorf("rules in\n%s", out)
+	for _, want := range []string{"rules:\n  - DOMAIN-SUFFIX,xn--fiqs8s,DIRECT\n  - DOMAIN,Example.COM,节点\n  - DOMAIN,a.test,2024-01-01\n  - MATCH,B\n",
+		// What looks like a date is not one.
+		`- {name: "2024-01-01", type: select, proxies: [A]}`} {
+		if !strings.Contains(string(out), want) {
+			t.Errorf("no %q in\n%s", want, out)
+		}
+	}
+}
+
+func TestNodeServers(t *testing.T) {
+	src := testSources
+	src.GeoSite = func() (*geo.Site, error) { return geo.LoadSite(testSite) }
+	src.RuleSet = func(RuleProvider) (*ruleset.Set, error) { return ruleset.ReadLines([]string{"+.set.test"}), nil }
+	servers := func(settings, host string) string {
+		p, err := planned(mustParse(t, `rule-providers: {s: {type: http, url: mio://rulesets/s}}
+rules: ["MATCH,DIRECT"]
+dns:
+  enable: true
+  nameserver: [1.1.1.1, 1.1.1.2]
+  nameserver-policy: {"+.example.com": 2.2.2.1, a.example.com: [2.2.2.2, 2.2.2.3], "rule-set:s": 2.2.2.4, "geosite:cn": 2.2.2.5}
+`+settings), nil, src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		first, after := p.NodeServers(p.Settings.DNS.Servers(nil), host)
+		for _, s := range first {
+			out = append(out, s.Host)
+		}
+		for _, s := range after {
+			out = append(out, "then", s.Host)
+		}
+		return strings.Join(out, " ")
+	}
+	for host, want := range map[string]string{"A.example.com": "2.2.2.2 2.2.2.3", "b.example.com": "2.2.2.1", "x.set.test": "2.2.2.4",
+		"www.example.cn": "2.2.2.5", "other.test": "1.1.1.1 1.1.1.2", "192.0.2.1": "1.1.1.1 1.1.1.2"} {
+		if got := servers("", host); got != want {
+			t.Errorf("%s: %s, want %s", host, got, want)
+		}
+	}
+	// Those for nodes have the say about all of them.
+	if got := servers("  proxy-server-nameserver: [3.3.3.3]\n  fallback: [4.4.4.4]\n", "a.example.com"); got != "3.3.3.3" {
+		t.Errorf("for nodes: %s", got)
+	}
+	// Only what the main ones say is checked.
+	for host, want := range map[string]string{"a.example.com": "2.2.2.2 2.2.2.3", "other.test": "1.1.1.1 1.1.1.2 then 4.4.4.4"} {
+		if got := servers("  fallback: [4.4.4.4]\n", host); got != want {
+			t.Errorf("%s with a fallback: %s, want %s", host, got, want)
+		}
 	}
 }
 
@@ -265,39 +434,38 @@ proxy-groups:
 rules:
   - MATCH,Exit
 `)
-	place := func(dialers map[string]string, known ...string) map[string][]ProviderNode {
-		placed := placedNodes(c, map[string][]string{"a": {"A1", "A2", "X"}, "b": {"B1", "X"}})
-		for provider, nodes := range placed {
-			if !slices.Contains(known, provider) {
-				delete(placed, provider)
-				continue
-			}
-			for i, n := range nodes {
-				nodes[i].Via = dialers[n.As]
-			}
-		}
-		return placed
-	}
 	for _, tc := range []struct {
-		placed map[string][]ProviderNode
-		want   []string
+		nodes map[string][]node.Summary
+		want  []string
 	}{
-		{place(map[string]string{"A1": "B1", "B1": "DIRECT"}, "a", "b"), nil},
-		{place(map[string]string{"A1": "Gone", "A2": "Gone", "B1": "Gone"}, "a", "b"), []string{
-			"error: a 的节点 A1 的前置代理 Gone 不存在", "error: b 的节点 B1 的前置代理 Gone 不存在"}},
-		{place(map[string]string{"A1": "B1"}, "a"), []string{
-			"warning: a 的节点 A1 的前置代理 B1 不存在，来源「b」尚未下载完成，暂无法确认"}},
-		{place(map[string]string{"A1": "B1", "B1": "X (2)", "X (2)": "A1"}, "a", "b"), []string{
-			"error: 前置代理循环：A1 → B1 → X (2) → A1"}},
+		{map[string][]node.Summary{"a": {{Name: "A1", Dialer: "B1"}}, "b": {{Name: "B1", Dialer: "DIRECT"}}}, nil},
+		{map[string][]node.Summary{"a": {{Name: "A1", Dialer: "Gone"}, {Name: "A2", Dialer: "Gone"}}, "b": {{Name: "B1", Dialer: "Gone"}}}, []string{"warning: 策略组「Exit」没有成员，经过它的连接会直连",
+			"error: 来源「a」的节点「A1」的前置代理「Gone」不存在", "error: 来源「b」的节点「B1」的前置代理「Gone」不存在"}},
+		{map[string][]node.Summary{"a": {{Name: "A1", Dialer: "B1"}}}, []string{
+			"warning: 来源「a」的节点「A1」的前置代理「B1」不存在，但来源「b」的节点尚未取得，暂无法确认"}},
+		// X is the name of a node of a, so the one of b has a number.
+		{map[string][]node.Summary{"a": {{Name: "A1", Dialer: "B1"}, {Name: "X"}}, "b": {{Name: "B1", Dialer: "X"}, {Name: "X", Dialer: "A1"}}}, []string{
+			"warning: 来源「b」有 1 个节点与别的出口重名，在设备上改名为「X (2)」。给这个来源的节点加上名称前缀可以区分", "error: 前置代理循环：A1 → B1 → X (2) → A1"}},
 	} {
-		if got := messages(c.Check(tc.placed)); !slices.Equal(got, tc.want) && len(got)+len(tc.want) > 0 {
+		if got := messages(c.Place(nodesOf(tc.nodes)).Check()); !slices.Equal(got, tc.want) && len(got)+len(tc.want) > 0 {
 			t.Errorf("got %q, want %q", got, tc.want)
 		}
 	}
 	// A node's own dialer is one of its source, whatever it is called now.
-	placed := c.Place(map[string][]node.Summary{"a": {{Name: "X"}}, "b": {{Name: "X"}, {Name: "Y", Dialer: "X"}, {Name: "Z", Dialer: "Exit"}}})
-	if got := placed["b"]; got[1].Via != "X (2)" || got[2].Via != "Exit" {
+	placed := c.Place(nodesOf(map[string][]node.Summary{"a": {{Name: "X"}}, "b": {{Name: "X"}, {Name: "Y", Dialer: "X"}, {Name: "Z", Dialer: "Exit"}}}))
+	if got := placed.Nodes["b"]; got[1].Via != "X (2)" || got[2].Via != "Exit" {
 		t.Errorf("placed: %+v", got)
+	}
+	// That of the whole provider is the one devices call so.
+	c = mustParse(t, "proxy-providers:\n  a: {type: http, url: mio://sources/a}\n  b: {type: http, url: mio://sources/b, dialer-proxy: X}\n")
+	placed = c.Place(nodesOf(map[string][]node.Summary{"a": {{Name: "X"}}, "b": {{Name: "X"}, {Name: "Y", Dialer: "X"}}}))
+	if got := placed.Nodes["b"]; got[0].As != "X (2)" || got[0].Via != "X" || got[1].Via != "X" {
+		t.Errorf("behind a node of another provider: %+v", got)
+	}
+	for _, d := range placed.Check() {
+		if d.Level == "error" {
+			t.Error(d.Message)
+		}
 	}
 }
 
@@ -305,25 +473,22 @@ rules:
 func TestPlanOnlyReads(t *testing.T) {
 	const text = "shared: &shared {type: select}\n" + flattenSource + "\nmihomo:\n  tcp-concurrent: true\n"
 	c := mustParse(t, text)
-	first, err := document(c, flattenSources)
+	first, err := document(c, flattenNodes, Sources{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, err := c.Plan(flattenSources)
+	p, err := planned(c, flattenNodes, Sources{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	for range 2 {
 		root := p.Document()
-		if p.Section("mihomo") == nil || c.Section("mihomo") == nil || lookup(root, "mihomo") != nil {
+		if p.Section("mihomo") == nil || c.Section("mihomo") == nil || tree.Lookup(root, "mihomo") != nil {
 			t.Fatal("the section moved")
 		}
 		out, err := EncodeYAML(root)
 		if err != nil || string(out) != string(first) {
 			t.Fatalf("%v: another document:\n%s\nafter\n%s", err, out, first)
 		}
-	}
-	if c.GeoURL("geosite") != mustParse(t, text).GeoURL("geosite") {
-		t.Error("the config gets its databases elsewhere")
 	}
 }

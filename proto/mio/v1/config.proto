@@ -2,6 +2,7 @@ syntax = "proto3";
 
 package mio.v1;
 
+import "mio/v1/rule_set.proto";
 import "mio/v1/source.proto";
 
 // Stateless configuration tools. Inspection and resolution can populate
@@ -11,25 +12,36 @@ service ConfigService {
   rpc Inspect(InspectRequest) returns (InspectResponse);
   rpc Resolve(ResolveRequest) returns (ResolveResponse);
   rpc ConvertNodes(ConvertNodesRequest) returns (ConvertNodesResponse);
+  rpc ConvertRules(ConvertRulesRequest) returns (ConvertRulesResponse);
   rpc Compile(CompileRequest) returns (CompileResponse);
   rpc Adopt(AdoptRequest) returns (AdoptResponse);
 }
 
-// Target is a format devices can ask a link for. A profile has a section of
-// the same name for what only this client knows.
+// Target is a client Mio writes configs for, in the format it reads. A
+// profile has a section of the same name for what only this client knows.
 message Target {
   string id = 1;
   string name = 2;
+  // What reads the file, by the names people know.
+  string clients = 3;
   // Which versions of the client read the file.
-  string requires = 3;
-  // Opens a link in a client on the computer, with {url} and {name}.
-  string install = 4;
+  string requires = 4;
+  // How the address of a device's config gets into a client, empty for a way
+  // the clients do not have. {address} stands for the address, {url} and
+  // {name} for it and the name of the profile, escaped for a query.
+  //
+  // Opens a client that is installed on the computer.
+  string link = 5;
+  // What a client scans.
+  string code = 6;
+  // Run as root on the device, fetches the config and loads it.
+  string command = 7;
   // The extension of the file, with its dot.
-  string extension = 5;
+  string extension = 8;
   // The client's own settings the panel has a form for, and those of its
   // groups, by their place in the section.
-  repeated SettingGroup settings = 6;
-  repeated Setting group_settings = 7;
+  repeated SettingGroup settings = 9;
+  repeated Setting group_settings = 10;
 }
 message SettingGroup {
   string title = 1;
@@ -51,6 +63,13 @@ message Setting {
   // What the client does without it, or an example for a text.
   string default = 5;
   repeated SettingOption options = 6;
+  // Other words the client has for some of the options, and whether it takes all
+  // of them in any case.
+  map<string, string> also = 7;
+  bool any_case = 8;
+  // The types of groups that have it, or the strategies of those that balance
+  // load. None is every group.
+  repeated string groups = 9;
 }
 message SettingOption {
   string value = 1;
@@ -80,10 +99,22 @@ message Diagnostic {
   string message = 5;
   string fix = 6;
 }
+// What a group offers on devices.
 message GroupMembers {
+  // None when the group is empty. Other groups do not offer it then.
   repeated string members = 1;
+  // Sources whose nodes are not known yet.
   repeated string pending = 2;
+  // Nodes left out because they connect through the group.
   repeated string through = 3;
+  // The only member is the group's empty-fallback, which stands in for none.
+  bool fallback = 4;
+}
+// What a client makes of a text.
+message TargetReport {
+  // The ID of a Target.
+  string target = 1;
+  repeated Note notes = 2;
 }
 message Inspection {
   repeated Diagnostic diagnostics = 1;
@@ -94,11 +125,22 @@ message Inspection {
   repeated Node nodes = 5;
   map<string, GroupMembers> groups = 6;
   repeated PreviewNode preview = 7;
+  // The clients files were written for. That of a client there is none of
+  // could not be, for a reason that is one of the diagnostics.
+  repeated TargetReport targets = 8;
 }
 message InspectRequest {
   string text = 1;
   // Include a before/after node comparison only for this provider.
   string preview_provider = 2;
+  // Wait for what Mio has never downloaded, up to half a minute. What is
+  // missing after that is an error, as it is when publishing.
+  bool wait = 3;
+  // Write the files, too, that devices of this profile would get: for their
+  // clients, and those the text has settings for.
+  string profile_id = 4;
+  // One more client to write a file for.
+  string target = 5;
 }
 message InspectResponse {
   Inspection inspection = 1;
@@ -111,7 +153,8 @@ enum Network {
 }
 message ResolveRequest {
   string text = 1;
-  string target = 2;
+  // A name, a URL or an address.
+  string destination = 2;
   Network network = 3;
 }
 message RuleMatch {
@@ -122,17 +165,38 @@ message RuleMatch {
   // The name of the group it is in.
   string group = 3;
   string rule = 4;
-  string target = 5;
+  // Where the rule sends connections.
+  string outbound = 5;
   string detail = 6;
+  // Why only a device can decide it, or why Mihomo passes over it.
   string reason = 7;
+  // What the other clients do with a connection when Mihomo passes over the
+  // rule.
+  string elsewhere = 8;
 }
 message ResolveResponse {
+  // What the rules see. The profile's own hosts may have addresses for a name,
+  // or another name it stands for.
   string host = 1;
-  string ip = 2;
+  repeated string addresses = 2;
   int32 port = 3;
   Network network = 4;
-  RuleMatch match = 5;
-  repeated RuleMatch unknown = 6;
+  // The name that was asked for, when that is another one.
+  string asked = 5;
+  RuleMatch match = 6;
+  // Where the match leads: its outbound, the member that uses unless someone
+  // chooses another one, and so on.
+  repeated string way = 7;
+  // Rules before the match that only a device can decide.
+  repeated RuleMatch unknown = 8;
+  // Rules before the match that fit as well, but lead where Mihomo does not
+  // let the connection go.
+  repeated RuleMatch skipped = 9;
+  // The profile's mode when that has no use for rules: direct or global.
+  string mode = 10;
+  // The clients with rules of their own in the profile, which are not
+  // considered.
+  repeated string clients = 11;
 }
 message ConvertedProxy {
   string yaml = 1;
@@ -149,9 +213,38 @@ message ConvertNodesResponse {
   repeated ConvertedProxy proxies = 2;
   repeated Skipped skipped = 3;
 }
+message ConvertRulesRequest {
+  string text = 1;
+}
+// ConvertedRule is a line someone copied, in the parts a rule has here.
+message ConvertedRule {
+  string type = 1;
+  string value = 2;
+  // no-resolve and src.
+  repeated string options = 3;
+  // Where it sends connections, empty when the line does not say.
+  string outbound = 4;
+  // The outbound of Mio another app has this name for, unless a group goes by
+  // it.
+  string builtin = 5;
+  string note = 6;
+  bool disabled = 7;
+}
+// Rules that were copied together: those of a group, or ones outside of any.
+message ConvertedRules {
+  string group = 1;
+  string note = 2;
+  bool disabled = 3;
+  repeated ConvertedRule rules = 4;
+}
+message ConvertRulesResponse {
+  repeated ConvertedRules parts = 1;
+  repeated SkippedRules skipped = 2;
+}
 message CompileRequest {
   string text = 1;
-  string format = 2;
+  // The ID of a Target.
+  string target = 2;
 }
 enum NoteKind {
   NOTE_KIND_UNSPECIFIED = 0;
@@ -188,4 +281,7 @@ message AdoptResponse {
   Moved sources = 3;
   // The settings that moved into Mihomo's section.
   repeated string settings = 4;
+  // Those a profile has no place for: geox-url, as the Geo databases come from
+  // Mio.
+  repeated string removed = 5;
 }

@@ -4,18 +4,17 @@ package update
 import (
 	"context"
 	"errors"
+	"io"
 	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
-	"sync/atomic"
+	"sync"
 	"time"
 
 	"github.com/Masterminds/semver/v3"
-	"github.com/creativeprojects/go-selfupdate"
-	"github.com/google/go-github/v93/github"
 )
 
 var (
@@ -46,15 +45,25 @@ type Release struct {
 	Available bool
 }
 
+// Progress is how the installation of an update goes.
+type Progress struct {
+	// Installing is the version on its way, "" for none.
+	Installing string
+	// Failed is why the last one came to nothing.
+	Failed error
+}
+
 type Manager struct {
 	build   Build
 	current *semver.Version
 	path    string
 	// args are what Mio was started with, and restarts with.
-	args       []string
-	source     githubSource
-	installing atomic.Bool
-	ready      chan struct{}
+	args   []string
+	source github
+	ready  chan struct{}
+
+	mu       sync.Mutex
+	progress Progress
 }
 
 // isNightly tells the versions .goreleaser.yaml gives the builds of main:
@@ -97,126 +106,118 @@ func newManager(version, path string, container bool) *Manager {
 		name += ".exe"
 	}
 	b.CanInstall = v != nil && !container && filepath.Base(path) == name
-	// Use a public client even if the service inherited a GITHUB_TOKEN.
-	client, _ := github.NewClient()
 	return &Manager{
 		build: b, current: v, path: path, args: os.Args[1:], ready: make(chan struct{}),
-		source: githubSource{api: client.Repositories, nightly: b.Channel == "nightly"},
+		source: github{releases, b.Channel == "nightly"},
 	}
 }
 
 func (m *Manager) Build() Build           { return m.build }
 func (m *Manager) Ready() <-chan struct{} { return m.ready }
 
-func (m *Manager) available(r *selfupdate.Release) bool {
-	return m.current != nil && r.GreaterThan(m.current.String())
+func (m *Manager) Progress() Progress {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.progress
 }
 
-// Back up only after the download passes SHA-256 verification. Interrupted
-// downloads must not replace a previous backup.
-type validator struct {
-	selfupdate.ChecksumValidator
-	backup func() error
+// begin reports whether nothing else is being installed.
+func (m *Manager) begin(version string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.progress.Installing != "" {
+		return false
+	}
+	m.progress = Progress{Installing: version}
+	return true
 }
 
-func (v *validator) Validate(filename string, data, checksums []byte) error {
-	if err := v.ChecksumValidator.Validate(filename, data, checksums); err != nil {
-		return err
-	}
-	if v.backup == nil {
-		return ErrBackup
-	}
-	if err := v.backup(); err != nil {
-		slog.Error("更新前备份失败", "error", err)
-		return ErrBackup
-	}
-	return nil
+func (m *Manager) end(failed error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.progress = Progress{Failed: failed}
 }
 
-func (m *Manager) latest(ctx context.Context, backup func() error) (*selfupdate.Updater, *selfupdate.Release, error) {
+func (m *Manager) available(b bundle) bool {
+	return m.current != nil && b.version.GreaterThan(m.current)
+}
+
+func (m *Manager) latest(ctx context.Context) (bundle, error) {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	up, err := selfupdate.NewUpdater(selfupdate.Config{
-		Source:     m.source,
-		Prerelease: m.source.nightly,
-		Validator:  &validator{selfupdate.ChecksumValidator{UniqueFilename: "checksums.txt"}, backup},
-	})
-	if err != nil {
-		return nil, nil, ErrCheck
+	b, err := m.source.latest(ctx)
+	switch {
+	case err == nil:
+		return b, nil
+	case ctx.Err() == context.Canceled:
+		return b, context.Canceled
 	}
-	r, found, err := up.DetectLatest(ctx, selfupdate.NewRepositorySlug(owner, repo))
-	if err != nil {
-		slog.Warn("检查更新失败", "error", err)
-		if errors.Is(err, selfupdate.ErrValidationAssetNotFound) || errors.Is(err, selfupdate.ErrInvalidRelease) ||
-			errors.Is(err, selfupdate.ErrIncorrectChecksumFile) {
-			return nil, nil, ErrPackage
-		}
-		return nil, nil, ErrCheck
+	slog.Warn("检查更新失败", "error", err)
+	if errors.Is(err, ErrPackage) {
+		return b, ErrPackage
 	}
-	ext := ".tar.gz"
-	if runtime.GOOS == "windows" {
-		ext = ".zip"
-	}
-	if !found || r.AssetID <= 0 || r.ValidationAssetID <= 0 || r.AssetByteSize <= 0 || r.AssetByteSize > 64<<20 ||
-		r.AssetName != "mio_"+r.Version()+"_"+runtime.GOOS+"_"+runtime.GOARCH+ext {
-		return nil, nil, ErrPackage
-	}
-	return up, r, nil
+	return b, ErrCheck
 }
 
 func (m *Manager) Check(ctx context.Context) (Release, error) {
-	_, r, err := m.latest(ctx, nil)
+	b, err := m.latest(ctx)
 	if err != nil {
 		return Release{}, err
 	}
-	return Release{Version: r.Version(), AssetID: r.AssetID, Available: m.available(r)}, nil
+	return Release{Version: b.version.String(), AssetID: b.archive.ID, Available: m.available(b)}, nil
 }
 
-// Install rechecks the exact asset the administrator confirmed. The new
-// program shows that it works before it takes the place of this one, and only
-// then is the server told to shut down.
-func (m *Manager) Install(ctx context.Context, version string, assetID int64, backup func() error) (err error) {
+// Install rechecks the exact asset the administrator confirmed, and starts to
+// install it. That goes on whether or not anyone waits for it: proxies in
+// front of Mio have less patience than some downloads take. Progress tells
+// what becomes of it, and Ready when the server has to restart.
+func (m *Manager) Install(ctx context.Context, version string, assetID int64, backup func() error) error {
 	if !m.build.CanInstall {
 		return ErrDisabled
 	}
-	if !m.installing.CompareAndSwap(false, true) {
+	if !m.begin(version) {
 		return ErrBusy
 	}
-	defer func() {
-		if err != nil {
-			m.installing.Store(false)
-		}
-	}()
-	up, r, err := m.latest(ctx, backup)
+	b, err := m.latest(ctx)
+	if err == nil && (!m.available(b) || b.version.String() != version || b.archive.ID != assetID) {
+		err = ErrChanged
+	}
 	if err != nil {
+		m.end(nil)
 		return err
 	}
-	if !m.available(r) || r.Version() != version || r.AssetID != assetID {
-		return ErrChanged
-	}
+	go func() {
+		if err := m.install(b, backup); err != nil {
+			m.end(err)
+			return
+		}
+		slog.Info("已安装更新，正在重启 Mio", "version", version)
+		close(m.ready)
+	}()
+	return nil
+}
+
+// install puts a release in the place of this program. The new one shows that
+// it works first. The backup is made last, so that an update that comes to
+// nothing leaves the one from before.
+func (m *Manager) install(b bundle, backup func() error) error {
+	version := b.version.String()
 	dir := filepath.Join(filepath.Dir(m.path), ".mio-update")
 	program := filepath.Join(dir, filepath.Base(m.path))
 	defer os.RemoveAll(dir)
-	if err := prepare(program); err != nil {
+	if err := m.fetch(b, program); err != nil {
 		slog.Error("安装更新失败", "version", version, "error", err)
-		return ErrInstall
-	}
-	ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
-	defer cancel()
-	if err := up.UpdateTo(ctx, r, program); err != nil {
-		slog.Error("安装更新失败", "version", version, "error", err)
-		switch {
-		case errors.Is(err, ErrBackup):
-			return ErrBackup
-		case errors.Is(err, selfupdate.ErrChecksumValidationFailed), errors.Is(err, selfupdate.ErrHashNotFound),
-			errors.Is(err, selfupdate.ErrIncorrectChecksumFile):
+		if errors.Is(err, ErrVerify) {
 			return ErrVerify
-		default:
-			return ErrInstall
 		}
+		return ErrInstall
 	}
 	if err := m.verify(program, version); err != nil {
 		return err
+	}
+	if err := backup(); err != nil {
+		slog.Error("更新前备份失败", "error", err)
+		return ErrBackup
 	}
 	if err := replace(program, m.path); err != nil {
 		slog.Error("无法替换程序文件", "version", version, "error", err)
@@ -225,14 +226,12 @@ func (m *Manager) Install(ctx context.Context, version string, assetID int64, ba
 		}
 		return ErrInstall
 	}
-	slog.Info("已安装更新，正在重启 Mio", "version", version)
-	close(m.ready)
 	return nil
 }
 
-// prepare makes room for a program next to the one it is going to replace.
-// The library only writes over files that are there.
-func prepare(program string) error {
+// fetch downloads the program of a release, to a directory of its own next to
+// the one it is going to replace.
+func (m *Manager) fetch(b bundle, program string) error {
 	dir := filepath.Dir(program)
 	// An update may have been interrupted.
 	if err := os.RemoveAll(dir); err != nil {
@@ -241,7 +240,29 @@ func prepare(program string) error {
 	if err := os.Mkdir(dir, 0o700); err != nil {
 		return err
 	}
-	return os.WriteFile(program, nil, 0o700)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
+	checksums, err := m.source.download(ctx, b.checksums)
+	if err != nil {
+		return err
+	}
+	archive, err := m.source.download(ctx, b.archive)
+	if err != nil {
+		return err
+	}
+	if !listed(checksums, archive, b.archive.Name) {
+		return ErrVerify
+	}
+	content, err := unpack(archive, b.archive.Name, filepath.Base(program))
+	if err != nil {
+		return err
+	}
+	out, err := os.OpenFile(program, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o755)
+	if err != nil {
+		return err
+	}
+	_, err = io.Copy(out, content)
+	return errors.Join(err, out.Close())
 }
 
 // verify asks a program for its version, then whether it can start with the

@@ -29,7 +29,7 @@ rules:
   - name: 分组
     rules: ["DOMAIN,b.test,P", "DOMAIN,c.test,Q"]
   - MATCH,P
-`), anchorSources)
+`), anchorNodes, Sources{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,10 +74,10 @@ rules: [{rule: "DOMAIN,a.test,REJECT", <<: *off}, *two, "MATCH,P"]
 `,
 	} {
 		c := mustParse(t, text)
-		if got := c.Check(anchorNodes(c)); Errors(got) > 0 {
+		if got := c.Place(anchorNodes).Check(); Errors(got) > 0 {
 			t.Errorf("%s: %+v", name, got)
 		}
-		got, err := document(c, anchorSources)
+		got, err := document(c, anchorNodes, Sources{})
 		if err != nil {
 			t.Errorf("%s: %v", name, err)
 			continue
@@ -89,24 +89,15 @@ rules: [{rule: "DOMAIN,a.test,REJECT", <<: *off}, *two, "MATCH,P"]
 	}
 }
 
-var anchorSources = sourcesOf(map[string][]node.Node{
+var anchorNodes = map[string][]node.Node{
 	"a": {{"name": "a1", "type": "socks5", "server": "1.1.1.1", "port": 1}},
 	"b": {{"name": "b1", "type": "socks5", "server": "1.1.1.2", "port": 1}},
-})
-
-func anchorNodes(c *Config) map[string][]ProviderNode {
-	known := map[string][]node.Summary{}
-	for _, p := range c.ProxyProviders {
-		nodes, _ := anchorSources.ProxyNodes(p)
-		for _, n := range nodes {
-			known[p.Name] = append(known[p.Name], node.Describe(n, p.Name))
-		}
-	}
-	return c.Place(known)
 }
 
-func TestAnchorProblems(t *testing.T) {
+func TestNoConfig(t *testing.T) {
 	for text, want := range map[string]string{
+		"# mine\n- a\n- b\n":                                         "YAML 语法错误（第 2 行）：配置顶层必须为键值映射",
+		"just words":                                                 "YAML 语法错误（第 1 行）：配置顶层必须为键值映射",
 		"a: &a [*a]\nrules: *a\n":                                    "YAML 语法错误（第 1 行）：锚点「a」引用了自身",
 		"dns: &d\n  nameserver-policy: *d\n":                         "YAML 语法错误（第 2 行）：锚点「d」引用了自身",
 		"proxy-groups: [&g {name: a, <<: *g}]\n":                     "YAML 语法错误（第 1 行）：锚点「g」引用了自身",
@@ -122,7 +113,7 @@ func TestAnchorProblems(t *testing.T) {
 		"rules: [\"MATCH,DIRECT\"]\n<<: 5\n": "error: 合并（<<）只能用于一组键值",
 		"rules: [\"MATCH,DIRECT\"]\nx: &x [1]\nproxy-groups: [{name: A, type: select, proxies: [DIRECT], mihomo: {smux: {<<: *x}}}]\n": "error: 合并（<<）只能用于一组键值",
 	} {
-		if got := messages(mustParse(t, text).Check(nil)); !slices.Equal(got, []string{want}) {
+		if got := messages(mustParse(t, text).Place(nil).Check()); !slices.Equal(got, []string{want}) {
 			t.Errorf("%q: %q", text, got)
 		}
 	}

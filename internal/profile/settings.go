@@ -11,6 +11,7 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/imbytecat/mio/internal/node"
+	"github.com/imbytecat/mio/internal/yaml/tree"
 )
 
 // Settings are the common part of a config besides nodes, groups and rules:
@@ -53,17 +54,6 @@ type Settings struct {
 	Tun     Tun     `yaml:"tun"`
 	Sniffer Sniffer `yaml:"sniffer"`
 	DNS     DNS     `yaml:"dns"`
-	// Geo is where the Geo databases come from. Read it with Config.GeoURL,
-	// which knows the defaults.
-	Geo Geo `yaml:"geox-url"`
-}
-
-// Geo says where to download the Geo databases.
-type Geo struct {
-	GeoIP   string `yaml:"geoip" is:"url"`
-	GeoSite string `yaml:"geosite" is:"url"`
-	MMDB    string `yaml:"mmdb" is:"url"`
-	ASN     string `yaml:"asn" is:"url"`
 }
 
 // CORS says which web pages may use the controller.
@@ -82,7 +72,7 @@ type Cache struct {
 type Tun struct {
 	// Enable is nil when the config does not say.
 	Enable              *bool    `yaml:"enable"`
-	Stack               string   `yaml:"stack" oneOf:"system gvisor mixed"`
+	Stack               string   `yaml:"stack" oneOf:"system gvisor mixed mips"`
 	Device              string   `yaml:"device"`
 	MTU                 int      `yaml:"mtu" max:"65535"`
 	AutoRoute           *bool    `yaml:"auto-route"`
@@ -142,7 +132,7 @@ type DNS struct {
 // FallbackFilter says which answers are not to be trusted.
 type FallbackFilter struct {
 	GeoIP     *bool    `yaml:"geoip"`
-	GeoIPCode string   `yaml:"geoip-code"`
+	GeoIPCode string   `yaml:"geoip-code" is:"country"`
 	IPCIDR    []string `yaml:"ipcidr" is:"prefix"`
 	Domain    []string `yaml:"domain" is:"domain"`
 	GeoSite   []string `yaml:"geosite"`
@@ -175,7 +165,7 @@ func readSettings(root *yaml.Node) Settings {
 	s.DNS.FakeIPRange = cmp.Or(s.DNS.FakeIPRange, "198.18.0.1/16")
 	s.DNS.Filter.GeoIPCode = cmp.Or(s.DNS.Filter.GeoIPCode, "CN")
 	slices.SortStableFunc(s.Hosts, func(a, b Entry) int {
-		return closeness(domainRule(b.Key)) - closeness(domainRule(a.Key))
+		return strings.Compare(closeness(domainRule(a.Key)), closeness(domainRule(b.Key)))
 	})
 	return s
 }
@@ -195,7 +185,7 @@ func readInto(m *yaml.Node, out any) {
 	v := reflect.ValueOf(out).Elem()
 	t := v.Type()
 	for i := range t.NumField() {
-		if n := lookup(m, t.Field(i).Tag.Get("yaml")); n != nil {
+		if n := tree.Lookup(m, t.Field(i).Tag.Get("yaml")); n != nil {
 			readValue(n, v.Field(i))
 		}
 	}
@@ -210,7 +200,7 @@ func readValue(n *yaml.Node, v reflect.Value) {
 	case reflect.Bool:
 		v.SetBool(isOn(n))
 	case reflect.Pointer:
-		if !isNull(n) && n.Kind == yaml.ScalarNode {
+		if !tree.IsNull(n) && n.Kind == yaml.ScalarNode {
 			v.Set(reflect.ValueOf(new(isOn(n))))
 		}
 	case reflect.Struct:
@@ -226,31 +216,17 @@ func readValue(n *yaml.Node, v reflect.Value) {
 				*out = append(*out, node.Int(s))
 			}
 		case *[]Entry:
-			for key, value := range pairs(n) {
+			for key, value := range tree.Pairs(n) {
 				*out = append(*out, Entry{Key: key.Value, Values: texts(value)})
+			}
+		case *[]node.Rename:
+			for _, item := range tree.Items(n) {
+				if r := (node.Rename{Pattern: textOf(tree.Lookup(item, "pattern")), Target: textOf(tree.Lookup(item, "target"))}); r.Pattern != "" {
+					*out = append(*out, r)
+				}
 			}
 		}
 	}
-}
-
-// texts reads a list of values, or a single one. A list without any is not
-// nil: it says that there are none, instead of saying nothing.
-func texts(n *yaml.Node) []string {
-	switch {
-	case isNull(n):
-		return nil
-	case n.Kind == yaml.ScalarNode:
-		return []string{n.Value}
-	case n.Kind != yaml.SequenceNode:
-		return nil
-	}
-	out := []string{}
-	for _, item := range n.Content {
-		if item.Kind == yaml.ScalarNode {
-			out = append(out, item.Value)
-		}
-	}
-	return out
 }
 
 // setting says what a common setting holds.
@@ -280,8 +256,8 @@ func (s *setting) at(key string) *setting {
 	return s.keys[key]
 }
 
-// settingsOf are the settings a struct reads.
-func settingsOf(t reflect.Type) map[string]*setting {
+// settingsOf are the settings structs read.
+func settingsOf(types ...reflect.Type) map[string]*setting {
 	out := map[string]*setting{}
 	known := func(name string) *syntax {
 		if name != "" && syntaxes[name] == nil {
@@ -289,21 +265,23 @@ func settingsOf(t reflect.Type) map[string]*setting {
 		}
 		return syntaxes[name]
 	}
-	for f := range t.Fields() {
-		in := &setting{typ: f.Type, is: known(f.Tag.Get("is")), names: known(f.Tag.Get("keys")), max: math.MaxUint32}
-		switch {
-		case f.Type.Kind() == reflect.Struct:
-			in.keys = settingsOf(f.Type)
-		case f.Type == reflect.TypeFor[[]Entry]():
-			in.keys, in.named = map[string]*setting{}, true
+	for _, t := range types {
+		for f := range t.Fields() {
+			in := &setting{typ: f.Type, is: known(f.Tag.Get("is")), names: known(f.Tag.Get("keys")), max: math.MaxUint32}
+			switch {
+			case f.Type.Kind() == reflect.Struct:
+				in.keys = settingsOf(f.Type)
+			case f.Type == reflect.TypeFor[[]Entry]():
+				in.keys, in.named = map[string]*setting{}, true
+			}
+			if words := f.Tag.Get("oneOf"); words != "" {
+				in.is = oneOf(strings.ToLower, strings.Fields(words)...)
+			}
+			if most := f.Tag.Get("max"); most != "" {
+				in.max, _ = strconv.Atoi(most)
+			}
+			out[f.Tag.Get("yaml")] = in
 		}
-		if words := f.Tag.Get("oneOf"); words != "" {
-			in.is = oneOf(strings.ToLower, strings.Fields(words)...)
-		}
-		if most := f.Tag.Get("max"); most != "" {
-			in.max, _ = strconv.Atoi(most)
-		}
-		out[f.Tag.Get("yaml")] = in
 	}
 	return out
 }
@@ -315,8 +293,35 @@ var EntryKeys = []string{"proxies", "proxy-providers", "proxy-groups", "rule-pro
 // are looked at elsewhere.
 var (
 	configSettings = with(settingsOf(reflect.TypeFor[Settings]()), EntryKeys, Sections)
-	groupSettings  = with(settingsOf(reflect.TypeFor[GroupOptions]()), []string{"name", "type"}, drawKeys, Sections)
+	groupSettings  = with(settingsOf(reflect.TypeFor[GroupOptions](), reflect.TypeFor[Drawing]()), []string{"name", "type"}, Sections)
 )
+
+// mihomoSettings are the other settings Mihomo has at the top of a config,
+// which belong into its section. Any key that is neither may hold anchors.
+var mihomoSettings = []string{
+	"clash-for-android", "disable-keep-alive", "etag-support", "experimental", "external-controller-pipe",
+	"external-controller-routing-mark", "external-controller-tls", "external-controller-unix", "external-doh-server",
+	"external-ui-name", "find-process-mode", "geo-auto-update", "geo-update-interval", "geodata-loader", "geodata-mode",
+	"geosite-matcher", geoSetting, "global-client-fingerprint", "global-ua", "inbound-mptcp", "inbound-tfo", "iptables",
+	"keep-alive-idle", "keep-alive-interval", "lan-allowed-ips", "lan-disallowed-ips", "listeners", "ntp",
+	"skip-auth-prefixes", "ss-config", "tcp-concurrent", "tls", "tuic-server", "tunnels", "unified-delay", "vmess-config",
+}
+
+// known reports whether a config may have a key at the top.
+func known(key string) bool {
+	return configSettings.at(key) != nil || slices.Contains(mihomoSettings, key)
+}
+
+// Known reports whether there is anything of a config in a text, which may
+// say something else altogether, such as why there is none.
+func (c *Config) Known() bool {
+	for key := range tree.Pairs(c.root) {
+		if known(key.Value) {
+			return true
+		}
+	}
+	return false
+}
 
 func with(settings map[string]*setting, others ...[]string) *setting {
 	for _, key := range slices.Concat(others...) {
@@ -332,7 +337,7 @@ func (s *setting) of(m *yaml.Node, key string) *setting {
 	if in == nil || in.is != syntaxes["filter"] {
 		return in
 	}
-	if strings.EqualFold(textOf(lookup(m, "fake-ip-filter-mode")), "rule") {
+	if strings.EqualFold(textOf(tree.Lookup(m, "fake-ip-filter-mode")), "rule") {
 		rules := *in
 		rules.is = syntaxes["fake rule"]
 		return &rules
@@ -343,7 +348,7 @@ func (s *setting) of(m *yaml.Node, key string) *setting {
 // eachSetting calls fn for the settings of a mapping and those inside them,
 // with what each is as a common one: nil for a key that is none.
 func eachSetting(m *yaml.Node, s *setting, path []any, fn func(path []any, key, value *yaml.Node, s *setting)) {
-	for key, value := range pairs(m) {
+	for key, value := range tree.Pairs(m) {
 		in, at := s.of(m, key.Value), append(slices.Clone(path), key.Value)
 		fn(at, key, value, in)
 		if in != nil && in.keys != nil {
@@ -357,10 +362,16 @@ func eachSetting(m *yaml.Node, s *setting, path []any, fn func(path []any, key, 
 func tidy(m *yaml.Node, s *setting) {
 	var content []*yaml.Node
 	seen := map[string]bool{}
-	for key, value := range pairs(m) {
+	for key, value := range tree.Pairs(m) {
 		in := s.of(m, key.Value)
-		if in != nil && in.typ != nil && empty(value) {
-			continue
+		if in != nil && (in.typ != nil || in.is != nil) {
+			had := len(value.Content)
+			if value.Kind == yaml.SequenceNode {
+				value.Content = slices.DeleteFunc(value.Content, tree.IsNull)
+			}
+			if empty(value) || had > 0 && len(value.Content) == 0 {
+				continue
+			}
 		}
 		if write(key, s.names); seen[key.Value] {
 			continue
@@ -374,11 +385,13 @@ func tidy(m *yaml.Node, s *setting) {
 			tidy(value, in)
 			continue
 		}
-		for _, text := range items(value) {
+		for _, text := range tree.Items(value) {
 			write(text, in.is)
 		}
 	}
-	m.Content = content
+	if m.Content = content; s.names != nil {
+		m.Content = disjoint(content)
+	}
 }
 
 // write puts a text into the words of its syntax, if it has one.
@@ -391,16 +404,11 @@ func write(n *yaml.Node, s *syntax) {
 	}
 }
 
-// empty reports whether a value says nothing.
-func empty(n *yaml.Node) bool {
-	return isNull(n) || n.Kind == yaml.ScalarNode && n.Value == ""
-}
-
 // setting finds a setting of the config; nil when it says nothing about it.
 func (c *Config) setting(path ...string) *yaml.Node {
 	n := c.root
 	for _, key := range path {
-		n = lookup(n, key)
+		n = tree.Lookup(n, key)
 	}
 	return n
 }

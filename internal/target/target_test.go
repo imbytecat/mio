@@ -2,9 +2,9 @@ package target
 
 import (
 	"encoding/json"
-	"errors"
 	cli "flag"
 	"fmt"
+	"go/build"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -14,9 +14,11 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
+	"github.com/imbytecat/mio/internal/geo"
 	"github.com/imbytecat/mio/internal/geotest"
-	"github.com/imbytecat/mio/internal/node"
 	"github.com/imbytecat/mio/internal/profile"
+	"github.com/imbytecat/mio/internal/ruleset"
+	"github.com/imbytecat/mio/internal/yaml/tree"
 )
 
 var update = cli.Bool("update", false, "write the golden files anew")
@@ -49,31 +51,41 @@ func planned(t testing.TB, text, geoBase string) *profile.Plan {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, d := range c.Check(nil) {
+	found := c.Place(nil).Check()
+	for _, target := range All {
+		found = append(found, target.Check(c)...)
+	}
+	for _, d := range found {
 		// Such a text only has what would move into the libraries.
 		if d.Level == "error" && d.Fix != profile.FixAdopt && d.Path[0] != "rules" {
 			t.Errorf("line %d: %s", d.Line, d.Message)
 		}
 	}
-	var written struct {
-		Sets map[string]struct{ Payload []string } `yaml:"rule-providers"`
-	}
-	if err := yaml.Unmarshal([]byte(text), &written); err != nil {
+	return unchecked(t, text, geoBase)
+}
+
+// unchecked is the plan of a text whatever is wrong with it.
+func unchecked(t testing.TB, text, geoBase string) *profile.Plan {
+	t.Helper()
+	c, err := profile.Parse([]byte(text))
+	if err != nil {
 		t.Fatal(err)
 	}
-	p, err := c.Plan(profile.Sources{
-		ProxyNodes: func(profile.ProxyProvider) ([]node.Node, error) { return nil, errors.New("不在测试里") },
-		RuleSet: func(p profile.RuleProvider) (*profile.RuleSet, error) {
-			return profile.InlineRuleSet(p.Behavior, written.Sets[p.Name].Payload)
-		},
-		GeoSite: func() (*profile.GeoSite, error) { return profile.LoadGeoSite(geoSite) },
-		GeoIP:   func() (*profile.GeoIP, error) { return profile.LoadGeoIP(geoIP) },
-		GeoBase: geoBase,
-	})
+	p, err := c.Place(nil).Plan(sources(geoBase))
 	if err != nil {
 		t.Fatal(err)
 	}
 	return p
+}
+
+// sources have the rule sets as a text has them, and small Geo databases.
+func sources(geoBase string) profile.Sources {
+	return profile.Sources{
+		RuleSet: func(p profile.RuleProvider) (*ruleset.Set, error) { return ruleset.ReadLines(p.Payload), nil },
+		GeoSite: func() (*geo.Site, error) { return geo.LoadSite(geoSite) },
+		GeoIP:   func() (*geo.IP, error) { return geo.LoadIP(geoIP) },
+		GeoBase: geoBase,
+	}
 }
 
 // render writes a profile for a target.
@@ -205,7 +217,7 @@ func TestMihomoIsPlainYAML(t *testing.T) {
 		}
 	}
 	// The section has the last word, and may take settings away.
-	if at(root, "mode") != nil || at(at(root, "tun"), "stack").Value != "mips" {
+	if tree.Lookup(root, "mode") != nil || tree.Lookup(tree.Lookup(root, "tun"), "stack").Value != "mips" {
 		t.Error("the section is not laid over the rest")
 	}
 	// Nothing happens to text in other scripts, wherever it is.
@@ -217,21 +229,17 @@ rules: ["MATCH,🚀 节点选择"]
 	if strings.Contains(out, `\U`) || strings.Contains(out, `\u`) || strings.Count(out, "🇭🇰 香港 01") != 2 || strings.Count(out, "🚀 节点选择") != 2 {
 		t.Errorf("names are not as written:\n%s", out)
 	}
-	if got := at(at(parsed(t, out), "proxies").Content[0], "password").Value; got != "密码: #1" {
+	if got := tree.Lookup(tree.Lookup(parsed(t, out), "proxies").Content[0], "password").Value; got != "密码: #1" {
 		t.Errorf("password %q", got)
 	}
 }
 
 func TestLookup(t *testing.T) {
-	for id, want := range map[string]*Target{"": Mihomo, "mihomo": Mihomo, "Mihomo": Mihomo, "sing-box": SingBox, "SING-BOX": SingBox, "dae": Dae,
-		"singbox": nil, "clash": nil, " ": nil} {
+	for id, want := range map[string]*Target{"mihomo": Mihomo, "sing-box": SingBox, "dae": Dae, "singbox": nil, "Mihomo": nil, "": nil} {
 		got, ok := Lookup(id)
 		if got != want || ok != (want != nil) {
 			t.Errorf("%q: %v %v", id, got, ok)
 		}
-	}
-	if Default() != Mihomo {
-		t.Error("the default is not Mihomo")
 	}
 	// The sections profiles can have are those of the targets.
 	if len(All) != len(profile.Sections) {
@@ -294,13 +302,18 @@ func TestDeclarations(t *testing.T) {
 		check(target.ID, all)
 		check(target.ID+" groups", target.GroupSettings)
 	}
-	for target, want := range map[*Target]string{
-		Mihomo:  "clash://install-config?url=U&name=N",
-		SingBox: "sing-box://import-remote-profile?url=U#N",
-		Dae:     "",
-	} {
-		if got := strings.NewReplacer("{url}", "U", "{name}", "N").Replace(target.Install); got != want {
-			t.Errorf("%s installs through %q, want %q", target.ID, got, want)
+	for _, target := range All {
+		if target.Name == "" || target.Clients == "" {
+			t.Errorf("%s says too little about itself", target.ID)
+		}
+		// A device takes its config in from a link, or by a command.
+		ways := target.Link + target.Code + target.Command
+		if (target.Link == "") == (target.Command == "") || (target.Link == "") != (target.Code == "") {
+			t.Errorf("%s: %q", target.ID, ways)
+		}
+		left := strings.NewReplacer("{address}", "", "{url}", "", "{name}", "").Replace(ways)
+		if left == ways || strings.ContainsAny(left, "{}") {
+			t.Errorf("%s has placeholders nobody fills in: %q", target.ID, ways)
 		}
 	}
 }
@@ -336,6 +349,71 @@ dae: {global: {log_level: warn}}
 	}
 }
 
+// A section may change what is not there, which adds nothing.
+func TestSectionsChange(t *testing.T) {
+	const text = `
+proxies: [{name: A, type: ss, server: 192.0.2.1, port: 1, cipher: aes-128-gcm, password: p}]
+proxy-groups: [{name: G, type: select, proxies: [A]}]
+rules: ["MATCH,G"]
+mihomo:
+  proxies: [{name: Gone, tfo: true}, {name: A, tfo: true}]
+  proxy-groups: [{name: Gone, lazy: false}, {name: G, icon: there}]
+  listeners: [{name: L, type: socks, port: 2}]
+sing-box:
+  inbounds: [{tag: Gone, mtu: 1}]
+  outbounds: [{tag: Gone, default: A}, {tag: G, default: A}]
+  dns: {servers: [{tag: Gone, server: 1.1.1.1}]}
+`
+	for target, want := range map[*Target][]string{
+		Mihomo:  {"tfo: true", "icon: there", "name: L"},
+		SingBox: {`"default": "A"`},
+	} {
+		out, _ := render(t, target, text)
+		for _, part := range want {
+			if !strings.Contains(out, part) {
+				t.Errorf("%s: no %q in\n%s", target.ID, part, out)
+			}
+		}
+		if strings.Contains(out, "Gone") {
+			t.Errorf("%s has what is not there:\n%s", target.ID, out)
+		}
+	}
+}
+
+// What a config means and what clients get of it takes neither a database nor
+// a network.
+func TestDependencies(t *testing.T) {
+	seen := map[string]bool{}
+	var look func(path string)
+	look = func(path string) {
+		if seen[path] {
+			return
+		}
+		seen[path] = true
+		if path == "net/http" || path == "database/sql" {
+			t.Errorf("something here depends on %s", path)
+		}
+		dir, ours := strings.CutPrefix(path, "github.com/imbytecat/mio/internal/")
+		if !ours {
+			return
+		}
+		pkg, err := build.ImportDir("../"+dir, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, path := range pkg.Imports {
+			if in, ours := strings.CutPrefix(path, "github.com/imbytecat/mio/internal/"); ours && strings.HasPrefix(dir, "yaml/") && !strings.HasPrefix(in, "yaml/") {
+				t.Errorf("reading and writing YAML depends on %s", in)
+			}
+			look(path)
+		}
+	}
+	look("github.com/imbytecat/mio/internal/target")
+	if len(seen) < 20 {
+		t.Errorf("only %d packages seen", len(seen))
+	}
+}
+
 func TestNotes(t *testing.T) {
 	var n notes
 	n.lost("a", "rules", 1)
@@ -345,7 +423,7 @@ func TestNotes(t *testing.T) {
 	if got, want := listed(n.list), "lost [rules 1] a\nchanged [] b\n"; got != want {
 		t.Errorf("got\n%swant\n%s", got, want)
 	}
-	n = notes{client: "dae"}
+	n = notes{target: Dae}
 	r := n.refused()
 	r.report("", "条规则")
 	if len(n.list) > 0 {

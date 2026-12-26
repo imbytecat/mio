@@ -1,27 +1,13 @@
 import { isMap, isSeq, Scalar, type YAMLMap, type YAMLSeq } from 'yaml'
 
-import { unanchored } from '@/lib/anchors'
-import { removeMember, retargetRules } from '@/lib/refs'
-import type { Inspection } from '@/lib/types'
-import {
-  BUILTINS,
-  bool,
-  keyedItems,
-  keyOf,
-  move,
-  namedItems,
-  num,
-  seqOf,
-  setValue,
-  settleFirst,
-  str,
-  strList,
-  type Doc,
-  type Named,
-} from '@/lib/yaml'
+import { BUILTINS, edit, keyedItems, namedItems, seqOf, type Named } from '@/lib/config'
+import { misfit, renameOutbound, replaceOutbound } from '@/lib/refs'
+import type { GroupMembers, Inspection, Node, Setting } from '@/lib/types'
+import { copyOf, type Shared } from '@/lib/yaml/anchors'
+import { takeFrom } from '@/lib/yaml/comments'
+import type { Doc } from '@/lib/yaml/doc'
+import { bool, keyOf, move, num, put, setValue, str, strList } from '@/lib/yaml/values'
 import { change } from '@/store/editor'
-
-import type { MemberSpec } from './members'
 
 export const GROUP_TYPES = ['select', 'url-test', 'fallback', 'load-balance'] as const
 export type GroupType = (typeof GROUP_TYPES)[number]
@@ -47,15 +33,44 @@ export const STRATEGIES = [
   },
 ]
 
-export interface GroupView extends MemberSpec {
+/** Mihomo's own choice. */
+const USUAL_STRATEGY = 'consistent-hashing'
+
+/** How a group that balances load picks a member. The server reads it in any case. */
+export const strategyOf = ({ strategy }: Pick<GroupView, 'strategy'>): string =>
+  STRATEGIES.find((s) => s.value === strategy.toLowerCase())?.value ?? (strategy || USUAL_STRATEGY)
+
+/** Whether a setting of a client is for groups like this one. */
+export const hasSetting = (
+  group: Pick<GroupView, 'type' | 'strategy'>,
+  { groups }: Pick<Setting, 'groups'>,
+): boolean =>
+  groups.length === 0 ||
+  groups.includes(group.type) ||
+  (group.type === 'load-balance' && groups.includes(strategyOf(group)))
+
+export interface GroupView {
   index: number
   name: string
   type: string
+  /** The members listed by name. */
+  proxies: string[]
+  /** The sources it draws nodes from. */
+  use: string[]
+  /** Draws from every source. */
+  all: boolean
+  /** Which of the nodes it draws it keeps. */
+  filter: string
+  excludeFilter: string
+  excludeType: string
+  /** What stands in for members while there are none. */
+  emptyFallback: string
   /** The member used until another one is chosen; '' for the first. */
   defaultSelected: string
   url: string
-  interval: number | null
-  tolerance: number | null
+  /** Numbers as text, which a mistake is too. */
+  interval: string
+  tolerance: string
   strategy: string
   /** Not shown by the panels of Mihomo. */
   hidden: boolean
@@ -64,7 +79,7 @@ export interface GroupView extends MemberSpec {
 
 export function readGroup(g: Named): GroupView {
   const n = g.node
-  const all = bool(n.get('include-all'))
+  const numeral = (key: string) => String(num(n.get(key, true)) ?? str(n.get(key)))
   const mihomo = n.get('mihomo', true)
   return {
     index: g.index,
@@ -72,16 +87,15 @@ export function readGroup(g: Named): GroupView {
     type: str(n.get('type')),
     proxies: strList(n.get('proxies', true)),
     use: strList(n.get('use', true)),
-    allProxies: all || bool(n.get('include-all-proxies')),
-    allProviders: all || bool(n.get('include-all-providers')),
+    all: bool(n.get('include-all')) || bool(n.get('include-all-providers')),
     filter: str(n.get('filter')),
     excludeFilter: str(n.get('exclude-filter')),
     excludeType: str(n.get('exclude-type')),
     emptyFallback: str(n.get('empty-fallback')),
     defaultSelected: str(n.get('default-selected')),
     url: str(n.get('url')),
-    interval: num(n.get('interval', true)),
-    tolerance: num(n.get('tolerance', true)),
+    interval: numeral('interval'),
+    tolerance: numeral('tolerance'),
     strategy: str(n.get('strategy')),
     hidden: isMap(mihomo) && bool(mihomo.get('hidden', true)),
     node: n,
@@ -91,6 +105,9 @@ export function readGroup(g: Named): GroupView {
 export function readGroups(doc: Doc): GroupView[] {
   return namedItems(doc, 'proxy-groups').map(readGroup)
 }
+
+/** Names nothing else can have. Mihomo has one more outbound than profiles can use. */
+const RESERVED = new Set<string>([...BUILTINS, 'PASS-RULE'])
 
 /**
  * Why a name cannot be used for a group, or null. `nodes` are the names
@@ -107,11 +124,11 @@ export function nameProblem(
   if (!n) return '请填写名称'
   if (n === current) return null
   if (n.includes(',')) return '名称不能包含英文逗号'
-  if ((BUILTINS as readonly string[]).includes(n.toUpperCase())) return `${n} 为内置出口保留名称`
+  if (RESERVED.has(n.toUpperCase())) return `「${n}」为内置出口保留名称`
   if (namedItems(doc, 'proxy-groups').some((g) => g.name === n)) return '已有同名的策略组'
   if (namedItems(doc, 'proxies').some((p) => p.name === n) || nodes.includes(n))
     return '已有同名的节点'
-  return null
+  return current === null ? null : misfit(doc, current, n)
 }
 
 // ---------------------------------------------------------------------------
@@ -129,6 +146,14 @@ function findGroup(doc: Doc, { index, name }: GroupRef): Named | null {
   )
 }
 
+/**
+ * Whether a name can only mean one outbound. While two have it, what names
+ * them is left to the one that keeps it.
+ */
+export const isSole = (doc: Doc, name: string): boolean =>
+  [...namedItems(doc, 'proxies'), ...namedItems(doc, 'proxy-groups')].filter((o) => o.name === name)
+    .length === 1
+
 /** Edits one group as one undo step. */
 export const editGroup = (
   group: GroupRef,
@@ -140,106 +165,134 @@ export const editGroup = (
     if (found) fn(doc, found.node)
   })
 
-/** Sets a flag, which is off when it is not there. */
-export function setFlag(doc: Doc, node: YAMLMap, key: string, on: boolean) {
-  setValue(doc, node, key, on || undefined)
-}
+/** Filters by the keys that hold them. */
+export type Filters = Partial<Record<'filter' | 'exclude-filter', string>>
+
+/** The draft with other filters in a group, or null when it cannot be edited. */
+export const withFilters = (text: string, group: GroupRef, filters: Filters): string | null =>
+  edit(text, (doc) => {
+    const node = findGroup(doc, group)?.node
+    if (node) for (const [key, filter] of Object.entries(filters)) setValue(doc, node, key, filter)
+  })
 
 /** The lists of a group that name what it takes its members from. */
 type ListKey = 'proxies' | 'use'
 
-/** The list under key, if it is one. */
-export function listAt(node: YAMLMap, key: ListKey): YAMLSeq | null {
-  const v = node.get(key, true)
-  return isSeq(v) ? v : null
-}
+/** Where new keys go: near the top, as people write them. */
+const KEY_ORDER = ['name', 'type', 'proxies', 'use', 'include-all']
 
-/** Where new keys go, so a created list sits near the top as people write it. */
-const KEY_ORDER = ['name', 'type', 'proxies', 'use']
-
-/** Appends a name to a list, creating the list in the style of the other one, or of the group. */
-export function addToList(doc: Doc, node: YAMLMap, key: ListKey, name: string) {
-  const seq = listAt(node, key)
-  if (seq) {
-    seq.items.push(new Scalar(name))
-    return
-  }
-  const { flow } = listAt(node, key === 'use' ? 'proxies' : 'use') ?? node
-  node.set(key, doc.createNode([name], { flow: Boolean(flow) }))
+/** Moves a key that was just added behind those that people write before it. */
+function settle(node: YAMLMap, key: string) {
   const before = KEY_ORDER.slice(0, KEY_ORDER.indexOf(key))
   const from = node.items.findIndex((p) => keyOf(p.key) === key)
   const to = node.items.findLastIndex((p) => before.includes(keyOf(p.key))) + 1
   if (to < from) move(node.items, from, to)
 }
 
-/** Removes the entry at position i, and the key when the list becomes empty. */
-export function removeFromList(node: YAMLMap, key: ListKey, i: number) {
-  const seq = listAt(node, key)
-  if (!seq) return
-  seq.items.splice(i, 1)
-  if (seq.items.length === 0) node.delete(key)
+/** Makes a list of names, in the style of the other one or of the group. */
+function setList(doc: Doc, node: YAMLMap, key: ListKey, names: string[]): YAMLSeq {
+  const other = node.get(key === 'use' ? 'proxies' : 'use', true)
+  const { flow } = isSeq(other) ? other : node
+  const list = doc.createNode(names, { flow: Boolean(flow) }) as YAMLSeq
+  const added = !node.has(key)
+  put(node, key, list)
+  if (added) settle(node, key)
+  return list
 }
 
-/**
- * Turns one half of include-all on or off. include-all stands for both halves,
- * so it is split up when one of them is turned off.
- */
-export function setIncludeAll(
-  doc: Doc,
-  node: YAMLMap,
-  which: 'proxies' | 'providers',
-  on: boolean,
-) {
-  if (bool(node.get('include-all', true))) {
-    node.delete('include-all')
-    // Nodes of `proxies` itself only come from pasted configs.
-    if (which === 'proxies' || namedItems(doc, 'proxies').length > 0) {
-      setFlag(
-        doc,
-        node,
-        which === 'proxies' ? 'include-all-providers' : 'include-all-proxies',
-        true,
-      )
-    }
-  }
-  setFlag(doc, node, `include-all-${which}`, on)
+/** The list under key, to edit. One name becomes a list, as which it counts. */
+export function listAt(doc: Doc, node: YAMLMap, key: ListKey): YAMLSeq | null {
+  const v = node.get(key, true)
+  if (isSeq(v)) return v
+  const names = strList(v)
+  return names.length > 0 ? setList(doc, node, key, names) : null
 }
 
-/** Deletes a group: rules move to another outbound, member lists drop it. */
-export function deleteGroup(doc: Doc, group: GroupRef, retarget: string) {
+/** Appends a name to a list, which may not be there yet. */
+export function addToList(doc: Doc, node: YAMLMap, key: ListKey, name: string) {
+  const list = listAt(doc, node, key)
+  if (list) list.items.push(new Scalar(name))
+  else setList(doc, node, key, [name])
+}
+
+/** Removes the entry at position i, and with the last one the key, unless others are commented out. */
+export function removeFromList(doc: Doc, node: YAMLMap, key: ListKey, i: number) {
+  const list = listAt(doc, node, key)
+  if (!list) return
+  if (takeFrom(list, (_, at) => at === i)) node.delete(key)
+}
+
+/** Which sources a group draws nodes from: none, every one, or those it lists. */
+export type Draw = 'none' | 'all' | 'some'
+
+export const drawOf = ({ all, use }: GroupView): Draw =>
+  all ? 'all' : use.length > 0 ? 'some' : 'none'
+
+/** Has a group draw nodes from every source, or from those named. */
+export function setSources(doc: Doc, node: YAMLMap, from: 'all' | string[]) {
+  // Mihomo has it in halves too.
+  for (const key of ['include-all', 'include-all-proxies', 'include-all-providers', 'use'])
+    node.delete(key)
+  if (from === 'all') {
+    node.set('include-all', true)
+    settle(node, 'include-all')
+  } else if (from.length > 0) setList(doc, node, 'use', from)
+}
+
+/** Renames a group, and what names it. */
+export function renameGroup(doc: Doc, group: GroupRef, to: string) {
   const found = findGroup(doc, group)
   if (!found) return
-  if (retarget) retargetRules(doc, group.name, retarget)
-  removeMember(doc, group.name)
+  if (isSole(doc, group.name)) renameOutbound(doc, group.name, to)
+  else setValue(doc, found.node, 'name', to)
+}
+
+/** Deletes a group: others drop it from their members, and `instead` takes its place elsewhere. */
+export function deleteGroup(doc: Doc, group: GroupRef, instead: string) {
+  const found = findGroup(doc, group)
+  if (!found) return
+  if (isSole(doc, group.name)) replaceOutbound(doc, group.name, instead)
   const { items } = seqOf(doc, 'proxy-groups')!
-  const [gone] = items.splice(found.index, 1)
-  settleFirst(items, gone)
+  items.splice(items.indexOf(found.node), 1)
 }
 
 /** Puts a copy of a group behind it, with its comments and formatting. */
-export function duplicateGroup(doc: Doc, group: GroupRef, name: string) {
+export function duplicateGroup(doc: Doc, shared: Shared, group: GroupRef, name: string) {
   const found = findGroup(doc, group)
   if (!found) return
-  const copy = unanchored(found.node)
+  const copy = copyOf(found.node, shared)
   setValue(doc, copy, 'name', name)
   copy.commentBefore = null
-  copy.spaceBefore = false
   seqOf(doc, 'proxy-groups')!.items.splice(found.index + 1, 0, copy)
 }
 
-/** Whether a group got no members, and its empty-fallback instead. */
-export function onlyFallback(group: GroupView, members: string[]): boolean {
-  return (
-    members.length === 0 ||
-    (members.length === 1 &&
-      members[0] === (group.emptyFallback || 'COMPATIBLE') &&
-      !group.proxies.includes(members[0]))
+/**
+ * The nodes that connect through an outbound because the library says so, by
+ * source. The library is not this config's to change: they keep to the name
+ * when the outbound goes or gets another one.
+ */
+export function dialingThrough(
+  doc: Doc,
+  nodes: readonly Node[],
+  name: string,
+): Map<string, string[]> {
+  // A config that has a source connect through something says so itself.
+  const said = new Set(
+    keyedItems(doc, 'proxy-providers')
+      .filter((p) => str(p.node.get('dialer-proxy')))
+      .map((p) => p.name),
   )
+  const out = new Map<string, string[]>()
+  for (const node of nodes) {
+    if (!name || node.dialer !== name || said.has(node.provider)) continue
+    out.set(node.provider, [...(out.get(node.provider) ?? []), node.name])
+  }
+  return out
 }
 
 /** How many members a group has, not counting what stands in for none. */
-export const memberCount = (group: GroupView, members: string[]): number =>
-  onlyFallback(group, members) ? 0 : members.length
+export const memberCount = ({ members, fallback }: GroupMembers): number =>
+  fallback ? 0 : members.length
 
 /**
  * The providers whose nodes a group waits for: those being downloaded, and
@@ -268,20 +321,17 @@ export function takenNames(doc: Doc): string[] {
   ]
 }
 
-/** A diagnostic message without the group name the editor already shows. */
-export function localMessage(message: string, name: string): string {
-  const prefix = `策略组 ${name}`
-  if (!name || !message.startsWith(prefix)) return message
-  return message.slice(prefix.length).replace(/^\s*(?:的\s*)?/, '') || message
-}
+/** What a member name refers to; `unknown` is what may be a node of a source that was not read. */
+export type MemberKind = 'group' | 'proxy' | 'builtin' | 'provider' | 'self' | 'unknown' | 'missing'
 
-/** What a member name refers to. */
-export type MemberKind = 'group' | 'proxy' | 'builtin' | 'provider' | 'self' | 'missing'
-
-/** What member names refer to; `nodes` are the names devices get the library's nodes under. */
+/**
+ * What member names refer to; `nodes` are the names devices get the library's
+ * nodes under, of which there may be others while it is unsure.
+ */
 export function memberKinds(
   doc: Doc,
   nodes: Iterable<string> = [],
+  unsure = false,
 ): (name: string, self: string) => MemberKind {
   const groups = new Set(namedItems(doc, 'proxy-groups').map((g) => g.name))
   const proxies = new Set([...namedItems(doc, 'proxies').map((p) => p.name), ...nodes])
@@ -293,6 +343,6 @@ export function memberKinds(
     if (builtins.has(name)) return 'builtin'
     if (proxies.has(name)) return 'proxy'
     if (providers.has(name)) return 'provider'
-    return 'missing'
+    return unsure ? 'unknown' : 'missing'
   }
 }

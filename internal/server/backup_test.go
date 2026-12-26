@@ -47,9 +47,9 @@ func TestBackupAndRestore(t *testing.T) {
 
 	p := f.template("家里", "minimal").Info
 	f.publish(p.Id, p.DraftRev)
-	link := f.link(p.Id, "手机")
-	if resp, _ := f.get("/sub/" + link.Token); resp.StatusCode != 200 {
-		t.Fatalf("device link before backup: %d", resp.StatusCode)
+	device := f.device(p.Id, "手机", "mihomo")
+	if resp, _ := f.get("/sub/" + device.Token); resp.StatusCode != 200 {
+		t.Fatalf("device before backup: %d", resp.StatusCode)
 	}
 
 	resp, data := f.raw("GET", "/api/backup", nil)
@@ -61,32 +61,32 @@ func TestBackupAndRestore(t *testing.T) {
 		t.Fatalf("export body: %d bytes, length %d", len(data), resp.ContentLength)
 	}
 
-	// Replace everything: the old link stops working.
+	// Replace everything: the old device gets nothing anymore.
 	call(f, f.DeleteProfile, &v1.DeleteProfileRequest{Id: p.Id})
 	other := f.template("别的", "minimal")
-	newer := f.link(other.Info.Id, "平板")
-	if resp, _ := f.get("/sub/" + link.Token); resp.StatusCode != http.StatusNotFound {
-		t.Fatalf("deleted link: %d", resp.StatusCode)
+	newer := f.device(other.Info.Id, "平板", "mihomo")
+	if resp, _ := f.get("/sub/" + device.Token); resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("deleted device: %d", resp.StatusCode)
 	}
 
 	resp, body := f.raw("POST", "/api/backup", []byte("not a database"))
-	var failure struct{ Error string }
+	var failure struct{ Message string }
 	json.Unmarshal(body, &failure)
-	if resp.StatusCode != http.StatusBadRequest || failure.Error != "这不是 Mio 的备份文件" {
+	if resp.StatusCode != http.StatusBadRequest || failure.Message != "这不是 Mio 的备份文件" {
 		t.Fatalf("bad restore: %d %s", resp.StatusCode, body)
 	}
 
 	resp, body = f.raw("POST", "/api/backup", data)
 	var counts store.Counts
 	json.Unmarshal(body, &counts)
-	if resp.StatusCode != 200 || counts != (store.Counts{Profiles: 1, Links: 1}) {
+	if resp.StatusCode != 200 || counts != (store.Counts{Profiles: 1, Devices: 1}) {
 		t.Fatalf("restore: %d %s", resp.StatusCode, body)
 	}
-	if resp, body := f.get("/sub/" + link.Token); resp.StatusCode != 200 || !strings.Contains(body, "mixed-port") {
-		t.Errorf("restored link: %d", resp.StatusCode)
+	if resp, body := f.get("/sub/" + device.Token); resp.StatusCode != 200 || !strings.Contains(body, "mixed-port") {
+		t.Errorf("restored device: %d", resp.StatusCode)
 	}
 	if resp, _ := f.get("/sub/" + newer.Token); resp.StatusCode != http.StatusNotFound {
-		t.Errorf("link not in the backup: %d", resp.StatusCode)
+		t.Errorf("device not in the backup: %d", resp.StatusCode)
 	}
 	// Still signed in.
 	list := call(f, f.ListProfiles, &v1.ListProfilesRequest{}).Profiles

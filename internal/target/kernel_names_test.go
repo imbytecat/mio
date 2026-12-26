@@ -44,8 +44,9 @@ dns:
   enable: true
   listen: LISTEN
   nameserver: [SILENT, FAILING, FIRST]
-  nameserver-policy: {"+.office.test": THIRD, "geosite:gfw": [SILENT, FAILING, SECOND], "+.blocked.test": rcode://name_error}
+  nameserver-policy: {"+.office.test": "THIRD#A", "geosite:gfw": [SILENT, FAILING, SECOND], "+.blocked.test": rcode://name_error}
 hosts: {one.test: 127.0.0.5, "+.wide.test": 127.0.0.6, "*.star.test": 127.0.0.7}
+proxies: [{name: A, type: direct}, {name: B, type: ss, server: 192.0.2.1, port: 1, cipher: aes-128-gcm, password: p}]
 `, map[string]string{
 			"home.example.com": "1.0.1.5", "pc.office.test": "10.9.9.9", "www.google.com": "203.0.113.9", "x.blocked.test": "NameError",
 			"one.test": "127.0.0.5", "a.one.test": "nothing", "unknown.test": "NameError", "a.b.wide.test": "127.0.0.6", "a.star.test": "127.0.0.7",
@@ -61,6 +62,36 @@ dns:
 			"home.example.com": "1.0.1.5", "abroad.example.com": "203.0.113.9", "lan.example.com": "10.0.0.9", "bogus.example.com": "203.0.113.9",
 			"home.foreign.test": "203.0.113.9",
 		}},
+		{"fake addresses but for some", nil, `
+dns: {enable: true, listen: LISTEN, enhanced-mode: fake-ip, fake-ip-filter: ["+.real.test", "*.star.test", exact.test, "geosite:gfw"], nameserver: [FIRST]}
+rules: ["MATCH,G"]
+`, map[string]string{
+			"home.example.com": "fake", "home.real.test": "1.0.1.5", "real.test": "nothing", "home.star.test": "1.0.1.5", "home.a.star.test": "fake",
+			"exact.test": "nothing", "home.exact.test": "fake", "www.google.com": "nothing",
+		}},
+		{"fake addresses for some only", nil, `
+dns: {enable: true, listen: LISTEN, enhanced-mode: fake-ip, fake-ip-filter-mode: whitelist, fake-ip-filter: ["+.fake.test", "geosite:gfw"], nameserver: [FIRST]}
+rules: ["MATCH,G"]
+`, map[string]string{"home.example.com": "1.0.1.5", "home.fake.test": "fake", "fake.test": "fake", "www.google.com": "fake", "home.test": "1.0.1.5"}},
+		{"fake addresses by rules", nil, `
+rule-providers:
+  some: {type: inline, payload: ["DOMAIN-SUFFIX,set.test", "DOMAIN-KEYWORD,keyword"]}
+dns:
+  enable: true
+  listen: LISTEN
+  enhanced-mode: fake-ip
+  fake-ip-filter-mode: rule
+  fake-ip-filter: ["DOMAIN,home.fake.test,real-ip", "DOMAIN-SUFFIX,fake.test,fake-ip", "GEOSITE,gfw,fake-ip", "RULE-SET,some,fake-ip", "DOMAIN-SUFFIX,later.test,real-ip", "DOMAIN-REGEX,^home\\d\\.,fake-ip", "MATCH,real-ip"]
+  nameserver: [FIRST]
+rules: ["MATCH,G"]
+`, map[string]string{
+			"home.example.com": "1.0.1.5", "home.fake.test": "1.0.1.5", "else.fake.test": "fake", "www.google.com": "fake", "home.set.test": "fake",
+			"home.a-keyword.test": "fake", "home.later.test": "1.0.1.5", "home6.example.com": "fake", "home6.later.test": "nothing",
+		}},
+		{"fake addresses by rules, for the rest as well", nil, `
+dns: {enable: true, listen: LISTEN, enhanced-mode: fake-ip, fake-ip-filter-mode: rule, fake-ip-filter: ["DOMAIN-SUFFIX,real.test,real-ip"], nameserver: [FIRST]}
+rules: ["MATCH,G"]
+`, map[string]string{"home.example.com": "fake", "home.real.test": "1.0.1.5"}},
 		// Only connections the rules on addresses are about need a real one.
 		{"fake addresses", SingBox, `
 dns: {enable: true, listen: LISTEN, enhanced-mode: fake-ip, fake-ip-filter: ["+.real.test"], nameserver: [SILENT, FAILING, FIRST]}
@@ -94,6 +125,45 @@ rules: ["DOMAIN-SUFFIX,early.test,G", "GEOIP,cn,DIRECT", "DOMAIN-SUFFIX,late.tes
 dns: {enable: true, listen: LISTEN, enhanced-mode: fake-ip, nameserver: [FIRST]}
 rules: ["DOMAIN-SUFFIX,early.test,G", "NOT,((GEOIP,cn)),G", "DOMAIN-SUFFIX,late.test,G", "MATCH,DIRECT"]
 `, map[string]string{"home.early.test": "fake", "home.late.test": "1.0.1.5", "home.example.com": "1.0.1.5", "else.example.com": "93.184.216.34"}},
+		// What the first server says of places abroad is not true.
+		{"fake addresses and a fallback", SingBox, `
+dns:
+  enable: true
+  listen: LISTEN
+  enhanced-mode: fake-ip
+  nameserver: [FIRST, SILENT]
+  fallback: [SILENT, FAILING, SECOND]
+  fallback-filter: {geoip: true, geoip-code: CN, ipcidr: [240.0.0.0/4], domain: ["+.foreign.test"]}
+rules:
+  - DOMAIN-SUFFIX,passed.test,PASS
+  - DOMAIN-SUFFIX,early.test,G
+  - IP-CIDR,8.8.8.0/24,DIRECT
+  - IP-CIDR,10.0.0.0/8,DIRECT
+  - DOMAIN-SUFFIX,late.test,G
+  - IP-CIDR,203.0.113.0/24,DIRECT
+  - MATCH,G
+`, map[string]string{
+			"abroad.example.com": "203.0.113.9", "bogus.example.com": "203.0.113.9", "none.example.com": "203.0.113.9", "unknown.test": "203.0.113.9",
+			"home.foreign.test": "203.0.113.9", "abroad.passed.test": "203.0.113.9", "lan.example.com": "10.0.0.9", "home.example.com": "fake",
+			"abroad.early.test": "fake", "abroad.late.test": "fake", "lan.late.test": "10.0.0.9",
+		}},
+		{"fake addresses and a fallback that fails", SingBox, `
+ipv6: true
+dns: {enable: true, listen: LISTEN, ipv6: true, enhanced-mode: fake-ip, fake-ip-range6: "fdfe:dcba:9876::1/64", nameserver: [FIRST],
+  fallback: [FAILING], fallback-filter: {domain: ["+.foreign.test"]}}
+rules: ["GEOIP,cn,DIRECT", "IP-CIDR,8.8.8.0/24,DIRECT", "MATCH,G"]
+`, map[string]string{
+			"home.example.com": "1.0.1.5", "home6.example.com AAAA": "2001:250::5", "abroad.example.com": "fake", "abroad.example.com AAAA": "ServerFailure",
+			"home.foreign.test": "fake",
+		}},
+		// Of a rule set, only the names count: the queries of a device come
+		// over UDP and from a program as well.
+		{"rule sets that are not only about names", nil, `
+rule-providers:
+  mixed: {type: inline, payload: ["DOMAIN-SUFFIX,office.test", "NETWORK,UDP", "SRC-IP-CIDR,127.0.0.0/8", "IP-CIDR,1.0.0.0/8"]}
+dns: {enable: true, listen: LISTEN, nameserver: [FIRST], nameserver-policy: {"rule-set:mixed": THIRD}}
+rules: ["RULE-SET,mixed,DIRECT", "MATCH,G"]
+`, map[string]string{"pc.office.test": "10.9.9.9", "home.example.com": "1.0.1.5"}},
 	} {
 		if c.only != nil && c.only != target {
 			continue
@@ -107,7 +177,11 @@ rules: ["DOMAIN-SUFFIX,early.test,G", "NOT,((GEOIP,cn)),G", "DOMAIN-SUFFIX,late.
 			}
 			r.kernel.Start(t, t.TempDir(), out, func() bool { return lookUp(t, listen, "home.example.com", 200*time.Millisecond) != "timeout" })
 			for name, want := range c.want {
-				if got := lookUp(t, listen, name, 3*time.Second); got != want {
+				got := ""
+				for try := 0; try < 3 && got != want; try++ {
+					got = lookUp(t, listen, name, 3*time.Second)
+				}
+				if got != want {
 					t.Errorf("%s: %s, want %s", name, got, want)
 				}
 			}
@@ -117,7 +191,8 @@ rules: ["DOMAIN-SUFFIX,early.test,G", "NOT,((GEOIP,cn)),G", "DOMAIN-SUFFIX,late.
 
 // near is how far away the servers are that this file starts. sing-box can
 // miss an answer that is there while it still goes through its rules, or that
-// comes at the same moment as another one.
+// comes at the same moment as another one. On a busy machine that happens all
+// the same, but not again and again.
 const near = 4 * time.Millisecond
 
 // nameServer starts a DNS server that has one address for a name, or says

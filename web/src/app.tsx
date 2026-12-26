@@ -1,47 +1,47 @@
 import { useQuery } from '@tanstack/react-query'
-import { useEffect, type ComponentType, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
 import { Toaster, toast } from 'sonner'
 import { Redirect, Route, Switch } from 'wouter'
 import { navigate } from 'wouter/use-browser-location'
 
-import { ErrorBoundary } from './components/error-boundary'
 import { Shell } from './components/shell'
-import { ConfirmHost, dismissConfirmation } from './components/ui/confirm'
+import { Awaiting } from './components/ui/awaiting'
+import { ConfirmHost } from './components/ui/confirm'
+import { ErrorBoundary } from './components/ui/error-boundary'
 import { TooltipProvider } from './components/ui/menu'
-import { Loading } from './components/ui/misc'
-import { errorMessage, setUnauthorizedHandler } from './lib/api'
+import { setUnauthorizedHandler } from './lib/api'
 import { lastProfile } from './lib/last-profile'
-import { GLOBAL_PAGES } from './lib/pages'
+import { MANAGE_PAGE, RULE_SETS_PAGE, SETTINGS_PAGE, SOURCES_PAGE, type Page } from './lib/pages'
 import { queries, queryClient, signedOut } from './lib/query'
 import { useTheme } from './lib/theme'
-import { Login, Setup } from './pages/auth'
-import { LogsPage } from './pages/logs'
+import { useKeptFocus } from './lib/use-kept-focus'
+import { useMedia } from './lib/use-media'
+import { Login, LoginAgain, Setup } from './pages/auth'
 import { Onboarding } from './pages/onboarding'
 import { ProfileRoutes } from './pages/profile'
+import { ProfilesPage } from './pages/profiles'
 import { RuleSetsPage } from './pages/rulesets'
-import { ProfilesPage, SettingsPage } from './pages/settings'
+import { SettingsPage } from './pages/settings'
 import { SourcesPage } from './pages/sources'
-import { SystemPage } from './pages/system'
-import { flush, isUnsaved, unloadProfile } from './store/editor'
+import { flush } from './store/editor'
 
 setUnauthorizedHandler(() => void signedOut())
 
 /** Sends "/" to a profile, or to onboarding when there is none. */
 function Home() {
   const profiles = useQuery(queries.profiles)
-  if (profiles.isPending) return <Loading className="h-full" />
+  if (!profiles.data) return <Awaiting of={profiles} className="h-full" />
   const profile = lastProfile(profiles.data)
   return profile ? <Redirect to={`/p/${profile.id}`} replace /> : <Onboarding />
 }
 
-const CONTENTS: Record<string, ComponentType> = {
-  sources: SourcesPage,
-  rulesets: RuleSetsPage,
-  profiles: ProfilesPage,
-  logs: LogsPage,
-  system: SystemPage,
-  settings: SettingsPage,
-}
+/** The pages that are not about one profile; those with tabs have an address for each. */
+const PAGES: { page: Page; contents: (tab: string | undefined) => ReactNode; tabs?: boolean }[] = [
+  { page: SOURCES_PAGE, contents: () => <SourcesPage /> },
+  { page: RULE_SETS_PAGE, contents: (tab) => <RuleSetsPage tab={tab} />, tabs: true },
+  { page: MANAGE_PAGE, contents: () => <ProfilesPage /> },
+  { page: SETTINGS_PAGE, contents: (tab) => <SettingsPage tab={tab} />, tabs: true },
+]
 
 function Routes() {
   return (
@@ -49,18 +49,15 @@ function Routes() {
       <Route path="/p/:id" nest>
         {(params) => <ProfileRoutes id={params.id} />}
       </Route>
-      {GLOBAL_PAGES.map(({ path, label }) => {
-        const Contents = CONTENTS[path]!
-        return (
-          <Route key={path} path={`/${path}`}>
-            <Shell title={label}>
-              <ErrorBoundary>
-                <Contents />
-              </ErrorBoundary>
+      {PAGES.map(({ page: { path, label }, contents, tabs }) => (
+        <Route key={path} path={`/${path}${tabs ? '/:tab?' : ''}`}>
+          {({ tab }: { tab?: string }) => (
+            <Shell page={label}>
+              <ErrorBoundary key={tab ?? ''}>{contents(tab)}</ErrorBoundary>
             </Shell>
-          </Route>
-        )
-      })}
+          )}
+        </Route>
+      ))}
       <Route path="/new">
         <Onboarding />
       </Route>
@@ -78,22 +75,24 @@ export function App() {
   const session = useQuery({
     ...queries.session,
     staleTime: Infinity,
-    refetchOnWindowFocus: (q) => (q.state.data?.authenticated ? 'always' : false),
-    refetchOnReconnect: (q) => (q.state.data?.authenticated ? 'always' : false),
+    refetchOnWindowFocus: 'always',
+    refetchOnReconnect: 'always',
   })
   const authenticated = session.data?.authenticated
+  // Whether there is a page, which stays as it is when the session ends.
+  const [entered, setEntered] = useState(false)
+  if (authenticated && !entered) setEntered(true)
   useEffect(() => {
-    if (authenticated === false) {
-      dismissConfirmation()
-      // Edits the ended session could not save stay here until the next login.
-      if (!isUnsaved()) unloadProfile()
-      queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== 'session' })
-      toast.dismiss()
-    } else if (authenticated) {
-      void flush()
-    }
+    if (authenticated === false) toast.dismiss()
+    if (!authenticated) return
+    // Without a session nothing could be saved, nor asked for.
+    void queryClient.invalidateQueries({ predicate: (q) => q.queryKey[0] !== 'session' })
+    void flush()
   }, [authenticated])
+  useKeptFocus()
   const theme = useTheme((s) => s.theme)
+  // The shell has its sidebar from here on.
+  const wide = useMedia('(min-width: 768px)')
 
   // Leaving a setup link in the address bar would leak the code.
   useEffect(() => {
@@ -101,28 +100,27 @@ export function App() {
   }, [authenticated])
 
   let content: ReactNode
-  if (session.isPending) {
-    content = <Loading className="h-full" />
-  } else if (!session.data) {
+  if (!session.data) content = <Awaiting of={session} className="h-full" />
+  else if (session.data.setupRequired) content = <Setup />
+  else if (!entered) content = <Login />
+  else
     content = (
-      <p className="flex min-h-full items-center justify-center p-6 text-sm text-muted-foreground">
-        {errorMessage(session.error)}
-      </p>
+      <>
+        <Routes />
+        <ConfirmHost />
+        {!authenticated && <LoginAgain />}
+      </>
     )
-  } else if (session.data.setupRequired) {
-    content = <Setup />
-  } else if (!session.data.authenticated) {
-    content = <Login />
-  } else {
-    content = <Routes />
-  }
 
   return (
     <TooltipProvider delayDuration={400}>
-      <ErrorBoundary key={String(authenticated)}>{content}</ErrorBoundary>
-      {authenticated && <ConfirmHost />}
+      <ErrorBoundary>{content}</ErrorBoundary>
       <Toaster
-        position="bottom-right"
+        containerAriaLabel="通知"
+        // Clear of the sidebar and the top bar, and of the buttons at the end of sheets and dialogs.
+        position={wide ? 'bottom-left' : 'top-center'}
+        offset={{ top: 56, bottom: 24, left: 256 }}
+        mobileOffset={{ top: 56, left: 12, right: 12 }}
         theme={theme}
         closeButton
         style={
@@ -134,6 +132,7 @@ export function App() {
           } as CSSProperties
         }
         toastOptions={{
+          closeButtonAriaLabel: '关闭通知',
           classNames: {
             toast: 'font-sans text-sm gap-2.5! shadow-popover!',
             description: 'text-muted-foreground! leading-relaxed',

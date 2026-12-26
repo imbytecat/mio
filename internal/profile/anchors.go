@@ -4,140 +4,14 @@ import (
 	"slices"
 
 	"go.yaml.in/yaml/v3"
+
+	"github.com/imbytecat/mio/internal/yaml/page"
+	"github.com/imbytecat/mio/internal/yaml/tree"
 )
 
-// Entries may share what they say through anchors (&a, *a) and merge keys
-// (<<). A config is read with all of them written out, as the panel does, so
-// nothing else has to look through them. Only an edit of the text works on
-// what is written, to leave alone what it does not change.
-
-// room is how many nodes aliases may add to a config, against alias bombs.
-// The panel allows as many.
-const room = 1 << 18
-
-// follow is the node an alias stands for, or the node itself.
-func follow(n *yaml.Node) *yaml.Node {
-	if n != nil && n.Kind == yaml.AliasNode {
-		return n.Alias
-	}
-	return n
-}
-
-func isMerge(key *yaml.Node) bool {
-	return key.Kind == yaml.ScalarNode && key.ShortTag() == "!!merge"
-}
-
-// merges reports whether a mapping merges others into itself.
-func merges(m *yaml.Node) bool {
-	for key := range pairs(m) {
-		if isMerge(key) {
-			return true
-		}
-	}
-	return false
-}
-
-// merged are the mappings a merge key names, or whatever is there instead.
-func merged(value *yaml.Node) []*yaml.Node {
-	if list := follow(value); list.Kind == yaml.SequenceNode {
-		return list.Content
-	}
-	return []*yaml.Node{value}
-}
-
-// plain is a tree with its aliases and merge keys written out: the tree
-// itself when it has none, a copy otherwise.
-func plain(n *yaml.Node) (*yaml.Node, error) {
-	var shares func(n *yaml.Node) bool
-	shares = func(n *yaml.Node) bool {
-		return n.Kind == yaml.AliasNode || isMerge(n) || slices.ContainsFunc(n.Content, shares)
-	}
-	if !shares(n) {
-		return n, nil
-	}
-	w := aliasWriter{left: size(n) + room, inside: map[*yaml.Node]bool{}}
-	return w.copy(n)
-}
-
-// size counts the nodes of a tree, aliases as one.
-func size(n *yaml.Node) int {
-	total := 1
-	for _, child := range n.Content {
-		total += size(child)
-	}
-	return total
-}
-
-type aliasWriter struct {
-	// left is how many more nodes the copy may have.
-	left int
-	// inside holds what the aliases around the current node stand for.
-	inside map[*yaml.Node]bool
-}
-
-func (w *aliasWriter) copy(n *yaml.Node) (*yaml.Node, error) {
-	if w.left--; w.left < 0 {
-		return nil, &SyntaxError{0, "锚点（&）展开后超出大小限制"}
-	}
-	if n.Kind == yaml.AliasNode {
-		if w.inside[n.Alias] {
-			return nil, &SyntaxError{n.Line, "锚点「" + n.Value + "」引用了自身"}
-		}
-		w.inside[n.Alias] = true
-		defer delete(w.inside, n.Alias)
-		out, err := w.copy(n.Alias)
-		if err != nil {
-			return nil, err
-		}
-		// Comments explain what is shared where it is written.
-		uncomment(out)
-		out.HeadComment, out.LineComment, out.FootComment = n.HeadComment, n.LineComment, n.FootComment
-		out.Line, out.Column = n.Line, n.Column
-		return out, nil
-	}
-	out := *n
-	out.Anchor, out.Content = "", nil
-	add := func(nodes ...*yaml.Node) error {
-		for _, n := range nodes {
-			copied, err := w.copy(n)
-			if err != nil {
-				return err
-			}
-			out.Content = append(out.Content, copied)
-		}
-		return nil
-	}
-	if n.Kind != yaml.MappingNode {
-		return &out, add(n.Content...)
-	}
-	// A mapping's own keys win over merged ones, and earlier merges over
-	// later ones.
-	taken := map[string]bool{}
-	for key := range pairs(n) {
-		taken[key.Value] = true
-	}
-	for key, value := range pairs(n) {
-		if !isMerge(key) {
-			if err := add(key, value); err != nil {
-				return nil, err
-			}
-			continue
-		}
-		for _, from := range merged(value) {
-			from, err := w.copy(from)
-			if err != nil {
-				return nil, err
-			}
-			for key, value := range pairs(from) {
-				if !taken[key.Value] {
-					taken[key.Value] = true
-					out.Content = append(out.Content, key, value)
-				}
-			}
-		}
-	}
-	return &out, nil
-}
+// A config is read with its aliases and merge keys written out, as the panel
+// does, so nothing else has to look through them. Only an edit of the text
+// works on what is written, to leave alone what it does not change.
 
 // holders are the top-level keys that are no settings and only hold what
 // aliases elsewhere name:
@@ -160,11 +34,11 @@ func holders(root *yaml.Node) map[string]bool {
 			walk(key, child)
 		}
 	}
-	var known, unknown []string
-	for key, value := range pairs(root) {
+	var settings, unknown []string
+	for key, value := range tree.Pairs(root) {
 		walk(key.Value, value)
-		if isMerge(key) || configSettings.at(key.Value) != nil {
-			known = append(known, key.Value)
+		if tree.IsMerge(key) || known(key.Value) {
+			settings = append(settings, key.Value)
 		} else {
 			unknown = append(unknown, key.Value)
 		}
@@ -181,10 +55,10 @@ func holders(root *yaml.Node) map[string]bool {
 			}
 		}
 	}
-	from(known, true)
+	from(settings, true)
 	// A key with anchors no alias names is one the config needs no more, and
-	// so are those only such keys name. One with aliases of its own only is
-	// a setting.
+	// so are those only such keys name. One with aliases of its own only
+	// holds nothing for others.
 	named := map[string]bool{}
 	for _, list := range names {
 		for _, n := range list {
@@ -200,4 +74,114 @@ func holders(root *yaml.Node) map[string]bool {
 	}
 	from(idle, false)
 	return out
+}
+
+// unshared is a config with its aliases and merge keys written out, less the
+// keys that were only there for those. One that no alias names stays, to be
+// of use another time.
+func unshared(root *yaml.Node) (*yaml.Node, error) {
+	held, idle := holders(root), map[string]*yaml.Node{}
+	rest := *root
+	rest.Content = slices.Clone(root.Content)
+	for i := 0; i < len(rest.Content); {
+		key, value := rest.Content[i], rest.Content[i+1]
+		used, holder := held[key.Value]
+		if !holder {
+			i += 2
+			continue
+		}
+		alone, err := tree.Plain(value)
+		if err != nil {
+			return nil, err
+		}
+		if used || alone != value && value.Anchor == "" {
+			// Nothing in it has a name any more.
+			rest.Content = slices.Delete(rest.Content, i, i+2)
+			continue
+		}
+		alone.Anchor = value.Anchor
+		idle[key.Value], rest.Content[i+1] = alone, tree.NewMapping()
+		i += 2
+	}
+	written, err := tree.Plain(&rest)
+	if err != nil {
+		return nil, err
+	}
+	out := *written
+	out.Content = slices.Clone(written.Content)
+	for i := 0; i+1 < len(out.Content); i += 2 {
+		if value := idle[out.Content[i].Value]; value != nil {
+			out.Content[i+1] = value
+		}
+	}
+	return &out, nil
+}
+
+// defaults are the mappings that only groups merge, and those that only such
+// mappings merge, by where they start.
+func defaults(root *yaml.Node) map[page.Place]bool {
+	groups := map[*yaml.Node]bool{}
+	for _, g := range tree.Items(tree.Follow(tree.Lookup(root, "proxy-groups"))) {
+		groups[g] = true
+	}
+	// by has who merges a mapping, nil for anyone who does something else.
+	by := map[*yaml.Node][]*yaml.Node{}
+	var walk func(n, merging *yaml.Node)
+	walk = func(n, merging *yaml.Node) {
+		if n.Kind == yaml.AliasNode {
+			by[n.Alias] = append(by[n.Alias], merging)
+		}
+		for i, child := range n.Content {
+			switch {
+			case n.Kind == yaml.MappingNode && i%2 == 1 && tree.IsMerge(n.Content[i-1]):
+				walk(child, n)
+			case n.Kind == yaml.SequenceNode && merging != nil:
+				walk(child, merging)
+			default:
+				walk(child, nil)
+			}
+		}
+	}
+	walk(root, nil)
+	for found := true; found; {
+		found = false
+		for n, users := range by {
+			if n.Kind != yaml.MappingNode || slices.ContainsFunc(users, func(u *yaml.Node) bool { return !groups[u] && by[u] == nil }) {
+				delete(by, n)
+				found = true
+			}
+		}
+	}
+	out := map[page.Place]bool{}
+	for n := range by {
+		out[page.PlaceOf(n, false)] = true
+	}
+	return out
+}
+
+// changed is a tree with the mappings at some places changed. They keep their
+// names.
+func changed(n *yaml.Node, at map[page.Place]bool, change func(*yaml.Node) (*yaml.Node, error)) (*yaml.Node, error) {
+	if n.Kind == yaml.MappingNode && at[page.PlaceOf(n, false)] {
+		out, err := change(n)
+		if err != nil || out == n {
+			return n, err
+		}
+		named := *out
+		named.Anchor = n.Anchor
+		return &named, nil
+	}
+	content := make([]*yaml.Node, len(n.Content))
+	for i, child := range n.Content {
+		var err error
+		if content[i], err = changed(child, at, change); err != nil {
+			return nil, err
+		}
+	}
+	if slices.Equal(content, n.Content) {
+		return n, nil
+	}
+	out := *n
+	out.Content = content
+	return &out, nil
 }

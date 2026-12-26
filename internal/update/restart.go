@@ -8,14 +8,10 @@ import (
 	"syscall"
 )
 
-// RestartIfReady runs after HTTP shutdown and database close. Keep the PID
-// on Unix so service managers continue supervising the same process.
-func (m *Manager) RestartIfReady() error {
-	select {
-	case <-m.ready:
-	default:
-		return nil
-	}
+// Restart goes on as the program that was installed, once the server and the
+// database are closed. On Unix the PID stays, so that service managers keep
+// supervising the same process.
+func (m *Manager) Restart() error {
 	if err := restart(m.path); err != nil {
 		slog.Error("无法启动更新后的程序，正在恢复原版本", "error", err)
 		if err := os.Rename(m.path+".old", m.path); err != nil {

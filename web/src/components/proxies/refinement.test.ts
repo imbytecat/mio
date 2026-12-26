@@ -1,12 +1,11 @@
 import { describe, it, expect } from 'vitest'
 
-import { providersOf } from '@/components/library/model'
-import { edit, parseDoc } from '@/lib/yaml'
+import { edited, providersOf } from '@/components/library/model'
+import { edit } from '@/lib/config'
+import { parseDoc } from '@/lib/yaml/doc'
 
 import {
   describe as describeEdits,
-  exactPattern,
-  refined,
   refinement,
   setRefinement,
   type RefinementEdits,
@@ -14,26 +13,29 @@ import {
 
 const input =
   'proxy-providers:\n  home: { type: http, url: mio://sources/s1, dialer-proxy: jump }\nrules:\n  - MATCH,DIRECT\n'
-describe('local source settings', () => {
-  it('round trips filters, explicit off settings and empty replacements, without touching the dialer', () => {
+describe('what a profile does with a source', () => {
+  it('round trips filters, explicit off settings and empty replacements', () => {
     const f = {
       ...refinement(),
       filter: 'hk',
-      exclude: 'no',
-      types: 'http|socks5',
+      excludeFilter: 'no',
+      excludeType: 'http|socks5',
+      dialer: 'exit',
       prefix: 'A ',
       suffix: ' ➜',
       set: { ...refinement().set, udp: false, tfo: true },
-      rename: [{ pattern: '^free', target: '' }],
+      renames: [{ pattern: '^free', target: '' }],
     }
     const output = edit(input, (d) => setRefinement(d, 'home', f))!
     const doc = parseDoc(output)
     const p = providersOf(doc)[0]!
     expect(p.id).toBe('s1')
-    expect(p.dialer).toBe('jump')
+    expect(p.dialer).toBe('exit')
     expect(refinement(p)).toEqual(f)
-    expect(describeEdits(f)).toContain('已筛选')
-    const reset = edit(output, (d) => setRefinement(d, 'home', refinement()))!
+    expect(describeEdits(f)).toBe('已筛选 · 已改名 · 已改参数 · 经「exit」连接')
+    const reset = edit(output, (d) =>
+      setRefinement(d, 'home', { ...refinement(), dialer: 'jump' }),
+    )!
     expect(parseDoc(reset).toJS()).toEqual(parseDoc(input).toJS())
     expect(describeEdits(refinement())).toBe('')
   })
@@ -55,18 +57,18 @@ describe('local source settings', () => {
 `
     const write = (edits: RefinementEdits) => edit(text, (d) => setRefinement(d, 'home', edits))
     const was = refinement(providersOf(parseDoc(text))[0])
-    const [ads, hk, jp] = was.rename
-    expect(write({})).toBe(text.replace('   # 只要', ' # 只要'))
+    const [ads, hk, jp] = was.renames
+    expect(write({})).toBe(text)
     expect(write({ suffix: ' ➜' })).toBe(
       write({})!.replace('target: 日本}\n', '$&      additional-suffix: " ➜"\n'),
     )
     // An edited rule stays where it is; one that goes takes its comment along.
-    expect(write({ rename: [ads!, { ...hk!, target: '港' }, jp!] })).toBe(
+    expect(write({ renames: [ads!, { ...hk!, target: '港' }, jp!] })).toBe(
       write({})!.replace('target: 香港', 'target: 港'),
     )
-    expect(write({ rename: [ads!, jp!] })).toBe(write({})!.replace(/ +- \{pattern: 'HK'.*\n/, ''))
+    expect(write({ renames: [ads!, jp!] })).toBe(write({})!.replace(/ +- \{pattern: 'HK'.*\n/, ''))
     expect(
-      write({ rename: [hk!, jp!, { pattern: 'SG', target: '' }, { pattern: '', target: '' }] }),
+      write({ renames: [hk!, jp!, { pattern: 'SG', target: '' }, { pattern: '', target: '' }] }),
     ).toBe(
       write({})!
         .replace(/ +# 去掉广告\n.*免费.*\n/, '')
@@ -77,17 +79,10 @@ describe('local source settings', () => {
     const plain = refinement(providersOf(parseDoc(write(refinement())!))[0])
     expect(plain).toEqual({ ...refinement(), set: refinement().set })
     // What someone else changes meanwhile shows, and stays.
-    expect(refined(was, { prefix: 'B', set: { tfo: true } })).toEqual({
+    expect(edited(was, { prefix: 'B', set: { tfo: true } })).toEqual({
       ...was,
       prefix: 'B',
       set: { ...was.set, tfo: true },
     })
-  })
-  it('excludes only the literal selected name including regexp punctuation', () => {
-    const name = '[HK]+ (01) $5.00 ^ % \\ | ? * ' + String.fromCharCode(96)
-    const pattern = exactPattern(name)
-    expect(pattern).not.toContain(String.fromCharCode(96))
-    expect(new RegExp(pattern).test(name)).toBe(true)
-    expect(new RegExp(pattern).test(name + ' 2')).toBe(false)
   })
 })

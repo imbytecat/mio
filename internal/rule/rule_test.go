@@ -112,6 +112,8 @@ fe80::1%lo0 localhost
 		body: `! Title: AdGuard DNS filter
 [Adblock Plus 2.0]
 ||ads.example.com^
+||192.0.2.1^
+||[2001:db8::1]^
 ||tracker.example.org^$important
 @@||allowed.example.com^
 ||ad-*.example.net^
@@ -124,7 +126,8 @@ example.com##.banner
 .elements.example^
 x.example$badfilter`,
 		format: "AdBlock",
-		rules:  []string{"DOMAIN-SUFFIX ads.example.com", "DOMAIN-SUFFIX tracker.example.org", "DOMAIN-SUFFIX no-caret.example"},
+		rules: []string{"DOMAIN-SUFFIX ads.example.com", "IP-CIDR 192.0.2.1/32", "IP-CIDR 2001:db8::1/128",
+			"DOMAIN-SUFFIX tracker.example.org", "DOMAIN-SUFFIX no-caret.example"},
 		skipped: []string{"unsupported: AdBlock 的例外规则（@@）无法转换", "unsupported: 带通配符的过滤规则无法转换",
 			"unsupported: 带 $ 修饰的过滤规则无法转换", "unsupported: 匹配任意顶级域名的过滤规则无法转换",
 			"unsupported: 正则写法的过滤规则无法转换", "unsupported: 网页元素过滤规则无法转换",
@@ -170,16 +173,36 @@ AND,((DOMAIN,b.com),(NETWORK,UDP)),{{ proxy }}
   {"package_name": ["com.example.app"]},
   {"wifi_ssid": ["home"]}
 ]}`,
-		format: "singbox",
+		format: "sing-box",
 		rules: []string{"DOMAIN a.com", "DOMAIN-WILDCARD *.b.com", "DOMAIN-SUFFIX c.com", "IP-CIDR 1.1.1.0/24",
 			"AND(DOMAIN-KEYWORD x; DST-PORT 443)", "NOT(OR(NETWORK udp; DST-PORT 1000-2000))", "PACKAGE-NAME com.example.app"},
-		skipped: []string{"unsupported: 不支持 sing-box 条件 wifi_ssid"},
+		skipped: []string{"unsupported: 不支持 sing-box 的 wifi_ssid"},
+	}, {
+		name:   "sing-box with escapes of JSON",
+		body:   `{"rules": [{"process_path_regex": "^a\/\ud83d\ude00$"}, {"port": [443, 65535]}], "version": 1}`,
+		format: "sing-box",
+		rules:  []string{"PROCESS-PATH-REGEX ^a/😀$", "DST-PORT 443", "DST-PORT 65535"},
+	}, {
+		name:   "sing-box with comments",
+		body:   "// ads\n{\n # the format\n \"version\": 2,\n \"rules\": [ {\"domain_suffix\": [\"a.com\", /* b.com */ ]}, ]\n}\n",
+		format: "sing-box",
+		rules:  []string{"DOMAIN-SUFFIX a.com"},
+	}, {
+		name:   "brackets in comments",
+		body:   "# {HK}, 2026\n// [a]\nDOMAIN,a.com\n",
+		format: "规则列表",
+		rules:  []string{"DOMAIN a.com"},
+	}, {
+		name:   "comments behind tabs and spaces",
+		body:   "DOMAIN,a.com\t# one\nDOMAIN,b.com\t// two # three\nDOMAIN,c.com　# four\nDOMAIN-REGEX,^a#b//c$\n",
+		format: "规则列表",
+		rules:  []string{"DOMAIN a.com", "DOMAIN b.com", "DOMAIN c.com", "DOMAIN-REGEX ^a#b//c$"},
 	}, {
 		name:   "broken lines",
 		body:   "FOO,bar\nIP-CIDR,999.1.1.1/8\nDOMAIN,bad domain\nAND,((DOMAIN,a.com)\nNOT,((DOMAIN,a.com),(DOMAIN,b.com))\nOR,((DOMAIN,a.com),(BAR,b))\n",
 		format: "规则列表",
 		skipped: []string{"invalid: 未知规则类型 FOO", "invalid: 不是有效的 IP 段", "invalid: 不是有效的域名",
-			"invalid: 组合规则的括号不配对", "invalid: NOT 只能包含一个条件", "invalid: 组合规则中的条件：未知规则类型 BAR"},
+			"invalid: 括号不配对：缺少 )", "invalid: NOT 只能包含一个条件", "invalid: 逻辑规则中的条件：未知规则类型 BAR"},
 	}}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -231,10 +254,10 @@ func TestNestedRules(t *testing.T) {
 	}
 	// The second one took half a minute when each level was read however deep.
 	for body, want := range map[string]string{
-		nested(maxDepth + 1):                       "组合规则中的条件：嵌套超过 32 层",
-		nested(30000):                              "组合规则中的条件：嵌套超过 32 层",
-		logical(maxDepth + 1):                      "组合规则嵌套超过 32 层",
-		"NOT,((OR,((DOMAIN,a.com),(DOMAIN,a b))))": "组合规则中的条件：不是有效的域名",
+		nested(maxDepth + 1):                       "逻辑规则中的条件：嵌套超过 32 层",
+		nested(30000):                              "逻辑规则中的条件：嵌套超过 32 层",
+		logical(maxDepth + 1):                      "逻辑规则嵌套超过 32 层",
+		"NOT,((OR,((DOMAIN,a.com),(DOMAIN,a b))))": "逻辑规则中的条件：不是有效的域名",
 	} {
 		list, err := Parse([]byte(body))
 		if err != nil || len(list.Rules) != 0 || len(list.Skipped) != 1 || list.Skipped[0].Reason != want {
@@ -300,6 +323,23 @@ func TestRegex(t *testing.T) {
 	}
 }
 
+func TestMirrored(t *testing.T) {
+	for line, want := range map[string]string{
+		"IP-CIDR,10.0.0.0/8": "SRC-IP-CIDR,10.0.0.0/8",
+		"SRC-GEOIP,CN":       "GEOIP,CN,no-resolve",
+		"DOMAIN,a.test":      "DOMAIN,a.test",
+		"AND,((DST-PORT,80),(NOT,((IP-CIDR6,2001:db8::/32))))": "AND,((SRC-PORT,80),(NOT,((SRC-IP-CIDR,2001:db8::/32))))",
+	} {
+		r := ParsePayload([]string{line}).Rules[0]
+		if got := r.Mirrored().String(); got != want {
+			t.Errorf("%s: %s, want %s", line, got, want)
+		}
+		if r.String() != line {
+			t.Errorf("%s is %s now", line, r)
+		}
+	}
+}
+
 func TestString(t *testing.T) {
 	r := Rule{Type: And, Rules: []Rule{{Type: Network, Value: "udp"}, {Type: Not, Rules: []Rule{{Type: DstPort, Value: "443"}}}}}
 	if got, want := r.String(), "AND,((NETWORK,udp),(NOT,((DST-PORT,443))))"; got != want {
@@ -307,13 +347,5 @@ func TestString(t *testing.T) {
 	}
 	if got := (Rule{Type: Match}).String(); got != "MATCH" {
 		t.Error(got)
-	}
-}
-
-func TestASCII(t *testing.T) {
-	for in, want := range map[string]string{"example.com": "example.com", "*.例子.中国": "*.xn--fsqu00a.xn--fiqs8s"} {
-		if got := ASCII(in); got != want {
-			t.Errorf("ASCII(%s) = %s, want %s", in, got, want)
-		}
 	}
 }

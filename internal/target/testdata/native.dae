@@ -32,6 +32,7 @@ dns {
     routing {
         request {
             qname(suffix: first.example) -> reject
+            node(name_regex: '.*') -> dns_223.5.5.5
             qtype(aaaa) -> reject
             qname(
                 suffix: cn, suffix: baidu.com, full: www.example.org, keyword: taobao, regex: '^cdn\d+\.example\.net$',

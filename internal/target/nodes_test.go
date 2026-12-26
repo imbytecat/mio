@@ -4,15 +4,21 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"maps"
+	"net"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"go.yaml.in/yaml/v3"
 
+	"github.com/imbytecat/mio/internal/kerneltest"
 	"github.com/imbytecat/mio/internal/node"
 	"github.com/imbytecat/mio/internal/profile"
+	"github.com/imbytecat/mio/internal/yaml/tree"
 )
 
 // nodesInCases are nodes with what they come to: the link dae gets and the
@@ -66,6 +72,16 @@ var nodesInCases = []struct{ node, dae, singbox string }{
 	{`type: vmess, uuid: UUID, alterId: 0, cipher: auto`,
 		`vmess://{"add":"a.example.com","aid":"0","id":"UUID","net":"tcp","port":"443","ps":"n","type":"none","v":"2"}`,
 		`{"type":"vmess","uuid":"UUID","security":"auto"}`},
+	// Any text can be the user's ID. In a link of dae its escapes would count.
+	{`type: vmess, uuid: "我爱🍉老师1314", alterId: 0, cipher: auto`,
+		`vmess://{"add":"a.example.com","aid":"0","id":"5783a3e7-e373-51cd-8642-c83782b807c5","net":"tcp","port":"443","ps":"n","type":"none","v":"2"}`,
+		`{"type":"vmess","uuid":"我爱🍉老师1314","security":"auto"}`},
+	{`type: vless, uuid: "我爱🍉老师1314"`,
+		`vless://5783a3e7-e373-51cd-8642-c83782b807c5@a.example.com:443?security=none&type=tcp#n`,
+		`{"type":"vless","uuid":"我爱🍉老师1314","packet_encoding":"xudp"}`},
+	{`type: vless, uuid: exactly as long as a common user ID`,
+		`vless://1f570e48-70d6-5d6a-a957-e6e3b879c709@a.example.com:443?security=none&type=tcp#n`,
+		`{"type":"vless","uuid":"exactly as long as a common user ID","packet_encoding":"xudp"}`},
 	{`type: vmess, uuid: UUID, alterId: 0, cipher: auto, tls: true, skip-cert-verify: true, client-fingerprint: chrome, network: ws, ws-opts: {path: "/ws?ed=2048", headers: {Host: cdn.example.com}}`,
 		`vmess://{"add":"a.example.com","aid":"0","allowInsecure":true,"host":"cdn.example.com","id":"UUID","net":"ws","path":"/ws","port":"443","ps":"n","sni":"cdn.example.com","tls":"tls","type":"none","v":"2"}`,
 		`{"type":"vmess","uuid":"UUID","security":"auto","tls":{"enabled":true,"server_name":"cdn.example.com","insecure":true,"utls":{"enabled":true,"fingerprint":"chrome"}},"transport":{"type":"ws","path":"/ws","headers":{"Host":"cdn.example.com"},"max_early_data":2048,"early_data_header_name":"Sec-WebSocket-Protocol"}}`},
@@ -78,6 +94,15 @@ var nodesInCases = []struct{ node, dae, singbox string }{
 	{`type: vmess, uuid: UUID, alterId: 0, cipher: auto, tls: true, alpn: [h2], network: grpc`,
 		`vmess://{"add":"a.example.com","aid":"0","alpn":"h2","id":"UUID","net":"grpc","path":"GunService","port":"443","ps":"n","sni":"a.example.com","tls":"tls","type":"none","v":"2"}`,
 		`{"type":"vmess","uuid":"UUID","security":"auto","tls":{"enabled":true,"alpn":["h2"]},"transport":{"type":"grpc","service_name":"GunService"}}`},
+	{`type: vmess, uuid: UUID, alterId: 0, cipher: auto, tls: true, network: grpc, grpc-opts: {grpc-service-name: /name/Tun}`,
+		`vmess://{"add":"a.example.com","aid":"0","id":"UUID","net":"grpc","path":"name","port":"443","ps":"n","sni":"a.example.com","tls":"tls","type":"none","v":"2"}`,
+		`{"type":"vmess","uuid":"UUID","security":"auto","tls":{"enabled":true},"transport":{"type":"grpc","service_name":"name"}}`},
+	{`type: vmess, uuid: UUID, alterId: 0, cipher: auto, tls: true, network: grpc, grpc-opts: {grpc-service-name: /my/path}`,
+		`dae 不支持自定义的 gRPC 路径`,
+		`sing-box 不支持自定义的 gRPC 路径`},
+	{`type: vmess, uuid: UUID, alterId: 0, cipher: auto, network: ws, ws-opts: {path: "/ws?ed=2048&a=b", max-early-data: 1, early-data-header-name: X}`,
+		`vmess://{"add":"a.example.com","aid":"0","id":"UUID","net":"ws","path":"/ws?a=b","port":"443","ps":"n","type":"none","v":"2"}`,
+		`{"type":"vmess","uuid":"UUID","security":"auto","transport":{"type":"ws","path":"/ws","max_early_data":2048,"early_data_header_name":"Sec-WebSocket-Protocol"}}`},
 	{`type: vmess, uuid: UUID, alterId: 4, cipher: auto, packet-addr: true, global-padding: true, authenticated-length: true, smux: {enabled: true, brutal-opts: {enabled: true, up: 50 Mbps, down: 1 Gbps}}`,
 		`dae 不支持 VMess 的旧式认证（alterId 大于 0）`,
 		`{"type":"vmess","uuid":"UUID","security":"auto","alter_id":4,"global_padding":true,"authenticated_length":true,"packet_encoding":"packetaddr","multiplex":{"enabled":true,"brutal":{"enabled":true,"up_mbps":50,"down_mbps":1000}}}`},
@@ -109,6 +134,12 @@ var nodesInCases = []struct{ node, dae, singbox string }{
 	{`type: trojan, password: pw, skip-cert-verify: true, network: ws, ws-opts: {path: /ws, headers: {Host: cdn.example.com}, max-early-data: 1024, early-data-header-name: Sec-WebSocket-Protocol}`,
 		`trojan://pw@a.example.com:443?allowInsecure=1&host=cdn.example.com&path=%2Fws&sni=a.example.com&type=ws#n`,
 		`{"type":"trojan","password":"pw","tls":{"enabled":true,"insecure":true},"transport":{"type":"ws","path":"/ws","headers":{"Host":"cdn.example.com"},"max_early_data":1024,"early_data_header_name":"Sec-WebSocket-Protocol"}}`},
+	{`type: trojan, password: pw, sni: b.example.com, network: ws, ws-opts: {path: /ws}`,
+		`trojan://pw@a.example.com:443?host=b.example.com&path=%2Fws&sni=b.example.com&type=ws#n`,
+		`{"type":"trojan","password":"pw","tls":{"enabled":true,"server_name":"b.example.com"},"transport":{"type":"ws","path":"/ws"}}`},
+	{`type: trojan, password: pw, network: ws, ws-opts: {headers: {host: b.example.com, Host: cdn.example.com}}`,
+		`trojan://pw@a.example.com:443?host=cdn.example.com&sni=a.example.com&type=ws#n`,
+		`{"type":"trojan","password":"pw","tls":{"enabled":true},"transport":{"type":"ws","headers":{"Host":"cdn.example.com"}}}`},
 	{`type: trojan, password: pw, network: grpc, grpc-opts: {grpc-service-name: svc}, ss-opts: {enabled: false}`,
 		`trojan://pw@a.example.com:443?serviceName=svc&sni=a.example.com&type=grpc#n`,
 		`{"type":"trojan","password":"pw","tls":{"enabled":true},"transport":{"type":"grpc","service_name":"svc"}}`},
@@ -127,9 +158,17 @@ var nodesInCases = []struct{ node, dae, singbox string }{
 	{`type: hysteria2, password: "p:w", sni: b.example.com, ports: "443,5000-6000/7000", hop-interval: 15-30, up: 50 Mbps, down: 1 Gbps, obfs: salamander, obfs-password: "o&bfs"`,
 		`hysteria2://p%3Aw@a.example.com:443,5000-6000,7000?downmbps=1000&obfs=salamander&obfs-password=o%26bfs&sni=b.example.com&upmbps=50#n`,
 		`{"type":"hysteria2","server_ports":["443:443","5000:6000","7000:7000"],"hop_interval":"15s","hop_interval_max":"30s","up_mbps":50,"down_mbps":1000,"password":"p:w","obfs":{"type":"salamander","password":"o&bfs"},"tls":{"enabled":true,"server_name":"b.example.com"}}`},
-	{`type: hysteria2, password: pw, skip-cert-verify: true, alpn: [h3], ech-opts: {enable: true, config: AEP+DQA/}`,
-		`hysteria2://pw@a.example.com:443?ech=AEP%2BDQA%2F&insecure=1#n`,
-		`{"type":"hysteria2","password":"pw","tls":{"enabled":true,"insecure":true,"alpn":["h3"],"ech":{"enabled":true,"config":["-----BEGIN ECH CONFIGS-----","AEP+DQA/","-----END ECH CONFIGS-----"]}}}`},
+	// Nobody else changes ports as often as Mihomo may be told to.
+	{`type: hysteria2, password: pw, ports: 1-9, hop-interval: 2`, `hysteria2://pw@a.example.com:1-9#n`,
+		`{"type":"hysteria2","server_ports":["1:9"],"hop_interval":"5s","password":"pw","tls":{"enabled":true}}`},
+	{`type: hysteria2, password: pw, ports: 1-9, hop-interval: 0-10`, `hysteria2://pw@a.example.com:1-9#n`,
+		`{"type":"hysteria2","server_ports":["1:9"],"hop_interval":"30s","password":"pw","tls":{"enabled":true}}`},
+	{`type: hysteria2, password: pw, skip-cert-verify: true, alpn: [h3], ech-opts: {enable: true, config: AAf+CgAD////}`,
+		`hysteria2://pw@a.example.com:443?ech=AAf%2BCgAD%2F%2F%2F%2F&insecure=1#n`,
+		`{"type":"hysteria2","password":"pw","tls":{"enabled":true,"insecure":true,"alpn":["h3"],"ech":{"enabled":true,"config":["-----BEGIN ECH CONFIGS-----","AAf+CgAD////","-----END ECH CONFIGS-----"]}}}`},
+	{`type: hysteria2, password: pw, up: 0, down: 100`,
+		`hysteria2://pw@a.example.com:443#n`,
+		`{"type":"hysteria2","down_mbps":100,"password":"pw","tls":{"enabled":true}}`},
 	{`type: hysteria2, password: pw, fingerprint: PIN`,
 		`hysteria2://pw@a.example.com:443?pinSHA256=PIN#n`,
 		`sing-box 不支持证书指纹（fingerprint）`},
@@ -178,9 +217,43 @@ var nodesInCases = []struct{ node, dae, singbox string }{
 	{`type: wireguard, ip: 172.16.0.2/24, private-key: WGKEY, peers: [{server: b.example.com, port: 1, public-key: WGPUB, allowed-ips: [10.0.0.0/8]}, {server: c.example.com, port: 2, public-key: WGPUB, pre-shared-key: WGKEY, allowed-ips: [0.0.0.0/0]}]`,
 		`dae 不支持 WireGuard 节点`,
 		`{"type":"wireguard","tag":"n","address":["172.16.0.2/24"],"private_key":"WGKEY","peers":[{"address":"b.example.com","port":1,"public_key":"WGPUB","allowed_ips":["10.0.0.0/8"]},{"address":"c.example.com","port":2,"public_key":"WGPUB","pre_shared_key":"WGKEY","allowed_ips":["0.0.0.0/0"]}]}`},
+	{`type: naive, username: u@x, password: "p:w"`,
+		`naive+https://u%40x:p%3Aw@a.example.com:443#n`,
+		`{"type":"naive","username":"u@x","password":"p:w","tls":{"enabled":true}}`},
+	{`type: naive, username: u, sni: b.example.com, skip-cert-verify: true, certificate: x, udp-over-tcp: true, udp-over-tcp-version: 2, extra-headers: "X-A: b\r\nX-C:d"`,
+		`naive+https://u:@a.example.com:443?allowInsecure=1&sni=b.example.com#n`,
+		`{"type":"naive","username":"u","extra_headers":{"X-A":"b","X-C":"d"},"udp_over_tcp":{"enabled":true,"version":2},"tls":{"enabled":true,"server_name":"b.example.com"}}`},
+	{`type: naive, protocol: quic, congestion-controller: BBR2, insecure-concurrency: 20, udp: false, udp-over-tcp: true`,
+		`dae 不支持 NaiveProxy 的 QUIC 模式`,
+		`{"type":"naive","insecure_concurrency":8,"quic":true,"quic_congestion_control":"bbr2","tls":{"enabled":true}}`},
+	{`type: naive, username: u, password: pw, congestion-controller: bbr, ech-opts: {enable: true, config: AAf+CgAD////, query-server-name: q.example.com}`,
+		`dae 不支持 NaiveProxy 的 ECH`,
+		`{"type":"naive","username":"u","password":"pw","tls":{"enabled":true,"ech":{"enabled":true,"query_server_name":"q.example.com","config":["-----BEGIN ECH CONFIGS-----","AAf+CgAD////","-----END ECH CONFIGS-----"]}}}`},
+	{`type: naive, username: u, password: pw, ca: "-----BEGIN CERTIFICATE-----\nPEMCRT\n-----END CERTIFICATE-----"`,
+		`dae 不支持 NaiveProxy 的 CA 证书（ca）`,
+		`{"type":"naive","username":"u","password":"pw","tls":{"enabled":true,"certificate":[CRTLINES]}}`},
+	{`type: tailscale, auth-key: ts, hostname: mio, state-dir: ./ts, control-url: "https://b.example.com", ephemeral: true, accept-routes: true, exit-node: 100.64.0.1, exit-node-allow-lan-access: true, advertise-tags: [tag:a, tag:b]`,
+		`dae 不支持 Tailscale 节点`,
+		`{"type":"tailscale","tag":"n","state_directory":"./ts","auth_key":"ts","control_url":"https://b.example.com","ephemeral":true,"hostname":"mio","accept_routes":true,"exit_node":"100.64.0.1","exit_node_allow_lan_access":true,"advertise_tags":["tag:a","tag:b"]}`},
+	{`type: tailscale, accept-routes: false`, `dae 不支持 Tailscale 节点`, `{"type":"tailscale","tag":"n"}`},
+	// What OpenVPN clients assume without being told is not the same in all.
+	{`type: openvpn, username: u, password: "p:w", ca: "-----BEGIN CERTIFICATE-----\nPEMCRT\n-----END CERTIFICATE-----"`,
+		`dae 不支持 OpenVPN 节点`,
+		`{"type":"openvpn-client","username":"u","password":"p:w","tls":{"certificate":[CRTLINES]},"data_ciphers":["AES-128-GCM"],"data_ciphers_fallback":"AES-128-GCM","auth":"SHA256"}`},
+	{`type: openvpn, proto: tcp-client, cipher: aes-256-cbc, data-ciphers: [aes-256-gcm, aes-cbc, aes-256-gcm], data-ciphers-fallback: aes-cbc, auth: sha512, comp-lzo: adaptive, mtu: 1400, ping: 10, ping-restart: 60, handshake-timeout: 20, ` +
+		`ca: "-----BEGIN CERTIFICATE-----\nPEMCRT\n-----END CERTIFICATE-----", cert: "-----BEGIN CERTIFICATE-----\nPEMCRT\n-----END CERTIFICATE-----", key: "-----BEGIN PRIVATE KEY-----\nPEMKEY\n-----END PRIVATE KEY-----", tls-auth: STATICKEY, key-direction: 1`,
+		`dae 不支持 OpenVPN 节点`,
+		`{"type":"openvpn-client","network":"tcp","tls":{"certificate":[CRTLINES],"client_certificate":["-----BEGIN CERTIFICATE-----","PEMCRT","-----END CERTIFICATE-----"],"client_key":["-----BEGIN PRIVATE KEY-----","PEMKEY","-----END PRIVATE KEY-----"],"control_wrap":{"type":"tls_auth","key":[STATICLINES],"direction":"client"}},` +
+			`"data_ciphers":["AES-256-GCM","AES-128-CBC","AES-256-CBC"],"data_ciphers_fallback":"AES-128-CBC","auth":"SHA512","mtu":1400,"compression_lzo":"yes","ping_interval":"10s","ping_restart":"60s","handshake_window":"20s"}`},
+	{`type: openvpn, proto: udp, username: u, password: pw, data-ciphers: [AES-256-GCM], auth: sha-1, comp-lzo: "no", ca: "-----BEGIN CERTIFICATE-----\nPEMCRT\n-----END CERTIFICATE-----", tls-crypt: STATICKEY, key-direction: 1`,
+		`dae 不支持 OpenVPN 节点`,
+		`{"type":"openvpn-client","username":"u","password":"pw","tls":{"certificate":[CRTLINES],"control_wrap":{"type":"tls_crypt","key":[STATICLINES]}},"data_ciphers":["AES-256-GCM"],"auth":"SHA1"}`},
+	{`type: openvpn, proto: udp4, username: u, password: pw, cipher: AES-192-CBC, comp-lzo: yes, ca: "-----BEGIN CERTIFICATE-----\nPEMCRT\n-----END CERTIFICATE-----", tls-crypt-v2: WRAPPEDKEY`,
+		`dae 不支持 OpenVPN 节点`,
+		`{"type":"openvpn-client","network":"udp4","username":"u","password":"pw","tls":{"certificate":[CRTLINES],"control_wrap":{"type":"tls_crypt_v2","key":[WRAPPEDLINES]}},"data_ciphers":["AES-192-CBC"],"data_ciphers_fallback":"AES-192-CBC","auth":"SHA256","compression_lzo":"yes"}`},
 	{`type: socks5, ip-version: ipv4-prefer`,
 		`socks5://a.example.com:443#n`,
-		`{"type":"socks","domain_resolver":{"server":"dns","strategy":"prefer_ipv4"}}`},
+		`{"type":"socks","domain_resolver":{"server":"system","strategy":"prefer_ipv4"}}`},
 
 	// Transports with headers
 	{`type: vmess, uuid: UUID, alterId: 0, cipher: auto, network: http, http-opts: {path: [/p], headers: {X-A: [b, c]}}`,
@@ -196,6 +269,9 @@ var nodesInCases = []struct{ node, dae, singbox string }{
 		`vless://UUID@a.example.com:443?flow=xtls-rprx-vision&security=none&type=tcp#n`,
 		`{"type":"vless","uuid":"UUID","flow":"xtls-rprx-vision","packet_encoding":"packetaddr"}`},
 	{`type: vless, uuid: UUID, flow: none, packet-encoding: none, tls: true, disable-sni: true, ech-opts: {enable: true}, reality-opts: {public-key: PBK}, client-fingerprint: chrome`,
+		`vless://UUID@a.example.com:443?fp=chrome&pbk=PBK&security=reality&sid=&sni=a.example.com&type=tcp#n`,
+		`{"type":"vless","uuid":"UUID","packet_encoding":"xudp","tls":{"enabled":true,"reality":{"enabled":true,"public_key":"PBK"},"utls":{"enabled":true,"fingerprint":"chrome"}}}`},
+	{`type: vless, uuid: UUID, tls: true, skip-cert-verify: true, name-cert-verify: b.example.com, fingerprint: PIN, reality-opts: {public-key: PBK}`,
 		`vless://UUID@a.example.com:443?fp=chrome&pbk=PBK&security=reality&sid=&sni=a.example.com&type=tcp#n`,
 		`{"type":"vless","uuid":"UUID","packet_encoding":"xudp","tls":{"enabled":true,"reality":{"enabled":true,"public_key":"PBK"},"utls":{"enabled":true,"fingerprint":"chrome"}}}`},
 	{`type: vmess, uuid: UUID, alterId: 0, cipher: AUTO, packet-encoding: none, flow: xtls-rprx-vision`,
@@ -215,7 +291,6 @@ var nodesInCases = []struct{ node, dae, singbox string }{
 		`{"type":"anytls","password":"pw","tls":{"enabled":true}}`},
 
 	// Left out by both
-	{`type: tuic, uuid: x, password: pw`, `TUIC 节点的用户 ID（uuid）格式有误`, `TUIC 节点的用户 ID（uuid）格式有误`},
 	{`type: ss, cipher: aes-128-ccm, password: pw`, `dae 不支持 Shadowsocks 加密方式 aes-128-ccm`, `sing-box 不支持 Shadowsocks 加密方式 aes-128-ccm`},
 	{`type: ss, cipher: none, password: "", plugin: restls, plugin-opts: {host: b.example.com, password: x, version-hint: tls13}`, `dae 不支持 Shadowsocks 插件 restls`, `sing-box 不支持 Shadowsocks 插件 restls`},
 	{`type: trojan, password: pw, ss-opts: {enabled: true, password: x}`, `dae 不支持 Trojan-Go 的 Shadowsocks 加密`, `sing-box 不支持 Trojan-Go 的 Shadowsocks 加密`},
@@ -228,13 +303,20 @@ var nodesInCases = []struct{ node, dae, singbox string }{
 	{`type: mieru, transport: TCP, username: u, password: pw`, `dae 不支持 Mieru 节点`, `sing-box 不支持 Mieru 节点`},
 	{`type: hysteria, up: 1, down: 1, protocol: faketcp`, `dae 不支持 Hysteria 节点`, `sing-box 不支持 Hysteria 的 faketcp 模式`},
 	{`type: snell, version: 3, psk: psk`, `dae 不支持 Snell 节点`, `sing-box 不支持第 3 版 Snell`},
-	{`type: snell, version: 4, psk: psk, obfs-opts: {mode: shadow-tls, host: b.example.com, password: x}`, `dae 不支持 Snell 节点`, `sing-box 不支持 Snell 的 shadow-tls`},
+	{`type: snell, version: 4, psk: psk, obfs-opts: {mode: shadow-tls, host: b.example.com, password: x}`, `dae 不支持 Snell 节点`,
+		`{"type":"snell","tag":"n","version":4,"psk":"psk","detour":"n · ShadowTLS"} {"type":"shadowtls","tag":"n · ShadowTLS","server":"a.example.com","server_port":443,"version":2,"password":"x","tls":{"enabled":true,"server_name":"b.example.com"}}`},
+	{`type: snell, version: 4, psk: psk, obfs-opts: {mode: jls, host: b.example.com, username: x, password: x}`, `dae 不支持 Snell 节点`,
+		`sing-box 不支持 Snell 的 jls`},
 	{`type: wireguard, ip: 172.16.0.2, private-key: WGKEY, public-key: WGPUB, amnezia-wg-option: {jc: 1}`, `dae 不支持 WireGuard 节点`, `sing-box 不支持 AmneziaWG`},
+	{`type: naive, username: u, password: pw, protocol: http`, `dae 不支持不使用 TLS 的 NaiveProxy`, `sing-box 不支持不使用 TLS 的 NaiveProxy`},
+	{`type: naive, password: pw`, `dae 不支持只有密码、没有用户名的 NaiveProxy`, `sing-box 不支持只有密码、没有用户名的 NaiveProxy`},
+	{`type: tailscale, exit-node: "auto:any"`, `dae 不支持 Tailscale 节点`, `sing-box 不支持由 Tailscale 自动选择出口节点（exit-node: auto）`},
 }
 
 // nodesInMore are other reasons of dae to go without a node.
 var nodesInMore = [][2]string{
 	{`type: ss, cipher: xchacha20-ietf-poly1305, password: pw`, `dae 不支持 Shadowsocks 加密方式 xchacha20-ietf-poly1305`},
+	{`type: ss, cipher: none, password: "", plugin: shadow-tls, plugin-opts: {host: b.example.com, version: 3}`, `dae 不支持没有密码的 ShadowTLS`},
 	{`type: ss, cipher: none, password: "", plugin: v2ray-plugin, plugin-opts: {mode: websocket, mux: false}`, `dae 不支持关闭了多路复用（mux）的 v2ray-plugin`},
 	{`type: ss, cipher: none, password: "", plugin: v2ray-plugin, plugin-opts: {mode: websocket, tls: true, skip-cert-verify: true}`,
 		`dae 不能单独为 v2ray-plugin 跳过证书验证。需要时可以在 dae 的设置里跳过所有证书验证（allow_insecure）`},
@@ -249,13 +331,22 @@ var nodesInMore = [][2]string{
 
 // nodesInText fills in keys, which nobody uses.
 func nodesInText(text string) string {
-	return strings.NewReplacer("UUID", "8d3b1f4e-8d0c-4b7e-8c3a-0c5f1c6e1a11", "PBK", "jNXHt1yRo0vDuchQlIP6Z0ZvjT3KtzVI-T4E7RoLJS0",
+	const crt = "MIHLMH+gAwIBAgIBATAFBgMrZXAwDzENMAsGA1UEAxMEdGVzdDAgFw03MDAxMDEwMDAwMDBaGA8yMTAwMDEwMTAwMDAwMFowDzENMAsGA1UEAxMEdGVzdDAq" +
+		"MAUGAytlcAMhAOpKbGPinFIKvvVQexMuxfmVR3auvr57kkIe6mkURtIsMAUGAytlcANBAFKt5w6UAIAd7rcIEFza6pIMKJXBhYuPD+Q8IEtqHFrU38eLWyvD8Vgn" +
+		"gyHY3t1L7G8d31e3F3fVZTaJyoHksgc="
+	wrapped := base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{7}, 300))
+	lines := func(kind, body string) string {
+		return `"-----BEGIN ` + kind + `-----",` + regexp.MustCompile(`.{1,64}`).ReplaceAllString(body, `"$0",`) + `"-----END ` + kind + `-----"`
+	}
+	return strings.NewReplacer("CRTLINES", lines("CERTIFICATE", crt), "STATICKEY", strings.Repeat("0f", 256),
+		"STATICLINES", `"-----BEGIN OpenVPN Static key V1-----",`+strings.Repeat(`"`+strings.Repeat("0f", 16)+`",`, 16)+`"-----END OpenVPN Static key V1-----"`,
+		"WRAPPEDKEY", `"-----BEGIN OpenVPN tls-crypt-v2 client key-----\n`+wrapped+`\n-----END OpenVPN tls-crypt-v2 client key-----"`,
+		"WRAPPEDLINES", lines("OpenVPN tls-crypt-v2 client key", wrapped),
+		"UUID", "8d3b1f4e-8d0c-4b7e-8c3a-0c5f1c6e1a11", "PBK", "jNXHt1yRo0vDuchQlIP6Z0ZvjT3KtzVI-T4E7RoLJS0",
 		"PIN", strings.Repeat("a1", 32), "WGKEY", "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc=", "WGPUB", "CQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQk=",
 		"HOSTKEY", "AAAAC3NzaC1lZDI1NTE5AAAAIOpKbGPinFIKvvVQexMuxfmVR3auvr57kkIe6mkURtIs",
 		"PEMKEY", "MC4CAQAwBQYDK2VwBCIEIAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcH",
-		"PEMCRT", "MIHLMH+gAwIBAgIBATAFBgMrZXAwDzENMAsGA1UEAxMEdGVzdDAgFw03MDAxMDEwMDAwMDBaGA8yMTAwMDEwMTAwMDAwMFowDzENMAsGA1UEAxMEdGVzdDAq"+
-			"MAUGAytlcAMhAOpKbGPinFIKvvVQexMuxfmVR3auvr57kkIe6mkURtIsMAUGAytlcANBAFKt5w6UAIAd7rcIEFza6pIMKJXBhYuPD+Q8IEtqHFrU38eLWyvD8Vgn"+
-			"gyHY3t1L7G8d31e3F3fVZTaJyoHksgc=").Replace(text)
+		"PEMCRT", crt).Replace(text)
 }
 
 // nodesInPlan reads nodes the way they come out of a source.
@@ -286,17 +377,16 @@ func nodesInPlan(t *testing.T, texts ...string) *profile.Plan {
 // profile has for dae itself.
 func nodesInDae(t *testing.T, plan *profile.Plan, settings string) *dae {
 	t.Helper()
-	d := newDae(plan, parsed(t, "{"+settings+"}"))
+	d := newDae(Dae, plan, parsed(t, "global: {"+settings+"}"))
 	d.nodes()
 	return d
 }
 
 // nodesInSingBox gives what sing-box gets for nodes.
 func nodesInSingBox(plan *profile.Plan) *singbox {
-	s := newSingbox(plan)
-	s.resolver = "dns"
+	s := newSingbox(SingBox, plan)
 	for _, g := range plan.Groups {
-		s.tags[g.Name] = true
+		s.tags.Take(g.Name)
 	}
 	s.nodes()
 	return s
@@ -406,6 +496,49 @@ func TestNodesReadInSingBox(t *testing.T) {
 	}
 }
 
+// Some mistakes only show when sing-box starts, and then nothing works. None of
+// the nodes gets anywhere, on this machine or outside.
+func TestNodesStartInSingBox(t *testing.T) {
+	r := newReader(t, SingBox)
+	var nodes, names []string
+	for i, c := range nodesInCases {
+		if !strings.HasPrefix(c.singbox, "{") || strings.Contains(c.node, "./client") || strings.Contains(c.node, "~/.ssh") {
+			continue
+		}
+		text := strings.NewReplacer("https://b.example.com", "http://127.0.0.1:9", "./ts", t.TempDir()).Replace(nodesInText(c.node))
+		if strings.HasPrefix(c.node, "type: tailscale") && !strings.Contains(text, "control-url") {
+			continue
+		}
+		for _, d := range [][2]string{{"server", "127.0.0.1"}, {"port", "9"}, {"udp", "true"}} {
+			if !regexp.MustCompile(`(^|[,{] *)` + d[0] + ":").MatchString(text) {
+				text += ", " + d[0] + ": " + d[1]
+			}
+		}
+		names = append(names, fmt.Sprintf("n%d", i))
+		nodes = append(nodes, fmt.Sprintf("  - {name: n%d, %s}\n", i, text))
+	}
+	if len(nodes) < 60 {
+		t.Fatal("only", len(nodes), "nodes")
+	}
+	proxy := kerneltest.FreePort(t)
+	out, _, err := SingBox.Render(planned(t, fmt.Sprintf("mixed-port: %d\ntun: {enable: false}\ndns: {enable: true, nameserver: [%s]}\nproxies:\n%s"+
+		"proxy-groups: [{name: G, type: select, proxies: [%s]}]\nrules: ['MATCH,G']\n",
+		proxy, nameServer(t, 0, func(string) string { return "unknown" }), strings.Join(nodes, ""), strings.Join(names, ", ")), r.geoBase))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// It has to be there still when everything had its turn.
+	since := time.Now()
+	r.kernel.Start(t, t.TempDir(), out, func() bool {
+		if conn, err := net.Dial("tcp", fmt.Sprintf("127.0.0.1:%d", proxy)); err != nil {
+			since = time.Now()
+		} else {
+			conn.Close()
+		}
+		return time.Since(since) > time.Second
+	})
+}
+
 // Mio reads what it writes for a client as a node that comes to the same
 // again, so nothing on the way got lost or means something else.
 func TestNodesComeBack(t *testing.T) {
@@ -443,6 +576,7 @@ var nodesInHops = []string{
 	`name: hy2, type: hysteria2, server: 192.0.2.6, ports: 1-9, password: pw`,
 	`name: ssh, type: ssh, server: 192.0.2.7, username: root`,
 	`name: far, type: socks5, server: 192.0.2.8, dialer-proxy: http`,
+	`name: naive, type: naive, server: 192.0.2.10, username: u, password: pw`,
 	`name: loop, type: socks5, server: 192.0.2.9, dialer-proxy: loop`,
 }
 
@@ -459,6 +593,12 @@ func TestChainsInDae(t *testing.T) {
 		{`type: socks5`, "Groups", "socks5://a.example.com:443#n -> ss://none:x@192.0.2.1:443"},
 		{`type: socks5`, "Self", "socks5://a.example.com:443#n -> http://192.0.2.2:443"},
 		{`type: socks5`, "Empty", "前置代理在 dae 里不可用"},
+		// The first member that works, of one that does not.
+		{`type: socks5`, "Some", "socks5://a.example.com:443#n -> socks5://192.0.2.8:443 -> http://192.0.2.2:443"},
+		{`type: hysteria2, password: pw`, "Some", "hysteria2://pw@a.example.com:443#n -> socks5://192.0.2.8:443 -> http://192.0.2.2:443"},
+		{`type: anytls, password: pw`, "Group", "dae 不支持经过 Shadowsocks 节点连接 AnyTLS"},
+		{`type: socks5`, "None", "前置代理在 dae 里不可用"},
+		{`type: socks5`, "Circle", "前置代理互相引用"},
 		{`type: socks5`, "ssh", "前置代理在 dae 里不可用"},
 		{`type: socks5`, "gone", "前置代理在 dae 里不可用"},
 		{`type: socks5`, "loop", "前置代理互相引用"},
@@ -474,11 +614,19 @@ func TestChainsInDae(t *testing.T) {
 		{`type: ss, ` + pw2022, "vision", ss2022 + nodesInText(" -> vless://UUID@192.0.2.4:443?flow=xtls-rprx-vision&security=tls&sni=192.0.2.4&type=tcp")},
 		{`type: hysteria2, password: pw`, "anytls", "dae 不支持经过 AnyTLS 节点连接 Hysteria2"},
 		{`type: vless, uuid: UUID, network: ws`, "http", "dae 不支持经过 HTTP 节点连接不使用 TLS 的 WebSocket 等传输"},
+		{`type: trojan, password: pw`, "naive", "trojan://pw@a.example.com:443?sni=a.example.com#n -> naive+https://u:pw@192.0.2.10:443"},
+		{`type: naive, username: u, password: pw`, "naive", "naive+https://u:pw@a.example.com:443#n -> naive+https://u:pw@192.0.2.10:443"},
+		{`type: ss, ` + pw2022, "naive", ss2022 + " -> naive+https://u:pw@192.0.2.10:443"},
+		{`type: vless, uuid: UUID, network: ws`, "naive", nodesInText("vless://UUID@a.example.com:443?security=none&type=ws#n -> naive+https://u:pw@192.0.2.10:443")},
+		{`type: tuic, uuid: UUID, password: pw`, "naive", "dae 不支持经过 NaiveProxy 节点连接 TUIC"},
+		{`type: anytls, password: pw`, "naive", "dae 不支持经过 NaiveProxy 节点连接 AnyTLS"},
 		{`type: vless, uuid: UUID, network: ws`, "https", nodesInText("vless://UUID@a.example.com:443?security=none&type=ws#n -> https://192.0.2.3:443?sni=192.0.2.3")},
 	} {
 		plan := nodesInPlan(t, append([]string{c[0] + ", dialer-proxy: " + c[1]}, nodesInHops...)...)
 		plan.Groups = []profile.PlannedGroup{{Name: "Groups", Members: []string{"Group"}}, {Name: "Group", Members: []string{"ss", "http"}},
-			{Name: "Self", Members: []string{"n", "http"}}, {Name: "Empty"}}
+			{Name: "Self", Members: []string{"n", "http"}}, {Name: "Empty"},
+			{Name: "Some", Members: []string{"None", "n", "loop", "far", "ss"}}, {Name: "None", Members: []string{"ssh", "gone", "REJECT"}},
+			{Name: "Circle", Members: []string{"Circle", "loop"}}}
 		d := nodesInDae(t, plan, "")
 		got := ""
 		if d.labels["n"] != "" {
@@ -511,11 +659,11 @@ func TestChainsInSingBox(t *testing.T) {
 	s.groups()
 	detours, members := map[string]string{}, ""
 	for _, o := range s.outbounds {
-		if d := at(o, "detour"); d != nil {
-			detours[at(o, "tag").Value] = d.Value
+		if d := tree.Lookup(o, "detour"); d != nil {
+			detours[tree.Lookup(o, "tag").Value] = d.Value
 		}
-		if at(o, "tag").Value == "Group" {
-			members = nodesInJSON(t, at(o, "outbounds"))
+		if tree.Lookup(o, "tag").Value == "Group" {
+			members = nodesInJSON(t, tree.Lookup(o, "outbounds"))
 		}
 	}
 	// What goes through a group cannot be in it.
@@ -526,6 +674,7 @@ func TestChainsInSingBox(t *testing.T) {
 		t.Errorf("got %v, want %v", detours, want)
 	}
 	want := []string{
+		"一些 sing-box 程序不带 NaiveProxy，例如部分 Linux 版，它们会拒绝整份配置。sing-box version 列出的 Tags 里要有 with_naive_outbound",
 		"sing-box 不支持 ShadowsocksR 节点，已去掉 1 个节点：old",
 		"前置代理在 sing-box 里不可用，已去掉 2 个节点：c、d",
 		"以策略组为前置代理的节点不能又在这个组里，否则 sing-box 无法启动，已从组里去掉",
@@ -542,19 +691,22 @@ func TestNotesOnNodes(t *testing.T) {
 		`name: b, type: http, tls: true, headers: {X-A: b}, interface-name: eth0, routing-mark: 1, ip-version: ipv4-prefer, tfo: true, mptcp: true`,
 		`name: c, type: vless, uuid: UUID, tls: true, client-fingerprint: chrome, network: ws, ws-opts: {path: "/p?x=1", headers: {X-A: b}}, dialer-proxy: Group`,
 		`name: d, type: hysteria2, password: pw, ports: 1-9, dialer-proxy: a`,
-		`name: e, type: hysteria2, password: pw, ports: 1-9, hop-interval: 15-30`)
+		`name: e, type: hysteria2, password: pw, ports: 1-9, hop-interval: 3-30`,
+		`name: f, type: naive, username: u, password: pw, udp-over-tcp: true, extra-headers: "X-A: b"`,
+		`name: g, type: naive, username: u, password: pw, udp: false, udp-over-tcp: true`)
 	plan.Groups = []profile.PlannedGroup{{Name: "Group", Members: []string{"b"}}}
 	d := nodesInDae(t, plan, "")
 	want := []string{
-		"dae 的链式代理只能经过固定的节点：前置代理是策略组的节点，会固定经过它的默认成员",
+		"dae 的链式代理只能经过固定的节点：前置代理是策略组的节点，会固定经过它的默认成员，默认成员不能用时经过组里下一个能用的",
 		"dae 没有这些节点设置，已忽略：多路复用（smux）、UDP over TCP、WebSocket 请求头、出口网卡（interface-name）、路由标记（routing-mark）、IP 版本（ip-version）、" +
-			"TCP Fast Open（tfo）、HTTP 代理的请求头、传输层的请求头、WebSocket 和 gRPC 等节点的浏览器指纹（client-fingerprint）、经过前置代理的端口跳跃（ports）",
+			"TCP Fast Open（tfo）、HTTP 代理的请求头、传输层的请求头、WebSocket 和 gRPC 等节点的浏览器指纹（client-fingerprint）、经过前置代理的端口跳跃（ports）、" +
+			"NaiveProxy 的请求头（extra-headers）、NaiveProxy 的 UDP（udp-over-tcp）",
 	}
 	if got := nodesInNotes(d.list); !slices.Equal(got, want) {
 		t.Errorf("dae\n got %q\nwant %q", got, want)
 	}
 	global := d.global()
-	if got := nodesInJSON(t, obj("mptcp", at(global, "mptcp"), "udphop_interval", at(global, "udphop_interval"))); got != `{"mptcp":true,"udphop_interval":"15s"}` {
+	if got := nodesInJSON(t, obj("mptcp", tree.Lookup(global, "mptcp"), "udphop_interval", tree.Lookup(global, "udphop_interval"))); got != `{"mptcp":true,"udphop_interval":"5s"}` {
 		t.Error("dae", got)
 	}
 
@@ -569,7 +721,7 @@ func TestNotesOnNodes(t *testing.T) {
 		t.Errorf("sing-box\n got %q\nwant %q", got, want)
 	}
 	if got, want := nodesInJSON(t, s.outbounds[0]), `{"type":"http","tag":"n","server":"a.example.com","server_port":443,"headers":{"X-A":"b"},`+
-		`"bind_interface":"eth0","tcp_fast_open":true,"tcp_multi_path":true,"domain_resolver":{"server":"dns","strategy":"prefer_ipv4"}}`; got != want {
+		`"bind_interface":"eth0","tcp_fast_open":true,"tcp_multi_path":true,"domain_resolver":{"server":"system","strategy":"prefer_ipv4"}}`; got != want {
 		t.Errorf("sing-box\n got %s\nwant %s", got, want)
 	}
 }
@@ -606,21 +758,12 @@ func TestBrowsersInDae(t *testing.T) {
 	} {
 		d := nodesInDae(t, nodesInPlan(t, c.nodes...), c.settings)
 		global := d.global()
-		got := nodesInJSON(t, obj("tls_implementation", at(global, "tls_implementation"), "utls_imitate", at(global, "utls_imitate")))
+		got := nodesInJSON(t, obj("tls_implementation", tree.Lookup(global, "tls_implementation"), "utls_imitate", tree.Lookup(global, "utls_imitate")))
 		_, against, _ := strings.Cut(strings.Join(nodesInNotes(d.list), "\n"), "会连不上的有 ")
 		against, _, _ = strings.Cut(against, "\n")
 		if got != c.want || len(d.links) != c.usable || against != c.against {
 			t.Errorf("%s with %q: %s, %d links, against it %q\nwant %s, %d links, against it %q",
 				strings.Join(c.nodes, "\n"), c.settings, got, len(d.links), against, c.want, c.usable, c.against)
-		}
-	}
-}
-
-func TestBandwidthOfNodes(t *testing.T) {
-	for text, want := range map[string]int{"": 0, "fast": 0, "50": 50, "1 Gbps": 1000, "2 Tbps": 2000000, "12.5 MB/s": 100,
-		"1500 Kbps": 2, "1 Kbps": 1, "8000000 bps": 8} {
-		if got := mbps(text); got != want {
-			t.Errorf("%q: got %d, want %d", text, got, want)
 		}
 	}
 }

@@ -2,11 +2,35 @@ package node
 
 import (
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
 	"testing"
 )
+
+func TestDescribeUDP(t *testing.T) {
+	for _, c := range []struct {
+		node Node
+		want bool
+	}{
+		{Node{"type": "ss", "udp": true}, true},
+		{Node{"type": "ss"}, false},
+		{Node{"type": "ss", "smux": map[string]any{"enabled": true}}, true},
+		{Node{"type": "hysteria2"}, true},
+		{Node{"type": "http"}, false},
+		{Node{"type": "naive", "udp": true}, false},
+		{Node{"type": "naive", "udp-over-tcp": true}, false},
+		{Node{"type": "naive", "udp": true, "udp-over-tcp": true}, true},
+		// All there is of a link that cannot be used is its name.
+		{Node{"name": "x"}, false},
+		{Node{"type": "carrier-pigeon", "udp": true}, false},
+	} {
+		if got := Describe(c.node).UDP; got != c.want {
+			t.Errorf("%v: got %v", c.node, got)
+		}
+	}
+}
 
 func TestProcess(t *testing.T) {
 	nodes := []Node{
@@ -14,18 +38,12 @@ func TestProcess(t *testing.T) {
 		{"name": "HK 02", "type": "vmess"},
 		{"name": "US 01", "type": "ss"},
 		{"name": "剩余流量：10G", "type": "ss"},
-		{"name": "HK 01", "type": "ss"},
 		{"name": "JP 01", "type": "ss"},
 	}
-	r := Rules{
-		Filter: "US`HK", ExcludeFilter: "流量", ExcludeType: "VMess", DialerProxy: "relay",
-		Override: map[string]any{
-			"udp":               true,
-			"additional-prefix": "[A] ",
-			"proxy-name":        []any{map[string]any{"pattern": "(\\d+)$", "target": "#$1"}},
-		},
-	}
-	outcomes, err := Process(nodes, r)
+	outcomes, err := Process(nodes, Processing{
+		Filter: "US`HK", ExcludeFilter: "流量", ExcludeType: "VMess", Dialer: "relay",
+		Rename: []Rename{{"(\\d+)$", "#$1"}}, Prefix: "[A] ", Set: map[string]bool{"udp": true},
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -37,12 +55,12 @@ func TestProcess(t *testing.T) {
 		}
 		got = append(got, o.Name+" → "+o.Node["name"].(string))
 		if o.Node["dialer-proxy"] != "relay" || o.Node["udp"] != true {
-			t.Errorf("%v: override not applied", o.Node)
+			t.Errorf("%v: not all of it was done", o.Node)
 		}
 	}
 	want := []string{
 		"US 01 → [A] US #01", "HK 01 → [A] HK #01",
-		"HK 02 ✗ type", "剩余流量：10G ✗ exclude", "HK 01 ✗ duplicate", "JP 01 ✗ filter",
+		"HK 02 ✗ exclude-type", "剩余流量：10G ✗ exclude-filter", "JP 01 ✗ filter",
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("outcomes\n%v\nwant\n%v", got, want)
@@ -50,15 +68,36 @@ func TestProcess(t *testing.T) {
 	if nodes[0]["name"] != "HK 01" {
 		t.Error("input was modified")
 	}
-	if _, err := Process(nodes, Rules{Filter: "("}); err == nil {
-		t.Error("bad filter accepted")
+	for key, p := range map[string]Processing{"filter": {Filter: "("}, "exclude-filter": {ExcludeFilter: "a`("},
+		"override.proxy-name": {Rename: []Rename{{"(", ""}}}} {
+		err := p.Check()
+		if rule := (*RuleError)(nil); !errors.As(err, &rule) || rule.Key != key || err.Error() != key+" 的正则表达式「(」有误：括号未闭合" {
+			t.Errorf("%s: %v", key, err)
+		}
 	}
-	if err := CheckOverride(map[string]any{"proxy-name": []any{map[string]any{"pattern": "("}}}); err == nil {
-		t.Error("bad rename accepted")
+	for _, p := range []Processing{{Flag: "wave"}, {Set: map[string]bool{"ip-version": true}}} {
+		if p.Check() == nil {
+			t.Errorf("%+v passed", p)
+		}
 	}
-	all, _ := Process(nodes, Rules{})
-	if len(all) != 6 || all[4].Node == nil || all[5].Dropped != "duplicate" {
+	all, _ := Process(nodes, Processing{})
+	if len(all) != 5 || slices.ContainsFunc(all, func(o Outcome) bool { return o.Node == nil }) {
 		t.Errorf("no filters: %+v", all)
+	}
+}
+
+// Renaming leaves no spaces around a name, and never nothing at all.
+func TestProcessNames(t *testing.T) {
+	for want, p := range map[string]Processing{
+		"HK":      {Rename: []Rename{{"01", ""}}},
+		"01":      {Rename: []Rename{{"HK", ""}}},
+		"HK 01":   {Rename: []Rename{{".*", ""}}},
+		"A HK 01": {Prefix: " A ", Suffix: "  "},
+	} {
+		out, err := Process([]Node{{"name": "HK 01", "type": "ss"}}, p)
+		if err != nil || out[0].Node["name"] != want {
+			t.Errorf("%+v: %v %v, want %q", p, out, err, want)
+		}
 	}
 }
 
@@ -66,22 +105,22 @@ func TestProcess(t *testing.T) {
 // whatever that one is called now.
 func TestProcessChains(t *testing.T) {
 	nodes := []Node{
+		{"name": "Last", "type": "ss", "dialer-proxy": "Exit"},
 		{"name": "Relay", "type": "ss"},
 		{"name": "Exit", "type": "ss", "dialer-proxy": "Relay"},
 		{"name": "Other", "type": "ss", "dialer-proxy": "Elsewhere"},
 	}
-	rename := map[string]any{"additional-prefix": "[A] "}
 	for name, c := range map[string]struct {
-		rules Rules
-		want  []string
+		Processing
+		want []string
 	}{
-		"renamed":       {Rules{Override: rename}, []string{"<nil>", "[A] Relay", "Elsewhere"}},
-		"as they were":  {Rules{}, []string{"<nil>", "Relay", "Elsewhere"}},
-		"left out":      {Rules{Override: rename, ExcludeFilter: "Relay"}, []string{"Relay", "Elsewhere"}},
-		"through a new": {Rules{Override: rename, DialerProxy: "Relay"}, []string{"Relay", "Relay", "Relay"}},
-		"overridden":    {Rules{Override: map[string]any{"dialer-proxy": "Exit"}}, []string{"Exit", "Exit", "Exit"}},
+		"renamed":      {Processing{Prefix: "[A] "}, []string{"[A] Exit", "<nil>", "[A] Relay", "Elsewhere"}},
+		"as they were": {Processing{}, []string{"Exit", "<nil>", "Relay", "Elsewhere"}},
+		// They cannot do without it.
+		"left out":      {Processing{Prefix: "[A] ", ExcludeFilter: "Relay"}, []string{"Elsewhere"}},
+		"through a new": {Processing{Prefix: "[A] ", ExcludeFilter: "Exit", Dialer: "Relay"}, []string{"Relay", "Relay", "Relay"}},
 	} {
-		outcomes, err := Process(nodes, c.rules)
+		outcomes, err := Process(nodes, c.Processing)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -93,8 +132,16 @@ func TestProcessChains(t *testing.T) {
 			t.Errorf("%s: through %v, want %v", name, got, c.want)
 		}
 	}
-	if nodes[1]["dialer-proxy"] != "Relay" {
+	if nodes[2]["dialer-proxy"] != "Relay" {
 		t.Error("input was modified")
+	}
+	var why []string
+	outcomes, _ := Process(nodes, Processing{ExcludeFilter: "Relay"})
+	for _, o := range outcomes {
+		why = append(why, strings.TrimSpace(o.Name+" "+o.Dropped))
+	}
+	if want := []string{"Other", "Last dialer-proxy", "Relay exclude-filter", "Exit dialer-proxy"}; !slices.Equal(why, want) {
+		t.Errorf("%q, want %q", why, want)
 	}
 }
 
@@ -103,7 +150,7 @@ func TestProcessChains(t *testing.T) {
 func TestProcessUDPOfSnell(t *testing.T) {
 	nodes := []Node{{"name": "a", "type": "snell"}, {"name": "b", "type": "snell", "version": 2},
 		{"name": "c", "type": "snell", "version": 3}, {"name": "d", "type": "ss"}}
-	outcomes, err := Process(nodes, Rules{Override: map[string]any{"udp": true}})
+	outcomes, err := Process(nodes, Processing{Set: map[string]bool{"udp": true}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -139,6 +186,17 @@ func TestParse(t *testing.T) {
 	}
 	if want := []string{"not a link: 不是分享链接", "foo://bar: 不支持 foo:// 链接"}; !slices.Equal(reasons, want) {
 		t.Errorf("skipped %v, want %v", reasons, want)
+	}
+	// Lines for the app, which only say something about the subscription.
+	news := "STATUS=剩余流量：100GB,到期：2027-01-01\nREMARKS=Airport\nREMARKS=Airport,Pro\n"
+	if r, err := Parse([]byte(news + links)); err != nil || len(r.Skipped) != 5 || len(r.Refused()) != 1 {
+		t.Errorf("news: %+v %v", r, err)
+	}
+	// When none of the nodes can be used, there is a reason to give.
+	for _, body := range []string{"foo://bar\n", "foo://bar?a=b#JP: 01\n", base64.StdEncoding.EncodeToString([]byte("foo://bar\n"))} {
+		if r, err := Parse([]byte(body)); err != nil || len(r.Refused()) != 1 || r.Refused()[0].Reason != "不支持 foo:// 链接" {
+			t.Errorf("%s: %+v %v", body, r, err)
+		}
 	}
 	for body, want := range map[string]string{
 		"":                      "空的",
@@ -177,6 +235,15 @@ func TestParsePasted(t *testing.T) {
 		if _, err := ParsePasted(text); err == nil {
 			t.Errorf("%q accepted", text)
 		}
+	}
+	// An address of the web is no node lost, but worth a word when there is
+	// nothing else.
+	r, err = ParsePasted(links + "https://www.example.com\n")
+	if err != nil || len(r.Skipped) != 3 || len(r.Refused()) != 1 {
+		t.Errorf("with a website: %+v %v", r, err)
+	}
+	if _, err := ParsePasted("https://www.example.com/sub?token=x"); err == nil || err.Error() != "这是网址，不是节点链接" {
+		t.Errorf("a website: %v", err)
 	}
 	// This is a node that lacks something, and nothing else than a node.
 	for _, text := range []string{"- {name: a}", "proxies: [{name: a}]", "{name: a, server: a.example.com}",

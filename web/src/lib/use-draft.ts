@@ -1,6 +1,20 @@
 import { useState, type ChangeEvent, type KeyboardEvent } from 'react'
 import { flushSync } from 'react-dom'
 
+import { composing } from './keys'
+
+// Going back or away takes no focus from a field: what is typed in it would be
+// lost. Whoever else listens finds it saved.
+if (typeof window !== 'undefined')
+  for (const leaving of ['popstate', 'beforeunload'])
+    window.addEventListener(
+      leaving,
+      () => {
+        if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur()
+      },
+      { capture: true },
+    )
+
 interface Draft {
   text: string
   /** Once it could not be saved: the value it was typed over. */
@@ -42,7 +56,7 @@ export function useDraft(
       onChange: (e: ChangeEvent<HTMLInputElement>) => show(e.target.value),
       onBlur: finish,
       onKeyDown: (e: KeyboardEvent<HTMLInputElement>) => {
-        if (e.nativeEvent.isComposing) return
+        if (composing(e)) return
         if (e.key === 'Enter') {
           e.preventDefault()
           finish()

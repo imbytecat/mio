@@ -2,7 +2,6 @@ import {
   CircleHelpIcon,
   EyeOffIcon,
   GaugeIcon,
-  GripVerticalIcon,
   LifeBuoyIcon,
   MousePointerClickIcon,
   ScaleIcon,
@@ -10,14 +9,14 @@ import {
 import { useEffect, useMemo, useRef, type ReactNode } from 'react'
 
 import { ProblemMark } from '@/components/problems'
-import { SortableList, uniqueIds, useRow } from '@/components/ui/sortable'
+import { Grip, SortableList, uniqueIds, useRow } from '@/components/ui/sortable'
 import type { Diagnostic, GroupMembers } from '@/lib/types'
-import { cn } from '@/lib/utils'
+import { cn, formatCount } from '@/lib/utils'
 import { useDoc, useEditor } from '@/store/editor'
 
 import { isGroupType, memberCount, TYPE_INFO, waitingFor, type GroupView } from './model'
 
-export function TypeIcon({ type, className }: { type: string; className?: string | undefined }) {
+function TypeIcon({ type, className }: { type: string; className?: string | undefined }) {
   const cls = cn('size-4 shrink-0', className)
   switch (type) {
     case 'select':
@@ -33,14 +32,14 @@ export function TypeIcon({ type, className }: { type: string; className?: string
   }
 }
 
-export function typeLabel(type: string): string {
+function typeLabel(type: string): string {
   if (isGroupType(type)) return TYPE_INFO[type].label
   return type ? `未知类型 ${type}` : '未设置类型'
 }
 
 function memberSummary(count: number, downloading: boolean): string {
-  if (downloading) return `${count} 个成员，订阅加载中`
-  return count === 0 ? '暂无成员' : `${count} 个成员`
+  if (count === 0 && !downloading) return '没有成员'
+  return `${formatCount(count)} 个成员${downloading ? '，来源下载中' : ''}`
 }
 
 function Row({
@@ -63,23 +62,23 @@ function Row({
 }) {
   const { row, grip, dragging } = useRow(id, !draggable)
   return (
-    <div
-      {...row}
-      data-group={group.name}
-      className={cn('group/row relative', dragging && 'opacity-40')}
-    >
+    <div {...row} data-group className={cn('group/row relative', dragging && 'opacity-40')}>
       <button
         type="button"
         onClick={onSelect}
         aria-current={selected ? 'true' : undefined}
         className={cn(
           'relative flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/40',
+          // On phones the list is on a page of its own, where none is open.
           selected
-            ? 'bg-accent before:absolute before:inset-y-2 before:left-0 before:w-0.5 before:rounded-full before:bg-brand'
+            ? 'md:bg-accent md:before:absolute md:before:inset-y-2 md:before:left-0 md:before:w-0.5 md:before:rounded-full md:before:bg-brand'
             : 'hover:bg-muted/60',
         )}
       >
-        <TypeIcon type={group.type} className={selected ? undefined : 'text-muted-foreground'} />
+        <TypeIcon
+          type={group.type}
+          className={selected ? 'max-md:text-muted-foreground' : 'text-muted-foreground'}
+        />
         <span className="grid min-w-0 flex-1">
           <span className="truncate text-sm font-medium">{group.name || '（未命名）'}</span>
           <span className="truncate text-xs text-muted-foreground">
@@ -92,14 +91,11 @@ function Row({
         <ProblemMark problems={problems} />
       </button>
       {draggable && (
-        <button
-          type="button"
-          {...grip}
-          aria-label={`调整「${group.name}」的顺序`}
-          className="absolute top-1/2 -left-4 flex h-7 w-4 -translate-y-1/2 cursor-grab touch-none items-center justify-center rounded text-muted-foreground/50 opacity-0 outline-none group-hover/row:opacity-100 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring/40 active:cursor-grabbing [@media(hover:none)]:opacity-100"
-        >
-          <GripVerticalIcon className="size-3.5" />
-        </button>
+        <Grip
+          grip={grip}
+          label={`调整「${group.name}」的顺序`}
+          className="absolute top-1/2 -left-4 w-4 -translate-y-1/2 opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
+        />
       )}
     </div>
   )
@@ -117,11 +113,12 @@ export function GroupList({
   footer,
 }: {
   groups: GroupView[]
-  selected: string | null
+  /** The position of the one that is open, -1 for none. */
+  selected: number
   members: Record<string, GroupMembers> | undefined
   problems: (index: number) => Diagnostic[]
   readOnly: boolean
-  onSelect: (name: string) => void
+  onSelect: (position: number) => void
   /** Moves the group at list position from to position to. */
   onMove: (from: number, to: number) => void
   header?: ReactNode
@@ -134,17 +131,13 @@ export function GroupList({
 
   // Keep the selected group in view, e.g. after a jump from a reference.
   useEffect(() => {
-    if (!selected) return
-    const el = scrollRef.current?.querySelector(`[data-group="${globalThis.CSS.escape(selected)}"]`)
-    el?.scrollIntoView({ block: 'nearest' })
+    const rows = scrollRef.current?.querySelectorAll('[data-group]')
+    rows?.[selected]?.scrollIntoView({ block: 'nearest' })
   }, [selected])
 
-  const summary = (of: GroupMembers | undefined, group: GroupView) =>
+  const summary = (of: GroupMembers | undefined) =>
     of &&
-    memberSummary(
-      memberCount(group, of.members),
-      waitingFor(doc, of.pending, states).downloading !== undefined,
-    )
+    memberSummary(memberCount(of), waitingFor(doc, of.pending, states).downloading !== undefined)
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -166,11 +159,11 @@ export function GroupList({
                 key={ids[i]}
                 id={ids[i]!}
                 group={g}
-                selected={g.name === selected}
-                members={summary(members?.[g.name], g)}
+                selected={i === selected}
+                members={summary(members?.[g.name])}
                 problems={problems(g.index)}
                 draggable={!readOnly && groups.length > 1}
-                onSelect={() => onSelect(g.name)}
+                onSelect={() => onSelect(i)}
               />
             ))}
           </div>

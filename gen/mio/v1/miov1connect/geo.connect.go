@@ -27,6 +27,9 @@ const (
 	// GeoServiceListGeoDatabasesProcedure is the procedure name of the GeoService's ListGeoDatabases
 	// RPC.
 	GeoServiceListGeoDatabasesProcedure = "/mio.v1.GeoService/ListGeoDatabases"
+	// GeoServiceUpdateGeoDatabaseProcedure is the procedure name of the GeoService's UpdateGeoDatabase
+	// RPC.
+	GeoServiceUpdateGeoDatabaseProcedure = "/mio.v1.GeoService/UpdateGeoDatabase"
 	// GeoServiceRefreshGeoDatabaseProcedure is the procedure name of the GeoService's
 	// RefreshGeoDatabase RPC.
 	GeoServiceRefreshGeoDatabaseProcedure = "/mio.v1.GeoService/RefreshGeoDatabase"
@@ -41,6 +44,13 @@ var (
 			StreamType: connect.StreamTypeUnary,
 			Schema:     v1.File_mio_v1_geo_proto.Services().ByName("GeoService").Methods().ByName("ListGeoDatabases"),
 			Procedure:  GeoServiceListGeoDatabasesProcedure,
+		}
+	})
+	geoServiceUpdateGeoDatabaseSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_mio_v1_geo_proto.Services().ByName("GeoService").Methods().ByName("UpdateGeoDatabase"),
+			Procedure:  GeoServiceUpdateGeoDatabaseProcedure,
 		}
 	})
 	geoServiceRefreshGeoDatabaseSpec = sync.OnceValue(func() connect.Spec {
@@ -62,6 +72,7 @@ var (
 // GeoServiceClient is a client for the mio.v1.GeoService service.
 type GeoServiceClient interface {
 	ListGeoDatabases(context.Context, *v1.ListGeoDatabasesRequest) (*v1.ListGeoDatabasesResponse, error)
+	UpdateGeoDatabase(context.Context, *v1.UpdateGeoDatabaseRequest) (*v1.UpdateGeoDatabaseResponse, error)
 	RefreshGeoDatabase(context.Context, *v1.RefreshGeoDatabaseRequest) (*v1.RefreshGeoDatabaseResponse, error)
 	ListGeoSiteCodes(context.Context, *v1.ListGeoSiteCodesRequest) (*v1.ListGeoSiteCodesResponse, error)
 }
@@ -75,6 +86,7 @@ func NewGeoServiceClient(client *connect.Client) GeoServiceClient {
 // GeoServiceHandler is an implementation of the mio.v1.GeoService service.
 type GeoServiceHandler interface {
 	ListGeoDatabases(context.Context, *v1.ListGeoDatabasesRequest) (*v1.ListGeoDatabasesResponse, error)
+	UpdateGeoDatabase(context.Context, *v1.UpdateGeoDatabaseRequest) (*v1.UpdateGeoDatabaseResponse, error)
 	RefreshGeoDatabase(context.Context, *v1.RefreshGeoDatabaseRequest) (*v1.RefreshGeoDatabaseResponse, error)
 	ListGeoSiteCodes(context.Context, *v1.ListGeoSiteCodesRequest) (*v1.ListGeoSiteCodesResponse, error)
 }
@@ -84,6 +96,7 @@ func RegisterGeoServiceHandler(server *connect.Server, svc GeoServiceHandler) {
 	adapter := geoServiceHandler{svc: svc}
 	server.Register(
 		connect.Method{Spec: geoServiceListGeoDatabasesSpec(), Handler: adapter.listGeoDatabases},
+		connect.Method{Spec: geoServiceUpdateGeoDatabaseSpec(), Handler: adapter.updateGeoDatabase},
 		connect.Method{Spec: geoServiceRefreshGeoDatabaseSpec(), Handler: adapter.refreshGeoDatabase},
 		connect.Method{Spec: geoServiceListGeoSiteCodesSpec(), Handler: adapter.listGeoSiteCodes},
 	)
@@ -94,6 +107,10 @@ type UnimplementedGeoServiceHandler struct{}
 
 func (UnimplementedGeoServiceHandler) ListGeoDatabases(context.Context, *v1.ListGeoDatabasesRequest) (*v1.ListGeoDatabasesResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "mio.v1.GeoService.ListGeoDatabases is not implemented")
+}
+
+func (UnimplementedGeoServiceHandler) UpdateGeoDatabase(context.Context, *v1.UpdateGeoDatabaseRequest) (*v1.UpdateGeoDatabaseResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "mio.v1.GeoService.UpdateGeoDatabase is not implemented")
 }
 
 func (UnimplementedGeoServiceHandler) RefreshGeoDatabase(context.Context, *v1.RefreshGeoDatabaseRequest) (*v1.RefreshGeoDatabaseResponse, error) {
@@ -111,6 +128,14 @@ type geoServiceClient struct {
 func (c *geoServiceClient) ListGeoDatabases(ctx context.Context, req *v1.ListGeoDatabasesRequest) (*v1.ListGeoDatabasesResponse, error) {
 	var res v1.ListGeoDatabasesResponse
 	if err := c.client.CallUnary(ctx, geoServiceListGeoDatabasesSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *geoServiceClient) UpdateGeoDatabase(ctx context.Context, req *v1.UpdateGeoDatabaseRequest) (*v1.UpdateGeoDatabaseResponse, error) {
+	var res v1.UpdateGeoDatabaseResponse
+	if err := c.client.CallUnary(ctx, geoServiceUpdateGeoDatabaseSpec(), req, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -140,6 +165,18 @@ func (h geoServiceHandler) listGeoDatabases(ctx context.Context, _ connect.Spec,
 		return err
 	}
 	res, err := h.svc.ListGeoDatabases(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h geoServiceHandler) updateGeoDatabase(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.UpdateGeoDatabaseRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.UpdateGeoDatabase(ctx, &req)
 	if err != nil {
 		return err
 	}

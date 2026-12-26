@@ -12,12 +12,12 @@ import {
   SwitchRow,
   TextRow,
 } from '@/components/form/fields'
-import { commit, mapAt, useLocked, useSetting, type Path } from '@/components/form/model'
+import { commit, mapAt, useSetting, type Path } from '@/components/form/model'
 import { FormPage, PageProblems } from '@/components/form/page'
 import { Button } from '@/components/ui/button'
 import { Switch, Tooltip, type Option } from '@/components/ui/menu'
-import { bool, keyOf } from '@/lib/yaml'
-import { useDoc } from '@/store/editor'
+import { bool, keyOf } from '@/lib/yaml/values'
+import { useDoc, useLocked } from '@/store/editor'
 
 const PORT = { min: 0, max: 65535 }
 
@@ -248,11 +248,12 @@ function Profile() {
 
 // TUN -------------------------------------------------------------------------------
 
-const STACKS: Option<'' | 'mixed' | 'gvisor' | 'system'>[] = [
+const STACKS: Option<'' | 'mixed' | 'gvisor' | 'system' | 'mips'>[] = [
   { value: '', label: '自动', hint: '由客户端选择' },
   { value: 'mixed', label: 'mixed', hint: 'TCP 使用 system，UDP 使用 gVisor' },
   { value: 'gvisor', label: 'gvisor', hint: '用户态网络栈，兼容性好' },
   { value: 'system', label: 'system', hint: '系统网络栈，性能好' },
+  { value: 'mips', label: 'mips', hint: 'Mihomo 自带的用户态网络栈' },
 ]
 
 function Tun() {
@@ -359,47 +360,6 @@ function Sniffer() {
   )
 }
 
-// GEO data -------------------------------------------------------------------------
-
-// Where Mio gets each database when geox-url does not say (internal/profile/compile.go).
-const GEOX = [
-  {
-    key: 'geoip',
-    label: 'GeoIP（DAT）下载地址',
-    def: 'https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/geoip.dat',
-  },
-  {
-    key: 'geosite',
-    label: 'GeoSite 下载地址',
-    def: 'https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/geosite.dat',
-  },
-  {
-    key: 'mmdb',
-    label: 'GeoIP（MMDB）下载地址',
-    def: 'https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/geoip.metadb',
-  },
-  {
-    key: 'asn',
-    label: 'ASN 下载地址',
-    def: 'https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/GeoLite2-ASN.mmdb',
-  },
-]
-
-function Geo() {
-  return (
-    <Section
-      defaultOpen={false}
-      id="general.geo"
-      title="GEO 数据库"
-      description="GEOIP、GEOSITE 等规则使用的数据库。Mio 负责下载和缓存，可在「规则库」查看状态。"
-    >
-      {GEOX.map((g) => (
-        <TextRow key={g.key} path={['geox-url', g.key]} label={g.label} placeholder={g.def} wide />
-      ))}
-    </Section>
-  )
-}
-
 function Hosts() {
   return (
     <Section
@@ -431,7 +391,6 @@ export function GeneralPage() {
       <Profile />
       <Tun />
       <Sniffer />
-      <Geo />
       <Hosts />
     </FormPage>
   )

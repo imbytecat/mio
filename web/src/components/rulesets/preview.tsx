@@ -1,98 +1,73 @@
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { useVirtualizer } from '@tanstack/react-virtual'
-import {
-  AlertCircleIcon,
-  ChevronDownIcon,
-  CornerDownRightIcon,
-  WandSparklesIcon,
-} from 'lucide-react'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { AlertCircleIcon } from 'lucide-react'
+import { useMemo, useRef, useState, type ReactNode } from 'react'
 
-import { Button } from '@/components/ui/button'
+import { LinesLeftOut } from '@/components/lines-left-out'
 import { SearchInput } from '@/components/ui/input'
+import { Facts } from '@/components/ui/item'
 import { Segmented } from '@/components/ui/menu'
 import { Badge, Mono, Spinner } from '@/components/ui/misc'
 import { api, errorMessage } from '@/lib/api'
 import { downloading } from '@/lib/library'
-import type { Behavior, RuleSetSpec, RuleSetView } from '@/lib/types'
+import type { RuleSetSpec, RuleSetView } from '@/lib/types'
 import { useDebounced } from '@/lib/use-debounced'
-import { cn, formatCount, timeAgo } from '@/lib/utils'
+import { useLast } from '@/lib/use-last'
+import { formatCount, timeAgo } from '@/lib/utils'
 
-import { BEHAVIOR, betterBehavior, SKIP_KIND, skippedLines } from './model'
+import { SKIP_KIND, skippedLines } from './model'
 
 /**
- * What Mio reads from a rule set as it is being edited: the entries devices
- * get, the lines they were converted from, and every line left out with the
- * reason.
+ * What Mio reads from a rule set as it is being edited: its rules, the
+ * lines they were written as, and every line left out with the reason.
  */
 export function RuleSetPreview({
+  id,
   spec,
-  behavior,
-  onBehavior,
-  autoFit,
 }: {
+  /** The set being edited; '' for a new one. */
+  id: string
   /** Null while there is nothing to read, such as no address yet. */
   spec: RuleSetSpec | null
-  behavior: Behavior
-  onBehavior: (b: Behavior) => void
-  /** Switch to the behavior that uses the most lines without asking. */
-  autoFit: boolean
 }) {
   // The name and note change nothing about the rules.
-  const key = useDebounced(spec ? JSON.stringify({ ...spec, name: 'x', note: '' }) : '', 400)
+  const settled = useDebounced(spec ? JSON.stringify({ ...spec, name: 'x', note: '' }) : '', 400)
+  const asked = useMemo(() => (settled ? (JSON.parse(settled) as RuleSetSpec) : null), [settled])
   const [query, setQuery] = useState('')
   const search = useDebounced(query.trim(), 250)
 
   const preview = useQuery({
-    queryKey: ['ruleset-preview', key, search],
-    queryFn: ({ signal }) => api.previewRuleSet(JSON.parse(key) as RuleSetSpec, search, signal),
-    enabled: key !== '',
-    placeholderData: keepPreviousData,
+    queryKey: ['ruleset-preview', id, settled, search],
+    queryFn: ({ signal }) => api.previewRuleSet(id, asked!, search, signal),
+    enabled: asked !== null,
     retry: false,
     refetchInterval: (q) => (downloading(q.state.data?.state) ? 1000 : false),
   })
-  const view = key ? preview.data : undefined
-  const better = view ? betterBehavior(view, behavior) : null
+  const last = useLast(preview.data, asked?.url)
+  // What another address had is not in this set.
+  const answered = asked !== null && asked.url === spec?.url
+  const view = answered ? last : null
 
-  useEffect(() => {
-    if (autoFit && better && !preview.isPlaceholderData) onBehavior(better.behavior)
-  }, [autoFit, better, preview.isPlaceholderData, onBehavior])
+  let body: ReactNode
+  if (!spec) body = <Placeholder>填写后可以在这里看到规则。</Placeholder>
+  else if (answered && preview.error) body = <Problem>{errorMessage(preview.error)}</Problem>
+  else if (!view || view.state.status === 'pending')
+    body = (
+      <Placeholder>
+        <Spinner className="size-3.5" />
+        {view ? '正在下载…' : '正在读取…'}
+      </Placeholder>
+    )
+  else if (view.state.status === 'error') body = <Problem>{view.state.error ?? '无法读取'}</Problem>
+  else body = <Result view={view} query={query} onQuery={setQuery} searching={search !== ''} />
 
   return (
-    <section className="grid min-w-0 content-start gap-3">
-      <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-        <h3 className="text-sm font-medium">解析结果</h3>
-        {view?.state.format && <Badge variant="outline">{view.state.format}</Badge>}
+    <section className="flex h-full min-w-0 flex-col gap-3">
+      <div className="flex min-h-5 min-w-0 items-center gap-2 max-md:hidden">
+        <h3 className="text-sm font-medium">内容</h3>
         {preview.isFetching && <Spinner className="size-3.5 text-muted-foreground" />}
       </div>
-
-      {!spec ? (
-        <Placeholder>输入地址或规则内容后可预览解析结果。</Placeholder>
-      ) : preview.error ? (
-        <Problem>{errorMessage(preview.error)}</Problem>
-      ) : !view ? (
-        <Placeholder>
-          <Spinner className="size-3.5" />
-          正在读取…
-        </Placeholder>
-      ) : view.state.status === 'pending' ? (
-        <Placeholder>
-          <Spinner className="size-3.5" />
-          正在下载…
-        </Placeholder>
-      ) : view.state.status === 'error' ? (
-        <Problem>{view.state.error ?? '无法读取'}</Problem>
-      ) : (
-        <Result
-          view={view}
-          behavior={behavior}
-          better={autoFit ? null : better}
-          onBehavior={onBehavior}
-          query={query}
-          onQuery={setQuery}
-          searching={search !== ''}
-        />
-      )}
+      {body}
     </section>
   )
 }
@@ -116,17 +91,11 @@ function Problem({ children }: { children: ReactNode }) {
 
 function Result({
   view,
-  behavior,
-  better,
-  onBehavior,
   query,
   onQuery,
   searching,
 }: {
   view: RuleSetView
-  behavior: Behavior
-  better: { behavior: Behavior; gain: number } | null
-  onBehavior: (b: Behavior) => void
   query: string
   onQuery: (q: string) => void
   searching: boolean
@@ -134,54 +103,49 @@ function Result({
   const [tab, setTab] = useState<'entries' | 'skipped'>('entries')
   const { state } = view
   const skipped = skippedLines(view)
+  // Everything was read, unless a search found nothing among what was not.
+  const complete = skipped === 0 && !state.skipped
   return (
     <>
       <p className="text-xs text-muted-foreground">
-        有效规则 {formatCount(state.count)} 条
-        {view.converted > 0 && `，已转换 ${formatCount(view.converted)} 条`}
-        {state.skipped ? `；${formatCount(state.skipped)} 行已跳过` : ''}
-        {state.fetched ? ` · ${timeAgo(state.fetched)}下载` : ''}
-        {state.status === 'stale' && (
-          <span className="text-warning"> · 最近一次更新失败：{state.error}</span>
-        )}
-      </p>
-
-      {better && (
-        <div className="flex flex-wrap items-center gap-2 rounded-lg bg-brand/5 px-3 py-2 text-sm">
-          <WandSparklesIcon className="size-4 shrink-0 text-brand" />
-          <span className="min-w-0 flex-1">
-            切换为「{BEHAVIOR[better.behavior].label}」可多解析 {formatCount(better.gain)} 行
-          </span>
-          <Button size="xs" variant="outline" onClick={() => onBehavior(better.behavior)}>
-            切换为{BEHAVIOR[better.behavior].label}
-          </Button>
-        </div>
-      )}
-
-      <div className="flex flex-wrap items-center gap-2">
-        <Segmented
-          size="sm"
-          value={tab}
-          onChange={setTab}
-          options={[
-            {
-              value: 'entries',
-              label: `规则 ${formatCount(searching ? view.matched : state.count)}`,
-            },
-            { value: 'skipped', label: `已跳过 ${formatCount(skipped)}` },
+        <Facts
+          of={[
+            state.format,
+            `${formatCount(state.count)} 条规则`,
+            state.skipped && `跳过 ${formatCount(state.skipped)} 行`,
+            state.fetched && `${timeAgo(state.fetched)}下载`,
+            state.status === 'stale' && (
+              <span className="text-warning">最近一次更新失败：{state.error}</span>
+            ),
           ]}
         />
+      </p>
+      <div className="flex flex-wrap items-center gap-2">
+        {!complete && (
+          <Segmented
+            size="sm"
+            aria-label="显示哪些规则"
+            value={tab}
+            onChange={setTab}
+            options={[
+              {
+                value: 'entries',
+                label: `规则 ${formatCount(searching ? view.matched : state.count)}`,
+              },
+              { value: 'skipped', label: `跳过 ${formatCount(skipped)}` },
+            ]}
+          />
+        )}
         <SearchInput
           value={query}
           onChange={onQuery}
           placeholder="搜索规则或原文"
-          aria-label="搜索解析结果"
+          aria-label="搜索规则"
           className="min-w-40 flex-1"
         />
       </div>
-
-      {tab === 'entries' ? (
-        <Entries view={view} behavior={behavior} searching={searching} />
+      {tab === 'entries' || complete ? (
+        <Entries view={view} searching={searching} />
       ) : (
         <Skipped view={view} searching={searching} />
       )}
@@ -190,39 +154,28 @@ function Result({
 }
 
 const ROW = 30
-const ROW_FROM = 48
 
-function Entries({
-  view,
-  behavior,
-  searching,
-}: {
-  view: RuleSetView
-  behavior: Behavior
-  searching: boolean
-}) {
+function Entries({ view, searching }: { view: RuleSetView; searching: boolean }) {
   const rows = view.entries
   const scrollRef = useRef<HTMLDivElement>(null)
   const virtualizer = useVirtualizer({
     count: rows.length,
     getScrollElement: () => scrollRef.current,
-    estimateSize: (i) => (rows[i]?.from ? ROW_FROM : ROW),
+    estimateSize: () => ROW,
     overscan: 16,
   })
   if (rows.length === 0) {
     return (
       <Placeholder>
-        {searching
-          ? '未找到匹配的规则。'
-          : `未找到符合「${BEHAVIOR[behavior].label}」类型的规则，请查看「已跳过」。`}
+        {searching ? '未找到匹配的规则。' : '没有可以使用的规则，请查看「跳过」中的原因。'}
       </Placeholder>
     )
   }
   return (
-    <div className="grid gap-1.5">
+    <>
       <div
         ref={scrollRef}
-        className="h-[min(56vh,520px)] overflow-y-auto rounded-lg border bg-card"
+        className="min-h-0 flex-1 overflow-y-auto overscroll-contain rounded-lg border bg-card"
       >
         <div className="relative w-full" style={{ height: virtualizer.getTotalSize() }}>
           {virtualizer.getVirtualItems().map((v) => {
@@ -232,19 +185,18 @@ function Entries({
               <div
                 key={v.index}
                 style={{ height: v.size, transform: `translateY(${v.start}px)` }}
-                className="absolute inset-x-0 top-0 flex flex-col justify-center border-b border-border/60 px-3"
+                className="absolute inset-x-0 top-0 flex items-center gap-4 border-b border-border/60 px-3"
               >
-                <Mono className="truncate text-[12.5px]" title={row.entry}>
-                  {row.entry}
+                <Mono className="min-w-0 flex-1 truncate" title={row.rule}>
+                  {row.rule}
                 </Mono>
                 {row.from && (
-                  <span
-                    className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground"
-                    title={row.from}
+                  <Mono
+                    className="max-w-[45%] shrink-0 truncate text-xs text-muted-foreground"
+                    title={`原文：${row.from}`}
                   >
-                    <CornerDownRightIcon className="size-3 shrink-0" />
-                    <span className="truncate">原文 {row.from}</span>
-                  </span>
+                    {row.from}
+                  </Mono>
                 )}
               </div>
             )
@@ -253,71 +205,38 @@ function Entries({
       </div>
       {view.matched > rows.length && (
         <p className="text-xs text-muted-foreground">
-          只显示前 {formatCount(rows.length)} 条，共 {formatCount(view.matched)} 条。
+          只显示前 {formatCount(rows.length)} 条，共 {formatCount(view.matched)}{' '}
+          条，其余可以通过搜索查看。
         </p>
       )}
+    </>
+  )
+}
+
+/** Lines left out for the same reason. */
+function SkippedGroup({ kind, reason, count, lines }: RuleSetView['skipped'][number]) {
+  const { label, tone } = SKIP_KIND[kind]
+  return (
+    <div className="grid grid-cols-1 gap-1.5 rounded-lg border bg-card p-3">
+      <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-sm">
+        <Badge variant={tone}>{label}</Badge>
+        <span className="min-w-0 flex-1">{reason}</span>
+        <span className="text-xs text-muted-foreground tabular-nums">{formatCount(count)} 行</span>
+      </div>
+      <LinesLeftOut lines={lines} count={count} hint="，可通过搜索查看" />
     </div>
   )
 }
 
-const FOLDED = 3
-
 function Skipped({ view, searching }: { view: RuleSetView; searching: boolean }) {
-  const [open, setOpen] = useState<Set<number>>(new Set())
   if (view.skipped.length === 0) {
-    return <Placeholder>{searching ? '未找到匹配的行。' : '所有规则均已解析。'}</Placeholder>
+    return <Placeholder>{searching ? '未找到匹配的行。' : '没有跳过任何内容。'}</Placeholder>
   }
-  const toggle = (i: number) =>
-    setOpen((s) => {
-      const next = new Set(s)
-      if (next.has(i)) next.delete(i)
-      else next.add(i)
-      return next
-    })
   return (
-    <div className="grid max-h-[min(56vh,520px)] content-start gap-2 overflow-y-auto">
-      {view.skipped.map((g, i) => {
-        const expanded = open.has(i)
-        const lines = expanded ? g.lines : g.lines.slice(0, FOLDED)
-        const kind = SKIP_KIND[g.kind]
-        return (
-          <div key={`${g.kind}:${g.reason}`} className="grid gap-1.5 rounded-lg border bg-card p-3">
-            <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-sm">
-              <Badge variant={kind.tone}>{kind.label}</Badge>
-              <span className="min-w-0 flex-1">{g.reason}</span>
-              <span className="text-xs text-muted-foreground tabular-nums">
-                {formatCount(g.count)} 行
-              </span>
-            </div>
-            <div className="grid gap-0.5">
-              {lines.map((line, j) => (
-                <Mono key={j} className="truncate text-xs text-muted-foreground" title={line}>
-                  {line}
-                </Mono>
-              ))}
-            </div>
-            {(g.lines.length > FOLDED || g.count > g.lines.length) && (
-              <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                {g.lines.length > FOLDED && (
-                  <button
-                    type="button"
-                    onClick={() => toggle(i)}
-                    className="flex items-center gap-0.5 hover:text-foreground"
-                  >
-                    <ChevronDownIcon
-                      className={cn('size-3.5 transition', expanded && 'rotate-180')}
-                    />
-                    {expanded ? '收起' : `展开 ${formatCount(g.lines.length - FOLDED)} 行`}
-                  </button>
-                )}
-                {expanded && g.count > g.lines.length && (
-                  <span>另有 {formatCount(g.count - g.lines.length)} 行，可通过搜索查看</span>
-                )}
-              </div>
-            )}
-          </div>
-        )
-      })}
+    <div className="grid min-h-0 flex-1 grid-cols-1 content-start gap-2 overflow-y-auto overscroll-contain">
+      {view.skipped.map((group) => (
+        <SkippedGroup key={`${group.kind}:${group.reason}`} {...group} />
+      ))}
     </div>
   )
 }

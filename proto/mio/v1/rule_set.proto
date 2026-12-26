@@ -18,40 +18,42 @@ enum RuleSetKind {
   RULE_SET_KIND_MANUAL = 1;
   RULE_SET_KIND_REMOTE = 2;
 }
-enum RuleBehavior {
-  RULE_BEHAVIOR_UNSPECIFIED = 0;
-  RULE_BEHAVIOR_DOMAIN = 1;
-  RULE_BEHAVIOR_IPCIDR = 2;
-  RULE_BEHAVIOR_CLASSICAL = 3;
-}
 message RuleSetSpec {
   string name = 1;
   RuleSetKind kind = 2;
-  RuleBehavior behavior = 3;
-  string note = 4;
-  string url = 5;
-  int32 interval_seconds = 6;
-  string text = 7;
+  // What the set is for.
+  string note = 3;
+  string url = 4;
+  // Zero selects the default refresh interval.
+  int32 interval_seconds = 5;
+  // The rules of a manual set, one per line. A file that has them another way
+  // is put into lines.
+  string text = 6;
 }
 message RuleSet {
   string id = 1;
-  RuleSetSpec spec = 2;
-  int64 created = 3;
-  int64 updated = 4;
-  SourceState state = 5;
-  bool resolves = 6;
-  repeated string users = 7;
+  // Goes up with every change of the spec.
+  int64 rev = 2;
+  RuleSetSpec spec = 3;
+  int64 created = 4;
+  int64 updated = 5;
+  SourceState state = 6;
+  // Whether matching on it looks up the addresses of names. It may as long as
+  // nobody knows what is in it.
+  bool resolves = 7;
+  repeated string users = 8;
 }
 message RuleSetEntry {
-  string entry = 1;
+  // The rule as Clash has it.
+  string rule = 1;
+  // What the list has for it, if that is something else.
   string from = 2;
 }
 enum SkipKind {
   SKIP_KIND_UNSPECIFIED = 0;
-  SKIP_KIND_MISFIT = 1;
-  SKIP_KIND_UNSUPPORTED = 2;
-  SKIP_KIND_INVALID = 3;
-  SKIP_KIND_IGNORED = 4;
+  SKIP_KIND_UNSUPPORTED = 1;
+  SKIP_KIND_INVALID = 2;
+  SKIP_KIND_IGNORED = 3;
 }
 message SkippedRules {
   SkipKind kind = 1;
@@ -69,9 +71,11 @@ message CreateRuleSetRequest {
 message CreateRuleSetResponse {
   RuleSet rule_set = 1;
 }
+// Fails with ABORTED when the rule set has another revision.
 message UpdateRuleSetRequest {
   string id = 1;
-  RuleSetSpec spec = 2;
+  int64 rev = 2;
+  RuleSetSpec spec = 3;
 }
 message UpdateRuleSetResponse {
   RuleSet rule_set = 1;
@@ -89,15 +93,14 @@ message RefreshRuleSetResponse {
 message PreviewRuleSetRequest {
   RuleSetSpec spec = 1;
   string query = 2;
+  // The rule set the spec is for, if there is one. Mio's copy of it is used as
+  // long as the spec has it come from the same place.
+  string id = 3;
 }
 message PreviewRuleSetResponse {
   SourceState state = 1;
-  RuleBehavior fit = 2;
-  // Counts by configuration behavior name.
-  map<string, int32> keeps = 3;
-  int32 converted = 4;
-  bool resolves = 5;
-  int32 matched = 6;
-  repeated RuleSetEntry entries = 7;
-  repeated SkippedRules skipped = 8;
+  // How many rules the query finds. Entries has the first of them.
+  int32 matched = 2;
+  repeated RuleSetEntry entries = 3;
+  repeated SkippedRules skipped = 4;
 }

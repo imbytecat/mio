@@ -53,11 +53,13 @@ message SourceSpec {
 }
 message Source {
   string id = 1;
-  SourceSpec spec = 2;
-  int64 created = 3;
-  int64 updated = 4;
-  SourceState state = 5;
-  repeated string users = 6;
+  // Goes up with every change of the spec.
+  int64 rev = 2;
+  SourceSpec spec = 3;
+  int64 created = 4;
+  int64 updated = 5;
+  SourceState state = 6;
+  repeated string users = 7;
 }
 message Usage {
   int64 upload = 1;
@@ -67,22 +69,32 @@ message Usage {
 }
 enum SourceStatus {
   SOURCE_STATUS_UNSPECIFIED = 0;
+  // What the last download got.
   SOURCE_STATUS_OK = 1;
+  // From before the last download failed.
   SOURCE_STATUS_STALE = 2;
+  // Downloaded for the first time.
   SOURCE_STATUS_PENDING = 3;
+  // Never there, as the download failed.
   SOURCE_STATUS_ERROR = 4;
+  // Written in Mio.
   SOURCE_STATUS_LOCAL = 5;
+  // The config names no entry of the library, or one that is gone.
+  SOURCE_STATUS_MISSING = 6;
 }
 message SourceState {
   SourceStatus status = 1;
   int64 fetched = 2;
-  string error = 3;
-  Usage usage = 4;
-  int32 count = 5;
-  int32 total = 6;
-  int32 skipped = 7;
-  bool refreshing = 8;
-  string format = 9;
+  // When a download last got something else than the one before.
+  int64 changed = 3;
+  // Why the last download failed, or why no node is there or left.
+  string error = 4;
+  Usage usage = 5;
+  int32 count = 6;
+  int32 total = 7;
+  int32 skipped = 8;
+  bool refreshing = 9;
+  string format = 10;
 }
 message Node {
   string name = 1;
@@ -91,7 +103,9 @@ message Node {
   int32 port = 4;
   string dialer = 5;
   bool udp = 6;
-  string source = 7;
+  // What the config calls the source it is from.
+  string provider = 7;
+  // Its name there, if devices know it by another.
   string original = 8;
 }
 enum DropReason {
@@ -99,7 +113,8 @@ enum DropReason {
   DROP_REASON_TYPE = 1;
   DROP_REASON_EXCLUDE = 2;
   DROP_REASON_FILTER = 3;
-  DROP_REASON_DUPLICATE = 4;
+  // The node it connects through is left out.
+  DROP_REASON_DIALER = 4;
 }
 message PreviewNode {
   int32 index = 1;
@@ -128,9 +143,11 @@ message CreateSourceRequest {
 message CreateSourceResponse {
   Source source = 1;
 }
+// Fails with ABORTED when the source has another revision.
 message UpdateSourceRequest {
   string id = 1;
-  SourceSpec spec = 2;
+  int64 rev = 2;
+  SourceSpec spec = 3;
 }
 message UpdateSourceResponse {
   Source source = 1;
@@ -145,8 +162,25 @@ message RefreshSourceRequest {
 message RefreshSourceResponse {
   Source source = 1;
 }
+// Error detail returned with INVALID_ARGUMENT for an expression that cannot
+// be read or a filter that leaves out every node: what a config has it under,
+// as in exclude-filter.
+message InvalidRule {
+  string key = 1;
+}
+// Error detail returned with INVALID_ARGUMENT for a node written by hand that
+// no client could use: its name, the setting that is wrong when it is one, as
+// in reality-opts.public-key, and why.
+message InvalidNode {
+  string name = 1;
+  string key = 2;
+  string reason = 3;
+}
 message PreviewSourceRequest {
   SourceSpec spec = 1;
+  // The source the spec is for, if there is one. Mio's copy of it is used as
+  // long as the spec has it come from the same place.
+  string id = 2;
 }
 message PreviewSourceResponse {
   SourceState state = 1;

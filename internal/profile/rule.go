@@ -8,6 +8,7 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/imbytecat/mio/internal/rule"
+	"github.com/imbytecat/mio/internal/yaml/tree"
 )
 
 // Rule is one entry of `rules`: a line as in Clash, or a mapping when there
@@ -25,10 +26,10 @@ import (
 //	        disabled: true
 //	  - MATCH,Proxy
 type Rule struct {
-	Raw    string
-	Type   string
-	Target string
-	Note   string
+	Raw      string
+	Type     string
+	Outbound string
+	Note     string
 	// Group names the group the rule is in; "" outside of any.
 	Group string
 	// Disabled rules stay in the profile and do nothing. A group turns off
@@ -41,23 +42,29 @@ type Rule struct {
 	Err string
 	// Condition is what the rule matches, if there is no Err.
 	Condition rule.Rule
+	// Idle is an option behind the rule that no client knows.
+	Idle string
 }
 
 // ParseRule reads a rule as Mihomo does. It does not look whether the rule
 // set, the category or the outbound it names is there.
 func ParseRule(line string) Rule {
-	typ, payload, target, params := rule.Split(line, true)
-	r := Rule{Raw: line, Type: typ, Target: target}
-	switch {
-	case strings.TrimSpace(line) == "":
+	// A text over several lines ends in a line break.
+	line = strings.TrimSpace(line)
+	typ, payload, outbound, params := rule.Split(line, true)
+	r := Rule{Raw: line, Type: typ, Outbound: outbound}
+	if line == "" {
 		r.Err = "规则是空的"
-	case target == "":
+		return r
+	}
+	condition, err := rule.Condition(typ, payload, params)
+	switch {
+	case err != nil:
+		r.Err = err.Error()
+	case outbound == "":
 		r.Err = "缺少规则出口，请指定策略组、节点或内置出口"
 	default:
-		var err error
-		if r.Condition, err = rule.Condition(typ, payload, params); err != nil {
-			r.Err = err.Error()
-		}
+		r.Condition, r.Idle = condition, rule.IdleOption(params)
 	}
 	return r
 }
@@ -66,27 +73,18 @@ func ParseRule(line string) Rule {
 func (r Rule) Providers() []string {
 	var out []string
 	for c := range r.Condition.All() {
-		if c.Type == "RULE-SET" || c.Type == "SRC-RULE-SET" {
+		if c.Type == "RULE-SET" || c.Type == rule.SrcRuleSet {
 			out = append(out, c.Value)
 		}
 	}
 	return out
 }
 
-// addressTypes are the conditions on the address a connection goes to. For
-// a name, it has to be looked up first, unless a rule says no-resolve.
-var addressTypes = map[string]bool{rule.IPCIDR: true, "IP-SUFFIX": true, "IP-ASN": true, "GEOIP": true}
-
-// resolves reports whether a condition has names looked up.
-func resolves(r rule.Rule) bool {
-	return addressTypes[r.Type] && !r.NoResolve || slices.ContainsFunc(r.Rules, resolves)
-}
-
 // readRules reads every rule in the order they apply, those of groups
 // included. Whatever is no group counts as a rule, so rules can be told by
 // their number.
 func (c *Config) readRules() {
-	if n := lookup(c.root, "sub-rules"); !isNull(n) {
+	if n := tree.Lookup(c.root, "sub-rules"); !tree.IsNull(n) {
 		c.problem(n.Line, "当前不支持子规则（sub-rules），请删除", "sub-rules")
 	}
 	list := c.section("rules", yaml.SequenceNode)
@@ -105,7 +103,7 @@ func (c *Config) readRules() {
 
 // isRuleGroup tells a group from a rule with more to say.
 func isRuleGroup(item *yaml.Node) bool {
-	return lookup(item, "rule") == nil && (lookup(item, "name") != nil || lookup(item, "rules") != nil)
+	return tree.Lookup(item, "rule") == nil && (tree.Lookup(item, "name") != nil || tree.Lookup(item, "rules") != nil)
 }
 
 func (c *Config) readRuleGroup(item *yaml.Node, path []any) {
@@ -160,7 +158,7 @@ func readRule(item *yaml.Node, path []any) Rule {
 // others, and says what is wrong with it.
 func ruleFields(m *yaml.Node, known ...string) (fields map[string]*yaml.Node, wrong string) {
 	fields = map[string]*yaml.Node{}
-	for key, value := range pairs(m) {
+	for key, value := range tree.Pairs(m) {
 		var on bool
 		switch {
 		case !slices.Contains(known, key.Value):

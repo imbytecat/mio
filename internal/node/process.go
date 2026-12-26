@@ -8,62 +8,212 @@ import (
 	"strings"
 
 	"github.com/dlclark/regexp2"
+
+	"github.com/imbytecat/mio/internal/pattern"
 )
 
-// Patterns are regular expressions in Mihomo's dialect (.NET style, through
-// regexp2), as in the backtick-separated filters of providers and groups.
+// Patterns are the expressions of the filters of providers and groups, which
+// have a backtick between them.
 type Patterns []*regexp2.Regexp
 
-// ParsePatterns compiles a backtick-separated list. No patterns is nil.
-func ParsePatterns(list string) (Patterns, error) {
+// parsePatterns compiles a backtick-separated list. No patterns is nil.
+func parsePatterns(list string) (Patterns, error) {
 	if list == "" {
 		return nil, nil
 	}
 	var out Patterns
 	for part := range strings.SplitSeq(list, "`") {
-		re, err := regexp2.Compile(part, regexp2.None)
+		re, err := pattern.Compile(part, regexp2.None)
 		if err != nil {
-			return nil, fmt.Errorf("正则表达式 %q 有误：%s", part, err.Error())
+			return nil, err
 		}
 		out = append(out, re)
 	}
 	return out, nil
 }
 
-// Match reports whether re matches s; a nil re matches everything.
-func Match(re *regexp2.Regexp, s string) bool {
-	if re == nil {
-		return true
-	}
+func match(re *regexp2.Regexp, s string) bool {
 	ok, _ := re.MatchString(s)
 	return ok
 }
 
-// MatchAny reports whether any of the patterns matches s.
-func (p Patterns) MatchAny(s string) bool {
-	return slices.ContainsFunc(p, func(re *regexp2.Regexp) bool { return Match(re, s) })
+// matchAny reports whether any of the patterns matches s.
+func (p Patterns) matchAny(s string) bool {
+	return slices.ContainsFunc(p, func(re *regexp2.Regexp) bool { return match(re, s) })
 }
 
-// Rules is how a provider keeps and renames the nodes of its source, the
-// way Mihomo's proxy-provider does it.
-type Rules struct {
-	// KeepDuplicates preserves distinct library nodes renamed to the same
-	// name. The profile disambiguates their final names during placement.
-	KeepDuplicates bool
-	// Filter keeps nodes whose name matches, pattern by pattern in order.
-	Filter string
-	// ExcludeFilter drops nodes whose name matches.
-	ExcludeFilter string
-	// ExcludeType drops nodes of these types, separated by "|".
-	ExcludeType string
-	// DialerProxy is set on every node kept.
-	DialerProxy string
-	// Override sets fields on every node kept, and renames them through
-	// proxy-name, additional-prefix and additional-suffix.
-	Override map[string]any
-	// Flag is Mio's own: FlagAdd or FlagRemove, applied after proxy-name.
-	// An added flag goes in front of the prefix.
-	Flag string
+// RuleError is what is wrong with an expression of a Processing.
+type RuleError struct {
+	// Key is what a config has it under.
+	Key string
+	Err error
+}
+
+func (e *RuleError) Error() string { return e.Key + " 的" + e.Err.Error() }
+
+// Filter picks some of a list of nodes. Sources of the library, the sources
+// a profile uses and its groups all have one, written the same way.
+type Filter struct {
+	keep, drop Patterns
+	types      []string
+}
+
+// Mihomo has other names for these types where a group leaves out types.
+var typeNames = map[string]string{"shadowsocks": "ss", "shadowsocksr": "ssr", "gostrelay": "gost-relay"}
+
+func typeOf(name string) string {
+	name = strings.ToLower(strings.TrimSpace(name))
+	return cmp.Or(typeNames[name], name)
+}
+
+// NewFilter reads what a config has as filter, exclude-filter and
+// exclude-type: patterns for the names to keep and to leave out, and the
+// types to leave out with a "|" between them. All of it may be empty.
+func NewFilter(filter, excludeFilter, excludeType string) (*Filter, error) {
+	keep, err := parsePatterns(filter)
+	if err != nil {
+		return nil, &RuleError{"filter", err}
+	}
+	drop, err := parsePatterns(excludeFilter)
+	if err != nil {
+		return nil, &RuleError{"exclude-filter", err}
+	}
+	f := &Filter{keep: keep, drop: drop}
+	for name := range strings.SplitSeq(excludeType, "|") {
+		if name = typeOf(name); name != "" {
+			f.types = append(f.types, name)
+		}
+	}
+	return f, nil
+}
+
+// dropped says what leaves a node out, see Outcome; "" for one to keep.
+func (f *Filter) dropped(name, kind string) string {
+	switch {
+	case slices.Contains(f.types, typeOf(kind)):
+		return "exclude-type"
+	case f.drop.matchAny(name):
+		return "exclude-filter"
+	case f.keep != nil && !f.keep.matchAny(name):
+		return "filter"
+	}
+	return ""
+}
+
+// Pick gives the places of the nodes to keep in a list of n, in the order
+// of the patterns to keep and then of the list. at tells the name and the
+// type of a node.
+func (f *Filter) Pick(n int, at func(i int) (name, kind string)) []int {
+	names, left := make([]string, n), make([]int, 0, n)
+	for i := range n {
+		name, kind := at(i)
+		if names[i] = name; f.dropped(name, kind) == "" {
+			left = append(left, i)
+		}
+	}
+	return f.order(left, func(i int) string { return names[i] })
+}
+
+// order sorts the places of nodes by the first pattern to keep that matches.
+func (f *Filter) order(places []int, name func(i int) string) []int {
+	if len(f.keep) < 2 {
+		return places
+	}
+	out := make([]int, 0, len(places))
+	for _, re := range f.keep {
+		rest := places[:0]
+		for _, i := range places {
+			if match(re, name(i)) {
+				out = append(out, i)
+			} else {
+				rest = append(rest, i)
+			}
+		}
+		places = rest
+	}
+	return out
+}
+
+// Rename replaces what Pattern matches in names by Target, which can refer to
+// groups as $1.
+type Rename struct {
+	Pattern string `json:"pattern"`
+	Target  string `json:"target"`
+}
+
+// Processing is what happens to the nodes of a source, in the order of the
+// fields. A source of the library has one, and the way a profile uses it
+// another, as Mihomo's proxy-providers do. An empty one leaves nodes as they
+// are.
+type Processing struct {
+	// Which nodes are kept, see NewFilter.
+	Filter        string `json:"filter,omitempty"`
+	ExcludeFilter string `json:"excludeFilter,omitempty"`
+	ExcludeType   string `json:"excludeType,omitempty"`
+	// What they are called. Flag is FlagAdd or FlagRemove; one that is added
+	// goes in front of the prefix.
+	Rename []Rename `json:"rename,omitempty"`
+	Flag   string   `json:"flag,omitempty"`
+	Prefix string   `json:"prefix,omitempty"`
+	Suffix string   `json:"suffix,omitempty"`
+	// Set has settings every node gets, by the names in Settable.
+	Set map[string]bool `json:"set,omitempty"`
+	// Dialer is the outbound every node connects through.
+	Dialer string `json:"-"`
+}
+
+// Settable are the settings a Processing can set.
+var Settable = []string{"udp", "tfo", "mptcp", "skip-cert-verify"}
+
+// Unreadable are the expressions that cannot be read.
+func (p Processing) Unreadable() []*RuleError {
+	var out []*RuleError
+	for _, part := range [][2]string{{"filter", p.Filter}, {"exclude-filter", p.ExcludeFilter}} {
+		if _, err := parsePatterns(part[1]); err != nil {
+			out = append(out, &RuleError{part[0], err})
+		}
+	}
+	if _, err := p.renames(); err != nil {
+		out = append(out, err)
+	}
+	return out
+}
+
+// Check reports the first thing that cannot be done, an expression that
+// cannot be read as a RuleError.
+func (p Processing) Check() error {
+	for key := range p.Set {
+		if !slices.Contains(Settable, key) {
+			return fmt.Errorf("不能统一设置 %s", key)
+		}
+	}
+	if p.Flag != "" && p.Flag != FlagAdd && p.Flag != FlagRemove {
+		return fmt.Errorf("无效的地区标识设置：%s", p.Flag)
+	}
+	if list := p.Unreadable(); len(list) > 0 {
+		return list[0]
+	}
+	return nil
+}
+
+// renames are the patterns of Rename.
+func (p Processing) renames() ([]*regexp2.Regexp, *RuleError) {
+	out := make([]*regexp2.Regexp, len(p.Rename))
+	for i, r := range p.Rename {
+		re, err := pattern.Compile(r.Pattern, regexp2.None)
+		if err != nil {
+			return nil, &RuleError{"override.proxy-name", err}
+		}
+		out[i] = re
+	}
+	return out, nil
+}
+
+// Same reports whether two do the same.
+func (p Processing) Same(o Processing) bool {
+	return p.Filter == o.Filter && p.ExcludeFilter == o.ExcludeFilter && p.ExcludeType == o.ExcludeType &&
+		slices.Equal(p.Rename, o.Rename) && p.Flag == o.Flag && p.Prefix == o.Prefix && p.Suffix == o.Suffix &&
+		maps.Equal(p.Set, o.Set) && p.Dialer == o.Dialer
 }
 
 // Outcome is what processing does with one node of the source.
@@ -73,79 +223,78 @@ type Outcome struct {
 	// Name is the node's name in the source.
 	Name   string
 	Source Node
-	// Node is what devices get, rules applied; nil when the node is left
-	// out.
+	// Node is what becomes of it; nil when it is left out.
 	Node Node
-	// Dropped says why the node is left out: "type" (ExcludeType),
-	// "exclude" (ExcludeFilter), "filter" (no filter matches) or
-	// "duplicate" (an earlier node has the same name).
+	// Dropped is what a config has the setting under that leaves the node out:
+	// filter, exclude-filter or exclude-type; dialer-proxy when the node it
+	// connects through is.
 	Dropped string
 }
 
-// Process keeps and renames nodes like Mihomo's provider parser: every
-// filter in order, then exclude-type, exclude-filter, dialer-proxy and
-// override, with Mio's flags. Names are deduplicated by their original
-// value. Kept nodes come first, in Mihomo's order, then the dropped ones in
-// source order. The source is not modified.
-func Process(nodes []Node, r Rules) ([]Outcome, error) {
-	filters, err := ParsePatterns(r.Filter)
+// Process does what p says with nodes. Kept nodes come first, in the order
+// the filter gives them, then the dropped ones in source order. Renaming can
+// give several the same name. The source is not modified.
+func Process(nodes []Node, p Processing) ([]Outcome, error) {
+	filter, err := NewFilter(p.Filter, p.ExcludeFilter, p.ExcludeType)
 	if err != nil {
 		return nil, err
 	}
-	excludes, err := ParsePatterns(r.ExcludeFilter)
-	if err != nil {
-		return nil, err
+	renames, bad := p.renames()
+	if bad != nil {
+		return nil, bad
 	}
-	var excludeTypes []string
-	if r.ExcludeType != "" {
-		excludeTypes = strings.Split(r.ExcludeType, "|")
-	}
-	renames, err := nameRules(r.Override)
-	if err != nil {
-		return nil, err
-	}
-	reasons := make([]string, len(nodes))
+	all, gone := make([]Outcome, len(nodes)), make([]bool, len(nodes))
 	for i, n := range nodes {
-		name := Str(n["name"])
-		switch {
-		case slices.ContainsFunc(excludeTypes, func(t string) bool { return strings.EqualFold(Str(n["type"]), t) }):
-			reasons[i] = "type"
-		case excludes.MatchAny(name):
-			reasons[i] = "exclude"
-		case filters != nil && !filters.MatchAny(name):
-			reasons[i] = "filter"
-		}
+		o := Outcome{Index: i, Name: Str(n["name"]), Source: n}
+		o.Dropped = filter.dropped(o.Name, Str(n["type"]))
+		all[i], gone[i] = o, o.Dropped != ""
 	}
-	if filters == nil {
-		filters = Patterns{nil}
+	if p.Dialer == "" {
+		strand(nodes, gone)
+	}
+	var keep []int
+	var dropped []Outcome
+	for i, o := range all {
+		if gone[i] {
+			o.Dropped = cmp.Or(o.Dropped, "dialer-proxy")
+			dropped = append(dropped, o)
+		} else {
+			keep = append(keep, i)
+		}
 	}
 	out := make([]Outcome, 0, len(nodes))
-	kept := make([]bool, len(nodes))
-	seen := map[string]bool{}
-	for _, filter := range filters {
-		for i, n := range nodes {
-			name := Str(n["name"])
-			if kept[i] || reasons[i] != "" || (!r.KeepDuplicates && seen[name]) || !Match(filter, name) {
-				continue
-			}
-			seen[name], kept[i] = true, true
-			m := maps.Clone(n)
-			if r.DialerProxy != "" {
-				m["dialer-proxy"] = r.DialerProxy
-			}
-			applyOverride(m, r.Override, renames, r.Flag)
-			out = append(out, Outcome{Index: i, Name: name, Source: n, Node: m})
-		}
+	for _, i := range filter.order(keep, func(i int) string { return all[i].Name }) {
+		o := all[i]
+		o.Node = maps.Clone(o.Source)
+		p.apply(o.Node, renames)
+		out = append(out, o)
 	}
-	if _, set := r.Override["dialer-proxy"]; !set && r.DialerProxy == "" {
+	if p.Dialer == "" {
 		followRenames(out)
 	}
-	for i, n := range nodes {
-		if !kept[i] {
-			out = append(out, Outcome{Index: i, Name: Str(n["name"]), Source: n, Dropped: cmp.Or(reasons[i], "duplicate")})
+	return append(out, dropped...), nil
+}
+
+// strand marks the nodes that connect through one that is gone as gone too,
+// and so on. others are the names of more that are, which are not in the list.
+func strand(nodes []Node, gone []bool, others ...string) {
+	for more := true; more; {
+		more = false
+		there := map[string]bool{}
+		for _, name := range others {
+			there[name] = false
+		}
+		for i, n := range nodes {
+			name := Str(n["name"])
+			there[name] = there[name] || !gone[i]
+		}
+		for i, n := range nodes {
+			via := Str(n["dialer-proxy"])
+			if still, known := there[via]; via != "" && known && !still && !gone[i] {
+				gone[i], more = true, true
+			}
 		}
 	}
-	return out, nil
 }
 
 // followRenames has nodes that connect through another of the list go on to
@@ -175,59 +324,29 @@ func Kept(outcomes []Outcome) []Node {
 	return out
 }
 
-// CheckOverride reports a proxy-name rule that does not compile.
-func CheckOverride(override map[string]any) error {
-	_, err := nameRules(override)
-	return err
-}
-
-type rename struct {
-	pattern *regexp2.Regexp
-	target  string
-}
-
-func nameRules(override map[string]any) ([]rename, error) {
-	list, _ := override["proxy-name"].([]any)
-	var out []rename
-	for _, item := range list {
-		m, _ := item.(map[string]any)
-		pattern := Str(m["pattern"])
-		re, err := regexp2.Compile(pattern, regexp2.None)
-		if err != nil {
-			return nil, fmt.Errorf("override.proxy-name 的正则 %q 有误", pattern)
-		}
-		out = append(out, rename{re, Str(m["target"])})
+// apply changes one node. renames has the patterns of p.Rename.
+func (p Processing) apply(m Node, renames []*regexp2.Regexp) {
+	if p.Dialer != "" {
+		m["dialer-proxy"] = p.Dialer
 	}
-	return out, nil
-}
-
-// The override keys Mihomo copies onto every node.
-var overrideKeys = []string{"tfo", "mptcp", "udp", "udp-over-tcp", "up", "down", "dialer-proxy",
-	"skip-cert-verify", "name-cert-verify", "interface-name", "routing-mark", "ip-version"}
-
-func applyOverride(m Node, override map[string]any, renames []rename, flagMode string) {
-	for _, key := range overrideKeys {
-		if v, ok := override[key]; ok && (key != "udp" || mayRelayUDP(m)) {
-			m[key] = v
+	for key, on := range p.Set {
+		if key != "udp" || mayRelayUDP(m) {
+			m[key] = on
 		}
 	}
 	name := Str(m["name"])
-	for _, r := range renames {
-		if replaced, err := r.pattern.Replace(name, r.target, 0, -1); err == nil {
+	for i, re := range renames {
+		if replaced, err := re.Replace(name, p.Rename[i].Target, 0, -1); err == nil {
 			name = replaced
 		}
 	}
-	name, flag := flagged(name, flagMode)
-	if prefix, ok := override["additional-prefix"]; ok {
-		name = Str(prefix) + name
-	}
-	if suffix, ok := override["additional-suffix"]; ok {
-		name += Str(suffix)
-	}
+	name, flag := flagged(name, p.Flag)
+	name = p.Prefix + name + p.Suffix
 	if flag != "" {
 		name = flag + " " + name
 	}
-	m["name"] = name
+	// A node keeps a name of which the renames leave nothing.
+	m["name"] = cmp.Or(strings.TrimSpace(name), Str(m["name"]))
 }
 
 // mayRelayUDP is false for the nodes Mihomo refuses with UDP switched on:

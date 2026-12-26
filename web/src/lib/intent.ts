@@ -2,7 +2,6 @@ import { useEffect, useRef } from 'react'
 import { create } from 'zustand'
 
 import type { Path } from './rules'
-import { isMac } from './utils'
 
 /**
  * Cross-page requests: the tester, diagnostics or the palette ask a page to
@@ -11,7 +10,8 @@ import { isMac } from './utils'
 export type Intent =
   /** By its number among all rules, or its place in the config, which may be that of a group. */
   | { kind: 'rule'; at: number | Path }
-  | { kind: 'group'; name: string }
+  /** With the place in it that is meant, if there is one. */
+  | { kind: 'group'; name: string; path?: Path; line?: number | undefined }
   | { kind: 'proxy-provider'; name: string }
   | { kind: 'rule-provider'; name: string }
   | { kind: 'proxy'; name: string }
@@ -21,7 +21,7 @@ export type Intent =
   | { kind: 'add-rule' }
   | { kind: 'new-rule-group' }
   | { kind: 'add-nodes' }
-  | { kind: 'add-link' }
+  | { kind: 'add-device' }
   | { kind: 'ruleset'; id: string }
 
 const useIntent = create<{ intent: Intent | null }>(() => ({ intent: null }))
@@ -52,63 +52,22 @@ export function useIntentOf<K extends Intent['kind']>(
 export const shownAs = (attribute: string, name: string) =>
   document.querySelector(`[${attribute}="${CSS.escape(name)}"]`)
 
-/** Scrolls an element into view and plays the highlight animation. */
+/** Scrolls to an element, at once for someone who wants less motion. */
+export function scrollTo(el: Element | null, block: ScrollLogicalPosition) {
+  const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  el?.scrollIntoView({ block, behavior: still ? 'auto' : 'smooth' })
+}
+
+/** Scrolls an element into view with the focus, for the next Tab to go on there, and highlights it. */
 export function reveal(el: Element | null) {
-  if (!el) return
-  el.scrollIntoView({ block: 'center', behavior: 'smooth' })
+  if (!(el instanceof HTMLElement)) return
+  scrollTo(el, 'center')
+  // Without a tabindex of its own it cannot have the focus.
+  if (el.tabIndex < 0) el.tabIndex = -1
+  el.focus({ preventScroll: true })
   el.classList.remove('flash')
   // Restart the animation when it is still running: force a reflow.
   el.getBoundingClientRect()
   el.classList.add('flash')
   setTimeout(() => el.classList.remove('flash'), 1900)
-}
-
-// ---------------------------------------------------------------------------
-
-function isTyping(target: EventTarget | null): boolean {
-  return (
-    target instanceof HTMLElement &&
-    target.closest('input, textarea, select, [contenteditable="true"], .cm-editor') !== null
-  )
-}
-
-export interface Hotkey {
-  /** "mod+k", "mod+shift+z", "/" … */
-  combo: string
-  handler: (e: KeyboardEvent) => void
-  /** Also fire while typing in a field. */
-  inInputs?: boolean
-}
-
-function matches(e: KeyboardEvent, combo: string): boolean {
-  const parts = combo.toLowerCase().split('+')
-  const key = parts[parts.length - 1]!
-  const mod = parts.includes('mod')
-  const shift = parts.includes('shift')
-  const alt = parts.includes('alt')
-  const modPressed = isMac ? e.metaKey : e.ctrlKey
-  if (mod !== modPressed || shift !== e.shiftKey || alt !== e.altKey) return false
-  if (!mod && (e.metaKey || e.ctrlKey)) return false
-  return e.key.toLowerCase() === key || e.code.toLowerCase() === `key${key}`
-}
-
-export function useHotkeys(keys: Hotkey[]) {
-  const ref = useRef(keys)
-  ref.current = keys
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.isComposing || e.defaultPrevented) return
-      if (e.target instanceof Element && e.target.closest('[role="dialog"],[role="alertdialog"]'))
-        return
-      for (const k of ref.current) {
-        if (!matches(e, k.combo)) continue
-        if (!k.inInputs && isTyping(e.target)) continue
-        e.preventDefault()
-        k.handler(e)
-        return
-      }
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [])
 }

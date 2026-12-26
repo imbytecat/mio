@@ -27,6 +27,8 @@ func TestDetectRegion(t *testing.T) {
 		"沪日 IEPL":              "JP",
 		"新加坡 01":               "SG",
 		"SG01":                 "SG",
+		"沪新 IEPL 01":           "SG",
+		"广新西兰 01":              "NZ",
 		"美国 洛杉矶":               "US",
 		"US-LA-01":             "US",
 		"US-CA 洛杉矶":            "US",
@@ -45,6 +47,25 @@ func TestDetectRegion(t *testing.T) {
 		"Germany Frankfurt 01": "DE",
 		"CN2 GIA 美国 01":        "US",
 		"China Telecom CN2 日本": "JP",
+		"中国 香港 01":             "HK",
+		"中国-台湾":                "TW",
+		"中國_澳門":                "MO",
+		"China Hong Kong 1":    "HK",
+		"CHINA_TAIWAN":         "TW",
+		"CN-HK 01":             "HK",
+		"CN → JP 02":           "JP",
+		"上海 中国 - 新加坡":          "SG",
+		"中国 上海":                "CN",
+		"China 01":             "CN",
+		"罗马 01":                "IT",
+		"俄罗斯 01":               "RU",
+		"AT 01":                "AT",
+		"AT&T 美国":              "US",
+		"North America 01":     "US",
+		"South Korea":          "KR",
+		"India 01":             "IN",
+		"台中 01":                "TW",
+		"大马 01":                "MY",
 	} {
 		r, ok := DetectRegion(name)
 		if !ok || r.Code != want {
@@ -53,7 +74,8 @@ func TestDetectRegion(t *testing.T) {
 	}
 	// Notices and words that only look like codes.
 	for _, name := range []string{"剩余流量：100 GB", "套餐到期：2026-12-31", "官网 example.com",
-		"Expire in 30 days", "AUTO", "Indiana", "距离下次重置剩余：12 天", "IPLC 01"} {
+		"Expire in 30 days", "AUTO", "Indiana", "距离下次重置剩余：12 天", "IPLC 01", "罗马尼亚 01", "羅馬尼亞", "白俄罗斯", "白俄羅斯 02",
+		"AT&T", "South America 01", "LATIN AMERICA", "British Indian Ocean", "英属印度洋领地", "North Korea", "大马士革", "全平台中转"} {
 		if r, ok := DetectRegion(name); ok {
 			t.Errorf("DetectRegion(%q) = %s", name, r.Code)
 		}
@@ -67,7 +89,7 @@ func TestRegionPatterns(t *testing.T) {
 			t.Errorf("%s listed twice", r.Code)
 		}
 		seen[r.Code] = true
-		if r.Flag != FlagOf(r.Code) || !strings.HasPrefix(r.Pattern, r.Flag+"|") {
+		if r.Flag != FlagOf(r.Code) || !strings.HasPrefix(r.Pattern, r.Flag) {
 			t.Errorf("%s: flag %q, pattern %q", r.Code, r.Flag, r.Pattern)
 		}
 		// Browsers only understand inline options at the start.
@@ -79,8 +101,22 @@ func TestRegionPatterns(t *testing.T) {
 			t.Errorf("%s does not match its flag", r.Code)
 		}
 	}
-	if _, err := ParsePatterns(Notices); err != nil {
+	if _, err := parsePatterns(Notices); err != nil {
 		t.Error(err)
+	}
+}
+
+// Groups for nodes abroad leave out those in China by this pattern.
+func TestChinaPattern(t *testing.T) {
+	re := regexp2.MustCompile(Regions[len(Regions)-1].Pattern, regexp2.None)
+	for name, want := range map[string]bool{
+		"🇨🇳 上海 01": true, "🇨🇳 MOBILE": true, "🇨🇳": true, "上海 🇨🇳": true, "中国 (上海)": true, "CN 01": true, "CHINA": true, "回国": true,
+		"🇨🇳 台湾 01": false, "台湾 01 🇨🇳": false, "🇨🇳TW-01": false, "01 HK🇨🇳": false, "🇨🇳 IEPL Taipei": false, "🇨🇳 HONG KONG": false,
+		"🇨🇳 澳门": false, "中国 (台湾)": false, "中国（香港）01": false, "China (HK)": false, "香港 01": false,
+	} {
+		if got, _ := re.MatchString(name); got != want {
+			t.Errorf("%s: %v", name, got)
+		}
 	}
 }
 
@@ -115,7 +151,7 @@ func TestProcessFlags(t *testing.T) {
 		{"name": "🏳️‍🌈 剩余流量", "type": "ss"},
 	}
 	names := func(mode string) []string {
-		out, err := Process(nodes, Rules{Flag: mode, Override: map[string]any{"additional-prefix": "A | "}})
+		out, err := Process(nodes, Processing{Flag: mode, Prefix: "A | "})
 		if err != nil {
 			t.Fatal(err)
 		}

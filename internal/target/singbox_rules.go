@@ -11,6 +11,7 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
+	"github.com/imbytecat/mio/internal/geo"
 	"github.com/imbytecat/mio/internal/profile"
 	"github.com/imbytecat/mio/internal/rule"
 )
@@ -379,8 +380,8 @@ func (s *singbox) clauses(r rule.Rule, whole bool) ([]clause, error) {
 	case "GEOSITE", "GEOIP", "SRC-GEOIP":
 		c, err := s.geo(r.Type, value)
 		return []clause{c}, err
-	case "RULE-SET", "SRC-RULE-SET":
-		return s.set(value, r.Type == "SRC-RULE-SET", whole)
+	case "RULE-SET", rule.SrcRuleSet:
+		return s.set(value, r.Type == rule.SrcRuleSet, whole)
 	case rule.DstPort:
 		return one(ports("port", value))
 	case rule.SrcPort:
@@ -447,7 +448,7 @@ func anyKnown[C ~[]E, E any](n *notes, rules []rule.Rule, whole bool, read func(
 			return nil, err
 		default:
 			first = cmp.Or(first, err)
-			lost = append(lost, e.in(n.client)+"，已去掉 OR 规则里的这个条件："+r.String())
+			lost = append(lost, e.in(n.target.ID)+"，已去掉 OR 规则里的这个条件："+r.String())
 		}
 	}
 	if len(out) == 0 {
@@ -503,13 +504,14 @@ func ports(key, value string) clause {
 
 // geo is a condition on a category of the Geo databases.
 func (s *singbox) geo(kind, value string) (clause, error) {
-	code, inverted := strings.CutPrefix(strings.ToLower(value), "!")
+	code, outside := geo.Code(value)
 	base, source := strings.CutPrefix(kind, "SRC-")
 	var c clause
-	switch private := base == "GEOIP" && (code == "lan" || code == "private"); {
-	case private && source:
+	// What sing-box calls private is what Mihomo calls lan.
+	switch lan := base == "GEOIP" && code == "lan"; {
+	case lan && source:
 		c = has(seesOther, "source_ip_is_private")
-	case private:
+	case lan:
 		c = has(seesAddress, "ip_is_private")
 	default:
 		tag, err := s.category(base, code)
@@ -524,7 +526,7 @@ func (s *singbox) geo(kind, value string) (clause, error) {
 			c = has(seesAddress, "rule_set", tag)
 		}
 	}
-	if !inverted {
+	if !outside {
 		return c, nil
 	}
 	// What has no name, or no address, is not outside of a category of them
@@ -541,7 +543,7 @@ func (s *singbox) geo(kind, value string) (clause, error) {
 
 // category gives the tag of a category, which sing-box gets from Mio as a
 // rule set of its own: written out, one can be as long as the rest of the
-// file many times over.
+// file many times over. Those that take no database are short.
 func (s *singbox) category(base, code string) (string, error) {
 	file := strings.ToLower(base) + "-" + code
 	if tag := s.geoSets[file]; tag != "" {
@@ -552,20 +554,47 @@ func (s *singbox) category(base, code string) (string, error) {
 		return "", err
 	}
 	if len(rules) == 0 {
-		return "", lacking("Geo 数据库里没有 %s 分类 %s", base, code)
+		return "", lacking("GEO 数据库里没有 %s 分类「%s」", base, code)
 	}
-	tag := unique(file, s.setTags)
+	if base == "GEOIP" && geo.Local(code) != nil {
+		var ranges []clause
+		for _, r := range rules {
+			ranges = append(ranges, has(seesAddress, "ip_cidr", r.Value))
+		}
+		s.geoSets[file] = s.inlined(file, ranges)
+		return s.geoSets[file], nil
+	}
+	tag := s.setTags.Own(file)
 	s.geoSets[file] = tag
 	s.remote = append(s.remote, obj("type", "remote", "tag", tag, "format", "binary", "url", s.plan.GeoFile(file+binarySet)))
 	return tag, nil
 }
 
+// side is a rule set as compared with one side of a connection.
+type side struct {
+	name   string
+	source bool
+}
+
+func (s side) other() side { return side{s.name, !s.source} }
+
+func (s side) rules(set *profile.PlannedSet) []rule.Rule {
+	if !s.source {
+		return set.Rules
+	}
+	out := make([]rule.Rule, len(set.Rules))
+	for i, r := range set.Rules {
+		out[i] = r.Mirrored()
+	}
+	return out
+}
+
 // ruleSet is a rule set of the profile as sing-box has it.
 type ruleSet struct {
-	// names is the set of the conditions that do not look at addresses, and
-	// addresses that of those that do: DNS rules can only use them apart.
-	names, addresses string
-	// bound are the conditions a rule set cannot hold.
+	// parts refer to the sets it is in: DNS rules can only use what looks at
+	// names, what looks at addresses, and the rest apart.
+	parts []clause
+	// bound are the conditions that are in none of them.
 	bound []clause
 	// partial sets lack rules sing-box has no counterpart for.
 	partial bool
@@ -574,77 +603,90 @@ type ruleSet struct {
 // set refers to a rule set of the profile, which goes into the file the
 // first time.
 func (s *singbox) set(name string, source, whole bool) ([]clause, error) {
-	made := s.sets[name]
-	if made == nil {
-		set := s.plan.Set(name)
-		if set == nil {
-			return nil, lacking("规则集「%s」不存在", name)
-		}
-		var err error
-		if made, err = s.ruleSet(set); err != nil {
+	made, err := s.written(side{name, false})
+	if err != nil {
+		return nil, err
+	}
+	onlyAddresses := len(made.parts) == 1 && made.parts[0].sees == seesAddress && len(made.bound) == 0
+	if source && !onlyAddresses {
+		if made, err = s.written(side{name, true}); err != nil {
 			return nil, err
 		}
-		s.sets[name] = made
 	}
 	if whole && made.partial {
 		return nil, unable("规则集「%s」里的一部分规则", name)
 	}
-	if source {
-		// Seen from the other side, only addresses are left to compare.
-		if made.addresses == "" {
-			return nil, unable("按来源匹配没有 IP 段的规则集")
-		}
-		return []clause{has(seesOther, sourceSet, made.addresses)}, nil
+	if source && onlyAddresses {
+		return []clause{has(seesOther, sourceSet, made.parts[0].fields[0].texts...)}, nil
 	}
-	var out []clause
-	if made.names != "" {
-		out = append(out, has(seesName, "rule_set", made.names))
-	}
-	if made.addresses != "" {
-		out = append(out, has(seesAddress, "rule_set", made.addresses))
-	}
-	if out = append(out, made.bound...); len(out) == 0 {
+	if len(made.parts)+len(made.bound) == 0 {
 		return nil, lacking("规则集「%s」没有 sing-box 能用的规则", name)
 	}
-	return out, nil
+	return slices.Concat(made.parts, made.bound), nil
 }
 
-// ruleSet writes a rule set of the profile.
-func (s *singbox) ruleSet(set *profile.PlannedSet) (*ruleSet, error) {
-	var names, addresses []clause
+// written is a rule set of the profile, which goes into the file the first
+// time.
+func (s *singbox) written(key side) (*ruleSet, error) {
+	if made := s.sets[key]; made != nil {
+		return made, nil
+	}
+	set := s.plan.Set(key.name)
+	if set == nil {
+		return nil, lacking("规则集「%s」不存在", key.name)
+	}
+	var names, addresses, others []clause
 	out := &ruleSet{}
 	lost := s.refused()
-	for _, r := range set.Rules() {
-		list, err := s.clauses(r, false)
+	for _, r := range key.rules(set) {
+		list, err := s.clauses(r, true)
+		if errors.As(err, new(errUnable)) {
+			out.partial = true
+			list, err = s.clauses(r, false)
+		}
 		if errors.As(err, new(errUnable)) {
 			lost.add(r.String(), err, "rule-providers", set.Name)
-			out.partial = true
 			continue
 		}
 		if err != nil {
 			return nil, err
 		}
 		for _, c := range list {
-			switch {
-			case c.bound():
+			switch listed := c.mode == "" && !c.invert; {
+			case c.bound(), c.sees&seesAddress != 0 && (c.sees != seesAddress || !listed):
 				out.bound = append(out.bound, c)
-			case c.sees&seesAddress != 0:
+			case c.sees == seesAddress:
 				addresses = append(addresses, c)
-			default:
+			case c.sees == seesName:
 				names = append(names, c)
+			default:
+				others = append(others, c)
 			}
 		}
 	}
-	lost.report(fmt.Sprintf("规则集「%s」：", set.Name), "条规则")
 	name := set.Name
-	if len(names) > 0 {
-		out.names = s.inlined(name, names)
-		name += " · IP"
+	if s.sets[key.other()] == nil {
+		lost.report(fmt.Sprintf("规则集「%s」：", name), "条规则")
 	}
-	if len(addresses) > 0 {
-		out.addresses = s.inlined(name, addresses)
+	if key.source {
+		name += " · 来源"
+	}
+	for _, part := range []struct {
+		sees sight
+		kind string
+		list []clause
+	}{{seesName, ofNames, names}, {seesOther, ofRules, others}, {seesAddress, ofAddresses, addresses}} {
+		if len(part.list) == 0 {
+			continue
+		}
+		tag := name
+		if len(out.parts) > 0 {
+			tag += suffixes[part.kind]
+		}
+		out.parts = append(out.parts, has(part.sees, "rule_set", s.inlined(tag, part.list)))
 	}
 	out.bound = gather(out.bound)
+	s.sets[key] = out
 	return out, nil
 }
 
@@ -656,7 +698,7 @@ func (s *singbox) inlined(name string, list []clause) string {
 	for i, c := range list {
 		rules[i] = c.node()
 	}
-	tag := unique(name, s.setTags)
+	tag := s.setTags.Own(name)
 	s.inline = append(s.inline, obj("type", "inline", "tag", tag, "rules", rules))
 	return tag
 }
@@ -676,14 +718,4 @@ func (s *singbox) packed(name string, c clause) clause {
 		out = append(out, has(seesName, "rule_set", s.inlined(name, list)))
 	}
 	return anyOf(out...)
-}
-
-// unique is a name no other thing of its kind has.
-func unique(name string, taken map[string]bool) string {
-	out := name
-	for i := 2; taken[out]; i++ {
-		out = fmt.Sprintf("%s (%d)", name, i)
-	}
-	taken[out] = true
-	return out
 }

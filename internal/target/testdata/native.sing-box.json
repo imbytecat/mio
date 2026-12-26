@@ -165,8 +165,7 @@
       "server": "192.0.2.1",
       "server_port": 8388,
       "method": "aes-128-gcm",
-      "password": "pw",
-      "network": "tcp"
+      "password": "pw"
     },
     {
       "type": "trojan",
@@ -174,7 +173,6 @@
       "server": "us.example.com",
       "server_port": 443,
       "password": "pw",
-      "network": "tcp",
       "tls": {
         "enabled": true,
         "server_name": "us.example.com"
@@ -199,14 +197,6 @@
   "route": {
     "rules": [
       {
-        "domain": ["first.example"],
-        "action": "reject"
-      },
-      {
-        "rule_set": "home",
-        "outbound": "Tunnel"
-      },
-      {
         "port": [53],
         "action": "hijack-dns"
       },
@@ -217,6 +207,14 @@
       {
         "clash_mode": "Global",
         "outbound": "GLOBAL"
+      },
+      {
+        "domain": ["first.example"],
+        "action": "reject"
+      },
+      {
+        "rule_set": ["home", "home · IP"],
+        "outbound": "Tunnel"
       },
       {
         "rule_set": ["home"],
@@ -246,15 +244,6 @@
     "rule_set": [
       {
         "type": "inline",
-        "tag": "fake-ip-filter",
-        "rules": [
-          {
-            "domain_suffix": ["example.net"]
-          }
-        ]
-      },
-      {
-        "type": "inline",
         "tag": "home",
         "rules": [
           {
@@ -268,6 +257,15 @@
         "rules": [
           {
             "ip_cidr": ["10.0.0.0/8"]
+          }
+        ]
+      },
+      {
+        "type": "inline",
+        "tag": "fake-ip-filter",
+        "rules": [
+          {
+            "domain_suffix": ["example.net"]
           }
         ]
       },

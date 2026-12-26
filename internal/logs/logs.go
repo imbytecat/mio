@@ -178,30 +178,30 @@ func (h *handler) Enabled(_ context.Context, level slog.Level) bool {
 }
 
 func (h *handler) Handle(ctx context.Context, r slog.Record) error {
-	clean := slog.NewRecord(r.Time, r.Level, Redact(r.Message), r.PC)
+	out := slog.NewRecord(r.Time, r.Level, clean(r.Message), r.PC)
 	fields := slices.Clone(h.attrs)
 	r.Attrs(func(a slog.Attr) bool {
 		a = redactAttr(a)
-		clean.AddAttrs(a)
+		out.AddAttrs(a)
 		fields = flatten(fields, h.prefix, a)
 		return true
 	})
-	h.rec.add(r.Time, r.Level, clean.Message, fields)
-	return h.out.Handle(ctx, clean)
+	h.rec.add(r.Time, r.Level, out.Message, fields)
+	return h.out.Handle(ctx, out)
 }
 
 func (h *handler) WithAttrs(attrs []slog.Attr) slog.Handler {
 	if len(attrs) == 0 {
 		return h
 	}
-	clean := make([]slog.Attr, len(attrs))
+	redacted := make([]slog.Attr, len(attrs))
 	fields := slices.Clone(h.attrs)
 	for i, a := range attrs {
-		clean[i] = redactAttr(a)
-		fields = flatten(fields, h.prefix, clean[i])
+		redacted[i] = redactAttr(a)
+		fields = flatten(fields, h.prefix, redacted[i])
 	}
 	next := *h
-	next.out = h.out.WithAttrs(clean)
+	next.out = h.out.WithAttrs(redacted)
 	next.attrs = fields
 	return &next
 }

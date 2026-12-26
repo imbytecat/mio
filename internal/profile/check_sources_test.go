@@ -6,12 +6,15 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/imbytecat/mio/internal/geo"
+	"github.com/imbytecat/mio/internal/ruleset"
 )
 
 func TestCheckSources(t *testing.T) {
 	src := Sources{
-		GeoSite: func() (*GeoSite, error) { return LoadGeoSite(testSite) },
-		GeoIP:   func() (*GeoIP, error) { return LoadGeoIP(testIP) },
+		GeoSite: func() (*geo.Site, error) { return geo.LoadSite(testSite) },
+		GeoIP:   func() (*geo.IP, error) { return geo.LoadIP(testIP) },
 	}
 	check := func(src Sources, text string) string {
 		t.Helper()
@@ -42,10 +45,10 @@ rules:
   - MATCH,DIRECT
 `
 	if got, want := check(src, rules), `
-error 12 [rules 6 rules 0] GEOSITE 分类 emptty 不存在，是否应为 empty？
-warning 12 [rules 6 rules 0] GEOIP 分类 xx 不存在
-warning 13 [rules 6 rules 1] GEOIP 分类 cnn 不存在，是否应为 cn？
-error 14 [rules 6 rules 2] GEOSITE 分类 nothing-like-it 不存在`[1:]; got != want {
+error 12 [rules 6 rules 0] GEOSITE 分类「emptty」不存在，是否应为「empty」？
+warning 12 [rules 6 rules 0] GEOIP 分类「xx」不存在
+warning 13 [rules 6 rules 1] GEOIP 分类「cnn」不存在，是否应为「cn」？
+error 14 [rules 6 rules 2] GEOSITE 分类「nothing-like-it」不存在`[1:]; got != want {
 		t.Errorf("rules:\n%s", got)
 	}
 	if got := check(src, rules+"mihomo: {geodata-mode: true}\n"); strings.Contains(got, "warning") {
@@ -66,16 +69,15 @@ dns:
     geoip-code: us
 `
 	if got, want := check(src, dns), `
-error 4 [dns nameserver-policy geosite:cn,cm] GEOSITE 分类 cm 不存在
-error 8 [dns fake-ip-filter 1] GEOSITE 分类 cnn 不存在，是否应为 cn？
-error 11 [dns fallback-filter geosite 1] GEOSITE 分类 geosite:cn 不存在，是否应为 cn？
-warning 12 [dns fallback-filter geoip-code] GEOIP 分类 us 不存在`[1:]; got != want {
+error 4 [dns nameserver-policy geosite:cn,cm] GEOSITE 分类「cm」不存在
+error 8 [dns fake-ip-filter 1] GEOSITE 分类「cnn」不存在，是否应为「cn」？
+error 11 [dns fallback-filter geosite 1] GEOSITE 分类「geosite:cn」不存在，是否应为「cn」？
+warning 12 [dns fallback-filter geoip-code] GEOIP 分类「us」不存在`[1:]; got != want {
 		t.Errorf("dns:\n%s", got)
 	}
 	// What a client does not look at does no harm, and neither does what Mio
 	// cannot know.
 	for _, text := range []string{
-		"geox-url: {mmdb: 'https://example.com/country.mmdb'}\nrules: ['GEOIP,xx,DIRECT']",
 		"dns: {enhanced-mode: redir-host, fake-ip-filter: ['geosite:xx']}",
 		"dns: {fallback-filter: {geosite: [xx], geoip-code: xx}}",
 		"dns: {enhanced-mode: fake-ip, fake-ip-filter: [example.com]}",
@@ -84,23 +86,34 @@ warning 12 [dns fallback-filter geoip-code] GEOIP 分类 us 不存在`[1:]; got 
 			t.Errorf("%s: %s", text, got)
 		}
 	}
-	if got := check(src, "dns: {enhanced-mode: fake-ip, fake-ip-filter-mode: rule, fake-ip-filter: ['GEOSITE,cnn,real-ip', 'MATCH,fake-ip']}"); !strings.Contains(got, "[dns fake-ip-filter 0] GEOSITE 分类 cnn 不存在") {
+	// Mihomo's sniffer goes by names as well.
+	if got, want := check(src, `
+mihomo:
+  sniffer:
+    force-domain+: ["geosite:cnn", +.example.com]
+    skip-domain: ["geosite:cn", Mijia Cloud, "GEOSITE:cm"]
+`), `
+error 4 [mihomo sniffer force-domain+ 0] GEOSITE 分类「cnn」不存在，是否应为「cn」？
+error 5 [mihomo sniffer skip-domain 2] GEOSITE 分类「cm」不存在`[1:]; got != want {
+		t.Errorf("sniffer:\n%s", got)
+	}
+	if got := check(src, "dns: {enhanced-mode: fake-ip, fake-ip-filter-mode: rule, fake-ip-filter: ['GEOSITE,cnn,real-ip', 'MATCH,fake-ip']}"); !strings.Contains(got, "[dns fake-ip-filter 0] GEOSITE 分类「cnn」不存在") {
 		t.Errorf("rules of names: %s", got)
 	}
 
-	// The file with the countries is another one here, of the same release.
-	together := "geox-url: {mmdb: '" + strings.Replace(DefaultGeoURL("geoip"), "geoip.dat", "country.mmdb", 1) + "'}\nrules: ['GEOIP,xx,DIRECT']"
-	if got := check(src, together); got != "warning 2 [rules 0] GEOIP 分类 xx 不存在" {
-		t.Errorf("with a file of the same release: %s", got)
+	// Devices may have other countries than Mio, unless they read the same file.
+	other := src
+	other.OtherCountries = true
+	if got := check(other, "rules: ['GEOIP,xx,DIRECT']"); got != "" {
+		t.Errorf("with other countries: %s", got)
 	}
-	own := "geox-url: {mmdb: 'https://example.com/a', geoip: 'https://example.com/b'}\nrules: ['GEOIP,xx,DIRECT']"
-	if got := check(src, own); got != "warning 2 [rules 0] GEOIP 分类 xx 不存在" {
-		t.Errorf("with a geoip.dat of its own: %s", got)
+	if got := check(other, "rules: ['GEOIP,xx,DIRECT']\nmihomo: {geodata-mode: true}"); got != "error 1 [rules 0] GEOIP 分类「xx」不存在" {
+		t.Errorf("with the same file: %s", got)
 	}
 
 	missing := Sources{
-		GeoSite: func() (*GeoSite, error) { return nil, errors.New("正在下载") },
-		GeoIP:   func() (*GeoIP, error) { return nil, errors.New("正在下载") },
+		GeoSite: func() (*geo.Site, error) { return nil, errors.New("正在下载") },
+		GeoIP:   func() (*geo.IP, error) { return nil, errors.New("正在下载") },
 	}
 	if got := check(missing, rules+dns); got != "" {
 		t.Errorf("without databases: %s", got)
@@ -111,7 +124,7 @@ warning 12 [dns fallback-filter geoip-code] GEOIP 分类 us 不存在`[1:]; got 
 	}
 }
 
-// Mihomo refuses a config that looks for names in a set of addresses.
+// There are no names to find in a set of addresses.
 func TestCheckNamesInSets(t *testing.T) {
 	c := mustParse(t, `rule-providers:
   names: {type: http, url: mio://rulesets/names}
@@ -123,33 +136,19 @@ dns:
   nameserver-policy: {'rule-set:names,addresses': 1.1.1.1}
 rules: ['RULE-SET,addresses,DIRECT', 'MATCH,DIRECT']
 `)
-	got := messages(c.CheckSources(Sources{RuleSet: func(p RuleProvider) (*RuleSet, error) {
+	got := messages(c.CheckSources(Sources{RuleSet: func(p RuleProvider) (*ruleset.Set, error) {
 		switch p.Name {
 		case "names":
-			return ParseRuleSet("domain", []byte("a.test\n"))
+			return ruleset.ReadLines([]string{"a.test", "10.0.0.0/8"}), nil
 		case "addresses":
-			return ParseRuleSet("ipcidr", []byte("10.0.0.0/8\n"))
+			return ruleset.ReadLines([]string{"10.0.0.0/8"}), nil
 		}
 		return nil, errors.New("正在下载")
 	}}))
 	if want := []string{
-		"error: 规则集 addresses 只包含 IP 地址，不能用在 dns.nameserver-policy 中匹配域名",
-		"error: 规则集 addresses 只包含 IP 地址，不能用在 dns.fake-ip-filter 中匹配域名",
+		"warning: 规则集「addresses」只包含 IP 地址，用在 dns.nameserver-policy 中不会匹配任何域名",
+		"warning: 规则集「addresses」只包含 IP 地址，用在 dns.fake-ip-filter 中不会匹配任何域名",
 	}; !slices.Equal(got, want) {
 		t.Errorf("got %q, want %q", got, want)
-	}
-}
-
-func TestDistance(t *testing.T) {
-	for _, tc := range []struct {
-		a, b string
-		want int
-	}{{"", "", 0}, {"", "abc", 3}, {"opanai", "openai", 1}, {"kitten", "sitting", 3}, {"cn", "cnn", 1}, {"abc", "cba", 2}} {
-		if got := distance(tc.a, tc.b); got != tc.want {
-			t.Errorf("%q to %q: %d", tc.a, tc.b, got)
-		}
-		if got := distance(tc.b, tc.a); got != tc.want {
-			t.Errorf("%q to %q: %d", tc.b, tc.a, got)
-		}
 	}
 }

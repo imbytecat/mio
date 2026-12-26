@@ -34,7 +34,9 @@ func parseLoon(pl proxyLine) (Node, error) {
 	case "shadowsocks":
 		n["type"], n["cipher"], n["password"] = "ss", more[0], secret
 		f.copy(n, "udp-over-tcp:bool udp-over-tcp-version:int")
-		err = linePlugin(n, f, f.str("obfs-name"))
+		if err = linePlugin(n, f, f.str("obfs-name")); n["plugin"] == "shadow-tls" {
+			set(n, "client-fingerprint", loonBrowser(f))
+		}
 	case "shadowsocksr":
 		n["type"], n["cipher"], n["password"], n["protocol"], n["obfs"] = "ssr", more[0], secret, "origin", "plain"
 		f.copy(n, "protocol protocol-param obfs obfs-param")
@@ -51,7 +53,7 @@ func parseLoon(pl proxyLine) (Node, error) {
 		n["password"] = secret
 		err = loonStream(n, f, !f.off("over-tls"))
 	case "hysteria2":
-		err = lineHysteria2(n, f, secret, loonTLS(f, true))
+		err = lineHysteria2(n, f, secret, lineTLS(f, true))
 	case "anytls":
 		n["password"] = secret
 		f.copy(n, "idle-session-timeout:int")
@@ -60,11 +62,24 @@ func parseLoon(pl proxyLine) (Node, error) {
 	return finishLine(n, f, err)
 }
 
-// loonTLS is lineTLS where a public key means REALITY, which needs TLS.
+// loonTLS is lineTLS where a public key means REALITY, which needs TLS, and a
+// node may pass for a browser.
 func loonTLS(f *fields, on bool) tlsSpec {
 	t := lineTLS(f, on)
-	t.on = t.on || t.publicKey != ""
+	t.on, t.utls = t.on || t.publicKey != "", loonBrowser(f)
 	return t
+}
+
+// loonBrowser is the browser of tls-profile, which has a version in it, as
+// in chrome147 and safari-ios18. The others leave it to the app.
+func loonBrowser(f *fields) string {
+	profile := strings.ToLower(f.str("tls-profile"))
+	for _, browser := range []string{"chrome", "safari"} {
+		if strings.HasPrefix(profile, browser) {
+			return browser
+		}
+	}
+	return ""
 }
 
 // loonStream sets the transport and TLS of vmess, vless and trojan, which

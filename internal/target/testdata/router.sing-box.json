@@ -98,6 +98,10 @@
         "rcode": "NXDOMAIN"
       },
       {
+        "rule_set": ["corp"],
+        "server": "119.29.29.29"
+      },
+      {
         "type": "logical",
         "mode": "and",
         "rules": [
@@ -562,6 +566,10 @@
   ],
   "route": {
     "rules": [
+      {
+        "inbound": ["WG"],
+        "action": "reject"
+      },
       {
         "action": "sniff",
         "sniffer": ["tls", "http", "dns"]

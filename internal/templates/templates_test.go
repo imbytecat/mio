@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/imbytecat/mio/internal/geo"
 	"github.com/imbytecat/mio/internal/kerneltest"
 	"github.com/imbytecat/mio/internal/node"
 	"github.com/imbytecat/mio/internal/profile"
@@ -30,23 +31,17 @@ func (l *library) add(name string, spec ruleset.Spec) (string, error) {
 }
 
 // ruleSet is what devices get from a set: a hand-written list as it is, a
-// downloaded one as a small list of its behavior.
-func (l *library) ruleSet(p profile.RuleProvider) (*profile.RuleSet, error) {
+// downloaded one as a small list.
+func (l *library) ruleSet(p profile.RuleProvider) (*ruleset.Set, error) {
 	id, _ := p.Library()
 	i := slices.IndexFunc(l.sets, func(s profile.Item[ruleset.Spec]) bool { return s.ID == id })
 	if i < 0 {
 		return nil, fmt.Errorf("no set %q", id)
 	}
-	spec := l.sets[i].Spec
-	if spec.Kind == ruleset.Manual {
-		return profile.InlineRuleSet(spec.Behavior, spec.Lines())
+	if spec := l.sets[i].Spec; spec.Kind == ruleset.Manual {
+		return spec.Local(), nil
 	}
-	body := map[string]string{
-		"domain":    "+.example.com\n",
-		"ipcidr":    "192.0.2.0/24\n",
-		"classical": "DOMAIN-SUFFIX,example.com\nIP-CIDR,192.0.2.0/24,no-resolve\n",
-	}[spec.Behavior]
-	return profile.ParseRuleSet(spec.Behavior, []byte(body))
+	return ruleset.Read([]byte("DOMAIN-SUFFIX,example.com\nIP-CIDR,192.0.2.0/24,no-resolve\n"))
 }
 
 // adopted is a template as a profile made from it reads: its rules moved
@@ -72,11 +67,13 @@ func adopted(t *testing.T, l *library, tpl Template, body string) *profile.Confi
 	return c
 }
 
+// Nothing is wrong with a profile that only has a node of no known region.
 func TestTemplatesAreValid(t *testing.T) {
 	l := &library{}
 	for _, tpl := range All {
-		c := adopted(t, l, tpl, tpl.Body)
-		for _, d := range c.Check(nil) {
+		body := strings.Replace(tpl.Body, "proxy-providers: {}", "proxy-providers: {home: {type: http, url: mio://sources/home}}", 1)
+		c := adopted(t, l, tpl, body)
+		for _, d := range c.Place(map[string][]node.Node{"home": {{"name": "家里", "type": "ss"}}}).Check() {
 			t.Errorf("%s line %d: %s %s", tpl.ID, d.Line, d.Level, d.Message)
 		}
 		if len(c.Groups) == 0 || len(c.Rules) == 0 {
@@ -90,11 +87,7 @@ func TestTemplatesAreValid(t *testing.T) {
 		if set.Spec.Kind != ruleset.Manual {
 			continue
 		}
-		rs, err := profile.InlineRuleSet(set.Spec.Behavior, set.Spec.Lines())
-		if err != nil {
-			t.Fatalf("%s: %v", set.Name, err)
-		}
-		for _, skip := range rs.Skipped {
+		for _, skip := range set.Spec.Local().Skipped {
 			t.Errorf("%s leaves out %q: %s", set.Name, skip.Line, skip.Reason)
 		}
 	}
@@ -134,34 +127,34 @@ func TestTemplatesInSingBox(t *testing.T) { readTemplates(t, target.SingBox, ker
 func TestTemplatesInDae(t *testing.T)     { readTemplates(t, target.Dae, kerneltest.Dae) }
 
 // readTemplates has a kernel read what Mio makes of every template, with
-// nodes and the very Geo databases the template points at.
+// nodes and the very Geo databases Mio downloads.
 func readTemplates(t *testing.T, format *target.Target, kernel kerneltest.Kernel) {
 	kernel.Program(t)
+	files := map[string][]byte{}
+	for _, name := range geo.Names {
+		files[name] = kerneltest.Download(t, geo.Addresses(nil).URL(name))
+	}
+	mio := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write(files[path.Base(r.URL.Path)])
+	}))
+	defer mio.Close()
+	sample, err := node.Parse([]byte(sampleProxies))
+	if err != nil {
+		t.Fatal(err)
+	}
 	l := &library{}
 	for _, tpl := range All {
 		c := adopted(t, l, tpl, strings.Replace(tpl.Body, "proxy-providers: {}\n", sampleProvider, 1))
-		geo := map[string][]byte{}
-		for _, name := range profile.GeoNames {
-			geo[name] = kerneltest.Download(t, c.GeoURL(name))
-		}
-		mio := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			w.Write(geo[path.Base(r.URL.Path)])
-		}))
-		defer mio.Close()
 		src := profile.Sources{
-			ProxyNodes: func(profile.ProxyProvider) ([]node.Node, error) {
-				r, err := node.Parse([]byte(sampleProxies))
-				return r.Nodes, err
-			},
 			RuleSet: l.ruleSet,
-			GeoSite: func() (*profile.GeoSite, error) { return profile.LoadGeoSite(geo["geosite"]) },
-			GeoIP:   func() (*profile.GeoIP, error) { return profile.LoadGeoIP(geo["geoip"]) },
+			GeoSite: func() (*geo.Site, error) { return geo.LoadSite(files["geosite"]) },
+			GeoIP:   func() (*geo.IP, error) { return geo.LoadIP(files["geoip"]) },
 			GeoBase: mio.URL,
 		}
 		for _, d := range c.CheckSources(src) {
 			t.Errorf("%s line %d: %s %s", tpl.ID, d.Line, d.Level, d.Message)
 		}
-		plan, err := c.Plan(src)
+		plan, err := c.Place(map[string][]node.Node{"airport": sample.Nodes}).Plan(src)
 		if err != nil {
 			t.Fatalf("%s: %v", tpl.ID, err)
 		}

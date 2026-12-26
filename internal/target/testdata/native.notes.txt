@@ -1,8 +1,10 @@
 Mihomo
 
 sing-box
+lost [sing-box inbounds] sing-box 部分修改的 inbounds 有些不在配置里，已忽略。涉及 1 项：not-there
 
 dae
-changed [proxy-groups 0] dae 的策略组只能包含节点，已去掉其他策略组和 DIRECT 这样的成员。涉及 1 个策略组：选择
+changed [proxy-groups 0] dae 的策略组只能包含代理节点，已去掉其他策略组和 DIRECT 这样的成员。涉及 1 个策略组：选择
 changed [dns enhanced-mode] dae 按真实 IP 分流，不使用 fake-ip
+changed [dns] dae 分不清连接是自己的 DNS 查询还是来自其他程序，因此到这些 DNS 服务器的连接都使用 DNS 设置里的出口，不看分流规则：119.29.29.29:53
 

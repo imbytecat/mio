@@ -4,18 +4,16 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
-	"maps"
 	"net"
 	"net/netip"
-	"net/url"
 	"slices"
-	"strconv"
 	"strings"
 
 	"go.yaml.in/yaml/v3"
 
 	"github.com/imbytecat/mio/internal/profile"
 	"github.com/imbytecat/mio/internal/rule"
+	"github.com/imbytecat/mio/internal/yaml/tree"
 )
 
 const daeID = "dae"
@@ -23,9 +21,14 @@ const daeID = "dae"
 // Dae is for dae on Linux, from version 2.1, the first whose groups can be
 // switched by hand.
 var Dae = &Target{
-	ID:          daeID,
-	Name:        "dae",
-	Requires:    "dae 2.1 或更新版本，只能在 Linux 上使用",
+	ID:       daeID,
+	Name:     "dae",
+	Clients:  "Linux 上的透明代理，常用于路由器和网关",
+	Requires: "dae 2.1 或更新版本",
+	// dae refuses a config that others can read, and one that is not valid
+	// must not take the place of one that is.
+	Command: "(umask 077; curl -fsSL '{address}' -o /etc/dae/new.dae && dae validate -c /etc/dae/new.dae && " +
+		"mv /etc/dae/new.dae /etc/dae/config.dae && dae reload)",
 	ContentType: "text/plain; charset=utf-8",
 	Ext:         ".dae",
 	Settings: []SettingGroup{
@@ -38,37 +41,48 @@ var Dae = &Target{
 		{"连接节点", []Setting{
 			choice("global.dial_mode", "目标地址", "连接节点时把域名还是 IP 交给它", "domain",
 				Option{"domain", "嗅探到的域名"}, Option{"domain+", "域名，不核对真伪"}, Option{"domain++", "域名，并按它重新分流"}, Option{"ip", "IP"}),
-			text("global.sniffing_timeout", "嗅探超时", "等待连接发出第一段数据的时间，延迟高的网络可以加大", "30ms"),
+			text("global.sniffing_timeout", "嗅探超时", "等待连接发出第一段数据的时间，延迟高的网络可以加大", "30ms").is(durationForm),
 			choice("global.tls_implementation", "TLS 实现", "uTLS 可以模仿浏览器的 TLS 指纹，自动时只在节点要求时使用", "",
 				Option{"", "自动"}, Option{"tls", "Go 标准库"}, Option{"utls", "uTLS"}),
-			text("global.utls_imitate", "模仿的浏览器", "对所有节点生效，例如 firefox_auto", "节点中最常用的"),
+			choice("global.utls_imitate", "模仿的浏览器", "使用 uTLS 时对所有节点生效", "",
+				Option{"", "节点中最常用的"}, Option{"chrome_auto", "Chrome"}, Option{"firefox_auto", "Firefox"}, Option{"safari_auto", "Safari"},
+				Option{"ios_auto", "iOS"}, Option{"edge_auto", "Edge"}, Option{"360_auto", "360"}, Option{"qq_auto", "QQ"}, Option{"random", "随机"}).
+				or(`(chrome|firefox|safari|ios|android|edge|360|qq)(_\w+)?|randomized\w*`),
 			toggle("global.allow_insecure", "跳过所有证书验证", "对所有节点生效，会让连接失去保护", false),
 			toggle("global.mptcp", "多路径 TCP（MPTCP）", "节点也支持时才有效果。有节点要求时会自动打开", false),
 		}},
 		{"节点测速", []Setting{
-			text("global.tcp_check_url", "测速地址", "网址后面用逗号加上它的 IP，可以避免 DNS 污染影响结果", "http://cp.cloudflare.com,1.1.1.1"),
-			text("global.check_interval", "测速间隔", "例如 30s", "跟随策略组"),
-			text("global.check_tolerance", "切换容差", "新节点至少快这么多时才切换，例如 50ms", "跟随策略组"),
-			text("global.udp_check_dns", "UDP 测试服务器", "用一次 DNS 查询检查节点能否转发 UDP", "dns.google:53,8.8.8.8"),
+			text("global.tcp_check_url", "测速地址", "网址后面用逗号加上它的 IP，可以避免 DNS 污染影响结果", "http://cp.cloudflare.com,1.1.1.1").is(checkURLForm),
+			text("global.check_interval", "测速间隔", "例如 30s", "跟随策略组").is(intervalForm),
+			text("global.check_tolerance", "切换容差", "新节点至少快这么多时才切换，例如 50ms", "跟随策略组").is(durationForm),
+			text("global.udp_check_dns", "UDP 测试服务器", "用一次 DNS 查询检查节点能否转发 UDP", "dns.google:53,8.8.8.8").is(checkDNSForm),
 		}},
 		{"DNS", []Setting{
 			choice("dns.ipversion_prefer", "优先的 IP 版本", "域名有这种地址时，不返回另一种", "",
-				Option{"", "不限"}, Option{"4", "IPv4"}, Option{"6", "IPv6"}),
+				Option{"", "不限"}, Option{"4", "IPv4"}, Option{"6", "IPv6"}).is(versionForm),
 			toggle("dns.optimistic_cache", "乐观缓存", "记录过期后先返回旧结果，同时在后台更新", true),
-			text("global.bootstrap_resolver", "引导服务器", "解析 DNS 服务器和节点的域名，只能填写 IP 和端口", "223.5.5.5:53"),
+			text("global.bootstrap_resolver", "引导服务器", "解析 DNS 服务器和节点的域名，只能填写 IP 和端口", "223.5.5.5:53").is(resolverForm),
 		}},
 	},
 	GroupSettings: []Setting{
-		text("name", "dae 中的名称", "dae 的策略组只能用英文和数字命名，留空时自动生成", "proxy"),
+		text("name", "dae 中的名称", "dae 的策略组只能用英文和数字命名，留空时自动生成", "proxy").is(nameForm),
 		choice("policy", "选择方式", "按策略组里的所有节点计算", "",
 			Option{"", "跟随策略组类型"}, Option{"min_moving_avg", "平均延迟最低"}, Option{"min", "上次延迟最低"},
-			Option{"min_avg10", "最近 10 次平均延迟最低"}, Option{"random", "随机"}),
-		text("tcp_check_url", "测速地址", "网址后面用逗号加上它的 IP，可以避免 DNS 污染影响结果", "http://cp.cloudflare.com,1.1.1.1"),
+			Option{"min_avg10", "最近 10 次平均延迟最低"}, Option{"random", "随机"}).or(`(fixed|select)\(\d+\)|select`).is(policyForm),
+		text("tcp_check_url", "测速地址", "网址后面用逗号加上它的 IP，可以避免 DNS 污染影响结果", "http://cp.cloudflare.com,1.1.1.1").is(checkURLForm),
 	},
-	generate: func(p *profile.Plan) (*yaml.Node, []Note, error) {
-		d := newDae(p, at(p.Section(daeID), "global"))
+	values:      daeValues,
+	groupValues: daeValues,
+	shape: aBlock.only(parts{
+		"global": aBlock, "node": lineBlock, "subscription": lineBlock, "include": lineBlock, "api": aBlock,
+		"dns":     aBlock.with(parts{"upstream": aBlock, "routing": aBlock.of(ruleBlock)}),
+		"group":   aBlock.of(aBlock),
+		"routing": ruleBlock,
+	}),
+	generate: func(t *Target, p *profile.Plan) (*yaml.Node, *notes, error) {
+		d := newDae(t, p, t.shape.own(p.Section(t.ID)))
 		root, err := d.config()
-		return root, d.list, err
+		return root, &d.notes, err
 	},
 	encode: encodeDae,
 }
@@ -77,57 +91,82 @@ var Dae = &Target{
 type dae struct {
 	notes
 	plan *profile.Plan
-	// own are the global settings the profile has for dae itself, and
-	// insecure whether these skip the check of all certificates.
-	own      *yaml.Node
-	insecure bool
+	// own is what the profile says for dae itself, globals the settings there
+	// for all of it, and insecure whether these skip the check of all
+	// certificates.
+	own, globals *yaml.Node
+	insecure     bool
 
 	// labels are the names of the usable nodes in the file, by those in the
 	// profile, and order and links these nodes in the order of the file.
 	labels       map[string]string
 	order, links []string
+	// hosts are the names of the servers these nodes are reached at first,
+	// by the nodes that need one looked up.
+	hosts map[string]string
+	// straights are the nodes that connect directly, which dae has no
+	// need of.
+	straights map[string]bool
+	// fine tells the nodes others can go through, as far as that is known.
+	fine map[string]bool
 	// What nodes want that dae has one setting for.
 	browsers map[string]int
+	hops     map[int]int
 	mptcp    bool
-	hop      string
 	skipped  []string
 
 	byName map[string]*profile.PlannedGroup
+	// more is what the profile's section for dae says about its groups.
+	more map[string][]*yaml.Node
 	// exits are what the names of groups, and of nodes rules use directly,
 	// come down to.
 	exits map[string]string
 	taken map[string]bool
 	tree  *yaml.Node
-	// interval and tolerance are those of the first group that tests its
-	// nodes.
+	// interval and tolerance are what groups test their nodes with that do
+	// not say otherwise.
 	interval, tolerance int
 
 	servers   []dnsServer
 	serverIDs map[string]bool
 	bootstrap string
 
-	sets    map[string]*ruleList
+	sets    map[side]*ruleList
 	geoSets map[string]condition
+	// lines are the rules of the profile.
+	lines daeLines
 }
 
-func newDae(p *profile.Plan, own *yaml.Node) *dae {
-	d := &dae{notes: notes{client: daeID}, plan: p, own: own, labels: map[string]string{}, browsers: map[string]int{},
-		byName: map[string]*profile.PlannedGroup{}, exits: map[string]string{}, taken: map[string]bool{},
-		serverIDs: map[string]bool{}, sets: map[string]*ruleList{}, geoSets: map[string]condition{}}
-	d.insecure = d.says("allow_insecure") == "true"
+func newDae(t *Target, p *profile.Plan, own *yaml.Node) *dae {
+	d := &dae{notes: notes{target: t}, plan: p, own: own, globals: t.shape.wants(own, "global"), labels: map[string]string{}, hosts: map[string]string{},
+		straights: map[string]bool{}, fine: map[string]bool{}, browsers: map[string]int{}, hops: map[int]int{},
+		byName: map[string]*profile.PlannedGroup{}, more: map[string][]*yaml.Node{}, exits: map[string]string{}, taken: map[string]bool{},
+		serverIDs: map[string]bool{}, sets: map[side]*ruleList{}, geoSets: map[string]condition{}}
+	d.insecure, _ = daeSwitch(d.says("allow_insecure"))
 	for i := range p.Groups {
 		d.byName[p.Groups[i].Name] = &p.Groups[i]
 	}
+	d.share()
 	return d
 }
 
-// dae's own outbounds, and what they are to a profile.
+// dae's own outbounds.
 const (
 	daeDirect = "direct"
 	daeBlock  = "block"
 )
 
-var daeExits = map[string]string{direct: daeDirect, reject: daeBlock}
+// builtin is the outbound of dae's own that does what one of the profile
+// does; "" for any other.
+func (d *dae) builtin(name string) string {
+	switch {
+	case d.straights[name], canonical(name) == direct:
+		return daeDirect
+	case canonical(name) == reject:
+		return daeBlock
+	}
+	return ""
+}
 
 func (d *dae) config() (*yaml.Node, error) {
 	if err := d.nodes(); err != nil {
@@ -143,12 +182,18 @@ func (d *dae) config() (*yaml.Node, error) {
 		return nil, err
 	}
 	d.takeover()
+	d.translate()
 	root := obj("global", d.global(), "node", d.links, "group", d.tree, "dns", dns, "routing", routing, "api", d.api())
+	d.lay(root, d.own)
+	// The section may have rules in the place of these.
+	if n := d.lines.total + 1; n > daeEntries && slices.Contains(tree.Items(tree.Lookup(tree.Lookup(root, "routing"), daeRules)), d.lines.list[0]) {
+		return nil, fmt.Errorf("规则太多：dae 最多接受 %d 组条件，这份配置有 %d 组。同类且出口相同的规则放在一起可以减少数量", daeEntries, n)
+	}
 	if size := textSize(root); size >= daeLarge {
 		d.changed(fmt.Sprintf("Geo 分类和规则集逐条写进了文件，约 %.0f MB，dae 读取时需要约 %d MB 内存。内存小的路由器可以换用较小的分类，例如用 geolocation-cn 代替 cn",
 			float64(size)/(1<<20), size*10>>20*10), "rules")
 	}
-	return root, nil
+	return root, d.whole(root)
 }
 
 // daeLarge is how much text is worth a word: reading it takes dae about a
@@ -165,10 +210,8 @@ func textSize(n *yaml.Node) int {
 
 // says is a global setting the profile has for dae itself.
 func (d *dae) says(key string) string {
-	if n := at(d.own, key); n != nil {
-		return n.Value
-	}
-	return ""
+	text, _ := joinedText(tree.Lookup(d.globals, key))
+	return text
 }
 
 // takeover notes what is different about the traffic dae handles.
@@ -205,7 +248,7 @@ func (d *dae) takeover() {
 	if set.DNS.Enable && hijacked(t.DNSHijack) != "53" {
 		d.changed("dae 接管发往 53 端口的所有 DNS 查询，不能改为其他端口", "tun", "dns-hijack")
 	}
-	if profile.On(set.DNS.UseHosts, true) && len(set.Hosts) > 0 {
+	if len(set.Hosts) > 0 {
 		d.lost(fmt.Sprintf("dae 没有自定义 Hosts（hosts），已忽略 %d 条", len(set.Hosts)), "hosts")
 	}
 	if set.Mode == "global" || set.Mode == "direct" {
@@ -222,236 +265,11 @@ func (d *dae) global() *yaml.Node {
 	case "warning":
 		level = "warn"
 	}
-	browser := ""
-	for _, name := range slices.Sorted(maps.Keys(d.browsers)) {
-		if browser == "" || d.browsers[name] > d.browsers[browser] {
-			browser = name
-		}
-	}
-	hop, _, _ := strings.Cut(d.hop, "-")
-	n, _ := strconv.Atoi(hop)
+	browser, hop := majority(d.browsers), majority(d.hops)
 	return obj("log_level", level, "wan_interface", cmp.Or(set.InterfaceName, "auto"), "lan_interface", set.Tun.IncludeInterface,
 		"so_mark_from_dae", positive(set.RoutingMark), "check_interval", seconds(d.interval),
 		"check_tolerance", milliseconds(d.tolerance), "tls_implementation", when(browser != "", "utls"), "utls_imitate", browser,
-		"mptcp", when(d.mptcp, true), "udphop_interval", seconds(n), "bootstrap_resolver", d.bootstrap)
-}
-
-// groups works out what each group of the profile comes down to. Those of
-// dae only have nodes, so a group for choosing between groups can only be
-// what is chosen without a choice.
-func (d *dae) groups() {
-	d.tree = obj()
-	type made struct {
-		*profile.PlannedGroup
-		section *yaml.Node
-		nodes   []string
-	}
-	var own []made
-	aliases := map[string]string{}
-	var fixed, thinned, opened, emptied, numbered []string
-	for i := range d.plan.Groups {
-		g := &d.plan.Groups[i]
-		section := g.Section(daeID)
-		chosen := at(section, daePolicy) != nil || at(section, daeFilter) != nil
-		first := ""
-		var nodes []string
-		groups, exits := false, false
-		for _, m := range g.ByChoice() {
-			switch {
-			case d.labels[m] != "":
-				nodes = append(nodes, m)
-			case d.byName[m] != nil:
-				groups = true
-			case slices.Contains(profile.Builtins, m):
-				if exits = true; daeExits[canonical(m)] == "" {
-					continue
-				}
-			default:
-				// Nodes dae cannot use have notes of their own.
-				continue
-			}
-			first = cmp.Or(first, m)
-		}
-		pick := g.Type == "select" && !chosen
-		if groups && !pick {
-			nodes = d.nodesOf(g, map[string]bool{})
-		}
-		if own := at(section, daeFilter) != nil; pick && first != "" && d.labels[first] == "" || len(nodes) == 0 && !own {
-			aliases[g.Name] = cmp.Or(first, reject)
-			if first != "" {
-				fixed = append(fixed, g.Name)
-			} else {
-				emptied = append(emptied, g.Name)
-			}
-			continue
-		}
-		if groups && !pick {
-			opened = append(opened, g.Name)
-		}
-		if exits || groups && pick {
-			thinned = append(thinned, g.Name)
-		}
-		own = append(own, made{g, section, nodes})
-	}
-	for _, g := range own {
-		name := g.Name
-		if n := at(g.section, "name"); n != nil {
-			name = n.Value
-		}
-		id := slug(name, "group", d.taken)
-		if d.exits[g.Name] = id; !strings.ContainsFunc(name, isLatin) {
-			numbered = append(numbered, g.Name+"（"+id+"）")
-		}
-	}
-	for _, g := range d.plan.Groups {
-		name := g.Name
-		for range len(d.plan.Groups) {
-			next, ok := aliases[name]
-			if !ok {
-				break
-			}
-			name = next
-		}
-		d.exits[g.Name] = cmp.Or(d.exits[name], daeExits[canonical(name)], daeBlock)
-	}
-	for _, g := range own {
-		out := d.nodeGroup(g.PlannedGroup, g.nodes)
-		overlay(out, g.section)
-		if i := indexOf(out, "name"); i >= 0 {
-			out.Content = slices.Delete(out.Content, i, i+2)
-		}
-		put(d.tree, d.exits[g.Name], out)
-	}
-	for _, note := range []struct {
-		message string
-		names   []string
-	}{
-		{"dae 的策略组只能包含节点，不能切换到其他策略组或 DIRECT：默认成员不是节点时，会固定使用它。涉及 ", fixed},
-		{"dae 的策略组只能包含节点，已去掉其他策略组和 DIRECT 这样的成员。涉及 ", thinned},
-		{"dae 的策略组只能包含节点，嵌套的策略组已换成其中的节点。涉及 ", opened},
-		{"没有 dae 能用的节点，经过这些策略组的连接会被拒绝：", emptied},
-	} {
-		if len(note.names) > 0 {
-			d.changed(note.message+counted(note.names, "个策略组"), "proxy-groups", d.byName[note.names[0]].Index)
-		}
-	}
-	if len(numbered) > 0 {
-		// All of them, as nothing else tells which is which.
-		d.changed("dae 的策略组只能用英文和数字命名，其他名称已改用编号："+strings.Join(numbered, "、")+"。可以在策略组的 dae 设置里指定名称", "proxy-groups")
-	}
-}
-
-// nodesOf lists the usable nodes of a group and of the groups in it.
-func (d *dae) nodesOf(g *profile.PlannedGroup, seen map[string]bool) []string {
-	seen[g.Name] = true
-	var out []string
-	for _, m := range g.Members {
-		if inner := d.byName[m]; inner != nil && !seen[m] {
-			out = append(out, d.nodesOf(inner, seen)...)
-		} else if d.labels[m] != "" && !seen[m] {
-			seen[m] = true
-			out = append(out, m)
-		}
-	}
-	return out
-}
-
-// nodeGroup writes a group of nodes.
-func (d *dae) nodeGroup(g *profile.PlannedGroup, nodes []string) *yaml.Node {
-	out := obj()
-	switch {
-	case g.Type == "fallback":
-		// Far enough apart that the first one that works always wins.
-		var filters []string
-		for i, name := range nodes {
-			filter := d.named(name)
-			if i > 0 {
-				filter += fmt.Sprintf(" [add_latency: %ds]", i*10)
-			}
-			filters = append(filters, filter)
-		}
-		put(out, daeFilter, filters)
-	case len(nodes) < len(d.order) || d.guests():
-		put(out, daeFilter, d.named(nodes...))
-	}
-	switch g.Type {
-	case "select":
-		// Members are in the order of the nodes, not of the group.
-		in := map[string]bool{}
-		for _, name := range nodes {
-			in[name] = true
-		}
-		n := 0
-		for _, name := range d.order {
-			if len(nodes) > 0 && name == nodes[0] {
-				break
-			}
-			if in[name] {
-				n++
-			}
-		}
-		policy := "select"
-		if n > 0 {
-			policy = fmt.Sprintf("select(%d)", n)
-		}
-		return put(out, daePolicy, policy)
-	case "load-balance":
-		put(out, daePolicy, "random")
-		if g.Strategy != "" && g.Strategy != "round-robin" {
-			d.changed("dae 的负载均衡组只能随机选择节点", "proxy-groups", g.Index)
-		}
-	default:
-		put(out, daePolicy, "min_moving_avg")
-	}
-	if u, err := url.Parse(g.URL); err == nil && g.URL != "" && u.Hostname() != "cp.cloudflare.com" && d.says("tcp_check_url") == "" {
-		d.changed("dae 用自带的 cp.cloudflare.com 测速，没有使用策略组的测速地址：它由设备自己解析这个地址，DNS 被污染时所有节点都会显示不可用。需要时可以在 dae 的设置里修改",
-			"proxy-groups", g.Index, "url")
-	}
-	if d.interval == 0 {
-		d.interval, d.tolerance = g.Interval, g.Tolerance
-	}
-	return put(out, "check_interval", when(g.Interval != d.interval, seconds(g.Interval)),
-		"check_tolerance", when(g.Tolerance != d.tolerance, milliseconds(g.Tolerance)))
-}
-
-// guests reports whether the profile's section brings nodes of its own. A
-// group without a filter would take them in.
-func (d *dae) guests() bool {
-	section := d.plan.Section(daeID)
-	for i := 0; section != nil && i+1 < len(section.Content); i += 2 {
-		if key, _ := operator(section.Content[i].Value); slices.Contains(daeLists, key) && !empty(section.Content[i+1]) {
-			return true
-		}
-	}
-	return false
-}
-
-// named is a filter for nodes by their names.
-func (d *dae) named(nodes ...string) string {
-	t := term{fn: "name"}
-	for _, name := range nodes {
-		t.params = append(t.params, param{value: d.labels[name]})
-	}
-	return t.call()
-}
-
-// outbound is what the connections for a name of the profile go to; "" for
-// one that says nothing about them. Nodes get a group of their own, as rules
-// can only name groups.
-func (d *dae) outbound(name string) string {
-	if out := cmp.Or(d.exits[name], daeExits[canonical(name)]); out != "" {
-		return out
-	}
-	if canonical(name) == pass {
-		return ""
-	}
-	if d.labels[name] == "" {
-		return daeBlock
-	}
-	id := slug(name, "node", d.taken)
-	d.exits[name] = id
-	put(d.tree, id, obj(daeFilter, d.named(name), daePolicy, "fixed(0)"))
-	return id
+		"mptcp", when(d.mptcp, true), "udphop_interval", when(hop != usualHop, seconds(hop)), "bootstrap_resolver", d.bootstrap)
 }
 
 // daeLines are the lines of a list of rules.
@@ -464,7 +282,7 @@ type daeLines struct {
 // add writes a line for each alternative of a condition.
 func (l *daeLines) add(c condition, outbound string) {
 	for _, terms := range c {
-		l.list = append(l.list, tree(line(terms, outbound)))
+		l.list = append(l.list, asNode(line(terms, outbound)))
 		l.weight.add(terms, outbound)
 	}
 }
@@ -486,7 +304,6 @@ func (d *dae) routing() (*yaml.Node, error) {
 	for _, r := range d.plan.Rules {
 		out := d.outbound(r.Outbound)
 		if out == "" {
-			d.lost("dae 没有 PASS，已跳过使用它的规则", r.Path...)
 			continue
 		}
 		if out == daeBlock && d.byName[r.Outbound] == nil && canonical(r.Outbound) != reject {
@@ -510,9 +327,7 @@ func (d *dae) routing() (*yaml.Node, error) {
 	if len(dead) > 0 {
 		d.changed("规则指定的节点在 dae 里不可用，匹配的连接会被拒绝："+counted(dead, "条规则"), "rules")
 	}
-	if lines.total >= daeEntries {
-		d.lost(fmt.Sprintf("规则太多：dae 最多接受 %d 组条件，这份配置有 %d 组，dae 会拒绝加载。同类且出口相同的规则放在一起可以减少数量", daeEntries, lines.total+1), "rules")
-	}
+	d.lines = lines
 	return obj(daeRules, lines.list, daeFallback, lines.fallback), nil
 }
 
@@ -529,9 +344,10 @@ func (d *dae) api() *yaml.Node {
 		return nil
 	}
 	visible := !strings.ContainsFunc(set.Secret, func(r rune) bool { return r <= ' ' || r >= 0x7f || r == ',' })
+	_, err = daeQuoted(set.Secret)
 	switch {
-	case !visible:
-		d.lost("没有写入 dae 的控制接口：它的密钥只能包含英文、数字和除逗号以外的符号", "secret")
+	case !visible || err != nil:
+		d.lost("没有写入 dae 的控制接口：它的密钥只能包含英文、数字和除逗号以外的符号，不能同时有单引号和双引号，也不能以反斜杠结尾", "secret")
 		return nil
 	case set.Secret == "" && !addr.IsLoopback():
 		d.lost("没有写入 dae 的控制接口：允许其他设备访问时，必须设置密钥（secret）", "external-controller")

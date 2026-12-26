@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file mio/v1/profile.proto.
  */
 export const file_mio_v1_profile: GenFile = /*@__PURE__*/
-  fileDesc("ChRtaW8vdjEvcHJvZmlsZS5wcm90bxIGbWlvLnYxIjkKCFRlbXBsYXRlEgoKAmlkGAEgASgJEgwKBG5hbWUYAiABKAkSEwoLZGVzY3JpcHRpb24YAyABKAkiFgoUTGlzdFRlbXBsYXRlc1JlcXVlc3QiPAoVTGlzdFRlbXBsYXRlc1Jlc3BvbnNlEiMKCXRlbXBsYXRlcxgBIAMoCzIQLm1pby52MS5UZW1wbGF0ZSJWCgtWZXJzaW9uSW5mbxIKCgJpZBgBIAEoAxIOCgZudW1iZXIYAiABKAUSDAoEbm90ZRgDIAEoCRIPCgdjcmVhdGVkGAQgASgDEgwKBHNpemUYBSABKAMisQEKC1Byb2ZpbGVJbmZvEgoKAmlkGAEgASgJEgwKBG5hbWUYAiABKAkSEQoJZHJhZnRfcmV2GAMgASgDEg0KBWRpcnR5GAQgASgIEiYKCXB1Ymxpc2hlZBgFIAEoCzITLm1pby52MS5WZXJzaW9uSW5mbxINCgVsaW5rcxgGIAEoBRINCgV1c2FnZRgHIAEoCRIPCgdjcmVhdGVkGAggASgDEg8KB3VwZGF0ZWQYCSABKAMiUwoHUHJvZmlsZRIhCgRpbmZvGAEgASgLMhMubWlvLnYxLlByb2ZpbGVJbmZvEg0KBWRyYWZ0GAIgASgJEhYKDnB1Ymxpc2hlZF9ib2R5GAMgASgJIhUKE0xpc3RQcm9maWxlc1JlcXVlc3QiPQoUTGlzdFByb2ZpbGVzUmVzcG9uc2USJQoIcHJvZmlsZXMYASADKAsyEy5taW8udjEuUHJvZmlsZUluZm8iHwoRR2V0UHJvZmlsZVJlcXVlc3QSCgoCaWQYASABKAkiNgoSR2V0UHJvZmlsZVJlc3BvbnNlEiAKB3Byb2ZpbGUYASABKAsyDy5taW8udjEuUHJvZmlsZSIzChFUZW1wbGF0ZVNlbGVjdGlvbhIKCgJpZBgBIAEoCRISCgpzb3VyY2VfaWRzGAIgAygJIpABChRDcmVhdGVQcm9maWxlUmVxdWVzdBIMCgRuYW1lGAEgASgJEi0KCHRlbXBsYXRlGAIgASgLMhkubWlvLnYxLlRlbXBsYXRlU2VsZWN0aW9uSAASDgoEeWFtbBgDIAEoCUgAEg0KA3VybBgEIAEoCUgAEhMKCWNvcHlfZnJvbRgFIAEoCUgAQgcKBWlucHV0IjkKFUNyZWF0ZVByb2ZpbGVSZXNwb25zZRIgCgdwcm9maWxlGAEgASgLMg8ubWlvLnYxLlByb2ZpbGUiMAoUUmVuYW1lUHJvZmlsZVJlcXVlc3QSCgoCaWQYASABKAkSDAoEbmFtZRgCIAEoCSIXChVSZW5hbWVQcm9maWxlUmVzcG9uc2UiJQoWUmVvcmRlclByb2ZpbGVzUmVxdWVzdBILCgNpZHMYASADKAkiGQoXUmVvcmRlclByb2ZpbGVzUmVzcG9uc2UiMwoWU2V0UHJvZmlsZVVzYWdlUmVxdWVzdBIKCgJpZBgBIAEoCRINCgV1c2FnZRgCIAEoCSIZChdTZXRQcm9maWxlVXNhZ2VSZXNwb25zZSIiChREZWxldGVQcm9maWxlUmVxdWVzdBIKCgJpZBgBIAEoCSIXChVEZWxldGVQcm9maWxlUmVzcG9uc2UiOQoQU2F2ZURyYWZ0UmVxdWVzdBIKCgJpZBgBIAEoCRIMCgR0ZXh0GAIgASgJEgsKA3JldhgDIAEoAyJIChFTYXZlRHJhZnRSZXNwb25zZRILCgNyZXYYASABKAMSJgoKaW5zcGVjdGlvbhgCIAEoCzISLm1pby52MS5JbnNwZWN0aW9uIjcKDlB1Ymxpc2hSZXF1ZXN0EgoKAmlkGAEgASgJEgsKA3JldhgCIAEoAxIMCgRub3RlGAMgASgJIjcKD1B1Ymxpc2hSZXNwb25zZRIkCgd2ZXJzaW9uGAEgASgLMhMubWlvLnYxLlZlcnNpb25JbmZvIikKE0xpc3RWZXJzaW9uc1JlcXVlc3QSEgoKcHJvZmlsZV9pZBgBIAEoCSI9ChRMaXN0VmVyc2lvbnNSZXNwb25zZRIlCgh2ZXJzaW9ucxgBIAMoCzITLm1pby52MS5WZXJzaW9uSW5mbyIfChFHZXRWZXJzaW9uUmVxdWVzdBIKCgJpZBgBIAEoAyJWChJHZXRWZXJzaW9uUmVzcG9uc2USIQoEaW5mbxgBIAEoCzITLm1pby52MS5WZXJzaW9uSW5mbxIPCgdwcm9maWxlGAIgASgJEgwKBGJvZHkYAyABKAkiKgoNRHJhZnRDb25mbGljdBILCgNyZXYYASABKAMSDAoEdGV4dBgCIAEoCSI9ChJQdWJsaXNoRGlhZ25vc3RpY3MSJwoLZGlhZ25vc3RpY3MYASADKAsyEi5taW8udjEuRGlhZ25vc3RpYzKOBwoOUHJvZmlsZVNlcnZpY2USTAoNTGlzdFRlbXBsYXRlcxIcLm1pby52MS5MaXN0VGVtcGxhdGVzUmVxdWVzdBodLm1pby52MS5MaXN0VGVtcGxhdGVzUmVzcG9uc2USSQoMTGlzdFByb2ZpbGVzEhsubWlvLnYxLkxpc3RQcm9maWxlc1JlcXVlc3QaHC5taW8udjEuTGlzdFByb2ZpbGVzUmVzcG9uc2USQwoKR2V0UHJvZmlsZRIZLm1pby52MS5HZXRQcm9maWxlUmVxdWVzdBoaLm1pby52MS5HZXRQcm9maWxlUmVzcG9uc2USTAoNQ3JlYXRlUHJvZmlsZRIcLm1pby52MS5DcmVhdGVQcm9maWxlUmVxdWVzdBodLm1pby52MS5DcmVhdGVQcm9maWxlUmVzcG9uc2USTAoNUmVuYW1lUHJvZmlsZRIcLm1pby52MS5SZW5hbWVQcm9maWxlUmVxdWVzdBodLm1pby52MS5SZW5hbWVQcm9maWxlUmVzcG9uc2USUgoPUmVvcmRlclByb2ZpbGVzEh4ubWlvLnYxLlJlb3JkZXJQcm9maWxlc1JlcXVlc3QaHy5taW8udjEuUmVvcmRlclByb2ZpbGVzUmVzcG9uc2USUgoPU2V0UHJvZmlsZVVzYWdlEh4ubWlvLnYxLlNldFByb2ZpbGVVc2FnZVJlcXVlc3QaHy5taW8udjEuU2V0UHJvZmlsZVVzYWdlUmVzcG9uc2USTAoNRGVsZXRlUHJvZmlsZRIcLm1pby52MS5EZWxldGVQcm9maWxlUmVxdWVzdBodLm1pby52MS5EZWxldGVQcm9maWxlUmVzcG9uc2USQAoJU2F2ZURyYWZ0EhgubWlvLnYxLlNhdmVEcmFmdFJlcXVlc3QaGS5taW8udjEuU2F2ZURyYWZ0UmVzcG9uc2USOgoHUHVibGlzaBIWLm1pby52MS5QdWJsaXNoUmVxdWVzdBoXLm1pby52MS5QdWJsaXNoUmVzcG9uc2USSQoMTGlzdFZlcnNpb25zEhsubWlvLnYxLkxpc3RWZXJzaW9uc1JlcXVlc3QaHC5taW8udjEuTGlzdFZlcnNpb25zUmVzcG9uc2USQwoKR2V0VmVyc2lvbhIZLm1pby52MS5HZXRWZXJzaW9uUmVxdWVzdBoaLm1pby52MS5HZXRWZXJzaW9uUmVzcG9uc2VCfgoKY29tLm1pby52MUIMUHJvZmlsZVByb3RvUAFaKWdpdGh1Yi5jb20vaW1ieXRlY2F0L21pby9nZW4vbWlvL3YxO21pb3YxogIDTVhYqgIGTWlvLlYxygIGTWlvXFYx4gISTWlvXFYxXEdQQk1ldGFkYXRh6gIHTWlvOjpWMWIGcHJvdG8z", [file_mio_v1_config]);
+  fileDesc("ChRtaW8vdjEvcHJvZmlsZS5wcm90bxIGbWlvLnYxIjkKCFRlbXBsYXRlEgoKAmlkGAEgASgJEgwKBG5hbWUYAiABKAkSEwoLZGVzY3JpcHRpb24YAyABKAkiFgoUTGlzdFRlbXBsYXRlc1JlcXVlc3QiPAoVTGlzdFRlbXBsYXRlc1Jlc3BvbnNlEiMKCXRlbXBsYXRlcxgBIAMoCzIQLm1pby52MS5UZW1wbGF0ZSJKCgtWZXJzaW9uSW5mbxIOCgZudW1iZXIYASABKAUSDAoEbm90ZRgCIAEoCRIPCgdjcmVhdGVkGAMgASgDEgwKBHNpemUYBCABKAMiOwoLVXNhZ2VDaG9pY2USDQoDc3VtGAEgASgISAASEwoJc291cmNlX2lkGAIgASgJSABCCAoGY2hvaWNlIsgBCgtQcm9maWxlSW5mbxIKCgJpZBgBIAEoCRIMCgRuYW1lGAIgASgJEhEKCWRyYWZ0X3JldhgDIAEoAxINCgVkaXJ0eRgEIAEoCBImCglwdWJsaXNoZWQYBSABKAsyEy5taW8udjEuVmVyc2lvbkluZm8SDwoHZGV2aWNlcxgGIAEoBRIiCgV1c2FnZRgHIAEoCzITLm1pby52MS5Vc2FnZUNob2ljZRIPCgdjcmVhdGVkGAggASgDEg8KB3VwZGF0ZWQYCSABKAMiUwoHUHJvZmlsZRIhCgRpbmZvGAEgASgLMhMubWlvLnYxLlByb2ZpbGVJbmZvEg0KBWRyYWZ0GAIgASgJEhYKDnB1Ymxpc2hlZF9ib2R5GAMgASgJIhUKE0xpc3RQcm9maWxlc1JlcXVlc3QiPQoUTGlzdFByb2ZpbGVzUmVzcG9uc2USJQoIcHJvZmlsZXMYASADKAsyEy5taW8udjEuUHJvZmlsZUluZm8iHwoRR2V0UHJvZmlsZVJlcXVlc3QSCgoCaWQYASABKAkiNgoSR2V0UHJvZmlsZVJlc3BvbnNlEiAKB3Byb2ZpbGUYASABKAsyDy5taW8udjEuUHJvZmlsZSJLCg9Qcm9maWxlUHJvYmxlbXMSEgoKcHJvZmlsZV9pZBgBIAEoCRIkCghwcm9ibGVtcxgCIAMoCzISLm1pby52MS5EaWFnbm9zdGljIikKE0xpc3RQcm9ibGVtc1JlcXVlc3QSEgoKcHJvZmlsZV9pZBgBIAEoCSJBChRMaXN0UHJvYmxlbXNSZXNwb25zZRIpCghwcm9maWxlcxgBIAMoCzIXLm1pby52MS5Qcm9maWxlUHJvYmxlbXMiMwoRVGVtcGxhdGVTZWxlY3Rpb24SCgoCaWQYASABKAkSEgoKc291cmNlX2lkcxgCIAMoCSKQAQoUQ3JlYXRlUHJvZmlsZVJlcXVlc3QSDAoEbmFtZRgBIAEoCRItCgh0ZW1wbGF0ZRgCIAEoCzIZLm1pby52MS5UZW1wbGF0ZVNlbGVjdGlvbkgAEg4KBHlhbWwYAyABKAlIABINCgN1cmwYBCABKAlIABITCgljb3B5X2Zyb20YBSABKAlIAEIHCgVpbnB1dCI5ChVDcmVhdGVQcm9maWxlUmVzcG9uc2USIAoHcHJvZmlsZRgBIAEoCzIPLm1pby52MS5Qcm9maWxlIhoKCU9ubHlOb2RlcxINCgVjb3VudBgBIAEoBSIwChRSZW5hbWVQcm9maWxlUmVxdWVzdBIKCgJpZBgBIAEoCRIMCgRuYW1lGAIgASgJIhcKFVJlbmFtZVByb2ZpbGVSZXNwb25zZSIlChZSZW9yZGVyUHJvZmlsZXNSZXF1ZXN0EgsKA2lkcxgBIAMoCSIZChdSZW9yZGVyUHJvZmlsZXNSZXNwb25zZSJIChZTZXRQcm9maWxlVXNhZ2VSZXF1ZXN0EgoKAmlkGAEgASgJEiIKBXVzYWdlGAIgASgLMhMubWlvLnYxLlVzYWdlQ2hvaWNlIhkKF1NldFByb2ZpbGVVc2FnZVJlc3BvbnNlIiIKFERlbGV0ZVByb2ZpbGVSZXF1ZXN0EgoKAmlkGAEgASgJIhcKFURlbGV0ZVByb2ZpbGVSZXNwb25zZSI5ChBTYXZlRHJhZnRSZXF1ZXN0EgoKAmlkGAEgASgJEgwKBHRleHQYAiABKAkSCwoDcmV2GAMgASgDIkgKEVNhdmVEcmFmdFJlc3BvbnNlEgsKA3JldhgBIAEoAxImCgppbnNwZWN0aW9uGAIgASgLMhIubWlvLnYxLkluc3BlY3Rpb24iNwoOUHVibGlzaFJlcXVlc3QSCgoCaWQYASABKAkSCwoDcmV2GAIgASgDEgwKBG5vdGUYAyABKAkiNwoPUHVibGlzaFJlc3BvbnNlEiQKB3ZlcnNpb24YASABKAsyEy5taW8udjEuVmVyc2lvbkluZm8iKQoTTGlzdFZlcnNpb25zUmVxdWVzdBISCgpwcm9maWxlX2lkGAEgASgJIj0KFExpc3RWZXJzaW9uc1Jlc3BvbnNlEiUKCHZlcnNpb25zGAEgAygLMhMubWlvLnYxLlZlcnNpb25JbmZvIjcKEUdldFZlcnNpb25SZXF1ZXN0EhIKCnByb2ZpbGVfaWQYASABKAkSDgoGbnVtYmVyGAIgASgFIkUKEkdldFZlcnNpb25SZXNwb25zZRIhCgRpbmZvGAEgASgLMhMubWlvLnYxLlZlcnNpb25JbmZvEgwKBGJvZHkYAiABKAkiKgoNRHJhZnRDb25mbGljdBILCgNyZXYYASABKAMSDAoEdGV4dBgCIAEoCSI9ChJQdWJsaXNoRGlhZ25vc3RpY3MSJwoLZGlhZ25vc3RpY3MYASADKAsyEi5taW8udjEuRGlhZ25vc3RpYzLZBwoOUHJvZmlsZVNlcnZpY2USTAoNTGlzdFRlbXBsYXRlcxIcLm1pby52MS5MaXN0VGVtcGxhdGVzUmVxdWVzdBodLm1pby52MS5MaXN0VGVtcGxhdGVzUmVzcG9uc2USSQoMTGlzdFByb2ZpbGVzEhsubWlvLnYxLkxpc3RQcm9maWxlc1JlcXVlc3QaHC5taW8udjEuTGlzdFByb2ZpbGVzUmVzcG9uc2USQwoKR2V0UHJvZmlsZRIZLm1pby52MS5HZXRQcm9maWxlUmVxdWVzdBoaLm1pby52MS5HZXRQcm9maWxlUmVzcG9uc2USSQoMTGlzdFByb2JsZW1zEhsubWlvLnYxLkxpc3RQcm9ibGVtc1JlcXVlc3QaHC5taW8udjEuTGlzdFByb2JsZW1zUmVzcG9uc2USTAoNQ3JlYXRlUHJvZmlsZRIcLm1pby52MS5DcmVhdGVQcm9maWxlUmVxdWVzdBodLm1pby52MS5DcmVhdGVQcm9maWxlUmVzcG9uc2USTAoNUmVuYW1lUHJvZmlsZRIcLm1pby52MS5SZW5hbWVQcm9maWxlUmVxdWVzdBodLm1pby52MS5SZW5hbWVQcm9maWxlUmVzcG9uc2USUgoPUmVvcmRlclByb2ZpbGVzEh4ubWlvLnYxLlJlb3JkZXJQcm9maWxlc1JlcXVlc3QaHy5taW8udjEuUmVvcmRlclByb2ZpbGVzUmVzcG9uc2USUgoPU2V0UHJvZmlsZVVzYWdlEh4ubWlvLnYxLlNldFByb2ZpbGVVc2FnZVJlcXVlc3QaHy5taW8udjEuU2V0UHJvZmlsZVVzYWdlUmVzcG9uc2USTAoNRGVsZXRlUHJvZmlsZRIcLm1pby52MS5EZWxldGVQcm9maWxlUmVxdWVzdBodLm1pby52MS5EZWxldGVQcm9maWxlUmVzcG9uc2USQAoJU2F2ZURyYWZ0EhgubWlvLnYxLlNhdmVEcmFmdFJlcXVlc3QaGS5taW8udjEuU2F2ZURyYWZ0UmVzcG9uc2USOgoHUHVibGlzaBIWLm1pby52MS5QdWJsaXNoUmVxdWVzdBoXLm1pby52MS5QdWJsaXNoUmVzcG9uc2USSQoMTGlzdFZlcnNpb25zEhsubWlvLnYxLkxpc3RWZXJzaW9uc1JlcXVlc3QaHC5taW8udjEuTGlzdFZlcnNpb25zUmVzcG9uc2USQwoKR2V0VmVyc2lvbhIZLm1pby52MS5HZXRWZXJzaW9uUmVxdWVzdBoaLm1pby52MS5HZXRWZXJzaW9uUmVzcG9uc2VCfgoKY29tLm1pby52MUIMUHJvZmlsZVByb3RvUAFaKWdpdGh1Yi5jb20vaW1ieXRlY2F0L21pby9nZW4vbWlvL3YxO21pb3YxogIDTVhYqgIGTWlvLlYxygIGTWlvXFYx4gISTWlvXFYxXEdQQk1ldGFkYXRh6gIHTWlvOjpWMWIGcHJvdG8z", [file_mio_v1_config]);
 
 /**
  * @generated from message mio.v1.Template
@@ -76,27 +76,24 @@ export const ListTemplatesResponseSchema: GenMessage<ListTemplatesResponse> = /*
  */
 export type VersionInfo = Message<"mio.v1.VersionInfo"> & {
   /**
-   * @generated from field: int64 id = 1;
-   */
-  id: bigint;
-
-  /**
-   * @generated from field: int32 number = 2;
+   * Tells the versions of a profile apart, counted from 1.
+   *
+   * @generated from field: int32 number = 1;
    */
   number: number;
 
   /**
-   * @generated from field: string note = 3;
+   * @generated from field: string note = 2;
    */
   note: string;
 
   /**
-   * @generated from field: int64 created = 4;
+   * @generated from field: int64 created = 3;
    */
   created: bigint;
 
   /**
-   * @generated from field: int64 size = 5;
+   * @generated from field: int64 size = 4;
    */
   size: bigint;
 };
@@ -107,6 +104,43 @@ export type VersionInfo = Message<"mio.v1.VersionInfo"> & {
  */
 export const VersionInfoSchema: GenMessage<VersionInfo> = /*@__PURE__*/
   messageDesc(file_mio_v1_profile, 3);
+
+/**
+ * UsageChoice says whose traffic and expiry devices show. Without a choice,
+ * or when the config has no such source, that is the first subscription that
+ * reports any.
+ *
+ * @generated from message mio.v1.UsageChoice
+ */
+export type UsageChoice = Message<"mio.v1.UsageChoice"> & {
+  /**
+   * @generated from oneof mio.v1.UsageChoice.choice
+   */
+  choice: {
+    /**
+     * All subscriptions added up.
+     *
+     * @generated from field: bool sum = 1;
+     */
+    value: boolean;
+    case: "sum";
+  } | {
+    /**
+     * One source of the library.
+     *
+     * @generated from field: string source_id = 2;
+     */
+    value: string;
+    case: "sourceId";
+  } | { case: undefined; value?: undefined };
+};
+
+/**
+ * Describes the message mio.v1.UsageChoice.
+ * Use `create(UsageChoiceSchema)` to create a new message.
+ */
+export const UsageChoiceSchema: GenMessage<UsageChoice> = /*@__PURE__*/
+  messageDesc(file_mio_v1_profile, 4);
 
 /**
  * @generated from message mio.v1.ProfileInfo
@@ -138,14 +172,14 @@ export type ProfileInfo = Message<"mio.v1.ProfileInfo"> & {
   published?: VersionInfo | undefined;
 
   /**
-   * @generated from field: int32 links = 6;
+   * @generated from field: int32 devices = 6;
    */
-  links: number;
+  devices: number;
 
   /**
-   * @generated from field: string usage = 7;
+   * @generated from field: mio.v1.UsageChoice usage = 7;
    */
-  usage: string;
+  usage?: UsageChoice | undefined;
 
   /**
    * @generated from field: int64 created = 8;
@@ -163,7 +197,7 @@ export type ProfileInfo = Message<"mio.v1.ProfileInfo"> & {
  * Use `create(ProfileInfoSchema)` to create a new message.
  */
 export const ProfileInfoSchema: GenMessage<ProfileInfo> = /*@__PURE__*/
-  messageDesc(file_mio_v1_profile, 4);
+  messageDesc(file_mio_v1_profile, 5);
 
 /**
  * @generated from message mio.v1.Profile
@@ -190,7 +224,7 @@ export type Profile = Message<"mio.v1.Profile"> & {
  * Use `create(ProfileSchema)` to create a new message.
  */
 export const ProfileSchema: GenMessage<Profile> = /*@__PURE__*/
-  messageDesc(file_mio_v1_profile, 5);
+  messageDesc(file_mio_v1_profile, 6);
 
 /**
  * @generated from message mio.v1.ListProfilesRequest
@@ -203,7 +237,7 @@ export type ListProfilesRequest = Message<"mio.v1.ListProfilesRequest"> & {
  * Use `create(ListProfilesRequestSchema)` to create a new message.
  */
 export const ListProfilesRequestSchema: GenMessage<ListProfilesRequest> = /*@__PURE__*/
-  messageDesc(file_mio_v1_profile, 6);
+  messageDesc(file_mio_v1_profile, 7);
 
 /**
  * @generated from message mio.v1.ListProfilesResponse
@@ -220,7 +254,7 @@ export type ListProfilesResponse = Message<"mio.v1.ListProfilesResponse"> & {
  * Use `create(ListProfilesResponseSchema)` to create a new message.
  */
 export const ListProfilesResponseSchema: GenMessage<ListProfilesResponse> = /*@__PURE__*/
-  messageDesc(file_mio_v1_profile, 7);
+  messageDesc(file_mio_v1_profile, 8);
 
 /**
  * @generated from message mio.v1.GetProfileRequest
@@ -237,7 +271,7 @@ export type GetProfileRequest = Message<"mio.v1.GetProfileRequest"> & {
  * Use `create(GetProfileRequestSchema)` to create a new message.
  */
 export const GetProfileRequestSchema: GenMessage<GetProfileRequest> = /*@__PURE__*/
-  messageDesc(file_mio_v1_profile, 8);
+  messageDesc(file_mio_v1_profile, 9);
 
 /**
  * @generated from message mio.v1.GetProfileResponse
@@ -254,7 +288,68 @@ export type GetProfileResponse = Message<"mio.v1.GetProfileResponse"> & {
  * Use `create(GetProfileResponseSchema)` to create a new message.
  */
 export const GetProfileResponseSchema: GenMessage<GetProfileResponse> = /*@__PURE__*/
-  messageDesc(file_mio_v1_profile, 9);
+  messageDesc(file_mio_v1_profile, 10);
+
+/**
+ * ProfileProblems are what is wrong with the version devices get, and what
+ * makes connections go out directly. Sources change after it was published.
+ *
+ * @generated from message mio.v1.ProfileProblems
+ */
+export type ProfileProblems = Message<"mio.v1.ProfileProblems"> & {
+  /**
+   * @generated from field: string profile_id = 1;
+   */
+  profileId: string;
+
+  /**
+   * @generated from field: repeated mio.v1.Diagnostic problems = 2;
+   */
+  problems: Diagnostic[];
+};
+
+/**
+ * Describes the message mio.v1.ProfileProblems.
+ * Use `create(ProfileProblemsSchema)` to create a new message.
+ */
+export const ProfileProblemsSchema: GenMessage<ProfileProblems> = /*@__PURE__*/
+  messageDesc(file_mio_v1_profile, 11);
+
+/**
+ * @generated from message mio.v1.ListProblemsRequest
+ */
+export type ListProblemsRequest = Message<"mio.v1.ListProblemsRequest"> & {
+  /**
+   * Only this one, or all of them without it.
+   *
+   * @generated from field: string profile_id = 1;
+   */
+  profileId: string;
+};
+
+/**
+ * Describes the message mio.v1.ListProblemsRequest.
+ * Use `create(ListProblemsRequestSchema)` to create a new message.
+ */
+export const ListProblemsRequestSchema: GenMessage<ListProblemsRequest> = /*@__PURE__*/
+  messageDesc(file_mio_v1_profile, 12);
+
+/**
+ * @generated from message mio.v1.ListProblemsResponse
+ */
+export type ListProblemsResponse = Message<"mio.v1.ListProblemsResponse"> & {
+  /**
+   * @generated from field: repeated mio.v1.ProfileProblems profiles = 1;
+   */
+  profiles: ProfileProblems[];
+};
+
+/**
+ * Describes the message mio.v1.ListProblemsResponse.
+ * Use `create(ListProblemsResponseSchema)` to create a new message.
+ */
+export const ListProblemsResponseSchema: GenMessage<ListProblemsResponse> = /*@__PURE__*/
+  messageDesc(file_mio_v1_profile, 13);
 
 /**
  * @generated from message mio.v1.TemplateSelection
@@ -278,7 +373,7 @@ export type TemplateSelection = Message<"mio.v1.TemplateSelection"> & {
  * Use `create(TemplateSelectionSchema)` to create a new message.
  */
 export const TemplateSelectionSchema: GenMessage<TemplateSelection> = /*@__PURE__*/
-  messageDesc(file_mio_v1_profile, 10);
+  messageDesc(file_mio_v1_profile, 14);
 
 /**
  * @generated from message mio.v1.CreateProfileRequest
@@ -324,7 +419,7 @@ export type CreateProfileRequest = Message<"mio.v1.CreateProfileRequest"> & {
  * Use `create(CreateProfileRequestSchema)` to create a new message.
  */
 export const CreateProfileRequestSchema: GenMessage<CreateProfileRequest> = /*@__PURE__*/
-  messageDesc(file_mio_v1_profile, 11);
+  messageDesc(file_mio_v1_profile, 15);
 
 /**
  * @generated from message mio.v1.CreateProfileResponse
@@ -341,7 +436,27 @@ export type CreateProfileResponse = Message<"mio.v1.CreateProfileResponse"> & {
  * Use `create(CreateProfileResponseSchema)` to create a new message.
  */
 export const CreateProfileResponseSchema: GenMessage<CreateProfileResponse> = /*@__PURE__*/
-  messageDesc(file_mio_v1_profile, 12);
+  messageDesc(file_mio_v1_profile, 16);
+
+/**
+ * Error detail returned with INVALID_ARGUMENT when what should be a config has
+ * nothing but nodes, which are for the library.
+ *
+ * @generated from message mio.v1.OnlyNodes
+ */
+export type OnlyNodes = Message<"mio.v1.OnlyNodes"> & {
+  /**
+   * @generated from field: int32 count = 1;
+   */
+  count: number;
+};
+
+/**
+ * Describes the message mio.v1.OnlyNodes.
+ * Use `create(OnlyNodesSchema)` to create a new message.
+ */
+export const OnlyNodesSchema: GenMessage<OnlyNodes> = /*@__PURE__*/
+  messageDesc(file_mio_v1_profile, 17);
 
 /**
  * @generated from message mio.v1.RenameProfileRequest
@@ -363,7 +478,7 @@ export type RenameProfileRequest = Message<"mio.v1.RenameProfileRequest"> & {
  * Use `create(RenameProfileRequestSchema)` to create a new message.
  */
 export const RenameProfileRequestSchema: GenMessage<RenameProfileRequest> = /*@__PURE__*/
-  messageDesc(file_mio_v1_profile, 13);
+  messageDesc(file_mio_v1_profile, 18);
 
 /**
  * @generated from message mio.v1.RenameProfileResponse
@@ -376,7 +491,7 @@ export type RenameProfileResponse = Message<"mio.v1.RenameProfileResponse"> & {
  * Use `create(RenameProfileResponseSchema)` to create a new message.
  */
 export const RenameProfileResponseSchema: GenMessage<RenameProfileResponse> = /*@__PURE__*/
-  messageDesc(file_mio_v1_profile, 14);
+  messageDesc(file_mio_v1_profile, 19);
 
 /**
  * @generated from message mio.v1.ReorderProfilesRequest
@@ -393,7 +508,7 @@ export type ReorderProfilesRequest = Message<"mio.v1.ReorderProfilesRequest"> & 
  * Use `create(ReorderProfilesRequestSchema)` to create a new message.
  */
 export const ReorderProfilesRequestSchema: GenMessage<ReorderProfilesRequest> = /*@__PURE__*/
-  messageDesc(file_mio_v1_profile, 15);
+  messageDesc(file_mio_v1_profile, 20);
 
 /**
  * @generated from message mio.v1.ReorderProfilesResponse
@@ -406,7 +521,7 @@ export type ReorderProfilesResponse = Message<"mio.v1.ReorderProfilesResponse"> 
  * Use `create(ReorderProfilesResponseSchema)` to create a new message.
  */
 export const ReorderProfilesResponseSchema: GenMessage<ReorderProfilesResponse> = /*@__PURE__*/
-  messageDesc(file_mio_v1_profile, 16);
+  messageDesc(file_mio_v1_profile, 21);
 
 /**
  * @generated from message mio.v1.SetProfileUsageRequest
@@ -418,9 +533,9 @@ export type SetProfileUsageRequest = Message<"mio.v1.SetProfileUsageRequest"> & 
   id: string;
 
   /**
-   * @generated from field: string usage = 2;
+   * @generated from field: mio.v1.UsageChoice usage = 2;
    */
-  usage: string;
+  usage?: UsageChoice | undefined;
 };
 
 /**
@@ -428,7 +543,7 @@ export type SetProfileUsageRequest = Message<"mio.v1.SetProfileUsageRequest"> & 
  * Use `create(SetProfileUsageRequestSchema)` to create a new message.
  */
 export const SetProfileUsageRequestSchema: GenMessage<SetProfileUsageRequest> = /*@__PURE__*/
-  messageDesc(file_mio_v1_profile, 17);
+  messageDesc(file_mio_v1_profile, 22);
 
 /**
  * @generated from message mio.v1.SetProfileUsageResponse
@@ -441,7 +556,7 @@ export type SetProfileUsageResponse = Message<"mio.v1.SetProfileUsageResponse"> 
  * Use `create(SetProfileUsageResponseSchema)` to create a new message.
  */
 export const SetProfileUsageResponseSchema: GenMessage<SetProfileUsageResponse> = /*@__PURE__*/
-  messageDesc(file_mio_v1_profile, 18);
+  messageDesc(file_mio_v1_profile, 23);
 
 /**
  * @generated from message mio.v1.DeleteProfileRequest
@@ -458,7 +573,7 @@ export type DeleteProfileRequest = Message<"mio.v1.DeleteProfileRequest"> & {
  * Use `create(DeleteProfileRequestSchema)` to create a new message.
  */
 export const DeleteProfileRequestSchema: GenMessage<DeleteProfileRequest> = /*@__PURE__*/
-  messageDesc(file_mio_v1_profile, 19);
+  messageDesc(file_mio_v1_profile, 24);
 
 /**
  * @generated from message mio.v1.DeleteProfileResponse
@@ -471,7 +586,7 @@ export type DeleteProfileResponse = Message<"mio.v1.DeleteProfileResponse"> & {
  * Use `create(DeleteProfileResponseSchema)` to create a new message.
  */
 export const DeleteProfileResponseSchema: GenMessage<DeleteProfileResponse> = /*@__PURE__*/
-  messageDesc(file_mio_v1_profile, 20);
+  messageDesc(file_mio_v1_profile, 25);
 
 /**
  * @generated from message mio.v1.SaveDraftRequest
@@ -498,7 +613,7 @@ export type SaveDraftRequest = Message<"mio.v1.SaveDraftRequest"> & {
  * Use `create(SaveDraftRequestSchema)` to create a new message.
  */
 export const SaveDraftRequestSchema: GenMessage<SaveDraftRequest> = /*@__PURE__*/
-  messageDesc(file_mio_v1_profile, 21);
+  messageDesc(file_mio_v1_profile, 26);
 
 /**
  * @generated from message mio.v1.SaveDraftResponse
@@ -520,7 +635,7 @@ export type SaveDraftResponse = Message<"mio.v1.SaveDraftResponse"> & {
  * Use `create(SaveDraftResponseSchema)` to create a new message.
  */
 export const SaveDraftResponseSchema: GenMessage<SaveDraftResponse> = /*@__PURE__*/
-  messageDesc(file_mio_v1_profile, 22);
+  messageDesc(file_mio_v1_profile, 27);
 
 /**
  * @generated from message mio.v1.PublishRequest
@@ -547,7 +662,7 @@ export type PublishRequest = Message<"mio.v1.PublishRequest"> & {
  * Use `create(PublishRequestSchema)` to create a new message.
  */
 export const PublishRequestSchema: GenMessage<PublishRequest> = /*@__PURE__*/
-  messageDesc(file_mio_v1_profile, 23);
+  messageDesc(file_mio_v1_profile, 28);
 
 /**
  * @generated from message mio.v1.PublishResponse
@@ -564,7 +679,7 @@ export type PublishResponse = Message<"mio.v1.PublishResponse"> & {
  * Use `create(PublishResponseSchema)` to create a new message.
  */
 export const PublishResponseSchema: GenMessage<PublishResponse> = /*@__PURE__*/
-  messageDesc(file_mio_v1_profile, 24);
+  messageDesc(file_mio_v1_profile, 29);
 
 /**
  * @generated from message mio.v1.ListVersionsRequest
@@ -581,7 +696,7 @@ export type ListVersionsRequest = Message<"mio.v1.ListVersionsRequest"> & {
  * Use `create(ListVersionsRequestSchema)` to create a new message.
  */
 export const ListVersionsRequestSchema: GenMessage<ListVersionsRequest> = /*@__PURE__*/
-  messageDesc(file_mio_v1_profile, 25);
+  messageDesc(file_mio_v1_profile, 30);
 
 /**
  * @generated from message mio.v1.ListVersionsResponse
@@ -598,16 +713,21 @@ export type ListVersionsResponse = Message<"mio.v1.ListVersionsResponse"> & {
  * Use `create(ListVersionsResponseSchema)` to create a new message.
  */
 export const ListVersionsResponseSchema: GenMessage<ListVersionsResponse> = /*@__PURE__*/
-  messageDesc(file_mio_v1_profile, 26);
+  messageDesc(file_mio_v1_profile, 31);
 
 /**
  * @generated from message mio.v1.GetVersionRequest
  */
 export type GetVersionRequest = Message<"mio.v1.GetVersionRequest"> & {
   /**
-   * @generated from field: int64 id = 1;
+   * @generated from field: string profile_id = 1;
    */
-  id: bigint;
+  profileId: string;
+
+  /**
+   * @generated from field: int32 number = 2;
+   */
+  number: number;
 };
 
 /**
@@ -615,7 +735,7 @@ export type GetVersionRequest = Message<"mio.v1.GetVersionRequest"> & {
  * Use `create(GetVersionRequestSchema)` to create a new message.
  */
 export const GetVersionRequestSchema: GenMessage<GetVersionRequest> = /*@__PURE__*/
-  messageDesc(file_mio_v1_profile, 27);
+  messageDesc(file_mio_v1_profile, 32);
 
 /**
  * @generated from message mio.v1.GetVersionResponse
@@ -627,12 +747,7 @@ export type GetVersionResponse = Message<"mio.v1.GetVersionResponse"> & {
   info?: VersionInfo | undefined;
 
   /**
-   * @generated from field: string profile = 2;
-   */
-  profile: string;
-
-  /**
-   * @generated from field: string body = 3;
+   * @generated from field: string body = 2;
    */
   body: string;
 };
@@ -642,7 +757,7 @@ export type GetVersionResponse = Message<"mio.v1.GetVersionResponse"> & {
  * Use `create(GetVersionResponseSchema)` to create a new message.
  */
 export const GetVersionResponseSchema: GenMessage<GetVersionResponse> = /*@__PURE__*/
-  messageDesc(file_mio_v1_profile, 28);
+  messageDesc(file_mio_v1_profile, 33);
 
 /**
  * Error detail returned with ABORTED when a newer draft exists.
@@ -666,7 +781,7 @@ export type DraftConflict = Message<"mio.v1.DraftConflict"> & {
  * Use `create(DraftConflictSchema)` to create a new message.
  */
 export const DraftConflictSchema: GenMessage<DraftConflict> = /*@__PURE__*/
-  messageDesc(file_mio_v1_profile, 29);
+  messageDesc(file_mio_v1_profile, 34);
 
 /**
  * Error detail returned with FAILED_PRECONDITION on validation failure.
@@ -685,7 +800,7 @@ export type PublishDiagnostics = Message<"mio.v1.PublishDiagnostics"> & {
  * Use `create(PublishDiagnosticsSchema)` to create a new message.
  */
 export const PublishDiagnosticsSchema: GenMessage<PublishDiagnostics> = /*@__PURE__*/
-  messageDesc(file_mio_v1_profile, 30);
+  messageDesc(file_mio_v1_profile, 35);
 
 /**
  * Drafts and publication are separate operations. SaveDraft and Publish
@@ -717,6 +832,17 @@ export const ProfileService: GenService<{
     methodKind: "unary";
     input: typeof GetProfileRequestSchema;
     output: typeof GetProfileResponseSchema;
+  },
+  /**
+   * ListProblems says what is wrong with the versions devices get. It has
+   * their files worked out, which takes a while when something has changed.
+   *
+   * @generated from rpc mio.v1.ProfileService.ListProblems
+   */
+  listProblems: {
+    methodKind: "unary";
+    input: typeof ListProblemsRequestSchema;
+    output: typeof ListProblemsResponseSchema;
   },
   /**
    * @generated from rpc mio.v1.ProfileService.CreateProfile

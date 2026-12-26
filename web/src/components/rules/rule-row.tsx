@@ -33,9 +33,10 @@ import {
   MenuShortcut,
   Tooltip,
 } from '@/components/ui/menu'
-import type { SortableRow } from '@/components/ui/sortable'
+import { Grip, type SortableRow } from '@/components/ui/sortable'
 import {
   CATEGORY_TONE,
+  NOT_FOR_MATCH,
   ruleType,
   splitRule,
   type RuleCategory,
@@ -80,7 +81,7 @@ export interface RuleActions {
   editSet: (set: RuleSet) => void
   toggle: (id: string) => void
   duplicate: (id: string) => void
-  retarget: (id: string, target: string) => void
+  reroute: (id: string, outbound: string) => void
   moveTop: (id: string) => void
   /** To the end, before the MATCH rule when there is one. */
   moveEnd: (id: string) => void
@@ -95,9 +96,10 @@ export interface RuleActions {
   menuClosed: (id: string, e: Event) => void
 }
 
-export type TargetKind = 'group' | 'proxy' | 'direct' | 'reject' | 'pass' | 'missing'
+/** What a rule sends connections to. */
+export type OutboundKind = 'group' | 'proxy' | 'direct' | 'reject' | 'pass' | 'missing'
 
-const TARGET_STYLE: Record<TargetKind, string> = {
+const OUTBOUND_STYLE: Record<OutboundKind, string> = {
   group: 'bg-secondary text-secondary-foreground ring-1 ring-border/70 ring-inset',
   proxy: 'text-foreground ring-1 ring-border ring-inset',
   direct: 'tone tone-green',
@@ -121,20 +123,22 @@ function ruleSetLabel(
       return { text: '下载中…', tone: 'muted' }
     case 'error':
       return { text: '无法读取', tone: 'error' }
+    case 'missing':
+      return { text: '不存在', tone: 'error' }
   }
 }
 
 function Note({ children }: { children: string }) {
   if (!children) return null
   return (
-    <span className="ml-2 text-xs text-muted-foreground">
+    <span className="text-xs text-muted-foreground">
       <MessageSquareTextIcon className="mr-1 inline size-3 align-[-2px] opacity-60" />
       {children}
     </span>
   )
 }
 
-const Off = () => (
+export const Off = () => (
   <span className="shrink-0 rounded-full px-1.5 py-px text-[11px] text-muted-foreground ring-1 ring-border ring-inset">
     已停用
   </span>
@@ -146,28 +150,24 @@ const ON_HOVER =
 
 const stop = (e: SyntheticEvent) => e.stopPropagation()
 
-function Grip({ drag, label }: { drag: SortableRow; label: string }) {
-  return (
-    <button
-      type="button"
-      {...drag.grip}
-      tabIndex={-1}
-      onClick={stop}
-      className={cn(
-        ON_HOVER,
-        'flex h-7 w-5 shrink-0 cursor-grab touch-none items-center justify-center rounded text-muted-foreground/50 hover:bg-accent active:cursor-grabbing disabled:invisible',
-      )}
-      aria-label={label}
-    >
-      <GripVerticalIcon className="size-3.5" />
-    </button>
-  )
-}
+/** From the list, Tab gets to what is in the selected row, and then out of the list. */
+export const reach = (selected: boolean) => ({ tabIndex: selected ? 0 : -1 })
 
-/** Where the drag handle would be, for the final MATCH, which stays last. */
-function Pin() {
+/** Rows are reached with the arrow keys, and moved with others. */
+const LineGrip = ({ drag, label }: { drag: SortableRow; label?: string }) => (
+  <Grip
+    grip={drag.grip}
+    {...(label && { label })}
+    tabIndex={-1}
+    onClick={stop}
+    className={ON_HOVER}
+  />
+)
+
+/** Where the drag handle would be, for the final MATCH, which stays last, and the group it is in. */
+function Pin({ children = '默认规则总在最后' }: { children?: string }) {
   return (
-    <Tooltip content="默认规则总在最后">
+    <Tooltip content={children}>
       <span
         className={cn(
           ON_HOVER,
@@ -214,7 +214,7 @@ export function RuleLine({
   problems,
   set,
   state,
-  targetKind,
+  outboundKind,
   drag,
   actions,
 }: LineProps & {
@@ -233,7 +233,7 @@ export function RuleLine({
   set: RuleSet | undefined
   /** What the profile reads from that set. */
   state: SourceState | undefined
-  targetKind: TargetKind
+  outboundKind: OutboundKind
 }) {
   const { id, raw, note, disabled } = rule
   const off = disabled || Boolean(group?.disabled)
@@ -255,87 +255,86 @@ export function RuleLine({
         flash && 'flash',
       )}
     >
-      {pinned ? <Pin /> : <Grip drag={drag} label="拖动排序" />}
+      {pinned ? <Pin /> : <LineGrip drag={drag} />}
       {indent && <Indent />}
-      <span
-        className={cn(
-          'w-8 shrink-0 text-right text-xs text-muted-foreground/70 tabular-nums',
-          (off || unreachable) && 'line-through',
-        )}
-      >
-        {rule.index + 1}
-      </span>
-      <RuleKind
-        type={parts.type}
-        off={off}
-        className="sm:w-[5.5rem] max-sm:[&>span:last-child]:hidden"
-      />
-      <span
-        className={cn('min-w-0 flex-1 truncate', (off || unreachable) && 'text-muted-foreground')}
-        title={set ? `${set.name}${set.note ? ` · ${set.note}` : ''}\n${raw}` : raw}
-      >
-        <span className={cn(off && 'line-through decoration-muted-foreground/50')}>
-          {parts.type === 'MATCH' ? (
-            '其余所有连接'
-          ) : set ? (
-            set.name
-          ) : (
-            <span className="font-mono text-[12.5px]">{parts.payload}</span>
+      {/* On a phone, what the rule matches is on a line of its own, with the rest below it. */}
+      <div className="flex min-w-0 flex-1 items-center gap-x-2 max-sm:flex-wrap max-sm:gap-x-1.5 max-sm:py-1.5">
+        <span
+          className={cn(
+            'shrink-0 text-xs text-muted-foreground tabular-nums sm:w-8 sm:text-right',
+            (off || unreachable) && 'line-through',
           )}
+        >
+          {rule.index + 1}
         </span>
-        {hint && <span className="ml-2 text-xs text-muted-foreground">{hint}</span>}
-        {parts.params.length > 0 && (
-          <span className="ml-2 font-mono text-xs text-muted-foreground">
-            {parts.params.join(', ')}
-          </span>
-        )}
-        {status && (
+        <RuleKind type={parts.type} off={off} className="sm:w-[5.5rem]" />
+        <div
+          className="flex min-w-0 flex-1 items-baseline max-sm:contents"
+          title={set ? `${set.name}${set.note ? ` · ${set.note}` : ''}\n${raw}` : raw}
+        >
           <span
             className={cn(
-              'ml-2 text-xs',
-              status.tone === 'error'
-                ? 'text-destructive'
-                : status.tone === 'warn'
-                  ? 'text-warning'
-                  : 'text-muted-foreground',
+              'max-w-full shrink-0 truncate max-sm:order-first max-sm:line-clamp-2 max-sm:basis-full max-sm:whitespace-normal max-sm:wrap-anywhere',
+              parts.type !== 'MATCH' && !set && 'font-mono text-[12.5px]',
+              (off || unreachable) && 'text-muted-foreground',
+              off && 'line-through decoration-muted-foreground/50',
             )}
           >
-            {status.text}
+            {parts.type === 'MATCH' ? '其余所有连接' : set ? set.name : parts.payload}
           </span>
+          <span className="min-w-0 space-x-2 truncate text-xs text-muted-foreground max-sm:flex-1 sm:ml-2">
+            {hint && <span>{hint}</span>}
+            {parts.params.length > 0 && (
+              <span className="font-mono">{parts.params.join(', ')}</span>
+            )}
+            {status && (
+              <span
+                className={cn(
+                  status.tone === 'error' && 'text-destructive',
+                  status.tone === 'warn' && 'text-warning',
+                )}
+              >
+                {status.text}
+              </span>
+            )}
+            <Note>{note}</Note>
+          </span>
+        </div>
+        {disabled && <Off />}
+        {unreachable && !off && (
+          <Tooltip content="位于 MATCH 之后，不参与匹配">
+            <span className="tone tone-amber shrink-0 rounded-full px-1.5 py-px text-[11px]">
+              未生效
+            </span>
+          </Tooltip>
         )}
-        <Note>{note}</Note>
-      </span>
-      {disabled && <Off />}
-      {unreachable && !off && (
-        <Tooltip content="位于 MATCH 之后，不参与匹配">
-          <span className="tone tone-amber shrink-0 rounded-full px-1.5 py-px text-[11px]">
-            未生效
-          </span>
-        </Tooltip>
-      )}
+      </div>
       <ProblemMark problems={problems} />
       <span className="shrink-0" onClick={stop} onDoubleClick={stop}>
         <OutboundPicker
-          value={parts.target}
-          onChange={(t) => actions.retarget(id, t)}
+          rule
+          exclude={parts.type === 'MATCH' ? NOT_FOR_MATCH : []}
+          value={parts.outbound}
+          onChange={(to) => actions.reroute(id, to)}
           align="end"
           trigger={
             <button
               type="button"
+              {...reach(selected)}
               className={cn(
-                'block max-w-44 truncate rounded-md px-2 py-0.5 text-xs font-medium transition-shadow hover:ring-2 hover:ring-ring/25',
+                'block max-w-24 truncate rounded-md sm:max-w-44 px-2 py-0.5 pointer-coarse:py-1.5 text-xs font-medium transition-shadow hover:ring-2 hover:ring-ring/25',
                 off
                   ? 'text-muted-foreground ring-1 ring-border ring-inset'
-                  : TARGET_STYLE[targetKind],
+                  : OUTBOUND_STYLE[outboundKind],
               )}
-              title={targetKind === 'missing' ? `「${parts.target}」不存在` : parts.target}
+              title={outboundKind === 'missing' ? `「${parts.outbound}」不存在` : parts.outbound}
             >
-              {parts.target || '未设置'}
+              {parts.outbound || '未设置'}
             </button>
           }
         />
       </span>
-      <RowMenu id={id} actions={actions}>
+      <RowMenu id={id} selected={selected} actions={actions}>
         <DropdownMenuItem onSelect={() => actions.edit(id)}>
           <PencilIcon />
           编辑
@@ -391,6 +390,12 @@ export function RuleLine({
             )}
           </>
         )}
+        {parts.type === 'MATCH' && group && (
+          <DropdownMenuItem onSelect={() => actions.moveInto(id, null)}>
+            <FolderInputIcon />
+            移出分组
+          </DropdownMenuItem>
+        )}
         {!pinned && <Moves id={id} actions={actions} />}
         <DropdownMenuSeparator />
         <DropdownMenuItem destructive onSelect={() => actions.remove(id)}>
@@ -405,10 +410,12 @@ export function RuleLine({
 
 function RowMenu({
   id,
+  selected,
   actions,
   children,
 }: {
   id: string
+  selected: boolean
   actions: RuleActions
   children: ReactNode
 }) {
@@ -417,6 +424,7 @@ function RowMenu({
       <DropdownMenuTrigger asChild>
         <button
           type="button"
+          {...reach(selected)}
           onClick={stop}
           onDoubleClick={stop}
           className={cn(
@@ -478,6 +486,7 @@ export function GroupLine({
   group,
   folded,
   sticky,
+  pinned,
   selected,
   problems,
   drag,
@@ -487,6 +496,8 @@ export function GroupLine({
   group: RuleGroup
   folded: boolean
   sticky: boolean
+  /** The one with the final MATCH, which stays last. */
+  pinned: boolean
   /** Adds rules to it. */
   add?: ReactNode
 }) {
@@ -505,9 +516,14 @@ export function GroupLine({
         drag.dragging && 'opacity-40',
       )}
     >
-      <Grip drag={drag} label="拖动整个分组" />
+      {pinned ? (
+        <Pin>默认规则所在的分组总在最后</Pin>
+      ) : (
+        <LineGrip drag={drag} label="拖动整个分组" />
+      )}
       <button
         type="button"
+        {...reach(selected)}
         onClick={(e) => {
           stop(e)
           actions.fold(id)
@@ -529,15 +545,15 @@ export function GroupLine({
           {name || '（无名称）'}
         </span>
         <span className="ml-2 shrink-0 text-xs text-muted-foreground tabular-nums">
-          {rules.length} 条{off > 0 && !disabled ? `，${off} 条停用` : ''}
+          {formatCount(rules.length)} 条{off > 0 && !disabled ? `，${formatCount(off)} 条停用` : ''}
         </span>
-        <span className="min-w-0 truncate" title={note}>
+        <span className="ml-2 min-w-0 truncate" title={note}>
           <Note>{note}</Note>
         </span>
       </div>
       {disabled && <Off />}
       <ProblemMark problems={problems} />
-      <RowMenu id={id} actions={actions}>
+      <RowMenu id={id} selected={selected} actions={actions}>
         <DropdownMenuItem onSelect={() => actions.edit(id)}>
           <PencilIcon />
           编辑名称和备注
@@ -545,8 +561,12 @@ export function GroupLine({
         </DropdownMenuItem>
         <Toggle entry={group} name="整组" actions={actions} />
         <DropdownMenuSeparator />
-        <Moves id={id} actions={actions} />
-        <DropdownMenuSeparator />
+        {!pinned && (
+          <>
+            <Moves id={id} actions={actions} />
+            <DropdownMenuSeparator />
+          </>
+        )}
         <DropdownMenuItem onSelect={() => actions.remove(id)}>
           <FolderXIcon />
           {rules.length > 0 ? '取消分组，保留规则' : '删除分组'}
@@ -555,7 +575,7 @@ export function GroupLine({
         {rules.length > 0 && (
           <DropdownMenuItem destructive onSelect={() => actions.remove(id, true)}>
             <Trash2Icon />
-            删除分组和 {rules.length} 条规则
+            删除分组和 {formatCount(rules.length)} 条规则
           </DropdownMenuItem>
         )}
       </RowMenu>
@@ -596,7 +616,9 @@ export function DragPreview({
       <div className="flex h-9 items-center gap-2 rounded-md bg-muted px-3 text-[13px] font-semibold shadow-popover">
         <GripVerticalIcon className="size-3.5 text-muted-foreground" />
         <span className="truncate">{entry.name}</span>
-        <span className="text-xs font-normal text-muted-foreground">{entry.rules.length} 条</span>
+        <span className="text-xs font-normal text-muted-foreground">
+          {formatCount(entry.rules.length)} 条
+        </span>
       </div>
     )
   }

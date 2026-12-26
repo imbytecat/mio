@@ -3,10 +3,13 @@ import { useMemo } from 'react'
 import { isMap, isSeq, isPair, isScalar } from 'yaml'
 
 import { providersOf } from '@/components/library/model'
+import { CLIENTS } from '@/lib/config'
 import { queries } from '@/lib/query'
 import { allRules, groupsOf, readRules, splitRule } from '@/lib/rules'
 import { librarySets } from '@/lib/rulesets'
-import { parseDoc, str } from '@/lib/yaml'
+import { firstFew, formatCount } from '@/lib/utils'
+import { parseDoc } from '@/lib/yaml/doc'
+import { str } from '@/lib/yaml/values'
 
 /** Stands for the groups of `rules`, whose rules are counted by themselves. */
 const RULE_GROUPS = 'rules/groups'
@@ -25,9 +28,7 @@ const settings: Record<string, string> = {
   dns: 'DNS',
   tun: 'TUN',
   hosts: 'Hosts',
-  mihomo: 'Mihomo',
-  'sing-box': 'sing-box',
-  dae: 'dae',
+  ...Object.fromEntries(CLIENTS.map(({ id, name }) => [id, name])),
 }
 
 type Item = { id: string; signature: string }
@@ -96,7 +97,7 @@ export function changes(before: string, after: string) {
       continue
     }
     if (!before) {
-      summary.push(next.length + ' 项' + label)
+      summary.push(formatCount(next.length) + ' 项' + label)
       continue
     }
     const remaining = new Map<string, number>()
@@ -114,9 +115,9 @@ export function changes(before: string, after: string) {
     const added = missing.length - modified
     const removed = prev.length - next.length + added
     const changes = [
-      added ? '新增 ' + added : '',
-      modified ? '修改 ' + modified : '',
-      removed ? '移除 ' + removed : '',
+      added ? '新增 ' + formatCount(added) : '',
+      modified ? '修改 ' + formatCount(modified) : '',
+      removed ? '移除 ' + formatCount(removed) : '',
     ].filter(Boolean)
     summary.push(label + ' · ' + (changes.join('，') || '顺序调整'))
   }
@@ -155,13 +156,17 @@ export function ResourceUpdates({ text, at }: { text: string; at: number }) {
     ...(sources.data ?? []).filter((s) => ids.sources.has(s.id)),
     ...(sets.data ?? []).filter((s) => ids.sets.has(s.id)),
   ]
-  const updated = resources.filter((s) => Math.max(s.updated, s.state.fetched ?? 0) > at)
+  const updated = resources
+    .filter((s) => Math.max(s.updated, s.state.changed ?? 0) > at)
+    .map((s) => s.name)
   if (!resources.length) return null
   return (
     <p className="text-xs leading-relaxed text-muted-foreground">
-      {updated.length
-        ? '发布后已更新 · ' + updated.map((s) => s.name).join('、')
-        : '共享资源始终使用最新内容'}
+      {updated.length > 0 ? (
+        <span title={updated.join('、')}>发布后已更新：{firstFew(updated, '项')}</span>
+      ) : (
+        '共享资源始终使用最新内容'
+      )}
       。恢复草稿只还原配置文件。
     </p>
   )

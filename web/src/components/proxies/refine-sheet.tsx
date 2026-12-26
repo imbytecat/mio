@@ -1,81 +1,90 @@
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { RotateCcwIcon } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
 
 import { ProblemNotice } from '@/components/form/fields'
-import { incomplete, type Provider } from '@/components/library/model'
-import { typeLabel } from '@/components/library/node'
-import { NodeComparison } from '@/components/library/node-comparison'
-import { ForcedSettings, RenameRules } from '@/components/library/node-settings'
-import { RegionChips, patternParts, togglePattern } from '@/components/region-chips'
-import { Button } from '@/components/ui/button'
-import { SheetContent, SheetLayout } from '@/components/ui/dialog'
-import { Field, Input } from '@/components/ui/input'
-import { Segmented } from '@/components/ui/menu'
-import { api, errorMessage } from '@/lib/api'
-import { useDebounced } from '@/lib/use-debounced'
-import { cn } from '@/lib/utils'
-import { edit } from '@/lib/yaml'
-import { change, useEditor } from '@/store/editor'
-
 import {
-  exactPattern,
-  refined,
-  refinement,
-  setRefinement,
-  type RefinementEdits,
-} from './refinement'
+  alters,
+  edited,
+  forcedText,
+  incomplete,
+  namingText,
+  RULE_FIELDS,
+  type Provider,
+  type RuleErrors,
+} from '@/components/library/model'
+import { NodeComparison } from '@/components/library/node-comparison'
+import { FilterFields, ForcedSettings, NamingFields } from '@/components/library/processing'
+import { keyOfProblem, ruleError } from '@/components/node-filter'
+import { OutboundPicker } from '@/components/outbound-picker'
+import { Button } from '@/components/ui/button'
+import { guarded } from '@/components/ui/confirm'
+import { Cancel, SheetContent, SheetLayout } from '@/components/ui/dialog'
+import { Fold } from '@/components/ui/fold'
+import { Panes, WIDE } from '@/components/ui/panes'
+import { errorMessage } from '@/lib/api'
+import { edit } from '@/lib/config'
+import { downloading, isAbsence } from '@/lib/library'
+import { exactly, partsOf, toggle } from '@/lib/patterns'
+import type { PreviewNode } from '@/lib/types'
+import { useLast } from '@/lib/use-last'
+import { change, diagnosticsAt, shownText, useEditor } from '@/store/editor'
+import { usePreview } from '@/store/inspect'
 
+import { refinement, setRefinement, type RefinementEdits } from './refinement'
+import { nodesOf } from './use-source'
+
+const NONE: PreviewNode[] = []
+
+/** What a profile does with the nodes of a source, with what comes out of it. */
 export function RefineSheet({ provider, onDone }: { provider: Provider; onDone: () => void }) {
   const name = provider.name
-  const text = useEditor((s) => s.text)
+  const text = useEditor(shownText)
   const profile = useEditor((s) => s.name)
+  // Only what is changed here is written, so what others change meanwhile stays.
   const [edits, setEdits] = useState<RefinementEdits>({})
-  const form = useMemo(() => refined(refinement(provider), edits), [provider, edits])
-  const patch = (v: RefinementEdits) =>
-    setEdits((e) => ({ ...e, ...v, set: { ...e.set, ...v.set } }))
+  const form = useMemo(() => edited(refinement(provider), edits), [provider, edits])
+  const put = (next: RefinementEdits) => setEdits((was) => edited(was, next))
+
   const next = useMemo(() => edit(text, (d) => setRefinement(d, name, edits)), [text, name, edits])
-  const draft = useDebounced(next, 220)
-  const preview = useQuery({
-    queryKey: ['refine', name, draft],
-    placeholderData: keepPreviousData,
-    queryFn: ({ signal }) => api.inspect(draft!, name, signal),
-    enabled: !!draft,
-    gcTime: 0,
-    retry: false,
-    refetchInterval: (q) => (q.state.data?.providers[name]?.status === 'pending' ? 1800 : false),
-  })
-  const [panel, setPanel] = useState<'settings' | 'preview'>('settings')
-  const excluded = new Set(patternParts(form.exclude))
-  const nodes = useMemo(() => preview.data?.preview ?? [], [preview.data])
-  const disabledTypes = form.types.toLowerCase().split('|').filter(Boolean)
-  const protocols = [
-    ...new Set([...nodes.map((n) => n.type.toLowerCase()), ...disabledTypes]),
-  ].sort()
-  const manualPatterns = useMemo(
-    () => new Set(nodes.map((n) => exactPattern(n.original ?? n.name))),
-    [nodes],
+  const preview = usePreview(next, name)
+  const { data, settled } = preview
+  const state = data?.providers[name]
+  // Why there are no nodes is told beside where they would be, and is no
+  // fault of what is set here.
+  const problems = diagnosticsAt(data?.diagnostics ?? [], 'proxy-providers', name).filter(
+    (d) => !isAbsence(d),
   )
-  const manualCount = Array.from(excluded).filter((p) => manualPatterns.has(p)).length
-  const state = preview.data?.providers[name]
-  const busy = next !== draft || preview.isFetching || state?.status === 'pending'
-  const problems =
-    preview.data?.diagnostics.filter(
-      (d) => d.path[0] === 'proxy-providers' && d.path[1] === name,
-    ) ?? []
-  const error = preview.error ? errorMessage(preview.error) : preview.data?.error?.message
+  const errors: RuleErrors = Object.fromEntries(
+    Object.entries(RULE_FIELDS).map(([key, field]) => [field, ruleError(problems, key)]),
+  )
+  const broken = Object.values(errors).find((error) => error !== undefined)
+  // The rest has no field of its own.
+  const others = problems.filter((d) => !(keyOfProblem(d) in RULE_FIELDS))
+  const error = preview.error ? errorMessage(preview.error) : data?.error?.message
+  const message = error ?? broken ?? state?.error
+  const wrong = Boolean(error) || problems.some((p) => p.level === 'error')
+
+  // Nothing comes of an expression that cannot be read: the nodes from before stay.
+  const nodes = useLast(broken ? null : data?.preview) ?? NONE
+  const kept = nodes.filter((n) => !n.dropped).length
+
+  // Nodes left out one by one show in the list, not among the keywords.
+  const single = useMemo(() => new Set(nodes.map((n) => exactly(n.original ?? n.name))), [nodes])
+  const dropped = partsOf(form.excludeFilter)
+  const byHand = dropped.filter((p) => single.has(p)).length
+
   const save = () => {
-    if (!change('调整 ' + name + ' 的节点', (d) => setRefinement(d, name, edits))) return
-    toast.success('已写入「' + profile + '」草稿')
+    if (!change(`调整「${name}」的节点`, (d) => setRefinement(d, name, edits))) return
+    toast.success('已保存到草稿')
     onDone()
   }
   return (
-    <SheetContent className="md:max-w-[min(72rem,calc(100vw-1rem))]">
+    <SheetContent className={WIDE} {...guarded(() => alters(refinement(provider), edits), onDone)}>
       <SheetLayout
-        bodyClassName="flex min-h-0 flex-col gap-3 overflow-hidden p-0"
-        title={'节点设置 · ' + name}
-        description={'当前配置 · ' + profile}
+        bodyClassName="flex flex-col overflow-hidden p-0"
+        title={`筛选和设置「${name}」`}
+        description={`只影响「${profile}」。对所有配置生效的设置在节点库中修改。`}
         footer={
           <>
             <Button
@@ -86,179 +95,85 @@ export function RefineSheet({ provider, onDone }: { provider: Provider; onDone: 
               <RotateCcwIcon />
               恢复默认
             </Button>
-            <Button variant="outline" onClick={onDone}>
-              取消
-            </Button>
+            <Cancel />
             <Button
-              disabled={
-                busy ||
-                !next ||
-                !!error ||
-                incomplete(form.rename) ||
-                problems.some((p) => p.level === 'error')
-              }
+              disabled={!next || incomplete(form.renames) || (settled && wrong)}
               onClick={save}
             >
-              写入草稿
+              保存
             </Button>
           </>
         }
       >
-        <div className="mx-4 mt-3 grid gap-2 md:hidden">
-          <Segmented
-            className="[&>button]:h-9 [&>button]:flex-1"
-            value={panel}
-            onChange={setPanel}
-            options={[
-              { value: 'settings', label: '筛选与设置' },
-              {
-                value: 'preview',
-                label: busy ? '更新中…' : '预览 ' + (state?.count ?? 0) + ' / ' + nodes.length,
-              },
-            ]}
-          />
-        </div>
-        <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(0,1fr)] md:grid-cols-[minmax(0,0.92fr)_minmax(0,1.08fr)]">
-          <div
-            className={cn(
-              'min-w-0 overflow-y-auto overscroll-contain px-5 pb-5 max-md:col-start-1 max-md:row-start-1 md:pt-5',
-              panel !== 'settings' && 'max-md:invisible',
-            )}
-          >
-            <div className="grid min-w-0 grid-cols-1 gap-5">
-              {error && <p className="text-sm text-destructive">{error}</p>}
-              {state?.error && !problems.length && (
-                <p className="text-sm text-warning">{state.error}</p>
-              )}
-              {problems.length > 0 && <ProblemNotice problems={problems} />}
-              <Field label="保留节点" htmlFor="keep-pattern">
-                <Input
-                  id="keep-pattern"
-                  type="search"
-                  value={form.filter}
-                  placeholder="正则表达式，留空保留全部"
-                  onChange={(e) => patch({ filter: e.target.value })}
-                />
-                <RegionChips value={form.filter} onChange={(filter) => patch({ filter })} />
-              </Field>
-              <Field
-                label="排除节点"
-                htmlFor="drop-pattern"
-                aside={
-                  manualCount > 0 ? (
-                    <button
-                      type="button"
-                      className="text-xs text-brand"
-                      onClick={() =>
-                        patch({
-                          exclude: patternParts(form.exclude)
-                            .filter((p) => !manualPatterns.has(p))
-                            .join('`'),
-                        })
-                      }
-                    >
-                      清除手动排除（{manualCount}）
-                    </button>
-                  ) : null
-                }
-              >
-                <Input
-                  id="drop-pattern"
-                  type="search"
-                  value={form.exclude}
-                  placeholder="正则表达式，例如 试用|过期"
-                  onChange={(e) => patch({ exclude: e.target.value })}
-                />
-                <RegionChips
-                  exclude
-                  value={form.exclude}
-                  onChange={(exclude) => patch({ exclude })}
-                />
-              </Field>
-              <Field label="排除协议" htmlFor="drop-types">
-                <div className="flex flex-wrap gap-1.5">
-                  {protocols.map((t) => {
-                    const on = disabledTypes.includes(t)
-                    return (
-                      <button
-                        key={t}
-                        type="button"
-                        aria-pressed={on}
-                        onClick={() =>
-                          patch({
-                            types: (on
-                              ? disabledTypes.filter((k) => k !== t)
-                              : [...disabledTypes, t]
-                            ).join('|'),
-                          })
-                        }
-                        className={cn(
-                          'rounded-md px-2.5 py-1.5 text-xs',
-                          on
-                            ? 'tone tone-red line-through'
-                            : 'ring-1 ring-border ring-inset hover:bg-muted',
-                        )}
-                      >
-                        {typeLabel(t)}
-                      </button>
-                    )
-                  })}
-                </div>
-                <Input
-                  id="drop-types"
-                  value={form.types}
-                  placeholder="协议标识，例如 http|socks5"
-                  onChange={(e) => patch({ types: e.target.value })}
-                />
-              </Field>
-              <section className="grid gap-3 border-t pt-4">
-                <div className="grid grid-cols-2 gap-3">
-                  {(['prefix', 'suffix'] as const).map((k) => (
-                    <Field key={k} label={k === 'prefix' ? '名称前缀' : '名称后缀'} htmlFor={k}>
-                      <Input
-                        id={k}
-                        value={form[k]}
-                        onChange={(e) => patch({ [k]: e.target.value })}
-                      />
-                    </Field>
-                  ))}
-                </div>
-                <RenameRules value={form.rename} onChange={(rename) => patch({ rename })} />
-              </section>
-              <details className="border-t pt-4">
-                <summary className="cursor-pointer text-sm font-medium">节点参数</summary>
-                <div className="mt-4">
-                  <ForcedSettings
-                    value={form.set}
-                    onChange={(key, on) => patch({ set: { [key]: on } })}
-                  />
-                </div>
-              </details>
-            </div>
-          </div>
-          {/* Keep both panels measurable on mobile so the virtual list retains its scroll offset. */}
-          <aside
-            className={cn(
-              'min-h-0 min-w-0 px-4 pb-4 max-md:col-start-1 max-md:row-start-1 md:border-l md:bg-muted/25 md:pt-4',
-              panel !== 'preview' && 'max-md:invisible',
-            )}
-          >
+        <Panes
+          labels={{
+            settings: '筛选和设置',
+            result: settled ? `预览 ${kept} / ${nodes.length}` : '正在更新…',
+          }}
+          result={
             <NodeComparison
-              from="原始节点名"
               nodes={nodes}
-              busy={busy}
-              message={
-                error ||
-                state?.error ||
-                (problems.length > 0 && <ProblemNotice problems={problems} />)
-              }
+              busy={!settled || downloading(state)}
+              message={message && <p className="text-destructive">{message}</p>}
               selection={{
-                excluded: (n) => excluded.has(exactPattern(n)),
-                toggle: (n) => patch({ exclude: togglePattern(form.exclude, exactPattern(n)) }),
+                excluded: (n) => dropped.includes(exactly(n)),
+                toggle: (n) => put({ excludeFilter: toggle(form.excludeFilter, exactly(n)) }),
               }}
             />
-          </aside>
-        </div>
+          }
+        >
+          <div className="grid grid-cols-1 gap-5">
+            {others.length > 0 && <ProblemNotice problems={others} />}
+            <FilterFields
+              value={form}
+              onChange={put}
+              types={nodes.map((n) => n.type)}
+              errors={errors}
+              elsewhere={single}
+              aside={
+                byHand > 0 && (
+                  <button
+                    type="button"
+                    className="text-xs text-brand"
+                    onClick={() =>
+                      put({ excludeFilter: dropped.filter((p) => !single.has(p)).join('`') })
+                    }
+                  >
+                    清除逐个排除的节点（{byHand}）
+                  </button>
+                )
+              }
+            />
+            <div className="grid grid-cols-1 gap-4">
+              <Fold
+                title="前置代理"
+                summary={
+                  form.dialer ? `经「${form.dialer}」连接` : '先连接另一个节点，再连接这些节点'
+                }
+              >
+                <OutboundPicker
+                  aria-label="前置代理"
+                  value={form.dialer}
+                  onChange={(dialer) => put({ dialer })}
+                  include={['groups', 'proxies']}
+                  exclude={nodesOf(name)}
+                  clearable
+                  placeholder="不使用"
+                />
+              </Fold>
+              <Fold
+                title="修改名称"
+                summary={namingText(form) || '前后缀和文字替换'}
+                forceOpen={incomplete(form.renames) || errors.renames !== undefined}
+              >
+                <NamingFields value={form} onChange={put} errors={errors} />
+              </Fold>
+              <Fold title="连接参数" summary={forcedText(form) || 'UDP、TCP Fast Open 等'}>
+                <ForcedSettings value={form} onChange={put} />
+              </Fold>
+            </div>
+          </div>
+        </Panes>
       </SheetLayout>
     </SheetContent>
   )

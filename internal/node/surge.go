@@ -80,7 +80,7 @@ func parseSurge(pl proxyLine, wg map[string][]string) (Node, error) {
 	}
 	switch pl.typ {
 	case "ss":
-		n["cipher"], n["password"] = f.str("encrypt-method"), f.str("password")
+		n["cipher"], n["password"] = f.str("encrypt-method"), f.secret("password")
 		err = linePlugin(n, f, f.str("obfs"))
 	case "vmess":
 		n["cipher"] = "aes-128-gcm"
@@ -91,16 +91,13 @@ func parseSurge(pl proxyLine, wg map[string][]string) (Node, error) {
 		err = finish(n, lineTLS(f, true), surgeTransport(f))
 	case "snell":
 		f.copy(n, "psk version:int reuse:bool mode")
-		if obfs, host := f.str("obfs"), f.str("obfs-host"); obfs != "" {
-			n["obfs-opts"] = obfsOptions(obfs, host)
-		}
-		f.str("obfs-uri")
+		err = linePlugin(n, f, f.str("obfs"))
 	case "tuic", "tuic-v5":
 		n["type"] = "tuic"
 		f.copy(n, "token uuid password")
 		err = lineTLS(f, true).apply(n)
 	case "hysteria2":
-		err = lineHysteria2(n, f, f.str("password"), lineTLS(f, true))
+		err = lineHysteria2(n, f, f.secret("password"), lineTLS(f, true))
 	case "anytls":
 		f.copy(n, "password")
 		if f.off("reuse") {
@@ -111,8 +108,8 @@ func parseSurge(pl proxyLine, wg map[string][]string) (Node, error) {
 	return finishLine(n, f, err)
 }
 
-// linePlugin reads what a Shadowsocks node of Surge or Loon hides behind:
-// obfs, or ShadowTLS.
+// linePlugin reads what a Shadowsocks or Snell node of Surge or Loon hides
+// behind: obfs, or ShadowTLS.
 func linePlugin(n Node, f *fields, obfs string) error {
 	host, password, t := f.str("obfs-host"), f.str("shadow-tls-password"), lineTLS(f, true)
 	t.sni = f.str("shadow-tls-sni", "sni")
@@ -124,9 +121,9 @@ func linePlugin(n Node, f *fields, obfs string) error {
 	case hides && password != "":
 		return unsupported("同时使用 obfs 和 shadow-tls")
 	case hides:
-		n["plugin"], n["plugin-opts"] = "obfs", obfsOptions(obfs, host)
+		hide(n, "obfs", obfsOptions(obfs, host))
 	case password != "":
-		n["plugin"], n["plugin-opts"] = "shadow-tls", o
+		hide(n, "shadow-tls", o)
 		return t.write(o, "shadow-tls")
 	}
 	return nil
@@ -146,14 +143,19 @@ func surgeTransport(f *fields) transport {
 	return t
 }
 
-// lineProxy reads the HTTP and SOCKS5 lines of Surge and Loon, which put the
-// user name and password in place and may have TLS.
+// proxySettings are the settings an HTTP or SOCKS5 line can have, also those
+// that no node has a place for.
+const proxySettings = `username password over-tls tls sni tls-name skip-cert-verify server-cert-fingerprint-sha256
+	tls-cert-sha256 tls-pubkey-sha256 alpn public-key short-id client-cert tfo fast-open udp udp-relay
+	underlying-proxy ip-mode ip-version interface tos headers shadow-tls-password shadow-tls-sni shadow-tls-version
+	block-quic test-url test-timeout test-udp ecn hybrid no-error-alert allow-other-interface always-use-connect`
+
+// lineProxy reads the HTTP and SOCKS5 lines of Surge and Loon, which may have
+// TLS. The user name and password come in place, if there are any. They can
+// have a = in them, so only what is known to be a setting is none of them.
 func lineProxy(pl proxyLine) (Node, error) {
 	count := 2
-	for count < min(len(pl.args), 4) {
-		if _, _, isSetting := keyValue(pl.args[count]); isSetting {
-			break
-		}
+	for count < min(len(pl.args), 4) && !names(pl.args[count:count+1], proxySettings) {
 		count++
 	}
 	n, login, f, err := pl.start(count)
@@ -162,11 +164,16 @@ func lineProxy(pl proxyLine) (Node, error) {
 	}
 	on := pl.typ == "https" || pl.typ == "socks5-tls" || f.on("over-tls", "tls")
 	n["type"] = strings.TrimSuffix(strings.TrimSuffix(pl.typ, "-tls"), "s")
+	f.copy(n, "username password")
 	for i, value := range login {
 		set(n, []string{"username", "password"}[i], value)
 	}
 	return finishLine(n, f, lineTLS(f, on).apply(n))
 }
+
+// surgeWireGuardHarmless are the settings of a section about what others on
+// the network can do with the tunnel, and those that only tune it.
+var surgeWireGuardHarmless = []string{"prefer-ipv6", "allow-peer-access", "accept-incoming", "peer-passthrough-ports", "listen-port"}
 
 // surgeWireGuard reads a wireguard node, whose keys and peers are in the
 // [WireGuard name] section it points to.
@@ -184,14 +191,22 @@ func surgeWireGuard(pl proxyLine, sections map[string][]string) (Node, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Peers can have a line each.
+	var all []string
+	for _, line := range lines {
+		if key, value, _ := keyValue(line); key == "peer" {
+			all = append(all, value)
+		}
+	}
+	s.str("peer")
 	n := Node{"name": pl.name}
 	s.copy(n, "private-key mtu:int")
-	peers, err := linePeers(n, s.str("peer"))
+	peers, err := linePeers(n, strings.Join(all, ","))
 	if err != nil {
 		return nil, err
 	}
 	err = wireguard(n, []string{s.str("self-ip"), s.str("self-ip-v6")}, s.list(",", "dns-server"), peers)
-	if err := s.done("[WireGuard] 的 "); err != nil {
+	if err := s.done("[WireGuard] 的 ", surgeWireGuardHarmless...); err != nil {
 		return nil, err
 	}
 	return finishLine(n, f, err)

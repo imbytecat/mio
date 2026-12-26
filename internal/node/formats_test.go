@@ -10,6 +10,7 @@ import (
 	"encoding/pem"
 	"fmt"
 	"math/big"
+	"slices"
 	"strings"
 	"testing"
 
@@ -142,6 +143,9 @@ Trojan = trojan, tj.example.com, 443, password=trojanpass, sni=tj.example.com, s
 HTTPS = https, hp.example.com, 8443, user, pass, sni=hp.example.com
 SOCKS5 TLS = socks5-tls, s5.example.com, 1081, user, "pa,ss", skip-cert-verify=true, sni=s5.example.com, udp-relay=true
 Snell = snell, sn.example.com, 6160, psk=snellpsk, version=4, reuse=true, obfs=http, obfs-host=cdn.example.com
+Snell ShadowTLS = snell, sn.example.com, 443, psk=snellpsk, version=5, shadow-tls-password=stpass, shadow-tls-sni=www.example.org, shadow-tls-version=3
+Odd Snell = snell, sn.example.com, 443, psk=snellpsk, version=4, obfs=http, shadow-tls-password=stpass
+Odd Trojan = trojan, tj.example.com, 443, password=x, shadow-tls-password=stpass
 TUIC = tuic-v5, tu.example.com, 443, uuid=` + testUUID + `, password=tuicpass, alpn=h3, sni=tu.example.com
 Hy2 = hysteria2, hy.example.com, 443, password=hy2pass, download-bandwidth=200, sni=hy.example.com, port-hopping=20000-30000;40000, port-hopping-interval=30, salamander-password=obfspw
 AnyTLS = anytls, at.example.com, 443, password=anypass, sni=at.example.com, reuse=false
@@ -172,7 +176,7 @@ func TestSurge(t *testing.T) {
 		t.Fatalf("%v %v", r.Format, err)
 	}
 	nodes := nodesByName(t, r.Nodes)
-	if len(r.Nodes) != 11 {
+	if len(r.Nodes) != 12 {
 		t.Errorf("%d nodes: %v", len(r.Nodes), keys(nodes))
 	}
 	expect(t, nodes, "SS Obfs", map[string]string{"type": "ss", "server": "ss.example.com", "port": "8388",
@@ -189,6 +193,8 @@ func TestSurge(t *testing.T) {
 	expect(t, nodes, "SOCKS5 TLS", map[string]string{"type": "socks5", "tls": "true", "password": "pa,ss", "udp": "true", "skip-cert-verify": "true"})
 	expect(t, nodes, "Snell", map[string]string{"type": "snell", "psk": "snellpsk", "version": "4", "reuse": "true",
 		"obfs-opts.mode": "http", "obfs-opts.host": "cdn.example.com"})
+	expect(t, nodes, "Snell ShadowTLS", map[string]string{"version": "5",
+		"obfs-opts": `{"host":"www.example.org","mode":"shadow-tls","password":"stpass","version":3}`})
 	expect(t, nodes, "TUIC", map[string]string{"type": "tuic", "uuid": testUUID, "password": "tuicpass", "alpn": `["h3"]`, "sni": "tu.example.com"})
 	expect(t, nodes, "Hy2", map[string]string{"type": "hysteria2", "password": "hy2pass", "down": "200 Mbps", "ports": "20000-30000,40000",
 		"hop-interval": "30", "obfs": "salamander", "obfs-password": "obfspw", "sni": "hy.example.com"})
@@ -199,6 +205,8 @@ func TestSurge(t *testing.T) {
 	wantSkipped(t, r, "Jump", "暂不支持 ssh")
 	wantSkipped(t, r, "Bad VMess", "缺少 UUID")
 	wantSkipped(t, r, "Odd SS", "暂不支持 udp-port")
+	wantSkipped(t, r, "Odd Snell", "暂不支持同时使用 obfs 和 shadow-tls")
+	wantSkipped(t, r, "Odd Trojan", "暂不支持 shadow-tls-password")
 	wantSkipped(t, r, "Odd VMess", "暂不支持 client-cert")
 	if r.Skipped[0].Line == 0 {
 		t.Error("line number lost")
@@ -213,19 +221,19 @@ func TestSurge(t *testing.T) {
 var loonLines = `[General]
 skip-proxy = 192.168.0.0/16
 [Proxy]
-SS = Shadowsocks,ss.example.com,8388,aes-128-gcm,"pw==",obfs-name=tls,obfs-host=cdn.example.com,fast-open=false,udp=true
-SS STLS = Shadowsocks,st.example.com,443,aes-256-gcm,"pw",shadow-tls-password=stpass,shadow-tls-sni=www.example.org,shadow-tls-version=3,skip-cert-verify=true,udp=true
+SS = Shadowsocks,ss.example.com,8388,aes-128-gcm,"pw==",obfs-name=tls,obfs-host=cdn.example.com,fast-open=false,udp=true,tls-profile=global
+SS STLS = Shadowsocks,st.example.com,443,aes-256-gcm,"pw",shadow-tls-password=stpass,shadow-tls-sni=www.example.org,shadow-tls-version=3,skip-cert-verify=true,udp=true,tls-profile=chrome147
 SSR = ShadowsocksR,ssr.example.com,8389,aes-256-cfb,"pw",protocol=auth_aes128_md5,protocol-param=100:abc,obfs=tls1.2_ticket_auth,obfs-param=cdn.example.com
 VMess = vmess,vm.example.com,443,auto,"` + testUUID + `",transport=ws,path=/ws,host=cdn.example.com,over-tls=true,tls-name=cdn.example.com,skip-cert-verify=false,alterId=0,udp=true
 VMess HTTP = vmess,vh.example.com,80,aes-128-gcm,"` + testUUID + `",transport=http,path=/p,host=a.example.com,alterId=0
-VLESS Reality = VLESS,vl.example.com,443,"` + testUUID + `",transport=tcp,flow=xtls-rprx-vision,over-tls=true,sni=www.example.org,public-key="` + realityKey + `",short-id=` + realitySID + `,udp=true
+VLESS Reality = VLESS,vl.example.com,443,"` + testUUID + `",transport=tcp,flow=xtls-rprx-vision,over-tls=true,sni=www.example.org,public-key="` + realityKey + `",short-id=` + realitySID + `,udp=true,tls-profile=safari-ios18
 VLESS gRPC = VLESS,vg.example.com,443,"` + testUUID + `",transport=grpc,service-name=gsvc,over-tls=true,sni=vg.example.com
 Trojan = Trojan,tj.example.com,443,"trojanpass",transport=ws,path=/tj,host=cdn.example.com,sni=tj.example.com,skip-cert-verify=true,udp=true,tls-cert-sha256=` + certSHA256 + `
-Hysteria2 = Hysteria2,hy.example.com,443,"hy2pass",sni=hy.example.com,skip-cert-verify=true,salamander-password=obfspw,server-ports="20000:20100",hop-interval=30,download-bandwidth=100,fast-open=true
+Hysteria2 = Hysteria2,hy.example.com,443,"hy2pass",sni=hy.example.com,skip-cert-verify=true,salamander-password=obfspw,server-ports="20000:20100",hop-interval=30,download-bandwidth=100,fast-open=true,tls-profile=default
 HTTP = http,hp.example.com,8080,user,"pass"
 HTTPS = https,hps.example.com,443,user,"pass",tls-name=hps.example.com,skip-cert-verify=true
 SOCKS5 = socks5,s5.example.com,1080,user,"pass",over-tls=true,sni=s5.example.com,udp=true
-AnyTLS = AnyTLS,at.example.com,443,"anypass",sni=at.example.com,idle-session-timeout=60,udp=true
+AnyTLS = AnyTLS,at.example.com,443,"anypass",sni=at.example.com,idle-session-timeout=60,max-stream-count=4,udp=true,tls-profile=chrome
 WG = WireGuard,interface-ip=10.0.0.2,interface-ipv6=fd00::2,private-key="` + wgKey + `",mtu=1280,keepalive=25,peers=[{public-key="` + wgPeerKey + `",preshared-key="` + wgPSK + `",allowed-ips="0.0.0.0/0,::/0",endpoint=wg.example.com:51820,reserved=[1,2,3]}]
 VLESS WS Pinned = VLESS,vp.example.com,443,"` + testUUID + `",transport=ws,over-tls=true,tls-pubkey-sha256=abcd
 Odd = Trojan,tj.example.com,443,"pw",transport=xhttp
@@ -244,16 +252,16 @@ func TestLoon(t *testing.T) {
 		t.Errorf("%d nodes: %v", len(r.Nodes), keys(nodes))
 	}
 	expect(t, nodes, "SS", map[string]string{"type": "ss", "cipher": "aes-128-gcm", "password": "pw==", "plugin": "obfs",
-		"plugin-opts.mode": "tls", "plugin-opts.host": "cdn.example.com", "udp": "true", "tfo": "<none>"})
+		"plugin-opts.mode": "tls", "plugin-opts.host": "cdn.example.com", "udp": "true", "tfo": "<none>", "client-fingerprint": "<none>"})
 	expect(t, nodes, "SS STLS", map[string]string{"plugin": "shadow-tls", "plugin-opts.version": "3", "plugin-opts.host": "www.example.org",
-		"plugin-opts.skip-cert-verify": "true"})
+		"plugin-opts.skip-cert-verify": "true", "client-fingerprint": "chrome"})
 	expect(t, nodes, "SSR", map[string]string{"type": "ssr", "cipher": "aes-256-cfb", "protocol": "auth_aes128_md5", "protocol-param": "100:abc",
 		"obfs": "tls1.2_ticket_auth", "obfs-param": "cdn.example.com"})
 	expect(t, nodes, "VMess", map[string]string{"type": "vmess", "uuid": testUUID, "cipher": "auto", "network": "ws", "ws-opts.path": "/ws",
 		"ws-opts.headers.Host": "cdn.example.com", "tls": "true", "servername": "cdn.example.com", "udp": "true"})
 	expect(t, nodes, "VMess HTTP", map[string]string{"network": "http", "http-opts.path": `["/p"]`, "http-opts.headers.Host": `["a.example.com"]`, "tls": "<none>"})
 	expect(t, nodes, "VLESS Reality", map[string]string{"type": "vless", "flow": "xtls-rprx-vision", "tls": "true", "servername": "www.example.org",
-		"reality-opts.public-key": realityKey, "reality-opts.short-id": realitySID, "udp": "true"})
+		"reality-opts.public-key": realityKey, "reality-opts.short-id": realitySID, "udp": "true", "client-fingerprint": "safari"})
 	expect(t, nodes, "VLESS gRPC", map[string]string{"network": "grpc", "grpc-opts.grpc-service-name": "gsvc"})
 	expect(t, nodes, "Trojan", map[string]string{"type": "trojan", "password": "trojanpass", "network": "ws", "ws-opts.headers.Host": "cdn.example.com",
 		"sni": "tj.example.com", "skip-cert-verify": "true", "fingerprint": certSHA256, "udp": "true"})
@@ -262,7 +270,8 @@ func TestLoon(t *testing.T) {
 	expect(t, nodes, "HTTP", map[string]string{"type": "http", "username": "user", "password": "pass", "tls": "<none>"})
 	expect(t, nodes, "HTTPS", map[string]string{"type": "http", "tls": "true", "sni": "hps.example.com", "skip-cert-verify": "true"})
 	expect(t, nodes, "SOCKS5", map[string]string{"type": "socks5", "tls": "true", "udp": "true", "username": "user"})
-	expect(t, nodes, "AnyTLS", map[string]string{"type": "anytls", "password": "anypass", "idle-session-timeout": "60", "udp": "true"})
+	expect(t, nodes, "AnyTLS", map[string]string{"type": "anytls", "password": "anypass", "idle-session-timeout": "60", "udp": "true",
+		"client-fingerprint": "chrome"})
 	expect(t, nodes, "WG", map[string]string{"type": "wireguard", "ip": "10.0.0.2", "ipv6": "fd00::2", "private-key": wgKey, "public-key": wgPeerKey,
 		"pre-shared-key": wgPSK, "reserved": "[1,2,3]", "server": "wg.example.com", "persistent-keepalive": "25"})
 	wantSkipped(t, r, "VLESS WS Pinned", "暂不支持 tls-pubkey-sha256")
@@ -283,7 +292,8 @@ trojan=tj.example.com:443, password=pw, over-tls=true, tls-host=tj.example.com, 
 trojan=tj2.example.com:443, password=pw, obfs=wss, obfs-host=cdn.example.com, obfs-uri=/path, udp-relay=true, tag=QX Trojan WSS
 http=hp.example.com:443, username=name, password=pwd, over-tls=true, tls-host=hp.example.com, tls-verification=true, tag=QX HTTPS
 socks5=s5.example.com:1080, username=name, password=pwd, udp-relay=true, tag=QX SOCKS5
-anytls=at.example.com:443, password=pw, over-tls=true, tls-host=at.example.com, tls-verification=true, tag=QX AnyTLS
+anytls=at.example.com:443, password=pw, over-tls=true, tls-host=at.example.com, tls-verification=at.example.com, tag=QX AnyTLS
+trojan=tj3.example.com:443, password=pw, over-tls=true, tls-host=front.example.com, tls-verification=back.example.com, tag=QX Trojan Fronted
 hysteria2=hy.example.com:443, password=pw, tls-host=hy.example.com, tls-verification=true, download-bandwidth=100, salamander-password=obfs, port-hopping=20000-30000, port-hopping-interval=30, tag=QX Hy2
 shadowsocks=bad.example.com:443, method=aes-128-gcm, password=pw, obfs=over-tls, tag=QX SS TLS
 shadowsocks=pin.example.com:443, method=aes-128-gcm, password=pw, obfs=wss, tls-pubkey-sha256=` + pubKeySHA25 + `, tag=QX SS Pin
@@ -299,7 +309,7 @@ func TestQuantumultX(t *testing.T) {
 		t.Fatalf("%v %v", r.Format, err)
 	}
 	nodes := nodesByName(t, r.Nodes)
-	if len(r.Nodes) != 14 {
+	if len(r.Nodes) != 16 {
 		t.Errorf("%d nodes: %v", len(r.Nodes), keys(nodes))
 	}
 	expect(t, nodes, "QX SS Obfs", map[string]string{"type": "ss", "server": "ss.example.com", "port": "8388", "plugin": "obfs",
@@ -321,12 +331,15 @@ func TestQuantumultX(t *testing.T) {
 		"sni": "cdn.example.com", "skip-cert-verify": "true", "udp": "true"})
 	expect(t, nodes, "QX HTTPS", map[string]string{"type": "http", "tls": "true", "sni": "hp.example.com", "username": "name"})
 	expect(t, nodes, "QX SOCKS5", map[string]string{"type": "socks5", "udp": "true", "password": "pwd"})
-	expect(t, nodes, "QX AnyTLS", map[string]string{"type": "anytls", "sni": "at.example.com", "password": "pw"})
+	expect(t, nodes, "QX AnyTLS", map[string]string{"type": "anytls", "sni": "at.example.com", "password": "pw",
+		"skip-cert-verify": "<none>", "name-cert-verify": "<none>"})
+	expect(t, nodes, "QX Trojan Fronted", map[string]string{"sni": "front.example.com", "name-cert-verify": "back.example.com",
+		"skip-cert-verify": "<none>"})
 	expect(t, nodes, "QX Hy2", map[string]string{"type": "hysteria2", "down": "100 Mbps", "obfs": "salamander", "obfs-password": "obfs",
 		"ports": "20000-30000", "hop-interval": "30", "sni": "hy.example.com"})
+	expect(t, nodes, "QX Gecko", map[string]string{"obfs": "gecko", "obfs-password": "k"})
 	wantSkipped(t, r, "QX SS TLS", "暂不支持 obfs 模式 over-tls")
 	wantSkipped(t, r, "QX SS Pin", "暂不支持 tls-pubkey-sha256")
-	wantSkipped(t, r, "QX Gecko", "暂不支持 gecko-password")
 	wantSkipped(t, r, "QX Mieru", "暂不支持 mieru")
 }
 
@@ -344,6 +357,10 @@ var singboxConfig = `{
     {"type": "shadowsocks", "tag": "sb-ss-stls", "method": "2022-blake3-aes-128-gcm", "password": "` + ss2022Key + `", "detour": "stls"},
     {"type": "shadowtls", "tag": "stls", "server": "st.example.com", "server_port": 443, "version": 3, "password": "stpass",
      "tls": {"enabled": true, "server_name": "www.example.org", "utls": {"enabled": true, "fingerprint": "chrome"}}},
+    {"type": "shadowsocks", "tag": "sb-ss-stls-1", "method": "aes-128-gcm", "password": "x", "detour": "stls-1", "bind_interface": "eth9",
+     "udp_over_tcp": true},
+    {"type": "shadowtls", "tag": "stls-1", "server": "st1.example.com", "server_port": 443, "detour": "sb-ss", "tcp_fast_open": true,
+     "tls": {"enabled": true}},
     {"type": "shadowtls", "tag": "lonely-stls", "server": "x.example.com", "server_port": 443, "version": 3, "password": "p",
      "tls": {"enabled": true, "server_name": "www.example.org"}},
     {"type": "vmess", "tag": "sb-vmess", "server": "vm.example.com", "server_port": 443, "uuid": "` + testUUID + `", "security": "auto",
@@ -382,6 +399,12 @@ var singboxConfig = `{
      "idle_session_check_interval": "30s", "idle_session_timeout": "1m", "min_idle_session": 2,
      "domain_resolver": {"server": "dns", "strategy": "prefer_ipv4"},
      "tls": {"enabled": true, "server_name": "at.example.com"}},
+    {"type": "naive", "tag": "sb-naive", "server": "nv.example.com", "server_port": 443, "username": "user", "password": "pass",
+     "insecure_concurrency": 2, "extra_headers": {"x-b": "2", "X-A": ["1"]}, "udp_over_tcp": true, "quic": true,
+     "quic_congestion_control": "bbr2", "quic_session_receive_window": "8MB", "stream_receive_window": 1024,
+     "tls": {"enabled": true, "server_name": "sni.example.com", "certificate": ` + inJSON(strings.Split(clientCert, "\n")) + `,
+             "ech": {"enabled": true, "query_server_name": "ech.example.com"}}},
+    {"type": "naive", "tag": "sb-naive-tcp", "server": "nv.example.com", "server_port": 443, "tls": {"enabled": true}},
     {"type": "shadowsocksr", "tag": "sb-ssr", "server": "ssr.example.com", "server_port": 8389, "method": "aes-256-cfb", "password": "pw",
      "obfs": "tls1.2_ticket_auth", "obfs_param": "cdn.example.com", "protocol": "auth_aes128_md5", "protocol_param": "100:abc"},
     {"type": "wireguard", "tag": "sb-wg-old", "server": "wg.example.com", "server_port": 51820, "local_address": ["10.0.0.2/32", "fd00::2/128"],
@@ -393,6 +416,10 @@ var singboxConfig = `{
      "obfs_host": "cdn.example.com", "reuse": true, "network": "tcp"},
     {"type": "snell", "tag": "sb-snell-6", "server": "sn.example.com", "server_port": 443, "version": 6, "psk": "twelve bytes", "userkey": "u",
      "mode": "unshaped", "domain_resolver": "dns"},
+    {"type": "snell", "tag": "sb-snell-stls", "version": 4, "psk": "psk", "detour": "stls-2"},
+    {"type": "shadowtls", "tag": "stls-2", "server": "st.example.com", "server_port": 443, "version": 3, "password": "stpass",
+     "tls": {"enabled": true, "server_name": "www.example.org"}},
+    {"type": "snell", "tag": "sb-snell-both", "version": 4, "psk": "psk", "obfs_mode": "http", "detour": "stls-2"},
     {"type": "ssh", "tag": "sb-ssh", "server": "ssh.example.com", "private_key": ` + inJSON(strings.Split(clientKey, "\n")) + `,
      "host_key": ` + inJSON(hostKey) + `, "host_key_algorithms": ["ssh-ed25519"], "client_version": "SSH-2.0-OpenSSH_9.9"},
     {"type": "vmess", "tag": "sb-quic", "server": "q.example.com", "server_port": 443, "uuid": "` + testUUID + `",
@@ -405,7 +432,21 @@ var singboxConfig = `{
   "endpoints": [
     {"type": "wireguard", "tag": "sb-wg", "address": ["10.0.0.2/32"], "private_key": "` + wgKey + `", "mtu": 1408,
      "peers": [{"address": "wg1.example.com", "port": 51820, "public_key": "` + wgPeerKey + `", "allowed_ips": ["0.0.0.0/0"], "reserved": [4, 5, 6]},
-               {"address": "wg2.example.com", "port": 51821, "public_key": "` + wgPeerKey + `", "allowed_ips": ["10.1.0.0/16"], "persistent_keepalive_interval": 25}]}
+               {"address": "wg2.example.com", "port": 51821, "public_key": "` + wgPeerKey + `", "allowed_ips": ["10.1.0.0/16"], "persistent_keepalive_interval": 25}]},
+    {"type": "tailscale", "tag": "sb-tailscale", "state_directory": "ts", "auth_key": "tskey-auth-x", "control_url": "https://head.example.com",
+     "ephemeral": true, "hostname": "mio", "exit_node": "exit", "exit_node_allow_lan_access": true, "advertise_tags": ["tag:a"], "udp_timeout": "5m"},
+    {"type": "tailscale", "tag": "sb-tailscale-routes", "accept_routes": true, "advertise_routes": ["10.0.0.0/8"]},
+    {"type": "openvpn-client", "tag": "sb-openvpn", "server": "ov.example.com", "server_port": 1194, "network": "tcp", "username": "user",
+     "password": "pass", "data_ciphers": ["AES-128-GCM"], "auth": "SHA256", "mtu": 1400, "compression_lzo": "yes", "ping_interval": "10s", "ping_restart": "1m",
+     "topology": "subnet", "tls": {"certificate": ` + inJSON(strings.Split(clientCert, "\n")) + `, "client_certificate": ` + inJSON(strings.Split(clientCert, "\n")) + `,
+             "client_key": ` + inJSON(clientKey) + `, "version_min": "1.2",
+             "control_wrap": {"type": "tls_auth", "key": ` + inJSON(strings.Split(strings.TrimSpace(staticText), "\n")) + `, "direction": "client"}}},
+    {"type": "openvpn-client", "tag": "sb-openvpn-little", "servers": [{"server": "ov.example.com", "server_port": 1195}], "username": "user",
+     "data_ciphers_fallback": "AES-256-CBC", "tls": {"certificate": ` + inJSON(clientCert) + `}},
+    {"type": "openvpn-client", "tag": "sb-openvpn-many", "servers": [{"server": "a.example.com"}, {"server": "b.example.com"}],
+     "tls": {"certificate": ` + inJSON(clientCert) + `}},
+    {"type": "openvpn-client", "tag": "sb-openvpn-static", "server": "a.example.com", "server_port": 1194, "mode": "static_key"},
+    {"type": "openconnect", "tag": "sb-openconnect", "server": "a.example.com"}
   ]
 }`
 
@@ -415,13 +456,16 @@ func TestSingBox(t *testing.T) {
 		t.Fatalf("%v %v", r.Format, err)
 	}
 	nodes := nodesByName(t, r.Nodes)
-	if len(r.Nodes) != 20 {
+	if len(r.Nodes) != 27 {
 		t.Errorf("%d nodes: %v", len(r.Nodes), keys(nodes))
 	}
 	expect(t, nodes, "sb-ss", map[string]string{"type": "ss", "plugin": "obfs", "plugin-opts.mode": "http", "plugin-opts.host": "cdn.example.com",
 		"tfo": "true", "udp": "true", "udp-over-tcp": "true", "udp-over-tcp-version": "2"})
 	expect(t, nodes, "sb-ss-stls", map[string]string{"server": "st.example.com", "port": "443", "plugin": "shadow-tls", "plugin-opts.version": "3",
-		"plugin-opts.host": "www.example.org", "plugin-opts.password": "stpass", "client-fingerprint": "chrome", "cipher": "2022-blake3-aes-128-gcm"})
+		"plugin-opts.host": "www.example.org", "plugin-opts.password": "stpass", "client-fingerprint": "chrome", "cipher": "2022-blake3-aes-128-gcm",
+		"udp": "<none>"})
+	expect(t, nodes, "sb-ss-stls-1", map[string]string{"udp": "true", "udp-over-tcp": "true", "server": "st1.example.com", "plugin-opts": `{"host":"st1.example.com","version":1}`,
+		"dialer-proxy": "sb-ss", "tfo": "true", "interface-name": "<none>"})
 	expect(t, nodes, "sb-vmess", map[string]string{"type": "vmess", "tls": "true", "servername": "cdn.example.com", "alpn": `["http/1.1"]`,
 		"network": "ws", "ws-opts.path": "/ws", "ws-opts.headers.Host": "cdn.example.com", "ws-opts.max-early-data": "2048",
 		"ws-opts.early-data-header-name": "Sec-WebSocket-Protocol", "smux.enabled": "true", "smux.protocol": "smux", "smux.padding": "true",
@@ -443,11 +487,17 @@ func TestSingBox(t *testing.T) {
 		"reduce-rtt": "true", "heartbeat-interval": "10000", "alpn": `["h3"]`, "disable-sni": "true", "certificate": clientCert, "private-key": clientKey})
 	expect(t, nodes, "sb-anytls", map[string]string{"type": "anytls", "idle-session-check-interval": "30", "idle-session-timeout": "60", "min-idle-session": "2",
 		"ip-version": "ipv4-prefer"})
+	expect(t, nodes, "sb-naive", map[string]string{"type": "naive", "protocol": "quic", "username": "user", "password": "pass", "sni": "sni.example.com",
+		"insecure-concurrency": "2", "extra-headers": "X-A: 1\r\nX-B: 2", "udp": "true", "udp-over-tcp": "true", "udp-over-tcp-version": "2",
+		"congestion-controller": "bbr2", "ca": clientCert, "ech-opts": `{"enable":true,"query-server-name":"ech.example.com"}`})
+	expect(t, nodes, "sb-naive-tcp", map[string]string{"protocol": "<none>", "username": "<none>", "udp": "<none>", "udp-over-tcp": "<none>"})
 	expect(t, nodes, "sb-gecko", map[string]string{"port": "<none>", "ports": "1000-2000,3000", "hop-interval": "15-30", "obfs": "gecko",
 		"obfs-min-packet-size": "600", "obfs-max-packet-size": "1100", "bbr-profile": "aggressive"})
 	expect(t, nodes, "sb-snell", map[string]string{"type": "snell", "version": "4", "psk": "psk", "obfs-opts": `{"host":"cdn.example.com","mode":"http"}`,
 		"reuse": "true", "udp": "<none>"})
 	expect(t, nodes, "sb-snell-6", map[string]string{"version": "6", "userkey": "u", "mode": "unshaped", "udp": "true", "ip-version": "<none>"})
+	expect(t, nodes, "sb-snell-stls", map[string]string{"server": "st.example.com", "port": "443", "dialer-proxy": "<none>",
+		"obfs-opts": `{"host":"www.example.org","mode":"shadow-tls","password":"stpass","version":3}`})
 	expect(t, nodes, "sb-ssh", map[string]string{"type": "ssh", "port": "22", "username": "root", "private-key": clientKey,
 		"host-key": inJSON([]string{hostKey}), "host-key-algorithms": `["ssh-ed25519"]`})
 	expect(t, nodes, "sb-ssr", map[string]string{"type": "ssr", "protocol": "auth_aes128_md5", "obfs-param": "cdn.example.com"})
@@ -456,17 +506,65 @@ func TestSingBox(t *testing.T) {
 	expect(t, nodes, "sb-wg", map[string]string{"type": "wireguard", "ip": "10.0.0.2", "server": "wg1.example.com", "persistent-keepalive": "25",
 		"peers": `[{"allowed-ips":["0.0.0.0/0"],"port":51820,"public-key":"` + wgPeerKey + `","reserved":[4,5,6],"server":"wg1.example.com"},` +
 			`{"allowed-ips":["10.1.0.0/16"],"port":51821,"public-key":"` + wgPeerKey + `","server":"wg2.example.com"}]`})
+	expect(t, nodes, "sb-tailscale", map[string]string{"type": "tailscale", "state-dir": "ts", "auth-key": "tskey-auth-x", "hostname": "mio",
+		"control-url": "https://head.example.com", "ephemeral": "true", "accept-routes": "false", "exit-node": "exit",
+		"exit-node-allow-lan-access": "true", "advertise-tags": `["tag:a"]`, "udp": "true", "server": "<none>"})
+	expect(t, nodes, "sb-openvpn", map[string]string{"type": "openvpn", "server": "ov.example.com", "port": "1194", "proto": "tcp", "username": "user",
+		"password": "pass", "data-ciphers": `["AES-128-GCM"]`, "auth": "SHA256", "mtu": "1400", "comp-lzo": "adaptive", "ping": "10", "ping-restart": "60",
+		"cert": clientCert, "key": clientKey, "tls-auth": staticText, "key-direction": "1"})
+	expect(t, nodes, "sb-openvpn-little", map[string]string{"port": "1195", "data-ciphers": `["AES-256-GCM","AES-128-GCM","CHACHA20-POLY1305"]`,
+		"cipher": "AES-256-CBC", "auth": "SHA1", "comp-lzo": "<none>", "cert": "<none>"})
+	wantSkipped(t, r, "sb-tailscale-routes", "暂不支持 advertise_routes")
+	wantSkipped(t, r, "sb-openvpn-many", "暂不支持一个 OpenVPN 节点有多个服务器")
+	wantSkipped(t, r, "sb-openvpn-static", "暂不支持 OpenVPN 的 static_key 模式")
+	wantSkipped(t, r, "sb-openconnect", "openconnect")
 	wantSkipped(t, r, "sb-quic", "暂不支持 vmess 的 quic 传输")
 	wantSkipped(t, r, "sb-fragment", "暂不支持 tls.fragment")
 	wantSkipped(t, r, "sb-notls", "暂不支持没有 TLS 的 trojan")
-	wantSkipped(t, r, "sb-lost-detour", "detour 指向的出站 nowhere 不存在")
-	wantSkipped(t, r, "lonely-stls", "shadow-tls")
-	for _, s := range r.Skipped {
-		for _, structure := range []string{"selector", "urltest", "direct", "block", "dns", "sb-ss-stls", ": stls"} {
-			if strings.HasPrefix(s.Text, structure+":") || strings.HasSuffix(s.Text, ": "+structure) && structure != "lonely-stls" {
-				t.Errorf("reported %q", s.Text)
-			}
+	wantSkipped(t, r, "sb-lost-detour", "detour 指向的出站「nowhere」不存在")
+	wantSkipped(t, r, "lonely-stls", "没有这样的节点经过它")
+	wantSkipped(t, r, "sb-snell-both", "暂不支持同时使用插件和 ShadowTLS")
+	// What a config is made of besides nodes is no loss.
+	if len(r.Skipped) != 10 {
+		t.Errorf("skipped %v", reasons(r))
+	}
+}
+
+// Nodes cannot connect through what is not there. What is a group in the text
+// may be one of the profile as well.
+func TestLostDialers(t *testing.T) {
+	names := func(r Result) []string {
+		out := []string{}
+		for _, n := range r.Nodes {
+			out = append(out, Str(n["name"])+" "+Str(n["dialer-proxy"]))
 		}
+		return out
+	}
+	r, err := Parse([]byte(`{"outbounds": [
+		{"type": "selector", "tag": "pick", "outbounds": ["a"]}, {"type": "direct", "tag": "out"}, {"type": "block", "tag": "none"}, {"type": "naive", "tag": "odd"},
+		{"type": "socks", "tag": "a", "server": "a.example.com", "server_port": 1080, "detour": "pick"},
+		{"type": "socks", "tag": "b", "server": "b.example.com", "server_port": 1080, "detour": "out"},
+		{"type": "socks", "tag": "second", "server": "c.example.com", "server_port": 1080, "detour": "first"},
+		{"type": "socks", "tag": "first", "server": "d.example.com", "server_port": 1080, "detour": "odd"},
+		{"type": "socks", "tag": "nowhere", "server": "e.example.com", "server_port": 1080, "detour": "none"}]}`))
+	if want := []string{"a pick", "b "}; err != nil || !slices.Equal(names(r), want) || len(r.Skipped) != 4 {
+		t.Errorf("%q, want %q, skipped %v, %v", names(r), want, reasons(r), err)
+	}
+	wantSkipped(t, r, "second", "前置代理「first」不可用")
+	wantSkipped(t, r, "first", "前置代理「odd」不可用")
+	wantSkipped(t, r, "nowhere", "detour 指向的出站「none」不是代理")
+
+	const socks = "type: socks5, server: a.example.com, port: 1080"
+	r, err = Parse([]byte("proxy-groups:\n  - {name: pick, type: select, proxies: [a]}\nproxies:\n" +
+		"  - {name: a, " + socks + ", dialer-proxy: pick}\n  - {name: b, type: ss, server: b.example.com, port: 1, cipher: odd, password: x}\n" +
+		"  - {name: c, " + socks + ", dialer-proxy: b}\n  - {name: d, " + socks + ", dialer-proxy: e}\n" +
+		"  - {name: e, type: ss}\n  - {name: e, " + socks + "}\n"))
+	if want := []string{"a pick", "d e", "e "}; err != nil || !slices.Equal(names(r), want) || len(r.Skipped) != 3 {
+		t.Errorf("%q, want %q, skipped %v, %v", names(r), want, reasons(r), err)
+	}
+	// Pasting only such nodes is pasting nothing.
+	if _, err := ParsePasted("[{name: c, " + socks + ", dialer-proxy: b}, {name: b, type: ss}]"); err == nil || !strings.HasPrefix(err.Error(), "没有可用的节点") {
+		t.Errorf("pasted: %v", err)
 	}
 }
 
@@ -488,12 +586,33 @@ func TestSingBoxPasted(t *testing.T) {
 	if r, err := Parse([]byte(noProxy)); err != nil || r.Format != SingBox || len(r.Nodes) != 0 {
 		t.Errorf("config without nodes: %+v %v", r, err)
 	}
+	// Comments and a comma too many are fine in sing-box.
+	r, err = ParsePasted(`// mine
+{ /* two
+of them */ "outbounds": [ # here
+  {"type": "socks", "tag": "a // \"b\", ]", "server": "1.2.3.4", "server_port": 1080,}, // the last one
+], }`)
+	if err != nil || r.Format != SingBox || len(r.Nodes) != 1 || r.Nodes[0]["name"] != `a // "b", ]` {
+		t.Errorf("with comments: %+v %v", r, err)
+	}
 	// Clash written as JSON is still Clash.
 	if r, err := Parse([]byte(`{"proxies": [{"name": "a", "type": "direct"}]}`)); err != nil || r.Format != Clash || len(r.Nodes) != 1 {
 		t.Errorf("clash json: %+v %v", r, err)
 	}
 	if r, err := ParsePasted(`{"name": "a", "type": "socks5", "server": "1.1.1.1", "port": 1080}`); err != nil || r.Format != Clash {
 		t.Errorf("clash single json: %+v %v", r, err)
+	}
+	// PHP escapes what YAML cannot read back.
+	const escaped = `{"name": "\ud83c\udded\ud83c\uddf0 a\/b", "type": "socks5", "server": "1.1.1.1", "port": 1080, "username": 1.10, "password": "\u0001<&>"}`
+	for _, text := range []string{`{"proxies": [` + escaped + `]}`, `[` + escaped + `]`, escaped} {
+		r, err := ParsePasted(text)
+		if err != nil || r.Format != Clash || len(r.Nodes) != 1 {
+			t.Errorf("%s: %+v %v", text, r, err)
+			continue
+		}
+		if n := r.Nodes[0]; n["name"] != "🇭🇰 a/b" || n["port"] != 1080 || n["username"] != "1.10" || n["password"] != "\x01<&>" {
+			t.Errorf("%s: %v", text, n)
+		}
 	}
 }
 
@@ -518,6 +637,39 @@ var sip008Servers = `{
   "bytes_used": 0, "bytes_remaining": 1000000
 }`
 
+// What people copy out of a longer list has the comma behind it, and there can be several.
+func TestPastedOneAfterAnother(t *testing.T) {
+	const (
+		clash = `{"name": "a", "type": "socks5", "server": "1.1.1.1", "port": 1080}`
+		yaml  = `{name: b, type: http, server: 2.2.2.2, port: 80}`
+		box   = "{\n  \"type\": \"shadowsocks\", // HK\n  \"tag\": \"c\",\n  \"server\": \"3.3.3.3\",\n  \"server_port\": 443,\n" +
+			"  \"method\": \"aes-128-gcm\",\n  \"password\": \"x\"\n}"
+	)
+	for text, want := range map[string]string{
+		clash + ",":               "a",
+		clash + ",\n" + yaml:      "a b",
+		clash + "\n" + yaml + ",": "a b",
+		clash + "\n\n" + clash:    "a a (2)",
+		box + ",":                 "c",
+		box + ",\n" + box:         "c c (2)",
+		box + "\n" + box + ",\n":  "c c (2)",
+	} {
+		r, err := ParsePasted(text)
+		var names []string
+		for _, n := range r.Nodes {
+			names = append(names, Str(n["name"]))
+		}
+		if got := strings.Join(names, " "); err != nil || got != want || len(r.Skipped) > 0 {
+			t.Errorf("%s\n got %q, %+v, %v\nwant %q", text, got, r.Skipped, err, want)
+		}
+	}
+	// This only starts like a list.
+	r, err := ParsePasted("[1] HK = ss, 1.2.3.4, 443, encrypt-method=aes-128-gcm, password=x")
+	if err != nil || r.Format != Surge || len(r.Nodes) != 1 || r.Nodes[0]["name"] != "[1] HK" {
+		t.Errorf("a name in brackets: %+v %v", r, err)
+	}
+}
+
 func TestSIP008(t *testing.T) {
 	for name, parse := range map[string]func() (Result, error){
 		"parse":  func() (Result, error) { return Parse([]byte(sip008Servers)) },
@@ -531,7 +683,7 @@ func TestSIP008(t *testing.T) {
 		if len(r.Nodes) != 6 {
 			t.Errorf("%s: %d nodes: %v", name, len(r.Nodes), keys(nodes))
 		}
-		expect(t, nodes, "HK 1", map[string]string{"type": "ss", "server": "hk.example.com", "port": "8388", "cipher": "chacha20-ietf-poly1305", "password": "pw"})
+		expect(t, nodes, "HK 1", map[string]string{"type": "ss", "server": "hk.example.com", "port": "8388", "cipher": "chacha20-ietf-poly1305", "password": "pw", "udp": "true"})
 		expect(t, nodes, "Obfs", map[string]string{"port": "8389", "plugin": "obfs", "plugin-opts.mode": "tls", "plugin-opts.host": "cdn.example.com"})
 		expect(t, nodes, "V2ray", map[string]string{"plugin": "v2ray-plugin", "plugin-opts.mode": "websocket", "plugin-opts.tls": "true",
 			"plugin-opts.host": "cdn.example.com", "plugin-opts.path": "/a;b", "plugin-opts.mux": "false"})
@@ -591,8 +743,24 @@ func TestMixedText(t *testing.T) {
 	}
 	// Names that repeat are numbered, not lost.
 	r, _ = ParsePasted("a = ss, 1.1.1.1, 1, encrypt-method=aes-128-gcm, password=x\na = ss, 2.2.2.2, 1, encrypt-method=aes-128-gcm, password=x")
-	if len(r.Nodes) != 2 || r.Nodes[1]["name"] != "a-01" {
+	if len(r.Nodes) != 2 || r.Nodes[1]["name"] != "a (2)" {
 		t.Errorf("duplicates: %+v", r.Nodes)
+	}
+	r, _ = Parse([]byte("proxies:\n  - &a {name: a, type: dns}\n  - {name: a, type: dns}\n  - *a\n"))
+	if got := fmt.Sprint(r.Nodes); got != "[map[name:a type:dns] map[name:a (2) type:dns] map[name:a (3) type:dns]]" {
+		t.Errorf("duplicates in YAML: %s", got)
+	}
+	var again []Node
+	for _, name := range []string{"a", "a", "a (2)", "a", "b", "a (2)", "a (5)", "a"} {
+		again = append(again, Node{"name": name})
+	}
+	uniqueNames(again)
+	var names []string
+	for _, n := range again {
+		names = append(names, Str(n["name"]))
+	}
+	if want := []string{"a", "a (3)", "a (2)", "a (4)", "b", "a (2) (2)", "a (5)", "a (6)"}; !slices.Equal(names, want) {
+		t.Errorf("duplicates with numbers: %q", names)
 	}
 	// Nothing recognizable still fails, and says what is supported.
 	if _, err := Parse([]byte("hello world")); err == nil || err.Error() != "无法识别订阅格式，请检查订阅内容" {
@@ -626,8 +794,91 @@ func TestLineDetails(t *testing.T) {
 	}
 }
 
+// Two configs of WireGuard's own apps.
+var wireguardConfigs = `# Home
+[Interface]
+PrivateKey = ` + wgKey + ` # mine
+Address = 10.0.0.2/32, fd00::2/128
+DNS = 10.0.0.1, corp.example
+DNS = 1.1.1.1
+MTU = 1380
+PostUp = iptables -A FORWARD -i %i -j ACCEPT; echo "[Peer]"
+
+[Peer]
+PublicKey = ` + wgPeerKey + `
+PresharedKey = ` + wgKey + `
+AllowedIPs = 0.0.0.0/0
+AllowedIPs = ::/0
+Endpoint = [2001:db8::1]:51820
+PersistentKeepalive = 25
+
+[interface]
+privatekey=` + wgKey + `
+address=10.8.0.2/24
+Jc = 4
+Jmin = 40
+Jmax = 70
+H1 = 1148540135
+I1 = <b 0xc0>
+
+[peer]
+publickey=` + wgPeerKey + `
+allowedips=10.0.0.0/8
+endpoint=a.example.com:51820
+[peer]
+publickey=` + wgPeerKey + `
+allowedips=192.168.0.0/16
+endpoint=b.example.com:51821
+`
+
+func TestWireGuardConfigs(t *testing.T) {
+	r, err := Parse([]byte(wireguardConfigs))
+	if err != nil || r.Format != WireGuard || len(r.Nodes) != 2 || len(r.Skipped) != 0 {
+		t.Fatalf("%+v %v", r, err)
+	}
+	nodes := map[string]Node{"home": r.Nodes[0], "work": r.Nodes[1]}
+	expect(t, nodes, "home", map[string]string{"type": "wireguard", "server": "2001:db8::1", "port": "51820", "private-key": wgKey,
+		"public-key": wgPeerKey, "pre-shared-key": wgKey, "ip": "10.0.0.2", "ipv6": "fd00::2", "mtu": "1380", "persistent-keepalive": "25",
+		"udp": "true", "remote-dns-resolve": "true", "dns": `["10.0.0.1","1.1.1.1"]`, "allowed-ips": `["0.0.0.0/0","::/0"]`})
+	expect(t, nodes, "work", map[string]string{"name": "a.example.com:51820", "server": "a.example.com", "ip": "10.8.0.2/24",
+		"amnezia-wg-option.jc": "4", "amnezia-wg-option.h1": "1148540135", "amnezia-wg-option.i1": "<b 0xc0>"})
+	if o := r.Nodes[1]["amnezia-wg-option"].(map[string]any); o["version"] != nil {
+		t.Errorf("version %v", o["version"])
+	}
+	three := "[Interface]\nPrivateKey = " + wgKey + "\nAddress = 10.0.0.2\nS1 = 12\nHeaderProtectionKey = " + wgPSK + `
+ContentPaddingAddition = 0-32
+RekeyAfterTime = 100-120
+RekeyTimeout = 5
+RejectAfterTime = 180
+KeepaliveTimeout = 10
+MaxHandshakeAttempts = 18
+RandomTrailers = on
+DisableCookies = true
+[Peer]
+PublicKey = ` + wgPeerKey + "\nEndpoint = a.example.com:51820\nPersistentKeepalive = 22-30\n"
+	if r, _ := ParsePasted(three); len(r.Nodes) != 1 {
+		t.Errorf("version 3: %+v", r)
+	} else {
+		expect(t, map[string]Node{"three": r.Nodes[0]}, "three", map[string]string{"persistent-keepalive": "22",
+			"amnezia-wg-option": `{"content-padding-addition":"0-32","disable-cookies":true,"header-protection-key":"` + wgPSK +
+				`","keepalive-timeout":"10","max-handshake-attempts":"18","random-trailers":true,"reject-after-time":"180","rekey-after-time":"100-120","rekey-timeout":"5","s1":12,"version":3}`})
+	}
+	if peers, _ := r.Nodes[1]["peers"].([]any); len(peers) != 2 || Str(peers[1].(map[string]any)["server"]) != "b.example.com" {
+		t.Errorf("peers %v", r.Nodes[1]["peers"])
+	}
+	for text, want := range map[string]string{
+		"[Interface]\nPrivateKey = " + wgKey + "\nAddress = 10.0.0.2\n":                                            "缺少对端（peer）",
+		"[Interface]\nPrivateKey = " + wgKey + "\nAddress = 10.0.0.2\n[Peer]\nPublicKey = " + wgPeerKey + "\n":     "WireGuard 对端缺少 Endpoint",
+		"[Interface]\nAddress = 10.0.0.2\n[Peer]\nPublicKey = " + wgPeerKey + "\nEndpoint = a.example.com:51820\n": "缺少私钥",
+	} {
+		if r, _ := ParsePasted(text); len(r.Skipped) != 1 || r.Skipped[0].Reason != want || r.Skipped[0].Line != 1 {
+			t.Errorf("%s\n%+v, want %s", text, r, want)
+		}
+	}
+}
+
 func TestFormatLabels(t *testing.T) {
-	for f, want := range map[Format]string{Clash: "Mihomo", Surge: "Surge", SingBox: "singbox", Loon: "Loon", QuanX: "Quantumult X", SIP008: "SIP008"} {
+	for f, want := range map[Format]string{Clash: "Mihomo", WireGuard: "WireGuard", Surge: "Surge", SingBox: "sing-box", Loon: "Loon", QuanX: "Quantumult X", SIP008: "SIP008"} {
 		if got := f.Label(); got != want {
 			t.Errorf("%s: label %q, want %q", f, got, want)
 		}
@@ -643,8 +894,14 @@ func TestNodesLoadInMihomo(t *testing.T) {
 			t.Errorf("Mihomo takes %s", c[0])
 		}
 	}
+	for typ := range types {
+		err := kerneltest.Mihomo.Check(t, t.TempDir(), []byte("proxies: [{name: n, type: "+typ+"}]\nrules: ['MATCH,DIRECT']\n"))
+		if err != nil && strings.Contains(err.Error(), "unsupport proxy type") {
+			t.Errorf("Mihomo has no nodes of type %s", typ)
+		}
+	}
 	var all []Node
-	for _, text := range []string{surgeConfig, loonLines, quanxLines, singboxConfig, sip008Servers} {
+	for _, text := range []string{surgeConfig, loonLines, quanxLines, singboxConfig, sip008Servers, wireguardConfigs} {
 		r, err := Parse([]byte(text))
 		if err != nil {
 			t.Fatal(err)
@@ -657,8 +914,8 @@ func TestNodesLoadInMihomo(t *testing.T) {
 	}
 	for _, c := range acceptedNodes {
 		r, _ := ParseList(checkInProxy(c[0]))
-		// The type of the last one and the file of another are made up.
-		if !strings.Contains(c[0], "type: later") && !strings.Contains(c[0], "~/.ssh") {
+		// The file is on no device.
+		if !strings.Contains(c[0], "~/.ssh") {
 			all = append(all, r.Nodes...)
 		}
 	}

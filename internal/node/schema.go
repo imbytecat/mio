@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math"
+	"net/textproto"
 	"reflect"
 	"slices"
 	"strconv"
@@ -13,39 +15,53 @@ import (
 	"unicode/utf8"
 
 	"go.yaml.in/yaml/v3"
+	"golang.org/x/net/http/httpguts"
+
+	"github.com/imbytecat/mio/internal/idn"
 )
 
 // Nodes are written by programs and people that do not agree on how: names of
 // settings differ in case and in _ for -, numbers come in quotes, and YAML
 // takes a password of 0123 for a number. The tables here say which settings a
 // node has and what they hold. What is read by them has the names of the
-// canonical schema and only these types: string, int, bool, []any and
-// map[string]any.
+// canonical schema and only these types: string, int, float64, bool, []any
+// and map[string]any.
 
 // setting is a setting a mapping can have.
 type setting struct {
 	key string
-	// loose is the key without case and with - for _.
-	loose string
-	// kind is what it holds: text if it is empty, a host, a port, int, bool,
-	// bytes, a mapping of anything (object), or a block. [] and {} in front of
-	// one are a list and a mapping of it. A list can also be text, separated by
-	// commas.
+	// loose is the key without case and with - for _, and what other apps call
+	// the setting.
+	loose []string
+	// kind is what it holds: text if it is empty, a secret, where spaces around
+	// it count, the name of a host, a host, which can be an address and has to be
+	// there, a port, int, float, bool, bytes, lines of request headers, a mapping
+	// of anything (object), or a block. [] and {} in front of one are a list and
+	// a mapping of it, and headers a mapping by the names of request headers. A
+	// list can also be text, separated by commas.
 	kind     string
 	required bool
 }
 
+// words tells whether a setting holds text of any form.
+func (s setting) words() bool { return s.kind == "" || s.kind == "secret" || s.kind == "name" }
+
 type table []setting
 
 // settings reads a table written as `key:kind`, with a ! after the key of
-// what a node cannot do without.
+// what a node cannot do without, and other names for it behind a |.
 func settings(text string) table {
 	var t table
 	for word := range strings.FieldsSeq(text) {
 		s := setting{}
 		s.key, s.kind, _ = strings.Cut(word, ":")
 		s.key, s.required = strings.CutSuffix(s.key, "!")
-		s.loose = settingKey(s.key)
+		for i, name := range strings.Split(s.key, "|") {
+			if i == 0 {
+				s.key = name
+			}
+			s.loose = append(s.loose, settingKey(name))
+		}
 		if s.kind == "opts" {
 			s.kind = s.key
 		}
@@ -57,13 +73,16 @@ func settings(text string) table {
 // Settings that several types share.
 const (
 	address  = " server!:host port!:port "
-	certs    = " skip-cert-verify:bool name-cert-verify fingerprint certificate private-key "
+	certs    = " skip-cert-verify:bool name-cert-verify fingerprint|server-cert-fingerprint certificate private-key "
 	hiding   = " shadow-tls-opts:opts restls-opts:opts jls-opts:opts "
-	quic     = " sni alpn:list ech-opts:opts "
+	quic     = " sni:name alpn:list ech-opts:opts "
 	streamed = " udp:bool alpn:list client-fingerprint network ech-opts:opts reality-opts:opts grpc-opts:opts ws-opts:opts "
-	v2ray    = address + certs + hiding + streamed + ` uuid! tls:bool servername http-opts:opts h2-opts:opts
+	v2ray    = address + certs + hiding + streamed + ` uuid! tls:bool servername:name http-opts:opts h2-opts:opts
 		packet-addr:bool xudp:bool packet-encoding `
-	peer = " server port:int public-key pre-shared-key reserved:bytes allowed-ips:list "
+	peer = " server:name port:int public-key pre-shared-key|preshared-key reserved:bytes allowed-ips:list "
+	// Nodes that are networks of their own have a stack for them, and can ask
+	// DNS servers there.
+	tunnel = " mtu:int udp:bool ip-stack:opts remote-dns-resolve:bool dns:list "
 )
 
 // common are the settings of every node.
@@ -75,11 +94,11 @@ var blocks = map[string]table{
 		only-tcp:bool brutal-opts:opts`),
 	"brutal-opts": settings("enabled:bool up down"),
 
-	"ech-opts":        settings("enable:bool config query-server-name"),
+	"ech-opts":        settings("enable:bool config query-server-name:name"),
 	"reality-opts":    settings("public-key! short-id support-x25519mlkem768:bool"),
-	"shadow-tls-opts": settings("password version:int"),
-	"restls-opts":     settings("password version-hint restls-script"),
-	"jls-opts":        settings("username! password!"),
+	"shadow-tls-opts": settings("password:secret version:int"),
+	"restls-opts":     settings("password:secret version-hint restls-script"),
+	"jls-opts":        settings("username!:secret password!:secret"),
 	"tlsmirror-opts": settings(`primary-key explicit-nonce-ciphersuites:[]int defer-instance-derived-write-time:timing
 		transport-layer-padding:switch connection-enrolment:opts embedded-traffic-generator:opts sequence-watermarking-enabled:bool`),
 	"timing":                     settings("base-nanoseconds:int uniform-random-multiplier-nanoseconds:int"),
@@ -91,42 +110,44 @@ var blocks = map[string]table{
 	"header": settings("name value values:[]"),
 	"next":   settings("weight:int goto-location:int"),
 
-	"ws-opts": settings(`path headers:{} max-early-data:int early-data-header-name v2ray-http-upgrade:bool
+	"ws-opts": settings(`path headers:headers max-early-data:int early-data-header-name v2ray-http-upgrade:bool
 		v2ray-http-upgrade-fast-open:bool`),
-	"http-opts": settings("method path:[] headers:{}[]"),
+	"http-opts": settings("method path:[] headers:headers[]"),
 	"h2-opts":   settings("host:list path"),
 	"grpc-opts": settings("grpc-service-name grpc-user-agent ping-interval:int max-connections:int min-streams:int max-streams:int"),
-	"xhttp-opts": settings(`path host mode headers:{} no-grpc-header:bool x-padding-bytes x-padding-obfs-mode:bool x-padding-key
+	"xhttp-opts": settings(`path host:name mode headers:headers no-grpc-header:bool x-padding-bytes x-padding-obfs-mode:bool x-padding-key
 		x-padding-header x-padding-placement x-padding-method uplink-http-method session-placement session-key session-table
 		session-length seq-placement seq-key uplink-data-placement uplink-data-key uplink-chunk-size sc-max-each-post-bytes
 		sc-min-posts-interval-ms max-receive-buffer-per-stream:int reuse-settings:opts download-settings:opts`),
 	"reuse-settings": settings(`max-concurrency max-connections c-max-reuse-times h-max-request-times h-max-reusable-secs
 		h-keep-alive-period:int`),
-	"download-settings": settings(certs + hiding + `path host headers:{} reuse-settings:opts max-receive-buffer-per-stream:int
-		server port:int tls:bool alpn:list ech-opts:opts reality-opts:opts servername client-fingerprint`),
+	"download-settings": settings(certs + hiding + `path host:name headers:headers reuse-settings:opts max-receive-buffer-per-stream:int
+		server:name port:int tls:bool alpn:list ech-opts:opts reality-opts:opts servername:name client-fingerprint`),
 	"mkcp-opts": settings(`mtu:int tti:int uplink-capacity:int downlink-capacity:int congestion:bool write-buffer:int
-		read-buffer:int seed header`),
+		read-buffer:int seed:secret header`),
 	"mekya-opts": settings(`url h2-pool-size:int max-write-delay:int max-request-size:int polling-interval-initial:int
 		max-write-size:int max-write-duration-ms:int max-simultaneous-write-connection:int packet-writing-buffer:int kcp:mkcp-opts`),
-	"ss-opts": settings("enabled:bool method password"),
+	"ss-opts": settings("enabled:bool method password:secret"),
 
-	"realm-opts": settings(certs + "enable:bool server-url token realm-id stun-servers:list sni alpn:list"),
+	"realm-opts": settings(certs + "enable:bool server-url token:secret realm-id stun-servers:list sni:name alpn:list"),
 	"peer":       settings(peer),
 	"ip-stack":   settings("mode congestion-controller"),
+	"httpmask":   settings("disable:bool mode tls:bool host:name path-root multiplex"),
+	"orbit":      settings("world seed"),
 	"amnezia-wg-option": settings(`version:int jc:int jmin:int jmax:int s1:int s2:int s3:int s4:int itime:int h1 h2 h3 h4
 		i1 i2 i3 i4 i5 j1 j2 j3 header-protection-key content-padding-addition rekey-after-time rekey-timeout reject-after-time
 		keepalive-timeout max-handshake-attempts random-trailers:bool disable-cookies:bool`),
 
 	// The options of the plugins of Shadowsocks, some of which Snell has too.
-	"obfs plugin": settings("mode host"),
-	"v2ray-plugin plugin": settings(certs + `mode! host path tls:bool ech-opts:opts headers:{} mux:bool v2ray-http-upgrade:bool
+	"obfs plugin": settings("mode host:name"),
+	"v2ray-plugin plugin": settings(certs + `mode! host:name path tls:bool ech-opts:opts headers:headers mux:bool v2ray-http-upgrade:bool
 		v2ray-http-upgrade-fast-open:bool`),
-	"gost-plugin plugin": settings(certs + "mode! host path tls:bool ech-opts:opts headers:{} mux:bool"),
-	"shadow-tls plugin":  settings(certs + "password host! version:int alpn:list"),
-	"restls plugin": settings(`password! host! version-hint! restls-script fingerprint skip-cert-verify:bool name-cert-verify
+	"gost-plugin plugin": settings(certs + "mode! host:name path tls:bool ech-opts:opts headers:headers mux:bool"),
+	"shadow-tls plugin":  settings(certs + "password:secret host!:name version:int alpn:list"),
+	"restls plugin": settings(`password!:secret host!:name version-hint! restls-script fingerprint skip-cert-verify:bool name-cert-verify
 		force-tls12:bool`),
-	"jls plugin": settings("host! username! password! alpn:list"),
-	"kcptun plugin": settings(`key crypt mode conn:int autoexpire:int scavengettl:int mtu:int ratelimit:int sndwnd:int rcvwnd:int
+	"jls plugin": settings("host!:name username!:secret password!:secret alpn:list"),
+	"kcptun plugin": settings(`key:secret crypt mode conn:int autoexpire:int scavengettl:int mtu:int ratelimit:int sndwnd:int rcvwnd:int
 		datashard:int parityshard:int dscp:int nocomp:bool acknodelay:bool nodelay:int interval:int resend:int nc:int sockbuf:int
 		smuxver:int smuxbuf:int framesize:int streambuf:int keepalive:int`),
 }
@@ -138,27 +159,36 @@ func (t table) read(m map[string]any, path string) (map[string]any, error) {
 	if out == nil {
 		out = map[string]any{}
 	}
-	spelled := make(map[string]string, len(m))
+	spelled := make(map[string][]string, len(m))
 	for _, k := range slices.Sorted(maps.Keys(m)) {
-		spelled[settingKey(k)] = k
+		spelled[settingKey(k)] = append(spelled[settingKey(k)], k)
 	}
 	for _, s := range t {
-		key, has := s.key, false
-		if _, has = m[key]; !has {
-			key, has = spelled[s.loose]
+		// Of one that is there in several words, the right ones count, and
+		// none of the others may stay, as a client could find them.
+		key := s.key
+		_, has := m[key]
+		for _, name := range s.loose {
+			for _, k := range spelled[name] {
+				if delete(out, k); !has {
+					key, has = k, true
+				}
+			}
 		}
 		v, where := m[key], path+s.key
-		delete(out, key)
 		switch {
 		// Nothing in place of a number or a mapping leaves the setting out. A
 		// list of nothing does not: it can be there to replace a default.
-		case has && v != nil && (s.kind == "" || !isEmpty(v) || (s.kind == "list" || s.kind[0] == '[') && !isText(v)):
+		case has && v != nil && (s.words() || !isEmpty(v) || (s.kind == "list" || s.kind[0] == '[') && !isText(v)):
 			x, err := read(v, s.kind, where)
 			if err != nil {
 				return nil, err
 			}
-			out[s.key] = x
-		case s.required && has && s.kind == "":
+			// Lines without a header in them say nothing.
+			if s.kind != "lines" || x != "" {
+				out[s.key] = x
+			}
+		case s.required && has && s.words():
 			out[s.key] = ""
 		case s.required:
 			return nil, missing(where)
@@ -203,34 +233,29 @@ func read(v any, kind, path string) (any, error) {
 		return out, nil
 	}
 	if of, ok := strings.CutPrefix(kind, "{}"); ok {
-		m, ok := entries(v)
-		if !ok {
-			return nil, wrongKind(path, "对象")
-		}
-		out := make(map[string]any, len(m))
-		for k, x := range m {
-			if x == nil {
-				continue
-			}
-			x, err := read(x, of, path+"."+k)
-			if err != nil {
-				return nil, err
-			}
-			out[k] = x
-		}
-		return out, nil
+		return readNamed(v, of, path, func(name string) string { return name })
+	}
+	if of, ok := strings.CutPrefix(kind, "headers"); ok {
+		return readNamed(v, of, path, textproto.CanonicalMIMEHeaderKey)
 	}
 	switch kind {
-	case "", "host":
+	case "", "secret", "name", "host":
 		s, ok := text(v)
 		if !ok {
 			return nil, wrongKind(path, "文本")
 		}
-		if kind == "" {
-			return s, nil
-		}
-		if s = stripBrackets(s); s == "" {
-			return nil, missing(path)
+		switch kind {
+		case "":
+			s = strings.TrimSpace(s)
+		case "name":
+			s = idn.ASCII(strings.TrimSpace(s))
+		case "host":
+			if s = idn.ASCII(stripBrackets(s)); s == "" {
+				return nil, missing(path)
+			}
+			if err := checkHost(path, s); err != nil {
+				return nil, err
+			}
 		}
 		return s, nil
 	case "int", "port":
@@ -240,9 +265,14 @@ func read(v any, kind, path string) (any, error) {
 		}
 		if kind == "port" && (n < 1 || n > 65535) {
 			s, _ := text(v)
-			return nil, fmt.Errorf("端口 %s 无效", s)
+			return nil, about(path, fmt.Errorf("端口 %s 无效", s))
 		}
 		return n, nil
+	case "float":
+		if x, ok := number(v); ok {
+			return x, nil
+		}
+		return nil, wrongKind(path, "数字")
 	case "bool":
 		if b, ok := truth(v); ok {
 			return b, nil
@@ -250,6 +280,8 @@ func read(v any, kind, path string) (any, error) {
 		return nil, wrongKind(path, " true 或 false")
 	case "bytes":
 		return threeBytes(v, path)
+	case "lines":
+		return headerLines(v, path)
 	}
 	m, ok := entries(v)
 	if !ok {
@@ -263,15 +295,66 @@ func read(v any, kind, path string) (any, error) {
 	return blocks[kind].read(m, path+".")
 }
 
-func wrongKind(path, kind string) error { return fmt.Errorf("%s 需要是%s", path, kind) }
+// readNamed reads a mapping by names that no table has. Of one that is there
+// in several words, the usual one counts. What is called Host has the name of
+// one.
+func readNamed(v any, kind, path string, usual func(name string) string) (any, error) {
+	m, ok := entries(v)
+	if !ok {
+		return nil, wrongKind(path, "对象")
+	}
+	out := make(map[string]any, len(m))
+	for _, k := range slices.Sorted(maps.Keys(m)) {
+		name := usual(k)
+		if m[k] == nil || out[name] != nil || m[name] != nil && k != name {
+			continue
+		}
+		of := kind
+		if name == "Host" {
+			of += "name"
+		}
+		x, err := read(m[k], of, path+"."+k)
+		if err != nil {
+			return nil, err
+		}
+		out[name] = x
+	}
+	return out, nil
+}
+
+// Flaw is what is wrong with one setting of a node.
+type Flaw struct {
+	// Key is the setting, as in reality-opts.public-key.
+	Key string
+	Err error
+}
+
+func (f *Flaw) Error() string { return f.Err.Error() }
+
+func (f *Flaw) Unwrap() error { return f.Err }
+
+// about says which setting an error is about. For a mapping, the error can say
+// itself which one in there.
+func about(key string, err error) error {
+	if err == nil {
+		return nil
+	}
+	if f := (*Flaw)(nil); errors.As(err, &f) {
+		key += "." + f.Key
+	}
+	return &Flaw{key, err}
+}
+
+func wrongKind(path, kind string) error { return about(path, fmt.Errorf("%s 需要是%s", path, kind)) }
 
 // settingNames call what a node cannot do without by a name people know.
 var settingNames = map[string]string{"server": "服务器地址", "port": "端口", "password": "密码", "cipher": "加密方式", "uuid": " UUID",
 	"username": "用户名", "private-key": "私钥", "psk": "密码（psk）", "obfs": "混淆方式（obfs）", "protocol": "协议（protocol）",
-	"up": "上传速度（up）", "down": "下载速度（down）"}
+	"up": "上传速度（up）", "down": "下载速度（down）", "public-key": "公钥", "key": "密钥（key）", "ca": " CA 证书（ca）",
+	"network": "网络 ID（network）", "network-name": "网络名称（network-name）"}
 
 func missing(path string) error {
-	return errors.New("缺少" + cmp.Or(settingNames[path], " "+path))
+	return about(path, errors.New("缺少"+cmp.Or(settingNames[path], " "+path)))
 }
 
 // written is a value that YAML takes for something else than text, and how it
@@ -305,6 +388,13 @@ func whole(v any) (int, bool) {
 		return int(n), err == nil
 	}
 	return 0, false
+}
+
+// number is a value as a number that can have a fraction.
+func number(v any) (float64, bool) {
+	s, _ := text(v)
+	x, err := strconv.ParseFloat(strings.TrimSpace(s), 64)
+	return x, err == nil && !math.IsNaN(x) && !math.IsInf(x, 0)
 }
 
 // truth is a value as true or false.
@@ -346,6 +436,43 @@ func threeBytes(v any, path string) (any, error) {
 		return nil, wrongKind(path, "三个字节")
 	}
 	return out, nil
+}
+
+// headerLines reads request headers into one text with a line for each, as
+// NaiveProxy has them. Others have a mapping. What is no header is left out,
+// which is what happens to it there, too.
+func headerLines(v any, path string) (any, error) {
+	var lines []string
+	if m, ok := entries(v); ok {
+		for _, name := range slices.Sorted(maps.Keys(m)) {
+			value, ok := text(m[name])
+			if !ok {
+				return nil, wrongKind(path+"."+name, "文本")
+			}
+			lines = append(lines, name+":"+value)
+		}
+	} else {
+		list, err := read(v, "[]", path)
+		if err != nil {
+			return nil, err
+		}
+		for _, x := range list.([]any) {
+			lines = slices.AppendSeq(lines, strings.Lines(x.(string)))
+		}
+	}
+	headers := map[string]string{}
+	for _, line := range lines {
+		name, value, _ := strings.Cut(line, ":")
+		name, value = strings.TrimSpace(name), strings.TrimSpace(value)
+		if httpguts.ValidHeaderFieldName(name) && httpguts.ValidHeaderFieldValue(value) {
+			headers[textproto.CanonicalMIMEHeaderKey(name)] = value
+		}
+	}
+	lines = lines[:0]
+	for _, name := range slices.Sorted(maps.Keys(headers)) {
+		lines = append(lines, name+": "+headers[name])
+	}
+	return strings.Join(lines, "\r\n"), nil
 }
 
 // items are the elements of a list of any type.

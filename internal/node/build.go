@@ -2,8 +2,9 @@ package node
 
 import (
 	"cmp"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
-	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -19,11 +20,16 @@ type tlsSpec struct {
 	// noSNI keeps the name to itself.
 	noSNI    bool
 	insecure bool
+	// certName is the name the server's certificate is for, when that is
+	// not sni.
+	certName string
 	alpn     []string
 	// pin is the SHA-256 of the server's certificate.
 	pin string
 	// certificate and key are the client's own, as text or the path of a file.
 	certificate, key string
+	// ca are the certificates to trust instead of the usual ones, as text.
+	ca string
 	// utls is the browser fingerprint to imitate.
 	utls string
 	// publicKey and shortID turn TLS into REALITY.
@@ -36,8 +42,8 @@ type tlsStyle struct {
 	// protocol always runs on TLS.
 	flag bool
 	// sni is the key of the server name, empty when the type has none.
-	sni                             string
-	alpn, utls, reality, ech, noSNI bool
+	sni                                 string
+	alpn, utls, reality, ech, noSNI, ca bool
 }
 
 var tlsStyles = map[string]tlsStyle{
@@ -45,6 +51,7 @@ var tlsStyles = map[string]tlsStyle{
 	"vless":     {flag: true, sni: "servername", alpn: true, utls: true, reality: true, ech: true},
 	"trojan":    {sni: "sni", alpn: true, utls: true, reality: true, ech: true},
 	"anytls":    {sni: "sni", alpn: true, utls: true, ech: true},
+	"naive":     {sni: "sni", ech: true, ca: true},
 	"hysteria":  {sni: "sni", alpn: true, ech: true},
 	"hysteria2": {sni: "sni", alpn: true, ech: true},
 	"tuic":      {sni: "sni", alpn: true, ech: true, noSNI: true},
@@ -82,6 +89,7 @@ func (t tlsSpec) write(n Node, typ string) error {
 	if t.insecure {
 		n["skip-cert-verify"] = true
 	}
+	set(n, "name-cert-verify", t.certName)
 	if t.noSNI {
 		if !st.noSNI {
 			return unsupported(typ + " 的 disable-sni")
@@ -91,6 +99,12 @@ func (t tlsSpec) write(n Node, typ string) error {
 	set(n, "fingerprint", t.pin)
 	if t.certificate != "" || t.key != "" {
 		n["certificate"], n["private-key"] = t.certificate, t.key
+	}
+	if t.ca != "" {
+		if !st.ca {
+			return unsupported(typ + " 的 CA 证书（certificate）")
+		}
+		n["ca"] = t.ca
 	}
 	if len(t.alpn) > 0 {
 		if !st.alpn {
@@ -124,7 +138,8 @@ func (t tlsSpec) write(n Node, typ string) error {
 type transport struct {
 	// err is why the settings cannot be followed, for apply to return.
 	err error
-	// kind is "", "tcp", "ws", "httpupgrade", "http", "h2", "grpc" or "xhttp".
+	// kind is "", "tcp", "ws", "httpupgrade", "http", "h2", "grpc", "xhttp" or
+	// "mkcp".
 	kind        string
 	path        string
 	hosts       []string
@@ -135,13 +150,14 @@ type transport struct {
 	earlyHeader string
 	// fastOpen is the HTTP upgrade's early data switch.
 	fastOpen bool
-	// xhttp has the other settings of XHTTP, named as a node has them.
-	xhttp Node
+	// xhttp has the other settings of XHTTP, and mkcp all of mKCP's, named as
+	// a node has them.
+	xhttp, mkcp Node
 }
 
 // transports lists what can carry each protocol.
 var transports = map[string][]string{
-	"vmess":  {"ws", "httpupgrade", "http", "h2", "grpc"},
+	"vmess":  {"ws", "httpupgrade", "http", "h2", "grpc", "mkcp"},
 	"vless":  {"ws", "httpupgrade", "http", "h2", "grpc", "xhttp"},
 	"trojan": {"ws", "httpupgrade", "grpc"},
 }
@@ -216,6 +232,10 @@ func (t transport) apply(n Node) error {
 		}
 		maps.Copy(o, t.xhttp)
 		n["xhttp-opts"] = o
+	case "mkcp":
+		if n["network"] = "mkcp"; len(t.mkcp) > 0 {
+			n["mkcp-opts"] = t.mkcp
+		}
 	}
 	return nil
 }
@@ -228,10 +248,35 @@ func finish(n Node, t tlsSpec, tr transport) error {
 	return tr.apply(n)
 }
 
-// switchesUDP is true for the types with a `udp` switch. Those on QUIC always
-// relay UDP.
+// switchesUDP is true for the types with a `udp` switch. That of OpenVPN
+// switches nothing.
 func switchesUDP(typ string) bool {
-	return slices.ContainsFunc(types[typ].settings, func(s setting) bool { return s.key == "udp" })
+	return typ != "openvpn" && slices.ContainsFunc(types[typ].settings, func(s setting) bool { return s.key == "udp" })
+}
+
+// WithoutUDP says why connections over UDP cannot go through a node, and
+// whether its switch for them is all it takes; "" when they can. Most types
+// have that switch, which is off unless the node says otherwise; those on QUIC
+// always take them, and so does any node in connections it shares.
+func WithoutUDP(n Node) (why string, off bool) {
+	mux, _ := n["smux"].(map[string]any)
+	switch typ := Str(n["type"]); {
+	case Bool(mux["enabled"]) && !Bool(mux["only-tcp"]):
+		return "", false
+	case typ == "naive" && !(Bool(n["udp"]) && Bool(n["udp-over-tcp"])):
+		return "没有同时开启 UDP 和 UDP over TCP", false
+	case switchesUDP(typ) && !Bool(n["udp"]):
+		return "没有开启 UDP", true
+	case typ == "http" || typ == "ssh":
+		return "不支持 UDP", false
+	}
+	return "", false
+}
+
+// TakesUDP tells whether connections over UDP can go through a node.
+func TakesUDP(n Node) bool {
+	why, _ := WithoutUDP(n)
+	return why == ""
 }
 
 // ipVersions turns the spellings of the per-node IP preference into
@@ -243,12 +288,14 @@ var ipVersions = map[string]string{
 }
 
 // lineHarmless are the settings of Surge, Loon and Quantumult X lines that
-// only tune the client app (latency tests, QUIC blocking, notifications…) or
-// the old VMess header the server accepts either way; leaving them out does
-// not change where traffic goes or how it is protected.
+// only tune the client app (latency tests, QUIC blocking, notifications, how
+// many streams share a connection…) or the old VMess header the server accepts
+// either way; leaving them out does not change where traffic goes or how it is
+// protected. The browser of tls-profile is read where a node can have one.
 var lineHarmless = []string{"test-url", "test-timeout", "test-udp", "server_check_url", "server_check_timeout",
 	"block-quic", "ecn", "no-error-alert", "hybrid", "allow-other-interface", "server-dns", "tls13",
-	"tls-no-session-ticket", "tls-no-session-reuse", "vmess-aead", "aead", "always-use-connect"}
+	"tls-no-session-ticket", "tls-no-session-reuse", "vmess-aead", "aead", "always-use-connect",
+	"max-stream-count", "tls-profile"}
 
 // applyCommon sets what every line format spells alike: TCP fast open, UDP
 // relay, the dialer behind it and the IP preference.
@@ -306,7 +353,19 @@ func pluginOptions(s string) map[string]string {
 	return out
 }
 
-// obfsOptions are the options of simple-obfs, which Snell has, too.
+// hide puts a Shadowsocks or Snell node behind a plugin. Snell knows a few
+// itself and has their name among the options.
+func hide(n Node, plugin string, o Node) {
+	if Str(n["type"]) != "snell" {
+		n["plugin"], n["plugin-opts"] = plugin, o
+		return
+	}
+	if n["obfs-opts"] = o; plugin != "obfs" {
+		o["mode"] = plugin
+	}
+}
+
+// obfsOptions are the options of simple-obfs.
 func obfsOptions(mode, host string) Node {
 	o := Node{"mode": mode}
 	set(o, "host", host)
@@ -315,7 +374,7 @@ func obfsOptions(mode, host string) Node {
 
 // pluginHarmless are options that only matter to a plugin's own log or to the
 // server's side.
-const pluginHarmless = "loglevel fast-open cert key certraw failover obfs-uri server localaddr address port"
+const pluginHarmless = "loglevel fast-open cert key failover obfs-uri server localaddr address port"
 
 // ssPlugin sets a SIP003 plugin of a Shadowsocks node. An option without a
 // counterpart is an error, which comes after all others are set.
@@ -348,6 +407,11 @@ func ssPlugin(n Node, name string, opts map[string]string) error {
 			o["tls"] = true
 		}
 		set(o, "path", take("path"))
+		// The certificate to trust, without the lines around it.
+		if raw, ok := decodeBase64(take("certRaw")); ok && len(raw) > 0 {
+			sum := sha256.Sum256(raw)
+			o["fingerprint"] = hex.EncodeToString(sum[:])
+		}
 		if mux := take("mux"); mux != "" {
 			o["mux"] = !oneOf("0 false", mux)
 		}
@@ -359,28 +423,13 @@ func ssPlugin(n Node, name string, opts map[string]string) error {
 	default:
 		return unsupported("Shadowsocks 插件 " + name)
 	}
-	n["plugin"], n["plugin-opts"] = plugin, o
+	hide(n, plugin, o)
 	for _, k := range slices.Sorted(maps.Keys(opts)) {
 		if !oneOf(pluginHarmless, strings.ToLower(k)) {
 			return unsupported(name + " 的选项 " + k)
 		}
 	}
 	return nil
-}
-
-// uniqueNames numbers repeated names, so that no node is lost to the
-// duplicate check of processing.
-func uniqueNames(nodes []Node) {
-	seen := map[string]int{}
-	for _, n := range nodes {
-		name := Str(n["name"])
-		if i, ok := seen[name]; ok {
-			seen[name] = i + 1
-			n["name"] = fmt.Sprintf("%s-%02d", name, i+1)
-		} else {
-			seen[name] = 0
-		}
-	}
 }
 
 // set writes a setting that says something.

@@ -1,46 +1,32 @@
-// Package upstream downloads subscriptions, rule lists and geo data, and
+// Package upstream downloads subscriptions, rule lists and Geo databases, and
 // keeps the last good copy of each so devices and the panel never depend on
 // the upstream being reachable at that moment.
 package upstream
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
-	"maps"
+	"math"
 	"net/http"
-	"net/url"
-	"slices"
-	"strings"
 	"sync"
 	"time"
 
-	"golang.org/x/sync/singleflight"
-
+	"github.com/imbytecat/mio/internal/download"
 	"github.com/imbytecat/mio/internal/logs"
 	"github.com/imbytecat/mio/internal/store"
 )
 
-const (
-	KindProxy = "proxy"
-	KindRule  = "rule"
-	KindGeo   = "geo"
-	// A whole config imported from a link, downloaded once.
-	kindConfig = "config"
-)
-
 // noun names a kind in log messages.
-func noun(kind string) string {
+func noun(kind download.Kind) string {
 	switch kind {
-	case KindProxy:
+	case download.Nodes:
 		return "订阅"
-	case KindRule:
+	case download.Rules:
 		return "规则集"
-	case KindGeo:
+	case download.Geo:
 		return "GEO 数据库"
 	}
 	return "配置"
@@ -48,98 +34,115 @@ func noun(kind string) string {
 
 // UserAgent matches what Mihomo sends, so subscription services return
 // the Clash format.
-const UserAgent = "clash.meta/v1.19.35"
+const UserAgent = "clash.meta/v1.19.36"
 
 // Retry a failed background download only after this long.
 const retryAfter = 5 * time.Minute
 
 // timeout bounds one download. Geo databases are tens of megabytes.
-func timeout(kind string) time.Duration {
-	if kind == KindGeo {
+func timeout(kind download.Kind) time.Duration {
+	if kind == download.Geo {
 		return 3 * time.Minute
 	}
 	return 30 * time.Second
 }
 
-func limit(kind string) int64 {
+func limit(kind download.Kind) int64 {
 	switch kind {
-	case KindGeo:
+	case download.Geo:
 		return 64 << 20
-	case KindRule:
+	case download.Rules:
 		return 32 << 20
 	}
 	return 16 << 20
-}
-
-type Request struct {
-	Kind   string
-	URL    string
-	Header map[string][]string
-	// Proxy is the address to download through instead of the one the
-	// environment names (HTTPS_PROXY and the like). It is not part of the
-	// key: the content is the same whichever way it comes.
-	Proxy string
-	// Check fails for content that is not what the address is for, such as a
-	// page with an error. The last good copy stays then, as after a failed
-	// download.
-	Check func(body []byte) error
-}
-
-// ParseProxy checks the address of a download proxy.
-func ParseProxy(s string) (*url.URL, error) {
-	u, err := url.Parse(s)
-	if err == nil && u.Host != "" {
-		switch u.Scheme {
-		case "http", "https", "socks5", "socks5h":
-			return u, nil
-		}
-	}
-	return nil, errors.New("代理地址格式应为 http://主机:端口 或 socks5://主机:端口")
-}
-
-// Key identifies a download. Different request headers may yield different
-// content, so they are part of the key.
-func (r Request) Key() string {
-	h := sha256.New()
-	fmt.Fprintf(h, "%s\n%s\n", r.Kind, r.URL)
-	for _, k := range slices.Sorted(maps.Keys(r.Header)) {
-		fmt.Fprintf(h, "%s: %q\n", http.CanonicalHeaderKey(k), r.Header[k])
-	}
-	return hex.EncodeToString(h.Sum(nil))
 }
 
 type Fetcher struct {
 	store   *store.Store
 	client  *http.Client
 	proxied sync.Map // proxy address → *http.Client
-	flights singleflight.Group
 	slots   sync.Map // origin → chan struct{}
 	ctx     context.Context
 
+	// unsaved has the last failures there was no way to write down, by their
+	// key. A full disk must not have Mio download the same all day.
+	unsaved sync.Map // key → failure
+
 	mu      sync.Mutex
-	running map[string]bool
+	flights map[string]*flight // those in progress, by their key
+	running sync.WaitGroup     // their attempts
+}
+
+// failure is an attempt that came to nothing.
+type failure struct {
+	attempted int64
+	reason    string
+}
+
+// flight is a download in progress, which everyone who asks for it shares.
+type flight struct {
+	req  download.Request   // the latest
+	stop context.CancelFunc // ends the attempt at work
+	// judged says that the attempt has been checked, and again that what is
+	// asked for has changed since.
+	judged, again bool
+	done          chan struct{}
+	// What came of it, once it is done.
+	sn  *store.Snapshot
+	err error
 }
 
 // perHost is how many downloads from one host run at a time. Those from
 // others do not wait for a host that hangs.
 const perHost = 4
 
+// New makes a Fetcher that stops its downloads when ctx ends.
 func New(ctx context.Context, s *store.Store, client *http.Client) *Fetcher {
-	return &Fetcher{store: s, client: client, ctx: ctx, running: map[string]bool{}}
+	own := *client
+	own.CheckRedirect = redirected
+	return &Fetcher{store: s, client: &own, ctx: ctx, flights: map[string]*flight{}}
 }
+
+// redirected follows a redirect. net/http tells the next server the address
+// that sent there, and the token in that is nobody else's business.
+func redirected(r *http.Request, via []*http.Request) error {
+	if len(via) == 10 {
+		return errors.New("重定向次数过多")
+	}
+	if via[0].Header.Get("Referer") == "" {
+		r.Header.Del("Referer")
+	}
+	return nil
+}
+
+// Wait returns when no download uses the store any more. Nobody may ask for
+// another by then.
+func (f *Fetcher) Wait() { f.running.Wait() }
+
+// Go does something about a download to its end, whether or not whoever asked
+// for it still waits. Wait waits for it as well.
+func (f *Fetcher) Go(work func(ctx context.Context)) { f.running.Go(func() { work(f.ctx) }) }
 
 // State returns what is known about a download, without the body, or nil
 // if it was never attempted.
-func (f *Fetcher) State(req Request) *store.Snapshot {
-	sn, err := f.store.SnapshotInfo(req.Key())
+func (f *Fetcher) State(req download.Request) *store.Snapshot {
+	key := req.Key()
+	sn, err := f.store.SnapshotInfo(key)
 	if err != nil {
-		return nil
+		sn = nil
+	}
+	if v, ok := f.unsaved.Load(key); ok {
+		if sn == nil {
+			sn = &store.Snapshot{Key: key}
+		}
+		last := v.(failure)
+		sn.Attempted, sn.Error = last.attempted, last.reason
 	}
 	return sn
 }
 
 // Load returns the last good copy with its body, or nil if there is none.
-func (f *Fetcher) Load(req Request) *store.Snapshot {
+func (f *Fetcher) Load(req download.Request) *store.Snapshot {
 	sn, err := f.store.Snapshot(req.Key())
 	if err != nil || sn.Fetched == 0 {
 		return nil
@@ -148,112 +151,211 @@ func (f *Fetcher) Load(req Request) *store.Snapshot {
 }
 
 // Running reports whether a download for req is in progress.
-func (f *Fetcher) Running(req Request) bool {
+func (f *Fetcher) Running(req download.Request) bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return f.running[req.Key()]
+	return f.flights[req.Key()] != nil
+}
+
+// start has a download run in the background, unless it does already. One
+// that goes another way than asked for now starts over, and so does one that
+// has been checked for what was asked for before that changed.
+func (f *Fetcher) start(req download.Request, changed bool) *flight {
+	key := req.Key()
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	fl := f.flights[key]
+	if fl == nil {
+		fl = &flight{req: req, done: make(chan struct{})}
+		f.flights[key] = fl
+		f.attempt(key, fl)
+		return fl
+	}
+	was := fl.req
+	if fl.req = req; was.Way() != req.Way() {
+		fl.again = true
+		fl.stop()
+	}
+	fl.again = fl.again || changed && fl.judged
+	return fl
+}
+
+// attempt has a flight try once, and again if it has to. The caller holds mu.
+func (f *Fetcher) attempt(key string, fl *flight) {
+	ctx, stop := context.WithCancel(f.ctx)
+	req := fl.req
+	fl.stop, fl.judged, fl.again = stop, false, false
+	f.running.Go(func() {
+		defer stop()
+		sn, err := f.fetch(ctx, key, req, func(body []byte) error {
+			// What is good may have changed on the way.
+			f.mu.Lock()
+			fl.judged = true
+			check := fl.req.Check
+			f.mu.Unlock()
+			if check == nil {
+				return nil
+			}
+			return check(body)
+		})
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		if fl.again && f.ctx.Err() == nil {
+			f.attempt(key, fl)
+			return
+		}
+		delete(f.flights, key)
+		fl.sn, fl.err = sn, err
+		close(fl.done)
+	})
+}
+
+// passes checks what was downloaded, which may be anything.
+func passes(body []byte, check func(body []byte) error) (err error) {
+	defer logs.Caught(&err)
+	return check(body)
+}
+
+// fetch downloads once and keeps what came of it.
+func (f *Fetcher) fetch(ctx context.Context, key string, req download.Request, check func(body []byte) error) (*store.Snapshot, error) {
+	slots, _ := f.slots.LoadOrStore(logs.Origin(req.URL), make(chan struct{}, perHost))
+	slot := slots.(chan struct{})
+	select {
+	case slot <- struct{}{}:
+		defer func() { <-slot }()
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	start := time.Now()
+	res, err := f.download(ctx, req)
+	if err == nil {
+		err = passes(res.body, check)
+	}
+	// What failed is tried again some time after it did.
+	attempted := time.Now().Unix()
+	if err != nil {
+		// Being stopped is not the upstream's fault.
+		if ctx.Err() != nil {
+			slog.Debug(noun(req.Kind)+"下载已取消", "kind", req.Kind, "source", logs.Origin(req.URL))
+			return nil, err
+		}
+		logDownload(req, start, res, err)
+		f.fail(key, failure{attempted, err.Error()})
+		return nil, err
+	}
+	logDownload(req, start, res, nil)
+	sn := &store.Snapshot{Key: key, Way: req.Way(), Info: res.info, Fetched: attempted, Attempted: attempted, Body: res.body}
+	if err := f.store.PutSnapshot(sn); err != nil {
+		slog.Error("无法保存下载的内容", "kind", req.Kind, "source", logs.Origin(req.URL), "error", err)
+		f.fail(key, failure{attempted, err.Error()})
+		return nil, err
+	}
+	f.unsaved.Delete(key)
+	return sn, nil
+}
+
+// fail records an attempt that came to nothing.
+func (f *Fetcher) fail(key string, last failure) {
+	if f.store.FailSnapshot(key, last.attempted, last.reason) == nil {
+		f.unsaved.Delete(key)
+	} else {
+		f.unsaved.Store(key, last)
+	}
 }
 
 // Fetch downloads now. Concurrent calls for the same request share one
 // download, which goes on when those who wait for it are gone. A failure is
 // recorded but keeps the previous good body.
-func (f *Fetcher) Fetch(ctx context.Context, req Request) (*store.Snapshot, error) {
-	key := req.Key()
-	flight := f.flights.DoChan(key, func() (any, error) {
-		ctx := f.ctx
-		f.mu.Lock()
-		f.running[key] = true
-		f.mu.Unlock()
-		defer func() {
-			f.mu.Lock()
-			delete(f.running, key)
-			f.mu.Unlock()
-		}()
-		slots, _ := f.slots.LoadOrStore(logs.Origin(req.URL), make(chan struct{}, perHost))
-		slot := slots.(chan struct{})
-		select {
-		case slot <- struct{}{}:
-			defer func() { <-slot }()
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		}
-		start := time.Now()
-		res, err := f.download(ctx, req)
-		if err == nil && req.Check != nil {
-			err = req.Check(res.body)
-		}
-		// What failed is tried again some time after it did.
-		attempted := time.Now().Unix()
-		if err != nil {
-			// Shutting down is not the upstream's fault.
-			if ctx.Err() != nil {
-				slog.Debug(noun(req.Kind)+"下载已取消", "kind", req.Kind, "source", logs.Origin(req.URL))
-				return nil, err
-			}
-			logDownload(req, start, res, err)
-			if perr := f.store.FailSnapshot(key, attempted, err.Error()); perr != nil {
-				slog.Error("无法记录下载结果", "kind", req.Kind, "source", logs.Origin(req.URL), "error", perr)
-				return nil, perr
-			}
-			return nil, err
-		}
-		logDownload(req, start, res, nil)
-		sn := &store.Snapshot{Key: key, Info: res.info, Fetched: attempted, Attempted: attempted, Body: res.body}
-		if err := f.store.PutSnapshot(sn); err != nil {
-			slog.Error("无法保存下载的内容", "kind", req.Kind, "source", logs.Origin(req.URL), "error", err)
-			return nil, err
-		}
-		return sn, nil
-	})
+func (f *Fetcher) Fetch(ctx context.Context, req download.Request) (*store.Snapshot, error) {
+	fl := f.start(req, false)
 	select {
 	case <-ctx.Done():
 		return nil, ctx.Err()
-	case res := <-flight:
-		sn, _ := res.Val.(*store.Snapshot)
-		return sn, res.Err
+	case <-fl.done:
+		return fl.sn, fl.err
 	}
 }
 
-// Ensure downloads now when there is no good copy yet, unless that failed
-// within the last minute.
-func (f *Fetcher) Ensure(ctx context.Context, req Request) {
+// passed reports whether some time has gone by since a moment. It has for a
+// moment to come, which only a clock that was set back knows of.
+func passed(since int64, age time.Duration) bool {
+	d := time.Since(time.Unix(since, 0))
+	return d < 0 || d >= age
+}
+
+// Forever is an age nothing reaches.
+const Forever = time.Duration(math.MaxInt64)
+
+// recent reports whether there is a copy no older than age.
+func recent(sn *store.Snapshot, age time.Duration) bool {
+	return sn != nil && sn.Fetched > 0 && !passed(sn.Fetched, age)
+}
+
+// Outdated reports whether there is something to download: there is no copy
+// that is no older than age and what req asks for, or the last attempt to get
+// another one failed.
+func (f *Fetcher) Outdated(req download.Request, age time.Duration) bool {
 	sn := f.State(req)
-	if sn != nil && (sn.Fetched > 0 || time.Since(time.Unix(sn.Attempted, 0)) < time.Minute) {
+	return !recent(sn, age) || sn.Way != req.Way() || sn.Error != ""
+}
+
+// Obtain sees to it that there is what req asks for now, whatever its copy is
+// of. What another download of the same got will do, if that is no older than
+// age; the copy is taken from it then.
+func (f *Fetcher) Obtain(req, same download.Request, age time.Duration) {
+	// One that is on its way gets what was asked for before.
+	running := f.Running(req)
+	if f.Outdated(req, Forever) {
+		f.take(req, same, age)
+	}
+	if running || f.Outdated(req, Forever) {
+		f.refetch(req)
+	}
+}
+
+func (f *Fetcher) take(req, from download.Request, age time.Duration) {
+	sn := f.Load(from)
+	if !recent(sn, age) || req.Check != nil && req.Check(sn.Body) != nil {
 		return
 	}
-	f.Fetch(ctx, req)
+	f.store.MoveSnapshot(sn.Key, req.Key())
 }
 
-// Prefetch downloads in the background when there is no copy yet, or the
-// last attempt failed a while ago. It reports whether a download is running.
-func (f *Fetcher) Prefetch(req Request) bool {
-	if !validURL(req.URL) {
+// Ensure downloads now when there is no good copy yet, for as long as ctx
+// lasts. What failed within the last minute it leaves alone, unless someone is
+// at it again.
+func (f *Fetcher) Ensure(ctx context.Context, req download.Request) {
+	if ctx.Err() != nil {
+		return
+	}
+	if sn := f.State(req); sn == nil || sn.Fetched == 0 && (passed(sn.Attempted, time.Minute) || f.Running(req)) {
+		f.Fetch(ctx, req)
+	}
+}
+
+// Prefetch downloads in the background when there is no copy younger than
+// age, unless that failed a short while ago. It reports whether a download is
+// running.
+func (f *Fetcher) Prefetch(req download.Request, age time.Duration) bool {
+	if !download.ValidURL(req.URL) {
 		return false
 	}
 	if f.Running(req) {
 		return true
 	}
-	sn := f.State(req)
-	if sn != nil && (sn.Fetched > 0 || time.Since(time.Unix(sn.Attempted, 0)) < retryAfter) {
+	if sn := f.State(req); recent(sn, age) || sn != nil && sn.Error != "" && !passed(sn.Attempted, retryAfter) {
 		return false
 	}
-	f.background(req)
+	f.start(req, false)
 	return true
 }
 
-// Refetch downloads again in the background even when the copy is current,
-// after the way to download changed.
-func (f *Fetcher) Refetch(req Request) {
-	if validURL(req.URL) && !f.Running(req) {
-		f.background(req)
+// refetch downloads in the background whatever there is, for a request that
+// may be another one than before.
+func (f *Fetcher) refetch(req download.Request) {
+	if download.ValidURL(req.URL) {
+		f.start(req, true)
 	}
-}
-
-func (f *Fetcher) background(req Request) {
-	f.mu.Lock()
-	f.running[req.Key()] = true
-	f.mu.Unlock()
-	go f.Fetch(f.ctx, req)
 }
 
 // clientFor returns the client that downloads through a proxy, or Mio's
@@ -265,7 +367,7 @@ func (f *Fetcher) clientFor(proxy string) (*http.Client, error) {
 	if c, ok := f.proxied.Load(proxy); ok {
 		return c.(*http.Client), nil
 	}
-	u, err := ParseProxy(proxy)
+	u, err := download.ParseProxy(proxy)
 	if err != nil {
 		return nil, err
 	}
@@ -281,10 +383,6 @@ func (f *Fetcher) clientFor(proxy string) (*http.Client, error) {
 	return actual.(*http.Client), nil
 }
 
-func validURL(s string) bool {
-	return (strings.HasPrefix(s, "https://") || strings.HasPrefix(s, "http://")) && len(s) > len("https://x.y")
-}
-
 var errTooLarge = errors.New("内容超过大小限制")
 
 // response is what a download got. status is 0 when no response came.
@@ -296,7 +394,7 @@ type response struct {
 
 // logDownload records how a download went. Only the scheme and host of the
 // link are logged: its path or query often holds a token.
-func logDownload(req Request, start time.Time, res response, err error) {
+func logDownload(req download.Request, start time.Time, res response, err error) {
 	attrs := []any{"kind", req.Kind, "source", logs.Origin(req.URL)}
 	if res.status != 0 {
 		attrs = append(attrs, "status", res.status)
@@ -308,8 +406,8 @@ func logDownload(req Request, start time.Time, res response, err error) {
 	slog.Info(noun(req.Kind)+"下载成功", append(attrs, "bytes", len(res.body), "duration", logs.Since(start))...)
 }
 
-func (f *Fetcher) download(ctx context.Context, req Request) (response, error) {
-	if !validURL(req.URL) {
+func (f *Fetcher) download(ctx context.Context, req download.Request) (response, error) {
+	if !download.ValidURL(req.URL) {
 		return response{}, errors.New("需要完整的 HTTP 或 HTTPS 地址")
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout(req.Kind))
@@ -320,6 +418,18 @@ func (f *Fetcher) download(ctx context.Context, req Request) (response, error) {
 	}
 	r.Header.Set("User-Agent", UserAgent)
 	for k, values := range req.Header {
+		switch http.CanonicalHeaderKey(k) {
+		case "Host":
+			// net/http wants it somewhere else.
+			if len(values) > 0 {
+				r.Host = values[0]
+			}
+			continue
+		case "Accept-Encoding":
+			// It asks for what it can unpack, and only unpacks what it asked
+			// for.
+			continue
+		}
 		r.Header.Del(k)
 		for _, v := range values {
 			r.Header.Add(k, v)
@@ -331,14 +441,7 @@ func (f *Fetcher) download(ctx context.Context, req Request) (response, error) {
 	}
 	resp, err := client.Do(r)
 	if err != nil {
-		via := ""
-		if req.Proxy != "" {
-			via = "通过代理"
-		}
-		if errors.Is(err, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			return response{}, errors.New(via + "连接超时")
-		}
-		return response{}, errors.New(via + "无法连接：" + shortError(err))
+		return response{}, errors.New(unanswered(r, proxyOf(client, r), req.Proxy != "", err))
 	}
 	defer resp.Body.Close()
 	res := response{status: resp.StatusCode}
@@ -347,6 +450,9 @@ func (f *Fetcher) download(ctx context.Context, req Request) (response, error) {
 	}
 	max := limit(req.Kind)
 	body, err := io.ReadAll(io.LimitReader(resp.Body, max+1))
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return res, errors.New("下载超时")
+	}
 	if err != nil {
 		return res, errors.New("下载中断")
 	}
@@ -360,21 +466,9 @@ func (f *Fetcher) download(ctx context.Context, req Request) (response, error) {
 	return res, nil
 }
 
-// shortError keeps the cause but drops the URL, which may hold a token.
-func shortError(err error) string {
-	msg := err.Error()
-	if i := strings.LastIndex(msg, ": "); i >= 0 {
-		msg = msg[i+2:]
-	}
-	if len(msg) > 120 {
-		msg = msg[:120]
-	}
-	return msg
-}
-
 // Get downloads a URL once without caching it, for importing a whole config.
 func (f *Fetcher) Get(ctx context.Context, url string) ([]byte, error) {
-	req := Request{Kind: kindConfig, URL: url}
+	req := download.Request{Kind: download.Config, URL: url}
 	start := time.Now()
 	res, err := f.download(ctx, req)
 	logDownload(req, start, res, err)

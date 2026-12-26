@@ -1,33 +1,124 @@
-import { joinRule, ruleType, type RuleParts } from '@/lib/rules'
+import { joinRule, ruleType, type RuleGroup, type RuleParts } from '@/lib/rules'
 import { ruleSetName } from '@/lib/rulesets'
-import type { RuleSet } from '@/lib/types'
-import type { Doc } from '@/lib/yaml'
+import type { ConvertedRule, ConvertedRules, RuleSet, SkippedRules } from '@/lib/types'
+import type { Doc } from '@/lib/yaml/doc'
 
-/** What a rule matches on: a set of the rule library, or what the line says itself. */
-export type Condition = { type: 'RULE-SET'; set: RuleSet } | WrittenCondition
-export type WrittenCondition = { type: string; code: string }
+/**
+ * What a rule matches on: a set of the rule library, or what the line says itself. With `src`,
+ * addresses are compared with where a connection comes from.
+ */
+export type Condition = ({ type: 'RULE-SET'; set: RuleSet } | WrittenCondition) & { src?: true }
+type WrittenCondition = { type: string; code: string }
 
-/** A condition typed as it is written in a rule, with or without the outbound of one behind it. */
-function written(q: string): WrittenCondition[] {
-  const [, name = '', rest = ''] = /^([a-z][\da-z-]*)\s*,\s*(.+)$/i.exec(q) ?? []
-  const type = ruleType(name)
-  if (!type || type.type === 'MATCH' || type.type === 'RULE-SET') return []
-  // Those of others end at the last bracket, and a pattern may hold anything.
-  const code =
-    type.category === 'logic'
-      ? rest.slice(0, rest.lastIndexOf(')') + 1)
-      : type.type.endsWith('-REGEX')
-        ? rest
-        : rest.split(',')[0]!.trim()
-  return code ? [{ type: type.type, code }] : []
+/** One someone typed or pasted, and what else the line said. */
+export type TypedCondition = Condition & {
+  outbound?: string
+  /** What a whole rule has behind its outbound. */
+  params?: string[]
+  note?: string
+  disabled?: true
 }
 
-/** Preserve the exact host. A broader suffix is a separate explicit choice. */
-export function localConditions(text: string): WrittenCondition[] {
-  let q = text.trim()
+/** Rules that were copied together: those of a group, or ones outside of any. */
+export interface CopiedRules {
+  group?: Pick<RuleGroup, 'name' | 'note' | 'disabled'>
+  rules: TypedCondition[]
+}
+
+/** What a text comes to here, and the lines that no rule can be made of. */
+export interface Reading {
+  parts: CopiedRules[]
+  skipped: SkippedRules[]
+}
+
+/** What rules can name: outbounds, and sets of the library by the names there are for them. */
+export interface Names {
+  outbounds: ReadonlySet<string>
+  sets: ReadonlyMap<string, RuleSet>
+}
+
+/** Reads what the server found in a text by the names there are here. */
+export function readingOf({ parts, skipped }: ConvertedRules, { outbounds, sets }: Names): Reading {
+  const lost: string[] = []
+  const typed = (rule: ConvertedRule): TypedCondition[] => {
+    const { type, value, options, outbound, builtin, note, disabled } = rule
+    const said = {
+      ...(options.includes('src') && { src: true as const }),
+      ...(outbound && { outbound: outbounds.has(outbound) ? outbound : builtin || outbound }),
+      ...((outbound || options.length > 0) && { params: options }),
+      ...(note && { note }),
+      ...(disabled && { disabled: true as const }),
+    }
+    if (type !== 'RULE-SET') return [{ type, code: value, ...said }]
+    const set = sets.get(value)
+    if (set) return [{ type, set, ...said }]
+    lost.push([type, value, ...(outbound ? [outbound] : []), ...options].join(','))
+    return []
+  }
+  const found = parts.map(({ group: name, note, disabled, rules }) => ({
+    ...(name && { group: { name, note, disabled } }),
+    rules: rules.flatMap(typed),
+  }))
+  return {
+    parts: found.filter(({ rules }) => rules.length > 0),
+    skipped: [
+      ...(lost.length > 0
+        ? [
+            {
+              kind: 'unsupported' as const,
+              reason: '规则集不在规则库中',
+              count: lost.length,
+              lines: lost,
+            },
+          ]
+        : []),
+      ...skipped,
+    ],
+  }
+}
+
+/** The characters of ASCII for the wide ones that input methods for Chinese have in their place. */
+const narrow = (text: string): string =>
+  text
+    .replace(/[！-～]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0))
+    .replaceAll('。', '.')
+    .replaceAll('　', ' ')
+
+/** What no name and no app has in it, but lines of configs and lists do. */
+const PUNCTUATION = /[,:|^{}]/
+
+/** The first and the last address of a range. */
+const RANGE = /^\d+\.[\d.]+-\d+\.[\d.]+$/
+
+/** Whether there are several names or addresses in a text, and nothing else. */
+function hasSeveral(text: string): boolean {
+  const names = text.split(/[\s;、]+/).filter(Boolean)
+  const isName = (s: string) => /^[\p{L}\p{N}*+.:[][\p{L}\p{N}_.:*/\]-]*$/u.test(s)
+  return names.length > 1 && names.every((s) => isName(s) && /[.:]/.test(s) && !/\.exe$/i.test(s))
+}
+
+/**
+ * Whether a text is a line of a config or a list, which the server reads, and neither a name nor an
+ * address that is still being typed.
+ */
+export function isLine(text: string): boolean {
+  const q = narrow(text)
+  return (
+    hasSeveral(q) ||
+    RANGE.test(q) ||
+    ((/^-\s/.test(q) || PUNCTUATION.test(q)) &&
+      guesses(q).length === 0 &&
+      !/^[a-f\d:.[\]/]+$/i.test(q))
+  )
+}
+
+/**
+ * What a name or an address may mean to match. Preserve the exact host: a broader suffix is a
+ * separate explicit choice.
+ */
+export function guesses(text: string): WrittenCondition[] {
+  let q = narrow(text)
   if (!q || /[\r\n]/.test(q)) return []
-  const typed = written(q)
-  if (typed.length > 0) return typed
   if (/^https?:\/\//i.test(q)) {
     try {
       q = new URL(q).hostname
@@ -58,8 +149,11 @@ export function localConditions(text: string): WrittenCondition[] {
     const prefix = Number(cidr[2] ?? bits)
     return prefix > bits ? [] : [{ type: v6 ? 'IP-CIDR6' : 'IP-CIDR', code: host + '/' + prefix }]
   }
-  if (/^\d+$/.test(q) && Number(q) > 0 && Number(q) <= 65535) return [{ type: 'DST-PORT', code: q }]
-  if (/[/:]/.test(q)) return []
+  if (/^\d+(?:[-/]\d+)*$/.test(q)) {
+    const isPort = (n: string) => Number(n) > 0 && Number(n) <= 65535
+    if (q.split(/[-/]/).every(isPort)) return [{ type: 'DST-PORT', code: q }]
+  }
+  if (/^-\s|\//.test(q) || PUNCTUATION.test(q) || RANGE.test(q)) return []
   return domainOptions(q)
 }
 
@@ -69,7 +163,8 @@ function domainOptions(q: string): WrittenCondition[] {
     .replace(/^[+*]\./, '')
     .replace(/\.$/, '')
     .toLowerCase()
-  if (/^[\p{L}\p{N}_-]+(?:\.[\p{L}\p{N}_-]+)*$/u.test(host)) {
+  // No top-level domain is a number.
+  if (/^[\p{L}\p{N}_-]+(?:\.[\p{L}\p{N}_-]+)*$/u.test(host) && !/(?:^|\.)\d+$/.test(host)) {
     out.push({ type: 'DOMAIN-SUFFIX', code: host }, { type: 'DOMAIN', code: host })
   }
   out.push({ type: 'DOMAIN-KEYWORD', code: q })
@@ -81,8 +176,9 @@ function domainOptions(q: string): WrittenCondition[] {
 
 /** What to type to find a condition again. */
 export function queryFor(c: Condition): string {
+  if (c.src) return `${c.type},${'set' in c ? c.set.name : c.code},src`
   if ('set' in c) return ''
-  const plain = c.type.startsWith('GEO') || localConditions(c.code).some((o) => o.type === c.type)
+  const plain = c.type.startsWith('GEO') || guesses(c.code).some((o) => o.type === c.type)
   return plain ? c.code : `${c.type},${c.code}`
 }
 
@@ -109,51 +205,51 @@ export function geoHint(type: string, code: string): string | undefined {
 
 /** Whether matching needs the IP address of a domain, which takes a DNS query. */
 export const resolves = (c: Condition): boolean =>
-  'set' in c ? c.set.resolves : /^(IP-|GEOIP$)/.test(c.type)
+  !c.src && ('set' in c ? c.set.resolves : /^(IP-|GEOIP$)/.test(c.type))
 
 /** A key that is the same for the same condition. */
 export function conditionKey(c: Condition): string {
-  if ('set' in c) return `RULE-SET:${c.set.id}`
   const anyCase = /^(DOMAIN|GEO)/.test(c.type) && !c.type.endsWith('-REGEX')
-  return `${c.type}:${anyCase ? c.code.toLowerCase() : c.code}`
+  const what = 'set' in c ? c.set.id : anyCase ? c.code.toLowerCase() : c.code
+  return `${c.type}:${what}${c.src ? ',src' : ''}`
 }
 
 /** The condition of a rule; null for MATCH, sets the library lacks and what is no rule. */
 export function conditionOf(parts: RuleParts, sets: Map<string, RuleSet>): Condition | null {
-  if (parts.type === 'RULE-SET') {
-    const set = sets.get(parts.payload)
-    return set ? { type: 'RULE-SET', set } : null
+  const { type, payload, params } = parts
+  const src = params.includes('src') && { src: true as const }
+  if (type === 'RULE-SET') {
+    const set = sets.get(payload)
+    return set ? { type, set, ...src } : null
   }
-  if (parts.type === 'MATCH' || !ruleType(parts.type) || !parts.payload) return null
-  return { type: parts.type, code: parts.payload }
+  if (type === 'MATCH' || !ruleType(type) || !payload) return null
+  return { type, code: payload, ...src }
 }
 
-export const hasNoResolve = (parts: RuleParts) =>
-  parts.params.some((p) => p.toLowerCase() === 'no-resolve')
+export const hasNoResolve = (parts: { params: string[] }) => parts.params.includes('no-resolve')
 
-/**
- * The rule for a condition, adding the rule-provider a set of the library
- * needs. Parameters other than no-resolve stay as they were.
- */
+/** A rule with a condition, adding the rule-provider that a set of the library needs. */
+const withCondition = (d: Doc, c: Condition, outbound: string, params: string[]) =>
+  joinRule({ type: c.type, payload: 'set' in c ? ruleSetName(d, c.set) : c.code, outbound, params })
+
+/** The rule for a condition, with the parameters it had in their order. */
 export function ruleFor(
   d: Doc,
   c: Condition,
-  target: string,
+  outbound: string,
   noResolve: boolean,
   params: string[] = [],
 ): string {
-  const payload = 'set' in c ? ruleSetName(d, c.set) : c.code
-  const rest = params.filter((p) => p.toLowerCase() !== 'no-resolve')
-  return joinRule({
-    type: c.type,
-    payload,
-    target,
-    params: noResolve && resolves(c) ? ['no-resolve', ...rest] : rest,
-  })
+  const has: Record<string, boolean> = { 'no-resolve': noResolve, src: !!c.src }
+  const kept = params.filter((p) => has[p])
+  const added = Object.keys(has).filter((p) => has[p] && !kept.includes(p))
+  return withCondition(d, c, outbound, [...kept, ...added])
 }
 
 /** What a new rule written at the top of the list looks like. */
-export function newRule(d: Doc, c: Condition, target: string): string {
-  // On top, a set of IP ranges would resolve every domain before any other rule looks.
-  return ruleFor(d, c, target, true)
+export function newRule(d: Doc, c: TypedCondition, outbound: string): string {
+  // Someone who writes a whole rule knows. On top, a set of IP ranges would resolve every domain
+  // before any other rule looks.
+  if (c.params) return withCondition(d, c, outbound, c.params)
+  return ruleFor(d, c, outbound, resolves(c))
 }

@@ -9,6 +9,8 @@ import (
 	"unicode"
 
 	"go.yaml.in/yaml/v3"
+
+	"github.com/imbytecat/mio/internal/yaml/tree"
 )
 
 // dae's configs are blocks of settings and lines of rules. As a tree, which
@@ -24,7 +26,14 @@ const (
 )
 
 // daeLists are the lists that take a block instead of a line.
-var daeLists = []string{"node", "subscription"}
+var daeLists = []string{"node", "subscription", "include"}
+
+var (
+	// lineBlock is the shape of such a block, and ruleBlock that of one with
+	// rules. Lines that have names can also be a mapping, as in dae itself.
+	lineBlock = shape{form: aList.form, each: &shape{form: form{"文本，或名称和文本", func(n *yaml.Node) bool { return n.Kind != yaml.SequenceNode }}}, adds: true}
+	ruleBlock = aBlock.with(parts{daeRules: aList.of(aLine), daeFallback: aLine})
+)
 
 // encodeDae writes a tree in dae's syntax.
 func encodeDae(root *yaml.Node) ([]byte, error) {
@@ -75,13 +84,13 @@ func (w *daeWriter) entry(key, value *yaml.Node, depth int) error {
 		w.line(depth, "}")
 		return nil
 	case name == daeFilter, name == daePolicy, name == daeFallback:
-		for _, item := range entries(value) {
+		for _, item := range tree.Items(value) {
 			w.line(depth, name+": "+item.Value)
 		}
 		return nil
 	}
 	var parts []string
-	for _, item := range entries(value) {
+	for _, item := range tree.Items(value) {
 		if item.Kind != yaml.ScalarNode {
 			return fmt.Errorf("dae 的 %s 只能是文本或文本列表", name)
 		}
@@ -123,11 +132,14 @@ var (
 	daeBare = regexp.MustCompile(`^[A-Za-z0-9_.][A-Za-z0-9_./-]*$`)
 )
 
-// daeQuoted writes a value. Quoted text has no escapes in dae.
+// daeQuoted writes a value. Quoted text has no escapes in dae, but a
+// backslash at the end takes the quote for a part of the text.
 func daeQuoted(s string) (string, error) {
 	switch {
 	case strings.ContainsRune(s, '\n'):
 		return "", fmt.Errorf("dae 的值不能换行：%s", s)
+	case (len(s)-len(strings.TrimRight(s, `\`)))%2 == 1:
+		return "", fmt.Errorf("dae 的值不能以反斜杠结尾：%s", s)
 	case daeBare.MatchString(s):
 		return s, nil
 	case !strings.Contains(s, "'"):
@@ -148,6 +160,9 @@ func quotable(name string) string {
 	}, name))
 	if strings.Contains(name, "'") {
 		name = strings.ReplaceAll(name, `"`, "”")
+	}
+	if rest, ok := strings.CutSuffix(name, `\`); ok {
+		name = rest + "＼"
 	}
 	return name
 }

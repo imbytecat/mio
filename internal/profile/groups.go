@@ -2,36 +2,95 @@ package profile
 
 import (
 	"cmp"
-	"fmt"
-	"maps"
 	"slices"
 	"strings"
 
+	"go.yaml.in/yaml/v3"
+
 	"github.com/imbytecat/mio/internal/node"
+	"github.com/imbytecat/mio/internal/yaml/tree"
 )
 
+// Placed is a config with the nodes of its providers in place, as far as Mio
+// knows them, and with the members its groups get from that.
+type Placed struct {
+	*Config
+	// Nodes are those of every provider. One that is missing is not known yet.
+	Nodes map[string][]ProviderNode
+	// Members are what the groups offer.
+	Members map[string]GroupMembers
+
+	// via is what nodes connect through, as devices call both.
+	via map[string]string
+	// exists tells the names of the outbounds devices get from others. While
+	// the nodes of a provider are not known, any name may be that of one of
+	// them.
+	exists func(name string) bool
+	// through tells which group a node connects through when that leads back
+	// to the given one by what groups list: its dialer, or the dialer of the
+	// node it connects through, and so on. There is none, "", for a node the
+	// group can have as a member.
+	through func(group, node string) string
+}
+
 // ProviderNode is a node of a proxy-provider, after the provider's own
-// filters and override.
+// processing.
 type ProviderNode struct {
 	node.Summary
+	node node.Node
 	// As is the node's name on devices. Devices get every node in
-	// `proxies`, where names are unique, so a node named like a group, a
-	// node of `proxies` or a node of an earlier provider gets a number.
+	// `proxies`, where names are unique, so a node named like a group, an
+	// outbound of a client's section, a node of `proxies` or a node of an
+	// earlier provider gets a number.
 	As string
 	// Via is the outbound it connects through, as devices call it; "" when
 	// it connects directly.
 	Via string
 }
 
-// reserved are the names Mihomo gives outbounds of its own.
-var reserved = append(slices.Clone(Builtins), "PASS-RULE", "GLOBAL")
+// passRule is an outbound of Mihomo's own that means nothing elsewhere, so
+// that a config cannot name it. Nothing else can have the name.
+const passRule = "PASS-RULE"
 
-// Place names every node of the providers as devices get it, providers in
-// the config's order. Providers missing from nodes are not known yet and
-// get nothing.
-func (c *Config) Place(nodes map[string][]node.Summary) map[string][]ProviderNode {
-	fixed := c.outbounds()
-	taken := maps.Clone(fixed)
+// reserved are the names Mihomo gives outbounds of its own.
+var reserved = append(slices.Clone(Builtins), passRule, "GLOBAL")
+
+// Place puts the nodes of the providers where devices find them. nodes are
+// what is known of them, after all processing.
+func (c *Config) Place(nodes map[string][]node.Node) *Placed {
+	p := &Placed{Config: c, Nodes: c.named(nodes)}
+	p.via = p.dialers()
+	p.exists, p.through = p.names(), p.detours()
+	p.Members = p.members()
+	return p
+}
+
+// named gives every node of the providers the name devices know it by,
+// providers in the config's order.
+func (c *Config) named(nodes map[string][]node.Node) map[string][]ProviderNode {
+	// These mean the same whatever the providers hold.
+	fixed, used := map[string]bool{}, node.Names{}
+	fix := func(name string) {
+		fixed[name] = true
+		used.Take(name)
+	}
+	for _, name := range reserved {
+		fix(name)
+	}
+	for _, own := range c.Proxies {
+		fix(own.Name)
+	}
+	for _, g := range c.Groups {
+		fix(g.Name)
+	}
+	// Only one client knows these, but it refuses two with the same name.
+	for _, cl := range clients {
+		cl.eachAdded(c.Section(cl.id), func(name string, _ *yaml.Node, _ []any, gone string) {
+			if !strings.Contains(gone, "node") {
+				used.Take(name)
+			}
+		})
+	}
 	out := map[string][]ProviderNode{}
 	for _, p := range c.ProxyProviders {
 		list, ok := nodes[p.Name]
@@ -40,18 +99,14 @@ func (c *Config) Place(nodes map[string][]node.Summary) map[string][]ProviderNod
 		}
 		placed := make([]ProviderNode, len(list))
 		for i, n := range list {
-			as := n.Name
-			for k := 2; taken[as]; k++ {
-				as = fmt.Sprintf("%s (%d)", n.Name, k)
-			}
-			taken[as] = true
-			placed[i] = ProviderNode{Summary: n, As: as}
+			placed[i] = ProviderNode{Summary: node.Describe(n), node: n}
+			placed[i].As = used.Own(placed[i].Name)
 		}
 		out[p.Name] = placed
 	}
-	// Names mean the same whatever the providers hold when they are those of
-	// builtins, nodes of `proxies` or groups. Any other is first that of a
-	// node of the same provider, whatever devices call it.
+	// To a node, any other name is first that of one of the same provider,
+	// whatever devices call it. The config says what a whole provider connects
+	// through, and names it as devices do.
 	for _, p := range c.ProxyProviders {
 		own := map[string]string{}
 		for _, n := range out[p.Name] {
@@ -60,16 +115,19 @@ func (c *Config) Place(nodes map[string][]node.Summary) map[string][]ProviderNod
 			}
 		}
 		for i, n := range out[p.Name] {
-			via := cmp.Or(p.DialerProxy, n.Dialer)
-			out[p.Name][i].Via = cmp.Or(own[via], via)
+			out[p.Name][i].Via = cmp.Or(p.Dialer, own[n.Dialer], n.Dialer)
 		}
 	}
 	return out
 }
 
-// GroupMembers is what a group offers on the device, in Mihomo's order.
+// GroupMembers is what a group offers on the device, in order.
 type GroupMembers struct {
+	// Members are the names to choose from. There can be none.
 	Members []string
+	// Fallback tells that the only member is the group's empty-fallback,
+	// which stands in for none.
+	Fallback bool
 	// Pending lists providers whose nodes are not known yet.
 	Pending []string
 	// Through lists the nodes the group leaves out because they connect
@@ -77,250 +135,324 @@ type GroupMembers struct {
 	Through []string
 }
 
-// adapterTypes maps config types to the adapter names that a group's
-// exclude-type is compared with. A provider's exclude-type compares the
-// config type instead.
-var adapterTypes = map[string]string{
-	"ss": "Shadowsocks", "ssr": "ShadowsocksR", "socks5": "Socks5", "http": "Http", "vmess": "Vmess",
-	"vless": "Vless", "snell": "Snell", "trojan": "Trojan", "hysteria": "Hysteria", "hysteria2": "Hysteria2",
-	"wireguard": "WireGuard", "tuic": "Tuic", "shadowquic": "ShadowQuic", "gost-relay": "GostRelay",
-	"direct": "Direct", "dns": "Dns", "reject": "Reject", "rematch": "Rematch", "ssh": "Ssh", "mieru": "Mieru",
-	"anytls": "AnyTLS", "sudoku": "Sudoku", "masque": "Masque", "trusttunnel": "TrustTunnel", "openvpn": "OpenVPN",
-	"tailscale": "Tailscale", "zerotier": "ZeroTier", "easytier": "EasyTier",
-	"select": "Selector", "url-test": "URLTest", "fallback": "Fallback", "load-balance": "LoadBalance",
-	"reject-drop": "RejectDrop", "pass": "Pass", "compatible": "Compatible",
-}
-
-// Members resolves every group to the names devices see. providerNodes is
-// what Place gives; a missing entry means the provider's content is not
-// known yet. Filters match the names nodes have in their provider, as they
-// do on Mihomo.
-func (c *Config) Members(providerNodes map[string][]ProviderNode) map[string]GroupMembers {
-	types := map[string]string{}
-	for _, b := range Builtins {
-		types[b] = strings.ToLower(b)
+// members resolves every group to the names devices see: those it lists, and
+// behind them the nodes it draws from providers, which its filter is for.
+// Nodes that are gone are no members, nor are groups without any. Filters
+// match the names nodes have in their provider, whatever devices call them.
+func (p *Placed) members() map[string]GroupMembers {
+	out := make(map[string]GroupMembers, len(p.Groups))
+	fallbacks := map[string]string{}
+	for _, g := range p.Groups {
+		out[g.Name], fallbacks[g.Name] = p.membersOf(g), p.fallback(g)
 	}
-	var allProxies []string
-	for _, p := range c.Proxies {
-		types[p.Name] = p.Type
-		allProxies = append(allProxies, p.Name)
-	}
-	for _, g := range c.Groups {
-		types[g.Name] = g.Type
-	}
-	var allProviders []string
-	// What a node renamed for devices is called on Mihomo, which matches
-	// filters against it.
-	original := map[string]string{}
-	for _, p := range c.ProxyProviders {
-		allProviders = append(allProviders, p.Name)
-		for _, n := range providerNodes[p.Name] {
-			types[n.As] = n.Type
-			original[n.As] = n.Name
-		}
-	}
-	// Mihomo sorts both lists before handing them to include-all.
-	slices.Sort(allProxies)
-	slices.Sort(allProviders)
-
-	through := c.through(providerNodes)
-	out := make(map[string]GroupMembers, len(c.Groups))
-	for _, g := range c.Groups {
-		out[g.Name] = c.members(g, providerNodes, types, original, allProxies, allProviders, through)
-	}
+	settle(out, func(group string) string { return fallbacks[group] })
 	return out
 }
 
-// listedGroups are the other groups that each group lists as members.
-func (c *Config) listedGroups() map[string][]string {
-	lists := map[string][]string{}
-	for _, g := range c.Groups {
-		lists[g.Name] = nil
+// fallback is what stands in for the members of a group that has none; ""
+// when nothing does.
+func (p *Placed) fallback(g Group) string {
+	if other := g.EmptyFallback; other != g.Name && p.exists(other) && p.through(g.Name, other) == "" {
+		return other
 	}
-	for _, g := range c.Groups {
-		for _, m := range g.Proxies {
-			if _, ok := lists[m]; ok && m != g.Name {
-				lists[g.Name] = append(lists[g.Name], m)
-			}
-		}
-	}
-	return lists
+	return ""
 }
 
-// through tells which group a node connects through when that can pick the
-// given group, itself or through groups it lists: its dialer, or the dialer
-// of the node it connects through, and so on. There is none, "", for a node
-// the group can have as a member.
-func (c *Config) through(providerNodes map[string][]ProviderNode) func(group, node string) string {
-	lists := c.listedGroups()
-	dialer := map[string]string{}
-	for _, p := range c.ProxyProviders {
-		for _, n := range providerNodes[p.Name] {
-			dialer[n.As] = n.Via
+// names finds out which outbounds there are. Devices refuse the whole file
+// for a node that connects through nothing, and never get out of a chain that
+// goes round in a circle, so they get neither.
+func (p *Placed) names() func(name string) bool {
+	names, open := map[string]bool{}, false
+	for _, name := range reserved {
+		names[name] = true
+	}
+	for _, g := range p.Groups {
+		names[g.Name] = true
+	}
+	for _, own := range p.Proxies {
+		names[own.Name] = names[own.Name] || own.Err == ""
+	}
+	for _, provider := range p.ProxyProviders {
+		nodes, known := p.Nodes[provider.Name]
+		open = open || !known
+		for _, n := range nodes {
+			names[n.As] = true
 		}
+	}
+	leads := map[string]bool{}
+	var exists func(name string) bool
+	exists = func(name string) bool {
+		via, there := p.via[name], names[name] || open && name != ""
+		if via == "" || !there {
+			return there
+		}
+		if ok, known := leads[name]; known {
+			return ok
+		}
+		leads[name] = false // when it goes round in a circle
+		leads[name] = exists(via)
+		return leads[name]
+	}
+	return exists
+}
+
+// settle finds the groups that have no members, or none but such groups. They
+// get their fallback instead. Where there is none, no other group offers them:
+// what is sent there would go out without a proxy.
+func settle(groups map[string]GroupMembers, fallback func(group string) string) {
+	bare := map[string]bool{}
+	for more := true; more; {
+		more = false
+		for name, g := range groups {
+			if bare[name] || len(g.Pending) > 0 || slices.ContainsFunc(g.Members, func(m string) bool { return !bare[m] }) {
+				continue
+			}
+			more = true
+			if !g.Fallback {
+				if other := fallback(name); other != "" && !bare[other] {
+					g.Members, g.Fallback = []string{other}, true
+					groups[name] = g
+					continue
+				}
+			}
+			bare[name] = true
+		}
+	}
+	for name, g := range groups {
+		g.Members = slices.DeleteFunc(g.Members, func(m string) bool { return bare[m] })
+		g.Fallback = g.Fallback && !bare[name]
+		groups[name] = g
+	}
+}
+
+// uses tells which groups something other than a group sends connections to:
+// a rule, a DNS server, a node that connects through it. What the sections of
+// the targets name is theirs to know, so any mention there counts.
+func (p *Placed) uses() func(group string) bool {
+	named := map[string]bool{}
+	for _, r := range p.Rules {
+		if r.Err == "" && !r.Disabled {
+			named[r.Outbound] = true
+		}
+	}
+	for name, via := range p.via {
+		if p.exists(name) {
+			named[via] = true
+		}
+	}
+	p.eachServer(func(_ []any, _ *yaml.Node, s DNSServer) {
+		if s.Outbound != ByRules {
+			named[s.Outbound] = true
+		}
+	})
+	var said []string
+	var read func(n *yaml.Node)
+	read = func(n *yaml.Node) {
+		if n == nil {
+			return
+		}
+		said = append(said, n.Value)
+		for _, child := range n.Content {
+			read(child)
+		}
+	}
+	for _, id := range Sections {
+		read(tree.Lookup(p.root, id))
+		for _, g := range p.Groups {
+			read(tree.Lookup(g.node, id))
+		}
+	}
+	return func(group string) bool {
+		return named[group] || slices.ContainsFunc(said, func(text string) bool { return strings.Contains(text, group) })
+	}
+}
+
+// answers reports whether the network a DNS server is of has a node here.
+func (p *Placed) answers(srv DNSServer) bool {
+	for _, own := range p.Proxies {
+		if own.Name == srv.Host {
+			return strings.EqualFold(own.Type, srv.Type)
+		}
+	}
+	for _, nodes := range p.Nodes {
+		for _, n := range nodes {
+			if n.As == srv.Host {
+				return n.Type == srv.Type
+			}
+		}
+	}
+	return false
+}
+
+// dialers are what nodes connect through.
+func (p *Placed) dialers() map[string]string {
+	via := map[string]string{}
+	for _, own := range p.Proxies {
+		if d := node.Str(own.Spec["dialer-proxy"]); d != "" {
+			via[own.Name] = d
+		}
+	}
+	for _, nodes := range p.Nodes {
+		for _, n := range nodes {
+			if n.Via != "" {
+				via[n.As] = n.Via
+			}
+		}
+	}
+	return via
+}
+
+func (p *Placed) detours() func(group, node string) string {
+	// What a group draws from sources is no link: it leaves out what would
+	// lead back to it.
+	next, isGroup := links{}, map[string]bool{}
+	for from, to := range p.via {
+		next[from] = []string{to}
+	}
+	for _, g := range p.Groups {
+		isGroup[g.Name] = true
+		next[g.Name] = append(slices.Clone(g.Proxies), g.EmptyFallback)
+	}
+	// The first group on the way of a node, by way of other nodes or not.
+	first := map[string]string{}
+	var firstOf func(node string) string
+	firstOf = func(node string) string {
+		if g, ok := first[node]; ok {
+			return g
+		}
+		first[node] = "" // when it goes round in a circle
+		d := p.via[node]
+		if d != "" && !isGroup[d] {
+			d = firstOf(d)
+		}
+		first[node] = d
+		return d
 	}
 	reach := map[string]map[string]bool{}
-	picks := func(from string) map[string]bool {
-		if r, ok := reach[from]; ok {
-			return r
-		}
-		r := map[string]bool{from: true}
-		for queue := []string{from}; len(queue) > 0; queue = queue[1:] {
-			for _, next := range lists[queue[0]] {
-				if !r[next] {
-					r[next] = true
-					queue = append(queue, next)
-				}
-			}
-		}
-		reach[from] = r
-		return r
-	}
 	return func(group, node string) string {
-		seen := map[string]bool{node: true}
-		for d := dialer[node]; d != "" && !seen[d]; d = dialer[d] {
-			if _, ok := lists[d]; ok {
-				if picks(d)[group] {
-					return d
-				}
-				return ""
-			}
-			seen[d] = true
+		g := firstOf(node)
+		if g == "" {
+			return ""
+		}
+		if reach[g] == nil {
+			reach[g] = next.reach(g)
+		}
+		if reach[g][group] {
+			return g
 		}
 		return ""
 	}
 }
 
-func (c *Config) members(g Group, providerNodes map[string][]ProviderNode, types, original map[string]string, allProxies, allProviders []string, through func(group, node string) string) GroupMembers {
+// loops reports outbounds that hand connections round in a circle, for ever:
+// groups that offer each other, nodes that connect through each other, and
+// both together. What groups leave out for that reason is in none. With given,
+// neither are the nodes devices do not get.
+func (p *Placed) loops(given bool) []Diagnostic {
+	next, groups := links{}, map[string]*Group{}
+	var names []string
+	for i := range p.Groups {
+		g := &p.Groups[i]
+		groups[g.Name], names = g, append(names, g.Name)
+	}
+	for _, g := range p.Groups {
+		add := func(name string) {
+			if name != "" && (groups[name] != nil || p.via[name] != "") {
+				next[g.Name] = append(next[g.Name], name)
+			}
+		}
+		for _, name := range p.Members[g.Name].Members {
+			add(name)
+		}
+		add(p.fallback(g))
+	}
+	// Where the nodes come from, to say where something is wrong with them.
+	from := map[string]Diagnostic{}
+	place := func(node string, at Diagnostic) {
+		if via := p.via[node]; via != "" && next[node] == nil && (!given || p.exists(node)) {
+			next[node], from[node], names = []string{via}, at, append(names, node)
+		}
+	}
+	for i, own := range p.Proxies {
+		place(own.Name, Diagnostic{Line: own.Line, Path: []any{"proxies", i}})
+	}
+	for _, provider := range p.ProxyProviders {
+		at := Diagnostic{Line: provider.Line, Path: []any{"proxy-providers", provider.Name}}
+		if provider.Dialer != "" {
+			at.Message = "来源「" + provider.Name + "」的节点不能将同一来源的节点设为前置代理"
+		}
+		for _, n := range p.Nodes[provider.Name] {
+			place(n.As, at)
+		}
+	}
+	var out []Diagnostic
+	for _, way := range next.loops(names) {
+		text := strings.Join(way, " → ")
+		i := slices.IndexFunc(way, func(name string) bool { return groups[name] == nil })
+		if i < 0 {
+			g, by := groups[way[0]], "proxies"
+			if !slices.Contains(g.Proxies, way[1]) {
+				by = "empty-fallback"
+			}
+			out = append(out, Diagnostic{Level: "error", Line: g.Line, Path: []any{"proxy-groups", g.Index, by}, Message: "策略组循环引用：" + text})
+			continue
+		}
+		d := from[way[i]]
+		if d.Level = "error"; d.Message == "" || len(way) > 2 {
+			d.Message = "前置代理循环：" + text
+		}
+		out = append(out, d)
+	}
+	return out
+}
+
+// membersOf are the members of one group, whatever is in those that are groups.
+// It is none itself, or going from member to member would never end.
+func (p *Placed) membersOf(g Group) GroupMembers {
 	var result GroupMembers
-	// Nodes that connect through the group stay out of it.
-	take := func(name string) bool {
-		if through(g.Name, name) == "" {
-			return true
+	taken := map[string]bool{g.Name: true}
+	take := func(name string) {
+		if taken[name] || !p.exists(name) {
+			return // check.go reports the group itself, and what does not exist.
 		}
-		if !slices.Contains(result.Through, name) {
-			result.Through = append(result.Through, name)
+		taken[name] = true
+		list := &result.Members
+		if p.through(g.Name, name) != "" {
+			list = &result.Through
 		}
-		return false
+		*list = append(*list, name)
 	}
-	nameOf := func(m string) string { return cmp.Or(original[m], m) }
-	filters, _ := node.ParsePatterns(g.Filter)
-	excludes, _ := node.ParsePatterns(g.ExcludeFilter)
-	fallback := g.EmptyFallback
-	if fallback == "" || !take(fallback) {
-		fallback = "COMPATIBLE"
-	}
-	var listed []string
 	for _, name := range g.Proxies {
-		if take(name) {
-			listed = append(listed, name)
+		take(name)
+	}
+	var drawn []ProviderNode
+	if g.All || g.AllProxies {
+		for _, own := range p.Proxies {
+			drawn = append(drawn, ProviderNode{Summary: node.Summary{Name: own.Name, Type: own.Type}, As: own.Name})
 		}
 	}
 	use := g.Use
-	if g.IncludeAll || g.IncludeAllProviders {
-		use = allProviders
-	}
-	if g.IncludeAll || g.IncludeAllProxies {
-		if filters != nil {
-			for _, p := range allProxies {
-				for _, re := range filters {
-					if ok, _ := re.MatchString(p); ok {
-						listed = append(listed, p)
-					}
-				}
-			}
-		} else {
-			listed = append(listed, allProxies...)
-		}
-		if len(listed) == 0 && len(use) == 0 {
-			listed = []string{fallback}
+	if g.All || g.AllProviders {
+		use = nil
+		for _, provider := range p.ProxyProviders {
+			use = append(use, provider.Name)
 		}
 	}
-
-	// Explicit proxies form a compatible provider that the filter skips.
-	members := listed
-	providers := 0
 	for _, name := range use {
-		if c.ProxyProvider(name) == nil {
+		if p.ProxyProvider(name) == nil {
 			continue // check.go reports the missing provider
 		}
-		nodes, known := providerNodes[name]
+		nodes, known := p.Nodes[name]
 		if !known {
 			result.Pending = append(result.Pending, name)
-			continue
 		}
-		providers++
-		if filters == nil {
-			for _, n := range nodes {
-				if take(n.As) {
-					members = append(members, n.As)
-				}
-			}
-			continue
-		}
-		seen := map[string]bool{}
-		for _, re := range filters {
-			for _, n := range nodes {
-				if ok, _ := re.MatchString(n.Name); ok && !seen[n.Name] {
-					seen[n.Name] = true
-					if take(n.As) {
-						members = append(members, n.As)
-					}
-				}
-			}
-		}
+		drawn = append(drawn, nodes...)
 	}
-	// With several providers and filters, Mihomo reorders the whole list by
-	// filter, leaving unmatched entries at the end.
-	if len(listed) > 0 {
-		providers++
-	}
-	if providers > 1 && len(filters) > 1 {
-		seen := map[string]bool{}
-		var ordered []string
-		for _, re := range filters {
-			for _, m := range members {
-				if ok, _ := re.MatchString(nameOf(m)); ok && !seen[m] {
-					seen[m] = true
-					ordered = append(ordered, m)
-				}
-			}
+	// check.go reports a filter that cannot be read.
+	if filter, err := node.NewFilter(g.Filter, g.ExcludeFilter, g.ExcludeType); err == nil {
+		for _, i := range filter.Pick(len(drawn), func(i int) (name, kind string) { return drawn[i].Name, drawn[i].Type }) {
+			take(drawn[i].As)
 		}
-		for _, m := range members {
-			if !seen[m] {
-				seen[m] = true
-				ordered = append(ordered, m)
-			}
-		}
-		members = ordered
-	}
-	var excludeTypes []string
-	if g.ExcludeType != "" {
-		excludeTypes = strings.Split(g.ExcludeType, "|")
-	}
-	seen := map[string]bool{}
-	for _, m := range members {
-		if seen[m] || excludes.MatchAny(nameOf(m)) || excludedType(types[m], excludeTypes) {
-			continue
-		}
-		seen[m] = true
-		result.Members = append(result.Members, m)
-	}
-	if len(result.Members) == 0 && len(result.Pending) == 0 {
-		result.Members = []string{fallback}
 	}
 	return result
-}
-
-func excludedType(kind string, excluded []string) bool {
-	name, ok := adapterTypes[strings.ToLower(kind)]
-	if !ok {
-		name = kind
-	}
-	for _, t := range excluded {
-		if name != "" && strings.EqualFold(t, name) {
-			return true
-		}
-	}
-	return false
 }

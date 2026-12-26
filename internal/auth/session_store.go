@@ -1,16 +1,21 @@
 package auth
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
+	"errors"
 	"time"
 
 	"github.com/alexedwards/scs/sqlite3store"
 )
 
-// A request can finish after its session was signed out. SCS commits on
-// every request with an idle timeout. Only a new login may insert a row;
-// a refresh must never recreate a deleted or expired session.
+// errEnded is what a request meets whose session was signed out before it
+// could finish.
+var errEnded = errors.New("the session has ended")
+
+// SCS commits on every request with an idle timeout. Only a new login may
+// insert a row; a refresh must never recreate a deleted or expired session.
 type sessionStore struct {
 	*sqlite3store.SQLite3Store
 	db *sql.DB
@@ -18,9 +23,12 @@ type sessionStore struct {
 
 type requestKey struct{}
 type requestSession struct {
+	// loaded is the key of the session it came with.
 	loaded string
 	ip     string
 	agent  string
+	// answered says that the session was read and someone sees to an answer.
+	answered bool
 }
 
 func requestInfo(ctx context.Context) *requestSession {
@@ -41,9 +49,14 @@ func (s *sessionStore) CommitCtx(ctx context.Context, key string, data []byte, e
 	if request == nil || request.loaded != key {
 		return s.Commit(key, data, expiry)
 	}
-	// Match sqlite3store's expiry representation. A missing row is already
-	// logged out; there is nothing left to refresh.
-	_, err := s.db.ExecContext(ctx, `UPDATE sessions SET data=?, expiry=julianday(?)
+	// Match sqlite3store's expiry representation.
+	res, err := s.db.ExecContext(ctx, `UPDATE sessions SET data=?, expiry=julianday(?)
  WHERE token=? AND expiry>julianday('now')`, data, expiry.UTC().Format("2006-01-02T15:04:05.999"), key)
-	return err
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err != nil || n == 0 {
+		return cmp.Or(err, errEnded)
+	}
+	return nil
 }

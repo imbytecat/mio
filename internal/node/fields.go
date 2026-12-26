@@ -80,9 +80,12 @@ func isZero(v any) bool {
 
 func (f *fields) has(keys ...string) bool { _, ok := f.get(keys...); return ok }
 
-func (f *fields) str(keys ...string) string {
+func (f *fields) str(keys ...string) string { return strings.TrimSpace(f.secret(keys...)) }
+
+// secret is text where spaces around it count.
+func (f *fields) secret(keys ...string) string {
 	v, _ := f.get(keys...)
-	return strings.TrimSpace(Str(v))
+	return Str(v)
 }
 
 func (f *fields) num(keys ...string) int {
@@ -126,7 +129,8 @@ func (f *fields) copy(n Node, table string) {
 		var v any
 		switch kind {
 		case "":
-			v = f.str(key)
+			// The schema knows what spaces are for.
+			v = f.secret(key)
 		case "int":
 			v = max(f.num(key), 0)
 		case "bool":
@@ -236,9 +240,7 @@ func splitGroups(s string, brackets bool) ([]string, bool) {
 			open = append(open, closers[c])
 			keyed = false
 		case fresh && (c == '"' || c == '\''):
-			if n := strings.IndexByte(s[i+1:], c); n >= 0 {
-				i += n + 1
-			}
+			i += quoted(s[i:])
 			fresh = false
 		case c == '(' && i >= text:
 			// Browsers' names, in ws-headers, have "(KHTML, like Gecko)". A
@@ -259,11 +261,54 @@ func splitGroups(s string, brackets bool) ([]string, bool) {
 	return append(args, strings.TrimSpace(s[start:])), len(open) == 0
 }
 
+// quoted is where the quote s starts with has its end, 0 when it has none. A
+// backslash in double quotes makes the next character text.
+func quoted(s string) int {
+	for i := 1; i < len(s) && s[0] == '"'; i++ {
+		switch s[i] {
+		case '\\':
+			i++
+		case '"':
+			return i
+		}
+	}
+	return strings.IndexByte(s[1:], s[0]) + 1
+}
+
+// escapes are what Surge writes a backslash in front of in double quotes.
+var escapes = strings.NewReplacer(`\\`, `\`, `\"`, `"`)
+
 // unquote strips one pair of surrounding quotes.
 func unquote(s string) string {
 	s = strings.TrimSpace(s)
-	if len(s) >= 2 && (s[0] == '"' || s[0] == '\'') && s[len(s)-1] == s[0] {
+	switch {
+	case len(s) < 2 || s[len(s)-1] != s[0]:
+	case s[0] == '"':
+		return escapes.Replace(s[1 : len(s)-1])
+	case s[0] == '\'':
 		return s[1 : len(s)-1]
+	}
+	return s
+}
+
+// uncommented is a line without the comment at its end, which has a space in
+// front of it and is in no quotes.
+func uncommented(s string) string {
+	fresh := true // a value can start at i
+	for i := 0; i < len(s); i++ {
+		switch c := s[i]; {
+		case c == ' ' || c == '\t':
+			if isComment(s[i+1:]) {
+				return strings.TrimRight(s[:i], " \t")
+			}
+		case c == ',' || c == '=' || closers[c] != 0:
+			fresh = true
+		case fresh && (c == '"' || c == '\''):
+			i += quoted(s[i:])
+			fresh = false
+		default:
+			fresh = false
+		}
 	}
 	return s
 }

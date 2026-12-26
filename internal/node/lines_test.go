@@ -1,6 +1,7 @@
 package node
 
 import (
+	"maps"
 	"reflect"
 	"slices"
 	"strings"
@@ -68,6 +69,65 @@ func TestWireGuardSectionNames(t *testing.T) {
 	expect(t, nodesByName(t, r.Nodes), "HK", map[string]string{"server": "wg.example.com", "private-key": wgKey})
 }
 
+// Comments can stand behind a value, and every peer can have a line.
+func TestSurgeComments(t *testing.T) {
+	r, err := Parse([]byte(`[General] ; the app
+[Proxy] // the nodes
+DIRECT = direct // built in
+HK #1 = trojan, hk.example.com, 443, password=a#b;c//d, sni=a.example.com # home
+JP = ss, jp.example.com, 8388, encrypt-method=aes-128-gcm, password="a \" \\ # b, ; c" ; office
+US = socks5, us.example.com, 1080, me, 'p // w'	// "quoted"
+WG = wireguard, section-name = home # tunnel
+
+[WireGuard home] # two servers
+private-key = ` + wgKey + ` // mine
+self-ip = 10.0.0.2 ; here
+prefer-ipv6 = true
+allow-peer-access = 10.0.0.0/24
+peer = (public-key = ` + wgPeerKey + `, allowed-ips = "10.0.0.0/24", endpoint = a.example.com:51820) # one
+# peer = (public-key = none)
+peer = (public-key = ` + wgPeerKey + `, allowed-ips = "0.0.0.0/0, ::/0", endpoint = [2001:db8::1]:51820), (public-key = ` + wgPeerKey + `, allowed-ips = 10.1.0.0/16, endpoint = c.example.com:1)
+`))
+	if err != nil || len(r.Skipped) != 0 || len(r.Nodes) != 4 {
+		t.Fatalf("%d nodes, skipped %v, %v", len(r.Nodes), reasons(r), err)
+	}
+	nodes := nodesByName(t, r.Nodes)
+	expect(t, nodes, "HK #1", map[string]string{"password": "a#b;c//d", "sni": "a.example.com"})
+	expect(t, nodes, "JP", map[string]string{"password": `a " \ # b, ; c`})
+	expect(t, nodes, "US", map[string]string{"username": "me", "password": "p // w"})
+	expect(t, nodes, "WG", map[string]string{"private-key": wgKey, "ip": "10.0.0.2", "server": "a.example.com",
+		"peers": `[{"allowed-ips":["10.0.0.0/24"],"port":51820,"public-key":"` + wgPeerKey + `","server":"a.example.com"},` +
+			`{"allowed-ips":["0.0.0.0/0","::/0"],"port":51820,"public-key":"` + wgPeerKey + `","server":"2001:db8::1"},` +
+			`{"allowed-ips":["10.1.0.0/16"],"port":1,"public-key":"` + wgPeerKey + `","server":"c.example.com"}]`})
+}
+
+// Names in brackets look like sections, and like lists of YAML.
+func TestNamesInBrackets(t *testing.T) {
+	loon := `[WARP] US = wireguard,interface-ip=192.168.6.3,private-key="` + wgKey + `",peers=[{public-key="` + wgPeerKey + `",allowed-ips="0.0.0.0/0",endpoint=162.159.193.10:2408}]
+[HK] 01 = trojan,example.com,443,"password"
+JP = trojan,example.org,443,"password"`
+	called := func(r Result) (out []any) {
+		for _, n := range r.Nodes {
+			out = append(out, n["name"])
+		}
+		return out
+	}
+	for name, text := range map[string]string{"lines": loon, "a config": "[Proxy]\n" + loon} {
+		for how, parse := range map[string]func() (Result, error){
+			"pasted": func() (Result, error) { return ParsePasted(text) },
+			"read":   func() (Result, error) { return Parse([]byte(text)) },
+		} {
+			if r, err := parse(); err != nil || r.Format != Loon || len(r.Skipped) != 0 || !slices.Equal(called(r), []any{"[WARP] US", "[HK] 01", "JP"}) {
+				t.Errorf("%s %s: %+v %v", name, how, r, err)
+			}
+		}
+	}
+	// A list of YAML is still one.
+	if r, err := ParsePasted("[{name: a, type: direct}, {name: b, type: direct}]\n---\n[]\n"); err != nil || len(r.Nodes) != 2 {
+		t.Errorf("YAML: %+v %v", r, err)
+	}
+}
+
 func TestQuantumultXTag(t *testing.T) {
 	for line, want := range map[string]string{
 		// Lower case of these takes more bytes than the text itself.
@@ -92,6 +152,8 @@ func TestBytesThatAreNotUTF8(t *testing.T) {
 		cut + " = ss, 1.2.3.4, 8388, encrypt-method=aes-128-gcm, password=pw",
 		"proxies:\n  - {name: " + cut + ", type: ss, server: 1.2.3.4, port: 8388, cipher: aes-128-gcm, password: pw}\n",
 		"ss://YWVzLTEyOC1nY206cGFzcw@1.2.3.4:8388#%F0%9F%87%2001",
+		b64("trojan://pw@a.example.com:443#" + cut + "\n"),
+		"vmess://" + b64(`{"add":"vm.example.com","port":443,"id":"`+testUUID+`","ps":"`+cut+`"}`),
 	} {
 		r, err := Parse([]byte(body))
 		if err != nil || len(r.Nodes) != 1 || r.Nodes[0]["name"] != "\ufffd 01" {
@@ -107,6 +169,44 @@ func TestBytesThatAreNotUTF8(t *testing.T) {
 	} {
 		if r, _ := Parse([]byte(body)); len(r.Nodes) != 0 || len(r.Skipped) != 1 || r.Skipped[0].Reason != want {
 			t.Errorf("%s: %+v, want %q", body, r, want)
+		}
+	}
+}
+
+// Passwords can look like settings, in Base64 for one.
+func TestLogins(t *testing.T) {
+	for args, want := range map[string]Node{
+		"":                               {},
+		"user, pass":                     {"username": "user", "password": "pass"},
+		"user, c2VjcmV0cHc=":             {"username": "user", "password": "c2VjcmV0cHc="},
+		"user, U2VjcmV0UGFzcw==":         {"username": "user", "password": "U2VjcmV0UGFzcw=="},
+		"a=b, c=d, udp-relay=true":       {"username": "a=b", "password": "c=d", "udp": true},
+		`"tls=true", "sni=x"`:            {"username": "tls=true", "password": "sni=x"},
+		"user, skip-cert-verify=false":   {"username": "user"},
+		"udp-relay=true, tfo=true":       {"udp": true, "tfo": true},
+		"username=user, password=a=b":    {"username": "user", "password": "a=b"},
+		`password="p,w",username=user`:   {"username": "user", "password": "p,w"},
+		"user, pa=ss, test-url=http://x": {"username": "user", "password": "pa=ss"},
+	} {
+		n := single(t, strings.TrimSuffix("n = socks5, 1.2.3.4, 8080, "+args, ", "))
+		for _, key := range []string{"username", "password", "udp", "tfo", "tls"} {
+			if n[key] != want[key] {
+				t.Errorf("%s: %s = %v, want %v", args, key, n[key], want[key])
+			}
+		}
+	}
+	r, _ := Parse([]byte("n = https, 1.2.3.4, 443, client-cert=c\n"))
+	wantSkipped(t, r, "n = https", "暂不支持 client-cert")
+
+	// No setting that is read can be taken for a user name.
+	f := newFields(nil)
+	lineTLS(f, true)
+	if err := applyCommon(Node{"type": "socks5"}, f); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range append(slices.Collect(maps.Keys(f.used)), "over-tls", "tls", "username", "password") {
+		if !oneOf(proxySettings, key) {
+			t.Errorf("proxySettings lacks %s", key)
 		}
 	}
 }
@@ -136,6 +236,8 @@ func TestSplitArgs(t *testing.T) {
 		`peers=[{a="1,2",b=[3,4]},{c=5}],mtu=1280`: {`peers=[{a="1,2",b=[3,4]},{c=5}]`, "mtu=1280"},
 		`[2001:db8::1]:443, a=b`:                   {"[2001:db8::1]:443", "a=b"},
 		`endpoint=[2001:db8::1]:1,reserved=[1,2]`:  {"endpoint=[2001:db8::1]:1", "reserved=[1,2]"},
+		`password="a\", b\\", sni=x`:               {`password="a\", b\\"`, "sni=x"},
+		`password="a\", sni=x`:                     {`password="a\"`, "sni=x"},
 		// Inside a value, and never closed, they are text.
 		`password=a"b, sni=x`:       {`password=a"b`, "sni=x"},
 		`password=it's, sni=x`:      {"password=it's", "sni=x"},
@@ -211,8 +313,8 @@ func TestNamesThatAreNotText(t *testing.T) {
 		t.Fatalf("%+v %v", r, err)
 	}
 	want := []string{"123", "1.10", "2024-01-01", "true", "7", "007"}
-	for _, rules := range []Rules{{}, {ExcludeFilter: "nothing"}, {Filter: "."}} {
-		all, err := Process(r.Nodes, rules)
+	for _, p := range []Processing{{}, {ExcludeFilter: "nothing"}, {Filter: "."}} {
+		all, err := Process(r.Nodes, p)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -220,15 +322,15 @@ func TestNamesThatAreNotText(t *testing.T) {
 		for _, o := range all {
 			got = append(got, o.Name)
 			if o.Node == nil || o.Node["name"] != o.Name {
-				t.Errorf("%+v: %+v", rules, o)
+				t.Errorf("%+v: %+v", p, o)
 			}
 		}
 		if !slices.Equal(got, want) {
-			t.Errorf("%+v: %q, want %q", rules, got, want)
+			t.Errorf("%+v: %q, want %q", p, got, want)
 		}
 	}
 	// Dropped nodes are listed as well.
-	all, _ := Process([]Node{{"name": 123, "type": "ss"}, {"name": 456, "type": "ss"}}, Rules{Filter: "1"})
+	all, _ := Process([]Node{{"name": 123, "type": "ss"}, {"name": 456, "type": "ss"}}, Processing{Filter: "1"})
 	if len(all) != 2 || all[1].Name != "456" || all[1].Dropped != "filter" {
 		t.Errorf("%+v", all)
 	}

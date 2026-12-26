@@ -98,6 +98,26 @@ func TestMCPKeyLifecycle(t *testing.T) {
 	}
 }
 
+// A reverse proxy passes on the name Mio is known by, which is not that of
+// this computer.
+func TestMCPBehindProxy(t *testing.T) {
+	f := newFixture(t)
+	f.login()
+	secret := f.issueKey(v1.McpAccess_MCP_ACCESS_INSPECT, "").Secret
+	for bearer, want := range map[string]int{secret: http.StatusOK, "wrong": http.StatusUnauthorized} {
+		req := f.mcpRequest(bearer)
+		req.Host = "mio.example.org"
+		resp, err := f.client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != want {
+			t.Errorf("%d, want %d", resp.StatusCode, want)
+		}
+	}
+}
+
 func TestMCPCredentialsAreIndependent(t *testing.T) {
 	f := newFixture(t)
 	f.login()

@@ -3,18 +3,23 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   allRules,
   findEntry,
+  moveEntry,
   newRuleGroup,
+  newRuleItem,
   ungroup,
   type RuleEntry,
   type RuleGroup,
   type RuleItem,
 } from '@/lib/rules'
+import type { RuleSet } from '@/lib/types'
 import { useEditor } from '@/store/editor'
 
+import type { CopiedRules } from './condition'
 import {
   editRules,
+  freshRules,
   groupFrom,
-  insertRule,
+  insertEntries,
   landing,
   landingGroup,
   moveToEnd,
@@ -56,7 +61,9 @@ beforeEach(() => {
 
 describe('editing rules', () => {
   it('goes on with the entry as it is after the edit', () => {
-    const { ok, entry } = editRules('添加', (entries) => insertRule(entries, 'DOMAIN,b.com,P'))
+    const { ok, entry } = editRules('添加', (entries) =>
+      insertEntries(entries, [newRuleItem('DOMAIN,b.com,P')]),
+    )
     expect(ok).toBe(true)
     expect(now()).toBe('b a 组[b c] 空[] d P')
     expect(entry).toMatchObject({ id: 'r:DOMAIN,b.com,P', index: 0, path: ['rules', 0] })
@@ -82,23 +89,71 @@ describe('editing rules', () => {
 
   it('leaves broken YAML alone', () => {
     useEditor.setState({ text: 'rules: [' })
-    expect(editRules('添加', (entries) => insertRule(entries, 'MATCH,P'))).toEqual({
-      ok: false,
-      entry: null,
-    })
+    expect(
+      editRules('添加', (entries) => insertEntries(entries, [newRuleItem('MATCH,P')])),
+    ).toEqual({ ok: false, entry: null })
     expect(useEditor.getState().text).toBe('rules: [')
   })
 
+  const add = (added: RuleEntry[], group?: string) =>
+    editRules('添加', (entries) => insertEntries(entries, added, group)).entry
+
   it('adds to a group, or on top when it is gone', () => {
-    editRules('添加', (entries) => insertRule(entries, 'DOMAIN,x.com,P', 'g:组'))
-    editRules('添加', (entries) => insertRule(entries, 'DOMAIN,y.com,P', 'g:没有'))
+    add([newRuleItem('DOMAIN,x.com,P')], 'g:组')
+    add([newRuleItem('DOMAIN,y.com,P')], 'g:没有')
     expect(now()).toBe('y a 组[x b c] 空[] d P')
+  })
+
+  it('adds groups on top, and their rules to groups', () => {
+    const copied = () => [
+      newRuleItem('DOMAIN,x.com,P'),
+      { ...newRuleGroup('新', '说明', [newRuleItem('DOMAIN,y.com,P')]), disabled: true },
+      newRuleItem('DOMAIN,z.com,P'),
+    ]
+    expect(add(copied())).toMatchObject({ id: 'r:DOMAIN,x.com,P', path: ['rules', 0] })
+    expect(now()).toBe('x 新[y] z a 组[b c] 空[] d P')
+    expect(findEntry(rulesNow(), 'g:新')).toMatchObject({ disabled: true, note: '说明' })
+    useEditor.setState({ text })
+    // Turned off as a whole, its rules stay so on their own.
+    const [, group] = copied()
+    expect(add([group!], 'g:组')).toMatchObject({ path: ['rules', 1, 'rules', 0], disabled: true })
+    expect(now()).toBe('a 组[y b c] 空[] d P')
   })
 
   it('puts entries before the MATCH at the end', () => {
     editRules('移动', (entries) => moveToEnd(entries, rule(entries, 'b')))
     editRules('移动', (entries) => moveToEnd(entries, findEntry(entries, 'g:组')!))
     expect(now()).toBe('a 空[] d b 组[c] P')
+  })
+
+  it('keeps a group with the MATCH together, at the end', () => {
+    const text =
+      'rules:\n  - DOMAIN,a.com,P\n  - DOMAIN,d.com,P\n  - {name: 兜底, rules: ["DOMAIN,b.com,P", "DOMAIN,c.com,P", "MATCH,P"]}\n'
+    const after = (edit: (entries: RuleEntry[]) => RuleEntry | void) => {
+      useEditor.setState({ text })
+      editRules('移动', edit)
+      return now()
+    }
+    const group = (entries: RuleEntry[]) => findEntry(entries, 'g:兜底')!
+    const move = (site: string) => (entries: RuleEntry[]) => moveToEnd(entries, rule(entries, site))
+    expect(after((entries) => moveToEnd(entries, group(entries)))).toBe('a d 兜底[b c P]')
+    expect(useEditor.getState().text).toBe(text)
+    // To the end is above it, or above the MATCH for a rule that is in there already.
+    expect(after(move('a'))).toBe('d a 兜底[b c P]')
+    expect(after(move('b'))).toBe('a d 兜底[c b P]')
+    // What gets behind the MATCH or its group goes in front of it.
+    const put = (site: string, where: 'below' | 'last') => (entries: RuleEntry[]) =>
+      moveEntry(entries, rule(entries, site), where, group(entries))
+    expect(after(put('a', 'last'))).toBe('d 兜底[b c a P]')
+    expect(after(put('a', 'below'))).toBe('d a 兜底[b c P]')
+    expect(after(put('b', 'below'))).toBe('a d b 兜底[c P]')
+    expect(after((entries) => void entries.unshift(entries.pop()!))).toBe('a d 兜底[b c P]')
+    // Split, the last part has it.
+    expect(after((entries) => groupFrom(entries, rule(entries, 'c'), newRuleGroup('新')))).toBe(
+      'a d 兜底[b] 新[c P]',
+    )
+    // Out of the group it stays last.
+    expect(after(put('P', 'below'))).toBe('a d 兜底[b c] P')
   })
 
   it('makes groups of what follows a rule', () => {
@@ -205,5 +260,90 @@ describe('the list on screen', () => {
     // Folded, a group is passed as a whole.
     const folded = rowsOf(entries, () => true)
     expect(landing(folded, 0, 1, match)).toMatchObject({ where: 'below', to: { name: '组' } })
+  })
+
+  it('has nothing land behind a folded group with the MATCH', () => {
+    useEditor.setState({
+      text: 'rules:\n  - DOMAIN,a.com,P\n  - {name: 兜底, rules: ["DOMAIN,b.com,P", "MATCH,P"]}\n',
+    })
+    const entries = rulesNow()
+    const match = rule(entries, 'P')
+    const land = (folded: boolean, to: number) =>
+      landing(
+        rowsOf(entries, () => folded),
+        0,
+        to,
+        match,
+      )
+    expect(land(true, 1)).toMatchObject({ where: 'above', to: { name: '兜底' } })
+    // Open, there is room in it, as far as the MATCH.
+    expect(land(false, 1)).toMatchObject({ where: 'first', to: { name: '兜底' } })
+    expect(land(false, 3)).toMatchObject({ where: 'above', to: { raw: 'MATCH,P' } })
+  })
+})
+
+describe('rules that were picked', () => {
+  const lan: RuleSet = {
+    id: 'lan',
+    name: '内网',
+    kind: 'manual',
+    rev: 1,
+    created: 0,
+    updated: 0,
+    state: { status: 'local', count: 1 },
+    resolves: true,
+    users: [],
+  }
+  const list = `rules:
+  - RULE-SET,home,DIRECT
+  - rule: DOMAIN,off.com,P
+    disabled: true
+  - DOMAIN,a.com,P
+`
+  const fresh = (parts: CopiedRules[]) => {
+    useEditor.setState({ text: list })
+    const found = freshRules(rulesNow(), parts, new Map([['home', lan]]), (c) => c.outbound ?? 'P')
+    return {
+      ...found,
+      fresh: found.fresh.map(({ group, rules }) => [
+        group?.name ?? '',
+        ...rules.map((c) => ('set' in c ? c.set.name : c.code)),
+      ]),
+    }
+  }
+  const site = (code: string, more = {}) => ({ type: 'DOMAIN', code, ...more })
+
+  it('are new unless the list sends the same to the same outbound', () => {
+    expect(
+      fresh([
+        {
+          rules: [
+            site('A.com'),
+            site('a.com', { outbound: 'DIRECT' }),
+            { type: 'RULE-SET', set: lan, outbound: 'DIRECT' },
+            { type: 'RULE-SET', set: lan },
+            site('b.com'),
+            site('B.com'),
+          ],
+        },
+      ]),
+    ).toEqual({ fresh: [['', 'a.com', '内网', 'b.com']], there: 2 })
+  })
+
+  it('are new when the one that is there is turned off, unless they are too', () => {
+    expect(fresh([{ rules: [site('off.com')] }]).fresh).toEqual([['', 'off.com']])
+    expect(fresh([{ rules: [site('off.com', { disabled: true })] }])).toEqual({
+      fresh: [],
+      there: 1,
+    })
+    const group = { name: '组', note: '', disabled: true }
+    expect(fresh([{ group, rules: [site('off.com'), site('x.com')] }]).fresh).toEqual([
+      ['组', 'x.com'],
+    ])
+    // One that is on is there for a group that is off as well.
+    expect(fresh([{ group, rules: [site('a.com')] }, { rules: [site('c.com')] }])).toEqual({
+      fresh: [['', 'c.com']],
+      there: 2,
+    })
   })
 })

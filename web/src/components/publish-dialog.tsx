@@ -5,6 +5,7 @@ import { toast } from 'sonner'
 import { navigate } from 'wouter/use-browser-location'
 import { create } from 'zustand'
 
+import { Awaiting } from '@/components/ui/awaiting'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -12,27 +13,43 @@ import {
   DialogDescription,
   DialogHeader,
   DialogTitle,
+  useHold,
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Spinner } from '@/components/ui/misc'
-import { api, draftConflict, publishDiagnostics, errorMessage } from '@/lib/api'
+import { api, draftConflict, publishDiagnostics } from '@/lib/api'
+import { complain } from '@/lib/complain'
+import { seqOf } from '@/lib/config'
 import { request } from '@/lib/intent'
-import { queries } from '@/lib/query'
+import { queries, queryClient } from '@/lib/query'
 import { activeRules, readRules } from '@/lib/rules'
 import type { Diagnostic } from '@/lib/types'
-import { seqOf } from '@/lib/yaml'
-import { docOf, flush, markPublished, useEditor } from '@/store/editor'
+import { formatCount, quotedFew } from '@/lib/utils'
+import { docOf } from '@/lib/yaml/doc'
+import { flush, isDirty, markPublished, useEditor, useSyntaxError } from '@/store/editor'
 
 import { Changes } from './changes'
 import { CodeEditor } from './code-editor'
-import { FormatDifferences } from './distribution/differences'
-import { DraftPreviewButton } from './distribution/output-preview'
 import { DiagnosticList, goTo } from './problems'
+import { TargetDifferences } from './targets/differences'
+import { DraftPreviewButton } from './targets/output-preview'
 
 export const usePublish = create<{ open: boolean; setOpen: (open: boolean) => void }>((set) => ({
   open: false,
   setOpen: (open) => set({ open }),
 }))
+
+/** Opens the dialog to publish the draft, or the versions when it is published. */
+export function openPublish() {
+  // What is being typed in a field counts too, and is taken in when leaving it.
+  const field = document.activeElement
+  if (field instanceof HTMLElement) {
+    field.blur()
+    field.focus()
+  }
+  if (isDirty()) usePublish.setState({ open: true })
+  else navigate(`/p/${useEditor.getState().profileId}/history`)
+}
 
 export function PublishDialog() {
   const { open, setOpen } = usePublish()
@@ -50,19 +67,30 @@ function Publish({ close }: { close: () => void }) {
   const text = useEditor((s) => s.text)
   const published = useEditor((s) => s.published)
   const publishedNumber = useEditor((s) => s.publishedNumber)
-  const inspection = useEditor((s) => s.inspection)
-  const links = useQuery(queries.links(profileId))
-  const [ready, setReady] = useState(false)
+  const underway = useEditor((s) => s.inspection)
+  const devices = useQuery(queries.devices(profileId)).data
+  const first = publishedNumber === null
+  const [settled, setSettled] = useState(false)
   const [note, setNote] = useState('')
 
   useEffect(() => {
-    void flush().then(() => setReady(true))
+    void flush().then(() => setSettled(true))
   }, [])
 
-  const diagnostics = inspection?.diagnostics ?? []
+  // Finds what publishing would, which waits for every source as well and has
+  // to have a file for every client of the profile.
+  const found = queries.inspection(text, { profileId, wait: true })
+  const check = useQuery({ ...found, enabled: settled, staleTime: 0, gcTime: 0 })
+  const inspection = check.data
+
+  const unreadable = useSyntaxError() ?? inspection?.error
+  const diagnostics = unreadable ? [unreadable] : (inspection?.diagnostics ?? [])
   const errors = diagnostics.filter((d) => d.level === 'error')
   const warnings = diagnostics.filter((d) => d.level === 'warning')
-  const unchanged = publishedNumber !== null && text === published
+  const unchanged = !first && text === published
+  const waiting = Object.entries({ ...underway?.providers, ...underway?.ruleSets })
+    .filter(([, state]) => state.status === 'pending')
+    .map(([name]) => name)
 
   const publish = useMutation({
     mutationFn: async () => {
@@ -73,12 +101,7 @@ function Publish({ close }: { close: () => void }) {
     onSuccess: ({ version, body, id }) => {
       if (id !== useEditor.getState().profileId) return
       markPublished(body, version.number, version.created)
-      close()
       toast.success('已发布第 ' + version.number + ' 版')
-      if (links.data?.length === 0) {
-        navigate('/p/' + profileId + '/links')
-        request({ kind: 'add-link' })
-      }
     },
     onError: (err) => {
       const editor = useEditor.getState()
@@ -90,14 +113,20 @@ function Publish({ close }: { close: () => void }) {
           return
         }
         const diagnostics = publishDiagnostics(err)
-        if (diagnostics && editor.inspection) {
-          useEditor.setState({ inspection: { ...editor.inspection, diagnostics } })
-        }
+        if (diagnostics)
+          queryClient.setQueryData(found.queryKey, (old) => old && { ...old, diagnostics })
       }
-      toast.error(errorMessage(err))
+      complain(err)
     },
   })
+  useHold(publish.isPending)
 
+  const finish = () => {
+    close()
+    if (devices?.length !== 0) return
+    navigate('/p/' + profileId + '/devices')
+    request({ kind: 'add-device' })
+  }
   const pick = (d: Diagnostic) => {
     close()
     goTo(d)
@@ -106,20 +135,19 @@ function Publish({ close }: { close: () => void }) {
   return (
     <>
       <DialogHeader className="border-b px-5 py-4">
-        <DialogTitle>
-          {publishedNumber === null ? '首次发布' : `发布第 ${publishedNumber + 1} 版`}
-        </DialogTitle>
+        <DialogTitle>{first ? '首次发布' : `发布第 ${publishedNumber + 1} 版`}</DialogTitle>
         <DialogDescription>
-          {links.data?.length === 0
+          {devices?.length === 0
             ? '发布后即可添加设备。'
-            : (links.data ? links.data.length + ' 个设备链接' : '设备') +
-              '将在下次更新时获取新版本。'}
+            : `${devices ? `${devices.length} 台设备` : '设备'}会在下次更新时获取新版本。`}
         </DialogDescription>
       </DialogHeader>
-      {!ready ? (
+      {!inspection && check.error ? (
+        <Awaiting of={check} className="py-16" />
+      ) : !inspection ? (
         <div className="flex items-center justify-center gap-2 py-16 text-sm text-muted-foreground">
           <Spinner />
-          正在保存草稿并检查…
+          {waiting.length > 0 ? `正在下载${quotedFew(waiting, '个来源')}…` : '正在保存草稿并检查…'}
         </div>
       ) : (
         <>
@@ -127,7 +155,7 @@ function Publish({ close }: { close: () => void }) {
             {errors.length > 0 && (
               <div className="border-b bg-destructive/5 px-4 py-3">
                 <p className="mb-1.5 px-2 text-sm font-medium text-destructive">
-                  检测到 {errors.length} 个错误，请修正后再发布
+                  检测到 {formatCount(errors.length)} 个错误，请修正后再发布
                 </p>
                 <DiagnosticList items={errors} onPick={pick} />
               </div>
@@ -139,7 +167,7 @@ function Publish({ close }: { close: () => void }) {
               >
                 <summary className="flex cursor-pointer list-none items-center gap-1.5 px-2 text-sm font-medium text-muted-foreground select-none hover:text-foreground [&::-webkit-details-marker]:hidden">
                   <ChevronRightIcon className="size-3.5 transition-transform group-open:rotate-90" />
-                  {warnings.length} 个警告（不影响发布）
+                  {formatCount(warnings.length)} 个警告（不影响发布）
                 </summary>
                 <div className="mt-1.5">
                   <DiagnosticList items={warnings} onPick={pick} />
@@ -147,14 +175,17 @@ function Publish({ close }: { close: () => void }) {
               </details>
             )}
             <div className="grid gap-3 px-5 py-4">
-              <p className="text-sm font-medium">
-                {publishedNumber === null
-                  ? '配置内容'
-                  : unchanged
-                    ? '暂无待发布的更改'
-                    : '相对第 ' + publishedNumber + ' 版'}
-              </p>
-              {publishedNumber === null && inspection ? (
+              <div className="flex min-h-8 items-center justify-between gap-3">
+                <p className="text-sm font-medium">
+                  {first
+                    ? '配置内容'
+                    : unchanged
+                      ? '没有要发布的更改'
+                      : `与第 ${publishedNumber} 版相比`}
+                </p>
+                <DraftPreviewButton />
+              </div>
+              {first ? (
                 <div className="flex flex-wrap gap-2 text-sm">
                   {[
                     inspection.nodes.length + ' 个节点',
@@ -169,43 +200,44 @@ function Publish({ close }: { close: () => void }) {
               ) : (
                 <Changes before={published} after={text} />
               )}
-              <FormatDifferences onOpen={close} />
-              <div className="justify-self-start">
-                <DraftPreviewButton />
-              </div>
-              <details className="group min-w-0">
-                <summary className="flex cursor-pointer list-none items-center gap-1 text-xs text-muted-foreground hover:text-foreground">
-                  <ChevronRightIcon className="size-3.5 group-open:rotate-90" />
-                  {publishedNumber === null ? '查看完整 YAML' : '查看 YAML 差异'}
-                </summary>
-                <div className="mt-3 h-[40dvh] overflow-hidden rounded-lg border">
-                  <CodeEditor
-                    value={text}
-                    original={publishedNumber === null ? undefined : published}
-                    readOnly
-                  />
-                </div>
-              </details>
+              <TargetDifferences targets={inspection.targets ?? []} onOpen={close} />
+              {!first && !unchanged && (
+                <details className="group min-w-0">
+                  <summary className="flex cursor-pointer list-none items-center gap-1 text-xs text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden">
+                    <ChevronRightIcon className="size-3.5 group-open:rotate-90" />
+                    查看 YAML 差异
+                  </summary>
+                  <div className="mt-3 h-[40dvh] overflow-hidden rounded-lg border">
+                    <CodeEditor label="修改内容" value={text} original={published} readOnly />
+                  </div>
+                </details>
+              )}
             </div>
           </div>
           <form
             className="flex items-center gap-2 border-t px-5 py-3"
             onSubmit={(e) => {
               e.preventDefault()
-              if (errors.length === 0 && !unchanged) publish.mutate()
+              if (errors.length === 0 && !unchanged)
+                publish.mutate(undefined, { onSuccess: finish })
             }}
           >
             <Input
               value={note}
               onChange={(e) => setNote(e.target.value)}
+              aria-label="版本说明"
               placeholder="版本说明（可选）"
               maxLength={200}
               className="flex-1"
               autoFocus
             />
-            <Button type="submit" disabled={errors.length > 0 || unchanged || publish.isPending}>
-              {publish.isPending ? <Spinner className="text-primary-foreground" /> : <RocketIcon />}
-              {links.data?.length === 0 ? '发布并添加设备' : '发布'}
+            <Button
+              type="submit"
+              pending={publish.isPending}
+              disabled={errors.length > 0 || unchanged}
+            >
+              <RocketIcon />
+              {devices?.length === 0 ? '发布并添加设备' : '发布'}
             </Button>
           </form>
         </>

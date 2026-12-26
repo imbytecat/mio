@@ -21,6 +21,7 @@
   --color-foreground: var(--foreground);
   --color-card: var(--card);
   --color-card-foreground: var(--card-foreground);
+  --color-raised: var(--raised);
   --color-popover: var(--popover);
   --color-popover-foreground: var(--popover-foreground);
   --color-primary: var(--primary);
@@ -62,6 +63,8 @@
   --foreground: oklch(0.2 0.006 286);
   --card: oklch(1 0 0);
   --card-foreground: var(--foreground);
+  /* What stands out on a muted track, such as the chosen part of a control. */
+  --raised: oklch(1 0 0);
   --popover: oklch(1 0 0);
   --popover-foreground: var(--foreground);
   --primary: oklch(0.21 0.006 286);
@@ -69,14 +72,15 @@
   --secondary: oklch(0.962 0.0015 286);
   --secondary-foreground: oklch(0.25 0.006 286);
   --muted: oklch(0.962 0.0015 286);
-  --muted-foreground: oklch(0.53 0.014 286);
+  --muted-foreground: oklch(0.5 0.014 286);
   --accent: oklch(0.95 0.002 286);
   --accent-foreground: oklch(0.2 0.006 286);
   --brand: oklch(0.52 0.17 276);
   --brand-foreground: oklch(0.99 0 0);
-  --destructive: oklch(0.56 0.19 25);
-  --warning: oklch(0.68 0.14 65);
-  --success: oklch(0.58 0.12 158);
+  /* Dark enough to be read as small text, on their own tint too. */
+  --destructive: oklch(0.55 0.19 25);
+  --warning: oklch(0.54 0.125 60);
+  --success: oklch(0.52 0.115 158);
   --border: oklch(0.915 0.003 286);
   --input: oklch(0.885 0.004 286);
   --ring: var(--brand);
@@ -85,7 +89,7 @@
   --popover-edge: oklch(0.2 0.01 286 / 0.08);
   --syntax-key: oklch(0.47 0.13 268);
   --syntax-string: oklch(0.48 0.09 150);
-  --syntax-number: oklch(0.56 0.13 50);
+  --syntax-number: oklch(0.5 0.12 50);
   --syntax-keyword: oklch(0.5 0.15 320);
   color-scheme: light;
 }
@@ -95,12 +99,13 @@
   --background: oklch(0.163 0.004 286);
   --foreground: oklch(0.955 0.002 286);
   --card: oklch(0.19 0.004 286);
+  --raised: oklch(0.31 0.006 286);
   --popover: oklch(0.205 0.005 286);
   --primary: oklch(0.955 0.002 286);
   --primary-foreground: oklch(0.2 0.006 286);
   --secondary: oklch(0.235 0.005 286);
   --secondary-foreground: oklch(0.93 0.002 286);
-  --muted: oklch(0.215 0.005 286);
+  --muted: oklch(0.232 0.005 286);
   --muted-foreground: oklch(0.67 0.012 286);
   --accent: oklch(0.245 0.006 286);
   --accent-foreground: oklch(0.96 0.002 286);
@@ -134,6 +139,11 @@
     @apply bg-app font-sans text-foreground antialiased;
     font-feature-settings: 'cv11';
     text-rendering: optimizeLegibility;
+    /* A line that starts with a bracket such as 「 lines up with the others. */
+    text-spacing-trim: trim-start;
+  }
+  p {
+    text-wrap: pretty;
   }
   ::selection {
     background: color-mix(in oklch, var(--brand) 22%, transparent);
@@ -208,4 +218,43 @@
 }
 .flash {
   animation: flash 1.8s ease-out;
+}
+
+/* A small thing to press that a finger finds as well: what is around it belongs to it. */
+@utility finger {
+  position: relative;
+
+  @media (pointer: coarse) {
+    &::after {
+      position: absolute;
+      inset: -0.5rem;
+      content: '';
+    }
+  }
+}
+
+/*
+ * Safari on a phone zooms in on a field with smaller text, and the page stays like that. Only there
+ * this property is known.
+ */
+@supports (-webkit-touch-callout: none) {
+  input,
+  textarea,
+  .cm-editor {
+    font-size: 16px !important;
+  }
+}
+
+/*
+ * Someone who wants less motion finds things in their place at once. What says that Mio is at work,
+ * and the light on a row that is meant, stay.
+ */
+@media (prefers-reduced-motion: reduce) {
+  :not(.animate-spin, .flash),
+  ::before,
+  ::after {
+    transition-duration: 1ms !important;
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+  }
 }

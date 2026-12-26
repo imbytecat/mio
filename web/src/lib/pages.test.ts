@@ -16,9 +16,9 @@ describe('addressOf', () => {
     expect(label('mixed-port')).toBe('通用设置')
   })
 
-  it('leads to the tab of a format for its section', () => {
+  it('leads to the tab of a client for its section', () => {
     expect(addressOf(['sing-box', 'route'])).toBe('targets/sing-box')
-    expect(label('dae')).toBe('输出格式')
+    expect(label('dae')).toBe('客户端设置')
   })
 
   it('leads to the text for the config as a whole', () => {
@@ -29,7 +29,7 @@ describe('addressOf', () => {
 describe('pageAt', () => {
   it('knows the overview, and pages with an address of their own below them', () => {
     expect(pageAt('')?.label).toBe('概览')
-    expect(pageAt('targets/dae')?.label).toBe('输出格式')
+    expect(pageAt('targets/dae')?.label).toBe('客户端设置')
     expect(pageAt('nothing')).toBeUndefined()
   })
 })

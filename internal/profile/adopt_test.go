@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/imbytecat/mio/internal/node"
 	"github.com/imbytecat/mio/internal/ruleset"
 	"github.com/imbytecat/mio/internal/source"
 )
@@ -72,7 +73,7 @@ func importText(t *testing.T, l *library, text string) string {
 // changes nothing.
 func adopted(t *testing.T, a *Adopted) string {
 	t.Helper()
-	for _, d := range mustParse(t, string(a.Text)).Check(nil) {
+	for _, d := range mustParse(t, string(a.Text)).Place(nil).Check() {
 		if d.Fix == FixAdopt {
 			t.Errorf("left to adopt: %s", d.Message)
 		}
@@ -134,10 +135,13 @@ rules:
 mode: rule   # 原样保留
 
 rule-providers:
+
   # 本机与私有网络
   # 无需下载远程规则即可访问本机
   direct: {type: http, url: mio://rulesets/s1}
+
   lan: {type: http, url: mio://rulesets/s2}
+
   # 已在库里
   shared: {type: http, url: mio://rulesets/old}
   device: {type: file, behavior: domain, path: ./x.yaml}
@@ -153,11 +157,10 @@ rules:
   - MATCH,DIRECT
 `)
 	wantSets := []ruleset.Spec{
-		{Name: "direct", Kind: ruleset.Manual, Behavior: "classical",
+		{Name: "direct", Kind: ruleset.Manual,
 			Text: "# 本机\nDOMAIN-SUFFIX,localhost\nIP-CIDR,127.0.0.0/8,no-resolve # 回环\n\n# 局域网\nIP-CIDR,10.0.0.0/8,no-resolve"},
-		{Name: "lan", Kind: ruleset.Remote, Behavior: "classical", URL: "https://rules.test/Lan.list", Interval: 86400},
-		// Mio reads any list for a classical set.
-		{Name: "odd", Kind: ruleset.Remote, Behavior: "classical", URL: "https://rules.test/odd.txt"},
+		{Name: "lan", Kind: ruleset.Remote, URL: "https://rules.test/Lan.list", Interval: 86400},
+		{Name: "odd", Kind: ruleset.Remote, URL: "https://rules.test/odd.txt"},
 	}
 	if len(l.sets) != len(wantSets) {
 		t.Fatalf("sets: %+v", l.sets)
@@ -169,12 +172,187 @@ rules:
 	}
 }
 
+// The comments of an entry stay when it moves, unless they go along.
+func TestAdoptKeepsComments(t *testing.T) {
+	l := &library{}
+	out := adoptText(t, l, `proxy-providers:
+  # 主力
+  机场: # 便宜
+    type: http
+    # 一年一付
+    url: https://a.test/sub # 备用地址见邮件
+    # interval: 3600
+
+rule-providers:
+  广告:
+    # 每天更新
+    type: inline
+    payload:
+      # 第一条
+      - DOMAIN,a.test
+
+rules:
+  - RULE-SET,广告,REJECT
+  - MATCH,DIRECT
+`)
+	diff(t, out, `proxy-providers:
+  # 主力
+  # 一年一付
+  # 备用地址见邮件
+  # interval: 3600
+  机场: { type: http, url: mio://sources/n1 } # 便宜
+
+rule-providers:
+  # 每天更新
+  广告: { type: http, url: mio://rulesets/s1 }
+
+rules:
+  - RULE-SET,广告,REJECT
+  - MATCH,DIRECT
+`)
+	if want := "# 第一条\nDOMAIN,a.test"; l.sets[0].Spec.Text != want {
+		t.Errorf("list %q, want %q", l.sets[0].Spec.Text, want)
+	}
+
+	// Also those YAML knows no place for: of entries that are turned off, of
+	// an entry on the line of another, behind a key and behind a merge key.
+	l = &library{}
+	out = adoptText(t, l, `x: &x
+  type: select
+  timeout: 2000
+tun: {enable: true}
+# 第零列
+
+unified-delay: true
+dns:
+  enable: true
+  cache-algorithm: arc
+  # ipv6: false
+  # nameserver:
+  #   - 1.1.1.1
+
+experimental:
+  # quic-go-disable-gso: true
+
+rule-providers:
+  # 广告
+
+  ads: {type: inline, payload: [a.test]}
+  # 视频
+
+  tv:
+    type: inline
+    payload: # 手写
+      - b.test # 甲
+      # - c.test
+    # 完
+  # old: {type: inline, payload: [d.test]}
+proxy-groups:
+  - name: A
+    <<: *x # 照旧
+    proxies: [DIRECT]
+    # hidden: true
+rules:
+  - RULE-SET,ads,REJECT
+  # - RULE-SET,tv,A
+`)
+	diff(t, out, `x: &x
+  type: select
+  mihomo:
+    timeout: 2000
+tun: {enable: true}
+# 第零列
+
+dns:
+  enable: true
+  # ipv6: false
+  # nameserver:
+  #   - 1.1.1.1
+
+rule-providers:
+  # 广告
+
+  ads: {type: http, url: mio://rulesets/s1}
+  # 视频
+
+  # 手写
+  # 完
+  tv: {type: http, url: mio://rulesets/s2}
+  # old: {type: inline, payload: [d.test]}
+proxy-groups:
+  - name: A
+    <<: *x # 照旧
+    proxies: [DIRECT]
+    # hidden: true
+rules:
+  - RULE-SET,ads,REJECT
+  # - RULE-SET,tv,A
+
+mihomo:
+  unified-delay: true
+  dns:
+    cache-algorithm: arc
+  experimental:
+    # quic-go-disable-gso: true
+`)
+	if want := "b.test # 甲\n# - c.test"; l.sets[1].Spec.Text != want {
+		t.Errorf("list %q, want %q", l.sets[1].Spec.Text, want)
+	}
+
+	// One that starts the file may be about all of it, whatever comes first.
+	const title = "# 我的配置\n# 2026 年起\n"
+	const shared, moved = "auto: &auto {type: select, lazy: true}\n", "auto: &auto {type: select, mihomo: {lazy: true}}\n"
+	for first, left := range map[string]string{
+		"p: &p {type: http, url: \"https://a.test/x\"}\nproxy-providers:\n  a: *p\n" + shared: "\nproxy-providers:\n  a: {type: http, url: mio://sources/n1}\n" + moved,
+		"geox-url: {mmdb: https://a.test/x}\n\n\n" + shared:                                   "\n" + moved,
+		"mode: rule\n" + shared: "mode: rule\n" + moved,
+		shared:                  moved,
+	} {
+		const group = "proxy-groups:\n  - {name: A, <<: *auto, proxies: [DIRECT]}\n"
+		diff(t, adoptText(t, &library{}, title+first+group), title+left+group)
+	}
+}
+
+// Names too long for the library are cut, with room for a number.
+func TestAdoptLongNames(t *testing.T) {
+	l, long := &library{}, strings.Repeat("长", 70)
+	adoptText(t, l, "rule-providers:\n"+
+		"  "+long+"A: {type: inline, behavior: domain, payload: [a.com]}\n"+
+		"  "+long+"B: {type: inline, behavior: domain, payload: [b.com]}\n"+
+		"rules: [\"RULE-SET,"+long+"A,DIRECT\", \"RULE-SET,"+long+"B,DIRECT\"]\n")
+	want := []string{strings.Repeat("长", 64), strings.Repeat("长", 62) + " 2"}
+	var got []string
+	for _, set := range l.sets {
+		got = append(got, set.Name)
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("names: %q", got)
+	}
+}
+
 func TestAdoptRewrites(t *testing.T) {
 	// A config on one line is written anew.
 	l := &library{}
 	out := adoptText(t, l, `{rule-providers: {cn: {type: http, behavior: domain, url: "https://rules.test/cn.txt"}}, rules: ["RULE-SET,cn,DIRECT", "MATCH,DIRECT"]}`)
-	if c := mustParse(t, out); len(c.Rules) != 2 || c.RuleProviders[0].URL != "mio://rulesets/s1" {
-		t.Errorf("adopted:\n%s", out)
+	diff(t, out, `rule-providers:
+  cn: {type: http, url: mio://rulesets/s1}
+rules:
+  - "RULE-SET,cn,DIRECT"
+  - "MATCH,DIRECT"
+`)
+
+	// So are line ends, and what is written the way YAML asks for.
+	l = &library{}
+	out = adoptText(t, l, "\ufeffmode: rule # 模式\r\nunified-delay: true\r\nproxy-providers:\r\n  a: {type: file, url: 'https://a.test/?a=1', path: \"x y\"}\r\n  b: {type: http, url: 'https://b.test/?b=1'}\r\n")
+	diff(t, out, `mode: rule # 模式
+proxy-providers:
+  a: {type: file, url: 'https://a.test/?a=1', path: "x y"}
+  b: {type: http, url: mio://sources/n1}
+mihomo:
+  unified-delay: true
+`)
+	if want := "https://b.test/?b=1"; l.sources[0].Spec.URL != want {
+		t.Errorf("address %q, want %q", l.sources[0].Spec.URL, want)
 	}
 
 	// What only the moved ones shared goes with them.
@@ -194,9 +372,39 @@ rules:
   - RULE-SET,lan,DIRECT,no-resolve
   - MATCH,DIRECT
 `)
-	if l.sets[0].Spec != (ruleset.Spec{Name: "lan", Kind: ruleset.Remote, Behavior: "ipcidr", URL: "https://rules.test/lan.txt", Interval: 60}) {
+	if l.sets[0].Spec != (ruleset.Spec{Name: "lan", Kind: ruleset.Remote, URL: "https://rules.test/lan.txt", Interval: 60}) {
 		t.Errorf("merged provider: %+v", l.sets[0].Spec)
 	}
+
+	// Nor does what was shared get lost that nothing uses yet.
+	out = adoptText(t, &library{}, `# 备用的写法
+spare: &spare
+  # 慢一点
+  interval: 600
+auto: &auto {type: select, filter: 港}
+more: &more {<<: *auto, exclude-filter: 日}
+inside: {one: &one 1, two: *auto}
+rule-providers:
+  a: &a {type: http, behavior: domain, url: "https://rules.test/a.txt"}
+sing-box:
+  x: *a
+proxy-groups:
+  - {name: G, <<: *auto, proxies: [DIRECT]}
+`)
+	diff(t, out, `# 备用的写法
+spare: &spare
+  # 慢一点
+  interval: 600
+auto: &auto {type: select, filter: 港}
+more: &more {<<: *auto, exclude-filter: 日}
+inside: {one: &one 1, two: *auto}
+rule-providers:
+  a: {type: http, url: mio://rulesets/s1}
+sing-box:
+  x: {type: http, behavior: domain, url: "https://rules.test/a.txt"}
+proxy-groups:
+  - {name: G, <<: *auto, proxies: [DIRECT]}
+`)
 
 	// Something else says the same as what moved: it is written out there.
 	out = adoptText(t, &library{}, `rule-providers:
@@ -232,7 +440,7 @@ rules:
 }
 
 // A profile shared from another Mio writes the sets of its library out, with
-// what the library says about them (web/src/components/distribution/share.ts).
+// what the library says about them (web/src/components/profiles/share.ts).
 func TestImportSharedProfile(t *testing.T) {
 	l := &library{}
 	out := importText(t, l, `rule-providers:
@@ -253,8 +461,8 @@ rules:
   - MATCH,DIRECT
 `)
 	want := []ruleset.Spec{
-		{Name: "广告拦截", Note: "拦截广告和跟踪", Kind: ruleset.Remote, Behavior: "domain", URL: "https://example.com/ads.txt?key=abc", Interval: 43200},
-		{Name: "公司", Kind: ruleset.Manual, Behavior: "classical", Text: "DOMAIN-SUFFIX,corp.example\nIP-CIDR,10.8.0.0/16,no-resolve"},
+		{Name: "广告拦截", Note: "拦截广告和跟踪", Kind: ruleset.Remote, URL: "https://example.com/ads.txt?key=abc", Interval: 43200},
+		{Name: "公司", Kind: ruleset.Manual, Text: "DOMAIN-SUFFIX,corp.example\nIP-CIDR,10.8.0.0/16,no-resolve"},
 	}
 	if len(l.sets) != len(want) {
 		t.Fatalf("sets %+v\n%s", l.sets, out)
@@ -295,6 +503,13 @@ func TestImportGroupsRules(t *testing.T) {
   # 这一行太长了，不像一个名字，更像是一段说明文字而已，所以保持原样
   - "DOMAIN-SUFFIX,a.test,DIRECT"
 
+  # 流媒体
+  # - DOMAIN-SUFFIX,video.test,DIRECT
+  - DOMAIN-SUFFIX,music.test,DIRECT
+
+  # - DOMAIN-SUFFIX,tv.test,DIRECT
+  - DOMAIN-SUFFIX,radio.test,DIRECT
+
   # 国内
   - GEOSITE,cn,DIRECT
   # 没有匹配到的都走这里
@@ -303,7 +518,9 @@ func TestImportGroupsRules(t *testing.T) {
 `
 	diff(t, importText(t, &library{}, text), `rules:
   - DOMAIN,first.test,DIRECT
+
   # 大标题
+
   - name: 广告
     note: 拦截广告和跟踪，see also the list below
     rules:
@@ -311,8 +528,18 @@ func TestImportGroupsRules(t *testing.T) {
         note: 全部
       # - DOMAIN,off.test,REJECT
       - DOMAIN-REGEX,^ads\.,REJECT
-      # 这一行太长了，不像一个名字，更像是一段说明文字而已，所以保持原样
-      - "DOMAIN-SUFFIX,a.test,DIRECT"
+
+  # 这一行太长了，不像一个名字，更像是一段说明文字而已，所以保持原样
+  - "DOMAIN-SUFFIX,a.test,DIRECT"
+
+  - name: 流媒体
+    rules:
+      # - DOMAIN-SUFFIX,video.test,DIRECT
+      - DOMAIN-SUFFIX,music.test,DIRECT
+
+      # - DOMAIN-SUFFIX,tv.test,DIRECT
+      - DOMAIN-SUFFIX,radio.test,DIRECT
+
   - name: 国内
     rules:
       - GEOSITE,cn,DIRECT
@@ -324,6 +551,86 @@ func TestImportGroupsRules(t *testing.T) {
 	diff(t, adoptText(t, &library{}, text), text)
 }
 
+// Rules that are commented out are in the groups they would be in without that.
+func TestImportGroupsRulesThatAreOff(t *testing.T) {
+	diff(t, importText(t, &library{}, `rules:
+  # - DOMAIN,zero.test,DIRECT
+  # 广告
+  - DOMAIN,ad.test,REJECT
+  # - DOMAIN,ad2.test,REJECT
+  # 国内
+  - DOMAIN,cn.test,DIRECT
+  # - DOMAIN,cn2.test,DIRECT
+
+  # - DOMAIN,cn3.test,DIRECT
+
+  # 电报
+  # - DOMAIN,t.test,PROXY
+
+  # 公司
+  - DOMAIN,work.test,DIRECT
+  # - DOMAIN,work2.test,DIRECT
+
+  # 这一行太长了，不像一个名字，更像是一段说明文字而已，所以保持原样
+  - DOMAIN,other.test,DIRECT
+
+  # 游戏
+  - DOMAIN,game.test,DIRECT
+  # - DOMAIN,game2.test,DIRECT
+  # 其余的
+  - MATCH,DIRECT
+`), `rules:
+  # - DOMAIN,zero.test,DIRECT
+  - name: 广告
+    rules:
+      - DOMAIN,ad.test,REJECT
+      # - DOMAIN,ad2.test,REJECT
+  - name: 国内
+    rules:
+      - DOMAIN,cn.test,DIRECT
+      # - DOMAIN,cn2.test,DIRECT
+
+      # - DOMAIN,cn3.test,DIRECT
+
+  # 电报
+  # - DOMAIN,t.test,PROXY
+
+  - name: 公司
+    rules:
+      - DOMAIN,work.test,DIRECT
+      # - DOMAIN,work2.test,DIRECT
+
+  # 这一行太长了，不像一个名字，更像是一段说明文字而已，所以保持原样
+  - DOMAIN,other.test,DIRECT
+
+  - name: 游戏
+    rules:
+      - DOMAIN,game.test,DIRECT
+      # - DOMAIN,game2.test,DIRECT
+  # 其余的
+  - MATCH,DIRECT
+`)
+	diff(t, importText(t, &library{}, `rules:
+  # 广告
+  # - 'DOMAIN,ad.test,REJECT'
+  - 'DOMAIN,ad2.test,REJECT'
+  # - "DOMAIN,ad3.test,REJECT"
+  # 国内
+  - 'DOMAIN,cn.test,DIRECT'
+`), `rules:
+  - name: 广告
+    rules:
+      # - 'DOMAIN,ad.test,REJECT'
+      - 'DOMAIN,ad2.test,REJECT'
+      # - "DOMAIN,ad3.test,REJECT"
+  - name: 国内
+    rules:
+      - 'DOMAIN,cn.test,DIRECT'
+`)
+	diff(t, importText(t, &library{}, "rules:\n  # 国内\n  - DOMAIN,cn.test,DIRECT\n  # - DOMAIN,cn2.test,DIRECT\n  # 完\n"),
+		"rules:\n  - name: 国内\n    rules:\n      - DOMAIN,cn.test,DIRECT\n      # - DOMAIN,cn2.test,DIRECT\n  # 完\n")
+}
+
 func TestAdoptKeepsUnmovable(t *testing.T) {
 	text := "rule-providers:\n  f: {type: file, path: ./f.yaml, behavior: domain}\nrules:\n  - RULE-SET,f,DIRECT\n  - SUB-RULE,(NETWORK,tcp),x\n  - MATCH,DIRECT\n"
 	out, err := Adopt([]byte(text), refuse(t))
@@ -333,20 +640,44 @@ func TestAdoptKeepsUnmovable(t *testing.T) {
 }
 
 func TestHeading(t *testing.T) {
-	cases := []struct{ comment, name, note, above string }{
-		{"", "", "", ""},
-		{"#", "", "", ""},
-		{"# 名称", "名称", "", ""},
-		{"# ==== 广告 ====\n# 拦截广告", "广告", "拦截广告", ""},
-		{"# Old section\n\n# Stripe\n# Payments and the\n# risk scripts", "Stripe", "Payments and the risk scripts", "# Old section"},
-		{"# 这一行太长了，不像一个名字，更像是一段说明文字而已", "", "", ""},
-		{"# a, b", "a, b", "", ""},
-		{"# 关闭\n# - DOMAIN,a.test,DIRECT", "", "", ""},
-		{"#DOMAIN,a.test,DIRECT", "", "", ""},
+	cases := []struct {
+		comment string
+		title
+	}{
+		{"", title{}},
+		{"\n", title{}},
+		{"#\n", title{}},
+		{"# ------\n", title{}},
+		{"# 名称\n", title{name: "名称"}},
+		{"# ==== 广告 ====\n# 拦截广告\n", title{name: "广告", note: "拦截广告"}},
+		{"\n# ------\n# 广告\n# ------\n#\n# 拦截广告\n", title{name: "广告", note: "拦截广告", above: "\n"}},
+		{"\n# Old section\n\n# Stripe\n# Payments and the\n# risk scripts\n",
+			title{name: "Stripe", note: "Payments and the risk scripts", above: "\n# Old section\n\n"}},
+		// Also with a blank line below it, and with what is drawn there.
+		{"\n# 名称\n\n", title{name: "名称", above: "\n"}},
+		{"# 名称\n\n# ------\n", title{name: "名称"}},
+		{"# 这一行太长了，不像一个名字，更像是一段说明文字而已\n", title{}},
+		{"\n# 这一行太长了，不像一个名字，更像是一段说明文字而已\n", title{apart: true}},
+		{"# a, b\n", title{name: "a, b"}},
+		// Rules that are commented out are no words about the others.
+		{"#DOMAIN,a.test,DIRECT\n", title{}},
+		{"\n# - DOMAIN,a.test,DIRECT\n", title{}},
+		{"\n# 名称\n# 说明\n\n# - DOMAIN,a.test,DIRECT\n\n# DOMAIN,b.test,DIRECT\n",
+			title{name: "名称", note: "说明", above: "\n", below: "# - DOMAIN,a.test,DIRECT\n# DOMAIN,b.test,DIRECT\n"}},
+		// They have comments of their own, and what is long is about a few.
+		{"# 广告\n# - DOMAIN,a.test,REJECT\n# 国内\n# - DOMAIN,b.test,DIRECT\n",
+			title{name: "国内", above: "# 广告\n# - DOMAIN,a.test,REJECT\n", below: "# - DOMAIN,b.test,DIRECT\n"}},
+		{"# 国内\n# - DOMAIN,a.test,DIRECT\n# 这一行太长了，不像一个名字，更像是一段说明文字而已\n",
+			title{name: "国内", below: "# - DOMAIN,a.test,DIRECT\n# 这一行太长了，不像一个名字，更像是一段说明文字而已\n"}},
+		{"# 国内\n# - DOMAIN,a.test,DIRECT\n\n# 这一行太长了，不像一个名字，更像是一段说明文字而已\n", title{apart: true}},
+		// As they are written in a list, also for other apps.
+		{"# - \"DOMAIN,a.test,DIRECT\"\n#- 'DOMAIN,b.test,DIRECT' # 说明\n# - URL-REGEX,^a,REJECT\n", title{}},
+		{"# - 广告\n", title{name: "广告"}},
+		{"# AI, 流媒体\n", title{name: "AI, 流媒体"}},
 	}
 	for _, tc := range cases {
-		if name, note, above := heading(tc.comment); name != tc.name || note != tc.note || above != tc.above {
-			t.Errorf("%q: %q %q %q, want %q %q %q", tc.comment, name, note, above, tc.name, tc.note, tc.above)
+		if got := heading(tc.comment); got != tc.title {
+			t.Errorf("%q: %+v, want %+v", tc.comment, got, tc.title)
 		}
 	}
 }
@@ -422,7 +753,7 @@ proxy-providers:
       additional-prefix: "✈ "
       udp: true
       dialer-proxy: 家宽
-    health-check: {enable: true, url: https://cp.test/204}
+    health-check: {enable: true, url: https://cp.test/204, interval: 600, lazy: false}
   friends:
     type: inline
     payload:
@@ -432,8 +763,9 @@ proxy-providers:
 
 proxy-groups:
   - {name: 节点选择, type: select, include-all: true}
-  - {name: 回家, type: select, proxies: [家宽, 公司, DIRECT]}
+  - {name: 回家, type: select, proxies: [家宽, " 公司 ", DIRECT]}
   - {name: 机场, type: url-test, use: [airport]}
+  - {name: 自己测, type: fallback, include-all: true, url: https://own.test, interval: 60}
 
 rules:
   - GEOIP,private,家宽
@@ -442,19 +774,20 @@ rules:
 	want := `mode: rule
 
 proxy-providers:
+  # 自建
+  # 家里和公司的机器
+  家里: {type: http, url: mio://sources/n3}
   # 机场
   airport: {type: http, url: mio://sources/n1, dialer-proxy: 家宽}
   friends: {type: http, url: mio://sources/n2}
   mine: {type: http, url: mio://sources/old}
   dev: {type: file, path: ./x.yaml}
-  # 自建
-  # 家里和公司的机器
-  家里: {type: http, url: mio://sources/n3}
 
 proxy-groups:
   - {name: 节点选择, type: select, include-all: true}
-  - {name: 回家, type: select, proxies: [家宽, 公司, DIRECT]}
-  - {name: 机场, type: url-test, use: [airport]}
+  - {name: 回家, type: select, proxies: [家宽, "公司", DIRECT]}
+  - {name: 机场, type: url-test, use: [airport], url: https://cp.test/204, interval: 600, mihomo: {lazy: false}}
+  - {name: 自己测, type: fallback, include-all: true, url: https://own.test, interval: 60, mihomo: {lazy: false}}
 
 rules:
   - GEOIP,private,家宽
@@ -462,8 +795,8 @@ rules:
 `
 	diff(t, out, want)
 	wantSources := []source.Spec{
-		{Name: "airport", Kind: source.Subscription, URL: "https://sub.test/a?token=x", Interval: 3600, Filter: "港|日",
-			Prefix: "✈ ", Set: map[string]bool{"udp": true}},
+		{Name: "airport", Kind: source.Subscription, URL: "https://sub.test/a?token=x", Interval: 3600,
+			Processing: node.Processing{Filter: "港|日", ExcludeFilter: node.Notices, Prefix: "✈ ", Set: map[string]bool{"udp": true}}},
 		{Name: "friends", Kind: source.Nodes, Nodes: "- {name: 朋友, type: ss, server: 1.1.1.1, port: 1, cipher: aes-128-gcm, password: x}"},
 		{Name: "家里", Kind: source.Nodes, Nodes: "- {name: 家宽, type: socks5, server: 10.0.0.1, port: 1080}\n" +
 			"- name: 公司\n  type: http\n  server: 10.8.0.1\n  port: 3128 # 代理端口"},
@@ -479,7 +812,7 @@ rules:
 	// Nodes that moved are named as before.
 	c := mustParse(t, out)
 	placed := placedNodes(c, map[string][]string{"airport": {"✈ 港"}, "friends": {"朋友"}, "mine": {"旧"}, "家里": {"家宽", "公司"}})
-	for _, d := range c.Check(placed) {
+	for _, d := range placed.Check() {
 		if !strings.Contains(d.Message, "dev") {
 			t.Errorf("after adopting: %s", d.Message)
 		}
@@ -487,6 +820,163 @@ rules:
 	// The same nodes are the source the library has.
 	adoptText(t, l, "proxies:\n  - {name: 朋友, type: ss, server: 1.1.1.1, port: 1, cipher: aes-128-gcm, password: x}\n")
 	if len(l.sources) != 3 {
+		t.Errorf("sources: %+v", l.sources)
+	}
+
+	// The comment behind the key says what the nodes are, wherever they start.
+	for _, nodes := range []string{
+		"proxies: # 朋友的\n  - {name: a, type: ss, server: 1.1.1.1, port: 1, cipher: aes-128-gcm, password: x}\n",
+		"proxies: [{name: a, type: ss, server: 1.1.1.1, port: 1, cipher: aes-128-gcm, password: x}] # 朋友的\n",
+	} {
+		l := &library{}
+		diff(t, adoptText(t, l, "# 节点\n"+nodes), `# 节点
+proxy-providers:
+  # 朋友的
+  家里: {type: http, url: mio://sources/n1}
+`)
+		if want := "- {name: a, type: ss, server: 1.1.1.1, port: 1, cipher: aes-128-gcm, password: x}"; l.sources[0].Spec.Nodes != want {
+			t.Errorf("nodes: %q", l.sources[0].Spec.Nodes)
+		}
+	}
+}
+
+// The first section of providers has the place and the title of the nodes it
+// has now. Nodes that come later have a title of their own among them.
+func TestAdoptNodesUnderTitles(t *testing.T) {
+	const nodes = "proxies:\n  - {name: a, type: ss, server: 1.1.1.1, port: 1, cipher: aes-128-gcm, password: x}\n"
+	const settings = "mode: rule\n\n"
+	const groups = "\n# ---- 策略组 ----\nproxy-groups:\n  - {name: G, type: select, include-all: true}\n"
+	l := &library{}
+	once := adoptText(t, l, settings+"# ---- 节点 ----\n"+nodes+groups)
+	diff(t, once, settings+`# ---- 节点 ----
+proxy-providers:
+  家里: {type: http, url: mio://sources/n1}
+`+groups)
+	more := strings.ReplaceAll(nodes, "a, type", "b, type")
+	diff(t, adoptText(t, l, strings.Replace(once, "\n# ---- 策略组", "\n# 朋友的\n"+more+"\n# ---- 策略组", 1)), settings+`# ---- 节点 ----
+proxy-providers:
+  # 朋友的
+  家里 2: {type: http, url: mio://sources/n2}
+  家里: {type: http, url: mio://sources/n1}
+`+groups)
+	// Below the groups as well.
+	l = &library{}
+	diff(t, adoptText(t, l, strings.TrimPrefix(groups, "\n")+"\n# 节点\n"+nodes), strings.TrimPrefix(groups, "\n")+`
+# 节点
+proxy-providers:
+  家里: {type: http, url: mio://sources/n1}
+`)
+}
+
+// Nodes the config has already do not come twice, however often they are
+// pasted.
+func TestAdoptNodesAgain(t *testing.T) {
+	const nodes = "proxies:\n  - {name: a, type: ss, server: 1.1.1.1, port: 1, cipher: aes-128-gcm, password: x}\n"
+	l := &library{}
+	rest := "proxy-groups:\n  - {name: G, type: select, include-all: true}\n"
+	once := adoptText(t, l, nodes+rest)
+	diff(t, adoptText(t, l, nodes+once), once)
+	// A part of them, or under other names, they are something else.
+	some := strings.Replace(once, "mio://sources/n1", "mio://sources/n1, filter: b", 1)
+	diff(t, adoptText(t, l, nodes+some), strings.Replace(some, "proxy-providers:\n", "proxy-providers:\n  家里 2: {type: http, url: mio://sources/n1}\n", 1))
+	if len(l.sources) != 1 {
+		t.Errorf("sources: %+v", l.sources)
+	}
+}
+
+// A subscription the library has is that one, whether or not it leaves out
+// what new ones do.
+// What the library has already need not have the comments of a config that
+// brings the same.
+func TestAdoptKnownKeepsComments(t *testing.T) {
+	const a, b = "{name: A, type: ss, server: a.example, port: 1, cipher: none, password: x}", "{name: B, type: ss, server: b.example, port: 1, cipher: none, password: x}"
+	l := &library{
+		sources: []Item[source.Spec]{{"n1", "家里", source.Spec{Name: "家里", Kind: source.Nodes, Nodes: "- " + a}},
+			{"n2", "公司", source.Spec{Name: "公司", Kind: source.Nodes, Nodes: "- " + b + " # 别动"}}},
+		sets: []Item[ruleset.Spec]{{"s1", "广告", ruleset.Spec{Name: "广告", Kind: ruleset.Manual, Text: "DOMAIN,ads.test # 已知"}}},
+	}
+	proxies := `
+# 我的节点
+proxies: # 都在这里
+  # 客厅
+  - ` + a + ` # 家里的
+  #
+  # - ` + b + `
+`
+	text := `mode: rule
+` + proxies + `
+proxy-providers:
+  office:
+    type: inline
+    payload:
+      # 二楼
+      - ` + b + ` # 别动
+rule-providers:
+  ads:
+    type: inline
+    behavior: classical
+    payload:
+      # 只有一条
+      - DOMAIN,ads.test # 已知
+      # - DOMAIN,more.test
+rules: ["RULE-SET,ads,REJECT", "MATCH,DIRECT"]
+`
+	once := adoptText(t, l, text)
+	diff(t, once, `mode: rule
+
+proxy-providers:
+  # 我的节点
+  # 都在这里
+  # 客厅
+  # 家里的
+  # - `+b+`
+  家里: {type: http, url: mio://sources/n1}
+  # 二楼
+  office: {type: http, url: mio://sources/n2}
+rule-providers:
+  # 只有一条
+  # - DOMAIN,more.test
+  ads: {type: http, url: mio://rulesets/s1}
+rules: ["RULE-SET,ads,REJECT", "MATCH,DIRECT"]
+`)
+	// Those that are pasted again are there already.
+	diff(t, adoptText(t, l, once+proxies), once)
+	diff(t, adoptText(t, l, once+strings.Replace(proxies, "客厅", "阳台", 1)), strings.Replace(once, "  家里:", "  # 阳台\n  家里:", 1))
+	if len(l.sources) != 2 || len(l.sets) != 1 {
+		t.Errorf("added: %+v %+v", l.sources, l.sets)
+	}
+}
+
+// What stays keeps its look, also when a config ends in the middle of a text.
+func TestAdoptWithoutLastLineBreak(t *testing.T) {
+	diff(t, adoptText(t, &library{}, "unified-delay: true\nmode:   rule\nsing-box:\n  certificate:\n    certificate: |\n      A\n      B"),
+		"mode:   rule\nmihomo:\n  unified-delay: true\nsing-box:\n  certificate:\n    certificate: |\n      A\n      B\n")
+	const tidy = "mode:   rule"
+	diff(t, adoptText(t, &library{}, tidy), tidy)
+}
+
+// What counts of a payload is what the library makes of it, such as the rules
+// next to each other of a list that has lost its line breaks.
+func TestAdoptPayloadOnOneLine(t *testing.T) {
+	l := &library{}
+	diff(t, adoptText(t, l, "rule-providers:\n  a: {type: inline, payload: [\"DOMAIN,a.test DOMAIN,b.test\"]}\n"),
+		"rule-providers:\n  a: {type: http, url: mio://rulesets/s1}\n")
+	if got, want := l.sets[0].Spec.Text, "DOMAIN,a.test\nDOMAIN,b.test"; got != want {
+		t.Errorf("list %q, want %q", got, want)
+	}
+}
+
+func TestAdoptKnownSubscription(t *testing.T) {
+	l := &library{sources: []Item[source.Spec]{{ID: "old", Name: "机场", Spec: source.Spec{Name: "机场", Kind: source.Subscription, URL: "https://sub.test/a"}}}}
+	out := adoptText(t, l, `proxy-providers:
+  一: {type: http, url: "https://sub.test/a"}
+  二: {type: http, url: "https://sub.test/a", exclude-filter: 美}
+`)
+	diff(t, out, `proxy-providers:
+  一: {type: http, url: mio://sources/old}
+  二: {type: http, url: mio://sources/n2}
+`)
+	if len(l.sources) != 2 || l.sources[1].Spec.ExcludeFilter != "美" {
 		t.Errorf("sources: %+v", l.sources)
 	}
 }
@@ -512,10 +1002,10 @@ rules:
 		t.Errorf("provider %+v, source %+v", c.ProxyProviders[0], l.sources[0])
 	}
 	g := c.Groups[0]
-	if g.IncludeAllProxies || !slices.Equal(g.Use, []string{key}) || g.Filter != "a" || g.Type != "select" {
+	if g.AllProxies || !slices.Equal(g.Use, []string{key}) || g.Filter != "a" || g.Type != "select" {
 		t.Errorf("group G: %+v\n%s", g, out)
 	}
-	if h := c.Groups[1]; !h.IncludeAllProviders || len(h.Use) != 0 {
+	if h := c.Groups[1]; !h.All || len(h.Use) != 0 || !strings.Contains(out, "{name: 家里, type: select, include-all: true}") {
 		t.Errorf("group 家里: %+v", h)
 	}
 }
@@ -534,15 +1024,80 @@ proxy-groups:
   - {name: 全部, type: select, include-all: true}
   - {name: 甲, type: select, proxies: [a], include-all-providers: false}
 `)
+	// Its own nodes come first, as on Mihomo.
 	diff(t, out, `proxy-providers:
+  家里: {type: http, url: mio://sources/n3}
   机场: {type: http, url: mio://sources/n1, dialer-proxy: 乙}
   friends: {type: http, url: mio://sources/n2, dialer-proxy: 甲}
-  家里: {type: http, url: mio://sources/n3}
 proxy-groups:
-  - {name: 机场节点, type: select, use: [friends, 机场], filter: 港}
-  - {name: 自己的, type: select, use: [friends, 家里]}
+  - {name: 机场节点, type: select, use: [机场, friends], filter: 港}
+  - {name: 自己的, type: select, use: [家里, friends]}
   - {name: 全部, type: select, include-all: true}
-  - {name: 甲, type: select, proxies: [a], include-all-providers: false}
+  - {name: 甲, type: select, proxies: [a]}
+`)
+	// Without nodes of its own, a config draws them all from its providers.
+	out = adoptText(t, &library{}, `proxy-providers:
+  机场: {type: http, url: https://sub.test/a}
+proxy-groups:
+  - {name: 一, type: select, include-all: false, include-all-providers: true, filter: 港}
+  - {name: 二, type: select, use: [机场], include-all-proxies: true}
+  - {name: 三, type: select, include-all-proxies: true}
+`)
+	diff(t, out, `proxy-providers:
+  机场: {type: http, url: mio://sources/n1}
+proxy-groups:
+  - {name: 一, type: select, include-all: true, filter: 港}
+  - {name: 二, type: select, use: [机场]}
+  - {name: 三, type: select, proxies: [DIRECT]}
+`)
+	// With nothing to draw from at all, it takes what there will be.
+	out = adoptText(t, &library{}, "proxy-groups:\n  - {name: 一, type: select, include-all-proxies: true}\n")
+	diff(t, out, "proxy-groups:\n  - {name: 一, type: select, include-all: true}\n")
+}
+
+// The key that says what several did has the comments of all of them.
+func TestAdoptKeepsCommentsOfGroups(t *testing.T) {
+	out := adoptText(t, &library{}, `proxies:
+  - {name: a, type: ss, server: 1.1.1.1, port: 1, cipher: aes-128-gcm, password: x}
+proxy-providers:
+  机场: {type: http, url: https://sub.test/a}
+proxy-groups:
+  - name: 一
+    type: select
+    # 所有机场
+    include-all-providers: true # 自动加入
+    filter: 港
+  - name: 二
+    type: select
+    use: [机场] # 主力
+    # 和自己的
+    include-all-proxies: true # 备用
+    url: https://a.test
+  - name: 三
+    type: select
+    include-all-proxies: true # 自己的
+    # 机场的
+    include-all-providers: true
+`)
+	diff(t, out, `proxy-providers:
+  家里: {type: http, url: mio://sources/n2}
+  机场: {type: http, url: mio://sources/n1}
+proxy-groups:
+  - name: 一
+    type: select
+    # 所有机场
+    use: [机场] # 自动加入
+    filter: 港
+  - name: 二
+    type: select
+    # 和自己的
+    # 备用
+    use: [家里, 机场] # 主力
+    url: https://a.test
+  - name: 三
+    type: select
+    # 机场的
+    include-all: true # 自己的
 `)
 }
 
@@ -571,9 +1126,9 @@ rules: ["RULE-SET,ads,REJECT", "MATCH,G"] # 规则
 
 mihomo: {unified-delay: true, tcp-concurrent: true}
 proxy-providers:
+  家里: {type: http, url: mio://sources/n2}
   # 机场
   sub: {type: http, url: mio://sources/n1}
-  家里: {type: http, url: mio://sources/n2}
 rule-providers:
   ads: {type: http, url: mio://rulesets/s1}
 proxy-groups:
@@ -609,20 +1164,223 @@ mihomo:
 
 func TestAdoptKeepsUnmovableNodes(t *testing.T) {
 	for _, text := range []string{
-		"proxies:\n  - {name: a, type: direct}\n  - {name: a, type: direct}\n",
 		"proxies:\n  - {name: DIRECT, type: direct}\n",
-		// One no client could use keeps the others.
-		"proxies:\n  - {name: a, type: direct}\n  - {name: b, type: ss}\n",
-		"proxies:\n  - {name: a, type: direct}\n  - b\n",
+		"proxies:\n  - {name: b, type: ss}\nproxy-groups:\n  - {name: G, type: select, include-all-proxies: true}\n",
 		"proxy-providers:\n  p: {type: http, url: \"https://a.test/sub\", override: {up: 10}}\n",
 		"proxy-providers:\n  p: {type: inline, payload: [{name: x}]}\n",
 		"proxy-providers:\n  p: {type: inline, payload: [x]}\n",
 		"proxy-providers:\n  p: {type: http, url: \"mio://sources/\"}\n",
+		// Nor can one that would lose what it says.
+		"proxy-providers:\n  p: {type: http, url: \"https://a.test/sub\", filter: [港, 日]}\n",
+		"proxy-providers:\n  p: {type: http, url: \"https://a.test/sub\", override: 港}\n",
 	} {
 		if out, err := Adopt([]byte(text), refuse(t)); err != nil || string(out.Text) != text {
 			t.Errorf("changed what cannot move: %v\n%s", err, out.Text)
 		}
 	}
+}
+
+// Subscriptions move with the way to test their nodes, whether or not any node
+// of the config does.
+func TestAdoptHealthChecksWithoutNodes(t *testing.T) {
+	const providers = `proxy-providers:
+  A: {type: http, url: "https://a.test/sub", health-check: {enable: true, url: https://cp.test/204, interval: 60}}
+  B: {type: http, url: "https://b.test/sub"}
+proxy-groups:
+`
+	for _, tt := range []struct{ proxies, group, want string }{
+		{"", "include-all-providers: true", "include-all: true, "},
+		{"  - {name: x, type: gone}\n", "include-all-providers: true", "use: [A, B], "},
+		{"  - {name: x, type: gone}\n", "include-all-providers: true, include-all-proxies: true", "include-all: true, "},
+		{"  - {name: x, type: gone}\n", "include-all-providers: true, include-all-proxies: false", "use: [A, B], "},
+		// What it draws from there has no name yet.
+		{"  - {name: x, type: gone}\n", "use: [A], include-all-proxies: true", "use: [A], include-all-proxies: true, "},
+		{"  - {name: x, type: gone}\n", "use: [A], include-all-proxies: false", "use: [A], "},
+		{"  - {name: x, type: gone}\n", "use: [B]", "use: [B]"},
+	} {
+		if tt.proxies != "" {
+			tt.proxies = "proxies:\n" + tt.proxies
+		}
+		out, err := Adopt([]byte(tt.proxies+providers+"  - {name: G, type: url-test, "+tt.group+"}\n"), (&library{}).lib())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.HasSuffix(tt.want, ", ") {
+			tt.want += "url: https://cp.test/204, interval: 60"
+		}
+		diff(t, string(out.Text), tt.proxies+`proxy-providers:
+  A: {type: http, url: mio://sources/n1}
+  B: {type: http, url: mio://sources/n2}
+proxy-groups:
+  - {name: G, type: url-test, `+tt.want+"}\n")
+	}
+}
+
+// Nodes nobody could use do not keep the others from moving.
+// Nodes may be given by the links they are shared by.
+func TestAdoptLinks(t *testing.T) {
+	l := &library{}
+	out, err := Adopt([]byte(`proxies:
+  # 家里
+  - trojan://pw@a.test:443?sni=b.test#%E5%AE%B6 # 备用
+  - {name: B, type: ss, server: b.test, port: 1, cipher: none, password: x}
+  - "ss://bm9uZTpwdw==@[2001:db8::1]:8388#C D"
+  - trojan://a.test:443#E
+  - https://a.test/sub?token=secret
+  - trojan://pw@a.test:443#F trojan://pw@b.test:443#G
+proxy-providers:
+  in: {type: inline, payload: ["socks5://c.test:1080#S"]}
+proxy-groups:
+  - {name: X, type: select, proxies: [家, B, C D], use: [in]}
+rules: ["MATCH,X"]
+`), l.lib())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `proxies:
+  - trojan://a.test:443#E
+  - https://a.test/sub?token=secret
+  - trojan://pw@a.test:443#F trojan://pw@b.test:443#G
+proxy-providers:
+  家里: {type: http, url: mio://sources/n2}
+  in: {type: http, url: mio://sources/n1}
+proxy-groups:
+  - {name: X, type: select, proxies: [家, B, C D], use: [in]}
+rules: ["MATCH,X"]
+`
+	if string(out.Text) != want {
+		t.Errorf("got\n%s", out.Text)
+	}
+	var nodes []string
+	for _, src := range l.sources {
+		nodes = append(nodes, src.Spec.Nodes)
+	}
+	if want := []string{"- {name: S, type: socks5, server: c.test, port: 1080}", `# 家里
+- {name: 家, type: trojan, server: a.test, port: 443, client-fingerprint: chrome, password: pw, sni: b.test, udp: true} # 备用
+- {name: B, type: ss, server: b.test, port: 1, cipher: none, password: x}
+- {name: C D, type: ss, server: '2001:db8::1', port: 8388, cipher: none, password: pw, udp: true}`}; !slices.Equal(nodes, want) {
+		t.Errorf("in the library:\n%s", strings.Join(nodes, "\n---\n"))
+	}
+	var got []string
+	for _, d := range placedNodes(mustParse(t, string(out.Text)), map[string][]string{"家里": {"家", "B", "C D"}, "in": {"S"}}).Check() {
+		got = append(got, d.Message)
+	}
+	const stays = "，无法导入节点库，请修改或删除"
+	if want := []string{"节点「E」：缺少密码" + stays, "节点「https://…」：这是网址，不是节点链接" + stays, "有一项：一项只能写一个节点" + stays}; !slices.Equal(got, want) {
+		t.Errorf("problems: %q", got)
+	}
+}
+
+func TestAdoptLeavesUnusableNodes(t *testing.T) {
+	l := &library{}
+	out, err := Adopt([]byte(`mode: rule
+base: &base {type: ss, server: example.com}
+# 我的节点
+proxies:
+  - {name: a, type: direct}
+  # 没有端口
+  - {<<: *base, name: b}
+  - {name: a, type: direct}
+  - c
+  - {name: d, type: direct, dialer-proxy: b}
+proxy-groups:
+  - {name: G, type: select, proxies: [a, b, d]}
+  - {name: All, type: select, include-all-proxies: true}
+`), l.lib())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `mode: rule
+base: &base {type: ss, server: example.com}
+# 我的节点
+proxies:
+  - {name: a, type: direct}
+  # 没有端口
+  - {<<: *base, name: b}
+  - {name: a, type: direct}
+  - c
+proxy-providers:
+  家里: {type: http, url: mio://sources/n1}
+proxy-groups:
+  - {name: G, type: select, proxies: [a, b, d]}
+  - {name: All, type: select, use: [家里]}
+`; string(out.Text) != want {
+		t.Errorf("got\n%s\nwant\n%s", out.Text, want)
+	}
+	if want := "- {name: d, type: direct, dialer-proxy: b}"; len(l.sources) != 1 || l.sources[0].Spec.Nodes != want {
+		t.Errorf("in the library: %+v", l.sources)
+	}
+	c := mustParse(t, string(out.Text))
+	const stays = "，无法导入节点库，请修改或删除"
+	if got, want := messages(placedNodes(c, map[string][]string{"家里": {"d"}}).Check()), []string{"error: 节点名称「a」重复" + stays,
+		"error: 节点「b」：缺少端口" + stays, "error: 节点名称「a」重复" + stays, "error: 有一项：不是节点" + stays}; !slices.Equal(got, want) {
+		t.Errorf("problems: %q, want %q", got, want)
+	}
+	if again, err := Adopt(out.Text, refuse(t)); err != nil || string(again.Text) != string(out.Text) {
+		t.Errorf("again: %v\n%s", err, again.Text)
+	}
+
+	// Once they are put right they go where the others are.
+	l.sources = append(l.sources, Item[source.Spec]{"n2", "家里人", source.Spec{Kind: source.Nodes}}, Item[source.Spec]{"n3", "机场", source.Spec{Kind: source.Subscription}})
+	text := `proxies:
+  - {name: b, type: direct}
+proxy-providers:
+  家里: {type: http, url: mio://sources/n1}
+  家里人: {type: http, url: mio://sources/n2}
+  机场: {type: http, url: mio://sources/n3}
+proxy-groups:
+  - {name: All, type: select, use: [家里, 机场]} # 全部
+  - name: One
+    type: select
+    use: 家里
+  - name: Lines
+    type: select
+    use:
+      - 机场
+      # 自己的
+      - 家里 # 先前的
+      # - 旧的
+  - {name: Others, type: select, use: [家里人, 机场], proxies: [b]}
+  - {name: Everything, type: select, include-all: true}
+`
+	first := adoptText(t, l, text)
+	diff(t, first, `proxy-providers:
+  家里 2: {type: http, url: mio://sources/n4}
+  家里: {type: http, url: mio://sources/n1}
+  家里人: {type: http, url: mio://sources/n2}
+  机场: {type: http, url: mio://sources/n3}
+proxy-groups:
+  - {name: All, type: select, use: [家里, 家里 2, 机场]} # 全部
+  - name: One
+    type: select
+    use: [家里, 家里 2]
+  - name: Lines
+    type: select
+    use:
+      - 机场
+      # 自己的
+      - 家里 # 先前的
+      - 家里 2
+      # - 旧的
+  - {name: Others, type: select, use: [家里人, 机场], proxies: [b]}
+  - {name: Everything, type: select, include-all: true}
+`)
+	// A group that leaves some of them out does so with the next as well.
+	diff(t, adoptText(t, l, `proxies: [{name: c, type: direct}]
+proxy-providers:
+  家里 2: {type: http, url: mio://sources/n4}
+  家里: {type: http, url: mio://sources/n1}
+proxy-groups:
+  - {name: All, type: select, use: [家里, 家里 2]}
+  - {name: Second, type: select, use: [家里 2]}
+`), `proxy-providers:
+  家里 3: {type: http, url: mio://sources/n5}
+  家里 2: {type: http, url: mio://sources/n4}
+  家里: {type: http, url: mio://sources/n1}
+proxy-groups:
+  - {name: All, type: select, use: [家里, 家里 2, 家里 3]}
+  - {name: Second, type: select, use: [家里 2]}
+`)
 }
 
 func TestUseSources(t *testing.T) {
@@ -654,7 +1412,7 @@ func TestUseSources(t *testing.T) {
 	// Those it has stay, wherever they are written.
 	for text, want := range map[string]string{
 		"p: &p\n  mine: {type: http, url: mio://sources/n1}\nproxy-providers: *p\n":          "proxy-providers:\n  mine: {type: http, url: mio://sources/n1}\n  家里: {type: http, url: mio://sources/n2}\n",
-		"p: &p\n  mine: {type: http, url: mio://sources/n1}\nproxy-providers:\n  <<: *p\n":   "proxy-providers:\n  mine: {type: http, url: mio://sources/n1}\n  家里: {type: http, url: mio://sources/n2}\n",
+		"p: &p\n  mine: {type: http, url: mio://sources/n1}\nproxy-providers:\n  <<: *p\n":   "p: &p\n  mine: {type: http, url: mio://sources/n1}\nproxy-providers:\n  <<: *p\n  家里: {type: http, url: mio://sources/n2}\n",
 		"p: &p\n  proxy-providers:\n    mine: {type: http, url: mio://sources/n1}\n<<: *p\n": "proxy-providers:\n  mine: {type: http, url: mio://sources/n1}\n  家里: {type: http, url: mio://sources/n2}\n",
 	} {
 		if out, err := UseSources([]byte(text), refs); err != nil || string(out) != want {

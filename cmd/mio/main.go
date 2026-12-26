@@ -12,10 +12,12 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"sync"
 	"syscall"
 	"time"
 
 	"github.com/imbytecat/mio/internal/auth"
+	"github.com/imbytecat/mio/internal/library"
 	"github.com/imbytecat/mio/internal/logs"
 	"github.com/imbytecat/mio/internal/server"
 	"github.com/imbytecat/mio/internal/store"
@@ -80,8 +82,12 @@ func main() {
 		return
 	}
 	updates := update.New(version)
-	if err = run(*addr, *dir, updates); err == nil {
-		err = updates.RestartIfReady()
+	updated, err := run(*addr, *dir, updates)
+	if err == nil {
+		slog.Info("Mio 已关闭")
+		if updated {
+			err = updates.Restart()
+		}
 	}
 	if err != nil {
 		slog.Error("Mio 异常退出", "error", err)
@@ -96,28 +102,37 @@ func envOr(key, fallback string) string {
 	return fallback
 }
 
-func run(addr, dir string, updates *update.Manager) error {
+// run serves the panel and the devices until it is told to stop, or an update
+// is there to go on with.
+func run(addr, dir string, updates *update.Manager) (updated bool, err error) {
 	listener, err := net.Listen("tcp", addr)
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer listener.Close()
 	st, err := store.Open(dir, true)
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer st.Close()
 	a, err := auth.New(st.DB())
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer a.Close()
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
 	// Each download sets its own deadline.
 	fetcher := upstream.New(ctx, st, &http.Client{})
-	srv := server.New(ctx, st, a, fetcher, web.FS(), updates)
+	lib := library.New(st, fetcher)
+	var keeping sync.WaitGroup
+	defer func() {
+		// The database is in use until then.
+		stop()
+		keeping.Wait()
+		fetcher.Wait()
+	}()
+	srv := server.New(ctx, st, lib, a, web.FS(), updates)
 
 	httpServer := http.Server{Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: time.Minute,
 		ErrorLog: slog.NewLogLogger(slog.Default().Handler(), slog.LevelError)}
@@ -127,6 +142,7 @@ func run(addr, dir string, updates *update.Manager) error {
 		select {
 		case <-ctx.Done():
 		case <-updates.Ready():
+			updated = true
 			stop()
 		}
 		slog.Info("正在关闭 Mio")
@@ -141,7 +157,7 @@ func run(addr, dir string, updates *update.Manager) error {
 	base := panelURL(listener.Addr().(*net.TCPAddr))
 	code, err := a.SetupCode()
 	if err != nil {
-		return err
+		return false, err
 	}
 	data, _ := filepath.Abs(dir)
 	slog.Info("Mio 已启动", "version", version, "listen", listener.Addr().String(), "panel", base, "data", data,
@@ -151,11 +167,10 @@ func run(addr, dir string, updates *update.Manager) error {
 		fmt.Fprintf(os.Stderr, "Mio %s 首次启动：请在 %.0f 分钟内打开下面的链接设置管理员密码（请勿转发）。\n%s#setup=%s\n",
 			version, auth.SetupLifetime.Minutes(), base, code)
 	}
-	go srv.KeepFresh(ctx)
+	keeping.Go(func() { lib.KeepCurrent(ctx) })
 	if err := httpServer.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
-		return err
+		return false, err
 	}
 	<-done
-	slog.Info("Mio 已关闭")
-	return nil
+	return updated, nil
 }

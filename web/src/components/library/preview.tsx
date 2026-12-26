@@ -1,14 +1,58 @@
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
+import { useMemo } from 'react'
 
 import { api, errorMessage } from '@/lib/api'
 import { downloading } from '@/lib/library'
-import type { SourceSpec } from '@/lib/types'
+import type { PreviewNode, SourceSpec } from '@/lib/types'
 import { useDebounced } from '@/lib/use-debounced'
+import { useLast } from '@/lib/use-last'
 import { formatCount } from '@/lib/utils'
 
 import { NodeComparison } from './node-comparison'
 import { SkippedNodes } from './skipped'
+import { StatusText } from './source-status'
 import { downloadHint } from './subscription'
+
+/**
+ * Has the server read a source as it is being edited, once that is `ready`
+ * for it; `id` is '' for a new one. What it cannot read is an error, and the
+ * nodes from before stay as long as they are from the same address.
+ */
+export function usePreview(id: string, spec: SourceSpec, ready: boolean) {
+  // The name changes nothing about the nodes.
+  const json = ready ? JSON.stringify({ ...spec, name: 'x' }) : ''
+  const settled = useDebounced(json, 400)
+  const asked = useMemo(() => (settled ? (JSON.parse(settled) as SourceSpec) : null), [settled])
+  const query = useQuery({
+    queryKey: ['preview-source', id, settled],
+    queryFn: ({ signal }) => api.previewSource(id, asked!, signal),
+    enabled: asked !== null,
+    retry: false,
+    refetchInterval: (q) => (downloading(q.state.data?.state) ? 1000 : false),
+  })
+  const last = useLast(query.data, asked?.url)
+  const answered = ready && asked !== null && asked.url === spec.url
+  const data = answered ? last : null
+  return {
+    data,
+    error: answered ? query.error : null,
+    busy: ready && (json !== settled || query.isFetching || downloading(data?.state)),
+  }
+}
+
+const NONE: PreviewNode[] = []
+
+interface Props {
+  spec: SourceSpec
+  preview: ReturnType<typeof usePreview>
+}
+
+/** How many nodes a source being edited has, or why there are none, in a line. */
+export function PreviewLine({ spec, preview: { data, error } }: Props) {
+  if (error) return <span className="text-destructive">{errorMessage(error)}</span>
+  if (!data) return '正在下载…'
+  return <StatusText state={data.state} proxy={Boolean(spec.proxy)} saved={false} />
+}
 
 /**
  * What devices get from a source being edited, refreshed as the form
@@ -17,39 +61,27 @@ import { downloadHint } from './subscription'
 export function NodesPreview({
   spec,
   ready,
-  waiting,
-}: {
-  spec: SourceSpec
+  preview: { data, error, busy },
+}: Props & {
   /** The form is complete enough to ask the server. */
   ready: boolean
-  /** Shown while not ready. */
-  waiting: string
 }) {
-  const json = JSON.stringify(spec)
-  const settled = useDebounced(json, 400)
-  const query = useQuery({
-    queryKey: ['preview-source', settled],
-    queryFn: ({ signal }) => api.previewSource(JSON.parse(settled) as SourceSpec, signal),
-    enabled: ready,
-    placeholderData: keepPreviousData,
-    retry: false,
-    refetchInterval: (q) => (downloading(q.state.data?.state) ? 1000 : false),
-  })
-  const data = ready ? query.data : undefined
   const state = data?.state
-  const pending = ready && (json !== settled || query.isFetching || state?.status === 'pending')
-  const issue = query.error ? errorMessage(query.error) : state?.error
-  const hint = spec.kind === 'subscription' && downloadHint(issue, Boolean(spec.proxy))
+  const issue = error ? errorMessage(error) : state?.error
+  const hint =
+    spec.kind === 'subscription' &&
+    downloadHint(issue, { proxy: Boolean(spec.proxy), saved: false })
   const skipped = data?.skipped ?? []
+  const old = state?.status === 'stale'
   const problem = issue ? (
-    <p className={state?.status === 'stale' ? 'text-warning' : 'text-destructive'}>
-      {issue} {hint}
+    <p className={old ? 'text-warning' : 'text-destructive'}>
+      {old && '更新失败，以下是上次获取的节点。'}
+      {issue}
+      {hint && `。${hint}`}
     </p>
-  ) : state?.count === 0 && !!state.total ? (
-    <p className="text-destructive">筛选结果为空，请调整条件后再保存。</p>
   ) : null
   const message = !ready
-    ? waiting
+    ? '输入订阅链接后显示节点。'
     : (problem || skipped.length > 0) && (
         <div className="grid grid-cols-1 gap-2">
           {problem}
@@ -63,8 +95,8 @@ export function NodesPreview({
   return (
     <NodeComparison
       format={state?.format}
-      nodes={data?.nodes ?? []}
-      busy={pending}
+      nodes={data?.nodes ?? NONE}
+      busy={busy}
       message={message}
     />
   )

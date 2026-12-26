@@ -3,8 +3,34 @@ export { twMerge as cn } from 'tailwind-merge'
 /** A number with its thousands parted, such as 12,345. */
 export const formatCount = (n: number): string => n.toLocaleString('zh-CN')
 
+/** The first of some things, and how many they are: A、B、C 等 12 处. */
+export const firstFew = (things: string[], unit: string, most = 3): string =>
+  things.slice(0, most).join('、') +
+  (things.length > most ? ` 等 ${formatCount(things.length)} ${unit}` : '')
+
 /** Names in a row: 「A」「B」. */
 export const quoted = (names: string[]): string => names.map((name) => `「${name}」`).join('')
+
+/** The same for a row that may be long: 「A」「B」「C」等 12 个. */
+export const quotedFew = (names: string[], unit: string, most = 3): string =>
+  quoted(names.slice(0, most)) +
+  (names.length > most ? `等 ${formatCount(names.length)} ${unit}` : '')
+
+const letters = new Intl.Segmenter()
+
+/** The first letter of a text, which can be a whole emoji. */
+export const initial = (text: string): string =>
+  [...letters.segment(text.trim())][0]?.segment.toUpperCase() ?? ''
+
+/** The beginning of a text, in at most as many characters as the server counts, with no emoji in parts. */
+export function beginning(text: string, most: number): string {
+  let out = ''
+  for (const { segment } of letters.segment(text)) {
+    if (Array.from(out + segment).length > most) break
+    out += segment
+  }
+  return out
+}
 
 /** Whether some texts have every word of a search. */
 export function finds(search: string, ...texts: (string | undefined)[]): boolean {
@@ -23,33 +49,25 @@ export function formatBytes(n: number): string {
   return `${v >= 100 || i === 0 ? v.toFixed(0) : v.toFixed(1)} ${units[i]}`
 }
 
-const relative = new Intl.RelativeTimeFormat('zh-CN', { numeric: 'auto' })
+const relativeTime = new Intl.RelativeTimeFormat('zh-CN', { numeric: 'auto' })
+const relative = (n: number, unit: Intl.RelativeTimeFormatUnit) =>
+  relativeTime.format(n, unit).replace(/\d+/, '$& ')
+
+const UNITS: [Intl.RelativeTimeFormatUnit, number][] = [
+  ['year', 31_536_000_000],
+  ['month', 2_592_000_000],
+  ['day', 86_400_000],
+  ['hour', 3_600_000],
+  ['minute', 60_000],
+]
 
 /** "3 分钟前", "昨天" … for unix seconds. */
 export function timeAgo(unix: number, now = Date.now()): string {
   if (!unix) return '从未'
   const diff = unix * 1000 - now
-  const abs = Math.abs(diff)
-  const steps: [number, Intl.RelativeTimeFormatUnit][] = [
-    [60_000, 'second'],
-    [3_600_000, 'minute'],
-    [86_400_000, 'hour'],
-    [2_592_000_000, 'day'],
-    [31_536_000_000, 'month'],
-  ]
-  if (abs < 45_000) return '刚刚'
-  const units: Record<string, number> = {
-    second: 1000,
-    minute: 60_000,
-    hour: 3_600_000,
-    day: 86_400_000,
-    month: 2_592_000_000,
-    year: 31_536_000_000,
-  }
-  for (const [limit, unit] of steps) {
-    if (abs < limit) return relative.format(Math.round(diff / units[unit]!), unit)
-  }
-  return relative.format(Math.round(diff / units.year!), 'year')
+  for (const [unit, length] of UNITS)
+    if (Math.abs(diff) >= length) return relative(Math.trunc(diff / length), unit)
+  return '刚刚'
 }
 
 const dateTime = new Intl.DateTimeFormat('zh-CN', {
@@ -66,8 +84,8 @@ export function formatTime(unix: number): string {
 
 const dateOnly = new Intl.DateTimeFormat('zh-CN', {
   year: 'numeric',
-  month: 'long',
-  day: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
 })
 
 export function formatDate(unix: number): string {
@@ -76,6 +94,7 @@ export function formatDate(unix: number): string {
 
 export const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform)
 export const modKey = isMac ? '⌘' : 'Ctrl'
+export const altKey = isMac ? '⌥' : 'Alt'
 
 /** A file name for a config, safe on every system. */
 export function yamlFileName(name: string): string {
@@ -92,3 +111,17 @@ export function saveYAML(fileName: string, text: string) {
   a.click()
   setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
+
+/** A name not used yet: "name", "name 2", "name 3" … */
+export function uniqueName(base: string, taken: Iterable<string>): string {
+  const set = new Set(taken)
+  if (!set.has(base)) return base
+  for (let i = 2; ; i++) {
+    const candidate = `${base} ${i}`
+    if (!set.has(candidate)) return candidate
+  }
+}
+
+/** A name for a copy of something that has a name. Those of profiles must not be too long. */
+export const copyName = (name: string, taken: Iterable<string>): string =>
+  uniqueName(`${beginning(name, 50)} 副本`, taken)

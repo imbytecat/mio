@@ -10,13 +10,15 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file mio/v1/geo.proto.
  */
 export const file_mio_v1_geo: GenFile = /*@__PURE__*/
-  fileDesc("ChBtaW8vdjEvZ2VvLnByb3RvEgZtaW8udjEikAEKC0dlb0RhdGFiYXNlEgwKBG5hbWUYASABKAkSCwoDdXJsGAIgASgJEhIKCmlzX2RlZmF1bHQYAyABKAgSEAoIcHJvZmlsZXMYBCADKAkSDwoHZmV0Y2hlZBgFIAEoAxIMCgRzaXplGAYgASgDEg0KBWVycm9yGAcgASgJEhIKCnJlZnJlc2hpbmcYCCABKAgiGQoXTGlzdEdlb0RhdGFiYXNlc1JlcXVlc3QiQgoYTGlzdEdlb0RhdGFiYXNlc1Jlc3BvbnNlEiYKCWRhdGFiYXNlcxgBIAMoCzITLm1pby52MS5HZW9EYXRhYmFzZSIoChlSZWZyZXNoR2VvRGF0YWJhc2VSZXF1ZXN0EgsKA3VybBgBIAEoCSJEChpSZWZyZXNoR2VvRGF0YWJhc2VSZXNwb25zZRImCglkYXRhYmFzZXMYASADKAsyEy5taW8udjEuR2VvRGF0YWJhc2UiJgoXTGlzdEdlb1NpdGVDb2Rlc1JlcXVlc3QSCwoDdXJsGAEgASgJIkkKGExpc3RHZW9TaXRlQ29kZXNSZXNwb25zZRINCgVjb2RlcxgBIAMoCRINCgVlcnJvchgCIAEoCRIPCgdwZW5kaW5nGAMgASgIMpcCCgpHZW9TZXJ2aWNlElUKEExpc3RHZW9EYXRhYmFzZXMSHy5taW8udjEuTGlzdEdlb0RhdGFiYXNlc1JlcXVlc3QaIC5taW8udjEuTGlzdEdlb0RhdGFiYXNlc1Jlc3BvbnNlElsKElJlZnJlc2hHZW9EYXRhYmFzZRIhLm1pby52MS5SZWZyZXNoR2VvRGF0YWJhc2VSZXF1ZXN0GiIubWlvLnYxLlJlZnJlc2hHZW9EYXRhYmFzZVJlc3BvbnNlElUKEExpc3RHZW9TaXRlQ29kZXMSHy5taW8udjEuTGlzdEdlb1NpdGVDb2Rlc1JlcXVlc3QaIC5taW8udjEuTGlzdEdlb1NpdGVDb2Rlc1Jlc3BvbnNlQnoKCmNvbS5taW8udjFCCEdlb1Byb3RvUAFaKWdpdGh1Yi5jb20vaW1ieXRlY2F0L21pby9nZW4vbWlvL3YxO21pb3YxogIDTVhYqgIGTWlvLlYxygIGTWlvXFYx4gISTWlvXFYxXEdQQk1ldGFkYXRh6gIHTWlvOjpWMWIGcHJvdG8z");
+  fileDesc("ChBtaW8vdjEvZ2VvLnByb3RvEgZtaW8udjEipQEKC0dlb0RhdGFiYXNlEgwKBG5hbWUYASABKAkSCwoDdXJsGAIgASgJEhMKC2RlZmF1bHRfdXJsGAMgASgJEg8KB2ZldGNoZWQYBCABKAMSDAoEc2l6ZRgFIAEoAxINCgVlcnJvchgGIAEoCRISCgpyZWZyZXNoaW5nGAcgASgIEhAKCG5leHRfdXJsGAggASgJEhIKCm5leHRfZXJyb3IYCSABKAkiGQoXTGlzdEdlb0RhdGFiYXNlc1JlcXVlc3QiQgoYTGlzdEdlb0RhdGFiYXNlc1Jlc3BvbnNlEiYKCWRhdGFiYXNlcxgBIAMoCzITLm1pby52MS5HZW9EYXRhYmFzZSI1ChhVcGRhdGVHZW9EYXRhYmFzZVJlcXVlc3QSDAoEbmFtZRgBIAEoCRILCgN1cmwYAiABKAkiQgoZVXBkYXRlR2VvRGF0YWJhc2VSZXNwb25zZRIlCghkYXRhYmFzZRgBIAEoCzITLm1pby52MS5HZW9EYXRhYmFzZSIpChlSZWZyZXNoR2VvRGF0YWJhc2VSZXF1ZXN0EgwKBG5hbWUYASABKAkiQwoaUmVmcmVzaEdlb0RhdGFiYXNlUmVzcG9uc2USJQoIZGF0YWJhc2UYASABKAsyEy5taW8udjEuR2VvRGF0YWJhc2UiGQoXTGlzdEdlb1NpdGVDb2Rlc1JlcXVlc3QiSQoYTGlzdEdlb1NpdGVDb2Rlc1Jlc3BvbnNlEg0KBWNvZGVzGAEgAygJEg0KBWVycm9yGAIgASgJEg8KB3BlbmRpbmcYAyABKAgy8QIKCkdlb1NlcnZpY2USVQoQTGlzdEdlb0RhdGFiYXNlcxIfLm1pby52MS5MaXN0R2VvRGF0YWJhc2VzUmVxdWVzdBogLm1pby52MS5MaXN0R2VvRGF0YWJhc2VzUmVzcG9uc2USWAoRVXBkYXRlR2VvRGF0YWJhc2USIC5taW8udjEuVXBkYXRlR2VvRGF0YWJhc2VSZXF1ZXN0GiEubWlvLnYxLlVwZGF0ZUdlb0RhdGFiYXNlUmVzcG9uc2USWwoSUmVmcmVzaEdlb0RhdGFiYXNlEiEubWlvLnYxLlJlZnJlc2hHZW9EYXRhYmFzZVJlcXVlc3QaIi5taW8udjEuUmVmcmVzaEdlb0RhdGFiYXNlUmVzcG9uc2USVQoQTGlzdEdlb1NpdGVDb2RlcxIfLm1pby52MS5MaXN0R2VvU2l0ZUNvZGVzUmVxdWVzdBogLm1pby52MS5MaXN0R2VvU2l0ZUNvZGVzUmVzcG9uc2VCegoKY29tLm1pby52MUIIR2VvUHJvdG9QAVopZ2l0aHViLmNvbS9pbWJ5dGVjYXQvbWlvL2dlbi9taW8vdjE7bWlvdjGiAgNNWFiqAgZNaW8uVjHKAgZNaW9cVjHiAhJNaW9cVjFcR1BCTWV0YWRhdGHqAgdNaW86OlYxYgZwcm90bzM");
 
 /**
  * @generated from message mio.v1.GeoDatabase
  */
 export type GeoDatabase = Message<"mio.v1.GeoDatabase"> & {
   /**
+   * geoip, geosite, mmdb or asn.
+   *
    * @generated from field: string name = 1;
    */
   name: string;
@@ -27,34 +29,46 @@ export type GeoDatabase = Message<"mio.v1.GeoDatabase"> & {
   url: string;
 
   /**
-   * @generated from field: bool is_default = 3;
+   * Where it comes from unless someone chose another address.
+   *
+   * @generated from field: string default_url = 3;
    */
-  isDefault: boolean;
+  defaultUrl: string;
 
   /**
-   * @generated from field: repeated string profiles = 4;
-   */
-  profiles: string[];
-
-  /**
-   * @generated from field: int64 fetched = 5;
+   * @generated from field: int64 fetched = 4;
    */
   fetched: bigint;
 
   /**
-   * @generated from field: int64 size = 6;
+   * @generated from field: int64 size = 5;
    */
   size: bigint;
 
   /**
-   * @generated from field: string error = 7;
+   * Why the last download failed.
+   *
+   * @generated from field: string error = 6;
    */
   error: string;
 
   /**
-   * @generated from field: bool refreshing = 8;
+   * @generated from field: bool refreshing = 7;
    */
   refreshing: boolean;
+
+  /**
+   * The address it comes from as soon as there is a copy from there, and why
+   * there is none if that failed. It stays where it is until then.
+   *
+   * @generated from field: string next_url = 8;
+   */
+  nextUrl: string;
+
+  /**
+   * @generated from field: string next_error = 9;
+   */
+  nextError: string;
 };
 
 /**
@@ -95,13 +109,55 @@ export const ListGeoDatabasesResponseSchema: GenMessage<ListGeoDatabasesResponse
   messageDesc(file_mio_v1_geo, 2);
 
 /**
+ * @generated from message mio.v1.UpdateGeoDatabaseRequest
+ */
+export type UpdateGeoDatabaseRequest = Message<"mio.v1.UpdateGeoDatabaseRequest"> & {
+  /**
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * Empty for the default address. The one it has already takes back a change
+   * that is not through yet.
+   *
+   * @generated from field: string url = 2;
+   */
+  url: string;
+};
+
+/**
+ * Describes the message mio.v1.UpdateGeoDatabaseRequest.
+ * Use `create(UpdateGeoDatabaseRequestSchema)` to create a new message.
+ */
+export const UpdateGeoDatabaseRequestSchema: GenMessage<UpdateGeoDatabaseRequest> = /*@__PURE__*/
+  messageDesc(file_mio_v1_geo, 3);
+
+/**
+ * @generated from message mio.v1.UpdateGeoDatabaseResponse
+ */
+export type UpdateGeoDatabaseResponse = Message<"mio.v1.UpdateGeoDatabaseResponse"> & {
+  /**
+   * @generated from field: mio.v1.GeoDatabase database = 1;
+   */
+  database?: GeoDatabase | undefined;
+};
+
+/**
+ * Describes the message mio.v1.UpdateGeoDatabaseResponse.
+ * Use `create(UpdateGeoDatabaseResponseSchema)` to create a new message.
+ */
+export const UpdateGeoDatabaseResponseSchema: GenMessage<UpdateGeoDatabaseResponse> = /*@__PURE__*/
+  messageDesc(file_mio_v1_geo, 4);
+
+/**
  * @generated from message mio.v1.RefreshGeoDatabaseRequest
  */
 export type RefreshGeoDatabaseRequest = Message<"mio.v1.RefreshGeoDatabaseRequest"> & {
   /**
-   * @generated from field: string url = 1;
+   * @generated from field: string name = 1;
    */
-  url: string;
+  name: string;
 };
 
 /**
@@ -109,16 +165,16 @@ export type RefreshGeoDatabaseRequest = Message<"mio.v1.RefreshGeoDatabaseReques
  * Use `create(RefreshGeoDatabaseRequestSchema)` to create a new message.
  */
 export const RefreshGeoDatabaseRequestSchema: GenMessage<RefreshGeoDatabaseRequest> = /*@__PURE__*/
-  messageDesc(file_mio_v1_geo, 3);
+  messageDesc(file_mio_v1_geo, 5);
 
 /**
  * @generated from message mio.v1.RefreshGeoDatabaseResponse
  */
 export type RefreshGeoDatabaseResponse = Message<"mio.v1.RefreshGeoDatabaseResponse"> & {
   /**
-   * @generated from field: repeated mio.v1.GeoDatabase databases = 1;
+   * @generated from field: mio.v1.GeoDatabase database = 1;
    */
-  databases: GeoDatabase[];
+  database?: GeoDatabase | undefined;
 };
 
 /**
@@ -126,16 +182,12 @@ export type RefreshGeoDatabaseResponse = Message<"mio.v1.RefreshGeoDatabaseRespo
  * Use `create(RefreshGeoDatabaseResponseSchema)` to create a new message.
  */
 export const RefreshGeoDatabaseResponseSchema: GenMessage<RefreshGeoDatabaseResponse> = /*@__PURE__*/
-  messageDesc(file_mio_v1_geo, 4);
+  messageDesc(file_mio_v1_geo, 6);
 
 /**
  * @generated from message mio.v1.ListGeoSiteCodesRequest
  */
 export type ListGeoSiteCodesRequest = Message<"mio.v1.ListGeoSiteCodesRequest"> & {
-  /**
-   * @generated from field: string url = 1;
-   */
-  url: string;
 };
 
 /**
@@ -143,7 +195,7 @@ export type ListGeoSiteCodesRequest = Message<"mio.v1.ListGeoSiteCodesRequest"> 
  * Use `create(ListGeoSiteCodesRequestSchema)` to create a new message.
  */
 export const ListGeoSiteCodesRequestSchema: GenMessage<ListGeoSiteCodesRequest> = /*@__PURE__*/
-  messageDesc(file_mio_v1_geo, 5);
+  messageDesc(file_mio_v1_geo, 7);
 
 /**
  * @generated from message mio.v1.ListGeoSiteCodesResponse
@@ -170,9 +222,12 @@ export type ListGeoSiteCodesResponse = Message<"mio.v1.ListGeoSiteCodesResponse"
  * Use `create(ListGeoSiteCodesResponseSchema)` to create a new message.
  */
 export const ListGeoSiteCodesResponseSchema: GenMessage<ListGeoSiteCodesResponse> = /*@__PURE__*/
-  messageDesc(file_mio_v1_geo, 6);
+  messageDesc(file_mio_v1_geo, 8);
 
 /**
+ * The Geo databases, which every profile shares. Mio downloads each when it
+ * is first needed and keeps it current. Devices get them from Mio.
+ *
  * @generated from service mio.v1.GeoService
  */
 export const GeoService: GenService<{
@@ -183,6 +238,14 @@ export const GeoService: GenService<{
     methodKind: "unary";
     input: typeof ListGeoDatabasesRequestSchema;
     output: typeof ListGeoDatabasesResponseSchema;
+  },
+  /**
+   * @generated from rpc mio.v1.GeoService.UpdateGeoDatabase
+   */
+  updateGeoDatabase: {
+    methodKind: "unary";
+    input: typeof UpdateGeoDatabaseRequestSchema;
+    output: typeof UpdateGeoDatabaseResponseSchema;
   },
   /**
    * @generated from rpc mio.v1.GeoService.RefreshGeoDatabase

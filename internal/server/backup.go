@@ -18,7 +18,7 @@ func (s *Server) backup(w http.ResponseWriter, r *http.Request) {
 	fail := func(status int, message string) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		w.WriteHeader(status)
-		json.NewEncoder(w).Encode(map[string]string{"error": message})
+		json.NewEncoder(w).Encode(map[string]string{"message": message})
 	}
 	ok, err := s.auth.Authorized(r.Context())
 	if err != nil {
@@ -51,14 +51,12 @@ func (s *Server) backup(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	// Files compiled from the old configs and links are stale.
-	s.files.Clear()
-	slog.Info("已从备份恢复", "profiles", counts.Profiles, "sources", counts.Sources, "rulesets", counts.RuleSets, "links", counts.Links)
-	// The restored configs download what they need soon, not at the next tick.
+	slog.Info("已从备份恢复", "profiles", counts.Profiles, "sources", counts.Sources, "rulesets", counts.RuleSets, "devices", counts.Devices)
+	// The restored library downloads what it needs now, not some time later.
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 		defer cancel()
-		s.refreshPublished(ctx)
+		s.library.Refresh(ctx)
 	}()
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	json.NewEncoder(w).Encode(counts)

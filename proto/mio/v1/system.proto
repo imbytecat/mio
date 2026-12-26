@@ -5,7 +5,8 @@ package mio.v1;
 service SystemService {
   rpc GetSystemInfo(GetSystemInfoRequest) returns (GetSystemInfoResponse);
   rpc CheckUpdate(CheckUpdateRequest) returns (CheckUpdateResponse);
-  // Installs only the confirmed asset from the current channel, then restarts.
+  // Starts to install the confirmed asset of the current channel. The system
+  // info tells how that goes; Mio restarts when it is done.
   rpc InstallUpdate(InstallUpdateRequest) returns (InstallUpdateResponse);
   rpc ListLogs(ListLogsRequest) returns (ListLogsResponse);
   // Sends the backlog and follows new entries. Resume with the last sequence.
@@ -44,6 +45,10 @@ message GetSystemInfoResponse {
   uint64 heap_bytes = 13;
   int32 goroutines = 14;
   int64 db_bytes = 15;
+  // The version that is being installed, until Mio restarts with it.
+  string installing = 16;
+  // What the last installation came to nothing for, until the next one.
+  string install_error = 17;
 }
 message CheckUpdateRequest {}
 message CheckUpdateResponse {

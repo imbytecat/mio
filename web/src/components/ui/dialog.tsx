@@ -1,16 +1,142 @@
 import { XIcon } from 'lucide-react'
 import { Dialog as D } from 'radix-ui'
-import type { ComponentProps, ReactNode } from 'react'
+import {
+  createContext,
+  Fragment,
+  use,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentProps,
+  type ReactNode,
+  type RefObject,
+} from 'react'
 
-import { ErrorBoundary } from '@/components/error-boundary'
 import { cn } from '@/lib/utils'
 
 import { Button } from './button'
+import { ErrorBoundary } from './error-boundary'
+import { FieldContext } from './field'
+import { giveBack, openerNow } from './focus'
 
-export const Dialog = D.Root
+/** Whether a dialog has to stay as it is for now, and what makes it so. */
+const Holding = createContext<{ held: boolean; hold: (on: boolean) => void }>({
+  held: false,
+  hold: () => {},
+})
+
+export function Dialog({ children, ...props }: ComponentProps<typeof D.Root>) {
+  const [held, hold] = useState(false)
+  const holding = useMemo(() => ({ held, hold }), [held])
+  return (
+    <D.Root {...props}>
+      <Holding value={holding}>{children}</Holding>
+    </D.Root>
+  )
+}
+
+/**
+ * Keeps the dialog around open while something is underway in it: it is where
+ * what became of that is said, and goes on from there.
+ */
+export function useHold(underway: boolean) {
+  const { hold } = use(Holding)
+  useEffect(() => {
+    hold(underway)
+    return () => hold(false)
+  }, [hold, underway])
+}
+
+/** How long a dialog takes to go away. */
+const CLOSING = 300
+
+/** Whether a dialog takes the place of another one, and is there without coming in. */
+const Follows = createContext(false)
+
+/**
+ * A dialog about something, open for as long as there is something. It goes
+ * on showing it while it closes, and starts anew for something else. So what
+ * may change meanwhile, as an answer of the server does, goes by its name.
+ */
+export function DialogFor<T>({
+  value,
+  onClose,
+  children,
+}: {
+  value: T | null
+  onClose: () => void
+  children: (value: T) => ReactNode
+}) {
+  const open = value !== null
+  const [shown, setShown] = useState({ value, open, times: 0, follows: false })
+  if (open && (!shown.open || shown.value !== value))
+    setShown({ value, open, times: shown.times + 1, follows: shown.open })
+  else if (!open && shown.open) setShown({ ...shown, open })
+
+  const gone = !open && shown.value !== null
+  useEffect(() => {
+    if (!gone) return
+    const timer = setTimeout(() => setShown((s) => (s.open ? s : { ...s, value: null })), CLOSING)
+    return () => clearTimeout(timer)
+  }, [gone])
+  return (
+    <Dialog open={open} onOpenChange={(open) => !open && onClose()}>
+      <Follows value={shown.follows}>
+        {shown.value !== null && <Fragment key={shown.times}>{children(shown.value)}</Fragment>}
+      </Follows>
+    </Dialog>
+  )
+}
+
+/**
+ * Where the focus goes when a dialog opens and closes: to the dialog, unless a
+ * field in it asked for it, so that typing never replaces what one was filled
+ * in with; and back to what opened it.
+ */
+function useFocus() {
+  const opener = useRef<HTMLElement | null>(null)
+  const onOpenAutoFocus = (e: Event) => {
+    if (!(e.currentTarget instanceof HTMLElement)) return
+    e.preventDefault()
+    e.currentTarget.focus()
+  }
+  const onCloseAutoFocus = (e: Event) => giveBack(e, opener.current)
+  return { opener, focus: { onOpenAutoFocus, onCloseAutoFocus } }
+}
+
+/** Escape empties the search field it is pressed in, before it closes anything. */
+const emptiesSearch = ({ target }: Event) =>
+  target instanceof HTMLInputElement && target.matches('[data-search]') && target.value !== ''
+
+const stay = (e: Event) => e.preventDefault()
+
+/** What keys and clicks beside it do to a dialog. Nothing closes it that has to stay. */
+function useClosing(locked: boolean, onEscapeKeyDown?: (e: KeyboardEvent) => void) {
+  const stays = use(Holding).held || locked
+  return {
+    onEscapeKeyDown: (e: KeyboardEvent) => {
+      if (stays || emptiesSearch(e)) stay(e)
+      else onEscapeKeyDown?.(e)
+    },
+    ...(stays && { onPointerDownOutside: stay, onInteractOutside: stay }),
+  }
+}
 
 /** What fails in a dialog leaves the page behind it as it is. */
-function Contents({ children }: { children: ReactNode }) {
+function Contents({
+  opener,
+  children,
+}: {
+  opener: RefObject<HTMLElement | null>
+  children: ReactNode
+}) {
+  // Looked up before anything in the dialog takes the focus.
+  const [from] = useState(openerNow)
+  useLayoutEffect(() => {
+    opener.current = from
+  }, [opener, from])
   return (
     <ErrorBoundary
       fallback={(message, retry) => (
@@ -29,10 +155,14 @@ function Contents({ children }: { children: ReactNode }) {
         </div>
       )}
     >
-      {children}
+      {/* A field the dialog opens from is not one of its own. */}
+      <FieldContext value={null}>{children}</FieldContext>
     </ErrorBoundary>
   )
 }
+
+/** For what is there at once. */
+const STILL = 'data-[state=open]:animate-none'
 
 /** What covers the page behind a dialog. */
 export const overlay =
@@ -40,13 +170,27 @@ export const overlay =
 
 /** A dialog in the middle of it. */
 export const centered =
-  'fixed top-[50%] left-[50%] z-50 grid max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-lg translate-x-[-50%] translate-y-[-50%] gap-4 overflow-y-auto rounded-xl bg-popover p-5 text-popover-foreground shadow-popover outline-none duration-150 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95'
+  'fixed top-[50%] left-[50%] z-50 grid max-h-[calc(100dvh-2rem)] grid-cols-1 w-[calc(100%-2rem)] max-w-lg translate-x-[-50%] translate-y-[-50%] gap-4 overflow-y-auto rounded-xl bg-popover p-5 text-popover-foreground shadow-popover outline-none duration-150 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95'
 
 function CloseButton() {
   return (
-    <D.Close className="absolute top-4 right-4 rounded-md p-1 text-muted-foreground opacity-70 transition hover:bg-accent hover:opacity-100 focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:outline-none">
+    <D.Close
+      disabled={use(Holding).held}
+      className="absolute top-4 right-4 rounded-md p-1 text-muted-foreground opacity-70 transition hover:bg-accent hover:opacity-100 focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:outline-none disabled:pointer-events-none disabled:opacity-30"
+    >
       <XIcon className="size-4" />
       <span className="sr-only">关闭</span>
+    </D.Close>
+  )
+}
+
+/** Closes the dialog it is in without doing anything. */
+export function Cancel() {
+  return (
+    <D.Close asChild>
+      <Button variant="outline" disabled={use(Holding).held}>
+        取消
+      </Button>
     </D.Close>
   )
 }
@@ -55,32 +199,54 @@ export function DialogContent({
   className,
   children,
   closeButton = true,
+  locked = false,
+  onEscapeKeyDown,
   ...props
-}: ComponentProps<typeof D.Content> & { closeButton?: boolean }) {
+}: ComponentProps<typeof D.Content> & {
+  closeButton?: boolean
+  /** Closes by nothing but what it does itself. */
+  locked?: boolean
+}) {
+  const { opener, focus } = useFocus()
+  const closing = useClosing(locked, onEscapeKeyDown)
+  const still = use(Follows) && STILL
   return (
     <D.Portal>
-      <D.Overlay className={overlay} />
-      <D.Content className={cn(centered, className)} {...props}>
-        <Contents>{children}</Contents>
-        {closeButton && <CloseButton />}
+      <D.Overlay className={cn(overlay, still)} />
+      <D.Content className={cn(centered, still, className)} {...focus} {...props} {...closing}>
+        <Contents opener={opener}>{children}</Contents>
+        {closeButton && !locked && <CloseButton />}
       </D.Content>
     </D.Portal>
   )
 }
 
 /** A panel sliding in from the right, for editing one thing next to the list. */
-export function SheetContent({ className, children, ...props }: ComponentProps<typeof D.Content>) {
+export function SheetContent({
+  className,
+  children,
+  onEscapeKeyDown,
+  ...props
+}: ComponentProps<typeof D.Content>) {
+  const { opener, focus } = useFocus()
+  const closing = useClosing(false, onEscapeKeyDown)
+  const still = use(Follows) && STILL
   return (
     <D.Portal>
-      <D.Overlay className={cn(overlay, 'bg-black/15 backdrop-blur-none dark:bg-black/40')} />
+      <D.Overlay
+        className={cn(overlay, 'bg-black/15 backdrop-blur-none dark:bg-black/40', still)}
+      />
       <D.Content
         className={cn(
           'fixed inset-y-0 right-0 z-50 flex h-full w-full max-w-xl flex-col bg-popover text-popover-foreground shadow-popover outline-none sm:inset-y-2 sm:right-2 sm:h-auto sm:rounded-xl duration-200 data-[state=closed]:animate-out data-[state=closed]:slide-out-to-right data-[state=open]:animate-in data-[state=open]:slide-in-from-right',
+          still,
           className,
         )}
+        {...focus}
         {...props}
+        {...closing}
       >
-        <Contents>{children}</Contents>
+        <Contents opener={opener}>{children}</Contents>
         <CloseButton />
       </D.Content>
     </D.Portal>

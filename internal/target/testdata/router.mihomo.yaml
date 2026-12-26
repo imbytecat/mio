@@ -45,7 +45,7 @@ geox-url:
 proxies:
   - {name: HK 01, type: ss, server: hk.example.com, port: 8388, cipher: aes-128-gcm, password: pw, udp: true}
   - {name: US 01, type: trojan, server: us.example.com, port: 443, password: pw, sni: us.example.com, udp: true}
-  - {name: WG, type: wireguard, server: wg.example.com, port: 51820, ip: 10.7.0.2, ipv6: "fd01::2", private-key: aIYYQNz3IhDKcUuYQZVyMCzcUCPzZhXhCWyWTlhKWXU=, public-key: aIYYQNz3IhDKcUuYQZVyMCzcUCPzZhXhCWyWTlhKWXU=, udp: true, reserved: [1, 2, 3]}
+  - {name: WG, type: wireguard, server: wg.example.com, port: 51820, ip: 10.7.0.2, ipv6: 'fd01::2', private-key: aIYYQNz3IhDKcUuYQZVyMCzcUCPzZhXhCWyWTlhKWXU=, public-key: aIYYQNz3IhDKcUuYQZVyMCzcUCPzZhXhCWyWTlhKWXU=, reserved: [1, 2, 3], udp: true}
 proxy-groups:
   - {name: Proxy, type: select, proxies: [WG, HK 01, US 01, DIRECT], default-selected: HK 01}
   - {name: Balance, type: load-balance, proxies: [HK 01, US 01, WG], strategy: consistent-hashing}

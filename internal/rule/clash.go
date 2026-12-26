@@ -4,6 +4,8 @@ import (
 	"errors"
 	"slices"
 	"strings"
+
+	"github.com/imbytecat/mio/internal/idn"
 )
 
 // The rules of a config, in Clash's dialect as Mihomo reads it. They are not
@@ -50,33 +52,50 @@ func Split(line string, outbound bool) (typ, value, to string, options []string)
 	return typ, value, to, fields
 }
 
-// InASCII writes a line of a config with its names as DNS has them: Mihomo
-// compares names as they are written. The rest stays as it is.
-func InASCII(line string, outbound bool) string {
+// Rewrite changes the conditions of a line of a config, those that AND, OR
+// and NOT put together included. change gets the parts of one and gives those
+// to write in their place. The rest of the line stays as it is.
+func Rewrite(line string, outbound bool, change func(typ, value string, options []string) (string, string, []string)) string {
 	typ, value, to, options := Split(line, outbound)
-	if ascii(value) {
-		return line
-	}
-	switch typ {
-	case Domain, DomainSuffix, DomainWildcard:
-		value = ASCII(strings.ToLower(value))
-	case And, Or, Not:
+	newTyp, newValue, newOptions := typ, value, options
+	if typ == And || typ == Or || typ == Not {
 		parts, p := splitConditions(value)
 		if p != nil {
 			return line
 		}
+		same := true
 		for i, part := range parts {
-			parts[i] = "(" + InASCII(part, false) + ")"
+			parts[i] = Rewrite(part, false, change)
+			same = same && parts[i] == part
 		}
-		value = "(" + strings.Join(parts, ",") + ")"
-	default:
+		if same {
+			return line
+		}
+		newValue = "((" + strings.Join(parts, "),(") + "))"
+	} else if newTyp, newValue, newOptions = change(typ, value, options); newTyp == typ && newValue == value && slices.Equal(newOptions, options) {
 		return line
 	}
-	fields := []string{typ, value}
+	fields := []string{newTyp, newValue}
 	if outbound {
 		fields = append(fields, to)
 	}
-	return strings.Join(append(fields, options...), ",")
+	return strings.Join(append(fields, newOptions...), ",")
+}
+
+// InASCII writes a line of a config with its names as DNS has them: Mihomo
+// compares names as they are written.
+func InASCII(line string, outbound bool) string {
+	if idn.IsASCII(line) {
+		return line
+	}
+	return Rewrite(line, outbound, func(typ, value string, options []string) (string, string, []string) {
+		if typ == Domain || typ == DomainSuffix || typ == DomainWildcard {
+			if !idn.IsASCII(value) {
+				value = idn.ASCII(strings.ToLower(value))
+			}
+		}
+		return typ, value, options
+	})
 }
 
 // Condition reads a condition from the parts of a line of a config.
@@ -93,12 +112,14 @@ func condition(typ, value string, options []string, depth int) (Rule, *problem) 
 	switch {
 	case typ == Match:
 		return r, nil
-	case value == "":
-		return Rule{}, invalid("缺少匹配内容")
+	case typ == "":
+		return Rule{}, invalid("缺少规则类型")
 	case typ == "SUB-RULE":
 		return Rule{}, invalid("当前不支持子规则（SUB-RULE）")
 	case !clashTypes[typ]:
-		return Rule{}, invalid("未知规则类型 %s", typ)
+		return Rule{}, notOfClash(typ)
+	case value == "":
+		return Rule{}, invalid("缺少匹配内容")
 	case typ == And || typ == Or || typ == Not:
 		r.Value = ""
 		return r.combining(value, depth)
@@ -111,11 +132,23 @@ func condition(typ, value string, options []string, depth int) (Rule, *problem) 
 	}
 	switch r.Type {
 	case Domain, DomainSuffix, DomainWildcard:
-		r.Value = ASCII(strings.ToLower(value))
+		r.Value = idn.ASCII(strings.ToLower(value))
 	case DomainKeyword, Network:
 		r.Value = strings.ToLower(value)
 	}
 	return r, r.valid()
+}
+
+// notOfClash says what is wrong with a type Mihomo does not know, and how
+// another app's name for one is written here.
+func notOfClash(typ string) *problem {
+	if reason := Foreign[typ]; reason != "" {
+		return invalid("%s", reason)
+	}
+	if to := aliases[typ]; to != "" {
+		return invalid("未知规则类型 %s，应写成 %s", typ, to)
+	}
+	return invalid("未知规则类型 %s", typ)
 }
 
 // combining reads the conditions AND, OR and NOT put together.

@@ -1,25 +1,47 @@
+import { ensureSeq, seqOf } from '@/lib/config'
 import {
   activeRules,
+  allRules,
   findEntry,
+  groupsOf,
   groupWith,
   isMatch,
   matchRule,
   moveEntry,
-  newRuleItem,
   readRules,
   removeEntry,
   settle,
+  splitRule,
+  ungroup,
   writeRules,
   type RuleEntry,
   type RuleGroup,
   type RuleItem,
 } from '@/lib/rules'
-import { ensureSeq, seqOf, type Doc } from '@/lib/yaml'
-import { change, docOf, useEditor } from '@/store/editor'
+import type { RuleSet } from '@/lib/types'
+import { docOf, type Doc } from '@/lib/yaml/doc'
+import { change, useEditor } from '@/store/editor'
+
+import {
+  conditionKey,
+  conditionOf,
+  type Condition,
+  type CopiedRules,
+  type TypedCondition,
+} from './condition'
 
 /** The rules of the draft as it is now. */
 export const rulesNow = (): RuleEntry[] =>
   readRules(seqOf(docOf(useEditor.getState().text), 'rules'))
+
+/** Puts a rule behind all others, with the group it is in. */
+function putLast(entries: RuleEntry[], rule: RuleItem) {
+  const group = groupWith(entries, rule)
+  if (group) group.rules = [...group.rules.filter((r) => r !== rule), rule]
+  const last = group ?? rule
+  removeEntry(entries, last)
+  entries.push(last)
+}
 
 /**
  * Edits the rules as one undo step. fn returns the entry to go on with,
@@ -37,10 +59,8 @@ export function editRules(
     const last = activeRules(entries).at(-1)
     out.entry = fn(entries, doc) ?? null
     const active = activeRules(entries)
-    if (last && isMatch(last) && active.includes(last) && active.at(-1) !== last) {
-      removeEntry(entries, last)
-      entries.push(last)
-    }
+    if (last && isMatch(last) && active.includes(last) && active.at(-1) !== last)
+      putLast(entries, last)
     settle(entries)
     writeRules(seq, entries)
   })
@@ -50,33 +70,93 @@ export function editRules(
 /** Said of an entry a dialog was open for, when an edit no longer finds it. */
 export const GONE = '已在其他地方修改或删除，请重新打开后编辑'
 
-/** Adds a rule at the top of the list, where it matches first, or of a group. */
-export function insertRule(entries: RuleEntry[], raw: string, group?: string): RuleItem {
-  const rule = newRuleItem(raw)
-  const into = group && findEntry(entries, group)
-  if (into) moveEntry(entries, rule, 'first', into)
-  else entries.unshift(rule)
-  return rule
+/**
+ * Adds entries at the top of the list, where they match first, or of a group, and returns the first
+ * one. A group takes the rules of others without them.
+ */
+export function insertEntries(
+  entries: RuleEntry[],
+  added: RuleEntry[],
+  group?: string,
+): RuleEntry | undefined {
+  const into = group === undefined ? undefined : findEntry(entries, group)
+  if (into?.kind !== 'group') {
+    entries.unshift(...added)
+    return entries[0]
+  }
+  const rules = [...added]
+  for (const entry of groupsOf(added)) ungroup(rules, entry)
+  into.rules.unshift(...allRules(rules))
+  return into.rules[0]
 }
 
-/** Puts an entry last, before the MATCH if there is one. */
+/**
+ * What a list does not have yet of rules that were picked, and where it has the first of the
+ * others. One that is turned off does not do what a new one is to do.
+ */
+export function freshRules(
+  entries: RuleEntry[],
+  parts: CopiedRules[],
+  sets: Map<string, RuleSet>,
+  outboundOf: (rule: TypedCondition) => string,
+): { fresh: CopiedRules[]; there: number | undefined } {
+  const keyOf = (c: Condition, outbound: string) => `${conditionKey(c)}\n${outbound}`
+  const placesOf = (rules: RuleItem[]) => {
+    const places = new Map<string, number>()
+    for (const { raw, index } of rules) {
+      const said = splitRule(raw)
+      const condition = conditionOf(said, sets)
+      const key = condition && keyOf(condition, said.outbound)
+      if (key && !places.has(key)) places.set(key, index)
+    }
+    return places
+  }
+  const all = placesOf(allRules(entries))
+  const active = placesOf(activeRules(entries))
+  let there: number | undefined
+  const isFresh = (rule: TypedCondition, isOff: boolean) => {
+    const key = keyOf(rule, outboundOf(rule))
+    const place = (isOff ? all : active).get(key)
+    if (place !== undefined) {
+      there ??= place
+      return false
+    }
+    // The next one like it is there already.
+    all.set(key, -1)
+    if (!isOff) active.set(key, -1)
+    return true
+  }
+  const fresh = parts.map(({ rules, ...part }) => ({
+    ...part,
+    rules: rules.filter((rule) => isFresh(rule, !!(rule.disabled || part.group?.disabled))),
+  }))
+  return { fresh: fresh.filter(({ rules }) => rules.length > 0), there }
+}
+
+/** Puts an entry last, before the MATCH if there is one, or the group that one is in. */
 export function moveToEnd(entries: RuleEntry[], entry: RuleEntry) {
   const match = matchRule(entries)
-  if (match) return moveEntry(entries, entry, 'above', match)
+  if (match) {
+    const group = groupWith(entries, match)
+    const isInside = group === null || group === groupWith(entries, entry)
+    return moveEntry(entries, entry, 'above', isInside ? match : group)
+  }
   removeEntry(entries, entry)
   entries.push(entry)
 }
 
 /**
- * Puts a rule and those after it into a new group: as far as the next group,
- * the MATCH, or the end of the group they were in, which is split.
+ * Puts a rule and those after it into a new group: as far as the next group or
+ * the MATCH, or to the end of the group they were in, which is split.
  */
 export function groupFrom(entries: RuleEntry[], rule: RuleItem, group: RuleGroup) {
   const from = groupWith(entries, rule)
   const list: RuleEntry[] = from?.rules ?? entries
   const start = list.indexOf(rule)
   const match = matchRule(entries)
-  const stop = list.findIndex((e, i) => i > start && (e.kind === 'group' || e === match))
+  const stop = list.findIndex(
+    (e, i) => i > start && (e.kind === 'group' || (from === null && e === match)),
+  )
   const taken = list.splice(start, (stop < 0 ? list.length : stop) - start)
   group.rules = taken.filter((e) => e.kind === 'rule')
   group.disabled = from?.disabled ?? false
@@ -124,7 +204,7 @@ export function rowsOf(
 /**
  * Where a line comes to when it is moved to the place of another: into the
  * group that one is in. Below the head of an open group is in it, above it
- * is not, and nothing goes below the MATCH.
+ * is not, and nothing goes below the MATCH, or a folded group that has it.
  */
 export function landing(
   rows: Row[],
@@ -135,8 +215,9 @@ export function landing(
   const over = rows[to]
   if (!over || !rows[from] || from === to) return null
   if (over.kind === 'empty') return { where: 'last', to: over.entry }
-  if (to < from || over.entry === match) return { where: 'above', to: over.entry }
   const open = over.kind === 'group' && rows[to + 1]?.group === over.entry
+  const isEnd = !open && match !== undefined && allRules([over.entry]).includes(match)
+  if (to < from || isEnd) return { where: 'above', to: over.entry }
   return { where: open ? 'first' : 'below', to: over.entry }
 }
 

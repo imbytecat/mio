@@ -4,20 +4,30 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"reflect"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
+
+	"go.yaml.in/yaml/v3"
+
+	"github.com/imbytecat/mio/internal/yaml/comment"
+	"github.com/imbytecat/mio/internal/yaml/tree"
 )
 
 // Adopting has to follow however people write YAML: random configs with
 // settings of all kinds, in block and flow style, with anchors, merge keys,
 // also at the top, comments and sections, come to the same on Mihomo as
-// before.
+// before, with all that is said about what is still there.
 func TestAdoptRandomConfigs(t *testing.T) {
 	seeds := uint64(3000)
 	for seed := range seeds {
 		text := randomConfig(seed)
-		c := mustParse(t, text)
-		before, ok := meaning(c)
+		was, err := openDraft([]byte(text))
+		if err != nil {
+			t.Fatalf("seed %d: %v\n%s", seed, err, text)
+		}
+		before, ok := meaning(was.Config)
 		if !ok {
 			// Keys it has twice, which are an error.
 			continue
@@ -37,7 +47,26 @@ func TestAdoptRandomConfigs(t *testing.T) {
 		if after, _ := meaning(got); !reflect.DeepEqual(before, after) {
 			fail("meaning changed:\n%v\n%v", before, after)
 		}
-		for _, d := range got.Check(nil) {
+		gone, shared := overruled(was.written), holders(was.written)
+		for key, value := range tree.Pairs(was.written) {
+			if tree.Lookup(got.written, key.Value) == nil && !slices.Contains(out.Settings, key.Value) {
+				gone += comment.Of(key) + comment.Of(value)
+			}
+			if shared[key.Value] {
+				gone += overruled(value)
+			}
+		}
+		if groups := tree.Follow(tree.Lookup(was.written, "proxy-groups")); groups != nil {
+			for _, g := range groups.Content {
+				gone += overruled(g)
+			}
+		}
+		for _, said := range regexp.MustCompile(`# c\d+`).FindAllString(text, -1) {
+			if n := strings.Count(string(out.Text)+"\n", said+"\n"); n > 1 || n == 0 && !strings.Contains(gone, said+"\n") {
+				fail("%d times %s", n, said)
+			}
+		}
+		for _, d := range got.Place(nil).Check() {
 			if d.Fix != "" {
 				fail("left %v %s", d.Path, d.Message)
 			}
@@ -46,6 +75,33 @@ func TestAdoptRandomConfigs(t *testing.T) {
 			fail("not stable: %v\n-----\n%s", err, again.Text)
 		}
 	}
+}
+
+// overruled is what is said about settings that Mihomo's section gives as
+// well: only those there count.
+func overruled(m *yaml.Node) string {
+	all, err := tree.Plain(m)
+	if err != nil {
+		return ""
+	}
+	return repeated(m, tree.Lookup(all, mihomoSection))
+}
+
+func repeated(m, over *yaml.Node) string {
+	said := ""
+	for key, value := range tree.Pairs(m) {
+		if over != nil && tree.IsMerge(key) {
+			// It is about what the key gives, which may be one of them.
+			said += comment.Of(key) + comment.Lines(value.LineComment)
+		} else if other := tree.Follow(tree.Lookup(over, key.Value)); other != nil {
+			if other.Kind == yaml.MappingNode && tree.Follow(value).Kind == yaml.MappingNode {
+				said += repeated(tree.Follow(value), other)
+			} else {
+				said += comment.Of(key) + comment.Of(value)
+			}
+		}
+	}
+	return said
 }
 
 // meaning is what the settings of a config come to on Mihomo.
@@ -61,18 +117,18 @@ func meaning(c *Config) (map[string]any, bool) {
 	for _, key := range EntryKeys {
 		delete(root, key)
 	}
-	fold(root)
+	laySection(root)
 	for _, g := range groups {
 		if g, ok := g.(map[string]any); ok {
-			fold(g)
+			laySection(g)
 		}
 	}
 	root["proxy-groups"] = groups
 	return root, true
 }
 
-// fold lays Mihomo's section over the settings around it.
-func fold(m map[string]any) {
+// laySection lays Mihomo's section over the settings around it.
+func laySection(m map[string]any) {
 	section, _ := m[mihomoSection].(map[string]any)
 	delete(m, mihomoSection)
 	lay(m, section)
@@ -94,12 +150,17 @@ func randomConfig(seed uint64) string {
 	pick := func(list ...string) string { return list[r.IntN(len(list))] }
 	chance := func(n int) bool { return r.IntN(n) == 0 }
 	var b strings.Builder
+	comments := 0
+	said := func() string {
+		comments++
+		return fmt.Sprintf("# c%d", comments)
+	}
 	blank := func() {
 		if chance(3) {
 			b.WriteString("\n")
 		}
 		if chance(4) {
-			b.WriteString("# " + pick("说明", "Title", "- off") + "\n")
+			b.WriteString(said() + "\n")
 		}
 		if chance(9) {
 			b.WriteString("\n")
@@ -107,7 +168,7 @@ func randomConfig(seed uint64) string {
 	}
 	comment := func() string {
 		if chance(5) {
-			return " # " + pick("行内", "x")
+			return " " + said()
 		}
 		return ""
 	}
@@ -134,7 +195,7 @@ func randomConfig(seed uint64) string {
 		var out []string
 		for _, p := range parts {
 			if chance(8) {
-				out = append(out, indent+"# 注")
+				out = append(out, indent+said())
 			}
 			if chance(12) {
 				out = append(out, "")
@@ -164,18 +225,18 @@ func randomConfig(seed uint64) string {
 			}
 		},
 		func() {
-			b.WriteString("sniffer:\n  enable: true\n  sniff:\n    HTTP: " + pick("{ports: [80]}", "{}", "") + "\n    TLS:\n      ports: [443]\n" +
-				pick("", "  parse-pure-ip: true\n", "  # 跳过\n  skip-domain:\n    - a.test\n\n    - b.test\n"))
+			b.WriteString("sniffer:" + comment() + "\n  enable: true\n  sniff:" + comment() + "\n    HTTP: " + pick("{ports: [80]}", "{}", "") + comment() + "\n    TLS:" + comment() + "\n      ports: [443]\n" +
+				pick("", "  parse-pure-ip: true\n", "  "+said()+"\n  skip-domain:\n    - a.test\n\n    - b.test\n"))
 		},
 		func() {
 			// Whole sections written somewhere else.
-			b.WriteString("shared: &shared" + pick(" {enable: true, cache-algorithm: arc}", "\n  # 注\n  enable: true # 行内\n  x: 1") + "\n" + pick("", "\n") + "dns: *shared\n")
+			b.WriteString("shared: &shared" + pick(" {enable: true, cache-algorithm: arc}", "\n  enable: true"+comment()+"\n  x: 1") + "\n" + pick("", "\n") + "dns: *shared\n")
 		},
 		func() {
 			b.WriteString("own: &own {tcp-concurrent: false, dns: {x: 1}}\nmihomo: *own\n")
 		},
 		func() {
-			b.WriteString("mihomo:" + pick("\n  tcp-concurrent: false\n", " {dns: {cache-algorithm: lru}, ntp: {enable: true}}\n", "\n  # 保留\n  dns:\n    x: 1 # y\n\n  geodata-mode: true\n"))
+			b.WriteString("mihomo:" + pick("\n  tcp-concurrent: false\n", " {dns: {cache-algorithm: lru}, ntp: {enable: true}}\n", "\n  dns:\n    x: 1"+comment()+"\n\n  geodata-mode: true\n"))
 		},
 		func() {
 			name := fmt.Sprintf("p%d", len(anchors))
@@ -221,7 +282,7 @@ func randomConfig(seed uint64) string {
 			first = append(first, "type: select")
 		}
 		if chance(5) {
-			b.WriteString(indent + "# 组\n")
+			b.WriteString(indent + said() + "\n")
 		}
 		if chance(2) {
 			anchor := ""
@@ -245,7 +306,7 @@ func randomConfig(seed uint64) string {
 			b.WriteString("\n")
 		}
 		if chance(9) {
-			b.WriteString(indent + "# 尾\n")
+			b.WriteString(indent + said() + "\n")
 		}
 	}
 	blank()

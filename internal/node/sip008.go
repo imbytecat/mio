@@ -23,14 +23,15 @@ func sip008(servers []any) Result {
 		}
 		r.take(n, 0, text)
 	}
-	uniqueNames(r.Nodes)
 	return r
 }
 
 func sip008Server(m map[string]any) (Node, error) {
 	f := newFields(m)
 	n := baseNode("ss", f.str("remarks"), f.str("server"), f.num("server_port"))
-	n["cipher"], n["password"] = f.str("method"), f.str("password")
+	n["cipher"], n["password"] = f.str("method"), f.secret("password")
+	// Servers of Shadowsocks relay it, and there is no setting for it.
+	n["udp"] = true
 	// Some tools write `plugin;options` in one field.
 	plugin, options, _ := strings.Cut(f.str("plugin"), ";")
 	if plugin == "" {

@@ -1,0 +1,47 @@
+import { ChevronRightIcon } from 'lucide-react'
+import { useState, type ReactNode } from 'react'
+
+import { cn } from '@/lib/utils'
+
+/** Settings that few need, folded away under a line that says what they are. */
+export function Fold({
+  title,
+  summary,
+  forceOpen = false,
+  children,
+  className,
+}: {
+  title: string
+  /** What is set in it, or what there is to set. */
+  summary?: ReactNode
+  /** Shows what is wrong in it. */
+  forceOpen?: boolean | undefined
+  children: ReactNode
+  className?: string | undefined
+}) {
+  const [open, setOpen] = useState(forceOpen)
+  // It stays open once that is put right, for whoever is at work in it.
+  if (forceOpen && !open) setOpen(true)
+  return (
+    <div className={cn('grid grid-cols-1 border-t pt-4', className)}>
+      <button
+        type="button"
+        onClick={() => setOpen(!open)}
+        aria-expanded={open}
+        className="flex min-w-0 items-center gap-1.5 rounded-sm text-left text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
+      >
+        <ChevronRightIcon
+          className={cn(
+            'size-4 shrink-0 text-muted-foreground transition-transform',
+            open && 'rotate-90',
+          )}
+        />
+        <span className="shrink-0">{title}</span>
+        {summary && (
+          <span className="truncate text-xs font-normal text-muted-foreground">{summary}</span>
+        )}
+      </button>
+      {open && <div className="grid grid-cols-1 gap-5 pt-4">{children}</div>}
+    </div>
+  )
+}

@@ -1,2 +1,4 @@
 **
+!LICENSE
+!dist/THIRD-PARTY-LICENSES.md
 !dist/release/mio_linux_*/mio

@@ -1,7 +1,7 @@
 import { LoaderCircleIcon } from 'lucide-react'
 import type { ComponentProps, ReactNode } from 'react'
 
-import { cn } from '@/lib/utils'
+import { cn, formatCount } from '@/lib/utils'
 
 const badges = {
   default: 'bg-brand/10 text-brand',
@@ -38,6 +38,13 @@ export function Card({ className, ...props }: ComponentProps<'div'>) {
   )
 }
 
+export type Tone = 'green' | 'amber' | 'red' | 'gray'
+
+/** How something is doing, at a glance. */
+export function Dot({ tone }: { tone: Tone }) {
+  return <span className={cn('tone-dot size-1.5 shrink-0 rounded-full', `tone-${tone}`)} />
+}
+
 /** A faint brand glow behind full-page screens (sign-in, first run). */
 export function Glow() {
   return (
@@ -61,7 +68,7 @@ export function Loading({ className }: { className?: string }) {
   )
 }
 
-/** Title, count, a line of explanation and actions above a section. */
+/** What a section is about, with what can be done with all of it. */
 export function SectionHeader({
   title,
   count,
@@ -70,23 +77,25 @@ export function SectionHeader({
 }: {
   title: string
   count?: ReactNode
-  description?: string
+  description?: string | undefined
   actions?: ReactNode
 }) {
   return (
-    <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
-      <div className="min-w-0">
-        <h2 className="flex items-baseline gap-2 text-[15px] font-semibold tracking-tight">
+    <div className="grid grid-cols-1 gap-1">
+      <div className="flex min-h-8 flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <h2 className="flex min-w-0 items-baseline gap-2 text-[15px] font-semibold tracking-tight">
           {title}
           {count !== undefined && (
-            <span className="text-sm font-normal text-muted-foreground tabular-nums">{count}</span>
+            <span className="text-sm font-normal text-muted-foreground tabular-nums">
+              {typeof count === 'number' ? formatCount(count) : count}
+            </span>
           )}
         </h2>
-        {description && (
-          <p className="mt-1 max-w-2xl text-sm text-muted-foreground">{description}</p>
-        )}
+        {actions && <div className="flex max-w-full items-center gap-2">{actions}</div>}
       </div>
-      {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+      {description && (
+        <p className="max-w-2xl text-[13px] leading-relaxed text-muted-foreground">{description}</p>
+      )}
     </div>
   )
 }
@@ -118,7 +127,9 @@ export function Empty({
       )}
       <p className="text-sm font-medium">{title}</p>
       {children && (
-        <div className="max-w-sm text-sm leading-relaxed text-muted-foreground">{children}</div>
+        <div className="max-w-sm text-sm leading-relaxed text-balance text-muted-foreground">
+          {children}
+        </div>
       )}
       {action && <div className="mt-2">{action}</div>}
     </div>

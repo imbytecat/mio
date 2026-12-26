@@ -17,7 +17,7 @@ func TestConfigGuide(t *testing.T) {
 	}
 	for i, block := range blocks {
 		c := mustParse(t, block[1])
-		for _, d := range c.Check(nil) {
+		for _, d := range c.Place(nil).Check() {
 			// Only the first one is a whole config.
 			if d.Level == "error" || i == 0 {
 				t.Errorf("example %d, line %d: %s", i+1, d.Line, d.Message)

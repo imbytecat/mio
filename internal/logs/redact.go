@@ -12,9 +12,9 @@ const hidden = "***"
 var (
 	// A link runs until whitespace, a quote, an angle bracket or the
 	// full-width punctuation that ends it in a Chinese sentence.
-	link = regexp.MustCompile(`(?i)\b[a-z][a-z0-9+.-]*://[^\s"'<>\x{3000}-\x{303F}\x{FF01}-\x{FF0F}\x{FF1A}-\x{FF20}]*`)
+	link = regexp.MustCompile(`(?i)[a-z][a-z0-9+.-]*://[^\s"'<>\x{3000}-\x{303F}\x{FF01}-\x{FF0F}\x{FF1A}-\x{FF20}]*`)
 	// Device-link tokens and authorization headers.
-	deviceToken = regexp.MustCompile(`/sub/[^/\s"'<>?#]+`)
+	deviceToken = regexp.MustCompile(`(/sub/(?:\.{0,2}/)*)[^/\s"'<>?#]+`)
 	mcpSecret   = regexp.MustCompile(`mio_mcp_[A-Za-z0-9_-]{43}`)
 	credentials = regexp.MustCompile(`(?i)\b(bearer|basic)\s+[a-z0-9._~+/=-]+`)
 )
@@ -25,12 +25,24 @@ func Redact(s string) string {
 		s = link.ReplaceAllStringFunc(s, Origin)
 	}
 	if strings.Contains(s, "/sub/") {
-		s = deviceToken.ReplaceAllString(s, "/sub/"+hidden)
+		s = deviceToken.ReplaceAllString(s, "${1}"+hidden)
 	}
 	if strings.Contains(s, "mio_mcp_") {
 		s = mcpSecret.ReplaceAllString(s, hidden)
 	}
 	return credentials.ReplaceAllString(s, "$1 "+hidden)
+}
+
+// maxText bounds what one value takes in the log. The address of a request can
+// be a megabyte long.
+const maxText = 2000
+
+// clean redacts a text and cuts it short.
+func clean(s string) string {
+	if s = Redact(s); len(s) > maxText {
+		s = strings.ToValidUTF8(s[:maxText], "") + "…"
+	}
+	return s
 }
 
 // Origin is the scheme and host of an http(s) link. Its path, query and
@@ -75,17 +87,17 @@ func redactAttr(a slog.Attr) slog.Attr {
 	}
 	switch a.Value.Kind() {
 	case slog.KindString:
-		a.Value = slog.StringValue(Redact(a.Value.String()))
+		a.Value = slog.StringValue(clean(a.Value.String()))
 	case slog.KindAny:
 		// Errors, headers and anything else print as text.
-		a.Value = slog.StringValue(Redact(fmt.Sprint(a.Value.Any())))
+		a.Value = slog.StringValue(clean(fmt.Sprint(a.Value.Any())))
 	case slog.KindGroup:
 		group := a.Value.Group()
-		clean := make([]slog.Attr, len(group))
+		attrs := make([]slog.Attr, len(group))
 		for i, g := range group {
-			clean[i] = redactAttr(g)
+			attrs[i] = redactAttr(g)
 		}
-		a.Value = slog.GroupValue(clean...)
+		a.Value = slog.GroupValue(attrs...)
 	}
 	return a
 }

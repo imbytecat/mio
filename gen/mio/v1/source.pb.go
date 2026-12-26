@@ -123,11 +123,18 @@ type SourceStatus int32
 
 const (
 	SourceStatus_SOURCE_STATUS_UNSPECIFIED SourceStatus = 0
-	SourceStatus_SOURCE_STATUS_OK          SourceStatus = 1
-	SourceStatus_SOURCE_STATUS_STALE       SourceStatus = 2
-	SourceStatus_SOURCE_STATUS_PENDING     SourceStatus = 3
-	SourceStatus_SOURCE_STATUS_ERROR       SourceStatus = 4
-	SourceStatus_SOURCE_STATUS_LOCAL       SourceStatus = 5
+	// What the last download got.
+	SourceStatus_SOURCE_STATUS_OK SourceStatus = 1
+	// From before the last download failed.
+	SourceStatus_SOURCE_STATUS_STALE SourceStatus = 2
+	// Downloaded for the first time.
+	SourceStatus_SOURCE_STATUS_PENDING SourceStatus = 3
+	// Never there, as the download failed.
+	SourceStatus_SOURCE_STATUS_ERROR SourceStatus = 4
+	// Written in Mio.
+	SourceStatus_SOURCE_STATUS_LOCAL SourceStatus = 5
+	// The config names no entry of the library, or one that is gone.
+	SourceStatus_SOURCE_STATUS_MISSING SourceStatus = 6
 )
 
 // Enum value maps for SourceStatus.
@@ -139,6 +146,7 @@ var (
 		3: "SOURCE_STATUS_PENDING",
 		4: "SOURCE_STATUS_ERROR",
 		5: "SOURCE_STATUS_LOCAL",
+		6: "SOURCE_STATUS_MISSING",
 	}
 	SourceStatus_value = map[string]int32{
 		"SOURCE_STATUS_UNSPECIFIED": 0,
@@ -147,6 +155,7 @@ var (
 		"SOURCE_STATUS_PENDING":     3,
 		"SOURCE_STATUS_ERROR":       4,
 		"SOURCE_STATUS_LOCAL":       5,
+		"SOURCE_STATUS_MISSING":     6,
 	}
 )
 
@@ -184,7 +193,8 @@ const (
 	DropReason_DROP_REASON_TYPE        DropReason = 1
 	DropReason_DROP_REASON_EXCLUDE     DropReason = 2
 	DropReason_DROP_REASON_FILTER      DropReason = 3
-	DropReason_DROP_REASON_DUPLICATE   DropReason = 4
+	// The node it connects through is left out.
+	DropReason_DROP_REASON_DIALER DropReason = 4
 )
 
 // Enum value maps for DropReason.
@@ -194,14 +204,14 @@ var (
 		1: "DROP_REASON_TYPE",
 		2: "DROP_REASON_EXCLUDE",
 		3: "DROP_REASON_FILTER",
-		4: "DROP_REASON_DUPLICATE",
+		4: "DROP_REASON_DIALER",
 	}
 	DropReason_value = map[string]int32{
 		"DROP_REASON_UNSPECIFIED": 0,
 		"DROP_REASON_TYPE":        1,
 		"DROP_REASON_EXCLUDE":     2,
 		"DROP_REASON_FILTER":      3,
-		"DROP_REASON_DUPLICATE":   4,
+		"DROP_REASON_DIALER":      4,
 	}
 )
 
@@ -488,13 +498,15 @@ func (x *SourceSpec) GetSet() map[string]bool {
 }
 
 type Source struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	Spec          *SourceSpec            `protobuf:"bytes,2,opt,name=spec,proto3" json:"spec,omitempty"`
-	Created       int64                  `protobuf:"varint,3,opt,name=created,proto3" json:"created,omitempty"`
-	Updated       int64                  `protobuf:"varint,4,opt,name=updated,proto3" json:"updated,omitempty"`
-	State         *SourceState           `protobuf:"bytes,5,opt,name=state,proto3" json:"state,omitempty"`
-	Users         []string               `protobuf:"bytes,6,rep,name=users,proto3" json:"users,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Id    string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	// Goes up with every change of the spec.
+	Rev           int64        `protobuf:"varint,2,opt,name=rev,proto3" json:"rev,omitempty"`
+	Spec          *SourceSpec  `protobuf:"bytes,3,opt,name=spec,proto3" json:"spec,omitempty"`
+	Created       int64        `protobuf:"varint,4,opt,name=created,proto3" json:"created,omitempty"`
+	Updated       int64        `protobuf:"varint,5,opt,name=updated,proto3" json:"updated,omitempty"`
+	State         *SourceState `protobuf:"bytes,6,opt,name=state,proto3" json:"state,omitempty"`
+	Users         []string     `protobuf:"bytes,7,rep,name=users,proto3" json:"users,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -534,6 +546,13 @@ func (x *Source) GetId() string {
 		return x.Id
 	}
 	return ""
+}
+
+func (x *Source) GetRev() int64 {
+	if x != nil {
+		return x.Rev
+	}
+	return 0
 }
 
 func (x *Source) GetSpec() *SourceSpec {
@@ -640,16 +659,19 @@ func (x *Usage) GetExpire() int64 {
 }
 
 type SourceState struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Status        SourceStatus           `protobuf:"varint,1,opt,name=status,proto3,enum=mio.v1.SourceStatus" json:"status,omitempty"`
-	Fetched       int64                  `protobuf:"varint,2,opt,name=fetched,proto3" json:"fetched,omitempty"`
-	Error         string                 `protobuf:"bytes,3,opt,name=error,proto3" json:"error,omitempty"`
-	Usage         *Usage                 `protobuf:"bytes,4,opt,name=usage,proto3" json:"usage,omitempty"`
-	Count         int32                  `protobuf:"varint,5,opt,name=count,proto3" json:"count,omitempty"`
-	Total         int32                  `protobuf:"varint,6,opt,name=total,proto3" json:"total,omitempty"`
-	Skipped       int32                  `protobuf:"varint,7,opt,name=skipped,proto3" json:"skipped,omitempty"`
-	Refreshing    bool                   `protobuf:"varint,8,opt,name=refreshing,proto3" json:"refreshing,omitempty"`
-	Format        string                 `protobuf:"bytes,9,opt,name=format,proto3" json:"format,omitempty"`
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Status  SourceStatus           `protobuf:"varint,1,opt,name=status,proto3,enum=mio.v1.SourceStatus" json:"status,omitempty"`
+	Fetched int64                  `protobuf:"varint,2,opt,name=fetched,proto3" json:"fetched,omitempty"`
+	// When a download last got something else than the one before.
+	Changed int64 `protobuf:"varint,3,opt,name=changed,proto3" json:"changed,omitempty"`
+	// Why the last download failed, or why no node is there or left.
+	Error         string `protobuf:"bytes,4,opt,name=error,proto3" json:"error,omitempty"`
+	Usage         *Usage `protobuf:"bytes,5,opt,name=usage,proto3" json:"usage,omitempty"`
+	Count         int32  `protobuf:"varint,6,opt,name=count,proto3" json:"count,omitempty"`
+	Total         int32  `protobuf:"varint,7,opt,name=total,proto3" json:"total,omitempty"`
+	Skipped       int32  `protobuf:"varint,8,opt,name=skipped,proto3" json:"skipped,omitempty"`
+	Refreshing    bool   `protobuf:"varint,9,opt,name=refreshing,proto3" json:"refreshing,omitempty"`
+	Format        string `protobuf:"bytes,10,opt,name=format,proto3" json:"format,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -694,6 +716,13 @@ func (x *SourceState) GetStatus() SourceStatus {
 func (x *SourceState) GetFetched() int64 {
 	if x != nil {
 		return x.Fetched
+	}
+	return 0
+}
+
+func (x *SourceState) GetChanged() int64 {
+	if x != nil {
+		return x.Changed
 	}
 	return 0
 }
@@ -748,15 +777,17 @@ func (x *SourceState) GetFormat() string {
 }
 
 type Node struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	Type          string                 `protobuf:"bytes,2,opt,name=type,proto3" json:"type,omitempty"`
-	Server        string                 `protobuf:"bytes,3,opt,name=server,proto3" json:"server,omitempty"`
-	Port          int32                  `protobuf:"varint,4,opt,name=port,proto3" json:"port,omitempty"`
-	Dialer        string                 `protobuf:"bytes,5,opt,name=dialer,proto3" json:"dialer,omitempty"`
-	Udp           bool                   `protobuf:"varint,6,opt,name=udp,proto3" json:"udp,omitempty"`
-	Source        string                 `protobuf:"bytes,7,opt,name=source,proto3" json:"source,omitempty"`
-	Original      string                 `protobuf:"bytes,8,opt,name=original,proto3" json:"original,omitempty"`
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	Name   string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Type   string                 `protobuf:"bytes,2,opt,name=type,proto3" json:"type,omitempty"`
+	Server string                 `protobuf:"bytes,3,opt,name=server,proto3" json:"server,omitempty"`
+	Port   int32                  `protobuf:"varint,4,opt,name=port,proto3" json:"port,omitempty"`
+	Dialer string                 `protobuf:"bytes,5,opt,name=dialer,proto3" json:"dialer,omitempty"`
+	Udp    bool                   `protobuf:"varint,6,opt,name=udp,proto3" json:"udp,omitempty"`
+	// What the config calls the source it is from.
+	Provider string `protobuf:"bytes,7,opt,name=provider,proto3" json:"provider,omitempty"`
+	// Its name there, if devices know it by another.
+	Original      string `protobuf:"bytes,8,opt,name=original,proto3" json:"original,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -833,9 +864,9 @@ func (x *Node) GetUdp() bool {
 	return false
 }
 
-func (x *Node) GetSource() string {
+func (x *Node) GetProvider() string {
 	if x != nil {
-		return x.Source
+		return x.Provider
 	}
 	return ""
 }
@@ -1203,10 +1234,12 @@ func (x *CreateSourceResponse) GetSource() *Source {
 	return nil
 }
 
+// Fails with ABORTED when the source has another revision.
 type UpdateSourceRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	Spec          *SourceSpec            `protobuf:"bytes,2,opt,name=spec,proto3" json:"spec,omitempty"`
+	Rev           int64                  `protobuf:"varint,2,opt,name=rev,proto3" json:"rev,omitempty"`
+	Spec          *SourceSpec            `protobuf:"bytes,3,opt,name=spec,proto3" json:"spec,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1246,6 +1279,13 @@ func (x *UpdateSourceRequest) GetId() string {
 		return x.Id
 	}
 	return ""
+}
+
+func (x *UpdateSourceRequest) GetRev() int64 {
+	if x != nil {
+		return x.Rev
+	}
+	return 0
 }
 
 func (x *UpdateSourceRequest) GetSpec() *SourceSpec {
@@ -1467,16 +1507,129 @@ func (x *RefreshSourceResponse) GetSource() *Source {
 	return nil
 }
 
-type PreviewSourceRequest struct {
+// Error detail returned with INVALID_ARGUMENT for an expression that cannot
+// be read or a filter that leaves out every node: what a config has it under,
+// as in exclude-filter.
+type InvalidRule struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	Spec          *SourceSpec            `protobuf:"bytes,1,opt,name=spec,proto3" json:"spec,omitempty"`
+	Key           string                 `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *InvalidRule) Reset() {
+	*x = InvalidRule{}
+	mi := &file_mio_v1_source_proto_msgTypes[20]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *InvalidRule) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*InvalidRule) ProtoMessage() {}
+
+func (x *InvalidRule) ProtoReflect() protoreflect.Message {
+	mi := &file_mio_v1_source_proto_msgTypes[20]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use InvalidRule.ProtoReflect.Descriptor instead.
+func (*InvalidRule) Descriptor() ([]byte, []int) {
+	return file_mio_v1_source_proto_rawDescGZIP(), []int{20}
+}
+
+func (x *InvalidRule) GetKey() string {
+	if x != nil {
+		return x.Key
+	}
+	return ""
+}
+
+// Error detail returned with INVALID_ARGUMENT for a node written by hand that
+// no client could use: its name, the setting that is wrong when it is one, as
+// in reality-opts.public-key, and why.
+type InvalidNode struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Key           string                 `protobuf:"bytes,2,opt,name=key,proto3" json:"key,omitempty"`
+	Reason        string                 `protobuf:"bytes,3,opt,name=reason,proto3" json:"reason,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *InvalidNode) Reset() {
+	*x = InvalidNode{}
+	mi := &file_mio_v1_source_proto_msgTypes[21]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *InvalidNode) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*InvalidNode) ProtoMessage() {}
+
+func (x *InvalidNode) ProtoReflect() protoreflect.Message {
+	mi := &file_mio_v1_source_proto_msgTypes[21]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use InvalidNode.ProtoReflect.Descriptor instead.
+func (*InvalidNode) Descriptor() ([]byte, []int) {
+	return file_mio_v1_source_proto_rawDescGZIP(), []int{21}
+}
+
+func (x *InvalidNode) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *InvalidNode) GetKey() string {
+	if x != nil {
+		return x.Key
+	}
+	return ""
+}
+
+func (x *InvalidNode) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+type PreviewSourceRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Spec  *SourceSpec            `protobuf:"bytes,1,opt,name=spec,proto3" json:"spec,omitempty"`
+	// The source the spec is for, if there is one. Mio's copy of it is used as
+	// long as the spec has it come from the same place.
+	Id            string `protobuf:"bytes,2,opt,name=id,proto3" json:"id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *PreviewSourceRequest) Reset() {
 	*x = PreviewSourceRequest{}
-	mi := &file_mio_v1_source_proto_msgTypes[20]
+	mi := &file_mio_v1_source_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1488,7 +1641,7 @@ func (x *PreviewSourceRequest) String() string {
 func (*PreviewSourceRequest) ProtoMessage() {}
 
 func (x *PreviewSourceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mio_v1_source_proto_msgTypes[20]
+	mi := &file_mio_v1_source_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1501,7 +1654,7 @@ func (x *PreviewSourceRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PreviewSourceRequest.ProtoReflect.Descriptor instead.
 func (*PreviewSourceRequest) Descriptor() ([]byte, []int) {
-	return file_mio_v1_source_proto_rawDescGZIP(), []int{20}
+	return file_mio_v1_source_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *PreviewSourceRequest) GetSpec() *SourceSpec {
@@ -1509,6 +1662,13 @@ func (x *PreviewSourceRequest) GetSpec() *SourceSpec {
 		return x.Spec
 	}
 	return nil
+}
+
+func (x *PreviewSourceRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
 }
 
 type PreviewSourceResponse struct {
@@ -1522,7 +1682,7 @@ type PreviewSourceResponse struct {
 
 func (x *PreviewSourceResponse) Reset() {
 	*x = PreviewSourceResponse{}
-	mi := &file_mio_v1_source_proto_msgTypes[21]
+	mi := &file_mio_v1_source_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1534,7 +1694,7 @@ func (x *PreviewSourceResponse) String() string {
 func (*PreviewSourceResponse) ProtoMessage() {}
 
 func (x *PreviewSourceResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_mio_v1_source_proto_msgTypes[21]
+	mi := &file_mio_v1_source_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1547,7 +1707,7 @@ func (x *PreviewSourceResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PreviewSourceResponse.ProtoReflect.Descriptor instead.
 func (*PreviewSourceResponse) Descriptor() ([]byte, []int) {
-	return file_mio_v1_source_proto_rawDescGZIP(), []int{21}
+	return file_mio_v1_source_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *PreviewSourceResponse) GetState() *SourceState {
@@ -1579,7 +1739,7 @@ type ListRegionsRequest struct {
 
 func (x *ListRegionsRequest) Reset() {
 	*x = ListRegionsRequest{}
-	mi := &file_mio_v1_source_proto_msgTypes[22]
+	mi := &file_mio_v1_source_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1591,7 +1751,7 @@ func (x *ListRegionsRequest) String() string {
 func (*ListRegionsRequest) ProtoMessage() {}
 
 func (x *ListRegionsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mio_v1_source_proto_msgTypes[22]
+	mi := &file_mio_v1_source_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1604,7 +1764,7 @@ func (x *ListRegionsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListRegionsRequest.ProtoReflect.Descriptor instead.
 func (*ListRegionsRequest) Descriptor() ([]byte, []int) {
-	return file_mio_v1_source_proto_rawDescGZIP(), []int{22}
+	return file_mio_v1_source_proto_rawDescGZIP(), []int{24}
 }
 
 type ListRegionsResponse struct {
@@ -1617,7 +1777,7 @@ type ListRegionsResponse struct {
 
 func (x *ListRegionsResponse) Reset() {
 	*x = ListRegionsResponse{}
-	mi := &file_mio_v1_source_proto_msgTypes[23]
+	mi := &file_mio_v1_source_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1629,7 +1789,7 @@ func (x *ListRegionsResponse) String() string {
 func (*ListRegionsResponse) ProtoMessage() {}
 
 func (x *ListRegionsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_mio_v1_source_proto_msgTypes[23]
+	mi := &file_mio_v1_source_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1642,7 +1802,7 @@ func (x *ListRegionsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListRegionsResponse.ProtoReflect.Descriptor instead.
 func (*ListRegionsResponse) Descriptor() ([]byte, []int) {
-	return file_mio_v1_source_proto_rawDescGZIP(), []int{23}
+	return file_mio_v1_source_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *ListRegionsResponse) GetRegions() []*Region {
@@ -1692,39 +1852,42 @@ const file_mio_v1_source_proto_rawDesc = "" +
 	"\x05value\x18\x02 \x01(\v2\x14.mio.v1.HeaderValuesR\x05value:\x028\x01\x1a6\n" +
 	"\bSetEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\bR\x05value:\x028\x01\"\xb5\x01\n" +
+	"\x05value\x18\x02 \x01(\bR\x05value:\x028\x01\"\xc7\x01\n" +
 	"\x06Source\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\tR\x02id\x12&\n" +
-	"\x04spec\x18\x02 \x01(\v2\x12.mio.v1.SourceSpecR\x04spec\x12\x18\n" +
-	"\acreated\x18\x03 \x01(\x03R\acreated\x12\x18\n" +
-	"\aupdated\x18\x04 \x01(\x03R\aupdated\x12)\n" +
-	"\x05state\x18\x05 \x01(\v2\x13.mio.v1.SourceStateR\x05state\x12\x14\n" +
-	"\x05users\x18\x06 \x03(\tR\x05users\"i\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x10\n" +
+	"\x03rev\x18\x02 \x01(\x03R\x03rev\x12&\n" +
+	"\x04spec\x18\x03 \x01(\v2\x12.mio.v1.SourceSpecR\x04spec\x12\x18\n" +
+	"\acreated\x18\x04 \x01(\x03R\acreated\x12\x18\n" +
+	"\aupdated\x18\x05 \x01(\x03R\aupdated\x12)\n" +
+	"\x05state\x18\x06 \x01(\v2\x13.mio.v1.SourceStateR\x05state\x12\x14\n" +
+	"\x05users\x18\a \x03(\tR\x05users\"i\n" +
 	"\x05Usage\x12\x16\n" +
 	"\x06upload\x18\x01 \x01(\x03R\x06upload\x12\x1a\n" +
 	"\bdownload\x18\x02 \x01(\x03R\bdownload\x12\x14\n" +
 	"\x05total\x18\x03 \x01(\x03R\x05total\x12\x16\n" +
-	"\x06expire\x18\x04 \x01(\x03R\x06expire\"\x8e\x02\n" +
+	"\x06expire\x18\x04 \x01(\x03R\x06expire\"\xa8\x02\n" +
 	"\vSourceState\x12,\n" +
 	"\x06status\x18\x01 \x01(\x0e2\x14.mio.v1.SourceStatusR\x06status\x12\x18\n" +
-	"\afetched\x18\x02 \x01(\x03R\afetched\x12\x14\n" +
-	"\x05error\x18\x03 \x01(\tR\x05error\x12#\n" +
-	"\x05usage\x18\x04 \x01(\v2\r.mio.v1.UsageR\x05usage\x12\x14\n" +
-	"\x05count\x18\x05 \x01(\x05R\x05count\x12\x14\n" +
-	"\x05total\x18\x06 \x01(\x05R\x05total\x12\x18\n" +
-	"\askipped\x18\a \x01(\x05R\askipped\x12\x1e\n" +
+	"\afetched\x18\x02 \x01(\x03R\afetched\x12\x18\n" +
+	"\achanged\x18\x03 \x01(\x03R\achanged\x12\x14\n" +
+	"\x05error\x18\x04 \x01(\tR\x05error\x12#\n" +
+	"\x05usage\x18\x05 \x01(\v2\r.mio.v1.UsageR\x05usage\x12\x14\n" +
+	"\x05count\x18\x06 \x01(\x05R\x05count\x12\x14\n" +
+	"\x05total\x18\a \x01(\x05R\x05total\x12\x18\n" +
+	"\askipped\x18\b \x01(\x05R\askipped\x12\x1e\n" +
 	"\n" +
-	"refreshing\x18\b \x01(\bR\n" +
+	"refreshing\x18\t \x01(\bR\n" +
 	"refreshing\x12\x16\n" +
-	"\x06format\x18\t \x01(\tR\x06format\"\xb8\x01\n" +
+	"\x06format\x18\n" +
+	" \x01(\tR\x06format\"\xbc\x01\n" +
 	"\x04Node\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x12\n" +
 	"\x04type\x18\x02 \x01(\tR\x04type\x12\x16\n" +
 	"\x06server\x18\x03 \x01(\tR\x06server\x12\x12\n" +
 	"\x04port\x18\x04 \x01(\x05R\x04port\x12\x16\n" +
 	"\x06dialer\x18\x05 \x01(\tR\x06dialer\x12\x10\n" +
-	"\x03udp\x18\x06 \x01(\bR\x03udp\x12\x16\n" +
-	"\x06source\x18\a \x01(\tR\x06source\x12\x1a\n" +
+	"\x03udp\x18\x06 \x01(\bR\x03udp\x12\x1a\n" +
+	"\bprovider\x18\a \x01(\tR\bprovider\x12\x1a\n" +
 	"\boriginal\x18\b \x01(\tR\boriginal\"s\n" +
 	"\vPreviewNode\x12\x14\n" +
 	"\x05index\x18\x01 \x01(\x05R\x05index\x12 \n" +
@@ -1745,10 +1908,11 @@ const file_mio_v1_source_proto_rawDesc = "" +
 	"\x13CreateSourceRequest\x12&\n" +
 	"\x04spec\x18\x01 \x01(\v2\x12.mio.v1.SourceSpecR\x04spec\">\n" +
 	"\x14CreateSourceResponse\x12&\n" +
-	"\x06source\x18\x01 \x01(\v2\x0e.mio.v1.SourceR\x06source\"M\n" +
+	"\x06source\x18\x01 \x01(\v2\x0e.mio.v1.SourceR\x06source\"_\n" +
 	"\x13UpdateSourceRequest\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\tR\x02id\x12&\n" +
-	"\x04spec\x18\x02 \x01(\v2\x12.mio.v1.SourceSpecR\x04spec\">\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x10\n" +
+	"\x03rev\x18\x02 \x01(\x03R\x03rev\x12&\n" +
+	"\x04spec\x18\x03 \x01(\v2\x12.mio.v1.SourceSpecR\x04spec\">\n" +
 	"\x14UpdateSourceResponse\x12&\n" +
 	"\x06source\x18\x01 \x01(\v2\x0e.mio.v1.SourceR\x06source\"%\n" +
 	"\x13DeleteSourceRequest\x12\x0e\n" +
@@ -1757,9 +1921,16 @@ const file_mio_v1_source_proto_rawDesc = "" +
 	"\x14RefreshSourceRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"?\n" +
 	"\x15RefreshSourceResponse\x12&\n" +
-	"\x06source\x18\x01 \x01(\v2\x0e.mio.v1.SourceR\x06source\">\n" +
+	"\x06source\x18\x01 \x01(\v2\x0e.mio.v1.SourceR\x06source\"\x1f\n" +
+	"\vInvalidRule\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\"K\n" +
+	"\vInvalidNode\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x10\n" +
+	"\x03key\x18\x02 \x01(\tR\x03key\x12\x16\n" +
+	"\x06reason\x18\x03 \x01(\tR\x06reason\"N\n" +
 	"\x14PreviewSourceRequest\x12&\n" +
-	"\x04spec\x18\x01 \x01(\v2\x12.mio.v1.SourceSpecR\x04spec\"\x98\x01\n" +
+	"\x04spec\x18\x01 \x01(\v2\x12.mio.v1.SourceSpecR\x04spec\x12\x0e\n" +
+	"\x02id\x18\x02 \x01(\tR\x02id\"\x98\x01\n" +
 	"\x15PreviewSourceResponse\x12)\n" +
 	"\x05state\x18\x01 \x01(\v2\x13.mio.v1.SourceStateR\x05state\x12)\n" +
 	"\x05nodes\x18\x02 \x03(\v2\x13.mio.v1.PreviewNodeR\x05nodes\x12)\n" +
@@ -1776,21 +1947,22 @@ const file_mio_v1_source_proto_rawDesc = "" +
 	"\bFlagMode\x12\x19\n" +
 	"\x15FLAG_MODE_UNSPECIFIED\x10\x00\x12\x11\n" +
 	"\rFLAG_MODE_ADD\x10\x01\x12\x14\n" +
-	"\x10FLAG_MODE_REMOVE\x10\x02*\xa9\x01\n" +
+	"\x10FLAG_MODE_REMOVE\x10\x02*\xc4\x01\n" +
 	"\fSourceStatus\x12\x1d\n" +
 	"\x19SOURCE_STATUS_UNSPECIFIED\x10\x00\x12\x14\n" +
 	"\x10SOURCE_STATUS_OK\x10\x01\x12\x17\n" +
 	"\x13SOURCE_STATUS_STALE\x10\x02\x12\x19\n" +
 	"\x15SOURCE_STATUS_PENDING\x10\x03\x12\x17\n" +
 	"\x13SOURCE_STATUS_ERROR\x10\x04\x12\x17\n" +
-	"\x13SOURCE_STATUS_LOCAL\x10\x05*\x8b\x01\n" +
+	"\x13SOURCE_STATUS_LOCAL\x10\x05\x12\x19\n" +
+	"\x15SOURCE_STATUS_MISSING\x10\x06*\x88\x01\n" +
 	"\n" +
 	"DropReason\x12\x1b\n" +
 	"\x17DROP_REASON_UNSPECIFIED\x10\x00\x12\x14\n" +
 	"\x10DROP_REASON_TYPE\x10\x01\x12\x17\n" +
 	"\x13DROP_REASON_EXCLUDE\x10\x02\x12\x16\n" +
-	"\x12DROP_REASON_FILTER\x10\x03\x12\x19\n" +
-	"\x15DROP_REASON_DUPLICATE\x10\x042\x9c\x04\n" +
+	"\x12DROP_REASON_FILTER\x10\x03\x12\x16\n" +
+	"\x12DROP_REASON_DIALER\x10\x042\x9c\x04\n" +
 	"\rSourceService\x12F\n" +
 	"\vListSources\x12\x1a.mio.v1.ListSourcesRequest\x1a\x1b.mio.v1.ListSourcesResponse\x12I\n" +
 	"\fCreateSource\x12\x1b.mio.v1.CreateSourceRequest\x1a\x1c.mio.v1.CreateSourceResponse\x12I\n" +
@@ -1815,7 +1987,7 @@ func file_mio_v1_source_proto_rawDescGZIP() []byte {
 }
 
 var file_mio_v1_source_proto_enumTypes = make([]protoimpl.EnumInfo, 4)
-var file_mio_v1_source_proto_msgTypes = make([]protoimpl.MessageInfo, 26)
+var file_mio_v1_source_proto_msgTypes = make([]protoimpl.MessageInfo, 28)
 var file_mio_v1_source_proto_goTypes = []any{
 	(SourceKind)(0),               // 0: mio.v1.SourceKind
 	(FlagMode)(0),                 // 1: mio.v1.FlagMode
@@ -1841,19 +2013,21 @@ var file_mio_v1_source_proto_goTypes = []any{
 	(*DeleteSourceResponse)(nil),  // 21: mio.v1.DeleteSourceResponse
 	(*RefreshSourceRequest)(nil),  // 22: mio.v1.RefreshSourceRequest
 	(*RefreshSourceResponse)(nil), // 23: mio.v1.RefreshSourceResponse
-	(*PreviewSourceRequest)(nil),  // 24: mio.v1.PreviewSourceRequest
-	(*PreviewSourceResponse)(nil), // 25: mio.v1.PreviewSourceResponse
-	(*ListRegionsRequest)(nil),    // 26: mio.v1.ListRegionsRequest
-	(*ListRegionsResponse)(nil),   // 27: mio.v1.ListRegionsResponse
-	nil,                           // 28: mio.v1.SourceSpec.HeaderEntry
-	nil,                           // 29: mio.v1.SourceSpec.SetEntry
+	(*InvalidRule)(nil),           // 24: mio.v1.InvalidRule
+	(*InvalidNode)(nil),           // 25: mio.v1.InvalidNode
+	(*PreviewSourceRequest)(nil),  // 26: mio.v1.PreviewSourceRequest
+	(*PreviewSourceResponse)(nil), // 27: mio.v1.PreviewSourceResponse
+	(*ListRegionsRequest)(nil),    // 28: mio.v1.ListRegionsRequest
+	(*ListRegionsResponse)(nil),   // 29: mio.v1.ListRegionsResponse
+	nil,                           // 30: mio.v1.SourceSpec.HeaderEntry
+	nil,                           // 31: mio.v1.SourceSpec.SetEntry
 }
 var file_mio_v1_source_proto_depIdxs = []int32{
 	0,  // 0: mio.v1.SourceSpec.kind:type_name -> mio.v1.SourceKind
-	28, // 1: mio.v1.SourceSpec.header:type_name -> mio.v1.SourceSpec.HeaderEntry
+	30, // 1: mio.v1.SourceSpec.header:type_name -> mio.v1.SourceSpec.HeaderEntry
 	4,  // 2: mio.v1.SourceSpec.rename:type_name -> mio.v1.Rename
 	1,  // 3: mio.v1.SourceSpec.flag:type_name -> mio.v1.FlagMode
-	29, // 4: mio.v1.SourceSpec.set:type_name -> mio.v1.SourceSpec.SetEntry
+	31, // 4: mio.v1.SourceSpec.set:type_name -> mio.v1.SourceSpec.SetEntry
 	6,  // 5: mio.v1.Source.spec:type_name -> mio.v1.SourceSpec
 	9,  // 6: mio.v1.Source.state:type_name -> mio.v1.SourceState
 	2,  // 7: mio.v1.SourceState.status:type_name -> mio.v1.SourceStatus
@@ -1877,15 +2051,15 @@ var file_mio_v1_source_proto_depIdxs = []int32{
 	18, // 25: mio.v1.SourceService.UpdateSource:input_type -> mio.v1.UpdateSourceRequest
 	20, // 26: mio.v1.SourceService.DeleteSource:input_type -> mio.v1.DeleteSourceRequest
 	22, // 27: mio.v1.SourceService.RefreshSource:input_type -> mio.v1.RefreshSourceRequest
-	24, // 28: mio.v1.SourceService.PreviewSource:input_type -> mio.v1.PreviewSourceRequest
-	26, // 29: mio.v1.SourceService.ListRegions:input_type -> mio.v1.ListRegionsRequest
+	26, // 28: mio.v1.SourceService.PreviewSource:input_type -> mio.v1.PreviewSourceRequest
+	28, // 29: mio.v1.SourceService.ListRegions:input_type -> mio.v1.ListRegionsRequest
 	15, // 30: mio.v1.SourceService.ListSources:output_type -> mio.v1.ListSourcesResponse
 	17, // 31: mio.v1.SourceService.CreateSource:output_type -> mio.v1.CreateSourceResponse
 	19, // 32: mio.v1.SourceService.UpdateSource:output_type -> mio.v1.UpdateSourceResponse
 	21, // 33: mio.v1.SourceService.DeleteSource:output_type -> mio.v1.DeleteSourceResponse
 	23, // 34: mio.v1.SourceService.RefreshSource:output_type -> mio.v1.RefreshSourceResponse
-	25, // 35: mio.v1.SourceService.PreviewSource:output_type -> mio.v1.PreviewSourceResponse
-	27, // 36: mio.v1.SourceService.ListRegions:output_type -> mio.v1.ListRegionsResponse
+	27, // 35: mio.v1.SourceService.PreviewSource:output_type -> mio.v1.PreviewSourceResponse
+	29, // 36: mio.v1.SourceService.ListRegions:output_type -> mio.v1.ListRegionsResponse
 	30, // [30:37] is the sub-list for method output_type
 	23, // [23:30] is the sub-list for method input_type
 	23, // [23:23] is the sub-list for extension type_name
@@ -1904,7 +2078,7 @@ func file_mio_v1_source_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_mio_v1_source_proto_rawDesc), len(file_mio_v1_source_proto_rawDesc)),
 			NumEnums:      4,
-			NumMessages:   26,
+			NumMessages:   28,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

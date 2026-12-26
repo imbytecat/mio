@@ -23,6 +23,9 @@ func keyMessage(k auth.MCPKey) *v1.McpKey {
 	}
 }
 
+// logAgent are the fields of the log that say whose key it is.
+func logAgent(k auth.MCPKey) []any { return []any{"agent", k.Name, "agent_id", k.ID} }
+
 func (s *Server) ListMcpKeys(ctx context.Context, _ *v1.ListMcpKeysRequest) (*v1.ListMcpKeysResponse, error) {
 	keys, err := s.auth.MCPKeys(ctx)
 	if err != nil {
@@ -50,9 +53,9 @@ func (s *Server) CreateMcpKey(ctx context.Context, req *v1.CreateMcpKeyRequest) 
 	if err != nil {
 		return nil, err
 	}
-	attrs := []any{"key_id", key.ID}
+	attrs := logAgent(key)
 	if key.ProfileID != "" {
-		attrs = append(attrs, "profile_id", key.ProfileID)
+		attrs = append(attrs, s.logProfile(key.ProfileID)...)
 	}
 	slog.Info("已创建 MCP 密钥", attrs...)
 	return &v1.CreateMcpKeyResponse{Issued: &v1.IssuedMcpKey{Key: keyMessage(key), Secret: secret}}, nil
@@ -63,14 +66,15 @@ func (s *Server) RotateMcpKey(ctx context.Context, req *v1.RotateMcpKeyRequest) 
 	if err != nil {
 		return nil, err
 	}
-	slog.Info("已重新生成 MCP 密钥", "key_id", key.ID)
+	slog.Info("已重新生成 MCP 密钥", logAgent(key)...)
 	return &v1.RotateMcpKeyResponse{Issued: &v1.IssuedMcpKey{Key: keyMessage(key), Secret: secret}}, nil
 }
 
 func (s *Server) RevokeMcpKey(ctx context.Context, req *v1.RevokeMcpKeyRequest) (*v1.RevokeMcpKeyResponse, error) {
-	if err := s.auth.RevokeMCPKey(ctx, req.Id); err != nil {
+	key, err := s.auth.RevokeMCPKey(ctx, req.Id)
+	if err != nil {
 		return nil, err
 	}
-	slog.Info("已撤销 MCP 密钥", "key_id", req.Id)
+	slog.Info("已撤销 MCP 密钥", logAgent(key)...)
 	return &v1.RevokeMcpKeyResponse{}, nil
 }

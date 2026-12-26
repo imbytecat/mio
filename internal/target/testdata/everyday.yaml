@@ -47,14 +47,12 @@ proxy-groups:
 rule-providers:
   内网:
     type: inline
-    behavior: classical
     payload:
       - DOMAIN-SUFFIX,lan
       - IP-CIDR,10.0.0.0/8,no-resolve
       - IP-CIDR6,fe80::/10,no-resolve
   拦截:
     type: inline
-    behavior: classical
     payload:
       - AND,((NETWORK,UDP),(DST-PORT,443),(GEOSITE,CN))
       - DOMAIN-KEYWORD,ads
@@ -64,7 +62,6 @@ rule-providers:
       - IP-SUFFIX,0.0.0.66/8
   视频:
     type: inline
-    behavior: domain
     payload: ["+.video.test", "*.live.test", ".only-below.test", "cdn.video-host.test"]
 
 rules:

@@ -27,10 +27,10 @@ geox-url:
   mmdb: https://mio.example.com/sub/TOKEN/geo/mmdb
   asn: https://mio.example.com/sub/TOKEN/geo/asn
 proxies:
-  - {name: 香港 01, type: ss, server: hk.example.com, port: 8388, cipher: aes-128-gcm, password: "p'w", udp: true}
-  - {name: 🇯🇵 日本 01, type: vmess, server: jp.example.com, port: 443, uuid: 8d3b1f4e-8d0c-4b7e-8c3a-0c5f1c6e1a11, alterId: 0, cipher: auto, tls: true, network: ws, ws-opts: {path: /ws, headers: {Host: cdn.example.com}}}
+  - {name: 香港 01, type: ss, server: hk.example.com, port: 8388, cipher: aes-128-gcm, password: p'w, udp: true}
+  - {name: 🇯🇵 日本 01, type: vmess, server: jp.example.com, port: 443, alterId: 0, cipher: auto, network: ws, tls: true, uuid: 8d3b1f4e-8d0c-4b7e-8c3a-0c5f1c6e1a11, ws-opts: {headers: {Host: cdn.example.com}, path: /ws}}
   - {name: US 01, type: trojan, server: us.example.com, port: 443, password: pw, sni: us.example.com, udp: true}
-  - {name: SSR, type: ssr, server: ssr.example.com, port: 443, cipher: aes-256-cfb, password: pw, obfs: plain, protocol: origin}
+  - {name: SSR, type: ssr, server: ssr.example.com, port: 443, cipher: aes-256-cfb, obfs: plain, password: pw, protocol: origin}
   - {name: 落地, type: socks5, server: 192.0.2.4, port: 1080, dialer-proxy: 自动选择}
   - {name: WG, type: wireguard, server: wg.example.com, port: 51820, ip: 10.7.0.2, private-key: aIYYQNz3IhDKcUuYQZVyMCzcUCPzZhXhCWyWTlhKWXU=, public-key: aIYYQNz3IhDKcUuYQZVyMCzcUCPzZhXhCWyWTlhKWXU=, udp: true}
 proxy-groups:

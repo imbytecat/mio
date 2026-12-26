@@ -21,16 +21,16 @@ type Summary struct {
 	Server string
 	Port   int
 	Dialer string
-	UDP    bool
-	// Source names where the node comes from: a proxy-provider of the
-	// config, empty for nodes written in `proxies`.
-	Source string
+	// UDP says that connections over it can go through the node, as far as Mio
+	// knows its type.
+	UDP bool
 }
 
-// Describe summarizes a node coming from source.
-func Describe(n Node, source string) Summary {
-	return Summary{Name: Str(n["name"]), Type: Str(n["type"]), Server: Str(n["server"]), Port: Int(n["port"]),
-		Dialer: Str(n["dialer-proxy"]), UDP: Bool(n["udp"]), Source: source}
+// Describe summarizes a node.
+func Describe(n Node) Summary {
+	typ := Str(n["type"])
+	return Summary{Name: Str(n["name"]), Type: typ, Server: Str(n["server"]), Port: Int(n["port"]),
+		Dialer: Str(n["dialer-proxy"]), UDP: types[typ].title != "" && TakesUDP(n)}
 }
 
 // Str, Int and Bool convert loosely, as clients of the schema do: a port in

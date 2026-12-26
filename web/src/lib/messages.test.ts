@@ -15,6 +15,7 @@ import {
   PublishDiagnosticsSchema,
   CreateProfileRequestSchema,
   CreateProfileResponseSchema,
+  ProfileInfoSchema,
 } from '@/gen/mio/v1/profile_pb'
 import { RuleSetSchema } from '@/gen/mio/v1/rule_set_pb'
 import { SourceSchema, SourceStatus, DropReason } from '@/gen/mio/v1/source_pb'
@@ -25,11 +26,14 @@ import {
   compiled,
   inspection,
   logPage,
+  profileInfo,
   ruleInput,
   ruleSet,
   source,
   sourceInput,
+  SUM,
   target,
+  usageInput,
 } from './messages'
 import type { SourceSpec, RuleSetSpec } from './types'
 
@@ -50,13 +54,20 @@ describe('panel messages', () => {
     }
     const item = create(SourceSchema, {
       id: 'a',
+      rev: 3n,
       spec: sourceInput(spec),
       state: { status: SourceStatus.OK, count: 2 },
     })
-    const { id, created, updated, users, state, ...result } = source(
+    const { id, rev, created, updated, users, state, ...result } = source(
       fromBinary(SourceSchema, toBinary(SourceSchema, item)),
     )
-    expect({ id, created, updated, users }).toEqual({ id: 'a', created: 0, updated: 0, users: [] })
+    expect({ id, rev, created, updated, users }).toEqual({
+      id: 'a',
+      rev: 3,
+      created: 0,
+      updated: 0,
+      users: [],
+    })
     expect(state.total ?? state.count).toBe(2)
     expect(result).toStrictEqual(spec)
   })
@@ -64,7 +75,6 @@ describe('panel messages', () => {
     const spec: RuleSetSpec = {
       kind: 'manual',
       name: 'Rules',
-      behavior: 'domain',
       text: 'example.net',
     }
     const item = create(RuleSetSchema, {
@@ -125,11 +135,13 @@ describe('panel messages', () => {
       { level: 'error', message: 'err', path: ['rules', 0] },
     ])
   })
-  it('reads the settings of a format and what is different in its files', () => {
+  it('reads the settings of a client and what is different in its files', () => {
     const ipVersion = {
       path: ['dns', 'ipversion_prefer'],
       kind: SettingKind.CHOICE,
       options: [{ value: '4', label: 'IPv4' }],
+      also: { four: '4' },
+      anyCase: true,
     }
     const { settings, groupSettings } = target(
       create(TargetSchema, {
@@ -161,6 +173,17 @@ describe('panel messages', () => {
         { kind: 'changed', path: ['rules'], message: 'b' },
       ],
     })
+  })
+  it('has a string for whose traffic devices show, and an answer for each', () => {
+    const shown = (usage: string) => {
+      const info = create(ProfileInfoSchema, { usage: usageInput(usage) })
+      return profileInfo(fromBinary(ProfileInfoSchema, toBinary(ProfileInfoSchema, info)))
+    }
+    expect(['', SUM, 'k3f9x2m7qd'].map((usage) => shown(usage).usage)).toEqual([
+      '',
+      SUM,
+      'k3f9x2m7qd',
+    ])
   })
   it('preserves the log cursor across stream batches and rejects unsafe values', () => {
     const response = create(WatchLogsResponseSchema, {

@@ -9,6 +9,8 @@ import (
 	"errors"
 	"strings"
 	"time"
+
+	"github.com/imbytecat/mio/internal/store"
 )
 
 // A NULL profile grants access to all profiles. Deleting a profile must
@@ -66,7 +68,7 @@ func readMCPKey(row interface{ Scan(...any) error }) (MCPKey, error) {
 		return MCPKey{}, ErrMCPKeyNotFound
 	}
 	if err != nil {
-		return MCPKey{}, ErrStorage
+		return MCPKey{}, store.Failed(err)
 	}
 	return k, nil
 }
@@ -74,7 +76,7 @@ func readMCPKey(row interface{ Scan(...any) error }) (MCPKey, error) {
 func (a *Auth) MCPKeys(ctx context.Context) ([]MCPKey, error) {
 	rows, err := a.db.QueryContext(ctx, "SELECT "+keyFields+" FROM mcp_keys ORDER BY created DESC, rowid DESC")
 	if err != nil {
-		return nil, ErrStorage
+		return nil, store.Failed(err)
 	}
 	defer rows.Close()
 	var out []MCPKey
@@ -85,10 +87,7 @@ func (a *Auth) MCPKeys(ctx context.Context) ([]MCPKey, error) {
 		}
 		out = append(out, k)
 	}
-	if rows.Err() != nil {
-		return nil, ErrStorage
-	}
-	return out, nil
+	return out, store.Failed(rows.Err())
 }
 
 func (a *Auth) CreateMCPKey(ctx context.Context, name, profileID string, access MCPAccess, days int32) (MCPKey, string, error) {
@@ -139,17 +138,8 @@ func (a *Auth) RotateMCPKey(ctx context.Context, id string) (MCPKey, string, err
 	return key, secret, nil
 }
 
-func (a *Auth) RevokeMCPKey(ctx context.Context, id string) error {
-	result, err := a.db.ExecContext(ctx, "DELETE FROM mcp_keys WHERE id=?", id)
-	if err != nil {
-		return ErrStorage
-	}
-	if n, err := result.RowsAffected(); err != nil {
-		return ErrStorage
-	} else if n == 0 {
-		return ErrMCPKeyNotFound
-	}
-	return nil
+func (a *Auth) RevokeMCPKey(ctx context.Context, id string) (MCPKey, error) {
+	return readMCPKey(a.db.QueryRowContext(ctx, "DELETE FROM mcp_keys WHERE id=? RETURNING "+keyFields, id))
 }
 
 // VerifyMCPKey runs for every MCP HTTP request. Only the digest and a

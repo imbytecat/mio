@@ -1,0 +1,92 @@
+syntax = "proto3";
+
+package mio.v1;
+
+import "mio/v1/session.proto";
+
+// The devices that get their configs from Mio, over HTTP with a token of
+// their own. Whoever has a token can read a config with everything in it, so
+// treat all responses containing one as sensitive.
+service DeviceService {
+  rpc ListDevices(ListDevicesRequest) returns (ListDevicesResponse);
+  rpc CreateDevice(CreateDeviceRequest) returns (CreateDeviceResponse);
+  // Replaces the name, the client and the profile. The token stays, so the
+  // device needs no change.
+  rpc UpdateDevice(UpdateDeviceRequest) returns (UpdateDeviceResponse);
+  // Gives the device a new token. The old one stops working at once.
+  rpc RotateDevice(RotateDeviceRequest) returns (RotateDeviceResponse);
+  rpc DeleteDevice(DeleteDeviceRequest) returns (DeleteDeviceResponse);
+  rpc ListVisits(ListVisitsRequest) returns (ListVisitsResponse);
+}
+
+message Device {
+  string id = 1;
+  string name = 2;
+  string profile_id = 3;
+  // The ID of the Target it uses.
+  string target = 4;
+  string token = 5;
+  int64 created = 6;
+  // When and how often it got a config, since it has this token and profile.
+  int64 last_used = 7;
+  int64 uses = 8;
+  // The latest request for a config, whether or not it got one.
+  Visit last_visit = 9;
+}
+
+enum VisitKind {
+  VISIT_KIND_UNSPECIFIED = 0;
+  VISIT_KIND_CONFIG = 1;
+  VISIT_KIND_GEO = 2;
+}
+message Visit {
+  int64 at = 1;
+  string ip = 2;
+  ClientInfo client = 3;
+  VisitKind kind = 4;
+  // The ID of a Target, or the name of a Geo database.
+  string name = 5;
+  // The published version a config came from.
+  int32 version = 6;
+  // Why the device got nothing.
+  string error = 7;
+}
+message ListDevicesRequest {
+  string profile_id = 1;
+}
+message ListDevicesResponse {
+  repeated Device devices = 1;
+}
+message CreateDeviceRequest {
+  string name = 1;
+  string profile_id = 2;
+  string target = 3;
+}
+message CreateDeviceResponse {
+  Device device = 1;
+}
+message UpdateDeviceRequest {
+  string id = 1;
+  string name = 2;
+  string profile_id = 3;
+  string target = 4;
+}
+message UpdateDeviceResponse {
+  Device device = 1;
+}
+message RotateDeviceRequest {
+  string id = 1;
+}
+message RotateDeviceResponse {
+  Device device = 1;
+}
+message DeleteDeviceRequest {
+  string id = 1;
+}
+message DeleteDeviceResponse {}
+message ListVisitsRequest {
+  string device_id = 1;
+}
+message ListVisitsResponse {
+  repeated Visit visits = 1;
+}

@@ -1,9 +1,38 @@
 package rule
 
 import (
+	"maps"
+	"os"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/imbytecat/mio/docs"
 )
+
+// The panel has a name for every type, and the guide tells of each.
+func TestTypesAreNamed(t *testing.T) {
+	src, err := os.ReadFile("../../web/src/lib/rules.ts")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var named []string
+	for _, m := range regexp.MustCompile(`\{ type: '([A-Z0-9-]+)', label`).FindAllSubmatch(src, -1) {
+		named = append(named, string(m[1]))
+	}
+	slices.Sort(named)
+	if known := slices.Sorted(maps.Keys(clashTypes)); !slices.Equal(named, known) {
+		t.Errorf("the panel names\n%v\nand there are\n%v", named, known)
+	}
+	for typ := range clashTypes {
+		// Those with a pattern are the same with an ending.
+		base := strings.TrimSuffix(strings.TrimSuffix(typ, "-REGEX"), "-WILDCARD")
+		if !strings.Contains(docs.Config, "`"+typ+"`") && !strings.Contains(docs.Config, "`"+base+"`") && !strings.Contains(docs.Config, "`"+typ+",") {
+			t.Errorf("the guide does not tell of %s", typ)
+		}
+	}
+}
 
 func TestSplit(t *testing.T) {
 	for line, want := range map[string]string{
@@ -42,7 +71,8 @@ func TestInASCII(t *testing.T) {
 		"RULE-SET,广告,REJECT":                                  "RULE-SET,广告,REJECT",
 		"AND,((DOMAIN-SUFFIX,例子.中国),(NETWORK,udp)),节点选择":      "AND,((DOMAIN-SUFFIX,xn--fsqu00a.xn--fiqs8s),(NETWORK,udp)),节点选择",
 		"NOT,((OR,((DOMAIN,例子.中国),(GEOIP,CN,no-resolve)))),P": "NOT,((OR,((DOMAIN,xn--fsqu00a.xn--fiqs8s),(GEOIP,CN,no-resolve)))),P",
-		"OR,(DOMAIN,a.com),(RULE-SET,广告),节点选择":                "OR,((DOMAIN,a.com),(RULE-SET,广告)),节点选择",
+		"OR,(DOMAIN,a.com),(RULE-SET,广告),节点选择":                "OR,(DOMAIN,a.com),(RULE-SET,广告),节点选择",
+		"OR,(DOMAIN,例子.中国),(RULE-SET,广告),节点选择":                "OR,((DOMAIN,xn--fsqu00a.xn--fiqs8s),(RULE-SET,广告)),节点选择",
 		"AND,((DOMAIN,a.com),(NETWORK,udp)),节点选择":             "AND,((DOMAIN,a.com),(NETWORK,udp)),节点选择",
 	} {
 		got := InASCII(line, true)
@@ -55,6 +85,35 @@ func TestInASCII(t *testing.T) {
 		typ, value, to2, options := Split(got, true)
 		if b, err := Condition(typ, value, options); err != nil || to != to2 || a.String() != b.String() {
 			t.Errorf("%q: %v %s %s, was %s %s", line, err, b, to2, a, to)
+		}
+	}
+}
+
+func TestRewrite(t *testing.T) {
+	// A set becomes two, wherever it is.
+	split := func(typ, value string, options []string) (string, string, []string) {
+		if typ != "RULE-SET" || value != "x" {
+			return typ, value, options
+		}
+		rest := strings.Join(append([]string{""}, options...), ",")
+		return Or, "((RULE-SET,x" + rest + "),(RULE-SET,y" + rest + "))", nil
+	}
+	for line, want := range map[string]string{
+		"RULE-SET,x,P":                        "OR,((RULE-SET,x),(RULE-SET,y)),P",
+		"RULE-SET,x,P,no-resolve":             "OR,((RULE-SET,x,no-resolve),(RULE-SET,y,no-resolve)),P",
+		" RULE-SET , z , P ":                  " RULE-SET , z , P ",
+		"MATCH,P":                             "MATCH,P",
+		"AND,((RULE-SET,x),(DST-PORT,443)),P": "AND,((OR,((RULE-SET,x),(RULE-SET,y))),(DST-PORT,443)),P",
+		"NOT,((AND,((RULE-SET,z),(RULE-SET,x,src)))),P": "NOT,((AND,((RULE-SET,z),(OR,((RULE-SET,x,src),(RULE-SET,y,src)))))),P",
+		"AND,((RULE-SET,x),(DST-PORT,443),P":            "AND,((RULE-SET,x),(DST-PORT,443),P",
+	} {
+		got := Rewrite(line, true, split)
+		if got != want {
+			t.Errorf("%s:\n%s, want\n%s", line, got, want)
+		}
+		typ, value, _, options := Split(got, true)
+		if _, err := Condition(typ, value, options); err != nil && got != line {
+			t.Errorf("%s: %v", got, err)
 		}
 	}
 }
@@ -107,10 +166,13 @@ func TestCondition(t *testing.T) {
 
 func TestConditionErrors(t *testing.T) {
 	for line, want := range map[string]string{
-		"":                                      "缺少匹配内容",
+		"":                                      "缺少规则类型",
 		"DOMAIN":                                "缺少匹配内容",
 		"DOMAIN,":                               "缺少匹配内容",
 		"FOO,bar":                               "未知规则类型 FOO",
+		"DEST-PORT,443":                         "未知规则类型 DEST-PORT，应写成 DST-PORT",
+		"FINAL":                                 "未知规则类型 FINAL，应写成 MATCH",
+		"USER-AGENT,curl*":                      "不支持按 User-Agent 匹配",
 		"SUB-RULE,(DOMAIN,a.com)":               "当前不支持子规则（SUB-RULE）",
 		"IP-CIDR,10.0.0.1":                      "不是有效的 IP 段",
 		"IP-CIDR,10.0.0.0/33":                   "不是有效的 IP 段",
@@ -121,7 +183,7 @@ func TestConditionErrors(t *testing.T) {
 		"DST-PORT,1" + strings.Repeat("/1", 28): "端口最多填写 28 个",
 		"DSCP,64":                               "DSCP 不能大于 63",
 		"NETWORK,icmp":                          "网络只能是 TCP 或 UDP",
-		"DOMAIN-REGEX,(":                        "正则表达式有误：",
+		"DOMAIN-REGEX,(":                        "正则表达式「(」有误：括号未闭合",
 		"IN-TYPE,HTTP/FOO":                      "未知入站类型 FOO",
 		"IN-USER,a//b":                          "斜杠之间缺少内容",
 		"AND,DOMAIN,a.com":                      "逻辑规则的条件格式应为 ((条件1),(条件2))",
@@ -136,6 +198,51 @@ func TestConditionErrors(t *testing.T) {
 	} {
 		if r, err := read(line); err == nil || !strings.HasPrefix(err.Error(), want) {
 			t.Errorf("%.80s: got %s %v, want %s", line, show(r), err, want)
+		}
+	}
+}
+
+// Clients take these and never find a connection for them.
+func TestIdle(t *testing.T) {
+	for line, want := range map[string]string{
+		"DOMAIN,a.com":                     "",
+		"DOMAIN,Example.COM":               "",
+		"DOMAIN,localhost":                 "",
+		"DOMAIN,_dmarc.a-1.com":            "",
+		"DOMAIN,例子.中国":                     "",
+		"DOMAIN-SUFFIX,cn":                 "",
+		"DOMAIN-SUFFIX,163.com":            "",
+		"DOMAIN-KEYWORD,.google":           "",
+		"DOMAIN-KEYWORD,Google-1_":         "",
+		"DOMAIN-WILDCARD,*.a?.com":         "",
+		"DOMAIN-REGEX,(谷歌|google)":         "",
+		"PROCESS-NAME,a b (x86).exe":       "",
+		"PROCESS-PATH,/usr/bin/curl":       "",
+		"RULE-SET,a/b":                     "",
+		"DOMAIN,https://a.com/x":           "https://a.com/x: 不是有效的域名",
+		"DOMAIN,a.com:443":                 "a.com:443: 不是有效的域名",
+		"DOMAIN,a.com.":                    "a.com.: 不是有效的域名",
+		"DOMAIN,*.a.com":                   "*.a.com: 不是有效的域名，匹配子域名请使用 DOMAIN-SUFFIX",
+		"DOMAIN-SUFFIX,+.a.com":            "+.a.com: 开头的 +. 是多余的，只写域名即可",
+		"DOMAIN-SUFFIX,.a.com":             ".a.com: 开头的 . 是多余的，只写域名即可",
+		"DOMAIN,1.1.1.1":                   "1.1.1.1: 这是 IP 地址，请使用 IP-CIDR",
+		"DOMAIN-SUFFIX,2001:db8::/32":      "2001:db8::/32: 这是 IP 地址，请使用 IP-CIDR",
+		"DOMAIN-SUFFIX,1.1.1.1-1.1.1.5":    "1.1.1.1-1.1.1.5: 不是有效的域名",
+		"DOMAIN-WILDCARD,*.a.com/x":        "*.a.com/x: 不是有效的域名通配符",
+		"DOMAIN-KEYWORD,*google*":          "*google*: 包含通配符，请使用 DOMAIN-WILDCARD",
+		"DOMAIN-KEYWORD,a/b":               "a/b: 包含域名中不会出现的字符",
+		"DOMAIN-REGEX,^谷歌":                 "^谷歌: 包含中文等文字",
+		"PROCESS-NAME,/usr/bin/curl":       "/usr/bin/curl: 这是路径，请使用 PROCESS-PATH",
+		"OR,((DOMAIN,a.com),(DOMAIN,a b))": "a b: 不是有效的域名",
+	} {
+		r, err := read(line)
+		if err != nil {
+			t.Errorf("%s: %v", line, err)
+			continue
+		}
+		value, why := r.Idle()
+		if got := value + ": " + why; want == "" && why != "" || want != "" && !strings.HasPrefix(got, want) {
+			t.Errorf("%s: got %q, want %q", line, got, want)
 		}
 	}
 }

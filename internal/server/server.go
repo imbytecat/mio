@@ -1,4 +1,5 @@
-// Package server exposes the panel API, the device links and the web panel.
+// Package server has the panel with its API, the tools for agents, and what
+// devices get their configs from.
 package server
 
 import (
@@ -7,42 +8,49 @@ import (
 	"log/slog"
 	"net/http"
 	"path"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
 
-	"golang.org/x/sync/singleflight"
-
 	"github.com/imbytecat/mio/internal/auth"
+	"github.com/imbytecat/mio/internal/cache"
+	"github.com/imbytecat/mio/internal/library"
 	"github.com/imbytecat/mio/internal/logs"
-	"github.com/imbytecat/mio/internal/ruleset"
-	"github.com/imbytecat/mio/internal/source"
 	"github.com/imbytecat/mio/internal/store"
 	"github.com/imbytecat/mio/internal/update"
-	"github.com/imbytecat/mio/internal/upstream"
 )
 
 type Server struct {
-	store    *store.Store
-	sources  store.Library[source.Spec]
-	ruleSets store.Library[ruleset.Spec]
-	auth     *auth.Auth
-	fetcher  *upstream.Fetcher
-	web      fs.FS
-	cache    *parseCache
-	// files has the *compiledFile for every fileKey.
-	files   sync.Map
-	flights singleflight.Group
-	updates *update.Manager
-	done    <-chan struct{}
-	started time.Time
+	store   *store.Store
+	library *library.Library
+	auth    *auth.Auth
+	web     fs.FS
+	// adopting lets one config at a time move to the library, so that equal
+	// entries of several become one.
+	adopting sync.Mutex
+	// files has what was written for devices, until it would come out
+	// different.
+	files *cache.Cache
+	// writing has a place for each file that is being written.
+	writing  chan struct{}
+	patience time.Duration
+	updates  *update.Manager
+	done     <-chan struct{}
+	started  time.Time
 	// strangers logs what requests without a valid token do.
 	strangers *logs.Sparing
 }
 
-func New(ctx context.Context, st *store.Store, a *auth.Auth, f *upstream.Fetcher, web fs.FS, updates *update.Manager) *Server {
-	return &Server{store: st, sources: store.Sources[source.Spec](st), ruleSets: store.RuleSets[ruleset.Spec](st),
-		auth: a, fetcher: f, web: web, cache: newParseCache(maxParsed),
+// maxFiles is how much of what was written for devices the server keeps.
+const maxFiles = 64 << 20
+
+// maxWriting is how many files are written at a time. One with long lists in
+// it takes some hundred megabytes for a moment.
+const maxWriting = 2
+
+func New(ctx context.Context, st *store.Store, lib *library.Library, a *auth.Auth, web fs.FS, updates *update.Manager) *Server {
+	return &Server{store: st, library: lib, auth: a, web: web, files: cache.New(maxFiles), writing: make(chan struct{}, maxWriting), patience: patience,
 		updates: updates, started: time.Now(), done: ctx.Done(), strangers: logs.NewSparing()}
 }
 
@@ -90,7 +98,7 @@ func (s *Server) Handler() http.Handler {
 
 func (s *Server) assets(w http.ResponseWriter, r *http.Request) {
 	name := strings.TrimPrefix(path.Clean(r.URL.Path), "/")
-	if _, err := fs.Stat(s.web, name); err != nil {
+	if info, err := fs.Stat(s.web, name); err != nil || info.IsDir() {
 		http.NotFound(w, r)
 		return
 	}
@@ -129,11 +137,22 @@ func (s *Server) page(w http.ResponseWriter, r *http.Request) {
 	w.Write(page)
 }
 
-// origin is the scheme and host the browser or device used to reach Mio.
+// origin is the scheme and host the browser or device used to reach Mio. A
+// proxy may have asked for Mio by another name.
 func origin(r *http.Request) string {
 	scheme := "http"
 	if r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https" {
 		scheme = "https"
 	}
-	return scheme + "://" + r.Host
+	first, _, _ := strings.Cut(r.Header.Get("X-Forwarded-Host"), ",")
+	for _, host := range []string{strings.TrimSpace(first), r.Host} {
+		if hostPort.MatchString(host) {
+			return scheme + "://" + host
+		}
+	}
+	return scheme + "://localhost"
 }
+
+// hostPort is what a host looks like. Requests can say anything, and it goes
+// into files.
+var hostPort = regexp.MustCompile(`^([\w.-]+|\[[0-9A-Fa-f:.]+\])(:\d+)?$`)

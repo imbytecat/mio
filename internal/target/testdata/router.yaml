@@ -46,8 +46,8 @@ proxy-groups:
   - {name: Proxy, type: select, proxies: [WG, HK 01, US 01, DIRECT], default-selected: HK 01}
   - {name: Balance, type: load-balance, proxies: [HK 01, US 01, WG], strategy: consistent-hashing}
 rule-providers:
-  corp: {type: inline, behavior: domain, payload: ["+.corp.test", "a.corp.test", ".sub.test", "*.w.test"]}
-  nets: {type: inline, behavior: ipcidr, payload: [10.0.0.0/8, "2001:db8::/32"]}
+  corp: {type: inline, payload: ["+.corp.test", "a.corp.test", ".sub.test", "*.w.test"]}
+  nets: {type: inline, payload: [10.0.0.0/8, "2001:db8::/32"]}
 rules:
   - RULE-SET,corp,DIRECT
   - RULE-SET,nets,Balance

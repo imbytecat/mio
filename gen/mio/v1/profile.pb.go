@@ -162,12 +162,12 @@ func (x *ListTemplatesResponse) GetTemplates() []*Template {
 }
 
 type VersionInfo struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Id            int64                  `protobuf:"varint,1,opt,name=id,proto3" json:"id,omitempty"`
-	Number        int32                  `protobuf:"varint,2,opt,name=number,proto3" json:"number,omitempty"`
-	Note          string                 `protobuf:"bytes,3,opt,name=note,proto3" json:"note,omitempty"`
-	Created       int64                  `protobuf:"varint,4,opt,name=created,proto3" json:"created,omitempty"`
-	Size          int64                  `protobuf:"varint,5,opt,name=size,proto3" json:"size,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Tells the versions of a profile apart, counted from 1.
+	Number        int32  `protobuf:"varint,1,opt,name=number,proto3" json:"number,omitempty"`
+	Note          string `protobuf:"bytes,2,opt,name=note,proto3" json:"note,omitempty"`
+	Created       int64  `protobuf:"varint,3,opt,name=created,proto3" json:"created,omitempty"`
+	Size          int64  `protobuf:"varint,4,opt,name=size,proto3" json:"size,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -202,13 +202,6 @@ func (*VersionInfo) Descriptor() ([]byte, []int) {
 	return file_mio_v1_profile_proto_rawDescGZIP(), []int{3}
 }
 
-func (x *VersionInfo) GetId() int64 {
-	if x != nil {
-		return x.Id
-	}
-	return 0
-}
-
 func (x *VersionInfo) GetNumber() int32 {
 	if x != nil {
 		return x.Number
@@ -237,6 +230,93 @@ func (x *VersionInfo) GetSize() int64 {
 	return 0
 }
 
+// UsageChoice says whose traffic and expiry devices show. Without a choice,
+// or when the config has no such source, that is the first subscription that
+// reports any.
+type UsageChoice struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Types that are valid to be assigned to Choice:
+	//
+	//	*UsageChoice_Sum
+	//	*UsageChoice_SourceId
+	Choice        isUsageChoice_Choice `protobuf_oneof:"choice"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UsageChoice) Reset() {
+	*x = UsageChoice{}
+	mi := &file_mio_v1_profile_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UsageChoice) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UsageChoice) ProtoMessage() {}
+
+func (x *UsageChoice) ProtoReflect() protoreflect.Message {
+	mi := &file_mio_v1_profile_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UsageChoice.ProtoReflect.Descriptor instead.
+func (*UsageChoice) Descriptor() ([]byte, []int) {
+	return file_mio_v1_profile_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *UsageChoice) GetChoice() isUsageChoice_Choice {
+	if x != nil {
+		return x.Choice
+	}
+	return nil
+}
+
+func (x *UsageChoice) GetSum() bool {
+	if x != nil {
+		if x, ok := x.Choice.(*UsageChoice_Sum); ok {
+			return x.Sum
+		}
+	}
+	return false
+}
+
+func (x *UsageChoice) GetSourceId() string {
+	if x != nil {
+		if x, ok := x.Choice.(*UsageChoice_SourceId); ok {
+			return x.SourceId
+		}
+	}
+	return ""
+}
+
+type isUsageChoice_Choice interface {
+	isUsageChoice_Choice()
+}
+
+type UsageChoice_Sum struct {
+	// All subscriptions added up.
+	Sum bool `protobuf:"varint,1,opt,name=sum,proto3,oneof"`
+}
+
+type UsageChoice_SourceId struct {
+	// One source of the library.
+	SourceId string `protobuf:"bytes,2,opt,name=source_id,json=sourceId,proto3,oneof"`
+}
+
+func (*UsageChoice_Sum) isUsageChoice_Choice() {}
+
+func (*UsageChoice_SourceId) isUsageChoice_Choice() {}
+
 type ProfileInfo struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -244,8 +324,8 @@ type ProfileInfo struct {
 	DraftRev      int64                  `protobuf:"varint,3,opt,name=draft_rev,json=draftRev,proto3" json:"draft_rev,omitempty"`
 	Dirty         bool                   `protobuf:"varint,4,opt,name=dirty,proto3" json:"dirty,omitempty"`
 	Published     *VersionInfo           `protobuf:"bytes,5,opt,name=published,proto3" json:"published,omitempty"`
-	Links         int32                  `protobuf:"varint,6,opt,name=links,proto3" json:"links,omitempty"`
-	Usage         string                 `protobuf:"bytes,7,opt,name=usage,proto3" json:"usage,omitempty"`
+	Devices       int32                  `protobuf:"varint,6,opt,name=devices,proto3" json:"devices,omitempty"`
+	Usage         *UsageChoice           `protobuf:"bytes,7,opt,name=usage,proto3" json:"usage,omitempty"`
 	Created       int64                  `protobuf:"varint,8,opt,name=created,proto3" json:"created,omitempty"`
 	Updated       int64                  `protobuf:"varint,9,opt,name=updated,proto3" json:"updated,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -254,7 +334,7 @@ type ProfileInfo struct {
 
 func (x *ProfileInfo) Reset() {
 	*x = ProfileInfo{}
-	mi := &file_mio_v1_profile_proto_msgTypes[4]
+	mi := &file_mio_v1_profile_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -266,7 +346,7 @@ func (x *ProfileInfo) String() string {
 func (*ProfileInfo) ProtoMessage() {}
 
 func (x *ProfileInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_mio_v1_profile_proto_msgTypes[4]
+	mi := &file_mio_v1_profile_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -279,7 +359,7 @@ func (x *ProfileInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProfileInfo.ProtoReflect.Descriptor instead.
 func (*ProfileInfo) Descriptor() ([]byte, []int) {
-	return file_mio_v1_profile_proto_rawDescGZIP(), []int{4}
+	return file_mio_v1_profile_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *ProfileInfo) GetId() string {
@@ -317,18 +397,18 @@ func (x *ProfileInfo) GetPublished() *VersionInfo {
 	return nil
 }
 
-func (x *ProfileInfo) GetLinks() int32 {
+func (x *ProfileInfo) GetDevices() int32 {
 	if x != nil {
-		return x.Links
+		return x.Devices
 	}
 	return 0
 }
 
-func (x *ProfileInfo) GetUsage() string {
+func (x *ProfileInfo) GetUsage() *UsageChoice {
 	if x != nil {
 		return x.Usage
 	}
-	return ""
+	return nil
 }
 
 func (x *ProfileInfo) GetCreated() int64 {
@@ -356,7 +436,7 @@ type Profile struct {
 
 func (x *Profile) Reset() {
 	*x = Profile{}
-	mi := &file_mio_v1_profile_proto_msgTypes[5]
+	mi := &file_mio_v1_profile_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -368,7 +448,7 @@ func (x *Profile) String() string {
 func (*Profile) ProtoMessage() {}
 
 func (x *Profile) ProtoReflect() protoreflect.Message {
-	mi := &file_mio_v1_profile_proto_msgTypes[5]
+	mi := &file_mio_v1_profile_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -381,7 +461,7 @@ func (x *Profile) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Profile.ProtoReflect.Descriptor instead.
 func (*Profile) Descriptor() ([]byte, []int) {
-	return file_mio_v1_profile_proto_rawDescGZIP(), []int{5}
+	return file_mio_v1_profile_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *Profile) GetInfo() *ProfileInfo {
@@ -413,7 +493,7 @@ type ListProfilesRequest struct {
 
 func (x *ListProfilesRequest) Reset() {
 	*x = ListProfilesRequest{}
-	mi := &file_mio_v1_profile_proto_msgTypes[6]
+	mi := &file_mio_v1_profile_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -425,7 +505,7 @@ func (x *ListProfilesRequest) String() string {
 func (*ListProfilesRequest) ProtoMessage() {}
 
 func (x *ListProfilesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mio_v1_profile_proto_msgTypes[6]
+	mi := &file_mio_v1_profile_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -438,7 +518,7 @@ func (x *ListProfilesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListProfilesRequest.ProtoReflect.Descriptor instead.
 func (*ListProfilesRequest) Descriptor() ([]byte, []int) {
-	return file_mio_v1_profile_proto_rawDescGZIP(), []int{6}
+	return file_mio_v1_profile_proto_rawDescGZIP(), []int{7}
 }
 
 type ListProfilesResponse struct {
@@ -450,7 +530,7 @@ type ListProfilesResponse struct {
 
 func (x *ListProfilesResponse) Reset() {
 	*x = ListProfilesResponse{}
-	mi := &file_mio_v1_profile_proto_msgTypes[7]
+	mi := &file_mio_v1_profile_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -462,7 +542,7 @@ func (x *ListProfilesResponse) String() string {
 func (*ListProfilesResponse) ProtoMessage() {}
 
 func (x *ListProfilesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_mio_v1_profile_proto_msgTypes[7]
+	mi := &file_mio_v1_profile_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -475,7 +555,7 @@ func (x *ListProfilesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListProfilesResponse.ProtoReflect.Descriptor instead.
 func (*ListProfilesResponse) Descriptor() ([]byte, []int) {
-	return file_mio_v1_profile_proto_rawDescGZIP(), []int{7}
+	return file_mio_v1_profile_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *ListProfilesResponse) GetProfiles() []*ProfileInfo {
@@ -494,7 +574,7 @@ type GetProfileRequest struct {
 
 func (x *GetProfileRequest) Reset() {
 	*x = GetProfileRequest{}
-	mi := &file_mio_v1_profile_proto_msgTypes[8]
+	mi := &file_mio_v1_profile_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -506,7 +586,7 @@ func (x *GetProfileRequest) String() string {
 func (*GetProfileRequest) ProtoMessage() {}
 
 func (x *GetProfileRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mio_v1_profile_proto_msgTypes[8]
+	mi := &file_mio_v1_profile_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -519,7 +599,7 @@ func (x *GetProfileRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetProfileRequest.ProtoReflect.Descriptor instead.
 func (*GetProfileRequest) Descriptor() ([]byte, []int) {
-	return file_mio_v1_profile_proto_rawDescGZIP(), []int{8}
+	return file_mio_v1_profile_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *GetProfileRequest) GetId() string {
@@ -538,7 +618,7 @@ type GetProfileResponse struct {
 
 func (x *GetProfileResponse) Reset() {
 	*x = GetProfileResponse{}
-	mi := &file_mio_v1_profile_proto_msgTypes[9]
+	mi := &file_mio_v1_profile_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -550,7 +630,7 @@ func (x *GetProfileResponse) String() string {
 func (*GetProfileResponse) ProtoMessage() {}
 
 func (x *GetProfileResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_mio_v1_profile_proto_msgTypes[9]
+	mi := &file_mio_v1_profile_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -563,12 +643,155 @@ func (x *GetProfileResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetProfileResponse.ProtoReflect.Descriptor instead.
 func (*GetProfileResponse) Descriptor() ([]byte, []int) {
-	return file_mio_v1_profile_proto_rawDescGZIP(), []int{9}
+	return file_mio_v1_profile_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *GetProfileResponse) GetProfile() *Profile {
 	if x != nil {
 		return x.Profile
+	}
+	return nil
+}
+
+// ProfileProblems are what is wrong with the version devices get, and what
+// makes connections go out directly. Sources change after it was published.
+type ProfileProblems struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	ProfileId     string                 `protobuf:"bytes,1,opt,name=profile_id,json=profileId,proto3" json:"profile_id,omitempty"`
+	Problems      []*Diagnostic          `protobuf:"bytes,2,rep,name=problems,proto3" json:"problems,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ProfileProblems) Reset() {
+	*x = ProfileProblems{}
+	mi := &file_mio_v1_profile_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ProfileProblems) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ProfileProblems) ProtoMessage() {}
+
+func (x *ProfileProblems) ProtoReflect() protoreflect.Message {
+	mi := &file_mio_v1_profile_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ProfileProblems.ProtoReflect.Descriptor instead.
+func (*ProfileProblems) Descriptor() ([]byte, []int) {
+	return file_mio_v1_profile_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *ProfileProblems) GetProfileId() string {
+	if x != nil {
+		return x.ProfileId
+	}
+	return ""
+}
+
+func (x *ProfileProblems) GetProblems() []*Diagnostic {
+	if x != nil {
+		return x.Problems
+	}
+	return nil
+}
+
+type ListProblemsRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Only this one, or all of them without it.
+	ProfileId     string `protobuf:"bytes,1,opt,name=profile_id,json=profileId,proto3" json:"profile_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListProblemsRequest) Reset() {
+	*x = ListProblemsRequest{}
+	mi := &file_mio_v1_profile_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListProblemsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListProblemsRequest) ProtoMessage() {}
+
+func (x *ListProblemsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_mio_v1_profile_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListProblemsRequest.ProtoReflect.Descriptor instead.
+func (*ListProblemsRequest) Descriptor() ([]byte, []int) {
+	return file_mio_v1_profile_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *ListProblemsRequest) GetProfileId() string {
+	if x != nil {
+		return x.ProfileId
+	}
+	return ""
+}
+
+type ListProblemsResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Profiles      []*ProfileProblems     `protobuf:"bytes,1,rep,name=profiles,proto3" json:"profiles,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListProblemsResponse) Reset() {
+	*x = ListProblemsResponse{}
+	mi := &file_mio_v1_profile_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListProblemsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListProblemsResponse) ProtoMessage() {}
+
+func (x *ListProblemsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_mio_v1_profile_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListProblemsResponse.ProtoReflect.Descriptor instead.
+func (*ListProblemsResponse) Descriptor() ([]byte, []int) {
+	return file_mio_v1_profile_proto_rawDescGZIP(), []int{13}
+}
+
+func (x *ListProblemsResponse) GetProfiles() []*ProfileProblems {
+	if x != nil {
+		return x.Profiles
 	}
 	return nil
 }
@@ -584,7 +807,7 @@ type TemplateSelection struct {
 
 func (x *TemplateSelection) Reset() {
 	*x = TemplateSelection{}
-	mi := &file_mio_v1_profile_proto_msgTypes[10]
+	mi := &file_mio_v1_profile_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -596,7 +819,7 @@ func (x *TemplateSelection) String() string {
 func (*TemplateSelection) ProtoMessage() {}
 
 func (x *TemplateSelection) ProtoReflect() protoreflect.Message {
-	mi := &file_mio_v1_profile_proto_msgTypes[10]
+	mi := &file_mio_v1_profile_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -609,7 +832,7 @@ func (x *TemplateSelection) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TemplateSelection.ProtoReflect.Descriptor instead.
 func (*TemplateSelection) Descriptor() ([]byte, []int) {
-	return file_mio_v1_profile_proto_rawDescGZIP(), []int{10}
+	return file_mio_v1_profile_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *TemplateSelection) GetId() string {
@@ -642,7 +865,7 @@ type CreateProfileRequest struct {
 
 func (x *CreateProfileRequest) Reset() {
 	*x = CreateProfileRequest{}
-	mi := &file_mio_v1_profile_proto_msgTypes[11]
+	mi := &file_mio_v1_profile_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -654,7 +877,7 @@ func (x *CreateProfileRequest) String() string {
 func (*CreateProfileRequest) ProtoMessage() {}
 
 func (x *CreateProfileRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mio_v1_profile_proto_msgTypes[11]
+	mi := &file_mio_v1_profile_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -667,7 +890,7 @@ func (x *CreateProfileRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateProfileRequest.ProtoReflect.Descriptor instead.
 func (*CreateProfileRequest) Descriptor() ([]byte, []int) {
-	return file_mio_v1_profile_proto_rawDescGZIP(), []int{11}
+	return file_mio_v1_profile_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *CreateProfileRequest) GetName() string {
@@ -757,7 +980,7 @@ type CreateProfileResponse struct {
 
 func (x *CreateProfileResponse) Reset() {
 	*x = CreateProfileResponse{}
-	mi := &file_mio_v1_profile_proto_msgTypes[12]
+	mi := &file_mio_v1_profile_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -769,7 +992,7 @@ func (x *CreateProfileResponse) String() string {
 func (*CreateProfileResponse) ProtoMessage() {}
 
 func (x *CreateProfileResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_mio_v1_profile_proto_msgTypes[12]
+	mi := &file_mio_v1_profile_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -782,7 +1005,7 @@ func (x *CreateProfileResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateProfileResponse.ProtoReflect.Descriptor instead.
 func (*CreateProfileResponse) Descriptor() ([]byte, []int) {
-	return file_mio_v1_profile_proto_rawDescGZIP(), []int{12}
+	return file_mio_v1_profile_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *CreateProfileResponse) GetProfile() *Profile {
@@ -790,6 +1013,52 @@ func (x *CreateProfileResponse) GetProfile() *Profile {
 		return x.Profile
 	}
 	return nil
+}
+
+// Error detail returned with INVALID_ARGUMENT when what should be a config has
+// nothing but nodes, which are for the library.
+type OnlyNodes struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Count         int32                  `protobuf:"varint,1,opt,name=count,proto3" json:"count,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *OnlyNodes) Reset() {
+	*x = OnlyNodes{}
+	mi := &file_mio_v1_profile_proto_msgTypes[17]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *OnlyNodes) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*OnlyNodes) ProtoMessage() {}
+
+func (x *OnlyNodes) ProtoReflect() protoreflect.Message {
+	mi := &file_mio_v1_profile_proto_msgTypes[17]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use OnlyNodes.ProtoReflect.Descriptor instead.
+func (*OnlyNodes) Descriptor() ([]byte, []int) {
+	return file_mio_v1_profile_proto_rawDescGZIP(), []int{17}
+}
+
+func (x *OnlyNodes) GetCount() int32 {
+	if x != nil {
+		return x.Count
+	}
+	return 0
 }
 
 type RenameProfileRequest struct {
@@ -802,7 +1071,7 @@ type RenameProfileRequest struct {
 
 func (x *RenameProfileRequest) Reset() {
 	*x = RenameProfileRequest{}
-	mi := &file_mio_v1_profile_proto_msgTypes[13]
+	mi := &file_mio_v1_profile_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -814,7 +1083,7 @@ func (x *RenameProfileRequest) String() string {
 func (*RenameProfileRequest) ProtoMessage() {}
 
 func (x *RenameProfileRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mio_v1_profile_proto_msgTypes[13]
+	mi := &file_mio_v1_profile_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -827,7 +1096,7 @@ func (x *RenameProfileRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RenameProfileRequest.ProtoReflect.Descriptor instead.
 func (*RenameProfileRequest) Descriptor() ([]byte, []int) {
-	return file_mio_v1_profile_proto_rawDescGZIP(), []int{13}
+	return file_mio_v1_profile_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *RenameProfileRequest) GetId() string {
@@ -852,7 +1121,7 @@ type RenameProfileResponse struct {
 
 func (x *RenameProfileResponse) Reset() {
 	*x = RenameProfileResponse{}
-	mi := &file_mio_v1_profile_proto_msgTypes[14]
+	mi := &file_mio_v1_profile_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -864,7 +1133,7 @@ func (x *RenameProfileResponse) String() string {
 func (*RenameProfileResponse) ProtoMessage() {}
 
 func (x *RenameProfileResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_mio_v1_profile_proto_msgTypes[14]
+	mi := &file_mio_v1_profile_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -877,7 +1146,7 @@ func (x *RenameProfileResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RenameProfileResponse.ProtoReflect.Descriptor instead.
 func (*RenameProfileResponse) Descriptor() ([]byte, []int) {
-	return file_mio_v1_profile_proto_rawDescGZIP(), []int{14}
+	return file_mio_v1_profile_proto_rawDescGZIP(), []int{19}
 }
 
 type ReorderProfilesRequest struct {
@@ -889,7 +1158,7 @@ type ReorderProfilesRequest struct {
 
 func (x *ReorderProfilesRequest) Reset() {
 	*x = ReorderProfilesRequest{}
-	mi := &file_mio_v1_profile_proto_msgTypes[15]
+	mi := &file_mio_v1_profile_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -901,7 +1170,7 @@ func (x *ReorderProfilesRequest) String() string {
 func (*ReorderProfilesRequest) ProtoMessage() {}
 
 func (x *ReorderProfilesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mio_v1_profile_proto_msgTypes[15]
+	mi := &file_mio_v1_profile_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -914,7 +1183,7 @@ func (x *ReorderProfilesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReorderProfilesRequest.ProtoReflect.Descriptor instead.
 func (*ReorderProfilesRequest) Descriptor() ([]byte, []int) {
-	return file_mio_v1_profile_proto_rawDescGZIP(), []int{15}
+	return file_mio_v1_profile_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *ReorderProfilesRequest) GetIds() []string {
@@ -932,7 +1201,7 @@ type ReorderProfilesResponse struct {
 
 func (x *ReorderProfilesResponse) Reset() {
 	*x = ReorderProfilesResponse{}
-	mi := &file_mio_v1_profile_proto_msgTypes[16]
+	mi := &file_mio_v1_profile_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -944,7 +1213,7 @@ func (x *ReorderProfilesResponse) String() string {
 func (*ReorderProfilesResponse) ProtoMessage() {}
 
 func (x *ReorderProfilesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_mio_v1_profile_proto_msgTypes[16]
+	mi := &file_mio_v1_profile_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -957,20 +1226,20 @@ func (x *ReorderProfilesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReorderProfilesResponse.ProtoReflect.Descriptor instead.
 func (*ReorderProfilesResponse) Descriptor() ([]byte, []int) {
-	return file_mio_v1_profile_proto_rawDescGZIP(), []int{16}
+	return file_mio_v1_profile_proto_rawDescGZIP(), []int{21}
 }
 
 type SetProfileUsageRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	Usage         string                 `protobuf:"bytes,2,opt,name=usage,proto3" json:"usage,omitempty"`
+	Usage         *UsageChoice           `protobuf:"bytes,2,opt,name=usage,proto3" json:"usage,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *SetProfileUsageRequest) Reset() {
 	*x = SetProfileUsageRequest{}
-	mi := &file_mio_v1_profile_proto_msgTypes[17]
+	mi := &file_mio_v1_profile_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -982,7 +1251,7 @@ func (x *SetProfileUsageRequest) String() string {
 func (*SetProfileUsageRequest) ProtoMessage() {}
 
 func (x *SetProfileUsageRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mio_v1_profile_proto_msgTypes[17]
+	mi := &file_mio_v1_profile_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -995,7 +1264,7 @@ func (x *SetProfileUsageRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetProfileUsageRequest.ProtoReflect.Descriptor instead.
 func (*SetProfileUsageRequest) Descriptor() ([]byte, []int) {
-	return file_mio_v1_profile_proto_rawDescGZIP(), []int{17}
+	return file_mio_v1_profile_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *SetProfileUsageRequest) GetId() string {
@@ -1005,11 +1274,11 @@ func (x *SetProfileUsageRequest) GetId() string {
 	return ""
 }
 
-func (x *SetProfileUsageRequest) GetUsage() string {
+func (x *SetProfileUsageRequest) GetUsage() *UsageChoice {
 	if x != nil {
 		return x.Usage
 	}
-	return ""
+	return nil
 }
 
 type SetProfileUsageResponse struct {
@@ -1020,7 +1289,7 @@ type SetProfileUsageResponse struct {
 
 func (x *SetProfileUsageResponse) Reset() {
 	*x = SetProfileUsageResponse{}
-	mi := &file_mio_v1_profile_proto_msgTypes[18]
+	mi := &file_mio_v1_profile_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1032,7 +1301,7 @@ func (x *SetProfileUsageResponse) String() string {
 func (*SetProfileUsageResponse) ProtoMessage() {}
 
 func (x *SetProfileUsageResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_mio_v1_profile_proto_msgTypes[18]
+	mi := &file_mio_v1_profile_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1045,7 +1314,7 @@ func (x *SetProfileUsageResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetProfileUsageResponse.ProtoReflect.Descriptor instead.
 func (*SetProfileUsageResponse) Descriptor() ([]byte, []int) {
-	return file_mio_v1_profile_proto_rawDescGZIP(), []int{18}
+	return file_mio_v1_profile_proto_rawDescGZIP(), []int{23}
 }
 
 type DeleteProfileRequest struct {
@@ -1057,7 +1326,7 @@ type DeleteProfileRequest struct {
 
 func (x *DeleteProfileRequest) Reset() {
 	*x = DeleteProfileRequest{}
-	mi := &file_mio_v1_profile_proto_msgTypes[19]
+	mi := &file_mio_v1_profile_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1069,7 +1338,7 @@ func (x *DeleteProfileRequest) String() string {
 func (*DeleteProfileRequest) ProtoMessage() {}
 
 func (x *DeleteProfileRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mio_v1_profile_proto_msgTypes[19]
+	mi := &file_mio_v1_profile_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1082,7 +1351,7 @@ func (x *DeleteProfileRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteProfileRequest.ProtoReflect.Descriptor instead.
 func (*DeleteProfileRequest) Descriptor() ([]byte, []int) {
-	return file_mio_v1_profile_proto_rawDescGZIP(), []int{19}
+	return file_mio_v1_profile_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *DeleteProfileRequest) GetId() string {
@@ -1100,7 +1369,7 @@ type DeleteProfileResponse struct {
 
 func (x *DeleteProfileResponse) Reset() {
 	*x = DeleteProfileResponse{}
-	mi := &file_mio_v1_profile_proto_msgTypes[20]
+	mi := &file_mio_v1_profile_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1112,7 +1381,7 @@ func (x *DeleteProfileResponse) String() string {
 func (*DeleteProfileResponse) ProtoMessage() {}
 
 func (x *DeleteProfileResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_mio_v1_profile_proto_msgTypes[20]
+	mi := &file_mio_v1_profile_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1125,7 +1394,7 @@ func (x *DeleteProfileResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteProfileResponse.ProtoReflect.Descriptor instead.
 func (*DeleteProfileResponse) Descriptor() ([]byte, []int) {
-	return file_mio_v1_profile_proto_rawDescGZIP(), []int{20}
+	return file_mio_v1_profile_proto_rawDescGZIP(), []int{25}
 }
 
 type SaveDraftRequest struct {
@@ -1139,7 +1408,7 @@ type SaveDraftRequest struct {
 
 func (x *SaveDraftRequest) Reset() {
 	*x = SaveDraftRequest{}
-	mi := &file_mio_v1_profile_proto_msgTypes[21]
+	mi := &file_mio_v1_profile_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1151,7 +1420,7 @@ func (x *SaveDraftRequest) String() string {
 func (*SaveDraftRequest) ProtoMessage() {}
 
 func (x *SaveDraftRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mio_v1_profile_proto_msgTypes[21]
+	mi := &file_mio_v1_profile_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1164,7 +1433,7 @@ func (x *SaveDraftRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SaveDraftRequest.ProtoReflect.Descriptor instead.
 func (*SaveDraftRequest) Descriptor() ([]byte, []int) {
-	return file_mio_v1_profile_proto_rawDescGZIP(), []int{21}
+	return file_mio_v1_profile_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *SaveDraftRequest) GetId() string {
@@ -1198,7 +1467,7 @@ type SaveDraftResponse struct {
 
 func (x *SaveDraftResponse) Reset() {
 	*x = SaveDraftResponse{}
-	mi := &file_mio_v1_profile_proto_msgTypes[22]
+	mi := &file_mio_v1_profile_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1210,7 +1479,7 @@ func (x *SaveDraftResponse) String() string {
 func (*SaveDraftResponse) ProtoMessage() {}
 
 func (x *SaveDraftResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_mio_v1_profile_proto_msgTypes[22]
+	mi := &file_mio_v1_profile_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1223,7 +1492,7 @@ func (x *SaveDraftResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SaveDraftResponse.ProtoReflect.Descriptor instead.
 func (*SaveDraftResponse) Descriptor() ([]byte, []int) {
-	return file_mio_v1_profile_proto_rawDescGZIP(), []int{22}
+	return file_mio_v1_profile_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *SaveDraftResponse) GetRev() int64 {
@@ -1251,7 +1520,7 @@ type PublishRequest struct {
 
 func (x *PublishRequest) Reset() {
 	*x = PublishRequest{}
-	mi := &file_mio_v1_profile_proto_msgTypes[23]
+	mi := &file_mio_v1_profile_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1263,7 +1532,7 @@ func (x *PublishRequest) String() string {
 func (*PublishRequest) ProtoMessage() {}
 
 func (x *PublishRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mio_v1_profile_proto_msgTypes[23]
+	mi := &file_mio_v1_profile_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1276,7 +1545,7 @@ func (x *PublishRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PublishRequest.ProtoReflect.Descriptor instead.
 func (*PublishRequest) Descriptor() ([]byte, []int) {
-	return file_mio_v1_profile_proto_rawDescGZIP(), []int{23}
+	return file_mio_v1_profile_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *PublishRequest) GetId() string {
@@ -1309,7 +1578,7 @@ type PublishResponse struct {
 
 func (x *PublishResponse) Reset() {
 	*x = PublishResponse{}
-	mi := &file_mio_v1_profile_proto_msgTypes[24]
+	mi := &file_mio_v1_profile_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1321,7 +1590,7 @@ func (x *PublishResponse) String() string {
 func (*PublishResponse) ProtoMessage() {}
 
 func (x *PublishResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_mio_v1_profile_proto_msgTypes[24]
+	mi := &file_mio_v1_profile_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1334,7 +1603,7 @@ func (x *PublishResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PublishResponse.ProtoReflect.Descriptor instead.
 func (*PublishResponse) Descriptor() ([]byte, []int) {
-	return file_mio_v1_profile_proto_rawDescGZIP(), []int{24}
+	return file_mio_v1_profile_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *PublishResponse) GetVersion() *VersionInfo {
@@ -1353,7 +1622,7 @@ type ListVersionsRequest struct {
 
 func (x *ListVersionsRequest) Reset() {
 	*x = ListVersionsRequest{}
-	mi := &file_mio_v1_profile_proto_msgTypes[25]
+	mi := &file_mio_v1_profile_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1365,7 +1634,7 @@ func (x *ListVersionsRequest) String() string {
 func (*ListVersionsRequest) ProtoMessage() {}
 
 func (x *ListVersionsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mio_v1_profile_proto_msgTypes[25]
+	mi := &file_mio_v1_profile_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1378,7 +1647,7 @@ func (x *ListVersionsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListVersionsRequest.ProtoReflect.Descriptor instead.
 func (*ListVersionsRequest) Descriptor() ([]byte, []int) {
-	return file_mio_v1_profile_proto_rawDescGZIP(), []int{25}
+	return file_mio_v1_profile_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *ListVersionsRequest) GetProfileId() string {
@@ -1397,7 +1666,7 @@ type ListVersionsResponse struct {
 
 func (x *ListVersionsResponse) Reset() {
 	*x = ListVersionsResponse{}
-	mi := &file_mio_v1_profile_proto_msgTypes[26]
+	mi := &file_mio_v1_profile_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1409,7 +1678,7 @@ func (x *ListVersionsResponse) String() string {
 func (*ListVersionsResponse) ProtoMessage() {}
 
 func (x *ListVersionsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_mio_v1_profile_proto_msgTypes[26]
+	mi := &file_mio_v1_profile_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1422,7 +1691,7 @@ func (x *ListVersionsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListVersionsResponse.ProtoReflect.Descriptor instead.
 func (*ListVersionsResponse) Descriptor() ([]byte, []int) {
-	return file_mio_v1_profile_proto_rawDescGZIP(), []int{26}
+	return file_mio_v1_profile_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *ListVersionsResponse) GetVersions() []*VersionInfo {
@@ -1434,14 +1703,15 @@ func (x *ListVersionsResponse) GetVersions() []*VersionInfo {
 
 type GetVersionRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	Id            int64                  `protobuf:"varint,1,opt,name=id,proto3" json:"id,omitempty"`
+	ProfileId     string                 `protobuf:"bytes,1,opt,name=profile_id,json=profileId,proto3" json:"profile_id,omitempty"`
+	Number        int32                  `protobuf:"varint,2,opt,name=number,proto3" json:"number,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *GetVersionRequest) Reset() {
 	*x = GetVersionRequest{}
-	mi := &file_mio_v1_profile_proto_msgTypes[27]
+	mi := &file_mio_v1_profile_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1453,7 +1723,7 @@ func (x *GetVersionRequest) String() string {
 func (*GetVersionRequest) ProtoMessage() {}
 
 func (x *GetVersionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mio_v1_profile_proto_msgTypes[27]
+	mi := &file_mio_v1_profile_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1466,12 +1736,19 @@ func (x *GetVersionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetVersionRequest.ProtoReflect.Descriptor instead.
 func (*GetVersionRequest) Descriptor() ([]byte, []int) {
-	return file_mio_v1_profile_proto_rawDescGZIP(), []int{27}
+	return file_mio_v1_profile_proto_rawDescGZIP(), []int{32}
 }
 
-func (x *GetVersionRequest) GetId() int64 {
+func (x *GetVersionRequest) GetProfileId() string {
 	if x != nil {
-		return x.Id
+		return x.ProfileId
+	}
+	return ""
+}
+
+func (x *GetVersionRequest) GetNumber() int32 {
+	if x != nil {
+		return x.Number
 	}
 	return 0
 }
@@ -1479,15 +1756,14 @@ func (x *GetVersionRequest) GetId() int64 {
 type GetVersionResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Info          *VersionInfo           `protobuf:"bytes,1,opt,name=info,proto3" json:"info,omitempty"`
-	Profile       string                 `protobuf:"bytes,2,opt,name=profile,proto3" json:"profile,omitempty"`
-	Body          string                 `protobuf:"bytes,3,opt,name=body,proto3" json:"body,omitempty"`
+	Body          string                 `protobuf:"bytes,2,opt,name=body,proto3" json:"body,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *GetVersionResponse) Reset() {
 	*x = GetVersionResponse{}
-	mi := &file_mio_v1_profile_proto_msgTypes[28]
+	mi := &file_mio_v1_profile_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1499,7 +1775,7 @@ func (x *GetVersionResponse) String() string {
 func (*GetVersionResponse) ProtoMessage() {}
 
 func (x *GetVersionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_mio_v1_profile_proto_msgTypes[28]
+	mi := &file_mio_v1_profile_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1512,7 +1788,7 @@ func (x *GetVersionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetVersionResponse.ProtoReflect.Descriptor instead.
 func (*GetVersionResponse) Descriptor() ([]byte, []int) {
-	return file_mio_v1_profile_proto_rawDescGZIP(), []int{28}
+	return file_mio_v1_profile_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *GetVersionResponse) GetInfo() *VersionInfo {
@@ -1520,13 +1796,6 @@ func (x *GetVersionResponse) GetInfo() *VersionInfo {
 		return x.Info
 	}
 	return nil
-}
-
-func (x *GetVersionResponse) GetProfile() string {
-	if x != nil {
-		return x.Profile
-	}
-	return ""
 }
 
 func (x *GetVersionResponse) GetBody() string {
@@ -1547,7 +1816,7 @@ type DraftConflict struct {
 
 func (x *DraftConflict) Reset() {
 	*x = DraftConflict{}
-	mi := &file_mio_v1_profile_proto_msgTypes[29]
+	mi := &file_mio_v1_profile_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1559,7 +1828,7 @@ func (x *DraftConflict) String() string {
 func (*DraftConflict) ProtoMessage() {}
 
 func (x *DraftConflict) ProtoReflect() protoreflect.Message {
-	mi := &file_mio_v1_profile_proto_msgTypes[29]
+	mi := &file_mio_v1_profile_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1572,7 +1841,7 @@ func (x *DraftConflict) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DraftConflict.ProtoReflect.Descriptor instead.
 func (*DraftConflict) Descriptor() ([]byte, []int) {
-	return file_mio_v1_profile_proto_rawDescGZIP(), []int{29}
+	return file_mio_v1_profile_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *DraftConflict) GetRev() int64 {
@@ -1599,7 +1868,7 @@ type PublishDiagnostics struct {
 
 func (x *PublishDiagnostics) Reset() {
 	*x = PublishDiagnostics{}
-	mi := &file_mio_v1_profile_proto_msgTypes[30]
+	mi := &file_mio_v1_profile_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1611,7 +1880,7 @@ func (x *PublishDiagnostics) String() string {
 func (*PublishDiagnostics) ProtoMessage() {}
 
 func (x *PublishDiagnostics) ProtoReflect() protoreflect.Message {
-	mi := &file_mio_v1_profile_proto_msgTypes[30]
+	mi := &file_mio_v1_profile_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1624,7 +1893,7 @@ func (x *PublishDiagnostics) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PublishDiagnostics.ProtoReflect.Descriptor instead.
 func (*PublishDiagnostics) Descriptor() ([]byte, []int) {
-	return file_mio_v1_profile_proto_rawDescGZIP(), []int{30}
+	return file_mio_v1_profile_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *PublishDiagnostics) GetDiagnostics() []*Diagnostic {
@@ -1645,21 +1914,24 @@ const file_mio_v1_profile_proto_rawDesc = "" +
 	"\vdescription\x18\x03 \x01(\tR\vdescription\"\x16\n" +
 	"\x14ListTemplatesRequest\"G\n" +
 	"\x15ListTemplatesResponse\x12.\n" +
-	"\ttemplates\x18\x01 \x03(\v2\x10.mio.v1.TemplateR\ttemplates\"w\n" +
-	"\vVersionInfo\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\x03R\x02id\x12\x16\n" +
-	"\x06number\x18\x02 \x01(\x05R\x06number\x12\x12\n" +
-	"\x04note\x18\x03 \x01(\tR\x04note\x12\x18\n" +
-	"\acreated\x18\x04 \x01(\x03R\acreated\x12\x12\n" +
-	"\x04size\x18\x05 \x01(\x03R\x04size\"\xf7\x01\n" +
+	"\ttemplates\x18\x01 \x03(\v2\x10.mio.v1.TemplateR\ttemplates\"g\n" +
+	"\vVersionInfo\x12\x16\n" +
+	"\x06number\x18\x01 \x01(\x05R\x06number\x12\x12\n" +
+	"\x04note\x18\x02 \x01(\tR\x04note\x12\x18\n" +
+	"\acreated\x18\x03 \x01(\x03R\acreated\x12\x12\n" +
+	"\x04size\x18\x04 \x01(\x03R\x04size\"J\n" +
+	"\vUsageChoice\x12\x12\n" +
+	"\x03sum\x18\x01 \x01(\bH\x00R\x03sum\x12\x1d\n" +
+	"\tsource_id\x18\x02 \x01(\tH\x00R\bsourceIdB\b\n" +
+	"\x06choice\"\x90\x02\n" +
 	"\vProfileInfo\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1b\n" +
 	"\tdraft_rev\x18\x03 \x01(\x03R\bdraftRev\x12\x14\n" +
 	"\x05dirty\x18\x04 \x01(\bR\x05dirty\x121\n" +
-	"\tpublished\x18\x05 \x01(\v2\x13.mio.v1.VersionInfoR\tpublished\x12\x14\n" +
-	"\x05links\x18\x06 \x01(\x05R\x05links\x12\x14\n" +
-	"\x05usage\x18\a \x01(\tR\x05usage\x12\x18\n" +
+	"\tpublished\x18\x05 \x01(\v2\x13.mio.v1.VersionInfoR\tpublished\x12\x18\n" +
+	"\adevices\x18\x06 \x01(\x05R\adevices\x12)\n" +
+	"\x05usage\x18\a \x01(\v2\x13.mio.v1.UsageChoiceR\x05usage\x12\x18\n" +
 	"\acreated\x18\b \x01(\x03R\acreated\x12\x18\n" +
 	"\aupdated\x18\t \x01(\x03R\aupdated\"o\n" +
 	"\aProfile\x12'\n" +
@@ -1672,7 +1944,16 @@ const file_mio_v1_profile_proto_rawDesc = "" +
 	"\x11GetProfileRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"?\n" +
 	"\x12GetProfileResponse\x12)\n" +
-	"\aprofile\x18\x01 \x01(\v2\x0f.mio.v1.ProfileR\aprofile\"B\n" +
+	"\aprofile\x18\x01 \x01(\v2\x0f.mio.v1.ProfileR\aprofile\"`\n" +
+	"\x0fProfileProblems\x12\x1d\n" +
+	"\n" +
+	"profile_id\x18\x01 \x01(\tR\tprofileId\x12.\n" +
+	"\bproblems\x18\x02 \x03(\v2\x12.mio.v1.DiagnosticR\bproblems\"4\n" +
+	"\x13ListProblemsRequest\x12\x1d\n" +
+	"\n" +
+	"profile_id\x18\x01 \x01(\tR\tprofileId\"K\n" +
+	"\x14ListProblemsResponse\x123\n" +
+	"\bprofiles\x18\x01 \x03(\v2\x17.mio.v1.ProfileProblemsR\bprofiles\"B\n" +
 	"\x11TemplateSelection\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
 	"\n" +
@@ -1685,17 +1966,19 @@ const file_mio_v1_profile_proto_rawDesc = "" +
 	"\tcopy_from\x18\x05 \x01(\tH\x00R\bcopyFromB\a\n" +
 	"\x05input\"B\n" +
 	"\x15CreateProfileResponse\x12)\n" +
-	"\aprofile\x18\x01 \x01(\v2\x0f.mio.v1.ProfileR\aprofile\":\n" +
+	"\aprofile\x18\x01 \x01(\v2\x0f.mio.v1.ProfileR\aprofile\"!\n" +
+	"\tOnlyNodes\x12\x14\n" +
+	"\x05count\x18\x01 \x01(\x05R\x05count\":\n" +
 	"\x14RenameProfileRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\"\x17\n" +
 	"\x15RenameProfileResponse\"*\n" +
 	"\x16ReorderProfilesRequest\x12\x10\n" +
 	"\x03ids\x18\x01 \x03(\tR\x03ids\"\x19\n" +
-	"\x17ReorderProfilesResponse\">\n" +
+	"\x17ReorderProfilesResponse\"S\n" +
 	"\x16SetProfileUsageRequest\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
-	"\x05usage\x18\x02 \x01(\tR\x05usage\"\x19\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12)\n" +
+	"\x05usage\x18\x02 \x01(\v2\x13.mio.v1.UsageChoiceR\x05usage\"\x19\n" +
 	"\x17SetProfileUsageResponse\"&\n" +
 	"\x14DeleteProfileRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"\x17\n" +
@@ -1719,23 +2002,25 @@ const file_mio_v1_profile_proto_rawDesc = "" +
 	"\n" +
 	"profile_id\x18\x01 \x01(\tR\tprofileId\"G\n" +
 	"\x14ListVersionsResponse\x12/\n" +
-	"\bversions\x18\x01 \x03(\v2\x13.mio.v1.VersionInfoR\bversions\"#\n" +
-	"\x11GetVersionRequest\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\x03R\x02id\"k\n" +
+	"\bversions\x18\x01 \x03(\v2\x13.mio.v1.VersionInfoR\bversions\"J\n" +
+	"\x11GetVersionRequest\x12\x1d\n" +
+	"\n" +
+	"profile_id\x18\x01 \x01(\tR\tprofileId\x12\x16\n" +
+	"\x06number\x18\x02 \x01(\x05R\x06number\"Q\n" +
 	"\x12GetVersionResponse\x12'\n" +
-	"\x04info\x18\x01 \x01(\v2\x13.mio.v1.VersionInfoR\x04info\x12\x18\n" +
-	"\aprofile\x18\x02 \x01(\tR\aprofile\x12\x12\n" +
-	"\x04body\x18\x03 \x01(\tR\x04body\"5\n" +
+	"\x04info\x18\x01 \x01(\v2\x13.mio.v1.VersionInfoR\x04info\x12\x12\n" +
+	"\x04body\x18\x02 \x01(\tR\x04body\"5\n" +
 	"\rDraftConflict\x12\x10\n" +
 	"\x03rev\x18\x01 \x01(\x03R\x03rev\x12\x12\n" +
 	"\x04text\x18\x02 \x01(\tR\x04text\"J\n" +
 	"\x12PublishDiagnostics\x124\n" +
-	"\vdiagnostics\x18\x01 \x03(\v2\x12.mio.v1.DiagnosticR\vdiagnostics2\x8e\a\n" +
+	"\vdiagnostics\x18\x01 \x03(\v2\x12.mio.v1.DiagnosticR\vdiagnostics2\xd9\a\n" +
 	"\x0eProfileService\x12L\n" +
 	"\rListTemplates\x12\x1c.mio.v1.ListTemplatesRequest\x1a\x1d.mio.v1.ListTemplatesResponse\x12I\n" +
 	"\fListProfiles\x12\x1b.mio.v1.ListProfilesRequest\x1a\x1c.mio.v1.ListProfilesResponse\x12C\n" +
 	"\n" +
-	"GetProfile\x12\x19.mio.v1.GetProfileRequest\x1a\x1a.mio.v1.GetProfileResponse\x12L\n" +
+	"GetProfile\x12\x19.mio.v1.GetProfileRequest\x1a\x1a.mio.v1.GetProfileResponse\x12I\n" +
+	"\fListProblems\x12\x1b.mio.v1.ListProblemsRequest\x1a\x1c.mio.v1.ListProblemsResponse\x12L\n" +
 	"\rCreateProfile\x12\x1c.mio.v1.CreateProfileRequest\x1a\x1d.mio.v1.CreateProfileResponse\x12L\n" +
 	"\rRenameProfile\x12\x1c.mio.v1.RenameProfileRequest\x1a\x1d.mio.v1.RenameProfileResponse\x12R\n" +
 	"\x0fReorderProfiles\x12\x1e.mio.v1.ReorderProfilesRequest\x1a\x1f.mio.v1.ReorderProfilesResponse\x12R\n" +
@@ -1761,84 +2046,95 @@ func file_mio_v1_profile_proto_rawDescGZIP() []byte {
 	return file_mio_v1_profile_proto_rawDescData
 }
 
-var file_mio_v1_profile_proto_msgTypes = make([]protoimpl.MessageInfo, 31)
+var file_mio_v1_profile_proto_msgTypes = make([]protoimpl.MessageInfo, 36)
 var file_mio_v1_profile_proto_goTypes = []any{
 	(*Template)(nil),                // 0: mio.v1.Template
 	(*ListTemplatesRequest)(nil),    // 1: mio.v1.ListTemplatesRequest
 	(*ListTemplatesResponse)(nil),   // 2: mio.v1.ListTemplatesResponse
 	(*VersionInfo)(nil),             // 3: mio.v1.VersionInfo
-	(*ProfileInfo)(nil),             // 4: mio.v1.ProfileInfo
-	(*Profile)(nil),                 // 5: mio.v1.Profile
-	(*ListProfilesRequest)(nil),     // 6: mio.v1.ListProfilesRequest
-	(*ListProfilesResponse)(nil),    // 7: mio.v1.ListProfilesResponse
-	(*GetProfileRequest)(nil),       // 8: mio.v1.GetProfileRequest
-	(*GetProfileResponse)(nil),      // 9: mio.v1.GetProfileResponse
-	(*TemplateSelection)(nil),       // 10: mio.v1.TemplateSelection
-	(*CreateProfileRequest)(nil),    // 11: mio.v1.CreateProfileRequest
-	(*CreateProfileResponse)(nil),   // 12: mio.v1.CreateProfileResponse
-	(*RenameProfileRequest)(nil),    // 13: mio.v1.RenameProfileRequest
-	(*RenameProfileResponse)(nil),   // 14: mio.v1.RenameProfileResponse
-	(*ReorderProfilesRequest)(nil),  // 15: mio.v1.ReorderProfilesRequest
-	(*ReorderProfilesResponse)(nil), // 16: mio.v1.ReorderProfilesResponse
-	(*SetProfileUsageRequest)(nil),  // 17: mio.v1.SetProfileUsageRequest
-	(*SetProfileUsageResponse)(nil), // 18: mio.v1.SetProfileUsageResponse
-	(*DeleteProfileRequest)(nil),    // 19: mio.v1.DeleteProfileRequest
-	(*DeleteProfileResponse)(nil),   // 20: mio.v1.DeleteProfileResponse
-	(*SaveDraftRequest)(nil),        // 21: mio.v1.SaveDraftRequest
-	(*SaveDraftResponse)(nil),       // 22: mio.v1.SaveDraftResponse
-	(*PublishRequest)(nil),          // 23: mio.v1.PublishRequest
-	(*PublishResponse)(nil),         // 24: mio.v1.PublishResponse
-	(*ListVersionsRequest)(nil),     // 25: mio.v1.ListVersionsRequest
-	(*ListVersionsResponse)(nil),    // 26: mio.v1.ListVersionsResponse
-	(*GetVersionRequest)(nil),       // 27: mio.v1.GetVersionRequest
-	(*GetVersionResponse)(nil),      // 28: mio.v1.GetVersionResponse
-	(*DraftConflict)(nil),           // 29: mio.v1.DraftConflict
-	(*PublishDiagnostics)(nil),      // 30: mio.v1.PublishDiagnostics
-	(*Inspection)(nil),              // 31: mio.v1.Inspection
-	(*Diagnostic)(nil),              // 32: mio.v1.Diagnostic
+	(*UsageChoice)(nil),             // 4: mio.v1.UsageChoice
+	(*ProfileInfo)(nil),             // 5: mio.v1.ProfileInfo
+	(*Profile)(nil),                 // 6: mio.v1.Profile
+	(*ListProfilesRequest)(nil),     // 7: mio.v1.ListProfilesRequest
+	(*ListProfilesResponse)(nil),    // 8: mio.v1.ListProfilesResponse
+	(*GetProfileRequest)(nil),       // 9: mio.v1.GetProfileRequest
+	(*GetProfileResponse)(nil),      // 10: mio.v1.GetProfileResponse
+	(*ProfileProblems)(nil),         // 11: mio.v1.ProfileProblems
+	(*ListProblemsRequest)(nil),     // 12: mio.v1.ListProblemsRequest
+	(*ListProblemsResponse)(nil),    // 13: mio.v1.ListProblemsResponse
+	(*TemplateSelection)(nil),       // 14: mio.v1.TemplateSelection
+	(*CreateProfileRequest)(nil),    // 15: mio.v1.CreateProfileRequest
+	(*CreateProfileResponse)(nil),   // 16: mio.v1.CreateProfileResponse
+	(*OnlyNodes)(nil),               // 17: mio.v1.OnlyNodes
+	(*RenameProfileRequest)(nil),    // 18: mio.v1.RenameProfileRequest
+	(*RenameProfileResponse)(nil),   // 19: mio.v1.RenameProfileResponse
+	(*ReorderProfilesRequest)(nil),  // 20: mio.v1.ReorderProfilesRequest
+	(*ReorderProfilesResponse)(nil), // 21: mio.v1.ReorderProfilesResponse
+	(*SetProfileUsageRequest)(nil),  // 22: mio.v1.SetProfileUsageRequest
+	(*SetProfileUsageResponse)(nil), // 23: mio.v1.SetProfileUsageResponse
+	(*DeleteProfileRequest)(nil),    // 24: mio.v1.DeleteProfileRequest
+	(*DeleteProfileResponse)(nil),   // 25: mio.v1.DeleteProfileResponse
+	(*SaveDraftRequest)(nil),        // 26: mio.v1.SaveDraftRequest
+	(*SaveDraftResponse)(nil),       // 27: mio.v1.SaveDraftResponse
+	(*PublishRequest)(nil),          // 28: mio.v1.PublishRequest
+	(*PublishResponse)(nil),         // 29: mio.v1.PublishResponse
+	(*ListVersionsRequest)(nil),     // 30: mio.v1.ListVersionsRequest
+	(*ListVersionsResponse)(nil),    // 31: mio.v1.ListVersionsResponse
+	(*GetVersionRequest)(nil),       // 32: mio.v1.GetVersionRequest
+	(*GetVersionResponse)(nil),      // 33: mio.v1.GetVersionResponse
+	(*DraftConflict)(nil),           // 34: mio.v1.DraftConflict
+	(*PublishDiagnostics)(nil),      // 35: mio.v1.PublishDiagnostics
+	(*Diagnostic)(nil),              // 36: mio.v1.Diagnostic
+	(*Inspection)(nil),              // 37: mio.v1.Inspection
 }
 var file_mio_v1_profile_proto_depIdxs = []int32{
 	0,  // 0: mio.v1.ListTemplatesResponse.templates:type_name -> mio.v1.Template
 	3,  // 1: mio.v1.ProfileInfo.published:type_name -> mio.v1.VersionInfo
-	4,  // 2: mio.v1.Profile.info:type_name -> mio.v1.ProfileInfo
-	4,  // 3: mio.v1.ListProfilesResponse.profiles:type_name -> mio.v1.ProfileInfo
-	5,  // 4: mio.v1.GetProfileResponse.profile:type_name -> mio.v1.Profile
-	10, // 5: mio.v1.CreateProfileRequest.template:type_name -> mio.v1.TemplateSelection
-	5,  // 6: mio.v1.CreateProfileResponse.profile:type_name -> mio.v1.Profile
-	31, // 7: mio.v1.SaveDraftResponse.inspection:type_name -> mio.v1.Inspection
-	3,  // 8: mio.v1.PublishResponse.version:type_name -> mio.v1.VersionInfo
-	3,  // 9: mio.v1.ListVersionsResponse.versions:type_name -> mio.v1.VersionInfo
-	3,  // 10: mio.v1.GetVersionResponse.info:type_name -> mio.v1.VersionInfo
-	32, // 11: mio.v1.PublishDiagnostics.diagnostics:type_name -> mio.v1.Diagnostic
-	1,  // 12: mio.v1.ProfileService.ListTemplates:input_type -> mio.v1.ListTemplatesRequest
-	6,  // 13: mio.v1.ProfileService.ListProfiles:input_type -> mio.v1.ListProfilesRequest
-	8,  // 14: mio.v1.ProfileService.GetProfile:input_type -> mio.v1.GetProfileRequest
-	11, // 15: mio.v1.ProfileService.CreateProfile:input_type -> mio.v1.CreateProfileRequest
-	13, // 16: mio.v1.ProfileService.RenameProfile:input_type -> mio.v1.RenameProfileRequest
-	15, // 17: mio.v1.ProfileService.ReorderProfiles:input_type -> mio.v1.ReorderProfilesRequest
-	17, // 18: mio.v1.ProfileService.SetProfileUsage:input_type -> mio.v1.SetProfileUsageRequest
-	19, // 19: mio.v1.ProfileService.DeleteProfile:input_type -> mio.v1.DeleteProfileRequest
-	21, // 20: mio.v1.ProfileService.SaveDraft:input_type -> mio.v1.SaveDraftRequest
-	23, // 21: mio.v1.ProfileService.Publish:input_type -> mio.v1.PublishRequest
-	25, // 22: mio.v1.ProfileService.ListVersions:input_type -> mio.v1.ListVersionsRequest
-	27, // 23: mio.v1.ProfileService.GetVersion:input_type -> mio.v1.GetVersionRequest
-	2,  // 24: mio.v1.ProfileService.ListTemplates:output_type -> mio.v1.ListTemplatesResponse
-	7,  // 25: mio.v1.ProfileService.ListProfiles:output_type -> mio.v1.ListProfilesResponse
-	9,  // 26: mio.v1.ProfileService.GetProfile:output_type -> mio.v1.GetProfileResponse
-	12, // 27: mio.v1.ProfileService.CreateProfile:output_type -> mio.v1.CreateProfileResponse
-	14, // 28: mio.v1.ProfileService.RenameProfile:output_type -> mio.v1.RenameProfileResponse
-	16, // 29: mio.v1.ProfileService.ReorderProfiles:output_type -> mio.v1.ReorderProfilesResponse
-	18, // 30: mio.v1.ProfileService.SetProfileUsage:output_type -> mio.v1.SetProfileUsageResponse
-	20, // 31: mio.v1.ProfileService.DeleteProfile:output_type -> mio.v1.DeleteProfileResponse
-	22, // 32: mio.v1.ProfileService.SaveDraft:output_type -> mio.v1.SaveDraftResponse
-	24, // 33: mio.v1.ProfileService.Publish:output_type -> mio.v1.PublishResponse
-	26, // 34: mio.v1.ProfileService.ListVersions:output_type -> mio.v1.ListVersionsResponse
-	28, // 35: mio.v1.ProfileService.GetVersion:output_type -> mio.v1.GetVersionResponse
-	24, // [24:36] is the sub-list for method output_type
-	12, // [12:24] is the sub-list for method input_type
-	12, // [12:12] is the sub-list for extension type_name
-	12, // [12:12] is the sub-list for extension extendee
-	0,  // [0:12] is the sub-list for field type_name
+	4,  // 2: mio.v1.ProfileInfo.usage:type_name -> mio.v1.UsageChoice
+	5,  // 3: mio.v1.Profile.info:type_name -> mio.v1.ProfileInfo
+	5,  // 4: mio.v1.ListProfilesResponse.profiles:type_name -> mio.v1.ProfileInfo
+	6,  // 5: mio.v1.GetProfileResponse.profile:type_name -> mio.v1.Profile
+	36, // 6: mio.v1.ProfileProblems.problems:type_name -> mio.v1.Diagnostic
+	11, // 7: mio.v1.ListProblemsResponse.profiles:type_name -> mio.v1.ProfileProblems
+	14, // 8: mio.v1.CreateProfileRequest.template:type_name -> mio.v1.TemplateSelection
+	6,  // 9: mio.v1.CreateProfileResponse.profile:type_name -> mio.v1.Profile
+	4,  // 10: mio.v1.SetProfileUsageRequest.usage:type_name -> mio.v1.UsageChoice
+	37, // 11: mio.v1.SaveDraftResponse.inspection:type_name -> mio.v1.Inspection
+	3,  // 12: mio.v1.PublishResponse.version:type_name -> mio.v1.VersionInfo
+	3,  // 13: mio.v1.ListVersionsResponse.versions:type_name -> mio.v1.VersionInfo
+	3,  // 14: mio.v1.GetVersionResponse.info:type_name -> mio.v1.VersionInfo
+	36, // 15: mio.v1.PublishDiagnostics.diagnostics:type_name -> mio.v1.Diagnostic
+	1,  // 16: mio.v1.ProfileService.ListTemplates:input_type -> mio.v1.ListTemplatesRequest
+	7,  // 17: mio.v1.ProfileService.ListProfiles:input_type -> mio.v1.ListProfilesRequest
+	9,  // 18: mio.v1.ProfileService.GetProfile:input_type -> mio.v1.GetProfileRequest
+	12, // 19: mio.v1.ProfileService.ListProblems:input_type -> mio.v1.ListProblemsRequest
+	15, // 20: mio.v1.ProfileService.CreateProfile:input_type -> mio.v1.CreateProfileRequest
+	18, // 21: mio.v1.ProfileService.RenameProfile:input_type -> mio.v1.RenameProfileRequest
+	20, // 22: mio.v1.ProfileService.ReorderProfiles:input_type -> mio.v1.ReorderProfilesRequest
+	22, // 23: mio.v1.ProfileService.SetProfileUsage:input_type -> mio.v1.SetProfileUsageRequest
+	24, // 24: mio.v1.ProfileService.DeleteProfile:input_type -> mio.v1.DeleteProfileRequest
+	26, // 25: mio.v1.ProfileService.SaveDraft:input_type -> mio.v1.SaveDraftRequest
+	28, // 26: mio.v1.ProfileService.Publish:input_type -> mio.v1.PublishRequest
+	30, // 27: mio.v1.ProfileService.ListVersions:input_type -> mio.v1.ListVersionsRequest
+	32, // 28: mio.v1.ProfileService.GetVersion:input_type -> mio.v1.GetVersionRequest
+	2,  // 29: mio.v1.ProfileService.ListTemplates:output_type -> mio.v1.ListTemplatesResponse
+	8,  // 30: mio.v1.ProfileService.ListProfiles:output_type -> mio.v1.ListProfilesResponse
+	10, // 31: mio.v1.ProfileService.GetProfile:output_type -> mio.v1.GetProfileResponse
+	13, // 32: mio.v1.ProfileService.ListProblems:output_type -> mio.v1.ListProblemsResponse
+	16, // 33: mio.v1.ProfileService.CreateProfile:output_type -> mio.v1.CreateProfileResponse
+	19, // 34: mio.v1.ProfileService.RenameProfile:output_type -> mio.v1.RenameProfileResponse
+	21, // 35: mio.v1.ProfileService.ReorderProfiles:output_type -> mio.v1.ReorderProfilesResponse
+	23, // 36: mio.v1.ProfileService.SetProfileUsage:output_type -> mio.v1.SetProfileUsageResponse
+	25, // 37: mio.v1.ProfileService.DeleteProfile:output_type -> mio.v1.DeleteProfileResponse
+	27, // 38: mio.v1.ProfileService.SaveDraft:output_type -> mio.v1.SaveDraftResponse
+	29, // 39: mio.v1.ProfileService.Publish:output_type -> mio.v1.PublishResponse
+	31, // 40: mio.v1.ProfileService.ListVersions:output_type -> mio.v1.ListVersionsResponse
+	33, // 41: mio.v1.ProfileService.GetVersion:output_type -> mio.v1.GetVersionResponse
+	29, // [29:42] is the sub-list for method output_type
+	16, // [16:29] is the sub-list for method input_type
+	16, // [16:16] is the sub-list for extension type_name
+	16, // [16:16] is the sub-list for extension extendee
+	0,  // [0:16] is the sub-list for field type_name
 }
 
 func init() { file_mio_v1_profile_proto_init() }
@@ -1847,7 +2143,11 @@ func file_mio_v1_profile_proto_init() {
 		return
 	}
 	file_mio_v1_config_proto_init()
-	file_mio_v1_profile_proto_msgTypes[11].OneofWrappers = []any{
+	file_mio_v1_profile_proto_msgTypes[4].OneofWrappers = []any{
+		(*UsageChoice_Sum)(nil),
+		(*UsageChoice_SourceId)(nil),
+	}
+	file_mio_v1_profile_proto_msgTypes[15].OneofWrappers = []any{
 		(*CreateProfileRequest_Template)(nil),
 		(*CreateProfileRequest_Yaml)(nil),
 		(*CreateProfileRequest_Url)(nil),
@@ -1859,7 +2159,7 @@ func file_mio_v1_profile_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_mio_v1_profile_proto_rawDesc), len(file_mio_v1_profile_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   31,
+			NumMessages:   36,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

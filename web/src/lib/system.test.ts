@@ -19,6 +19,8 @@ const info: SystemInfo = {
   heapBytes: 2 ** 20,
   goroutines: 20,
   dbBytes: 2 ** 14,
+  installing: '',
+  installError: '',
 }
 
 describe('system information', () => {

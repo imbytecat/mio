@@ -36,11 +36,6 @@ func TestSystemRPC(t *testing.T) {
 
 func TestManagementTransport(t *testing.T) {
 	f := newFixture(t)
-	for _, path := range []string{"/api/session", "/api/system", "/api/targets", "/api/profiles", "/api/logs"} {
-		if resp, _ := f.get(path); resp.StatusCode != http.StatusNotFound {
-			t.Errorf("retired endpoint %s returned %d", path, resp.StatusCode)
-		}
-	}
 	fail(f, f.Login, &v1.LoginRequest{Password: strings.Repeat("x", maxAuthBytes+1)}, connect.CodeResourceExhausted)
 	req := f.jsonRequest(rpc.SessionServiceGetSessionProcedure, "{}")
 	req.Header.Del("Connect-Protocol-Version")

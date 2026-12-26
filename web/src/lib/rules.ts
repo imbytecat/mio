@@ -10,8 +10,8 @@ import {
   type Node as YNode,
 } from 'yaml'
 
-import { addAbove, commentsOn } from './comments'
-import { bool, setScalar, settleFirst, str } from './yaml'
+import { addAbove, addBelow, addNear, below, passOn, takeComments } from './yaml/comments'
+import { bool, put, setScalar, str } from './yaml/values'
 
 // Mirrors Mihomo's rules/common.ParseRulePayload.
 const WHOLE_PAYLOAD = new Set([
@@ -26,35 +26,36 @@ const WHOLE_PAYLOAD = new Set([
 export interface RuleParts {
   type: string
   payload: string
-  target: string
+  outbound: string
   params: string[]
 }
 
 export function splitRule(raw: string): RuleParts {
   const items = raw.split(',').map((s) => s.trim())
   const type = (items[0] ?? '').toUpperCase()
-  const parts: RuleParts = { type, payload: '', target: '', params: [] }
+  const parts: RuleParts = { type, payload: '', outbound: '', params: [] }
   if (items.length < 2) return parts
   if (type === 'MATCH') {
-    parts.target = items[1]!
+    parts.outbound = items[1]!
   } else if (WHOLE_PAYLOAD.has(type)) {
-    if (items.length > 2) parts.target = items[items.length - 1]!
+    if (items.length > 2) parts.outbound = items[items.length - 1]!
     parts.payload = items.slice(1, items.length > 2 ? -1 : undefined).join(',')
   } else {
     parts.payload = items[1]!
-    if (items.length > 2) parts.target = items[2]!
+    if (items.length > 2) parts.outbound = items[2]!
     parts.params = items.slice(3)
   }
   return parts
 }
 
 export function joinRule(p: RuleParts): string {
-  if (p.type === 'MATCH') return `MATCH,${p.target}`
-  return [p.type, p.payload, p.target, ...p.params].join(',')
+  if (p.type === 'MATCH') return `MATCH,${p.outbound}`
+  return [p.type, p.payload, p.outbound, ...p.params].join(',')
 }
 
-export function withTarget(raw: string, target: string): string {
-  return joinRule({ ...splitRule(raw), target })
+/** A rule that sends what it matches to another outbound. */
+export function rerouted(raw: string, outbound: string): string {
+  return joinRule({ ...splitRule(raw), outbound })
 }
 
 export type RuleCategory =
@@ -264,15 +265,22 @@ export const groupsOf = (entries: RuleEntry[]): RuleGroup[] =>
 
 export const isMatch = (rule: RuleItem) => splitRule(rule.raw).type === 'MATCH'
 
+/** Outbounds that are none for a MATCH: with PASS it would leave connections to rules below it. */
+export const NOT_FOR_MATCH = ['PASS']
+
 /** The first rule that counts and catches everything. */
 export const matchRule = (entries: RuleEntry[]): RuleItem | undefined =>
   activeRules(entries).find(isMatch)
 
 /** The entry with an id, or at a place in the config or in something of it. */
 export function findEntry(entries: RuleEntry[], at: string | Path): RuleEntry | undefined {
-  const all = entries.flatMap((e) => (e.kind === 'group' ? [e, ...e.rules] : [e]))
-  if (typeof at === 'string') return all.find((e) => e.id === at)
-  return all.findLast((e) => e.path.every((step, i) => step === at[i]))
+  if (typeof at === 'string')
+    return entries
+      .flatMap((e) => (e.kind === 'group' ? [e, ...e.rules] : [e]))
+      .find((e) => e.id === at)
+  const [section, i, , j] = at
+  const entry = section === 'rules' ? entries[Number(i)] : undefined
+  return (entry?.kind === 'group' ? entry.rules[Number(j)] : undefined) ?? entry
 }
 
 /** The group a rule is in, or null. */
@@ -290,7 +298,8 @@ export function removeEntry(entries: RuleEntry[], entry: RuleEntry) {
 /**
  * Moves an entry, or adds a new one: above or below another entry, in the
  * group that one is in, or into a group as its first or last rule. Groups
- * are not put into groups, but beside them.
+ * are not put into groups, but beside them, and stay where they are when it
+ * is one of their own rules.
  */
 export function moveEntry(
   entries: RuleEntry[],
@@ -298,7 +307,7 @@ export function moveEntry(
   where: 'above' | 'below' | 'first' | 'last',
   to: RuleEntry,
 ) {
-  if (entry === to) return
+  if (entry === to || groupWith(entries, to) === entry) return
   if (listWith(entries, entry).includes(entry)) removeEntry(entries, entry)
   if (entry.kind === 'rule' && to.kind === 'group' && (where === 'first' || where === 'last')) {
     to.rules.splice(where === 'first' ? 0 : to.rules.length, 0, entry)
@@ -324,7 +333,7 @@ function setField(map: YAMLMap, key: string, value: string | boolean) {
   if (!value) {
     const gone = map.items.filter((p) => str(p.key) === key)
     map.items = map.items.filter((p) => !gone.includes(p))
-    addBelow(map, commentsOn(gone))
+    addNear(map, takeComments(gone))
   } else if (isScalar(old)) {
     setScalar(old, value)
   } else {
@@ -336,19 +345,6 @@ function setField(map: YAMLMap, key: string, value: string | boolean) {
 function insertField(map: YAMLMap, key: string, value: YNode) {
   const before = (p: Pair) => FIELDS.indexOf(str(p.key)) < FIELDS.indexOf(key)
   map.items.splice(map.items.findLastIndex(before) + 1, 0, new Pair(new Scalar(key), value))
-}
-
-/** Hands what is written above an entry over to what takes its place. */
-function passOn(from: YNode, to: YNode) {
-  to.commentBefore = from.commentBefore ?? null
-  to.spaceBefore = from.spaceBefore ?? false
-  from.commentBefore = null
-  from.spaceBefore = false
-}
-
-/** Adds a comment right above an entry, below what is written there. */
-function addBelow(node: YNode, comment: string | null) {
-  if (comment) node.commentBefore = [node.commentBefore, comment].filter(Boolean).join('\n')
 }
 
 /** A line, or a mapping when there is more to say. */
@@ -371,8 +367,7 @@ function ruleNode(rule: RuleItem): YNode {
   setField(map, 'disabled', disabled)
   // Whatever else is there is a mistake, and not for this edit to hide.
   if (map.items.length > 1) return map
-  addBelow(map, commentsOn(map.items, text))
-  addBelow(map, map.comment ?? null)
+  addNear(map, takeComments(map.items, text) + below(map))
   passOn(map, text)
   return text
 }
@@ -383,12 +378,14 @@ function groupNode(group: RuleGroup): YNode {
   setField(map, 'note', group.note)
   setField(map, 'disabled', group.disabled)
   const old = map.get('rules', true)
-  const list: unknown = isSeq(old) ? old : new YAMLSeq()
-  if (list !== old) {
-    map.delete('rules')
-    insertField(map, 'rules', list as YAMLSeq)
+  if (isSeq(old)) {
+    fill(old, group.rules, ruleNode)
+  } else if (group.rules.length > 0 || !group.node) {
+    const list = new YAMLSeq()
+    if (map.has('rules')) put(map, 'rules', list)
+    else insertField(map, 'rules', list)
+    fill(list, group.rules, ruleNode)
   }
-  fill(list as YAMLSeq, group.rules, ruleNode)
   return map
 }
 
@@ -405,12 +402,12 @@ export function ungroup(entries: RuleEntry[], group: RuleGroup) {
   if (!node || !first || !last) return
   const list = node.get('rules', true)
   // Below the rules there may be some that are commented out.
-  const below = isSeq(list) ? [list.comment, node.comment].filter(Boolean).join('\n') : null
-  if (next) addAbove(next, below)
-  else addBelow(last, below)
-  addAbove(first, commentsOn(node.items, list))
-  addAbove(first, node.commentBefore)
-  first.spaceBefore = node.spaceBefore ?? false
+  const rest = (isSeq(list) ? below(list) : '') + below(node)
+  if (next) addAbove(next, rest)
+  else addBelow(last, rest)
+  addNear(node, takeComments(node.items, list))
+  addAbove(first, node.commentBefore ?? '')
+  node.commentBefore = null
 }
 
 /** Rewrites the list from what was read from it, as edited. */
@@ -420,8 +417,7 @@ export function writeRules(seq: YAMLSeq, entries: RuleEntry[]) {
 
 function fill<T>(seq: YAMLSeq, entries: T[], write: (entry: T) => YNode) {
   const items = entries.map(write)
-  settleFirst(items, seq.items[0])
-  // Nothing is written as [], and what comes into it below each other again.
-  if (items.length === 0 || seq.items.length === 0) seq.flow = items.length === 0
+  // What comes into "[]" goes below each other.
+  if (seq.items.length === 0 && items.length > 0) seq.flow = false
   seq.items = items
 }

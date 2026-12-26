@@ -1,19 +1,21 @@
 package server
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
-	"time"
 	"unicode/utf8"
 
 	"connectrpc.com/connect/v2"
 
 	v1 "github.com/imbytecat/mio/gen/mio/v1"
+	"github.com/imbytecat/mio/internal/cache"
+	"github.com/imbytecat/mio/internal/library"
 	"github.com/imbytecat/mio/internal/logs"
+	"github.com/imbytecat/mio/internal/node"
 	"github.com/imbytecat/mio/internal/profile"
 	"github.com/imbytecat/mio/internal/store"
 	"github.com/imbytecat/mio/internal/target"
@@ -37,18 +39,65 @@ func versionMessage(v *store.VersionInfo) *v1.VersionInfo {
 	if v == nil {
 		return nil
 	}
-	return &v1.VersionInfo{Id: v.ID, Number: int32(v.Number), Note: v.Note, Created: v.Created, Size: int64(v.Size)}
+	return &v1.VersionInfo{Number: int32(v.Number), Note: v.Note, Created: v.Created, Size: int64(v.Size)}
 }
 
 func profileInfoMessage(p store.ProfileInfo) *v1.ProfileInfo {
 	return &v1.ProfileInfo{
 		Id: p.ID, Name: p.Name, DraftRev: p.DraftRev, Dirty: p.Dirty, Published: versionMessage(p.Published),
-		Links: int32(p.Links), Usage: p.Usage, Created: p.Created, Updated: p.Updated,
+		Devices: int32(p.Devices), Usage: usageMessage(p.Usage), Created: p.Created, Updated: p.Updated,
 	}
 }
 
 func profileMessage(p *store.Profile) *v1.Profile {
 	return &v1.Profile{Info: profileInfoMessage(p.ProfileInfo), Draft: p.Draft, PublishedBody: p.PublishedBody}
+}
+
+// problems are what is wrong with the version devices get, why some of them get
+// nothing, and what goes out directly. There was nothing wrong when it was
+// published, but its sources have changed since, and other devices may have
+// come.
+func (s *Server) problems(p store.ProfileInfo) []*v1.Diagnostic {
+	if p.Published == nil {
+		return nil
+	}
+	c, err := s.published(&p)
+	if err != nil {
+		return []*v1.Diagnostic{unreadable(err).Error}
+	}
+	targets, err := s.targetsOf(c, p.ID)
+	if err != nil {
+		return nil
+	}
+	version := func() string {
+		ids := mapSlice(targets, func(t *target.Target) string { return t.ID })
+		return fmt.Sprint(c.Sum, ids, s.library.Fingerprint(c))
+	}
+	list, _ := cache.Get(s.files, "problems "+p.ID, version, func() ([]*v1.Diagnostic, int, error) {
+		found := s.assess(library.AtHand, c, using, targets).found
+		found = slices.DeleteFunc(found, func(d profile.Diagnostic) bool { return d.Level != "error" && d.Code != profile.GoesDirect })
+		return mapSlice(found, diagnosticMessage), 0, nil
+	})
+	return list
+}
+
+func usageMessage(choice string) *v1.UsageChoice {
+	switch choice {
+	case "":
+		return nil
+	case store.UsageSum:
+		return &v1.UsageChoice{Choice: &v1.UsageChoice_Sum{Sum: true}}
+	}
+	return &v1.UsageChoice{Choice: &v1.UsageChoice_SourceId{SourceId: choice}}
+}
+
+// logProfile are the fields of the log that say which profile an ID is of.
+func (s *Server) logProfile(id string) []any {
+	attrs := []any{"profile_id", id}
+	if p, err := s.store.ProfileInfo(id); err == nil {
+		attrs = append(attrs, "profile", p.Name)
+	}
+	return attrs
 }
 
 func (s *Server) ListTemplates(context.Context, *v1.ListTemplatesRequest) (*v1.ListTemplatesResponse, error) {
@@ -73,12 +122,33 @@ func (s *Server) GetProfile(_ context.Context, req *v1.GetProfileRequest) (*v1.G
 	return &v1.GetProfileResponse{Profile: profileMessage(p)}, nil
 }
 
+func (s *Server) ListProblems(_ context.Context, req *v1.ListProblemsRequest) (*v1.ListProblemsResponse, error) {
+	list, err := s.store.Profiles()
+	if req.ProfileId != "" {
+		var p *store.ProfileInfo
+		if p, err = s.store.ProfileInfo(req.ProfileId); err == nil {
+			list = []store.ProfileInfo{*p}
+		}
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &v1.ListProblemsResponse{Profiles: mapSlice(list, func(p store.ProfileInfo) *v1.ProfileProblems {
+		return &v1.ProfileProblems{ProfileId: p.ID, Problems: s.problems(p)}
+	})}, nil
+}
+
 func (s *Server) CreateProfile(ctx context.Context, req *v1.CreateProfileRequest) (*v1.CreateProfileResponse, error) {
 	name, err := cleanName(req.Name, "配置名称")
 	if err != nil {
 		return nil, err
 	}
-	var body string
+	// Creating it would fail for that too, but only after its nodes and rule
+	// sets went into the library.
+	if err := s.store.ProfileNameFree(name); err != nil {
+		return nil, err
+	}
+	var body, usage string
 	var from []any
 	move := profile.Import
 	switch input := req.Input.(type) {
@@ -87,12 +157,12 @@ func (s *Server) CreateProfile(ctx context.Context, req *v1.CreateProfileRequest
 		if err != nil {
 			return nil, err
 		}
-		body = p.Draft
+		body, usage = p.Draft, p.Usage
 		from = []any{"from", "copy", "source", p.Name}
 	case *v1.CreateProfileRequest_Url:
-		ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		ctx, cancel := context.WithTimeout(ctx, s.patience)
 		defer cancel()
-		data, err := s.fetcher.Get(ctx, input.Url)
+		data, err := s.library.Import(ctx, input.Url)
 		if err != nil {
 			return nil, badRequest("无法下载配置：" + err.Error())
 		}
@@ -118,6 +188,11 @@ func (s *Server) CreateProfile(ctx context.Context, req *v1.CreateProfileRequest
 	if len(body) > maxDraftBytes {
 		return nil, badRequest("配置文件过大")
 	}
+	if req.GetYaml() != "" || req.GetUrl() != "" {
+		if err := checkConfig(body); err != nil {
+			return nil, err
+		}
+	}
 	if req.GetCopyFrom() == "" {
 		a, err := s.adopt([]byte(body), name, move, req.GetTemplate())
 		if err != nil {
@@ -125,12 +200,34 @@ func (s *Server) CreateProfile(ctx context.Context, req *v1.CreateProfileRequest
 		}
 		body = a.Text
 	}
-	p, err := s.store.CreateProfile(name, body)
+	p, err := s.store.CreateProfile(name, body, usage)
 	if err != nil {
 		return nil, err
 	}
 	slog.Info("已创建配置", append([]any{"profile", p.Name, "profile_id", p.ID}, from...)...)
 	return &v1.CreateProfileResponse{Profile: profileMessage(p)}, nil
+}
+
+// checkConfig refuses what is no config. Subscriptions of other clients and the
+// answers of a server that has none are YAML too, which would make a config of
+// settings nobody knows.
+func checkConfig(text string) error {
+	c, unread := profile.Parse([]byte(text))
+	if unread == nil && len(c.ProxyProviders)+len(c.Groups)+len(c.RuleProviders)+len(c.Rules) > 0 {
+		return nil
+	}
+	if found, err := node.ParsePasted(text); err == nil {
+		n := len(found.Nodes)
+		return withDetail(connect.CodeInvalidArgument, fmt.Sprintf("这是节点订阅（%s，%d 个节点），不是配置", found.Format.Label(), n), &v1.OnlyNodes{Count: int32(n)})
+	}
+	if unread == nil && !c.Known() {
+		start := []rune(strings.Join(strings.Fields(text), " "))
+		if len(start) > 100 {
+			start = append(start[:100], '…')
+		}
+		return badRequest("内容不是配置：" + string(start))
+	}
+	return nil
 }
 
 func (s *Server) RenameProfile(_ context.Context, req *v1.RenameProfileRequest) (*v1.RenameProfileResponse, error) {
@@ -150,30 +247,36 @@ func (s *Server) ReorderProfiles(_ context.Context, req *v1.ReorderProfilesReque
 }
 
 func (s *Server) SetProfileUsage(_ context.Context, req *v1.SetProfileUsageRequest) (*v1.SetProfileUsageResponse, error) {
-	p, err := s.store.Profile(req.Id)
+	p, err := s.store.ProfileInfo(req.Id)
 	if err != nil {
 		return nil, err
 	}
-	usage := strings.TrimSpace(req.Usage)
-	if utf8.RuneCountInString(usage) > 128 {
-		return nil, badRequest("节点来源名称太长")
+	choice, label := "", "自动"
+	if req.Usage.GetSum() {
+		choice, label = store.UsageSum, "合计"
+	} else if id := req.Usage.GetSourceId(); id != "" {
+		src, err := s.library.Sources.Get(id)
+		if err != nil {
+			return nil, err
+		}
+		choice, label = src.ID, src.Spec.Name
 	}
-	if err := s.store.SetUsage(p.ID, usage); err != nil {
+	if err := s.store.SetUsage(p.ID, choice); err != nil {
 		return nil, err
 	}
-	slog.Info("已修改设备显示的流量信息", "profile", p.Name, "profile_id", p.ID, "usage", cmp.Or(usage, "自动"))
+	slog.Info("已修改设备显示的流量信息", "profile", p.Name, "profile_id", p.ID, "usage", label)
 	return &v1.SetProfileUsageResponse{}, nil
 }
 
 func (s *Server) DeleteProfile(_ context.Context, req *v1.DeleteProfileRequest) (*v1.DeleteProfileResponse, error) {
-	p, err := s.store.Profile(req.Id)
+	p, err := s.store.ProfileInfo(req.Id)
 	if err != nil {
 		return nil, err
 	}
 	if err := s.store.DeleteProfile(req.Id); err != nil {
 		return nil, err
 	}
-	slog.Info("已删除配置", "profile", p.Name, "profile_id", p.ID, "links", p.Links)
+	slog.Info("已删除配置", "profile", p.Name, "profile_id", p.ID, "devices", p.Devices)
 	return &v1.DeleteProfileResponse{}, nil
 }
 
@@ -186,11 +289,11 @@ func (s *Server) ListVersions(_ context.Context, req *v1.ListVersionsRequest) (*
 }
 
 func (s *Server) GetVersion(_ context.Context, req *v1.GetVersionRequest) (*v1.GetVersionResponse, error) {
-	v, err := s.store.Version(req.Id)
+	v, err := s.store.Version(req.ProfileId, int(req.Number))
 	if err != nil {
 		return nil, err
 	}
-	return &v1.GetVersionResponse{Info: versionMessage(&v.VersionInfo), Profile: v.Profile, Body: v.Body}, nil
+	return &v1.GetVersionResponse{Info: versionMessage(&v.VersionInfo), Body: v.Body}, nil
 }
 
 // A failed optimistic write needs both the latest revision and its text.
@@ -205,15 +308,17 @@ func (s *Server) draftError(id string, err error) error {
 	return withDetail(connect.CodeAborted, store.ErrConflict.Error(), &v1.DraftConflict{Rev: p.DraftRev, Text: p.Draft})
 }
 
-func (s *Server) SaveDraft(_ context.Context, req *v1.SaveDraftRequest) (*v1.SaveDraftResponse, error) {
+func (s *Server) SaveDraft(ctx context.Context, req *v1.SaveDraftRequest) (*v1.SaveDraftResponse, error) {
 	if len(req.Text) > maxDraftBytes {
 		return nil, badRequest("配置文件过大")
 	}
-	rev, err := s.store.SaveDraft(req.Id, req.Text, req.Rev)
+	text := profile.UnixLines(req.Text)
+	rev, err := s.store.SaveDraft(req.Id, text, req.Rev)
 	if err != nil {
 		return nil, s.draftError(req.Id, err)
 	}
-	return &v1.SaveDraftResponse{Rev: rev, Inspection: s.inspect([]byte(req.Text), "")}, nil
+	found, err := s.Inspect(ctx, &v1.InspectRequest{Text: text, ProfileId: req.Id})
+	return &v1.SaveDraftResponse{Rev: rev, Inspection: found.GetInspection()}, err
 }
 
 func (s *Server) Publish(ctx context.Context, req *v1.PublishRequest) (*v1.PublishResponse, error) {
@@ -229,33 +334,17 @@ func (s *Server) Publish(ctx context.Context, req *v1.PublishRequest) (*v1.Publi
 	if err != nil {
 		return nil, badRequest(err.Error())
 	}
+	targets, err := s.targetsOf(c, id)
+	if err != nil {
+		return nil, err
+	}
 	// Names of nodes are only certain once Mio has every source, and those of
 	// Geo categories once it has the databases.
-	fetchCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	ctx, cancel := s.patiently(ctx)
 	defer cancel()
-	s.ensure(fetchCtx, s.downloads(c))
-	src := s.copies(fetchCtx, c, "")
-	_, placed, _ := s.placeProviders(c, "")
-	if diags := s.diagnose(c, placed, src); profile.Errors(diags) > 0 {
-		return nil, withDetail(connect.CodeFailedPrecondition, fmt.Sprintf("配置有 %d 个错误，修正后才能发布", profile.Errors(diags)), &v1.PublishDiagnostics{Diagnostics: mapSlice(diags, diagnosticMessage)})
-	}
-	// Devices would get an error instead of this version.
-	plan, err := c.Plan(src)
-	if err != nil {
-		slog.Warn("发布失败：无法编译", "profile", p.Name, "profile_id", id, "error", err)
-		return nil, connect.Errorf(connect.CodeFailedPrecondition, "无法生成配置：%s", err)
-	}
-	for _, t := range target.All {
-		// Someone who writes settings for a format uses it too.
-		if t != target.Default() && !c.Mentions(t.ID) {
-			continue
-		}
-		_, _, err := t.Render(plan)
-		// A Geo database Mio cannot get now is no fault of the profile.
-		if _, missing := errors.AsType[errGeo](err); err != nil && !missing {
-			slog.Warn("发布失败：无法编译", "profile", p.Name, "profile_id", id, "format", t.ID, "error", err)
-			return nil, connect.Errorf(connect.CodeFailedPrecondition, "无法生成 %s 配置：%s", t.Name, err)
-		}
+	found := s.assess(ctx, c, publishing, targets).found
+	if n := profile.Errors(found); n > 0 {
+		return nil, withDetail(connect.CodeFailedPrecondition, fmt.Sprintf("配置有 %d 个错误，修正后才能发布", n), &v1.PublishDiagnostics{Diagnostics: mapSlice(found, diagnosticMessage)})
 	}
 	note := strings.TrimSpace(req.Note)
 	if utf8.RuneCountInString(note) > 200 {
@@ -266,7 +355,7 @@ func (s *Server) Publish(ctx context.Context, req *v1.PublishRequest) (*v1.Publi
 	if p.Published != nil && p.Dirty {
 		restored = s.store.VersionWithBody(id, p.Draft)
 	}
-	v, err := s.store.Publish(id, req.Rev, note)
+	v, err := s.store.Publish(id, req.Rev, note, c.Uses()...)
 	if err != nil {
 		return nil, s.draftError(id, err)
 	}

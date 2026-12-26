@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import {
   dayLabel,
   describeField,
+  describeFields,
   filterLogs,
   formatLogTime,
   formatLogTimestamp,
@@ -73,6 +74,7 @@ describe('filterLogs', () => {
 describe('describeField', () => {
   it('labels and formats known fields', () => {
     expect(describeField({ key: 'bytes', value: '1536' })).toEqual({
+      key: 'bytes',
       label: '大小',
       value: '1.5 KB',
       mono: false,
@@ -82,6 +84,7 @@ describe('describeField', () => {
     expect(describeField({ key: 'version', value: 'v4.1.0' }).value).toBe('v4.1.0')
     expect(describeField({ key: 'kind', value: 'rule' }).value).toBe('规则集')
     expect(describeField({ key: 'profile', value: '家里' })).toEqual({
+      key: 'profile',
       label: '配置',
       value: '家里',
       mono: false,
@@ -91,10 +94,34 @@ describe('describeField', () => {
 
   it('keeps unknown fields as they are', () => {
     expect(describeField({ key: 'req.id', value: 'x' })).toEqual({
+      key: 'req.id',
       label: 'req.id',
       value: 'x',
       mono: true,
     })
+  })
+})
+
+describe('describeFields', () => {
+  const fields = (attrs: [string, string][]) =>
+    describeFields(attrs.map(([key, value]) => ({ key, value }))).map((f) => [
+      f.label,
+      f.value,
+      f.id,
+    ])
+
+  it('puts an ID with the name it belongs to', () => {
+    expect(
+      fields([
+        ['device', '手机'],
+        ['device_id', 'd1'],
+        ['ip', '127.0.0.1'],
+      ]),
+    ).toEqual([
+      ['设备', '手机', 'd1'],
+      ['IP', '127.0.0.1', undefined],
+    ])
+    expect(fields([['profile_id', 'p1']])).toEqual([['配置 ID', 'p1', undefined]])
   })
 })
 

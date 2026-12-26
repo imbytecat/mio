@@ -6,25 +6,25 @@ import { toast } from 'sonner'
 import { Changes, ResourceUpdates } from '@/components/changes'
 import { CodeEditor } from '@/components/code-editor'
 import { usePublish } from '@/components/publish-dialog'
+import { Awaiting } from '@/components/ui/awaiting'
 import { Button } from '@/components/ui/button'
 import { Segmented, Tooltip } from '@/components/ui/menu'
-import { Badge, Empty, Loading } from '@/components/ui/misc'
-import { api, errorMessage } from '@/lib/api'
+import { Badge, Empty } from '@/components/ui/misc'
+import { api } from '@/lib/api'
 import { copyText } from '@/lib/clipboard'
 import type { VersionInfo } from '@/lib/types'
 import { cn, formatBytes, formatTime, saveYAML, timeAgo, yamlFileName } from '@/lib/utils'
-import { setText, undoAction, useEditor } from '@/store/editor'
+import { setText, undoable, useEditor } from '@/store/editor'
 
 type Compare = 'draft' | 'previous'
 
-function useVersionBody(id: number | undefined) {
+function useVersionBody(profileId: string, number: number | undefined) {
   return useQuery({
-    queryKey: ['version', id],
-    queryFn: () => api.version(id!),
-    enabled: id !== undefined,
+    queryKey: ['version', profileId, number],
+    queryFn: () => api.version(profileId, number!),
+    enabled: number !== undefined,
     // Versions never change once published.
     staleTime: Infinity,
-    select: (v) => v.body,
   })
 }
 
@@ -79,18 +79,18 @@ export function HistoryPage() {
   })
   // The newest first.
   const list = versions.data ?? []
-  const [selectedId, setSelectedId] = useState<number | null>(null)
+  const [chosen, setChosen] = useState<number | null>(null)
   const [compare, setCompare] = useState<Compare>('draft')
 
-  const selected = list.find((v) => v.id === selectedId) ?? list[0]
+  const selected = list.find((v) => v.number === chosen) ?? list[0]
   const previous = selected ? list.find((v) => v.number < selected.number) : undefined
-  const body = useVersionBody(selected?.id)
-  const previousBody = useVersionBody(compare === 'previous' ? previous?.id : undefined)
+  const body = useVersionBody(profileId, selected?.number)
+  const previousBody = useVersionBody(
+    profileId,
+    compare === 'previous' ? previous?.number : undefined,
+  )
 
-  if (versions.isPending) return <Loading className="h-full" />
-  if (versions.isError) {
-    return <Empty title="无法加载历史版本">{errorMessage(versions.error)}</Empty>
-  }
+  if (!versions.data) return <Awaiting of={versions} className="h-full" />
   if (!selected) {
     return (
       <Empty
@@ -120,33 +120,36 @@ export function HistoryPage() {
     if (text === undefined) return
     setText(text, `恢复第 ${selected.number} 版`)
     toast.success(`已将第 ${selected.number} 版恢复至草稿`, {
-      description: '发布后，设备下次更新订阅时生效。',
-      action: undoAction(),
+      description: '发布后，设备下次更新配置时生效。',
+      ...undoable(),
     })
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col md:flex-row">
-      <aside className="flex max-h-56 shrink-0 flex-col border-b md:max-h-none md:w-72 md:border-r md:border-b-0">
+    <div className="flex h-full flex-col overflow-y-auto lg:flex-row lg:overflow-hidden">
+      <aside
+        aria-label="版本"
+        className="flex max-h-56 shrink-0 flex-col border-b lg:max-h-none lg:w-72 lg:border-r lg:border-b-0"
+      >
         <div className="min-h-0 flex-1 space-y-0.5 overflow-y-auto p-2">
           {list.map((v, i) => (
             <VersionItem
-              key={v.id}
+              key={v.number}
               version={v}
               live={i === 0}
-              selected={v.id === selected.id}
-              onSelect={() => setSelectedId(v.id)}
+              selected={v === selected}
+              onSelect={() => setChosen(v.number)}
             />
           ))}
         </div>
-        <p className="hidden border-t px-4 py-2.5 text-xs text-muted-foreground md:block">
+        <p className="hidden border-t px-4 py-2.5 text-xs text-muted-foreground lg:block">
           保留最近 50 个版本
         </p>
       </aside>
 
-      <section className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <section className="flex min-w-0 flex-1 flex-col lg:overflow-y-auto">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b px-4 py-3 md:px-5">
-          <div className="min-w-0 flex-1">
+          <div className="min-w-0 flex-1 basis-56">
             <div className="flex items-center gap-2">
               <h2 className="text-sm font-medium">第 {selected.number} 版</h2>
               <span className="text-xs text-muted-foreground">{formatTime(selected.created)}</span>
@@ -161,6 +164,7 @@ export function HistoryPage() {
           </div>
           <Segmented
             size="sm"
+            aria-label="和哪一版对比"
             value={compare}
             onChange={setCompare}
             options={[
@@ -211,7 +215,7 @@ export function HistoryPage() {
         </div>
 
         {ready && (
-          <div className="grid max-h-32 gap-2 overflow-auto border-b px-5 py-3">
+          <div className="grid max-h-32 shrink-0 gap-2 overflow-auto border-b px-4 py-3 md:px-5">
             {same ? (
               <p className="text-xs text-muted-foreground">配置文件内容相同</p>
             ) : (
@@ -221,15 +225,17 @@ export function HistoryPage() {
           </div>
         )}
 
-        <div className="min-h-0 flex-1">
-          {body.isError || previousBody.isError ? (
-            <p className="p-5 text-sm text-destructive">
-              {errorMessage(body.error ?? previousBody.error)}
-            </p>
-          ) : ready ? (
-            <CodeEditor key={`${selected.id}:${compare}`} value={target} original={base} readOnly />
+        <div className="min-h-72 flex-1">
+          {ready ? (
+            <CodeEditor
+              key={`${selected.number}:${compare}`}
+              label="版本内容"
+              value={target}
+              original={base}
+              readOnly
+            />
           ) : (
-            <Loading className="h-full" />
+            <Awaiting of={[body, previousBody]} className="h-full" />
           )}
         </div>
       </section>

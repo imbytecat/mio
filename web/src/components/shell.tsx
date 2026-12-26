@@ -4,35 +4,24 @@ import {
   CheckIcon,
   ChevronsUpDownIcon,
   CloudAlertIcon,
-  CommandIcon,
   LayersIcon,
   LogOutIcon,
   MenuIcon,
-  MonitorIcon,
-  MoonIcon,
   PlusIcon,
   Redo2Icon,
   RocketIcon,
   ScanSearchIcon,
-  SunIcon,
+  SearchIcon,
   Undo2Icon,
 } from 'lucide-react'
 import { Dialog as D } from 'radix-ui'
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useState, type ComponentProps, type ReactNode } from 'react'
 import { toast } from 'sonner'
 import { Link } from 'wouter'
 import { navigate, usePathname } from 'wouter/use-browser-location'
 
 import logo from '@/assets/mio.svg'
 import { Button } from '@/components/ui/button'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -44,29 +33,30 @@ import {
   DropdownMenuTrigger,
   Tooltip,
 } from '@/components/ui/menu'
-import { Spinner } from '@/components/ui/misc'
+import { Dot, Spinner } from '@/components/ui/misc'
 import { confirmDiscard } from '@/components/unsaved'
 import { api, errorMessage } from '@/lib/api'
-import { useHotkeys } from '@/lib/intent'
+import { useHotkeys } from '@/lib/keys'
 import { lastProfile } from '@/lib/last-profile'
 import {
   addressOf,
-  DELIVERY_PAGES,
-  EDIT_PAGES,
+  ADVANCED_PAGES,
   LIBRARY_PAGES,
+  MANAGE_PAGE,
   pageAt,
-  SYSTEM_PAGES,
+  PROFILE_PAGES,
+  SETTINGS_PAGE,
   type Page,
 } from '@/lib/pages'
-import { queries, signedOut } from '@/lib/query'
-import { cycleTheme, useTheme } from '@/lib/theme'
+import { queries } from '@/lib/query'
 import type { ProfileInfo } from '@/lib/types'
-import { cn, modKey } from '@/lib/utils'
+import { useDebounced } from '@/lib/use-debounced'
+import { useMedia } from '@/lib/use-media'
+import { useTitle } from '@/lib/use-title'
+import { cn, initial, modKey } from '@/lib/utils'
 import {
   flush,
-  isDirty,
   redo,
-  resolveConflict,
   undo,
   unloadProfile,
   useDiagnostics,
@@ -75,9 +65,12 @@ import {
   useSyntaxError,
 } from '@/store/editor'
 
+import { DraftDialogs } from './draft-dialogs'
 import { Palette, usePalette } from './palette'
-import { PublishDialog, usePublish } from './publish-dialog'
+import { goTo, levelOf, ProblemCount, useProblems } from './problems'
+import { openPublish, PublishDialog, usePublish } from './publish-dialog'
 import { Tester, useTester } from './tester'
+import { ThemeButton } from './theme-button'
 
 const navItem =
   'flex h-8 items-center gap-2.5 rounded-md px-2.5 text-[13.5px] text-muted-foreground transition-colors hover:bg-black/[0.035] hover:text-foreground dark:hover:bg-white/[0.045] [&_svg]:size-4 [&_svg]:opacity-80'
@@ -88,11 +81,13 @@ function NavLinks({
   pages,
   base = '',
   onNavigate,
+  className,
 }: {
   pages: Page[]
   /** The address of the profile they are about. */
   base?: string
   onNavigate: (() => void) | undefined
+  className?: string
 }) {
   const pathname = usePathname()
   const errors = useDiagnostics().filter((d) => d.level === 'error')
@@ -100,12 +95,14 @@ function NavLinks({
   const at = inside ? (pathname.slice(base.length).split('/')[1] ?? '') : null
   return pages.map((page) => {
     const wrong = errors.filter((d) => pageAt(addressOf(d.path)) === page).length
+    const active = page.path === at
     return (
       <Link
         key={page.path}
         href={`~${base}${page.path && '/'}${page.path}`}
         onClick={onNavigate}
-        className={cn(navItem, page.path === at && navActive)}
+        aria-current={active ? 'page' : undefined}
+        className={cn(navItem, active && navActive, className)}
       >
         <page.icon />
         <span className="flex-1 truncate">{page.label}</span>
@@ -119,7 +116,16 @@ function NavLinks({
   })
 }
 
-/** A profile's initial, filled for the profile being edited. */
+function NavGroup({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <div className="grid grid-cols-1 gap-0.5">
+      <h2 className="px-2.5 pb-1 text-[11px] font-medium text-muted-foreground">{title}</h2>
+      {children}
+    </div>
+  )
+}
+
+/** A profile's initial, on a filled ground for the profile being edited. */
 function ProfileBadge({ name, active }: { name: string; active: boolean }) {
   return (
     <span
@@ -128,18 +134,26 @@ function ProfileBadge({ name, active }: { name: string; active: boolean }) {
         active ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground',
       )}
     >
-      {name.trim().slice(0, 1).toUpperCase() || '·'}
+      {initial(name) || '·'}
     </span>
   )
 }
 
 /** What devices get of a profile. */
-function PublishState({ profile }: { profile: ProfileInfo }) {
-  if (!profile.published) return <>未发布</>
+function PublishState({ profile: { id, published, dirty } }: { profile: ProfileInfo }) {
+  const problems = useProblems(id)
+  if (!published) return <>未发布</>
   return (
     <>
-      第 {profile.published.number} 版
-      {profile.dirty && <span className="text-warning"> · 有未发布的修改</span>}
+      第 {published.number} 版
+      {problems?.length ? (
+        <>
+          {' · '}
+          <ProblemCount problems={problems} />
+        </>
+      ) : (
+        dirty && <span className="text-warning"> · 有未发布的修改</span>
+      )}
     </>
   )
 }
@@ -153,6 +167,8 @@ function useNavigationProfile() {
 
 function ProfileSwitcher({ onNavigate }: { onNavigate: (() => void) | undefined }) {
   const profiles = useQuery(queries.profiles)
+  const problems = Object.values(useQuery(queries.problems).data ?? {}).flat()
+  const failing = levelOf(problems) === 'error'
   const profile = useNavigationProfile()
   const go = (id: string) => {
     onNavigate?.()
@@ -173,6 +189,15 @@ function ProfileSwitcher({ onNavigate }: { onNavigate: (() => void) | undefined 
             </span>
           )}
           <span className="min-w-0 flex-1 truncate font-medium">{profile?.name ?? '选择配置'}</span>
+          {problems.length > 0 && (
+            <span
+              role="img"
+              aria-label={`已发布的配置有${failing ? '错误' : '警告'}`}
+              className="flex"
+            >
+              <Dot tone={failing ? 'red' : 'amber'} />
+            </span>
+          )}
           <ChevronsUpDownIcon className="size-3.5 shrink-0 text-muted-foreground" />
         </button>
       </DropdownMenuTrigger>
@@ -196,18 +221,13 @@ function ProfileSwitcher({ onNavigate }: { onNavigate: (() => void) | undefined 
           <PlusIcon />
           新建配置
         </DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => navigate('/profiles')}>
-          <LayersIcon />
-          管理配置
+        <DropdownMenuItem onSelect={() => navigate(`/${MANAGE_PAGE.path}`)}>
+          <MANAGE_PAGE.icon />
+          {MANAGE_PAGE.label}
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   )
-}
-
-function ThemeIcon() {
-  const theme = useTheme((s) => s.theme)
-  return theme === 'dark' ? <MoonIcon /> : theme === 'light' ? <SunIcon /> : <MonitorIcon />
 }
 
 async function logout() {
@@ -215,7 +235,8 @@ async function logout() {
   try {
     await api.logout()
     unloadProfile()
-    await signedOut()
+    // Nothing of what was shown stays in the tab.
+    location.reload()
   } catch (err) {
     toast.error('退出登录失败', { description: errorMessage(err) })
   }
@@ -226,157 +247,173 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   const base = `/p/${profile?.id}`
   const openPalette = usePalette((s) => s.setOpen)
   return (
-    <div className="flex h-full flex-col gap-3 overflow-y-auto px-3 py-3 [&>*]:shrink-0">
-      <div className="flex h-8 items-center gap-2 px-1">
+    <div className="flex h-full flex-col py-3">
+      <div className="mx-3 mb-2 flex h-8 shrink-0 items-center gap-2 px-1">
         <img src={logo} alt="" className="size-6" />
         <span className="text-[15px] font-semibold tracking-tight">Mio</span>
-        <Tooltip content="命令面板" shortcut={`${modKey} K`}>
+        <Tooltip content="搜索页面和操作" shortcut={`${modKey} K`}>
           <Button
             variant="ghost"
             size="icon-sm"
             className="ml-auto text-muted-foreground"
-            aria-label="命令面板"
+            aria-label="搜索页面和操作"
             onClick={() => {
               onNavigate?.()
               openPalette(true)
             }}
           >
-            <CommandIcon />
+            <SearchIcon />
           </Button>
         </Tooltip>
       </div>
-      <div className="grid gap-0.5">
-        <div className="px-2.5 pb-1 text-xs font-medium text-muted-foreground">全局资源</div>
-        <NavLinks pages={LIBRARY_PAGES} onNavigate={onNavigate} />
-      </div>
-      <div className="grid gap-2 border-t pt-3">
-        <div className="px-2.5 text-xs font-medium text-muted-foreground">当前配置</div>
-        <ProfileSwitcher onNavigate={onNavigate} />
-      </div>
-      {profile && (
-        <nav className="grid gap-0.5">
-          <NavLinks pages={EDIT_PAGES} base={base} onNavigate={onNavigate} />
-          <div className="mt-2 mb-1 px-2.5 text-[11px] font-medium tracking-wider text-muted-foreground/70">
-            发布与分发
-          </div>
-          <NavLinks pages={DELIVERY_PAGES} base={base} onNavigate={onNavigate} />
-        </nav>
-      )}
-      <div className="mt-auto grid gap-0.5 border-t pt-2">
-        <NavLinks pages={SYSTEM_PAGES} onNavigate={onNavigate} />
-        <div className="flex items-center gap-1">
-          <button
-            type="button"
-            onClick={() => {
-              const t = cycleTheme()
-              toast(t === 'system' ? '跟随系统外观' : t === 'dark' ? '深色外观' : '浅色外观')
-            }}
-            className={cn(navItem, 'flex-1')}
-          >
-            <ThemeIcon />
-            外观
-          </button>
-          <Tooltip content="退出登录">
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              className="text-muted-foreground"
-              aria-label="退出登录"
-              onClick={() => void logout()}
-            >
-              <LogOutIcon />
-            </Button>
-          </Tooltip>
+      <nav
+        className="grid min-h-0 flex-1 grid-cols-1 content-start gap-3 overflow-y-auto px-3 py-1"
+        aria-label="页面"
+      >
+        <div className="grid grid-cols-1 gap-2">
+          <ProfileSwitcher onNavigate={onNavigate} />
+          {profile && (
+            <div className="grid grid-cols-1 gap-0.5">
+              <NavLinks pages={PROFILE_PAGES} base={base} onNavigate={onNavigate} />
+            </div>
+          )}
         </div>
+        {profile && (
+          <NavGroup title="高级">
+            <NavLinks pages={ADVANCED_PAGES} base={base} onNavigate={onNavigate} />
+          </NavGroup>
+        )}
+        <NavGroup title="所有配置共用">
+          <NavLinks pages={LIBRARY_PAGES} onNavigate={onNavigate} />
+        </NavGroup>
+      </nav>
+      <div className="mx-3 flex shrink-0 items-center gap-1 border-t pt-2">
+        <NavLinks pages={[SETTINGS_PAGE]} onNavigate={onNavigate} className="min-w-0 flex-1" />
+        <ThemeButton />
+        <Tooltip content="退出登录">
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            className="text-muted-foreground"
+            aria-label="退出登录"
+            onClick={() => void logout()}
+          >
+            <LogOutIcon />
+          </Button>
+        </Tooltip>
       </div>
     </div>
+  )
+}
+
+/** What is in the way of the draft, as an icon only where there is little room. */
+function Trouble({
+  icon,
+  className,
+  children,
+  ...props
+}: { icon: ReactNode } & ComponentProps<'button'>) {
+  return (
+    <button
+      type="button"
+      className={cn(
+        'mr-1 flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2 text-xs font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring/40 [&_svg]:size-4 sm:[&_svg]:size-3.5',
+        className,
+      )}
+      {...props}
+    >
+      {icon}
+      <span className="max-sm:sr-only">{children}</span>
+    </button>
   )
 }
 
 function SaveState() {
   const status = useEditor((s) => s.status)
   const error = useEditor((s) => s.saveError)
-  const pending = useEditor((s) => s.text !== s.saved)
+  const busy = useEditor((s) => s.status === 'saving' || s.text !== s.saved)
+  // Most of it is done before one could read that it is under way.
+  const long = useDebounced(busy, 300)
   const syntax = useSyntaxError()
-  const profileId = useEditor((s) => s.profileId)
-  if (syntax) {
+  if (syntax)
     return (
-      <Link
-        href={`~/p/${profileId}/yaml`}
-        className="flex items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium text-warning hover:bg-warning/10"
+      <Trouble
+        icon={<AlertTriangleIcon />}
+        className="text-warning hover:bg-warning/10"
+        onClick={() => goTo(syntax)}
       >
-        <AlertTriangleIcon className="size-3.5" />
         YAML 语法错误
-      </Link>
+      </Trouble>
     )
-  }
-  if (status === 'error') {
+  if (status === 'error')
     return (
       <Tooltip content={error}>
-        <span className="flex items-center gap-1.5 text-xs font-medium text-destructive">
-          <CloudAlertIcon className="size-3.5" />
+        <Trouble
+          icon={<CloudAlertIcon />}
+          className="text-destructive hover:bg-destructive/10"
+          // Without a pointer there is no tooltip.
+          onClick={() => toast.error('保存失败，正在重试', { id: 'save', description: error })}
+        >
           保存失败，正在重试
-        </span>
+        </Trouble>
       </Tooltip>
     )
-  }
-  if (status === 'saving' || pending) {
-    return (
-      <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-        <Spinner className="size-3.5" />
-        保存中
-      </span>
-    )
-  }
+  // A dialog asks what to do then.
+  if (status === 'gone') return null
   return (
-    <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-      <CheckIcon className="size-3.5" />
-      草稿已保存
+    <span className="mr-1 flex items-center gap-1.5 text-xs text-muted-foreground max-sm:hidden [&_svg]:size-3.5">
+      {busy && long ? (
+        <>
+          <Spinner />
+          保存中
+        </>
+      ) : (
+        <>
+          <CheckIcon />
+          草稿已保存
+        </>
+      )}
     </span>
   )
 }
 
-function ConflictDialog() {
-  const conflict = useEditor((s) => s.conflict)
+/** The navigation on a phone, which has no room for it beside the page. */
+function PhoneMenu() {
+  const [open, setOpen] = useState(false)
+  // Turned sideways, the screen may have room for it.
+  const wide = useMedia('(min-width: 768px)')
+  if (open && wide) setOpen(false)
   return (
-    <Dialog open={conflict !== null}>
-      <DialogContent
-        closeButton={false}
-        onEscapeKeyDown={(e) => e.preventDefault()}
-        onPointerDownOutside={(e) => e.preventDefault()}
-      >
-        <DialogHeader>
-          <DialogTitle>草稿版本冲突</DialogTitle>
-          <DialogDescription>
-            服务器上已有更新的草稿。可加载最新版本，或用当前修改覆盖服务器草稿。
-          </DialogDescription>
-        </DialogHeader>
-        <DialogFooter>
-          <Button variant="outline" onClick={() => resolveConflict('theirs')}>
-            加载最新草稿
-          </Button>
-          <Button onClick={() => resolveConflict('mine')}>覆盖服务器草稿</Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+    <D.Root open={open} onOpenChange={setOpen}>
+      <D.Trigger asChild>
+        <Button variant="ghost" size="icon-sm" className="md:hidden" aria-label="菜单">
+          <MenuIcon />
+        </Button>
+      </D.Trigger>
+      <D.Portal>
+        <D.Overlay className="fixed inset-0 z-40 bg-black/30 md:hidden" />
+        <D.Content
+          className="fixed inset-y-0 left-0 z-50 w-64 bg-app shadow-popover outline-none md:hidden"
+          // The first button would show its tooltip.
+          onOpenAutoFocus={(e) => {
+            e.preventDefault()
+            if (e.currentTarget instanceof HTMLElement) e.currentTarget.focus()
+          }}
+        >
+          <D.Title className="sr-only">菜单</D.Title>
+          <D.Description className="sr-only">导航</D.Description>
+          <Sidebar onNavigate={() => setOpen(false)} />
+        </D.Content>
+      </D.Portal>
+    </D.Root>
   )
 }
 
-/** Opens the dialog to publish the draft, or the versions when it is published. */
-function openPublish() {
-  if (isDirty()) usePublish.getState().setOpen(true)
-  else navigate(`/p/${useEditor.getState().profileId}/history`)
-}
-
 function TopBar({
-  title,
-  onMenu,
+  page,
+  profile,
   editing,
-}: {
-  title: ReactNode
-  onMenu: () => void
-  editing: boolean
-}) {
+}: Pick<ShellProps, 'page' | 'profile'> & { editing: boolean }) {
   const profileId = useEditor((s) => s.profileId)
   const path = usePathname()
   const overview = path === '/p/' + profileId || path === '/p/' + profileId + '/'
@@ -387,21 +424,21 @@ function TopBar({
   const openTester = useTester((s) => s.show)
   return (
     <header className="z-20 flex h-12 shrink-0 items-center gap-1.5 border-b px-3 md:px-4">
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        className="md:hidden"
-        onClick={onMenu}
-        aria-label="菜单"
-      >
-        <MenuIcon />
-      </Button>
-      <div className="min-w-0 flex-1 truncate text-[13.5px] font-medium">{title}</div>
+      <PhoneMenu />
+      <div className="flex min-w-0 flex-1 items-center gap-1.5 text-[13.5px] font-medium">
+        {profile && (
+          <>
+            <span className="truncate text-muted-foreground">{profile}</span>
+            <span aria-hidden className="text-muted-foreground/50">
+              /
+            </span>
+          </>
+        )}
+        <h1 className="shrink-0">{page}</h1>
+      </div>
       {editing && profileId && (
         <>
-          <div className="mr-1 hidden sm:block">
-            <SaveState />
-          </div>
+          <SaveState />
           <div
             className={cn(
               'mr-1 flex items-center text-muted-foreground',
@@ -452,16 +489,19 @@ function TopBar({
   )
 }
 
-export function Shell({
-  title,
-  children,
-  editing = false,
-}: {
-  title?: ReactNode
+interface ShellProps {
+  /** What the page is called. */
+  page?: string | undefined
+  /** The name of the profile it is about. */
+  profile?: string | undefined
+  /** What to know before anything on the page. */
+  notice?: ReactNode
   children: ReactNode
   editing?: boolean
-}) {
-  const [menu, setMenu] = useState(false)
+}
+
+export function Shell({ page, profile, notice, children, editing = false }: ShellProps) {
+  useTitle(page, profile)
   const profileId = useEditor((s) => s.profileId)
   const setPalette = usePalette((s) => s.setOpen)
   useEffect(() => {
@@ -486,29 +526,13 @@ export function Shell({
 
   return (
     <div className="flex h-full bg-app">
-      <aside className="hidden w-60 shrink-0 md:block">
+      <aside aria-label="导航" className="hidden w-60 shrink-0 md:block">
         <Sidebar />
       </aside>
-      <D.Root open={menu} onOpenChange={setMenu}>
-        <D.Portal>
-          <D.Overlay className="fixed inset-0 z-40 bg-black/30 md:hidden" />
-          <D.Content
-            className="fixed inset-y-0 left-0 z-50 w-64 bg-app shadow-popover outline-none md:hidden"
-            // The first button would show its tooltip.
-            onOpenAutoFocus={(e) => {
-              e.preventDefault()
-              if (e.currentTarget instanceof HTMLElement) e.currentTarget.focus()
-            }}
-          >
-            <D.Title className="sr-only">菜单</D.Title>
-            <D.Description className="sr-only">导航</D.Description>
-            <Sidebar onNavigate={() => setMenu(false)} />
-          </D.Content>
-        </D.Portal>
-      </D.Root>
       <div className="flex min-w-0 flex-1 flex-col md:py-2 md:pr-2">
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background md:rounded-xl md:shadow-panel">
-          <TopBar editing={editing} title={title} onMenu={() => setMenu(true)} />
+          <TopBar page={page} profile={profile} editing={editing} />
+          {notice}
           <main className="min-h-0 flex-1 overflow-y-auto">{children}</main>
         </div>
       </div>
@@ -517,7 +541,7 @@ export function Shell({
         <>
           <Tester />
           <PublishDialog />
-          <ConflictDialog />
+          <DraftDialogs />
         </>
       )}
     </div>

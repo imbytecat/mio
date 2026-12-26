@@ -25,39 +25,39 @@ type Region struct {
 // Upper-case codes only: lower-case "in" or "us" are words in notices
 // like "expire in 3 days". GB is a size, ID and IT are words, so Britain,
 // Indonesia and Italy go by UK, IDN and ITA; CA after US- is California,
-// and CN2 is a China Telecom line to anywhere.
+// CN2 is a China Telecom line to anywhere, and AT&T a carrier.
 var regionDefs = []struct{ code, name, zh, en, codes string }{
 	{"HK", "香港", "香港|[广深沪京莞]港", "Hong ?[Kk]ong", "HK|HKG"},
-	{"TW", "台湾", "台湾|台灣|臺灣|台北|臺北|新北|台中|高雄|彰化", "Taiwan|Taipei", "TW|TWN"},
+	{"TW", "台湾", "台湾|台灣|臺灣|台北|臺北|新北|(?<!平)台中(?![转轉继繼])|高雄|彰化", "Taiwan|Taipei", "TW|TWN"},
 	{"JP", "日本", "日本|东京|東京|大阪|埼玉|名古屋|[广深沪京]日", "Japan|Tokyo|Osaka", "JP|JPN"},
-	{"KR", "韩国", "韩国|韓國|首尔|首爾|春川|[广深沪京]韩", "Korea|Seoul", "KR|KOR"},
-	{"SG", "新加坡", "新加坡|狮城|獅城", "Singapore", "SG|SGP"},
+	{"KR", "韩国", "韩国|韓國|首尔|首爾|春川|[广深沪京]韩", "(?<!North ?)Korea|Seoul", "KR|KOR"},
+	{"SG", "新加坡", "新加坡|狮城|獅城|[广深沪京莞]新(?![西疆])", "Singapore", "SG|SGP"},
 	{"US", "美国", "美国|美國|美西|美东|美東|洛杉矶|洛杉磯|圣何塞|硅谷|西雅图|芝加哥|纽约|紐約|达拉斯|[广深沪京]美",
-		"United ?States|America|Los ?Angeles|San ?Jose|Silicon ?Valley|Seattle|Chicago|New ?York|Dallas", "US|USA"},
+		"United ?States|(?<!(?:South|Latin|Central) ?)America|Los ?Angeles|San ?Jose|Silicon ?Valley|Seattle|Chicago|New ?York|Dallas", "US|USA"},
 	{"GB", "英国", "英国|英國|伦敦|倫敦|曼彻斯特", "United ?Kingdom|Britain|England|London|Manchester", "UK|GBR"},
 	{"DE", "德国", "德国|德國|法兰克福|法蘭克福|杜塞尔多夫|柏林", "Germany|Deutschland|Frankfurt|Berlin|Dusseldorf|Düsseldorf", "DE|DEU"},
 	{"FR", "法国", "法国|法國|巴黎|马赛", "France|Paris|Marseille", "FR|FRA"},
 	{"NL", "荷兰", "荷兰|荷蘭|阿姆斯特丹", "Netherlands|Holland|Amsterdam", "NL|NLD"},
 	{"CA", "加拿大", "加拿大|多伦多|多倫多|温哥华|溫哥華|蒙特利尔|蒙特利爾|枫叶|楓葉", "Canada|Toronto|Vancouver|Montreal", "(?<!US[-_ ])CA|CAN"},
 	{"AU", "澳大利亚", "澳大利亚|澳大利亞|澳洲|悉尼|雪梨|墨尔本|墨爾本", "Australia|Sydney|Melbourne", "AU|AUS"},
-	{"RU", "俄罗斯", "俄罗斯|俄羅斯|莫斯科|圣彼得堡|伯力|新西伯利亚", "Russia|Moscow", "RU|RUS"},
+	{"RU", "俄罗斯", "(?<!白)俄(?:罗斯|羅斯)|莫斯科|圣彼得堡|伯力|新西伯利亚", "Russia|Moscow", "RU|RUS"},
 	{"MO", "澳门", "澳门|澳門", "Maca[uo]", "MO"},
 	{"NZ", "新西兰", "新西兰|新西蘭|紐西蘭|奥克兰", "New ?Zealand|Auckland", "NZ|NZL"},
-	{"IN", "印度", "印度(?!尼西亚|尼西亞)|孟买|孟買|班加罗尔", "India(?!na)|Mumbai|Bangalore", "IN|IND"},
+	{"IN", "印度", "印度(?!尼西亚|尼西亞|洋)|孟买|孟買|班加罗尔", "India(?!na|n Ocean)|Mumbai|Bangalore", "IN|IND"},
 	{"ID", "印度尼西亚", "印尼|印度尼西亚|印度尼西亞|雅加达|雅加達", "Indonesia|Jakarta", "IDN"},
 	{"TH", "泰国", "泰国|泰國|曼谷", "Thailand|Bangkok", "TH|THA"},
 	{"VN", "越南", "越南|胡志明|河内|河內", "Vietnam|Viet Nam|Hanoi", "VN|VNM"},
 	{"PH", "菲律宾", "菲律宾|菲律賓|马尼拉|馬尼拉", "Philippines|Manila", "PH|PHL"},
-	{"MY", "马来西亚", "马来西亚|馬來西亞|大马|吉隆坡", "Malaysia|Kuala ?Lumpur", "MY|MYS"},
+	{"MY", "马来西亚", "马来西亚|馬來西亞|大马(?!士革)|吉隆坡", "Malaysia|Kuala ?Lumpur", "MY|MYS"},
 	{"KH", "柬埔寨", "柬埔寨|金边", "Cambodia|Phnom ?Penh", "KH|KHM"},
 	{"KZ", "哈萨克斯坦", "哈萨克斯坦|哈薩克", "Kazakhstan", "KZ|KAZ"},
 	{"TR", "土耳其", "土耳其|伊斯坦布尔|伊斯坦堡", "Turkey|Türkiye|Turkiye|Istanbul", "TR|TUR"},
 	{"AE", "阿联酋", "阿联酋|阿聯酋|迪拜|杜拜", "United ?Arab ?Emirates|Dubai", "UAE|ARE"},
 	{"IL", "以色列", "以色列", "Israel", "ISR"},
-	{"IT", "意大利", "意大利|義大利|米兰|米蘭|罗马", "Italy|Milan", "ITA"},
+	{"IT", "意大利", "意大利|義大利|米兰|米蘭|罗马(?!尼亚)|羅馬(?!尼亞)", "Italy|Milan", "ITA"},
 	{"ES", "西班牙", "西班牙|马德里", "Spain|Madrid", "ES|ESP"},
 	{"CH", "瑞士", "瑞士|苏黎世|蘇黎世", "Switzerland|Zurich", "CHE"},
-	{"AT", "奥地利", "奥地利|奧地利|维也纳", "Austria|Vienna", "AT|AUT"},
+	{"AT", "奥地利", "奥地利|奧地利|维也纳", "Austria|Vienna", "AT(?!&)|AUT"},
 	{"SE", "瑞典", "瑞典|斯德哥尔摩", "Sweden|Stockholm", "SE|SWE"},
 	{"NO", "挪威", "挪威|奥斯陆", "Norway|Oslo", "NOR"},
 	{"FI", "芬兰", "芬兰|芬蘭|赫尔辛基", "Finland|Helsinki", "FI|FIN"},
@@ -71,8 +71,9 @@ var regionDefs = []struct{ code, name, zh, en, codes string }{
 	{"ZA", "南非", "南非|约翰内斯堡", "South ?Africa|Johannesburg", "ZA|ZAF"},
 	{"EG", "埃及", "埃及|开罗", "Egypt|Cairo", "EG|EGY"},
 	{"NG", "尼日利亚", "尼日利亚|尼日利亞", "Nigeria", "NG|NGA"},
-	// Back to China, not lines through Chinese carriers.
-	{"CN", "中国", "回国|回國|中国(?![香台澳]|移动|联通|电信)|中國(?![香台澳]|移動|聯通|電信)", "China(?! ?(?:Mobile|Unicom|Telecom))", "CN(?!2)|CHN"},
+	// Back to China, not lines through Chinese carriers or to its south.
+	{"CN", "中国", "回国|回國|中国(?![-_ (（]*(?:[香台澳]|移动|联通|电信))|中國(?![-_ (（]*(?:[香台臺澳]|移動|聯通|電信))",
+		"China(?![-_ (（]*(?:Mobile|Unicom|Telecom|Hong|Taiwan|Taipei|Maca[uo]|HK|TW|MO))", "CN(?!2|[-_ (（]*(?:HK|TW|MO))|CHN"},
 }
 
 // Regions lists the regions Mio recognizes, the most used first.
@@ -81,6 +82,11 @@ var Regions = func() []Region {
 	for i, d := range regionDefs {
 		flag := FlagOf(d.code)
 		parts := []string{flag, d.zh}
+		if d.code == "CN" {
+			// Nodes in Hong Kong, Taiwan and Macau have it as well. What else
+			// the name says may stand on either side.
+			parts[0] += "(?<!^(?=.*(?:[香台臺澳]|Hong|HONG|Tai[wp]|TAI[WP]|Maca|MACA|(?:HK|TW|MO)(?![A-Za-z]))).*)"
+		}
 		// The classes for one letter in both cases are two of a kind then.
 		for _, en := range []string{d.en, strings.ReplaceAll(strings.ToUpper(d.en), "[KK]", "K")} {
 			if !slices.Contains(parts, en) {
@@ -115,10 +121,13 @@ var regionPatterns = sync.OnceValue(func() []*regexp2.Regexp {
 })
 
 // DetectRegion finds the region a name says, the one mentioned first when
-// it says several.
+// it says several. With another one, China is where the line starts.
 func DetectRegion(name string) (Region, bool) {
 	best, at := -1, 0
 	for i, re := range regionPatterns() {
+		if best >= 0 && Regions[i].Code == "CN" {
+			continue
+		}
 		m, err := re.FindStringMatch(name)
 		if err != nil || m == nil {
 			continue
@@ -159,7 +168,7 @@ func StripFlags(name string) (bare, first string) {
 	return strings.TrimSpace(b.String()), first
 }
 
-// Flag modes of Rules.
+// Flag modes of a Processing.
 const (
 	// FlagAdd puts the flag of the region a name says in front of it, in
 	// place of the flag or emoji it came with, which services get wrong.

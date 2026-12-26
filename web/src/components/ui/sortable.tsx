@@ -6,6 +6,7 @@ import {
   PointerSensor,
   useSensor,
   useSensors,
+  type UniqueIdentifier,
 } from '@dnd-kit/core'
 import { restrictToParentElement, restrictToVerticalAxis } from '@dnd-kit/modifiers'
 import {
@@ -15,7 +16,10 @@ import {
   verticalListSortingStrategy,
 } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
-import { useState, type ReactNode } from 'react'
+import { GripVerticalIcon } from 'lucide-react'
+import { useState, type ComponentProps, type ReactNode } from 'react'
+
+import { cn } from '@/lib/utils'
 
 /** Ids for rows by what they say, so that a row keeps its id when the list is reordered. */
 export function uniqueIds(texts: string[]): string[] {
@@ -25,6 +29,23 @@ export function uniqueIds(texts: string[]): string[] {
     seen.set(text, n)
     return `${text}\u0000${n}`
   })
+}
+
+/** What a screen reader says of rows being moved, and how to do that with the keyboard. */
+export function spoken(
+  ids: string[],
+  draggable: string,
+): NonNullable<ComponentProps<typeof DndContext>['accessibility']> {
+  const place = ({ id }: { id: UniqueIdentifier }) => ids.indexOf(String(id)) + 1
+  return {
+    screenReaderInstructions: { draggable },
+    announcements: {
+      onDragStart: ({ active }) => `已拿起第 ${place(active)} 项`,
+      onDragOver: ({ over }) => (over ? `移到第 ${place(over)} 位` : undefined),
+      onDragEnd: ({ over }) => (over ? `已放到第 ${place(over)} 位` : '已放回原处'),
+      onDragCancel: () => '已取消，放回原处',
+    },
+  }
 }
 
 /** A list to reorder by dragging its rows, with the pointer or the keyboard; see useRow. */
@@ -49,6 +70,7 @@ export function SortableList({
   return (
     <DndContext
       sensors={sensors}
+      accessibility={spoken(ids, '按空格键拿起，用方向键移动，再按空格键放下，按 Esc 键取消。')}
       collisionDetection={closestCenter}
       modifiers={[restrictToVerticalAxis, ...(overlay ? [] : [restrictToParentElement])]}
       onDragStart={({ active }) => setDragged(ids.indexOf(String(active.id)))}
@@ -81,6 +103,7 @@ export function useRow(id: string, disabled = false, fixed = false) {
   const s = useSortable({
     id,
     disabled: { draggable: disabled || fixed, droppable: disabled },
+    attributes: { roleDescription: '可拖动' },
     animateLayoutChanges: () => false,
   })
   return {
@@ -92,3 +115,29 @@ export function useRow(id: string, disabled = false, fixed = false) {
     dragging: s.isDragging,
   }
 }
+
+/** What a row is dragged by. */
+export function Grip({
+  grip,
+  label = '拖动排序',
+  className,
+  ...props
+}: { grip: SortableRow['grip']; label?: string } & Omit<ComponentProps<'button'>, 'type'>) {
+  return (
+    <button
+      type="button"
+      {...grip}
+      {...props}
+      aria-label={label}
+      className={cn(
+        'finger flex h-7 w-5 shrink-0 cursor-grab touch-none items-center justify-center rounded text-muted-foreground/50 outline-none hover:bg-accent hover:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring/40 active:cursor-grabbing disabled:invisible',
+        className,
+      )}
+    >
+      <GripVerticalIcon className="size-3.5" />
+    </button>
+  )
+}
+
+/** The look of an Item while it is dragged. */
+export const DRAGGED = 'relative z-10 rounded-lg bg-card shadow-lg ring-1 ring-border'

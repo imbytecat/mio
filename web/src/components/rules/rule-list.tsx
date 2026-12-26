@@ -35,9 +35,10 @@ import { persist } from 'zustand/middleware'
 
 import { OutboundPicker } from '@/components/outbound-picker'
 import { Button } from '@/components/ui/button'
-import { Dialog } from '@/components/ui/dialog'
+import { DialogFor } from '@/components/ui/dialog'
 import { Empty } from '@/components/ui/misc'
-import { useRow, type SortableRow } from '@/components/ui/sortable'
+import { spoken, useRow, type SortableRow } from '@/components/ui/sortable'
+import { BUILTINS, outboundNames } from '@/lib/config'
 import { request, useIntentOf } from '@/lib/intent'
 import { queries } from '@/lib/query'
 import {
@@ -50,20 +51,21 @@ import {
   moveEntry,
   newRuleGroup,
   newRuleItem,
+  NOT_FOR_MATCH,
   removeEntry,
   ruleType,
   splitRule,
   ungroup,
-  withTarget,
+  rerouted,
   type RuleEntry,
   type RuleGroup,
   type RuleItem,
 } from '@/lib/rules'
-import { setsByName } from '@/lib/rulesets'
+import { setsByName, setsIn } from '@/lib/rulesets'
 import type { Diagnostic, RuleSet } from '@/lib/types'
-import { finds, isMac } from '@/lib/utils'
-import { BUILTINS, outboundNames } from '@/lib/yaml'
-import { undoAction, useDiagnostics, useDoc, useEditor, useOutboundNames } from '@/store/editor'
+import { useMedia } from '@/lib/use-media'
+import { altKey, finds, formatCount, isMac } from '@/lib/utils'
+import { undoable, useDiagnostics, useDoc, useEditor, useOutboundNames } from '@/store/editor'
 
 import { GroupAdd } from './add-rule'
 import { geoHint } from './condition'
@@ -84,9 +86,10 @@ import {
   DragPreview,
   EmptyLine,
   GroupLine,
+  reach,
   RuleLine,
   type RuleActions,
-  type TargetKind,
+  type OutboundKind,
 } from './rule-row'
 
 /** Whether a search finds an entry: by what it says, or the set it uses. */
@@ -133,6 +136,9 @@ const unfold = (id: string) => setFolds((folded) => folded.filter((x) => x !== i
 
 const NO_FOLDS: string[] = []
 
+/** How high the head of a group is, in pixels. */
+const HEAD = 36
+
 /** What a dialog is open for: an entry, or a new group on top or from a rule on. */
 type Editing = RuleEntry | { kind: 'new-group'; from: string | null }
 
@@ -160,7 +166,8 @@ export function RuleList({
   const [flash, setFlash] = useState<string | null>(null)
   const [dragged, setDragged] = useState<RuleEntry | null>(null)
   const [over, setOver] = useState<string | null>(null)
-  const [pendingScroll, setPendingScroll] = useState<string | null>(null)
+  /** The row to bring into view once it is there. */
+  const [coming, setComing] = useState<{ id: string; align: 'auto' | 'center' } | null>(null)
   const listId = useId()
 
   // Groups are dragged past whole groups.
@@ -180,24 +187,32 @@ export function RuleList({
   // Lookups for rendering.
   const groups = useMemo(() => groupsOf(entries), [entries])
   const match = useMemo(() => matchRule(entries), [entries])
-  const problems = useMemo(() => {
-    const m = new Map<RuleEntry | undefined, Diagnostic[]>()
+  /** The final MATCH stays where it is, and so does the group it is in. */
+  const matchGroup = useMemo(() => match && groupWith(entries, match), [entries, match])
+  const isPinned = (entry: RuleEntry) => entry === match || entry === matchGroup
+  const problemsOf = useMemo(() => {
+    const m = new Map<RuleEntry | string | undefined, Diagnostic[]>()
     for (const d of diagnostics) {
-      const entry = findEntry(entries, d.path)
-      m.set(entry, [...(m.get(entry) ?? NONE), d])
+      const [section, name] = d.path
+      const about = section === 'rule-providers' ? String(name) : findEntry(entries, d.path)
+      m.set(about, [...(m.get(about) ?? NONE), d])
     }
-    return m
+    // What is wrong with a set is told by the rules that match on it.
+    return (entry: RuleEntry) =>
+      [entry, ...(entry.kind === 'rule' && !entry.disabled ? setsIn(entry.raw) : [])].flatMap(
+        (about) => m.get(about) ?? NONE,
+      )
   }, [diagnostics, entries])
   const outbounds = useOutboundNames()
-  const targetKind = useMemo(() => {
+  const outboundKind = useMemo(() => {
     const g = new Set(outbounds.groups)
     const p = new Set(outbounds.proxies)
-    return (target: string): TargetKind => {
-      if (target === 'DIRECT') return 'direct'
-      if (target === 'REJECT' || target === 'REJECT-DROP') return 'reject'
-      if ((BUILTINS as readonly string[]).includes(target)) return 'pass'
-      if (g.has(target)) return 'group'
-      if (p.has(target)) return 'proxy'
+    return (name: string): OutboundKind => {
+      if (name === 'DIRECT') return 'direct'
+      if (name === 'REJECT' || name === 'REJECT-DROP') return 'reject'
+      if ((BUILTINS as readonly string[]).includes(name)) return 'pass'
+      if (g.has(name)) return 'group'
+      if (p.has(name) || outbounds.unsure) return 'proxy'
       return 'missing'
     }
   }, [outbounds])
@@ -221,19 +236,24 @@ export function RuleList({
   }, [rows])
   const stickyRef = useRef(-1)
   const from = dragged ? ids.indexOf(dragged.id) : -1
+  const chosen = selected === null ? -1 : ids.indexOf(selected)
   const rangeExtractor = useCallback(
     (range: Range) => {
       stickyRef.current = heads[range.startIndex] ?? -1
-      const next = new Set([...defaultRangeExtractor(range), stickyRef.current, from])
+      const next = new Set([...defaultRangeExtractor(range), stickyRef.current, from, chosen])
       next.delete(-1)
       return [...next].sort((a, b) => a - b)
     },
-    [heads, from],
+    [heads, from, chosen],
   )
+  // A rule has two lines on a phone.
+  const narrow = useMedia('(width < 40rem)')
   const virtualizer = useVirtualizer({
     count: rows.length,
     getScrollElement: () => scrollRef.current,
-    estimateSize: () => 36,
+    estimateSize: (i) => (narrow && rows[i]?.kind === 'rule' ? 48 : HEAD),
+    // What is scrolled to would be behind the head of its group.
+    scrollPaddingStart: HEAD,
     overscan: 12,
     getItemKey: (i) => ids[i] ?? i,
     rangeExtractor,
@@ -248,19 +268,24 @@ export function RuleList({
   )
 
   useEffect(() => {
-    if (pendingScroll && ids.includes(pendingScroll)) {
-      scrollTo(pendingScroll, 'center')
-      setPendingScroll(null)
+    if (coming && ids.includes(coming.id)) {
+      scrollTo(coming.id, coming.align)
+      setComing(null)
     }
-  }, [ids, pendingScroll, scrollTo])
+  }, [ids, coming, scrollTo])
 
-  /** Selects an entry and scrolls to it, opening the group it is in. */
+  /** Selects an entry, and scrolls as far as it takes to see it. */
+  const goOn = useCallback((entry: RuleEntry | null) => {
+    setSelected(entry?.id ?? null)
+    if (entry) setComing({ id: entry.id, align: 'auto' })
+  }, [])
+  /** Selects an entry that may be anywhere, opening the group it is in. */
   const show = useCallback((entry: RuleEntry | null) => {
     if (!entry) return
     const top = findEntry(rulesNow(), entry.path.slice(0, 2))
     if (top?.kind === 'group' && entry.kind === 'rule') unfold(top.id)
     setSelected(entry.id)
-    setPendingScroll(entry.id)
+    setComing({ id: entry.id, align: 'center' })
   }, [])
 
   // What the tester, a problem or another page asks for.
@@ -304,9 +329,9 @@ export function RuleList({
         const entry = findEntry(entries, id)
         return entry && fn(entry, entries)
       })
-    const select = (id: string | undefined) => id && setSelected(id)
+    const after = ({ entry }: { entry: RuleEntry | null }) => entry && goOn(entry)
     return {
-      select,
+      select: setSelected,
       edit: (id) => {
         const entry = find(id)
         if (readOnly || !entry) return
@@ -321,28 +346,32 @@ export function RuleList({
         const was = find(id)
         if (!was) return
         const what = was.kind === 'group' ? `分组「${was.name}」` : `规则 ${was.raw}`
-        const { entry } = change(`${was.disabled ? '启用' : '停用'}${what}`, id, (entry) => {
-          entry.disabled = !entry.disabled
-          return entry
-        })
-        select(entry?.id)
+        const label = `${was.disabled ? '启用' : '停用'}${what}`
+        after(
+          change(label, id, (entry) => {
+            entry.disabled = !entry.disabled
+            return entry
+          }),
+        )
       },
       duplicate: (id) => {
-        const { entry } = change('复制规则', id, (entry, entries) => {
-          if (entry.kind !== 'rule' || isMatch(entry)) return
-          const { raw, note, disabled } = entry
-          const copy = { ...newRuleItem(raw), note, disabled }
-          moveEntry(entries, copy, 'below', entry)
-          return copy
-        })
-        select(entry?.id)
+        after(
+          change('复制规则', id, (entry, entries) => {
+            if (entry.kind !== 'rule' || isMatch(entry)) return
+            const { raw, note, disabled } = entry
+            const copy = { ...newRuleItem(raw), note, disabled }
+            moveEntry(entries, copy, 'below', entry)
+            return copy
+          }),
+        )
       },
-      retarget: (id, target) => {
-        const { entry } = change(`规则出口变更为 ${target}`, id, (entry) => {
-          if (entry.kind === 'rule') entry.raw = withTarget(entry.raw, target)
-          return entry
-        })
-        select(entry?.id)
+      reroute: (id, outbound) => {
+        after(
+          change(`规则出口变更为「${outbound}」`, id, (entry) => {
+            if (entry.kind === 'rule') entry.raw = rerouted(entry.raw, outbound)
+            return entry
+          }),
+        )
         // The row is another one under its new text, and the picker with the focus is gone.
         requestAnimationFrame(focusList)
       },
@@ -380,28 +409,32 @@ export function RuleList({
         // The row to go on with: the next one that stays, or the one before.
         const { rows } = state.current
         const at = rows.findIndex((r) => r.id === id)
-        const stays = (r: Row) => r.id !== id && r.kind !== 'empty' && (keep || r.group?.id !== id)
+        const stays = (r: Row) => r.id !== id && r.kind !== 'empty' && r.group?.id !== id
         const next = rows.slice(at).find(stays) ?? rows.slice(0, at).findLast(stays)
         const label =
           was.kind === 'rule'
             ? `删除规则 ${was.raw}`
             : `${keep ? '取消' : '删除'}分组「${was.name}」`
         const { ok, entry } = change(label, id, (entry, entries) => {
+          if (entry.kind === 'group' && keep) {
+            const first = entry.rules[0]
+            ungroup(entries, entry)
+            return first
+          }
           const beside = next && findEntry(entries, next.id)
-          if (entry.kind === 'group' && keep) ungroup(entries, entry)
-          else removeEntry(entries, entry)
-          return beside ?? null
+          removeEntry(entries, entry)
+          return beside
         })
         if (!ok) return
-        setSelected(entry?.id ?? null)
+        goOn(entry)
         focusList()
         const said =
           was.kind === 'rule'
             ? '已删除规则'
             : keep
               ? '已取消分组，规则仍在原来的位置'
-              : `已删除分组「${was.name}」${was.rules.length > 0 ? `和 ${was.rules.length} 条规则` : ''}`
-        toast(said, { action: undoAction() })
+              : `已删除分组「${was.name}」${was.rules.length > 0 ? `和 ${formatCount(was.rules.length)} 条规则` : ''}`
+        toast(said, undoable())
       },
       fold: (id) =>
         setFolds((folded) =>
@@ -411,7 +444,7 @@ export function RuleList({
         if (state.current.selected !== id) focusAfter(e)
       },
     }
-  }, [readOnly, show])
+  }, [readOnly, goOn, show])
 
   useIntentOf('new-rule-group', () => {
     if (!readOnly) setEditing({ kind: 'new-group', from: null })
@@ -459,7 +492,7 @@ export function RuleList({
   const drop = (rows: Row[], from: number, to: number) => {
     const at = landing(rows, from, to, match)
     const moved = rows[from]?.entry
-    if (!at || !moved || moved === match) return
+    if (!at || !moved || isPinned(moved)) return
     const label = moved.kind === 'group' ? `移动分组「${moved.name}」` : `移动规则 ${moved.raw}`
     const { entry } = editRules(label, (entries) => {
       const [entry, to] = [findEntry(entries, moved.id), findEntry(entries, at.to.id)]
@@ -482,8 +515,8 @@ export function RuleList({
     if (e.over) drop(rows, ids.indexOf(String(e.active.id)), ids.indexOf(String(e.over.id)))
   }
 
-  /** The final MATCH stays where it is; what is dropped on it comes before it. */
-  const last = match ? ids.indexOf(match.id) : -1
+  /** What is dropped on the MATCH comes before it, or before its group when that is folded. */
+  const last = rows.findLastIndex((row) => isPinned(row.entry))
   const strategy = useCallback<SortingStrategy>(
     (args) =>
       verticalListSortingStrategy({
@@ -510,6 +543,8 @@ export function RuleList({
   }
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    // While something is dragged, keys are for that: Esc puts it back.
+    if (dragged) return
     // Only for the list itself, not for popovers rendered from its rows.
     if (!e.currentTarget.contains(e.target as Node) || e.defaultPrevented) return
     const target = e.target as HTMLElement
@@ -519,6 +554,8 @@ export function RuleList({
     const shown = rows.filter((r) => r.kind !== 'empty')
     const at = shown.findIndex((r) => r.id === selected)
     const current = shown[at]?.entry
+    // When the selected row is gone, as after an undo, it goes on from what is in view.
+    const inView = shown.findIndex((r) => r.id === rows[virtualizer.range?.startIndex ?? 0]?.id)
     const go = (i: number) => {
       const row = shown[Math.max(0, Math.min(shown.length - 1, i))]
       if (!row) return
@@ -539,10 +576,10 @@ export function RuleList({
       drop(list, from, from + step)
     } else if (e.key === 'ArrowDown' && !e.altKey && !mod) {
       handled()
-      go(at + 1)
+      go(at < 0 ? inView : at + 1)
     } else if (e.key === 'ArrowUp' && !e.altKey && !mod) {
       handled()
-      go(at < 0 ? shown.length - 1 : at - 1)
+      go(at < 0 ? inView : at - 1)
     } else if (e.key === 'Home') {
       handled()
       go(0)
@@ -578,27 +615,26 @@ export function RuleList({
   // -------------------------------------------------------------------------
 
   const dialogs = (
-    <Dialog open={editing !== null} onOpenChange={(o) => !o && closeDialog()}>
-      {editing?.kind === 'rule' && (
-        <RuleDialog
-          key={editing.id}
-          rule={editing}
-          onDone={(id) => {
-            closeDialog()
-            if (id) setSelected(id)
-          }}
-          onCloseAutoFocus={focusAfter}
-        />
-      )}
-      {(editing?.kind === 'group' || editing?.kind === 'new-group') && (
-        <RuleGroupDialog
-          group={editing.kind === 'group' ? editing : null}
-          onSave={saveGroup}
-          onCancel={closeDialog}
-          onCloseAutoFocus={focusAfter}
-        />
-      )}
-    </Dialog>
+    <DialogFor value={editing} onClose={closeDialog}>
+      {(editing) =>
+        editing.kind === 'rule' ? (
+          <RuleDialog
+            rule={editing}
+            onDone={(id) => {
+              closeDialog()
+              if (id) setSelected(id)
+            }}
+            onCloseAutoFocus={focusAfter}
+          />
+        ) : (
+          <RuleGroupDialog
+            group={editing.kind === 'group' ? editing : null}
+            onSave={saveGroup}
+            onCloseAutoFocus={focusAfter}
+          />
+        )
+      }
+    </DialogFor>
   )
 
   if (entries.length === 0) {
@@ -641,13 +677,14 @@ export function RuleList({
           group={row.entry}
           folded={folded}
           sticky={isSticky}
-          problems={[row.entry, ...hidden].flatMap((e) => problems.get(e) ?? NONE)}
-          add={readOnly ? undefined : <GroupAdd group={row.entry} />}
+          pinned={isPinned(row.entry)}
+          problems={[row.entry, ...hidden].flatMap(problemsOf)}
+          add={readOnly ? undefined : <GroupAdd group={row.entry} {...reach(shared.selected)} />}
         />
       )
     }
     const rule: RuleItem = row.entry
-    const { type, payload, target } = splitRule(rule.raw)
+    const { type, payload, outbound } = splitRule(rule.raw)
     return (
       <RuleLine
         {...shared}
@@ -656,12 +693,12 @@ export function RuleList({
         groups={groups}
         indent={drag.dragging ? landsIn !== null : row.group !== null}
         unreachable={match !== undefined && rule.index > match.index}
-        pinned={rule === match}
+        pinned={isPinned(rule)}
         flash={flash === row.id}
-        problems={problems.get(rule) ?? NONE}
+        problems={problemsOf(rule)}
         set={type === 'RULE-SET' ? sets.get(payload) : undefined}
         state={type === 'RULE-SET' ? ruleSets?.[payload] : undefined}
-        targetKind={targetKind(target)}
+        outboundKind={outboundKind(outbound)}
       />
     )
   }
@@ -672,13 +709,14 @@ export function RuleList({
       collisionDetection={closestCenter}
       modifiers={[restrictToVerticalAxis]}
       measuring={{ droppable: { strategy: MeasuringStrategy.Always } }}
+      accessibility={spoken(ids, `选中这条规则后，按 ${altKey} 和上下方向键移动。`)}
       onDragStart={(e) => setDragged(findEntry(entries, String(e.active.id)) ?? null)}
       onDragOver={(e) => setOver(e.over ? String(e.over.id) : null)}
       onDragEnd={onDragEnd}
       onDragCancel={stopDragging}
     >
       <SortableContext items={ids} strategy={strategy}>
-        <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto [overflow-anchor:none]">
+        <div ref={scrollRef} className="min-h-0 overflow-y-auto [overflow-anchor:none]">
           <div
             ref={gridRef}
             role="treegrid"
@@ -711,7 +749,7 @@ export function RuleList({
                 >
                   <Sortable
                     id={row.id}
-                    fixed={row.kind === 'empty' || row.entry === match}
+                    fixed={row.kind === 'empty' || isPinned(row.entry)}
                     disabled={!draggable}
                   >
                     {(drag) => line(row, drag, isSticky)}
@@ -742,8 +780,8 @@ export function RuleList({
 /** Without a matching rule, clients connect directly; most configs want a MATCH at the end. */
 function NoMatch() {
   const doc = useDoc()
-  const [target, setTarget] = useState('')
-  const to = target || outboundNames(doc).groups[0] || 'DIRECT'
+  const [chosen, choose] = useState('')
+  const to = chosen || outboundNames(doc).groups[0] || 'DIRECT'
   return (
     <div className="flex flex-wrap items-center gap-2 border-t border-dashed bg-warning/5 px-4 py-3 text-sm">
       <span className="text-muted-foreground">
@@ -751,7 +789,15 @@ function NoMatch() {
         <strong className="font-medium text-foreground">直连</strong>。
       </span>
       <div className="ml-auto flex items-center gap-2">
-        <OutboundPicker value={to} onChange={setTarget} className="h-8 w-44" align="end" />
+        <OutboundPicker
+          rule
+          exclude={NOT_FOR_MATCH}
+          aria-label="默认出口"
+          value={to}
+          onChange={choose}
+          className="h-8 w-44"
+          align="end"
+        />
         <Button
           size="sm"
           variant="outline"

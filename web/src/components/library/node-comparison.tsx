@@ -1,24 +1,24 @@
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { ArrowRightIcon, CheckIcon, CircleMinusIcon, RotateCcwIcon } from 'lucide-react'
-import { useMemo, useRef, useState, type ReactNode } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 
 import { Button } from '@/components/ui/button'
 import { SearchInput } from '@/components/ui/input'
-import { Tooltip } from '@/components/ui/menu'
+import { Segmented, Tooltip, type Option } from '@/components/ui/menu'
 import { Spinner } from '@/components/ui/misc'
 import type { PreviewNode } from '@/lib/types'
-import { cn, finds } from '@/lib/utils'
+import { cn, finds, formatCount } from '@/lib/utils'
 
 import { typeLabel } from './node'
 
 type Tab = 'all' | 'kept' | 'dropped' | 'renamed'
 
 /** Why a node is left out, see PreviewNode.dropped. */
-const DROP_REASON: Record<string, string> = {
+const DROP_REASON: Record<NonNullable<PreviewNode['dropped']>, string> = {
   type: '协议已排除',
   exclude: '匹配排除规则',
   filter: '未匹配保留条件',
-  duplicate: '节点名称重复',
+  dialer: '前置节点已排除',
 }
 
 /** Keep the source order stable while editing. The retained tab follows output order. */
@@ -42,14 +42,12 @@ export function NodeComparison({
   busy,
   selection,
   message,
-  from = '原始名称',
   format,
 }: {
   nodes: PreviewNode[]
   busy: boolean
   selection?: Selection
   message?: ReactNode
-  from?: string
   format?: string | undefined
 }) {
   const [tab, setTab] = useState<Tab>('all')
@@ -65,12 +63,12 @@ export function NodeComparison({
     }
     return { dropped, renamed }
   }, [nodes])
-  const options = [
-    ['all', '全部', nodes.length],
-    ['kept', '保留', nodes.length - dropped],
-    ['dropped', '排除', dropped],
-    ['renamed', '重命名', renamed],
-  ] as const
+  const options: Option<Tab>[] = [
+    { value: 'all', label: `全部 ${formatCount(nodes.length)}` },
+    { value: 'kept', label: `保留 ${formatCount(nodes.length - dropped)}` },
+    { value: 'dropped', label: `排除 ${formatCount(dropped)}` },
+    { value: 'renamed', label: `重命名 ${formatCount(renamed)}` },
+  ]
   const virtual = useVirtualizer({
     count: rows.length,
     getScrollElement: () => scroller.current,
@@ -79,6 +77,14 @@ export function NodeComparison({
     overscan: 9,
   })
   const reset = () => scroller.current?.scrollTo({ top: 0 })
+  // The row whose button was pressed last keeps it until the server has caught up. When the row
+  // leaves the list, the one in its place takes over the focus.
+  const [pressed, setPressed] = useState<{ name: string; at: number } | null>(null)
+  useLayoutEffect(() => {
+    if (!pressed || document.activeElement !== document.body) return
+    const row = `[data-index="${Math.min(pressed.at, rows.length - 1)}"]`
+    scroller.current?.querySelector<HTMLElement>(`${row} button`)?.focus()
+  }, [rows, pressed])
   const columns = cn(
     'grid items-center gap-2 px-3',
     selection
@@ -114,26 +120,17 @@ export function NodeComparison({
             reset()
           }}
         />
-        <div className="flex flex-wrap items-center gap-1" role="group" aria-label="预览范围">
-          {options.map(([value, label, n]) => (
-            <button
-              type="button"
-              key={value}
-              aria-pressed={tab === value}
-              className={cn(
-                'flex items-center gap-1 rounded-md px-2 py-1.5 text-xs font-medium tabular-nums transition-colors',
-                tab === value ? 'bg-brand/10 text-brand' : 'text-muted-foreground hover:bg-muted',
-              )}
-              onClick={() => {
-                setTab(value)
-                reset()
-              }}
-            >
-              {label}
-              <span>{n}</span>
-            </button>
-          ))}
-        </div>
+        <Segmented
+          size="sm"
+          aria-label="显示哪些节点"
+          className="justify-self-start"
+          value={tab}
+          onChange={(next) => {
+            setTab(next)
+            reset()
+          }}
+          options={options}
+        />
       </div>
       {message && (
         <div className="max-h-32 overflow-auto border-t px-3 py-2 text-xs leading-relaxed">
@@ -146,7 +143,7 @@ export function NodeComparison({
           'border-y bg-muted/50 py-2 text-xs font-medium text-muted-foreground',
         )}
       >
-        <span>{from}</span>
+        <span>原始名称</span>
         <span />
         <span>处理结果</span>
         {selection && <span className="text-center">操作</span>}
@@ -215,15 +212,17 @@ export function NodeComparison({
                       保留原名
                     </span>
                   )}
-                  {selection && (!n.dropped || manual) && (
+                  {selection && (!n.dropped || manual || pressed?.name === original) && (
                     <Tooltip content={label}>
                       <Button
                         variant="ghost"
                         size="icon-sm"
                         className="text-muted-foreground"
                         aria-label={label + ' ' + original}
-                        disabled={busy}
-                        onClick={() => selection.toggle(original)}
+                        onClick={() => {
+                          setPressed({ name: original, at: item.index })
+                          selection.toggle(original)
+                        }}
                       >
                         {manual ? <RotateCcwIcon /> : <CircleMinusIcon />}
                       </Button>

@@ -2,30 +2,15 @@ import { CheckIcon, CopyIcon, DownloadIcon, GitCompareArrowsIcon, Share2Icon } f
 import { useMemo, useState } from 'react'
 
 import { CodeEditor, type LineDiagnostic } from '@/components/code-editor'
-import { ShareDialog } from '@/components/distribution/share-dialog'
 import { LevelIcon } from '@/components/problems'
+import { ShareDialog } from '@/components/profiles/share-dialog'
 import { Button } from '@/components/ui/button'
+import { DialogFor } from '@/components/ui/dialog'
 import { Tooltip } from '@/components/ui/menu'
 import { copyText } from '@/lib/clipboard'
 import { useIntentOf } from '@/lib/intent'
-import { cn, saveYAML, yamlFileName } from '@/lib/utils'
-import { docOf, redo, setText, undo, useDiagnostics, useEditor } from '@/store/editor'
-
-function localDiagnostics(text: string): LineDiagnostic[] {
-  const doc = docOf(text)
-  return [
-    ...doc.errors.map((e) => ({
-      line: e.linePos?.[0].line ?? 1,
-      level: 'error' as const,
-      message: `YAML 语法错误：${e.message}`,
-    })),
-    ...doc.warnings.map((w) => ({
-      line: w.linePos?.[0].line ?? 1,
-      level: 'warning' as const,
-      message: w.message,
-    })),
-  ]
-}
+import { cn, formatCount, saveYAML, yamlFileName } from '@/lib/utils'
+import { redo, setText, undo, useDiagnostics, useDraftDoc, useEditor } from '@/store/editor'
 
 export function YamlPage() {
   const text = useEditor((s) => s.text)
@@ -33,26 +18,26 @@ export function YamlPage() {
   const published = useEditor((s) => s.published)
   const publishedNumber = useEditor((s) => s.publishedNumber)
   const problems = useDiagnostics()
-  const unreadable = useEditor((s) => s.inspection?.error)
+  const { warnings: noticed } = useDraftDoc()
   const [compare, setCompare] = useState(false)
   const [sharing, setSharing] = useState(false)
   const [focus, setFocus] = useState<{ line: number; nonce: number } | null>(null)
   const [current, setCurrent] = useState<LineDiagnostic | null>(null)
 
-  const diagnostics = useMemo(() => {
-    const syntax = unreadable
-      ? [
-          {
-            ...unreadable,
-            line: unreadable.line ?? 1,
-            message: `YAML 语法错误：${unreadable.message}`,
-          },
-        ]
-      : []
-    return [...localDiagnostics(text), ...syntax, ...problems]
-      .flatMap(({ line, level, message }) => (line ? [{ line, level, message }] : []))
-      .sort((a, b) => a.line - b.line)
-  }, [text, unreadable, problems])
+  const diagnostics = useMemo(
+    () =>
+      [
+        ...problems,
+        ...noticed.map(({ linePos, message }) => ({
+          line: linePos?.[0].line,
+          level: 'warning' as const,
+          message,
+        })),
+      ]
+        .flatMap(({ line, level, message }) => (line ? [{ line, level, message }] : []))
+        .sort((a, b) => a.line - b.line),
+    [problems, noticed],
+  )
 
   const errors = diagnostics.filter((d) => d.level === 'error').length
   const warnings = diagnostics.length - errors
@@ -80,7 +65,7 @@ export function YamlPage() {
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="flex h-10 shrink-0 items-center gap-2 border-b px-2 md:px-3">
+      <div className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b px-2 py-2 md:px-3">
         {diagnostics.length === 0 ? (
           <span className="flex items-center gap-1.5 px-1.5 text-xs text-muted-foreground">
             <CheckIcon className="size-3.5 text-success" />
@@ -92,32 +77,34 @@ export function YamlPage() {
               {errors > 0 && (
                 <span className="flex items-center gap-1">
                   <LevelIcon level="error" className="size-3.5" />
-                  {errors} 个错误
+                  {formatCount(errors)} 个错误
                 </span>
               )}
               {warnings > 0 && (
                 <span className="flex items-center gap-1">
                   <LevelIcon level="warning" className="size-3.5" />
-                  {warnings} 个警告
+                  {formatCount(warnings)} 个警告
                 </span>
               )}
             </Button>
           </Tooltip>
         )}
-        <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
-          {shown && (
-            <>
-              <span className="tabular-nums">第 {shown.line} 行</span>
-              <span className="mx-1.5 text-muted-foreground/50">·</span>
-              {shown.message}
-            </>
-          )}
-        </span>
+        {/* On a phone it has a line of its own, with room for all of it. */}
+        {shown && (
+          <p
+            title={shown.message}
+            className="min-w-0 text-xs text-muted-foreground max-md:order-last max-md:basis-full max-md:px-1.5 md:flex-1 md:truncate"
+          >
+            <span className="tabular-nums">第 {shown.line} 行</span>
+            <span className="mx-1.5 text-muted-foreground/50">·</span>
+            {shown.message}
+          </p>
+        )}
         <Tooltip
           content={canCompare ? `和已发布的第 ${publishedNumber} 版对比` : '暂无已发布版本可供对比'}
         >
           {/* A wrapper keeps the tooltip working while the button is disabled. */}
-          <span>
+          <span className="ml-auto">
             <Button
               variant="ghost"
               size="xs"
@@ -163,6 +150,7 @@ export function YamlPage() {
         </Tooltip>
       </div>
       <CodeEditor
+        label="配置 YAML"
         className="flex-1"
         value={text}
         onChange={(t) => setText(t, '编辑 YAML', 'yaml')}
@@ -173,7 +161,9 @@ export function YamlPage() {
         placeholder="输入 YAML 配置"
         original={comparing ? published : undefined}
       />
-      {sharing && <ShareDialog name={name} text={text} onClose={() => setSharing(false)} />}
+      <DialogFor value={sharing || null} onClose={() => setSharing(false)}>
+        {() => <ShareDialog name={name} text={text} />}
+      </DialogFor>
     </div>
   )
 }

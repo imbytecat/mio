@@ -32,6 +32,9 @@ var linkReaders = map[string]func(link) (Node, error){
 	"hy2+realm":       hysteria2Link,
 	"tuic":            tuicLink,
 	"anytls":          anytlsLink,
+	"naive":           naiveLink,
+	"naive+https":     naiveLink,
+	"naive+quic":      naiveLink,
 	"socks":           socksLink,
 	"socks5":          socksLink,
 	"socks5h":         socksLink,
@@ -41,11 +44,9 @@ var linkReaders = map[string]func(link) (Node, error){
 	"wg":              wireguardLink,
 }
 
-// notLink is why a text that looks like a link is no node at all, as opposed
+// errAddress is for what looks like a link and is no node at all, as opposed
 // to a node that cannot be used.
-type notLink string
-
-func (e notLink) Error() string { return string(e) }
+var errAddress = errors.New(notProxy)
 
 // parseLink reads one share link. Only those of mieru can hold several nodes.
 func parseLink(l link) ([]Node, error) {
@@ -55,7 +56,7 @@ func parseLink(l link) ([]Node, error) {
 	if read, ok := linkReaders[l.scheme]; ok {
 		return one(read(l))
 	}
-	return nil, notLink("不支持 " + l.scheme + ":// 链接")
+	return nil, errors.New("不支持 " + l.scheme + ":// 链接")
 }
 
 // link is a share link taken apart. Apps do not agree on what needs escaping,
@@ -208,23 +209,61 @@ func (l link) login() (user, password string, both bool) {
 
 // node starts the node of a link, which needs an address.
 func (l link) node(typ string) (Node, error) {
+	// One that cannot be used has its name to be told by.
+	name := linkName(l.name)
 	if l.host == "" {
-		return nil, errors.New("缺少服务器地址")
+		return Node{"name": name}, errors.New("缺少服务器地址")
 	}
 	if l.port == "" {
-		return nil, errors.New("缺少端口")
+		return Node{"name": name}, errors.New("缺少端口")
 	}
 	port, err := parsePort(l.port)
-	if err != nil {
-		return nil, err
+	if err := cmp.Or(err, l.masked()); err != nil {
+		return Node{"name": name}, err
 	}
-	n := baseNode(typ, linkName(l.name), l.host, port)
+	n := baseNode(typ, name, l.host, port)
 	// A link says nothing about UDP, which these relay unless set up not to.
 	if oneOf("ss ssr vmess vless trojan anytls mieru", typ) && !l.settings.off("udp") {
 		n["udp"] = true
 	}
 	l.settings.copy(n, "tfo:bool")
 	return n, nil
+}
+
+// mask is something Xray wraps a connection in at the very end, one of its
+// FinalMask.
+type mask struct {
+	Type     string
+	Settings map[string]any
+}
+
+// ofMKCP is for the masks that mKCP always had.
+func (m mask) ofMKCP() bool { return strings.EqualFold(m.Type, "mkcp-legacy") }
+
+func (l link) masks() ([]mask, error) {
+	s := l.settings.str("fm")
+	if s == "" {
+		return nil, nil
+	}
+	var m struct{ TCP, UDP []mask }
+	if json.Unmarshal([]byte(s), &m) != nil {
+		return nil, errors.New("FinalMask（fm）不是有效的 JSON")
+	}
+	return append(m.TCP, m.UDP...), nil
+}
+
+// masked fails for a link with a mask there is no setting for. The server
+// waits for all of them, except for those that only shape the client's own
+// packets.
+func (l link) masked() error {
+	masks, err := l.masks()
+	mkcp := oneOf("kcp mkcp", strings.ToLower(l.settings.str("net", "type")))
+	for _, m := range masks {
+		if !oneOf("fragment noise filter udphop", strings.ToLower(m.Type)) && !(mkcp && m.ofMKCP()) {
+			return unsupported("FinalMask 的 " + m.Type)
+		}
+	}
+	return err
 }
 
 // linkName is a name as a link has it. Escapes can hide any bytes in it.
@@ -238,7 +277,8 @@ func decodeBase64(s string) ([]byte, bool) {
 	return b, err == nil
 }
 
-// decodeText is decodeBase64 for what has to be text.
+// decodeText is decodeBase64 for what only may be some: it says no if what
+// comes out is no text.
 func decodeText(s string) (string, bool) {
 	b, ok := decodeBase64(s)
 	return string(b), ok && printable(b)
@@ -247,8 +287,8 @@ func decodeText(s string) (string, bool) {
 // decodeJSON reads a JSON object, which may be in Base64. Keys are written
 // like those of settings.
 func decodeJSON(s string) (map[string]any, bool) {
-	if text, ok := decodeText(s); ok {
-		s = text
+	if b, ok := decodeBase64(s); ok {
+		s = validText(string(b))
 	}
 	var m map[string]any
 	if json.NewDecoder(strings.NewReader(s)).Decode(&m) != nil || m == nil {
@@ -310,7 +350,11 @@ func (l link) tls(typ string, on bool, browser, host string) tlsSpec {
 	if style.ech {
 		t.ech = echOptions(f.str("ech"))
 	}
-	if on && t.publicKey == "" && strings.EqualFold(f.str("security"), "reality") {
+	// Any of these names will do for Xray. Mihomo compares with one.
+	if names := f.list(",", "vcn"); len(names) > 0 {
+		t.certName = names[0]
+	}
+	if reality := strings.EqualFold(f.str("security"), "reality") || strings.EqualFold(f.str("tls"), "reality"); on && reality && t.publicKey == "" {
 		t.err = errors.New("缺少 REALITY 公钥（pbk）")
 	}
 	return t
@@ -350,6 +394,10 @@ func (l link) secured() bool {
 	}
 	return saysTLS(security) || saysTLS(tls)
 }
+
+// wrapped says the same of a protocol that comes with TLS, unless its link
+// goes without.
+func (l link) wrapped() bool { return !strings.EqualFold(l.settings.str("security"), "none") }
 
 func saysTLS(s string) bool {
 	s = strings.ToLower(s)
@@ -393,6 +441,8 @@ func (l link) transport(kind, header, host, path string) transport {
 		t.kind = "grpc"
 	case "splithttp":
 		t.kind = "xhttp"
+	case "kcp":
+		t.kind = "mkcp"
 	}
 	host, t.headers = hostHeaders(host)
 	for h := range strings.SplitSeq(host, ",") {
@@ -418,8 +468,36 @@ func (l link) transport(kind, header, host, path string) transport {
 		}
 	case "xhttp":
 		t.xhttp, t.err = xhttpOptions(f.str("mode"), f.str("extra"))
+	case "mkcp":
+		// v2rayN has the seed where others have their path.
+		t.mkcp, t.err = l.mkcp(header, cmp.Or(f.str("seed"), path))
 	}
 	return t
+}
+
+// mkcp reads the settings of mKCP. Xray has the header and the seed among its
+// masks by now, the seed without a header.
+func (l link) mkcp(header, seed string) (o Node, err error) {
+	masks, _ := l.masks()
+	masks = slices.DeleteFunc(masks, func(m mask) bool { return !m.ofMKCP() })
+	obscured := len(masks) == 0
+	for _, m := range masks {
+		if h := Str(m.Settings["header"]); h != "" {
+			header = h
+		} else {
+			seed, obscured = Str(m.Settings["value"]), true
+		}
+	}
+	if !obscured {
+		err = unsupported("只有伪装、没有混淆的 mKCP")
+	}
+	o = Node{}
+	set(o, "seed", seed)
+	if !strings.EqualFold(header, "none") {
+		set(o, "header", header)
+	}
+	l.settings.copy(o, "mtu:int tti:int")
+	return o, err
 }
 
 // earlyData takes the size of WebSocket's early data out of a path, where

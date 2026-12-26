@@ -1,8 +1,10 @@
 package server
 
 import (
+	"context"
 	"errors"
 	"net/http"
+	"strings"
 	"testing"
 
 	"connectrpc.com/connect/v2"
@@ -11,6 +13,7 @@ import (
 	v1 "github.com/imbytecat/mio/gen/mio/v1"
 	rpc "github.com/imbytecat/mio/gen/mio/v1/miov1connect"
 	"github.com/imbytecat/mio/internal/auth"
+	"github.com/imbytecat/mio/internal/logs"
 )
 
 func TestPanelProceduresRequireLogin(t *testing.T) {
@@ -37,6 +40,23 @@ func TestPanelProceduresRequireLogin(t *testing.T) {
 	}
 }
 
+// Mio reads no long requests of anyone who has not signed in.
+func TestAnonymousRequestsAreShort(t *testing.T) {
+	f := newFixture(t)
+	body := `{"unknown":"` + strings.Repeat("x", maxAuthBytes) + `"}`
+	for _, procedure := range []string{rpc.SessionServiceGetSessionProcedure, rpc.SessionServiceLogoutProcedure,
+		rpc.SessionServiceLoginProcedure, rpc.SessionServiceSetupProcedure} {
+		res, err := f.client.Do(f.jsonRequest(procedure, body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		if res.StatusCode != http.StatusTooManyRequests {
+			t.Errorf("%s: %d", procedure, res.StatusCode)
+		}
+	}
+}
+
 func TestUnexpectedErrorsStayLocal(t *testing.T) {
 	cause := errors.New("internal details")
 	result := rpcError(cause)
@@ -45,14 +65,22 @@ func TestUnexpectedErrorsStayLocal(t *testing.T) {
 	}
 }
 
+func TestCrashesAreAnswered(t *testing.T) {
+	crash := rpcErrors(func(context.Context, connect.Spec, connect.ServerStream) error { panic("broken") })
+	err := crash(t.Context(), connect.Spec{}, nil)
+	if connect.CodeOf(err) != connect.CodeInternal || !strings.Contains(err.Error(), logs.ErrCrash.Error()) {
+		t.Fatalf("answer: %v", err)
+	}
+}
+
 // An in-process consumer can select one operation without forwarding an
 // administrator's browser session or granting other operations on the service.
 func TestScopedInProcessClient(t *testing.T) {
 	readOnly := connect.NewServer(rpcErrors, agentPolicy(auth.MCPInspect))
-	rpc.RegisterConfigServiceHandler(readOnly, &Server{})
+	rpc.RegisterConfigServiceHandler(readOnly, newFixture(t).server)
 	client := rpc.NewConfigServiceClient(connect.NewClient(connectinprocess.New(readOnly)))
-	got, err := client.Resolve(t.Context(), &v1.ResolveRequest{Target: "www.example.org", Text: "rules:\n  - DOMAIN-SUFFIX,example.org,REJECT\n  - MATCH,DIRECT\n"})
-	if err != nil || got.GetMatch().GetTarget() != "REJECT" {
+	got, err := client.Resolve(t.Context(), &v1.ResolveRequest{Destination: "www.example.org", Text: "rules:\n  - DOMAIN-SUFFIX,example.org,REJECT\n  - MATCH,DIRECT\n"})
+	if err != nil || got.GetMatch().GetOutbound() != "REJECT" {
 		t.Fatalf("resolve: %v, %v", got, err)
 	}
 	if _, err := client.Adopt(t.Context(), &v1.AdoptRequest{}); connect.CodeOf(err) != connect.CodePermissionDenied {

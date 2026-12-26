@@ -10,19 +10,13 @@ profile:
   store-selected: true
   store-fake-ip: true
 
-geox-url:
-  geoip: https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/geoip.dat
-  geosite: https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/geosite.dat
-  mmdb: https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/country.mmdb
-  asn: https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/GeoLite2-ASN.mmdb
-
 sniffer:
   enable: true
   sniff:
     TLS: {}
     HTTP: {}
 
-# 中国大陆域名使用境内 DoH 解析，其他域名的 DNS 查询遵循分流规则。
+# 域名使用境内 DoH 解析。已知的境外域名换用境外 DoH，查询遵循分流规则。
 dns:
   enable: true
   ipv6: false
@@ -65,11 +59,11 @@ proxy-groups:
   - name: 🇸🇬 新加坡
     type: url-test
     include-all: true
-    filter: "🇸🇬|新加坡|狮城|獅城|Singapore|SINGAPORE|(?<![A-Za-z])(?:SG|SGP)(?![A-Za-z])"
+    filter: "🇸🇬|新加坡|狮城|獅城|[广深沪京莞]新(?![西疆])|Singapore|SINGAPORE|(?<![A-Za-z])(?:SG|SGP)(?![A-Za-z])"
   - name: 🇺🇸 美国
     type: url-test
     include-all: true
-    filter: "🇺🇸|美国|美國|美西|美东|美東|洛杉矶|洛杉磯|圣何塞|硅谷|西雅图|芝加哥|纽约|紐約|达拉斯|[广深沪京]美|United ?States|America|Los ?Angeles|San ?Jose|Silicon ?Valley|Seattle|Chicago|New ?York|Dallas|UNITED ?STATES|AMERICA|LOS ?ANGELES|SAN ?JOSE|SILICON ?VALLEY|SEATTLE|CHICAGO|NEW ?YORK|DALLAS|(?<![A-Za-z])(?:US|USA)(?![A-Za-z])"
+    filter: "🇺🇸|美国|美國|美西|美东|美東|洛杉矶|洛杉磯|圣何塞|硅谷|西雅图|芝加哥|纽约|紐約|达拉斯|[广深沪京]美|United ?States|(?<!(?:South|Latin|Central) ?)America|Los ?Angeles|San ?Jose|Silicon ?Valley|Seattle|Chicago|New ?York|Dallas|UNITED ?STATES|(?<!(?:SOUTH|LATIN|CENTRAL) ?)AMERICA|LOS ?ANGELES|SAN ?JOSE|SILICON ?VALLEY|SEATTLE|CHICAGO|NEW ?YORK|DALLAS|(?<![A-Za-z])(?:US|USA)(?![A-Za-z])"
   # 处理未匹配其他规则的连接。
   - name: 默认出口
     type: select

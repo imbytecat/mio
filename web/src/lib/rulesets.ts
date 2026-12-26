@@ -1,8 +1,12 @@
 import { isNode, isSeq, visit } from 'yaml'
 
-import { ruleTexts } from './rules'
+import { ensureMap, keyedItems, mapOf, plainKey } from './config'
+import { ruleTexts, splitRule } from './rules'
 import type { RuleSet } from './types'
-import { ensureMap, keyedItems, keyOf, mapOf, root, str, uniqueName, type Doc } from './yaml'
+import { uniqueName } from './utils'
+import { takeFrom } from './yaml/comments'
+import { root, type Doc } from './yaml/doc'
+import { keyOf, str } from './yaml/values'
 
 // A profile's rules match on sets of the rule library through rule-providers
 // whose url is mio://rulesets/<id>, under a name of the profile's own. The
@@ -40,10 +44,27 @@ export function setsByName(doc: Doc, library: RuleSet[] | undefined): Map<string
   return out
 }
 
-const RULE_SET = /(?:^|[(,])\s*RULE-SET\s*,\s*([^,()]+?)\s*(?=[,)]|$)/gi
+/** What is in each pair of parentheses of a text, those inside others included. */
+function inParentheses(text: string): string[] {
+  const out: string[] = []
+  const open: number[] = []
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] === '(') open.push(i)
+    else if (text[i] === ')' && open.length > 0) out.push(text.slice(open.pop()! + 1, i))
+  }
+  return out
+}
+
+/** The sets a rule matches on: its own, or those of the conditions it puts together. */
+export const setsIn = (rule: string): string[] =>
+  /rule-set/i.test(rule)
+    ? [rule, ...inParentheses(rule)]
+        .map(splitRule)
+        .flatMap(({ type, payload }) => (type === 'RULE-SET' && payload ? [payload] : []))
+    : []
 
 /** Settings that hold names of rule sets: the routes of tun, and rules of sing-box. */
-const SET_KEYS = /^(route-(exclude-)?address-set|rule_set)$/
+const SET_KEYS = /^(route-(exclude-)?address-set|rule-set)$/
 
 /**
  * The rule-providers something refers to: rules, those turned off
@@ -54,7 +75,7 @@ const SET_KEYS = /^(route-(exclude-)?address-set|rule_set)$/
 export function ruleSetNamesInUse(doc: Doc): Set<string> {
   const used = new Set<string>()
   const read = (text: string) => {
-    for (const m of text.matchAll(RULE_SET)) used.add(m[1]!)
+    for (const name of setsIn(text)) used.add(name)
     if (/^rule-set:/i.test(text))
       for (const name of text.slice('rule-set:'.length).split(',')) used.add(name.trim())
   }
@@ -67,7 +88,7 @@ export function ruleSetNamesInUse(doc: Doc): Set<string> {
       visit(value, {
         Scalar: (_, node) => read(str(node)),
         Pair: (_, pair) => {
-          if (!SET_KEYS.test(keyOf(pair.key))) return
+          if (!SET_KEYS.test(plainKey(pair.key))) return
           for (const name of isSeq(pair.value) ? pair.value.items : [pair.value])
             if (str(name)) used.add(str(name))
         },
@@ -97,9 +118,10 @@ export function pruneRuleSets(d: Doc, before: Set<string>) {
   if (!map) return
   const library = librarySets(d)
   const used = ruleSetNamesInUse(d)
-  map.items = map.items.filter((pair) => {
+  const count = map.items.length
+  const isBare = takeFrom(map, (pair) => {
     const name = keyOf(pair.key)
-    return !library.has(name) || !before.has(name) || used.has(name)
+    return library.has(name) && before.has(name) && !used.has(name)
   })
-  if (map.items.length === 0) root(d).delete('rule-providers')
+  if (count > 0 && isBare) root(d).delete('rule-providers')
 }

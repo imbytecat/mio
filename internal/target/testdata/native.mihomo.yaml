@@ -26,8 +26,8 @@ sniffer:
   sniff: {TLS: {ports: [443, 8443]}}
   skip-domain: ["+.push.apple.com"]
 proxies:
-  - {name: HK 01, type: ss, server: 192.0.2.1, port: 8388, cipher: aes-128-gcm, password: pw}
-  - {name: US 01, type: trojan, server: us.example.com, port: 443, password: pw, sni: us.example.com}
+  - {name: HK 01, type: ss, server: 192.0.2.1, port: 8388, cipher: aes-128-gcm, password: pw, udp: true}
+  - {name: US 01, type: trojan, server: us.example.com, port: 443, password: pw, sni: us.example.com, udp: true}
 proxy-groups:
   - name: 选择
     type: select

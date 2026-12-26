@@ -6,13 +6,13 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/imbytecat/mio/internal/kerneltest"
+	"github.com/imbytecat/mio/internal/profile"
 )
 
 // The kernels have the last word on what the targets write.
@@ -87,7 +87,6 @@ func TestSettingsInDae(t *testing.T)     { readSettings(t, Dae) }
 // settingValues are values for the settings whose examples are none.
 var settingValues = map[string]string{
 	"external-ui-name":               "ui",
-	"global.utls_imitate":            "chrome_auto",
 	"global.check_interval":          "30s",
 	"global.check_tolerance":         "50ms",
 	"keep-alive-interval":            "30",
@@ -99,8 +98,38 @@ var settingValues = map[string]string{
 	"experimental.clash_api.external_ui_download_detour": "Select",
 }
 
-// readSettings has a kernel read every setting there is a form for: with
-// each value to choose, or a sensible one.
+// triedValues go into every setting. Most settings take a few of them.
+var triedValues = []string{"true", `"true"`, "yes", "5", `"5"`, "-1", "1.5", "0x10", "abc", `""`, "30s", "1.5h", "1d", "-30s",
+	"192.168.0.1", "192.168.0.0/16", "[192.168.0.0/16]", "[192.168.0.1]", "[443, 8000-9000]", "[80/90]", "[70000]",
+	`["+.a.com", .a.com, a.*.com, Mijia Cloud]`, `["a*b.com"]`, "[+.]", "200/204", `"200,204"`, "200-299", `"*"`, `"8.8.8.8:53"`, `"8.8.8.8:0"`,
+	`"http://a.com,1.1.1.1"`, "../x", "chrome", "{no: {such: value}}"}
+
+// stricterThan has what kernels take although it cannot work, or only works by
+// chance, and Mio does not. An entry without values is for all of them.
+var stricterThan = map[*Target]map[string][]string{
+	Mihomo: {
+		// It takes the lowest 16 bits, and passes over what is empty.
+		"sniffer.sniff.HTTP.ports": {"[70000]", `""`}, "sniffer.sniff.TLS.ports": {"[70000]", `""`}, "sniffer.sniff.QUIC.ports": {"[70000]", `""`},
+		// Neither is a network, so nobody is let in or kept out by it.
+		"lan-allowed-ips": {`""`, "{no: {such: value}}"}, "lan-disallowed-ips": {`""`, "{no: {such: value}}"},
+		"skip-auth-prefixes": {`""`, "{no: {such: value}}"},
+	},
+	SingBox: {
+		"inbounds.tun-in.udp_timeout": {"-1", "-30s"}, "idle_timeout": {"-30s"},
+	},
+	Dae: {
+		"global.sniffing_timeout": {"-30s"}, "global.check_tolerance": {"-30s"},
+		// These are only looked at when dae is at work.
+		"global.tcp_check_url": nil, "global.udp_check_dns": nil, "tcp_check_url": nil, "global.bootstrap_resolver": {`"8.8.8.8:0"`},
+		"dns.ipversion_prefer": {"-1", "0x10"},
+		// Mio finds another name for the group.
+		"name": nil,
+	},
+}
+
+// readSettings compares what Mio says about the settings there is a form for
+// with what a kernel does: the kernel has to take what Mio takes, and the other
+// way round.
 func readSettings(t *testing.T, target *Target) {
 	r := newReader(t, target)
 	const text = `
@@ -114,76 +143,96 @@ proxies:
   - {name: B, type: ss, server: 192.0.2.2, port: 1, cipher: aes-128-gcm, password: p}
 proxy-groups:
   - {name: Select, type: select, proxies: [A, B]%[1]s}
-  - {name: Auto, type: url-test, proxies: [A, B]%[2]s}
-  - {name: Balance, type: load-balance, strategy: consistent-hashing, proxies: [A, B]%[2]s}
-rules: ["DOMAIN,a.example.com,Auto", "DOMAIN,b.example.com,Balance", "MATCH,Select"]
+  - {name: Fastest, type: url-test, proxies: [A, B]%[2]s}
+  - {name: First, type: fallback, proxies: [A, B]%[2]s}
+  - {name: Steady, type: load-balance, strategy: consistent-hashing, proxies: [A, B]%[2]s}
+  - {name: Sticky, type: load-balance, strategy: sticky-sessions, proxies: [A, B]%[2]s}
+  - {name: Turns, type: load-balance, strategy: round-robin, proxies: [A, B]%[2]s}
+rules:
+  - DOMAIN,a.example.com,Fastest
+  - DOMAIN,b.example.com,First
+  - DOMAIN,c.example.com,Steady
+  - DOMAIN,d.example.com,Sticky
+  - DOMAIN,e.example.com,Turns
+  - MATCH,Select
 %[3]s
 `
-	// A section with one setting, as deep as it is.
-	section := func(path []string, value string) string {
-		return target.ID + ": {" + strings.Join(path, ": {") + ": " + value + strings.Repeat("}", len(path))
-	}
-	read := func(name string, group bool, path []string, value string) error {
-		own := section(path, value)
-		if !group {
-			return r.check(t, fmt.Sprintf(text, "", "", own))
+	try := func(group bool, s Setting) {
+		name := strings.Join(s.Path, ".")
+		// A section with one setting, as deep as it is.
+		config := func(value string) string {
+			section := target.ID + ": {" + strings.Join(s.Path, ": {") + ": " + value + strings.Repeat("}", len(s.Path))
+			switch {
+			case !group:
+				return fmt.Sprintf(text, "", "", section)
+			case name == "name":
+				// Each group has another.
+				return fmt.Sprintf(text, ", "+section, "", "")
+			}
+			// Groups of any type have it, and only those it is for keep it.
+			return fmt.Sprintf(text, ", "+section, ", "+section, "")
 		}
-		// Only groups that test their nodes have most of the settings.
-		choosing := ""
-		if slices.Contains([]string{"name", "policy", "interrupt_exist_connections", "hidden", "icon", "disable-udp"}, name) {
-			choosing = ", " + own
-		}
-		if name == "name" {
-			return r.check(t, fmt.Sprintf(text, choosing, "", ""))
-		}
-		return r.check(t, fmt.Sprintf(text, choosing, ", "+own, ""))
-	}
-	each := func(group bool, settings []Setting) {
-		for _, s := range settings {
-			name := strings.Join(s.Path, ".")
-			var values []string
-			switch s.Kind {
-			case Switch:
-				values = []string{"true", "false"}
-			case Choice:
-				for _, o := range s.Options {
-					values = append(values, `"`+o.Value+`"`)
+		var good []string
+		switch example := cmp.Or(settingValues[name], s.Default); s.Kind {
+		case Switch:
+			good = []string{"true", "false"}
+		case Choice:
+			for _, o := range s.Options {
+				if o.Value != "" {
+					good = append(good, strconv.Quote(o.Value))
 				}
-			case List:
-				values = []string{"[" + s.Default + "]"}
-			case Text:
-				values = []string{strconv.Quote(cmp.Or(settingValues[name], s.Default))}
-			default:
-				values = []string{cmp.Or(settingValues[name], s.Default)}
 			}
-			if name == "ntp.enabled" {
-				values = []string{"true, server: time.apple.com"}
-			}
-			for _, value := range values {
-				if value == `""` {
-					// The panel takes the setting out.
+		case List:
+			good = []string{"[" + example + "]"}
+		case Text:
+			good = []string{strconv.Quote(example)}
+		default:
+			good = []string{example}
+		}
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := r
+			r.dir = t.TempDir()
+			for i, value := range slices.Concat(good, triedValues) {
+				c, err := profile.Parse([]byte(config(value)))
+				if err != nil {
+					t.Fatal(err)
+				}
+				says := target.Check(c)
+				mistaken := slices.ContainsFunc(says, func(d profile.Diagnostic) bool { return d.Level == "error" })
+				out, _, err := target.Render(unchecked(t, config(value), r.geoBase))
+				if err != nil {
+					// So Mio does not take it either.
+					if i < len(good) {
+						t.Errorf("%s: %v", value, err)
+					}
 					continue
 				}
-				err := read(name, group, s.Path, value)
+				refuses := r.kernel.Check(t, r.dir, out)
+				if refuses != nil && strings.Contains(refuses.Error(), "only supported on") {
+					// It got as far as the system it is on.
+					refuses = nil
+				}
+				strict, any := stricterThan[target][name]
 				switch {
-				case err == nil:
-				case name == "route.override_android_vpn" && strings.Contains(err.Error(), "only supported on Android"):
-				case runtime.GOOS != "linux" && strings.Contains(err.Error(), "only supported on"):
-				default:
-					t.Errorf("%s: %s: %v", name, value, err)
+				case i < len(good) && (says != nil || refuses != nil):
+					t.Errorf("%s: %v, %v", value, says, refuses)
+				case refuses != nil && says == nil:
+					t.Errorf("%s: Mio takes it, but %v", value, refuses)
+				case refuses == nil && mistaken && !(any && strict == nil) && !slices.Contains(strict, value):
+					t.Errorf("%s: %v, but %s takes it", value, says, target.Name)
 				}
 			}
-			// That says nothing unless the kernel looks at the setting at
-			// all, so give it a value it cannot take either.
-			if err := read(name, group, s.Path, "{no: {such: value}}"); err == nil && (target != Dae || name != "name") {
-				t.Errorf("%s: anything goes", name)
-			}
-		}
+		})
 	}
 	for _, g := range target.Settings {
-		each(false, g.Settings)
+		for _, s := range g.Settings {
+			try(false, s)
+		}
 	}
-	each(true, target.GroupSettings)
+	for _, s := range target.GroupSettings {
+		try(true, s)
+	}
 }
 
 // geoSet is the file Mio has for a category under a name.

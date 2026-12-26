@@ -12,14 +12,13 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"net/url"
 	"reflect"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/imbytecat/mio/internal/download"
 	"github.com/imbytecat/mio/internal/node"
-	"github.com/imbytecat/mio/internal/upstream"
 )
 
 // Scheme starts the address of a source.
@@ -51,16 +50,6 @@ const (
 	Nodes Kind = "nodes"
 )
 
-// Settable lists the node settings a source can force on all its nodes.
-var Settable = []string{"udp", "tfo", "mptcp", "skip-cert-verify"}
-
-// Rename replaces what Pattern matches in node names by Target, which can
-// refer to groups as $1.
-type Rename struct {
-	Pattern string `json:"pattern"`
-	Target  string `json:"target"`
-}
-
 // Spec is everything about a source but its identity.
 type Spec struct {
 	Name string `json:"name"`
@@ -73,17 +62,8 @@ type Spec struct {
 	Interval int                 `json:"interval,omitempty"`
 	// Nodes written by hand: a YAML list of proxy mappings, kept as written.
 	Nodes string `json:"nodes,omitempty"`
-
-	// What happens to the nodes, in this order: filters, renames, flags
-	// (node.FlagAdd or node.FlagRemove), affixes and forced settings.
-	Filter        string          `json:"filter,omitempty"`
-	ExcludeFilter string          `json:"excludeFilter,omitempty"`
-	ExcludeType   string          `json:"excludeType,omitempty"`
-	Rename        []Rename        `json:"rename,omitempty"`
-	Flag          string          `json:"flag,omitempty"`
-	Prefix        string          `json:"prefix,omitempty"`
-	Suffix        string          `json:"suffix,omitempty"`
-	Set           map[string]bool `json:"set,omitempty"`
+	// What happens to them, but for a dialer: outbounds are a profile's.
+	node.Processing
 }
 
 // DefaultInterval is how often a subscription is downloaded when its spec
@@ -110,7 +90,7 @@ func (s *Spec) Clean() {
 	s.Filter = strings.TrimSpace(s.Filter)
 	s.ExcludeFilter = strings.TrimSpace(s.ExcludeFilter)
 	s.ExcludeType = strings.TrimSpace(s.ExcludeType)
-	s.Rename = slices.DeleteFunc(s.Rename, func(r Rename) bool { return r.Pattern == "" })
+	s.Rename = slices.DeleteFunc(s.Rename, func(r node.Rename) bool { return r.Pattern == "" })
 	if s.Kind == Nodes {
 		s.URL, s.Header, s.Proxy, s.Interval = "", nil, "", 0
 	} else {
@@ -128,15 +108,14 @@ func (s Spec) Validate() error {
 	}
 	switch s.Kind {
 	case Subscription:
-		u, err := url.Parse(s.URL)
-		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		if !download.ValidURL(s.URL) {
 			return errors.New("请输入有效的 HTTP 或 HTTPS 订阅链接")
 		}
 		if s.Interval < 0 {
 			return errors.New("更新间隔不能是负数")
 		}
 		if s.Proxy != "" {
-			if _, err := upstream.ParseProxy(s.Proxy); err != nil {
+			if _, err := download.ParseProxy(s.Proxy); err != nil {
 				return err
 			}
 		}
@@ -146,11 +125,7 @@ func (s Spec) Validate() error {
 			return err
 		}
 		if len(r.Skipped) > 0 {
-			sk, name := r.Skipped[0], ""
-			if sk.Text != "" {
-				name = "「" + sk.Text + "」"
-			}
-			return fmt.Errorf("第 %d 行%s：%s", sk.Line, name, sk.Reason)
+			return &NodeError{r.Skipped[0]}
 		}
 		if len(r.Nodes) == 0 {
 			return errors.New("至少添加一个节点")
@@ -159,23 +134,69 @@ func (s Spec) Validate() error {
 		for _, n := range r.Nodes {
 			name := node.Str(n["name"])
 			if seen[name] {
-				return fmt.Errorf("节点名称重复：%s", name)
+				return fmt.Errorf("节点名称「%s」重复", name)
 			}
 			seen[name] = true
 		}
+		if err := s.Processing.Check(); err != nil {
+			return err
+		}
+		_, err = s.Apply(r.Nodes)
+		return err
 	default:
 		return errors.New("节点来源类型仅支持订阅和自建节点")
 	}
-	for k := range s.Set {
-		if !slices.Contains(Settable, k) {
-			return fmt.Errorf("不能统一设置 %s", k)
+	return s.Processing.Check()
+}
+
+// NodeError is what is wrong with a node written by hand.
+type NodeError struct{ node.Skipped }
+
+func (e *NodeError) Error() string {
+	if e.Name == "" {
+		return fmt.Sprintf("第 %d 行：%s", e.Line, e.Reason)
+	}
+	return fmt.Sprintf("节点「%s」：%s", e.Name, e.Reason)
+}
+
+// NoneLeft says that a source leaves out every node it has.
+type NoneLeft struct {
+	// Key is what a config has the filter under that leaves out the most.
+	Key string
+	// Nodes is how many there are, Example the first of those it leaves out.
+	Nodes   int
+	Example string
+}
+
+func (e *NoneLeft) Error() string {
+	return fmt.Sprintf("%d 个节点都被筛选条件排除，例如「%s」", e.Nodes, e.Example)
+}
+
+// Apply processes nodes. When that leaves none of them, there is an error that
+// says why, besides what became of each.
+func (s Spec) Apply(nodes []node.Node) ([]node.Outcome, error) {
+	outcomes, err := node.Process(nodes, s.Processing)
+	if err != nil || len(nodes) == 0 || len(node.Kept(outcomes)) > 0 {
+		return outcomes, err
+	}
+	if s.Kind == Subscription {
+		// Nothing but news is what comes when it has run out.
+		news, _ := node.Process(nodes, node.Processing{Filter: node.Notices})
+		if len(node.Kept(news)) == len(nodes) {
+			return outcomes, fmt.Errorf("订阅中只有提示信息，没有节点，例如「%s」", news[0].Name)
 		}
 	}
-	if s.Flag != "" && s.Flag != node.FlagAdd && s.Flag != node.FlagRemove {
-		return fmt.Errorf("无效的地区标识设置：%s", s.Flag)
+	by := map[string][]string{}
+	for _, o := range outcomes {
+		by[o.Dropped] = append(by[o.Dropped], o.Name)
 	}
-	_, err := node.Process(nil, s.Rules())
-	return err
+	none := &NoneLeft{Nodes: len(nodes)}
+	for _, key := range []string{"filter", "exclude-filter", "exclude-type"} {
+		if names := by[key]; len(names) > len(by[none.Key]) {
+			none.Key, none.Example = key, names[0]
+		}
+	}
+	return outcomes, none
 }
 
 // Same reports whether two specs give devices the same nodes: the same
@@ -197,50 +218,40 @@ func (s Spec) Same(o Spec) bool {
 			return false
 		}
 	}
-	return s.Filter == o.Filter && s.ExcludeFilter == o.ExcludeFilter && s.ExcludeType == o.ExcludeType &&
-		slices.Equal(s.Rename, o.Rename) && s.Flag == o.Flag && s.Prefix == o.Prefix && s.Suffix == o.Suffix &&
-		maps.Equal(s.Set, o.Set)
+	return s.Processing.Same(o.Processing)
 }
 
-// Request is the download of a subscription.
-func (s Spec) Request() upstream.Request {
-	return upstream.Request{Kind: upstream.KindProxy, URL: s.URL, Header: s.Header, Proxy: s.Proxy, Check: check}
+// Download is how a subscription comes; ok is false for nodes written by
+// hand.
+func (s Spec) Download() (req download.Request, ok bool) {
+	return download.Request{Kind: download.Nodes, URL: s.URL, Header: s.Header, Proxy: s.Proxy,
+		Check: func(body []byte) error { _, err := usable(body); return err }}, s.Kind == Subscription
 }
 
-// check fails for a download without a node anyone could use. The nodes from
-// before are better than none: groups without any let everything through.
-func check(body []byte) error {
-	r, err := node.Parse(body)
-	if err != nil || len(r.Nodes) > 0 {
+// Check fails for a download that has no node for the source. Services answer
+// with a note instead of nodes when a subscription is over, or call the nodes
+// something the filters do not know. The nodes a source has from before are
+// better than none.
+func (s Spec) Check(body []byte) error {
+	nodes, err := usable(body)
+	if err != nil {
 		return err
 	}
-	if refused := r.Refused(); len(refused) > 0 {
-		return errors.New("订阅中没有可用的节点：" + refused[0].Reason)
+	_, err = s.Apply(nodes)
+	return err
+}
+
+// usable are the nodes in a download. It fails when there is none.
+func usable(body []byte) ([]node.Node, error) {
+	r, err := node.Parse(body)
+	if err != nil || len(r.Nodes) > 0 {
+		return r.Nodes, err
 	}
-	return errors.New("订阅中没有节点")
+	if refused := r.Refused(); len(refused) > 0 {
+		return nil, errors.New("订阅中没有可用的节点：" + refused[0].Reason)
+	}
+	return nil, errors.New("订阅中没有节点")
 }
 
 // Local returns the nodes of a set written by hand.
 func (s Spec) Local() (node.Result, error) { return node.ParseList(s.Nodes) }
-
-// Rules is the processing of the spec in node terms.
-func (s Spec) Rules() node.Rules {
-	override := map[string]any{}
-	for k, v := range s.Set {
-		override[k] = v
-	}
-	if len(s.Rename) > 0 {
-		list := make([]any, len(s.Rename))
-		for i, r := range s.Rename {
-			list[i] = map[string]any{"pattern": r.Pattern, "target": r.Target}
-		}
-		override["proxy-name"] = list
-	}
-	if s.Prefix != "" {
-		override["additional-prefix"] = s.Prefix
-	}
-	if s.Suffix != "" {
-		override["additional-suffix"] = s.Suffix
-	}
-	return node.Rules{Filter: s.Filter, ExcludeFilter: s.ExcludeFilter, ExcludeType: s.ExcludeType, Override: override, Flag: s.Flag}
-}

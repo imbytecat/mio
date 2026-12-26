@@ -1,25 +1,9 @@
 import { isHTTP, withInterval } from '@/lib/library'
-import type {
-  Behavior,
-  RuleSet,
-  RuleSetKind,
-  RuleSetSpec,
-  RuleSetView,
-  SkipKind,
-} from '@/lib/types'
-import { finds } from '@/lib/utils'
-
-export const BEHAVIORS: Behavior[] = ['domain', 'ipcidr', 'classical']
-
-export const BEHAVIOR: Record<Behavior, { label: string; hint: string }> = {
-  domain: { label: '域名', hint: '按域名或域名后缀匹配' },
-  ipcidr: { label: 'IP 段', hint: '按 IP 地址和网段匹配' },
-  classical: { label: '完整规则', hint: '支持多种匹配条件，例如 DOMAIN-KEYWORD、PROCESS-NAME' },
-}
+import type { RuleSet, RuleSetKind, RuleSetSpec, RuleSetView, SkipKind } from '@/lib/types'
+import { beginning, finds } from '@/lib/utils'
 
 export const SKIP_KIND: Record<SkipKind, { label: string; tone: 'warning' | 'outline' }> = {
-  misfit: { label: '内容类型不符', tone: 'warning' },
-  unsupported: { label: '无法转换', tone: 'warning' },
+  unsupported: { label: '不支持', tone: 'warning' },
   invalid: { label: '无法识别', tone: 'warning' },
   ignored: { label: '已忽略', tone: 'outline' },
 }
@@ -48,7 +32,6 @@ export interface RuleSetForm {
   name: string
   note: string
   kind: RuleSetKind
-  behavior: Behavior
   url: string
   /** Seconds; '' for the default. */
   interval: string
@@ -60,7 +43,6 @@ export function formOf(set: RuleSetSpec | null, start: Partial<RuleSetForm> = {}
     name: set?.name ?? '',
     note: set?.note ?? '',
     kind: set?.kind ?? 'remote',
-    behavior: set?.behavior ?? 'domain',
     url: set?.url ?? '',
     interval: intervalOf(set?.interval),
     text: set?.text ?? '',
@@ -69,7 +51,7 @@ export function formOf(set: RuleSetSpec | null, start: Partial<RuleSetForm> = {}
 }
 
 export function specOf(f: RuleSetForm): RuleSetSpec {
-  const spec: RuleSetSpec = { name: f.name.trim(), kind: f.kind, behavior: f.behavior }
+  const spec: RuleSetSpec = { name: f.name.trim(), kind: f.kind }
   if (f.note.trim()) spec.note = f.note.trim()
   if (f.kind === 'remote') {
     spec.url = f.url.trim()
@@ -103,27 +85,13 @@ export function validateForm(f: RuleSetForm, taken: string[]): FormErrors {
   return errors
 }
 
-/**
- * The behavior that uses more lines than the current one, with how many
- * more; null when the current one is as good.
- */
-export function betterBehavior(
-  view: Pick<RuleSetView, 'fit' | 'keeps'>,
-  current: Behavior,
-): { behavior: Behavior; gain: number } | null {
-  const fit = view.fit
-  if (!fit || fit === current) return null
-  const gain = (view.keeps[fit] ?? 0) - (view.keeps[current] ?? 0)
-  return gain > 0 ? { behavior: fit, gain } : null
-}
-
 /** Total lines skipped, from grouped reasons. */
 export function skippedLines(view: Pick<RuleSetView, 'skipped'>): number {
   return view.skipped.reduce((n, g) => n + g.count, 0)
 }
 
 /** An address with the file it ends in, or null for a text that is none. */
-function parseURL(raw: string): { host: string; file: string } | null {
+export function parseURL(raw: string): { host: string; file: string } | null {
   try {
     const { host, pathname } = new URL(raw.trim())
     return { host, file: decodeURIComponent(pathname.split('/').filter(Boolean).at(-1) ?? '') }
@@ -132,19 +100,13 @@ function parseURL(raw: string): { host: string; file: string } | null {
   }
 }
 
-/** A name for a list from the file its address ends in, such as Netflix for …/Netflix.list. */
-export const nameFromURL = (raw: string): string =>
-  (parseURL(raw)?.file ?? '')
-    .replace(/\.(list|txt|ya?ml|conf|json|mrs|srs)$/i, '')
-    .replaceAll(',', ' ')
-    .trim()
-    .slice(0, 64)
-
-/** Where a remote list comes from, in a few words. */
-export function urlLabel(raw: string): string {
-  const url = parseURL(raw)
-  if (!url) return raw
-  return url.file ? `${url.host} · ${url.file}` : url.host
+/**
+ * A name for a list from the file its address ends in, such as Netflix for
+ * …/Netflix.list. One that is taken has room for a number.
+ */
+export function nameFromURL(raw: string): string {
+  const file = (parseURL(raw)?.file ?? '').replace(/\.(list|txt|ya?ml|conf|json|mrs|srs)$/i, '')
+  return beginning(file.replaceAll(',', ' ').trim(), 60)
 }
 
 /** Whether a search finds a set: by name, note or address. */
@@ -157,15 +119,13 @@ const IPV4 = /^(\d{1,3})(\.\d{1,3}){3}$/
  * A host or address as a line of a hand-written set: a domain with its
  * subdomains, or a single address. Null for anything else.
  */
-export function entryFor(subject: string): { behavior: 'domain' | 'ipcidr'; entry: string } | null {
+export function entryFor(subject: string): string | null {
   const s = subject
     .trim()
     .toLowerCase()
     .replace(/^\[|\]$/g, '')
-  if (IPV4.test(s)) return { behavior: 'ipcidr', entry: `${s}/32` }
-  if (s.includes(':') && /^[0-9a-f:.]+$/.test(s)) return { behavior: 'ipcidr', entry: `${s}/128` }
+  if (IPV4.test(s)) return `${s}/32`
+  if (s.includes(':') && /^[0-9a-f:.]+$/.test(s)) return `${s}/128`
   const host = s.replace(/^www\./, '').replace(/\.$/, '')
-  if (/^(?:[\p{L}\p{N}_-]+\.)+[\p{L}\p{N}_-]+$/u.test(host))
-    return { behavior: 'domain', entry: `+.${host}` }
-  return null
+  return /^(?:[\p{L}\p{N}_-]+\.)+[\p{L}\p{N}_-]+$/u.test(host) ? `+.${host}` : null
 }

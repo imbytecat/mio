@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/imbytecat/mio/internal/geo"
 	"github.com/imbytecat/mio/internal/rule"
 )
 
@@ -121,7 +122,13 @@ func (d *dae) condition(r rule.Rule, whole bool) (condition, error) {
 		return on("domain", param{"full", value}), nil
 	case rule.DomainSuffix:
 		return on("domain", param{"suffix", value}), nil
-	case rule.DomainKeyword:
+	case rule.DomainKeyword, rule.ProcessName:
+		if _, err := daeQuoted(value); err != nil {
+			return nil, unable("同时包含单引号和双引号，或以反斜杠结尾的内容")
+		}
+		if r.Type == rule.ProcessName {
+			return among("pname", value), nil
+		}
 		return on("domain", param{"keyword", value}), nil
 	case rule.DomainPattern, rule.DomainWildcard:
 		if parent := r.Below(); parent != "" {
@@ -141,16 +148,14 @@ func (d *dae) condition(r rule.Rule, whole bool) (condition, error) {
 		return among("sip", value), nil
 	case "GEOSITE", "GEOIP", "SRC-GEOIP":
 		return d.geo(r.Type, value)
-	case "RULE-SET", "SRC-RULE-SET":
-		return d.set(value, r.Type == "SRC-RULE-SET", whole)
+	case "RULE-SET", rule.SrcRuleSet:
+		return d.set(value, r.Type == rule.SrcRuleSet, whole)
 	case rule.DstPort:
 		return portList("dport", value), nil
 	case rule.SrcPort:
 		return portList("sport", value), nil
 	case rule.Network:
 		return among("l4proto", value), nil
-	case rule.ProcessName:
-		return among("pname", quotable(value)), nil
 	case "DSCP":
 		// One by one, as dae has no ranges of them.
 		var marks []string
@@ -200,11 +205,8 @@ func portList(fn, value string) condition {
 
 // geo is a category of the Geo databases, written out.
 func (d *dae) geo(kind, value string) (condition, error) {
-	code, inverted := strings.CutPrefix(strings.ToLower(value), "!")
+	code, outside := geo.Code(value)
 	base, source := strings.CutPrefix(kind, "SRC-")
-	if base == "GEOIP" && code == "lan" {
-		code = "private"
-	}
 	key := base + ":" + code
 	c, ok := d.geoSets[key]
 	if !ok {
@@ -213,20 +215,20 @@ func (d *dae) geo(kind, value string) (condition, error) {
 			return nil, err
 		}
 		if len(rules) == 0 {
-			return nil, lacking("Geo 数据库里没有 %s 分类 %s", base, code)
+			return nil, lacking("GEO 数据库里没有 %s 分类「%s」", base, code)
 		}
-		if c, err = d.anyOf(rules, nil); err != nil {
+		if c, _, err = d.anyOf(rules, nil); err != nil {
 			return nil, err
 		}
 		if len(c) == 0 {
-			return nil, lacking("%s 分类 %s 没有 dae 能用的内容", base, code)
+			return nil, lacking("%s 分类「%s」没有 dae 能用的内容", base, code)
 		}
 		d.geoSets[key] = c
 	}
 	if source {
 		c = c.seen("dip", "sip")
 	}
-	if !inverted {
+	if !outside {
 		return c, nil
 	}
 	c, err := c.not()
@@ -237,12 +239,16 @@ func (d *dae) geo(kind, value string) (condition, error) {
 	return on("domain", param{"regex", "^."}).and(c)
 }
 
-// anyOf puts a list of rules into one condition. Rules dae has no
-// counterpart for go to lost, if there is one.
-func (d *dae) anyOf(rules []rule.Rule, lost func(rule.Rule, error)) (condition, error) {
+// anyOf puts a list of rules into one condition, and says whether it lacks
+// something. Rules dae has no counterpart for go to lost, if there is one.
+func (d *dae) anyOf(rules []rule.Rule, lost func(rule.Rule, error)) (c condition, partial bool, err error) {
 	list := make([]condition, 0, len(rules))
 	for _, r := range rules {
-		c, err := d.condition(r, false)
+		c, err := d.condition(r, true)
+		if errors.As(err, new(errUnable)) {
+			partial = true
+			c, err = d.condition(r, false)
+		}
 		if errors.As(err, new(errUnable)) {
 			if lost != nil {
 				lost(r, err)
@@ -250,11 +256,11 @@ func (d *dae) anyOf(rules []rule.Rule, lost func(rule.Rule, error)) (condition, 
 			continue
 		}
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		list = append(list, c)
 	}
-	return either(list...), nil
+	return either(list...), partial, nil
 }
 
 // ruleList is a rule set as dae has it.
@@ -266,28 +272,28 @@ type ruleList struct {
 
 // set is a rule set of the profile, written out.
 func (d *dae) set(name string, source, whole bool) (condition, error) {
-	made, ok := d.sets[name]
+	key := side{name, source}
+	made, ok := d.sets[key]
 	if !ok {
 		set := d.plan.Set(name)
 		if set == nil {
 			return nil, lacking("规则集「%s」不存在", name)
 		}
 		lost := d.refused()
-		c, err := d.anyOf(set.Rules(), func(r rule.Rule, err error) { lost.add(r.String(), err, "rule-providers", name) })
+		c, partial, err := d.anyOf(key.rules(set), func(r rule.Rule, err error) { lost.add(r.String(), err, "rule-providers", name) })
 		if err != nil {
 			return nil, err
 		}
-		lost.report(fmt.Sprintf("规则集「%s」：", name), "条规则")
-		made = &ruleList{c, len(lost.reasons) > 0}
-		d.sets[name] = made
+		if d.sets[key.other()] == nil {
+			lost.report(fmt.Sprintf("规则集「%s」：", name), "条规则")
+		}
+		made = &ruleList{c, partial}
+		d.sets[key] = made
 	}
 	if whole && made.partial {
 		return nil, unable("规则集「%s」里的一部分规则", name)
 	}
 	c := made.condition
-	if source {
-		c = c.seen("dip", "sip")
-	}
 	if len(c) == 0 {
 		return nil, lacking("规则集「%s」没有 dae 能用的规则", name)
 	}

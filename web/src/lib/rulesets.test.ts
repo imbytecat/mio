@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
+import { edit, ensureSeq } from './config'
 import { newRuleItem, readRules, writeRules } from './rules'
 import {
   librarySets,
@@ -11,7 +12,7 @@ import {
   setsByName,
 } from './rulesets'
 import type { RuleSet } from './types'
-import { edit, ensureSeq, parseDoc } from './yaml'
+import { parseDoc } from './yaml/doc'
 
 const text = `mihomo:
   tun:
@@ -49,8 +50,8 @@ const set = (id: string, name: string): RuleSet => ({
   id,
   name,
   kind: 'manual',
-  behavior: 'domain',
   text: 'example.com',
+  rev: 1,
   created: 0,
   updated: 0,
   state: { status: 'local', count: 1 },
@@ -110,6 +111,11 @@ describe('rule library references', () => {
     // Without uses left, the block goes too.
     const bare = 'rule-providers:\n  a: {type: http, url: mio://rulesets/a}\nrules:\n  - MATCH,P\n'
     expect(prune(bare, 'a')).toBe('rules:\n  - MATCH,P\n')
+    // One that had none is none of our business.
+    for (const block of ['rule-providers: {} # 以后再加\n', 'rule-providers:\n  # a: {}\n']) {
+      const text = `${block}rules:\n  - MATCH,P\n`
+      expect(prune(text, 'a')).toBe(text)
+    }
   })
 
   it('are added under a name of the profile', () => {

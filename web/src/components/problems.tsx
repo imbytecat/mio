@@ -1,19 +1,38 @@
+import { useQuery } from '@tanstack/react-query'
 import { AlertCircleIcon, AlertTriangleIcon, ArrowRightIcon, type LucideProps } from 'lucide-react'
-import { useState } from 'react'
 import { navigate } from 'wouter/use-browser-location'
 import { isMap } from 'yaml'
 
-import { Button } from '@/components/ui/button'
 import { Tooltip } from '@/components/ui/menu'
+import { useRest } from '@/components/ui/rest'
+import { seqOf } from '@/lib/config'
 import { request, type Intent } from '@/lib/intent'
 import { addressOf } from '@/lib/pages'
+import { queries } from '@/lib/query'
 import type { Diagnostic } from '@/lib/types'
-import { cn } from '@/lib/utils'
-import { seqOf, str } from '@/lib/yaml'
-import { docOf, useEditor } from '@/store/editor'
+import { cn, formatCount } from '@/lib/utils'
+import { docOf, type Doc } from '@/lib/yaml/doc'
+import { str } from '@/lib/yaml/values'
+import { useEditor } from '@/store/editor'
 
 /** A place in the config, and what is known about what is there. */
 type Place = Pick<Diagnostic, 'path'> & Partial<Diagnostic>
+
+/** The name of the group or node a path leads to, undefined when there is none. */
+function nameAt(doc: Doc, [key, at]: Diagnostic['path']): string | undefined {
+  const item = typeof at === 'number' ? seqOf(doc, String(key))?.items[at] : null
+  return isMap(item) ? str(item.get('name')) : undefined
+}
+
+/** Problems for the page of a group, which need not say whose they are. */
+export const onItsPage = (doc: Doc, problems: Diagnostic[]): Diagnostic[] =>
+  problems.map((d) => {
+    const name = d.path[0] === 'proxy-groups' ? nameAt(doc, d.path) : ''
+    const whose = `策略组「${name}」`
+    if (!name || !d.message.startsWith(whose)) return d
+    const message = d.message.slice(whose.length).replace(/^\s*(?:的\s*)?/, '')
+    return { ...d, message: message || d.message }
+  })
 
 /** What to show first on the page that edits a place in the config. */
 export function intentFor({ path, line, fix }: Place): Intent | undefined {
@@ -29,20 +48,27 @@ export function intentFor({ path, line, fix }: Place): Intent | undefined {
   }
   if (typeof at !== 'number') return undefined
   if (key === 'rules') return { kind: 'rule', at: path }
-  const item = seqOf(docOf(useEditor.getState().text), String(key))?.items[at]
-  const name = isMap(item) ? str(item.get('name')) : ''
-  if (name && key === 'proxy-groups') return { kind: 'group', name }
-  if (name && key === 'proxies') return { kind: 'proxy', name }
-  return undefined
+  const { text, inspection } = useEditor.getState()
+  const name = nameAt(docOf(text), path)
+  // What a link calls its node, only the server knows, which lists those of `proxies` first.
+  if (key === 'proxies') return { kind: 'proxy', name: name ?? inspection?.nodes[at]?.name ?? '' }
+  // What is not even a group is not on their page.
+  if (name === undefined) return line ? { kind: 'line', line } : undefined
+  return { kind: 'group', name, path, line }
 }
 
 /** Opens the page to edit a place in the config being edited. */
 export function goTo(place: Place) {
-  const address = `/p/${useEditor.getState().profileId}/${addressOf(place.path)}`
-  if (address !== location.pathname) navigate(address)
   const intent = intentFor(place)
+  const page = intent?.kind === 'line' ? 'yaml' : addressOf(place.path)
+  const address = `/p/${useEditor.getState().profileId}/${page}`
+  if (address !== location.pathname) navigate(address)
   if (intent) request(intent)
 }
+
+/** What is wrong with the version devices get of a profile; undefined as long as that is not known. */
+export const useProblems = (id: string | null): Diagnostic[] | undefined =>
+  useQuery(queries.problems).data?.[id ?? '']
 
 /** How bad the worst of some problems is. */
 export const levelOf = (problems: Diagnostic[]) =>
@@ -50,6 +76,20 @@ export const levelOf = (problems: Diagnostic[]) =>
 
 /** What problems say, the same thing once. */
 export const messagesOf = (problems: Diagnostic[]) => [...new Set(problems.map((d) => d.message))]
+
+/** How many there are of the worst kind, for a line about something else. */
+export function ProblemCount({ problems }: { problems: Diagnostic[] }) {
+  const level = levelOf(problems)
+  const count = problems.filter((d) => d.level === level).length
+  return (
+    <span
+      className={level === 'error' ? 'text-destructive' : 'text-warning'}
+      title={messagesOf(problems).join('；')}
+    >
+      {formatCount(count)} 个{level === 'error' ? '错误' : '警告'}
+    </span>
+  )
+}
 
 export function LevelIcon({
   level,
@@ -90,11 +130,11 @@ export function DiagnosticList({
   limit?: number
   onPick: (d: Diagnostic) => void
 }) {
-  const [all, setAll] = useState(false)
+  const { shown, more } = useRest(items.length, limit, { unit: '个' })
   return (
     <>
       <ul className="grid gap-1">
-        {(all ? items : items.slice(0, limit)).map((d, i) => (
+        {items.slice(0, shown).map((d, i) => (
           <li key={i}>
             <button
               type="button"
@@ -104,23 +144,16 @@ export function DiagnosticList({
               <LevelIcon level={d.level} className="mt-0.5" />
               <span className="min-w-0 flex-1 wrap-anywhere">{d.message}</span>
               {d.line ? (
-                <span className="text-xs text-muted-foreground tabular-nums">第 {d.line} 行</span>
+                <span className="shrink-0 text-xs leading-5 text-muted-foreground tabular-nums">
+                  第 {d.line} 行
+                </span>
               ) : null}
               <ArrowRightIcon className="mt-0.5 size-3.5 shrink-0 text-muted-foreground opacity-0 group-hover:opacity-100" />
             </button>
           </li>
         ))}
       </ul>
-      {items.length > limit && (
-        <Button
-          variant="ghost"
-          size="sm"
-          className="mt-1 text-muted-foreground"
-          onClick={() => setAll((v) => !v)}
-        >
-          {all ? '收起' : `显示全部 ${items.length} 个`}
-        </Button>
-      )}
+      {more}
     </>
   )
 }

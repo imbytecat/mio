@@ -19,6 +19,7 @@ func TestParse(t *testing.T) {
 		{"Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1", Info{Name: "Safari", Version: "18.0", OS: "iOS", Type: "mobile"}},
 		{"Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Version/17.0 Mobile/15E148 Safari/604.1", Info{Name: "Safari", Version: "17.0", OS: "iOS", Type: "tablet"}},
 		{"clash-verge/v2.0", Info{Name: "clash-verge", Version: "2.0", Type: "unknown"}},
+		{"ClashMetaForAndroid/2.11.20.Meta", Info{Name: "ClashMetaForAndroid", Version: "2.11.20", Type: "unknown"}},
 		{"Mihomo/1.19.35", Info{Name: "Mihomo", Version: "1.19.35", Type: "unknown"}},
 		{"Surge/3590 CFNetwork/3826.500.131 Darwin/24.5.0", Info{Name: "Surge", Version: "3590", Type: "unknown"}},
 	} {

@@ -1,12 +1,13 @@
 Mihomo
+changed [rules 2] 「HK 01」没有开启 UDP，Mihomo 会让 UDP 连接（例如 QUIC）跳过这条规则，直接连接。可以在节点来源中开启 UDP，或在这条规则前添加 NETWORK,udp,REJECT
 
 sing-box
-lost [proxy-groups 0] sing-box 没有 PASS，已从策略组里去掉
+lost [proxy-groups 0] sing-box 没有 PASS，已从策略组里去掉。涉及 1 个策略组：Proxy
 changed [tun] TUN 已关闭：手机等设备上的 sing-box 客户端将无法接管流量，只提供代理端口
 changed [rules] 经过代理端口的连接只有域名：sing-box 不会为了匹配 IP 规则而解析它，IP 条件都视为不匹配，NOT 里的则视为匹配。经过 TUN 的连接不受影响
 
 dae
-changed [proxy-groups 0] dae 的策略组只能包含节点，已去掉其他策略组和 DIRECT 这样的成员。涉及 1 个策略组：Proxy
+changed [proxy-groups 0] dae 的策略组只能包含代理节点，已去掉其他策略组和 DIRECT 这样的成员。涉及 1 个策略组：Proxy
 lost [mixed-port] dae 直接接管流量，没有代理端口
 changed [tun enable] dae 总会接管流量，关闭 TUN 对它没有作用
 changed [dae global lan_interface] 现在只接管这台设备自己的流量。用作网关时，请在 dae 的设置里填写局域网网卡（lan_interface）

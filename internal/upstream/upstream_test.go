@@ -4,15 +4,18 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/imbytecat/mio/internal/download"
+	"github.com/imbytecat/mio/internal/logs"
 	"github.com/imbytecat/mio/internal/store"
 )
 
@@ -41,7 +44,7 @@ func TestFetchKeepsTheLastGoodCopy(t *testing.T) {
 	}))
 	defer srv.Close()
 	f := newFetcher(t)
-	req := Request{Kind: KindProxy, URL: srv.URL + "/sub", Check: func(body []byte) error {
+	req := download.Request{Kind: download.Nodes, URL: srv.URL + "/sub", Check: func(body []byte) error {
 		if !strings.HasPrefix(string(body), "proxies:") {
 			return errors.New("not a subscription")
 		}
@@ -83,6 +86,30 @@ func TestFetchKeepsTheLastGoodCopy(t *testing.T) {
 	}
 }
 
+func TestRedirectsKeepTheAddressSecret(t *testing.T) {
+	var referer atomic.Value
+	next := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		referer.Store(r.Referer())
+		w.Write([]byte("ok"))
+	}))
+	defer next.Close()
+	first := httptest.NewServer(http.RedirectHandler(next.URL+"/list", http.StatusFound))
+	defer first.Close()
+	f := newFetcher(t)
+	for _, own := range []string{"", "https://panel.example.com/"} {
+		req := download.Request{Kind: download.Nodes, URL: first.URL + "/sub?token=secret"}
+		if own != "" {
+			req.Header = http.Header{"Referer": {own}}
+		}
+		if _, err := f.Fetch(t.Context(), req); err != nil {
+			t.Fatal(err)
+		}
+		if got := referer.Load(); got != own {
+			t.Errorf("the next server hears of %q, want %q", got, own)
+		}
+	}
+}
+
 func TestHangingHostsHoldUpNoOthers(t *testing.T) {
 	asked, release := make(chan struct{}, 2*perHost), make(chan struct{})
 	hangs := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
@@ -95,12 +122,12 @@ func TestHangingHostsHoldUpNoOthers(t *testing.T) {
 	defer answers.Close()
 	f := newFetcher(t)
 	for i := range 2 * perHost {
-		f.Prefetch(Request{Kind: KindRule, URL: fmt.Sprintf("%s/%d", hangs.URL, i)})
+		f.Prefetch(download.Request{Kind: download.Rules, URL: fmt.Sprintf("%s/%d", hangs.URL, i)}, time.Hour)
 	}
 	for range perHost {
 		<-asked
 	}
-	if _, err := f.Fetch(t.Context(), Request{Kind: KindRule, URL: answers.URL + "/list"}); err != nil {
+	if _, err := f.Fetch(t.Context(), download.Request{Kind: download.Rules, URL: answers.URL + "/list"}); err != nil {
 		t.Error(err)
 	}
 	if len(asked) > 0 {
@@ -116,7 +143,7 @@ func TestFailuresCountFromTheirEnd(t *testing.T) {
 	}))
 	defer srv.Close()
 	f := newFetcher(t)
-	req := Request{Kind: KindGeo, URL: srv.URL}
+	req := download.Request{Kind: download.Geo, URL: srv.URL}
 	start := time.Now().Unix()
 	if _, err := f.Fetch(t.Context(), req); err == nil {
 		t.Fatal("no failure")
@@ -139,7 +166,7 @@ func TestEnsureDownloadsOnlyWithoutACopy(t *testing.T) {
 	}))
 	defer srv.Close()
 	f := newFetcher(t)
-	req := Request{Kind: KindRule, URL: srv.URL + "/rules.yaml"}
+	req := download.Request{Kind: download.Rules, URL: srv.URL + "/rules.yaml"}
 	for range 3 {
 		f.Ensure(t.Context(), req)
 	}
@@ -149,11 +176,18 @@ func TestEnsureDownloadsOnlyWithoutACopy(t *testing.T) {
 
 	// A failure is not retried right away.
 	fail.Store(true)
-	other := Request{Kind: KindRule, URL: srv.URL + "/other.yaml"}
+	other := download.Request{Kind: download.Rules, URL: srv.URL + "/other.yaml"}
 	f.Ensure(t.Context(), other)
 	f.Ensure(t.Context(), other)
 	if n := hits.Load(); n != 2 || f.Load(other) != nil {
 		t.Fatalf("%d downloads, want 2", n)
+	}
+	// One that someone tries again by hand is worth waiting for.
+	fail.Store(false)
+	f.refetch(other)
+	f.Ensure(t.Context(), other)
+	if n := hits.Load(); n != 3 || f.Load(other) == nil {
+		t.Fatalf("%d downloads, want 3", n)
 	}
 }
 
@@ -167,7 +201,7 @@ func TestConcurrentFetchesShareOneDownload(t *testing.T) {
 	}))
 	defer srv.Close()
 	f := newFetcher(t)
-	req := Request{Kind: KindProxy, URL: srv.URL + "/sub"}
+	req := download.Request{Kind: download.Nodes, URL: srv.URL + "/sub"}
 
 	var wg, started sync.WaitGroup
 	started.Add(5)
@@ -181,7 +215,7 @@ func TestConcurrentFetchesShareOneDownload(t *testing.T) {
 	}
 	// Let every caller join the flight before the server answers.
 	started.Wait()
-	deadline := time.Now().Add(2 * time.Second)
+	deadline := time.Now().Add(time.Minute)
 	for !f.Running(req) && time.Now().Before(deadline) {
 		time.Sleep(5 * time.Millisecond)
 	}
@@ -205,7 +239,7 @@ func TestFetchGoesOnWithoutTheCallerWhoStartedIt(t *testing.T) {
 	}))
 	defer srv.Close()
 	f := newFetcher(t)
-	req := Request{Kind: KindProxy, URL: srv.URL + "/sub"}
+	req := download.Request{Kind: download.Nodes, URL: srv.URL + "/sub"}
 
 	ctx, leave := context.WithCancel(t.Context())
 	first, second := make(chan error, 1), make(chan error, 1)
@@ -224,9 +258,20 @@ func TestFetchGoesOnWithoutTheCallerWhoStartedIt(t *testing.T) {
 	}
 }
 
+// Services know the client by the version the tests run.
+func TestUserAgentIsUpToDate(t *testing.T) {
+	tools, err := os.ReadFile("../../mise.toml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if version, _ := strings.CutPrefix(UserAgent, "clash.meta/v"); !strings.Contains(string(tools), `"github:MetaCubeX/mihomo" = "`+version+`"`) {
+		t.Errorf("mise.toml has another version of Mihomo than %s", UserAgent)
+	}
+}
+
 func TestFetchSendsMihomoUserAgentAndCustomHeaders(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.UserAgent() != UserAgent || r.Header.Get("X-Token") != "abc" {
+		if r.UserAgent() != UserAgent || r.Header.Get("X-Token") != "abc" || r.Host != "cdn.example" {
 			http.Error(w, "bad headers", http.StatusForbidden)
 			return
 		}
@@ -234,7 +279,8 @@ func TestFetchSendsMihomoUserAgentAndCustomHeaders(t *testing.T) {
 	}))
 	defer srv.Close()
 	f := newFetcher(t)
-	if _, err := f.Fetch(t.Context(), Request{Kind: KindProxy, URL: srv.URL, Header: map[string][]string{"X-Token": {"abc"}}}); err != nil {
+	header := map[string][]string{"X-Token": {"abc"}, "host": {"cdn.example"}}
+	if _, err := f.Fetch(t.Context(), download.Request{Kind: download.Nodes, URL: srv.URL, Header: header}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -242,30 +288,38 @@ func TestFetchSendsMihomoUserAgentAndCustomHeaders(t *testing.T) {
 func TestFetchRejectsEmptyAndOversizedBodies(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/big" {
-			w.Write(make([]byte, limit(KindProxy)+1))
+			w.Write(make([]byte, limit(download.Nodes)+1))
 		}
 	}))
 	defer srv.Close()
 	f := newFetcher(t)
-	if _, err := f.Fetch(t.Context(), Request{Kind: KindProxy, URL: srv.URL + "/empty"}); err == nil {
+	if _, err := f.Fetch(t.Context(), download.Request{Kind: download.Nodes, URL: srv.URL + "/empty"}); err == nil {
 		t.Error("an empty body was accepted")
 	}
-	if _, err := f.Fetch(t.Context(), Request{Kind: KindProxy, URL: srv.URL + "/big"}); err != errTooLarge {
+	if _, err := f.Fetch(t.Context(), download.Request{Kind: download.Nodes, URL: srv.URL + "/big"}); err != errTooLarge {
 		t.Errorf("oversized body: %v", err)
 	}
 }
 
-func TestErrorsDoNotLeakTheURL(t *testing.T) {
-	// A port that refuses connections.
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	addr := l.Addr().String()
-	l.Close()
+// What cannot be read, whatever it does, is no more than a failed download.
+func TestFetchOutlivesItsCheck(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("list")) }))
+	defer srv.Close()
 	f := newFetcher(t)
-	req := Request{Kind: KindProxy, URL: "http://" + addr + "/sub?token=secret-token-value"}
-	_, err = f.Fetch(context.Background(), req)
+	req := download.Request{Kind: download.Nodes, URL: srv.URL, Check: func(body []byte) error { panic("no " + string(body)) }}
+	if _, err := f.Fetch(t.Context(), req); !errors.Is(err, logs.ErrCrash) {
+		t.Errorf("a check that crashes: %v", err)
+	}
+	req.Check = nil
+	if sn, err := f.Fetch(t.Context(), req); err != nil || string(sn.Body) != "list" {
+		t.Errorf("afterwards: %v", err)
+	}
+}
+
+func TestErrorsDoNotLeakTheURL(t *testing.T) {
+	f := newFetcher(t)
+	req := download.Request{Kind: download.Nodes, URL: "http://" + closedPort + "/sub?token=secret-token-value"}
+	_, err := f.Fetch(context.Background(), req)
 	if err == nil {
 		t.Fatal("fetch from a closed port succeeded")
 	}
@@ -277,19 +331,158 @@ func TestErrorsDoNotLeakTheURL(t *testing.T) {
 	}
 }
 
-func TestRequestKey(t *testing.T) {
-	base := Request{Kind: KindProxy, URL: "https://example.com/sub"}
-	withHeader := Request{Kind: KindProxy, URL: base.URL, Header: map[string][]string{"Authorization": {"a"}}}
-	sameHeaderOtherCase := Request{Kind: KindProxy, URL: base.URL, Header: map[string][]string{"authorization": {"a"}}}
-	otherKind := Request{Kind: KindRule, URL: base.URL}
-	if base.Key() == withHeader.Key() {
-		t.Error("headers are not part of the key")
+// Whoever comes to ask elsewhere keeps the copy there is until something comes
+// from there.
+func TestAnotherWay(t *testing.T) {
+	var fail atomic.Bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if fail.Load() {
+			http.Error(w, "down", http.StatusBadGateway)
+			return
+		}
+		io.WriteString(w, r.URL.Path)
+	}))
+	defer srv.Close()
+	f := newFetcher(t)
+	from := func(path string) download.Request {
+		return download.Request{Kind: download.Nodes, For: "me", URL: srv.URL + path}
 	}
-	if withHeader.Key() != sameHeaderOtherCase.Key() {
-		t.Error("header names should be case-insensitive")
+	has := func(want string) {
+		t.Helper()
+		if sn := f.Load(from("/a")); sn == nil || string(sn.Body) != want {
+			t.Errorf("the copy is %+v, want %s", sn, want)
+		}
 	}
-	if base.Key() == otherKind.Key() {
-		t.Error("the kind is not part of the key")
+	f.Fetch(t.Context(), from("/a"))
+	if f.Outdated(from("/a"), time.Hour) || !f.Outdated(from("/b"), time.Hour) {
+		t.Error("what comes from elsewhere is current, or what is current is not")
+	}
+	fail.Store(true)
+	f.Fetch(t.Context(), from("/b"))
+	if has("/a"); !f.Outdated(from("/b"), time.Hour) {
+		t.Error("a failure made the old copy current")
+	}
+	fail.Store(false)
+	f.Fetch(t.Context(), from("/b"))
+	if has("/b"); f.Outdated(from("/b"), time.Hour) {
+		t.Error("the new copy is outdated")
+	}
+}
+
+// Whoever says what they want has it, with as few downloads as can be. What
+// someone looked at becomes their copy, if it is good for them.
+func TestObtain(t *testing.T) {
+	var fail atomic.Bool
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		if fail.Load() {
+			http.Error(w, "down", http.StatusBadGateway)
+			return
+		}
+		io.WriteString(w, r.URL.Path)
+	}))
+	defer srv.Close()
+	f := newFetcher(t)
+	seen := download.Request{Kind: download.Nodes, URL: srv.URL + "/sub"}
+	mine := seen
+	mine.For = "me"
+	obtain := func(what string, req download.Request, age time.Duration, downloads int32) *store.Snapshot {
+		t.Helper()
+		before := hits.Load()
+		f.Obtain(req, seen, age)
+		for deadline := time.Now().Add(time.Minute); f.Running(req) && time.Now().Before(deadline); {
+			time.Sleep(time.Millisecond)
+		}
+		if n := hits.Load() - before; n != downloads {
+			t.Errorf("%s: %d downloads, want %d", what, n, downloads)
+		}
+		return f.Load(req)
+	}
+	if sn := obtain("nothing there", mine, time.Hour, 1); sn == nil || string(sn.Body) != "/sub" {
+		t.Errorf("nothing there: %+v", sn)
+	}
+	f.Fetch(t.Context(), seen)
+	if sn := obtain("the copy is current", mine, time.Hour, 0); sn == nil || string(sn.Body) != "/sub" {
+		t.Errorf("the copy is current: %+v", sn)
+	}
+	yours, picky := mine, mine
+	yours.For, picky.For = "you", "nobody"
+	picky.Check = func([]byte) error { return errors.New("no") }
+	if sn := obtain("what was seen is no good", picky, time.Hour, 1); sn != nil {
+		t.Errorf("no good, but %+v", sn)
+	}
+	if obtain("what was seen is too old", yours, 0, 1); f.State(seen) == nil {
+		t.Error("taken although it is too old")
+	}
+	theirs := mine
+	theirs.For = "them"
+	if sn := obtain("what was seen", theirs, time.Hour, 0); sn == nil || string(sn.Body) != "/sub" || f.State(seen) != nil {
+		t.Errorf("not taken: %+v, %+v", sn, f.State(seen))
+	}
+
+	// Someone tries another address, which does not work, and goes back.
+	fail.Store(true)
+	other := mine
+	other.URL += "2"
+	if sn := obtain("another address", other, time.Hour, 1); sn == nil || string(sn.Body) != "/sub" || sn.Error == "" {
+		t.Errorf("another address: %+v", sn)
+	}
+	fail.Store(false)
+	if sn := obtain("the address from before", mine, time.Hour, 1); sn == nil || sn.Error != "" {
+		t.Errorf("the address from before: %+v", sn)
+	}
+	// What was there to see before that failed is better than nothing.
+	f.Fetch(t.Context(), seen)
+	fail.Store(true)
+	f.Fetch(t.Context(), seen)
+	late := mine
+	late.For = "late"
+	if sn := obtain("what was seen before it failed", late, time.Hour, 1); sn == nil || string(sn.Body) != "/sub" || sn.Error == "" {
+		t.Errorf("what was seen before it failed: %+v", sn)
+	}
+}
+
+// Without room on the disk, nothing that is downloaded can be kept. That is no
+// reason to download it again whenever someone looks.
+func TestDownloadsThatCannotBeKept(t *testing.T) {
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		hits.Add(1)
+		io.WriteString(w, "body")
+	}))
+	defer srv.Close()
+	f := newFetcher(t)
+	full := func(yes int) {
+		t.Helper()
+		if _, err := f.store.DB().Exec(fmt.Sprintf(`PRAGMA query_only = %d`, yes)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fresh, had := download.Request{Kind: download.Rules, URL: srv.URL + "/new"}, download.Request{Kind: download.Rules, URL: srv.URL + "/old"}
+	f.Fetch(t.Context(), had)
+	full(1)
+	hits.Store(0)
+	for _, req := range []download.Request{fresh, had} {
+		if _, err := f.Fetch(t.Context(), req); !errors.Is(err, store.ErrStorage) {
+			t.Errorf("%s: %v", req.URL, err)
+		}
+		if sn := f.State(req); sn == nil || sn.Error != store.ErrStorage.Error() || sn.Attempted == 0 || (sn.Fetched > 0) != (req.URL == had.URL) {
+			t.Errorf("%s: %+v", req.URL, sn)
+		}
+		if f.Prefetch(req, 0) {
+			t.Errorf("%s: downloaded again", req.URL)
+		}
+		f.Ensure(t.Context(), req)
+	}
+	if n := hits.Load(); n != 2 {
+		t.Errorf("%d downloads, want 2", n)
+	}
+	full(0)
+	for _, req := range []download.Request{fresh, had} {
+		if _, err := f.Fetch(t.Context(), req); err != nil || f.State(req).Error != "" {
+			t.Errorf("with room again: %v %+v", err, f.State(req))
+		}
 	}
 }
 
@@ -301,25 +494,146 @@ func TestPrefetchSkipsInvalidAndKnownURLs(t *testing.T) {
 	}))
 	defer srv.Close()
 	f := newFetcher(t)
-	if f.Prefetch(Request{Kind: KindProxy, URL: "ftp://example.com/x"}) {
+	if f.Prefetch(download.Request{Kind: download.Nodes, URL: "ftp://example.com/x"}, time.Hour) {
 		t.Error("prefetch started for a non-http URL")
 	}
-	req := Request{Kind: KindProxy, URL: srv.URL + "/sub"}
-	if !f.Prefetch(req) {
+	req := download.Request{Kind: download.Nodes, URL: srv.URL + "/sub"}
+	if !f.Prefetch(req, time.Hour) {
 		t.Fatal("prefetch did not start")
 	}
-	deadline := time.Now().Add(2 * time.Second)
+	deadline := time.Now().Add(time.Minute)
 	for (f.Running(req) || f.Load(req) == nil) && time.Now().Before(deadline) {
 		time.Sleep(5 * time.Millisecond)
 	}
 	if f.Load(req) == nil {
 		t.Fatal("prefetch did not store a copy")
 	}
-	if f.Prefetch(req) {
+	if f.Prefetch(req, time.Hour) {
 		t.Error("prefetch ran again although a copy exists")
 	}
 	if n := hits.Load(); n != 1 {
 		t.Fatalf("%d downloads, want 1", n)
+	}
+	if !f.Prefetch(req, 0) {
+		t.Error("prefetch did not replace a copy that is too old")
+	}
+}
+
+// A clock that was set back leaves copies and failures from the future. They
+// are as old as can be, or nothing would be downloaded until then.
+func TestTimesToCome(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, "body") }))
+	defer srv.Close()
+	f := newFetcher(t)
+	req := download.Request{Kind: download.Rules, URL: srv.URL + "/list"}
+	if !f.Outdated(req, time.Hour) {
+		t.Error("no copy at all is current")
+	}
+	for at, outdated := range map[time.Duration]bool{-time.Minute: false, -2 * time.Hour: true, 24 * time.Hour: true} {
+		when := time.Now().Add(at).Unix()
+		if err := f.store.PutSnapshot(&store.Snapshot{Key: req.Key(), Way: req.Way(), Fetched: when, Attempted: when, Body: []byte("x")}); err != nil {
+			t.Fatal(err)
+		}
+		if got := f.Outdated(req, time.Hour); got != outdated {
+			t.Errorf("a copy of %v: outdated = %v", at, got)
+		}
+	}
+	for name, get := range map[string]func(download.Request){
+		"ensure":   func(r download.Request) { f.Ensure(t.Context(), r) },
+		"prefetch": func(r download.Request) { f.Prefetch(r, time.Hour); f.Fetch(t.Context(), r) },
+	} {
+		r := download.Request{Kind: download.Rules, URL: srv.URL + "/" + name}
+		f.store.FailSnapshot(r.Key(), time.Now().Add(24*time.Hour).Unix(), "超时")
+		get(r)
+		if f.Load(r) == nil {
+			t.Errorf("%s waits for a failure to come", name)
+		}
+	}
+}
+
+// Someone sets a proxy because the download hangs without one.
+func TestAnotherWayWhileOneHangs(t *testing.T) {
+	asked := make(chan struct{}, 1)
+	hangs := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		asked <- struct{}{}
+		<-r.Context().Done()
+	}))
+	defer hangs.Close()
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, "body") }))
+	defer proxy.Close()
+	f := newFetcher(t)
+	direct := download.Request{Kind: download.Nodes, For: "me", URL: hangs.URL + "/sub"}
+	first := make(chan error, 1)
+	go func() { _, err := f.Fetch(t.Context(), direct); first <- err }()
+	<-asked
+	through := direct
+	through.Proxy = proxy.URL
+	seen := through
+	seen.For = ""
+	f.Obtain(through, seen, time.Hour)
+	if !f.Running(direct) {
+		t.Error("nothing is running")
+	}
+	if err := <-first; err != nil {
+		t.Errorf("whoever waited for the first way got %v", err)
+	}
+	if sn := f.Load(direct); sn == nil || string(sn.Body) != "body" || sn.Error != "" {
+		t.Errorf("snapshot = %+v", sn)
+	}
+	if f.Running(direct) || len(asked) > 0 {
+		t.Error("the way that hangs was not left")
+	}
+}
+
+// They go back at once, before the first way is left.
+func TestThereAndBack(t *testing.T) {
+	var hits atomic.Int32
+	asked := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if hits.Add(1) == 1 {
+			close(asked)
+			<-r.Context().Done()
+			return
+		}
+		io.WriteString(w, "body")
+	}))
+	defer srv.Close()
+	f := newFetcher(t)
+	direct := download.Request{Kind: download.Nodes, For: "me", URL: srv.URL + "/sub"}
+	first := make(chan error, 1)
+	go func() { _, err := f.Fetch(t.Context(), direct); first <- err }()
+	<-asked
+	other, seen := direct, direct
+	other.URL += "2"
+	seen.For = ""
+	f.Obtain(other, seen, time.Hour)
+	f.Obtain(direct, seen, time.Hour)
+	if err := <-first; err != nil {
+		t.Errorf("whoever waited got %v", err)
+	}
+	if sn, err := f.Fetch(t.Context(), direct); err != nil || string(sn.Body) != "body" || sn.Way != direct.Way() {
+		t.Errorf("%v, snapshot = %+v", err, sn)
+	}
+}
+
+// An entry changes while a download for it is checked, which has nothing for
+// what it was before.
+func TestObtainDuringTheCheck(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, "body") }))
+	defer srv.Close()
+	f := newFetcher(t)
+	now := download.Request{Kind: download.Nodes, For: "me", URL: srv.URL + "/sub"}
+	before, seen := now, now
+	seen.For = ""
+	before.Check = func([]byte) error {
+		f.Obtain(now, seen, time.Hour)
+		return errors.New("no")
+	}
+	if _, err := f.Fetch(t.Context(), before); err != nil {
+		t.Errorf("whoever waited got %v", err)
+	}
+	if sn := f.State(now); sn == nil || sn.Fetched == 0 || sn.Error != "" {
+		t.Errorf("snapshot = %+v", sn)
 	}
 }
 
@@ -332,37 +646,9 @@ func TestFetchThroughAProxy(t *testing.T) {
 	}))
 	defer proxy.Close()
 	f := newFetcher(t)
-	req := Request{Kind: KindProxy, URL: "http://sub.invalid/x?token=t", Proxy: proxy.URL}
+	req := download.Request{Kind: download.Nodes, URL: "http://sub.invalid/x?token=t", Proxy: proxy.URL}
 	sn, err := f.Fetch(t.Context(), req)
 	if err != nil || string(sn.Body) != "proxies: []\n" || asked.Load() != "http://sub.invalid/x?token=t" {
 		t.Fatalf("fetch through the proxy: %v %v", err, asked.Load())
-	}
-	// The way a copy came is not part of what it is.
-	if req.Key() != (Request{Kind: KindProxy, URL: req.URL}).Key() {
-		t.Error("the proxy is part of the key")
-	}
-
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	closed := "http://" + l.Addr().String()
-	l.Close()
-	_, err = f.Fetch(t.Context(), Request{Kind: KindProxy, URL: "http://sub.invalid/y", Proxy: closed})
-	if err == nil || !strings.HasPrefix(err.Error(), "通过代理无法连接") {
-		t.Errorf("unreachable proxy: %v", err)
-	}
-}
-
-func TestParseProxy(t *testing.T) {
-	for _, ok := range []string{"http://127.0.0.1:7890", "https://proxy.example", "socks5://u:p@10.0.0.1:1080", "socks5h://h:1"} {
-		if _, err := ParseProxy(ok); err != nil {
-			t.Errorf("%s: %v", ok, err)
-		}
-	}
-	for _, bad := range []string{"127.0.0.1:7890", "ftp://h:21", "http://", "socks5:/h"} {
-		if _, err := ParseProxy(bad); err == nil {
-			t.Errorf("%s accepted", bad)
-		}
 	}
 }

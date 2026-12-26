@@ -12,6 +12,7 @@ import type { ComponentProps, ReactNode } from 'react'
 import { cn } from '@/lib/utils'
 
 import { Button } from './button'
+import { FieldContext, useField } from './field'
 import { fieldLook } from './input'
 
 const floating =
@@ -26,6 +27,7 @@ export function PopoverContent({
   className,
   align = 'start',
   sideOffset = 6,
+  children,
   ...props
 }: ComponentProps<typeof P.Content>) {
   return (
@@ -35,7 +37,10 @@ export function PopoverContent({
         sideOffset={sideOffset}
         className={cn(floating, 'w-72 p-3', className)}
         {...props}
-      />
+      >
+        {/* A field the popover opens from is not one of its own. */}
+        <FieldContext value={null}>{children}</FieldContext>
+      </P.Content>
     </P.Portal>
   )
 }
@@ -222,6 +227,8 @@ export interface Option<V extends string = string> {
   hint?: string
   /** Shown before the label in a Segmented. */
   icon?: ReactNode
+  /** Shown behind the label in a Segmented. */
+  mark?: ReactNode
 }
 
 /** Radix takes '' for no choice at all, so the option '' goes by another name there. */
@@ -248,7 +255,6 @@ export function Select<V extends string>({
   className?: string
   disabled?: boolean
   size?: 'default' | 'sm'
-  id?: string
   'aria-label'?: string
 }) {
   return (
@@ -258,6 +264,7 @@ export function Select<V extends string>({
       disabled={disabled ?? false}
     >
       <S.Trigger
+        {...useField()}
         className={cn(
           fieldLook,
           'flex items-center justify-between gap-2 data-[placeholder]:text-muted-foreground [&>span]:truncate',
@@ -304,8 +311,9 @@ export function Select<V extends string>({
 export function Switch({ className, ...props }: ComponentProps<typeof SW.Root>) {
   return (
     <SW.Root
+      {...useField()}
       className={cn(
-        'peer inline-flex h-5 w-9 shrink-0 items-center rounded-full border border-transparent shadow-xs transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-ring/40 disabled:cursor-not-allowed disabled:opacity-50 data-[state=checked]:bg-primary data-[state=unchecked]:bg-input',
+        'finger inline-flex h-5 w-9 shrink-0 items-center rounded-full border border-transparent shadow-xs transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-ring/40 disabled:cursor-not-allowed disabled:opacity-50 data-[state=checked]:bg-primary data-[state=unchecked]:bg-input',
         className,
       )}
       {...props}
@@ -323,31 +331,43 @@ export function Segmented<V extends string>({
   options,
   className,
   size = 'default',
+  full = false,
+  ...rest
 }: {
   value: string
   onChange: (v: V) => void
   options: Option<V>[]
+  /** Unless a field around it says what it is for. */
+  'aria-label'?: string
   className?: string
   size?: 'default' | 'sm'
+  /** As wide as what it is in, for what the rest of a form depends on. */
+  full?: boolean
 }) {
   return (
     <TG.Root
+      {...rest}
       type="single"
       value={toRadix(value, options)}
       onValueChange={(v) => v && onChange(fromRadix(v))}
-      className={cn('inline-flex items-center gap-0.5 rounded-lg bg-muted p-0.5', className)}
+      className={cn(
+        'inline-flex items-center gap-0.5 rounded-lg bg-muted p-0.5',
+        full && 'flex w-full [&>button]:h-8 [&>button]:flex-1',
+        className,
+      )}
     >
       {options.map((o) => (
         <TG.Item
           key={o.value}
           value={o.value || EMPTY}
           className={cn(
-            'inline-flex items-center justify-center gap-1.5 rounded-md px-2.5 font-medium whitespace-nowrap text-muted-foreground transition outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/40 disabled:pointer-events-none disabled:opacity-60 data-[state=on]:bg-card data-[state=on]:text-foreground data-[state=on]:shadow-sm [&_svg]:size-3.5',
+            'inline-flex items-center justify-center gap-1.5 rounded-md px-2.5 font-medium whitespace-nowrap text-muted-foreground transition outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/40 disabled:pointer-events-none disabled:opacity-60 data-[state=on]:bg-raised data-[state=on]:text-foreground data-[state=on]:shadow-sm [&_svg]:size-3.5',
             size === 'sm' ? 'h-6 text-xs' : 'h-7 text-[13px]',
           )}
         >
           {o.icon}
-          {o.label}
+          <span>{o.label}</span>
+          {o.mark}
         </TG.Item>
       ))}
     </TG.Root>

@@ -2,18 +2,18 @@
 // rule lists Mio downloads and lists written by hand. A profile's rules
 // match on one through a rule-provider whose url is the set's address,
 // mio://rulesets/<id>; Mio builds the rules in when compiling, written for
-// Mihomo whatever format the list came in, so devices never see the address.
+// the client whatever format the list came in, so devices never see the
+// address.
 package ruleset
 
 import (
 	"errors"
-	"net/url"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/imbytecat/mio/internal/download"
 	"github.com/imbytecat/mio/internal/rule"
-	"github.com/imbytecat/mio/internal/upstream"
 )
 
 // Scheme starts the address of a set.
@@ -37,22 +37,17 @@ const (
 	Manual Kind = "manual"
 )
 
-// Behaviors are what Mihomo matches a set as: domains, IP ranges or rules
-// of any type, fastest first.
-var Behaviors = []string{"domain", "ipcidr", "classical"}
-
 // Spec is everything about a set but its identity.
 type Spec struct {
-	Name     string `json:"name"`
-	Kind     Kind   `json:"kind"`
-	Behavior string `json:"behavior"`
+	Name string `json:"name"`
+	Kind Kind   `json:"kind"`
 	// Note says what the set is for.
 	Note string `json:"note,omitempty"`
 	// A remote list, downloaded every Interval seconds (0 means daily).
 	URL      string `json:"url,omitempty"`
 	Interval int    `json:"interval,omitempty"`
 	// Text is a manual list as written, one rule per line. Lines starting
-	// with # are comments.
+	// with # are comments. A file that has it another way is put into lines.
 	Text string `json:"text,omitempty"`
 }
 
@@ -75,7 +70,7 @@ func (s *Spec) Clean() {
 	s.URL = strings.TrimSpace(s.URL)
 	if s.Kind == Manual {
 		s.URL, s.Interval = "", 0
-		s.Text = cleanText(s.Text)
+		s.Text = cleanText(rule.InLines(s.Text))
 	} else {
 		s.Text = ""
 	}
@@ -90,8 +85,7 @@ func cleanText(text string) string {
 	return strings.Trim(strings.Join(lines, "\n"), "\n")
 }
 
-// Validate reports the first problem of a cleaned spec. Whether a manual
-// list has rules for its behavior is for whoever reads lists to say.
+// Validate reports the first problem of a cleaned spec.
 func (s Spec) Validate() error {
 	switch {
 	case s.Name == "":
@@ -101,13 +95,10 @@ func (s Spec) Validate() error {
 	case strings.Contains(s.Name, ","):
 		// Rules name the set between commas.
 		return errors.New("名称不能包含英文逗号")
-	case !slices.Contains(Behaviors, s.Behavior):
-		return errors.New("内容类型只能是域名、IP 段或完整规则")
 	}
 	switch s.Kind {
 	case Remote:
-		u, err := url.Parse(s.URL)
-		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		if !download.ValidURL(s.URL) {
 			return errors.New("请输入有效的 HTTP 或 HTTPS 地址")
 		}
 		if s.Interval < 0 {
@@ -117,43 +108,44 @@ func (s Spec) Validate() error {
 		if s.Text == "" {
 			return errors.New("至少写一条规则")
 		}
+		return s.Local().usable()
 	default:
 		return errors.New("规则集只能下载或手写")
 	}
 	return nil
 }
 
-// Lines are the lines of a manual list.
-func (s Spec) Lines() []string { return strings.Split(s.Text, "\n") }
+// Local reads a manual list.
+func (s Spec) Local() *Set { return ReadLines(strings.Split(s.Text, "\n")) }
 
-// Request is the download of a remote list.
-func (s Spec) Request() upstream.Request {
-	return upstream.Request{Kind: upstream.KindRule, URL: s.URL, Check: check}
+// Download is how a remote list comes; ok is false for one written by hand.
+func (s Spec) Download() (req download.Request, ok bool) {
+	return download.Request{Kind: download.Rules, URL: s.URL, Check: s.Check}, s.Kind == Remote
 }
 
-// check fails for a download that is no list of rules.
-func check(body []byte) error {
-	list, err := rule.Parse(body)
-	if err != nil || len(list.Rules) > 0 {
+// Check fails for a download that is no list of rules.
+func (Spec) Check(body []byte) error {
+	set, err := Read(body)
+	if err != nil {
 		return err
 	}
-	return errors.New("没有可以识别的规则：" + list.Skipped[0].Reason)
+	return set.usable()
 }
 
 // Same reports whether two specs give devices the same rules: the same
-// address, or the same lines comments aside, read as the same behavior.
+// address, or the same lines comments aside.
 func (s Spec) Same(o Spec) bool {
-	if s.Kind != o.Kind || s.Behavior != o.Behavior {
+	if s.Kind != o.Kind {
 		return false
 	}
 	if s.Kind == Remote {
 		return s.URL == o.URL
 	}
-	return slices.Equal(rules(s.Text), rules(o.Text))
+	return slices.Equal(lines(s.Text), lines(o.Text))
 }
 
-// rules are the lines of a list that are not blank or comments.
-func rules(text string) []string {
+// lines are those of a list that are not blank or comments.
+func lines(text string) []string {
 	var out []string
 	for line := range strings.SplitSeq(text, "\n") {
 		if line = strings.TrimSpace(line); line != "" && !strings.HasPrefix(line, "#") {

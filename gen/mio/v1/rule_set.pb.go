@@ -70,83 +70,28 @@ func (RuleSetKind) EnumDescriptor() ([]byte, []int) {
 	return file_mio_v1_rule_set_proto_rawDescGZIP(), []int{0}
 }
 
-type RuleBehavior int32
-
-const (
-	RuleBehavior_RULE_BEHAVIOR_UNSPECIFIED RuleBehavior = 0
-	RuleBehavior_RULE_BEHAVIOR_DOMAIN      RuleBehavior = 1
-	RuleBehavior_RULE_BEHAVIOR_IPCIDR      RuleBehavior = 2
-	RuleBehavior_RULE_BEHAVIOR_CLASSICAL   RuleBehavior = 3
-)
-
-// Enum value maps for RuleBehavior.
-var (
-	RuleBehavior_name = map[int32]string{
-		0: "RULE_BEHAVIOR_UNSPECIFIED",
-		1: "RULE_BEHAVIOR_DOMAIN",
-		2: "RULE_BEHAVIOR_IPCIDR",
-		3: "RULE_BEHAVIOR_CLASSICAL",
-	}
-	RuleBehavior_value = map[string]int32{
-		"RULE_BEHAVIOR_UNSPECIFIED": 0,
-		"RULE_BEHAVIOR_DOMAIN":      1,
-		"RULE_BEHAVIOR_IPCIDR":      2,
-		"RULE_BEHAVIOR_CLASSICAL":   3,
-	}
-)
-
-func (x RuleBehavior) Enum() *RuleBehavior {
-	p := new(RuleBehavior)
-	*p = x
-	return p
-}
-
-func (x RuleBehavior) String() string {
-	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
-}
-
-func (RuleBehavior) Descriptor() protoreflect.EnumDescriptor {
-	return file_mio_v1_rule_set_proto_enumTypes[1].Descriptor()
-}
-
-func (RuleBehavior) Type() protoreflect.EnumType {
-	return &file_mio_v1_rule_set_proto_enumTypes[1]
-}
-
-func (x RuleBehavior) Number() protoreflect.EnumNumber {
-	return protoreflect.EnumNumber(x)
-}
-
-// Deprecated: Use RuleBehavior.Descriptor instead.
-func (RuleBehavior) EnumDescriptor() ([]byte, []int) {
-	return file_mio_v1_rule_set_proto_rawDescGZIP(), []int{1}
-}
-
 type SkipKind int32
 
 const (
 	SkipKind_SKIP_KIND_UNSPECIFIED SkipKind = 0
-	SkipKind_SKIP_KIND_MISFIT      SkipKind = 1
-	SkipKind_SKIP_KIND_UNSUPPORTED SkipKind = 2
-	SkipKind_SKIP_KIND_INVALID     SkipKind = 3
-	SkipKind_SKIP_KIND_IGNORED     SkipKind = 4
+	SkipKind_SKIP_KIND_UNSUPPORTED SkipKind = 1
+	SkipKind_SKIP_KIND_INVALID     SkipKind = 2
+	SkipKind_SKIP_KIND_IGNORED     SkipKind = 3
 )
 
 // Enum value maps for SkipKind.
 var (
 	SkipKind_name = map[int32]string{
 		0: "SKIP_KIND_UNSPECIFIED",
-		1: "SKIP_KIND_MISFIT",
-		2: "SKIP_KIND_UNSUPPORTED",
-		3: "SKIP_KIND_INVALID",
-		4: "SKIP_KIND_IGNORED",
+		1: "SKIP_KIND_UNSUPPORTED",
+		2: "SKIP_KIND_INVALID",
+		3: "SKIP_KIND_IGNORED",
 	}
 	SkipKind_value = map[string]int32{
 		"SKIP_KIND_UNSPECIFIED": 0,
-		"SKIP_KIND_MISFIT":      1,
-		"SKIP_KIND_UNSUPPORTED": 2,
-		"SKIP_KIND_INVALID":     3,
-		"SKIP_KIND_IGNORED":     4,
+		"SKIP_KIND_UNSUPPORTED": 1,
+		"SKIP_KIND_INVALID":     2,
+		"SKIP_KIND_IGNORED":     3,
 	}
 )
 
@@ -161,11 +106,11 @@ func (x SkipKind) String() string {
 }
 
 func (SkipKind) Descriptor() protoreflect.EnumDescriptor {
-	return file_mio_v1_rule_set_proto_enumTypes[2].Descriptor()
+	return file_mio_v1_rule_set_proto_enumTypes[1].Descriptor()
 }
 
 func (SkipKind) Type() protoreflect.EnumType {
-	return &file_mio_v1_rule_set_proto_enumTypes[2]
+	return &file_mio_v1_rule_set_proto_enumTypes[1]
 }
 
 func (x SkipKind) Number() protoreflect.EnumNumber {
@@ -174,20 +119,23 @@ func (x SkipKind) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use SkipKind.Descriptor instead.
 func (SkipKind) EnumDescriptor() ([]byte, []int) {
-	return file_mio_v1_rule_set_proto_rawDescGZIP(), []int{2}
+	return file_mio_v1_rule_set_proto_rawDescGZIP(), []int{1}
 }
 
 type RuleSetSpec struct {
-	state           protoimpl.MessageState `protogen:"open.v1"`
-	Name            string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	Kind            RuleSetKind            `protobuf:"varint,2,opt,name=kind,proto3,enum=mio.v1.RuleSetKind" json:"kind,omitempty"`
-	Behavior        RuleBehavior           `protobuf:"varint,3,opt,name=behavior,proto3,enum=mio.v1.RuleBehavior" json:"behavior,omitempty"`
-	Note            string                 `protobuf:"bytes,4,opt,name=note,proto3" json:"note,omitempty"`
-	Url             string                 `protobuf:"bytes,5,opt,name=url,proto3" json:"url,omitempty"`
-	IntervalSeconds int32                  `protobuf:"varint,6,opt,name=interval_seconds,json=intervalSeconds,proto3" json:"interval_seconds,omitempty"`
-	Text            string                 `protobuf:"bytes,7,opt,name=text,proto3" json:"text,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Name  string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Kind  RuleSetKind            `protobuf:"varint,2,opt,name=kind,proto3,enum=mio.v1.RuleSetKind" json:"kind,omitempty"`
+	// What the set is for.
+	Note string `protobuf:"bytes,3,opt,name=note,proto3" json:"note,omitempty"`
+	Url  string `protobuf:"bytes,4,opt,name=url,proto3" json:"url,omitempty"`
+	// Zero selects the default refresh interval.
+	IntervalSeconds int32 `protobuf:"varint,5,opt,name=interval_seconds,json=intervalSeconds,proto3" json:"interval_seconds,omitempty"`
+	// The rules of a manual set, one per line. A file that has them another way
+	// is put into lines.
+	Text          string `protobuf:"bytes,6,opt,name=text,proto3" json:"text,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *RuleSetSpec) Reset() {
@@ -234,13 +182,6 @@ func (x *RuleSetSpec) GetKind() RuleSetKind {
 	return RuleSetKind_RULE_SET_KIND_UNSPECIFIED
 }
 
-func (x *RuleSetSpec) GetBehavior() RuleBehavior {
-	if x != nil {
-		return x.Behavior
-	}
-	return RuleBehavior_RULE_BEHAVIOR_UNSPECIFIED
-}
-
 func (x *RuleSetSpec) GetNote() string {
 	if x != nil {
 		return x.Note
@@ -270,14 +211,18 @@ func (x *RuleSetSpec) GetText() string {
 }
 
 type RuleSet struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	Spec          *RuleSetSpec           `protobuf:"bytes,2,opt,name=spec,proto3" json:"spec,omitempty"`
-	Created       int64                  `protobuf:"varint,3,opt,name=created,proto3" json:"created,omitempty"`
-	Updated       int64                  `protobuf:"varint,4,opt,name=updated,proto3" json:"updated,omitempty"`
-	State         *SourceState           `protobuf:"bytes,5,opt,name=state,proto3" json:"state,omitempty"`
-	Resolves      bool                   `protobuf:"varint,6,opt,name=resolves,proto3" json:"resolves,omitempty"`
-	Users         []string               `protobuf:"bytes,7,rep,name=users,proto3" json:"users,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Id    string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	// Goes up with every change of the spec.
+	Rev     int64        `protobuf:"varint,2,opt,name=rev,proto3" json:"rev,omitempty"`
+	Spec    *RuleSetSpec `protobuf:"bytes,3,opt,name=spec,proto3" json:"spec,omitempty"`
+	Created int64        `protobuf:"varint,4,opt,name=created,proto3" json:"created,omitempty"`
+	Updated int64        `protobuf:"varint,5,opt,name=updated,proto3" json:"updated,omitempty"`
+	State   *SourceState `protobuf:"bytes,6,opt,name=state,proto3" json:"state,omitempty"`
+	// Whether matching on it looks up the addresses of names. It may as long as
+	// nobody knows what is in it.
+	Resolves      bool     `protobuf:"varint,7,opt,name=resolves,proto3" json:"resolves,omitempty"`
+	Users         []string `protobuf:"bytes,8,rep,name=users,proto3" json:"users,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -317,6 +262,13 @@ func (x *RuleSet) GetId() string {
 		return x.Id
 	}
 	return ""
+}
+
+func (x *RuleSet) GetRev() int64 {
+	if x != nil {
+		return x.Rev
+	}
+	return 0
 }
 
 func (x *RuleSet) GetSpec() *RuleSetSpec {
@@ -362,9 +314,11 @@ func (x *RuleSet) GetUsers() []string {
 }
 
 type RuleSetEntry struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Entry         string                 `protobuf:"bytes,1,opt,name=entry,proto3" json:"entry,omitempty"`
-	From          string                 `protobuf:"bytes,2,opt,name=from,proto3" json:"from,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The rule as Clash has it.
+	Rule string `protobuf:"bytes,1,opt,name=rule,proto3" json:"rule,omitempty"`
+	// What the list has for it, if that is something else.
+	From          string `protobuf:"bytes,2,opt,name=from,proto3" json:"from,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -399,9 +353,9 @@ func (*RuleSetEntry) Descriptor() ([]byte, []int) {
 	return file_mio_v1_rule_set_proto_rawDescGZIP(), []int{2}
 }
 
-func (x *RuleSetEntry) GetEntry() string {
+func (x *RuleSetEntry) GetRule() string {
 	if x != nil {
-		return x.Entry
+		return x.Rule
 	}
 	return ""
 }
@@ -649,10 +603,12 @@ func (x *CreateRuleSetResponse) GetRuleSet() *RuleSet {
 	return nil
 }
 
+// Fails with ABORTED when the rule set has another revision.
 type UpdateRuleSetRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	Spec          *RuleSetSpec           `protobuf:"bytes,2,opt,name=spec,proto3" json:"spec,omitempty"`
+	Rev           int64                  `protobuf:"varint,2,opt,name=rev,proto3" json:"rev,omitempty"`
+	Spec          *RuleSetSpec           `protobuf:"bytes,3,opt,name=spec,proto3" json:"spec,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -692,6 +648,13 @@ func (x *UpdateRuleSetRequest) GetId() string {
 		return x.Id
 	}
 	return ""
+}
+
+func (x *UpdateRuleSetRequest) GetRev() int64 {
+	if x != nil {
+		return x.Rev
+	}
+	return 0
 }
 
 func (x *UpdateRuleSetRequest) GetSpec() *RuleSetSpec {
@@ -914,9 +877,12 @@ func (x *RefreshRuleSetResponse) GetRuleSet() *RuleSet {
 }
 
 type PreviewRuleSetRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Spec          *RuleSetSpec           `protobuf:"bytes,1,opt,name=spec,proto3" json:"spec,omitempty"`
-	Query         string                 `protobuf:"bytes,2,opt,name=query,proto3" json:"query,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Spec  *RuleSetSpec           `protobuf:"bytes,1,opt,name=spec,proto3" json:"spec,omitempty"`
+	Query string                 `protobuf:"bytes,2,opt,name=query,proto3" json:"query,omitempty"`
+	// The rule set the spec is for, if there is one. Mio's copy of it is used as
+	// long as the spec has it come from the same place.
+	Id            string `protobuf:"bytes,3,opt,name=id,proto3" json:"id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -965,17 +931,20 @@ func (x *PreviewRuleSetRequest) GetQuery() string {
 	return ""
 }
 
+func (x *PreviewRuleSetRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
 type PreviewRuleSetResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	State *SourceState           `protobuf:"bytes,1,opt,name=state,proto3" json:"state,omitempty"`
-	Fit   RuleBehavior           `protobuf:"varint,2,opt,name=fit,proto3,enum=mio.v1.RuleBehavior" json:"fit,omitempty"`
-	// Counts by configuration behavior name.
-	Keeps         map[string]int32 `protobuf:"bytes,3,rep,name=keeps,proto3" json:"keeps,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"varint,2,opt,name=value"`
-	Converted     int32            `protobuf:"varint,4,opt,name=converted,proto3" json:"converted,omitempty"`
-	Resolves      bool             `protobuf:"varint,5,opt,name=resolves,proto3" json:"resolves,omitempty"`
-	Matched       int32            `protobuf:"varint,6,opt,name=matched,proto3" json:"matched,omitempty"`
-	Entries       []*RuleSetEntry  `protobuf:"bytes,7,rep,name=entries,proto3" json:"entries,omitempty"`
-	Skipped       []*SkippedRules  `protobuf:"bytes,8,rep,name=skipped,proto3" json:"skipped,omitempty"`
+	// How many rules the query finds. Entries has the first of them.
+	Matched       int32           `protobuf:"varint,2,opt,name=matched,proto3" json:"matched,omitempty"`
+	Entries       []*RuleSetEntry `protobuf:"bytes,3,rep,name=entries,proto3" json:"entries,omitempty"`
+	Skipped       []*SkippedRules `protobuf:"bytes,4,rep,name=skipped,proto3" json:"skipped,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1017,34 +986,6 @@ func (x *PreviewRuleSetResponse) GetState() *SourceState {
 	return nil
 }
 
-func (x *PreviewRuleSetResponse) GetFit() RuleBehavior {
-	if x != nil {
-		return x.Fit
-	}
-	return RuleBehavior_RULE_BEHAVIOR_UNSPECIFIED
-}
-
-func (x *PreviewRuleSetResponse) GetKeeps() map[string]int32 {
-	if x != nil {
-		return x.Keeps
-	}
-	return nil
-}
-
-func (x *PreviewRuleSetResponse) GetConverted() int32 {
-	if x != nil {
-		return x.Converted
-	}
-	return 0
-}
-
-func (x *PreviewRuleSetResponse) GetResolves() bool {
-	if x != nil {
-		return x.Resolves
-	}
-	return false
-}
-
 func (x *PreviewRuleSetResponse) GetMatched() int32 {
 	if x != nil {
 		return x.Matched
@@ -1070,25 +1011,25 @@ var File_mio_v1_rule_set_proto protoreflect.FileDescriptor
 
 const file_mio_v1_rule_set_proto_rawDesc = "" +
 	"\n" +
-	"\x15mio/v1/rule_set.proto\x12\x06mio.v1\x1a\x13mio/v1/source.proto\"\xe1\x01\n" +
+	"\x15mio/v1/rule_set.proto\x12\x06mio.v1\x1a\x13mio/v1/source.proto\"\xaf\x01\n" +
 	"\vRuleSetSpec\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12'\n" +
-	"\x04kind\x18\x02 \x01(\x0e2\x13.mio.v1.RuleSetKindR\x04kind\x120\n" +
-	"\bbehavior\x18\x03 \x01(\x0e2\x14.mio.v1.RuleBehaviorR\bbehavior\x12\x12\n" +
-	"\x04note\x18\x04 \x01(\tR\x04note\x12\x10\n" +
-	"\x03url\x18\x05 \x01(\tR\x03url\x12)\n" +
-	"\x10interval_seconds\x18\x06 \x01(\x05R\x0fintervalSeconds\x12\x12\n" +
-	"\x04text\x18\a \x01(\tR\x04text\"\xd3\x01\n" +
+	"\x04kind\x18\x02 \x01(\x0e2\x13.mio.v1.RuleSetKindR\x04kind\x12\x12\n" +
+	"\x04note\x18\x03 \x01(\tR\x04note\x12\x10\n" +
+	"\x03url\x18\x04 \x01(\tR\x03url\x12)\n" +
+	"\x10interval_seconds\x18\x05 \x01(\x05R\x0fintervalSeconds\x12\x12\n" +
+	"\x04text\x18\x06 \x01(\tR\x04text\"\xe5\x01\n" +
 	"\aRuleSet\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\tR\x02id\x12'\n" +
-	"\x04spec\x18\x02 \x01(\v2\x13.mio.v1.RuleSetSpecR\x04spec\x12\x18\n" +
-	"\acreated\x18\x03 \x01(\x03R\acreated\x12\x18\n" +
-	"\aupdated\x18\x04 \x01(\x03R\aupdated\x12)\n" +
-	"\x05state\x18\x05 \x01(\v2\x13.mio.v1.SourceStateR\x05state\x12\x1a\n" +
-	"\bresolves\x18\x06 \x01(\bR\bresolves\x12\x14\n" +
-	"\x05users\x18\a \x03(\tR\x05users\"8\n" +
-	"\fRuleSetEntry\x12\x14\n" +
-	"\x05entry\x18\x01 \x01(\tR\x05entry\x12\x12\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x10\n" +
+	"\x03rev\x18\x02 \x01(\x03R\x03rev\x12'\n" +
+	"\x04spec\x18\x03 \x01(\v2\x13.mio.v1.RuleSetSpecR\x04spec\x12\x18\n" +
+	"\acreated\x18\x04 \x01(\x03R\acreated\x12\x18\n" +
+	"\aupdated\x18\x05 \x01(\x03R\aupdated\x12)\n" +
+	"\x05state\x18\x06 \x01(\v2\x13.mio.v1.SourceStateR\x05state\x12\x1a\n" +
+	"\bresolves\x18\a \x01(\bR\bresolves\x12\x14\n" +
+	"\x05users\x18\b \x03(\tR\x05users\"6\n" +
+	"\fRuleSetEntry\x12\x12\n" +
+	"\x04rule\x18\x01 \x01(\tR\x04rule\x12\x12\n" +
 	"\x04from\x18\x02 \x01(\tR\x04from\"x\n" +
 	"\fSkippedRules\x12$\n" +
 	"\x04kind\x18\x01 \x01(\x0e2\x10.mio.v1.SkipKindR\x04kind\x12\x16\n" +
@@ -1101,10 +1042,11 @@ const file_mio_v1_rule_set_proto_rawDesc = "" +
 	"\x14CreateRuleSetRequest\x12'\n" +
 	"\x04spec\x18\x01 \x01(\v2\x13.mio.v1.RuleSetSpecR\x04spec\"C\n" +
 	"\x15CreateRuleSetResponse\x12*\n" +
-	"\brule_set\x18\x01 \x01(\v2\x0f.mio.v1.RuleSetR\aruleSet\"O\n" +
+	"\brule_set\x18\x01 \x01(\v2\x0f.mio.v1.RuleSetR\aruleSet\"a\n" +
 	"\x14UpdateRuleSetRequest\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\tR\x02id\x12'\n" +
-	"\x04spec\x18\x02 \x01(\v2\x13.mio.v1.RuleSetSpecR\x04spec\"C\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x10\n" +
+	"\x03rev\x18\x02 \x01(\x03R\x03rev\x12'\n" +
+	"\x04spec\x18\x03 \x01(\v2\x13.mio.v1.RuleSetSpecR\x04spec\"C\n" +
 	"\x15UpdateRuleSetResponse\x12*\n" +
 	"\brule_set\x18\x01 \x01(\v2\x0f.mio.v1.RuleSetR\aruleSet\"&\n" +
 	"\x14DeleteRuleSetRequest\x12\x0e\n" +
@@ -1113,38 +1055,25 @@ const file_mio_v1_rule_set_proto_rawDesc = "" +
 	"\x15RefreshRuleSetRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"D\n" +
 	"\x16RefreshRuleSetResponse\x12*\n" +
-	"\brule_set\x18\x01 \x01(\v2\x0f.mio.v1.RuleSetR\aruleSet\"V\n" +
+	"\brule_set\x18\x01 \x01(\v2\x0f.mio.v1.RuleSetR\aruleSet\"f\n" +
 	"\x15PreviewRuleSetRequest\x12'\n" +
 	"\x04spec\x18\x01 \x01(\v2\x13.mio.v1.RuleSetSpecR\x04spec\x12\x14\n" +
-	"\x05query\x18\x02 \x01(\tR\x05query\"\x9a\x03\n" +
+	"\x05query\x18\x02 \x01(\tR\x05query\x12\x0e\n" +
+	"\x02id\x18\x03 \x01(\tR\x02id\"\xbd\x01\n" +
 	"\x16PreviewRuleSetResponse\x12)\n" +
-	"\x05state\x18\x01 \x01(\v2\x13.mio.v1.SourceStateR\x05state\x12&\n" +
-	"\x03fit\x18\x02 \x01(\x0e2\x14.mio.v1.RuleBehaviorR\x03fit\x12?\n" +
-	"\x05keeps\x18\x03 \x03(\v2).mio.v1.PreviewRuleSetResponse.KeepsEntryR\x05keeps\x12\x1c\n" +
-	"\tconverted\x18\x04 \x01(\x05R\tconverted\x12\x1a\n" +
-	"\bresolves\x18\x05 \x01(\bR\bresolves\x12\x18\n" +
-	"\amatched\x18\x06 \x01(\x05R\amatched\x12.\n" +
-	"\aentries\x18\a \x03(\v2\x14.mio.v1.RuleSetEntryR\aentries\x12.\n" +
-	"\askipped\x18\b \x03(\v2\x14.mio.v1.SkippedRulesR\askipped\x1a8\n" +
-	"\n" +
-	"KeepsEntry\x12\x10\n" +
-	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\x05R\x05value:\x028\x01*`\n" +
+	"\x05state\x18\x01 \x01(\v2\x13.mio.v1.SourceStateR\x05state\x12\x18\n" +
+	"\amatched\x18\x02 \x01(\x05R\amatched\x12.\n" +
+	"\aentries\x18\x03 \x03(\v2\x14.mio.v1.RuleSetEntryR\aentries\x12.\n" +
+	"\askipped\x18\x04 \x03(\v2\x14.mio.v1.SkippedRulesR\askipped*`\n" +
 	"\vRuleSetKind\x12\x1d\n" +
 	"\x19RULE_SET_KIND_UNSPECIFIED\x10\x00\x12\x18\n" +
 	"\x14RULE_SET_KIND_MANUAL\x10\x01\x12\x18\n" +
-	"\x14RULE_SET_KIND_REMOTE\x10\x02*~\n" +
-	"\fRuleBehavior\x12\x1d\n" +
-	"\x19RULE_BEHAVIOR_UNSPECIFIED\x10\x00\x12\x18\n" +
-	"\x14RULE_BEHAVIOR_DOMAIN\x10\x01\x12\x18\n" +
-	"\x14RULE_BEHAVIOR_IPCIDR\x10\x02\x12\x1b\n" +
-	"\x17RULE_BEHAVIOR_CLASSICAL\x10\x03*\x84\x01\n" +
+	"\x14RULE_SET_KIND_REMOTE\x10\x02*n\n" +
 	"\bSkipKind\x12\x19\n" +
-	"\x15SKIP_KIND_UNSPECIFIED\x10\x00\x12\x14\n" +
-	"\x10SKIP_KIND_MISFIT\x10\x01\x12\x19\n" +
-	"\x15SKIP_KIND_UNSUPPORTED\x10\x02\x12\x15\n" +
-	"\x11SKIP_KIND_INVALID\x10\x03\x12\x15\n" +
-	"\x11SKIP_KIND_IGNORED\x10\x042\xe7\x03\n" +
+	"\x15SKIP_KIND_UNSPECIFIED\x10\x00\x12\x19\n" +
+	"\x15SKIP_KIND_UNSUPPORTED\x10\x01\x12\x15\n" +
+	"\x11SKIP_KIND_INVALID\x10\x02\x12\x15\n" +
+	"\x11SKIP_KIND_IGNORED\x10\x032\xe7\x03\n" +
 	"\x0eRuleSetService\x12I\n" +
 	"\fListRuleSets\x12\x1b.mio.v1.ListRuleSetsRequest\x1a\x1c.mio.v1.ListRuleSetsResponse\x12L\n" +
 	"\rCreateRuleSet\x12\x1c.mio.v1.CreateRuleSetRequest\x1a\x1d.mio.v1.CreateRuleSetResponse\x12L\n" +
@@ -1167,66 +1096,61 @@ func file_mio_v1_rule_set_proto_rawDescGZIP() []byte {
 	return file_mio_v1_rule_set_proto_rawDescData
 }
 
-var file_mio_v1_rule_set_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
-var file_mio_v1_rule_set_proto_msgTypes = make([]protoimpl.MessageInfo, 17)
+var file_mio_v1_rule_set_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
+var file_mio_v1_rule_set_proto_msgTypes = make([]protoimpl.MessageInfo, 16)
 var file_mio_v1_rule_set_proto_goTypes = []any{
 	(RuleSetKind)(0),               // 0: mio.v1.RuleSetKind
-	(RuleBehavior)(0),              // 1: mio.v1.RuleBehavior
-	(SkipKind)(0),                  // 2: mio.v1.SkipKind
-	(*RuleSetSpec)(nil),            // 3: mio.v1.RuleSetSpec
-	(*RuleSet)(nil),                // 4: mio.v1.RuleSet
-	(*RuleSetEntry)(nil),           // 5: mio.v1.RuleSetEntry
-	(*SkippedRules)(nil),           // 6: mio.v1.SkippedRules
-	(*ListRuleSetsRequest)(nil),    // 7: mio.v1.ListRuleSetsRequest
-	(*ListRuleSetsResponse)(nil),   // 8: mio.v1.ListRuleSetsResponse
-	(*CreateRuleSetRequest)(nil),   // 9: mio.v1.CreateRuleSetRequest
-	(*CreateRuleSetResponse)(nil),  // 10: mio.v1.CreateRuleSetResponse
-	(*UpdateRuleSetRequest)(nil),   // 11: mio.v1.UpdateRuleSetRequest
-	(*UpdateRuleSetResponse)(nil),  // 12: mio.v1.UpdateRuleSetResponse
-	(*DeleteRuleSetRequest)(nil),   // 13: mio.v1.DeleteRuleSetRequest
-	(*DeleteRuleSetResponse)(nil),  // 14: mio.v1.DeleteRuleSetResponse
-	(*RefreshRuleSetRequest)(nil),  // 15: mio.v1.RefreshRuleSetRequest
-	(*RefreshRuleSetResponse)(nil), // 16: mio.v1.RefreshRuleSetResponse
-	(*PreviewRuleSetRequest)(nil),  // 17: mio.v1.PreviewRuleSetRequest
-	(*PreviewRuleSetResponse)(nil), // 18: mio.v1.PreviewRuleSetResponse
-	nil,                            // 19: mio.v1.PreviewRuleSetResponse.KeepsEntry
-	(*SourceState)(nil),            // 20: mio.v1.SourceState
+	(SkipKind)(0),                  // 1: mio.v1.SkipKind
+	(*RuleSetSpec)(nil),            // 2: mio.v1.RuleSetSpec
+	(*RuleSet)(nil),                // 3: mio.v1.RuleSet
+	(*RuleSetEntry)(nil),           // 4: mio.v1.RuleSetEntry
+	(*SkippedRules)(nil),           // 5: mio.v1.SkippedRules
+	(*ListRuleSetsRequest)(nil),    // 6: mio.v1.ListRuleSetsRequest
+	(*ListRuleSetsResponse)(nil),   // 7: mio.v1.ListRuleSetsResponse
+	(*CreateRuleSetRequest)(nil),   // 8: mio.v1.CreateRuleSetRequest
+	(*CreateRuleSetResponse)(nil),  // 9: mio.v1.CreateRuleSetResponse
+	(*UpdateRuleSetRequest)(nil),   // 10: mio.v1.UpdateRuleSetRequest
+	(*UpdateRuleSetResponse)(nil),  // 11: mio.v1.UpdateRuleSetResponse
+	(*DeleteRuleSetRequest)(nil),   // 12: mio.v1.DeleteRuleSetRequest
+	(*DeleteRuleSetResponse)(nil),  // 13: mio.v1.DeleteRuleSetResponse
+	(*RefreshRuleSetRequest)(nil),  // 14: mio.v1.RefreshRuleSetRequest
+	(*RefreshRuleSetResponse)(nil), // 15: mio.v1.RefreshRuleSetResponse
+	(*PreviewRuleSetRequest)(nil),  // 16: mio.v1.PreviewRuleSetRequest
+	(*PreviewRuleSetResponse)(nil), // 17: mio.v1.PreviewRuleSetResponse
+	(*SourceState)(nil),            // 18: mio.v1.SourceState
 }
 var file_mio_v1_rule_set_proto_depIdxs = []int32{
 	0,  // 0: mio.v1.RuleSetSpec.kind:type_name -> mio.v1.RuleSetKind
-	1,  // 1: mio.v1.RuleSetSpec.behavior:type_name -> mio.v1.RuleBehavior
-	3,  // 2: mio.v1.RuleSet.spec:type_name -> mio.v1.RuleSetSpec
-	20, // 3: mio.v1.RuleSet.state:type_name -> mio.v1.SourceState
-	2,  // 4: mio.v1.SkippedRules.kind:type_name -> mio.v1.SkipKind
-	4,  // 5: mio.v1.ListRuleSetsResponse.rule_sets:type_name -> mio.v1.RuleSet
-	3,  // 6: mio.v1.CreateRuleSetRequest.spec:type_name -> mio.v1.RuleSetSpec
-	4,  // 7: mio.v1.CreateRuleSetResponse.rule_set:type_name -> mio.v1.RuleSet
-	3,  // 8: mio.v1.UpdateRuleSetRequest.spec:type_name -> mio.v1.RuleSetSpec
-	4,  // 9: mio.v1.UpdateRuleSetResponse.rule_set:type_name -> mio.v1.RuleSet
-	4,  // 10: mio.v1.RefreshRuleSetResponse.rule_set:type_name -> mio.v1.RuleSet
-	3,  // 11: mio.v1.PreviewRuleSetRequest.spec:type_name -> mio.v1.RuleSetSpec
-	20, // 12: mio.v1.PreviewRuleSetResponse.state:type_name -> mio.v1.SourceState
-	1,  // 13: mio.v1.PreviewRuleSetResponse.fit:type_name -> mio.v1.RuleBehavior
-	19, // 14: mio.v1.PreviewRuleSetResponse.keeps:type_name -> mio.v1.PreviewRuleSetResponse.KeepsEntry
-	5,  // 15: mio.v1.PreviewRuleSetResponse.entries:type_name -> mio.v1.RuleSetEntry
-	6,  // 16: mio.v1.PreviewRuleSetResponse.skipped:type_name -> mio.v1.SkippedRules
-	7,  // 17: mio.v1.RuleSetService.ListRuleSets:input_type -> mio.v1.ListRuleSetsRequest
-	9,  // 18: mio.v1.RuleSetService.CreateRuleSet:input_type -> mio.v1.CreateRuleSetRequest
-	11, // 19: mio.v1.RuleSetService.UpdateRuleSet:input_type -> mio.v1.UpdateRuleSetRequest
-	13, // 20: mio.v1.RuleSetService.DeleteRuleSet:input_type -> mio.v1.DeleteRuleSetRequest
-	15, // 21: mio.v1.RuleSetService.RefreshRuleSet:input_type -> mio.v1.RefreshRuleSetRequest
-	17, // 22: mio.v1.RuleSetService.PreviewRuleSet:input_type -> mio.v1.PreviewRuleSetRequest
-	8,  // 23: mio.v1.RuleSetService.ListRuleSets:output_type -> mio.v1.ListRuleSetsResponse
-	10, // 24: mio.v1.RuleSetService.CreateRuleSet:output_type -> mio.v1.CreateRuleSetResponse
-	12, // 25: mio.v1.RuleSetService.UpdateRuleSet:output_type -> mio.v1.UpdateRuleSetResponse
-	14, // 26: mio.v1.RuleSetService.DeleteRuleSet:output_type -> mio.v1.DeleteRuleSetResponse
-	16, // 27: mio.v1.RuleSetService.RefreshRuleSet:output_type -> mio.v1.RefreshRuleSetResponse
-	18, // 28: mio.v1.RuleSetService.PreviewRuleSet:output_type -> mio.v1.PreviewRuleSetResponse
-	23, // [23:29] is the sub-list for method output_type
-	17, // [17:23] is the sub-list for method input_type
-	17, // [17:17] is the sub-list for extension type_name
-	17, // [17:17] is the sub-list for extension extendee
-	0,  // [0:17] is the sub-list for field type_name
+	2,  // 1: mio.v1.RuleSet.spec:type_name -> mio.v1.RuleSetSpec
+	18, // 2: mio.v1.RuleSet.state:type_name -> mio.v1.SourceState
+	1,  // 3: mio.v1.SkippedRules.kind:type_name -> mio.v1.SkipKind
+	3,  // 4: mio.v1.ListRuleSetsResponse.rule_sets:type_name -> mio.v1.RuleSet
+	2,  // 5: mio.v1.CreateRuleSetRequest.spec:type_name -> mio.v1.RuleSetSpec
+	3,  // 6: mio.v1.CreateRuleSetResponse.rule_set:type_name -> mio.v1.RuleSet
+	2,  // 7: mio.v1.UpdateRuleSetRequest.spec:type_name -> mio.v1.RuleSetSpec
+	3,  // 8: mio.v1.UpdateRuleSetResponse.rule_set:type_name -> mio.v1.RuleSet
+	3,  // 9: mio.v1.RefreshRuleSetResponse.rule_set:type_name -> mio.v1.RuleSet
+	2,  // 10: mio.v1.PreviewRuleSetRequest.spec:type_name -> mio.v1.RuleSetSpec
+	18, // 11: mio.v1.PreviewRuleSetResponse.state:type_name -> mio.v1.SourceState
+	4,  // 12: mio.v1.PreviewRuleSetResponse.entries:type_name -> mio.v1.RuleSetEntry
+	5,  // 13: mio.v1.PreviewRuleSetResponse.skipped:type_name -> mio.v1.SkippedRules
+	6,  // 14: mio.v1.RuleSetService.ListRuleSets:input_type -> mio.v1.ListRuleSetsRequest
+	8,  // 15: mio.v1.RuleSetService.CreateRuleSet:input_type -> mio.v1.CreateRuleSetRequest
+	10, // 16: mio.v1.RuleSetService.UpdateRuleSet:input_type -> mio.v1.UpdateRuleSetRequest
+	12, // 17: mio.v1.RuleSetService.DeleteRuleSet:input_type -> mio.v1.DeleteRuleSetRequest
+	14, // 18: mio.v1.RuleSetService.RefreshRuleSet:input_type -> mio.v1.RefreshRuleSetRequest
+	16, // 19: mio.v1.RuleSetService.PreviewRuleSet:input_type -> mio.v1.PreviewRuleSetRequest
+	7,  // 20: mio.v1.RuleSetService.ListRuleSets:output_type -> mio.v1.ListRuleSetsResponse
+	9,  // 21: mio.v1.RuleSetService.CreateRuleSet:output_type -> mio.v1.CreateRuleSetResponse
+	11, // 22: mio.v1.RuleSetService.UpdateRuleSet:output_type -> mio.v1.UpdateRuleSetResponse
+	13, // 23: mio.v1.RuleSetService.DeleteRuleSet:output_type -> mio.v1.DeleteRuleSetResponse
+	15, // 24: mio.v1.RuleSetService.RefreshRuleSet:output_type -> mio.v1.RefreshRuleSetResponse
+	17, // 25: mio.v1.RuleSetService.PreviewRuleSet:output_type -> mio.v1.PreviewRuleSetResponse
+	20, // [20:26] is the sub-list for method output_type
+	14, // [14:20] is the sub-list for method input_type
+	14, // [14:14] is the sub-list for extension type_name
+	14, // [14:14] is the sub-list for extension extendee
+	0,  // [0:14] is the sub-list for field type_name
 }
 
 func init() { file_mio_v1_rule_set_proto_init() }
@@ -1240,8 +1164,8 @@ func file_mio_v1_rule_set_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_mio_v1_rule_set_proto_rawDesc), len(file_mio_v1_rule_set_proto_rawDesc)),
-			NumEnums:      3,
-			NumMessages:   17,
+			NumEnums:      2,
+			NumMessages:   16,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

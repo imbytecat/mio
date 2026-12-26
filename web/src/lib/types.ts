@@ -3,12 +3,12 @@
 import type { Message } from '@bufbuild/protobuf'
 
 import type * as config from '@/gen/mio/v1/config_pb'
+import type * as devices from '@/gen/mio/v1/device_pb'
 import type * as geo from '@/gen/mio/v1/geo_pb'
 import type * as profiles from '@/gen/mio/v1/profile_pb'
 import type * as rules from '@/gen/mio/v1/rule_set_pb'
 import type * as auth from '@/gen/mio/v1/session_pb'
 import type * as sources from '@/gen/mio/v1/source_pb'
-import type * as subscription from '@/gen/mio/v1/subscription_pb'
 import type * as system from '@/gen/mio/v1/system_pb'
 
 /** The UI uses numbers for sizes, timestamps and sequence numbers. */
@@ -52,15 +52,15 @@ export type Diagnostic = Optional<
 export type Usage = Fields<sources.Usage>
 export type SourceState = Optional<
   Fields<sources.SourceState, 'status' | 'usage'>,
-  'fetched' | 'error' | 'total' | 'skipped' | 'refreshing' | 'format'
+  'fetched' | 'changed' | 'error' | 'total' | 'skipped' | 'refreshing' | 'format'
 > & {
-  status: 'ok' | 'stale' | 'pending' | 'error' | 'local'
+  status: 'ok' | 'stale' | 'pending' | 'error' | 'local' | 'missing'
   usage?: Usage
 }
 export type Node = Optional<Fields<sources.Node>, 'server' | 'port' | 'dialer' | 'udp' | 'original'>
 export type PreviewNode = Node & {
   index: number
-  dropped?: 'type' | 'exclude' | 'filter' | 'duplicate'
+  dropped?: 'type' | 'exclude' | 'filter' | 'dialer'
 }
 
 export type SourceKind = 'subscription' | 'nodes'
@@ -89,7 +89,7 @@ export interface SourcePreview {
   nodes: PreviewNode[]
   skipped: Skipped[]
 }
-export type GroupMembers = Optional<Fields<config.GroupMembers>, 'pending' | 'through'>
+export type GroupMembers = Optional<Fields<config.GroupMembers>, 'fallback' | 'pending' | 'through'>
 export interface Inspection {
   preview?: PreviewNode[]
   /** Why the text cannot be read as YAML. */
@@ -99,15 +99,25 @@ export interface Inspection {
   ruleSets: Record<string, SourceState>
   nodes: Node[]
   groups: Record<string, GroupMembers>
+  /** The clients whose file could be written, and what is different in it. */
+  targets?: { target: string; notes: Note[] }[]
 }
 
 export type VersionInfo = Fields<profiles.VersionInfo>
-export type ProfileInfo = Fields<profiles.ProfileInfo, 'published'> & {
+export type ProfileInfo = Fields<profiles.ProfileInfo, 'published' | 'usage'> & {
   published: VersionInfo | null
+  /**
+   * Whose traffic and expiry devices show: the ID of a source, SUM for all of
+   * them, or '' for the first that reports any.
+   */
+  usage: string
 }
 export type Profile = ProfileInfo & Fields<profiles.Profile, 'info'>
-export type Link = Fields<subscription.SubscriptionLink, 'lastVisit'> & { lastVisit?: Visit }
-export type Visit = Optional<Fields<subscription.Visit, 'client' | 'kind'>, 'version' | 'error'> & {
+/** What gets its config from a profile, by a link of its own. */
+export type Device = Fields<devices.Device, 'lastVisit'> & { lastVisit?: Visit }
+/** What can be said about a device; its link comes from the server. */
+export type DeviceSpec = Pick<Device, 'name' | 'profileId' | 'target'>
+export type Visit = Optional<Fields<devices.Visit, 'client' | 'kind'>, 'version' | 'error'> & {
   client: ClientInfo
   kind: 'config' | 'geo'
 }
@@ -121,7 +131,7 @@ interface SettingGroup {
   title: string
   settings: Setting[]
 }
-/** An output format, with the settings of the clients that read it. */
+/** A client Mio writes configs for, with the settings only it has. */
 export type Target = Fields<config.Target, 'settings' | 'groupSettings'> & {
   settings: SettingGroup[]
   groupSettings: Setting[]
@@ -134,25 +144,24 @@ export type Note = Fields<config.Note, 'kind' | 'path'> & {
 }
 export type Compiled = Fields<config.CompileResponse, 'notes'> & { notes: Note[] }
 
-export type GeoDatabase = Fields<geo.GeoDatabase, 'isDefault'> & { default: boolean }
+export type GeoDatabase = Fields<geo.GeoDatabase>
 type RuleMatch = Optional<Fields<config.RuleMatch>, 'detail' | 'reason'>
-export type Resolution = Optional<
-  Fields<config.ResolveResponse, 'network' | 'match' | 'unknown'>,
-  'ip'
+export type Resolution = Fields<
+  config.ResolveResponse,
+  'network' | 'match' | 'unknown' | 'skipped'
 > & {
   network: 'tcp' | 'udp'
   match: RuleMatch | null
   unknown: RuleMatch[]
+  skipped: RuleMatch[]
 }
-export type SkipKind = 'misfit' | 'unsupported' | 'invalid' | 'ignored'
-export type Behavior = 'domain' | 'ipcidr' | 'classical'
+export type SkipKind = 'unsupported' | 'invalid' | 'ignored'
 export type RuleSetKind = 'remote' | 'manual'
 export type RuleSetSpec = Partial<
-  Fields<rules.RuleSetSpec, 'name' | 'kind' | 'behavior' | 'intervalSeconds'>
+  Fields<rules.RuleSetSpec, 'name' | 'kind' | 'intervalSeconds'>
 > & {
   name: string
   kind: RuleSetKind
-  behavior: Behavior
   interval?: number
 }
 export type RuleSet = RuleSetSpec & Fields<rules.RuleSet, 'spec' | 'state'> & { state: SourceState }
@@ -163,16 +172,21 @@ export interface Adoption {
   sources: Moved
   /** The settings that moved into the section of Mihomo. */
   settings: string[]
+  /** Those there is no place for. */
+  removed: string[]
 }
-export type RuleSetView = Fields<
-  rules.PreviewRuleSetResponse,
-  'state' | 'fit' | 'keeps' | 'entries' | 'skipped'
-> & {
+/** Lines left out for the same reason. */
+export type SkippedRules = Fields<rules.SkippedRules, 'kind'> & { kind: SkipKind }
+export type RuleSetView = Fields<rules.PreviewRuleSetResponse, 'state' | 'entries' | 'skipped'> & {
   state: SourceState
-  fit?: Behavior
-  keeps: Partial<Record<Behavior, number>>
   entries: Optional<Fields<rules.RuleSetEntry>, 'from'>[]
-  skipped: (Fields<rules.SkippedRules, 'kind'> & { kind: SkipKind })[]
+  skipped: SkippedRules[]
+}
+/** The rules in a text of any app. */
+export type ConvertedRule = Fields<config.ConvertedRule>
+export interface ConvertedRules {
+  parts: (Fields<config.ConvertedRules, 'rules'> & { rules: ConvertedRule[] })[]
+  skipped: SkippedRules[]
 }
 
 // SQLite backups use the standalone HTTP file endpoint.
@@ -180,5 +194,5 @@ export interface BackupCounts {
   profiles: number
   sources: number
   ruleSets: number
-  links: number
+  devices: number
 }

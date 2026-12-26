@@ -2,10 +2,8 @@ package node
 
 import (
 	"cmp"
-	"math"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"unicode/utf8"
 )
@@ -20,6 +18,10 @@ var (
 	proxyLineRe = regexp.MustCompile(`^([^=]+?)\s*=\s*([A-Za-z0-9][A-Za-z0-9_-]*)\s*(?:,(.*))?$`)
 	schemeRe    = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*://`)
 )
+
+// headers are the keys of the lines at the top of a subscription where
+// Shadowrocket looks for its name and the traffic left.
+const headers = "remarks status"
 
 // quanxTypes are the keys that start a Quantumult X server line.
 const quanxTypes = "shadowsocks vmess vless trojan http socks5 anytls hysteria2 mieru"
@@ -44,13 +46,13 @@ func classify(line string) (Format, proxyLine) {
 	if schemeRe.MatchString(line) {
 		return Links, proxyLine{}
 	}
-	if left, right, ok := strings.Cut(line, "="); ok {
-		first, _, _ := strings.Cut(right, ",")
-		if _, _, isAddr := hostPort(first); isAddr && oneOf(quanxTypes, strings.ToLower(strings.TrimSpace(left))) {
-			return QuanX, proxyLine{}
-		}
+	left, right, _ := strings.Cut(line, "=")
+	first, _, _ := strings.Cut(right, ",")
+	if _, _, isAddr := hostPort(first); isAddr && oneOf(quanxTypes, strings.ToLower(strings.TrimSpace(left))) {
+		return QuanX, proxyLine{}
 	}
-	m := proxyLineRe.FindStringSubmatch(line)
+	// A name may have a # in it.
+	m := proxyLineRe.FindStringSubmatch(left + "=" + uncommented(right))
 	if m == nil {
 		return "", proxyLine{}
 	}
@@ -88,6 +90,56 @@ func classify(line string) (Format, proxyLine) {
 	return Surge, pl
 }
 
+// linkStart is where the link to a node begins. The address of a website,
+// which nodes like to have in their names, is none: it has nobody to log in.
+var linkStart = regexp.MustCompile(`(?i)(?:vmess|vless|trojan-go|trojan|ssr|ss|hysteria2?(?:\+realm)?|hy2(?:\+realm)?|tuic|` +
+	`anytls|socks5h|socks5|socks|wireguard|wg|mierus|mieru|juicity|snell|naive\+(?:https|quic))://\S|(?i)https?://[^\s/?#@]+@`)
+
+// apart takes a line to pieces that has several links, as is left of a text
+// without its line breaks, or something else in front of one.
+func apart(line string) []string {
+	first := strings.Index(line, "://")
+	if first < 0 || schemeRe.MatchString(line) && strings.LastIndex(line, "://") == first {
+		return []string{line}
+	}
+	format, _ := classify(line)
+	if format != "" && format != Links {
+		return []string{line}
+	}
+	var starts []int
+	if format == Links {
+		starts = []int{0}
+	}
+	for _, at := range linkStart.FindAllStringIndex(line, -1) {
+		// Behind any of these it is a part of the link there is already.
+		if i := at[0]; i == 0 && format == "" || i > 0 && !strings.ContainsRune("+-.=/?&%@", rune(line[i-1])) {
+			starts = append(starts, i)
+		}
+	}
+	if len(starts) == 0 {
+		return []string{line}
+	}
+	var pieces []string
+	end := len(line)
+	for _, at := range slices.Backward(starts) {
+		piece := line[at:end]
+		// "wss://" ends like that too, and so may a name in front of a link.
+		if at > 0 && isLetter(line[at-1]) && strings.EqualFold(piece[:len("ss://")], "ss://") {
+			if _, err := parseLink(splitLink(piece)); err != nil {
+				continue
+			}
+		}
+		if end < len(line) {
+			piece = strings.TrimRight(piece, " \t,;|，；、")
+		}
+		pieces, end = append(pieces, piece), at
+	}
+	slices.Reverse(pieces)
+	return pieces
+}
+
+func isLetter(c byte) bool { return 'a' <= c|0x20 && c|0x20 <= 'z' }
+
 func isComment(line string) bool {
 	return strings.HasPrefix(line, "#") || strings.HasPrefix(line, "//") || strings.HasPrefix(line, ";")
 }
@@ -97,10 +149,12 @@ func isComment(line string) bool {
 func isProxySection(section string) bool { return section == "proxy" || section == "server_local" }
 
 func sectionName(line string) (string, bool) {
-	if len(line) < 2 || line[0] != '[' || line[len(line)-1] != ']' {
+	if !strings.HasPrefix(line, "[") {
 		return "", false
 	}
-	return strings.ToLower(strings.TrimSpace(line[1 : len(line)-1])), true
+	// "[SS] HK = wireguard, peers=[…]" is a node.
+	name, ok := strings.CutSuffix(uncommented(line[1:]), "]")
+	return strings.ToLower(strings.TrimSpace(name)), ok && !strings.Contains(name, "]")
 }
 
 // hasProxySection tells a config of Surge, Loon or Quantumult X from other
@@ -130,7 +184,7 @@ func wireguardSections(lines []string) map[string][]string {
 			continue
 		}
 		if cur != "" && line != "" && !isComment(line) {
-			out[cur] = append(out[cur], line)
+			out[cur] = append(out[cur], uncommented(line))
 		}
 	}
 	return out
@@ -154,8 +208,8 @@ func printable(b []byte) bool {
 // Surge, Loon and Quantumult X lines, or all of it Base64 encoded. The bool
 // says whether anything in it looked like nodes, even if none could be used.
 func parseLines(text string) (Result, bool) {
-	if decoded, ok := decodeText(text); ok {
-		inner := clean(decoded)
+	if decoded, ok := decodeBase64(text); ok {
+		inner := clean(string(decoded))
 		if r, ok := parseStructured(inner); ok {
 			return r, true
 		}
@@ -168,11 +222,7 @@ func parseLines(text string) (Result, bool) {
 
 func parseLinesPlain(text string) (Result, bool) {
 	lines := strings.Split(text, "\n")
-	wg := wireguardSections(lines)
-	r := Result{Format: Links, Nodes: []Node{}}
-	// found has the formats in the text, first ones first.
-	var found []Format
-	counts := map[Format]int{}
+	r := lineReader{Result: Result{Format: Links, Nodes: []Node{}}, wireguard: wireguardSections(lines), counts: map[Format]int{}}
 	section := ""
 	for i, raw := range lines {
 		line := strings.TrimSpace(raw)
@@ -186,79 +236,88 @@ func parseLinesPlain(text string) (Result, bool) {
 		if section != "" && !isProxySection(section) {
 			continue
 		}
-		format, pl := classify(line)
-		name := pl.name
-		skip := func(reason string) {
-			r.Skipped = append(r.Skipped, Skipped{Line: i + 1, Text: line, Name: name, Reason: reason})
-		}
-		var nodes []Node
-		var err error
-		switch format {
-		case Links:
-			l := splitLink(line)
-			name = cmp.Or(linkName(l.name), l.scheme+"://…")
-			nodes, err = parseLink(l)
-		case QuanX:
-			_, name = quanxTag(line)
-			nodes, err = one(parseQuanX(line))
-		case Loon:
-			nodes, err = one(parseLoon(pl))
-		case Surge:
-			nodes, err = one(parseSurge(pl, wg))
-		default:
-			switch {
-			case pl.typ != "":
-				skip("无法识别的节点类型 " + pl.typ)
-			case section == "":
-				skip(notShared)
-			default:
-				skip(notLine)
-			}
-			continue
-		}
-		if _, no := err.(notLink); !no && !slices.Contains(found, format) {
-			found = append(found, format)
-		}
-		if err != nil {
-			if err != errIgnore {
-				skip(err.Error())
-			}
-			continue
-		}
-		for _, n := range nodes {
-			name = cmp.Or(Str(n["name"]), name)
-			if n, err := usable(n); err != nil {
-				skip(err.Error())
-			} else {
-				r.Nodes = append(r.Nodes, n)
-				counts[format]++
-			}
+		for _, line := range apart(line) {
+			r.read(i+1, line, section)
 		}
 	}
-	uniqueNames(r.Nodes)
-	if len(found) == 0 {
-		return r, false
+	if len(r.found) == 0 {
+		return r.Result, false
 	}
 	// A mix is named after what most of it is written in.
-	r.Format = slices.MaxFunc(found, func(a, b Format) int { return counts[a] - counts[b] })
-	return r, true
+	r.Format = slices.MaxFunc(r.found, func(a, b Format) int { return r.counts[a] - r.counts[b] })
+	return r.Result, true
+}
+
+// lineReader reads the nodes of a text one after another.
+type lineReader struct {
+	Result
+	// wireguard are the sections with the settings of Surge's nodes.
+	wireguard map[string][]string
+	// found has the formats in the text, first ones first, and counts the
+	// nodes of each.
+	found  []Format
+	counts map[Format]int
+}
+
+// read reads a line, or one of several links on it.
+func (r *lineReader) read(at int, line, section string) {
+	format, pl := classify(line)
+	name := pl.name
+	skip := func(reason string) {
+		r.Skipped = append(r.Skipped, Skipped{Line: at, Text: line, Name: name, Reason: reason})
+	}
+	var nodes []Node
+	var err error
+	switch format {
+	case Links:
+		l := splitLink(line)
+		name = cmp.Or(linkName(l.name), l.scheme+"://…")
+		nodes, err = parseLink(l)
+	case QuanX:
+		_, name = quanxTag(line)
+		nodes, err = one(parseQuanX(line))
+	case Loon:
+		nodes, err = one(parseLoon(pl))
+	case Surge:
+		nodes, err = one(parseSurge(pl, r.wireguard))
+	default:
+		switch {
+		case len(pl.args) > 0 && !oneOf(headers, strings.ToLower(name)):
+			skip("无法识别的节点类型 " + pl.typ)
+		case section == "":
+			skip(notShared)
+		default:
+			skip(notLine)
+		}
+		return
+	}
+	if err != errAddress && !slices.Contains(r.found, format) {
+		r.found = append(r.found, format)
+	}
+	switch {
+	case err == errIgnore:
+		return
+	case err != nil:
+		if len(nodes) > 0 {
+			name = cmp.Or(Str(nodes[0]["name"]), name)
+		}
+		skip(err.Error())
+		return
+	}
+	for _, n := range nodes {
+		name = cmp.Or(Str(n["name"]), name)
+		n, err := usable(n)
+		if err != nil {
+			skip(err.Error())
+			continue
+		}
+		r.Nodes = append(r.Nodes, n)
+		r.counts[format]++
+	}
 }
 
 // one is what a reader of single nodes found, as a list.
 func one(n Node, err error) ([]Node, error) { return []Node{n}, err }
-
-// bandwidth turns a rate in Mbit/s into Mihomo's text for it, which has no
-// parts of one. None is no text.
-func bandwidth(mbps string) string {
-	n, err := strconv.ParseFloat(mbps, 64)
-	switch {
-	case err != nil:
-		return mbps
-	case n == 0:
-		return ""
-	}
-	return strconv.FormatFloat(max(math.Round(n), 1), 'f', 0, 64) + " Mbps"
-}
 
 // lineHysteria2 reads what the lines have for Hysteria 2, besides the password
 // and TLS.
@@ -267,11 +326,13 @@ func lineHysteria2(n Node, f *fields, password string, t tlsSpec) error {
 		return missing("password")
 	}
 	n["password"] = password
-	set(n, "down", bandwidth(f.str("download-bandwidth")))
+	set(n, "down", f.str("download-bandwidth"))
 	set(n, "ports", strings.NewReplacer(";", ",", ":", "-").Replace(f.str("port-hopping", "server-ports")))
 	f.copy(n, "port-hopping-interval:int>hop-interval hop-interval:int")
-	if key := f.str("salamander-password"); key != "" {
-		n["obfs"], n["obfs-password"] = "salamander", key
+	for _, obfs := range []string{"salamander", "gecko"} {
+		if key := f.str(obfs + "-password"); key != "" {
+			n["obfs"], n["obfs-password"] = obfs, key
+		}
 	}
 	return t.apply(n)
 }

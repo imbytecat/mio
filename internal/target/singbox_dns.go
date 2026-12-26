@@ -1,6 +1,7 @@
 package target
 
 import (
+	"cmp"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -10,8 +11,10 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
+	"github.com/imbytecat/mio/internal/idn"
 	"github.com/imbytecat/mio/internal/profile"
 	"github.com/imbytecat/mio/internal/rule"
+	"github.com/imbytecat/mio/internal/yaml/tree"
 )
 
 // DNS for sing-box, which picks the server for a name by rules. Its rules
@@ -26,18 +29,47 @@ type dnsServer struct {
 	profile.DNSServer
 }
 
-// noServers notes the servers a client cannot ask.
-func (n *notes) noServers(from profile.DNSServers) {
+// noServers notes the servers a client cannot ask, or not the way the profile
+// wants.
+func (n *notes) noServers(set profile.DNS, from profile.DNSServers) {
 	for _, raw := range from.Skipped {
-		n.lost(n.client+" 不支持 DNS 服务器 "+raw+"，已跳过", "dns")
+		n.lost(n.target.ID+" 不支持 DNS 服务器「"+raw+"」，已跳过", "dns")
+	}
+	if set.PreferH3 && from.Any("https") {
+		n.changed(n.target.ID+" 不会在 HTTP/3 不可用时改用 HTTP/2，因此 DoH 服务器都使用 HTTP/2。确定支持 HTTP/3 的，可以在地址后面写 #h3=true", "dns", "prefer-h3")
 	}
 }
 
 // noExtra notes what a client cannot do with a server.
 func (n *notes) noExtra(srv profile.DNSServer) {
 	if srv.Extra != "" {
-		n.lost(fmt.Sprintf("DNS 服务器 %s 的参数 %s 只有 Mihomo 支持，%s 会忽略它", srv.Host, srv.Extra, n.client), "dns")
+		n.lost(fmt.Sprintf("DNS 服务器「%s」的参数 %s 只有 Mihomo 支持，%s 会忽略它", cmp.Or(srv.Host, srv.Type), srv.Extra, n.target.ID), "dns")
 	}
+}
+
+// Why nodes are not found by the servers that should do it.
+const (
+	behindNodes         = "原本负责解析的 DNS 服务器要经过代理，连接节点之前无法使用"
+	fallbackBehindNodes = "备用的 DNS 服务器（fallback）要经过代理，连接节点之前无法使用"
+	ofTheDevice         = "dae 自己查询时不能使用系统或 DHCP 提供的 DNS"
+)
+
+// finds notes who is asked where nodes are instead.
+func (n *notes) finds(server, reason string) {
+	n.changed("节点的域名由 "+server+" 解析："+reason+"。可以在「代理节点 DNS」中填写能直连的服务器", "dns", "proxy-server-nameserver")
+}
+
+// called is a server the way it is written, less what it is reached through
+// and the password: names of servers are in notes and logs.
+func called(srv profile.DNSServer) string {
+	if srv.OfNode() {
+		return srv.Type + "://" + srv.Host
+	}
+	name, _, _ := strings.Cut(srv.Raw, "#")
+	if _, rest, ok := strings.Cut(name, "@"); ok {
+		return "https://" + rest
+	}
+	return name
 }
 
 // tagOf finds a server, however it was written; "" when it is not there
@@ -57,12 +89,7 @@ func (s *singbox) server(srv profile.DNSServer) string {
 	if tag := tagOf(s.servers, srv); tag != "" {
 		return tag
 	}
-	name, _, _ := strings.Cut(srv.Raw, "#")
-	if _, rest, ok := strings.Cut(name, "@"); ok {
-		// Tags are in the logs, where a password must not be.
-		name = "https://" + rest
-	}
-	tag := unique(name, s.serverTags)
+	tag := s.serverTags.Own(called(srv))
 	s.servers = append(s.servers, dnsServer{tag, srv})
 	s.noExtra(srv)
 	return tag
@@ -72,25 +99,34 @@ func (s *singbox) server(srv profile.DNSServer) string {
 func (s *singbox) detour(srv profile.DNSServer) string {
 	out := srv.Outbound
 	if out == profile.ByRules {
-		out = s.plan.Route(srv.Host, srv.Port)
+		out, _ = s.plan.Route(srv)
 	}
-	if straight(out) {
+	if s.straight(out) {
 		return ""
 	}
 	return out
 }
 
-// direct finds the first server that is reached without a proxy, so that
-// it can be asked for the servers of proxies.
+// near reports whether a server is reached without a proxy, so that it can be
+// asked for the servers of proxies.
+func (s *singbox) near(srv profile.DNSServer) bool {
+	return srv.Type != "rcode" && !srv.OfNode() && s.detour(srv) == ""
+}
+
+// direct finds the first server near.
 func (s *singbox) direct(lists ...[]profile.DNSServer) profile.DNSServer {
 	for _, list := range lists {
-		for _, srv := range list {
-			if srv.Type != "rcode" && s.detour(srv) == "" {
-				return srv
-			}
+		if i := slices.IndexFunc(list, s.near); i >= 0 {
+			return list[i]
 		}
 	}
 	return profile.DNSServer{Type: "system", Raw: "system"}
+}
+
+// finder is the server to ask where nodes are: the first in a list that does
+// not take one of them to reach, or else one that is there for any name.
+func (s *singbox) finder(servers []profile.DNSServer) string {
+	return s.server(s.direct(servers, s.dnsFrom.Main, s.dnsFrom.Bootstrap))
 }
 
 // serverNode writes a server.
@@ -100,6 +136,9 @@ func (s *singbox) serverNode(srv dnsServer) *yaml.Node {
 		return obj("type", "local", "tag", srv.tag)
 	case "dhcp":
 		return obj("type", "dhcp", "tag", srv.tag, "interface", srv.Host)
+	case "tailscale":
+		// Mihomo has it answer for other names, too.
+		return obj("type", "tailscale", "tag", srv.tag, "endpoint", srv.Host, "accept_default_resolvers", true)
 	}
 	ports := map[string]int{"udp": 53, "tcp": 53, "tls": 853, "quic": 853, "https": 443, "h3": 443}
 	out := obj("type", srv.Type, "tag", srv.tag, "server", srv.Host, "server_port", when(srv.Port != ports[srv.Type], srv.Port),
@@ -108,16 +147,46 @@ func (s *singbox) serverNode(srv dnsServer) *yaml.Node {
 		put(out, "headers", obj("Authorization", "Basic "+base64.StdEncoding.EncodeToString([]byte(srv.Login))))
 	}
 	if !srv.IsAddress() {
-		put(out, "domain_resolver", s.server(s.direct(s.dnsFrom.Bootstrap)))
+		finder := s.hosts.server(srv.Host)
+		if finder == "" {
+			finder = s.server(s.direct(s.dnsFrom.Bootstrap))
+		}
+		put(out, "domain_resolver", finder)
 	}
-	switch detour := s.detour(srv.DNSServer); {
+	detour := s.detour(srv.DNSServer)
+	switch {
 	case detour == "":
-	case s.tags[detour]:
+	case s.tags.Has(detour):
 		put(out, "detour", detour)
 	default:
-		s.changed(fmt.Sprintf("DNS 服务器 %s 的出口「%s」在 sing-box 里不可用，已改为直连", srv.Host, detour), "dns")
+		s.changed(fmt.Sprintf("DNS 服务器「%s」的出口「%s」在 sing-box 里不可用，已改为直连", srv.Host, detour), "dns")
+		return out
+	}
+	if srv.Outbound == profile.ByRules {
+		s.settled(srv.DNSServer, detour)
 	}
 	return out
+}
+
+// settled notes that the way to a server is always the same here, when the
+// rules have both, one through a proxy and one without, depending on its
+// address.
+func (s *singbox) settled(srv profile.DNSServer, detour string) {
+	direct := detour == "" || s.unproxied(s.lands(detour))
+	_, turns := s.plan.Route(srv)
+	i := slices.IndexFunc(turns, func(t profile.Turn) bool {
+		end := s.lands(t.Outbound)
+		return s.unproxied(end) != direct && canonical(end) != reject && (!direct || s.tags.Has(t.Outbound))
+	})
+	if i < 0 {
+		return
+	}
+	way, other := "经过「"+detour+"」。需要直连", "DIRECT"
+	if direct {
+		way, other = "直连。需要代理", turns[i].Outbound
+	}
+	s.changed(fmt.Sprintf("DNS 服务器「%s」是否直连取决于它的 IP（%s）。sing-box 不会先解析再选择，固定%s时，在地址后面加上 #%s",
+		srv.Host, turns[i].Rule.Line, way, other), "dns", "respect-rules")
 }
 
 // dnsRule adds a rule for the queries a condition matches.
@@ -184,6 +253,11 @@ func (s *singbox) evaluate(c clause, servers []string) []string {
 	return out
 }
 
+// weigh asks one server for rules to look at its answer, which has no tag.
+func (s *singbox) weigh(c clause, server string) {
+	s.dnsRule(c, "action", "evaluate", "server", server, "speculative", when(s.raced, true))
+}
+
 // names puts a list of names into one condition. It is empty when sing-box
 // knows none of them.
 func (s *singbox) names(list []rule.Rule, path ...any) (clause, error) {
@@ -220,8 +294,14 @@ type policy struct {
 func (s *singbox) dns() (*yaml.Node, error) {
 	d := s.plan.Settings.DNS
 	from := s.dnsFrom
-	s.noServers(from)
-	if err := s.hosts(); err != nil {
+	s.noServers(d, from)
+	if len(from.Nodes) > 1 {
+		s.changed("sing-box 只向一个 DNS 服务器查询节点的地址：填写了多个时，只使用第一个直连的", "dns", "proxy-server-nameserver")
+	}
+	if len(from.Direct) > 1 {
+		s.changed("sing-box 只向一个 DNS 服务器查询直连域名的地址：填写了多个时，只使用第一个", "dns", "direct-nameserver")
+	}
+	if err := s.ownHosts(); err != nil {
 		return nil, err
 	}
 	var policies []policy
@@ -235,37 +315,58 @@ func (s *singbox) dns() (*yaml.Node, error) {
 		}
 	}
 	main := s.first(from.Main)
+	other, err := s.fallback()
+	if err != nil {
+		return nil, err
+	}
 	var fake *yaml.Node
-	ipv6 := s.plan.Settings.ResolvesIPv6()
+	ipv6, allFake := s.plan.Settings.ResolvesIPv6(), false
 	if d.FakeIP() {
-		fake = obj("type", "fakeip", "tag", unique("fakeip", s.serverTags), "inet4_range", d.FakeIPRange,
+		fake = obj("type", "fakeip", "tag", s.serverTags.Own("fakeip"), "inet4_range", d.FakeIPRange,
 			"inet6_range", when(ipv6, d.FakeIPRange6))
-		if err := s.fakeAddresses(at(fake, "tag").Value, from.Main, policies); err != nil {
+		fakes, err := s.fakeNames()
+		if err != nil {
 			return nil, err
+		}
+		if fakes != nil {
+			if err := s.fakeAddresses(*fakes, tree.Lookup(fake, "tag").Value, policies, other); err != nil {
+				return nil, err
+			}
+			allFake = fakes.empty()
 		}
 	}
 	for _, p := range policies {
 		s.ask(p.clause, p.servers)
 	}
-	if len(from.Fallback) > 0 {
-		if len(from.Main) > 1 {
-			s.changed("填写了备用 DNS 服务器（fallback）时，sing-box 只向第一个 nameserver 查询地址并判断结果，不使用其他 nameserver", "dns", "fallback")
-		}
-		if err := s.fallback(main, from.Fallback); err != nil {
+	if !allFake {
+		if err := s.directNames(other != nil); err != nil {
 			return nil, err
 		}
+	}
+	if other != nil {
+		addresses := queries("A", "AAAA")
+		if !other.names.empty() {
+			s.ask(allOf(addresses, other.names), other.servers)
+		}
+		s.weigh(addresses, main)
+		s.dnsRule(other.trusted.response(""), "action", "respond")
+		s.ask(addresses, other.servers)
 	}
 	if len(from.Main) > 1 {
 		s.ask(clause{}, from.Main)
 		// The last resort is the default server, not a failure.
 		s.dnsRules = s.dnsRules[:len(s.dnsRules)-1]
 	}
+	for _, r := range s.plan.Rules {
+		// The way there asks them as well.
+		s.finderBehind(canonical(r.Outbound))
+	}
 	var servers []*yaml.Node
 	for i := 0; i < len(s.servers); i++ {
 		// One with a name brings the server that finds it.
 		servers = append(servers, s.serverNode(s.servers[i]))
 	}
-	for _, special := range []*yaml.Node{fake, s.hostsServer} {
+	for _, special := range []*yaml.Node{fake, s.hosts.node()} {
 		if special != nil {
 			servers = append(servers, special)
 		}
@@ -275,18 +376,128 @@ func (s *singbox) dns() (*yaml.Node, error) {
 		"reverse_mapping", true), nil
 }
 
+// directNames asks a server of their own for names whose connections go
+// without a proxy, as far as rules tell by the name: what it answers is where
+// these go. fallback says that others would judge the answers of the main one.
+func (s *singbox) directNames(fallback bool) error {
+	from := s.dnsFrom
+	if len(from.Direct) == 0 || len(from.Main) == 1 && !fallback && s.finderOfDirect() == s.first(from.Main) {
+		return nil
+	}
+	// The names of the rules for other outbounds stay as they are.
+	var direct, others []clause
+	ask := func(c clause) {
+		s.dnsRule(allOf(c, except(others)), "server", s.finderOfDirect())
+		direct = nil
+	}
+	for _, r := range s.plan.Rules {
+		if r.Outbound == pass {
+			continue
+		}
+		unproxied := s.unproxied(s.lands(r.Outbound))
+		if r.Type == rule.Match {
+			if unproxied {
+				ask(clause{})
+			}
+			break
+		}
+		list, err := s.clauses(r.Rule, false)
+		if errors.As(err, new(errUnable)) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		names := slices.DeleteFunc(list, func(c clause) bool { return c.sees != seesName })
+		switch {
+		case len(names) == 0:
+		case unproxied:
+			direct = append(direct, names...)
+		default:
+			if len(direct) > 0 {
+				ask(anyOf(direct...))
+			}
+			others = append(others, names...)
+		}
+	}
+	if len(direct) > 0 {
+		ask(anyOf(direct...))
+	}
+	return nil
+}
+
 // first is the server to ask when only one can be.
 func (s *singbox) first(servers []profile.DNSServer) string { return s.asked(servers)[0] }
 
-// hosts answers for the names the profile gives addresses to.
-func (s *singbox) hosts() error {
+// hosts is the server for names that need no other: those the profile gives
+// addresses to, and those of the device's own file.
+type hosts struct {
+	tag string
+	// addresses finds a name in the profile.
+	addresses func(name string) []string
+	// has are the names it answers for.
+	has   map[string]bool
+	names *yaml.Node
+	// file is what to read in place of the device's own.
+	file string
+	// first tells whether it is asked before all others, and asked are the
+	// names to look up although connections could do without.
+	first bool
+	asked []clause
+}
+
+func (h *hosts) add(name string, addresses []string) {
+	if name = idn.ASCII(strings.ToLower(name)); !h.has[name] {
+		h.has[name] = true
+		put(h.names, name, addresses)
+	}
+}
+
+// server is the tag of the server, if the profile has addresses for all the
+// names. Nodes and DNS servers are looked up without the rules for DNS, so
+// they have to name it.
+func (h *hosts) server(names ...string) string {
+	for _, name := range names {
+		if len(h.addresses(name)) == 0 {
+			return ""
+		}
+	}
+	for _, name := range names {
+		h.add(name, h.addresses(name))
+	}
+	return h.tag
+}
+
+// node writes the server; nil when nothing asks it.
+func (h *hosts) node() *yaml.Node {
+	if !h.first && len(h.has) == 0 {
+		return nil
+	}
+	return obj("type", "hosts", "tag", h.tag, "path", h.file, "predefined", h.names)
+}
+
+// ownHosts answers for the names the profile gives addresses to.
+func (s *singbox) ownHosts() error {
 	d := s.plan.Settings.DNS
 	system := profile.On(d.UseSystemHosts, true)
-	exact := obj()
-	if profile.On(d.UseHosts, true) {
+	if !system {
+		// A file without names stands in for that of the system.
+		s.hosts.file = "/dev/null"
+	}
+	exact := false
+	if !profile.On(d.UseHosts, true) {
+		if len(s.plan.Settings.Hosts) > 0 {
+			s.changed("关闭 use-hosts 后，sing-box 的连接也不使用 hosts。Mihomo 只是不用它回应 DNS 查询", "dns", "use-hosts")
+		}
+	} else {
 		for _, h := range s.plan.Settings.Hosts {
+			addresses := h.Values
+			if len(addresses) == 1 && !isAddress(addresses[0]) {
+				// Another name, which may be in there as well.
+				addresses = s.hosts.addresses(addresses[0])
+			}
 			var v4, v6 []string
-			for _, v := range h.Values {
+			for _, v := range addresses {
 				if ip, err := netip.ParseAddr(v); err == nil && ip.Is4() {
 					v4 = append(v4, v)
 				} else if err == nil {
@@ -304,11 +515,12 @@ func (s *singbox) hosts() error {
 			if c.empty() {
 				continue
 			}
-			s.hostNames = append(s.hostNames, c)
+			s.hosts.asked = append(s.hosts.asked, c)
 			if domain := c.fields[0]; c.mode == "" && len(c.fields) == 1 && domain.key == "domain" {
 				for _, name := range domain.texts {
-					put(exact, name, append(slices.Clone(v4), v6...))
+					s.hosts.add(name, append(slices.Clone(v4), v6...))
 				}
+				exact = true
 				continue
 			}
 			for _, family := range []struct {
@@ -325,159 +537,210 @@ func (s *singbox) hosts() error {
 			}
 		}
 	}
-	if len(exact.Content) == 0 && (!system || d.UseSystemHosts == nil) {
-		return nil
+	if exact || system && d.UseSystemHosts != nil {
+		s.hosts.first = true
+		s.dnsRules = append([]*yaml.Node{obj("preferred_by", []string{s.hosts.tag}, "server", s.hosts.tag)}, s.dnsRules...)
 	}
-	tag := unique("hosts", s.serverTags)
-	s.hostsServer = obj("type", "hosts", "tag", tag,
-		// A file without names stands in for that of the system.
-		"path", when(!system, "/dev/null"), "predefined", exact)
-	s.dnsRules = append([]*yaml.Node{obj("preferred_by", []string{tag}, "server", tag)}, s.dnsRules...)
 	return nil
 }
 
-// fakeAddresses gives names fake addresses, but for those the profile wants
-// real ones for, and those a rule on addresses is about: a connection to a
-// fake address only has a name, which such a rule cannot match. So the
-// rules of the profile are gone through for each name, in their order.
-func (s *singbox) fakeAddresses(fakeip string, main []profile.DNSServer, policies []policy) error {
-	fakes, err := s.fakeNames()
-	if err != nil {
-		return err
-	}
-	if fakes == nil {
-		return nil
-	}
-	types, ipv6 := queries("A", "AAAA", "HTTPS", "SVCB"), s.plan.Settings.ResolvesIPv6()
-	fake := func(c clause) { s.dnsRule(allOf(types, *fakes, c), "server", fakeip) }
+// decision is what the rules of the profile say about names, as far as it
+// matters for the addresses they get: a connection to a fake address only has
+// a name, which a rule on addresses cannot match.
+type decision struct {
+	// early are the names the first rules decide about by the name alone.
+	early []clause
+	// verdicts are for the other names, by an answer with their address.
+	// There are none when no rule needs it.
+	verdicts []verdict
+	// real tells that names none of them is about get real addresses.
+	real bool
+}
 
-	// The first rules decide by the name alone. From the first one that
-	// needs the address on, the answer of a server is looked at as well.
-	type verdict struct {
-		clause
-		real bool
-	}
-	var names, early []clause
-	var verdicts []verdict
-	all := false // the names that are left get real addresses
+// verdict is a condition on the name or its address that decides between a
+// real address and a fake one.
+type verdict struct {
+	clause
+	real bool
+	// server has the real address, if it is not the one that was asked.
+	server string
+}
+
+// decide goes through the rules of the profile in their order.
+func (s *singbox) decide() (d decision, err error) {
+	var names []clause
+	// The names of a rule that has the address looked up have one for those
+	// after it as well.
+	resolved := false
 	for _, r := range s.plan.Rules {
-		if r.Type == rule.Match {
+		passes := r.Outbound == pass
+		if r.Type == rule.Match && !passes {
 			break
 		}
 		list, err := s.clauses(r.Rule, false)
 		if errors.As(err, new(errUnable)) {
+			resolved = resolved || r.OfAddress() && !r.NoResolve
 			continue
 		}
 		if err != nil {
-			return err
+			return d, err
 		}
 		var addresses []clause
 		for _, c := range list {
 			switch {
-			case c.sees == seesName:
+			case c.sees == seesName && !passes:
 				names = append(names, c)
-			case c.sees&seesOther == 0:
+			case c.sees&seesAddress != 0 && c.sees&seesOther == 0:
 				addresses = append(addresses, c.wide())
 			}
 		}
-		if len(addresses) == 0 || len(verdicts) == 0 && !s.plan.Resolves(r.Rule) {
+		if len(addresses) == 0 || !resolved && !s.plan.Resolves(r.Rule) {
 			continue
 		}
-		if all = slices.ContainsFunc(addresses, clause.empty); all {
+		resolved = true
+		if passes {
+			continue
+		}
+		d.real = slices.ContainsFunc(addresses, clause.empty)
+		if d.real {
 			addresses = []clause{{}}
 		}
-		last := len(verdicts) - 1
+		server := ""
+		if len(s.dnsFrom.Direct) > 0 && s.unproxied(s.lands(r.Outbound)) {
+			server = s.finderOfDirect()
+		}
+		last := len(d.verdicts) - 1
 		switch {
 		case last < 0:
-			early = names
+			d.early = names
 		case len(names) > 0:
-			verdicts = append(verdicts, verdict{anyOf(names...), false})
-		case !all:
+			d.verdicts = append(d.verdicts, verdict{anyOf(names...), false, ""})
+		case !d.real && d.verdicts[last].server == server:
 			// Nothing in between: one rule will do.
-			verdicts[last].clause = anyOf(verdicts[last].clause, anyOf(addresses...))
+			d.verdicts[last].clause = anyOf(d.verdicts[last].clause, anyOf(addresses...))
 			continue
 		}
 		names = nil
-		verdicts = append(verdicts, verdict{anyOf(addresses...), true})
-		if all {
+		d.verdicts = append(d.verdicts, verdict{anyOf(addresses...), true, server})
+		if d.real {
 			break
 		}
 	}
-	if len(verdicts) > 0 {
-		if len(early) > 0 {
-			fake(anyOf(early...))
-		}
-		judge := func(c clause, servers []profile.DNSServer) {
-			if fixed(servers) {
-				fake(c)
-				return
+	return d, nil
+}
+
+// fakeAddresses gives some names fake addresses, but for those a rule on
+// addresses is about.
+func (s *singbox) fakeAddresses(fakes clause, fakeip string, policies []policy, other *fallback) error {
+	decided, err := s.decide()
+	if err != nil {
+		return err
+	}
+	fake := func(types, c clause) { s.dnsRule(allOf(types, fakes, c), "server", fakeip) }
+	all := queries("A", "AAAA", "HTTPS", "SVCB")
+	if len(decided.verdicts) == 0 {
+		fake(all, clause{})
+		return nil
+	}
+	if len(decided.early) > 0 {
+		fake(all, anyOf(decided.early...))
+	}
+
+	// The others get what the answer to them says.
+	ipv6, addresses := s.plan.Settings.ResolvesIPv6(), queries("A", "AAAA")
+	judge := func(answer, server string, race any) {
+		for _, v := range decided.verdicts {
+			if v.real {
+				s.respond(v, answer, server, race)
+			} else {
+				s.dnsRule(allOf(found(answer), v.clause), "server", fakeip, "race", race)
 			}
-			tags := s.asked(servers)
-			race := when(len(tags) > 1, true)
-			for i, answer := range s.evaluate(allOf(queries("A", "AAAA"), *fakes, c), tags) {
-				for _, v := range verdicts {
-					if v.real {
-						s.respond(v.clause, answer, tags[i], race)
-					} else {
-						s.dnsRule(allOf(found(answer), v.clause), "server", fakeip, "race", race)
-					}
-				}
-				if ipv6 {
-					// A name without an IPv6 address must not get a fake
-					// one: its IPv4 address may be real.
-					if !all {
-						s.dnsRule(found(answer), "server", fakeip, "race", race)
-					}
-					s.dnsRule(allOf(queries("AAAA"), says("NOERROR", answer)), "action", "respond", "race", race)
-				}
-				// Nodes may know a name the server does not. The other
-				// servers need not be waited for.
-				if race != nil {
-					s.dnsRule(says("NOERROR", answer), "server", fakeip, "race", race)
-				}
-				if race != nil || ipv6 {
-					s.dnsRule(says("NXDOMAIN", answer), "server", fakeip, "race", race)
-				}
-			}
-			s.raced = s.raced || len(tags) > 1
 		}
-		var others []clause
-		for _, p := range policies {
-			if covers(early, p.clause) {
-				continue
-			}
-			c := p.clause
-			if len(others) > 0 {
-				c = allOf(c, not(anyOf(others...)))
-			}
-			judge(c, p.servers)
-			others = append(others, p.clause)
-		}
-		rest := clause{}
-		if len(others) > 0 {
-			rest = not(anyOf(others...))
-		}
-		judge(rest, main)
 		if ipv6 {
-			// Where a server failed for IPv6 only, the IPv4 address may be
-			// real as well.
-			types = queries("A", "HTTPS", "SVCB")
+			// A name without an IPv6 address must not get a fake one: its
+			// IPv4 address may be real.
+			if !decided.real {
+				s.dnsRule(found(answer), "server", fakeip, "race", race)
+			}
+			s.dnsRule(allOf(queries("AAAA"), says("NOERROR", answer)), "action", "respond", "race", race)
+		}
+		// Nodes may know a name the server does not. The other servers need
+		// not be waited for.
+		if race != nil {
+			s.dnsRule(says("NOERROR", answer), "server", fakeip, "race", race)
+		}
+		if race != nil || ipv6 {
+			s.dnsRule(says("NXDOMAIN", answer), "server", fakeip, "race", race)
 		}
 	}
-	fake(clause{})
+	ask := func(c clause, servers []profile.DNSServer) {
+		if fixed(servers) {
+			fake(all, c)
+			return
+		}
+		tags := s.asked(servers)
+		race := when(len(tags) > 1, true)
+		for i, answer := range s.evaluate(allOf(addresses, fakes, c), tags) {
+			judge(answer, tags[i], race)
+		}
+		s.raced = s.raced || race != nil
+	}
+	var taken []clause
+	for _, p := range policies {
+		if !covers(decided.early, p.clause) {
+			ask(allOf(p.clause, except(taken)), p.servers)
+			taken = append(taken, p.clause)
+		}
+	}
+	if other == nil {
+		ask(except(taken), s.dnsFrom.Main)
+	} else {
+		if !other.names.empty() {
+			ask(allOf(other.names, except(taken)), other.servers)
+			taken = append(taken, other.names)
+		}
+		main := s.first(s.dnsFrom.Main)
+		s.weigh(allOf(addresses, fakes, except(taken)), main)
+		doubted := allOf(except(taken), not(other.trusted.response("")))
+		ask(doubted, other.servers)
+		// When they fail, what the main server said is still not to be used.
+		if ipv6 {
+			s.dnsRule(allOf(queries("AAAA"), fakes, doubted), "action", "predefined", "rcode", "SERVFAIL")
+		}
+		fake(addresses, doubted)
+		judge("", main, nil)
+	}
+	if ipv6 {
+		// Where a server failed for IPv6 only, the IPv4 address may be real
+		// as well.
+		all = queries("A", "HTTPS", "SVCB")
+	}
+	fake(all, clause{})
 	return nil
 }
 
-// respond answers with what a server said, if that is what a condition is
-// about.
-func (s *singbox) respond(c clause, answer, server string, race any) {
-	for _, c := range opened([]clause{c}, "or") {
+// except matches what none of some conditions does.
+func except(list []clause) clause {
+	if len(list) == 0 {
+		return clause{}
+	}
+	return not(anyOf(list...))
+}
+
+// respond answers with what a server said, if that is what a verdict is about,
+// or else asks the one that has the address.
+func (s *singbox) respond(v verdict, answer, server string, race any) {
+	other := v.server != "" && v.server != server
+	if other {
+		server = v.server
+	}
+	for _, c := range opened([]clause{v.clause}, "or") {
 		simple := c.mode == "" && c.sees == seesAddress
 		if c = c.response(answer); !simple {
 			// It may match without an address as well.
 			c = allOf(found(answer), c)
 		}
-		if c.mode == "" {
+		if !other && (c.mode == "" || answer == "") {
 			s.dnsRule(c, "action", "respond", "race", race)
 		} else {
 			// Only simple rules can respond with an answer that has a tag.
@@ -529,25 +792,36 @@ func (s *singbox) fakeNames() (*clause, error) {
 	return some, nil
 }
 
-// fallback turns to other servers for names, and for answers, that the main
-// ones cannot be trusted with.
-func (s *singbox) fallback(main string, servers []profile.DNSServer) error {
-	types := queries("A", "AAAA")
-	filter := s.plan.Settings.DNS.Filter
+// fallback says when to turn to other servers.
+type fallback struct {
+	servers []profile.DNSServer
+	// names are those the main servers are not asked for.
+	names clause
+	// trusted are the answers of the main servers that will do.
+	trusted clause
+}
+
+// fallback reads what the profile says about its fallback servers; nil when
+// it has none.
+func (s *singbox) fallback() (*fallback, error) {
+	from, filter := s.dnsFrom, s.plan.Settings.DNS.Filter
+	if len(from.Fallback) == 0 {
+		return nil, nil
+	}
+	if len(from.Main) > 1 {
+		s.changed("填写了备用 DNS 服务器（fallback）时，sing-box 只向第一个 nameserver 查询地址并判断结果，不使用其他 nameserver", "dns", "fallback")
+	}
 	names, err := s.names(filter.Names(), "dns", "fallback-filter")
 	if err != nil {
-		return err
-	}
-	if !names.empty() {
-		s.ask(allOf(types, names), servers)
+		return nil, err
 	}
 	trusted := has(seesAddress, "ip_accept_any")
 	if profile.On(filter.GeoIP, true) {
 		home, err := s.geo("GEOIP", filter.GeoIPCode)
 		if e, ok := errors.AsType[errUnable](err); ok {
-			s.lost("fallback-filter："+e.in(s.client)+"，已忽略按 IP 所在地的判断", "dns", "fallback-filter")
+			s.lost("fallback-filter："+e.in(s.target.ID)+"，已忽略按 IP 所在地的判断", "dns", "fallback-filter")
 		} else if err != nil {
-			return err
+			return nil, err
 		} else {
 			trusted = anyOf(home, has(seesAddress, "ip_is_private"))
 		}
@@ -555,8 +829,5 @@ func (s *singbox) fallback(main string, servers []profile.DNSServer) error {
 	if len(filter.IPCIDR) > 0 {
 		trusted = allOf(trusted, not(has(seesAddress, "ip_cidr", filter.IPCIDR...)))
 	}
-	s.dnsRule(types, "action", "evaluate", "server", main, "speculative", when(s.raced, true))
-	s.dnsRule(trusted.response(""), "action", "respond")
-	s.ask(types, servers)
-	return nil
+	return &fallback{from.Fallback, names, trusted}, nil
 }

@@ -1,3 +1,5 @@
+import { useState } from 'react'
+
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/misc'
 import type { Setting } from '@/lib/types'
@@ -16,7 +18,7 @@ function OwnRow({ base, setting }: { base: Path; setting: Setting }) {
   const path = [...base, ...setting.path]
   if (own.state === 'other') {
     return (
-      <Row path={path} label={label} hint="已在 YAML 中用其他写法设置">
+      <Row group path={path} label={label} hint="已在 YAML 中用其他写法设置">
         <Button variant="outline" size="xs" onClick={() => showInYaml(own.node)}>
           在 YAML 中查看
         </Button>
@@ -28,7 +30,15 @@ function OwnRow({ base, setting }: { base: Path; setting: Setting }) {
     case 'switch':
       return <SwitchRow {...row} own def={def === 'true'} />
     case 'choice':
-      return <ChoiceRow {...row} own def={def} options={options} segmented={options.length < 4} />
+      return (
+        <ChoiceRow
+          {...row}
+          own={setting}
+          def={def}
+          options={options}
+          segmented={options.length < 4}
+        />
+      )
     case 'list':
       return <ListRow {...row} placeholder={`添加，如 ${def}`} coerce={numeral} />
     case 'number':
@@ -44,19 +54,23 @@ export function OwnSettings({
   title,
   base,
   settings,
+  defaultOpen = false,
 }: {
   id: string
   title: string
   base: Path
   settings: Setting[]
+  defaultOpen?: boolean
 }) {
   const doc = useDoc()
+  // Not to fold over whoever takes the last one out.
+  const [initially] = useState(defaultOpen)
   const written = mapAt(doc, base) ? settings : []
   const set = written.filter((s) => ownSetting(doc, base, s).state !== 'unset').length
   return (
     <Section
       id={id}
-      defaultOpen={false}
+      defaultOpen={initially}
       description={settings.map((s) => s.label).join('、')}
       title={
         <>

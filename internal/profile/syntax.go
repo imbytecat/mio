@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/imbytecat/mio/internal/idn"
 	"github.com/imbytecat/mio/internal/rule"
 )
 
@@ -26,7 +27,7 @@ type syntax struct {
 // syntaxes are those the settings name in their tags.
 var syntaxes = map[string]*syntax{
 	"url":       {"以 http:// 或 https:// 开头的网址", func(s string) (string, bool) { return s, validURL(s) }},
-	"listen":    {"地址和端口，例如 127.0.0.1:9090", readListen},
+	"listen":    {"「IP:端口」或「:端口」", readListen},
 	"bind":      {"IP 地址，或表示所有地址的 *", readBind},
 	"user":      {"「用户名:密码」", readUser},
 	"origin":    {"网页的来源，例如 https://example.com，或表示所有来源的 *", readOrigin},
@@ -43,6 +44,7 @@ var syntaxes = map[string]*syntax{
 	"filter":    {"域名、geosite:分类 或 rule-set:规则集", readFilter},
 	"fake rule": {"按域名匹配的规则，例如 DOMAIN-SUFFIX,lan,real-ip", readFakeRule},
 	"host":      {"IP 地址或另一个域名", readHost},
+	"country":   {"一个 GEOIP 分类，例如 CN", func(s string) (string, bool) { return s, s != "" && !strings.ContainsAny(s, "!, ") }},
 	"sniffer":   oneOf(strings.ToUpper, "HTTP", "TLS", "QUIC"),
 }
 
@@ -140,30 +142,28 @@ func network(is4 bool, longest int) func(string) (string, bool) {
 	}
 }
 
+// readServer reads a DNS server. For Mihomo, nothing at the end of what is
+// behind the address would take the outbound back.
 func readServer(s string) (string, bool) {
 	_, ok := ParseDNSServer(s)
-	return strings.TrimSpace(s), ok
+	address, more, _ := strings.Cut(strings.TrimSpace(s), "#")
+	if parts := strings.FieldsFunc(more, func(r rune) bool { return r == '&' }); len(parts) > 0 {
+		address += "#" + strings.Join(parts, "&")
+	}
+	return address, ok
 }
 
 func readBootstrap(s string) (string, bool) {
-	srv, ok := ParseDNSServer(s)
-	return strings.TrimSpace(s), ok && srv.bootstraps()
+	srv, _ := ParseDNSServer(s)
+	s, ok := readServer(s)
+	return s, ok && srv.bootstraps()
 }
 
 // readName reads a name as Clash's lists have them, in the letters
 // connections use.
 func readName(s string) (string, bool) {
-	s = rule.ASCII(strings.ToLower(s))
-	labels, ok := strings.CutPrefix(s, "+.")
-	if !ok {
-		labels = strings.TrimPrefix(s, ".")
-	}
-	for label := range strings.SplitSeq(labels, ".") {
-		if label != "*" && !rule.IsDomain(label) {
-			return "", false
-		}
-	}
-	return s, true
+	s = idn.ASCII(strings.ToLower(s))
+	return s, rule.IsPattern(s)
 }
 
 func readNames(s string) (string, bool) {
@@ -202,7 +202,7 @@ var nameTypes = []string{rule.Domain, rule.DomainSuffix, rule.DomainKeyword, rul
 // rules.
 func readFakeRule(s string) (string, bool) {
 	r := ParseRule(s)
-	to := strings.ToLower(r.Target)
+	to := strings.ToLower(r.Outbound)
 	if r.Err != "" || to != "fake-ip" && to != "real-ip" || !slices.Contains(nameTypes, r.Type) {
 		return "", false
 	}
@@ -213,6 +213,6 @@ func readHost(s string) (string, bool) {
 	if isAddress(s) || s == "lan" {
 		return s, true
 	}
-	s = strings.Trim(rule.ASCII(strings.ToLower(s)), ".")
+	s = strings.Trim(idn.ASCII(strings.ToLower(s)), ".")
 	return s, strings.Contains(s, ".") && rule.IsDomain(s)
 }

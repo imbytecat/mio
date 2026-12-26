@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	"go.yaml.in/yaml/v3"
+
+	"github.com/imbytecat/mio/internal/yaml/tree"
 )
 
 // parsed is a text as a tree.
@@ -37,34 +39,62 @@ func TestOverlay(t *testing.T) {
 		{"entries by tag", tags, `{in: [{tag: b, port: 3, x: 1}, {tag: c, port: 4}]}`, `{in: [{tag: a, port: 1}, {tag: b, port: 3, x: 1}, {tag: c, port: 4}]}`},
 		{"entries by name", names, `{groups: [{name: a, list: null, x: 1}]}`, `{groups: [{name: a, x: 1}, {name: b}]}`},
 		{"a tag goes before a name", `{a: [{tag: t, name: n}]}`, `{a: [{tag: t, name: m}]}`, `{a: [{tag: t, name: m}]}`},
-		{"entries of another kind", tags, `{in: [{name: a}]}`, `{in: [{name: a}]}`},
+		{"entries without a name", tags, `{in: [{port: 5}, {tag: a, port: 3}, {name: a}]}`, `{in: [{tag: a, port: 3}, {tag: b, port: 2}, {port: 5}, {name: a}]}`},
+		{"a plain list over entries", tags, `{in: [a, {tag: b}]}`, `{in: [a, {tag: b}]}`},
 		{"a mapping over entries", tags, `{in: {b: {port: 3}, a: null, gone: {port: 4}}}`, `{in: [{tag: b, port: 3}]}`},
+		{"entries that lose their name", tags, `{in: {a: {tag: null}, b: {port: 3}}}`, `{in: [{port: 1}, {tag: b, port: 3}]}`},
 		{"a mapping over no entries", `{in: []}`, `{in: {a: {port: 1}}}`, `{in: []}`},
-		{"a mapping over a plain list", `{in: [1]}`, `{in: {a: 1}}`, `{in: {a: 1}}`},
-		{"signs in entries", names, `{groups: {a: {+list: [0], x+: 1}}}`, `{groups: [{name: a, list: [0, 1, 2], x: 1}, {name: b}]}`},
+		{"a mapping over a plain list", `{in: [1]}`, `{in: {a: 1, b: 2}}`, `{in: {a: 1, b: 2}}`},
+		{"a mapping over an empty list", `{in: []}`, `{in: {a: 1}}`, `{in: []}`},
+		{"a mapping in the place of a list", `{in: [1]}`, `{in!: {a: 1}}`, `{in: {a: 1}}`},
+		{"another type of group", `{in: [{tag: a, type: urltest, url: x, interval: 1m}, {tag: b, type: selector, default: x}]}`,
+			`{in: {a: {type: selector}, b: {type: urltest, interval: 5m}}}`,
+			`{in: [{tag: a, type: selector}, {tag: b, type: urltest, interval: 5m}]}`},
+		{"signs in entries", names, `{groups: {a: {+list: [0], x+: 1}}}`, `{groups: [{name: a, list: [0, 1, 2], x: [1]}, {name: b}]}`},
 
 		{"in front and behind", `{a: [2], b: [1], c: {d: [2]}}`, `{+a: [0, 1], b+: [2, 3], c: {d+: [3], +d: [1]}}`, `{a: [0, 1, 2], b: [1, 2, 3], c: {d: [1, 2, 3]}}`},
-		{"entries in front", tags, `{+in: [{tag: a, port: 0}]}`, `{in: [{tag: a, port: 0}, {tag: a, port: 1}, {tag: b, port: 2}]}`},
+		{"entries in front", tags, `{+in: [{tag: b, port: 0}, {tag: c}, {port: 3}]}`, `{in: [{tag: c}, {port: 3}, {tag: a, port: 1}, {tag: b, port: 0}]}`},
+		{"entries behind", tags, `{in+: [{tag: c}, {tag: a, port: 0}]}`, `{in: [{tag: a, port: 0}, {tag: b, port: 2}, {tag: c}]}`},
+		{"entries in the place of all", tags, `{in!: [{tag: a, x: 1}]}`, `{in: [{tag: a, x: 1}]}`},
+		{"a mapping with a sign over entries", tags, `{+in: {b: {port: 3}}, in+: {a: null, gone: {port: 4}}}`, `{in: [{tag: b, port: 3}]}`},
 		{"one value makes a list", `{a: 1, b: [1]}`, `{a+: 2, +b: 0}`, `{a: [1, 2], b: [0, 1]}`},
 		{"in place of", `{a: {b: 1}, c: [{tag: x, y: 1}], d: 1}`, `{a!: {c: 2}, c!: [{tag: x}], d!: null}`, `{a: {c: 2}, c: [{tag: x}]}`},
 		{"signs where nothing is", `{}`, `{+a: [1], b+: [2], c!: 3, d: {+e: [4], f: [{g+: [5]}]}}`, `{a: [1], b: [2], c: 3, d: {e: [4], f: [{g: [5]}]}}`},
 		{"signs in what takes the place", `{a: {b: 1}}`, `{a!: {+c: [1], d: null}}`, `{a: {c: [1]}}`},
 		{"signs only count on words", `{hosts: {"+.a.test": 1, "*!": 2}}`, `{hosts: {"+.a.test": 3, "+.b.test": 4, "*!": 5, "1+": 6, "+": 7, "": 8}}`,
 			`{hosts: {"+.a.test": 3, "*!": 5, "+.b.test": 4, "1+": 6, "+": 7, "": 8}}`},
+		{"signs between mappings", `{a: {b: 1}}`, `{+a: {c: 2}, a+: {b: 3}}`, `{a: {b: 3, c: 2}}`},
 		{"signs count on any word", `{规则: [1]}`, `{规则+: [2]}`, `{规则: [1, 2]}`},
 	} {
 		base, over := parsed(t, c.base), parsed(t, c.over)
-		overlay(base, over)
+		shape{}.lay(base, over)
 		if got, want := compact(t, base), compact(t, parsed(t, c.want)); got != want {
 			t.Errorf("%s:\n%s\nwant\n%s", c.name, got, want)
 		}
 	}
 	// Without a section, or with one that is no mapping.
 	base := parsed(t, tags)
-	overlay(base, nil)
-	overlay(base, parsed(t, `[1]`))
+	shape{}.lay(base, nil)
+	shape{}.lay(base, parsed(t, `[1]`))
 	if got, want := compact(t, base), compact(t, parsed(t, tags)); got != want {
 		t.Errorf("no section: %s", got)
+	}
+}
+
+// Some of what is generated only works in front of everything else, or behind
+// it.
+func TestOverlayAhead(t *testing.T) {
+	base := parsed(t, `{rules: [1, 2, 3, 4]}`)
+	rules := tree.Lookup(base, "rules").Content
+	rules[0].Line, rules[1].Line, rules[3].Line = ahead, ahead, behind
+	shape{}.lay(base, parsed(t, `{+rules: [a], rules+: [y]}`))
+	shape{}.lay(base, parsed(t, `{+rules: [b], rules+: [z]}`))
+	if got, want := compact(t, base), compact(t, parsed(t, `{rules: [1, 2, b, a, 3, y, z, 4]}`)); got != want {
+		t.Errorf("%s, want %s", got, want)
+	}
+	shape{}.lay(base, parsed(t, `{rules!: [c]}`))
+	if got, want := compact(t, base), compact(t, parsed(t, `{rules: [c]}`)); got != want {
+		t.Errorf("%s, want %s", got, want)
 	}
 }
 
@@ -75,8 +105,8 @@ func TestOverlayLeavesSection(t *testing.T) {
 	section := parsed(t, text)
 	for range 2 {
 		base := parsed(t, `{list: [0], in: [{tag: y}]}`)
-		overlay(base, section)
-		overlay(base, parsed(t, `{new: {a: {b: 9}, c+: [9]}, in: {x: {deep: {d: 9}}}, list+: [9]}`))
+		shape{}.lay(base, section)
+		shape{}.lay(base, parsed(t, `{new: {a: {b: 9}, c+: [9]}, in: {x: {deep: {d: 9}}}, list+: [9]}`))
 		if got, want := compact(t, base), compact(t, parsed(t, `{list: [0, 1, 9], in: [{tag: y}, {tag: x, deep: {d: 9}}], new: {a: {b: 9}, c: [2, 9]}}`)); got != want {
 			t.Errorf("%s\nwant\n%s", got, want)
 		}

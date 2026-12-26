@@ -17,7 +17,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"sync"
 	"testing"
 	"time"
 )
@@ -150,19 +149,20 @@ func Download(t testing.TB, address string) []byte {
 	return body
 }
 
-// given has the ports FreePort has given out.
-var given sync.Map
-
 // FreePort is a port of this machine nothing listens on, neither for TCP nor
-// for UDP, and another one every time. It is below those that systems give
-// to connections, so it should still be free when a kernel gets to it.
+// for UDP. It is below those that systems give to connections, so it should
+// still be free when a kernel gets to it, and no other test is given it until
+// this one ends. Packages are tested in processes of their own, all at the
+// same time, so a directory marks the port as taken.
 func FreePort(t testing.TB) int {
 	t.Helper()
 	for range 100 {
 		port := 10000 + rand.IntN(20000)
-		if _, again := given.LoadOrStore(port, true); again {
+		taken := filepath.Join(os.TempDir(), fmt.Sprintf("mio-test-port-%d", port))
+		if os.Mkdir(taken, 0o700) != nil {
 			continue
 		}
+		t.Cleanup(func() { _ = os.Remove(taken) })
 		address := fmt.Sprintf("127.0.0.1:%d", port)
 		l, err := net.Listen("tcp", address)
 		if err != nil {

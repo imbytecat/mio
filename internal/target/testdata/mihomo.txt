@@ -1,0 +1,306 @@
+What Mihomo gets that is not in the profile the same way. See cases_test.go.
+
+=== servers near the nodes
+dns: {enable: true, nameserver: ["https://1.1.1.1/dns-query#G", 223.5.5.5]}
+--- dns
+{"enable": true, "nameserver": ["https://1.1.1.1/dns-query#G", "223.5.5.5"]}
+--- notes
+
+
+=== no server near for nodes
+dns: {enable: true, nameserver: ["https://1.1.1.1/dns-query#G"], nameserver-policy: {"+.a.test": "8.8.8.8#G", "+.corp.test,+.corp.example": 10.0.0.53}}
+--- dns
+{"enable": true, "nameserver": ["https://1.1.1.1/dns-query#G"], "nameserver-policy": {"+.a.test": "8.8.8.8#G", "+.corp.test,+.corp.example": "10.0.0.53"}, "proxy-server-nameserver-policy": {"+.corp.test,+.corp.example": ["10.0.0.53"]}, "proxy-server-nameserver": ["114.114.114.114", "223.5.5.5", "8.8.8.8", "1.0.0.1"]}
+--- notes
+changed [dns proxy-server-nameserver] 节点的域名由 114.114.114.114、223.5.5.5、8.8.8.8、1.0.0.1 解析：原本负责解析的 DNS 服务器要经过代理，连接节点之前无法使用。可以在「代理节点 DNS」中填写能直连的服务器
+
+=== a server near among the others
+dns: {enable: true, nameserver: ["https://1.1.1.1/dns-query#G", 223.5.5.5], default-nameserver: [119.29.29.29], proxy-server-nameserver: ["8.8.8.8#G"]}
+--- dns
+{"enable": true, "nameserver": ["https://1.1.1.1/dns-query#G", "223.5.5.5"], "default-nameserver": ["119.29.29.29"], "proxy-server-nameserver": ["223.5.5.5"]}
+--- notes
+changed [dns proxy-server-nameserver] 节点的域名由 223.5.5.5 解析：原本负责解析的 DNS 服务器要经过代理，连接节点之前无法使用。可以在「代理节点 DNS」中填写能直连的服务器
+
+=== names in several entries
+dns:
+  enable: true
+  nameserver: [223.5.5.5]
+  nameserver-policy: {corp.test: 10.0.0.53, "+.corp.test,+.lan.test": 10.0.0.54, "geosite:cn": 119.29.29.29, ".lan.test": 10.0.0.55, "+.lan.test": 10.0.0.56, "+.a.test": 1.1.1.1}
+hosts: {nas.test: 10.0.0.2, "+.nas.test": 10.0.0.3}
+--- dns
+{"enable": true, "nameserver": ["223.5.5.5"], "nameserver-policy": {"corp.test": "10.0.0.53", ".corp.test,+.lan.test": "10.0.0.54", "geosite:cn": "119.29.29.29", "+.a.test": "1.1.1.1"}}
+--- hosts
+{"nas.test": "10.0.0.2", ".nas.test": "10.0.0.3"}
+--- notes
+
+
+=== a fallback behind the nodes
+dns: {enable: true, nameserver: [223.5.5.5], nameserver-policy: {"+.a.test": 119.29.29.29}, fallback: ["https://1.1.1.1/dns-query#G"]}
+mihomo: {geodata-mode: true}
+--- dns
+{"enable": true, "nameserver": ["223.5.5.5"], "nameserver-policy": {"+.a.test": "119.29.29.29"}, "fallback": ["https://1.1.1.1/dns-query#G"], "proxy-server-nameserver-policy": {"+.a.test": ["119.29.29.29"]}, "proxy-server-nameserver": ["223.5.5.5"]}
+--- notes
+changed [dns proxy-server-nameserver] 节点的域名由 223.5.5.5 解析：备用的 DNS 服务器（fallback）要经过代理，连接节点之前无法使用。可以在「代理节点 DNS」中填写能直连的服务器
+
+=== a fallback behind the nodes that none of them needs
+dns: {enable: true, nameserver: [223.5.5.5], nameserver-policy: {"+.example.com": 119.29.29.29}, fallback: ["https://1.1.1.1/dns-query#G"]}
+mihomo: {geodata-mode: true}
+--- dns
+{"enable": true, "nameserver": ["223.5.5.5"], "nameserver-policy": {"+.example.com": "119.29.29.29"}, "fallback": ["https://1.1.1.1/dns-query#G"]}
+--- notes
+
+
+=== a fallback near the nodes among others
+dns: {enable: true, nameserver: [223.5.5.5], fallback: ["https://1.1.1.1/dns-query#G", 8.8.8.8]}
+mihomo: {geodata-mode: true}
+--- dns
+{"enable": true, "nameserver": ["223.5.5.5"], "fallback": ["https://1.1.1.1/dns-query#G", "8.8.8.8"]}
+--- notes
+
+
+=== a fallback of the section
+dns: {enable: true, nameserver: [223.5.5.5], fallback: ["https://1.1.1.1/dns-query#G"]}
+mihomo: {geodata-mode: true, dns: {fallback: [8.8.8.8]}}
+--- dns
+{"enable": true, "nameserver": ["223.5.5.5"], "fallback": ["8.8.8.8"]}
+--- notes
+
+
+=== nodes by address that ask DNS for their key
+proxies: [{name: A, type: trojan, server: 192.0.2.1, port: 443, password: pw, udp: true, sni: a.example.com, ech-opts: {enable: true}}, {name: B, type: ss, server: 192.0.2.2, port: 8388, cipher: aes-128-gcm, password: pw, udp: true}]
+dns: {enable: true, nameserver: ["https://1.1.1.1/dns-query#G"], default-nameserver: [223.5.5.5]}
+--- dns
+{"enable": true, "nameserver": ["https://1.1.1.1/dns-query#G"], "default-nameserver": ["223.5.5.5"], "proxy-server-nameserver": ["223.5.5.5"]}
+--- notes
+changed [dns proxy-server-nameserver] 节点的域名由 223.5.5.5 解析：原本负责解析的 DNS 服务器要经过代理，连接节点之前无法使用。可以在「代理节点 DNS」中填写能直连的服务器
+
+=== no node to look for
+proxies: [{name: A, type: ss, server: 192.0.2.1, port: 8388, cipher: aes-128-gcm, password: pw}, {name: B, type: ss, server: b.example.com, port: 8388, cipher: aes-128-gcm, password: pw, dialer-proxy: A}]
+dns: {enable: true, nameserver: ["https://1.1.1.1/dns-query#G"]}
+--- dns
+{"enable": true, "nameserver": ["https://1.1.1.1/dns-query#G"]}
+--- notes
+changed [rules 0] 「A」没有开启 UDP，Mihomo 会让 UDP 连接（例如 QUIC）跳过这条规则，直接连接。可以在节点来源中开启 UDP，或在这条规则前添加 NETWORK,udp,REJECT
+
+=== a section that knows better
+dns: {enable: true, nameserver: ["https://1.1.1.1/dns-query#G"]}
+mihomo: {dns: {proxy-server-nameserver: ["tls://223.5.5.5"]}}
+--- dns
+{"enable": true, "nameserver": ["https://1.1.1.1/dns-query#G"], "proxy-server-nameserver": ["tls://223.5.5.5"]}
+--- notes
+
+
+=== a section that names rule sets
+rule-providers:
+  names: {type: inline, payload: ["DOMAIN-SUFFIX,home.arpa"]}
+  mixed: {type: inline, payload: ["DOMAIN-SUFFIX,lan", "IP-CIDR,10.0.0.0/8"]}
+mihomo:
+  sniffer: {enable: true, sniff: {TLS: {}}, force-domain: ["rule-set:names,own"], skip-domain: [+.push.apple.com]}
+  rule-providers: {own: {type: inline, behavior: domain, payload: [+.own.test]}}
+  sub-rules: {inner: ["RULE-SET,own,A", "RULE-SET,mixed,B"]}
+  +rules: ["SUB-RULE,(NETWORK,udp),inner", "RULE-SET,names,A"]
+--- sniffer
+{"enable": true, "sniff": {"TLS": {}}, "force-domain": ["rule-set:names,own"], "skip-domain": ["+.push.apple.com"]}
+--- rules
+["SUB-RULE,(NETWORK,udp),inner", "RULE-SET,names,A", "MATCH,G"]
+--- sub-rules
+{"inner": ["RULE-SET,own,A", "RULE-SET,mixed,B"]}
+--- rule-providers
+{"names": {"type": "inline", "behavior": "domain", "payload": ["+.home.arpa"]}, "mixed": {"type": "inline", "behavior": "classical", "payload": ["DOMAIN-SUFFIX,lan", "IP-CIDR,10.0.0.0/8"]}, "own": {"type": "inline", "behavior": "domain", "payload": ["+.own.test"]}}
+--- notes
+
+
+=== everything outside of a category
+rule-providers:
+  sides: {type: inline, payload: ["GEOIP,!cn", "AND,((GEOIP,!lan),(NETWORK,udp))", "DOMAIN,a.test"]}
+rules:
+  - GEOIP,!CN,G,no-resolve
+  - SRC-GEOIP,!lan,REJECT
+  - GEOIP,!telegram,G,src
+  - "AND,((NETWORK,tcp),(GEOIP,!cn)),G"
+  - GEOSITE,!cn,G
+  - GEOIP,cn,DIRECT
+  - RULE-SET,sides,G
+  - MATCH,DIRECT
+mihomo: {geodata-mode: true}
+--- rules
+["AND,((OR,((IP-CIDR,0.0.0.0/0,no-resolve),(IP-CIDR6,::/0,no-resolve))),(NOT,((GEOIP,cn,no-resolve)))),G", "NOT,((SRC-GEOIP,lan)),REJECT", "NOT,((SRC-GEOIP,telegram)),G", "AND,((NETWORK,tcp),(AND,((OR,((IP-CIDR,0.0.0.0/0),(IP-CIDR6,::/0))),(NOT,((GEOIP,cn)))))),G", "GEOSITE,!cn,G", "GEOIP,cn,DIRECT", "RULE-SET,sides,G", "MATCH,DIRECT"]
+--- rule-providers
+{"sides": {"type": "inline", "behavior": "classical", "payload": ["AND,((OR,((IP-CIDR,0.0.0.0/0),(IP-CIDR6,::/0))),(NOT,((GEOIP,cn))))", "AND,((AND,((OR,((IP-CIDR,0.0.0.0/0),(IP-CIDR6,::/0))),(NOT,((GEOIP,lan))))),(NETWORK,udp))", "DOMAIN,a.test"]}}
+--- notes
+
+
+=== a section that takes a node away
+proxy-groups:
+  - {name: G, type: select, proxies: [A, B], default-selected: A}
+  - {name: Auto, type: url-test, proxies: [A, B]}
+mihomo:
+  proxies: {A: null}
+--- proxies
+{"name": "B", "type": "ss", "server": "b.example.com", "port": 8388, "cipher": "aes-128-gcm", "password": "pw", "udp": true}
+--- proxy-groups
+{"name": "G", "type": "select", "proxies": ["B"], "default-selected": "A"}
+{"name": "Auto", "type": "url-test", "proxies": ["B"]}
+--- notes
+lost [mihomo] 策略组的成员「A」不在配置里，已去掉。涉及 2 个策略组：G、Auto
+
+=== servers only Mihomo can ask, none near
+dns: {enable: true, nameserver: ["http://10.0.0.1/dns-query#G", "https://1.1.1.1/dns-query#G"], nameserver-policy: {"+.ts.net": "ts://net"}}
+proxies:
+  - {name: A, type: ss, server: 192.0.2.1, port: 8388, cipher: aes-128-gcm, password: pw, udp: true}
+  - {name: B, type: ss, server: b.example.com, port: 8388, cipher: aes-128-gcm, password: pw, udp: true}
+  - {name: net, type: tailscale, udp: true, accept-routes: true}
+--- dns
+{"enable": true, "nameserver": ["http://10.0.0.1/dns-query#G", "https://1.1.1.1/dns-query#G"], "nameserver-policy": {"+.ts.net": "ts://net"}, "proxy-server-nameserver-policy": {"+.ts.net": ["ts://net"]}, "proxy-server-nameserver": ["114.114.114.114", "223.5.5.5", "8.8.8.8", "1.0.0.1"]}
+--- notes
+changed [dns proxy-server-nameserver] 节点的域名由 114.114.114.114、223.5.5.5、8.8.8.8、1.0.0.1 解析：原本负责解析的 DNS 服务器要经过代理，连接节点之前无法使用。可以在「代理节点 DNS」中填写能直连的服务器
+changed [proxies] Tailscale 节点需要 Mihomo 1.19.25 或更新版本，更早的版本会拒绝整份配置
+
+=== a network that would have to find itself
+dns: {enable: true, nameserver: ["ts://net"], nameserver-policy: {"+.ts.net": "ts://net", "+.b.test,mesh.b.test": "et://mesh", "rule-set:mesh": "et://mesh"}}
+rule-providers: {mesh: {type: inline, payload: ["+.b.test"]}}
+proxies:
+  - {name: A, type: ss, server: 192.0.2.1, port: 8388, cipher: aes-128-gcm, password: pw, udp: true}
+  - {name: B, type: ss, server: b.example.com, port: 8388, cipher: aes-128-gcm, password: pw, udp: true}
+  - {name: net, type: tailscale, udp: true, accept-routes: true}
+  - {name: mesh, type: easytier, network-name: mesh, peers: ["tcp://mesh.b.test:11010"], dialer-proxy: A}
+--- dns
+{"enable": true, "nameserver": ["ts://net"], "nameserver-policy": {"+.ts.net": "ts://net", "+.b.test,mesh.b.test": "et://mesh", "rule-set:mesh": "et://mesh"}, "proxy-server-nameserver-policy": {"+.ts.net": ["ts://net"], "+.b.test,mesh.b.test": ["et://mesh"], "mesh.b.test": ["114.114.114.114", "223.5.5.5", "8.8.8.8", "1.0.0.1"], "rule-set:mesh": ["et://mesh"]}, "proxy-server-nameserver": ["114.114.114.114", "223.5.5.5", "8.8.8.8", "1.0.0.1"]}
+--- notes
+changed [dns proxy-server-nameserver] 节点的域名由 114.114.114.114、223.5.5.5、8.8.8.8、1.0.0.1 解析：原本负责解析的 DNS 服务器要经过代理，连接节点之前无法使用。可以在「代理节点 DNS」中填写能直连的服务器
+changed [proxies] EasyTier 节点需要 Mihomo 1.19.31 或更新版本，更早的版本会拒绝整份配置
+
+=== a network that is found by others than its own servers
+dns: {enable: true, nameserver: ["ts://net"], nameserver-policy: {"+.tailscale.com": 223.5.5.5}}
+proxies:
+  - {name: A, type: ss, server: 192.0.2.1, port: 8388, cipher: aes-128-gcm, password: pw, udp: true}
+  - {name: B, type: ss, server: b.example.com, port: 8388, cipher: aes-128-gcm, password: pw, udp: true}
+  - {name: net, type: tailscale, udp: true, accept-routes: true}
+--- dns
+{"enable": true, "nameserver": ["ts://net"], "nameserver-policy": {"+.tailscale.com": "223.5.5.5"}}
+--- notes
+changed [proxies] Tailscale 节点需要 Mihomo 1.19.25 或更新版本，更早的版本会拒绝整份配置
+
+=== a server near that only Mihomo can ask
+dns: {enable: true, nameserver: ["http://10.0.0.1/dns-query", "https://1.1.1.1/dns-query#G"]}
+--- dns
+{"enable": true, "nameserver": ["http://10.0.0.1/dns-query", "https://1.1.1.1/dns-query#G"]}
+--- notes
+
+
+=== nodes and servers behind one that connects directly
+proxies:
+  - {name: Plain, type: direct}
+  - {name: Again, type: direct, dialer-proxy: Plain}
+  - {name: A, type: ss, server: 192.0.2.1, port: 8388, cipher: aes-128-gcm, password: pw}
+  - {name: B, type: ss, server: b.example.com, port: 8388, cipher: aes-128-gcm, password: pw, dialer-proxy: Again}
+dns: {enable: true, nameserver: ["https://1.1.1.1/dns-query#G"], default-nameserver: ["8.8.8.8#G", "1.0.0.1#Again"]}
+--- dns
+{"enable": true, "nameserver": ["https://1.1.1.1/dns-query#G"], "default-nameserver": ["8.8.8.8#G", "1.0.0.1#Again"], "proxy-server-nameserver": ["1.0.0.1#Again"]}
+--- notes
+changed [dns proxy-server-nameserver] 节点的域名由 1.0.0.1 解析：原本负责解析的 DNS 服务器要经过代理，连接节点之前无法使用。可以在「代理节点 DNS」中填写能直连的服务器
+changed [rules 0] 「A」没有开启 UDP，Mihomo 会让 UDP 连接（例如 QUIC）跳过这条规则，直接连接。可以在节点来源中开启 UDP，或在这条规则前添加 NETWORK,udp,REJECT
+
+=== nodes with addresses in the hosts
+hosts: {alias.test: 192.0.2.7, "*.example.com": alias.test}
+dns: {enable: true, nameserver: ["https://1.1.1.1/dns-query#G"]}
+--- dns
+{"enable": true, "nameserver": ["https://1.1.1.1/dns-query#G"]}
+--- notes
+
+
+=== a section that changes what Mihomo has no entry of
+rule-providers: {ads: {type: inline, payload: ["+.ads.test"]}}
+hosts: {a.test: 192.0.2.1}
+mihomo:
+  rule-providers: {ads: {path: ./ads.yaml}, own: {type: inline, behavior: domain, payload: [+.own.test]}}
+  proxies: [{name: Gone, udp: false}, {name: X, type: direct}]
+  +hosts: {b.test: 192.0.2.2}
+--- rule-providers
+{"ads": {"type": "inline", "behavior": "domain", "payload": ["+.ads.test"], "path": "./ads.yaml"}, "own": {"type": "inline", "behavior": "domain", "payload": ["+.own.test"]}}
+--- proxies
+{"name": "A", "type": "ss", "server": "192.0.2.1", "port": 8388, "cipher": "aes-128-gcm", "password": "pw", "udp": true}
+{"name": "B", "type": "ss", "server": "b.example.com", "port": 8388, "cipher": "aes-128-gcm", "password": "pw", "udp": true}
+{"name": "X", "type": "direct"}
+--- hosts
+{"a.test": "192.0.2.1", "b.test": "192.0.2.2"}
+--- notes
+
+
+=== a section with one entry instead of a list
+rule-providers: {ads: {type: inline, payload: ["+.ads.test"]}}
+mihomo:
+  +proxies: {name: Tunnel, type: ssh, server: 192.0.2.9, port: 22, username: root}
+  proxy-groups+: {name: Own, type: select, proxies: [Tunnel, A]}
+  +rules: DST-PORT,1,Own
+  listeners+: {name: in, type: socks, port: 10808, listen: 127.0.0.1}
+--- proxies.Tunnel
+{"name": "Tunnel", "type": "ssh", "server": "192.0.2.9", "port": 22, "username": "root"}
+--- proxy-groups
+{"name": "G", "type": "select", "proxies": ["A", "B"]}
+{"name": "Own", "type": "select", "proxies": ["Tunnel", "A"]}
+--- rules
+["DST-PORT,1,Own", "MATCH,G"]
+--- listeners
+{"name": "in", "type": "socks", "port": 10808, "listen": "127.0.0.1"}
+--- notes
+
+
+=== rules of a section, before the last one
+rules: ["DOMAIN,a.test,A", "MATCH,G"]
+mihomo: {+rules: "DST-PORT,22,DIRECT", rules+: ["DOMAIN,b.test,B", "DOMAIN,c.test,A"]}
+--- rules
+["DST-PORT,22,DIRECT", "DOMAIN,a.test,A", "DOMAIN,b.test,B", "DOMAIN,c.test,A", "MATCH,G"]
+
+=== a section with servers of its own, whatever its signs
+dns: {enable: true, nameserver: ["https://1.1.1.1/dns-query#G"]}
+mihomo: {+dns: {+proxy-server-nameserver: [223.5.5.5]}}
+--- dns
+{"enable": true, "nameserver": ["https://1.1.1.1/dns-query#G"], "proxy-server-nameserver": ["223.5.5.5"]}
+--- notes
+
+
+=== UDP that no rule takes in the end
+proxies:
+  - {name: A, type: ss, server: 192.0.2.1, port: 8388, cipher: aes-128-gcm, password: pw}
+  - {name: B, type: ss, server: 192.0.2.2, port: 8388, cipher: aes-128-gcm, password: pw, udp: true}
+proxy-groups: [{name: G, type: select, proxies: [A, B]}]
+rules: ["DOMAIN,a.test,B", "MATCH,G"]
+--- rules
+["DOMAIN,a.test,B", "MATCH,G"]
+--- notes
+changed [rules 1] 「A」没有开启 UDP，Mihomo 会让 UDP 连接（例如 QUIC）跳过这条规则，直接连接。可以在节点来源中开启 UDP，或在这条规则前添加 NETWORK,udp,REJECT
+
+=== UDP that a switch of the source does not turn on
+proxies:
+  - {name: A, type: naive, server: a.example.com, port: 443, username: u, password: pw, udp: true}
+  - {name: B, type: http, server: b.example.com, port: 443}
+proxy-groups: [{name: G, type: url-test, proxies: [A, B]}]
+rules: ["DOMAIN,a.test,B", "MATCH,A"]
+--- notes
+changed [proxies] NaiveProxy 节点需要 Mihomo 1.19.36 或更新版本，更早的版本会拒绝整份配置
+changed [rules 1] 「A」没有同时开启 UDP 和 UDP over TCP，Mihomo 会让 UDP 连接（例如 QUIC）跳过这条规则，直接连接。可以在这条规则前添加 NETWORK,udp,REJECT
+
+=== UDP that some node could take
+proxies:
+  - {name: A, type: ss, server: 192.0.2.1, port: 8388, cipher: aes-128-gcm, password: pw}
+  - {name: B, type: http, server: b.example.com, port: 443}
+proxy-groups: [{name: G, type: url-test, proxies: [B, A]}]
+--- notes
+changed [rules 0] 「G」的成员都不支持 UDP，Mihomo 会让 UDP 连接（例如 QUIC）跳过这条规则，直接连接。可以在节点来源中开启 UDP，或在这条规则前添加 NETWORK,udp,REJECT
+
+=== UDP that a rule takes before
+proxies:
+  - {name: A, type: ss, server: 192.0.2.1, port: 8388, cipher: aes-128-gcm, password: pw}
+proxy-groups: [{name: G, type: select, proxies: [A]}]
+rules: ["NETWORK,udp,REJECT", "MATCH,G"]
+--- notes
+
+
+=== UDP that gets through if someone says so
+proxies:
+  - {name: A, type: ss, server: 192.0.2.1, port: 8388, cipher: aes-128-gcm, password: pw}
+  - {name: B, type: ss, server: 192.0.2.2, port: 8388, cipher: aes-128-gcm, password: pw, udp: true}
+proxy-groups: [{name: G, type: url-test, proxies: [A, B]}]
+--- notes
+

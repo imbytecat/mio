@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest'
 import type { RuleSet } from '@/lib/types'
 
 import {
-  betterBehavior,
   entryFor,
   findsSet,
   formOf,
@@ -12,8 +11,8 @@ import {
   ruleLines,
   skippedLines,
   specOf,
-  urlLabel,
   validateForm,
+  parseURL,
 } from './model'
 
 const set: RuleSet = {
@@ -21,9 +20,9 @@ const set: RuleSet = {
   name: '广告',
   note: '拦截广告',
   kind: 'remote',
-  behavior: 'domain',
   url: 'https://example.com/rules/ads.list',
   interval: 43200,
+  rev: 1,
   created: 0,
   updated: 0,
   state: { status: 'ok', count: 3 },
@@ -38,7 +37,6 @@ describe('the form', () => {
     expect(specOf(form)).toEqual({
       name: '广告',
       kind: 'remote',
-      behavior: 'domain',
       note: '拦截广告',
       url: 'https://example.com/rules/ads.list',
       interval: 43200,
@@ -53,7 +51,6 @@ describe('the form', () => {
     expect(specOf({ ...manual, url: 'https://ignored.example' })).toEqual({
       name: '公司',
       kind: 'manual',
-      behavior: 'domain',
       text: '+.corp.example',
     })
   })
@@ -88,9 +85,12 @@ describe('helpers', () => {
   })
 
   it('say where a list comes from', () => {
-    expect(urlLabel('https://example.com/rules/Netflix.list')).toBe('example.com · Netflix.list')
-    expect(urlLabel('https://example.com/')).toBe('example.com')
-    expect(urlLabel('not a url')).toBe('not a url')
+    expect(parseURL('https://example.com/rules/Net%20flix.list')).toEqual({
+      host: 'example.com',
+      file: 'Net flix.list',
+    })
+    expect(parseURL('https://example.com/')).toEqual({ host: 'example.com', file: '' })
+    expect(parseURL('not a url')).toBeNull()
   })
 
   it('find sets by name, note or address', () => {
@@ -108,21 +108,11 @@ describe('helpers', () => {
   })
 
   it('turn what was tested into a line of a hand-written set', () => {
-    expect(entryFor('www.Example.com')).toEqual({ behavior: 'domain', entry: '+.example.com' })
-    expect(entryFor('1.2.3.4')).toEqual({ behavior: 'ipcidr', entry: '1.2.3.4/32' })
-    expect(entryFor('[2001:db8::1]')).toEqual({ behavior: 'ipcidr', entry: '2001:db8::1/128' })
+    expect(entryFor('www.Example.com')).toBe('+.example.com')
+    expect(entryFor('1.2.3.4')).toBe('1.2.3.4/32')
+    expect(entryFor('[2001:db8::1]')).toBe('2001:db8::1/128')
     expect(entryFor('localhost')).toBeNull()
     expect(entryFor('a b')).toBeNull()
-  })
-
-  it('suggest the behavior that uses more lines', () => {
-    const view = { fit: 'classical' as const, keeps: { domain: 33, ipcidr: 1119, classical: 1157 } }
-    expect(betterBehavior(view, 'domain')).toEqual({ behavior: 'classical', gain: 1124 })
-    expect(betterBehavior(view, 'classical')).toBeNull()
-    expect(
-      betterBehavior({ fit: 'domain', keeps: { domain: 5, classical: 5 } }, 'classical'),
-    ).toBeNull()
-    expect(betterBehavior({ keeps: {} }, 'domain')).toBeNull()
   })
 
   it('sum skipped lines', () => {

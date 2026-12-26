@@ -52,13 +52,21 @@ describe('downloads', () => {
   })
 
   it('explains failed downloads', () => {
-    expect(downloadHint('上游返回 HTTP 403', false)).toContain('下载设置')
-    expect(downloadHint('上游返回 HTTP 403', true)).toContain('代理 IP')
-    expect(downloadHint('上游返回 HTTP 404', false)).toContain('失效')
-    expect(downloadHint('无法连接：connection refused', false)).toContain('下载设置')
-    expect(downloadHint('通过代理无法连接：connection refused', true)).toContain('代理服务状态')
-    expect(downloadHint('上游返回空内容', false)).toBeNull()
-    expect(downloadHint(undefined, false)).toBeNull()
+    const [direct, through] = [
+      { proxy: false, saved: true },
+      { proxy: true, saved: true },
+    ]
+    expect(downloadHint('上游返回 HTTP 403', direct)).toContain('下载设置')
+    expect(downloadHint('上游返回 HTTP 403', through)).toContain('代理 IP')
+    expect(downloadHint('上游返回 HTTP 404', direct)).toContain('失效')
+    expect(downloadHint('上游返回 HTTP 502', direct)).toContain('自动重试')
+    expect(downloadHint('上游返回 HTTP 502', { proxy: false, saved: false })).toContain(
+      '请稍后再试',
+    )
+    expect(downloadHint('无法连接：connection refused', direct)).toContain('下载设置')
+    expect(downloadHint('通过代理无法连接：connection refused', through)).toContain('代理服务状态')
+    expect(downloadHint('上游返回空内容', direct)).toBeNull()
+    expect(downloadHint(undefined, direct)).toBeNull()
   })
 })
 

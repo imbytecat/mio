@@ -20,7 +20,7 @@ export function RefreshAll({
       disabled={refresh.isPending}
     >
       <RefreshCwIcon className={refresh.isPending ? 'animate-spin' : ''} />
-      全部更新
+      <span className="max-sm:sr-only">全部更新</span>
     </Button>
   )
 }

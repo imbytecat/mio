@@ -1,7 +1,30 @@
 import type { ComponentProps, ReactNode } from 'react'
 
+import { settingId } from '@/components/form/fields'
+import { messagesOf, onItsPage } from '@/components/problems'
 import { CommitInput, intProblem } from '@/components/ui/commit-input'
-import { cn } from '@/lib/utils'
+import { Field } from '@/components/ui/field'
+import { SectionHeader } from '@/components/ui/misc'
+import { diagnosticsAt, useDiagnostics, useDoc } from '@/store/editor'
+
+import type { GroupView } from './model'
+
+/** What shows a setting of a group, for the problems that lead to it, see useShownSetting. */
+export const shows = ({ index }: GroupView, ...at: [string, number?]) => ({
+  'data-setting': settingId(['proxy-groups', index, ...at.filter((key) => key !== undefined)]),
+})
+
+/** A field for a setting of a group, with what is wrong with what is written there. */
+export function SettingField({
+  of,
+  at,
+  ...field
+}: { of: GroupView; at: string } & Omit<ComponentProps<typeof Field>, 'error'>) {
+  const problems = diagnosticsAt(useDiagnostics(), 'proxy-groups', of.index, at)
+  const wrong = problems.filter((d) => d.level === 'error')
+  const error = messagesOf(onItsPage(useDoc(), wrong)).join('；')
+  return <Field {...field} {...shows(of, at)} error={error} />
+}
 
 /** A whole number field; empty means the default. */
 export function NumberInput({
@@ -9,19 +32,20 @@ export function NumberInput({
   onCommit,
   unit,
   max,
-  ...props
+  placeholder,
 }: {
-  value: number | null
+  value: string
   onCommit: (value: number | undefined) => void
   unit: string
   max?: number
-} & Pick<ComponentProps<'input'>, 'id' | 'placeholder'>) {
+  placeholder: string
+}) {
   return (
     <div className="flex items-start gap-2">
       <CommitInput
-        {...props}
+        placeholder={placeholder}
         inputMode="numeric"
-        value={value === null ? '' : String(value)}
+        value={value}
         validate={(text) => intProblem(text, 0, max)}
         onCommit={(text) => onCommit(text === '' ? undefined : Number(text))}
       />
@@ -32,53 +56,21 @@ export function NumberInput({
 
 /** A titled part of the editor, separated by a hairline. */
 export function Section({
-  title,
-  description,
-  aside,
+  shown,
   children,
-  className,
-}: {
-  title: ReactNode
-  description?: ReactNode
-  aside?: ReactNode
+  ...header
+}: ComponentProps<typeof SectionHeader> & {
+  /** What it is found by. */
+  shown?: ReturnType<typeof shows>
   children: ReactNode
-  className?: string
 }) {
   return (
-    <section className={cn('grid gap-4 border-t py-6 first:border-t-0 first:pt-0', className)}>
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h2 className="text-sm font-semibold">{title}</h2>
-          {description && (
-            <p className="mt-0.5 text-[13px] leading-relaxed text-muted-foreground">
-              {description}
-            </p>
-          )}
-        </div>
-        {aside && <div className="flex shrink-0 items-center gap-2">{aside}</div>}
-      </div>
+    <section
+      {...shown}
+      className="grid grid-cols-1 gap-4 border-t py-5 first:border-t-0 first:pt-0"
+    >
+      <SectionHeader {...header} />
       {children}
     </section>
-  )
-}
-
-/** A switch with a label and a one-line explanation. */
-export function SwitchRow({
-  label,
-  hint,
-  control,
-}: {
-  label: ReactNode
-  hint?: ReactNode
-  control: ReactNode
-}) {
-  return (
-    <div className="flex items-start justify-between gap-4">
-      <div className="min-w-0">
-        <div className="text-[13px] font-medium">{label}</div>
-        {hint && <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">{hint}</p>}
-      </div>
-      <div className="pt-0.5">{control}</div>
-    </div>
   )
 }

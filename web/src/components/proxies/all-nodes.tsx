@@ -1,37 +1,57 @@
 import { useVirtualizer } from '@tanstack/react-virtual'
-import { CopyIcon, SquareCodeIcon } from 'lucide-react'
+import { CopyIcon, SquareCodeIcon, Trash2Icon } from 'lucide-react'
 import { useMemo, useRef } from 'react'
+import { toast } from 'sonner'
 
 import { showInYaml } from '@/components/form/model'
-import { providersOf } from '@/components/library/model'
+import { dropNode, placesOf, providersOf } from '@/components/library/model'
 import { address, typeLabel } from '@/components/library/node'
 import { Button } from '@/components/ui/button'
 import { SearchInput } from '@/components/ui/input'
 import { Select, Tooltip } from '@/components/ui/menu'
 import { Badge, Card, Mono, SectionHeader, Spinner } from '@/components/ui/misc'
 import { copyText } from '@/lib/clipboard'
+import { seqOf } from '@/lib/config'
 import { downloading } from '@/lib/library'
 import type { Node } from '@/lib/types'
-import { finds } from '@/lib/utils'
-import { findNamed } from '@/lib/yaml'
-import { useDoc, useEditor } from '@/store/editor'
+import { cn, finds, formatCount } from '@/lib/utils'
+import { docOf } from '@/lib/yaml/doc'
+import {
+  change,
+  diagnosticsAt,
+  undoable,
+  useDiagnostics,
+  useDoc,
+  useEditor,
+  useLocked,
+} from '@/store/editor'
 
 /** "all", "loose" or "p:<provider>"; provider names can be anything. */
 export type SourceFilter = string
 
 export const ALL = 'all'
-// Nodes listed in `proxies` itself, from a pasted config.
-const LOOSE = 'loose'
+/** Nodes listed in `proxies` itself, from a pasted config. */
+export const LOOSE = 'loose'
 export const providerSource = (name: string): SourceFilter => `p:${name}`
 
-const ROW = 40
-const HEADER = 34
-
-type Row = { kind: 'header'; source: string; count: number } | { kind: 'node'; node: Node }
-
-function sourceLabel(source: string): string {
-  return source === '' ? '内联节点' : source
+interface Listed {
+  node: Node
+  /** Its place in `proxies`, or null for a node of a source. */
+  at: number | null
+  problem: string | undefined
 }
+
+type Row =
+  | { kind: 'header'; key: string; provider: string; count: number }
+  | ({ kind: 'node'; key: string } & Listed)
+
+/** What is wrong with a node, below its name. */
+function problemOf(node: Node, message = ''): string {
+  const name = `节点「${node.name}」：`
+  return message.startsWith(name) ? message.slice(name.length) : message
+}
+
+const labelOf = (provider: string): string => provider || '直接写在配置里的节点'
 
 export function AllNodes({
   source: asked,
@@ -45,47 +65,72 @@ export function AllNodes({
   onQuery: (query: string) => void
 }) {
   const doc = useDoc()
-  const nodes = useEditor((s) => s.inspection?.nodes)
+  const locked = useLocked()
+  const problems = useDiagnostics()
+  const inspected = useEditor((s) => s.inspection?.nodes)
+  const about = useEditor((s) => s.inspected)
   const states = useEditor((s) => s.inspection?.providers)
   const providers = useMemo(() => providersOf(doc).map((p) => p.name), [doc])
-  const pending = providers.filter((p) => !states?.[p] || downloading(states[p]))
+  const pending = states ? providers.filter((p) => downloading(states[p])) : []
 
-  // Providers in the order the profile lists them, then nodes of `proxies`.
-  const bySource = useMemo(() => {
-    const map = new Map<string, Node[]>()
+  // Those of `proxies` come first, one for each. The config may have been
+  // edited since they were looked at, so they are where they are now.
+  const nodes = useMemo(() => {
+    if (!inspected || about === null) return undefined
+    const places = placesOf(docOf(about), doc)
+    return inspected.flatMap((node, i): Listed[] => {
+      if (node.provider !== '') return [{ node, at: null, problem: undefined }]
+      const at = places[i]
+      if (at === undefined) return []
+      const [wrong] = diagnosticsAt(problems, 'proxies', i)
+      return [{ node, at, problem: problemOf(node, wrong?.message) }]
+    })
+  }, [inspected, about, doc, problems])
+
+  // Nodes of `proxies`, which have to go elsewhere, then the providers in the
+  // order the profile lists them.
+  const byProvider = useMemo(() => {
+    const map = new Map<string, Listed[]>([['', []]])
     for (const p of providers) map.set(p, [])
-    for (const n of nodes ?? []) {
-      const list = map.get(n.source)
-      if (list) list.push(n)
-      else map.set(n.source, [n])
+    for (const listed of nodes ?? []) {
+      const { provider } = listed.node
+      const list = map.get(provider)
+      if (list) list.push(listed)
+      else map.set(provider, [listed])
     }
     return map
   }, [nodes, providers])
 
   const total = nodes?.length ?? 0
-  const loose = bySource.get('')?.length ?? 0
+  const loose = byProvider.get('')?.length ?? 0
+  const counted = (label: string, count = 0) => (nodes ? `${label} · ${count}` : label)
   const options = [
-    { value: ALL, label: `全部来源 · ${total}` },
+    { value: ALL, label: counted('全部来源', total) },
     ...providers.map((p) => ({
       value: providerSource(p),
-      label: `${p} · ${bySource.get(p)?.length ?? 0}`,
+      label: counted(p, byProvider.get(p)?.length),
     })),
-    ...(loose > 0 ? [{ value: LOOSE, label: `${sourceLabel('')} · ${loose}` }] : []),
+    ...(loose > 0 ? [{ value: LOOSE, label: counted(labelOf(''), loose) }] : []),
   ]
   // The one asked for may be gone since.
   const source = options.some((o) => o.value === asked) ? asked : ALL
 
   const rows = useMemo(() => {
     const out: Row[] = []
-    for (const [src, list] of bySource) {
-      if (source !== ALL && source !== (src ? providerSource(src) : LOOSE)) continue
-      const hits = list.filter((n) => finds(query, n.name, n.original, n.type, n.server))
+    for (const [provider, list] of byProvider) {
+      if (source !== ALL && source !== (provider ? providerSource(provider) : LOOSE)) continue
+      const hits = list.flatMap((listed, i) => {
+        const { name, original, type, server } = listed.node
+        if (!finds(query, name, original, type, server)) return []
+        return [{ kind: 'node' as const, key: `n:${provider}:${i}`, ...listed }]
+      })
       if (hits.length === 0) continue
-      if (source === ALL) out.push({ kind: 'header', source: src, count: hits.length })
-      for (const node of hits) out.push({ kind: 'node', node })
+      if (source === ALL)
+        out.push({ kind: 'header', key: `h:${provider}`, provider, count: hits.length })
+      out.push(...hits)
     }
     return out
-  }, [bySource, source, query])
+  }, [byProvider, source, query])
 
   const shown = rows.filter((r) => r.kind === 'node').length
 
@@ -93,18 +138,29 @@ export function AllNodes({
   const virtualizer = useVirtualizer({
     count: rows.length,
     getScrollElement: () => scrollRef.current,
-    estimateSize: (i) => (rows[i]?.kind === 'header' ? HEADER : ROW),
+    getItemKey: (i) => rows[i]!.key,
+    estimateSize: (i) => (rows[i]?.kind === 'header' ? 34 : 40),
     overscan: 12,
   })
 
+  const drop = (at: number, { name }: Node) => {
+    const twin = (nodes ?? []).filter((n) => n.node.name === name).length > 1
+    const label = `删除节点「${name || '未命名'}」`
+    if (change(label, (d) => dropNode(d, at, twin ? '' : name)))
+      toast.success(`已${label}`, undoable())
+  }
+
   return (
     <section className="grid gap-4">
-      <SectionHeader title="草稿预览" count={shown === total ? total : `${shown} / ${total}`} />
+      <SectionHeader
+        title="全部节点"
+        count={nodes && (shown === total ? total : `${formatCount(shown)} / ${formatCount(total)}`)}
+      />
       <div className="flex flex-wrap items-center gap-2">
         <SearchInput
           value={query}
           onChange={onQuery}
-          placeholder="搜索名称、协议或服务器"
+          placeholder="搜索名称或服务器"
           aria-label="搜索节点"
           className="min-w-48 flex-1 sm:max-w-xs"
         />
@@ -119,7 +175,9 @@ export function AllNodes({
         {pending.length > 0 && (
           <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
             <Spinner className="size-3.5" />
-            {pending.length === 1 ? `${pending[0]} 正在下载` : `${pending.length} 个订阅正在下载`}
+            {pending.length === 1
+              ? `「${pending[0]}」正在下载`
+              : `${pending.length} 个订阅正在下载`}
           </span>
         )}
       </div>
@@ -144,50 +202,67 @@ export function AllNodes({
               {virtualizer.getVirtualItems().map((v) => {
                 const row = rows[v.index]
                 if (!row) return null
-                const style = { height: v.size, transform: `translateY(${v.start}px)` }
+                const place = {
+                  ref: virtualizer.measureElement,
+                  'data-index': v.index,
+                  style: { transform: `translateY(${v.start}px)` },
+                }
                 if (row.kind === 'header') {
                   return (
                     <div
-                      key={`h:${row.source}`}
-                      style={style}
-                      className="absolute inset-x-0 top-0 flex items-end gap-2 border-b bg-muted/40 px-4 pb-1.5 text-xs font-medium text-muted-foreground"
+                      key={row.key}
+                      {...place}
+                      className="absolute inset-x-0 top-0 flex h-[34px] items-end gap-2 border-b bg-muted/40 px-4 pb-1.5 text-xs font-medium text-muted-foreground"
                     >
-                      <span className="truncate">{sourceLabel(row.source)}</span>
-                      <span className="font-normal tabular-nums">{row.count}</span>
+                      <span className="truncate">{labelOf(row.provider)}</span>
+                      <span className="font-normal tabular-nums">{formatCount(row.count)}</span>
                     </div>
                   )
                 }
-                const n = row.node
-                const action =
-                  n.source === ''
-                    ? {
-                        label: '在 YAML 中编辑',
-                        icon: <SquareCodeIcon />,
-                        run: () => showInYaml(findNamed(doc, 'proxies', n.name)?.node),
-                      }
-                    : {
-                        label: '复制节点名',
-                        icon: <CopyIcon />,
-                        run: () => void copyText(n.name, '已复制节点名'),
-                      }
+                const { node: n, at, problem } = row
+                const actions =
+                  at === null
+                    ? [
+                        {
+                          label: '复制节点名',
+                          icon: <CopyIcon />,
+                          run: () => void copyText(n.name, '已复制节点名'),
+                        },
+                      ]
+                    : [
+                        {
+                          label: '在 YAML 中编辑',
+                          icon: <SquareCodeIcon />,
+                          run: () => showInYaml(seqOf(doc, 'proxies')?.items[at]),
+                        },
+                        {
+                          label: '删除节点',
+                          icon: <Trash2Icon />,
+                          run: () => drop(at, n),
+                          disabled: locked,
+                        },
+                      ]
                 return (
                   <div
-                    key={`n:${n.source}:${v.index}`}
-                    style={style}
-                    className="group absolute inset-x-0 top-0 flex items-center gap-3 border-b border-border/60 px-4 text-sm"
+                    key={row.key}
+                    {...place}
+                    className="group absolute inset-x-0 top-0 flex min-h-10 items-center gap-3 border-b border-border/60 px-4 py-1.5 text-sm"
                   >
-                    <span className="min-w-0 flex-1 truncate" title={n.name}>
-                      {n.name}
+                    <span className="grid min-w-0 flex-1">
+                      <span className="truncate" title={n.name}>
+                        {n.name || '未命名'}
+                      </span>
+                      {problem && (
+                        <span className="text-xs wrap-anywhere text-destructive">{problem}</span>
+                      )}
                     </span>
                     {n.original !== undefined && (
-                      <Tooltip
-                        content={`原名「${n.original}」与其他节点或策略组重名，已自动重命名`}
-                      >
+                      <Tooltip content={`原名「${n.original}」与其他出口重名，已自动重命名`}>
                         <Badge variant="warning">重名</Badge>
                       </Tooltip>
                     )}
                     {n.dialer && (
-                      <span className="hidden max-w-40 shrink-0 truncate text-xs text-muted-foreground lg:block">
+                      <span className="hidden max-w-40 shrink-0 truncate text-xs text-muted-foreground xl:block">
                         经由 {n.dialer}
                       </span>
                     )}
@@ -195,25 +270,33 @@ export function AllNodes({
                       {typeLabel(n.type)}
                       {n.udp ? ' · UDP' : ''}
                     </span>
-                    <Mono className="hidden w-52 shrink-0 truncate text-xs text-muted-foreground md:block">
+                    <Mono className="hidden w-52 shrink-0 truncate text-xs text-muted-foreground lg:block">
                       {address(n.server, n.port)}
                     </Mono>
-                    {source !== ALL && (
-                      <span className="hidden w-28 shrink-0 truncate text-right text-xs text-muted-foreground sm:block">
-                        {sourceLabel(n.source)}
-                      </span>
-                    )}
-                    <Tooltip content={action.label}>
-                      <Button
-                        variant="ghost"
-                        size="icon-xs"
-                        aria-label={action.label}
-                        className="text-muted-foreground md:opacity-0 md:group-hover:opacity-100 md:focus-visible:opacity-100 md:[@media(hover:none)]:opacity-100"
-                        onClick={action.run}
-                      >
-                        {action.icon}
-                      </Button>
-                    </Tooltip>
+                    <span
+                      className={cn(
+                        'flex justify-end',
+                        // One in the config has two of them.
+                        loose > 0 && 'min-w-12',
+                        !problem &&
+                          'md:opacity-0 md:group-focus-within:opacity-100 md:group-hover:opacity-100 md:[@media(hover:none)]:opacity-100',
+                      )}
+                    >
+                      {actions.map(({ label, icon, run, disabled = false }) => (
+                        <Tooltip key={label} content={label}>
+                          <Button
+                            variant="ghost"
+                            size="icon-xs"
+                            aria-label={`${label}「${n.name}」`}
+                            className="text-muted-foreground"
+                            disabled={disabled}
+                            onClick={run}
+                          >
+                            {icon}
+                          </Button>
+                        </Tooltip>
+                      ))}
+                    </span>
                   </div>
                 )
               })}

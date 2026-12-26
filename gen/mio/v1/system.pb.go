@@ -236,6 +236,10 @@ type GetSystemInfoResponse struct {
 	HeapBytes     uint64 `protobuf:"varint,13,opt,name=heap_bytes,json=heapBytes,proto3" json:"heap_bytes,omitempty"`
 	Goroutines    int32  `protobuf:"varint,14,opt,name=goroutines,proto3" json:"goroutines,omitempty"`
 	DbBytes       int64  `protobuf:"varint,15,opt,name=db_bytes,json=dbBytes,proto3" json:"db_bytes,omitempty"`
+	// The version that is being installed, until Mio restarts with it.
+	Installing string `protobuf:"bytes,16,opt,name=installing,proto3" json:"installing,omitempty"`
+	// What the last installation came to nothing for, until the next one.
+	InstallError  string `protobuf:"bytes,17,opt,name=install_error,json=installError,proto3" json:"install_error,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -373,6 +377,20 @@ func (x *GetSystemInfoResponse) GetDbBytes() int64 {
 		return x.DbBytes
 	}
 	return 0
+}
+
+func (x *GetSystemInfoResponse) GetInstalling() string {
+	if x != nil {
+		return x.Installing
+	}
+	return ""
+}
+
+func (x *GetSystemInfoResponse) GetInstallError() string {
+	if x != nil {
+		return x.InstallError
+	}
+	return ""
 }
 
 type CheckUpdateRequest struct {
@@ -885,7 +903,7 @@ var File_mio_v1_system_proto protoreflect.FileDescriptor
 const file_mio_v1_system_proto_rawDesc = "" +
 	"\n" +
 	"\x13mio/v1/system.proto\x12\x06mio.v1\"\x16\n" +
-	"\x14GetSystemInfoRequest\"\xde\x03\n" +
+	"\x14GetSystemInfoRequest\"\xa3\x04\n" +
 	"\x15GetSystemInfoResponse\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\tR\aversion\x120\n" +
 	"\achannel\x18\x02 \x01(\x0e2\x16.mio.v1.ReleaseChannelR\achannel\x122\n" +
@@ -909,7 +927,11 @@ const file_mio_v1_system_proto_rawDesc = "" +
 	"\n" +
 	"goroutines\x18\x0e \x01(\x05R\n" +
 	"goroutines\x12\x19\n" +
-	"\bdb_bytes\x18\x0f \x01(\x03R\adbBytes\"\x14\n" +
+	"\bdb_bytes\x18\x0f \x01(\x03R\adbBytes\x12\x1e\n" +
+	"\n" +
+	"installing\x18\x10 \x01(\tR\n" +
+	"installing\x12#\n" +
+	"\rinstall_error\x18\x11 \x01(\tR\finstallError\"\x14\n" +
 	"\x12CheckUpdateRequest\"h\n" +
 	"\x13CheckUpdateResponse\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\tR\aversion\x12\x19\n" +

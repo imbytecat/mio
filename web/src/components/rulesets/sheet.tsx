@@ -1,23 +1,24 @@
 import { Code } from '@connectrpc/connect'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
 
-import { libraryChanged } from '@/components/library/use-library'
+import { libraryChanged, saveEntry } from '@/components/library/use-library'
 import { Button } from '@/components/ui/button'
-import { SheetContent, SheetLayout } from '@/components/ui/dialog'
-import { Field, Input, Textarea } from '@/components/ui/input'
+import { guarded } from '@/components/ui/confirm'
+import { Cancel, SheetContent, SheetLayout, useHold } from '@/components/ui/dialog'
+import { Field, useRefusal } from '@/components/ui/field'
+import { Input, Textarea } from '@/components/ui/input'
 import { Segmented, Select } from '@/components/ui/menu'
+import { Panes, WIDE } from '@/components/ui/panes'
 import { api, isCode, errorMessage } from '@/lib/api'
-import { downloading, withInterval } from '@/lib/library'
+import { complain } from '@/lib/complain'
+import { downloading, usedBy, withInterval } from '@/lib/library'
 import { queries } from '@/lib/query'
-import type { Behavior, RuleSet } from '@/lib/types'
-import { formatCount, quoted } from '@/lib/utils'
-import { uniqueName } from '@/lib/yaml'
+import type { RuleSet } from '@/lib/types'
+import { formatCount, uniqueName } from '@/lib/utils'
 
 import {
-  BEHAVIOR,
-  BEHAVIORS,
   formOf,
   INTERVALS,
   KIND,
@@ -25,6 +26,7 @@ import {
   ruleLines,
   specOf,
   validateForm,
+  type FormErrors,
   type RuleSetForm,
 } from './model'
 import { RuleSetPreview } from './preview'
@@ -35,8 +37,6 @@ export interface RuleSetTarget {
   set: RuleSet | null
   /** Prefills a new set. */
   start?: Partial<RuleSetForm>
-  /** Opens on what the set holds rather than its settings. */
-  preview?: boolean
 }
 
 function announce({ name, state }: RuleSet, edited: boolean) {
@@ -60,7 +60,8 @@ export function RuleSetSheet({
   /** Called with the saved set, before the sheet closes. */
   onSaved?: (set: RuleSet) => void
 }) {
-  const { set } = target
+  // The form is about the set as it was then.
+  const [set] = useState(target.set)
   const library = useQuery(queries.ruleSets)
   const taken = useMemo(
     () => (library.data ?? []).filter((s) => s.id !== set?.id).map((s) => s.name),
@@ -75,21 +76,25 @@ export function RuleSetSheet({
   })
   const [form, setForm] = useState<RuleSetForm>(initial)
   const [touched, setTouched] = useState(false)
+  const { around, refuse } = useRefusal<HTMLFormElement>()
   const [nameTouched, setNameTouched] = useState(Boolean(set || target.start?.name))
-  const [nameError, setNameError] = useState<string | null>(null)
-  // A new set takes the behavior that suits its content until one is picked.
-  const [picked, setPicked] = useState(Boolean(set) || target.start?.behavior !== undefined)
+  // What the server did not save it for.
+  const [refused, setRefused] = useState<FormErrors>({})
 
-  const errors = validateForm(form, taken)
-  if (nameError && !errors.name) errors.name = nameError
+  const problems = validateForm(form, taken)
+  const errors = { ...refused, ...problems }
   const valid = Object.keys(errors).length === 0
   const show = (key: keyof RuleSetForm) => (touched ? errors[key] : undefined)
+  const change = (edit: (f: RuleSetForm) => RuleSetForm) => {
+    setRefused({})
+    setForm(edit)
+  }
   const put = <K extends keyof RuleSetForm>(key: K, v: RuleSetForm[K]) =>
-    setForm((f) => ({ ...f, [key]: v }))
+    change((f) => ({ ...f, [key]: v }))
   const remote = form.kind === 'remote'
 
   const setURL = (url: string) =>
-    setForm((f) => {
+    change((f) => {
       const next = { ...f, url }
       if (!nameTouched) {
         const base = nameFromURL(url)
@@ -97,72 +102,77 @@ export function RuleSetSheet({
       }
       return next
     })
-  const pickBehavior = (behavior: Behavior) => {
-    setPicked(true)
-    put('behavior', behavior)
-  }
-  const fitBehavior = useCallback((behavior: Behavior) => setForm((f) => ({ ...f, behavior })), [])
 
-  const ready = remote ? !errors.url : ruleLines(form.text).length > 0
+  const ready = remote ? !problems.url : ruleLines(form.text).length > 0
   const spec = ready ? specOf(form) : null
 
-  const previewRef = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    if (target.preview) previewRef.current?.scrollIntoView({ block: 'start' })
-  }, [target.preview])
-
   const save = useMutation({
-    mutationFn: async (): Promise<RuleSet> => {
+    mutationFn: async (): Promise<RuleSet | null> => {
       const next = specOf(form)
       if (!set) return api.createRuleSet(next)
       if (JSON.stringify(next) === JSON.stringify(specOf(initial))) return set
-      return api.updateRuleSet(set.id, next)
+      return saveEntry(queries.ruleSets, set, (now) => api.updateRuleSet(now.id, now.rev, next))
     },
     onSuccess: (saved) => {
-      libraryChanged('rulesets')
-      announce(saved, Boolean(set))
-      onSaved?.(saved)
-      onDone()
+      if (saved) libraryChanged('rulesets')
     },
     onError: (err) => {
-      if (isCode(err, Code.AlreadyExists)) setNameError(errorMessage(err))
-      else toast.error(errorMessage(err))
+      const at = isCode(err, Code.AlreadyExists)
+        ? 'name'
+        : isCode(err, Code.InvalidArgument) && (remote ? 'url' : 'text')
+      if (at) {
+        setRefused({ [at]: errorMessage(err) })
+        refuse()
+      } else complain(err)
     },
   })
+  useHold(save.isPending)
 
-  const submit = () => {
-    setTouched(true)
-    if (valid) save.mutate()
+  const finish = (saved: RuleSet | null) => {
+    if (!saved) return
+    announce(saved, Boolean(set))
+    onSaved?.(saved)
+    onDone()
   }
-
-  const users = set?.users ?? []
+  const submit = () => {
+    if (save.isPending) return
+    setTouched(true)
+    if (valid) save.mutate(undefined, { onSuccess: finish })
+    else refuse()
+  }
+  const unsaved = () => JSON.stringify(form) !== JSON.stringify(initial)
 
   return (
-    <SheetContent className="lg:max-w-5xl">
+    <SheetContent className={WIDE} {...guarded(unsaved, onDone)}>
       <SheetLayout
+        bodyClassName="flex flex-col overflow-hidden p-0"
         title={set ? `编辑规则集「${set.name}」` : '添加规则集'}
-        description={users.length > 0 ? '同步至 ' + quoted(users) : '全局规则库'}
+        description={usedBy(set?.users ?? []) ?? '保存在规则库中，所有配置都可以使用。'}
         footer={
           <>
-            <Button variant="outline" onClick={onDone}>
-              取消
-            </Button>
-            <Button onClick={submit} disabled={(touched && !valid) || save.isPending}>
-              {set ? '保存' : '添加到规则库'}
+            <Cancel />
+            <Button onClick={submit} pending={save.isPending} disabled={touched && !valid}>
+              {set ? '保存' : '添加'}
             </Button>
           </>
         }
       >
-        <div className="grid gap-6 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]">
+        <Panes
+          labels={{ settings: '设置', result: '规则内容' }}
+          result={<RuleSetPreview id={set?.id ?? ''} spec={spec} />}
+        >
           <form
-            className="grid content-start gap-5"
+            ref={around}
+            className="grid grid-cols-1 content-start gap-5"
             onSubmit={(e) => {
               e.preventDefault()
               submit()
             }}
           >
-            <Field label="来源">
+            {!set && (
               <Segmented
+                full
+                aria-label="添加方式"
                 value={form.kind}
                 onChange={(v) => put('kind', v)}
                 options={[
@@ -170,16 +180,15 @@ export function RuleSetSheet({
                   { value: 'manual', label: KIND.manual },
                 ]}
               />
-            </Field>
+            )}
 
             {remote ? (
-              <Field label="地址" htmlFor="ruleset-url" error={show('url')}>
+              <Field label="地址" error={show('url')}>
                 <Input
-                  id="ruleset-url"
                   value={form.url}
                   onChange={(e) => setURL(e.target.value)}
                   placeholder="https://…"
-                  autoFocus={!set && !target.preview}
+                  autoFocus={!set}
                   autoComplete="off"
                   spellCheck={false}
                 />
@@ -187,66 +196,40 @@ export function RuleSetSheet({
             ) : (
               <Field
                 label="规则"
-                htmlFor="ruleset-text"
                 error={show('text')}
-                hint="每行一条规则，以 # 开头的行视为注释。"
+                hint="每行一条，可以是域名、IP 段或完整规则，# 开头的行是注释。也可以粘贴整个规则文件。"
               >
                 <Textarea
-                  id="ruleset-text"
                   value={form.text}
                   onChange={(e) => put('text', e.target.value)}
                   className="min-h-48 font-mono text-[12.5px]"
                   spellCheck={false}
-                  placeholder={
-                    form.behavior === 'domain'
-                      ? '# 公司内网\n+.example.com\nexample.org'
-                      : form.behavior === 'ipcidr'
-                        ? '10.0.0.0/8\n192.168.1.0/24'
-                        : 'DOMAIN-SUFFIX,example.com\nPROCESS-NAME,ssh'
-                  }
+                  placeholder={'# 公司内网\n+.example.com\n10.8.0.0/16\nPROCESS-NAME,ssh'}
                 />
               </Field>
             )}
 
-            <Field label="名称" htmlFor="ruleset-name" error={show('name')}>
+            <Field label="名称" error={show('name')}>
               <Input
-                id="ruleset-name"
                 value={form.name}
                 onChange={(e) => {
                   setNameTouched(true)
-                  setNameError(null)
                   put('name', e.target.value)
                 }}
                 placeholder={remote ? '例如 Netflix' : '例如 公司内网'}
               />
             </Field>
 
-            <Field label="说明" htmlFor="ruleset-note" hint="可选，简述匹配范围或用途。">
+            <Field label="说明（可选）">
               <Input
-                id="ruleset-note"
                 value={form.note}
                 onChange={(e) => put('note', e.target.value)}
                 placeholder="例如 流媒体解锁"
               />
             </Field>
 
-            <Field
-              label="规则类型"
-              hint={
-                picked
-                  ? BEHAVIOR[form.behavior].hint
-                  : `${BEHAVIOR[form.behavior].hint}。Mio 将根据内容自动识别`
-              }
-            >
-              <Segmented
-                value={form.behavior}
-                onChange={pickBehavior}
-                options={BEHAVIORS.map((b) => ({ value: b, label: BEHAVIOR[b].label }))}
-              />
-            </Field>
-
             {remote && (
-              <Field label="更新间隔" hint="设备下次更新订阅时生效。">
+              <Field label="更新间隔">
                 <Select
                   value={form.interval}
                   onChange={(v) => put('interval', v)}
@@ -256,16 +239,7 @@ export function RuleSetSheet({
             )}
             <button type="submit" hidden />
           </form>
-
-          <div ref={previewRef} className="min-w-0 scroll-mt-4 lg:sticky lg:top-0 lg:self-start">
-            <RuleSetPreview
-              spec={spec}
-              behavior={form.behavior}
-              onBehavior={picked ? pickBehavior : fitBehavior}
-              autoFit={!picked}
-            />
-          </div>
-        </div>
+        </Panes>
       </SheetLayout>
     </SheetContent>
   )
