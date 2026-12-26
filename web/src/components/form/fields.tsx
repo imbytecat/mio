@@ -18,6 +18,7 @@ import { ListEditor, MapEditor, type MapEntry } from './editors'
 import {
   asList,
   commit,
+  defaultOf,
   ensureMapAt,
   itemsOf,
   mapAt,
@@ -28,7 +29,6 @@ import {
   writeEntry,
   writeListAt,
   type Path,
-  type Spelling,
 } from './model'
 
 const last = (path: Path) => String(path.at(-1))
@@ -80,10 +80,11 @@ const useSections = create<{ open: Record<string, boolean> }>()(
 export interface Enable {
   /** The block's own switch, e.g. ['tun', 'enable']. */
   path: Path
-  def: boolean
   /** What it turns on, for undo: "TUN", "域名嗅探". */
   label: string
 }
+
+const isOn = (path: Path, value: unknown) => asBool(value) ?? defaultOf(path) === true
 
 /** On a folded section too, where the rows that say more are out of sight. */
 const PROBLEM_DOT =
@@ -159,13 +160,12 @@ export function Section({
   )
 }
 
-function EnableSwitch({ path, def, label }: Enable) {
+function EnableSwitch({ path, label }: Enable) {
   const { value } = useSetting(path)
   const locked = useLocked()
-  const on = asBool(value) ?? def
   return (
     <Switch
-      checked={on}
+      checked={isOn(path, value)}
       disabled={locked}
       aria-label={phrase('启用', label)}
       onCheckedChange={(v) => commit(path, v, phrase(v ? '启用' : '停用', label))}
@@ -173,9 +173,9 @@ function EnableSwitch({ path, def, label }: Enable) {
   )
 }
 
-function OffNote({ path, def }: Enable) {
+function OffNote({ path }: Enable) {
   const { value } = useSetting(path)
-  if (asBool(value) ?? def) return null
+  if (isOn(path, value)) return null
   return (
     <p className="bg-muted/40 px-4 py-2 text-xs text-muted-foreground">
       当前功能未启用，相关设置暂不生效。
@@ -184,6 +184,9 @@ function OffNote({ path, def }: Enable) {
 }
 
 // Rows ------------------------------------------------------------------------
+//
+// Each shows what applies while its setting is not in the config. Mihomo's own
+// settings have that from the table of defaults, others say it.
 
 function ResetButton({ onClick, label }: { onClick: () => void; label: string }) {
   return (
@@ -319,15 +322,12 @@ export function SwitchRow({
   path,
   label,
   hint,
-  def,
-  own = false,
+  def = defaultOf(path) === true,
 }: {
   path: Path
   label: string
   hint?: ReactNode | undefined
-  def: boolean
-  /** A client's own setting: its section only says what is not the default. */
-  own?: boolean | undefined
+  def?: boolean | undefined
 }) {
   const { value, set } = useSetting(path)
   const locked = useLocked()
@@ -347,9 +347,7 @@ export function SwitchRow({
       <Switch
         checked={checked}
         disabled={locked}
-        onCheckedChange={(v) =>
-          commit(path, own && v === def ? undefined : v, `${label}：${v ? '开' : '关'}`)
-        }
+        onCheckedChange={(v) => commit(path, v, `${label}：${v ? '开' : '关'}`)}
       />
     </Row>
   )
@@ -359,7 +357,7 @@ export function TextRow({
   path,
   label,
   hint,
-  placeholder,
+  placeholder = str(defaultOf(path)),
   number,
   secret,
   wide = false,
@@ -368,7 +366,7 @@ export function TextRow({
   path: Path
   label: string
   hint?: ReactNode | undefined
-  /** Usually the default, shown while the key is not set. */
+  /** Shown while the key is not set, when that says more than the default. */
   placeholder?: string | undefined
   /** Whole numbers in a range. */
   number?: { min: number; max?: number } | undefined
@@ -406,26 +404,23 @@ export function ChoiceRow<V extends string>({
   path,
   label,
   hint,
-  def,
+  def = defaultOf(path) as V,
   options,
   segmented = false,
-  own,
 }: {
   path: Path
   label: string
   hint?: (ReactNode | ((value: V) => ReactNode)) | undefined
-  def: V
+  def?: V | undefined
   /** The option "" leaves the key out. */
   options: Option<V>[]
   /** Side by side buttons instead of a menu, for two to four short options. */
   segmented?: boolean | undefined
-  /** A client's own setting: its section only says what is not the default. */
-  own?: Spelling | undefined
 }) {
   const { value, set } = useSetting(path)
   const locked = useLocked()
   const raw = str(value)
-  const match = optionOf(options, raw, own)
+  const match = optionOf(options, raw)
   const unknown = raw !== '' && !match
   const current = match?.value ?? def
 
@@ -434,7 +429,7 @@ export function ChoiceRow<V extends string>({
     value: unknown ? raw : current,
     onChange: (v: V) => {
       const said = options.find((o) => o.value === v)?.label
-      commit(path, own && v === def ? undefined : v, `${label}：${said}`)
+      commit(path, v, `${label}：${said}`)
     },
   }
   const reset =
@@ -469,7 +464,7 @@ export function ListRow({
   path,
   label,
   hint,
-  def,
+  def = defaultOf(path) as string[] | undefined,
   placeholder,
   commas,
   coerce,
@@ -477,7 +472,7 @@ export function ListRow({
   path: Path
   label: string
   hint?: ReactNode | undefined
-  /** The default, shown while the list is not set. */
+  /** What there is while the list is not set. */
   def?: string[] | undefined
   placeholder?: string | undefined
   /** Split pasted text on commas too. */
@@ -498,7 +493,9 @@ export function ListRow({
       path={path}
       label={label}
       hint={hint}
-      onReset={!locked && set && def ? () => commit(path, undefined, `${label}：恢复默认`) : null}
+      onReset={
+        !locked && set && def?.length ? () => commit(path, undefined, `${label}：恢复默认`) : null
+      }
     >
       <ListEditor
         items={texts}

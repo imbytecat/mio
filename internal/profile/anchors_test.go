@@ -16,7 +16,7 @@ import (
 // Whatever a config shares through anchors, wherever, it says the same as
 // one with everything written out.
 func TestAnchorsAnywhere(t *testing.T) {
-	want, err := document(mustParse(t, `mode: rule
+	want, err := written(mustParse(t, `mode: rule
 dns: {enable: true, nameserver: [223.5.5.5]}
 proxy-providers:
   a: {type: http, url: mio://sources/a}
@@ -29,7 +29,7 @@ rules:
   - name: 分组
     rules: ["DOMAIN,b.test,P", "DOMAIN,c.test,Q"]
   - MATCH,P
-`), anchorNodes, Sources{})
+`), anchorNodes, nothingYet)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,10 +74,10 @@ rules: [{rule: "DOMAIN,a.test,REJECT", <<: *off}, *two, "MATCH,P"]
 `,
 	} {
 		c := mustParse(t, text)
-		if got := c.Place(anchorNodes).Check(); Errors(got) > 0 {
+		if got := c.Place(anchorNodes).Check(nothingYet); Errors(got) > 0 {
 			t.Errorf("%s: %+v", name, got)
 		}
-		got, err := document(c, anchorNodes, Sources{})
+		got, err := written(c, anchorNodes, nothingYet)
 		if err != nil {
 			t.Errorf("%s: %v", name, err)
 			continue
@@ -90,8 +90,8 @@ rules: [{rule: "DOMAIN,a.test,REJECT", <<: *off}, *two, "MATCH,P"]
 }
 
 var anchorNodes = map[string][]node.Node{
-	"a": {{"name": "a1", "type": "socks5", "server": "1.1.1.1", "port": 1}},
-	"b": {{"name": "b1", "type": "socks5", "server": "1.1.1.2", "port": 1}},
+	"a": {{"name": "a1", "type": "socks5", "server": "1.1.1.1", "port": 1, "udp": true}},
+	"b": {{"name": "b1", "type": "socks5", "server": "1.1.1.2", "port": 1, "udp": true}},
 }
 
 func TestNoConfig(t *testing.T) {
@@ -110,10 +110,10 @@ func TestNoConfig(t *testing.T) {
 	// What cannot be merged is a problem of its line, wherever it is, and
 	// nothing else.
 	for text, want := range map[string]string{
-		"rules: [\"MATCH,DIRECT\"]\n<<: 5\n": "error: 合并（<<）只能用于一组键值",
-		"rules: [\"MATCH,DIRECT\"]\nx: &x [1]\nproxy-groups: [{name: A, type: select, proxies: [DIRECT], mihomo: {smux: {<<: *x}}}]\n": "error: 合并（<<）只能用于一组键值",
+		"rules: [\"MATCH,DIRECT\"]\n<<: 5\n":                                  "error: 合并（<<）只能用于一组键值",
+		"rules: [\"MATCH,DIRECT\"]\nx: &x [1]\ntun: {enable: true, <<: *x}\n": "error: 合并（<<）只能用于一组键值",
 	} {
-		if got := messages(mustParse(t, text).Place(nil).Check()); !slices.Equal(got, []string{want}) {
+		if got := messages(mustParse(t, text).Place(nil).Check(nothingYet)); !slices.Equal(got, []string{want}) {
 			t.Errorf("%q: %q", text, got)
 		}
 	}

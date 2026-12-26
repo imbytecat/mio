@@ -21,7 +21,7 @@ var clashTypes = setOf(
 	ProcessName, "PROCESS-PATH", "PROCESS-NAME-REGEX", "PROCESS-PATH-REGEX",
 	"PROCESS-NAME-WILDCARD", "PROCESS-PATH-WILDCARD",
 	Network, "UID", "IN-TYPE", "IN-USER", "IN-NAME", "REMATCH-NAME",
-	And, Or, Not, Match, "RULE-SET",
+	And, Or, Not, Match, SubRule, "RULE-SET",
 )
 
 // Split takes a line of a config apart: "TYPE,value,outbound,options". A
@@ -38,7 +38,7 @@ func Split(line string, outbound bool) (typ, value, to string, options []string)
 	switch {
 	case typ == Match:
 		return typ, "", fields[0], nil
-	case typ == And || typ == Or || typ == Not || typ == "SUB-RULE" || RestOfLine[typ]:
+	case typ == And || typ == Or || typ == Not || typ == SubRule || restOfLine[typ]:
 		// There may be commas in the value, and no options behind.
 		if last := len(fields) - 1; outbound {
 			to, fields = fields[last], fields[:last]
@@ -53,12 +53,16 @@ func Split(line string, outbound bool) (typ, value, to string, options []string)
 }
 
 // Rewrite changes the conditions of a line of a config, those that AND, OR
-// and NOT put together included. change gets the parts of one and gives those
-// to write in their place. The rest of the line stays as it is.
+// and NOT put together and the one of SUB-RULE included. change gets the parts
+// of one and gives those to write in their place. The rest of the line stays as
+// it is.
 func Rewrite(line string, outbound bool, change func(typ, value string, options []string) (string, string, []string)) string {
 	typ, value, to, options := Split(line, outbound)
 	newTyp, newValue, newOptions := typ, value, options
-	if typ == And || typ == Or || typ == Not {
+	if typ == And || typ == Or || typ == Not || typ == SubRule {
+		if typ == SubRule {
+			value = "(" + value + ")"
+		}
 		parts, p := splitConditions(value)
 		if p != nil {
 			return line
@@ -71,7 +75,10 @@ func Rewrite(line string, outbound bool, change func(typ, value string, options 
 		if same {
 			return line
 		}
-		newValue = "((" + strings.Join(parts, "),(") + "))"
+		newValue = "(" + strings.Join(parts, "),(") + ")"
+		if typ != SubRule {
+			newValue = "(" + newValue + ")"
+		}
 	} else if newTyp, newValue, newOptions = change(typ, value, options); newTyp == typ && newValue == value && slices.Equal(newOptions, options) {
 		return line
 	}
@@ -98,7 +105,8 @@ func InASCII(line string, outbound bool) string {
 	})
 }
 
-// Condition reads a condition from the parts of a line of a config.
+// Condition reads a condition from the parts of a line of a config. That of
+// SUB-RULE is the one in its parentheses.
 func Condition(typ, value string, options []string) (Rule, error) {
 	r, p := condition(typ, value, options, 0)
 	if p != nil {
@@ -114,12 +122,19 @@ func condition(typ, value string, options []string, depth int) (Rule, *problem) 
 		return r, nil
 	case typ == "":
 		return Rule{}, invalid("缺少规则类型")
-	case typ == "SUB-RULE":
-		return Rule{}, invalid("当前不支持子规则（SUB-RULE）")
 	case !clashTypes[typ]:
 		return Rule{}, notOfClash(typ)
 	case value == "":
 		return Rule{}, invalid("缺少匹配内容")
+	case typ == SubRule:
+		all, p := Rule{Type: And}.combining("("+value+")", depth)
+		if p == nil && len(all.Rules) != 1 || !strings.HasPrefix(value, "(") {
+			p = invalid("SUB-RULE 需要写一个条件，放在括号里，例如 (NETWORK,udp)")
+		}
+		if p != nil {
+			return Rule{}, p
+		}
+		return all.Rules[0], nil
 	case typ == And || typ == Or || typ == Not:
 		r.Value = ""
 		return r.combining(value, depth)
@@ -170,7 +185,7 @@ func (r Rule) combining(value string, depth int) (Rule, *problem) {
 		if typ == "" {
 			return Rule{}, invalid("条件 %q 格式有误", part)
 		}
-		if typ == Match || typ == "SUB-RULE" {
+		if typ == Match || typ == SubRule {
 			return Rule{}, invalid("逻辑规则不支持 %s", typ)
 		}
 		child, p := condition(typ, value, options, depth+1)

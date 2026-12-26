@@ -80,7 +80,7 @@ func TestMatches(t *testing.T) {
 }
 
 func TestRanges(t *testing.T) {
-	for value, want := range map[string][]Range{
+	for value, want := range map[string][]span{
 		"80":                 {{80, 80}},
 		"80/443":             {{80, 80}, {443, 443}},
 		"80, 443 , 1-3":      {{80, 80}, {443, 443}, {1, 3}},
@@ -97,7 +97,7 @@ func TestRanges(t *testing.T) {
 		"4294967296":         nil,
 		"99999999999999-100": nil,
 	} {
-		if got, ok := Ranges(value); !slices.Equal(got, want) || ok != (want != nil) {
+		if got, ok := spans(value); !slices.Equal(got, want) || ok != (want != nil) {
 			t.Errorf("%q: %v %v, want %v", value, got, ok, want)
 		}
 	}

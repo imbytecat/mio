@@ -75,26 +75,6 @@ func headerOf(n *yaml.Node) map[string][]string {
 	return h
 }
 
-// texts reads a list of values, or a single one. A list without any is not
-// nil: it says that there are none, instead of saying nothing.
-func texts(n *yaml.Node) []string {
-	switch {
-	case tree.IsNull(n):
-		return nil
-	case n.Kind == yaml.ScalarNode:
-		return []string{n.Value}
-	case n.Kind != yaml.SequenceNode:
-		return nil
-	}
-	out := []string{}
-	for _, item := range n.Content {
-		if item.Kind == yaml.ScalarNode {
-			out = append(out, item.Value)
-		}
-	}
-	return out
-}
-
 // empty reports whether a value says nothing.
 func empty(n *yaml.Node) bool {
 	return tree.IsNull(n) || n.Kind == yaml.ScalarNode && n.Value == ""

@@ -1,78 +1,41 @@
-import { isMap, isSeq, visit, YAMLMap, YAMLSeq, type Node as YNode } from 'yaml'
+import { isMap, isSeq, YAMLMap, YAMLSeq, type Node as YNode } from 'yaml'
 
 import { headOf, isApart } from './yaml/comments'
-import { root, write, type Doc, type Edit } from './yaml/doc'
+import { root, type Doc } from './yaml/doc'
 import { keyOf, put, str } from './yaml/values'
 
 // Top-level keys in the order people read them: plain settings (mode,
-// mixed-port …), mappings of settings, then the long lists, and the parts of
-// single clients.
-const BLOCKS = ['dns', 'hosts', 'tun', 'sniffer', 'profile', 'external-controller-cors']
-
-/** A client that has a part of its own, named after it. */
-interface Client {
-  id: string
-  name: string
-  /**
-   * The lists of outbounds in it, and what names one there. A client without any has its own names
-   * for them. The server knows the same, see internal/profile/sections.go.
-   */
-  lists: string[]
-  by: string
-  /** The settings in it that are the user's alone, with what they hold. */
-  secrets: ReadonlyMap<string, string>
-}
-
-export const CLIENTS: Client[] = [
-  {
-    id: 'mihomo',
-    name: 'Mihomo',
-    lists: ['proxies', 'proxy-groups'],
-    by: 'name',
-    secrets: new Map([
-      ['secret', '控制接口密码'],
-      ['authentication', '代理的用户名和密码'],
-      ['tls', '证书和私钥'],
-      ['listeners', '入站配置及密码'],
-      ['ss-config', '入站密码'],
-      ['vmess-config', '入站密码'],
-      ['tuic-server', '入站密码'],
-    ]),
-  },
-  {
-    id: 'sing-box',
-    name: 'sing-box',
-    lists: ['outbounds', 'endpoints'],
-    by: 'tag',
-    secrets: new Map(),
-  },
-  {
-    id: 'dae',
-    name: 'dae',
-    lists: [],
-    by: '',
-    secrets: new Map([
-      ['node', '节点链接'],
-      ['subscription', '订阅地址'],
-    ]),
-  },
+// mixed-port …), mappings of settings and lists of ways in, then the long
+// lists.
+const BLOCKS = [
+  'dns',
+  'hosts',
+  'tun',
+  'sniffer',
+  'ntp',
+  'profile',
+  'external-controller-cors',
+  'tls',
+  'listeners',
+  'tunnels',
+  'experimental',
 ]
-
-export const CLIENT_SECTIONS = CLIENTS.map((client) => client.id)
-
 const SECTIONS = [
   'proxies',
   'proxy-providers',
   'proxy-groups',
   'rule-providers',
   'rules',
-  ...CLIENT_SECTIONS,
+  'sub-rules',
 ]
 
 /** 0 for a plain setting, 1 for a mapping of them, and more for each section. */
 function rankOf(key: string): number {
   return SECTIONS.includes(key) ? SECTIONS.indexOf(key) + 2 : Number(BLOCKS.includes(key))
 }
+
+/** Whether a top-level key is a mapping or a list there is a use for, unlike one that holds anchors. */
+export const isSection = (key: string): boolean => rankOf(key) > 0
 
 function insertPosition(map: YAMLMap, key: string): number {
   const rank = rankOf(key)
@@ -84,12 +47,8 @@ function insertPosition(map: YAMLMap, key: string): number {
   return before < 0 ? ranks.length : before
 }
 
-/** A key as Mihomo writes it: the others use _, and + and ! say how to merge a value. */
-export const plainKey = (key: unknown) =>
-  keyOf(key)
-    .toLowerCase()
-    .replaceAll('_', '-')
-    .replace(/^\+(?=[a-z])|[+!]$/g, '')
+/** A key as Mihomo reads it in nodes, groups, providers and listeners: in any case, with _ or -. */
+export const plainKey = (key: unknown) => keyOf(key).toLowerCase().replaceAll('_', '-')
 
 /** The value node of a top-level key. */
 export function section(doc: Doc, key: string): YNode | null {
@@ -144,27 +103,6 @@ export function ensureMap(doc: Doc, key: string): YAMLMap {
   return map
 }
 
-/**
- * The text of a config edited in place. What the edit does not touch stays as it is written. Null
- * when the text does not parse, or there is no way to write what became of it.
- */
-export const edit = (draft: string, fn: Edit): string | null =>
-  write(draft, fn, { keep: true, finish: spellOut })
-
-/** Like edit, but nothing stays as it is written. */
-export const rewrite = (draft: string, fn: Edit): string | null =>
-  write(draft, fn, { keep: false, finish: spellOut })
-
-/** To the section of a client, nothing is something else than an empty list. */
-function spellOut(doc: Doc) {
-  for (const client of CLIENT_SECTIONS)
-    visit(section(doc, client), {
-      Collection: (_, node) => {
-        if (node.items.length === 0) node.flow = true
-      },
-    })
-}
-
 // ---------------------------------------------------------------------------
 // Named entries: proxies and proxy-groups are lists of mappings with a name,
 // providers are mappings keyed by name.
@@ -215,4 +153,12 @@ export function outboundNames(doc: Doc): { groups: string[]; proxies: string[] }
   }
 }
 
-export const BUILTINS = ['DIRECT', 'REJECT', 'REJECT-DROP', 'PASS', 'COMPATIBLE'] as const
+/** The outbounds Mihomo has itself. */
+export const BUILTINS = [
+  'DIRECT',
+  'REJECT',
+  'REJECT-DROP',
+  'PASS',
+  'PASS-RULE',
+  'COMPATIBLE',
+] as const

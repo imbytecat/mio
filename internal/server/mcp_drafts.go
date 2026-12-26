@@ -14,7 +14,6 @@ import (
 	v1 "github.com/imbytecat/mio/gen/mio/v1"
 	"github.com/imbytecat/mio/internal/auth"
 	"github.com/imbytecat/mio/internal/profile"
-	"github.com/imbytecat/mio/internal/target"
 )
 
 type agentIssue struct {
@@ -26,13 +25,6 @@ type agentIssue struct {
 	Fix string `json:"fix,omitempty"`
 
 	code string
-}
-
-// agentDifference is something a client does not do as the profile says.
-type agentDifference struct {
-	Kind    string `json:"kind"`
-	Place   string `json:"place,omitempty"`
-	Message string `json:"message"`
 }
 
 // placeOf writes a path as "rules[3].rules[0]".
@@ -52,12 +44,6 @@ func placeOf(path []*v1.PathSegment) string {
 	return b.String()
 }
 
-// agentClient is a client a file was written for.
-type agentClient struct {
-	Target      string            `json:"target"`
-	Differences []agentDifference `json:"differences"`
-}
-
 type agentReport struct {
 	Revision int64 `json:"revision,omitempty"`
 	Version  int32 `json:"version,omitempty"`
@@ -67,9 +53,8 @@ type agentReport struct {
 	Errors   int   `json:"errors"`
 	Warnings int   `json:"warnings"`
 	// Issues are the errors, then the warnings, as far as there is room.
-	Issues  []agentIssue  `json:"issues,omitempty"`
-	Clients []agentClient `json:"clients,omitempty"`
-	Tidied  *agentTidied  `json:"tidied,omitempty"`
+	Issues []agentIssue `json:"issues,omitempty"`
+	Tidied *agentTidied `json:"tidied,omitempty"`
 
 	// errors are all there are.
 	errors []agentIssue
@@ -82,7 +67,6 @@ type agentReport struct {
 type agentTidied struct {
 	Sources  []string `json:"sources,omitempty"`
 	RuleSets []string `json:"rule_sets,omitempty"`
-	Settings []string `json:"settings,omitempty"`
 	Removed  []string `json:"removed,omitempty"`
 }
 
@@ -116,47 +100,24 @@ func reportOf(ins *v1.Inspection, details bool) agentReport {
 	}
 	out.Issues = append(slices.Clone(out.errors), warnings...)
 	out.Issues = out.Issues[:min(len(out.Issues), maxIssues)]
-	for _, t := range ins.Targets {
-		out.Clients = append(out.Clients, agentClient{t.Target, mapSlice(t.Notes, func(n *v1.Note) agentDifference {
-			kind, _ := enumKey(noteKinds, n.Kind)
-			return agentDifference{kind, placeOf(n.Path), n.Message}
-		})})
-	}
 	return out
 }
 
-type targetArg struct {
-	Target string `json:"target,omitempty" jsonschema:"客户端 ID，例如 sing-box，见 mio_list_targets。填写后同时检查这个还没有设备使用的客户端"`
-}
-
-// report inspects a text as publishing it for a profile does.
-func (t agentTools) report(ctx context.Context, key auth.MCPKey, profile, text, client string) (agentReport, error) {
-	if client != "" {
-		if key.Access < auth.MCPRead {
-			return agentReport{}, errors.New("对照客户端需要读取配置的权限")
-		}
-		if _, ok := target.Lookup(client); !ok {
-			return agentReport{}, errors.New("不支持客户端「" + client + "」，可用的见 mio_list_targets")
-		}
-	}
-	reply, err := t.config.Inspect(ctx, &v1.InspectRequest{Text: text, Wait: true, ProfileId: profile, Target: client})
+// report inspects a text as publishing does.
+func (t agentTools) report(ctx context.Context, key auth.MCPKey, text string) (agentReport, error) {
+	reply, err := t.config.Inspect(ctx, &v1.InspectRequest{Text: text, Wait: true})
 	if err != nil {
 		return agentReport{}, err
 	}
 	return reportOf(reply.Inspection, key.Access >= auth.MCPRead), nil
 }
 
-type inspectArg struct {
-	selectionArg
-	targetArg
-}
-
-func (t agentTools) inspect(ctx context.Context, key auth.MCPKey, in inspectArg) (agentReport, error) {
-	p, text, err := t.selected(ctx, key, in.selectionArg)
+func (t agentTools) inspect(ctx context.Context, key auth.MCPKey, in selectionArg) (agentReport, error) {
+	p, text, err := t.selected(ctx, key, in)
 	if err != nil {
 		return agentReport{}, err
 	}
-	report, err := t.report(ctx, key, in.ProfileID, text, in.Target)
+	report, err := t.report(ctx, key, text)
 	if err != nil {
 		return agentReport{}, err
 	}
@@ -172,15 +133,11 @@ type candidateArg struct {
 	profileArg
 	YAML string `json:"yaml" jsonschema:"候选配置的完整 YAML 正文"`
 }
-type validateArg struct {
-	candidateArg
-	targetArg
-}
 type revisionArg struct {
 	ExpectedRevision int64 `json:"expected_revision" jsonschema:"读取草稿时返回的 revision，发生冲突时请重新读取"`
 }
 type tidyArg struct {
-	Tidy bool `json:"tidy,omitempty" jsonschema:"保存前整理：直接写在正文里的节点（也可以是分享链接）、订阅地址和规则集移入共享库并改为引用，只属于 Mihomo 的设置移入 mihomo 部分。整理会改写正文，继续编辑前请重新读取"`
+	Tidy bool `json:"tidy,omitempty" jsonschema:"保存前整理：直接写在正文里的节点（也可以是分享链接）、订阅地址和规则集移入共享库并改为引用。整理会改写正文，继续编辑前请重新读取"`
 }
 type saveArg struct {
 	candidateArg
@@ -212,7 +169,7 @@ func checkSize(text string) error {
 	return nil
 }
 
-func (t agentTools) validate(ctx context.Context, key auth.MCPKey, in validateArg) (agentReport, error) {
+func (t agentTools) validate(ctx context.Context, key auth.MCPKey, in candidateArg) (agentReport, error) {
 	p, err := t.profile(ctx, key, in.ProfileID)
 	if err != nil {
 		return agentReport{}, err
@@ -220,7 +177,7 @@ func (t agentTools) validate(ctx context.Context, key auth.MCPKey, in validateAr
 	if err := checkSize(in.YAML); err != nil {
 		return agentReport{}, err
 	}
-	report, err := t.report(ctx, key, in.ProfileID, in.YAML, in.Target)
+	report, err := t.report(ctx, key, in.YAML)
 	report.Revision = p.Info.DraftRev
 	return report, err
 }
@@ -296,7 +253,7 @@ func (t agentTools) replace(ctx context.Context, key auth.MCPKey, p *v1.Profile,
 			}
 			if moved.Text != text {
 				report.Tidied = &agentTidied{slices.Concat(moved.Sources.Created, moved.Sources.Reused),
-					slices.Concat(moved.RuleSets.Created, moved.RuleSets.Reused), moved.Settings, moved.Removed}
+					slices.Concat(moved.RuleSets.Created, moved.RuleSets.Reused), moved.Removed}
 			}
 			text = moved.Text
 		}
@@ -315,11 +272,11 @@ func (t agentTools) replace(ctx context.Context, key auth.MCPKey, p *v1.Profile,
 // faults inspects a text to take the place of a draft, and names the errors
 // that keep it from that.
 func (t agentTools) faults(ctx context.Context, key auth.MCPKey, p *v1.Profile, text string) (agentReport, []agentIssue, error) {
-	report, err := t.report(ctx, key, p.Info.Id, text, "")
+	report, err := t.report(ctx, key, text)
 	if err != nil || report.unreadable || len(report.errors) == 0 {
 		return report, report.errors, err
 	}
-	before, err := t.report(ctx, key, p.Info.Id, p.Draft, "")
+	before, err := t.report(ctx, key, p.Draft)
 	return report, added(before.errors, report.errors), err
 }
 
@@ -361,7 +318,7 @@ func refusal(list []agentIssue, outcome string) error {
 		b.WriteString(issue.Message)
 	}
 	if slices.ContainsFunc(list, func(issue agentIssue) bool { return issue.Fix == fixTidy }) {
-		b.WriteString("\n直接写在配置里的节点和规则集，以及 Mihomo 的设置，可以自动移到对应的位置：保存或编辑草稿时将 tidy 设为 true")
+		b.WriteString("\n直接写在配置里的节点和规则集可以自动移入共享库：保存或编辑草稿时将 tidy 设为 true")
 	}
 	return errors.New(b.String())
 }

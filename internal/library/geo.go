@@ -9,7 +9,6 @@ import (
 	"github.com/imbytecat/mio/internal/download"
 	"github.com/imbytecat/mio/internal/geo"
 	"github.com/imbytecat/mio/internal/logs"
-	"github.com/imbytecat/mio/internal/rule"
 	"github.com/imbytecat/mio/internal/store"
 	"github.com/imbytecat/mio/internal/upstream"
 )
@@ -151,9 +150,9 @@ func (l *Library) RefreshDatabase(ctx context.Context, name string) error {
 	return err
 }
 
-// EnsureDatabase downloads a Geo database Mio has never had, for as long as ctx
+// ensureDatabase downloads a Geo database Mio has never had, for as long as ctx
 // lasts.
-func (l *Library) EnsureDatabase(ctx context.Context, name string) {
+func (l *Library) ensureDatabase(ctx context.Context, name string) {
 	if req, err := l.databaseRequest(name); err == nil {
 		l.fetcher.Ensure(ctx, req)
 	}
@@ -175,15 +174,6 @@ func (l *Library) GeoCopy(ctx context.Context, name string) (*store.Snapshot, er
 		return nil, errors.New("下载失败：" + sn.Error)
 	}
 	return nil, errors.New("尚未下载完成")
-}
-
-// GeoHash tells the copies of a database apart; "" without one.
-func (l *Library) GeoHash(name string) string {
-	req, err := l.databaseRequest(name)
-	if err != nil {
-		return ""
-	}
-	return l.hashOf(req)
 }
 
 // GeoFile is Mio's copy of a database with what is in it, which can be tens of
@@ -233,11 +223,6 @@ func openDatabase[T any](l *Library, name string, read func([]byte) (T, error)) 
 		return none, NoDatabase{name, State{}.failed(err)}
 	}
 	return v, nil
-}
-
-// GeoRules are the rules of a category, see profile.Sources.
-func (l *Library) GeoRules(kind, code string) ([]rule.Rule, error) {
-	return l.geoSources(AtHand).GeoRules(kind, code)
 }
 
 // SiteCodes are the names of the GeoSite categories.

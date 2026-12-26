@@ -1,5 +1,4 @@
 import {
-  AppWindowIcon,
   BookMarkedIcon,
   BotIcon,
   CodeIcon,
@@ -19,8 +18,6 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { navigate } from 'wouter/use-browser-location'
-
-import { CLIENT_SECTIONS } from './config'
 
 export interface Page {
   /** Its address, inside a profile for what is about one. */
@@ -64,14 +61,7 @@ export const ADVANCED_PAGES: Page[] = [
     path: 'general',
     label: '通用设置',
     icon: SlidersHorizontalIcon,
-    keywords: ['port', 'tun', 'general'],
-    form: true,
-  },
-  {
-    path: 'targets',
-    label: '客户端设置',
-    icon: AppWindowIcon,
-    keywords: ['target', 'client', 'mihomo', 'clash', 'sing-box', 'dae', '预览', '差异'],
+    keywords: ['general', 'port', '端口', 'tun', 'sniffer', '域名嗅探', 'hosts', 'geo'],
     form: true,
   },
   { path: 'yaml', label: 'YAML 编辑器', icon: CodeIcon, keywords: ['yaml', 'source'] },
@@ -143,25 +133,22 @@ export const SETTINGS_PAGES: Page[] = [
   },
 ]
 
-/** The page at an address inside a profile, such as "rules" or "targets/dae". */
-export function pageAt(address: string): Page | undefined {
-  return PAGES.find((p) => p.path === address.split('/')[0])
-}
+/** The page at an address inside a profile, such as "rules". */
+export const pageAt = (address: string): Page | undefined => PAGES.find((p) => p.path === address)
 
 const PAGE_OF: Record<string, string> = {
   proxies: 'proxies',
   'proxy-providers': 'proxies',
   'proxy-groups': 'groups',
   rules: 'rules',
+  'sub-rules': 'rules',
   'rule-providers': 'rules',
   dns: 'dns',
 }
 
 /** The address of the page that edits what is at a path of the config. */
-export function addressOf([key]: readonly (string | number)[]): string {
-  if (typeof key !== 'string') return 'yaml'
-  return CLIENT_SECTIONS.includes(key) ? `targets/${key}` : (PAGE_OF[key] ?? 'general')
-}
+export const addressOf = ([key]: readonly (string | number)[]): string =>
+  typeof key === 'string' ? (PAGE_OF[key] ?? 'general') : 'yaml'
 
 /** Goes to the page before this one, or to the first when that was none of Mio's. */
 export const goBack = () =>

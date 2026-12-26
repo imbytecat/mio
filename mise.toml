@@ -55,19 +55,11 @@ tools = { zig = "0.17.1" }
 env = { CGO_ENABLED = "1", CC = "zig cc" }
 run = "go test -race -tags release ./..."
 
-[tasks."test:kernel"]
-description = "Have the official clients read what Mio writes for them"
-run = "go test -count=1 ./internal/... -run 'In(Mihomo|SingBox|Dae)$'"
-
-[tasks."test:kernel".tools]
-"github:MetaCubeX/mihomo" = "1.19.36"
-"github:SagerNet/sing-box" = "1.14.11"
-"github:daeuniverse/dae" = { version = "2.1.3", os = ["linux"] }
-
-[tasks."test:kernel".env]
-MIO_TEST_MIHOMO = "mihomo"
-MIO_TEST_SINGBOX = "sing-box"
-MIO_TEST_DAE = "{% if os() == 'linux' %}dae{% endif %}" # there is none for other systems
+[tasks."test:mihomo"]
+description = "Have the official Mihomo read what Mio writes, and look up what it knows"
+tools = { "github:MetaCubeX/mihomo" = "1.19.36" }
+env = { MIO_TEST_MIHOMO = "mihomo" }
+run = "go test -count=1 -parallel 16 -run 'Mihomo$' ./internal/..."
 
 [tasks.validate]
 depends = ["check", "build"]
@@ -118,10 +110,10 @@ env = { GOOS = "linux" }
 run = ["goreleaser build --snapshot --clean --single-target", "docker build -t mio ."]
 
 [tasks.release]
-description = "Release a pushed main commit: mise run release 6.0.0"
+description = "Release a pushed main commit: mise run release 7.0.0"
 usage = 'arg "<version>"'
 run = [
-  """echo "$usage_version" | grep -qxE '[0-9]+[.][0-9]+[.][0-9]+(-[0-9A-Za-z.-]+)?' || { echo 'A version is written like 6.0.0 or 6.0.0-rc.1' >&2; exit 1; }""",
+  """echo "$usage_version" | grep -qxE '[0-9]+[.][0-9]+[.][0-9]+(-[0-9A-Za-z.-]+)?' || { echo 'A version is written like 7.0.0 or 7.0.0-rc.1' >&2; exit 1; }""",
   # With all tags. The one of the nightly moves.
   "git fetch -q --tags --force origin main",
   "git merge-base --is-ancestor HEAD origin/main",

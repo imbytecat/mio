@@ -1,17 +1,19 @@
-import { OwnSettings } from '@/components/form/own-settings'
+import { Fragment, type ReactNode } from 'react'
+
+import { ChoiceRow, Row, SwitchRow, TextRow } from '@/components/form/fields'
+import { commit, type Path } from '@/components/form/model'
 import { OutboundPicker } from '@/components/outbound-picker'
-import { useTargets } from '@/components/targets/targets'
 import { CommitInput } from '@/components/ui/commit-input'
 import { Fold } from '@/components/ui/fold'
 import { Segmented, Select } from '@/components/ui/menu'
 import type { Diagnostic, GroupMembers } from '@/lib/types'
 import { setValue } from '@/lib/yaml/values'
+import { useLocked } from '@/store/editor'
 
 import { NumberInput, Section, SettingField, shows } from './fields'
 import {
   editGroup,
   GROUP_TYPES,
-  hasSetting,
   isGroupType,
   STRATEGIES,
   strategyOf,
@@ -77,6 +79,7 @@ function Strategy({ group }: { group: GroupView }) {
           editGroup(group, `修改「${group.name}」的分配方式`, (doc, node) => {
             const keep = v !== strategyOf({ strategy: '' }) || node.has('strategy')
             setValue(doc, node, 'strategy', keep ? v : undefined)
+            if (v === 'round-robin') node.delete('hash-key')
           })
         }
       />
@@ -168,61 +171,127 @@ export function DefaultSection({ group, list }: { group: GroupView; list: GroupM
   )
 }
 
-/**
- * What stands in while a group has no members, and what only one client can
- * do with a group, which goes into the client's section of it.
- */
+/** What stands in while a group has no members. */
+function FallbackRow({ group, ...at }: { group: GroupView; path: Path; label: string }) {
+  const locked = useLocked()
+  return (
+    <Row {...at} hint="没有成员时使用。不设置时，其他策略组会跳过它，经过它的连接会直连。">
+      <fieldset disabled={locked} className="w-full min-w-0 sm:w-60">
+        <OutboundPicker
+          value={group.emptyFallback}
+          onChange={(name) => commit(at.path, name, `修改「${group.name}」的备用出口`)}
+          exclude={[group.name]}
+          clearable
+          placeholder="不设置"
+        />
+      </fieldset>
+    </Row>
+  )
+}
+
+/** Settings that few groups need: which groups have them, and the row of each. */
+const RARE: {
+  key: string
+  label: string
+  fits?: (group: GroupView) => boolean
+  row: (at: { path: Path; label: string }, group: GroupView) => ReactNode
+}[] = [
+  {
+    key: 'empty-fallback',
+    label: '备用出口',
+    row: (at, group) => <FallbackRow {...at} group={group} />,
+  },
+  {
+    key: 'hash-key',
+    label: '分配依据',
+    // Mihomo refuses it for taking turns: it shows to be taken out.
+    fits: (group) =>
+      group.type === 'load-balance' &&
+      (strategyOf(group) !== 'round-robin' || group.node.has('hash-key')),
+    row: (at) => (
+      <ChoiceRow<'' | 'in-user'>
+        {...at}
+        segmented
+        def=""
+        options={[
+          { value: '', label: '目标地址' },
+          { value: 'in-user', label: '登录用户' },
+        ]}
+        hint="按登录用户分配时，同一用户固定使用同一成员"
+      />
+    ),
+  },
+  {
+    key: 'timeout',
+    label: '测速超时',
+    fits: testsMembers,
+    row: (at) => (
+      <TextRow {...at} hint="超时视为失败，单位毫秒" placeholder="5000" number={{ min: 0 }} />
+    ),
+  },
+  {
+    key: 'expected-status',
+    label: '期望状态码',
+    fits: testsMembers,
+    row: (at) => (
+      <TextRow {...at} hint="例如 204、200/204 或 200-299，留空接受所有状态码" placeholder="*" />
+    ),
+  },
+  {
+    key: 'max-failed-times',
+    label: '连续失败阈值',
+    fits: ({ type }) => type !== 'select',
+    row: (at) => (
+      <TextRow {...at} hint="连续失败达到此次数时立即测速" placeholder="5" number={{ min: 0 }} />
+    ),
+  },
+  {
+    key: 'lazy',
+    label: '闲置时暂停测速',
+    fits: testsMembers,
+    row: (at) => <SwitchRow {...at} hint="测速间隔内没有连接时跳过本次测速" def />,
+  },
+  {
+    key: 'disable-udp',
+    label: '禁用 UDP',
+    row: (at) => <SwitchRow {...at} hint="UDP 连接跳过指向此策略组的规则，继续匹配后续规则" />,
+  },
+  {
+    key: 'hidden',
+    label: '在客户端中隐藏',
+    row: (at) => <SwitchRow {...at} hint="客户端不显示此策略组，规则仍可引用" />,
+  },
+  {
+    key: 'icon',
+    label: '图标',
+    row: (at) => <TextRow {...at} hint="客户端显示的图标地址" placeholder="https://…" wide />,
+  },
+]
+
 export function AdvancedSettings({
   group,
-  readOnly,
   problems,
 }: {
   group: GroupView
-  readOnly: boolean
   problems: Diagnostic[]
 }) {
-  const targets = useTargets().data?.filter((t) => t.groupSettings.length > 0) ?? []
-  const names = ['备用出口', ...targets.map((t) => t.name)]
-  const keys = ['empty-fallback', ...targets.map((t) => t.id)]
-  const set = names.filter((_, i) => group.node.has(keys[i]!))
+  const rows = RARE.filter(({ fits }) => !fits || fits(group))
+  const set = rows.filter(({ key }) => group.node.has(key))
+  const labels = (set.length > 0 ? set : rows).map(({ label }) => label).join('、')
   return (
     <Fold
       title="高级设置"
-      summary={set.length > 0 ? `已设置${set.join('、')}` : names.join('、')}
-      forceOpen={problems.some((d) => keys.includes(String(d.path[2])))}
+      summary={set.length > 0 ? `已设置${labels}` : labels}
+      forceOpen={problems.some((d) => rows.some(({ key }) => key === d.path[2]))}
       className="py-5"
     >
-      {/* Only this: unfolding what clients have works even when editing does not. */}
-      <fieldset disabled={readOnly} className="min-w-0">
-        <SettingField
-          of={group}
-          at="empty-fallback"
-          label="备用出口"
-          hint="没有成员时使用。不设置时，其他策略组会跳过它，经过它的连接会直连。"
-        >
-          <OutboundPicker
-            value={group.emptyFallback}
-            onChange={(name) =>
-              editGroup(group, `修改「${group.name}」的备用出口`, (doc, node) =>
-                setValue(doc, node, 'empty-fallback', name),
-              )
-            }
-            exclude={[group.name]}
-            clearable
-            placeholder="不设置"
-          />
-        </SettingField>
-      </fieldset>
-      {targets.map((t) => (
-        <OwnSettings
-          key={t.id}
-          id={`group.${t.id}`}
-          title={t.name}
-          base={['proxy-groups', group.index, t.id]}
-          settings={t.groupSettings.filter((s) => hasSetting(group, s))}
-          defaultOpen={group.node.has(t.id)}
-        />
-      ))}
+      <div className="divide-y rounded-lg border">
+        {rows.map(({ key, label, row }) => (
+          <Fragment key={key}>
+            {row({ path: ['proxy-groups', group.index, key], label }, group)}
+          </Fragment>
+        ))}
+      </div>
     </Fold>
   )
 }

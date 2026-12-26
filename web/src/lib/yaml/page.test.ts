@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { isCollection, isMap, isPair, isScalar, Scalar, type YAMLMap, type YAMLSeq } from 'yaml'
 
-import { edit, rewrite, seqOf, setTop } from '../config'
-import { parseDoc, root, type Doc } from './doc'
+import { seqOf, setTop } from '../config'
+import { type Doc, edit, parseDoc, rewrite, root } from './doc'
 import { change, random } from './random'
 import { move, setScalar, setValue } from './values'
 

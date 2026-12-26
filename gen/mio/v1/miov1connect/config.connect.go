@@ -24,8 +24,6 @@ const (
 // reflection-formatted method names, remove the leading slash and convert the remaining slash to a
 // period.
 const (
-	// ConfigServiceListTargetsProcedure is the procedure name of the ConfigService's ListTargets RPC.
-	ConfigServiceListTargetsProcedure = "/mio.v1.ConfigService/ListTargets"
 	// ConfigServiceInspectProcedure is the procedure name of the ConfigService's Inspect RPC.
 	ConfigServiceInspectProcedure = "/mio.v1.ConfigService/Inspect"
 	// ConfigServiceResolveProcedure is the procedure name of the ConfigService's Resolve RPC.
@@ -41,13 +39,6 @@ const (
 )
 
 var (
-	configServiceListTargetsSpec = sync.OnceValue(func() connect.Spec {
-		return connect.Spec{
-			StreamType: connect.StreamTypeUnary,
-			Schema:     v1.File_mio_v1_config_proto.Services().ByName("ConfigService").Methods().ByName("ListTargets"),
-			Procedure:  ConfigServiceListTargetsProcedure,
-		}
-	})
 	configServiceInspectSpec = sync.OnceValue(func() connect.Spec {
 		return connect.Spec{
 			StreamType: connect.StreamTypeUnary,
@@ -94,7 +85,6 @@ var (
 
 // ConfigServiceClient is a client for the mio.v1.ConfigService service.
 type ConfigServiceClient interface {
-	ListTargets(context.Context, *v1.ListTargetsRequest) (*v1.ListTargetsResponse, error)
 	Inspect(context.Context, *v1.InspectRequest) (*v1.InspectResponse, error)
 	Resolve(context.Context, *v1.ResolveRequest) (*v1.ResolveResponse, error)
 	ConvertNodes(context.Context, *v1.ConvertNodesRequest) (*v1.ConvertNodesResponse, error)
@@ -111,7 +101,6 @@ func NewConfigServiceClient(client *connect.Client) ConfigServiceClient {
 
 // ConfigServiceHandler is an implementation of the mio.v1.ConfigService service.
 type ConfigServiceHandler interface {
-	ListTargets(context.Context, *v1.ListTargetsRequest) (*v1.ListTargetsResponse, error)
 	Inspect(context.Context, *v1.InspectRequest) (*v1.InspectResponse, error)
 	Resolve(context.Context, *v1.ResolveRequest) (*v1.ResolveResponse, error)
 	ConvertNodes(context.Context, *v1.ConvertNodesRequest) (*v1.ConvertNodesResponse, error)
@@ -124,7 +113,6 @@ type ConfigServiceHandler interface {
 func RegisterConfigServiceHandler(server *connect.Server, svc ConfigServiceHandler) {
 	adapter := configServiceHandler{svc: svc}
 	server.Register(
-		connect.Method{Spec: configServiceListTargetsSpec(), Handler: adapter.listTargets},
 		connect.Method{Spec: configServiceInspectSpec(), Handler: adapter.inspect},
 		connect.Method{Spec: configServiceResolveSpec(), Handler: adapter.resolve},
 		connect.Method{Spec: configServiceConvertNodesSpec(), Handler: adapter.convertNodes},
@@ -136,10 +124,6 @@ func RegisterConfigServiceHandler(server *connect.Server, svc ConfigServiceHandl
 
 // UnimplementedConfigServiceHandler returns CodeUnimplemented from all methods.
 type UnimplementedConfigServiceHandler struct{}
-
-func (UnimplementedConfigServiceHandler) ListTargets(context.Context, *v1.ListTargetsRequest) (*v1.ListTargetsResponse, error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, "mio.v1.ConfigService.ListTargets is not implemented")
-}
 
 func (UnimplementedConfigServiceHandler) Inspect(context.Context, *v1.InspectRequest) (*v1.InspectResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "mio.v1.ConfigService.Inspect is not implemented")
@@ -167,14 +151,6 @@ func (UnimplementedConfigServiceHandler) Adopt(context.Context, *v1.AdoptRequest
 
 type configServiceClient struct {
 	client *connect.Client
-}
-
-func (c *configServiceClient) ListTargets(ctx context.Context, req *v1.ListTargetsRequest) (*v1.ListTargetsResponse, error) {
-	var res v1.ListTargetsResponse
-	if err := c.client.CallUnary(ctx, configServiceListTargetsSpec(), req, &res); err != nil {
-		return nil, err
-	}
-	return &res, nil
 }
 
 func (c *configServiceClient) Inspect(ctx context.Context, req *v1.InspectRequest) (*v1.InspectResponse, error) {
@@ -226,18 +202,6 @@ func (c *configServiceClient) Adopt(ctx context.Context, req *v1.AdoptRequest) (
 }
 
 type configServiceHandler struct{ svc ConfigServiceHandler }
-
-func (h configServiceHandler) listTargets(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
-	var req v1.ListTargetsRequest
-	if err := stream.Receive(&req); err != nil {
-		return err
-	}
-	res, err := h.svc.ListTargets(ctx, &req)
-	if err != nil {
-		return err
-	}
-	return stream.Send(res)
-}
 
 func (h configServiceHandler) inspect(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
 	var req v1.InspectRequest

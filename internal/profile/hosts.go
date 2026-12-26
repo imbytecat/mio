@@ -5,34 +5,44 @@ import (
 	"slices"
 	"strings"
 
+	"go.yaml.in/yaml/v3"
+
 	"github.com/imbytecat/mio/internal/idn"
 	"github.com/imbytecat/mio/internal/rule"
+	"github.com/imbytecat/mio/internal/yaml/tree"
 )
 
-// hosts are what the config's own hosts say about names, the closest first.
+// hosts are what the config's own hosts say about names. They go before any
+// server where Mihomo looks for a node or a server itself, also with use-hosts
+// off, which is about answers to others.
 type hosts struct {
 	exact map[string][]string
-	wide  []widerHost
+	// wide are those for all names of a pattern, the closest first.
+	wide []widerHost
 }
 
-// widerHost is for all names of a pattern.
 type widerHost struct {
 	names  rule.Rule
 	values []string
 }
 
-func hostsOf(list []Entry) hosts {
+func hostsOf(list *yaml.Node) hosts {
 	// Mihomo has this one by itself.
 	h := hosts{exact: map[string][]string{"localhost": {"127.0.0.1"}}}
-	for _, entry := range list {
-		for _, r := range DomainRules(entry.Key) {
-			if r.Type == rule.Domain {
-				h.exact[r.Value] = entry.Values
-			} else {
-				h.wide = append(h.wide, widerHost{r, entry.Values})
+	for key, value := range tree.Pairs(list) {
+		var values []string
+		for _, item := range tree.Items(value) {
+			if to, ok := readHost(textOf(item)); ok {
+				values = append(values, to)
 			}
 		}
+		if r := domainRule(key.Value); r.Type == rule.Domain {
+			h.exact[r.Value] = values
+		} else {
+			h.wide = append(h.wide, widerHost{r, values})
+		}
 	}
+	slices.SortStableFunc(h.wide, func(a, b widerHost) int { return strings.Compare(closeness(a.names), closeness(b.names)) })
 	return h
 }
 
@@ -43,23 +53,26 @@ func (h hosts) of(name string) (addresses []string, other string) {
 	if i := slices.IndexFunc(h.wide, func(w widerHost) bool { return w.names.Matches(rule.Query{Host: name}) }); !ok && i >= 0 {
 		values = h.wide[i].values
 	}
-	if len(values) == 1 && !isAddress(values[0]) {
-		// The addresses of the device itself are its own business.
-		if to, _ := readHost(values[0]); to != "lan" {
-			return nil, to
-		}
+	// The addresses of the device itself are its own business.
+	if len(values) == 1 && !isAddress(values[0]) && values[0] != "lan" {
+		return nil, values[0]
 	}
 	return slices.DeleteFunc(slices.Clone(values), func(v string) bool { return !isAddress(v) }), ""
 }
 
 // addresses follows a name over others to its addresses.
-func (h hosts) addresses(name string) []string {
+func (h hosts) addresses(name string) []netip.Addr {
 	for range len(h.exact) + len(h.wide) {
 		found, other := h.of(name)
-		if other == "" {
-			return found
+		if name = other; other != "" {
+			continue
 		}
-		name = other
+		var out []netip.Addr
+		for _, text := range found {
+			ip, _ := netip.ParseAddr(text)
+			out = append(out, ip.Unmap())
+		}
+		return out
 	}
 	return nil
 }
@@ -67,18 +80,9 @@ func (h hosts) addresses(name string) []string {
 // seen is a connection to a name the way rules get to see it: under the other
 // name it stands for, with the addresses it has.
 func (h hosts) seen(name string) (string, []netip.Addr) {
+	found := h.addresses(name)
 	if _, other := h.of(name); other != "" {
 		name = other
 	}
-	var out []netip.Addr
-	for _, text := range h.addresses(name) {
-		ip, _ := netip.ParseAddr(text)
-		out = append(out, ip.Unmap())
-	}
-	return name, out
+	return name, found
 }
-
-// HostAddresses finds the addresses the config's own hosts give a name. They
-// go before any server where a client looks for a node or a server itself,
-// also with use-hosts off, which is about answers to others.
-func (p *Plan) HostAddresses() func(host string) []string { return hostsOf(p.Settings.Hosts).addresses }

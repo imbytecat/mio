@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 
-import { edit, findKeyed, findNamed, mapOf } from '../config'
+import { findKeyed, findNamed, mapOf } from '../config'
 import { renameOutbound } from '../refs'
-import { parseDoc, root } from './doc'
+import { edit, parseDoc, root } from './doc'
 import { num, setValue, str } from './values'
 
 const NODE = (key: string, value: string) => `proxies:
@@ -93,7 +93,7 @@ describe('names that look like something else', () => {
 rules:
   - MATCH,${rule}
 `
-      const out = edit(uses(name), (d) => renameOutbound(d, name, '新'))
+      const out = edit(uses(name), (d, shared) => renameOutbound(d, shared, name, '新'))
       expect(out, name).toBe(uses('新'))
     }
   })

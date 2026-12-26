@@ -75,15 +75,13 @@ type Device struct {
 	Id        string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
 	Name      string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
 	ProfileId string                 `protobuf:"bytes,3,opt,name=profile_id,json=profileId,proto3" json:"profile_id,omitempty"`
-	// The ID of the Target it uses.
-	Target  string `protobuf:"bytes,4,opt,name=target,proto3" json:"target,omitempty"`
-	Token   string `protobuf:"bytes,5,opt,name=token,proto3" json:"token,omitempty"`
-	Created int64  `protobuf:"varint,6,opt,name=created,proto3" json:"created,omitempty"`
+	Token     string                 `protobuf:"bytes,4,opt,name=token,proto3" json:"token,omitempty"`
+	Created   int64                  `protobuf:"varint,5,opt,name=created,proto3" json:"created,omitempty"`
 	// When and how often it got a config, since it has this token and profile.
-	LastUsed int64 `protobuf:"varint,7,opt,name=last_used,json=lastUsed,proto3" json:"last_used,omitempty"`
-	Uses     int64 `protobuf:"varint,8,opt,name=uses,proto3" json:"uses,omitempty"`
+	LastUsed int64 `protobuf:"varint,6,opt,name=last_used,json=lastUsed,proto3" json:"last_used,omitempty"`
+	Uses     int64 `protobuf:"varint,7,opt,name=uses,proto3" json:"uses,omitempty"`
 	// The latest request for a config, whether or not it got one.
-	LastVisit     *Visit `protobuf:"bytes,9,opt,name=last_visit,json=lastVisit,proto3" json:"last_visit,omitempty"`
+	LastVisit     *Visit `protobuf:"bytes,8,opt,name=last_visit,json=lastVisit,proto3" json:"last_visit,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -139,13 +137,6 @@ func (x *Device) GetProfileId() string {
 	return ""
 }
 
-func (x *Device) GetTarget() string {
-	if x != nil {
-		return x.Target
-	}
-	return ""
-}
-
 func (x *Device) GetToken() string {
 	if x != nil {
 		return x.Token
@@ -187,7 +178,7 @@ type Visit struct {
 	Ip     string                 `protobuf:"bytes,2,opt,name=ip,proto3" json:"ip,omitempty"`
 	Client *ClientInfo            `protobuf:"bytes,3,opt,name=client,proto3" json:"client,omitempty"`
 	Kind   VisitKind              `protobuf:"varint,4,opt,name=kind,proto3,enum=mio.v1.VisitKind" json:"kind,omitempty"`
-	// The ID of a Target, or the name of a Geo database.
+	// The name of a Geo database.
 	Name string `protobuf:"bytes,5,opt,name=name,proto3" json:"name,omitempty"`
 	// The published version a config came from.
 	Version int32 `protobuf:"varint,6,opt,name=version,proto3" json:"version,omitempty"`
@@ -368,7 +359,6 @@ type CreateDeviceRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	ProfileId     string                 `protobuf:"bytes,2,opt,name=profile_id,json=profileId,proto3" json:"profile_id,omitempty"`
-	Target        string                 `protobuf:"bytes,3,opt,name=target,proto3" json:"target,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -413,13 +403,6 @@ func (x *CreateDeviceRequest) GetName() string {
 func (x *CreateDeviceRequest) GetProfileId() string {
 	if x != nil {
 		return x.ProfileId
-	}
-	return ""
-}
-
-func (x *CreateDeviceRequest) GetTarget() string {
-	if x != nil {
-		return x.Target
 	}
 	return ""
 }
@@ -473,7 +456,6 @@ type UpdateDeviceRequest struct {
 	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
 	Name          string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
 	ProfileId     string                 `protobuf:"bytes,3,opt,name=profile_id,json=profileId,proto3" json:"profile_id,omitempty"`
-	Target        string                 `protobuf:"bytes,4,opt,name=target,proto3" json:"target,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -525,13 +507,6 @@ func (x *UpdateDeviceRequest) GetName() string {
 func (x *UpdateDeviceRequest) GetProfileId() string {
 	if x != nil {
 		return x.ProfileId
-	}
-	return ""
-}
-
-func (x *UpdateDeviceRequest) GetTarget() string {
-	if x != nil {
-		return x.Target
 	}
 	return ""
 }
@@ -840,19 +815,18 @@ var File_mio_v1_device_proto protoreflect.FileDescriptor
 
 const file_mio_v1_device_proto_rawDesc = "" +
 	"\n" +
-	"\x13mio/v1/device.proto\x12\x06mio.v1\x1a\x14mio/v1/session.proto\"\xf2\x01\n" +
+	"\x13mio/v1/device.proto\x12\x06mio.v1\x1a\x14mio/v1/session.proto\"\xda\x01\n" +
 	"\x06Device\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1d\n" +
 	"\n" +
-	"profile_id\x18\x03 \x01(\tR\tprofileId\x12\x16\n" +
-	"\x06target\x18\x04 \x01(\tR\x06target\x12\x14\n" +
-	"\x05token\x18\x05 \x01(\tR\x05token\x12\x18\n" +
-	"\acreated\x18\x06 \x01(\x03R\acreated\x12\x1b\n" +
-	"\tlast_used\x18\a \x01(\x03R\blastUsed\x12\x12\n" +
-	"\x04uses\x18\b \x01(\x03R\x04uses\x12,\n" +
+	"profile_id\x18\x03 \x01(\tR\tprofileId\x12\x14\n" +
+	"\x05token\x18\x04 \x01(\tR\x05token\x12\x18\n" +
+	"\acreated\x18\x05 \x01(\x03R\acreated\x12\x1b\n" +
+	"\tlast_used\x18\x06 \x01(\x03R\blastUsed\x12\x12\n" +
+	"\x04uses\x18\a \x01(\x03R\x04uses\x12,\n" +
 	"\n" +
-	"last_visit\x18\t \x01(\v2\r.mio.v1.VisitR\tlastVisit\"\xbe\x01\n" +
+	"last_visit\x18\b \x01(\v2\r.mio.v1.VisitR\tlastVisit\"\xbe\x01\n" +
 	"\x05Visit\x12\x0e\n" +
 	"\x02at\x18\x01 \x01(\x03R\x02at\x12\x0e\n" +
 	"\x02ip\x18\x02 \x01(\tR\x02ip\x12*\n" +
@@ -865,20 +839,18 @@ const file_mio_v1_device_proto_rawDesc = "" +
 	"\n" +
 	"profile_id\x18\x01 \x01(\tR\tprofileId\"?\n" +
 	"\x13ListDevicesResponse\x12(\n" +
-	"\adevices\x18\x01 \x03(\v2\x0e.mio.v1.DeviceR\adevices\"`\n" +
+	"\adevices\x18\x01 \x03(\v2\x0e.mio.v1.DeviceR\adevices\"H\n" +
 	"\x13CreateDeviceRequest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1d\n" +
 	"\n" +
-	"profile_id\x18\x02 \x01(\tR\tprofileId\x12\x16\n" +
-	"\x06target\x18\x03 \x01(\tR\x06target\">\n" +
+	"profile_id\x18\x02 \x01(\tR\tprofileId\">\n" +
 	"\x14CreateDeviceResponse\x12&\n" +
-	"\x06device\x18\x01 \x01(\v2\x0e.mio.v1.DeviceR\x06device\"p\n" +
+	"\x06device\x18\x01 \x01(\v2\x0e.mio.v1.DeviceR\x06device\"X\n" +
 	"\x13UpdateDeviceRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1d\n" +
 	"\n" +
-	"profile_id\x18\x03 \x01(\tR\tprofileId\x12\x16\n" +
-	"\x06target\x18\x04 \x01(\tR\x06target\">\n" +
+	"profile_id\x18\x03 \x01(\tR\tprofileId\">\n" +
 	"\x14UpdateDeviceResponse\x12&\n" +
 	"\x06device\x18\x01 \x01(\v2\x0e.mio.v1.DeviceR\x06device\"%\n" +
 	"\x13RotateDeviceRequest\x12\x0e\n" +

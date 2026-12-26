@@ -16,12 +16,10 @@ import (
 	"time"
 
 	v1 "github.com/imbytecat/mio/gen/mio/v1"
-	"github.com/imbytecat/mio/internal/cache"
 	"github.com/imbytecat/mio/internal/geo"
 	"github.com/imbytecat/mio/internal/logs"
 	"github.com/imbytecat/mio/internal/profile"
 	"github.com/imbytecat/mio/internal/store"
-	"github.com/imbytecat/mio/internal/target"
 )
 
 // What devices get over HTTP. A device shows who it is with the token in the
@@ -86,23 +84,22 @@ func (v *visitor) refuse(status int, reason string) {
 	plainError(v.w, status, reason)
 }
 
-// deviceConfig sends a device the published version of its profile, written
-// for its target. Mio keeps its copies current in the background, so
-// this only waits for a download Mio has never had.
+// deviceConfig sends a device the published version of its profile. Mio keeps
+// its copies current in the background, so this only waits for a download Mio
+// has never had.
 func (s *Server) deviceConfig(w http.ResponseWriter, r *http.Request) {
 	v, ok := s.receive(w, r, store.VisitConfig)
 	if !ok {
 		return
 	}
 	d, p := v.device, v.profile
-	v.visit.Name = d.Target
 	if p.Published == nil {
 		slog.Warn("设备请求未发布的配置", v.attrs()...)
 		v.refuse(http.StatusServiceUnavailable, "配置尚未发布")
 		return
 	}
 	v.visit.Version = p.Published.Number
-	attrs := v.attrs("version", p.Published.Number, "target", d.Target)
+	attrs := v.attrs("version", p.Published.Number)
 	c, err := s.published(p)
 	if err != nil {
 		// Not the error: it would quote the config, secrets included.
@@ -110,12 +107,7 @@ func (s *Server) deviceConfig(w http.ResponseWriter, r *http.Request) {
 		v.refuse(http.StatusInternalServerError, "已发布的配置无法读取")
 		return
 	}
-	t, ok := target.Lookup(d.Target)
-	if !ok {
-		v.refuse(http.StatusInternalServerError, "不支持客户端「"+d.Target+"」")
-		return
-	}
-	f, err := s.deliver(r.Context(), t, c)
+	file, err := s.deliver(r.Context(), c)
 	if err != nil {
 		slog.Error("无法为设备编译配置", append(attrs, "error", err)...)
 		v.refuse(http.StatusBadGateway, err.Error())
@@ -124,9 +116,9 @@ func (s *Server) deviceConfig(w http.ResponseWriter, r *http.Request) {
 	slog.Info("设备拉取配置", attrs...)
 
 	hd := w.Header()
-	hd.Set("Content-Type", t.ContentType)
+	hd.Set("Content-Type", "text/yaml; charset=utf-8")
 	hd.Set("Cache-Control", "no-store")
-	hd.Set("Content-Disposition", "attachment; filename*=UTF-8''"+url.PathEscape(p.Name+t.Ext))
+	hd.Set("Content-Disposition", "attachment; filename*=UTF-8''"+url.PathEscape(p.Name+".yaml"))
 	hd.Set("Profile-Update-Interval", "12")
 	hd.Set("Vary", "Accept-Encoding")
 	if info := s.usageInfo(c, p.Usage); info != "" {
@@ -134,7 +126,7 @@ func (s *Server) deviceConfig(w http.ResponseWriter, r *http.Request) {
 	}
 	v.record()
 	// Only the device knows where it reaches Mio, and gets the Geo databases.
-	text := f.at(origin(r), url.PathEscape(d.Token))
+	text := fileFor(file, origin(r), url.PathEscape(d.Token))
 	if acceptsGzip(r) {
 		hd.Set("Content-Encoding", "gzip")
 		hd.Set("Content-Length", strconv.Itoa(text.Compressed))
@@ -210,8 +202,7 @@ func acceptsGzip(r *http.Request) bool {
 	return false
 }
 
-// deviceGeo sends a device Mio's copy of a Geo database, or a category of one
-// as a rule set.
+// deviceGeo sends a device Mio's copy of a Geo database.
 func (s *Server) deviceGeo(w http.ResponseWriter, r *http.Request) {
 	v, ok := s.receive(w, r, store.VisitGeo)
 	if !ok {
@@ -219,70 +210,31 @@ func (s *Server) deviceGeo(w http.ResponseWriter, r *http.Request) {
 	}
 	name := r.PathValue("name")
 	v.visit.Name = name
-	database := name
-	kind, code, part := target.GeoSet(name)
-	if part {
-		database = strings.ToLower(kind)
-	}
-	if !slices.Contains(geo.Names, database) {
+	if !slices.Contains(geo.Names, name) {
 		v.refuse(http.StatusNotFound, "指定的 GEO 数据库不存在")
 		return
 	}
 	attrs := v.attrs("name", name)
 	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Minute)
 	defer cancel()
-	sn, err := s.library.GeoCopy(ctx, database)
-	if err != nil {
+	if _, err := s.library.GeoCopy(ctx, name); err != nil {
 		slog.Error("设备请求的 GEO 数据库没有可用缓存", append(attrs, "error", err)...)
 		v.refuse(http.StatusBadGateway, "GEO 数据库"+err.Error())
 		return
 	}
-	var body []byte
-	if part {
-		body, err = s.geoSet(database, kind, code)
-	} else if sn, err = s.library.GeoFile(database); err == nil {
-		body = sn.Body
-	}
-	switch {
-	case errors.Is(err, errNoCategory):
-		v.refuse(http.StatusNotFound, err.Error())
-		return
-	case err != nil:
+	sn, err := s.library.GeoFile(name)
+	if err != nil {
 		slog.Error("无法读取 GEO 数据库", append(attrs, "error", err)...)
 		v.refuse(http.StatusBadGateway, err.Error())
 		return
-	case part:
-		// A device downloads one for every category its rules name. That
-		// says no more than the visit for the config that names them.
-		slog.Debug("设备下载 GEO 分类", attrs...)
-	default:
-		slog.Info("设备下载 GEO 数据库", attrs...)
-		v.record()
 	}
+	slog.Info("设备下载 GEO 数据库", attrs...)
+	v.record()
 	h := w.Header()
 	h.Set("Content-Type", "application/octet-stream")
 	h.Set("Cache-Control", "no-cache")
 	h.Set("ETag", `"`+sn.Hash+`"`)
-	http.ServeContent(w, r, name, time.Unix(sn.Fetched, 0), bytes.NewReader(body))
+	http.ServeContent(w, r, name, time.Unix(sn.Fetched, 0), bytes.NewReader(sn.Body))
 	// Others who download the database share the copy until then.
 	runtime.KeepAlive(sn)
-}
-
-var errNoCategory = errors.New("GEO 数据库里没有这个分类")
-
-// geoSet writes a category of a Geo database as a rule set, once for every
-// copy of the database.
-func (s *Server) geoSet(database, kind, code string) ([]byte, error) {
-	version := func() string { return s.library.GeoHash(database) }
-	return cache.Get(s.files, "geo "+kind+" "+code, version, func() ([]byte, int, error) {
-		rules, err := s.library.GeoRules(kind, code)
-		if err != nil {
-			return nil, 0, err
-		}
-		if len(rules) == 0 {
-			return nil, 0, errNoCategory
-		}
-		body, err := target.EncodeGeoSet(rules)
-		return body, len(body), err
-	})
 }

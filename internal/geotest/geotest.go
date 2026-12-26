@@ -1,5 +1,5 @@
-// Package geotest builds small Geo databases for tests, in the form of the
-// geosite.dat and geoip.dat that clients download.
+// Package geotest builds small Geo databases for tests, in the form of
+// geosite.dat and geoip.dat.
 package geotest
 
 import (
@@ -11,6 +11,10 @@ import (
 
 	"google.golang.org/protobuf/encoding/protowire"
 )
+
+// MaxMind is what Mio looks for in a database in the format of MaxMind, which
+// only devices read.
+var MaxMind = []byte("\xab\xcd\xefMaxMind.com")
 
 // message is a protobuf message being written.
 type message []byte

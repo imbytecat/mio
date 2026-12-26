@@ -37,7 +37,7 @@ var (
 // format numbers what a database looks like: its tables, and the configs and
 // specs kept in them. Mio reads no other than this one, so a change to any of
 // it takes another number.
-const format = 3
+const format = 4
 
 const schema = `
 CREATE TABLE profiles(
@@ -69,8 +69,6 @@ CREATE TABLE devices(
   id TEXT PRIMARY KEY,
   profile TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
   name TEXT NOT NULL,
-  -- The ID of the target it uses.
-  target TEXT NOT NULL,
   -- What its address ends with, and all it takes to get the config.
   token TEXT UNIQUE NOT NULL,
   created INTEGER NOT NULL,
@@ -85,8 +83,9 @@ CREATE TABLE visits(
   at INTEGER NOT NULL,
   ip TEXT NOT NULL,
   agent TEXT NOT NULL,
-  -- 'config' for the target name, or 'geo' the database name.
+  -- 'config', or 'geo' for a Geo database.
   kind TEXT NOT NULL,
+  -- Which database.
   name TEXT NOT NULL,
   -- The published version a config came from.
   version INTEGER NOT NULL DEFAULT 0,

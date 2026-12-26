@@ -12,8 +12,6 @@ import (
 
 	"github.com/klauspost/compress/zstd"
 	"go4.org/netipx"
-
-	"github.com/imbytecat/mio/internal/succinct"
 )
 
 // Bound the decompressed MRS and the decoded text. A small trie can expand
@@ -118,7 +116,7 @@ func readMRSDomains(data []byte) (*List, error) {
 	if len(rest) != 0 {
 		return nil, errMRS
 	}
-	names, err := succinct.Set{Ends: mrsWords(ends), Branches: mrsWords(branches), Labels: labels}.Names()
+	names, err := trie{ends: mrsWords(ends), branches: mrsWords(branches), labels: labels}.names()
 	if err != nil {
 		return nil, errMRS
 	}

@@ -12,6 +12,7 @@ import {
   type RuleItem,
 } from '@/lib/rules'
 import type { RuleSet } from '@/lib/types'
+import { docOf } from '@/lib/yaml/doc'
 import { useEditor } from '@/store/editor'
 
 import type { CopiedRules } from './condition'
@@ -25,6 +26,7 @@ import {
   moveToEnd,
   rowsOf,
   rulesNow,
+  subRulesOf,
 } from './model'
 
 vi.mock('@/lib/api', () => ({ api: {}, errorMessage: String }))
@@ -345,5 +347,39 @@ describe('rules that were picked', () => {
       fresh: [['', 'c.com']],
       there: 2,
     })
+  })
+})
+
+describe('sub-rules', () => {
+  const config = `listeners:
+  - { name: in, type: mixed, port: 7891, rule: 监听 }
+rules:
+  - SUB-RULE,(OR,((NETWORK,udp),(DOMAIN,a.com))),办公
+  - { rule: "SUB-RULE,(NETWORK,tcp),停用", disabled: true }
+  - MATCH,DIRECT
+sub-rules:
+  办公:
+    - name: 组
+      rules:
+        - SUB-RULE,(DOMAIN,b.com),内层
+    - DOMAIN,c.com,P
+  内层: []
+  停用: [ "MATCH,P" ]
+  监听: [ "MATCH,P" ]
+`
+
+  it('are read with their places, and how many name each list', () => {
+    const lists = subRulesOf(docOf(config))
+    expect(lists.map(({ name, users }) => [name, users])).toEqual([
+      ['办公', 1],
+      ['内层', 1],
+      ['停用', 0],
+      ['监听', 1],
+    ])
+    expect(allRules(lists[0]!.entries).map(({ path, index }) => [path, index])).toEqual([
+      [['sub-rules', '办公', 0, 'rules', 0], 0],
+      [['sub-rules', '办公', 1], 1],
+    ])
+    expect(subRulesOf(docOf(text))).toEqual([])
   })
 })

@@ -11,8 +11,6 @@ import (
 	"testing"
 
 	"github.com/klauspost/compress/zstd"
-
-	"github.com/imbytecat/mio/internal/succinct"
 )
 
 // Both files were made with "mihomo convert-ruleset".
@@ -58,7 +56,7 @@ func vector(items int, data []byte) []byte {
 	return append(binary.BigEndian.AppendUint64(nil, uint64(items)), data...)
 }
 
-func mrsNames(s succinct.Set) []byte {
+func mrsNames(names trie) []byte {
 	words := func(list []uint64) []byte {
 		var out []byte
 		for _, w := range list {
@@ -66,7 +64,7 @@ func mrsNames(s succinct.Set) []byte {
 		}
 		return vector(len(list), out)
 	}
-	return slices.Concat([]byte{1}, words(s.Ends), words(s.Branches), vector(len(s.Labels), s.Labels))
+	return slices.Concat([]byte{1}, words(names.ends), words(names.branches), vector(len(names.labels), names.labels))
 }
 
 func mrsRanges(ends ...string) []byte {
@@ -79,7 +77,7 @@ func mrsRanges(ends ...string) []byte {
 }
 
 func TestMRSContent(t *testing.T) {
-	list, err := Parse(mrsFile(t, 0, 3, mrsNames(succinct.New([]string{"a.com", "+.a.com", "b.com", "+.c.com"}))))
+	list, err := Parse(mrsFile(t, 0, 3, mrsNames(trieOf("a.com", "+.a.com", "b.com", "+.c.com"))))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,7 +87,7 @@ func TestMRSContent(t *testing.T) {
 		t.Errorf("names: %s, want %s", got, want)
 	}
 	// What nobody can be called is of no use, and no reason to refuse the rest.
-	list, err = Parse(mrsFile(t, 0, 3, mrsNames(succinct.New([]string{"a.com", "mijia cloud", "http://b.com", "\xff"}))))
+	list, err = Parse(mrsFile(t, 0, 3, mrsNames(trieOf("a.com", "mijia cloud", "http://b.com", "\xff"))))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -118,15 +116,15 @@ func TestMRSContent(t *testing.T) {
 }
 
 func TestBrokenMRS(t *testing.T) {
-	names := mrsNames(succinct.New([]string{"a.com", "b.com"}))
+	names := mrsNames(trieOf("a.com", "b.com"))
 	ranges := mrsRanges("10.0.0.0", "10.0.0.255")
 	good := mrsFile(t, 0, 2, names)
 	// The names a, aa, aaa and so on: a small file with a lot of text.
 	const most = 1 << 16
-	chain := succinct.Set{Ends: slices.Repeat([]uint64{math.MaxUint64}, most/64), Branches: slices.Repeat([]uint64{0xAAAAAAAAAAAAAAAA}, most/32),
-		Labels: bytes.Repeat([]byte("a"), most-1)}
-	chain.Branches[most/32-1] = 0x6AAAAAAAAAAAAAAA // no edge from the last one
-	if _, err := chain.Names(); err != nil {
+	chain := trie{ends: slices.Repeat([]uint64{math.MaxUint64}, most/64), branches: slices.Repeat([]uint64{0xAAAAAAAAAAAAAAAA}, most/32),
+		labels: bytes.Repeat([]byte("a"), most-1)}
+	chain.branches[most/32-1] = 0x6AAAAAAAAAAAAAAA // no edge from the last one
+	if _, err := chain.names(); err != nil {
 		t.Fatal(err)
 	}
 	for what, body := range map[string][]byte{

@@ -15,7 +15,7 @@ import { FormPage, PageProblems } from '@/components/form/page'
 import { Button } from '@/components/ui/button'
 import type { Option } from '@/components/ui/menu'
 import { Card, Empty } from '@/components/ui/misc'
-import { DNS_DEFAULTS, recommendedDns } from '@/lib/dns'
+import { recommendedDns } from '@/lib/dns'
 import { bool, str } from '@/lib/yaml/values'
 import { change, useDoc, useLocked } from '@/store/editor'
 
@@ -47,6 +47,18 @@ const FILTER_HINT: Record<FilterMode, string> = {
   blacklist: '列表中的域名返回真实 IP，其余域名使用 Fake IP。',
   whitelist: '仅为列表中的域名分配 Fake IP。',
   rule: '按规则顺序决定返回 Fake IP 或真实 IP。',
+}
+
+type Cache = 'lru' | 'arc'
+
+const CACHES: Option<Cache>[] = [
+  { value: 'lru', label: 'LRU' },
+  { value: 'arc', label: 'ARC' },
+]
+
+const CACHE_HINT: Record<Cache, string> = {
+  lru: '优先移除最久未使用的记录',
+  arc: '兼顾使用频率，命中率更高',
 }
 
 function Intro({ onManual }: { onManual: () => void }) {
@@ -98,7 +110,6 @@ function FakeIP() {
         path={dns('fake-ip-range')}
         label="Fake IP 地址范围"
         hint="用于分配 Fake IP 的 IPv4 网段"
-        placeholder="198.18.0.1/16"
       />
       {(ipv6 || range6.set) && (
         <TextRow
@@ -112,7 +123,6 @@ function FakeIP() {
         path={dns('fake-ip-filter-mode')}
         label="Fake IP 过滤模式"
         segmented
-        def="blacklist"
         options={FILTER_MODES}
         hint={(v) => FILTER_HINT[v]}
       />
@@ -121,6 +131,8 @@ function FakeIP() {
           path={dns('fake-ip-filter')}
           label="Fake IP 过滤规则"
           hint="按顺序匹配，例如 GEOSITE,cn,real-ip。可使用 MATCH,fake-ip 作为默认规则"
+          // What there is without one are domains, which are no rules.
+          def={[]}
           placeholder="添加，如 DOMAIN-SUFFIX,lan,real-ip"
           commas={false}
         />
@@ -130,7 +142,6 @@ function FakeIP() {
           label={filterMode === 'whitelist' ? 'Fake IP 白名单' : 'Fake IP 黑名单'}
           hint="支持 +.lan、*.example.com，以及 geosite:cn、rule-set:名称"
           placeholder="添加，如 +.lan"
-          def={DNS_DEFAULTS.fakeIPFilter}
         />
       )}
     </>
@@ -139,6 +150,7 @@ function FakeIP() {
 
 function Form() {
   const mode = str(useSetting(dns('enhanced-mode')).value).toLowerCase()
+  const direct = asList(useSetting(dns('direct-nameserver')).value)
   const fallback = asList(useSetting(dns('fallback')).value)
 
   return (
@@ -147,13 +159,12 @@ function Form() {
         id="dns.basic"
         title="DNS"
         description="使用内置 DNS 解析域名"
-        enable={{ path: dns('enable'), def: false, label: 'DNS' }}
+        enable={{ path: dns('enable'), label: 'DNS' }}
       >
         <ChoiceRow
           path={dns('enhanced-mode')}
           label="增强模式"
           segmented
-          def="redir-host"
           options={MODES}
           hint={(v) => MODE_HINT[v]}
         />
@@ -161,7 +172,6 @@ function Form() {
         <SwitchRow
           path={dns('ipv6')}
           label="解析 IPv6"
-          def={false}
           hint="返回 IPv6 地址。网络不支持 IPv6 时保持关闭"
         />
         <TextRow
@@ -177,7 +187,6 @@ function Form() {
           path={dns('nameserver')}
           label="主 DNS 服务器"
           hint="用于未指定解析策略的域名"
-          def={DNS_DEFAULTS.nameserver}
           placeholder="添加，如 https://dns.alidns.com/dns-query"
         />
         <MapRow
@@ -199,11 +208,17 @@ function Form() {
           hint="用于直连出口的域名解析，留空时遵循域名解析策略及主、回退 DNS 设置"
           placeholder="添加，如 system"
         />
+        {direct.length > 0 && (
+          <SwitchRow
+            path={dns('direct-nameserver-follow-policy')}
+            label="直连 DNS 遵循解析策略"
+            hint="直连查询优先匹配「域名解析策略」"
+          />
+        )}
         <ListRow
           path={dns('default-nameserver')}
           label="默认 DNS 服务器"
           hint="用于解析上游 DNS 服务器的域名，须指定 IP 地址"
-          def={DNS_DEFAULTS.bootstrap}
           placeholder="添加，如 223.5.5.5"
         />
         <ListRow
@@ -226,14 +241,12 @@ function Form() {
         <SwitchRow
           path={dns('fallback-filter', 'geoip')}
           label="GeoIP 过滤"
-          def
           hint="IP 归属地不匹配时使用回退 DNS"
         />
         <TextRow
           path={dns('fallback-filter', 'geoip-code')}
           label="地区代码"
           hint="两位国家或地区代码"
-          placeholder="CN"
         />
         <ListRow
           path={dns('fallback-filter', 'ipcidr')}
@@ -259,21 +272,21 @@ function Form() {
         <SwitchRow
           path={dns('respect-rules')}
           label="遵循分流规则"
-          def={false}
           hint="DNS 查询也按分流规则选择出口，减少 DNS 泄漏。需要同时填写「代理节点 DNS」"
         />
-        <SwitchRow
-          path={dns('use-hosts')}
-          label="使用 Hosts"
-          def
-          hint="先查「通用设置」中的 Hosts"
-        />
-        <SwitchRow path={dns('use-system-hosts')} label="使用系统 Hosts" def hint="如 /etc/hosts" />
+        <SwitchRow path={dns('use-hosts')} label="使用 Hosts" hint="先查「通用设置」中的 Hosts" />
+        <SwitchRow path={dns('use-system-hosts')} label="使用系统 Hosts" hint="如 /etc/hosts" />
         <SwitchRow
           path={dns('prefer-h3')}
           label="DoH 优先使用 HTTP/3"
-          def={false}
           hint="服务器支持时使用 HTTP/3 查询"
+        />
+        <ChoiceRow
+          path={dns('cache-algorithm')}
+          label="缓存算法"
+          segmented
+          options={CACHES}
+          hint={(v) => CACHE_HINT[v]}
         />
       </Section>
     </>

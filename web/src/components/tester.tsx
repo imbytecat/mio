@@ -23,12 +23,12 @@ import { Input } from '@/components/ui/input'
 import { Segmented } from '@/components/ui/menu'
 import { Badge, Mono, Spinner } from '@/components/ui/misc'
 import { api, errorMessage } from '@/lib/api'
-import { CLIENTS, findNamed } from '@/lib/config'
+import { findNamed } from '@/lib/config'
 import { request } from '@/lib/intent'
 import { queries } from '@/lib/query'
 import { activeRules, newRuleItem, removeEntry, splitRule } from '@/lib/rules'
 import { setsByName } from '@/lib/rulesets'
-import type { Resolution, RuleSet, Inspection } from '@/lib/types'
+import type { Inspection, Resolution, RuleMatch, RuleSet } from '@/lib/types'
 import { cn, formatCount } from '@/lib/utils'
 import { docOf, type Doc } from '@/lib/yaml/doc'
 import { useEditor } from '@/store/editor'
@@ -178,7 +178,10 @@ function RuleText({
   )
 }
 
-/** Rules before the one that decides, each with what there is to know about it. */
+/** What the numbers of a rule go by: its list, for one of the sub-rules. */
+const placeOf = ({ list, index }: RuleMatch) => [list, `#${index + 1}`].filter(Boolean).join(' ')
+
+/** Rules beside the one that decides, each with what there is to know about it. */
 function Passed({
   icon,
   title,
@@ -190,12 +193,12 @@ function Passed({
 }: {
   icon: ReactNode
   title: string
-  rules: Resolution['unknown']
+  rules: RuleMatch[]
   note: string
   className: string
   sets: Map<string, RuleSet>
-  /** Goes to a rule by its number; not there for a version that is not open. */
-  reveal: ((index: number) => void) | undefined
+  /** Goes to a rule; not there for a version that is not open. */
+  reveal: ((rule: RuleMatch) => void) | undefined
 }) {
   if (rules.length === 0) return null
   return (
@@ -206,14 +209,14 @@ function Passed({
       </div>
       <ul className="grid grid-cols-1 gap-1">
         {rules.slice(0, SHOWN).map((r) => (
-          <li key={r.index} className="flex gap-2 text-xs">
+          <li key={placeOf(r)} className="flex gap-2 text-xs">
             <button
               type="button"
-              className="shrink-0 tabular-nums text-muted-foreground enabled:hover:underline"
+              className="max-w-32 shrink-0 truncate tabular-nums text-muted-foreground enabled:hover:underline"
               disabled={!reveal}
-              onClick={() => reveal?.(r.index)}
+              onClick={() => reveal?.(r)}
             >
-              #{r.index + 1}
+              {placeOf(r)}
             </button>
             <div className="min-w-0 flex-1 sm:flex sm:justify-between sm:gap-4">
               <RuleText rule={r.rule} sets={sets} whole className="text-xs" />
@@ -245,10 +248,15 @@ function Outcome({
   sets: Map<string, RuleSet>
   groups: Inspection['groups'] | undefined
   live: boolean
-  reveal: (index: number) => void
+  reveal: (rule: RuleMatch) => void
 }) {
   const { match, unknown, skipped, addresses } = res
   const passed = { sets, reveal: live ? undefined : reveal }
+  const about = [
+    match?.detail && `命中 ${match.detail}`,
+    match?.group && `分组「${match.group}」`,
+    match?.list && `子规则「${match.list}」`,
+  ].filter(Boolean)
   return (
     <>
       <div className="text-xs wrap-anywhere text-muted-foreground">
@@ -269,9 +277,9 @@ function Outcome({
       <Passed
         {...passed}
         icon={<CircleHelpIcon className="text-warning" />}
-        title={`${unknown.length} 条更高优先级的规则需由客户端判断`}
+        title={`${unknown.length} 条规则需由客户端判断`}
         rules={unknown}
-        note="客户端将优先使用首条匹配的规则。"
+        note="其中有规则匹配时，客户端使用首条匹配的规则，否则使用下面的结果。"
         className="bg-warning/8"
       />
       <Passed
@@ -279,7 +287,7 @@ function Outcome({
         icon={<SkipForwardIcon className="text-muted-foreground" />}
         title={`${skipped.length} 条匹配的规则会被跳过`}
         rules={skipped}
-        note={['这是 Mihomo 的做法。', ...new Set(skipped.map((r) => r.elsewhere))].join('')}
+        note="Mihomo 不使用这些规则的出口，继续匹配后续规则。"
         className="bg-muted/60"
       />
       {unknown.length + skipped.length > 0 && (
@@ -291,16 +299,14 @@ function Outcome({
             <Badge className="tabular-nums">#{match.index + 1}</Badge>
             <div className="min-w-0 flex-1">
               <RuleText rule={match.rule} sets={sets} />
-              {(match.detail || match.group) && (
+              {about.length > 0 && (
                 <p className="mt-0.5 text-xs wrap-anywhere text-muted-foreground">
-                  {[match.detail && `命中 ${match.detail}`, match.group && `分组「${match.group}」`]
-                    .filter(Boolean)
-                    .join(' · ')}
+                  {about.join(' · ')}
                 </p>
               )}
             </div>
             {!live && (
-              <Button variant="ghost" size="xs" onClick={() => reveal(match.index)}>
+              <Button variant="ghost" size="xs" onClick={() => reveal(match)}>
                 <ListTreeIcon />
                 定位
               </Button>
@@ -320,14 +326,6 @@ function Outcome({
             </>
           )}
         </div>
-      )}
-      {res.clients.length > 0 && (
-        <p className="text-xs text-muted-foreground">
-          {CLIENTS.filter((c) => res.clients.includes(c.id))
-            .map((c) => c.name)
-            .join('、')}{' '}
-          的专属设置另有分流规则，没有计入这里的结果。
-        </p>
       )}
     </>
   )
@@ -420,10 +418,10 @@ function Test() {
   })
   const res = query && query === input.trim() ? result.data : undefined
 
-  const reveal = (index: number) => {
+  const reveal = ({ list, index, line }: RuleMatch) => {
     hide()
-    navigate(`/p/${profileId}/rules`)
-    request({ kind: 'rule', at: index })
+    navigate(`/p/${profileId}/${list ? 'yaml' : 'rules'}`)
+    request(list ? { kind: 'line', line } : { kind: 'rule', at: index })
   }
 
   return (

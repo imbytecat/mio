@@ -1,7 +1,6 @@
-// Package rule reads rule lists written for any popular proxy client
-// into one form. Renderers turn that form into what a client loads, so a
-// new input format needs no change to the renderers and a new client needs
-// no change to the readers.
+// Package rule reads the rules of Mihomo and the rule lists of any popular
+// proxy client into one form, which says what a connection has to be like. It
+// can be compared with one, and written as Mihomo has it.
 package rule
 
 import (
@@ -41,19 +40,21 @@ const (
 	SrcPort       = "SRC-PORT"
 	Network       = "NETWORK" // tcp or udp
 	ProcessName   = "PROCESS-NAME"
-	PackageName   = "PACKAGE-NAME" // an Android app
 	And           = "AND"
 	Or            = "OR"
 	Not           = "NOT"
 	Match         = "MATCH" // everything: the final rule of a config
+	// SubRule has the connections that meet a condition go through a list of
+	// rules with a name, one of sub-rules.
+	SubRule = "SUB-RULE"
 	// SrcRuleSet compares a rule set with the source of the connection, which
 	// Clash writes as an option.
 	SrcRuleSet = "SRC-RULE-SET"
 )
 
-// RestOfLine are the types whose pattern may contain commas: the rest of the
+// restOfLine are the types whose pattern may contain commas: the rest of the
 // line is the pattern, as Mihomo reads it.
-var RestOfLine = setOf(DomainRegex, "PROCESS-NAME-REGEX", "PROCESS-PATH-REGEX")
+var restOfLine = setOf(DomainRegex, "PROCESS-NAME-REGEX", "PROCESS-PATH-REGEX")
 
 // Rule is one condition of a rule list. A list has no policies: the rule
 // that uses the list decides where matching connections go.
@@ -77,7 +78,7 @@ var ofAddress = setOf(IPCIDR, "IP-SUFFIX", "IP-ASN", "GEOIP")
 // OfAddress reports whether a rule compares the address a connection goes to.
 func (r Rule) OfAddress() bool { return ofAddress[r.Type] }
 
-// Resolves reports whether clients look up the address of a name for a rule.
+// Resolves reports whether Mihomo looks up the address of a name for a rule.
 func (r Rule) Resolves() bool {
 	return r.OfAddress() && !r.NoResolve || slices.ContainsFunc(r.Rules, Rule.Resolves)
 }
@@ -98,11 +99,9 @@ func (r Rule) String() string {
 	}
 	switch {
 	case typ == DomainPattern:
-		typ, value = DomainRegex, r.Regex()
+		typ, value = DomainRegex, patternRegex(value)
 	case typ == IPCIDR && strings.Contains(value, ":"):
 		typ = "IP-CIDR6"
-	case typ == PackageName:
-		typ = ProcessName
 	case typ == SrcRuleSet:
 		typ, value = "RULE-SET", value+",src"
 	}
@@ -168,31 +167,10 @@ func (r Rule) each(yield func(Rule) bool) bool {
 	return yield(r) && !slices.ContainsFunc(r.Rules, func(child Rule) bool { return !child.each(yield) })
 }
 
-// Below is the domain whose subdomains a rule with wildcards stands for, as
-// ".example.com" and "*.example.com" do; "" for any other rule.
-func (r Rule) Below() string {
-	prefix := "."
-	switch r.Type {
-	case DomainPattern:
-	case DomainWildcard:
-		prefix = "*."
-	default:
-		return ""
-	}
-	if domain, ok := strings.CutPrefix(r.Value, prefix); ok && IsDomain(domain) {
-		return domain
-	}
-	return ""
-}
-
-// Regex spells the wildcards of a rule as a regular expression, for clients
-// that have no such rules.
-func (r Rule) Regex() string {
-	if r.Type != DomainPattern {
-		text := regexp.QuoteMeta(r.Value)
-		return "^" + strings.NewReplacer(`\*`, `.*`, `\?`, `.`).Replace(text) + "$"
-	}
-	prefix, value := "", r.Value
+// patternRegex spells the wildcards of a DomainPattern as a regular expression,
+// as rules have no such wildcards.
+func patternRegex(value string) string {
+	prefix := ""
 	if rest, ok := strings.CutPrefix(value, "+."); ok {
 		prefix, value = `(?:.+\.)?`, rest
 	} else if rest, ok := strings.CutPrefix(value, "."); ok {

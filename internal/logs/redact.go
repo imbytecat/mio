@@ -19,8 +19,8 @@ var (
 	credentials = regexp.MustCompile(`(?i)\b(bearer|basic)\s+[a-z0-9._~+/=-]+`)
 )
 
-// Redact retains link origins and masks device tokens, MCP keys and Authorization values.
-func Redact(s string) string {
+// redact retains link origins and masks device tokens, MCP keys and Authorization values.
+func redact(s string) string {
 	if strings.Contains(s, "://") {
 		s = link.ReplaceAllStringFunc(s, Origin)
 	}
@@ -39,7 +39,7 @@ const maxText = 2000
 
 // clean redacts a text and cuts it short.
 func clean(s string) string {
-	if s = Redact(s); len(s) > maxText {
+	if s = redact(s); len(s) > maxText {
 		s = strings.ToValidUTF8(s[:maxText], "") + "…"
 	}
 	return s

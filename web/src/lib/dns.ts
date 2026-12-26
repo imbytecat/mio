@@ -1,12 +1,5 @@
 import { isNode, parseDocument, visit, type YAMLMap } from 'yaml'
 
-/** What applies while a key of `dns` is not set, as in internal/profile/neutral.go. */
-export const DNS_DEFAULTS = {
-  nameserver: ['https://doh.pub/dns-query', 'tls://223.5.5.5:853'],
-  bootstrap: ['114.114.114.114', '223.5.5.5', '8.8.8.8', '1.0.0.1'],
-  fakeIPFilter: ['dns.msftncsi.com', 'www.msftncsi.com', 'www.msftconnecttest.com'],
-}
-
 /** What internal/templates/recommended.yaml has for DNS. */
 export const RECOMMENDED = `dns:
   enable: true

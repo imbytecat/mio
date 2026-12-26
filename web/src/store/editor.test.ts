@@ -352,7 +352,7 @@ describe('while the YAML has an error', () => {
     expect(state()).toMatchObject({ saved: broken, inspection: busy, unreadable: null })
     inspect.mockResolvedValue(inspection)
     await vi.advanceTimersByTimeAsync(2000)
-    expect(inspect).toHaveBeenLastCalledWith('mode: rule\n', { profileId: 'p1' })
+    expect(inspect).toHaveBeenLastCalledWith('mode: rule\n')
     expect(state().inspection).toEqual(inspection)
   })
 })

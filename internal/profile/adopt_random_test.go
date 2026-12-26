@@ -5,7 +5,6 @@ import (
 	"math/rand/v2"
 	"reflect"
 	"regexp"
-	"slices"
 	"strings"
 	"testing"
 
@@ -16,9 +15,9 @@ import (
 )
 
 // Adopting has to follow however people write YAML: random configs with
-// settings of all kinds, in block and flow style, with anchors, merge keys,
-// also at the top, comments and sections, come to the same on Mihomo as
-// before, with all that is said about what is still there.
+// settings of all kinds, in block and flow style, with comments, anchors and
+// merge keys, also at the top, come to the same as before, with all that is
+// said about what is still there.
 func TestAdoptRandomConfigs(t *testing.T) {
 	seeds := uint64(3000)
 	for seed := range seeds {
@@ -27,7 +26,13 @@ func TestAdoptRandomConfigs(t *testing.T) {
 		if err != nil {
 			t.Fatalf("seed %d: %v\n%s", seed, err, text)
 		}
-		before, ok := meaning(was.Config)
+		// Without any provider, groups that draw from all of them get the nodes
+		// of the config instead of nothing.
+		draws, own := len(was.ProxyProviders) > 0, []string{}
+		for _, p := range was.Proxies {
+			own = append(own, p.Name)
+		}
+		before, ok := meaning(was.Config, draws, own)
 		if !ok {
 			// Keys it has twice, which are an error.
 			continue
@@ -44,29 +49,21 @@ func TestAdoptRandomConfigs(t *testing.T) {
 		if err != nil {
 			fail("%v", err)
 		}
-		if after, _ := meaning(got); !reflect.DeepEqual(before, after) {
+		if after, _ := meaning(got, draws, own); !reflect.DeepEqual(before, after) {
 			fail("meaning changed:\n%v\n%v", before, after)
 		}
-		gone, shared := overruled(was.written), holders(was.written)
+		gone := halves(was.written)
 		for key, value := range tree.Pairs(was.written) {
-			if tree.Lookup(got.written, key.Value) == nil && !slices.Contains(out.Settings, key.Value) {
-				gone += comment.Of(key) + comment.Of(value)
-			}
-			if shared[key.Value] {
-				gone += overruled(value)
+			if tree.Lookup(got.written, key.Value) == nil {
+				gone += remarks(key) + remarks(value)
 			}
 		}
-		if groups := tree.Follow(tree.Lookup(was.written, "proxy-groups")); groups != nil {
-			for _, g := range groups.Content {
-				gone += overruled(g)
+		for _, words := range regexp.MustCompile(`# c\d+`).FindAllString(text, -1) {
+			if n := strings.Count(string(out.Text)+"\n", words+"\n"); n > 1 || n == 0 && !strings.Contains(gone, words+"\n") {
+				fail("%d times %s", n, words)
 			}
 		}
-		for _, said := range regexp.MustCompile(`# c\d+`).FindAllString(text, -1) {
-			if n := strings.Count(string(out.Text)+"\n", said+"\n"); n > 1 || n == 0 && !strings.Contains(gone, said+"\n") {
-				fail("%d times %s", n, said)
-			}
-		}
-		for _, d := range got.Place(nil).Check() {
+		for _, d := range got.Place(nil).Check(nothingYet) {
 			if d.Fix != "" {
 				fail("left %v %s", d.Path, d.Message)
 			}
@@ -77,35 +74,33 @@ func TestAdoptRandomConfigs(t *testing.T) {
 	}
 }
 
-// overruled is what is said about settings that Mihomo's section gives as
-// well: only those there count.
-func overruled(m *yaml.Node) string {
-	all, err := tree.Plain(m)
-	if err != nil {
-		return ""
+// remarks are the comments in a part of a config.
+func remarks(n *yaml.Node) string {
+	out := comment.Of(n)
+	for _, child := range n.Content {
+		out += remarks(child)
 	}
-	return repeated(m, tree.Lookup(all, mihomoSection))
+	return out
 }
 
-func repeated(m, over *yaml.Node) string {
-	said := ""
-	for key, value := range tree.Pairs(m) {
-		if over != nil && tree.IsMerge(key) {
-			// It is about what the key gives, which may be one of them.
-			said += comment.Of(key) + comment.Lines(value.LineComment)
-		} else if other := tree.Follow(tree.Lookup(over, key.Value)); other != nil {
-			if other.Kind == yaml.MappingNode && tree.Follow(value).Kind == yaml.MappingNode {
-				said += repeated(tree.Follow(value), other)
-			} else {
-				said += comment.Of(key) + comment.Of(value)
-			}
+// halves are the comments on the halves of include-all, which go when nothing
+// takes their place.
+func halves(n *yaml.Node) string {
+	out := ""
+	for key, value := range tree.Pairs(n) {
+		if key.Value == allProxies || key.Value == allProviders {
+			out += remarks(key) + remarks(value)
 		}
 	}
-	return said
+	for _, child := range n.Content {
+		out += halves(child)
+	}
+	return out
 }
 
-// meaning is what the settings of a config come to on Mihomo.
-func meaning(c *Config) (map[string]any, bool) {
+// meaning is what the settings of a config come to, and the members its groups
+// have, which are nodes of a provider and the config's own.
+func meaning(c *Config, draws bool, own []string) (map[string]any, bool) {
 	root, ok := decodeMap(c.root)
 	if !ok {
 		return nil, false
@@ -114,35 +109,24 @@ func meaning(c *Config) (map[string]any, bool) {
 		delete(root, key)
 	}
 	groups, _ := root["proxy-groups"].([]any)
-	for _, key := range EntryKeys {
+	for _, key := range append([]string{geoSetting}, entryKeys...) {
 		delete(root, key)
 	}
-	laySection(root)
+	all := placedNodes(c, map[string][]string{"sub": {"s1", "s2"}, "家里": own})
 	for _, g := range groups {
 		if g, ok := g.(map[string]any); ok {
-			laySection(g)
+			for key := range drawing {
+				delete(g, key)
+			}
+			if members := all.Members[fmt.Sprint(g["name"])].Members; draws && len(members) > 0 {
+				g["members"] = members
+			} else if draws {
+				g["members"] = []string{"DIRECT"}
+			}
 		}
 	}
 	root["proxy-groups"] = groups
 	return root, true
-}
-
-// laySection lays Mihomo's section over the settings around it.
-func laySection(m map[string]any) {
-	section, _ := m[mihomoSection].(map[string]any)
-	delete(m, mihomoSection)
-	lay(m, section)
-}
-
-func lay(base, over map[string]any) {
-	for key, value := range over {
-		inner, ok := value.(map[string]any)
-		if at, has := base[key].(map[string]any); ok && has {
-			lay(at, inner)
-		} else {
-			base[key] = value
-		}
-	}
 }
 
 func randomConfig(seed uint64) string {
@@ -174,7 +158,8 @@ func randomConfig(seed uint64) string {
 	}
 	var anchors []string
 	groupKeys := []string{"hidden: true", "lazy: false", "icon: https://a.test/x.png", "timeout: 2000", "interval: 300", "tolerance: 50",
-		"url: https://cp.test/204", "expected-status: 204", "include-all: true", "filter: 'a|b'", "mihomo: {max-failed-times: 3}", "mihomo: {hidden: false, icon: y}", "dae: {policy: fixed(0)}"}
+		"url: https://cp.test/204", "expected-status: 204", "include-all: true", "filter: '1|b'",
+		"include-all-proxies: true", "include-all-proxies: true", "include-all-proxies: false", "include-all-providers: true", "use: [sub]", "proxies: [DIRECT, n1]", "proxies: [n2, n1]"}
 	mapping := func(first []string, keys []string, indent string, flow bool, n int) string {
 		var parts []string
 		parts = append(parts, first...)
@@ -210,7 +195,7 @@ func randomConfig(seed uint64) string {
 		func() { b.WriteString("unified-delay: true\n") },
 		func() { b.WriteString("mode: rule\n") },
 		func() {
-			b.WriteString("listeners:\n  - {name: a, users: &u [x]}\n" + pick("", "\n") + "  - name: b\n    users: *u\n")
+			b.WriteString("listeners:\n  - {name: a, type: socks, port: 1, users: &u [x]}\n" + pick("", "\n") + "  - name: b\n    type: http\n    users: *u\n")
 		},
 		func() { b.WriteString("text: |\n  one\n\n    two\n  three\n") },
 		func() {
@@ -233,10 +218,10 @@ func randomConfig(seed uint64) string {
 			b.WriteString("shared: &shared" + pick(" {enable: true, cache-algorithm: arc}", "\n  enable: true"+comment()+"\n  x: 1") + "\n" + pick("", "\n") + "dns: *shared\n")
 		},
 		func() {
-			b.WriteString("own: &own {tcp-concurrent: false, dns: {x: 1}}\nmihomo: *own\n")
+			b.WriteString("files: &files {geoip: https://a.test/geoip, asn: https://a.test/asn}\ngeox-url: *files" + comment() + "\n")
 		},
 		func() {
-			b.WriteString("mihomo:" + pick("\n  tcp-concurrent: false\n", " {dns: {cache-algorithm: lru}, ntp: {enable: true}}\n", "\n  dns:\n    x: 1"+comment()+"\n\n  geodata-mode: true\n"))
+			b.WriteString("geox-url:" + pick(" {mmdb: https://a.test/mmdb}"+comment()+"\n", comment()+"\n  geoip: https://a.test/geoip"+comment()+"\n\n  geosite: https://a.test/geosite\n"))
 		},
 		func() {
 			name := fmt.Sprintf("p%d", len(anchors))
@@ -310,10 +295,15 @@ func randomConfig(seed uint64) string {
 		}
 	}
 	blank()
-	if chance(2) {
-		b.WriteString("proxies:\n  - {name: n1, type: ss, server: a.test, port: 1, cipher: aes-128-gcm, password: x}\n")
+	if chance(3) {
+		b.WriteString("proxy-providers:\n" + pick("", "  "+said()+"\n") + "  sub: {type: http, url: https://a.test/sub}\n")
+		blank()
 	}
-	blank()
+	if chance(2) {
+		b.WriteString("proxies:\n  - {name: n1, type: ss, server: a.test, port: 1, cipher: aes-128-gcm, password: x}\n" +
+			pick("", "  - {name: n2, type: http, server: a.test, port: 1}\n"))
+		blank()
+	}
 	b.WriteString("rules:\n" + pick("", "  - DOMAIN,a.test,G0\n") + "  - MATCH,G0\n")
 	blank()
 	if chance(4) {

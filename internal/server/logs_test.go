@@ -77,7 +77,7 @@ func TestEventsAreLoggedWithoutSecrets(t *testing.T) {
 	text := f.profileYAML()
 	p := f.importProfile("家里", text).Info
 	call(f, f.Publish, &v1.PublishRequest{Id: p.Id, Rev: p.DraftRev, Note: "第一版"})
-	device := f.device(p.Id, "手机", "mihomo")
+	device := f.device(p.Id, "手机")
 	req, _ := http.NewRequest("GET", f.srv.URL+"/sub/"+device.Token, nil)
 	req.Header.Set("User-Agent", "clash-verge/v2.0 (internal-ua-marker)")
 	resp, err := http.DefaultClient.Do(req)
@@ -146,7 +146,7 @@ func TestEventsAreLoggedWithoutSecrets(t *testing.T) {
 		"规则集下载失败":          {"level": "warn", "source": origin, "status": "404", "error": "上游返回 HTTP 404"},
 		"已发布配置":            {"profile": "家里", "version": "2"},
 		"已回滚配置":            {"profile": "家里", "version": "3", "restored": "1"},
-		"已添加设备":            {"device": "手机", "device_id": device.Id, "target": "mihomo", "profile_id": p.Id},
+		"已添加设备":            {"device": "手机", "device_id": device.Id, "profile_id": p.Id},
 		"设备拉取配置":           {"device": "手机", "device_id": device.Id, "profile": "家里", "version": "1", "ip": "127.0.0.1", "client": "clash-verge"},
 		"设备下载 GEO 数据库":     {"name": "geosite", "device": "手机", "profile": "家里"},
 		"配置链接无效":           {"level": "warn", "ip": "127.0.0.1"},

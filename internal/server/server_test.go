@@ -25,6 +25,7 @@ import (
 	v1 "github.com/imbytecat/mio/gen/mio/v1"
 	rpc "github.com/imbytecat/mio/gen/mio/v1/miov1connect"
 	"github.com/imbytecat/mio/internal/auth"
+	"github.com/imbytecat/mio/internal/geo"
 	"github.com/imbytecat/mio/internal/geotest"
 	"github.com/imbytecat/mio/internal/library"
 	"github.com/imbytecat/mio/internal/ruleset"
@@ -100,6 +101,8 @@ func newFixture(t *testing.T) *fixture {
 			<-r.Context().Done()
 		case "/geoip.dat":
 			w.Write(geotest.GeoIP(map[string][]string{"cn": {"1.0.1.0/24"}}))
+		case "/mmdb.dat", "/asn.dat":
+			w.Write(geotest.MaxMind)
 		default:
 			http.NotFound(w, r)
 		}
@@ -240,9 +243,9 @@ func (f *fixture) publish(id string, rev int64) *v1.VersionInfo {
 	f.t.Helper()
 	return call(f, f.Publish, &v1.PublishRequest{Id: id, Rev: rev}).Version
 }
-func (f *fixture) device(profile, name, target string) *v1.Device {
+func (f *fixture) device(profile, name string) *v1.Device {
 	f.t.Helper()
-	return call(f, f.CreateDevice, &v1.CreateDeviceRequest{ProfileId: profile, Name: name, Target: target}).Device
+	return call(f, f.CreateDevice, &v1.CreateDeviceRequest{ProfileId: profile, Name: name}).Device
 }
 
 // problems says what is wrong with the published version of a profile, and
@@ -260,7 +263,7 @@ func (f *fixture) problems(id string) []string {
 // geo has the Geo databases come from the test's server, below a path.
 func (f *fixture) geo(path string) {
 	f.t.Helper()
-	for _, name := range []string{"geosite", "geoip"} {
+	for _, name := range geo.Names {
 		if err := f.store.SetGeoAddress(name, f.upstream.URL+path+"/"+name+".dat"); err != nil {
 			f.t.Fatal(err)
 		}
@@ -468,7 +471,7 @@ rules: ['RULE-SET,广告,REJECT', 'MATCH,HK']
 		t.Fatalf("publish: %v", version)
 	}
 	f.geo("")
-	device := f.device(p.Id, "手机", "mihomo")
+	device := f.device(p.Id, "手机")
 	// Devices get the config compiled: subscriptions and rule lists built
 	// in, upstream addresses and credentials kept here.
 	resp, body := f.get("/sub/" + device.Token)
@@ -487,8 +490,7 @@ rules: ['RULE-SET,广告,REJECT', 'MATCH,HK']
 		t.Errorf("usage header: %q", resp.Header.Get("Subscription-Userinfo"))
 	}
 	// Geo databases come from Mio's copy.
-	geo := f.srv.URL + "/sub/" + device.Token + "/geo/"
-	if !strings.Contains(body, "  geosite: "+geo+"geosite\n") {
+	if !strings.Contains(body, "  geosite: "+f.srv.URL+"/sub/"+device.Token+"/geo/geosite\n") {
 		t.Errorf("geox-url:\n%s", body)
 	}
 	if resp, body := f.get("/sub/" + device.Token + "/geo/geosite"); resp.StatusCode != 200 || body != string(siteDatabase) || resp.Header.Get("ETag") == "" {
@@ -498,7 +500,7 @@ rules: ['RULE-SET,广告,REJECT', 'MATCH,HK']
 		t.Errorf("unknown database: %d", resp.StatusCode)
 	}
 	visits := call(f, f.ListVisits, &v1.ListVisitsRequest{DeviceId: device.Id}).Visits
-	if len(visits) != 3 || visits[2].Kind != v1.VisitKind_VISIT_KIND_CONFIG || visits[2].Name != "mihomo" || visits[2].Version != 1 ||
+	if len(visits) != 3 || visits[2].Kind != v1.VisitKind_VISIT_KIND_CONFIG || visits[2].Name != "" || visits[2].Version != 1 ||
 		visits[2].Error != "" || visits[2].Client == nil || visits[2].Ip == "" ||
 		visits[1].Kind != v1.VisitKind_VISIT_KIND_GEO || visits[1].Name != "geosite" || visits[1].Error != "" ||
 		visits[0].Error != "指定的 GEO 数据库不存在" || len(visits[0].Name) > 100 {
@@ -539,7 +541,7 @@ rules: ['RULE-SET,广告,REJECT', 'MATCH,HK']
 	}
 
 	unpublished := f.template("空", "blank")
-	spare := f.device(unpublished.Info.Id, "x", "mihomo")
+	spare := f.device(unpublished.Info.Id, "x")
 	if resp, body := f.get("/sub/" + spare.Token); resp.StatusCode != http.StatusServiceUnavailable || body != "配置尚未发布\n" {
 		t.Errorf("unpublished profile: %d %s", resp.StatusCode, body)
 	}
@@ -679,7 +681,7 @@ func TestPublishedProblems(t *testing.T) {
 	}
 	call(f, f.DeleteProfile, &v1.DeleteProfileRequest{Id: other.Id})
 	// Devices have not lost what is still there.
-	if resp, body := f.get("/sub/" + f.device(p.Id, "手机", "mihomo").Token); resp.StatusCode != http.StatusOK || !strings.Contains(body, "{name: P, type: select, proxies: [乙]}") {
+	if resp, body := f.get("/sub/" + f.device(p.Id, "手机").Token); resp.StatusCode != http.StatusOK || !strings.Contains(body, "{name: P, type: select, proxies: [乙]}") {
 		t.Errorf("%d\n%s", resp.StatusCode, body)
 	}
 	draft = f.draft(p.Id, draft.Rev, "rules:\n  - MATCH,DIRECT\n")
@@ -692,24 +694,14 @@ func TestPublishedProblems(t *testing.T) {
 	}
 	problems("rules[0]: 出口「没有」不存在")
 
-	// That devices get nothing shows as well while Mio tries once more.
+	// Devices lack a database, until Mio has it.
 	f.geo("/nowhere")
 	p = f.template("路由器", "blank").Info
-	draft = f.draft(p.Id, p.DraftRev, geoYAML("GEOSITE,openai,REJECT"))
-	device := f.device(p.Id, "路由器", "dae")
+	draft = f.draft(p.Id, p.DraftRev, geoYAML("IP-ASN,13335,REJECT"))
 	f.publish(p.Id, draft.Rev)
-	const nothing = "dae: 无法生成 dae 配置：GEO 数据库下载失败：上游返回 HTTP 404"
-	problems(nothing)
-	f.geo("/slow")
-	if _, err := f.store.DB().Exec(`UPDATE upstream SET attempted = attempted - 600`); err != nil {
-		t.Fatal(err)
-	}
-	f.server.patience = 50 * time.Millisecond
-	problems(nothing)
-	if resp, _ := f.get("/sub/" + device.Token); resp.StatusCode != http.StatusBadGateway {
-		t.Errorf("a device got %d", resp.StatusCode)
-	}
-	problems(nothing)
+	problems("rules[0]: GEO 数据库 asn 下载失败：上游返回 HTTP 404。没有它的设备无法加载配置")
+	call(f, f.UpdateGeoDatabase, &v1.UpdateGeoDatabaseRequest{Name: "asn", Url: f.upstream.URL + "/asn.dat"})
+	problems()
 }
 
 func TestTools(t *testing.T) {
@@ -755,55 +747,16 @@ func TestTools(t *testing.T) {
 	if !proto.Equal(read, want) {
 		t.Errorf("rules: %v\nwant %v", read, want)
 	}
-	compiled := call(f, f.Compile, &v1.CompileRequest{Text: "rules:\n  - GEOSITE,cn,DIRECT\n", Target: "mihomo"})
+	compiled := call(f, f.Compile, &v1.CompileRequest{Text: "rules:\n  - GEOSITE,cn,DIRECT\n"})
 	if !strings.Contains(compiled.Text, "  geosite: http://") || !strings.Contains(compiled.Text, "/sub/<令牌>/geo/geosite") ||
 		compiled.Bytes == 0 || compiled.Gzip == 0 {
 		t.Errorf("compile preview: %+v", compiled)
 	}
-	targets := call(f, f.ListTargets, &v1.ListTargetsRequest{}).Targets
-	if len(targets) != 3 || targets[0].Id != "mihomo" || targets[0].Clients == "" || targets[0].Link == "" || targets[0].Extension != ".yaml" {
-		t.Errorf("targets: %+v", targets)
-	}
-	for _, target := range targets {
-		for _, g := range target.Settings {
-			for _, set := range append(g.Settings, target.GroupSettings...) {
-				if len(set.Path) == 0 || set.Label == "" || set.Kind == 0 || (set.Kind == v1.SettingKind_SETTING_KIND_CHOICE) != (len(set.Options) > 0) {
-					t.Errorf("%s: %+v", target.Id, set)
-				}
-			}
-		}
-	}
 	gone := f.source(&v1.SourceSpec{Name: "失效", Kind: subscription, Url: f.upstream.URL + "/gone"}).Id
 	text = fmt.Sprintf("proxy-providers:\n  a: {type: http, url: \"%s\"}\n", source.Ref(gone))
-	if err := fail(f, f.Compile, &v1.CompileRequest{Text: text, Target: "mihomo"}, connect.CodeInvalidArgument); !strings.Contains(err.Message(), "「a」下载失败") {
+	if err := fail(f, f.Compile, &v1.CompileRequest{Text: text}, connect.CodeInvalidArgument); !strings.Contains(err.Message(), "「a」下载失败") {
 		t.Errorf("compile preview: %v", err)
 	}
-}
-
-// Whoever is about to publish sees what the profile's clients make of it, and
-// can ask about another one.
-func TestInspectTargets(t *testing.T) {
-	f := newFixture(t)
-	f.login()
-	p := f.template("家里", "blank").Info
-	f.device(p.Id, "路由器", "dae")
-	const text = "rules:\n  - IN-PORT,7890,DIRECT\n  - MATCH,DIRECT\n"
-	for _, tc := range []struct {
-		profile, target string
-		want            []string
-	}{
-		{"", "", nil},
-		{"", "mihomo", []string{"mihomo 0"}},
-		{p.Id, "", []string{"dae 2"}},
-		{p.Id, "dae", []string{"dae 2"}},
-		{p.Id, "sing-box", []string{"dae 2", "sing-box 2"}},
-	} {
-		ins := call(f, f.Inspect, &v1.InspectRequest{Text: text, ProfileId: tc.profile, Target: tc.target, Wait: true}).Inspection
-		if got := mapSlice(ins.Targets, func(r *v1.TargetReport) string { return fmt.Sprint(r.Target, " ", len(r.Notes)) }); !slices.Equal(got, tc.want) {
-			t.Errorf("%q %q: %v, want %v", tc.profile, tc.target, got, tc.want)
-		}
-	}
-	fail(f, f.Inspect, &v1.InspectRequest{Text: text, Target: "surge"}, connect.CodeInvalidArgument)
 }
 
 func TestPanelAndHeaders(t *testing.T) {
@@ -848,7 +801,7 @@ rules:
 `, source.Ref(silent), source.Ref(plain), source.Ref(main), source.Ref(main))
 	draft := f.draft(p.Id, p.DraftRev, text)
 	f.publish(p.Id, draft.Rev)
-	device := f.device(p.Id, "手机", "mihomo")
+	device := f.device(p.Id, "手机")
 	header := func(token string) string {
 		t.Helper()
 		resp, body := f.get("/sub/" + token)

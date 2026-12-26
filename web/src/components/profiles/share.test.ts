@@ -195,7 +195,7 @@ rules:
       rules: ['DOMAIN,example.com,HK-1', 'MATCH,节点选择'],
     })
     expect(shared.report.nodes).toEqual([])
-    expect(shared.report.named).toEqual(['HK-1', '家宽'])
+    expect(shared.report.named).toEqual(['家宽', 'HK-1'])
     expect(shared.report.checks).toEqual([
       '策略组「家」在分享副本中无可用成员',
       '「机场」的前置代理「家宽」已从分享副本中移除',
@@ -326,14 +326,13 @@ hosts:
   router.test: *home
 rule-providers:
   a: {type: http, behavior: domain, url: *url, header: *head}
-mihomo:
-  external-ui-url: *url
-  external-ui-name: links
-  geox-url: {geoip: *url, geosite: "https://example.com/geosite.dat"}
-  x: *links
-sing-box:
-  services:
-    - {type: ssm-api, users: {alice: hunter2}, listen_port: 80}
+external-ui-url: *url
+external-ui-name: links
+geox-url: {geoip: *url, geosite: "https://example.com/geosite.dat"}
+x-more: *links
+experimental:
+  users: {alice: hunter2}
+  dialer-ip4p-convert: true
 rules:
   - MATCH,DIRECT
 `)
@@ -343,13 +342,11 @@ rules:
 x-links: &links ["https://example.com/a.txt"]
 rule-providers:
   a: {type: http, behavior: domain}
-mihomo:
-  external-ui-name: links
-  geox-url: {geosite: "https://example.com/geosite.dat"}
-  x: *links
-sing-box:
-  services:
-    - {type: ssm-api, listen_port: 80}
+external-ui-name: links
+geox-url: {geosite: "https://example.com/geosite.dat"}
+x-more: *links
+experimental:
+  dialer-ip4p-convert: true
 rules:
   - MATCH,DIRECT
 `)
@@ -359,10 +356,10 @@ rules:
       'hosts 中的 router.test',
       'rule-providers 中的 url',
       'rule-providers 中的 header',
-      'mihomo 中的 external-ui-url',
-      'mihomo 中的 geoip',
-      'mihomo 中的 x',
-      'sing-box 中的 users',
+      'external-ui-url',
+      'geox-url 中的 geoip',
+      'x-more',
+      'experimental 中的 users',
     ])
   })
 
@@ -395,93 +392,23 @@ proxy-groups:
     ])
   })
 
-  it('goes through the settings of every client', () => {
-    const { yaml, report } = share(`x-base: &base {server: vps.example.com, server_port: 443}
-mihomo:
-  external-controller: 0.0.0.0:9090
-  secret: hunter2
-  tcp-concurrent: true
-  proxies+:
-    - {name: M, type: ss, server: 1.2.3.4, port: 443, cipher: none, password: x}
-  +rules: ["DOMAIN,a.com,M", "DOMAIN,b.com,选择"]
-  proxy-providers:
-    直连: {type: http, url: https://sub.example.com/link}
-sing-box:
-  experimental:
-    clash_api: {external_controller: "127.0.0.1:9090", secret: hunter2}
-  inbounds+:
-    - {type: mixed, tag: lan, users: [{username: me, password: hunter2}]}
-    - {type: tun, tag: tun-in, mtu: 9000}
-  endpoints:
-    - {type: wireguard, tag: 家, private_key: hunter2, peers: [{address: home.example.com}]}
-  outbounds+:
-    - {<<: *base, type: trojan, tag: S, password: hunter2}
-    - {type: selector, tag: 甲, outbounds: [S, DIRECT], default: S}
-    - {type: selector, tag: 乙, outbounds: [S]}
-  dns:
-    servers:
-      - {type: https, tag: d, server: dns.nextdns.io, path: /abc123, detour: S}
-  route:
-    rules:
-      - {domain_suffix: [corp.example], outbound: 家}
-      - {protocol: dns, action: hijack-dns}
-    final: S
-dae:
-  global: {lan_interface: auto}
-  node: {a: "ss://YWVzOmh1bnRlcjI@1.2.3.4:443"}
-  subscription: [https://sub.example.com/dae]
+  it('takes out nodes and subscriptions that nothing uses', () => {
+    const { yaml, report } = share(`x-nodes:
+  - {name: 旧, type: trojan, server: 1.2.3.4, port: 443, password: hunter2}
+x-old: {type: http, url: https://sub.example.com/link, interval: 3600}
+tuic-server: {enable: true, listen: 127.0.0.1:10443, token: [hunter2]}
+ss-config: ""
 proxy-groups:
-  - {name: 选择, type: select, proxies: [M, DIRECT], use: [直连], sing-box: {default: S}}
-  - {name: 自动, type: url-test, use: [直连]}
+  - {name: G, type: load-balance, proxies: [DIRECT], hash-key: in-user}
 `)
-    expect(yaml).toBe(`mihomo:
-  external-controller: 0.0.0.0:9090
-  tcp-concurrent: true
-  +rules: ["DOMAIN,b.com,选择"]
-sing-box:
-  experimental:
-    clash_api: {external_controller: "127.0.0.1:9090"}
-  inbounds+:
-    - {type: tun, tag: tun-in, mtu: 9000}
-  outbounds+:
-    - {type: selector, tag: 甲, outbounds: [DIRECT]}
-    - {type: selector, tag: 乙}
-  dns:
-    servers:
-      - {type: https, tag: d, server: dns.nextdns.io, path: /abc123}
-  route:
-    rules:
-      - {protocol: dns, action: hijack-dns}
-dae:
-  global: {lan_interface: auto}
-proxy-groups:
-  - {name: 选择, type: select, proxies: [DIRECT]}
-  - {name: 自动, type: url-test}
+    expect(yaml).toBe(`proxy-groups:
+  - {name: G, type: load-balance, proxies: [DIRECT], hash-key: in-user}
 `)
-    expect(report).toEqual({
-      nodes: ['M', '家', 'S'],
-      named: [],
-      slots: [],
-      ruleSets: [],
-      removed: [
-        'mihomo 中的 secret（控制接口密码）',
-        'mihomo 中的 直连（订阅地址）',
-        'sing-box 中的 secret',
-        'sing-box 中的 inbounds+',
-        'dae 中的 node（节点链接）',
-        'dae 中的 subscription（订阅地址）',
-      ],
-      checks: [
-        '策略组「自动」在分享副本中无可用成员',
-        'mihomo 中引用节点「M」的规则已从分享副本中移除',
-        '策略组「乙」在分享副本中无可用成员',
-        '「d」的前置代理「S」已从分享副本中移除',
-        'sing-box 中引用节点「家」的规则已从分享副本中移除',
-        'sing-box 中引用节点「S」的规则已从分享副本中移除',
-        '控制接口 0.0.0.0:9090 对外开放，副本已移除访问密钥，接收方需重新设置',
-        'DNS「https://dns.nextdns.io/abc123」可能包含私人 DNS 标识',
-      ],
-    })
+    expect(report.removed).toEqual([
+      'x-nodes（节点）',
+      'x-old（订阅地址）',
+      'tuic-server（入站密码）',
+    ])
   })
 
   it('leaves no node behind that DNS, downloads or rules in other places go through', () => {
@@ -492,21 +419,31 @@ rule-providers:
   geo: {type: http, behavior: domain, url: https://example.com/geo.txt, proxy: HK}
 sub-rules:
   auth: ["DOMAIN,a.com,HK"]
+ntp: {enable: true, dialer-proxy: HK}
+tunnels:
+  - tcp/udp,127.0.0.1:6553,8.8.8.8:53,HK
+  - {network: [udp], address: 127.0.0.1:6554, target: 8.8.8.8:53, proxy: 甲}
 `,
       'HK',
     )
     expect(yaml).toBe(`dns:
-  nameserver: ["https://1.1.1.1/dns-query#h3=true", "tls://8.8.8.8", "tls://9.9.9.9#甲"]
+  nameserver: [https://1.1.1.1/dns-query#h3=true, tls://8.8.8.8, "tls://9.9.9.9#甲"]
 rule-providers:
   geo: {type: http, behavior: domain, url: https://example.com/geo.txt}
 sub-rules:
   auth: ["DOMAIN,a.com,HK"]
+ntp: {enable: true}
+tunnels:
+  - tcp/udp,127.0.0.1:6553,8.8.8.8:53
+  - {network: [udp], address: 127.0.0.1:6554, target: 8.8.8.8:53, proxy: 甲}
 `)
     expect(report.named).toEqual(['HK'])
     expect(report.checks).toEqual([
       'DNS「https://1.1.1.1/dns-query#HK&h3=true」的出站「HK」已从分享副本中移除',
       'DNS「tls://8.8.8.8#HK」的出站「HK」已从分享副本中移除',
-      '「geo」的前置代理「HK」已从分享副本中移除',
+      '「geo」的下载出口「HK」已从分享副本中移除',
+      'ntp 的前置代理「HK」已从分享副本中移除',
+      'tunnels 第 1 项的出口「HK」已从分享副本中移除',
       '规则引用的节点「HK」未包含在分享副本中：「DOMAIN,a.com,HK」',
     ])
   })
@@ -527,35 +464,6 @@ sub-rules:
     expect(report.checks).toEqual([
       '节点「home」所在网络的 DNS「ts://home」已从分享副本中移除',
       '节点「home」所在网络的 DNS「ts://home#disable-ipv6=true」已从分享副本中移除',
-    ])
-  })
-
-  it('takes what sing-box has for a network out with the node that is in it', () => {
-    const { yaml, report } = share(
-      `sing-box:
-  dns:
-    servers+:
-      - {type: tailscale, tag: names, endpoint: home}
-      - {type: tailscale, tag: work, endpoint: office}
-  route:
-    +rules:
-      - {preferred_by: home, action: sniff}
-      - {preferred_by: [home, office], outbound: DIRECT}
-`,
-      'home',
-    )
-    expect(yaml).toBe(`sing-box:
-  dns:
-    servers+:
-      - {type: tailscale, tag: work, endpoint: office}
-  route:
-    +rules:
-      - {preferred_by: [office], outbound: DIRECT}
-`)
-    expect(report.named).toEqual(['home'])
-    expect(report.checks).toEqual([
-      '节点「home」所在网络的 DNS「names」已从分享副本中移除',
-      'sing-box 中引用节点「home」的规则已从分享副本中移除',
     ])
   })
 

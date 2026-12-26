@@ -18,6 +18,7 @@ const WHOLE_PAYLOAD = new Set([
   'NOT',
   'OR',
   'AND',
+  'SUB-RULE',
   'DOMAIN-REGEX',
   'PROCESS-NAME-REGEX',
   'PROCESS-PATH-REGEX',
@@ -113,6 +114,7 @@ const RULE_TYPES: RuleType[] = [
   { type: 'AND', label: '同时满足', category: 'logic' },
   { type: 'OR', label: '满足其一', category: 'logic' },
   { type: 'NOT', label: '不满足', category: 'logic' },
+  { type: 'SUB-RULE', label: '子规则', category: 'logic' },
 ]
 
 const TYPE_INDEX = new Map(RULE_TYPES.map((t) => [t.type, t]))
@@ -149,7 +151,7 @@ export const CATEGORY_TONE: Record<RuleCategory, string> = {
 //     - MATCH,Proxy
 //
 // Comments are the user's own. They mean nothing here and stay with what they
-// were written above of or behind.
+// were written above or behind.
 
 export type Path = (string | number)[]
 
@@ -218,8 +220,11 @@ function readRule(item: unknown): RuleItem {
   }
 }
 
-/** Reads the list. Whatever is no group counts as a rule, as it does on the server. */
-export function readRules(seq: YAMLSeq | null): RuleEntry[] {
+/**
+ * Reads the list, or one at another place. Whatever is no group counts as a rule, as it does on
+ * the server.
+ */
+export function readRules(seq: YAMLSeq | null, at: Path = ['rules']): RuleEntry[] {
   const entries = (seq?.items ?? []).map((item): RuleEntry => {
     if (!isGroup(item)) return readRule(item)
     return {
@@ -228,12 +233,12 @@ export function readRules(seq: YAMLSeq | null): RuleEntry[] {
       node: item,
     }
   })
-  settle(entries)
+  settle(entries, at)
   return entries
 }
 
 /** Works out ids, numbers and places, which edits change. */
-export function settle(entries: RuleEntry[]) {
+export function settle(entries: RuleEntry[], at: Path = ['rules']) {
   const seen = new Map<string, number>()
   const name = (key: string) => {
     const n = (seen.get(key) ?? 0) + 1
@@ -245,7 +250,7 @@ export function settle(entries: RuleEntry[]) {
     Object.assign(r, { id: name(`r:${r.raw}`), index: index++, path })
   }
   entries.forEach((entry, i) => {
-    const path = ['rules', i]
+    const path = [...at, i]
     if (entry.kind === 'rule') return rule(entry, path)
     Object.assign(entry, { id: name(`g:${entry.name}`), path })
     entry.rules.forEach((r, j) => rule(r, [...path, 'rules', j]))

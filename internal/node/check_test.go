@@ -1,18 +1,15 @@
 package node
 
 import (
-	"bytes"
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
 	"crypto/rand"
-	"crypto/rsa"
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
 	"maps"
-	"math/big"
 	"os"
 	"regexp"
 	"slices"
@@ -270,7 +267,7 @@ var acceptedNodes = [][2]string{
 	{`type: wireguard, private-key: WGKEY, public-key: WGKEY, ip: "fd00::2/64", ipv6: 10.0.0.2, mtu: 1200, ip-stack: {mode: gVisor}`,
 		`{"ip":"10.0.0.2","ip-stack":{"mode":"gvisor"},"ipv6":"fd00::2/64","mtu":1200,"private-key":"WGKEY","public-key":"WGKEY"}`},
 	{`type: hysteria2, password: x, bbr-profile: Aggressive`, `{"bbr-profile":"aggressive","password":"x"}`},
-	{`type: tuic, uuid: UUID, password: x, bbr-profile: fastest`, `{"password":"x","uuid":"UUID"}`},
+	{`type: tuic, uuid: UUID, password: x, bbr-profile: fastest`, `{"bbr-profile":"fastest","password":"x","uuid":"UUID"}`},
 	{`type: tuic, uuid: 0123456789abcdef0123456789abcdef, password: x`, `{"password":"x","uuid":"0123456789abcdef0123456789abcdef"}`},
 	{`type: tuic, uuid: home, token: x`, `{"token":"x","uuid":"home"}`},
 	// A certificate for the name everyone checks for.
@@ -288,7 +285,6 @@ var acceptedNodes = [][2]string{
 		`{"allowed-ips":["10.0.0.0/8","1.1.1.1/32"],"ip":"10.0.0.2","private-key":"WGKEY","public-key":"WGKEY","reserved":[1,2,3]}`},
 	// The file is on the device.
 	{`type: ssh, username: root, private-key: ~/.ssh/id_ed25519`, `{"private-key":"~/.ssh/id_ed25519","username":"root"}`},
-	// What only Mihomo has.
 	{`type: vmess, uuid: UUID, network: ws, ws-opts: {headers: {host: b.example.com, HOST: c.example.com, Host: a.example.com, x-key: 1}}`,
 		`{"alterId":0,"cipher":"auto","network":"ws","uuid":"UUID","ws-opts":{"headers":{"Host":"a.example.com","X-Key":"1"}}}`},
 	{`type: vmess, uuid: UUID, network: http, http-opts: {headers: {host: [b.example.com], Host: null}}`,
@@ -337,7 +333,7 @@ func TestMbps(t *testing.T) {
 	for rate, want := range map[string]int{"": 0, "fast": 0, "0": 0, "0.0 Mbps": 0, "-5": 0, "50": 50, " 50 ": 50, "50M": 50, "20 mbps": 20,
 		"30 mb": 30, "100 Mbit/s": 100, "1 Gbps": 1000, "2 Tbps": 2000000, "12.5 MB/s": 100, "5 MBps": 40, "1500 Kbps": 2, "1 Kbps": 1,
 		"8000000 bps": 8, "8000000 b": 8, "99999999999999999999 Tbps": 2147483647, "5 apples": 0} {
-		if got := Mbps(rate); got != want {
+		if got := mbps(rate); got != want {
 			t.Errorf("%q: got %d, want %d", rate, got, want)
 		}
 	}
@@ -454,32 +450,6 @@ func TestSSHKeys(t *testing.T) {
 	defer func() { tried.took = took }()
 	check(locked, "wrong", false)
 	check(locked, "unknown", true)
-}
-
-// A certificate that sing-box does not start with is one no server takes.
-func TestWeakCertificates(t *testing.T) {
-	key, err := rsa.GenerateKey(rand.Reader, 1024)
-	if err != nil {
-		t.Fatal(err)
-	}
-	der, err := x509.CreateCertificate(rand.Reader, &x509.Certificate{SerialNumber: big.NewInt(1)}, &x509.Certificate{}, &key.PublicKey, key)
-	if err != nil {
-		t.Fatal(err)
-	}
-	private := string(pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)}))
-	check := func(der []byte) error {
-		_, err := usable(Node{"name": "n", "type": "openvpn", "server": "a.example.com", "port": 1194, "ca": clientCert,
-			"cert": string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})), "key": private})
-		return err
-	}
-	if err := check(der); err != nil {
-		t.Error(err)
-	}
-	// The same one, signed with MD5 as it says.
-	sha256, md5 := []byte("\x2a\x86\x48\x86\xf7\x0d\x01\x01\x0b"), []byte("\x2a\x86\x48\x86\xf7\x0d\x01\x01\x04")
-	if err := check(bytes.ReplaceAll(der, sha256, md5)); err == nil || !strings.Contains(err.Error(), "太弱") {
-		t.Errorf("signed with MD5: %v", err)
-	}
 }
 
 // Text stays the text it was on the way to a device.

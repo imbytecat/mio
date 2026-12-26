@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 
-import { edit } from '@/lib/config'
 import { splitRule } from '@/lib/rules'
 import type { ConvertedRule, RuleSet } from '@/lib/types'
+import { edit } from '@/lib/yaml/doc'
 
 import {
   conditionKey,
@@ -256,7 +256,7 @@ describe('lines', () => {
     const to = (outbound: string, builtin = '') =>
       read([line('DOMAIN', 'a.com', { outbound, builtin })]).parts[0]!.rules[0]!.outbound
     expect(to('代理')).toBe('代理')
-    // Another app's name for one that every client has, unless something here goes by it.
+    // Another app's name for one Mihomo has, unless something here goes by it.
     expect(to('reject-img', 'REJECT')).toBe('REJECT')
     expect(to('reject-200', 'REJECT')).toBe('reject-200')
     expect(to('没有的')).toBe('没有的')

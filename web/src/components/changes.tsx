@@ -3,7 +3,6 @@ import { useMemo } from 'react'
 import { isMap, isSeq, isPair, isScalar } from 'yaml'
 
 import { providersOf } from '@/components/library/model'
-import { CLIENTS } from '@/lib/config'
 import { queries } from '@/lib/query'
 import { allRules, groupsOf, readRules, splitRule } from '@/lib/rules'
 import { librarySets } from '@/lib/rulesets'
@@ -21,14 +20,15 @@ const labels: Record<string, string> = {
   rules: '分流规则',
   [RULE_GROUPS]: '规则分组',
   'rule-providers': '规则集',
+  'sub-rules': '子规则',
 }
 
 /** Sections that are one thing, however many settings they have. */
 const settings: Record<string, string> = {
-  dns: 'DNS',
-  tun: 'TUN',
-  hosts: 'Hosts',
-  ...Object.fromEntries(CLIENTS.map(({ id, name }) => [id, name])),
+  dns: 'DNS 设置',
+  tun: 'TUN 设置',
+  sniffer: '域名嗅探设置',
+  hosts: 'Hosts 设置',
 }
 
 type Item = { id: string; signature: string }
@@ -88,7 +88,7 @@ export function changes(before: string, after: string) {
     )
       continue
     if (Object.hasOwn(settings, key)) {
-      summary.push(settings[key] + ' 设置')
+      summary.push(settings[key]!)
       continue
     }
     const label = Object.hasOwn(labels, key) ? labels[key] : undefined

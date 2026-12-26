@@ -1,0 +1,287 @@
+What devices get that is not in the profile the same way, and what Mio says about it. See cases_test.go.
+
+=== servers near the nodes
+dns: {enable: true, nameserver: ["https://1.1.1.1/dns-query#G", 223.5.5.5]}
+--- dns
+{enable: true, nameserver: ["https://1.1.1.1/dns-query#G", 223.5.5.5]}
+--- problems
+
+
+=== no server near for nodes
+dns: {enable: true, nameserver: ["https://1.1.1.1/dns-query#G"], nameserver-policy: {"+.a.test": "8.8.8.8#G", "+.corp.test,+.corp.example": 10.0.0.53}}
+--- dns
+{enable: true, nameserver: ["https://1.1.1.1/dns-query#G"], nameserver-policy: {"+.a.test": "8.8.8.8#G", "+.corp.test,+.corp.example": 10.0.0.53}, proxy-server-nameserver: [114.114.114.114, 223.5.5.5, 8.8.8.8, 1.0.0.1], proxy-server-nameserver-policy: {"+.corp.test,+.corp.example": 10.0.0.53}}
+--- problems
+warning [dns proxy-server-nameserver] 节点的域名由 114.114.114.114、223.5.5.5、8.8.8.8、1.0.0.1 解析：原本负责解析的 DNS 服务器要经过代理，连接节点之前无法使用。可以在「代理节点 DNS」中填写能直连的服务器
+
+=== a server near among the others
+dns: {enable: true, nameserver: ["https://1.1.1.1/dns-query#G", 223.5.5.5], default-nameserver: [119.29.29.29], proxy-server-nameserver: ["8.8.8.8#G"]}
+--- dns
+{enable: true, nameserver: ["https://1.1.1.1/dns-query#G", 223.5.5.5], default-nameserver: [119.29.29.29], proxy-server-nameserver: [223.5.5.5]}
+--- problems
+warning [dns proxy-server-nameserver] 节点的域名由 223.5.5.5 解析：原本负责解析的 DNS 服务器要经过代理，连接节点之前无法使用。可以在「代理节点 DNS」中填写能直连的服务器
+
+=== names in several entries
+dns:
+  enable: true
+  nameserver: [223.5.5.5]
+  nameserver-policy: {corp.test: 10.0.0.53, "+.corp.test,+.lan.test": 10.0.0.54, "geosite:cn": 119.29.29.29, ".lan.test": 10.0.0.55, "+.lan.test": 10.0.0.56, "+.a.test": 1.1.1.1}
+hosts: {nas.test: 10.0.0.2, "+.nas.test": 10.0.0.3}
+--- dns
+{enable: true, nameserver: [223.5.5.5], nameserver-policy: {corp.test: 10.0.0.53, ".corp.test,+.lan.test": 10.0.0.54, "geosite:cn": 119.29.29.29, "+.a.test": 1.1.1.1}}
+--- hosts
+{nas.test: 10.0.0.2, ".nas.test": 10.0.0.3}
+--- problems
+
+
+=== a fallback behind the nodes
+geodata-mode: true
+dns: {enable: true, nameserver: [223.5.5.5], nameserver-policy: {"+.a.test": 119.29.29.29}, fallback: ["https://1.1.1.1/dns-query#G"]}
+--- dns
+{enable: true, nameserver: [223.5.5.5], nameserver-policy: {"+.a.test": 119.29.29.29}, fallback: ["https://1.1.1.1/dns-query#G"], proxy-server-nameserver: [223.5.5.5], proxy-server-nameserver-policy: {"+.a.test": 119.29.29.29}}
+--- problems
+warning [dns proxy-server-nameserver] 节点的域名由 223.5.5.5 解析：备用的 DNS 服务器（fallback）要经过代理，连接节点之前无法使用。可以在「代理节点 DNS」中填写能直连的服务器
+
+=== a fallback behind the nodes that none of them needs
+geodata-mode: true
+dns: {enable: true, nameserver: [223.5.5.5], nameserver-policy: {"+.example.com": 119.29.29.29}, fallback: ["https://1.1.1.1/dns-query#G"]}
+--- dns
+{enable: true, nameserver: [223.5.5.5], nameserver-policy: {"+.example.com": 119.29.29.29}, fallback: ["https://1.1.1.1/dns-query#G"]}
+--- problems
+
+
+=== a fallback near the nodes among others
+geodata-mode: true
+dns: {enable: true, nameserver: [223.5.5.5], fallback: ["https://1.1.1.1/dns-query#G", 8.8.8.8]}
+--- dns
+{enable: true, nameserver: [223.5.5.5], fallback: ["https://1.1.1.1/dns-query#G", 8.8.8.8]}
+--- problems
+
+
+=== nodes by address that ask DNS for their key
+proxies: [{name: A, type: trojan, server: 192.0.2.1, port: 443, password: pw, udp: true, sni: a.example.com, ech-opts: {enable: true}}, {name: B, type: ss, server: 192.0.2.2, port: 8388, cipher: aes-128-gcm, password: pw, udp: true}]
+dns: {enable: true, nameserver: ["https://1.1.1.1/dns-query#G"], default-nameserver: [223.5.5.5]}
+--- dns
+{enable: true, nameserver: ["https://1.1.1.1/dns-query#G"], default-nameserver: [223.5.5.5], proxy-server-nameserver: [223.5.5.5]}
+--- problems
+warning [dns proxy-server-nameserver] 节点的域名由 223.5.5.5 解析：原本负责解析的 DNS 服务器要经过代理，连接节点之前无法使用。可以在「代理节点 DNS」中填写能直连的服务器
+
+=== no node to look for
+proxies: [{name: A, type: ss, server: 192.0.2.1, port: 8388, cipher: aes-128-gcm, password: pw, udp: true}, {name: B, type: ss, server: b.example.com, port: 8388, cipher: aes-128-gcm, password: pw, udp: true, dialer-proxy: A}]
+dns: {enable: true, nameserver: ["https://1.1.1.1/dns-query#G"]}
+--- dns
+{enable: true, nameserver: ["https://1.1.1.1/dns-query#G"]}
+--- problems
+
+
+=== servers without a word on how to reach the ones by name
+dns: {enable: true, nameserver: ["https://doh.example/dns-query"]}
+--- dns
+{enable: true, nameserver: ["https://doh.example/dns-query"]}
+--- problems
+
+
+=== DNS that is off
+dns: {enable: false, nameserver: ["https://1.1.1.1/dns-query#G"]}
+--- dns
+{enable: false, nameserver: ["https://1.1.1.1/dns-query#G"]}
+--- problems
+
+
+=== servers that go by the rules
+dns: {enable: true, respect-rules: true, nameserver: ["https://1.1.1.1/dns-query", 223.5.5.5], proxy-server-nameserver: ["https://1.0.0.1/dns-query#G"]}
+rules: ["IP-CIDR,223.5.5.0/24,DIRECT", "MATCH,G"]
+--- dns
+{enable: true, respect-rules: true, nameserver: ["https://1.1.1.1/dns-query", 223.5.5.5], proxy-server-nameserver: [223.5.5.5]}
+--- problems
+warning [dns proxy-server-nameserver] 节点的域名由 223.5.5.5 解析：原本负责解析的 DNS 服务器要经过代理，连接节点之前无法使用。可以在「代理节点 DNS」中填写能直连的服务器
+
+=== everything outside of a category
+geodata-mode: true
+rule-providers:
+  sides: {type: inline, payload: ["GEOIP,!cn", "AND,((GEOIP,!lan),(NETWORK,udp))", "DOMAIN,a.test"]}
+rules:
+  - GEOIP,!CN,G,no-resolve
+  - SRC-GEOIP,!lan,REJECT
+  - GEOIP,!telegram,G,src
+  - "AND,((NETWORK,tcp),(GEOIP,!cn)),G"
+  - GEOSITE,!cn,G
+  - GEOIP,cn,DIRECT
+  - RULE-SET,sides,G
+  - MATCH,DIRECT
+--- rules
+['AND,((OR,((IP-CIDR,0.0.0.0/0,no-resolve),(IP-CIDR6,::/0,no-resolve))),(NOT,((GEOIP,cn,no-resolve)))),G', 'NOT,((SRC-GEOIP,lan)),REJECT', 'NOT,((SRC-GEOIP,telegram)),G', 'AND,((NETWORK,tcp),(AND,((OR,((IP-CIDR,0.0.0.0/0),(IP-CIDR6,::/0))),(NOT,((GEOIP,cn)))))),G', 'GEOSITE,!cn,G', 'GEOIP,cn,DIRECT', 'RULE-SET,sides,G', 'MATCH,DIRECT']
+--- rule-providers
+{sides: {type: inline, behavior: classical, payload: ['AND,((OR,((IP-CIDR,0.0.0.0/0),(IP-CIDR6,::/0))),(NOT,((GEOIP,cn))))', 'AND,((AND,((OR,((IP-CIDR,0.0.0.0/0),(IP-CIDR6,::/0))),(NOT,((GEOIP,lan))))),(NETWORK,udp))', 'DOMAIN,a.test']}}
+--- problems
+
+
+=== rule sets in settings and in lists of rules
+rule-providers:
+  names: {type: inline, payload: ["DOMAIN-SUFFIX,home.arpa"]}
+  mixed: {type: inline, payload: ["DOMAIN-SUFFIX,lan", "IP-CIDR,10.0.0.0/8"]}
+  own: {type: inline, behavior: domain, payload: [+.own.test]}
+sniffer: {enable: true, sniff: {TLS: {ports: [443]}}, force-domain: ["rule-set:names,own"], skip-domain: [+.push.apple.com]}
+sub-rules: {inner: ["RULE-SET,own,A", "RULE-SET,mixed,B"]}
+rules: ["SUB-RULE,(NETWORK,udp),inner", "RULE-SET,names,A", "MATCH,G"]
+--- sniffer
+{enable: true, sniff: {TLS: {ports: [443]}}, force-domain: ["rule-set:names,own"], skip-domain: [+.push.apple.com]}
+--- rules
+['SUB-RULE,(NETWORK,udp),inner', 'RULE-SET,names,A', 'MATCH,G']
+--- sub-rules
+{inner: ['RULE-SET,own,A', 'RULE-SET,mixed,B']}
+--- rule-providers
+{names: {type: inline, behavior: domain, payload: [+.home.arpa]}, own: {type: inline, behavior: domain, payload: [+.own.test]}, mixed: {type: inline, behavior: classical, payload: ['DOMAIN-SUFFIX,lan', 'IP-CIDR,10.0.0.0/8']}}
+--- problems
+
+
+=== lists of rules that say nothing, and rules in them that are off or lead nowhere
+sub-rules:
+  empty: []
+  off:
+    # - DOMAIN,a.test,A
+    - DOMAIN,b.test,Gone
+    - MATCH,PASS-RULE
+rules: ["SUB-RULE,(NETWORK,udp),empty", "SUB-RULE,(NETWORK,tcp),off", "SUB-RULE,(NETWORK,tcp),missing", "MATCH,G"]
+--- rules
+['SUB-RULE,(NETWORK,udp),empty', 'SUB-RULE,(NETWORK,tcp),off', 'MATCH,G']
+--- sub-rules
+{empty: [], "off": ['MATCH,PASS-RULE']}
+--- problems
+error [rules 2] 子规则「missing」不存在
+error [sub-rules off 0] 出口「Gone」不存在
+
+=== servers only Mihomo can ask, none near
+dns: {enable: true, nameserver: ["http://10.0.0.1/dns-query#G", "https://1.1.1.1/dns-query#G"], nameserver-policy: {"+.ts.net": "ts://net"}}
+proxies:
+  - {name: A, type: ss, server: 192.0.2.1, port: 8388, cipher: aes-128-gcm, password: pw, udp: true}
+  - {name: B, type: ss, server: b.example.com, port: 8388, cipher: aes-128-gcm, password: pw, udp: true}
+  - {name: net, type: tailscale, udp: true, accept-routes: true}
+--- dns
+{enable: true, nameserver: ["http://10.0.0.1/dns-query#G", "https://1.1.1.1/dns-query#G"], nameserver-policy: {"+.ts.net": "ts://net"}, proxy-server-nameserver: [114.114.114.114, 223.5.5.5, 8.8.8.8, 1.0.0.1], proxy-server-nameserver-policy: {"+.ts.net": "ts://net"}}
+--- problems
+warning [dns proxy-server-nameserver] 节点的域名由 114.114.114.114、223.5.5.5、8.8.8.8、1.0.0.1 解析：原本负责解析的 DNS 服务器要经过代理，连接节点之前无法使用。可以在「代理节点 DNS」中填写能直连的服务器
+
+=== a network that would have to find itself
+dns: {enable: true, nameserver: ["ts://net"], nameserver-policy: {"+.ts.net": "ts://net", "+.b.test,mesh.b.test": "et://mesh", "rule-set:mesh": "et://mesh"}}
+rule-providers: {mesh: {type: inline, payload: ["+.b.test"]}}
+proxies:
+  - {name: A, type: ss, server: 192.0.2.1, port: 8388, cipher: aes-128-gcm, password: pw, udp: true}
+  - {name: B, type: ss, server: b.example.com, port: 8388, cipher: aes-128-gcm, password: pw, udp: true}
+  - {name: net, type: tailscale, udp: true, accept-routes: true}
+  - {name: mesh, type: easytier, network-name: mesh, peers: ["tcp://mesh.b.test:11010"], dialer-proxy: A}
+--- dns
+{enable: true, nameserver: ["ts://net"], nameserver-policy: {"+.ts.net": "ts://net", "+.b.test": "et://mesh", "rule-set:mesh": "et://mesh"}, proxy-server-nameserver: [114.114.114.114, 223.5.5.5, 8.8.8.8, 1.0.0.1], proxy-server-nameserver-policy: {"+.ts.net": "ts://net", "+.b.test": "et://mesh", mesh.b.test: [114.114.114.114, 223.5.5.5, 8.8.8.8, 1.0.0.1], "rule-set:mesh": "et://mesh"}}
+--- problems
+warning [dns proxy-server-nameserver] 节点的域名由 114.114.114.114、223.5.5.5、8.8.8.8、1.0.0.1 解析：原本负责解析的 DNS 服务器要经过代理，连接节点之前无法使用。可以在「代理节点 DNS」中填写能直连的服务器
+
+=== a network that is found by others than its own servers
+dns: {enable: true, nameserver: ["ts://net"], nameserver-policy: {"+.tailscale.com": 223.5.5.5}}
+proxies:
+  - {name: A, type: ss, server: 192.0.2.1, port: 8388, cipher: aes-128-gcm, password: pw, udp: true}
+  - {name: B, type: ss, server: b.example.com, port: 8388, cipher: aes-128-gcm, password: pw, udp: true}
+  - {name: net, type: tailscale, udp: true, accept-routes: true}
+--- dns
+{enable: true, nameserver: ["ts://net"], nameserver-policy: {"+.tailscale.com": 223.5.5.5}}
+--- problems
+
+
+=== a server near by HTTP
+dns: {enable: true, nameserver: ["http://10.0.0.1/dns-query", "https://1.1.1.1/dns-query#G"]}
+--- dns
+{enable: true, nameserver: ["http://10.0.0.1/dns-query", "https://1.1.1.1/dns-query#G"]}
+--- problems
+
+
+=== nodes and servers behind one that connects directly
+proxies:
+  - {name: Plain, type: direct}
+  - {name: Again, type: direct, dialer-proxy: Plain}
+  - {name: A, type: ss, server: 192.0.2.1, port: 8388, cipher: aes-128-gcm, password: pw, udp: true}
+  - {name: B, type: ss, server: b.example.com, port: 8388, cipher: aes-128-gcm, password: pw, udp: true, dialer-proxy: Again}
+dns: {enable: true, nameserver: ["https://1.1.1.1/dns-query#G"], default-nameserver: ["8.8.8.8#G", "1.0.0.1#Again"]}
+--- dns
+{enable: true, nameserver: ["https://1.1.1.1/dns-query#G"], default-nameserver: ["8.8.8.8#G", "1.0.0.1#Again"], proxy-server-nameserver: [1.0.0.1#Again]}
+--- problems
+warning [dns proxy-server-nameserver] 节点的域名由 1.0.0.1 解析：原本负责解析的 DNS 服务器要经过代理，连接节点之前无法使用。可以在「代理节点 DNS」中填写能直连的服务器
+
+=== nodes with addresses in the hosts
+hosts: {alias.test: 192.0.2.7, "*.example.com": alias.test}
+dns: {enable: true, nameserver: ["https://1.1.1.1/dns-query#G"]}
+--- dns
+{enable: true, nameserver: ["https://1.1.1.1/dns-query#G"]}
+--- problems
+
+
+=== outbounds that are gone
+dns: {enable: true, nameserver: ["https://1.1.1.1/dns-query#Gone", 223.5.5.5], direct-nameserver: ["8.8.8.8#Gone"]}
+listeners: [{name: in, type: mixed, port: 7891, proxy: Gone}, {name: more, type: socks, port: 7892, proxy: B}]
+tunnels: ["tcp,127.0.0.1:1,a.test:1,Gone", "udp,127.0.0.1:2,a.test:1,B"]
+ntp: {enable: true, dialer-proxy: Gone}
+--- dns
+{enable: true, nameserver: ["https://1.1.1.1/dns-query#RULES", 223.5.5.5], direct-nameserver: ["8.8.8.8#RULES"]}
+--- listeners
+{name: in, type: mixed, port: 7891}
+{name: more, type: socks, port: 7892, proxy: B}
+--- tunnels
+["tcp,127.0.0.1:1,a.test:1", "udp,127.0.0.1:2,a.test:1,B"]
+--- ntp
+{enable: true}
+--- problems
+error [listeners 0 proxy] 监听器「in」的 proxy：出口「Gone」不存在
+error [tunnels 0] tunnels 第 1 项：出口「Gone」不存在
+error [ntp dialer-proxy] ntp.dialer-proxy：出口「Gone」不存在
+error [dns nameserver 0] DNS 服务器「https://1.1.1.1/dns-query#Gone」的出口「Gone」不存在。如果这是网卡的名称，请写成 #interface-name=Gone
+error [dns direct-nameserver 0] DNS 服务器「8.8.8.8#Gone」的出口「Gone」不存在。如果这是网卡的名称，请写成 #interface-name=Gone
+
+=== UDP that no rule takes in the end
+proxies:
+  - {name: A, type: ss, server: 192.0.2.1, port: 8388, cipher: aes-128-gcm, password: pw}
+  - {name: B, type: ss, server: 192.0.2.2, port: 8388, cipher: aes-128-gcm, password: pw, udp: true}
+rules: ["DOMAIN,a.test,B", "MATCH,G"]
+--- rules
+['DOMAIN,a.test,B', 'MATCH,G']
+--- problems
+warning [rules 1] 「A」没有开启 UDP，Mihomo 会让 UDP 连接（例如 QUIC）跳过这条规则，直接连接。可以在节点来源中开启 UDP，或在这条规则前添加 NETWORK,udp,REJECT
+
+=== UDP that a switch of the source does not turn on
+proxies:
+  - {name: A, type: naive, server: a.example.com, port: 443, username: u, password: pw, udp: true}
+  - {name: B, type: http, server: b.example.com, port: 443}
+proxy-groups: [{name: G, type: url-test, proxies: [A, B]}]
+rules: ["DOMAIN,a.test,B", "MATCH,A"]
+--- problems
+warning [rules 1] 「A」没有同时开启 UDP 和 UDP over TCP，Mihomo 会让 UDP 连接（例如 QUIC）跳过这条规则，直接连接。可以在这条规则前添加 NETWORK,udp,REJECT
+
+=== UDP that some node could take
+proxies:
+  - {name: A, type: ss, server: 192.0.2.1, port: 8388, cipher: aes-128-gcm, password: pw}
+  - {name: B, type: http, server: b.example.com, port: 443}
+proxy-groups: [{name: G, type: url-test, proxies: [B, A]}]
+--- problems
+warning [rules 0] 「G」的成员都不支持 UDP，Mihomo 会让 UDP 连接（例如 QUIC）跳过这条规则，直接连接。可以在节点来源中开启 UDP，或在这条规则前添加 NETWORK,udp,REJECT
+
+=== UDP that a rule takes before
+proxies:
+  - {name: A, type: ss, server: 192.0.2.1, port: 8388, cipher: aes-128-gcm, password: pw}
+proxy-groups: [{name: G, type: select, proxies: [A]}]
+rules: ["NETWORK,udp,REJECT", "MATCH,G"]
+--- problems
+
+
+=== UDP that a list of rules takes before
+proxies:
+  - {name: A, type: ss, server: 192.0.2.1, port: 8388, cipher: aes-128-gcm, password: pw}
+proxy-groups: [{name: G, type: select, proxies: [A]}]
+sub-rules: {udp: ["DOMAIN,a.test,PASS", "MATCH,REJECT"]}
+rules: ["SUB-RULE,(NETWORK,udp),udp", "MATCH,G"]
+--- problems
+
+
+=== UDP that gets through if someone says so
+proxies:
+  - {name: A, type: ss, server: 192.0.2.1, port: 8388, cipher: aes-128-gcm, password: pw}
+  - {name: B, type: ss, server: 192.0.2.2, port: 8388, cipher: aes-128-gcm, password: pw, udp: true}
+proxy-groups: [{name: G, type: url-test, proxies: [A, B]}]
+--- problems
+

@@ -73,7 +73,7 @@ export async function drop(name: string) {
     })
     if (!ok) return
   }
-  if (change(`移除「${name}」`, (d) => dropSource(d, name)))
+  if (change(`移除「${name}」`, (d, shared) => dropSource(d, shared, name)))
     toast.success(`已从当前配置移除「${name}」`, {
       description: '节点库和其他配置不受影响。',
       ...undoable(),

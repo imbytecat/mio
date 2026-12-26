@@ -31,7 +31,7 @@ const defaultNodes = "自建节点"
 // cannot move into the library; "" when it can.
 func unadoptableProvider(p ProxyProvider) string {
 	if len(p.faults) > 0 {
-		return "的 " + p.faults[0].text
+		return "的 " + about(joined(p.faults[0].path...), p.faults[0].text)
 	}
 	switch p.Type {
 	case "http":
@@ -80,7 +80,7 @@ func unadoptableProxies(proxies []Proxy) []string {
 		switch {
 		case p.Err != "":
 			out[i] = p.problem()
-		case slices.Contains(Builtins, p.Name):
+		case slices.Contains(builtins, p.Name):
 			out[i] = "节点不能命名为内置出口「" + p.Name + "」"
 		case named[p.Name] > 1:
 			// Nobody can tell which of them the config means.
@@ -118,8 +118,8 @@ func (p Proxy) problem() string {
 // one, with what the provider does to its nodes.
 func (d *draft) sourceSpec(p ProxyProvider, value *yaml.Node) (source.Spec, error) {
 	spec := source.Spec{Processing: p.Processing}
-	// Outbounds are the config's.
-	spec.Dialer = ""
+	// What depends on where the nodes are used stays with the config.
+	spec.Dialer, spec.Extra = "", nil
 	if p.Type == "http" {
 		spec.Kind, spec.URL, spec.Header, spec.Interval = source.Subscription, p.URL, p.Header, max(p.Interval, 0)
 	} else {
@@ -230,7 +230,22 @@ func (d *draft) moveProvider(sources *Shelf[source.Spec], p ProxyProvider, value
 	if p.Dialer != "" {
 		dialer = []string{"dialer-proxy", p.Dialer}
 	}
-	return reference(value, source.Ref(src.ID), dialer...), src.Spec.Nodes, nil
+	ref = reference(value, source.Ref(src.ID), dialer...)
+	if p.Extra != nil {
+		written, err := tree.Plain(tree.Lookup(value, "override"))
+		if err != nil {
+			return nil, "", err
+		}
+		override := tree.NewMapping()
+		for key, value := range tree.Pairs(written) {
+			if p.Extra[key.Value] != nil {
+				override.Content = append(override.Content, tree.Clone(key), tree.Clone(value))
+			}
+		}
+		comment.Drop(override)
+		tree.Set(ref, "override", tree.Bracketed(override))
+	}
+	return ref, src.Spec.Nodes, nil
 }
 
 // moveProxies moves the nodes of `proxies`, as far as they can, to a source

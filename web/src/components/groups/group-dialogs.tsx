@@ -147,7 +147,10 @@ function DeleteForm({ group, onDone }: { group: GroupView; onDone: () => void })
   const unfit = instead ? misfit(doc, group.name, instead) : null
 
   const run = () => {
-    if (!change(`删除策略组「${group.name}」`, (d) => deleteGroup(d, group, instead))) return
+    const deleted = change(`删除策略组「${group.name}」`, (d, shared) =>
+      deleteGroup(d, shared, group, instead),
+    )
+    if (!deleted) return
     onDone()
     toast.success(`已删除策略组「${group.name}」`, undoable())
   }

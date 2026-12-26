@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import type { Node as YNode, YAMLMap, YAMLSeq } from 'yaml'
 
-import { edit } from '../config'
 import { replaceValue } from './comments'
+import { edit } from './doc'
 import type { Doc } from './doc'
 import { random } from './random'
 import { move } from './values'

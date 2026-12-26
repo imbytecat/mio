@@ -41,8 +41,9 @@ it('counts the rules inside groups, and the groups by themselves', () => {
   expect(changes('', base)).toEqual(['3 项分流规则', '1 项规则分组'])
 })
 
-it('names the sections of the clients', () => {
-  expect(changes('mode: rule\n', 'mode: rule\nsing-box:\n  log: {level: warn}\n')).toEqual([
-    'sing-box 设置',
-  ])
+it('names what is one thing, however many settings it has', () => {
+  expect(
+    changes('mode: rule\n', 'mode: rule\nsniffer: {enable: true, parse-pure-ip: false}\n'),
+  ).toEqual(['域名嗅探设置'])
+  expect(changes('mode: rule\n', 'mode: global\nipv6: false\n')).toEqual(['其他设置 · 2 项'])
 })

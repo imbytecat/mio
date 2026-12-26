@@ -1,8 +1,7 @@
 import { describe, it, expect } from 'vitest'
 
 import { edited, providersOf } from '@/components/library/model'
-import { edit } from '@/lib/config'
-import { parseDoc } from '@/lib/yaml/doc'
+import { edit, parseDoc } from '@/lib/yaml/doc'
 
 import {
   describe as describeEdits,
@@ -76,6 +75,10 @@ describe('what a profile does with a source', () => {
     )
     // Set back to what the library says, one by one or all of it.
     expect(write({ filter: '', set: { udp: undefined } })).not.toMatch(/filter|udp/)
+    const more = text.replace('    override:\n', '$&      ip-version: ipv4\n      up: 50 Mbps\n')
+    expect(refinement(providersOf(parseDoc(more))[0]).more).toEqual(['ip-version', 'up'])
+    expect(edit(more, (d) => setRefinement(d, 'home', { suffix: '!' }))).toContain('up: 50 Mbps')
+    expect(edit(more, (d) => setRefinement(d, 'home', refinement()))).toBe(write(refinement()))
     const plain = refinement(providersOf(parseDoc(write(refinement())!))[0])
     expect(plain).toEqual({ ...refinement(), set: refinement().set })
     // What someone else changes meanwhile shows, and stays.

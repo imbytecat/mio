@@ -114,10 +114,10 @@ func TestMCPAccess(t *testing.T) {
 		access v1.McpAccess
 		tools  int
 	}{
-		{v1.McpAccess_MCP_ACCESS_INSPECT, 6},
-		{v1.McpAccess_MCP_ACCESS_READ, 9},
-		{v1.McpAccess_MCP_ACCESS_EDIT, 12},
-		{v1.McpAccess_MCP_ACCESS_PUBLISH, 13},
+		{v1.McpAccess_MCP_ACCESS_INSPECT, 5},
+		{v1.McpAccess_MCP_ACCESS_READ, 8},
+		{v1.McpAccess_MCP_ACCESS_EDIT, 11},
+		{v1.McpAccess_MCP_ACCESS_PUBLISH, 12},
 	} {
 		issued := f.issueKey(tc.access, p.Info.Id)
 		c := f.agent(issued.Secret)
@@ -163,8 +163,8 @@ func TestAgentPolicy(t *testing.T) {
 	granted := map[string]auth.MCPAccess{
 		rpc.ProfileServiceListProfilesProcedure: auth.MCPInspect, rpc.ProfileServiceGetProfileProcedure: auth.MCPInspect,
 		rpc.ProfileServiceListProblemsProcedure: auth.MCPInspect,
-		rpc.ProfileServiceListVersionsProcedure: auth.MCPInspect, rpc.ConfigServiceListTargetsProcedure: auth.MCPInspect,
-		rpc.ConfigServiceInspectProcedure: auth.MCPInspect, rpc.ConfigServiceResolveProcedure: auth.MCPInspect,
+		rpc.ProfileServiceListVersionsProcedure: auth.MCPInspect,
+		rpc.ConfigServiceInspectProcedure:       auth.MCPInspect, rpc.ConfigServiceResolveProcedure: auth.MCPInspect,
 		rpc.ProfileServiceGetVersionProcedure: auth.MCPRead, rpc.ConfigServiceCompileProcedure: auth.MCPRead,
 		rpc.SourceServiceListSourcesProcedure: auth.MCPRead, rpc.RuleSetServiceListRuleSetsProcedure: auth.MCPRead,
 		rpc.ConfigServiceAdoptProcedure: auth.MCPEdit, rpc.ProfileServiceSaveDraftProcedure: auth.MCPEdit,
@@ -352,18 +352,6 @@ rules:
 	if guide := useTool[agentGuide](t, session, "mio_config_guide", map[string]any{}); !strings.Contains(guide.Markdown, "## 规则\n") {
 		t.Errorf("guide: %.100s", guide.Markdown)
 	}
-	targets := useTool[agentTargets](t, session, "mio_list_targets", map[string]any{})
-	if len(targets.Targets) != 3 || targets.Targets[0].ID != "mihomo" {
-		t.Fatal("unexpected targets")
-	}
-	if i := slices.IndexFunc(targets.Targets[0].Settings, func(s agentSetting) bool { return slices.Equal(s.Path, []string{"dns", "cache-algorithm"}) }); i < 0 ||
-		targets.Targets[0].Settings[i].Kind != "choice" || !slices.Equal(targets.Targets[0].Settings[i].Values, []string{"lru", "arc"}) {
-		t.Errorf("settings: %+v", targets.Targets[0].Settings)
-	}
-	if i := slices.IndexFunc(targets.Targets[0].GroupSettings, func(s agentSetting) bool { return slices.Equal(s.Path, []string{"hash-key"}) }); i < 0 ||
-		!slices.Equal(targets.Targets[0].GroupSettings[i].Groups, []string{"consistent-hashing", "sticky-sessions"}) {
-		t.Errorf("settings of groups: %+v", targets.Targets[0].GroupSettings)
-	}
 	versions := useTool[agentVersions](t, session, "mio_list_versions", args)
 	if len(versions.Versions) != 2 || versions.Versions[0].Number != 2 {
 		t.Error("unexpected version list")
@@ -451,32 +439,46 @@ proxy-groups:
 		t.Errorf("decision without access to the text: %+v", d)
 	}
 
-	// What a client lacks.
-	args = map[string]any{"profile_id": p.Info.Id, "target": "dae", "yaml": "rules:\n  - IN-PORT,7890,DIRECT\n  - MATCH,DIRECT\n"}
-	report := useTool[agentReport](t, c, "mio_validate_draft", args)
-	if len(report.Clients) != 2 || report.Clients[0].Target != "mihomo" || len(report.Clients[0].Differences) != 0 || report.Clients[1].Target != "dae" ||
-		!slices.ContainsFunc(report.Clients[1].Differences, func(d agentDifference) bool { return d.Kind == "lost" && d.Place == "rules[0]" }) {
-		t.Errorf("clients: %+v", report.Clients)
-	}
-	deniedTool(t, reader, "mio_inspect", map[string]any{"profile_id": p.Info.Id, "target": "dae"})
-	if got := deniedTool(t, c, "mio_inspect", map[string]any{"profile_id": p.Info.Id, "target": "surge"}); !strings.Contains(got, "不支持客户端「surge」") {
-		t.Errorf("an unknown client: %q", got)
-	}
-	// Mistakes are told all the same when there can be no file.
-	args["yaml"] = "rules:\n  - DOMAIN,a.com,Nowhere\n  - MATCH,Nobody\n"
+	// Another text takes the place of the draft only for the answer.
+	args = map[string]any{"profile_id": p.Info.Id, "yaml": "rules:\n  - DOMAIN,a.com,Nowhere\n  - MATCH,Nobody\n"}
 	if report := useTool[agentReport](t, c, "mio_validate_draft", args); report.Errors != 2 || len(report.Issues) != 2 || report.Issues[1].Line != 3 {
-		t.Errorf("mistakes with a client: %+v", report)
+		t.Errorf("mistakes: %+v", report)
 	}
 	// The Geo databases cannot be had here, which is no fault of the text.
 	args["yaml"] = "rules:\n  - GEOIP,cn,DIRECT\n  - MATCH,DIRECT\n"
 	if report := useTool[agentReport](t, c, "mio_validate_draft", args); report.Errors != 0 || len(report.Issues) != 1 ||
-		report.Issues[0].Place != "dae" || !strings.HasPrefix(report.Issues[0].Message, "无法生成 dae 配置：GEO 数据库下载失败：") {
+		report.Issues[0].Place != "rules[0]" || !strings.HasPrefix(report.Issues[0].Message, "GEO 数据库 mmdb 下载失败：") {
 		t.Errorf("without a database: %+v", report)
 	}
 }
 
-// What an agent knows of Clash configs has its nodes, rule sets and settings in
-// other places. Mio moves them there when asked to.
+// Whoever asks where a connection goes is told which list the rule is in, as
+// its number is that in the list.
+func TestMCPResolveSubRules(t *testing.T) {
+	f := newFixture(t)
+	f.login()
+	p := f.importProfile("Work", `sub-rules:
+  office:
+    - DOMAIN-SUFFIX,other.example,REJECT
+    - DOMAIN-SUFFIX,corp.example,DIRECT
+rules:
+  - SUB-RULE,(NETWORK,tcp),office
+  - MATCH,REJECT
+`)
+	c := f.agent(f.issueKey(v1.McpAccess_MCP_ACCESS_READ, p.Info.Id).Secret)
+	for destination, want := range map[string]agentDecision{
+		"git.corp.example": {SubRules: "office", RuleNumber: 2, Line: 4, Rule: "DOMAIN-SUFFIX,corp.example,DIRECT", Outbound: "DIRECT"},
+		"www.example.com":  {RuleNumber: 2, Line: 7, Rule: "MATCH,REJECT", Outbound: "REJECT"},
+	} {
+		d := useTool[agentDecision](t, c, "mio_resolve", map[string]any{"profile_id": p.Info.Id, "destination": destination})
+		if d.SubRules != want.SubRules || d.RuleNumber != want.RuleNumber || d.Line != want.Line || d.Rule != want.Rule || d.Outbound != want.Outbound {
+			t.Errorf("%s: %+v, want %+v", destination, d, want)
+		}
+	}
+}
+
+// What an agent knows of Clash configs has its nodes and rule sets in it. Mio
+// moves them to the library when asked to.
 func TestMCPTidy(t *testing.T) {
 	f := newFixture(t)
 	f.login()
@@ -498,14 +500,14 @@ func TestMCPTidy(t *testing.T) {
 		return len(call(f, f.ListSources, &v1.ListSourcesRequest{}).Sources), len(call(f, f.ListRuleSets, &v1.ListRuleSetsRequest{}).RuleSets)
 	}
 	const more = "rule-providers:\n  广告: {type: inline, behavior: domain, payload: [+.ads.test]}\nproxies:\n  - {name: 甲, type: http, server: a.test, port: 80}\n  - trojan://secret@b.test:443#乙\n" +
-		"unified-delay: true\nproxy-groups:"
+		"proxy-groups:"
 	pairs := []string{"proxy-groups:", more, "  - MATCH,P", "  - RULE-SET,广告,REJECT\n  - MATCH,P"}
 	if got := deniedTool(t, c, "mio_edit_draft", edit(false, pairs...)); !strings.Contains(got, "请先导入规则库") || !strings.Contains(got, "将 tidy 设为 true") {
 		t.Errorf("not told what to do: %q", got)
 	}
 	// Mistakes come first, and leave the library as it is.
 	if got, want := deniedTool(t, c, "mio_edit_draft", edit(true, append(pairs, "RULE-SET,广告,REJECT", "RULE-SET,广告,Nobody")...)),
-		"配置有 1 个错误，未保存\n- 第 10 行：出口「Nobody」不存在"; got != want {
+		"配置有 1 个错误，未保存\n- 第 9 行：出口「Nobody」不存在"; got != want {
 		t.Errorf("got %q, want %q", got, want)
 	}
 	if sources, sets := library(); sources+sets != 0 {
@@ -513,11 +515,11 @@ func TestMCPTidy(t *testing.T) {
 	}
 	report := useTool[agentReport](t, c, "mio_edit_draft", edit(true, pairs...))
 	if report.Errors != 0 || report.Nodes != 2 || report.Tidied == nil || !slices.Equal(report.Tidied.Sources, []string{"家里"}) ||
-		!slices.Equal(report.Tidied.RuleSets, []string{"广告"}) || !slices.Equal(report.Tidied.Settings, []string{"unified-delay"}) {
+		!slices.Equal(report.Tidied.RuleSets, []string{"广告"}) || report.Tidied.Removed != nil {
 		t.Errorf("tidied: %+v %+v", report, report.Tidied)
 	}
 	text := useTool[agentConfig](t, c, "mio_get_config", map[string]any{"profile_id": p.Id}).YAML
-	if sources, sets := library(); sources != 1 || sets != 1 || strings.Contains(text, "a.test") || strings.Contains(text, "b.test") || strings.Contains(text, "ads.test") || !strings.Contains(text, "mihomo:\n  unified-delay: true") {
+	if sources, sets := library(); sources != 1 || sets != 1 || strings.Contains(text, "a.test") || strings.Contains(text, "b.test") || strings.Contains(text, "ads.test") {
 		t.Errorf("%d sources, %d rule sets, draft:\n%s", sources, sets, text)
 	}
 	if own := useTool[agentLibrary](t, c, "mio_list_library", map[string]any{}); len(own.Sources) != 1 || len(own.RuleSets) != 1 {
@@ -533,12 +535,12 @@ func TestMCPTidy(t *testing.T) {
 
 	// What someone pasted in the panel is put right with nothing else to
 	// change. There is nothing left to do the next time.
-	draft = f.draft(p.Id, report.Revision, "tcp-concurrent: true\n"+text)
+	draft = f.draft(p.Id, report.Revision, "geox-url: {asn: 'https://geo.example/asn.mmdb'}\n"+text)
 	if ins := useTool[agentReport](t, c, "mio_inspect", map[string]any{"profile_id": p.Id}); ins.Errors != 1 || ins.Issues[0].Fix != "tidy" {
 		t.Errorf("inspection: %+v", ins)
 	}
 	report = useTool[agentReport](t, c, "mio_edit_draft", edit(true))
-	if report.Errors != 0 || report.Tidied == nil || !slices.Equal(report.Tidied.Settings, []string{"tcp-concurrent"}) || report.Tidied.Sources != nil {
+	if report.Errors != 0 || report.Tidied == nil || !slices.Equal(report.Tidied.Removed, []string{"geox-url"}) || report.Tidied.Sources != nil {
 		t.Errorf("tidied: %+v %+v", report, report.Tidied)
 	}
 	draft.Rev = report.Revision

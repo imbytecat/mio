@@ -23,8 +23,8 @@ type CopiedRules struct {
 // CopiedRule is one of them.
 type CopiedRule struct {
 	rule.Copied
-	// Builtin is the outbound of Mio another app has its own name for. A group
-	// may go by that name too.
+	// Builtin is the outbound of Mihomo that another app has its own name for. A
+	// group may go by that name too.
 	Builtin  string
 	Disabled bool
 }
@@ -242,15 +242,15 @@ func (c *copier) line(line string) {
 	c.read(&yaml.Node{Value: line}, false, "", false)
 }
 
-// Names other apps have for ways to refuse a connection. In sing-box and dae
-// that is what an outbound called block does.
+// Names other apps have for ways to refuse a connection. In sing-box that is
+// what an outbound called block does.
 var refusing = regexp.MustCompile(`^(?:BLOCK|REJECT-(?:200|IMG|DICT|ARRAY|VIDEO|TINYGIF|NO-DROP))$`)
 
-// builtin is the outbound every client has that a name stands for.
+// builtin is the outbound of Mihomo itself that a name stands for.
 func builtin(name string) string {
 	upper := strings.ToUpper(name)
 	switch {
-	case slices.Contains(Builtins, upper):
+	case slices.Contains(builtins, upper):
 		return upper
 	case refusing.MatchString(upper):
 		return "REJECT"

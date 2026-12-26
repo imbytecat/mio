@@ -71,46 +71,6 @@ func (t agentTools) guide(context.Context, auth.MCPKey, struct{}) (agentGuide, e
 	return agentGuide{docs.Config}, nil
 }
 
-// agentSetting is a setting of one client, by its place in the profile's
-// section for the client.
-type agentSetting struct {
-	Path    []string `json:"path"`
-	Label   string   `json:"label"`
-	Hint    string   `json:"hint,omitempty"`
-	Kind    string   `json:"kind"`
-	Default string   `json:"default,omitempty"`
-	Values  []string `json:"values,omitempty"`
-	Groups  []string `json:"group_types_or_strategies,omitempty"`
-}
-type agentTarget struct {
-	ID            string         `json:"id"`
-	Name          string         `json:"name"`
-	Requires      string         `json:"requires,omitempty"`
-	Settings      []agentSetting `json:"settings"`
-	GroupSettings []agentSetting `json:"group_settings"`
-}
-type agentTargets struct {
-	Targets []agentTarget `json:"targets"`
-}
-
-func (t agentTools) listTargets(ctx context.Context, _ auth.MCPKey, _ struct{}) (agentTargets, error) {
-	reply, err := t.config.ListTargets(ctx, &v1.ListTargetsRequest{})
-	if err != nil {
-		return agentTargets{}, err
-	}
-	setting := func(set *v1.Setting) agentSetting {
-		kind, _ := enumKey(settingKinds, set.Kind)
-		return agentSetting{set.Path, set.Label, set.Hint, kind, set.Default, mapSlice(set.Options, (*v1.SettingOption).GetValue), set.Groups}
-	}
-	return agentTargets{Targets: mapSlice(reply.Targets, func(item *v1.Target) agentTarget {
-		out := agentTarget{ID: item.Id, Name: item.Name, Requires: item.Requires, Settings: []agentSetting{}, GroupSettings: mapSlice(item.GroupSettings, setting)}
-		for _, g := range item.Settings {
-			out.Settings = append(out.Settings, mapSlice(g.Settings, setting)...)
-		}
-		return out
-	})}, nil
-}
-
 type profileArg struct {
 	ProfileID string `json:"profile_id" jsonschema:"mio_list_profiles 返回的配置 ID"`
 }
@@ -211,15 +171,18 @@ type agentDecision struct {
 	Matched  bool   `json:"matched"`
 	Outbound string `json:"outbound,omitempty"`
 	// Path is where that leads, by way of the members groups use by default.
-	Path       []string `json:"path,omitempty"`
-	RuleNumber int32    `json:"rule_number,omitempty"`
-	Line       int32    `json:"line,omitempty"`
-	Rule       string   `json:"rule,omitempty"`
-	Group      string   `json:"group,omitempty"`
+	Path []string `json:"path,omitempty"`
+	// SubRules is the list of sub-rules the rule is in, if it is in one, and
+	// the number is that in the list.
+	SubRules   string `json:"sub_rules,omitempty"`
+	RuleNumber int32  `json:"rule_number,omitempty"`
+	Line       int32  `json:"line,omitempty"`
+	Rule       string `json:"rule,omitempty"`
+	Group      string `json:"group,omitempty"`
 	// Entry is what in a rule set or Geo database matched.
 	Entry string `json:"matched_entry,omitempty"`
-	// Undecided counts the rules before the match that only a device can
-	// decide. They may match first there.
+	// Undecided counts the rules that only a device can decide, and that lead
+	// elsewhere if they fit there.
 	Undecided      int            `json:"undecided"`
 	UndecidedRules []agentWaiting `json:"undecided_rules,omitempty"`
 	// Skipped are the rules before the match that fit as well, but lead where
@@ -230,8 +193,6 @@ type agentDecision struct {
 	Addresses []string `json:"addresses,omitempty"`
 	// Mode is that of a config that does not go by rules.
 	Mode string `json:"mode,omitempty"`
-	// OtherRules are the clients whose sections have rules of their own.
-	OtherRules []string `json:"clients_with_own_rules,omitempty"`
 }
 type agentWaiting struct {
 	Line   int32  `json:"line"`
@@ -259,7 +220,7 @@ func (t agentTools) resolve(ctx context.Context, key auth.MCPKey, in resolveArg)
 		}
 		return agentDecision{}, err
 	}
-	out := agentDecision{Undecided: len(res.Unknown), Mode: res.Mode, OtherRules: res.Clients}
+	out := agentDecision{Undecided: len(res.Unknown), Mode: res.Mode}
 	if res.Match != nil {
 		out.Matched = true
 		out.Outbound = res.Match.Outbound
@@ -269,6 +230,7 @@ func (t agentTools) resolve(ctx context.Context, key auth.MCPKey, in resolveArg)
 	// Rules are part of the draft.
 	if key.Access >= auth.MCPRead {
 		out.Rule, out.Group, out.Entry, out.Path = res.Match.GetRule(), res.Match.GetGroup(), res.Match.GetDetail(), res.Way
+		out.SubRules = res.Match.GetList()
 		first := func(list []*v1.RuleMatch) []agentWaiting {
 			return mapSlice(list[:min(len(list), 20)], func(r *v1.RuleMatch) agentWaiting { return agentWaiting{r.Line, r.Rule, r.Reason} })
 		}

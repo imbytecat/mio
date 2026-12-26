@@ -2,14 +2,7 @@ import { create, fromBinary, toBinary } from '@bufbuild/protobuf'
 import { Code, ConnectError } from '@connectrpc/connect'
 import { describe, it, expect, vi, afterEach } from 'vitest'
 
-import {
-  CompileResponseSchema,
-  InspectionSchema,
-  NoteKind,
-  SettingKind,
-  Severity,
-  TargetSchema,
-} from '@/gen/mio/v1/config_pb'
+import { InspectionSchema, Severity } from '@/gen/mio/v1/config_pb'
 import {
   DraftConflictSchema,
   PublishDiagnosticsSchema,
@@ -23,7 +16,6 @@ import { LogLevel, WatchLogsResponseSchema } from '@/gen/mio/v1/system_pb'
 
 import { api, draftConflict, errorMessage, publishDiagnostics, setUnauthorizedHandler } from './api'
 import {
-  compiled,
   inspection,
   logPage,
   profileInfo,
@@ -32,7 +24,6 @@ import {
   source,
   sourceInput,
   SUM,
-  target,
   usageInput,
 } from './messages'
 import type { SourceSpec, RuleSetSpec } from './types'
@@ -134,45 +125,6 @@ describe('panel messages', () => {
     expect(publishDiagnostics(failed)).toEqual([
       { level: 'error', message: 'err', path: ['rules', 0] },
     ])
-  })
-  it('reads the settings of a client and what is different in its files', () => {
-    const ipVersion = {
-      path: ['dns', 'ipversion_prefer'],
-      kind: SettingKind.CHOICE,
-      options: [{ value: '4', label: 'IPv4' }],
-      also: { four: '4' },
-      anyCase: true,
-    }
-    const { settings, groupSettings } = target(
-      create(TargetSchema, {
-        settings: [{ title: 'DNS', settings: [ipVersion] }],
-        groupSettings: [{ path: ['policy'], kind: SettingKind.TEXT }],
-      }),
-    )
-    expect(settings[0]?.settings[0]).toMatchObject({ ...ipVersion, kind: 'choice' })
-    expect(groupSettings[0]).toMatchObject({ path: ['policy'], kind: 'text', options: [] })
-    expect(JSON.stringify([settings, groupSettings])).not.toContain('$typeName')
-
-    const path = [{ segment: { case: 'key' as const, value: 'rules' } }]
-    const first = { segment: { case: 'index' as const, value: 0 } }
-    const reply = create(CompileResponseSchema, {
-      text: '{}',
-      bytes: 2n,
-      gzip: 1n,
-      notes: [
-        { kind: NoteKind.LOST, path: [...path, first], message: 'a' },
-        { kind: NoteKind.CHANGED, path, message: 'b' },
-      ],
-    })
-    expect(compiled(reply)).toEqual({
-      text: '{}',
-      bytes: 2,
-      gzip: 1,
-      notes: [
-        { kind: 'lost', path: ['rules', 0], message: 'a' },
-        { kind: 'changed', path: ['rules'], message: 'b' },
-      ],
-    })
   })
   it('has a string for whose traffic devices show, and an answer for each', () => {
     const shown = (usage: string) => {

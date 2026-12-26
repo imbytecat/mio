@@ -243,14 +243,10 @@ export const api = {
   visits: async (deviceId: string) =>
     (await devices.listVisits({ deviceId })).visits.map(view.visit),
 
-  targets: async () => (await config.listTargets({})).targets.map(view.target),
-  /**
-   * `ask` for the nodes of a provider before and after, to wait for what has
-   * to be downloaded, or what the clients of a profile make of the text.
-   */
+  /** `ask` for the nodes of a provider before and after, or to look at it as publishing does. */
   inspect: async (
     text: string,
-    ask: { previewProvider?: string; wait?: boolean; profileId?: string } = {},
+    ask: { previewProvider?: string; wait?: boolean } = {},
     signal?: AbortSignal,
   ) =>
     view.inspection(required((await config.inspect({ text, ...ask }, options(signal))).inspection)),
@@ -276,15 +272,15 @@ export const api = {
   },
   convertRules: async (text: string, signal?: AbortSignal) =>
     view.convertedRules(await config.convertRules({ text }, options(signal))),
-  compile: async (text: string, target: string, signal?: AbortSignal) =>
-    view.compiled(await config.compile({ text, target }, options(signal))),
+  /** The file devices get of a text. */
+  compile: async (text: string, signal?: AbortSignal) =>
+    view.compiled(await config.compile({ text }, options(signal))),
   adopt: async (text: string, name: string) => {
     const reply = await config.adopt({ text, name })
     return {
       text: reply.text,
       ruleSets: fields(required(reply.ruleSets)),
       sources: fields(required(reply.sources)),
-      settings: reply.settings,
       removed: reply.removed,
     }
   },

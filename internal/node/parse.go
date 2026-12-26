@@ -41,7 +41,7 @@ const (
 	WireGuard Format = "wireguard"
 )
 
-// Label identifies the detected input syntax independently of any output target.
+// Label is what people call a format.
 func (f Format) Label() string {
 	switch f {
 	case Clash:
@@ -93,7 +93,7 @@ func (r *Result) take(n Node, line int, name string) {
 	n, err := usable(n)
 	if err != nil {
 		sk := Skipped{Line: line, Text: name, Name: name, Reason: err.Error()}
-		if f := (*Flaw)(nil); errors.As(err, &f) {
+		if f := (*flaw)(nil); errors.As(err, &f) {
 			sk.Key = f.Key
 		}
 		r.Skipped = append(r.Skipped, sk)

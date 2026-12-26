@@ -36,7 +36,6 @@ import { RulesPage } from './rules'
 const YamlPage = lazy(() => import('./yaml').then((m) => ({ default: m.YamlPage })))
 const DnsPage = lazy(() => import('./dns').then((m) => ({ default: m.DnsPage })))
 const GeneralPage = lazy(() => import('./general').then((m) => ({ default: m.GeneralPage })))
-const TargetsPage = lazy(() => import('./targets').then((m) => ({ default: m.TargetsPage })))
 const DevicesPage = lazy(() => import('./devices').then((m) => ({ default: m.DevicesPage })))
 const HistoryPage = lazy(() => import('./history').then((m) => ({ default: m.HistoryPage })))
 
@@ -146,7 +145,6 @@ export function ProfileRoutes({ id }: { id: string }) {
               <Route path="/rules" component={RulesPage} />
               <Route path="/dns" component={DnsPage} />
               <Route path="/general" component={GeneralPage} />
-              <Route path="/targets/:target?" component={TargetsPage} />
               <Route path="/yaml" component={YamlPage} />
               <Route path="/devices" component={DevicesPage} />
               <Route path="/history" component={HistoryPage} />

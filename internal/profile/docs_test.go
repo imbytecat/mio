@@ -6,56 +6,95 @@ import (
 	"strings"
 	"testing"
 
+	"go.yaml.in/yaml/v3"
+
 	"github.com/imbytecat/mio/docs"
+	"github.com/imbytecat/mio/internal/node"
 )
 
-// The guide shows configs that work and names every common setting.
-func TestConfigGuide(t *testing.T) {
+// The guide shows configs that work.
+func TestGuideExamples(t *testing.T) {
 	blocks := regexp.MustCompile("(?s)```yaml\n(.*?)```").FindAllStringSubmatch(docs.Config, -1)
-	if len(blocks) < 2 {
+	if len(blocks) < 3 {
 		t.Fatalf("%d examples", len(blocks))
 	}
 	for i, block := range blocks {
-		c := mustParse(t, block[1])
-		for _, d := range c.Place(nil).Check() {
+		text := block[1]
+		if strings.Contains(text, "节点选择") && !strings.Contains(text, "proxy-groups:") {
+			// It goes on with the groups of the first one.
+			text += "proxy-groups: [{name: 节点选择, type: select, proxies: [DIRECT]}]\n"
+		}
+		for _, d := range mustParse(t, text).Place(nil).Check(nothingYet) {
 			// Only the first one is a whole config.
 			if d.Level == "error" || i == 0 {
 				t.Errorf("example %d, line %d: %s", i+1, d.Line, d.Message)
 			}
 		}
 	}
-	_, types, _ := strings.Cut(docs.Config, "可以直接使用的规则类型：")
-	types, _, _ = strings.Cut(types, "\n## ")
-	names := regexp.MustCompile("`([A-Z][A-Z0-9-]+)`").FindAllStringSubmatch(types, -1)
-	if len(names) < 20 {
-		t.Errorf("%d rule types", len(names))
-	}
-	for _, name := range names {
-		if r := ParseRule(name[1] + ",x,Proxy"); strings.HasPrefix(r.Err, "未知规则类型") {
-			t.Errorf("the guide names %s: %s", name[1], r.Err)
-		}
+}
+
+// It names every setting, and none there is not. Of those for TUN and the many
+// kinds of listeners it only has the usual ones.
+func TestGuideSettings(t *testing.T) {
+	named := map[string]bool{}
+	for _, span := range regexp.MustCompile("`([^`\n]+)`").FindAllStringSubmatch(docs.Config, -1) {
+		named[span[1]] = true
 	}
 	var missing []string
-	var look func(s *setting, at string)
-	look = func(s *setting, at string) {
-		for key, in := range s.keys {
-			if !strings.Contains(docs.Config, "`"+key+"`") && !strings.Contains(docs.Config, "`"+key+"：") {
-				missing = append(missing, at+key)
-			}
-			if !in.named {
-				look(in, at+key+".")
+	for where, table := range map[string]block{"": settings, "dns.": dnsSettings, "sniffer.": snifferSettings, "proxy-groups.": groupSettings,
+		"proxy-providers.": processing, "override.": processing["override"].(block), "fallback-filter.": dnsSettings["fallback-filter"].(block)} {
+		for key, of := range table {
+			if _, none := of.(gone); !none && !named[key] {
+				missing = append(missing, where+key)
 			}
 		}
 	}
-	look(configSettings, "")
-	look(groupSettings, "proxy-groups.")
-	// Read for the configs people bring along; include-all says the same,
-	// and sub-rules are refused.
-	missing = slices.DeleteFunc(missing, func(key string) bool {
-		return key == "proxy-groups.include-all-proxies" || key == "proxy-groups.include-all-providers" || key == "sub-rules"
-	})
 	slices.Sort(missing)
-	if len(missing) > 0 {
+	if want := []string{
+		// Others say the same.
+		"proxy-groups.include-all-providers", "proxy-groups.include-all-proxies", "sniffer.port-whitelist", "sniffer.sniffing",
+	}; !slices.Equal(missing, want) {
 		t.Errorf("not in the guide: %v", missing)
+	}
+
+	known := map[string]bool{"note": true, "disabled": true, "no-resolve": true, "src": true, "lan": true, "tidy": true, "target-sub-rule": true, interfaceParam: true}
+	for _, name := range groupTypes {
+		known[name] = true
+	}
+	learn(settings, known)
+	learn(groupSettings, known)
+	learn(processing, known)
+	plain := regexp.MustCompile(`^[a-z][a-z0-9]*(-[a-z0-9]+)*$`)
+	for name := range named {
+		if plain.MatchString(name) && !known[name] && !dnsParam.MatchString(name) && node.TypeName(name) == name {
+			t.Errorf("the guide names %s, which is no setting", name)
+		}
+	}
+}
+
+// learn collects the names of settings, and the words these can be.
+func learn(f form, known map[string]bool) {
+	switch f := f.(type) {
+	case block:
+		for key, of := range f {
+			known[key] = true
+			learn(of, known)
+		}
+	case entries:
+		learn(f.of, known)
+	case list:
+		learn(f.of, known)
+	case either:
+		learn(f.block, known)
+	case partly:
+		learn(f.block, known)
+	case depends:
+		learn(f(&yaml.Node{Kind: yaml.MappingNode}), known)
+	case scalar:
+		if f.is != nil {
+			for word := range strings.SplitSeq(strings.ReplaceAll(f.is.name, " 或 ", "、"), "、") {
+				known[word] = true
+			}
+		}
 	}
 }

@@ -28,9 +28,9 @@ func reasons(s *Set) []string {
 
 func TestRead(t *testing.T) {
 	for _, c := range []struct {
-		name, body, format string
-		want, skipped      []string
-		resolves, only     bool
+		name, body, format  string
+		want, skipped       []string
+		resolves, has, only bool
 	}{
 		{"Surge", `# NAME: Netflix
 DOMAIN,netflix.com
@@ -60,18 +60,18 @@ FINAL,DIRECT
 			"unsupported: 规则集不支持嵌套引用",
 			"ignored: 和前面的条目重复",
 			"unsupported: 规则集不支持默认规则（MATCH / FINAL）",
-		}, false, false},
+		}, false, true, false},
 		// ".example.com" of Surge includes example.com, and that of Clash
 		// does not.
 		{"names of Surge", "# list\n.google.com\nexample.org.\n.cdn.*.example.net\nbad domain\n", "Surge",
 			[]string{"DOMAIN-SUFFIX,google.com", "DOMAIN,example.org", `DOMAIN-REGEX,^(?:.+\.)?cdn\.[^.]+\.example\.net$`},
-			[]string{"invalid: 无法识别"}, false, false},
+			[]string{"invalid: 无法识别"}, false, false, false},
 		{"names of Clash", "payload:\n  - '.sub.test'\n  - '+.both.test'\n", "Mihomo",
-			[]string{"DOMAIN-WILDCARD,*.sub.test", "DOMAIN-SUFFIX,both.test"}, nil, false, false},
+			[]string{"DOMAIN-WILDCARD,*.sub.test", "DOMAIN-SUFFIX,both.test"}, nil, false, false, false},
 		{"addresses", "1.1.1.1\n10.0.0.0/8\n2001:db8::1\n", "IP 段列表",
-			[]string{"IP-CIDR,1.1.1.1/32", "IP-CIDR,10.0.0.0/8", "IP-CIDR6,2001:db8::1/128"}, nil, true, true},
+			[]string{"IP-CIDR,1.1.1.1/32", "IP-CIDR,10.0.0.0/8", "IP-CIDR6,2001:db8::1/128"}, nil, true, true, true},
 		{"both", "10.0.0.0/8\nexample.com\n", "域名列表",
-			[]string{"IP-CIDR,10.0.0.0/8", "DOMAIN,example.com"}, nil, true, false},
+			[]string{"IP-CIDR,10.0.0.0/8", "DOMAIN,example.com"}, nil, true, true, false},
 		// What tells the parts of a rule apart cannot be inside of one.
 		{"signs", `{"rules": [{"process_name": ["a,b", "a(b)", " a"]}, {"process_name": "c(d", "port": 1}, {"process_name": "c(d)", "port": 1}, {"domain_regex": "^a{1,2}(b|c)$", "port": 1}]}`, "sing-box",
 			[]string{"PROCESS-NAME,a(b)", "AND,((DST-PORT,1),(PROCESS-NAME,c(d)))", "AND,((DOMAIN-REGEX,^a{1,2}(b|c)$),(DST-PORT,1))"},
@@ -79,7 +79,7 @@ FINAL,DIRECT
 				"invalid: 匹配内容中的英文逗号、括号或首尾空格无法写进规则",
 				"invalid: 匹配内容中的英文逗号、括号或首尾空格无法写进规则",
 				"invalid: 匹配内容中的英文逗号、括号或首尾空格无法写进规则",
-			}, false, false},
+			}, false, false, false},
 	} {
 		set, err := Read([]byte(c.body))
 		if err != nil {
@@ -92,8 +92,8 @@ FINAL,DIRECT
 		if got := reasons(set); !slices.Equal(got, c.skipped) {
 			t.Errorf("%s: skipped\n%s\nwant\n%s", c.name, strings.Join(got, "\n"), strings.Join(c.skipped, "\n"))
 		}
-		if set.Resolves() != c.resolves || set.OnlyAddresses() != c.only {
-			t.Errorf("%s: resolves %v, only addresses %v", c.name, set.Resolves(), set.OnlyAddresses())
+		if set.Resolves() != c.resolves || set.HasAddresses() != c.has || set.OnlyAddresses() != c.only {
+			t.Errorf("%s: resolves %v, addresses %v, nothing else %v", c.name, set.Resolves(), set.HasAddresses(), set.OnlyAddresses())
 		}
 	}
 	if _, err := Read([]byte("<html><body>login</body></html>")); err == nil || !strings.Contains(err.Error(), "网页") {

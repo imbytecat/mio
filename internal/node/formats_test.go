@@ -17,7 +17,7 @@ import (
 	"go.yaml.in/yaml/v3"
 	"golang.org/x/crypto/ssh"
 
-	"github.com/imbytecat/mio/internal/kerneltest"
+	"github.com/imbytecat/mio/internal/mihomotest"
 )
 
 // Fake credentials: 32 bytes of key material, a REALITY key and short ID.
@@ -489,7 +489,7 @@ func TestSingBox(t *testing.T) {
 		"ip-version": "ipv4-prefer"})
 	expect(t, nodes, "sb-naive", map[string]string{"type": "naive", "protocol": "quic", "username": "user", "password": "pass", "sni": "sni.example.com",
 		"insecure-concurrency": "2", "extra-headers": "X-A: 1\r\nX-B: 2", "udp": "true", "udp-over-tcp": "true", "udp-over-tcp-version": "2",
-		"congestion-controller": "bbr2", "ca": clientCert, "ech-opts": `{"enable":true,"query-server-name":"ech.example.com"}`})
+		"ca": clientCert, "ech-opts": `{"enable":true,"query-server-name":"ech.example.com"}`})
 	expect(t, nodes, "sb-naive-tcp", map[string]string{"protocol": "<none>", "username": "<none>", "udp": "<none>", "udp-over-tcp": "<none>"})
 	expect(t, nodes, "sb-gecko", map[string]string{"port": "<none>", "ports": "1000-2000,3000", "hop-interval": "15-30", "obfs": "gecko",
 		"obfs-min-packet-size": "600", "obfs-max-packet-size": "1100", "bbr-profile": "aggressive"})
@@ -885,17 +885,17 @@ func TestFormatLabels(t *testing.T) {
 	}
 }
 
-// What the readers here write must be nodes that the kernel this schema comes
-// from can start, and they must not turn away nodes that it takes.
+// What the readers here write must be nodes Mihomo can start, and they must not
+// turn away nodes that it takes.
 func TestNodesLoadInMihomo(t *testing.T) {
-	kerneltest.Mihomo.Program(t)
+	mihomotest.Program(t)
 	for _, c := range refusedNodes {
-		if kerneltest.Mihomo.Check(t, t.TempDir(), []byte("proxies:\n"+checkInProxy(c[0])+"\nrules: ['MATCH,DIRECT']\n")) == nil {
+		if mihomotest.Check(t, t.TempDir(), []byte("proxies:\n"+checkInProxy(c[0])+"\nrules: ['MATCH,DIRECT']\n")) == nil {
 			t.Errorf("Mihomo takes %s", c[0])
 		}
 	}
 	for typ := range types {
-		err := kerneltest.Mihomo.Check(t, t.TempDir(), []byte("proxies: [{name: n, type: "+typ+"}]\nrules: ['MATCH,DIRECT']\n"))
+		err := mihomotest.Check(t, t.TempDir(), []byte("proxies: [{name: n, type: "+typ+"}]\nrules: ['MATCH,DIRECT']\n"))
 		if err != nil && strings.Contains(err.Error(), "unsupport proxy type") {
 			t.Errorf("Mihomo has no nodes of type %s", typ)
 		}
@@ -924,5 +924,5 @@ func TestNodesLoadInMihomo(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	kerneltest.Mihomo.Accepts(t, fmt.Sprintf("%d nodes", len(all)), config)
+	mihomotest.Accepts(t, fmt.Sprintf("%d nodes", len(all)), config)
 }

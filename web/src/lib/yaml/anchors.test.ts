@@ -20,11 +20,11 @@ import {
   removeFromList,
 } from '@/components/groups/model'
 
-import { edit, ensureSeq, findNamed, seqOf } from '../config'
+import { ensureSeq, findNamed, seqOf } from '../config'
 import { removeProviderUse, referencesTo, renameOutbound } from '../refs'
 import { allRules, newRuleItem, readRules, writeRules } from '../rules'
 import { foldBack, writeOut } from './anchors'
-import { parseDoc, type Doc } from './doc'
+import { type Doc, edit, parseDoc } from './doc'
 import { change, random } from './random'
 import { SCHEMA } from './schema'
 import { bool, move, setValue } from './values'
@@ -187,7 +187,7 @@ proxy-groups:
     expect(moved).toContain(
       'proxy-groups:\n  - name: 其他\n    type: select\n    use: [机场]\n    proxies: [HK, 视频, DIRECT] # 同上\n',
     )
-    const gone = edit(shared, (d) => deleteGroup(d, { index: 3, name: '下载' }, ''))!
+    const gone = edit(shared, (d, s) => deleteGroup(d, s, { index: 3, name: '下载' }, ''))!
     expect(gone).toContain('    use: *use\n    proxies: [HK, 视频, DIRECT] # 同上\n')
     for (const out of [moved, gone]) expect(parseDoc(out).errors).toEqual([])
   })
@@ -199,14 +199,14 @@ proxy-groups:
   })
 
   it('renames and removes in the anchors too', () => {
-    const renamed = edit(shared, (d) => renameOutbound(d, 'HK', '香港'))!
+    const renamed = edit(shared, (d, s) => renameOutbound(d, s, 'HK', '香港'))!
     expect(renamed).toBe(
       shared
         .replaceAll('[HK,', '[香港,')
         .replaceAll('name: HK', 'name: 香港')
         .replaceAll(',HK\n', ',香港\n'),
     )
-    const removed = edit(shared, (d) => deleteGroup(d, { index: 0, name: 'HK' }, 'DIRECT'))!
+    const removed = edit(shared, (d, s) => deleteGroup(d, s, { index: 0, name: 'HK' }, 'DIRECT'))!
     expect(removed).toContain('  proxies: [DIRECT]\n  hidden: true\n')
     expect(removed).toContain('  - name: 视频\n    <<: *pick\n    icon: v.png\n')
     expect(removed).toContain('  - *ads # 重复\n')
@@ -214,7 +214,7 @@ proxy-groups:
 
     const uses =
       'x-use: &use {use: &list [a]}\nproxy-groups:\n  - {name: A, type: select, <<: *use}\n  - {name: B, type: select, use: *list}\n'
-    const unused = edit(uses, (d) => removeProviderUse(d, 'a'))!
+    const unused = edit(uses, (d, s) => removeProviderUse(d, s, 'a'))!
     expect(unused).toBe('proxy-groups:\n  - {name: A, type: select}\n  - {name: B, type: select}\n')
   })
 

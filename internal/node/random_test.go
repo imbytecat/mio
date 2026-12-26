@@ -15,7 +15,7 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
-	"github.com/imbytecat/mio/internal/kerneltest"
+	"github.com/imbytecat/mio/internal/mihomotest"
 )
 
 // Nodes come from many programs, and their settings together have more values
@@ -197,9 +197,9 @@ func (m *maker) value(key, kind string) any {
 	return m.some(block)
 }
 
-// RandomNodes are those of the nodes made up, so many of each type, that Mio
+// randomNodes are those of the nodes made up, so many of each type, that Mio
 // takes.
-func RandomNodes(t *testing.T, seed uint64, each int) []Node {
+func randomNodes(t *testing.T, seed uint64, each int) []Node {
 	m := newMaker(seed)
 	var out []Node
 	for _, typ := range slices.Sorted(maps.Keys(types)) {
@@ -223,7 +223,7 @@ func RandomNodes(t *testing.T, seed uint64, each int) []Node {
 // Nodes are read again and again, from a config into the library and from
 // there. What was checked once is taken as it is the next time.
 func TestRandomNodesReadTwice(t *testing.T) {
-	for _, n := range RandomNodes(t, 2, 300) {
+	for _, n := range randomNodes(t, 2, 300) {
 		again, err := usable(n)
 		if err != nil {
 			t.Errorf("%s is refused: %v", inJSON(n), err)
@@ -234,13 +234,13 @@ func TestRandomNodesReadTwice(t *testing.T) {
 }
 
 func TestRandomNodesInMihomo(t *testing.T) {
-	kerneltest.Mihomo.Program(t)
-	nodes := RandomNodes(t, 1, 300)
+	mihomotest.Program(t)
+	nodes := randomNodes(t, 1, 300)
 	config, err := yaml.Marshal(map[string]any{"proxies": nodes, "rules": []string{"MATCH,DIRECT"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := kerneltest.Mihomo.Check(t, t.TempDir(), config); err != nil {
+	if err := mihomotest.Check(t, t.TempDir(), config); err != nil {
 		t.Errorf("%d nodes: %v", len(nodes), err)
 		if at := regexp.MustCompile(`proxy (\d+):`).FindStringSubmatch(err.Error()); at != nil {
 			i, _ := strconv.Atoi(at[1])

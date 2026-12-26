@@ -30,7 +30,7 @@ func (r *Rule) check() *problem {
 	case DomainKeyword:
 		r.Value = strings.ToLower(r.Value)
 	case IPCIDR, SrcIPCIDR:
-		// Many clients take a single address as well.
+		// Lists have single addresses as well.
 		if p, ok := Prefix(r.Value); ok {
 			r.Value = p
 		}
@@ -56,7 +56,7 @@ func cutSigns(name string) (signs, domain string) {
 	return "", name
 }
 
-// Idle finds a condition no connection can match, although clients take it, and
+// Idle finds a condition no connection can match, although Mihomo takes it, and
 // says why. It is "" when there is none.
 func (r Rule) Idle() (value, why string) {
 	for c := range r.All() {
@@ -109,8 +109,8 @@ func (r Rule) idle() string {
 var inboundTypes = setOf("HTTP", "HTTPS", "SOCKS", "SOCKS4", "SOCKS5", "SHADOWSOCKS", "SNELL", "VMESS", "VLESS", "REDIR",
 	"TPROXY", "TROJAN", "TUNNEL", "TUN", "TUIC", "HYSTERIA2", "ANYTLS", "MIERU", "SUDOKU", "TRUSTTUNNEL", "NAIVE", "SHADOWQUIC", "INNER")
 
-// valid checks that a value is one a client can use. Mihomo refuses a whole
-// config for a rule it cannot read.
+// valid checks that a value is one Mihomo can read: it refuses a whole config
+// for a rule it cannot.
 func (r Rule) valid() *problem {
 	if r.Value == "" {
 		return invalid("缺少匹配内容")
@@ -155,15 +155,15 @@ func (r Rule) valid() *problem {
 	return nil
 }
 
-// Range is a range of numbers, both ends included.
-type Range struct{ From, To uint32 }
+// span is a range of numbers, both ends included.
+type span struct{ from, to uint32 }
 
 // mostRanges is how many Mihomo takes in one rule.
 const mostRanges = 28
 
-// Ranges reads numbers and ranges of them, such as "80/443/8000-9000" or
+// spans reads numbers and ranges of them, such as "80/443/8000-9000" or
 // "80,443". ok is false when there are none, or something else.
-func Ranges(value string) (list []Range, ok bool) {
+func spans(value string) (list []span, ok bool) {
 	number := func(s string) (uint32, bool) {
 		n, err := strconv.ParseUint(strings.Trim(s, "[ ]"), 10, 32)
 		return uint32(n), err == nil
@@ -180,13 +180,13 @@ func Ranges(value string) (list []Range, ok bool) {
 				return nil, false
 			}
 		}
-		list = append(list, Range{min(from, to), max(from, to)})
+		list = append(list, span{min(from, to), max(from, to)})
 	}
 	return list, len(list) > 0
 }
 
 func ranged(value, what string, most uint32) *problem {
-	list, ok := Ranges(value)
+	list, ok := spans(value)
 	switch {
 	case !ok:
 		return invalid("%s需要是数字或范围，多个用 / 分隔", what)
@@ -194,7 +194,7 @@ func ranged(value, what string, most uint32) *problem {
 		return invalid("%s最多填写 %d 个", what, mostRanges)
 	}
 	for _, r := range list {
-		if r.To > most {
+		if r.to > most {
 			return invalid("%s不能大于 %d", what, most)
 		}
 	}

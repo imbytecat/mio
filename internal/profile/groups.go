@@ -8,7 +8,6 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/imbytecat/mio/internal/node"
-	"github.com/imbytecat/mio/internal/yaml/tree"
 )
 
 // Placed is a config with the nodes of its providers in place, as far as Mio
@@ -39,21 +38,16 @@ type ProviderNode struct {
 	node.Summary
 	node node.Node
 	// As is the node's name on devices. Devices get every node in
-	// `proxies`, where names are unique, so a node named like a group, an
-	// outbound of a client's section, a node of `proxies` or a node of an
-	// earlier provider gets a number.
+	// `proxies`, where names are unique, so a node named like a group, a node
+	// of `proxies` or a node of an earlier provider gets a number.
 	As string
 	// Via is the outbound it connects through, as devices call it; "" when
 	// it connects directly.
 	Via string
 }
 
-// passRule is an outbound of Mihomo's own that means nothing elsewhere, so
-// that a config cannot name it. Nothing else can have the name.
-const passRule = "PASS-RULE"
-
 // reserved are the names Mihomo gives outbounds of its own.
-var reserved = append(slices.Clone(Builtins), passRule, "GLOBAL")
+var reserved = append(slices.Clone(builtins), global)
 
 // Place puts the nodes of the providers where devices find them. nodes are
 // what is known of them, after all processing.
@@ -82,14 +76,6 @@ func (c *Config) named(nodes map[string][]node.Node) map[string][]ProviderNode {
 	}
 	for _, g := range c.Groups {
 		fix(g.Name)
-	}
-	// Only one client knows these, but it refuses two with the same name.
-	for _, cl := range clients {
-		cl.eachAdded(c.Section(cl.id), func(name string, _ *yaml.Node, _ []any, gone string) {
-			if !strings.Contains(gone, "node") {
-				used.Take(name)
-			}
-		})
 	}
 	out := map[string][]ProviderNode{}
 	for _, p := range c.ProxyProviders {
@@ -152,7 +138,7 @@ func (p *Placed) members() map[string]GroupMembers {
 // fallback is what stands in for the members of a group that has none; ""
 // when nothing does.
 func (p *Placed) fallback(g Group) string {
-	if other := g.EmptyFallback; other != g.Name && p.exists(other) && p.through(g.Name, other) == "" {
+	if other := g.EmptyFallback; other != g.Name && p.offers(other) && p.through(g.Name, other) == "" {
 		return other
 	}
 	return ""
@@ -196,6 +182,11 @@ func (p *Placed) names() func(name string) bool {
 	return exists
 }
 
+// offers reports whether there is an outbound that groups can have as a member.
+func (p *Placed) offers(name string) bool {
+	return p.exists(name) && (name != global || slices.ContainsFunc(p.Groups, func(g Group) bool { return g.Name == global }))
+}
+
 // settle finds the groups that have no members, or none but such groups. They
 // get their fallback instead. Where there is none, no other group offers them:
 // what is sent there would go out without a proxy.
@@ -225,50 +216,30 @@ func settle(groups map[string]GroupMembers, fallback func(group string) string) 
 	}
 }
 
-// uses tells which groups something other than a group sends connections to:
-// a rule, a DNS server, a node that connects through it. What the sections of
-// the targets name is theirs to know, so any mention there counts.
+// uses tells which groups something other than a group sends connections to: a
+// rule, a setting, a node that connects through it.
 func (p *Placed) uses() func(group string) bool {
-	named := map[string]bool{}
-	for _, r := range p.Rules {
+	used := map[string]bool{}
+	p.eachRule(func(r Rule) {
 		if r.Err == "" && !r.Disabled {
-			named[r.Outbound] = true
-		}
-	}
-	for name, via := range p.via {
-		if p.exists(name) {
-			named[via] = true
-		}
-	}
-	p.eachServer(func(_ []any, _ *yaml.Node, s DNSServer) {
-		if s.Outbound != ByRules {
-			named[s.Outbound] = true
+			used[r.Outbound] = true
 		}
 	})
-	var said []string
-	var read func(n *yaml.Node)
-	read = func(n *yaml.Node) {
-		if n == nil {
-			return
-		}
-		said = append(said, n.Value)
-		for _, child := range n.Content {
-			read(child)
+	for name, via := range p.via {
+		if p.exists(name) {
+			used[via] = true
 		}
 	}
-	for _, id := range Sections {
-		read(tree.Lookup(p.root, id))
-		for _, g := range p.Groups {
-			read(tree.Lookup(g.node, id))
+	p.eachText(func(_ []any, text *yaml.Node, is *syntax) {
+		if is.outbound != nil {
+			used[is.outbound(text.Value)] = true
 		}
-	}
-	return func(group string) bool {
-		return named[group] || slices.ContainsFunc(said, func(text string) bool { return strings.Contains(text, group) })
-	}
+	})
+	return func(group string) bool { return used[group] }
 }
 
 // answers reports whether the network a DNS server is of has a node here.
-func (p *Placed) answers(srv DNSServer) bool {
+func (p *Placed) answers(srv dnsServer) bool {
 	for _, own := range p.Proxies {
 		if own.Name == srv.Host {
 			return strings.EqualFold(own.Type, srv.Type)
@@ -412,7 +383,7 @@ func (p *Placed) membersOf(g Group) GroupMembers {
 	var result GroupMembers
 	taken := map[string]bool{g.Name: true}
 	take := func(name string) {
-		if taken[name] || !p.exists(name) {
+		if taken[name] || !p.offers(name) {
 			return // check.go reports the group itself, and what does not exist.
 		}
 		taken[name] = true

@@ -214,7 +214,10 @@ export function conditionKey(c: Condition): string {
   return `${c.type}:${what}${c.src ? ',src' : ''}`
 }
 
-/** The condition of a rule; null for MATCH, sets the library lacks and what is no rule. */
+/**
+ * The condition of a rule; null for MATCH, for SUB-RULE, which is edited as YAML, for sets the
+ * library lacks and what is no rule.
+ */
 export function conditionOf(parts: RuleParts, sets: Map<string, RuleSet>): Condition | null {
   const { type, payload, params } = parts
   const src = params.includes('src') && { src: true as const }
@@ -222,7 +225,7 @@ export function conditionOf(parts: RuleParts, sets: Map<string, RuleSet>): Condi
     const set = sets.get(payload)
     return set ? { type, set, ...src } : null
   }
-  if (type === 'MATCH' || !ruleType(type) || !payload) return null
+  if (type === 'MATCH' || type === 'SUB-RULE' || !ruleType(type) || !payload) return null
   return { type, code: payload, ...src }
 }
 

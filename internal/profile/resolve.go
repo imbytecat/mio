@@ -15,7 +15,9 @@ import (
 
 // RuleMatch points at one rule of a profile.
 type RuleMatch struct {
-	// Index is the rule's number, counted from 0.
+	// List names the sub-rules it is one of; "" for one of `rules`. Index is
+	// its number there, counted from 0.
+	List  string
 	Index int
 	Line  int
 	Group string
@@ -25,8 +27,8 @@ type RuleMatch struct {
 	// Detail names the rule-set entry or geosite code that matched.
 	Detail string
 	// Reason explains why the rule could not be decided offline, or why Mihomo
-	// passes over it. Elsewhere is what the other clients do then.
-	Reason, Elsewhere string
+	// passes over it.
+	Reason string
 }
 
 // Resolution is what becomes of a connection, as far as that can be known
@@ -41,16 +43,15 @@ type Resolution struct {
 	// Way is where that leads: its outbound, the member that uses unless
 	// someone chooses another one, and so on.
 	Way []string
-	// Unknown are the rules before it that only a device can decide.
+	// Unknown are the rules that only a device can decide, and that lead
+	// elsewhere if they match. One in a list of sub-rules can end the list, so
+	// those that come next then are among them, even behind the match.
 	Unknown []RuleMatch
 	// Skipped are those before it that match as well, but lead where Mihomo
 	// does not let the connection go.
 	Skipped []RuleMatch
 	// Mode is the config's when that has no use for rules: direct or global.
 	Mode string
-	// Clients have rules of their own in their sections, which are not
-	// considered.
-	Clients []string
 }
 
 // ParseDestination accepts a domain, a URL or an IP address.
@@ -87,49 +88,124 @@ func ParseDestination(raw string) (host string, ip netip.Addr, port uint16, err 
 
 // Resolve explains which rule a connection hits and where it goes.
 func (p *Placed) Resolve(q rule.Query, src Sources) Resolution {
-	settings, ways := readSettings(p.root), p.ways()
-	res := Resolution{Host: q.Host}
+	ways, res := p.ways(), Resolution{Host: q.Host}
 	if q.IP.IsValid() {
 		res.Addresses = []netip.Addr{q.IP}
 	} else {
-		res.Host, res.Addresses = hostsOf(settings.Hosts).seen(q.Host)
+		res.Host, res.Addresses = hostsOf(p.setting("hosts")).seen(q.Host)
 	}
-	if mode := strings.ToLower(settings.Mode); mode == "direct" || mode == "global" {
+	if mode := strings.ToLower(textOf(p.setting("mode"))); mode == "direct" || mode == "global" {
 		res.Mode = mode
 	}
-	for _, cl := range clients {
-		if cl.routes(p.Section(cl.id)) {
-			res.Clients = append(res.Clients, cl.id)
-		}
-	}
 	e := &evaluator{host: res.Host, addresses: res.Addresses, port: q.Port, network: q.Network, config: p.Config, src: src}
-	for i, r := range p.Rules {
-		if r.Err != "" || r.Disabled {
-			continue
-		}
-		o := e.eval(r.Condition)
-		if o.v == miss || r.Outbound == Pass {
-			continue
-		}
-		m := RuleMatch{Index: i, Line: r.Line, Group: r.Group, Rule: r.Raw, Outbound: r.Outbound, Detail: o.detail, Reason: o.reason}
-		skips, elsewhere := ways.skips(r.Outbound, q.Network)
+	e.walk(p.Rules, p.listed, func(r Rule, o outcome) step {
+		m := RuleMatch{List: r.list(), Index: r.Index, Line: r.Line, Group: r.Group, Rule: r.Raw, Outbound: r.Outbound, Detail: o.detail, Reason: o.reason}
+		next, skips := ways.after(r, q.Network)
 		if skips.reason != "" && o.v == hit {
 			m.Reason = skips.reason
 		}
 		switch {
-		case skips.v == hit && o.v == hit:
-			m.Elsewhere = elsewhere
-			res.Skipped = append(res.Skipped, m)
-		case skips.v == hit:
+		case next == onward:
+		case next == leaving && o.v == hit:
+			if r.Outbound != Pass {
+				res.Skipped = append(res.Skipped, m)
+			}
+		case next == leaving && m.List == "":
 			// Whether it matches makes no difference.
-		case skips.v == unknown || o.v == unknown:
+		case next == leaving, o.v == unknown:
 			res.Unknown = append(res.Unknown, m)
+		case skips.v == unknown:
+			res.Unknown = append(res.Unknown, m)
+			return leaving
 		default:
 			res.Match, res.Way = &m, ways.from(r.Outbound)
-			return res
 		}
-	}
+		return next
+	})
 	return res
+}
+
+// step is what becomes of the connections a rule matches.
+type step int8
+
+const (
+	// decided connections go to the outbound of the rule.
+	decided step = iota
+	// onward ones go to the next rule of the same list.
+	onward
+	// leaving ones go to the next one of `rules`, out of any sub-rules.
+	leaving
+)
+
+// after tells what becomes of the connections over a network that a rule
+// matches, and why, if they are not decided. They may be leaving as well when
+// the outcome is unknown.
+func (w ways) after(r Rule, network string) (step, outcome) {
+	if r.list() != "" && w.leads(r.Outbound, passRule) {
+		return onward, outcome{}
+	}
+	skips := w.skips(r.Outbound, network)
+	if skips.v == hit {
+		return leaving, skips
+	}
+	return decided, skips
+}
+
+// listed are the rules of a list in `sub-rules`.
+func (c *Config) listed(name string) []Rule {
+	if list := c.subRule(name); list != nil {
+		return list.Rules
+	}
+	return nil
+}
+
+// walk goes through the rules a connection comes to, those of lists they send
+// it through included. use hears of each rule that matches, or may do so, and
+// says what becomes of the connection if it does.
+func (e *evaluator) walk(rules []Rule, lists func(name string) []Rule, use func(r Rule, o outcome) step) {
+	inside := map[string]bool{}
+	// left is unknown when the connection may have left a list before the end,
+	// so that it comes to the next one of rules whatever the list decides.
+	var left outcome
+	var through func(rules []Rule, top bool, here outcome) step
+	through = func(rules []Rule, top bool, here outcome) step {
+		for _, r := range rules {
+			if r.Err != "" || r.Disabled || inside[r.List] {
+				continue
+			}
+			own := e.eval(r.Condition)
+			if own.v == miss {
+				continue
+			}
+			o := own
+			if here.v == unknown {
+				o = here
+			}
+			next := onward
+			if r.List == "" {
+				next = use(r, o)
+			} else {
+				inside[r.List] = true
+				next = through(lists(r.List), false, o)
+				inside[r.List] = false
+			}
+			// What is not certain leaves it to the rules after it, too.
+			ends := own.v == hit && (next == decided || next == leaving && !top)
+			switch {
+			case ends && (!top || left.v != unknown):
+				return next
+			case ends:
+				here = left
+			case next == leaving && !top:
+				left = own
+			}
+			if top {
+				left = outcome{}
+			}
+		}
+		return onward
+	}
+	through(rules, true, outcome{v: hit})
 }
 
 type verdict int8
@@ -198,9 +274,12 @@ type evaluator struct {
 	// unlisted takes an address that is not known for one that no condition
 	// names. What comes of that still has needsAddress as its reason.
 	unlisted bool
-	// own is set for a connection of the client itself, which comes from
-	// nowhere and from no program.
+	// own is set for a connection of Mihomo itself, which comes from nowhere
+	// and from no program.
 	own bool
+	// any is set for any connection over the network: all other conditions
+	// depend on which one it is.
+	any bool
 }
 
 var deviceOnly = map[string]string{
@@ -208,10 +287,13 @@ var deviceOnly = map[string]string{
 	"SRC-PORT": "来源端口", "IN-PORT": "入站端口", "IN-TYPE": "入站类型", "IN-USER": "入站用户", "IN-NAME": "入站名称",
 	"PROCESS-NAME": "发起连接的进程", "PROCESS-PATH": "发起连接的进程", "PROCESS-NAME-REGEX": "发起连接的进程",
 	"PROCESS-PATH-REGEX": "发起连接的进程", "PROCESS-NAME-WILDCARD": "发起连接的进程", "PROCESS-PATH-WILDCARD": "发起连接的进程",
-	"PACKAGE-NAME": "发起连接的应用", "UID": "发起连接的用户", "DSCP": "DSCP 标记", "REMATCH-NAME": "重新匹配",
+	"UID": "发起连接的用户", "DSCP": "DSCP 标记", "REMATCH-NAME": "重新匹配",
 }
 
 func (e *evaluator) eval(r rule.Rule) outcome {
+	if e.any && len(r.Rules) == 0 && r.Type != rule.Match && r.Type != rule.Network {
+		return outcome{v: unknown}
+	}
 	if what, ok := deviceOnly[r.Type]; ok {
 		if e.own {
 			return outcome{v: miss}

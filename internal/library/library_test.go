@@ -417,7 +417,7 @@ rule-providers:
 `)
 	s := l.Supply(AtHand, c)
 	var found []string
-	for _, d := range s.Check("") {
+	for _, d := range s.Check("", "") {
 		if d.Level != "error" || d.Line == 0 || d.Code == "" {
 			t.Errorf("%+v", d)
 		}
@@ -456,25 +456,48 @@ func TestSupply(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.hangs, e.freed = "sub", make(chan struct{})
-	c := l.config(t, "proxy-providers:\n  a: {type: http, url: "+source.Ref(src.ID)+"}\nrules: ['GEOSITE,cn,DIRECT']\n")
+	c := l.config(t, "proxy-providers:\n  a: {type: http, url: "+source.Ref(src.ID)+"}\n")
 	s := l.Supply(AtHand, c)
-	if s.Providers["a"].Status != Pending || len(s.Check("")) != 0 {
-		t.Errorf("right away: %+v %+v", s.Providers["a"], s.Check(""))
+	if s.Providers["a"].Status != Pending || len(s.Check("", "error")) != 0 {
+		t.Errorf("right away: %+v %+v", s.Providers["a"], s.Check("", "error"))
 	}
-	if d := s.Check("error"); len(d) != 1 || d[0].Code != profile.Unavailable || !strings.Contains(d[0].Message, "正在下载") {
+	if d := s.Check("error", "warning"); len(d) != 1 || d[0].Level != "error" || d[0].Code != profile.Unavailable || !strings.Contains(d[0].Message, "正在下载") {
 		t.Errorf("for publishing: %+v", d)
 	}
 	close(e.freed)
 	s = l.Supply(t.Context(), c)
-	if s.Err() != nil || len(s.Check("error")) != 0 || len(s.Nodes["a"]) != 2 {
+	if s.Err() != nil || len(s.Check("error", "error")) != 0 || len(s.Nodes["a"]) != 2 {
 		t.Errorf("after waiting: %v %+v", s.Err(), s.Nodes)
 	}
-	// Only what looks into a Geo database waits for it.
-	if e.since(); e.since() != "" {
-		t.Error("a database nobody looked into")
+}
+
+// Mio has the Geo databases that devices need, and says when it cannot get one.
+func TestSupplyOfDatabases(t *testing.T) {
+	l, e := newLibrary(t)
+	c := l.config(t, "rules: ['GEOSITE,cn,DIRECT', 'IP-ASN,13335,DIRECT', 'MATCH,DIRECT']\n")
+	e.hangs, e.freed = "geosite.dat", make(chan struct{})
+	s := l.Supply(AtHand, c)
+	if d := s.Check("", "error"); len(d) != 0 {
+		t.Errorf("on their way: %+v", d)
 	}
-	if site, err := s.GeoSite(); err != nil || site == nil || e.since() != "geosite.dat" {
-		t.Errorf("the database: %v", err)
+	eventually(t, func() bool { return len(l.Supply(AtHand, c).Check("", "error")) == 1 })
+	close(e.freed)
+	s = l.Supply(t.Context(), c)
+	if site, err := s.GeoSite(); err != nil || site == nil {
+		t.Errorf("the one there is: %v", err)
+	}
+	want := "GEO 数据库 asn 下载失败：上游返回 HTTP 404。没有它的设备无法加载配置"
+	if d := s.Check("error", "warning"); len(d) != 1 || d[0].Level != "warning" || d[0].Code != profile.Unavailable || d[0].Line != 1 || d[0].Message != want {
+		t.Errorf("one there is none of: %+v", d)
+	}
+	// Mio looks up countries in one, and devices in another.
+	e.since()
+	s = l.Supply(t.Context(), l.config(t, "rules: ['GEOIP,cn,DIRECT']\n"))
+	if got := e.since(); got != "geoip.metadb" {
+		t.Errorf("for devices: %s", got)
+	}
+	if ip, err := s.GeoIP(); err != nil || ip == nil || e.since() != "geoip.dat" {
+		t.Errorf("for Mio: %v", err)
 	}
 }
 
@@ -630,7 +653,7 @@ func TestDatabases(t *testing.T) {
 // A database is in memory once, however many devices download it.
 func TestSharedDatabase(t *testing.T) {
 	l, e := newLibrary(t)
-	l.EnsureDatabase(t.Context(), "geosite")
+	l.ensureDatabase(t.Context(), "geosite")
 	load := func() *store.Snapshot { return must[*store.Snapshot](t)(l.GeoFile("geosite")) }
 	one := load()
 	if load() != one {

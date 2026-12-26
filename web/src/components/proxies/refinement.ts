@@ -9,14 +9,17 @@ import {
   type Processing,
   type Provider,
 } from '@/components/library/model'
+import { findKeyed } from '@/lib/config'
 import type { Rename, Settable } from '@/lib/types'
 import type { Doc } from '@/lib/yaml/doc'
-import { asBool, newItem, str } from '@/lib/yaml/values'
+import { asBool, keyOf, newItem, str } from '@/lib/yaml/values'
 
 /** What a profile does with the nodes of a source, on top of the library. */
 export interface Refinement extends Processing {
   /** What the nodes connect through; '' for nothing. */
   dialer: string
+  /** Settings for the nodes that have no field here. An edit can only take them out. */
+  more: string[]
 }
 
 /** What to change; everything else stays as it is written. */
@@ -31,6 +34,19 @@ const TEXTS = {
   suffix: ['override', 'additional-suffix'],
 } satisfies Partial<Record<keyof Refinement, Path>>
 const TEXT_KEYS = Object.keys(TEXTS) as (keyof typeof TEXTS)[]
+/** What there are fields for in `override`. */
+const OVERRIDES = new Set<string>([
+  ...SETTABLE.map(({ key }) => key),
+  'additional-prefix',
+  'additional-suffix',
+  'proxy-name',
+])
+
+const moreIn = (override: unknown): string[] =>
+  isMap(override)
+    ? override.items.map(({ key }) => keyOf(key)).filter((key) => !OVERRIDES.has(key))
+    : []
+
 /** The spaces around these are part of them. */
 const VERBATIM = new Set<keyof Refinement>(['prefix', 'suffix'])
 
@@ -48,6 +64,7 @@ export function refinement(provider?: Provider): Refinement {
     ...(texts as Record<keyof typeof TEXTS, string>),
     renames: isSeq(renames) ? renames.items.filter((item) => isMap(item)).map(readRename) : [],
     set: Object.fromEntries(SETTABLE.map(({ key }) => [key, forced(key)])),
+    more: moreIn(at(['override'])),
   }
 }
 
@@ -56,7 +73,7 @@ export function describe(r: Refinement): string {
   const parts = []
   if (filters(r)) parts.push('已筛选')
   if (renamesNodes(r)) parts.push('已改名')
-  if (forces(r)) parts.push('已改参数')
+  if (forces(r) || r.more.length > 0) parts.push('已改参数')
   if (r.dialer) parts.push(`经「${r.dialer}」连接`)
   return parts.join(' · ')
 }
@@ -70,6 +87,9 @@ export function setRefinement(d: Doc, name: string, edits: RefinementEdits) {
   }
   for (const [key, on] of Object.entries(edits.set ?? {})) writeAt(d, [...at, 'override', key], on)
   if (edits.renames) writeRenames(d, [...at, 'override', 'proxy-name'], edits.renames)
+  if (edits.more)
+    for (const key of moreIn(findKeyed(d, 'proxy-providers', name)?.node.get('override')))
+      if (!edits.more.includes(key)) writeAt(d, [...at, 'override', key], undefined)
 }
 
 function writeRenames(d: Doc, path: Path, renames: Rename[]) {

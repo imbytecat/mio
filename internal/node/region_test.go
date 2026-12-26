@@ -67,17 +67,17 @@ func TestDetectRegion(t *testing.T) {
 		"台中 01":                "TW",
 		"大马 01":                "MY",
 	} {
-		r, ok := DetectRegion(name)
+		r, ok := detectRegion(name)
 		if !ok || r.Code != want {
-			t.Errorf("DetectRegion(%q) = %s, %v; want %s", name, r.Code, ok, want)
+			t.Errorf("detectRegion(%q) = %s, %v; want %s", name, r.Code, ok, want)
 		}
 	}
 	// Notices and words that only look like codes.
 	for _, name := range []string{"剩余流量：100 GB", "套餐到期：2026-12-31", "官网 example.com",
 		"Expire in 30 days", "AUTO", "Indiana", "距离下次重置剩余：12 天", "IPLC 01", "罗马尼亚 01", "羅馬尼亞", "白俄罗斯", "白俄羅斯 02",
 		"AT&T", "South America 01", "LATIN AMERICA", "British Indian Ocean", "英属印度洋领地", "North Korea", "大马士革", "全平台中转"} {
-		if r, ok := DetectRegion(name); ok {
-			t.Errorf("DetectRegion(%q) = %s", name, r.Code)
+		if r, ok := detectRegion(name); ok {
+			t.Errorf("detectRegion(%q) = %s", name, r.Code)
 		}
 	}
 }
@@ -89,7 +89,7 @@ func TestRegionPatterns(t *testing.T) {
 			t.Errorf("%s listed twice", r.Code)
 		}
 		seen[r.Code] = true
-		if r.Flag != FlagOf(r.Code) || !strings.HasPrefix(r.Pattern, r.Flag) {
+		if r.Flag != flagOf(r.Code) || !strings.HasPrefix(r.Pattern, r.Flag) {
 			t.Errorf("%s: flag %q, pattern %q", r.Code, r.Flag, r.Pattern)
 		}
 		// Browsers only understand inline options at the start.
@@ -130,9 +130,9 @@ func TestStripFlags(t *testing.T) {
 		"香港 01":     {"香港 01", ""},
 		"🏳️‍🌈 剩余流量": {"🏳️‍🌈 剩余流量", ""},
 	} {
-		bare, first := StripFlags(name)
+		bare, first := stripFlags(name)
 		if bare != want[0] || first != want[1] {
-			t.Errorf("StripFlags(%q) = %q, %q; want %q, %q", name, bare, first, want[0], want[1])
+			t.Errorf("stripFlags(%q) = %q, %q; want %q, %q", name, bare, first, want[0], want[1])
 		}
 	}
 }

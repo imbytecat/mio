@@ -11,12 +11,10 @@ import {
 import type { Dispatch, SetStateAction } from 'react'
 import { toast } from 'sonner'
 
-import { useTargets } from '@/components/targets/targets'
 import { Button } from '@/components/ui/button'
 import { confirm } from '@/components/ui/confirm'
 import { Facts, Item } from '@/components/ui/item'
 import { DropdownMenuItem, DropdownMenuSeparator, MoreMenu, Tooltip } from '@/components/ui/menu'
-import { Badge } from '@/components/ui/misc'
 import { api } from '@/lib/api'
 import { clientLabel } from '@/lib/client'
 import { complain } from '@/lib/complain'
@@ -25,8 +23,7 @@ import { timeAgo } from '@/lib/utils'
 import { useEditor } from '@/store/editor'
 
 import type { About } from './dialogs'
-import { copyWay } from './import-dialog'
-import { devicesChanged, iconOf, stateOf, waysInto } from './model'
+import { copyLink, devicesChanged, iconOf, stateOf } from './model'
 
 const TONES = { quiet: '', warning: 'text-warning', error: 'text-destructive' }
 
@@ -54,8 +51,6 @@ export function DeviceItem({
   show: Dispatch<SetStateAction<About | null>>
 }) {
   const published = useEditor((s) => s.publishedNumber !== null)
-  const name = useEditor((s) => s.name)
-  const target = useTargets().data?.find((t) => t.id === device.target)
   const open = (what: Exclude<About['what'], 'add'>) => show({ what, device })
 
   const rotate = useMutation({
@@ -98,9 +93,8 @@ export function DeviceItem({
 
   return (
     <Item
-      icon={iconOf(device, target)}
+      icon={iconOf(device)}
       name={device.name}
-      marks={target && <Badge variant="outline">{target.name}</Badge>}
       detail={<DeviceStatus device={device} />}
       actions={
         <>
@@ -108,13 +102,13 @@ export function DeviceItem({
             <QrCodeIcon />
             导入
           </Button>
-          <Tooltip content={target?.command ? '复制命令' : '复制配置链接'}>
+          <Tooltip content="复制配置链接">
             <Button
               variant="ghost"
               size="icon-sm"
               className="max-sm:hidden"
-              aria-label={`复制「${device.name}」的${target?.command ? '命令' : '配置链接'}`}
-              onClick={() => void copyWay(waysInto(device, target, name))}
+              aria-label={`复制「${device.name}」的配置链接`}
+              onClick={() => void copyLink(device)}
             >
               <CopyIcon />
             </Button>

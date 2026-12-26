@@ -6,63 +6,58 @@ import "testing"
 // the change made where it is written.
 func TestAdoptKeepsSharing(t *testing.T) {
 	const nodes = "proxies:\n  - {name: n, type: direct}\n"
+	const own = "proxy-providers:\n  家里: {type: http, url: mio://sources/n1}\n"
 	for _, c := range []struct{ name, text, want string }{
-		{"mappings only groups merge, also through each other", `a: &a {type: url-test, lazy: true}
-defaults:
-  b: &b {<<: *a, hidden: true}
-proxy-groups:
-  - {<<: *b, name: A, proxies: [DIRECT]}
-  - {<<: *a, name: B, proxies: [DIRECT]}
-`, `a: &a {type: url-test, mihomo: {lazy: true}}
-defaults:
-  b: &b {<<: *a, mihomo: {lazy: true, hidden: true}}
-proxy-groups:
-  - {<<: *b, name: A, proxies: [DIRECT]}
-  - {<<: *a, name: B, proxies: [DIRECT]}
-`},
-		{"a mapping something else merges as well", `base: &base {interval: 300, lazy: true}
-proxy-providers:
-  a: {<<: *base, type: inline, payload: [x]}
-proxy-groups:
-  - {<<: *base, name: A, type: url-test, proxies: [DIRECT]}
-`, `base: &base {interval: 300, lazy: true}
-proxy-providers:
-  a: {<<: *base, type: inline, payload: [x]}
-proxy-groups:
-  - {interval: 300, name: A, type: url-test, proxies: [DIRECT], mihomo: {lazy: true}}
-`},
-		{"several merged at once, with a setting of its own", `x: &x {hidden: true}
-y: &y {lazy: true, hidden: false}
-proxy-groups:
-  - {<<: [*x, *y], name: A, type: select, proxies: [DIRECT]}
-  - {<<: *x, name: B, type: select, proxies: [DIRECT]}
-  - {<<: *x, name: C, icon: c, type: select, proxies: [DIRECT]}
-`, `x: &x {mihomo: {hidden: true}}
-y: &y {mihomo: {lazy: true, hidden: false}}
-proxy-groups:
-  - {<<: [*x, *y], name: A, type: select, proxies: [DIRECT], mihomo: {hidden: true, lazy: true}}
-  - {<<: *x, name: B, type: select, proxies: [DIRECT]}
-  - {<<: *x, name: C, type: select, proxies: [DIRECT], mihomo: {hidden: true, icon: c}}
-`},
 		{"members", "auto: &auto {type: select, include-all-proxies: true}\n" + nodes + `proxy-groups:
   - {<<: *auto, name: A}
   - {<<: *auto, name: B, hidden: true}
-`, `auto: &auto {type: select, use: [家里]}
-proxy-providers:
-  家里: {type: http, url: mio://sources/n1}
-proxy-groups:
+`, "auto: &auto {type: select, use: [家里]}\n" + own + `proxy-groups:
   - {<<: *auto, name: A}
-  - {<<: *auto, name: B, mihomo: {hidden: true}}
+  - {<<: *auto, name: B, hidden: true}
 `},
-		{"groups that take after another", `proxy-groups:
+		{"mappings only groups merge, also through each other", `a: &a {type: url-test, include-all-proxies: true}
+defaults:
+  b: &b {<<: *a, hidden: true}
+` + nodes + `proxy-groups:
+  - {<<: *b, name: A}
+  - {<<: *a, name: B}
+`, `a: &a {type: url-test, use: [家里]}
+defaults:
+  b: &b {<<: *a, hidden: true}
+` + own + `proxy-groups:
+  - {<<: *b, name: A}
+  - {<<: *a, name: B}
+`},
+		{"a mapping something else merges as well", `base: &base {interval: 300, include-all-proxies: true}
+experimental: {<<: *base}
+` + nodes + `proxy-groups:
+  - {<<: *base, name: A, type: url-test}
+`, `base: &base {interval: 300, include-all-proxies: true}
+experimental: {<<: *base}
+` + own + `proxy-groups:
+  - {interval: 300, use: [家里], name: A, type: url-test}
+`},
+		{"several merged at once, with members of their own", `x: &x {include-all-proxies: true}
+y: &y {type: select, include-all-providers: true}
+` + nodes + `proxy-groups:
+  - {<<: [*x, *y], name: A}
+  - {<<: [*y, *x], name: B, proxies: [" n ", DIRECT]}
+  - {<<: *x, name: C, icon: c, type: select}
+`, `x: &x {use: [家里]}
+` + own + `proxy-groups:
+  - {include-all: true, type: select, name: A}
+  - {type: select, include-all: true, name: B, proxies: ["n", DIRECT]}
+  - {<<: *x, name: C, icon: c, type: select}
+`},
+		{"groups that take after another", nodes + `proxy-groups:
   - &a
     name: A
     type: select # 类型
-    # 隐藏
-    hidden: true
+    # 自己的
+    include-all-proxies: true
     proxies: &list
       - DIRECT
-      - REJECT
+      - " n " # 家宽
   - <<: *a # 同上
     name: B
     icon: b
@@ -70,38 +65,33 @@ proxy-groups:
     type: select
     proxies: *list # 一样
     hidden: true
-`, `proxy-groups:
+`, own + `proxy-groups:
   - &a
     name: A
     type: select # 类型
+    # 自己的
+    use: [家里]
     proxies: &list
       - DIRECT
-      - REJECT
-    mihomo:
-      # 隐藏
-      hidden: true
+      - "n" # 家宽
   - <<: *a # 同上
     name: B
-    mihomo:
-      hidden: true
-      icon: b
+    icon: b
   - name: C
     type: select
     proxies: *list # 一样
-    mihomo:
-      hidden: true
+    hidden: true
 `},
-		{"next to what is merged at the top", `x: &x {type: select, hidden: true}
+		{"next to what is merged at the top", `x: &x {type: select, include-all-proxies: true}
 top: &top {mode: rule, tcp-concurrent: true}
 <<: *top
-proxy-groups:
+` + nodes + `proxy-groups:
   - {<<: *x, name: A, proxies: [DIRECT]}
-`, `x: &x {type: select, mihomo: {hidden: true}}
+`, `x: &x {type: select, use: [家里]}
 mode: rule
-proxy-groups:
+tcp-concurrent: true
+` + own + `proxy-groups:
   - {<<: *x, name: A, proxies: [DIRECT]}
-mihomo:
-  tcp-concurrent: true
 `},
 		{"names nobody needs any more", `sets: &sets {type: http, behavior: domain, interval: &day 86400}
 rule-providers:
@@ -109,7 +99,7 @@ rule-providers:
 proxy-groups:
   - {name: A, type: url-test, proxies: [DIRECT], interval: *day}
   - {name: B, type: url-test, proxies: [DIRECT], url: &url "https://b.test"}
-sing-box:
+experimental:
   x: *url
 `, `sets: {type: http, behavior: domain, interval: &day 86400}
 rule-providers:
@@ -117,8 +107,21 @@ rule-providers:
 proxy-groups:
   - {name: A, type: url-test, proxies: [DIRECT], interval: *day}
   - {name: B, type: url-test, proxies: [DIRECT], url: &url "https://b.test"}
-sing-box:
+experimental:
   x: *url
+`},
+		{"how nodes are tested, from their provider", `base: &base {type: url-test, use: [p]}
+proxy-providers:
+  p: {type: http, url: "https://a.test/sub", health-check: {enable: true, url: https://cp.test/204, interval: 60, lazy: false}}
+proxy-groups:
+  - {<<: *base, name: A}
+  - {<<: *base, name: B, interval: 30}
+`, `base: &base {type: url-test, use: [p], url: https://cp.test/204, interval: 60, lazy: false}
+proxy-providers:
+  p: {type: http, url: mio://sources/n1}
+proxy-groups:
+  - {<<: *base, name: A}
+  - {<<: *base, name: B, interval: 30}
 `},
 	} {
 		t.Run(c.name, func(t *testing.T) { diff(t, adoptText(t, &library{}, c.text), c.want) })

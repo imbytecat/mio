@@ -1,11 +1,8 @@
 // Package source describes the node library every profile takes its nodes
 // from: subscriptions Mio downloads and sets of nodes written by hand. A
 // profile uses one through an http proxy-provider whose url is the source's
-// address, mio://sources/<id>; Mio builds its nodes in when compiling, so
-// devices never see the address.
-//
-// Sources process their nodes on Mio, before any target renders them, so
-// what they can do does not depend on what a client supports.
+// address, mio://sources/<id>. Devices get the nodes themselves in their
+// files, filtered and renamed as the source says, and never see the address.
 package source
 
 import (

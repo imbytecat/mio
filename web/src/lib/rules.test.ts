@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { edit, ensureSeq, seqOf } from './config'
+import { ensureSeq, seqOf } from './config'
 import {
   activeRules,
   allRules,
@@ -20,7 +20,7 @@ import {
   type RuleGroup,
   type RuleItem,
 } from './rules'
-import { parseDoc } from './yaml/doc'
+import { edit, parseDoc } from './yaml/doc'
 
 const text = `mode: rule
 # 规则从上到下匹配

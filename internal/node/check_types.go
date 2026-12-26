@@ -12,6 +12,7 @@ import (
 	"net/netip"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -403,9 +404,20 @@ func checkTrojan(n Node) error {
 
 func checkAnyTLS(n Node) error { return checkTLS(n, true, disguises[1:4]) }
 
-// NaiveProxy is the network stack of Chrome, in Mihomo as in sing-box, and it
-// takes what a browser takes: there is no way around the check of a
-// certificate, and names are in the letters of the DNS.
+func checkTrustTunnel(n Node) error {
+	need := "h2"
+	if Bool(n["quic"]) {
+		need = "h3"
+	}
+	if list, _ := n["alpn"].([]any); len(list) > 0 && !slices.Contains(list, any(need)) {
+		return about("alpn", errors.New("alpn 需要有 "+need))
+	}
+	return checkTLS(n, true, nil)
+}
+
+// NaiveProxy is the network stack of Chrome, and it takes what a browser takes:
+// there is no way around the check of a certificate, and names are in the
+// letters of the DNS.
 func checkNaive(n Node) error {
 	protocol := lower(n, "protocol")
 	if protocol == "" && Bool(n["quic"]) {
@@ -562,9 +574,9 @@ var (
 	ratesInMihomo = regexp.MustCompile(`^\d+\s*[KMGT][Bb]ps$`)
 )
 
-// Mbps is how many Mbit/s a rate has: one at least, or none when it does not
+// mbps is how many Mbit/s a rate has: one at least, or none when it does not
 // say.
-func Mbps(rate string) int {
+func mbps(rate string) int {
 	m := rates.FindStringSubmatch(strings.TrimSpace(rate))
 	if m == nil {
 		return 0
@@ -593,16 +605,23 @@ func Mbps(rate string) int {
 // Otherwise the setting goes: Mihomo does without it as well.
 func rated(m map[string]any, key string) bool {
 	rate := strings.TrimSpace(Str(m[key]))
-	mbps := Mbps(rate)
+	speed := mbps(rate)
 	switch {
-	case mbps == 0:
+	case speed == 0:
 		delete(m, key)
 	case ratesInMihomo.MatchString(rate):
 		m[key] = rate
 	default:
-		m[key] = strconv.Itoa(mbps) + " Mbps"
+		m[key] = strconv.Itoa(speed) + " Mbps"
 	}
-	return mbps > 0
+	return speed > 0
+}
+
+// Rate writes a rate in the words of Mihomo. It is false for what is none.
+func Rate(text string) (string, bool) {
+	m := map[string]any{"rate": text}
+	ok := rated(m, "rate")
+	return Str(m["rate"]), ok
 }
 
 func checkHysteria(n Node) error {
@@ -695,6 +714,16 @@ func checkTUIC(n Node) error {
 	}
 	delete(n, "ip")
 	return checkTLS(n, true, nil)
+}
+
+func checkShadowQUIC(n Node) error {
+	list, _ := n["quic-versions"].([]any)
+	for _, v := range list {
+		if !oneOf("v1 1 rfc9000 rfc-9000 v2 2 rfc9369 rfc-9369", settingKey(Str(v))) {
+			return about("quic-versions", unsupported("QUIC 版本 "+Str(v)))
+		}
+	}
+	return nil
 }
 
 func checkSSH(n Node) error {

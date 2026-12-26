@@ -1,9 +1,8 @@
 // Package ruleset describes the library of rule sets every profile can use:
 // rule lists Mio downloads and lists written by hand. A profile's rules
 // match on one through a rule-provider whose url is the set's address,
-// mio://rulesets/<id>; Mio builds the rules in when compiling, written for
-// the client whatever format the list came in, so devices never see the
-// address.
+// mio://rulesets/<id>. Devices get the rules themselves in their files,
+// whatever format the list came in, and never see the address.
 package ruleset
 
 import (

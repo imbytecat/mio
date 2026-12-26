@@ -146,7 +146,7 @@ export function AllNodes({
   const drop = (at: number, { name }: Node) => {
     const twin = (nodes ?? []).filter((n) => n.node.name === name).length > 1
     const label = `删除节点「${name || '未命名'}」`
-    if (change(label, (d) => dropNode(d, at, twin ? '' : name)))
+    if (change(label, (d, shared) => dropNode(d, shared, at, twin ? '' : name)))
       toast.success(`已${label}`, undoable())
   }
 

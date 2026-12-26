@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { edit, ensureSeq } from './config'
+import { ensureSeq } from './config'
 import { newRuleItem, readRules, writeRules } from './rules'
 import {
   librarySets,
@@ -12,19 +12,13 @@ import {
   setsByName,
 } from './rulesets'
 import type { RuleSet } from './types'
-import { parseDoc } from './yaml/doc'
+import { edit, parseDoc } from './yaml/doc'
 
-const text = `mihomo:
-  tun:
-    enable: true
-    route-exclude-address-set: [lan]
-  sub-rules:
-    x: ["OR,((RULE-SET,sub),(NETWORK,udp)),P"]
-sing-box:
-  route:
-    +rules:
-      - {rule_set: sb, outbound: P}
-      - {rule_set: [sb-1, sb-2], outbound: P}
+const text = `tun:
+  enable: true
+  route-exclude-address-set: [lan]
+sub-rules:
+  x: ["OR,((RULE-SET,sub),(NETWORK,udp)),P", {rule: "MATCH,P", note: "RULE-SET,raw,P"}]
 dns:
   nameserver-policy:
     'rule-set:cn,cn-ip': 223.5.5.5
@@ -87,15 +81,12 @@ describe('rule library references', () => {
     ])
   })
 
-  it('see every use: rules turned off, the DNS policy and what single clients get', () => {
+  it('see every use: rules turned off, sub-rules, the DNS policy and TUN', () => {
     expect([...ruleSetNamesInUse(parseDoc(text))].sort()).toEqual([
       'cn',
       'cn-ip',
       'lan',
       'off',
-      'sb',
-      'sb-1',
-      'sb-2',
       'sub',
     ])
   })

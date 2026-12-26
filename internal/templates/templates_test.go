@@ -1,6 +1,7 @@
 package templates
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -10,12 +11,11 @@ import (
 	"testing"
 
 	"github.com/imbytecat/mio/internal/geo"
-	"github.com/imbytecat/mio/internal/kerneltest"
+	"github.com/imbytecat/mio/internal/mihomotest"
 	"github.com/imbytecat/mio/internal/node"
 	"github.com/imbytecat/mio/internal/profile"
 	"github.com/imbytecat/mio/internal/ruleset"
 	"github.com/imbytecat/mio/internal/source"
-	"github.com/imbytecat/mio/internal/target"
 )
 
 // library is a rule library kept in memory.
@@ -57,8 +57,8 @@ func adopted(t *testing.T, l *library, tpl Template, body string) *profile.Confi
 	if err != nil {
 		t.Fatalf("%s: %v", tpl.ID, err)
 	}
-	if len(out.Settings) > 0 {
-		t.Errorf("%s has settings of Mihomo outside its section: %v", tpl.ID, out.Settings)
+	if len(out.Removed) > 0 {
+		t.Errorf("%s has settings a profile has no place for: %v", tpl.ID, out.Removed)
 	}
 	c, err := profile.Parse(out.Text)
 	if err != nil {
@@ -70,10 +70,17 @@ func adopted(t *testing.T, l *library, tpl Template, body string) *profile.Confi
 // Nothing is wrong with a profile that only has a node of no known region.
 func TestTemplatesAreValid(t *testing.T) {
 	l := &library{}
+	unavailable := errors.New("not at hand")
+	src := profile.Sources{
+		RuleSet: l.ruleSet,
+		GeoSite: func() (*geo.Site, error) { return nil, unavailable },
+		GeoIP:   func() (*geo.IP, error) { return nil, unavailable },
+	}
 	for _, tpl := range All {
 		body := strings.Replace(tpl.Body, "proxy-providers: {}", "proxy-providers: {home: {type: http, url: mio://sources/home}}", 1)
 		c := adopted(t, l, tpl, body)
-		for _, d := range c.Place(map[string][]node.Node{"home": {{"name": "家里", "type": "ss"}}}).Check() {
+		home := node.Node{"name": "家里", "type": "ss", "server": "192.0.2.1", "port": 1, "cipher": "aes-128-gcm", "password": "x", "udp": true}
+		for _, d := range c.Place(map[string][]node.Node{"home": {home}}).Check(src) {
 			t.Errorf("%s line %d: %s %s", tpl.ID, d.Line, d.Level, d.Message)
 		}
 		if len(c.Groups) == 0 || len(c.Rules) == 0 {
@@ -118,21 +125,17 @@ const sampleProvider = `proxy-providers:
 `
 
 const sampleProxies = `proxies:
-  - {name: 香港 01, type: ss, server: 1.1.1.1, port: 8388, cipher: aes-128-gcm, password: x}
-  - {name: Japan 02, type: trojan, server: example.com, port: 443, password: x, sni: example.com}
+  - {name: 香港 01, type: ss, server: 1.1.1.1, port: 8388, cipher: aes-128-gcm, password: x, udp: true}
+  - {name: Japan 02, type: trojan, server: example.com, port: 443, password: x, sni: example.com, udp: true}
 `
 
-func TestTemplatesInMihomo(t *testing.T)  { readTemplates(t, target.Mihomo, kerneltest.Mihomo) }
-func TestTemplatesInSingBox(t *testing.T) { readTemplates(t, target.SingBox, kerneltest.SingBox) }
-func TestTemplatesInDae(t *testing.T)     { readTemplates(t, target.Dae, kerneltest.Dae) }
-
-// readTemplates has a kernel read what Mio makes of every template, with
-// nodes and the very Geo databases Mio downloads.
-func readTemplates(t *testing.T, format *target.Target, kernel kerneltest.Kernel) {
-	kernel.Program(t)
+// Mihomo reads what Mio makes of every template, with nodes and the very Geo
+// databases Mio downloads.
+func TestTemplatesInMihomo(t *testing.T) {
+	mihomotest.Program(t)
 	files := map[string][]byte{}
 	for _, name := range geo.Names {
-		files[name] = kerneltest.Download(t, geo.Addresses(nil).URL(name))
+		files[name] = mihomotest.Download(t, geo.Addresses(nil).URL(name))
 	}
 	mio := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Write(files[path.Base(r.URL.Path)])
@@ -151,19 +154,14 @@ func readTemplates(t *testing.T, format *target.Target, kernel kerneltest.Kernel
 			GeoIP:   func() (*geo.IP, error) { return geo.LoadIP(files["geoip"]) },
 			GeoBase: mio.URL,
 		}
-		for _, d := range c.CheckSources(src) {
+		p := c.Place(map[string][]node.Node{"airport": sample.Nodes})
+		for _, d := range p.Check(src) {
 			t.Errorf("%s line %d: %s %s", tpl.ID, d.Line, d.Level, d.Message)
 		}
-		plan, err := c.Place(map[string][]node.Node{"airport": sample.Nodes}).Plan(src)
+		out, err := p.Write(src)
 		if err != nil {
 			t.Fatalf("%s: %v", tpl.ID, err)
 		}
-		out, _, err := format.Render(plan)
-		if err != nil {
-			t.Fatalf("%s: %v", tpl.ID, err)
-		}
-		if err := kernel.Check(t, t.TempDir(), out); err != nil {
-			t.Errorf("%s: %v", tpl.ID, err)
-		}
+		mihomotest.Accepts(t, tpl.ID, out)
 	}
 }

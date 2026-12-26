@@ -42,6 +42,8 @@ export function intentFor({ path, line, fix }: Place): Intent | undefined {
   if (!['proxies', 'groups', 'rules'].includes(address))
     // What moves elsewhere is not in the form, the page offers to move it.
     return fix === 'adopt' ? undefined : { kind: 'setting', path, line }
+  // The page has these to read only.
+  if (key === 'sub-rules') return line ? { kind: 'line', line } : undefined
   if (typeof at === 'string') {
     if (key === 'rule-providers') return { kind: 'rule-provider', name: at }
     if (key === 'proxy-providers') return { kind: 'proxy-provider', name: at }
@@ -57,8 +59,13 @@ export function intentFor({ path, line, fix }: Place): Intent | undefined {
   return { kind: 'group', name, path, line }
 }
 
-/** Opens the page to edit a place in the config being edited. */
+/** Whether a Geo database is missing, which is no fault of what needs it. */
+const isDatabase = ({ code, path }: Place) =>
+  code === 'unavailable' && !/^(proxy|rule)-providers$/.test(String(path[0]))
+
+/** Opens the page to edit a place in the config being edited, or to mend what it needs. */
 export function goTo(place: Place) {
+  if (isDatabase(place)) return navigate('/rulesets/geo')
   const intent = intentFor(place)
   const page = intent?.kind === 'line' ? 'yaml' : addressOf(place.path)
   const address = `/p/${useEditor.getState().profileId}/${page}`

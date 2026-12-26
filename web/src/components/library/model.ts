@@ -1,13 +1,14 @@
 import { isMap, isSeq, type YAMLMap } from 'yaml'
 
 import { addToList, readGroups, type GroupView } from '@/components/groups/model'
-import { edit, ensureMap, findKeyed, keyedItems, mapOf, seqOf } from '@/lib/config'
+import { ensureMap, findKeyed, keyedItems, mapOf, seqOf } from '@/lib/config'
 import { isHTTP } from '@/lib/library'
 import { removeProviderUse, replaceOutbound } from '@/lib/refs'
 import type { FlagMode, Rename, Settable, Source, SourceKind, SourceSpec } from '@/lib/types'
 import { uniqueName } from '@/lib/utils'
+import type { Shared } from '@/lib/yaml/anchors'
 import { addBelow, below, takeFrom } from '@/lib/yaml/comments'
-import { root, textsOf, type Doc } from '@/lib/yaml/doc'
+import { edit, root, textsOf, type Doc } from '@/lib/yaml/doc'
 import { keyOf, setValue, str } from '@/lib/yaml/values'
 
 import { blankNode, checkNode, summarize, type Mistake, type NodeSummary } from './node'
@@ -101,8 +102,8 @@ export function addSource(d: Doc, src: Source): { name: string; joined: string[]
 }
 
 /** Stops a profile using a provider, in its groups too. */
-export function dropSource(d: Doc, name: string) {
-  removeProviderUse(d, name)
+export function dropSource(d: Doc, shared: Shared, name: string) {
+  removeProviderUse(d, shared, name)
   const providers = mapOf(d, 'proxy-providers')
   if (providers && takeFrom(providers, (pair) => keyOf(pair.key) === name))
     root(d).delete('proxy-providers')
@@ -131,12 +132,12 @@ export function placesOf(before: Doc, now: Doc): (number | undefined)[] {
  * Takes out a node that is written into the config itself. Groups do without
  * the name that nothing has anymore, '' when there is another of that name.
  */
-export function dropNode(d: Doc, at: number, name: string) {
+export function dropNode(d: Doc, shared: Shared, at: number, name: string) {
   const list = seqOf(d, 'proxies')
   const gone: unknown = list?.items[at]
   if (!list || gone === undefined) return
   if (takeFrom(list, (node) => node === gone)) root(d).delete('proxies')
-  if (name) replaceOutbound(d, name, '')
+  if (name) replaceOutbound(d, shared, name, '')
 }
 
 // ---------------------------------------------------------------------------

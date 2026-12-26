@@ -1,8 +1,6 @@
-// Package node is Mio's format-neutral layer for proxy nodes. Whatever a
-// subscription or a paste is written in, its nodes become proxy mappings in
-// one canonical schema: the one of Clash as Mihomo has extended it, which
-// covers the most protocols. Processing (filters, renames) works on that
-// schema, and each output target writes it in its own format.
+// Package node reads proxy nodes. Whatever a subscription or a paste is written
+// in, its nodes become what Mihomo has in `proxies`, checked and written the
+// one way Mio does. Filters and renames work on that, and devices get it.
 package node
 
 import (
@@ -11,7 +9,7 @@ import (
 	"strings"
 )
 
-// Node is one proxy in the canonical schema.
+// Node is one entry of `proxies`.
 type Node = map[string]any
 
 // Summary is what the panel shows about a node.
@@ -30,11 +28,11 @@ type Summary struct {
 func Describe(n Node) Summary {
 	typ := Str(n["type"])
 	return Summary{Name: Str(n["name"]), Type: typ, Server: Str(n["server"]), Port: Int(n["port"]),
-		Dialer: Str(n["dialer-proxy"]), UDP: types[typ].title != "" && TakesUDP(n)}
+		Dialer: Str(n["dialer-proxy"]), UDP: types[typ].title != "" && takesUDP(n)}
 }
 
-// Str, Int and Bool convert loosely, as clients of the schema do: a port in
-// quotes is as good as a number.
+// Str, Int and Bool convert loosely, as Mihomo does: a port in quotes is as
+// good as a number.
 func Str(v any) string {
 	switch x := v.(type) {
 	case string:
@@ -42,7 +40,7 @@ func Str(v any) string {
 	case int, int64, uint64, bool:
 		return fmt.Sprint(x)
 	case float64:
-		// Never with an exponent, which no client reads.
+		// Never with an exponent, which Mihomo does not read.
 		return strconv.FormatFloat(x, 'f', -1, 64)
 	}
 	return ""

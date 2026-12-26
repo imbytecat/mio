@@ -20,10 +20,6 @@ func (l links) reach(from string) map[string]bool {
 	return seen
 }
 
-// Loops are the ways on which outbounds lead back to themselves, by what each
-// one of names leads to.
-func Loops(next map[string][]string, names []string) [][]string { return links(next).loops(names) }
-
 // loops are the ways on which names lead back to themselves. Names that all
 // lead to each other are one knot, which shows as one way: a shortest one from
 // the first of names in it, ending where it starts.

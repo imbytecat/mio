@@ -218,8 +218,8 @@ func (l *Library) SourceOf(p profile.ProxyProvider) (*Source, error) {
 	return src, err
 }
 
-// RuleSetOf finds the rule set a rule-provider stands for.
-func (l *Library) RuleSetOf(p profile.RuleProvider) (*RuleSet, error) {
+// ruleSetOf finds the rule set a rule-provider stands for.
+func (l *Library) ruleSetOf(p profile.RuleProvider) (*RuleSet, error) {
 	id, ok := p.Library()
 	if !ok {
 		return nil, errInlineSet

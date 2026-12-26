@@ -85,7 +85,7 @@ rules:
 		t.Errorf("inspection: %+v", ins)
 	}
 	f.publish(p.Id, draft.Rev)
-	device := f.device(p.Id, "手机", "mihomo")
+	device := f.device(p.Id, "手机")
 	// Devices get the rules built in, and nothing of where they come from.
 	_, body := f.get("/sub/" + device.Token)
 	for _, want := range []string{"- +.ads.example\n", "- IP-CIDR,10.0.0.0/8,no-resolve\n", "- RULE-SET,lan,DIRECT\n"} {
@@ -189,7 +189,7 @@ func TestRuleSetPreview(t *testing.T) {
 	manual.Text = "host-suffix, example.com, proxy"
 	id := f.ruleSet(manual).Id
 	text := "rule-providers:\n  q: {type: http, url: " + ruleset.Ref(id) + "}\nrules:\n  - RULE-SET,q,DIRECT\n"
-	compiled := call(f, f.Compile, &v1.CompileRequest{Text: text, Target: "mihomo"})
+	compiled := call(f, f.Compile, &v1.CompileRequest{Text: text})
 	if !strings.Contains(compiled.Text, "- +.example.com\n") || strings.Contains(compiled.Text, "host-suffix") {
 		t.Errorf("compiled: %+v", compiled)
 	}
@@ -227,7 +227,6 @@ rules:
 	for _, want := range []string{
 		"  # 广告\n  ads: {type: http, url: " + ruleset.Ref(list[0].Id) + "}\n",
 		"  - name: 公司\n    rules:\n      - DOMAIN-SUFFIX,corp.example,DIRECT\n      - IP-CIDR,10.0.0.0/8,DIRECT,no-resolve\n  - MATCH,Proxy\n",
-		"mihomo:\n  unified-delay: true\n",
 	} {
 		if !strings.Contains(p.Draft, want) {
 			t.Errorf("draft lacks %q:\n%s", want, p.Draft)
@@ -239,11 +238,11 @@ rules:
 	// In a draft, comments are only comments.
 	adopted := call(f, f.Adopt, &v1.AdoptRequest{Text: text, Name: "导入"})
 	if !strings.Contains(adopted.Text, "  # 公司\n  - DOMAIN-SUFFIX,corp.example,DIRECT\n") || len(adopted.RuleSets.Created) != 0 ||
-		!slices.Equal(adopted.RuleSets.Reused, []string{"ads"}) || !slices.Equal(adopted.Settings, []string{"unified-delay"}) || !slices.Equal(adopted.Removed, []string{"geox-url"}) {
+		!slices.Equal(adopted.RuleSets.Reused, []string{"ads"}) || !slices.Equal(adopted.Removed, []string{"geox-url"}) {
 		t.Errorf("adopt: %v", adopted)
 	}
 	if again := call(f, f.Adopt, &v1.AdoptRequest{Text: adopted.Text, Name: "导入"}); again.Text != adopted.Text ||
-		len(again.RuleSets.Reused) != 0 || len(again.Settings) != 0 || len(again.Removed) != 0 {
+		len(again.RuleSets.Reused) != 0 || len(again.Removed) != 0 {
 		t.Errorf("adopt again: %v", again)
 	}
 	fail(f, f.Adopt, &v1.AdoptRequest{Text: "rules: [\n"}, connect.CodeInvalidArgument)
@@ -311,7 +310,7 @@ func TestAdoptNodes(t *testing.T) {
 	f := newFixture(t)
 	f.login()
 	text := fmt.Sprintf(`proxies:
-  - {name: 家宽, type: socks5, server: 10.0.0.1, port: 1080}
+  - {name: 家宽, type: socks5, server: 10.0.0.1, port: 1080, udp: true}
 proxy-providers:
   # 机场
   airport:

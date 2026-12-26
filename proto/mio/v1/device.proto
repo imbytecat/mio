@@ -10,8 +10,8 @@ import "mio/v1/session.proto";
 service DeviceService {
   rpc ListDevices(ListDevicesRequest) returns (ListDevicesResponse);
   rpc CreateDevice(CreateDeviceRequest) returns (CreateDeviceResponse);
-  // Replaces the name, the client and the profile. The token stays, so the
-  // device needs no change.
+  // Replaces the name and the profile. The token stays, so the device needs no
+  // change.
   rpc UpdateDevice(UpdateDeviceRequest) returns (UpdateDeviceResponse);
   // Gives the device a new token. The old one stops working at once.
   rpc RotateDevice(RotateDeviceRequest) returns (RotateDeviceResponse);
@@ -23,15 +23,13 @@ message Device {
   string id = 1;
   string name = 2;
   string profile_id = 3;
-  // The ID of the Target it uses.
-  string target = 4;
-  string token = 5;
-  int64 created = 6;
+  string token = 4;
+  int64 created = 5;
   // When and how often it got a config, since it has this token and profile.
-  int64 last_used = 7;
-  int64 uses = 8;
+  int64 last_used = 6;
+  int64 uses = 7;
   // The latest request for a config, whether or not it got one.
-  Visit last_visit = 9;
+  Visit last_visit = 8;
 }
 
 enum VisitKind {
@@ -44,7 +42,7 @@ message Visit {
   string ip = 2;
   ClientInfo client = 3;
   VisitKind kind = 4;
-  // The ID of a Target, or the name of a Geo database.
+  // The name of a Geo database.
   string name = 5;
   // The published version a config came from.
   int32 version = 6;
@@ -60,7 +58,6 @@ message ListDevicesResponse {
 message CreateDeviceRequest {
   string name = 1;
   string profile_id = 2;
-  string target = 3;
 }
 message CreateDeviceResponse {
   Device device = 1;
@@ -69,7 +66,6 @@ message UpdateDeviceRequest {
   string id = 1;
   string name = 2;
   string profile_id = 3;
-  string target = 4;
 }
 message UpdateDeviceResponse {
   Device device = 1;

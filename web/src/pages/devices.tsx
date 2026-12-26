@@ -8,7 +8,6 @@ import { isLoopback } from '@/components/devices/model'
 import { UsageChoice } from '@/components/devices/usage-choice'
 import { Notice } from '@/components/form/fields'
 import { usePublish } from '@/components/publish-dialog'
-import { useTargets } from '@/components/targets/targets'
 import { Awaiting } from '@/components/ui/awaiting'
 import { Button } from '@/components/ui/button'
 import { Items } from '@/components/ui/item'
@@ -36,7 +35,6 @@ function Unpublished() {
 export function DevicesPage() {
   const profileId = useEditor((s) => s.profileId) ?? ''
   const published = useEditor((s) => s.publishedNumber !== null)
-  const targets = useTargets().data
   const devices = useQuery({
     ...queries.devices(profileId),
     refetchInterval: 15_000,
@@ -46,16 +44,12 @@ export function DevicesPage() {
   const addOne = () =>
     show({
       what: 'add',
-      start: {
-        name: list.length === 0 ? '我的设备' : '',
-        profileId,
-        target: list.at(-1)?.target ?? targets?.[0]?.id ?? '',
-      },
+      start: { name: list.length === 0 ? '我的设备' : '', profileId },
     })
-  useIntentOf('add-device', addOne, devices.isSuccess && targets !== undefined)
+  useIntentOf('add-device', addOne, devices.isSuccess)
 
   const add = (
-    <Button size="sm" onClick={addOne} disabled={!targets}>
+    <Button size="sm" onClick={addOne}>
       <PlusIcon />
       添加设备
     </Button>

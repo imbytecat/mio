@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
-import { edit, findNamed, namedItems } from '@/lib/config'
-import { parseDoc } from '@/lib/yaml/doc'
+import { findNamed, namedItems } from '@/lib/config'
+import { edit, parseDoc } from '@/lib/yaml/doc'
 
 import {
   addToList,
@@ -9,7 +9,6 @@ import {
   dialingThrough,
   drawOf,
   duplicateGroup,
-  hasSetting,
   memberKinds,
   nameProblem,
   renameGroup,
@@ -35,7 +34,7 @@ proxy-groups:
     type: url-test
     include-all: true
     tolerance: 50
-  - {name: 只有自动, type: select, proxies: [自动], mihomo: {hidden: true}}
+  - {name: 只有自动, type: select, proxies: [自动], hidden: true}
 rules:
   - DOMAIN,a.test,自动
   - MATCH,节点选择
@@ -88,32 +87,9 @@ describe('names', () => {
     }
     expect(nameProblem(dns, 'US #1', '自动')).toBeNull()
   })
-
-  it('rejects what a rule for dae takes for something else', () => {
-    const aimed = (rule: string) =>
-      parseDoc(`${base}dae:\n  routing: {+rules: ["${rule}"], fallback: 节点选择}\n`)
-    const plain = aimed('dport(22) -> 自动(mark: 1)')
-    const must = aimed('dport(22) -> must_自动 # 自动')
-    for (const name of ['US (1)', 'US #1', 'must_use', 'a -> b', "it's 香港 1"]) {
-      expect(nameProblem(plain, name, '自动')).toBeNull()
-      expect(nameProblem(must, name, '自动')).toBeNull()
-    }
-    expect(nameProblem(plain, 'must_rules', '自动')).toContain('dae')
-    expect(nameProblem(must, 'rules', '自动')).toContain('dae')
-    expect(nameProblem(plain, 'rules', '自动')).toBeNull()
-    expect(nameProblem(plain, 'must_rules', null)).toBeNull()
-    expect(nameProblem(doc, 'must_rules', '自动')).toBeNull()
-  })
 })
 
 describe('reading', () => {
-  it('takes from the section of Mihomo what its panels hide', () => {
-    expect(group(base, '自动').hidden).toBe(false)
-    expect(group(base, '只有自动').hidden).toBe(true)
-    // In the common part it is no setting.
-    expect(group(base.replace('tolerance: 50', 'hidden: true'), '自动').hidden).toBe(false)
-  })
-
   it('finds the nodes of the library that connect through a group', () => {
     const doc = parseDoc(`proxy-providers:
   a: {type: http, url: mio://sources/a}
@@ -221,12 +197,14 @@ describe('editing', () => {
   })
 
   it('deletes a group and cleans up after it', () => {
-    const out = edit(base, (doc) => deleteGroup(doc, { index: 1, name: '自动' }, 'DIRECT'))!
+    const out = edit(base, (doc, shared) =>
+      deleteGroup(doc, shared, { index: 1, name: '自动' }, 'DIRECT'),
+    )!
     const doc = parseDoc(out)
     expect(namedItems(doc, 'proxy-groups').map((g) => g.name)).toEqual(['节点选择', '只有自动'])
     expect(group(out, '节点选择').proxies).toEqual(['A', 'DIRECT'])
     // The list became empty: the key goes.
-    expect(out).toContain('- {name: 只有自动, type: select, mihomo: {hidden: true}}')
+    expect(out).toContain('- {name: 只有自动, type: select, hidden: true}')
     expect(out).toContain('DOMAIN,a.test,DIRECT')
     expect(out).toContain('# 主力')
   })
@@ -241,15 +219,11 @@ proxy-groups:
   - {name: P, type: select, proxies: [A]}
 rules:
   - MATCH,G
-mihomo:
-  # 只给它
-  proxy-groups: {G: {lazy: false}}
-  listeners: [{name: 客厅, type: socks, port: 7000, proxy: G}]
-sing-box:
-  outbounds: [{tag: G, interrupt_exist_connections: true}]
+listeners:
+  - {name: 客厅, type: socks, port: 7000, proxy: G}
 `
     const at = { index: 0, name: 'G' }
-    expect(edit(text, (doc) => deleteGroup(doc, at, 'P'))).toBe(`dns:
+    expect(edit(text, (doc, shared) => deleteGroup(doc, shared, at, 'P'))).toBe(`dns:
   nameserver: [https://1.1.1.1/dns-query#P&h3=true]
 proxy-providers:
   a: {type: http, url: mio://sources/a, dialer-proxy: P}
@@ -257,35 +231,31 @@ proxy-groups:
   - {name: P, type: select, proxies: [A]}
 rules:
   - MATCH,P
-mihomo:
-  listeners: [{name: 客厅, type: socks, port: 7000, proxy: P}]
+listeners:
+  - {name: 客厅, type: socks, port: 7000, proxy: P}
 `)
     // Without one, that is left for the check to find.
-    expect(edit(text, (doc) => deleteGroup(doc, at, ''))).toContain('  - MATCH,G\n')
+    expect(edit(text, (doc, shared) => deleteGroup(doc, shared, at, ''))).toContain('  - MATCH,G\n')
   })
 
   it('forgets a deleted group wherever others name it', () => {
     const text = `proxy-groups:
   - {name: G, type: select, proxies: [A]}
-  - {name: P, type: select, proxies: [G, A], default-selected: G, sing-box: {default: G}}
+  - {name: P, type: select, proxies: [G, A], default-selected: G}
   - name: Q
-    type: select
+    type: fallback
     proxies: [A]
-    sing-box:
-      default: G
-      interrupt_exist_connections: true
-    mihomo: {proxies: [A, G]}
+    # 都不可用时
+    empty-fallback: G
 rules:
   - MATCH,P
 `
-    expect(edit(text, (doc) => deleteGroup(doc, { index: 0, name: 'G' }, ''))).toBe(`proxy-groups:
+    expect(edit(text, (doc, shared) => deleteGroup(doc, shared, { index: 0, name: 'G' }, '')))
+      .toBe(`proxy-groups:
   - {name: P, type: select, proxies: [A]}
   - name: Q
-    type: select
+    type: fallback
     proxies: [A]
-    sing-box:
-      interrupt_exist_connections: true
-    mihomo: {proxies: [A]}
 rules:
   - MATCH,P
 `)
@@ -300,23 +270,23 @@ rules:
   - MATCH,G
 `
     const second = { index: 1, name: 'G' }
-    expect(edit(text, (doc) => renameGroup(doc, second, 'H'))).toBe(
+    expect(edit(text, (doc, shared) => renameGroup(doc, shared, second, 'H'))).toBe(
       text.replace(
         '{name: G, type: select, proxies: [B]}',
         '{name: H, type: select, proxies: [B]}',
       ),
     )
-    expect(edit(text, (doc) => deleteGroup(doc, second, ''))).toBe(
+    expect(edit(text, (doc, shared) => deleteGroup(doc, shared, second, ''))).toBe(
       text.replace('  - {name: G, type: select, proxies: [B]}\n', ''),
     )
     // One without a name is named by nothing.
-    expect(edit(text, (doc) => renameGroup(doc, { index: 2, name: '' }, 'H'))).toBe(
+    expect(edit(text, (doc, shared) => renameGroup(doc, shared, { index: 2, name: '' }, 'H'))).toBe(
       text.replace('{type: select, proxies: [G]}', '{type: select, proxies: [G], name: H}'),
     )
     const alone = text.replace('  - {name: G, type: select, proxies: [B]}\n', '')
-    expect(edit(alone, (doc) => renameGroup(doc, { index: 0, name: 'G' }, 'H'))).toBe(
-      alone.replaceAll('G', 'H'),
-    )
+    expect(
+      edit(alone, (doc, shared) => renameGroup(doc, shared, { index: 0, name: 'G' }, 'H')),
+    ).toBe(alone.replaceAll('G', 'H'))
   })
 
   it('shows what is written, also when it is no number', () => {
@@ -335,22 +305,5 @@ rules:
       '  - name: 节点选择 副本\n    type: select\n    proxies: [自动, A, DIRECT]',
     )
     expect(out.match(/# 主力/g)).toHaveLength(1)
-  })
-})
-
-describe('hasSetting', () => {
-  const having = (groups: string[]) =>
-    [
-      { type: 'select', strategy: '' },
-      { type: 'url-test', strategy: 'round-robin' },
-      { type: 'load-balance', strategy: '' },
-      { type: 'load-balance', strategy: 'Round-Robin' },
-    ].map((group) => hasSetting(group, { groups }))
-
-  it('goes by the type of a group, and by how it balances load', () => {
-    expect(having([])).toEqual([true, true, true, true])
-    expect(having(['url-test', 'load-balance'])).toEqual([false, true, true, true])
-    expect(having(['consistent-hashing'])).toEqual([false, false, true, false])
-    expect(having(['round-robin'])).toEqual([false, false, false, true])
   })
 })

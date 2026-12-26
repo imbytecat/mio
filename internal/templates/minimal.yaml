@@ -6,6 +6,10 @@ allow-lan: false
 mode: rule
 log-level: info
 ipv6: false
+unified-delay: true
+tcp-concurrent: true
+geo-auto-update: true
+geo-update-interval: 24
 profile:
   store-selected: true
   store-fake-ip: true
@@ -13,8 +17,10 @@ profile:
 sniffer:
   enable: true
   sniff:
-    TLS: {}
-    HTTP: {}
+    TLS:
+      ports: [ 443, 8443 ]
+    HTTP:
+      ports: [ 80, 8080-8880 ]
 
 # 域名使用境内 DoH 解析。已知的境外域名换用境外 DoH，查询遵循分流规则。
 dns:
@@ -86,16 +92,3 @@ rules:
       - GEOSITE,cn,DIRECT
       - GEOIP,CN,DIRECT
   - MATCH,默认出口
-
-# 仅在输出为 Mihomo 时使用的设置。
-mihomo:
-  unified-delay: true
-  tcp-concurrent: true
-  geo-auto-update: true
-  geo-update-interval: 24
-  sniffer:
-    sniff:
-      TLS:
-        ports: [ 443, 8443 ]
-      HTTP:
-        ports: [ 80, 8080-8880 ]

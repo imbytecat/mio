@@ -2,13 +2,11 @@ package profile
 
 import (
 	"fmt"
-	"reflect"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/imbytecat/mio/internal/node"
-	"github.com/imbytecat/mio/internal/yaml/tree"
 )
 
 // settingsProblems is what Check says about the settings of a config, less
@@ -16,18 +14,18 @@ import (
 func settingsProblems(t *testing.T, text string) []string {
 	t.Helper()
 	var out []string
-	for _, d := range mustParse(t, text).Place(nil).Check() {
-		misplaced := strings.Contains(d.Message, "不是通用设置") || strings.Contains(d.Message, "不需要 geox-url")
-		if (d.Fix == FixAdopt) != misplaced {
+	for _, d := range mustParse(t, text).Place(nil).Check(nothingYet) {
+		if (d.Fix == FixAdopt) != strings.Contains(d.Message, "不需要 geox-url") {
 			t.Errorf("fix %q for %s", d.Fix, d.Message)
 		}
-		out = append(out, d.Level+": "+d.Message)
+		if d.Message != "未设置 MATCH 规则，未匹配的连接将直连" {
+			out = append(out, d.Level+": "+d.Message)
+		}
 	}
 	return out
 }
 
 func TestCheckSettings(t *testing.T) {
-	const own = " 不是通用设置。Mihomo 的设置请移到 mihomo 部分"
 	for _, tc := range []struct {
 		text string
 		want []string
@@ -36,31 +34,38 @@ func TestCheckSettings(t *testing.T) {
 allow-lan: on
 mode: Rule
 ipv6:
+unified-delay: true
+find-process-mode: Always
 profile: {store-selected: true}
 hosts: {a.test: [1.1.1.1, 2.2.2.2], '*.b.test': 1.1.1.1, c.test: a.test}
 external-ui: ""
-sniffer: {enable: true, sniff: {TLS: {}, HTTP: }}
-dns: {enable: true, enhanced-mode: fake-ip, nameserver-policy: {'+.a.test': [1.1.1.1]}, fallback-filter: {geoip: false}}
-tun: {stack: gVisor, include-uid: [1, 2]}
-mihomo: {tcp-concurrent: true, dns: {cache-algorithm: arc}}
-sing-box: {log: {timestamp: true}}
-dae: {global: {lan_interface: br0}}
+external-controller-cors: {allow-origins: ["*"]}
+sniffer: {enable: true, sniff: {TLS: {ports: [443, 8000-9000]}, HTTP: }, skip-domain: [Mijia Cloud], skip-src-address: [10.0.0.0/8]}
+dns: {enable: true, enhanced-mode: fake-ip, nameserver: [1.1.1.1], nameserver-policy: {'+.a.test': [1.1.1.1]}, fallback-filter: {geoip: false}, cache-algorithm: arc}
+tun: {stack: gVisor, include-uid: [1, 2], include-uid-range: ["1000:2000"], include-mac-address: ["00:11:22:33:44:55"]}
+ntp: {enable: true, server: time.test}
+experimental: {quic-go-disable-gso: true}
+listeners: [{name: in, type: mixed, port: 80,443/8000-9000, listen: 127.0.0.1, users: [{username: a, password: b}]}]
+tunnels: ["tcp/udp,127.0.0.1:1,a.test:1", {network: [tcp], address: "127.0.0.1:2", target: "a.test:1", proxy: A}]
 proxy-groups:
-  - {name: A, type: select, proxies: [DIRECT], interval: '300', tolerance: 50, mihomo: {hidden: true}, dae: {policy: fixed(0)}}
+  - {name: A, type: select, proxies: [DIRECT], interval: '300', tolerance: 50, hidden: true, expected-status: 200/204}
 `, nil},
-		{`tcp-concurrent: true
-dns: {cache-algorithm: arc, fallback-filter: {geoip: true, extra: 1}}
-sniffer:
-  sniff:
-    TLS: {ports: [443]}
+		// What nobody knows may be new in Mihomo, or mistyped.
+		{`mixd-port: 7890
+brand-new: {a: 1}
+dns: {cache-algoritm: arc, fallback-filter: {geoip: true, extra: 1}}
+sniffer: {sniff: {TLS: {port: [443]}}}
 proxy-groups:
-  - {name: A, type: select, proxies: [DIRECT], hidden: true}
+  - {name: A, type: select, proxies: [DIRECT], hiden: true, own: 1}
+listeners: [{name: in, type: socks, port: 1, whatever: 1}]
 `, []string{
-			"error: tcp-concurrent" + own,
-			"error: dns.cache-algorithm" + own,
-			"error: dns.fallback-filter.extra" + own,
-			"error: sniffer.sniff.TLS.ports" + own,
-			"error: 策略组「A」的 hidden" + own,
+			"warning: mixd-port 不是已知的设置，是否应为 mixed-port？",
+			"warning: brand-new 不是已知的设置，会原样交给 Mihomo",
+			"warning: dns.cache-algoritm 不是已知的设置，是否应为 cache-algorithm？",
+			"warning: dns.fallback-filter.extra 不是已知的设置，会原样交给 Mihomo",
+			"warning: sniffer.sniff.TLS.port 不是已知的设置，是否应为 ports？",
+			"warning: 策略组「A」的 hiden 不是已知的设置，是否应为 hidden？",
+			"warning: 策略组「A」的 own 不是已知的设置，会原样交给 Mihomo",
 		}},
 		{`mixed-port: "7890"
 ipv6: maybe
@@ -73,7 +78,7 @@ socks-port: 65536
 routing-mark: -1
 tun: {stack: fast, include-uid: [a], exclude-uid: [1, 4294967296]}
 proxy-groups:
-  - {name: A, type: load-balance, proxies: [DIRECT], strategy: random, interval: often}
+  - {name: A, type: load-balance, proxies: [DIRECT], strategy: random, interval: often, lazy: "true"}
 `, []string{
 			"error: mixed-port 需要是整数，不加引号",
 			"error: ipv6 需要是 true 或 false",
@@ -83,12 +88,35 @@ proxy-groups:
 			"error: dns 需要是一组键值",
 			"error: hosts 需要是一组键值",
 			"error: tun.stack 需要是 system、gvisor、mixed 或 mips",
-			"error: tun.include-uid 需要是整数列表",
-			"error: tun.exclude-uid 需要是 0 到 4294967294 之间的整数",
+			"error: tun.include-uid 中的「a」需要是整数",
+			"error: tun.exclude-uid 中的「4294967296」需要是 0 到 4294967294 之间的整数",
 			"error: socks-port 需要是 0 到 65535 之间的整数",
 			"error: routing-mark 需要是 0 到 4294967295 之间的整数",
 			"error: 策略组「A」的 strategy 需要是 consistent-hashing、round-robin 或 sticky-sessions",
-			"error: 策略组「A」的 interval 需要是整数，不加引号",
+			"error: 策略组「A」的 interval 需要是整数",
+			"error: 策略组「A」的 lazy 需要是 true 或 false，不加引号",
+		}},
+		// Mihomo does without some of what it cannot read.
+		{`global-client-fingerprint: chrome
+external-doh-server: dns-query
+geosite-matcher: fast
+geodata-loader: fast
+tls: {client-auth-type: maybe}
+dns: {cache-algorithm: fifo}
+tun: {dns-mode: maybe}
+proxy-groups:
+  - {name: A, type: select, proxies: [DIRECT], routing-mark: 1, interface-name: en0, dialer-proxy: B}
+`, []string{
+			"warning: global-client-fingerprint 不起作用，请在节点上设置 client-fingerprint",
+			"warning: external-doh-server 需要是以 / 开头的路径，例如 /dns-query，否则不起作用",
+			"warning: geosite-matcher 需要是 succinct、mph 或 hybrid，否则不起作用",
+			"error: geodata-loader 需要是 memconservative、memc 或 standard",
+			"warning: tls.client-auth-type 需要是 request、require-any、verify-if-given 或 require-and-verify，否则不起作用",
+			"warning: dns.cache-algorithm 需要是 lru 或 arc，否则不起作用",
+			"warning: tun.dns-mode 需要是 hijack、native 或 disabled，否则不起作用",
+			"warning: 策略组「A」的 routing-mark 不起作用，请在节点上设置",
+			"warning: 策略组「A」的 interface-name 不起作用，请在节点上设置",
+			"warning: 策略组「A」的 dialer-proxy 不起作用，请在节点上设置",
 		}},
 		// Keys that hold anchors are no settings, as long as they are only
 		// there for the rest of the config.
@@ -96,27 +124,19 @@ proxy-groups:
 auto: &auto {<<: *base, interval: 300}
 old: &old {a: 1}
 older: &older {<<: *old}
-listeners: [{users: &users [a]}, {users: *users}]
 proxy-groups:
   - {<<: *auto, name: A, proxies: [DIRECT]}
 `, []string{
 			"warning: old 中的锚点未被引用，不会写入输出",
 			"warning: older 中的锚点未被引用，不会写入输出",
-			"error: listeners" + own,
 		}},
-		// Settings of Mihomo are that with an anchor, too.
+		// Settings are settings with an anchor, too.
 		{`tcp-concurrent: &on true
 sniffer: {enable: *on}
-tunnels: &tunnels [tcp,127.0.0.1:1,a.test:1,DIRECT]
-experimental: {quic-go-disable-gso: &off true}
+tunnels: &tunnels ["tcp,127.0.0.1:1,a.test:1,DIRECT"]
 geox-url: &geo {geoip: "https://a.test/geoip.dat"}
-`, []string{
-			"error: tcp-concurrent" + own,
-			"error: tunnels" + own,
-			"error: experimental" + own,
-			"error: GEO 数据库由 Mio 统一下载，地址在规则库中设置，配置中不需要 geox-url",
-		}},
-		// Clients read names in one case.
+`, []string{"error: GEO 数据库由 Mio 统一下载，地址在规则库中设置，配置中不需要 geox-url"}},
+		// Mihomo reads names in one case.
 		{`hosts: {A.test: 1.1.1.1, a.test: 1.1.1.1, b.test: 1.1.1.1}
 dns: {nameserver-policy: {Example.com: 1.1.1.1, "geosite:cn": 1.1.1.1, example.com: 8.8.8.8}}
 `, []string{
@@ -124,18 +144,21 @@ dns: {nameserver-policy: {Example.com: 1.1.1.1, "geosite:cn": 1.1.1.1, example.c
 			"error: hosts 中的「a.test」与「A.test」是同一个名称",
 		}},
 		// Merged settings count like any others.
-		{`base: &base {cache-algorithm: arc, ipv6: true}
-dns: {<<: *base, enable: true}
-`, []string{"error: dns.cache-algorithm" + own}},
-		// Texts that clients cannot read, or read as something else.
+		{`base: &base {cache-algorithm: [arc], ipv6: true}
+dns: {<<: *base, enable: true, nameserver: [1.1.1.1]}
+`, []string{"error: dns.cache-algorithm 需要是 lru 或 arc"}},
+		// Texts that Mihomo cannot read, or reads as something else.
 		{`external-controller: 9090.test
+external-ui-name: ../ui
 authentication: ["me:secret", nobody]
+skip-auth-prefixes: [10.0.0.0/33]
 hosts: {a..b: 1.1.1.1, c.test: "", d.test: [1.1.1.1, e.test], f.test: g.test, g.test: f.test}
-sniffer: {sniff: {FTP: {}, TLS: 443}}
-tun: {auto-redirect: true, auto-route: false, route-address: [1.1.1.1, 1.1.1.1/33], inet4-address: 172.19.0.1/32}
+sniffer: {sniff: {FTP: {}, TLS: 443, QUIC: {ports: [https]}}, skip-domain: ["geosite:"], skip-dst-address: [a.test]}
+tun: {auto-redirect: true, auto-route: false, route-address: [1.1.1.1, 1.1.1.1/33], inet6-address: fd00::1/126, include-uid-range: ["2:1"], include-mac-address: [a]}
 geox-url: {geoip: "https://a.test/geoip.dat"}
 dns:
   default-nameserver: [223.5.5.5, dns.test]
+  enable: true
   nameserver: []
   respect-rules: true
   fallback: [8.8.8.8, h3://a.test]
@@ -144,20 +167,26 @@ dns:
   fake-ip-filter: ['+.lan', '+.', 'a.test,b.test', 'geosite:cn', 'rule-set:gone', 'DOMAIN,a.test,real-ip']
   nameserver-policy: {'geosite:': 1.1.1.1, 'a.test, +.b.test': {}, 'rule-set:gone,a:b': 'http://1.1.1.1'}
 proxy-groups:
-  - {name: A, type: select, proxies: [DIRECT], url: cp.test, tolerance: 65536}
+  - {name: A, type: select, proxies: [DIRECT], url: cp.test, tolerance: 65536, expected-status: ok}
 rule-providers: {'a:b': {type: http, url: 'mio://rulesets/a'}}
 `, []string{
 			"error: external-controller 需要是「IP:端口」或「:端口」",
+			"error: external-ui-name 需要是配置目录里的一个子目录，例如 ui",
 			"error: authentication 中的「nobody」需要是「用户名:密码」",
+			"error: skip-auth-prefixes 中的「10.0.0.0/33」需要是 IP 网段，例如 10.0.0.0/8",
 			"error: hosts 中的「a..b」需要是域名，例如 www.example.com 或 +.example.com",
-			"error: hosts.c.test 需要是 IP 地址或另一个域名",
 			"error: hosts.d.test 填写多个值时，都需要是 IP 地址",
 			"error: hosts 中的域名互相指向：f.test → g.test → f.test",
 			"error: sniffer.sniff 中的「FTP」需要是 HTTP、TLS 或 QUIC",
-			"error: sniffer.sniff.TLS 需要是一组键值，例如 {}",
+			"error: sniffer.sniff.TLS 需要是一组键值",
+			"error: sniffer.sniff.QUIC.ports 中的「https」需要是端口或端口范围，例如 443 或 8000-9000",
+			"error: sniffer.skip-domain 中的「geosite:」需要是域名、geosite:分类 或 rule-set:规则集",
+			"error: sniffer.skip-dst-address 中的「a.test」需要是 IP 网段、geoip:分类 或 rule-set:规则集",
 			"error: tun.auto-redirect 需要同时启用 auto-route",
 			"error: tun.route-address 中的「1.1.1.1/33」需要是 IP 网段，例如 10.0.0.0/8",
-			"error: tun.inet4-address 需要是文本列表",
+			"error: tun.inet6-address 需要是文本列表",
+			"error: tun.include-uid-range 中的「2:1」需要是「起始:结束」，例如 1000:2000",
+			"error: tun.include-mac-address 中的「a」需要是 MAC 地址，例如 00:11:22:33:44:55",
 			"error: GEO 数据库由 Mio 统一下载，地址在规则库中设置，配置中不需要 geox-url",
 			"error: dns.default-nameserver 中的「dns.test」需要是用 IP 填写的 DNS 服务器，例如 223.5.5.5",
 			"error: dns.nameserver 至少需要一个服务器",
@@ -166,16 +195,18 @@ rule-providers: {'a:b': {type: http, url: 'mio://rulesets/a'}}
 			"error: dns.fake-ip-range 需要是 IPv4 网段，至少包含 8 个地址，例如 198.18.0.1/16",
 			"error: dns.fake-ip-filter 中的「+.」需要是域名、geosite:分类 或 rule-set:规则集",
 			"error: dns.fake-ip-filter 中的「a.test,b.test」需要是域名、geosite:分类 或 rule-set:规则集",
-			"error: dns.fake-ip-filter 使用的规则集「gone」不存在",
+			"error: dns.fake-ip-filter 第 5 项：规则集「gone」不存在",
 			"error: dns.fake-ip-filter 中的「DOMAIN,a.test,real-ip」需要是域名、geosite:分类 或 rule-set:规则集",
 			"error: dns.nameserver-policy 中的「geosite:」需要是域名、geosite:分类 或 rule-set:规则集，多个用逗号分隔",
 			"error: dns.nameserver-policy.a.test, +.b.test 需要是 DNS 服务器，例如 223.5.5.5、tls://dns.alidns.com 或 https://doh.pub/dns-query",
-			"error: dns.nameserver-policy 使用的规则集「gone」不存在",
-			"error: 规则集「a:b」的名称包含冒号，不能用在 dns.nameserver-policy 中，请先重命名",
+			"error: dns.nameserver-policy.rule-set:gone,a:b：规则集「gone」不存在",
 			"error: 策略组「A」的 url 需要是以 http:// 或 https:// 开头的网址",
 			"error: 策略组「A」的 tolerance 需要是 0 到 65535 之间的整数",
+			"error: 策略组「A」的 expected-status 需要是状态码，例如 204、200/204 或 200-299",
 		}},
 		{`dns:
+  enable: true
+  nameserver: [1.1.1.1]
   enhanced-mode: Fake-IP
   fake-ip-filter-mode: Rule
   fake-ip-filter: ['domain-suffix,lan,Real-IP', '+.lan', 'IP-CIDR,1.1.1.1/32,real-ip', 'DOMAIN,a.test,DIRECT', 'RULE-SET,gone,real-ip', 'MATCH,fake-ip']
@@ -183,15 +214,12 @@ rule-providers: {'a:b': {type: http, url: 'mio://rulesets/a'}}
 			"error: dns.fake-ip-filter 中的「+.lan」需要是按域名匹配的规则，例如 DOMAIN-SUFFIX,lan,real-ip",
 			"error: dns.fake-ip-filter 中的「IP-CIDR,1.1.1.1/32,real-ip」需要是按域名匹配的规则，例如 DOMAIN-SUFFIX,lan,real-ip",
 			"error: dns.fake-ip-filter 中的「DOMAIN,a.test,DIRECT」需要是按域名匹配的规则，例如 DOMAIN-SUFFIX,lan,real-ip",
-			"error: dns.fake-ip-filter 使用的规则集「gone」不存在",
+			"error: dns.fake-ip-filter 第 5 项：规则集「gone」不存在",
 		}},
-		// Sets the section of Mihomo has are there for the sniffer in it.
-		{`mihomo:
-  sniffer: {skip-domain: ['rule-set:mine', 'rule-set:gone,given']}
-  +rule-providers: {mine: {type: http}}
-rule-providers: {given: {type: http, url: 'mio://rulesets/a'}}
-`, []string{"error: mihomo.sniffer.skip-domain 使用的规则集「gone」不存在"}},
-		{"dns: {fake-ip-filter-mode: rule}", []string{"error: dns.fake-ip-filter-mode 为 rule 时，需要在 fake-ip-filter 中填写规则"}},
+		{"dns: {enable: true, nameserver: [1.1.1.1], fake-ip-filter-mode: rule, fake-ip-range: ''}", nil},
+		{"dns: {enable: true, nameserver: [1.1.1.1], enhanced-mode: fake-ip, fake-ip-range: '', fake-ip-range6: 'fd00::1/64'}", nil},
+		{"dns: {enable: true, nameserver: [1.1.1.1], enhanced-mode: fake-ip, fake-ip-range: ''}", []string{"error: dns.fake-ip-range 为空时，需要启用 ipv6 并填写 fake-ip-range6"}},
+		{"dns: {enable: true, nameserver: [1.1.1.1], enhanced-mode: fake-ip, fake-ip-filter-mode: rule}", []string{"error: dns.fake-ip-filter-mode 为 rule 时，需要在 fake-ip-filter 中填写规则"}},
 		{"tun: {mtu: 1279, device: my tun}\n", []string{"error: tun.mtu 至少为 1280。关闭 ipv6 后可以更小",
 			"warning: 网卡名称「my tun」不能在 Linux 上使用：最多 15 个字节，不能包含空格、斜杠和冒号"}},
 		{"ipv6: false\ntun: {mtu: 67, device: 名字很长的网卡}\n", []string{"error: tun.mtu 至少为 68",
@@ -205,7 +233,7 @@ socks-port: 7891
 redir-port: 0
 tproxy-port: 7891
 external-controller: 192.168.1.1:7890
-dns: {enable: true, listen: ":7890"}
+dns: {enable: true, listen: ":7890", nameserver: [1.1.1.1]}
 `, []string{
 			"error: port 与 mixed-port 使用了同一个端口 7890",
 			"error: tproxy-port 与 socks-port 使用了同一个端口 7891",
@@ -225,7 +253,45 @@ secret: a
 `, []string{"error: external-controller 与 mixed-port 使用了同一个端口 7890"}},
 		{"mixed-port: 7890\nallow-lan: true\nbind-address: 192.168.1.1\nexternal-controller: localhost:7890\n", nil},
 		{"external-controller: :9090\n", []string{"warning: external-controller 允许其他设备访问，请设置密钥（secret）"}},
-		// What a group draws its members with, which would be ignored.
+		// Listeners and tunnels, all of which Mihomo has to be able to read.
+		{`mixed-port: 7890
+listeners:
+  - {type: socks, port: 1}
+  - {name: a, type: socks, port: 7890}
+  - {name: a, type: http, port: 2}
+  - {name: b, port: 3}
+  - {name: c, type: sock, port: 4}
+  - {name: d, type: socks, port: many, listen: a.test}
+  - {name: e, type: socks, port: 5, rule: gone, proxy: Gone}
+  - {name: f, type: hysteria2, port: 6, obfs: {proxy: Gone}, users: {proxy: x}}
+  - {name: g, type: tun, route-address-set: [gone]}
+  - {type: http, port: 8}
+  - [socks]
+  - {name: h, type: frob}
+tunnels: ["tcp,127.0.0.1:1", "tcp,127.0.0.1:7,a.test:1,Gone", {network: [icmp], address: "127.0.0.1:8", target: "a.test:1", proxy: Gone}, 5]
+ntp: {enable: true, server: time.test, dialer-proxy: Gone}
+`, []string{
+			"error: 监听器「a」的 port 与 mixed-port 使用了同一个端口 7890",
+			"error: 监听器「a」的名称重复，每个监听器需要不同的 name",
+			"error: 监听器「b」缺少 type",
+			"warning: 监听器「c」的类型「sock」不是已知的类型，是否应为 socks？",
+			"error: 监听器「d」的 listen 需要是 IP 地址",
+			"error: 监听器「d」的 port 需要是端口，例如 7890、80,443 或 8000-9000",
+			"error: 监听器「e」的 proxy：出口「Gone」不存在",
+			"error: 监听器「e」的 rule：子规则「gone」不存在",
+			"error: 监听器「f」的 obfs.proxy：出口「Gone」不存在",
+			"error: 监听器「g」的 route-address-set 第 1 项：规则集「gone」不存在",
+			"error: listeners 第 10 项的名称重复，每个监听器需要不同的 name",
+			"error: listeners 第 11 项需要是一组键值",
+			"warning: 监听器「h」的类型「frob」不是已知的类型，会原样交给 Mihomo",
+			"error: tunnels 第 1 项需要是「网络,监听地址,目标地址,出口」，例如 tcp/udp,127.0.0.1:6553,8.8.8.8:53,DIRECT",
+			"error: tunnels 第 2 项：出口「Gone」不存在",
+			"warning: tunnels 第 3 项的 network 中的「icmp」需要是 tcp 或 udp，否则不起作用",
+			"error: tunnels 第 3 项的 proxy：出口「Gone」不存在",
+			"error: tunnels 第 4 项需要是「网络,监听地址,目标地址,出口」，例如 tcp/udp,127.0.0.1:6553,8.8.8.8:53,DIRECT",
+			"error: ntp.dialer-proxy：出口「Gone」不存在",
+		}},
+		// What a group draws its members with.
 		{`proxy-groups:
   - {name: A, type: select, proxies: DIRECT}
   - {name: 2024-01-01, type: select, proxies: [2024-01-02, A], filter: [港, 日], exclude-filter: {a: 1}, empty-fallback: [A], default-selected: [A]}
@@ -237,16 +303,15 @@ secret: a
 			"error: 策略组「2024-01-01」的 empty-fallback 需要是单个值",
 			"error: 策略组「2024-01-01」的 default-selected 需要是单个值",
 			"error: 策略组「2024-01-01」的成员「2024-01-02」不存在",
+			"error: 策略组「C」的 include-all 需要是 true 或 false，不加引号",
 			"warning: 配置中没有可用的节点，需要代理的连接会直连",
 		}},
-		{"mihomo: true\nproxy-groups:\n  - {name: A, type: select, proxies: [DIRECT], dae: [a]}\n", []string{
-			"error: mihomo 部分需要是一组键值", "error: dae 部分需要是一组键值"}},
 	} {
 		got := settingsProblems(t, tc.text)
 		slices.Sort(got)
 		slices.Sort(tc.want)
 		if !slices.Equal(got, tc.want) {
-			t.Errorf("%s\n got %q\nwant %q", tc.text, got, tc.want)
+			t.Errorf("%s\n got\n%s\nwant\n%s", tc.text, strings.Join(got, "\n"), strings.Join(tc.want, "\n"))
 		}
 	}
 }
@@ -263,10 +328,10 @@ dns:
     b..test: 1.1.1.1
 `)
 	var got []string
-	for _, d := range c.Place(nil).Check() {
+	for _, d := range c.Place(nil).Check(nothingYet) {
 		got = append(got, fmt.Sprintf("%d %v", d.Line, d.Path))
 	}
-	if want := []string{"3 [dns nameserver 1]", "8 [dns nameserver-policy b..test]", "7 [dns nameserver-policy a.test 1]"}; !slices.Equal(got, want) {
+	if want := []string{"3 [dns nameserver 1]", "7 [dns nameserver-policy a.test 1]", "8 [dns nameserver-policy b..test]"}; !slices.Equal(got, want) {
 		t.Errorf("got %q, want %q", got, want)
 	}
 }
@@ -277,7 +342,7 @@ dns:
   nameserver: ["https://1.1.1.1/dns-query#h3=true&ecs=1.2.3.0/24&disable-qtype-65=true", "https://1.1.1.1/dns-query#H3=true&US=1&DIRECT", 1.1.1.1#skip-cert-verify=false]
 `)
 	var got []string
-	for _, d := range c.Place(nil).Check() {
+	for _, d := range c.Place(nil).Check(nothingYet) {
 		got = append(got, fmt.Sprintf("%s %d %v %s", d.Level, d.Line, d.Path, d.Message))
 	}
 	want := []string{"warning 3 [dns nameserver 1] DNS 服务器「https://1.1.1.1/dns-query#H3=true&US=1&DIRECT」的参数 H3、US 无法识别，不会生效"}
@@ -302,13 +367,13 @@ rules:
   - MATCH,Proxy
 `)
 	want := []string{
-		"error 3 [dns default-nameserver 0] DNS 服务器「1.1.1.1#en0」的出口「en0」不存在。网卡名称请写在 mihomo 部分的 dns 中",
-		"error 4 [dns nameserver 5] DNS 服务器「tls://a.test#Gone」的出口「Gone」不存在。网卡名称请写在 mihomo 部分的 dns 中",
-		"error 6 [dns nameserver-policy a.test 1] DNS 服务器「1.1.1.1#美 1」的出口「美 1」不存在。网卡名称请写在 mihomo 部分的 dns 中",
+		"error 3 [dns default-nameserver 0] DNS 服务器「1.1.1.1#en0」的出口「en0」不存在。如果这是网卡的名称，请写成 #interface-name=en0",
+		"error 4 [dns nameserver 5] DNS 服务器「tls://a.test#Gone」的出口「Gone」不存在。如果这是网卡的名称，请写成 #interface-name=Gone",
+		"error 6 [dns nameserver-policy a.test 1] DNS 服务器「1.1.1.1#美 1」的出口「美 1」不存在。如果这是网卡的名称，请写成 #interface-name=美 1",
 	}
 	check := func(placed *Placed) []string {
 		var out []string
-		for _, d := range placed.Check() {
+		for _, d := range placed.Check(nothingYet) {
 			out = append(out, fmt.Sprintf("%s %d %v %s", d.Level, d.Line, d.Path, d.Message))
 		}
 		return out
@@ -326,45 +391,57 @@ rules:
 
 func TestSyntaxes(t *testing.T) {
 	// What each reads, and how it goes into the file; "" for what is none.
-	for name, texts := range map[string]map[string]string{
-		"url": {"https://a.test/x?y": "https://a.test/x?y", "http://[::1]:80": "http://[::1]:80", "ftp://a.test": "", "https://": "", "https://:1": "", "a.test": ""},
-		"listen": {"127.0.0.1:9090": "127.0.0.1:9090", ":53": ":53", "*:53": ":53", "localhost:53": "127.0.0.1:53", "[::]:53": "[::]:53",
+	for is, texts := range map[*syntax]map[string]string{
+		urlText: {"https://a.test/x?y": "https://a.test/x?y", "http://[::1]:80": "http://[::1]:80", "ftp://a.test": "", "https://": "", "https://:1": "", "a.test": ""},
+		listenText: {"127.0.0.1:9090": "127.0.0.1:9090", ":53": ":53", "*:53": ":53", "localhost:53": "127.0.0.1:53", "[::]:53": "[::]:53",
 			"a.test:53": "", "1.1.1.1": "", "1.1.1.1:0": "", "1.1.1.1:65536": "", "::1": "", "[fe80::1%en0]:53": ""},
-		"bind":   {"*": "*", "192.168.1.1": "192.168.1.1", "::": "[::]", "[::1]": "[::1]", "a.test": "", "1.1.1.1:1": ""},
-		"user":   {"a:b": "a:b", "a:": "a:", "a:b:c": "a:b:c", "a": "", ":b": ""},
-		"origin": {"*": "*", "https://a.test/": "https://a.test", "https://*.a.test": "https://*.a.test", "tauri://localhost": "tauri://localhost", "a.test": "", "https://a.test/x": "", "https://": ""},
-		"hijack": {"any:53": "any:53", "tcp://any:53": "tcp://any:53", "[::]:53": "[::]:53", "any": "", "53": "", "any:0": "", "tls://any:853": "", "a.test:53": ""},
-		"prefix": {"10.0.0.0/8": "10.0.0.0/8", "10.0.0.1": "10.0.0.1/32", "::1": "::1/128", "10.0.0.0/33": "", "a": ""},
-		"tun4":   {"172.19.0.1/30": "172.19.0.1/30", "172.19.0.1/31": "", "172.19.0.1": "", "fd00::1/64": ""},
-		"tun6":   {"fd00::1/126": "fd00::1/126", "fd00::1/127": "", "172.19.0.1/30": ""},
-		"pool4":  {"198.18.0.1/29": "198.18.0.1/29", "198.18.0.1/30": ""},
-		"pool6":  {"fd00::1/125": "fd00::1/125", "fd00::1/126": ""},
-		"server": {" 1.1.1.1 ": "1.1.1.1", "https://a.test/q#A": "https://a.test/q#A", "ts://a": "ts://a", "a b": "",
+		bindText:   {"*": "*", "192.168.1.1": "192.168.1.1", "::": "[::]", "[::1]": "[::1]", "a.test": "", "1.1.1.1:1": ""},
+		loginText:  {"a:b": "a:b", "a:": "a:", "a:b:c": "a:b:c", "a": "", ":b": ""},
+		originText: {"*": "*", "https://a.test/": "https://a.test", "https://*.a.test": "https://*.a.test", "tauri://localhost": "tauri://localhost", "a.test": "", "https://a.test/x": "", "https://": ""},
+		pathText:   {"/dns-query": "/dns-query", "dns-query": ""},
+		folderText: {"ui": "ui", "ui/x": "ui/x", "../ui": "", "/ui": ""},
+		statusText: {"204": "204", "200/204": "200/204", "200-299/304": "200-299/304", "*": "*", "299-200": "299-200", "ok": "", "200-": "", "70000": ""},
+		hijackText: {"any:53": "any:53", "tcp://any:53": "tcp://any:53", "[::]:53": "[::]:53", "any": "", "53": "", "any:0": "", "tls://any:853": "", "a.test:53": ""},
+		prefixText: {"10.0.0.0/8": "10.0.0.0/8", "10.0.0.1": "10.0.0.1/32", "::1": "::1/128", "10.0.0.0/33": "", "a": ""},
+		card6Text:  {"fd00::1/126": "fd00::1/126", "fd00::1/127": "", "172.19.0.1/30": ""},
+		pool4Text:  {"198.18.0.1/29": "198.18.0.1/29", "198.18.0.1/30": ""},
+		pool6Text:  {"fd00::1/125": "fd00::1/125", "fd00::1/126": ""},
+		macText:    {"00:11:22:33:44:55": "00:11:22:33:44:55", "00-11-22-33-44-55": "00-11-22-33-44-55", "a": ""},
+
+		portsText:     {"443": "443", "8000-9000": "8000-9000", "0": "", "65536": "", "1,2": "", "https": "", "": ""},
+		uidRangeText:  {"1:2": "1:2", "2:1": "", "1": "", "1:": "", "1-2": ""},
+		portRangeText: {"1:2": "1:2", "1:65536": ""},
+		manyPortsText: {"443": "443", "80,443/8000-9000": "80,443/8000-9000", "80, 443": "80, 443", "": "", ",": "", "a": ""},
+		snifferText:   {"http": "HTTP", "Quic": "QUIC", "SSH": ""},
+
+		hostText:   {"1.1.1.1": "1.1.1.1", "::1": "::1", "B.Test.": "b.test", "lan": "lan", "localhost": "", "*.b.test": "", "fe80::1%en0": "", "1.1.1.1/8": ""},
+		domainText: {"A.Test": "a.test", "+.中文.test": "+.xn--fiq228c.test", "*": "*", "+.*.a": "+.*.a", ".a.test": ".a.test", "PDC._msDCS.*.*": "pdc._msdcs.*.*", "+.": "", "a.": "", "a*.test": "", "a.+.test": "", "https://a.test": "", " a": ""},
+		serverText: {" 1.1.1.1 ": "1.1.1.1", "https://a.test/q#A": "https://a.test/q#A", "ts://a": "ts://a", "a b": "",
 			"1.1.1.1#&A&&h3=true&": "1.1.1.1#A&h3=true", "1.1.1.1#": "1.1.1.1"},
-		"bootstrap": {"1.1.1.1": "1.1.1.1", "1.1.1.1#A&": "1.1.1.1#A", "https://1.1.1.1/q": "https://1.1.1.1/q", "system": "system", "a.test": "", "dhcp://en0": "", "rcode://success": ""},
-		"domain":    {"A.Test": "a.test", "+.中文.test": "+.xn--fiq228c.test", "*": "*", "+.*.a": "+.*.a", ".a.test": ".a.test", "PDC._msDCS.*.*": "pdc._msdcs.*.*", "+.": "", "a.": "", "a*.test": "", "a.+.test": "", "https://a.test": "", " a": ""},
-		"names":     {"A.test, +.b.test ,": "a.test,+.b.test", "GeoSite:cn, !us@ads": "geosite:cn,!us@ads", "rule-set:My Set": "rule-set:My Set", "geosite:": "", ",": "", "a b": ""},
-		"filter":    {"*.lan": "*.lan", "geosite:cn,us": "geosite:cn,us", "a.test,b.test": "", "DOMAIN,a.test,real-ip": ""},
-		"fake rule": {"DOMAIN-SUFFIX,中文.test,Fake-IP": "DOMAIN-SUFFIX,xn--fiq228c.test,Fake-IP", "match,real-ip": "match,real-ip", "GEOSITE,cn,real-ip": "GEOSITE,cn,real-ip",
+		bootstrapText: {"1.1.1.1": "1.1.1.1", "1.1.1.1#A&": "1.1.1.1#A", "https://1.1.1.1/q": "https://1.1.1.1/q", "system": "system", "a.test": "", "dhcp://en0": "", "rcode://success": ""},
+		tunnelText:    {"tcp/udp,127.0.0.1:1,a.test:1,A": "tcp/udp,127.0.0.1:1,a.test:1,A", "tcp,:1,a.test:1": "tcp,:1,a.test:1", "tcp,:1": "", "icmp,:1,a.test:1": "", "": ""},
+
+		namesText:   {"A.test, +.b.test ,": "a.test,+.b.test", "GeoSite:cn, !us@ads": "geosite:cn,!us@ads", "rule-set:My Set": "rule-set:My Set", "geosite:": "", ",": "", "a b": ""},
+		nameText:    {"*.lan": "*.lan", "geosite:cn,us": "geosite:cn,us", "a.test,b.test": "", "DOMAIN,a.test,real-ip": ""},
+		sniffedText: {"+.lan": "+.lan", "Mijia Cloud": "Mijia Cloud", "rule-set:a,b": "rule-set:a,b", "geosite:": ""},
+		placesText:  {"10.0.0.1": "10.0.0.1/32", "geoip:cn, telegram": "geoip:cn,telegram", "rule-set:a": "rule-set:a", "geosite:cn": "", "a.test": ""},
+		fakeRuleText: {"DOMAIN-SUFFIX,中文.test,Fake-IP": "DOMAIN-SUFFIX,xn--fiq228c.test,Fake-IP", "match,real-ip": "match,real-ip", "GEOSITE,cn,real-ip": "GEOSITE,cn,real-ip",
 			"GEOSITE,cn,DIRECT": "", "GEOIP,cn,real-ip": "", "AND,((DOMAIN,a.test),(DOMAIN,b.test)),real-ip": "", "a.test": "", "DOMAIN-REGEX,[,real-ip": ""},
-		"host":    {"1.1.1.1": "1.1.1.1", "::1": "::1", "B.Test.": "b.test", "lan": "lan", "localhost": "", "*.b.test": "", "fe80::1%en0": "", "1.1.1.1/8": ""},
-		"country": {"CN": "CN", "telegram": "telegram", "!cn": "", "CN,US": "", "": ""},
-		"sniffer": {"http": "HTTP", "Quic": "QUIC", "SSH": ""},
+		countryText:  {"CN": "CN", "telegram": "telegram", "!cn": "", "CN,US": "", "": ""},
+		categoryText: {"gfw": "gfw", "geolocation-!cn": "geolocation-!cn", "!cn": "!cn", "cn@ads": "cn@ads", "cn,gfw": "", "": ""},
 	} {
+		if is.name == "" {
+			t.Errorf("a syntax without a name: %v", texts)
+		}
 		for text, want := range texts {
-			got, ok := syntaxes[name].read(text)
+			got, ok := is.read(text)
 			if ok != (want != "") || ok && got != want {
-				t.Errorf("%s %q: %q %v, want %q", name, text, got, ok, want)
+				t.Errorf("%s %q: %q %v, want %q", is.name, text, got, ok, want)
 			}
 			// What goes into a file is itself read the same.
-			if again, ok := syntaxes[name].read(got); ok && again != got {
-				t.Errorf("%s %q: %q turns into %q", name, text, got, again)
+			if again, ok := is.read(got); ok && again != got {
+				t.Errorf("%s %q: %q turns into %q", is.name, text, got, again)
 			}
-		}
-	}
-	for name := range syntaxes {
-		if syntaxes[name].name == "" {
-			t.Errorf("%s has no name", name)
 		}
 	}
 }
@@ -374,23 +451,23 @@ func TestSyntaxes(t *testing.T) {
 func TestServersOfNetworks(t *testing.T) {
 	c := mustParse(t, `proxies:
   - {name: home, type: Tailscale}
-  - {name: A, type: ss, server: a.test, port: 1, cipher: none, password: a}
+  - {name: A, type: ss, server: a.test, port: 1, cipher: none, password: a, udp: true}
   - {name: lost, type: tailscale, dialer-proxy: Gone}
 proxy-providers:
   a: {type: http, url: mio://sources/a}
 proxy-groups:
   - {name: G, type: select, proxies: [home, A]}
 dns:
+  enable: true
   nameserver: [ts://home, ts://A, 'et://home#G', ts://G]
   fallback: [ts://Gone]
   nameserver-policy: {+.a.test: ts://Office, +.b.test: [ts://office, 1.1.1.1], +.c.test: ts://Gone, +.d.test: ts://lost}
+  direct-nameserver: [ts://home, ts://Gone]
 rules: ['MATCH,G']
-mihomo:
-  dns: {direct-nameserver: [ts://home, ts://Gone]}
 `)
 	check := func(nodes map[string][]node.Summary) []string {
 		var got []string
-		for _, d := range c.Place(nodesOf(nodes)).Check() {
+		for _, d := range c.Place(nodesOf(nodes)).Check(nothingYet) {
 			got = append(got, fmt.Sprintf("%s %d %v %s", d.Level, d.Line, d.Path, d.Message))
 		}
 		return got
@@ -398,14 +475,14 @@ mihomo:
 	want := []string{
 		"error 4 [proxies 2] 节点「lost」的前置代理「Gone」不存在",
 		"error 2 [proxies] 3 个节点直接写在配置里，请先导入节点库",
-		"error 10 [dns nameserver 1] DNS 服务器「ts://A」需要一个 Tailscale 节点，「A」不是",
-		"warning 10 [dns nameserver 2] DNS 服务器「et://home#G」的参数 G 无法识别，不会生效",
-		"error 10 [dns nameserver 2] DNS 服务器「et://home#G」需要一个 EasyTier 节点，「home」不是",
-		"error 10 [dns nameserver 3] DNS 服务器「ts://G」需要一个 Tailscale 节点，「G」不是",
-		"error 11 [dns fallback 0] DNS 服务器「ts://Gone」的节点「Gone」不存在",
-		"error 12 [dns nameserver-policy +.b.test 0] DNS 服务器「ts://office」的节点「office」不存在",
-		"error 12 [dns nameserver-policy +.c.test] DNS 服务器「ts://Gone」的节点「Gone」不存在",
-		"warning 15 [mihomo dns direct-nameserver 1] mihomo 部分使用的出口「Gone」不存在",
+		"error 11 [dns nameserver 1] DNS 服务器「ts://A」需要一个 Tailscale 节点，「A」不是",
+		"warning 11 [dns nameserver 2] DNS 服务器「et://home#G」的参数 G 无法识别，不会生效",
+		"error 11 [dns nameserver 2] DNS 服务器「et://home#G」需要一个 EasyTier 节点，「home」不是",
+		"error 11 [dns nameserver 3] DNS 服务器「ts://G」需要一个 Tailscale 节点，「G」不是",
+		"error 12 [dns fallback 0] DNS 服务器「ts://Gone」的节点「Gone」不存在",
+		"error 13 [dns nameserver-policy +.b.test 0] DNS 服务器「ts://office」的节点「office」不存在",
+		"error 13 [dns nameserver-policy +.c.test] DNS 服务器「ts://Gone」的节点「Gone」不存在",
+		"error 14 [dns direct-nameserver 1] DNS 服务器「ts://Gone」的节点「Gone」不存在",
 	}
 	known := map[string][]node.Summary{"a": {{Name: "Office", Type: "tailscale"}}}
 	if got := check(known); !slices.Equal(got, want) {
@@ -417,22 +494,24 @@ mihomo:
 		}
 	}
 	// The others go on answering.
-	p, err := c.Place(nodesOf(known)).Plan(testSources)
+	out, err := c.Place(nodesOf(known)).Write(testSources)
 	if err != nil {
 		t.Fatal(err)
 	}
-	dns, err := EncodeYAML(tree.Lookup(p.Document(), "dns"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := "nameserver: [ts://home]\nnameserver-policy: {+.a.test: ts://Office, +.b.test: [1.1.1.1]}\n"; string(dns) != want {
-		t.Errorf("got\n%s", dns)
+	const dns = `dns:
+  enable: true
+  nameserver: [ts://home]
+  nameserver-policy: {+.a.test: ts://Office, +.b.test: [1.1.1.1]}
+  direct-nameserver: [ts://home]
+`
+	if !strings.Contains(string(out), dns) {
+		t.Errorf("no\n%s\nin\n%s", dns, out)
 	}
 }
 
-// A plan has the settings the way all clients read them.
+// Settings are written the one way Mihomo reads for sure.
 func TestTidySettings(t *testing.T) {
-	p, err := planned(mustParse(t, `mode: Global
+	out, err := written(mustParse(t, `mode: Global
 secret: ""
 ipv6:
 bind-address: "::"
@@ -440,6 +519,7 @@ external-controller: localhost:9090
 hosts: {A.test: 1.1.1.1, a.test: 2.2.2.2, b.test: 中文.test}
 sniffer: {sniff: {tls: }}
 tun: {stack: gVisor, dns-hijack: [], route-address: [1.1.1.1], device: ""}
+listeners: [{name: in, type: socks, port: 16, users: [{username: 0123, password: 1_000}], listen: }]
 dns:
   enhanced-mode: Fake-IP
   fake-ip-range: ""
@@ -453,64 +533,27 @@ rules: ['MATCH,A']
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := p.Settings
-	if s.Mode != "global" || s.DNS.FakeIPRange != "198.18.0.1/16" || p.Groups[0].Strategy != "round-robin" || s.Tun.DNSHijack == nil || s.DNS.Default != nil {
-		t.Errorf("settings: %+v, group %+v", s, p.Groups[0])
-	}
-	out, err := EncodeYAML(p.Document())
-	if err != nil {
-		t.Fatal(err)
-	}
 	text, _, _ := strings.Cut(string(out), "geox-url:")
 	diff(t, text, `mode: global
+secret: ""
 bind-address: "[::]"
 external-controller: 127.0.0.1:9090
 hosts: {a.test: 1.1.1.1, b.test: xn--fiq228c.test}
-sniffer: {sniff: {TLS: null}}
-tun: {stack: gvisor, dns-hijack: [], route-address: [1.1.1.1/32]}
+sniffer: {sniff: {TLS: {}}}
+tun: {stack: gvisor, dns-hijack: [], route-address: [1.1.1.1/32], device: ""}
+listeners: [{name: in, type: socks, port: 16, users: [{username: 0123, password: 1_000}]}]
 dns:
   enhanced-mode: fake-ip
+  fake-ip-range: ""
   nameserver: ['1.1.1.1']
   fake-ip-filter: [+.lan, 'geosite:cn,us']
   nameserver-policy: {'+.a.test,b.test': 1.1.1.1}
-proxy-groups:
-  - {name: A, type: load-balance, proxies: [DIRECT], strategy: round-robin, interval: '300'}
+`)
+	_, text, _ = strings.Cut(string(out), "proxy-groups:\n")
+	diff(t, text, `  - {name: A, type: load-balance, proxies: [DIRECT], strategy: round-robin, interval: '300'}
 rules:
   - MATCH,A
 `)
-}
-
-func TestReadSettings(t *testing.T) {
-	s := readSettings(mustParse(t, `mixed-port: 7890
-allow-lan: yes
-secret: 123
-profile: {store-selected: false}
-hosts:
-  '*.a.test': 1.1.1.1
-  www.a.test: [2.2.2.2, '::2']
-  +.test: 3.3.3.3
-tun: {enable: false, include-uid: [1, 2]}
-dns:
-  enable: true
-  nameserver-policy: {'geosite:cn': 223.5.5.5, b.test: [1.1.1.1, tls://8.8.8.8]}
-sniffer: {sniff: {QUIC: {}, TLS: {ports: [443]}}}
-`).root)
-	if s.MixedPort != 7890 || !s.AllowLAN || s.Secret != "123" || s.IPv6 != nil || On(s.Cache.Selected, true) || On(s.Tun.Enable, true) || !On(s.DNS.UseHosts, true) {
-		t.Errorf("settings: %+v", s)
-	}
-	// The closest names first.
-	if want := []Entry{{"www.a.test", []string{"2.2.2.2", "::2"}}, {"*.a.test", []string{"1.1.1.1"}}, {"+.test", []string{"3.3.3.3"}}}; !reflect.DeepEqual(s.Hosts, want) {
-		t.Errorf("hosts: %+v", s.Hosts)
-	}
-	if want := []Entry{{"geosite:cn", []string{"223.5.5.5"}}, {"b.test", []string{"1.1.1.1", "tls://8.8.8.8"}}}; !reflect.DeepEqual(s.DNS.Policy, want) {
-		t.Errorf("policy: %+v", s.DNS.Policy)
-	}
-	if want := []Entry{{Key: "QUIC"}, {Key: "TLS"}}; !reflect.DeepEqual(s.Sniffer.Sniff, want) || !slices.Equal(s.Tun.IncludeUID, []int{1, 2}) {
-		t.Errorf("sniff: %+v, uid %v", s.Sniffer.Sniff, s.Tun.IncludeUID)
-	}
-	if s.DNS.FakeIPRange != "198.18.0.1/16" || s.DNS.Filter.GeoIPCode != "CN" {
-		t.Errorf("defaults: %q %q", s.DNS.FakeIPRange, s.DNS.Filter.GeoIPCode)
-	}
 }
 
 // Text that reads like a number or a date stays as it is written.
@@ -521,255 +564,30 @@ rules:
   - {name: 2026-12-24, note: 1_000, rules: [{rule: "DOMAIN,a.test,DIRECT", note: 1e3}]}
   - MATCH,DIRECT
 `)
-	if got := readSettings(c.root).Secret; got != "0123" {
+	if got := textOf(c.setting("secret")); got != "0123" {
 		t.Errorf("secret: %q", got)
 	}
-	if r := c.Rules[0]; r.Group != "2026-12-24" || r.Note != "1e3" || len(c.Place(nil).Check()) > 0 {
-		t.Errorf("rule: %+v, problems %v", r, c.Place(nil).Check())
+	if out := unchecked(t, "secret: 0123\nrules: ['MATCH,DIRECT']\n", geoBase); !strings.HasPrefix(out, "secret: \"0123\"\n") {
+		t.Errorf("written:\n%s", out)
+	}
+	if r := c.Rules[0]; r.Group != "2026-12-24" || r.Note != "1e3" || len(c.Place(nil).Check(nothingYet)) > 0 {
+		t.Errorf("rule: %+v, problems %v", r, c.Place(nil).Check(nothingYet))
 	}
 }
 
-func TestAdoptSettings(t *testing.T) {
-	out := adoptText(t, &library{}, `# 我的配置
-
-mixed-port: 7890
-# 统一延迟
-unified-delay: true
-tcp-concurrent: true # 并发
-ipv6: false
-
-find-process-mode: strict
-
-# 数据库，Mio 自己下载
+// Where Mio has a setting of its own way, the one of a config goes.
+func TestAdoptRemovesGeoAddresses(t *testing.T) {
+	out, err := Adopt([]byte(`mode: rule
+# 自己的镜像
 geox-url:
-  geosite: "https://a.test/geosite.dat"
-
-# 嗅探
-sniffer: # 域名
-  enable: true
-  sniff:
-    HTTP: {ports: [80, 8080], override-destination: true}
-    TLS:
-      ports: [443]
-    QUIC: {}
-  # 跳过
-  skip-domain:
-    - "Mijia Cloud"
-
-dns: {enable: true, cache-algorithm: arc, nameserver: [223.5.5.5]}
-
-# 锚点
-pr: &pr {type: select, proxies: [DIRECT], hidden: true}
-
-ntp:
-  enable: true
-  server: ntp.test
-
-auto: &auto
-  type: url-test
-  # 闲置
-  lazy: false
-  include-all: true
-
-proxy-groups:
-  - {name: A, <<: *pr}
-  # 自动
-  - {name: B, <<: *auto, filter: "港"} # 港
-  - name: C
-    <<: *auto
-    icon: https://a.test/c.png
-
-    filter: "日"
-  # 尾
-  - {name: D, type: select, proxies: [A, B, C]}
-
-rules:
-  - MATCH,A
-`)
-	diff(t, out, `# 我的配置
-
-mixed-port: 7890
-ipv6: false
-
-# 嗅探
-sniffer: # 域名
-  enable: true
-  sniff:
-    HTTP: {}
-    TLS: {}
-    QUIC: {}
-
-dns: {enable: true, nameserver: [223.5.5.5]}
-
-# 锚点
-pr: &pr {type: select, proxies: [DIRECT], mihomo: {hidden: true}}
-
-auto: &auto
-  type: url-test
-  include-all: true
-  mihomo:
-    # 闲置
-    lazy: false
-
-proxy-groups:
-  - {name: A, <<: *pr}
-  # 自动
-  - {name: B, <<: *auto, filter: "港"} # 港
-  - name: C
-    <<: *auto
-
-    filter: "日"
-    mihomo:
-      lazy: false
-      icon: https://a.test/c.png
-  # 尾
-  - {name: D, type: select, proxies: [A, B, C]}
-
-rules:
-  - MATCH,A
-
-mihomo:
-  # 统一延迟
-  unified-delay: true
-  tcp-concurrent: true # 并发
-  find-process-mode: strict
-  sniffer:
-    sniff:
-      HTTP: {ports: [80, 8080], override-destination: true}
-      TLS:
-        ports: [443]
-    # 跳过
-    skip-domain:
-      - "Mijia Cloud"
-  dns: {cache-algorithm: arc}
-  ntp:
-    enable: true
-    server: ntp.test
-`)
-}
-
-// Settings that go leave the comment behind their key in its place.
-func TestAdoptSettingsBelowComments(t *testing.T) {
-	out := adoptText(t, &library{}, `# 参考官方示例
-sniffer:
-  enable: true
-  sniff: # 协议
-    QUIC: # 视频
-      ports: [443]
-    HTTP: # 网页
-      ports: [80, 8080-8880]
-      override-destination: true
-`)
-	diff(t, out, `# 参考官方示例
-sniffer:
-  enable: true
-  sniff: # 协议
-    QUIC: {} # 视频
-    HTTP: {} # 网页
-mihomo:
-  sniffer:
-    sniff:
-      QUIC:
-        ports: [443]
-      HTTP:
-        ports: [80, 8080-8880]
-        override-destination: true
-`)
-}
-
-// A setting of Mihomo that lends its value to others is one all the same.
-func TestAdoptSettingsWithAnchors(t *testing.T) {
-	out := adoptText(t, &library{}, `# 并发
-tcp-concurrent: &on true
-sniffer: {enable: *on}
-keep-alive-interval: &often 30
-geox-url: &geo {geoip: "https://a.test/geoip.dat"}
-proxy-groups:
-  - {name: A, type: url-test, proxies: [DIRECT], interval: *often}
-`)
-	diff(t, out, `sniffer: {enable: true}
-proxy-groups:
-  - {name: A, type: url-test, proxies: [DIRECT], interval: 30}
-mihomo:
-  # 并发
-  tcp-concurrent: true
-  keep-alive-interval: 30
-`)
-	if d := mustParse(t, out).Place(nil).Check(); Errors(d) > 0 {
-		t.Errorf("after adopting: %+v", d)
-	}
-}
-
-func TestAdoptNamesSettings(t *testing.T) {
-	out, err := Adopt([]byte(`tcp-concurrent: true
-dns: {cache-algorithm: arc, fallback-filter: {geoip: true, extra: 1}}
-sniffer: {sniff: {TLS: {ports: [443]}}}
-base: &base {type: select, hidden: true}
-proxy-groups:
-  - {name: A, <<: *base, icon: a}
-  - {name: B, <<: *base}
+  geoip: https://a.test/geoip.dat # 每天更新
+geo-auto-update: true
 `), refuse(t))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"tcp-concurrent", "dns.cache-algorithm", "dns.fallback-filter.extra", "sniffer.sniff.TLS.ports", "策略组的 hidden", "策略组的 icon"}; !slices.Equal(out.Settings, want) {
-		t.Errorf("moved: %q, want %q", out.Settings, want)
+	diff(t, string(out.Text), "mode: rule\ngeo-auto-update: true\n")
+	if want := []string{"geox-url"}; !slices.Equal(out.Removed, want) {
+		t.Errorf("removed %q", out.Removed)
 	}
-}
-
-func TestAdoptSettingsIntoSections(t *testing.T) {
-	// What a section says already stays.
-	out := adoptText(t, &library{}, `mihomo:
-  # 自己的
-  dns: {cache-algorithm: lru}
-  unified-delay: false
-unified-delay: true
-geodata-mode: true
-dns: {cache-algorithm: arc, use-hosts: true, listen-routing-mark: 1}
-proxy-groups:
-  - {name: A, type: select, proxies: [DIRECT], hidden: true, icon: a, mihomo: {hidden: false}}
-`)
-	diff(t, out, `mihomo:
-  # 自己的
-  dns: {cache-algorithm: lru, listen-routing-mark: 1}
-  unified-delay: false
-  geodata-mode: true
-dns: {use-hosts: true}
-proxy-groups:
-  - {name: A, type: select, proxies: [DIRECT], mihomo: {hidden: false, icon: a}}
-`)
-
-	// Merged settings are written out where they have to move, and nothing
-	// else is.
-	out = adoptText(t, &library{}, `base: &base {type: select, hidden: true}
-other: &other {ipv6: true, cache-algorithm: arc}
-dns: {<<: *other, enable: true}
-
-list: &list [DIRECT]
-proxy-groups: [{name: A, <<: [*base, {lazy: true}], proxies: [DIRECT]}, {name: B, type: select, proxies: *list}]
-`)
-	diff(t, out, `dns: {ipv6: true, enable: true}
-
-list: &list [DIRECT]
-proxy-groups: [{name: A, type: select, proxies: [DIRECT], mihomo: {hidden: true, lazy: true}}, {name: B, type: select, proxies: *list}]
-
-mihomo:
-  dns: {cache-algorithm: arc}
-`)
-
-	// What an anchor names stays named, whatever goes from around it.
-	out = adoptText(t, &library{}, `# 全部
-dns: {nameserver: &servers [223.5.5.5], x: 1, <<: {y: 2}}
-# 组
-proxy-groups:
-  - {name: A, type: select, proxies: [DIRECT], sing-box: {servers: *servers}}
-`)
-	diff(t, out, `# 全部
-dns: {nameserver: &servers [223.5.5.5]}
-# 组
-proxy-groups:
-  - {name: A, type: select, proxies: [DIRECT], sing-box: {servers: *servers}}
-mihomo:
-  dns: {x: 1, y: 2}
-`)
 }

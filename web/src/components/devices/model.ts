@@ -2,16 +2,16 @@
 import {
   LaptopIcon,
   MonitorSmartphoneIcon,
-  RouterIcon,
   SmartphoneIcon,
   TabletIcon,
   type LucideIcon,
 } from 'lucide-react'
 
 import { configURL } from '@/lib/api'
+import { copyText } from '@/lib/clipboard'
 import { DATABASES } from '@/lib/geo'
 import { queries, queryClient } from '@/lib/query'
-import type { Device, Target, Visit } from '@/lib/types'
+import type { Device, Visit } from '@/lib/types'
 
 /**
  * Has the lists of devices loaded again after one was changed. Until that is done, they have it the
@@ -37,39 +37,18 @@ export function devicesChanged(saved?: Device) {
 export const isLoopback = (hostname = location.hostname): boolean =>
   hostname === 'localhost' || hostname === '[::1]' || hostname.startsWith('127.')
 
-/** One of the ways a target has to get an address into its clients, filled in. */
-export const fillIn = (template: string, address: string, name: string): string =>
-  template
-    .replaceAll('{address}', address)
-    .replaceAll('{url}', encodeURIComponent(address))
-    .replaceAll('{name}', encodeURIComponent(name))
+/** Copies what a client takes the config of a device in by. */
+export const copyLink = ({ token }: Device) => copyText(configURL(token), '已复制配置链接')
 
-/** What gets the config of a device into its client. An empty one is no way its client has. */
-export interface Ways {
-  address: string
-  link: string
-  code: string
-  command: string
-}
-
-export function waysInto(device: Device, target: Target | undefined, profile: string): Ways {
-  const address = configURL(device.token)
-  const fill = (template = '') => fillIn(template, address, profile)
-  return {
-    address,
-    link: fill(target?.link),
-    code: fill(target?.code),
-    command: fill(target?.command),
-  }
-}
+/** What opens a config in the client of the device it is clicked on, by the name of the profile. */
+export const importLink = (address: string, profile: string): string =>
+  `clash://install-config?url=${encodeURIComponent(address)}&name=${encodeURIComponent(profile)}`
 
 /** Hides the token of a device in a text that others may see on the screen. */
 export const masked = (text: string, { token }: Device): string =>
   text.replaceAll(token, `${token.slice(0, 6)}…`)
 
-export function iconOf({ lastVisit }: Device, target: Target | undefined): LucideIcon {
-  // What takes its config in by a command has no screen.
-  if (target?.command) return RouterIcon
+export function iconOf({ lastVisit }: Device): LucideIcon {
   switch (lastVisit?.client.type) {
     case 'mobile':
       return SmartphoneIcon
@@ -89,24 +68,18 @@ export interface DeviceState {
 
 /** Where a device is with its config, by the last time it asked for it. */
 export function stateOf(
-  { target, lastVisit }: Pick<Device, 'target' | 'lastVisit'>,
+  { lastVisit }: Pick<Device, 'lastVisit'>,
   published: number | null,
 ): DeviceState {
   if (!lastVisit) return { tone: 'quiet', text: '还没有获取过配置' }
   if (lastVisit.error) return { tone: 'error', text: `获取失败：${lastVisit.error}` }
-  if (lastVisit.name !== target) return { tone: 'warning', text: '更换客户端后还没有获取过配置' }
   return lastVisit.version === published
     ? { tone: 'quiet', text: '已是最新' }
     : { tone: 'warning', text: `还在使用第 ${lastVisit.version} 版` }
 }
 
-/** What a device asked for: its config, a Geo database, or one category of it. */
-export function askedFor({ kind, name, version }: Visit, targets: Target[]): string {
-  if (kind === 'config') {
-    const client = targets.find((t) => t.id === name)?.name ?? name
-    return `${client} 配置${version ? ` · 第 ${version} 版` : ''}`
-  }
-  const [, set, code] = /^(geosite|geoip)-(.+)\.srs$/.exec(name) ?? []
-  if (code) return `${set === 'geoip' ? 'GeoIP' : 'GeoSite'} 分类 ${code}`
+/** What a device asked for: its config or a Geo database. */
+export function askedFor({ kind, name, version }: Visit): string {
+  if (kind === 'config') return version ? `配置 · 第 ${version} 版` : '配置'
   return `${DATABASES[name]?.label ?? name} 数据库`
 }

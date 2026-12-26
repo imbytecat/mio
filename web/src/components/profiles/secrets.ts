@@ -1,15 +1,14 @@
-import { isMap, isScalar, isSeq, Scalar, visit, type YAMLMap } from 'yaml'
+import { isMap, isScalar, isSeq, Scalar, type YAMLMap } from 'yaml'
 
 import { plainKey } from '@/lib/config'
 import { str } from '@/lib/yaml/values'
 
-// What tells a credential in a config, whichever kernel it is for and
-// whatever the block it is in is called.
+// What tells a credential in a config, whatever the block it is in is called.
 
 /** Settings, and request headers, that hold a password, a key or who may log in. */
 const CREDENTIAL =
   /(^|-)(passw(or)?d|passphrase|secret|token|uuid|psk|key|key-id|userkey|auth|auth-str|authorization|authentication|credentials?|cookie|username|users)$/
-const PUBLIC = /(public|padding)-key$/
+const PUBLIC = /(public|padding|hash)-key$/
 
 export const isCredentialKey = (key: string) => CREDENTIAL.test(key) && !PUBLIC.test(key)
 
@@ -35,30 +34,9 @@ export function isCredential(key: string, value: unknown): boolean {
 
 const isPrivateKey = (value: unknown) => PRIVATE_KEY.test(str(value))
 
-/** Whether a credential is anywhere in a mapping. */
-export function holdsCredential(map: YAMLMap): boolean {
-  let found = false
-  visit(map, {
-    Pair(_, { key, value }) {
-      if (isCredential(plainKey(key), value)) found = true
-      return found ? visit.BREAK : undefined
-    },
-  })
-  return found
-}
-
-/** What sing-box writes like a node: DNS servers, and DNS rules that name one. */
-const NOT_NODES = new Set(
-  'default dhcp fakeip h3 hosts https local logical mdns quic resolved tailscale tcp tls udp'.split(
-    ' ',
-  ),
-)
-
 /** Whether a mapping describes a node. */
-export function isNode(map: YAMLMap): boolean {
-  const type = str(map.get('type'))
-  return type !== '' && !NOT_NODES.has(type) && str(map.get('server')) !== ''
-}
+export const isNode = (map: YAMLMap): boolean =>
+  str(map.get('type')) !== '' && str(map.get('server')) !== ''
 
 /** Whether a mapping says where nodes come from; that of rules has a behavior. */
 export function isSubscription(map: YAMLMap): boolean {

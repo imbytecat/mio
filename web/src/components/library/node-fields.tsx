@@ -9,8 +9,7 @@ import { Field, PROBLEM } from '@/components/ui/field'
 import { Fold } from '@/components/ui/fold'
 import { Input } from '@/components/ui/input'
 import { Select, Switch } from '@/components/ui/menu'
-import { edit } from '@/lib/config'
-import { parseDoc } from '@/lib/yaml/doc'
+import { edit, parseDoc } from '@/lib/yaml/doc'
 import { bool, str } from '@/lib/yaml/values'
 
 import {

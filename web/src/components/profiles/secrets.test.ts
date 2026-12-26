@@ -6,7 +6,7 @@ import { parseDoc } from '@/lib/yaml/doc'
 import { isCredential, isCredentialKey, linkWarning, looksRandom, withoutLogin } from './secrets'
 
 describe('credentials', () => {
-  it('knows them by their keys, however a kernel writes these', () => {
+  it('knows them by their keys, however these are written', () => {
     for (const key of [
       'password',
       'obfs-password',
@@ -20,13 +20,12 @@ describe('credentials', () => {
       'X-Api-Key',
       'access_token',
       'users',
-      '+users',
-      'secret!',
     ])
       expect(isCredentialKey(plainKey(key)), key).toBe(true)
     for (const key of [
       'public-key',
       'public_key',
+      'hash-key',
       'key_path',
       'skip-auth-prefixes',
       'auth_user',

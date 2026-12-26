@@ -6,7 +6,10 @@ mixed-port: 7890
 allow-lan: false
 mode: rule
 ipv6: false
+find-process-mode: "off"
 log-level: info
+geo-auto-update: true
+geo-update-interval: 24
 profile:
   store-selected: true
   store-fake-ip: true
@@ -15,6 +18,7 @@ hosts:
   "*.localhost": 127.0.0.1
 sniffer:
   enable: true
+  override-destination: false
   sniff:
     TLS: {}
 
@@ -836,11 +840,3 @@ rules:
     rules:
       - GEOIP,CN,🇨🇳 CN
   - MATCH,Proxy
-
-# 仅在输出为 Mihomo 时使用的设置。
-mihomo:
-  find-process-mode: "off"
-  geo-auto-update: true
-  geo-update-interval: 24
-  sniffer:
-    override-destination: false

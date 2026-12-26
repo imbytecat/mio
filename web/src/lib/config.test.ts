@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 
-import { edit, ensureMap, ensureSeq, findNamed, seqOf } from './config'
+import { ensureMap, ensureSeq, findNamed, seqOf } from './config'
 import { newRuleItem, readRules, writeRules } from './rules'
-import { parseDoc } from './yaml/doc'
+import { edit, parseDoc } from './yaml/doc'
 import { setValue } from './yaml/values'
 
 const sample = `# 我的配置

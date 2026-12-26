@@ -47,7 +47,7 @@ func TestBackupAndRestore(t *testing.T) {
 
 	p := f.template("家里", "minimal").Info
 	f.publish(p.Id, p.DraftRev)
-	device := f.device(p.Id, "手机", "mihomo")
+	device := f.device(p.Id, "手机")
 	if resp, _ := f.get("/sub/" + device.Token); resp.StatusCode != 200 {
 		t.Fatalf("device before backup: %d", resp.StatusCode)
 	}
@@ -64,7 +64,7 @@ func TestBackupAndRestore(t *testing.T) {
 	// Replace everything: the old device gets nothing anymore.
 	call(f, f.DeleteProfile, &v1.DeleteProfileRequest{Id: p.Id})
 	other := f.template("别的", "minimal")
-	newer := f.device(other.Info.Id, "平板", "mihomo")
+	newer := f.device(other.Info.Id, "平板")
 	if resp, _ := f.get("/sub/" + device.Token); resp.StatusCode != http.StatusNotFound {
 		t.Fatalf("deleted device: %d", resp.StatusCode)
 	}

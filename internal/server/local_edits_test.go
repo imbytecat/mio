@@ -28,7 +28,7 @@ func TestProfileEditsStayLocalUntilPublish(t *testing.T) {
 		t.Fatalf("empty selection: %s", empty.Draft)
 	}
 	f.publish(p.Info.Id, p.Info.DraftRev)
-	device := f.device(p.Info.Id, "phone", "mihomo")
+	device := f.device(p.Info.Id, "phone")
 	_, before := f.get("/sub/" + device.Token)
 	if !strings.Contains(before, "A-HK") || !strings.Contains(before, "A-JP") {
 		t.Fatal(before)
@@ -54,7 +54,7 @@ rules:
 `, source.Ref(src.Id))
 	saved := f.draft(p.Info.Id, p.Info.DraftRev, draft)
 	ins := saved.Inspection
-	if len(ins.Diagnostics) > 0 || len(ins.Nodes) != 1 || ins.Nodes[0].Name != "Phone-HK" || ins.Providers["selected"].Total != 2 || ins.Providers["selected"].Count != 1 || strings.Join(ins.Groups["Auto"].Members, ",") != "Phone-HK" {
+	if !hasDiagnostic(ins.Diagnostics, v1.Severity_SEVERITY_WARNING, "「Phone-HK」没有开启 UDP") || len(ins.Diagnostics) > 1 || len(ins.Nodes) != 1 || ins.Nodes[0].Name != "Phone-HK" || ins.Providers["selected"].Total != 2 || ins.Providers["selected"].Count != 1 || strings.Join(ins.Groups["Auto"].Members, ",") != "Phone-HK" {
 		t.Fatalf("inspection: %+v", ins)
 	}
 	if _, online := f.get("/sub/" + device.Token); online != before {
@@ -87,7 +87,7 @@ rules:
 	if len(sets) != 0 || len(sources) != 2 || sources[0].Spec.Prefix != "A-" || sources[0].State.Count != 2 {
 		t.Fatalf("library modified: %+v %+v", sets, sources)
 	}
-	for _, replacement := range []string{"filter: '['", "filter: no-match", "override: {udp: 42}", "override: {dialer-proxy: unknown}", "override: {proxy-name: [{pattern: '(', target: 'x'}]}", "exclude-filter: [x]"} {
+	for _, replacement := range []string{"filter: '['", "filter: no-match", "override: {udp: maybe}", "override: {dialer-proxy: unknown}", "override: {proxy-name: [{pattern: '(', target: 'x'}]}", "exclude-filter: [x]"} {
 		invalid := strings.Replace(draft, "filter: ^A-HK$\n    override:\n      proxy-name:\n        - {pattern: ^A-, target: \"\"}\n      additional-prefix: Phone-\n      udp: false", replacement, 1)
 		report := f.inspect(invalid)
 		if !hasDiagnostic(report.Diagnostics, v1.Severity_SEVERITY_ERROR, "") {

@@ -30,9 +30,8 @@ import { flush, isDirty, markPublished, useEditor, useSyntaxError } from '@/stor
 
 import { Changes } from './changes'
 import { CodeEditor } from './code-editor'
+import { DraftPreviewButton } from './output-preview'
 import { DiagnosticList, goTo } from './problems'
-import { TargetDifferences } from './targets/differences'
-import { DraftPreviewButton } from './targets/output-preview'
 
 export const usePublish = create<{ open: boolean; setOpen: (open: boolean) => void }>((set) => ({
   open: false,
@@ -77,9 +76,8 @@ function Publish({ close }: { close: () => void }) {
     void flush().then(() => setSettled(true))
   }, [])
 
-  // Finds what publishing would, which waits for every source as well and has
-  // to have a file for every client of the profile.
-  const found = queries.inspection(text, { profileId, wait: true })
+  // Finds what publishing would, which waits for every source as well.
+  const found = queries.inspection(text, { wait: true })
   const check = useQuery({ ...found, enabled: settled, staleTime: 0, gcTime: 0 })
   const inspection = check.data
 
@@ -200,7 +198,6 @@ function Publish({ close }: { close: () => void }) {
               ) : (
                 <Changes before={published} after={text} />
               )}
-              <TargetDifferences targets={inspection.targets ?? []} onOpen={close} />
               {!first && !unchanged && (
                 <details className="group min-w-0">
                   <summary className="flex cursor-pointer list-none items-center gap-1 text-xs text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden">

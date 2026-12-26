@@ -2,7 +2,6 @@ import { useQuery } from '@tanstack/react-query'
 import { HistoryIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
 
-import { useTargets } from '@/components/targets/targets'
 import { Awaiting } from '@/components/ui/awaiting'
 import { DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Facts } from '@/components/ui/item'
@@ -16,7 +15,6 @@ import { askedFor } from './model'
 
 /** What a device asked for, the latest first. */
 export function VisitsDialog({ device }: { device: Device }) {
-  const targets = useTargets().data ?? []
   const visits = useQuery({
     queryKey: ['visits', device.id],
     queryFn: () => api.visits(device.id),
@@ -36,7 +34,7 @@ export function VisitsDialog({ device }: { device: Device }) {
         {visits.data.map((v, i) => (
           <li key={`${v.at}-${i}`} className="grid gap-0.5 px-5 py-2.5">
             <div className="flex items-baseline justify-between gap-3">
-              <span className="min-w-0 truncate text-sm">{askedFor(v, targets)}</span>
+              <span className="min-w-0 truncate text-sm">{askedFor(v)}</span>
               <time
                 className="shrink-0 text-xs text-muted-foreground tabular-nums"
                 title={timeAgo(v.at)}

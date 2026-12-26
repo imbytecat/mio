@@ -31,7 +31,14 @@ var (
 	testIP = geotest.GeoIP(map[string][]string{"cn": {"1.0.1.0/24", "2001:db8::/32"}, "private": {"10.0.0.0/8"}})
 )
 
-func mustParse(t *testing.T, text string) *Config {
+// nothingYet is what Mio has while everything is still on its way.
+var nothingYet = Sources{
+	RuleSet: func(RuleProvider) (*ruleset.Set, error) { return nil, errors.New("正在下载") },
+	GeoSite: func() (*geo.Site, error) { return nil, errors.New("正在下载") },
+	GeoIP:   func() (*geo.IP, error) { return nil, errors.New("正在下载") },
+}
+
+func mustParse(t testing.TB, text string) *Config {
 	t.Helper()
 	c, err := Parse([]byte(text))
 	if err != nil {
@@ -54,7 +61,6 @@ func TestParseRule(t *testing.T) {
 		{line: "domain-suffix, google.com ,Proxy", condition: "DOMAIN-SUFFIX,google.com", target: "Proxy"},
 		{line: "IP-CIDR,1.1.1.0/24,DIRECT,no-resolve", condition: "IP-CIDR,1.1.1.0/24,no-resolve", target: "DIRECT"},
 		{line: "AND,((DOMAIN,a.com),(NETWORK,udp)),REJECT", condition: "AND,((DOMAIN,a.com),(NETWORK,udp))", target: "REJECT"},
-		{line: "SUB-RULE,(NETWORK,tcp),web", err: "当前不支持子规则（SUB-RULE）"},
 		{line: "MATCH,Proxy", condition: "MATCH", target: "Proxy"},
 		// "- |" with the rule on the next line.
 		{line: "MATCH,Proxy\n", condition: "MATCH", target: "Proxy"},
@@ -71,7 +77,7 @@ func TestParseRule(t *testing.T) {
 		{line: "IP-ASN,abc,DIRECT", err: "ASN 需要是数字"},
 		{line: "  ", err: "规则是空的"},
 	} {
-		r := ParseRule(tc.line)
+		r := parseRule(tc.line)
 		if tc.err != "" || r.Err != "" {
 			if tc.err == "" || !strings.Contains(r.Err, tc.err) {
 				t.Errorf("%q: error %q, want %q", tc.line, r.Err, tc.err)
@@ -90,7 +96,7 @@ func nodesOf(lists map[string][]node.Summary) map[string][]node.Node {
 	for provider, list := range lists {
 		out[provider] = []node.Node{}
 		for _, s := range list {
-			n := node.Node{"name": s.Name, "type": cmp.Or(s.Type, "socks5"), "server": "1.1.1.1", "port": 1}
+			n := node.Node{"name": s.Name, "type": cmp.Or(s.Type, "socks5"), "server": "1.1.1.1", "port": 1, "udp": true}
 			if s.Dialer != "" {
 				n["dialer-proxy"] = s.Dialer
 			}
@@ -110,6 +116,71 @@ func placedNodes(c *Config, nodes map[string][]string) *Placed {
 		}
 	}
 	return c.Place(nodesOf(known))
+}
+
+// placed places the nodes sources have, by their IDs, as the providers want
+// them.
+func placed(c *Config, sources map[string][]node.Node) (*Placed, error) {
+	nodes := map[string][]node.Node{}
+	for _, p := range c.ProxyProviders {
+		id, _ := p.Library()
+		outcomes, err := node.Process(sources[id], p.Processing)
+		if err != nil {
+			return nil, err
+		}
+		nodes[p.Name] = node.Kept(outcomes)
+	}
+	return c.Place(nodes), nil
+}
+
+// written is the file of a config with the nodes sources have.
+func written(c *Config, sources map[string][]node.Node, src Sources) ([]byte, error) {
+	p, err := placed(c, sources)
+	if err != nil {
+		return nil, err
+	}
+	return p.Write(src)
+}
+
+// deviceOf is a device while its file is being made.
+func deviceOf(t testing.TB, c *Config, sources map[string][]node.Node, src Sources) *device {
+	t.Helper()
+	p, err := placed(c, sources)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := p.device(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return d
+}
+
+// groupsIn are the members of the groups in a file.
+func groupsIn(t testing.TB, out []byte) map[string][]string {
+	t.Helper()
+	var doc struct {
+		Groups []struct {
+			Name    string
+			Proxies []string
+		} `yaml:"proxy-groups"`
+	}
+	if err := yaml.Unmarshal(out, &doc); err != nil {
+		t.Fatal(err)
+	}
+	groups := map[string][]string{}
+	for _, g := range doc.Groups {
+		groups[g.Name] = g.Proxies
+	}
+	return groups
+}
+
+func texts(n *yaml.Node) []string {
+	var out []string
+	for _, item := range tree.Items(n) {
+		out = append(out, item.Value)
+	}
+	return out
 }
 
 func TestCheck(t *testing.T) {
@@ -156,7 +227,9 @@ dns:
   fake-ip-filter: ["rule-set:dns"]
   nameserver-policy: {"rule-set:policy,more": 1.1.1.1}
 sub-rules:
-  web: [MATCH,DIRECT]
+  web: ["MATCH,DIRECT", "DOMAIN,a.com,DIRECT"]
+  around: ["SUB-RULE,(NETWORK,udp),again", "MATCH,PASS-RULE"]
+  again: ["SUB-RULE,(NETWORK,tcp),around", "DOMAIN,b.com,nothing"]
 rules:
   - DOMAIN-SUFFIX,google.com,G1
   - RULE-SET,ads,G1
@@ -178,9 +251,9 @@ rules:
 `)
 	// Where the nodes of every source are known, a name is right or wrong. See
 	// below for the others.
-	placed := placedNodes(c, map[string][]string{"机场": {"港 1", "美 1"}, "落地": {"落地 1"}, "idle": {"闲 1"}, "fine": {"好 1", "好 2"},
+	all := placedNodes(c, map[string][]string{"机场": {"港 1", "美 1"}, "落地": {"落地 1"}, "idle": {"闲 1"}, "fine": {"好 1", "好 2"},
 		"sub": nil, "raw": nil, "home": nil, "half": nil, "none": nil, "dev": nil})
-	got := messages(placed.Check())
+	got := messages(all.Check(nothingYet))
 	want := []string{
 		"error: 节点不能命名为内置出口「DIRECT」，无法导入节点库，请修改或删除",
 		"error: 节点「c」：缺少端口，无法导入节点库，请修改或删除",
@@ -208,11 +281,12 @@ rules:
 		"error: 规则集「bad」为设备本地文件，Mio 无法读取，无法导入规则库，请修改或删除",
 		"error: 规则集「more」引用规则库时不支持 interval、behavior，请在规则库管理规则集",
 		"error: 规则集「broken」的规则集地址无效，无法导入规则库，请修改或删除",
-		"error: 当前不支持子规则（sub-rules），请删除",
 		"error: 规则集「nope」不存在",
 		"error: 出口「nowhere」不存在",
 		"error: 未知规则类型 FOO",
-		"error: 当前不支持子规则（SUB-RULE）",
+		"error: 子规则「absent」不存在",
+		"error: 子规则循环调用：around → again → around",
+		"error: 出口「nothing」不存在",
 		"error: 规则集「nested」不存在",
 		"warning: 「例子」匹配不到任何连接：包含中文等文字，而连接中的域名是 xn-- 开头的形式，请使用 DOMAIN 或 DOMAIN-SUFFIX",
 		"warning: 「https://a.com/」匹配不到任何连接：不是有效的域名",
@@ -241,7 +315,7 @@ rules:
 	}
 	// Moving into the libraries fixes what is written into the config.
 	var fixable []string
-	for _, d := range placed.Check() {
+	for _, d := range all.Check(nothingYet) {
 		if d.Fix == FixAdopt {
 			fixable = append(fixable, fmt.Sprintf("%v", d.Path))
 		}
@@ -258,7 +332,7 @@ rules:
 	}
 
 	// A default rule that passes everything on is none.
-	passing := messages(mustParse(t, "rules: ['MATCH,PASS', 'DOMAIN,a.test,DIRECT']").Place(nil).Check())
+	passing := messages(mustParse(t, "rules: ['MATCH,PASS', 'DOMAIN,a.test,DIRECT']").Place(nil).Check(nothingYet))
 	if want := []string{"warning: 未设置 MATCH 规则，未匹配的连接将直连"}; !slices.Equal(passing, want) {
 		t.Errorf("MATCH,PASS: %q, want %q", passing, want)
 	}
@@ -274,11 +348,11 @@ rules:
   - GEOIP,private,家 1
   - MATCH,Proxy
 `)
-	if d := placedNodes(clean, map[string][]string{"sub": {"港 1"}, "home": {"家 1"}}).Check(); len(d) != 0 {
+	if d := placedNodes(clean, map[string][]string{"sub": {"港 1"}, "home": {"家 1"}}).Check(nothingYet); len(d) != 0 {
 		t.Errorf("clean config reported %v", messages(d))
 	}
 	// Until Mio has the nodes of a source, a name may be one of them.
-	if got := messages(placedNodes(clean, map[string][]string{"sub": {"港 1"}}).Check()); !slices.Equal(got, []string{
+	if got := messages(placedNodes(clean, map[string][]string{"sub": {"港 1"}}).Check(nothingYet)); !slices.Equal(got, []string{
 		"warning: 策略组「家」的成员「家 1」不存在，但来源「home」的节点尚未取得，暂无法确认",
 		"warning: 出口「家 1」不存在，但来源「home」的节点尚未取得，暂无法确认",
 	}) {
@@ -293,8 +367,8 @@ proxy-groups:
 rules:
   - MATCH,Proxy
 `)
-	if d := placedNodes(halves, map[string][]string{"sub": {"港 1"}}).Check(); len(d) != 1 || d[0].Fix != FixAdopt ||
-		d[0].Message != "策略组「Proxy」的 include-all-proxies 是 Mihomo 的写法，请改用 include-all" {
+	if d := placedNodes(halves, map[string][]string{"sub": {"港 1"}}).Check(nothingYet); len(d) != 1 || d[0].Fix != FixAdopt ||
+		d[0].Message != "策略组「Proxy」的 include-all-proxies 请改用 include-all" {
 		t.Errorf("include-all-proxies: %+v", d)
 	}
 }
@@ -307,7 +381,7 @@ proxy-groups:
 rules:
   - MATCH,全部
 `)
-	if got, want := messages(c.Place(nil).Check()), []string{"error: 来源「机场」尚未关联节点库，请在「节点」页选择来源"}; !slices.Equal(got, want) {
+	if got, want := messages(c.Place(nil).Check(nothingYet)), []string{"error: 来源「机场」尚未关联节点库，请在「节点」页选择来源"}; !slices.Equal(got, want) {
 		t.Errorf("got %q, want %q", got, want)
 	}
 }
@@ -328,7 +402,7 @@ rules:
   - {name: 空的, rules: []}
   - MATCH,DIRECT
 `)
-	if d := c.Place(nil).Check(); len(d) != 0 {
+	if d := c.Place(nil).Check(nothingYet); len(d) != 0 {
 		t.Errorf("problems: %q", messages(d))
 	}
 	want := []Rule{
@@ -349,19 +423,12 @@ rules:
 			t.Errorf("rule %d: %+v, want %+v", i, got, want[i])
 		}
 	}
-	p, err := planned(c, nil, Sources{})
+	out, err := written(c, nil, nothingYet)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var rules []string
-	for _, r := range p.Rules {
-		rules = append(rules, fmt.Sprintf("%v %s", r.Path, r.Line))
-	}
-	if want := []string{"[rules 0] DOMAIN,a.test,DIRECT", "[rules 1 rules 0] GEOSITE,cn,DIRECT", "[rules 5] MATCH,DIRECT"}; !slices.Equal(rules, want) {
-		t.Errorf("planned: %q, want %q", rules, want)
-	}
-	if got := texts(tree.Lookup(p.Document(), "rules")); !slices.Equal(got, []string{"DOMAIN,a.test,DIRECT", "GEOSITE,cn,DIRECT", "MATCH,DIRECT"}) {
-		t.Errorf("document: %q", got)
+	if got := texts(tree.Lookup(parsed(t, string(out)), "rules")); !slices.Equal(got, []string{"DOMAIN,a.test,DIRECT", "GEOSITE,cn,DIRECT", "MATCH,DIRECT"}) {
+		t.Errorf("written: %q", got)
 	}
 }
 
@@ -374,7 +441,7 @@ proxy-groups:
 rules: ["MATCH,G"]
 `)
 	var got []string
-	for _, d := range c.Place(nil).Check() {
+	for _, d := range c.Place(nil).Check(nothingYet) {
 		if len(d.Path) > 1 && d.Path[0] == "proxy-groups" {
 			got = append(got, d.Message)
 		}
@@ -398,7 +465,7 @@ func TestBrokenRules(t *testing.T) {
   - MATCH,DIRECT
 `)
 	var got []string
-	for _, d := range c.Place(nil).Check() {
+	for _, d := range c.Place(nil).Check(nothingYet) {
 		got = append(got, fmt.Sprintf("%d %v %s", d.Line, d.Path, d.Message))
 	}
 	want := []string{
@@ -423,7 +490,7 @@ func TestParseKeepsGoingAfterStructuralErrors(t *testing.T) {
 	if len(c.Rules) != 1 {
 		t.Fatalf("rules not read after a broken section")
 	}
-	if got := messages(c.Place(nil).Check()); !slices.Contains(got, "error: proxies 需要是列表") {
+	if got := messages(c.Place(nil).Check(nothingYet)); !slices.Contains(got, "error: proxies 需要是列表") {
 		t.Errorf("got %v", got)
 	}
 	if _, err := Parse([]byte("rules: [\n")); err == nil {
@@ -558,16 +625,17 @@ func TestEmptyGroupsInUse(t *testing.T) {
 		group   string
 		message string
 	}{
-		"rules: ['MATCH,Entry']\n":                                                {},
-		"rules: ['DOMAIN,a.com,None', 'MATCH,Entry']\n":                           {"None", "warning: 策略组「None」没有成员，经过它的连接会直连"},
-		"rules: [{rule: 'DOMAIN,a.com,None', disabled: true}, 'MATCH,Entry']\n":   {},
-		"rules: ['MATCH,Entry']\ndns: {nameserver: ['1.1.1.1#Nested']}\n":         {"Nested", "warning: 策略组「Nested」没有成员，经过它的连接会直连"},
-		"rules: ['MATCH,Entry']\nmihomo: {tunnels: ['tcp,:1,a.com:1,Useless']}\n": {"Useless", "warning: 策略组「Useless」没有成员，经过它的连接会直连"},
-		"rules: ['MATCH,Spare']\n":                                                {},
+		"rules: ['MATCH,Entry']\n":                                              {},
+		"rules: ['DOMAIN,a.com,None', 'MATCH,Entry']\n":                         {"None", "warning: 策略组「None」没有成员，经过它的连接会直连"},
+		"rules: [{rule: 'DOMAIN,a.com,None', disabled: true}, 'MATCH,Entry']\n": {},
+		"rules: ['MATCH,Entry']\nsub-rules: {a: ['DOMAIN,a.com,None']}\n":       {"None", "warning: 策略组「None」没有成员，经过它的连接会直连"},
+		"rules: ['MATCH,Entry']\ndns: {nameserver: ['1.1.1.1#Nested']}\n":       {"Nested", "warning: 策略组「Nested」没有成员，经过它的连接会直连"},
+		"rules: ['MATCH,Entry']\ntunnels: ['tcp,:1,a.com:1,Useless']\n":         {"Useless", "warning: 策略组「Useless」没有成员，经过它的连接会直连"},
+		"rules: ['MATCH,Spare']\n":                                              {},
 	} {
 		c := mustParse(t, emptyGroups+use)
 		var got []string
-		for _, m := range messages(placedNodes(c, map[string][]string{"sub": {"HK-1"}, "late": {"JP-1"}}).Check()) {
+		for _, m := range messages(placedNodes(c, map[string][]string{"sub": {"HK-1"}, "late": {"JP-1"}}).Check(nothingYet)) {
 			if strings.Contains(m, "没有成员") {
 				got = append(got, m)
 			}
@@ -575,14 +643,11 @@ func TestEmptyGroupsInUse(t *testing.T) {
 		if strings.Join(got, "\n") != want.message {
 			t.Errorf("%s: %q, want %q", use, got, want.message)
 		}
-		plan, err := planned(c, nodesOf(map[string][]node.Summary{"s1": {{Name: "HK-1"}}, "s2": {{Name: "JP-1"}}}), Sources{})
+		out, err := written(c, nodesOf(map[string][]node.Summary{"s1": {{Name: "HK-1"}}, "s2": {{Name: "JP-1"}}}), nothingYet)
 		if err != nil {
 			t.Fatal(err)
 		}
-		groups := map[string][]string{}
-		for _, g := range plan.Groups {
-			groups[g.Name] = g.Members
-		}
+		groups := groupsIn(t, out)
 		expect := map[string][]string{"Entry": {"HK", "DIRECT"}, "HK": {"HK-1"}, "Spare": {"HK"}, "Outer": {"Spare"}}
 		if want.group != "" {
 			expect[want.group] = []string{"DIRECT"}
@@ -606,12 +671,12 @@ func TestNoNodes(t *testing.T) {
 		// Nothing is missing where nobody wants any.
 		"proxy-groups: [{name: G, type: select, proxies: [REJECT, DIRECT]}]\nrules: ['MATCH,G']\n": false,
 	} {
-		if got := messages(placedNodes(mustParse(t, text), map[string][]string{"s": nil}).Check()); slices.Contains(got, none) != want {
+		if got := messages(placedNodes(mustParse(t, text), map[string][]string{"s": nil}).Check(nothingYet)); slices.Contains(got, none) != want {
 			t.Errorf("%s: %q", text, got)
 		}
 	}
 	// Those of a source nobody has read yet may still come.
-	if got := messages(placedNodes(mustParse(t, source+group), nil).Check()); slices.Contains(got, none) {
+	if got := messages(placedNodes(mustParse(t, source+group), nil).Check(nothingYet)); slices.Contains(got, none) {
 		t.Errorf("not known: %q", got)
 	}
 }
@@ -635,7 +700,7 @@ proxy-groups:
 rules:
   - MATCH,Proxy
 `)
-	placed := c.Place(nodesOf(map[string][]node.Summary{
+	all := c.Place(nodesOf(map[string][]node.Summary{
 		"机场": {{Name: "HK-1", Type: "ss"}},
 		"落地": {{Name: "EX-1", Type: "ss"}},
 		// Through a node of 落地, so through Dialer as well.
@@ -649,19 +714,19 @@ rules:
 		"Own":     {Members: []string{"EX-1", "HK-1"}},
 		"Listed":  {Members: []string{"RE-1"}},
 	} {
-		if g := placed.Members[group]; !slices.Equal(g.Members, want.Members) || !slices.Equal(g.Through, want.Through) {
+		if g := all.Members[group]; !slices.Equal(g.Members, want.Members) || !slices.Equal(g.Through, want.Through) {
 			t.Errorf("%s = %+v, want %+v", group, g, want)
 		}
 	}
-	if list := messages(placed.Check()); len(list) > 0 {
+	if list := messages(all.Check(nothingYet)); len(list) > 0 {
 		t.Errorf("reported: %q", list)
 	}
 
 	// A group must not list such a node either: Mihomo crashes the first
 	// time it is used.
 	c = mustParse(t, memberLoops)
-	placed = c.Place(nodesOf(map[string][]node.Summary{"机场": {{Name: "HK-1", Type: "ss"}}, "落地": {{Name: "EX-1", Type: "ss"}}}))
-	if list := messages(placed.Check()); !slices.Equal(list, []string{
+	all = c.Place(nodesOf(map[string][]node.Summary{"机场": {{Name: "HK-1", Type: "ss"}}, "落地": {{Name: "EX-1", Type: "ss"}}}))
+	if list := messages(all.Check(nothingYet)); !slices.Equal(list, []string{
 		"error: 节点「EX-1」通过策略组「Dialer」连接，「Dialer」又会经过「Inner」，因此不能作为「Inner」的成员",
 		"error: 节点「EX-1」通过策略组「Dialer」连接，不能作为它的成员",
 		"error: 节点「EX-1」通过策略组「Dialer」连接，「Dialer」又会经过「Empty」，因此不能作为「Empty」的备用出口",
@@ -669,7 +734,7 @@ rules:
 		t.Errorf("loops: %q", list)
 	}
 	for group, want := range map[string][]string{"Inner": {"HK-1"}, "Dialer": {"Inner"}, "Empty": nil} {
-		if got := placed.Members[group]; !slices.Equal(got.Members, want) {
+		if got := all.Members[group]; !slices.Equal(got.Members, want) {
 			t.Errorf("%s = %+v, want %v", group, got, want)
 		}
 	}
@@ -684,9 +749,9 @@ proxy-groups:
   - {name: G, type: select, proxies: [DIRECT], include-all: true, filter: "HK", exclude-filter: "("}
 rules: ['MATCH,G']
 `)
-	placed := c.Place(nodesOf(map[string][]node.Summary{"a": nil, "b": {{Name: "HK-1", Type: "ss"}}}))
+	all := c.Place(nodesOf(map[string][]node.Summary{"a": nil, "b": {{Name: "HK-1", Type: "ss"}}}))
 	var got []string
-	for _, d := range placed.Check() {
+	for _, d := range all.Check(nothingYet) {
 		got = append(got, fmt.Sprintf("%s %d %v %s", d.Level, d.Line, d.Path, d.Message))
 	}
 	want := []string{
@@ -698,8 +763,39 @@ rules: ['MATCH,G']
 	if !slices.Equal(got, want) {
 		t.Errorf("got\n%s", strings.Join(got, "\n"))
 	}
-	if m := placed.Members["G"]; !slices.Equal(m.Members, []string{"DIRECT"}) {
+	if m := all.Members["G"]; !slices.Equal(m.Members, []string{"DIRECT"}) {
 		t.Errorf("members without a filter that can be read: %v", m)
+	}
+}
+
+// What a profile sets for the nodes of a source is written the one way Mihomo
+// reads it. The rest is a mistake, and none of the nodes gets it.
+func TestSourceSettings(t *testing.T) {
+	c := mustParse(t, `proxy-providers:
+  a: {type: http, url: mio://sources/a, override: {ip-version: IPv4-Prefer, interface-name: eth1, routing-mark: 0xff, up: 100M, udp-over-tcp: true}}
+  b: {type: http, url: mio://sources/b, override: {ip-version: ipv5, up: fast, routing-mark: x, override-expr: ["name = 'x'"]}}
+proxy-groups:
+  - {name: G, type: select, include-all: true}
+rules: ['MATCH,G']
+`)
+	want := map[string]any{"ip-version": "ipv4-prefer", "interface-name": "eth1", "routing-mark": 255, "up": "100 Mbps", "udp-over-tcp": true}
+	if got := c.ProxyProviders[0].Extra; !maps.Equal(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+	if got := c.ProxyProviders[1].Extra; got != nil {
+		t.Errorf("mistakes set %v", got)
+	}
+	var got []string
+	for _, d := range placedNodes(c, map[string][]string{"a": {"A"}, "b": {"B"}}).Check(nothingYet) {
+		got = append(got, fmt.Sprintf("%s %d %v %s", d.Level, d.Line, d.Path, d.Message))
+	}
+	if want := []string{
+		"warning 3 [proxy-providers b override ip-version] 来源「b」的 override.ip-version 需要是 dual、ipv4、ipv6、ipv4-prefer 或 ipv6-prefer，否则不起作用",
+		"error 3 [proxy-providers b override up] 来源「b」的 override.up 需要是速度，例如 100 Mbps",
+		"error 3 [proxy-providers b override routing-mark] 来源「b」的 override.routing-mark 需要是整数",
+		"error 3 [proxy-providers b override override-expr] 来源「b」的 override.override-expr 不受支持",
+	}; !slices.Equal(got, want) {
+		t.Errorf("got\n%s", strings.Join(got, "\n"))
 	}
 }
 
@@ -716,18 +812,18 @@ proxy-groups:
 rules:
   - MATCH,G1
 `)
-	placed := placedNodes(c, map[string][]string{"a": {"A1", "A2"}, "b": {"B1"}, "c": {"C1", "C2"}})
+	all := placedNodes(c, map[string][]string{"a": {"A1", "A2"}, "b": {"B1"}, "c": {"C1", "C2"}})
 	want := []string{"error: 前置代理循环：G1 → A1 → G2 → B1 → G1", "error: 来源「c」的节点不能将同一来源的节点设为前置代理"}
-	if got := messages(placed.Check()); !slices.Equal(got, want) {
+	if got := messages(all.Check(nothingYet)); !slices.Equal(got, want) {
 		t.Errorf("got %q, want %q", got, want)
 	}
-	for _, d := range placed.Check() {
+	for _, d := range all.Check(nothingYet) {
 		if len(d.Path) != 2 || d.Path[0] != "proxy-providers" || d.Line == 0 {
 			t.Errorf("place of %q: %v, line %d", d.Message, d.Path, d.Line)
 		}
 	}
-	if _, err := placed.Plan(Sources{}); err == nil || "error: "+err.Error() != want[0] {
-		t.Errorf("planned: %v", err)
+	if _, err := all.Write(nothingYet); err == nil || "error: "+err.Error() != want[0] {
+		t.Errorf("written: %v", err)
 	}
 
 	// A node one group lists is there on purpose, so the other one is without
@@ -741,11 +837,11 @@ proxy-groups:
 rules:
   - MATCH,G1
 `)
-	placed = placedNodes(c, map[string][]string{"a": {"A1"}, "b": {"B1"}})
-	if got := messages(placed.Check()); len(got) > 0 {
+	all = placedNodes(c, map[string][]string{"a": {"A1"}, "b": {"B1"}})
+	if got := messages(all.Check(nothingYet)); len(got) > 0 {
 		t.Errorf("reported: %q", got)
 	}
-	if g := placed.Members["G1"]; !slices.Equal(g.Members, []string{"DIRECT"}) || !slices.Equal(g.Through, []string{"A1", "B1"}) {
+	if g := all.Members["G1"]; !slices.Equal(g.Members, []string{"DIRECT"}) || !slices.Equal(g.Through, []string{"A1", "B1"}) {
 		t.Errorf("G1: %+v", g)
 	}
 }
@@ -762,12 +858,12 @@ func TestManyMembers(t *testing.T) {
 		names[i] = fmt.Sprintf("节点 %d", i)
 	}
 	c, start := mustParse(t, text.String()), time.Now()
-	placed := placedNodes(c, map[string][]string{"a": names})
-	placed.Check()
+	all := placedNodes(c, map[string][]string{"a": names})
+	all.Check(nothingYet)
 	if took := time.Since(start); took > 3*time.Second {
 		t.Errorf("took %v", took)
 	}
-	if n := len(placed.Members["G99"].Members); n != len(names) {
+	if n := len(all.Members["G99"].Members); n != len(names) {
 		t.Errorf("%d members", n)
 	}
 }
@@ -977,7 +1073,7 @@ proxy-groups:
   - {name: Nested, type: select, proxies: [Some]}
   - {name: Library, type: select, use: [s]}
   - {name: Late, type: url-test, use: [late]}
-  - {name: Off, type: select, proxies: [Yes], mihomo: {disable-udp: true}}
+  - {name: Off, type: select, proxies: [Yes], disable-udp: true}
   - {name: Empty, type: select, use: [s], filter: nothing}
   - {name: Round, type: url-test, proxies: [Trip, No]}
   - {name: Trip, type: url-test, proxies: [Round, No]}
@@ -1005,7 +1101,7 @@ rules: ["MATCH,X", "MATCH,REJECT"]
 		{"Nested", "unknown", "「Some」的部分成员不支持 UDP", nil},
 		{"Library", "skipped", "「Lib」没有开启 UDP", nil},
 		{"Late", "taken", "", []string{"Late"}},
-		{"Off", "unknown", "「Off」在 Mihomo 中禁用了 UDP", nil},
+		{"Off", "skipped", "「Off」禁用了 UDP", nil},
 		{"Empty", "taken", "", []string{"Empty"}},
 		{"Round", "unknown", "「Round」的部分成员不支持 UDP", nil},
 	} {
@@ -1027,38 +1123,72 @@ rules: ["MATCH,X", "MATCH,REJECT"]
 	}
 }
 
-// What the other clients do with UDP a node was not to get depends on its type.
-func TestResolveUDPElsewhere(t *testing.T) {
-	c := mustParse(t, `
-proxies:
-  - {name: SS, type: ss, server: a.test, port: 1, cipher: aes-128-gcm, password: p}
-  - {name: Any, type: anytls, server: a.test, port: 1, password: p}
-  - {name: Wire, type: wireguard, server: a.test, port: 1, ip: 10.0.0.2, private-key: k, public-key: k}
-  - {name: Web, type: http, server: a.test, port: 1}
-  - {name: Naive, type: naive, server: a.test, port: 1, udp: true}
-  - {name: Shell, type: ssh, server: a.test, port: 1}
-  - {name: Old, type: ssr, server: a.test, port: 1, cipher: aes-128-cfb, password: p, obfs: plain, protocol: origin}
-  - {name: Mieru, type: mieru, server: a.test, port: 1, username: u, password: p, transport: TCP}
+// Sub-rules are asked in order, like `rules`. What they do not find is left to
+// the rules after the one that asked them.
+func TestResolveSubRules(t *testing.T) {
+	where := func(m RuleMatch) string { return strings.TrimSpace(fmt.Sprintf("%s %d", m.List, m.Index)) }
+	all := func(list []RuleMatch) string {
+		var out []string
+		for _, m := range list {
+			out = append(out, where(m))
+		}
+		return strings.Join(out, ", ")
+	}
+	const lists = `
+proxies: [{name: No, type: ss, server: a.test, port: 1, cipher: aes-128-gcm, password: p}]
 proxy-groups:
-  - {name: First, type: select, proxies: [Any, SS]}
-  - {name: Mixed, type: url-test, proxies: [Any, SS]}
-rules: ["MATCH,X", "MATCH,REJECT"]
-`)
-	for outbound, want := range map[string]string{
-		"SS":    "sing-box 会拒绝这个连接。dae 仍然交给节点，能否连通取决于节点的服务器。",
-		"Any":   "这类节点在 sing-box 和 dae 中不能关闭 UDP，仍然交给节点，能否连通取决于节点的服务器。",
-		"Wire":  "这类节点在 sing-box 中不能关闭 UDP，仍然交给节点，能否连通取决于节点的服务器。",
-		"Web":   "在 sing-box 和 dae 中，这个连接会失败。",
-		"Naive": "在 sing-box 和 dae 中，这个连接会失败。",
-		"Shell": "sing-box 会拒绝这个连接。",
-		"Old":   "dae 仍然交给节点，能否连通取决于节点的服务器。",
-		"Mieru": "",
-		"First": "这类节点在 sing-box 和 dae 中不能关闭 UDP，仍然交给节点，能否连通取决于节点的服务器。",
-		"Mixed": "sing-box 会拒绝这个连接（AnyTLS、WireGuard 和 Tailscale 节点除外）。dae 仍然交给节点，能否连通取决于节点的服务器。",
+  - {name: Skip, type: select, proxies: [PASS, DIRECT]}
+  - {name: Back, type: select, proxies: [PASS-RULE, DIRECT]}
+sub-rules:
+  web: ["DOMAIN,a.test,REJECT", "DOMAIN,b.test,PASS-RULE", "DOMAIN,b.test,DIRECT", "DOMAIN,c.test,PASS", "DOMAIN,c.test,DIRECT", "DOMAIN,d.test,No",
+    "DOMAIN,d.test,DIRECT", "DOMAIN,e.test,Skip", "DOMAIN,e.test,DIRECT", "DOMAIN,f.test,Back", "DOMAIN,f.test,DIRECT"]
+  outer: ["SUB-RULE,(DOMAIN-SUFFIX,test),web", "DOMAIN-SUFFIX,test,COMPATIBLE"]
+  last: ["MATCH,DIRECT"]
+  none: []
+  asks: ["SRC-PORT,1,PASS-RULE", "IP-CIDR,10.0.0.0/8,DIRECT", "DOMAIN,a.test,REJECT"]
+  round: ["SUB-RULE,(DOMAIN,a.test),round", "DOMAIN,a.test,REJECT"]
+  leaves: ["PROCESS-NAME,curl,PASS", "MATCH,REJECT"]
+  within: ["SUB-RULE,(NETWORK,tcp),leaves", "MATCH,DIRECT"]
+`
+	for _, tc := range []struct{ rules, target, network, match, unknown, skipped string }{
+		{"SUB-RULE,(NETWORK,tcp),web; MATCH,DIRECT", "a.test", "tcp", "web 0", "", ""},
+		// Another network, and a name nothing says anything about.
+		{"SUB-RULE,(NETWORK,udp),web; MATCH,DIRECT", "a.test", "tcp", "1", "", ""},
+		{"SUB-RULE,(NETWORK,tcp),web; MATCH,DIRECT", "z.test", "tcp", "1", "", ""},
+		{"SUB-RULE,(NETWORK,tcp),none; MATCH,DIRECT", "a.test", "tcp", "1", "", ""},
+		// PASS-RULE goes on where it is, PASS behind the rule that asked.
+		{"SUB-RULE,(NETWORK,tcp),web; MATCH,DIRECT", "b.test", "tcp", "web 2", "", ""},
+		{"SUB-RULE,(NETWORK,tcp),web; MATCH,DIRECT", "f.test", "tcp", "web 10", "", ""},
+		{"SUB-RULE,(NETWORK,tcp),web; MATCH,DIRECT", "c.test", "tcp", "1", "", ""},
+		{"SUB-RULE,(NETWORK,tcp),web; MATCH,DIRECT", "e.test", "tcp", "1", "", "web 7"},
+		// UDP a node does not take leaves the lists as well.
+		{"SUB-RULE,(DOMAIN-SUFFIX,test),web; MATCH,DIRECT", "d.test", "tcp", "web 5", "", ""},
+		{"SUB-RULE,(DOMAIN-SUFFIX,test),web; MATCH,DIRECT", "d.test", "udp", "1", "", "web 5"},
+		// One list asks another, and goes on if that finds nothing. PASS
+		// leaves both.
+		{"SUB-RULE,(NETWORK,tcp),outer; MATCH,DIRECT", "a.test", "tcp", "web 0", "", ""},
+		{"SUB-RULE,(NETWORK,tcp),outer; MATCH,DIRECT", "z.test", "tcp", "outer 1", "", ""},
+		{"SUB-RULE,(NETWORK,tcp),outer; MATCH,DIRECT", "c.test", "tcp", "1", "", ""},
+		{"SUB-RULE,(NETWORK,tcp),outer; SUB-RULE,(NETWORK,tcp),last; MATCH,REJECT", "c.test", "tcp", "last 0", "", ""},
+		// What only the device knows leaves everything behind it open.
+		{"SUB-RULE,(PROCESS-NAME,curl),web; MATCH,DIRECT", "a.test", "tcp", "1", "web 0", ""},
+		{"SUB-RULE,(PROCESS-NAME,curl),web; MATCH,DIRECT", "z.test", "tcp", "1", "", ""},
+		{"SUB-RULE,(NETWORK,tcp),asks; MATCH,DIRECT", "a.test", "tcp", "asks 2", "asks 1", ""},
+		{"SUB-RULE,(PROCESS-NAME,curl),last; SUB-RULE,(NETWORK,tcp),asks; MATCH,DIRECT", "10.0.0.1", "tcp", "asks 1", "last 0", ""},
+		{"SUB-RULE,(DOMAIN,a.test),round; MATCH,DIRECT", "a.test", "tcp", "round 1", "", ""},
+		// It may have left the list by then, for the next rules.
+		{"SUB-RULE,(NETWORK,tcp),leaves; DOMAIN,b.test,REJECT; DOMAIN,a.test,DIRECT; MATCH,DIRECT", "a.test", "tcp", "leaves 1", "leaves 0, 2", ""},
+		{"SUB-RULE,(NETWORK,tcp),within; MATCH,DIRECT", "a.test", "tcp", "leaves 1", "leaves 0, 1", ""},
+		{"SUB-RULE,(NETWORK,udp),within; MATCH,DIRECT", "a.test", "tcp", "1", "", ""},
 	} {
-		c.Rules[0].Outbound = outbound
-		if res := meets(t, c, "a.test", "udp", nil); len(res.Skipped) != 1 || res.Skipped[0].Elsewhere != want {
-			t.Errorf("%s: %+v, want %s", outbound, res.Skipped, want)
+		c := mustParse(t, lists+"rules: ['"+strings.ReplaceAll(tc.rules, "; ", "', '")+"']")
+		res := meets(t, c, tc.target, tc.network, nil)
+		if res.Match == nil {
+			t.Errorf("%s: %s meets nothing", tc.rules, tc.target)
+			continue
+		}
+		if where(*res.Match) != tc.match || all(res.Unknown) != tc.unknown || all(res.Skipped) != tc.skipped {
+			t.Errorf("%s: %s over %s meets %s, undecided %s, skipped %s", tc.rules, tc.target, tc.network, where(*res.Match), all(res.Unknown), all(res.Skipped))
 		}
 	}
 }
@@ -1108,20 +1238,11 @@ rules:
 	}
 }
 
-// What makes the rules of the common part not the last word.
+// Some modes have no use for rules.
 func TestResolveBeyondRules(t *testing.T) {
-	for text, want := range map[string]string{
-		"mode: rule":   "",
-		"mode: Global": "global",
-		"mode: direct": "direct",
-		"mihomo: {+rules: ['MATCH,DIRECT'], tun: {enable: true}}":                              "mihomo",
-		"mihomo: {dns: {enable: true}}":                                                        "",
-		"mihomo: {mode: global}\nsing-box: {route: {rules+: [{port: 1}]}}":                     "mihomo sing-box",
-		"sing-box: {route: {auto_detect_interface: true}}\ndae: {routing: {fallback: direct}}": "dae",
-	} {
-		res := meets(t, mustParse(t, text), "a.test", "tcp", nil)
-		if got := strings.TrimSpace(res.Mode + " " + strings.Join(res.Clients, " ")); got != want {
-			t.Errorf("%s: %q, want %q", text, got, want)
+	for text, want := range map[string]string{"": "", "mode: rule": "", "mode: Global": "global", "mode: direct": "direct"} {
+		if res := meets(t, mustParse(t, text), "a.test", "tcp", nil); res.Mode != want {
+			t.Errorf("%s: %q, want %q", text, res.Mode, want)
 		}
 	}
 }
@@ -1170,7 +1291,7 @@ func TestParseDestination(t *testing.T) {
 
 // The tester says which entry of a rule set a connection meets.
 func TestResolveInSets(t *testing.T) {
-	c := &Config{Rules: []Rule{ParseRule("RULE-SET,x,DIRECT")}, RuleProviders: []RuleProvider{{Name: "x"}}}
+	c := &Config{Rules: []Rule{parseRule("RULE-SET,x,DIRECT")}, RuleProviders: []RuleProvider{{Name: "x"}}}
 	entryFor := func(set *ruleset.Set, target string) string {
 		host, ip, port, err := ParseDestination(target)
 		if err != nil {
@@ -1221,7 +1342,7 @@ func TestResolveInSets(t *testing.T) {
 
 // A set compared with the source still has the names asked for in it.
 func TestResolveSourceSets(t *testing.T) {
-	c := &Config{Rules: []Rule{ParseRule("RULE-SET,x,DIRECT,src")}, RuleProviders: []RuleProvider{{Name: "x"}}}
+	c := &Config{Rules: []Rule{parseRule("RULE-SET,x,DIRECT,src")}, RuleProviders: []RuleProvider{{Name: "x"}}}
 	set := ruleset.ReadLines([]string{"DOMAIN,a.test", "IP-CIDR,10.0.0.0/8", "SRC-IP-CIDR,9.0.0.0/8"})
 	src := Sources{RuleSet: func(RuleProvider) (*ruleset.Set, error) { return set, nil }}
 	for target, want := range map[string]string{"a.test": "DOMAIN,a.test", "9.9.9.9": "SRC-IP-CIDR,9.0.0.0/8", "b.test": "", "10.0.0.1": ""} {
@@ -1272,74 +1393,63 @@ var testSources = Sources{
 	GeoBase: "https://mio.test/sub/TOKEN/geo",
 }
 
-func TestPlanDocument(t *testing.T) {
+func TestWrite(t *testing.T) {
 	c := mustParse(t, compileSource)
-	out, err := document(c, testNodes, testSources)
+	out, err := written(c, testNodes, testSources)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var doc map[string]any
-	if err := yaml.Unmarshal(out, &doc); err != nil {
-		t.Fatalf("compiled YAML does not parse: %v\n%s", err, out)
-	}
-	text := string(out)
-	if strings.Contains(text, "#") {
-		t.Errorf("comments left:\n%s", text)
-	}
-	if strings.Contains(text, "secret") || strings.Contains(text, "mio://") {
-		t.Errorf("upstream addresses left in the compiled config:\n%s", text)
-	}
-	// Devices get the nodes the provider keeps, and groups that list them.
-	if doc["proxy-providers"] != nil {
-		t.Errorf("proxy providers left: %v", doc["proxy-providers"])
-	}
-	if !strings.Contains(text, "proxies:\n  - {name: HK 1, type: ss, server: 1.1.1.1, port: 1, ") {
-		t.Errorf("nodes not listed:\n%s", text)
-	}
-	if !strings.Contains(text, "  - {name: Proxy, type: select, proxies: [HK 1]}\n") {
-		t.Errorf("group members not listed:\n%s", text)
-	}
-	// Rule sets are for the target to write, from the rules Mio has.
-	if doc["rule-providers"] != nil {
-		t.Errorf("rule providers left: %v", doc["rule-providers"])
-	}
-	p, err := planned(c, testNodes, testSources)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for name, want := range map[string]string{"ads": "DOMAIN-SUFFIX,ads.test DOMAIN,ads.example", "local": "DOMAIN-SUFFIX,example.com"} {
-		if set := p.Set(name); set == nil || said(set.Rules) != want {
-			t.Errorf("set %s: %+v", name, set)
-		}
-	}
-	// Geo databases stay native and come from Mio.
-	if !strings.Contains(text, "- GEOSITE,cn,DIRECT") {
-		t.Errorf("GEOSITE rule changed:\n%s", text)
-	}
-	files, _ := doc["geox-url"].(map[string]any)
-	for _, name := range geo.Names {
-		if files[name] != "https://mio.test/sub/TOKEN/geo/"+name {
-			t.Errorf("geox-url %s = %v", name, files[name])
-		}
+	// Devices get the nodes the provider keeps, groups that list them, and the
+	// rules of sets as Mio has them. Only the Geo databases stay files.
+	const want = `mixed-port: 7890
+geox-url:
+  geoip: https://mio.test/sub/TOKEN/geo/geoip
+  geosite: https://mio.test/sub/TOKEN/geo/geosite
+  mmdb: https://mio.test/sub/TOKEN/geo/mmdb
+  asn: https://mio.test/sub/TOKEN/geo/asn
+proxies:
+  - {name: HK 1, type: ss, server: 1.1.1.1, port: 1, cipher: aes-128-gcm, password: x}
+proxy-groups:
+  - {name: Proxy, type: select, proxies: [HK 1]}
+rule-providers:
+  ads:
+    type: inline
+    behavior: domain
+    payload:
+      - +.ads.test
+      - ads.example
+  local:
+    type: inline
+    behavior: domain
+    payload:
+      - +.example.com
+rules:
+  - RULE-SET,ads,REJECT
+  - RULE-SET,local,DIRECT
+  - GEOSITE,cn,DIRECT
+  - MATCH,Proxy
+`
+	if string(out) != want {
+		t.Errorf("got\n%s\nwant\n%s", out, want)
 	}
 }
 
-func TestPlanErrors(t *testing.T) {
+func TestWriteErrors(t *testing.T) {
 	missing := testSources
 	missing.RuleSet = func(RuleProvider) (*ruleset.Set, error) { return nil, errors.New("尚未成功下载") }
-	if _, err := planned(mustParse(t, compileSource), testNodes, missing); err == nil || err.Error() != "规则集「ads」尚未成功下载" {
+	if _, err := written(mustParse(t, compileSource), testNodes, missing); err == nil || err.Error() != "规则集「ads」尚未成功下载" {
 		t.Errorf("missing rule list: %v", err)
 	}
-	if _, err := planned(mustParse(t, compileSource), nil, testSources); err == nil || err.Error() != "所有节点来源都没有可用节点" {
+	if _, err := written(mustParse(t, compileSource), nil, testSources); err == nil || err.Error() != "所有节点来源都没有可用节点" {
 		t.Errorf("empty subscription: %v", err)
 	}
-	if _, err := mustParse(t, compileSource).Place(nil).Plan(testSources); err == nil || err.Error() != "「airport」的节点尚未就绪" {
+	if _, err := mustParse(t, compileSource).Place(nil).Write(testSources); err == nil || err.Error() != "「airport」的节点尚未就绪" {
 		t.Errorf("nodes not known: %v", err)
 	}
 }
 
 // Sources change after a config is published. Devices get what is left of it.
-func TestPlanWithoutWhatIsGone(t *testing.T) {
+func TestWriteWithoutWhatIsGone(t *testing.T) {
 	const config = `proxy-providers:
   airport: {type: http, url: mio://sources/airport}
   other: {type: http, url: mio://sources/other}
@@ -1348,25 +1458,32 @@ proxy-groups:
   - {name: Q, type: select, proxies: [HK 9], empty-fallback: HK 8}
 dns:
   nameserver: ["https://a.test/dns-query#HK 9&h3=true", "1.1.1.1#P", 8.8.8.8]
+listeners:
+  - {name: in, type: socks, port: 1, proxy: HK 9}
+tunnels: ["tcp,127.0.0.1:1,a.test:1,HK 9", "tcp,127.0.0.1:2,a.test:1,HK 1"]
+sub-rules:
+  x: ["DOMAIN,c.test,HK 9", "DOMAIN,d.test,HK 1"]
 rules:
   - DOMAIN,a.test,HK 9
   - DOMAIN,b.test,HK 1
+  - SUB-RULE,(NETWORK,tcp),x
 `
-	out, err := document(mustParse(t, config+"  - MATCH,Q\n"), testNodes, testSources)
+	out, err := written(mustParse(t, config+"  - MATCH,Q\n"), testNodes, testSources)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
 		"  - {name: P, type: select, proxies: [HK 1]}\n  - {name: Q, type: select, proxies: [DIRECT]}\n",
 		`nameserver: ["https://a.test/dns-query#RULES&h3=true", "1.1.1.1#P", 8.8.8.8]`,
-		"rules:\n  - DOMAIN,b.test,HK 1\n  - MATCH,Q\n",
+		"rules:\n  - DOMAIN,b.test,HK 1\n  - SUB-RULE,(NETWORK,tcp),x\n  - MATCH,Q\n",
+		"sub-rules:\n  x:\n    - DOMAIN,d.test,HK 1\n",
 	} {
 		if !strings.Contains(string(out), want) {
 			t.Errorf("no\n%s\nin\n%s", want, out)
 		}
 	}
 	// What is left would go out without a proxy.
-	if _, err := planned(mustParse(t, config+"  - MATCH,HK 9\n"), testNodes, testSources); err == nil || err.Error() != "规则「MATCH,HK 9」的出口「HK 9」不存在" {
+	if _, err := written(mustParse(t, config+"  - MATCH,HK 9\n"), testNodes, testSources); err == nil || err.Error() != "规则「MATCH,HK 9」的出口「HK 9」不存在" {
 		t.Errorf("the last rule: %v", err)
 	}
 }

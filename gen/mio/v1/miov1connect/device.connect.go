@@ -87,8 +87,8 @@ var (
 type DeviceServiceClient interface {
 	ListDevices(context.Context, *v1.ListDevicesRequest) (*v1.ListDevicesResponse, error)
 	CreateDevice(context.Context, *v1.CreateDeviceRequest) (*v1.CreateDeviceResponse, error)
-	// Replaces the name, the client and the profile. The token stays, so the
-	// device needs no change.
+	// Replaces the name and the profile. The token stays, so the device needs no
+	// change.
 	UpdateDevice(context.Context, *v1.UpdateDeviceRequest) (*v1.UpdateDeviceResponse, error)
 	// Gives the device a new token. The old one stops working at once.
 	RotateDevice(context.Context, *v1.RotateDeviceRequest) (*v1.RotateDeviceResponse, error)
@@ -106,8 +106,8 @@ func NewDeviceServiceClient(client *connect.Client) DeviceServiceClient {
 type DeviceServiceHandler interface {
 	ListDevices(context.Context, *v1.ListDevicesRequest) (*v1.ListDevicesResponse, error)
 	CreateDevice(context.Context, *v1.CreateDeviceRequest) (*v1.CreateDeviceResponse, error)
-	// Replaces the name, the client and the profile. The token stays, so the
-	// device needs no change.
+	// Replaces the name and the profile. The token stays, so the device needs no
+	// change.
 	UpdateDevice(context.Context, *v1.UpdateDeviceRequest) (*v1.UpdateDeviceResponse, error)
 	// Gives the device a new token. The old one stops working at once.
 	RotateDevice(context.Context, *v1.RotateDeviceRequest) (*v1.RotateDeviceResponse, error)

@@ -29,26 +29,39 @@ type Rule struct {
 	Raw      string
 	Type     string
 	Outbound string
-	Note     string
+	// List names the sub-rules that say where the connections go, if the rule
+	// is a SUB-RULE. It has no Outbound then.
+	List string
+	Note string
 	// Group names the group the rule is in; "" outside of any.
 	Group string
 	// Disabled rules stay in the profile and do nothing. A group turns off
 	// all of its rules.
 	Disabled bool
-	// Path is the rule's place in the config.
-	Path []any
-	Line int
+	// Index is its number in its list, counted from 0, and Path its place in
+	// the config.
+	Index int
+	Path  []any
+	Line  int
 	// Err says why the rule cannot be used.
 	Err string
 	// Condition is what the rule matches, if there is no Err.
 	Condition rule.Rule
-	// Idle is an option behind the rule that no client knows.
+	// Idle is an option behind the rule that Mihomo does not know.
 	Idle string
 }
 
-// ParseRule reads a rule as Mihomo does. It does not look whether the rule
+// RuleList is a list of rules with a name, one of `sub-rules`. It is written
+// like `rules`, and rules of the type SUB-RULE send connections through it.
+type RuleList struct {
+	Name  string
+	Rules []Rule
+	Line  int
+}
+
+// parseRule reads a rule as Mihomo does. It does not look whether the rule
 // set, the category or the outbound it names is there.
-func ParseRule(line string) Rule {
+func parseRule(line string) Rule {
 	// A text over several lines ends in a line break.
 	line = strings.TrimSpace(line)
 	typ, payload, outbound, params := rule.Split(line, true)
@@ -57,10 +70,15 @@ func ParseRule(line string) Rule {
 		r.Err = "规则是空的"
 		return r
 	}
+	if typ == rule.SubRule {
+		r.List, r.Outbound = outbound, ""
+	}
 	condition, err := rule.Condition(typ, payload, params)
 	switch {
 	case err != nil:
 		r.Err = err.Error()
+	case typ == rule.SubRule && outbound == "":
+		r.Err = "缺少子规则的名称"
 	case outbound == "":
 		r.Err = "缺少规则出口，请指定策略组、节点或内置出口"
 	default:
@@ -69,8 +87,16 @@ func ParseRule(line string) Rule {
 	return r
 }
 
-// Providers names the rule-providers the rule refers to.
-func (r Rule) Providers() []string {
+// list names the sub-rules the rule is one of; "" for one of `rules`.
+func (r Rule) list() string {
+	if len(r.Path) > 1 && r.Path[0] == "sub-rules" {
+		return r.Path[1].(string)
+	}
+	return ""
+}
+
+// providers names the rule-providers the rule refers to.
+func (r Rule) providers() []string {
 	var out []string
 	for c := range r.Condition.All() {
 		if c.Type == "RULE-SET" || c.Type == rule.SrcRuleSet {
@@ -80,23 +106,55 @@ func (r Rule) Providers() []string {
 	return out
 }
 
-// readRules reads every rule in the order they apply, those of groups
+// readRules reads the rules of a config and its sub-rules.
+func (c *Config) readRules() {
+	c.Rules = c.rulesIn(c.section("rules", yaml.SequenceNode), "rules")
+	for key, value := range tree.Pairs(c.section("sub-rules", yaml.MappingNode)) {
+		switch {
+		case tree.IsNull(value):
+		case value.Kind != yaml.SequenceNode:
+			c.problem(value.Line, "子规则「"+key.Value+"」需要是列表", "sub-rules", key.Value)
+			continue
+		case key.Value == "":
+			c.problem(key.Line, "子规则缺少名称", "sub-rules", "")
+		}
+		c.SubRules = append(c.SubRules, RuleList{key.Value, c.rulesIn(value, "sub-rules", key.Value), key.Line})
+	}
+}
+
+// rulesIn reads every rule of a list in the order they apply, those of groups
 // included. Whatever is no group counts as a rule, so rules can be told by
 // their number.
-func (c *Config) readRules() {
-	if n := tree.Lookup(c.root, "sub-rules"); !tree.IsNull(n) {
-		c.problem(n.Line, "当前不支持子规则（sub-rules），请删除", "sub-rules")
+func (c *Config) rulesIn(list *yaml.Node, path ...any) []Rule {
+	var out []Rule
+	if list != nil {
+		for i, item := range list.Content {
+			if at := behind(path, i); isRuleGroup(item) {
+				out = append(out, c.ruleGroup(item, at)...)
+			} else {
+				out = append(out, readRule(item, at))
+			}
+		}
 	}
-	list := c.section("rules", yaml.SequenceNode)
-	if list == nil {
-		return
+	for i := range out {
+		out[i].Index = i
 	}
-	for i, item := range list.Content {
-		path := []any{"rules", i}
-		if isRuleGroup(item) {
-			c.readRuleGroup(item, path)
-		} else {
-			c.Rules = append(c.Rules, readRule(item, path))
+	return out
+}
+
+// subRule finds a list of `sub-rules` by its name.
+func (c *Config) subRule(name string) *RuleList {
+	return find(c.SubRules, func(l RuleList) bool { return l.Name == name })
+}
+
+// eachRule goes through all rules, those of `sub-rules` included.
+func (c *Config) eachRule(fn func(r Rule)) {
+	for _, r := range c.Rules {
+		fn(r)
+	}
+	for _, list := range c.SubRules {
+		for _, r := range list.Rules {
+			fn(r)
 		}
 	}
 }
@@ -106,7 +164,7 @@ func isRuleGroup(item *yaml.Node) bool {
 	return tree.Lookup(item, "rule") == nil && (tree.Lookup(item, "name") != nil || tree.Lookup(item, "rules") != nil)
 }
 
-func (c *Config) readRuleGroup(item *yaml.Node, path []any) {
+func (c *Config) ruleGroup(item *yaml.Node, path []any) (out []Rule) {
 	group, wrong := ruleFields(item, "name", "note", "disabled", "rules")
 	name := textOf(group["name"])
 	switch {
@@ -120,28 +178,29 @@ func (c *Config) readRuleGroup(item *yaml.Node, path []any) {
 		c.problem(item.Line, "规则分组"+strings.TrimRight(" "+name, " ")+" 有误："+wrong, path...)
 	}
 	if group["rules"] == nil {
-		return
+		return nil
 	}
 	for i, item := range group["rules"].Content {
-		r := readRule(item, append(slices.Clone(path), "rules", i))
+		r := readRule(item, behind(path, "rules", i))
 		if isRuleGroup(item) {
 			r.Err = "规则分组不能再包含分组"
 		}
 		r.Group = name
 		r.Disabled = r.Disabled || isOn(group["disabled"])
-		c.Rules = append(c.Rules, r)
+		out = append(out, r)
 	}
+	return out
 }
 
 func readRule(item *yaml.Node, path []any) Rule {
 	r := Rule{Err: "每条规则需要是一行文本，或带 rule 的一组键值"}
 	switch item.Kind {
 	case yaml.ScalarNode:
-		r = ParseRule(item.Value)
+		r = parseRule(item.Value)
 	case yaml.MappingNode:
 		fields, wrong := ruleFields(item, "rule", "note", "disabled")
 		if fields["rule"] != nil {
-			r = ParseRule(fields["rule"].Value)
+			r = parseRule(fields["rule"].Value)
 		} else if wrong == "" {
 			wrong = "缺少 rule"
 		}

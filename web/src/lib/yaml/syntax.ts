@@ -9,7 +9,7 @@ import {
 } from 'yaml'
 
 // Syntax errors in plain words, and where to look for them, both as the
-// server has them; see syntax_error.go.
+// server has them; see internal/yaml/tree/read.go.
 
 const PLAIN: Partial<Record<ErrorCode, string>> = {
   BAD_DQ_ESCAPE: '双引号中的转义（\\）无效，请改用单引号',

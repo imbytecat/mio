@@ -74,6 +74,8 @@ func TestInASCII(t *testing.T) {
 		"OR,(DOMAIN,a.com),(RULE-SET,广告),节点选择":                "OR,(DOMAIN,a.com),(RULE-SET,广告),节点选择",
 		"OR,(DOMAIN,例子.中国),(RULE-SET,广告),节点选择":                "OR,((DOMAIN,xn--fsqu00a.xn--fiqs8s),(RULE-SET,广告)),节点选择",
 		"AND,((DOMAIN,a.com),(NETWORK,udp)),节点选择":             "AND,((DOMAIN,a.com),(NETWORK,udp)),节点选择",
+		"SUB-RULE,(DOMAIN,例子.中国),办公":                          "SUB-RULE,(DOMAIN,xn--fsqu00a.xn--fiqs8s),办公",
+		"SUB-RULE,(OR,((DOMAIN,例子.中国),(NETWORK,udp))),办公":     "SUB-RULE,(OR,((DOMAIN,xn--fsqu00a.xn--fiqs8s),(NETWORK,udp))),办公",
 	} {
 		got := InASCII(line, true)
 		if got != want {
@@ -106,6 +108,9 @@ func TestRewrite(t *testing.T) {
 		"AND,((RULE-SET,x),(DST-PORT,443)),P": "AND,((OR,((RULE-SET,x),(RULE-SET,y))),(DST-PORT,443)),P",
 		"NOT,((AND,((RULE-SET,z),(RULE-SET,x,src)))),P": "NOT,((AND,((RULE-SET,z),(OR,((RULE-SET,x,src),(RULE-SET,y,src)))))),P",
 		"AND,((RULE-SET,x),(DST-PORT,443),P":            "AND,((RULE-SET,x),(DST-PORT,443),P",
+		"SUB-RULE,(RULE-SET,x),list":                    "SUB-RULE,(OR,((RULE-SET,x),(RULE-SET,y))),list",
+		"SUB-RULE,(NOT,((RULE-SET,x))),list":            "SUB-RULE,(NOT,((OR,((RULE-SET,x),(RULE-SET,y))))),list",
+		"SUB-RULE,RULE-SET,x,list":                      "SUB-RULE,RULE-SET,x,list",
 	} {
 		got := Rewrite(line, true, split)
 		if got != want {
@@ -149,6 +154,8 @@ func TestCondition(t *testing.T) {
 		"AND,((PROCESS-NAME,a b),(SRC-PORT,1))":  "AND(PROCESS-NAME a b; SRC-PORT 1)",
 		"IP-SUFFIX,8.8.8.8/24":                   "IP-SUFFIX 8.8.8.8/24",
 		"PROCESS-PATH-WILDCARD,/usr/*/curl":      "PROCESS-PATH-WILDCARD /usr/*/curl",
+		"SUB-RULE,(NETWORK,UDP)":                 "NETWORK udp",
+		"SUB-RULE,(AND,((UID,0),(DSCP,4)))":      "AND(UID 0; DSCP 4)",
 		"AND,((RULE-SET,a),(NOT,((MATCHX,b))))x": "!",
 	} {
 		r, err := read(line)
@@ -173,7 +180,11 @@ func TestConditionErrors(t *testing.T) {
 		"DEST-PORT,443":                         "未知规则类型 DEST-PORT，应写成 DST-PORT",
 		"FINAL":                                 "未知规则类型 FINAL，应写成 MATCH",
 		"USER-AGENT,curl*":                      "不支持按 User-Agent 匹配",
-		"SUB-RULE,(DOMAIN,a.com)":               "当前不支持子规则（SUB-RULE）",
+		"SUB-RULE,":                             "缺少匹配内容",
+		"SUB-RULE,DOMAIN,a.com":                 "SUB-RULE 需要写一个条件",
+		"SUB-RULE,(DOMAIN,a.com),(UID,0)":       "SUB-RULE 需要写一个条件",
+		"SUB-RULE,((DOMAIN,a.com))":             "未知规则类型 (DOMAIN",
+		"SUB-RULE,(MATCH)":                      "逻辑规则不支持 MATCH",
 		"IP-CIDR,10.0.0.1":                      "不是有效的 IP 段",
 		"IP-CIDR,10.0.0.0/33":                   "不是有效的 IP 段",
 		"IP-SUFFIX,x":                           "不是有效的 IP 后缀",

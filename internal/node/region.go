@@ -80,7 +80,7 @@ var regionDefs = []struct{ code, name, zh, en, codes string }{
 var Regions = func() []Region {
 	out := make([]Region, len(regionDefs))
 	for i, d := range regionDefs {
-		flag := FlagOf(d.code)
+		flag := flagOf(d.code)
 		parts := []string{flag, d.zh}
 		if d.code == "CN" {
 			// Nodes in Hong Kong, Taiwan and Macau have it as well. What else
@@ -103,8 +103,8 @@ var Regions = func() []Region {
 // traffic left, expiry or their website.
 const Notices = "剩余|到期|过期|有效期|重置|官网|网址|网站|客服|频道|公告|TG群|电报群|交流群|[Ee]xpire|EXPIRE|[Tt]raffic|TRAFFIC"
 
-// FlagOf is the flag emoji of a region code.
-func FlagOf(code string) string {
+// flagOf is the flag emoji of a region code.
+func flagOf(code string) string {
 	var b strings.Builder
 	for _, c := range strings.ToUpper(code) {
 		b.WriteRune(0x1F1E6 + c - 'A')
@@ -120,9 +120,9 @@ var regionPatterns = sync.OnceValue(func() []*regexp2.Regexp {
 	return out
 })
 
-// DetectRegion finds the region a name says, the one mentioned first when
+// detectRegion finds the region a name says, the one mentioned first when
 // it says several. With another one, China is where the line starts.
-func DetectRegion(name string) (Region, bool) {
+func detectRegion(name string) (Region, bool) {
 	best, at := -1, 0
 	for i, re := range regionPatterns() {
 		if best >= 0 && Regions[i].Code == "CN" {
@@ -144,9 +144,9 @@ func DetectRegion(name string) (Region, bool) {
 
 func regional(r rune) bool { return r >= 0x1F1E6 && r <= 0x1F1FF }
 
-// StripFlags removes country flags from a name, with the spaces that
+// stripFlags removes country flags from a name, with the spaces that
 // separated them, and returns the first one removed.
-func StripFlags(name string) (bare, first string) {
+func stripFlags(name string) (bare, first string) {
 	rs := []rune(name)
 	var b strings.Builder
 	for i := 0; i < len(rs); i++ {
@@ -192,7 +192,7 @@ func flagged(name, mode string) (string, string) {
 	if mode != FlagAdd && mode != FlagRemove {
 		return name, ""
 	}
-	bare, flag := StripFlags(name)
+	bare, flag := stripFlags(name)
 	if bare == "" {
 		return name, ""
 	}
@@ -204,7 +204,7 @@ func flagged(name, mode string) (string, string) {
 	if text == "" {
 		text = bare
 	}
-	if r, ok := DetectRegion(text); ok {
+	if r, ok := detectRegion(text); ok {
 		return text, r.Flag
 	}
 	if flag == "" {

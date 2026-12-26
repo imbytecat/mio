@@ -16,10 +16,10 @@ import (
 	"github.com/imbytecat/mio/internal/yaml/tree"
 )
 
-// Profiles keep rule sets and nodes in the libraries and Mihomo's own
-// settings in Mihomo's section. Configs from elsewhere have all of it in one
-// place, and so has what people paste into the YAML. Adopting moves it to
-// where profiles keep it, with the comments written about it.
+// Profiles keep rule sets and nodes in the libraries. Configs from elsewhere
+// have all of it in one place, and so has what people paste into the YAML.
+// Adopting moves it to where profiles keep it, with the comments written about
+// it.
 
 // Library is where Adopt moves the rule sets and the nodes of a config.
 type Library struct {
@@ -80,9 +80,8 @@ type Adopted struct {
 	// Text is as it was when there was nothing to move.
 	Text          []byte
 	Sets, Sources Moved
-	// Settings names the settings that moved into Mihomo's section, and Removed
-	// those a profile has no place for.
-	Settings, Removed []string
+	// Removed are the settings a profile has no place for.
+	Removed []string
 }
 
 // Adopt moves what a profile writes itself to where profiles keep it.
@@ -112,12 +111,8 @@ func adopt(text []byte, lib Library, foreign bool) (*Adopted, error) {
 		d.remove(geoSetting)
 		removed = []string{geoSetting}
 	}
-	moved, err := d.moveSettings()
-	if err != nil {
-		return nil, err
-	}
 	out, err := d.write()
-	return &Adopted{out, lib.Sets.moved, lib.Sources.moved, moved, removed}, err
+	return &Adopted{out, lib.Sets.moved, lib.Sources.moved, removed}, err
 }
 
 func (d *draft) moveRuleSets(sets *Shelf[ruleset.Spec]) error {
@@ -295,7 +290,7 @@ func (d *draft) groupRules() {
 	for _, item := range was.Content {
 		out := *item
 		off, above := cutOff(item.HeadComment)
-		over, last := heading(above), ParseRule(item.Value).Type == "MATCH"
+		over, last := heading(above), parseRule(item.Value).Type == "MATCH"
 		if to != &list && (over.name != "" || over.apart || last) {
 			to.FootComment, out.HeadComment = off, above
 			to, off = &list, ""
@@ -338,7 +333,7 @@ func isOff(l string) bool {
 		text = value
 	}
 	kind, _, more := strings.Cut(strings.TrimSpace(text), ",")
-	return ParseRule(text).Err == "" ||
+	return parseRule(text).Err == "" ||
 		entry && more && kind != "" && strings.Trim(kind, "ABCDEFGHIJKLMNOPQRSTUVWXYZ-") == ""
 }
 
@@ -421,48 +416,4 @@ func joinWrapped(lines []string) string {
 		b.WriteString(l)
 	}
 	return b.String()
-}
-
-// setKeys are the keys that hold names of rule sets.
-var setKeys = []string{"route-address-set", "route-exclude-address-set", "rule-set"}
-
-// ruleSetRefs names the rule-providers the config refers to: in rules,
-// disabled ones included, in settings that match on sets, such as the DNS
-// policy and the fake-ip filter, and in the sections of clients.
-func (c *Config) ruleSetRefs() map[string]bool {
-	used := map[string]bool{}
-	for _, r := range c.Rules {
-		for _, name := range r.Providers() {
-			used[name] = true
-		}
-	}
-	var walk func(n *yaml.Node)
-	walk = func(n *yaml.Node) {
-		if n.Kind == yaml.ScalarNode {
-			if kind, names := cutKind(n.Value); kind == "RULE-SET" {
-				for name := range strings.SplitSeq(names, ",") {
-					used[strings.TrimSpace(name)] = true
-				}
-			}
-			for _, name := range ParseRule(n.Value).Providers() {
-				used[name] = true
-			}
-		}
-		for i, child := range n.Content {
-			walk(child)
-			if n.Kind == yaml.MappingNode && i%2 == 1 && slices.Contains(setKeys, plainKey(n.Content[i-1].Value)) {
-				for _, item := range append([]*yaml.Node{child}, child.Content...) {
-					if item.Kind == yaml.ScalarNode {
-						used[item.Value] = true
-					}
-				}
-			}
-		}
-	}
-	for key, value := range tree.Pairs(c.root) {
-		if key.Value != "rules" && key.Value != "rule-providers" {
-			walk(value)
-		}
-	}
-	return used
 }

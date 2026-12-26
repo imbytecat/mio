@@ -15,7 +15,9 @@ import {
   MoreHorizontalIcon,
   PencilIcon,
   PinIcon,
+  SquareCodeIcon,
   Trash2Icon,
+  WorkflowIcon,
 } from 'lucide-react'
 import type { ReactNode, SyntheticEvent } from 'react'
 
@@ -48,6 +50,7 @@ import type { Diagnostic, RuleSet, SourceState } from '@/lib/types'
 import { cn, formatCount, modKey } from '@/lib/utils'
 
 import { geoHint } from './condition'
+import type { OutboundKind } from './model'
 
 /** A small dot in the colour of a kind of rule. */
 function dot(category: RuleCategory | undefined): string {
@@ -79,6 +82,8 @@ export interface RuleActions {
   edit: (id: string) => void
   /** Edits the set of the rule library a rule uses, where it is. */
   editSet: (set: RuleSet) => void
+  /** Shows the list of `sub-rules` a rule hands over to. */
+  openList: (name: string) => void
   toggle: (id: string) => void
   duplicate: (id: string) => void
   reroute: (id: string, outbound: string) => void
@@ -96,17 +101,22 @@ export interface RuleActions {
   menuClosed: (id: string, e: Event) => void
 }
 
-/** What a rule sends connections to. */
-export type OutboundKind = 'group' | 'proxy' | 'direct' | 'reject' | 'pass' | 'missing'
-
 const OUTBOUND_STYLE: Record<OutboundKind, string> = {
   group: 'bg-secondary text-secondary-foreground ring-1 ring-border/70 ring-inset',
   proxy: 'text-foreground ring-1 ring-border ring-inset',
   direct: 'tone tone-green',
   reject: 'tone tone-red',
   pass: 'bg-muted text-muted-foreground',
+  list: 'text-foreground ring-1 ring-border ring-inset',
   missing: 'text-destructive ring-1 ring-destructive/50 ring-inset',
 }
+
+/** Where a rule leads, in the look of what that is. */
+export const outboundLook = (kind: OutboundKind, off: boolean) =>
+  cn(
+    'block max-w-24 truncate rounded-md px-2 py-0.5 text-xs font-medium sm:max-w-44',
+    off ? 'text-muted-foreground ring-1 ring-border ring-inset' : OUTBOUND_STYLE[kind],
+  )
 
 function ruleSetLabel(
   state: SourceState | undefined,
@@ -128,7 +138,7 @@ function ruleSetLabel(
   }
 }
 
-function Note({ children }: { children: string }) {
+export function Note({ children }: { children: string }) {
   if (!children) return null
   return (
     <span className="text-xs text-muted-foreground">
@@ -202,6 +212,84 @@ const press = (actions: RuleActions, id: string, tap: (id: string) => void) => (
   onDoubleClick: () => actions.edit(id),
 })
 
+/**
+ * What a rule says besides where it leads. On a phone, what it matches is on a line of its own,
+ * with the rest below it.
+ */
+export function RuleBody({
+  rule,
+  off,
+  unreachable,
+  set,
+  state,
+}: {
+  rule: RuleItem
+  /** Turned off, or with its group. */
+  off: boolean
+  /** Below the MATCH, where no connection gets to. */
+  unreachable: boolean
+  /** The set of the rule library a RULE-SET rule uses. */
+  set: RuleSet | undefined
+  /** What the profile reads from that set. */
+  state: SourceState | undefined
+}) {
+  const { raw, note, disabled } = rule
+  const parts = splitRule(raw)
+  const status = parts.type === 'RULE-SET' && !off ? ruleSetLabel(state ?? set?.state) : null
+  const hint = geoHint(parts.type, parts.payload)
+  return (
+    <div className="flex min-w-0 flex-1 items-center gap-x-2 max-sm:flex-wrap max-sm:gap-x-1.5 max-sm:py-1.5">
+      <span
+        className={cn(
+          'shrink-0 text-xs text-muted-foreground tabular-nums sm:w-8 sm:text-right',
+          (off || unreachable) && 'line-through',
+        )}
+      >
+        {rule.index + 1}
+      </span>
+      <RuleKind type={parts.type} off={off} className="sm:w-[5.5rem]" />
+      <div
+        className="flex min-w-0 flex-1 items-baseline max-sm:contents"
+        title={set ? `${set.name}${set.note ? ` · ${set.note}` : ''}\n${raw}` : raw}
+      >
+        <span
+          className={cn(
+            'max-w-full shrink-0 truncate max-sm:order-first max-sm:line-clamp-2 max-sm:basis-full max-sm:whitespace-normal max-sm:wrap-anywhere',
+            parts.type !== 'MATCH' && !set && 'font-mono text-[12.5px]',
+            (off || unreachable) && 'text-muted-foreground',
+            off && 'line-through decoration-muted-foreground/50',
+          )}
+        >
+          {parts.type === 'MATCH' ? '其余所有连接' : set ? set.name : parts.payload}
+        </span>
+        <span className="min-w-0 space-x-2 truncate text-xs text-muted-foreground max-sm:flex-1 sm:ml-2">
+          {hint && <span>{hint}</span>}
+          {parts.params.length > 0 && <span className="font-mono">{parts.params.join(', ')}</span>}
+          {status && (
+            <span
+              className={cn(
+                status.tone === 'error' && 'text-destructive',
+                status.tone === 'warn' && 'text-warning',
+              )}
+            >
+              {status.text}
+            </span>
+          )}
+          <Note>{note}</Note>
+        </span>
+      </div>
+      {disabled && <Off />}
+      {unreachable && !off && (
+        <Tooltip content="位于 MATCH 之后，不参与匹配">
+          <span className="tone tone-amber shrink-0 rounded-full px-1.5 py-px text-[11px]">
+            未生效
+          </span>
+        </Tooltip>
+      )}
+    </div>
+  )
+}
+
 export function RuleLine({
   rule,
   group,
@@ -235,11 +323,19 @@ export function RuleLine({
   state: SourceState | undefined
   outboundKind: OutboundKind
 }) {
-  const { id, raw, note, disabled } = rule
-  const off = disabled || Boolean(group?.disabled)
-  const parts = splitRule(raw)
-  const status = parts.type === 'RULE-SET' && !off ? ruleSetLabel(state ?? set?.state) : null
-  const hint = geoHint(parts.type, parts.payload)
+  const { id } = rule
+  const off = rule.disabled || Boolean(group?.disabled)
+  const { type, outbound } = splitRule(rule.raw)
+  // What hands over to a list is edited where the list is.
+  const list = type === 'SUB-RULE' && outboundKind === 'list' ? outbound : null
+  const button = {
+    type: 'button' as const,
+    ...reach(selected),
+    className: cn(
+      outboundLook(outboundKind, off),
+      'transition-shadow hover:ring-2 hover:ring-ring/25 pointer-coarse:py-1.5',
+    ),
+  }
   return (
     <div
       {...drag.row}
@@ -257,89 +353,47 @@ export function RuleLine({
     >
       {pinned ? <Pin /> : <LineGrip drag={drag} />}
       {indent && <Indent />}
-      {/* On a phone, what the rule matches is on a line of its own, with the rest below it. */}
-      <div className="flex min-w-0 flex-1 items-center gap-x-2 max-sm:flex-wrap max-sm:gap-x-1.5 max-sm:py-1.5">
-        <span
-          className={cn(
-            'shrink-0 text-xs text-muted-foreground tabular-nums sm:w-8 sm:text-right',
-            (off || unreachable) && 'line-through',
-          )}
-        >
-          {rule.index + 1}
-        </span>
-        <RuleKind type={parts.type} off={off} className="sm:w-[5.5rem]" />
-        <div
-          className="flex min-w-0 flex-1 items-baseline max-sm:contents"
-          title={set ? `${set.name}${set.note ? ` · ${set.note}` : ''}\n${raw}` : raw}
-        >
-          <span
-            className={cn(
-              'max-w-full shrink-0 truncate max-sm:order-first max-sm:line-clamp-2 max-sm:basis-full max-sm:whitespace-normal max-sm:wrap-anywhere',
-              parts.type !== 'MATCH' && !set && 'font-mono text-[12.5px]',
-              (off || unreachable) && 'text-muted-foreground',
-              off && 'line-through decoration-muted-foreground/50',
-            )}
-          >
-            {parts.type === 'MATCH' ? '其余所有连接' : set ? set.name : parts.payload}
-          </span>
-          <span className="min-w-0 space-x-2 truncate text-xs text-muted-foreground max-sm:flex-1 sm:ml-2">
-            {hint && <span>{hint}</span>}
-            {parts.params.length > 0 && (
-              <span className="font-mono">{parts.params.join(', ')}</span>
-            )}
-            {status && (
-              <span
-                className={cn(
-                  status.tone === 'error' && 'text-destructive',
-                  status.tone === 'warn' && 'text-warning',
-                )}
-              >
-                {status.text}
-              </span>
-            )}
-            <Note>{note}</Note>
-          </span>
-        </div>
-        {disabled && <Off />}
-        {unreachable && !off && (
-          <Tooltip content="位于 MATCH 之后，不参与匹配">
-            <span className="tone tone-amber shrink-0 rounded-full px-1.5 py-px text-[11px]">
-              未生效
-            </span>
-          </Tooltip>
-        )}
-      </div>
+      <RuleBody rule={rule} off={off} unreachable={unreachable} set={set} state={state} />
       <ProblemMark problems={problems} />
       <span className="shrink-0" onClick={stop} onDoubleClick={stop}>
-        <OutboundPicker
-          rule
-          exclude={parts.type === 'MATCH' ? NOT_FOR_MATCH : []}
-          value={parts.outbound}
-          onChange={(to) => actions.reroute(id, to)}
-          align="end"
-          trigger={
-            <button
-              type="button"
-              {...reach(selected)}
-              className={cn(
-                'block max-w-24 truncate rounded-md sm:max-w-44 px-2 py-0.5 pointer-coarse:py-1.5 text-xs font-medium transition-shadow hover:ring-2 hover:ring-ring/25',
-                off
-                  ? 'text-muted-foreground ring-1 ring-border ring-inset'
-                  : OUTBOUND_STYLE[outboundKind],
-              )}
-              title={outboundKind === 'missing' ? `「${parts.outbound}」不存在` : parts.outbound}
-            >
-              {parts.outbound || '未设置'}
-            </button>
-          }
-        />
+        {type === 'SUB-RULE' ? (
+          <button
+            {...button}
+            title={list === null ? `子规则「${outbound}」不存在` : `查看子规则「${list}」`}
+            onClick={() => (list === null ? actions.edit(id) : actions.openList(list))}
+          >
+            {outbound || '未设置'}
+          </button>
+        ) : (
+          <OutboundPicker
+            rule
+            exclude={type === 'MATCH' ? NOT_FOR_MATCH : []}
+            value={outbound}
+            onChange={(to) => actions.reroute(id, to)}
+            align="end"
+            trigger={
+              <button
+                {...button}
+                title={outboundKind === 'missing' ? `「${outbound}」不存在` : outbound}
+              >
+                {outbound || '未设置'}
+              </button>
+            }
+          />
+        )}
       </span>
       <RowMenu id={id} selected={selected} actions={actions}>
         <DropdownMenuItem onSelect={() => actions.edit(id)}>
-          <PencilIcon />
-          编辑
+          {type === 'SUB-RULE' ? <SquareCodeIcon /> : <PencilIcon />}
+          {type === 'SUB-RULE' ? '在 YAML 中编辑' : '编辑'}
           <MenuShortcut>Enter</MenuShortcut>
         </DropdownMenuItem>
+        {list !== null && (
+          <DropdownMenuItem onSelect={() => actions.openList(list)}>
+            <WorkflowIcon />
+            <span className="truncate">查看子规则「{list}」</span>
+          </DropdownMenuItem>
+        )}
         {set && (
           <DropdownMenuItem onSelect={() => actions.editSet(set)}>
             <BookMarkedIcon />
@@ -347,7 +401,7 @@ export function RuleLine({
           </DropdownMenuItem>
         )}
         <Toggle entry={rule} name="规则" actions={actions} />
-        {parts.type !== 'MATCH' && (
+        {type !== 'MATCH' && (
           <>
             <DropdownMenuItem onSelect={() => actions.duplicate(id)}>
               <CopyPlusIcon />
@@ -390,7 +444,7 @@ export function RuleLine({
             )}
           </>
         )}
-        {parts.type === 'MATCH' && group && (
+        {type === 'MATCH' && group && (
           <DropdownMenuItem onSelect={() => actions.moveInto(id, null)}>
             <FolderInputIcon />
             移出分组

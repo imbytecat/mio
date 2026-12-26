@@ -60,8 +60,7 @@ function merged(value: unknown, { sources }: Shared): unknown[] {
 }
 
 /** A node's anchor, or undefined. */
-export const anchorOf = (node: unknown) =>
-  isScalar(node) || isCollection(node) ? node.anchor : undefined
+const anchorOf = (node: unknown) => (isScalar(node) || isCollection(node) ? node.anchor : undefined)
 
 /** A copy of a node without its anchors, which names nodes only once. */
 export function unanchored<T extends YNode>(node: T): T {

@@ -14,230 +14,7 @@ import type { Message, UnknownEnum } from "@bufbuild/protobuf";
  * Describes the file mio/v1/config.proto.
  */
 export const file_mio_v1_config: GenFile = /*@__PURE__*/
-  fileDesc("ChNtaW8vdjEvY29uZmlnLnByb3RvEgZtaW8udjEi1gEKBlRhcmdldBIKCgJpZBgBIAEoCRIMCgRuYW1lGAIgASgJEg8KB2NsaWVudHMYAyABKAkSEAoIcmVxdWlyZXMYBCABKAkSDAoEbGluaxgFIAEoCRIMCgRjb2RlGAYgASgJEg8KB2NvbW1hbmQYByABKAkSEQoJZXh0ZW5zaW9uGAggASgJEiYKCHNldHRpbmdzGAkgAygLMhQubWlvLnYxLlNldHRpbmdHcm91cBInCg5ncm91cF9zZXR0aW5ncxgKIAMoCzIPLm1pby52MS5TZXR0aW5nIkAKDFNldHRpbmdHcm91cBINCgV0aXRsZRgBIAEoCRIhCghzZXR0aW5ncxgCIAMoCzIPLm1pby52MS5TZXR0aW5nIogCCgdTZXR0aW5nEgwKBHBhdGgYASADKAkSDQoFbGFiZWwYAiABKAkSDAoEaGludBgDIAEoCRIhCgRraW5kGAQgASgOMhMubWlvLnYxLlNldHRpbmdLaW5kEg8KB2RlZmF1bHQYBSABKAkSJgoHb3B0aW9ucxgGIAMoCzIVLm1pby52MS5TZXR0aW5nT3B0aW9uEicKBGFsc28YByADKAsyGS5taW8udjEuU2V0dGluZy5BbHNvRW50cnkSEAoIYW55X2Nhc2UYCCABKAgSDgoGZ3JvdXBzGAkgAygJGisKCUFsc29FbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAk6AjgBIi0KDVNldHRpbmdPcHRpb24SDQoFdmFsdWUYASABKAkSDQoFbGFiZWwYAiABKAkiFAoSTGlzdFRhcmdldHNSZXF1ZXN0IjYKE0xpc3RUYXJnZXRzUmVzcG9uc2USHwoHdGFyZ2V0cxgBIAMoCzIOLm1pby52MS5UYXJnZXQiOAoLUGF0aFNlZ21lbnQSDQoDa2V5GAEgASgJSAASDwoFaW5kZXgYAiABKAVIAEIJCgdzZWdtZW50IooBCgpEaWFnbm9zdGljEgwKBGNvZGUYASABKAkSHwoFbGV2ZWwYAiABKA4yEC5taW8udjEuU2V2ZXJpdHkSIQoEcGF0aBgDIAMoCzITLm1pby52MS5QYXRoU2VnbWVudBIMCgRsaW5lGAQgASgFEg8KB21lc3NhZ2UYBSABKAkSCwoDZml4GAYgASgJIlMKDEdyb3VwTWVtYmVycxIPCgdtZW1iZXJzGAEgAygJEg8KB3BlbmRpbmcYAiADKAkSDwoHdGhyb3VnaBgDIAMoCRIQCghmYWxsYmFjaxgEIAEoCCI7CgxUYXJnZXRSZXBvcnQSDgoGdGFyZ2V0GAEgASgJEhsKBW5vdGVzGAIgAygLMgwubWlvLnYxLk5vdGUirwQKCkluc3BlY3Rpb24SJwoLZGlhZ25vc3RpY3MYASADKAsyEi5taW8udjEuRGlhZ25vc3RpYxIhCgVlcnJvchgCIAEoCzISLm1pby52MS5EaWFnbm9zdGljEjQKCXByb3ZpZGVycxgDIAMoCzIhLm1pby52MS5JbnNwZWN0aW9uLlByb3ZpZGVyc0VudHJ5EjMKCXJ1bGVfc2V0cxgEIAMoCzIgLm1pby52MS5JbnNwZWN0aW9uLlJ1bGVTZXRzRW50cnkSGwoFbm9kZXMYBSADKAsyDC5taW8udjEuTm9kZRIuCgZncm91cHMYBiADKAsyHi5taW8udjEuSW5zcGVjdGlvbi5Hcm91cHNFbnRyeRIkCgdwcmV2aWV3GAcgAygLMhMubWlvLnYxLlByZXZpZXdOb2RlEiUKB3RhcmdldHMYCCADKAsyFC5taW8udjEuVGFyZ2V0UmVwb3J0GkUKDlByb3ZpZGVyc0VudHJ5EgsKA2tleRgBIAEoCRIiCgV2YWx1ZRgCIAEoCzITLm1pby52MS5Tb3VyY2VTdGF0ZToCOAEaRAoNUnVsZVNldHNFbnRyeRILCgNrZXkYASABKAkSIgoFdmFsdWUYAiABKAsyEy5taW8udjEuU291cmNlU3RhdGU6AjgBGkMKC0dyb3Vwc0VudHJ5EgsKA2tleRgBIAEoCRIjCgV2YWx1ZRgCIAEoCzIULm1pby52MS5Hcm91cE1lbWJlcnM6AjgBImoKDkluc3BlY3RSZXF1ZXN0EgwKBHRleHQYASABKAkSGAoQcHJldmlld19wcm92aWRlchgCIAEoCRIMCgR3YWl0GAMgASgIEhIKCnByb2ZpbGVfaWQYBCABKAkSDgoGdGFyZ2V0GAUgASgJIjkKD0luc3BlY3RSZXNwb25zZRImCgppbnNwZWN0aW9uGAEgASgLMhIubWlvLnYxLkluc3BlY3Rpb24iVQoOUmVzb2x2ZVJlcXVlc3QSDAoEdGV4dBgBIAEoCRITCgtkZXN0aW5hdGlvbhgCIAEoCRIgCgduZXR3b3JrGAMgASgOMg8ubWlvLnYxLk5ldHdvcmsiigEKCVJ1bGVNYXRjaBINCgVpbmRleBgBIAEoBRIMCgRsaW5lGAIgASgFEg0KBWdyb3VwGAMgASgJEgwKBHJ1bGUYBCABKAkSEAoIb3V0Ym91bmQYBSABKAkSDgoGZGV0YWlsGAYgASgJEg4KBnJlYXNvbhgHIAEoCRIRCgllbHNld2hlcmUYCCABKAkihwIKD1Jlc29sdmVSZXNwb25zZRIMCgRob3N0GAEgASgJEhEKCWFkZHJlc3NlcxgCIAMoCRIMCgRwb3J0GAMgASgFEiAKB25ldHdvcmsYBCABKA4yDy5taW8udjEuTmV0d29yaxINCgVhc2tlZBgFIAEoCRIgCgVtYXRjaBgGIAEoCzIRLm1pby52MS5SdWxlTWF0Y2gSCwoDd2F5GAcgAygJEiIKB3Vua25vd24YCCADKAsyES5taW8udjEuUnVsZU1hdGNoEiIKB3NraXBwZWQYCSADKAsyES5taW8udjEuUnVsZU1hdGNoEgwKBG1vZGUYCiABKAkSDwoHY2xpZW50cxgLIAMoCSJYCg5Db252ZXJ0ZWRQcm94eRIMCgR5YW1sGAEgASgJEgwKBG5hbWUYAiABKAkSDAoEdHlwZRgDIAEoCRIOCgZzZXJ2ZXIYBCABKAkSDAoEcG9ydBgFIAEoBSIjChNDb252ZXJ0Tm9kZXNSZXF1ZXN0EgwKBHRleHQYASABKAkicQoUQ29udmVydE5vZGVzUmVzcG9uc2USDgoGZm9ybWF0GAEgASgJEicKB3Byb3hpZXMYAiADKAsyFi5taW8udjEuQ29udmVydGVkUHJveHkSIAoHc2tpcHBlZBgDIAMoCzIPLm1pby52MS5Ta2lwcGVkIiMKE0NvbnZlcnRSdWxlc1JlcXVlc3QSDAoEdGV4dBgBIAEoCSKAAQoNQ29udmVydGVkUnVsZRIMCgR0eXBlGAEgASgJEg0KBXZhbHVlGAIgASgJEg8KB29wdGlvbnMYAyADKAkSEAoIb3V0Ym91bmQYBCABKAkSDwoHYnVpbHRpbhgFIAEoCRIMCgRub3RlGAYgASgJEhAKCGRpc2FibGVkGAcgASgIImUKDkNvbnZlcnRlZFJ1bGVzEg0KBWdyb3VwGAEgASgJEgwKBG5vdGUYAiABKAkSEAoIZGlzYWJsZWQYAyABKAgSJAoFcnVsZXMYBCADKAsyFS5taW8udjEuQ29udmVydGVkUnVsZSJkChRDb252ZXJ0UnVsZXNSZXNwb25zZRIlCgVwYXJ0cxgBIAMoCzIWLm1pby52MS5Db252ZXJ0ZWRSdWxlcxIlCgdza2lwcGVkGAIgAygLMhQubWlvLnYxLlNraXBwZWRSdWxlcyIuCg5Db21waWxlUmVxdWVzdBIMCgR0ZXh0GAEgASgJEg4KBnRhcmdldBgCIAEoCSJaCgROb3RlEh4KBGtpbmQYASABKA4yEC5taW8udjEuTm90ZUtpbmQSIQoEcGF0aBgCIAMoCzITLm1pby52MS5QYXRoU2VnbWVudBIPCgdtZXNzYWdlGAMgASgJIlkKD0NvbXBpbGVSZXNwb25zZRIMCgR0ZXh0GAEgASgJEg0KBWJ5dGVzGAIgASgDEgwKBGd6aXAYAyABKAMSGwoFbm90ZXMYBCADKAsyDC5taW8udjEuTm90ZSIqCgxBZG9wdFJlcXVlc3QSDAoEdGV4dBgBIAEoCRIMCgRuYW1lGAIgASgJIigKBU1vdmVkEg8KB2NyZWF0ZWQYASADKAkSDgoGcmV1c2VkGAIgAygJIoIBCg1BZG9wdFJlc3BvbnNlEgwKBHRleHQYASABKAkSIAoJcnVsZV9zZXRzGAIgASgLMg0ubWlvLnYxLk1vdmVkEh4KB3NvdXJjZXMYAyABKAsyDS5taW8udjEuTW92ZWQSEAoIc2V0dGluZ3MYBCADKAkSDwoHcmVtb3ZlZBgFIAMoCSqkAQoLU2V0dGluZ0tpbmQSHAoYU0VUVElOR19LSU5EX1VOU1BFQ0lGSUVEEAASFwoTU0VUVElOR19LSU5EX1NXSVRDSBABEhcKE1NFVFRJTkdfS0lORF9DSE9JQ0UQAhIVChFTRVRUSU5HX0tJTkRfVEVYVBADEhcKE1NFVFRJTkdfS0lORF9OVU1CRVIQBBIVChFTRVRUSU5HX0tJTkRfTElTVBAFKk4KCFNldmVyaXR5EhgKFFNFVkVSSVRZX1VOU1BFQ0lGSUVEEAASEgoOU0VWRVJJVFlfRVJST1IQARIUChBTRVZFUklUWV9XQVJOSU5HEAIqRAoHTmV0d29yaxIXChNORVRXT1JLX1VOU1BFQ0lGSUVEEAASDwoLTkVUV09SS19UQ1AQARIPCgtORVRXT1JLX1VEUBACKlAKCE5vdGVLaW5kEhkKFU5PVEVfS0lORF9VTlNQRUNJRklFRBAAEhIKDk5PVEVfS0lORF9MT1NUEAESFQoRTk9URV9LSU5EX0NIQU5HRUQQAjLXAwoNQ29uZmlnU2VydmljZRJGCgtMaXN0VGFyZ2V0cxIaLm1pby52MS5MaXN0VGFyZ2V0c1JlcXVlc3QaGy5taW8udjEuTGlzdFRhcmdldHNSZXNwb25zZRI6CgdJbnNwZWN0EhYubWlvLnYxLkluc3BlY3RSZXF1ZXN0GhcubWlvLnYxLkluc3BlY3RSZXNwb25zZRI6CgdSZXNvbHZlEhYubWlvLnYxLlJlc29sdmVSZXF1ZXN0GhcubWlvLnYxLlJlc29sdmVSZXNwb25zZRJJCgxDb252ZXJ0Tm9kZXMSGy5taW8udjEuQ29udmVydE5vZGVzUmVxdWVzdBocLm1pby52MS5Db252ZXJ0Tm9kZXNSZXNwb25zZRJJCgxDb252ZXJ0UnVsZXMSGy5taW8udjEuQ29udmVydFJ1bGVzUmVxdWVzdBocLm1pby52MS5Db252ZXJ0UnVsZXNSZXNwb25zZRI6CgdDb21waWxlEhYubWlvLnYxLkNvbXBpbGVSZXF1ZXN0GhcubWlvLnYxLkNvbXBpbGVSZXNwb25zZRI0CgVBZG9wdBIULm1pby52MS5BZG9wdFJlcXVlc3QaFS5taW8udjEuQWRvcHRSZXNwb25zZUJ9Cgpjb20ubWlvLnYxQgtDb25maWdQcm90b1ABWilnaXRodWIuY29tL2ltYnl0ZWNhdC9taW8vZ2VuL21pby92MTttaW92MaICA01YWKoCBk1pby5WMcoCBk1pb1xWMeICEk1pb1xWMVxHUEJNZXRhZGF0YeoCB01pbzo6VjFiBnByb3RvMw", [file_mio_v1_rule_set, file_mio_v1_source]);
-
-/**
- * Target is a client Mio writes configs for, in the format it reads. A
- * profile has a section of the same name for what only this client knows.
- *
- * @generated from message mio.v1.Target
- */
-export type Target = Message<"mio.v1.Target"> & {
-  /**
-   * @generated from field: string id = 1;
-   */
-  id: string;
-
-  /**
-   * @generated from field: string name = 2;
-   */
-  name: string;
-
-  /**
-   * What reads the file, by the names people know.
-   *
-   * @generated from field: string clients = 3;
-   */
-  clients: string;
-
-  /**
-   * Which versions of the client read the file.
-   *
-   * @generated from field: string requires = 4;
-   */
-  requires: string;
-
-  /**
-   * How the address of a device's config gets into a client, empty for a way
-   * the clients do not have. {address} stands for the address, {url} and
-   * {name} for it and the name of the profile, escaped for a query.
-   *
-   * Opens a client that is installed on the computer.
-   *
-   * @generated from field: string link = 5;
-   */
-  link: string;
-
-  /**
-   * What a client scans.
-   *
-   * @generated from field: string code = 6;
-   */
-  code: string;
-
-  /**
-   * Run as root on the device, fetches the config and loads it.
-   *
-   * @generated from field: string command = 7;
-   */
-  command: string;
-
-  /**
-   * The extension of the file, with its dot.
-   *
-   * @generated from field: string extension = 8;
-   */
-  extension: string;
-
-  /**
-   * The client's own settings the panel has a form for, and those of its
-   * groups, by their place in the section.
-   *
-   * @generated from field: repeated mio.v1.SettingGroup settings = 9;
-   */
-  settings: SettingGroup[];
-
-  /**
-   * @generated from field: repeated mio.v1.Setting group_settings = 10;
-   */
-  groupSettings: Setting[];
-};
-
-/**
- * Describes the message mio.v1.Target.
- * Use `create(TargetSchema)` to create a new message.
- */
-export const TargetSchema: GenMessage<Target> = /*@__PURE__*/
-  messageDesc(file_mio_v1_config, 0);
-
-/**
- * @generated from message mio.v1.SettingGroup
- */
-export type SettingGroup = Message<"mio.v1.SettingGroup"> & {
-  /**
-   * @generated from field: string title = 1;
-   */
-  title: string;
-
-  /**
-   * @generated from field: repeated mio.v1.Setting settings = 2;
-   */
-  settings: Setting[];
-};
-
-/**
- * Describes the message mio.v1.SettingGroup.
- * Use `create(SettingGroupSchema)` to create a new message.
- */
-export const SettingGroupSchema: GenMessage<SettingGroup> = /*@__PURE__*/
-  messageDesc(file_mio_v1_config, 1);
-
-/**
- * @generated from message mio.v1.Setting
- */
-export type Setting = Message<"mio.v1.Setting"> & {
-  /**
-   * @generated from field: repeated string path = 1;
-   */
-  path: string[];
-
-  /**
-   * @generated from field: string label = 2;
-   */
-  label: string;
-
-  /**
-   * @generated from field: string hint = 3;
-   */
-  hint: string;
-
-  /**
-   * @generated from field: mio.v1.SettingKind kind = 4;
-   */
-  kind: SettingKind;
-
-  /**
-   * What the client does without it, or an example for a text.
-   *
-   * @generated from field: string default = 5;
-   */
-  default: string;
-
-  /**
-   * @generated from field: repeated mio.v1.SettingOption options = 6;
-   */
-  options: SettingOption[];
-
-  /**
-   * Other words the client has for some of the options, and whether it takes all
-   * of them in any case.
-   *
-   * @generated from field: map<string, string> also = 7;
-   */
-  also: { [key: string]: string };
-
-  /**
-   * @generated from field: bool any_case = 8;
-   */
-  anyCase: boolean;
-
-  /**
-   * The types of groups that have it, or the strategies of those that balance
-   * load. None is every group.
-   *
-   * @generated from field: repeated string groups = 9;
-   */
-  groups: string[];
-};
-
-/**
- * Describes the message mio.v1.Setting.
- * Use `create(SettingSchema)` to create a new message.
- */
-export const SettingSchema: GenMessage<Setting> = /*@__PURE__*/
-  messageDesc(file_mio_v1_config, 2);
-
-/**
- * @generated from message mio.v1.SettingOption
- */
-export type SettingOption = Message<"mio.v1.SettingOption"> & {
-  /**
-   * @generated from field: string value = 1;
-   */
-  value: string;
-
-  /**
-   * @generated from field: string label = 2;
-   */
-  label: string;
-};
-
-/**
- * Describes the message mio.v1.SettingOption.
- * Use `create(SettingOptionSchema)` to create a new message.
- */
-export const SettingOptionSchema: GenMessage<SettingOption> = /*@__PURE__*/
-  messageDesc(file_mio_v1_config, 3);
-
-/**
- * @generated from message mio.v1.ListTargetsRequest
- */
-export type ListTargetsRequest = Message<"mio.v1.ListTargetsRequest"> & {
-};
-
-/**
- * Describes the message mio.v1.ListTargetsRequest.
- * Use `create(ListTargetsRequestSchema)` to create a new message.
- */
-export const ListTargetsRequestSchema: GenMessage<ListTargetsRequest> = /*@__PURE__*/
-  messageDesc(file_mio_v1_config, 4);
-
-/**
- * @generated from message mio.v1.ListTargetsResponse
- */
-export type ListTargetsResponse = Message<"mio.v1.ListTargetsResponse"> & {
-  /**
-   * @generated from field: repeated mio.v1.Target targets = 1;
-   */
-  targets: Target[];
-};
-
-/**
- * Describes the message mio.v1.ListTargetsResponse.
- * Use `create(ListTargetsResponseSchema)` to create a new message.
- */
-export const ListTargetsResponseSchema: GenMessage<ListTargetsResponse> = /*@__PURE__*/
-  messageDesc(file_mio_v1_config, 5);
+  fileDesc("ChNtaW8vdjEvY29uZmlnLnByb3RvEgZtaW8udjEiOAoLUGF0aFNlZ21lbnQSDQoDa2V5GAEgASgJSAASDwoFaW5kZXgYAiABKAVIAEIJCgdzZWdtZW50IooBCgpEaWFnbm9zdGljEgwKBGNvZGUYASABKAkSHwoFbGV2ZWwYAiABKA4yEC5taW8udjEuU2V2ZXJpdHkSIQoEcGF0aBgDIAMoCzITLm1pby52MS5QYXRoU2VnbWVudBIMCgRsaW5lGAQgASgFEg8KB21lc3NhZ2UYBSABKAkSCwoDZml4GAYgASgJIlMKDEdyb3VwTWVtYmVycxIPCgdtZW1iZXJzGAEgAygJEg8KB3BlbmRpbmcYAiADKAkSDwoHdGhyb3VnaBgDIAMoCRIQCghmYWxsYmFjaxgEIAEoCCKIBAoKSW5zcGVjdGlvbhInCgtkaWFnbm9zdGljcxgBIAMoCzISLm1pby52MS5EaWFnbm9zdGljEiEKBWVycm9yGAIgASgLMhIubWlvLnYxLkRpYWdub3N0aWMSNAoJcHJvdmlkZXJzGAMgAygLMiEubWlvLnYxLkluc3BlY3Rpb24uUHJvdmlkZXJzRW50cnkSMwoJcnVsZV9zZXRzGAQgAygLMiAubWlvLnYxLkluc3BlY3Rpb24uUnVsZVNldHNFbnRyeRIbCgVub2RlcxgFIAMoCzIMLm1pby52MS5Ob2RlEi4KBmdyb3VwcxgGIAMoCzIeLm1pby52MS5JbnNwZWN0aW9uLkdyb3Vwc0VudHJ5EiQKB3ByZXZpZXcYByADKAsyEy5taW8udjEuUHJldmlld05vZGUaRQoOUHJvdmlkZXJzRW50cnkSCwoDa2V5GAEgASgJEiIKBXZhbHVlGAIgASgLMhMubWlvLnYxLlNvdXJjZVN0YXRlOgI4ARpECg1SdWxlU2V0c0VudHJ5EgsKA2tleRgBIAEoCRIiCgV2YWx1ZRgCIAEoCzITLm1pby52MS5Tb3VyY2VTdGF0ZToCOAEaQwoLR3JvdXBzRW50cnkSCwoDa2V5GAEgASgJEiMKBXZhbHVlGAIgASgLMhQubWlvLnYxLkdyb3VwTWVtYmVyczoCOAEiRgoOSW5zcGVjdFJlcXVlc3QSDAoEdGV4dBgBIAEoCRIYChBwcmV2aWV3X3Byb3ZpZGVyGAIgASgJEgwKBHdhaXQYAyABKAgiOQoPSW5zcGVjdFJlc3BvbnNlEiYKCmluc3BlY3Rpb24YASABKAsyEi5taW8udjEuSW5zcGVjdGlvbiJVCg5SZXNvbHZlUmVxdWVzdBIMCgR0ZXh0GAEgASgJEhMKC2Rlc3RpbmF0aW9uGAIgASgJEiAKB25ldHdvcmsYAyABKA4yDy5taW8udjEuTmV0d29yayKFAQoJUnVsZU1hdGNoEgwKBGxpc3QYASABKAkSDQoFaW5kZXgYAiABKAUSDAoEbGluZRgDIAEoBRINCgVncm91cBgEIAEoCRIMCgRydWxlGAUgASgJEhAKCG91dGJvdW5kGAYgASgJEg4KBmRldGFpbBgHIAEoCRIOCgZyZWFzb24YCCABKAki9gEKD1Jlc29sdmVSZXNwb25zZRIMCgRob3N0GAEgASgJEhEKCWFkZHJlc3NlcxgCIAMoCRIMCgRwb3J0GAMgASgFEiAKB25ldHdvcmsYBCABKA4yDy5taW8udjEuTmV0d29yaxINCgVhc2tlZBgFIAEoCRIgCgVtYXRjaBgGIAEoCzIRLm1pby52MS5SdWxlTWF0Y2gSCwoDd2F5GAcgAygJEiIKB3Vua25vd24YCCADKAsyES5taW8udjEuUnVsZU1hdGNoEiIKB3NraXBwZWQYCSADKAsyES5taW8udjEuUnVsZU1hdGNoEgwKBG1vZGUYCiABKAkiWAoOQ29udmVydGVkUHJveHkSDAoEeWFtbBgBIAEoCRIMCgRuYW1lGAIgASgJEgwKBHR5cGUYAyABKAkSDgoGc2VydmVyGAQgASgJEgwKBHBvcnQYBSABKAUiIwoTQ29udmVydE5vZGVzUmVxdWVzdBIMCgR0ZXh0GAEgASgJInEKFENvbnZlcnROb2Rlc1Jlc3BvbnNlEg4KBmZvcm1hdBgBIAEoCRInCgdwcm94aWVzGAIgAygLMhYubWlvLnYxLkNvbnZlcnRlZFByb3h5EiAKB3NraXBwZWQYAyADKAsyDy5taW8udjEuU2tpcHBlZCIjChNDb252ZXJ0UnVsZXNSZXF1ZXN0EgwKBHRleHQYASABKAkigAEKDUNvbnZlcnRlZFJ1bGUSDAoEdHlwZRgBIAEoCRINCgV2YWx1ZRgCIAEoCRIPCgdvcHRpb25zGAMgAygJEhAKCG91dGJvdW5kGAQgASgJEg8KB2J1aWx0aW4YBSABKAkSDAoEbm90ZRgGIAEoCRIQCghkaXNhYmxlZBgHIAEoCCJlCg5Db252ZXJ0ZWRSdWxlcxINCgVncm91cBgBIAEoCRIMCgRub3RlGAIgASgJEhAKCGRpc2FibGVkGAMgASgIEiQKBXJ1bGVzGAQgAygLMhUubWlvLnYxLkNvbnZlcnRlZFJ1bGUiZAoUQ29udmVydFJ1bGVzUmVzcG9uc2USJQoFcGFydHMYASADKAsyFi5taW8udjEuQ29udmVydGVkUnVsZXMSJQoHc2tpcHBlZBgCIAMoCzIULm1pby52MS5Ta2lwcGVkUnVsZXMiHgoOQ29tcGlsZVJlcXVlc3QSDAoEdGV4dBgBIAEoCSI8Cg9Db21waWxlUmVzcG9uc2USDAoEdGV4dBgBIAEoCRINCgVieXRlcxgCIAEoAxIMCgRnemlwGAMgASgDIioKDEFkb3B0UmVxdWVzdBIMCgR0ZXh0GAEgASgJEgwKBG5hbWUYAiABKAkiKAoFTW92ZWQSDwoHY3JlYXRlZBgBIAMoCRIOCgZyZXVzZWQYAiADKAkicAoNQWRvcHRSZXNwb25zZRIMCgR0ZXh0GAEgASgJEiAKCXJ1bGVfc2V0cxgCIAEoCzINLm1pby52MS5Nb3ZlZBIeCgdzb3VyY2VzGAMgASgLMg0ubWlvLnYxLk1vdmVkEg8KB3JlbW92ZWQYBCADKAkqTgoIU2V2ZXJpdHkSGAoUU0VWRVJJVFlfVU5TUEVDSUZJRUQQABISCg5TRVZFUklUWV9FUlJPUhABEhQKEFNFVkVSSVRZX1dBUk5JTkcQAipECgdOZXR3b3JrEhcKE05FVFdPUktfVU5TUEVDSUZJRUQQABIPCgtORVRXT1JLX1RDUBABEg8KC05FVFdPUktfVURQEAIyjwMKDUNvbmZpZ1NlcnZpY2USOgoHSW5zcGVjdBIWLm1pby52MS5JbnNwZWN0UmVxdWVzdBoXLm1pby52MS5JbnNwZWN0UmVzcG9uc2USOgoHUmVzb2x2ZRIWLm1pby52MS5SZXNvbHZlUmVxdWVzdBoXLm1pby52MS5SZXNvbHZlUmVzcG9uc2USSQoMQ29udmVydE5vZGVzEhsubWlvLnYxLkNvbnZlcnROb2Rlc1JlcXVlc3QaHC5taW8udjEuQ29udmVydE5vZGVzUmVzcG9uc2USSQoMQ29udmVydFJ1bGVzEhsubWlvLnYxLkNvbnZlcnRSdWxlc1JlcXVlc3QaHC5taW8udjEuQ29udmVydFJ1bGVzUmVzcG9uc2USOgoHQ29tcGlsZRIWLm1pby52MS5Db21waWxlUmVxdWVzdBoXLm1pby52MS5Db21waWxlUmVzcG9uc2USNAoFQWRvcHQSFC5taW8udjEuQWRvcHRSZXF1ZXN0GhUubWlvLnYxLkFkb3B0UmVzcG9uc2VCfQoKY29tLm1pby52MUILQ29uZmlnUHJvdG9QAVopZ2l0aHViLmNvbS9pbWJ5dGVjYXQvbWlvL2dlbi9taW8vdjE7bWlvdjGiAgNNWFiqAgZNaW8uVjHKAgZNaW9cVjHiAhJNaW9cVjFcR1BCTWV0YWRhdGHqAgdNaW86OlYxYgZwcm90bzM", [file_mio_v1_rule_set, file_mio_v1_source]);
 
 /**
  * @generated from message mio.v1.PathSegment
@@ -266,7 +43,7 @@ export type PathSegment = Message<"mio.v1.PathSegment"> & {
  * Use `create(PathSegmentSchema)` to create a new message.
  */
 export const PathSegmentSchema: GenMessage<PathSegment> = /*@__PURE__*/
-  messageDesc(file_mio_v1_config, 6);
+  messageDesc(file_mio_v1_config, 0);
 
 /**
  * @generated from message mio.v1.Diagnostic
@@ -308,7 +85,7 @@ export type Diagnostic = Message<"mio.v1.Diagnostic"> & {
  * Use `create(DiagnosticSchema)` to create a new message.
  */
 export const DiagnosticSchema: GenMessage<Diagnostic> = /*@__PURE__*/
-  messageDesc(file_mio_v1_config, 7);
+  messageDesc(file_mio_v1_config, 1);
 
 /**
  * What a group offers on devices.
@@ -350,33 +127,7 @@ export type GroupMembers = Message<"mio.v1.GroupMembers"> & {
  * Use `create(GroupMembersSchema)` to create a new message.
  */
 export const GroupMembersSchema: GenMessage<GroupMembers> = /*@__PURE__*/
-  messageDesc(file_mio_v1_config, 8);
-
-/**
- * What a client makes of a text.
- *
- * @generated from message mio.v1.TargetReport
- */
-export type TargetReport = Message<"mio.v1.TargetReport"> & {
-  /**
-   * The ID of a Target.
-   *
-   * @generated from field: string target = 1;
-   */
-  target: string;
-
-  /**
-   * @generated from field: repeated mio.v1.Note notes = 2;
-   */
-  notes: Note[];
-};
-
-/**
- * Describes the message mio.v1.TargetReport.
- * Use `create(TargetReportSchema)` to create a new message.
- */
-export const TargetReportSchema: GenMessage<TargetReport> = /*@__PURE__*/
-  messageDesc(file_mio_v1_config, 9);
+  messageDesc(file_mio_v1_config, 2);
 
 /**
  * @generated from message mio.v1.Inspection
@@ -418,14 +169,6 @@ export type Inspection = Message<"mio.v1.Inspection"> & {
    * @generated from field: repeated mio.v1.PreviewNode preview = 7;
    */
   preview: PreviewNode[];
-
-  /**
-   * The clients files were written for. That of a client there is none of
-   * could not be, for a reason that is one of the diagnostics.
-   *
-   * @generated from field: repeated mio.v1.TargetReport targets = 8;
-   */
-  targets: TargetReport[];
 };
 
 /**
@@ -433,7 +176,7 @@ export type Inspection = Message<"mio.v1.Inspection"> & {
  * Use `create(InspectionSchema)` to create a new message.
  */
 export const InspectionSchema: GenMessage<Inspection> = /*@__PURE__*/
-  messageDesc(file_mio_v1_config, 10);
+  messageDesc(file_mio_v1_config, 3);
 
 /**
  * @generated from message mio.v1.InspectRequest
@@ -452,27 +195,12 @@ export type InspectRequest = Message<"mio.v1.InspectRequest"> & {
   previewProvider: string;
 
   /**
-   * Wait for what Mio has never downloaded, up to half a minute. What is
-   * missing after that is an error, as it is when publishing.
+   * Look at it as publishing does: wait for what Mio has never downloaded, up to
+   * half a minute, call what is missing after that an error, and write the file.
    *
    * @generated from field: bool wait = 3;
    */
   wait: boolean;
-
-  /**
-   * Write the files, too, that devices of this profile would get: for their
-   * clients, and those the text has settings for.
-   *
-   * @generated from field: string profile_id = 4;
-   */
-  profileId: string;
-
-  /**
-   * One more client to write a file for.
-   *
-   * @generated from field: string target = 5;
-   */
-  target: string;
 };
 
 /**
@@ -480,7 +208,7 @@ export type InspectRequest = Message<"mio.v1.InspectRequest"> & {
  * Use `create(InspectRequestSchema)` to create a new message.
  */
 export const InspectRequestSchema: GenMessage<InspectRequest> = /*@__PURE__*/
-  messageDesc(file_mio_v1_config, 11);
+  messageDesc(file_mio_v1_config, 4);
 
 /**
  * @generated from message mio.v1.InspectResponse
@@ -497,7 +225,7 @@ export type InspectResponse = Message<"mio.v1.InspectResponse"> & {
  * Use `create(InspectResponseSchema)` to create a new message.
  */
 export const InspectResponseSchema: GenMessage<InspectResponse> = /*@__PURE__*/
-  messageDesc(file_mio_v1_config, 12);
+  messageDesc(file_mio_v1_config, 5);
 
 /**
  * @generated from message mio.v1.ResolveRequest
@@ -526,63 +254,62 @@ export type ResolveRequest = Message<"mio.v1.ResolveRequest"> & {
  * Use `create(ResolveRequestSchema)` to create a new message.
  */
 export const ResolveRequestSchema: GenMessage<ResolveRequest> = /*@__PURE__*/
-  messageDesc(file_mio_v1_config, 13);
+  messageDesc(file_mio_v1_config, 6);
 
 /**
  * @generated from message mio.v1.RuleMatch
  */
 export type RuleMatch = Message<"mio.v1.RuleMatch"> & {
   /**
-   * The rule's number in the profile, counted from 0, with those of groups
-   * and disabled ones.
+   * The list of sub-rules it is in; empty for one of the rules themselves.
    *
-   * @generated from field: int32 index = 1;
+   * @generated from field: string list = 1;
+   */
+  list: string;
+
+  /**
+   * The rule's number there, counted from 0, with those of groups and disabled
+   * ones.
+   *
+   * @generated from field: int32 index = 2;
    */
   index: number;
 
   /**
-   * @generated from field: int32 line = 2;
+   * @generated from field: int32 line = 3;
    */
   line: number;
 
   /**
    * The name of the group it is in.
    *
-   * @generated from field: string group = 3;
+   * @generated from field: string group = 4;
    */
   group: string;
 
   /**
-   * @generated from field: string rule = 4;
+   * @generated from field: string rule = 5;
    */
   rule: string;
 
   /**
    * Where the rule sends connections.
    *
-   * @generated from field: string outbound = 5;
+   * @generated from field: string outbound = 6;
    */
   outbound: string;
 
   /**
-   * @generated from field: string detail = 6;
+   * @generated from field: string detail = 7;
    */
   detail: string;
 
   /**
    * Why only a device can decide it, or why Mihomo passes over it.
    *
-   * @generated from field: string reason = 7;
+   * @generated from field: string reason = 8;
    */
   reason: string;
-
-  /**
-   * What the other clients do with a connection when Mihomo passes over the
-   * rule.
-   *
-   * @generated from field: string elsewhere = 8;
-   */
-  elsewhere: string;
 };
 
 /**
@@ -590,7 +317,7 @@ export type RuleMatch = Message<"mio.v1.RuleMatch"> & {
  * Use `create(RuleMatchSchema)` to create a new message.
  */
 export const RuleMatchSchema: GenMessage<RuleMatch> = /*@__PURE__*/
-  messageDesc(file_mio_v1_config, 14);
+  messageDesc(file_mio_v1_config, 7);
 
 /**
  * @generated from message mio.v1.ResolveResponse
@@ -640,7 +367,9 @@ export type ResolveResponse = Message<"mio.v1.ResolveResponse"> & {
   way: string[];
 
   /**
-   * Rules before the match that only a device can decide.
+   * Rules that only a device can decide, and that lead elsewhere if they fit.
+   * Most are before the match. One in a list of sub-rules can end the list, so
+   * it is followed by those that come next then.
    *
    * @generated from field: repeated mio.v1.RuleMatch unknown = 8;
    */
@@ -660,14 +389,6 @@ export type ResolveResponse = Message<"mio.v1.ResolveResponse"> & {
    * @generated from field: string mode = 10;
    */
   mode: string;
-
-  /**
-   * The clients with rules of their own in the profile, which are not
-   * considered.
-   *
-   * @generated from field: repeated string clients = 11;
-   */
-  clients: string[];
 };
 
 /**
@@ -675,7 +396,7 @@ export type ResolveResponse = Message<"mio.v1.ResolveResponse"> & {
  * Use `create(ResolveResponseSchema)` to create a new message.
  */
 export const ResolveResponseSchema: GenMessage<ResolveResponse> = /*@__PURE__*/
-  messageDesc(file_mio_v1_config, 15);
+  messageDesc(file_mio_v1_config, 8);
 
 /**
  * @generated from message mio.v1.ConvertedProxy
@@ -712,7 +433,7 @@ export type ConvertedProxy = Message<"mio.v1.ConvertedProxy"> & {
  * Use `create(ConvertedProxySchema)` to create a new message.
  */
 export const ConvertedProxySchema: GenMessage<ConvertedProxy> = /*@__PURE__*/
-  messageDesc(file_mio_v1_config, 16);
+  messageDesc(file_mio_v1_config, 9);
 
 /**
  * @generated from message mio.v1.ConvertNodesRequest
@@ -729,7 +450,7 @@ export type ConvertNodesRequest = Message<"mio.v1.ConvertNodesRequest"> & {
  * Use `create(ConvertNodesRequestSchema)` to create a new message.
  */
 export const ConvertNodesRequestSchema: GenMessage<ConvertNodesRequest> = /*@__PURE__*/
-  messageDesc(file_mio_v1_config, 17);
+  messageDesc(file_mio_v1_config, 10);
 
 /**
  * @generated from message mio.v1.ConvertNodesResponse
@@ -756,7 +477,7 @@ export type ConvertNodesResponse = Message<"mio.v1.ConvertNodesResponse"> & {
  * Use `create(ConvertNodesResponseSchema)` to create a new message.
  */
 export const ConvertNodesResponseSchema: GenMessage<ConvertNodesResponse> = /*@__PURE__*/
-  messageDesc(file_mio_v1_config, 18);
+  messageDesc(file_mio_v1_config, 11);
 
 /**
  * @generated from message mio.v1.ConvertRulesRequest
@@ -773,7 +494,7 @@ export type ConvertRulesRequest = Message<"mio.v1.ConvertRulesRequest"> & {
  * Use `create(ConvertRulesRequestSchema)` to create a new message.
  */
 export const ConvertRulesRequestSchema: GenMessage<ConvertRulesRequest> = /*@__PURE__*/
-  messageDesc(file_mio_v1_config, 19);
+  messageDesc(file_mio_v1_config, 12);
 
 /**
  * ConvertedRule is a line someone copied, in the parts a rule has here.
@@ -806,8 +527,8 @@ export type ConvertedRule = Message<"mio.v1.ConvertedRule"> & {
   outbound: string;
 
   /**
-   * The outbound of Mio another app has this name for, unless a group goes by
-   * it.
+   * The outbound of Mihomo that another app has this name for, unless a group
+   * goes by it.
    *
    * @generated from field: string builtin = 5;
    */
@@ -829,7 +550,7 @@ export type ConvertedRule = Message<"mio.v1.ConvertedRule"> & {
  * Use `create(ConvertedRuleSchema)` to create a new message.
  */
 export const ConvertedRuleSchema: GenMessage<ConvertedRule> = /*@__PURE__*/
-  messageDesc(file_mio_v1_config, 20);
+  messageDesc(file_mio_v1_config, 13);
 
 /**
  * Rules that were copied together: those of a group, or ones outside of any.
@@ -863,7 +584,7 @@ export type ConvertedRules = Message<"mio.v1.ConvertedRules"> & {
  * Use `create(ConvertedRulesSchema)` to create a new message.
  */
 export const ConvertedRulesSchema: GenMessage<ConvertedRules> = /*@__PURE__*/
-  messageDesc(file_mio_v1_config, 21);
+  messageDesc(file_mio_v1_config, 14);
 
 /**
  * @generated from message mio.v1.ConvertRulesResponse
@@ -885,7 +606,7 @@ export type ConvertRulesResponse = Message<"mio.v1.ConvertRulesResponse"> & {
  * Use `create(ConvertRulesResponseSchema)` to create a new message.
  */
 export const ConvertRulesResponseSchema: GenMessage<ConvertRulesResponse> = /*@__PURE__*/
-  messageDesc(file_mio_v1_config, 22);
+  messageDesc(file_mio_v1_config, 15);
 
 /**
  * @generated from message mio.v1.CompileRequest
@@ -895,13 +616,6 @@ export type CompileRequest = Message<"mio.v1.CompileRequest"> & {
    * @generated from field: string text = 1;
    */
   text: string;
-
-  /**
-   * The ID of a Target.
-   *
-   * @generated from field: string target = 2;
-   */
-  target: string;
 };
 
 /**
@@ -909,38 +623,7 @@ export type CompileRequest = Message<"mio.v1.CompileRequest"> & {
  * Use `create(CompileRequestSchema)` to create a new message.
  */
 export const CompileRequestSchema: GenMessage<CompileRequest> = /*@__PURE__*/
-  messageDesc(file_mio_v1_config, 23);
-
-/**
- * Note says where a file falls short of its profile.
- *
- * @generated from message mio.v1.Note
- */
-export type Note = Message<"mio.v1.Note"> & {
-  /**
-   * @generated from field: mio.v1.NoteKind kind = 1;
-   */
-  kind: NoteKind;
-
-  /**
-   * The part of the profile it is about.
-   *
-   * @generated from field: repeated mio.v1.PathSegment path = 2;
-   */
-  path: PathSegment[];
-
-  /**
-   * @generated from field: string message = 3;
-   */
-  message: string;
-};
-
-/**
- * Describes the message mio.v1.Note.
- * Use `create(NoteSchema)` to create a new message.
- */
-export const NoteSchema: GenMessage<Note> = /*@__PURE__*/
-  messageDesc(file_mio_v1_config, 24);
+  messageDesc(file_mio_v1_config, 16);
 
 /**
  * @generated from message mio.v1.CompileResponse
@@ -962,11 +645,6 @@ export type CompileResponse = Message<"mio.v1.CompileResponse"> & {
    * @generated from field: int64 gzip = 3;
    */
   gzip: bigint;
-
-  /**
-   * @generated from field: repeated mio.v1.Note notes = 4;
-   */
-  notes: Note[];
 };
 
 /**
@@ -974,7 +652,7 @@ export type CompileResponse = Message<"mio.v1.CompileResponse"> & {
  * Use `create(CompileResponseSchema)` to create a new message.
  */
 export const CompileResponseSchema: GenMessage<CompileResponse> = /*@__PURE__*/
-  messageDesc(file_mio_v1_config, 25);
+  messageDesc(file_mio_v1_config, 17);
 
 /**
  * @generated from message mio.v1.AdoptRequest
@@ -996,7 +674,7 @@ export type AdoptRequest = Message<"mio.v1.AdoptRequest"> & {
  * Use `create(AdoptRequestSchema)` to create a new message.
  */
 export const AdoptRequestSchema: GenMessage<AdoptRequest> = /*@__PURE__*/
-  messageDesc(file_mio_v1_config, 26);
+  messageDesc(file_mio_v1_config, 18);
 
 /**
  * @generated from message mio.v1.Moved
@@ -1018,7 +696,7 @@ export type Moved = Message<"mio.v1.Moved"> & {
  * Use `create(MovedSchema)` to create a new message.
  */
 export const MovedSchema: GenMessage<Moved> = /*@__PURE__*/
-  messageDesc(file_mio_v1_config, 27);
+  messageDesc(file_mio_v1_config, 19);
 
 /**
  * @generated from message mio.v1.AdoptResponse
@@ -1040,17 +718,10 @@ export type AdoptResponse = Message<"mio.v1.AdoptResponse"> & {
   sources?: Moved | undefined;
 
   /**
-   * The settings that moved into Mihomo's section.
+   * Settings a profile has no place for: geox-url, as the Geo databases come
+   * from Mio.
    *
-   * @generated from field: repeated string settings = 4;
-   */
-  settings: string[];
-
-  /**
-   * Those a profile has no place for: geox-url, as the Geo databases come from
-   * Mio.
-   *
-   * @generated from field: repeated string removed = 5;
+   * @generated from field: repeated string removed = 4;
    */
   removed: string[];
 };
@@ -1060,53 +731,7 @@ export type AdoptResponse = Message<"mio.v1.AdoptResponse"> & {
  * Use `create(AdoptResponseSchema)` to create a new message.
  */
 export const AdoptResponseSchema: GenMessage<AdoptResponse> = /*@__PURE__*/
-  messageDesc(file_mio_v1_config, 28);
-
-/**
- * @generated from enum mio.v1.SettingKind
- */
-export const SettingKind = {
-  /**
-   * @generated from enum value: SETTING_KIND_UNSPECIFIED = 0;
-   */
-  UNSPECIFIED: 0,
-
-  /**
-   * @generated from enum value: SETTING_KIND_SWITCH = 1;
-   */
-  SWITCH: 1,
-
-  /**
-   * @generated from enum value: SETTING_KIND_CHOICE = 2;
-   */
-  CHOICE: 2,
-
-  /**
-   * @generated from enum value: SETTING_KIND_TEXT = 3;
-   */
-  TEXT: 3,
-
-  /**
-   * @generated from enum value: SETTING_KIND_NUMBER = 4;
-   */
-  NUMBER: 4,
-
-  /**
-   * @generated from enum value: SETTING_KIND_LIST = 5;
-   */
-  LIST: 5,
-} as const;
-
-/**
- * @generated from enum mio.v1.SettingKind
- */
-export type SettingKind = (typeof SettingKind)[keyof typeof SettingKind] | UnknownEnum;
-
-/**
- * Describes the enum mio.v1.SettingKind.
- */
-export const SettingKindSchema: GenEnum<SettingKind> = /*@__PURE__*/
-  enumDesc(file_mio_v1_config, 0);
+  messageDesc(file_mio_v1_config, 20);
 
 /**
  * @generated from enum mio.v1.Severity
@@ -1137,7 +762,7 @@ export type Severity = (typeof Severity)[keyof typeof Severity] | UnknownEnum;
  * Describes the enum mio.v1.Severity.
  */
 export const SeveritySchema: GenEnum<Severity> = /*@__PURE__*/
-  enumDesc(file_mio_v1_config, 1);
+  enumDesc(file_mio_v1_config, 0);
 
 /**
  * @generated from enum mio.v1.Network
@@ -1168,42 +793,7 @@ export type Network = (typeof Network)[keyof typeof Network] | UnknownEnum;
  * Describes the enum mio.v1.Network.
  */
 export const NetworkSchema: GenEnum<Network> = /*@__PURE__*/
-  enumDesc(file_mio_v1_config, 2);
-
-/**
- * @generated from enum mio.v1.NoteKind
- */
-export const NoteKind = {
-  /**
-   * @generated from enum value: NOTE_KIND_UNSPECIFIED = 0;
-   */
-  UNSPECIFIED: 0,
-
-  /**
-   * The client has no counterpart.
-   *
-   * @generated from enum value: NOTE_KIND_LOST = 1;
-   */
-  LOST: 1,
-
-  /**
-   * The client does it differently.
-   *
-   * @generated from enum value: NOTE_KIND_CHANGED = 2;
-   */
-  CHANGED: 2,
-} as const;
-
-/**
- * @generated from enum mio.v1.NoteKind
- */
-export type NoteKind = (typeof NoteKind)[keyof typeof NoteKind] | UnknownEnum;
-
-/**
- * Describes the enum mio.v1.NoteKind.
- */
-export const NoteKindSchema: GenEnum<NoteKind> = /*@__PURE__*/
-  enumDesc(file_mio_v1_config, 3);
+  enumDesc(file_mio_v1_config, 1);
 
 /**
  * Stateless configuration tools. Inspection and resolution can populate
@@ -1212,14 +802,6 @@ export const NoteKindSchema: GenEnum<NoteKind> = /*@__PURE__*/
  * @generated from service mio.v1.ConfigService
  */
 export const ConfigService: GenService<{
-  /**
-   * @generated from rpc mio.v1.ConfigService.ListTargets
-   */
-  listTargets: {
-    methodKind: "unary";
-    input: typeof ListTargetsRequestSchema;
-    output: typeof ListTargetsResponseSchema;
-  },
   /**
    * @generated from rpc mio.v1.ConfigService.Inspect
    */

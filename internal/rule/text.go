@@ -152,7 +152,7 @@ func (r *reader) readObject(line string) {
 const maxDepth = 32
 
 // Foreign has the types only Surge, Loon, Shadowrocket or Quantumult X knows,
-// after translating aliases, with why no client of Mio can do the same.
+// after translating aliases, with why Mihomo cannot do the same.
 var Foreign = map[string]string{
 	"PROTOCOL":         "规则只能区分 TCP 和 UDP，不支持按其他协议匹配",
 	"USER-AGENT":       "不支持按 User-Agent 匹配",
@@ -176,7 +176,7 @@ func canonical(typ string) string {
 
 // isType reports whether there is such a type of rules in any app.
 func isType(typ string) bool {
-	return clashTypes[typ] || Foreign[typ] != "" || typ == "SUB-RULE"
+	return clashTypes[typ] || Foreign[typ] != ""
 }
 
 // readRule reads a rule of Mihomo, Clash, Stash, Surge, Loon, Shadowrocket
@@ -199,7 +199,7 @@ func readRule(line string, depth int) (Rule, *problem) {
 	switch {
 	case typ == And || typ == Or || typ == Not:
 		return readLogic(r, rest, depth)
-	case RestOfLine[typ]:
+	case restOfLine[typ]:
 		r.Value = rest
 		return r, r.check()
 	}

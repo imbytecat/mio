@@ -10,8 +10,8 @@ import (
 	"strings"
 )
 
-// tlsSpec is the TLS side of a node in neutral terms; each format fills it
-// in, and apply writes it with the keys the node's type has for it.
+// tlsSpec is the TLS side of a node, whatever it was written in. Each format
+// fills it in, and apply writes it with the keys the node's type has for it.
 type tlsSpec struct {
 	// err is why the settings cannot be followed, for apply to return.
 	err error
@@ -273,8 +273,8 @@ func WithoutUDP(n Node) (why string, off bool) {
 	return "", false
 }
 
-// TakesUDP tells whether connections over UDP can go through a node.
-func TakesUDP(n Node) bool {
+// takesUDP tells whether connections over UDP can go through a node.
+func takesUDP(n Node) bool {
 	why, _ := WithoutUDP(n)
 	return why == ""
 }

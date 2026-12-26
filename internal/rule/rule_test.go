@@ -175,7 +175,7 @@ AND,((DOMAIN,b.com),(NETWORK,UDP)),{{ proxy }}
 ]}`,
 		format: "sing-box",
 		rules: []string{"DOMAIN a.com", "DOMAIN-WILDCARD *.b.com", "DOMAIN-SUFFIX c.com", "IP-CIDR 1.1.1.0/24",
-			"AND(DOMAIN-KEYWORD x; DST-PORT 443)", "NOT(OR(NETWORK udp; DST-PORT 1000-2000))", "PACKAGE-NAME com.example.app"},
+			"AND(DOMAIN-KEYWORD x; DST-PORT 443)", "NOT(OR(NETWORK udp; DST-PORT 1000-2000))", "PROCESS-NAME com.example.app"},
 		skipped: []string{"unsupported: 不支持 sing-box 的 wifi_ssid"},
 	}, {
 		name:   "sing-box with escapes of JSON",
@@ -297,27 +297,24 @@ func TestIsDomain(t *testing.T) {
 	}
 }
 
-// Clients without wildcards get regular expressions that match the same.
-func TestRegex(t *testing.T) {
+func TestPatternRegex(t *testing.T) {
 	for _, c := range []struct {
-		rule     Rule
+		pattern  string
 		yes, not []string
 	}{
-		{Rule{Type: DomainPattern, Value: "*.wild.test"}, []string{"a.wild.test"}, []string{"a.b.wild.test", "wild.test", "a.wildxtest"}},
-		{Rule{Type: DomainPattern, Value: "+.*.both.test"}, []string{"a.both.test", "x.a.both.test"}, []string{"both.test"}},
-		{Rule{Type: DomainPattern, Value: ".cdn.test"}, []string{"a.cdn.test", "a.b.cdn.test"}, []string{"cdn.test"}},
-		{Rule{Type: DomainWildcard, Value: "a*.wild.test"}, []string{"a.wild.test", "ab.c.wild.test"}, []string{"b.wild.test"}},
-		{Rule{Type: DomainWildcard, Value: "cdn?.test"}, []string{"cdn1.test"}, []string{"cdn.test", "cdn12.test"}},
+		{"*.wild.test", []string{"a.wild.test"}, []string{"a.b.wild.test", "wild.test", "a.wildxtest"}},
+		{"+.*.both.test", []string{"a.both.test", "x.a.both.test"}, []string{"both.test"}},
+		{".cdn.test", []string{"a.cdn.test", "a.b.cdn.test"}, []string{"cdn.test"}},
 	} {
-		re := regexp.MustCompile(c.rule.Regex())
+		re := regexp.MustCompile(patternRegex(c.pattern))
 		for _, host := range c.yes {
 			if !re.MatchString(host) {
-				t.Errorf("%s: %s does not match %s", c.rule, re, host)
+				t.Errorf("%s: %s does not match %s", c.pattern, re, host)
 			}
 		}
 		for _, host := range c.not {
 			if re.MatchString(host) {
-				t.Errorf("%s: %s matches %s", c.rule, re, host)
+				t.Errorf("%s: %s matches %s", c.pattern, re, host)
 			}
 		}
 	}

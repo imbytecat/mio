@@ -2,7 +2,7 @@ package profile
 
 import (
 	"cmp"
-	"reflect"
+	"strconv"
 
 	"go.yaml.in/yaml/v3"
 
@@ -25,7 +25,7 @@ type ProxyProvider struct {
 	Line    int
 
 	// node is what is written under its name, and faults are what is wrong
-	// with the processing there.
+	// with the processing there, by where in it.
 	node   *yaml.Node
 	faults []fault
 }
@@ -59,57 +59,66 @@ func (c *Config) readProxyProviders() {
 	}
 }
 
-// processing is how a provider writes a node.Processing. There are the
-// settings of node.Settable as well, among the overrides.
-type processing struct {
-	Filter        string `yaml:"filter"`
-	ExcludeFilter string `yaml:"exclude-filter"`
-	ExcludeType   string `yaml:"exclude-type"`
-	Dialer        string `yaml:"dialer-proxy"`
-	Override      struct {
-		Rename []node.Rename `yaml:"proxy-name"`
-		Prefix string        `yaml:"additional-prefix"`
-		Suffix string        `yaml:"additional-suffix"`
-		// Mihomo has it in both places, and this one last. Profiles have it
-		// in the other.
-		Dialer string `yaml:"dialer-proxy"`
-	} `yaml:"override"`
-}
-
-var processingSettings = func() *setting {
-	s := &setting{keys: settingsOf(reflect.TypeFor[processing]())}
-	for _, key := range node.Settable {
-		s.keys["override"].keys[key] = &setting{typ: reflect.TypeFor[*bool]()}
-	}
-	return s
-}()
-
 // readProcessing reads what a provider does to its nodes, and finds what is
 // wrong with the way it is written.
 func readProcessing(m *yaml.Node) (node.Processing, []fault) {
-	var in processing
-	readInto(m, &in)
-	out := node.Processing{Filter: in.Filter, ExcludeFilter: in.ExcludeFilter, ExcludeType: in.ExcludeType,
-		Rename: in.Override.Rename, Prefix: in.Override.Prefix, Suffix: in.Override.Suffix,
-		Dialer: cmp.Or(in.Override.Dialer, in.Dialer)}
+	of := func(key string) *yaml.Node { return tree.Lookup(m, key) }
+	override := func(key string) *yaml.Node { return tree.Lookup(of("override"), key) }
+	out := node.Processing{
+		Filter: textOf(of("filter")), ExcludeFilter: textOf(of("exclude-filter")), ExcludeType: textOf(of("exclude-type")),
+		Prefix: textOf(override("additional-prefix")), Suffix: textOf(override("additional-suffix")),
+		// Mihomo has it in both places, and this one last. Profiles have it in
+		// the other.
+		Dialer: cmp.Or(textOf(override("dialer-proxy")), textOf(of("dialer-proxy"))),
+	}
+	in := &inspector{loose: true}
+	in.unknown = func(path []any, key *yaml.Node, _ block) {
+		if len(path) > 1 {
+			in.add("error", key.Line, path, nil, " 不受支持")
+		}
+	}
+	in.look(processing, m, m, nil)
+	for i, item := range tree.Items(override("proxy-name")) {
+		if tree.Mapping(item) == nil {
+			continue
+		}
+		pattern, target := tree.Lookup(item, "pattern"), tree.Lookup(item, "target")
+		if pattern == nil || target == nil {
+			in.add("error", item.Line, []any{"override", "proxy-name"}, []any{i}, " 的第 "+strconv.Itoa(i+1)+" 项需要填写 pattern 和 target")
+		}
+		out.Rename = append(out.Rename, node.Rename{Pattern: textOf(pattern), Target: textOf(target)})
+	}
 	for _, key := range node.Settable {
-		if n := tree.Lookup(tree.Lookup(m, "override"), key); !tree.IsNull(n) {
+		if n := override(key); !tree.IsNull(n) {
 			if out.Set == nil {
 				out.Set = map[string]bool{}
 			}
 			out.Set[key] = isOn(n)
 		}
 	}
-	var faults []fault
-	eachSetting(m, processingSettings, nil, func(path []any, key, value *yaml.Node, s *setting) {
-		switch {
-		case s != nil:
-			for _, f := range s.faults(key, value, true) {
-				faults = append(faults, fault{f.line, joined(path) + f.text, append(path, f.at...)})
+	for key, of := range extra {
+		if value := of.(scalar).value(override(key)); value != nil {
+			if out.Extra == nil {
+				out.Extra = map[string]any{}
 			}
-		case len(path) > 1:
-			faults = append(faults, fault{key.Line, joined(path) + " 不受支持", path})
+			out.Extra[key] = value
 		}
-	})
-	return out, faults
+	}
+	return out, in.faults
+}
+
+// value is what a setting says, nil when it says nothing or something else
+// than it may.
+func (s scalar) value(n *yaml.Node) any {
+	switch {
+	case tree.IsNull(n), n.Value == "", s.wants(n, true) != "":
+		return nil
+	case s.kind == aSwitch:
+		return isOn(n)
+	case s.kind == aNumber:
+		return numberOf(n)
+	case s.is == nil:
+		return n.Value
+	}
+	return tidied(s.is, n.Value)
 }

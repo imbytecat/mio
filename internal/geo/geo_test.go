@@ -197,15 +197,4 @@ func TestNearest(t *testing.T) {
 			t.Errorf("%s: %q, want %q", code, got, want)
 		}
 	}
-	for _, tc := range []struct {
-		a, b string
-		want int
-	}{{"", "", 0}, {"", "abc", 3}, {"opanai", "openai", 1}, {"kitten", "sitting", 3}, {"cn", "cnn", 1}, {"abc", "cba", 2}} {
-		if got := distance(tc.a, tc.b); got != tc.want {
-			t.Errorf("%q to %q: %d", tc.a, tc.b, got)
-		}
-		if got := distance(tc.b, tc.a); got != tc.want {
-			t.Errorf("%q to %q: %d", tc.b, tc.a, got)
-		}
-	}
 }

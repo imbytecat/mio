@@ -33,12 +33,13 @@ import { navigate } from 'wouter/use-browser-location'
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 
+import { showInYaml } from '@/components/form/model'
 import { OutboundPicker } from '@/components/outbound-picker'
 import { Button } from '@/components/ui/button'
 import { DialogFor } from '@/components/ui/dialog'
 import { Empty } from '@/components/ui/misc'
 import { spoken, useRow, type SortableRow } from '@/components/ui/sortable'
-import { BUILTINS, outboundNames } from '@/lib/config'
+import { outboundNames } from '@/lib/config'
 import { request, useIntentOf } from '@/lib/intent'
 import { queries } from '@/lib/query'
 import {
@@ -65,7 +66,7 @@ import { setsByName, setsIn } from '@/lib/rulesets'
 import type { Diagnostic, RuleSet } from '@/lib/types'
 import { useMedia } from '@/lib/use-media'
 import { altKey, finds, formatCount, isMac } from '@/lib/utils'
-import { undoable, useDiagnostics, useDoc, useEditor, useOutboundNames } from '@/store/editor'
+import { undoable, useDiagnostics, useDoc, useEditor } from '@/store/editor'
 
 import { GroupAdd } from './add-rule'
 import { geoHint } from './condition'
@@ -79,18 +80,11 @@ import {
   moveToEnd,
   rowsOf,
   rulesNow,
+  useOutboundKind,
   type Row,
 } from './model'
 import { RuleDialog } from './rule-dialog'
-import {
-  DragPreview,
-  EmptyLine,
-  GroupLine,
-  reach,
-  RuleLine,
-  type RuleActions,
-  type OutboundKind,
-} from './rule-row'
+import { DragPreview, EmptyLine, GroupLine, reach, RuleLine, type RuleActions } from './rule-row'
 
 /** Whether a search finds an entry: by what it says, or the set it uses. */
 function matches(entry: RuleEntry, search: string, sets: Map<string, RuleSet>): boolean {
@@ -146,11 +140,14 @@ export function RuleList({
   entries,
   filter,
   clearFilter,
+  openList,
   readOnly,
 }: {
   entries: RuleEntry[]
   filter: string
   clearFilter: () => void
+  /** Shows a list of `sub-rules`. */
+  openList: (name: string) => void
   readOnly: boolean
 }) {
   const profileId = useEditor((s) => s.profileId)
@@ -203,19 +200,7 @@ export function RuleList({
         (about) => m.get(about) ?? NONE,
       )
   }, [diagnostics, entries])
-  const outbounds = useOutboundNames()
-  const outboundKind = useMemo(() => {
-    const g = new Set(outbounds.groups)
-    const p = new Set(outbounds.proxies)
-    return (name: string): OutboundKind => {
-      if (name === 'DIRECT') return 'direct'
-      if (name === 'REJECT' || name === 'REJECT-DROP') return 'reject'
-      if ((BUILTINS as readonly string[]).includes(name)) return 'pass'
-      if (g.has(name)) return 'group'
-      if (p.has(name) || outbounds.unsure) return 'proxy'
-      return 'missing'
-    }
-  }, [outbounds])
+  const outboundKind = useOutboundKind()
 
   // Latest values for the stable action callbacks.
   const state = useRef({ entries, rows, selected })
@@ -336,12 +321,15 @@ export function RuleList({
         const entry = find(id)
         if (readOnly || !entry) return
         setSelected(id)
-        setEditing(entry)
+        if (entry.kind === 'rule' && splitRule(entry.raw).type === 'SUB-RULE')
+          showInYaml(entry.node)
+        else setEditing(entry)
       },
       editSet: (set) => {
         navigate('/rulesets')
         request({ kind: 'ruleset', id: set.id })
       },
+      openList,
       toggle: (id) => {
         const was = find(id)
         if (!was) return
@@ -444,7 +432,7 @@ export function RuleList({
         if (state.current.selected !== id) focusAfter(e)
       },
     }
-  }, [readOnly, goOn, show])
+  }, [readOnly, goOn, show, openList])
 
   useIntentOf('new-rule-group', () => {
     if (!readOnly) setEditing({ kind: 'new-group', from: null })
@@ -684,7 +672,8 @@ export function RuleList({
       )
     }
     const rule: RuleItem = row.entry
-    const { type, payload, outbound } = splitRule(rule.raw)
+    const parts = splitRule(rule.raw)
+    const { type, payload } = parts
     return (
       <RuleLine
         {...shared}
@@ -698,7 +687,7 @@ export function RuleList({
         problems={problemsOf(rule)}
         set={type === 'RULE-SET' ? sets.get(payload) : undefined}
         state={type === 'RULE-SET' ? ruleSets?.[payload] : undefined}
-        outboundKind={outboundKind(outbound)}
+        outboundKind={outboundKind(parts)}
       />
     )
   }
@@ -777,7 +766,7 @@ export function RuleList({
   )
 }
 
-/** Without a matching rule, clients connect directly; most configs want a MATCH at the end. */
+/** Without a matching rule, Mihomo connects directly; most configs want a MATCH at the end. */
 function NoMatch() {
   const doc = useDoc()
   const [chosen, choose] = useState('')

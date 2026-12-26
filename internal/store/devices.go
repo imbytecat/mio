@@ -7,14 +7,11 @@ import (
 	"github.com/imbytecat/mio/internal/clientinfo"
 )
 
-// Device gets the published version of a profile, in the format its client
-// reads, at an address only it has.
+// Device gets the published version of a profile, at an address only it has.
 type Device struct {
 	ID      string
 	Profile string
 	Name    string
-	// Target is the ID of the one it uses.
-	Target  string
 	Token   string
 	Created int64
 	// LastUsed and Uses say when and how often it got a config, since it has
@@ -26,7 +23,7 @@ type Device struct {
 	LastVisit *Visit
 }
 
-const deviceQuery = `SELECT d.id, d.profile, d.name, d.target, d.token, d.created, d.last_used, d.uses,
+const deviceQuery = `SELECT d.id, d.profile, d.name, d.token, d.created, d.last_used, d.uses,
   coalesce(v.at, 0), coalesce(v.ip, ''), coalesce(v.agent, ''), coalesce(v.kind, ''), coalesce(v.name, ''),
   coalesce(v.version, 0), coalesce(v.error, '')
 FROM devices d LEFT JOIN visits v ON v.id = (SELECT max(id) FROM visits WHERE device = d.id AND kind = '` + VisitConfig + `') `
@@ -34,7 +31,7 @@ FROM devices d LEFT JOIN visits v ON v.id = (SELECT max(id) FROM visits WHERE de
 func scanDevice(row scanner) (Device, error) {
 	var d Device
 	var v Visit
-	err := row.Scan(&d.ID, &d.Profile, &d.Name, &d.Target, &d.Token, &d.Created, &d.LastUsed, &d.Uses,
+	err := row.Scan(&d.ID, &d.Profile, &d.Name, &d.Token, &d.Created, &d.LastUsed, &d.Uses,
 		&v.At, &v.IP, &v.Agent, &v.Kind, &v.Name, &v.Version, &v.Error)
 	if v.At != 0 {
 		d.LastVisit = &v
@@ -62,10 +59,10 @@ func (s *Store) device(where, value string) (*Device, error) {
 	return &d, nil
 }
 
-func (s *Store) CreateDevice(profile, name, target string) (*Device, error) {
+func (s *Store) CreateDevice(profile, name string) (*Device, error) {
 	id := newID()
-	if err := exec1(s.db, `INSERT INTO devices(id, profile, name, target, token, created) VALUES(?, ?, ?, ?, ?, ?)`,
-		id, profile, name, target, rand.Text(), now()); err != nil {
+	if err := exec1(s.db, `INSERT INTO devices(id, profile, name, token, created) VALUES(?, ?, ?, ?, ?)`,
+		id, profile, name, rand.Text(), now()); err != nil {
 		return nil, err
 	}
 	return s.Device(id)
@@ -74,9 +71,9 @@ func (s *Store) CreateDevice(profile, name, target string) (*Device, error) {
 // UpdateDevice changes what a device is called and what it gets, at the
 // address it has. With another profile it starts over: what it got before
 // says nothing about the new one.
-func (s *Store) UpdateDevice(id, profile, name, target string) error {
+func (s *Store) UpdateDevice(id, profile, name string) error {
 	return s.atomically(func(tx *sql.Tx) error {
-		if err := exec1(tx, `UPDATE devices SET name = ?, target = ? WHERE id = ?`, name, target, id); err != nil {
+		if err := exec1(tx, `UPDATE devices SET name = ? WHERE id = ?`, name, id); err != nil {
 			return err
 		}
 		var there bool
@@ -119,8 +116,7 @@ type Visit struct {
 	At    int64
 	IP    string
 	Agent string
-	// Kind is VisitConfig, Name the target; or VisitGeo, Name the
-	// database.
+	// Kind is VisitConfig, or VisitGeo with the Name of the database.
 	Kind string
 	Name string
 	// Version is the number of the published version a config came from.

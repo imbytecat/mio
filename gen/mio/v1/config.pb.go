@@ -21,64 +21,6 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
-type SettingKind int32
-
-const (
-	SettingKind_SETTING_KIND_UNSPECIFIED SettingKind = 0
-	SettingKind_SETTING_KIND_SWITCH      SettingKind = 1
-	SettingKind_SETTING_KIND_CHOICE      SettingKind = 2
-	SettingKind_SETTING_KIND_TEXT        SettingKind = 3
-	SettingKind_SETTING_KIND_NUMBER      SettingKind = 4
-	SettingKind_SETTING_KIND_LIST        SettingKind = 5
-)
-
-// Enum value maps for SettingKind.
-var (
-	SettingKind_name = map[int32]string{
-		0: "SETTING_KIND_UNSPECIFIED",
-		1: "SETTING_KIND_SWITCH",
-		2: "SETTING_KIND_CHOICE",
-		3: "SETTING_KIND_TEXT",
-		4: "SETTING_KIND_NUMBER",
-		5: "SETTING_KIND_LIST",
-	}
-	SettingKind_value = map[string]int32{
-		"SETTING_KIND_UNSPECIFIED": 0,
-		"SETTING_KIND_SWITCH":      1,
-		"SETTING_KIND_CHOICE":      2,
-		"SETTING_KIND_TEXT":        3,
-		"SETTING_KIND_NUMBER":      4,
-		"SETTING_KIND_LIST":        5,
-	}
-)
-
-func (x SettingKind) Enum() *SettingKind {
-	p := new(SettingKind)
-	*p = x
-	return p
-}
-
-func (x SettingKind) String() string {
-	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
-}
-
-func (SettingKind) Descriptor() protoreflect.EnumDescriptor {
-	return file_mio_v1_config_proto_enumTypes[0].Descriptor()
-}
-
-func (SettingKind) Type() protoreflect.EnumType {
-	return &file_mio_v1_config_proto_enumTypes[0]
-}
-
-func (x SettingKind) Number() protoreflect.EnumNumber {
-	return protoreflect.EnumNumber(x)
-}
-
-// Deprecated: Use SettingKind.Descriptor instead.
-func (SettingKind) EnumDescriptor() ([]byte, []int) {
-	return file_mio_v1_config_proto_rawDescGZIP(), []int{0}
-}
-
 type Severity int32
 
 const (
@@ -112,11 +54,11 @@ func (x Severity) String() string {
 }
 
 func (Severity) Descriptor() protoreflect.EnumDescriptor {
-	return file_mio_v1_config_proto_enumTypes[1].Descriptor()
+	return file_mio_v1_config_proto_enumTypes[0].Descriptor()
 }
 
 func (Severity) Type() protoreflect.EnumType {
-	return &file_mio_v1_config_proto_enumTypes[1]
+	return &file_mio_v1_config_proto_enumTypes[0]
 }
 
 func (x Severity) Number() protoreflect.EnumNumber {
@@ -125,7 +67,7 @@ func (x Severity) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use Severity.Descriptor instead.
 func (Severity) EnumDescriptor() ([]byte, []int) {
-	return file_mio_v1_config_proto_rawDescGZIP(), []int{1}
+	return file_mio_v1_config_proto_rawDescGZIP(), []int{0}
 }
 
 type Network int32
@@ -161,11 +103,11 @@ func (x Network) String() string {
 }
 
 func (Network) Descriptor() protoreflect.EnumDescriptor {
-	return file_mio_v1_config_proto_enumTypes[2].Descriptor()
+	return file_mio_v1_config_proto_enumTypes[1].Descriptor()
 }
 
 func (Network) Type() protoreflect.EnumType {
-	return &file_mio_v1_config_proto_enumTypes[2]
+	return &file_mio_v1_config_proto_enumTypes[1]
 }
 
 func (x Network) Number() protoreflect.EnumNumber {
@@ -174,485 +116,7 @@ func (x Network) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use Network.Descriptor instead.
 func (Network) EnumDescriptor() ([]byte, []int) {
-	return file_mio_v1_config_proto_rawDescGZIP(), []int{2}
-}
-
-type NoteKind int32
-
-const (
-	NoteKind_NOTE_KIND_UNSPECIFIED NoteKind = 0
-	// The client has no counterpart.
-	NoteKind_NOTE_KIND_LOST NoteKind = 1
-	// The client does it differently.
-	NoteKind_NOTE_KIND_CHANGED NoteKind = 2
-)
-
-// Enum value maps for NoteKind.
-var (
-	NoteKind_name = map[int32]string{
-		0: "NOTE_KIND_UNSPECIFIED",
-		1: "NOTE_KIND_LOST",
-		2: "NOTE_KIND_CHANGED",
-	}
-	NoteKind_value = map[string]int32{
-		"NOTE_KIND_UNSPECIFIED": 0,
-		"NOTE_KIND_LOST":        1,
-		"NOTE_KIND_CHANGED":     2,
-	}
-)
-
-func (x NoteKind) Enum() *NoteKind {
-	p := new(NoteKind)
-	*p = x
-	return p
-}
-
-func (x NoteKind) String() string {
-	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
-}
-
-func (NoteKind) Descriptor() protoreflect.EnumDescriptor {
-	return file_mio_v1_config_proto_enumTypes[3].Descriptor()
-}
-
-func (NoteKind) Type() protoreflect.EnumType {
-	return &file_mio_v1_config_proto_enumTypes[3]
-}
-
-func (x NoteKind) Number() protoreflect.EnumNumber {
-	return protoreflect.EnumNumber(x)
-}
-
-// Deprecated: Use NoteKind.Descriptor instead.
-func (NoteKind) EnumDescriptor() ([]byte, []int) {
-	return file_mio_v1_config_proto_rawDescGZIP(), []int{3}
-}
-
-// Target is a client Mio writes configs for, in the format it reads. A
-// profile has a section of the same name for what only this client knows.
-type Target struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	Id    string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	Name  string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
-	// What reads the file, by the names people know.
-	Clients string `protobuf:"bytes,3,opt,name=clients,proto3" json:"clients,omitempty"`
-	// Which versions of the client read the file.
-	Requires string `protobuf:"bytes,4,opt,name=requires,proto3" json:"requires,omitempty"`
-	// How the address of a device's config gets into a client, empty for a way
-	// the clients do not have. {address} stands for the address, {url} and
-	// {name} for it and the name of the profile, escaped for a query.
-	//
-	// Opens a client that is installed on the computer.
-	Link string `protobuf:"bytes,5,opt,name=link,proto3" json:"link,omitempty"`
-	// What a client scans.
-	Code string `protobuf:"bytes,6,opt,name=code,proto3" json:"code,omitempty"`
-	// Run as root on the device, fetches the config and loads it.
-	Command string `protobuf:"bytes,7,opt,name=command,proto3" json:"command,omitempty"`
-	// The extension of the file, with its dot.
-	Extension string `protobuf:"bytes,8,opt,name=extension,proto3" json:"extension,omitempty"`
-	// The client's own settings the panel has a form for, and those of its
-	// groups, by their place in the section.
-	Settings      []*SettingGroup `protobuf:"bytes,9,rep,name=settings,proto3" json:"settings,omitempty"`
-	GroupSettings []*Setting      `protobuf:"bytes,10,rep,name=group_settings,json=groupSettings,proto3" json:"group_settings,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *Target) Reset() {
-	*x = Target{}
-	mi := &file_mio_v1_config_proto_msgTypes[0]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *Target) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*Target) ProtoMessage() {}
-
-func (x *Target) ProtoReflect() protoreflect.Message {
-	mi := &file_mio_v1_config_proto_msgTypes[0]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use Target.ProtoReflect.Descriptor instead.
-func (*Target) Descriptor() ([]byte, []int) {
-	return file_mio_v1_config_proto_rawDescGZIP(), []int{0}
-}
-
-func (x *Target) GetId() string {
-	if x != nil {
-		return x.Id
-	}
-	return ""
-}
-
-func (x *Target) GetName() string {
-	if x != nil {
-		return x.Name
-	}
-	return ""
-}
-
-func (x *Target) GetClients() string {
-	if x != nil {
-		return x.Clients
-	}
-	return ""
-}
-
-func (x *Target) GetRequires() string {
-	if x != nil {
-		return x.Requires
-	}
-	return ""
-}
-
-func (x *Target) GetLink() string {
-	if x != nil {
-		return x.Link
-	}
-	return ""
-}
-
-func (x *Target) GetCode() string {
-	if x != nil {
-		return x.Code
-	}
-	return ""
-}
-
-func (x *Target) GetCommand() string {
-	if x != nil {
-		return x.Command
-	}
-	return ""
-}
-
-func (x *Target) GetExtension() string {
-	if x != nil {
-		return x.Extension
-	}
-	return ""
-}
-
-func (x *Target) GetSettings() []*SettingGroup {
-	if x != nil {
-		return x.Settings
-	}
-	return nil
-}
-
-func (x *Target) GetGroupSettings() []*Setting {
-	if x != nil {
-		return x.GroupSettings
-	}
-	return nil
-}
-
-type SettingGroup struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Title         string                 `protobuf:"bytes,1,opt,name=title,proto3" json:"title,omitempty"`
-	Settings      []*Setting             `protobuf:"bytes,2,rep,name=settings,proto3" json:"settings,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *SettingGroup) Reset() {
-	*x = SettingGroup{}
-	mi := &file_mio_v1_config_proto_msgTypes[1]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *SettingGroup) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*SettingGroup) ProtoMessage() {}
-
-func (x *SettingGroup) ProtoReflect() protoreflect.Message {
-	mi := &file_mio_v1_config_proto_msgTypes[1]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use SettingGroup.ProtoReflect.Descriptor instead.
-func (*SettingGroup) Descriptor() ([]byte, []int) {
 	return file_mio_v1_config_proto_rawDescGZIP(), []int{1}
-}
-
-func (x *SettingGroup) GetTitle() string {
-	if x != nil {
-		return x.Title
-	}
-	return ""
-}
-
-func (x *SettingGroup) GetSettings() []*Setting {
-	if x != nil {
-		return x.Settings
-	}
-	return nil
-}
-
-type Setting struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	Path  []string               `protobuf:"bytes,1,rep,name=path,proto3" json:"path,omitempty"`
-	Label string                 `protobuf:"bytes,2,opt,name=label,proto3" json:"label,omitempty"`
-	Hint  string                 `protobuf:"bytes,3,opt,name=hint,proto3" json:"hint,omitempty"`
-	Kind  SettingKind            `protobuf:"varint,4,opt,name=kind,proto3,enum=mio.v1.SettingKind" json:"kind,omitempty"`
-	// What the client does without it, or an example for a text.
-	Default string           `protobuf:"bytes,5,opt,name=default,proto3" json:"default,omitempty"`
-	Options []*SettingOption `protobuf:"bytes,6,rep,name=options,proto3" json:"options,omitempty"`
-	// Other words the client has for some of the options, and whether it takes all
-	// of them in any case.
-	Also    map[string]string `protobuf:"bytes,7,rep,name=also,proto3" json:"also,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
-	AnyCase bool              `protobuf:"varint,8,opt,name=any_case,json=anyCase,proto3" json:"any_case,omitempty"`
-	// The types of groups that have it, or the strategies of those that balance
-	// load. None is every group.
-	Groups        []string `protobuf:"bytes,9,rep,name=groups,proto3" json:"groups,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *Setting) Reset() {
-	*x = Setting{}
-	mi := &file_mio_v1_config_proto_msgTypes[2]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *Setting) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*Setting) ProtoMessage() {}
-
-func (x *Setting) ProtoReflect() protoreflect.Message {
-	mi := &file_mio_v1_config_proto_msgTypes[2]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use Setting.ProtoReflect.Descriptor instead.
-func (*Setting) Descriptor() ([]byte, []int) {
-	return file_mio_v1_config_proto_rawDescGZIP(), []int{2}
-}
-
-func (x *Setting) GetPath() []string {
-	if x != nil {
-		return x.Path
-	}
-	return nil
-}
-
-func (x *Setting) GetLabel() string {
-	if x != nil {
-		return x.Label
-	}
-	return ""
-}
-
-func (x *Setting) GetHint() string {
-	if x != nil {
-		return x.Hint
-	}
-	return ""
-}
-
-func (x *Setting) GetKind() SettingKind {
-	if x != nil {
-		return x.Kind
-	}
-	return SettingKind_SETTING_KIND_UNSPECIFIED
-}
-
-func (x *Setting) GetDefault() string {
-	if x != nil {
-		return x.Default
-	}
-	return ""
-}
-
-func (x *Setting) GetOptions() []*SettingOption {
-	if x != nil {
-		return x.Options
-	}
-	return nil
-}
-
-func (x *Setting) GetAlso() map[string]string {
-	if x != nil {
-		return x.Also
-	}
-	return nil
-}
-
-func (x *Setting) GetAnyCase() bool {
-	if x != nil {
-		return x.AnyCase
-	}
-	return false
-}
-
-func (x *Setting) GetGroups() []string {
-	if x != nil {
-		return x.Groups
-	}
-	return nil
-}
-
-type SettingOption struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Value         string                 `protobuf:"bytes,1,opt,name=value,proto3" json:"value,omitempty"`
-	Label         string                 `protobuf:"bytes,2,opt,name=label,proto3" json:"label,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *SettingOption) Reset() {
-	*x = SettingOption{}
-	mi := &file_mio_v1_config_proto_msgTypes[3]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *SettingOption) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*SettingOption) ProtoMessage() {}
-
-func (x *SettingOption) ProtoReflect() protoreflect.Message {
-	mi := &file_mio_v1_config_proto_msgTypes[3]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use SettingOption.ProtoReflect.Descriptor instead.
-func (*SettingOption) Descriptor() ([]byte, []int) {
-	return file_mio_v1_config_proto_rawDescGZIP(), []int{3}
-}
-
-func (x *SettingOption) GetValue() string {
-	if x != nil {
-		return x.Value
-	}
-	return ""
-}
-
-func (x *SettingOption) GetLabel() string {
-	if x != nil {
-		return x.Label
-	}
-	return ""
-}
-
-type ListTargetsRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *ListTargetsRequest) Reset() {
-	*x = ListTargetsRequest{}
-	mi := &file_mio_v1_config_proto_msgTypes[4]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *ListTargetsRequest) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*ListTargetsRequest) ProtoMessage() {}
-
-func (x *ListTargetsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mio_v1_config_proto_msgTypes[4]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use ListTargetsRequest.ProtoReflect.Descriptor instead.
-func (*ListTargetsRequest) Descriptor() ([]byte, []int) {
-	return file_mio_v1_config_proto_rawDescGZIP(), []int{4}
-}
-
-type ListTargetsResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Targets       []*Target              `protobuf:"bytes,1,rep,name=targets,proto3" json:"targets,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *ListTargetsResponse) Reset() {
-	*x = ListTargetsResponse{}
-	mi := &file_mio_v1_config_proto_msgTypes[5]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *ListTargetsResponse) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*ListTargetsResponse) ProtoMessage() {}
-
-func (x *ListTargetsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_mio_v1_config_proto_msgTypes[5]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use ListTargetsResponse.ProtoReflect.Descriptor instead.
-func (*ListTargetsResponse) Descriptor() ([]byte, []int) {
-	return file_mio_v1_config_proto_rawDescGZIP(), []int{5}
-}
-
-func (x *ListTargetsResponse) GetTargets() []*Target {
-	if x != nil {
-		return x.Targets
-	}
-	return nil
 }
 
 type PathSegment struct {
@@ -668,7 +132,7 @@ type PathSegment struct {
 
 func (x *PathSegment) Reset() {
 	*x = PathSegment{}
-	mi := &file_mio_v1_config_proto_msgTypes[6]
+	mi := &file_mio_v1_config_proto_msgTypes[0]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -680,7 +144,7 @@ func (x *PathSegment) String() string {
 func (*PathSegment) ProtoMessage() {}
 
 func (x *PathSegment) ProtoReflect() protoreflect.Message {
-	mi := &file_mio_v1_config_proto_msgTypes[6]
+	mi := &file_mio_v1_config_proto_msgTypes[0]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -693,7 +157,7 @@ func (x *PathSegment) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PathSegment.ProtoReflect.Descriptor instead.
 func (*PathSegment) Descriptor() ([]byte, []int) {
-	return file_mio_v1_config_proto_rawDescGZIP(), []int{6}
+	return file_mio_v1_config_proto_rawDescGZIP(), []int{0}
 }
 
 func (x *PathSegment) GetSegment() isPathSegment_Segment {
@@ -751,7 +215,7 @@ type Diagnostic struct {
 
 func (x *Diagnostic) Reset() {
 	*x = Diagnostic{}
-	mi := &file_mio_v1_config_proto_msgTypes[7]
+	mi := &file_mio_v1_config_proto_msgTypes[1]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -763,7 +227,7 @@ func (x *Diagnostic) String() string {
 func (*Diagnostic) ProtoMessage() {}
 
 func (x *Diagnostic) ProtoReflect() protoreflect.Message {
-	mi := &file_mio_v1_config_proto_msgTypes[7]
+	mi := &file_mio_v1_config_proto_msgTypes[1]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -776,7 +240,7 @@ func (x *Diagnostic) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Diagnostic.ProtoReflect.Descriptor instead.
 func (*Diagnostic) Descriptor() ([]byte, []int) {
-	return file_mio_v1_config_proto_rawDescGZIP(), []int{7}
+	return file_mio_v1_config_proto_rawDescGZIP(), []int{1}
 }
 
 func (x *Diagnostic) GetCode() string {
@@ -838,7 +302,7 @@ type GroupMembers struct {
 
 func (x *GroupMembers) Reset() {
 	*x = GroupMembers{}
-	mi := &file_mio_v1_config_proto_msgTypes[8]
+	mi := &file_mio_v1_config_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -850,7 +314,7 @@ func (x *GroupMembers) String() string {
 func (*GroupMembers) ProtoMessage() {}
 
 func (x *GroupMembers) ProtoReflect() protoreflect.Message {
-	mi := &file_mio_v1_config_proto_msgTypes[8]
+	mi := &file_mio_v1_config_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -863,7 +327,7 @@ func (x *GroupMembers) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GroupMembers.ProtoReflect.Descriptor instead.
 func (*GroupMembers) Descriptor() ([]byte, []int) {
-	return file_mio_v1_config_proto_rawDescGZIP(), []int{8}
+	return file_mio_v1_config_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *GroupMembers) GetMembers() []string {
@@ -894,80 +358,23 @@ func (x *GroupMembers) GetFallback() bool {
 	return false
 }
 
-// What a client makes of a text.
-type TargetReport struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// The ID of a Target.
-	Target        string  `protobuf:"bytes,1,opt,name=target,proto3" json:"target,omitempty"`
-	Notes         []*Note `protobuf:"bytes,2,rep,name=notes,proto3" json:"notes,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *TargetReport) Reset() {
-	*x = TargetReport{}
-	mi := &file_mio_v1_config_proto_msgTypes[9]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *TargetReport) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*TargetReport) ProtoMessage() {}
-
-func (x *TargetReport) ProtoReflect() protoreflect.Message {
-	mi := &file_mio_v1_config_proto_msgTypes[9]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use TargetReport.ProtoReflect.Descriptor instead.
-func (*TargetReport) Descriptor() ([]byte, []int) {
-	return file_mio_v1_config_proto_rawDescGZIP(), []int{9}
-}
-
-func (x *TargetReport) GetTarget() string {
-	if x != nil {
-		return x.Target
-	}
-	return ""
-}
-
-func (x *TargetReport) GetNotes() []*Note {
-	if x != nil {
-		return x.Notes
-	}
-	return nil
-}
-
 type Inspection struct {
 	state       protoimpl.MessageState `protogen:"open.v1"`
 	Diagnostics []*Diagnostic          `protobuf:"bytes,1,rep,name=diagnostics,proto3" json:"diagnostics,omitempty"`
 	// Why the text cannot be read as YAML. Nothing else is known of it then.
-	Error     *Diagnostic              `protobuf:"bytes,2,opt,name=error,proto3" json:"error,omitempty"`
-	Providers map[string]*SourceState  `protobuf:"bytes,3,rep,name=providers,proto3" json:"providers,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
-	RuleSets  map[string]*SourceState  `protobuf:"bytes,4,rep,name=rule_sets,json=ruleSets,proto3" json:"rule_sets,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
-	Nodes     []*Node                  `protobuf:"bytes,5,rep,name=nodes,proto3" json:"nodes,omitempty"`
-	Groups    map[string]*GroupMembers `protobuf:"bytes,6,rep,name=groups,proto3" json:"groups,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
-	Preview   []*PreviewNode           `protobuf:"bytes,7,rep,name=preview,proto3" json:"preview,omitempty"`
-	// The clients files were written for. That of a client there is none of
-	// could not be, for a reason that is one of the diagnostics.
-	Targets       []*TargetReport `protobuf:"bytes,8,rep,name=targets,proto3" json:"targets,omitempty"`
+	Error         *Diagnostic              `protobuf:"bytes,2,opt,name=error,proto3" json:"error,omitempty"`
+	Providers     map[string]*SourceState  `protobuf:"bytes,3,rep,name=providers,proto3" json:"providers,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	RuleSets      map[string]*SourceState  `protobuf:"bytes,4,rep,name=rule_sets,json=ruleSets,proto3" json:"rule_sets,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	Nodes         []*Node                  `protobuf:"bytes,5,rep,name=nodes,proto3" json:"nodes,omitempty"`
+	Groups        map[string]*GroupMembers `protobuf:"bytes,6,rep,name=groups,proto3" json:"groups,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	Preview       []*PreviewNode           `protobuf:"bytes,7,rep,name=preview,proto3" json:"preview,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Inspection) Reset() {
 	*x = Inspection{}
-	mi := &file_mio_v1_config_proto_msgTypes[10]
+	mi := &file_mio_v1_config_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -979,7 +386,7 @@ func (x *Inspection) String() string {
 func (*Inspection) ProtoMessage() {}
 
 func (x *Inspection) ProtoReflect() protoreflect.Message {
-	mi := &file_mio_v1_config_proto_msgTypes[10]
+	mi := &file_mio_v1_config_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -992,7 +399,7 @@ func (x *Inspection) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Inspection.ProtoReflect.Descriptor instead.
 func (*Inspection) Descriptor() ([]byte, []int) {
-	return file_mio_v1_config_proto_rawDescGZIP(), []int{10}
+	return file_mio_v1_config_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *Inspection) GetDiagnostics() []*Diagnostic {
@@ -1044,33 +451,21 @@ func (x *Inspection) GetPreview() []*PreviewNode {
 	return nil
 }
 
-func (x *Inspection) GetTargets() []*TargetReport {
-	if x != nil {
-		return x.Targets
-	}
-	return nil
-}
-
 type InspectRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Text  string                 `protobuf:"bytes,1,opt,name=text,proto3" json:"text,omitempty"`
 	// Include a before/after node comparison only for this provider.
 	PreviewProvider string `protobuf:"bytes,2,opt,name=preview_provider,json=previewProvider,proto3" json:"preview_provider,omitempty"`
-	// Wait for what Mio has never downloaded, up to half a minute. What is
-	// missing after that is an error, as it is when publishing.
-	Wait bool `protobuf:"varint,3,opt,name=wait,proto3" json:"wait,omitempty"`
-	// Write the files, too, that devices of this profile would get: for their
-	// clients, and those the text has settings for.
-	ProfileId string `protobuf:"bytes,4,opt,name=profile_id,json=profileId,proto3" json:"profile_id,omitempty"`
-	// One more client to write a file for.
-	Target        string `protobuf:"bytes,5,opt,name=target,proto3" json:"target,omitempty"`
+	// Look at it as publishing does: wait for what Mio has never downloaded, up to
+	// half a minute, call what is missing after that an error, and write the file.
+	Wait          bool `protobuf:"varint,3,opt,name=wait,proto3" json:"wait,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *InspectRequest) Reset() {
 	*x = InspectRequest{}
-	mi := &file_mio_v1_config_proto_msgTypes[11]
+	mi := &file_mio_v1_config_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1082,7 +477,7 @@ func (x *InspectRequest) String() string {
 func (*InspectRequest) ProtoMessage() {}
 
 func (x *InspectRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mio_v1_config_proto_msgTypes[11]
+	mi := &file_mio_v1_config_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1095,7 +490,7 @@ func (x *InspectRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InspectRequest.ProtoReflect.Descriptor instead.
 func (*InspectRequest) Descriptor() ([]byte, []int) {
-	return file_mio_v1_config_proto_rawDescGZIP(), []int{11}
+	return file_mio_v1_config_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *InspectRequest) GetText() string {
@@ -1119,20 +514,6 @@ func (x *InspectRequest) GetWait() bool {
 	return false
 }
 
-func (x *InspectRequest) GetProfileId() string {
-	if x != nil {
-		return x.ProfileId
-	}
-	return ""
-}
-
-func (x *InspectRequest) GetTarget() string {
-	if x != nil {
-		return x.Target
-	}
-	return ""
-}
-
 type InspectResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Inspection    *Inspection            `protobuf:"bytes,1,opt,name=inspection,proto3" json:"inspection,omitempty"`
@@ -1142,7 +523,7 @@ type InspectResponse struct {
 
 func (x *InspectResponse) Reset() {
 	*x = InspectResponse{}
-	mi := &file_mio_v1_config_proto_msgTypes[12]
+	mi := &file_mio_v1_config_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1154,7 +535,7 @@ func (x *InspectResponse) String() string {
 func (*InspectResponse) ProtoMessage() {}
 
 func (x *InspectResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_mio_v1_config_proto_msgTypes[12]
+	mi := &file_mio_v1_config_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1167,7 +548,7 @@ func (x *InspectResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InspectResponse.ProtoReflect.Descriptor instead.
 func (*InspectResponse) Descriptor() ([]byte, []int) {
-	return file_mio_v1_config_proto_rawDescGZIP(), []int{12}
+	return file_mio_v1_config_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *InspectResponse) GetInspection() *Inspection {
@@ -1189,7 +570,7 @@ type ResolveRequest struct {
 
 func (x *ResolveRequest) Reset() {
 	*x = ResolveRequest{}
-	mi := &file_mio_v1_config_proto_msgTypes[13]
+	mi := &file_mio_v1_config_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1201,7 +582,7 @@ func (x *ResolveRequest) String() string {
 func (*ResolveRequest) ProtoMessage() {}
 
 func (x *ResolveRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mio_v1_config_proto_msgTypes[13]
+	mi := &file_mio_v1_config_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1214,7 +595,7 @@ func (x *ResolveRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResolveRequest.ProtoReflect.Descriptor instead.
 func (*ResolveRequest) Descriptor() ([]byte, []int) {
-	return file_mio_v1_config_proto_rawDescGZIP(), []int{13}
+	return file_mio_v1_config_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *ResolveRequest) GetText() string {
@@ -1240,28 +621,27 @@ func (x *ResolveRequest) GetNetwork() Network {
 
 type RuleMatch struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The rule's number in the profile, counted from 0, with those of groups
-	// and disabled ones.
-	Index int32 `protobuf:"varint,1,opt,name=index,proto3" json:"index,omitempty"`
-	Line  int32 `protobuf:"varint,2,opt,name=line,proto3" json:"line,omitempty"`
+	// The list of sub-rules it is in; empty for one of the rules themselves.
+	List string `protobuf:"bytes,1,opt,name=list,proto3" json:"list,omitempty"`
+	// The rule's number there, counted from 0, with those of groups and disabled
+	// ones.
+	Index int32 `protobuf:"varint,2,opt,name=index,proto3" json:"index,omitempty"`
+	Line  int32 `protobuf:"varint,3,opt,name=line,proto3" json:"line,omitempty"`
 	// The name of the group it is in.
-	Group string `protobuf:"bytes,3,opt,name=group,proto3" json:"group,omitempty"`
-	Rule  string `protobuf:"bytes,4,opt,name=rule,proto3" json:"rule,omitempty"`
+	Group string `protobuf:"bytes,4,opt,name=group,proto3" json:"group,omitempty"`
+	Rule  string `protobuf:"bytes,5,opt,name=rule,proto3" json:"rule,omitempty"`
 	// Where the rule sends connections.
-	Outbound string `protobuf:"bytes,5,opt,name=outbound,proto3" json:"outbound,omitempty"`
-	Detail   string `protobuf:"bytes,6,opt,name=detail,proto3" json:"detail,omitempty"`
+	Outbound string `protobuf:"bytes,6,opt,name=outbound,proto3" json:"outbound,omitempty"`
+	Detail   string `protobuf:"bytes,7,opt,name=detail,proto3" json:"detail,omitempty"`
 	// Why only a device can decide it, or why Mihomo passes over it.
-	Reason string `protobuf:"bytes,7,opt,name=reason,proto3" json:"reason,omitempty"`
-	// What the other clients do with a connection when Mihomo passes over the
-	// rule.
-	Elsewhere     string `protobuf:"bytes,8,opt,name=elsewhere,proto3" json:"elsewhere,omitempty"`
+	Reason        string `protobuf:"bytes,8,opt,name=reason,proto3" json:"reason,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *RuleMatch) Reset() {
 	*x = RuleMatch{}
-	mi := &file_mio_v1_config_proto_msgTypes[14]
+	mi := &file_mio_v1_config_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1273,7 +653,7 @@ func (x *RuleMatch) String() string {
 func (*RuleMatch) ProtoMessage() {}
 
 func (x *RuleMatch) ProtoReflect() protoreflect.Message {
-	mi := &file_mio_v1_config_proto_msgTypes[14]
+	mi := &file_mio_v1_config_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1286,7 +666,14 @@ func (x *RuleMatch) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RuleMatch.ProtoReflect.Descriptor instead.
 func (*RuleMatch) Descriptor() ([]byte, []int) {
-	return file_mio_v1_config_proto_rawDescGZIP(), []int{14}
+	return file_mio_v1_config_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *RuleMatch) GetList() string {
+	if x != nil {
+		return x.List
+	}
+	return ""
 }
 
 func (x *RuleMatch) GetIndex() int32 {
@@ -1338,13 +725,6 @@ func (x *RuleMatch) GetReason() string {
 	return ""
 }
 
-func (x *RuleMatch) GetElsewhere() string {
-	if x != nil {
-		return x.Elsewhere
-	}
-	return ""
-}
-
 type ResolveResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// What the rules see. The profile's own hosts may have addresses for a name,
@@ -1359,23 +739,22 @@ type ResolveResponse struct {
 	// Where the match leads: its outbound, the member that uses unless someone
 	// chooses another one, and so on.
 	Way []string `protobuf:"bytes,7,rep,name=way,proto3" json:"way,omitempty"`
-	// Rules before the match that only a device can decide.
+	// Rules that only a device can decide, and that lead elsewhere if they fit.
+	// Most are before the match. One in a list of sub-rules can end the list, so
+	// it is followed by those that come next then.
 	Unknown []*RuleMatch `protobuf:"bytes,8,rep,name=unknown,proto3" json:"unknown,omitempty"`
 	// Rules before the match that fit as well, but lead where Mihomo does not
 	// let the connection go.
 	Skipped []*RuleMatch `protobuf:"bytes,9,rep,name=skipped,proto3" json:"skipped,omitempty"`
 	// The profile's mode when that has no use for rules: direct or global.
-	Mode string `protobuf:"bytes,10,opt,name=mode,proto3" json:"mode,omitempty"`
-	// The clients with rules of their own in the profile, which are not
-	// considered.
-	Clients       []string `protobuf:"bytes,11,rep,name=clients,proto3" json:"clients,omitempty"`
+	Mode          string `protobuf:"bytes,10,opt,name=mode,proto3" json:"mode,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ResolveResponse) Reset() {
 	*x = ResolveResponse{}
-	mi := &file_mio_v1_config_proto_msgTypes[15]
+	mi := &file_mio_v1_config_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1387,7 +766,7 @@ func (x *ResolveResponse) String() string {
 func (*ResolveResponse) ProtoMessage() {}
 
 func (x *ResolveResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_mio_v1_config_proto_msgTypes[15]
+	mi := &file_mio_v1_config_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1400,7 +779,7 @@ func (x *ResolveResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResolveResponse.ProtoReflect.Descriptor instead.
 func (*ResolveResponse) Descriptor() ([]byte, []int) {
-	return file_mio_v1_config_proto_rawDescGZIP(), []int{15}
+	return file_mio_v1_config_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *ResolveResponse) GetHost() string {
@@ -1473,13 +852,6 @@ func (x *ResolveResponse) GetMode() string {
 	return ""
 }
 
-func (x *ResolveResponse) GetClients() []string {
-	if x != nil {
-		return x.Clients
-	}
-	return nil
-}
-
 type ConvertedProxy struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Yaml          string                 `protobuf:"bytes,1,opt,name=yaml,proto3" json:"yaml,omitempty"`
@@ -1493,7 +865,7 @@ type ConvertedProxy struct {
 
 func (x *ConvertedProxy) Reset() {
 	*x = ConvertedProxy{}
-	mi := &file_mio_v1_config_proto_msgTypes[16]
+	mi := &file_mio_v1_config_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1505,7 +877,7 @@ func (x *ConvertedProxy) String() string {
 func (*ConvertedProxy) ProtoMessage() {}
 
 func (x *ConvertedProxy) ProtoReflect() protoreflect.Message {
-	mi := &file_mio_v1_config_proto_msgTypes[16]
+	mi := &file_mio_v1_config_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1518,7 +890,7 @@ func (x *ConvertedProxy) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConvertedProxy.ProtoReflect.Descriptor instead.
 func (*ConvertedProxy) Descriptor() ([]byte, []int) {
-	return file_mio_v1_config_proto_rawDescGZIP(), []int{16}
+	return file_mio_v1_config_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *ConvertedProxy) GetYaml() string {
@@ -1565,7 +937,7 @@ type ConvertNodesRequest struct {
 
 func (x *ConvertNodesRequest) Reset() {
 	*x = ConvertNodesRequest{}
-	mi := &file_mio_v1_config_proto_msgTypes[17]
+	mi := &file_mio_v1_config_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1577,7 +949,7 @@ func (x *ConvertNodesRequest) String() string {
 func (*ConvertNodesRequest) ProtoMessage() {}
 
 func (x *ConvertNodesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mio_v1_config_proto_msgTypes[17]
+	mi := &file_mio_v1_config_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1590,7 +962,7 @@ func (x *ConvertNodesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConvertNodesRequest.ProtoReflect.Descriptor instead.
 func (*ConvertNodesRequest) Descriptor() ([]byte, []int) {
-	return file_mio_v1_config_proto_rawDescGZIP(), []int{17}
+	return file_mio_v1_config_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *ConvertNodesRequest) GetText() string {
@@ -1611,7 +983,7 @@ type ConvertNodesResponse struct {
 
 func (x *ConvertNodesResponse) Reset() {
 	*x = ConvertNodesResponse{}
-	mi := &file_mio_v1_config_proto_msgTypes[18]
+	mi := &file_mio_v1_config_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1623,7 +995,7 @@ func (x *ConvertNodesResponse) String() string {
 func (*ConvertNodesResponse) ProtoMessage() {}
 
 func (x *ConvertNodesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_mio_v1_config_proto_msgTypes[18]
+	mi := &file_mio_v1_config_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1636,7 +1008,7 @@ func (x *ConvertNodesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConvertNodesResponse.ProtoReflect.Descriptor instead.
 func (*ConvertNodesResponse) Descriptor() ([]byte, []int) {
-	return file_mio_v1_config_proto_rawDescGZIP(), []int{18}
+	return file_mio_v1_config_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *ConvertNodesResponse) GetFormat() string {
@@ -1669,7 +1041,7 @@ type ConvertRulesRequest struct {
 
 func (x *ConvertRulesRequest) Reset() {
 	*x = ConvertRulesRequest{}
-	mi := &file_mio_v1_config_proto_msgTypes[19]
+	mi := &file_mio_v1_config_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1681,7 +1053,7 @@ func (x *ConvertRulesRequest) String() string {
 func (*ConvertRulesRequest) ProtoMessage() {}
 
 func (x *ConvertRulesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mio_v1_config_proto_msgTypes[19]
+	mi := &file_mio_v1_config_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1694,7 +1066,7 @@ func (x *ConvertRulesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConvertRulesRequest.ProtoReflect.Descriptor instead.
 func (*ConvertRulesRequest) Descriptor() ([]byte, []int) {
-	return file_mio_v1_config_proto_rawDescGZIP(), []int{19}
+	return file_mio_v1_config_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *ConvertRulesRequest) GetText() string {
@@ -1713,8 +1085,8 @@ type ConvertedRule struct {
 	Options []string `protobuf:"bytes,3,rep,name=options,proto3" json:"options,omitempty"`
 	// Where it sends connections, empty when the line does not say.
 	Outbound string `protobuf:"bytes,4,opt,name=outbound,proto3" json:"outbound,omitempty"`
-	// The outbound of Mio another app has this name for, unless a group goes by
-	// it.
+	// The outbound of Mihomo that another app has this name for, unless a group
+	// goes by it.
 	Builtin       string `protobuf:"bytes,5,opt,name=builtin,proto3" json:"builtin,omitempty"`
 	Note          string `protobuf:"bytes,6,opt,name=note,proto3" json:"note,omitempty"`
 	Disabled      bool   `protobuf:"varint,7,opt,name=disabled,proto3" json:"disabled,omitempty"`
@@ -1724,7 +1096,7 @@ type ConvertedRule struct {
 
 func (x *ConvertedRule) Reset() {
 	*x = ConvertedRule{}
-	mi := &file_mio_v1_config_proto_msgTypes[20]
+	mi := &file_mio_v1_config_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1736,7 +1108,7 @@ func (x *ConvertedRule) String() string {
 func (*ConvertedRule) ProtoMessage() {}
 
 func (x *ConvertedRule) ProtoReflect() protoreflect.Message {
-	mi := &file_mio_v1_config_proto_msgTypes[20]
+	mi := &file_mio_v1_config_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1749,7 +1121,7 @@ func (x *ConvertedRule) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConvertedRule.ProtoReflect.Descriptor instead.
 func (*ConvertedRule) Descriptor() ([]byte, []int) {
-	return file_mio_v1_config_proto_rawDescGZIP(), []int{20}
+	return file_mio_v1_config_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *ConvertedRule) GetType() string {
@@ -1814,7 +1186,7 @@ type ConvertedRules struct {
 
 func (x *ConvertedRules) Reset() {
 	*x = ConvertedRules{}
-	mi := &file_mio_v1_config_proto_msgTypes[21]
+	mi := &file_mio_v1_config_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1826,7 +1198,7 @@ func (x *ConvertedRules) String() string {
 func (*ConvertedRules) ProtoMessage() {}
 
 func (x *ConvertedRules) ProtoReflect() protoreflect.Message {
-	mi := &file_mio_v1_config_proto_msgTypes[21]
+	mi := &file_mio_v1_config_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1839,7 +1211,7 @@ func (x *ConvertedRules) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConvertedRules.ProtoReflect.Descriptor instead.
 func (*ConvertedRules) Descriptor() ([]byte, []int) {
-	return file_mio_v1_config_proto_rawDescGZIP(), []int{21}
+	return file_mio_v1_config_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *ConvertedRules) GetGroup() string {
@@ -1880,7 +1252,7 @@ type ConvertRulesResponse struct {
 
 func (x *ConvertRulesResponse) Reset() {
 	*x = ConvertRulesResponse{}
-	mi := &file_mio_v1_config_proto_msgTypes[22]
+	mi := &file_mio_v1_config_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1892,7 +1264,7 @@ func (x *ConvertRulesResponse) String() string {
 func (*ConvertRulesResponse) ProtoMessage() {}
 
 func (x *ConvertRulesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_mio_v1_config_proto_msgTypes[22]
+	mi := &file_mio_v1_config_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1905,7 +1277,7 @@ func (x *ConvertRulesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConvertRulesResponse.ProtoReflect.Descriptor instead.
 func (*ConvertRulesResponse) Descriptor() ([]byte, []int) {
-	return file_mio_v1_config_proto_rawDescGZIP(), []int{22}
+	return file_mio_v1_config_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *ConvertRulesResponse) GetParts() []*ConvertedRules {
@@ -1923,17 +1295,15 @@ func (x *ConvertRulesResponse) GetSkipped() []*SkippedRules {
 }
 
 type CompileRequest struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	Text  string                 `protobuf:"bytes,1,opt,name=text,proto3" json:"text,omitempty"`
-	// The ID of a Target.
-	Target        string `protobuf:"bytes,2,opt,name=target,proto3" json:"target,omitempty"`
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Text          string                 `protobuf:"bytes,1,opt,name=text,proto3" json:"text,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *CompileRequest) Reset() {
 	*x = CompileRequest{}
-	mi := &file_mio_v1_config_proto_msgTypes[23]
+	mi := &file_mio_v1_config_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1945,7 +1315,7 @@ func (x *CompileRequest) String() string {
 func (*CompileRequest) ProtoMessage() {}
 
 func (x *CompileRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mio_v1_config_proto_msgTypes[23]
+	mi := &file_mio_v1_config_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1958,7 +1328,7 @@ func (x *CompileRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CompileRequest.ProtoReflect.Descriptor instead.
 func (*CompileRequest) Descriptor() ([]byte, []int) {
-	return file_mio_v1_config_proto_rawDescGZIP(), []int{23}
+	return file_mio_v1_config_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *CompileRequest) GetText() string {
@@ -1968,89 +1338,19 @@ func (x *CompileRequest) GetText() string {
 	return ""
 }
 
-func (x *CompileRequest) GetTarget() string {
-	if x != nil {
-		return x.Target
-	}
-	return ""
-}
-
-// Note says where a file falls short of its profile.
-type Note struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	Kind  NoteKind               `protobuf:"varint,1,opt,name=kind,proto3,enum=mio.v1.NoteKind" json:"kind,omitempty"`
-	// The part of the profile it is about.
-	Path          []*PathSegment `protobuf:"bytes,2,rep,name=path,proto3" json:"path,omitempty"`
-	Message       string         `protobuf:"bytes,3,opt,name=message,proto3" json:"message,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *Note) Reset() {
-	*x = Note{}
-	mi := &file_mio_v1_config_proto_msgTypes[24]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *Note) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*Note) ProtoMessage() {}
-
-func (x *Note) ProtoReflect() protoreflect.Message {
-	mi := &file_mio_v1_config_proto_msgTypes[24]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use Note.ProtoReflect.Descriptor instead.
-func (*Note) Descriptor() ([]byte, []int) {
-	return file_mio_v1_config_proto_rawDescGZIP(), []int{24}
-}
-
-func (x *Note) GetKind() NoteKind {
-	if x != nil {
-		return x.Kind
-	}
-	return NoteKind_NOTE_KIND_UNSPECIFIED
-}
-
-func (x *Note) GetPath() []*PathSegment {
-	if x != nil {
-		return x.Path
-	}
-	return nil
-}
-
-func (x *Note) GetMessage() string {
-	if x != nil {
-		return x.Message
-	}
-	return ""
-}
-
 type CompileResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The file devices get.
-	Text          string  `protobuf:"bytes,1,opt,name=text,proto3" json:"text,omitempty"`
-	Bytes         int64   `protobuf:"varint,2,opt,name=bytes,proto3" json:"bytes,omitempty"`
-	Gzip          int64   `protobuf:"varint,3,opt,name=gzip,proto3" json:"gzip,omitempty"`
-	Notes         []*Note `protobuf:"bytes,4,rep,name=notes,proto3" json:"notes,omitempty"`
+	Text          string `protobuf:"bytes,1,opt,name=text,proto3" json:"text,omitempty"`
+	Bytes         int64  `protobuf:"varint,2,opt,name=bytes,proto3" json:"bytes,omitempty"`
+	Gzip          int64  `protobuf:"varint,3,opt,name=gzip,proto3" json:"gzip,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *CompileResponse) Reset() {
 	*x = CompileResponse{}
-	mi := &file_mio_v1_config_proto_msgTypes[25]
+	mi := &file_mio_v1_config_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2062,7 +1362,7 @@ func (x *CompileResponse) String() string {
 func (*CompileResponse) ProtoMessage() {}
 
 func (x *CompileResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_mio_v1_config_proto_msgTypes[25]
+	mi := &file_mio_v1_config_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2075,7 +1375,7 @@ func (x *CompileResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CompileResponse.ProtoReflect.Descriptor instead.
 func (*CompileResponse) Descriptor() ([]byte, []int) {
-	return file_mio_v1_config_proto_rawDescGZIP(), []int{25}
+	return file_mio_v1_config_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *CompileResponse) GetText() string {
@@ -2099,13 +1399,6 @@ func (x *CompileResponse) GetGzip() int64 {
 	return 0
 }
 
-func (x *CompileResponse) GetNotes() []*Note {
-	if x != nil {
-		return x.Notes
-	}
-	return nil
-}
-
 type AdoptRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Text          string                 `protobuf:"bytes,1,opt,name=text,proto3" json:"text,omitempty"`
@@ -2116,7 +1409,7 @@ type AdoptRequest struct {
 
 func (x *AdoptRequest) Reset() {
 	*x = AdoptRequest{}
-	mi := &file_mio_v1_config_proto_msgTypes[26]
+	mi := &file_mio_v1_config_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2128,7 +1421,7 @@ func (x *AdoptRequest) String() string {
 func (*AdoptRequest) ProtoMessage() {}
 
 func (x *AdoptRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mio_v1_config_proto_msgTypes[26]
+	mi := &file_mio_v1_config_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2141,7 +1434,7 @@ func (x *AdoptRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AdoptRequest.ProtoReflect.Descriptor instead.
 func (*AdoptRequest) Descriptor() ([]byte, []int) {
-	return file_mio_v1_config_proto_rawDescGZIP(), []int{26}
+	return file_mio_v1_config_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *AdoptRequest) GetText() string {
@@ -2168,7 +1461,7 @@ type Moved struct {
 
 func (x *Moved) Reset() {
 	*x = Moved{}
-	mi := &file_mio_v1_config_proto_msgTypes[27]
+	mi := &file_mio_v1_config_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2180,7 +1473,7 @@ func (x *Moved) String() string {
 func (*Moved) ProtoMessage() {}
 
 func (x *Moved) ProtoReflect() protoreflect.Message {
-	mi := &file_mio_v1_config_proto_msgTypes[27]
+	mi := &file_mio_v1_config_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2193,7 +1486,7 @@ func (x *Moved) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Moved.ProtoReflect.Descriptor instead.
 func (*Moved) Descriptor() ([]byte, []int) {
-	return file_mio_v1_config_proto_rawDescGZIP(), []int{27}
+	return file_mio_v1_config_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *Moved) GetCreated() []string {
@@ -2215,18 +1508,16 @@ type AdoptResponse struct {
 	Text     string                 `protobuf:"bytes,1,opt,name=text,proto3" json:"text,omitempty"`
 	RuleSets *Moved                 `protobuf:"bytes,2,opt,name=rule_sets,json=ruleSets,proto3" json:"rule_sets,omitempty"`
 	Sources  *Moved                 `protobuf:"bytes,3,opt,name=sources,proto3" json:"sources,omitempty"`
-	// The settings that moved into Mihomo's section.
-	Settings []string `protobuf:"bytes,4,rep,name=settings,proto3" json:"settings,omitempty"`
-	// Those a profile has no place for: geox-url, as the Geo databases come from
-	// Mio.
-	Removed       []string `protobuf:"bytes,5,rep,name=removed,proto3" json:"removed,omitempty"`
+	// Settings a profile has no place for: geox-url, as the Geo databases come
+	// from Mio.
+	Removed       []string `protobuf:"bytes,4,rep,name=removed,proto3" json:"removed,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *AdoptResponse) Reset() {
 	*x = AdoptResponse{}
-	mi := &file_mio_v1_config_proto_msgTypes[28]
+	mi := &file_mio_v1_config_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2238,7 +1529,7 @@ func (x *AdoptResponse) String() string {
 func (*AdoptResponse) ProtoMessage() {}
 
 func (x *AdoptResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_mio_v1_config_proto_msgTypes[28]
+	mi := &file_mio_v1_config_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2251,7 +1542,7 @@ func (x *AdoptResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AdoptResponse.ProtoReflect.Descriptor instead.
 func (*AdoptResponse) Descriptor() ([]byte, []int) {
-	return file_mio_v1_config_proto_rawDescGZIP(), []int{28}
+	return file_mio_v1_config_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *AdoptResponse) GetText() string {
@@ -2275,13 +1566,6 @@ func (x *AdoptResponse) GetSources() *Moved {
 	return nil
 }
 
-func (x *AdoptResponse) GetSettings() []string {
-	if x != nil {
-		return x.Settings
-	}
-	return nil
-}
-
 func (x *AdoptResponse) GetRemoved() []string {
 	if x != nil {
 		return x.Removed
@@ -2293,41 +1577,7 @@ var File_mio_v1_config_proto protoreflect.FileDescriptor
 
 const file_mio_v1_config_proto_rawDesc = "" +
 	"\n" +
-	"\x13mio/v1/config.proto\x12\x06mio.v1\x1a\x15mio/v1/rule_set.proto\x1a\x13mio/v1/source.proto\"\xac\x02\n" +
-	"\x06Target\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
-	"\x04name\x18\x02 \x01(\tR\x04name\x12\x18\n" +
-	"\aclients\x18\x03 \x01(\tR\aclients\x12\x1a\n" +
-	"\brequires\x18\x04 \x01(\tR\brequires\x12\x12\n" +
-	"\x04link\x18\x05 \x01(\tR\x04link\x12\x12\n" +
-	"\x04code\x18\x06 \x01(\tR\x04code\x12\x18\n" +
-	"\acommand\x18\a \x01(\tR\acommand\x12\x1c\n" +
-	"\textension\x18\b \x01(\tR\textension\x120\n" +
-	"\bsettings\x18\t \x03(\v2\x14.mio.v1.SettingGroupR\bsettings\x126\n" +
-	"\x0egroup_settings\x18\n" +
-	" \x03(\v2\x0f.mio.v1.SettingR\rgroupSettings\"Q\n" +
-	"\fSettingGroup\x12\x14\n" +
-	"\x05title\x18\x01 \x01(\tR\x05title\x12+\n" +
-	"\bsettings\x18\x02 \x03(\v2\x0f.mio.v1.SettingR\bsettings\"\xd6\x02\n" +
-	"\aSetting\x12\x12\n" +
-	"\x04path\x18\x01 \x03(\tR\x04path\x12\x14\n" +
-	"\x05label\x18\x02 \x01(\tR\x05label\x12\x12\n" +
-	"\x04hint\x18\x03 \x01(\tR\x04hint\x12'\n" +
-	"\x04kind\x18\x04 \x01(\x0e2\x13.mio.v1.SettingKindR\x04kind\x12\x18\n" +
-	"\adefault\x18\x05 \x01(\tR\adefault\x12/\n" +
-	"\aoptions\x18\x06 \x03(\v2\x15.mio.v1.SettingOptionR\aoptions\x12-\n" +
-	"\x04also\x18\a \x03(\v2\x19.mio.v1.Setting.AlsoEntryR\x04also\x12\x19\n" +
-	"\bany_case\x18\b \x01(\bR\aanyCase\x12\x16\n" +
-	"\x06groups\x18\t \x03(\tR\x06groups\x1a7\n" +
-	"\tAlsoEntry\x12\x10\n" +
-	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\";\n" +
-	"\rSettingOption\x12\x14\n" +
-	"\x05value\x18\x01 \x01(\tR\x05value\x12\x14\n" +
-	"\x05label\x18\x02 \x01(\tR\x05label\"\x14\n" +
-	"\x12ListTargetsRequest\"?\n" +
-	"\x13ListTargetsResponse\x12(\n" +
-	"\atargets\x18\x01 \x03(\v2\x0e.mio.v1.TargetR\atargets\"D\n" +
+	"\x13mio/v1/config.proto\x12\x06mio.v1\x1a\x15mio/v1/rule_set.proto\x1a\x13mio/v1/source.proto\"D\n" +
 	"\vPathSegment\x12\x12\n" +
 	"\x03key\x18\x01 \x01(\tH\x00R\x03key\x12\x16\n" +
 	"\x05index\x18\x02 \x01(\x05H\x00R\x05indexB\t\n" +
@@ -2344,10 +1594,7 @@ const file_mio_v1_config_proto_rawDesc = "" +
 	"\amembers\x18\x01 \x03(\tR\amembers\x12\x18\n" +
 	"\apending\x18\x02 \x03(\tR\apending\x12\x18\n" +
 	"\athrough\x18\x03 \x03(\tR\athrough\x12\x1a\n" +
-	"\bfallback\x18\x04 \x01(\bR\bfallback\"J\n" +
-	"\fTargetReport\x12\x16\n" +
-	"\x06target\x18\x01 \x01(\tR\x06target\x12\"\n" +
-	"\x05notes\x18\x02 \x03(\v2\f.mio.v1.NoteR\x05notes\"\x9d\x05\n" +
+	"\bfallback\x18\x04 \x01(\bR\bfallback\"\xed\x04\n" +
 	"\n" +
 	"Inspection\x124\n" +
 	"\vdiagnostics\x18\x01 \x03(\v2\x12.mio.v1.DiagnosticR\vdiagnostics\x12(\n" +
@@ -2356,8 +1603,7 @@ const file_mio_v1_config_proto_rawDesc = "" +
 	"\trule_sets\x18\x04 \x03(\v2 .mio.v1.Inspection.RuleSetsEntryR\bruleSets\x12\"\n" +
 	"\x05nodes\x18\x05 \x03(\v2\f.mio.v1.NodeR\x05nodes\x126\n" +
 	"\x06groups\x18\x06 \x03(\v2\x1e.mio.v1.Inspection.GroupsEntryR\x06groups\x12-\n" +
-	"\apreview\x18\a \x03(\v2\x13.mio.v1.PreviewNodeR\apreview\x12.\n" +
-	"\atargets\x18\b \x03(\v2\x14.mio.v1.TargetReportR\atargets\x1aQ\n" +
+	"\apreview\x18\a \x03(\v2\x13.mio.v1.PreviewNodeR\apreview\x1aQ\n" +
 	"\x0eProvidersEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12)\n" +
 	"\x05value\x18\x02 \x01(\v2\x13.mio.v1.SourceStateR\x05value:\x028\x01\x1aP\n" +
@@ -2366,14 +1612,11 @@ const file_mio_v1_config_proto_rawDesc = "" +
 	"\x05value\x18\x02 \x01(\v2\x13.mio.v1.SourceStateR\x05value:\x028\x01\x1aO\n" +
 	"\vGroupsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12*\n" +
-	"\x05value\x18\x02 \x01(\v2\x14.mio.v1.GroupMembersR\x05value:\x028\x01\"\x9a\x01\n" +
+	"\x05value\x18\x02 \x01(\v2\x14.mio.v1.GroupMembersR\x05value:\x028\x01\"c\n" +
 	"\x0eInspectRequest\x12\x12\n" +
 	"\x04text\x18\x01 \x01(\tR\x04text\x12)\n" +
 	"\x10preview_provider\x18\x02 \x01(\tR\x0fpreviewProvider\x12\x12\n" +
-	"\x04wait\x18\x03 \x01(\bR\x04wait\x12\x1d\n" +
-	"\n" +
-	"profile_id\x18\x04 \x01(\tR\tprofileId\x12\x16\n" +
-	"\x06target\x18\x05 \x01(\tR\x06target\"E\n" +
+	"\x04wait\x18\x03 \x01(\bR\x04wait\"E\n" +
 	"\x0fInspectResponse\x122\n" +
 	"\n" +
 	"inspection\x18\x01 \x01(\v2\x12.mio.v1.InspectionR\n" +
@@ -2381,16 +1624,16 @@ const file_mio_v1_config_proto_rawDesc = "" +
 	"\x0eResolveRequest\x12\x12\n" +
 	"\x04text\x18\x01 \x01(\tR\x04text\x12 \n" +
 	"\vdestination\x18\x02 \x01(\tR\vdestination\x12)\n" +
-	"\anetwork\x18\x03 \x01(\x0e2\x0f.mio.v1.NetworkR\anetwork\"\xc9\x01\n" +
-	"\tRuleMatch\x12\x14\n" +
-	"\x05index\x18\x01 \x01(\x05R\x05index\x12\x12\n" +
-	"\x04line\x18\x02 \x01(\x05R\x04line\x12\x14\n" +
-	"\x05group\x18\x03 \x01(\tR\x05group\x12\x12\n" +
-	"\x04rule\x18\x04 \x01(\tR\x04rule\x12\x1a\n" +
-	"\boutbound\x18\x05 \x01(\tR\boutbound\x12\x16\n" +
-	"\x06detail\x18\x06 \x01(\tR\x06detail\x12\x16\n" +
-	"\x06reason\x18\a \x01(\tR\x06reason\x12\x1c\n" +
-	"\telsewhere\x18\b \x01(\tR\telsewhere\"\xdb\x02\n" +
+	"\anetwork\x18\x03 \x01(\x0e2\x0f.mio.v1.NetworkR\anetwork\"\xbf\x01\n" +
+	"\tRuleMatch\x12\x12\n" +
+	"\x04list\x18\x01 \x01(\tR\x04list\x12\x14\n" +
+	"\x05index\x18\x02 \x01(\x05R\x05index\x12\x12\n" +
+	"\x04line\x18\x03 \x01(\x05R\x04line\x12\x14\n" +
+	"\x05group\x18\x04 \x01(\tR\x05group\x12\x12\n" +
+	"\x04rule\x18\x05 \x01(\tR\x04rule\x12\x1a\n" +
+	"\boutbound\x18\x06 \x01(\tR\boutbound\x12\x16\n" +
+	"\x06detail\x18\a \x01(\tR\x06detail\x12\x16\n" +
+	"\x06reason\x18\b \x01(\tR\x06reason\"\xc1\x02\n" +
 	"\x0fResolveResponse\x12\x12\n" +
 	"\x04host\x18\x01 \x01(\tR\x04host\x12\x1c\n" +
 	"\taddresses\x18\x02 \x03(\tR\taddresses\x12\x12\n" +
@@ -2402,8 +1645,7 @@ const file_mio_v1_config_proto_rawDesc = "" +
 	"\aunknown\x18\b \x03(\v2\x11.mio.v1.RuleMatchR\aunknown\x12+\n" +
 	"\askipped\x18\t \x03(\v2\x11.mio.v1.RuleMatchR\askipped\x12\x12\n" +
 	"\x04mode\x18\n" +
-	" \x01(\tR\x04mode\x12\x18\n" +
-	"\aclients\x18\v \x03(\tR\aclients\"x\n" +
+	" \x01(\tR\x04mode\"x\n" +
 	"\x0eConvertedProxy\x12\x12\n" +
 	"\x04yaml\x18\x01 \x01(\tR\x04yaml\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x12\n" +
@@ -2433,38 +1675,24 @@ const file_mio_v1_config_proto_rawDesc = "" +
 	"\x05rules\x18\x04 \x03(\v2\x15.mio.v1.ConvertedRuleR\x05rules\"t\n" +
 	"\x14ConvertRulesResponse\x12,\n" +
 	"\x05parts\x18\x01 \x03(\v2\x16.mio.v1.ConvertedRulesR\x05parts\x12.\n" +
-	"\askipped\x18\x02 \x03(\v2\x14.mio.v1.SkippedRulesR\askipped\"<\n" +
+	"\askipped\x18\x02 \x03(\v2\x14.mio.v1.SkippedRulesR\askipped\"$\n" +
 	"\x0eCompileRequest\x12\x12\n" +
-	"\x04text\x18\x01 \x01(\tR\x04text\x12\x16\n" +
-	"\x06target\x18\x02 \x01(\tR\x06target\"o\n" +
-	"\x04Note\x12$\n" +
-	"\x04kind\x18\x01 \x01(\x0e2\x10.mio.v1.NoteKindR\x04kind\x12'\n" +
-	"\x04path\x18\x02 \x03(\v2\x13.mio.v1.PathSegmentR\x04path\x12\x18\n" +
-	"\amessage\x18\x03 \x01(\tR\amessage\"s\n" +
+	"\x04text\x18\x01 \x01(\tR\x04text\"O\n" +
 	"\x0fCompileResponse\x12\x12\n" +
 	"\x04text\x18\x01 \x01(\tR\x04text\x12\x14\n" +
 	"\x05bytes\x18\x02 \x01(\x03R\x05bytes\x12\x12\n" +
-	"\x04gzip\x18\x03 \x01(\x03R\x04gzip\x12\"\n" +
-	"\x05notes\x18\x04 \x03(\v2\f.mio.v1.NoteR\x05notes\"6\n" +
+	"\x04gzip\x18\x03 \x01(\x03R\x04gzip\"6\n" +
 	"\fAdoptRequest\x12\x12\n" +
 	"\x04text\x18\x01 \x01(\tR\x04text\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\"9\n" +
 	"\x05Moved\x12\x18\n" +
 	"\acreated\x18\x01 \x03(\tR\acreated\x12\x16\n" +
-	"\x06reused\x18\x02 \x03(\tR\x06reused\"\xae\x01\n" +
+	"\x06reused\x18\x02 \x03(\tR\x06reused\"\x92\x01\n" +
 	"\rAdoptResponse\x12\x12\n" +
 	"\x04text\x18\x01 \x01(\tR\x04text\x12*\n" +
 	"\trule_sets\x18\x02 \x01(\v2\r.mio.v1.MovedR\bruleSets\x12'\n" +
-	"\asources\x18\x03 \x01(\v2\r.mio.v1.MovedR\asources\x12\x1a\n" +
-	"\bsettings\x18\x04 \x03(\tR\bsettings\x12\x18\n" +
-	"\aremoved\x18\x05 \x03(\tR\aremoved*\xa4\x01\n" +
-	"\vSettingKind\x12\x1c\n" +
-	"\x18SETTING_KIND_UNSPECIFIED\x10\x00\x12\x17\n" +
-	"\x13SETTING_KIND_SWITCH\x10\x01\x12\x17\n" +
-	"\x13SETTING_KIND_CHOICE\x10\x02\x12\x15\n" +
-	"\x11SETTING_KIND_TEXT\x10\x03\x12\x17\n" +
-	"\x13SETTING_KIND_NUMBER\x10\x04\x12\x15\n" +
-	"\x11SETTING_KIND_LIST\x10\x05*N\n" +
+	"\asources\x18\x03 \x01(\v2\r.mio.v1.MovedR\asources\x12\x18\n" +
+	"\aremoved\x18\x04 \x03(\tR\aremoved*N\n" +
 	"\bSeverity\x12\x18\n" +
 	"\x14SEVERITY_UNSPECIFIED\x10\x00\x12\x12\n" +
 	"\x0eSEVERITY_ERROR\x10\x01\x12\x14\n" +
@@ -2472,13 +1700,8 @@ const file_mio_v1_config_proto_rawDesc = "" +
 	"\aNetwork\x12\x17\n" +
 	"\x13NETWORK_UNSPECIFIED\x10\x00\x12\x0f\n" +
 	"\vNETWORK_TCP\x10\x01\x12\x0f\n" +
-	"\vNETWORK_UDP\x10\x02*P\n" +
-	"\bNoteKind\x12\x19\n" +
-	"\x15NOTE_KIND_UNSPECIFIED\x10\x00\x12\x12\n" +
-	"\x0eNOTE_KIND_LOST\x10\x01\x12\x15\n" +
-	"\x11NOTE_KIND_CHANGED\x10\x022\xd7\x03\n" +
-	"\rConfigService\x12F\n" +
-	"\vListTargets\x12\x1a.mio.v1.ListTargetsRequest\x1a\x1b.mio.v1.ListTargetsResponse\x12:\n" +
+	"\vNETWORK_UDP\x10\x022\x8f\x03\n" +
+	"\rConfigService\x12:\n" +
 	"\aInspect\x12\x16.mio.v1.InspectRequest\x1a\x17.mio.v1.InspectResponse\x12:\n" +
 	"\aResolve\x12\x16.mio.v1.ResolveRequest\x1a\x17.mio.v1.ResolveResponse\x12I\n" +
 	"\fConvertNodes\x12\x1b.mio.v1.ConvertNodesRequest\x1a\x1c.mio.v1.ConvertNodesResponse\x12I\n" +
@@ -2500,109 +1723,84 @@ func file_mio_v1_config_proto_rawDescGZIP() []byte {
 	return file_mio_v1_config_proto_rawDescData
 }
 
-var file_mio_v1_config_proto_enumTypes = make([]protoimpl.EnumInfo, 4)
-var file_mio_v1_config_proto_msgTypes = make([]protoimpl.MessageInfo, 33)
+var file_mio_v1_config_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
+var file_mio_v1_config_proto_msgTypes = make([]protoimpl.MessageInfo, 24)
 var file_mio_v1_config_proto_goTypes = []any{
-	(SettingKind)(0),             // 0: mio.v1.SettingKind
-	(Severity)(0),                // 1: mio.v1.Severity
-	(Network)(0),                 // 2: mio.v1.Network
-	(NoteKind)(0),                // 3: mio.v1.NoteKind
-	(*Target)(nil),               // 4: mio.v1.Target
-	(*SettingGroup)(nil),         // 5: mio.v1.SettingGroup
-	(*Setting)(nil),              // 6: mio.v1.Setting
-	(*SettingOption)(nil),        // 7: mio.v1.SettingOption
-	(*ListTargetsRequest)(nil),   // 8: mio.v1.ListTargetsRequest
-	(*ListTargetsResponse)(nil),  // 9: mio.v1.ListTargetsResponse
-	(*PathSegment)(nil),          // 10: mio.v1.PathSegment
-	(*Diagnostic)(nil),           // 11: mio.v1.Diagnostic
-	(*GroupMembers)(nil),         // 12: mio.v1.GroupMembers
-	(*TargetReport)(nil),         // 13: mio.v1.TargetReport
-	(*Inspection)(nil),           // 14: mio.v1.Inspection
-	(*InspectRequest)(nil),       // 15: mio.v1.InspectRequest
-	(*InspectResponse)(nil),      // 16: mio.v1.InspectResponse
-	(*ResolveRequest)(nil),       // 17: mio.v1.ResolveRequest
-	(*RuleMatch)(nil),            // 18: mio.v1.RuleMatch
-	(*ResolveResponse)(nil),      // 19: mio.v1.ResolveResponse
-	(*ConvertedProxy)(nil),       // 20: mio.v1.ConvertedProxy
-	(*ConvertNodesRequest)(nil),  // 21: mio.v1.ConvertNodesRequest
-	(*ConvertNodesResponse)(nil), // 22: mio.v1.ConvertNodesResponse
-	(*ConvertRulesRequest)(nil),  // 23: mio.v1.ConvertRulesRequest
-	(*ConvertedRule)(nil),        // 24: mio.v1.ConvertedRule
-	(*ConvertedRules)(nil),       // 25: mio.v1.ConvertedRules
-	(*ConvertRulesResponse)(nil), // 26: mio.v1.ConvertRulesResponse
-	(*CompileRequest)(nil),       // 27: mio.v1.CompileRequest
-	(*Note)(nil),                 // 28: mio.v1.Note
-	(*CompileResponse)(nil),      // 29: mio.v1.CompileResponse
-	(*AdoptRequest)(nil),         // 30: mio.v1.AdoptRequest
-	(*Moved)(nil),                // 31: mio.v1.Moved
-	(*AdoptResponse)(nil),        // 32: mio.v1.AdoptResponse
-	nil,                          // 33: mio.v1.Setting.AlsoEntry
-	nil,                          // 34: mio.v1.Inspection.ProvidersEntry
-	nil,                          // 35: mio.v1.Inspection.RuleSetsEntry
-	nil,                          // 36: mio.v1.Inspection.GroupsEntry
-	(*Node)(nil),                 // 37: mio.v1.Node
-	(*PreviewNode)(nil),          // 38: mio.v1.PreviewNode
-	(*Skipped)(nil),              // 39: mio.v1.Skipped
-	(*SkippedRules)(nil),         // 40: mio.v1.SkippedRules
-	(*SourceState)(nil),          // 41: mio.v1.SourceState
+	(Severity)(0),                // 0: mio.v1.Severity
+	(Network)(0),                 // 1: mio.v1.Network
+	(*PathSegment)(nil),          // 2: mio.v1.PathSegment
+	(*Diagnostic)(nil),           // 3: mio.v1.Diagnostic
+	(*GroupMembers)(nil),         // 4: mio.v1.GroupMembers
+	(*Inspection)(nil),           // 5: mio.v1.Inspection
+	(*InspectRequest)(nil),       // 6: mio.v1.InspectRequest
+	(*InspectResponse)(nil),      // 7: mio.v1.InspectResponse
+	(*ResolveRequest)(nil),       // 8: mio.v1.ResolveRequest
+	(*RuleMatch)(nil),            // 9: mio.v1.RuleMatch
+	(*ResolveResponse)(nil),      // 10: mio.v1.ResolveResponse
+	(*ConvertedProxy)(nil),       // 11: mio.v1.ConvertedProxy
+	(*ConvertNodesRequest)(nil),  // 12: mio.v1.ConvertNodesRequest
+	(*ConvertNodesResponse)(nil), // 13: mio.v1.ConvertNodesResponse
+	(*ConvertRulesRequest)(nil),  // 14: mio.v1.ConvertRulesRequest
+	(*ConvertedRule)(nil),        // 15: mio.v1.ConvertedRule
+	(*ConvertedRules)(nil),       // 16: mio.v1.ConvertedRules
+	(*ConvertRulesResponse)(nil), // 17: mio.v1.ConvertRulesResponse
+	(*CompileRequest)(nil),       // 18: mio.v1.CompileRequest
+	(*CompileResponse)(nil),      // 19: mio.v1.CompileResponse
+	(*AdoptRequest)(nil),         // 20: mio.v1.AdoptRequest
+	(*Moved)(nil),                // 21: mio.v1.Moved
+	(*AdoptResponse)(nil),        // 22: mio.v1.AdoptResponse
+	nil,                          // 23: mio.v1.Inspection.ProvidersEntry
+	nil,                          // 24: mio.v1.Inspection.RuleSetsEntry
+	nil,                          // 25: mio.v1.Inspection.GroupsEntry
+	(*Node)(nil),                 // 26: mio.v1.Node
+	(*PreviewNode)(nil),          // 27: mio.v1.PreviewNode
+	(*Skipped)(nil),              // 28: mio.v1.Skipped
+	(*SkippedRules)(nil),         // 29: mio.v1.SkippedRules
+	(*SourceState)(nil),          // 30: mio.v1.SourceState
 }
 var file_mio_v1_config_proto_depIdxs = []int32{
-	5,  // 0: mio.v1.Target.settings:type_name -> mio.v1.SettingGroup
-	6,  // 1: mio.v1.Target.group_settings:type_name -> mio.v1.Setting
-	6,  // 2: mio.v1.SettingGroup.settings:type_name -> mio.v1.Setting
-	0,  // 3: mio.v1.Setting.kind:type_name -> mio.v1.SettingKind
-	7,  // 4: mio.v1.Setting.options:type_name -> mio.v1.SettingOption
-	33, // 5: mio.v1.Setting.also:type_name -> mio.v1.Setting.AlsoEntry
-	4,  // 6: mio.v1.ListTargetsResponse.targets:type_name -> mio.v1.Target
-	1,  // 7: mio.v1.Diagnostic.level:type_name -> mio.v1.Severity
-	10, // 8: mio.v1.Diagnostic.path:type_name -> mio.v1.PathSegment
-	28, // 9: mio.v1.TargetReport.notes:type_name -> mio.v1.Note
-	11, // 10: mio.v1.Inspection.diagnostics:type_name -> mio.v1.Diagnostic
-	11, // 11: mio.v1.Inspection.error:type_name -> mio.v1.Diagnostic
-	34, // 12: mio.v1.Inspection.providers:type_name -> mio.v1.Inspection.ProvidersEntry
-	35, // 13: mio.v1.Inspection.rule_sets:type_name -> mio.v1.Inspection.RuleSetsEntry
-	37, // 14: mio.v1.Inspection.nodes:type_name -> mio.v1.Node
-	36, // 15: mio.v1.Inspection.groups:type_name -> mio.v1.Inspection.GroupsEntry
-	38, // 16: mio.v1.Inspection.preview:type_name -> mio.v1.PreviewNode
-	13, // 17: mio.v1.Inspection.targets:type_name -> mio.v1.TargetReport
-	14, // 18: mio.v1.InspectResponse.inspection:type_name -> mio.v1.Inspection
-	2,  // 19: mio.v1.ResolveRequest.network:type_name -> mio.v1.Network
-	2,  // 20: mio.v1.ResolveResponse.network:type_name -> mio.v1.Network
-	18, // 21: mio.v1.ResolveResponse.match:type_name -> mio.v1.RuleMatch
-	18, // 22: mio.v1.ResolveResponse.unknown:type_name -> mio.v1.RuleMatch
-	18, // 23: mio.v1.ResolveResponse.skipped:type_name -> mio.v1.RuleMatch
-	20, // 24: mio.v1.ConvertNodesResponse.proxies:type_name -> mio.v1.ConvertedProxy
-	39, // 25: mio.v1.ConvertNodesResponse.skipped:type_name -> mio.v1.Skipped
-	24, // 26: mio.v1.ConvertedRules.rules:type_name -> mio.v1.ConvertedRule
-	25, // 27: mio.v1.ConvertRulesResponse.parts:type_name -> mio.v1.ConvertedRules
-	40, // 28: mio.v1.ConvertRulesResponse.skipped:type_name -> mio.v1.SkippedRules
-	3,  // 29: mio.v1.Note.kind:type_name -> mio.v1.NoteKind
-	10, // 30: mio.v1.Note.path:type_name -> mio.v1.PathSegment
-	28, // 31: mio.v1.CompileResponse.notes:type_name -> mio.v1.Note
-	31, // 32: mio.v1.AdoptResponse.rule_sets:type_name -> mio.v1.Moved
-	31, // 33: mio.v1.AdoptResponse.sources:type_name -> mio.v1.Moved
-	41, // 34: mio.v1.Inspection.ProvidersEntry.value:type_name -> mio.v1.SourceState
-	41, // 35: mio.v1.Inspection.RuleSetsEntry.value:type_name -> mio.v1.SourceState
-	12, // 36: mio.v1.Inspection.GroupsEntry.value:type_name -> mio.v1.GroupMembers
-	8,  // 37: mio.v1.ConfigService.ListTargets:input_type -> mio.v1.ListTargetsRequest
-	15, // 38: mio.v1.ConfigService.Inspect:input_type -> mio.v1.InspectRequest
-	17, // 39: mio.v1.ConfigService.Resolve:input_type -> mio.v1.ResolveRequest
-	21, // 40: mio.v1.ConfigService.ConvertNodes:input_type -> mio.v1.ConvertNodesRequest
-	23, // 41: mio.v1.ConfigService.ConvertRules:input_type -> mio.v1.ConvertRulesRequest
-	27, // 42: mio.v1.ConfigService.Compile:input_type -> mio.v1.CompileRequest
-	30, // 43: mio.v1.ConfigService.Adopt:input_type -> mio.v1.AdoptRequest
-	9,  // 44: mio.v1.ConfigService.ListTargets:output_type -> mio.v1.ListTargetsResponse
-	16, // 45: mio.v1.ConfigService.Inspect:output_type -> mio.v1.InspectResponse
-	19, // 46: mio.v1.ConfigService.Resolve:output_type -> mio.v1.ResolveResponse
-	22, // 47: mio.v1.ConfigService.ConvertNodes:output_type -> mio.v1.ConvertNodesResponse
-	26, // 48: mio.v1.ConfigService.ConvertRules:output_type -> mio.v1.ConvertRulesResponse
-	29, // 49: mio.v1.ConfigService.Compile:output_type -> mio.v1.CompileResponse
-	32, // 50: mio.v1.ConfigService.Adopt:output_type -> mio.v1.AdoptResponse
-	44, // [44:51] is the sub-list for method output_type
-	37, // [37:44] is the sub-list for method input_type
-	37, // [37:37] is the sub-list for extension type_name
-	37, // [37:37] is the sub-list for extension extendee
-	0,  // [0:37] is the sub-list for field type_name
+	0,  // 0: mio.v1.Diagnostic.level:type_name -> mio.v1.Severity
+	2,  // 1: mio.v1.Diagnostic.path:type_name -> mio.v1.PathSegment
+	3,  // 2: mio.v1.Inspection.diagnostics:type_name -> mio.v1.Diagnostic
+	3,  // 3: mio.v1.Inspection.error:type_name -> mio.v1.Diagnostic
+	23, // 4: mio.v1.Inspection.providers:type_name -> mio.v1.Inspection.ProvidersEntry
+	24, // 5: mio.v1.Inspection.rule_sets:type_name -> mio.v1.Inspection.RuleSetsEntry
+	26, // 6: mio.v1.Inspection.nodes:type_name -> mio.v1.Node
+	25, // 7: mio.v1.Inspection.groups:type_name -> mio.v1.Inspection.GroupsEntry
+	27, // 8: mio.v1.Inspection.preview:type_name -> mio.v1.PreviewNode
+	5,  // 9: mio.v1.InspectResponse.inspection:type_name -> mio.v1.Inspection
+	1,  // 10: mio.v1.ResolveRequest.network:type_name -> mio.v1.Network
+	1,  // 11: mio.v1.ResolveResponse.network:type_name -> mio.v1.Network
+	9,  // 12: mio.v1.ResolveResponse.match:type_name -> mio.v1.RuleMatch
+	9,  // 13: mio.v1.ResolveResponse.unknown:type_name -> mio.v1.RuleMatch
+	9,  // 14: mio.v1.ResolveResponse.skipped:type_name -> mio.v1.RuleMatch
+	11, // 15: mio.v1.ConvertNodesResponse.proxies:type_name -> mio.v1.ConvertedProxy
+	28, // 16: mio.v1.ConvertNodesResponse.skipped:type_name -> mio.v1.Skipped
+	15, // 17: mio.v1.ConvertedRules.rules:type_name -> mio.v1.ConvertedRule
+	16, // 18: mio.v1.ConvertRulesResponse.parts:type_name -> mio.v1.ConvertedRules
+	29, // 19: mio.v1.ConvertRulesResponse.skipped:type_name -> mio.v1.SkippedRules
+	21, // 20: mio.v1.AdoptResponse.rule_sets:type_name -> mio.v1.Moved
+	21, // 21: mio.v1.AdoptResponse.sources:type_name -> mio.v1.Moved
+	30, // 22: mio.v1.Inspection.ProvidersEntry.value:type_name -> mio.v1.SourceState
+	30, // 23: mio.v1.Inspection.RuleSetsEntry.value:type_name -> mio.v1.SourceState
+	4,  // 24: mio.v1.Inspection.GroupsEntry.value:type_name -> mio.v1.GroupMembers
+	6,  // 25: mio.v1.ConfigService.Inspect:input_type -> mio.v1.InspectRequest
+	8,  // 26: mio.v1.ConfigService.Resolve:input_type -> mio.v1.ResolveRequest
+	12, // 27: mio.v1.ConfigService.ConvertNodes:input_type -> mio.v1.ConvertNodesRequest
+	14, // 28: mio.v1.ConfigService.ConvertRules:input_type -> mio.v1.ConvertRulesRequest
+	18, // 29: mio.v1.ConfigService.Compile:input_type -> mio.v1.CompileRequest
+	20, // 30: mio.v1.ConfigService.Adopt:input_type -> mio.v1.AdoptRequest
+	7,  // 31: mio.v1.ConfigService.Inspect:output_type -> mio.v1.InspectResponse
+	10, // 32: mio.v1.ConfigService.Resolve:output_type -> mio.v1.ResolveResponse
+	13, // 33: mio.v1.ConfigService.ConvertNodes:output_type -> mio.v1.ConvertNodesResponse
+	17, // 34: mio.v1.ConfigService.ConvertRules:output_type -> mio.v1.ConvertRulesResponse
+	19, // 35: mio.v1.ConfigService.Compile:output_type -> mio.v1.CompileResponse
+	22, // 36: mio.v1.ConfigService.Adopt:output_type -> mio.v1.AdoptResponse
+	31, // [31:37] is the sub-list for method output_type
+	25, // [25:31] is the sub-list for method input_type
+	25, // [25:25] is the sub-list for extension type_name
+	25, // [25:25] is the sub-list for extension extendee
+	0,  // [0:25] is the sub-list for field type_name
 }
 
 func init() { file_mio_v1_config_proto_init() }
@@ -2612,7 +1810,7 @@ func file_mio_v1_config_proto_init() {
 	}
 	file_mio_v1_rule_set_proto_init()
 	file_mio_v1_source_proto_init()
-	file_mio_v1_config_proto_msgTypes[6].OneofWrappers = []any{
+	file_mio_v1_config_proto_msgTypes[0].OneofWrappers = []any{
 		(*PathSegment_Key)(nil),
 		(*PathSegment_Index)(nil),
 	}
@@ -2621,8 +1819,8 @@ func file_mio_v1_config_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_mio_v1_config_proto_rawDesc), len(file_mio_v1_config_proto_rawDesc)),
-			NumEnums:      4,
-			NumMessages:   33,
+			NumEnums:      2,
+			NumMessages:   24,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

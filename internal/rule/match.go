@@ -46,9 +46,9 @@ func (r Rule) Matches(q Query) bool {
 		p, err := netip.ParsePrefix(r.Value)
 		return err == nil && sameEnd(p.Addr(), q.IP.Unmap(), p.Bits())
 	case DstPort:
-		list, _ := Ranges(r.Value)
+		list, _ := spans(r.Value)
 		for _, ports := range list {
-			if ports.From <= uint32(q.Port) && uint32(q.Port) <= ports.To {
+			if ports.from <= uint32(q.Port) && uint32(q.Port) <= ports.to {
 				return true
 			}
 		}

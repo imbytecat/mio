@@ -9,8 +9,8 @@ import (
 )
 
 // Set is what a list holds: rules, whatever the app it was written for. A
-// list does not say what it is a list of, and nobody has to: clients have
-// sets of several kinds, and their targets see from the rules which fits.
+// list does not say what it is a list of, and nobody has to: Mihomo has sets
+// of several kinds, and the rules tell which of them fits.
 type Set struct {
 	// Format names what the list was written for.
 	Format string
@@ -50,9 +50,14 @@ func newSet(list *rule.List) *Set {
 	return s
 }
 
-// Resolves reports whether clients look up the addresses of names to compare
-// them with the set. Rules on the set may say not to.
+// Resolves reports whether Mihomo looks up the addresses of names to compare
+// them with the set. A rule on the set may say not to.
 func (s *Set) Resolves() bool { return slices.ContainsFunc(s.Rules, rule.Rule.Resolves) }
+
+// HasAddresses reports whether there are addresses in the set, by themselves.
+func (s *Set) HasAddresses() bool {
+	return slices.ContainsFunc(s.Rules, func(r rule.Rule) bool { return r.Type == rule.IPCIDR })
+}
 
 // OnlyAddresses reports whether there is nothing in the set but addresses,
 // so that no name is in it.

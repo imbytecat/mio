@@ -7,7 +7,6 @@ import {
   foldKeymap,
   HighlightStyle,
   indentOnInput,
-  StreamLanguage,
   syntaxHighlighting,
 } from '@codemirror/language'
 import { lintGutter, setDiagnostics, type Diagnostic as CMDiagnostic } from '@codemirror/lint'
@@ -165,23 +164,6 @@ const highlight = HighlightStyle.define([
   { tag: t.invalid, color: 'var(--destructive)' },
 ])
 
-/** The config format of dae. */
-const dae = StreamLanguage.define({
-  token(stream) {
-    if (stream.eatSpace()) return null
-    if (stream.match(/^#.*/)) return 'comment'
-    if (stream.match(/^('[^']*'|"[^"]*")/)) return 'string'
-    if (stream.match(/^[\w.-]+(?=\s*[:{])/)) return 'propertyName'
-    if (stream.match(/^[\w-]+(?=\()/)) return 'keyword'
-    if (stream.match(/^(->|&&|[!()[\]{}:,])/)) return 'punctuation'
-    if (!stream.match(/^[^\s'"#!()[\]{}:,]+/)) stream.next()
-    return null
-  },
-})
-
-/** How to read a file with this extension; JSON is YAML too. */
-const languageOf = (extension: string): Extension => (extension === '.dae' ? dae : yaml())
-
 export interface LineDiagnostic {
   line: number
   level: 'error' | 'warning'
@@ -221,8 +203,6 @@ export interface CodeEditorProps {
   label: string
   onChange?: (value: string) => void
   readOnly?: boolean
-  /** The extension of the file this is, for the highlighting. */
-  extension?: string | undefined
   diagnostics?: LineDiagnostic[]
   onUndo?: () => void
   onRedo?: () => void
@@ -239,7 +219,6 @@ export function CodeEditor({
   label,
   onChange,
   readOnly = false,
-  extension = '.yaml',
   diagnostics,
   onUndo,
   onRedo,
@@ -274,7 +253,7 @@ export function CodeEditor({
       theme,
       phrases,
       syntaxHighlighting(highlight),
-      languageOf(extension),
+      yaml(),
       drawSelection(),
       highlightActiveLine(),
       highlightSelectionMatches(),
@@ -320,9 +299,9 @@ export function CodeEditor({
       v.destroy()
       view.current = null
     }
-    // The editor is rebuilt only for something else to compare, or another language.
+    // The editor is rebuilt only for something else to compare.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [original, compared, extension])
+  }, [original, compared])
 
   useEffect(() => {
     if (view.current) syncValue(view.current, value)
@@ -333,7 +312,7 @@ export function CodeEditor({
     if (!v) return
     v.dispatch(setDiagnostics(v.state, toCM(v.state, diagnostics ?? [])))
     // Those of the first effect, as a new editor has none.
-  }, [diagnostics, value, original, extension])
+  }, [diagnostics, value, original])
 
   useEffect(() => {
     const v = view.current

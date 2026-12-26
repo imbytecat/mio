@@ -112,9 +112,10 @@ var blocks = map[string]table{
 
 	"ws-opts": settings(`path headers:headers max-early-data:int early-data-header-name v2ray-http-upgrade:bool
 		v2ray-http-upgrade-fast-open:bool`),
-	"http-opts": settings("method path:[] headers:headers[]"),
-	"h2-opts":   settings("host:list path"),
-	"grpc-opts": settings("grpc-service-name grpc-user-agent ping-interval:int max-connections:int min-streams:int max-streams:int"),
+	"relay-ws-opts": settings("path headers:headers"),
+	"http-opts":     settings("method path:[] headers:headers[]"),
+	"h2-opts":       settings("host:list path"),
+	"grpc-opts":     settings("grpc-service-name grpc-user-agent ping-interval:int max-connections:int min-streams:int max-streams:int"),
 	"xhttp-opts": settings(`path host:name mode headers:headers no-grpc-header:bool x-padding-bytes x-padding-obfs-mode:bool x-padding-key
 		x-padding-header x-padding-placement x-padding-method uplink-http-method session-placement session-key session-table
 		session-length seq-placement seq-key uplink-data-placement uplink-data-key uplink-chunk-size sc-max-each-post-bytes
@@ -165,7 +166,7 @@ func (t table) read(m map[string]any, path string) (map[string]any, error) {
 	}
 	for _, s := range t {
 		// Of one that is there in several words, the right ones count, and
-		// none of the others may stay, as a client could find them.
+		// none of the others may stay, as Mihomo could find them.
 		key := s.key
 		_, has := m[key]
 		for _, name := range s.loose {
@@ -322,16 +323,16 @@ func readNamed(v any, kind, path string, usual func(name string) string) (any, e
 	return out, nil
 }
 
-// Flaw is what is wrong with one setting of a node.
-type Flaw struct {
+// flaw is what is wrong with one setting of a node.
+type flaw struct {
 	// Key is the setting, as in reality-opts.public-key.
 	Key string
 	Err error
 }
 
-func (f *Flaw) Error() string { return f.Err.Error() }
+func (f *flaw) Error() string { return f.Err.Error() }
 
-func (f *Flaw) Unwrap() error { return f.Err }
+func (f *flaw) Unwrap() error { return f.Err }
 
 // about says which setting an error is about. For a mapping, the error can say
 // itself which one in there.
@@ -339,10 +340,10 @@ func about(key string, err error) error {
 	if err == nil {
 		return nil
 	}
-	if f := (*Flaw)(nil); errors.As(err, &f) {
+	if f := (*flaw)(nil); errors.As(err, &f) {
 		key += "." + f.Key
 	}
-	return &Flaw{key, err}
+	return &flaw{key, err}
 }
 
 func wrongKind(path, kind string) error { return about(path, fmt.Errorf("%s 需要是%s", path, kind)) }

@@ -9,14 +9,14 @@ type Names map[string]int
 // Take marks a name as in use.
 func (used Names) Take(name string) { used[name] = max(used[name], 1) }
 
-// Has reports whether a name is in use.
-func (used Names) Has(name string) bool { return used[name] > 0 }
+// has reports whether a name is in use.
+func (used Names) has(name string) bool { return used[name] > 0 }
 
 // Own takes a name for one more thing: the name itself, or with a number
 // behind it when it is in use, as in "HK (2)".
 func (used Names) Own(name string) string {
 	own, last := name, used[name]
-	for used.Has(own) {
+	for used.has(own) {
 		last++
 		own = fmt.Sprintf("%s (%d)", name, last)
 	}

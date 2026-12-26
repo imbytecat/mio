@@ -1,10 +1,11 @@
-import { isMap, isSeq, Scalar, type YAMLMap, type YAMLSeq } from 'yaml'
+import { isSeq, Scalar, type YAMLMap, type YAMLSeq } from 'yaml'
 
-import { BUILTINS, edit, keyedItems, namedItems, seqOf, type Named } from '@/lib/config'
+import { BUILTINS, keyedItems, namedItems, seqOf, type Named } from '@/lib/config'
 import { misfit, renameOutbound, replaceOutbound } from '@/lib/refs'
-import type { GroupMembers, Inspection, Node, Setting } from '@/lib/types'
+import type { GroupMembers, Inspection, Node } from '@/lib/types'
 import { copyOf, type Shared } from '@/lib/yaml/anchors'
 import { takeFrom } from '@/lib/yaml/comments'
+import { edit } from '@/lib/yaml/doc'
 import type { Doc } from '@/lib/yaml/doc'
 import { bool, keyOf, move, num, put, setValue, str, strList } from '@/lib/yaml/values'
 import { change } from '@/store/editor'
@@ -40,15 +41,6 @@ const USUAL_STRATEGY = 'consistent-hashing'
 export const strategyOf = ({ strategy }: Pick<GroupView, 'strategy'>): string =>
   STRATEGIES.find((s) => s.value === strategy.toLowerCase())?.value ?? (strategy || USUAL_STRATEGY)
 
-/** Whether a setting of a client is for groups like this one. */
-export const hasSetting = (
-  group: Pick<GroupView, 'type' | 'strategy'>,
-  { groups }: Pick<Setting, 'groups'>,
-): boolean =>
-  groups.length === 0 ||
-  groups.includes(group.type) ||
-  (group.type === 'load-balance' && groups.includes(strategyOf(group)))
-
 export interface GroupView {
   index: number
   name: string
@@ -72,7 +64,7 @@ export interface GroupView {
   interval: string
   tolerance: string
   strategy: string
-  /** Not shown by the panels of Mihomo. */
+  /** Not shown by clients. */
   hidden: boolean
   node: YAMLMap
 }
@@ -80,7 +72,6 @@ export interface GroupView {
 export function readGroup(g: Named): GroupView {
   const n = g.node
   const numeral = (key: string) => String(num(n.get(key, true)) ?? str(n.get(key)))
-  const mihomo = n.get('mihomo', true)
   return {
     index: g.index,
     name: g.name,
@@ -97,7 +88,7 @@ export function readGroup(g: Named): GroupView {
     interval: numeral('interval'),
     tolerance: numeral('tolerance'),
     strategy: str(n.get('strategy')),
-    hidden: isMap(mihomo) && bool(mihomo.get('hidden', true)),
+    hidden: bool(n.get('hidden')),
     node: n,
   }
 }
@@ -106,8 +97,8 @@ export function readGroups(doc: Doc): GroupView[] {
   return namedItems(doc, 'proxy-groups').map(readGroup)
 }
 
-/** Names nothing else can have. Mihomo has one more outbound than profiles can use. */
-const RESERVED = new Set<string>([...BUILTINS, 'PASS-RULE'])
+/** Names nothing else can have. */
+const RESERVED = new Set<string>(BUILTINS)
 
 /**
  * Why a name cannot be used for a group, or null. `nodes` are the names
@@ -151,6 +142,7 @@ function findGroup(doc: Doc, { index, name }: GroupRef): Named | null {
  * them is left to the one that keeps it.
  */
 export const isSole = (doc: Doc, name: string): boolean =>
+  name !== '' &&
   [...namedItems(doc, 'proxies'), ...namedItems(doc, 'proxy-groups')].filter((o) => o.name === name)
     .length === 1
 
@@ -240,18 +232,18 @@ export function setSources(doc: Doc, node: YAMLMap, from: 'all' | string[]) {
 }
 
 /** Renames a group, and what names it. */
-export function renameGroup(doc: Doc, group: GroupRef, to: string) {
+export function renameGroup(doc: Doc, shared: Shared, group: GroupRef, to: string) {
   const found = findGroup(doc, group)
   if (!found) return
-  if (isSole(doc, group.name)) renameOutbound(doc, group.name, to)
+  if (isSole(doc, group.name)) renameOutbound(doc, shared, group.name, to)
   else setValue(doc, found.node, 'name', to)
 }
 
 /** Deletes a group: others drop it from their members, and `instead` takes its place elsewhere. */
-export function deleteGroup(doc: Doc, group: GroupRef, instead: string) {
+export function deleteGroup(doc: Doc, shared: Shared, group: GroupRef, instead: string) {
   const found = findGroup(doc, group)
   if (!found) return
-  if (isSole(doc, group.name)) replaceOutbound(doc, group.name, instead)
+  if (isSole(doc, group.name)) replaceOutbound(doc, shared, group.name, instead)
   const { items } = seqOf(doc, 'proxy-groups')!
   items.splice(items.indexOf(found.node), 1)
 }

@@ -83,9 +83,7 @@ func rpcErrors(next connect.ServerFunc) connect.ServerFunc {
 			return nil
 		}
 		out := rpcError(err)
-		// Waiting for a download is no failure.
-		_, waiting := errors.AsType[library.NoDatabase](err)
-		if out.Code() == connect.CodeInternal || out.Code() == connect.CodeUnavailable && !waiting {
+		if out.Code() == connect.CodeInternal || out.Code() == connect.CodeUnavailable {
 			slog.Error("请求处理失败", "procedure", spec.Procedure, "code", out.Code().String(), "error", err)
 		}
 		return out
@@ -121,7 +119,7 @@ func rpcError(err error) *connect.Error {
 		code = connect.CodeFailedPrecondition
 	case errors.Is(err, update.ErrDisabled), errors.Is(err, auth.ErrCurrentPassword):
 		code = connect.CodePermissionDenied
-	case errors.Is(err, update.ErrCheck), errors.Is(err, update.ErrPackage), errors.As(err, new(library.NoDatabase)):
+	case errors.Is(err, update.ErrCheck), errors.Is(err, update.ErrPackage):
 		code = connect.CodeUnavailable
 	case errors.Is(err, store.ErrStorage), errors.Is(err, update.ErrInstall), errors.Is(err, update.ErrVerify), errors.Is(err, update.ErrData),
 		errors.Is(err, update.ErrBackup), errors.Is(err, update.ErrRollback), errors.Is(err, logs.ErrCrash):

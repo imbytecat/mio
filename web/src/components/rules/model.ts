@@ -1,4 +1,7 @@
-import { ensureSeq, seqOf } from '@/lib/config'
+import { useMemo } from 'react'
+import { isMap, isSeq, type Node as YNode } from 'yaml'
+
+import { BUILTINS, ensureSeq, mapOf, seqOf } from '@/lib/config'
 import {
   activeRules,
   allRules,
@@ -17,10 +20,12 @@ import {
   type RuleEntry,
   type RuleGroup,
   type RuleItem,
+  type RuleParts,
 } from '@/lib/rules'
 import type { RuleSet } from '@/lib/types'
 import { docOf, type Doc } from '@/lib/yaml/doc'
-import { change, useEditor } from '@/store/editor'
+import { keyOf, str } from '@/lib/yaml/values'
+import { change, useDoc, useEditor, useOutboundNames } from '@/store/editor'
 
 import {
   conditionKey,
@@ -165,7 +170,63 @@ export function groupFrom(entries: RuleEntry[], rule: RuleItem, group: RuleGroup
 }
 
 // ---------------------------------------------------------------------------
+// Sub-rules
+
+/** A list of `sub-rules`, which rules of the type SUB-RULE hand connections to. */
+export interface SubRules {
+  name: string
+  entries: RuleEntry[]
+  /** How many rules, listeners and nodes name it. */
+  users: number
+  node: YNode
+}
+
+/** Every list of `sub-rules`. */
+export function subRulesOf(doc: Doc): SubRules[] {
+  const lists = (mapOf(doc, 'sub-rules')?.items ?? []).map(({ key, value }) => {
+    const name = keyOf(key)
+    const entries = readRules(isSeq(value) ? value : null, ['sub-rules', name])
+    return { name, entries, node: key as YNode }
+  })
+  if (lists.length === 0) return []
+  const named = (section: string, key: string) =>
+    (seqOf(doc, section)?.items ?? []).map((item) => (isMap(item) ? str(item.get(key)) : ''))
+  const names = [
+    ...[readRules(seqOf(doc, 'rules')), ...lists.map((list) => list.entries)]
+      .flatMap(activeRules)
+      .map(({ raw }) => splitRule(raw))
+      .flatMap(({ type, outbound }) => (type === 'SUB-RULE' ? [outbound] : [])),
+    ...named('listeners', 'rule'),
+    ...named('proxies', 'target-sub-rule'),
+  ]
+  return lists.map((list) => ({ ...list, users: names.filter((n) => n === list.name).length }))
+}
+
+// ---------------------------------------------------------------------------
 // The list on screen
+
+/** What a rule leads to: an outbound, or a list of `sub-rules`. */
+export type OutboundKind = 'group' | 'proxy' | 'direct' | 'reject' | 'pass' | 'list' | 'missing'
+
+/** Tells what rules lead to. */
+export function useOutboundKind(): (rule: RuleParts) => OutboundKind {
+  const doc = useDoc()
+  const outbounds = useOutboundNames()
+  return useMemo(() => {
+    const groups = new Set(outbounds.groups)
+    const proxies = new Set(outbounds.proxies)
+    const lists = new Set(mapOf(doc, 'sub-rules')?.items.map(({ key }) => keyOf(key)))
+    return ({ type, outbound: name }) => {
+      if (type === 'SUB-RULE') return lists.has(name) ? 'list' : 'missing'
+      if (name === 'DIRECT') return 'direct'
+      if (name === 'REJECT' || name === 'REJECT-DROP') return 'reject'
+      if ((BUILTINS as readonly string[]).includes(name)) return 'pass'
+      if (groups.has(name)) return 'group'
+      if (proxies.has(name) || outbounds.unsure) return 'proxy'
+      return 'missing'
+    }
+  }, [doc, outbounds])
+}
 
 /** A line of the list: an entry, or the room for rules in a group without any. */
 export type Row =

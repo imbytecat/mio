@@ -14,86 +14,51 @@ proxy-groups:
     proxies: [out-3, DIRECT]
     default-selected: out-4
     empty-fallback: out-5
-    mihomo: {proxies: [out-6], icon: no-4}
-    sing-box: {default: out-7}
-    dae: {name: no-5}
+    icon: no-4
 rules:
-  - DOMAIN,no-6,out-8
+  - DOMAIN,no-6,out-6
   - name: no-7
     note: DOMAIN,a.test,no-8
     rules:
-      - RULE-SET,set-1,out-9
-      - {rule: 'RULE-SET,set-2(精简),out-10,no-resolve', note: 'RULE-SET,no-9,DIRECT'}
-  - AND,((RULE-SET,set-3(精简)),(OR,((RULE-SET,set-4),(DOMAIN,no-10)))),out-11
-  - DOMAIN-REGEX,^(a|b,c)$,out-12
+      - RULE-SET,set-1,out-7
+      - {rule: 'RULE-SET,set-2(精简),out-8,no-resolve', note: 'RULE-SET,no-9,DIRECT'}
+  - AND,((RULE-SET,set-3(精简)),(OR,((RULE-SET,set-4),(DOMAIN,no-10)))),out-9
+  - DOMAIN-REGEX,^(a|b,c)$,out-10
   - {rule: 'rule-set, set-5 ,DIRECT', disabled: true}
-  - MATCH,out-13
+  - SUB-RULE,(RULE-SET,set-6),no-20
+  - MATCH,out-11
+sub-rules:
+  no-20:
+    - AND,((RULE-SET,set-7),(NETWORK,udp)),out-12
+    - {rule: 'RULE-SET,set-8,PASS-RULE', disabled: true}
+    - name: no-21
+      rules: ['SUB-RULE,(DOMAIN,no-22),no-23', 'DOMAIN,no-24,out-13']
+  no-23: ['MATCH,out-14']
 dns:
+  enable: true
   enhanced-mode: fake-ip
-  nameserver: ['https://1.1.1.1/dns-query#out-14&h3=true', 'tls://no-11.test']
-  fallback: ['tls://8.8.8.8#ecs=1.1.1.0/24&out-15']
-  default-nameserver: ['1.1.1.1#out-16']
-  proxy-server-nameserver: ['1.1.1.1#out-17']
-  direct-nameserver: ['1.1.1.1#out-18', 'ts://out-41', 'tls://no-40.test']
+  nameserver: ['https://1.1.1.1/dns-query#out-15&h3=true', 'tls://no-11.test', 'EasyTier://out-16/#no-41&ecs=1.1.1.0/24']
+  fallback: ['tls://8.8.8.8#ecs=1.1.1.0/24&out-17']
+  default-nameserver: ['1.1.1.1#out-18']
+  proxy-server-nameserver: ['1.1.1.1#out-19']
+  proxy-server-nameserver-policy: {'rule-set:set-9': '1.1.1.1#out-20'}
+  direct-nameserver: ['1.1.1.1#out-21', 'ts://out-22', 'tls://no-40.test']
   nameserver-policy:
-    'rule-set:set-6,set-7': 'tls://1.0.0.1#out-19'
-    +.no-12.test: ['1.1.1.1#out-20']
-  fake-ip-filter: ['rule-set:set-8', no-13.test]
+    'rule-set:set-10,set-11': 'tls://1.0.0.1#out-23'
+    +.no-12.test: ['1.1.1.1#out-24']
+  fake-ip-filter: ['rule-set:set-12', no-13.test]
 tun:
-  route-address-set: [set-9]
-  route-exclude-address-set: [set-10]
-mihomo:
-  proxies:
-    - {name: no-14, type: direct, dialer-proxy: out-21}
-  proxy-groups+:
-    - {name: no-15, type: select, proxies: [out-22, no-14]}
-  listeners:
-    - {name: no-16, type: socks, port: 7000, proxy: out-23}
-  tunnels:
-    - tcp/udp,127.0.0.1:6553,no-17.test:53,out-24
-    - {network: [tcp], address: 127.0.0.1:7777, target: no-18.test:1, proxy: out-25}
-  +rules:
-    - DOMAIN,no-19.test,out-26
-    - RULE-SET,set-11,DIRECT
-    - SUB-RULE,(NETWORK,tcp),no-20
-  sub-rules:
-    no-20: ['AND,((RULE-SET,set-12),(NETWORK,udp)),out-27']
-  dns:
-    nameserver+: ['https://1.1.1.1/dns-query#out-28', 'EasyTier://out-42/#no-41&ecs=1.1.1.0/24']
-  rule-providers:
-    no-21: {type: http, behavior: domain, url: https://no-22.test/a, proxy: out-29}
-  tun:
-    route-address-set: set-13
-sing-box:
-  inbounds+:
-    - {type: direct, tag: no-23, detour: no-24}
-    - {type: tun, tag: no-30, route_address_set: [set-17], route_exclude_address_set+: set-18}
-  outbounds+:
-    - {type: selector, tag: no-25, outbounds: [out-30, no-25], default: out-31}
-    - {type: direct, tag: no-26, detour: out-32}
-  dns:
-    final: no-27
-    +servers:
-      - {type: udp, tag: no-27, server: 1.1.1.1, detour: out-33}
-      - {type: tailscale, tag: no-42, endpoint: out-43}
-    +rules:
-      - {preferred_by: no-42, server: no-42}
-  route:
-    final: out-34
-    +rules:
-      - {rule_set: [set-14, set-15], outbound: out-35}
-      - {type: logical, mode: and, rules: [{rule_set: set-16}, {port: 1}], outbound: no-25}
-      - {preferred_by: [out-44], outbound: no-25}
-  ntp: {enabled: true, server: no-28.test, detour: out-36}
-  experimental: {clash_api: {external_ui_download_detour: out-37}}
-  services: [{type: derp, tag: no-43, verify_client_endpoint: [out-45]}]
-dae:
-  node: {no-29: 'socks5://no-31.test:1080#no-32'}
-  group: {no-33: {filter: 'name(no-32)', policy: min}}
-  dns: {routing: {request: {fallback: no-34}}}
-  routing:
-    +rules:
-      - domain(full:no-35.test) -> out-38
-      - 'domain(regex: "a->no-36") -> must_out-39(mark: 0x10) # no-37 -> no-38'
-      - pname(no-39) -> must_rules
-    fallback: out-40
+  route-address-set: [set-13]
+  route-exclude-address-set: set-14
+sniffer:
+  force-domain: ['rule-set:set-15,set-16', no-14.test]
+  skip-domain: ['rule-set:set-17']
+  skip-src-address: ['rule-set:set-18']
+  skip-dst-address: ['rule-set:set-19']
+listeners:
+  - {name: no-16, type: socks, port: 7000, rule: no-20, proxy: out-25}
+  - {name: no-17, type: tun, port: 0, route-address-set: [set-20], route-exclude-address-set: [set-21]}
+tunnels:
+  - tcp/udp,127.0.0.1:6553,no-18.test:53,out-26
+  - {network: [tcp], address: 127.0.0.1:7777, target: no-19.test:1, proxy: out-27}
+ntp: {enable: true, server: no-25.test, dialer-proxy: out-28}

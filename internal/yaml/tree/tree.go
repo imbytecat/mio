@@ -155,8 +155,8 @@ func Texts(items []string) *yaml.Node {
 var sexagesimal = regexp.MustCompile(`^[-+]?[0-9][0-9_]*(?::[0-5]?[0-9])+(?:\.[0-9_]*)?$`)
 
 // ambiguous reports what YAML 1.1 reads as something else than text, but YAML
-// 1.2 and so the encoder do not quote: a node named NO, or 1:20. Clients use
-// parsers of both.
+// 1.2 and so the encoder do not quote: a node named NO, or 1:20. The apps
+// around Mihomo have parsers of both.
 func ambiguous(v string) bool {
 	switch strings.ToLower(v) {
 	case "y", "n", "yes", "no", "on", "off":

@@ -1,0 +1,82 @@
+mode: rule
+unified-delay: true
+tcp-concurrent: true
+find-process-mode: always
+tun: {enable: true, stack: mips, gso: true}
+dns:
+  enable: true
+  cache-algorithm: arc
+  enhanced-mode: fake-ip
+  fake-ip-filter-mode: rule
+  fake-ip-filter:
+    - RULE-SET,home,real-ip
+    - GEOSITE,geolocation-!cn,fake-ip
+    - DOMAIN-SUFFIX,example.net,real-ip
+    - GEOSITE,cn,real-ip
+    - MATCH,fake-ip
+  nameserver: [223.5.5.5, "https://1.1.1.1/dns-query#选择"]
+  nameserver-policy: {"geosite:cn": 119.29.29.29}
+  direct-nameserver: [system]
+sniffer:
+  enable: true
+  sniff: {TLS: {ports: [443, 8443]}, HTTP: {ports: [80, 8080-8880], override-destination: true}}
+  force-domain: ["rule-set:streaming"]
+  skip-domain: ["+.push.apple.com"]
+listeners:
+  - {name: office, type: mixed, port: 7891, listen: 127.0.0.1, proxy: Auto}
+  - name: guests
+    type: socks
+    port: 7892
+    rule: guests
+tunnels:
+  - tcp/udp,127.0.0.1:6553,8.8.8.8:53,选择
+  - {network: [tcp], address: "127.0.0.1:2222", target: "git.example.com:22", proxy: DIRECT}
+ntp: {enable: true, server: time.apple.com, dialer-proxy: DIRECT}
+geox-url:
+  geoip: https://mio.example.com/sub/TOKEN/geo/geoip
+  geosite: https://mio.example.com/sub/TOKEN/geo/geosite
+  mmdb: https://mio.example.com/sub/TOKEN/geo/mmdb
+  asn: https://mio.example.com/sub/TOKEN/geo/asn
+proxies:
+  - {name: HK 01, type: ss, server: 192.0.2.1, port: 8388, cipher: aes-128-gcm, password: pw, udp: true}
+  - {name: US 01, type: trojan, server: us.example.com, port: 443, password: pw, sni: us.example.com, udp: true}
+proxy-groups:
+  - {name: 选择, type: select, proxies: [HK 01, US 01, DIRECT], icon: "https://example.com/选择.png"}
+  - name: Auto
+    type: url-test
+    proxies: [HK 01, US 01]
+    url: https://www.gstatic.com/generate_204
+    interval: 600
+    expected-status: 200/204
+    max-failed-times: 3
+    lazy: false
+    hidden: true
+rule-providers:
+  home:
+    type: inline
+    behavior: classical
+    payload:
+      - DOMAIN-SUFFIX,lan
+      - IP-CIDR,10.0.0.0/8,no-resolve
+  streaming:
+    type: inline
+    behavior: domain
+    payload:
+      - +.video.example
+      - cdn.example
+rules:
+  - PROCESS-NAME,frpc,DIRECT
+  - RULE-SET,home,DIRECT
+  - SUB-RULE,(IN-NAME,guests),guests
+  - SUB-RULE,(AND,((NETWORK,udp),(DST-PORT,443))),quic
+  - GEOSITE,cn,DIRECT
+  - GEOIP,CN,DIRECT
+  - DOMAIN-SUFFIX,example.com,Auto
+  - MATCH,选择
+sub-rules:
+  quic:
+    - RULE-SET,streaming,REJECT
+    - GEOSITE,cn,PASS-RULE
+  guests:
+    - RULE-SET,home,REJECT
+    - SUB-RULE,(NETWORK,udp),quic

@@ -88,8 +88,8 @@ func TestBackupRoundTrip(t *testing.T) {
 	s.Publish(p.ID, rev, "第一版")
 	s.SaveDraft(p.ID, "b", rev)
 	s.CreateProfile("公司", "c", "")
-	device, _ := s.CreateDevice(p.ID, "手机", "sing-box")
-	s.Visit(device.ID, Visit{Kind: VisitConfig, Name: "sing-box"})
+	device, _ := s.CreateDevice(p.ID, "手机")
+	s.Visit(device.ID, Visit{Kind: VisitConfig})
 	for _, name := range []string{"机场", "家", "备用"} {
 		Sources[thing](s).Add(thing{Name: name})
 	}

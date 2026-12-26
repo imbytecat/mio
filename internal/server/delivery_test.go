@@ -2,12 +2,9 @@ package server
 
 import (
 	"compress/gzip"
-	"context"
-	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
-	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"runtime"
@@ -19,16 +16,11 @@ import (
 
 	"connectrpc.com/connect/v2"
 	"go.yaml.in/yaml/v3"
-	"google.golang.org/protobuf/proto"
 
 	v1 "github.com/imbytecat/mio/gen/mio/v1"
 	"github.com/imbytecat/mio/internal/geo"
-	"github.com/imbytecat/mio/internal/library"
-	"github.com/imbytecat/mio/internal/logs"
 	"github.com/imbytecat/mio/internal/profile"
 	"github.com/imbytecat/mio/internal/ruleset"
-	"github.com/imbytecat/mio/internal/source"
-	"github.com/imbytecat/mio/internal/target"
 )
 
 // geoYAML is a profile whose rules need the Geo databases.
@@ -36,43 +28,40 @@ func geoYAML(rules ...string) string {
 	return "rules:\n  - " + strings.Join(append(rules, "MATCH,DIRECT"), "\n  - ") + "\n"
 }
 
-// Each device gets its profile as its client reads it.
-func TestDeviceTargets(t *testing.T) {
+// A device gets its config, and the Geo databases from where it reaches Mio.
+func TestDeviceDownloads(t *testing.T) {
 	f := newFixture(t)
 	f.login()
 	f.geo("")
 	p := f.importProfile("家里", geoYAML("GEOSITE,openai,REJECT", "GEOIP,cn,DIRECT"))
 	f.publish(p.Info.Id, p.Info.DraftRev)
-	phone := f.device(p.Info.Id, "手机", "sing-box")
+	phone := f.device(p.Info.Id, "手机")
 	visits := func() []*v1.Visit { return call(f, f.ListVisits, &v1.ListVisitsRequest{DeviceId: phone.Id}).Visits }
 
 	resp, body := f.get("/sub/" + phone.Token)
 	var file struct {
-		Route struct {
-			RuleSet []struct{ Tag, Type, Format, URL string } `json:"rule_set"`
-		}
+		Databases map[string]string `yaml:"geox-url"`
 	}
-	if err := json.Unmarshal([]byte(body), &file); err != nil || resp.StatusCode != 200 {
-		t.Fatalf("sing-box: %d %v\n%s", resp.StatusCode, err, body)
+	if err := yaml.Unmarshal([]byte(body), &file); err != nil || resp.StatusCode != 200 {
+		t.Fatalf("%d %v\n%s", resp.StatusCode, err, body)
 	}
-	if !strings.HasPrefix(resp.Header.Get("Content-Type"), "application/json") || !strings.HasSuffix(resp.Header.Get("Content-Disposition"), ".json") {
-		t.Errorf("sing-box headers: %v", resp.Header)
+	if resp.Header.Get("Content-Type") != "text/yaml; charset=utf-8" || !strings.HasSuffix(resp.Header.Get("Content-Disposition"), ".yaml") {
+		t.Errorf("headers: %v", resp.Header)
 	}
-	if len(file.Route.RuleSet) != 2 {
-		t.Fatalf("rule sets: %+v", file.Route.RuleSet)
+	if got := slices.Sorted(maps.Keys(file.Databases)); !slices.Equal(got, slices.Sorted(slices.Values(geo.Names))) {
+		t.Errorf("databases: %v", got)
 	}
-	// sing-box downloads the categories the rules name from Mio.
-	for _, set := range file.Route.RuleSet {
-		path, ours := strings.CutPrefix(set.URL, f.srv.URL)
-		if set.Type != "remote" || set.Format != "binary" || !ours {
-			t.Errorf("rule set: %+v", set)
+	for name, address := range file.Databases {
+		path, ours := strings.CutPrefix(address, f.srv.URL)
+		if !ours {
+			t.Errorf("%s is at %s", name, address)
 			continue
 		}
 		resp, body := f.get(path)
-		if resp.StatusCode != 200 || !strings.HasPrefix(body, "SRS") || resp.Header.Get("ETag") == "" {
+		if resp.StatusCode != 200 || body == "" || resp.Header.Get("ETag") == "" {
 			t.Errorf("%s: %d %q", path, resp.StatusCode, body)
 		}
-		req, _ := http.NewRequest(http.MethodGet, set.URL, nil)
+		req, _ := http.NewRequest(http.MethodGet, address, nil)
 		req.Header.Set("If-None-Match", resp.Header.Get("ETag"))
 		again, err := f.client.Do(req)
 		if err != nil {
@@ -83,15 +72,17 @@ func TestDeviceTargets(t *testing.T) {
 			t.Errorf("%s again: %d", path, again.StatusCode)
 		}
 	}
-	if list := visits(); len(list) != 1 || list[0].Name != "sing-box" || list[0].Error != "" {
-		t.Errorf("visits, which leave out the categories: %+v", list)
+	databases := 2 * len(geo.Names)
+	if list := visits(); len(list) != 1+databases || list[0].Kind != v1.VisitKind_VISIT_KIND_GEO || list[0].Error != "" ||
+		list[databases].Kind != v1.VisitKind_VISIT_KIND_CONFIG || list[databases].Error != "" {
+		t.Errorf("visits: %+v", list)
 	}
-	for _, name := range []string{"geosite-nope.srs", "geosite-.srs", "asn-cn.srs", "geosite-cn.txt"} {
+	for _, name := range []string{"nope", "geosite.dat", "geosite-cn"} {
 		if resp, _ := f.get("/sub/" + phone.Token + "/geo/" + name); resp.StatusCode != http.StatusNotFound {
 			t.Errorf("%s: %d", name, resp.StatusCode)
 		}
 	}
-	if list := visits(); len(list) != 5 || list[0].Error == "" {
+	if list := visits(); len(list) != 4+databases || list[0].Error == "" {
 		t.Errorf("visits after wrong names: %+v", list)
 	}
 
@@ -110,28 +101,9 @@ func TestDeviceTargets(t *testing.T) {
 		}
 		body, _ := io.ReadAll(resp.Body)
 		resp.Body.Close()
-		if n := strings.Count(string(body), "https://"+asked.want+"/sub/"+phone.Token+"/geo/"); n != 2 {
+		if n := strings.Count(string(body), "https://"+asked.want+"/sub/"+phone.Token+"/geo/"); n != len(geo.Names) {
 			t.Errorf("behind a proxy at %s: %d addresses\n%s", asked.want, n, body)
 		}
-	}
-
-	// dae has them written out.
-	router := f.device(p.Info.Id, "路由器", "dae")
-	resp, body = f.get("/sub/" + router.Token)
-	if resp.StatusCode != 200 || !strings.HasSuffix(resp.Header.Get("Content-Disposition"), ".dae") {
-		t.Errorf("dae: %d %v", resp.StatusCode, resp.Header)
-	}
-	for _, want := range []string{"openai.com", "chat.example.com", "1.0.1.0/24"} {
-		if !strings.Contains(body, want) {
-			t.Errorf("dae lacks %s:\n%s", want, body)
-		}
-	}
-
-	// A device that changes to another client keeps its link.
-	changed := call(f, f.UpdateDevice, &v1.UpdateDeviceRequest{Id: phone.Id, ProfileId: p.Info.Id, Name: "手机", Target: "mihomo"}).Device
-	if resp, body := f.get("/sub/" + phone.Token); changed.Token != phone.Token || !strings.HasSuffix(resp.Header.Get("Content-Disposition"), ".yaml") ||
-		!strings.Contains(body, "rules:\n  - GEOSITE,openai,REJECT\n") {
-		t.Errorf("after changing the client: %v\n%s", resp.Header, body)
 	}
 }
 
@@ -140,19 +112,13 @@ func TestDevices(t *testing.T) {
 	f.login()
 	home, office := f.template("家里", "blank").Info, f.template("公司", "blank").Info
 	f.publish(home.Id, home.DraftRev)
-	for want, req := range map[string]*v1.CreateDeviceRequest{
-		"设备名称":        {ProfileId: home.Id, Name: " ", Target: "mihomo"},
-		"请选择设备使用的客户端": {ProfileId: home.Id, Name: "手机", Target: "surge"},
-	} {
-		if err := fail(f, f.CreateDevice, req, connect.CodeInvalidArgument); !strings.Contains(err.Message(), want) {
-			t.Errorf("got %v, want %s", err, want)
-		}
+	if err := fail(f, f.CreateDevice, &v1.CreateDeviceRequest{ProfileId: home.Id, Name: " "}, connect.CodeInvalidArgument); !strings.Contains(err.Message(), "设备名称") {
+		t.Error(err)
 	}
-	fail(f, f.CreateDevice, &v1.CreateDeviceRequest{ProfileId: home.Id, Name: "手机"}, connect.CodeInvalidArgument)
-	fail(f, f.CreateDevice, &v1.CreateDeviceRequest{ProfileId: "none", Name: "手机", Target: "mihomo"}, connect.CodeNotFound)
+	fail(f, f.CreateDevice, &v1.CreateDeviceRequest{ProfileId: "none", Name: "手机"}, connect.CodeNotFound)
 
-	phone := f.device(home.Id, " 手机 ", "mihomo")
-	if phone.Name != "手机" || phone.Target != "mihomo" || phone.ProfileId != home.Id || phone.Token == "" || phone.LastVisit != nil {
+	phone := f.device(home.Id, " 手机 ")
+	if phone.Name != "手机" || phone.ProfileId != home.Id || phone.Token == "" || phone.LastVisit != nil {
 		t.Errorf("created: %+v", phone)
 	}
 	// A link checker does not make it look as if the phone had its config.
@@ -163,11 +129,11 @@ func TestDevices(t *testing.T) {
 	devices := func(profile string) []*v1.Device {
 		return call(f, f.ListDevices, &v1.ListDevicesRequest{ProfileId: profile}).Devices
 	}
-	if list := devices(home.Id); len(list) != 1 || list[0].Uses != 1 || list[0].LastVisit.GetName() != "mihomo" {
+	if list := devices(home.Id); len(list) != 1 || list[0].Uses != 1 || list[0].LastVisit.GetVersion() != 1 {
 		t.Errorf("devices: %+v", list)
 	}
 	// Another profile is a fresh start, on the same link.
-	moved := call(f, f.UpdateDevice, &v1.UpdateDeviceRequest{Id: phone.Id, ProfileId: office.Id, Name: "手机", Target: "mihomo"}).Device
+	moved := call(f, f.UpdateDevice, &v1.UpdateDeviceRequest{Id: phone.Id, ProfileId: office.Id, Name: "手机"}).Device
 	if moved.ProfileId != office.Id || moved.Token != phone.Token || moved.Uses != 0 || moved.LastVisit != nil {
 		t.Errorf("moved: %+v", moved)
 	}
@@ -219,188 +185,112 @@ func TestDiagnosticsInOrder(t *testing.T) {
 	}
 }
 
-// A preview that came too early for a database is worth another try, which
-// is nothing for the log.
-func TestCompileBeforeDownload(t *testing.T) {
-	f := newFixture(t)
-	captureLogs(t, slog.LevelInfo)
-	f.geo("/slow")
-	f.server.patience = 50 * time.Millisecond
-	err := rpcErrors(func(ctx context.Context, _ connect.Spec, _ connect.ServerStream) error {
-		_, err := f.server.Compile(ctx, &v1.CompileRequest{Target: "dae", Text: geoYAML("GEOSITE,openai,REJECT")})
-		return err
-	})(t.Context(), connect.Spec{}, nil)
-	if connect.CodeOf(err) != connect.CodeUnavailable || !strings.Contains(err.Error(), "GEO 数据库正在下载") {
-		t.Errorf("got %v", err)
-	}
-	if slices.ContainsFunc(logs.Recent(0), func(e logs.Entry) bool { return e.Msg == "请求处理失败" }) {
-		t.Error("logged as a failure")
-	}
-}
-
-// A version that some device could not get is not published.
-func TestPublishChecksTargets(t *testing.T) {
+// A Geo database that cannot be had is no fault of a profile, and devices may
+// have one from before. So they get their config, and whoever looks after them
+// is told.
+func TestMissingDatabase(t *testing.T) {
 	f := newFixture(t)
 	f.login()
-	// Whoever has a section for a client uses it, and would get nothing.
-	const broken = "rules:\n  - MATCH,DIRECT\ndae:\n  global: {lan_interface: \"a\\nb\"}\n"
-	refused := func(name, text, place, message string) {
-		t.Helper()
-		p := f.importProfile(name, text)
-		saved := f.draft(p.Info.Id, p.Info.DraftRev, p.Draft)
-		err := fail(f, f.Publish, &v1.PublishRequest{Id: p.Info.Id, Rev: saved.Rev}, connect.CodeFailedPrecondition)
-		found := detail[*v1.PublishDiagnostics](t, err).Diagnostics
-		if len(found) != 1 || found[0].Level != v1.Severity_SEVERITY_ERROR ||
-			placeOf(found[0].Path) != place || !strings.HasPrefix(found[0].Message, message) {
-			t.Errorf("%s is refused for %v", name, found)
-		}
-		if early := saved.Inspection.Diagnostics; !slices.EqualFunc(early, found, func(a, b *v1.Diagnostic) bool { return proto.Equal(a, b) }) {
-			t.Errorf("%s: whoever edits it sees %v", name, early)
-		}
+	f.geo("/nowhere")
+	const message = "GEO 数据库 geosite 下载失败：上游返回 HTTP 404。没有它的设备无法加载配置"
+	p := f.importProfile("家里", geoYAML("GEOSITE,cn,DIRECT"))
+	found := call(f, f.Inspect, &v1.InspectRequest{Text: p.Draft, Wait: true}).Inspection.Diagnostics
+	if len(found) != 1 || found[0].Level != v1.Severity_SEVERITY_WARNING || placeOf(found[0].Path) != "rules[0]" || found[0].Message != message {
+		t.Errorf("before publishing: %v", found)
 	}
-	const grouped = `proxies:
-  - {name: A, type: ss, server: 192.0.2.1, port: 8388, cipher: aes-128-gcm, password: pw}
-proxy-groups:
-  - {name: G, type: url-test, proxies: [A], dae: %s}
-rules:
-  - MATCH,G
-`
-	refused("家里", broken, "dae", "无法生成 dae 配置：")
-	refused("宿舍", fmt.Sprintf(grouped, `{udp_check_dns: "a\nb"}`), "dae", "无法生成 dae 配置：")
-	// Where Mio knows what is wrong, it says so there, and that is all.
-	refused("老家", fmt.Sprintf(grouped, `{tcp_check_url: "a\nb"}`), "proxy-groups[0].dae.tcp_check_url", "策略组「G」的 dae.tcp_check_url 需要是网址")
-	refused("学校", "rules:\n  - MATCH,DIRECT\nsing-box:\n  outbounds+: [{type: direct, tag: Out, detour: Nobody}]\n",
-		"sing-box.outbounds+[0].detour", "sing-box 部分使用的出口「Nobody」不存在")
-	// No file follows from what is wrong for all of them.
-	refused("工厂", "proxy-groups:\n  - {name: G, type: select, proxies: [DIRECT]}\n  - {name: G, type: select, proxies: [REJECT]}\nrules:\n  - MATCH,G\nsing-box: {log: {level: info}}\n",
-		"proxy-groups[1].name", "策略组「G」与策略组重名")
-	// So does whoever has a device with such a client.
-	p := f.importProfile("书房", "rules:\n  - MATCH,DIRECT\ndae: {}\n")
-	targets := func() string {
-		c, err := profile.Parse([]byte(p.Draft))
-		if err != nil {
-			t.Fatal(err)
-		}
-		list, err := f.server.targetsOf(c, p.Info.Id)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return strings.Join(mapSlice(list, func(t *target.Target) string { return t.ID }), " ")
-	}
-	if got := targets(); got != "dae" {
-		t.Errorf("targets without a device: %s", got)
-	}
-	f.device(p.Info.Id, "手机", "sing-box")
-	f.device(p.Info.Id, "平板", "sing-box")
-	if got := targets(); got != "sing-box dae" {
-		t.Errorf("targets with devices: %s", got)
-	}
-	// A database that cannot be had now is no fault of the profile. Its devices
-	// get nothing all the same, which shows.
-	f.geo("/missing")
-	p = f.importProfile("公司", "rules:\n  - GEOSITE,cn,DIRECT\n  - MATCH,DIRECT\n")
 	f.publish(p.Info.Id, p.Info.DraftRev)
-	if got := f.problems(p.Info.Id); len(got) != 0 {
-		t.Errorf("a client that looks into the database itself: %v", got)
-	}
-	router := f.device(p.Info.Id, "路由器", "dae")
-	if resp, body := f.get("/sub/" + router.Token); resp.StatusCode != http.StatusBadGateway || !strings.Contains(body, "GEO 数据库下载失败") {
-		t.Errorf("dae without a database: %d %s", resp.StatusCode, body)
-	}
-	if got := f.problems(p.Info.Id); !slices.Equal(got, []string{"dae: 无法生成 dae 配置：GEO 数据库下载失败：上游返回 HTTP 404"}) {
+	if got := f.problems(p.Info.Id); !slices.Equal(got, []string{"rules[0]: " + message}) {
 		t.Errorf("problems: %q", got)
 	}
+	phone := f.device(p.Info.Id, "手机")
+	if resp, body := f.get("/sub/" + phone.Token); resp.StatusCode != http.StatusOK || !strings.Contains(body, "- GEOSITE,cn,DIRECT\n") {
+		t.Errorf("a device got %d %s", resp.StatusCode, body)
+	}
+	if resp, body := f.get("/sub/" + phone.Token + "/geo/geosite"); resp.StatusCode != http.StatusBadGateway || body != "GEO 数据库下载失败：上游返回 HTTP 404\n" {
+		t.Errorf("the database: %d %s", resp.StatusCode, body)
+	}
 }
 
-// Whether the devices of a profile can have it is a matter of the library too,
-// which changes after publishing.
-func TestClientLosesItsNodes(t *testing.T) {
+// Whoever publishes waits a little for a database that is on its way. A device
+// does not: it gets the database from Mio later anyway.
+func TestDatabaseOnItsWay(t *testing.T) {
 	f := newFixture(t)
 	f.login()
-	spec := &v1.SourceSpec{Name: "自建", Kind: nodes, Nodes: "- {name: A, type: ss, server: 192.0.2.1, port: 8388, cipher: aes-128-gcm, password: pw}\n"}
-	src := f.source(spec)
-	p := f.importProfile("家里", "proxy-providers:\n  a: {type: http, url: "+source.Ref(src.Id)+"}\nproxy-groups:\n  - {name: P, type: select, proxies: [A]}\nrules:\n  - MATCH,P\n").Info
-	router := f.device(p.Id, "路由器", "dae")
-	f.publish(p.Id, p.DraftRev)
-	if resp, body := f.get("/sub/" + router.Token); resp.StatusCode != http.StatusOK || len(f.problems(p.Id)) != 0 {
-		t.Fatalf("published: %d %s", resp.StatusCode, body)
+	f.geo("/slow")
+	f.server.patience = 50 * time.Millisecond
+	p := f.importProfile("家里", geoYAML("GEOSITE,cn,DIRECT"))
+	found := call(f, f.Inspect, &v1.InspectRequest{Text: p.Draft, Wait: true}).Inspection.Diagnostics
+	if len(found) != 1 || found[0].Level != v1.Severity_SEVERITY_WARNING || !strings.HasPrefix(found[0].Message, "GEO 数据库 geosite 正在下载") {
+		t.Errorf("before publishing: %v", found)
 	}
-	spec.Nodes = "- {name: A, type: wireguard, server: 192.0.2.1, port: 51820, ip: 10.0.0.2, private-key: eCtXsJZ27+4PbhDkHnB923tkUn2Gj59wZw5wFA75MnU=, public-key: Cr8hWlKvtDt7nrvf+f0brNQQzabAqrjfBvas9pmowjo=}\n"
-	call(f, f.UpdateSource, &v1.UpdateSourceRequest{Id: src.Id, Rev: src.Rev, Spec: spec})
-	resp, body := f.get("/sub/" + router.Token)
-	if resp.StatusCode != http.StatusBadGateway {
-		t.Fatalf("dae has no WireGuard, got %d\n%s", resp.StatusCode, body)
+	f.publish(p.Info.Id, p.Info.DraftRev)
+	if got := f.problems(p.Info.Id); len(got) != 0 {
+		t.Errorf("problems: %q", got)
 	}
-	if want := "dae: 无法生成 dae 配置：" + strings.TrimSpace(body); !slices.Equal(f.problems(p.Id), []string{want}) {
-		t.Errorf("problems: %q, want %q", f.problems(p.Id), want)
-	}
-	draft := f.draft(p.Id, p.DraftRev, call(f, f.GetProfile, &v1.GetProfileRequest{Id: p.Id}).Profile.Draft+"# 再发布\n")
-	fail(f, f.Publish, &v1.PublishRequest{Id: p.Id, Rev: draft.Rev}, connect.CodeFailedPrecondition)
-	// A computer gets it as before.
-	f.device(p.Id, "电脑", "sing-box")
-	if got := f.problems(p.Id); len(got) != 1 {
-		t.Errorf("with another client: %q", got)
+	f.server.patience = time.Minute
+	start := time.Now()
+	resp, _ := f.get("/sub/" + f.device(p.Info.Id, "手机").Token)
+	if took := time.Since(start); resp.StatusCode != http.StatusOK || took > f.server.patience/2 {
+		t.Errorf("a device got %d after %v", resp.StatusCode, took)
 	}
 }
 
-// There is one file for all devices with a client. Each has its own address of
-// the Geo databases in it, however the profile and the address are written.
+// There is one file for all devices. Each has its own address of the Geo
+// databases in it, however the profile and the address are written.
 func TestOneFileForDevices(t *testing.T) {
 	f := newFixture(t)
 	f.login()
-	f.geo("")
-	p := f.importProfile("家里", "{mixed-port: 7890, rules: ['GEOSITE,openai,REJECT', 'MATCH,DIRECT']}").Info
+	p := f.importProfile("家里", "{mixed-port: 7890, rules: ['DOMAIN,a.example,REJECT', 'MATCH,DIRECT']}").Info
 	f.publish(p.Id, p.DraftRev)
-	for _, client := range []string{"mihomo", "sing-box"} {
-		phone, tablet := f.device(p.Id, "手机", client), f.device(p.Id, "平板", client)
-		for _, asked := range []struct {
-			device                *v1.Device
-			host, forwarded, base string
-		}{
-			{phone, "mio.example", "", "http://mio.example"},
-			{tablet, "mio.example", "", "http://mio.example"},
-			{phone, "[fd00::1]:8787", "", "http://[fd00::1]:8787"},
-			{tablet, "mio.example", "a, b", "http://a"},
-			{phone, "mio.example", "a\"}], x: y #", "http://mio.example"},
-		} {
-			for _, encoding := range []string{"gzip", "identity"} {
-				req, _ := http.NewRequest(http.MethodGet, f.srv.URL+"/sub/"+asked.device.Token, nil)
-				req.Host = asked.host
-				req.Header.Set("X-Forwarded-Host", asked.forwarded)
-				req.Header.Set("Accept-Encoding", encoding)
-				resp, err := f.client.Do(req)
-				if err != nil {
+	phone, tablet := f.device(p.Id, "手机"), f.device(p.Id, "平板")
+	for _, asked := range []struct {
+		device                *v1.Device
+		host, forwarded, base string
+	}{
+		{phone, "mio.example", "", "http://mio.example"},
+		{tablet, "mio.example", "", "http://mio.example"},
+		{phone, "[fd00::1]:8787", "", "http://[fd00::1]:8787"},
+		{tablet, "mio.example", "a, b", "http://a"},
+		{phone, "mio.example", "a\"}], x: y #", "http://mio.example"},
+	} {
+		for _, encoding := range []string{"gzip", "identity"} {
+			req, _ := http.NewRequest(http.MethodGet, f.srv.URL+"/sub/"+asked.device.Token, nil)
+			req.Host = asked.host
+			req.Header.Set("X-Forwarded-Host", asked.forwarded)
+			req.Header.Set("Accept-Encoding", encoding)
+			resp, err := f.client.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var from io.Reader = resp.Body
+			if resp.Header.Get("Content-Encoding") == "gzip" {
+				if from, err = gzip.NewReader(resp.Body); err != nil {
 					t.Fatal(err)
 				}
-				var from io.Reader = resp.Body
-				if resp.Header.Get("Content-Encoding") == "gzip" {
-					if from, err = gzip.NewReader(resp.Body); err != nil {
-						t.Fatal(err)
-					}
-				} else if encoding == "gzip" {
-					t.Error("not compressed")
-				}
-				body, err := io.ReadAll(from)
-				resp.Body.Close()
-				if err != nil {
-					t.Fatal(err)
-				}
-				var read map[string]any
-				if err := yaml.Unmarshal(body, &read); err != nil {
-					t.Fatalf("%s: %v\n%s", client, err, body)
-				}
-				want := asked.base + "/sub/" + asked.device.Token + "/geo/geosite"
-				if got := fmt.Sprint(read); !strings.Contains(got, want) || strings.Contains(string(body), geoBase) {
-					t.Errorf("%s asked at %s: no %s in\n%s", client, asked.host, want, body)
-				}
+			} else if encoding == "gzip" {
+				t.Error("not compressed")
+			}
+			body, err := io.ReadAll(from)
+			resp.Body.Close()
+			if err != nil {
+				t.Fatal(err)
+			}
+			var read struct {
+				Databases map[string]string `yaml:"geox-url"`
+			}
+			if err := yaml.Unmarshal(body, &read); err != nil {
+				t.Fatalf("%v\n%s", err, body)
+			}
+			want := asked.base + "/sub/" + asked.device.Token + "/geo/geosite"
+			if read.Databases["geosite"] != want || strings.Contains(string(body), geoBase) {
+				t.Errorf("asked at %s: no %s in\n%s", asked.host, want, body)
 			}
 		}
-		c, _ := profile.Parse([]byte(call(f, f.GetProfile, &v1.GetProfileRequest{Id: p.Id}).Profile.PublishedBody))
-		format, _ := target.Lookup(client)
-		one, _ := f.server.deliver(t.Context(), format, c)
-		if other, _ := f.server.deliver(t.Context(), format, c); one == nil || one != other {
-			t.Errorf("%s: written again", client)
-		}
+	}
+	c, _ := profile.Parse([]byte(call(f, f.GetProfile, &v1.GetProfileRequest{Id: p.Id}).Profile.PublishedBody))
+	one, _ := f.server.deliver(t.Context(), c)
+	if other, _ := f.server.deliver(t.Context(), c); one == nil || one != other {
+		t.Error("written again")
 	}
 }
 
@@ -437,16 +327,16 @@ func TestManyDevices(t *testing.T) {
 			t.Errorf("%s: %d bytes", path, to.length)
 		}
 	}
-	// The files for all the clients are written from one config.
+	// They also ask at once for the first time.
 	var all sync.WaitGroup
-	for _, client := range target.All {
-		d := f.device(p.Id, client.ID, client.ID)
+	for _, name := range []string{"电脑", "平板", "路由器"} {
+		d := f.device(p.Id, name)
 		for range 3 {
 			all.Go(func() { ask("/sub/"+d.Token, "gzip", 5000) })
 		}
 	}
 	all.Wait()
-	phone := f.device(p.Id, "手机", "mihomo")
+	phone := f.device(p.Id, "手机")
 	for _, asked := range []struct {
 		path, encoding string
 		least, most    int
@@ -482,53 +372,17 @@ func TestLibraryChangesMeanwhile(t *testing.T) {
 	for i := range 30 {
 		var written sync.WaitGroup
 		for range 3 {
-			written.Go(func() { f.server.file(library.AtHand, target.Mihomo, c) })
+			written.Go(func() { f.server.written(c) })
 		}
 		now := fmt.Sprintf("+.new%d.example", i)
 		set = call(f, f.UpdateRuleSet, &v1.UpdateRuleSetRequest{Id: set.Id, Rev: set.Rev, Spec: &v1.RuleSetSpec{Name: "广告", Kind: manualSet, Text: now}}).RuleSet
 		written.Wait()
-		file, err := f.server.deliver(t.Context(), target.Mihomo, c)
+		file, err := f.server.deliver(t.Context(), c)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if text, err := io.ReadAll(file.at("https://mio.test", "x").Plain()); err != nil || !strings.Contains(string(text), now) {
+		if text, err := io.ReadAll(fileFor(file, "https://mio.test", "x").Plain()); err != nil || !strings.Contains(string(text), now) {
 			t.Fatalf("devices get what is gone:\n%s", text)
-		}
-	}
-}
-
-// Someone who waits for a download keeps nobody else waiting.
-func TestWaitingAlone(t *testing.T) {
-	f := newFixture(t)
-	f.geo("/slow")
-	c, err := profile.Parse([]byte(geoYAML("GEOSITE,openai,REJECT")))
-	if err != nil {
-		t.Fatal(err)
-	}
-	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
-	defer cancel()
-	waited := make(chan error, 1)
-	go func() {
-		_, err := f.server.file(ctx, target.Dae, c)
-		waited <- err
-	}()
-	pending := func(err error) bool {
-		missing, ok := errors.AsType[library.NoDatabase](err)
-		return ok && missing.Underway()
-	}
-	for f.hits.Load() == 0 {
-		time.Sleep(time.Millisecond)
-	}
-	if _, err := f.server.file(library.AtHand, target.Dae, c); !pending(err) {
-		t.Errorf("at once: %v", err)
-	}
-	select {
-	case err := <-waited:
-		t.Errorf("gave up, or had to be waited for: %v", err)
-	default:
-		cancel()
-		if err := <-waited; !pending(err) {
-			t.Errorf("after waiting: %v", err)
 		}
 	}
 }

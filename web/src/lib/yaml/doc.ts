@@ -89,22 +89,21 @@ function says(text: string, values: unknown): boolean {
 
 export type Edit = (doc: Doc, shared: Shared) => void
 
-interface Writing {
-  /** Whether what the edit does not touch stays as it is written. */
-  keep: boolean
-  /** Sets out what became of the document. */
-  finish: (doc: Doc) => void
-}
-
 /**
- * The text with a document edited in place, its entries sharing what they can. Where that cannot be
- * written, nothing is shared. Null when the text does not parse, or there is no way to write what
+ * The text of a config edited in place, its entries sharing what they can. What the edit does not
+ * touch stays as it is written. Null when the text does not parse, or there is no way to write what
  * became of it.
  */
-export const write = (draft: string, fn: Edit, how: Writing): string | null =>
-  written(draft, fn, how, true) ?? written(draft, fn, how, false)
+export const edit = (draft: string, fn: Edit): string | null => write(draft, fn, true)
 
-function written(draft: string, fn: Edit, { keep, finish }: Writing, share: boolean) {
+/** Like edit, but nothing stays as it is written. */
+export const rewrite = (draft: string, fn: Edit): string | null => write(draft, fn, false)
+
+// Where it cannot be written with what is shared, nothing is.
+const write = (draft: string, fn: Edit, keep: boolean): string | null =>
+  written(draft, fn, keep, true) ?? written(draft, fn, keep, false)
+
+function written(draft: string, fn: Edit, keep: boolean, share: boolean) {
   const text = unix(draft).replace(/[^\n]$/, '$&\n')
   const opened = open(text)
   if (!opened) return null
@@ -122,7 +121,6 @@ function written(draft: string, fn: Edit, { keep, finish }: Writing, share: bool
 
   const top = root(doc)
   if (keep && (isWritten(page, top) || (!page.root && top.items.length === 0))) return text
-  finish(doc)
   // The sections of a config in brackets get lines of their own.
   if (top.flow)
     for (const node of [top, ...top.items.map((pair) => pair.value)])

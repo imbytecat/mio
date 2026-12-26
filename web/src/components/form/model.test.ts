@@ -1,13 +1,12 @@
 import { describe, expect, it } from 'vitest'
 
-import { edit, mapOf } from '@/lib/config'
-import { parseDoc } from '@/lib/yaml/doc'
+import { mapOf } from '@/lib/config'
+import { edit, parseDoc } from '@/lib/yaml/doc'
 
 import {
   ensureMapAt,
   itemsOf,
   optionOf,
-  ownSetting,
   readAt,
   splitItems,
   writeAt,
@@ -126,11 +125,6 @@ describe('writeListAt', () => {
     expect(set(off, 'proxy-server-nameserver', ['1.1.1.1'])).toContain(
       '  proxy-server-nameserver: [ 1.1.1.1 ] # 以后\n',
     )
-    // The section of a client says something else with nothing than with an empty list.
-    const own = 'sing-box:\n  dns:\n    rules:\n      - a\n      # - b\n'
-    const none = edit(own, (doc) => writeListAt(doc, ['sing-box', 'dns', 'rules'], []))!
-    expect(parseDoc(none).toJSON()).toEqual({ 'sing-box': { dns: { rules: [] } } })
-    expect(none).toContain('# - b')
   })
 
   it('writes numbers as numbers', () => {
@@ -172,119 +166,40 @@ describe('writeEntry', () => {
   })
 })
 
-describe('the section of a client', () => {
-  const mtu = ['sing-box', 'inbounds', 'tun-in', 'mtu']
+describe('what a removal leaves empty', () => {
   const set = (text: string, path: Path, v: unknown) => edit(text, (doc) => writeAt(doc, path, v))!
 
-  it('goes to the end, parted from the others like they are', () => {
-    const out = set(base, ['dae', 'global', 'dial_mode'], 'domain+')
-    expect(out).toBe(`${base}dae:\n  global:\n    dial_mode: domain+\n`)
-    // In front of the ones that come after it.
-    expect(set(out, mtu, 1400)).toContain(
-      '  - MATCH,DIRECT\nsing-box:\n  inbounds:\n    tun-in:\n      mtu: 1400\ndae:\n',
-    )
-    const spaced = 'mode: rule\n\ndns:\n  enable: true\n\nrules:\n  - MATCH,DIRECT\n'
-    expect(set(spaced, ['mihomo', 'unified-delay'], true)).toBe(
-      `${spaced}\nmihomo:\n  unified-delay: true\n`,
-    )
-  })
+  it('goes, unless it has comments', () => {
+    const sniff = ['sniffer', 'sniff', 'HTTP', 'override-destination']
+    const out = set(set(base, sniff, true), ['tun', 'mtu'], 1400)
+    const one = set(out, sniff, undefined)
+    expect(one).not.toContain('sniff')
+    expect(set(one, ['tun', 'mtu'], undefined)).toBe(base)
 
-  it('goes with its last setting, unless it has comments', () => {
-    const out = set(set(base, mtu, 1400), ['sing-box', 'route', 'find_process'], true)
-    const one = set(out, mtu, undefined)
-    expect(one).toBe(`${base}sing-box:\n  route:\n    find_process: true\n`)
-    expect(set(one, ['sing-box', 'route', 'find_process'], undefined)).toBe(base)
-
-    const noted = 'dae:\n  # 旁路由\n  global:\n    dial_mode: ip\n'
-    const left = set(noted, ['dae', 'global', 'dial_mode'], undefined)
+    const noted = 'sniffer:\n  # 旁路由\n  sniff:\n    HTTP:\n      ports: 80\n'
+    const left = set(noted, ['sniffer', 'sniff', 'HTTP', 'ports'], undefined)
     expect(left).toContain('# 旁路由')
-    expect(left).not.toContain('global')
+    expect(left).not.toContain('HTTP')
   })
 
-  const list = `sing-box:
-  inbounds:
-    - {tag: mine, type: http}
-    - tag: tun-in # TUN
-      mtu: 1400
-`
-
-  it('may have a list where the form has a mapping by tag', () => {
-    expect(readAt(parseDoc(list), mtu)).toBe(1400)
-    expect(set(list, [...mtu.slice(0, -1), 'udp_timeout'], '5m')).toBe(
-      `${list}      udp_timeout: 5m\n`,
-    )
-    // An entry with nothing but its name says nothing.
-    expect(set(list, mtu, undefined)).toBe(
-      'sing-box:\n  inbounds:\n    - {tag: mine, type: http}\n',
-    )
-    expect(set(list, ['sing-box', 'inbounds', 'mixed-in', 'listen_port'], 7890)).toBe(
-      `${list}    - tag: mixed-in\n      listen_port: 7890\n`,
-    )
-  })
-
-  it('stays inside a group written on one line', () => {
+  it('stays when it is one of a list', () => {
     const text = 'proxy-groups:\n  - {name: Auto, type: url-test}\n'
-    const hidden = ['proxy-groups', 0, 'mihomo', 'hidden']
+    const hidden = ['proxy-groups', 0, 'hidden']
     const out = set(text, hidden, true)
-    expect(out).toBe('proxy-groups:\n  - {name: Auto, type: url-test, mihomo: {hidden: true}}\n')
+    expect(out).toBe('proxy-groups:\n  - {name: Auto, type: url-test, hidden: true}\n')
+    expect(readAt(parseDoc(out), hidden)).toBe(true)
     expect(set(out, hidden, undefined)).toBe(text)
-  })
-})
-
-describe('ownSetting', () => {
-  const state = (text: string, path: string, kind: 'switch' | 'text' | 'list' = 'text') =>
-    ownSetting(parseDoc(text), ['sing-box'], { path: path.split('.'), kind }).state
-
-  it('tells what is not set', () => {
-    expect(state('mode: rule\n', 'log.level')).toBe('unset')
-    expect(state('sing-box:\n', 'log.level')).toBe('unset')
-    expect(state('sing-box: {log: {output: a}}\n', 'log.level')).toBe('unset')
-    expect(state('sing-box: {inbounds: [{tag: a}]}\n', 'inbounds.tun-in.mtu')).toBe('unset')
-  })
-
-  it('reads values that fit the form, in mappings and lists by tag', () => {
-    expect(state('sing-box: {log: {level: warn}}\n', 'log.level')).toBe('set')
-    expect(state('sing-box: {ntp: {enabled: "true"}}\n', 'ntp.enabled', 'switch')).toBe('set')
-    expect(state('sing-box: {a: [b, c]}\n', 'a', 'list')).toBe('set')
-    // One value is as good as a list of one.
-    expect(state('sing-box: {a: b}\n', 'a', 'list')).toBe('set')
-    expect(state('sing-box: {inbounds: {tun-in: {mtu: 9}}}\n', 'inbounds.tun-in.mtu')).toBe('set')
-    expect(state('sing-box: {inbounds: [{tag: tun-in, mtu: 9}]}\n', 'inbounds.tun-in.mtu')).toBe(
-      'set',
+    expect(set('proxy-groups:\n  - {hidden: true}\n', hidden, undefined)).toBe(
+      'proxy-groups:\n  - {}\n',
     )
-  })
-
-  it('leaves to YAML what a form cannot say', () => {
-    // Another kind of value.
-    expect(state('sing-box: {log: {level: [warn]}}\n', 'log.level')).toBe('other')
-    expect(state('sing-box: {ntp: {enabled: maybe}}\n', 'ntp.enabled', 'switch')).toBe('other')
-    expect(state('sing-box: {a: [{b: c}]}\n', 'a', 'list')).toBe('other')
-    // Something else where the way to it leads.
-    expect(state('sing-box: 3\n', 'log.level')).toBe('other')
-    expect(state('sing-box: {log: 3}\n', 'log.level')).toBe('other')
-    expect(state('sing-box: {inbounds: []}\n', 'inbounds.tun-in.mtu')).toBe('other')
-    // Taken away, or going over what is generated in another way.
-    expect(state('sing-box: {log: {level: null}}\n', 'log.level')).toBe('other')
-    expect(state('sing-box: {log: null}\n', 'log.level')).toBe('other')
-    expect(state('sing-box: {log!: {level: warn}}\n', 'log.level')).toBe('other')
-    expect(state('sing-box: {a+: [b]}\n', 'a', 'list')).toBe('other')
-    expect(state('sing-box: {+a: [b]}\n', 'a', 'list')).toBe('other')
   })
 })
 
 describe('optionOf', () => {
-  const options = [{ value: 'strict' }, { value: 'off' }]
-  it('reads a common setting in any case', () => {
+  it('reads a word in any case', () => {
+    const options = [{ value: 'strict' }, { value: 'off' }]
     expect(optionOf(options, 'Strict')?.value).toBe('strict')
     expect(optionOf(options, 'other')).toBeUndefined()
-  })
-  it('reads the setting of a client as that does', () => {
-    const own = { also: { none: 'off' }, anyCase: false }
-    expect(optionOf(options, 'strict', own)?.value).toBe('strict')
-    expect(optionOf(options, 'Strict', own)).toBeUndefined()
-    expect(optionOf(options, 'none', own)?.value).toBe('off')
-    expect(optionOf(options, 'NONE', { also: {}, anyCase: true })).toBeUndefined()
-    expect(optionOf(options, 'OFF', { also: {}, anyCase: true })?.value).toBe('off')
   })
 })
 

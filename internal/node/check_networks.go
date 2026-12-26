@@ -3,7 +3,6 @@ package node
 import (
 	"cmp"
 	"crypto/ecdsa"
-	"crypto/rsa"
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/hex"
@@ -236,7 +235,7 @@ func checkOpenVPN(n Node) error {
 	case (cert == "") != (key == ""):
 		return about("cert", errors.New("cert 和 key 需要一起填写"))
 	case cert != "":
-		if err := checkVPNCertificate(cert, key); err != nil {
+		if _, err := ownCertificate(cert, key); err != nil {
 			return about("cert", err)
 		}
 	case Str(n["username"]) == "":
@@ -262,27 +261,6 @@ func checkOpenVPN(n Node) error {
 	}
 	return cmp.Or(within(n, limit{"ping", 0, math.MaxInt32}, limit{"ping-restart", 0, math.MaxInt32},
 		limit{"tran-window", 0, math.MaxInt32}, limit{"handshake-timeout", 0, math.MaxInt32}), checkTunnel(n))
-}
-
-// checkVPNCertificate checks the certificate of an OpenVPN client. A single
-// one that is broken, or that nobody trusts any more, keeps sing-box from
-// starting.
-func checkVPNCertificate(certificate, key string) error {
-	pair, err := ownCertificate(certificate, key)
-	if err != nil {
-		return err
-	}
-	for _, der := range pair.Certificate {
-		c, err := x509.ParseCertificate(der)
-		if err != nil {
-			return errors.New("客户端证书无效")
-		}
-		public, isRSA := c.PublicKey.(*rsa.PublicKey)
-		if c.SignatureAlgorithm == x509.MD2WithRSA || c.SignatureAlgorithm == x509.MD5WithRSA || isRSA && public.N.BitLen() < 1024 {
-			return errors.New("客户端证书的签名或密钥太弱，现在的客户端都不接受")
-		}
-	}
-	return nil
 }
 
 // staticKeySize is how long a static key of OpenVPN is, in bytes.

@@ -4,13 +4,13 @@ import { toast } from 'sonner'
 import { create } from 'zustand'
 
 import { api, isCode, draftConflict, errorMessage } from '@/lib/api'
-import { BUILTINS, edit, outboundNames } from '@/lib/config'
+import { BUILTINS, outboundNames } from '@/lib/config'
 import { downloading, isRead } from '@/lib/library'
 import { queries, queryClient } from '@/lib/query'
 import { pruneRuleSets, ruleSetNamesInUse } from '@/lib/rulesets'
 import type { Diagnostic, Inspection, Profile } from '@/lib/types'
 import type { Shared } from '@/lib/yaml/anchors'
-import { docOf, type Doc } from '@/lib/yaml/doc'
+import { type Doc, docOf, edit } from '@/lib/yaml/doc'
 
 interface Entry {
   text: string
@@ -440,7 +440,7 @@ export async function refreshInspection() {
   const text = shownText(get())
   const current = () => get().profileId === profileId && shownText(get()) === text
   try {
-    const inspection = await api.inspect(text, { profileId })
+    const inspection = await api.inspect(text)
     if (current()) setInspection(inspection, text)
   } catch (err) {
     if (!current()) return

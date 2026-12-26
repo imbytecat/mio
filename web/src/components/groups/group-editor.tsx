@@ -97,8 +97,8 @@ export function GroupEditor({
     const dialing = isSole(doc, group.name)
       ? [...dialingThrough(doc, nodes ?? [], group.name).values()].flat()
       : []
-    const renamed = change(`策略组「${group.name}」重命名为「${name}」`, (d) =>
-      renameGroup(d, group, name),
+    const renamed = change(`策略组「${group.name}」重命名为「${name}」`, (d, shared) =>
+      renameGroup(d, shared, group, name),
     )
     if (!renamed) return
     onRenamed(name)
@@ -181,7 +181,7 @@ export function GroupEditor({
         {group.type === 'select' && <DefaultSection group={group} list={list} />}
         {testsMembers(group) && <TestSection group={group} />}
       </fieldset>
-      <AdvancedSettings group={group} readOnly={readOnly} problems={problems} />
+      <AdvancedSettings group={group} problems={problems} />
       <UsageSection name={group.name} />
     </div>
   )

@@ -3,44 +3,25 @@ import { navigate } from 'wouter/use-browser-location'
 import { isMap, isScalar, isSeq, YAMLMap, type Scalar, type YAMLSeq } from 'yaml'
 
 import { ensureMap, setTop } from '@/lib/config'
+import DEFAULTS from '@/lib/defaults.json'
 import { request } from '@/lib/intent'
-import type { Setting } from '@/lib/types'
 import { addBelow, headOf, isNoted, takeComments, takeFrom } from '@/lib/yaml/comments'
 import { lineOf, root, type Doc } from '@/lib/yaml/doc'
-import { asBool, isEmpty, keyOf, newItem, put, setValue, str } from '@/lib/yaml/values'
+import { isEmpty, keyOf, put, setValue, str } from '@/lib/yaml/values'
 import { change, shownText, useDoc, useEditor } from '@/store/editor'
 
-/**
- * A setting's place in the config, from the top. In a list, a number is a
- * position, and a key the tag or name of an entry: in the section of a
- * client, "inbounds: {tun-in: …}" and "inbounds: [{tag: tun-in, …}]" are the
- * same place.
- */
+/** A setting's place in the config, from the top. A number is a position in a list. */
 export type Path = readonly (string | number)[]
-
-/** What the entries of a list are named by, if all of them have a name. */
-function nameKey(list: YAMLSeq): 'tag' | 'name' | undefined {
-  if (list.items.length === 0) return undefined
-  return (['tag', 'name'] as const).find((key) =>
-    list.items.every((item) => isMap(item) && isScalar(item.get(key, true))),
-  )
-}
 
 /** What a mapping or a list has at one step of a path. */
 function child(node: unknown, key: string | number): unknown {
   if (isMap(node)) return node.get(key, true)
-  if (!isSeq(node)) return undefined
-  if (typeof key === 'number') return node.items[key]
-  const by = nameKey(node)
-  return by && node.items.find((item) => isMap(item) && str(item.get(by)) === key)
+  return isSeq(node) ? node.items[Number(key)] : undefined
 }
 
 /** The YAML node at a path, or undefined. */
-function nodeAt(doc: Doc, path: Path): unknown {
-  let node: unknown = doc.contents
-  for (const key of path) node = child(node, key)
-  return node
-}
+const nodeAt = (doc: Doc, path: Path): unknown =>
+  path.reduce((node: unknown, key) => child(node, key), doc.contents)
 
 export function mapAt(doc: Doc, path: Path): YAMLMap | null {
   const node = nodeAt(doc, path)
@@ -68,21 +49,16 @@ export function readAt(doc: Doc, path: Path): unknown {
 
 /** The mapping at path, created (with its parents) when missing. */
 export function ensureMapAt(doc: Doc, path: Path): YAMLMap {
-  let at: YAMLMap | YAMLSeq = root(doc)
+  let at: YAMLMap = root(doc)
   for (const [depth, key] of path.entries()) {
     const existing = child(at, key)
-    const next = path[depth + 1]
-    const entries = isSeq(existing) && (typeof next === 'number' || (next && nameKey(existing)))
-    if (isMap(existing) || entries) {
+    if (isMap(existing) || isSeq(existing)) {
       // `dns: {}` reads better as a block once it has keys.
       if (existing.items.length === 0 && !at.flow) existing.flow = false
-      at = existing
+      // One of a list is there: it is what someone edits.
+      at = existing as YAMLMap
     } else if (depth === 0) {
       at = ensureMap(doc, String(key))
-    } else if (isSeq(at)) {
-      const entry: YAMLMap = newItem(doc, at, { [nameKey(at) ?? 'name']: key })
-      at.items.push(entry)
-      at = entry
     } else {
       const created = new YAMLMap()
       if (at.flow) created.flow = true
@@ -90,31 +66,24 @@ export function ensureMapAt(doc: Doc, path: Path): YAMLMap {
       at = created
     }
   }
-  return at as YAMLMap
+  return at
 }
 
-/** Removes what a removal leaves empty, unless there are comments about it. */
+/** Removes the mappings that a removal leaves empty, unless there are comments about them. */
 function prune(doc: Doc, path: Path) {
   for (let depth = path.length; depth > 0; depth--) {
     const key = path[depth - 1]!
     const node = nodeAt(doc, path.slice(0, depth))
     const parent = nodeAt(doc, path.slice(0, depth - 1))
-    if (!(isMap(node) || isSeq(node)) || isNoted(node.comment)) return
-    if (isMap(parent)) {
-      const pair = parent.items.find((p) => keyOf(p.key) === key)
-      const head = headOf(pair)
-      if (!pair || node.items.length > 0) return
-      if (isNoted(head?.commentBefore, head?.comment)) {
-        // What is about all there is may as well be about what that is in.
-        if (parent.items.length > 1) return
-        addBelow(parent, takeComments([pair]))
-      }
-      parent.delete(key)
-    } else {
-      // An entry of a section with nothing left but its name.
-      if (!isSeq(parent) || typeof key === 'number' || node.items.length > 1) return
-      parent.items.splice(parent.items.indexOf(node), 1)
+    if (!isMap(node) || !isMap(parent) || node.items.length > 0 || isNoted(node.comment)) return
+    const pair = parent.items.find((p) => keyOf(p.key) === key)
+    const head = headOf(pair)
+    if (pair && isNoted(head?.commentBefore, head?.comment)) {
+      // What is about all there is may as well be about what that is in.
+      if (parent.items.length > 1) return
+      addBelow(parent, takeComments([pair]))
     }
+    parent.delete(key)
   }
 }
 
@@ -221,51 +190,21 @@ export function useSetting(path: Path): { value: unknown; set: boolean } {
 }
 
 /**
- * What the section of a client, at `base`, says about one of its settings:
- * nothing, a value for the form, or something only YAML can say, such as a
- * value of another kind or how to go over what Mio generates.
+ * What Mihomo goes by while a setting is not in the config; undefined where there is nothing to
+ * say. A test of the server compares these with its source.
  */
-export function ownSetting(
-  doc: Doc,
-  base: Path,
-  { path, kind }: Pick<Setting, 'path' | 'kind'>,
-): { state: 'unset' | 'set' | 'other'; node?: unknown } {
-  let node = nodeAt(doc, base)
-  // An empty section says nothing. An empty value in it takes something away.
-  if (plainOf(node) === undefined) return { state: 'unset' }
-  for (const [i, key] of path.entries()) {
-    if (isMap(node)) {
-      const signs = i < path.length - 1 ? [`${key}!`] : [`${key}!`, `+${key}`, `${key}+`]
-      const signed = signs.map((k) => child(node, k)).find((v) => v !== undefined)
-      if (signed) return { state: 'other', node: signed }
-    } else if (!isSeq(node) || !nameKey(node)) {
-      return { state: 'other', node }
-    }
-    node = child(node, key)
-    if (node === undefined) return { state: 'unset' }
-  }
-  const values = kind === 'list' && isSeq(node) ? node.items : [node]
-  const fits = values.every((v) => {
-    const value = isScalar(v) ? plainOf(v) : undefined
-    return kind === 'switch' ? asBool(value) !== undefined : value !== undefined
-  })
-  return { state: fits ? 'set' : 'other', node }
-}
+export const defaultOf = (path: Path): unknown =>
+  path.reduce<unknown>(
+    (at, key) =>
+      typeof at === 'object' && at !== null && Object.hasOwn(at, key)
+        ? (at as Record<string, unknown>)[key]
+        : undefined,
+    DEFAULTS,
+  )
 
-/** How words in a config stand for the options of a choice. */
-export type Spelling = Pick<Setting, 'also' | 'anyCase'>
-
-/** The option a word stands for. Mio does not mind the case of common settings, a client may. */
-export function optionOf<O extends { value: string }>(
-  options: O[],
-  word: string,
-  { also, anyCase }: Spelling = { also: {}, anyCase: true },
-): O | undefined {
-  const said = also[word] ?? word
-  const exact = options.find((o) => o.value === said)
-  if (exact || !anyCase) return exact
-  return options.find((o) => o.value.toLowerCase() === said.toLowerCase())
-}
+/** The option a word stands for, in any case, as Mihomo reads them. */
+export const optionOf = <O extends { value: string }>(options: O[], word: string): O | undefined =>
+  options.find((o) => o.value.toLowerCase() === word.toLowerCase())
 
 /** Opens the YAML page at a node of the current draft. */
 export function showInYaml(node: unknown) {

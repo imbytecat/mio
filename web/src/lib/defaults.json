@@ -1,0 +1,53 @@
+{
+  "mode": "rule",
+  "log-level": "info",
+  "ipv6": true,
+  "find-process-mode": "strict",
+  "allow-lan": false,
+  "bind-address": "*",
+  "lan-allowed-ips": ["0.0.0.0/0", "::/0"],
+  "unified-delay": false,
+  "tcp-concurrent": false,
+  "disable-keep-alive": false,
+  "external-ui-url": "https://github.com/MetaCubeX/metacubexd/archive/refs/heads/gh-pages.zip",
+  "external-controller-cors": { "allow-origins": ["*"], "allow-private-network": true },
+  "profile": { "store-selected": true, "store-fake-ip": false },
+  "tun": {
+    "enable": false,
+    "stack": "mips",
+    "auto-route": true,
+    "auto-redirect": false,
+    "auto-detect-interface": true,
+    "strict-route": false,
+    "dns-hijack": ["0.0.0.0:53"],
+    "mtu": 9000
+  },
+  "sniffer": {
+    "enable": false,
+    "override-destination": true,
+    "force-dns-mapping": true,
+    "parse-pure-ip": true
+  },
+  "geodata-mode": false,
+  "geodata-loader": "memconservative",
+  "geosite-matcher": "succinct",
+  "geo-auto-update": false,
+  "geo-update-interval": 24,
+  "dns": {
+    "enable": false,
+    "ipv6": false,
+    "enhanced-mode": "redir-host",
+    "fake-ip-range": "198.18.0.1/16",
+    "fake-ip-filter-mode": "blacklist",
+    "fake-ip-filter": ["dns.msftncsi.com", "www.msftncsi.com", "www.msftconnecttest.com"],
+    "nameserver": ["https://doh.pub/dns-query", "tls://223.5.5.5:853"],
+    "direct-nameserver-follow-policy": false,
+    "default-nameserver": ["114.114.114.114", "223.5.5.5", "8.8.8.8", "1.0.0.1"],
+    "fallback-filter": { "geoip": true, "geoip-code": "CN" },
+    "respect-rules": false,
+    "use-hosts": true,
+    "use-system-hosts": true,
+    "prefer-h3": false,
+    "cache-algorithm": "lru"
+  }
+}

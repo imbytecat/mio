@@ -79,8 +79,8 @@ func TestRedact(t *testing.T) {
 		"Mio 已启动":                                                      "Mio 已启动",
 	}
 	for in, want := range cases {
-		if got := Redact(in); got != want {
-			t.Errorf("Redact(%q) = %q, want %q", in, got, want)
+		if got := redact(in); got != want {
+			t.Errorf("redact(%q) = %q, want %q", in, got, want)
 		}
 	}
 }
@@ -209,7 +209,7 @@ func TestSetupRejectsUnknownFormats(t *testing.T) {
 // The handler keeps the semantics of slog's own handlers.
 func TestHandlerConformance(t *testing.T) {
 	var buf bytes.Buffer
-	h := &handler{out: slog.NewJSONHandler(&buf, nil), rec: newRecorder(slog.LevelInfo, Keep)}
+	h := &handler{out: slog.NewJSONHandler(&buf, nil), rec: newRecorder(slog.LevelInfo, keep)}
 	results := func() []map[string]any {
 		var out []map[string]any
 		s := bufio.NewScanner(bytes.NewReader(buf.Bytes()))

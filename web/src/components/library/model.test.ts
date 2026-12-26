@@ -2,9 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { parse } from 'yaml'
 
 import { readGroups } from '@/components/groups/model'
-import { edit } from '@/lib/config'
 import type { Source, SourceSpec } from '@/lib/types'
-import { parseDoc } from '@/lib/yaml/doc'
+import { edit, parseDoc } from '@/lib/yaml/doc'
 
 import {
   addSource,
@@ -412,10 +411,10 @@ proxy-providers:
     expect(out).toContain('家 2: {type: http, url: mio://sources/bbbbbbbbbb}')
     expect(out).toContain('use: [机场, 家 2]')
 
-    const back = edit(out, (d) => dropSource(d, '家 2'))!
+    const back = edit(out, (d, shared) => dropSource(d, shared, '家 2'))!
     expect(parse(back)).toEqual(parse(base))
     // Nothing is left of what only held the sources.
-    const none = edit(base, (d) => dropSource(d, '机场'))!
+    const none = edit(base, (d, shared) => dropSource(d, shared, '机场'))!
     expect(none).toBe(`proxy-groups:
   - {name: 选择, type: select, proxies: [DIRECT]}
   - {name: 家, type: select, proxies: [DIRECT]}
@@ -439,16 +438,16 @@ rules:
     const members = (text: string) => parse(text)['proxy-groups'][0].proxies
     const names = (text: string) => parse(text).proxies?.map((p: { name: string }) => p.name)
 
-    const first = edit(base, (d) => dropNode(d, 0, '甲'))!
+    const first = edit(base, (d, shared) => dropNode(d, shared, 0, '甲'))!
     expect(names(first)).toEqual(['乙', '乙'])
     expect(members(first)).toEqual(['DIRECT', '乙'])
     // Rules are for the user to change: the problems name them.
     expect(parse(first).rules[0]).toBe('DOMAIN,a.com,甲')
 
-    const twin = edit(first, (d) => dropNode(d, 1, ''))!
+    const twin = edit(first, (d, shared) => dropNode(d, shared, 1, ''))!
     expect(names(twin)).toEqual(['乙'])
     expect(members(twin)).toEqual(['DIRECT', '乙'])
-    const last = edit(twin, (d) => dropNode(d, 0, '乙'))!
+    const last = edit(twin, (d, shared) => dropNode(d, shared, 0, '乙'))!
     expect(parse(last)).not.toHaveProperty('proxies')
     expect(members(last)).toEqual(['DIRECT'])
   })
@@ -457,10 +456,10 @@ rules:
     const base = 'proxies: [{name: 甲}, "ss://a#乙", {name: 乙}, {}, {name: 乙}, {name: 1}]\n'
     const before = parseDoc(base)
     expect(placesOf(before, before)).toEqual([0, 1, 2, 3, 4, 5])
-    const out = edit(base, (d) => dropNode(d, 0, '甲'))!
+    const out = edit(base, (d, shared) => dropNode(d, shared, 0, '甲'))!
     expect(placesOf(before, parseDoc(out))).toEqual([undefined, 0, 1, 2, 3, 4])
     // A link and a node of the same name are not taken for one another.
-    const unlinked = edit(out, (d) => dropNode(d, 0, ''))!
+    const unlinked = edit(out, (d, shared) => dropNode(d, shared, 0, ''))!
     expect(placesOf(before, parseDoc(unlinked))).toEqual([undefined, undefined, 0, 1, 2, 3])
     expect(placesOf(before, parseDoc('{}'))).toEqual(Array(6).fill(undefined))
     expect(placesOf(parseDoc('{}'), before)).toEqual([])

@@ -22,7 +22,6 @@ import type {
   Inspection,
   LogPage,
   Node,
-  Note,
   PreviewNode,
   Profile,
   ProfileInfo,
@@ -30,14 +29,12 @@ import type {
   RuleSet,
   RuleSetSpec,
   RuleSetView,
-  Setting,
   SkippedRules,
   Source,
   SourcePreview,
   SourceSpec,
   SourceState,
   SystemInfo,
-  Target,
   VersionInfo,
   Visit,
 } from './types'
@@ -298,28 +295,9 @@ export function convertedRules(reply: config.ConvertRulesResponse): ConvertedRul
   }
 }
 
-function setting(s: config.Setting): Setting {
-  return { ...fields(s), kind: nameOf(config.SettingKind, s.kind), options: s.options.map(fields) }
-}
-export function target(t: config.Target): Target {
-  return {
-    ...fields(t),
-    settings: t.settings.map((g) => ({ title: g.title, settings: g.settings.map(setting) })),
-    groupSettings: t.groupSettings.map(setting),
-  }
-}
-
 const pathOf = (path: config.PathSegment[]) => path.map((part) => required(part.segment.value))
-function note(n: config.Note): Note {
-  return { kind: nameOf(config.NoteKind, n.kind), path: pathOf(n.path), message: n.message }
-}
-export function compiled(reply: config.CompileResponse): Compiled {
-  return {
-    text: reply.text,
-    bytes: Number(reply.bytes),
-    gzip: Number(reply.gzip),
-    notes: reply.notes.map(note),
-  }
+export function compiled({ text, bytes, gzip }: config.CompileResponse): Compiled {
+  return { text, bytes: Number(bytes), gzip: Number(gzip) }
 }
 
 export function diagnostic(d: config.Diagnostic): Diagnostic {
@@ -342,7 +320,6 @@ export function inspection(report: config.Inspection): Inspection {
     groups: mapValues(report.groups, fields),
     nodes: report.nodes.map(node),
     preview: report.preview.map(previewNode),
-    targets: report.targets.map((t) => ({ target: t.target, notes: t.notes.map(note) })),
   }
 }
 

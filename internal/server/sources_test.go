@@ -136,7 +136,7 @@ rules:
 		t.Errorf("HK members: %v", got)
 	}
 	f.publish(p.Id, draft.Rev)
-	device := f.device(p.Id, "手机", "mihomo")
+	device := f.device(p.Id, "手机")
 	// Devices get the nodes as the library processed them, and nothing of
 	// where they come from.
 	resp, body := f.get("/sub/" + device.Token)
@@ -199,7 +199,7 @@ rules:
 	if st := draft.Inspection.Providers["家"]; st.Status != missingState || st.Error != "尚未关联节点库" {
 		t.Errorf("slot state: %+v", st)
 	}
-	if err := fail(f, f.Compile, &v1.CompileRequest{Text: slot, Target: "mihomo"}, connect.CodeInvalidArgument); !strings.Contains(err.Message(), "来源「家」尚未关联节点库") {
+	if err := fail(f, f.Compile, &v1.CompileRequest{Text: slot}, connect.CodeInvalidArgument); !strings.Contains(err.Message(), "来源「家」尚未关联节点库") {
 		t.Errorf("compiled a slot: %v", err)
 	}
 	fail(f, f.Publish, &v1.PublishRequest{Id: p.Id, Rev: draft.Rev}, connect.CodeFailedPrecondition)
@@ -246,7 +246,7 @@ func TestSubscriptionProblems(t *testing.T) {
 	draft := f.draft(p.Id, p.DraftRev, "proxy-providers:\n  机场: {type: http, url: "+source.Ref(src.Id)+
 		"}\nproxy-groups:\n  - {name: P, type: select, include-all: true}\nrules:\n  - MATCH,P\n")
 	f.publish(p.Id, draft.Rev)
-	device := f.device(p.Id, "手机", "mihomo")
+	device := f.device(p.Id, "手机")
 	for junk, want := range map[string]string{
 		"<html>502</html>": "网页", "# maintenance": "无法识别", `{"error": "busy"}`: "proxies", "proxies: []": "没有节点", "trojan://a.example:443#a": "缺少密码",
 	} {
@@ -272,7 +272,7 @@ func TestMovedSubscription(t *testing.T) {
 	draft := f.draft(p.Id, p.DraftRev, "proxy-providers:\n  a: {type: http, url: "+source.Ref(src.Id)+
 		"}\nproxy-groups:\n  - {name: P, type: select, include-all: true}\nrules:\n  - MATCH,P\n")
 	f.publish(p.Id, draft.Rev)
-	device := f.device(p.Id, "手机", "mihomo").Token
+	device := f.device(p.Id, "手机").Token
 	served := func(want string) {
 		t.Helper()
 		if resp, body := f.get("/sub/" + device); resp.StatusCode != http.StatusOK || !strings.Contains(body, want) {

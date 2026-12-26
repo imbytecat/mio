@@ -158,11 +158,15 @@ type Processing struct {
 	Suffix string   `json:"suffix,omitempty"`
 	// Set has settings every node gets, by the names in Settable.
 	Set map[string]bool `json:"set,omitempty"`
-	// Dialer is the outbound every node connects through.
-	Dialer string `json:"-"`
+
+	// These depend on where the nodes are used, so only a profile has them.
+	// Extra has more settings for every node of a type that knows them, such as
+	// the network interface. Dialer is the outbound each connects through.
+	Extra  map[string]any `json:"-"`
+	Dialer string         `json:"-"`
 }
 
-// Settable are the settings a Processing can set.
+// Settable are the settings a source of the library can give its nodes.
 var Settable = []string{"udp", "tfo", "mptcp", "skip-cert-verify"}
 
 // Unreadable are the expressions that cannot be read.
@@ -213,7 +217,7 @@ func (p Processing) renames() ([]*regexp2.Regexp, *RuleError) {
 func (p Processing) Same(o Processing) bool {
 	return p.Filter == o.Filter && p.ExcludeFilter == o.ExcludeFilter && p.ExcludeType == o.ExcludeType &&
 		slices.Equal(p.Rename, o.Rename) && p.Flag == o.Flag && p.Prefix == o.Prefix && p.Suffix == o.Suffix &&
-		maps.Equal(p.Set, o.Set) && p.Dialer == o.Dialer
+		maps.Equal(p.Set, o.Set) && maps.Equal(p.Extra, o.Extra) && p.Dialer == o.Dialer
 }
 
 // Outcome is what processing does with one node of the source.
@@ -334,6 +338,11 @@ func (p Processing) apply(m Node, renames []*regexp2.Regexp) {
 			m[key] = on
 		}
 	}
+	for key, value := range p.Extra {
+		if knows(Str(m["type"]), key) {
+			m[key] = value
+		}
+	}
 	name := Str(m["name"])
 	for i, re := range renames {
 		if replaced, err := re.Replace(name, p.Rename[i].Target, 0, -1); err == nil {
@@ -347,6 +356,12 @@ func (p Processing) apply(m Node, renames []*regexp2.Regexp) {
 	}
 	// A node keeps a name of which the renames leave nothing.
 	m["name"] = cmp.Or(strings.TrimSpace(name), Str(m["name"]))
+}
+
+// knows reports whether nodes of a type have a setting.
+func knows(typ, key string) bool {
+	is := func(s setting) bool { return s.key == key }
+	return slices.ContainsFunc(common, is) || slices.ContainsFunc(types[typ].settings, is)
 }
 
 // mayRelayUDP is false for the nodes Mihomo refuses with UDP switched on:

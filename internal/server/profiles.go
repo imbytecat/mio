@@ -18,7 +18,6 @@ import (
 	"github.com/imbytecat/mio/internal/node"
 	"github.com/imbytecat/mio/internal/profile"
 	"github.com/imbytecat/mio/internal/store"
-	"github.com/imbytecat/mio/internal/target"
 	"github.com/imbytecat/mio/internal/templates"
 )
 
@@ -53,10 +52,9 @@ func profileMessage(p *store.Profile) *v1.Profile {
 	return &v1.Profile{Info: profileInfoMessage(p.ProfileInfo), Draft: p.Draft, PublishedBody: p.PublishedBody}
 }
 
-// problems are what is wrong with the version devices get, why some of them get
+// problems are what is wrong with the version devices get, why they get
 // nothing, and what goes out directly. There was nothing wrong when it was
-// published, but its sources have changed since, and other devices may have
-// come.
+// published, but its sources have changed since.
 func (s *Server) problems(p store.ProfileInfo) []*v1.Diagnostic {
 	if p.Published == nil {
 		return nil
@@ -65,16 +63,9 @@ func (s *Server) problems(p store.ProfileInfo) []*v1.Diagnostic {
 	if err != nil {
 		return []*v1.Diagnostic{unreadable(err).Error}
 	}
-	targets, err := s.targetsOf(c, p.ID)
-	if err != nil {
-		return nil
-	}
-	version := func() string {
-		ids := mapSlice(targets, func(t *target.Target) string { return t.ID })
-		return fmt.Sprint(c.Sum, ids, s.library.Fingerprint(c))
-	}
-	list, _ := cache.Get(s.files, "problems "+p.ID, version, func() ([]*v1.Diagnostic, int, error) {
-		found := s.assess(library.AtHand, c, using, targets).found
+	version := func() string { return s.library.Fingerprint(c) }
+	list, _ := cache.Get(s.files, "problems "+c.Sum, version, func() ([]*v1.Diagnostic, int, error) {
+		found := s.assess(library.AtHand, c, using).found
 		found = slices.DeleteFunc(found, func(d profile.Diagnostic) bool { return d.Level != "error" && d.Code != profile.GoesDirect })
 		return mapSlice(found, diagnosticMessage), 0, nil
 	})
@@ -317,7 +308,7 @@ func (s *Server) SaveDraft(ctx context.Context, req *v1.SaveDraftRequest) (*v1.S
 	if err != nil {
 		return nil, s.draftError(req.Id, err)
 	}
-	found, err := s.Inspect(ctx, &v1.InspectRequest{Text: text, ProfileId: req.Id})
+	found, err := s.Inspect(ctx, &v1.InspectRequest{Text: text})
 	return &v1.SaveDraftResponse{Rev: rev, Inspection: found.GetInspection()}, err
 }
 
@@ -334,15 +325,11 @@ func (s *Server) Publish(ctx context.Context, req *v1.PublishRequest) (*v1.Publi
 	if err != nil {
 		return nil, badRequest(err.Error())
 	}
-	targets, err := s.targetsOf(c, id)
-	if err != nil {
-		return nil, err
-	}
 	// Names of nodes are only certain once Mio has every source, and those of
 	// Geo categories once it has the databases.
 	ctx, cancel := s.patiently(ctx)
 	defer cancel()
-	found := s.assess(ctx, c, publishing, targets).found
+	found := s.assess(ctx, c, publishing).found
 	if n := profile.Errors(found); n > 0 {
 		return nil, withDetail(connect.CodeFailedPrecondition, fmt.Sprintf("配置有 %d 个错误，修正后才能发布", n), &v1.PublishDiagnostics{Diagnostics: mapSlice(found, diagnosticMessage)})
 	}

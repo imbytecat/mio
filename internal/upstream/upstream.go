@@ -32,9 +32,9 @@ func noun(kind download.Kind) string {
 	return "配置"
 }
 
-// UserAgent matches what Mihomo sends, so subscription services return
+// userAgent matches what Mihomo sends, so subscription services return
 // the Clash format.
-const UserAgent = "clash.meta/v1.19.36"
+const userAgent = "clash.meta/v1.19.36"
 
 // Retry a failed background download only after this long.
 const retryAfter = 5 * time.Minute
@@ -416,7 +416,7 @@ func (f *Fetcher) download(ctx context.Context, req download.Request) (response,
 	if err != nil {
 		return response{}, errors.New("地址格式有误")
 	}
-	r.Header.Set("User-Agent", UserAgent)
+	r.Header.Set("User-Agent", userAgent)
 	for k, values := range req.Header {
 		switch http.CanonicalHeaderKey(k) {
 		case "Host":

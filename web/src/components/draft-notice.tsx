@@ -84,18 +84,13 @@ function Unreadable({ error }: { error: Diagnostic }) {
   )
 }
 
-/** Where the parts of a config go that are not at their place. */
+/** What becomes of the parts of a config that are not as profiles have them. */
 const MOVES = {
-  nodes: '节点放入节点库',
-  rules: '规则集放入规则库',
-  settings: '只属于 Mihomo 的设置移到「客户端设置」',
-  geo: '去掉 geox-url，GEO 数据库由 Mio 提供',
-}
-
-function kindOf({ path: [key] }: Diagnostic): keyof typeof MOVES {
-  if (key === 'geox-url') return 'geo'
-  if (key === 'proxies' || key === 'proxy-providers') return 'nodes'
-  return key === 'rules' || key === 'rule-providers' ? 'rules' : 'settings'
+  proxies: '节点放入节点库',
+  'proxy-providers': '节点放入节点库',
+  'rule-providers': '规则集放入规则库',
+  'proxy-groups': '策略组改用 include-all',
+  'geox-url': '去掉 geox-url，GEO 数据库由 Mio 提供',
 }
 
 const said = (library: string, { created, reused }: Moved): string[] => [
@@ -104,19 +99,17 @@ const said = (library: string, { created, reused }: Moved): string[] => [
 ]
 
 /** What was done, in detail. */
-const summary = ({ sources, ruleSets, settings, removed }: Adoption): string =>
+const summary = ({ sources, ruleSets, removed }: Adoption): string =>
   [
     ...said('节点库', sources),
     ...said('规则库', ruleSets),
-    ...(settings.length > 0 ? [`移动了 ${settings.join('、')}`] : []),
     ...(removed.length > 0 ? [`去掉了 ${removed.join('、')}`] : []),
   ].join('；')
 
 /**
- * Offers to move what does not belong into the common part of a config:
- * nodes and proxy-providers into the node library, rule sets into the rule
- * library, and settings only Mihomo has into its section. The server does
- * all of it at once.
+ * Offers to move what does not belong into a profile: nodes and
+ * proxy-providers into the node library, rule sets into the rule library. The
+ * server does all of it at once.
  */
 function Adoptable({ problems }: { problems: Diagnostic[] }) {
   const adopt = useMutation({
@@ -136,9 +129,11 @@ function Adoptable({ problems }: { problems: Diagnostic[] }) {
     },
     onError: complain,
   })
-  const moves = (['nodes', 'rules', 'settings', 'geo'] as const)
-    .filter((kind) => problems.some((d) => kindOf(d) === kind))
-    .map((kind) => MOVES[kind])
+  const moves = new Set(
+    Object.entries(MOVES)
+      .filter(([key]) => problems.some((d) => d.path[0] === key))
+      .map(([, move]) => move),
+  )
   return (
     <Notice
       icon={<WandSparklesIcon className="size-4 shrink-0 text-brand" />}
@@ -149,7 +144,7 @@ function Adoptable({ problems }: { problems: Diagnostic[] }) {
         </Button>
       }
     >
-      发布前需要整理：{moves.join('，')}。
+      发布前需要整理：{[...moves].join('，')}。
     </Notice>
   )
 }

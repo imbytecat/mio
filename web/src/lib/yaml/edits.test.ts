@@ -2,9 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { isMap, isScalar, isSeq, YAMLSeq, type Node as YNode, type Pair, type YAMLMap } from 'yaml'
 
 import cases from '../../../../internal/yaml/page/testdata/edits.txt?raw'
-import { edit } from '../config'
 import { replaceValue } from './comments'
-import { parseDoc, type Doc } from './doc'
+import { type Doc, edit, parseDoc } from './doc'
 import { keyOf, setScalar } from './values'
 
 /** Does one of the edits of a case. */

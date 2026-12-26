@@ -20,7 +20,7 @@ func TestFormatCoversTables(t *testing.T) {
 	}
 	layout := regexp.MustCompile(`--[^\n]*`).ReplaceAllString(tables, "")
 	sum := sha256.Sum256([]byte(strings.Join(strings.Fields(layout), " ")))
-	const of, want = 3, "17fe3fb82d07a92d"
+	const of, want = 4, "1a8aaea586c262bc"
 	if got := hex.EncodeToString(sum[:8]); format != of || got != want {
 		t.Errorf("the tables are not those of format %d any more: raise format, then expect %q here", of, got)
 	}

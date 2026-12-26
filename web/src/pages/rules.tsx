@@ -1,10 +1,13 @@
 import { useQuery } from '@tanstack/react-query'
-import { ChevronsDownUpIcon, ChevronsUpDownIcon, FolderPlusIcon } from 'lucide-react'
+import { ChevronsDownUpIcon, ChevronsUpDownIcon, FolderPlusIcon, WorkflowIcon } from 'lucide-react'
 import { useMemo, useRef, useState } from 'react'
 
 import { AddRule } from '@/components/rules/add-rule'
+import { subRulesOf } from '@/components/rules/model'
 import { RuleList, setFolds } from '@/components/rules/rule-list'
+import { SubRulesSheet } from '@/components/rules/sub-rules'
 import { Button } from '@/components/ui/button'
+import { DialogFor } from '@/components/ui/dialog'
 import { Kbd, SearchInput } from '@/components/ui/input'
 import { Tooltip } from '@/components/ui/menu'
 import { Toolbar } from '@/components/ui/page'
@@ -22,6 +25,9 @@ export function RulesPage() {
   const doc = useDoc()
   const locked = useLocked()
   const entries = useMemo(() => readRules(seqOf(doc, 'rules')), [doc])
+  const lists = useMemo(() => subRulesOf(doc), [doc])
+  /** The list of sub-rules to show first; null while they are not shown. */
+  const [list, openList] = useState<string | null>(null)
   const library = useQuery(queries.ruleSets)
   const [filter, setFilter] = useState('')
   const filterRef = useRef<HTMLInputElement>(null)
@@ -64,6 +70,18 @@ export function RulesPage() {
             {groups.length > 0 ? `，${groups.length} 个分组` : ''}
           </span>
           <div className="ml-auto flex items-center gap-1">
+            {lists.length > 0 && (
+              <Button
+                variant="ghost"
+                size="sm"
+                className="text-muted-foreground max-sm:px-1"
+                onClick={() => openList('')}
+              >
+                <WorkflowIcon />
+                子规则
+                <span className="tabular-nums">{formatCount(lists.length)}</span>
+              </Button>
+            )}
             {!filter && !locked && (
               <Button
                 variant="ghost"
@@ -109,6 +127,7 @@ export function RulesPage() {
             entries={entries}
             filter={filter.trim()}
             clearFilter={() => setFilter('')}
+            openList={openList}
             readOnly={locked}
           />
         </div>
@@ -118,6 +137,9 @@ export function RulesPage() {
           {!locked && (filter ? ' · 清空搜索后可以排序' : ` · 拖动或按 ${altKey} + ↑↓ 排序`)}
         </p>
       </div>
+      <DialogFor value={list} onClose={() => openList(null)}>
+        {(name) => <SubRulesSheet lists={lists} name={name} />}
+      </DialogFor>
     </div>
   )
 }

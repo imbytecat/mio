@@ -1,4 +1,4 @@
-import { isNode, isSeq, visit } from 'yaml'
+import { isMap, isNode, isSeq, visit } from 'yaml'
 
 import { ensureMap, keyedItems, mapOf, plainKey } from './config'
 import { ruleTexts, splitRule } from './rules'
@@ -6,7 +6,7 @@ import type { RuleSet } from './types'
 import { uniqueName } from './utils'
 import { takeFrom } from './yaml/comments'
 import { root, type Doc } from './yaml/doc'
-import { keyOf, str } from './yaml/values'
+import { keyOf, str, strList } from './yaml/values'
 
 // A profile's rules match on sets of the rule library through rule-providers
 // whose url is mio://rulesets/<id>, under a name of the profile's own. The
@@ -63,14 +63,13 @@ export const setsIn = (rule: string): string[] =>
         .flatMap(({ type, payload }) => (type === 'RULE-SET' && payload ? [payload] : []))
     : []
 
-/** Settings that hold names of rule sets: the routes of tun, and rules of sing-box. */
-const SET_KEYS = /^(route-(exclude-)?address-set|rule-set)$/
+/** Settings of TUN, and of listeners for it, that hold names of rule sets. */
+const SET_KEYS = /^route-(exclude-)?address-set$/
 
 /**
  * The rule-providers something refers to: rules, those turned off
- * included, settings that match on sets, such as the DNS policy and the
- * fake-ip filter, and the sections of clients. Mirrors the server's
- * Config.ruleSetRefs.
+ * included, and settings that match on sets, such as the DNS policy and the
+ * fake-ip filter. Mirrors the server's Config.ruleSetRefs.
  */
 export function ruleSetNamesInUse(doc: Doc): Set<string> {
   const used = new Set<string>()
@@ -79,18 +78,21 @@ export function ruleSetNamesInUse(doc: Doc): Set<string> {
     if (/^rule-set:/i.test(text))
       for (const name of text.slice('rule-set:'.length).split(',')) used.add(name.trim())
   }
+  const readRules = (list: unknown) =>
+    ruleTexts(isSeq(list) ? list.items : [])
+      .map(str)
+      .forEach(read)
   for (const { key, value } of root(doc).items) {
-    if (keyOf(key) === 'rules')
-      ruleTexts(isSeq(value) ? value.items : [])
-        .map(str)
-        .forEach(read)
-    else if (keyOf(key) !== 'rule-providers' && isNode(value))
+    const section = keyOf(key)
+    if (section === 'rules') readRules(value)
+    else if (section === 'sub-rules') {
+      if (isMap(value)) for (const list of value.items) readRules(list.value)
+    } else if (section !== 'rule-providers' && isNode(value))
       visit(value, {
         Scalar: (_, node) => read(str(node)),
         Pair: (_, pair) => {
           if (!SET_KEYS.test(plainKey(pair.key))) return
-          for (const name of isSeq(pair.value) ? pair.value.items : [pair.value])
-            if (str(name)) used.add(str(name))
+          for (const name of strList(pair.value)) if (name) used.add(name)
         },
       })
   }

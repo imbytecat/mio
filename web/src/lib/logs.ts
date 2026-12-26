@@ -92,7 +92,6 @@ const LABELS: Record<string, string> = {
   count: '数量',
   omitted: '另外省略',
   ip: 'IP',
-  target: '客户端',
   client: '访问程序',
   browser: '浏览器',
   by: '操作来源',
@@ -113,7 +112,6 @@ const LABELS: Record<string, string> = {
 
 const VALUES: Record<string, Record<string, string>> = {
   kind: { proxy: '订阅', rule: '规则集', geo: 'GEO 数据库', config: '配置' },
-  target: { mihomo: 'Mihomo' },
   success: { true: '是', false: '否' },
   from: { template: '模板', yaml: '粘贴 YAML', url: '通过链接导入', copy: '复制' },
   log_level: LEVEL_LABEL,

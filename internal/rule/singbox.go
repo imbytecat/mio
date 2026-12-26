@@ -30,7 +30,7 @@ var singBoxSet = singBox{
 	"process_name":       {"process_name", ProcessName},
 	"process_path":       {"process_path", "PROCESS-PATH"},
 	"process_path_regex": {"process_path_regex", "PROCESS-PATH-REGEX"},
-	"package_name":       {"package_name", PackageName},
+	"package_name":       {"package_name", ProcessName},
 	"network":            {"network", Network},
 }
 

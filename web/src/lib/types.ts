@@ -99,8 +99,6 @@ export interface Inspection {
   ruleSets: Record<string, SourceState>
   nodes: Node[]
   groups: Record<string, GroupMembers>
-  /** The clients whose file could be written, and what is different in it. */
-  targets?: { target: string; notes: Note[] }[]
 }
 
 export type VersionInfo = Fields<profiles.VersionInfo>
@@ -116,36 +114,17 @@ export type Profile = ProfileInfo & Fields<profiles.Profile, 'info'>
 /** What gets its config from a profile, by a link of its own. */
 export type Device = Fields<devices.Device, 'lastVisit'> & { lastVisit?: Visit }
 /** What can be said about a device; its link comes from the server. */
-export type DeviceSpec = Pick<Device, 'name' | 'profileId' | 'target'>
+export type DeviceSpec = Pick<Device, 'name' | 'profileId'>
 export type Visit = Optional<Fields<devices.Visit, 'client' | 'kind'>, 'version' | 'error'> & {
   client: ClientInfo
   kind: 'config' | 'geo'
 }
 
-/** A setting only one client has, which the panel makes a form of. */
-export type Setting = Fields<config.Setting, 'kind' | 'options'> & {
-  kind: 'switch' | 'choice' | 'text' | 'number' | 'list'
-  options: Fields<config.SettingOption>[]
-}
-interface SettingGroup {
-  title: string
-  settings: Setting[]
-}
-/** A client Mio writes configs for, with the settings only it has. */
-export type Target = Fields<config.Target, 'settings' | 'groupSettings'> & {
-  settings: SettingGroup[]
-  groupSettings: Setting[]
-}
-/** Where a file falls short of its profile. */
-export type Note = Fields<config.Note, 'kind' | 'path'> & {
-  /** The client cannot do it, or does it differently. */
-  kind: 'lost' | 'changed'
-  path: (string | number)[]
-}
-export type Compiled = Fields<config.CompileResponse, 'notes'> & { notes: Note[] }
+/** The file devices get. */
+export type Compiled = Fields<config.CompileResponse>
 
 export type GeoDatabase = Fields<geo.GeoDatabase>
-type RuleMatch = Optional<Fields<config.RuleMatch>, 'detail' | 'reason'>
+export type RuleMatch = Fields<config.RuleMatch>
 export type Resolution = Fields<
   config.ResolveResponse,
   'network' | 'match' | 'unknown' | 'skipped'
@@ -170,9 +149,7 @@ export interface Adoption {
   text: string
   ruleSets: Moved
   sources: Moved
-  /** The settings that moved into the section of Mihomo. */
-  settings: string[]
-  /** Those there is no place for. */
+  /** Settings there is no place for. */
   removed: string[]
 }
 /** Lines left out for the same reason. */

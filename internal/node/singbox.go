@@ -107,7 +107,7 @@ var singboxTypes = map[string]struct{ typ, settings string }{
 	"tuic": {"tuic", `uuid password congestion_control>congestion-controller udp_relay_mode udp_over_stream:bool
 		zero_rtt_handshake:bool>reduce-rtt heartbeat:ms>heartbeat-interval`},
 	"anytls": {"anytls", "password idle_session_check_interval:s idle_session_timeout:s min_idle_session:int"},
-	"naive":  {"naive", "username password insecure_concurrency:int quic_congestion_control>congestion-controller"},
+	"naive":  {"naive", "username password insecure_concurrency:int"},
 	"snell":  {"snell", "psk version:int userkey mode reuse:bool"},
 	"ssh":    {"ssh", "user>username password private_key_passphrase host_key:any host_key_algorithms:any"},
 	"tailscale": {"tailscale", `state_directory>state-dir auth_key control_url ephemeral:bool hostname advertise_tags:any exit_node
@@ -257,7 +257,7 @@ func (s *singbox) build(typ string, n Node, f *fields) error {
 			n["extra-headers"] = headers
 		}
 		// How much may be on its way at a time.
-		f.get("stream_receive_window", "quic_session_receive_window")
+		f.get("stream_receive_window", "quic_session_receive_window", "quic_congestion_control")
 		if err := overTCP(n, f); err != nil {
 			return err
 		}

@@ -22,8 +22,8 @@ import (
 // provider costs no more than the node it is in.
 
 // nodeType is what a type of node is called and has. check fails for values
-// Mihomo refuses or no client could connect with, and writes others in the one
-// way all targets expect.
+// Mihomo refuses or could not connect with, and writes others the one way it
+// reads.
 type nodeType struct {
 	title    string
 	settings table
@@ -44,9 +44,9 @@ var types = map[string]nodeType{
 	"anytls": {"AnyTLS", settings(address + certs + hiding + `password!:secret alpn:list sni:name ech-opts:opts client-fingerprint udp:bool
 		client-metadata idle-session-check-interval:int idle-session-timeout:int min-idle-session:int disable-reuse:bool`),
 		checkAnyTLS},
-	"naive": {"NaiveProxy", settings(address + `username:secret password:secret protocol quic:bool sni:name ca ech-opts:opts skip-cert-verify:bool
-		congestion-controller udp:bool udp-over-tcp:bool udp-over-tcp-version:int insecure-concurrency:int extra-headers:lines
-		idle-timeout:int tunnel-timeout:int`), checkNaive},
+	"naive": {"NaiveProxy", settings(address + `username:secret password:secret protocol quic:bool sni:name ca ech-opts:opts
+		udp:bool udp-over-tcp:bool udp-over-tcp-version:int insecure-concurrency:int extra-headers:lines idle-timeout:int
+		tunnel-timeout:int`), checkNaive},
 	"snell": {"Snell", settings(address + `psk!:secret userkey:secret udp:bool version:int reuse:bool mode obfs-opts:object
 		client-fingerprint`), checkSnell},
 	"hysteria": {"Hysteria", settings(certs + quic + `server!:host port:int ports protocol obfs-protocol up up-speed:int down
@@ -76,12 +76,11 @@ var types = map[string]nodeType{
 	"direct":  {title: "Direct"},
 	"dns":     {title: "DNS"},
 	"reject":  {title: "Reject"},
-	// Only Mihomo has these.
 	"shadowquic": {"ShadowQUIC", settings(address + `username:secret password:secret sni:name alpn:list quic-versions:list udp-over-stream:bool
 		zero-rtt:bool keep-alive-interval:int congestion-controller up down cwnd:int bbr-profile recv-window-conn:int
 		recv-window:int disable-mtu-discovery:bool max-datagram-frame-size:int max-open-streams:int`), checkShadowQUIC},
-	"gost-relay": {"GOST Relay", settings(address + certs + `username:secret password:secret forward:bool udp:bool ws:bool ws-opts:opts tls:bool
-		mux:bool sni:name client-fingerprint`), checkProxy},
+	"gost-relay": {"GOST Relay", settings(address + certs + `username:secret password:secret forward:bool udp:bool ws:bool ws-opts:relay-ws-opts
+		tls:bool mux:bool sni:name client-fingerprint`), checkProxy},
 	"sudoku": {"Sudoku", settings(address + `key!:secret server-key:secret aead-method padding-rate:float table-type enable-pure-downlink:bool
 		http-mask:bool http-mask-mode http-mask-tls:bool http-mask-host:name path-root multiplex http-mask-multiplex httpmask:opts
 		custom-table custom-tables:list udp-mode conns:int`), checkSudoku},
@@ -118,7 +117,7 @@ func usable(n map[string]any) (Node, error) {
 			return nil, about("smux.protocol", unsupported("多路复用协议 "+protocol))
 		}
 		if b, ok := m["brutal-opts"].(map[string]any); ok {
-			// It is of no use without both, and sing-box would not start.
+			// Without both, the server would refuse every connection.
 			if up, down := rated(b, "up"), rated(b, "down"); !up || !down {
 				delete(m, "brutal-opts")
 			}
@@ -132,10 +131,7 @@ func usable(n map[string]any) (Node, error) {
 	if out, err = t.settings.read(out, ""); err != nil {
 		return nil, err
 	}
-	// Mihomo passes over what it does not know, sing-box refuses the file.
-	if v := lower(out, "bbr-profile"); v != "" && !oneOf("conservative standard aggressive", v) {
-		delete(out, "bbr-profile")
-	}
+	lower(out, "bbr-profile")
 	if t.check != nil {
 		if err := t.check(out); err != nil {
 			return nil, err
@@ -304,8 +300,7 @@ func checkCertificates(m map[string]any) error {
 		}
 		m["fingerprint"] = hash
 	}
-	// To check for the name that is checked for anyway changes nothing, but
-	// clients that cannot check for another one would go without the node.
+	// To check for the name that is checked for anyway changes nothing.
 	if name := Str(m["name-cert-verify"]); name != "" && strings.EqualFold(name, asked(m)) {
 		delete(m, "name-cert-verify")
 		// It has the certificate checked whatever this says.
@@ -386,7 +381,7 @@ func key32(s string) ([]byte, bool) {
 }
 
 // recode writes the Base64 in a setting, if it is there, in the alphabet and
-// with the padding all clients read.
+// with the padding Mihomo reads.
 func recode(m map[string]any, key, name string) error {
 	s := Str(m[key])
 	if s == "" {

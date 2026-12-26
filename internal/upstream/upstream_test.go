@@ -264,14 +264,14 @@ func TestUserAgentIsUpToDate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if version, _ := strings.CutPrefix(UserAgent, "clash.meta/v"); !strings.Contains(string(tools), `"github:MetaCubeX/mihomo" = "`+version+`"`) {
-		t.Errorf("mise.toml has another version of Mihomo than %s", UserAgent)
+	if version, _ := strings.CutPrefix(userAgent, "clash.meta/v"); !strings.Contains(string(tools), `"github:MetaCubeX/mihomo" = "`+version+`"`) {
+		t.Errorf("mise.toml has another version of Mihomo than %s", userAgent)
 	}
 }
 
 func TestFetchSendsMihomoUserAgentAndCustomHeaders(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.UserAgent() != UserAgent || r.Header.Get("X-Token") != "abc" || r.Host != "cdn.example" {
+		if r.UserAgent() != userAgent || r.Header.Get("X-Token") != "abc" || r.Host != "cdn.example" {
 			http.Error(w, "bad headers", http.StatusForbidden)
 			return
 		}

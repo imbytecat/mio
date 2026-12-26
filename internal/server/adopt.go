@@ -15,10 +15,9 @@ import (
 	"github.com/imbytecat/mio/internal/store"
 )
 
-// Profiles take their nodes and rule sets from the library and keep what only
-// one client knows in a section of its own. What a config has elsewhere
-// moves there, see profile.Adopt. Creating a profile does it right away, the
-// panel when asked.
+// Profiles take their nodes and rule sets from the library. Those a config has
+// itself move there, see profile.Adopt. Creating a profile does it right away,
+// the panel when asked.
 
 func (s *Server) Adopt(_ context.Context, req *v1.AdoptRequest) (*v1.AdoptResponse, error) {
 	return s.adopt([]byte(req.Text), req.Name, profile.Adopt, nil)
@@ -86,7 +85,7 @@ func (s *Server) adopt(text []byte, name string, move func([]byte, profile.Libra
 	if err != nil {
 		return nil, badRequest(err.Error())
 	}
-	return &v1.AdoptResponse{Text: string(out.Text), Settings: out.Settings, Removed: out.Removed,
+	return &v1.AdoptResponse{Text: string(out.Text), Removed: out.Removed,
 		RuleSets: movedMessage("规则导入规则库", out.Sets), Sources: movedMessage("节点导入节点库", out.Sources)}, nil
 }
 

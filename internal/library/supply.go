@@ -29,6 +29,8 @@ type Supply struct {
 	Nodes map[string][]node.Node
 
 	config *profile.Config
+	// databases tell how the Geo databases are that devices need for it.
+	databases map[string]State
 	// given are the nodes of the providers as the library has them.
 	given map[string][]node.Node
 }
@@ -40,9 +42,19 @@ var AtHand, _ = context.WithDeadline(context.Background(), time.Time{})
 // Supply collects what a config uses, after waiting for what the library has
 // never had, for as long as ctx lasts. That starts to download in any case.
 func (l *Library) Supply(ctx context.Context, c *profile.Config) *Supply {
-	l.Ensure(ctx, c)
+	var wg sync.WaitGroup
+	wg.Go(func() { l.Ensure(ctx, c) })
+	needs := c.Needs()
+	for _, need := range needs {
+		wg.Go(func() { l.ensureDatabase(ctx, need.Database) })
+	}
+	wg.Wait()
 	out := &Supply{Sources: l.geoSources(ctx), Providers: map[string]State{}, RuleSets: map[string]State{},
-		Nodes: map[string][]node.Node{}, config: c, given: map[string][]node.Node{}}
+		Nodes: map[string][]node.Node{}, config: c, given: map[string][]node.Node{}, databases: map[string]State{}}
+	from, _ := l.store.GeoAddresses()
+	for _, need := range needs {
+		out.databases[need.Database], _ = l.look(geoRequest(need.Database, from))
+	}
 	for _, p := range c.ProxyProviders {
 		src, err := l.SourceOf(p)
 		if err != nil {
@@ -62,7 +74,7 @@ func (l *Library) Supply(ctx context.Context, c *profile.Config) *Supply {
 	}
 	sets := map[string]*ruleset.Set{}
 	for _, p := range c.RuleProviders {
-		if set, err := l.RuleSetOf(p); err != nil {
+		if set, err := l.ruleSetOf(p); err != nil {
 			out.RuleSets[p.Name] = missing(err)
 		} else {
 			out.RuleSets[p.Name], sets[p.Name] = l.Rules(set)
@@ -102,8 +114,10 @@ func (s *Supply) Err() error {
 }
 
 // Check reports what a config refers to and the library does not have. What is
-// still on its way is of the level pending says, or not mentioned for "".
-func (s *Supply) Check(pending string) []profile.Diagnostic {
+// still on its way is of the level pending says, or not mentioned for "". A
+// Geo database that is not there is of a level of its own: it is no fault of
+// the config, and devices may have an older one.
+func (s *Supply) Check(pending, database string) []profile.Diagnostic {
 	var out []profile.Diagnostic
 	add := func(st State, whose string, line int, path ...any) {
 		d := profile.Diagnostic{Level: "error", Path: path, Line: line, Message: whose + st.why()}
@@ -132,6 +146,13 @@ func (s *Supply) Check(pending string) []profile.Diagnostic {
 			add(s.RuleSets[p.Name], "规则集「"+p.Name+"」", p.Line, "rule-providers", p.Name)
 		}
 	}
+	for _, need := range s.config.Needs() {
+		st := s.databases[need.Database]
+		if st.Status == Failed || st.Status == Pending && pending != "" {
+			out = append(out, profile.Diagnostic{Code: profile.Unavailable, Level: database, Path: need.Path, Line: need.Line,
+				Message: "GEO 数据库 " + need.Database + " " + st.why() + "。没有它的设备无法加载配置"})
+		}
+	}
 	return out
 }
 
@@ -149,7 +170,7 @@ func (l *Library) downloadsOf(c *profile.Config) []download.Request {
 		}
 	}
 	for _, p := range c.RuleProviders {
-		if set, err := l.RuleSetOf(p); err == nil {
+		if set, err := l.ruleSetOf(p); err == nil {
 			add(l.RuleSets.own(set))
 		}
 	}
@@ -176,13 +197,18 @@ func (l *Library) Fingerprint(c *profile.Config) string {
 		}
 	}
 	for _, p := range c.RuleProviders {
-		if set, err := l.RuleSetOf(p); err == nil {
+		if set, err := l.ruleSetOf(p); err == nil {
 			enc.Encode(set.Spec)
 		}
 	}
-	// Some formats write categories of these out.
+	// Who looks up the names of nodes can depend on a category, and what is
+	// wrong with the config on which databases there are.
 	from, _ := l.store.GeoAddresses()
-	for _, req := range append(l.downloadsOf(c), geoRequest("geosite", from), geoRequest("geoip", from)) {
+	reqs := l.downloadsOf(c)
+	for _, name := range geo.Names {
+		reqs = append(reqs, geoRequest(name, from))
+	}
+	for _, req := range reqs {
 		sn := l.fetcher.State(req)
 		switch {
 		case sn == nil:
@@ -198,16 +224,16 @@ func (l *Library) Fingerprint(c *profile.Config) string {
 }
 
 // geoSources hands out the Geo databases. It only waits for one that someone
-// looks into, as few configs and formats need them.
+// looks into: devices know the countries from a file Mio cannot read.
 func (l *Library) geoSources(ctx context.Context) profile.Sources {
 	from, _ := l.store.GeoAddresses()
 	return profile.Sources{
 		GeoSite: sync.OnceValues(func() (*geo.Site, error) {
-			l.EnsureDatabase(ctx, "geosite")
+			l.ensureDatabase(ctx, "geosite")
 			return openDatabase(l, "geosite", geo.LoadSite)
 		}),
 		GeoIP: sync.OnceValues(func() (*geo.IP, error) {
-			l.EnsureDatabase(ctx, "geoip")
+			l.ensureDatabase(ctx, "geoip")
 			return openDatabase(l, "geoip", geo.LoadIP)
 		}),
 		OtherCountries: !geo.Addresses(from).SameCountries(),

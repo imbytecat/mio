@@ -1,4 +1,5 @@
 import { KeyRoundIcon } from 'lucide-react'
+import { Fragment } from 'react'
 import { toast } from 'sonner'
 
 import {
@@ -50,6 +51,7 @@ function Ports() {
 
 function Lan() {
   const allowLan = bool(useSetting(['allow-lan']).value)
+  const login = useSetting(['authentication']).value
   return (
     <Section
       defaultOpen={false}
@@ -60,16 +62,28 @@ function Lan() {
       <SwitchRow
         path={['allow-lan']}
         label="允许局域网连接"
-        def={false}
         hint="允许局域网设备通过本机 IP 地址和端口访问代理"
       />
       {allowLan && (
-        <TextRow
-          path={['bind-address']}
-          label="监听地址"
-          hint="使用 * 监听所有网卡，或指定网卡 IP 地址"
-          placeholder="*"
-        />
+        <>
+          <TextRow
+            path={['bind-address']}
+            label="监听地址"
+            hint="使用 * 监听所有网卡，或指定网卡 IP 地址"
+          />
+          <ListRow
+            path={['lan-allowed-ips']}
+            label="允许的设备"
+            hint="只接受这些网段的设备连接"
+            placeholder="添加，如 192.168.0.0/16"
+          />
+          <ListRow
+            path={['lan-disallowed-ips']}
+            label="拒绝的设备"
+            hint="优先于允许的设备"
+            placeholder="添加，如 192.168.1.100/32"
+          />
+        </>
       )}
       <ListRow
         path={['authentication']}
@@ -78,18 +92,37 @@ function Lan() {
         placeholder="添加，如 user:password"
         commas={false}
       />
+      {login !== undefined && (
+        <ListRow
+          path={['skip-auth-prefixes']}
+          label="免认证的设备"
+          hint="这些网段的设备连接时不需要用户名和密码"
+          placeholder="添加，如 127.0.0.1/8"
+        />
+      )}
     </Section>
   )
 }
 
-function Outgoing() {
+function Connecting() {
+  const silent = bool(useSetting(['disable-keep-alive']).value)
   return (
     <Section
       defaultOpen={false}
-      id="general.outgoing"
-      title="出站连接"
-      description="上网使用的网卡和路由标记"
+      id="general.connecting"
+      title="连接"
+      description="延迟计算、出口网卡和 TCP 保活"
     >
+      <SwitchRow
+        path={['unified-delay']}
+        label="统一延迟"
+        hint="测速时排除握手耗时，便于比较不同协议的延迟"
+      />
+      <SwitchRow
+        path={['tcp-concurrent']}
+        label="TCP 并发"
+        hint="并发连接域名的多个 IP，采用首个成功的连接"
+      />
       <TextRow
         path={['interface-name']}
         label="出口网卡"
@@ -103,6 +136,29 @@ function Outgoing() {
         placeholder="不使用"
         number={{ min: 0 }}
       />
+      <SwitchRow
+        path={['disable-keep-alive']}
+        label="关闭 TCP Keep-Alive"
+        hint="Android 上始终关闭"
+      />
+      {!silent && (
+        <>
+          <TextRow
+            path={['keep-alive-idle']}
+            label="Keep-Alive 空闲时间"
+            hint="连接空闲多久后开始保活探测，单位秒"
+            placeholder="系统默认"
+            number={{ min: 0 }}
+          />
+          <TextRow
+            path={['keep-alive-interval']}
+            label="Keep-Alive 间隔"
+            hint="保活探测的间隔，单位秒"
+            placeholder="系统默认"
+            number={{ min: 0 }}
+          />
+        </>
+      )}
     </Section>
   )
 }
@@ -125,6 +181,18 @@ const LOG_LEVELS: Option<'debug' | 'info' | 'warning' | 'error' | 'silent'>[] = 
   { value: 'silent', label: 'silent', hint: '不输出日志' },
 ]
 
+const FIND_PROCESS: Option<'strict' | 'always' | 'off'>[] = [
+  { value: 'strict', label: '按需' },
+  { value: 'always', label: '始终' },
+  { value: 'off', label: '关闭' },
+]
+
+const FIND_PROCESS_HINT = {
+  strict: '有 PROCESS-NAME 等进程规则时查找连接所属的进程',
+  always: '为每个连接查找所属的进程，占用更多资源',
+  off: '不查找连接所属的进程，进程规则不生效',
+}
+
 function Running() {
   return (
     <Section id="general.running" title="运行">
@@ -132,7 +200,6 @@ function Running() {
         path={['mode']}
         label="运行模式"
         segmented
-        def="rule"
         options={[
           { value: 'rule', label: '规则' },
           { value: 'global', label: '全局' },
@@ -140,8 +207,15 @@ function Running() {
         ]}
         hint={(v: Mode) => MODE_HINT[v]}
       />
-      <ChoiceRow path={['log-level']} label="日志级别" def="info" options={LOG_LEVELS} />
-      <SwitchRow path={['ipv6']} label="IPv6" def hint="关闭后不使用 IPv6 地址连接" />
+      <ChoiceRow path={['log-level']} label="日志级别" options={LOG_LEVELS} />
+      <SwitchRow path={['ipv6']} label="IPv6" hint="关闭后不使用 IPv6 地址连接" />
+      <ChoiceRow
+        path={['find-process-mode']}
+        label="进程匹配"
+        segmented
+        options={FIND_PROCESS}
+        hint={(v) => FIND_PROCESS_HINT[v]}
+      />
     </Section>
   )
 }
@@ -152,8 +226,6 @@ function randomSecret(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(16))
   return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')
 }
-
-const UI_URL = 'https://github.com/MetaCubeX/metacubexd/archive/refs/heads/gh-pages.zip'
 
 function Controller() {
   const locked = useLocked()
@@ -199,23 +271,21 @@ function Controller() {
         placeholder="未启用"
       />
       <TextRow
-        path={['external-ui-url']}
-        label="面板下载地址"
-        hint="面板更新包地址（ZIP）"
-        placeholder={UI_URL}
-        wide
+        path={['external-ui-name']}
+        label="面板子目录"
+        hint="安装在面板目录中的哪个子目录"
+        placeholder="不使用"
       />
+      <TextRow path={['external-ui-url']} label="面板下载地址" hint="面板更新包地址（ZIP）" wide />
       <ListRow
         path={['external-controller-cors', 'allow-origins']}
         label="允许的跨域来源"
         hint="允许访问 API"
-        def={['*']}
         placeholder="添加，如 https://metacubex.github.io"
       />
       <SwitchRow
         path={['external-controller-cors', 'allow-private-network']}
         label="允许私有网络访问"
-        def
         hint="允许公网面板访问局域网中的 API"
       />
     </Section>
@@ -233,13 +303,11 @@ function Profile() {
       <SwitchRow
         path={['profile', 'store-selected']}
         label="保存策略组选择"
-        def
         hint="保存各策略组手动选择的出口"
       />
       <SwitchRow
         path={['profile', 'store-fake-ip']}
         label="保存 Fake IP 映射"
-        def={false}
         hint="保留域名与 Fake IP 的映射关系"
       />
     </Section>
@@ -248,12 +316,11 @@ function Profile() {
 
 // TUN -------------------------------------------------------------------------------
 
-const STACKS: Option<'' | 'mixed' | 'gvisor' | 'system' | 'mips'>[] = [
-  { value: '', label: '自动', hint: '由客户端选择' },
+const STACKS: Option<'mips' | 'mixed' | 'gvisor' | 'system'>[] = [
+  { value: 'mips', label: 'mips', hint: 'Mihomo 自带的用户态网络栈' },
   { value: 'mixed', label: 'mixed', hint: 'TCP 使用 system，UDP 使用 gVisor' },
   { value: 'gvisor', label: 'gvisor', hint: '用户态网络栈，兼容性好' },
   { value: 'system', label: 'system', hint: '系统网络栈，性能好' },
-  { value: 'mips', label: 'mips', hint: 'Mihomo 自带的用户态网络栈' },
 ]
 
 function Tun() {
@@ -264,47 +331,38 @@ function Tun() {
       id="general.tun"
       title="TUN"
       description="通过虚拟网卡接管系统流量"
-      enable={{ path: tun('enable'), def: false, label: 'TUN' }}
+      enable={{ path: tun('enable'), label: 'TUN' }}
     >
-      <ChoiceRow path={tun('stack')} label="TUN 协议栈" def="" options={STACKS} />
+      <ChoiceRow path={tun('stack')} label="TUN 协议栈" options={STACKS} />
       <TextRow
         path={tun('device')}
         label="网卡名称"
         hint="macOS 上需要以 utun 开头"
         placeholder="自动"
       />
-      <SwitchRow
-        path={tun('auto-route')}
-        label="自动设置路由"
-        def
-        hint="将系统流量路由至 TUN 网卡"
-      />
+      <SwitchRow path={tun('auto-route')} label="自动设置路由" hint="将系统流量路由至 TUN 网卡" />
       <SwitchRow
         path={tun('auto-redirect')}
         label="自动重定向"
-        def={false}
         hint="仅 Linux：用 nftables 转发 TCP，性能更好"
       />
       <SwitchRow
         path={tun('auto-detect-interface')}
         label="自动识别出口网卡"
-        def
         hint="避免流量绕回 TUN 形成回环"
       />
       <SwitchRow
         path={tun('strict-route')}
         label="严格路由"
-        def={false}
         hint="阻止流量绕过 TUN，可能影响局域网访问"
       />
       <ListRow
         path={tun('dns-hijack')}
         label="DNS 劫持"
         hint="将匹配的请求转发至内置 DNS。any:53 匹配任意目标的 53 端口"
-        def={['0.0.0.0:53']}
         placeholder="添加，如 any:53"
       />
-      <TextRow path={tun('mtu')} label="MTU" placeholder="9000" number={{ min: 68, max: 65535 }} />
+      <TextRow path={tun('mtu')} label="MTU" number={{ min: 68, max: 65535 }} />
       <ListRow
         path={tun('route-exclude-address')}
         label="排除路由网段"
@@ -318,43 +376,125 @@ function Tun() {
 // Sniffer -------------------------------------------------------------------------
 
 const PROTOCOLS = [
-  { name: 'HTTP', hint: '从请求中读出 Host' },
-  { name: 'TLS', hint: '从握手中读出 SNI' },
-  { name: 'QUIC', hint: '从 QUIC 握手中读出 SNI' },
+  { name: 'HTTP', hint: '从请求中读出 Host', port: '80', other: '8080-8880' },
+  { name: 'TLS', hint: '从握手中读出 SNI', port: '443', other: '8443' },
+  { name: 'QUIC', hint: '从 QUIC 握手中读出 SNI', port: '443', other: '8443' },
 ]
 
+/** A port goes into a list as a number, a range as text. */
+const portValue = (item: string) => (/^\d+$/.test(item) ? Number(item) : item)
+
 function Sniffer() {
+  const sniffer = (...keys: string[]): Path => ['sniffer', ...keys]
   const doc = useDoc()
   const locked = useLocked()
   // Read regardless of case: keep the spelling the config uses.
-  const used = mapAt(doc, ['sniffer', 'sniff'])?.items.map((p) => keyOf(p.key)) ?? []
-  const enabled = bool(useSetting(['sniffer', 'enable']).value)
+  const used = mapAt(doc, sniffer('sniff'))?.items.map((p) => keyOf(p.key)) ?? []
+  const enabled = bool(useSetting(sniffer('enable')).value)
   return (
     <Section
       defaultOpen={false}
       id="general.sniffer"
       title="域名嗅探"
       description="从连接内容中提取域名，用于域名分流"
-      enable={{ path: ['sniffer', 'enable'], def: false, label: '域名嗅探' }}
+      enable={{ path: sniffer('enable'), label: '域名嗅探' }}
     >
-      {PROTOCOLS.map(({ name, hint }) => {
+      {PROTOCOLS.map(({ name, hint, port, other }) => {
         const key = used.find((k) => k.toUpperCase() === name)
-        const path = ['sniffer', 'sniff', key ?? name]
+        const path = sniffer('sniff', key ?? name)
         return (
-          <Row key={name} path={path} inline label={name} hint={hint}>
-            <Switch
-              checked={key !== undefined}
-              disabled={locked}
-              aria-label={phrase('嗅探', name)}
-              onCheckedChange={(on) =>
-                commit(path, on ? {} : undefined, phrase(on ? '嗅探' : '不再嗅探', name))
-              }
-            />
-          </Row>
+          <Fragment key={name}>
+            <Row path={path} inline label={name} hint={hint}>
+              <Switch
+                checked={key !== undefined}
+                disabled={locked}
+                aria-label={phrase('嗅探', name)}
+                onCheckedChange={(on) =>
+                  commit(path, on ? {} : undefined, phrase(on ? '嗅探' : '不再嗅探', name))
+                }
+              />
+            </Row>
+            {key !== undefined && (
+              <ListRow
+                path={[...path, 'ports']}
+                label={`${name} 端口`}
+                def={[port]}
+                placeholder={`添加，如 ${other}`}
+                coerce={portValue}
+              />
+            )}
+          </Fragment>
         )
       })}
       {enabled && used.length === 0 && (
         <SectionNotice>还没有选择协议，域名嗅探不会生效。</SectionNotice>
+      )}
+      <SwitchRow
+        path={sniffer('override-destination')}
+        label="改写目标地址"
+        hint="使用嗅探到的域名替换原始目标 IP"
+      />
+      <SwitchRow
+        path={sniffer('force-dns-mapping')}
+        label="嗅探 DNS 映射的连接"
+        hint="对已有 DNS 映射的连接再次嗅探"
+      />
+      <SwitchRow
+        path={sniffer('parse-pure-ip')}
+        label="嗅探纯 IP 连接"
+        hint="对没有域名映射的连接尝试嗅探"
+      />
+      <ListRow
+        path={sniffer('force-domain')}
+        label="强制嗅探的域名"
+        placeholder="添加，如 +.v2ex.com"
+      />
+      <ListRow
+        path={sniffer('skip-domain')}
+        label="跳过嗅探的域名"
+        hint="嗅探后无法正常使用的域名，例如 Apple 推送服务"
+        placeholder="添加，如 +.push.apple.com"
+      />
+    </Section>
+  )
+}
+
+// Geo databases ------------------------------------------------------------------
+
+const GEO_LOADERS: Option<'memconservative' | 'standard'>[] = [
+  { value: 'memconservative', label: '低内存', hint: '按需读取文件' },
+  { value: 'standard', label: '标准', hint: '一次读入整个文件' },
+]
+
+const GEOSITE_MATCHERS: Option<'succinct' | 'mph'>[] = [
+  { value: 'succinct', label: 'succinct', hint: '占用内存少' },
+  { value: 'mph', label: 'mph', hint: '匹配更快，占用更多内存' },
+]
+
+function Geo() {
+  const updates = bool(useSetting(['geo-auto-update']).value)
+  return (
+    <Section
+      defaultOpen={false}
+      id="general.geo"
+      title="GEO 数据库"
+      description="设备从 Mio 下载，下载地址在「规则库」中设置"
+    >
+      <SwitchRow path={['geodata-mode']} label="使用 GeoIP DAT 格式" hint="关闭时使用 MMDB 格式" />
+      <ChoiceRow path={['geodata-loader']} label="加载方式" options={GEO_LOADERS} />
+      <ChoiceRow path={['geosite-matcher']} label="GeoSite 匹配方式" options={GEOSITE_MATCHERS} />
+      <SwitchRow
+        path={['geo-auto-update']}
+        label="自动更新"
+        hint="设备定期从 Mio 下载最新的数据库"
+      />
+      {updates && (
+        <TextRow
+          path={['geo-update-interval']}
+          label="更新间隔"
+          hint="单位小时"
+          number={{ min: 1 }}
+        />
       )}
     </Section>
   )
@@ -386,11 +526,12 @@ export function GeneralPage() {
       <Running />
       <Ports />
       <Lan />
-      <Outgoing />
+      <Connecting />
       <Controller />
       <Profile />
       <Tun />
       <Sniffer />
+      <Geo />
       <Hosts />
     </FormPage>
   )

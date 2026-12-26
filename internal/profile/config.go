@@ -1,23 +1,20 @@
 // Package profile reads profiles, explains them (nodes, group members, rule
-// matches, problems) and works them out into the Plan every output format is
-// rendered from.
+// matches, problems) and writes the files devices get.
 //
-// Profiles are written in Clash's config dialect. A profile has a common
-// part, which says what the user wants whatever client reads it, and a
-// section for what belongs to one client only, see Settings and Sections.
-// Mio's own are the libraries: proxy-providers whose url is
-// mio://sources/<id> and rule-providers whose url is mio://rulesets/<id>.
-// Nodes and rule sets only come from there, and the nodes of the sources a
-// profile uses can be named like any outbound. A profile is stored as the
-// YAML text the user edits; parsing keeps the original yaml.Node so comments
-// and key order survive editing.
+// A profile is a config of Mihomo with a little more to it. Rules can be put
+// into groups, have notes and be switched off, and what others keep up is in
+// the libraries of Mio: proxy-providers whose url is mio://sources/<id> and
+// rule-providers whose url is mio://rulesets/<id>. Nodes and rule sets only
+// come from there, and the nodes of the sources a profile uses can be named
+// like any outbound. A profile is stored as the YAML text the user edits;
+// parsing keeps the original yaml.Node so comments and key order survive
+// editing.
 package profile
 
 import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
-	"reflect"
 	"regexp"
 	"slices"
 
@@ -28,12 +25,19 @@ import (
 	"github.com/imbytecat/mio/internal/yaml/tree"
 )
 
-// Builtin outbounds that need no definition.
-var Builtins = []string{"DIRECT", "REJECT", "REJECT-DROP", Pass, "COMPATIBLE"}
+// builtins are the outbounds that are there before anything is defined.
+var builtins = []string{"DIRECT", "REJECT", "REJECT-DROP", Pass, passRule, "COMPATIBLE"}
 
-// Pass is the outbound of rules that do not decide: connections they match go
-// on to the rules after them.
-const Pass = "PASS"
+const (
+	// Pass is the outbound of rules that do not decide: connections they match
+	// go on to the rules after them, those of `rules` that is, also from
+	// sub-rules. passRule has them go on to the next one of the sub-rules.
+	Pass     = "PASS"
+	passRule = "PASS-RULE"
+	// global is a group Mihomo makes when the others are there, unless one of
+	// them has the name. So these cannot have it as a member.
+	global = "GLOBAL"
+)
 
 type Proxy struct {
 	Name string
@@ -48,8 +52,11 @@ type Group struct {
 	Name string
 	Type string
 	Drawing
-	GroupOptions
-	Line int
+	// Selected is the member a select group uses until someone chooses.
+	Selected string
+	// DisableUDP has rules pass over the group for UDP.
+	DisableUDP bool
+	Line       int
 	// Index is its place in proxy-groups.
 	Index int
 
@@ -61,29 +68,18 @@ type Group struct {
 type Drawing struct {
 	// Proxies are the members listed by name, Use the providers the group
 	// draws nodes from, and All tells that it draws whatever there is.
-	Proxies []string `yaml:"proxies"`
-	Use     []string `yaml:"use"`
-	All     bool     `yaml:"include-all"`
-	// The halves of All on Mihomo: the nodes of `proxies` and those of the
-	// providers. Profiles have the whole only, which Adopt writes in their
-	// place.
-	AllProxies   bool `yaml:"include-all-proxies"`
-	AllProviders bool `yaml:"include-all-providers"`
+	Proxies, Use []string
+	All          bool
+	// AllProxies and AllProviders are the halves of All: the nodes of
+	// `proxies` and those of the providers. Profiles have the whole only,
+	// which Adopt writes in their place.
+	AllProxies, AllProviders bool
 
 	// Which of the nodes it draws it keeps, see node.NewFilter.
-	Filter        string `yaml:"filter"`
-	ExcludeFilter string `yaml:"exclude-filter"`
-	ExcludeType   string `yaml:"exclude-type"`
+	Filter, ExcludeFilter, ExcludeType string
 	// EmptyFallback stands in when there are no members.
-	EmptyFallback string `yaml:"empty-fallback"`
+	EmptyFallback string
 }
-
-var drawing = settingsOf(reflect.TypeFor[Drawing]())
-
-const (
-	allProxies   = "include-all-proxies"
-	allProviders = "include-all-providers"
-)
 
 // RuleProvider is a rule-provider. Profiles only use sets of the rule
 // library; others are read to move them there.
@@ -123,6 +119,7 @@ type Config struct {
 	Groups         []Group
 	RuleProviders  []RuleProvider
 	Rules          []Rule
+	SubRules       []RuleList
 	// Problems found while reading the structure. Check adds semantic ones.
 	Problems []Diagnostic
 	// Sum tells the text apart from others.
@@ -151,17 +148,6 @@ type Diagnostic struct {
 	Message string
 	// Fix names what Mio can do about it: FixAdopt.
 	Fix string
-}
-
-// Concerns reports whether it is about something that one client gets: what the
-// config says for all of them, or for that one, in its section or in a group.
-func (d Diagnostic) Concerns(id string) bool {
-	for _, cl := range clients {
-		if len(d.Path) > 0 && d.Path[0] == cl.id || len(d.Path) > 2 && d.Path[0] == "proxy-groups" && d.Path[2] == cl.id {
-			return cl.id == id
-		}
-	}
-	return true
 }
 
 // FixAdopt marks what moving the config's own nodes and rules into the
@@ -197,7 +183,7 @@ func Parse(text []byte) (*Config, error) {
 	return c, nil
 }
 
-// wellFormed reports what clients refuse a file for, wherever in it that is:
+// wellFormed reports what Mihomo refuses a file for, wherever in it that is:
 // keys a mapping has twice, and merge keys for something they cannot merge.
 func (c *Config) wellFormed(n *yaml.Node, path []any) {
 	if n.Kind == yaml.SequenceNode {
@@ -268,9 +254,17 @@ func (c *Config) readGroups() {
 			c.problem(item.Line, "每个策略组需要是一组键值", "proxy-groups", i)
 			continue
 		}
-		g := Group{Name: textOf(tree.Lookup(item, "name")), Type: textOf(tree.Lookup(item, "type")), Line: item.Line, Index: i, node: item}
-		readInto(item, &g.Drawing)
-		readInto(item, &g.GroupOptions)
+		of := func(key string) *yaml.Node { return tree.Lookup(item, key) }
+		g := Group{
+			Name: textOf(of("name")), Type: textOf(of("type")), Selected: textOf(of("default-selected")), DisableUDP: isOn(of("disable-udp")),
+			Drawing: Drawing{
+				Proxies: textsOf(of("proxies")), Use: textsOf(of("use")),
+				All: isOn(of("include-all")), AllProxies: isOn(of(allProxies)), AllProviders: isOn(of(allProviders)),
+				Filter: textOf(of("filter")), ExcludeFilter: textOf(of("exclude-filter")), ExcludeType: textOf(of("exclude-type")),
+				EmptyFallback: textOf(of("empty-fallback")),
+			},
+			Line: item.Line, Index: i, node: item,
+		}
 		c.Groups = append(c.Groups, g)
 	}
 }

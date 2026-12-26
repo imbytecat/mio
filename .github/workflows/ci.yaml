@@ -52,11 +52,11 @@ jobs:
           mise run deps
           mise run validate
 
-  # Mio has no code of the clients it writes for: their programs have the last
-  # word on whether a file is right.
-  kernels:
+  # Mio has no code of Mihomo: the official program has the last word on whether
+  # a config is right, and its source on what can be in one.
+  mihomo:
     concurrency:
-      group: kernels-${{ github.ref }}
+      group: mihomo-${{ github.ref }}
       cancel-in-progress: true
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -64,17 +64,17 @@ jobs:
       - *checkout
       - *mise
       - *restore
-      - name: Have the official clients read what Mio writes
+      - name: Have the official Mihomo read what Mio writes
         env:
-          GITHUB_TOKEN: ${{ github.token }} # to look up their downloads
-        run: mise run test:kernel
+          GITHUB_TOKEN: ${{ github.token }} # to look up its download
+        run: mise run test:mihomo
 
   # Pushes to main replace the nightly release and the :nightly image. A v* tag
   # publishes a release with its images. One job checks and publishes, so
   # tools, caches and the panel are set up once.
   publish:
     if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
-    needs: kernels
+    needs: mihomo
     # Stopped half way, it would leave files of two builds. The next one waits,
     # so that what was released last is also published last.
     concurrency:

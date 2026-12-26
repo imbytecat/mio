@@ -16,8 +16,8 @@ import (
 
 // The node library: subscriptions and sets of nodes written by hand that
 // every profile can use, through proxy-providers whose url is
-// mio://sources/<id>. Mio processes their nodes itself, so devices get them
-// filtered and renamed whatever their client supports.
+// mio://sources/<id>. Mio filters and renames their nodes itself, and devices
+// get what comes of it.
 
 func (s *Server) ListRegions(context.Context, *v1.ListRegionsRequest) (*v1.ListRegionsResponse, error) {
 	return &v1.ListRegionsResponse{Notices: node.Notices, Regions: mapSlice(node.Regions, func(r node.Region) *v1.Region {

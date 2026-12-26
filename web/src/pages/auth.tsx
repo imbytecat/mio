@@ -52,7 +52,7 @@ export function Login({ again = false }: { again?: boolean }) {
   return (
     <AuthCard
       title="登录 Mio"
-      description={again ? '登录已过期，重新登录后继续编辑。' : '代理订阅转换与配置管理'}
+      description={again ? '登录已过期，重新登录后继续编辑。' : 'Mihomo 订阅转换与配置管理'}
       footer={
         <>
           忘记密码？在服务器上运行{' '}

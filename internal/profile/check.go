@@ -14,27 +14,37 @@ import (
 
 var groupTypes = []string{"select", "url-test", "fallback", "load-balance"}
 
-// Check returns structural and semantic problems. Errors keep a profile from
-// being published; warnings point at things that are probably mistakes.
+// Check returns what is wrong with a config. What Mihomo refuses the file for
+// is an error, and so is what surely is a mistake: these keep a profile from
+// being published. Warnings point at what does nothing, or something else than
+// it looks like.
 //
 // The nodes of providers can be named like any outbound: as group members,
 // rule targets and dialers. While those of a source are not known, a name
-// nothing else has may be one of them, which is only a warning.
-func (p *Placed) Check() []Diagnostic {
-	d := &checker{c: p, out: slices.Clone(p.Problems), named: map[string]bool{}}
+// nothing else has may be one of them, which is only a warning. So it is with
+// what src does not have.
+func (p *Placed) Check(src Sources) []Diagnostic {
+	d := &checker{c: p, src: src, out: slices.Clone(p.Problems), named: map[string]bool{}, undrawn: map[int]bool{}}
 	d.settings()
-	d.sections()
 	d.names()
 	d.nodes()
 	d.proxies()
 	d.groups()
-	d.rules()
+	d.rules(p.Rules)
+	for _, l := range p.SubRules {
+		d.rules(l.Rules)
+	}
+	d.mentions()
 	d.servers()
-	d.clients()
 	d.proxyProviders()
 	d.renamed()
 	d.ruleProviders()
-	return append(d.out, p.loops(false)...)
+	d.categories()
+	d.out = append(append(d.out, p.loops(false)...), p.ruleLoops()...)
+	if Errors(d.out) == 0 && len(d.pending) == 0 {
+		d.device()
+	}
+	return d.out
 }
 
 // kindNames are the kinds of outbounds there are.
@@ -42,10 +52,14 @@ var kindNames = map[string]string{"builtin": "内置出口", "proxy": "节点", 
 
 type checker struct {
 	c   *Placed
+	src Sources
 	out []Diagnostic
 	// outbounds are the names a rule target or group member can be, by
 	// kind.
 	outbounds map[string]string
+	// undrawn are the groups that do not say right where their members come
+	// from, by their number.
+	undrawn map[int]bool
 	// pending names the providers whose nodes are not known.
 	pending []string
 	// named holds the outbounds the config names somewhere.
@@ -82,7 +96,7 @@ func (d *checker) expect(level, name string, line int, msg string, path ...any) 
 
 func (d *checker) names() {
 	d.outbounds = map[string]string{}
-	for _, b := range Builtins {
+	for _, b := range builtins {
 		d.outbounds[b] = "builtin"
 	}
 	for _, p := range d.c.Proxies {
@@ -98,15 +112,14 @@ func (d *checker) names() {
 		if strings.TrimSpace(g.Name) != g.Name {
 			d.add("error", g.Line, fmt.Sprintf("策略组名称「%s」的前后有空格，规则无法使用它", g.Name), "proxy-groups", g.Index, "name")
 		}
-		kind, taken := d.outbounds[g.Name]
-		if g.Name == passRule {
-			kind, taken = "builtin", true
-		}
-		if taken {
+		if kind, taken := d.outbounds[g.Name]; taken {
 			d.add("error", g.Line, fmt.Sprintf("策略组「%s」与%s重名", g.Name, kindNames[kind]), "proxy-groups", g.Index, "name")
 			continue
 		}
 		d.outbounds[g.Name] = "group"
+	}
+	if d.outbounds[global] == "" {
+		d.outbounds[global] = "builtin"
 	}
 	// Place gives nodes names nothing else has.
 	for _, p := range d.c.ProxyProviders {
@@ -227,10 +240,11 @@ func (d *checker) proxyProviders() {
 			d.add("error", p.Line, fmt.Sprintf("来源「%s」引用节点库时不支持 %s，请在节点库管理来源", p.Name, strings.Join(extra, "、")), path...)
 		}
 		for _, f := range p.faults {
-			d.add("error", f.line, "来源「"+p.Name+"」的 "+f.text, append(slices.Clip(path), f.at...)...)
+			at := behind(path, f.path...)
+			d.add(f.level, f.line, about(d.c.called(at...), f.text), behind(at, f.at...)...)
 		}
 		if n := tree.Lookup(tree.Lookup(p.node, "override"), "dialer-proxy"); n != nil {
-			d.add("error", n.Line, "来源「"+p.Name+"」的 override.dialer-proxy 请写成 dialer-proxy，与 override 同级", append(slices.Clip(path), "override", "dialer-proxy")...)
+			d.add("error", n.Line, "来源「"+p.Name+"」的 override.dialer-proxy 请写成 dialer-proxy，与 override 同级", behind(path, "override", "dialer-proxy")...)
 		}
 		wrong := d.expressions(p.Line, "来源「"+p.Name+"」", p.Processing, path...)
 		if nodes, known := d.c.Nodes[p.Name]; !wrong && known && len(nodes) == 0 {
@@ -272,8 +286,13 @@ func (d *checker) renamed() {
 }
 
 func (d *checker) member(g Group, name string, path ...any) {
-	if _, ok := d.outbounds[name]; !ok && d.c.ProxyProvider(name) != nil {
+	kind, ok := d.outbounds[name]
+	if !ok && d.c.ProxyProvider(name) != nil {
 		d.add("error", g.Line, fmt.Sprintf("策略组「%s」的成员「%s」是节点来源，请通过 use 引用", g.Name, name), path...)
+		return
+	}
+	if name == global && kind == "builtin" {
+		d.add("error", g.Line, fmt.Sprintf("策略组「%s」不能包含内置的 GLOBAL，它在所有策略组之后才生成", g.Name), path...)
 		return
 	}
 	d.outbound(name, g.Line, fmt.Sprintf("策略组「%s」的成员「%s」不存在", g.Name, name), path...)
@@ -281,6 +300,7 @@ func (d *checker) member(g Group, name string, path ...any) {
 
 func (d *checker) groups() {
 	uses := d.c.uses()
+	stuck := len(d.c.Proxies) > 0 && !slices.Contains(unadoptableProxies(d.c.Proxies), "")
 	// Picked, such a node connects through itself, for ever.
 	detour := func(g Group, name, what string, path ...any) {
 		if via := d.c.through(g.Name, name); via == g.Name {
@@ -314,15 +334,21 @@ func (d *checker) groups() {
 				d.add("error", g.Line, fmt.Sprintf("策略组「%s」使用的节点来源「%s」不存在", g.Name, name), append(path, "use", j)...)
 			}
 		}
-		if len(g.Proxies) == 0 && len(g.Use) == 0 && !g.All && !g.AllProxies && !g.AllProviders {
+		if len(g.Proxies) == 0 && len(g.Use) == 0 && !g.All && !g.AllProxies && !g.AllProviders && !d.undrawn[g.Index] {
 			d.add("error", g.Line, fmt.Sprintf("策略组「%s」未配置成员，请添加固定成员，或从来源加入节点", g.Name), append(path, "proxies")...)
 		} else if m := d.c.Members[g.Name]; len(m.Members) == 0 && len(m.Pending) == 0 && uses(g.Name) {
 			d.out = append(d.out, Diagnostic{Code: GoesDirect, Level: "warning", Path: append(path, "proxies"), Line: g.Line,
 				Message: fmt.Sprintf("策略组「%s」没有成员，经过它的连接会直连", g.Name)})
 		}
 		for _, half := range []string{allProxies, allProviders} {
-			if n := tree.Lookup(g.node, half); n != nil {
-				d.adoptable(n.Line, fmt.Sprintf("策略组「%s」的 %s 是 Mihomo 的写法，请改用 include-all", g.Name, half), append(path, half)...)
+			n, msg := tree.Lookup(g.node, half), fmt.Sprintf("策略组「%s」的 %s 请改用 include-all", g.Name, half)
+			switch {
+			case n == nil:
+			case stuck && g.AllProxies && !g.AllProviders && !g.All:
+				// It stays until one of the nodes can move.
+				d.add("error", n.Line, msg, append(path, half)...)
+			default:
+				d.adoptable(n.Line, msg, append(path, half)...)
 			}
 		}
 		d.expressions(g.Line, "策略组「"+g.Name+"」", node.Processing{Filter: g.Filter, ExcludeFilter: g.ExcludeFilter}, path...)
@@ -364,9 +390,11 @@ func (d *checker) ruleProviders() {
 	}
 }
 
-func (d *checker) rules() {
-	matched := false
-	for _, r := range d.c.Rules {
+// rules checks `rules`, or a list of `sub-rules`.
+func (d *checker) rules(list []Rule) {
+	matched, top := false, true
+	for _, r := range list {
+		top = r.list() == ""
 		if r.Disabled {
 			continue
 		}
@@ -377,23 +405,69 @@ func (d *checker) rules() {
 		if matched {
 			d.add("warning", r.Line, "MATCH 之后的规则不会生效", r.Path...)
 		}
-		matched = matched || r.Type == rule.Match && r.Outbound != Pass
+		matched = matched || r.Type == rule.Match && r.Outbound != Pass && r.Outbound != passRule
 		if value, why := r.Condition.Idle(); why != "" {
 			d.add("warning", r.Line, fmt.Sprintf("「%s」匹配不到任何连接：%s", value, why), r.Path...)
 		}
 		if r.Idle != "" {
 			d.add("warning", r.Line, fmt.Sprintf("规则末尾的 %s 不起作用，可用的参数有 no-resolve 和 src", r.Idle), r.Path...)
 		}
-		for _, name := range r.Providers() {
+		for _, name := range r.providers() {
 			if d.c.RuleProvider(name) == nil {
 				d.add("error", r.Line, fmt.Sprintf("规则集「%s」不存在", name), r.Path...)
 			}
 		}
-		d.outbound(r.Outbound, r.Line, fmt.Sprintf("出口「%s」不存在", r.Outbound), r.Path...)
+		switch {
+		case r.List == "":
+			d.outbound(r.Outbound, r.Line, fmt.Sprintf("出口「%s」不存在", r.Outbound), r.Path...)
+		case d.c.subRule(r.List) == nil:
+			d.add("error", r.Line, fmt.Sprintf("子规则「%s」不存在", r.List), r.Path...)
+		}
+		if top && r.Outbound == passRule {
+			d.add("warning", r.Line, "PASS-RULE 只在子规则（sub-rules）中有效，在这里会拒绝连接。要继续匹配后面的规则，请使用 PASS", r.Path...)
+		}
 	}
-	if len(d.c.Rules) > 0 && !matched {
+	if len(list) > 0 && top && !matched {
 		d.add("warning", 0, "未设置 MATCH 规则，未匹配的连接将直连", "rules")
 	}
+}
+
+// device looks at what a device gets of a config without mistakes: how it
+// finds the nodes, and where its connections over UDP go.
+func (d *checker) device() {
+	dev, err := d.c.device(d.src)
+	if err != nil {
+		return // This is in one of the other messages.
+	}
+	if by, why := dev.findNodes(); why != "" {
+		d.add("warning", tree.Lookup(d.c.root, "dns").Line, "节点的域名由 "+by+" 解析："+why+"。可以在「代理节点 DNS」中填写能直连的服务器", "dns", "proxy-server-nameserver")
+	}
+	if r, why := dev.strayUDP(); why != "" {
+		remedy := "可以在这条规则前添加 NETWORK,udp,REJECT"
+		if dev.ways.off(r.Outbound, map[string]bool{}) {
+			remedy = "可以在节点来源中开启 UDP，或在这条规则前添加 NETWORK,udp,REJECT"
+		}
+		d.add("warning", r.Line, why+"，Mihomo 会让 UDP 连接（例如 QUIC）跳过这条规则，直接连接。"+remedy, r.Path...)
+	}
+}
+
+// strayUDP finds the last of the rules that all connections over UDP come to
+// when Mihomo passes over them, and why it does. What none of the others
+// matches goes out directly then.
+func (d *device) strayUDP() (last Rule, why string) {
+	e := &evaluator{network: "udp", any: true}
+	e.walk(d.rules, func(name string) []Rule { return d.lists[name] }, func(r Rule, o outcome) step {
+		next, skips := d.ways.after(r, "udp")
+		switch {
+		case o.v != hit || next == onward || r.Outbound == Pass:
+		case next == leaving:
+			last, why = r, skips.reason
+		default:
+			last, why = Rule{}, ""
+		}
+		return next
+	})
+	return last, why
 }
 
 // Errors reports whether any diagnostic blocks publishing.

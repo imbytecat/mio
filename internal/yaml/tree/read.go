@@ -47,7 +47,7 @@ func decodeYAML(text []byte) (*yaml.Node, error) {
 	} else if err != nil {
 		return nil, err
 	}
-	// Clients read the first document and nothing after it.
+	// Mihomo reads the first document and nothing after it.
 	if err := dec.Decode(&next); err == nil {
 		return nil, &SyntaxError{next.Line, "一份配置只能有一个 YAML 文档，请删除这里的「---」和之后的内容"}
 	} else if err != io.EOF {

@@ -84,8 +84,8 @@ func copied(r Rule) (c Copied, p *problem) {
 		switch {
 		case part.Type == Match:
 			return c, unsupported("默认规则在列表的末尾，请直接修改它的出口")
-		case part.Type == "SUB-RULE":
-			return c, unsupported("不支持子规则（SUB-RULE）")
+		case part.Type == SubRule:
+			return c, unsupported("SUB-RULE 要和它的子规则一起写，请在 YAML 中添加")
 		case Foreign[part.Type] != "":
 			return c, unsupported("%s", Foreign[part.Type])
 		}
@@ -103,8 +103,8 @@ func known(options []string) []string { return slices.DeleteFunc(options, isIdle
 
 func isIdle(option string) bool { return option != "no-resolve" && option != "src" }
 
-// IdleOption finds an option no client knows, such as a misspelled one; "" when
-// there is none.
+// IdleOption finds an option Mihomo does not know, such as a misspelled one; ""
+// when there is none.
 func IdleOption(options []string) string {
 	if i := slices.IndexFunc(options, isIdle); i >= 0 {
 		return options[i]
@@ -149,7 +149,7 @@ func cutOutbound(line string) (condition, outbound string, options []string) {
 		conditions, behind := cutConditions(rest)
 		options = fieldsOf(strings.TrimLeft(behind, " ,"))
 		return head + "," + conditions, options[0], options[1:]
-	case RestOfLine[typ]:
+	case restOfLine[typ]:
 		// There may be commas in the expression, inside of its brackets.
 		at := strings.LastIndex(rest, ",")
 		if at < 0 || closes(rest[at:]) {

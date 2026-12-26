@@ -16,8 +16,8 @@ import (
 	"time"
 )
 
-// Keep is how many records the panel can show.
-const Keep = 1000
+// keep is how many records the panel can show.
+const keep = 1000
 
 // Entry is a record as the panel shows it.
 type Entry struct {
@@ -38,7 +38,7 @@ type Field struct {
 
 var current atomic.Pointer[recorder]
 
-func init() { current.Store(newRecorder(slog.LevelInfo, Keep)) }
+func init() { current.Store(newRecorder(slog.LevelInfo, keep)) }
 
 // ParseLevel reads debug, info, warn or error.
 func ParseLevel(s string) (slog.Level, error) {
@@ -82,7 +82,7 @@ func Setup(w io.Writer, min slog.Level, format string) error {
 	default:
 		return fmt.Errorf("日志格式 %q 无效，可选 text、json", format)
 	}
-	rec := newRecorder(min, Keep)
+	rec := newRecorder(min, keep)
 	current.Store(rec)
 	slog.SetDefault(slog.New(&handler{out: out, rec: rec}))
 	return nil

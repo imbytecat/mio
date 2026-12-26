@@ -15,8 +15,8 @@ describe('onItsPage', () => {
     expect(said('策略组「自动」没有成员：添加 proxies', ['proxy-groups', 1])).toBe(
       '没有成员：添加 proxies',
     )
-    expect(said('策略组「自动」的 mihomo.timeout 需要是整数', ['proxy-groups', 1, 'mihomo'])).toBe(
-      'mihomo.timeout 需要是整数',
+    expect(said('策略组「自动」的 timeout 需要是整数', ['proxy-groups', 1, 'timeout'])).toBe(
+      'timeout 需要是整数',
     )
     expect(said('策略组循环引用：自动 → 自动', ['proxy-groups', 1])).toBe(
       '策略组循环引用：自动 → 自动',
@@ -30,19 +30,17 @@ describe('intentFor', () => {
   it('leads to the row of a setting', () => {
     const path = ['dns', 'nameserver', 1]
     expect(intentFor({ path, line: 4 })).toEqual({ kind: 'setting', path, line: 4 })
-    expect(intentFor({ path: ['dae', 'global'] })).toEqual({
-      kind: 'setting',
-      path: ['dae', 'global'],
-    })
+    expect(intentFor({ path: ['mode'] })).toEqual({ kind: 'setting', path: ['mode'] })
   })
 
   it('leaves what the page offers to move to the page', () => {
-    expect(intentFor({ path: ['sniffer', 'force-domain'], line: 4, fix: 'adopt' })).toBeUndefined()
+    expect(intentFor({ path: ['geox-url'], line: 4, fix: 'adopt' })).toBeUndefined()
   })
 
   it('leads to the line of what no page edits', () => {
     expect(intentFor({ path: [], line: 3 })).toEqual({ kind: 'line', line: 3 })
     expect(intentFor({ path: [] })).toBeUndefined()
+    expect(intentFor({ path: ['sub-rules', 'a', 0], line: 9 })).toEqual({ kind: 'line', line: 9 })
   })
 
   it('leads to groups, nodes, sources and rules by what names them', () => {

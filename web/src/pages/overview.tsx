@@ -3,7 +3,6 @@ import {
   ArrowRightIcon,
   CircleCheckIcon,
   GlobeIcon,
-  MonitorSmartphoneIcon,
   PlusIcon,
   RocketIcon,
   ServerIcon,
@@ -18,10 +17,9 @@ import { Notice } from '@/components/form/fields'
 import { memberCount } from '@/components/groups/model'
 import { kindOf, providersOf } from '@/components/library/model'
 import { StatusText, UsageBlock } from '@/components/library/source-status'
+import { DraftPreviewButton } from '@/components/output-preview'
 import { DiagnosticList, goTo, levelOf, messagesOf, useProblems } from '@/components/problems'
 import { usePublish } from '@/components/publish-dialog'
-import { DraftPreviewButton } from '@/components/targets/output-preview'
-import { useTargets } from '@/components/targets/targets'
 import { Button } from '@/components/ui/button'
 import { Item, Items } from '@/components/ui/item'
 import { Card, Dot, Empty, SectionHeader, Spinner, type Tone } from '@/components/ui/misc'
@@ -406,7 +404,6 @@ function Sources() {
 
 function Devices() {
   const profileId = useEditor((s) => s.profileId) ?? ''
-  const targets = useTargets().data
   const devices = useQuery({
     ...queries.devices(profileId),
     refetchInterval: 15_000,
@@ -433,14 +430,7 @@ function Devices() {
           {devices?.map((device) => (
             <Item
               key={device.id}
-              icon={
-                targets
-                  ? iconOf(
-                      device,
-                      targets.find((t) => t.id === device.target),
-                    )
-                  : MonitorSmartphoneIcon
-              }
+              icon={iconOf(device)}
               name={device.name}
               detail={<DeviceStatus device={device} />}
               onOpen={() => go('devices')}

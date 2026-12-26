@@ -179,7 +179,7 @@ func TestProfilesOrderAndDelete(t *testing.T) {
 	if len(list) != 2 || list[0].ID != b.ID {
 		t.Errorf("order: %+v", list)
 	}
-	d, _ := s.CreateDevice(a.ID, "手机", "mihomo")
+	d, _ := s.CreateDevice(a.ID, "手机")
 	if err := s.DeleteProfile(a.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -194,22 +194,22 @@ func TestProfilesOrderAndDelete(t *testing.T) {
 func TestDevices(t *testing.T) {
 	s := open(t)
 	p, _ := s.CreateProfile("p", "", "")
-	if _, err := s.CreateDevice("missing", "x", "mihomo"); !errors.Is(err, ErrNotFound) {
+	if _, err := s.CreateDevice("missing", "x"); !errors.Is(err, ErrNotFound) {
 		t.Errorf("device of a missing profile: %v", err)
 	}
-	d, err := s.CreateDevice(p.ID, "手机", "mihomo")
-	if err != nil || len(d.Token) < 20 || d.Profile != p.ID || d.Name != "手机" || d.Target != "mihomo" || d.Created == 0 {
+	d, err := s.CreateDevice(p.ID, "手机")
+	if err != nil || len(d.Token) < 20 || d.Profile != p.ID || d.Name != "手机" || d.Created == 0 {
 		t.Fatalf("create: %+v %v", d, err)
 	}
-	s.Visit(d.ID, Visit{IP: "10.0.0.2", Agent: "clash-verge/v2", Kind: VisitConfig, Name: "mihomo", Version: 3})
-	s.Visit(d.ID, Visit{IP: "10.0.0.3", Agent: "FlClash", Kind: VisitConfig, Name: "mihomo", Error: "配置尚未发布"})
+	s.Visit(d.ID, Visit{IP: "10.0.0.2", Agent: "clash-verge/v2", Kind: VisitConfig, Version: 3})
+	s.Visit(d.ID, Visit{IP: "10.0.0.3", Agent: "FlClash", Kind: VisitConfig, Error: "配置尚未发布"})
 	s.Visit(d.ID, Visit{IP: "10.0.0.2", Agent: "clash-verge/v2", Kind: VisitGeo, Name: "geosite"})
-	if err := s.UpdateDevice(d.ID, p.ID, "电脑", "sing-box"); err != nil {
+	if err := s.UpdateDevice(d.ID, p.ID, "电脑"); err != nil {
 		t.Fatal(err)
 	}
 	// Only a config the device got is a use.
 	got, _ := s.DeviceByToken(d.Token)
-	if got.Name != "电脑" || got.Target != "sing-box" || got.Uses != 1 || got.LastUsed == 0 {
+	if got.Name != "电脑" || got.Uses != 1 || got.LastUsed == 0 {
 		t.Errorf("after update: %+v", got)
 	}
 	// The latest request for a config counts, failed or not.
@@ -221,7 +221,7 @@ func TestDevices(t *testing.T) {
 	}
 	visits, err := s.Visits(d.ID)
 	if err != nil || len(visits) != 3 || visits[0].Name != "geosite" || visits[1].Error == "" ||
-		visits[2] != (Visit{At: visits[2].At, IP: "10.0.0.2", Agent: "clash-verge/v2", Kind: VisitConfig, Name: "mihomo", Version: 3}) {
+		visits[2] != (Visit{At: visits[2].At, IP: "10.0.0.2", Agent: "clash-verge/v2", Kind: VisitConfig, Version: 3}) {
 		t.Errorf("visits, the latest first: %+v %v", visits, err)
 	}
 	if _, err := s.Visits("missing"); !errors.Is(err, ErrNotFound) {
@@ -266,21 +266,21 @@ func TestMoveDevice(t *testing.T) {
 	s := open(t)
 	a, _ := s.CreateProfile("a", "", "")
 	b, _ := s.CreateProfile("b", "", "")
-	d, _ := s.CreateDevice(a.ID, "手机", "mihomo")
-	s.Visit(d.ID, Visit{Kind: VisitConfig, Name: "mihomo", Version: 7})
-	if err := s.UpdateDevice(d.ID, "missing", "电视", "dae"); !errors.Is(err, ErrNotFound) {
+	d, _ := s.CreateDevice(a.ID, "手机")
+	s.Visit(d.ID, Visit{Kind: VisitConfig, Version: 7})
+	if err := s.UpdateDevice(d.ID, "missing", "电视"); !errors.Is(err, ErrNotFound) {
 		t.Errorf("moved to a missing profile: %v", err)
 	}
-	if got, _ := s.Device(d.ID); got.Name != "手机" || got.Target != "mihomo" || got.Profile != a.ID {
+	if got, _ := s.Device(d.ID); got.Name != "手机" || got.Profile != a.ID {
 		t.Errorf("half of a refused change stayed: %+v", got)
 	}
-	if err := s.UpdateDevice(d.ID, b.ID, "手机", "mihomo"); err != nil {
+	if err := s.UpdateDevice(d.ID, b.ID, "手机"); err != nil {
 		t.Fatal(err)
 	}
 	if got, _ := s.DeviceByToken(d.Token); got.Profile != b.ID || got.Uses != 0 || got.LastVisit != nil {
 		t.Errorf("moved: %+v", got)
 	}
-	if err := s.UpdateDevice("missing", b.ID, "x", "mihomo"); !errors.Is(err, ErrNotFound) {
+	if err := s.UpdateDevice("missing", b.ID, "x"); !errors.Is(err, ErrNotFound) {
 		t.Errorf("update of a missing device: %v", err)
 	}
 }
@@ -359,7 +359,7 @@ func TestPruneSnapshots(t *testing.T) {
 func TestVisitLimits(t *testing.T) {
 	s := open(t)
 	p, _ := s.CreateProfile("demo", "rules: []", "")
-	d, err := s.CreateDevice(p.ID, "phone", "mihomo")
+	d, err := s.CreateDevice(p.ID, "phone")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -389,10 +389,10 @@ func TestFailures(t *testing.T) {
 	defer slog.SetDefault(before)
 
 	s := open(t)
-	if _, err := s.CreateDevice("missing", "手机", "mihomo"); !errors.Is(err, ErrNotFound) {
+	if _, err := s.CreateDevice("missing", "手机"); !errors.Is(err, ErrNotFound) {
 		t.Errorf("a device of a missing profile: %v", err)
 	}
-	s.Visit("missing", Visit{Kind: VisitConfig, Name: "mihomo"})
+	s.Visit("missing", Visit{Kind: VisitConfig})
 	left, leave := context.WithCancel(t.Context())
 	leave()
 	if _, err := s.DB().ExecContext(left, `DELETE FROM profiles`); !errors.Is(Failed(err), context.Canceled) {

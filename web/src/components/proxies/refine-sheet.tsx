@@ -23,11 +23,11 @@ import { Cancel, SheetContent, SheetLayout } from '@/components/ui/dialog'
 import { Fold } from '@/components/ui/fold'
 import { Panes, WIDE } from '@/components/ui/panes'
 import { errorMessage } from '@/lib/api'
-import { edit } from '@/lib/config'
 import { downloading, isAbsence } from '@/lib/library'
 import { exactly, partsOf, toggle } from '@/lib/patterns'
 import type { PreviewNode } from '@/lib/types'
 import { useLast } from '@/lib/use-last'
+import { edit } from '@/lib/yaml/doc'
 import { change, diagnosticsAt, shownText, useEditor } from '@/store/editor'
 import { usePreview } from '@/store/inspect'
 
@@ -168,8 +168,21 @@ export function RefineSheet({ provider, onDone }: { provider: Provider; onDone: 
               >
                 <NamingFields value={form} onChange={put} errors={errors} />
               </Fold>
-              <Fold title="连接参数" summary={forcedText(form) || 'UDP、TCP Fast Open 等'}>
-                <ForcedSettings value={form} onChange={put} />
+              <Fold
+                title="连接参数"
+                summary={
+                  [forcedText(form), ...form.more].filter(Boolean).join('、') ||
+                  'UDP、TCP Fast Open 等'
+                }
+              >
+                <div className="grid gap-2">
+                  <ForcedSettings value={form} onChange={put} />
+                  {form.more.length > 0 && (
+                    <p className="text-xs text-muted-foreground">
+                      在 YAML 中设置的 {form.more.join('、')} 也会生效，保存时保留。
+                    </p>
+                  )}
+                </div>
               </Fold>
             </div>
           </div>

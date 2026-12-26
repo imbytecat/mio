@@ -17,14 +17,18 @@ import { BUILTINS } from '@/lib/config'
 import { cn } from '@/lib/utils'
 import { useOutboundNames } from '@/store/editor'
 
-/** What the outbounds do that every client has. */
+/** What the outbounds do that Mihomo has itself. */
 export const BUILTIN_HINT = new Map([
   ['DIRECT', '直连'],
   ['REJECT', '拒绝'],
   ['REJECT-DROP', '静默丢弃'],
   ['PASS', '跳过，继续匹配'],
+  ['PASS-RULE', '子规则内跳过'],
   ['COMPATIBLE', '兼容占位'],
 ])
+
+/** Those that few have a use for: offered to nobody, and kept where they are. */
+const UNUSUAL = new Set(['PASS-RULE', 'COMPATIBLE'])
 
 type Kind = 'groups' | 'builtins' | 'proxies'
 
@@ -89,7 +93,7 @@ export function OutboundPicker({
     onChange(name)
     setOpen(false)
   }
-  const builtins = BUILTINS.filter((name) => name !== 'COMPATIBLE')
+  const builtins = BUILTINS.filter((name) => name === value || !UNUSUAL.has(name))
   const sections: { key: Kind; title: string; icon: ReactNode; names: string[] }[] = [
     { key: 'groups', title: '策略组', icon: <WaypointsIcon />, names: groups },
     { key: 'builtins', title: '内置', icon: <ShieldIcon />, names: builtins },

@@ -1,29 +1,19 @@
-import { isCollection, isMap, isScalar, isSeq, visit, type YAMLMap } from 'yaml'
+import { isCollection, isMap, isScalar, isSeq, visit } from 'yaml'
 
+import { readGroups } from '@/components/groups/model'
 import { SLOT } from '@/components/library/model'
 import { ruleLines } from '@/components/rulesets/model'
-import {
-  CLIENT_SECTIONS,
-  CLIENTS,
-  plainKey,
-  keyedItems,
-  mapOf,
-  namedItems,
-  rewrite,
-  section,
-} from '@/lib/config'
-import { SECTIONS, serverNode, serverOutbound, withOutbound } from '@/lib/refs'
-import { splitRule } from '@/lib/rules'
+import { isSection, keyedItems, mapOf, namedItems, plainKey, section } from '@/lib/config'
+import { letGo, placesIn, usesOf, type Use } from '@/lib/refs'
 import { librarySets } from '@/lib/rulesets'
 import type { Node, RuleSet } from '@/lib/types'
 import { firstFew, quoted, quotedFew } from '@/lib/utils'
-import { anchorOf, originsOf, sourcesOf, type Shared } from '@/lib/yaml/anchors'
-import { root, type Doc } from '@/lib/yaml/doc'
-import { bool, keyOf, setValue, str, strList } from '@/lib/yaml/values'
+import { originsOf, sourcesOf, type Shared } from '@/lib/yaml/anchors'
+import { rewrite, root, type Doc } from '@/lib/yaml/doc'
+import { keyOf, setValue, str } from '@/lib/yaml/values'
 
 import {
   commentsOut,
-  holdsCredential,
   isCredential,
   isCredentialKey,
   isNode,
@@ -34,11 +24,10 @@ import {
 } from './secrets'
 
 // A profile goes to someone else's Mio without what is the sender's alone:
-// nodes, where subscriptions come from, passwords and keys, those in
-// anchors and in the settings of a single client included. Its groups, rules
-// and settings go as they are, comments included, less the nodes they name,
-// and the rule sets of the library as what they hold, which the receiver's
-// Mio puts into its own library.
+// nodes, where subscriptions come from, passwords and keys, those in anchors
+// included. Its groups, rules and settings go as they are, comments included,
+// less the nodes they name, and the rule sets of the library as what they
+// hold, which the receiver's Mio puts into its own library.
 
 /** What sharing took out, and what is worth a look before sending. */
 export interface ShareReport {
@@ -59,31 +48,21 @@ export interface ShareReport {
 /** Keys of a provider that say where its nodes come from. */
 const ORIGIN = ['url', 'path', 'interval', 'header', 'proxy', 'size-limit', 'format', 'payload']
 
-/**
- * What a setting of a client holds that is the sender's alone. It is in the client's part of the
- * config, or at the top of one that Mio has not tidied up.
- */
-function secretAt(path: readonly string[], name: string): string | undefined {
-  const own = CLIENTS.filter((client) => client.id === path[0])
-  if (path.length !== own.length + 1) return undefined
-  return (own.length > 0 ? own : CLIENTS).map((c) => c.secrets.get(name)).find(Boolean)
-}
+/** Settings at the top of a config that are the sender's alone, and what they hold. */
+const SECRETS = new Map([
+  ['secret', '控制接口密码'],
+  ['authentication', '代理的用户名和密码'],
+  ['tls', '证书和私钥'],
+  ['listeners', '入站配置及密码'],
+  ['ss-config', '入站密码'],
+  ['vmess-config', '入站密码'],
+  ['tuic-server', '入站密码'],
+])
 
-// What settings mean, whichever client they are for; see plainKey.
-
-/** Lists whose entries are of no use without the credentials in them. */
-const ENTRIES = /^(proxies|outbounds|endpoints|inbounds)$/
-/** Mappings with names for keys, such as those of hosts, and lists that may be written as one. */
-const NAMED =
-  /^(hosts|predefined|(proxy-server-)?nameserver-policy|sub-rules|(proxy|rule)-providers|proxies|proxy-groups|outbounds|endpoints|inbounds|servers)$/
+/** Mappings with names for keys, such as those of hosts. */
+const NAMED = /^(hosts|(proxy-server-)?nameserver-policy|sub-rules|(proxy|rule)-providers)$/
 /** Settings with names for values. */
-const NAMES = /^(name|tag|use|proxies|outbounds?|final|(.+-)?detour|dialer-proxy)$/
-/** What groups choose from, except for providers. */
-const MEMBERS = /^(proxies|outbounds)$/
-/** What a node or a download goes through. */
-const DIALER = /^(dialer-proxy|proxy|(.+-)?detour)$/
-/** What a group picks. */
-const CHOICE = /^(empty-fallback|default-selected|default)$/
+const NAMES = /^(name|use|proxies|dialer-proxy|proxy|default-selected|empty-fallback)$/
 /** Request headers that say nothing about who sends them. */
 const PLAIN_HEADER = /^(user-agent|accept(-.+)?|host|referer)$/
 
@@ -110,9 +89,8 @@ export function shareable(
     const own = nodes.filter((n) => n.provider === '')
     dropNodes(doc, shared, sources, own, report)
     leaveSlots(doc, shared, sources, report)
-    const { subscriptions, unlocked } = dropPrivate(doc, shared, sources, report)
-    const gone = new Set([...report.nodes, ...nodes.map((n) => n.name)])
-    dropNames(doc, gone, subscriptions, report)
+    const unlocked = dropPrivate(doc, shared, sources, report)
+    dropNames(doc, shared, new Set([...report.nodes, ...nodes.map((n) => n.name)]), report)
     writeRuleSets(doc, ruleSets, report)
     review(doc, unlocked, report)
   })
@@ -175,71 +153,64 @@ function leaveSlots(doc: Doc, shared: Shared, sources: Set<unknown>, report: Sha
   }
 }
 
-/** Whether a value goes, by the keys down to it and the list or mapping it is in. */
-type Judge = (value: unknown, path: readonly string[], inside: unknown) => boolean
+/** Whether a value goes, by the keys down to it. */
+type Judge = (value: unknown, path: readonly string[]) => boolean
 
 /**
  * Takes what goes out of a value, and what that leaves empty. True when the
  * value goes itself. The items of a list have the path of the list.
  */
-function prune(value: unknown, goes: Judge, path: string[] = [], inside: unknown = null): boolean {
-  if (goes(value, path, inside)) return true
+function prune(value: unknown, goes: Judge, path: string[] = []): boolean {
+  if (goes(value, path)) return true
   if (!isCollection(value) || value.items.length === 0) return false
   if (isMap(value))
-    value.items = value.items.filter((p) => !prune(p.value, goes, [...path, keyOf(p.key)], value))
-  else value.items = value.items.filter((item) => !prune(item, goes, path, value))
+    value.items = value.items.filter((p) => !prune(p.value, goes, [...path, keyOf(p.key)]))
+  else value.items = value.items.filter((item) => !prune(item, goes, path))
   return value.items.length === 0
 }
 
-/** What an entry of a list is called, in Mihomo or in sing-box. */
-const nameOf = (map: YAMLMap) => str(map.get('name')) || str(map.get('tag'))
-
 /**
  * Takes out what is private for certain, wherever it is and whatever the
- * block around it is called. Returns the names of the subscriptions among
- * it, and whether a control interface lost its password.
+ * block around it is called. Reports whether the control interface lost its
+ * password.
  */
-function dropPrivate(doc: Doc, shared: Shared, sources: Set<unknown>, report: ShareReport) {
-  const nodes = new Set(report.nodes)
+function dropPrivate(
+  doc: Doc,
+  shared: Shared,
+  sources: Set<unknown>,
+  report: ShareReport,
+): boolean {
   const removed = new Set<string>()
   const checks = new Set<string>()
-  const subscriptions = new Set<string>()
-  let unlocked = false
 
   const goes: Judge = (value, path) => {
-    const [section = ''] = path
+    const [top = ''] = path
     const key = path.at(-1) ?? ''
     const parent = plainKey(path.at(-2) ?? '')
     const name = NAMED.test(parent) ? '' : plainKey(key)
-    const where = path.length > 1 ? `${section} 中的 ${key}` : key
+    const where = path.length > 1 ? `${top} 中的 ${key}` : key
     const lose = (what = where) => {
       addSources(sources, shared, value)
       removed.add(what)
       return true
     }
 
-    if (sources.has(value) && !SECTIONS.has(section)) return true
+    // Something taken out was made of it. What a setting of the config holds
+    // is looked at one by one.
+    if (sources.has(value)) {
+      if (!isSection(top)) return true
+      if (isScalar(value)) return lose()
+    }
     // It says again what went somewhere else.
     if (originsOf(shared, value).some((origin) => sources.has(origin))) return lose()
-    const filled = isCollection(value) ? value.items.length > 0 : str(value) !== ''
-    if (name === 'secret' && filled) unlocked = true
-    const secret = secretAt(path, name)
+    const secret = path.length === 1 && SECRETS.get(name)
     // An empty setting is not news.
-    if (secret) return filled ? lose(`${where}（${secret}）`) : true
+    if (secret) return isBlank(value) || lose(`${where}（${secret}）`)
     if (isCredential(name, value)) return lose()
 
-    if (isMap(value)) {
-      if (isNode(value) || (ENTRIES.test(name) && holdsCredential(value))) {
-        const node = nameOf(value)
-        if (!node || name === 'inbounds') return lose()
-        addSources(sources, shared, value)
-        nodes.add(node)
-        return true
-      }
-      if (!SECTIONS.has(section) && isSubscription(value)) {
-        subscriptions.add(key)
-        return lose(`${where}（订阅地址）`)
-      }
+    if (isMap(value) && !isSection(top)) {
+      if (isNode(value)) return lose(`${where}（节点）`)
+      if (isSubscription(value)) return lose(`${where}（订阅地址）`)
     }
     if (isScalar(value)) {
       const text = str(value)
@@ -254,141 +225,56 @@ function dropPrivate(doc: Doc, shared: Shared, sources: Set<unknown>, report: Sh
     return false
   }
 
+  const locked = !isBlank(section(doc, 'secret'))
   // Anchors come before what is made of them, so finding more takes another look.
   let known: number
   do {
     known = sources.size
     prune(root(doc), goes)
   } while (sources.size > known)
-
-  report.nodes = [...nodes]
   report.removed.push(...removed)
   report.checks.push(...checks)
-  for (const slot of report.slots) subscriptions.delete(slot)
-  return { subscriptions, unlocked }
+  return locked
 }
 
-/** The text of a rule in a line, which may have more to say about it. */
-const lineOf = (value: unknown, inside: unknown) =>
-  isMap(value) ? str(value.get('rule')) : isSeq(inside) ? str(value) : ''
-
-/** Where a rule sends traffic: one in a line, one of sing-box, or its final one. */
-function outboundOf(value: unknown, key: string, inside: unknown): string {
-  const line = lineOf(value, inside)
-  if (line) return splitRule(line).outbound
-  if (isMap(value)) return str(value.get('outbound'))
-  return key === 'final' ? str(value) : ''
-}
-
-/**
- * The nodes that something of sing-box is no use without: the DNS server of the
- * network they are in, or a rule for what is there.
- */
-const networksOf = (map: YAMLMap) =>
-  ['endpoint', 'preferred_by'].flatMap((key) => strList(map.get(key, true)))
-
-const ruleLost = (section: string, node: string) =>
-  `${section} 中引用节点「${node}」的规则已从分享副本中移除`
-
-const networkLost = (node: string, server: string) =>
-  `节点「${node}」所在网络的 DNS「${server}」已从分享副本中移除`
+const isBlank = (value: unknown) =>
+  isCollection(value) ? value.items.length === 0 : str(value) === ''
 
 /** Takes the names of what is gone out of all that chooses from it or goes through it. */
-function dropNames(
-  doc: Doc,
-  gone: ReadonlySet<string>,
-  subscriptions: ReadonlySet<string>,
-  report: ShareReport,
-) {
+function dropNames(doc: Doc, shared: Shared, gone: ReadonlySet<string>, report: ShareReport) {
+  const uses = usesOf(doc).filter(({ name }) => gone.has(name))
+  const place = placesIn(doc)
+  /** The rules that send traffic to a node that is gone, by its name. */
+  const rules = new Map<string, Set<string>>()
   const named = new Set<string>()
   const checks = new Set<string>()
-  /** The rules of the profile that send traffic to a node that is gone. */
-  const rules = new Map<string, Set<string>>()
-  const isGone = (key: string, name: string) =>
-    key === 'use'
-      ? subscriptions.has(name)
-      : (MEMBERS.test(key) || key === 'preferred-by') && gone.has(name)
-
-  /** Whether a group chose only from what is gone. */
-  const isEmptied = (group: YAMLMap) => {
-    if (bool(group.get('include-all'))) return false
-    const members = group.items.flatMap(({ key, value }) => {
-      const name = plainKey(key)
-      if (!isSeq(value) || !(name === 'use' || MEMBERS.test(name))) return []
-      return value.items.map((item) => isGone(name, str(item)))
-    })
-    return members.length > 0 && members.every(Boolean)
+  const others: Use[] = []
+  for (const use of uses) {
+    const { name, as, node } = use
+    // The receiver chooses another outbound for these.
+    if (as === 'rule') {
+      rules.set(name, (rules.get(name) ?? new Set()).add(str(node)))
+      continue
+    }
+    others.push(use)
+    if (!report.nodes.includes(name)) named.add(name)
+    if (as === 'way') checks.add(`${place(use)}「${name}」已从分享副本中移除`)
+    if (as === 'server') checks.add(`DNS「${str(node)}」的出站「${name}」已从分享副本中移除`)
+    if (as === 'network')
+      checks.add(`节点「${name}」所在网络的 DNS「${str(node)}」已从分享副本中移除`)
   }
 
-  const goes: Judge = (value, path, inside) => {
-    const [section = ''] = path
-    const key = plainKey(path.at(-1) ?? '')
-    const text = str(value)
-
-    const to = outboundOf(value, key, inside)
-    if (gone.has(to)) {
-      // Mio has the receiver choose another outbound for rules of the
-      // profile, but a client does not even start with one of its own.
-      const line = lineOf(value, inside)
-      if (line && !CLIENT_SECTIONS.includes(section)) {
-        rules.set(to, (rules.get(to) ?? new Set()).add(line))
-        return false
-      }
-      named.add(to)
-      checks.add(ruleLost(section, to))
-      return true
-    }
-
-    if (isMap(value)) {
-      const networks = networksOf(value)
-      const [node = ''] = networks
-      if (networks.length > 0 && networks.every((name) => gone.has(name))) {
-        for (const name of networks) named.add(name)
-        checks.add(
-          value.has('endpoint') ? networkLost(node, nameOf(value)) : ruleLost(section, node),
-        )
-        return true
-      }
-      if (nameOf(value) && isEmptied(value))
-        checks.add(`策略组「${nameOf(value)}」在分享副本中无可用成员`)
-    }
-    if (!isScalar(value)) return false
-
-    // Anchors apart from the sections of the profile may be called anything.
-    const apart = !SECTIONS.has(section) && Boolean(anchorOf(value) ?? anchorOf(inside))
-    if (isGone(key, text) || (apart && (gone.has(text) || subscriptions.has(text)))) {
-      named.add(text)
-      return true
-    }
-    if (gone.has(text) && (DIALER.test(key) || CHOICE.test(key))) {
-      named.add(text)
-      if (DIALER.test(key)) {
-        const holders = path.slice(0, -1).filter((k) => k !== 'override')
-        const holder = (isMap(inside) && nameOf(inside)) || holders.at(-1)
-        checks.add(`「${holder}」的前置代理「${text}」已从分享副本中移除`)
-      }
-      return true
-    }
-    if (!apart && !path.some((k) => /^dns$|nameserver/.test(k))) return false
-    const node = serverNode(text)
-    if (gone.has(node)) {
-      named.add(node)
-      checks.add(networkLost(node, text))
-      return true
-    }
-    const outbound = serverOutbound(text)
-    if (gone.has(outbound)) {
-      value.value = withOutbound(text, '')
-      named.add(outbound)
-      checks.add(`DNS「${text}」的出站「${outbound}」已从分享副本中移除`)
-    }
-    return false
-  }
-
+  const chosen = new Set(
+    readGroups(doc)
+      .filter((g) => g.proxies.length > 0)
+      .map((g) => g.node),
+  )
+  letGo(doc, shared, others)
   // Groups first: what is left of them matters most.
-  prune(section(doc, 'proxy-groups'), goes, ['proxy-groups'])
-  prune(root(doc), goes)
-  report.named = [...named].filter((n) => gone.has(n) && !report.nodes.includes(n))
+  for (const { node, name, proxies, use, all } of readGroups(doc))
+    if (chosen.has(node) && !all && proxies.length + use.length === 0)
+      report.checks.push(`策略组「${name}」在分享副本中无可用成员`)
+  report.named = [...named]
   report.checks.push(...checks)
   for (const [node, lines] of rules)
     report.checks.push(
@@ -457,38 +343,28 @@ function open(address: string): boolean {
   return !LOOPBACK.test(host)
 }
 
-/** Finds what is worth a look: open control interfaces, personal DNS servers and hosts. */
+/** Finds what is worth a look: an open control interface, personal DNS servers and hosts. */
 function review(doc: Doc, unlocked: boolean, report: ShareReport) {
-  const controllers = new Set<string>()
+  const controller = str(section(doc, 'external-controller'))
+  if (unlocked && open(controller))
+    report.checks.push(`控制接口 ${controller} 对外开放，副本已移除访问密钥，接收方需重新设置`)
   const servers = new Set<string>()
-  const hosts = new Set<string>()
-  const look = (server: string) => {
-    const why = privateDNS(server)
-    if (why) servers.add(`DNS「${server}」${why}`)
-  }
-  visit(doc, {
-    Pair(_, { key, value }) {
-      const name = plainKey(key)
-      const address = str(value)
-      if (unlocked && name === 'external-controller' && open(address))
-        controllers.add(`控制接口 ${address} 对外开放，副本已移除访问密钥，接收方需重新设置`)
-      if (!isMap(value)) return
-      if (name === 'dns') {
-        visit(value, {
-          Scalar: (__, node) => look(str(node)),
-          // sing-box writes the parts of an address apart.
-          Map: (__, map) =>
-            look(`${str(map.get('type'))}://${str(map.get('server'))}${str(map.get('path'))}`),
-        })
-      }
-      // Templates point localhost at this device; anything else is the sender's.
-      if (name === 'hosts' || name === 'predefined')
-        for (const p of value.items) if (!loopback(p.value)) hosts.add(keyOf(p.key))
-    },
-  })
-  report.checks.push(...controllers, ...servers)
-  if (hosts.size > 0) {
-    const names = firstFew([...hosts], '个域名')
+  const dns = section(doc, 'dns')
+  if (dns)
+    visit(dns, {
+      Scalar(_, node) {
+        const why = privateDNS(str(node))
+        if (why) servers.add(`DNS「${str(node)}」${why}`)
+      },
+    })
+  report.checks.push(...servers)
+  // Templates point localhost at this device; anything else is the sender's.
+  const hosts = (mapOf(doc, 'hosts')?.items ?? []).filter(({ value }) => !loopback(value))
+  if (hosts.length > 0) {
+    const names = firstFew(
+      hosts.map(({ key }) => keyOf(key)),
+      '个域名',
+    )
     report.checks.push(`Hosts 自定义了 ${names} 的解析，请检查是否包含内网或私人服务器地址`)
   }
 }

@@ -8,6 +8,8 @@ import (
 	"net/netip"
 	"path"
 	"strings"
+
+	"github.com/imbytecat/mio/internal/spell"
 )
 
 // Names are the databases there are, by the keys Clash has for them.
@@ -73,32 +75,5 @@ func (c Categories) Nearest(code string) string {
 	if rest := strings.TrimPrefix(code, "geosite:"); c[rest] != nil {
 		return rest
 	}
-	best, least := "", len(code)/3+1
-	for _, other := range c.Codes() {
-		if d := distance(code, other); d < least {
-			best, least = other, d
-		}
-	}
-	return best
-}
-
-// distance counts the letters to add, drop or change to turn a into b.
-func distance(a, b string) int {
-	row := make([]int, len(b)+1)
-	for j := range row {
-		row[j] = j
-	}
-	for i := range len(a) {
-		diagonal := row[0]
-		row[0] = i + 1
-		for j := range len(b) {
-			change := diagonal
-			if a[i] != b[j] {
-				change++
-			}
-			diagonal = row[j+1]
-			row[j+1] = min(change, row[j]+1, diagonal+1)
-		}
-	}
-	return row[len(b)]
+	return spell.Nearest(code, c.Codes())
 }

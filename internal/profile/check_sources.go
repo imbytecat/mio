@@ -2,151 +2,208 @@ package profile
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"go.yaml.in/yaml/v3"
 
 	"github.com/imbytecat/mio/internal/geo"
+	"github.com/imbytecat/mio/internal/node"
 	"github.com/imbytecat/mio/internal/rule"
 	"github.com/imbytecat/mio/internal/yaml/tree"
 )
 
-// CheckSources checks what the config takes from the Geo databases and its
-// rule sets, as far as src has them. Mihomo loads nothing at all of a config
-// with a GEOSITE category it cannot find, while a country it cannot find
-// matches nothing, unless it reads countries from geoip.dat.
-func (c *Config) CheckSources(src Sources) []Diagnostic {
-	countries, elsewhere := "warning", src.OtherCountries
-	if isOn(tree.Lookup(c.Section("mihomo"), "geodata-mode")) {
+// mentions checks what the settings name besides DNS servers: outbounds, rule
+// sets and sub-rules.
+func (d *checker) mentions() {
+	d.c.eachText(func(path []any, text *yaml.Node, is *syntax) {
+		where, name := d.c.called(path...), ""
+		if is.outbound != nil {
+			name = is.outbound(text.Value)
+		}
+		switch {
+		case is == rulesText && d.c.subRule(text.Value) == nil:
+			d.add("error", text.Line, fmt.Sprintf("%s：子规则「%s」不存在", where, text.Value), path...)
+		case is != serverText && is != bootstrapText && name != "":
+			d.outbound(name, text.Line, fmt.Sprintf("%s：出口「%s」不存在", where, name), path...)
+		}
+		if is.sets == nil {
+			return
+		}
+		for _, r := range is.rules(text.Value) {
+			if r.Type == "RULE-SET" {
+				d.setting(r.Value, text.Line, where, is.addresses, path...)
+			}
+		}
+	})
+	for _, p := range d.c.ProxyProviders {
+		for _, n := range d.c.Nodes[p.Name] {
+			if name := node.Str(n.node["target-sub-rule"]); name != "" && d.c.subRule(name) == nil {
+				d.add("warning", p.Line, fmt.Sprintf("来源「%s」的节点「%s」指定的子规则「%s」不存在，会改用普通规则", p.Name, n.As, name), "proxy-providers", p.Name)
+			}
+		}
+	}
+}
+
+// setting checks a rule set that a setting goes by, for the addresses in it or
+// for the names.
+func (d *checker) setting(name string, line int, where string, addresses bool, path ...any) {
+	p := d.c.RuleProvider(name)
+	if p == nil {
+		d.add("error", line, fmt.Sprintf("%s：规则集「%s」不存在", where, name), path...)
+		return
+	}
+	set, err := d.src.RuleSet(*p)
+	if err != nil {
+		return // The library says so.
+	}
+	if addresses && !set.HasAddresses() {
+		d.add("warning", line, fmt.Sprintf("%s：规则集「%s」不包含 IP 网段，在这里不起作用", where, name), path...)
+	} else if !addresses && set.OnlyAddresses() {
+		d.add("warning", line, fmt.Sprintf("%s：规则集「%s」只包含 IP 地址，不会匹配任何域名", where, name), path...)
+	}
+}
+
+// categories checks those of the Geo databases a config names, as far as src
+// has these. Mihomo loads nothing at all of a config with a GEOSITE category
+// it cannot find, while a country it cannot find matches nothing, unless it
+// reads countries from geoip.dat.
+func (d *checker) categories() {
+	countries, elsewhere := "warning", d.src.OtherCountries
+	if isOn(d.c.setting("geodata-mode")) {
 		countries, elsewhere = "error", false
 	}
-	var out []Diagnostic
-	for _, u := range c.geoUses() {
-		var list geo.Categories
-		level := "error"
-		if u.kind == "GEOSITE" {
-			db, err := src.GeoSite()
-			if err != nil {
-				continue
-			}
-			list = db.Categories
-		} else if !elsewhere {
-			db, err := src.GeoIP()
-			if err != nil {
-				continue
-			}
-			list, level = db.Categories, countries
-		} else {
-			continue
-		}
-		code := strings.ToLower(strings.TrimSpace(u.code))
-		if _, ok := list[code]; ok {
-			continue
-		}
-		msg := fmt.Sprintf("%s 分类「%s」不存在", u.kind, u.code)
-		if meant := list.Nearest(code); meant != "" {
-			msg += "，是否应为「" + meant + "」？"
-		}
-		out = append(out, Diagnostic{Level: level, Path: u.path, Line: u.line, Message: msg})
-	}
-	for _, use := range c.nameUses() {
-		p := c.RuleProvider(use.Value)
-		if use.Type != "RULE-SET" || p == nil {
-			continue
-		}
-		if set, err := src.RuleSet(*p); err == nil && set.OnlyAddresses() {
-			out = append(out, Diagnostic{Level: "warning", Path: use.path, Line: use.line,
-				Message: fmt.Sprintf("规则集「%s」只包含 IP 地址，用在 %s 中不会匹配任何域名", use.Value, use.setting())})
-		}
-	}
-	return out
-}
-
-// geoUse is a place where a config names a category.
-type geoUse struct {
-	// kind is GEOSITE or GEOIP.
-	kind, code string
-	path       []any
-	line       int
-}
-
-// geoUses lists the categories that rules and DNS settings name, as far as
-// clients look at them.
-func (c *Config) geoUses() []geoUse {
-	var out []geoUse
-	add := func(r rule.Rule, line int, path []any) {
+	look := func(r rule.Rule, line int, path []any) {
 		for r := range r.All() {
-			switch code := strings.TrimPrefix(r.Value, "!"); {
+			var list geo.Categories
+			level, code := "error", strings.TrimPrefix(r.Value, "!")
+			switch {
 			case r.Type == "GEOSITE":
 				// Attributes pick a part of a category, which may be empty.
 				code, _, _ = strings.Cut(code, "@")
-				out = append(out, geoUse{"GEOSITE", code, path, line})
-			case (r.Type == "GEOIP" || r.Type == "SRC-GEOIP") && geo.Local(code) == nil:
-				out = append(out, geoUse{"GEOIP", code, path, line})
+				if db, err := d.src.GeoSite(); err == nil {
+					list = db.Categories
+				}
+			case (r.Type == "GEOIP" || r.Type == "SRC-GEOIP") && geo.Local(code) == nil && !elsewhere:
+				if db, err := d.src.GeoIP(); err == nil {
+					list, level = db.Categories, countries
+				}
+			}
+			key := strings.ToLower(strings.TrimSpace(code))
+			if _, ok := list[key]; ok || list == nil {
+				continue
+			}
+			msg := fmt.Sprintf("%s 分类「%s」不存在", strings.TrimPrefix(r.Type, "SRC-"), code)
+			if meant := list.Nearest(key); meant != "" {
+				msg += "，是否应为「" + meant + "」？"
+			}
+			d.add(level, line, msg, path...)
+		}
+	}
+	d.c.eachCondition(look)
+}
+
+// eachCondition goes through what Mihomo compares connections and names with,
+// in rules and settings.
+func (c *Config) eachCondition(fn func(r rule.Rule, line int, path []any)) {
+	c.eachRule(func(r Rule) {
+		if !r.Disabled && r.Err == "" {
+			fn(r.Condition, r.Line, r.Path)
+		}
+	})
+	c.eachText(func(path []any, text *yaml.Node, is *syntax) {
+		if is.rules != nil {
+			for _, r := range is.rules(text.Value) {
+				fn(r, text.Line, path)
 			}
 		}
-	}
-	for _, r := range c.Rules {
-		if !r.Disabled && r.Err == "" {
-			add(r.Condition, r.Line, r.Path)
+	})
+}
+
+// Need is a Geo database that a device does not load a config without, and
+// what in the config asks for it first.
+type Need struct {
+	Database string
+	Line     int
+	Path     []any
+}
+
+// Needs are the Geo databases devices need for a config.
+func (c *Config) Needs() []Need {
+	var out []Need
+	add := func(database string, line int, path []any) {
+		if !slices.ContainsFunc(out, func(n Need) bool { return n.Database == database }) {
+			out = append(out, Need{database, line, path})
 		}
 	}
-	for _, use := range c.nameUses() {
-		add(use.Rule, use.line, use.path)
+	countries := "mmdb"
+	if isOn(c.setting("geodata-mode")) {
+		countries = "geoip"
 	}
-	if len(tree.Items(c.setting("dns", "fallback"))) > 0 {
-		for i, n := range tree.Items(c.setting("dns", "fallback-filter", "geosite")) {
-			add(rule.Rule{Type: "GEOSITE", Value: textOf(n)}, n.Line, []any{"dns", "fallback-filter", "geosite", i})
+	c.eachCondition(func(r rule.Rule, line int, path []any) {
+		for r := range r.All() {
+			switch r.Type {
+			case "GEOSITE":
+				add("geosite", line, path)
+			case "GEOIP", "SRC-GEOIP":
+				if code, _ := geo.Code(r.Value); code != "lan" {
+					add(countries, line, path)
+				}
+			case "IP-ASN", "SRC-IP-ASN":
+				add("asn", line, path)
+			}
 		}
-		if n := c.setting("dns", "fallback-filter", "geoip-code"); !empty(n) {
-			add(rule.Rule{Type: "GEOIP", Value: textOf(n)}, n.Line, []any{"dns", "fallback-filter", "geoip-code"})
+	})
+	// Mihomo compares what the first servers say with a country, unless told not
+	// to.
+	if list := c.setting("dns", "fallback"); len(tree.Items(list)) > 0 {
+		if by := c.setting("dns", "fallback-filter", "geoip"); tree.IsNull(by) || isOn(by) {
+			add(countries, list.Line, []any{"dns", "fallback"})
 		}
 	}
 	return out
 }
 
-// nameUse is a condition on names in a setting.
-type nameUse struct {
-	rule.Rule
-	path []any
-	line int
+// ruleSetRefs names the rule-providers the config refers to: in rules,
+// disabled ones included, and in settings, whether they do anything or not.
+func (c *Config) ruleSetRefs() map[string]bool {
+	used := map[string]bool{}
+	c.eachRule(func(r Rule) {
+		for _, name := range r.providers() {
+			used[name] = true
+		}
+	})
+	eachText(settings, c.root, nil, func(_ []any, text *yaml.Node, is *syntax) {
+		if is.sets != nil {
+			for _, r := range is.rules(text.Value) {
+				if r.Type == "RULE-SET" {
+					used[r.Value] = true
+				}
+			}
+		}
+	})
+	return used
 }
 
-// setting is the name of the setting it is in.
-func (u nameUse) setting() string { return joined(u.path[:len(u.path)-1]) }
-
-// nameUses lists the names that DNS settings are about, as far as clients
-// look at them, and those Mihomo's sniffer goes by.
-func (c *Config) nameUses() []nameUse {
-	var out []nameUse
-	add := func(n *yaml.Node, path ...any) {
-		for _, r := range DomainRules(textOf(n)) {
-			out = append(out, nameUse{r, path, n.Line})
-		}
-	}
-	for part, sniffer := range tree.Pairs(c.Section("mihomo")) {
-		for key, list := range tree.Pairs(sniffer) {
-			if at := plainKey(part.Value) + "." + plainKey(key.Value); at != "sniffer.force-domain" && at != "sniffer.skip-domain" {
-				continue
-			}
-			for i, n := range tree.Items(list) {
-				add(n, "mihomo", part.Value, key.Value, i)
+// loops of sub-rules that send connections through each other.
+func (c *Config) ruleLoops() []Diagnostic {
+	next, at := links{}, map[string]Rule{}
+	var names []string
+	for _, l := range c.SubRules {
+		names = append(names, l.Name)
+		for _, r := range l.Rules {
+			if r.List != "" && !r.Disabled && r.Err == "" {
+				next[l.Name] = append(next[l.Name], r.List)
+				if _, ok := at[l.Name+"\n"+r.List]; !ok {
+					at[l.Name+"\n"+r.List] = r
+				}
 			}
 		}
 	}
-	for key := range tree.Pairs(c.setting("dns", "nameserver-policy")) {
-		add(key, "dns", "nameserver-policy", key.Value)
-	}
-	if !strings.EqualFold(textOf(c.setting("dns", "enhanced-mode")), "fake-ip") {
-		return out
-	}
-	ruled := strings.EqualFold(textOf(c.setting("dns", "fake-ip-filter-mode")), "rule")
-	for i, n := range tree.Items(c.setting("dns", "fake-ip-filter")) {
-		if !ruled {
-			add(n, "dns", "fake-ip-filter", i)
-		} else if r := ParseRule(textOf(n)); r.Err == "" {
-			out = append(out, nameUse{r.Condition, []any{"dns", "fake-ip-filter", i}, n.Line})
-		}
+	var out []Diagnostic
+	for _, way := range next.loops(names) {
+		r := at[way[0]+"\n"+way[1]]
+		out = append(out, Diagnostic{Level: "error", Path: r.Path, Line: r.Line, Message: "子规则循环调用：" + strings.Join(way, " → ")})
 	}
 	return out
 }

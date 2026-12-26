@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -83,6 +84,25 @@ func TestProcess(t *testing.T) {
 	all, _ := Process(nodes, Processing{})
 	if len(all) != 5 || slices.ContainsFunc(all, func(o Outcome) bool { return o.Node == nil }) {
 		t.Errorf("no filters: %+v", all)
+	}
+}
+
+// What a profile sets for all nodes goes to those that know it, as others would
+// only have a line more.
+func TestProcessExtra(t *testing.T) {
+	nodes := []Node{{"name": "A", "type": "hysteria2", "up": "10 Mbps"}, {"name": "B", "type": "ss"}}
+	p := Processing{Extra: map[string]any{"up": "50 Mbps", "ip-version": "ipv4", "udp-over-tcp": true}}
+	out, err := Process(nodes, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []Node{{"name": "A", "type": "hysteria2", "up": "50 Mbps", "ip-version": "ipv4"},
+		{"name": "B", "type": "ss", "ip-version": "ipv4", "udp-over-tcp": true}}
+	if got := Kept(out); !reflect.DeepEqual(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+	if p.Same(Processing{}) || !p.Same(p) {
+		t.Error("compared without it")
 	}
 }
 
