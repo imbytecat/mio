@@ -18,13 +18,24 @@ import { typeLabel } from './node'
 import { QuickImport } from './quick-import'
 import { SkippedNodes } from './skipped'
 
+/** What is in the box, and in no list yet. */
+export interface Box {
+  text: string
+  /** It is recognised at once and added without asking. */
+  pasted: boolean
+}
+
+export const EMPTY: Box = { text: '', pasted: false }
+
 /**
  * Takes share links, Base64 subscriptions or Clash nodes. What is pasted
  * is added as soon as it is recognised, with a way back; what is typed
  * waits for the button.
  */
 export function PasteBox({
-  initialText,
+  box,
+  invalid,
+  onBox,
   taken,
   autoFocus,
   placeholder,
@@ -33,8 +44,9 @@ export function PasteBox({
   onRemove,
   onSubscribe,
 }: {
-  /** Pasted elsewhere, and to be recognised here. */
-  initialText: string
+  box: Box
+  invalid: boolean
+  onBox: (box: Box) => void
   /** Names the nodes added must not have. */
   taken: string[]
   autoFocus: boolean
@@ -50,9 +62,7 @@ export function PasteBox({
    */
   onSubscribe: ((url: string) => void) | undefined
 }) {
-  const [input, setInput] = useState(initialText)
-  // A paste is recognised at once and added without asking.
-  const [pasted, setPasted] = useState(Boolean(initialText))
+  const { text: input, pasted } = box
   const [added, setAdded] = useState<{
     keys: number[]
     skipped: Skipped[]
@@ -85,12 +95,11 @@ export function PasteBox({
       text: input,
       format: data.format,
     })
-    setInput('')
-    setPasted(false)
+    onBox(EMPTY)
   }
   const recognised = useEffectEvent(() => {
     if (data && data.proxies.length > 0) add()
-    else setPasted(false)
+    else onBox({ text: input, pasted: false })
   })
   useEffect(() => {
     if (pasted && data) recognised()
@@ -103,7 +112,7 @@ export function PasteBox({
   const undo = () => {
     if (!added) return
     onRemove(added.keys)
-    setInput(added.text)
+    onBox({ text: added.text, pasted: false })
     setAdded(null)
   }
 
@@ -177,12 +186,12 @@ export function PasteBox({
         value={input}
         autoFocus={autoFocus}
         aria-label="分享链接或节点配置"
-        onPaste={() => setPasted(true)}
-        onDrop={() => setPasted(true)}
+        aria-invalid={invalid || undefined}
+        onPaste={() => onBox({ text: input, pasted: true })}
+        onDrop={() => onBox({ text: input, pasted: true })}
         onChange={(e) => {
-          setPasted(isPasted(e, input))
+          onBox({ text: e.target.value, pasted: isPasted(e, input) })
           setAdded(null)
-          setInput(e.target.value)
         }}
         placeholder={placeholder}
         className="min-h-[4.5rem] font-mono text-[12.5px] break-all"
@@ -190,8 +199,7 @@ export function PasteBox({
       {status}
       <QuickImport
         onText={(text) => {
-          setInput(text)
-          setPasted(true)
+          onBox({ text, pasted: true })
           setAdded(null)
         }}
       >

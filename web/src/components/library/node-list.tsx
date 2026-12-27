@@ -20,7 +20,7 @@ import {
 } from './model'
 import { address, typeLabel, type NodeSummary } from './node'
 import { NodeFields } from './node-fields'
-import { PasteBox } from './paste-box'
+import { PasteBox, type Box } from './paste-box'
 
 const DOCS = 'https://wiki.metacubex.one/config/proxies/'
 
@@ -164,21 +164,26 @@ export function NodeList({
   nodes,
   draft,
   check,
-  pasted,
+  box,
+  invalid,
   adding,
   onNodes,
   onDraft,
+  onBox,
   onSubscribe,
 }: {
   nodes: SetNode[]
   draft: Draft | null
   check: DraftCheck | null
-  /** Pasted elsewhere, and to be recognised here. */
-  pasted: string
+  /** What is still to be added. */
+  box: Box
+  /** Something about the list is to be put right in the box. */
+  invalid: boolean
   /** For a new source, where writing the first node is a choice of its own. */
   adding: boolean
   onNodes: (change: (nodes: SetNode[]) => SetNode[]) => void
   onDraft: (draft: Draft | null) => void
+  onBox: (box: Box) => void
   /** Takes a subscription link pasted among the nodes. */
   onSubscribe: ((url: string) => void) | undefined
 }) {
@@ -256,7 +261,9 @@ export function NodeList({
         </div>
       )}
       <PasteBox
-        initialText={pasted}
+        box={box}
+        invalid={invalid}
+        onBox={onBox}
         taken={taken}
         autoFocus={adding}
         placeholder={

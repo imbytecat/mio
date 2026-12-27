@@ -48,6 +48,7 @@ import {
 import { blankNode, type Mistake } from './node'
 import { NodeFields } from './node-fields'
 import { NODE_EDITOR, NodeList } from './node-list'
+import { EMPTY, type Box } from './paste-box'
 import { NodesPreview, PreviewLine, usePreview } from './preview'
 import { QuickImport } from './quick-import'
 import { DownloadFold, ProcessingFolds } from './source-fields'
@@ -145,25 +146,24 @@ export function SourceSheet({
     if (saved) all[mode].draft = editing ? draftOf(editing) : null
     return all
   })
-  /** Pasted where a subscription link goes, and is none. */
-  const [pasted, setPasted] = useState(isHTTP(start) ? '' : start)
+  // Nodes that are still to be recognised, or to be added.
+  const [box, setBox] = useState<Box>(() => (isHTTP(start) ? EMPTY : { text: start, pasted: true }))
   // The set of the library the nodes go into, instead of a new one.
   const [into, setInto] = useState('')
   const [touched, setTouched] = useState(false)
   const { around, refuse } = useRefusal<HTMLFormElement>()
-  // What the server did not save it for.
+  // What the server did not save it for, until something is changed.
   const [denied, setDenied] = useState<Errors>({})
   // What it has against a node, as long as that is written the same.
   const [unfit, setUnfit] = useState<{ text: string; mistake: Mistake } | null>(null)
 
   const subscription = mode === 'subscription'
   const { edits, draft } = entries[mode]
-  const setEntry = (next: (entry: Entry) => Partial<Entry>) =>
-    setEntries((all) => ({ ...all, [mode]: { ...all[mode], ...next(all[mode]) } }))
-  const change = (edit: Partial<SourceForm>) => {
+  const setEntry = (next: (entry: Entry) => Partial<Entry>) => {
     setDenied({})
-    setEntry((e) => ({ edits: edited(e.edits, edit) }))
+    setEntries((all) => ({ ...all, [mode]: { ...all[mode], ...next(all[mode]) } }))
   }
+  const change = (edit: Partial<SourceForm>) => setEntry((e) => ({ edits: edited(e.edits, edit) }))
   const setDraft = (draft: Draft | null) => setEntry(() => ({ draft }))
 
   const initial = useMemo(() => saved ?? blankForm(mode, notices), [saved, mode, notices])
@@ -198,8 +198,10 @@ export function SourceSheet({
     const form = { ...edited(initial, edits), nodes }
     if (edits.name !== undefined || (saved && !alone(saved))) return form
     // What was typed for a node on its own stays, also when it is taken.
-    return single ? { ...form, name: nodes[0]?.summary.name ?? '' } : named(form, others)
-  }, [initial, edits, nodes, saved, single, others])
+    if (single) return { ...form, name: nodes[0]?.summary.name ?? '' }
+    // In a set, a node keeps its name whatever sources there are.
+    return named(form, set ? [] : others)
+  }, [initial, edits, nodes, saved, single, set, others])
 
   // Share links have to be recognised before there is anything to save.
   const chosen = saved !== null || mode !== 'import' || listed.length > 0 || draft !== null
@@ -219,6 +221,8 @@ export function SourceSheet({
     else if (changed(draft) || mistake === unfit?.mistake)
       errors.nodes = '正在编辑的节点有误，请先修正'
   }
+  if (mode === 'import' && box.text.trim())
+    errors.nodes ??= '输入框中的内容还没有添加到列表，请先添加或清空'
   const broken = set ? {} : unreadable(preview.error)
   Object.assign(errors, broken, denied)
   // A node on its own has a field for its name, and is all there is to be wrong.
@@ -232,14 +236,17 @@ export function SourceSheet({
   const valid = chosen && Object.keys(errors).length === 0
   const shown: Errors = touched ? errors : broken
 
-  const open = (next: AddMode, text = '') => {
+  const open = (next: AddMode) => {
     setMode(next)
-    setPasted(text)
     setTouched(false)
     setDenied({})
   }
   /** A link goes where links go, anything else is taken for nodes. */
-  const take = (text: string) => (isHTTP(text) ? change({ url: text }) : open('import', text))
+  const take = (text: string) => {
+    if (isHTTP(text)) return change({ url: text })
+    setBox({ text, pasted: true })
+    open('import')
+  }
 
   /** Opens the node the server does not take, at what is wrong with it; false when it is none of these. */
   const reopen = (err: unknown): boolean => {
@@ -300,6 +307,7 @@ export function SourceSheet({
   }
 
   const unsaved = () =>
+    box.text.trim() !== '' ||
     MODES.some(({ value: mode }) => {
       const { edits, draft } = entries[mode]
       return changed(draft) || alters(saved ?? blankForm(mode, notices), edits)
@@ -351,10 +359,12 @@ export function SourceSheet({
             nodes={listed}
             draft={draft}
             check={check}
-            pasted={pasted}
+            box={box}
+            invalid={Boolean(shown.nodes) && !mistake}
             adding={!saved}
             onNodes={setNodes}
             onDraft={setDraft}
+            onBox={setBox}
             onSubscribe={
               saved || chosen
                 ? undefined
@@ -363,6 +373,7 @@ export function SourceSheet({
                       ...all,
                       subscription: { edits: { ...all.subscription.edits, url }, draft: null },
                     }))
+                    setBox(EMPTY)
                     open('subscription')
                   }
             }
@@ -374,10 +385,7 @@ export function SourceSheet({
             text={draft.text}
             mistake={touched ? flaw : undefined}
             creating={draft.creating}
-            onChange={(text) => {
-              setDenied({})
-              setDraft({ ...draft, text })
-            }}
+            onChange={(text) => setDraft({ ...draft, text })}
           />
         )
       )}
@@ -386,7 +394,10 @@ export function SourceSheet({
         <Field label="保存到" hint={set && usedBy(set.users)}>
           <Select
             value={set?.id ?? ''}
-            onChange={setInto}
+            onChange={(id) => {
+              setDenied({})
+              setInto(id)
+            }}
             options={[
               { value: '', label: '新的来源' },
               ...sets.map((s) => ({ value: s.id, label: s.name })),
