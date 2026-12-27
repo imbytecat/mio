@@ -312,9 +312,29 @@ rules:
       named: [],
       slots: ['A', 'B', 'C'],
       ruleSets: [],
-      removed: ['x-spare（订阅地址）', 'rule-providers 中的 header'],
+      removed: [
+        'x-auth',
+        'x-spare（订阅地址）',
+        'x-url',
+        'x-ss（节点）',
+        'x-password',
+        'rule-providers 中的 header',
+      ],
       checks: [],
     })
+  })
+
+  it('names the settings that go because something private was made of them', () => {
+    const { yaml, report } = share(`secret: &one hunter2
+interface-name: &two hunter3
+global-ua: mio
+proxies:
+  - {name: A, type: socks5, server: a.test, port: 1, username: *two, password: *one}
+rules:
+  - MATCH,DIRECT
+`)
+    expect(yaml).toBe('global-ua: mio\nrules:\n  - MATCH,DIRECT\n')
+    expect(report.removed).toEqual(['secret（控制接口密码）', 'interface-name'])
   })
 
   it('finds what went wherever it is used again', () => {

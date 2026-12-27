@@ -39,7 +39,7 @@ export interface ShareReport {
   slots: string[]
   /** Sets of the rule library written out. */
   ruleSets: string[]
-  /** Settings that hold passwords or keys. */
+  /** Settings that were private, or that something private was made of. */
   removed: string[]
   /** What may still be private, or stops working without the nodes. */
   checks: string[]
@@ -195,14 +195,6 @@ function dropPrivate(
       return true
     }
 
-    // Something taken out was made of it. What a setting of the config holds
-    // is looked at one by one.
-    if (sources.has(value)) {
-      if (!isSection(top)) return true
-      if (isScalar(value)) return lose()
-    }
-    // It says again what went somewhere else.
-    if (originsOf(shared, value).some((origin) => sources.has(origin))) return lose()
     const secret = path.length === 1 && SECRETS.get(name)
     // An empty setting is not news.
     if (secret) return isBlank(value) || lose(`${where}（${secret}）`)
@@ -212,6 +204,11 @@ function dropPrivate(
       if (isNode(value)) return lose(`${where}（节点）`)
       if (isSubscription(value)) return lose(`${where}（订阅地址）`)
     }
+    // Something taken out was made of it. What a setting of the config holds
+    // is looked at one by one.
+    if (sources.has(value) && (isScalar(value) || !isSection(top))) return lose()
+    // It says again what went somewhere else.
+    if (originsOf(shared, value).some((origin) => sources.has(origin))) return lose()
     if (isScalar(value)) {
       const text = str(value)
       const header = /^headers?$/.test(parent)
