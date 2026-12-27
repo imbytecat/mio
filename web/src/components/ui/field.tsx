@@ -68,9 +68,11 @@ export function useRefusal<E extends HTMLElement>(error: unknown = null) {
   useEffect(() => {
     if (refusals === 0 && !error) return
     const field = around.current?.querySelector<HTMLElement>('[aria-invalid="true"]')
-    field?.focus()
+    field?.focus({ preventScroll: true })
     if (field instanceof HTMLInputElement) field.select()
-    if (!field) around.current?.querySelector('[data-problem]')?.scrollIntoView({ block: 'center' })
+    // In the middle, there is room for what is said under a field.
+    const wrong = field ?? around.current?.querySelector('[data-problem]')
+    wrong?.scrollIntoView({ block: 'center' })
   }, [refusals, error])
   return { around, refuse }
 }

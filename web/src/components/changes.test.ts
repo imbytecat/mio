@@ -41,6 +41,14 @@ it('counts the rules inside groups, and the groups by themselves', () => {
   expect(changes('', base)).toEqual(['3 项分流规则', '1 项规则分组'])
 })
 
+it('says nothing about lists that are empty before and after', () => {
+  expect(changes('mode: rule\n', 'mode: rule\nrules:\n  - MATCH,DIRECT\n')).toEqual([
+    '分流规则 · 新增 1',
+  ])
+  expect(changes('mode: rule\nproxies: []\n', 'mode: rule\n')).toEqual(['格式或注释'])
+  expect(changes('', 'proxies: []\nrules:\n  - MATCH,DIRECT\n')).toEqual(['1 项分流规则'])
+})
+
 it('names what is one thing, however many settings it has', () => {
   expect(
     changes('mode: rule\n', 'mode: rule\nsniffer: {enable: true, parse-pure-ip: false}\n'),

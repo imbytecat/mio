@@ -1,12 +1,17 @@
-import { Command as C } from 'cmdk'
+import { Command as C, defaultFilter } from 'cmdk'
 import { SearchIcon } from 'lucide-react'
 import type { ComponentProps } from 'react'
 
 import { cn } from '@/lib/utils'
 
+/** An item with keywords is found by those: what tells it from the others is not on the screen. */
+const byKeywords: typeof defaultFilter = (value, search, keywords) =>
+  defaultFilter(keywords?.length ? keywords.join(' ') : value, search)
+
 export function Command({ className, ...props }: ComponentProps<typeof C>) {
   return (
     <C
+      filter={byKeywords}
       className={cn(
         'flex h-full w-full flex-col overflow-hidden rounded-lg bg-popover text-popover-foreground',
         className,

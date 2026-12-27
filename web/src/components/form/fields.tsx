@@ -436,7 +436,8 @@ export function ChoiceRow<V extends string>({
     !locked && set && (unknown || current !== def)
       ? () => commit(path, undefined, `${label}：恢复默认`)
       : null
-  const shown = typeof hint === 'function' ? hint(current) : hint
+  // What is none of the options does not work like the default.
+  const shown = typeof hint !== 'function' ? hint : unknown ? null : hint(current)
 
   return (
     <Row path={path} label={label} hint={shown} group={segmented} onReset={reset}>

@@ -130,10 +130,13 @@ function Row({
   )
 }
 
+/** A name as the browser shows it, and so as it gets typed. */
+const shown = (name: string) => name.trim().replace(/\s+/g, ' ')
+
 /** Deletes a profile once its name is typed. */
 function DeleteProfile({ profile, onClose }: { profile: ProfileInfo; onClose: () => void }) {
   const [typed, setTyped] = useState('')
-  const confirmed = typed.trim() === profile.name
+  const confirmed = shown(typed) === shown(profile.name)
   const remove = useMutation({
     mutationFn: async () => {
       // Settle any pending autosave first so it can't race the delete.

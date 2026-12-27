@@ -81,8 +81,10 @@ export function changes(before: string, after: string) {
   for (const key of new Set([...a.keys(), ...b.keys()])) {
     const prev = a.get(key) ?? []
     const next = b.get(key) ?? []
+    const label = Object.hasOwn(labels, key) ? labels[key] : undefined
+    // A list with nothing in it is as good as none.
     if (
-      a.has(key) === b.has(key) &&
+      (label || a.has(key) === b.has(key)) &&
       prev.length === next.length &&
       prev.every((v, i) => v.signature === next[i]?.signature)
     )
@@ -91,7 +93,6 @@ export function changes(before: string, after: string) {
       summary.push(settings[key]!)
       continue
     }
-    const label = Object.hasOwn(labels, key) ? labels[key] : undefined
     if (!label) {
       other++
       continue
