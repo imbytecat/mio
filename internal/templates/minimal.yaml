@@ -67,9 +67,6 @@ proxy-groups:
     type: url-test
     include-all: true
     filter: "🇺🇸|美国|美國|美西|美东|美東|洛杉矶|洛杉磯|圣何塞|硅谷|西雅图|芝加哥|纽约|紐約|达拉斯|[广深沪京]美|United ?States|(?<!(?:South|Latin|Central) ?)America|Los ?Angeles|San ?Jose|Silicon ?Valley|Seattle|Chicago|New ?York|Dallas|UNITED ?STATES|(?<!(?:SOUTH|LATIN|CENTRAL) ?)AMERICA|LOS ?ANGELES|SAN ?JOSE|SILICON ?VALLEY|SEATTLE|CHICAGO|NEW ?YORK|DALLAS|(?<![A-Za-z])(?:US|USA)(?![A-Za-z])"
-  - name: 默认出口
-    type: select
-    proxies: [ 🚀 节点选择, DIRECT ]
 
 rules:
   - name: 局域网与本机
@@ -87,4 +84,4 @@ rules:
     rules:
       - GEOSITE,cn,DIRECT
       - GEOIP,CN,DIRECT
-  - MATCH,默认出口
+  - MATCH,🚀 节点选择
