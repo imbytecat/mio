@@ -1,5 +1,4 @@
-# 简洁配置支持自动测速和地区分组。中国大陆流量默认直连，其余流量使用代理。
-# 在「节点」页添加订阅。地区策略组根据节点名称中的地区标识自动筛选成员。
+# 国内直连，其余使用代理。
 
 mixed-port: 7890
 allow-lan: false
@@ -22,7 +21,7 @@ sniffer:
     HTTP:
       ports: [ 80, 8080-8880 ]
 
-# 域名使用境内 DoH 解析。已知的境外域名换用境外 DoH，查询遵循分流规则。
+# 默认使用国内 DNS。境外域名使用境外 DNS，查询也按规则分流。
 dns:
   enable: true
   ipv6: false
@@ -35,16 +34,14 @@ dns:
   nameserver-policy:
     "geosite:geolocation-!cn": [ "https://1.1.1.1/dns-query#RULES", "https://8.8.8.8/dns-query#RULES" ]
 
-# 在「节点」页选择当前配置使用的节点来源。
 proxy-providers: {}
 
 proxy-groups:
-  # 手动选择出口，默认使用自动选择。
   - name: 🚀 节点选择
     type: select
     proxies: [ ♻️ 自动选择, 🇭🇰 香港, 🇯🇵 日本, 🇸🇬 新加坡, 🇺🇸 美国, DIRECT ]
     include-all: true
-  # 每 5 分钟测速，切换阈值为 50 毫秒。
+  # 延迟低 50 毫秒以上才切换节点。
   - name: ♻️ 自动选择
     type: url-test
     include-all: true
@@ -70,7 +67,6 @@ proxy-groups:
     type: url-test
     include-all: true
     filter: "🇺🇸|美国|美國|美西|美东|美東|洛杉矶|洛杉磯|圣何塞|硅谷|西雅图|芝加哥|纽约|紐約|达拉斯|[广深沪京]美|United ?States|(?<!(?:South|Latin|Central) ?)America|Los ?Angeles|San ?Jose|Silicon ?Valley|Seattle|Chicago|New ?York|Dallas|UNITED ?STATES|(?<!(?:SOUTH|LATIN|CENTRAL) ?)AMERICA|LOS ?ANGELES|SAN ?JOSE|SILICON ?VALLEY|SEATTLE|CHICAGO|NEW ?YORK|DALLAS|(?<![A-Za-z])(?:US|USA)(?![A-Za-z])"
-  # 处理未匹配其他规则的连接。
   - name: 默认出口
     type: select
     proxies: [ 🚀 节点选择, DIRECT ]
@@ -81,7 +77,7 @@ rules:
       - GEOSITE,private,DIRECT
       - GEOIP,private,DIRECT,no-resolve
   - name: AI
-    note: AI 服务需要固定在支持的地区。
+    note: 需要固定在支持的地区
     rules:
       - GEOSITE,category-ai-!cn,🤖 AI
   - name: 境外网站
