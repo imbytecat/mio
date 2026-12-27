@@ -95,6 +95,13 @@ geoip, cn, direct`,
 		rules:   []string{"DOMAIN-SUFFIX google.com", "DOMAIN-WILDCARD *.only-subs.com", "DOMAIN-SUFFIX x.com"},
 		skipped: []string{"invalid: 不是一行文本"},
 	}, {
+		name: "clash yaml with mistakes",
+		body: "port: 7890\nproxies:\n- name: a\nrules:\r\n- '+.google.com' # comment\r\n\n#- off.com\n- *.wild.test\n\t- DOMAIN,tab.com\n" +
+			"- 'half.com\n- {a: 1}\n- https://\xff\n-\ndns:\n- not.this\npayload:\n  - '.only-subs.com'",
+		format:  "Mihomo",
+		rules:   []string{"DOMAIN-SUFFIX google.com", "DOMAIN-PATTERN *.wild.test", "DOMAIN tab.com", "DOMAIN-WILDCARD *.only-subs.com"},
+		skipped: []string{"invalid: 不是有效的域名", "unsupported: 不支持按网址匹配，只写其中的域名即可", "invalid: 不是一行文本", "invalid: 不是一行文本"},
+	}, {
 		name: "hosts",
 		body: `# StevenBlack
 127.0.0.1 localhost

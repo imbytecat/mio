@@ -278,8 +278,10 @@ func readStructured(body []byte) (*List, error) {
 	if in.Decode(&doc) != nil {
 		doc = document{}
 		if err := yaml.Unmarshal(body, &doc); err != nil {
-			msg, _, _ := strings.Cut(err.Error(), "\n")
-			return nil, errors.New("YAML 格式有误：" + strings.TrimPrefix(msg, "yaml: "))
+			if doc = (document{Payload: readEntries(body)}); len(doc.Payload) == 0 {
+				msg, _, _ := strings.Cut(err.Error(), "\n")
+				return nil, errors.New("YAML 格式有误：" + strings.TrimPrefix(msg, "yaml: "))
+			}
 		}
 	}
 	if len(doc.Rules) > 0 {
@@ -306,6 +308,32 @@ func readStructured(body []byte) (*List, error) {
 	list.Format = "Mihomo"
 	list.Skipped = append(list.Skipped, odd...)
 	return list, nil
+}
+
+// readEntries reads a payload that is no YAML as a whole. Mihomo takes each line
+// of one by itself, so its author may not know of a mistake such as a "*" in
+// front without quotes. A line that is no YAML either is the text it has.
+func readEntries(body []byte) []any {
+	var entries []any
+	inside := false
+	for line := range strings.SplitSeq(strings.ToValidUTF8(string(body), "\ufffd"), "\n") {
+		text := strings.TrimSpace(line)
+		after, entry := strings.CutPrefix(text, "-")
+		switch {
+		case text == "":
+		case structured.MatchString(line):
+			inside = true
+		case inside && entry:
+			var list []any
+			if yaml.Unmarshal([]byte(text), &list) != nil || len(list) != 1 {
+				list = []any{strings.TrimSpace(after)}
+			}
+			entries = append(entries, list[0])
+		case text[0] != '#' && line[0] == text[0]:
+			inside = false
+		}
+	}
+	return entries
 }
 
 // readText reads a list with one rule per line.
