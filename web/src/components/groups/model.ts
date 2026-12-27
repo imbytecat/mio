@@ -239,13 +239,17 @@ export function renameGroup(doc: Doc, shared: Shared, group: GroupRef, to: strin
   else setValue(doc, found.node, 'name', to)
 }
 
-/** Deletes a group: others drop it from their members, and `instead` takes its place elsewhere. */
-export function deleteGroup(doc: Doc, shared: Shared, group: GroupRef, instead: string) {
+/**
+ * Deletes a group: others drop it from their members, and `instead` takes its
+ * place elsewhere. Returns whether it was there.
+ */
+export function deleteGroup(doc: Doc, shared: Shared, group: GroupRef, instead: string): boolean {
   const found = findGroup(doc, group)
-  if (!found) return
+  if (!found) return false
   if (isSole(doc, group.name)) replaceOutbound(doc, shared, group.name, instead)
   const { items } = seqOf(doc, 'proxy-groups')!
   items.splice(items.indexOf(found.node), 1)
+  return true
 }
 
 /** Puts a copy of a group behind it, with its comments and formatting. */

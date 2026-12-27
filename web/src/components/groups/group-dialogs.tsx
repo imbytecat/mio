@@ -19,6 +19,7 @@ import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/menu'
 import { ensureSeq } from '@/lib/config'
 import { misfit, referencesTo } from '@/lib/refs'
+import { useLast } from '@/lib/use-last'
 import { firstFew, formatCount, quotedFew } from '@/lib/utils'
 import { newItem } from '@/lib/yaml/values'
 import { change, undoable, useDoc, useEditor, useOutboundNames } from '@/store/editor'
@@ -29,6 +30,7 @@ import {
   GROUP_TYPES,
   isSole,
   nameProblem,
+  readGroups,
   TYPE_INFO,
   type GroupType,
   type GroupView,
@@ -130,7 +132,10 @@ export function AddGroupDialog({
 // Delete
 
 function DeleteForm({ group, onDone }: { group: GroupView; onDone: () => void }) {
-  const doc = useDoc()
+  const now = useDoc()
+  const there = readGroups(now).some((g) => g.name === group.name)
+  // Without the group it says what it did before: that goes first, then the dialog.
+  const doc = useLast(there ? now : null) ?? now
   const nodes = useEditor((s) => s.inspection?.nodes)
   const sole = isSole(doc, group.name)
   const refs = useMemo(() => (sole ? referencesTo(doc, group.name) : []), [doc, sole, group.name])
@@ -147,12 +152,14 @@ function DeleteForm({ group, onDone }: { group: GroupView; onDone: () => void })
   const unfit = instead ? misfit(doc, group.name, instead) : null
 
   const run = () => {
-    const deleted = change(`删除策略组「${group.name}」`, (d, shared) =>
-      deleteGroup(d, shared, group, instead),
-    )
-    if (!deleted) return
+    let found = false
+    const edited = change(`删除策略组「${group.name}」`, (d, shared) => {
+      found = deleteGroup(d, shared, group, instead)
+    })
+    if (!edited) return
     onDone()
-    toast.success(`已删除策略组「${group.name}」`, undoable())
+    if (found) toast.success(`已删除策略组「${group.name}」`, undoable())
+    else toast.error(`策略组「${group.name}」已在其他地方修改或删除`)
   }
 
   return (

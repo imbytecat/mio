@@ -28,12 +28,12 @@ function joinedText(joined: string[], groups: GroupView[]): string {
 
 /** Has the profile use sources; says what that did, or nothing when it could not. */
 export function takeSources(sources: Source[]): string | undefined {
-  let said: string | undefined
-  change(`使用${quotedFew(namesOf(sources), '个来源')}`, (d) => {
+  let said = ''
+  const taken = change(`使用${quotedFew(namesOf(sources), '个来源')}`, (d) => {
     const joined = new Set(sources.flatMap((src) => addSource(d, src).joined))
     said = joinedText([...joined], readGroups(d))
   })
-  return said
+  return taken ? said : undefined
 }
 
 /** Puts a source in the place of one that is missing. */
@@ -73,7 +73,11 @@ export async function drop(name: string) {
     })
     if (!ok) return
   }
-  if (change(`移除「${name}」`, (d, shared) => dropSource(d, shared, name)))
+  let found = false
+  const edited = change(`移除「${name}」`, (d, shared) => {
+    found = dropSource(d, shared, name)
+  })
+  if (edited && found)
     toast.success(`已从当前配置移除「${name}」`, {
       description: '节点库和其他配置不受影响。',
       ...undoable(),

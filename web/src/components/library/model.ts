@@ -101,12 +101,14 @@ export function addSource(d: Doc, src: Source): { name: string; joined: string[]
   return { name, joined: joined.map((g) => g.name) }
 }
 
-/** Stops a profile using a provider, in its groups too. */
-export function dropSource(d: Doc, shared: Shared, name: string) {
+/** Stops a profile using a provider, in its groups too. Returns whether it did. */
+export function dropSource(d: Doc, shared: Shared, name: string): boolean {
+  if (!findKeyed(d, 'proxy-providers', name)) return false
   removeProviderUse(d, shared, name)
   const providers = mapOf(d, 'proxy-providers')
   if (providers && takeFrom(providers, (pair) => keyOf(pair.key) === name))
     root(d).delete('proxy-providers')
+  return true
 }
 
 /**

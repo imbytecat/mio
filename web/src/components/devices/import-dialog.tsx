@@ -68,10 +68,17 @@ export function ImportDialog({ device: asked, onClose }: { device: Device; onClo
   const { open, name, published } = useProfileOf(asked)
   const openPublish = usePublish((s) => s.setOpen)
   const [since] = useState(asked.lastVisit?.at ?? 0)
-  const device =
-    useQuery({ ...queries.devices(asked.profileId), refetchInterval: 3000 }).data?.find(
-      (d) => d.id === asked.id,
-    ) ?? asked
+  const devices = useQuery({ ...queries.devices(asked.profileId), refetchInterval: 3000 }).data
+  const device = devices ? devices.find((d) => d.id === asked.id) : asked
+  if (!device)
+    return (
+      <DialogContent className="max-w-sm">
+        <DialogHeader>
+          <DialogTitle className="wrap-anywhere">「{asked.name}」已不在列表中</DialogTitle>
+          <DialogDescription>设备已删除，或已改用其他配置。</DialogDescription>
+        </DialogHeader>
+      </DialogContent>
+    )
   const address = configURL(device.token)
   // Other devices get nowhere with the address of this one.
   const here = isLoopback()
