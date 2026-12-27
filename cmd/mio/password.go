@@ -46,9 +46,9 @@ func readPassword(input *os.File) (string, error) {
 
 func resetPassword(args []string) error {
 	flags := flag.NewFlagSet("mio reset-password", flag.ExitOnError)
-	dir := flags.String("data", defaultDataDir, "Mio 数据目录")
+	dir := dataFlag(flags)
 	flags.Usage = func() {
-		fmt.Fprintln(os.Stderr, "用法：mio reset-password [-data 数据目录]\n重置管理员密码，退出所有登录并撤销全部 MCP 密钥。密码从终端或标准输入读取。")
+		fmt.Fprintln(os.Stderr, "用法：mio reset-password [-data 数据目录]\n重置管理员密码。所有浏览器会退出登录，Agent 需要重新添加。\n密码从终端或标准输入读取。")
 		flags.PrintDefaults()
 	}
 	flags.Parse(args)
@@ -67,6 +67,6 @@ func resetPassword(args []string) error {
 	if err := auth.ResetPassword(st.DB(), password); err != nil {
 		return err
 	}
-	fmt.Println("管理员密码已重置，所有登录已退出，全部 MCP 密钥已撤销。")
+	fmt.Println("管理员密码已重置。所有浏览器已退出登录，Agent 需要重新添加。")
 	return nil
 }

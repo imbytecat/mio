@@ -28,8 +28,6 @@ import (
 
 var version = "dev"
 
-const defaultDataDir = "data"
-
 func panelURL(addr *net.TCPAddr) string {
 	if addr.IP.IsUnspecified() {
 		return fmt.Sprintf("http://127.0.0.1:%d/", addr.Port)
@@ -45,15 +43,20 @@ func main() {
 		return
 	}
 	flag.Usage = func() {
-		fmt.Fprintln(os.Stderr, "用法：mio [选项]，或 mio reset-password [-data 数据目录]")
+		fmt.Fprint(os.Stderr, `用法：
+  mio [选项]
+  mio reset-password    设置新的管理员密码
+
+选项（也可用环境变量 MIO_LISTEN、MIO_DATA、MIO_LOG_LEVEL 和 MIO_LOG_FORMAT）：
+`)
 		flag.PrintDefaults()
 	}
 	showVersion := flag.Bool("version", false, "显示版本后退出")
 	check := flag.Bool("check", false, "检查此版本能否读取现有的数据库后退出")
-	addr := flag.String("listen", "127.0.0.1:8787", "监听地址")
-	dir := flag.String("data", defaultDataDir, "数据目录（SQLite 数据库）")
-	logLevel := flag.String("log-level", envOr("MIO_LOG_LEVEL", "info"), "日志级别：debug、info、warn 或 error，也可用环境变量 MIO_LOG_LEVEL")
-	logFormat := flag.String("log-format", envOr("MIO_LOG_FORMAT", "text"), "日志格式：text 或 json，也可用环境变量 MIO_LOG_FORMAT")
+	addr := flag.String("listen", envOr("MIO_LISTEN", "127.0.0.1:8787"), "监听地址")
+	dir := dataFlag(flag.CommandLine)
+	logLevel := flag.String("log-level", envOr("MIO_LOG_LEVEL", "info"), "日志级别：debug、info、warn 或 error")
+	logFormat := flag.String("log-format", envOr("MIO_LOG_FORMAT", "text"), "日志格式：text 或 json")
 	flag.Parse()
 	if *showVersion {
 		fmt.Println("Mio", version)
@@ -102,6 +105,10 @@ func envOr(key, fallback string) string {
 	return fallback
 }
 
+func dataFlag(flags *flag.FlagSet) *string {
+	return flags.String("data", envOr("MIO_DATA", "data"), "数据目录")
+}
+
 // run serves the panel and the devices until it is told to stop, or an update
 // is there to go on with.
 func run(addr, dir string, updates *update.Manager) (updated bool, err error) {
@@ -146,7 +153,8 @@ func run(addr, dir string, updates *update.Manager) (updated bool, err error) {
 			stop()
 		}
 		slog.Info("正在关闭 Mio")
-		shutdown, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		// Docker waits ten seconds before it kills a container.
+		shutdown, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 		defer cancel()
 		if err := httpServer.Shutdown(shutdown); err != nil {
 			slog.Warn("仍有请求未完成，强制关闭", "error", err)
@@ -164,7 +172,7 @@ func run(addr, dir string, updates *update.Manager) (updated bool, err error) {
 		"log_level", logs.LevelName(logs.Level()))
 	// The setup link is for whoever reads the terminal, not for the log.
 	if code != "" {
-		fmt.Fprintf(os.Stderr, "Mio %s 首次启动：请在 %.0f 分钟内打开下面的链接设置管理员密码（请勿转发）。\n%s#setup=%s\n通过域名或其他地址访问时，请替换链接中 #setup= 之前的部分。\n",
+		fmt.Fprintf(os.Stderr, "Mio %s 首次启动，请在 %.0f 分钟内打开下面的链接设置管理员密码：\n%s#setup=%s\n如果打不开，请用能访问的地址打开 Mio，再粘贴这个链接。请勿转发。\n",
 			version, auth.SetupLifetime.Minutes(), base, code)
 	}
 	keeping.Go(func() { lib.KeepCurrent(ctx) })

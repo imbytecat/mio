@@ -2,23 +2,13 @@ services:
   mio:
     image: ghcr.io/imbytecat/mio:latest
     restart: unless-stopped
-    stop_grace_period: 20s
-    # Docker keeps container logs forever unless told otherwise.
-    logging:
-      driver: json-file
-      options:
-        max-size: 10m
-        max-file: "3"
     ports:
       - "127.0.0.1:8787:8787"
-    # Downloads of subscriptions, rule lists and Geo databases can go
-    # through a proxy, e.g. when GitHub is slow from this host.
-    # environment:
-    #   HTTPS_PROXY: http://192.168.1.2:7890
-    # Mio does not run as root. To keep the data in a directory of this host
-    # instead, create it first and give it to 65532:65532.
     volumes:
       - mio-data:/data
+    # 需要通过代理下载订阅、规则集和 GEO 数据库时：
+    # environment:
+    #   HTTPS_PROXY: http://192.168.1.2:7890
 
 volumes:
   mio-data:
