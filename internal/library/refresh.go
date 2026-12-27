@@ -28,7 +28,8 @@ type kept struct {
 	age time.Duration
 }
 
-// downloads are all there are.
+// downloads are those of the entries, and the Geo databases someone has needed
+// so far.
 func (l *Library) downloads() ([]kept, error) {
 	sources, err := l.Sources.List()
 	if err != nil {
@@ -54,9 +55,27 @@ func (l *Library) downloads() ([]kept, error) {
 		}
 	}
 	for _, name := range geo.Names {
-		out = append(out, kept{geoRequest(name, from), geoAge})
+		req := geoRequest(name, from)
+		if sn := l.fetcher.State(req); sn != nil && sn.Fetched > 0 {
+			out = append(out, kept{req, geoAge})
+		}
 	}
 	return out, nil
+}
+
+// Restored has the library get what its entries ask for, once a backup has
+// taken the place of all of them.
+func (l *Library) Restored() {
+	list, err := l.downloads()
+	if err != nil {
+		slog.Error("恢复备份后无法读取共享库", "error", err)
+		return
+	}
+	for _, d := range list {
+		seen := d.req
+		seen.For = ""
+		l.fetcher.Obtain(d.req, seen, d.age)
+	}
 }
 
 // Info is the traffic and expiry a subscription reports; "" without any.
@@ -97,10 +116,6 @@ func (l *Library) Refresh(ctx context.Context) {
 	}
 	var due []download.Request
 	for _, d := range list {
-		// Nobody needs a Geo database there is no copy of.
-		if sn := l.fetcher.State(d.req); d.req.Kind == download.Geo && (sn == nil || sn.Fetched == 0) {
-			continue
-		}
 		// The next look is a while away. What comes of age before half of it
 		// is over is due now, or hourly would be every 70 minutes.
 		if l.fetcher.Outdated(d.req, d.age-refreshEvery/2) {

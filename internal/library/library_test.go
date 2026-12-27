@@ -566,6 +566,41 @@ func TestRefresh(t *testing.T) {
 	}
 }
 
+// A backup brings entries that ask for something else than Mio has for them, or
+// than is on its way.
+func TestRestored(t *testing.T) {
+	l, e := newLibrary(t)
+	sub := addSource(t, l, source.Spec{Name: "机场", Kind: source.Subscription, URL: "https://airport.example/sub"})
+	settled(t, func() State { st, _, _ := l.Nodes(sub); return st })
+	e.mu.Lock()
+	e.hangs = "slow.txt"
+	e.mu.Unlock()
+	list := addSet(t, l, ruleset.Spec{Name: "广告", Kind: ruleset.Remote, URL: "https://lists.example/slow.txt"})
+	e.since()
+
+	e.put("other", "trojan://secret@jp.example:443#JP\n")
+	sub.Spec.URL, list.Spec.URL = "https://airport.example/other", "https://lists.example/ads.txt"
+	// The store does not tell the library.
+	sub = must[*Source](t)(l.Sources.Shelf.Update(sub.ID, sub.Rev, sub.Spec))
+	list = must[*RuleSet](t)(l.RuleSets.Shelf.Update(list.ID, list.Rev, list.Spec))
+	l.Restored()
+	if st := settled(t, func() State { st, _, _ := l.Nodes(sub); return st }); st.Status != Current || st.Count != 1 {
+		t.Errorf("another address: %+v", st)
+	}
+	if st := settled(t, func() State { st, _ := l.Rules(list); return st }); st.Status != Current || st.Count != 2 {
+		t.Errorf("another one than on its way: %+v", st)
+	}
+	if got := strings.TrimPrefix(e.since(), "ads.txt other"); got != "" && got != " slow.txt" {
+		t.Errorf("downloaded%s as well", got)
+	}
+	// Nothing is left to do then.
+	l.Restored()
+	l.fetcher.Wait()
+	if got := e.since(); got != "" {
+		t.Errorf("downloaded %s again", got)
+	}
+}
+
 func TestPrune(t *testing.T) {
 	l, _ := newLibrary(t)
 	list := func(name string) ruleset.Spec {

@@ -585,6 +585,29 @@ func TestAnotherWayWhileOneHangs(t *testing.T) {
 	}
 }
 
+// Whoever looked at an entry before it changed asks for what it was.
+func TestAskingForWhatItWas(t *testing.T) {
+	free := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		<-free
+		io.WriteString(w, r.URL.Path)
+	}))
+	defer srv.Close()
+	f := newFetcher(t)
+	was := download.Request{Kind: download.Nodes, For: "me", URL: srv.URL + "/was"}
+	now := was
+	now.URL = srv.URL + "/now"
+	seen := now
+	seen.For = ""
+	f.Obtain(now, seen, time.Hour)
+	fl := f.start(was, false)
+	close(free)
+	<-fl.done
+	if sn := f.Load(now); fl.err != nil || sn == nil || string(sn.Body) != "/now" || sn.Way != now.Way() {
+		t.Errorf("%v, snapshot = %+v", fl.err, sn)
+	}
+}
+
 // They go back at once, before the first way is left.
 func TestThereAndBack(t *testing.T) {
 	var hits atomic.Int32

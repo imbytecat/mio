@@ -157,26 +157,28 @@ func (f *Fetcher) Running(req download.Request) bool {
 	return f.flights[req.Key()] != nil
 }
 
-// start has a download run in the background, unless it does already. One
-// that goes another way than asked for now starts over, and so does one that
-// has been checked for what was asked for before that changed.
+// start has a download run in the background, unless it does already. When what
+// is asked for has changed, one that goes another way starts over, and so does
+// one that has been checked for what was asked for before. Whoever does not know
+// of a change may still ask for that.
 func (f *Fetcher) start(req download.Request, changed bool) *flight {
 	key := req.Key()
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	fl := f.flights[key]
-	if fl == nil {
+	switch {
+	case fl == nil:
 		fl = &flight{req: req, done: make(chan struct{})}
 		f.flights[key] = fl
 		f.attempt(key, fl)
-		return fl
+	case changed:
+		was := fl.req
+		if fl.req = req; was.Way() != req.Way() {
+			fl.again = true
+			fl.stop()
+		}
+		fl.again = fl.again || fl.judged
 	}
-	was := fl.req
-	if fl.req = req; was.Way() != req.Way() {
-		fl.again = true
-		fl.stop()
-	}
-	fl.again = fl.again || changed && fl.judged
 	return fl
 }
 
