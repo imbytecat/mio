@@ -131,7 +131,7 @@ export function RulesPage() {
             readOnly={locked}
           />
         </div>
-        <p className="mt-2 hidden shrink-0 text-xs text-muted-foreground md:block">
+        <p className="mt-2 hidden shrink-0 text-xs text-muted-foreground md:not-pointer-coarse:block">
           从上到下匹配
           {!locked && ' · 双击编辑'}
           {!locked && (filter ? ' · 清空搜索后可以排序' : ` · 拖动或按 ${altKey} + ↑↓ 排序`)}

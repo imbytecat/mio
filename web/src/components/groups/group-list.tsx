@@ -69,15 +69,15 @@ function Row({
         aria-current={selected ? 'true' : undefined}
         className={cn(
           'relative flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/40',
-          // On phones the list is on a page of its own, where none is open.
+          // Without room for both, the list is on a page of its own, where none is open.
           selected
-            ? 'md:bg-accent md:before:absolute md:before:inset-y-2 md:before:left-0 md:before:w-0.5 md:before:rounded-full md:before:bg-brand'
+            ? 'lg:bg-accent lg:before:absolute lg:before:inset-y-2 lg:before:left-0 lg:before:w-0.5 lg:before:rounded-full lg:before:bg-brand'
             : 'hover:bg-muted/60',
         )}
       >
         <TypeIcon
           type={group.type}
-          className={selected ? 'max-md:text-muted-foreground' : 'text-muted-foreground'}
+          className={selected ? 'max-lg:text-muted-foreground' : 'text-muted-foreground'}
         />
         <span className="grid min-w-0 flex-1">
           <span className="truncate text-sm font-medium">{group.name || '（未命名）'}</span>
