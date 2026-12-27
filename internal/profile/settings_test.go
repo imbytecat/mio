@@ -127,8 +127,8 @@ older: &older {<<: *old}
 proxy-groups:
   - {<<: *auto, name: A, proxies: [DIRECT]}
 `, []string{
-			"warning: old 中的锚点没有被使用，不会写入生成的配置",
-			"warning: older 中的锚点没有被使用，不会写入生成的配置",
+			"warning: old 中的锚点没有被使用，不会写进设备的文件",
+			"warning: older 中的锚点没有被使用，不会写进设备的文件",
 		}},
 		// Settings are settings with an anchor, too.
 		{`tcp-concurrent: &on true

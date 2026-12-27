@@ -50,11 +50,11 @@ func (g github) latest(ctx context.Context) (bundle, error) {
 	}
 	found := archives.FindSubmatch(checksums)
 	if found == nil {
-		return bundle{}, fmt.Errorf("%w：没有 %s/%s 的安装包", ErrPackage, runtime.GOOS, runtime.GOARCH)
+		return bundle{}, fmt.Errorf("%w（%s/%s）", ErrPackage, runtime.GOOS, runtime.GOARCH)
 	}
 	v, err := semver.StrictNewVersion(string(found[3]))
 	if err != nil {
-		return bundle{}, fmt.Errorf("%w：版本“%s”", ErrPackage, found[3])
+		return bundle{}, fmt.Errorf("%w（版本“%s”）", ErrPackage, found[3])
 	}
 	return bundle{version: v, archive: string(found[2]), sum: string(found[1])}, nil
 }
@@ -74,7 +74,7 @@ func (g github) get(ctx context.Context, name string, limit int64) ([]byte, erro
 		return io.ReadAll(http.MaxBytesReader(nil, resp.Body, limit))
 	case http.StatusNotFound:
 		// The next nightly may be taking the place of this one.
-		return nil, fmt.Errorf("%w：没有 %s", ErrPackage, name)
+		return nil, fmt.Errorf("%w（没有 %s）", ErrPackage, name)
 	}
 	return nil, fmt.Errorf("GitHub 返回 %s", resp.Status)
 }

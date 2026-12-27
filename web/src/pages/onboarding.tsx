@@ -36,7 +36,7 @@ import { isPasted, takeLines } from '@/lib/pasted'
 import { queries, queryClient } from '@/lib/query'
 import type { Source } from '@/lib/types'
 import { useTitle } from '@/lib/use-title'
-import { copyName, uniqueName } from '@/lib/utils'
+import { copyName, NAME_LENGTH, uniqueName } from '@/lib/utils'
 import { parseDoc } from '@/lib/yaml/doc'
 import { flush } from '@/store/editor'
 
@@ -396,7 +396,7 @@ export function Onboarding() {
             </Field>
           )}
           {origin === 'url' && (
-            <Field label="配置文件地址" hint="只导入一次，之后不会自动更新" error={refusal}>
+            <Field label="配置文件链接" hint="只导入一次，之后不会自动更新" error={refusal}>
               <Input
                 value={url}
                 onPaste={(e) =>
@@ -432,7 +432,7 @@ export function Onboarding() {
                 create.reset()
               }}
               placeholder={defaultName}
-              maxLength={60}
+              maxLength={NAME_LENGTH}
             />
           </Field>
           <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-2">

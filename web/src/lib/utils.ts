@@ -21,6 +21,9 @@ const letters = new Intl.Segmenter()
 export const initial = (text: string): string =>
   [...letters.segment(text.trim())][0]?.segment.toUpperCase() ?? ''
 
+/** The most characters a name can have, as on the server. */
+export const NAME_LENGTH = 64
+
 /** The beginning of a text, in at most as many characters as the server counts, with no emoji in parts. */
 export function beginning(text: string, most: number): string {
   let out = ''

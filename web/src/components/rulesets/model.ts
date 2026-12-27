@@ -1,6 +1,6 @@
 import { isHTTP, withInterval } from '@/lib/library'
 import type { RuleSet, RuleSetKind, RuleSetSpec, RuleSetView, SkipKind } from '@/lib/types'
-import { beginning, finds } from '@/lib/utils'
+import { beginning, finds, NAME_LENGTH } from '@/lib/utils'
 
 export const SKIP_KIND: Record<SkipKind, { label: string; tone: 'warning' | 'outline' }> = {
   unsupported: { label: '不支持', tone: 'warning' },
@@ -77,7 +77,7 @@ export function validateForm(f: RuleSetForm, taken: string[]): FormErrors {
   const errors: FormErrors = {}
   const name = f.name.trim()
   if (!name) errors.name = '请填写名称'
-  else if (Array.from(name).length > 64) errors.name = '名称不能超过 64 个字符'
+  else if (Array.from(name).length > NAME_LENGTH) errors.name = `名称不能超过 ${NAME_LENGTH} 个字符`
   else if (name.includes(',')) errors.name = '名称不能包含英文逗号'
   else if (taken.includes(name)) errors.name = '规则库中已有同名的规则集'
   if (f.kind === 'remote' && !isHTTP(f.url)) errors.url = '请填写 http:// 或 https:// 开头的地址'

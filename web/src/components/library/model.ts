@@ -5,7 +5,7 @@ import { ensureMap, findKeyed, keyedItems, mapOf, seqOf } from '@/lib/config'
 import { isHTTP } from '@/lib/library'
 import { removeProviderUse, replaceOutbound } from '@/lib/refs'
 import type { FlagMode, Rename, Settable, Source, SourceKind, SourceSpec } from '@/lib/types'
-import { uniqueName } from '@/lib/utils'
+import { NAME_LENGTH, uniqueName } from '@/lib/utils'
 import type { Shared } from '@/lib/yaml/anchors'
 import { addBelow, below, takeFrom } from '@/lib/yaml/comments'
 import { edit, root, textsOf, type Doc } from '@/lib/yaml/doc'
@@ -474,7 +474,7 @@ export function validateForm(f: SourceForm, library: string[]): Errors {
   const e: Errors = {}
   const name = f.name.trim()
   if (!name) e.name = '请填写名称'
-  else if (Array.from(name).length > 64) e.name = '名称不能超过 64 个字符'
+  else if (Array.from(name).length > NAME_LENGTH) e.name = `名称不能超过 ${NAME_LENGTH} 个字符`
   else if (library.includes(name)) e.name = '节点库中已有同名的来源'
   if (f.kind === 'subscription' && !isHTTP(f.url)) e.url = '请填写 http:// 或 https:// 开头的链接'
   if (f.kind === 'subscription' && f.proxy.trim() && !validProxy(f.proxy))

@@ -16,9 +16,9 @@ type Tab = 'all' | 'kept' | 'dropped' | 'renamed'
 /** Why a node is left out, see PreviewNode.dropped. */
 const DROP_REASON: Record<NonNullable<PreviewNode['dropped']>, string> = {
   type: '协议已排除',
-  exclude: '匹配排除规则',
-  filter: '未匹配保留条件',
-  dialer: '前置节点已排除',
+  exclude: '符合排除条件',
+  filter: '不符合保留条件',
+  dialer: '前置代理已排除',
 }
 
 /** Keep the source order stable while editing. The retained tab follows output order. */

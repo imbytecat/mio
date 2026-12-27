@@ -43,7 +43,7 @@ import { lastProfile } from '@/lib/last-profile'
 import { clientOf, clients, configFiles, mcpConfig, mcpEndpoint, permissions } from '@/lib/mcp'
 import { queries, queryClient } from '@/lib/query'
 import type { ProfileInfo } from '@/lib/types'
-import { cn, formatTime, timeAgo } from '@/lib/utils'
+import { cn, formatTime, NAME_LENGTH, timeAgo } from '@/lib/utils'
 
 const keyQuery = ['mcp-keys'] as const
 const allProfiles = '*'
@@ -93,7 +93,7 @@ function KeyForm({
             value={name}
             onChange={(e) => setName(e.target.value)}
             autoFocus
-            maxLength={60}
+            maxLength={NAME_LENGTH}
             autoComplete="off"
             placeholder="例如 工作电脑上的 Codex"
           />

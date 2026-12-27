@@ -158,7 +158,7 @@ function Password() {
     <>
       <Item
         icon={KeyRoundIcon}
-        name="登录密码"
+        name="管理员密码"
         actions={
           <Button variant="outline" size="sm" onClick={() => setOpen(true)}>
             修改密码
@@ -216,7 +216,7 @@ function Backup() {
     <Item
       icon={ArchiveIcon}
       name="备份"
-      detail="全部配置、历史版本、节点库、规则库和设备，不含登录密码"
+      detail="全部配置、历史版本、节点库、规则库和设备，不含管理员密码"
       stacked
       actions={
         <div className="flex items-center gap-2">

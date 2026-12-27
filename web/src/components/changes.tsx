@@ -164,7 +164,7 @@ export function EditedSince({ text, at }: { text: string; at: number }) {
         edited.map((s) => s.name),
         '项',
       )}
-      在此之后修改过，恢复时不会还原
+      在此之后修改过，不会一起恢复
     </p>
   )
 }

@@ -242,7 +242,7 @@ func (d *checker) settings() {
 		if used, ok := held[key.Value]; !ok || len(path) > 1 {
 			in.add("warning", key.Line, path, nil, " "+unlike(key.Value, "设置", slices.Sorted(maps.Keys(others))))
 		} else if !used {
-			in.add("warning", key.Line, path, nil, " 中的锚点没有被使用，不会写入生成的配置")
+			in.add("warning", key.Line, path, nil, " 中的锚点没有被使用，不会写进设备的文件")
 		}
 	}
 	for key, value := range tree.Pairs(d.c.root) {

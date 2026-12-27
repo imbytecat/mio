@@ -28,8 +28,8 @@ func cleanName(name, what string) (string, error) {
 	if name == "" {
 		return "", badRequest(what + "不能为空")
 	}
-	if utf8.RuneCountInString(name) > 60 {
-		return "", badRequest(what + "最多 60 个字符")
+	if utf8.RuneCountInString(name) > 64 {
+		return "", badRequest(what + "不能超过 64 个字符")
 	}
 	return name, nil
 }
@@ -335,7 +335,7 @@ func (s *Server) Publish(ctx context.Context, req *v1.PublishRequest) (*v1.Publi
 // publish makes the draft of a profile what devices get.
 func (s *Server) publish(ctx context.Context, p *store.Profile, note string) (*store.VersionInfo, error) {
 	if utf8.RuneCountInString(note) > 200 {
-		return nil, badRequest("版本说明最多 200 个字符")
+		return nil, badRequest("版本说明不能超过 200 个字符")
 	}
 	c, err := profile.Parse([]byte(p.Draft))
 	if err != nil {

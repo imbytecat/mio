@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 
 import { Input } from '@/components/ui/input'
 import { composing } from '@/lib/keys'
+import { NAME_LENGTH } from '@/lib/utils'
 
 /** What is wrong with the name another profile has. */
 export const NAME_TAKEN = '已有同名的配置'
@@ -36,7 +37,7 @@ export function NameEditor({
         ref={ref}
         autoFocus
         value={value}
-        maxLength={60}
+        maxLength={NAME_LENGTH}
         onChange={(e) => {
           setValue(e.target.value)
           setRefused(false)

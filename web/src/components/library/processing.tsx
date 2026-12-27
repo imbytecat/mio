@@ -119,7 +119,7 @@ function RenameRules({
               value={rule.pattern}
               onChange={(e) => put(i, { pattern: e.target.value })}
               placeholder="查找"
-              aria-label={`第 ${i + 1} 条重命名规则的匹配表达式`}
+              aria-label={`第 ${i + 1} 条的查找内容`}
               className="font-mono"
             />
             <span className="shrink-0 text-xs text-muted-foreground">替换为</span>
@@ -127,13 +127,13 @@ function RenameRules({
               value={rule.target}
               onChange={(e) => put(i, { target: e.target.value })}
               placeholder="删除"
-              aria-label={`第 ${i + 1} 条重命名规则的替换内容`}
+              aria-label={`第 ${i + 1} 条的替换内容`}
               className="font-mono"
             />
             <Button
               variant="ghost"
               size="icon-sm"
-              aria-label={`删除第 ${i + 1} 条重命名规则`}
+              aria-label={`删除第 ${i + 1} 条替换`}
               className="text-muted-foreground"
               onClick={() => onChange(value.filter((_, at) => at !== i))}
             >

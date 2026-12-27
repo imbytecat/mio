@@ -114,7 +114,7 @@ describe('sharing a profile', () => {
     expect(out).not.toHaveProperty('listeners')
     // An empty setting is not news.
     expect(shared.report.removed).toEqual([
-      'secret（控制接口密码）',
+      'secret（外部控制器的密钥）',
       'authentication（代理的用户名和密码）',
     ])
     expect(shared.report.nodes).toEqual(['香港01', '家里'])
@@ -160,7 +160,7 @@ describe('sharing a profile', () => {
       '规则使用的节点“家里”不会分享：“RULE-SET,work,家里”“DOMAIN,nas.home,家里”',
       '规则集“丢了”不存在，对方需要自己添加',
       '自定义规则集的内容会全部分享，请确认没有内网或私人服务器的地址：“公司”',
-      '控制接口 0.0.0.0:9090 对外开放，密钥已移除，对方需要重新设置',
+      '外部控制器 0.0.0.0:9090 对外开放，密钥已移除，对方需要重新设置',
       'DNS“https://dns.nextdns.io/abc123”可能包含私人 DNS 标识',
       'DNS“quic://abc123.dns.nextdns.io”可能包含私人 DNS 标识',
       'DNS“https://1.1.1.1/dns-query#ecs=114.114.114.0/24”包含 ECS 子网信息，可能泄露大致位置',
@@ -322,7 +322,7 @@ rules:
   - MATCH,DIRECT
 `)
     expect(yaml).toBe('global-ua: mio\nrules:\n  - MATCH,DIRECT\n')
-    expect(report.removed).toEqual(['secret（控制接口密码）', 'interface-name'])
+    expect(report.removed).toEqual(['secret（外部控制器的密钥）', 'interface-name'])
   })
 
   it('finds what went wherever it is used again', () => {

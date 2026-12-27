@@ -194,8 +194,8 @@ proxy-groups:
 | `allow-lan`、`bind-address`、`lan-allowed-ips`、`lan-disallowed-ips` | 局域网访问 |
 | `authentication`、`skip-auth-prefixes` | 代理的用户，写作 `用户名:密码`，以及不需要登录的网段 |
 | `unified-delay`、`tcp-concurrent`、`interface-name`、`routing-mark`、`keep-alive-idle`、`keep-alive-interval`、`disable-keep-alive` | 向外的连接 |
-| `external-controller`、`secret`、`external-ui`、`external-ui-name`、`external-ui-url`、`external-controller-cors` | 控制接口与面板。最后一项包含 `allow-origins`、`allow-private-network` |
-| `external-controller-tls`、`external-controller-unix`、`external-controller-pipe`、`external-controller-routing-mark`、`external-doh-server`、`tls` | 控制接口的其他监听方式和证书 |
+| `external-controller`、`secret`、`external-ui`、`external-ui-name`、`external-ui-url`、`external-controller-cors` | 外部控制器与面板。最后一项包含 `allow-origins`、`allow-private-network` |
+| `external-controller-tls`、`external-controller-unix`、`external-controller-pipe`、`external-controller-routing-mark`、`external-doh-server`、`tls` | 外部控制器的其他监听方式和证书 |
 | `profile` | `store-selected`、`store-fake-ip`：重启后保留的内容 |
 | `hosts` | 域名到 IP 或另一个域名。一个域名符合多条时，写得更具体的优先 |
 | `tun` | `enable`、`stack`（`system`、`gvisor`、`mixed`、`mips`）、`device`、`mtu`、`auto-route`、`auto-redirect`、`auto-detect-interface`、`strict-route`、`dns-hijack`、`inet6-address`、`route-address`、`route-exclude-address`、`include-interface`、`exclude-interface`、`include-uid`、`exclude-uid`、`include-android-user`、`include-package`、`exclude-package` 等。网卡的 IPv4 地址取自 `dns` 的 `fake-ip-range` |

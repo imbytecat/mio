@@ -130,7 +130,7 @@ function ruleSetLabel(
     case 'stale':
       return { text: `${count} · 更新失败`, tone: 'warn' }
     case 'pending':
-      return { text: '下载中…', tone: 'muted' }
+      return { text: '正在下载…', tone: 'muted' }
     case 'error':
       return { text: '无法读取', tone: 'error' }
     case 'missing':

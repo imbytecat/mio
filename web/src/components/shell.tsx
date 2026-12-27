@@ -469,7 +469,7 @@ function TopBar({
               </Button>
             </Tooltip>
           </div>
-          <Tooltip content="测试分流规则" shortcut={`${modKey} J`}>
+          <Tooltip content="测试分流" shortcut={`${modKey} J`}>
             <Button variant="outline" size="sm" aria-label="测试分流" onClick={() => openTester()}>
               <ScanSearchIcon />
               <span className="hidden lg:inline">测试</span>

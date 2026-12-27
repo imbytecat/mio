@@ -252,7 +252,7 @@ function Outcome({
   const { match, unknown, skipped, addresses } = res
   const passed = { sets, reveal: live ? undefined : reveal }
   const about = [
-    match?.detail && `命中 ${match.detail}`,
+    match?.detail && `匹配 ${match.detail}`,
     match?.group && `分组“${match.group}”`,
     match?.list && `子规则“${match.list}”`,
   ].filter(Boolean)

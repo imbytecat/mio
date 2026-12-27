@@ -50,7 +50,7 @@ const ORIGIN = ['url', 'path', 'interval', 'header', 'proxy', 'size-limit', 'for
 
 /** Settings at the top of a config that are the sender's alone, and what they hold. */
 const SECRETS = new Map([
-  ['secret', '控制接口密码'],
+  ['secret', '外部控制器的密钥'],
   ['authentication', '代理的用户名和密码'],
   ['tls', '证书和私钥'],
   ['listeners', '入站配置及密码'],
@@ -340,7 +340,7 @@ function open(address: string): boolean {
 function review(doc: Doc, unlocked: boolean, report: ShareReport) {
   const controller = str(section(doc, 'external-controller'))
   if (unlocked && open(controller))
-    report.checks.push(`控制接口 ${controller} 对外开放，密钥已移除，对方需要重新设置`)
+    report.checks.push(`外部控制器 ${controller} 对外开放，密钥已移除，对方需要重新设置`)
   const servers = new Set<string>()
   const dns = section(doc, 'dns')
   if (dns)

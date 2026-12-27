@@ -17,6 +17,7 @@ import { api, publishDiagnostics } from '@/lib/api'
 import { complain } from '@/lib/complain'
 import { queries } from '@/lib/query'
 import type { Device, DeviceSpec } from '@/lib/types'
+import { NAME_LENGTH } from '@/lib/utils'
 import { saveFirst, useEditor } from '@/store/editor'
 
 import { devicesChanged } from './model'
@@ -78,7 +79,7 @@ export function DeviceDialog({
           <Input
             autoFocus
             value={spec.name}
-            maxLength={60}
+            maxLength={NAME_LENGTH}
             onChange={(e) => setSpec({ ...spec, name: e.target.value })}
             placeholder="例如 手机"
           />
