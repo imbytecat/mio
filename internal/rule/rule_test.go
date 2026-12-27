@@ -82,7 +82,7 @@ geoip, cn, direct`,
 		body:    "# reject\n.example.com\nads.example.net\n.cdn.*.example.org\nbad domain\n",
 		format:  "Surge",
 		rules:   []string{"DOMAIN-SUFFIX example.com", "DOMAIN ads.example.net", "DOMAIN-PATTERN +.cdn.*.example.org"},
-		skipped: []string{"invalid: 无法识别"},
+		skipped: []string{"invalid: 不是域名、IP 段或规则"},
 	}, {
 		name:   "mihomo domain text",
 		body:   "+.google.com\n.sub.example.com\nExample.ORG.\n*.wild.test\n",
@@ -155,9 +155,9 @@ fast.com @cn`,
 		skipped: []string{"unsupported: 不支持嵌套规则列表"},
 	}, {
 		name:   "ip list",
-		body:   "1.1.1.1\n10.0.0.0/8\n2001:db8::/32\n",
+		body:   "[IPv4]\n1.1.1.1\n10.0.0.0/8\n[IPv6]\n2001:db8::/32\n[2001:db8::1]\n",
 		format: "IP 段列表",
-		rules:  []string{"IP-CIDR 1.1.1.1/32", "IP-CIDR 10.0.0.0/8", "IP-CIDR 2001:db8::/32"},
+		rules:  []string{"IP-CIDR 1.1.1.1/32", "IP-CIDR 10.0.0.0/8", "IP-CIDR 2001:db8::/32", "IP-CIDR 2001:db8::1/128"},
 	}, {
 		name: "surgio",
 		body: `{% macro main(rule) %}
@@ -199,6 +199,11 @@ AND,((DOMAIN,b.com),(NETWORK,UDP)),{{ proxy }}
 		body:   "# {HK}, 2026\n// [a]\nDOMAIN,a.com\n",
 		format: "规则列表",
 		rules:  []string{"DOMAIN a.com"},
+	}, {
+		name:   "a default rule without an outbound",
+		body:   "DOMAIN,a.com\nMATCH\nfinal\n",
+		format: "Quantumult X",
+		rules:  []string{"DOMAIN a.com", "MATCH", "MATCH"},
 	}, {
 		name:   "comments behind tabs and spaces",
 		body:   "DOMAIN,a.com\t# one\nDOMAIN,b.com\t// two # three\nDOMAIN,c.com　# four\nDOMAIN-REGEX,^a#b//c$\n",

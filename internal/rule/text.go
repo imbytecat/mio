@@ -110,7 +110,7 @@ func (r *reader) read(line string) {
 	case strings.Contains(line, "##") || strings.Contains(line, "#@#"):
 		r.adblock++
 		r.list.skip(line, unsupported("网页元素过滤规则无法转换"))
-	case strings.Contains(line, ","):
+	case strings.Contains(line, ",") || canonical(line) == Match:
 		r.rules++
 		rule, p := readRule(line, 0)
 		if p == nil && r.own {
@@ -280,6 +280,9 @@ func cutConditions(s string) (conditions, behind string) {
 	return s[:end], s[end:]
 }
 
+// notRule says why a line is none, when it could be anything.
+const notRule = "不是域名、IP 段或规则"
+
 // readWord reads a line that is not a rule: a domain, an IP prefix, a hosts
 // entry or a line of v2fly's domain lists.
 func (r *reader) readWord(line string) {
@@ -294,13 +297,13 @@ func (r *reader) readWord(line string) {
 		// v2fly attributes: "example.com @cn"
 		for _, f := range fields[1:] {
 			if !strings.HasPrefix(f, "@") {
-				r.list.skip(line, invalid("无法识别"))
+				r.list.skip(line, invalid(notRule))
 				return
 			}
 		}
 		text = fields[0]
 	}
-	if prefix, ok := Prefix(text); ok {
+	if prefix, ok := Prefix(strings.Trim(text, "[]")); ok {
 		r.ips++
 		r.add(Rule{Type: IPCIDR, Value: prefix, Line: line})
 		return

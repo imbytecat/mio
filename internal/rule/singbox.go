@@ -106,7 +106,7 @@ func readSingBox(rules []any) *List {
 	for _, raw := range rules {
 		m, ok := raw.(map[string]any)
 		if !ok {
-			list.skip(compactJSON(raw), invalid("无法识别"))
+			list.skip(compactJSON(raw), invalid("不是 sing-box 的规则"))
 			continue
 		}
 		singBoxSet.read(list, m)

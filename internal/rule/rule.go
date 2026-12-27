@@ -357,11 +357,15 @@ func readText(text string, mihomo bool) *List {
 }
 
 // isComment recognizes the comment styles of the supported formats, and
-// headers such as "[Adblock Plus 2.0]".
+// headers such as "[Adblock Plus 2.0]". An address may be in brackets as well.
 func isComment(line string) bool {
 	switch line[0] {
-	case '#', ';', '!', '[':
+	case '#', ';', '!':
 		return true
+	case '[':
+		inside, _, _ := strings.Cut(line[1:], "]")
+		_, err := netip.ParseAddr(inside)
+		return err != nil
 	}
 	return strings.HasPrefix(line, "//")
 }

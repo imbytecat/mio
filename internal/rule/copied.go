@@ -25,8 +25,7 @@ type Copied struct {
 func ReadCopied(text string, payload bool) (list []Copied, skipped []Skip) {
 	line, note := cutComment(bare(text))
 	line = bare(line)
-	// An address may be in brackets, as the headers of some lists are.
-	if line == "" || isComment(line) && (line[0] != '[' || !strings.Contains(line, ":")) {
+	if line == "" || isComment(line) {
 		return nil, nil
 	}
 	lines := each(line)
@@ -206,7 +205,7 @@ func (r *reader) readPlain(line string) {
 	case len(host) > 4 && strings.EqualFold(host[len(host)-4:], ".exe"):
 		r.add(Rule{Type: ProcessName, Value: host, Line: line})
 	case !strings.ContainsAny(host, ".|:"):
-		r.list.skip(line, invalid("无法识别"))
+		r.list.skip(line, invalid(notRule))
 	default:
 		r.read(host)
 	}

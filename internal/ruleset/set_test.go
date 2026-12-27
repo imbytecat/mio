@@ -65,7 +65,7 @@ FINAL,DIRECT
 		// does not.
 		{"names of Surge", "# list\n.google.com\nexample.org.\n.cdn.*.example.net\nbad domain\n", "Surge",
 			[]string{"DOMAIN-SUFFIX,google.com", "DOMAIN,example.org", `DOMAIN-REGEX,^(?:.+\.)?cdn\.[^.]+\.example\.net$`},
-			[]string{"invalid: 无法识别"}, false, false, false},
+			[]string{"invalid: 不是域名、IP 段或规则"}, false, false, false},
 		{"names of Clash", "payload:\n  - '.sub.test'\n  - '+.both.test'\n", "Mihomo",
 			[]string{"DOMAIN-WILDCARD,*.sub.test", "DOMAIN-SUFFIX,both.test"}, nil, false, false, false},
 		{"addresses", "1.1.1.1\n10.0.0.0/8\n2001:db8::1\n", "IP 段列表",

@@ -131,11 +131,11 @@ DOMAIN,c.com -> 代理 # 公司
 			"DOMAIN-SUFFIX,a.com -> direct = DIRECT\nDOMAIN,b.com -> reject-200 = REJECT\nIP-CIDR6,2001:db8::/32 -> proxy\nIP-CIDR,1.2.3.4/32 -> proxy\n"},
 		{"without a type", "a.com\n*.b.com\nhttps://c.com:8443/x?y\nd.com:443\n10.0.0.0/8\n[2001:db8::1]\nfoo.exe\n||e.com^\nfull:f.com\n0.0.0.0 g.com\nhello world\nhello\n",
 			"DOMAIN-SUFFIX,a.com\nDOMAIN-SUFFIX,b.com\nDOMAIN-SUFFIX,c.com\nDOMAIN-SUFFIX,d.com\nIP-CIDR,10.0.0.0/8\nIP-CIDR6,2001:db8::1/128\nPROCESS-NAME,foo.exe\nDOMAIN-SUFFIX,e.com\nDOMAIN,f.com\nDOMAIN,g.com\n" +
-				"hello world: 无法识别\nhello: 无法识别\n"},
+				"hello world: 不是域名、IP 段或规则\nhello: 不是域名、IP 段或规则\n"},
 		{"quotes", "'DOMAIN,a.com,P',\n\"DOMAIN,b.com,P\"\n", "DOMAIN,a.com -> P\nDOMAIN,b.com -> P\n"},
 		{"full-width commas", "DOMAIN，a.com，代理", "DOMAIN,a.com -> 代理\n"},
 		{"the dots of an input method", "a。com\n１。１。１。１\n10。0。0。0／8 # 公司。\nhttps：／／b。com／x\nc。com、d。com\nDOMAIN，e。com，代理\nDOMAIN,例子。中国,HK｜BGP\nDOMAIN-SUFFIX,f。com,HK｜BGP\nRULE-SET,A｜B,P\n国内直接连接。其他的走代理。\n",
-			"DOMAIN-SUFFIX,a.com\nIP-CIDR,1.1.1.1/32\nIP-CIDR,10.0.0.0/8 # 公司。\nDOMAIN-SUFFIX,b.com\nDOMAIN-SUFFIX,c.com\nDOMAIN-SUFFIX,d.com\nDOMAIN,e.com -> 代理\nDOMAIN,例子。中国 -> HK｜BGP\nDOMAIN-SUFFIX,f.com -> HK｜BGP\nRULE-SET,A｜B -> P\n国内直接连接。其他的走代理。: 无法识别\n"},
+			"DOMAIN-SUFFIX,a.com\nIP-CIDR,1.1.1.1/32\nIP-CIDR,10.0.0.0/8 # 公司。\nDOMAIN-SUFFIX,b.com\nDOMAIN-SUFFIX,c.com\nDOMAIN-SUFFIX,d.com\nDOMAIN,e.com -> 代理\nDOMAIN,例子。中国 -> HK｜BGP\nDOMAIN-SUFFIX,f.com -> HK｜BGP\nRULE-SET,A｜B -> P\n国内直接连接。其他的走代理。: 不是域名、IP 段或规则\n"},
 
 		// What Mihomo takes stays as it is written.
 		{"as written", "domain-suffix,Example.COM,P\nDOMAIN,例子.测试,P\nIP-CIDR,2001:db8::/32,P,src\nPROCESS-NAME,a b.exe,P\nRULE-SET,ads,P\n",
