@@ -67,7 +67,7 @@ export function NodeComparison({
     { value: 'all', label: `全部 ${formatCount(nodes.length)}` },
     { value: 'kept', label: `保留 ${formatCount(nodes.length - dropped)}` },
     { value: 'dropped', label: `排除 ${formatCount(dropped)}` },
-    { value: 'renamed', label: `重命名 ${formatCount(renamed)}` },
+    { value: 'renamed', label: `改名 ${formatCount(renamed)}` },
   ]
   const virtual = useVirtualizer({
     count: rows.length,
@@ -158,14 +158,14 @@ export function NodeComparison({
             {busy
               ? '正在更新…'
               : search
-                ? '未找到匹配的节点'
+                ? '没有匹配的节点'
                 : tab === 'dropped'
-                  ? '未排除任何节点'
+                  ? '没有排除节点'
                   : tab === 'renamed'
-                    ? '未重命名任何节点'
+                    ? '没有改名的节点'
                     : tab === 'kept'
-                      ? '无保留节点'
-                      : '暂无节点'}
+                      ? '没有保留的节点'
+                      : '还没有节点'}
           </div>
         ) : (
           <div className="relative" style={{ height: virtual.getTotalSize() }}>

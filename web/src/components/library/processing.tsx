@@ -40,7 +40,7 @@ export function FilterFields({
     <>
       <NameFilter
         label="保留节点"
-        hint="不选则保留全部。关键词支持正则表达式。"
+        hint="不选时保留全部"
         error={errors.filter}
         value={value.filter}
         onChange={(filter) => onChange({ filter })}
@@ -109,7 +109,7 @@ function RenameRules({
     <Field
       group
       label="替换名称中的文字"
-      hint="查找内容支持正则表达式，替换内容留空表示删除，可用 $1 引用捕获组。"
+      hint="支持正则表达式和 $1"
       error={incomplete(value) ? '请填写查找内容' : error}
     >
       <div className="grid justify-items-start gap-2">
@@ -118,7 +118,7 @@ function RenameRules({
             <Input
               value={rule.pattern}
               onChange={(e) => put(i, { pattern: e.target.value })}
-              placeholder="查找，例如 \s*\[.*?\]"
+              placeholder="查找"
               aria-label={`第 ${i + 1} 条重命名规则的匹配表达式`}
               className="font-mono"
             />

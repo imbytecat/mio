@@ -45,7 +45,7 @@ func sourceSpec(in *v1.SourceSpec) (source.Spec, error) {
 	}
 	flag, ok := enumKey(flagModes, in.Flag)
 	if !ok {
-		return source.Spec{}, badRequest("无效的旗帜设置")
+		return source.Spec{}, badRequest("国旗设置无效")
 	}
 	spec := source.Spec{
 		Name: in.Name, Kind: kind, URL: in.Url, Proxy: in.Proxy, Interval: int(in.IntervalSeconds), Nodes: in.Nodes,
@@ -147,7 +147,7 @@ func (s *Server) UpdateSource(ctx context.Context, req *v1.UpdateSourceRequest) 
 		return nil, err
 	}
 	if spec.Kind != old.Spec.Kind {
-		return nil, badRequest("无法更改节点来源类型")
+		return nil, badRequest("不能修改节点来源的类型")
 	}
 	src, err := s.library.Sources.Update(ctx, old.ID, req.Rev, spec)
 	if err != nil {
@@ -268,5 +268,5 @@ func (s *Server) PreviewSource(_ context.Context, req *v1.PreviewSourceRequest) 
 		return nil, library.Invalid{Err: err}
 	}
 	st, outcomes, skipped := s.library.PreviewNodes(req.Id, spec)
-	return &v1.PreviewSourceResponse{State: stateMessage(st), Nodes: previewNodes(outcomes), Skipped: mapSlice(skipped, skippedMessage)}, nil
+	return &v1.PreviewSourceResponse{State: stateMessage(st), Title: st.Title, Nodes: previewNodes(outcomes), Skipped: mapSlice(skipped, skippedMessage)}, nil
 }

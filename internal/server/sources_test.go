@@ -46,8 +46,8 @@ func TestSourceLibrary(t *testing.T) {
 		code connect.Code
 		want string
 	}{
-		{&v1.SourceSpec{Name: "机场", Kind: nodes, Nodes: direct}, connect.CodeAlreadyExists, "已存在同名来源"},
-		{&v1.SourceSpec{Name: "x", Kind: subscription, Url: "ftp://x"}, connect.CodeInvalidArgument, "HTTP 或 HTTPS"},
+		{&v1.SourceSpec{Name: "机场", Kind: nodes, Nodes: direct}, connect.CodeAlreadyExists, "已有同名的来源"},
+		{&v1.SourceSpec{Name: "x", Kind: subscription, Url: "ftp://x"}, connect.CodeInvalidArgument, "http:// 或 https://"},
 		{&v1.SourceSpec{Name: "x", Kind: nodes, Nodes: direct, Filter: "("}, connect.CodeInvalidArgument, "正则"},
 		{&v1.SourceSpec{Name: "x", Kind: nodes, Nodes: direct, Set: map[string]bool{"password": true}}, connect.CodeInvalidArgument, "password"},
 		{nil, connect.CodeInvalidArgument, "节点来源"},
@@ -59,7 +59,7 @@ func TestSourceLibrary(t *testing.T) {
 	}
 	filtered := proto.CloneOf(home)
 	filtered.Filter = "nothing"
-	if err := fail(f, f.UpdateSource, &v1.UpdateSourceRequest{Id: set.Id, Rev: set.Rev, Spec: filtered}, connect.CodeInvalidArgument); err.Message() != "1 个节点都被筛选条件排除，例如「家宽」" || detail[*v1.InvalidRule](t, err).Key != "filter" {
+	if err := fail(f, f.UpdateSource, &v1.UpdateSourceRequest{Id: set.Id, Rev: set.Rev, Spec: filtered}, connect.CodeInvalidArgument); err.Message() != "1 个节点都被筛选条件排除，例如“家宽”" || detail[*v1.InvalidRule](t, err).Key != "filter" {
 		t.Errorf("empty filter: %v", err)
 	}
 	fail(f, f.UpdateSource, &v1.UpdateSourceRequest{Id: sub.Id, Rev: sub.Rev, Spec: home}, connect.CodeInvalidArgument)
@@ -82,7 +82,7 @@ func TestSourceLibrary(t *testing.T) {
 	edited.Filter = "HK"
 	preview := call(f, f.PreviewSource, &v1.PreviewSourceRequest{Id: sub.Id, Spec: edited})
 	if len(preview.Nodes) != 2 || preview.Nodes[0].Node.Name != "机场 | HK-1" || preview.Nodes[0].Node.Original != "HK 01" ||
-		preview.Nodes[1].Node.Name != "US 01" || preview.Nodes[1].Dropped != v1.DropReason_DROP_REASON_FILTER || preview.State.Count != 1 || preview.State.Total != 2 {
+		preview.Nodes[1].Node.Name != "US 01" || preview.Nodes[1].Dropped != v1.DropReason_DROP_REASON_FILTER || preview.State.Count != 1 || preview.State.Total != 2 || preview.Title != "airport" {
 		t.Errorf("preview: %v", preview)
 	}
 	edited = proto.CloneOf(airport)
@@ -97,7 +97,7 @@ func TestSourceLibrary(t *testing.T) {
 		fail(f, f.PreviewSource, &v1.PreviewSourceRequest{Id: sub.Id, Spec: edited}, connect.CodeInvalidArgument),
 		fail(f, f.UpdateSource, &v1.UpdateSourceRequest{Id: sub.Id, Rev: sub.Rev, Spec: edited}, connect.CodeInvalidArgument),
 	} {
-		if rule := detail[*v1.InvalidRule](t, err); rule.Key != "exclude-filter" || err.Message() != "正则表达式「(」有误：括号未闭合" {
+		if rule := detail[*v1.InvalidRule](t, err); rule.Key != "exclude-filter" || err.Message() != "正则表达式“(”有误：括号未闭合" {
 			t.Errorf("%v: %v", rule, err)
 		}
 	}
@@ -105,7 +105,7 @@ func TestSourceLibrary(t *testing.T) {
 	unfit := proto.CloneOf(home)
 	unfit.Nodes = "- {name: 家宽, type: wireguard, server: a.example.com, port: 51820, private-key: abc, public-key: abc, ip: 10.0.0.2}\n"
 	err := fail(f, f.UpdateSource, &v1.UpdateSourceRequest{Id: set.Id, Rev: set.Rev, Spec: unfit}, connect.CodeInvalidArgument)
-	if bad := detail[*v1.InvalidNode](t, err); bad.Name != "家宽" || bad.Key != "private-key" || err.Message() != "节点「家宽」："+bad.Reason {
+	if bad := detail[*v1.InvalidNode](t, err); bad.Name != "家宽" || bad.Key != "private-key" || err.Message() != "节点“家宽”："+bad.Reason {
 		t.Errorf("%v: %v", bad, err)
 	}
 	regions := call(f, f.ListRegions, &v1.ListRegionsRequest{})
@@ -164,7 +164,7 @@ rules:
 		t.Fatalf("update: %v", sub)
 	}
 	// Someone who still has the old one open does not undo that.
-	if err := fail(f, f.UpdateSource, &v1.UpdateSourceRequest{Id: sub.Id, Rev: before, Spec: airport}, connect.CodeAborted); err.Message() != "内容已在别处修改，请刷新后再试" {
+	if err := fail(f, f.UpdateSource, &v1.UpdateSourceRequest{Id: sub.Id, Rev: before, Spec: airport}, connect.CodeAborted); err.Message() != "内容已在其他地方修改，请刷新后重试" {
 		t.Errorf("conflict: %v", err)
 	}
 	if _, body := f.get("/sub/" + device.Token); !strings.Contains(body, "{name: ✈ HK-1, ") {
@@ -172,7 +172,7 @@ rules:
 	}
 
 	// A source in use stays.
-	if err := fail(f, f.DeleteSource, &v1.DeleteSourceRequest{Id: set.Id}, connect.CodeFailedPrecondition); !strings.Contains(err.Message(), "「家里」") {
+	if err := fail(f, f.DeleteSource, &v1.DeleteSourceRequest{Id: set.Id}, connect.CodeFailedPrecondition); !strings.Contains(err.Message(), "“家里”") {
 		t.Errorf("delete in use: %v", err)
 	}
 	if list = call(f, f.ListSources, &v1.ListSourcesRequest{}).Sources; len(list[0].Users) != 1 || list[0].Users[0] != "家里" {
@@ -184,8 +184,8 @@ rules:
 	draft = f.draft(p.Id, draft.Rev, gone)
 	// That is what is wrong. Names of its nodes can be right again once there
 	// is another source.
-	if d := draft.Inspection.Diagnostics; !hasDiagnostic(d, v1.Severity_SEVERITY_ERROR, "来源「家」引用的来源不存在") ||
-		!hasDiagnostic(d, v1.Severity_SEVERITY_WARNING, "出口「家宽 ⌂」不存在，但来源「家」的节点尚未取得，暂无法确认") || errorsIn(d) != 1 {
+	if d := draft.Inspection.Diagnostics; !hasDiagnostic(d, v1.Severity_SEVERITY_ERROR, "来源“家”不在节点库中") ||
+		!hasDiagnostic(d, v1.Severity_SEVERITY_WARNING, "出口“家宽 ⌂”不存在，但来源“家”的节点还没有取得，暂时无法确认") || errorsIn(d) != 1 {
 		t.Errorf("unknown source: %+v", d)
 	}
 	fail(f, f.Publish, &v1.PublishRequest{Id: p.Id, Rev: draft.Rev}, connect.CodeFailedPrecondition)
@@ -193,13 +193,13 @@ rules:
 	// A shared profile waits for sources of this library, downloading nothing.
 	slot := strings.Replace(text, source.Ref(set.Id), source.Slot, 1)
 	draft = f.draft(p.Id, draft.Rev, slot)
-	if d := draft.Inspection.Diagnostics; !hasDiagnostic(d, v1.Severity_SEVERITY_ERROR, "来源「家」尚未关联节点库") || errorsIn(d) != 1 {
+	if d := draft.Inspection.Diagnostics; !hasDiagnostic(d, v1.Severity_SEVERITY_ERROR, "来源“家”还没有选择订阅或节点") || errorsIn(d) != 1 {
 		t.Errorf("slot: %+v", d)
 	}
-	if st := draft.Inspection.Providers["家"]; st.Status != missingState || st.Error != "尚未关联节点库" {
+	if st := draft.Inspection.Providers["家"]; st.Status != missingState || st.Error != "还没有选择订阅或节点" {
 		t.Errorf("slot state: %+v", st)
 	}
-	if err := fail(f, f.Compile, &v1.CompileRequest{Text: slot}, connect.CodeInvalidArgument); !strings.Contains(err.Message(), "来源「家」尚未关联节点库") {
+	if err := fail(f, f.Compile, &v1.CompileRequest{Text: slot}, connect.CodeInvalidArgument); !strings.Contains(err.Message(), "来源“家”还没有选择订阅或节点") {
 		t.Errorf("compiled a slot: %v", err)
 	}
 	fail(f, f.Publish, &v1.PublishRequest{Id: p.Id, Rev: draft.Rev}, connect.CodeFailedPrecondition)

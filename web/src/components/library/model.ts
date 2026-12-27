@@ -261,7 +261,7 @@ export function checkDraft(draft: Draft, nodes: SetNode[], taken: string[] = [])
   const { node } = check
   const others = nodes.filter((n) => n.key !== draft.key).map((n) => n.summary.name.trim())
   const typed = str(node.get('name')).trim()
-  if (others.includes(typed)) return { error: `已有同名的节点「${typed}」`, at: 'name' }
+  if (others.includes(typed)) return { error: `已有同名的节点“${typed}”`, at: 'name' }
   const name = typed || uniqueName(check.name, [...others, ...taken])
   const plain = draft.text.replace(MARKS, '')
   const text = typed ? plain : (edit(plain, (d) => setValue(d, root(d), 'name', name)) ?? plain)
@@ -297,13 +297,13 @@ export interface Forced {
 
 /** The settings a config can force on all nodes of a source, in the order shown. */
 export const SETTABLE: Forced[] = [
-  { key: 'udp', label: 'UDP', hint: '启用 UDP 转发，适用于游戏和语音通话。' },
-  { key: 'tfo', label: 'TCP Fast Open', hint: '在握手阶段发送数据，需节点和系统支持。' },
-  { key: 'mptcp', label: 'Multipath TCP', hint: '通过多条网络路径传输数据，需节点支持。' },
+  { key: 'udp', label: 'UDP', hint: '用于游戏和语音通话' },
+  { key: 'tfo', label: 'TCP Fast Open', hint: '握手时就发送数据，需要节点和系统支持' },
+  { key: 'mptcp', label: 'Multipath TCP', hint: '同时使用多条网络，需要节点支持' },
   {
     key: 'skip-cert-verify',
     label: '跳过证书验证',
-    hint: '关闭证书验证会降低连接安全性。',
+    hint: '会降低连接的安全性',
   },
 ]
 
@@ -407,15 +407,16 @@ export const alone = (f: SourceForm) =>
   !forces(f)
 
 /**
- * A source that was given no name, with one that is not taken: where it is
- * from, or that of its only node, which is then called the same.
+ * A source that was given no name, with one that is not taken: the `title` a
+ * subscription has, or where it is from, or the name of its only node, which
+ * is then called the same.
  */
-export function named(form: SourceForm, taken: Iterable<string>): SourceForm {
+export function named(form: SourceForm, taken: Iterable<string>, title = ''): SourceForm {
   if (form.kind === 'nodes' && form.nodes.length === 1) {
     const nodes = distinct(form.nodes, taken)
     return { ...form, name: nodes[0]!.summary.name, nodes }
   }
-  const name = form.kind === 'subscription' ? nameFromURL(form.url) : '自建节点'
+  const name = form.kind === 'subscription' ? title || nameFromURL(form.url) : '自建节点'
   return { ...form, name: name && uniqueName(name, taken) }
 }
 
@@ -474,8 +475,8 @@ export function validateForm(f: SourceForm, library: string[]): Errors {
   const name = f.name.trim()
   if (!name) e.name = '请填写名称'
   else if (Array.from(name).length > 64) e.name = '名称不能超过 64 个字符'
-  else if (library.includes(name)) e.name = '节点库中已存在同名来源'
-  if (f.kind === 'subscription' && !isHTTP(f.url)) e.url = '请输入有效的 HTTP 或 HTTPS 订阅链接'
+  else if (library.includes(name)) e.name = '节点库中已有同名的来源'
+  if (f.kind === 'subscription' && !isHTTP(f.url)) e.url = '请填写 http:// 或 https:// 开头的链接'
   if (f.kind === 'subscription' && f.proxy.trim() && !validProxy(f.proxy))
     e.proxy = '代理地址格式应为 http://主机:端口 或 socks5://主机:端口'
   if (f.kind === 'nodes' && f.nodes.length === 0) e.nodes = '至少添加一个节点'
@@ -498,8 +499,8 @@ export function namingText({
   const replaced = renames.filter((r) => r.pattern).length
   return listed([
     flag === 'add' ? '添加国旗' : flag === 'remove' && '移除国旗',
-    prefix && `前缀「${prefix}」`,
-    suffix && `后缀「${suffix}」`,
+    prefix && `前缀“${prefix}”`,
+    suffix && `后缀“${suffix}”`,
     replaced > 0 && `替换 ${replaced} 处文字`,
   ])
 }

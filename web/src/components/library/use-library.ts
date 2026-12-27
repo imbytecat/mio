@@ -42,8 +42,8 @@ export async function saveEntry<T extends Entry>(
   write: (now: T) => Promise<T>,
   may: () => Promise<boolean> = () =>
     confirm({
-      title: `「${entry.name}」已在别处修改`,
-      description: '继续保存会覆盖那里的修改。要先查看最新内容，请取消并重新打开。',
+      title: `“${entry.name}”已在其他地方修改`,
+      description: '继续保存会覆盖那里的修改。要查看最新内容，请取消后重新打开。',
       confirm: '覆盖保存',
       destructive: true,
     }),
@@ -104,7 +104,7 @@ function useLibrary<T extends Entry>(
   const refreshing = (entry: T) => downloading(entry.state) || asked.includes(entry.id)
   const remove = async (entry: T) => {
     const ok = await confirm({
-      title: '删除' + (key === 'rulesets' ? '规则集' : '') + '「' + entry.name + '」？',
+      title: '删除' + (key === 'rulesets' ? '规则集' : '') + '“' + entry.name + '”？',
       description: '删除后无法恢复。',
       confirm: '删除',
       destructive: true,
@@ -113,7 +113,7 @@ function useLibrary<T extends Entry>(
     try {
       await destroy(entry.id)
       libraryChanged(key)
-      toast.success('已删除「' + entry.name + '」')
+      toast.success('已删除“' + entry.name + '”')
     } catch (err) {
       complain(err)
     }

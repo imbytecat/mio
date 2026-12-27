@@ -75,7 +75,7 @@ export function DownloadFold({ form, errors, onChange }: Props) {
       <Field
         label="下载代理"
         error={errors.proxy}
-        hint="Mio 通过它下载订阅，节点不受影响。例如 http://192.168.1.2:7890"
+        hint="只用于 Mio 下载订阅，如 http://192.168.1.2:7890"
       >
         <Input
           value={form.proxy}

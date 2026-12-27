@@ -25,8 +25,8 @@ var (
 
 // saying has the causes that are nothing but a text.
 var saying = []struct{ text, reason string }{
-	{"server gave HTTP response to HTTPS client", "对方没有使用 HTTPS，地址可能要以 http:// 开头"},
-	{"malformed HTTP response", "对方的回应不是 HTTP"},
+	{"server gave HTTP response to HTTPS client", "服务器没有使用 HTTPS，请检查地址是否应以 http:// 开头"},
+	{"malformed HTTP response", "服务器的回应不是 HTTP"},
 	{"Proxy Authentication Required", "代理需要用户名和密码"},
 	{"username/password authentication failed", "代理的用户名或密码不正确"},
 }
@@ -81,7 +81,7 @@ func reason(err error) string {
 	case errors.Is(err, context.DeadlineExceeded), os.IsTimeout(err):
 		return "超时"
 	case slices.Contains(refused, number):
-		return "对方拒绝连接"
+		return "连接被拒绝"
 	case slices.Contains(unreachable, number):
 		return "网络不可达"
 	case slices.Contains(interrupted, number), errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF):

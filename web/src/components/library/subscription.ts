@@ -41,10 +41,10 @@ export function parseHeaders(
     const line = raw.trim()
     if (!line) continue
     const i = line.indexOf(':')
-    if (i <= 0) return { error: `「${line}」应使用「名称: 值」格式` }
+    if (i <= 0) return { error: `“${line}”应使用“名称: 值”格式` }
     const name = line.slice(0, i).trim()
     if (!/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(name))
-      return { error: `「${name}」不是有效的请求头名称` }
+      return { error: `“${name}”不是有效的请求头名称` }
     headers.set(name, [...(headers.get(name) ?? []), line.slice(i + 1).trim()])
   }
   return { headers: Object.fromEntries(headers) }
@@ -68,14 +68,14 @@ export function downloadHint(
   if (/HTTP 403/.test(error))
     return proxy
       ? '订阅服务拒绝访问，请检查订阅链接及代理 IP 的访问权限。'
-      : '订阅服务拒绝访问。请检查订阅链接，或在「下载设置」中指定代理。'
+      : '订阅服务拒绝访问。请检查订阅链接，或在“下载设置”中指定代理。'
   if (/HTTP (401|404|410)/.test(error)) return '订阅链接可能已失效，请获取最新链接。'
   if (/HTTP 5\d\d/.test(error))
     return `订阅服务暂时不可用，${saved ? 'Mio 会自动重试' : '请稍后再试'}。`
   if (/无法连接|超时/.test(error))
     return proxy
       ? '请检查代理地址和代理服务状态。'
-      : 'Mio 无法访问该地址，可在「下载设置」中指定代理。'
+      : 'Mio 无法访问该地址，可在“下载设置”中指定代理。'
   return null
 }
 

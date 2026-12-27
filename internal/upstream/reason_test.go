@@ -42,14 +42,14 @@ func TestReasons(t *testing.T) {
 	f := newFetcher(t)
 	const dead = "http://" + closedPort
 	for _, c := range []struct{ url, proxy, want string }{
-		{dead + "/x?token=secret", "", "无法连接：对方拒绝连接"},
+		{dead + "/x?token=secret", "", "无法连接：连接被拒绝"},
 		{plain.URL + "/again?token=secret", "", "无法连接：重定向次数过多"},
 		{plain.URL + "/gone?token=secret", "", "无法连接：连接被中断"},
-		{strings.Replace(plain.URL, "http:", "https:", 1) + "/x?token=secret", "", "无法连接：对方没有使用 HTTPS，地址可能要以 http:// 开头"},
+		{strings.Replace(plain.URL, "http:", "https:", 1) + "/x?token=secret", "", "无法连接：服务器没有使用 HTTPS，请检查地址是否应以 http:// 开头"},
 		{secure.URL + "/x?token=secret", "", "无法连接：证书不受信任"},
-		{"http://sub.invalid/x?token=secret", dead, "无法连接代理：对方拒绝连接"},
-		{"https://sub.invalid/x?token=secret", dead, "无法连接代理：对方拒绝连接"},
-		{"https://sub.invalid/x?token=secret", strings.Replace(dead, "http:", "socks5:", 1), "无法连接代理：对方拒绝连接"},
+		{"http://sub.invalid/x?token=secret", dead, "无法连接代理：连接被拒绝"},
+		{"https://sub.invalid/x?token=secret", dead, "无法连接代理：连接被拒绝"},
+		{"https://sub.invalid/x?token=secret", strings.Replace(dead, "http:", "socks5:", 1), "无法连接代理：连接被拒绝"},
 		{"https://sub.invalid/x?token=secret", proxy.URL, "通过代理无法连接：代理需要用户名和密码"},
 	} {
 		_, err := f.Fetch(t.Context(), download.Request{Kind: download.Nodes, URL: c.url, Proxy: c.proxy})
@@ -64,7 +64,7 @@ func TestReasons(t *testing.T) {
 		return &http.Client{Transport: &http.Transport{Proxy: http.ProxyURL(u)}}
 	}
 	for proxy, want := range map[string]string{
-		dead:      "无法连接环境变量指定的代理：对方拒绝连接",
+		dead:      "无法连接环境变量指定的代理：连接被拒绝",
 		proxy.URL: "通过环境变量指定的代理无法连接：代理需要用户名和密码",
 	} {
 		f.client = named(proxy)

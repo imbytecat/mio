@@ -42,7 +42,7 @@ export function NodeFacts({ type, server, port }: NodeSummary) {
 export function NodeLines({ summary }: { summary: NodeSummary }) {
   return (
     <>
-      <span className="truncate text-sm">{summary.name || '（未命名）'}</span>
+      <span className="truncate text-sm">{summary.name || '未命名'}</span>
       <span className="truncate text-xs text-muted-foreground">
         <NodeFacts {...summary} />
       </span>
@@ -73,7 +73,7 @@ function NodeRow({
         <Button
           variant="ghost"
           size="icon-xs"
-          aria-label={`移除「${summary.name}」`}
+          aria-label={`移除“${summary.name}”`}
           className="text-muted-foreground"
           onClick={onRemove}
         >

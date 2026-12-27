@@ -47,8 +47,11 @@ type State struct {
 	Format string
 	// Info is the traffic and expiry a subscription reports, as it does.
 	Info string
+	// Title is what a subscription calls itself, see upstream.Fetcher.Title.
+	Title string
 	// Count is how many nodes or rules there are, Total how many nodes there
-	// were before some were left out, Skipped how many entries are none.
+	// were before some were left out, Skipped how many entries are none. News
+	// that is left out was no node either.
 	Count, Total, Skipped int
 }
 
@@ -93,7 +96,7 @@ func (l *Library) look(req download.Request) (State, bool) {
 	default:
 		return State{}.failed(errors.New("地址无效")), false
 	}
-	st := State{Status: Current, Fetched: sn.Fetched, Changed: sn.Changed, Error: sn.Error, Info: sn.Info, Refreshing: running}
+	st := State{Status: Current, Fetched: sn.Fetched, Changed: sn.Changed, Error: sn.Error, Info: sn.Info, Title: l.fetcher.Title(req), Refreshing: running}
 	switch {
 	case sn.Fetched == 0:
 		// It stays that way for all to see while it is tried again.
@@ -159,7 +162,12 @@ func (l *Library) nodes(spec source.Spec, from ...download.Request) (State, []no
 	if err != nil && outcomes == nil {
 		return st.failed(err), nil, nil
 	}
-	st.Total, st.Count, st.Skipped = len(list.Nodes), len(node.Kept(outcomes)), len(list.Skipped)
+	st.Count, st.Skipped = len(node.Kept(outcomes)), len(list.Skipped)
+	for _, o := range outcomes {
+		if o.Node != nil || !node.IsNotice(o.Name) {
+			st.Total++
+		}
+	}
 	if err != nil && st.Error == "" {
 		st.Error = err.Error()
 	}
@@ -201,7 +209,7 @@ func (l *Library) rules(spec ruleset.Spec, from ...download.Request) (State, *ru
 	return st, set
 }
 
-var errNoBody = errors.New("下载内容已丢失，请刷新")
+var errNoBody = errors.New("下载的内容已丢失，请重新更新")
 
 // hashOf tells the copies of a download apart; "" without one.
 func (l *Library) hashOf(req download.Request) string {

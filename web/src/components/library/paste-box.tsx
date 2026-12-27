@@ -129,7 +129,7 @@ export function PasteBox({
       </div>
     ) : (
       <p className="rounded-md bg-muted/60 px-3 py-2 text-[13px]">
-        这是订阅链接，请用「订阅链接」单独添加。
+        这是订阅链接，请用“订阅链接”单独添加。
       </p>
     )
   } else if (trimmed && ((converted.isFetching && current) || (pasted && data))) {

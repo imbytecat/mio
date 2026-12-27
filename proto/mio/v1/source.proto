@@ -188,6 +188,8 @@ message PreviewSourceResponse {
   SourceState state = 1;
   repeated PreviewNode nodes = 2;
   repeated Skipped skipped = 3;
+  // What a new subscription calls itself, if it does.
+  string title = 4;
 }
 message ListRegionsRequest {}
 message ListRegionsResponse {

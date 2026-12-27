@@ -32,8 +32,8 @@ describe('headers', () => {
     expect(formatHeaders()).toBe('')
   })
   it('need a name and a colon', () => {
-    expect(parseHeaders('no colon')).toEqual({ error: '「no colon」应使用「名称: 值」格式' })
-    expect(parseHeaders('bad name: x')).toEqual({ error: '「bad name」不是有效的请求头名称' })
+    expect(parseHeaders('no colon')).toEqual({ error: '“no colon”应使用“名称: 值”格式' })
+    expect(parseHeaders('bad name: x')).toEqual({ error: '“bad name”不是有效的请求头名称' })
     expect(parseHeaders('\n  \n')).toEqual({ headers: {} })
   })
 })
@@ -56,16 +56,16 @@ describe('downloads', () => {
       { proxy: false, saved: true },
       { proxy: true, saved: true },
     ]
-    expect(downloadHint('上游返回 HTTP 403', direct)).toContain('下载设置')
-    expect(downloadHint('上游返回 HTTP 403', through)).toContain('代理 IP')
-    expect(downloadHint('上游返回 HTTP 404', direct)).toContain('失效')
-    expect(downloadHint('上游返回 HTTP 502', direct)).toContain('自动重试')
-    expect(downloadHint('上游返回 HTTP 502', { proxy: false, saved: false })).toContain(
+    expect(downloadHint('服务器返回 HTTP 403', direct)).toContain('下载设置')
+    expect(downloadHint('服务器返回 HTTP 403', through)).toContain('代理 IP')
+    expect(downloadHint('服务器返回 HTTP 404', direct)).toContain('失效')
+    expect(downloadHint('服务器返回 HTTP 502', direct)).toContain('自动重试')
+    expect(downloadHint('服务器返回 HTTP 502', { proxy: false, saved: false })).toContain(
       '请稍后再试',
     )
     expect(downloadHint('无法连接：connection refused', direct)).toContain('下载设置')
     expect(downloadHint('通过代理无法连接：connection refused', through)).toContain('代理服务状态')
-    expect(downloadHint('上游返回空内容', direct)).toBeNull()
+    expect(downloadHint('服务器没有返回内容', direct)).toBeNull()
     expect(downloadHint(undefined, direct)).toBeNull()
   })
 })

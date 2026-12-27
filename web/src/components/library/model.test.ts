@@ -239,7 +239,7 @@ describe('nodes of a set', () => {
     expect(added.map((n) => n.summary.name)).toEqual(['家宽', '公司'])
 
     const clash = { ...written, text: written.text.replace('公司', '家宽') }
-    expect(checkDraft(clash, set)).toEqual({ error: '已有同名的节点「家宽」', at: 'name' })
+    expect(checkDraft(clash, set)).toEqual({ error: '已有同名的节点“家宽”', at: 'name' })
     expect(withDraft(set, clash, checkDraft(clash, set))).toBe(set)
 
     const first = set[0]!
@@ -356,7 +356,7 @@ describe('the library form', () => {
       proxy: 'socks5://127.0.0.1:1080',
       header: { 'User-Agent': ['clash.meta'], Cookie: ['a=1'] },
     })
-    expect(namingText(full)).toBe('添加国旗 · 前缀「A 」 · 替换 1 处文字')
+    expect(namingText(full)).toBe('添加国旗 · 前缀“A ” · 替换 1 处文字')
     expect(forcedText(full)).toBe('开启 UDP · 关闭 跳过证书验证 · 开启 REALITY 后量子密钥交换')
     expect(downloadText(full)).toBe('经 socks5://127.0.0.1:1080 · 2 个请求头')
   })
@@ -365,7 +365,7 @@ describe('the library form', () => {
     expect(validateForm(form({ kind: 'nodes', name: 'B' }), ['A'])).toEqual({
       nodes: '至少添加一个节点',
     })
-    expect(validateForm(form({ name: 'A' }), ['A']).name).toBe('节点库中已存在同名来源')
+    expect(validateForm(form({ name: 'A' }), ['A']).name).toBe('节点库中已有同名的来源')
     expect(validateForm(form({}), []).name).toBe('请填写名称')
   })
 

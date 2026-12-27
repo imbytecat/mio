@@ -1,6 +1,7 @@
 import { Code } from '@connectrpc/connect'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { useMemo, useState } from 'react'
+import { ChevronDownIcon } from 'lucide-react'
+import { useEffect, useEffectEvent, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 
 import { useRegions } from '@/components/node-filter'
@@ -52,6 +53,7 @@ import { EMPTY, type Box } from './paste-box'
 import { NodesPreview, PreviewLine, usePreview } from './preview'
 import { QuickImport } from './quick-import'
 import { DownloadFold, ProcessingFolds } from './source-fields'
+import { downloadHint } from './subscription'
 import { libraryChanged, saveEntry } from './use-library'
 
 /**
@@ -60,7 +62,7 @@ import { libraryChanged, saveEntry } from './use-library'
  * nodes are usually there already.
  */
 function announce({ name, kind, state }: Source, description: string | undefined) {
-  const done = `已添加「${name}」`
+  const done = `已添加“${name}”`
   if (kind !== 'subscription') toast.success(done, { description })
   else if (state.status === 'error')
     toast.warning(`${done}，节点下载失败：${state.error || '未知错误'}`, { description })
@@ -69,7 +71,6 @@ function announce({ name, kind, state }: Source, description: string | undefined
 }
 
 /** What there is to add nodes from. */
-
 const MODES: Option<AddMode>[] = [
   { value: 'subscription', label: '订阅链接' },
   { value: 'import', label: '分享链接' },
@@ -108,7 +109,6 @@ export function SourceSheet({
   node,
   initialMode = 'subscription',
   start = '',
-  useAfter = false,
   onDone,
   onSaved,
 }: {
@@ -119,8 +119,6 @@ export function SourceSheet({
   initialMode?: AddMode
   /** What to add when that is known already: a subscription link, or nodes in any format. */
   start?: string
-  /** The profile the sheet was opened from uses what is added. */
-  useAfter?: boolean
   onDone: () => void
   /** Hears of what was saved; what it did about it is told to the user. */
   onSaved?: (saved: Source) => string | undefined
@@ -150,17 +148,23 @@ export function SourceSheet({
   const [box, setBox] = useState<Box>(() => (isHTTP(start) ? EMPTY : { text: start, pasted: true }))
   // The set of the library the nodes go into, instead of a new one.
   const [into, setInto] = useState('')
+  // What few need for a new one: how often it is downloaded, and what happens to its nodes.
+  const [more, setMore] = useState(false)
   const [touched, setTouched] = useState(false)
   const { around, refuse } = useRefusal<HTMLFormElement>()
   // What the server did not save it for, until something is changed.
   const [denied, setDenied] = useState<Errors>({})
   // What it has against a node, as long as that is written the same.
   const [unfit, setUnfit] = useState<{ text: string; mistake: Mistake } | null>(null)
+  // A new subscription is added once it is downloaded: only then it is known
+  // what it is called, and whether it works.
+  const [waiting, setWaiting] = useState(false)
 
   const subscription = mode === 'subscription'
   const { edits, draft } = entries[mode]
   const setEntry = (next: (entry: Entry) => Partial<Entry>) => {
     setDenied({})
+    setWaiting(false)
     setEntries((all) => ({ ...all, [mode]: { ...all[mode], ...next(all[mode]) } }))
   }
   const change = (edit: Partial<SourceForm>) => setEntry((e) => ({ edits: edited(e.edits, edit) }))
@@ -194,23 +198,36 @@ export function SourceSheet({
     [draft, unfit, beside, single, set, others],
   )
   const nodes = useMemo(() => withDraft(listed, draft, check), [listed, draft, check])
-  const form = useMemo(() => {
+  const unnamed = edits.name === undefined && (!saved || alone(saved))
+  const filled = useMemo(() => {
     const form = { ...edited(initial, edits), nodes }
-    if (edits.name !== undefined || (saved && !alone(saved))) return form
+    if (!unnamed) return form
     // What was typed for a node on its own stays, also when it is taken.
     if (single) return { ...form, name: nodes[0]?.summary.name ?? '' }
     // In a set, a node keeps its name whatever sources there are.
     return named(form, set ? [] : others)
-  }, [initial, edits, nodes, saved, single, set, others])
+  }, [initial, edits, nodes, unnamed, single, set, others])
 
   // Share links have to be recognised before there is anything to save.
   const chosen = saved !== null || mode !== 'import' || listed.length > 0 || draft !== null
 
-  const spec = specOf(form)
-  const ready = subscription ? isHTTP(form.url) : form.nodes.length > 0
+  const ready = subscription ? isHTTP(filled.url) : filled.nodes.length > 0
   // Nodes that stay as they are need no preview.
-  const previewed = ready && (subscription || (!set && processed(form)))
-  const preview = usePreview(source?.id ?? '', spec, previewed)
+  const previewed = ready && (subscription || (!set && processed(filled)))
+  const preview = usePreview(source?.id ?? '', specOf(filled), previewed)
+
+  // A subscription says what it is called once it is there.
+  const title = subscription && unnamed ? preview.data?.title : undefined
+  const form = useMemo(
+    () => (title ? named(filled, others, title) : filled),
+    [filled, others, title],
+  )
+  const spec = specOf(form)
+  const state = preview.data?.state
+  const failed = state?.status === 'error'
+  const advice = failed && downloadHint(state.error, { proxy: Boolean(form.proxy), saved: false })
+  // The settings the advice is about are among the further options.
+  if (!more && advice && advice.includes('下载设置')) setMore(true)
 
   const problems = validateForm(form, others)
   // A set of the library has a name and settings of its own.
@@ -240,6 +257,7 @@ export function SourceSheet({
     setMode(next)
     setTouched(false)
     setDenied({})
+    setWaiting(false)
   }
   /** A link goes where links go, anything else is taken for nodes. */
   const take = (text: string) => {
@@ -294,7 +312,7 @@ export function SourceSheet({
     if (!result) return
     const description = onSaved?.(result)
     if (source) toast.success('已保存', { description })
-    else if (set) toast.success(`已添加到「${result.name}」`, { description })
+    else if (set) toast.success(`已添加到“${result.name}”`, { description })
     else announce(result, description)
     onDone()
   }
@@ -302,9 +320,19 @@ export function SourceSheet({
     if (!chosen || save.isPending) return
     setTouched(true)
     if (changed(draft)) setDraft(refused(draft))
-    if (valid) save.mutate(undefined, { onSuccess: finish })
-    else refuse()
+    if (!valid) refuse()
+    else if (!saved && subscription && preview.busy) setWaiting(true)
+    else save.mutate(undefined, { onSuccess: finish })
   }
+  const downloaded = useEffectEvent(() => {
+    setWaiting(false)
+    // What is wrong is shown at the link. It can be added all the same.
+    if (!failed) submit()
+  })
+  const waited = waiting && !preview.busy
+  useEffect(() => {
+    if (waited) downloaded()
+  }, [waited])
 
   const unsaved = () =>
     box.text.trim() !== '' ||
@@ -316,6 +344,9 @@ export function SourceSheet({
 
   const wide = saved?.kind === 'subscription'
   const result = <NodesPreview spec={spec} ready={ready} preview={preview} />
+  // A new subscription needs its address first.
+  const described = mode !== 'manual' && !set && (saved || (subscription ? ready : chosen))
+  const all = saved !== null || more
   const fields = (
     <form
       ref={around}
@@ -399,22 +430,29 @@ export function SourceSheet({
               setInto(id)
             }}
             options={[
-              { value: '', label: '新的来源' },
+              { value: '', label: '新建来源' },
               ...sets.map((s) => ({ value: s.id, label: s.name })),
             ]}
           />
         </Field>
       )}
-      {mode !== 'manual' && chosen && !set && (
+      {described && (
         <Field label="名称" error={shown.name}>
-          <Input
-            value={form.name}
-            onChange={(e) => change({ name: e.target.value })}
-            placeholder={subscription ? '例如 主订阅' : '例如 自建节点'}
-          />
+          <Input value={form.name} onChange={(e) => change({ name: e.target.value })} />
         </Field>
       )}
-      {subscription && (
+      {described && !all && (
+        <Button
+          variant="ghost"
+          size="sm"
+          className="-ml-2.5 justify-self-start text-muted-foreground"
+          onClick={() => setMore(true)}
+        >
+          更多选项
+          <ChevronDownIcon />
+        </Button>
+      )}
+      {described && all && subscription && (
         <Field label="更新间隔">
           <Select
             value={form.interval}
@@ -423,7 +461,7 @@ export function SourceSheet({
           />
         </Field>
       )}
-      {mode !== 'manual' && chosen && !set && (
+      {described && all && (
         <div className="grid grid-cols-1 gap-4">
           <ProcessingFolds
             form={form}
@@ -454,20 +492,17 @@ export function SourceSheet({
     >
       <SheetLayout
         bodyClassName={wide ? 'flex flex-col overflow-hidden p-0' : 'grid content-start gap-5'}
-        title={saved ? `编辑「${saved.name}」` : '添加节点'}
-        description={
-          usedBy(source?.users ?? []) ??
-          (useAfter ? '保存到节点库，并在当前配置中使用。' : '保存在节点库中，所有配置都可以使用。')
-        }
+        title={saved ? `编辑“${saved.name}”` : subscription ? '添加订阅' : '添加节点'}
+        description={usedBy(source?.users ?? [])}
         footer={
           <>
             <Cancel />
             <Button
               onClick={submit}
-              pending={save.isPending}
+              pending={save.isPending || waiting}
               disabled={!chosen || (touched && !valid)}
             >
-              {saved ? '保存' : useAfter ? '添加并使用' : '添加'}
+              {saved ? '保存' : '添加'}
             </Button>
           </>
         }
@@ -488,7 +523,7 @@ export function SourceSheet({
         ) : (
           <>
             {fields}
-            {previewed && <div className="h-96">{result}</div>}
+            {previewed && all && !failed && <div className="h-96">{result}</div>}
           </>
         )}
       </SheetLayout>

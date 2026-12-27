@@ -62,6 +62,7 @@ type Fetcher struct {
 	client  *http.Client
 	proxied sync.Map // proxy address → *http.Client
 	slots   sync.Map // origin → chan struct{}
+	titles  sync.Map // key → what the copy calls itself
 	ctx     context.Context
 
 	// unsaved has the last failures there was no way to write down, by their
@@ -253,6 +254,7 @@ func (f *Fetcher) fetch(ctx context.Context, key string, req download.Request, c
 		return nil, err
 	}
 	f.unsaved.Delete(key)
+	f.titles.Store(key, res.title)
 	return sn, nil
 }
 
@@ -389,9 +391,9 @@ var errTooLarge = errors.New("内容超过大小限制")
 
 // response is what a download got. status is 0 when no response came.
 type response struct {
-	body   []byte
-	info   string
-	status int
+	body        []byte
+	info, title string
+	status      int
 }
 
 // logDownload records how a download went. Only the scheme and host of the
@@ -410,7 +412,7 @@ func logDownload(req download.Request, start time.Time, res response, err error)
 
 func (f *Fetcher) download(ctx context.Context, req download.Request) (response, error) {
 	if !download.ValidURL(req.URL) {
-		return response{}, errors.New("需要完整的 HTTP 或 HTTPS 地址")
+		return response{}, errors.New("地址需要以 http:// 或 https:// 开头")
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout(req.Kind))
 	defer cancel()
@@ -448,7 +450,7 @@ func (f *Fetcher) download(ctx context.Context, req download.Request) (response,
 	defer resp.Body.Close()
 	res := response{status: resp.StatusCode}
 	if resp.StatusCode != http.StatusOK {
-		return res, fmt.Errorf("上游返回 HTTP %d", resp.StatusCode)
+		return res, fmt.Errorf("服务器返回 HTTP %d", resp.StatusCode)
 	}
 	max := limit(req.Kind)
 	body, err := io.ReadAll(io.LimitReader(resp.Body, max+1))
@@ -462,9 +464,9 @@ func (f *Fetcher) download(ctx context.Context, req download.Request) (response,
 		return res, errTooLarge
 	}
 	if len(body) == 0 {
-		return res, errors.New("上游返回空内容")
+		return res, errors.New("服务器没有返回内容")
 	}
-	res.body, res.info = body, resp.Header.Get("Subscription-Userinfo")
+	res.body, res.info, res.title = body, resp.Header.Get("Subscription-Userinfo"), titleOf(resp.Header)
 	return res, nil
 }
 

@@ -1674,10 +1674,12 @@ func (x *PreviewSourceRequest) GetId() string {
 }
 
 type PreviewSourceResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	State         *SourceState           `protobuf:"bytes,1,opt,name=state,proto3" json:"state,omitempty"`
-	Nodes         []*PreviewNode         `protobuf:"bytes,2,rep,name=nodes,proto3" json:"nodes,omitempty"`
-	Skipped       []*Skipped             `protobuf:"bytes,3,rep,name=skipped,proto3" json:"skipped,omitempty"`
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	State   *SourceState           `protobuf:"bytes,1,opt,name=state,proto3" json:"state,omitempty"`
+	Nodes   []*PreviewNode         `protobuf:"bytes,2,rep,name=nodes,proto3" json:"nodes,omitempty"`
+	Skipped []*Skipped             `protobuf:"bytes,3,rep,name=skipped,proto3" json:"skipped,omitempty"`
+	// What a new subscription calls itself, if it does.
+	Title         string `protobuf:"bytes,4,opt,name=title,proto3" json:"title,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1731,6 +1733,13 @@ func (x *PreviewSourceResponse) GetSkipped() []*Skipped {
 		return x.Skipped
 	}
 	return nil
+}
+
+func (x *PreviewSourceResponse) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
 }
 
 type ListRegionsRequest struct {
@@ -1932,11 +1941,12 @@ const file_mio_v1_source_proto_rawDesc = "" +
 	"\x06reason\x18\x03 \x01(\tR\x06reason\"N\n" +
 	"\x14PreviewSourceRequest\x12&\n" +
 	"\x04spec\x18\x01 \x01(\v2\x12.mio.v1.SourceSpecR\x04spec\x12\x0e\n" +
-	"\x02id\x18\x02 \x01(\tR\x02id\"\x98\x01\n" +
+	"\x02id\x18\x02 \x01(\tR\x02id\"\xae\x01\n" +
 	"\x15PreviewSourceResponse\x12)\n" +
 	"\x05state\x18\x01 \x01(\v2\x13.mio.v1.SourceStateR\x05state\x12)\n" +
 	"\x05nodes\x18\x02 \x03(\v2\x13.mio.v1.PreviewNodeR\x05nodes\x12)\n" +
-	"\askipped\x18\x03 \x03(\v2\x0f.mio.v1.SkippedR\askipped\"\x14\n" +
+	"\askipped\x18\x03 \x03(\v2\x0f.mio.v1.SkippedR\askipped\x12\x14\n" +
+	"\x05title\x18\x04 \x01(\tR\x05title\"\x14\n" +
 	"\x12ListRegionsRequest\"Y\n" +
 	"\x13ListRegionsResponse\x12(\n" +
 	"\aregions\x18\x01 \x03(\v2\x0e.mio.v1.RegionR\aregions\x12\x18\n" +
