@@ -101,8 +101,8 @@ func TestRegionPatterns(t *testing.T) {
 			t.Errorf("%s does not match its flag", r.Code)
 		}
 	}
-	if _, err := parsePatterns(Notices); err != nil {
-		t.Error(err)
+	if !IsNotice("剩余流量：100 GB") || IsNotice("香港 01") {
+		t.Error("news")
 	}
 }
 
