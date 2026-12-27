@@ -104,7 +104,7 @@ it('finds settings by the names a node has for them, as the server does', () => 
   ])
   expect(wrong('Type: ss\nServer: a.example\nPort: 443\nPassword: x\n')).toBe('')
   expect(
-    parse(withType('Type: ss\nServer: a.example\nPort: 8388\nPassword: x\n', 'trojan')),
+    parse(withType(['Type: ss\nServer: a.example\nPort: 8388\nPassword: x\n'], 'trojan')),
   ).toMatchObject({ server: 'a.example', port: 8388, password: 'x' })
 })
 
@@ -132,44 +132,51 @@ describe('a node that becomes one of another type', () => {
   const ss = `# 家里\nname: A\ntype: ss\nserver: a.example\nport: 8388\ncipher: aes-256-gcm\npassword: "0123"\n`
 
   it('is the same server', () => {
-    expect(parse(withType(ss, 'trojan'))).toEqual({
+    expect(parse(withType([ss], 'trojan'))).toEqual({
       ...parse(blankNode('trojan')),
       name: 'A',
       server: 'a.example',
       port: 8388,
       password: '0123',
     })
-    expect(parse(withType(ss, 'vless'))).toMatchObject({ server: 'a.example', uuid: '' })
-    expect(parse(withType(ss, 'vless'))).not.toHaveProperty('password')
-    expect(parse(withType(blankNode('ss'), 'http', 'type: http\nusername: me\n'))).toMatchObject({
-      username: 'me',
-    })
+    expect(parse(withType([ss], 'vless'))).toMatchObject({ server: 'a.example', uuid: '' })
+    expect(parse(withType([ss], 'vless'))).not.toHaveProperty('password')
+    const http = 'type: http\nusername: me\n'
+    expect(parse(withType([blankNode('ss'), http], 'http'))).toMatchObject({ username: 'me' })
   })
 
   it('has the usual port of its type, unless another one was chosen', () => {
     const port = (text: string) => parse(text).port
-    const wireguard = withType(blankNode('ss'), 'wireguard')
+    const wireguard = withType([blankNode('ss')], 'wireguard')
     expect(port(wireguard)).toBe(51820)
-    expect(port(withType(wireguard, 'ss', blankNode('ss')))).toBe(443)
-    expect(port(withType(ss, 'wireguard'))).toBe(8388)
-    expect(port(withType(ss.replace('8388', '443'), 'trojan'))).toBe(443)
+    expect(port(withType([wireguard, blankNode('ss')], 'ss'))).toBe(443)
+    expect(port(withType([ss], 'wireguard'))).toBe(8388)
+    expect(port(withType([ss.replace('8388', '443')], 'trojan'))).toBe(443)
     // It was changed to the usual one.
-    expect(port(withType(withType(ss, 'trojan').replace('8388', '443'), 'ss', ss))).toBe(443)
+    expect(port(withType([withType([ss], 'trojan').replace('8388', '443'), ss], 'ss'))).toBe(443)
   })
 
   it('has what was only written for a type again, on the server there is now', () => {
-    const trojan = withType(ss, 'trojan').replace('a.example', 'b.example').replace('0123', '4567')
-    expect(withType(trojan, 'ss', ss)).toBe(
+    const trojan = withType([ss], 'trojan')
+      .replace('a.example', 'b.example')
+      .replace('0123', '4567')
+    expect(withType([trojan, ss], 'ss')).toBe(
       ss.replace('a.example', 'b.example').replace('0123', '4567'),
     )
   })
 
+  it('has what was written before a type without it', () => {
+    const vmess = withType([ss], 'vmess')
+    for (const type of ['ss', 'trojan', 'http'])
+      expect(parse(withType([vmess, ss], type))).toMatchObject({ type, password: '0123' })
+  })
+
   it('does not have again what was taken out since', () => {
     const http = 'type: http\nserver: a.example\nusername: me\n'
-    const without = parse(withType('type: socks5\nserver: a.example\n', 'http', http))
+    const without = parse(withType(['type: socks5\nserver: a.example\n', http], 'http'))
     expect(without).toEqual({ type: 'http', server: 'a.example' })
     // Shadowsocks never had one.
-    expect(parse(withType(ss, 'http', http))).toMatchObject({ username: 'me' })
+    expect(parse(withType([ss, http], 'http'))).toMatchObject({ username: 'me' })
   })
 })
 

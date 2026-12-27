@@ -103,8 +103,8 @@ export function NodeFields({
 }) {
   const [yaml, setYaml] = useState(false)
   const [show, setShow] = useState(false)
-  // What was written for a type, for when it is picked again.
-  const [drafts, setDrafts] = useState<Record<string, string>>({})
+  // What was written for the types it had, the last one first.
+  const [before, setBefore] = useState<string[]>([])
   const doc = useMemo(() => parseDoc(text), [text])
   const read = (key: string) => settingIn(doc.contents, key)
   const type = nodeType(str(read('type')))
@@ -253,9 +253,10 @@ export function NodeFields({
                 value={type}
                 options={PROTOCOLS.map((value) => ({ value, label: typeLabel(value) }))}
                 onChange={(v) => {
-                  setDrafts({ ...drafts, [type]: text })
+                  const written = [text, ...before]
+                  setBefore(written)
                   setShow(false)
-                  onChange(withType(text, v, drafts[v]))
+                  onChange(withType(written, v))
                 }}
               />
             </Field>

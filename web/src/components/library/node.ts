@@ -171,8 +171,10 @@ export function blankNode(type: string, name = '', server = '', port = usualPort
   })
 }
 
+const typeOf = (node: unknown) => nodeType(str(settingIn(node, 'type')))
+
 const hasUsualPort = (node: unknown) =>
-  str(settingIn(node, 'port')) === String(usualPort(nodeType(str(settingIn(node, 'type')))))
+  str(settingIn(node, 'port')) === String(usualPort(typeOf(node)))
 
 /** What stays of a node that becomes one of another type, and which types have it. */
 const LASTING: [key: string, has: (type: string) => boolean][] = [
@@ -184,19 +186,19 @@ const LASTING: [key: string, has: (type: string) => boolean][] = [
   ['password', usesPassword],
 ]
 
-/** A node as one of another type, which is what it `was` before, or a new one. */
-export function withType(text: string, type: string, was = blankNode(type)): string {
-  const from = parseDoc(text).contents
-  const to = parseDoc(was)
-  const before = nodeType(str(settingIn(from, 'type')))
+/** A node as one of another type, from what was `written` for the types it had, the last one first. */
+export function withType(written: string[], type: string): string {
+  const nodes = written.map((text) => parseDoc(text).contents)
+  const to = parseDoc(written.find((_, i) => typeOf(nodes[i]) === type) ?? blankNode(type))
   for (const [key, has] of LASTING) {
-    if (!has(type)) continue
+    const from = has(type) && nodes.find((node) => has(typeOf(node)))
+    if (!from) continue
     // Nobody has chosen the ones they began with.
     if (key === 'port' && hasUsualPort(from) && hasUsualPort(to.contents)) continue
     const value = settingIn(from, key)
     if (value !== undefined) to.setIn(placeIn(to.contents, key), value)
-    // It was taken out, unless that type has none.
-    else if (has(before)) to.deleteIn(placeIn(to.contents, key))
+    // It was taken out.
+    else to.deleteIn(placeIn(to.contents, key))
   }
   return to.toString()
 }
