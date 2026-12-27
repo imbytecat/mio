@@ -2,6 +2,7 @@ import { toast } from 'sonner'
 import { navigate } from 'wouter/use-browser-location'
 
 import { OutputPreview } from '@/components/output-preview'
+import { usePublish } from '@/components/publish-dialog'
 import { DialogFor } from '@/components/ui/dialog'
 import type { Device, DeviceSpec } from '@/lib/types'
 
@@ -36,6 +37,11 @@ export function DeviceDialogs({
                 device={null}
                 start={about.start}
                 onSaved={(device) => show({ what: 'import', device })}
+                onRefused={() => {
+                  close()
+                  // This says what is wrong.
+                  usePublish.setState({ open: true })
+                }}
               />
             )
           case 'edit': {
@@ -48,7 +54,7 @@ export function DeviceDialogs({
                   close()
                   if (saved.profileId === device.profileId) return
                   // It has left the list.
-                  toast.success(`「${saved.name}」已改用「${profile}」`, {
+                  toast.success(`“${saved.name}”已改用“${profile}”`, {
                     action: {
                       label: '查看',
                       onClick: () => navigate(`/p/${saved.profileId}/devices`),
@@ -59,7 +65,7 @@ export function DeviceDialogs({
             )
           }
           case 'import':
-            return <ImportDialog device={about.device} onClose={close} />
+            return <ImportDialog device={about.device} />
           case 'preview':
             return <OutputPreview device={about.device} />
           case 'visits':

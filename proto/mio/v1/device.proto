@@ -9,9 +9,11 @@ import "mio/v1/session.proto";
 // treat all responses containing one as sensitive.
 service DeviceService {
   rpc ListDevices(ListDevicesRequest) returns (ListDevicesResponse);
+  // Publishes the profile if it never was, so that the device has something to
+  // get. Fails like Publish when that is not possible.
   rpc CreateDevice(CreateDeviceRequest) returns (CreateDeviceResponse);
-  // Replaces the name and the profile. The token stays, so the device needs no
-  // change.
+  // Replaces the name and the profile, which is published like for a new
+  // device. The token stays, so the device needs no change.
   rpc UpdateDevice(UpdateDeviceRequest) returns (UpdateDeviceResponse);
   // Gives the device a new token. The old one stops working at once.
   rpc RotateDevice(RotateDeviceRequest) returns (RotateDeviceResponse);

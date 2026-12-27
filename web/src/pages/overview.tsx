@@ -1,18 +1,19 @@
 import { useQuery } from '@tanstack/react-query'
 import {
   ArrowRightIcon,
-  CircleCheckIcon,
   GlobeIcon,
   PlusIcon,
+  QrCodeIcon,
   RocketIcon,
   ServerIcon,
 } from 'lucide-react'
-import { useMemo, type ReactNode } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { Link } from 'wouter'
 import { navigate } from 'wouter/use-browser-location'
 
 import { DeviceStatus } from '@/components/devices/device-item'
-import { iconOf } from '@/components/devices/model'
+import { DeviceDialogs, type About } from '@/components/devices/dialogs'
+import { iconOf, newDevice } from '@/components/devices/model'
 import { Notice } from '@/components/form/fields'
 import { memberCount } from '@/components/groups/model'
 import { kindOf, providersOf } from '@/components/library/model'
@@ -61,22 +62,26 @@ const useWantsNodes = () =>
       inspection.nodes.length === 0,
   )
 
+/** Opens a dialog about a device. */
+type Show = (about: About) => void
+
 /** Where the profile is on its way to the devices, and what is in the way. */
-function useStatus(): Status | null {
+function useStatus(show: Show): Status | null {
   const profileId = useEditor((s) => s.profileId) ?? ''
   const inspection = useEditor((s) => s.inspection)
   const unchecked = useEditor((s) => s.unchecked !== null)
   const setup = useEditor((s) => s.publishedNumber === null)
   const wantsNodes = useWantsNodes()
-  const problem = useDiagnostics().find((d) => d.level === 'error')
+  const errors = useDiagnostics().filter((d) => d.level === 'error')
   const dirty = useDirty()
   const openPublish = usePublish((s) => s.setOpen)
   const devices = useQuery(queries.devices(profileId)).data
-  if (problem)
+  const [error] = errors
+  if (error)
     return {
       tone: 'red',
-      text: dirty ? '需要检查' : '已发布的版本有错误',
-      next: { label: '查看问题', run: () => goTo(problem) },
+      text: `${dirty ? '' : '已发布的版本'}有 ${errors.length} 个错误`,
+      next: { label: '查看问题', run: () => goTo(error) },
     }
   if (!inspection) return unchecked ? { tone: 'red', text: '检查失败' } : null
 
@@ -93,76 +98,43 @@ function useStatus(): Status | null {
         run: () => go('proxies', { kind: 'add-nodes' }),
       },
     }
-  if (dirty)
+  // The first device has the profile published.
+  if (dirty && (!setup || devices?.length))
     return {
-      tone: setup ? 'gray' : 'amber',
-      text: setup ? '未发布' : '有未发布的修改',
-      next: {
-        label: setup ? '首次发布' : '查看并发布',
-        icon: <RocketIcon />,
-        run: () => openPublish(true),
-      },
+      tone: 'amber',
+      text: '有未发布的修改',
+      next: { label: '发布', icon: <RocketIcon />, run: () => openPublish(true) },
     }
+  const text = setup ? '已就绪' : '已发布'
   if (devices?.length === 0)
     return {
       tone: 'green',
-      text: '已发布',
+      text,
       next: {
         label: '添加设备',
         icon: <PlusIcon />,
-        run: () => go('devices', { kind: 'add-device' }),
+        run: () => show({ what: 'add', start: newDevice(devices, profileId) }),
       },
     }
-  if (devices?.every((d) => d.uses === 0))
+  const [device] = devices ?? []
+  if (device && devices?.every((d) => d.uses === 0))
     return {
       tone: 'green',
-      text: '已发布',
-      next: { label: '导入客户端', run: () => go('devices') },
+      text,
+      next: {
+        label: `导入到“${device.name}”`,
+        icon: <QrCodeIcon />,
+        run: () => show({ what: 'import', device }),
+      },
     }
-  return { tone: 'green', text: '已发布' }
+  return { tone: 'green', text }
 }
 
-/** The way from nothing to a device that works. */
-function Steps() {
-  const profileId = useEditor((s) => s.profileId) ?? ''
-  const nodes = useEditor((s) => Boolean(s.inspection?.nodes.length))
-  const published = useEditor((s) => s.publishedNumber !== null)
-  const devices = useQuery(queries.devices(profileId)).data
-  const used = devices?.some((d) => d.uses > 0) ?? false
-  if (devices === undefined || (published && used)) return null
-  return (
-    <ol className="flex flex-wrap gap-x-6 gap-y-2 border-t px-5 py-3 sm:px-6">
-      {[
-        { label: '添加节点', done: nodes },
-        { label: '发布配置', done: published },
-        { label: '导入客户端', done: used },
-      ].map(({ label, done }, i) => (
-        <li
-          key={label}
-          className={cn(
-            'flex items-center gap-1.5 text-xs',
-            done ? 'text-success' : 'text-muted-foreground',
-          )}
-        >
-          {done ? (
-            <CircleCheckIcon className="size-4" aria-label="已完成" />
-          ) : (
-            <span className="grid size-4 place-items-center rounded-full border text-[10px]">
-              {i + 1}
-            </span>
-          )}
-          {label}
-        </li>
-      ))}
-    </ol>
-  )
-}
-
-function StatusCard() {
+function StatusCard({ show }: { show: Show }) {
   const name = useEditor((s) => s.name)
   const number = useEditor((s) => s.publishedNumber)
   const at = useEditor((s) => s.publishedAt)
-  const status = useStatus()
+  const status = useStatus(show)
   const next = status?.next
   return (
     <Card className="overflow-hidden">
@@ -178,7 +150,7 @@ function StatusCard() {
             {status?.text ?? '正在检查'}
             {number !== null && (
               <Link className="hover:underline" href="/history" title={formatTime(at)}>
-                第 {number} 版 · {timeAgo(at)}发布
+                第 {number} 版 · {timeAgo(at)}
               </Link>
             )}
           </p>
@@ -188,12 +160,11 @@ function StatusCard() {
           {next && (
             <Button onClick={next.run}>
               {next.icon ?? <ArrowRightIcon />}
-              {next.label}
+              <span className="max-w-48 truncate">{next.label}</span>
             </Button>
           )}
         </div>
       </div>
-      <Steps />
     </Card>
   )
 }
@@ -216,7 +187,7 @@ function PublishedProblems() {
   return (
     <Notice tone={failing ? 'danger' : 'warning'}>
       已发布的第 {number} 版有{failing ? '错误' : '警告'}：{firstFew(messages, '个')}。
-      {fixed && `草稿没有这些问题，发布后${failing ? '设备就能恢复' : '即可解决'}。`}
+      {fixed && '发布现在的修改即可解决。'}
     </Notice>
   )
 }
@@ -324,7 +295,7 @@ function Numbers() {
         href="/rules"
         label="规则"
         value={rules}
-        note={final?.type === 'MATCH' ? `其余走 ${final.outbound}` : '其余直连'}
+        note={final?.type === 'MATCH' ? `其余使用“${final.outbound}”` : '其余直连'}
       />
       <Stat
         href="/rules"
@@ -369,9 +340,7 @@ function Sources() {
       />
       {providers.length === 0 ? (
         <Card>
-          <Empty className="py-8" title="还没有节点来源">
-            添加订阅或自己的节点。
-          </Empty>
+          <Empty className="py-8" title="还没有节点" />
         </Card>
       ) : (
         <Items>
@@ -402,7 +371,7 @@ function Sources() {
   )
 }
 
-function Devices() {
+function Devices({ show }: { show: Show }) {
   const profileId = useEditor((s) => s.profileId) ?? ''
   const devices = useQuery({
     ...queries.devices(profileId),
@@ -413,7 +382,11 @@ function Devices() {
       <SectionHeader
         title="设备"
         actions={
-          <Button variant="ghost" size="xs" onClick={() => go('devices', { kind: 'add-device' })}>
+          <Button
+            variant="ghost"
+            size="xs"
+            onClick={() => show({ what: 'add', start: newDevice(devices ?? [], profileId) })}
+          >
             <PlusIcon />
             添加
           </Button>
@@ -421,9 +394,7 @@ function Devices() {
       />
       {devices?.length === 0 ? (
         <Card>
-          <Empty className="py-8" title="还没有设备">
-            发布后，为每台设备生成一个配置链接。
-          </Empty>
+          <Empty className="py-8" title="还没有设备" />
         </Card>
       ) : (
         <Items>
@@ -444,16 +415,18 @@ function Devices() {
 
 export function OverviewPage() {
   const nothing = useNothingReadable()
+  const [about, show] = useState<About | null>(null)
   return (
     <Page>
-      <StatusCard />
+      <StatusCard show={show} />
       <PublishedProblems />
       <Problems />
       {!nothing && <Numbers />}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         {!nothing && <Sources />}
-        <Devices />
+        <Devices show={show} />
       </div>
+      <DeviceDialogs about={about} show={show} />
     </Page>
   )
 }

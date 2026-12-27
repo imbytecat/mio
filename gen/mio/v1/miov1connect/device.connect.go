@@ -86,9 +86,11 @@ var (
 // DeviceServiceClient is a client for the mio.v1.DeviceService service.
 type DeviceServiceClient interface {
 	ListDevices(context.Context, *v1.ListDevicesRequest) (*v1.ListDevicesResponse, error)
+	// Publishes the profile if it never was, so that the device has something to
+	// get. Fails like Publish when that is not possible.
 	CreateDevice(context.Context, *v1.CreateDeviceRequest) (*v1.CreateDeviceResponse, error)
-	// Replaces the name and the profile. The token stays, so the device needs no
-	// change.
+	// Replaces the name and the profile, which is published like for a new
+	// device. The token stays, so the device needs no change.
 	UpdateDevice(context.Context, *v1.UpdateDeviceRequest) (*v1.UpdateDeviceResponse, error)
 	// Gives the device a new token. The old one stops working at once.
 	RotateDevice(context.Context, *v1.RotateDeviceRequest) (*v1.RotateDeviceResponse, error)
@@ -105,9 +107,11 @@ func NewDeviceServiceClient(client *connect.Client) DeviceServiceClient {
 // DeviceServiceHandler is an implementation of the mio.v1.DeviceService service.
 type DeviceServiceHandler interface {
 	ListDevices(context.Context, *v1.ListDevicesRequest) (*v1.ListDevicesResponse, error)
+	// Publishes the profile if it never was, so that the device has something to
+	// get. Fails like Publish when that is not possible.
 	CreateDevice(context.Context, *v1.CreateDeviceRequest) (*v1.CreateDeviceResponse, error)
-	// Replaces the name and the profile. The token stays, so the device needs no
-	// change.
+	// Replaces the name and the profile, which is published like for a new
+	// device. The token stays, so the device needs no change.
 	UpdateDevice(context.Context, *v1.UpdateDeviceRequest) (*v1.UpdateDeviceResponse, error)
 	// Gives the device a new token. The old one stops working at once.
 	RotateDevice(context.Context, *v1.RotateDeviceRequest) (*v1.RotateDeviceResponse, error)

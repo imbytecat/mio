@@ -4,10 +4,8 @@ import { useState } from 'react'
 
 import { DeviceItem } from '@/components/devices/device-item'
 import { DeviceDialogs, type About } from '@/components/devices/dialogs'
-import { isLoopback } from '@/components/devices/model'
+import { newDevice } from '@/components/devices/model'
 import { UsageChoice } from '@/components/devices/usage-choice'
-import { Notice } from '@/components/form/fields'
-import { usePublish } from '@/components/publish-dialog'
 import { Awaiting } from '@/components/ui/awaiting'
 import { Button } from '@/components/ui/button'
 import { Items } from '@/components/ui/item'
@@ -17,35 +15,16 @@ import { useIntentOf } from '@/lib/intent'
 import { queries } from '@/lib/query'
 import { useEditor } from '@/store/editor'
 
-function Unpublished() {
-  const open = usePublish((s) => s.setOpen)
-  return (
-    <Notice tone="warning">
-      <span className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <span className="min-w-0 flex-1">配置还没有发布，设备暂时获取不到内容。</span>
-        <Button size="sm" onClick={() => open(true)}>
-          去发布
-        </Button>
-      </span>
-    </Notice>
-  )
-}
-
 /** What gets its config from the profile, each by an address of its own. */
 export function DevicesPage() {
   const profileId = useEditor((s) => s.profileId) ?? ''
-  const published = useEditor((s) => s.publishedNumber !== null)
   const devices = useQuery({
     ...queries.devices(profileId),
     refetchInterval: 15_000,
   })
   const [about, show] = useState<About | null>(null)
   const list = devices.data ?? []
-  const addOne = () =>
-    show({
-      what: 'add',
-      start: { name: list.length === 0 ? '我的设备' : '', profileId },
-    })
+  const addOne = () => show({ what: 'add', start: newDevice(list, profileId) })
   useIntentOf('add-device', addOne, devices.isSuccess)
 
   const add = (
@@ -60,31 +39,19 @@ export function DevicesPage() {
         <Awaiting of={devices} className="py-16" />
       ) : list.length === 0 ? (
         <Card>
-          <Empty icon={<MonitorSmartphoneIcon />} title="暂无设备" action={add}>
-            为手机、电脑或路由器各添加一台设备，用它自己的配置链接导入客户端。
+          <Empty icon={<MonitorSmartphoneIcon />} title="还没有设备" action={add}>
+            添加手机、电脑或路由器，扫码即可导入配置。
           </Empty>
         </Card>
       ) : (
         <>
-          {!published && <Unpublished />}
           <section className="grid gap-3">
-            <SectionHeader
-              title="设备"
-              count={list.length}
-              description="每台设备用自己的配置链接获取更新，可以单独重置或删除。"
-              actions={add}
-            />
+            <SectionHeader title="设备" count={list.length} actions={add} />
             <Items>
               {list.map((device) => (
                 <DeviceItem key={device.id} device={device} show={show} />
               ))}
             </Items>
-            {isLoopback() && (
-              <p className="text-xs leading-relaxed text-muted-foreground">
-                现在打开的是本机地址，配置链接只能在这台电脑上使用。为其他设备导入前，请先用它们能访问的地址打开
-                Mio。
-              </p>
-            )}
           </section>
           <UsageChoice />
         </>

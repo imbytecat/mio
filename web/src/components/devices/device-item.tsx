@@ -50,14 +50,13 @@ export function DeviceItem({
   device: Device
   show: Dispatch<SetStateAction<About | null>>
 }) {
-  const published = useEditor((s) => s.publishedNumber !== null)
   const open = (what: Exclude<About['what'], 'add'>) => show({ what, device })
 
   const rotate = useMutation({
     mutationFn: () => api.rotateDevice(device.id),
     onSuccess: (device) => {
       devicesChanged(device)
-      toast.success('已重置配置链接', { description: '请在设备上重新导入。' })
+      toast.success('已重置配置链接')
       // Unless there is another dialog by now.
       show((now) => now ?? { what: 'import', device })
     },
@@ -67,15 +66,15 @@ export function DeviceItem({
     mutationFn: () => api.deleteDevice(device.id),
     onSuccess: () => {
       devicesChanged()
-      toast.success(`已删除「${device.name}」`)
+      toast.success(`已删除“${device.name}”`)
     },
     onError: complain,
   })
 
   const askRotate = async () => {
     const ok = await confirm({
-      title: `重置「${device.name}」的配置链接？`,
-      description: '现在的链接立即失效，这台设备需要重新导入。',
+      title: `重置“${device.name}”的配置链接？`,
+      description: '现有链接立即失效，这台设备需要重新导入。',
       confirm: '重置链接',
       destructive: true,
     })
@@ -83,8 +82,8 @@ export function DeviceItem({
   }
   const askRemove = async () => {
     const ok = await confirm({
-      title: `删除设备「${device.name}」？`,
-      description: '它的配置链接会失效，无法继续获取更新。已经下载到设备上的配置不受影响。',
+      title: `删除设备“${device.name}”？`,
+      description: '这台设备无法再更新配置，已下载的配置仍可使用。',
       confirm: '删除',
       destructive: true,
     })
@@ -107,20 +106,20 @@ export function DeviceItem({
               variant="ghost"
               size="icon-sm"
               className="max-sm:hidden"
-              aria-label={`复制「${device.name}」的配置链接`}
+              aria-label={`复制“${device.name}”的配置链接`}
               onClick={() => void copyLink(device)}
             >
               <CopyIcon />
             </Button>
           </Tooltip>
-          <MoreMenu label={`管理「${device.name}」`}>
+          <MoreMenu label={`管理“${device.name}”`}>
             <DropdownMenuItem onSelect={() => open('edit')}>
               <PencilIcon />
               编辑
             </DropdownMenuItem>
-            <DropdownMenuItem disabled={!published} onSelect={() => open('preview')}>
+            <DropdownMenuItem onSelect={() => open('preview')}>
               <EyeIcon />
-              {published ? '查看获取到的配置' : '发布后可查看配置'}
+              查看配置
             </DropdownMenuItem>
             <DropdownMenuItem onSelect={() => open('visits')}>
               <HistoryIcon />

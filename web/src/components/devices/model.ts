@@ -11,7 +11,7 @@ import { configURL } from '@/lib/api'
 import { copyText } from '@/lib/clipboard'
 import { DATABASES } from '@/lib/geo'
 import { queries, queryClient } from '@/lib/query'
-import type { Device, Visit } from '@/lib/types'
+import type { Device, DeviceSpec, Visit } from '@/lib/types'
 
 /**
  * Has the lists of devices loaded again after one was changed. Until that is done, they have it the
@@ -31,7 +31,15 @@ export function devicesChanged(saved?: Device) {
   }
   void queryClient.invalidateQueries({ queryKey: ['devices'] })
   void queryClient.invalidateQueries(queries.profiles)
+  // The first device of a profile has it published.
+  void queryClient.invalidateQueries({ queryKey: ['profile'] })
 }
+
+/** What a new device of a profile starts from, besides those it has. */
+export const newDevice = (devices: Device[], profileId: string): DeviceSpec => ({
+  name: devices.length === 0 ? '我的设备' : '',
+  profileId,
+})
 
 /** Whether the address Mio is open at leads other devices nowhere. */
 export const isLoopback = (hostname = location.hostname): boolean =>

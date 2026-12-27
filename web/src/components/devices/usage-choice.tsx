@@ -50,7 +50,7 @@ export function UsageChoice() {
       <Item
         icon={GaugeIcon}
         name="流量和到期时间"
-        detail="客户端里显示哪个订阅的用量。设备下次更新时生效，无需发布。"
+        detail="客户端中显示哪个订阅的用量"
         stacked
         actions={
           <Select

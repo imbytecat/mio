@@ -334,6 +334,7 @@ function SaveState() {
   const busy = useEditor((s) => s.status === 'saving' || s.text !== s.saved)
   // Most of it is done before one could read that it is under way.
   const long = useDebounced(busy, 300)
+  const dirty = useDirty()
   const syntax = useSyntaxError()
   if (syntax)
     return (
@@ -370,7 +371,7 @@ function SaveState() {
       ) : (
         <>
           <CheckIcon />
-          草稿已保存
+          {dirty ? '已保存' : '已发布'}
         </>
       )}
     </span>
@@ -420,7 +421,6 @@ function TopBar({
   const canUndo = useEditor((s) => s.past.length > 0)
   const canRedo = useEditor((s) => s.future.length > 0)
   const dirty = useDirty()
-  const publishedNumber = useEditor((s) => s.publishedNumber)
   const openTester = useTester((s) => s.show)
   return (
     <header className="z-20 flex h-12 shrink-0 items-center gap-1.5 border-b px-3 md:px-4">
@@ -475,11 +475,11 @@ function TopBar({
               <span className="hidden lg:inline">测试</span>
             </Button>
           </Tooltip>
-          {!overview && (
-            <Tooltip content={dirty ? '发布当前草稿' : '查看已发布的版本'} shortcut={`${modKey} S`}>
-              <Button size="sm" variant={dirty ? 'default' : 'outline'} onClick={openPublish}>
+          {dirty && !overview && (
+            <Tooltip content="让设备获取现在的内容" shortcut={`${modKey} S`}>
+              <Button size="sm" onClick={openPublish}>
                 <RocketIcon />
-                {dirty ? '发布' : `第 ${publishedNumber} 版`}
+                发布
               </Button>
             </Tooltip>
           )}

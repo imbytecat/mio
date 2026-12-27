@@ -22,12 +22,7 @@ export function VisitsDialog({ device }: { device: Device }) {
   })
   let body: ReactNode
   if (!visits.data) body = <Awaiting of={visits} className="py-16" />
-  else if (visits.data.length === 0)
-    body = (
-      <Empty icon={<HistoryIcon />} title="暂无访问记录">
-        设备第一次获取配置后，这里会显示记录。
-      </Empty>
-    )
+  else if (visits.data.length === 0) body = <Empty icon={<HistoryIcon />} title="还没有访问记录" />
   else
     body = (
       <ul className="divide-y">
@@ -55,8 +50,8 @@ export function VisitsDialog({ device }: { device: Device }) {
   return (
     <DialogContent className="flex max-h-[min(80dvh,720px)] max-w-xl flex-col gap-0 overflow-hidden p-0">
       <DialogHeader className="border-b px-5 py-4 pr-12">
-        <DialogTitle className="wrap-anywhere">「{device.name}」的访问记录</DialogTitle>
-        <DialogDescription>最近 200 次，客户端由它自己报告的 User-Agent 识别。</DialogDescription>
+        <DialogTitle className="wrap-anywhere">“{device.name}”的访问记录</DialogTitle>
+        <DialogDescription>最近 200 次</DialogDescription>
       </DialogHeader>
       <div className="min-h-0 flex-1 overflow-auto">{body}</div>
     </DialogContent>

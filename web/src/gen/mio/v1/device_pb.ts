@@ -386,6 +386,9 @@ export const DeviceService: GenService<{
     output: typeof ListDevicesResponseSchema;
   },
   /**
+   * Publishes the profile if it never was, so that the device has something to
+   * get. Fails like Publish when that is not possible.
+   *
    * @generated from rpc mio.v1.DeviceService.CreateDevice
    */
   createDevice: {
@@ -394,8 +397,8 @@ export const DeviceService: GenService<{
     output: typeof CreateDeviceResponseSchema;
   },
   /**
-   * Replaces the name and the profile. The token stays, so the device needs no
-   * change.
+   * Replaces the name and the profile, which is published like for a new
+   * device. The token stays, so the device needs no change.
    *
    * @generated from rpc mio.v1.DeviceService.UpdateDevice
    */

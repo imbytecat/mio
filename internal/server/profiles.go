@@ -211,17 +211,17 @@ func checkConfig(text string) error {
 	}
 	if found, err := node.ParsePasted(text); err == nil {
 		n := len(found.Nodes)
-		return withDetail(connect.CodeInvalidArgument, fmt.Sprintf("这是节点订阅（%s，%d 个节点），不是配置", found.Format.Label(), n), &v1.OnlyNodes{Count: int32(n)})
+		return withDetail(connect.CodeInvalidArgument, fmt.Sprintf("内容是节点订阅（%s，%d 个节点），不是配置文件", found.Format.Label(), n), &v1.OnlyNodes{Count: int32(n)})
 	}
 	// Scripts in a page may look like settings.
 	if err != nil && start[0] == '<' {
-		return badRequest("这是网页，不是配置")
+		return badRequest("内容是网页，不是配置文件")
 	}
 	if !profile.IsConfig([]byte(text)) {
 		if len(start) > 100 {
 			start = append(start[:100], '…')
 		}
-		return badRequest("内容不是配置：" + string(start))
+		return badRequest("内容不是配置文件：" + string(start))
 	}
 	return nil
 }
@@ -318,13 +318,24 @@ func (s *Server) SaveDraft(ctx context.Context, req *v1.SaveDraftRequest) (*v1.S
 }
 
 func (s *Server) Publish(ctx context.Context, req *v1.PublishRequest) (*v1.PublishResponse, error) {
-	id := req.Id
-	p, err := s.store.Profile(id)
+	p, err := s.store.Profile(req.Id)
 	if err != nil {
 		return nil, err
 	}
 	if p.DraftRev != req.Rev {
-		return nil, s.draftError(id, store.ErrConflict)
+		return nil, s.draftError(p.ID, store.ErrConflict)
+	}
+	v, err := s.publish(ctx, p, strings.TrimSpace(req.Note))
+	if err != nil {
+		return nil, err
+	}
+	return &v1.PublishResponse{Version: versionMessage(v)}, nil
+}
+
+// publish makes the draft of a profile what devices get.
+func (s *Server) publish(ctx context.Context, p *store.Profile, note string) (*store.VersionInfo, error) {
+	if utf8.RuneCountInString(note) > 200 {
+		return nil, badRequest("版本说明最多 200 个字符")
 	}
 	c, err := profile.Parse([]byte(p.Draft))
 	if err != nil {
@@ -336,29 +347,24 @@ func (s *Server) Publish(ctx context.Context, req *v1.PublishRequest) (*v1.Publi
 	defer cancel()
 	found := s.assess(ctx, c, publishing).found
 	if n := profile.Errors(found); n > 0 {
-		return nil, withDetail(connect.CodeFailedPrecondition, fmt.Sprintf("配置有 %d 个错误，修正后才能发布", n), &v1.PublishDiagnostics{Diagnostics: mapSlice(found, diagnosticMessage)})
+		return nil, withDetail(connect.CodeFailedPrecondition, fmt.Sprintf("“%s”有 %d 个错误，修正后才能发布", p.Name, n), &v1.PublishDiagnostics{Diagnostics: mapSlice(found, diagnosticMessage)})
 	}
-	note := strings.TrimSpace(req.Note)
-	if utf8.RuneCountInString(note) > 200 {
-		return nil, badRequest("版本说明最多 200 个字符")
-	}
-	// The panel rolls back by restoring an old version to the draft.
+	// The draft may be an old version that was restored.
 	restored := 0
 	if p.Published != nil && p.Dirty {
-		restored = s.store.VersionWithBody(id, p.Draft)
+		restored = s.store.VersionWithBody(p.ID, p.Draft)
 	}
-	v, err := s.store.Publish(id, req.Rev, note, c.Uses()...)
+	v, err := s.store.Publish(p.ID, p.DraftRev, note, c.Uses()...)
 	if err != nil {
-		return nil, s.draftError(id, err)
+		return nil, s.draftError(p.ID, err)
 	}
-	attrs := []any{"profile", p.Name, "profile_id", id, "version", v.Number}
+	attrs := []any{"profile", p.Name, "profile_id", p.ID, "version", v.Number}
 	if note != "" {
 		attrs = append(attrs, "note", note)
 	}
 	if restored > 0 {
-		slog.Info("已回滚配置", append(attrs, "restored", restored)...)
-	} else {
-		slog.Info("已发布配置", attrs...)
+		attrs = append(attrs, "restored", restored)
 	}
-	return &v1.PublishResponse{Version: versionMessage(v)}, nil
+	slog.Info("已发布配置", attrs...)
+	return v, nil
 }

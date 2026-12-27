@@ -18,9 +18,9 @@ describe('stateOf', () => {
   })
 
   it('tells of a refusal', () => {
-    expect(state(visit({ version: 0, error: '配置尚未发布' }))).toEqual({
+    expect(state(visit({ version: 0, error: '配置还没有发布' }))).toEqual({
       tone: 'error',
-      text: '获取失败：配置尚未发布',
+      text: '获取失败：配置还没有发布',
     })
   })
 })

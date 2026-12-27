@@ -45,9 +45,23 @@ func (s *Server) ListDevices(_ context.Context, req *v1.ListDevicesRequest) (*v1
 	return &v1.ListDevicesResponse{Devices: mapSlice(list, deviceMessage)}, nil
 }
 
-func (s *Server) CreateDevice(_ context.Context, req *v1.CreateDeviceRequest) (*v1.CreateDeviceResponse, error) {
+// ready sees to it that a profile has something for its devices: one that was
+// never published is.
+func (s *Server) ready(ctx context.Context, profile string) error {
+	p, err := s.store.Profile(profile)
+	if err != nil || p.Published != nil {
+		return err
+	}
+	_, err = s.publish(ctx, p, "")
+	return err
+}
+
+func (s *Server) CreateDevice(ctx context.Context, req *v1.CreateDeviceRequest) (*v1.CreateDeviceResponse, error) {
 	name, err := cleanName(req.Name, "设备名称")
 	if err != nil {
+		return nil, err
+	}
+	if err := s.ready(ctx, req.ProfileId); err != nil {
 		return nil, err
 	}
 	d, err := s.store.CreateDevice(req.ProfileId, name)
@@ -58,16 +72,22 @@ func (s *Server) CreateDevice(_ context.Context, req *v1.CreateDeviceRequest) (*
 	return &v1.CreateDeviceResponse{Device: deviceMessage(*d)}, nil
 }
 
-func (s *Server) UpdateDevice(_ context.Context, req *v1.UpdateDeviceRequest) (*v1.UpdateDeviceResponse, error) {
+func (s *Server) UpdateDevice(ctx context.Context, req *v1.UpdateDeviceRequest) (*v1.UpdateDeviceResponse, error) {
 	name, err := cleanName(req.Name, "设备名称")
 	if err != nil {
 		return nil, err
 	}
-	if err := s.store.UpdateDevice(req.Id, req.ProfileId, name); err != nil {
-		return nil, err
-	}
 	d, err := s.store.Device(req.Id)
 	if err != nil {
+		return nil, err
+	}
+	if err := s.ready(ctx, req.ProfileId); err != nil {
+		return nil, err
+	}
+	if err := s.store.UpdateDevice(d.ID, req.ProfileId, name); err != nil {
+		return nil, err
+	}
+	if d, err = s.store.Device(d.ID); err != nil {
 		return nil, err
 	}
 	slog.Info("已修改设备", s.logDevice(d)...)

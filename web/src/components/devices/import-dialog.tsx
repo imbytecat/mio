@@ -6,10 +6,8 @@ import {
   TriangleAlertIcon,
 } from 'lucide-react'
 import { useState } from 'react'
-import { navigate } from 'wouter/use-browser-location'
 
 import { Notice } from '@/components/form/fields'
-import { usePublish } from '@/components/publish-dialog'
 import { Button } from '@/components/ui/button'
 import { DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Mono, Spinner } from '@/components/ui/misc'
@@ -43,30 +41,14 @@ function Arrival({ device, since }: { device: Device; since: number }) {
       ) : (
         <TriangleAlertIcon className="size-4 shrink-0" />
       )}
-      {ok
-        ? `${clientLabel(visit.client, '设备')} 已获取第 ${visit.version} 版配置`
-        : `获取失败：${visit.error}`}
+      {ok ? `${clientLabel(visit.client, '设备')} 已获取配置` : `获取失败：${visit.error}`}
     </p>
   )
 }
 
-/** The profile a device has, which need not be the one that is open. */
-function useProfileOf({ profileId }: Device) {
-  const open = useEditor((s) => s.profileId === profileId)
-  const name = useEditor((s) => s.name)
-  const published = useEditor((s) => s.publishedNumber !== null)
-  const other = useQuery({ ...queries.profiles, enabled: !open }).data?.find(
-    (p) => p.id === profileId,
-  )
-  return open
-    ? { open, name, published }
-    : { open, name: other?.name ?? '', published: other ? other.published !== null : true }
-}
-
-/** How the config of a device gets into its client. */
-export function ImportDialog({ device: asked, onClose }: { device: Device; onClose: () => void }) {
-  const { open, name, published } = useProfileOf(asked)
-  const openPublish = usePublish((s) => s.setOpen)
+/** How the config of a device of the open profile gets into its client. */
+export function ImportDialog({ device: asked }: { device: Device }) {
+  const profile = useEditor((s) => s.name)
   const [since] = useState(asked.lastVisit?.at ?? 0)
   const devices = useQuery({ ...queries.devices(asked.profileId), refetchInterval: 3000 }).data
   const device = devices ? devices.find((d) => d.id === asked.id) : asked
@@ -74,7 +56,7 @@ export function ImportDialog({ device: asked, onClose }: { device: Device; onClo
     return (
       <DialogContent className="max-w-sm">
         <DialogHeader>
-          <DialogTitle className="wrap-anywhere">「{asked.name}」已不在列表中</DialogTitle>
+          <DialogTitle className="wrap-anywhere">“{asked.name}”已不在列表中</DialogTitle>
           <DialogDescription>设备已删除，或已改用其他配置。</DialogDescription>
         </DialogHeader>
       </DialogContent>
@@ -85,20 +67,16 @@ export function ImportDialog({ device: asked, onClose }: { device: Device; onClo
   return (
     <DialogContent className="max-w-sm">
       <DialogHeader>
-        <DialogTitle className="wrap-anywhere">导入到「{device.name}」</DialogTitle>
+        <DialogTitle className="wrap-anywhere">导入到“{device.name}”</DialogTitle>
         <DialogDescription>
-          {published
-            ? `${here ? '' : '用客户端扫描二维码，或'}复制配置链接，在客户端中添加订阅。之后客户端会自动获取更新。`
-            : `${open ? '配置' : `「${name}」`}还没有发布。发布后，设备才能获取到内容。`}
+          {here ? '复制链接，在客户端中添加为订阅。' : '用客户端扫描二维码，或复制链接添加为订阅。'}
         </DialogDescription>
       </DialogHeader>
-      {published && here && (
-        <Notice>
-          现在打开的是本机地址，配置链接只能在这台电脑上使用。其他设备请先用它们能访问的地址打开
-          Mio。
-        </Notice>
+      {here ? (
+        <Notice>这个链接只能在本机使用。要导入其他设备，请用它们能访问的地址打开 Mio。</Notice>
+      ) : (
+        <QRCode value={address} className="mx-auto size-52" />
       )}
-      {published && !here && <QRCode value={address} className="mx-auto size-52" />}
       <div className="grid gap-2">
         <button
           type="button"
@@ -110,35 +88,18 @@ export function ImportDialog({ device: asked, onClose }: { device: Device; onClo
             {masked(address, device)}
           </Mono>
         </button>
-        <Button
-          variant={published ? 'default' : 'outline'}
-          onClick={() => void copyLink(device)}
-          autoFocus
-        >
+        <Button onClick={() => void copyLink(device)} autoFocus>
           <CopyIcon />
-          复制配置链接
+          复制链接
         </Button>
-        {published && (
-          <Button asChild variant="outline">
-            <a href={importLink(address, name)}>
-              <SquareArrowOutUpRightIcon />
-              在这台设备的客户端中打开
-            </a>
-          </Button>
-        )}
-        {!published && (
-          <Button
-            onClick={() => {
-              onClose()
-              if (open) openPublish(true)
-              else navigate(`/p/${asked.profileId}`)
-            }}
-          >
-            去发布
-          </Button>
-        )}
+        <Button asChild variant="outline">
+          <a href={importLink(address, profile)}>
+            <SquareArrowOutUpRightIcon />
+            在本机客户端中打开
+          </a>
+        </Button>
       </div>
-      {published && <Arrival device={device} since={since} />}
+      <Arrival device={device} since={since} />
     </DialogContent>
   )
 }

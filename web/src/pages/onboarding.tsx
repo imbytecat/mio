@@ -81,7 +81,7 @@ function Welcome({
     {
       icon: GlobeIcon,
       title: '添加订阅',
-      hint: '粘贴订阅链接，节点会定时更新',
+      hint: '粘贴订阅链接',
       run: () => setAdding('subscription'),
     },
     {
@@ -99,7 +99,7 @@ function Welcome({
     {
       icon: LayoutTemplateIcon,
       title: '从模板创建',
-      hint: library ? '选择模板和节点库中的来源' : '精细分流或空白配置，之后再添加节点',
+      hint: library ? '使用节点库中的节点' : '之后再添加节点',
       run: () => onStart('template'),
     },
   ]
@@ -110,9 +110,7 @@ function Welcome({
         <div className="text-center">
           <img src={logo} alt="" className="mx-auto mb-4 size-12 drop-shadow-sm" />
           <h1 className="text-2xl font-semibold tracking-tight">欢迎使用 Mio</h1>
-          <p className="mt-2 text-sm leading-relaxed text-balance text-muted-foreground">
-            添加订阅或节点，Mio 会自动生成一份可以直接使用的配置。
-          </p>
+          <p className="mt-2 text-sm text-muted-foreground">选择一种方式开始</p>
         </div>
         <div className="divide-y overflow-hidden rounded-2xl bg-card shadow-panel">
           {ways.map(({ icon: Icon, title, hint, run }) => (
@@ -174,7 +172,8 @@ export function Onboarding() {
   const [adding, setAdding] = useState<string | null>(null)
   const fileInput = useRef<HTMLInputElement>(null)
 
-  useTitle(first ? undefined : '新建配置')
+  const greets = first && welcome
+  useTitle(greets ? undefined : '新建配置')
 
   const ready = templates.data !== undefined && library.data !== undefined
   const sources = library.data ?? []
@@ -261,7 +260,7 @@ export function Onboarding() {
   }[origin]
 
   if (!profiles.data) return <Awaiting of={profiles} className="min-h-dvh" />
-  if (first && welcome)
+  if (greets)
     return (
       <Welcome
         busy={create.isPending}
@@ -288,9 +287,7 @@ export function Onboarding() {
       <div className="mx-auto grid max-w-2xl grid-cols-1 gap-7">
         <div className="flex flex-col items-center text-center">
           <img src={logo} alt="" className="mb-5 size-11 drop-shadow-sm" />
-          <h1 className="text-xl font-semibold tracking-tight">
-            {first ? '创建首个配置' : '新建配置'}
-          </h1>
+          <h1 className="text-xl font-semibold tracking-tight">新建配置</h1>
         </div>
         <form
           ref={around}
@@ -339,7 +336,7 @@ export function Onboarding() {
                     className="text-muted-foreground"
                     onClick={() => setPicked(selected.length === sources.length ? [] : everything)}
                   >
-                    {selected.length === sources.length ? '清空' : '全选'}
+                    {selected.length === sources.length ? '全不选' : '全选'}
                   </Button>
                 )
               }
@@ -350,7 +347,6 @@ export function Onboarding() {
           {origin === 'yaml' && (
             <Field
               label="Clash 或 Mihomo 配置"
-              hint="节点会存入节点库，规则集存入规则库，其余设置保留在配置里。"
               error={refusal}
               aside={
                 <Button
@@ -400,11 +396,7 @@ export function Onboarding() {
             </Field>
           )}
           {origin === 'url' && (
-            <Field
-              label="配置文件地址"
-              hint="只导入当前内容，之后不会更新。需要定时更新的节点请作为订阅添加到节点库。"
-              error={refusal}
-            >
+            <Field label="配置文件地址" hint="只导入一次，之后不会自动更新" error={refusal}>
               <Input
                 value={url}
                 onPaste={(e) =>
@@ -423,7 +415,7 @@ export function Onboarding() {
             </Field>
           )}
           {origin === 'copy' && (
-            <Field label="源配置" hint="复制草稿，不包括设备和历史版本。节点库和规则库照常共用。">
+            <Field label="复制自" hint="不包括设备和历史版本">
               <Select
                 value={from}
                 onChange={setFrom}
@@ -449,8 +441,8 @@ export function Onboarding() {
                 {said}
               </p>
             )}
-            <Button type="submit" disabled={!valid || taken || create.isPending}>
-              {create.isPending ? '正在创建…' : '创建并打开'}
+            <Button type="submit" pending={create.isPending} disabled={!valid || taken}>
+              创建
             </Button>
           </div>
         </form>
