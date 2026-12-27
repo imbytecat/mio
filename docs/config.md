@@ -211,7 +211,7 @@ GEO 数据库由 Mio 下载并提供给设备，地址在规则库中设置，�
 | 数据库 | 用到它的设置 |
 | --- | --- |
 | GeoSite | `GEOSITE` 规则，以及各处的 `geosite:` 分类 |
-| GeoIP（MMDB） | `GEOIP` 和 `SRC-GEOIP` 规则（`lan` 除外），以及写了 `fallback` 的 `dns`，除非 `fallback-filter` 中写明 `geoip: false`。写了 `geodata-mode: true` 时改用 DAT 格式的 GeoIP |
+| GeoIP MMDB | `GEOIP` 和 `SRC-GEOIP` 规则（`lan` 除外），以及写了 `fallback` 的 `dns`，除非 `fallback-filter` 中写明 `geoip: false`。写了 `geodata-mode: true` 时改用 DAT 格式的 GeoIP |
 | ASN | `IP-ASN` 和 `SRC-IP-ASN` 规则 |
 
 ## DNS
