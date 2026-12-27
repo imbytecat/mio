@@ -4,7 +4,6 @@ import {
   CircleHelpIcon,
   CornerDownRightIcon,
   ListTreeIcon,
-  PlusIcon,
   ScanSearchIcon,
   SkipForwardIcon,
 } from 'lucide-react'
@@ -18,7 +17,7 @@ import { conditionOf, guesses, newRule } from '@/components/rules/condition'
 import { ConditionLabel } from '@/components/rules/condition-picker'
 import { editRules } from '@/components/rules/model'
 import { Button } from '@/components/ui/button'
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
+import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Segmented } from '@/components/ui/menu'
 import { Badge, Mono, Spinner } from '@/components/ui/misc'
@@ -31,7 +30,7 @@ import { setsByName } from '@/lib/rulesets'
 import type { Inspection, Resolution, RuleMatch, RuleSet } from '@/lib/types'
 import { cn, formatCount } from '@/lib/utils'
 import { docOf, type Doc } from '@/lib/yaml/doc'
-import { useEditor } from '@/store/editor'
+import { useDirty, useEditor } from '@/store/editor'
 
 import { BUILTIN_HINT, OutboundPicker } from './outbound-picker'
 
@@ -104,7 +103,7 @@ function Way({
               : list.fallback || list.pending?.length
                 ? '没有成员'
                 : '没有成员，直接连接'}
-            {list.pending?.length ? `，${list.pending.length} 个订阅正在加载` : ''}
+            {list.pending?.length ? `，${list.pending.length} 个来源正在下载` : ''}
           </span>
         )}
       </div>
@@ -194,7 +193,7 @@ function Passed({
   icon: ReactNode
   title: string
   rules: RuleMatch[]
-  note: string
+  note?: string
   className: string
   sets: Map<string, RuleSet>
   /** Goes to a rule; not there for a version that is not open. */
@@ -225,7 +224,7 @@ function Passed({
           </li>
         ))}
       </ul>
-      <p className="text-xs text-muted-foreground">
+      <p className="text-xs text-muted-foreground empty:hidden">
         {rules.length > SHOWN && `另有 ${formatCount(rules.length - SHOWN)} 条。`}
         {note}
       </p>
@@ -254,8 +253,8 @@ function Outcome({
   const passed = { sets, reveal: live ? undefined : reveal }
   const about = [
     match?.detail && `命中 ${match.detail}`,
-    match?.group && `分组「${match.group}」`,
-    match?.list && `子规则「${match.list}」`,
+    match?.group && `分组“${match.group}”`,
+    match?.list && `子规则“${match.list}”`,
   ].filter(Boolean)
   return (
     <>
@@ -269,17 +268,17 @@ function Outcome({
       {res.mode && (
         <p className="rounded-lg bg-warning/8 p-3 text-sm">
           {res.mode === 'direct'
-            ? '运行模式是「直连」，不看规则，所有连接都直接连接。'
-            : '运行模式是「全局」，不看规则，所有连接都使用客户端里为 GLOBAL 选择的出口。'}
-          下面是切换到「规则」模式后的结果。
+            ? '运行模式是“直连”，所有连接都直接连接。'
+            : '运行模式是“全局”，所有连接都使用客户端中 GLOBAL 选择的出口。'}
+          以下是“规则”模式的结果。
         </p>
       )}
       <Passed
         {...passed}
         icon={<CircleHelpIcon className="text-warning" />}
-        title={`${unknown.length} 条规则需由客户端判断`}
+        title={`${unknown.length} 条规则由客户端判断`}
         rules={unknown}
-        note="其中有规则匹配时，客户端使用首条匹配的规则，否则使用下面的结果。"
+        note="匹配时使用该规则的出口，都不匹配时结果如下。"
         className="bg-warning/8"
       />
       <Passed
@@ -287,7 +286,6 @@ function Outcome({
         icon={<SkipForwardIcon className="text-muted-foreground" />}
         title={`${skipped.length} 条匹配的规则会被跳过`}
         rules={skipped}
-        note="Mihomo 不使用这些规则的出口，继续匹配后续规则。"
         className="bg-muted/60"
       />
       {unknown.length + skipped.length > 0 && (
@@ -308,7 +306,7 @@ function Outcome({
             {!live && (
               <Button variant="ghost" size="xs" onClick={() => reveal(match)}>
                 <ListTreeIcon />
-                定位
+                <span className="max-sm:sr-only">查看规则</span>
               </Button>
             )}
           </div>
@@ -317,15 +315,9 @@ function Outcome({
           </div>
         </div>
       ) : (
-        <div className="rounded-lg border p-3 text-sm">
-          {skipped.length > 0 ? (
-            '没有其他匹配的规则，直接连接（DIRECT）。'
-          ) : (
-            <>
-              未匹配任何规则，默认直连（DIRECT）。建议在末尾添加 <Mono>MATCH</Mono> 规则。
-            </>
-          )}
-        </div>
+        <p className="rounded-lg border p-3 text-sm">
+          没有{skipped.length > 0 && '其他'}匹配的规则，直接连接。
+        </p>
       )}
     </>
   )
@@ -355,10 +347,7 @@ function OverrideRule({ res }: { res: Resolution }) {
       entries.unshift(rule)
       return rule
     })
-    if (ok)
-      toast.success('已更新草稿中的分流规则 · ' + subject + ' → ' + outbound, {
-        description: '发布后，设备下次更新配置时生效',
-      })
+    if (ok) toast.success(`已为 ${subject} 指定出口“${outbound}”`)
   }
   return (
     <div className="grid gap-2 rounded-lg border border-dashed p-3">
@@ -368,12 +357,11 @@ function OverrideRule({ res }: { res: Resolution }) {
           <OutboundPicker rule aria-label="指定出口" value={outbound} onChange={setOutbound} />
         </div>
         <Button size="sm" disabled={!outbound || already} onClick={add}>
-          <PlusIcon />
-          写入草稿
+          应用
         </Button>
       </div>
       <p className="break-all text-xs text-muted-foreground">
-        {already ? '当前已使用该出口。' : '精确匹配 ' + subject + '，优先级最高。'}
+        {already ? '已使用这个出口' : `在最前面添加只匹配 ${subject} 的规则`}
       </p>
     </div>
   )
@@ -385,9 +373,6 @@ export function Tester() {
     <Dialog open={open} onOpenChange={(next) => !next && hide()}>
       <DialogContent className="top-[12dvh] max-w-2xl translate-y-0 gap-0 p-0">
         <DialogTitle className="sr-only">测试分流</DialogTitle>
-        <DialogDescription className="sr-only">
-          输入域名、网址或 IP，查看匹配规则和出口
-        </DialogDescription>
         <Test />
       </DialogContent>
     </Dialog>
@@ -401,7 +386,9 @@ function Test() {
   const [version, setVersion] = useState<'draft' | 'live'>('draft')
   const published = useEditor((s) => s.published)
   const number = useEditor((s) => s.publishedNumber)
-  const live = version === 'live' && number !== null
+  // Without changes, both are the same.
+  const both = useDirty() && number !== null
+  const live = both && version === 'live'
   const text = useEditor((s) => (live ? published : s.text))
   const current = useEditor((s) => s.inspection)
   const released = useQuery({ ...queries.inspection(published), enabled: live, staleTime: 0 })
@@ -448,25 +435,24 @@ function Test() {
           ]}
         />
       </div>
-      {number !== null && (
-        <div className="flex items-center gap-3 border-b px-4 py-2">
+      {both && (
+        <div className="border-b px-4 py-2">
           <Segmented
             size="sm"
             aria-label="测试哪个版本"
             value={version}
             onChange={setVersion}
             options={[
-              { value: 'draft', label: '当前草稿' },
-              { value: 'live', label: '已发布 · 第 ' + number + ' 版' },
+              { value: 'draft', label: '未发布的修改' },
+              { value: 'live', label: `已发布的第 ${number} 版` },
             ]}
           />
-          {live && <span className="text-xs text-muted-foreground">只读 · 使用最新共享资源</span>}
         </div>
       )}
-      <div className="max-h-[56dvh] overflow-y-auto p-4">
+      <div className="max-h-[calc(88dvh-8rem)] overflow-y-auto p-4">
         {!query && (
           <p className="py-6 text-center text-sm text-muted-foreground">
-            按所选版本的规则从上到下模拟匹配。
+            查看它匹配哪条规则、使用哪个出口
           </p>
         )}
         {query && result.isError && (
