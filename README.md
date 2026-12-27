@@ -28,15 +28,21 @@ docker compose up -d
 docker compose logs mio
 ```
 
-首次启动时，日志会输出**有效期为 15 分钟的初始化链接**。请使用此链接设置管理员密码。链接过期后，重启服务可生成新链接。请勿转发链接或公开启动日志。
+首次启动时，日志会输出**有效期为 15 分钟的初始化链接**。请使用此链接设置管理员密码。通过域名或其他地址访问面板时，请替换链接中的 `http://127.0.0.1:8787`。链接过期后，重启服务可生成新链接。请勿转发链接或公开启动日志。
 
 默认访问地址为 <http://127.0.0.1:8787>，只允许本机访问。SQLite 数据库文件 `mio.sqlite` 保存在 `mio-data` 命名卷中。如需从其他设备访问面板或获取配置，请设置 [HTTPS 反向代理](#反向代理)。
+
+容器以普通用户 65532 运行，不使用 root。如需把数据保存在主机目录中，例如将 `mio-data:/data` 改为 `./data:/data`，请先创建目录并设置属主。由 Docker 自动创建的目录属于 root，Mio 无法写入。
+
+```bash
+mkdir -p data && sudo chown -R 65532:65532 data
+```
 
 运行 `docker compose pull && docker compose up -d` 更新服务。镜像标签 `latest` 对应最新正式版，`nightly` 对应 `main` 分支的最新构建。如需固定主版本或次版本，可在 `compose.yaml` 中指定 `7` 或 `7.0` 等标签。
 
 ### 反向代理
 
-反向代理需要转发原始的 `Host`，并传递 `X-Forwarded-Proto` 和 `X-Forwarded-For`。Caddy 的 `reverse_proxy` 默认满足要求，nginx 需要写明：
+反向代理需要转发原始的 `Host`，并传递 `X-Forwarded-Proto` 和 `X-Forwarded-For`。Caddy 的 `reverse_proxy` 和 Traefik 默认满足要求，nginx 需要写明：
 
 ```nginx
 location / {

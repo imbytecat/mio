@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -35,6 +36,40 @@ func TestOpenRequiresExistingDatabase(t *testing.T) {
 	}
 	if files, _ := os.ReadDir(dir); len(files) != 0 {
 		t.Errorf("created %v", files)
+	}
+}
+
+// Whoever starts Mio without the rights to its data learns which user needs
+// them, whatever it is that cannot be opened.
+func TestMissingRights(t *testing.T) {
+	if os.Getuid() <= 0 {
+		t.Skip("root may do anything, and Windows has no such modes")
+	}
+	who := fmt.Sprintf(" %d:%d ", os.Getuid(), os.Getgid())
+	for name, modes := range map[string]struct{ dir, file os.FileMode }{
+		"a closed directory":    {0, 0o600},
+		"a read-only directory": {0o500, 0o600},
+		"a closed file":         {0o700, 0},
+	} {
+		dir := t.TempDir()
+		s, err := Open(dir, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.Close()
+		os.Chmod(filepath.Join(dir, dbFile), modes.file)
+		os.Chmod(dir, modes.dir)
+		t.Cleanup(func() { os.Chmod(dir, 0o700) })
+		_, started := Open(dir, true)
+		_, opened := Open(dir, false)
+		for what, err := range map[string]error{"start": started, "open": opened, "check": Check(dir)} {
+			if err == nil || !strings.Contains(err.Error(), who) || !strings.Contains(err.Error(), dir) {
+				t.Errorf("%s, %s: %v", name, what, err)
+			}
+		}
+	}
+	if _, err := Open(filepath.Join(t.TempDir(), "missing"), false); err == nil || strings.Contains(err.Error(), who) {
+		t.Errorf("a missing database: %v", err)
 	}
 }
 

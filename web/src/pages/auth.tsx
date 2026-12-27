@@ -9,7 +9,7 @@ import { Button } from '@/components/ui/button'
 import { Field, useRefusal } from '@/components/ui/field'
 import { giveBack, openerNow } from '@/components/ui/focus'
 import { Input } from '@/components/ui/input'
-import { Glow } from '@/components/ui/misc'
+import { Glow, Mono } from '@/components/ui/misc'
 import { api, errorMessage, isCode } from '@/lib/api'
 import { queries, queryClient } from '@/lib/query'
 
@@ -127,10 +127,16 @@ export function Setup() {
   if (!code) {
     return (
       <AuthCard title="欢迎使用 Mio" description="首次启动需要设置管理员密码">
-        <p className="text-sm leading-relaxed text-muted-foreground">
-          请打开 Mio 启动时在终端输出的初始化链接（包含 <code className="font-mono">#setup=</code>
-          ）。链接有效期为 15 分钟。过期后请重启 Mio 获取新链接。
-        </p>
+        <div className="grid gap-3 text-sm leading-relaxed text-muted-foreground">
+          <p>
+            请打开 Mio 启动时在终端或容器日志中输出的初始化链接。链接有效期为 15 分钟，过期后请重启
+            Mio 获取新链接。
+          </p>
+          <p>
+            如果链接中的地址无法访问，请把 <Mono>#setup=</Mono> 之前的部分换成{' '}
+            <Mono className="wrap-anywhere">{location.origin}/</Mono>
+          </p>
+        </div>
       </AuthCard>
     )
   }

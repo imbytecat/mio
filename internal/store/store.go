@@ -11,14 +11,17 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
-	_ "modernc.org/sqlite"
+	"modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
 )
 
 var (
@@ -154,7 +157,7 @@ func Open(dir string, create bool) (*Store, error) {
 		return nil, err
 	}
 	if create {
-		err = secureFile(path)
+		err = explained(dir, secureFile(path))
 	} else {
 		err = Check(dir)
 	}
@@ -172,7 +175,7 @@ func Open(dir string, create bool) (*Store, error) {
 	s := &Store{db: db, dir: filepath.Dir(path)}
 	if err := s.prepare(); err != nil {
 		db.Close()
-		return nil, err
+		return nil, explained(dir, err)
 	}
 	if create {
 		removeUnfinished(s.dir)
@@ -231,8 +234,10 @@ func Check(dir string) error {
 	if err != nil {
 		return err
 	}
-	if _, err := os.Stat(path); err != nil {
+	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
 		return errors.New("未找到 Mio 数据库，请检查 -data 参数")
+	} else if err != nil {
+		return explained(dir, err)
 	}
 	db, err := sql.Open("sqlite", dataSource(path, url.Values{"mode": {"ro"}, "_pragma": {"busy_timeout(5000)"}}))
 	if err != nil {
@@ -240,7 +245,27 @@ func Check(dir string) error {
 	}
 	defer db.Close()
 	_, err = readable(db)
-	return err
+	return explained(dir, err)
+}
+
+// explained says who lacks the rights to the data directory, if that is why it
+// could not be used. In a container this is a user the host does not know,
+// while Docker creates the directory of a bind mount for root.
+func explained(dir string, err error) error {
+	e, ok := errors.AsType[*sqlite.Error](err)
+	denied := ok && slices.Contains([]int{sqlite3.SQLITE_CANTOPEN, sqlite3.SQLITE_READONLY_DIRECTORY}, e.Code())
+	if !denied && !errors.Is(err, fs.ErrPermission) {
+		return err
+	}
+	if abs, err := filepath.Abs(dir); err == nil {
+		dir = abs
+	}
+	user := ""
+	// Windows has no such numbers.
+	if uid := os.Getuid(); uid >= 0 {
+		user = fmt.Sprintf(" %d:%d ", uid, os.Getgid())
+	}
+	return fmt.Errorf("当前用户%s无权读写数据目录 %s。请把该目录及其中文件的属主改为此用户（使用 Docker 时为挂载到此处的主机目录），或换用有权限的用户运行：%w", user, dir, err)
 }
 
 // dataSource names a database file for the driver.

@@ -164,7 +164,7 @@ func run(addr, dir string, updates *update.Manager) (updated bool, err error) {
 		"log_level", logs.LevelName(logs.Level()))
 	// The setup link is for whoever reads the terminal, not for the log.
 	if code != "" {
-		fmt.Fprintf(os.Stderr, "Mio %s 首次启动：请在 %.0f 分钟内打开下面的链接设置管理员密码（请勿转发）。\n%s#setup=%s\n",
+		fmt.Fprintf(os.Stderr, "Mio %s 首次启动：请在 %.0f 分钟内打开下面的链接设置管理员密码（请勿转发）。\n%s#setup=%s\n通过域名或其他地址访问时，请替换链接中 #setup= 之前的部分。\n",
 			version, auth.SetupLifetime.Minutes(), base, code)
 	}
 	keeping.Go(func() { lib.KeepCurrent(ctx) })
