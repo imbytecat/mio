@@ -1,3 +1,5 @@
+// Command mio serves the panel, its API and the configs of devices. As
+// "mio reset-password" it sets a new administrator password.
 package main
 
 import (

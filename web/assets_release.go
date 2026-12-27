@@ -1,5 +1,6 @@
 //go:build release
 
+// Package web has the built panel. With the release tag it is part of the program.
 package web
 
 import (
