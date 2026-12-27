@@ -1,11 +1,11 @@
 import { arrayMove } from '@dnd-kit/sortable'
 import { ArrowRightIcon, PlusIcon, XIcon } from 'lucide-react'
-import { useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react'
+import { useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import { toast } from 'sonner'
 
 import { ProblemMark } from '@/components/problems'
 import { useRest } from '@/components/ui/rest'
-import { Grip, SortableList, uniqueIds, useRow } from '@/components/ui/sortable'
+import { Grip, SortableList, useRow, useRowIds } from '@/components/ui/sortable'
 import { composing } from '@/lib/keys'
 import { takeLines } from '@/lib/pasted'
 import type { Diagnostic } from '@/lib/types'
@@ -129,7 +129,7 @@ export function ListEditor({
   /** What applies while the list is not set. */
   fallback?: string[] | undefined
 }) {
-  const ids = useMemo(() => uniqueIds(items), [items])
+  const ids = useRowIds(items)
   const empty = items.length === 0
   const { shown, showAll, more } = useRest(items.length, FIRST, {
     force: items.some((_, i) => i >= FIRST && problemsAt(i).length > 0),
@@ -264,7 +264,7 @@ export function MapEditor({
   problemsAt: (key: string) => Diagnostic[]
   disabled: boolean
 }) {
-  const ids = useMemo(() => uniqueIds(entries.map((e) => e.key)), [entries])
+  const ids = useRowIds(entries.map((e) => e.key))
   const { shown, showAll, more } = useRest(entries.length, FIRST, {
     force: entries.some(({ key }, i) => i >= FIRST && problemsAt(key).length > 0),
   })

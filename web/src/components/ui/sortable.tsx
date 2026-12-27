@@ -21,14 +21,41 @@ import { useState, type ComponentProps, type ReactNode } from 'react'
 
 import { cn } from '@/lib/utils'
 
-/** Ids for rows by what they say, so that a row keeps its id when the list is reordered. */
-export function uniqueIds(texts: string[]): string[] {
-  const seen = new Map<string, number>()
-  return texts.map((text) => {
-    const n = (seen.get(text) ?? 0) + 1
-    seen.set(text, n)
-    return `${text}\u0000${n}`
+interface RowIds {
+  /** What each row says. */
+  texts: string[]
+  ids: string[]
+}
+
+let ids = 0
+
+/**
+ * The ids of rows after some of them changed. Each keeps its own wherever its text went, and in its
+ * place when it says something else: what is typed in a row is saved as the focus leaves the field,
+ * and where that goes may be in the same row.
+ */
+export function idsAfter(was: RowIds, texts: string[]): string[] {
+  const next = texts.map((text, i) => (text === was.texts[i] ? was.ids[i] : undefined))
+  const kept = new Set(next)
+  const free = new Map<string, string[]>()
+  for (const [i, id] of was.ids.entries())
+    if (!kept.has(id)) free.set(was.texts[i]!, [...(free.get(was.texts[i]!) ?? []), id])
+  for (const [i, text] of texts.entries()) next[i] ??= free.get(text)?.shift()
+  const used = new Set(next)
+  return next.map((id, i) => {
+    const own = was.ids[i]
+    return id ?? (own !== undefined && !used.has(own) ? own : `row-${++ids}`)
   })
+}
+
+/** Ids for rows by what they say, which stay with them as the list changes. */
+export function useRowIds(texts: string[]): string[] {
+  const [rows, setRows] = useState<RowIds>({ texts: [], ids: [] })
+  if (texts.length === rows.texts.length && texts.every((text, i) => text === rows.texts[i]))
+    return rows.ids
+  const next = { texts, ids: idsAfter(rows, texts) }
+  setRows(next)
+  return next.ids
 }
 
 /** What a screen reader says of rows being moved, and how to do that with the keyboard. */

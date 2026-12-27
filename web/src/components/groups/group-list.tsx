@@ -6,10 +6,10 @@ import {
   MousePointerClickIcon,
   ScaleIcon,
 } from 'lucide-react'
-import { useEffect, useMemo, useRef, type ReactNode } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
 
 import { ProblemMark } from '@/components/problems'
-import { Grip, SortableList, uniqueIds, useRow } from '@/components/ui/sortable'
+import { Grip, SortableList, useRow, useRowIds } from '@/components/ui/sortable'
 import type { Diagnostic, GroupMembers } from '@/lib/types'
 import { cn, formatCount } from '@/lib/utils'
 import { useDoc, useEditor } from '@/store/editor'
@@ -126,7 +126,7 @@ export function GroupList({
 }) {
   const doc = useDoc()
   const states = useEditor((s) => s.inspection?.providers)
-  const ids = useMemo(() => uniqueIds(groups.map((g) => g.name)), [groups])
+  const ids = useRowIds(groups.map((g) => g.name))
   const scrollRef = useRef<HTMLDivElement>(null)
 
   // Keep the selected group in view, e.g. after a jump from a reference.

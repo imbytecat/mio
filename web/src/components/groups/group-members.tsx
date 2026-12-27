@@ -8,7 +8,7 @@ import { Checks } from '@/components/ui/checks'
 import { Segmented, type Option } from '@/components/ui/menu'
 import { Spinner } from '@/components/ui/misc'
 import { useRest } from '@/components/ui/rest'
-import { Grip, SortableList, uniqueIds, useRow } from '@/components/ui/sortable'
+import { Grip, SortableList, useRow, useRowIds } from '@/components/ui/sortable'
 import { keyedItems } from '@/lib/config'
 import type { GroupMembers, SourceState } from '@/lib/types'
 import { cn, formatCount, quotedFew } from '@/lib/utils'
@@ -127,7 +127,7 @@ function ListedSection({
   const doc = useDoc()
   const { proxies: known, unsure } = useOutboundNames()
   const kindOf = useMemo(() => memberKinds(doc, known, unsure), [doc, known, unsure])
-  const ids = useMemo(() => uniqueIds(group.proxies), [group.proxies])
+  const ids = useRowIds(group.proxies)
 
   const onMove = (from: number, to: number) =>
     editGroup(group, `调整「${group.name}」的成员顺序`, (doc, node) => {
