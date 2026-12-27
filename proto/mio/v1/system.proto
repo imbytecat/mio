@@ -5,8 +5,8 @@ package mio.v1;
 service SystemService {
   rpc GetSystemInfo(GetSystemInfoRequest) returns (GetSystemInfoResponse);
   rpc CheckUpdate(CheckUpdateRequest) returns (CheckUpdateResponse);
-  // Starts to install the confirmed asset of the current channel. The system
-  // info tells how that goes; Mio restarts when it is done.
+  // Starts to install the confirmed version, which must still be the latest.
+  // The system info tells how that goes; Mio restarts when it is done.
   rpc InstallUpdate(InstallUpdateRequest) returns (InstallUpdateResponse);
   rpc ListLogs(ListLogsRequest) returns (ListLogsResponse);
   // Sends the backlog and follows new entries. Resume with the last sequence.
@@ -53,12 +53,10 @@ message GetSystemInfoResponse {
 message CheckUpdateRequest {}
 message CheckUpdateResponse {
   string version = 1;
-  int64 asset_id = 2;
-  bool available = 3;
+  bool available = 2;
 }
 message InstallUpdateRequest {
   string version = 1;
-  int64 asset_id = 2;
 }
 message InstallUpdateResponse {}
 

@@ -56,7 +56,7 @@ function VersionCard({
         '安装前会自动备份数据库并保留当前程序。安装完成后 Mio 将重启，面板和设备更新会短暂中断。',
       confirm: '安装并重启',
     })
-    if (ok) install.mutate(release)
+    if (ok) install.mutate(release.version)
   }
 
   let status = '开发版仅支持手动更新'

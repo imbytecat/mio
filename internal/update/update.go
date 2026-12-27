@@ -3,7 +3,9 @@ package update
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"os"
@@ -41,7 +43,6 @@ type Build struct {
 
 type Release struct {
 	Version   string
-	AssetID   int64
 	Available bool
 }
 
@@ -106,9 +107,14 @@ func newManager(version, path string, container bool) *Manager {
 		name += ".exe"
 	}
 	b.CanInstall = v != nil && !container && filepath.Base(path) == name
+	files := releases + "/latest/download/"
+	if b.Channel == "nightly" {
+		// This tag moves with every push to main (.github/workflows/ci.yaml).
+		files = releases + "/download/nightly/"
+	}
 	return &Manager{
 		build: b, current: v, path: path, args: os.Args[1:], ready: make(chan struct{}),
-		source: github{releases, b.Channel == "nightly"},
+		source: github{files},
 	}
 }
 
@@ -164,14 +170,14 @@ func (m *Manager) Check(ctx context.Context) (Release, error) {
 	if err != nil {
 		return Release{}, err
 	}
-	return Release{Version: b.version.String(), AssetID: b.archive.ID, Available: m.available(b)}, nil
+	return Release{Version: b.version.String(), Available: m.available(b)}, nil
 }
 
-// Install rechecks the exact asset the administrator confirmed, and starts to
-// install it. That goes on whether or not anyone waits for it: proxies in
-// front of Mio have less patience than some downloads take. Progress tells
-// what becomes of it, and Ready when the server has to restart.
-func (m *Manager) Install(ctx context.Context, version string, assetID int64, backup func() error) error {
+// Install starts to install the version the administrator confirmed, if it
+// still is the latest. That goes on whether or not anyone waits for it:
+// proxies in front of Mio have less patience than some downloads take.
+// Progress tells what becomes of it, and Ready when the server has to restart.
+func (m *Manager) Install(ctx context.Context, version string, backup func() error) error {
 	if !m.build.CanInstall {
 		return ErrDisabled
 	}
@@ -179,7 +185,7 @@ func (m *Manager) Install(ctx context.Context, version string, assetID int64, ba
 		return ErrBusy
 	}
 	b, err := m.latest(ctx)
-	if err == nil && (!m.available(b) || b.version.String() != version || b.archive.ID != assetID) {
+	if err == nil && (!m.available(b) || b.version.String() != version) {
 		err = ErrChanged
 	}
 	if err != nil {
@@ -207,8 +213,10 @@ func (m *Manager) install(b bundle, backup func() error) error {
 	defer os.RemoveAll(dir)
 	if err := m.fetch(b, program); err != nil {
 		slog.Error("安装更新失败", "version", version, "error", err)
-		if errors.Is(err, ErrVerify) {
-			return ErrVerify
+		for _, reason := range []error{ErrPackage, ErrVerify} {
+			if errors.Is(err, reason) {
+				return reason
+			}
 		}
 		return ErrInstall
 	}
@@ -242,18 +250,14 @@ func (m *Manager) fetch(b bundle, program string) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
-	checksums, err := m.source.download(ctx, b.checksums)
+	archive, err := m.source.get(ctx, b.archive, maxArchive)
 	if err != nil {
 		return err
 	}
-	archive, err := m.source.download(ctx, b.archive)
-	if err != nil {
-		return err
-	}
-	if !listed(checksums, archive, b.archive.Name) {
+	if fmt.Sprintf("%x", sha256.Sum256(archive)) != b.sum {
 		return ErrVerify
 	}
-	content, err := unpack(archive, b.archive.Name, filepath.Base(program))
+	content, err := unpack(archive, b.archive, filepath.Base(program))
 	if err != nil {
 		return err
 	}

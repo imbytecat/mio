@@ -7,7 +7,6 @@ import (
 	"compress/gzip"
 	"context"
 	"crypto/sha256"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -23,33 +22,29 @@ import (
 	"time"
 )
 
-// release is what GitHub says about one.
-type release struct {
-	Tag        string  `json:"tag_name"`
-	Draft      bool    `json:"draft"`
-	Prerelease bool    `json:"prerelease"`
-	Assets     []asset `json:"assets"`
+// fixture is a GitHub with the files of one release.
+type fixture struct {
+	// name is that of the archive for this system.
+	name      string
+	archive   []byte
+	checksums string
+	// status is what GitHub answers instead, if not 0.
+	status int
+	// cut has downloads of the archive end too early.
+	cut bool
 }
 
-// fixture is a GitHub with one release.
-type fixture struct {
-	release  release
-	archive  []byte
-	checksum string
+func archiveOf(version string) string {
+	name := "mio_" + version + "_" + runtime.GOOS + "_" + runtime.GOARCH
+	if runtime.GOOS == "windows" {
+		return name + ".zip"
+	}
+	return name + ".tar.gz"
 }
 
 func newFixture(version string) fixture {
-	name := "mio_" + version + "_" + runtime.GOOS + "_" + runtime.GOARCH
-	if runtime.GOOS == "windows" {
-		name += ".zip"
-	} else {
-		name += ".tar.gz"
-	}
-	r := release{Tag: "v" + version, Assets: []asset{{1, name, 1024}, {2, "checksums.txt", 120}}}
-	if strings.Contains(version, "-nightly.") {
-		r.Tag, r.Prerelease = "nightly", true
-	}
-	return fixture{release: r}
+	name := archiveOf(version)
+	return fixture{name: name, checksums: fmt.Sprintf("%064d  mio_%s_plan9_mips.tar.gz\n%064d  %s\n", 1, version, 2, name)}
 }
 
 func (f fixture) manager(t *testing.T, current string) *Manager {
@@ -63,36 +58,35 @@ func (f fixture) manager(t *testing.T, current string) *Manager {
 		t.Fatal(err)
 	}
 	m := newManager(current, path, false)
-	endpoint := "/latest"
+	files := "/latest/download/"
 	if m.Build().Channel == "nightly" {
-		endpoint = "/tags/nightly"
+		files = "/download/nightly/"
 	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != "GET" || r.Header.Get("Authorization") != "" {
 			t.Errorf("unexpected request to %s", r.URL.Path)
 		}
-		switch r.URL.Path {
-		case endpoint:
-			w.Header().Set("Content-Type", "application/json")
-			json.NewEncoder(w).Encode(f.release)
-		case "/assets/1":
-			if len(f.archive) == 0 {
-				http.Error(w, "unavailable", http.StatusServiceUnavailable)
-				return
-			}
+		if name, ok := strings.CutPrefix(r.URL.Path, files); ok {
 			// The files themselves are elsewhere.
-			http.Redirect(w, r, "/files/1", http.StatusFound)
-		case "/files/1":
+			http.Redirect(w, r, "/files/"+name, http.StatusFound)
+			return
+		}
+		switch {
+		case f.status != 0:
+			w.WriteHeader(f.status)
+		case r.URL.Path == "/files/checksums.txt" && f.checksums != "":
+			fmt.Fprint(w, f.checksums)
+		case r.URL.Path == "/files/"+f.name && f.archive != nil:
+			if f.cut {
+				w.Header().Set("Content-Length", fmt.Sprint(len(f.archive)+1))
+			}
 			w.Write(f.archive)
-		case "/assets/2":
-			fmt.Fprint(w, f.checksum)
 		default:
-			t.Errorf("unexpected endpoint %s", r.URL.Path)
 			http.NotFound(w, r)
 		}
 	}))
 	t.Cleanup(srv.Close)
-	m.source.url = srv.URL
+	m.source.files = strings.Replace(m.source.files, releases, srv.URL, 1)
 	return m
 }
 
@@ -115,37 +109,33 @@ func TestCheckChannels(t *testing.T) {
 		t.Run(tc.current+" to "+tc.latest, func(t *testing.T) {
 			m := newFixture(tc.latest).manager(t, tc.current)
 			got, err := m.Check(t.Context())
-			if err != nil || m.Build().Channel != tc.channel || got.Version != tc.latest || got.AssetID != 1 || got.Available != tc.available {
+			if err != nil || m.Build().Channel != tc.channel || got != (Release{tc.latest, tc.available}) {
 				t.Fatalf("build %+v, release %+v: %v", m.Build(), got, err)
 			}
 		})
 	}
 }
 
-func TestCheckRejectsIncompleteReleases(t *testing.T) {
-	for name, modify := range map[string]func(*release){
-		"draft":             func(r *release) { r.Draft = true },
-		"wrong channel":     func(r *release) { r.Prerelease = true },
-		"invalid tag":       func(r *release) { r.Tag = "mio-6.0.0" },
-		"wrong version":     func(r *release) { r.Tag = "v6.0.1" },
-		"not stable":        func(r *release) { r.Tag, r.Assets = "v6.0.0-rc.1", newFixture("6.0.0-rc.1").release.Assets },
-		"missing checksums": func(r *release) { r.Assets = r.Assets[:1] },
-		"oversized":         func(r *release) { r.Assets[0].Size = 65 << 20 },
-		"large checksums":   func(r *release) { r.Assets[1].Size = 2 << 20 },
-		"wrong platform":    func(r *release) { r.Assets[0].Name = "mio_6.0.0_other_other.zip" },
+func TestCheckSaysWhatIsWrong(t *testing.T) {
+	sum := strings.Repeat("0", 64) + "  "
+	for name, tc := range map[string]struct {
+		fixture
+		want error
+	}{
+		"no release":     {fixture{}, ErrPackage},
+		"other systems":  {fixture{checksums: sum + "mio_6.0.0_plan9_mips.tar.gz\n"}, ErrPackage},
+		"other program":  {fixture{checksums: sum + "o" + archiveOf("6.0.0") + "\n"}, ErrPackage},
+		"no version":     {fixture{checksums: sum + archiveOf("next") + "\n"}, ErrPackage},
+		"no checksum":    {fixture{checksums: archiveOf("6.0.0") + "\n"}, ErrPackage},
+		"no end":         {fixture{checksums: strings.Repeat("\n", maxText+1)}, ErrCheck},
+		"too many":       {fixture{status: http.StatusTooManyRequests}, ErrCheck},
+		"out of service": {fixture{status: http.StatusServiceUnavailable}, ErrCheck},
 	} {
 		t.Run(name, func(t *testing.T) {
-			f := newFixture("6.0.0")
-			modify(&f.release)
-			if _, err := f.manager(t, "5.0.0").Check(t.Context()); !errors.Is(err, ErrPackage) {
-				t.Fatalf("check: %v", err)
+			if _, err := tc.manager(t, "5.0.0").Check(t.Context()); err != tc.want {
+				t.Fatalf("check: %v, want %v", err, tc.want)
 			}
 		})
-	}
-	f := newFixture("5.0.1-nightly.20261225090000")
-	f.release.Assets = append(f.release.Assets, newFixture("5.0.1-nightly.20261226090000").release.Assets[0])
-	if _, err := f.manager(t, "5.0.1-nightly.20261224090000").Check(t.Context()); !errors.Is(err, ErrPackage) {
-		t.Fatalf("mixed nightly builds: %v", err)
 	}
 }
 
@@ -154,7 +144,7 @@ func installed(t *testing.T, m *Manager, backup func() error) error {
 	t.Helper()
 	// Whoever asks for it may be gone by the time it is there.
 	ctx, cancel := context.WithCancel(t.Context())
-	err := m.Install(ctx, "6.0.0", 1, backup)
+	err := m.Install(ctx, "6.0.0", backup)
 	cancel()
 	if err != nil {
 		return err
@@ -179,19 +169,16 @@ func TestInstallRefusesUnsupportedBuildsAndStaleChoices(t *testing.T) {
 		newManager("5.0.0", "mio", true),
 		newManager("5.0.0", "custom-name", false),
 	} {
-		if m.Build().CanInstall || !errors.Is(m.Install(t.Context(), "6.0.0", 1, nil), ErrDisabled) {
+		if m.Build().CanInstall || !errors.Is(m.Install(t.Context(), "6.0.0", nil), ErrDisabled) {
 			t.Fatalf("install enabled for %+v", m.Build())
 		}
 	}
 	m := newFixture("6.0.0").manager(t, "5.0.0")
-	if err := m.Install(t.Context(), "5.0.1", 1, nil); !errors.Is(err, ErrChanged) {
+	if err := m.Install(t.Context(), "5.0.1", nil); !errors.Is(err, ErrChanged) {
 		t.Errorf("stale version: %v", err)
 	}
-	if err := m.Install(t.Context(), "6.0.0", 2, nil); !errors.Is(err, ErrChanged) {
-		t.Errorf("stale asset: %v", err)
-	}
 	m = newFixture("5.0.0").manager(t, "5.1.0")
-	if err := m.Install(t.Context(), "5.0.0", 1, nil); !errors.Is(err, ErrChanged) {
+	if err := m.Install(t.Context(), "5.0.0", nil); !errors.Is(err, ErrChanged) {
 		t.Errorf("downgrade: %v", err)
 	}
 	if p := m.Progress(); p != (Progress{}) {
@@ -232,9 +219,7 @@ esac
 	}
 	f := newFixture("6.0.0")
 	f.archive = buf.Bytes()
-	f.release.Assets[0].Size = int64(len(f.archive))
-	f.checksum = fmt.Sprintf("%064d  other.zip\n%x  %s\n", 0, sha256.Sum256(f.archive), f.release.Assets[0].Name)
-	f.release.Assets[1].Size = int64(len(f.checksum))
+	f.checksums = fmt.Sprintf("%064d  other.zip\n%x  %s\n", 0, sha256.Sum256(f.archive), f.name)
 	return f
 }
 
@@ -328,7 +313,7 @@ func TestInstallAndSignal(t *testing.T) {
 		if p := m.Progress(); p != (Progress{Installing: "6.0.0"}) {
 			t.Errorf("progress: %+v", p)
 		}
-		if err := m.Install(t.Context(), "6.0.0", 1, nil); !errors.Is(err, ErrBusy) {
+		if err := m.Install(t.Context(), "6.0.0", nil); !errors.Is(err, ErrBusy) {
 			t.Errorf("concurrent install: %v", err)
 		}
 		return nil
@@ -353,7 +338,7 @@ func TestInstallAndSignal(t *testing.T) {
 	if got := names(t, m); !slices.Equal(got, []string{"checked", "mio", "mio.old"}) {
 		t.Errorf("left: %v", got)
 	}
-	if err := m.Install(t.Context(), "6.0.0", 1, nil); !errors.Is(err, ErrBusy) {
+	if err := m.Install(t.Context(), "6.0.0", nil); !errors.Is(err, ErrBusy) {
 		t.Errorf("second install before restart: %v", err)
 	}
 }
@@ -364,6 +349,7 @@ func TestFailedInstallPreservesProgram(t *testing.T) {
 		want    error
 		backups int
 	}{
+		{"gone", ErrPackage, 0},
 		{"interrupted", ErrInstall, 0},
 		{"oversized", ErrInstall, 0},
 		{"no program", ErrInstall, 0},
@@ -375,13 +361,15 @@ func TestFailedInstallPreservesProgram(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			f := withProgram(t, "6.0.0", 0)
 			switch tc.name {
-			case "interrupted":
+			case "gone":
 				f.archive = nil
+			case "interrupted":
+				f.cut = true
 			case "oversized":
-				f.release.Assets[0].Size = 2
+				f.archive = make([]byte, maxArchive+1)
 			case "no program":
 				f.archive = []byte("not an archive")
-				f.checksum = fmt.Sprintf("%x  %s\n", sha256.Sum256(f.archive), f.release.Assets[0].Name)
+				f.checksums = fmt.Sprintf("%x  %s\n", sha256.Sum256(f.archive), f.name)
 			case "bad checksum":
 				f.archive[0] ^= 1
 			case "wrong executable version":

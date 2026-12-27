@@ -19,7 +19,7 @@ import { InvalidNodeSchema, InvalidRuleSchema, SourceService } from '@/gen/mio/v
 import { SystemService } from '@/gen/mio/v1/system_pb'
 
 import * as view from './messages'
-import type { BackupCounts, DeviceSpec, RuleSetSpec, SourceSpec, SystemUpdate } from './types'
+import type { BackupCounts, DeviceSpec, RuleSetSpec, SourceSpec } from './types'
 
 let onUnauthorized: () => void = () => {}
 export function setUnauthorizedHandler(fn: () => void) {
@@ -175,7 +175,7 @@ export const api = {
   revokeOtherSessions: () => auth.revokeOtherSessions({}),
   system: async () => view.systemInfo(await system.getSystemInfo({})),
   checkUpdate: async () => fields(await system.checkUpdate({})),
-  installUpdate: ({ version, assetId }: SystemUpdate) => system.installUpdate({ version, assetId }),
+  installUpdate: (version: string) => system.installUpdate({ version }),
   mcpKeys: async () => (await keys.listMcpKeys({})).keys,
   createMcpKey: async (name: string, profileId: string, access: McpAccess, lifetimeDays: number) =>
     required(

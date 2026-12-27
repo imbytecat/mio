@@ -65,12 +65,12 @@ func (s *Server) CheckUpdate(ctx context.Context, _ *v1.CheckUpdateRequest) (*v1
 	if err != nil {
 		return nil, err
 	}
-	return &v1.CheckUpdateResponse{Version: r.Version, AssetId: r.AssetID, Available: r.Available}, nil
+	return &v1.CheckUpdateResponse{Version: r.Version, Available: r.Available}, nil
 }
 
 func (s *Server) InstallUpdate(ctx context.Context, req *v1.InstallUpdateRequest) (*v1.InstallUpdateResponse, error) {
-	if req.Version == "" || req.AssetId <= 0 {
+	if req.Version == "" {
 		return nil, badRequest("请先检查更新")
 	}
-	return &v1.InstallUpdateResponse{}, s.updates.Install(ctx, req.Version, req.AssetId, s.store.BackupBeforeUpdate)
+	return &v1.InstallUpdateResponse{}, s.updates.Install(ctx, req.Version, s.store.BackupBeforeUpdate)
 }

@@ -153,10 +153,13 @@ jobs:
           gh release view "$tag" > /dev/null 2>&1 \
             || gh release create "$tag" --prerelease --title Nightly --notes ''
           cd dist/release
-          files=(*.tar.gz *.zip checksums.txt)
-          gh release upload "$tag" "${files[@]}" --clobber
+          archives=(*.tar.gz *.zip)
+          gh release upload "$tag" "${archives[@]}" --clobber
+          # This tells everyone who updates which build to get: it changes once
+          # all archives of the new one are there, before the old ones go.
+          gh release upload "$tag" checksums.txt --clobber
           gh release view "$tag" --json assets --jq '.assets[].name' \
-            | { grep -vxF "$(printf '%s\n' "${files[@]}")" || true; } \
+            | { grep -vxF "$(printf '%s\n' "${archives[@]}" checksums.txt)" || true; } \
             | xargs -r -n1 gh release delete-asset "$tag" --yes
           stable=$(git describe --tags --abbrev=0 --match 'v*' --exclude '*-*')
           {

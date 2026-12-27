@@ -432,8 +432,7 @@ func (*CheckUpdateRequest) Descriptor() ([]byte, []int) {
 type CheckUpdateResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Version       string                 `protobuf:"bytes,1,opt,name=version,proto3" json:"version,omitempty"`
-	AssetId       int64                  `protobuf:"varint,2,opt,name=asset_id,json=assetId,proto3" json:"asset_id,omitempty"`
-	Available     bool                   `protobuf:"varint,3,opt,name=available,proto3" json:"available,omitempty"`
+	Available     bool                   `protobuf:"varint,2,opt,name=available,proto3" json:"available,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -475,13 +474,6 @@ func (x *CheckUpdateResponse) GetVersion() string {
 	return ""
 }
 
-func (x *CheckUpdateResponse) GetAssetId() int64 {
-	if x != nil {
-		return x.AssetId
-	}
-	return 0
-}
-
 func (x *CheckUpdateResponse) GetAvailable() bool {
 	if x != nil {
 		return x.Available
@@ -492,7 +484,6 @@ func (x *CheckUpdateResponse) GetAvailable() bool {
 type InstallUpdateRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Version       string                 `protobuf:"bytes,1,opt,name=version,proto3" json:"version,omitempty"`
-	AssetId       int64                  `protobuf:"varint,2,opt,name=asset_id,json=assetId,proto3" json:"asset_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -532,13 +523,6 @@ func (x *InstallUpdateRequest) GetVersion() string {
 		return x.Version
 	}
 	return ""
-}
-
-func (x *InstallUpdateRequest) GetAssetId() int64 {
-	if x != nil {
-		return x.AssetId
-	}
-	return 0
 }
 
 type InstallUpdateResponse struct {
@@ -932,14 +916,12 @@ const file_mio_v1_system_proto_rawDesc = "" +
 	"installing\x18\x10 \x01(\tR\n" +
 	"installing\x12#\n" +
 	"\rinstall_error\x18\x11 \x01(\tR\finstallError\"\x14\n" +
-	"\x12CheckUpdateRequest\"h\n" +
+	"\x12CheckUpdateRequest\"M\n" +
 	"\x13CheckUpdateResponse\x12\x18\n" +
-	"\aversion\x18\x01 \x01(\tR\aversion\x12\x19\n" +
-	"\basset_id\x18\x02 \x01(\x03R\aassetId\x12\x1c\n" +
-	"\tavailable\x18\x03 \x01(\bR\tavailable\"K\n" +
+	"\aversion\x18\x01 \x01(\tR\aversion\x12\x1c\n" +
+	"\tavailable\x18\x02 \x01(\bR\tavailable\"0\n" +
 	"\x14InstallUpdateRequest\x12\x18\n" +
-	"\aversion\x18\x01 \x01(\tR\aversion\x12\x19\n" +
-	"\basset_id\x18\x02 \x01(\x03R\aassetId\"\x17\n" +
+	"\aversion\x18\x01 \x01(\tR\aversion\"\x17\n" +
 	"\x15InstallUpdateResponse\"2\n" +
 	"\bLogField\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +

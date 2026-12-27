@@ -25,7 +25,6 @@ export type SystemInfo = Optional<
   deployment: 'docker' | 'binary'
   uptime: number
 }
-export type SystemUpdate = Omit<system.CheckUpdateResponse, keyof Message>
 export type ClientInfo = Partial<Fields<auth.ClientInfo, 'type'>> & {
   type: 'desktop' | 'mobile' | 'tablet' | 'bot' | 'unknown'
 }

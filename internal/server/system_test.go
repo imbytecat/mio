@@ -15,7 +15,7 @@ import (
 
 func TestSystemRPC(t *testing.T) {
 	f := newFixture(t)
-	install := &v1.InstallUpdateRequest{Version: "6.0.0", AssetId: 42}
+	install := &v1.InstallUpdateRequest{Version: "6.0.0"}
 	fail(f, f.GetSystemInfo, &v1.GetSystemInfoRequest{}, connect.CodeUnauthenticated)
 	fail(f, f.CheckUpdate, &v1.CheckUpdateRequest{}, connect.CodeUnauthenticated)
 	fail(f, f.InstallUpdate, install, connect.CodeUnauthenticated)
