@@ -284,6 +284,8 @@ shadowsocks=ss.example.com:8388, method=chacha20-ietf-poly1305, password=pw, obf
 shadowsocks=ss.example.com:443, method=aes-128-gcm, password=pw, obfs=wss, obfs-host=cdn.example.com, obfs-uri=/ws, tls-verification=true, tls13=true, tag=QX SS WSS
 shadowsocks=ssr.example.com:443, method=aes-256-cfb, password=pw, ssr-protocol=auth_chain_b, ssr-protocol-param=def, obfs=tls1.2_ticket_fastauth, obfs-host=apple.com, tag=QX SSR
 shadowsocks=uot.example.com:80, method=2022-blake3-aes-128-gcm, password=` + ss2022Key + `, udp-relay=true, udp-over-tcp=sp.v2, tag=QX SS UoT
+shadowsocks=old.example.com:80, method=chacha20-ietf, password=pw, udp-relay=true, udp-over-tcp=true, tag=QX SS Old UoT
+shadowsocks=old.example.com:81, method=chacha20-ietf, password=pw, ssr-protocol=origin, udp-relay=true, udp-over-tcp=true, tag=QX SSR UoT
 vmess=vm.example.com:443, method=chacha20-poly1305, password=` + testUUID + `, obfs=wss, obfs-host=cdn.example.com, obfs-uri=/ws, tls-verification=true, aead=false, fast-open=true, tag=🇭🇰 QX VMess, WSS
 vmess=vm2.example.com:443, method=none, password=` + testUUID + `, obfs=over-tls, obfs-host=vm2.example.com, tls-verification=false, tag=QX VMess TLS
 vmess=vm3.example.com:80, method=none, password=` + testUUID + `, obfs=http, obfs-host=a.example.com, obfs-uri=/p, tag=QX VMess HTTP
@@ -295,10 +297,12 @@ socks5=s5.example.com:1080, username=name, password=pwd, udp-relay=true, tag=QX 
 anytls=at.example.com:443, password=pw, over-tls=true, tls-host=at.example.com, tls-verification=at.example.com, tag=QX AnyTLS
 trojan=tj3.example.com:443, password=pw, over-tls=true, tls-host=front.example.com, tls-verification=back.example.com, tag=QX Trojan Fronted
 hysteria2=hy.example.com:443, password=pw, tls-host=hy.example.com, tls-verification=true, download-bandwidth=100, salamander-password=obfs, port-hopping=20000-30000, port-hopping-interval=30, tag=QX Hy2
+hysteria2=hy.example.com:443, password=pw, port-hopping = 443, 20000-30000,40000, udp-relay=true, tag=QX Hy2, Ports
 shadowsocks=bad.example.com:443, method=aes-128-gcm, password=pw, obfs=over-tls, tag=QX SS TLS
 shadowsocks=pin.example.com:443, method=aes-128-gcm, password=pw, obfs=wss, tls-pubkey-sha256=` + pubKeySHA25 + `, tag=QX SS Pin
 hysteria2=gk.example.com:443, password=pw, gecko-password=k, tag=QX Gecko
-mieru=mi.example.com:443, username=name, password=pwd, tag=QX Mieru
+mieru=mi.example.com:443, username=name, password=pwd, udp-relay=true, udp-over-tcp=true, tag=QX Mieru
+mieru=mi.example.com:443, username=name, password=pwd, over-tls=true, tls-host=mi.example.com, tag=QX Mieru TLS
 [filter_local]
 final, proxy
 `
@@ -309,7 +313,7 @@ func TestQuantumultX(t *testing.T) {
 		t.Fatalf("%v %v", r.Format, err)
 	}
 	nodes := nodesByName(t, r.Nodes)
-	if len(r.Nodes) != 16 {
+	if len(r.Nodes) != 20 {
 		t.Errorf("%d nodes: %v", len(r.Nodes), keys(nodes))
 	}
 	expect(t, nodes, "QX SS Obfs", map[string]string{"type": "ss", "server": "ss.example.com", "port": "8388", "plugin": "obfs",
@@ -319,6 +323,8 @@ func TestQuantumultX(t *testing.T) {
 	expect(t, nodes, "QX SSR", map[string]string{"type": "ssr", "protocol": "auth_chain_b", "protocol-param": "def",
 		"obfs": "tls1.2_ticket_fastauth", "obfs-param": "apple.com"})
 	expect(t, nodes, "QX SS UoT", map[string]string{"udp-over-tcp": "true", "udp-over-tcp-version": "2", "udp": "true"})
+	expect(t, nodes, "QX SS Old UoT", map[string]string{"type": "ss", "udp-over-tcp": "<none>", "udp": "true"})
+	expect(t, nodes, "QX SSR UoT", map[string]string{"type": "ssr", "udp-over-tcp": "<none>", "udp": "true"})
 	expect(t, nodes, "🇭🇰 QX VMess, WSS", map[string]string{"type": "vmess", "uuid": testUUID, "cipher": "chacha20-poly1305", "tls": "true",
 		"servername": "cdn.example.com", "network": "ws", "ws-opts.path": "/ws", "ws-opts.headers.Host": "cdn.example.com", "tfo": "true",
 		"skip-cert-verify": "<none>"})
@@ -337,10 +343,12 @@ func TestQuantumultX(t *testing.T) {
 		"skip-cert-verify": "<none>"})
 	expect(t, nodes, "QX Hy2", map[string]string{"type": "hysteria2", "down": "100 Mbps", "obfs": "salamander", "obfs-password": "obfs",
 		"ports": "20000-30000", "hop-interval": "30", "sni": "hy.example.com"})
+	expect(t, nodes, "QX Hy2, Ports", map[string]string{"port": "443", "ports": "443,20000-30000,40000"})
 	expect(t, nodes, "QX Gecko", map[string]string{"obfs": "gecko", "obfs-password": "k"})
 	wantSkipped(t, r, "QX SS TLS", "暂不支持 obfs 模式 over-tls")
 	wantSkipped(t, r, "QX SS Pin", "暂不支持 tls-pubkey-sha256")
-	wantSkipped(t, r, "QX Mieru", "暂不支持 mieru")
+	expect(t, nodes, "QX Mieru", map[string]string{"type": "mieru", "transport": "TCP", "username": "name", "password": "pwd", "udp": "true"})
+	wantSkipped(t, r, "QX Mieru TLS", "暂不支持 TLS 上的 mieru")
 }
 
 var singboxConfig = `{
@@ -425,7 +433,9 @@ var singboxConfig = `{
     {"type": "vmess", "tag": "sb-quic", "server": "q.example.com", "server_port": 443, "uuid": "` + testUUID + `",
      "tls": {"enabled": true}, "transport": {"type": "quic"}},
     {"type": "vless", "tag": "sb-fragment", "server": "f.example.com", "server_port": 443, "uuid": "` + testUUID + `",
-     "tls": {"enabled": true, "fragment": true}},
+     "tls": {"enabled": true, "fragment": true, "record_fragment": true, "fragment_fallback_delay": "500ms"}},
+    {"type": "vless", "tag": "sb-key-pin", "server": "f.example.com", "server_port": 443, "uuid": "` + testUUID + `",
+     "tls": {"enabled": true, "certificate_public_key_sha256": ["` + pubKeySHA25 + `"]}},
     {"type": "trojan", "tag": "sb-notls", "server": "n.example.com", "server_port": 443, "password": "p"},
     {"type": "vmess", "tag": "sb-lost-detour", "server": "d.example.com", "server_port": 443, "uuid": "` + testUUID + `", "detour": "nowhere"}
   ],
@@ -456,7 +466,7 @@ func TestSingBox(t *testing.T) {
 		t.Fatalf("%v %v", r.Format, err)
 	}
 	nodes := nodesByName(t, r.Nodes)
-	if len(r.Nodes) != 27 {
+	if len(r.Nodes) != 28 {
 		t.Errorf("%d nodes: %v", len(r.Nodes), keys(nodes))
 	}
 	expect(t, nodes, "sb-ss", map[string]string{"type": "ss", "plugin": "obfs", "plugin-opts.mode": "http", "plugin-opts.host": "cdn.example.com",
@@ -519,7 +529,8 @@ func TestSingBox(t *testing.T) {
 	wantSkipped(t, r, "sb-openvpn-static", "暂不支持 OpenVPN 的 static_key 模式")
 	wantSkipped(t, r, "sb-openconnect", "openconnect")
 	wantSkipped(t, r, "sb-quic", "暂不支持 vmess 的 quic 传输")
-	wantSkipped(t, r, "sb-fragment", "暂不支持 tls.fragment")
+	expect(t, nodes, "sb-fragment", map[string]string{"type": "vless", "tls": "true"})
+	wantSkipped(t, r, "sb-key-pin", "暂不支持 tls.certificate_public_key_sha256")
 	wantSkipped(t, r, "sb-notls", "暂不支持没有 TLS 的 trojan")
 	wantSkipped(t, r, "sb-lost-detour", "detour 指向的出站「nowhere」不存在")
 	wantSkipped(t, r, "lonely-stls", "没有这样的节点经过它")

@@ -86,6 +86,22 @@ func quanxStream(n Node, f *fields) error {
 	return finish(n, quanxTLS(f, tls, host), t)
 }
 
+// hoppingPorts puts `port-hopping=443,20000-50000` together again, the only
+// value that has commas.
+func hoppingPorts(args []string) []string {
+	var out []string
+	for _, a := range args {
+		if last := len(out) - 1; last >= 0 && a != "" && !strings.Contains(a, "=") {
+			if k, _, _ := keyValue(out[last]); k == "port-hopping" {
+				out[last] += "," + a
+				continue
+			}
+		}
+		out = append(out, a)
+	}
+	return out
+}
+
 // parseQuanX reads one Quantumult X server line: `type=host:port, key=value,
 // …, tag=name`.
 func parseQuanX(line string) (Node, error) {
@@ -93,7 +109,7 @@ func parseQuanX(line string) (Node, error) {
 	right, name := quanxTag(right)
 	args := splitArgs(right)
 	server, port, _ := hostPort(args[0])
-	f, err := kvFields(args[1:])
+	f, err := kvFields(hoppingPorts(args[1:]))
 	if err != nil {
 		return nil, err
 	}
@@ -121,7 +137,13 @@ func parseQuanX(line string) (Node, error) {
 	case "hysteria2":
 		err = lineHysteria2(n, f, f.secret("password"), quanxTLS(f, true, ""))
 	case "mieru":
-		return nil, unsupported("mieru")
+		if quanxTLS(f, f.on("over-tls"), "").on {
+			return nil, unsupported("TLS 上的 mieru")
+		}
+		f.copy(n, "username password")
+		n["transport"] = "TCP"
+		// Its UDP goes over TCP in Mihomo as well.
+		f.get("udp-over-tcp")
 	}
 	return finishLine(n, f, err)
 }
@@ -129,17 +151,17 @@ func parseQuanX(line string) (Node, error) {
 func quanxSS(n Node, f *fields) error {
 	obfs, host, path, t := f.str("obfs"), f.str("obfs-host"), f.str("obfs-uri"), quanxTLS(f, false, "")
 	n["cipher"], n["password"] = f.str("method"), f.secret("password")
+	// "true" is the way of ShadowsocksR's servers in Python. Mihomo does not
+	// have it, but such a server takes plain UDP as well.
+	overTCP := f.str("udp-over-tcp")
 	if f.has("ssr-protocol") {
 		n["type"], n["obfs"] = "ssr", cmp.Or(obfs, "plain")
 		f.copy(n, "ssr-protocol>protocol ssr-protocol-param>protocol-param obfs-host>obfs-param")
 		return nil
 	}
 	n["type"] = "ss"
-	switch v := f.str("udp-over-tcp"); v {
-	case "sp.v1", "sp.v2":
-		n["udp-over-tcp"], n["udp-over-tcp-version"] = true, Int(v[len("sp.v"):])
-	default:
-		set(n, "udp-over-tcp", v)
+	if version, ok := strings.CutPrefix(overTCP, "sp.v"); ok {
+		n["udp-over-tcp"], n["udp-over-tcp-version"] = true, Int(version)
 	}
 	switch obfs {
 	case "", "none":

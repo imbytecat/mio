@@ -389,10 +389,10 @@ func singboxTLS(owner *fields) tlsSpec {
 		set(t.ech, "config", strings.Join(config, ""))
 		t.err = cmp.Or(t.err, e.done("tls.ech.", "pq_signature_schemes_enabled", "dynamic_record_sizing_disabled"))
 	}
-	// Only the versions and ciphers allowed differ; the server decides what
-	// it accepts from them.
+	// Only the versions and ciphers allowed differ, and the pieces the first
+	// message is sent in; the server decides what it accepts from them.
 	t.err = cmp.Or(t.err, f.done("tls.", "min_version", "max_version", "cipher_suites", "curve_preferences", "engine",
-		"handshake_timeout", "kernel_tx", "kernel_rx"))
+		"fragment", "fragment_fallback_delay", "record_fragment", "handshake_timeout", "kernel_tx", "kernel_rx"))
 	return t
 }
 
