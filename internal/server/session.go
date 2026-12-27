@@ -13,7 +13,15 @@ func (s *Server) GetSession(ctx context.Context, _ *v1.GetSessionRequest) (*v1.G
 	if err != nil {
 		return nil, err
 	}
-	return &v1.GetSessionResponse{SetupRequired: status.SetupRequired, Authenticated: status.Authenticated}, nil
+	return &v1.GetSessionResponse{SetupRequired: status.SetupRequired, Authenticated: status.Authenticated, ResetCommand: s.resetCommand()}, nil
+}
+
+// resetCommand is written for a container the way compose.yaml names it.
+func (s *Server) resetCommand() string {
+	if s.updates.Build().Deployment == "docker" {
+		return "docker compose exec mio /mio reset-password"
+	}
+	return "mio reset-password"
 }
 
 func (s *Server) Setup(ctx context.Context, req *v1.SetupRequest) (*v1.SetupResponse, error) {
@@ -40,7 +48,7 @@ func (s *Server) ListSessions(ctx context.Context, _ *v1.ListSessionsRequest) (*
 	return &v1.ListSessionsResponse{Sessions: mapSlice(list, func(session auth.Session) *v1.BrowserSession {
 		return &v1.BrowserSession{
 			Id: session.ID, Client: clientMessage(session.Client), Current: session.Current,
-			Created: session.Created, LastActive: session.LastActive, Expires: session.Expires,
+			Created: session.Created, LastActive: session.LastActive,
 		}
 	})}, nil
 }
@@ -50,8 +58,7 @@ func (s *Server) RevokeSession(ctx context.Context, req *v1.RevokeSessionRequest
 }
 
 func (s *Server) RevokeOtherSessions(ctx context.Context, _ *v1.RevokeOtherSessionsRequest) (*v1.RevokeOtherSessionsResponse, error) {
-	n, err := s.auth.RevokeOthers(ctx)
-	return &v1.RevokeOtherSessionsResponse{Revoked: int32(n)}, err
+	return &v1.RevokeOtherSessionsResponse{}, s.auth.RevokeOthers(ctx)
 }
 
 var deviceTypes = map[string]v1.DeviceType{

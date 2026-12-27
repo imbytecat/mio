@@ -22,7 +22,7 @@ func TestSessionClientFields(t *testing.T) {
 		t.Fatalf("want one session, got %d", len(list))
 	}
 	active := list[0]
-	if active.Client != (clientinfo.Info{Type: "desktop", OS: "Linux", Name: "Chrome", Version: "140"}) || active.Created == 0 || active.LastActive < active.Created || active.Expires <= active.Created {
+	if active.Client != (clientinfo.Info{Type: "desktop", OS: "Linux", Name: "Chrome", Version: "140"}) || active.Created == 0 || active.LastActive < active.Created {
 		t.Errorf("unexpected session metadata: %+v", active)
 	}
 	if err := b.do(func(r *http.Request) error {
@@ -44,20 +44,12 @@ func TestRevokeOthers(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	revoke := func(want int) {
-		t.Helper()
-		if err := current.do(func(r *http.Request) error {
-			n, err := a.RevokeOthers(r.Context())
-			if n != want {
-				t.Errorf("revoked %d sessions, want %d", n, want)
-			}
-			return err
-		}); err != nil {
+	// The second time there is none left.
+	for range 2 {
+		if err := current.do(func(r *http.Request) error { return a.RevokeOthers(r.Context()) }); err != nil {
 			t.Fatal(err)
 		}
 	}
-	revoke(2)
-	revoke(0)
 	for _, other := range others {
 		if other.authorized(t) {
 			t.Fatal("other browser remained logged in")
@@ -84,8 +76,7 @@ func TestLogoutDuringPendingRequest(t *testing.T) {
 			}
 			return current.do(func(req *http.Request) error {
 				if bulk {
-					_, err := a.RevokeOthers(req.Context())
-					return err
+					return a.RevokeOthers(req.Context())
 				}
 				return a.Revoke(req.Context(), id)
 			})
@@ -113,7 +104,7 @@ func TestPasswordChangeDuringPendingRequest(t *testing.T) {
 	}
 }
 
-// Sessions last as long as the README says.
+// A session ends after a week without use, and after a month in any case.
 func TestSessionsEnd(t *testing.T) {
 	const day = 24 * time.Hour
 	a := newAuth(t)
@@ -129,9 +120,6 @@ func TestSessionsEnd(t *testing.T) {
 		}
 	}
 	ends(7 * day)
-	if got := time.Until(time.Unix(b.sessions(t)[0].Expires, 0)); got < 30*day-time.Minute || got > 30*day {
-		t.Errorf("ends in %v at the latest", got)
-	}
 	// Whoever comes back all the time has to sign in again all the same.
 	a.sessions.IdleTimeout = 60 * day
 	if !b.authorized(t) {
@@ -145,10 +133,7 @@ func TestStreamsEnd(t *testing.T) {
 	a := newAuth(t)
 	b := setUp(t, a)
 	for _, end := range []func(ctx context.Context) error{
-		func(ctx context.Context) error {
-			_, err := a.RevokeOthers(ctx)
-			return err
-		},
+		a.RevokeOthers,
 		func(ctx context.Context) error { return a.ChangePassword(ctx, firstPassword, secondPassword) },
 	} {
 		other := newBrowser(a)

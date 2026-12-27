@@ -36,15 +36,14 @@ export function Sessions() {
   /** Ends one session, or for null all but this one. */
   const revoke = useMutation({
     mutationFn: async (id: string | null) => {
-      if (id === null) return (await api.revokeOtherSessions()).revoked
-      await api.revokeSession(id)
-      return 1
+      if (id === null) await api.revokeOtherSessions()
+      else await api.revokeSession(id)
     },
-    onSuccess: (count, id) => {
+    onSuccess: (_, id) => {
       queryClient.setQueryData<BrowserSession[]>(sessionKey, (current) =>
         current?.filter((s) => (id === null ? s.current : s.id !== id)),
       )
-      toast.success(count ? `已退出 ${count} 个会话` : '没有其他登录会话')
+      toast.success(id === null ? '其他浏览器已退出登录' : '该浏览器已退出登录')
     },
     onError: complain,
     onSettled: () => void queryClient.invalidateQueries({ queryKey: sessionKey }),
@@ -52,9 +51,9 @@ export function Sessions() {
 
   const revokeOthers = async () => {
     const ok = await confirm({
-      title: '退出所有其他会话？',
-      description: '其他浏览器需要重新登录。当前会话和设备不受影响。',
-      confirm: '退出其他会话',
+      title: '退出其他浏览器？',
+      description: '它们需要重新登录。',
+      confirm: '全部退出',
       destructive: true,
     })
     if (ok) revoke.mutate(null)
@@ -63,8 +62,8 @@ export function Sessions() {
   return (
     <section className="grid gap-3">
       <SectionHeader
-        title="登录会话"
-        description="7 天未使用或登录满 30 天后自动退出。"
+        title="已登录的浏览器"
+        description="7 天未使用或登录满 30 天后自动退出"
         actions={
           list.some((s) => !s.current) && (
             <Button
@@ -73,7 +72,7 @@ export function Sessions() {
               disabled={revoke.isPending}
               onClick={() => void revokeOthers()}
             >
-              退出其他会话
+              退出其他浏览器
             </Button>
           )
         }
@@ -95,7 +94,6 @@ export function Sessions() {
                     of={[
                       `${formatTime(s.created)} 登录`,
                       !s.current && s.lastActive > 0 && `${timeAgo(s.lastActive)}使用`,
-                      `${formatTime(s.expires)} 前有效`,
                     ]}
                   />
                 }
@@ -104,7 +102,7 @@ export function Sessions() {
                     <Button
                       variant="ghost"
                       size="sm"
-                      aria-label={`退出「${name}」的会话`}
+                      aria-label={`退出“${name}”`}
                       disabled={revoke.isPending}
                       onClick={() => revoke.mutate(s.id)}
                     >

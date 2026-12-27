@@ -116,6 +116,8 @@ type GetSessionResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	SetupRequired bool                   `protobuf:"varint,1,opt,name=setup_required,json=setupRequired,proto3" json:"setup_required,omitempty"`
 	Authenticated bool                   `protobuf:"varint,2,opt,name=authenticated,proto3" json:"authenticated,omitempty"`
+	// What to run on the server to set a new password without the old one.
+	ResetCommand  string `protobuf:"bytes,3,opt,name=reset_command,json=resetCommand,proto3" json:"reset_command,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -162,6 +164,13 @@ func (x *GetSessionResponse) GetAuthenticated() bool {
 		return x.Authenticated
 	}
 	return false
+}
+
+func (x *GetSessionResponse) GetResetCommand() string {
+	if x != nil {
+		return x.ResetCommand
+	}
+	return ""
 }
 
 type SetupRequest struct {
@@ -690,7 +699,6 @@ func (*RevokeOtherSessionsRequest) Descriptor() ([]byte, []int) {
 
 type RevokeOtherSessionsResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	Revoked       int32                  `protobuf:"varint,1,opt,name=revoked,proto3" json:"revoked,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -723,13 +731,6 @@ func (x *RevokeOtherSessionsResponse) ProtoReflect() protoreflect.Message {
 // Deprecated: Use RevokeOtherSessionsResponse.ProtoReflect.Descriptor instead.
 func (*RevokeOtherSessionsResponse) Descriptor() ([]byte, []int) {
 	return file_mio_v1_session_proto_rawDescGZIP(), []int{15}
-}
-
-func (x *RevokeOtherSessionsResponse) GetRevoked() int32 {
-	if x != nil {
-		return x.Revoked
-	}
-	return 0
 }
 
 // Parsed display metadata. The raw User-Agent is private.
@@ -809,7 +810,6 @@ type BrowserSession struct {
 	Current       bool                   `protobuf:"varint,3,opt,name=current,proto3" json:"current,omitempty"`
 	Created       int64                  `protobuf:"varint,4,opt,name=created,proto3" json:"created,omitempty"`
 	LastActive    int64                  `protobuf:"varint,5,opt,name=last_active,json=lastActive,proto3" json:"last_active,omitempty"`
-	Expires       int64                  `protobuf:"varint,6,opt,name=expires,proto3" json:"expires,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -879,22 +879,16 @@ func (x *BrowserSession) GetLastActive() int64 {
 	return 0
 }
 
-func (x *BrowserSession) GetExpires() int64 {
-	if x != nil {
-		return x.Expires
-	}
-	return 0
-}
-
 var File_mio_v1_session_proto protoreflect.FileDescriptor
 
 const file_mio_v1_session_proto_rawDesc = "" +
 	"\n" +
 	"\x14mio/v1/session.proto\x12\x06mio.v1\"\x13\n" +
-	"\x11GetSessionRequest\"a\n" +
+	"\x11GetSessionRequest\"\x86\x01\n" +
 	"\x12GetSessionResponse\x12%\n" +
 	"\x0esetup_required\x18\x01 \x01(\bR\rsetupRequired\x12$\n" +
-	"\rauthenticated\x18\x02 \x01(\bR\rauthenticated\">\n" +
+	"\rauthenticated\x18\x02 \x01(\bR\rauthenticated\x12#\n" +
+	"\rreset_command\x18\x03 \x01(\tR\fresetCommand\">\n" +
 	"\fSetupRequest\x12\x12\n" +
 	"\x04code\x18\x01 \x01(\tR\x04code\x12\x1a\n" +
 	"\bpassword\x18\x02 \x01(\tR\bpassword\"\x0f\n" +
@@ -914,23 +908,21 @@ const file_mio_v1_session_proto_rawDesc = "" +
 	"\x14RevokeSessionRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"\x17\n" +
 	"\x15RevokeSessionResponse\"\x1c\n" +
-	"\x1aRevokeOtherSessionsRequest\"7\n" +
-	"\x1bRevokeOtherSessionsResponse\x12\x18\n" +
-	"\arevoked\x18\x01 \x01(\x05R\arevoked\"r\n" +
+	"\x1aRevokeOtherSessionsRequest\"\x1d\n" +
+	"\x1bRevokeOtherSessionsResponse\"r\n" +
 	"\n" +
 	"ClientInfo\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x18\n" +
 	"\aversion\x18\x02 \x01(\tR\aversion\x12\x0e\n" +
 	"\x02os\x18\x03 \x01(\tR\x02os\x12&\n" +
-	"\x04type\x18\x04 \x01(\x0e2\x12.mio.v1.DeviceTypeR\x04type\"\xbb\x01\n" +
+	"\x04type\x18\x04 \x01(\x0e2\x12.mio.v1.DeviceTypeR\x04type\"\xa1\x01\n" +
 	"\x0eBrowserSession\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12*\n" +
 	"\x06client\x18\x02 \x01(\v2\x12.mio.v1.ClientInfoR\x06client\x12\x18\n" +
 	"\acurrent\x18\x03 \x01(\bR\acurrent\x12\x18\n" +
 	"\acreated\x18\x04 \x01(\x03R\acreated\x12\x1f\n" +
 	"\vlast_active\x18\x05 \x01(\x03R\n" +
-	"lastActive\x12\x18\n" +
-	"\aexpires\x18\x06 \x01(\x03R\aexpires*\x87\x01\n" +
+	"lastActive*\x87\x01\n" +
 	"\n" +
 	"DeviceType\x12\x1b\n" +
 	"\x17DEVICE_TYPE_UNSPECIFIED\x10\x00\x12\x17\n" +

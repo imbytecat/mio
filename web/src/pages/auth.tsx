@@ -9,9 +9,10 @@ import { Button } from '@/components/ui/button'
 import { Field, useRefusal } from '@/components/ui/field'
 import { giveBack, openerNow } from '@/components/ui/focus'
 import { Input } from '@/components/ui/input'
-import { Glow, Mono } from '@/components/ui/misc'
+import { Glow } from '@/components/ui/misc'
 import { api, errorMessage, isCode } from '@/lib/api'
-import { queries, queryClient } from '@/lib/query'
+import { isPasted } from '@/lib/pasted'
+import { resetCommand, setAuthenticated } from '@/lib/query'
 
 function AuthCard({
   title,
@@ -20,7 +21,7 @@ function AuthCard({
   children,
 }: {
   title: string
-  description: string
+  description?: string | undefined
   footer?: React.ReactNode
   children: React.ReactNode
 }) {
@@ -31,7 +32,7 @@ function AuthCard({
         <div className="mb-7 flex flex-col items-center text-center">
           <img src={logo} alt="" className="mb-5 size-11 drop-shadow-sm" />
           <h1 className="text-xl font-semibold tracking-tight">{title}</h1>
-          <p className="mt-1.5 text-sm text-muted-foreground">{description}</p>
+          {description && <p className="mt-1.5 text-sm text-muted-foreground">{description}</p>}
         </div>
         <div className="rounded-xl bg-card p-6 shadow-panel">{children}</div>
         {footer && (
@@ -42,8 +43,7 @@ function AuthCard({
   )
 }
 
-const signedIn = () =>
-  queryClient.setQueryData(queries.session.queryKey, { setupRequired: false, authenticated: true })
+const signedIn = () => setAuthenticated(true)
 
 export function Login({ again = false }: { again?: boolean }) {
   const [password, setPassword] = useState('')
@@ -52,12 +52,12 @@ export function Login({ again = false }: { again?: boolean }) {
   return (
     <AuthCard
       title="登录 Mio"
-      description={again ? '登录已过期，重新登录后继续编辑。' : 'Mihomo 订阅转换与配置管理'}
+      description={again ? '登录已过期，请重新登录' : undefined}
       footer={
         <>
           忘记密码？在服务器上运行{' '}
           <code className="rounded bg-foreground/[0.06] px-1 py-0.5 font-mono text-foreground/80">
-            mio reset-password
+            {resetCommand()}
           </code>
         </>
       }
@@ -82,8 +82,8 @@ export function Login({ again = false }: { again?: boolean }) {
             }}
           />
         </Field>
-        <Button type="submit" disabled={!password || login.isPending}>
-          {login.isPending ? '正在登录…' : '登录'}
+        <Button type="submit" pending={login.isPending} disabled={!password}>
+          登录
         </Button>
       </form>
     </AuthCard>
@@ -99,7 +99,6 @@ export function LoginAgain() {
       <D.Portal>
         <D.Content
           className="fixed inset-0 z-50 overflow-y-auto bg-app outline-none"
-          aria-describedby={undefined}
           onEscapeKeyDown={stay}
           onInteractOutside={stay}
           onCloseAutoFocus={(e) => giveBack(e, from)}
@@ -112,8 +111,45 @@ export function LoginAgain() {
   )
 }
 
-/** The code of the setup link, which may be opened where this page already is. */
-const setupCode = () => new URLSearchParams(location.hash.slice(1)).get('setup') ?? ''
+/** What the setup link ends with. It may be opened where this page already is. */
+const SETUP = /#setup=(\S+)/
+const setupCode = () => SETUP.exec(location.hash)?.[1] ?? ''
+
+/** Takes the setup link when Mio was opened at another address than that of the link. */
+function SetupLink() {
+  const [link, setLink] = useState('')
+  const go = (text: string) => {
+    const code = SETUP.exec(text)
+    if (code) location.hash = code[0]
+  }
+  return (
+    <AuthCard title="欢迎使用 Mio" description="粘贴启动日志中的链接">
+      <form
+        className="grid gap-4"
+        onSubmit={(e) => {
+          e.preventDefault()
+          go(link)
+        }}
+      >
+        <Field label="初始化链接" hint="15 分钟内有效，过期后重启 Mio 会生成新的">
+          <Input
+            autoFocus
+            autoComplete="off"
+            value={link}
+            onChange={(e) => {
+              setLink(e.target.value)
+              if (isPasted(e, link)) go(e.target.value)
+            }}
+            placeholder="http://…/#setup=…"
+          />
+        </Field>
+        <Button type="submit" disabled={!SETUP.test(link)}>
+          继续
+        </Button>
+      </form>
+    </AuthCard>
+  )
+}
 
 export function Setup() {
   const code = useLocationProperty(setupCode)
@@ -124,22 +160,7 @@ export function Setup() {
   const mismatch = again !== '' && again !== password
   const unfit = isCode(setup.error, Code.InvalidArgument)
 
-  if (!code) {
-    return (
-      <AuthCard title="欢迎使用 Mio" description="首次启动需要设置管理员密码">
-        <div className="grid gap-3 text-sm leading-relaxed text-muted-foreground">
-          <p>
-            请打开 Mio 启动时在终端或容器日志中输出的初始化链接。链接有效期为 15 分钟，过期后请重启
-            Mio 获取新链接。
-          </p>
-          <p>
-            如果链接中的地址无法访问，请把 <Mono>#setup=</Mono> 之前的部分换成{' '}
-            <Mono className="wrap-anywhere">{location.origin}/</Mono>
-          </p>
-        </div>
-      </AuthCard>
-    )
-  }
+  if (!code) return <SetupLink />
   return (
     <AuthCard title="欢迎使用 Mio" description="设置管理员密码">
       <form
@@ -150,7 +171,7 @@ export function Setup() {
           if (password && !mismatch) setup.mutate()
         }}
       >
-        <Field label="新密码" hint="8 到 128 个字符" error={unfit && errorMessage(setup.error)}>
+        <Field label="密码" hint="8 到 128 个字符" error={unfit && errorMessage(setup.error)}>
           <Input
             type="password"
             autoComplete="new-password"
@@ -175,8 +196,8 @@ export function Setup() {
             {errorMessage(setup.error)}
           </p>
         )}
-        <Button type="submit" disabled={!password || !again || mismatch || setup.isPending}>
-          {setup.isPending ? '正在设置…' : '设置密码并进入'}
+        <Button type="submit" pending={setup.isPending} disabled={!password || !again || mismatch}>
+          继续
         </Button>
       </form>
     </AuthCard>

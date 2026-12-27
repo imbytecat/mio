@@ -46,17 +46,17 @@ CREATE INDEX IF NOT EXISTS sessions_expiry_idx ON sessions(expiry);
 ` + mcpSchema
 
 var (
-	ErrSetupDone       = errors.New("管理员已设置，请直接登录")
-	ErrSetupCode       = errors.New("设置码无效或已过期，请重启 Mio 获取新的设置链接")
+	ErrSetupDone       = errors.New("管理员密码已设置，请直接登录")
+	ErrSetupCode       = errors.New("初始化链接无效或已过期，请重启 Mio 获取新链接")
 	ErrPassword        = errors.New("密码不正确")
 	ErrSession         = errors.New("登录已过期，请重新登录")
 	ErrThrottled       = errors.New("尝试过于频繁，请稍后再试")
-	ErrNotFound        = errors.New("指定的会话不存在")
-	ErrCurrentOnly     = errors.New("请使用「退出登录」结束当前会话")
+	ErrNotFound        = errors.New("该浏览器已经退出登录")
+	ErrCurrentOnly     = errors.New("退出当前浏览器请使用“退出登录”")
 	ErrInvalidPassword = errors.New("密码需要 8 到 128 个字符，不能全是空白")
 	ErrCurrentPassword = errors.New("当前密码不正确")
-	ErrSamePassword    = errors.New("新密码须与当前密码不同")
-	ErrSetupRequired   = errors.New("请先通过启动时显示的设置链接创建管理员密码")
+	ErrSamePassword    = errors.New("新密码不能和当前密码相同")
+	ErrSetupRequired   = errors.New("请先打开启动日志中的初始化链接，设置管理员密码")
 )
 
 type Auth struct {
@@ -94,7 +94,7 @@ func New(db *sql.DB) (*Auth, error) {
 				if errors.Is(err, errEnded) || r.Context().Err() != nil {
 					return
 				}
-				slog.Error("无法读写登录会话", "error", err)
+				slog.Error("无法读写登录状态", "error", err)
 				// There is an answer already, which goes out without a cookie: only the
 				// time of the visit is not written down.
 				if requestInfo(r.Context()).answered {
@@ -272,7 +272,7 @@ func (a *Auth) Setup(ctx context.Context, code, password string) error {
 	}
 	digest := sha256.Sum256([]byte(strings.TrimSpace(code)))
 	if !time.Now().Before(a.setupUntil) || subtle.ConstantTimeCompare(digest[:], a.setupDigest[:]) != 1 {
-		a.strangers.Warn("设置管理员密码失败：设置码无效或已过期", "ip", requestInfo(ctx).ip)
+		a.strangers.Warn("设置管理员密码失败：初始化链接无效或已过期", "ip", requestInfo(ctx).ip)
 		return ErrSetupCode
 	}
 	hash, err := hashPassword(password)
@@ -420,7 +420,6 @@ type Session struct {
 	ID         string
 	Current    bool
 	Created    int64
-	Expires    int64
 }
 
 func (a *Auth) Sessions(ctx context.Context) ([]Session, error) {
@@ -442,7 +441,6 @@ func (a *Auth) Sessions(ctx context.Context) ([]Session, error) {
 			Client:     client,
 			Created:    m.GetInt64(c, "created"),
 			LastActive: m.GetInt64(c, "lastActive"),
-			Expires:    m.Deadline(c).Unix(),
 		})
 		return nil
 	})
@@ -465,25 +463,24 @@ func (a *Auth) Revoke(ctx context.Context, id string) error {
 	if id == "" {
 		return ErrNotFound
 	}
-	_, err := a.revoke(ctx, id)
-	return err
+	return a.revoke(ctx, id)
 }
 
-func (a *Auth) RevokeOthers(ctx context.Context) (int, error) {
+func (a *Auth) RevokeOthers(ctx context.Context) error {
 	return a.revoke(ctx, "")
 }
 
 // An empty selection revokes every other session in a single transaction.
 // The current session is excluded server-side regardless of the UI list.
-func (a *Auth) revoke(ctx context.Context, selected string) (int, error) {
+func (a *Auth) revoke(ctx context.Context, selected string) error {
 	m := a.sessions
 	current := m.GetString(ctx, "id")
 	generation := m.GetInt64(ctx, "generation")
 	if current == "" || generation == 0 {
-		return 0, ErrSession
+		return ErrSession
 	}
 	if selected == current {
-		return 0, ErrCurrentOnly
+		return ErrCurrentOnly
 	}
 	var keys []string
 	var name string
@@ -500,42 +497,42 @@ func (a *Auth) revoke(ctx context.Context, selected string) (int, error) {
 		return nil
 	})
 	if err != nil {
-		return 0, store.Failed(err)
+		return store.Failed(err)
 	}
 	if len(keys) == 0 {
 		if selected != "" {
-			return 0, ErrNotFound
+			return ErrNotFound
 		}
-		return 0, nil
+		return nil
 	}
 	tx, err := a.db.BeginTx(ctx, nil)
 	if err != nil {
-		return 0, store.Failed(err)
+		return store.Failed(err)
 	}
 	defer tx.Rollback()
 	var count int
 	for _, key := range keys {
 		res, err := tx.ExecContext(ctx, "DELETE FROM sessions WHERE token = ?", key)
 		if err != nil {
-			return 0, store.Failed(err)
+			return store.Failed(err)
 		}
 		n, err := res.RowsAffected()
 		if err != nil {
-			return 0, store.Failed(err)
+			return store.Failed(err)
 		}
 		count += int(n)
 	}
 	if err := tx.Commit(); err != nil {
-		return 0, store.Failed(err)
+		return store.Failed(err)
 	}
 	by := a.client(ctx).Label("未知浏览器")
 	if selected == "" {
-		slog.Info("已注销其他登录会话", "count", count, "by", by)
+		slog.Info("其他浏览器已退出登录", "count", count, "by", by)
 	} else {
 		if count == 0 {
-			return 0, ErrNotFound
+			return ErrNotFound
 		}
-		slog.Info("已注销登录会话", "browser", name, "by", by)
+		slog.Info("浏览器已退出登录", "browser", name, "by", by)
 	}
-	return count, nil
+	return nil
 }

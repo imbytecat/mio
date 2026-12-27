@@ -19,6 +19,8 @@ message GetSessionRequest {}
 message GetSessionResponse {
   bool setup_required = 1;
   bool authenticated = 2;
+  // What to run on the server to set a new password without the old one.
+  string reset_command = 3;
 }
 message SetupRequest {
   string code = 1;
@@ -45,9 +47,7 @@ message RevokeSessionRequest {
 }
 message RevokeSessionResponse {}
 message RevokeOtherSessionsRequest {}
-message RevokeOtherSessionsResponse {
-  int32 revoked = 1;
-}
+message RevokeOtherSessionsResponse {}
 
 enum DeviceType {
   DEVICE_TYPE_UNSPECIFIED = 0;
@@ -72,5 +72,4 @@ message BrowserSession {
   bool current = 3;
   int64 created = 4;
   int64 last_active = 5;
-  int64 expires = 6;
 }

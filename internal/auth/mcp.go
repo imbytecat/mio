@@ -46,7 +46,7 @@ type MCPKey struct {
 
 var (
 	ErrMCPKey         = errors.New("MCP 密钥无效或已过期")
-	ErrMCPKeyNotFound = errors.New("指定的 MCP 密钥不存在")
+	ErrMCPKeyNotFound = errors.New("这个 Agent 不存在，可能已被删除")
 	ErrMCPProfile     = errors.New("所选配置不存在，请重新选择")
 )
 
