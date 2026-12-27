@@ -26,6 +26,7 @@ import {
   moveToEnd,
   rowsOf,
   rulesNow,
+  stepping,
   subRulesOf,
 } from './model'
 
@@ -54,11 +55,14 @@ const outline = (entries: RuleEntry[]): string =>
 const rule = (entries: RuleEntry[], site: string) =>
   allRules(entries).find((r) => r.raw.split(',')[1]!.split('.')[0] === site) as RuleItem
 
+const load = (text: string) => useEditor.setState({ text, readable: null })
+
 const now = () => outline(rulesNow())
 
 beforeEach(() => {
   vi.useFakeTimers()
-  useEditor.setState({ profileId: 'p', text, saved: text, past: [], future: [] })
+  useEditor.setState({ profileId: 'p', saved: text, past: [], future: [] })
+  load(text)
 })
 
 describe('editing rules', () => {
@@ -90,7 +94,7 @@ describe('editing rules', () => {
   })
 
   it('leaves broken YAML alone', () => {
-    useEditor.setState({ text: 'rules: [' })
+    load('rules: [')
     expect(
       editRules('添加', (entries) => insertEntries(entries, [newRuleItem('MATCH,P')])),
     ).toEqual({ ok: false, entry: null })
@@ -115,7 +119,7 @@ describe('editing rules', () => {
     expect(add(copied())).toMatchObject({ id: 'r:DOMAIN,x.com,P', path: ['rules', 0] })
     expect(now()).toBe('x 新[y] z a 组[b c] 空[] d P')
     expect(findEntry(rulesNow(), 'g:新')).toMatchObject({ disabled: true, note: '说明' })
-    useEditor.setState({ text })
+    load(text)
     // Turned off as a whole, its rules stay so on their own.
     const [, group] = copied()
     expect(add([group!], 'g:组')).toMatchObject({ path: ['rules', 1, 'rules', 0], disabled: true })
@@ -132,7 +136,7 @@ describe('editing rules', () => {
     const text =
       'rules:\n  - DOMAIN,a.com,P\n  - DOMAIN,d.com,P\n  - {name: 兜底, rules: ["DOMAIN,b.com,P", "DOMAIN,c.com,P", "MATCH,P"]}\n'
     const after = (edit: (entries: RuleEntry[]) => RuleEntry | void) => {
-      useEditor.setState({ text })
+      load(text)
       editRules('移动', edit)
       return now()
     }
@@ -167,10 +171,10 @@ describe('editing rules', () => {
       })
     from('a')
     expect(now()).toBe('新[a] 组[b c] 空[] d P')
-    useEditor.setState({ text })
+    load(text)
     from('c')
     expect(now()).toBe('a 组[b] 新[c] 空[] d P')
-    useEditor.setState({ text })
+    load(text)
     from('d')
     expect(now()).toBe('a 组[b c] 空[] 新[d] P')
   })
@@ -188,7 +192,7 @@ describe('groups that are turned off', () => {
     editRules('取消', (entries) => ungroup(entries, turnOff(entries)))
     expect(now()).toBe('a b c 空[] d P')
     expect(off()).toEqual(['DOMAIN,b.com,P', 'DOMAIN,c.com,P'])
-    useEditor.setState({ text })
+    load(text)
     editRules('取消', (entries) => ungroup(entries, findEntry(entries, 'g:组') as RuleGroup))
     expect(off()).toEqual([])
   })
@@ -204,6 +208,11 @@ describe('groups that are turned off', () => {
 })
 
 describe('the list on screen', () => {
+  it('stays as it was while the YAML has an error', () => {
+    useEditor.setState({ text: `x: "\n${text}`, readable: text })
+    expect(now()).toBe('a 组[b c] 空[] d P')
+  })
+
   const short = (folded: boolean, finds?: (e: RuleEntry) => boolean) =>
     rowsOf(rulesNow(), () => folded, finds).map((r) =>
       r.kind === 'rule'
@@ -264,10 +273,43 @@ describe('the list on screen', () => {
     expect(landing(folded, 0, 1, match)).toMatchObject({ where: 'below', to: { name: '组' } })
   })
 
+  it('takes a rule past one thing at a time: another rule, or the end of a group', () => {
+    const steps = (site: string, step: 1 | -1) => {
+      const entries = rulesNow()
+      const seen = [outline(entries)]
+      for (;;) {
+        const rows = rowsOf(entries, () => false)
+        const moved = rule(entries, site)
+        const at = stepping(
+          rows,
+          rows.findIndex((r) => r.entry === moved),
+          step,
+          rule(entries, 'P'),
+        )
+        if (!at) return seen
+        moveEntry(entries, moved, at.where, at.to)
+        if (outline(entries) === seen.at(-1)) return seen
+        seen.push(outline(entries))
+      }
+    }
+    const ways = [
+      'd a 组[b c] 空[] P',
+      'a d 组[b c] 空[] P',
+      'a 组[d b c] 空[] P',
+      'a 组[b d c] 空[] P',
+      'a 组[b c d] 空[] P',
+      'a 组[b c] d 空[] P',
+      'a 组[b c] 空[d] P',
+      'a 组[b c] 空[] d P',
+    ]
+    expect(steps('d', -1)).toEqual(ways.toReversed())
+    const line = '  - DOMAIN,d.com,P\n'
+    load(text.replace(line, '').replace('rules:\n', `$&${line}`))
+    expect(steps('d', 1)).toEqual(ways)
+  })
+
   it('has nothing land behind a folded group with the MATCH', () => {
-    useEditor.setState({
-      text: 'rules:\n  - DOMAIN,a.com,P\n  - {name: 兜底, rules: ["DOMAIN,b.com,P", "MATCH,P"]}\n',
-    })
+    load('rules:\n  - DOMAIN,a.com,P\n  - {name: 兜底, rules: ["DOMAIN,b.com,P", "MATCH,P"]}\n')
     const entries = rulesNow()
     const match = rule(entries, 'P')
     const land = (folded: boolean, to: number) =>
@@ -303,7 +345,7 @@ describe('rules that were picked', () => {
   - DOMAIN,a.com,P
 `
   const fresh = (parts: CopiedRules[]) => {
-    useEditor.setState({ text: list })
+    load(list)
     const found = freshRules(rulesNow(), parts, new Map([['home', lan]]), (c) => c.outbound ?? 'P')
     return {
       ...found,

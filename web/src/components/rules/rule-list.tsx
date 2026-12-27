@@ -80,6 +80,7 @@ import {
   moveToEnd,
   rowsOf,
   rulesNow,
+  stepping,
   useOutboundKind,
   type Row,
 } from './model'
@@ -476,10 +477,8 @@ export function RuleList({
   // -------------------------------------------------------------------------
   // Moving
 
-  /** Moves a row to the place of another one, as dragging does. */
-  const drop = (rows: Row[], from: number, to: number) => {
-    const at = landing(rows, from, to, match)
-    const moved = rows[from]?.entry
+  /** Moves an entry to where it lands. */
+  const place = (moved: RuleEntry | undefined, at: ReturnType<typeof landing>) => {
     if (!at || !moved || isPinned(moved)) return
     const label = moved.kind === 'group' ? `移动分组「${moved.name}」` : `移动规则 ${moved.raw}`
     const { entry } = editRules(label, (entries) => {
@@ -500,7 +499,9 @@ export function RuleList({
 
   const onDragEnd = (e: DragEndEvent) => {
     stopDragging()
-    if (e.over) drop(rows, ids.indexOf(String(e.active.id)), ids.indexOf(String(e.over.id)))
+    if (!e.over) return
+    const [from, to] = [e.active, e.over].map(({ id }) => ids.indexOf(String(id)))
+    place(rows[from!]?.entry, landing(rows, from!, to!, match))
   }
 
   /** What is dropped on the MATCH comes before it, or before its group when that is folded. */
@@ -561,7 +562,7 @@ export function RuleList({
       // Groups move past whole groups, folded as they are while dragging one.
       const list = current.kind === 'group' ? rowsOf(entries, () => true) : rows
       const from = list.findIndex((r) => r.id === current.id)
-      drop(list, from, from + step)
+      place(current, stepping(list, from, step, match))
     } else if (e.key === 'ArrowDown' && !e.altKey && !mod) {
       handled()
       go(at < 0 ? inView : at + 1)

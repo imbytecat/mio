@@ -25,7 +25,7 @@ import {
 import type { RuleSet } from '@/lib/types'
 import { docOf, type Doc } from '@/lib/yaml/doc'
 import { keyOf, str } from '@/lib/yaml/values'
-import { change, useDoc, useEditor, useOutboundNames } from '@/store/editor'
+import { change, shownText, useDoc, useEditor, useOutboundNames } from '@/store/editor'
 
 import {
   conditionKey,
@@ -35,9 +35,9 @@ import {
   type TypedCondition,
 } from './condition'
 
-/** The rules of the draft as it is now. */
+/** The rules the page shows, as they are now. */
 export const rulesNow = (): RuleEntry[] =>
-  readRules(seqOf(docOf(useEditor.getState().text), 'rules'))
+  readRules(seqOf(docOf(shownText(useEditor.getState())), 'rules'))
 
 /** Puts a rule behind all others, with the group it is in. */
 function putLast(entries: RuleEntry[], rule: RuleItem) {
@@ -262,6 +262,11 @@ export function rowsOf(
   })
 }
 
+interface Landing {
+  where: 'above' | 'below' | 'first' | 'last'
+  to: RuleEntry
+}
+
 /**
  * Where a line comes to when it is moved to the place of another: into the
  * group that one is in. Below the head of an open group is in it, above it
@@ -272,7 +277,7 @@ export function landing(
   from: number,
   to: number,
   match: RuleItem | undefined,
-): { where: 'above' | 'below' | 'first' | 'last'; to: RuleEntry } | null {
+): Landing | null {
   const over = rows[to]
   if (!over || !rows[from] || from === to) return null
   if (over.kind === 'empty') return { where: 'last', to: over.entry }
@@ -282,9 +287,25 @@ export function landing(
   return { where: open ? 'first' : 'below', to: over.entry }
 }
 
+/**
+ * Where a line comes to one step up or down. Nothing shows where a group ends,
+ * so going into it or out of it there is a step of its own, and passes no rule.
+ */
+export function stepping(
+  rows: Row[],
+  from: number,
+  step: 1 | -1,
+  match: RuleItem | undefined,
+): Landing | null {
+  const [row, next] = [rows[from], rows[from + step]]
+  if (row?.kind === 'rule') {
+    if (step > 0 && row.group && next?.group !== row.group) return { where: 'below', to: row.group }
+    if (step < 0 && next?.kind === 'rule' && next.group && !row.group)
+      return { where: 'last', to: next.group }
+  }
+  return landing(rows, from, from + step, match)
+}
+
 /** The group a line is in once it has landed. */
-export const landingGroup = (
-  entries: RuleEntry[],
-  { where, to }: NonNullable<ReturnType<typeof landing>>,
-): RuleGroup | null =>
+export const landingGroup = (entries: RuleEntry[], { where, to }: Landing): RuleGroup | null =>
   to.kind === 'group' ? (where === 'first' || where === 'last' ? to : null) : groupWith(entries, to)
