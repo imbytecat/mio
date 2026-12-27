@@ -1,14 +1,14 @@
 # 配置格式
 
-配置就是一份 Mihomo 的 YAML 配置。会写 Mihomo 或 Clash 配置，就会写 Mio 的配置，只有三点不同：
+配置就是 Mihomo 的 YAML，设置的写法和作用都与 [Mihomo 的文档](https://wiki.metacubex.one/config/)相同，只有三点不同：
 
-1. **节点和规则集放在共享库里**，配置中只写引用。
-2. **规则可以分组、写备注和停用**，都是明确的字段。
-3. **注释只是注释**。Mio 原样保留注释，不读取其中的内容，也不写进设备下载的文件。
+1. 节点和规则集放在节点库和规则库中，配置只引用它们。
+2. 规则可以分组、写备注和停用。
+3. 注释原样保留在配置中，不会写进设备的文件。
 
-其余设置的写法和作用都与 Mihomo 相同，可以查阅 [Mihomo 的文档](https://wiki.metacubex.one/config/)。这里说明 Mio 自己的部分，并列出可以使用的设置。写错的键、值和名称会在检查时指出。
+写错的键、值和名称会在检查时指出。
 
-现成的配置可以直接导入或粘贴。其中直接写出的节点和规则集在发布前需要移进共享库：导入时自动完成，粘贴后在面板中选择「一键整理」，Agent 在保存草稿时将 `tidy` 设为 true。
+现成的配置可以直接导入或粘贴。直接写在配置里的节点和规则集，移到节点库和规则库后才能发布：导入时自动完成，粘贴后选择“整理”，Agent 保存草稿时把 `tidy` 设为 true。
 
 ```yaml
 mixed-port: 7890
@@ -20,11 +20,11 @@ dns:
   nameserver: [https://dns.alidns.com/dns-query]
 
 proxy-providers:
-  机场: {type: http, url: mio://sources/k3x9a7mq2p}
+  主订阅: {type: http, url: mio://sources/k3x9a7mq2p}
 
 proxy-groups:
   - {name: 节点选择, type: select, include-all: true}
-  - {name: 香港, type: url-test, use: [机场], filter: 香港|HK}
+  - {name: 香港, type: url-test, use: [主订阅], filter: 香港|HK}
 
 rule-providers:
   广告: {type: http, url: mio://rulesets/yq45n5q7cc}
@@ -32,7 +32,7 @@ rule-providers:
 rules:
   - RULE-SET,广告,REJECT
   - name: 工作
-    note: 公司的服务固定走香港
+    note: 公司的服务固定使用香港
     rules:
       - DOMAIN-SUFFIX,example.com,香港
       - rule: DOMAIN-SUFFIX,example.net,香港
@@ -54,7 +54,7 @@ rules:
 | `{name, note, disabled, rules}` | 一组规则。`name` 和 `rules` 必填 |
 
 - `note` 是备注。`disabled: true` 停用规则，写在分组上时停用整组。停用的规则留在配置里，不会发给设备。
-- 分组只用来整理，不改变匹配顺序。分组里不能再有分组。
+- 分组不改变匹配顺序，也不能嵌套。
 - 出口是策略组、节点或内置出口：`DIRECT`（直连，`COMPATIBLE` 与它相同）、`REJECT`（拒绝）、`REJECT-DROP`（丢弃）、`PASS`（跳过这条规则）。
 - `MATCH,出口` 匹配其余所有连接，写在最后，放在分组外面。
 
@@ -100,7 +100,7 @@ sub-rules:
 
 ## 节点来源
 
-`proxy-providers` 的键名供策略组的 `use` 引用，`url` 指向节点库中的来源。来源的下载地址、更新间隔和节点内容在节点库里管理，这里只能写对当前配置生效的调整：
+`proxy-providers` 的键名供策略组的 `use` 引用，`url` 指向节点库中的来源。下载地址、更新间隔和节点在节点库中管理，这里只写对当前配置生效的调整：
 
 | 键 | 作用 |
 | --- | --- |
@@ -108,11 +108,13 @@ sub-rules:
 | `dialer-proxy` | 这些节点通过哪个出口连接 |
 | `override` | 改名：`additional-prefix`、`additional-suffix`、`proxy-name`（`[{pattern, target}]`）。开关：`udp`、`tfo`、`mptcp`、`skip-cert-verify`、`udp-over-tcp`。其他参数：`ip-version`、`interface-name`、`routing-mark`、`up`、`down`、`name-cert-verify` |
 
-自己的节点也放在节点库里，由配置引用。写在 `proxies` 里的节点在整理时会移进节点库，每一项可以是完整的节点，也可以是一个分享链接。引用之后，节点名可以像策略组一样用作规则出口和策略组成员。节点重名时，后面的会加上序号，例如 `香港 01 (2)`。
+自建节点也放在节点库中。写在 `proxies` 里的节点在整理时会移到节点库，每一项可以是完整的节点，也可以是一个分享链接。
 
-REALITY 节点连不上 Xray 26.9 及更新的服务端时，在节点库里打开来源的「连接参数」，把「REALITY 后量子密钥交换」设为全部开启。手动填写的节点在高级设置里有同样的开关，对应 `reality-opts` 里的 `support-x25519mlkem768`。
+节点名可以像策略组一样用作规则出口和策略组成员。节点重名时，后面的会加上序号，例如 `香港 01 (2)`。
 
-较新的协议需要较新的 Mihomo。设备上的版本不认识某个节点的类型时，会拒绝整份配置，可以用 `exclude-type` 排除这样的节点：
+Xray 26.9 及更新的服务端要求 REALITY 节点使用后量子密钥交换。订阅中的节点没有写明时，在节点库中编辑这个来源，把“连接参数”中的“REALITY 后量子密钥交换”设为开启。自建节点对应 `reality-opts` 中的 `support-x25519mlkem768`。
+
+较新的协议需要较新的 Mihomo。设备上的 Mihomo 不支持某个节点的类型时，会拒绝整份配置，可以用 `exclude-type` 排除这些节点：
 
 | 类型 | Mihomo 的最低版本 |
 | --- | --- |
@@ -145,9 +147,9 @@ REALITY 节点连不上 Xray 26.9 及更新的服务端时，在节点库里打�
 | `lazy`、`max-failed-times` | 没有连接时不测速（默认开启），连续失败多少次后立即测速（默认 5） |
 | `strategy` | `load-balance` 的分配方式：`consistent-hashing`、`round-robin`、`sticky-sessions` |
 | `hash-key` | 写 `in-user` 时按登录用户分配，不能和 `round-robin` 一起使用 |
-| `disable-udp`、`hidden`、`icon` | 不转发 UDP、在客户端中隐藏、图标地址 |
+| `disable-udp`、`hidden`、`icon` | 禁用 UDP、在客户端中隐藏、图标地址 |
 
-Mio 在生成设备文件时算出每个策略组的成员，设备拿到的是完整的列表：
+Mio 在生成设备的文件时算出每个策略组的成员：
 
 - `proxies` 排在最前面，保持书写的顺序，不受筛选影响。加入的节点排在后面，按来源的先后排列。
 - 通过某个策略组连接的节点不会成为它的成员，否则会循环。两个策略组都加入了经过对方连接的节点时，检查会报错，需要用 `exclude-filter` 等方式去掉其中一边。
@@ -167,11 +169,11 @@ Mio 在生成设备文件时算出每个策略组的成员，设备拿到的是�
 
 ## 规则集
 
-`rule-providers` 的键名供 `RULE-SET` 引用，`url` 指向规则库中的规则集。规则集的内容、来源和更新间隔在规则库里管理，这里只写 `type` 和 `url`。规则直接写进设备文件，设备不需要另外下载。
+`rule-providers` 的键名供 `RULE-SET` 引用，`url` 指向规则库中的规则集。内容、下载地址和更新间隔在规则库中管理，这里只写 `type` 和 `url`。规则直接写进设备的文件，设备不需要另外下载。
 
 ## 复用相同的内容
 
-锚点（`&auto`、`*auto`，名称只能用英文字母、数字、`-` 和 `_`）和合并键（`<<`）可以用在任何位置，效果等于把内容写出来，自己写的键优先。只用来存放锚点的顶层键可以随意命名，不会写进设备下载的文件：
+锚点（`&auto`、`*auto`，名称只能用英文字母、数字、`-` 和 `_`）和合并键（`<<`）可以用在任何位置，效果等于把内容写出来，自己写的键优先。只用来存放锚点的顶层键可以随意命名，不会写进设备的文件：
 
 ```yaml
 自动: &auto {type: url-test, include-all: true, interval: 300}
@@ -187,7 +189,7 @@ proxy-groups:
 
 | 键 | 内容 |
 | --- | --- |
-| `mode`、`log-level`、`ipv6`、`find-process-mode` | 运行模式、日志级别、是否使用 IPv6、是否查找连接所属的应用 |
+| `mode`、`log-level`、`ipv6`、`find-process-mode` | 运行模式、日志级别、是否使用 IPv6、是否识别连接来自哪个应用 |
 | `mixed-port`、`port`、`socks-port`、`redir-port`、`tproxy-port` | 本机代理端口，不能重复 |
 | `allow-lan`、`bind-address`、`lan-allowed-ips`、`lan-disallowed-ips` | 局域网访问 |
 | `authentication`、`skip-auth-prefixes` | 代理的用户，写作 `用户名:密码`，以及不需要登录的网段 |
@@ -204,7 +206,7 @@ proxy-groups:
 | `global-ua`、`etag-support` | 设备下载文件时使用的设置 |
 | `ntp`、`experimental`、`clash-for-android` | 时间同步、实验功能、Android 客户端的设置 |
 
-不写内容的设置等于没有写，使用 Mihomo 的默认值。空列表 `[]` 表示明确没有，例如 `fake-ip-filter: []`。Mio 不认识的设置会给出警告，并原样写进设备文件。
+不写内容的设置等于没有写，使用 Mihomo 的默认值。空列表 `[]` 表示明确没有，例如 `fake-ip-filter: []`。Mio 不认识的设置会给出警告，并原样写进设备的文件。
 
 GEO 数据库由 Mio 下载并提供给设备，地址在规则库中设置，配置里不写 `geox-url`。设备上没有配置用到的数据库时，Mihomo 会拒绝整份配置，因此 Mio 还没有下载到它时，检查会给出警告：
 
@@ -227,7 +229,7 @@ GEO 数据库由 Mio 下载并提供给设备，地址在规则库中设置，�
 - `fallback`、`fallback-filter`（`geoip`、`geoip-code`、`geosite`、`ipcidr`、`domain`）和 `fallback-lazy-query` 处理不可信的结果。
 - `cache-algorithm`（`lru`、`arc`）、`cache-max-size`、`ipv6-timeout`、`listen-routing-mark`。
 
-解析节点域名的服务器要能直连，否则连接节点之前无法使用。原本负责解析的服务器（包括 `fallback`）都要经过代理时，Mio 在设备文件中换用能直连的：先看 `nameserver`，再看 `default-nameserver`，都没有时使用系统 DNS。检查会给出警告，并说明换成了哪些。
+解析节点域名的服务器要能直连，否则连接节点之前无法使用。原本负责解析的服务器（包括 `fallback`）都要经过代理时，Mio 在设备的文件中换用能直连的：先看 `nameserver`，再看 `default-nameserver`，都没有时使用系统 DNS。检查会给出警告，并说明换成了哪些。
 
 ### DNS 服务器的写法
 
