@@ -239,7 +239,7 @@ mise run test:mihomo    # 用官方的 Mihomo 加载 Mio 生成的文件，并�
 mise run test:race      # 开启竞态检测运行 Go 测试
 mise run audit          # 检查代码和依赖的已知漏洞
 mise run image          # 构建本机架构的 Docker 镜像
-mise run release 7.0.0  # 把 main 上已推送的提交发布为 v7.0.0
+mise run release X.Y.Z  # 把 main 上已推送的提交发布为 vX.Y.Z
 ```
 
 推送至 `main` 后，CI 自动运行测试，用官方的 Mihomo 加载生成的文件，并对照它的源码核对 Mio 认识的设置，全部通过后更新 Nightly 版和 `nightly` 镜像。发布正式版时，CI 将构建各平台的压缩包和镜像，并根据提交记录生成更新说明。漏洞检查每周运行一次，不影响发布。`nightly` 标签会随推送移动，拉取标签时请使用 `git fetch --tags --force`。
