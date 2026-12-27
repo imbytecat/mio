@@ -345,7 +345,7 @@ proxy-groups:
   - {name: Proxy, type: select, include-all: true}
   - {name: 回家, type: select, proxies: [家宽]}
 rules:
-  - GEOIP,private,家宽
+  - IP-CIDR,10.0.0.0/8,家宽
   - MATCH,Proxy
 `, f.upstream.URL)
 	p := f.importProfile("导入", text)

@@ -121,7 +121,7 @@ proxy-groups:
   - {name: 全部, type: select, use: [机场, 家]}
   - {name: 回家, type: select, proxies: [家宽 ⌂, DIRECT]}
 rules:
-  - GEOIP,private,家宽 ⌂
+  - IP-CIDR,10.0.0.0/8,家宽 ⌂
   - MATCH,全部
 `, source.Ref(sub.Id), source.Ref(set.Id))
 	draft := f.draft(p.Id, p.DraftRev, text)
@@ -141,7 +141,7 @@ rules:
 	// where they come from.
 	resp, body := f.get("/sub/" + device.Token)
 	for _, want := range []string{"{name: 机场 | HK-1, ", "udp: true}", "{name: 家宽 ⌂, type: socks5, server: 10.0.0.1, port: 1080, dialer-proxy: HK}",
-		"{name: HK, type: select, proxies: [机场 | HK-1]}", "{name: 回家, type: select, proxies: [家宽 ⌂, DIRECT]}", "- GEOIP,private,家宽 ⌂\n"} {
+		"{name: HK, type: select, proxies: [机场 | HK-1]}", "{name: 回家, type: select, proxies: [家宽 ⌂, DIRECT]}", "- IP-CIDR,10.0.0.0/8,家宽 ⌂\n"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("compiled config lacks %q:\n%s", want, body)
 		}
