@@ -228,27 +228,35 @@ func (f *folder) merged(n, text *yaml.Node) *yaml.Node {
 }
 
 // pointers is the value of a merge key with aliases of what there is now, nil
-// when one of them is gone.
+// when one of them is gone, or none has anything left to give.
 func (f *folder) pointers(value *yaml.Node) *yaml.Node {
 	switch value.Kind {
 	case yaml.AliasNode:
-		if is := f.names[value.Value]; is != nil {
-			return pointed(value, is, value)
+		is := f.names[value.Value]
+		if is == nil || f.emptied(value) {
+			return nil
 		}
-		return nil
+		return pointed(value, is, value)
 	case yaml.SequenceNode:
 		out := *value
-		out.Content = nil
-		for _, item := range value.Content {
-			again := f.pointers(item)
-			if again == nil {
+		out.Content = slices.DeleteFunc(slices.Clone(value.Content), f.emptied)
+		if len(out.Content) == 0 && len(value.Content) > 0 {
+			return nil
+		}
+		for i, item := range out.Content {
+			if out.Content[i] = f.pointers(item); out.Content[i] == nil {
 				return nil
 			}
-			out.Content = append(out.Content, again)
 		}
 		return &out
 	}
 	return value
+}
+
+// emptied reports an alias of something that had entries, and has none left.
+func (f *folder) emptied(alias *yaml.Node) bool {
+	is := f.names[alias.Value]
+	return alias.Kind == yaml.AliasNode && is != nil && len(is.Content) == 0 && len(alias.Alias.Content) > 0
 }
 
 // unsaid takes the comment about a merge key back from the entry that got it

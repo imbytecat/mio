@@ -1142,6 +1142,73 @@ proxy-groups:
 `)
 }
 
+// What groups share goes on without the keys that draw nothing, together with
+// what is said about it. Nothing is left of what only had those.
+func TestAdoptKeepsWhatGroupsShare(t *testing.T) {
+	out := adoptText(t, &library{}, `base: &base
+  # 自己的节点
+  include-all-proxies: true
+  # 切换阈值
+  tolerance: 50
+all: &all {include-all-proxies: true}
+proxy-providers:
+  机场: {type: http, url: https://sub.test/a}
+proxy-groups:
+  - name: 一
+    type: url-test
+    # 共用的设置
+    <<: *base # 见上
+    use: [机场]
+  - {name: 二, type: url-test, <<: *base}
+  - name: 三
+    type: select
+    # 所有节点
+    <<: *all
+    use: [机场]
+  - {name: 四, type: url-test, <<: [*all, *base], use: [机场]}
+`)
+	diff(t, out, `base: &base
+  # 切换阈值
+  tolerance: 50
+proxy-providers:
+  机场: {type: http, url: mio://sources/n1}
+proxy-groups:
+  - name: 一
+    type: url-test
+    # 共用的设置
+    <<: *base # 见上
+    use: [机场]
+  - {name: 二, type: url-test, proxies: [DIRECT], <<: *base}
+  - name: 三
+    type: select
+    use: [机场]
+  - {name: 四, type: url-test, <<: [*base], use: [机场]}
+`)
+	// Others need it the way it is, so the group has what it says itself.
+	out = adoptText(t, &library{}, `base: &base {include-all-proxies: true, interval: 60, lazy: false}
+proxy-providers:
+  机场: {type: http, url: https://sub.test/a, health-check: {<<: *base, enable: true, url: https://cp.test/204}}
+proxy-groups:
+  - name: 一
+    type: url-test
+    # 共用的设置
+    <<: *base # 见上
+    use: [机场]
+`)
+	diff(t, out, `proxy-providers:
+  机场: {type: http, url: mio://sources/n1}
+proxy-groups:
+  - name: 一
+    type: url-test
+    # 共用的设置
+    # 见上
+    interval: 60
+    lazy: false
+    use: [机场]
+    url: https://cp.test/204
+`)
+}
+
 // Sections may be somewhere else, or merged into the config.
 func TestAdoptSharedSections(t *testing.T) {
 	out := adoptText(t, &library{}, `# 说明

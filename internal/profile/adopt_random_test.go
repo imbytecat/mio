@@ -84,11 +84,22 @@ func remarks(n *yaml.Node) string {
 }
 
 // halves are the comments on the halves of include-all, which go when nothing
-// takes their place.
+// takes their place, and so do merge keys that give nothing else.
 func halves(n *yaml.Node) string {
+	isHalf := func(key string) bool { return key == allProxies || key == allProviders }
 	out := ""
 	for key, value := range tree.Pairs(n) {
-		if key.Value == allProxies || key.Value == allProviders {
+		goes := isHalf(key.Value)
+		if tree.IsMerge(key) {
+			goes = true
+			for _, from := range tree.Merged(value) {
+				from, _ = tree.Plain(from)
+				for key := range tree.Pairs(from) {
+					goes = goes && (isHalf(key.Value) || tree.Index(n, key.Value) >= 0)
+				}
+			}
+		}
+		if goes {
 			out += remarks(key) + remarks(value)
 		}
 	}

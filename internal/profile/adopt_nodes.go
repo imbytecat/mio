@@ -363,8 +363,8 @@ func (d *draft) regroup(own string, earlier []string, checks map[string]*yaml.No
 			providers = append(providers, p.Name)
 		}
 	}
-	return d.changeGroups(func(g *yaml.Node) *yaml.Node {
-		return widened(d.redrawn(tested(d.trimmed(g), providers, checks), own, providers), earlier, own)
+	return d.changeGroups(func(g, written *yaml.Node) *yaml.Node {
+		return widened(d.redrawn(tested(d.trimmed(g), providers, checks), written, own, providers), earlier, own)
 	})
 }
 
@@ -452,8 +452,8 @@ func tested(g *yaml.Node, providers []string, checks map[string]*yaml.Node) *yam
 
 // redrawn is a group that says what it draws from the one way profiles do:
 // the halves of include-all that Mihomo has become the whole, or a list where
-// that would draw more.
-func (d *draft) redrawn(g *yaml.Node, own string, others []string) *yaml.Node {
+// that would draw more. So does what groups share.
+func (d *draft) redrawn(g, written *yaml.Node, own string, others []string) *yaml.Node {
 	flow := func(names ...string) *yaml.Node { return tree.Bracketed(tree.Texts(names)) }
 	if tree.Lookup(g, allProxies) == nil && tree.Lookup(g, allProviders) == nil {
 		return g
@@ -467,8 +467,9 @@ func (d *draft) redrawn(g *yaml.Node, own string, others []string) *yaml.Node {
 	}
 	listed := func(key string) bool { return len(tree.Items(tree.Lookup(g, key))) > 0 }
 	all := &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!bool", Value: "true"}
-	// The one key, and what it says, "" when the others say enough.
-	one, says := "", (*yaml.Node)(nil)
+	// The one key, and what it says.
+	var one string
+	var says *yaml.Node
 	switch {
 	case on("include-all"), on(allProviders) && (on(allProxies) || own == "" && !stuck || len(others) == 0):
 		one, says = "include-all", all
@@ -479,7 +480,10 @@ func (d *draft) redrawn(g *yaml.Node, own string, others []string) *yaml.Node {
 		if was := tree.Lookup(g, "use"); was != nil && was.Kind == yaml.SequenceNode {
 			says.Style, says.Content, says.FootComment = was.Style, append(says.Content, was.Content...), was.FootComment
 		}
-	case !on(allProxies) || listed("proxies") || listed("use"):
+	case !on(allProxies) || listed("proxies") || listed("use") || len(others) > 0 && tree.Lookup(g, "name") == nil:
+		// They add nothing to what the others say, or what a group says that
+		// shares them.
+		return less(g, written, "include-all", allProxies, allProviders)
 	case len(others) == 0:
 		one, says = "include-all", all
 	default:
@@ -487,6 +491,32 @@ func (d *draft) redrawn(g *yaml.Node, own string, others []string) *yaml.Node {
 		one, says = "proxies", flow("DIRECT")
 	}
 	return inOneKey(g, one, says, "include-all", allProxies, allProviders)
+}
+
+// less is a mapping without some keys. What is written about a merge key stays
+// above the rest of what that gives.
+func less(m, written *yaml.Node, keys ...string) *yaml.Node {
+	out := *m
+	out.Content = nil
+	said := ""
+	for key, value := range tree.Pairs(m) {
+		merged := tree.Index(written, key.Value) < 0
+		if !merged {
+			said = ""
+		}
+		switch {
+		case !slices.Contains(keys, key.Value):
+			if said != "" {
+				head := *key
+				head.HeadComment = said + key.HeadComment
+				key, said = &head, ""
+			}
+			out.Content = append(out.Content, key, value)
+		case merged:
+			said += key.HeadComment
+		}
+	}
+	return &out
 }
 
 // inOneKey is a mapping with one key in the place of several. It gets the
@@ -504,7 +534,6 @@ func inOneKey(m *yaml.Node, one string, says *yaml.Node, others ...string) *yaml
 		switch {
 		case key.Value != one && !slices.Contains(others, key.Value):
 			out.Content = append(out.Content, key, value)
-		case one == "":
 		case at == nil:
 			at = page.InPlaceOf(key, tree.Text(one))
 			at.LineComment, says.LineComment = key.LineComment, value.LineComment
@@ -520,9 +549,9 @@ func inOneKey(m *yaml.Node, one string, says *yaml.Node, others ...string) *yaml
 }
 
 // changeGroups replaces the groups change gives another node for. It gets
-// them with their aliases written out, and what they alone share as well, for
-// them to go on sharing it.
-func (d *draft) changeGroups(change func(g *yaml.Node) *yaml.Node) error {
+// them with their aliases written out, beside the way they are written, and
+// what they alone share as well, for them to go on sharing it.
+func (d *draft) changeGroups(change func(g, written *yaml.Node) *yaml.Node) error {
 	was := d.at("proxy-groups")
 	if was == nil || was.Kind != yaml.SequenceNode {
 		return nil
@@ -532,7 +561,7 @@ func (d *draft) changeGroups(change func(g *yaml.Node) *yaml.Node) error {
 		if err != nil || tree.Mapping(g) == nil {
 			return n, err
 		}
-		if out := change(g); out != g {
+		if out := change(g, n); out != g {
 			return out, nil
 		}
 		return n, nil
