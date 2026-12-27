@@ -36,9 +36,8 @@ type elsewhere struct {
 	// files has what there is by the last part of the path.
 	files map[string]string
 	hits  map[string]int
-	// hangs is what never comes, or once freed is closed.
-	hangs string
-	freed chan struct{}
+	// held has what does not come before its channel is closed.
+	held map[string]chan struct{}
 }
 
 func (e *elsewhere) RoundTrip(r *http.Request) (*http.Response, error) {
@@ -55,6 +54,15 @@ func (e *elsewhere) put(name, content string) {
 	} else {
 		e.files[name] = content
 	}
+}
+
+// hold keeps a file from coming until free is called, if it ever is.
+func (e *elsewhere) hold(name string) (free func()) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	held := make(chan struct{})
+	e.held[name] = held
+	return func() { close(held) }
 }
 
 // since returns what was downloaded since it was asked last.
@@ -78,7 +86,7 @@ const (
 func newLibrary(t *testing.T) (*Library, *elsewhere) {
 	t.Helper()
 	logs.Setup(io.Discard, slog.LevelInfo, "text")
-	e := &elsewhere{hits: map[string]int{}, files: map[string]string{
+	e := &elsewhere{hits: map[string]int{}, held: map[string]chan struct{}{}, files: map[string]string{
 		"sub":         trojan,
 		"ads.txt":     ads,
 		"geosite.dat": string(geotest.GeoSite(map[string][]string{"cn": {"domain:example.cn"}, "openai": {"domain:openai.com"}})),
@@ -89,13 +97,13 @@ func newLibrary(t *testing.T) (*Library, *elsewhere) {
 		e.mu.Lock()
 		e.hits[name]++
 		body, ok := e.files[name]
-		hangs, freed := name == e.hangs, e.freed
+		held := e.held[name]
 		e.mu.Unlock()
-		if hangs {
+		if held != nil {
 			select {
 			case <-r.Context().Done():
 				return
-			case <-freed:
+			case <-held:
 			}
 		}
 		if !ok {
@@ -191,9 +199,7 @@ func TestStates(t *testing.T) {
 		t.Errorf("without any copy: %+v", st)
 	}
 	// When it is, all that is known until then is that it failed.
-	e.mu.Lock()
-	e.hangs = "gone.txt"
-	e.mu.Unlock()
+	e.hold("gone.txt")
 	l.later(t, 6*time.Minute)
 	if st, _ := l.Rules(gone); st.Status != Failed || st.Error != "上游返回 HTTP 404" || !st.Refreshing {
 		t.Errorf("tried again: %+v", st)
@@ -314,11 +320,11 @@ func TestRenamedNodes(t *testing.T) {
 		look := func() State { st, _, _ := l.PreviewNodes(src.ID, spec); return st }
 		if looks {
 			// Until that is downloaded, there is what the entry has.
-			e.hangs, e.freed = "sub", make(chan struct{})
+			free := e.hold("sub")
 			if st := look(); st.Count != 1 || !st.Refreshing || st.Status != Stale {
 				t.Errorf("at first: %+v", st)
 			}
-			close(e.freed)
+			free()
 			if st := settled(t, look); st.Total != 2 || st.Count != 0 || st.Status != Current || st.Error != "2 个节点都被筛选条件排除，例如「HK 01」" {
 				t.Errorf("with the filter there is: %+v", st)
 			}
@@ -455,7 +461,7 @@ func TestSupply(t *testing.T) {
 	if _, err := l.store.DB().Exec(`DELETE FROM upstream`); err != nil {
 		t.Fatal(err)
 	}
-	e.hangs, e.freed = "sub", make(chan struct{})
+	free := e.hold("sub")
 	c := l.config(t, "proxy-providers:\n  a: {type: http, url: "+source.Ref(src.ID)+"}\n")
 	s := l.Supply(AtHand, c)
 	if s.Providers["a"].Status != Pending || len(s.Check("", "error")) != 0 {
@@ -464,7 +470,7 @@ func TestSupply(t *testing.T) {
 	if d := s.Check("error", "warning"); len(d) != 1 || d[0].Level != "error" || d[0].Code != profile.Unavailable || !strings.Contains(d[0].Message, "正在下载") {
 		t.Errorf("for publishing: %+v", d)
 	}
-	close(e.freed)
+	free()
 	s = l.Supply(t.Context(), c)
 	if s.Err() != nil || len(s.Check("error", "error")) != 0 || len(s.Nodes["a"]) != 2 {
 		t.Errorf("after waiting: %v %+v", s.Err(), s.Nodes)
@@ -475,13 +481,14 @@ func TestSupply(t *testing.T) {
 func TestSupplyOfDatabases(t *testing.T) {
 	l, e := newLibrary(t)
 	c := l.config(t, "rules: ['GEOSITE,cn,DIRECT', 'IP-ASN,13335,DIRECT', 'MATCH,DIRECT']\n")
-	e.hangs, e.freed = "geosite.dat", make(chan struct{})
+	freeSite, freeASN := e.hold("geosite.dat"), e.hold("GeoLite2-ASN.mmdb")
 	s := l.Supply(AtHand, c)
 	if d := s.Check("", "error"); len(d) != 0 {
 		t.Errorf("on their way: %+v", d)
 	}
+	freeASN()
 	eventually(t, func() bool { return len(l.Supply(AtHand, c).Check("", "error")) == 1 })
-	close(e.freed)
+	freeSite()
 	s = l.Supply(t.Context(), c)
 	if site, err := s.GeoSite(); err != nil || site == nil {
 		t.Errorf("the one there is: %v", err)
@@ -572,9 +579,7 @@ func TestRestored(t *testing.T) {
 	l, e := newLibrary(t)
 	sub := addSource(t, l, source.Spec{Name: "机场", Kind: source.Subscription, URL: "https://airport.example/sub"})
 	settled(t, func() State { st, _, _ := l.Nodes(sub); return st })
-	e.mu.Lock()
-	e.hangs = "slow.txt"
-	e.mu.Unlock()
+	e.hold("slow.txt")
 	list := addSet(t, l, ruleset.Spec{Name: "广告", Kind: ruleset.Remote, URL: "https://lists.example/slow.txt"})
 	e.since()
 
@@ -645,12 +650,12 @@ func TestDatabases(t *testing.T) {
 		t.Errorf("at first: %+v", d)
 	}
 	// Whoever looks into it has it downloaded.
-	e.hangs, e.freed = "geosite.dat", make(chan struct{})
+	free := e.hold("geosite.dat")
 	_, err := l.SiteCodes()
 	if missing, ok := errors.AsType[NoDatabase](err); !ok || missing.Status != Pending {
 		t.Errorf("before the download: %v", err)
 	}
-	close(e.freed)
+	free()
 	eventually(t, func() bool { _, err := l.SiteCodes(); return err == nil })
 	if codes, _ := l.SiteCodes(); !slices.Equal(codes, []string{"cn", "openai"}) {
 		t.Errorf("categories: %v", codes)
@@ -707,7 +712,7 @@ func TestSharedDatabase(t *testing.T) {
 // Someone changes the address because the download hangs.
 func TestMoveWhileItHangs(t *testing.T) {
 	l, e := newLibrary(t)
-	e.hangs = "geosite.dat"
+	e.hold("geosite.dat")
 	l.SiteCodes()
 	e.put("mirror.dat", string(geotest.GeoSite(map[string][]string{"private": {"domain:lan"}})))
 	if err := l.MoveDatabase(t.Context(), "geosite", "https://mirror.example/mirror.dat"); err != nil {
@@ -723,7 +728,7 @@ func TestMoveWhileItHangs(t *testing.T) {
 // A reverse proxy gives up before a slow mirror is done.
 func TestMoveWithoutTheCaller(t *testing.T) {
 	l, e := newLibrary(t)
-	e.hangs, e.freed = "slow.dat", make(chan struct{})
+	free := e.hold("slow.dat")
 	small := string(geotest.GeoSite(map[string][]string{"private": {"domain:lan"}}))
 	e.put("slow.dat", small)
 	e.put("fast.dat", small)
@@ -751,7 +756,7 @@ func TestMoveWithoutTheCaller(t *testing.T) {
 	if d := database(); d.URL != "https://mirror.example/fast.dat" || !d.Refreshing || d.Next != "https://mirror.example/slow.dat" {
 		t.Errorf("on the way: %+v", d)
 	}
-	close(e.freed)
+	free()
 	eventually(t, func() bool { return database().URL == "https://mirror.example/slow.dat" && !database().Refreshing })
 	if d := database(); d.Next != "" || d.NextError != "" {
 		t.Errorf("there: %+v", d)
@@ -762,11 +767,9 @@ func TestMoveWithoutTheCaller(t *testing.T) {
 		t.Errorf("nothing there: %v, %+v", err, database())
 	}
 	for _, taken := range []string{"https://mirror.example/slow.dat", "https://mirror.example/fast.dat"} {
-		e.mu.Lock()
-		e.hangs, e.freed = "none.dat", make(chan struct{})
-		e.mu.Unlock()
+		free := e.hold("none.dat")
 		impatient("https://mirror.example/none.dat")
-		close(e.freed)
+		free()
 		eventually(t, func() bool { return !database().Refreshing })
 		if d := database(); d.URL != "https://mirror.example/slow.dat" || d.Next != "https://mirror.example/none.dat" || d.NextError != "上游返回 HTTP 404" {
 			t.Errorf("nothing there: %+v", d)
@@ -780,14 +783,12 @@ func TestMoveWithoutTheCaller(t *testing.T) {
 		}
 	}
 	// So does staying while the other one is still on its way.
-	e.mu.Lock()
-	e.hangs, e.freed = "slow.dat", make(chan struct{})
-	e.mu.Unlock()
+	free = e.hold("slow.dat")
 	impatient("https://mirror.example/slow.dat")
 	if err := l.MoveDatabase(t.Context(), "geosite", "https://mirror.example/fast.dat"); err != nil {
 		t.Fatal(err)
 	}
-	close(e.freed)
+	free()
 	l.fetcher.Wait()
 	if d := database(); d.URL != "https://mirror.example/fast.dat" || d.Next != "" || d.Refreshing {
 		t.Errorf("stayed: %+v", d)
