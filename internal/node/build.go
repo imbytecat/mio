@@ -162,6 +162,33 @@ var transports = map[string][]string{
 	"trojan": {"ws", "httpupgrade", "grpc"},
 }
 
+// plainHTTP is what Xray speaks where there is no TLS to agree on more with.
+// Mihomo would start with HTTP/2, which not every proxy in front of a server
+// takes.
+var plainHTTP = []string{"http/1.1"}
+
+// separate has the other direction of XHTTP do without what it does not say. It
+// starts from nothing for Xray, for Mihomo from what the node has and the
+// direction there.
+func separate(n, there, down Node) {
+	for key, off := range map[string]any{"tls": false, "servername": down["server"], "skip-cert-verify": false, "name-cert-verify": "",
+		"fingerprint": "", "reality-opts": Node{"public-key": ""}, "ech-opts": Node{"enable": false}} {
+		if n[key] != nil && down[key] == nil && off != nil {
+			down[key] = off
+		}
+	}
+	if there["host"] != nil && down["host"] == nil {
+		set(down, "host", cmp.Or(Str(down["servername"]), Str(down["server"])))
+	}
+	switch {
+	case down["alpn"] != nil:
+	case down["tls"] != true:
+		down["alpn"] = plainHTTP
+	case n["alpn"] != nil:
+		down["alpn"] = []string{"h2"}
+	}
+}
+
 func (t transport) apply(n Node) error {
 	if t.err != nil || t.kind == "" || t.kind == "tcp" {
 		return t.err
@@ -232,6 +259,13 @@ func (t transport) apply(n Node) error {
 		}
 		maps.Copy(o, t.xhttp)
 		n["xhttp-opts"] = o
+		// A stream both ways takes HTTP/2.
+		if !Bool(n["tls"]) && !strings.EqualFold(Str(o["mode"]), "stream-one") {
+			n["alpn"] = plainHTTP
+		}
+		if down, ok := o["download-settings"].(Node); ok {
+			separate(n, o, down)
+		}
 	case "mkcp":
 		if n["network"] = "mkcp"; len(t.mkcp) > 0 {
 			n["mkcp-opts"] = t.mkcp

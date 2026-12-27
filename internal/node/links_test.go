@@ -109,13 +109,23 @@ var linkCases = []struct {
 	{"vless with another way down", "vless://" + testUUID + "@vl.example.com:443?security=tls&type=splithttp&extra=" +
 		`{"downloadSettings":{"address":"d.example.com","port":8443,"network":"xhttp","security":"reality","realitySettings":{"publicKey":"` + realityKey + `","shortId":"ab","serverName":"www.example.org"},"xhttpSettings":{"path":"/d","host":"d.host","extra":{"xmux":{"maxConnections":4}}}}}`,
 		map[string]string{"xhttp-opts.download-settings": `{"host":"d.host","path":"/d","port":8443,"reality-opts":{"public-key":"` + realityKey + `","short-id":"ab"},"reuse-settings":{"max-connections":"4"},"server":"d.example.com","servername":"www.example.org","tls":true}`}},
+	{"vless that comes back from a CDN", "vless://" + testUUID + "@vl.example.com:443?security=reality&pbk=" + realityKey + "&sid=ab&sni=www.example.org&type=xhttp&path=/x&extra=" +
+		`{"downloadSettings":{"address":"cdn.example.com","port":443,"security":"tls","tlsSettings":{"alpn":["h3"]},"xhttpSettings":{"path":"/x"}}}`,
+		map[string]string{"alpn": "<none>", "reality-opts.public-key": realityKey,
+			"xhttp-opts.download-settings": `{"alpn":["h3"],"path":"/x","port":443,"reality-opts":{"public-key":""},"server":"cdn.example.com","servername":"cdn.example.com","tls":true}`}},
+	{"vless with TLS on the way there", "vless://" + testUUID + "@vl.example.com:443?security=tls&sni=a.example.com&alpn=h3&allowInsecure=1&vcn=b.example.com&ech=ech.example.com%2Bhttps%3A%2F%2F1.1.1.1%2Fdns-query&pcs=" + certSHA256 +
+		`&type=xhttp&host=c.example.com&extra={"downloadSettings":{"address":"1.2.3.4","port":80}}`,
+		map[string]string{"alpn": `["h3"]`, "xhttp-opts.download-settings": `{"alpn":["http/1.1"],"ech-opts":{"enable":false},"fingerprint":"","host":"1.2.3.4","name-cert-verify":"","port":80,"server":"1.2.3.4","servername":"1.2.3.4","skip-cert-verify":false,"tls":false}`}},
+	{"vless with TLS on the way back", "vless://" + testUUID + `@vl.example.com:80?type=xhttp&extra={"downloadSettings":{"address":"d.example.com","port":443,"security":"tls"}}`,
+		map[string]string{"tls": "<none>", "alpn": `["http/1.1"]`, "xhttp-opts.download-settings": `{"alpn":["h2"],"port":443,"server":"d.example.com","tls":true}`}},
 	{"vless with names of its certificate", "vless://" + testUUID + "@vl.example.com:443?security=tls&sni=cdn.example.com&vcn=real.example.com%2Calso.example.com",
 		map[string]string{"servername": "cdn.example.com", "name-cert-verify": "real.example.com"}},
 	{"vless with noise of its own", "vless://" + testUUID + "@vl.example.com:443?security=tls&fm=" + url.QueryEscape(`{"tcp":[{"type":"fragment","settings":{}}],"udp":null}`),
 		map[string]string{"tls": "true", "servername": "<none>"}},
 	{"vless with ECH", "vless://" + testUUID + "@vl.example.com:443?security=tls&ech=" + b64url("\x00\x07config!"), map[string]string{"ech-opts": `{"config":"` + b64("\x00\x07config!") + `","enable":true}`}},
 	{"vless with ECH from DNS", "vless://" + testUUID + "@vl.example.com:443?security=tls&ech=ech.example.com%2Bhttps%3A%2F%2F1.1.1.1%2Fdns-query", map[string]string{"ech-opts": `{"enable":true,"query-server-name":"ech.example.com"}`}},
-	{"vless with spaces as +", "vless://" + testUUID + "@vl.example.com:443?type=xhttp&path=/a+b&extra=%7B%22seqKey%22%3A+%22k%22%7D", map[string]string{"xhttp-opts": `{"path":"/a b","seq-key":"k"}`}},
+	{"vless with spaces as +", "vless://" + testUUID + "@vl.example.com:443?type=xhttp&path=/a+b&extra=%7B%22seqKey%22%3A+%22k%22%7D", map[string]string{"alpn": `["http/1.1"]`, "xhttp-opts": `{"path":"/a b","seq-key":"k"}`}},
+	{"vless with one stream both ways", "vless://" + testUUID + "@vl.example.com:80?type=xhttp&mode=stream-one", map[string]string{"alpn": "<none>", "xhttp-opts": `{"mode":"stream-one","path":"/"}`}},
 	{"vless with broken escapes", "vless://" + testUUID + "@vl.example.com:443?type=ws&path=/100%&host=a.example.com#50%25 off 100%",
 		map[string]string{"name": "50% off 100%", "ws-opts.path": "/100%"}},
 

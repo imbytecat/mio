@@ -375,7 +375,7 @@ func checkXHTTP(n, x map[string]any) error {
 		if v, ok := m[key]; ok {
 			down[key] = v
 		} else if key == "fingerprint" {
-			delete(down, key)
+			down[key] = ""
 		}
 	}
 	if m["client-fingerprint"] != n["client-fingerprint"] {
