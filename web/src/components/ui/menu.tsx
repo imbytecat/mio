@@ -212,9 +212,12 @@ export function DropdownMenuSeparator({
   return <DM.Separator className={cn('-mx-1 my-1 h-px bg-border', className)} {...props} />
 }
 
+/** The key that does the same, for those who have a keyboard. */
 export function MenuShortcut({ children }: { children: ReactNode }) {
   return (
-    <span className="ml-auto pl-4 text-xs tracking-wide text-muted-foreground">{children}</span>
+    <span className="ml-auto pl-4 text-xs tracking-wide text-muted-foreground pointer-coarse:hidden">
+      {children}
+    </span>
   )
 }
 

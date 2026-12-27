@@ -145,6 +145,10 @@
   p {
     text-wrap: pretty;
   }
+  /* What does not fit in a field ends in dots, not in the middle of a character. */
+  input {
+    text-overflow: ellipsis;
+  }
   ::selection {
     background: color-mix(in oklch, var(--brand) 22%, transparent);
   }

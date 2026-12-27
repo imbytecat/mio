@@ -433,7 +433,7 @@ function Test() {
           aria-label="域名、网址或 IP"
           value={input}
           onChange={(e) => setInput(e.target.value)}
-          placeholder="输入域名、网址或 IP，例如 chat.openai.com"
+          placeholder="输入域名、网址或 IP"
           className="h-9 border-none bg-transparent px-1 text-[15px] shadow-none focus-visible:ring-0"
         />
         {result.isFetching && <Spinner />}
