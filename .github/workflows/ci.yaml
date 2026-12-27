@@ -135,7 +135,7 @@ jobs:
           mise exec -- goreleaser release --clean
 
       # The release stays and only its files change, so its date on GitHub is
-      # that of the first nightly: title and notes say what it holds.
+      # that of the first nightly: the title says which build it holds.
       - name: Publish the nightly
         if: github.ref_type == 'branch'
         env:
@@ -162,11 +162,8 @@ jobs:
             | { grep -vxF "$(printf '%s\n' "${archives[@]}" checksums.txt)" || true; } \
             | xargs -r -n1 gh release delete-asset "$tag" --yes
           stable=$(git describe --tags --abbrev=0 --match 'v*' --exclude '*-*')
-          {
-            printf 'Built from %s. Every push to main replaces it.\n\n## Since %s\n\n' "$GITHUB_SHA" "$stable"
-            git log --no-merges --format='- %s (%h)' "$stable..$GITHUB_SHA"
-          } > "$RUNNER_TEMP/notes.md"
-          gh release edit "$tag" --title "$version" --notes-file "$RUNNER_TEMP/notes.md"
+          notes=$(gh api "repos/$GH_REPO/releases/generate-notes" -f tag_name="$tag" -f previous_tag_name="$stable" --jq .body)
+          gh release edit "$tag" --title "$version" --notes "$notes"
 
       - name: Save Go builds
         if: github.ref_type == 'branch' && steps.go.outputs.cache-hit != 'true'
