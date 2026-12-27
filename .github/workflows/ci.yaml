@@ -33,18 +33,26 @@ jobs:
 
       - &mise
         name: Set up mise
-        uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
+        uses: jdx/mise-action@a5ec3d509d64a7ab52a24d42140b1d69468bb72d # v5.7.1
+        with:
+          # Everyone starts from what main saved. What a tag or a pull request
+          # saves is of no use to anyone else. Tasks have tools of their own,
+          # which are there at the end.
+          cache_save: ${{ github.ref == 'refs/heads/main' }}
+          cache_save_post: true
 
-      # Starts from the builds main saved, without saving its own.
+      # Go modules and compiled packages for every target. mise.toml holds the
+      # Go version, whose builds are not reusable by another.
       - &restore
         name: Restore Go builds
+        id: go
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: &go-paths |
             ~/go/pkg/mod
             ~/.cache/go-build
           key: &go-key go-${{ runner.os }}-${{ hashFiles('go.sum', 'mise.toml') }}
-          restore-keys: &go-prefix go-${{ runner.os }}-
+          restore-keys: go-${{ runner.os }}-
 
       - &validate
         name: Validate and build the binary
@@ -109,15 +117,7 @@ jobs:
 
       - *mise
 
-      # Go modules and compiled packages for every target. mise.toml holds the
-      # Go version, whose builds are not reusable by another.
-      - name: Cache Go builds
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: *go-paths
-          key: *go-key
-          restore-keys: *go-prefix
-
+      - *restore
       - *validate
 
       - name: Publish the release
@@ -164,6 +164,13 @@ jobs:
             git log --no-merges --format='- %s (%h)' "$stable..$GITHUB_SHA"
           } > "$RUNNER_TEMP/notes.md"
           gh release edit "$tag" --title "$version" --notes-file "$RUNNER_TEMP/notes.md"
+
+      - name: Save Go builds
+        if: github.ref_type == 'branch' && steps.go.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: *go-paths
+          key: *go-key
 
       # Packages the Linux binaries GoReleaser just built; a stable X.Y.Z is
       # also tagged X.Y, X and latest. The runner's Docker keeps images in
