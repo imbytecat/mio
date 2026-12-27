@@ -14,11 +14,11 @@ on:
 permissions:
   contents: read
 
-# A newer push ends the checks of the one before it.
 jobs:
   # Pull requests and other branches are only checked, without write access.
   check:
     if: github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/v')
+    # A newer push ends the checks of the one before it.
     concurrency:
       group: check-${{ github.ref }}
       cancel-in-progress: true
