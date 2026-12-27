@@ -573,11 +573,18 @@ func TestOnlyNodes(t *testing.T) {
 		}
 	}
 	// Nor is what a server says that has none.
+	const page = "<!DOCTYPE html>\n<script>\n  mode: 'dark',\n</script>\n"
+	if err := fail(f, f.CreateProfile, &v1.CreateProfileRequest{Name: "家里", Input: &v1.CreateProfileRequest_Yaml{Yaml: page}}, connect.CodeInvalidArgument); err.Message() != "这是网页，不是配置" {
+		t.Errorf("a page: %v", err)
+	}
 	for text, want := range map[string]string{
 		"{\"code\": 401,\n  \"msg\": \"expired\"}": `{"code": 401, "msg": "expired"}`,
 		"message: token expired\n":                 "message: token expired",
 		"error code: 1020":                         "error code: 1020",
 		"{}":                                       "{}",
+		"Forbidden":                                "Forbidden",
+		"DOMAIN,a.com\nDOMAIN,b.com":               "DOMAIN,a.com DOMAIN,b.com",
+		"error: no plan: expired":                  "error: no plan: expired",
 		"# " + strings.Repeat("页", 200):            "# " + strings.Repeat("页", 98) + "…",
 	} {
 		err := fail(f, f.CreateProfile, &v1.CreateProfileRequest{Name: "家里", Input: &v1.CreateProfileRequest_Yaml{Yaml: text}}, connect.CodeInvalidArgument)

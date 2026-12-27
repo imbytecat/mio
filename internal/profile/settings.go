@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"maps"
 	"math"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -554,9 +555,17 @@ func (c *Config) idle(path []any) bool {
 // known reports whether a config may have a key at the top.
 func known(key string) bool { _, ok := settings[key]; return ok }
 
-// Known reports whether there is anything of a config in a text, which may
-// say something else altogether, such as why there is none.
-func (c *Config) Known() bool {
+// lineKey finds the key a line begins with.
+var lineKey = regexp.MustCompile(`(?m)^[\s{]*["']?([\w-]+)["']?\s*:`)
+
+// IsConfig reports whether there is anything of a config in a text, which may
+// say something else altogether, such as why there is none. One that cannot be
+// read, for a mistake in it, has a line for a setting all the same.
+func IsConfig(text []byte) bool {
+	c, err := Parse(text)
+	if err != nil {
+		return slices.ContainsFunc(lineKey.FindAllSubmatch(text, -1), func(m [][]byte) bool { return known(string(m[1])) })
+	}
 	for key := range tree.Pairs(c.root) {
 		if known(key.Value) {
 			return true

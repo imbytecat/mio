@@ -159,9 +159,6 @@ func (s *Server) CreateProfile(ctx context.Context, req *v1.CreateProfileRequest
 		body = string(data)
 		from = []any{"from", "url", "source", logs.Origin(input.Url)}
 	case *v1.CreateProfileRequest_Yaml:
-		if strings.TrimSpace(input.Yaml) == "" {
-			return nil, badRequest("配置内容不能为空")
-		}
 		body = input.Yaml
 		from = []any{"from", "yaml"}
 	case *v1.CreateProfileRequest_Template:
@@ -178,7 +175,7 @@ func (s *Server) CreateProfile(ctx context.Context, req *v1.CreateProfileRequest
 	if len(body) > maxDraftBytes {
 		return nil, badRequest("配置文件过大")
 	}
-	if req.GetYaml() != "" || req.GetUrl() != "" {
+	if req.GetTemplate() == nil && req.GetCopyFrom() == "" {
 		if err := checkConfig(body); err != nil {
 			return nil, err
 		}
@@ -201,19 +198,26 @@ func (s *Server) CreateProfile(ctx context.Context, req *v1.CreateProfileRequest
 }
 
 // checkConfig refuses what is no config. Subscriptions of other clients and the
-// answers of a server that has none are YAML too, which would make a config of
+// answers of a server that has none may be YAML too, which would make a config of
 // settings nobody knows.
 func checkConfig(text string) error {
-	c, unread := profile.Parse([]byte(text))
-	if unread == nil && len(c.ProxyProviders)+len(c.Groups)+len(c.RuleProviders)+len(c.Rules) > 0 {
+	start := []rune(strings.Join(strings.Fields(strings.TrimPrefix(text, "\ufeff")), " "))
+	if len(start) == 0 {
+		return badRequest("配置内容不能为空")
+	}
+	c, err := profile.Parse([]byte(text))
+	if err == nil && len(c.ProxyProviders)+len(c.Groups)+len(c.RuleProviders)+len(c.Rules) > 0 {
 		return nil
 	}
 	if found, err := node.ParsePasted(text); err == nil {
 		n := len(found.Nodes)
 		return withDetail(connect.CodeInvalidArgument, fmt.Sprintf("这是节点订阅（%s，%d 个节点），不是配置", found.Format.Label(), n), &v1.OnlyNodes{Count: int32(n)})
 	}
-	if unread == nil && !c.Known() {
-		start := []rune(strings.Join(strings.Fields(text), " "))
+	// Scripts in a page may look like settings.
+	if err != nil && start[0] == '<' {
+		return badRequest("这是网页，不是配置")
+	}
+	if !profile.IsConfig([]byte(text)) {
 		if len(start) > 100 {
 			start = append(start[:100], '…')
 		}
