@@ -134,8 +134,7 @@ func (s *Server) CreateProfile(ctx context.Context, req *v1.CreateProfileRequest
 	if err != nil {
 		return nil, err
 	}
-	// Creating it would fail for that too, but only after its nodes and rule
-	// sets went into the library.
+	// Creating it would fail for that too, but only after the download.
 	if err := s.store.ProfileNameFree(name); err != nil {
 		return nil, err
 	}
@@ -184,15 +183,17 @@ func (s *Server) CreateProfile(ctx context.Context, req *v1.CreateProfileRequest
 			return nil, err
 		}
 	}
+	takeBack := func() {}
 	if req.GetCopyFrom() == "" {
-		a, err := s.adopt([]byte(body), name, move, req.GetTemplate())
+		moved, undo, err := s.adopt([]byte(body), name, move, req.GetTemplate())
 		if err != nil {
 			return nil, err
 		}
-		body = a.Text
+		body, takeBack = moved.Text, undo
 	}
 	p, err := s.store.CreateProfile(name, body, usage)
 	if err != nil {
+		takeBack()
 		return nil, err
 	}
 	slog.Info("已创建配置", append([]any{"profile", p.Name, "profile_id", p.ID}, from...)...)

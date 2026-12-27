@@ -195,6 +195,29 @@ func TestRuleSetPreview(t *testing.T) {
 	}
 }
 
+// A config that is refused leaves nothing in the library, however much of it
+// had moved there.
+func TestRefusedAdoption(t *testing.T) {
+	f := newFixture(t)
+	f.login()
+	// Someone looks at what the subscription has first.
+	sub := &v1.SourceSpec{Name: "x", Kind: subscription, Url: f.upstream.URL + "/quiet"}
+	for deadline := time.Now().Add(time.Minute); ; time.Sleep(20 * time.Millisecond) {
+		v := call(f, f.PreviewSource, &v1.PreviewSourceRequest{Spec: sub})
+		if v.State.Status != v1.SourceStatus_SOURCE_STATUS_PENDING || time.Now().After(deadline) {
+			break
+		}
+	}
+	text := "proxy-providers:\n  机场: {type: http, url: '" + f.upstream.URL + "/sub2'}\n  月球: {type: http, url: '" + sub.Url + "', filter: 月球}\nrules:\n  - MATCH,DIRECT\n"
+	err := fail(f, f.CreateProfile, &v1.CreateProfileRequest{Name: "A", Input: &v1.CreateProfileRequest_Yaml{Yaml: text}}, connect.CodeInvalidArgument)
+	if !strings.HasPrefix(err.Message(), "来源「月球」：") {
+		t.Errorf("refused for %q", err.Message())
+	}
+	if left := call(f, f.ListSources, &v1.ListSourcesRequest{}).Sources; len(left) != 0 {
+		t.Errorf("it left %v", left)
+	}
+}
+
 // What a config writes itself moves into the library: when a profile is
 // created, and when the panel asks.
 func TestAdoptRules(t *testing.T) {

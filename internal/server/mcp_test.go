@@ -167,8 +167,8 @@ func TestAgentPolicy(t *testing.T) {
 		rpc.ConfigServiceInspectProcedure:       auth.MCPInspect, rpc.ConfigServiceResolveProcedure: auth.MCPInspect,
 		rpc.ProfileServiceGetVersionProcedure: auth.MCPRead, rpc.ConfigServiceCompileProcedure: auth.MCPRead,
 		rpc.SourceServiceListSourcesProcedure: auth.MCPRead, rpc.RuleSetServiceListRuleSetsProcedure: auth.MCPRead,
-		rpc.ConfigServiceAdoptProcedure: auth.MCPEdit, rpc.ProfileServiceSaveDraftProcedure: auth.MCPEdit,
-		rpc.ProfileServicePublishProcedure: auth.MCPPublish,
+		rpc.ProfileServiceSaveDraftProcedure: auth.MCPEdit,
+		rpc.ProfileServicePublishProcedure:   auth.MCPPublish,
 	}
 	var procedures []string
 	protoregistry.GlobalFiles.RangeFilesByPackage("mio.v1", func(file protoreflect.FileDescriptor) bool {
@@ -509,6 +509,12 @@ func TestMCPTidy(t *testing.T) {
 	if got, want := deniedTool(t, c, "mio_edit_draft", edit(true, append(pairs, "RULE-SET,广告,REJECT", "RULE-SET,广告,Nobody")...)),
 		"配置有 1 个错误，未保存\n- 第 9 行：出口「Nobody」不存在"; got != want {
 		t.Errorf("got %q, want %q", got, want)
+	}
+	// Those with the nodes of a subscription show once it has been downloaded.
+	late := []string{"proxy-groups:", "proxy-providers:\n  机场: {type: http, url: '" + f.upstream.URL + "/quiet'}\n" + more,
+		"  - MATCH,P", "  - RULE-SET,广告,REJECT\n  - DOMAIN,x.test,HK 99\n  - MATCH,P"}
+	if got := deniedTool(t, c, "mio_edit_draft", edit(true, late...)); !strings.HasPrefix(got, "配置有 1 个错误，未保存") || !strings.HasSuffix(got, "出口「HK 99」不存在") {
+		t.Errorf("a node the subscription does not have: %q", got)
 	}
 	if sources, sets := library(); sources+sets != 0 {
 		t.Errorf("a refused draft left %d sources and %d rule sets", sources, sets)

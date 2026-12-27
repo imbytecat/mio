@@ -240,24 +240,35 @@ func (t agentTools) replace(ctx context.Context, key auth.MCPKey, p *v1.Profile,
 	if err != nil {
 		return agentReport{}, err
 	}
-	if tidy && !report.unreadable {
-		faults = slices.DeleteFunc(faults, func(issue agentIssue) bool { return issue.Fix == fixTidy })
-		if len(faults) == 0 {
-			// Nothing gets into the library for a text that is refused.
-			moved, err := t.config.Adopt(ctx, &v1.AdoptRequest{Text: text, Name: p.Info.Name})
-			if err != nil {
-				return agentReport{}, err
-			}
-			if report, faults, err = t.faults(ctx, key, p, moved.Text); err != nil {
-				return agentReport{}, err
-			}
-			if moved.Text != text {
-				report.Tidied = &agentTidied{slices.Concat(moved.Sources.Created, moved.Sources.Reused),
-					slices.Concat(moved.RuleSets.Created, moved.RuleSets.Reused), moved.Removed}
-			}
-			text = moved.Text
-		}
+	if !tidy || report.unreadable {
+		return t.keep(ctx, p, text, report, faults)
 	}
+	faults = slices.DeleteFunc(faults, func(issue agentIssue) bool { return issue.Fix == fixTidy })
+	if len(faults) > 0 {
+		return agentReport{}, refusal(faults, "未保存")
+	}
+	moved, takeBack, err := t.adopt(text, p.Info.Name)
+	if err != nil {
+		return agentReport{}, err
+	}
+	// Which nodes a subscription has is only known now.
+	report, faults, err = t.faults(ctx, key, p, moved.Text)
+	if err == nil {
+		report, err = t.keep(ctx, p, moved.Text, report, faults)
+	}
+	if err != nil {
+		takeBack()
+		return agentReport{}, err
+	}
+	if moved.Text != text {
+		report.Tidied = &agentTidied{slices.Concat(moved.Sources.Created, moved.Sources.Reused),
+			slices.Concat(moved.RuleSets.Created, moved.RuleSets.Reused), moved.Removed}
+	}
+	return report, nil
+}
+
+// keep saves a text as the draft of a profile, unless there are faults in it.
+func (t agentTools) keep(ctx context.Context, p *v1.Profile, text string, report agentReport, faults []agentIssue) (agentReport, error) {
 	if len(faults) > 0 {
 		return agentReport{}, refusal(faults, "未保存")
 	}

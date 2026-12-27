@@ -167,11 +167,15 @@ func (s *Server) DeleteSource(_ context.Context, req *v1.DeleteSourceRequest) (*
 	if err != nil {
 		return nil, err
 	}
+	return &v1.DeleteSourceResponse{}, s.deleteSource(src)
+}
+
+func (s *Server) deleteSource(src *library.Source) error {
 	if err := s.library.Sources.Delete(src.ID); err != nil {
-		return nil, err
+		return err
 	}
 	slog.Info("已删除"+what(src.Spec.Kind), logSource(src)...)
-	return &v1.DeleteSourceResponse{}, nil
+	return nil
 }
 
 // RefreshSource downloads a subscription now.

@@ -126,11 +126,15 @@ func (s *Server) DeleteRuleSet(_ context.Context, req *v1.DeleteRuleSetRequest) 
 	if err != nil {
 		return nil, err
 	}
+	return &v1.DeleteRuleSetResponse{}, s.deleteRuleSet(set)
+}
+
+func (s *Server) deleteRuleSet(set *library.RuleSet) error {
 	if err := s.library.RuleSets.Delete(set.ID); err != nil {
-		return nil, err
+		return err
 	}
 	slog.Info("已删除规则集", logRuleSet(set)...)
-	return &v1.DeleteRuleSetResponse{}, nil
+	return nil
 }
 
 // RefreshRuleSet downloads a remote list now.

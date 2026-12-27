@@ -20,22 +20,31 @@ import (
 // the panel when asked.
 
 func (s *Server) Adopt(_ context.Context, req *v1.AdoptRequest) (*v1.AdoptResponse, error) {
-	return s.adopt([]byte(req.Text), req.Name, profile.Adopt, nil)
+	moved, _, err := s.adopt([]byte(req.Text), req.Name, profile.Adopt, nil)
+	return moved, err
 }
 
 // adopt moves what a config writes itself, with the nodes in a source of the
 // given name. A template takes rule sets the library has under the same name.
+// takeBack is for when nobody gets the config after all: the library loses
+// what it got for it, but for what has come into use since.
 func (s *Server) adopt(text []byte, name string, move func([]byte, profile.Library) (*profile.Adopted, error),
-	template *v1.TemplateSelection) (*v1.AdoptResponse, error) {
+	template *v1.TemplateSelection) (moved *v1.AdoptResponse, takeBack func(), err error) {
 	s.adopting.Lock()
 	defer s.adopting.Unlock()
 	sources, err := s.library.Sources.List()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	sets, err := s.library.RuleSets.List()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
+	}
+	var added []func() error
+	undo := func() {
+		for _, remove := range added {
+			remove()
+		}
 	}
 	lib := profile.Library{Nodes: name}
 	lib.Sources.Items = mapSlice(sources, func(e *library.Source) profile.Item[source.Spec] {
@@ -47,6 +56,7 @@ func (s *Server) adopt(text []byte, name string, move func([]byte, profile.Libra
 		if err != nil {
 			return "", fmt.Errorf("来源「%s」：%w", name, err)
 		}
+		added = append(added, func() error { return s.deleteSource(src) })
 		return src.ID, nil
 	}
 	lib.Sets.Items = mapSlice(sets, func(e *library.RuleSet) profile.Item[ruleset.Spec] {
@@ -58,6 +68,7 @@ func (s *Server) adopt(text []byte, name string, move func([]byte, profile.Libra
 		if err != nil {
 			return "", fmt.Errorf("规则集「%s」：%w", name, err)
 		}
+		added = append(added, func() error { return s.deleteRuleSet(set) })
 		return set.ID, nil
 	}
 	var chosen []profile.Item[source.Spec]
@@ -68,7 +79,7 @@ func (s *Server) adopt(text []byte, name string, move func([]byte, profile.Libra
 			}
 		}
 		if len(chosen) != len(template.SourceIds) {
-			return nil, badRequest("选用的节点来源已变化，请重新选择")
+			return nil, nil, badRequest("选用的节点来源已变化，请重新选择")
 		}
 		// They may have been edited since the last profile was made from it.
 		lib.Sets.Like = func(have, want profile.Item[ruleset.Spec]) bool {
@@ -79,14 +90,15 @@ func (s *Server) adopt(text []byte, name string, move func([]byte, profile.Libra
 	if err == nil && template != nil {
 		out.Text, err = profile.UseSources(out.Text, chosen)
 	}
-	if errors.Is(err, store.ErrStorage) {
-		return nil, err
-	}
 	if err != nil {
-		return nil, badRequest(err.Error())
+		undo()
+		if !errors.Is(err, store.ErrStorage) {
+			err = badRequest(err.Error())
+		}
+		return nil, nil, err
 	}
 	return &v1.AdoptResponse{Text: string(out.Text), Removed: out.Removed,
-		RuleSets: movedMessage("规则导入规则库", out.Sets), Sources: movedMessage("节点导入节点库", out.Sources)}, nil
+		RuleSets: movedMessage("规则导入规则库", out.Sets), Sources: movedMessage("节点导入节点库", out.Sources)}, undo, nil
 }
 
 func movedMessage(what string, m profile.Moved) *v1.Moved {
