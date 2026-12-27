@@ -204,8 +204,8 @@ export function RuleList({
   const outboundKind = useOutboundKind()
 
   // Latest values for the stable action callbacks.
-  const state = useRef({ entries, rows, selected })
-  state.current = { entries, rows, selected }
+  const state = useRef({ entries, rows, selected, outboundKind })
+  state.current = { entries, rows, selected, outboundKind }
 
   // -------------------------------------------------------------------------
   // Virtual list with the head of the current group at the top
@@ -317,24 +317,24 @@ export function RuleList({
       })
     const after = ({ entry }: { entry: RuleEntry | null }) => entry && goOn(entry)
     return {
-      select: setSelected,
       edit: (id) => {
         const entry = find(id)
-        if (readOnly || !entry) return
+        if (!entry) return
         setSelected(id)
-        if (entry.kind === 'rule' && splitRule(entry.raw).type === 'SUB-RULE')
-          showInYaml(entry.node)
-        else setEditing(entry)
+        const parts = entry.kind === 'rule' && splitRule(entry.raw)
+        if (parts && parts.type === 'SUB-RULE') {
+          if (state.current.outboundKind(parts) === 'list') openList(parts.outbound)
+          else showInYaml(entry.node)
+        } else if (!readOnly) setEditing(entry)
       },
       editSet: (set) => {
         navigate('/rulesets')
         request({ kind: 'ruleset', id: set.id })
       },
-      openList,
       toggle: (id) => {
         const was = find(id)
         if (!was) return
-        const what = was.kind === 'group' ? `分组「${was.name}」` : `规则 ${was.raw}`
+        const what = was.kind === 'group' ? `分组“${was.name}”` : `规则 ${was.raw}`
         const label = `${was.disabled ? '启用' : '停用'}${what}`
         after(
           change(label, id, (entry) => {
@@ -356,7 +356,7 @@ export function RuleList({
       },
       reroute: (id, outbound) => {
         after(
-          change(`规则出口变更为「${outbound}」`, id, (entry) => {
+          change(`规则出口改为“${outbound}”`, id, (entry) => {
             if (entry.kind === 'rule') entry.raw = rerouted(entry.raw, outbound)
             return entry
           }),
@@ -365,7 +365,7 @@ export function RuleList({
         requestAnimationFrame(focusList)
       },
       moveTop: (id) => {
-        const { entry } = change('移至顶部', id, (entry, entries) => {
+        const { entry } = change('移到顶部', id, (entry, entries) => {
           removeEntry(entries, entry)
           entries.unshift(entry)
           return entry
@@ -373,7 +373,7 @@ export function RuleList({
         show(entry)
       },
       moveEnd: (id) => {
-        const { entry } = change('移至末尾', id, (entry, entries) => {
+        const { entry } = change('移到末尾', id, (entry, entries) => {
           moveToEnd(entries, entry)
           return entry
         })
@@ -381,7 +381,7 @@ export function RuleList({
       },
       moveInto: (id, group) => {
         const name = group && find(group)
-        const label = name && name.kind === 'group' ? `移到分组「${name.name}」` : '移出分组'
+        const label = name && name.kind === 'group' ? `移到分组“${name.name}”` : '移出分组'
         const { entry } = change(label, id, (entry, entries) => {
           const to = group === null ? groupWith(entries, entry) : findEntry(entries, group)
           if (!to) return
@@ -401,9 +401,7 @@ export function RuleList({
         const stays = (r: Row) => r.id !== id && r.kind !== 'empty' && r.group?.id !== id
         const next = rows.slice(at).find(stays) ?? rows.slice(0, at).findLast(stays)
         const label =
-          was.kind === 'rule'
-            ? `删除规则 ${was.raw}`
-            : `${keep ? '取消' : '删除'}分组「${was.name}」`
+          was.kind === 'rule' ? `删除规则 ${was.raw}` : `${keep ? '取消' : '删除'}分组“${was.name}”`
         const { ok, entry } = change(label, id, (entry, entries) => {
           if (entry.kind === 'group' && keep) {
             const first = entry.rules[0]
@@ -422,13 +420,15 @@ export function RuleList({
             ? '已删除规则'
             : keep
               ? '已取消分组，规则仍在原来的位置'
-              : `已删除分组「${was.name}」${was.rules.length > 0 ? `和 ${formatCount(was.rules.length)} 条规则` : ''}`
+              : `已删除分组“${was.name}”${was.rules.length > 0 ? `和 ${formatCount(was.rules.length)} 条规则` : ''}`
         toast(said, undoable())
       },
-      fold: (id) =>
+      fold: (id) => {
+        setSelected(id)
         setFolds((folded) =>
           folded.includes(id) ? folded.filter((x) => x !== id) : [...folded, id],
-        ),
+        )
+      },
       menuClosed: (id, e) => {
         if (state.current.selected !== id) focusAfter(e)
       },
@@ -444,7 +444,7 @@ export function RuleList({
   const saveGroup = (name: string, note: string) => {
     if (editing?.kind === 'group') {
       const was = editing
-      const { ok, entry } = editRules(`编辑分组「${name}」`, (entries) => {
+      const { ok, entry } = editRules(`编辑分组“${name}”`, (entries) => {
         const group = findEntry(entries, was.id)
         if (group?.kind !== 'group') return
         if (name !== was.name) group.name = name
@@ -458,7 +458,7 @@ export function RuleList({
       setSelected(entry.id)
     } else if (editing?.kind === 'new-group') {
       const { from } = editing
-      const { ok, entry } = editRules(`新建分组「${name}」`, (entries) => {
+      const { ok, entry } = editRules(`新建分组“${name}”`, (entries) => {
         const group = newRuleGroup(name, note)
         const rule = from === null ? null : findEntry(entries, from)
         if (rule?.kind === 'rule') groupFrom(entries, rule, group)
@@ -480,7 +480,7 @@ export function RuleList({
   /** Moves an entry to where it lands. */
   const place = (moved: RuleEntry | undefined, at: ReturnType<typeof landing>) => {
     if (!at || !moved || isPinned(moved)) return
-    const label = moved.kind === 'group' ? `移动分组「${moved.name}」` : `移动规则 ${moved.raw}`
+    const label = moved.kind === 'group' ? `移动分组“${moved.name}”` : `移动规则 ${moved.raw}`
     const { entry } = editRules(label, (entries) => {
       const [entry, to] = [findEntry(entries, moved.id), findEntry(entries, at.to.id)]
       if (!entry || !to) return
@@ -629,19 +629,13 @@ export function RuleList({
   if (entries.length === 0) {
     return (
       <>
-        <Empty icon={<ListPlusIcon />} title="暂无分流规则">
-          输入域名并选择出口。
-        </Empty>
+        <Empty icon={<ListPlusIcon />} title="还没有规则" />
         {dialogs}
       </>
     )
   }
   if (rows.length === 0) {
-    return (
-      <Empty icon={<SearchXIcon />} title="未找到匹配的规则">
-        可按域名、规则集、出口、备注或分组名称搜索。
-      </Empty>
-    )
+    return <Empty icon={<SearchXIcon />} title="没有匹配的规则" />
   }
 
   const virtual = virtualizer.getVirtualItems()
@@ -775,8 +769,7 @@ function NoMatch() {
   return (
     <div className="flex flex-wrap items-center gap-2 border-t border-dashed bg-warning/5 px-4 py-3 text-sm">
       <span className="text-muted-foreground">
-        未设置默认规则（MATCH），未匹配的连接将
-        <strong className="font-medium text-foreground">直连</strong>。
+        没有默认规则，其余连接会<strong className="font-medium text-foreground">直连</strong>。
       </span>
       <div className="ml-auto flex items-center gap-2">
         <OutboundPicker

@@ -24,7 +24,7 @@ export const BUILTIN_HINT = new Map([
   ['REJECT-DROP', '静默丢弃'],
   ['PASS', '跳过，继续匹配'],
   ['PASS-RULE', '子规则内跳过'],
-  ['COMPATIBLE', '兼容占位'],
+  ['COMPATIBLE', '与 DIRECT 相同'],
 ])
 
 /** Those that few have a use for: offered to nobody, and kept where they are. */
@@ -132,7 +132,7 @@ export function OutboundPicker({
         <Command label="搜索出口" defaultValue={at}>
           <CommandInput placeholder="搜索…" />
           <CommandList className={onSelectMany ? 'max-h-[min(40dvh,20rem)]' : undefined}>
-            <CommandEmpty>未找到匹配的出口</CommandEmpty>
+            <CommandEmpty>没有匹配的出口</CommandEmpty>
             {clearable && (
               <CommandGroup>
                 <CommandItem value="none" keywords={[placeholder]} onSelect={() => pick('')}>

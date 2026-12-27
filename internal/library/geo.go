@@ -173,7 +173,7 @@ func (l *Library) GeoCopy(ctx context.Context, name string) (*store.Snapshot, er
 	case sn != nil && sn.Error != "":
 		return nil, errors.New("下载失败：" + sn.Error)
 	}
-	return nil, errors.New("尚未下载完成")
+	return nil, errors.New("还没有下载完成")
 }
 
 // GeoFile is Mio's copy of a database with what is in it, which can be tens of

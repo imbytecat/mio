@@ -84,6 +84,8 @@ export type Source = SourceSpec & Fields<sources.Source, 'spec' | 'state'> & { s
 export type Region = Fields<sources.Region>
 export type Skipped = Optional<Fields<sources.Skipped>, 'line'>
 export interface SourcePreview {
+  /** What a subscription calls itself, if it does. */
+  title: string
   state: SourceState
   nodes: PreviewNode[]
   skipped: Skipped[]

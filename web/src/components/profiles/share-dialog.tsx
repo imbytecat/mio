@@ -14,23 +14,21 @@ import {
 } from '@/components/ui/dialog'
 import { copyText } from '@/lib/clipboard'
 import { queries } from '@/lib/query'
-import { formatCount, quoted, saveYAML, yamlFileName } from '@/lib/utils'
+import { formatCount, quotedFew, saveYAML, yamlFileName } from '@/lib/utils'
 
 import { shareable, type ShareReport } from './share'
 
 /** What sharing took out, in a few lines. */
 function summarize(report: ShareReport): string[] {
   const out: string[] = []
-  if (report.slots.length > 0)
-    out.push(`仅保留来源名称（${quoted(report.slots)}），导入后需重新关联`)
-  if (report.ruleSets.length > 0)
-    out.push(`包含 ${report.ruleSets.length} 个规则集，导入时将添加到接收方的规则库`)
+  if (report.slots.length > 0) out.push(`节点来源只保留名称：${quotedFew(report.slots, '个')}`)
+  if (report.ruleSets.length > 0) out.push(`包含 ${report.ruleSets.length} 个规则集`)
   if (report.nodes.length > 0)
     out.push(`已移除直接写在配置里的 ${formatCount(report.nodes.length)} 个节点`)
   if (report.named.length > 0)
-    out.push(`已移除对 ${formatCount(report.named.length)} 个节点的直接引用`)
+    out.push(`已从策略组和规则中移除 ${formatCount(report.named.length)} 个节点`)
   if (report.removed.length > 0) out.push(`已移除 ${report.removed.join('、')}`)
-  out.push('保留策略组、分流规则、DNS 设置和注释')
+  out.push('包含策略组、规则、DNS 设置和注释')
   return out
 }
 
@@ -56,10 +54,8 @@ function Shared({ name, text }: { name: string; text: string }) {
   return (
     <>
       <DialogHeader>
-        <DialogTitle>分享「{name}」</DialogTitle>
-        <DialogDescription>
-          分享前请检查副本中的地址和规则。接收方可通过「新建配置」导入文件或粘贴 YAML。
-        </DialogDescription>
+        <DialogTitle>分享“{name}”</DialogTitle>
+        <DialogDescription>对方可以在“新建配置”中导入。</DialogDescription>
       </DialogHeader>
       {shared === undefined ? (
         <Awaiting of={[ruleSets, inspection]} className="py-10" />
@@ -92,7 +88,7 @@ function Shared({ name, text }: { name: string; text: string }) {
           </div>
         </div>
       ) : (
-        <p className="text-sm text-destructive">YAML 语法错误，请修复后再分享。</p>
+        <p className="text-sm text-destructive">YAML 语法有误，修复后才能分享。</p>
       )}
       <DialogFooter>
         <Button
@@ -103,10 +99,7 @@ function Shared({ name, text }: { name: string; text: string }) {
           <DownloadIcon />
           下载文件
         </Button>
-        <Button
-          disabled={!shared}
-          onClick={() => shared && void copyText(shared.yaml, '已复制配置副本')}
-        >
+        <Button disabled={!shared} onClick={() => shared && void copyText(shared.yaml, '已复制')}>
           <CopyIcon />
           复制
         </Button>

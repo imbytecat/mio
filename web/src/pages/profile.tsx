@@ -43,7 +43,7 @@ const HistoryPage = lazy(() => import('./history').then((m) => ({ default: m.His
 function Missing({ id }: { id: string }) {
   useEffect(() => {
     const { profileId, name } = useEditor.getState()
-    if (profileId === id) toast(`「${name}」已在其他地方删除`)
+    if (profileId === id) toast(`“${name}”已在其他地方删除`)
     forgetProfile(id)
     navigate('/', { replace: true })
   }, [id])
@@ -100,7 +100,7 @@ export function ProfileRoutes({ id }: { id: string }) {
     let cancelled = false
     const show = async () => {
       if (from === p.id) {
-        if (await syncProfile(snapshot)) toast('草稿已在其他地方修改，已载入最新内容', undoable())
+        if (await syncProfile(snapshot)) toast('配置已在其他地方修改，已载入最新内容', undoable())
         return
       }
       // Save what is pending for the profile we are leaving first.

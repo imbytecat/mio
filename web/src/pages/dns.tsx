@@ -30,9 +30,9 @@ const MODES: Option<Mode>[] = [
 ]
 
 const MODE_HINT: Record<Mode, string> = {
-  'fake-ip': '分配 Fake IP 并记录域名映射，连接时按域名匹配规则。',
-  'redir-host': '返回真实 IP 并记录域名映射，用于规则匹配。',
-  normal: '仅解析域名，不记录映射。透明代理模式下可能无法匹配域名规则。',
+  'fake-ip': '先返回 Fake IP，连接时按域名匹配规则',
+  'redir-host': '返回真实 IP，并记下域名用于匹配规则',
+  normal: '只解析域名，透明代理时可能匹配不到域名规则',
 }
 
 type FilterMode = 'blacklist' | 'whitelist' | 'rule'
@@ -44,9 +44,9 @@ const FILTER_MODES: Option<FilterMode>[] = [
 ]
 
 const FILTER_HINT: Record<FilterMode, string> = {
-  blacklist: '列表中的域名返回真实 IP，其余域名使用 Fake IP。',
-  whitelist: '仅为列表中的域名分配 Fake IP。',
-  rule: '按规则顺序决定返回 Fake IP 或真实 IP。',
+  blacklist: '列表中的域名返回真实 IP，其余域名使用 Fake IP',
+  whitelist: '只有列表中的域名使用 Fake IP',
+  rule: '按顺序匹配规则，决定使用 Fake IP 还是真实 IP',
 }
 
 type Cache = 'lru' | 'arc'
@@ -84,7 +84,7 @@ function Intro({ onManual }: { onManual: () => void }) {
           </div>
         }
       >
-        当前使用系统 DNS。应用推荐设置后启用内置 DNS 和加密查询。
+        设备现在使用系统 DNS。
       </Empty>
       <div className="px-6 pb-8">
         <div className="mx-auto max-w-md rounded-lg bg-muted/50 px-4 py-3 text-xs leading-relaxed text-muted-foreground">
@@ -130,7 +130,7 @@ function FakeIP() {
         <ListRow
           path={dns('fake-ip-filter')}
           label="Fake IP 过滤规则"
-          hint="按顺序匹配，例如 GEOSITE,cn,real-ip。可使用 MATCH,fake-ip 作为默认规则"
+          hint="按顺序匹配，最后可以用 MATCH,fake-ip 匹配其余域名"
           // What there is without one are domains, which are no rules.
           def={[]}
           placeholder="添加，如 DOMAIN-SUFFIX,lan,real-ip"
@@ -177,54 +177,58 @@ function Form() {
         <TextRow
           path={dns('listen')}
           label="DNS 监听地址"
-          hint="对其他设备提供 DNS 服务的监听地址，例如 0.0.0.0:1053"
+          hint="供其他设备使用，如 0.0.0.0:1053"
           placeholder="未启用"
         />
       </Section>
 
-      <Section id="dns.servers" title="DNS 服务器" description="并发查询组内服务器，采用首个响应">
+      <Section
+        id="dns.servers"
+        title="DNS 服务器"
+        description="同时查询同一组的服务器，使用最先返回的结果"
+      >
         <ListRow
           path={dns('nameserver')}
           label="主 DNS 服务器"
-          hint="用于未指定解析策略的域名"
+          hint="用于没有单独指定服务器的域名"
           placeholder="添加，如 https://dns.alidns.com/dns-query"
         />
         <MapRow
           path={dns('nameserver-policy')}
           label="域名解析策略"
-          hint="为指定的域名换用其他服务器。写得更精确的域名优先，geosite 等分类按顺序匹配"
+          hint="为指定的域名使用其他服务器。更精确的域名优先，geosite 等分类按顺序匹配"
           keyPlaceholder="geosite:cn 或 +.example.com"
           valuePlaceholder="服务器，多个用逗号分隔"
         />
         <ListRow
           path={dns('proxy-server-nameserver')}
           label="代理节点 DNS"
-          hint="用于解析代理节点的域名，留空时遵循域名解析策略及主、回退 DNS 设置"
+          hint="用于解析节点服务器的域名，留空时和其他域名一样解析"
           placeholder="添加，如 https://doh.pub/dns-query"
         />
         <ListRow
           path={dns('direct-nameserver')}
           label="直连 DNS"
-          hint="用于直连出口的域名解析，留空时遵循域名解析策略及主、回退 DNS 设置"
+          hint="用于解析直连的域名，留空时和其他域名一样解析"
           placeholder="添加，如 system"
         />
         {direct.length > 0 && (
           <SwitchRow
             path={dns('direct-nameserver-follow-policy')}
             label="直连 DNS 遵循解析策略"
-            hint="直连查询优先匹配「域名解析策略」"
+            hint="直连的域名也先匹配“域名解析策略”"
           />
         )}
         <ListRow
           path={dns('default-nameserver')}
           label="默认 DNS 服务器"
-          hint="用于解析上游 DNS 服务器的域名，须指定 IP 地址"
+          hint="用于解析上面这些服务器的域名，只能使用 IP 地址"
           placeholder="添加，如 223.5.5.5"
         />
         <ListRow
           path={dns('fallback')}
           label="回退 DNS 服务器"
-          hint="主 DNS 解析结果符合回退条件时使用"
+          hint="主 DNS 的结果符合回退条件时使用"
           placeholder="添加，如 https://1.1.1.1/dns-query"
         />
       </Section>
@@ -236,12 +240,12 @@ function Form() {
         defaultOpen={fallback.length > 0}
       >
         {fallback.length === 0 && (
-          <SectionNotice tone="info">尚未配置回退 DNS 服务器，过滤条件暂不生效。</SectionNotice>
+          <SectionNotice tone="info">还没有回退 DNS 服务器，这些条件不生效。</SectionNotice>
         )}
         <SwitchRow
           path={dns('fallback-filter', 'geoip')}
           label="GeoIP 过滤"
-          hint="IP 归属地不匹配时使用回退 DNS"
+          hint="解析出的 IP 不属于下面的地区时使用回退 DNS"
         />
         <TextRow
           path={dns('fallback-filter', 'geoip-code')}
@@ -251,19 +255,19 @@ function Form() {
         <ListRow
           path={dns('fallback-filter', 'ipcidr')}
           label="回退 IP 网段"
-          hint="解析结果位于指定网段时使用回退 DNS"
+          hint="解析出的 IP 位于这些网段时使用回退 DNS"
           placeholder="添加，如 240.0.0.0/4"
         />
         <ListRow
           path={dns('fallback-filter', 'domain')}
           label="回退域名"
-          hint="匹配的域名仅使用回退 DNS"
+          hint="这些域名只使用回退 DNS"
           placeholder="添加，如 +.google.com"
         />
         <ListRow
           path={dns('fallback-filter', 'geosite')}
           label="回退分类"
-          hint="这些 GeoSite 分类中的域名仅使用回退 DNS"
+          hint="这些 GeoSite 分类中的域名只使用回退 DNS"
           placeholder="添加，如 gfw"
         />
       </Section>
@@ -272,15 +276,11 @@ function Form() {
         <SwitchRow
           path={dns('respect-rules')}
           label="遵循分流规则"
-          hint="DNS 查询也按分流规则选择出口，减少 DNS 泄漏。需要同时填写「代理节点 DNS」"
+          hint="DNS 查询也按规则选择出口，需要同时填写“代理节点 DNS”"
         />
-        <SwitchRow path={dns('use-hosts')} label="使用 Hosts" hint="先查「通用设置」中的 Hosts" />
+        <SwitchRow path={dns('use-hosts')} label="使用 Hosts" hint="先查“通用设置”中的 Hosts" />
         <SwitchRow path={dns('use-system-hosts')} label="使用系统 Hosts" hint="如 /etc/hosts" />
-        <SwitchRow
-          path={dns('prefer-h3')}
-          label="DoH 优先使用 HTTP/3"
-          hint="服务器支持时使用 HTTP/3 查询"
-        />
+        <SwitchRow path={dns('prefer-h3')} label="DoH 优先使用 HTTP/3" />
         <ChoiceRow
           path={dns('cache-algorithm')}
           label="缓存算法"

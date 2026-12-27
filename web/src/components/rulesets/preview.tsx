@@ -167,7 +167,7 @@ function Entries({ view, searching }: { view: RuleSetView; searching: boolean })
   if (rows.length === 0) {
     return (
       <Placeholder>
-        {searching ? '未找到匹配的规则。' : '没有可以使用的规则，请查看「跳过」中的原因。'}
+        {searching ? '没有匹配的规则。' : '没有可以使用的规则，请查看“跳过”中的原因。'}
       </Placeholder>
     )
   }
@@ -205,8 +205,7 @@ function Entries({ view, searching }: { view: RuleSetView; searching: boolean })
       </div>
       {view.matched > rows.length && (
         <p className="text-xs text-muted-foreground">
-          只显示前 {formatCount(rows.length)} 条，共 {formatCount(view.matched)}{' '}
-          条，其余可以通过搜索查看。
+          只显示前 {formatCount(rows.length)} 条，共 {formatCount(view.matched)} 条，其余可以搜索
         </p>
       )}
     </>
@@ -223,14 +222,14 @@ function SkippedGroup({ kind, reason, count, lines }: RuleSetView['skipped'][num
         <span className="min-w-0 flex-1">{reason}</span>
         <span className="text-xs text-muted-foreground tabular-nums">{formatCount(count)} 行</span>
       </div>
-      <LinesLeftOut lines={lines} count={count} hint="，可通过搜索查看" />
+      <LinesLeftOut lines={lines} count={count} hint="，可以搜索" />
     </div>
   )
 }
 
 function Skipped({ view, searching }: { view: RuleSetView; searching: boolean }) {
   if (view.skipped.length === 0) {
-    return <Placeholder>{searching ? '未找到匹配的行。' : '没有跳过任何内容。'}</Placeholder>
+    return <Placeholder>{searching ? '没有匹配的行。' : '没有跳过任何内容。'}</Placeholder>
   }
   return (
     <div className="grid min-h-0 flex-1 grid-cols-1 content-start gap-2 overflow-y-auto overscroll-contain">

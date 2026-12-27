@@ -87,9 +87,9 @@ rules: ["MATCH,DIRECT"]
   it('names the node that is in it', () => {
     const doc = parseDoc(config)
     expect(referencesTo(doc, 'net').map((r) => r.where)).toEqual([
-      'DNS 服务器「ts://net」',
-      'DNS 服务器「tls://1.1.1.1」',
-      'DNS 服务器「tailscale://net/」',
+      'DNS 服务器“ts://net”',
+      'DNS 服务器“tls://1.1.1.1”',
+      'DNS 服务器“tailscale://net/”',
     ])
     expect(edit(config, (d, shared) => renameOutbound(d, shared, 'net', '家'))).toBe(
       config.replaceAll('net', '家'),
@@ -128,11 +128,11 @@ rules: ["MATCH,G"]
 
   it('counts for each of them', () => {
     expect(referencesTo(parseDoc(config), 'G').map((r) => r.where)).toEqual([
-      '节点「A」的前置代理',
-      '「a」的下载出口',
-      '「b」的下载出口',
-      '策略组「甲」的成员',
-      '策略组「乙」的成员',
+      '节点“A”的前置代理',
+      '“a”的下载出口',
+      '“b”的下载出口',
+      '策略组“甲”的成员',
+      '策略组“乙”的成员',
       '规则 #1',
     ])
   })

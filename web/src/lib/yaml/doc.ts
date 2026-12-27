@@ -158,7 +158,7 @@ export function textsOf(text: string, pick: (doc: Doc) => YAMLMap[]): string[] {
 }
 
 export function root(doc: Doc): YAMLMap {
-  if (!isMap(doc.contents)) throw new Error('配置顶层必须为键值映射')
+  if (!isMap(doc.contents)) throw new Error('配置顶层应为键值映射')
   return doc.contents as YAMLMap
 }
 

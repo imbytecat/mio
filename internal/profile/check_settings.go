@@ -48,10 +48,10 @@ func (in *inspector) look(f form, key, n *yaml.Node, path []any) {
 	if f == nil || tree.IsNull(n) {
 		return
 	}
-	needs := func(want string) { in.add("error", key.Line, path, nil, " 需要是"+spaced(want)) }
+	needs := func(want string) { in.add("error", key.Line, path, nil, " 应为"+spaced(want)) }
 	isMapping := func() bool {
 		if n.Kind != yaml.MappingNode {
-			needs("一组键值")
+			needs("键值映射")
 		}
 		return n.Kind == yaml.MappingNode
 	}
@@ -88,9 +88,9 @@ func (in *inspector) look(f form, key, n *yaml.Node, path []any) {
 			if f.key != nil {
 				name, ok := f.key.read(key.Value)
 				if same, twice := first[name]; !ok {
-					in.add("error", key.Line, path, []any{key.Value}, " 中的「"+key.Value+"」需要是"+spaced(f.key.name))
+					in.add("error", key.Line, path, []any{key.Value}, " 中的“"+key.Value+"”应为"+spaced(f.key.name))
 				} else if twice && same != key.Value {
-					in.add("error", key.Line, path, []any{key.Value}, " 中的「"+key.Value+"」与「"+same+"」是同一个名称")
+					in.add("error", key.Line, path, []any{key.Value}, " 中的“"+key.Value+"”与“"+same+"”是同一个名称")
 				} else {
 					first[name] = key.Value
 				}
@@ -113,11 +113,11 @@ func (in *inspector) look(f form, key, n *yaml.Node, path []any) {
 			if !single {
 				in.look(f.of, item, item, behind(path, i))
 			} else if want := one.wants(item, in.loose); want != "" {
-				part := " 中的「" + item.Value + "」"
+				part := " 中的“" + item.Value + "”"
 				if item.Kind != yaml.ScalarNode {
 					part = " 的第 " + strconv.Itoa(i+1) + " 项"
 				}
-				in.add(one.level(item), item.Line, path, []any{i}, part+"需要是"+spaced(want)+one.or(item))
+				in.add(one.level(item), item.Line, path, []any{i}, part+"应为"+spaced(want)+one.or(item))
 			}
 		}
 	case either:
@@ -128,7 +128,7 @@ func (in *inspector) look(f form, key, n *yaml.Node, path []any) {
 		}
 	case scalar:
 		if want := f.wants(n, in.loose); want != "" {
-			in.add(f.level(n), key.Line, path, nil, " 需要是"+spaced(want)+f.or(n))
+			in.add(f.level(n), key.Line, path, nil, " 应为"+spaced(want)+f.or(n))
 		}
 	case gone:
 		in.add("warning", key.Line, path, nil, " 不起作用，"+string(f))
@@ -242,7 +242,7 @@ func (d *checker) settings() {
 		if used, ok := held[key.Value]; !ok || len(path) > 1 {
 			in.add("warning", key.Line, path, nil, " "+unlike(key.Value, "设置", slices.Sorted(maps.Keys(others))))
 		} else if !used {
-			in.add("warning", key.Line, path, nil, " 中的锚点未被引用，不会写入输出")
+			in.add("warning", key.Line, path, nil, " 中的锚点没有被使用，不会写入生成的配置")
 		}
 	}
 	for key, value := range tree.Pairs(d.c.root) {
@@ -251,7 +251,7 @@ func (d *checker) settings() {
 		case !known:
 			in.unknown([]any{key.Value}, key, settings)
 		case key.Value == geoSetting:
-			d.adoptable(key.Line, "GEO 数据库由 Mio 统一下载，地址在规则库中设置，配置中不需要 "+geoSetting, geoSetting)
+			d.adoptable(key.Line, "GEO 数据库由 Mio 下载，地址在规则库中设置，这里不需要 "+geoSetting, geoSetting)
 		default:
 			in.loose = key.Value == "listeners"
 			in.look(of, key, value, []any{key.Value})
@@ -282,7 +282,7 @@ func (d *checker) settings() {
 		}
 	}
 	if n := d.c.setting("external-ui"); !empty(n) && !filepath.IsLocal(n.Value) {
-		d.add("warning", n.Line, "面板目录（external-ui）在 Mihomo 的配置目录之外时，Mihomo 会拒绝加载这份配置，除非在设备上用环境变量 SAFE_PATHS 允许这个目录", "external-ui")
+		d.add("warning", n.Line, "面板目录（external-ui）在 Mihomo 的配置目录之外，设备上的环境变量 SAFE_PATHS 允许它时才能加载这份配置", "external-ui")
 	}
 }
 
@@ -352,7 +352,7 @@ func (d *checker) listeners() {
 			continue
 		}
 		name, typ := textOf(tree.Lookup(l, "name")), textOf(tree.Lookup(l, "type"))
-		who := "监听器「" + name + "」"
+		who := "监听器“" + name + "”"
 		if name == "" {
 			who = joined("listeners", i)
 		}
@@ -364,7 +364,7 @@ func (d *checker) listeners() {
 		case typ == "":
 			d.add("error", l.Line, who+"缺少 type", "listeners", i, "type")
 		case !slices.Contains(listenerTypes, typ):
-			d.add("warning", l.Line, who+"的类型「"+typ+"」"+unlike(typ, "类型", listenerTypes), "listeners", i, "type")
+			d.add("warning", l.Line, who+"的类型“"+typ+"”"+unlike(typ, "类型", listenerTypes), "listeners", i, "type")
 		}
 	}
 }
@@ -383,7 +383,7 @@ func (d *checker) hosts() {
 			continue
 		}
 		if slices.ContainsFunc(list, func(n *yaml.Node) bool { return !isAddress(n.Value) }) {
-			d.add("error", key.Line, "hosts."+key.Value+" 填写多个值时，都需要是 IP 地址", "hosts", key.Value)
+			d.add("error", key.Line, "hosts."+key.Value+" 填写多个值时，都应为 IP 地址", "hosts", key.Value)
 		}
 	}
 	for _, way := range other.loops(names) {
@@ -431,18 +431,18 @@ func (d *checker) servers() {
 			return
 		}
 		if srv.Unknown != "" {
-			d.add("warning", n.Line, fmt.Sprintf("DNS 服务器「%s」的参数 %s 无法识别，不会生效", n.Value, srv.Unknown), path...)
+			d.add("warning", n.Line, fmt.Sprintf("DNS 服务器“%s”的参数 %s 无法识别，不会生效", n.Value, srv.Unknown), path...)
 		}
 		if _, known := d.outbounds[srv.Host]; srv.ofNode() && known && !d.c.answers(srv) {
-			d.add("error", n.Line, fmt.Sprintf("DNS 服务器「%s」需要一个 %s 节点，「%s」不是", n.Value, node.TypeName(srv.Type), srv.Host), path...)
+			d.add("error", n.Line, fmt.Sprintf("DNS 服务器“%s”需要一个 %s 节点，“%s”不是", n.Value, node.TypeName(srv.Type), srv.Host), path...)
 		} else if srv.ofNode() {
-			d.outbound(srv.Host, n.Line, fmt.Sprintf("DNS 服务器「%s」的节点「%s」不存在", n.Value, srv.Host), path...)
+			d.outbound(srv.Host, n.Line, fmt.Sprintf("DNS 服务器“%s”的节点“%s”不存在", n.Value, srv.Host), path...)
 		}
 		if d.outbounds[srv.Interface] != "" {
-			d.add("error", n.Line, fmt.Sprintf("DNS 服务器「%s」的网卡「%s」与%s重名，Mihomo 会使用后者", n.Value, srv.Interface, kindNames[d.outbounds[srv.Interface]]), path...)
+			d.add("error", n.Line, fmt.Sprintf("DNS 服务器“%s”的网卡“%s”与%s重名，Mihomo 会使用后者", n.Value, srv.Interface, kindNames[d.outbounds[srv.Interface]]), path...)
 		}
 		if srv.Outbound != "" && srv.Outbound != byRules {
-			msg := fmt.Sprintf("DNS 服务器「%s」的出口「%s」不存在", n.Value, srv.Outbound)
+			msg := fmt.Sprintf("DNS 服务器“%s”的出口“%s”不存在", n.Value, srv.Outbound)
 			if len(d.pending) == 0 {
 				msg += "。如果这是网卡的名称，请写成 #" + interfaceParam + "=" + srv.Outbound
 			}
@@ -466,6 +466,6 @@ func (d *checker) tun() {
 		d.add("error", mtu.Line, why, "tun", "mtu")
 	}
 	if name := d.c.setting("tun", "device"); !empty(name) && (len(name.Value) > 15 || strings.ContainsAny(name.Value, "/: \t")) {
-		d.add("warning", name.Line, fmt.Sprintf("网卡名称「%s」不能在 Linux 上使用：最多 15 个字节，不能包含空格、斜杠和冒号", name.Value), "tun", "device")
+		d.add("warning", name.Line, fmt.Sprintf("网卡名称“%s”不能在 Linux 上使用：最多 15 个字节，不能包含空格、斜杠和冒号", name.Value), "tun", "device")
 	}
 }

@@ -26,13 +26,7 @@ import { useFound } from '@/store/inspect'
 
 import { shows } from './fields'
 import { MembersSections } from './group-members'
-import {
-  AdvancedSettings,
-  DefaultSection,
-  TestSection,
-  testsMembers,
-  TypeChoice,
-} from './group-settings'
+import { AdvancedSettings, TypeChoice } from './group-settings'
 import { UsageSection } from './group-usage'
 import {
   dialingThrough,
@@ -68,10 +62,9 @@ export function GroupEditor({
 
   // What comes of a filter shows as it is typed.
   const [typed, setTyped] = useState<Filters>({})
-  const typing = Object.keys(typed).length > 0
   const next = useMemo(
-    () => (typing ? withFilters(text, group, typed) : text),
-    [typing, text, group, typed],
+    () => (Object.keys(typed).length > 0 ? withFilters(text, group, typed) : text),
+    [text, group, typed],
   )
   const found = useFound(next)
   const said = diagnosticsAt(found?.diagnostics ?? [], 'proxy-groups', group.index)
@@ -97,14 +90,14 @@ export function GroupEditor({
     const dialing = isSole(doc, group.name)
       ? [...dialingThrough(doc, nodes ?? [], group.name).values()].flat()
       : []
-    const renamed = change(`策略组「${group.name}」重命名为「${name}」`, (d, shared) =>
+    const renamed = change(`策略组“${group.name}”重命名为“${name}”`, (d, shared) =>
       renameGroup(d, shared, group, name),
     )
     if (!renamed) return
     onRenamed(name)
     if (dialing.length > 0)
-      toast.warning(`节点库中的${quotedFew(dialing, '个节点')}仍以「${group.name}」为前置代理`, {
-        description: '发布前需要在节点库中修改。',
+      toast.warning(`节点库中的${quotedFew(dialing, '个节点')}仍以“${group.name}”为前置代理`, {
+        description: '发布前请在节点库中修改',
         ...undoable(),
       })
   }
@@ -126,7 +119,7 @@ export function GroupEditor({
             value={group.name}
             disabled={readOnly}
             aria-label="策略组名称"
-            placeholder="输入策略组名称"
+            placeholder="策略组名称"
             validate={(v) => nameProblem(doc, v, group.name, known)}
             onCommit={rename}
             className="h-9 border-transparent bg-transparent px-2 text-lg font-semibold tracking-tight shadow-none hover:border-input disabled:opacity-100"
@@ -169,7 +162,6 @@ export function GroupEditor({
           list={list}
           errors={errors}
           broken={broken}
-          typing={typing}
           onDraft={(key, text) =>
             setTyped(({ ...filters }) => {
               if (text === null) delete filters[key]
@@ -178,10 +170,8 @@ export function GroupEditor({
             })
           }
         />
-        {group.type === 'select' && <DefaultSection group={group} list={list} />}
-        {testsMembers(group) && <TestSection group={group} />}
       </fieldset>
-      <AdvancedSettings group={group} problems={problems} />
+      <AdvancedSettings group={group} list={list} problems={problems} />
       <UsageSection name={group.name} />
     </div>
   )

@@ -67,10 +67,10 @@ func (s *Set) OnlyAddresses() bool {
 
 // What is a part of a config rather than a set.
 var refusals = map[string]string{
-	rule.Match:      "规则集不支持默认规则（MATCH / FINAL）",
-	"RULE-SET":      "规则集不支持嵌套引用",
-	rule.SrcRuleSet: "规则集不支持嵌套引用",
-	"SUB-RULE":      "规则集不支持嵌套引用",
+	rule.Match:      "规则集中不能有默认规则（MATCH、FINAL）",
+	"RULE-SET":      "规则集中不能使用其他规则集",
+	rule.SrcRuleSet: "规则集中不能使用其他规则集",
+	"SUB-RULE":      "规则集中不能使用子规则",
 }
 
 // refused says why no set can have a rule, text being how it is written;

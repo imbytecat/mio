@@ -126,7 +126,7 @@ function AssignSource({
         )}
         <DropdownMenuItem onSelect={onAdd}>
           <PlusIcon />
-          新的节点…
+          新的订阅或节点
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
@@ -173,7 +173,7 @@ function Row({
   const remote = source?.kind === 'subscription'
   const inline = provider.id === null
   const menu = (items?: ReactNode) => (
-    <MoreMenu label={`管理「${name}」`}>
+    <MoreMenu label={`管理“${name}”`}>
       {items}
       <DropdownMenuItem onSelect={() => showInYaml(node)}>
         <SquareCodeIcon />在 YAML 中查看
@@ -190,7 +190,7 @@ function Row({
       {...row}
       data-provider={name}
       className={dragging ? DRAGGED : ''}
-      lead={sortable && <Grip grip={grip} label={`调整「${name}」的顺序`} />}
+      lead={sortable && <Grip grip={grip} label={`调整“${name}”的顺序`} />}
       icon={!source ? CircleDashedIcon : source.kind === 'subscription' ? GlobeIcon : ServerIcon}
       name={name}
       marks={
@@ -207,9 +207,9 @@ function Row({
         ) : (
           <span className="text-warning">
             {inline
-              ? '直接写在配置里，需要放入节点库'
+              ? '直接写在配置里，请移到节点库'
               : provider.id === ''
-                ? '等待选择来源，选好后策略组和规则照常使用'
+                ? '还没有选择订阅或节点'
                 : '来源已不在节点库中，请重新选择'}
           </span>
         )
@@ -293,7 +293,7 @@ export function SourceList({
     <SortableList
       ids={shown.map((p) => p.name)}
       onMove={(from, to) =>
-        change(`移动「${shown[from]!.name}」`, (d) => {
+        change(`移动“${shown[from]!.name}”`, (d) => {
           const items = mapOf(d, 'proxy-providers')?.items ?? []
           const place = (at: number) => items.findIndex((p) => keyOf(p.key) === shown[at]!.name)
           move(items, place(from), place(to))

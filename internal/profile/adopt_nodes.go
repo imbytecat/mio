@@ -36,20 +36,20 @@ func unadoptableProvider(p ProxyProvider) string {
 	switch p.Type {
 	case "http":
 		if strings.HasPrefix(p.URL, source.Scheme) {
-			return "的节点来源地址无效"
+			return "的地址无效"
 		}
 		if !validURL(p.URL) {
-			return "需要完整的 HTTP 或 HTTPS 订阅地址"
+			return "的地址需要以 http:// 或 https:// 开头"
 		}
 	case "inline":
 		if len(p.Payload) == 0 {
-			return "中无可用节点"
+			return "中没有可用的节点"
 		}
 		if why := unadoptableNodes(p.Payload); why != "" {
 			return "中" + why
 		}
 	case "file":
-		return "为设备本地文件，Mio 无法读取"
+		return "是设备上的文件，Mio 无法读取"
 	case "":
 		return "缺少 type（http 或 inline）"
 	default:
@@ -81,10 +81,10 @@ func unadoptableProxies(proxies []Proxy) []string {
 		case p.Err != "":
 			out[i] = p.problem()
 		case slices.Contains(builtins, p.Name):
-			out[i] = "节点不能命名为内置出口「" + p.Name + "」"
+			out[i] = "节点不能命名为内置出口“" + p.Name + "”"
 		case named[p.Name] > 1:
 			// Nobody can tell which of them the config means.
-			out[i] = "节点名称「" + p.Name + "」重复"
+			out[i] = "节点名称“" + p.Name + "”重复"
 		}
 	}
 	return out
@@ -98,7 +98,7 @@ func unadoptableNodes(nodes []Proxy) string {
 		case n.Err != "":
 			return n.problem()
 		case seen[n.Name]:
-			return "节点名称「" + n.Name + "」重复"
+			return "节点名称“" + n.Name + "”重复"
 		}
 		seen[n.Name] = true
 	}
@@ -110,7 +110,7 @@ func (p Proxy) problem() string {
 	if p.Name == "" {
 		return "有一项：" + p.Err
 	}
-	return "节点「" + p.Name + "」：" + p.Err
+	return "节点“" + p.Name + "”：" + p.Err
 }
 
 // sourceSpec is what the library keeps of a proxy-provider written into a
@@ -611,7 +611,7 @@ func UseSources(text []byte, sources []Item[source.Spec]) ([]byte, error) {
 	if tree.Mapping(was) != nil {
 		list.Content = slices.Clone(was.Content)
 	} else if !tree.IsNull(was) {
-		return nil, errors.New("proxy-providers 需要是键值映射，请先修正")
+		return nil, errors.New("proxy-providers 应为键值映射，请先修正")
 	}
 	for _, src := range sources {
 		if slices.ContainsFunc(d.ProxyProviders, func(p ProxyProvider) bool { id, _ := p.Library(); return id == src.ID }) {

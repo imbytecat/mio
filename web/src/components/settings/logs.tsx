@@ -195,7 +195,7 @@ export function Logs() {
         ) : shown.length === 0 ? (
           filtered ? (
             <Empty
-              title="未找到匹配的日志"
+              title="没有匹配的日志"
               action={
                 <Button
                   variant="outline"
@@ -210,9 +210,7 @@ export function Logs() {
               }
             />
           ) : (
-            <Empty icon={<ScrollTextIcon />} title="暂无日志">
-              记录订阅下载、设备请求、登录和发布等事件。
-            </Empty>
+            <Empty icon={<ScrollTextIcon />} title="还没有日志" />
           )
         ) : (
           <div className="divide-y divide-border/70">
@@ -233,13 +231,7 @@ export function Logs() {
         )}
       </Card>
       <p className="text-xs leading-relaxed text-muted-foreground">
-        最近 {formatCount(KEEP)} 条，仅保存在内存中，重启后清空。订阅和规则集地址仅记录域名。
-        {recorded !== 'debug' && (
-          <>
-            当前记录「{LEVEL_LABEL[recorded]}」及以上级别，使用{' '}
-            <code className="font-mono">-log-level debug</code> 启动可记录每次请求。
-          </>
-        )}
+        只保留最近 {formatCount(KEEP)} 条，重启后清空
       </p>
     </section>
   )

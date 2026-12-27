@@ -80,7 +80,7 @@ function Row({
           className={selected ? 'max-lg:text-muted-foreground' : 'text-muted-foreground'}
         />
         <span className="grid min-w-0 flex-1">
-          <span className="truncate text-sm font-medium">{group.name || '（未命名）'}</span>
+          <span className="truncate text-sm font-medium">{group.name || '未命名'}</span>
           <span className="truncate text-xs text-muted-foreground">
             {[typeLabel(group.type), members].filter(Boolean).join(' · ')}
           </span>
@@ -93,7 +93,7 @@ function Row({
       {draggable && (
         <Grip
           grip={grip}
-          label={`调整「${group.name}」的顺序`}
+          label={`调整“${group.name}”的顺序`}
           className="absolute top-1/2 -left-4 w-4 -translate-y-1/2 opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
         />
       )}
@@ -110,7 +110,6 @@ export function GroupList({
   onSelect,
   onMove,
   header,
-  footer,
 }: {
   groups: GroupView[]
   /** The position of the one that is open, -1 for none. */
@@ -121,8 +120,7 @@ export function GroupList({
   onSelect: (position: number) => void
   /** Moves the group at list position from to position to. */
   onMove: (from: number, to: number) => void
-  header?: ReactNode
-  footer?: ReactNode
+  header: ReactNode
 }) {
   const doc = useDoc()
   const states = useEditor((s) => s.inspection?.providers)
@@ -169,7 +167,6 @@ export function GroupList({
           </div>
         </SortableList>
       </div>
-      {footer}
     </div>
   )
 }

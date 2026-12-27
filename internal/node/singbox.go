@@ -551,9 +551,9 @@ func (s *singbox) common(n Node, f *fields) error {
 		target, ok := s.byTag[tag]
 		switch typ := Str(target["type"]); {
 		case !ok:
-			return fmt.Errorf("detour 指向的出站「%s」不存在", tag)
+			return fmt.Errorf("detour 指向的出站“%s”不存在", tag)
 		case oneOf("block dns", typ):
-			return fmt.Errorf("detour 指向的出站「%s」不是代理", tag)
+			return fmt.Errorf("detour 指向的出站“%s”不是代理", tag)
 		case typ != "direct":
 			n["dialer-proxy"] = tag
 		}

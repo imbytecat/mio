@@ -126,7 +126,7 @@ func rpcError(err error) *connect.Error {
 		code = connect.CodeInternal
 	default:
 		// Unclassified causes are for the server log only.
-		return connect.NewError(connect.CodeInternal, "服务端处理请求失败").WithCause(err)
+		return connect.NewError(connect.CodeInternal, "处理失败，详情见日志").WithCause(err)
 	}
 	return connect.NewError(code, err.Error()).WithCause(err)
 }

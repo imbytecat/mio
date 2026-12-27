@@ -35,16 +35,14 @@ function Conflict() {
     <Dialog open={conflict !== null}>
       <DialogContent locked>
         <DialogHeader>
-          <DialogTitle>草稿版本冲突</DialogTitle>
-          <DialogDescription>
-            服务器上已有更新的草稿。可加载最新版本，或用当前修改覆盖服务器草稿。
-          </DialogDescription>
+          <DialogTitle>这份配置已在其他地方修改</DialogTitle>
+          <DialogDescription>只能保留其中一份修改。</DialogDescription>
         </DialogHeader>
         <DialogFooter>
           <Button variant="outline" onClick={() => resolveConflict('theirs')}>
-            加载最新草稿
+            使用那里的修改
           </Button>
-          <Button onClick={() => resolveConflict('mine')}>覆盖服务器草稿</Button>
+          <Button onClick={() => resolveConflict('mine')}>保留这里的修改</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -83,7 +81,7 @@ function Gone() {
     onSuccess: (p) => {
       made.current = null
       leave(`/p/${p.id}`)
-      toast.success(`已另存为「${p.name}」`)
+      toast.success(`已另存为“${p.name}”`)
     },
     onError: complain,
   })
@@ -91,10 +89,8 @@ function Gone() {
     <Dialog open={gone}>
       <DialogContent locked>
         <DialogHeader>
-          <DialogTitle>配置已被删除</DialogTitle>
-          <DialogDescription>
-            这份配置已在其他地方删除，这里还有没保存的修改。可以把现在的内容另存为新配置，或放弃修改。
-          </DialogDescription>
+          <DialogTitle>这份配置已在其他地方删除</DialogTitle>
+          <DialogDescription>这里还有未保存的修改。</DialogDescription>
         </DialogHeader>
         <DialogFooter>
           <Button variant="outline" disabled={keep.isPending} onClick={() => leave('/')}>

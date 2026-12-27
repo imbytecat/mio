@@ -132,7 +132,7 @@ func second(line string) *problem {
 	_, outbound, options := cutOutbound(line)
 	name := strings.ToLower(outbound)
 	if _, isAddress := Prefix(name); isAddress || strings.Contains(name, ".") && IsPattern(name) {
-		return invalid("一行只能匹配一项，请把 %s 另写一行", outbound)
+		return invalid("每行只能有一个匹配内容，请将 %s 移到单独一行", outbound)
 	}
 	return stray(options)
 }

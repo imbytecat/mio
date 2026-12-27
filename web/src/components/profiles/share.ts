@@ -7,7 +7,7 @@ import { isSection, keyedItems, mapOf, namedItems, plainKey, section } from '@/l
 import { letGo, placesIn, usesOf, type Use } from '@/lib/refs'
 import { librarySets } from '@/lib/rulesets'
 import type { Node, RuleSet } from '@/lib/types'
-import { firstFew, quoted, quotedFew } from '@/lib/utils'
+import { firstFew, quotedFew } from '@/lib/utils'
 import { originsOf, sourcesOf, type Shared } from '@/lib/yaml/anchors'
 import { rewrite, root, type Doc } from '@/lib/yaml/doc'
 import { keyOf, setValue, str } from '@/lib/yaml/values'
@@ -216,7 +216,7 @@ function dropPrivate(
         value.value = withoutLogin(text)
         removed.add(`${where}（账号和密码）`)
       } else if (header ? !PLAIN_HEADER.test(name) : !NAMES.test(name) && looksRandom(text)) {
-        checks.add(`${where} 可能是令牌或密钥，请检查`)
+        checks.add(`${where} 可能是令牌或密钥`)
       }
     }
     return false
@@ -255,10 +255,9 @@ function dropNames(doc: Doc, shared: Shared, gone: ReadonlySet<string>, report: 
     }
     others.push(use)
     if (!report.nodes.includes(name)) named.add(name)
-    if (as === 'way') checks.add(`${place(use)}「${name}」已从分享副本中移除`)
-    if (as === 'server') checks.add(`DNS「${str(node)}」的出站「${name}」已从分享副本中移除`)
-    if (as === 'network')
-      checks.add(`节点「${name}」所在网络的 DNS「${str(node)}」已从分享副本中移除`)
+    if (as === 'way') checks.add(`${place(use)}“${name}”不会分享`)
+    if (as === 'server') checks.add(`DNS“${str(node)}”的出口“${name}”不会分享`)
+    if (as === 'network') checks.add(`节点“${name}”所在网络的 DNS“${str(node)}”不会分享`)
   }
 
   const chosen = new Set(
@@ -270,13 +269,11 @@ function dropNames(doc: Doc, shared: Shared, gone: ReadonlySet<string>, report: 
   // Groups first: what is left of them matters most.
   for (const { node, name, proxies, use, all } of readGroups(doc))
     if (chosen.has(node) && !all && proxies.length + use.length === 0)
-      report.checks.push(`策略组「${name}」在分享副本中无可用成员`)
+      report.checks.push(`策略组“${name}”分享后没有成员`)
   report.named = [...named]
   report.checks.push(...checks)
   for (const [node, lines] of rules)
-    report.checks.push(
-      `规则引用的节点「${node}」未包含在分享副本中：${quotedFew([...lines], '条')}`,
-    )
+    report.checks.push(`规则使用的节点“${node}”不会分享：${quotedFew([...lines], '条')}`)
 }
 
 /**
@@ -293,7 +290,7 @@ function writeRuleSets(doc: Doc, library: RuleSet[] | undefined, report: ShareRe
     if (!id) continue
     const set = byId.get(id)
     if (!set) {
-      report.checks.push(`规则集「${name}」不存在，接收方需手动补充`)
+      report.checks.push(`规则集“${name}”不存在，对方需要自己添加`)
       continue
     }
     const about = {
@@ -318,16 +315,15 @@ function writeRuleSets(doc: Doc, library: RuleSet[] | undefined, report: ShareRe
           })
     report.ruleSets.push(set.name)
     if (set.url && withoutLogin(set.url) !== set.url)
-      report.removed.push(`规则集「${set.name}」链接（账号和密码）`)
+      report.removed.push(`规则集“${set.name}”的地址（账号和密码）`)
     if (set.kind === 'manual') written.push(set.name)
   }
-  const check = '请检查是否包含内网或私人服务器地址'
-  // A long list goes after the sentence, so the sentence still reads.
-  if (written.length > 3)
-    report.checks.push(`${written.length} 个自定义规则集将完整导出，${check}：${quoted(written)}`)
-  else if (written.length > 0)
-    report.checks.push(`自定义规则集${quoted(written)}将完整导出，${check}`)
+  if (written.length > 0)
+    report.checks.push(`自定义规则集的内容会全部分享，${PRIVATE}：${quotedFew(written, '个')}`)
 }
+
+/** What to look for in what goes out as it was written. */
+const PRIVATE = '请确认没有内网或私人服务器的地址'
 
 /** The addresses of this device for itself. */
 const LOOPBACK = /^(127(\.\d{1,3}){3}|::1|localhost)$/
@@ -344,14 +340,14 @@ function open(address: string): boolean {
 function review(doc: Doc, unlocked: boolean, report: ShareReport) {
   const controller = str(section(doc, 'external-controller'))
   if (unlocked && open(controller))
-    report.checks.push(`控制接口 ${controller} 对外开放，副本已移除访问密钥，接收方需重新设置`)
+    report.checks.push(`控制接口 ${controller} 对外开放，密钥已移除，对方需要重新设置`)
   const servers = new Set<string>()
   const dns = section(doc, 'dns')
   if (dns)
     visit(dns, {
       Scalar(_, node) {
         const why = privateDNS(str(node))
-        if (why) servers.add(`DNS「${str(node)}」${why}`)
+        if (why) servers.add(`DNS“${str(node)}”${why}`)
       },
     })
   report.checks.push(...servers)
@@ -362,7 +358,7 @@ function review(doc: Doc, unlocked: boolean, report: ShareReport) {
       hosts.map(({ key }) => keyOf(key)),
       '个域名',
     )
-    report.checks.push(`Hosts 自定义了 ${names} 的解析，请检查是否包含内网或私人服务器地址`)
+    report.checks.push(`Hosts 中有 ${names}，${PRIVATE}`)
   }
 }
 
@@ -395,7 +391,7 @@ function reviewLines(yaml: string, report: ShareReport) {
   yaml.split('\n').forEach((line, i) => {
     const links = line.match(/\b[a-z][\w+.-]*:\/\/[^\s'"<>,\]}]+/gi) ?? []
     const reasons = new Set(links.map(linkWarning))
-    if (commentsOut(line)) reasons.add('的注释可能包含密码或密钥，请检查')
+    if (commentsOut(line)) reasons.add('的注释中可能有密码或密钥')
     for (const why of reasons) if (why) lines.set(why, [...(lines.get(why) ?? []), i + 1])
   })
   for (const [why, at] of lines) report.checks.push(`第 ${at.join('、')} 行${why}`)

@@ -83,7 +83,7 @@ function MemberRow({
         dragging && 'relative z-10 shadow-md',
       )}
     >
-      <Grip grip={grip} label={`调整「${name}」的顺序`} />
+      <Grip grip={grip} label={`调整“${name}”的顺序`} />
       <KindIcon kind={kind} />
       <span
         className={cn(
@@ -95,7 +95,7 @@ function MemberRow({
       </span>
       {kind === 'provider' ? (
         <Button variant="ghost" size="xs" className="text-destructive" onClick={onDrawFrom}>
-          改为从来源加入
+          改为加入它的节点
         </Button>
       ) : (
         <span
@@ -109,7 +109,7 @@ function MemberRow({
         size="icon-xs"
         className="text-muted-foreground"
         onClick={onRemove}
-        aria-label={`移除「${name}」`}
+        aria-label={`移除“${name}”`}
       >
         <XIcon />
       </Button>
@@ -130,12 +130,12 @@ function ListedSection({
   const ids = useRowIds(group.proxies)
 
   const onMove = (from: number, to: number) =>
-    editGroup(group, `调整「${group.name}」的成员顺序`, (doc, node) => {
+    editGroup(group, `调整“${group.name}”的成员顺序`, (doc, node) => {
       const list = listAt(doc, node, 'proxies')
       if (list) move(list.items, from, to)
     })
   const drawFrom = (name: string, i: number) =>
-    editGroup(group, `「${group.name}」加入来源「${name}」`, (doc, node) => {
+    editGroup(group, `“${group.name}”加入来源“${name}”`, (doc, node) => {
       removeFromList(doc, node, 'proxies', i)
       if (!group.use.includes(name)) addToList(doc, node, 'use', name)
     })
@@ -144,11 +144,10 @@ function ListedSection({
     <Section
       shown={shows(group, 'proxies')}
       title="固定成员"
-      description="策略组、内置出口或单个节点。排在最前面，不受下面的筛选影响。"
       actions={
         <OutboundPicker
           onSelectMany={(names) =>
-            editGroup(group, `向「${group.name}」添加 ${names.length} 个成员`, (doc, node) => {
+            editGroup(group, `向“${group.name}”添加 ${names.length} 个成员`, (doc, node) => {
               for (const name of names) addToList(doc, node, 'proxies', name)
             })
           }
@@ -176,7 +175,7 @@ function ListedSection({
                 skipped={skipped(name)}
                 onDrawFrom={() => drawFrom(name, i)}
                 onRemove={() =>
-                  editGroup(group, `「${group.name}」移除成员「${name}」`, (doc, node) =>
+                  editGroup(group, `“${group.name}”移除成员“${name}”`, (doc, node) =>
                     removeFromList(doc, node, 'proxies', i),
                   )
                 }
@@ -197,12 +196,6 @@ const DRAWS: Option<Draw>[] = [
   { value: 'all', label: '全部来源' },
   { value: 'some', label: '指定来源' },
 ]
-
-const DRAW_HINT: Record<Draw, string> = {
-  none: '只使用固定成员。',
-  all: '来源里的节点自动成为成员，以后添加的来源也会加入。',
-  some: '只加入勾选的来源里的节点。',
-}
 
 function noteOf(state: SourceState | undefined) {
   if (!state) return null
@@ -226,6 +219,9 @@ function DrawnSection({ group, errors, onDraft }: Filtering & { group: GroupView
   const sources = useMemo(() => keyedItems(doc, 'proxy-providers').map((p) => p.name), [doc])
   // 指定来源 stays chosen while none is ticked.
   const [picking, setPicking] = useState(false)
+  const excludes = group.excludeFilter !== '' || group.excludeType !== ''
+  // It stays while there is work on it, also when that leaves nothing out.
+  const [excluding, setExcluding] = useState(excludes)
   const saved = drawOf(group)
   const draw = saved === 'none' && picking ? 'some' : saved
 
@@ -234,19 +230,17 @@ function DrawnSection({ group, errors, onDraft }: Filtering & { group: GroupView
     // Starts from those that all of them were.
     const from = next === 'all' ? 'all' : next === 'some' ? (group.all ? sources : group.use) : []
     if (next === 'some' && !group.all) return
-    editGroup(group, `修改「${group.name}」的节点来源`, (doc, node) => setSources(doc, node, from))
+    editGroup(group, `修改“${group.name}”的节点来源`, (doc, node) => setSources(doc, node, from))
   }
   const toggle = (name: string, on: boolean) => {
     setPicking(true)
-    editGroup(group, `「${group.name}」${on ? '加入' : '移除'}来源「${name}」`, (doc, node) => {
+    editGroup(group, `“${group.name}”${on ? '加入' : '移除'}来源“${name}”`, (doc, node) => {
       if (on) addToList(doc, node, 'use', name)
       else removeFromList(doc, node, 'use', group.use.indexOf(name))
     })
   }
   const set = (key: string, label: string) => (text: string) =>
-    editGroup(group, `修改「${group.name}」的${label}`, (doc, node) =>
-      setValue(doc, node, key, text),
-    )
+    editGroup(group, `修改“${group.name}”的${label}`, (doc, node) => setValue(doc, node, key, text))
   const drawn = group.all ? sources : group.use
   const types = useMemo(
     () => (nodes ?? []).filter((n) => drawn.includes(n.provider)).map((n) => n.type),
@@ -255,10 +249,9 @@ function DrawnSection({ group, errors, onDraft }: Filtering & { group: GroupView
   return (
     <Section
       shown={shows(group, 'use')}
-      title="从来源加入节点"
-      description={DRAW_HINT[draw]}
+      title="自动加入节点"
       actions={
-        <Segmented aria-label="从来源加入节点" value={draw} onChange={choose} options={DRAWS} />
+        <Segmented aria-label="自动加入节点" value={draw} onChange={choose} options={DRAWS} />
       }
     >
       {draw === 'some' && (
@@ -275,7 +268,7 @@ function DrawnSection({ group, errors, onDraft }: Filtering & { group: GroupView
           ]}
           selected={group.use}
           onToggle={toggle}
-          empty="还没有节点来源，请先在「节点」页添加。"
+          empty="还没有来源，请先在“节点”页添加。"
         />
       )}
       {draw !== 'none' && (
@@ -283,30 +276,44 @@ function DrawnSection({ group, errors, onDraft }: Filtering & { group: GroupView
           <div {...shows(group, 'filter')}>
             <NameFilter
               label="保留节点"
-              hint="不选则保留全部。关键词支持正则表达式。"
+              hint="不选时保留全部"
               error={errors.filter}
               value={group.filter}
               onDraft={(text) => onDraft('filter', text)}
               onChange={set('filter', '保留条件')}
             />
           </div>
-          <div {...shows(group, 'exclude-filter')}>
-            <NameFilter
-              exclude
-              label="排除节点"
-              error={errors['exclude-filter']}
-              value={group.excludeFilter}
-              onDraft={(text) => onDraft('exclude-filter', text)}
-              onChange={set('exclude-filter', '排除条件')}
-            />
-          </div>
-          <div {...shows(group, 'exclude-type')}>
-            <TypeFilter
-              value={group.excludeType}
-              onChange={set('exclude-type', '排除协议')}
-              types={types}
-            />
-          </div>
+          {excluding || excludes ? (
+            <>
+              <div {...shows(group, 'exclude-filter')}>
+                <NameFilter
+                  exclude
+                  label="排除节点"
+                  error={errors['exclude-filter']}
+                  value={group.excludeFilter}
+                  onDraft={(text) => onDraft('exclude-filter', text)}
+                  onChange={set('exclude-filter', '排除条件')}
+                />
+              </div>
+              <div {...shows(group, 'exclude-type')}>
+                <TypeFilter
+                  value={group.excludeType}
+                  onChange={set('exclude-type', '排除协议')}
+                  types={types}
+                />
+              </div>
+            </>
+          ) : (
+            <Button
+              variant="ghost"
+              size="sm"
+              className="-ml-2.5 justify-self-start text-muted-foreground"
+              onClick={() => setExcluding(true)}
+            >
+              <PlusIcon />
+              排除节点
+            </Button>
+          )}
         </>
       )}
     </Section>
@@ -346,7 +353,7 @@ function Members({ list, broken }: Result) {
       {memberCount(list) === 0 ? (
         <p className="text-[13px] leading-relaxed text-muted-foreground">
           {list.fallback
-            ? `没有成员，使用备用出口「${members[0]}」。`
+            ? `没有成员，使用备用出口“${members[0]}”。`
             : list.pending?.length
               ? '还没有成员。'
               : '没有成员，其他策略组会跳过它。'}
@@ -388,7 +395,6 @@ function Members({ list, broken }: Result) {
 export function MembersSections({
   group,
   skipped,
-  typing,
   list,
   broken,
   ...filtering
@@ -397,15 +403,13 @@ export function MembersSections({
     group: GroupView
     /** Whether a member is a group that has none itself. */
     skipped: (name: string) => boolean
-    /** A filter is being typed. */
-    typing: boolean
   }) {
   const count = list && !broken ? memberCount(list) : undefined
   return (
     <>
       <ListedSection group={group} skipped={skipped} />
       <DrawnSection group={group} {...filtering} />
-      <Section title={typing ? '成员预览' : '全部成员'} count={count}>
+      <Section title="全部成员" count={count}>
         <Members list={list} broken={broken} />
       </Section>
     </>

@@ -89,7 +89,7 @@ func (l Shelf[T]) write(id string, spec T, query string, args ...any) (*Entry[T]
 type InUse []string
 
 func (e InUse) Error() string {
-	return "「" + strings.Join(e, "」「") + "」的草稿或已发布的版本还在使用它，请先移除并发布"
+	return "“" + strings.Join(e, "”“") + "”正在使用它，请先移除并发布"
 }
 
 // Delete removes an entry unless a draft or a version devices get uses it. uses

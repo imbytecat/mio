@@ -580,15 +580,15 @@ func (c *Config) called(path ...any) string {
 		name := textOf(tree.Lookup(c.entry(path), "name"))
 		switch path[0] {
 		case "proxy-groups":
-			name = "策略组「" + name + "」"
+			name = "策略组“" + name + "”"
 		case "listeners":
-			name = "监听器「" + name + "」"
+			name = "监听器“" + name + "”"
 		case "proxy-providers":
-			name = "来源「" + fmt.Sprint(path[1]) + "」"
+			name = "来源“" + fmt.Sprint(path[1]) + "”"
 		default:
-			name = "「」"
+			name = "“”"
 		}
-		if !strings.Contains(name, "「」") {
+		if !strings.Contains(name, "“”") {
 			return name + "的 " + joined(path[2:]...)
 		}
 	}

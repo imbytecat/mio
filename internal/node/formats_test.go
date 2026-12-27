@@ -532,7 +532,7 @@ func TestSingBox(t *testing.T) {
 	expect(t, nodes, "sb-fragment", map[string]string{"type": "vless", "tls": "true"})
 	wantSkipped(t, r, "sb-key-pin", "暂不支持 tls.certificate_public_key_sha256")
 	wantSkipped(t, r, "sb-notls", "暂不支持没有 TLS 的 trojan")
-	wantSkipped(t, r, "sb-lost-detour", "detour 指向的出站「nowhere」不存在")
+	wantSkipped(t, r, "sb-lost-detour", "detour 指向的出站“nowhere”不存在")
 	wantSkipped(t, r, "lonely-stls", "没有这样的节点经过它")
 	wantSkipped(t, r, "sb-snell-both", "暂不支持同时使用插件和 ShadowTLS")
 	// What a config is made of besides nodes is no loss.
@@ -561,9 +561,9 @@ func TestLostDialers(t *testing.T) {
 	if want := []string{"a pick", "b "}; err != nil || !slices.Equal(names(r), want) || len(r.Skipped) != 4 {
 		t.Errorf("%q, want %q, skipped %v, %v", names(r), want, reasons(r), err)
 	}
-	wantSkipped(t, r, "second", "前置代理「first」不可用")
-	wantSkipped(t, r, "first", "前置代理「odd」不可用")
-	wantSkipped(t, r, "nowhere", "detour 指向的出站「none」不是代理")
+	wantSkipped(t, r, "second", "前置代理“first”不可用")
+	wantSkipped(t, r, "first", "前置代理“odd”不可用")
+	wantSkipped(t, r, "nowhere", "detour 指向的出站“none”不是代理")
 
 	const socks = "type: socks5, server: a.example.com, port: 1080"
 	r, err = Parse([]byte("proxy-groups:\n  - {name: pick, type: select, proxies: [a]}\nproxies:\n" +
@@ -774,10 +774,10 @@ func TestMixedText(t *testing.T) {
 		t.Errorf("duplicates with numbers: %q", names)
 	}
 	// Nothing recognizable still fails, and says what is supported.
-	if _, err := Parse([]byte("hello world")); err == nil || err.Error() != "无法识别订阅格式，请检查订阅内容" {
+	if _, err := Parse([]byte("hello world")); err == nil || err.Error() != "无法识别订阅的格式" {
 		t.Errorf("unknown: %v", err)
 	}
-	if _, err := ParsePasted("hello world"); err == nil || err.Error() != "未识别到节点，请检查分享链接或节点配置" {
+	if _, err := ParsePasted("hello world"); err == nil || err.Error() != "没有识别到节点，请检查内容" {
 		t.Errorf("unknown paste: %v", err)
 	}
 }

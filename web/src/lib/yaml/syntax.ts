@@ -19,9 +19,9 @@ const PLAIN: Partial<Record<ErrorCode, string>> = {
   BLOCK_IN_FLOW: '括号未闭合，或其中的内容有误',
   MISSING_CHAR: '缺少空格或换行',
   MULTILINE_IMPLICIT_KEY: '键的后面缺少冒号',
-  MULTIPLE_DOCS: '一份配置只能有一个 YAML 文档，请删除这里的「---」和之后的内容',
+  MULTIPLE_DOCS: '一份配置只能有一个 YAML 文档，请删除这里的“---”和之后的内容',
   TAB_AS_INDENT: '不能用 Tab 缩进，请改用空格',
-  UNEXPECTED_TOKEN: '存在多余内容',
+  UNEXPECTED_TOKEN: '有多余的内容',
 }
 
 /** For messages that say more than their code. */

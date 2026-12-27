@@ -25,16 +25,16 @@ import (
 )
 
 var (
-	ErrNotFound = errors.New("指定的项目不存在")
+	ErrNotFound = errors.New("内容不存在，可能已被删除")
 	// ErrConflict is returned for a change to something that someone else
 	// changed meanwhile.
-	ErrConflict = errors.New("内容已在别处修改，请刷新后再试")
+	ErrConflict = errors.New("内容已在其他地方修改，请刷新后重试")
 	// ErrGone is returned for a version using what was deleted meanwhile.
-	ErrGone    = errors.New("配置使用的节点来源或规则集刚刚被删除，请检查后再发布")
+	ErrGone    = errors.New("配置使用的节点来源或规则集刚被删除，请检查后再发布")
 	ErrStorage = errors.New("无法读写数据库，请检查数据目录")
 	// ErrFormat is returned for a database this Mio cannot read, which stays
 	// as it is.
-	ErrFormat = errors.New("数据目录中的数据库由其他版本的 Mio 创建，此版本无法读取。原有数据未改动，请指定空目录")
+	ErrFormat = errors.New("数据库来自其他版本的 Mio，这个版本无法读取。请换回原来的版本，或指定空的数据目录。数据没有改动")
 )
 
 // format numbers what a database looks like: its tables, and the configs and
@@ -235,7 +235,7 @@ func Check(dir string) error {
 		return err
 	}
 	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
-		return errors.New("未找到 Mio 数据库，请检查 -data 参数")
+		return errors.New("数据目录中没有 Mio 的数据库，请检查 -data 参数")
 	} else if err != nil {
 		return explained(dir, err)
 	}
@@ -265,7 +265,7 @@ func explained(dir string, err error) error {
 	if uid := os.Getuid(); uid >= 0 {
 		user = fmt.Sprintf(" %d:%d ", uid, os.Getgid())
 	}
-	return fmt.Errorf("当前用户%s无权读写数据目录 %s。请把该目录及其中文件的属主改为此用户（使用 Docker 时为挂载到此处的主机目录），或换用有权限的用户运行：%w", user, dir, err)
+	return fmt.Errorf("当前用户%s不能读写数据目录 %s。请把这个目录（使用 Docker 时是挂载的主机目录）和其中的文件改为属于该用户：%w", user, dir, err)
 }
 
 // dataSource names a database file for the driver.
@@ -291,13 +291,13 @@ type NameTaken string
 
 func (e NameTaken) Error() string { return string(e) }
 
-const profileNameTaken NameTaken = "已存在同名配置"
+const profileNameTaken NameTaken = "已有同名的配置"
 
 // taken has the errors by what SQLite says of the names.
 var taken = map[string]NameTaken{
 	"UNIQUE constraint failed: profiles.name":         profileNameTaken,
-	"UNIQUE constraint failed: index 'sources_name'":  "节点库中已存在同名来源",
-	"UNIQUE constraint failed: index 'rulesets_name'": "规则库中已存在同名规则集",
+	"UNIQUE constraint failed: index 'sources_name'":  "节点库中已有同名的来源",
+	"UNIQUE constraint failed: index 'rulesets_name'": "规则库中已有同名的规则集",
 }
 
 // Failed is the error for what a query failed with. Only the log says why.

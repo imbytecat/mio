@@ -80,7 +80,7 @@ func parseRule(line string) Rule {
 	case typ == rule.SubRule && outbound == "":
 		r.Err = "缺少子规则的名称"
 	case outbound == "":
-		r.Err = "缺少规则出口，请指定策略组、节点或内置出口"
+		r.Err = "缺少出口，请选择策略组、节点或内置出口"
 	default:
 		r.Condition, r.Idle = condition, rule.IdleOption(params)
 	}
@@ -113,7 +113,7 @@ func (c *Config) readRules() {
 		switch {
 		case tree.IsNull(value):
 		case value.Kind != yaml.SequenceNode:
-			c.problem(value.Line, "子规则「"+key.Value+"」需要是列表", "sub-rules", key.Value)
+			c.problem(value.Line, "子规则“"+key.Value+"”应为列表", "sub-rules", key.Value)
 			continue
 		case key.Value == "":
 			c.problem(key.Line, "子规则缺少名称", "sub-rules", "")
@@ -193,7 +193,7 @@ func (c *Config) ruleGroup(item *yaml.Node, path []any) (out []Rule) {
 }
 
 func readRule(item *yaml.Node, path []any) Rule {
-	r := Rule{Err: "每条规则需要是一行文本，或带 rule 的一组键值"}
+	r := Rule{Err: "每条规则应为一行文本，或带 rule 的键值映射"}
 	switch item.Kind {
 	case yaml.ScalarNode:
 		r = parseRule(item.Value)
@@ -224,13 +224,13 @@ func ruleFields(m *yaml.Node, known ...string) (fields map[string]*yaml.Node, wr
 			wrong = fmt.Sprintf("不支持 %s，可用的有 %s", key.Value, strings.Join(known, "、"))
 			continue
 		case key.Value == "rules" && value.Kind != yaml.SequenceNode:
-			wrong = "rules 需要是列表"
+			wrong = "rules 应为列表"
 			continue
 		case key.Value == "disabled" && value.Decode(&on) != nil:
-			wrong = "disabled 需要是 true 或 false"
+			wrong = "disabled 应为 true 或 false"
 			continue
 		case key.Value != "rules" && value.Kind != yaml.ScalarNode:
-			wrong = key.Value + " 需要是文本"
+			wrong = key.Value + " 应为文本"
 			continue
 		}
 		fields[key.Value] = value

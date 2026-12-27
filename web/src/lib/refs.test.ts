@@ -60,8 +60,8 @@ describe('references', () => {
     expect(out).toContain('- https://9.9.9.9/dns-query#h3=true\n')
     expect(out).toContain('{a.com: tls://1.1.1.1#Y}')
     expect(referencesTo(parseDoc(text), 'A').map((r) => r.where)).toEqual([
-      'DNS 服务器「https://1.1.1.1/dns-query」',
-      'DNS 服务器「https://8.8.8.8/dns-query」',
+      'DNS 服务器“https://1.1.1.1/dns-query”',
+      'DNS 服务器“https://8.8.8.8/dns-query”',
     ])
   })
 
@@ -89,9 +89,9 @@ ntp: {enable: true, dialer-proxy: A}
     const out = edit(text, (doc, shared) => renameOutbound(doc, shared, 'A', 'X'))!
     expect(out).toBe(text.replaceAll(/\bA\b/g, 'X').replace('c.com,X', 'c.com,A'))
     expect(referencesTo(parseDoc(text), 'A').map((r) => r.where)).toEqual([
-      '子规则「视频」 #1',
-      '子规则「视频」 #2',
-      '监听器「客厅」的出口',
+      '子规则“视频” #1',
+      '子规则“视频” #2',
+      '监听器“客厅”的出口',
       'tunnels 第 1 项的出口',
       'tunnels 第 2 项的出口',
       'ntp 的前置代理',
@@ -129,8 +129,8 @@ rules:
   it('lists where a group is used', () => {
     const refs = referencesTo(parseDoc(sample), '🚀 节点选择').map((r) => r.where)
     expect(refs).toEqual([
-      'DNS 服务器「https://1.1.1.1/dns-query」',
-      '策略组「自动」的成员',
+      'DNS 服务器“https://1.1.1.1/dns-query”',
+      '策略组“自动”的成员',
       '规则 #3',
       '规则 #4',
       '规则 #5',

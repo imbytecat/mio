@@ -139,7 +139,7 @@
     @apply bg-app font-sans text-foreground antialiased;
     font-feature-settings: 'cv11';
     text-rendering: optimizeLegibility;
-    /* A line that starts with a bracket such as 「 lines up with the others. */
+    /* A line that starts with a bracket such as “ lines up with the others. */
     text-spacing-trim: trim-start;
   }
   p {

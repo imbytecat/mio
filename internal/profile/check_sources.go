@@ -23,9 +23,9 @@ func (d *checker) mentions() {
 		}
 		switch {
 		case is == rulesText && d.c.subRule(text.Value) == nil:
-			d.add("error", text.Line, fmt.Sprintf("%s：子规则「%s」不存在", where, text.Value), path...)
+			d.add("error", text.Line, fmt.Sprintf("%s：子规则“%s”不存在", where, text.Value), path...)
 		case is != serverText && is != bootstrapText && name != "":
-			d.outbound(name, text.Line, fmt.Sprintf("%s：出口「%s」不存在", where, name), path...)
+			d.outbound(name, text.Line, fmt.Sprintf("%s：出口“%s”不存在", where, name), path...)
 		}
 		if is.sets == nil {
 			return
@@ -39,7 +39,7 @@ func (d *checker) mentions() {
 	for _, p := range d.c.ProxyProviders {
 		for _, n := range d.c.Nodes[p.Name] {
 			if name := node.Str(n.node["target-sub-rule"]); name != "" && d.c.subRule(name) == nil {
-				d.add("warning", p.Line, fmt.Sprintf("来源「%s」的节点「%s」指定的子规则「%s」不存在，会改用普通规则", p.Name, n.As, name), "proxy-providers", p.Name)
+				d.add("warning", p.Line, fmt.Sprintf("来源“%s”的节点“%s”指定的子规则“%s”不存在，会改用普通规则", p.Name, n.As, name), "proxy-providers", p.Name)
 			}
 		}
 	}
@@ -50,7 +50,7 @@ func (d *checker) mentions() {
 func (d *checker) setting(name string, line int, where string, addresses bool, path ...any) {
 	p := d.c.RuleProvider(name)
 	if p == nil {
-		d.add("error", line, fmt.Sprintf("%s：规则集「%s」不存在", where, name), path...)
+		d.add("error", line, fmt.Sprintf("%s：规则集“%s”不存在", where, name), path...)
 		return
 	}
 	set, err := d.src.RuleSet(*p)
@@ -58,9 +58,9 @@ func (d *checker) setting(name string, line int, where string, addresses bool, p
 		return // The library says so.
 	}
 	if addresses && !set.HasAddresses() {
-		d.add("warning", line, fmt.Sprintf("%s：规则集「%s」不包含 IP 网段，在这里不起作用", where, name), path...)
+		d.add("warning", line, fmt.Sprintf("%s：规则集“%s”不包含 IP 网段，在这里不起作用", where, name), path...)
 	} else if !addresses && set.OnlyAddresses() {
-		d.add("warning", line, fmt.Sprintf("%s：规则集「%s」只包含 IP 地址，不会匹配任何域名", where, name), path...)
+		d.add("warning", line, fmt.Sprintf("%s：规则集“%s”只包含 IP 地址，不会匹配任何域名", where, name), path...)
 	}
 }
 
@@ -93,9 +93,9 @@ func (d *checker) categories() {
 			if _, ok := list[key]; ok || list == nil {
 				continue
 			}
-			msg := fmt.Sprintf("%s 分类「%s」不存在", strings.TrimPrefix(r.Type, "SRC-"), code)
+			msg := fmt.Sprintf("%s 分类“%s”不存在", strings.TrimPrefix(r.Type, "SRC-"), code)
 			if meant := list.Nearest(key); meant != "" {
-				msg += "，是否应为「" + meant + "」？"
+				msg += "，是否应为“" + meant + "”？"
 			}
 			d.add(level, line, msg, path...)
 		}

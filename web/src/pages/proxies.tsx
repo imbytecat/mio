@@ -72,7 +72,7 @@ export function ProxiesPage() {
   const gone = refining !== null && !providers.some((p) => p.name === refining)
   useEffect(() => {
     if (!gone) return
-    toast.error(`「${refining}」已被移除或重命名，没有保存的设置已放弃`)
+    toast.error(`“${refining}”已被移除或改名，未保存的设置已放弃`)
     setOpen(null)
   }, [gone, refining])
 
@@ -86,11 +86,7 @@ export function ProxiesPage() {
     <Page>
       {!hasNodes ? (
         <Card>
-          <Empty icon={<ServerIcon />} title="暂无节点" action={addButton}>
-            {choices.length > 0
-              ? '从节点库选择来源，或添加新的订阅和节点。'
-              : '添加订阅链接、分享链接，或手动填写节点。'}
-          </Empty>
+          <Empty icon={<ServerIcon />} title="还没有节点" action={addButton} />
         </Card>
       ) : (
         <>
@@ -126,7 +122,6 @@ export function ProxiesPage() {
             case 'add':
               return (
                 <SourceSheet
-                  useAfter
                   source={null}
                   onDone={close}
                   onSaved={(saved) => {

@@ -233,7 +233,7 @@ func (l *List) skip(line string, p *problem) {
 func Parse(body []byte) (*List, error) {
 	list, err := parse(bytes.TrimPrefix(body, []byte("\ufeff")))
 	if err == nil && len(list.Rules)+len(list.Skipped) == 0 {
-		return nil, errors.New("内容仅包含注释，无有效规则")
+		return nil, errors.New("内容只有注释，没有规则")
 	}
 	return list, err
 }
@@ -249,9 +249,9 @@ func parse(body []byte) (*List, error) {
 	case bytes.HasPrefix(body, []byte("SRS")) && len(body) > 4 && body[3] < 8:
 		return nil, errors.New("不支持 sing-box 二进制规则集（.srs），请导入 JSON 源文件")
 	case bytes.IndexByte(head, 0) >= 0:
-		return nil, errors.New("下载到的是二进制文件，不是规则列表")
+		return nil, errors.New("内容是二进制文件，不是规则列表")
 	case trimmed[0] == '<':
-		return nil, errors.New("下载到的是网页而不是规则列表，请检查地址")
+		return nil, errors.New("内容是网页，不是规则列表，请检查地址")
 	case object.Match(jsonc.Body(trimmed)) || structured.Match(body):
 		return readStructured(body)
 	}
@@ -302,7 +302,7 @@ func readStructured(body []byte) (*List, error) {
 		}
 	}
 	if len(lines) == 0 && len(odd) == 0 {
-		return nil, errors.New("未找到 payload 规则列表")
+		return nil, errors.New("缺少 payload 规则列表")
 	}
 	list := readLines(lines, true)
 	list.Format = "Mihomo"

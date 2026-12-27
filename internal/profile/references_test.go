@@ -28,7 +28,7 @@ func TestReferences(t *testing.T) {
 	_, body, _ := strings.Cut(string(text), "\n\n")
 	var missing []string
 	for _, d := range c.Place(nodesOf(map[string][]node.Summary{"no-2": {{Name: "x", Type: "ss"}}})).Check(nothingYet) {
-		if !strings.Contains(d.Message, "不存在") || strings.Contains(d.Message, "规则集「") {
+		if !strings.Contains(d.Message, "不存在") || strings.Contains(d.Message, "规则集“") {
 			continue
 		}
 		missing = append(missing, d.Message)
@@ -43,7 +43,7 @@ func TestReferences(t *testing.T) {
 	}
 	// The places are named by what they are in.
 	for _, m := range missing {
-		if regexp.MustCompile(`(出口|成员|代理)「no-`).MatchString(m) {
+		if regexp.MustCompile(`(出口|成员|代理)“no-`).MatchString(m) {
 			t.Errorf("no outbound: %s", m)
 		}
 	}
@@ -68,7 +68,7 @@ hosts: {proxy: 192.0.2.1, default: a.test}
 listeners: [{name: in, type: hysteria2, port: 1, users: {proxy: secret, default: secret}, proxy: 'G #1'}]
 dns: {enable: true, nameserver: [1.1.1.1], nameserver-policy: {proxy: 1.1.1.1, final: '1.1.1.1#G1'}}
 `)
-	want := []string{"error: DNS 服务器「1.1.1.1#G1」的出口「G1」不存在。如果这是网卡的名称，请写成 #interface-name=G1"}
+	want := []string{"error: DNS 服务器“1.1.1.1#G1”的出口“G1”不存在。如果这是网卡的名称，请写成 #interface-name=G1"}
 	if got := messages(c.Place(nil).Check(nothingYet)); !slices.Equal(got, want) {
 		t.Errorf("got %q\nwant %q", got, want)
 	}

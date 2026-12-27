@@ -77,14 +77,14 @@ function EntryRow({
         dragging && 'relative z-10 rounded-md shadow-md',
       )}
     >
-      <Grip grip={grip} label={`调整「${name}」的顺序`} className={cn(WITH_ROW, 'w-4')} />
+      <Grip grip={grip} label={`调整“${name}”的顺序`} className={cn(WITH_ROW, 'w-4')} />
       {children}
       <ProblemMark problems={problems} />
       {!disabled && (
         <button
           type="button"
           onClick={onRemove}
-          aria-label={`删除「${name}」`}
+          aria-label={`删除“${name}”`}
           className={cn(
             WITH_ROW,
             'flex size-6 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-foreground',
@@ -150,16 +150,14 @@ export function ListEditor({
       {empty && fallback.length > 0 && (
         <div className="border-b px-3 py-2 last:border-b-0">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs text-muted-foreground">
-              当前使用默认值。添加自定义项将替换以下列表。
-            </span>
+            <span className="text-xs text-muted-foreground">以下是默认值，添加后会替换它们</span>
             {!disabled && (
               <button
                 type="button"
                 onClick={() => onChange(fallback)}
                 className="rounded px-1.5 py-0.5 text-xs text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/40"
               >
-                编辑默认列表
+                在默认值上修改
               </button>
             )}
           </div>
@@ -275,7 +273,7 @@ export function MapEditor({
   /** Whether there is an entry with this key, which it says. */
   const taken = (key: string) => {
     const found = entries.some((e) => e.key === key)
-    if (found) toast.error(`「${key}」已存在`)
+    if (found) toast.error(`“${key}”已存在`)
     return found
   }
 

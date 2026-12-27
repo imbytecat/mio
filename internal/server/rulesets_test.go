@@ -43,11 +43,11 @@ func TestRuleLibrary(t *testing.T) {
 		code connect.Code
 		want string
 	}{
-		{&v1.RuleSetSpec{Name: "广告", Kind: manualSet, Text: "a.com"}, connect.CodeAlreadyExists, "规则库中已存在同名规则集"},
+		{&v1.RuleSetSpec{Name: "广告", Kind: manualSet, Text: "a.com"}, connect.CodeAlreadyExists, "规则库中已有同名的规则集"},
 		{&v1.RuleSetSpec{Name: "a,b", Kind: manualSet, Text: "a.com"}, connect.CodeInvalidArgument, "英文逗号"},
-		{&v1.RuleSetSpec{Name: "x", Kind: remoteSet, Url: "ftp://x"}, connect.CodeInvalidArgument, "HTTP 或 HTTPS"},
+		{&v1.RuleSetSpec{Name: "x", Kind: remoteSet, Url: "ftp://x"}, connect.CodeInvalidArgument, "http:// 或 https://"},
 		{&v1.RuleSetSpec{Name: "x", Kind: manualSet, Text: "\n# 空\n"}, connect.CodeInvalidArgument, "没有可以使用的规则"},
-		{&v1.RuleSetSpec{Name: "x", Kind: manualSet, Text: " "}, connect.CodeInvalidArgument, "至少写一条规则"},
+		{&v1.RuleSetSpec{Name: "x", Kind: manualSet, Text: " "}, connect.CodeInvalidArgument, "至少添加一条规则"},
 		{&v1.RuleSetSpec{Name: "x", Kind: manualSet, Text: "USER-AGENT,Foo*"}, connect.CodeInvalidArgument, "没有可以使用的规则：不支持按 User-Agent 匹配"},
 		{&v1.RuleSetSpec{Name: "x", Kind: 999}, connect.CodeInvalidArgument, "来源类型"},
 		{nil, connect.CodeInvalidArgument, "缺少规则集"},
@@ -120,13 +120,13 @@ rules:
 	edited.Name = "国内 IP"
 	fail(f, f.UpdateRuleSet, &v1.UpdateRuleSetRequest{Id: manual.Id, Rev: manual.Rev, Spec: edited}, connect.CodeAlreadyExists)
 	err := fail(f, f.DeleteRuleSet, &v1.DeleteRuleSetRequest{Id: manual.Id}, connect.CodeFailedPrecondition)
-	if err.Message() != "「家里」的草稿或已发布的版本还在使用它，请先移除并发布" {
+	if err.Message() != "“家里”正在使用它，请先移除并发布" {
 		t.Errorf("delete in use: %v", err)
 	}
 	// A profile using a set the library does not have cannot be published.
 	gone := strings.Replace(text, ruleset.Ref(manual.Id), ruleset.Ref("abcdefghij"), 1)
 	draft = f.draft(p.Id, draft.Rev, gone)
-	if d := draft.Inspection.Diagnostics; len(d) != 1 || d[0].Level != v1.Severity_SEVERITY_ERROR || !strings.Contains(d[0].Message, "规则集「lan」引用的规则集不存在") {
+	if d := draft.Inspection.Diagnostics; len(d) != 1 || d[0].Level != v1.Severity_SEVERITY_ERROR || !strings.Contains(d[0].Message, "规则集“lan”不在规则库中") {
 		t.Errorf("unknown set: %+v", d)
 	}
 	if st := draft.Inspection.RuleSets["lan"]; st.Status != missingState {
@@ -210,7 +210,7 @@ func TestRefusedAdoption(t *testing.T) {
 	}
 	text := "proxy-providers:\n  机场: {type: http, url: '" + f.upstream.URL + "/sub2'}\n  月球: {type: http, url: '" + sub.Url + "', filter: 月球}\nrules:\n  - MATCH,DIRECT\n"
 	err := fail(f, f.CreateProfile, &v1.CreateProfileRequest{Name: "A", Input: &v1.CreateProfileRequest_Yaml{Yaml: text}}, connect.CodeInvalidArgument)
-	if !strings.HasPrefix(err.Message(), "来源「月球」：") {
+	if !strings.HasPrefix(err.Message(), "来源“月球”：") {
 		t.Errorf("refused for %q", err.Message())
 	}
 	if left := call(f, f.ListSources, &v1.ListSourcesRequest{}).Sources; len(left) != 0 {
@@ -255,7 +255,7 @@ rules:
 			t.Errorf("draft lacks %q:\n%s", want, p.Draft)
 		}
 	}
-	if got := logged(t, "已将配置中的规则导入规则库"); got["created"] != "1" || got["reused"] != "0" {
+	if got := logged(t, "已将配置中的规则移到规则库"); got["created"] != "1" || got["reused"] != "0" {
 		t.Errorf("logged: %v", got)
 	}
 	// In a draft, comments are only comments.
@@ -359,7 +359,7 @@ rules:
 			t.Errorf("draft lacks %q:\n%s", want, p.Draft)
 		}
 	}
-	if got := logged(t, "已将配置中的节点导入节点库"); got["created"] != "2" || got["reused"] != "0" {
+	if got := logged(t, "已将配置中的节点移到节点库"); got["created"] != "2" || got["reused"] != "0" {
 		t.Errorf("logged: %v", got)
 	}
 	ins := f.inspect(p.Draft)

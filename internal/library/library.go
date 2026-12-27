@@ -195,11 +195,11 @@ func (s Shelf[T]) Refresh(ctx context.Context, e *store.Entry[T]) {
 
 // What a config says of providers is completed by why there is nothing.
 var (
-	errSlot          = errors.New("尚未关联节点库") // see source.Slot
-	errInlineSource  = errors.New("直接写在配置里，请先导入节点库")
-	errInlineSet     = errors.New("直接写在配置里，请先导入规则库")
-	errUnknownSource = errors.New("引用的来源不存在，可能已被删除")
-	errUnknownSet    = errors.New("引用的规则集不存在，可能已被删除")
+	errSlot          = errors.New("还没有选择订阅或节点") // see source.Slot
+	errInlineSource  = errors.New("直接写在配置里，请先移到节点库")
+	errInlineSet     = errors.New("直接写在配置里，请先移到规则库")
+	errUnknownSource = errors.New("不在节点库中，可能已被删除")
+	errUnknownSet    = errors.New("不在规则库中，可能已被删除")
 )
 
 // SourceOf finds the source a proxy-provider stands for.

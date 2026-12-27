@@ -92,7 +92,7 @@ const LABELS: Record<string, string> = {
   count: '数量',
   omitted: '另外省略',
   ip: 'IP',
-  client: '访问程序',
+  client: '客户端',
   browser: '浏览器',
   by: '操作来源',
   method: '方法',

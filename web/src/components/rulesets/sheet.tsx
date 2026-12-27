@@ -40,7 +40,7 @@ export interface RuleSetTarget {
 }
 
 function announce({ name, state }: RuleSet, edited: boolean) {
-  const done = edited ? '已保存' : `已添加规则集「${name}」`
+  const done = edited ? '已保存' : `已添加规则集“${name}”`
   if (state.status === 'error') toast.warning(`${done}，下载失败：${state.error || '未知错误'}`)
   else if (downloading(state)) toast.success(`${done}，正在下载…`)
   else toast.success(edited ? done : `${done}，${formatCount(state.count)} 条规则`)
@@ -146,8 +146,8 @@ export function RuleSetSheet({
     <SheetContent className={WIDE} {...guarded(unsaved, onDone)}>
       <SheetLayout
         bodyClassName="flex flex-col overflow-hidden p-0"
-        title={set ? `编辑规则集「${set.name}」` : '添加规则集'}
-        description={usedBy(set?.users ?? []) ?? '保存在规则库中，所有配置都可以使用。'}
+        title={set ? `编辑规则集“${set.name}”` : '添加规则集'}
+        description={usedBy(set?.users ?? [])}
         footer={
           <>
             <Cancel />
@@ -197,7 +197,7 @@ export function RuleSetSheet({
               <Field
                 label="规则"
                 error={show('text')}
-                hint="每行一条，可以是域名、IP 段或完整规则，# 开头的行是注释。也可以粘贴整个规则文件。"
+                hint="每行一条域名、IP 段或规则，也可以粘贴整个规则文件"
               >
                 <Textarea
                   value={form.text}
@@ -220,11 +220,11 @@ export function RuleSetSheet({
               />
             </Field>
 
-            <Field label="说明（可选）">
+            <Field label="备注">
               <Input
                 value={form.note}
                 onChange={(e) => put('note', e.target.value)}
-                placeholder="例如 流媒体解锁"
+                placeholder="可选"
               />
             </Field>
 

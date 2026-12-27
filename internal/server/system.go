@@ -5,7 +5,6 @@ import (
 	"runtime"
 	"runtime/debug"
 	"runtime/metrics"
-	"strings"
 	"sync"
 	"time"
 
@@ -32,16 +31,16 @@ var channels = map[string]v1.ReleaseChannel{
 }
 
 func (s *Server) GetSystemInfo(ctx context.Context, _ *v1.GetSystemInfoRequest) (*v1.GetSystemInfoResponse, error) {
-	sample := []metrics.Sample{{Name: "/memory/classes/heap/objects:bytes"}}
-	metrics.Read(sample)
+	// What Mio holds of the machine's memory: all it took, less what it gave back.
+	memory := []metrics.Sample{{Name: "/memory/classes/total:bytes"}, {Name: "/memory/classes/heap/released:bytes"}}
+	metrics.Read(memory)
 	build := s.updates.Build()
 	info := &v1.GetSystemInfoResponse{
 		Version: build.Version, Channel: channels[build.Channel], CanInstall: build.CanInstall,
 		Revision: buildRevision(), Os: runtime.GOOS, Arch: runtime.GOARCH,
-		Cpus: int32(runtime.NumCPU()), GoVersion: strings.TrimPrefix(runtime.Version(), "go"),
-		Started: s.started.Unix(), UptimeSeconds: int64(time.Since(s.started) / time.Second),
-		HeapBytes: sample[0].Value.Uint64(), Goroutines: int32(runtime.NumGoroutine()),
-		Deployment: v1.Deployment_DEPLOYMENT_BINARY,
+		UptimeSeconds: int64(time.Since(s.started) / time.Second),
+		MemoryBytes:   memory[0].Value.Uint64() - memory[1].Value.Uint64(),
+		Deployment:    v1.Deployment_DEPLOYMENT_BINARY,
 	}
 	if build.Deployment == "docker" {
 		info.Deployment = v1.Deployment_DEPLOYMENT_DOCKER
@@ -53,8 +52,8 @@ func (s *Server) GetSystemInfo(ctx context.Context, _ *v1.GetSystemInfoRequest) 
 	}
 	// Count logical pages, including committed changes still in the WAL.
 	if err := s.store.DB().QueryRowContext(ctx,
-		"SELECT sqlite_version(), page_count * page_size FROM pragma_page_count, pragma_page_size",
-	).Scan(&info.Sqlite, &info.DbBytes); err != nil {
+		"SELECT page_count * page_size FROM pragma_page_count, pragma_page_size",
+	).Scan(&info.DbBytes); err != nil {
 		return nil, store.ErrStorage
 	}
 	return info, nil

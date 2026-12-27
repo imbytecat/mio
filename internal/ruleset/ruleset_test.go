@@ -43,14 +43,14 @@ func TestCleanAndValidate(t *testing.T) {
 		}
 	}
 	for want, s := range map[string]Spec{
-		"请填写名称":         {Kind: Manual, Text: "a.com"},
-		"名称不能超过 64 个字符": {Name: strings.Repeat("集", 65), Kind: Manual, Text: "a.com"},
-		"英文逗号":          {Name: "a,b", Kind: Manual, Text: "a.com"},
-		"HTTP 或 HTTPS":  {Name: "x", Kind: Remote, URL: "ftp://x.test"},
-		"负数":            {Name: "x", Kind: Remote, URL: "https://x.test", Interval: -1},
-		"至少写一条规则":       {Name: "x", Kind: Manual},
-		"没有可以使用的规则：":    {Name: "x", Kind: Manual, Text: "USER-AGENT,x"},
-		"只能下载或手写":       {Name: "x", Kind: "file"},
+		"请填写名称":              {Kind: Manual, Text: "a.com"},
+		"名称不能超过 64 个字符":      {Name: strings.Repeat("集", 65), Kind: Manual, Text: "a.com"},
+		"英文逗号":               {Name: "a,b", Kind: Manual, Text: "a.com"},
+		"http:// 或 https://": {Name: "x", Kind: Remote, URL: "ftp://x.test"},
+		"负数":                 {Name: "x", Kind: Remote, URL: "https://x.test", Interval: -1},
+		"至少添加一条规则":           {Name: "x", Kind: Manual},
+		"没有可以使用的规则：":         {Name: "x", Kind: Manual, Text: "USER-AGENT,x"},
+		"只能是远程或自定义":          {Name: "x", Kind: "file"},
 	} {
 		if err := s.Validate(); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%+v: %v, want %q", s, err, want)
@@ -68,7 +68,7 @@ func TestDownloadsAreLists(t *testing.T) {
 	}
 	for junk, want := range map[string]string{
 		"<!doctype html><title>502</title>": "网页",
-		"# nothing yet\n":                   "仅包含注释",
+		"# nothing yet\n":                   "内容只有注释",
 		`{"error": "not found"}`:            "payload",
 		"404: Not Found":                    "没有可以使用的规则：",
 		"USER-AGENT,x\n":                    "没有可以使用的规则：不支持按 User-Agent 匹配",

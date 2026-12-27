@@ -183,7 +183,7 @@ func (r Rule) combining(value string, depth int) (Rule, *problem) {
 	for _, part := range parts {
 		typ, value, _, options := Split(part, false)
 		if typ == "" {
-			return Rule{}, invalid("条件 %q 格式有误", part)
+			return Rule{}, invalid("条件“%s”的格式有误", part)
 		}
 		if typ == Match || typ == SubRule {
 			return Rule{}, invalid("逻辑规则不支持 %s", typ)
@@ -213,7 +213,7 @@ func splitConditions(value string) ([]string, *problem) {
 			open = append(open, i)
 		case ')':
 			if len(open) == 0 {
-				return nil, invalid("括号不配对：多了 )")
+				return nil, invalid("括号不匹配，多了 )")
 			}
 			start := open[len(open)-1]
 			open = open[:len(open)-1]
@@ -223,7 +223,7 @@ func splitConditions(value string) ([]string, *problem) {
 		}
 	}
 	if len(open) != 0 {
-		return nil, invalid("括号不配对：缺少 )")
+		return nil, invalid("括号不匹配，缺少 )")
 	}
 	top := spans[0]
 	if len(top) == 1 && top[0].end == len(value)-1 {

@@ -219,27 +219,21 @@ func (*GetSystemInfoRequest) Descriptor() ([]byte, []int) {
 }
 
 type GetSystemInfoResponse struct {
-	state      protoimpl.MessageState `protogen:"open.v1"`
-	Version    string                 `protobuf:"bytes,1,opt,name=version,proto3" json:"version,omitempty"`
-	Channel    ReleaseChannel         `protobuf:"varint,2,opt,name=channel,proto3,enum=mio.v1.ReleaseChannel" json:"channel,omitempty"`
-	Deployment Deployment             `protobuf:"varint,3,opt,name=deployment,proto3,enum=mio.v1.Deployment" json:"deployment,omitempty"`
-	CanInstall bool                   `protobuf:"varint,4,opt,name=can_install,json=canInstall,proto3" json:"can_install,omitempty"`
-	Revision   string                 `protobuf:"bytes,5,opt,name=revision,proto3" json:"revision,omitempty"`
-	Os         string                 `protobuf:"bytes,6,opt,name=os,proto3" json:"os,omitempty"`
-	Arch       string                 `protobuf:"bytes,7,opt,name=arch,proto3" json:"arch,omitempty"`
-	Cpus       int32                  `protobuf:"varint,8,opt,name=cpus,proto3" json:"cpus,omitempty"`
-	GoVersion  string                 `protobuf:"bytes,9,opt,name=go_version,json=goVersion,proto3" json:"go_version,omitempty"`
-	Sqlite     string                 `protobuf:"bytes,10,opt,name=sqlite,proto3" json:"sqlite,omitempty"`
-	// Unix seconds.
-	Started       int64  `protobuf:"varint,11,opt,name=started,proto3" json:"started,omitempty"`
-	UptimeSeconds int64  `protobuf:"varint,12,opt,name=uptime_seconds,json=uptimeSeconds,proto3" json:"uptime_seconds,omitempty"`
-	HeapBytes     uint64 `protobuf:"varint,13,opt,name=heap_bytes,json=heapBytes,proto3" json:"heap_bytes,omitempty"`
-	Goroutines    int32  `protobuf:"varint,14,opt,name=goroutines,proto3" json:"goroutines,omitempty"`
-	DbBytes       int64  `protobuf:"varint,15,opt,name=db_bytes,json=dbBytes,proto3" json:"db_bytes,omitempty"`
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Version       string                 `protobuf:"bytes,1,opt,name=version,proto3" json:"version,omitempty"`
+	Channel       ReleaseChannel         `protobuf:"varint,2,opt,name=channel,proto3,enum=mio.v1.ReleaseChannel" json:"channel,omitempty"`
+	Deployment    Deployment             `protobuf:"varint,3,opt,name=deployment,proto3,enum=mio.v1.Deployment" json:"deployment,omitempty"`
+	CanInstall    bool                   `protobuf:"varint,4,opt,name=can_install,json=canInstall,proto3" json:"can_install,omitempty"`
+	Revision      string                 `protobuf:"bytes,5,opt,name=revision,proto3" json:"revision,omitempty"`
+	Os            string                 `protobuf:"bytes,6,opt,name=os,proto3" json:"os,omitempty"`
+	Arch          string                 `protobuf:"bytes,7,opt,name=arch,proto3" json:"arch,omitempty"`
+	UptimeSeconds int64                  `protobuf:"varint,8,opt,name=uptime_seconds,json=uptimeSeconds,proto3" json:"uptime_seconds,omitempty"`
+	MemoryBytes   uint64                 `protobuf:"varint,9,opt,name=memory_bytes,json=memoryBytes,proto3" json:"memory_bytes,omitempty"`
+	DbBytes       int64                  `protobuf:"varint,10,opt,name=db_bytes,json=dbBytes,proto3" json:"db_bytes,omitempty"`
 	// The version that is being installed, until Mio restarts with it.
-	Installing string `protobuf:"bytes,16,opt,name=installing,proto3" json:"installing,omitempty"`
+	Installing string `protobuf:"bytes,11,opt,name=installing,proto3" json:"installing,omitempty"`
 	// What the last installation came to nothing for, until the next one.
-	InstallError  string `protobuf:"bytes,17,opt,name=install_error,json=installError,proto3" json:"install_error,omitempty"`
+	InstallError  string `protobuf:"bytes,12,opt,name=install_error,json=installError,proto3" json:"install_error,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -323,34 +317,6 @@ func (x *GetSystemInfoResponse) GetArch() string {
 	return ""
 }
 
-func (x *GetSystemInfoResponse) GetCpus() int32 {
-	if x != nil {
-		return x.Cpus
-	}
-	return 0
-}
-
-func (x *GetSystemInfoResponse) GetGoVersion() string {
-	if x != nil {
-		return x.GoVersion
-	}
-	return ""
-}
-
-func (x *GetSystemInfoResponse) GetSqlite() string {
-	if x != nil {
-		return x.Sqlite
-	}
-	return ""
-}
-
-func (x *GetSystemInfoResponse) GetStarted() int64 {
-	if x != nil {
-		return x.Started
-	}
-	return 0
-}
-
 func (x *GetSystemInfoResponse) GetUptimeSeconds() int64 {
 	if x != nil {
 		return x.UptimeSeconds
@@ -358,16 +324,9 @@ func (x *GetSystemInfoResponse) GetUptimeSeconds() int64 {
 	return 0
 }
 
-func (x *GetSystemInfoResponse) GetHeapBytes() uint64 {
+func (x *GetSystemInfoResponse) GetMemoryBytes() uint64 {
 	if x != nil {
-		return x.HeapBytes
-	}
-	return 0
-}
-
-func (x *GetSystemInfoResponse) GetGoroutines() int32 {
-	if x != nil {
-		return x.Goroutines
+		return x.MemoryBytes
 	}
 	return 0
 }
@@ -887,7 +846,7 @@ var File_mio_v1_system_proto protoreflect.FileDescriptor
 const file_mio_v1_system_proto_rawDesc = "" +
 	"\n" +
 	"\x13mio/v1/system.proto\x12\x06mio.v1\"\x16\n" +
-	"\x14GetSystemInfoRequest\"\xa3\x04\n" +
+	"\x14GetSystemInfoRequest\"\xa2\x03\n" +
 	"\x15GetSystemInfoResponse\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\tR\aversion\x120\n" +
 	"\achannel\x18\x02 \x01(\x0e2\x16.mio.v1.ReleaseChannelR\achannel\x122\n" +
@@ -898,24 +857,15 @@ const file_mio_v1_system_proto_rawDesc = "" +
 	"canInstall\x12\x1a\n" +
 	"\brevision\x18\x05 \x01(\tR\brevision\x12\x0e\n" +
 	"\x02os\x18\x06 \x01(\tR\x02os\x12\x12\n" +
-	"\x04arch\x18\a \x01(\tR\x04arch\x12\x12\n" +
-	"\x04cpus\x18\b \x01(\x05R\x04cpus\x12\x1d\n" +
+	"\x04arch\x18\a \x01(\tR\x04arch\x12%\n" +
+	"\x0euptime_seconds\x18\b \x01(\x03R\ruptimeSeconds\x12!\n" +
+	"\fmemory_bytes\x18\t \x01(\x04R\vmemoryBytes\x12\x19\n" +
+	"\bdb_bytes\x18\n" +
+	" \x01(\x03R\adbBytes\x12\x1e\n" +
 	"\n" +
-	"go_version\x18\t \x01(\tR\tgoVersion\x12\x16\n" +
-	"\x06sqlite\x18\n" +
-	" \x01(\tR\x06sqlite\x12\x18\n" +
-	"\astarted\x18\v \x01(\x03R\astarted\x12%\n" +
-	"\x0euptime_seconds\x18\f \x01(\x03R\ruptimeSeconds\x12\x1d\n" +
-	"\n" +
-	"heap_bytes\x18\r \x01(\x04R\theapBytes\x12\x1e\n" +
-	"\n" +
-	"goroutines\x18\x0e \x01(\x05R\n" +
-	"goroutines\x12\x19\n" +
-	"\bdb_bytes\x18\x0f \x01(\x03R\adbBytes\x12\x1e\n" +
-	"\n" +
-	"installing\x18\x10 \x01(\tR\n" +
+	"installing\x18\v \x01(\tR\n" +
 	"installing\x12#\n" +
-	"\rinstall_error\x18\x11 \x01(\tR\finstallError\"\x14\n" +
+	"\rinstall_error\x18\f \x01(\tR\finstallError\"\x14\n" +
 	"\x12CheckUpdateRequest\"M\n" +
 	"\x13CheckUpdateResponse\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\tR\aversion\x12\x1c\n" +

@@ -68,7 +68,7 @@ func (l *Library) downloads() ([]kept, error) {
 func (l *Library) Restored() {
 	list, err := l.downloads()
 	if err != nil {
-		slog.Error("恢复备份后无法读取共享库", "error", err)
+		slog.Error("恢复备份后无法读取节点库和规则库", "error", err)
 		return
 	}
 	for _, d := range list {
@@ -111,7 +111,7 @@ func (l *Library) KeepCurrent(ctx context.Context) {
 func (l *Library) Refresh(ctx context.Context) {
 	list, err := l.downloads()
 	if err != nil {
-		slog.Error("后台刷新：无法读取共享库", "error", err)
+		slog.Error("后台更新：无法读取节点库和规则库", "error", err)
 		return
 	}
 	var due []download.Request
@@ -123,7 +123,7 @@ func (l *Library) Refresh(ctx context.Context) {
 		}
 	}
 	if len(due) == 0 {
-		slog.Debug("后台刷新：所有缓存均在有效期内")
+		slog.Debug("后台更新：缓存都在有效期内")
 		return
 	}
 	start := time.Now()
@@ -143,7 +143,7 @@ func (l *Library) Refresh(ctx context.Context) {
 		return
 	}
 	// Each download logs its own result.
-	slog.Info("后台刷新完成", "total", len(due), "failed", failed.Load(), "duration", logs.Since(start))
+	slog.Info("后台更新完成", "total", len(due), "failed", failed.Load(), "duration", logs.Since(start))
 }
 
 // prune deletes the downloads that are not in the library once nobody has
@@ -151,7 +151,7 @@ func (l *Library) Refresh(ctx context.Context) {
 func (l *Library) prune() {
 	list, err := l.downloads()
 	if err != nil {
-		slog.Error("清理：无法读取共享库", "error", err)
+		slog.Error("清理缓存：无法读取节点库和规则库", "error", err)
 		return
 	}
 	keep := make([]string, len(list))
@@ -159,7 +159,7 @@ func (l *Library) prune() {
 		keep[i] = d.req.Key()
 	}
 	if n, err := l.store.PruneSnapshots(keep, time.Now().Add(-unusedFor).Unix()); err != nil {
-		slog.Error("清理：无法清理未引用的缓存", "error", err)
+		slog.Error("无法清理未引用的缓存", "error", err)
 	} else if n > 0 {
 		slog.Info("已清理未引用的缓存", "count", n)
 	}

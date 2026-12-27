@@ -4,7 +4,7 @@ import { Input } from '@/components/ui/input'
 import { composing } from '@/lib/keys'
 
 /** What is wrong with the name another profile has. */
-export const NAME_TAKEN = '已存在同名配置'
+export const NAME_TAKEN = '已有同名的配置'
 
 /** Gives a profile another name, in the place of the one it has. */
 export function NameEditor({

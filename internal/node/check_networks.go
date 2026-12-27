@@ -26,7 +26,7 @@ import (
 func wireguardKey(m map[string]any, key, name string) error {
 	b, ok := key32(strings.TrimSpace(Str(m[key])))
 	if !ok {
-		return about(key, errors.New("WireGuard 的"+name+"无效，需要是 32 字节的 Base64 或十六进制"))
+		return about(key, errors.New("WireGuard 的"+name+"无效，应为 32 字节的 Base64 或十六进制"))
 	}
 	m[key] = base64.StdEncoding.EncodeToString(b)
 	return nil
@@ -191,12 +191,12 @@ func checkMASQUE(n Node) error {
 		private = nil
 	}
 	if _, err := x509.ParseECPrivateKey(private); err != nil {
-		return about("private-key", errors.New("MASQUE 的私钥无效，需要是 ECDSA 私钥（DER）的 Base64"))
+		return about("private-key", errors.New("MASQUE 的私钥无效，应为 ECDSA 私钥（DER）的 Base64"))
 	}
 	public, _ := decodeBase64(Str(n["public-key"]))
 	server, _ := x509.ParsePKIXPublicKey(public)
 	if _, ok := server.(*ecdsa.PublicKey); !ok {
-		return about("public-key", errors.New("MASQUE 的公钥无效，需要是 ECDSA 公钥（DER）的 Base64"))
+		return about("public-key", errors.New("MASQUE 的公钥无效，应为 ECDSA 公钥（DER）的 Base64"))
 	}
 	n["private-key"], n["public-key"] = base64.StdEncoding.EncodeToString(private), base64.StdEncoding.EncodeToString(public)
 	// This one goes by what is behind it, and needs no address there.
@@ -342,7 +342,7 @@ func checkZeroTier(n Node) error {
 		o := v.(map[string]any)
 		world, ok := hexID(Str(o["world"]), 16)
 		if !ok || !isZeroTierNode(Str(o["seed"])) {
-			return about("orbit", errors.New("orbit 的 world 需要是 16 位、seed 需要是 10 位的十六进制 ID"))
+			return about("orbit", errors.New("orbit 的 world 应为 16 位、seed 应为 10 位的十六进制 ID"))
 		}
 		if worlds[world] {
 			return about("orbit", errors.New("orbit 里有两个 world 相同"))

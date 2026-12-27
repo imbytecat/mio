@@ -35,7 +35,7 @@ func (s *Server) ListMcpKeys(ctx context.Context, _ *v1.ListMcpKeysRequest) (*v1
 }
 
 func (s *Server) CreateMcpKey(ctx context.Context, req *v1.CreateMcpKeyRequest) (*v1.CreateMcpKeyResponse, error) {
-	name, err := cleanName(req.Name, "密钥名称")
+	name, err := cleanName(req.Name, "Agent 名称")
 	if err != nil {
 		return nil, err
 	}
@@ -47,7 +47,7 @@ func (s *Server) CreateMcpKey(ctx context.Context, req *v1.CreateMcpKeyRequest) 
 		return nil, badRequest("请选择可访问的配置")
 	}
 	if req.LifetimeDays == nil || *req.LifetimeDays < 0 || *req.LifetimeDays > 365 {
-		return nil, badRequest("请选择密钥有效期")
+		return nil, badRequest("请选择有效期")
 	}
 	key, secret, err := s.auth.CreateMCPKey(ctx, name, req.GetProfileId(), access, *req.LifetimeDays)
 	if err != nil {
@@ -57,7 +57,7 @@ func (s *Server) CreateMcpKey(ctx context.Context, req *v1.CreateMcpKeyRequest) 
 	if key.ProfileID != "" {
 		attrs = append(attrs, s.logProfile(key.ProfileID)...)
 	}
-	slog.Info("已创建 MCP 密钥", attrs...)
+	slog.Info("已添加 Agent", attrs...)
 	return &v1.CreateMcpKeyResponse{Issued: &v1.IssuedMcpKey{Key: keyMessage(key), Secret: secret}}, nil
 }
 
@@ -66,7 +66,7 @@ func (s *Server) RotateMcpKey(ctx context.Context, req *v1.RotateMcpKeyRequest) 
 	if err != nil {
 		return nil, err
 	}
-	slog.Info("已重新生成 MCP 密钥", logAgent(key)...)
+	slog.Info("已重新生成 Agent 的密钥", logAgent(key)...)
 	return &v1.RotateMcpKeyResponse{Issued: &v1.IssuedMcpKey{Key: keyMessage(key), Secret: secret}}, nil
 }
 
@@ -75,6 +75,6 @@ func (s *Server) RevokeMcpKey(ctx context.Context, req *v1.RevokeMcpKeyRequest) 
 	if err != nil {
 		return nil, err
 	}
-	slog.Info("已撤销 MCP 密钥", logAgent(key)...)
+	slog.Info("已删除 Agent", logAgent(key)...)
 	return &v1.RevokeMcpKeyResponse{}, nil
 }

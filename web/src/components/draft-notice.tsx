@@ -86,9 +86,9 @@ function Unreadable({ error }: { error: Diagnostic }) {
 
 /** What becomes of the parts of a config that are not as profiles have them. */
 const MOVES = {
-  proxies: '节点放入节点库',
-  'proxy-providers': '节点放入节点库',
-  'rule-providers': '规则集放入规则库',
+  proxies: '节点移到节点库',
+  'proxy-providers': '节点移到节点库',
+  'rule-providers': '规则集移到规则库',
   'proxy-groups': '策略组改用 include-all',
   'geox-url': '去掉 geox-url，GEO 数据库由 Mio 提供',
 }
@@ -122,10 +122,7 @@ function Adoptable({ problems }: { problems: Diagnostic[] }) {
       if (res.text === from.text) toast.warning('没有可以自动整理的内容，请先处理其他问题')
       else if (setTextFrom(from, res.text, '整理配置'))
         toast.success('已整理配置', { description: summary(res) })
-      else
-        toast.warning('整理期间配置有修改，未更新草稿', {
-          description: '请再试一次，已入库的内容会直接使用。',
-        })
+      else toast.warning('整理期间配置有修改，请再试一次')
     },
     onError: complain,
   })
@@ -140,7 +137,7 @@ function Adoptable({ problems }: { problems: Diagnostic[] }) {
       className="border-brand/20 bg-brand/6"
       action={
         <Button size="xs" onClick={() => adopt.mutate()} pending={adopt.isPending}>
-          一键整理
+          整理
         </Button>
       }
     >

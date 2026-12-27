@@ -346,7 +346,7 @@ func about(key string, err error) error {
 	return &flaw{key, err}
 }
 
-func wrongKind(path, kind string) error { return about(path, fmt.Errorf("%s 需要是%s", path, kind)) }
+func wrongKind(path, kind string) error { return about(path, fmt.Errorf("%s 应为%s", path, kind)) }
 
 // settingNames call what a node cannot do without by a name people know.
 var settingNames = map[string]string{"server": "服务器地址", "port": "端口", "password": "密码", "cipher": "加密方式", "uuid": " UUID",

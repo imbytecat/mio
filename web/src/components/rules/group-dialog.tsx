@@ -36,7 +36,7 @@ export function RuleGroupDialog({
       >
         <DialogHeader>
           <DialogTitle>{group ? '编辑分组' : '新建分组'}</DialogTitle>
-          <DialogDescription>分组只用来整理规则，不改变匹配顺序。</DialogDescription>
+          {!group && <DialogDescription>只用来整理规则，不影响匹配。</DialogDescription>}
         </DialogHeader>
         <Field label="名称">
           <Input

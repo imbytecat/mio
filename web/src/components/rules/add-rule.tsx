@@ -161,10 +161,7 @@ export function AddRule({
   if (group) {
     return (
       <div className="grid gap-2">
-        <p className="truncate text-[13px] font-medium">
-          添加到「{group.name}」
-          <span className="ml-1.5 font-normal text-muted-foreground">插入分组首位</span>
-        </p>
+        <p className="truncate text-[13px] font-medium">添加到“{group.name}”</p>
         {picker}
         {controls}
       </div>
@@ -191,14 +188,13 @@ export function GroupAdd({
   const [open, setOpen] = useState(false)
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      <Tooltip content="在当前分组中添加规则">
+      <Tooltip content="添加规则">
         <PopoverTrigger asChild>
           <button
             type="button"
             tabIndex={tabIndex}
             onClick={stop}
-            onDoubleClick={stop}
-            aria-label={`在「${group.name}」中添加规则`}
+            aria-label={`在“${group.name}”中添加规则`}
             className="flex size-6 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-background/60 hover:text-foreground data-[state=open]:bg-background/60 data-[state=open]:text-foreground"
           >
             <PlusIcon className="size-4" />
@@ -211,7 +207,6 @@ export function GroupAdd({
         aria-label="添加规则"
         className="w-[24rem] max-w-[calc(100vw-2rem)] p-3"
         onClick={stop}
-        onDoubleClick={stop}
       >
         <AddRule group={group} onAdded={() => setOpen(false)} />
       </PopoverContent>

@@ -47,7 +47,7 @@ type Row =
 
 /** What is wrong with a node, below its name. */
 function problemOf(node: Node, message = ''): string {
-  const name = `节点「${node.name}」：`
+  const name = `节点“${node.name}”：`
   return message.startsWith(name) ? message.slice(name.length) : message
 }
 
@@ -145,7 +145,7 @@ export function AllNodes({
 
   const drop = (at: number, { name }: Node) => {
     const twin = (nodes ?? []).filter((n) => n.node.name === name).length > 1
-    const label = `删除节点「${name || '未命名'}」`
+    const label = `删除节点“${name || '未命名'}”`
     if (change(label, (d, shared) => dropNode(d, shared, at, twin ? '' : name)))
       toast.success(`已${label}`, undoable())
   }
@@ -175,9 +175,7 @@ export function AllNodes({
         {pending.length > 0 && (
           <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
             <Spinner className="size-3.5" />
-            {pending.length === 1
-              ? `「${pending[0]}」正在下载`
-              : `${pending.length} 个订阅正在下载`}
+            {pending.length === 1 ? `“${pending[0]}”正在下载` : `${pending.length} 个订阅正在下载`}
           </span>
         )}
       </div>
@@ -190,11 +188,7 @@ export function AllNodes({
           </p>
         ) : rows.length === 0 ? (
           <p className="px-4 py-10 text-center text-sm text-muted-foreground">
-            {total === 0
-              ? pending.length > 0
-                ? '正在加载订阅节点。'
-                : '暂无节点。'
-              : '未找到匹配的节点。'}
+            {total === 0 ? (pending.length > 0 ? '正在下载…' : '还没有节点') : '没有匹配的节点'}
           </p>
         ) : (
           <div ref={scrollRef} className="max-h-[min(60vh,560px)] overflow-y-auto">
@@ -257,7 +251,7 @@ export function AllNodes({
                       )}
                     </span>
                     {n.original !== undefined && (
-                      <Tooltip content={`原名「${n.original}」与其他出口重名，已自动重命名`}>
+                      <Tooltip content={`原名“${n.original}”与其他出口重名，已自动改名`}>
                         <Badge variant="warning">重名</Badge>
                       </Tooltip>
                     )}
@@ -287,7 +281,7 @@ export function AllNodes({
                           <Button
                             variant="ghost"
                             size="icon-xs"
-                            aria-label={`${label}「${n.name}」`}
+                            aria-label={`${label}“${n.name}”`}
                             className="text-muted-foreground"
                             disabled={disabled}
                             onClick={run}

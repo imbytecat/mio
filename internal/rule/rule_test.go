@@ -214,7 +214,7 @@ AND,((DOMAIN,b.com),(NETWORK,UDP)),{{ proxy }}
 		body:   "FOO,bar\nIP-CIDR,999.1.1.1/8\nDOMAIN,bad domain\nAND,((DOMAIN,a.com)\nNOT,((DOMAIN,a.com),(DOMAIN,b.com))\nOR,((DOMAIN,a.com),(BAR,b))\n",
 		format: "规则列表",
 		skipped: []string{"invalid: 未知规则类型 FOO", "invalid: 不是有效的 IP 段", "invalid: 不是有效的域名",
-			"invalid: 括号不配对：缺少 )", "invalid: NOT 只能包含一个条件", "invalid: 逻辑规则中的条件：未知规则类型 BAR"},
+			"invalid: 括号不匹配，缺少 )", "invalid: NOT 只能包含一个条件", "invalid: 逻辑规则中的条件：未知规则类型 BAR"},
 	}}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -285,7 +285,7 @@ func TestParseErrors(t *testing.T) {
 		"<!DOCTYPE html><html>":         "网页",
 		"\x00\x01binary":                "二进制",
 		"SRS\x03x\x9c":                  ".srs",
-		"# only\n// comments\n":         "仅包含注释",
+		"# only\n// comments\n":         "内容只有注释",
 		"payload:\n":                    "payload",
 		"payload: [a\n":                 "YAML 格式有误",
 		"\x28\xb5\x2f\xfdnot zstd data": "MRS",

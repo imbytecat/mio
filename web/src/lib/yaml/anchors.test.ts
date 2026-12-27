@@ -80,10 +80,10 @@ describe('reading anchors', () => {
       'MATCH,HK',
     ])
     expect(referencesTo(parseDoc(shared), 'HK').map((r) => r.where)).toEqual([
-      '策略组「视频」的成员',
-      '策略组「游戏」的成员',
-      '策略组「下载」的成员',
-      '策略组「其他」的成员',
+      '策略组“视频”的成员',
+      '策略组“游戏”的成员',
+      '策略组“下载”的成员',
+      '策略组“其他”的成员',
       '规则 #1',
       '规则 #2',
       '规则 #3',
@@ -99,8 +99,8 @@ describe('reading anchors', () => {
   it('reports aliases that name nothing, as the server does', () => {
     const doc = parseDoc('a: 1\nb:\n  c: *gone\nd: &d [*d]\n')
     expect(doc.errors.map((e) => [e.message, e.linePos?.[0]])).toEqual([
-      ['锚点「gone」未定义', { line: 3, col: 6 }],
-      ['锚点「d」未定义', { line: 4, col: 8 }],
+      ['锚点“gone”未定义', { line: 3, col: 6 }],
+      ['锚点“d”未定义', { line: 4, col: 8 }],
     ])
     expect(edit('a: *gone\n', (d) => d.set('b', 1))).toBeNull()
   })

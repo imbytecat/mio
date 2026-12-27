@@ -11,7 +11,7 @@ import { Badge, Card, SectionHeader } from '@/components/ui/misc'
 import { api, isCode, errorMessage } from '@/lib/api'
 import { copyText } from '@/lib/clipboard'
 import { complain } from '@/lib/complain'
-import { channelLabel, systemEnvironment, systemStats, systemSummary } from '@/lib/system'
+import { channelLabel, systemFacts, systemSummary } from '@/lib/system'
 import type { SystemInfo } from '@/lib/types'
 
 const releases = 'https://github.com/imbytecat/mio/releases'
@@ -51,16 +51,15 @@ function VersionCard({
   const update = async () => {
     if (!release?.available) return
     const ok = await confirm({
-      title: `更新至 Mio ${release.version}？`,
-      description:
-        '安装前会自动备份数据库并保留当前程序。安装完成后 Mio 将重启，面板和设备更新会短暂中断。',
+      title: `更新到 Mio ${release.version}？`,
+      description: '会先自动备份。安装后 Mio 会重启，面板会短暂中断。',
       confirm: '安装并重启',
     })
     if (ok) install.mutate(release.version)
   }
 
-  let status = '开发版仅支持手动更新'
-  if (info.installing && away > 60_000) status = '未能确认新版本已启动，请检查服务状态和启动日志'
+  let status = '开发版需要手动更新'
+  if (info.installing && away > 60_000) status = 'Mio 还没有恢复，请查看服务日志'
   else if (info.installing && away) status = '正在重启 Mio…'
   else if (busy) status = '正在下载并安装更新…'
   else if (check.isFetching) status = '正在检查更新…'
@@ -68,7 +67,7 @@ function VersionCard({
   else if (release) {
     if (dev) status = '最新正式版 ' + release.version
     else if (release.available) status = '发现新版本 ' + release.version
-    else status = release.version === info.version ? '已是最新版本' : '暂无可用更新'
+    else status = release.version === info.version ? '已是最新版本' : '没有可用的更新'
   }
 
   return (
@@ -136,7 +135,7 @@ function VersionCard({
               </Button>
             </>
           ) : (
-            <span>请从发布页下载并手动安装更新。</span>
+            <span>请从发布页下载新版本并手动安装。</span>
           )}
         </div>
       )}
@@ -180,29 +179,8 @@ export function System() {
       />
 
       <section className="grid gap-3">
-        <SectionHeader title="运行状态" />
-        {system.isError && !info.installing && (
-          <p role="status" className="text-[13px] text-warning">
-            刷新失败，当前显示上次获取的数据。
-          </p>
-        )}
-        <Card>
-          <dl className="grid grid-cols-2 gap-y-5 py-5 @2xl:grid-cols-4">
-            {systemStats(info).map(([label, value]) => (
-              <div key={label} className="px-4 even:border-l @2xl:px-5 @2xl:not-first:border-l">
-                <dt className="text-[13px] text-muted-foreground">{label}</dt>
-                <dd className="mt-1.5 text-base font-medium tracking-tight tabular-nums @2xl:text-lg">
-                  {value}
-                </dd>
-              </div>
-            ))}
-          </dl>
-        </Card>
-      </section>
-
-      <section className="grid gap-3">
         <SectionHeader
-          title="运行环境"
+          title="运行信息"
           actions={
             <Button
               variant="outline"
@@ -214,9 +192,14 @@ export function System() {
             </Button>
           }
         />
+        {system.isError && !info.installing && (
+          <p role="status" className="text-[13px] text-warning">
+            刷新失败，以下是上次的数据。
+          </p>
+        )}
         <Card className="px-4 @xl:px-5">
           <dl className="grid divide-y @xl:grid-cols-2 @xl:gap-x-10 @xl:[&>*:nth-last-child(2)]:border-b-0">
-            {systemEnvironment(info).map(([label, value]) => (
+            {systemFacts(info).map(([label, value]) => (
               <div key={label} className="flex items-center justify-between gap-3 py-3.5 text-sm">
                 <dt className="shrink-0 text-muted-foreground">{label}</dt>
                 <dd className="text-right wrap-anywhere tabular-nums">{value}</dd>

@@ -136,26 +136,25 @@ func TestEventsAreLoggedWithoutSecrets(t *testing.T) {
 
 	origin := f.upstream.URL
 	checks := map[string]map[string]string{
-		"已设置管理员密码":         {"level": "info", "ip": "127.0.0.1"},
-		"登录失败：密码不正确":       {"level": "warn", "ip": "127.0.0.1"},
-		"已创建配置":            {"profile": "家里", "from": "yaml"},
-		"已删除规则集":           {"ruleset": "失效", "ruleset_id": gone, "origin": origin},
-		"订阅下载成功":           {"level": "info", "kind": "proxy", "source": origin, "status": "200"},
-		"规则集下载成功":          {"source": origin},
-		"GEO 数据库下载成功":      {"kind": "geo", "source": origin},
-		"规则集下载失败":          {"level": "warn", "source": origin, "status": "404", "error": "上游返回 HTTP 404"},
-		"已发布配置":            {"profile": "家里", "version": "2"},
-		"已回滚配置":            {"profile": "家里", "version": "3", "restored": "1"},
-		"已添加设备":            {"device": "手机", "device_id": device.Id, "profile_id": p.Id},
-		"设备拉取配置":           {"device": "手机", "device_id": device.Id, "profile": "家里", "version": "1", "ip": "127.0.0.1", "client": "clash-verge"},
-		"设备下载 GEO 数据库":     {"name": "geosite", "device": "手机", "profile": "家里"},
-		"配置链接无效":           {"level": "warn", "ip": "127.0.0.1"},
-		"已重置设备的配置链接，旧链接失效": {"device": "手机"},
-		"后台刷新：所有缓存均在有效期内":  {"level": "debug"},
-		"登录成功":             {"level": "info", "ip": "127.0.0.1", "browser": revoked},
-		"已注销登录会话":          {"level": "info", "browser": revoked},
+		"已设置管理员密码":            {"level": "info", "ip": "127.0.0.1"},
+		"登录失败：密码不正确":          {"level": "warn", "ip": "127.0.0.1"},
+		"已创建配置":               {"profile": "家里", "from": "yaml"},
+		"已删除规则集":              {"ruleset": "失效", "ruleset_id": gone, "origin": origin},
+		"订阅下载成功":              {"level": "info", "kind": "proxy", "source": origin, "status": "200"},
+		"规则集下载成功":             {"source": origin},
+		"GEO 数据库下载成功":         {"kind": "geo", "source": origin},
+		"规则集下载失败":             {"level": "warn", "source": origin, "status": "404", "error": "服务器返回 HTTP 404"},
+		"已发布配置":               {"profile": "家里", "version": "3", "restored": "1"},
+		"已添加设备":               {"device": "手机", "device_id": device.Id, "profile_id": p.Id},
+		"设备获取配置":              {"device": "手机", "device_id": device.Id, "profile": "家里", "version": "1", "ip": "127.0.0.1", "client": "clash-verge"},
+		"设备下载 GEO 数据库":        {"name": "geosite", "device": "手机", "profile": "家里"},
+		"配置链接无效":              {"level": "warn", "ip": "127.0.0.1"},
+		"已重置设备的配置链接，旧链接失效":    {"device": "手机"},
+		"后台更新：缓存都在有效期内":       {"level": "debug"},
+		"登录成功":                {"level": "info", "ip": "127.0.0.1", "browser": revoked},
+		"浏览器已退出登录":            {"level": "info", "browser": revoked},
 		"已修改管理员密码，其他浏览器已退出登录": {"level": "info", "ip": "127.0.0.1"},
-		"已退出登录": {"ip": "127.0.0.1"},
+		"已退出登录":               {"ip": "127.0.0.1"},
 	}
 	for msg, want := range checks {
 		got := logged(t, msg)
@@ -265,7 +264,7 @@ func TestServerErrorsAreLogged(t *testing.T) {
 	if resp, _ := f.get("/sub/ANYTOKEN"); resp.StatusCode != 500 {
 		t.Errorf("a device without a database: %d", resp.StatusCode)
 	}
-	for _, msg := range []string{"无法读写登录会话", "数据库操作失败"} {
+	for _, msg := range []string{"无法读写登录状态", "数据库操作失败"} {
 		if got := logged(t, msg); got["level"] != "error" {
 			t.Errorf("%s: %v", msg, got)
 		}

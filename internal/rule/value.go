@@ -126,7 +126,7 @@ func (r Rule) valid() *problem {
 		}
 	case "IP-ASN", "SRC-IP-ASN":
 		if _, err := strconv.ParseUint(r.Value, 10, 32); err != nil {
-			return invalid("ASN 需要是数字")
+			return invalid("ASN 应为数字")
 		}
 	case DstPort, SrcPort, "IN-PORT":
 		return ranged(r.Value, "端口", math.MaxUint16)
@@ -189,7 +189,7 @@ func ranged(value, what string, most uint32) *problem {
 	list, ok := spans(value)
 	switch {
 	case !ok:
-		return invalid("%s需要是数字或范围，多个用 / 分隔", what)
+		return invalid("%s应为数字或范围，多个用 / 分隔", what)
 	case len(list) > mostRanges:
 		return invalid("%s最多填写 %d 个", what, mostRanges)
 	}

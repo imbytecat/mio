@@ -5,7 +5,6 @@ import (
 	"runtime"
 	"strings"
 	"testing"
-	"time"
 
 	"connectrpc.com/connect/v2"
 
@@ -22,9 +21,7 @@ func TestSystemRPC(t *testing.T) {
 	f.login()
 	info := call(f, f.GetSystemInfo, &v1.GetSystemInfoRequest{})
 	if info.Channel != v1.ReleaseChannel_RELEASE_CHANNEL_DEVELOPMENT || info.Version != "dev" || info.CanInstall ||
-		info.Os != runtime.GOOS || info.Arch != runtime.GOARCH || info.Cpus < 1 || info.GoVersion == "" || info.Sqlite == "" ||
-		info.Started <= 0 || info.Started > time.Now().Unix() || info.UptimeSeconds < 0 || info.HeapBytes == 0 ||
-		info.DbBytes <= 0 || info.Goroutines < 1 {
+		info.Os != runtime.GOOS || info.Arch != runtime.GOARCH || info.UptimeSeconds < 0 || info.MemoryBytes == 0 || info.DbBytes <= 0 {
 		t.Errorf("invalid system info: %v", info)
 	}
 	fail(f, f.InstallUpdate, install, connect.CodePermissionDenied)

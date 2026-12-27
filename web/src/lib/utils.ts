@@ -8,13 +8,12 @@ export const firstFew = (things: string[], unit: string, most = 3): string =>
   things.slice(0, most).join('、') +
   (things.length > most ? ` 等 ${formatCount(things.length)} ${unit}` : '')
 
-/** Names in a row: 「A」「B」. */
-export const quoted = (names: string[]): string => names.map((name) => `「${name}」`).join('')
-
-/** The same for a row that may be long: 「A」「B」「C」等 12 个. */
+/** The same in quotes: “A”“B”“C”等 12 个. */
 export const quotedFew = (names: string[], unit: string, most = 3): string =>
-  quoted(names.slice(0, most)) +
-  (names.length > most ? `等 ${formatCount(names.length)} ${unit}` : '')
+  names
+    .slice(0, most)
+    .map((name) => `“${name}”`)
+    .join('') + (names.length > most ? `等 ${formatCount(names.length)} ${unit}` : '')
 
 const letters = new Intl.Segmenter()
 

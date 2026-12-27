@@ -319,7 +319,7 @@ func (l *link) hopping() (string, error) {
 		}
 		if isRange {
 			if b, err := parsePort(to); err != nil || b < a {
-				return "", fmt.Errorf("端口范围 %q 无效", part)
+				return "", fmt.Errorf("端口范围“%s”无效", part)
 			}
 		}
 		if l.port == "" {

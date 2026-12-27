@@ -222,7 +222,7 @@ func TestMCPWaitsForDownloads(t *testing.T) {
 	// The upstream of another source is down, which is no fault of the text.
 	gone := f.source(&v1.SourceSpec{Name: "失效", Kind: subscription, Url: f.upstream.URL + "/gone"}).Id
 	text = strings.Replace(text, "proxy-groups:", "  失效: {type: http, url: "+source.Ref(gone)+"}\nproxy-groups:", 1)
-	const why = "来源「失效」下载失败：上游返回 HTTP 404"
+	const why = "来源“失效”下载失败：服务器返回 HTTP 404"
 	saved := useTool[agentReport](t, c, "mio_save_draft", map[string]any{"profile_id": p.Id, "yaml": text, "expected_revision": draft.Rev})
 	if saved.Revision != draft.Rev+1 || saved.Errors != 1 || saved.Issues[0].Message != why {
 		t.Errorf("saved: %+v", saved)
@@ -328,7 +328,7 @@ func TestMCPWrite(t *testing.T) {
 	// The panel can save a draft with errors. An agent is told where they are.
 	draft := f.draft(id, saved.Revision, "rules:\n  - DOMAIN,a.com,Nowhere\n  - MATCH,DIRECT\n")
 	said := deniedTool(t, c, "mio_publish", map[string]any{"profile_id": id, "expected_revision": draft.Rev})
-	if want := "配置有 1 个错误，未发布\n- 第 2 行：出口「Nowhere」不存在"; said != want {
+	if want := "配置有 1 个错误，未发布\n- 第 2 行：出口“Nowhere”不存在"; said != want {
 		t.Errorf("refused with %q, want %q", said, want)
 	}
 }
@@ -409,9 +409,9 @@ proxy-groups:
 	for want, args := range map[string]map[string]any{
 		"第 2 处替换在草稿中找不到原文":     edit(draft.Rev, "PROCESS-NAME", "PROCESS-PATH", "no such text", ""),
 		"第 1 处替换的原文出现了 3 次":    edit(draft.Rev, "DIRECT", "REJECT"),
-		"第 5 行：出口「Nowhere」不存在": edit(draft.Rev, "example.org,Proxy", "example.org,Nowhere"),
+		"第 5 行：出口“Nowhere”不存在": edit(draft.Rev, "example.org,Proxy", "example.org,Nowhere"),
 		"第 8 行：未知规则类型 PROCESS": edit(draft.Rev, "PROCESS-NAME", "PROCESS"),
-		"草稿版本已变化":              edit(draft.Rev-1, "PROCESS-NAME", "PROCESS-PATH"),
+		"草稿已变化":                edit(draft.Rev-1, "PROCESS-NAME", "PROCESS-PATH"),
 	} {
 		if got := deniedTool(t, c, "mio_edit_draft", args); !strings.Contains(got, want) {
 			t.Errorf("%q, want %q", got, want)
@@ -502,18 +502,18 @@ func TestMCPTidy(t *testing.T) {
 	const more = "rule-providers:\n  广告: {type: inline, behavior: domain, payload: [+.ads.test]}\nproxies:\n  - {name: 甲, type: http, server: a.test, port: 80}\n  - trojan://secret@b.test:443#乙\n" +
 		"proxy-groups:"
 	pairs := []string{"proxy-groups:", more, "  - MATCH,P", "  - RULE-SET,广告,REJECT\n  - MATCH,P"}
-	if got := deniedTool(t, c, "mio_edit_draft", edit(false, pairs...)); !strings.Contains(got, "请先导入规则库") || !strings.Contains(got, "将 tidy 设为 true") {
+	if got := deniedTool(t, c, "mio_edit_draft", edit(false, pairs...)); !strings.Contains(got, "请先移到规则库") || !strings.Contains(got, "将 tidy 设为 true") {
 		t.Errorf("not told what to do: %q", got)
 	}
 	// Mistakes come first, and leave the library as it is.
 	if got, want := deniedTool(t, c, "mio_edit_draft", edit(true, append(pairs, "RULE-SET,广告,REJECT", "RULE-SET,广告,Nobody")...)),
-		"配置有 1 个错误，未保存\n- 第 9 行：出口「Nobody」不存在"; got != want {
+		"配置有 1 个错误，未保存\n- 第 9 行：出口“Nobody”不存在"; got != want {
 		t.Errorf("got %q, want %q", got, want)
 	}
 	// Those with the nodes of a subscription show once it has been downloaded.
 	late := []string{"proxy-groups:", "proxy-providers:\n  机场: {type: http, url: '" + f.upstream.URL + "/quiet'}\n" + more,
 		"  - MATCH,P", "  - RULE-SET,广告,REJECT\n  - DOMAIN,x.test,HK 99\n  - MATCH,P"}
-	if got := deniedTool(t, c, "mio_edit_draft", edit(true, late...)); !strings.HasPrefix(got, "配置有 1 个错误，未保存") || !strings.HasSuffix(got, "出口「HK 99」不存在") {
+	if got := deniedTool(t, c, "mio_edit_draft", edit(true, late...)); !strings.HasPrefix(got, "配置有 1 个错误，未保存") || !strings.HasSuffix(got, "出口“HK 99”不存在") {
 		t.Errorf("a node the subscription does not have: %q", got)
 	}
 	if sources, sets := library(); sources+sets != 0 {
@@ -591,7 +591,7 @@ func TestMCPRepair(t *testing.T) {
 		return map[string]any{"profile_id": p.Id, "expected_revision": draft.Rev, "edits": []map[string]any{{"old_text": from, "new_text": to}}}
 	}
 	for _, tc := range []struct{ from, to, want string }{
-		{"  - MATCH,DIRECT", "  - DOMAIN,d.com,Gone\n  - DOMAIN,e.com,Nobody", "配置有 2 个错误，未保存\n- 第 5 行：出口「Gone」不存在\n- 第 6 行：出口「Nobody」不存在"},
+		{"  - MATCH,DIRECT", "  - DOMAIN,d.com,Gone\n  - DOMAIN,e.com,Nobody", "配置有 2 个错误，未保存\n- 第 5 行：出口“Gone”不存在\n- 第 6 行：出口“Nobody”不存在"},
 		{"rules:", "rules: [", "配置有 1 个错误，未保存\n- "},
 	} {
 		if got := deniedTool(t, c, "mio_edit_draft", edit(tc.from, tc.to)); !strings.HasPrefix(got, tc.want) {

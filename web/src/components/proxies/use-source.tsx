@@ -18,15 +18,13 @@ export const nodesOf = (provider: string): string[] =>
 
 const namesOf = (things: { name: string }[]) => things.map((t) => t.name)
 
-/** What a source a profile starts using joined, said after the fact. */
+/** What there is to say of the groups a source joined, or did not. */
 function joinedText(joined: string[], groups: GroupView[]): string {
   if (joined.length > 0) return `已加入策略组${quotedFew(joined, '个')}`
-  const all = groups.filter((g) => g.all)
-  if (all.length > 0) return `已自动加入 ${all.length} 个策略组`
-  return '还没有策略组使用它，可在「策略组」中添加'
+  return groups.some((g) => g.all) ? '' : '还没有策略组使用它，请在“策略组”中加入'
 }
 
-/** Has the profile use sources; says what that did, or nothing when it could not. */
+/** Has the profile use sources; tells what there is to say of that, or undefined when it could not. */
 export function takeSources(sources: Source[]): string | undefined {
   let said = ''
   const taken = change(`使用${quotedFew(namesOf(sources), '个来源')}`, (d) => {
@@ -38,8 +36,8 @@ export function takeSources(sources: Source[]): string | undefined {
 
 /** Puts a source in the place of one that is missing. */
 export function assign(name: string, src: Source) {
-  if (change(`将「${name}」换成「${src.name}」`, (d) => assignSource(d, name, src.id)))
-    toast.success(`「${name}」现在使用「${src.name}」`)
+  if (change(`将“${name}”换成“${src.name}”`, (d) => assignSource(d, name, src.id)))
+    toast.success(`“${name}”现在使用“${src.name}”`)
 }
 
 /** Stops the profile using a source; asks first when that leaves something without nodes. */
@@ -52,18 +50,18 @@ export async function drop(name: string) {
   const named = nodesOf(name).filter((n) => inUse.has(n))
   if (emptied.length > 0 || named.length > 0) {
     const ok = await confirm({
-      title: `从当前配置移除「${name}」？`,
+      title: `从当前配置移除“${name}”？`,
       description: (
         <>
           {users.length > 0 && `策略组${quotedFew(namesOf(users), '个')}会同时移除它。`}
           {emptied.length > 0 && (
             <span className="mt-2 block text-warning">
-              {quotedFew(namesOf(emptied), '个策略组')}将不再包含任何节点。
+              {quotedFew(namesOf(emptied), '个策略组')}会没有任何节点。
             </span>
           )}
           {named.length > 0 && (
             <span className="mt-2 block text-warning">
-              {quotedFew(named, '个节点')}仍被策略组、规则或前置代理引用，发布前需要修改。
+              {quotedFew(named, '个节点')}仍被策略组、规则或前置代理引用，发布前请修改。
             </span>
           )}
         </>
@@ -74,12 +72,12 @@ export async function drop(name: string) {
     if (!ok) return
   }
   let found = false
-  const edited = change(`移除「${name}」`, (d, shared) => {
+  const edited = change(`移除“${name}”`, (d, shared) => {
     found = dropSource(d, shared, name)
   })
   if (edited && found)
-    toast.success(`已从当前配置移除「${name}」`, {
-      description: '节点库和其他配置不受影响。',
+    toast.success(`已从当前配置移除“${name}”`, {
+      description: '节点库和其他配置不变。',
       ...undoable(),
     })
 }

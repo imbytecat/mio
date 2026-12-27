@@ -215,6 +215,11 @@ export async function flush(): Promise<boolean> {
   return !isUnsaved() && !get().conflict
 }
 
+/** Saves what the server has to have before what comes next. */
+export async function saveFirst(): Promise<void> {
+  if (!(await flush())) throw new Error('修改还没有保存，请稍后再试')
+}
+
 // ---------------------------------------------------------------------------
 // Loading
 
@@ -270,6 +275,8 @@ export async function syncProfile({ profile: p, since }: Snapshot): Promise<bool
     void queryClient.invalidateQueries({ queryKey: ['profile', p.id] })
     return false
   }
+  if (about(p).publishedNumber !== get().publishedNumber)
+    void queryClient.invalidateQueries({ queryKey: ['versions'] })
   set(about(p))
   const s = get()
   if (p.draftRev === s.rev && p.draft === s.saved) {
@@ -286,7 +293,7 @@ function takeDraft({ rev, text }: Draft) {
   if (text !== s.text) {
     set({
       ...draft(text),
-      past: [...s.past, { text: s.text, label: '载入服务器上的草稿' }].slice(-HISTORY_LIMIT),
+      past: [...s.past, { text: s.text, label: '使用其他地方的修改' }].slice(-HISTORY_LIMIT),
       future: [],
       lastEdit: null,
     })

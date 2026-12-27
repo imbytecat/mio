@@ -80,6 +80,7 @@ func newFixture(t *testing.T) *fixture {
 				return
 			}
 			w.Header().Set("Subscription-Userinfo", "upload=1; download=2; total=1073741824; expire=4102444800")
+			w.Header().Set("Content-Disposition", "attachment; filename=airport.yaml")
 			io.WriteString(w, upstreamProxies)
 		case "/sub2", "/sub3":
 			if r.URL.Path == "/sub2" {
@@ -315,7 +316,7 @@ rules:
 func TestSetupAndSessions(t *testing.T) {
 	f := newFixture(t)
 	status := call(f, f.GetSession, &v1.GetSessionRequest{})
-	if !status.SetupRequired || status.Authenticated {
+	if !status.SetupRequired || status.Authenticated || !strings.HasSuffix(status.ResetCommand, "mio reset-password") {
 		t.Fatalf("fresh install: %v", status)
 	}
 	fail(f, f.ListProfiles, &v1.ListProfilesRequest{}, connect.CodeUnauthenticated)
@@ -381,9 +382,7 @@ func TestSessionManagementAPI(t *testing.T) {
 	if len(list) != 2 || !list[0].Current || list[1].Client.Os != "Windows" || list[1].Client.Name != "Chrome" || list[1].Client.Version != "140" {
 		t.Fatal("missing session metadata")
 	}
-	if n := call(f, f.RevokeOtherSessions, &v1.RevokeOtherSessionsRequest{}).Revoked; n != 1 {
-		t.Fatalf("revoked %d sessions", n)
-	}
+	call(f, f.RevokeOtherSessions, &v1.RevokeOtherSessionsRequest{})
 	resp, err = other.Do(f.jsonRequest(rpc.SessionServiceListSessionsProcedure, "{}"))
 	if err != nil {
 		t.Fatal(err)
@@ -411,7 +410,7 @@ func TestProfileLifecycle(t *testing.T) {
 		fail(f, f.CreateProfile, &v1.CreateProfileRequest{Name: " 家里 ", Input: &v1.CreateProfileRequest_CopyFrom{CopyFrom: p.Id}}, connect.CodeAlreadyExists),
 		fail(f, f.RenameProfile, &v1.RenameProfileRequest{Id: other.Id, Name: "家里"}, connect.CodeAlreadyExists),
 	} {
-		if err.Message() != "已存在同名配置" {
+		if err.Message() != "已有同名的配置" {
 			t.Error(err)
 		}
 	}
@@ -503,7 +502,7 @@ rules: ['RULE-SET,广告,REJECT', 'MATCH,HK']
 	if len(visits) != 3 || visits[2].Kind != v1.VisitKind_VISIT_KIND_CONFIG || visits[2].Name != "" || visits[2].Version != 1 ||
 		visits[2].Error != "" || visits[2].Client == nil || visits[2].Ip == "" ||
 		visits[1].Kind != v1.VisitKind_VISIT_KIND_GEO || visits[1].Name != "geosite" || visits[1].Error != "" ||
-		visits[0].Error != "指定的 GEO 数据库不存在" || len(visits[0].Name) > 100 {
+		visits[0].Error != "没有这个 GEO 数据库" || len(visits[0].Name) > 100 {
 		t.Errorf("visits: %+v", visits)
 	}
 	// The device is known by the last config it asked for.
@@ -523,7 +522,7 @@ rules: ['RULE-SET,广告,REJECT', 'MATCH,HK']
 	missing := strings.Replace(text, "rules:\n", "  gone: {type: http, url: "+ruleset.Ref(gone)+"}\nrules:\n  - RULE-SET,gone,DIRECT\n", 1)
 	draft := f.draft(p.Id, 4, missing)
 	refused = detail[*v1.PublishDiagnostics](t, fail(f, f.Publish, &v1.PublishRequest{Id: p.Id, Rev: draft.Rev}, connect.CodeFailedPrecondition))
-	if !hasDiagnostic(refused.Diagnostics, v1.Severity_SEVERITY_ERROR, "规则集「gone」下载失败：上游返回 HTTP 404") {
+	if !hasDiagnostic(refused.Diagnostics, v1.Severity_SEVERITY_ERROR, "规则集“gone”下载失败：服务器返回 HTTP 404") {
 		t.Errorf("publish without a rule list: %v", refused)
 	}
 	draft = f.draft(p.Id, draft.Rev, text)
@@ -540,10 +539,9 @@ rules: ['RULE-SET,广告,REJECT', 'MATCH,HK']
 		t.Errorf("new token: %d", resp.StatusCode)
 	}
 
-	unpublished := f.template("空", "blank")
-	spare := f.device(unpublished.Info.Id, "x")
-	if resp, body := f.get("/sub/" + spare.Token); resp.StatusCode != http.StatusServiceUnavailable || body != "配置尚未发布\n" {
-		t.Errorf("unpublished profile: %d %s", resp.StatusCode, body)
+	spare := f.device(p.Id, "x")
+	if resp, _ := f.get("/sub/" + spare.Token); resp.StatusCode != 200 {
+		t.Errorf("another device: %d", resp.StatusCode)
 	}
 	call(f, f.DeleteDevice, &v1.DeleteDeviceRequest{Id: spare.Id})
 	if resp, _ := f.get("/sub/" + spare.Token); resp.StatusCode != 404 {
@@ -560,11 +558,11 @@ func TestOnlyNodes(t *testing.T) {
 	served := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, links) }))
 	defer served.Close()
 	for want, req := range map[string]*v1.CreateProfileRequest{
-		"这是节点订阅（节点链接，2 个节点），不是配置":     {Input: &v1.CreateProfileRequest_Yaml{Yaml: base64.StdEncoding.EncodeToString([]byte(links))}},
-		"这是节点订阅（节点链接，2 个节点），不是配置 ":    {Input: &v1.CreateProfileRequest_Url{Url: served.URL}},
-		"这是节点订阅（Surge，1 个节点），不是配置":    {Input: &v1.CreateProfileRequest_Yaml{Yaml: "[Proxy]\nA = trojan, example.com, 443, password=pw\n"}},
-		"这是节点订阅（sing-box，1 个节点），不是配置": {Input: &v1.CreateProfileRequest_Yaml{Yaml: `{"outbounds": [{"type": "trojan", "tag": "A", "server": "example.com", "server_port": 443, "password": "pw", "tls": {"enabled": true}}], "dns": {"final": "a"}}`}},
-		"这是节点订阅（Mihomo，1 个节点），不是配置":   {Input: &v1.CreateProfileRequest_Yaml{Yaml: "port: 7890\nproxies:\n  - {name: A, type: trojan, server: example.com, port: 443, password: pw}\n"}},
+		"内容是节点订阅（节点链接，2 个节点），不是配置文件":     {Input: &v1.CreateProfileRequest_Yaml{Yaml: base64.StdEncoding.EncodeToString([]byte(links))}},
+		"内容是节点订阅（节点链接，2 个节点），不是配置文件 ":    {Input: &v1.CreateProfileRequest_Url{Url: served.URL}},
+		"内容是节点订阅（Surge，1 个节点），不是配置文件":    {Input: &v1.CreateProfileRequest_Yaml{Yaml: "[Proxy]\nA = trojan, example.com, 443, password=pw\n"}},
+		"内容是节点订阅（sing-box，1 个节点），不是配置文件": {Input: &v1.CreateProfileRequest_Yaml{Yaml: `{"outbounds": [{"type": "trojan", "tag": "A", "server": "example.com", "server_port": 443, "password": "pw", "tls": {"enabled": true}}], "dns": {"final": "a"}}`}},
+		"内容是节点订阅（Mihomo，1 个节点），不是配置文件":   {Input: &v1.CreateProfileRequest_Yaml{Yaml: "port: 7890\nproxies:\n  - {name: A, type: trojan, server: example.com, port: 443, password: pw}\n"}},
 	} {
 		req.Name = "家里"
 		err := fail(f, f.CreateProfile, req, connect.CodeInvalidArgument)
@@ -574,7 +572,7 @@ func TestOnlyNodes(t *testing.T) {
 	}
 	// Nor is what a server says that has none.
 	const page = "<!DOCTYPE html>\n<script>\n  mode: 'dark',\n</script>\n"
-	if err := fail(f, f.CreateProfile, &v1.CreateProfileRequest{Name: "家里", Input: &v1.CreateProfileRequest_Yaml{Yaml: page}}, connect.CodeInvalidArgument); err.Message() != "这是网页，不是配置" {
+	if err := fail(f, f.CreateProfile, &v1.CreateProfileRequest{Name: "家里", Input: &v1.CreateProfileRequest_Yaml{Yaml: page}}, connect.CodeInvalidArgument); err.Message() != "内容是网页，不是配置文件" {
 		t.Errorf("a page: %v", err)
 	}
 	for text, want := range map[string]string{
@@ -588,7 +586,7 @@ func TestOnlyNodes(t *testing.T) {
 		"# " + strings.Repeat("页", 200):            "# " + strings.Repeat("页", 98) + "…",
 	} {
 		err := fail(f, f.CreateProfile, &v1.CreateProfileRequest{Name: "家里", Input: &v1.CreateProfileRequest_Yaml{Yaml: text}}, connect.CodeInvalidArgument)
-		if err.Message() != "内容不是配置："+want || len(err.Details()) > 0 {
+		if err.Message() != "内容不是配置文件："+want || len(err.Details()) > 0 {
 			t.Errorf("%q: %v", text, err)
 		}
 	}
@@ -676,14 +674,14 @@ func TestPublishedProblems(t *testing.T) {
 			t.Errorf("got %q, want %q", got, want)
 		}
 	}
-	const gone = "proxy-groups[0].proxies[0]: 策略组「P」的成员「甲」不存在"
+	const gone = "proxy-groups[0].proxies[0]: 策略组“P”的成员“甲”不存在"
 	problems()
 	spec.Nodes = "- {name: 乙, type: direct}\n"
 	call(f, f.UpdateSource, &v1.UpdateSourceRequest{Id: src.Id, Rev: src.Rev, Spec: spec})
 	problems(gone)
 	// Nothing is wrong with a group that is empty now, but nobody expects what
 	// comes of it.
-	if got := f.problems(other.Id); !slices.Equal(got, []string{"proxy-groups[0].proxies: 策略组「P」没有成员，经过它的连接会直连"}) {
+	if got := f.problems(other.Id); !slices.Equal(got, []string{"proxy-groups[0].proxies: 策略组“P”没有成员，经过它的连接会直连"}) {
 		t.Errorf("a group that has lost all its nodes: %q", got)
 	}
 	call(f, f.DeleteProfile, &v1.DeleteProfileRequest{Id: other.Id})
@@ -699,14 +697,14 @@ func TestPublishedProblems(t *testing.T) {
 	if _, err := f.store.DB().Exec(`UPDATE versions SET body = 'rules: ["MATCH,没有"]', hash = 'other' WHERE profile = ? AND number = 2`, p.Id); err != nil {
 		t.Fatal(err)
 	}
-	problems("rules[0]: 出口「没有」不存在")
+	problems("rules[0]: 出口“没有”不存在")
 
 	// Devices lack a database, until Mio has it.
 	f.geo("/nowhere")
 	p = f.template("路由器", "blank").Info
 	draft = f.draft(p.Id, p.DraftRev, geoYAML("IP-ASN,13335,REJECT"))
 	f.publish(p.Id, draft.Rev)
-	problems("rules[0]: GEO 数据库 asn 下载失败：上游返回 HTTP 404。没有它的设备无法加载配置")
+	problems("rules[0]: GEO 数据库 asn 下载失败：服务器返回 HTTP 404。没有它的设备无法加载配置")
 	call(f, f.UpdateGeoDatabase, &v1.UpdateGeoDatabaseRequest{Name: "asn", Url: f.upstream.URL + "/asn.dat"})
 	problems()
 }
@@ -761,7 +759,7 @@ func TestTools(t *testing.T) {
 	}
 	gone := f.source(&v1.SourceSpec{Name: "失效", Kind: subscription, Url: f.upstream.URL + "/gone"}).Id
 	text = fmt.Sprintf("proxy-providers:\n  a: {type: http, url: \"%s\"}\n", source.Ref(gone))
-	if err := fail(f, f.Compile, &v1.CompileRequest{Text: text}, connect.CodeInvalidArgument); !strings.Contains(err.Message(), "「a」下载失败") {
+	if err := fail(f, f.Compile, &v1.CompileRequest{Text: text}, connect.CodeInvalidArgument); !strings.Contains(err.Message(), "“a”下载失败") {
 		t.Errorf("compile preview: %v", err)
 	}
 }

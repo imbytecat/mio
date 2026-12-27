@@ -47,11 +47,11 @@ export function SourcePicker({
     <DialogContent className="max-w-md">
       <DialogHeader>
         <DialogTitle>添加节点</DialogTitle>
-        <DialogDescription>选择节点库中已有的来源，或添加新的节点。</DialogDescription>
+        <DialogDescription>从节点库选择，或添加新的。</DialogDescription>
       </DialogHeader>
       {choices.length >= MANY && (
         <SearchInput
-          placeholder="搜索订阅或自建节点"
+          placeholder="搜索节点库"
           aria-label="搜索节点库"
           value={search}
           onChange={setSearch}
@@ -61,12 +61,12 @@ export function SourcePicker({
         sources={found}
         selected={selected}
         onChange={setSelected}
-        empty="未找到匹配的来源"
+        empty="没有匹配的来源"
       />
       <DialogFooter>
         <Button className="sm:mr-auto" variant="ghost" onClick={onNew}>
           <PlusIcon />
-          新的节点
+          新的订阅或节点
         </Button>
         <Button disabled={picked.length === 0} onClick={take}>
           添加{picked.length > 0 && ` ${picked.length} 个来源`}

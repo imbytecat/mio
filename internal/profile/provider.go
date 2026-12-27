@@ -46,7 +46,7 @@ func (p ProxyProvider) Slot() bool { return p.Type == "http" && source.IsSlot(p.
 func (c *Config) readProxyProviders() {
 	for key, value := range tree.Pairs(c.section("proxy-providers", yaml.MappingNode)) {
 		if tree.Mapping(value) == nil {
-			c.problem(value.Line, "节点来源（proxy-providers）必须为键值映射", "proxy-providers", key.Value)
+			c.problem(value.Line, "节点来源（proxy-providers）应为键值映射", "proxy-providers", key.Value)
 			continue
 		}
 		p := ProxyProvider{

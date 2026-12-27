@@ -89,7 +89,7 @@ func (w *aliasWriter) copy(n *yaml.Node) (*yaml.Node, error) {
 	}
 	if n.Kind == yaml.AliasNode {
 		if w.inside[n.Alias] {
-			return nil, &SyntaxError{n.Line, "锚点「" + n.Value + "」引用了自身"}
+			return nil, &SyntaxError{n.Line, "锚点“" + n.Value + "”引用了自身"}
 		}
 		w.inside[n.Alias] = true
 		defer delete(w.inside, n.Alias)

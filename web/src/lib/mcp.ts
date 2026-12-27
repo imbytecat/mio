@@ -5,42 +5,57 @@ export const permissions = [
     value: 'inspect',
     label: '仅查询',
     access: McpAccess.INSPECT,
-    hint: '查看配置概览、检查结果和版本列表，测试分流。',
+    hint: '查看概览、问题和版本，测试分流',
   },
   {
     value: 'read',
     label: '读取配置',
     access: McpAccess.READ,
-    hint: '可查询并读取节点列表、共享库目录、草稿和已发布的 YAML，内容可能包含敏感信息。',
+    hint: '还可以读取 YAML、节点和规则集，其中可能有密码等敏感信息',
   },
   {
     value: 'edit',
-    label: '编辑草稿',
+    label: '编辑配置',
     access: McpAccess.EDIT,
-    hint: '可读取完整配置、校验和保存草稿。发布仍需在面板中完成。',
+    hint: '还可以修改配置，由你在面板中发布',
   },
   {
     value: 'publish',
     label: '编辑并发布',
     access: McpAccess.PUBLISH,
-    hint: '可读取完整配置、修改草稿并直接发布。设备下次更新配置时生效。',
+    hint: '还可以直接发布，设备下次更新时生效',
   },
 ] as const
 
 export const clients = [
-  { value: 'json', label: '通用 JSON', file: '.mcp.json' },
-  { value: 'cursor', label: 'Cursor', file: '.cursor/mcp.json' },
-  { value: 'codex', label: 'Codex', file: 'config.toml' },
+  { value: 'claude', label: 'Claude Code' },
+  { value: 'codex', label: 'Codex' },
+  { value: 'cursor', label: 'Cursor' },
+  { value: 'other', label: '其他' },
 ] as const
 
 export type McpClient = (typeof clients)[number]['value']
+
+/** The files that have the config of a client. Claude Code is told by a command. */
+export const configFiles: Partial<Record<McpClient, string>> = {
+  codex: '~/.codex/config.toml',
+  cursor: '~/.cursor/mcp.json',
+}
+
+/** The client an agent is named after. */
+export const clientOf = (name: string): McpClient =>
+  clients.find((c) => name.toLowerCase().includes(c.value))?.value ?? 'claude'
 
 export function mcpEndpoint(origin: string): string {
   return new URL('/mcp', origin).href
 }
 
+/** What to give to a client so that it uses Mio. */
 export function mcpConfig(client: McpClient, url: string, secret: string): string {
   const headers = { Authorization: 'Bearer ' + secret }
+  if (client === 'claude') {
+    return `claude mcp add --scope user --transport http mio ${url} --header "Authorization: ${headers.Authorization}"`
+  }
   if (client === 'codex') {
     return [
       '[mcp_servers.mio]',

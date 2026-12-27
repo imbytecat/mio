@@ -21,6 +21,7 @@ import {
 } from 'lucide-react'
 import type { ReactNode, SyntheticEvent } from 'react'
 
+import { showInYaml } from '@/components/form/model'
 import { OutboundPicker } from '@/components/outbound-picker'
 import { ProblemMark } from '@/components/problems'
 import {
@@ -47,7 +48,7 @@ import {
   type RuleItem,
 } from '@/lib/rules'
 import type { Diagnostic, RuleSet, SourceState } from '@/lib/types'
-import { cn, formatCount, modKey } from '@/lib/utils'
+import { altKey, cn, formatCount, modKey } from '@/lib/utils'
 
 import { geoHint } from './condition'
 import type { OutboundKind } from './model'
@@ -78,12 +79,10 @@ function RuleKind({ type, off, className }: { type: string; off?: boolean; class
 
 /** What can be done with the entries of the list, by their id. */
 export interface RuleActions {
-  select: (id: string) => void
+  /** Opens a rule, the list one hands over to, or what a group is called. */
   edit: (id: string) => void
   /** Edits the set of the rule library a rule uses, where it is. */
   editSet: (set: RuleSet) => void
-  /** Shows the list of `sub-rules` a rule hands over to. */
-  openList: (name: string) => void
   toggle: (id: string) => void
   duplicate: (id: string) => void
   reroute: (id: string, outbound: string) => void
@@ -96,6 +95,7 @@ export interface RuleActions {
   groupFrom: (id: string) => void
   /** Removes a rule, or a group: its rules stay unless they go with it. */
   remove: (id: string, rules?: boolean) => void
+  /** Folds a group, or opens it again. */
   fold: (id: string) => void
   /** Keeps the focus with the selected row, which what was picked in the menu may have changed. */
   menuClosed: (id: string, e: Event) => void
@@ -168,6 +168,7 @@ const LineGrip = ({ drag, label }: { drag: SortableRow; label?: string }) => (
   <Grip
     grip={drag.grip}
     {...(label && { label })}
+    title={`拖动，或按 ${altKey} + ↑↓ 排序`}
     tabIndex={-1}
     onClick={stop}
     className={ON_HOVER}
@@ -205,12 +206,6 @@ interface LineProps {
   drag: SortableRow
   actions: RuleActions
 }
-
-/** A click selects a row and two open it. Where there is only touch, one tap does something. */
-const press = (actions: RuleActions, id: string, tap: (id: string) => void) => ({
-  onClick: () => (window.matchMedia('(pointer: coarse)').matches ? tap(id) : actions.select(id)),
-  onDoubleClick: () => actions.edit(id),
-})
 
 /**
  * What a rule says besides where it leads. On a phone, what it matches is on a line of its own,
@@ -280,7 +275,7 @@ export function RuleBody({
       </div>
       {disabled && <Off />}
       {unreachable && !off && (
-        <Tooltip content="位于 MATCH 之后，不参与匹配">
+        <Tooltip content="在默认规则之后，不会匹配到">
           <span className="tone tone-amber shrink-0 rounded-full px-1.5 py-px text-[11px]">
             未生效
           </span>
@@ -326,22 +321,13 @@ export function RuleLine({
   const { id } = rule
   const off = rule.disabled || Boolean(group?.disabled)
   const { type, outbound } = splitRule(rule.raw)
-  // What hands over to a list is edited where the list is.
-  const list = type === 'SUB-RULE' && outboundKind === 'list' ? outbound : null
-  const button = {
-    type: 'button' as const,
-    ...reach(selected),
-    className: cn(
-      outboundLook(outboundKind, off),
-      'transition-shadow hover:ring-2 hover:ring-ring/25 pointer-coarse:py-1.5',
-    ),
-  }
+  const title = outboundKind === 'missing' ? `“${outbound}”不存在` : outbound
   return (
     <div
       {...drag.row}
       role="gridcell"
       data-row={id}
-      {...press(actions, id, actions.edit)}
+      onClick={() => actions.edit(id)}
       className={cn(
         'group relative flex min-h-9 items-center gap-2 border-b border-border/50 pr-2 pl-1 text-sm',
         selected
@@ -355,16 +341,12 @@ export function RuleLine({
       {indent && <Indent />}
       <RuleBody rule={rule} off={off} unreachable={unreachable} set={set} state={state} />
       <ProblemMark problems={problems} />
-      <span className="shrink-0" onClick={stop} onDoubleClick={stop}>
-        {type === 'SUB-RULE' ? (
-          <button
-            {...button}
-            title={list === null ? `子规则「${outbound}」不存在` : `查看子规则「${list}」`}
-            onClick={() => (list === null ? actions.edit(id) : actions.openList(list))}
-          >
-            {outbound || '未设置'}
-          </button>
-        ) : (
+      {type === 'SUB-RULE' ? (
+        <span className={outboundLook(outboundKind, off)} title={title}>
+          {outbound || '未设置'}
+        </span>
+      ) : (
+        <span className="shrink-0" onClick={stop}>
           <OutboundPicker
             rule
             exclude={type === 'MATCH' ? NOT_FOR_MATCH : []}
@@ -373,31 +355,38 @@ export function RuleLine({
             align="end"
             trigger={
               <button
-                {...button}
-                title={outboundKind === 'missing' ? `「${outbound}」不存在` : outbound}
+                type="button"
+                {...reach(selected)}
+                title={title}
+                className={cn(
+                  outboundLook(outboundKind, off),
+                  'transition-shadow hover:ring-2 hover:ring-ring/25 pointer-coarse:py-1.5',
+                )}
               >
                 {outbound || '未设置'}
               </button>
             }
           />
-        )}
-      </span>
+        </span>
+      )}
       <RowMenu id={id} selected={selected} actions={actions}>
-        <DropdownMenuItem onSelect={() => actions.edit(id)}>
-          {type === 'SUB-RULE' ? <SquareCodeIcon /> : <PencilIcon />}
-          {type === 'SUB-RULE' ? '在 YAML 中编辑' : '编辑'}
-          <MenuShortcut>Enter</MenuShortcut>
-        </DropdownMenuItem>
-        {list !== null && (
-          <DropdownMenuItem onSelect={() => actions.openList(list)}>
-            <WorkflowIcon />
-            <span className="truncate">查看子规则「{list}」</span>
+        {(type !== 'SUB-RULE' || outboundKind === 'list') && (
+          <DropdownMenuItem onSelect={() => actions.edit(id)}>
+            {type === 'SUB-RULE' ? <WorkflowIcon /> : <PencilIcon />}
+            {type === 'SUB-RULE' ? '查看子规则' : '编辑'}
+            <MenuShortcut>Enter</MenuShortcut>
+          </DropdownMenuItem>
+        )}
+        {type === 'SUB-RULE' && (
+          <DropdownMenuItem onSelect={() => showInYaml(rule.node)}>
+            <SquareCodeIcon />
+            在 YAML 中编辑
           </DropdownMenuItem>
         )}
         {set && (
           <DropdownMenuItem onSelect={() => actions.editSet(set)}>
             <BookMarkedIcon />
-            <span className="truncate">在规则库编辑「{set.name}」</span>
+            <span className="truncate">在规则库编辑“{set.name}”</span>
           </DropdownMenuItem>
         )}
         <Toggle entry={rule} name="规则" actions={actions} />
@@ -480,7 +469,6 @@ function RowMenu({
           type="button"
           {...reach(selected)}
           onClick={stop}
-          onDoubleClick={stop}
           className={cn(
             ON_HOVER,
             'flex size-6 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-accent',
@@ -492,7 +480,6 @@ function RowMenu({
       </DropdownMenuTrigger>
       <DropdownMenuContent
         onClick={stop}
-        onDoubleClick={stop}
         onCloseAutoFocus={(e) => actions.menuClosed(id, e)}
         className="w-56"
       >
@@ -526,11 +513,11 @@ function Moves({ id, actions }: { id: string; actions: RuleActions }) {
     <>
       <DropdownMenuItem onSelect={() => actions.moveTop(id)}>
         <ArrowUpToLineIcon />
-        移至顶部
+        移到顶部
       </DropdownMenuItem>
       <DropdownMenuItem onSelect={() => actions.moveEnd(id)}>
         <ArrowDownToLineIcon />
-        移至末尾（MATCH 之前）
+        移到末尾
       </DropdownMenuItem>
     </>
   )
@@ -562,7 +549,7 @@ export function GroupLine({
       {...drag.row}
       role="gridcell"
       data-row={id}
-      {...press(actions, id, actions.fold)}
+      onClick={() => actions.fold(id)}
       className={cn(
         'group flex min-h-9 items-center gap-1 border-b pr-2 pl-1',
         selected ? 'bg-accent' : 'bg-[color-mix(in_oklch,var(--muted)_65%,var(--card))]',
@@ -578,11 +565,6 @@ export function GroupLine({
       <button
         type="button"
         {...reach(selected)}
-        onClick={(e) => {
-          stop(e)
-          actions.fold(id)
-        }}
-        onDoubleClick={stop}
         className="flex size-6 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-background/60"
         aria-label={folded ? '展开' : '收起'}
         aria-expanded={!folded}
@@ -596,7 +578,7 @@ export function GroupLine({
             disabled && 'text-muted-foreground line-through decoration-muted-foreground/50',
           )}
         >
-          {name || '（无名称）'}
+          {name || '未命名'}
         </span>
         <span className="ml-2 shrink-0 text-xs text-muted-foreground tabular-nums">
           {formatCount(rules.length)} 条{off > 0 && !disabled ? `，${formatCount(off)} 条停用` : ''}
@@ -648,7 +630,7 @@ export function EmptyLine({ drag }: { drag: SortableRow }) {
     >
       <span className="w-5 shrink-0" />
       <Indent />
-      将规则拖到这里，或点击右上方的 + 添加
+      把规则拖到这里，或点击 + 添加
     </div>
   )
 }
@@ -690,7 +672,7 @@ export function DragPreview({
         {label ?? parts.payload}
       </span>
       <span className="shrink-0 text-xs text-muted-foreground">
-        {into ? `分组「${into.name}」` : '不分组'}
+        {into ? `分组“${into.name}”` : '不分组'}
       </span>
     </div>
   )

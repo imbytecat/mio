@@ -39,20 +39,20 @@ func TestValidate(t *testing.T) {
 	}
 	bad := map[string]Spec{
 		"请填写名称":               {Kind: Subscription, URL: "https://a.example"},
-		"订阅链接":                {Name: "a", Kind: Subscription, URL: "ftp://a.example"},
+		"http:// 或 https://":  {Name: "a", Kind: Subscription, URL: "ftp://a.example"},
 		"至少添加一个节点":            {Name: "a", Kind: Nodes},
-		"节点名称「a」重复":           {Name: "a", Kind: Nodes, Nodes: nodes + nodes},
-		"节点「a」：缺少 type":       {Name: "a", Kind: Nodes, Nodes: "- {name: a}\n"},
-		"节点「a」：不是节点":          {Name: "a", Kind: Nodes, Nodes: "- a\n"},
-		"节点「b」：缺少端口":          {Name: "a", Kind: Nodes, Nodes: nodes + "- {name: b, type: ss, server: 1.1.1.1, cipher: none, password: x}\n"},
+		"节点名称“a”重复":           {Name: "a", Kind: Nodes, Nodes: nodes + nodes},
+		"节点“a”：缺少 type":       {Name: "a", Kind: Nodes, Nodes: "- {name: a}\n"},
+		"节点“a”：不是节点":          {Name: "a", Kind: Nodes, Nodes: "- a\n"},
+		"节点“b”：缺少端口":          {Name: "a", Kind: Nodes, Nodes: nodes + "- {name: b, type: ss, server: 1.1.1.1, cipher: none, password: x}\n"},
 		"第 1 行：格式有误":          {Name: "a", Kind: Nodes, Nodes: "- {name: a, name: b, type: ss}\n"},
 		"正则":                  {Name: "a", Kind: Nodes, Nodes: nodes, Processing: node.Processing{Filter: "("}},
 		"proxy-name":          {Name: "a", Kind: Nodes, Nodes: nodes, Processing: node.Processing{Rename: []node.Rename{{Pattern: "(", Target: ""}}}},
 		"不能统一设置":              {Name: "a", Kind: Nodes, Nodes: nodes, Processing: node.Processing{Set: map[string]bool{"name": true}}},
-		"节点来源类型仅支持订阅和自建节点":    {Name: "a"},
-		"无效的地区标识设置":           {Name: "a", Kind: Nodes, Nodes: nodes, Processing: node.Processing{Flag: "both"}},
+		"来源类型只能是订阅或自建节点":      {Name: "a"},
+		"国旗设置无效":              {Name: "a", Kind: Nodes, Nodes: nodes, Processing: node.Processing{Flag: "both"}},
 		"代理地址":                {Name: "a", Kind: Subscription, URL: "https://a.example", Proxy: "ftp://h:21"},
-		"1 个节点都被筛选条件排除，例如「a」": {Name: "a", Kind: Nodes, Nodes: nodes, Processing: node.Processing{Filter: "^b"}},
+		"1 个节点都被筛选条件排除，例如“a”": {Name: "a", Kind: Nodes, Nodes: nodes, Processing: node.Processing{Filter: "^b"}},
 	}
 	for want, s := range bad {
 		s.Clean()
@@ -90,7 +90,7 @@ func TestDownloadsHaveNodes(t *testing.T) {
 	if req, _ := sub.Download(); req.Check(over) != nil {
 		t.Errorf("to look at: %v", req.Check(over))
 	}
-	if err := sub.Check(over); err == nil || err.Error() != "订阅中只有提示信息，没有节点，例如「套餐已到期」" {
+	if err := sub.Check(over); err == nil || err.Error() != "订阅中只有提示信息，没有节点，例如“套餐已到期”" {
 		t.Errorf("for a source: %v", err)
 	}
 	some := append(over, "trojan://x@a.test:443#HK 01\ntrojan://x@a.test:443#HK 02\ntrojan://x@a.test:443#HK 03\n"...)

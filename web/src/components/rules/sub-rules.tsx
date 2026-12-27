@@ -6,7 +6,7 @@ import { showInYaml } from '@/components/form/model'
 import { ProblemMark } from '@/components/problems'
 import { Button } from '@/components/ui/button'
 import { SheetContent, SheetLayout } from '@/components/ui/dialog'
-import { Badge, Card, Mono } from '@/components/ui/misc'
+import { Badge, Card } from '@/components/ui/misc'
 import { useRest } from '@/components/ui/rest'
 import { reveal, shownAs } from '@/lib/intent'
 import { queries } from '@/lib/query'
@@ -39,12 +39,7 @@ export function SubRulesSheet({
     <SheetContent className="max-w-2xl">
       <SheetLayout
         title="子规则"
-        description={
-          <>
-            <Mono>SUB-RULE,(条件),名称</Mono>{' '}
-            将符合条件的连接交给一组子规则。其中没有规则匹配时，继续匹配后面的分流规则。
-          </>
-        }
+        description="符合条件的连接先匹配子规则，都不匹配时继续匹配后面的规则"
         bodyClassName="grid grid-cols-1 content-start gap-4"
       >
         {lists.map((list) => (
@@ -83,7 +78,7 @@ function List({ list: { name, entries, users, node } }: { list: SubRules }) {
         </Button>
       </div>
       {rules.length === 0 ? (
-        <p className="px-3 py-3 text-sm text-muted-foreground">没有规则。</p>
+        <p className="px-3 py-3 text-sm text-muted-foreground">还没有规则</p>
       ) : (
         <ol>
           {rules.slice(0, shown).map((rule) => {

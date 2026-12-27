@@ -167,8 +167,8 @@ func lower(m map[string]any, key string) string {
 // invalid says what is wrong with a value, and, for one that people type, what
 // it needs to be.
 func invalid(what, value string, needed ...string) error {
-	msg := fmt.Sprintf("%s %q 无效", what, value)
-	return errors.New(strings.Join(append([]string{msg}, needed...), "，需要是"))
+	msg := fmt.Sprintf("%s“%s”无效", what, value)
+	return errors.New(strings.Join(append([]string{msg}, needed...), "，应为"))
 }
 
 // disguise is what a TLS connection can pretend to be.
@@ -264,7 +264,7 @@ const browsers = `chrome firefox safari ios android edge 360 qq random randomize
 func checkReality(n, o map[string]any) error {
 	key, ok := decodeBase64(Str(o["public-key"]))
 	if !ok || len(key) != 32 {
-		return about("reality-opts.public-key", errors.New("REALITY 公钥无效，需要是 32 字节的 Base64"))
+		return about("reality-opts.public-key", errors.New("REALITY 公钥无效，应为 32 字节的 Base64"))
 	}
 	o["public-key"] = base64.RawURLEncoding.EncodeToString(key)
 	id := strings.TrimSpace(Str(o["short-id"]))
@@ -338,7 +338,7 @@ func checkCA(n Node) error {
 		}
 	}
 	if kept == "" {
-		return about("ca", errors.New("ca 里没有可用的证书，需要是 PEM 格式的文本"))
+		return about("ca", errors.New("ca 里没有可用的证书，应为 PEM 格式的文本"))
 	}
 	n["ca"] = strings.TrimSpace(kept)
 	return nil

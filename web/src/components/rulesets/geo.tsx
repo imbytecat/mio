@@ -73,7 +73,7 @@ function Status({ db, busy }: { db: GeoDatabase; busy: boolean }) {
         db.error ? (
           <span className="text-destructive">下载失败：{db.error}</span>
         ) : (
-          '尚未下载，首次使用时自动下载'
+          '首次使用时自动下载'
         ),
       ]
   return (
@@ -188,9 +188,7 @@ function AddressDialog({ db, onClose }: { db: GeoDatabase; onClose: () => void }
     <DialogContent className="max-w-md">
       <DialogHeader>
         <DialogTitle>{labelOf(db)} 的下载地址</DialogTitle>
-        <DialogDescription>
-          所有配置共用。从新地址下载成功后才会替换现有的数据库。
-        </DialogDescription>
+        <DialogDescription>所有配置共用，下载成功后才会替换现有的数据库。</DialogDescription>
       </DialogHeader>
       <form
         ref={around}
@@ -202,8 +200,8 @@ function AddressDialog({ db, onClose }: { db: GeoDatabase; onClose: () => void }
       >
         <Field
           label="地址"
-          error={wanted && !isHTTP(wanted) ? '请输入有效的 HTTP 或 HTTPS 地址' : issue}
-          hint="留空则使用默认地址。"
+          error={wanted && !isHTTP(wanted) ? '请填写 http:// 或 https:// 开头的地址' : issue}
+          hint="留空时使用默认地址"
         >
           <Input
             autoFocus
@@ -253,7 +251,7 @@ export function GeoDatabases() {
   return (
     <section className="grid gap-3">
       <p className="text-[13px] text-muted-foreground">
-        按归属地和域名分类匹配时使用。Mio 按需下载，每天更新，并提供给各个设备。
+        用于匹配 IP 归属地和域名分类。Mio 每天更新，设备从 Mio 下载。
       </p>
       <Items>
         {geo.data.map((db) => (

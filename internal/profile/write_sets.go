@@ -93,7 +93,7 @@ func (w *setWriter) set(name string) *writtenSet {
 	}
 	set, err := w.d.src.RuleSet(*provider)
 	if err != nil {
-		w.fail(fmt.Errorf("规则集「%s」%v", name, err))
+		w.fail(fmt.Errorf("规则集“%s”%v", name, err))
 		return out
 	}
 	out.rules = set.Rules
@@ -223,7 +223,7 @@ func (w *setWriter) condition(typ, value string, options []string) (string, stri
 	}
 	set := w.set(value)
 	if len(set.parts) == 0 {
-		w.fail(fmt.Errorf("规则集「%s」不存在", value))
+		w.fail(fmt.Errorf("规则集“%s”不存在", value))
 	}
 	conditions := make([]string, len(set.parts))
 	for i, p := range set.parts {

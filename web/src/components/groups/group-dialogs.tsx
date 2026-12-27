@@ -50,7 +50,7 @@ function AddGroupForm({ onCreated }: { onCreated: (name: string) => void }) {
 
   const create = () => {
     if (!trimmed || problem) return
-    const made = change(`新建策略组「${trimmed}」`, (d) => {
+    const made = change(`新建策略组“${trimmed}”`, (d) => {
       const seq = ensureSeq(d, 'proxy-groups')
       const value = { name: trimmed, type, ...(all && { 'include-all': true }) }
       seq.items.push(newItem(d, seq, value))
@@ -68,7 +68,6 @@ function AddGroupForm({ onCreated }: { onCreated: (name: string) => void }) {
     >
       <DialogHeader>
         <DialogTitle>新建策略组</DialogTitle>
-        <DialogDescription>创建后可以继续添加成员、筛选节点。</DialogDescription>
       </DialogHeader>
       <Field label="名称" error={problem}>
         <Input
@@ -78,7 +77,7 @@ function AddGroupForm({ onCreated }: { onCreated: (name: string) => void }) {
           onChange={(e) => setName(e.target.value)}
         />
       </Field>
-      <Field label="策略类型" group>
+      <Field label="类型" group>
         <Choices
           value={type}
           onChange={setType}
@@ -86,13 +85,8 @@ function AddGroupForm({ onCreated }: { onCreated: (name: string) => void }) {
           className="sm:grid-cols-2"
         />
       </Field>
-      <label className="flex items-start justify-between gap-4 text-[13px]">
-        <span className="grid gap-0.5">
-          <span className="font-medium">加入全部来源的节点</span>
-          <span className="text-xs leading-relaxed text-muted-foreground">
-            包括以后添加的来源。关闭后由你选择成员。
-          </span>
-        </span>
+      <label className="flex items-center justify-between gap-4 text-[13px] font-medium">
+        自动加入全部来源的节点
         <Switch checked={all} onCheckedChange={setAll} />
       </label>
       <DialogFooter>
@@ -153,34 +147,30 @@ function DeleteForm({ group, onDone }: { group: GroupView; onDone: () => void })
 
   const run = () => {
     let found = false
-    const edited = change(`删除策略组「${group.name}」`, (d, shared) => {
+    const edited = change(`删除策略组“${group.name}”`, (d, shared) => {
       found = deleteGroup(d, shared, group, instead)
     })
     if (!edited) return
     onDone()
-    if (found) toast.success(`已删除策略组「${group.name}」`, undoable())
-    else toast.error(`策略组「${group.name}」已在其他地方修改或删除`)
+    if (found) toast.success(`已删除策略组“${group.name}”`, undoable())
+    else toast.error(`策略组“${group.name}”已在其他地方修改或删除`)
   }
 
   return (
     <div className="grid gap-5">
       <DialogHeader>
         <DialogTitle>
-          {group.name ? `删除策略组「${group.name}」？` : '删除未命名的策略组？'}
+          {group.name ? `删除策略组“${group.name}”？` : '删除未命名的策略组？'}
         </DialogTitle>
-        <DialogDescription>
-          {refs.length > 0
-            ? '配置中引用它的地方会一并更新。'
-            : dialing.length > 0
-              ? '配置中没有引用它的地方。'
-              : sole || !group.name
-                ? '该策略组未被引用。'
-                : '同名的另一个会保留，引用它的地方不变。'}
-        </DialogDescription>
+        {refs.length + dialing.length === 0 && (
+          <DialogDescription>
+            {sole || !group.name ? '没有规则或策略组使用它。' : '另一个同名的策略组会保留。'}
+          </DialogDescription>
+        )}
       </DialogHeader>
 
       {uses.length > 0 && (
-        <Field label="替代出口" hint={`${firstFew(uses, '处')}将改用它。`} error={unfit}>
+        <Field label="替代出口" hint={`${firstFew(uses, '处')}会改用它`} error={unfit}>
           <OutboundPicker
             rule={rules > 0}
             value={instead}
@@ -193,13 +183,13 @@ function DeleteForm({ group, onDone }: { group: GroupView; onDone: () => void })
 
       {groups.length > 0 && (
         <p className="text-[13px] leading-relaxed wrap-anywhere text-muted-foreground">
-          将从以下策略组中移除：<span className="text-foreground">{groups.join('、')}</span>
+          同时从这些策略组中移除：<span className="text-foreground">{groups.join('、')}</span>
         </p>
       )}
 
       {dialing.length > 0 && (
         <p className="text-[13px] leading-relaxed wrap-anywhere text-warning">
-          节点库中的{quotedFew(dialing, '个节点')}以它为前置代理，发布前需要在节点库中修改。
+          节点库中的{quotedFew(dialing, '个节点')}以它为前置代理，发布前请在节点库中修改。
         </p>
       )}
 

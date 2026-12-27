@@ -332,7 +332,7 @@ func kvFields(args []string) (*fields, error) {
 		}
 		k, v, ok := keyValue(a)
 		if !ok {
-			return nil, fmt.Errorf("无法理解参数 %q", a)
+			return nil, fmt.Errorf("无法识别参数“%s”", a)
 		}
 		m[k] = v
 	}
@@ -352,7 +352,7 @@ func hostPort(s string) (string, int, bool) {
 func parsePort(s string) (int, error) {
 	port, err := strconv.Atoi(strings.TrimSpace(s))
 	if err != nil || port <= 0 || port > 65535 {
-		return 0, fmt.Errorf("端口 %q 无效", s)
+		return 0, fmt.Errorf("端口“%s”无效", s)
 	}
 	return port, nil
 }

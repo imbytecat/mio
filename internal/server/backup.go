@@ -30,8 +30,8 @@ func (s *Server) backup(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.Method != http.MethodPost {
 		if err := s.exportBackup(w); err != nil {
-			slog.Error("导出备份失败", "error", err)
-			fail(http.StatusInternalServerError, "无法导出备份，请检查数据目录")
+			slog.Error("无法生成备份", "error", err)
+			fail(http.StatusInternalServerError, "无法生成备份，请检查数据目录")
 		}
 		return
 	}
@@ -82,6 +82,6 @@ func (s *Server) exportBackup(w http.ResponseWriter) error {
 		slog.Warn("备份传输中断", "error", err)
 		return nil
 	}
-	slog.Info("已导出备份", "bytes", info.Size())
+	slog.Info("已下载备份", "bytes", info.Size())
 	return nil
 }

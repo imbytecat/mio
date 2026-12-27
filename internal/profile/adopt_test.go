@@ -1397,8 +1397,8 @@ rules: ["MATCH,X"]
 	for _, d := range placedNodes(mustParse(t, string(out.Text)), map[string][]string{"家里": {"家", "B", "C D"}, "in": {"S"}}).Check(nothingYet) {
 		got = append(got, d.Message)
 	}
-	const stays = "，无法导入节点库，请修改或删除"
-	if want := []string{"节点「E」：缺少密码" + stays, "节点「https://…」：这是网址，不是节点链接" + stays, "有一项：一项只能写一个节点" + stays}; !slices.Equal(got, want) {
+	const stays = "，无法移到节点库，请修改或删除"
+	if want := []string{"节点“E”：缺少密码" + stays, "节点“https://…”：这是网址，不是节点链接" + stays, "有一项：一项只能写一个节点" + stays}; !slices.Equal(got, want) {
 		t.Errorf("problems: %q", got)
 	}
 }
@@ -1443,9 +1443,9 @@ proxy-groups:
 		t.Errorf("in the library: %+v", l.sources)
 	}
 	c := mustParse(t, string(out.Text))
-	const stays = "，无法导入节点库，请修改或删除"
-	if got, want := messages(placedNodes(c, map[string][]string{"家里": {"d"}}).Check(nothingYet)), []string{"error: 节点名称「a」重复" + stays,
-		"error: 节点「b」：缺少端口" + stays, "error: 节点名称「a」重复" + stays, "error: 有一项：不是节点" + stays}; !slices.Equal(got, want) {
+	const stays = "，无法移到节点库，请修改或删除"
+	if got, want := messages(placedNodes(c, map[string][]string{"家里": {"d"}}).Check(nothingYet)), []string{"error: 节点名称“a”重复" + stays,
+		"error: 节点“b”：缺少端口" + stays, "error: 节点名称“a”重复" + stays, "error: 有一项：不是节点" + stays}; !slices.Equal(got, want) {
 		t.Errorf("problems: %q, want %q", got, want)
 	}
 	if again, err := Adopt(out.Text, refuse(t)); err != nil || string(again.Text) != string(out.Text) {

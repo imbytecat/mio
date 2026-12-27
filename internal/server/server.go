@@ -126,8 +126,8 @@ func (s *Server) page(w http.ResponseWriter, r *http.Request) {
 	}
 	page, err := fs.ReadFile(s.web, "index.html")
 	if err != nil {
-		slog.Error("面板尚未构建", "error", err)
-		http.Error(w, "面板尚未构建：请先运行 mise run build:web", http.StatusServiceUnavailable)
+		slog.Error("面板还没有构建", "error", err)
+		http.Error(w, "面板还没有构建，请先运行 mise run build:web", http.StatusServiceUnavailable)
 		return
 	}
 	h := w.Header()

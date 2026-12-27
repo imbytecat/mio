@@ -28,7 +28,7 @@ function nameAt(doc: Doc, [key, at]: Diagnostic['path']): string | undefined {
 export const onItsPage = (doc: Doc, problems: Diagnostic[]): Diagnostic[] =>
   problems.map((d) => {
     const name = d.path[0] === 'proxy-groups' ? nameAt(doc, d.path) : ''
-    const whose = `策略组「${name}」`
+    const whose = `策略组“${name}”`
     if (!name || !d.message.startsWith(whose)) return d
     const message = d.message.slice(whose.length).replace(/^\s*(?:的\s*)?/, '')
     return { ...d, message: message || d.message }

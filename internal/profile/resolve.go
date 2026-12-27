@@ -24,7 +24,7 @@ type RuleMatch struct {
 	Rule  string
 	// Outbound is where the rule sends connections.
 	Outbound string
-	// Detail names the rule-set entry or geosite code that matched.
+	// Detail is the entry of a rule set that matched.
 	Detail string
 	// Reason explains why the rule could not be decided offline, or why Mihomo
 	// passes over it.
@@ -216,7 +216,7 @@ const (
 	unknown
 )
 
-// outcome explains one evaluation. Detail names the entry that matched,
+// outcome explains one evaluation. Detail is the entry of a rule set that matched,
 // Reason why the result is unknown, or not certain.
 type outcome struct {
 	v      verdict
@@ -285,8 +285,8 @@ type evaluator struct {
 var deviceOnly = map[string]string{
 	"SRC-IP-CIDR": "来源地址", "SRC-IP-SUFFIX": "来源地址", "SRC-GEOIP": "来源地址", "SRC-IP-ASN": "来源地址",
 	"SRC-PORT": "来源端口", "IN-PORT": "入站端口", "IN-TYPE": "入站类型", "IN-USER": "入站用户", "IN-NAME": "入站名称",
-	"PROCESS-NAME": "发起连接的进程", "PROCESS-PATH": "发起连接的进程", "PROCESS-NAME-REGEX": "发起连接的进程",
-	"PROCESS-PATH-REGEX": "发起连接的进程", "PROCESS-NAME-WILDCARD": "发起连接的进程", "PROCESS-PATH-WILDCARD": "发起连接的进程",
+	"PROCESS-NAME": "发起连接的应用", "PROCESS-PATH": "发起连接的应用", "PROCESS-NAME-REGEX": "发起连接的应用",
+	"PROCESS-PATH-REGEX": "发起连接的应用", "PROCESS-NAME-WILDCARD": "发起连接的应用", "PROCESS-PATH-WILDCARD": "发起连接的应用",
 	"UID": "发起连接的用户", "DSCP": "DSCP 标记", "REMATCH-NAME": "重新匹配",
 }
 
@@ -324,7 +324,7 @@ func (e *evaluator) eval(r rule.Rule) outcome {
 		if err != nil {
 			return outcome{v: unknown, reason: err.Error()}
 		}
-		return inCategory(r, func() (bool, error) { return db.Match(r.Value, e.host) })
+		return inCategory(db.Match(r.Value, e.host))
 	case "RULE-SET", rule.SrcRuleSet:
 		return e.ruleSet(r)
 	}
@@ -380,15 +380,13 @@ func (e *evaluator) address(r rule.Rule, ip netip.Addr) outcome {
 	switch r.Type {
 	case "GEOIP":
 		if code, outside := geo.Code(r.Value); geo.Local(code) != nil {
-			return inCategory(r, func() (bool, error) {
-				return slices.ContainsFunc(geo.Local(code), func(p netip.Prefix) bool { return p.Contains(ip) }) != outside, nil
-			})
+			return matched(slices.ContainsFunc(geo.Local(code), func(p netip.Prefix) bool { return p.Contains(ip) }) != outside)
 		}
 		db, err := e.src.GeoIP()
 		if err != nil {
 			return outcome{v: unknown, reason: err.Error()}
 		}
-		return inCategory(r, func() (bool, error) { return db.Match(r.Value, ip) })
+		return inCategory(db.Match(r.Value, ip))
 	case "IP-ASN":
 		return outcome{v: unknown, reason: "取决于 IP 所属的 ASN"}
 	}
@@ -396,14 +394,11 @@ func (e *evaluator) address(r rule.Rule, ip netip.Addr) outcome {
 }
 
 // inCategory is what a look into a category of a Geo database comes to.
-func inCategory(r rule.Rule, look func() (bool, error)) outcome {
-	switch inside, err := look(); {
-	case err != nil:
+func inCategory(inside bool, err error) outcome {
+	if err != nil {
 		return outcome{v: unknown, reason: err.Error()}
-	case inside:
-		return outcome{v: hit, detail: strings.ToLower(r.Type + ":" + r.Value)}
 	}
-	return outcome{v: miss}
+	return matched(inside)
 }
 
 // all combines conditions, one of which decides alone when it comes out as
@@ -421,11 +416,11 @@ func (e *evaluator) all(rules []rule.Rule, decisive verdict) outcome {
 func (e *evaluator) ruleSet(r rule.Rule) outcome {
 	p := e.config.RuleProvider(r.Value)
 	if p == nil {
-		return outcome{v: unknown, reason: "规则集「" + r.Value + "」不存在"}
+		return outcome{v: unknown, reason: "规则集“" + r.Value + "”不存在"}
 	}
 	set, err := e.src.RuleSet(*p)
 	if err != nil {
-		return outcome{v: unknown, reason: "规则集「" + r.Value + "」" + err.Error()}
+		return outcome{v: unknown, reason: "规则集“" + r.Value + "”" + err.Error()}
 	}
 	if r.NoResolve && !e.noResolve {
 		e.noResolve = true

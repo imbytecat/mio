@@ -6,7 +6,7 @@ import { providersOf } from '@/components/library/model'
 import { queries } from '@/lib/query'
 import { allRules, groupsOf, readRules, splitRule } from '@/lib/rules'
 import { librarySets } from '@/lib/rulesets'
-import { firstFew, formatCount } from '@/lib/utils'
+import { formatCount, quotedFew } from '@/lib/utils'
 import { parseDoc } from '@/lib/yaml/doc'
 import { str } from '@/lib/yaml/values'
 
@@ -142,8 +142,8 @@ export function Changes({ before, after }: { before: string; after: string }) {
   )
 }
 
-/** A published version pins profile text, but follows its shared resources. */
-export function ResourceUpdates({ text, at }: { text: string; at: number }) {
+/** What someone changed in the library since a version, which going back to it leaves as it is. */
+export function EditedSince({ text, at }: { text: string; at: number }) {
   const sources = useQuery(queries.sources)
   const sets = useQuery(queries.ruleSets)
   const ids = useMemo(() => {
@@ -153,22 +153,18 @@ export function ResourceUpdates({ text, at }: { text: string; at: number }) {
       sets: new Set(librarySets(doc).values()),
     }
   }, [text])
-  const resources = [
+  const edited = [
     ...(sources.data ?? []).filter((s) => ids.sources.has(s.id)),
     ...(sets.data ?? []).filter((s) => ids.sets.has(s.id)),
-  ]
-  const updated = resources
-    .filter((s) => Math.max(s.updated, s.state.changed ?? 0) > at)
-    .map((s) => s.name)
-  if (!resources.length) return null
+  ].filter((s) => s.updated > at)
+  if (edited.length === 0) return null
   return (
-    <p className="text-xs leading-relaxed text-muted-foreground">
-      {updated.length > 0 ? (
-        <span title={updated.join('、')}>发布后已更新：{firstFew(updated, '项')}</span>
-      ) : (
-        '共享资源始终使用最新内容'
+    <p className="text-xs text-muted-foreground">
+      {quotedFew(
+        edited.map((s) => s.name),
+        '项',
       )}
-      。恢复草稿只还原配置文件。
+      在此之后修改过，恢复时不会还原
     </p>
   )
 }

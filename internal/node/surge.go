@@ -185,7 +185,7 @@ func surgeWireGuard(pl proxyLine, sections map[string][]string) (Node, error) {
 	name := f.str("section-name")
 	lines, ok := sections[strings.ToLower(name)]
 	if !ok {
-		return nil, fmt.Errorf("未找到 [WireGuard %s] 配置段", name)
+		return nil, fmt.Errorf("没有 [WireGuard %s] 配置段", name)
 	}
 	s, err := kvFields(lines)
 	if err != nil {

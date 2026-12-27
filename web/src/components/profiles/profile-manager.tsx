@@ -36,7 +36,7 @@ import { complain } from '@/lib/complain'
 import { queries, queryClient } from '@/lib/query'
 import type { ProfileInfo } from '@/lib/types'
 import { timeAgo, copyName } from '@/lib/utils'
-import { flush, forgetProfile, renameLoaded, useEditor } from '@/store/editor'
+import { flush, forgetProfile, renameLoaded, saveFirst, useEditor } from '@/store/editor'
 
 import { NameEditor } from './name-editor'
 import { ShareDialog } from './share-dialog'
@@ -76,7 +76,7 @@ function Row({
     <Item
       {...row}
       className={dragging ? DRAGGED : ''}
-      lead={<Grip grip={grip} label={`调整「${profile.name}」的顺序`} />}
+      lead={<Grip grip={grip} label={`调整“${profile.name}”的顺序`} />}
       name={
         editing ? (
           <NameEditor
@@ -106,7 +106,7 @@ function Row({
       }
       onOpen={editing ? undefined : () => navigate(`/p/${profile.id}`)}
       actions={
-        <MoreMenu label={`管理「${profile.name}」`}>
+        <MoreMenu label={`管理“${profile.name}”`}>
           <DropdownMenuItem onSelect={() => setEditing(true)}>
             <PencilIcon />
             重命名
@@ -147,7 +147,7 @@ function DeleteProfile({ profile, onClose }: { profile: ProfileInfo; onClose: ()
       forgetProfile(profile.id)
       for (const key of ['profile', 'devices', 'versions', 'version'])
         queryClient.removeQueries({ queryKey: [key, profile.id] })
-      toast.success(`已删除「${profile.name}」`)
+      toast.success(`已删除“${profile.name}”`)
     },
     onError: complain,
   })
@@ -155,12 +155,11 @@ function DeleteProfile({ profile, onClose }: { profile: ProfileInfo; onClose: ()
   return (
     <DialogContent>
       <DialogHeader>
-        <DialogTitle>删除「{profile.name}」？</DialogTitle>
+        <DialogTitle>删除“{profile.name}”？</DialogTitle>
         <DialogDescription>
           {profile.devices > 0
-            ? `草稿、历史版本和 ${profile.devices} 台设备会一起永久删除，这些设备无法继续更新配置。`
-            : '草稿和历史版本会一起永久删除。'}
-          仅授权给此配置的 MCP 密钥会被撤销。
+            ? `历史版本和 ${profile.devices} 台设备会一起删除，这些设备无法再更新配置。`
+            : '历史版本会一起删除，无法恢复。'}
         </DialogDescription>
       </DialogHeader>
       <form
@@ -197,8 +196,7 @@ function DeleteProfile({ profile, onClose }: { profile: ProfileInfo; onClose: ()
 
 /** Saves what is pending when the profile is the one being edited. */
 async function saveLoaded(id: string) {
-  if (useEditor.getState().profileId === id && !(await flush()))
-    throw new Error('草稿尚未保存，请稍后重试')
+  if (useEditor.getState().profileId === id) await saveFirst()
 }
 
 /** All profiles: order, rename, duplicate, share and delete. */
@@ -237,8 +235,8 @@ export function ProfileManager() {
     },
     onSuccess: (created) => {
       void queryClient.invalidateQueries(queries.profiles)
-      toast.success(`已创建副本「${created.name}」`, {
-        description: '副本仅包含草稿，不含历史版本和设备。',
+      toast.success(`已创建副本“${created.name}”`, {
+        description: '不包括历史版本和设备',
         action: { label: '打开', onClick: () => navigate(`/p/${created.id}`) },
       })
     },
@@ -269,16 +267,11 @@ export function ProfileManager() {
     <>
       {list.length === 0 ? (
         <Card>
-          <Empty icon={<LayersIcon />} title="暂无配置" action={add} />
+          <Empty icon={<LayersIcon />} title="还没有配置" action={add} />
         </Card>
       ) : (
         <section className="grid grid-cols-1 gap-3">
-          <SectionHeader
-            title="配置"
-            count={list.length}
-            description="拖动可以调整配置菜单中的顺序。"
-            actions={add}
-          />
+          <SectionHeader title="配置" count={list.length} actions={add} />
           <SortableList ids={ids} onMove={(from, to) => reorder.mutate(arrayMove(ids, from, to))}>
             <Items>
               {list.map((p) => (

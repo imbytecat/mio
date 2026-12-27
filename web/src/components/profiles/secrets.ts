@@ -73,7 +73,7 @@ export function linkWarning(link: string): string | null {
   } catch {
     return null
   }
-  if (u.search || u.username || u.password) return '的链接包含参数或账号，请检查是否含有令牌'
+  if (u.search || u.username || u.password) return '的链接有参数或账号，请确认不是密码或令牌'
   // Files on GitHub are often addressed by commit.
   const commits = /(^|\.)(githubusercontent\.com|jsdelivr\.net)$/.test(u.hostname)
   const words = u.pathname.split(/[^\w-]+/)

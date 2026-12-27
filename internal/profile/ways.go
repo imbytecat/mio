@@ -81,7 +81,7 @@ func (w ways) leads(outbound, to string) bool {
 func (w ways) skips(outbound, network string) outcome {
 	switch {
 	case w.leads(outbound, Pass):
-		return outcome{v: hit, reason: "「" + outbound + "」默认使用 PASS"}
+		return outcome{v: hit, reason: "“" + outbound + "”默认使用 PASS"}
 	case network == "udp":
 		return w.stopsUDP(outbound, map[string]outcome{})
 	}
@@ -99,9 +99,9 @@ func (w ways) stopsUDP(outbound string, known map[string]outcome) outcome {
 	end := way[len(way)-1]
 	var out outcome
 	if i := slices.IndexFunc(way, func(name string) bool { return w.groups[name].disableUDP }); i >= 0 {
-		out = outcome{v: hit, reason: "「" + way[i] + "」禁用了 UDP"}
+		out = outcome{v: hit, reason: "“" + way[i] + "”禁用了 UDP"}
 	} else if why := w.deaf[end].why; why != "" {
-		out = outcome{v: hit, reason: "「" + end + "」" + why}
+		out = outcome{v: hit, reason: "“" + end + "”" + why}
 	} else if g := w.groups[end]; g.typ != "load-balance" {
 		count := map[verdict]int{}
 		for _, member := range g.members {
@@ -110,9 +110,9 @@ func (w ways) stopsUDP(outbound string, known map[string]outcome) outcome {
 		switch len(g.members) {
 		case count[miss]:
 		case count[hit]:
-			out = outcome{v: hit, reason: "「" + end + "」的成员都不支持 UDP"}
+			out = outcome{v: hit, reason: "“" + end + "”的成员都不支持 UDP"}
 		default:
-			out = outcome{v: unknown, reason: "「" + end + "」的部分成员不支持 UDP"}
+			out = outcome{v: unknown, reason: "“" + end + "”的部分成员不支持 UDP"}
 		}
 	}
 	known[outbound] = out

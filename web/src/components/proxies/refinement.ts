@@ -74,7 +74,7 @@ export function describe(r: Refinement): string {
   if (filters(r)) parts.push('已筛选')
   if (renamesNodes(r)) parts.push('已改名')
   if (forces(r) || r.more.length > 0) parts.push('已改参数')
-  if (r.dialer) parts.push(`经「${r.dialer}」连接`)
+  if (r.dialer) parts.push(`经“${r.dialer}”连接`)
   return parts.join(' · ')
 }
 

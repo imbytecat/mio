@@ -103,7 +103,7 @@ export function GroupsPage() {
       path[1] === undefined ? g.name === name : g.index === path[1],
     )
     if (pos < 0) {
-      toast.error(`未找到策略组「${name}」`)
+      toast.error(`策略组“${name}”不存在`)
       return
     }
     // To the setting that is meant, which may be far down its page.
@@ -113,7 +113,7 @@ export function GroupsPage() {
   })
 
   const onMove = (from: number, to: number) =>
-    change(`移动策略组「${groups[from]!.name}」`, (d) => {
+    change(`移动策略组“${groups[from]!.name}”`, (d) => {
       const items = namedItems(d, 'proxy-groups')
       // Move the YAML nodes so comments travel with their group.
       move(seqOf(d, 'proxy-groups')!.items, items[from]!.index, items[to]!.index)
@@ -121,9 +121,7 @@ export function GroupsPage() {
 
   const duplicate = (group: GroupView) => {
     const name = copyName(group.name, takenNames(doc))
-    if (
-      change(`复制策略组「${group.name}」`, (d, shared) => duplicateGroup(d, shared, group, name))
-    )
+    if (change(`复制策略组“${group.name}”`, (d, shared) => duplicateGroup(d, shared, group, name)))
       select(name)
   }
 
@@ -143,7 +141,7 @@ export function GroupsPage() {
       <div className="flex h-full items-center justify-center">
         <Empty
           icon={<WaypointsIcon />}
-          title="暂无策略组"
+          title="还没有策略组"
           action={
             <Button onClick={() => setAdding(true)} disabled={locked}>
               <PlusIcon />
@@ -151,7 +149,7 @@ export function GroupsPage() {
             </Button>
           }
         >
-          通过策略组管理出口选择、自动测速、故障转移和负载均衡。
+          规则把连接交给策略组，由它选择节点。
         </Empty>
         {dialogs}
       </div>
@@ -194,20 +192,13 @@ export function GroupsPage() {
               </Tooltip>
             </div>
           }
-          footer={
-            groups.length > 1 && !locked ? (
-              <p className="shrink-0 px-5 py-3 text-xs leading-relaxed text-muted-foreground">
-                拖动可调整客户端显示顺序。
-              </p>
-            ) : null
-          }
         />
       </aside>
       <div
         key={sel.visit}
         ref={pane}
         role="region"
-        aria-label={`策略组「${current?.name}」`}
+        aria-label={`策略组“${current?.name}”`}
         tabIndex={-1}
         className={cn('min-w-0 flex-1 overflow-y-auto outline-none', !detail && 'hidden lg:block')}
       >

@@ -12,17 +12,17 @@ describe('onItsPage', () => {
     const doc = parseDoc('proxy-groups: [{name: 甲}, {name: 自动}]\nproxies: [{name: 甲}]\n')
     const said = (message: string, path: (string | number)[]) =>
       onItsPage(doc, [{ level: 'error', path, line: 1, message }])[0]?.message
-    expect(said('策略组「自动」没有成员：添加 proxies', ['proxy-groups', 1])).toBe(
+    expect(said('策略组“自动”没有成员：添加 proxies', ['proxy-groups', 1])).toBe(
       '没有成员：添加 proxies',
     )
-    expect(said('策略组「自动」的 timeout 需要是整数', ['proxy-groups', 1, 'timeout'])).toBe(
-      'timeout 需要是整数',
+    expect(said('策略组“自动”的 timeout 应为整数', ['proxy-groups', 1, 'timeout'])).toBe(
+      'timeout 应为整数',
     )
     expect(said('策略组循环引用：自动 → 自动', ['proxy-groups', 1])).toBe(
       '策略组循环引用：自动 → 自动',
     )
-    expect(said('策略组「甲」', ['proxy-groups', 0])).toBe('策略组「甲」')
-    expect(said('策略组「甲」无效', ['proxies', 0])).toBe('策略组「甲」无效')
+    expect(said('策略组“甲”', ['proxy-groups', 0])).toBe('策略组“甲”')
+    expect(said('策略组“甲”无效', ['proxies', 0])).toBe('策略组“甲”无效')
   })
 })
 

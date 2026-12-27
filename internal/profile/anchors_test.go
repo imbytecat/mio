@@ -96,11 +96,11 @@ var anchorNodes = map[string][]node.Node{
 
 func TestNoConfig(t *testing.T) {
 	for text, want := range map[string]string{
-		"# mine\n- a\n- b\n":                                         "YAML 语法错误（第 2 行）：配置顶层必须为键值映射",
-		"just words":                                                 "YAML 语法错误（第 1 行）：配置顶层必须为键值映射",
-		"a: &a [*a]\nrules: *a\n":                                    "YAML 语法错误（第 1 行）：锚点「a」引用了自身",
-		"dns: &d\n  nameserver-policy: *d\n":                         "YAML 语法错误（第 2 行）：锚点「d」引用了自身",
-		"proxy-groups: [&g {name: a, <<: *g}]\n":                     "YAML 语法错误（第 1 行）：锚点「g」引用了自身",
+		"# mine\n- a\n- b\n":                                         "YAML 语法错误（第 2 行）：配置顶层应为键值映射",
+		"just words":                                                 "YAML 语法错误（第 1 行）：配置顶层应为键值映射",
+		"a: &a [*a]\nrules: *a\n":                                    "YAML 语法错误（第 1 行）：锚点“a”引用了自身",
+		"dns: &d\n  nameserver-policy: *d\n":                         "YAML 语法错误（第 2 行）：锚点“d”引用了自身",
+		"proxy-groups: [&g {name: a, <<: *g}]\n":                     "YAML 语法错误（第 1 行）：锚点“g”引用了自身",
 		"a: &a [x, x]\nb: &b [" + strings.Repeat("*a,", 90000) + "]": "YAML 语法错误：锚点（&）展开后超出大小限制",
 	} {
 		if _, err := Parse([]byte(text)); err == nil || err.Error() != want {
@@ -110,8 +110,8 @@ func TestNoConfig(t *testing.T) {
 	// What cannot be merged is a problem of its line, wherever it is, and
 	// nothing else.
 	for text, want := range map[string]string{
-		"rules: [\"MATCH,DIRECT\"]\n<<: 5\n":                                  "error: 合并（<<）只能用于一组键值",
-		"rules: [\"MATCH,DIRECT\"]\nx: &x [1]\ntun: {enable: true, <<: *x}\n": "error: 合并（<<）只能用于一组键值",
+		"rules: [\"MATCH,DIRECT\"]\n<<: 5\n":                                  "error: 合并（<<）只能用于键值映射",
+		"rules: [\"MATCH,DIRECT\"]\nx: &x [1]\ntun: {enable: true, <<: *x}\n": "error: 合并（<<）只能用于键值映射",
 	} {
 		if got := messages(mustParse(t, text).Place(nil).Check(nothingYet)); !slices.Equal(got, []string{want}) {
 			t.Errorf("%q: %q", text, got)

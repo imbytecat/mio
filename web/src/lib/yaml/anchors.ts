@@ -145,7 +145,7 @@ export function writeOut(doc: Document): Shared {
       room <= 0
         ? '锚点（&）展开后超出大小限制'
         : /^[\w-]+$/.test(alias.source)
-          ? `锚点「${alias.source}」未定义`
+          ? `锚点“${alias.source}”未定义`
           : '以 * 开头的内容请用引号包裹'
     shared.broken.push({ alias, reason })
     return undefined

@@ -169,7 +169,7 @@ func Parse(text []byte) (*Config, error) {
 	sum := sha256.Sum256(text)
 	c := &Config{doc: doc, written: doc.Content[0], Sum: hex.EncodeToString(sum[:])}
 	if c.written.Kind != yaml.MappingNode {
-		return nil, &tree.SyntaxError{Line: c.written.Line, Message: "配置顶层必须为键值映射"}
+		return nil, &tree.SyntaxError{Line: c.written.Line, Message: "配置顶层应为键值映射"}
 	}
 	c.wellFormed(c.written, nil)
 	if c.root, err = tree.Plain(c.written); err != nil {
@@ -200,7 +200,7 @@ func (c *Config) wellFormed(n *yaml.Node, path []any) {
 		}
 		first[key.Value] = key.Line
 		if tree.IsMerge(key) && !tree.CanMerge(value) {
-			c.problem(key.Line, "合并（<<）只能用于一组键值", path...)
+			c.problem(key.Line, "合并（<<）只能用于键值映射", path...)
 		}
 		c.wellFormed(value, at)
 	}
@@ -216,7 +216,7 @@ func (c *Config) section(key string, kind yaml.Kind) *yaml.Node {
 		if kind == yaml.MappingNode {
 			want = "键值映射"
 		}
-		c.problem(n.Line, fmt.Sprintf("%s 需要是%s", key, want), key)
+		c.problem(n.Line, fmt.Sprintf("%s 应为%s", key, want), key)
 		return nil
 	}
 	return n
@@ -251,7 +251,7 @@ func (c *Config) readGroups() {
 	}
 	for i, item := range seq.Content {
 		if tree.Mapping(item) == nil {
-			c.problem(item.Line, "每个策略组需要是一组键值", "proxy-groups", i)
+			c.problem(item.Line, "每个策略组应为键值映射", "proxy-groups", i)
 			continue
 		}
 		of := func(key string) *yaml.Node { return tree.Lookup(item, key) }
@@ -274,7 +274,7 @@ func (c *Config) readGroups() {
 func (c *Config) readRuleProviders() {
 	for key, value := range tree.Pairs(c.section("rule-providers", yaml.MappingNode)) {
 		if tree.Mapping(value) == nil {
-			c.problem(value.Line, "规则集需要是一组键值", "rule-providers", key.Value)
+			c.problem(value.Line, "规则集应为键值映射", "rule-providers", key.Value)
 			continue
 		}
 		c.RuleProviders = append(c.RuleProviders, RuleProvider{

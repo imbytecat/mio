@@ -4,7 +4,6 @@ import {
   CopyIcon,
   EyeIcon,
   EyeOffIcon,
-  KeyRoundIcon,
   PlusIcon,
   RotateCcwKeyIcon,
   Trash2Icon,
@@ -28,14 +27,20 @@ import {
 import { Field } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Facts, Item, Items } from '@/components/ui/item'
-import { DropdownMenuItem, DropdownMenuSeparator, MoreMenu, Select } from '@/components/ui/menu'
+import {
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  MoreMenu,
+  Segmented,
+  Select,
+} from '@/components/ui/menu'
 import { Badge, Card, Empty, Mono, SectionHeader } from '@/components/ui/misc'
 import type { IssuedMcpKey, McpKey } from '@/gen/mio/v1/mcp_key_pb'
 import { api } from '@/lib/api'
 import { copyText } from '@/lib/clipboard'
 import { complain } from '@/lib/complain'
 import { lastProfile } from '@/lib/last-profile'
-import { clients, mcpConfig, mcpEndpoint, permissions, type McpClient } from '@/lib/mcp'
+import { clientOf, clients, configFiles, mcpConfig, mcpEndpoint, permissions } from '@/lib/mcp'
 import { queries, queryClient } from '@/lib/query'
 import type { ProfileInfo } from '@/lib/types'
 import { cn, formatTime, timeAgo } from '@/lib/utils'
@@ -81,7 +86,6 @@ function KeyForm({
     <>
       <DialogHeader>
         <DialogTitle>添加 Agent</DialogTitle>
-        <DialogDescription>每个 Agent 使用自己的密钥，可以单独撤销。</DialogDescription>
       </DialogHeader>
       <form className="grid min-w-0 gap-4" onSubmit={submit}>
         <Field label="名称">
@@ -117,11 +121,29 @@ function KeyForm({
         <DialogFooter>
           <Cancel />
           <Button type="submit" pending={pending} disabled={!name.trim()}>
-            创建密钥
+            添加
           </Button>
         </DialogFooter>
       </form>
     </>
+  )
+}
+
+/** Something a client may ask for by itself. */
+function Part({ name, text, shown = text }: { name: string; text: string; shown?: string }) {
+  return (
+    <div className="flex min-w-0 items-center gap-3 py-1.5 pr-1.5 pl-3">
+      <span className="w-14 shrink-0 text-[13px] text-muted-foreground">{name}</span>
+      <Mono className="min-w-0 flex-1 text-xs wrap-anywhere">{shown}</Mono>
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        aria-label={`复制${name}`}
+        onClick={() => void copyText(text, `已复制${name}`)}
+      >
+        <CopyIcon />
+      </Button>
+    </div>
   )
 }
 
@@ -136,19 +158,37 @@ function Connection({
   endpoint: string
   close: () => void
 }) {
-  const [client, setClient] = useState<McpClient>('json')
+  const [client, setClient] = useState(() => clientOf(issued.key?.name ?? ''))
   const [visible, setVisible] = useState(false)
   const display = visible ? issued.secret : (issued.key?.prefix ?? 'mio_mcp_') + '••••••••'
-  const config = clients.find((x) => x.value === client)!
+  const what = client === 'claude' ? '命令' : '配置'
+  const file = configFiles[client]
   return (
     <>
       <DialogHeader>
-        <DialogTitle className="wrap-anywhere">连接「{issued.key?.name}」</DialogTitle>
-        <DialogDescription>密钥仅显示一次。复制 MCP 配置时会自动包含完整密钥。</DialogDescription>
+        <DialogTitle className="wrap-anywhere">连接“{issued.key?.name}”</DialogTitle>
+        <DialogDescription>密钥只显示这一次，请勿公开。</DialogDescription>
       </DialogHeader>
+      <Segmented
+        aria-label="客户端"
+        full
+        value={client}
+        onChange={setClient}
+        options={[...clients]}
+      />
       <div className="grid min-w-0 gap-2">
-        <div className="flex items-center justify-between">
-          <h3 className="text-sm font-medium">访问密钥</h3>
+        <div className="flex items-center justify-between gap-3">
+          <p className="min-w-0 text-[13px] wrap-anywhere text-muted-foreground">
+            {client === 'claude' ? (
+              '在终端中运行'
+            ) : file ? (
+              <>
+                添加到 <code className="font-mono">{file}</code>
+              </>
+            ) : (
+              '添加到客户端的 MCP 配置，或分别填写地址和密钥'
+            )}
+          </p>
           <Button
             variant="ghost"
             size="sm"
@@ -159,37 +199,6 @@ function Connection({
             {visible ? '隐藏密钥' : '显示密钥'}
           </Button>
         </div>
-        <div className="flex min-w-0 items-center gap-2">
-          <code
-            className={cn(
-              'min-w-0 flex-1 rounded-md border bg-muted/50 px-3 py-2 font-mono text-xs leading-5 break-all',
-              visible ? 'select-all' : 'select-none',
-            )}
-          >
-            {display}
-          </code>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => void copyText(issued.secret, '已复制密钥')}
-          >
-            <CopyIcon />
-            复制密钥
-          </Button>
-        </div>
-      </div>
-      <div className="grid min-w-0 gap-2">
-        <div className="flex items-center justify-between gap-3">
-          <h3 className="text-sm font-medium">MCP 配置</h3>
-          <Select<McpClient>
-            aria-label="配置格式"
-            size="sm"
-            className="w-36"
-            value={client}
-            onChange={setClient}
-            options={[...clients]}
-          />
-        </div>
         <pre
           className={cn(
             'min-w-0 overflow-auto rounded-lg border bg-muted/50 p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap wrap-anywhere',
@@ -198,22 +207,22 @@ function Connection({
         >
           {mcpConfig(client, endpoint, display)}
         </pre>
-        <p className="text-xs leading-relaxed text-muted-foreground">
-          复制后添加到 <code className="font-mono">{config.file}</code>
-          ，请勿公开或提交含密钥的文件。
-        </p>
+        {client === 'other' && (
+          <div className="divide-y rounded-lg border">
+            <Part name="地址" text={endpoint} />
+            <Part name="密钥" text={issued.secret} shown={display} />
+          </div>
+        )}
       </div>
       <DialogFooter>
         <Button variant="outline" onClick={close}>
           完成
         </Button>
         <Button
-          onClick={() =>
-            void copyText(mcpConfig(client, endpoint, issued.secret), '已复制 MCP 配置')
-          }
+          onClick={() => void copyText(mcpConfig(client, endpoint, issued.secret), `已复制${what}`)}
         >
           <CopyIcon />
-          复制 MCP 配置
+          复制{what}
         </Button>
       </DialogFooter>
     </>
@@ -251,19 +260,18 @@ export function AgentSettings() {
   }
   const rotate = async (key: McpKey) => {
     const ok = await confirm({
-      title: `重新生成「${key.name}」的密钥？`,
-      description:
-        '原密钥将立即失效。新密钥沿用原权限和配置范围，有效期重新计算。请更新客户端配置。',
+      title: `重新生成“${key.name}”的密钥？`,
+      description: '原密钥立即失效，客户端需要换成新密钥。',
       confirm: '重新生成',
       destructive: true,
     })
     if (ok) await issue(() => api.rotateMcpKey(key.id))
   }
-  const revoke = async (key: McpKey) => {
+  const remove = async (key: McpKey) => {
     const ok = await confirm({
-      title: `撤销「${key.name}」的密钥？`,
-      description: '使用此密钥的 Agent 将无法继续访问 Mio。此操作无法撤销。',
-      confirm: '撤销密钥',
+      title: `删除“${key.name}”？`,
+      description: '它会立即无法访问 Mio。',
+      confirm: '删除',
       destructive: true,
     })
     if (!ok) return
@@ -271,7 +279,7 @@ export function AgentSettings() {
     try {
       await api.revokeMcpKey(key.id)
       refresh()
-      toast.success('已撤销密钥')
+      toast.success(`已删除“${key.name}”`)
     } catch (err) {
       complain(err)
     } finally {
@@ -290,23 +298,21 @@ export function AgentSettings() {
         <SectionHeader
           title="Agent"
           count={list.data?.length || undefined}
-          description="让 Claude Code、Codex、Cursor 等通过 MCP 查看和编辑配置。"
+          description="让 Claude Code、Codex、Cursor 等通过 MCP 查看和编辑配置"
           actions={!!list.data?.length && add}
         />
         {!list.data || !profiles.data ? (
           <Awaiting of={[list, profiles]} className="py-6" />
         ) : list.data.length === 0 ? (
           <Card>
-            <Empty icon={<BotIcon />} title="尚未接入 Agent" action={add}>
-              为每个 Agent 创建一个密钥，限定它可以访问的配置和操作。
-            </Empty>
+            <Empty icon={<BotIcon />} title="还没有 Agent" action={add} />
           </Card>
         ) : (
           <Items>
             {list.data.map((key) => (
               <Item
                 key={key.id}
-                icon={KeyRoundIcon}
+                icon={BotIcon}
                 name={key.name}
                 marks={
                   <>
@@ -327,7 +333,7 @@ export function AgentSettings() {
                 }
                 aside={<Mono className="text-xs">{key.prefix}…</Mono>}
                 actions={
-                  <MoreMenu label={`管理「${key.name}」`}>
+                  <MoreMenu label={`管理“${key.name}”`}>
                     <DropdownMenuItem disabled={pending} onSelect={() => void rotate(key)}>
                       <RotateCcwKeyIcon />
                       重新生成密钥
@@ -336,10 +342,10 @@ export function AgentSettings() {
                     <DropdownMenuItem
                       destructive
                       disabled={pending}
-                      onSelect={() => void revoke(key)}
+                      onSelect={() => void remove(key)}
                     >
                       <Trash2Icon />
-                      撤销密钥
+                      删除
                     </DropdownMenuItem>
                   </MoreMenu>
                 }
@@ -348,20 +354,6 @@ export function AgentSettings() {
           </Items>
         )}
       </section>
-      <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-muted-foreground">
-        MCP 服务地址（Streamable HTTP）
-        <span className="inline-flex min-w-0 items-center gap-1">
-          <Mono className="text-foreground wrap-anywhere select-all">{endpoint}</Mono>
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            aria-label="复制 MCP 服务地址"
-            onClick={() => void copyText(endpoint, '已复制服务地址')}
-          >
-            <CopyIcon />
-          </Button>
-        </span>
-      </p>
       <DialogFor value={dialog} onClose={close}>
         {(shown) => (
           // A key shown once does not go away by a click beside it.

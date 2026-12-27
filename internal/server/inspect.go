@@ -153,7 +153,7 @@ func (s *Server) Resolve(_ context.Context, req *v1.ResolveRequest) (*v1.Resolve
 	network := cmp.Or(req.Network, v1.Network_NETWORK_TCP)
 	name, ok := map[v1.Network]string{v1.Network_NETWORK_TCP: "tcp", v1.Network_NETWORK_UDP: "udp"}[network]
 	if !ok {
-		return nil, badRequest("不支持的网络类型")
+		return nil, badRequest("network 应为 tcp 或 udp")
 	}
 	supply := s.library.Supply(library.AtHand, c)
 	r := c.Place(supply.Nodes).Resolve(rule.Query{Host: host, IP: ip, Port: port, Network: name}, supply.Sources)

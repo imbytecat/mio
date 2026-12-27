@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { formatUptime, systemEnvironment, systemSummary } from './system'
+import { formatUptime, systemFacts, systemSummary } from './system'
 import type { SystemInfo } from './types'
 
 const info: SystemInfo = {
@@ -11,13 +11,8 @@ const info: SystemInfo = {
   revision: '03e6112c02a56e2',
   os: 'linux',
   arch: 'arm64',
-  cpus: 2,
-  goVersion: '1.27.4',
-  sqlite: '3.54.1',
-  started: 1700000000,
   uptime: 3661,
-  heapBytes: 2 ** 20,
-  goroutines: 20,
+  memoryBytes: 2 ** 20,
   dbBytes: 2 ** 14,
   installing: '',
   installError: '',
@@ -43,8 +38,8 @@ describe('system information', () => {
   })
 
   it('uses native system names and retains other supported platforms', () => {
-    const env = (os: string) => Object.fromEntries(systemEnvironment({ ...info, os }))
-    expect(env('darwin')['操作系统']).toBe('macOS')
-    expect(env('freebsd')['操作系统']).toBe('freebsd')
+    const system = (os: string) => Object.fromEntries(systemFacts({ ...info, os }))['操作系统']
+    expect(system('darwin')).toBe('macOS arm64')
+    expect(system('freebsd')).toBe('freebsd arm64')
   })
 })

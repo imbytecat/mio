@@ -55,7 +55,7 @@ function PageError({ message, retry }: { message: string; retry: () => void }) {
           </div>
         }
       >
-        {reload ? 'Mio 可能已更新，或网络连接中断。' : '草稿不受影响，可重试或返回上一页。'}
+        {reload ? 'Mio 可能已更新，或网络已断开。' : '修改没有丢失，可以重试或返回上一页。'}
         <p className="mt-2 font-mono text-xs break-words">{message}</p>
       </Empty>
     </div>

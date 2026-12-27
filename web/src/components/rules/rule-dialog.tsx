@@ -77,7 +77,7 @@ export function RuleDialog({
     condition || match || (parts.type === 'RULE-SET' && !library.data)
       ? null
       : parts.type === 'RULE-SET'
-        ? `规则集「${parts.payload}」不在规则库中`
+        ? `规则集“${parts.payload}”不在规则库中`
         : '无法识别匹配条件，请重新选择'
   const errors = {
     condition: !match && !condition ? '请选择匹配条件' : undefined,
@@ -127,11 +127,7 @@ export function RuleDialog({
     >
       <DialogHeader>
         <DialogTitle>{match ? '编辑默认规则' : '编辑规则'}</DialogTitle>
-        <DialogDescription>
-          {match
-            ? '默认规则位于列表末尾，处理未匹配的连接。'
-            : '更改仅保存至当前草稿，发布后生效。'}
-        </DialogDescription>
+        {match && <DialogDescription>没有匹配其他规则的连接都使用它。</DialogDescription>}
       </DialogHeader>
 
       <div ref={around} className="grid gap-4">
@@ -150,7 +146,7 @@ export function RuleDialog({
           </Field>
         )}
 
-        <Field label="匹配出口" error={touched ? errors.outbound : undefined}>
+        <Field label="出口" error={touched ? errors.outbound : undefined}>
           <OutboundPicker
             rule
             exclude={match ? NOT_FOR_MATCH : []}
@@ -164,7 +160,7 @@ export function RuleDialog({
             <span className="grid gap-0.5">
               <span>跳过域名解析（no-resolve）</span>
               <span className="text-xs leading-relaxed text-muted-foreground">
-                仅使用已有的目标 IP 进行匹配，不触发额外的 DNS 查询。
+                用域名访问的连接不查询 IP，直接跳过这条规则
               </span>
             </span>
             <Switch checked={noResolve} onCheckedChange={setNoResolve} className="mt-0.5" />

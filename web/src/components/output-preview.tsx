@@ -48,11 +48,11 @@ export function OutputPreview({ device }: { device?: Device }) {
   return (
     <DialogContent className="flex h-[min(86dvh,880px)] max-w-4xl flex-col gap-0 overflow-hidden p-0">
       <DialogHeader className="border-b px-5 py-4 pr-12">
-        <DialogTitle>{device ? `「${device.name}」获取到的配置` : '草稿预览'}</DialogTitle>
+        <DialogTitle>{device ? `“${device.name}”获取的配置` : '预览'}</DialogTitle>
         <DialogDescription>
           <Facts
             of={[
-              device ? `第 ${version} 版` : '发布后设备将获取到这些内容',
+              device ? `第 ${version} 版` : '发布后设备获取的内容',
               compiled.data && formatBytes(compiled.data.bytes),
               compiled.data && `gzip ${formatBytes(compiled.data.gzip)}`,
               '已隐藏令牌',

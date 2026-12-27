@@ -70,7 +70,7 @@ func checkSudoku2(n Node) error {
 	for i, key := range []string{"key", "server-key"} {
 		b, ok := key32(strings.TrimSpace(Str(n[key])))
 		if !ok {
-			return about(key, errors.New("Sudoku v2 的 "+key+" 无效，需要是 32 字节的 Base64"))
+			return about(key, errors.New("Sudoku v2 的 "+key+" 无效，应为 32 字节的 Base64"))
 		}
 		pair[i], n[key] = b, base64.RawURLEncoding.EncodeToString(b)
 	}

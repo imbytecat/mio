@@ -27,7 +27,7 @@ it.each<[text: string, line: number, message: string]>([
   ['x: 1\ny: 1\nx: 2\n', 3, 'x 重复，第 1 行已经写过'],
   ['x:\n  - {a: 1,\n    "a": 2}\n', 3, 'a 重复，第 2 行已经写过'],
   ['x:\n  - *.lan\n', 2, '以 * 开头的内容请用引号包裹'],
-  ['x: 1\n---\ny: 1\n', 2, '一份配置只能有一个 YAML 文档，请删除这里的「---」和之后的内容'],
+  ['x: 1\n---\ny: 1\n', 2, '一份配置只能有一个 YAML 文档，请删除这里的“---”和之后的内容'],
 ])('says plainly what is wrong with %j', (text, line, message) => {
   const [e] = parseDoc(text).errors
   expect([e?.linePos?.[0].line, e?.message]).toEqual([line, message])

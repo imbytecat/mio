@@ -15,7 +15,7 @@ func TestSyntaxErrors(t *testing.T) {
 	}{
 		{"x: &默认 {a: 1}\n", 1, anchor},
 		{"x: &a.b {a: 1}\ny: *a.b\n", 1, anchor},
-		{"x: *none\n", 1, "锚点「none」未定义"},
+		{"x: *none\n", 1, "锚点“none”未定义"},
 		{"x:\n  - *.lan\n", 2, anchor},
 		{"x:\n  *.lan: 1\n", 2, anchor},
 		{"x:\n  a: 1\n   b: 2\ny: 1\n", 3, "冒号的位置无效，请检查缩进，或用引号包裹含有冒号的值"},
@@ -31,8 +31,8 @@ func TestSyntaxErrors(t *testing.T) {
 		{"x: 1\ny: [a, b\nz: 1\n", 2, "方括号未闭合，或其中的内容有误"},
 		{"x: [a,\n  b]\ny: {a: 1\nz: 1\n", 3, "花括号未闭合，或其中的内容有误"},
 		{"x: 1\ny: \"a\\/b\"\n", 2, "双引号中的转义（\\）无效，请改用单引号"},
-		{"x: 1\ny: a\u0001b\n", 2, "存在不可见的控制字符"},
-		{"x: 1\n---\ny: 1\n", 2, "一份配置只能有一个 YAML 文档，请删除这里的「---」和之后的内容"},
+		{"x: 1\ny: a\u0001b\n", 2, "有看不见的控制字符"},
+		{"x: 1\n---\ny: 1\n", 2, "一份配置只能有一个 YAML 文档，请删除这里的“---”和之后的内容"},
 		{"x: 1\n---\n\ty: [\n", 3, "内容以特殊字符开头，请用引号包裹；缩进只能使用空格"},
 		// What no one is likely to write is left as the parser says it.
 		{"x: 1\ny: !<a b\nz: 1\n", 2, "did not find the expected '>'"},

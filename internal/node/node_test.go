@@ -73,7 +73,7 @@ func TestProcess(t *testing.T) {
 	for key, p := range map[string]Processing{"filter": {Filter: "("}, "exclude-filter": {ExcludeFilter: "a`("},
 		"override.proxy-name": {Rename: []Rename{{"(", ""}}}} {
 		err := p.Check()
-		if rule := (*RuleError)(nil); !errors.As(err, &rule) || rule.Key != key || err.Error() != key+" 的正则表达式「(」有误：括号未闭合" {
+		if rule := (*RuleError)(nil); !errors.As(err, &rule) || rule.Key != key || err.Error() != key+" 的正则表达式“(”有误：括号未闭合" {
 			t.Errorf("%s: %v", key, err)
 		}
 	}

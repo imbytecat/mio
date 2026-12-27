@@ -106,7 +106,7 @@ func (s Spec) Validate() error {
 	switch s.Kind {
 	case Subscription:
 		if !download.ValidURL(s.URL) {
-			return errors.New("请输入有效的 HTTP 或 HTTPS 订阅链接")
+			return errors.New("请填写 http:// 或 https:// 开头的链接")
 		}
 		if s.Interval < 0 {
 			return errors.New("更新间隔不能是负数")
@@ -131,7 +131,7 @@ func (s Spec) Validate() error {
 		for _, n := range r.Nodes {
 			name := node.Str(n["name"])
 			if seen[name] {
-				return fmt.Errorf("节点名称「%s」重复", name)
+				return fmt.Errorf("节点名称“%s”重复", name)
 			}
 			seen[name] = true
 		}
@@ -141,7 +141,7 @@ func (s Spec) Validate() error {
 		_, err = s.Apply(r.Nodes)
 		return err
 	default:
-		return errors.New("节点来源类型仅支持订阅和自建节点")
+		return errors.New("来源类型只能是订阅或自建节点")
 	}
 	return s.Processing.Check()
 }
@@ -153,7 +153,7 @@ func (e *NodeError) Error() string {
 	if e.Name == "" {
 		return fmt.Sprintf("第 %d 行：%s", e.Line, e.Reason)
 	}
-	return fmt.Sprintf("节点「%s」：%s", e.Name, e.Reason)
+	return fmt.Sprintf("节点“%s”：%s", e.Name, e.Reason)
 }
 
 // NoneLeft says that a source leaves out every node it has.
@@ -166,7 +166,7 @@ type NoneLeft struct {
 }
 
 func (e *NoneLeft) Error() string {
-	return fmt.Sprintf("%d 个节点都被筛选条件排除，例如「%s」", e.Nodes, e.Example)
+	return fmt.Sprintf("%d 个节点都被筛选条件排除，例如“%s”", e.Nodes, e.Example)
 }
 
 // Apply processes nodes. When that leaves none of them, there is an error that
@@ -176,12 +176,10 @@ func (s Spec) Apply(nodes []node.Node) ([]node.Outcome, error) {
 	if err != nil || len(nodes) == 0 || len(node.Kept(outcomes)) > 0 {
 		return outcomes, err
 	}
-	if s.Kind == Subscription {
-		// Nothing but news is what comes when it has run out.
-		news, _ := node.Process(nodes, node.Processing{Filter: node.Notices})
-		if len(node.Kept(news)) == len(nodes) {
-			return outcomes, fmt.Errorf("订阅中只有提示信息，没有节点，例如「%s」", news[0].Name)
-		}
+	// Nothing but news is what comes when a subscription has run out.
+	isNode := func(o node.Outcome) bool { return !node.IsNotice(o.Name) }
+	if s.Kind == Subscription && !slices.ContainsFunc(outcomes, isNode) {
+		return outcomes, fmt.Errorf("订阅中只有提示信息，没有节点，例如“%s”", outcomes[0].Name)
 	}
 	by := map[string][]string{}
 	for _, o := range outcomes {

@@ -137,7 +137,7 @@ type revisionArg struct {
 	ExpectedRevision int64 `json:"expected_revision" jsonschema:"读取草稿时返回的 revision，发生冲突时请重新读取"`
 }
 type tidyArg struct {
-	Tidy bool `json:"tidy,omitempty" jsonschema:"保存前整理：直接写在正文里的节点（也可以是分享链接）、订阅地址和规则集移入共享库并改为引用。整理会改写正文，继续编辑前请重新读取"`
+	Tidy bool `json:"tidy,omitempty" jsonschema:"保存前整理：直接写在正文里的节点（也可以是分享链接）、订阅地址和规则集移到节点库和规则库，并改为引用。整理会改写正文，继续编辑前请重新读取"`
 }
 type saveArg struct {
 	candidateArg
@@ -182,7 +182,7 @@ func (t agentTools) validate(ctx context.Context, key auth.MCPKey, in candidateA
 	return report, err
 }
 
-var errRevision = errors.New("草稿版本已变化，请重新读取并核对修改")
+var errRevision = errors.New("草稿已变化，请重新读取后再修改")
 
 // maxEdits is how many replacements an agent can make at once. Each searches
 // the whole draft.
@@ -329,7 +329,7 @@ func refusal(list []agentIssue, outcome string) error {
 		b.WriteString(issue.Message)
 	}
 	if slices.ContainsFunc(list, func(issue agentIssue) bool { return issue.Fix == fixTidy }) {
-		b.WriteString("\n直接写在配置里的节点和规则集可以自动移入共享库：保存或编辑草稿时将 tidy 设为 true")
+		b.WriteString("\n直接写在配置里的节点和规则集可以自动移到节点库和规则库：保存或编辑草稿时将 tidy 设为 true")
 	}
 	return errors.New(b.String())
 }

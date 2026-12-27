@@ -165,7 +165,7 @@ func TestProfileNames(t *testing.T) {
 	b, _ := s.CreateProfile("公司", "", "")
 	taken := func(err error) {
 		t.Helper()
-		if name, ok := errors.AsType[NameTaken](err); !ok || name != "已存在同名配置" {
+		if name, ok := errors.AsType[NameTaken](err); !ok || name != "已有同名的配置" {
 			t.Errorf("same name: %v", err)
 		}
 	}
@@ -186,7 +186,7 @@ func TestVersionPruning(t *testing.T) {
 	s := open(t)
 	p, _ := s.CreateProfile("p", "a", "")
 	rev := p.DraftRev
-	// As the README says.
+	// As the panel says.
 	const kept = 50
 	for i := range kept + 5 {
 		var err error
@@ -237,7 +237,7 @@ func TestDevices(t *testing.T) {
 		t.Fatalf("create: %+v %v", d, err)
 	}
 	s.Visit(d.ID, Visit{IP: "10.0.0.2", Agent: "clash-verge/v2", Kind: VisitConfig, Version: 3})
-	s.Visit(d.ID, Visit{IP: "10.0.0.3", Agent: "FlClash", Kind: VisitConfig, Error: "配置尚未发布"})
+	s.Visit(d.ID, Visit{IP: "10.0.0.3", Agent: "FlClash", Kind: VisitConfig, Error: "配置还没有发布"})
 	s.Visit(d.ID, Visit{IP: "10.0.0.2", Agent: "clash-verge/v2", Kind: VisitGeo, Name: "geosite"})
 	if err := s.UpdateDevice(d.ID, p.ID, "电脑"); err != nil {
 		t.Fatal(err)
@@ -262,7 +262,7 @@ func TestDevices(t *testing.T) {
 	if _, err := s.Visits("missing"); !errors.Is(err, ErrNotFound) {
 		t.Errorf("visits of a missing device: %v", err)
 	}
-	// As the README says.
+	// As the panel says.
 	const kept = 200
 	for i := range kept + 5 {
 		s.Visit(d.ID, Visit{Kind: VisitGeo, Name: strconv.Itoa(i)})

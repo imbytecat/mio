@@ -1,11 +1,10 @@
 import { useQuery } from '@tanstack/react-query'
-import { ArchiveRestoreIcon, CopyIcon, DownloadIcon, HistoryIcon, RocketIcon } from 'lucide-react'
+import { ArchiveRestoreIcon, CopyIcon, DownloadIcon, HistoryIcon } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
 
-import { Changes, ResourceUpdates } from '@/components/changes'
+import { Changes, EditedSince } from '@/components/changes'
 import { CodeEditor } from '@/components/code-editor'
-import { usePublish } from '@/components/publish-dialog'
 import { Awaiting } from '@/components/ui/awaiting'
 import { Button } from '@/components/ui/button'
 import { Segmented, Tooltip } from '@/components/ui/menu'
@@ -13,10 +12,10 @@ import { Badge, Empty } from '@/components/ui/misc'
 import { api } from '@/lib/api'
 import { copyText } from '@/lib/clipboard'
 import type { VersionInfo } from '@/lib/types'
-import { cn, formatBytes, formatTime, saveYAML, timeAgo, yamlFileName } from '@/lib/utils'
+import { cn, formatTime, saveYAML, timeAgo, yamlFileName } from '@/lib/utils'
 import { setText, undoable, useEditor } from '@/store/editor'
 
-type Compare = 'draft' | 'previous'
+type Compare = 'previous' | 'draft'
 
 function useVersionBody(profileId: string, number: number | undefined) {
   return useQuery({
@@ -50,20 +49,10 @@ function VersionItem({
     >
       <div className="flex items-center gap-2">
         <span className="text-sm font-medium tabular-nums">第 {version.number} 版</span>
-        {live && <Badge variant="success">线上</Badge>}
+        {live && <Badge variant="success">当前</Badge>}
         <span className="ml-auto text-xs text-muted-foreground">{timeAgo(version.created)}</span>
       </div>
-      <p
-        className={cn(
-          'truncate text-xs',
-          version.note ? 'text-foreground/80' : 'text-muted-foreground',
-        )}
-      >
-        {version.note || '无版本说明'}
-      </p>
-      <p className="text-xs text-muted-foreground tabular-nums">
-        {formatTime(version.created)} · {formatBytes(version.size)}
-      </p>
+      {version.note && <p className="truncate text-xs text-muted-foreground">{version.note}</p>}
     </button>
   )
 }
@@ -72,7 +61,6 @@ export function HistoryPage() {
   const profileId = useEditor((s) => s.profileId) ?? ''
   const name = useEditor((s) => s.name)
   const draft = useEditor((s) => s.text)
-  const openPublish = usePublish((s) => s.setOpen)
   const versions = useQuery({
     queryKey: ['versions', profileId],
     queryFn: () => api.versions(profileId),
@@ -80,7 +68,7 @@ export function HistoryPage() {
   // The newest first.
   const list = versions.data ?? []
   const [chosen, setChosen] = useState<number | null>(null)
-  const [compare, setCompare] = useState<Compare>('draft')
+  const [compare, setCompare] = useState<Compare>('previous')
 
   const selected = list.find((v) => v.number === chosen) ?? list[0]
   const previous = selected ? list.find((v) => v.number < selected.number) : undefined
@@ -91,23 +79,7 @@ export function HistoryPage() {
   )
 
   if (!versions.data) return <Awaiting of={versions} className="h-full" />
-  if (!selected) {
-    return (
-      <Empty
-        icon={<HistoryIcon />}
-        title="暂无发布记录"
-        className="h-full"
-        action={
-          <Button onClick={() => openPublish(true)}>
-            <RocketIcon />
-            首次发布
-          </Button>
-        }
-      >
-        发布后可对比历史版本，或将指定版本恢复至草稿。
-      </Empty>
-    )
-  }
+  if (!selected) return <Empty icon={<HistoryIcon />} title="还没有发布过" className="h-full" />
 
   const text = body.data
   const base = compare === 'draft' ? text : previous ? previousBody.data : ''
@@ -119,10 +91,7 @@ export function HistoryPage() {
   const restore = () => {
     if (text === undefined) return
     setText(text, `恢复第 ${selected.number} 版`)
-    toast.success(`已将第 ${selected.number} 版恢复至草稿`, {
-      description: '发布后，设备下次更新配置时生效。',
-      ...undoable(),
-    })
+    toast.success(`已恢复第 ${selected.number} 版，发布后生效`, undoable())
   }
 
   return (
@@ -150,17 +119,8 @@ export function HistoryPage() {
       <section className="flex min-w-0 flex-1 flex-col lg:overflow-y-auto">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b px-4 py-3 md:px-5">
           <div className="min-w-0 flex-1 basis-56">
-            <div className="flex items-center gap-2">
-              <h2 className="text-sm font-medium">第 {selected.number} 版</h2>
-              <span className="text-xs text-muted-foreground">{formatTime(selected.created)}</span>
-            </div>
-            <p className="truncate text-xs text-muted-foreground">
-              {compare === 'draft'
-                ? `从第 ${selected.number} 版到当前草稿的改动`
-                : previous
-                  ? `第 ${selected.number} 版相对第 ${previous.number} 版的改动`
-                  : '当前为最早保留的版本，显示完整配置'}
-            </p>
+            <h2 className="text-sm font-medium">第 {selected.number} 版</h2>
+            <p className="text-xs text-muted-foreground">{formatTime(selected.created)}</p>
           </div>
           <Segmented
             size="sm"
@@ -168,24 +128,20 @@ export function HistoryPage() {
             value={compare}
             onChange={setCompare}
             options={[
-              { value: 'draft', label: '对比草稿' },
               { value: 'previous', label: '对比上一版' },
+              { value: 'draft', label: '对比现在的内容' },
             ]}
           />
           <div className="flex items-center gap-1">
-            <Tooltip content={isDraft ? '草稿与这一版相同' : '可以撤销'}>
-              <span>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={restore}
-                  disabled={text === undefined || isDraft}
-                >
-                  <ArchiveRestoreIcon />
-                  恢复到草稿
-                </Button>
-              </span>
-            </Tooltip>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={restore}
+              disabled={text === undefined || isDraft}
+            >
+              <ArchiveRestoreIcon />
+              恢复这个版本
+            </Button>
             <Tooltip content="复制">
               <Button
                 size="icon-sm"
@@ -217,11 +173,11 @@ export function HistoryPage() {
         {ready && (
           <div className="grid max-h-32 shrink-0 gap-2 overflow-auto border-b px-4 py-3 md:px-5">
             {same ? (
-              <p className="text-xs text-muted-foreground">配置文件内容相同</p>
+              <p className="text-xs text-muted-foreground">内容相同</p>
             ) : (
               <Changes before={base} after={target} />
             )}
-            <ResourceUpdates text={text} at={selected.created} />
+            <EditedSince text={text} at={selected.created} />
           </div>
         )}
 

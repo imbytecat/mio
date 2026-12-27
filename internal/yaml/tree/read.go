@@ -49,7 +49,7 @@ func decodeYAML(text []byte) (*yaml.Node, error) {
 	}
 	// Mihomo reads the first document and nothing after it.
 	if err := dec.Decode(&next); err == nil {
-		return nil, &SyntaxError{next.Line, "一份配置只能有一个 YAML 文档，请删除这里的「---」和之后的内容"}
+		return nil, &SyntaxError{next.Line, "一份配置只能有一个 YAML 文档，请删除这里的“---”和之后的内容"}
 	} else if err != io.EOF {
 		return nil, err
 	}
@@ -73,12 +73,12 @@ var plainly = map[string]string{
 	"could not find expected ':'":                                  "键的后面缺少冒号",
 	"did not find expected key":                                    "缩进未对齐",
 	"did not find expected '-' indicator":                          "缩进未对齐",
-	"did not find expected node content":                           "存在多余内容",
+	"did not find expected node content":                           "有多余的内容",
 	"found character that cannot start any token":                  "内容以特殊字符开头，请用引号包裹；缩进只能使用空格",
 	"found a tab character that violates indentation":              "不能用 Tab 缩进，请改用空格",
 	"found a tab character where an indentation space is expected": "不能用 Tab 缩进，请改用空格",
 	"found unknown escape character":                               "双引号中的转义（\\）无效，请改用单引号",
-	"control characters are not allowed":                           "存在不可见的控制字符",
+	"control characters are not allowed":                           "有看不见的控制字符",
 }
 
 var parserSays = regexp.MustCompile(`(?s)^yaml: (?:line (\d+): )?(.*)$`)
@@ -121,7 +121,7 @@ func explain(text []byte, err error) *SyntaxError {
 	if said, ok := plainly[message]; ok {
 		message = said
 	} else if name, ok := strings.CutPrefix(message, "unknown anchor '"); ok {
-		message = "锚点「" + strings.TrimSuffix(name, "' referenced") + "」未定义"
+		message = "锚点“" + strings.TrimSuffix(name, "' referenced") + "”未定义"
 	}
 	return &SyntaxError{line, message}
 }

@@ -87,13 +87,13 @@ function Row({
                 size="icon-sm"
                 onClick={onRefresh}
                 disabled={busy}
-                aria-label={`更新「${src.name}」`}
+                aria-label={`更新“${src.name}”`}
               >
                 <RefreshCwIcon className={busy ? 'animate-spin' : ''} />
               </Button>
             </Tooltip>
           )}
-          <MoreMenu label={`管理「${src.name}」`}>
+          <MoreMenu label={`管理“${src.name}”`}>
             <DropdownMenuItem onSelect={() => onOpen()}>
               <PencilIcon />
               编辑
@@ -171,8 +171,8 @@ export function SourcesPage() {
         <Awaiting of={library} className="py-16" />
       ) : list.length === 0 ? (
         <Card>
-          <Empty icon={<LibraryBigIcon />} title="暂无节点" action={add}>
-            添加订阅链接或自己的节点，之后可以在任意配置中使用。
+          <Empty icon={<LibraryBigIcon />} title="还没有节点" action={add}>
+            订阅和自己的节点都放在这里，所有配置都可以使用。
           </Empty>
         </Card>
       ) : (
@@ -213,7 +213,7 @@ export function SourcesPage() {
             )
           })}
           {shown.length === 0 && (
-            <p className="py-6 text-center text-sm text-muted-foreground">未找到匹配的来源或节点</p>
+            <p className="py-6 text-center text-sm text-muted-foreground">没有匹配的来源或节点</p>
           )}
         </>
       )}

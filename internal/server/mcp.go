@@ -119,7 +119,7 @@ func agentPolicy(access auth.MCPAccess) connect.ServerInterceptor {
 				minimum = auth.MCPPublish
 			}
 			if minimum == 0 || access < minimum {
-				return connect.NewError(connect.CodePermissionDenied, "未授权的操作")
+				return connect.NewError(connect.CodePermissionDenied, "这个密钥没有这项权限")
 			}
 			return next(ctx, spec, stream)
 		}
@@ -154,13 +154,13 @@ func (s *Server) agentServer(access auth.MCPAccess) *mcp.Server {
 		Logger:       slog.New(slog.DiscardHandler), Capabilities: &mcp.ServerCapabilities{},
 	})
 	addTool(server, access, auth.MCPInspect, "mio_list_profiles", "列出已授权的配置、草稿修订号和发布状态。published_errors 大于 0 表示已发布的版本有错误，published_warnings 大于 0 表示它有连接因没有节点或策略组没有成员而直连。两者多为来源后来变化所致，可用 mio_inspect 并设置 published 查看。", tools.listProfiles)
-	addTool(server, access, auth.MCPInspect, "mio_config_guide", "返回配置格式说明：与 Mihomo 配置的不同之处、规则分组、共享库引用和常用设置。", tools.guide)
+	addTool(server, access, auth.MCPInspect, "mio_config_guide", "返回配置格式说明：与 Mihomo 的不同之处，以及可以使用的规则类型和设置。", tools.guide)
 	addTool(server, access, auth.MCPInspect, "mio_inspect", "检查配置，统计节点、策略组、错误和警告。结果与发布时的检查一致。默认检查草稿。能读取配置的密钥还会得到每个问题的位置和内容。fix 为 tidy 的问题可以在保存或编辑草稿时将 tidy 设为 true，由 Mio 自动处理。", tools.inspect)
 	addTool(server, access, auth.MCPInspect, "mio_resolve", "测试域名、网址或 IP 的分流结果，返回匹配的规则和出口。能读取配置的密钥还会得到规则集中命中的条目、出口默认经过的策略组成员 path，以及先匹配却会被跳过的规则 skipped_rules（例如出口不支持 UDP）。匹配的规则在子规则中时，sub_rules 是子规则的名称，rule_number 是在其中的序号。返回 mode 时，配置处于直连或全局模式，规则不生效。", tools.resolve)
 	addTool(server, access, auth.MCPInspect, "mio_list_versions", "列出配置的近期发布版本及时间。", tools.listVersions)
 	addTool(server, access, auth.MCPRead, "mio_get_config", "读取草稿或指定发布版本的 YAML。可能含敏感内容，仅按需调用。", tools.getConfig)
 	addTool(server, access, auth.MCPRead, "mio_list_nodes", "按名称搜索配置中的节点，返回节点名称、协议和所属的节点来源。", tools.listNodes)
-	addTool(server, access, auth.MCPRead, "mio_list_library", "列出共享库中的节点来源和规则集。返回的 url 可以写进配置的 proxy-providers 和 rule-providers。限定单份配置的密钥只列出草稿已引用的资源。", tools.listLibrary)
+	addTool(server, access, auth.MCPRead, "mio_list_library", "列出节点库中的来源和规则库中的规则集。返回的 url 可以写进配置的 proxy-providers 和 rule-providers。限定单份配置的密钥只列出草稿已引用的资源。", tools.listLibrary)
 	addTool(server, access, auth.MCPEdit, "mio_validate_draft", "检查候选 YAML，返回诊断结果，不写入配置。", tools.validate)
 	addTool(server, access, auth.MCPEdit, "mio_edit_draft", "替换草稿中的几段文本，其余内容和注释保持不变。修改带来新的错误时不保存；草稿原有的错误和来源下载失败不影响保存，会在结果中列出。不发布。小范围修改优先使用，重命名时可以用 replace_all。", tools.edit)
 	addTool(server, access, auth.MCPEdit, "mio_save_draft", "按修订号保存完整 YAML 草稿。带来新的错误时不保存；草稿原有的错误和来源下载失败不影响保存，会在结果中列出。不发布。", tools.save)

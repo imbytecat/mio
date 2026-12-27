@@ -206,7 +206,7 @@ export const misfit = (doc: Doc, name: string, to: string): string | null =>
 // Saying where
 
 export interface Reference {
-  /** Where, in words: "规则 #12", "策略组「节点选择」的成员" … */
+  /** Where, in words: "规则 #12", "策略组“节点选择”的成员" … */
   where: string
   path: Path
   node: Scalar
@@ -229,22 +229,22 @@ export function placesIn(doc: Doc): (use: Use) => string {
     const [section, at, key = ''] = path
     switch (section) {
       case 'proxy-groups':
-        return `策略组「${nameAt(path.slice(0, 2))}」的${IN_GROUP[plainKey(key)]}`
+        return `策略组“${nameAt(path.slice(0, 2))}”的${IN_GROUP[plainKey(key)]}`
       case 'proxies':
-        return `节点「${nameAt(path.slice(0, 2))}」的前置代理`
+        return `节点“${nameAt(path.slice(0, 2))}”的前置代理`
       case 'proxy-providers':
       case 'rule-providers': {
-        const of = key === 'payload' ? `中节点「${nameAt(path.slice(0, 4))}」` : ''
-        return `「${at}」${of}的${key === 'proxy' ? '下载出口' : '前置代理'}`
+        const of = key === 'payload' ? `中节点“${nameAt(path.slice(0, 4))}”` : ''
+        return `“${at}”${of}的${key === 'proxy' ? '下载出口' : '前置代理'}`
       }
       case 'rules':
         return `规则 #${numbers.get(node)}`
       case 'sub-rules':
-        return `子规则「${at}」 #${numbers.get(node)}`
+        return `子规则“${at}” #${numbers.get(node)}`
       case 'dns':
-        return `DNS 服务器「${str(node).replace(/#.*/s, '')}」`
+        return `DNS 服务器“${str(node).replace(/#.*/s, '')}”`
       case 'listeners':
-        return `监听器「${nameAt(path.slice(0, 2))}」的出口`
+        return `监听器“${nameAt(path.slice(0, 2))}”的出口`
       case 'tunnels':
         return `tunnels 第 ${Number(at) + 1} 项的出口`
       default:

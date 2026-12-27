@@ -20,14 +20,14 @@ import (
 )
 
 var (
-	ErrDisabled = errors.New("当前部署方式不支持在线安装")
+	ErrDisabled = errors.New("这种部署方式不能自动安装，请手动更新")
 	ErrBusy     = errors.New("正在安装更新")
-	ErrChanged  = errors.New("可用版本已变更，请重新检查更新")
+	ErrChanged  = errors.New("又有了新版本，请重新检查更新")
 	ErrCheck    = errors.New("无法获取更新，请检查与 GitHub 的连接")
-	ErrPackage  = errors.New("未找到适用于当前系统的完整更新包，请稍后重试")
+	ErrPackage  = errors.New("没有适用于当前系统的更新包，请稍后再试")
 	ErrBackup   = errors.New("无法备份数据库，已取消安装。请检查数据目录和磁盘空间")
 	ErrVerify   = errors.New("更新包校验失败，已取消安装")
-	ErrData     = errors.New("新版本无法使用现有的数据库或启动参数，未做更改，详情见日志")
+	ErrData     = errors.New("新版本无法使用现有的数据或启动选项，已取消安装，详情见日志")
 	ErrInstall  = errors.New("安装失败，请检查网络、磁盘空间和程序目录的写入权限")
 	ErrRollback = errors.New("无法恢复原程序，请在重启前手动恢复程序文件")
 )
@@ -283,7 +283,7 @@ func (m *Manager) verify(program, version string) error {
 		return ErrVerify
 	}
 	if out, err := run(append([]string{"-check"}, m.args...)...); err != nil {
-		slog.Error("新程序无法使用现有的数据库或启动参数", "version", version, "output", out, "error", err)
+		slog.Error("新程序无法使用现有的数据或启动选项", "version", version, "output", out, "error", err)
 		return ErrData
 	}
 	return nil

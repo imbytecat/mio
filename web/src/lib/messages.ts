@@ -84,18 +84,16 @@ export function session(s: auth.BrowserSession): BrowserSession {
     current: s.current,
     created: Number(s.created),
     lastActive: Number(s.lastActive),
-    expires: Number(s.expires),
   }
 }
 export function systemInfo(info: system.GetSystemInfoResponse): SystemInfo {
-  const { channel, deployment, started, uptimeSeconds, heapBytes, dbBytes, ...rest } = fields(info)
+  const { channel, deployment, uptimeSeconds, memoryBytes, dbBytes, ...rest } = fields(info)
   return {
     ...rest,
     channel: nameOf(system.ReleaseChannel, channel),
     deployment: nameOf(system.Deployment, deployment),
-    started: Number(started),
     uptime: Number(uptimeSeconds),
-    heapBytes: Number(heapBytes),
+    memoryBytes: Number(memoryBytes),
     dbBytes: Number(dbBytes),
   }
 }
@@ -245,6 +243,7 @@ function previewNode(row: sources.PreviewNode): PreviewNode {
 }
 export function sourcePreview(view: sources.PreviewSourceResponse): SourcePreview {
   return {
+    title: view.title,
     state: state(required(view.state)),
     nodes: view.nodes.map(previewNode),
     skipped: view.skipped.map(fields),

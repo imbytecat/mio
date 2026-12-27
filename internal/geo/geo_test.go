@@ -108,7 +108,7 @@ func TestSite(t *testing.T) {
 			t.Errorf("%s in %s: %v %v", tc.host, tc.code, got, err)
 		}
 	}
-	if _, err := g.Match("us", "a.test"); err == nil || err.Error() != "未找到 GEOSITE 分类「us」" {
+	if _, err := g.Match("us", "a.test"); err == nil || err.Error() != "没有 GEOSITE 分类“us”" {
 		t.Errorf("missing category: %v", err)
 	}
 }

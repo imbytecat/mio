@@ -95,7 +95,7 @@ func (s *Server) deviceConfig(w http.ResponseWriter, r *http.Request) {
 	d, p := v.device, v.profile
 	if p.Published == nil {
 		slog.Warn("设备请求未发布的配置", v.attrs()...)
-		v.refuse(http.StatusServiceUnavailable, "配置尚未发布")
+		v.refuse(http.StatusServiceUnavailable, "配置还没有发布")
 		return
 	}
 	v.visit.Version = p.Published.Number
@@ -109,11 +109,11 @@ func (s *Server) deviceConfig(w http.ResponseWriter, r *http.Request) {
 	}
 	file, err := s.deliver(r.Context(), c)
 	if err != nil {
-		slog.Error("无法为设备编译配置", append(attrs, "error", err)...)
+		slog.Error("无法为设备生成配置", append(attrs, "error", err)...)
 		v.refuse(http.StatusBadGateway, err.Error())
 		return
 	}
-	slog.Info("设备拉取配置", attrs...)
+	slog.Info("设备获取配置", attrs...)
 
 	hd := w.Header()
 	hd.Set("Content-Type", "text/yaml; charset=utf-8")
@@ -211,7 +211,7 @@ func (s *Server) deviceGeo(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	v.visit.Name = name
 	if !slices.Contains(geo.Names, name) {
-		v.refuse(http.StatusNotFound, "指定的 GEO 数据库不存在")
+		v.refuse(http.StatusNotFound, "没有这个 GEO 数据库")
 		return
 	}
 	attrs := v.attrs("name", name)

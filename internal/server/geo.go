@@ -34,7 +34,7 @@ func (s *Server) database(name string) (*v1.GeoDatabase, error) {
 	}
 	i := slices.IndexFunc(list, func(d library.Database) bool { return d.Name == name })
 	if i < 0 {
-		return nil, badRequest("指定的 GEO 数据库不存在")
+		return nil, badRequest("没有这个 GEO 数据库")
 	}
 	return databaseMessage(list[i]), nil
 }
@@ -48,7 +48,7 @@ func (s *Server) UpdateGeoDatabase(ctx context.Context, req *v1.UpdateGeoDatabas
 	}
 	url := strings.TrimSpace(req.Url)
 	if url != "" && !download.ValidURL(url) {
-		return nil, badRequest("请输入有效的 HTTP 或 HTTPS 地址")
+		return nil, badRequest("请填写 http:// 或 https:// 开头的地址")
 	}
 	ctx, cancel := context.WithTimeout(ctx, geoTimeout)
 	defer cancel()

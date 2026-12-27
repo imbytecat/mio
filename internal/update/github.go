@@ -54,7 +54,7 @@ func (g github) latest(ctx context.Context) (bundle, error) {
 	}
 	v, err := semver.StrictNewVersion(string(found[3]))
 	if err != nil {
-		return bundle{}, fmt.Errorf("%w：版本 %q", ErrPackage, found[3])
+		return bundle{}, fmt.Errorf("%w：版本“%s”", ErrPackage, found[3])
 	}
 	return bundle{version: v, archive: string(found[2]), sum: string(found[1])}, nil
 }

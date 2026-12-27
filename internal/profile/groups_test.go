@@ -133,7 +133,7 @@ func TestWriteChains(t *testing.T) {
 		{[]node.Summary{{Name: "A", Dialer: "B"}, {Name: "B", Dialer: "DIRECT"}}, "A B", ""},
 		{[]node.Summary{{Name: "A", Dialer: "Nowhere"}, {Name: "B", Dialer: "A"}, {Name: "C"}}, "C", ""},
 		{[]node.Summary{{Name: "A", Dialer: "B"}, {Name: "B", Dialer: "A"}, {Name: "C", Dialer: "G"}}, "C", ""},
-		{[]node.Summary{{Name: "A", Dialer: "Nowhere"}}, "", "所有节点来源都没有可用节点"},
+		{[]node.Summary{{Name: "A", Dialer: "Nowhere"}}, "", "没有可用的节点"},
 	} {
 		c := mustParse(t, "proxy-providers:\n  set: {type: http, url: mio://sources/set}\nproxy-groups:\n  - {name: G, type: select, proxies: [DIRECT, A]}\n")
 		p, err := placed(c, nodesOf(map[string][]node.Summary{"set": tc.nodes}))

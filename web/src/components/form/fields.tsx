@@ -177,9 +177,7 @@ function OffNote({ path }: Enable) {
   const { value } = useSetting(path)
   if (isOn(path, value)) return null
   return (
-    <p className="bg-muted/40 px-4 py-2 text-xs text-muted-foreground">
-      当前功能未启用，相关设置暂不生效。
-    </p>
+    <p className="bg-muted/40 px-4 py-2 text-xs text-muted-foreground">未启用，以下设置不生效。</p>
   )
 }
 
@@ -211,10 +209,16 @@ function useProblems(path: Path | undefined): Diagnostic[] {
   const all = useDiagnostics()
   const doc = useDoc()
   if (!path) return []
-  return onItsPage(
+  const problems = onItsPage(
     doc,
     diagnosticsAt(all, ...path).filter((d) => d.fix !== 'adopt'),
   )
+  // The label says already which setting it is.
+  const key = `${path[0] === 'proxy-groups' ? path.at(-1) : path.join('.')} `
+  return problems.map((d) => {
+    const rest = d.message.startsWith(key) ? d.message.slice(key.length) : ''
+    return /^(应为|中的)/.test(rest) ? { ...d, message: rest.replace(/^中的/, '') } : d
+  })
 }
 
 /** A long list may have mistakes all over. */
@@ -391,7 +395,7 @@ export function TextRow({
           validate={(text) => (number ? intProblem(text, number.min, number.max) : null)}
           onCommit={(text) => {
             if (text === '') commit(path, undefined, `${label}：清除`)
-            else commit(path, number ? Number(text) : text, `修改「${label}」`)
+            else commit(path, number ? Number(text) : text, `修改“${label}”`)
           }}
         />
         {aside}
@@ -487,7 +491,7 @@ export function ListRow({
   const items = useMemo(() => itemsOf(value), [value])
   const texts = useMemo(() => items.map(({ text }) => text), [items])
   const save = (next: string[]) =>
-    change(`修改「${label}」`, (doc) => writeListAt(doc, path, coerce ? next.map(coerce) : next))
+    change(`修改“${label}”`, (doc) => writeListAt(doc, path, coerce ? next.map(coerce) : next))
   return (
     <Row
       stacked
@@ -550,9 +554,9 @@ export function MapRow({
         keyPlaceholder={keyPlaceholder}
         valuePlaceholder={valuePlaceholder}
         problemsAt={(key) => problems.filter((d) => d.path[path.length] === key)}
-        onRename={(from, to) => inMap(`修改「${label}」`, (map) => renameKey(map, from, to))}
+        onRename={(from, to) => inMap(`修改“${label}”`, (map) => renameKey(map, from, to))}
         onSet={(key, values) =>
-          inMap(`修改「${label}」`, (map, d) => writeEntry(d, map, key, values))
+          inMap(`修改“${label}”`, (map, d) => writeEntry(d, map, key, values))
         }
         onRemove={(key) => change(`删除${label}`, (d) => writeAt(d, [...path, key], undefined))}
         onMove={(from, to) => inMap(`调整${label}顺序`, (map) => move(map.items, from, to))}

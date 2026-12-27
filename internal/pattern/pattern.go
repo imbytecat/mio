@@ -20,7 +20,7 @@ const patience = 100 * time.Millisecond
 func Compile(expr string, options regexp2.RegexOptions) (*regexp2.Regexp, error) {
 	re, err := regexp2.Compile(expr, options)
 	if err != nil {
-		return nil, fmt.Errorf("正则表达式「%s」有误：%s", expr, explain(err))
+		return nil, fmt.Errorf("正则表达式“%s”有误：%s", expr, explain(err))
 	}
 	re.MatchTimeout = patience
 	return re, nil

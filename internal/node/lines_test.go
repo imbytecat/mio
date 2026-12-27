@@ -162,9 +162,9 @@ func TestBytesThatAreNotUTF8(t *testing.T) {
 	}
 	// A password with something in place of its bytes would only fail later.
 	for body, want := range map[string]string{
-		"trojan://%ff@a.example.com:443#x":   "password 需要是文本",
-		"trojan://pw@%ff.example.com:443#x":  "server 需要是文本",
-		"socks5://u:%fe@a.example.com:443#x": "password 需要是文本",
+		"trojan://%ff@a.example.com:443#x":   "password 应为文本",
+		"trojan://pw@%ff.example.com:443#x":  "server 应为文本",
+		"socks5://u:%fe@a.example.com:443#x": "password 应为文本",
 		"proxies: [{name: x, type: trojan, server: a.example.com, port: 443, password: !!binary gIGC}]": "格式有误，或有重复的设置",
 	} {
 		if r, _ := Parse([]byte(body)); len(r.Nodes) != 0 || len(r.Skipped) != 1 || r.Skipped[0].Reason != want {

@@ -1,5 +1,5 @@
 import type { SystemInfo } from './types'
-import { formatBytes, formatTime } from './utils'
+import { formatBytes } from './utils'
 
 export const channelLabel = {
   stable: '正式版',
@@ -19,34 +19,21 @@ export function formatUptime(seconds: number): string {
   return `${seconds} 秒`
 }
 
-export function systemStats(info: SystemInfo): [string, string][] {
+export function systemFacts(info: SystemInfo): [string, string][] {
   return [
     ['运行时长', formatUptime(info.uptime)],
-    ['Go 堆内存', formatBytes(info.heapBytes)],
-    ['Go 协程数', String(info.goroutines)],
-    ['数据库大小', formatBytes(info.dbBytes)],
-  ]
-}
-
-export function systemEnvironment(info: SystemInfo): [string, string][] {
-  return [
     ['部署方式', info.deployment === 'docker' ? 'Docker' : '独立程序'],
-    ['启动时间', formatTime(info.started)],
-    ['操作系统', systems[info.os] ?? info.os],
-    ['CPU 架构', info.arch],
-    ['逻辑处理器', String(info.cpus)],
-    ['Go 版本', info.goVersion],
-    ['SQLite 版本', info.sqlite],
+    ['内存占用', formatBytes(info.memoryBytes)],
+    ['操作系统', `${systems[info.os] ?? info.os} ${info.arch}`],
+    ['数据库大小', formatBytes(info.dbBytes)],
     ['构建提交', info.revision?.slice(0, 7) || '—'],
   ]
 }
 
-// Keep the clipboard summary limited to the details visible on this page.
+/** What to send along with a problem: only what the page shows. */
 export function systemSummary(info: SystemInfo): string {
   return [
     `Mio ${info.version} (${channelLabel[info.channel]})`,
-    ...[...systemEnvironment(info), ...systemStats(info)].map(
-      ([name, value]) => name + '  ' + value,
-    ),
+    ...systemFacts(info).map(([name, value]) => name + '  ' + value),
   ].join('\n')
 }

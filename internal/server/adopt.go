@@ -54,7 +54,7 @@ func (s *Server) adopt(text []byte, name string, move func([]byte, profile.Libra
 		spec.Name = name
 		src, err := s.addSource(spec)
 		if err != nil {
-			return "", fmt.Errorf("来源「%s」：%w", name, err)
+			return "", fmt.Errorf("来源“%s”：%w", name, err)
 		}
 		added = append(added, func() error { return s.deleteSource(src) })
 		return src.ID, nil
@@ -66,7 +66,7 @@ func (s *Server) adopt(text []byte, name string, move func([]byte, profile.Libra
 		spec.Name = name
 		set, err := s.addRuleSet(spec)
 		if err != nil {
-			return "", fmt.Errorf("规则集「%s」：%w", name, err)
+			return "", fmt.Errorf("规则集“%s”：%w", name, err)
 		}
 		added = append(added, func() error { return s.deleteRuleSet(set) })
 		return set.ID, nil
@@ -79,7 +79,7 @@ func (s *Server) adopt(text []byte, name string, move func([]byte, profile.Libra
 			}
 		}
 		if len(chosen) != len(template.SourceIds) {
-			return nil, nil, badRequest("选用的节点来源已变化，请重新选择")
+			return nil, nil, badRequest("所选节点来源已变化，请重新选择")
 		}
 		// They may have been edited since the last profile was made from it.
 		lib.Sets.Like = func(have, want profile.Item[ruleset.Spec]) bool {
@@ -98,7 +98,7 @@ func (s *Server) adopt(text []byte, name string, move func([]byte, profile.Libra
 		return nil, nil, err
 	}
 	return &v1.AdoptResponse{Text: string(out.Text), Removed: out.Removed,
-		RuleSets: movedMessage("规则导入规则库", out.Sets), Sources: movedMessage("节点导入节点库", out.Sources)}, undo, nil
+		RuleSets: movedMessage("规则移到规则库", out.Sets), Sources: movedMessage("节点移到节点库", out.Sources)}, undo, nil
 }
 
 func movedMessage(what string, m profile.Moved) *v1.Moved {

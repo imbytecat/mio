@@ -14,10 +14,10 @@ export const GROUP_TYPES = ['select', 'url-test', 'fallback', 'load-balance'] as
 export type GroupType = (typeof GROUP_TYPES)[number]
 
 export const TYPE_INFO: Record<GroupType, { label: string; hint: string }> = {
-  select: { label: '手动选择', hint: '在客户端手动选择成员。' },
-  'url-test': { label: '自动测速', hint: '定期测速，自动选择延迟最低的成员。' },
-  fallback: { label: '故障转移', hint: '按优先级选择首个可用成员。' },
-  'load-balance': { label: '负载均衡', hint: '在可用成员之间分配连接。' },
+  select: { label: '手动选择', hint: '在客户端手动选择成员' },
+  'url-test': { label: '自动测速', hint: '自动使用延迟最低的成员' },
+  fallback: { label: '故障转移', hint: '从上到下使用第一个可用的成员' },
+  'load-balance': { label: '负载均衡', hint: '把连接分给可用的成员' },
 }
 
 export function isGroupType(t: string): t is GroupType {
@@ -25,17 +25,13 @@ export function isGroupType(t: string): t is GroupType {
 }
 
 export const STRATEGIES = [
-  { value: 'consistent-hashing', label: '一致性哈希', hint: '按目标地址固定分配成员（默认）' },
-  { value: 'round-robin', label: '轮询', hint: '按顺序轮流分配连接' },
-  {
-    value: 'sticky-sessions',
-    label: '会话保持',
-    hint: '同一设备访问同一目标时固定使用同一成员',
-  },
+  { value: 'consistent-hashing', label: '一致性哈希', hint: '同一目标固定使用同一成员' },
+  { value: 'round-robin', label: '轮询', hint: '轮流使用每个成员' },
+  { value: 'sticky-sessions', label: '会话保持', hint: '同一设备访问同一目标时固定使用同一成员' },
 ]
 
 /** Mihomo's own choice. */
-const USUAL_STRATEGY = 'consistent-hashing'
+export const USUAL_STRATEGY = 'consistent-hashing'
 
 /** How a group that balances load picks a member. The server reads it in any case. */
 export const strategyOf = ({ strategy }: Pick<GroupView, 'strategy'>): string =>
@@ -115,7 +111,7 @@ export function nameProblem(
   if (!n) return '请填写名称'
   if (n === current) return null
   if (n.includes(',')) return '名称不能包含英文逗号'
-  if (RESERVED.has(n.toUpperCase())) return `「${n}」为内置出口保留名称`
+  if (RESERVED.has(n.toUpperCase())) return `“${n}”是内置出口的名称`
   if (namedItems(doc, 'proxy-groups').some((g) => g.name === n)) return '已有同名的策略组'
   if (namedItems(doc, 'proxies').some((p) => p.name === n) || nodes.includes(n))
     return '已有同名的节点'

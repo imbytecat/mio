@@ -20,7 +20,7 @@ func TestCheckSources(t *testing.T) {
 		t.Helper()
 		var out []string
 		for _, d := range mustParse(t, text).Place(nil).Check(src) {
-			if strings.Contains(d.Message, " 分类「") {
+			if strings.Contains(d.Message, " 分类“") {
 				out = append(out, fmt.Sprintf("%s %d %v %s", d.Level, d.Line, d.Path, d.Message))
 			}
 		}
@@ -43,10 +43,10 @@ rules:
   - MATCH,DIRECT
 `
 	if got, want := check(src, rules), `
-error 12 [rules 6 rules 0] GEOSITE 分类「emptty」不存在，是否应为「empty」？
-warning 12 [rules 6 rules 0] GEOIP 分类「xx」不存在
-warning 13 [rules 6 rules 1] GEOIP 分类「cnn」不存在，是否应为「cn」？
-error 14 [rules 6 rules 2] GEOSITE 分类「nothing-like-it」不存在`[1:]; got != want {
+error 12 [rules 6 rules 0] GEOSITE 分类“emptty”不存在，是否应为“empty”？
+warning 12 [rules 6 rules 0] GEOIP 分类“xx”不存在
+warning 13 [rules 6 rules 1] GEOIP 分类“cnn”不存在，是否应为“cn”？
+error 14 [rules 6 rules 2] GEOSITE 分类“nothing-like-it”不存在`[1:]; got != want {
 		t.Errorf("rules:\n%s", got)
 	}
 	if got := check(src, rules+"geodata-mode: true\n"); strings.Contains(got, "warning") {
@@ -68,10 +68,10 @@ dns:
     geoip-code: us
 `
 	if got, want := check(src, dns), `
-error 4 [dns nameserver-policy geosite:cn,cm] GEOSITE 分类「cm」不存在
-error 9 [dns fake-ip-filter 1] GEOSITE 分类「cnn」不存在，是否应为「cn」？
-error 12 [dns fallback-filter geosite 1] GEOSITE 分类「geosite:cn」不存在，是否应为「cn」？
-warning 13 [dns fallback-filter geoip-code] GEOIP 分类「us」不存在`[1:]; got != want {
+error 4 [dns nameserver-policy geosite:cn,cm] GEOSITE 分类“cm”不存在
+error 9 [dns fake-ip-filter 1] GEOSITE 分类“cnn”不存在，是否应为“cn”？
+error 12 [dns fallback-filter geosite 1] GEOSITE 分类“geosite:cn”不存在，是否应为“cn”？
+warning 13 [dns fallback-filter geoip-code] GEOIP 分类“us”不存在`[1:]; got != want {
 		t.Errorf("dns:\n%s", got)
 	}
 	// What a client does not look at does no harm, and neither does what Mio
@@ -92,12 +92,12 @@ sniffer:
   skip-domain: ["geosite:cn", Mijia Cloud, "GEOSITE:cm"]
   skip-dst-address: ["geoip:cn,xx", 10.0.0.0/8]
 `), `
-error 3 [sniffer force-domain 0] GEOSITE 分类「cnn」不存在，是否应为「cn」？
-error 4 [sniffer skip-domain 2] GEOSITE 分类「cm」不存在
-warning 5 [sniffer skip-dst-address 0] GEOIP 分类「xx」不存在`[1:]; got != want {
+error 3 [sniffer force-domain 0] GEOSITE 分类“cnn”不存在，是否应为“cn”？
+error 4 [sniffer skip-domain 2] GEOSITE 分类“cm”不存在
+warning 5 [sniffer skip-dst-address 0] GEOIP 分类“xx”不存在`[1:]; got != want {
 		t.Errorf("sniffer:\n%s", got)
 	}
-	if got := check(src, "dns: {enhanced-mode: fake-ip, fake-ip-filter-mode: rule, fake-ip-filter: ['GEOSITE,cnn,real-ip', 'MATCH,fake-ip']}"); !strings.Contains(got, "[dns fake-ip-filter 0] GEOSITE 分类「cnn」不存在") {
+	if got := check(src, "dns: {enhanced-mode: fake-ip, fake-ip-filter-mode: rule, fake-ip-filter: ['GEOSITE,cnn,real-ip', 'MATCH,fake-ip']}"); !strings.Contains(got, "[dns fake-ip-filter 0] GEOSITE 分类“cnn”不存在") {
 		t.Errorf("rules of names: %s", got)
 	}
 
@@ -107,7 +107,7 @@ warning 5 [sniffer skip-dst-address 0] GEOIP 分类「xx」不存在`[1:]; got !
 	if got := check(other, "rules: ['GEOIP,xx,DIRECT']"); got != "" {
 		t.Errorf("with other countries: %s", got)
 	}
-	if got := check(other, "rules: ['GEOIP,xx,DIRECT']\ngeodata-mode: true"); got != "error 1 [rules 0] GEOIP 分类「xx」不存在" {
+	if got := check(other, "rules: ['GEOIP,xx,DIRECT']\ngeodata-mode: true"); got != "error 1 [rules 0] GEOIP 分类“xx”不存在" {
 		t.Errorf("with the same file: %s", got)
 	}
 
@@ -148,11 +148,11 @@ rules: ['RULE-SET,addresses,DIRECT', 'MATCH,DIRECT']
 		return nil, errors.New("正在下载")
 	}}))
 	if want := []string{
-		"warning: dns.fake-ip-filter 第 2 项：规则集「addresses」只包含 IP 地址，不会匹配任何域名",
-		"error: dns.fake-ip-filter 第 3 项：规则集「gone」不存在",
-		"warning: dns.nameserver-policy.rule-set:names,addresses：规则集「addresses」只包含 IP 地址，不会匹配任何域名",
-		"warning: tun.route-exclude-address-set 第 3 项：规则集「only-names」不包含 IP 网段，在这里不起作用",
-		"error: tun.route-exclude-address-set 第 5 项：规则集「lost」不存在",
+		"warning: dns.fake-ip-filter 第 2 项：规则集“addresses”只包含 IP 地址，不会匹配任何域名",
+		"error: dns.fake-ip-filter 第 3 项：规则集“gone”不存在",
+		"warning: dns.nameserver-policy.rule-set:names,addresses：规则集“addresses”只包含 IP 地址，不会匹配任何域名",
+		"warning: tun.route-exclude-address-set 第 3 项：规则集“only-names”不包含 IP 网段，在这里不起作用",
+		"error: tun.route-exclude-address-set 第 5 项：规则集“lost”不存在",
 	}; !slices.Equal(got, want) {
 		t.Errorf("got\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}

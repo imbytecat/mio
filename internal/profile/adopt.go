@@ -204,19 +204,19 @@ func unadoptable(p RuleProvider) string {
 	switch p.Type {
 	case "http":
 		if strings.HasPrefix(p.URL, ruleset.Scheme) {
-			return "的规则集地址无效"
+			return "的地址无效"
 		}
 		if !validURL(p.URL) {
-			return "需要完整的 HTTP 或 HTTPS 地址"
+			return "的地址需要以 http:// 或 https:// 开头"
 		}
 	case "inline":
 		if len(setSpec(p, nil).Local().Rules) == 0 {
-			return "的 payload 中无有效规则"
+			return "的 payload 中没有有效的规则"
 		}
 	case "file":
-		return "为设备本地文件，Mio 无法读取"
+		return "是设备上的文件，Mio 无法读取"
 	default:
-		return "的 type 需要是 http 或 inline"
+		return "的 type 应为 http 或 inline"
 	}
 	return ""
 }

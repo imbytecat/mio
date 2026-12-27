@@ -79,9 +79,9 @@ export function validateForm(f: RuleSetForm, taken: string[]): FormErrors {
   if (!name) errors.name = '请填写名称'
   else if (Array.from(name).length > 64) errors.name = '名称不能超过 64 个字符'
   else if (name.includes(',')) errors.name = '名称不能包含英文逗号'
-  else if (taken.includes(name)) errors.name = '规则库中已存在同名规则集'
-  if (f.kind === 'remote' && !isHTTP(f.url)) errors.url = '请输入有效的 HTTP 或 HTTPS 地址'
-  if (f.kind === 'manual' && ruleLines(f.text).length === 0) errors.text = '请至少添加一条规则'
+  else if (taken.includes(name)) errors.name = '规则库中已有同名的规则集'
+  if (f.kind === 'remote' && !isHTTP(f.url)) errors.url = '请填写 http:// 或 https:// 开头的地址'
+  if (f.kind === 'manual' && ruleLines(f.text).length === 0) errors.text = '至少添加一条规则'
   return errors
 }
 

@@ -84,13 +84,13 @@ function Row({
                 size="icon-sm"
                 onClick={onRefresh}
                 disabled={busy}
-                aria-label={`更新「${set.name}」`}
+                aria-label={`更新“${set.name}”`}
               >
                 <RefreshCwIcon className={busy ? 'animate-spin' : ''} />
               </Button>
             </Tooltip>
           )}
-          <MoreMenu label={`管理「${set.name}」`}>
+          <MoreMenu label={`管理“${set.name}”`}>
             <DropdownMenuItem onSelect={onEdit}>
               <PencilIcon />
               编辑
@@ -138,8 +138,8 @@ function RuleSets() {
         <Awaiting of={library} className="py-16" />
       ) : list.length === 0 ? (
         <Card>
-          <Empty icon={<BookMarkedIcon />} title="暂无规则集" action={add}>
-            规则集是一组域名、IP 段或规则，可以在任意配置的分流规则中使用。
+          <Empty icon={<BookMarkedIcon />} title="还没有规则集" action={add}>
+            规则集是一组域名、IP 段或规则，所有配置都可以使用。
           </Empty>
         </Card>
       ) : (
@@ -148,7 +148,7 @@ function RuleSets() {
             <SearchInput
               value={query}
               onChange={setQuery}
-              placeholder="搜索名称、说明或地址"
+              placeholder="搜索名称、备注或地址"
               aria-label="搜索规则集"
               className="mr-auto min-w-40 flex-1 sm:max-w-xs"
             />
@@ -178,7 +178,7 @@ function RuleSets() {
             )
           })}
           {found.length === 0 && (
-            <p className="py-6 text-center text-sm text-muted-foreground">未找到匹配的规则集</p>
+            <p className="py-6 text-center text-sm text-muted-foreground">没有匹配的规则集</p>
           )}
         </>
       )}

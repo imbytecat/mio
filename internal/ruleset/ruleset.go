@@ -98,18 +98,18 @@ func (s Spec) Validate() error {
 	switch s.Kind {
 	case Remote:
 		if !download.ValidURL(s.URL) {
-			return errors.New("请输入有效的 HTTP 或 HTTPS 地址")
+			return errors.New("请填写 http:// 或 https:// 开头的地址")
 		}
 		if s.Interval < 0 {
 			return errors.New("更新间隔不能是负数")
 		}
 	case Manual:
 		if s.Text == "" {
-			return errors.New("至少写一条规则")
+			return errors.New("至少添加一条规则")
 		}
 		return s.Local().usable()
 	default:
-		return errors.New("规则集只能下载或手写")
+		return errors.New("规则集类型只能是远程或自定义")
 	}
 	return nil
 }

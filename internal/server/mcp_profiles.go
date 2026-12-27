@@ -79,7 +79,7 @@ type selectionArg struct {
 	Published bool `json:"published,omitempty" jsonschema:"设为 true 可使用最新发布版本，默认使用草稿"`
 }
 
-var errProfileDenied = errors.New("没有访问该配置的权限")
+var errProfileDenied = errors.New("这个密钥不能访问该配置")
 
 // All tools addressing a profile must resolve it here before using its
 // content or revision. Ignore any profile identifier from the YAML itself.
@@ -101,7 +101,7 @@ func (t agentTools) selected(ctx context.Context, key auth.MCPKey, in selectionA
 	}
 	if in.Published {
 		if p.Info.Published == nil {
-			return nil, "", errors.New("配置尚未发布")
+			return nil, "", errors.New("配置还没有发布")
 		}
 		return p, p.PublishedBody, nil
 	}
@@ -156,7 +156,7 @@ func (t agentTools) getConfig(ctx context.Context, key auth.MCPKey, in getConfig
 	}
 	v, err := t.profiles.GetVersion(ctx, &v1.GetVersionRequest{ProfileId: in.ProfileID, Number: in.Version})
 	if connect.CodeOf(err) == connect.CodeNotFound {
-		return agentConfig{}, errors.New("没有找到指定的发布版本")
+		return agentConfig{}, errors.New("没有这个版本")
 	}
 	return agentConfig{YAML: v.GetBody(), Version: in.Version}, err
 }
@@ -211,7 +211,7 @@ func (t agentTools) resolve(ctx context.Context, key auth.MCPKey, in resolveArg)
 		network = v1.Network_NETWORK_UDP
 	case "", "tcp":
 	default:
-		return agentDecision{}, errors.New("网络类型仅支持 tcp 或 udp")
+		return agentDecision{}, errors.New("network 应为 tcp 或 udp")
 	}
 	res, err := t.config.Resolve(ctx, &v1.ResolveRequest{Text: text, Destination: in.Destination, Network: network})
 	if err != nil {
@@ -269,7 +269,7 @@ func (t agentTools) listNodes(ctx context.Context, key auth.MCPKey, in listNodes
 		return agentNodes{}, err
 	}
 	if in.Offset < 0 || in.Limit < 0 || in.Limit > 100 {
-		return agentNodes{}, errors.New("分页参数无效")
+		return agentNodes{}, errors.New("offset 不能小于 0，limit 应为 1 到 100")
 	}
 	if in.Limit == 0 {
 		in.Limit = 50

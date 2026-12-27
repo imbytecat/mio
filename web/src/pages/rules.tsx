@@ -17,7 +17,7 @@ import { useHotkeys } from '@/lib/keys'
 import { queries } from '@/lib/query'
 import { activeRules, allRules, groupsOf, readRules } from '@/lib/rules'
 import { setsByName } from '@/lib/rulesets'
-import { altKey, formatCount } from '@/lib/utils'
+import { formatCount } from '@/lib/utils'
 import { docOf } from '@/lib/yaml/doc'
 import { useDoc, useEditor, useLocked } from '@/store/editor'
 
@@ -59,8 +59,8 @@ export function RulesPage() {
             ref={filterRef}
             value={filter}
             onChange={setFilter}
-            placeholder="搜索分流规则"
-            aria-label="搜索分流规则"
+            placeholder="搜索规则"
+            aria-label="搜索规则"
             className="min-w-36 flex-1 sm:max-w-xs"
             aside={<Kbd className="absolute top-1/2 right-2 -translate-y-1/2 max-sm:hidden">/</Kbd>}
           />
@@ -131,10 +131,8 @@ export function RulesPage() {
             readOnly={locked}
           />
         </div>
-        <p className="mt-2 hidden shrink-0 text-xs text-muted-foreground md:not-pointer-coarse:block">
-          从上到下匹配
-          {!locked && ' · 双击编辑'}
-          {!locked && (filter ? ' · 清空搜索后可以排序' : ` · 拖动或按 ${altKey} + ↑↓ 排序`)}
+        <p className="mt-2 shrink-0 text-xs text-muted-foreground max-md:hidden">
+          从上到下匹配，先匹配的生效
         </p>
       </div>
       <DialogFor value={list} onClose={() => openList(null)}>

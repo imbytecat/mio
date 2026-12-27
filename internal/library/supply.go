@@ -102,12 +102,12 @@ func (s *Supply) Compare(name string) []node.Outcome {
 func (s *Supply) Err() error {
 	for _, p := range s.config.ProxyProviders {
 		if s.Nodes[p.Name] == nil {
-			return fmt.Errorf("来源「%s」%s", p.Name, s.Providers[p.Name].why())
+			return fmt.Errorf("来源“%s”%s", p.Name, s.Providers[p.Name].why())
 		}
 	}
 	for _, p := range s.config.RuleProviders {
 		if _, err := s.RuleSet(p); err != nil {
-			return fmt.Errorf("规则集「%s」%w", p.Name, err)
+			return fmt.Errorf("规则集“%s”%w", p.Name, err)
 		}
 	}
 	return nil
@@ -138,12 +138,12 @@ func (s *Supply) Check(pending, database string) []profile.Diagnostic {
 	// The config itself reports those that name no entry.
 	for _, p := range s.config.ProxyProviders {
 		if _, ok := p.Library(); ok {
-			add(s.Providers[p.Name], "来源「"+p.Name+"」", p.Line, "proxy-providers", p.Name)
+			add(s.Providers[p.Name], "来源“"+p.Name+"”", p.Line, "proxy-providers", p.Name)
 		}
 	}
 	for _, p := range s.config.RuleProviders {
 		if _, ok := p.Library(); ok {
-			add(s.RuleSets[p.Name], "规则集「"+p.Name+"」", p.Line, "rule-providers", p.Name)
+			add(s.RuleSets[p.Name], "规则集“"+p.Name+"”", p.Line, "rule-providers", p.Name)
 		}
 	}
 	for _, need := range s.config.Needs() {

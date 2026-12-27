@@ -143,7 +143,7 @@ function Contents({
         <div className="grid gap-4 p-5">
           <DialogHeader>
             <DialogTitle>内容无法显示</DialogTitle>
-            <DialogDescription>草稿不受影响，可重试或返回。</DialogDescription>
+            <DialogDescription>修改没有丢失，可以重试或返回。</DialogDescription>
             <p className="font-mono text-xs break-words text-muted-foreground">{message}</p>
           </DialogHeader>
           <DialogFooter>
@@ -297,12 +297,10 @@ export function SheetLayout({
     <>
       <div className="border-b px-5 py-4 pr-12">
         <D.Title className="text-base font-semibold">{title}</D.Title>
-        {description ? (
+        {description && (
           <D.Description className="mt-1 text-sm text-muted-foreground">
             {description}
           </D.Description>
-        ) : (
-          <D.Description className="sr-only">编辑</D.Description>
         )}
       </div>
       <div className={cn('flex-1 overflow-y-auto px-5 py-4', bodyClassName)}>{children}</div>

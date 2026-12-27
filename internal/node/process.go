@@ -200,7 +200,7 @@ func (p Processing) Check() error {
 		}
 	}
 	if p.Flag != "" && p.Flag != FlagAdd && p.Flag != FlagRemove {
-		return fmt.Errorf("无效的地区标识设置：%s", p.Flag)
+		return fmt.Errorf("国旗设置无效：%s", p.Flag)
 	}
 	if list := p.Unreadable(); len(list) > 0 {
 		return list[0]

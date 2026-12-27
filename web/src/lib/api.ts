@@ -50,9 +50,9 @@ export function isCode<T extends Code>(err: unknown, code: T): err is ConnectErr
 export function errorMessage(err: unknown): string {
   if (err instanceof ConnectError) {
     if (err.code === Code.Canceled) return '请求已取消'
-    if (err.code === Code.DeadlineExceeded) return '请求超时，请稍后重试'
+    if (err.code === Code.DeadlineExceeded) return '请求超时，请稍后再试'
     if (!err.isWireError && err.cause instanceof TypeError) return '无法连接到 Mio，请检查网络'
-    return err.rawMessage || '请求失败，请稍后重试'
+    return err.rawMessage || '请求失败，请稍后再试'
   }
   return err instanceof Error ? err.message : String(err)
 }

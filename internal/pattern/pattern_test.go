@@ -10,7 +10,7 @@ import (
 
 func TestCompile(t *testing.T) {
 	for expr, want := range map[string]string{
-		`香港(`:         "正则表达式「香港(」有误：括号未闭合",
+		`香港(`:         "正则表达式“香港(”有误：括号未闭合",
 		`a)`:          "有多余的右括号",
 		`[a`:          "方括号未闭合",
 		`\x{41`:       "花括号未闭合",

@@ -36,19 +36,13 @@ message GetSystemInfoResponse {
   string revision = 5;
   string os = 6;
   string arch = 7;
-  int32 cpus = 8;
-  string go_version = 9;
-  string sqlite = 10;
-  // Unix seconds.
-  int64 started = 11;
-  int64 uptime_seconds = 12;
-  uint64 heap_bytes = 13;
-  int32 goroutines = 14;
-  int64 db_bytes = 15;
+  int64 uptime_seconds = 8;
+  uint64 memory_bytes = 9;
+  int64 db_bytes = 10;
   // The version that is being installed, until Mio restarts with it.
-  string installing = 16;
+  string installing = 11;
   // What the last installation came to nothing for, until the next one.
-  string install_error = 17;
+  string install_error = 12;
 }
 message CheckUpdateRequest {}
 message CheckUpdateResponse {

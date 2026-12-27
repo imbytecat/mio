@@ -45,13 +45,13 @@ var (
 	originText = &syntax{name: "网页的来源，例如 https://example.com，或表示所有来源的 *", read: readOrigin}
 	pathText   = &syntax{name: "以 / 开头的路径，例如 /dns-query", read: func(s string) (string, bool) { return s, strings.HasPrefix(s, "/") }}
 	folderText = &syntax{name: "配置目录里的一个子目录，例如 ui", read: func(s string) (string, bool) { return s, filepath.IsLocal(s) }}
-	loginText  = &syntax{name: "「用户名:密码」", read: readLogin}
+	loginText  = &syntax{name: "“用户名:密码”", read: readLogin}
 	statusText = &syntax{name: "状态码，例如 204、200/204 或 200-299", read: readStatuses}
 	rateText   = &syntax{name: "速度，例如 100 Mbps", read: node.Rate}
 
 	addressText = &syntax{name: "IP 地址", read: func(s string) (string, bool) { ip, ok := readAddress(s); return ip.String(), ok }}
 	prefixText  = &syntax{name: "IP 网段，例如 10.0.0.0/8", read: rule.Prefix}
-	listenText  = &syntax{name: "「IP:端口」或「:端口」", read: readListen}
+	listenText  = &syntax{name: "“IP:端口”或“:端口”", read: readListen}
 	bindText    = &syntax{name: "IP 地址，或表示所有地址的 *", read: readBind}
 	hijackText  = &syntax{name: "地址和端口，例如 any:53 或 tcp://any:53", read: readHijack}
 	macText     = &syntax{name: "MAC 地址，例如 00:11:22:33:44:55", read: func(s string) (string, bool) { _, err := net.ParseMAC(s); return s, err == nil }}
@@ -60,8 +60,8 @@ var (
 	pool6Text   = &syntax{name: "IPv6 网段，至少包含 8 个地址，例如 fdfe:dcba:9876::1/64", read: network(false, 125)}
 
 	portsText     = &syntax{name: "端口或端口范围，例如 443 或 8000-9000", read: readPorts}
-	uidRangeText  = &syntax{name: "「起始:结束」，例如 1000:2000", read: ranged(math.MaxUint32)}
-	portRangeText = &syntax{name: "「起始:结束」，例如 8000:9000", read: ranged(math.MaxUint16)}
+	uidRangeText  = &syntax{name: "“起始:结束”，例如 1000:2000", read: ranged(math.MaxUint32)}
+	portRangeText = &syntax{name: "“起始:结束”，例如 8000:9000", read: ranged(math.MaxUint16)}
 	manyPortsText = &syntax{name: "端口，例如 7890、80,443 或 8000-9000", read: readManyPorts}
 
 	snifferText   = oneOf(strings.ToUpper, "HTTP", "TLS", "QUIC")
@@ -84,7 +84,7 @@ var (
 		rules: func(s string) []rule.Rule { return []rule.Rule{{Type: "GEOSITE", Value: s}} }}
 
 	outboundText = &syntax{name: "出口的名称", read: some, outbound: func(s string) string { return s }, without: func(string) []string { return nil }}
-	tunnelText   = &syntax{name: "「网络,监听地址,目标地址,出口」，例如 tcp/udp,127.0.0.1:6553,8.8.8.8:53,DIRECT", read: readTunnel,
+	tunnelText   = &syntax{name: "“网络,监听地址,目标地址,出口”，例如 tcp/udp,127.0.0.1:6553,8.8.8.8:53,DIRECT", read: readTunnel,
 		outbound: func(s string) string { _, to := cutTunnel(s); return to },
 		without:  func(s string) []string { rest, _ := cutTunnel(s); return []string{rest} }}
 	// rulesText names a list of sub-rules.

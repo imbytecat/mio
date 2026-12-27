@@ -350,7 +350,7 @@ func (p *Placed) loops(given bool) []Diagnostic {
 	for _, provider := range p.ProxyProviders {
 		at := Diagnostic{Line: provider.Line, Path: []any{"proxy-providers", provider.Name}}
 		if provider.Dialer != "" {
-			at.Message = "来源「" + provider.Name + "」的节点不能将同一来源的节点设为前置代理"
+			at.Message = "来源“" + provider.Name + "”的节点不能将同一来源的节点设为前置代理"
 		}
 		for _, n := range p.Nodes[provider.Name] {
 			place(n.As, at)

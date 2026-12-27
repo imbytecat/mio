@@ -111,13 +111,20 @@ func TestDevices(t *testing.T) {
 	f := newFixture(t)
 	f.login()
 	home, office := f.template("家里", "blank").Info, f.template("公司", "blank").Info
-	f.publish(home.Id, home.DraftRev)
 	if err := fail(f, f.CreateDevice, &v1.CreateDeviceRequest{ProfileId: home.Id, Name: " "}, connect.CodeInvalidArgument); !strings.Contains(err.Message(), "设备名称") {
 		t.Error(err)
 	}
 	fail(f, f.CreateDevice, &v1.CreateDeviceRequest{ProfileId: "none", Name: "手机"}, connect.CodeNotFound)
 
+	// The first device has the profile published, and so has one that gets
+	// another profile.
+	versions := func(profile string) int {
+		return len(call(f, f.ListVersions, &v1.ListVersionsRequest{ProfileId: profile}).Versions)
+	}
 	phone := f.device(home.Id, " 手机 ")
+	if n := versions(home.Id) + versions(office.Id); n != 1 {
+		t.Errorf("%d versions with a device", n)
+	}
 	if phone.Name != "手机" || phone.ProfileId != home.Id || phone.Token == "" || phone.LastVisit != nil {
 		t.Errorf("created: %+v", phone)
 	}
@@ -143,8 +150,19 @@ func TestDevices(t *testing.T) {
 	if list := call(f, f.ListProfiles, &v1.ListProfilesRequest{}).Profiles; len(list) != 2 || list[0].Devices != 0 || list[1].Devices != 1 {
 		t.Errorf("profiles: %+v", list)
 	}
-	if resp, _ := f.get("/sub/" + phone.Token); resp.StatusCode != http.StatusServiceUnavailable {
-		t.Errorf("the other profile is not published, got %d", resp.StatusCode)
+	if resp, _ := f.get("/sub/" + phone.Token); resp.StatusCode != http.StatusOK || versions(office.Id) != 1 {
+		t.Errorf("the other profile: %d with %d versions", resp.StatusCode, versions(office.Id))
+	}
+	f.device(office.Id, "电视")
+	if n := versions(office.Id); n != 1 {
+		t.Errorf("%d versions with two devices", n)
+	}
+
+	// There is no device for a profile that cannot be published.
+	broken := f.importProfile("坏的", "rules:\n  - MATCH,nowhere\n").Info
+	refused := detail[*v1.PublishDiagnostics](t, fail(f, f.CreateDevice, &v1.CreateDeviceRequest{ProfileId: broken.Id, Name: "电脑"}, connect.CodeFailedPrecondition))
+	if errorsIn(refused.Diagnostics) != 1 || len(devices(broken.Id)) != 0 {
+		t.Errorf("a broken profile: %v, %d devices", refused.Diagnostics, len(devices(broken.Id)))
 	}
 }
 
@@ -159,7 +177,7 @@ func TestUnknownGeoCategory(t *testing.T) {
 	// Publishing waits for the databases, which nobody has asked for before.
 	err := fail(f, f.Publish, &v1.PublishRequest{Id: p.Info.Id, Rev: p.Info.DraftRev}, connect.CodeFailedPrecondition)
 	refused := detail[*v1.PublishDiagnostics](t, err)
-	if len(refused.Diagnostics) != 2 || refused.Diagnostics[0].Message != "GEOSITE 分类「opanai」不存在，是否应为「openai」？" || refused.Diagnostics[0].Line != 2 ||
+	if len(refused.Diagnostics) != 2 || refused.Diagnostics[0].Message != "GEOSITE 分类“opanai”不存在，是否应为“openai”？" || refused.Diagnostics[0].Line != 2 ||
 		refused.Diagnostics[1].Level != v1.Severity_SEVERITY_WARNING {
 		t.Errorf("diagnostics: %+v", refused.Diagnostics)
 	}
@@ -192,7 +210,7 @@ func TestMissingDatabase(t *testing.T) {
 	f := newFixture(t)
 	f.login()
 	f.geo("/nowhere")
-	const message = "GEO 数据库 geosite 下载失败：上游返回 HTTP 404。没有它的设备无法加载配置"
+	const message = "GEO 数据库 geosite 下载失败：服务器返回 HTTP 404。没有它的设备无法加载配置"
 	p := f.importProfile("家里", geoYAML("GEOSITE,cn,DIRECT"))
 	found := call(f, f.Inspect, &v1.InspectRequest{Text: p.Draft, Wait: true}).Inspection.Diagnostics
 	if len(found) != 1 || found[0].Level != v1.Severity_SEVERITY_WARNING || placeOf(found[0].Path) != "rules[0]" || found[0].Message != message {
@@ -206,7 +224,7 @@ func TestMissingDatabase(t *testing.T) {
 	if resp, body := f.get("/sub/" + phone.Token); resp.StatusCode != http.StatusOK || !strings.Contains(body, "- GEOSITE,cn,DIRECT\n") {
 		t.Errorf("a device got %d %s", resp.StatusCode, body)
 	}
-	if resp, body := f.get("/sub/" + phone.Token + "/geo/geosite"); resp.StatusCode != http.StatusBadGateway || body != "GEO 数据库下载失败：上游返回 HTTP 404\n" {
+	if resp, body := f.get("/sub/" + phone.Token + "/geo/geosite"); resp.StatusCode != http.StatusBadGateway || body != "GEO 数据库下载失败：服务器返回 HTTP 404\n" {
 		t.Errorf("the database: %d %s", resp.StatusCode, body)
 	}
 }
@@ -404,10 +422,10 @@ func TestGeoDatabases(t *testing.T) {
 	// An address is taken over once there is a database to be had from it.
 	def := databases()["geosite"].Url
 	for want, req := range map[string]*v1.UpdateGeoDatabaseRequest{
-		"HTTP 或 HTTPS":     {Name: "geosite", Url: "ftp://example.org/geosite.dat"},
-		"HTTP 404":         {Name: "geosite", Url: f.upstream.URL + "/nothing.dat"},
-		"内容不是 GeoSite 数据库": {Name: "geosite", Url: f.upstream.URL + "/geoip.dat"},
-		"指定的 GEO 数据库不存在":   {Name: "nope", Url: f.upstream.URL + "/geosite.dat"},
+		"http:// 或 https://": {Name: "geosite", Url: "ftp://example.org/geosite.dat"},
+		"HTTP 404":           {Name: "geosite", Url: f.upstream.URL + "/nothing.dat"},
+		"内容不是 GeoSite 数据库":   {Name: "geosite", Url: f.upstream.URL + "/geoip.dat"},
+		"没有这个 GEO 数据库":       {Name: "nope", Url: f.upstream.URL + "/geosite.dat"},
 	} {
 		if err := fail(f, f.UpdateGeoDatabase, req, connect.CodeInvalidArgument); !strings.Contains(err.Message(), want) {
 			t.Errorf("got %v, want %s", err, want)

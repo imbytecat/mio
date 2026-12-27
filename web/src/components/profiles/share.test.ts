@@ -156,16 +156,16 @@ describe('sharing a profile', () => {
       'MATCH,节点选择',
     ])
     expect(shared.report.checks).toEqual([
-      '策略组「家」在分享副本中无可用成员',
-      '规则引用的节点「家里」未包含在分享副本中：「RULE-SET,work,家里」「DOMAIN,nas.home,家里」',
-      '规则集「丢了」不存在，接收方需手动补充',
-      '自定义规则集「公司」将完整导出，请检查是否包含内网或私人服务器地址',
-      '控制接口 0.0.0.0:9090 对外开放，副本已移除访问密钥，接收方需重新设置',
-      'DNS「https://dns.nextdns.io/abc123」可能包含私人 DNS 标识',
-      'DNS「quic://abc123.dns.nextdns.io」可能包含私人 DNS 标识',
-      'DNS「https://1.1.1.1/dns-query#ecs=114.114.114.0/24」包含 ECS 子网信息，可能泄露大致位置',
-      'Hosts 自定义了 nas.home 的解析，请检查是否包含内网或私人服务器地址',
-      `第 ${shared.yaml.split('\n').findIndex((l) => l.includes('ads.txt')) + 1} 行的链接包含参数或账号，请检查是否含有令牌`,
+      '策略组“家”分享后没有成员',
+      '规则使用的节点“家里”不会分享：“RULE-SET,work,家里”“DOMAIN,nas.home,家里”',
+      '规则集“丢了”不存在，对方需要自己添加',
+      '自定义规则集的内容会全部分享，请确认没有内网或私人服务器的地址：“公司”',
+      '控制接口 0.0.0.0:9090 对外开放，密钥已移除，对方需要重新设置',
+      'DNS“https://dns.nextdns.io/abc123”可能包含私人 DNS 标识',
+      'DNS“quic://abc123.dns.nextdns.io”可能包含私人 DNS 标识',
+      'DNS“https://1.1.1.1/dns-query#ecs=114.114.114.0/24”包含 ECS 子网信息，可能泄露大致位置',
+      'Hosts 中有 nas.home，请确认没有内网或私人服务器的地址',
+      `第 ${shared.yaml.split('\n').findIndex((l) => l.includes('ads.txt')) + 1} 行的链接有参数或账号，请确认不是密码或令牌`,
     ])
   })
 
@@ -197,9 +197,9 @@ rules:
     expect(shared.report.nodes).toEqual([])
     expect(shared.report.named).toEqual(['家宽', 'HK-1'])
     expect(shared.report.checks).toEqual([
-      '策略组「家」在分享副本中无可用成员',
-      '「机场」的前置代理「家宽」已从分享副本中移除',
-      '规则引用的节点「HK-1」未包含在分享副本中：「DOMAIN,example.com,HK-1」',
+      '策略组“家”分享后没有成员',
+      '“机场”的前置代理“家宽”不会分享',
+      '规则使用的节点“HK-1”不会分享：“DOMAIN,example.com,HK-1”',
     ])
   })
 
@@ -240,18 +240,6 @@ rules:
     })
     expect(shared.yaml).toContain('  # 我的说明\n  work:\n    name: 公司\n')
     expect(shared.report.ruleSets).toEqual(['广告', '公司'])
-  })
-
-  it('lists many hand-written sets after the sentence', () => {
-    const sets = ['甲', '乙', '丙', '丁'].map((name, i) => ({
-      ...ruleSets[1]!,
-      id: `m${i}`,
-      name,
-    }))
-    const text = `rule-providers:\n${sets.map((s) => `  ${s.id}: {type: http, url: mio://rulesets/${s.id}}`).join('\n')}\nrules:\n${sets.map((s) => `  - RULE-SET,${s.id},DIRECT`).join('\n')}\n`
-    expect(shareable(text, sets)?.report.checks).toEqual([
-      '4 个自定义规则集将完整导出，请检查是否包含内网或私人服务器地址：「甲」「乙」「丙」「丁」',
-    ])
   })
 
   it('needs YAML that parses', () => {
@@ -406,10 +394,7 @@ proxy-groups:
   - {name: 戊, type: select}
   - {name: 己, type: select}
 `)
-    expect(report.checks).toEqual([
-      '策略组「戊」在分享副本中无可用成员',
-      '策略组「己」在分享副本中无可用成员',
-    ])
+    expect(report.checks).toEqual(['策略组“戊”分享后没有成员', '策略组“己”分享后没有成员'])
   })
 
   it('takes out nodes and subscriptions that nothing uses', () => {
@@ -459,12 +444,12 @@ tunnels:
 `)
     expect(report.named).toEqual(['HK'])
     expect(report.checks).toEqual([
-      'DNS「https://1.1.1.1/dns-query#HK&h3=true」的出站「HK」已从分享副本中移除',
-      'DNS「tls://8.8.8.8#HK」的出站「HK」已从分享副本中移除',
-      '「geo」的下载出口「HK」已从分享副本中移除',
-      'ntp 的前置代理「HK」已从分享副本中移除',
-      'tunnels 第 1 项的出口「HK」已从分享副本中移除',
-      '规则引用的节点「HK」未包含在分享副本中：「DOMAIN,a.com,HK」',
+      'DNS“https://1.1.1.1/dns-query#HK&h3=true”的出口“HK”不会分享',
+      'DNS“tls://8.8.8.8#HK”的出口“HK”不会分享',
+      '“geo”的下载出口“HK”不会分享',
+      'ntp 的前置代理“HK”不会分享',
+      'tunnels 第 1 项的出口“HK”不会分享',
+      '规则使用的节点“HK”不会分享：“DOMAIN,a.com,HK”',
     ])
   })
 
@@ -482,8 +467,8 @@ tunnels:
 `)
     expect(report.named).toEqual(['home'])
     expect(report.checks).toEqual([
-      '节点「home」所在网络的 DNS「ts://home」已从分享副本中移除',
-      '节点「home」所在网络的 DNS「ts://home#disable-ipv6=true」已从分享副本中移除',
+      '节点“home”所在网络的 DNS“ts://home”不会分享',
+      '节点“home”所在网络的 DNS“ts://home#disable-ipv6=true”不会分享',
     ])
   })
 
@@ -509,10 +494,10 @@ rules:
       'rule-providers 中的 X-Api-Key',
     ])
     expect(report.checks).toEqual([
-      'x-note 可能是令牌或密钥，请检查',
-      'rule-providers 中的 X-Access 可能是令牌或密钥，请检查',
+      'x-note 可能是令牌或密钥',
+      'rule-providers 中的 X-Access 可能是令牌或密钥',
       '第 8、9 行的链接可能包含令牌，请检查',
-      '第 10、12、13 行的注释可能包含密码或密钥，请检查',
+      '第 10、12、13 行的注释中可能有密码或密钥',
     ])
   })
 })

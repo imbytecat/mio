@@ -52,7 +52,7 @@ func ParseLevel(s string) (slog.Level, error) {
 	case "error":
 		return slog.LevelError, nil
 	}
-	return 0, fmt.Errorf("日志级别 %q 无效，可选 debug、info、warn、error", s)
+	return 0, fmt.Errorf("日志级别“%s”无效，可选 debug、info、warn、error", s)
 }
 
 // LevelName is "debug", "info", "warn" or "error".
@@ -80,7 +80,7 @@ func Setup(w io.Writer, min slog.Level, format string) error {
 	case "json":
 		out = slog.NewJSONHandler(w, opts)
 	default:
-		return fmt.Errorf("日志格式 %q 无效，可选 text、json", format)
+		return fmt.Errorf("日志格式“%s”无效，可选 text、json", format)
 	}
 	rec := newRecorder(min, keep)
 	current.Store(rec)

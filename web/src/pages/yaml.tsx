@@ -69,7 +69,7 @@ export function YamlPage() {
         {diagnostics.length === 0 ? (
           <span className="flex items-center gap-1.5 px-1.5 text-xs text-muted-foreground">
             <CheckIcon className="size-3.5 text-success" />
-            未发现问题
+            没有问题
           </span>
         ) : (
           <Tooltip content="定位下一个问题">
@@ -100,9 +100,7 @@ export function YamlPage() {
             {shown.message}
           </p>
         )}
-        <Tooltip
-          content={canCompare ? `和已发布的第 ${publishedNumber} 版对比` : '暂无已发布版本可供对比'}
-        >
+        <Tooltip content={canCompare ? `和已发布的第 ${publishedNumber} 版对比` : '还没有发布过'}>
           {/* A wrapper keeps the tooltip working while the button is disabled. */}
           <span className="ml-auto">
             <Button
@@ -118,7 +116,7 @@ export function YamlPage() {
             </Button>
           </span>
         </Tooltip>
-        <Tooltip content="分享配置副本（移除节点、订阅地址和密码）">
+        <Tooltip content="分享（不含节点、订阅地址和密码）">
           <Button
             variant="ghost"
             size="icon-xs"

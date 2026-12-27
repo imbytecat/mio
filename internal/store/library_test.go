@@ -38,16 +38,16 @@ func TestLibrary(t *testing.T) {
 		}
 	}
 	_, err = sources.Add(thing{Name: "机场"})
-	taken(err, "节点库中已存在同名来源")
+	taken(err, "节点库中已有同名的来源")
 	_, err = sources.Update(b.ID, b.Rev, thing{Name: "机场"})
-	taken(err, "节点库中已存在同名来源")
+	taken(err, "节点库中已有同名的来源")
 	// Each shelf has names of its own.
 	r, err := sets.Add(thing{Name: "机场"})
 	if err != nil {
 		t.Fatalf("rule set: %v", err)
 	}
 	_, err = sets.Add(thing{Name: "机场"})
-	taken(err, "规则库中已存在同名规则集")
+	taken(err, "规则库中已有同名的规则集")
 	if list, err := sets.List(); err != nil || len(list) != 1 || list[0].ID != r.ID {
 		t.Errorf("rule sets: %+v %v", list, err)
 	}

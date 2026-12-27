@@ -62,7 +62,7 @@ func checkSS(n Node) error {
 		for i, key := range keys {
 			b, ok := decodeBase64(key)
 			if !ok || len(b) != size {
-				return about("password", fmt.Errorf("%s 的密码需要是 %d 字节密钥的 Base64", cipher, size))
+				return about("password", fmt.Errorf("%s 的密码应为 %d 字节密钥的 Base64", cipher, size))
 			}
 			keys[i] = base64.StdEncoding.EncodeToString(b)
 		}
@@ -509,7 +509,7 @@ func checkSnell(n Node) error {
 	psk := Str(n["psk"])
 	switch {
 	case len(psk) < 12 || len(psk) > 255:
-		return about("psk", errors.New("Snell v6 的密码（psk）需要是 12 到 255 个字节"))
+		return about("psk", errors.New("Snell v6 的密码（psk）应为 12 到 255 个字节"))
 	case len(key) > 255:
 		return about("userkey", errors.New("Snell 的 userkey 超过 255 个字节"))
 	case mode != "" && !oneOf("unshaped unsafe-raw", mode):
@@ -729,7 +729,7 @@ func checkShadowQUIC(n Node) error {
 func checkSSH(n Node) error {
 	// Without this it is the path of a file on the device.
 	if key := Str(n["private-key"]); strings.Contains(key, "PRIVATE KEY") && !opens(key, Str(n["private-key-passphrase"])) {
-		return about("private-key", errors.New("SSH 私钥无效，或口令（private-key-passphrase）有误"))
+		return about("private-key", errors.New("SSH 私钥无效，或私钥的密码（private-key-passphrase）不正确"))
 	}
 	keys, _ := n["host-key"].([]any)
 	for _, key := range keys {

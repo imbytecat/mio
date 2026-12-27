@@ -25,7 +25,7 @@ import {
   CommandItem,
   CommandList,
 } from '@/components/ui/command'
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
+import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { Kbd } from '@/components/ui/input'
 import { namedItems } from '@/lib/config'
 import { request, type Intent } from '@/lib/intent'
@@ -105,13 +105,17 @@ function Entries({ editing }: { editing: boolean }) {
   const base = `/p/${profileId}`
 
   const actions: Entry[] = [
-    {
-      id: 'publish',
-      label: dirty ? '发布' : '查看已发布的版本',
-      icon: <RocketIcon />,
-      shortcut: `${modKey} S`,
-      run: openPublish,
-    },
+    ...(dirty
+      ? [
+          {
+            id: 'publish',
+            label: '发布',
+            icon: <RocketIcon />,
+            shortcut: `${modKey} S`,
+            run: openPublish,
+          },
+        ]
+      : []),
     {
       id: 'test',
       label: '测试分流',
@@ -220,8 +224,7 @@ export function Palette({ editing }: { editing: boolean }) {
         closeButton={false}
         className="top-[14dvh] block max-w-xl translate-y-0 overflow-hidden p-0"
       >
-        <DialogTitle className="sr-only">命令面板</DialogTitle>
-        <DialogDescription className="sr-only">搜索页面、操作或配置项</DialogDescription>
+        <DialogTitle className="sr-only">搜索页面和操作</DialogTitle>
         <Command loop>
           <CommandInput placeholder="搜索页面、操作、策略组、订阅…" autoFocus />
           <CommandList className="max-h-[56dvh]">

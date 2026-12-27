@@ -201,7 +201,7 @@ func (fields singBox) condition(m map[string]any, depth int) (Rule, *problem) {
 		}
 		mode = strings.ToUpper(fmt.Sprint(m["mode"]))
 		if mode != And && mode != Or {
-			return Rule{}, invalid("逻辑规则的 mode 需要是 and 或 or")
+			return Rule{}, invalid("逻辑规则的 mode 应为 and 或 or")
 		}
 		list, _ := m["rules"].([]any)
 		for _, raw := range list {

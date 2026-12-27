@@ -62,11 +62,17 @@ export const queryClient = new QueryClient({
   },
 })
 
-/** The session has ended: asks to sign in. */
-export async function signedOut() {
+/** Whether someone is signed in has changed. */
+export async function setAuthenticated(authenticated: boolean) {
   await queryClient.cancelQueries(queries.session)
-  queryClient.setQueryData(queries.session.queryKey, { setupRequired: false, authenticated: false })
+  queryClient.setQueryData(
+    queries.session.queryKey,
+    (session) => session && { ...session, setupRequired: false, authenticated },
+  )
 }
+
+/** What to run on the server when the password is lost. The panel shows nothing before it knows the session. */
+export const resetCommand = () => queryClient.getQueryData(queries.session.queryKey)?.resetCommand
 
 // A window next to another one, such as an agent's terminal, stays visible
 // while it is not in use, so coming back to it counts as well as showing it.

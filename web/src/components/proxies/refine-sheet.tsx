@@ -76,21 +76,22 @@ export function RefineSheet({ provider, onDone }: { provider: Provider; onDone: 
   const byHand = dropped.filter((p) => single.has(p)).length
 
   const save = () => {
-    if (!change(`调整「${name}」的节点`, (d) => setRefinement(d, name, edits))) return
-    toast.success('已保存到草稿')
+    if (!change(`调整“${name}”的节点`, (d) => setRefinement(d, name, edits))) return
+    toast.success('已保存')
     onDone()
   }
   return (
     <SheetContent className={WIDE} {...guarded(() => alters(refinement(provider), edits), onDone)}>
       <SheetLayout
         bodyClassName="flex flex-col overflow-hidden p-0"
-        title={`筛选和设置「${name}」`}
-        description={`只影响「${profile}」。对所有配置生效的设置在节点库中修改。`}
+        title={`筛选和设置“${name}”`}
+        description={`只影响“${profile}”。`}
         footer={
           <>
             <Button
               variant="ghost"
               className="mr-auto max-sm:px-1"
+              disabled={!alters(form, refinement())}
               onClick={() => setEdits(refinement())}
             >
               <RotateCcwIcon />
@@ -148,9 +149,7 @@ export function RefineSheet({ provider, onDone }: { provider: Provider; onDone: 
             <div className="grid grid-cols-1 gap-4">
               <Fold
                 title="前置代理"
-                summary={
-                  form.dialer ? `经「${form.dialer}」连接` : '先连接另一个节点，再连接这些节点'
-                }
+                summary={form.dialer ? `经“${form.dialer}”连接` : '经另一个节点连接这些节点'}
               >
                 <OutboundPicker
                   aria-label="前置代理"
@@ -180,7 +179,7 @@ export function RefineSheet({ provider, onDone }: { provider: Provider; onDone: 
                   <ForcedSettings value={form} onChange={put} settings={SETTABLE} />
                   {form.more.length > 0 && (
                     <p className="text-xs text-muted-foreground">
-                      在 YAML 中设置的 {form.more.join('、')} 也会生效，保存时保留。
+                      在 YAML 中设置的 {form.more.join('、')} 会保留
                     </p>
                   )}
                 </div>

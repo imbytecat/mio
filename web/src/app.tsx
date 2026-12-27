@@ -12,7 +12,7 @@ import { TooltipProvider } from './components/ui/menu'
 import { setUnauthorizedHandler } from './lib/api'
 import { lastProfile } from './lib/last-profile'
 import { MANAGE_PAGE, RULE_SETS_PAGE, SETTINGS_PAGE, SOURCES_PAGE, type Page } from './lib/pages'
-import { queries, queryClient, signedOut } from './lib/query'
+import { queries, queryClient, setAuthenticated } from './lib/query'
 import { useTheme } from './lib/theme'
 import { useKeptFocus } from './lib/use-kept-focus'
 import { useMedia } from './lib/use-media'
@@ -25,7 +25,7 @@ import { SettingsPage } from './pages/settings'
 import { SourcesPage } from './pages/sources'
 import { flush } from './store/editor'
 
-setUnauthorizedHandler(() => void signedOut())
+setUnauthorizedHandler(() => void setAuthenticated(false))
 
 /** Sends "/" to a profile, or to onboarding when there is none. */
 function Home() {

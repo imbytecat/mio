@@ -31,7 +31,7 @@ describe('what a profile does with a source', () => {
     expect(p.id).toBe('s1')
     expect(p.dialer).toBe('exit')
     expect(refinement(p)).toEqual(f)
-    expect(describeEdits(f)).toBe('已筛选 · 已改名 · 已改参数 · 经「exit」连接')
+    expect(describeEdits(f)).toBe('已筛选 · 已改名 · 已改参数 · 经“exit”连接')
     const reset = edit(output, (d) =>
       setRefinement(d, 'home', { ...refinement(), dialer: 'jump' }),
     )!

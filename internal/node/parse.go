@@ -118,7 +118,7 @@ func (r *Result) settle() {
 	kept := r.Nodes[:0]
 	for i, n := range r.Nodes {
 		if gone[i] {
-			r.skip(0, Str(n["name"]), fmt.Sprintf("前置代理「%s」不可用", Str(n["dialer-proxy"])))
+			r.skip(0, Str(n["name"]), fmt.Sprintf("前置代理“%s”不可用", Str(n["dialer-proxy"])))
 		} else {
 			kept = append(kept, n)
 		}
@@ -152,7 +152,7 @@ func parse(body []byte) (Result, error) {
 		return Result{}, errors.New("订阅内容是空的")
 	}
 	if strings.HasPrefix(text, "<") {
-		return Result{}, errors.New("下载到的是网页而不是订阅，请检查地址")
+		return Result{}, errors.New("内容是网页，不是订阅，请检查地址")
 	}
 	if r, ok := parseStructured(text); ok {
 		return r, nil
@@ -171,7 +171,7 @@ func parse(body []byte) (Result, error) {
 	if config {
 		return Result{}, errors.New("订阅内容缺少 proxies 字段")
 	}
-	return Result{}, errors.New("无法识别订阅格式，请检查订阅内容")
+	return Result{}, errors.New("无法识别订阅的格式")
 }
 
 // parseStructured reads the texts that are decided by their shape alone: JSON
@@ -205,7 +205,7 @@ func ParsePasted(text string) (Result, error) {
 	if slices.ContainsFunc(r.Skipped, func(s Skipped) bool { return s.Reason == notProxy }) {
 		return r, errors.New(notProxy)
 	}
-	return r, errors.New("未识别到节点，请检查分享链接或节点配置")
+	return r, errors.New("没有识别到节点，请检查内容")
 }
 
 func parsePasted(text string) (Result, error) {
@@ -370,7 +370,7 @@ func proxies(list ...*yaml.Node) Result {
 func proxyList(list *yaml.Node) (Result, error) {
 	list = tree.Follow(list)
 	if list.Kind != yaml.SequenceNode && list.Tag != "!!null" {
-		return Result{}, errors.New("proxies 必须为节点列表")
+		return Result{}, errors.New("proxies 应为节点列表")
 	}
 	return proxies(list.Content...), nil
 }

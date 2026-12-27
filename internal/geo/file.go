@@ -122,7 +122,7 @@ func (c Categories) Codes() []string { return slices.Sorted(maps.Keys(c)) }
 func (c Categories) entries(kind, code string) (iter.Seq[[]byte], error) {
 	category, ok := c[code]
 	if !ok {
-		return nil, errors.New("未找到 " + kind + " 分类「" + code + "」")
+		return nil, errors.New("没有 " + kind + " 分类“" + code + "”")
 	}
 	return func(yield func([]byte) bool) {
 		for f := range fields(category) {

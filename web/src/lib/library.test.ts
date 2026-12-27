@@ -56,7 +56,7 @@ describe('the state of an entry', () => {
 describe('an entry', () => {
   it('names the profiles a change concerns', () => {
     expect(usedBy([])).toBeUndefined()
-    expect(usedBy(['家'])).toBe('「家」正在使用，保存后生效。')
+    expect(usedBy(['家'])).toBe('“家”正在使用，保存后生效。')
     expect(usedBy(['家', '公司'])).toContain('对它们都生效')
   })
 

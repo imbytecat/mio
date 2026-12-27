@@ -36,8 +36,8 @@ it('takes whole letters from a text', () => {
 it('names the first few things and counts the rest', () => {
   expect(firstFew(['A', 'B', 'C'], '处')).toBe('A、B、C')
   expect(firstFew(['A', 'B', 'C', 'D'], '处')).toBe('A、B、C 等 4 处')
-  expect(quotedFew(['A', 'B', 'C'], '个')).toBe('「A」「B」「C」')
-  expect(quotedFew(['A', 'B', 'C', 'D'], '个')).toBe('「A」「B」「C」等 4 个')
+  expect(quotedFew(['A', 'B', 'C'], '个')).toBe('“A”“B”“C”')
+  expect(quotedFew(['A', 'B', 'C', 'D'], '个')).toBe('“A”“B”“C”等 4 个')
 })
 
 it('names a copy after what it is of', () => {

@@ -32,7 +32,7 @@ import { Item, Items } from '@/components/ui/item'
 import { Segmented, type Option } from '@/components/ui/menu'
 import { api, isCode, errorMessage } from '@/lib/api'
 import { complain } from '@/lib/complain'
-import { queryClient } from '@/lib/query'
+import { queryClient, resetCommand } from '@/lib/query'
 import { setTheme, useTheme, type Theme } from '@/lib/theme'
 import { unloadProfile } from '@/store/editor'
 
@@ -50,7 +50,7 @@ function Appearance() {
     <Item
       icon={PaletteIcon}
       name="外观"
-      detail="仅对当前浏览器生效。"
+      detail="只影响这个浏览器"
       actions={
         <Segmented
           aria-label="外观"
@@ -82,7 +82,7 @@ function PasswordForm({ onDone }: { onDone: () => void }) {
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['sessions'] })
       void queryClient.invalidateQueries({ queryKey: ['mcp-keys'] })
-      toast.success('已修改密码', { description: '其他浏览器已退出登录，所有 MCP 密钥已撤销。' })
+      toast.success('已修改密码')
     },
     onError: (err) => {
       const message = errorMessage(err)
@@ -102,7 +102,7 @@ function PasswordForm({ onDone }: { onDone: () => void }) {
     const length = Array.from(next).length
     if (length < 8 || length > 128 || !next.trim()) {
       found.next = '新密码需要 8 到 128 个字符，不能全是空白'
-    } else if (next === current) found.next = '新密码须与当前密码不同'
+    } else if (next === current) found.next = '新密码不能和当前密码相同'
     if (!found.next && again !== next) found.again = '两次输入的新密码不一致'
     setErrors(found)
     if (Object.keys(found).length === 0) change.mutate(undefined, { onSuccess: onDone })
@@ -110,7 +110,13 @@ function PasswordForm({ onDone }: { onDone: () => void }) {
   }
 
   const fields = [
-    { key: 'current', label: '当前密码', value: current, set: setCurrent },
+    {
+      key: 'current',
+      label: '当前密码',
+      hint: `忘记密码时，在服务器上运行 ${resetCommand()}`,
+      value: current,
+      set: setCurrent,
+    },
     { key: 'next', label: '新密码', hint: '8 到 128 个字符', value: next, set: setNext },
     { key: 'again', label: '确认新密码', value: again, set: setAgain },
   ] as const
@@ -153,7 +159,6 @@ function Password() {
       <Item
         icon={KeyRoundIcon}
         name="登录密码"
-        detail="忘记密码时，在服务器上运行 mio reset-password。"
         actions={
           <Button variant="outline" size="sm" onClick={() => setOpen(true)}>
             修改密码
@@ -164,7 +169,7 @@ function Password() {
         <DialogContent className="max-w-sm">
           <DialogHeader>
             <DialogTitle>修改密码</DialogTitle>
-            <DialogDescription>其他浏览器会退出登录，所有 MCP 密钥会被撤销。</DialogDescription>
+            <DialogDescription>其他浏览器会退出登录，Agent 需要重新添加。</DialogDescription>
           </DialogHeader>
           <PasswordForm onDone={() => setOpen(false)} />
         </DialogContent>
@@ -182,7 +187,7 @@ function Backup() {
       unloadProfile()
       void queryClient.invalidateQueries()
       toast.success('已从备份恢复', {
-        description: `${counts.profiles} 份配置、${counts.sources} 个节点来源、${counts.ruleSets} 个规则集、${counts.devices} 台设备。订阅和规则列表会在后台重新下载。`,
+        description: `${counts.profiles} 份配置、${counts.sources} 个节点来源、${counts.ruleSets} 个规则集、${counts.devices} 台设备`,
       })
       navigate('/')
     },
@@ -197,9 +202,8 @@ function Backup() {
       description: (
         <>
           现有的配置、节点库、规则库和设备会全部换成
-          <span className="font-medium break-all text-foreground">「{file.name}」</span>
-          中的内容，且无法撤销。不在备份中的设备将无法继续更新配置，仅授权给指定配置的 MCP
-          密钥会被撤销。密码和登录状态不受影响。
+          <span className="font-medium break-all text-foreground">“{file.name}”</span>
+          中的内容，无法撤销。
         </>
       ),
       confirm: '替换并恢复',
@@ -212,7 +216,7 @@ function Backup() {
     <Item
       icon={ArchiveIcon}
       name="备份"
-      detail="包含所有配置及其历史版本、节点库、规则库和设备，不含登录密码。"
+      detail="全部配置、历史版本、节点库、规则库和设备，不含登录密码"
       stacked
       actions={
         <div className="flex items-center gap-2">

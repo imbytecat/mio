@@ -20,9 +20,9 @@ var (
 	// database of Mio.
 	ErrBackup = errors.New("这不是 Mio 的备份文件")
 	// ErrBackupFormat is returned for a backup this Mio cannot read.
-	ErrBackupFormat = errors.New("备份由其他版本的 Mio 导出，此版本无法恢复")
+	ErrBackupFormat = errors.New("备份来自其他版本的 Mio，请用那个版本恢复")
 	// ErrBackupData is returned when the tables of a backup do not load.
-	ErrBackupData = errors.New("备份数据无效，无法恢复")
+	ErrBackupData = errors.New("备份已损坏，无法恢复")
 )
 
 // unfinished ends the names of the files a backup is written to or read
