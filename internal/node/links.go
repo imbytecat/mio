@@ -337,7 +337,9 @@ func (l link) tls(typ string, on bool, browser, host string) tlsSpec {
 	host, _ = hostHeaders(host)
 	t := tlsSpec{on: on, sni: cmp.Or(f.str("sni", "peer"), hostName(host)), publicKey: f.str("pbk"), shortID: f.str("sid"),
 		insecure: f.on("allowinsecure", "allow-insecure", "insecure", "skip-cert-verify") || f.off("verify-cert"),
-		pin:      f.str("pcs", "pinsha256", "hpkp")}
+		pin:      f.str("pcs", "pinsha256", "hpkp"),
+		// Servers that sign with ML-DSA-65 are newer still.
+		mlkem: f.on(MLKEM) || f.has("pqv")}
 	// Apps write these for protocols that have no use for them, too.
 	if style.alpn {
 		t.alpn = f.list(",", "alpn")
@@ -608,7 +610,8 @@ func xhttpDownload(m map[string]any) (Node, error) {
 	if security == "tls" || security == "reality" {
 		s := f.sub(security + "Settings")
 		t := tlsSpec{on: true, sni: s.str("serverName"), insecure: s.on("allowInsecure"), alpn: s.list(",", "alpn"),
-			utls: s.str("fingerprint"), publicKey: s.str("publicKey", "password"), shortID: s.str("shortId")}
+			utls: s.str("fingerprint"), publicKey: s.str("publicKey", "password"), shortID: s.str("shortId"),
+			mlkem: s.has("mldsa65Verify")}
 		if err := t.write(o, "vless"); err != nil {
 			return nil, err
 		}

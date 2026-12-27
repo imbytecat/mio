@@ -130,7 +130,9 @@ export type SourceSpec = Message<"mio.v1.SourceSpec"> & {
   suffix: string;
 
   /**
-   * An omitted setting inherits the node value. Explicit false disables it.
+   * Settings for every node: udp, tfo, mptcp, skip-cert-verify, and
+   * support-x25519mlkem768 for those with REALITY. An omitted one inherits the
+   * node value, an explicit false disables it.
    *
    * @generated from field: map<string, bool> set = 15;
    */

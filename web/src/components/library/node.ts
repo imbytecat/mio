@@ -141,6 +141,13 @@ export const needsPassword = (type: string) => ['ss', 'trojan', 'anytls'].includ
  */
 export const switchesUDP = (type: string) => !['http', 'hysteria2', 'tuic', 'naive'].includes(type)
 
+/** What Mihomo has to be told about a server with REALITY, see internal/node/process.go. */
+export const MLKEM = {
+  key: 'support-x25519mlkem768',
+  label: 'REALITY 后量子密钥交换',
+  hint: 'X25519MLKEM768。Xray 26.9 起的服务端需要开启，早于 Xray 25.5 或 sing-box 1.12 的服务端不支持。',
+} as const
+
 /** What a WireGuard node cannot do without. */
 const KEYS = { 'private-key': '私钥', 'public-key': '服务器公钥', ip: '本机地址' }
 
@@ -230,6 +237,14 @@ export function checkNode(text: string): { node: YAMLMap; name: string } | Mista
     if (type === 'wireguard')
       for (const [key, what] of Object.entries(KEYS))
         if (!at(key) && !(key === 'ip' && at('ipv6'))) return { error: `请填写${what}`, at: key }
+    // The key is what turns it on, but nobody means to lose the rest by taking it out.
+    const reality = settingIn(node, 'reality-opts')
+    const publicKey = 'reality-opts.public-key'
+    if (isMap(reality) && reality.items.length > 0 && settingIn(node, publicKey) === undefined)
+      return {
+        error: '请填写 REALITY 公钥。不使用 REALITY 时，请清空 Short ID 并关闭后量子密钥交换',
+        at: publicKey,
+      }
   }
   const name = at('name') || server
   return name ? { node, name } : { error: '请填写节点名称', at: 'name' }

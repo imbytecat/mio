@@ -356,7 +356,9 @@ type SourceSpec struct {
 	Flag          FlagMode  `protobuf:"varint,12,opt,name=flag,proto3,enum=mio.v1.FlagMode" json:"flag,omitempty"`
 	Prefix        string    `protobuf:"bytes,13,opt,name=prefix,proto3" json:"prefix,omitempty"`
 	Suffix        string    `protobuf:"bytes,14,opt,name=suffix,proto3" json:"suffix,omitempty"`
-	// An omitted setting inherits the node value. Explicit false disables it.
+	// Settings for every node: udp, tfo, mptcp, skip-cert-verify, and
+	// support-x25519mlkem768 for those with REALITY. An omitted one inherits the
+	// node value, an explicit false disables it.
 	Set           map[string]bool `protobuf:"bytes,15,rep,name=set,proto3" json:"set,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"varint,2,opt,name=value"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

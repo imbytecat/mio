@@ -14,6 +14,7 @@ import { bool, str } from '@/lib/yaml/values'
 
 import {
   CIPHERS,
+  MLKEM,
   needsPassword,
   nodeType,
   placeIn,
@@ -158,14 +159,17 @@ export function NodeFields({
       </div>
     </Field>
   )
-  /** A switch for settings that are only of use together. */
-  const toggle = (label: string, ...keys: string[]) => (
-    <label className="flex items-center justify-between gap-2 text-sm">
-      {label}
+  /** A switch for settings that are only of use together. They are off when they are not there. */
+  const toggle = (label: string, keys: string[], hint?: string) => (
+    <label className="flex items-start justify-between gap-3 text-sm">
+      <span className="grid gap-0.5">
+        {label}
+        {hint && <span className="text-xs leading-relaxed text-muted-foreground">{hint}</span>}
+      </span>
       <Switch
         aria-label={label}
         checked={keys.every((key) => bool(read(key)))}
-        onCheckedChange={(v) => set(Object.fromEntries(keys.map((key) => [key, v])))}
+        onCheckedChange={(v) => set(Object.fromEntries(keys.map((key) => [key, v || undefined])))}
       />
     </label>
   )
@@ -188,12 +192,12 @@ export function NodeFields({
           {control('persistent-keepalive', '保活间隔（秒）', '可选，例如 25')}
         </>
       )}
-      {supportsTLS(type) && toggle('TLS', 'tls')}
+      {supportsTLS(type) && toggle('TLS', ['tls'])}
       {tls && hasServerName(type) && control(serverName(type), 'SNI', '留空使用服务器域名')}
-      {switchesUDP(type) && toggle('UDP', 'udp')}
+      {switchesUDP(type) && toggle('UDP', ['udp'])}
       {type === 'naive' && (
         <>
-          {toggle('UDP over TCP', 'udp', 'udp-over-tcp')}
+          {toggle('UDP over TCP', ['udp', 'udp-over-tcp'])}
           <Field label="传输方式" error={wrong('protocol')}>
             <Select
               value={disguise}
@@ -224,8 +228,10 @@ export function NodeFields({
           {tls && (
             <>
               {control('client-fingerprint', '客户端指纹', '例如 chrome')}
-              {control('reality-opts.public-key', 'Reality 公钥', '不使用 Reality 时留空')}
-              {control('reality-opts.short-id', 'Reality Short ID')}
+              {control('reality-opts.public-key', 'REALITY 公钥', '不使用 REALITY 时留空')}
+              {control('reality-opts.short-id', 'REALITY Short ID')}
+              {isMap(read('reality-opts')) &&
+                toggle(MLKEM.label, [`reality-opts.${MLKEM.key}`], MLKEM.hint)}
             </>
           )}
         </>

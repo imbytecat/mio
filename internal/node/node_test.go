@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"maps"
 	"reflect"
 	"slices"
 	"strings"
@@ -103,6 +104,40 @@ func TestProcessExtra(t *testing.T) {
 	}
 	if p.Same(Processing{}) || !p.Same(p) {
 		t.Error("compared without it")
+	}
+}
+
+// What the servers of REALITY know is a setting inside of others, which nodes
+// share with their source.
+func TestProcessMLKEM(t *testing.T) {
+	reality := func(more Node) Node {
+		o := Node{"public-key": realityKey}
+		maps.Copy(o, more)
+		return o
+	}
+	nodes := []Node{
+		{"name": "A", "type": "vless", "reality-opts": reality(nil), "xhttp-opts": Node{"path": "/", "download-settings": Node{"port": 1, "reality-opts": reality(nil)}}},
+		{"name": "B", "type": "vless", "reality-opts": reality(Node{MLKEM: false}), "xhttp-opts": Node{"download-settings": Node{"reality-opts": Node{"public-key": ""}}}},
+		{"name": "C", "type": "vless", "xhttp-opts": Node{"path": "/"}},
+		{"name": "D", "type": "ss"},
+	}
+	before := fmt.Sprint(nodes)
+	p := Processing{Set: map[string]bool{MLKEM: true}}
+	if err := p.Check(); err != nil {
+		t.Fatal(err)
+	}
+	out, _ := Process(nodes, p)
+	on := reality(Node{MLKEM: true})
+	want := []Node{
+		{"name": "A", "type": "vless", "reality-opts": on, "xhttp-opts": Node{"path": "/", "download-settings": Node{"port": 1, "reality-opts": on}}},
+		{"name": "B", "type": "vless", "reality-opts": on, "xhttp-opts": Node{"download-settings": Node{"reality-opts": Node{"public-key": ""}}}},
+		nodes[2], nodes[3],
+	}
+	if got := Kept(out); !reflect.DeepEqual(got, want) {
+		t.Errorf("got  %v\nwant %v", got, want)
+	}
+	if after := fmt.Sprint(nodes); after != before {
+		t.Errorf("the source is %s now", after)
 	}
 }
 

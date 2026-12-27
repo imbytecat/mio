@@ -52,6 +52,24 @@ describe('a node as typed', () => {
     expect(wrong('name: w\ntype: wireguard\npeers: [{server: a.example}]\n')).toBe('')
   })
 
+  it('wants the rest of REALITY gone with its key', () => {
+    const vless = (reality: object) =>
+      stringify({
+        type: 'vless',
+        server: 'a.example',
+        port: 443,
+        uuid: 'x',
+        'reality-opts': reality,
+      })
+    for (const rest of [{ 'short-id': 'ab' }, { 'support-x25519mlkem768': true }]) {
+      expect(checkNode(vless(rest))).toHaveProperty('at', 'reality-opts.public-key')
+      expect(wrong(vless({ 'public-key': 'x', ...rest }))).toBe('')
+    }
+    expect(wrong(vless({}))).toBe('')
+    // The server takes this for none.
+    expect(wrong(vless({ public_key: '', 'short-id': 'ab' }))).toBe('')
+  })
+
   it('says what is missing', () => {
     expect(wrong('- a')).toBe('应为键值映射，例如 name: 香港')
     expect(wrong('name: a')).toBe('请填写节点类型，例如 type: ss')

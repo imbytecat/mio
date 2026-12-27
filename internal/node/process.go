@@ -156,7 +156,7 @@ type Processing struct {
 	Flag   string   `json:"flag,omitempty"`
 	Prefix string   `json:"prefix,omitempty"`
 	Suffix string   `json:"suffix,omitempty"`
-	// Set has settings every node gets, by the names in Settable.
+	// Set has settings every node gets: those in Settable, and MLKEM.
 	Set map[string]bool `json:"set,omitempty"`
 
 	// These depend on where the nodes are used, so only a profile has them.
@@ -166,8 +166,16 @@ type Processing struct {
 	Dialer string         `json:"-"`
 }
 
-// Settable are the settings a source of the library can give its nodes.
+// Settable are the settings a source can give its nodes, in the library and
+// where a profile uses it.
 var Settable = []string{"udp", "tfo", "mptcp", "skip-cert-verify"}
+
+// MLKEM is the setting for REALITY whose server knows the key exchange
+// X25519MLKEM768. Xray does since 25.5.16 and refuses clients without it since
+// 26.9.9, sing-box does since 1.12. Mihomo goes without unless told, as many
+// servers from before cannot connect with it. Only the library has it for a
+// whole source: a provider of Mihomo's has none, and it is about the servers.
+const MLKEM = "support-x25519mlkem768"
 
 // Unreadable are the expressions that cannot be read.
 func (p Processing) Unreadable() []*RuleError {
@@ -187,7 +195,7 @@ func (p Processing) Unreadable() []*RuleError {
 // cannot be read as a RuleError.
 func (p Processing) Check() error {
 	for key := range p.Set {
-		if !slices.Contains(Settable, key) {
+		if !slices.Contains(Settable, key) && key != MLKEM {
 			return fmt.Errorf("不能统一设置 %s", key)
 		}
 	}
@@ -334,7 +342,10 @@ func (p Processing) apply(m Node, renames []*regexp2.Regexp) {
 		m["dialer-proxy"] = p.Dialer
 	}
 	for key, on := range p.Set {
-		if key != "udp" || mayRelayUDP(m) {
+		switch {
+		case key == MLKEM:
+			setMLKEM(m, on)
+		case key != "udp" || mayRelayUDP(m):
 			m[key] = on
 		}
 	}
@@ -356,6 +367,21 @@ func (p Processing) apply(m Node, renames []*regexp2.Regexp) {
 	}
 	// A node keeps a name of which the renames leave nothing.
 	m["name"] = cmp.Or(strings.TrimSpace(name), Str(m["name"]))
+}
+
+// setMLKEM changes the setting where a node has REALITY, also for the way down
+// of XHTTP. What m has inside is shared with its source.
+func setMLKEM(m Node, on bool) {
+	if o, _ := m["reality-opts"].(Node); Str(o["public-key"]) != "" {
+		o = maps.Clone(o)
+		o[MLKEM], m["reality-opts"] = on, o
+	}
+	x, _ := m["xhttp-opts"].(Node)
+	if down, ok := x["download-settings"].(Node); ok {
+		x, down = maps.Clone(x), maps.Clone(down)
+		setMLKEM(down, on)
+		x["download-settings"], m["xhttp-opts"] = down, x
+	}
 }
 
 // knows reports whether nodes of a type have a setting.

@@ -10,6 +10,7 @@ import {
   incomplete,
   namingText,
   RULE_FIELDS,
+  SETTABLE,
   type Provider,
   type RuleErrors,
 } from '@/components/library/model'
@@ -176,7 +177,7 @@ export function RefineSheet({ provider, onDone }: { provider: Provider; onDone: 
                 }
               >
                 <div className="grid gap-2">
-                  <ForcedSettings value={form} onChange={put} />
+                  <ForcedSettings value={form} onChange={put} settings={SETTABLE} />
                   {form.more.length > 0 && (
                     <p className="text-xs text-muted-foreground">
                       在 YAML 中设置的 {form.more.join('、')} 也会生效，保存时保留。

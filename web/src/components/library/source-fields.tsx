@@ -6,7 +6,14 @@ import { Fold } from '@/components/ui/fold'
 import { Input, Textarea } from '@/components/ui/input'
 import { Select, type Option } from '@/components/ui/menu'
 
-import { downloadText, forcedText, namingText, type Errors, type SourceForm } from './model'
+import {
+  downloadText,
+  forcedText,
+  LIBRARY_SETTABLE,
+  namingText,
+  type Errors,
+  type SourceForm,
+} from './model'
 import { FilterFields, ForcedSettings, NamingFields } from './processing'
 
 interface Props {
@@ -52,7 +59,7 @@ export function ProcessingFolds({
         </NamingFields>
       </Fold>
       <Fold title="连接参数" summary={forcedText(form) || 'UDP、TCP Fast Open 等'}>
-        <ForcedSettings value={form} onChange={onChange} />
+        <ForcedSettings value={form} onChange={onChange} settings={LIBRARY_SETTABLE} />
       </Fold>
     </>
   )

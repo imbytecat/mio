@@ -101,6 +101,11 @@ var linkCases = []struct {
 			"reality-opts": `{"public-key":"` + realityKey + `","short-id":"` + realitySID + `"}`, "network": "<none>", "xudp": "true"}},
 	{"vless of Shadowrocket with REALITY", "vless://" + b64("auto:"+testUUID+"@vl.example.com:443") + "?remarks=n&tls=1&peer=www.example.org&xtls=2&pbk=" + realityKey + "&sid=ab",
 		map[string]string{"uuid": testUUID, "flow": "xtls-rprx-vision", "servername": "www.example.org", "reality-opts.short-id": "ab", "client-fingerprint": "chrome"}},
+	{"vless with a server that signs with ML-DSA-65", "vless://" + testUUID + "@vl.example.com:443?security=reality&pbk=" + realityKey + "&pqv=key&type=xhttp&extra=" +
+		`{"downloadSettings":{"address":"d.example.com","port":443,"security":"reality","realitySettings":{"publicKey":"` + realityKey + `","mldsa65Verify":"key"}}}`,
+		map[string]string{"reality-opts": `{"public-key":"` + realityKey + `","support-x25519mlkem768":true}`, "xhttp-opts.download-settings.reality-opts": `{"public-key":"` + realityKey + `","support-x25519mlkem768":true}`}},
+	{"vless with Mihomo's own setting", "vless://" + testUUID + "@vl.example.com:443?security=reality&support-x25519mlkem768=true&pbk=" + realityKey,
+		map[string]string{"reality-opts": `{"public-key":"` + realityKey + `","support-x25519mlkem768":true}`}},
 	{"vless with only its address in Base64", "vless://" + testUUID + "@" + b64url("vl.example.com:8443") + "?security=none&packetEncoding=none",
 		map[string]string{"server": "vl.example.com", "port": "8443", "tls": "<none>", "xudp": "<none>"}},
 	{"vless over XHTTP", "vless://" + testUUID + "@vl.example.com:443?security=tls&type=xhttp&mode=packet-up&path=%2Fx&host=cdn.example.com&pcs=" + strings.ToUpper(certSHA256) + "&extra=" +

@@ -57,7 +57,9 @@ func TestGuideSettings(t *testing.T) {
 		t.Errorf("not in the guide: %v", missing)
 	}
 
-	known := map[string]bool{"note": true, "disabled": true, "no-resolve": true, "src": true, "lan": true, "tidy": true, "target-sub-rule": true, interfaceParam: true}
+	known := map[string]bool{"note": true, "disabled": true, "no-resolve": true, "src": true, "lan": true, "tidy": true, interfaceParam: true,
+		// Nodes have these.
+		"target-sub-rule": true, "reality-opts": true, node.MLKEM: true}
 	for _, name := range groupTypes {
 		known[name] = true
 	}

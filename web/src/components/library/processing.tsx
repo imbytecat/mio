@@ -10,7 +10,7 @@ import { Input } from '@/components/ui/input'
 import { Select } from '@/components/ui/menu'
 import type { Rename, Settable } from '@/lib/types'
 
-import { incomplete, SETTABLE, type Processing, type RuleErrors } from './model'
+import { incomplete, type Forced, type Processing, type RuleErrors } from './model'
 
 interface Props {
   value: Processing
@@ -160,12 +160,19 @@ const FORCED = [
   { value: 'false', label: '全部关闭' },
 ]
 
-export function ForcedSettings({ value: { set }, onChange }: Props) {
+export function ForcedSettings({
+  value: { set },
+  onChange,
+  settings,
+}: Props & {
+  /** What there is to force. */
+  settings: Forced[]
+}) {
   const put = (key: Settable, v: string) =>
     onChange({ set: { [key]: v === '' ? undefined : v === 'true' } })
   return (
     <div className="grid divide-y overflow-hidden rounded-lg border">
-      {SETTABLE.map(({ key, label, hint }) => (
+      {settings.map(({ key, label, hint }) => (
         <div key={key} className="flex items-center gap-3 px-3 py-2">
           <span className="grid min-w-0 flex-1 gap-0.5">
             <span className="text-sm">{label}</span>

@@ -352,12 +352,12 @@ describe('the library form', () => {
       prefix: 'A ',
       suffix: '',
       rename: [{ pattern: 'HK', target: '香港' }],
-      set: { udp: true, 'skip-cert-verify': false },
+      set: { udp: true, 'skip-cert-verify': false, 'support-x25519mlkem768': true },
       proxy: 'socks5://127.0.0.1:1080',
       header: { 'User-Agent': ['clash.meta'], Cookie: ['a=1'] },
     })
     expect(namingText(full)).toBe('添加国旗 · 前缀「A 」 · 替换 1 处文字')
-    expect(forcedText(full)).toBe('开启 UDP · 关闭 跳过证书验证')
+    expect(forcedText(full)).toBe('开启 UDP · 关闭 跳过证书验证 · 开启 REALITY 后量子密钥交换')
     expect(downloadText(full)).toBe('经 socks5://127.0.0.1:1080 · 2 个请求头')
   })
 

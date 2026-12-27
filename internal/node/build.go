@@ -32,8 +32,10 @@ type tlsSpec struct {
 	ca string
 	// utls is the browser fingerprint to imitate.
 	utls string
-	// publicKey and shortID turn TLS into REALITY.
+	// publicKey and shortID turn TLS into REALITY, mlkem says what is said
+	// under MLKEM.
 	publicKey, shortID string
+	mlkem              bool
 	ech                Node
 }
 
@@ -116,7 +118,11 @@ func (t tlsSpec) write(n Node, typ string) error {
 		if !st.reality {
 			return unsupported(typ + " 的 REALITY")
 		}
-		n["reality-opts"] = Node{"public-key": t.publicKey, "short-id": t.shortID}
+		o := Node{"public-key": t.publicKey, "short-id": t.shortID}
+		if t.mlkem {
+			o[MLKEM] = true
+		}
+		n["reality-opts"] = o
 	}
 	if t.utls != "" {
 		if !st.utls {

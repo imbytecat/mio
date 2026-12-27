@@ -64,7 +64,7 @@ export type PreviewNode = Node & {
 }
 
 export type SourceKind = 'subscription' | 'nodes'
-export type Settable = 'udp' | 'tfo' | 'mptcp' | 'skip-cert-verify'
+export type Settable = 'udp' | 'tfo' | 'mptcp' | 'skip-cert-verify' | 'support-x25519mlkem768'
 export type FlagMode = 'add' | 'remove'
 export type Rename = Fields<sources.Rename>
 export type SourceSpec = Partial<

@@ -11,7 +11,7 @@ import { addBelow, below, takeFrom } from '@/lib/yaml/comments'
 import { edit, root, textsOf, type Doc } from '@/lib/yaml/doc'
 import { keyOf, setValue, str } from '@/lib/yaml/values'
 
-import { blankNode, checkNode, summarize, type Mistake, type NodeSummary } from './node'
+import { blankNode, checkNode, MLKEM, summarize, type Mistake, type NodeSummary } from './node'
 import { formatHeaders, nameFromURL, parseHeaders, validProxy } from './subscription'
 
 // ---------------------------------------------------------------------------
@@ -287,8 +287,14 @@ export function withDraft(
 // ---------------------------------------------------------------------------
 // The library part of the sheet: shared by every profile using the source.
 
-/** The settings a source can force on all its nodes, in the order shown. */
-export const SETTABLE: { key: Settable; label: string; hint: string }[] = [
+export interface Forced {
+  key: Settable
+  label: string
+  hint: string
+}
+
+/** The settings a config can force on all nodes of a source, in the order shown. */
+export const SETTABLE: Forced[] = [
   { key: 'udp', label: 'UDP', hint: '启用 UDP 转发，适用于游戏和语音通话。' },
   { key: 'tfo', label: 'TCP Fast Open', hint: '在握手阶段发送数据，需节点和系统支持。' },
   { key: 'mptcp', label: 'Multipath TCP', hint: '通过多条网络路径传输数据，需节点支持。' },
@@ -298,6 +304,9 @@ export const SETTABLE: { key: Settable; label: string; hint: string }[] = [
     hint: '关闭证书验证会降低连接安全性。',
   },
 ]
+
+/** The library has one more, which is about the servers. */
+export const LIBRARY_SETTABLE: Forced[] = [...SETTABLE, MLKEM]
 
 /** How often Mio downloads a subscription; '' is the default, hourly. */
 export const INTERVALS = [
@@ -495,7 +504,7 @@ export function namingText({
 
 export const forcedText = ({ set }: Processing): string =>
   listed(
-    SETTABLE.map(
+    LIBRARY_SETTABLE.map(
       ({ key, label }) => set[key] !== undefined && `${set[key] ? '开启' : '关闭'} ${label}`,
     ),
   )

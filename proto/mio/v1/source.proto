@@ -48,7 +48,9 @@ message SourceSpec {
   FlagMode flag = 12;
   string prefix = 13;
   string suffix = 14;
-  // An omitted setting inherits the node value. Explicit false disables it.
+  // Settings for every node: udp, tfo, mptcp, skip-cert-verify, and
+  // support-x25519mlkem768 for those with REALITY. An omitted one inherits the
+  // node value, an explicit false disables it.
   map<string, bool> set = 15;
 }
 message Source {
