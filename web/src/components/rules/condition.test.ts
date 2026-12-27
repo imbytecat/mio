@@ -7,6 +7,8 @@ import { edit } from '@/lib/yaml/doc'
 import {
   conditionKey,
   conditionOf,
+  findIPs,
+  geoHint,
   guesses,
   isLine,
   newRule,
@@ -151,6 +153,28 @@ describe('conditions on where connections come from', () => {
   })
 })
 
+describe('categories of the Geo databases', () => {
+  it('are found by code and by name', () => {
+    const regions = ['HK', 'JP', 'US']
+    expect(findIPs('', regions)).toEqual(['CN', 'LAN'])
+    expect(findIPs('日本', regions)).toEqual(['JP'])
+    expect(findIPs('jp', [])).toEqual(['JP'])
+    expect(findIPs('中国', regions)).toEqual(['CN'])
+    expect(findIPs('Netflix', regions)).toEqual(['netflix'])
+    // No region has this code.
+    expect(findIPs('qq', regions)).toEqual([])
+  })
+
+  it('say what they hold', () => {
+    expect(geoHint('GEOSITE', 'CN')).toBe('中国大陆的网站')
+    expect(geoHint('GEOIP', 'cn')).toBe('中国大陆的 IP')
+    expect(geoHint('GEOIP', 'HK')).toBe('香港的 IP')
+    expect(geoHint('GEOIP', 'telegram')).toBe('该服务的 IP')
+    expect(geoHint('GEOIP', 'qq')).toBeUndefined()
+    expect(geoHint('GEOSITE', 'netflix')).toBeUndefined()
+  })
+})
+
 describe('names and addresses', () => {
   it('offer exact and suffix matches without persisting a URL path', () => {
     const options = guesses('https://www.EXAMPLE.com/a,b?key=1')
@@ -172,6 +196,9 @@ describe('names and addresses', () => {
       ['443', 'DST-PORT', '443'],
       ['80/8000-9000', 'DST-PORT', '80/8000-9000'],
       ['geolocation-!cn', 'DOMAIN-KEYWORD', 'geolocation-!cn'],
+      // A word is no domain, unless it says so.
+      ['netflix', 'DOMAIN-KEYWORD', 'netflix'],
+      ['+.lan', 'DOMAIN-SUFFIX', 'lan'],
       // As an input method writes them.
       ['example。com', 'DOMAIN-SUFFIX', 'example.com'],
       ['例子。中国', 'DOMAIN-SUFFIX', '例子.中国'],

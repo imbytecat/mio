@@ -11,6 +11,7 @@ import {
 import { useMemo, useRef, useState, type KeyboardEvent } from 'react'
 
 import { LinesLeftOut } from '@/components/lines-left-out'
+import { useRegions } from '@/components/node-filter'
 import { entryFor, findsSet, type RuleSetForm } from '@/components/rulesets/model'
 import { RuleSetSheet } from '@/components/rulesets/sheet'
 import {
@@ -24,23 +25,24 @@ import { DialogFor } from '@/components/ui/dialog'
 import { useField } from '@/components/ui/field'
 import { fieldLook } from '@/components/ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/menu'
-import { Mono, Spinner } from '@/components/ui/misc'
+import { Spinner } from '@/components/ui/misc'
 import { api, errorMessage } from '@/lib/api'
 import { takeLines } from '@/lib/pasted'
 import { queries, queryClient } from '@/lib/query'
 import { ruleType } from '@/lib/rules'
 import { setsByName } from '@/lib/rulesets'
 import type { RuleSet } from '@/lib/types'
-import { cn, finds, formatCount } from '@/lib/utils'
+import { cn, formatCount } from '@/lib/utils'
 import { useDoc, useKnownOutbounds } from '@/store/editor'
 
 import {
   conditionKey,
-  GEOIP_HINTS,
+  findIPs,
   GEOSITE_HINTS,
   geoHint,
   guesses,
   isLine,
+  isWord,
   queryFor,
   readingOf,
   type Condition,
@@ -65,12 +67,23 @@ function useGeosite(enabled: boolean) {
   })
 }
 
-/** Codes that contain the query, those starting with it first. */
-function findCodes(codes: string[], query: string): string[] {
+/** Orders names by how near they are to what was typed: the same, starting with it, or neither. */
+function nearest(query: string) {
   const q = query.toLowerCase()
-  const found = codes.filter((c) => c.includes(q))
-  found.sort((a, b) => Number(!a.startsWith(q)) - Number(!b.startsWith(q)) || a.length - b.length)
-  return found.slice(0, GEOSITE_SHOWN)
+  const distance = (name: string) => {
+    const n = name.toLowerCase()
+    return n === q ? 0 : n.startsWith(q) ? 1 : 2
+  }
+  return (a: string, b: string) => distance(a) - distance(b)
+}
+
+/** Codes that contain the query, the nearest first. */
+function findCodes(codes: string[], query: string): string[] {
+  const near = nearest(query)
+  return codes
+    .filter((c) => c.includes(query.toLowerCase()))
+    .sort((a, b) => near(a, b) || a.length - b.length)
+    .slice(0, GEOSITE_SHOWN)
 }
 
 /** A new set from what was searched: an address, a domain or IP, or a name. */
@@ -100,25 +113,13 @@ export function ConditionLabel({ value }: { value: Condition }) {
       </span>
     )
   }
-  if (value.type !== 'GEOIP' && value.type !== 'GEOSITE')
-    return (
-      <span className="flex min-w-0 items-center gap-2">
-        <span className="shrink-0 text-xs text-muted-foreground">
-          {ruleType(value.type)?.label}
-        </span>
-        <span className="truncate">{value.code}</span>
-        <Source value={value} />
-      </span>
-    )
   const hint = geoHint(value.type, value.code)
   return (
     <span className="flex min-w-0 items-center gap-2">
-      {value.type === 'GEOSITE' ? <TagIcon /> : <MapPinIcon />}
-      <span className="shrink-0 font-mono text-[12.5px]">
-        {value.type}:{value.code}
-      </span>
+      <span className="shrink-0 text-xs text-muted-foreground">{ruleType(value.type)?.label}</span>
+      <span className="truncate">{value.code}</span>
       <Source value={value} />
-      {hint && <span className="truncate text-xs text-muted-foreground">{hint}</span>}
+      {hint && <span className="flex-1 truncate text-xs text-muted-foreground">{hint}</span>}
     </span>
   )
 }
@@ -148,7 +149,7 @@ function Choice({
         {rule.type === 'DOMAIN-SUFFIX'
           ? '含子域名'
           : rule.type === 'DOMAIN'
-            ? '仅此域名'
+            ? '只匹配这个域名'
             : ruleType(rule.type)?.label}
       </span>
       {chosen && <CheckIcon className="ml-auto !text-primary" />}
@@ -162,7 +163,7 @@ function To({ name = '', known }: { name: string | undefined; known: ReadonlySet
   return (
     <span
       className={cn('max-w-32 shrink-0 truncate', !isHere && 'text-warning')}
-      title={name && !isHere ? `「${name}」不存在` : name}
+      title={name && !isHere ? `“${name}”不存在` : name}
     >
       → {name || '未指定'}
     </span>
@@ -178,7 +179,7 @@ function RulesFound({ parts, known }: { parts: CopiedRules[]; known: ReadonlySet
     ...(group
       ? [
           <li key={i} className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
-            <span className="truncate">分组「{group.name}」</span>
+            <span className="truncate">分组“{group.name}”</span>
             {group.disabled && <Off />}
           </li>,
         ]
@@ -210,7 +211,7 @@ function RulesFound({ parts, known }: { parts: CopiedRules[]; known: ReadonlySet
       {open > 0 && (
         <p className="px-2 py-1 text-xs text-muted-foreground">
           {open < rules.length && `其中 ${formatCount(open)} 条`}
-          未指定出口或出口不存在，将使用所选出口。
+          没有出口或出口不存在，会使用所选出口
         </p>
       )}
     </>
@@ -274,7 +275,7 @@ function WrittenRules({
     ? errorMessage(error)
     : reading && rules.length === 0 && (alone ? skipped[0]!.reason : '没有可以添加的规则')
   return (
-    <CommandGroup heading="仅用于当前配置">
+    <CommandGroup heading={all ? '识别到的规则' : '直接匹配'}>
       {rules.length > 0 && !all ? (
         rules
           .slice(0, LINES_SHOWN)
@@ -383,7 +384,12 @@ export function ConditionPicker({
     [converted.data, names],
   )
   const direct = useMemo(() => (written === null ? guesses(q) : []), [written, q])
-  const sets = useMemo(() => (library.data ?? []).filter((s) => findsSet(s, q)), [library.data, q])
+  const sets = useMemo(() => {
+    const near = nearest(q)
+    return (library.data ?? [])
+      .filter((s) => findsSet(s, q))
+      .sort((a, b) => (q ? near(a.name, b.name) : 0))
+  }, [library.data, q])
   const codes = geosite.data?.codes
   const sites = useMemo(() => {
     if (q)
@@ -395,17 +401,15 @@ export function ConditionPicker({
     const common = Object.keys(GEOSITE_HINTS)
     return codes?.length ? common.filter((c) => codes.includes(c)) : common
   }, [codes, q])
-  const ips = useMemo(() => {
-    const common = Object.keys(GEOIP_HINTS)
-    if (!q) return common
-    const found = common.filter((c) => finds(q, c, GEOIP_HINTS[c]))
-    const typed = /^[a-z]{2}$/i.test(q)
-      ? q.toUpperCase()
-      : /^[a-z][\w-]{2,}$/i.test(q)
-        ? q.toLowerCase()
-        : ''
-    return typed && !found.includes(typed) ? [...found, typed] : found
-  }, [q])
+  const { data: regional } = useRegions()
+  const ips = useMemo(
+    () =>
+      findIPs(
+        q,
+        (regional?.regions ?? []).map((r) => r.code),
+      ),
+    [q, regional],
+  )
 
   const current = value ? conditionKey(value) : ''
   const pick = (c: TypedCondition) => {
@@ -430,6 +434,35 @@ export function ConditionPicker({
     search(text.trim().slice(0, 200).replaceAll(/\s+/g, ' '), text)
   const check = (c: Condition) =>
     conditionKey(c) === current && <CheckIcon className="ml-auto !text-primary" />
+
+  // A word is most likely the name of a service, which what there is ready comes before.
+  const word = isWord(q)
+  const matching = direct.length > 0 && (
+    <CommandGroup heading="直接匹配">
+      {direct.map((c) => (
+        <Choice
+          key={c.type}
+          value={conditionKey(c)}
+          rule={c}
+          known={known}
+          chosen={conditionKey(c) === current}
+          onSelect={() => pick(c)}
+        />
+      ))}
+    </CommandGroup>
+  )
+  const create = (
+    <CommandItem
+      value="create"
+      onSelect={() => {
+        setCreating(startFrom(q))
+        setOpen(false)
+      }}
+    >
+      <PlusIcon />
+      <span className="truncate">{q ? `用“${q}”新建规则集` : '新建规则集'}</span>
+    </CommandItem>
+  )
 
   return (
     <>
@@ -462,7 +495,7 @@ export function ConditionPicker({
               value={query}
               onValueChange={(text) => search(text)}
               onPaste={(e) => takeLines(e, searchLines)}
-              placeholder="域名、IP、应用、端口、规则集或 Geo 分类"
+              placeholder="例如 youtube、example.com、日本"
             />
             <CommandList>
               {written !== null && (
@@ -477,76 +510,50 @@ export function ConditionPicker({
               )}
               {pasted === null && (
                 <>
-                  {direct.length > 0 && (
-                    <CommandGroup heading="仅用于当前配置">
-                      {direct.map((c) => (
-                        <Choice
-                          key={c.type}
-                          value={conditionKey(c)}
-                          rule={c}
-                          known={known}
-                          chosen={conditionKey(c) === current}
-                          onSelect={() => pick(c)}
-                        />
-                      ))}
-                    </CommandGroup>
-                  )}
-                  {!q && (
+                  {!word && matching}
+                  {!q && onRules && (
                     <p className="border-b px-3 py-2 text-xs text-muted-foreground">
-                      输入 example.com、IP 段或应用名，直接添加到本配置。也可以写完整的条件，例如{' '}
-                      <Mono>DOMAIN-REGEX,^ads?\.</Mono>
-                      {onRules && '，或一次粘贴多条规则'}。
+                      也可以粘贴一条或多条规则
                     </p>
                   )}
-                  <CommandGroup heading="共享规则库">
-                    {library.isPending && (
-                      <p className="flex items-center gap-2 px-2 py-1.5 text-sm text-muted-foreground">
-                        <Spinner className="size-3.5" />
-                        正在读取…
-                      </p>
-                    )}
-                    {library.data && sets.length === 0 && (
-                      <p className="px-2 py-1.5 text-sm text-muted-foreground">
-                        {library.data.length === 0 ? '暂无规则集。' : '未找到匹配的规则集。'}
-                      </p>
-                    )}
-                    {sets.map((set) => (
-                      <CommandItem
-                        key={set.id}
-                        value={`set:${set.id}`}
-                        onSelect={() => pick({ type: 'RULE-SET', set })}
-                      >
-                        {set.kind === 'remote' ? <GlobeIcon /> : <ListIcon />}
-                        <span className="grid min-w-0 flex-1">
-                          <span className="truncate">{set.name}</span>
-                          {set.note && (
-                            <span className="truncate text-xs text-muted-foreground">
-                              {set.note}
-                            </span>
-                          )}
-                        </span>
-                        <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
-                          {formatCount(set.state.count)} 条
-                        </span>
-                        {check({ type: 'RULE-SET', set })}
-                      </CommandItem>
-                    ))}
-                    <CommandItem
-                      value="create"
-                      onSelect={() => {
-                        setCreating(startFrom(q))
-                        setOpen(false)
-                      }}
-                    >
-                      <PlusIcon />
-                      <span className="truncate">
-                        {q ? `使用「${q}」新建共享规则集` : '新建共享规则集…'}
-                      </span>
-                    </CommandItem>
-                  </CommandGroup>
+                  {(sets.length > 0 || !q) && (
+                    <CommandGroup heading="规则库">
+                      {library.isPending && (
+                        <p className="flex items-center gap-2 px-2 py-1.5 text-sm text-muted-foreground">
+                          <Spinner className="size-3.5" />
+                          正在读取…
+                        </p>
+                      )}
+                      {library.data?.length === 0 && (
+                        <p className="px-2 py-1.5 text-sm text-muted-foreground">还没有规则集</p>
+                      )}
+                      {sets.map((set) => (
+                        <CommandItem
+                          key={set.id}
+                          value={`set:${set.id}`}
+                          onSelect={() => pick({ type: 'RULE-SET', set })}
+                        >
+                          {set.kind === 'remote' ? <GlobeIcon /> : <ListIcon />}
+                          <span className="grid min-w-0 flex-1">
+                            <span className="truncate">{set.name}</span>
+                            {set.note && (
+                              <span className="truncate text-xs text-muted-foreground">
+                                {set.note}
+                              </span>
+                            )}
+                          </span>
+                          <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
+                            {formatCount(set.state.count)} 条
+                          </span>
+                          {check({ type: 'RULE-SET', set })}
+                        </CommandItem>
+                      ))}
+                      {!q && create}
+                    </CommandGroup>
+                  )}
 
                   {sites.length > 0 && (
-                    <CommandGroup heading={q ? 'GEOSITE 域名分类' : '常用的 GEOSITE 域名分类'}>
+                    <CommandGroup heading={q ? '域名分类' : '常用域名分类'}>
                       {sites.map((code) => {
                         const c: Condition = { type: 'GEOSITE', code }
                         return (
@@ -558,7 +565,7 @@ export function ConditionPicker({
                             <TagIcon />
                             <span className="shrink-0 font-mono text-[12.5px]">{code}</span>
                             <span className="truncate text-xs text-muted-foreground">
-                              {GEOSITE_HINTS[code]}
+                              {geoHint('GEOSITE', code)}
                             </span>
                             {check(c)}
                           </CommandItem>
@@ -571,7 +578,7 @@ export function ConditionPicker({
                   )}
 
                   {ips.length > 0 && (
-                    <CommandGroup heading="GEOIP 地址归属地">
+                    <CommandGroup heading="IP 归属地">
                       {ips.map((code) => {
                         const c: Condition = { type: 'GEOIP', code }
                         return (
@@ -579,7 +586,7 @@ export function ConditionPicker({
                             <MapPinIcon />
                             <span className="shrink-0 font-mono text-[12.5px]">{code}</span>
                             <span className="truncate text-xs text-muted-foreground">
-                              {GEOIP_HINTS[code] ?? (code.length === 2 ? '该国家或地区的 IP' : '')}
+                              {geoHint('GEOIP', code)}
                             </span>
                             {check(c)}
                           </CommandItem>
@@ -587,6 +594,8 @@ export function ConditionPicker({
                       })}
                     </CommandGroup>
                   )}
+                  {word && matching}
+                  {q && <CommandGroup>{create}</CommandGroup>}
                 </>
               )}
             </CommandList>

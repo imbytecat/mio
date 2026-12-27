@@ -1,6 +1,7 @@
 import { joinRule, ruleType, type RuleGroup, type RuleParts } from '@/lib/rules'
 import { ruleSetName } from '@/lib/rulesets'
 import type { ConvertedRule, ConvertedRules, RuleSet, SkippedRules } from '@/lib/types'
+import { finds } from '@/lib/utils'
 import type { Doc } from '@/lib/yaml/doc'
 
 /**
@@ -157,21 +158,24 @@ export function guesses(text: string): WrittenCondition[] {
   return domainOptions(q)
 }
 
+/** Whether a text is a word, such as the name of a service, and no address, port or file. */
+export const isWord = (text: string): boolean => !/[.:/\\]|^[\d-]+$/.test(narrow(text))
+
 function domainOptions(q: string): WrittenCondition[] {
-  const out: WrittenCondition[] = []
+  const domains: WrittenCondition[] = []
   const host = q
     .replace(/^[+*]\./, '')
     .replace(/\.$/, '')
     .toLowerCase()
   // No top-level domain is a number.
   if (/^[\p{L}\p{N}_-]+(?:\.[\p{L}\p{N}_-]+)*$/u.test(host) && !/(?:^|\.)\d+$/.test(host)) {
-    out.push({ type: 'DOMAIN-SUFFIX', code: host }, { type: 'DOMAIN', code: host })
+    domains.push({ type: 'DOMAIN-SUFFIX', code: host }, { type: 'DOMAIN', code: host })
   }
-  out.push({ type: 'DOMAIN-KEYWORD', code: q })
+  const keyword = { type: 'DOMAIN-KEYWORD', code: q }
   const process = { type: 'PROCESS-NAME', code: q }
-  if (/\.exe$/i.test(q) || q.includes(' ')) out.unshift(process)
-  else out.push(process)
-  return out
+  if (/\.exe$/i.test(q) || q.includes(' ')) return [process, ...domains, keyword]
+  // Hardly any domain is a single word.
+  return isWord(q) ? [keyword, process, ...domains] : [...domains, keyword, process]
 }
 
 /** What to type to find a condition again. */
@@ -192,15 +196,59 @@ export const GEOSITE_HINTS: Record<string, string> = {
   private: '局域网和保留域名',
 }
 
-export const GEOIP_HINTS: Record<string, string> = {
+const GEOIP_HINTS: Record<string, string> = {
   CN: '中国大陆的 IP',
   LAN: '局域网和保留地址',
+  PRIVATE: '局域网和保留地址',
 }
 
+/** Services whose addresses the GeoIP database has as well. */
+const GEOIP_SERVICES = [
+  'cloudflare',
+  'cloudfront',
+  'facebook',
+  'fastly',
+  'google',
+  'netflix',
+  'telegram',
+  'tor',
+  'twitter',
+]
+
+const regionNames = new Intl.DisplayNames('zh-CN', {
+  type: 'region',
+  style: 'short',
+  fallback: 'none',
+})
+
+/** What a category of the Geo databases holds, where that is known. */
 export function geoHint(type: string, code: string): string | undefined {
   if (type === 'GEOSITE') return GEOSITE_HINTS[code.toLowerCase()]
-  if (type === 'GEOIP') return GEOIP_HINTS[code.toUpperCase()]
-  return undefined
+  if (type !== 'GEOIP') return undefined
+  const upper = code.toUpperCase()
+  const region = /^[A-Z]{2}$/.test(upper) && regionNames.of(upper)
+  return (
+    GEOIP_HINTS[upper] ??
+    (region
+      ? `${region}的 IP`
+      : GEOIP_SERVICES.includes(code.toLowerCase())
+        ? '该服务的 IP'
+        : undefined)
+  )
+}
+
+/** The categories of the GeoIP database a search finds, by code or name; `regions` are the codes to look in. */
+export function findIPs(search: string, regions: string[]): string[] {
+  const common = ['CN', 'LAN']
+  if (!search) return common
+  const typed = search.toUpperCase()
+  const codes = new Set([
+    ...(geoHint('GEOIP', typed) && typed.length === 2 ? [typed] : []),
+    ...common,
+    ...regions,
+    ...GEOIP_SERVICES,
+  ])
+  return [...codes].filter((code) => finds(search, code, geoHint('GEOIP', code)))
 }
 
 /** Whether matching needs the IP address of a domain, which takes a DNS query. */
