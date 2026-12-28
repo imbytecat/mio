@@ -1,9 +1,25 @@
 import { Code, ConnectError } from '@connectrpc/connect'
 import { describe, expect, it } from 'vitest'
 
+import { queryClient } from '@/lib/query'
 import type { Source } from '@/lib/types'
 
-import { saveEntry } from './use-library'
+import { libraryChanged, saveEntry } from './use-library'
+
+it('has previews asked for again, but not of what was only just added', () => {
+  const previews = [
+    ['preview-source', 'a', '{}'],
+    ['preview-source', '', '{}'],
+    ['ruleset-preview', 'a', '{}', ''],
+    ['geosite'],
+  ]
+  for (const key of previews) queryClient.setQueryData(key, 'nodes')
+  const outdated = () => previews.map((key) => queryClient.getQueryState(key)?.isInvalidated)
+  libraryChanged('sources')
+  expect(outdated()).toEqual([true, false, false, false])
+  libraryChanged('rulesets', 'geo')
+  expect(outdated()).toEqual([true, false, true, true])
+})
 
 describe('saveEntry', () => {
   /** A library someone else changes `times` times while this one saves. */
