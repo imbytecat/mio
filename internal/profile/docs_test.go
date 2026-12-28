@@ -25,8 +25,8 @@ func TestGuideExamples(t *testing.T) {
 			text += "proxy-groups: [{name: 节点选择, type: select, proxies: [DIRECT]}]\n"
 		}
 		for _, d := range mustParse(t, text).Place(nil).Check(nothingYet) {
-			// Only the first one is a whole config.
-			if d.Level == "error" || i == 0 {
+			// Only the first one is a whole config. Others may have to be tidied.
+			if d.Level == "error" && d.Fix != FixAdopt || i == 0 {
 				t.Errorf("example %d, line %d: %s", i+1, d.Line, d.Message)
 			}
 		}

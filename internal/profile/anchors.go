@@ -2,6 +2,7 @@ package profile
 
 import (
 	"slices"
+	"strings"
 
 	"go.yaml.in/yaml/v3"
 
@@ -13,12 +14,17 @@ import (
 // does, so nothing else has to look through them. Only an edit of the text
 // works on what is written, to leave alone what it does not change.
 
+// spare starts the names of top-level keys that will never be settings, so
+// that no later version of Mihomo gives them a meaning.
+const spare = "x-"
+
 // holders are the top-level keys that are no settings and only hold what
 // aliases elsewhere name:
 //
-//	defaults: &auto {type: url-test, interval: 300}
+//	x-defaults: &auto {type: url-test, interval: 300}
 //
-// The value tells whether any alias names something in them.
+// They are named with spare, or anything else as long as there are anchors in
+// them. The value tells whether any alias names something in them.
 func holders(root *yaml.Node) map[string]bool {
 	home := map[*yaml.Node]string{}
 	names := map[string][]*yaml.Node{}
@@ -73,6 +79,11 @@ func holders(root *yaml.Node) map[string]bool {
 		}
 	}
 	from(idle, false)
+	for _, key := range unknown {
+		if _, done := out[key]; !done && strings.HasPrefix(key, spare) {
+			out[key] = false
+		}
+	}
 	return out
 }
 

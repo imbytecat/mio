@@ -241,7 +241,7 @@ func (d *checker) settings() {
 	in.unknown = func(path []any, key *yaml.Node, others block) {
 		if used, ok := held[key.Value]; !ok || len(path) > 1 {
 			in.add("warning", key.Line, path, nil, " "+unlike(key.Value, "设置", slices.Sorted(maps.Keys(others))))
-		} else if !used {
+		} else if !used && !strings.HasPrefix(key.Value, spare) {
 			in.add("warning", key.Line, path, nil, " 中的锚点没有被使用，不会写进设备的文件")
 		}
 	}

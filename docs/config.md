@@ -110,6 +110,8 @@ sub-rules:
 
 自建节点也放在节点库中。写在 `proxies` 里的节点在整理时会移到节点库，每一项可以是完整的节点，也可以是一个分享链接。
 
+`url` 写作 `mio://sources/` 时表示还没有选择来源。分享出去的配置都是这样，得到它的人选择自己的来源后才能发布。
+
 节点名可以像策略组一样用作规则出口和策略组成员。节点重名时，后面的会加上序号，例如 `香港 01 (2)`。
 
 Xray 26.9 及更新的服务端要求 REALITY 节点使用后量子密钥交换。订阅中的节点没有写明时，在节点库中编辑这个来源，把“连接参数”中的“REALITY 后量子密钥交换”设为开启。自建节点对应 `reality-opts` 中的 `support-x25519mlkem768`。
@@ -171,17 +173,27 @@ Mio 在生成设备的文件时算出每个策略组的成员：
 
 `rule-providers` 的键名供 `RULE-SET` 引用，`url` 指向规则库中的规则集。内容、下载地址和更新间隔在规则库中管理，这里只写 `type` 和 `url`。规则直接写进设备的文件，设备不需要另外下载。
 
-## 复用相同的内容
-
-锚点（`&auto`、`*auto`，名称只能用英文字母、数字、`-` 和 `_`）和合并键（`<<`）可以用在任何位置，效果等于把内容写出来，自己写的键优先。只用来存放锚点的顶层键可以随意命名，不会写进设备的文件：
+新的规则集可以先写在配置里，整理时会移到规则库。`name` 和 `note` 是它在规则库中的名称和备注，不写 `name` 时使用键名：
 
 ```yaml
-自动: &auto {type: url-test, include-all: true, interval: 300}
+rule-providers:
+  广告: {type: http, url: https://example.com/ads.yaml, interval: 86400}
+  公司: {type: inline, name: 公司内网, note: 只在办公室能访问, payload: [DOMAIN-SUFFIX,corp.example.com]}
+```
+
+## 复用相同的内容
+
+锚点（`&auto`、`*auto`，名称只能用英文字母、数字、`-` 和 `_`）和合并键（`<<`）可以用在任何位置，效果等于把内容写出来，自己写的键优先。锚点可以放在以 `x-` 开头的顶层键里，这样的键不会写进设备的文件：
+
+```yaml
+x-auto: &auto {type: url-test, include-all: true, interval: 300}
 
 proxy-groups:
   - {name: 香港, <<: *auto, filter: 香港|HK}
   - {name: 日本, <<: *auto, filter: 日本|JP}
 ```
+
+存放锚点的顶层键也可以用别的名称，但以后可能和 Mihomo 新增的设置重名。
 
 一份配置只能有一个 YAML 文档，不能用 `---` 分成几个。
 
