@@ -4,11 +4,17 @@ on:
   push:
     branches: [main]
     tags: ['v*']
-    # GitHub ignores path filters for tags, so a release always builds. The
-    # guide in docs is part of the program.
-    paths-ignore: ['*.md', LICENSE]
+    # What is not part of the program: docs/config.md is. GitHub ignores path
+    # filters for tags, so a release always builds.
+    paths-ignore: &not-built
+      - '*.md'
+      - LICENSE
+      - compose.yaml
+      - docs/deploy.md
+      - docs/images/**
+      - .github/ISSUE_TEMPLATE/**
   pull_request:
-    paths-ignore: ['*.md', LICENSE]
+    paths-ignore: *not-built
   workflow_dispatch:
 
 permissions:
