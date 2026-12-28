@@ -59,13 +59,18 @@ import { libraryChanged, saveEntry } from './use-library'
 /**
  * Says what adding a source did, with what the page did about it. The
  * preview downloads with the same request as the saved subscription, so its
- * nodes are usually there already.
+ * nodes are usually there already, or its `failure`, which Mio is about to
+ * try again.
  */
-function announce({ name, kind, state }: Source, description: string | undefined) {
+function announce(
+  { name, kind, state }: Source,
+  failure: string | undefined,
+  description: string | undefined,
+) {
   const done = `已添加“${name}”`
   if (kind !== 'subscription') toast.success(done, { description })
-  else if (state.status === 'error')
-    toast.warning(`${done}，节点下载失败：${state.error || '未知错误'}`, { description })
+  else if (failure || state.status === 'error')
+    toast.warning(`${done}，节点下载失败：${failure || state.error || '未知错误'}`, { description })
   else if (downloading(state)) toast.success(`${done}，正在下载节点…`, { description })
   else toast.success(`${done}，${formatCount(state.count)} 个节点`, { description })
 }
@@ -212,6 +217,7 @@ export function SourceSheet({
   const chosen = saved !== null || mode !== 'import' || listed.length > 0 || draft !== null
 
   const ready = subscription ? isHTTP(filled.url) : filled.nodes.length > 0
+  const twin = library.data?.find((s) => s.url === filled.url.trim())
   // Nodes that stay as they are need no preview.
   const previewed = ready && (subscription || (!set && processed(filled)))
   const preview = usePreview(source?.id ?? '', specOf(filled), previewed)
@@ -313,7 +319,7 @@ export function SourceSheet({
     const description = onSaved?.(result)
     if (source) toast.success('已保存', { description })
     else if (set) toast.success(`已添加到“${result.name}”`, { description })
-    else announce(result, description)
+    else announce(result, failed ? state.error : undefined, description)
     onDone()
   }
   const submit = () => {
@@ -360,7 +366,17 @@ export function SourceSheet({
         <Field
           label="订阅链接"
           error={shown.url}
-          hint={!saved && ready && <PreviewLine spec={spec} preview={preview} />}
+          hint={
+            !saved &&
+            ready && (
+              <>
+                <PreviewLine spec={spec} preview={preview} />
+                {twin && (
+                  <span className="block text-warning">节点库中已有这个订阅：“{twin.name}”</span>
+                )}
+              </>
+            )
+          }
         >
           <Input
             value={form.url}
@@ -502,7 +518,7 @@ export function SourceSheet({
               pending={save.isPending || waiting}
               disabled={!chosen || (touched && !valid)}
             >
-              {saved ? '保存' : '添加'}
+              {saved ? '保存' : failed && !preview.busy ? '仍然添加' : '添加'}
             </Button>
           </>
         }

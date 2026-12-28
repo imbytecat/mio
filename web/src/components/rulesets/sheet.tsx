@@ -112,6 +112,7 @@ export function RuleSetSheet({
     })
 
   const ready = remote ? !problems.url : ruleLines(form.text).length > 0
+  const twin = !set && ready && library.data?.find((s) => s.url === form.url.trim())
   const spec = ready ? specOf(form) : null
 
   const save = useMutation({
@@ -191,7 +192,13 @@ export function RuleSetSheet({
             )}
 
             {remote ? (
-              <Field label="地址" error={show('url')}>
+              <Field
+                label="地址"
+                error={show('url')}
+                hint={
+                  twin && <span className="text-warning">规则库中已有这个地址：“{twin.name}”</span>
+                }
+              >
                 <Input
                   value={form.url}
                   onChange={(e) => setURL(e.target.value)}
