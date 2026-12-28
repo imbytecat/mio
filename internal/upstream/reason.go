@@ -13,6 +13,8 @@ import (
 	"slices"
 	"strings"
 	"syscall"
+
+	"github.com/imbytecat/mio/internal/download"
 )
 
 // The numbers systems have for what may become of a connection. Those of
@@ -53,6 +55,9 @@ func unanswered(r *http.Request, proxy *url.URL, own bool, err error) string {
 	}
 	var step *net.OpError
 	switch {
+	case errors.Is(err, download.ErrInside):
+		// Nobody has been asked.
+		return download.ErrInside.Error()
 	case errors.Is(err, context.DeadlineExceeded), errors.Is(r.Context().Err(), context.DeadlineExceeded):
 		return through + "连接超时"
 	case errors.As(err, &step) && step.Op == "proxyconnect":

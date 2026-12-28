@@ -153,7 +153,7 @@ func TestRedirectsStayOutside(t *testing.T) {
 	}
 	// What an agent adds stays outside from the first request on.
 	for _, address := range []string{inside.URL, "http://inside.test/", hostile.URL, "http://hostile.test/"} {
-		if err := outsideOnly(address, ""); err == nil || !strings.HasSuffix(err.Error(), download.ErrInside.Error()) || last() != nil {
+		if err := outsideOnly(address, ""); err == nil || err.Error() != download.ErrInside.Error() || last() != nil {
 			t.Errorf("%s for an agent: %v", address, err)
 		}
 	}
@@ -196,7 +196,7 @@ func TestRedirectsStayOutside(t *testing.T) {
 		"http://other.test/": 1, "http://blocked.test/": 1, "http://sub.test/other.test": 2} {
 		asked.Store(0)
 		ok := want > 0 && !strings.HasSuffix(address, "/sneaky.test")
-		if err := outsideOnly(address, proxy.URL); (err == nil) != ok || asked.Load() != want {
+		if err := outsideOnly(address, proxy.URL); (err == nil) != ok || err != nil && err.Error() != download.ErrInside.Error() || asked.Load() != want {
 			t.Errorf("%s from an agent, through a proxy: %d requests, %v", address, asked.Load(), err)
 		}
 	}
