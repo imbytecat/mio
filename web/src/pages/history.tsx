@@ -91,7 +91,10 @@ export function HistoryPage() {
   const restore = () => {
     if (text === undefined) return
     setText(text, `恢复第 ${selected.number} 版`)
-    toast.success(`已恢复第 ${selected.number} 版，发布后生效`, undoable())
+    toast.success(
+      `已恢复第 ${selected.number} 版${selected === list[0] ? '' : '，发布后生效'}`,
+      undoable(),
+    )
   }
 
   return (
