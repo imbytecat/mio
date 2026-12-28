@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -190,15 +189,14 @@ func (l *Library) Ensure(ctx context.Context, c *profile.Config) {
 // Fingerprint changes whenever what a config gets from the library does.
 func (l *Library) Fingerprint(c *profile.Config) string {
 	h := sha256.New()
-	enc := json.NewEncoder(h)
 	for _, p := range c.ProxyProviders {
 		if src, err := l.SourceOf(p); err == nil {
-			enc.Encode(src.Spec)
+			fmt.Fprintln(h, src.ID, src.Rev)
 		}
 	}
 	for _, p := range c.RuleProviders {
 		if set, err := l.ruleSetOf(p); err == nil {
-			enc.Encode(set.Spec)
+			fmt.Fprintln(h, set.ID, set.Rev)
 		}
 	}
 	// Who looks up the names of nodes can depend on a category, and what is
@@ -212,12 +210,12 @@ func (l *Library) Fingerprint(c *profile.Config) string {
 		sn := l.fetcher.State(req)
 		switch {
 		case sn == nil:
-			enc.Encode(nil)
+			fmt.Fprintln(h)
 		case sn.Fetched == 0:
 			// Why there is nothing.
-			enc.Encode(sn.Error)
+			fmt.Fprintf(h, "%q\n", sn.Error)
 		default:
-			enc.Encode(sn.Hash)
+			fmt.Fprintln(h, sn.Hash)
 		}
 	}
 	return hex.EncodeToString(h.Sum(nil))

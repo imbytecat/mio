@@ -30,6 +30,8 @@ type Entry[T any] struct {
 	Spec    T
 	Created int64
 	Updated int64
+	// Size is how many bytes the spec takes as JSON.
+	Size int
 }
 
 func scanEntry[T any](row scanner) (*Entry[T], error) {
@@ -38,6 +40,7 @@ func scanEntry[T any](row scanner) (*Entry[T], error) {
 	if err := row.Scan(&e.ID, &e.Rev, &spec, &e.Created, &e.Updated); err != nil {
 		return nil, err
 	}
+	e.Size = len(spec)
 	return &e, json.Unmarshal(spec, &e.Spec)
 }
 
@@ -55,6 +58,13 @@ func (l Shelf[T]) Get(id string) (*Entry[T], error) {
 		return nil, Failed(err)
 	}
 	return e, nil
+}
+
+// Rev returns the revision of an entry. There was never another one with the
+// same, so whoever has it knows what the entry says.
+func (l Shelf[T]) Rev(id string) (rev int64, err error) {
+	err = l.store.db.QueryRow(`SELECT rev FROM `+l.table+` WHERE id = ?`, id).Scan(&rev)
+	return rev, Failed(err)
 }
 
 func (l Shelf[T]) Add(spec T) (*Entry[T], error) {

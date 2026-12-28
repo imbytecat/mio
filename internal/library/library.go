@@ -211,7 +211,7 @@ func (l *Library) SourceOf(p profile.ProxyProvider) (*Source, error) {
 	if !ok {
 		return nil, errInlineSource
 	}
-	src, err := l.Sources.Get(id)
+	src, err := saved(l, l.Sources, p.URL, id)
 	if errors.Is(err, store.ErrNotFound) {
 		err = errUnknownSource
 	}
@@ -224,11 +224,28 @@ func (l *Library) ruleSetOf(p profile.RuleProvider) (*RuleSet, error) {
 	if !ok {
 		return nil, errInlineSet
 	}
-	set, err := l.RuleSets.Get(id)
+	set, err := saved(l, l.RuleSets, p.URL, id)
 	if errors.Is(err, store.ErrNotFound) {
 		err = errUnknownSet
 	}
 	return set, err
+}
+
+// saved returns the entry a provider refers to. It is read once for as long as
+// it stays the same: a list written by hand can be long, and every device asks
+// for it.
+func saved[T spec](l *Library, shelf Shelf[T], ref, id string) (*store.Entry[T], error) {
+	rev := func() string {
+		rev, _ := shelf.Rev(id)
+		return fmt.Sprint(rev)
+	}
+	return cache.Get(l.read, ref, rev, func() (*store.Entry[T], int, error) {
+		e, err := shelf.Get(id)
+		if err != nil {
+			return nil, 0, err
+		}
+		return e, e.Size, nil
+	})
 }
 
 // Import downloads a config to make a profile of, which the library does not
