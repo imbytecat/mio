@@ -154,8 +154,10 @@ func TestMCPProfileDeletionAndRestore(t *testing.T) {
 	two := f.issueKey(v1.McpAccess_MCP_ACCESS_INSPECT, personal.Info.Id)
 	all := f.issueKey(v1.McpAccess_MCP_ACCESS_INSPECT, "")
 	resp, data := f.raw("GET", "/api/backup", nil)
-	if resp.StatusCode != 200 || bytes.Contains(data, []byte("mcp_keys")) || bytes.Contains(data, []byte(one.Key.Prefix)) {
-		t.Fatal("MCP credentials in downloaded backup")
+	for _, issued := range []*v1.IssuedMcpKey{one, two, all} {
+		if resp.StatusCode != 200 || bytes.Contains(data, []byte(issued.Key.Prefix)) || bytes.Contains(data, []byte(issued.Key.Id)) {
+			t.Fatal("MCP credentials in downloaded backup")
+		}
 	}
 	call(f, f.DeleteProfile, &v1.DeleteProfileRequest{Id: work.Info.Id})
 	checkMCPStatus(t, http.DefaultClient, f.mcpRequest(one.Secret), 401)
@@ -163,8 +165,9 @@ func TestMCPProfileDeletionAndRestore(t *testing.T) {
 	if resp, _ := f.raw("POST", "/api/backup", data); resp.StatusCode != 200 {
 		t.Fatalf("restore status %d", resp.StatusCode)
 	}
+	// What was revoked stays so. Agents that could use what is still there go on.
 	checkMCPStatus(t, http.DefaultClient, f.mcpRequest(one.Secret), 401)
-	checkMCPStatus(t, http.DefaultClient, f.mcpRequest(two.Secret), 401)
+	checkMCPStatus(t, http.DefaultClient, f.mcpRequest(two.Secret), 200)
 	checkMCPStatus(t, http.DefaultClient, f.mcpRequest(all.Secret), 200)
 }
 

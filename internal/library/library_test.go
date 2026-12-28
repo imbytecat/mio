@@ -114,7 +114,7 @@ func newLibrary(t *testing.T) (*Library, *elsewhere) {
 		io.WriteString(w, body)
 	}))
 	t.Cleanup(e.Close)
-	st, err := store.Open(t.TempDir(), true)
+	st, err := store.Open(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}

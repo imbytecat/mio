@@ -33,17 +33,6 @@ const (
 	idleTimeout     = 7 * 24 * time.Hour
 )
 
-const schema = `
-CREATE TABLE IF NOT EXISTS admin(
-  id INTEGER PRIMARY KEY CHECK (id = 1),
-  password_hash TEXT NOT NULL,
-  generation INTEGER NOT NULL
-);
-INSERT OR IGNORE INTO admin(id, password_hash, generation) VALUES(1, '', 0);
-CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, data BLOB NOT NULL, expiry REAL NOT NULL);
-CREATE INDEX IF NOT EXISTS sessions_expiry_idx ON sessions(expiry);
-` + mcpSchema
-
 var (
 	ErrSetupDone       = errors.New("管理员密码已设置，请直接登录")
 	ErrSetupCode       = errors.New("初始化码不正确。每次启动都会换一个，请查看最新的日志")
@@ -71,10 +60,7 @@ type Auth struct {
 	setup *[sha256.Size]byte
 }
 
-func New(db *sql.DB) (*Auth, error) {
-	if _, err := db.Exec(schema); err != nil {
-		return nil, err
-	}
+func New(db *sql.DB) *Auth {
 	rows := sqlite3store.New(db)
 	return &Auth{
 		db:        db,
@@ -104,7 +90,7 @@ func New(db *sql.DB) (*Auth, error) {
 				json.NewEncoder(w).Encode(map[string]string{"code": "internal", "message": store.ErrStorage.Error()})
 			},
 		},
-	}, nil
+	}
 }
 
 func (a *Auth) Close() { a.stop() }
@@ -203,9 +189,6 @@ func savePassword(db *sql.DB, version int64, hash string) error {
 
 // ResetPassword is the local recovery path used by `mio reset-password`.
 func ResetPassword(db *sql.DB, password string) error {
-	if _, err := db.Exec(schema); err != nil {
-		return store.Failed(err)
-	}
 	v, err := generation(db)
 	if err != nil {
 		return err

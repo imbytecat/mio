@@ -109,7 +109,7 @@ func (t agentTools) report(ctx context.Context, key auth.MCPKey, text string) (a
 	if err != nil {
 		return agentReport{}, err
 	}
-	return reportOf(reply.Inspection, key.Access >= auth.MCPRead), nil
+	return reportOf(reply.Inspection, key.Access.Allows(auth.MCPRead)), nil
 }
 
 func (t agentTools) inspect(ctx context.Context, key auth.MCPKey, in selectionArg) (agentReport, error) {

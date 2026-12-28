@@ -35,7 +35,7 @@ func (s *Server) backup(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	counts, err := s.store.Restore(http.MaxBytesReader(w, r.Body, maxBackupBytes))
+	counts, err := s.store.Restore(r.Context(), http.MaxBytesReader(w, r.Body, maxBackupBytes))
 	if err != nil {
 		var tooLarge *http.MaxBytesError
 		switch {
@@ -43,7 +43,7 @@ func (s *Server) backup(w http.ResponseWriter, r *http.Request) {
 			fail(http.StatusRequestEntityTooLarge, "备份文件过大")
 		case errors.Is(err, store.ErrStorage):
 			fail(http.StatusInternalServerError, err.Error())
-		case errors.Is(err, store.ErrBackup), errors.Is(err, store.ErrBackupFormat), errors.Is(err, store.ErrBackupData):
+		case errors.Is(err, store.ErrBackup), errors.Is(err, store.ErrBackupData), errors.Is(err, store.ErrNewer), errors.Is(err, store.ErrOlder):
 			fail(http.StatusBadRequest, err.Error())
 		default:
 			fail(http.StatusBadRequest, "上传中断，请重试")

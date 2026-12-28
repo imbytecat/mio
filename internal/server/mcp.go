@@ -118,7 +118,7 @@ func agentPolicy(access auth.MCPAccess) connect.ServerInterceptor {
 			case rpc.ProfileServicePublishProcedure:
 				minimum = auth.MCPPublish
 			}
-			if minimum == 0 || access < minimum {
+			if !access.Allows(minimum) {
 				return connect.NewError(connect.CodePermissionDenied, "这个密钥没有这项权限")
 			}
 			return next(ctx, spec, stream)
@@ -170,7 +170,7 @@ func (s *Server) agentServer(access auth.MCPAccess) *mcp.Server {
 
 // addTool offers a tool to keys with access, if that is at least minimum.
 func addTool[In, Out any](server *mcp.Server, access, minimum auth.MCPAccess, name, description string, run func(context.Context, auth.MCPKey, In) (Out, error)) {
-	if access < minimum {
+	if !access.Allows(minimum) {
 		return
 	}
 	writes := name == "mio_edit_draft" || name == "mio_save_draft" || name == "mio_publish"
@@ -188,7 +188,7 @@ func addTool[In, Out any](server *mcp.Server, access, minimum auth.MCPAccess, na
 			return nil, zero, auth.ErrMCPKey
 		}
 		key := mcpKey(request.Extra.TokenInfo)
-		if key.Access < minimum {
+		if !key.Access.Allows(minimum) {
 			return nil, zero, auth.ErrMCPKey
 		}
 		ctx, cancel := context.WithTimeout(ctx, 90*time.Second)

@@ -18,7 +18,7 @@ import (
 
 func open(t *testing.T) *Store {
 	t.Helper()
-	s, err := Open(t.TempDir(), true)
+	s, err := Open(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -26,10 +26,10 @@ func open(t *testing.T) *Store {
 	return s
 }
 
-func TestOpenRequiresExistingDatabase(t *testing.T) {
+func TestSharedDatabaseHasToBeThere(t *testing.T) {
 	dir := t.TempDir()
-	if _, err := Open(dir, false); err == nil {
-		t.Error("opened a missing database without create")
+	if _, err := OpenShared(dir); err == nil {
+		t.Error("opened a missing database")
 	}
 	if err := Check(dir); err == nil {
 		t.Error("checked a missing database")
@@ -52,7 +52,7 @@ func TestMissingRights(t *testing.T) {
 		"a closed file":         {0o700, 0},
 	} {
 		dir := t.TempDir()
-		s, err := Open(dir, true)
+		s, err := Open(dir)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -60,50 +60,51 @@ func TestMissingRights(t *testing.T) {
 		os.Chmod(filepath.Join(dir, dbFile), modes.file)
 		os.Chmod(dir, modes.dir)
 		t.Cleanup(func() { os.Chmod(dir, 0o700) })
-		_, started := Open(dir, true)
-		_, opened := Open(dir, false)
+		_, started := Open(dir)
+		_, opened := OpenShared(dir)
 		for what, err := range map[string]error{"start": started, "open": opened, "check": Check(dir)} {
 			if err == nil || !strings.Contains(err.Error(), who) || !strings.Contains(err.Error(), dir) {
 				t.Errorf("%s, %s: %v", name, what, err)
 			}
 		}
 	}
-	if _, err := Open(filepath.Join(t.TempDir(), "missing"), false); err == nil || strings.Contains(err.Error(), who) {
+	if _, err := OpenShared(filepath.Join(t.TempDir(), "missing")); err == nil || strings.Contains(err.Error(), who) {
 		t.Errorf("a missing database: %v", err)
 	}
 }
 
 func TestOtherFormat(t *testing.T) {
-	dir := t.TempDir()
-	s, err := Open(dir, true)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := Check(dir); err != nil {
-		t.Errorf("a database in use: %v", err)
-	}
-	if _, err := s.CreateProfile("家里", "rules: []\n", ""); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.DB().Exec(`PRAGMA user_version = 1000`); err != nil {
-		t.Fatal(err)
-	}
-	s.Close()
-	path := filepath.Join(dir, dbFile)
-	before, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := Check(dir); !errors.Is(err, ErrFormat) {
-		t.Errorf("check: %v", err)
-	}
-	for _, create := range []bool{true, false} {
-		if _, err := Open(dir, create); !errors.Is(err, ErrFormat) {
-			t.Errorf("open with create = %v: %v", create, err)
+	for number, want := range map[int]error{oldest - 1: ErrOlder, format + 1: ErrNewer} {
+		dir := t.TempDir()
+		s, err := Open(dir)
+		if err != nil {
+			t.Fatal(err)
 		}
-	}
-	if after, err := os.ReadFile(path); err != nil || !bytes.Equal(before, after) {
-		t.Errorf("the refused database was changed: %v", err)
+		if err := Check(dir); err != nil {
+			t.Errorf("a database in use: %v", err)
+		}
+		if _, err := s.CreateProfile("家里", "rules: []\n", ""); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.DB().Exec(fmt.Sprintf(`PRAGMA user_version = %d`, number)); err != nil {
+			t.Fatal(err)
+		}
+		s.Close()
+		path := filepath.Join(dir, dbFile)
+		before, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, opened := Open(dir)
+		_, shared := OpenShared(dir)
+		for what, err := range map[string]error{"check": Check(dir), "open": opened, "open shared": shared} {
+			if !errors.Is(err, want) {
+				t.Errorf("format %d, %s: %v", number, what, err)
+			}
+		}
+		if after, err := os.ReadFile(path); err != nil || !bytes.Equal(before, after) {
+			t.Errorf("the refused database was changed: %v", err)
+		}
 	}
 }
 
@@ -447,10 +448,10 @@ func TestFailures(t *testing.T) {
 	if _, err := s.DB().Exec(`VACUUM; PRAGMA max_page_count = 1`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.CreateProfile("家里", long.Draft, ""); !errors.Is(err, ErrStorage) {
+	if _, err := s.CreateProfile("家里", long.Draft, ""); !errors.Is(err, ErrStorage) || !strings.Contains(err.Error(), "磁盘空间不足") {
 		t.Errorf("a profile on a full disk: %v", err)
 	}
-	if _, err := s.Restore(bytes.NewReader(backup)); !errors.Is(err, ErrStorage) {
+	if _, err := s.Restore(t.Context(), bytes.NewReader(backup)); !errors.Is(err, ErrStorage) {
 		t.Errorf("a restore on a full disk: %v", err)
 	}
 	if n := strings.Count(log.String(), "database or disk is full"); n != 2 {

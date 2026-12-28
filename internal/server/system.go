@@ -71,5 +71,5 @@ func (s *Server) InstallUpdate(ctx context.Context, req *v1.InstallUpdateRequest
 	if req.Version == "" {
 		return nil, badRequest("请先检查更新")
 	}
-	return &v1.InstallUpdateResponse{}, s.updates.Install(ctx, req.Version, s.store.BackupBeforeUpdate)
+	return &v1.InstallUpdateResponse{}, s.updates.Install(ctx, req.Version)
 }

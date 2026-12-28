@@ -133,15 +133,12 @@ func run(listen, address, dir string, updates *update.Manager) (updated bool, er
 		return false, err
 	}
 	defer listener.Close()
-	st, err := store.Open(dir, true)
+	st, err := store.Open(dir)
 	if err != nil {
 		return false, err
 	}
 	defer st.Close()
-	a, err := auth.New(st.DB())
-	if err != nil {
-		return false, err
-	}
+	a := auth.New(st.DB())
 	defer a.Close()
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

@@ -190,7 +190,7 @@ func TestAgentPolicy(t *testing.T) {
 		for _, procedure := range procedures {
 			minimum, listed := granted[procedure]
 			err := run(t.Context(), connect.Spec{Procedure: procedure}, nil)
-			if allowed := listed && access >= minimum; allowed != (err == nil) || err != nil && connect.CodeOf(err) != connect.CodePermissionDenied {
+			if allowed := listed && access.Allows(minimum); allowed != (err == nil) || err != nil && connect.CodeOf(err) != connect.CodePermissionDenied {
 				t.Errorf("%s with access %v: %v", procedure, access, err)
 			}
 		}

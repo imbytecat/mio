@@ -25,7 +25,6 @@ var (
 	ErrChanged  = errors.New("又有了新版本，请重新检查更新")
 	ErrCheck    = errors.New("无法获取更新，请检查与 GitHub 的连接")
 	ErrPackage  = errors.New("没有适用于当前系统的更新包，请稍后再试")
-	ErrBackup   = errors.New("无法备份数据库，已取消安装。请检查数据目录和磁盘空间")
 	ErrVerify   = errors.New("更新包校验失败，已取消安装")
 	ErrData     = errors.New("新版本无法使用现有的数据或启动选项，已取消安装，详情见日志")
 	ErrInstall  = errors.New("安装失败，请检查网络、磁盘空间和程序目录的写入权限")
@@ -177,7 +176,7 @@ func (m *Manager) Check(ctx context.Context) (Release, error) {
 // still is the latest. That goes on whether or not anyone waits for it:
 // proxies in front of Mio have less patience than some downloads take.
 // Progress tells what becomes of it, and Ready when the server has to restart.
-func (m *Manager) Install(ctx context.Context, version string, backup func() error) error {
+func (m *Manager) Install(ctx context.Context, version string) error {
 	if !m.build.CanInstall {
 		return ErrDisabled
 	}
@@ -193,7 +192,7 @@ func (m *Manager) Install(ctx context.Context, version string, backup func() err
 		return err
 	}
 	go func() {
-		if err := m.install(b, backup); err != nil {
+		if err := m.install(b); err != nil {
 			m.end(err)
 			return
 		}
@@ -204,9 +203,8 @@ func (m *Manager) Install(ctx context.Context, version string, backup func() err
 }
 
 // install puts a release in the place of this program. The new one shows that
-// it works first. The backup is made last, so that an update that comes to
-// nothing leaves the one from before.
-func (m *Manager) install(b bundle, backup func() error) error {
+// it works first.
+func (m *Manager) install(b bundle) error {
 	version := b.version.String()
 	dir := filepath.Join(filepath.Dir(m.path), ".mio-update")
 	program := filepath.Join(dir, filepath.Base(m.path))
@@ -222,10 +220,6 @@ func (m *Manager) install(b bundle, backup func() error) error {
 	}
 	if err := m.verify(program, version); err != nil {
 		return err
-	}
-	if err := backup(); err != nil {
-		slog.Error("更新前备份失败", "error", err)
-		return ErrBackup
 	}
 	if err := replace(program, m.path); err != nil {
 		slog.Error("无法替换程序文件", "version", version, "error", err)

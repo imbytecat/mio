@@ -122,7 +122,7 @@ func rpcError(err error) *connect.Error {
 	case errors.Is(err, update.ErrCheck), errors.Is(err, update.ErrPackage):
 		code = connect.CodeUnavailable
 	case errors.Is(err, store.ErrStorage), errors.Is(err, update.ErrInstall), errors.Is(err, update.ErrVerify), errors.Is(err, update.ErrData),
-		errors.Is(err, update.ErrBackup), errors.Is(err, update.ErrRollback), errors.Is(err, logs.ErrCrash):
+		errors.Is(err, update.ErrRollback), errors.Is(err, logs.ErrCrash):
 		code = connect.CodeInternal
 	default:
 		// Unclassified causes are for the server log only.

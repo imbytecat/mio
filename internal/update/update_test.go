@@ -140,11 +140,11 @@ func TestCheckSaysWhatIsWrong(t *testing.T) {
 }
 
 // installed has an update installed and waits for what becomes of it.
-func installed(t *testing.T, m *Manager, backup func() error) error {
+func installed(t *testing.T, m *Manager) error {
 	t.Helper()
 	// Whoever asks for it may be gone by the time it is there.
 	ctx, cancel := context.WithCancel(t.Context())
-	err := m.Install(ctx, "6.0.0", backup)
+	err := m.Install(ctx, "6.0.0")
 	cancel()
 	if err != nil {
 		return err
@@ -169,16 +169,16 @@ func TestInstallRefusesUnsupportedBuildsAndStaleChoices(t *testing.T) {
 		newManager("5.0.0", "mio", true),
 		newManager("5.0.0", "custom-name", false),
 	} {
-		if m.Build().CanInstall || !errors.Is(m.Install(t.Context(), "6.0.0", nil), ErrDisabled) {
+		if m.Build().CanInstall || !errors.Is(m.Install(t.Context(), "6.0.0"), ErrDisabled) {
 			t.Fatalf("install enabled for %+v", m.Build())
 		}
 	}
 	m := newFixture("6.0.0").manager(t, "5.0.0")
-	if err := m.Install(t.Context(), "5.0.1", nil); !errors.Is(err, ErrChanged) {
+	if err := m.Install(t.Context(), "5.0.1"); !errors.Is(err, ErrChanged) {
 		t.Errorf("stale version: %v", err)
 	}
 	m = newFixture("5.0.0").manager(t, "5.1.0")
-	if err := m.Install(t.Context(), "5.0.0", nil); !errors.Is(err, ErrChanged) {
+	if err := m.Install(t.Context(), "5.0.0"); !errors.Is(err, ErrChanged) {
 		t.Errorf("downgrade: %v", err)
 	}
 	if p := m.Progress(); p != (Progress{}) {
@@ -307,19 +307,11 @@ func TestReplace(t *testing.T) {
 func TestInstallAndSignal(t *testing.T) {
 	m := withProgram(t, "6.0.0", 0).manager(t, "5.0.0")
 	m.args = []string{"-data", "my data"}
-	backups := 0
-	err := installed(t, m, func() error {
-		backups++
-		if p := m.Progress(); p != (Progress{Installing: "6.0.0"}) {
-			t.Errorf("progress: %+v", p)
-		}
-		if err := m.Install(t.Context(), "6.0.0", nil); !errors.Is(err, ErrBusy) {
-			t.Errorf("concurrent install: %v", err)
-		}
-		return nil
-	})
-	if err != nil || backups != 1 {
-		t.Fatalf("install: %v (%d backups)", err, backups)
+	if err := installed(t, m); err != nil {
+		t.Fatal(err)
+	}
+	if p := m.Progress(); p != (Progress{Installing: "6.0.0"}) {
+		t.Errorf("progress: %+v", p)
 	}
 	select {
 	case <-m.Ready():
@@ -338,25 +330,23 @@ func TestInstallAndSignal(t *testing.T) {
 	if got := names(t, m); !slices.Equal(got, []string{"checked", "mio", "mio.old"}) {
 		t.Errorf("left: %v", got)
 	}
-	if err := m.Install(t.Context(), "6.0.0", nil); !errors.Is(err, ErrBusy) {
+	if err := m.Install(t.Context(), "6.0.0"); !errors.Is(err, ErrBusy) {
 		t.Errorf("second install before restart: %v", err)
 	}
 }
 
 func TestFailedInstallPreservesProgram(t *testing.T) {
 	for _, tc := range []struct {
-		name    string
-		want    error
-		backups int
+		name string
+		want error
 	}{
-		{"gone", ErrPackage, 0},
-		{"interrupted", ErrInstall, 0},
-		{"oversized", ErrInstall, 0},
-		{"no program", ErrInstall, 0},
-		{"bad checksum", ErrVerify, 0},
-		{"wrong executable version", ErrVerify, 0},
-		{"database refused", ErrData, 0},
-		{"backup failed", ErrBackup, 1},
+		{"gone", ErrPackage},
+		{"interrupted", ErrInstall},
+		{"oversized", ErrInstall},
+		{"no program", ErrInstall},
+		{"bad checksum", ErrVerify},
+		{"wrong executable version", ErrVerify},
+		{"database refused", ErrData},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := withProgram(t, "6.0.0", 0)
@@ -383,16 +373,8 @@ func TestFailedInstallPreservesProgram(t *testing.T) {
 			if err := errors.Join(os.Mkdir(left, 0o700), os.WriteFile(filepath.Join(left, "mio"), nil, 0o700)); err != nil {
 				t.Fatal(err)
 			}
-			count := 0
-			err := installed(t, m, func() error {
-				count++
-				if tc.want == ErrBackup {
-					return errors.New("disk full")
-				}
-				return nil
-			})
-			if !errors.Is(err, tc.want) || count != tc.backups {
-				t.Fatalf("install: %v (%d backups), want %v (%d backups)", err, count, tc.want, tc.backups)
+			if err := installed(t, m); !errors.Is(err, tc.want) {
+				t.Fatalf("install: %v, want %v", err, tc.want)
 			}
 			if got, err := os.ReadFile(m.path); err != nil || string(got) != "original" {
 				t.Fatalf("original program was lost: %q, %v", got, err)

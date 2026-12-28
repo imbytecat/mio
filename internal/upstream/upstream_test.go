@@ -21,7 +21,7 @@ import (
 
 func newFetcher(t *testing.T) *Fetcher {
 	t.Helper()
-	st, err := store.Open(t.TempDir(), true)
+	st, err := store.Open(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}

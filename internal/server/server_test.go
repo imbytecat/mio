@@ -110,15 +110,12 @@ func newFixture(t *testing.T) *fixture {
 	}))
 	t.Cleanup(f.upstream.Close)
 
-	st, err := store.Open(t.TempDir(), true)
+	st, err := store.Open(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { st.Close() })
-	a, err := auth.New(st.DB())
-	if err != nil {
-		t.Fatal(err)
-	}
+	a := auth.New(st.DB())
 	t.Cleanup(a.Close)
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)

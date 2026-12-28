@@ -77,8 +77,8 @@ func exported(t *testing.T, s *Store) []byte {
 
 func TestBackupRoundTrip(t *testing.T) {
 	s := open(t)
-	// What other packages keep in the database is none of the user's data.
-	if _, err := s.DB().Exec(`CREATE TABLE sessions(token TEXT PRIMARY KEY); INSERT INTO sessions VALUES('t')`); err != nil {
+	// Who may sign in, and what Mio can download again, is none of a backup.
+	if _, err := s.DB().Exec(`UPDATE admin SET password_hash = 'h', generation = 3; INSERT INTO sessions VALUES('t', '', 0)`); err != nil {
 		t.Fatal(err)
 	}
 	s.PutSnapshot(&Snapshot{Key: "k", Body: []byte("cache")})
@@ -98,26 +98,24 @@ func TestBackupRoundTrip(t *testing.T) {
 	want := take(t, s)
 
 	data := exported(t, s)
-	// Nor are visits and downloads.
-	copyPath := filepath.Join(t.TempDir(), "copy.sqlite")
-	os.WriteFile(copyPath, data, 0o600)
-	db, err := sql.Open("sqlite", copyPath)
+	// Mio can start with it like that.
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, dbFile), data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	fresh, err := Open(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
-	var tables []string
-	rows, _ := db.Query(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite\_%' ESCAPE '\' ORDER BY name`)
-	for rows.Next() {
-		var n string
-		rows.Scan(&n)
-		tables = append(tables, n)
+	if got := take(t, fresh); !reflect.DeepEqual(got, want) {
+		t.Errorf("started with a backup:\n got %+v\nwant %+v", got, want)
 	}
-	rows.Close()
-	if !reflect.DeepEqual(tables, []string{"devices", "geo", "profiles", "rulesets", "sources", "versions"}) {
-		t.Fatalf("backup tables: %v", tables)
+	var private int
+	if err := fresh.db.QueryRow(`SELECT (SELECT sum(generation) + sum(length(password_hash)) FROM admin) + (SELECT count(*) FROM sessions)
+		+ (SELECT count(*) FROM visits) + (SELECT count(*) FROM upstream)`).Scan(&private); err != nil || private != 0 {
+		t.Errorf("private data in a backup: %d, %v", private, err)
 	}
-	db.Close()
+	fresh.Close()
 
 	// Change everything, then restore.
 	s.DeleteProfile(p.ID)
@@ -127,7 +125,7 @@ func TestBackupRoundTrip(t *testing.T) {
 	s.DB().Exec(`DELETE FROM rulesets`)
 	s.SetGeoAddress("geosite", "")
 	s.SetGeoAddress("geoip", "https://example.com/geoip.dat")
-	counts, err := s.Restore(bytes.NewReader(data))
+	counts, err := s.Restore(t.Context(), bytes.NewReader(data))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -168,7 +166,7 @@ func TestRestoreOutdatesOpenEditors(t *testing.T) {
 	backup := exported(t, s)
 	open := int64(2)
 	for range 3 {
-		if _, err := s.Restore(bytes.NewReader(backup)); err != nil {
+		if _, err := s.Restore(t.Context(), bytes.NewReader(backup)); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := s.SaveDraft(p.ID, "from an old tab", open); !errors.Is(err, ErrConflict) {
@@ -204,7 +202,7 @@ func TestDataDirectories(t *testing.T) {
 		for _, file := range left {
 			os.WriteFile(filepath.Join(dir, file), []byte("half of it"), 0o600)
 		}
-		s, err := Open(dir, true)
+		s, err := Open(dir)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -213,7 +211,6 @@ func TestDataDirectories(t *testing.T) {
 				t.Errorf("%s: %s is left from a crash", name, file)
 			}
 		}
-		s.DB().Exec(`CREATE TABLE admin(password_hash TEXT)`)
 		s.CreateProfile("家里", "secret", "")
 		files, _ := os.ReadDir(dir)
 		if len(files) != 3 {
@@ -228,15 +225,8 @@ func TestDataDirectories(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		db, _ := sql.Open("sqlite", dataSource(path, nil))
-		rows, err := db.Query(`SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite%' ORDER BY name`)
-		tables, err := all(rows, err, scanText)
-		if err != nil || !slices.Equal(tables, slices.Sorted(slices.Values(backupTables))) {
-			t.Errorf("%s: %v in a backup, %v", name, tables, err)
-		}
-		db.Close()
 		data, _ := os.ReadFile(path)
-		if counts, err := s.Restore(bytes.NewReader(data)); err != nil || counts.Profiles != 1 {
+		if counts, err := s.Restore(t.Context(), bytes.NewReader(data)); err != nil || counts.Profiles != 1 {
 			t.Errorf("%s: %+v %v", name, counts, err)
 		}
 		s.Close()
@@ -307,11 +297,15 @@ func TestRestoreRejectsOtherFiles(t *testing.T) {
 		// Databases of other programs, whatever they number them.
 		"other": {altered(nil, fmt.Sprintf(`CREATE TABLE notes(id TEXT); PRAGMA user_version = %d`, format)), ErrBackup},
 		// Of other versions of Mio.
-		"older":   {altered(backup, `PRAGMA user_version = 0`), ErrBackupFormat},
-		"newer":   {altered(backup, `PRAGMA user_version = 1000`), ErrBackupFormat},
+		"older":   {altered(backup, `PRAGMA user_version = 3`), ErrOlder},
+		"newer":   {altered(backup, `PRAGMA user_version = 1000`), ErrNewer},
 		"damaged": {altered(backup, `ALTER TABLE devices DROP COLUMN name`), ErrBackupData},
+		// Reading this would fill the disk.
+		"endless": {altered(backup, `DROP TABLE geo; CREATE VIEW geo AS WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n) SELECT i AS name, '' AS url FROM n`), ErrBackup},
+		"trigger": {altered(backup, `CREATE TRIGGER t AFTER INSERT ON geo BEGIN DELETE FROM profiles; END`), ErrBackup},
+		"made up": {altered(backup, `ALTER TABLE geo ADD COLUMN big GENERATED ALWAYS AS (zeroblob(1000000000)) VIRTUAL`), ErrBackup},
 	} {
-		if _, err := s.Restore(bytes.NewReader(tc.data)); !errors.Is(err, tc.want) {
+		if _, err := s.Restore(t.Context(), bytes.NewReader(tc.data)); !errors.Is(err, tc.want) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
@@ -323,29 +317,24 @@ func TestRestoreRejectsOtherFiles(t *testing.T) {
 	}
 }
 
-func TestBackupBeforeUpdate(t *testing.T) {
+// Keys limited to a profile are not in a backup. They stay as long as there is
+// that profile.
+func TestRestoreKeepsKeys(t *testing.T) {
 	s := open(t)
-	for _, name := range []string{"first", "second"} {
-		if _, err := s.CreateProfile(name, "rules: []", ""); err != nil {
+	home, _ := s.CreateProfile("家里", "a", "")
+	backup := exported(t, s)
+	office, _ := s.CreateProfile("公司", "b", "")
+	for id, profile := range map[string]any{"home": home.ID, "office": office.ID, "all": nil} {
+		if _, err := s.db.Exec(`INSERT INTO mcp_keys VALUES(?1, ?1, ?1, '', 'read', ?2, 1, 0, 2)`, id, profile); err != nil {
 			t.Fatal(err)
 		}
-		if err := s.BackupBeforeUpdate(); err != nil {
-			t.Fatal(err)
-		}
 	}
-	files, _ := filepath.Glob(filepath.Join(s.dir, "*before-update*"))
-	if len(files) != 1 {
-		t.Fatalf("backups: %v", files)
-	}
-	data, err := os.ReadFile(files[0])
-	if err != nil {
+	if _, err := s.Restore(t.Context(), bytes.NewReader(backup)); err != nil {
 		t.Fatal(err)
 	}
-	restored := open(t)
-	if _, err := restored.Restore(bytes.NewReader(data)); err != nil {
-		t.Fatal(err)
-	}
-	if got, want := take(t, restored), take(t, s); !reflect.DeepEqual(got, want) {
-		t.Errorf("restored backup: got %+v, want %+v", got, want)
+	rows, err := s.db.Query(`SELECT id || coalesce(profile, '') || last_used FROM mcp_keys ORDER BY id`)
+	keys, err := all(rows, err, scanText)
+	if want := []string{"all2", "home" + home.ID + "2"}; err != nil || !slices.Equal(keys, want) {
+		t.Errorf("%v, %v, want %v", keys, err, want)
 	}
 }

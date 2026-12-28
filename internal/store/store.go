@@ -16,8 +16,8 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"modernc.org/sqlite"
@@ -32,112 +32,11 @@ var (
 	// ErrGone is returned for a version using what was deleted meanwhile.
 	ErrGone    = errors.New("配置使用的节点来源或规则集刚被删除，请检查后再发布")
 	ErrStorage = errors.New("无法读写数据库，请检查数据目录")
-	// ErrFormat is returned for a database this Mio cannot read, which stays
-	// as it is.
-	ErrFormat = errors.New("数据库来自其他版本的 Mio，这个版本无法读取。请换回原来的版本，或指定空的数据目录。数据没有改动")
+	// ErrNewer and ErrOlder are returned for a database or a backup this Mio
+	// cannot read, which stays as it is.
+	ErrNewer = errors.New("数据来自更新版本的 Mio，这个版本无法读取，也没有改动它。请更新 Mio")
+	ErrOlder = errors.New("数据来自 7.1.0 之前的 Mio，这个版本无法读取，也没有改动它。请使用原来的版本")
 )
-
-// format numbers what a database looks like: its tables, and the configs and
-// specs kept in them. A change to any of it takes another number, and converts
-// databases and backups of those before, down to the 4 of Mio 7.1.0.
-const format = 4
-
-const schema = `
-CREATE TABLE profiles(
-  id TEXT PRIMARY KEY,
-  name TEXT UNIQUE NOT NULL,
-  position INTEGER NOT NULL DEFAULT 0,
-  draft TEXT NOT NULL,
-  draft_rev INTEGER NOT NULL DEFAULT 1,
-  -- The number of the version devices get.
-  published INTEGER,
-  -- Whose traffic and expiry devices are shown: '' that of the first
-  -- subscription reporting any, '*' all added up, or the ID of a source.
-  usage TEXT NOT NULL DEFAULT '',
-  created INTEGER NOT NULL,
-  updated INTEGER NOT NULL
-);
-CREATE TABLE versions(
-  profile TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
-  number INTEGER NOT NULL,
-  note TEXT NOT NULL DEFAULT '',
-  created INTEGER NOT NULL,
-  -- sha256 of body: what was read or written from a version is reused for as
-  -- long as devices get the same.
-  hash TEXT NOT NULL,
-  body TEXT NOT NULL,
-  PRIMARY KEY(profile, number)
-);
-CREATE TABLE devices(
-  id TEXT PRIMARY KEY,
-  profile TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
-  name TEXT NOT NULL,
-  -- What its address ends with, and all it takes to get the config.
-  token TEXT UNIQUE NOT NULL,
-  created INTEGER NOT NULL,
-  last_used INTEGER NOT NULL DEFAULT 0,
-  uses INTEGER NOT NULL DEFAULT 0
-);
--- What devices asked for, the latest keepVisits of each. Not user data:
--- backups leave it out.
-CREATE TABLE visits(
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  device TEXT NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
-  at INTEGER NOT NULL,
-  ip TEXT NOT NULL,
-  agent TEXT NOT NULL,
-  -- 'config', or 'geo' for a Geo database.
-  kind TEXT NOT NULL,
-  -- Which database.
-  name TEXT NOT NULL,
-  -- The published version a config came from.
-  version INTEGER NOT NULL DEFAULT 0,
-  -- Why the device got nothing; '' when it got the file.
-  error TEXT NOT NULL DEFAULT ''
-);
-CREATE INDEX visits_device ON visits(device, id);
--- The library every profile can use: node sources and rule sets. spec is
--- the JSON of a source.Spec or a ruleset.Spec.
-CREATE TABLE sources(
-  id TEXT PRIMARY KEY,
-  rev INTEGER NOT NULL DEFAULT 1,
-  spec TEXT NOT NULL,
-  created INTEGER NOT NULL,
-  updated INTEGER NOT NULL
-);
-CREATE UNIQUE INDEX sources_name ON sources(spec ->> 'name');
-CREATE TABLE rulesets(
-  id TEXT PRIMARY KEY,
-  rev INTEGER NOT NULL DEFAULT 1,
-  spec TEXT NOT NULL,
-  created INTEGER NOT NULL,
-  updated INTEGER NOT NULL
-);
-CREATE UNIQUE INDEX rulesets_name ON rulesets(spec ->> 'name');
--- Where the Geo databases of the library come from, if not from the
--- default addresses.
-CREATE TABLE geo(
-  name TEXT PRIMARY KEY,
-  url TEXT NOT NULL
-);
--- body stays the last column: SQLite then reads the metadata of a row
--- without walking the overflow pages of a large download.
-CREATE TABLE upstream(
-  key TEXT PRIMARY KEY,
-  -- Tells what was asked for to get body.
-  way TEXT NOT NULL DEFAULT '',
-  info TEXT NOT NULL DEFAULT '',
-  fetched INTEGER NOT NULL DEFAULT 0,
-  -- When a download last got something else than the one before.
-  changed INTEGER NOT NULL DEFAULT 0,
-  attempted INTEGER NOT NULL DEFAULT 0,
-  error TEXT NOT NULL DEFAULT '',
-  -- sha256 of body: what was parsed or compiled from a copy is reused
-  -- for as long as the content stays the same.
-  hash TEXT NOT NULL DEFAULT '',
-  body BLOB
-);
-`
 
 const dbFile = "mio.sqlite"
 
@@ -148,22 +47,90 @@ type Store struct {
 	dir string
 }
 
-// Open creates the data directory and database when create is set. Commands
-// that only operate on an existing installation pass false, so a mistyped
-// path fails instead of silently creating an empty instance.
-func Open(dir string, create bool) (*Store, error) {
+// Open opens the database of the Mio that serves it, and creates one where
+// there is none. An older one is converted, and a copy stays next to it.
+func Open(dir string) (*Store, error) {
 	path, err := filepath.Abs(filepath.Join(dir, dbFile))
 	if err != nil {
 		return nil, err
 	}
-	if create {
-		err = explained(dir, secureFile(path))
-	} else {
-		err = Check(dir)
+	if err := secureFile(path); err != nil {
+		return nil, explained(dir, err)
 	}
+	s, err := openFile(path)
 	if err != nil {
 		return nil, err
 	}
+	removeUnfinished(s.dir)
+	if err := s.upToDate(); err != nil {
+		s.Close()
+		return nil, explained(dir, err)
+	}
+	return s, nil
+}
+
+// OpenShared opens a database that is there, whether or not Mio is running on
+// it.
+func OpenShared(dir string) (*Store, error) {
+	path, err := existing(dir)
+	if err != nil {
+		return nil, err
+	}
+	s, err := openFile(path)
+	if err != nil {
+		return nil, err
+	}
+	number, err := formatOf(s.db)
+	if err == nil && number != format {
+		err = errors.New("数据库还是更新前的格式，请先启动 Mio")
+	}
+	if err != nil {
+		s.Close()
+		return nil, explained(dir, err)
+	}
+	return s, nil
+}
+
+// Check tells whether this Mio can go on with the database in dir. Another one
+// may be running on it, and finds it as it was.
+func Check(dir string) error {
+	path, err := existing(dir)
+	if err != nil {
+		return err
+	}
+	s, err := openFile(path)
+	if err != nil {
+		return err
+	}
+	defer s.Close()
+	number, err := formatOf(s.db)
+	if err != nil || number == 0 || number == format {
+		return explained(dir, err)
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return explained(dir, err)
+	}
+	defer tx.Rollback()
+	return explained(dir, convert(tx, number))
+}
+
+// existing is the path of the database in dir, which has to be there. A
+// mistyped directory fails instead of getting an empty one.
+func existing(dir string) (string, error) {
+	path, err := filepath.Abs(filepath.Join(dir, dbFile))
+	if err != nil {
+		return "", err
+	}
+	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
+		return "", errors.New("数据目录中没有 Mio 的数据库，请检查 -data 参数")
+	} else if err != nil {
+		return "", explained(dir, err)
+	}
+	return path, nil
+}
+
+func openFile(path string) (*Store, error) {
 	db, err := sql.Open("sqlite", dataSource(path, url.Values{
 		"_pragma": {"busy_timeout(5000)", "journal_mode(WAL)", "foreign_keys(1)"},
 		"_txlock": {"immediate"},
@@ -172,15 +139,7 @@ func Open(dir string, create bool) (*Store, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
-	s := &Store{db: db, dir: filepath.Dir(path)}
-	if err := s.prepare(); err != nil {
-		db.Close()
-		return nil, explained(dir, err)
-	}
-	if create {
-		removeUnfinished(s.dir)
-	}
-	return s, nil
+	return &Store{db: db, dir: filepath.Dir(path)}, nil
 }
 
 // secureFile creates a database only its owner can read. SQLite gives the
@@ -197,68 +156,23 @@ func secureFile(path string) error {
 	return f.Close()
 }
 
-// prepare creates the tables of a new database, and refuses one it cannot
-// read.
-func (s *Store) prepare() error {
-	tx, err := s.db.Begin()
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	if empty, err := readable(tx); err != nil || !empty {
-		return err
-	}
-	if _, err := tx.Exec(schema + fmt.Sprintf(`PRAGMA user_version = %d`, format)); err != nil {
-		return err
-	}
-	return tx.Commit()
-}
-
-// readable refuses a database in another format, and tells whether there is
-// anything in it.
-func readable(q interface {
-	QueryRow(query string, args ...any) *sql.Row
-}) (empty bool, err error) {
-	var tables, number int
-	err = q.QueryRow(`SELECT (SELECT count(*) FROM sqlite_schema), user_version FROM pragma_user_version`).Scan(&tables, &number)
-	if err == nil && tables > 0 && number != format {
-		err = ErrFormat
-	}
-	return tables == 0, err
-}
-
-// Check tells whether this Mio can use the database in dir, which has to be
-// there. It is only read, so another Mio may be running on it.
-func Check(dir string) error {
-	path, err := filepath.Abs(filepath.Join(dir, dbFile))
-	if err != nil {
-		return err
-	}
-	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
-		return errors.New("数据目录中没有 Mio 的数据库，请检查 -data 参数")
-	} else if err != nil {
-		return explained(dir, err)
-	}
-	db, err := sql.Open("sqlite", dataSource(path, url.Values{"mode": {"ro"}, "_pragma": {"busy_timeout(5000)"}}))
-	if err != nil {
-		return err
-	}
-	defer db.Close()
-	_, err = readable(db)
-	return explained(dir, err)
-}
-
-// explained says who lacks the rights to the data directory, if that is why it
-// could not be used. In a container this is a user the host does not know,
-// while Docker creates the directory of a bind mount for root.
+// explained says what is wrong with the disk, or whose rights are missing, if
+// that is why the database could not be used.
 func explained(dir string, err error) error {
-	e, ok := errors.AsType[*sqlite.Error](err)
-	denied := ok && slices.Contains([]int{sqlite3.SQLITE_CANTOPEN, sqlite3.SQLITE_READONLY_DIRECTORY}, e.Code())
-	if !denied && !errors.Is(err, fs.ErrPermission) {
-		return err
+	if err == nil {
+		return nil
 	}
 	if abs, err := filepath.Abs(dir); err == nil {
 		dir = abs
+	}
+	code := codeOf(err)
+	switch {
+	case code&0xff == sqlite3.SQLITE_FULL, errors.Is(err, syscall.ENOSPC):
+		return fmt.Errorf("磁盘空间不足，无法写入数据目录 %s：%w", dir, err)
+	case code&0xff == sqlite3.SQLITE_CORRUPT, code&0xff == sqlite3.SQLITE_NOTADB:
+		return fmt.Errorf("数据库 %s 已损坏，请用备份替换它：%w", filepath.Join(dir, dbFile), err)
+	case code != sqlite3.SQLITE_CANTOPEN && code != sqlite3.SQLITE_READONLY_DIRECTORY && !errors.Is(err, fs.ErrPermission):
+		return err
 	}
 	user := ""
 	// Windows has no such numbers.
@@ -266,6 +180,14 @@ func explained(dir string, err error) error {
 		user = fmt.Sprintf(" %d:%d ", uid, os.Getgid())
 	}
 	return fmt.Errorf("当前用户%s不能读写数据目录 %s。请把这个目录（使用 Docker 时是挂载的主机目录）和其中的文件改为属于该用户：%w", user, dir, err)
+}
+
+// codeOf is what SQLite says went wrong, 0 if it was something else.
+func codeOf(err error) int {
+	if e, ok := errors.AsType[*sqlite.Error](err); ok {
+		return e.Code()
+	}
+	return 0
 }
 
 // dataSource names a database file for the driver.
@@ -300,6 +222,12 @@ var taken = map[string]NameTaken{
 	"UNIQUE constraint failed: index 'rulesets_name'": "规则库中已有同名的规则集",
 }
 
+// fullDisk is an ErrStorage that people can do something about.
+type fullDisk struct{}
+
+func (fullDisk) Error() string { return "磁盘空间不足，无法保存" }
+func (fullDisk) Unwrap() error { return ErrStorage }
+
 // Failed is the error for what a query failed with. Only the log says why.
 func Failed(err error) error {
 	switch {
@@ -318,6 +246,9 @@ func Failed(err error) error {
 		}
 	}
 	slog.Error("数据库操作失败", "error", err)
+	if codeOf(err)&0xff == sqlite3.SQLITE_FULL || errors.Is(err, syscall.ENOSPC) {
+		return fullDisk{}
+	}
 	return ErrStorage
 }
 

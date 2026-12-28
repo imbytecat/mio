@@ -32,7 +32,7 @@ func backup(args []string) error {
 	if err := stepDown(*dir); err != nil {
 		return err
 	}
-	st, err := store.Open(*dir, false)
+	st, err := store.OpenShared(*dir)
 	if err != nil {
 		return err
 	}

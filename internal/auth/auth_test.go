@@ -13,15 +13,12 @@ import (
 
 func newAuth(t *testing.T) *Auth {
 	t.Helper()
-	st, err := store.Open(t.TempDir(), true)
+	st, err := store.Open(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { st.Close() })
-	a, err := New(st.DB())
-	if err != nil {
-		t.Fatal(err)
-	}
+	a := New(st.DB())
 	t.Cleanup(a.Close)
 	return a
 }

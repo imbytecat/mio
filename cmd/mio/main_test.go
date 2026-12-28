@@ -40,7 +40,7 @@ func TestBackup(t *testing.T) {
 	if err := backup([]string{"-data", dir, to}); err == nil {
 		t.Error("there is nothing to back up")
 	}
-	running, err := store.Open(dir, true)
+	running, err := store.Open(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,7 +59,7 @@ func TestBackup(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer f.Close()
-	if counts, err := running.Restore(f); err != nil || counts.Profiles != 1 {
+	if counts, err := running.Restore(t.Context(), f); err != nil || counts.Profiles != 1 {
 		t.Errorf("%+v, %v", counts, err)
 	}
 }

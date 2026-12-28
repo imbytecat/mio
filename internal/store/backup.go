@@ -7,12 +7,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
 	"time"
 
-	"modernc.org/sqlite"
 	sqlite3 "modernc.org/sqlite/lib"
 )
 
@@ -20,19 +20,26 @@ var (
 	// ErrBackup is returned when a file given to Restore is not an intact
 	// database of Mio.
 	ErrBackup = errors.New("这不是 Mio 的备份文件")
-	// ErrBackupFormat is returned for a backup this Mio cannot read.
-	ErrBackupFormat = errors.New("备份来自其他版本的 Mio，请用那个版本恢复")
 	// ErrBackupData is returned when the tables of a backup do not load.
 	ErrBackupData = errors.New("备份已损坏，无法恢复")
 )
 
-// unfinished ends the names of the files a backup is written to or read
-// from. They are gone afterwards, unless Mio is killed. SQLite may leave its
-// own next to them then, with more in them than belongs into a backup.
+// A backup is a database that Mio can start with. It holds what the user made,
+// in these tables. Those with the password, sessions, keys, visits and
+// downloads are empty: restoring must neither log anyone out nor change the
+// password, and Mio downloads everything again.
+//
+// Listed in the order they can be inserted; deleting goes the other way.
+var backupTables = []string{"sources", "rulesets", "geo", "profiles", "versions", "devices"}
+
+// unfinished ends the names of the files a copy of the database is written to
+// or read from. They are gone afterwards, unless Mio is killed. SQLite may
+// leave its own next to them then, with more in them than belongs into a
+// backup.
 const unfinished = "*.tmp"
 
 func removeUnfinished(dir string) {
-	for _, name := range []string{"backup-", "restore-"} {
+	for _, name := range []string{"backup-", "restore-", "update-"} {
 		left, _ := filepath.Glob(filepath.Join(dir, name+unfinished+"*"))
 		for _, path := range left {
 			os.Remove(path)
@@ -40,50 +47,31 @@ func removeUnfinished(dir string) {
 	}
 }
 
-// BackupBeforeUpdate keeps a backup, as downloaded from the panel, next to
-// the database.
-func (s *Store) BackupBeforeUpdate() error {
-	path, err := s.Export()
+// vacuumInto writes a consistent copy of the database to a new temporary file
+// in the data directory.
+func (s *Store) vacuumInto(name string) (string, error) {
+	f, err := os.CreateTemp(s.dir, name+unfinished)
 	if err != nil {
-		return err
-	}
-	// Renamed once complete, so a failure keeps the previous one.
-	if err := os.Rename(path, filepath.Join(s.dir, "mio-before-update.sqlite")); err != nil {
-		os.Remove(path)
-		return Failed(err)
-	}
-	return nil
-}
-
-// A backup holds what the user made. Sessions, the password and the download
-// cache stay out: restoring must neither log anyone out nor change the
-// password, and Mio downloads the cache again.
-//
-// Listed in the order they can be inserted; deleting goes the other way.
-var backupTables = []string{"sources", "rulesets", "geo", "profiles", "versions", "devices"}
-
-// Counts is what a restore brought in.
-type Counts struct {
-	Profiles int `json:"profiles"`
-	Sources  int `json:"sources"`
-	RuleSets int `json:"ruleSets"`
-	Devices  int `json:"devices"`
-}
-
-// Export writes a consistent copy of the user data to a new temporary file
-// in the data directory and returns its path. The caller removes it.
-func (s *Store) Export() (string, error) {
-	f, err := os.CreateTemp(s.dir, "backup-"+unfinished)
-	if err != nil {
-		return "", Failed(err)
+		return "", err
 	}
 	path := f.Name()
 	f.Close()
 	// VACUUM INTO accepts an empty file and reads one snapshot, even in WAL mode.
-	if _, err = s.db.Exec(`VACUUM INTO ?`, path); err == nil {
-		err = stripBackup(path)
+	if _, err := s.db.Exec(`VACUUM INTO ?`, path); err != nil {
+		os.Remove(path)
+		return "", err
 	}
+	return path, nil
+}
+
+// Export writes a backup to a new temporary file in the data directory and
+// returns its path. The caller removes it.
+func (s *Store) Export() (string, error) {
+	path, err := s.vacuumInto("backup-")
 	if err != nil {
+		return "", Failed(err)
+	}
+	if err := stripBackup(path); err != nil {
 		os.Remove(path)
 		return "", Failed(err)
 	}
@@ -138,7 +126,8 @@ func replace(path, with string) error {
 	return os.Rename(to.Name(), path)
 }
 
-// stripBackup drops every table that is not user data and compacts the file.
+// stripBackup empties every table that is not for a backup, and compacts the
+// file.
 func stripBackup(path string) error {
 	db, err := sql.Open("sqlite", dataSource(path, nil))
 	if err != nil {
@@ -146,7 +135,7 @@ func stripBackup(path string) error {
 	}
 	defer db.Close()
 	db.SetMaxOpenConns(1)
-	rows, err := db.Query(`SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite\_%' ESCAPE '\'`)
+	rows, err := db.Query(`SELECT name FROM sqlite_schema WHERE type = 'table'`)
 	tables, err := all(rows, err, scanText)
 	if err != nil {
 		return err
@@ -155,15 +144,13 @@ func stripBackup(path string) error {
 		if slices.Contains(backupTables, name) {
 			continue
 		}
-		if _, err := db.Exec(`DROP TABLE "` + name + `"`); err != nil {
+		if _, err := db.Exec(`DELETE FROM "` + name + `"`); err != nil {
 			return err
 		}
 	}
-	// A single file, whatever journal mode the copy inherited.
-	if _, err := db.Exec(`PRAGMA journal_mode = DELETE`); err != nil {
-		return err
-	}
-	_, err = db.Exec(`VACUUM`)
+	// A single file, whatever journal mode the copy inherited, with nothing
+	// left of what was deleted.
+	_, err = db.Exec(firstAdmin + `PRAGMA journal_mode = DELETE; VACUUM`)
 	return err
 }
 
@@ -182,9 +169,9 @@ func (e *errReader) Read(p []byte) (int, error) {
 	return n, err
 }
 
-// received puts an upload into a file next to the database, and looks whether
-// it is a backup. An error from reading r is returned as it is.
-func (s *Store) received(r io.Reader) (path string, err error) {
+// received puts an upload into a file next to the database, and prepares it as
+// a backup. An error from reading r is returned as it is.
+func (s *Store) received(ctx context.Context, r io.Reader) (path string, err error) {
 	f, err := os.CreateTemp(s.dir, "restore-"+unfinished)
 	if err != nil {
 		return "", Failed(err)
@@ -209,21 +196,74 @@ func (s *Store) received(r io.Reader) (path string, err error) {
 	case !bytes.Equal(header[:n], []byte("SQLite format 3\x00")):
 		return "", ErrBackup
 	}
-	return f.Name(), checkBackup(f.Name())
+	return f.Name(), prepareBackup(ctx, f.Name())
+}
+
+// prepareBackup verifies that a file is an intact database of Mio, and
+// converts one of an older Mio.
+func prepareBackup(ctx context.Context, path string) error {
+	db, err := sql.Open("sqlite", dataSource(path, url.Values{"_pragma": {"trusted_schema(0)"}}))
+	if err != nil {
+		return Failed(err)
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	var verdict string
+	if err := db.QueryRowContext(ctx, `PRAGMA quick_check`).Scan(&verdict); err != nil || verdict != "ok" {
+		return ErrBackup
+	}
+	// Mio only makes tables of what is in them. Anything else can be made to
+	// run forever.
+	var tables, others int
+	if err := db.QueryRowContext(ctx, `SELECT
+  (SELECT count(*) FROM sqlite_schema WHERE type = 'table' AND name IN ('profiles', 'sources')),
+  (SELECT count(*) FROM sqlite_schema WHERE type NOT IN ('table', 'index'))
+    + (SELECT count(*) FROM pragma_table_list WHERE schema = 'main' AND type <> 'table')
+    + (SELECT count(*) FROM sqlite_schema AS t, pragma_table_xinfo(t.name) AS c WHERE t.type = 'table' AND c.hidden <> 0)`).
+		Scan(&tables, &others); err != nil || tables < 2 || others > 0 {
+		return ErrBackup
+	}
+	number, err := formatOf(db)
+	if err != nil {
+		return err
+	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return Failed(err)
+	}
+	defer tx.Rollback()
+	if err := convert(tx, number); err != nil && ofTheDisk(err) {
+		return Failed(err)
+	} else if err != nil {
+		return ErrBackupData
+	}
+	if err := tx.Commit(); err != nil {
+		return Failed(err)
+	}
+	// Leave a single file, whatever journal mode it came with.
+	_, err = db.Exec(`PRAGMA journal_mode = DELETE`)
+	return Failed(err)
+}
+
+// Counts is what a restore brought in.
+type Counts struct {
+	Profiles int `json:"profiles"`
+	Sources  int `json:"sources"`
+	RuleSets int `json:"ruleSets"`
+	Devices  int `json:"devices"`
 }
 
 // Restore replaces profiles, versions, devices and the library with those of
 // a backup in one transaction. Sessions, the password and downloads stay. An
 // error from reading r is returned as it is.
-func (s *Store) Restore(r io.Reader) (Counts, error) {
-	path, err := s.received(r)
+func (s *Store) Restore(ctx context.Context, r io.Reader) (Counts, error) {
+	path, err := s.received(ctx, r)
 	if err != nil {
 		return Counts{}, err
 	}
 	defer os.Remove(path)
 
 	// ATTACH belongs to one connection, so pin it.
-	ctx := context.Background()
 	conn, err := s.db.Conn(ctx)
 	if err != nil {
 		return Counts{}, Failed(err)
@@ -233,7 +273,7 @@ func (s *Store) Restore(r io.Reader) (Counts, error) {
 		return Counts{}, ErrBackup
 	}
 	// Detach before the file goes away; Windows cannot delete it while open.
-	defer conn.ExecContext(ctx, `DETACH DATABASE backup`)
+	defer conn.ExecContext(context.WithoutCancel(ctx), `DETACH DATABASE backup`)
 
 	tx, err := conn.BeginTx(ctx, nil)
 	if err != nil {
@@ -254,14 +294,23 @@ func (s *Store) Restore(r io.Reader) (Counts, error) {
 func takeOver(ctx context.Context, tx *sql.Tx) (Counts, error) {
 	var counts Counts
 	count := map[string]*int{"profiles": &counts.Profiles, "sources": &counts.Sources, "rulesets": &counts.RuleSets, "devices": &counts.Devices}
+	// Keys go with the profile they are for. Those of a profile the backup has
+	// as well come back.
+	if _, err := tx.ExecContext(ctx, `CREATE TEMP TABLE kept AS SELECT * FROM main.mcp_keys WHERE profile IS NOT NULL`); err != nil {
+		return counts, Failed(err)
+	}
 	for _, t := range slices.Backward(backupTables) {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM main.`+t); err != nil {
 			return counts, Failed(err)
 		}
 	}
 	for _, t := range backupTables {
-		res, err := tx.ExecContext(ctx, `INSERT INTO main.`+t+` SELECT * FROM backup.`+t)
-		if err != nil && ofTheDisk(err) {
+		var columns string
+		if err := tx.QueryRowContext(ctx, `SELECT group_concat(name, ', ') FROM pragma_table_info(?, 'main')`, t).Scan(&columns); err != nil {
+			return counts, Failed(err)
+		}
+		res, err := tx.ExecContext(ctx, `INSERT INTO main.`+t+`(`+columns+`) SELECT `+columns+` FROM backup.`+t)
+		if err != nil && (ofTheDisk(err) || ctx.Err() != nil) {
 			return counts, Failed(err)
 		} else if err != nil {
 			return counts, ErrBackupData
@@ -273,45 +322,16 @@ func takeOver(ctx context.Context, tx *sql.Tx) (Counts, error) {
 	}
 	// Editors still have what was there before open. Revisions beyond every
 	// one there has been keep them from saving over what was restored.
-	rev := time.Now().UnixMilli()
-	for _, query := range []string{`UPDATE main.profiles SET draft_rev = ?`, `UPDATE main.sources SET rev = ?`, `UPDATE main.rulesets SET rev = ?`} {
-		if _, err := tx.ExecContext(ctx, query, rev); err != nil {
-			return counts, Failed(err)
-		}
-	}
-	return counts, nil
+	_, err := tx.ExecContext(ctx, `
+INSERT INTO main.mcp_keys SELECT * FROM kept WHERE profile IN (SELECT id FROM main.profiles);
+DROP TABLE kept;
+UPDATE main.profiles SET draft_rev = ?1;
+UPDATE main.sources SET rev = ?1;
+UPDATE main.rulesets SET rev = ?1;`, time.Now().UnixMilli())
+	return counts, Failed(err)
 }
 
 // ofTheDisk tells a disk that takes no more from rows SQLite refuses.
 func ofTheDisk(err error) bool {
-	e, ok := errors.AsType[*sqlite.Error](err)
-	return ok && slices.Contains([]int{sqlite3.SQLITE_FULL, sqlite3.SQLITE_IOERR, sqlite3.SQLITE_READONLY}, e.Code()&0xff)
-}
-
-// checkBackup verifies that a file is an intact database of Mio, in the
-// format this one reads.
-func checkBackup(path string) error {
-	db, err := sql.Open("sqlite", dataSource(path, nil))
-	if err != nil {
-		return Failed(err)
-	}
-	defer db.Close()
-	db.SetMaxOpenConns(1)
-	var verdict string
-	if err := db.QueryRow(`PRAGMA quick_check`).Scan(&verdict); err != nil || verdict != "ok" {
-		return ErrBackup
-	}
-	rows, err := db.Query(`SELECT name FROM sqlite_schema WHERE type = 'table'`)
-	tables, err := all(rows, err, scanText)
-	if err != nil || !slices.Contains(tables, "profiles") || !slices.Contains(tables, "sources") {
-		return ErrBackup
-	}
-	if _, err := readable(db); err != nil {
-		return ErrBackupFormat
-	}
-	// Leave a single file, whatever journal mode it came with.
-	if _, err := db.Exec(`PRAGMA journal_mode = DELETE`); err != nil {
-		return Failed(err)
-	}
-	return nil
+	return slices.Contains([]int{sqlite3.SQLITE_FULL, sqlite3.SQLITE_IOERR, sqlite3.SQLITE_READONLY}, codeOf(err)&0xff)
 }

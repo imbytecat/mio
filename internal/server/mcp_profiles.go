@@ -129,7 +129,7 @@ func (t agentTools) listVersions(ctx context.Context, key auth.MCPKey, in profil
 	}
 	return agentVersions{Versions: mapSlice(reply.Versions, func(v *v1.VersionInfo) versionSummary {
 		out := versionSummary{Number: v.Number, Created: v.Created, Size: v.Size}
-		if key.Access >= auth.MCPRead {
+		if key.Access.Allows(auth.MCPRead) {
 			out.Note = v.Note
 		}
 		return out
@@ -215,7 +215,7 @@ func (t agentTools) resolve(ctx context.Context, key auth.MCPKey, in resolveArg)
 	}
 	res, err := t.config.Resolve(ctx, &v1.ResolveRequest{Text: text, Destination: in.Destination, Network: network})
 	if err != nil {
-		if key.Access == auth.MCPInspect {
+		if !key.Access.Allows(auth.MCPRead) {
 			return agentDecision{}, errors.New("无法测试分流，请检查要测试的地址或配置")
 		}
 		return agentDecision{}, err
@@ -228,7 +228,7 @@ func (t agentTools) resolve(ctx context.Context, key auth.MCPKey, in resolveArg)
 		out.Line = res.Match.Line
 	}
 	// Rules are part of the draft.
-	if key.Access >= auth.MCPRead {
+	if key.Access.Allows(auth.MCPRead) {
 		out.Rule, out.Group, out.Entry, out.Path = res.Match.GetRule(), res.Match.GetGroup(), res.Match.GetDetail(), res.Way
 		out.SubRules = res.Match.GetList()
 		first := func(list []*v1.RuleMatch) []agentWaiting {

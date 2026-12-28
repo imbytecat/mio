@@ -7,36 +7,31 @@ import (
 	"database/sql"
 	"encoding/base64"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/imbytecat/mio/internal/store"
 )
 
-// A NULL profile grants access to all profiles. Deleting a profile must
-// revoke scoped keys, never turn them into global ones.
-const mcpSchema = `
-CREATE TABLE IF NOT EXISTS mcp_keys(
-  id TEXT PRIMARY KEY,
-  name TEXT NOT NULL,
-  digest BLOB NOT NULL UNIQUE,
-  prefix TEXT NOT NULL,
-  access INTEGER NOT NULL CHECK (access BETWEEN 1 AND 4),
-  profile TEXT REFERENCES profiles(id) ON DELETE CASCADE,
-  created INTEGER NOT NULL,
-  expires INTEGER NOT NULL,
-  last_used INTEGER NOT NULL DEFAULT 0
-);
-`
-
-type MCPAccess int
+// MCPAccess is what an agent may do. Each includes those before it in access.
+type MCPAccess string
 
 const (
-	MCPInspect MCPAccess = 1
-	MCPRead    MCPAccess = 2
-	MCPEdit    MCPAccess = 3
-	MCPPublish MCPAccess = 4
+	MCPInspect MCPAccess = "inspect"
+	MCPRead    MCPAccess = "read"
+	MCPEdit    MCPAccess = "edit"
+	MCPPublish MCPAccess = "publish"
 )
+
+var access = []MCPAccess{MCPInspect, MCPRead, MCPEdit, MCPPublish}
+
+// Allows reports whether a key with this access may do what needs another. One
+// nobody knows allows nothing.
+func (a MCPAccess) Allows(needed MCPAccess) bool {
+	at := slices.Index(access, needed)
+	return at >= 0 && slices.Index(access, a) >= at
+}
 
 type MCPKey struct {
 	ID, Name, Prefix, ProfileID string
@@ -91,7 +86,7 @@ func (a *Auth) MCPKeys(ctx context.Context) ([]MCPKey, error) {
 }
 
 func (a *Auth) CreateMCPKey(ctx context.Context, name, profileID string, access MCPAccess, days int32) (MCPKey, string, error) {
-	if access < MCPInspect || access > MCPPublish || days < 0 || days > 365 {
+	if !access.Allows(MCPInspect) || days < 0 || days > 365 {
 		return MCPKey{}, "", ErrMCPKey
 	}
 	now := time.Now().Unix()
