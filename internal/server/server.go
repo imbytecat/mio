@@ -130,7 +130,9 @@ func (s *Server) Handler() http.Handler {
 		mux.ServeHTTP(w, r)
 	})))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		answer.ServeHTTP(w, logs.From(r, s.IPHeader))
+		r = logs.From(r, s.IPHeader)
+		r.Body = newBody(w, r)
+		answer.ServeHTTP(w, r)
 	})
 }
 
