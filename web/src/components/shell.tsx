@@ -70,7 +70,6 @@ import { Palette, usePalette } from './palette'
 import { goTo, levelOf, ProblemCount, useProblems } from './problems'
 import { openPublish, PublishDialog, usePublish } from './publish-dialog'
 import { Tester, useTester } from './tester'
-import { ThemeButton } from './theme-button'
 
 const navItem =
   'flex h-8 items-center gap-2.5 rounded-md px-2.5 text-[13.5px] text-muted-foreground transition-colors hover:bg-black/[0.035] hover:text-foreground dark:hover:bg-white/[0.045] [&_svg]:size-4 [&_svg]:opacity-80'
@@ -289,7 +288,6 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
       </nav>
       <div className="mx-3 flex shrink-0 items-center gap-1 border-t pt-2">
         <NavLinks pages={[SETTINGS_PAGE]} onNavigate={onNavigate} className="min-w-0 flex-1" />
-        <ThemeButton />
         <Tooltip content="退出登录">
           <Button
             variant="ghost"

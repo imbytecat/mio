@@ -13,6 +13,7 @@ import {
   WaypointsIcon,
 } from 'lucide-react'
 import type { ReactNode } from 'react'
+import { toast } from 'sonner'
 import { navigate } from 'wouter/use-browser-location'
 import { create } from 'zustand'
 
@@ -31,12 +32,12 @@ import { namedItems } from '@/lib/config'
 import { request, type Intent } from '@/lib/intent'
 import { LIBRARY_PAGES, MANAGE_PAGE, PAGES, SETTINGS_PAGES, type Page } from '@/lib/pages'
 import { queries } from '@/lib/query'
+import { cycleTheme, type Theme } from '@/lib/theme'
 import { modKey } from '@/lib/utils'
 import { redo, undo, useDirty, useDoc, useEditor } from '@/store/editor'
 
 import { openPublish } from './publish-dialog'
 import { useTester } from './tester'
-import { switchTheme } from './theme-button'
 
 export const usePalette = create<{ open: boolean; setOpen: (open: boolean) => void }>((set) => ({
   open: false,
@@ -77,6 +78,15 @@ function Group({ heading, entries }: { heading: string; entries: Entry[] }) {
     </CommandGroup>
   )
 }
+
+const THEME: Record<Theme, string> = {
+  system: '跟随系统外观',
+  light: '浅色外观',
+  dark: '深色外观',
+}
+
+/** Goes on to the next look, and says which that is: two of them may look the same. */
+const switchTheme = () => toast(THEME[cycleTheme()], { id: 'theme', duration: 1500 })
 
 function go(path: string, intent?: Intent) {
   navigate(path)
