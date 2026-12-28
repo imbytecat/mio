@@ -56,7 +56,7 @@ docker compose pull && docker compose up -d
 
 不使用 Docker 时，在“设置 → 系统信息”中安装更新。
 
-镜像标签 `latest` 对应最新的正式版，`7`、`7.0` 固定主版本或次版本，`nightly` 对应 `main` 分支的最新构建（也可以[下载程序](https://github.com/imbytecat/mio/releases/tag/nightly)）。
+镜像标签 `latest` 对应最新的正式版，`7`、`7.1` 固定主版本或次版本，`nightly` 对应 `main` 分支的最新构建（也可以[下载程序](https://github.com/imbytecat/mio/releases/tag/nightly)）。
 
 更新前建议在“设置 → 常规”中下载备份。不同版本的数据格式可能不同，格式不同时 Mio 不会启动，也不会改动数据，换回原来的版本即可：
 
