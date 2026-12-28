@@ -104,19 +104,13 @@ const perHost = 4
 func New(ctx context.Context, s *store.Store, client *http.Client) *Fetcher {
 	own := *client
 	own.CheckRedirect = redirected
+	if own.Transport == nil {
+		own.Transport = http.DefaultTransport
+	}
+	if t, ok := own.Transport.(*http.Transport); ok {
+		own.Transport = newTransport(t)
+	}
 	return &Fetcher{store: s, client: &own, ctx: ctx, flights: map[string]*flight{}}
-}
-
-// redirected follows a redirect. net/http tells the next server the address
-// that sent there, and the token in that is nobody else's business.
-func redirected(r *http.Request, via []*http.Request) error {
-	if len(via) == 10 {
-		return errors.New("重定向次数过多")
-	}
-	if via[0].Header.Get("Referer") == "" {
-		r.Header.Del("Referer")
-	}
-	return nil
 }
 
 // Wait returns when no download uses the store any more. Nobody may ask for
@@ -386,14 +380,14 @@ func (f *Fetcher) clientFor(proxy string) (*http.Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	base, ok := f.client.Transport.(*http.Transport)
-	if !ok {
-		base = http.DefaultTransport.(*http.Transport)
+	base := http.DefaultTransport.(*http.Transport)
+	if own, ok := f.client.Transport.(*transport); ok {
+		base = own.Transport
 	}
 	t := base.Clone()
 	t.Proxy = http.ProxyURL(u)
 	c := *f.client
-	c.Transport = t
+	c.Transport = newTransport(t)
 	actual, _ := f.proxied.LoadOrStore(proxy, &c)
 	return actual.(*http.Client), nil
 }
@@ -427,7 +421,7 @@ func (f *Fetcher) download(ctx context.Context, req download.Request) (response,
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout(req.Kind))
 	defer cancel()
-	r, err := http.NewRequestWithContext(ctx, http.MethodGet, req.URL, nil)
+	r, err := http.NewRequestWithContext(context.WithValue(ctx, hopKey{}, &hop{}), http.MethodGet, req.URL, nil)
 	if err != nil {
 		return response{}, errors.New("地址格式有误")
 	}
@@ -477,7 +471,7 @@ func (f *Fetcher) download(ctx context.Context, req download.Request) (response,
 	if len(body) == 0 {
 		return res, errors.New("服务器没有返回内容")
 	}
-	res.body, res.info, res.title = body, resp.Header.Get("Subscription-Userinfo"), titleOf(resp.Header)
+	res.body, res.info, res.title = body, usageOf(resp.Header), titleOf(resp.Header)
 	return res, nil
 }
 

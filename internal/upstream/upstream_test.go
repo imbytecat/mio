@@ -86,30 +86,6 @@ func TestFetchKeepsTheLastGoodCopy(t *testing.T) {
 	}
 }
 
-func TestRedirectsKeepTheAddressSecret(t *testing.T) {
-	var referer atomic.Value
-	next := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		referer.Store(r.Referer())
-		w.Write([]byte("ok"))
-	}))
-	defer next.Close()
-	first := httptest.NewServer(http.RedirectHandler(next.URL+"/list", http.StatusFound))
-	defer first.Close()
-	f := newFetcher(t)
-	for _, own := range []string{"", "https://panel.example.com/"} {
-		req := download.Request{Kind: download.Nodes, URL: first.URL + "/sub?token=secret"}
-		if own != "" {
-			req.Header = http.Header{"Referer": {own}}
-		}
-		if _, err := f.Fetch(t.Context(), req); err != nil {
-			t.Fatal(err)
-		}
-		if got := referer.Load(); got != own {
-			t.Errorf("the next server hears of %q, want %q", got, own)
-		}
-	}
-}
-
 func TestHangingHostsHoldUpNoOthers(t *testing.T) {
 	asked, release := make(chan struct{}, 2*perHost), make(chan struct{})
 	hangs := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {

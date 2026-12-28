@@ -2,8 +2,10 @@ package upstream
 
 import (
 	"encoding/base64"
+	"math"
 	"mime"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/imbytecat/mio/internal/clientinfo"
@@ -29,6 +31,26 @@ func titleOf(h http.Header) string {
 		}
 	}
 	return clientinfo.Clean(title, maxTitle)
+}
+
+// usageOf is what a subscription says about its traffic and expiry, as devices
+// get it: nothing but the numbers clients know.
+func usageOf(h http.Header) string {
+	said := map[string]string{}
+	for part := range strings.SplitSeq(h.Get("Subscription-Userinfo"), ";") {
+		key, value, _ := strings.Cut(part, "=")
+		// Some have it as 1.5E+10.
+		if n, err := strconv.ParseFloat(strings.TrimSpace(value), 64); err == nil && n >= 0 && n < math.MaxInt64 {
+			said[strings.ToLower(strings.TrimSpace(key))] = strconv.FormatInt(int64(n), 10)
+		}
+	}
+	var out []string
+	for _, key := range []string{"upload", "download", "total", "expire"} {
+		if n, ok := said[key]; ok {
+			out = append(out, key+"="+n)
+		}
+	}
+	return strings.Join(out, "; ")
 }
 
 // Title is what the copy of a download calls itself; "" when that is nothing,

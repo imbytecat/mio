@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net/netip"
 	"net/textproto"
 	"net/url"
 	"slices"
@@ -66,6 +67,17 @@ func (r Request) Way() string {
 func ValidURL(s string) bool {
 	u, err := url.Parse(s)
 	return err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != ""
+}
+
+// carrier are the addresses that providers, and networks such as Tailscale, use
+// on the inside.
+var carrier = netip.MustParsePrefix("100.64.0.0/10")
+
+// Private reports whether an address is that of the machine itself, or of
+// something in its own networks.
+func Private(ip netip.Addr) bool {
+	ip = ip.Unmap()
+	return ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsUnspecified() || carrier.Contains(ip)
 }
 
 // ParseProxy checks the address of a download proxy.

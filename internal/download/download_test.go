@@ -1,6 +1,9 @@
 package download
 
-import "testing"
+import (
+	"net/netip"
+	"testing"
+)
 
 func TestRequestKey(t *testing.T) {
 	base := Request{Kind: Nodes, URL: "https://example.com/sub"}
@@ -41,6 +44,20 @@ func TestParseProxy(t *testing.T) {
 	for _, bad := range []string{"127.0.0.1:7890", "ftp://h:21", "http://", "socks5:/h"} {
 		if _, err := ParseProxy(bad); err == nil {
 			t.Errorf("%s accepted", bad)
+		}
+	}
+}
+
+func TestPrivate(t *testing.T) {
+	for ip, want := range map[string]bool{
+		"127.0.0.1": true, "::1": true, "0.0.0.0": true, "::": true, "10.1.2.3": true, "192.168.1.1": true, "169.254.169.254": true, "fe80::1": true,
+		"fd00::1": true, "100.100.100.100": true, "::ffff:192.168.1.1": true,
+		"1.1.1.1": false, "2606:4700::1111": false, "100.128.0.1": false,
+		// What a proxy on the way has names resolve to.
+		"198.18.0.5": false,
+	} {
+		if got := Private(netip.MustParseAddr(ip)); got != want {
+			t.Errorf("%s: %v", ip, got)
 		}
 	}
 }

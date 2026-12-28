@@ -51,3 +51,17 @@ func TestTitles(t *testing.T) {
 		t.Errorf("after the download: %q", got)
 	}
 }
+
+func TestUsage(t *testing.T) {
+	for said, want := range map[string]string{
+		"":  "",
+		"x": "",
+		"upload=1; download=2; total=3; expire=4": "upload=1; download=2; total=3; expire=4",
+		"Total=1.5e+10;expire=;upload=-1":         "total=15000000000",
+		"total=3; expire=NaN; url=http://a.test":  "total=3",
+	} {
+		if got := usageOf(http.Header{"Subscription-Userinfo": {said}}); got != want {
+			t.Errorf("%q: %q, want %q", said, got, want)
+		}
+	}
+}

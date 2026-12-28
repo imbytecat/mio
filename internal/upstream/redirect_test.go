@@ -1,0 +1,169 @@
+package upstream
+
+import (
+	"context"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"sync/atomic"
+	"testing"
+
+	"github.com/imbytecat/mio/internal/download"
+)
+
+// seen is a server that remembers the last request it got.
+func seen(t *testing.T) (srv *httptest.Server, last func() http.Header) {
+	t.Helper()
+	var got atomic.Pointer[http.Header]
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got.Store(&r.Header)
+		w.Write([]byte("proxies: []\n"))
+	}))
+	t.Cleanup(srv.Close)
+	return srv, func() http.Header {
+		if h := got.Swap(nil); h != nil {
+			return *h
+		}
+		return nil
+	}
+}
+
+func redirectTo(t *testing.T, address string, serve func(http.Handler) *httptest.Server) *httptest.Server {
+	t.Helper()
+	srv := serve(http.RedirectHandler(address, http.StatusFound))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func TestRedirectsKeepTheAddressSecret(t *testing.T) {
+	next, last := seen(t)
+	first := redirectTo(t, next.URL+"/list", httptest.NewServer)
+	f := newFetcher(t)
+	for _, own := range []string{"", "https://panel.example.com/"} {
+		req := download.Request{Kind: download.Nodes, URL: first.URL + "/sub?token=secret"}
+		if own != "" {
+			req.Header = http.Header{"Referer": {own}}
+		}
+		if _, err := f.Fetch(t.Context(), req); err != nil {
+			t.Fatal(err)
+		}
+		if got := last().Get("Referer"); got != own {
+			t.Errorf("the next server hears of %q, want %q", got, own)
+		}
+	}
+}
+
+func TestRedirectsKeepHeadersSecret(t *testing.T) {
+	next, last := seen(t)
+	mine := http.Header{"Authorization": {"Bearer secret"}, "X-Token": {"secret"}, "Referer": {"https://a.test/"}, "User-Agent": {"mine"}}
+	secure := redirectTo(t, next.URL, httptest.NewTLSServer)
+	f := New(t.Context(), newFetcher(t).store, secure.Client())
+	for name, c := range map[string]struct {
+		url  string
+		kept bool
+	}{
+		"same host":  {redirectTo(t, next.URL, httptest.NewServer).URL, true},
+		"other host": {redirectTo(t, strings.Replace(next.URL, "127.0.0.1", "localhost", 1), httptest.NewServer).URL, false},
+		"in clear":   {secure.URL, false},
+	} {
+		if _, err := f.Fetch(t.Context(), download.Request{Kind: download.Nodes, URL: c.url, Header: mine}); err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		got := last()
+		if got.Get("User-Agent") != "mine" {
+			t.Errorf("%s: another User-Agent: %v", name, got)
+		}
+		for _, key := range []string{"Authorization", "X-Token", "Referer"} {
+			if (got.Get(key) != "") != c.kept {
+				t.Errorf("%s: %s is %q", name, key, got.Get(key))
+			}
+		}
+	}
+	for _, c := range []struct {
+		from, to string
+		want     bool
+	}{
+		{"https://a.test/x", "https://A.test:8443/y", false},
+		{"http://a.test", "https://cdn.a.test", false},
+		{"https://cdn.a.test", "https://a.test", true},
+		{"https://a.test", "https://ba.test", true},
+		{"https://a.test", "http://a.test", true},
+	} {
+		from, _ := url.Parse(c.from)
+		to, _ := url.Parse(c.to)
+		if got := elsewhere(from, to); got != c.want {
+			t.Errorf("%s to %s: %v", c.from, c.to, got)
+		}
+	}
+}
+
+// far is a connection to a server that looks as if it was on the internet.
+type far struct{ net.Conn }
+
+func (far) RemoteAddr() net.Addr { return &net.TCPAddr{IP: net.ParseIP("203.0.113.7"), Port: 80} }
+
+func TestRedirectsStayOutside(t *testing.T) {
+	inside, last := seen(t)
+	hostile := redirectTo(t, inside.URL+"/reboot", httptest.NewServer)
+	named := redirectTo(t, "http://inside.test/reboot", httptest.NewServer)
+	outside := redirectTo(t, "http://news.test/", httptest.NewServer)
+	twice := redirectTo(t, "http://hostile.test/", httptest.NewServer)
+	names := map[string]string{"hostile.test:80": hostile.URL, "named.test:80": named.URL, "twice.test:80": twice.URL, "outside.test:80": outside.URL, "news.test:80": inside.URL}
+	base := &http.Transport{DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
+		if address == "inside.test:80" {
+			// Its name does not tell.
+			return new(net.Dialer).DialContext(ctx, network, strings.TrimPrefix(inside.URL, "http://"))
+		}
+		to, isFar := names[address]
+		if !isFar {
+			return new(net.Dialer).DialContext(ctx, network, address)
+		}
+		conn, err := new(net.Dialer).DialContext(ctx, network, strings.TrimPrefix(to, "http://"))
+		return far{conn}, err
+	}}
+	f := New(t.Context(), newFetcher(t).store, &http.Client{Transport: base})
+	fetch := func(address, proxy string) error {
+		_, err := f.Fetch(t.Context(), download.Request{Kind: download.Nodes, URL: address, Proxy: proxy})
+		return err
+	}
+	// Someone may have an address inside, and the connection to it is there
+	// still.
+	if err := fetch(inside.URL, ""); err != nil || last() == nil {
+		t.Fatal(err)
+	}
+	for _, address := range []string{"http://hostile.test/", "http://named.test/", "http://twice.test/"} {
+		if err := fetch(address, ""); err == nil || err.Error() != "无法连接：服务器重定向到了内网地址" || last() != nil {
+			t.Errorf("%s: %v", address, err)
+		}
+	}
+	for _, address := range []string{"http://outside.test/", hostile.URL, named.URL} {
+		if err := fetch(address, ""); err != nil || last() == nil {
+			t.Errorf("%s: %v", address, err)
+		}
+	}
+
+	// A proxy on the same machine gets everywhere, too.
+	var asked atomic.Int32
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked.Add(1)
+		switch r.Host {
+		case "sub.test":
+			http.Redirect(w, r, "http://"+r.URL.Path[1:]+"/", http.StatusFound)
+		default:
+			w.Write([]byte("proxies: []\n"))
+		}
+	}))
+	defer proxy.Close()
+	for to, want := range map[string]int32{"192.168.1.1": 1, "localhost": 1, "nas": 1, "[::1]:81": 1, "other.test": 2} {
+		asked.Store(0)
+		if err := fetch("http://sub.test/"+to, proxy.URL); asked.Load() != want || (err == nil) != (want == 2) {
+			t.Errorf("%s through a proxy: %d requests, %v", to, asked.Load(), err)
+		}
+	}
+	if err := fetch("http://192.168.1.1/list", proxy.URL); err != nil {
+		t.Errorf("an address someone typed: %v", err)
+	}
+}

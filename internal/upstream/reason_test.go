@@ -67,7 +67,7 @@ func TestReasons(t *testing.T) {
 		dead:      "无法连接环境变量指定的代理：连接被拒绝",
 		proxy.URL: "通过环境变量指定的代理无法连接：代理需要用户名和密码",
 	} {
-		f.client = named(proxy)
+		f = New(t.Context(), f.store, named(proxy))
 		if _, err := f.Fetch(t.Context(), download.Request{Kind: download.Nodes, URL: "https://sub.invalid/x?token=secret"}); err == nil || err.Error() != want {
 			t.Errorf("%v, want %s", err, want)
 		}

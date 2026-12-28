@@ -33,11 +33,7 @@ var saying = []struct{ text, reason string }{
 
 // proxyOf is the proxy a client sends a request through, if any.
 func proxyOf(client *http.Client, r *http.Request) *url.URL {
-	from := client.Transport
-	if from == nil {
-		from = http.DefaultTransport
-	}
-	if t, ok := from.(*http.Transport); ok && t.Proxy != nil {
+	if t, ok := client.Transport.(*transport); ok && t.Proxy != nil {
 		proxy, _ := t.Proxy(r)
 		return proxy
 	}
