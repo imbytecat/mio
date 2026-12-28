@@ -105,11 +105,7 @@ function Way({
         <Badge variant="outline">{isGroupType(type) ? TYPE_INFO[type].label : '类型未知'}</Badge>
         {list && (
           <span className="text-xs text-muted-foreground">
-            {memberCount(list) > 0
-              ? `${formatCount(memberCount(list))} 个成员`
-              : list.fallback || list.pending?.length
-                ? '没有成员'
-                : '没有成员，直接连接'}
+            {memberCount(list) > 0 ? `${formatCount(memberCount(list))} 个成员` : '没有成员'}
             {downloading.length > 0 && `，${quotedFew(downloading, '个来源')}正在下载`}
             {unseen.length > 0 && `，${quotedFew(unseen, '个来源')}的节点无法读取`}
           </span>
@@ -133,9 +129,11 @@ function Way({
         <div className="flex gap-2 pl-1">
           <CornerDownRightIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
           <div className="grid gap-1">
-            <span className="text-xs text-muted-foreground">
-              {list?.fallback ? '备用出口' : type === 'select' ? '默认成员' : '唯一成员'}
-            </span>
+            {members.length > 0 && (
+              <span className="text-xs text-muted-foreground">
+                {list?.fallback ? '备用出口' : type === 'select' ? '默认成员' : '唯一成员'}
+              </span>
+            )}
             <Way way={rest} doc={doc} found={found} live={live} />
           </div>
         </div>

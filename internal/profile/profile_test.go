@@ -1104,7 +1104,7 @@ rules: ["MATCH,X", "MATCH,REJECT"]
 		{"Library", "skipped", "“Lib”没有开启 UDP", nil},
 		{"Late", "taken", "", []string{"Late"}},
 		{"Off", "skipped", "“Off”禁用了 UDP", nil},
-		{"Empty", "taken", "", []string{"Empty"}},
+		{"Empty", "taken", "", []string{"Empty", "DIRECT"}},
 		{"Round", "unknown", "“Round”的部分成员不支持 UDP", nil},
 	} {
 		c.Rules[0].Outbound = tc.outbound

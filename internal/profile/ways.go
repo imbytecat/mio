@@ -14,10 +14,12 @@ type ways struct {
 	deaf map[string]deaf
 }
 
-// crossing is a group.
+// crossing is a group. An empty one has no members and does not wait for any:
+// Mio writes DIRECT in their place.
 type crossing struct {
 	typ, selected string
 	members       []string
+	empty         bool
 	disableUDP    bool
 }
 
@@ -36,7 +38,8 @@ func (p *Placed) ways() ways {
 		}
 	}
 	for _, g := range p.Groups {
-		w.groups[g.Name] = crossing{g.Type, g.Selected, p.Members[g.Name].Members, g.DisableUDP}
+		m := p.Members[g.Name]
+		w.groups[g.Name] = crossing{g.Type, g.Selected, m.Members, len(m.Members)+len(m.Pending) == 0, g.DisableUDP}
 	}
 	for _, own := range p.Proxies {
 		add(own.Name, own.Spec)
@@ -56,12 +59,16 @@ func (w ways) from(outbound string) []string {
 	way := []string{outbound}
 	for {
 		g := w.groups[way[len(way)-1]]
-		if len(g.members) == 0 || g.typ != "select" && len(g.members) > 1 {
+		var next string
+		switch {
+		case g.empty:
+			next = "DIRECT"
+		case len(g.members) == 0, g.typ != "select" && len(g.members) > 1:
 			return way
-		}
-		next := g.members[0]
-		if g.typ == "select" && slices.Contains(g.members, g.selected) {
+		case g.typ == "select" && slices.Contains(g.members, g.selected):
 			next = g.selected
+		default:
+			next = g.members[0]
 		}
 		if slices.Contains(way, next) {
 			return way
