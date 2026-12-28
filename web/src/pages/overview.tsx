@@ -225,8 +225,9 @@ function Stat({
 }: {
   href: string
   label: string
+  /** Undefined as long as it is not known. */
   value: number | undefined
-  /** Undefined for what is not known yet. */
+  /** What the number does not tell, if there is anything. */
   note: string | undefined
   attention?: boolean
 }) {
@@ -276,9 +277,10 @@ function Numbers() {
   const states = ruleSets.map((name) => inspection?.ruleSets[name])
   const failed = states.filter(unavailable).length
   const pending = states.filter((s) => s?.status === 'pending').length
+  const sets = ruleSets.length + ownSets
 
   return (
-    <Card className="grid grid-cols-2 gap-px overflow-hidden bg-border sm:grid-cols-4">
+    <Card className="grid grid-cols-2 gap-px overflow-hidden bg-border max-sm:[&>:last-child:nth-child(odd)]:col-span-2 sm:auto-cols-fr sm:grid-flow-col sm:grid-cols-none">
       <Stat
         href="/proxies"
         label="节点"
@@ -289,7 +291,7 @@ function Numbers() {
         href="/groups"
         label="策略组"
         value={groups.length}
-        note={inspection ? (empty > 0 ? `${empty} 个没有成员` : '都有成员') : undefined}
+        note={empty > 0 ? `${empty} 个没有成员` : undefined}
       />
       <Stat
         href="/rules"
@@ -297,25 +299,23 @@ function Numbers() {
         value={rules}
         note={final?.type === 'MATCH' ? `其余使用“${final.outbound}”` : '其余直连'}
       />
-      <Stat
-        href="/rules"
-        label="规则集"
-        value={ruleSets.length + ownSets}
-        note={
-          failed > 0
-            ? `${failed} 个无法读取`
-            : ownSets > 0
-              ? `${ownSets} 个直接写在配置里`
-              : pending > 0
-                ? `${pending} 个正在下载`
-                : ruleSets.length === 0
-                  ? '未使用'
-                  : inspection
-                    ? '已就绪'
-                    : undefined
-        }
-        attention={failed > 0 || ownSets > 0}
-      />
+      {sets > 0 && (
+        <Stat
+          href="/rules"
+          label="规则集"
+          value={sets}
+          note={
+            failed > 0
+              ? `${failed} 个无法读取`
+              : ownSets > 0
+                ? `${ownSets} 个直接写在配置里`
+                : pending > 0
+                  ? `${pending} 个正在下载`
+                  : undefined
+          }
+          attention={failed > 0 || ownSets > 0}
+        />
+      )}
     </Card>
   )
 }
