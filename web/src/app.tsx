@@ -9,7 +9,7 @@ import { Awaiting } from './components/ui/awaiting'
 import { ConfirmHost } from './components/ui/confirm'
 import { ErrorBoundary } from './components/ui/error-boundary'
 import { TooltipProvider } from './components/ui/menu'
-import { setUnauthorizedHandler } from './lib/api'
+import { setUnauthorizedHandler, setUpdatedHandler } from './lib/api'
 import { lastProfile } from './lib/last-profile'
 import { MANAGE_PAGE, RULE_SETS_PAGE, SETTINGS_PAGE, SOURCES_PAGE, type Page } from './lib/pages'
 import { queries, queryClient, setAuthenticated } from './lib/query'
@@ -26,6 +26,18 @@ import { SourcesPage } from './pages/sources'
 import { flush } from './store/editor'
 
 setUnauthorizedHandler(() => void setAuthenticated(false))
+
+setUpdatedHandler(() => {
+  const reload = () => location.reload()
+  // Whoever installs an update waits for it there, and has nothing to lose.
+  if (location.pathname === '/settings/system') reload()
+  else {
+    toast.info('Mio 已更新', {
+      duration: Infinity,
+      action: { label: '重新加载', onClick: reload },
+    })
+  }
+})
 
 /** Sends "/" to a profile, or to onboarding when there is none. */
 function Home() {

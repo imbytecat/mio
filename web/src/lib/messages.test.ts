@@ -14,7 +14,14 @@ import { RuleSetSchema } from '@/gen/mio/v1/rule_set_pb'
 import { SourceSchema, SourceStatus, DropReason } from '@/gen/mio/v1/source_pb'
 import { LogLevel, WatchLogsResponseSchema } from '@/gen/mio/v1/system_pb'
 
-import { api, draftConflict, errorMessage, publishDiagnostics, setUnauthorizedHandler } from './api'
+import {
+  api,
+  draftConflict,
+  errorMessage,
+  publishDiagnostics,
+  setUnauthorizedHandler,
+  setUpdatedHandler,
+} from './api'
 import {
   inspection,
   logPage,
@@ -156,6 +163,7 @@ describe('Connect-Web transport', () => {
   afterEach(() => {
     vi.unstubAllGlobals()
     setUnauthorizedHandler(() => {})
+    setUpdatedHandler(() => {})
   })
   it('uses binary messages and a typed template selection with an empty source list', async () => {
     const fetch = vi.fn(async (url: string, init: RequestInit) => {
@@ -195,5 +203,20 @@ describe('Connect-Web transport', () => {
     expect(expired).not.toHaveBeenCalled()
     await expect(api.profiles()).rejects.toMatchObject({ code: Code.Unauthenticated })
     expect(expired).toHaveBeenCalledTimes(1)
+  })
+  it('notices that the server has another panel, even from what it cannot read', async () => {
+    const updated = vi.fn()
+    setUpdatedHandler(updated)
+    const answered = async (headers: Record<string, string>) => {
+      vi.stubGlobal('fetch', async () => new Response('?', { headers }))
+      await expect(api.system()).rejects.toThrow()
+      return updated.mock.calls.length
+    }
+    expect(await answered({ 'Mio-Panel': 'one' })).toBe(0)
+    // As from a proxy, while Mio restarts.
+    expect(await answered({})).toBe(0)
+    expect(await answered({ 'Mio-Panel': 'one' })).toBe(0)
+    expect(await answered({ 'Mio-Panel': 'two' })).toBe(1)
+    expect(await answered({ 'Mio-Panel': 'two' })).toBe(1)
   })
 })

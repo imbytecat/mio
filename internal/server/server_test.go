@@ -781,6 +781,10 @@ func TestPanelAndHeaders(t *testing.T) {
 			t.Errorf("%s: %d", path, resp.StatusCode)
 		}
 	}
+	other := New(t.Context(), nil, nil, nil, fstest.MapFS{"index.html": {Data: []byte("<title>Mio</title>")}}, nil)
+	if resp, _ := f.get("/api/nothing"); resp.Header.Get("Mio-Panel") != f.server.panel || f.server.panel == other.panel {
+		t.Errorf("which panel there is: %v, another one: %s", resp.Header, other.panel)
+	}
 }
 
 // Devices are shown the traffic and expiry of the subscription the profile

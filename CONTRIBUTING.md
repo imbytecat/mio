@@ -47,4 +47,5 @@ Mio 不依赖 [Mihomo](https://github.com/MetaCubeX/mihomo) 的代码：它读�
 - `SaveDraft` 和 `Publish` 要求给出所依据的修订号，草稿已被修改时返回 `ABORTED` 和 `DraftConflict`。
 - 配置有错误时，`Publish`、`CreateDevice` 和 `UpdateDevice` 返回 `FAILED_PRECONDITION` 和 `PublishDiagnostics`。
 - 设备的配置（`/sub/{token}`）、GEO 数据库（`/sub/{token}/geo/{name}`）和备份（`/api/backup`）通过普通的 HTTP 传输。
+- 每个响应的 `Mio-Panel` 头标明服务端带的是哪一份面板。Mio 更新后，还开着的旧面板由此发现变化，提示重新加载。
 - MCP 位于 `/mcp`，它的工具在进程内调用同一套接口。

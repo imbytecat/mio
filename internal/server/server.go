@@ -4,6 +4,8 @@ package server
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"io/fs"
 	"log/slog"
 	"net/http"
@@ -26,6 +28,9 @@ type Server struct {
 	library *library.Library
 	auth    *auth.Auth
 	web     fs.FS
+	// panel is the digest of the page that names all scripts of the panel, so
+	// it tells one panel from another.
+	panel string
 	// adopting lets one config at a time move to the library, so that equal
 	// entries of several become one.
 	adopting sync.Mutex
@@ -50,7 +55,9 @@ const maxFiles = 64 << 20
 const maxWriting = 2
 
 func New(ctx context.Context, st *store.Store, lib *library.Library, a *auth.Auth, web fs.FS, updates *update.Manager) *Server {
-	return &Server{store: st, library: lib, auth: a, web: web, files: cache.New(maxFiles), writing: make(chan struct{}, maxWriting), patience: patience,
+	page, _ := fs.ReadFile(web, "index.html")
+	digest := sha256.Sum256(page)
+	return &Server{store: st, library: lib, auth: a, web: web, panel: hex.EncodeToString(digest[:8]), files: cache.New(maxFiles), writing: make(chan struct{}, maxWriting), patience: patience,
 		updates: updates, started: time.Now(), done: ctx.Done(), strangers: logs.NewSparing()}
 }
 
@@ -90,6 +97,9 @@ func (s *Server) Handler() http.Handler {
 		h.Set("Referrer-Policy", "no-referrer")
 		if strings.HasPrefix(r.URL.Path, "/api/") {
 			h.Set("Cache-Control", "no-store")
+			// A panel that stays open while Mio is updated learns from it that
+			// there is another one, even if it can read nothing else anymore.
+			h.Set("Mio-Panel", s.panel)
 			r = r.WithContext(context.WithValue(r.Context(), originKey{}, origin(r)))
 		}
 		mux.ServeHTTP(w, r)

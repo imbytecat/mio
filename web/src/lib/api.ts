@@ -26,6 +26,24 @@ export function setUnauthorizedHandler(fn: () => void) {
   onUnauthorized = fn
 }
 
+let onUpdated: () => void = () => {}
+/** Sets what to do once the server has another panel than the one that is open. */
+export function setUpdatedHandler(fn: () => void) {
+  onUpdated = fn
+}
+
+/** Which panel the server has. */
+let panel: string | null = null
+
+/** A server of another version may answer what cannot be read here, but it always says which panel it has. */
+const request: typeof fetch = async (...args) => {
+  const res = await fetch(...args)
+  const before = panel
+  panel = res.headers.get('Mio-Panel') ?? before
+  if (before && panel !== before) onUpdated()
+  return res
+}
+
 /** How often someone signed in here. */
 let logins = 0
 
@@ -110,6 +128,7 @@ const transport = createConnectTransport({
   baseUrl: '/api',
   useBinaryFormat: true,
   interceptors: [sessionInterceptor],
+  fetch: request,
 })
 const auth = createClient(SessionService, transport)
 const keys = createClient(McpKeyService, transport)

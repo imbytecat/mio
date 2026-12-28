@@ -1,7 +1,7 @@
 import { Code } from '@connectrpc/connect'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { ArrowUpRightIcon, CopyIcon, DownloadIcon, RefreshCwIcon } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 
 import logo from '@/assets/mio.svg'
 import { Awaiting } from '@/components/ui/awaiting'
@@ -159,14 +159,6 @@ export function System() {
   }, [system.isError])
   const elapsed = Math.max(0, Math.floor((now - system.dataUpdatedAt) / 1000))
   const info = system.data && { ...system.data, uptime: system.data.uptime + elapsed }
-
-  // After an update, the open panel is that of the version before.
-  const version = info?.version
-  const opened = useRef(version)
-  useEffect(() => {
-    opened.current ??= version
-    if (version !== opened.current) window.location.reload()
-  }, [version])
 
   if (!info) return <Awaiting of={system} className="py-16" />
 
