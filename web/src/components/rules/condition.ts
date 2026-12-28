@@ -113,19 +113,18 @@ export function isLine(text: string): boolean {
   )
 }
 
-/**
- * What a name or an address may mean to match. Preserve the exact host: a broader suffix is a
- * separate explicit choice.
- */
+/** What a name or an address may mean to match, the most likely first. */
 export function guesses(text: string): WrittenCondition[] {
   let q = narrow(text)
   if (!q || /[\r\n]/.test(q)) return []
+  let named = domainOptions
   if (/^https?:\/\//i.test(q)) {
     try {
-      q = new URL(q).hostname
+      q = new URL(q).hostname.replace(/\.$/, '')
     } catch {
       return []
     }
+    named = siteOptions
   }
   if (q.includes(',')) return []
   if (q.startsWith('/') || /^[a-z]:\\/i.test(q)) return [{ type: 'PROCESS-PATH', code: q }]
@@ -144,7 +143,7 @@ export function guesses(text: string): WrittenCondition[] {
       host.split('.').some((x) => Number(x) > 255 || /^0\d/.test(x))
     ) {
       if (/^[\d./]+$/.test(q)) return []
-      return domainOptions(q)
+      return named(q)
     }
     const bits = v6 ? 128 : 32
     const prefix = Number(cidr[2] ?? bits)
@@ -155,11 +154,27 @@ export function guesses(text: string): WrittenCondition[] {
     if (q.split(/[-/]/).every(isPort)) return [{ type: 'DST-PORT', code: q }]
   }
   if (/^-\s|\//.test(q) || PUNCTUATION.test(q) || RANGE.test(q)) return []
-  return domainOptions(q)
+  return named(q)
 }
 
 /** Whether a text is a word, such as the name of a service, and no address, port or file. */
 export const isWord = (text: string): boolean => !/[.:/\\]|^[\d-]+$/.test(narrow(text))
+
+/** Under which many countries give out domains, such as bbc.co.uk. */
+const UNDER_COUNTRY = /\.(?:ac|com?|edu|gov?|net?|org?)\.[a-z]{2}$/
+
+/** The domain that a site is part of, as far as names tell. */
+const mainDomain = (host: string): string =>
+  host
+    .split('.')
+    .slice(UNDER_COUNTRY.test(host) ? -3 : -2)
+    .join('.')
+
+/** For the address of a page: the whole site it is on, or its host alone. */
+const siteOptions = (host: string): WrittenCondition[] => [
+  { type: 'DOMAIN-SUFFIX', code: mainDomain(host) },
+  { type: 'DOMAIN', code: host },
+]
 
 function domainOptions(q: string): WrittenCondition[] {
   const domains: WrittenCondition[] = []

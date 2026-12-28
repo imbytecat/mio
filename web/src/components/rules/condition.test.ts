@@ -176,11 +176,23 @@ describe('categories of the Geo databases', () => {
 })
 
 describe('names and addresses', () => {
-  it('offer exact and suffix matches without persisting a URL path', () => {
-    const options = guesses('https://www.EXAMPLE.com/a,b?key=1')
-    expect(options).toContainEqual({ type: 'DOMAIN', code: 'www.example.com' })
-    expect(options).toContainEqual({ type: 'DOMAIN-SUFFIX', code: 'www.example.com' })
-    expect(JSON.stringify(options)).not.toContain('key')
+  it('come to the site and the host of a page', () => {
+    for (const [page, site, host] of [
+      ['https://www.EXAMPLE.com/a,b?key=1', 'example.com', 'www.example.com'],
+      ['http://example.com./', 'example.com', 'example.com'],
+      ['https://a.b.example.com.cn:8443/', 'example.com.cn', 'a.b.example.com.cn'],
+      ['https://www.gov.cn/', 'www.gov.cn', 'www.gov.cn'],
+      ['https://www.go.com/', 'go.com', 'www.go.com'],
+      ['https://t.co/x', 't.co', 't.co'],
+      ['https://cafe.de/', 'cafe.de', 'cafe.de'],
+      ['http://nas/', 'nas', 'nas'],
+    ])
+      expect(guesses(page!), page).toEqual([
+        { type: 'DOMAIN-SUFFIX', code: site },
+        { type: 'DOMAIN', code: host },
+      ])
+    expect(guesses('http://192.0.2.1:8080/')).toEqual([{ type: 'IP-CIDR', code: '192.0.2.1/32' }])
+    expect(guesses('https://')).toEqual([])
   })
 
   it('come to hosts, address ranges, app names and ports', () => {
