@@ -1,17 +1,25 @@
 import { useVirtualizer } from '@tanstack/react-virtual'
-import { CopyIcon, SquareCodeIcon, Trash2Icon } from 'lucide-react'
-import { useMemo, useRef } from 'react'
+import { CheckIcon, CopyIcon, SquareCodeIcon, Trash2Icon, WaypointsIcon } from 'lucide-react'
+import { useMemo, useRef, type ReactNode } from 'react'
 import { toast } from 'sonner'
 
 import { showInYaml } from '@/components/form/model'
+import { addToList, editGroup, readGroups } from '@/components/groups/model'
 import { dropNode, placesOf, providersOf } from '@/components/library/model'
 import { address, typeLabel } from '@/components/library/node'
-import { Button } from '@/components/ui/button'
 import { SearchInput } from '@/components/ui/input'
-import { Select, Tooltip } from '@/components/ui/menu'
+import {
+  DropdownMenuItem,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
+  MoreMenu,
+  Select,
+  Tooltip,
+} from '@/components/ui/menu'
 import { Badge, Card, Mono, SectionHeader, Spinner } from '@/components/ui/misc'
 import { copyText } from '@/lib/clipboard'
-import { seqOf } from '@/lib/config'
+import { namedItems, seqOf } from '@/lib/config'
 import { downloading } from '@/lib/library'
 import type { Node } from '@/lib/types'
 import { cn, finds, formatCount } from '@/lib/utils'
@@ -53,6 +61,60 @@ function problemOf(node: Node, message = ''): string {
 
 const labelOf = (provider: string): string => provider || '直接写在配置里的节点'
 
+/** The groups to put a node into. Those that have it are marked. */
+function GroupItems({ node }: { node: string }) {
+  const doc = useDoc()
+  const found = useEditor((s) => s.inspection?.groups)
+  return readGroups(doc).map((group) => {
+    const { members = [], through = [] } = found?.[group.name] ?? {}
+    const has = members.includes(node) || group.proxies.includes(node)
+    const label = `将“${node}”加入“${group.name}”`
+    return (
+      <DropdownMenuItem
+        key={group.index}
+        disabled={has || through.includes(node)}
+        onSelect={() => {
+          if (editGroup(group, label, (doc, at) => addToList(doc, at, 'proxies', node)))
+            toast.success(`已${label}`, undoable())
+        }}
+      >
+        <span className="truncate">{group.name}</span>
+        {has && <CheckIcon className="ml-auto" />}
+      </DropdownMenuItem>
+    )
+  })
+}
+
+function NodeMenu({
+  name,
+  joins,
+  children,
+}: {
+  name: string
+  /** There are groups to put it into. */
+  joins: boolean
+  children?: ReactNode
+}) {
+  return (
+    <MoreMenu label={`管理“${name}”`} size="icon-xs">
+      <DropdownMenuSub>
+        <DropdownMenuSubTrigger disabled={!joins || !name}>
+          <WaypointsIcon />
+          加入策略组
+        </DropdownMenuSubTrigger>
+        <DropdownMenuSubContent>
+          <GroupItems node={name} />
+        </DropdownMenuSubContent>
+      </DropdownMenuSub>
+      <DropdownMenuItem onSelect={() => void copyText(name, '已复制节点名')}>
+        <CopyIcon />
+        复制节点名
+      </DropdownMenuItem>
+      {children}
+    </MoreMenu>
+  )
+}
+
 export function AllNodes({
   source: asked,
   onSource,
@@ -72,6 +134,7 @@ export function AllNodes({
   const states = useEditor((s) => s.inspection?.providers)
   const providers = useMemo(() => providersOf(doc).map((p) => p.name), [doc])
   const pending = states ? providers.filter((p) => downloading(states[p])) : []
+  const joins = !locked && namedItems(doc, 'proxy-groups').length > 0
 
   // Those of `proxies` come first, one for each. The config may have been
   // edited since they were looked at, so they are where they are now.
@@ -214,28 +277,6 @@ export function AllNodes({
                   )
                 }
                 const { node: n, at, problem } = row
-                const actions =
-                  at === null
-                    ? [
-                        {
-                          label: '复制节点名',
-                          icon: <CopyIcon />,
-                          run: () => void copyText(n.name, '已复制节点名'),
-                        },
-                      ]
-                    : [
-                        {
-                          label: '在 YAML 中编辑',
-                          icon: <SquareCodeIcon />,
-                          run: () => showInYaml(seqOf(doc, 'proxies')?.items[at]),
-                        },
-                        {
-                          label: '删除节点',
-                          icon: <Trash2Icon />,
-                          run: () => drop(at, n),
-                          disabled: locked,
-                        },
-                      ]
                 return (
                   <div
                     key={row.key}
@@ -269,27 +310,30 @@ export function AllNodes({
                     </Mono>
                     <span
                       className={cn(
-                        'flex justify-end',
-                        // One in the config has two of them.
-                        loose > 0 && 'min-w-12',
+                        'flex text-muted-foreground',
                         !problem &&
-                          'md:opacity-0 md:group-focus-within:opacity-100 md:group-hover:opacity-100 md:[@media(hover:none)]:opacity-100',
+                          'md:opacity-0 md:group-focus-within:opacity-100 md:group-hover:opacity-100 md:has-[[data-state=open]]:opacity-100 md:[@media(hover:none)]:opacity-100',
                       )}
                     >
-                      {actions.map(({ label, icon, run, disabled = false }) => (
-                        <Tooltip key={label} content={label}>
-                          <Button
-                            variant="ghost"
-                            size="icon-xs"
-                            aria-label={`${label}“${n.name}”`}
-                            className="text-muted-foreground"
-                            disabled={disabled}
-                            onClick={run}
-                          >
-                            {icon}
-                          </Button>
-                        </Tooltip>
-                      ))}
+                      <NodeMenu name={n.name} joins={joins}>
+                        {at !== null && (
+                          <>
+                            <DropdownMenuItem
+                              onSelect={() => showInYaml(seqOf(doc, 'proxies')?.items[at])}
+                            >
+                              <SquareCodeIcon />在 YAML 中编辑
+                            </DropdownMenuItem>
+                            <DropdownMenuItem
+                              destructive
+                              disabled={locked}
+                              onSelect={() => drop(at, n)}
+                            >
+                              <Trash2Icon />
+                              删除
+                            </DropdownMenuItem>
+                          </>
+                        )}
+                      </NodeMenu>
                     </span>
                   </div>
                 )
