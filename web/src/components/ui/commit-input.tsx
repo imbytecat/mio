@@ -41,7 +41,7 @@ export function CommitInput({
   mono?: boolean | undefined
 } & Pick<
   ComponentProps<'input'>,
-  'placeholder' | 'inputMode' | 'disabled' | 'className' | 'aria-label'
+  'ref' | 'placeholder' | 'inputMode' | 'disabled' | 'className' | 'aria-label'
 >) {
   const [shown, setShown] = useState(false)
   const reason = useId()

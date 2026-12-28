@@ -1,5 +1,12 @@
-import { ArrowLeftIcon, CopyIcon, EyeOffIcon, SquareCodeIcon, Trash2Icon } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import {
+  ArrowLeftIcon,
+  CopyIcon,
+  EyeOffIcon,
+  PencilIcon,
+  SquareCodeIcon,
+  Trash2Icon,
+} from 'lucide-react'
+import { useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 
 import { showInYaml } from '@/components/form/model'
@@ -58,6 +65,7 @@ export function GroupEditor({
   const text = useEditor(shownText)
   const nodes = useEditor((s) => s.inspection?.nodes)
   const diagnostics = useDiagnostics()
+  const nameField = useRef<HTMLInputElement>(null)
   useShownSetting()
 
   // What comes of a filter shows as it is typed.
@@ -116,6 +124,7 @@ export function GroupEditor({
         </Button>
         <div {...shows(group, 'name')} className="min-w-0 flex-1 rounded-md lg:-ml-2">
           <CommitInput
+            ref={nameField}
             value={group.name}
             disabled={readOnly}
             aria-label="策略组名称"
@@ -132,6 +141,16 @@ export function GroupEditor({
           </Badge>
         )}
         <MoreMenu>
+          <DropdownMenuItem
+            disabled={readOnly}
+            onSelect={() => {
+              nameField.current?.focus()
+              nameField.current?.select()
+            }}
+          >
+            <PencilIcon />
+            重命名
+          </DropdownMenuItem>
           <DropdownMenuItem disabled={readOnly} onSelect={onDuplicate}>
             <CopyIcon />
             复制
