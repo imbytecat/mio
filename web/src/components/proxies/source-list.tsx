@@ -181,7 +181,7 @@ function Row({
       <DropdownMenuSeparator />
       <DropdownMenuItem destructive disabled={locked} onSelect={() => void drop(name)}>
         <Trash2Icon />
-        从当前配置移除
+        从配置中移除
       </DropdownMenuItem>
     </MoreMenu>
   )

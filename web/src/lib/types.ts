@@ -46,7 +46,7 @@ export type Diagnostic = Optional<
 > & {
   level: 'error' | 'warning'
   path: (string | number)[]
-  fix?: 'adopt'
+  fix?: 'adopt' | 'udp'
 }
 export type Usage = Fields<sources.Usage>
 export type SourceState = Optional<

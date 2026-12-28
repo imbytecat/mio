@@ -242,7 +242,7 @@ rules: ["DOMAIN,a.test,B", "MATCH,G"]
 --- rules
 ['DOMAIN,a.test,B', 'MATCH,G']
 --- problems
-warning [rules 1] “A”没有开启 UDP，Mihomo 会让 UDP 连接（例如 QUIC）跳过这条规则，直接连接。可以在节点来源中开启 UDP，或在这条规则前添加 NETWORK,udp,REJECT
+warning [rules 1] “A”没有开启 UDP，QUIC 等 UDP 连接会直接连接
 
 === UDP that a switch of the source does not turn on
 proxies:
@@ -251,7 +251,7 @@ proxies:
 proxy-groups: [{name: G, type: url-test, proxies: [A, B]}]
 rules: ["DOMAIN,a.test,B", "MATCH,A"]
 --- problems
-warning [rules 1] “A”没有同时开启 UDP 和 UDP over TCP，Mihomo 会让 UDP 连接（例如 QUIC）跳过这条规则，直接连接。可以在这条规则前添加 NETWORK,udp,REJECT
+warning [rules 1] “A”没有同时开启 UDP 和 UDP over TCP，QUIC 等 UDP 连接会直接连接。可以在这条规则前添加 NETWORK,udp,REJECT
 
 === UDP that some node could take
 proxies:
@@ -259,7 +259,7 @@ proxies:
   - {name: B, type: http, server: b.example.com, port: 443}
 proxy-groups: [{name: G, type: url-test, proxies: [B, A]}]
 --- problems
-warning [rules 0] “G”的成员都不支持 UDP，Mihomo 会让 UDP 连接（例如 QUIC）跳过这条规则，直接连接。可以在节点来源中开启 UDP，或在这条规则前添加 NETWORK,udp,REJECT
+warning [rules 0] “G”的节点没有开启 UDP，QUIC 等 UDP 连接会直接连接
 
 === UDP that a rule takes before
 proxies:

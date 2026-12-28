@@ -609,6 +609,7 @@ export function RuleList({
         editing.kind === 'rule' ? (
           <RuleDialog
             rule={editing}
+            problems={[findEntry(entries, editing.id) ?? editing].flatMap(problemsOf)}
             onDone={(id) => {
               closeDialog()
               if (id) setSelected(id)

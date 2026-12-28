@@ -1068,6 +1068,7 @@ proxy-groups:
   - {name: Chosen, type: select, proxies: [No, Yes], default-selected: Yes}
   - {name: Some, type: url-test, proxies: [No, Yes]}
   - {name: None, type: fallback, proxies: [No, Web]}
+  - {name: Webs, type: fallback, proxies: [Web, Off]}
   - {name: Alone, type: url-test, proxies: [No]}
   - {name: Spread, type: load-balance, proxies: [No, Web]}
   - {name: Nested, type: select, proxies: [Some]}
@@ -1095,7 +1096,8 @@ rules: ["MATCH,X", "MATCH,REJECT"]
 		{"First", "skipped", "“No”没有开启 UDP", nil},
 		{"Chosen", "taken", "", []string{"Chosen", "Yes"}},
 		{"Some", "unknown", "“Some”的部分成员不支持 UDP", nil},
-		{"None", "skipped", "“None”的成员都不支持 UDP", nil},
+		{"None", "skipped", "“None”的节点没有开启 UDP", nil},
+		{"Webs", "skipped", "“Webs”的成员都不支持 UDP", nil},
 		{"Alone", "skipped", "“No”没有开启 UDP", nil},
 		{"Spread", "taken", "", []string{"Spread"}},
 		{"Nested", "unknown", "“Some”的部分成员不支持 UDP", nil},
@@ -1119,6 +1121,50 @@ rules: ["MATCH,X", "MATCH,REJECT"]
 		}
 		if got != tc.what || reason != tc.reason || tc.way != nil && !slices.Equal(res.Way, tc.way) {
 			t.Errorf("%s: %s %s, by way of %v; want %s %s", tc.outbound, got, reason, res.Way, tc.what, tc.reason)
+		}
+	}
+}
+
+// UDP that no rule sends anywhere goes out directly. Turning it on for the
+// nodes mends that, unless they or their groups take none.
+func TestStrayUDP(t *testing.T) {
+	const stray, remedy = "，QUIC 等 UDP 连接会直接连接", "。可以在这条规则前添加 NETWORK,udp,REJECT"
+	nodes := map[string][]node.Node{"s": {
+		{"name": "SS", "type": "ss", "server": "192.0.2.1", "port": 1, "cipher": "aes-128-gcm", "password": "p"},
+		{"name": "Web", "type": "http", "server": "192.0.2.1", "port": 1},
+	}}
+	for _, tc := range []struct{ settings, rules, want, fix string }{
+		{"", `"MATCH,SS"`, "“SS”没有开启 UDP" + stray, FixUDP},
+		{"", `"MATCH,Pick"`, "“Auto”的节点没有开启 UDP" + stray, FixUDP},
+		{"exclude-type: http", `"MATCH,Auto"`, "“SS”没有开启 UDP" + stray, FixUDP},
+		{"exclude-type: ss", `"MATCH,Auto"`, "“Web”不支持 UDP" + stray + remedy, ""},
+		{"", `"MATCH,Off"`, "“Off”禁用了 UDP" + stray + remedy, ""},
+		{"", `"MATCH,Offs"`, "“Offs”的成员都不支持 UDP" + stray + remedy, ""},
+		{"override: {udp: true}", `"MATCH,Auto"`, "", ""},
+		{"", `"NETWORK,udp,REJECT", "MATCH,Auto"`, "", ""},
+		{"", `"DOMAIN,a.test,Auto", "MATCH,DIRECT"`, "", ""},
+	} {
+		c := mustParse(t, `
+dns: {enable: true, nameserver: [192.0.2.53]}
+proxy-providers: {s: {type: http, url: mio://sources/s, `+tc.settings+`}}
+proxy-groups:
+  - {name: Pick, type: select, proxies: [Auto, DIRECT]}
+  - {name: Auto, type: url-test, use: [s]}
+  - {name: Off, type: select, use: [s], disable-udp: true}
+  - {name: Shut, type: url-test, use: [s], disable-udp: true}
+  - {name: Offs, type: fallback, proxies: [Off, Shut]}
+rules: [`+tc.rules+`]
+`)
+		p, err := placed(c, nodes)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var want []Diagnostic
+		if last := c.Rules[len(c.Rules)-1]; tc.want != "" {
+			want = []Diagnostic{{Level: "warning", Path: last.Path, Line: last.Line, Message: tc.want, Fix: tc.fix}}
+		}
+		if got := p.Check(nothingYet); !reflect.DeepEqual(got, want) {
+			t.Errorf("%s %s: %+v, want %+v", tc.settings, tc.rules, got, want)
 		}
 	}
 }

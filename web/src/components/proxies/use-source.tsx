@@ -50,7 +50,7 @@ export async function drop(name: string) {
   const named = nodesOf(name).filter((n) => inUse.has(n))
   if (emptied.length > 0 || named.length > 0) {
     const ok = await confirm({
-      title: `从当前配置移除“${name}”？`,
+      title: `从配置中移除“${name}”？`,
       description: (
         <>
           {users.length > 0 && `策略组${quotedFew(namesOf(users), '个')}会同时移除它。`}
@@ -76,7 +76,7 @@ export async function drop(name: string) {
     found = dropSource(d, shared, name)
   })
   if (edited && found)
-    toast.success(`已从当前配置移除“${name}”`, {
+    toast.success(`已从配置中移除“${name}”`, {
       description: '节点库和其他配置不变。',
       ...undoable(),
     })

@@ -4,7 +4,7 @@ import type { YAMLMap } from 'yaml'
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 
-import { levelOf, messagesOf, onItsPage } from '@/components/problems'
+import { levelOf, onItsPage, Remedy } from '@/components/problems'
 import { CommitInput, intProblem } from '@/components/ui/commit-input'
 import { FieldContext, useFieldParts } from '@/components/ui/field'
 import { Segmented, Select, Switch, Tooltip, type Option } from '@/components/ui/menu'
@@ -225,15 +225,16 @@ function useProblems(path: Path | undefined): Diagnostic[] {
 const SAID = 3
 
 export function ProblemNotice({ problems }: { problems: Diagnostic[] }) {
-  const messages = messagesOf(problems)
+  const distinct = [...new Map(problems.map((d) => [d.message, d])).values()]
   return (
     <Notice tone={levelOf(problems) === 'error' ? 'danger' : 'warning'}>
-      {messages.slice(0, SAID).map((message) => (
-        <p key={message} className="wrap-anywhere">
-          {message}
-        </p>
+      {distinct.slice(0, SAID).map((d) => (
+        <div key={d.message} className="flex items-center gap-2">
+          <p className="min-w-0 flex-1 wrap-anywhere">{d.message}</p>
+          <Remedy problem={d} />
+        </div>
       ))}
-      {messages.length > SAID && <p>还有 {messages.length - SAID} 个问题</p>}
+      {distinct.length > SAID && <p>还有 {distinct.length - SAID} 个问题</p>}
     </Notice>
   )
 }

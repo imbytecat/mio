@@ -64,7 +64,7 @@ func TestAdoptRandomConfigs(t *testing.T) {
 			}
 		}
 		for _, d := range got.Place(nil).Check(nothingYet) {
-			if d.Fix != "" {
+			if d.Fix == FixAdopt {
 				fail("left %v %s", d.Path, d.Message)
 			}
 		}

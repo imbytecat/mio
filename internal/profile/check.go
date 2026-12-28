@@ -443,11 +443,13 @@ func (d *checker) device() {
 		d.add("warning", tree.Lookup(d.c.root, "dns").Line, "节点的域名由 "+by+" 解析："+why+"。可以在“代理节点 DNS”中填写能直连的服务器", "dns", "proxy-server-nameserver")
 	}
 	if r, why := dev.strayUDP(); why != "" {
-		remedy := "可以在这条规则前添加 NETWORK,udp,REJECT"
+		stray := Diagnostic{Level: "warning", Path: r.Path, Line: r.Line, Message: why + "，QUIC 等 UDP 连接会直接连接"}
 		if dev.ways.off(r.Outbound, map[string]bool{}) {
-			remedy = "可以在节点来源中开启 UDP，或在这条规则前添加 NETWORK,udp,REJECT"
+			stray.Fix = FixUDP
+		} else {
+			stray.Message += "。可以在这条规则前添加 NETWORK,udp,REJECT"
 		}
-		d.add("warning", r.Line, why+"，Mihomo 会让 UDP 连接（例如 QUIC）跳过这条规则，直接连接。"+remedy, r.Path...)
+		d.out = append(d.out, stray)
 	}
 }
 

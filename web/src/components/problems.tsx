@@ -3,6 +3,8 @@ import { AlertCircleIcon, AlertTriangleIcon, ArrowRightIcon, type LucideProps } 
 import { navigate } from 'wouter/use-browser-location'
 import { isMap } from 'yaml'
 
+import { remedyOf } from '@/components/proxies/remedy'
+import { Button } from '@/components/ui/button'
 import { Tooltip } from '@/components/ui/menu'
 import { useRest } from '@/components/ui/rest'
 import { seqOf } from '@/lib/config'
@@ -13,7 +15,7 @@ import type { Diagnostic } from '@/lib/types'
 import { cn, formatCount } from '@/lib/utils'
 import { docOf, type Doc } from '@/lib/yaml/doc'
 import { str } from '@/lib/yaml/values'
-import { useEditor } from '@/store/editor'
+import { useEditor, useLocked } from '@/store/editor'
 
 /** A place in the config, and what is known about what is there. */
 type Place = Pick<Diagnostic, 'path'> & Partial<Diagnostic>
@@ -127,6 +129,18 @@ export function ProblemMark({ problems }: { problems: Diagnostic[] }) {
   )
 }
 
+/** The button that ends a problem, where one does. */
+export function Remedy({ problem }: { problem: Diagnostic }) {
+  const locked = useLocked()
+  const remedy = remedyOf(problem)
+  if (!remedy || locked) return null
+  return (
+    <Button size="xs" variant="outline" onClick={remedy.run}>
+      {remedy.label}
+    </Button>
+  )
+}
+
 export function DiagnosticList({
   items,
   limit = Infinity,
@@ -142,21 +156,20 @@ export function DiagnosticList({
     <>
       <ul className="grid gap-1">
         {items.slice(0, shown).map((d, i) => (
-          <li key={i}>
+          <li
+            key={i}
+            className="group flex items-center gap-2 rounded-md pr-2 text-sm hover:bg-accent/60"
+          >
             <button
               type="button"
               onClick={() => onPick(d)}
-              className="group flex w-full items-start gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent/60"
+              className="flex min-w-0 flex-1 items-start gap-2 rounded-md py-1.5 pl-2 text-left"
             >
               <LevelIcon level={d.level} className="mt-0.5" />
               <span className="min-w-0 flex-1 wrap-anywhere">{d.message}</span>
-              {d.line ? (
-                <span className="shrink-0 text-xs leading-5 text-muted-foreground tabular-nums">
-                  第 {d.line} 行
-                </span>
-              ) : null}
               <ArrowRightIcon className="mt-0.5 size-3.5 shrink-0 text-muted-foreground opacity-0 group-hover:opacity-100" />
             </button>
+            <Remedy problem={d} />
           </li>
         ))}
       </ul>

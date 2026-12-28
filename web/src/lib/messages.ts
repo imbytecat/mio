@@ -306,7 +306,7 @@ export function diagnostic(d: config.Diagnostic): Diagnostic {
     message: d.message,
     ...(d.line ? { line: d.line } : {}),
     ...(d.code ? { code: d.code } : {}),
-    ...(d.fix === 'adopt' ? { fix: 'adopt' } : {}),
+    ...(d.fix === 'adopt' || d.fix === 'udp' ? { fix: d.fix } : {}),
   }
 }
 

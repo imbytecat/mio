@@ -136,10 +136,11 @@ export const usesPassword = (type: string) => !['vmess', 'vless', 'wireguard'].i
 export const needsPassword = (type: string) => ['ss', 'trojan', 'anytls'].includes(type)
 
 /**
- * The others have no switch for UDP: HTTP cannot carry it, QUIC always does, and
- * NaiveProxy needs a server that takes it over TCP.
+ * The others have no switch for UDP: HTTP and SSH cannot carry it, QUIC always does,
+ * and NaiveProxy needs a server that takes it over TCP.
  */
-export const switchesUDP = (type: string) => !['http', 'hysteria2', 'tuic', 'naive'].includes(type)
+export const switchesUDP = (type: string) =>
+  !['http', 'ssh', 'hysteria2', 'tuic', 'naive'].includes(type)
 
 /** What Mihomo has to be told about a server with REALITY, see internal/node/process.go. */
 export const MLKEM = {

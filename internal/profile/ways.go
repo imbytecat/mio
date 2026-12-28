@@ -98,7 +98,7 @@ func (w ways) stopsUDP(outbound string, known map[string]outcome) outcome {
 	way := w.from(outbound)
 	end := way[len(way)-1]
 	var out outcome
-	if i := slices.IndexFunc(way, func(name string) bool { return w.groups[name].disableUDP }); i >= 0 {
+	if i := w.disabled(way); i >= 0 {
 		out = outcome{v: hit, reason: "“" + way[i] + "”禁用了 UDP"}
 	} else if why := w.deaf[end].why; why != "" {
 		out = outcome{v: hit, reason: "“" + end + "”" + why}
@@ -111,6 +111,9 @@ func (w ways) stopsUDP(outbound string, known map[string]outcome) outcome {
 		case count[miss]:
 		case count[hit]:
 			out = outcome{v: hit, reason: "“" + end + "”的成员都不支持 UDP"}
+			if w.off(end, map[string]bool{}) {
+				out.reason = "“" + end + "”的节点没有开启 UDP"
+			}
 		default:
 			out = outcome{v: unknown, reason: "“" + end + "”的部分成员不支持 UDP"}
 		}
@@ -119,12 +122,18 @@ func (w ways) stopsUDP(outbound string, known map[string]outcome) outcome {
 	return out
 }
 
-// off tells whether there is a node behind an outbound whose UDP is only
-// switched off. seen are the outbounds that were looked at.
+// disabled is the number of the first group on a way that is told to let no
+// UDP through, or -1.
+func (w ways) disabled(way []string) int {
+	return slices.IndexFunc(way, func(name string) bool { return w.groups[name].disableUDP })
+}
+
+// off tells whether UDP gets through an outbound once it is turned on for the
+// nodes behind it. seen are the outbounds that were looked at.
 func (w ways) off(outbound string, seen map[string]bool) bool {
 	way := w.from(outbound)
 	end := way[len(way)-1]
-	if seen[end] {
+	if seen[end] || w.disabled(way) >= 0 {
 		return false
 	}
 	seen[end] = true

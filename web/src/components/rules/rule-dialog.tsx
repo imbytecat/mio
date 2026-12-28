@@ -3,6 +3,7 @@ import { AlertTriangleIcon } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
 
+import { ProblemNotice } from '@/components/form/fields'
 import { OutboundPicker } from '@/components/outbound-picker'
 import { Button } from '@/components/ui/button'
 import { guarded } from '@/components/ui/confirm'
@@ -22,6 +23,7 @@ import { composing } from '@/lib/keys'
 import { queries } from '@/lib/query'
 import { findEntry, NOT_FOR_MATCH, splitRule, type RuleItem } from '@/lib/rules'
 import { setsByName } from '@/lib/rulesets'
+import type { Diagnostic } from '@/lib/types'
 import { useDoc, useKnownOutbounds } from '@/store/editor'
 
 import {
@@ -38,10 +40,12 @@ import { editRules, GONE } from './model'
 /** Edits a rule: what it matches on, where matches go, and its note. */
 export function RuleDialog({
   rule,
+  problems,
   onDone,
   onCloseAutoFocus,
 }: {
   rule: RuleItem
+  problems: Diagnostic[]
   /** With the id the rule has once saved. */
   onDone: (id?: string) => void
   onCloseAutoFocus: (e: Event) => void
@@ -131,6 +135,7 @@ export function RuleDialog({
       </DialogHeader>
 
       <div ref={around} className="grid gap-4">
+        {!was && problems.length > 0 && <ProblemNotice problems={problems} />}
         {!match && (
           <Field label="匹配" error={touched ? errors.condition : undefined}>
             {was && (

@@ -146,13 +146,17 @@ type Diagnostic struct {
 	Path    []any
 	Line    int
 	Message string
-	// Fix names what Mio can do about it: FixAdopt.
+	// Fix names what can be done about it: FixAdopt or FixUDP.
 	Fix string
 }
 
-// FixAdopt marks what moving the config's own nodes and rules into the
-// libraries fixes, see Adopt.
-const FixAdopt = "adopt"
+const (
+	// FixAdopt marks what moving the config's own nodes and rules into the
+	// libraries fixes, see Adopt.
+	FixAdopt = "adopt"
+	// FixUDP marks what turning UDP on for the nodes of proxy-providers fixes.
+	FixUDP = "udp"
+)
 
 func (c *Config) problem(line int, msg string, path ...any) {
 	c.Problems = append(c.Problems, Diagnostic{Level: "error", Path: path, Line: line, Message: msg})
