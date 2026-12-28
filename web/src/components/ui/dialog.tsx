@@ -110,17 +110,30 @@ function useFocus() {
 const emptiesSearch = ({ target }: Event) =>
   target instanceof HTMLInputElement && target.matches('[data-search]') && target.value !== ''
 
+/** Toasts are on top of dialogs, with buttons of their own. */
+const isOnToast = ({ target }: Event) =>
+  target instanceof Element && target.closest('[data-sonner-toast]') !== null
+
 const stay = (e: Event) => e.preventDefault()
 
+type Content = ComponentProps<typeof D.Content>
+
 /** What keys and clicks beside it do to a dialog. Nothing closes it that has to stay. */
-function useClosing(locked: boolean, onEscapeKeyDown?: (e: KeyboardEvent) => void) {
+function useClosing(
+  locked: boolean,
+  { onEscapeKeyDown, onPointerDownOutside }: Content,
+): Partial<Content> {
   const stays = use(Holding).held || locked
   return {
-    onEscapeKeyDown: (e: KeyboardEvent) => {
+    onEscapeKeyDown: (e) => {
       if (stays || emptiesSearch(e)) stay(e)
       else onEscapeKeyDown?.(e)
     },
-    ...(stays && { onPointerDownOutside: stay, onInteractOutside: stay }),
+    onPointerDownOutside: (e) => {
+      if (stays || isOnToast(e)) stay(e)
+      else onPointerDownOutside?.(e)
+    },
+    ...(stays && { onInteractOutside: stay }),
   }
 }
 
@@ -200,15 +213,14 @@ export function DialogContent({
   children,
   closeButton = true,
   locked = false,
-  onEscapeKeyDown,
   ...props
-}: ComponentProps<typeof D.Content> & {
+}: Content & {
   closeButton?: boolean
   /** Closes by nothing but what it does itself. */
   locked?: boolean
 }) {
   const { opener, focus } = useFocus()
-  const closing = useClosing(locked, onEscapeKeyDown)
+  const closing = useClosing(locked, props)
   const still = use(Follows) && STILL
   return (
     <D.Portal>
@@ -222,14 +234,9 @@ export function DialogContent({
 }
 
 /** A panel sliding in from the right, for editing one thing next to the list. */
-export function SheetContent({
-  className,
-  children,
-  onEscapeKeyDown,
-  ...props
-}: ComponentProps<typeof D.Content>) {
+export function SheetContent({ className, children, ...props }: Content) {
   const { opener, focus } = useFocus()
-  const closing = useClosing(false, onEscapeKeyDown)
+  const closing = useClosing(false, props)
   const still = use(Follows) && STILL
   return (
     <D.Portal>

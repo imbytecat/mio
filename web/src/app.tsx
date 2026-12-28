@@ -146,7 +146,8 @@ export function App() {
         toastOptions={{
           closeButtonAriaLabel: '关闭通知',
           classNames: {
-            toast: 'font-sans text-sm gap-2.5! shadow-popover!',
+            // A dialog takes the pointer from everything else.
+            toast: 'pointer-events-auto font-sans text-sm gap-2.5! shadow-popover!',
             description: 'text-muted-foreground! leading-relaxed',
             actionButton:
               'bg-primary! text-primary-foreground! rounded-md! font-medium! h-7! px-2.5! shadow-button',
