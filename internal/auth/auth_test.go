@@ -272,12 +272,13 @@ func TestSessionCookieFlags(t *testing.T) {
 			}
 		})).ServeHTTP(rec, req)
 		cookies := rec.Result().Cookies()
-		if len(cookies) != 1 {
+		if len(cookies) != 2 {
 			t.Fatalf("https=%v: %d cookies", https, len(cookies))
 		}
-		c := cookies[0]
-		if !c.HttpOnly || c.SameSite != http.SameSiteStrictMode || c.Secure != https {
-			t.Errorf("https=%v: cookie %+v", https, c)
+		for _, c := range cookies {
+			if !c.HttpOnly || c.SameSite != http.SameSiteStrictMode || c.Secure != https {
+				t.Errorf("https=%v: cookie %+v", https, c)
+			}
 		}
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"net/http"
 	"time"
 
 	"github.com/alexedwards/scs/sqlite3store"
@@ -27,6 +28,12 @@ type requestSession struct {
 	loaded string
 	ip     string
 	agent  string
+	// mark is what the browser has from the last time, see Auth.mark.
+	mark string
+	// answer has the headers of the answer, secure says that it goes out by
+	// HTTPS.
+	answer http.Header
+	secure bool
 	// answered says that the session was read and someone sees to an answer.
 	answered bool
 }

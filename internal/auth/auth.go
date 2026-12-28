@@ -5,10 +5,12 @@ package auth
 import (
 	"cmp"
 	"context"
+	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
 	"database/sql"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -115,9 +117,13 @@ func (a *Auth) Middleware(answer http.Handler) http.Handler {
 	secure.Cookie.Secure = true
 	tls := secure.LoadAndSave(next)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		info := &requestSession{ip: logs.ClientIP(r), agent: clientinfo.Clean(r.UserAgent(), clientinfo.SessionLimit)}
+		info := &requestSession{ip: logs.ClientIP(r), agent: clientinfo.Clean(r.UserAgent(), clientinfo.SessionLimit), answer: w.Header(),
+			secure: r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https"}
+		if mark, err := r.Cookie(markCookie); err == nil {
+			info.mark = mark.Value
+		}
 		r = r.WithContext(context.WithValue(r.Context(), requestKey{}, info))
-		if r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https" {
+		if info.secure {
 			tls.ServeHTTP(w, r)
 		} else {
 			plain.ServeHTTP(w, r)
@@ -232,8 +238,41 @@ func (a *Auth) signIn(ctx context.Context, version int64) error {
 	a.sessions.Put(ctx, "userAgent", requestInfo(ctx).agent)
 	a.sessions.Put(ctx, "created", time.Now().Unix())
 	a.seen(ctx)
-	_, _, err := a.sessions.Commit(ctx)
-	return store.Failed(err)
+	if _, _, err := a.sessions.Commit(ctx); err != nil {
+		return store.Failed(err)
+	}
+	mark, err := a.mark()
+	if err != nil {
+		return err
+	}
+	info := requestInfo(ctx)
+	info.answer.Add("Set-Cookie", (&http.Cookie{Name: markCookie, Value: mark, Path: "/", MaxAge: markLifetime, HttpOnly: true,
+		Secure: info.secure, SameSite: http.SameSiteStrictMode}).String())
+	return nil
+}
+
+// A browser that was signed in keeps a mark. Nobody can sign in by it, but it
+// tells the owner from strangers who use up all attempts there are for these.
+const (
+	markCookie   = "mio-browser"
+	markLifetime = 400 * 24 * 60 * 60 // browsers allow no more
+)
+
+// mark is the one of browsers that were signed in with the current password.
+func (a *Auth) mark() (string, error) {
+	var hash string
+	if err := a.db.QueryRow(`SELECT password_hash FROM admin WHERE id = 1`).Scan(&hash); err != nil {
+		return "", store.Failed(err)
+	}
+	mac := hmac.New(sha256.New, []byte(hash))
+	mac.Write([]byte(markCookie))
+	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil)), nil
+}
+
+// marked reports whether a request is from such a browser.
+func (a *Auth) marked(ctx context.Context) bool {
+	mark, err := a.mark()
+	return err == nil && subtle.ConstantTimeCompare([]byte(requestInfo(ctx).mark), []byte(mark)) == 1
 }
 
 // seen records when and from where a session was last used.
@@ -302,7 +341,7 @@ func (a *Auth) verify(password string) (int64, error) {
 
 func (a *Auth) Login(ctx context.Context, password string) error {
 	ip := requestInfo(ctx).ip
-	if !a.attempts.allow(ip, func() bool { return a.knows(ctx, ip) }) {
+	if !a.attempts.allow(ip, func() bool { return a.marked(ctx) || a.knows(ctx, ip) }) {
 		a.strangers.Warn("登录尝试过于频繁，已拒绝", "ip", ip)
 		return ErrThrottled
 	}

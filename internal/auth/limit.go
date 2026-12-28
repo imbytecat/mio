@@ -52,13 +52,13 @@ func (l *limiter) allow(ip string, known func() bool) bool {
 }
 
 // source is whom an attempt counts against: an IPv4 address, or for IPv6 the
-// /64 network, whose addresses one machine can all use.
+// /48 network, which is as much as anyone gets for a single line or server.
 func source(ip string) netip.Prefix {
 	addr, err := netip.ParseAddr(ip)
 	if err != nil {
 		return netip.Prefix{}
 	}
 	addr = addr.Unmap()
-	p, _ := addr.Prefix(min(addr.BitLen(), 64))
+	p, _ := addr.Prefix(min(addr.BitLen(), 48))
 	return p
 }

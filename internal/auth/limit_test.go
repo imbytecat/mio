@@ -43,6 +43,23 @@ func TestGuessingDoesNotLockTheOwnerOut(t *testing.T) {
 		if err := newBrowser(a).do(func(r *http.Request) error { return a.Login(r.Context(), firstPassword) }); err != nil {
 			t.Errorf("the owner cannot sign in where another browser is signed in: %v", err)
 		}
+		// Nor anywhere else, with a browser that was signed in there before.
+		away := newBrowser(a)
+		away.ip = "192.0.2.78"
+		login := func() error {
+			return away.do(func(r *http.Request) error { return a.Login(r.Context(), firstPassword) })
+		}
+		if err := login(); !errors.Is(err, ErrThrottled) {
+			t.Errorf("a new browser: %v", err)
+		}
+		away.cookies[markCookie] = &http.Cookie{Name: markCookie, Value: "made up"}
+		if err := login(); !errors.Is(err, ErrThrottled) {
+			t.Errorf("a mark that is made up: %v", err)
+		}
+		away.cookies[markCookie] = owner.cookies[markCookie]
+		if err := login(); err != nil {
+			t.Errorf("the owner cannot sign in from elsewhere: %v", err)
+		}
 		if err := owner.do(func(r *http.Request) error { return a.ChangePassword(r.Context(), firstPassword, secondPassword) }); err != nil {
 			t.Errorf("the owner cannot change the password: %v", err)
 		}
@@ -72,7 +89,8 @@ func TestLimiter(t *testing.T) {
 		// Every address of an IPv6 network may be the same machine's.
 		try("2001:db8::1", sourceBurst)
 		try("2001:db8::ffff:2", 0)
-		try("2001:db8:0:1::1", sourceBurst)
+		try("2001:db8:0:1::1", 0)
+		try("2001:db8:1::1", sourceBurst)
 		time.Sleep(sourceEvery)
 		try("198.51.100.1", 1)
 		try("2001:db8::3", 1)
