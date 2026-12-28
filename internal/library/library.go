@@ -10,6 +10,7 @@ package library
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"slices"
@@ -34,7 +35,11 @@ type (
 type Library struct {
 	Sources  Shelf[source.Spec]
 	RuleSets Shelf[ruleset.Spec]
+	*shared
+}
 
+// shared is what a library has in common with the plans for it.
+type shared struct {
 	store   *store.Store
 	fetcher *upstream.Fetcher
 	// read has what the content of the library says. Editing a profile looks
@@ -54,14 +59,27 @@ type Library struct {
 const maxRead = 128 << 20
 
 func New(st *store.Store, f *upstream.Fetcher) *Library {
-	return &Library{Sources: Shelf[source.Spec]{store.Sources[source.Spec](st), f}, RuleSets: Shelf[ruleset.Spec]{store.RuleSets[ruleset.Spec](st), f},
-		store: st, fetcher: f, read: cache.New(maxRead), databases: map[string]weak.Pointer[store.Snapshot]{}, moves: map[string]*move{}}
+	return &Library{Shelf[source.Spec]{store.Sources[source.Spec](st), f, nil}, Shelf[ruleset.Spec]{store.RuleSets[ruleset.Spec](st), f, nil},
+		&shared{store: st, fetcher: f, read: cache.New(maxRead), databases: map[string]weak.Pointer[store.Snapshot]{}, moves: map[string]*move{}}}
+}
+
+// Plan is the library for someone who wants to see what would come of more
+// entries: those it gets are nowhere else.
+func (l *Library) Plan() *Library {
+	return &Library{l.Sources.plan(), l.RuleSets.plan(), l.shared}
 }
 
 // Shelf has the entries of one kind.
 type Shelf[T spec] struct {
 	store.Shelf[T]
 	fetcher *upstream.Fetcher
+	// planned are the entries of a plan, by their ID; nil for the library.
+	planned map[string]*store.Entry[T]
+}
+
+func (s Shelf[T]) plan() Shelf[T] {
+	s.planned = map[string]*store.Entry[T]{}
+	return s
 }
 
 // spec describes an entry.
@@ -86,7 +104,14 @@ func (e Invalid) Unwrap() error { return e.Err }
 // Add adds an entry.
 func (s Shelf[T]) Add(spec T) (*store.Entry[T], error) {
 	// Without an entry there is no download to wait for.
-	return s.save(context.Background(), "", spec, func() (*store.Entry[T], error) { return s.Shelf.Add(spec) })
+	return s.save(context.Background(), "", spec, func() (*store.Entry[T], error) {
+		if s.planned == nil {
+			return s.Shelf.Add(spec)
+		}
+		e := &store.Entry[T]{ID: rand.Text(), Spec: spec}
+		s.planned[e.ID] = e
+		return e, nil
+	})
 }
 
 // Update changes an entry, unless someone else did since rev. It may have to
@@ -106,7 +131,7 @@ func (s Shelf[T]) save(ctx context.Context, id string, spec T, write func() (*st
 	if err != nil {
 		return nil, err
 	}
-	if req, remote := s.own(e); remote {
+	if req, remote := s.own(e); remote && s.planned == nil {
 		// What there was to see while someone wrote the spec will do.
 		seen, _ := e.Spec.Download()
 		s.fetcher.Obtain(req, seen, e.Spec.MaxAge())
@@ -145,10 +170,13 @@ func (s Shelf[T]) fits(ctx context.Context, id string, spec T) error {
 	return spec.Check(now.Body)
 }
 
-// own is the download of an entry.
+// own is the download of an entry. A planned one has what anyone gets who looks
+// at the address, which will do for the entry when it is added.
 func (s Shelf[T]) own(e *store.Entry[T]) (download.Request, bool) {
 	req, remote := e.Spec.Download()
-	req.For, req.Check = e.ID, e.Spec.Check
+	if req.Check = e.Spec.Check; s.planned[e.ID] == nil {
+		req.For = e.ID
+	}
 	return req, remote
 }
 
@@ -235,6 +263,9 @@ func (l *Library) ruleSetOf(p profile.RuleProvider) (*RuleSet, error) {
 // it stays the same: a list written by hand can be long, and every device asks
 // for it.
 func saved[T spec](l *Library, shelf Shelf[T], ref, id string) (*store.Entry[T], error) {
+	if e := shelf.planned[id]; e != nil {
+		return e, nil
+	}
 	rev := func() string {
 		rev, _ := shelf.Rev(id)
 		return fmt.Sprint(rev)

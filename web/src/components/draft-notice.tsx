@@ -92,10 +92,13 @@ const MOVES = {
   'geox-url': '去掉 geox-url，GEO 数据库由 Mio 提供',
 }
 
-const said = (library: string, { created, reused }: Moved): string[] => [
-  ...(created.length > 0 ? [`${library}新增${quotedFew(created, '个')}`] : []),
-  ...(reused.length > 0 ? [`使用${library}已有的${quotedFew(reused, '个')}`] : []),
-]
+const said = (library: string, { created, reused }: Moved): string[] => {
+  const names = (list: { name: string }[]) => list.map(({ name }) => name)
+  return [
+    ...(created.length > 0 ? [`${library}新增${quotedFew(names(created), '个')}`] : []),
+    ...(reused.length > 0 ? [`使用${library}已有的${quotedFew(names(reused), '个')}`] : []),
+  ]
+}
 
 /** What was done, in detail. */
 const summary = ({ sources, ruleSets, removed }: Adoption): string =>

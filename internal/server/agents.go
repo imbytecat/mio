@@ -3,11 +3,33 @@ package server
 import (
 	"context"
 	"log/slog"
+	"net/http"
 	"time"
 
+	"connectrpc.com/connect/v2"
+
 	v1 "github.com/imbytecat/mio/gen/mio/v1"
+	rpc "github.com/imbytecat/mio/gen/mio/v1/miov1connect"
+	"github.com/imbytecat/mio/internal/agent"
 	"github.com/imbytecat/mio/internal/auth"
 )
+
+// agents answers agents, which use the same services as the panel, each with a
+// key of its own.
+func (s *Server) agents() http.Handler {
+	return agent.Handler(agent.Backend{
+		Version: s.updates.Build().Version, MaxRequest: maxRequestBytes, Verify: s.auth.VerifyMCPKey,
+		Serve: func(policy connect.ServerInterceptor) *connect.Server {
+			server := connect.NewServer(rpcErrors, policy)
+			rpc.RegisterProfileServiceHandler(server, s)
+			rpc.RegisterConfigServiceHandler(server, s)
+			rpc.RegisterSourceServiceHandler(server, s)
+			rpc.RegisterRuleSetServiceHandler(server, s)
+			rpc.RegisterDeviceServiceHandler(server, s)
+			return server
+		},
+	})
+}
 
 var keyAccess = map[auth.MCPAccess]v1.McpAccess{
 	auth.MCPInspect: v1.McpAccess_MCP_ACCESS_INSPECT,

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	v1 "github.com/imbytecat/mio/gen/mio/v1"
+	"github.com/imbytecat/mio/internal/agent"
 	"github.com/imbytecat/mio/internal/library"
 	"github.com/imbytecat/mio/internal/logs"
 	"github.com/imbytecat/mio/internal/node"
@@ -114,22 +115,31 @@ func (s *Server) ListSources(context.Context, *v1.ListSourcesRequest) (*v1.ListS
 	return &v1.ListSourcesResponse{Sources: mapSlice(list, func(src *library.Source) *v1.Source { return s.sourceMessage(src, users) })}, nil
 }
 
-// addSource adds a source to the library.
-func (s *Server) addSource(spec source.Spec) (*library.Source, error) {
-	src, err := s.library.Sources.Add(spec)
-	if err != nil {
-		return nil, err
+// outside tells whether something has to come from outside of private networks.
+// What an agent names does, until someone names another address in the panel.
+func outside(ctx context.Context, address, old string, was bool) bool {
+	if address == old {
+		return was
 	}
-	slog.Info("已添加"+what(spec.Kind), logSource(src)...)
-	return src, nil
+	return agent.Asks(ctx)
 }
 
-func (s *Server) CreateSource(_ context.Context, req *v1.CreateSourceRequest) (*v1.CreateSourceResponse, error) {
+// addSource adds a source to the library, or to a plan.
+func (s *Server) addSource(ctx context.Context, to *library.Library, spec source.Spec) (*library.Source, error) {
+	spec.Outside = outside(ctx, spec.URL, "", false)
+	src, err := to.Sources.Add(spec)
+	if err == nil && to == s.library {
+		slog.Info("已添加"+what(spec.Kind), logSource(src)...)
+	}
+	return src, err
+}
+
+func (s *Server) CreateSource(ctx context.Context, req *v1.CreateSourceRequest) (*v1.CreateSourceResponse, error) {
 	spec, err := sourceSpec(req.Spec)
 	if err != nil {
 		return nil, err
 	}
-	src, err := s.addSource(spec)
+	src, err := s.addSource(ctx, s.library, spec)
 	if err != nil {
 		return nil, err
 	}
@@ -149,6 +159,7 @@ func (s *Server) UpdateSource(ctx context.Context, req *v1.UpdateSourceRequest) 
 	if spec.Kind != old.Spec.Kind {
 		return nil, badRequest("不能修改节点来源的类型")
 	}
+	spec.Outside = outside(ctx, spec.URL, old.Spec.URL, old.Spec.Outside)
 	src, err := s.library.Sources.Update(ctx, old.ID, req.Rev, spec)
 	if err != nil {
 		return nil, err
@@ -259,11 +270,16 @@ func skippedMessage(sk node.Skipped) *v1.Skipped {
 	return &v1.Skipped{Line: int32(sk.Line), Text: sk.Text, Reason: sk.Reason}
 }
 
-func (s *Server) PreviewSource(_ context.Context, req *v1.PreviewSourceRequest) (*v1.PreviewSourceResponse, error) {
+func (s *Server) PreviewSource(ctx context.Context, req *v1.PreviewSourceRequest) (*v1.PreviewSourceResponse, error) {
 	spec, err := sourceSpec(req.Spec)
 	if err != nil {
 		return nil, err
 	}
+	var was source.Spec
+	if old, err := s.library.Sources.Get(req.Id); err == nil {
+		was = old.Spec
+	}
+	spec.Outside = outside(ctx, spec.URL, was.URL, was.Outside)
 	if err := spec.Processing.Check(); err != nil {
 		return nil, library.Invalid{Err: err}
 	}

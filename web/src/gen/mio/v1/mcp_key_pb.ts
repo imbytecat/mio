@@ -271,25 +271,29 @@ export const McpAccess = {
   UNSPECIFIED: 0,
 
   /**
-   * Profile summaries, diagnostics and routing decisions without YAML.
+   * Summaries, problems and routing decisions, without what configs say.
    *
    * @generated from enum value: MCP_ACCESS_INSPECT = 1;
    */
   INSPECT: 1,
 
   /**
-   * Also permits reading the profile YAML, which may contain credentials.
+   * Also configs, nodes and rule sets, which may have credentials in them.
    *
    * @generated from enum value: MCP_ACCESS_READ = 2;
    */
   READ: 2,
 
   /**
+   * Also changes to drafts, and to the library where no device notices.
+   *
    * @generated from enum value: MCP_ACCESS_EDIT = 3;
    */
   EDIT: 3,
 
   /**
+   * Also what devices get, new devices, and their links.
+   *
    * @generated from enum value: MCP_ACCESS_PUBLISH = 4;
    */
   PUBLISH: 4,

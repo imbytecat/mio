@@ -1398,10 +1398,14 @@ func (*DeleteProfileResponse) Descriptor() ([]byte, []int) {
 }
 
 type SaveDraftRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	Text          string                 `protobuf:"bytes,2,opt,name=text,proto3" json:"text,omitempty"`
-	Rev           int64                  `protobuf:"varint,3,opt,name=rev,proto3" json:"rev,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Id    string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Text  string                 `protobuf:"bytes,2,opt,name=text,proto3" json:"text,omitempty"`
+	Rev   int64                  `protobuf:"varint,3,opt,name=rev,proto3" json:"rev,omitempty"`
+	// Adopt it, with a source of the profile's name for the nodes it has itself,
+	// and save what that leaves. The library only gets something for a draft that
+	// is saved.
+	Adopt         bool `protobuf:"varint,4,opt,name=adopt,proto3" json:"adopt,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1457,10 +1461,19 @@ func (x *SaveDraftRequest) GetRev() int64 {
 	return 0
 }
 
+func (x *SaveDraftRequest) GetAdopt() bool {
+	if x != nil {
+		return x.Adopt
+	}
+	return false
+}
+
 type SaveDraftResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Rev           int64                  `protobuf:"varint,1,opt,name=rev,proto3" json:"rev,omitempty"`
-	Inspection    *Inspection            `protobuf:"bytes,2,opt,name=inspection,proto3" json:"inspection,omitempty"`
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	Rev        int64                  `protobuf:"varint,1,opt,name=rev,proto3" json:"rev,omitempty"`
+	Inspection *Inspection            `protobuf:"bytes,2,opt,name=inspection,proto3" json:"inspection,omitempty"`
+	// What became of the text, when it was to be adopted.
+	Adopted       *AdoptResponse `protobuf:"bytes,3,opt,name=adopted,proto3" json:"adopted,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1505,6 +1518,13 @@ func (x *SaveDraftResponse) GetRev() int64 {
 func (x *SaveDraftResponse) GetInspection() *Inspection {
 	if x != nil {
 		return x.Inspection
+	}
+	return nil
+}
+
+func (x *SaveDraftResponse) GetAdopted() *AdoptResponse {
+	if x != nil {
+		return x.Adopted
 	}
 	return nil
 }
@@ -1982,16 +2002,18 @@ const file_mio_v1_profile_proto_rawDesc = "" +
 	"\x17SetProfileUsageResponse\"&\n" +
 	"\x14DeleteProfileRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"\x17\n" +
-	"\x15DeleteProfileResponse\"H\n" +
+	"\x15DeleteProfileResponse\"^\n" +
 	"\x10SaveDraftRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04text\x18\x02 \x01(\tR\x04text\x12\x10\n" +
-	"\x03rev\x18\x03 \x01(\x03R\x03rev\"Y\n" +
+	"\x03rev\x18\x03 \x01(\x03R\x03rev\x12\x14\n" +
+	"\x05adopt\x18\x04 \x01(\bR\x05adopt\"\x8a\x01\n" +
 	"\x11SaveDraftResponse\x12\x10\n" +
 	"\x03rev\x18\x01 \x01(\x03R\x03rev\x122\n" +
 	"\n" +
 	"inspection\x18\x02 \x01(\v2\x12.mio.v1.InspectionR\n" +
-	"inspection\"F\n" +
+	"inspection\x12/\n" +
+	"\aadopted\x18\x03 \x01(\v2\x15.mio.v1.AdoptResponseR\aadopted\"F\n" +
 	"\x0ePublishRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x10\n" +
 	"\x03rev\x18\x02 \x01(\x03R\x03rev\x12\x12\n" +
@@ -2086,6 +2108,7 @@ var file_mio_v1_profile_proto_goTypes = []any{
 	(*PublishDiagnostics)(nil),      // 35: mio.v1.PublishDiagnostics
 	(*Diagnostic)(nil),              // 36: mio.v1.Diagnostic
 	(*Inspection)(nil),              // 37: mio.v1.Inspection
+	(*AdoptResponse)(nil),           // 38: mio.v1.AdoptResponse
 }
 var file_mio_v1_profile_proto_depIdxs = []int32{
 	0,  // 0: mio.v1.ListTemplatesResponse.templates:type_name -> mio.v1.Template
@@ -2100,41 +2123,42 @@ var file_mio_v1_profile_proto_depIdxs = []int32{
 	6,  // 9: mio.v1.CreateProfileResponse.profile:type_name -> mio.v1.Profile
 	4,  // 10: mio.v1.SetProfileUsageRequest.usage:type_name -> mio.v1.UsageChoice
 	37, // 11: mio.v1.SaveDraftResponse.inspection:type_name -> mio.v1.Inspection
-	3,  // 12: mio.v1.PublishResponse.version:type_name -> mio.v1.VersionInfo
-	3,  // 13: mio.v1.ListVersionsResponse.versions:type_name -> mio.v1.VersionInfo
-	3,  // 14: mio.v1.GetVersionResponse.info:type_name -> mio.v1.VersionInfo
-	36, // 15: mio.v1.PublishDiagnostics.diagnostics:type_name -> mio.v1.Diagnostic
-	1,  // 16: mio.v1.ProfileService.ListTemplates:input_type -> mio.v1.ListTemplatesRequest
-	7,  // 17: mio.v1.ProfileService.ListProfiles:input_type -> mio.v1.ListProfilesRequest
-	9,  // 18: mio.v1.ProfileService.GetProfile:input_type -> mio.v1.GetProfileRequest
-	12, // 19: mio.v1.ProfileService.ListProblems:input_type -> mio.v1.ListProblemsRequest
-	15, // 20: mio.v1.ProfileService.CreateProfile:input_type -> mio.v1.CreateProfileRequest
-	18, // 21: mio.v1.ProfileService.RenameProfile:input_type -> mio.v1.RenameProfileRequest
-	20, // 22: mio.v1.ProfileService.ReorderProfiles:input_type -> mio.v1.ReorderProfilesRequest
-	22, // 23: mio.v1.ProfileService.SetProfileUsage:input_type -> mio.v1.SetProfileUsageRequest
-	24, // 24: mio.v1.ProfileService.DeleteProfile:input_type -> mio.v1.DeleteProfileRequest
-	26, // 25: mio.v1.ProfileService.SaveDraft:input_type -> mio.v1.SaveDraftRequest
-	28, // 26: mio.v1.ProfileService.Publish:input_type -> mio.v1.PublishRequest
-	30, // 27: mio.v1.ProfileService.ListVersions:input_type -> mio.v1.ListVersionsRequest
-	32, // 28: mio.v1.ProfileService.GetVersion:input_type -> mio.v1.GetVersionRequest
-	2,  // 29: mio.v1.ProfileService.ListTemplates:output_type -> mio.v1.ListTemplatesResponse
-	8,  // 30: mio.v1.ProfileService.ListProfiles:output_type -> mio.v1.ListProfilesResponse
-	10, // 31: mio.v1.ProfileService.GetProfile:output_type -> mio.v1.GetProfileResponse
-	13, // 32: mio.v1.ProfileService.ListProblems:output_type -> mio.v1.ListProblemsResponse
-	16, // 33: mio.v1.ProfileService.CreateProfile:output_type -> mio.v1.CreateProfileResponse
-	19, // 34: mio.v1.ProfileService.RenameProfile:output_type -> mio.v1.RenameProfileResponse
-	21, // 35: mio.v1.ProfileService.ReorderProfiles:output_type -> mio.v1.ReorderProfilesResponse
-	23, // 36: mio.v1.ProfileService.SetProfileUsage:output_type -> mio.v1.SetProfileUsageResponse
-	25, // 37: mio.v1.ProfileService.DeleteProfile:output_type -> mio.v1.DeleteProfileResponse
-	27, // 38: mio.v1.ProfileService.SaveDraft:output_type -> mio.v1.SaveDraftResponse
-	29, // 39: mio.v1.ProfileService.Publish:output_type -> mio.v1.PublishResponse
-	31, // 40: mio.v1.ProfileService.ListVersions:output_type -> mio.v1.ListVersionsResponse
-	33, // 41: mio.v1.ProfileService.GetVersion:output_type -> mio.v1.GetVersionResponse
-	29, // [29:42] is the sub-list for method output_type
-	16, // [16:29] is the sub-list for method input_type
-	16, // [16:16] is the sub-list for extension type_name
-	16, // [16:16] is the sub-list for extension extendee
-	0,  // [0:16] is the sub-list for field type_name
+	38, // 12: mio.v1.SaveDraftResponse.adopted:type_name -> mio.v1.AdoptResponse
+	3,  // 13: mio.v1.PublishResponse.version:type_name -> mio.v1.VersionInfo
+	3,  // 14: mio.v1.ListVersionsResponse.versions:type_name -> mio.v1.VersionInfo
+	3,  // 15: mio.v1.GetVersionResponse.info:type_name -> mio.v1.VersionInfo
+	36, // 16: mio.v1.PublishDiagnostics.diagnostics:type_name -> mio.v1.Diagnostic
+	1,  // 17: mio.v1.ProfileService.ListTemplates:input_type -> mio.v1.ListTemplatesRequest
+	7,  // 18: mio.v1.ProfileService.ListProfiles:input_type -> mio.v1.ListProfilesRequest
+	9,  // 19: mio.v1.ProfileService.GetProfile:input_type -> mio.v1.GetProfileRequest
+	12, // 20: mio.v1.ProfileService.ListProblems:input_type -> mio.v1.ListProblemsRequest
+	15, // 21: mio.v1.ProfileService.CreateProfile:input_type -> mio.v1.CreateProfileRequest
+	18, // 22: mio.v1.ProfileService.RenameProfile:input_type -> mio.v1.RenameProfileRequest
+	20, // 23: mio.v1.ProfileService.ReorderProfiles:input_type -> mio.v1.ReorderProfilesRequest
+	22, // 24: mio.v1.ProfileService.SetProfileUsage:input_type -> mio.v1.SetProfileUsageRequest
+	24, // 25: mio.v1.ProfileService.DeleteProfile:input_type -> mio.v1.DeleteProfileRequest
+	26, // 26: mio.v1.ProfileService.SaveDraft:input_type -> mio.v1.SaveDraftRequest
+	28, // 27: mio.v1.ProfileService.Publish:input_type -> mio.v1.PublishRequest
+	30, // 28: mio.v1.ProfileService.ListVersions:input_type -> mio.v1.ListVersionsRequest
+	32, // 29: mio.v1.ProfileService.GetVersion:input_type -> mio.v1.GetVersionRequest
+	2,  // 30: mio.v1.ProfileService.ListTemplates:output_type -> mio.v1.ListTemplatesResponse
+	8,  // 31: mio.v1.ProfileService.ListProfiles:output_type -> mio.v1.ListProfilesResponse
+	10, // 32: mio.v1.ProfileService.GetProfile:output_type -> mio.v1.GetProfileResponse
+	13, // 33: mio.v1.ProfileService.ListProblems:output_type -> mio.v1.ListProblemsResponse
+	16, // 34: mio.v1.ProfileService.CreateProfile:output_type -> mio.v1.CreateProfileResponse
+	19, // 35: mio.v1.ProfileService.RenameProfile:output_type -> mio.v1.RenameProfileResponse
+	21, // 36: mio.v1.ProfileService.ReorderProfiles:output_type -> mio.v1.ReorderProfilesResponse
+	23, // 37: mio.v1.ProfileService.SetProfileUsage:output_type -> mio.v1.SetProfileUsageResponse
+	25, // 38: mio.v1.ProfileService.DeleteProfile:output_type -> mio.v1.DeleteProfileResponse
+	27, // 39: mio.v1.ProfileService.SaveDraft:output_type -> mio.v1.SaveDraftResponse
+	29, // 40: mio.v1.ProfileService.Publish:output_type -> mio.v1.PublishResponse
+	31, // 41: mio.v1.ProfileService.ListVersions:output_type -> mio.v1.ListVersionsResponse
+	33, // 42: mio.v1.ProfileService.GetVersion:output_type -> mio.v1.GetVersionResponse
+	30, // [30:43] is the sub-list for method output_type
+	17, // [17:30] is the sub-list for method input_type
+	17, // [17:17] is the sub-list for extension type_name
+	17, // [17:17] is the sub-list for extension extendee
+	0,  // [0:17] is the sub-list for field type_name
 }
 
 func init() { file_mio_v1_profile_proto_init() }

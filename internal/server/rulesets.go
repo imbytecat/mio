@@ -76,22 +76,22 @@ func (s *Server) ListRuleSets(context.Context, *v1.ListRuleSetsRequest) (*v1.Lis
 	return &v1.ListRuleSetsResponse{RuleSets: mapSlice(list, func(set *library.RuleSet) *v1.RuleSet { return s.ruleSetMessage(set, users) })}, nil
 }
 
-// addRuleSet adds a rule set to the library.
-func (s *Server) addRuleSet(spec ruleset.Spec) (*library.RuleSet, error) {
-	set, err := s.library.RuleSets.Add(spec)
-	if err != nil {
-		return nil, err
+// addRuleSet adds a rule set to the library, or to a plan.
+func (s *Server) addRuleSet(ctx context.Context, to *library.Library, spec ruleset.Spec) (*library.RuleSet, error) {
+	spec.Outside = outside(ctx, spec.URL, "", false)
+	set, err := to.RuleSets.Add(spec)
+	if err == nil && to == s.library {
+		slog.Info("已添加规则集", logRuleSet(set)...)
 	}
-	slog.Info("已添加规则集", logRuleSet(set)...)
-	return set, nil
+	return set, err
 }
 
-func (s *Server) CreateRuleSet(_ context.Context, req *v1.CreateRuleSetRequest) (*v1.CreateRuleSetResponse, error) {
+func (s *Server) CreateRuleSet(ctx context.Context, req *v1.CreateRuleSetRequest) (*v1.CreateRuleSetResponse, error) {
 	spec, err := ruleSpec(req.Spec)
 	if err != nil {
 		return nil, err
 	}
-	set, err := s.addRuleSet(spec)
+	set, err := s.addRuleSet(ctx, s.library, spec)
 	if err != nil {
 		return nil, err
 	}
@@ -108,6 +108,7 @@ func (s *Server) UpdateRuleSet(ctx context.Context, req *v1.UpdateRuleSetRequest
 	if err != nil {
 		return nil, err
 	}
+	spec.Outside = outside(ctx, spec.URL, old.Spec.URL, old.Spec.Outside)
 	set, err := s.library.RuleSets.Update(ctx, old.ID, req.Rev, spec)
 	if err != nil {
 		return nil, err
@@ -166,11 +167,16 @@ var skipKinds = map[string]v1.SkipKind{
 // is merely repeated last.
 var skipOrder = []v1.SkipKind{v1.SkipKind_SKIP_KIND_UNSUPPORTED, v1.SkipKind_SKIP_KIND_INVALID, v1.SkipKind_SKIP_KIND_IGNORED}
 
-func (s *Server) PreviewRuleSet(_ context.Context, req *v1.PreviewRuleSetRequest) (*v1.PreviewRuleSetResponse, error) {
+func (s *Server) PreviewRuleSet(ctx context.Context, req *v1.PreviewRuleSetRequest) (*v1.PreviewRuleSetResponse, error) {
 	spec, err := ruleSpec(req.Spec)
 	if err != nil {
 		return nil, err
 	}
+	var was ruleset.Spec
+	if old, err := s.library.RuleSets.Get(req.Id); err == nil {
+		was = old.Spec
+	}
+	spec.Outside = outside(ctx, spec.URL, was.URL, was.Outside)
 	st, set := s.library.PreviewRules(req.Id, spec)
 	view := &v1.PreviewRuleSetResponse{State: stateMessage(st)}
 	if set == nil {

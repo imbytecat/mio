@@ -408,6 +408,41 @@ func TestPreviews(t *testing.T) {
 	}
 }
 
+// A plan shows what would come of entries, and leaves the library alone. What
+// it downloaded for them is there when they are added.
+func TestPlan(t *testing.T) {
+	l, e := newLibrary(t)
+	have := addSet(t, l, ruleset.Spec{Name: "谷歌", Kind: ruleset.Manual, Text: "+.google.example"})
+	airport := source.Spec{Name: "机场", Kind: source.Subscription, URL: "https://airport.example/sub"}
+	list := ruleset.Spec{Name: "广告", Kind: ruleset.Remote, URL: "https://lists.example/ads.txt"}
+	plan := l.Plan()
+	src, set := addSource(t, plan, airport), addSet(t, plan, list)
+	text := func(src *Source, set *RuleSet) string {
+		return "proxy-providers:\n  a: {type: http, url: " + source.Ref(src.ID) + "}\nrule-providers:\n  ads: {type: http, url: " + ruleset.Ref(set.ID) +
+			"}\n  google: {type: http, url: " + ruleset.Ref(have.ID) + "}\n"
+	}
+	c := l.config(t, text(src, set))
+	if s := plan.Supply(t.Context(), c); s.Err() != nil || len(s.Nodes["a"]) != 2 || s.RuleSets["ads"].Count != 2 || s.RuleSets["google"].Count != 1 {
+		t.Errorf("planned: %v %+v %+v", s.Err(), s.Nodes, s.RuleSets)
+	}
+	if _, err := plan.Sources.Add(source.Spec{Name: "坏的", Kind: source.Subscription, URL: "ftp://airport.example"}); err == nil {
+		t.Error("planned what there can be no entry of")
+	}
+	if s := l.Supply(AtHand, c); s.Providers["a"].Status != Missing || s.RuleSets["ads"].Status != Missing || s.RuleSets["google"].Status != Local {
+		t.Errorf("the library has what was planned: %+v %+v", s.Providers, s.RuleSets)
+	}
+	if sources, sets := must[[]*Source](t)(l.Sources.List()), must[[]*RuleSet](t)(l.RuleSets.List()); len(sources) != 0 || len(sets) != 1 {
+		t.Errorf("left %d sources and %d rule sets", len(sources), len(sets))
+	}
+	if got := e.since(); got != "ads.txt sub" {
+		t.Errorf("downloaded %q", got)
+	}
+	s := l.Supply(AtHand, l.config(t, text(addSource(t, l, airport), addSet(t, l, list))))
+	if got := e.since(); s.Err() != nil || got != "" {
+		t.Errorf("added: %v, downloaded %q again", s.Err(), got)
+	}
+}
+
 func TestReferences(t *testing.T) {
 	l, _ := newLibrary(t)
 	failing := addSet(t, l, ruleset.Spec{Name: "失效", Kind: ruleset.Remote, URL: "https://lists.example/gone.txt"})

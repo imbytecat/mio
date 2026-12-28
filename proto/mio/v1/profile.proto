@@ -134,10 +134,16 @@ message SaveDraftRequest {
   string id = 1;
   string text = 2;
   int64 rev = 3;
+  // Adopt it, with a source of the profile's name for the nodes it has itself,
+  // and save what that leaves. The library only gets something for a draft that
+  // is saved.
+  bool adopt = 4;
 }
 message SaveDraftResponse {
   int64 rev = 1;
   Inspection inspection = 2;
+  // What became of the text, when it was to be adopted.
+  AdoptResponse adopted = 3;
 }
 message PublishRequest {
   string id = 1;

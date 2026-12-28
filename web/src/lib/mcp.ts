@@ -17,13 +17,13 @@ export const permissions = [
     value: 'edit',
     label: '编辑配置',
     access: McpAccess.EDIT,
-    hint: '还可以修改配置，由你在面板中发布',
+    hint: '还可以修改配置，添加订阅和规则集，由你在面板中发布',
   },
   {
     value: 'publish',
     label: '编辑并发布',
     access: McpAccess.PUBLISH,
-    hint: '还可以直接发布，设备下次更新时生效',
+    hint: '还可以直接发布，管理设备和查看它们的配置链接',
   },
 ] as const
 

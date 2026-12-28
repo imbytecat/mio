@@ -121,7 +121,7 @@ func newFixture(t *testing.T) *fixture {
 	t.Cleanup(cancel)
 	web := fstest.MapFS{"index.html": {Data: []byte("<!doctype html><title>Mio</title>")}, "assets/panel-1a2b.js": {Data: []byte("1")}}
 	f.store = st
-	f.library = library.New(st, upstream.New(ctx, st, &http.Client{Timeout: 5 * time.Second, Transport: offline{}}))
+	f.library = library.New(st, upstream.New(ctx, st, &http.Client{Timeout: 5 * time.Second, Transport: offline{f.upstream}}))
 	f.server = New(ctx, st, f.library, a, web, update.New("dev"), Options{})
 	f.srv = httptest.NewServer(f.server.Handler())
 	t.Cleanup(f.srv.Close)
@@ -214,10 +214,17 @@ const (
 )
 
 // offline reaches the test's own servers only, so that no test depends on
-// what the real Geo databases hold, or on there being a network.
-type offline struct{}
+// what the real Geo databases hold, or on there being a network. The upstream
+// is at publicName as well, for those who may not add a private address.
+type offline struct{ upstream *httptest.Server }
 
-func (offline) RoundTrip(r *http.Request) (*http.Response, error) {
+const publicName = "http://airport.example"
+
+func (o offline) RoundTrip(r *http.Request) (*http.Response, error) {
+	if "http://"+r.URL.Host == publicName {
+		r = r.Clone(r.Context())
+		r.URL.Host = o.upstream.Listener.Addr().String()
+	}
 	if r.URL.Hostname() != "127.0.0.1" {
 		return nil, errors.New("tests stay offline")
 	}
@@ -259,6 +266,22 @@ func (f *fixture) problems(id string) []string {
 		f.t.Errorf("one says %v, all %v", one, all)
 	}
 	return mapSlice(one[0].Problems, func(d *v1.Diagnostic) string { return placeOf(d.Path) + ": " + d.Message })
+}
+
+// placeOf writes a path as people say it: proxy-groups[2].name.
+func placeOf(path []*v1.PathSegment) string {
+	var b strings.Builder
+	for _, s := range path {
+		if at, ok := s.Segment.(*v1.PathSegment_Index); ok {
+			fmt.Fprintf(&b, "[%d]", at.Index)
+			continue
+		}
+		if b.Len() > 0 {
+			b.WriteString(".")
+		}
+		b.WriteString(s.GetKey())
+	}
+	return b.String()
 }
 
 // geo has the Geo databases come from the test's server, below a path.

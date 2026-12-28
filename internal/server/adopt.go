@@ -8,6 +8,7 @@ import (
 	"slices"
 
 	v1 "github.com/imbytecat/mio/gen/mio/v1"
+	"github.com/imbytecat/mio/internal/agent"
 	"github.com/imbytecat/mio/internal/library"
 	"github.com/imbytecat/mio/internal/profile"
 	"github.com/imbytecat/mio/internal/ruleset"
@@ -19,40 +20,88 @@ import (
 // itself move there, see profile.Adopt. Creating a profile does it right away,
 // the panel when asked.
 
-func (s *Server) Adopt(_ context.Context, req *v1.AdoptRequest) (*v1.AdoptResponse, error) {
-	moved, _, err := s.adopt([]byte(req.Text), req.Name, profile.Adopt, nil)
-	return moved, err
+func (s *Server) Adopt(ctx context.Context, req *v1.AdoptRequest) (*v1.AdoptResponse, error) {
+	return s.adopt(ctx, adoption{text: req.Text, name: req.Name, move: profile.Adopt})
 }
 
-// adopt moves what a config writes itself, with the nodes in a source of the
-// given name. A template takes rule sets the library has under the same name.
-// takeBack is for when nobody gets the config after all: the library loses
-// what it got for it, but for what has come into use since.
-func (s *Server) adopt(text []byte, name string, move func([]byte, profile.Library) (*profile.Adopted, error),
-	template *v1.TemplateSelection) (moved *v1.AdoptResponse, takeBack func(), err error) {
+// adoption is a config that moves to the library.
+type adoption struct {
+	text string
+	// name is for the source of the nodes it has itself.
+	name string
+	move func([]byte, profile.Library) (*profile.Adopted, error)
+	// template has the sources for a config made from one. That takes rule sets
+	// the library has under the same name.
+	template *v1.TemplateSelection
+	// keep saves what became of the text. Unless that works out, the library
+	// loses what it got for it.
+	keep func(text string) error
+}
+
+func (s *Server) adopt(ctx context.Context, a adoption) (*v1.AdoptResponse, error) {
 	s.adopting.Lock()
 	defer s.adopting.Unlock()
-	sources, err := s.library.Sources.List()
+	out, undo, err := s.moveTo(ctx, s.library, a)
+	if err == nil && a.keep != nil {
+		err = a.keep(out.Text)
+	}
+	if err != nil {
+		undo()
+		return nil, err
+	}
+	logMoved("规则移到规则库", out.RuleSets)
+	logMoved("节点移到节点库", out.Sources)
+	return out, nil
+}
+
+func logMoved(what string, m *v1.Moved) {
+	if len(m.Created)+len(m.Reused) > 0 {
+		slog.Info("已将配置中的"+what, "created", len(m.Created), "reused", len(m.Reused))
+	}
+}
+
+// planned tells what adopting a config would do, and has the library as it
+// would be then.
+func (s *Server) planned(ctx context.Context, a adoption) (*v1.AdoptResponse, *library.Library, error) {
+	plan := s.library.Plan()
+	out, _, err := s.moveTo(ctx, plan, a)
 	if err != nil {
 		return nil, nil, err
 	}
-	sets, err := s.library.RuleSets.List()
-	if err != nil {
-		return nil, nil, err
+	for _, e := range slices.Concat(out.Sources.Created, out.RuleSets.Created) {
+		e.Id = ""
 	}
+	return out, plan, nil
+}
+
+// moveTo moves what a config writes itself to a library. undo takes back what
+// that got for it, also when it did not come to an end.
+func (s *Server) moveTo(ctx context.Context, to *library.Library, a adoption) (moved *v1.AdoptResponse, undo func(), err error) {
 	var added []func() error
-	undo := func() {
+	undo = func() {
 		for _, remove := range added {
 			remove()
 		}
 	}
-	lib := profile.Library{Nodes: name}
+	sources, err := to.Sources.List()
+	if err != nil {
+		return nil, undo, err
+	}
+	sets, err := to.RuleSets.List()
+	if err != nil {
+		return nil, undo, err
+	}
+	hidden, err := s.hiddenFrom(ctx)
+	if err != nil {
+		return nil, undo, err
+	}
+	lib := profile.Library{Nodes: a.name}
 	lib.Sources.Items = mapSlice(sources, func(e *library.Source) profile.Item[source.Spec] {
-		return profile.Item[source.Spec]{ID: e.ID, Name: e.Spec.Name, Spec: e.Spec}
+		return profile.Item[source.Spec]{ID: e.ID, Name: e.Spec.Name, Spec: e.Spec, Hidden: hidden(e.ID)}
 	})
 	lib.Sources.Add = func(name string, spec source.Spec) (string, error) {
 		spec.Name = name
-		src, err := s.addSource(spec)
+		src, err := s.addSource(ctx, to, spec)
 		if err != nil {
 			return "", fmt.Errorf("来源“%s”：%w", name, err)
 		}
@@ -60,11 +109,11 @@ func (s *Server) adopt(text []byte, name string, move func([]byte, profile.Libra
 		return src.ID, nil
 	}
 	lib.Sets.Items = mapSlice(sets, func(e *library.RuleSet) profile.Item[ruleset.Spec] {
-		return profile.Item[ruleset.Spec]{ID: e.ID, Name: e.Spec.Name, Spec: e.Spec}
+		return profile.Item[ruleset.Spec]{ID: e.ID, Name: e.Spec.Name, Spec: e.Spec, Hidden: hidden(e.ID)}
 	})
 	lib.Sets.Add = func(name string, spec ruleset.Spec) (string, error) {
 		spec.Name = name
-		set, err := s.addRuleSet(spec)
+		set, err := s.addRuleSet(ctx, to, spec)
 		if err != nil {
 			return "", fmt.Errorf("规则集“%s”：%w", name, err)
 		}
@@ -72,38 +121,49 @@ func (s *Server) adopt(text []byte, name string, move func([]byte, profile.Libra
 		return set.ID, nil
 	}
 	var chosen []profile.Item[source.Spec]
-	if template != nil {
+	if a.template != nil {
 		for _, src := range lib.Sources.Items {
-			if slices.Contains(template.SourceIds, src.ID) {
+			if slices.Contains(a.template.SourceIds, src.ID) {
 				chosen = append(chosen, src)
 			}
 		}
-		if len(chosen) != len(template.SourceIds) {
-			return nil, nil, badRequest("所选节点来源已变化，请重新选择")
+		if len(chosen) != len(a.template.SourceIds) {
+			return nil, undo, badRequest("所选节点来源已变化，请重新选择")
 		}
 		// They may have been edited since the last profile was made from it.
 		lib.Sets.Like = func(have, want profile.Item[ruleset.Spec]) bool {
 			return have.Name == want.Name && have.Spec.Kind == want.Spec.Kind
 		}
 	}
-	out, err := move(text, lib)
-	if err == nil && template != nil {
+	out, err := a.move([]byte(a.text), lib)
+	if err == nil && a.template != nil {
 		out.Text, err = profile.UseSources(out.Text, chosen)
 	}
-	if err != nil {
-		undo()
-		if !errors.Is(err, store.ErrStorage) {
-			err = badRequest(err.Error())
-		}
-		return nil, nil, err
+	if errors.Is(err, store.ErrStorage) {
+		return nil, undo, err
 	}
-	return &v1.AdoptResponse{Text: string(out.Text), Removed: out.Removed,
-		RuleSets: movedMessage("规则移到规则库", out.Sets), Sources: movedMessage("节点移到节点库", out.Sources)}, undo, nil
+	if err != nil {
+		return nil, undo, badRequest(err.Error())
+	}
+	return &v1.AdoptResponse{Text: string(out.Text), Removed: out.Removed, RuleSets: movedMessage(out.Sets), Sources: movedMessage(out.Sources)}, undo, nil
 }
 
-func movedMessage(what string, m profile.Moved) *v1.Moved {
-	if len(m.Created)+len(m.Reused) > 0 {
-		slog.Info("已将配置中的"+what, "created", len(m.Created), "reused", len(m.Reused))
+// hiddenFrom tells the entries of the library that whoever asks must not know
+// of: those that others use, for an agent with a key to a single profile.
+func (s *Server) hiddenFrom(ctx context.Context) (func(id string) bool, error) {
+	only := agent.Within(ctx)
+	if only == "" {
+		return func(string) bool { return false }, nil
 	}
-	return &v1.Moved{Created: m.Created, Reused: m.Reused}
+	p, err := s.store.Profile(only)
+	if err != nil {
+		return nil, err
+	}
+	uses := append(profile.Uses([]byte(p.Draft)), profile.Uses([]byte(p.PublishedBody))...)
+	return func(id string) bool { return !slices.Contains(uses, id) }, nil
+}
+
+func movedMessage(m profile.Moved) *v1.Moved {
+	named := func(n profile.Named) *v1.Moved_Entry { return &v1.Moved_Entry{Id: n.ID, Name: n.Name} }
+	return &v1.Moved{Created: mapSlice(m.Created, named), Reused: mapSlice(m.Reused, named)}
 }

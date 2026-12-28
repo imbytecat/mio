@@ -55,6 +55,9 @@ func TestPanelNamesEveryField(t *testing.T) {
 // before is how many arguments come before the fields of each call that takes some.
 var before = map[string]int{"Debug": 1, "Info": 1, "Warn": 1, "Error": 1, "Log": 3, "append": 1}
 
+// word is what a key looks like, which other texts in a list do not.
+var word = regexp.MustCompile(`^\w+$`)
+
 // called is the name of what a call calls, unless it only answers a request.
 func called(fun ast.Expr) string {
 	switch fun := fun.(type) {
@@ -87,6 +90,9 @@ func loggedIn(path string, keys map[string]string) error {
 				return
 			}
 			name, _ := strconv.Unquote(key.Value)
+			if !word.MatchString(name) {
+				return
+			}
 			keys[name] = fset.Position(key.Pos()).String()
 		}
 	}

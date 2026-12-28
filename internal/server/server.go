@@ -103,7 +103,7 @@ func (s *Server) Handler() http.Handler {
 
 	mux := http.NewServeMux()
 	mux.Handle("/api/", s.auth.Middleware(http.StripPrefix("/api", api)))
-	mux.Handle("/mcp", s.mcpHandler())
+	mux.Handle("/mcp", s.agents())
 	mux.HandleFunc("GET /sub/{token}", s.deviceConfig)
 	mux.HandleFunc("GET /sub/{token}/geo/{name}", s.deviceGeo)
 	mux.HandleFunc("GET /assets/", s.assets)
@@ -125,9 +125,8 @@ func (s *Server) Handler() http.Handler {
 			// A panel that stays open while Mio is updated learns from it that
 			// there is another one, even if it can read nothing else anymore.
 			h.Set("Mio-Panel", s.panel)
-			r = r.WithContext(context.WithValue(r.Context(), addressKey{}, s.reachedAt(r)))
 		}
-		mux.ServeHTTP(w, r)
+		mux.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), addressKey{}, s.reachedAt(r))))
 	})))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		r = logs.From(r, s.IPHeader)

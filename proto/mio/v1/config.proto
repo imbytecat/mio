@@ -63,9 +63,14 @@ message InspectRequest {
   // Look at it as publishing does: wait for what Mio has never downloaded, up to
   // half a minute, call what is missing after that an error, and write the file.
   bool wait = 3;
+  // Look at it as Adopt would leave it, with a source of this name for the nodes
+  // it has itself. The library stays as it is.
+  optional string adopt = 4;
 }
 message InspectResponse {
   Inspection inspection = 1;
+  // What Adopt would do. The entries it would add have no ID yet.
+  AdoptResponse adopted = 2;
 }
 
 enum Network {
@@ -174,9 +179,15 @@ message AdoptRequest {
   string text = 1;
   string name = 2;
 }
+// Moved are the entries of the library a config uses since it was adopted: the
+// ones added for it, and the ones there were.
 message Moved {
-  repeated string created = 1;
-  repeated string reused = 2;
+  message Entry {
+    string id = 1;
+    string name = 2;
+  }
+  repeated Entry created = 1;
+  repeated Entry reused = 2;
 }
 message AdoptResponse {
   string text = 1;

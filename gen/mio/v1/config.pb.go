@@ -458,7 +458,10 @@ type InspectRequest struct {
 	PreviewProvider string `protobuf:"bytes,2,opt,name=preview_provider,json=previewProvider,proto3" json:"preview_provider,omitempty"`
 	// Look at it as publishing does: wait for what Mio has never downloaded, up to
 	// half a minute, call what is missing after that an error, and write the file.
-	Wait          bool `protobuf:"varint,3,opt,name=wait,proto3" json:"wait,omitempty"`
+	Wait bool `protobuf:"varint,3,opt,name=wait,proto3" json:"wait,omitempty"`
+	// Look at it as Adopt would leave it, with a source of this name for the nodes
+	// it has itself. The library stays as it is.
+	Adopt         *string `protobuf:"bytes,4,opt,name=adopt,proto3,oneof" json:"adopt,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -514,9 +517,18 @@ func (x *InspectRequest) GetWait() bool {
 	return false
 }
 
+func (x *InspectRequest) GetAdopt() string {
+	if x != nil && x.Adopt != nil {
+		return *x.Adopt
+	}
+	return ""
+}
+
 type InspectResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Inspection    *Inspection            `protobuf:"bytes,1,opt,name=inspection,proto3" json:"inspection,omitempty"`
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	Inspection *Inspection            `protobuf:"bytes,1,opt,name=inspection,proto3" json:"inspection,omitempty"`
+	// What Adopt would do. The entries it would add have no ID yet.
+	Adopted       *AdoptResponse `protobuf:"bytes,2,opt,name=adopted,proto3" json:"adopted,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -554,6 +566,13 @@ func (*InspectResponse) Descriptor() ([]byte, []int) {
 func (x *InspectResponse) GetInspection() *Inspection {
 	if x != nil {
 		return x.Inspection
+	}
+	return nil
+}
+
+func (x *InspectResponse) GetAdopted() *AdoptResponse {
+	if x != nil {
+		return x.Adopted
 	}
 	return nil
 }
@@ -1451,10 +1470,12 @@ func (x *AdoptRequest) GetName() string {
 	return ""
 }
 
+// Moved are the entries of the library a config uses since it was adopted: the
+// ones added for it, and the ones there were.
 type Moved struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	Created       []string               `protobuf:"bytes,1,rep,name=created,proto3" json:"created,omitempty"`
-	Reused        []string               `protobuf:"bytes,2,rep,name=reused,proto3" json:"reused,omitempty"`
+	Created       []*Moved_Entry         `protobuf:"bytes,1,rep,name=created,proto3" json:"created,omitempty"`
+	Reused        []*Moved_Entry         `protobuf:"bytes,2,rep,name=reused,proto3" json:"reused,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1489,14 +1510,14 @@ func (*Moved) Descriptor() ([]byte, []int) {
 	return file_mio_v1_config_proto_rawDescGZIP(), []int{19}
 }
 
-func (x *Moved) GetCreated() []string {
+func (x *Moved) GetCreated() []*Moved_Entry {
 	if x != nil {
 		return x.Created
 	}
 	return nil
 }
 
-func (x *Moved) GetReused() []string {
+func (x *Moved) GetReused() []*Moved_Entry {
 	if x != nil {
 		return x.Reused
 	}
@@ -1573,6 +1594,58 @@ func (x *AdoptResponse) GetRemoved() []string {
 	return nil
 }
 
+type Moved_Entry struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Name          string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Moved_Entry) Reset() {
+	*x = Moved_Entry{}
+	mi := &file_mio_v1_config_proto_msgTypes[24]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Moved_Entry) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Moved_Entry) ProtoMessage() {}
+
+func (x *Moved_Entry) ProtoReflect() protoreflect.Message {
+	mi := &file_mio_v1_config_proto_msgTypes[24]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Moved_Entry.ProtoReflect.Descriptor instead.
+func (*Moved_Entry) Descriptor() ([]byte, []int) {
+	return file_mio_v1_config_proto_rawDescGZIP(), []int{19, 0}
+}
+
+func (x *Moved_Entry) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *Moved_Entry) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
 var File_mio_v1_config_proto protoreflect.FileDescriptor
 
 const file_mio_v1_config_proto_rawDesc = "" +
@@ -1612,15 +1685,18 @@ const file_mio_v1_config_proto_rawDesc = "" +
 	"\x05value\x18\x02 \x01(\v2\x13.mio.v1.SourceStateR\x05value:\x028\x01\x1aO\n" +
 	"\vGroupsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12*\n" +
-	"\x05value\x18\x02 \x01(\v2\x14.mio.v1.GroupMembersR\x05value:\x028\x01\"c\n" +
+	"\x05value\x18\x02 \x01(\v2\x14.mio.v1.GroupMembersR\x05value:\x028\x01\"\x88\x01\n" +
 	"\x0eInspectRequest\x12\x12\n" +
 	"\x04text\x18\x01 \x01(\tR\x04text\x12)\n" +
 	"\x10preview_provider\x18\x02 \x01(\tR\x0fpreviewProvider\x12\x12\n" +
-	"\x04wait\x18\x03 \x01(\bR\x04wait\"E\n" +
+	"\x04wait\x18\x03 \x01(\bR\x04wait\x12\x19\n" +
+	"\x05adopt\x18\x04 \x01(\tH\x00R\x05adopt\x88\x01\x01B\b\n" +
+	"\x06_adopt\"v\n" +
 	"\x0fInspectResponse\x122\n" +
 	"\n" +
 	"inspection\x18\x01 \x01(\v2\x12.mio.v1.InspectionR\n" +
-	"inspection\"q\n" +
+	"inspection\x12/\n" +
+	"\aadopted\x18\x02 \x01(\v2\x15.mio.v1.AdoptResponseR\aadopted\"q\n" +
 	"\x0eResolveRequest\x12\x12\n" +
 	"\x04text\x18\x01 \x01(\tR\x04text\x12 \n" +
 	"\vdestination\x18\x02 \x01(\tR\vdestination\x12)\n" +
@@ -1684,10 +1760,13 @@ const file_mio_v1_config_proto_rawDesc = "" +
 	"\x04gzip\x18\x03 \x01(\x03R\x04gzip\"6\n" +
 	"\fAdoptRequest\x12\x12\n" +
 	"\x04text\x18\x01 \x01(\tR\x04text\x12\x12\n" +
-	"\x04name\x18\x02 \x01(\tR\x04name\"9\n" +
-	"\x05Moved\x12\x18\n" +
-	"\acreated\x18\x01 \x03(\tR\acreated\x12\x16\n" +
-	"\x06reused\x18\x02 \x03(\tR\x06reused\"\x92\x01\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\"\x90\x01\n" +
+	"\x05Moved\x12-\n" +
+	"\acreated\x18\x01 \x03(\v2\x13.mio.v1.Moved.EntryR\acreated\x12+\n" +
+	"\x06reused\x18\x02 \x03(\v2\x13.mio.v1.Moved.EntryR\x06reused\x1a+\n" +
+	"\x05Entry\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\"\x92\x01\n" +
 	"\rAdoptResponse\x12\x12\n" +
 	"\x04text\x18\x01 \x01(\tR\x04text\x12*\n" +
 	"\trule_sets\x18\x02 \x01(\v2\r.mio.v1.MovedR\bruleSets\x12'\n" +
@@ -1724,7 +1803,7 @@ func file_mio_v1_config_proto_rawDescGZIP() []byte {
 }
 
 var file_mio_v1_config_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_mio_v1_config_proto_msgTypes = make([]protoimpl.MessageInfo, 24)
+var file_mio_v1_config_proto_msgTypes = make([]protoimpl.MessageInfo, 25)
 var file_mio_v1_config_proto_goTypes = []any{
 	(Severity)(0),                // 0: mio.v1.Severity
 	(Network)(0),                 // 1: mio.v1.Network
@@ -1752,11 +1831,12 @@ var file_mio_v1_config_proto_goTypes = []any{
 	nil,                          // 23: mio.v1.Inspection.ProvidersEntry
 	nil,                          // 24: mio.v1.Inspection.RuleSetsEntry
 	nil,                          // 25: mio.v1.Inspection.GroupsEntry
-	(*Node)(nil),                 // 26: mio.v1.Node
-	(*PreviewNode)(nil),          // 27: mio.v1.PreviewNode
-	(*Skipped)(nil),              // 28: mio.v1.Skipped
-	(*SkippedRules)(nil),         // 29: mio.v1.SkippedRules
-	(*SourceState)(nil),          // 30: mio.v1.SourceState
+	(*Moved_Entry)(nil),          // 26: mio.v1.Moved.Entry
+	(*Node)(nil),                 // 27: mio.v1.Node
+	(*PreviewNode)(nil),          // 28: mio.v1.PreviewNode
+	(*Skipped)(nil),              // 29: mio.v1.Skipped
+	(*SkippedRules)(nil),         // 30: mio.v1.SkippedRules
+	(*SourceState)(nil),          // 31: mio.v1.SourceState
 }
 var file_mio_v1_config_proto_depIdxs = []int32{
 	0,  // 0: mio.v1.Diagnostic.level:type_name -> mio.v1.Severity
@@ -1765,42 +1845,45 @@ var file_mio_v1_config_proto_depIdxs = []int32{
 	3,  // 3: mio.v1.Inspection.error:type_name -> mio.v1.Diagnostic
 	23, // 4: mio.v1.Inspection.providers:type_name -> mio.v1.Inspection.ProvidersEntry
 	24, // 5: mio.v1.Inspection.rule_sets:type_name -> mio.v1.Inspection.RuleSetsEntry
-	26, // 6: mio.v1.Inspection.nodes:type_name -> mio.v1.Node
+	27, // 6: mio.v1.Inspection.nodes:type_name -> mio.v1.Node
 	25, // 7: mio.v1.Inspection.groups:type_name -> mio.v1.Inspection.GroupsEntry
-	27, // 8: mio.v1.Inspection.preview:type_name -> mio.v1.PreviewNode
+	28, // 8: mio.v1.Inspection.preview:type_name -> mio.v1.PreviewNode
 	5,  // 9: mio.v1.InspectResponse.inspection:type_name -> mio.v1.Inspection
-	1,  // 10: mio.v1.ResolveRequest.network:type_name -> mio.v1.Network
-	1,  // 11: mio.v1.ResolveResponse.network:type_name -> mio.v1.Network
-	9,  // 12: mio.v1.ResolveResponse.match:type_name -> mio.v1.RuleMatch
-	9,  // 13: mio.v1.ResolveResponse.unknown:type_name -> mio.v1.RuleMatch
-	9,  // 14: mio.v1.ResolveResponse.skipped:type_name -> mio.v1.RuleMatch
-	11, // 15: mio.v1.ConvertNodesResponse.proxies:type_name -> mio.v1.ConvertedProxy
-	28, // 16: mio.v1.ConvertNodesResponse.skipped:type_name -> mio.v1.Skipped
-	15, // 17: mio.v1.ConvertedRules.rules:type_name -> mio.v1.ConvertedRule
-	16, // 18: mio.v1.ConvertRulesResponse.parts:type_name -> mio.v1.ConvertedRules
-	29, // 19: mio.v1.ConvertRulesResponse.skipped:type_name -> mio.v1.SkippedRules
-	21, // 20: mio.v1.AdoptResponse.rule_sets:type_name -> mio.v1.Moved
-	21, // 21: mio.v1.AdoptResponse.sources:type_name -> mio.v1.Moved
-	30, // 22: mio.v1.Inspection.ProvidersEntry.value:type_name -> mio.v1.SourceState
-	30, // 23: mio.v1.Inspection.RuleSetsEntry.value:type_name -> mio.v1.SourceState
-	4,  // 24: mio.v1.Inspection.GroupsEntry.value:type_name -> mio.v1.GroupMembers
-	6,  // 25: mio.v1.ConfigService.Inspect:input_type -> mio.v1.InspectRequest
-	8,  // 26: mio.v1.ConfigService.Resolve:input_type -> mio.v1.ResolveRequest
-	12, // 27: mio.v1.ConfigService.ConvertNodes:input_type -> mio.v1.ConvertNodesRequest
-	14, // 28: mio.v1.ConfigService.ConvertRules:input_type -> mio.v1.ConvertRulesRequest
-	18, // 29: mio.v1.ConfigService.Compile:input_type -> mio.v1.CompileRequest
-	20, // 30: mio.v1.ConfigService.Adopt:input_type -> mio.v1.AdoptRequest
-	7,  // 31: mio.v1.ConfigService.Inspect:output_type -> mio.v1.InspectResponse
-	10, // 32: mio.v1.ConfigService.Resolve:output_type -> mio.v1.ResolveResponse
-	13, // 33: mio.v1.ConfigService.ConvertNodes:output_type -> mio.v1.ConvertNodesResponse
-	17, // 34: mio.v1.ConfigService.ConvertRules:output_type -> mio.v1.ConvertRulesResponse
-	19, // 35: mio.v1.ConfigService.Compile:output_type -> mio.v1.CompileResponse
-	22, // 36: mio.v1.ConfigService.Adopt:output_type -> mio.v1.AdoptResponse
-	31, // [31:37] is the sub-list for method output_type
-	25, // [25:31] is the sub-list for method input_type
-	25, // [25:25] is the sub-list for extension type_name
-	25, // [25:25] is the sub-list for extension extendee
-	0,  // [0:25] is the sub-list for field type_name
+	22, // 10: mio.v1.InspectResponse.adopted:type_name -> mio.v1.AdoptResponse
+	1,  // 11: mio.v1.ResolveRequest.network:type_name -> mio.v1.Network
+	1,  // 12: mio.v1.ResolveResponse.network:type_name -> mio.v1.Network
+	9,  // 13: mio.v1.ResolveResponse.match:type_name -> mio.v1.RuleMatch
+	9,  // 14: mio.v1.ResolveResponse.unknown:type_name -> mio.v1.RuleMatch
+	9,  // 15: mio.v1.ResolveResponse.skipped:type_name -> mio.v1.RuleMatch
+	11, // 16: mio.v1.ConvertNodesResponse.proxies:type_name -> mio.v1.ConvertedProxy
+	29, // 17: mio.v1.ConvertNodesResponse.skipped:type_name -> mio.v1.Skipped
+	15, // 18: mio.v1.ConvertedRules.rules:type_name -> mio.v1.ConvertedRule
+	16, // 19: mio.v1.ConvertRulesResponse.parts:type_name -> mio.v1.ConvertedRules
+	30, // 20: mio.v1.ConvertRulesResponse.skipped:type_name -> mio.v1.SkippedRules
+	26, // 21: mio.v1.Moved.created:type_name -> mio.v1.Moved.Entry
+	26, // 22: mio.v1.Moved.reused:type_name -> mio.v1.Moved.Entry
+	21, // 23: mio.v1.AdoptResponse.rule_sets:type_name -> mio.v1.Moved
+	21, // 24: mio.v1.AdoptResponse.sources:type_name -> mio.v1.Moved
+	31, // 25: mio.v1.Inspection.ProvidersEntry.value:type_name -> mio.v1.SourceState
+	31, // 26: mio.v1.Inspection.RuleSetsEntry.value:type_name -> mio.v1.SourceState
+	4,  // 27: mio.v1.Inspection.GroupsEntry.value:type_name -> mio.v1.GroupMembers
+	6,  // 28: mio.v1.ConfigService.Inspect:input_type -> mio.v1.InspectRequest
+	8,  // 29: mio.v1.ConfigService.Resolve:input_type -> mio.v1.ResolveRequest
+	12, // 30: mio.v1.ConfigService.ConvertNodes:input_type -> mio.v1.ConvertNodesRequest
+	14, // 31: mio.v1.ConfigService.ConvertRules:input_type -> mio.v1.ConvertRulesRequest
+	18, // 32: mio.v1.ConfigService.Compile:input_type -> mio.v1.CompileRequest
+	20, // 33: mio.v1.ConfigService.Adopt:input_type -> mio.v1.AdoptRequest
+	7,  // 34: mio.v1.ConfigService.Inspect:output_type -> mio.v1.InspectResponse
+	10, // 35: mio.v1.ConfigService.Resolve:output_type -> mio.v1.ResolveResponse
+	13, // 36: mio.v1.ConfigService.ConvertNodes:output_type -> mio.v1.ConvertNodesResponse
+	17, // 37: mio.v1.ConfigService.ConvertRules:output_type -> mio.v1.ConvertRulesResponse
+	19, // 38: mio.v1.ConfigService.Compile:output_type -> mio.v1.CompileResponse
+	22, // 39: mio.v1.ConfigService.Adopt:output_type -> mio.v1.AdoptResponse
+	34, // [34:40] is the sub-list for method output_type
+	28, // [28:34] is the sub-list for method input_type
+	28, // [28:28] is the sub-list for extension type_name
+	28, // [28:28] is the sub-list for extension extendee
+	0,  // [0:28] is the sub-list for field type_name
 }
 
 func init() { file_mio_v1_config_proto_init() }
@@ -1814,13 +1897,14 @@ func file_mio_v1_config_proto_init() {
 		(*PathSegment_Key)(nil),
 		(*PathSegment_Index)(nil),
 	}
+	file_mio_v1_config_proto_msgTypes[4].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_mio_v1_config_proto_rawDesc), len(file_mio_v1_config_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   24,
+			NumMessages:   25,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

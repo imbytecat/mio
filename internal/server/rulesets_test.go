@@ -261,7 +261,7 @@ rules:
 	// In a draft, comments are only comments.
 	adopted := call(f, f.Adopt, &v1.AdoptRequest{Text: text, Name: "导入"})
 	if !strings.Contains(adopted.Text, "  # 公司\n  - DOMAIN-SUFFIX,corp.example,DIRECT\n") || len(adopted.RuleSets.Created) != 0 ||
-		!slices.Equal(adopted.RuleSets.Reused, []string{"ads"}) || !slices.Equal(adopted.Removed, []string{"geox-url"}) {
+		!slices.Equal(namesOf(adopted.RuleSets.Reused), []string{"ads"}) || !slices.Equal(adopted.Removed, []string{"geox-url"}) {
 		t.Errorf("adopt: %v", adopted)
 	}
 	if again := call(f, f.Adopt, &v1.AdoptRequest{Text: adopted.Text, Name: "导入"}); again.Text != adopted.Text ||
@@ -369,7 +369,7 @@ rules:
 
 	// The same nodes again are the sources the library has.
 	adopted := call(f, f.Adopt, &v1.AdoptRequest{Text: text, Name: "导入"})
-	if adopted.Text != p.Draft || len(adopted.Sources.Created) != 0 || !slices.Equal(adopted.Sources.Reused, []string{"airport", "导入"}) {
+	if adopted.Text != p.Draft || len(adopted.Sources.Created) != 0 || !slices.Equal(namesOf(adopted.Sources.Reused), []string{"airport", "导入"}) {
 		t.Errorf("adopt: %v", adopted)
 	}
 	tpl := f.template("推荐", "recommended", list[0].Id, list[1].Id)
@@ -379,3 +379,5 @@ rules:
 		}
 	}
 }
+
+func namesOf(list []*v1.Moved_Entry) []string { return mapSlice(list, (*v1.Moved_Entry).GetName) }

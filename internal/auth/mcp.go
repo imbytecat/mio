@@ -14,7 +14,8 @@ import (
 	"github.com/imbytecat/mio/internal/store"
 )
 
-// MCPAccess is what an agent may do. Each includes those before it in access.
+// MCPAccess is what an agent may do. Each includes those before it in
+// MCPAccesses.
 type MCPAccess string
 
 const (
@@ -24,13 +25,13 @@ const (
 	MCPPublish MCPAccess = "publish"
 )
 
-var access = []MCPAccess{MCPInspect, MCPRead, MCPEdit, MCPPublish}
+var MCPAccesses = []MCPAccess{MCPInspect, MCPRead, MCPEdit, MCPPublish}
 
 // Allows reports whether a key with this access may do what needs another. One
 // nobody knows allows nothing.
 func (a MCPAccess) Allows(needed MCPAccess) bool {
-	at := slices.Index(access, needed)
-	return at >= 0 && slices.Index(access, a) >= at
+	at := slices.Index(MCPAccesses, needed)
+	return at >= 0 && slices.Index(MCPAccesses, a) >= at
 }
 
 type MCPKey struct {

@@ -126,7 +126,7 @@ func (s *Server) deviceConfig(w http.ResponseWriter, r *http.Request) {
 	}
 	v.record()
 	// Only the device knows where it reaches Mio, and gets the Geo databases.
-	text := fileFor(file, s.reachedAt(r)+devicePath(url.PathEscape(d.Token)))
+	text := fileFor(file, link(r.Context(), devicePath(url.PathEscape(d.Token))))
 	if acceptsGzip(r) {
 		hd.Set("Content-Encoding", "gzip")
 		hd.Set("Content-Length", strconv.Itoa(text.Compressed))

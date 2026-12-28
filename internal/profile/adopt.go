@@ -43,24 +43,31 @@ type Shelf[T interface{ Same(T) bool }] struct {
 type Item[T any] struct {
 	ID, Name string
 	Spec     T
+	// Hidden is one the config must not get. Its name is taken all the same.
+	Hidden bool
 }
 
-// Moved names the items a config uses since it was adopted: the ones added
-// for it, and the ones there were.
-type Moved struct{ Created, Reused []string }
+// Moved are the items a config uses since it was adopted: the ones added for
+// it, and the ones there were.
+type Moved struct{ Created, Reused []Named }
+
+// Named is an item without what it gives.
+type Named struct{ ID, Name string }
 
 // take returns the item to use for spec, a new one of that name when the
 // library has none. One that gives any of the others will do as well.
 func (s *Shelf[T]) take(name string, spec T, others ...T) (Item[T], error) {
 	want := Item[T]{Name: fitting(name, longestName), Spec: spec}
-	i := slices.IndexFunc(s.Items, func(it Item[T]) bool { return it.Spec.Same(spec) || slices.ContainsFunc(others, it.Spec.Same) })
+	i := slices.IndexFunc(s.Items, func(it Item[T]) bool {
+		return !it.Hidden && (it.Spec.Same(spec) || slices.ContainsFunc(others, it.Spec.Same))
+	})
 	if i < 0 && s.Like != nil {
-		i = slices.IndexFunc(s.Items, func(it Item[T]) bool { return s.Like(it, want) })
+		i = slices.IndexFunc(s.Items, func(it Item[T]) bool { return !it.Hidden && s.Like(it, want) })
 	}
 	if i >= 0 {
 		it := s.Items[i]
-		if !slices.Contains(s.moved.Created, it.Name) && !slices.Contains(s.moved.Reused, it.Name) {
-			s.moved.Reused = append(s.moved.Reused, it.Name)
+		if named := (Named{it.ID, it.Name}); !slices.Contains(s.moved.Created, named) && !slices.Contains(s.moved.Reused, named) {
+			s.moved.Reused = append(s.moved.Reused, named)
 		}
 		return it, nil
 	}
@@ -71,7 +78,7 @@ func (s *Shelf[T]) take(name string, spec T, others ...T) (Item[T], error) {
 	if want.ID, err = s.Add(want.Name, spec); err != nil {
 		return want, err
 	}
-	s.Items, s.moved.Created = append(s.Items, want), append(s.moved.Created, want.Name)
+	s.Items, s.moved.Created = append(s.Items, want), append(s.moved.Created, Named{want.ID, want.Name})
 	return want, nil
 }
 

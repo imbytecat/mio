@@ -47,12 +47,12 @@ const parsedSize = 12
 // written is the file of a config, with gaps where it says geoBase. It goes by
 // what there is right now, as others who ask for the same may not have the time
 // to wait.
-func (s *Server) written(c *profile.Config) (*stencil.Text, error) {
-	version := func() string { return s.library.Fingerprint(c) }
+func (s *Server) written(lib *library.Library, c *profile.Config) (*stencil.Text, error) {
+	version := func() string { return lib.Fingerprint(c) }
 	return cache.Get(s.files, "file "+c.Sum, version, func() (*stencil.Text, int, error) {
 		s.writing <- struct{}{}
 		defer func() { <-s.writing }()
-		supply := s.library.Supply(library.AtHand, c)
+		supply := lib.Supply(library.AtHand, c)
 		if err := supply.Err(); err != nil {
 			return nil, 0, err
 		}
@@ -82,7 +82,7 @@ func (s *Server) deliver(ctx context.Context, c *profile.Config) (*stencil.Text,
 	ctx, cancel := s.patiently(ctx)
 	defer cancel()
 	s.library.Ensure(ctx, c)
-	return s.written(c)
+	return s.written(s.library, c)
 }
 
 // Compile shows the file devices would get for a text.

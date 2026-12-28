@@ -65,7 +65,7 @@ func (s *Server) problems(p store.ProfileInfo) []*v1.Diagnostic {
 	}
 	version := func() string { return s.library.Fingerprint(c) }
 	list, _ := cache.Get(s.files, "problems "+c.Sum, version, func() ([]*v1.Diagnostic, int, error) {
-		found := s.assess(library.AtHand, c, using).found
+		found := s.assess(library.AtHand, s.library, c, using).found
 		found = slices.DeleteFunc(found, func(d profile.Diagnostic) bool { return d.Level != "error" && d.Code != profile.GoesDirect })
 		return mapSlice(found, diagnosticMessage), 0, nil
 	})
@@ -180,17 +180,17 @@ func (s *Server) CreateProfile(ctx context.Context, req *v1.CreateProfileRequest
 			return nil, err
 		}
 	}
-	takeBack := func() {}
-	if req.GetCopyFrom() == "" {
-		moved, undo, err := s.adopt([]byte(body), name, move, req.GetTemplate())
-		if err != nil {
-			return nil, err
-		}
-		body, takeBack = moved.Text, undo
+	var p *store.Profile
+	create := func(text string) (err error) {
+		p, err = s.store.CreateProfile(name, text, usage)
+		return err
 	}
-	p, err := s.store.CreateProfile(name, body, usage)
+	if req.GetCopyFrom() != "" {
+		err = create(body)
+	} else {
+		_, err = s.adopt(ctx, adoption{body, name, move, req.GetTemplate(), create})
+	}
 	if err != nil {
-		takeBack()
 		return nil, err
 	}
 	slog.Info("已创建配置", append([]any{"profile", p.Name, "profile_id", p.ID}, from...)...)
@@ -308,13 +308,28 @@ func (s *Server) SaveDraft(ctx context.Context, req *v1.SaveDraftRequest) (*v1.S
 	if len(req.Text) > maxDraftBytes {
 		return nil, badRequest("配置文件过大")
 	}
-	text := profile.UnixLines(req.Text)
-	rev, err := s.store.SaveDraft(req.Id, text, req.Rev)
+	out, text := &v1.SaveDraftResponse{}, profile.UnixLines(req.Text)
+	save := func(text string) (err error) {
+		out.Rev, err = s.store.SaveDraft(req.Id, text, req.Rev)
+		return err
+	}
+	var err error
+	if !req.Adopt {
+		err = save(text)
+	} else if p, e := s.store.ProfileInfo(req.Id); e != nil {
+		err = e
+	} else if p.DraftRev != req.Rev {
+		// The library has no use for what is not saved.
+		err = store.ErrConflict
+	} else if out.Adopted, err = s.adopt(ctx, adoption{text: text, name: p.Name, move: profile.Adopt, keep: save}); err == nil {
+		text = out.Adopted.Text
+	}
 	if err != nil {
 		return nil, s.draftError(req.Id, err)
 	}
 	found, err := s.Inspect(ctx, &v1.InspectRequest{Text: text})
-	return &v1.SaveDraftResponse{Rev: rev, Inspection: found.GetInspection()}, err
+	out.Inspection = found.GetInspection()
+	return out, err
 }
 
 func (s *Server) Publish(ctx context.Context, req *v1.PublishRequest) (*v1.PublishResponse, error) {
@@ -345,7 +360,7 @@ func (s *Server) publish(ctx context.Context, p *store.Profile, note string) (*s
 	// Geo categories once it has the databases.
 	ctx, cancel := s.patiently(ctx)
 	defer cancel()
-	found := s.assess(ctx, c, publishing).found
+	found := s.assess(ctx, s.library, c, publishing).found
 	if n := profile.Errors(found); n > 0 {
 		return nil, withDetail(connect.CodeFailedPrecondition, fmt.Sprintf("“%s”有 %d 个错误，修正后才能发布", p.Name, n), &v1.PublishDiagnostics{Diagnostics: mapSlice(found, diagnosticMessage)})
 	}

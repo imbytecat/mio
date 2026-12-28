@@ -25,11 +25,13 @@ type McpAccess int32
 
 const (
 	McpAccess_MCP_ACCESS_UNSPECIFIED McpAccess = 0
-	// Profile summaries, diagnostics and routing decisions without YAML.
+	// Summaries, problems and routing decisions, without what configs say.
 	McpAccess_MCP_ACCESS_INSPECT McpAccess = 1
-	// Also permits reading the profile YAML, which may contain credentials.
-	McpAccess_MCP_ACCESS_READ    McpAccess = 2
-	McpAccess_MCP_ACCESS_EDIT    McpAccess = 3
+	// Also configs, nodes and rule sets, which may have credentials in them.
+	McpAccess_MCP_ACCESS_READ McpAccess = 2
+	// Also changes to drafts, and to the library where no device notices.
+	McpAccess_MCP_ACCESS_EDIT McpAccess = 3
+	// Also what devices get, new devices, and their links.
 	McpAccess_MCP_ACCESS_PUBLISH McpAccess = 4
 )
 

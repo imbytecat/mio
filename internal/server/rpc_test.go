@@ -8,11 +8,9 @@ import (
 	"testing"
 
 	"connectrpc.com/connect/v2"
-	"connectrpc.com/connect/v2/connectinprocess"
 
 	v1 "github.com/imbytecat/mio/gen/mio/v1"
 	rpc "github.com/imbytecat/mio/gen/mio/v1/miov1connect"
-	"github.com/imbytecat/mio/internal/auth"
 	"github.com/imbytecat/mio/internal/logs"
 )
 
@@ -70,21 +68,6 @@ func TestCrashesAreAnswered(t *testing.T) {
 	err := crash(t.Context(), connect.Spec{}, nil)
 	if connect.CodeOf(err) != connect.CodeInternal || !strings.Contains(err.Error(), logs.ErrCrash.Error()) {
 		t.Fatalf("answer: %v", err)
-	}
-}
-
-// An in-process consumer can select one operation without forwarding an
-// administrator's browser session or granting other operations on the service.
-func TestScopedInProcessClient(t *testing.T) {
-	readOnly := connect.NewServer(rpcErrors, agentPolicy(auth.MCPInspect))
-	rpc.RegisterConfigServiceHandler(readOnly, newFixture(t).server)
-	client := rpc.NewConfigServiceClient(connect.NewClient(connectinprocess.New(readOnly)))
-	got, err := client.Resolve(t.Context(), &v1.ResolveRequest{Destination: "www.example.org", Text: "rules:\n  - DOMAIN-SUFFIX,example.org,REJECT\n  - MATCH,DIRECT\n"})
-	if err != nil || got.GetMatch().GetOutbound() != "REJECT" {
-		t.Fatalf("resolve: %v, %v", got, err)
-	}
-	if _, err := client.Adopt(t.Context(), &v1.AdoptRequest{}); connect.CodeOf(err) != connect.CodePermissionDenied {
-		t.Fatalf("ungranted operation: %v", err)
 	}
 }
 

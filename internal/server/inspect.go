@@ -64,8 +64,8 @@ type assessment struct {
 
 // assess puts the nodes of a config in place and finds what is wrong with it.
 // It waits for what Mio has never downloaded for as long as ctx lasts.
-func (s *Server) assess(ctx context.Context, c *profile.Config, level levels) assessment {
-	supply := s.library.Supply(ctx, c)
+func (s *Server) assess(ctx context.Context, lib *library.Library, c *profile.Config, level levels) assessment {
+	supply := lib.Supply(ctx, c)
 	a := assessment{config: c, supply: supply, placed: c.Place(supply.Nodes)}
 	a.found = append(a.placed.Check(supply.Sources), supply.Check(level.pending, level.database)...)
 	slices.SortStableFunc(a.found, func(a, b profile.Diagnostic) int { return cmp.Compare(a.Line, b.Line) })
@@ -75,7 +75,7 @@ func (s *Server) assess(ctx context.Context, c *profile.Config, level levels) as
 	}
 	// There should be a file of a config without errors. Nobody has to find out
 	// on a device that there is none.
-	if _, err := s.written(c); err != nil {
+	if _, err := s.written(lib, c); err != nil {
 		a.found = append(a.found, profile.Diagnostic{Level: "error", Message: "无法生成配置：" + err.Error()})
 	}
 	return a
@@ -86,13 +86,23 @@ func (s *Server) Inspect(ctx context.Context, req *v1.InspectRequest) (*v1.Inspe
 	if err != nil {
 		return &v1.InspectResponse{Inspection: unreadable(err)}, nil
 	}
+	out, lib := &v1.InspectResponse{}, s.library
+	if req.Adopt != nil {
+		if out.Adopted, lib, err = s.planned(ctx, adoption{text: req.Text, name: *req.Adopt, move: profile.Adopt}); err != nil {
+			return nil, err
+		}
+		if c, err = profile.Parse([]byte(out.Adopted.Text)); err != nil {
+			return nil, err
+		}
+	}
 	ctx, cancel := s.patiently(ctx)
 	defer cancel()
 	level := publishing
 	if !req.Wait {
 		ctx, level = library.AtHand, editing
 	}
-	return &v1.InspectResponse{Inspection: inspection(s.assess(ctx, c, level), req.PreviewProvider)}, nil
+	out.Inspection = inspection(s.assess(ctx, lib, c, level), req.PreviewProvider)
+	return out, nil
 }
 
 // unreadable says why there is no config in a text.

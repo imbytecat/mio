@@ -390,7 +390,7 @@ func TestLibraryChangesMeanwhile(t *testing.T) {
 	for i := range 30 {
 		var written sync.WaitGroup
 		for range 3 {
-			written.Go(func() { f.server.written(c) })
+			written.Go(func() { f.server.written(f.library, c) })
 		}
 		now := fmt.Sprintf("+.new%d.example", i)
 		set = call(f, f.UpdateRuleSet, &v1.UpdateRuleSetRequest{Id: set.Id, Rev: set.Rev, Spec: &v1.RuleSetSpec{Name: "广告", Kind: manualSet, Text: now}}).RuleSet

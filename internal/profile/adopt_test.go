@@ -25,13 +25,13 @@ func (l *library) lib() Library {
 		Sets: Shelf[ruleset.Spec]{Items: l.sets, Add: func(name string, spec ruleset.Spec) (string, error) {
 			spec.Name = name
 			id := fmt.Sprintf("s%d", len(l.sets)+1)
-			l.sets = append(l.sets, Item[ruleset.Spec]{id, name, spec})
+			l.sets = append(l.sets, Item[ruleset.Spec]{ID: id, Name: name, Spec: spec})
 			return id, spec.Validate()
 		}},
 		Sources: Shelf[source.Spec]{Items: l.sources, Add: func(name string, spec source.Spec) (string, error) {
 			spec.Name = name
 			id := fmt.Sprintf("n%d", len(l.sources)+1)
-			l.sources = append(l.sources, Item[source.Spec]{id, name, spec})
+			l.sources = append(l.sources, Item[source.Spec]{ID: id, Name: name, Spec: spec})
 			return id, spec.Validate()
 		}},
 		Nodes: "家里",
@@ -932,9 +932,9 @@ func TestAdoptNodesAgain(t *testing.T) {
 func TestAdoptKnownKeepsComments(t *testing.T) {
 	const a, b = "{name: A, type: ss, server: a.example, port: 1, cipher: none, password: x}", "{name: B, type: ss, server: b.example, port: 1, cipher: none, password: x}"
 	l := &library{
-		sources: []Item[source.Spec]{{"n1", "家里", source.Spec{Name: "家里", Kind: source.Nodes, Nodes: "- " + a}},
-			{"n2", "公司", source.Spec{Name: "公司", Kind: source.Nodes, Nodes: "- " + b + " # 别动"}}},
-		sets: []Item[ruleset.Spec]{{"s1", "广告", ruleset.Spec{Name: "广告", Kind: ruleset.Manual, Text: "DOMAIN,ads.test # 已知"}}},
+		sources: []Item[source.Spec]{{ID: "n1", Name: "家里", Spec: source.Spec{Name: "家里", Kind: source.Nodes, Nodes: "- " + a}},
+			{ID: "n2", Name: "公司", Spec: source.Spec{Name: "公司", Kind: source.Nodes, Nodes: "- " + b + " # 别动"}}},
+		sets: []Item[ruleset.Spec]{{ID: "s1", Name: "广告", Spec: ruleset.Spec{Name: "广告", Kind: ruleset.Manual, Text: "DOMAIN,ads.test # 已知"}}},
 	}
 	proxies := `
 # 我的节点
@@ -1019,6 +1019,19 @@ func TestAdoptKnownSubscription(t *testing.T) {
 `)
 	if len(l.sources) != 2 || l.sources[1].Spec.ExcludeFilter != "美" {
 		t.Errorf("sources: %+v", l.sources)
+	}
+}
+
+// Whoever moves a config may not know of everything in the library.
+func TestAdoptLeavesHidden(t *testing.T) {
+	const url = "https://airport.example/sub"
+	l := &library{
+		sources: []Item[source.Spec]{{ID: "n1", Name: "机场", Spec: source.Spec{Name: "机场", Kind: source.Subscription, URL: url}, Hidden: true}},
+		sets:    []Item[ruleset.Spec]{{ID: "s1", Name: "广告", Spec: ruleset.Spec{Name: "广告", Kind: ruleset.Manual, Text: "DOMAIN,ads.test"}, Hidden: true}},
+	}
+	text := adoptText(t, l, "proxy-providers:\n  机场: {type: http, url: '"+url+"'}\nrule-providers:\n  广告: {type: inline, behavior: classical, payload: ['DOMAIN,ads.test']}\n")
+	if !strings.Contains(text, "mio://sources/n2") || !strings.Contains(text, "mio://rulesets/s2") || l.sources[1].Name != "机场 2" || l.sets[1].Name != "广告 2" {
+		t.Errorf("%+v %+v\n%s", l.sources, l.sets, text)
 	}
 }
 
@@ -1453,7 +1466,7 @@ proxy-groups:
 	}
 
 	// Once they are put right they go where the others are.
-	l.sources = append(l.sources, Item[source.Spec]{"n2", "家里人", source.Spec{Kind: source.Nodes}}, Item[source.Spec]{"n3", "机场", source.Spec{Kind: source.Subscription}})
+	l.sources = append(l.sources, Item[source.Spec]{ID: "n2", Name: "家里人", Spec: source.Spec{Kind: source.Nodes}}, Item[source.Spec]{ID: "n3", Name: "机场", Spec: source.Spec{Kind: source.Subscription}})
 	text := `proxies:
   - {name: b, type: direct}
 proxy-providers:
