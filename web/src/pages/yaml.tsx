@@ -39,6 +39,7 @@ export function YamlPage() {
     [problems, noticed],
   )
 
+  const firstError = diagnostics.find((d) => d.level === 'error')
   const errors = diagnostics.filter((d) => d.level === 'error').length
   const warnings = diagnostics.length - errors
   const canCompare = publishedNumber !== null
@@ -54,14 +55,16 @@ export function YamlPage() {
     const at = current ? diagnostics.indexOf(current) : -1
     // After an edit the list is new: carry on from the line we were at.
     const next =
-      at >= 0
-        ? diagnostics[(at + 1) % diagnostics.length]!
-        : (diagnostics.find((d) => d.line > (current?.line ?? 0)) ?? diagnostics[0]!)
+      (at >= 0
+        ? diagnostics[(at + 1) % diagnostics.length]
+        : current
+          ? diagnostics.find((d) => d.line > current.line)
+          : firstError) ?? diagnostics[0]!
     setCurrent(next)
     setFocus({ line: next.line, nonce: Date.now() })
   }
 
-  const shown = current && diagnostics.includes(current) ? current : null
+  const shown = current && diagnostics.includes(current) ? current : firstError
 
   return (
     <div className="flex h-full min-h-0 flex-col">
