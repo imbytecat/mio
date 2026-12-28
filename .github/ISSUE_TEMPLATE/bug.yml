@@ -1,0 +1,22 @@
+name: 问题
+description: 有地方出错，或和说明不一致
+labels: [bug]
+body:
+  - type: textarea
+    attributes:
+      label: 发生了什么
+      description: 写明怎样操作、看到了什么，以及应该是什么样。截图、配置和日志中的密码、订阅链接和设备链接请先删掉。
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: 系统信息
+      description: 在“设置 → 系统信息”中复制。打不开面板时，写明版本和安装方式。
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: 日志
+      description: “设置 → 日志”中相关的几行，也可以用 docker compose logs mio 查看。
+      render: text

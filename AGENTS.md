@@ -4,15 +4,14 @@
 
 开始前先读：
 
-- [CONTRIBUTING.md](CONTRIBUTING.md)：命令、代码结构和接口
+- [CONTRIBUTING.md](CONTRIBUTING.md)：命令、代码结构、兼容范围和接口
 - [docs/config.md](docs/config.md)：配置格式。它会编译进程序，也是 MCP 提供给 Agent 的说明
+- [docs/deploy.md](docs/deploy.md)：安装、设置、备份和更新
 
 ## 设计
 
 - 只生成 Mihomo 配置，配置就是 Mihomo 的 YAML。Mihomo 只用于参考和测试，不引入它的代码。
-- 代码和接口不保留向后兼容：不写旧字段、别名和回退，过时的代码直接删除。
-- 从 7.1.0 起，已有的数据和备份都能升级：存储或配置的格式变化时，增加 `internal/store/store.go` 中的 `format`，并把旧格式的数据转换过来。
-- 已安装的版本能直接更新到以后的版本，它依赖的几样不能改变：发布文件的名称和 `checksums.txt`，`-version` 和 `-check` 参数，以及 `Mio-Panel` 头。
+- 用户和已安装的版本依赖的内容要保持兼容，范围和做法见 [CONTRIBUTING.md](CONTRIBUTING.md#兼容)。其余的代码和接口不保留向后兼容：不写旧字段、别名和回退，过时的代码直接删除。
 - 允许任何重构。从根本上解决问题，不在旧结构上打补丁。
 - 面板和 MCP 使用同一套接口，功能对人和 Agent 同样好用。
 - 面板不需要学习就能使用，在手机、触屏、键盘和深色模式下都正常。
@@ -24,7 +23,7 @@
 - 与用户交流用中文。界面、日志、错误信息和文档用中文，代码注释和提交信息用英文。
 - 只写界面本身没有表达的内容，用一句日常的话说清楚该怎么做。界面已经表达的、内部的原理和重复的话都不写，也不堆砌词藻。
 - 同一件事在各处用同一个说法。
-- 行为变化时，在同一次改动中更新 README.md、CONTRIBUTING.md 和 docs/config.md。
+- 行为变化时，在同一次改动中更新 README.md、CONTRIBUTING.md 和 docs 中的说明。
 
 ## 提交
 
@@ -36,6 +35,6 @@
 
 ## 发布
 
-- `mise run release X.Y.Z` 发布 `main` 上已推送的提交，其余由 CI 完成。
+- `mise run release X.Y.Z` 发布 `main` 上已推送的提交，其余由 CI 完成。有 `feat` 时增加次版本，只有 `fix` 时增加修订版本，不再兼容时才增加主版本。
 - 正式版和 Nightly 的更新说明都用默认生成的内容，不手写：正式版由 GoReleaser 生成，Nightly 由 GitHub 生成。
-- 只保留最新的正式版和 Nightly。新版本发布成功后，再删除旧版本的发布、标签和镜像：CI 需要正式版标签来计算 Nightly 的版本号，不能先删。
+- 从 7.1.1 起，保留所有正式版的发布、标签和镜像，用户可以固定或退回版本。Nightly 只保留最新的。

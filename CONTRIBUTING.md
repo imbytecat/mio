@@ -1,22 +1,35 @@
 # 参与开发
 
+欢迎提 [issue](https://github.com/imbytecat/mio/issues) 和 PR。较大的改动请先提 issue 商量，再开始写代码。
+
+## 开始
+
 安装 [mise](https://mise.jdx.dev/) 后，在仓库根目录执行：
 
 ```sh
 mise install
 mise run deps
 mise run dev            # 构建面板并启动 Mio
-mise run dev:panel      # 另外运行 Vite，修改面板后立即可见
+mise run dev:panel      # 在另一个终端运行，打开它显示的网址，修改面板后立即可见
 mise run generate       # 修改 .proto 后重新生成代码
 mise run validate       # 检查、测试并构建 dist/mio
 mise run test:mihomo    # 用官方的 Mihomo 核对 Mio 生成的配置和认识的设置
 mise run test:race      # 开启竞态检测运行 Go 测试
 mise run audit          # 检查代码和依赖的已知漏洞
 mise run image          # 构建本机架构的镜像
+mise run test:image     # 构建镜像，并试着用各种方式启动它
 mise run release X.Y.Z  # 发布 main 上已推送的提交
 ```
 
-提交前运行 `mise run validate`。改动了读取、检查或生成配置的代码时，再运行 `mise run test:mihomo`。
+## 提交
+
+提交前运行 `mise run validate`。另外：
+
+- 改动了读取、检查或生成配置的代码时，运行 `mise run test:mihomo`。
+- 改动了 `Dockerfile` 或启动过程时，运行 `mise run test:image`。
+- 改动了 Agent 的工具时，运行 `go test ./internal/agent -update`，再检查 `internal/agent/testdata/tools.txt` 的变化。
+
+提交信息使用 [Conventional Commits](https://www.conventionalcommits.org/zh-hans/)，和代码注释一样用英文写。`feat` 和 `fix` 的标题会进入更新说明，要写明用户能感受到的变化。
 
 推送到 `main` 后，CI 运行同样的检查，然后更新 Nightly 版。`nightly` 标签会移动，拉取标签时使用 `git fetch --tags --force`。
 
@@ -38,6 +51,19 @@ Mio 不依赖 [Mihomo](https://github.com/MetaCubeX/mihomo) 的代码：它读�
 - 面板显示的默认值：`web/src/lib/defaults.json`
 
 修改配置时只改写涉及的部分，其余内容一字不变。服务端的实现在 `internal/yaml`，面板的实现在 `web/src/lib/yaml`，两边共用 `internal/yaml/page/testdata/edits.txt` 中的用例。
+
+## 兼容
+
+版本号遵循[语义化版本](https://semver.org/lang/zh-CN/)。在同一个主版本中，下面几样一直可以使用：
+
+- 环境变量和命令的选项
+- 数据、备份和配置的写法
+- 设备的配置链接
+- 已安装的 Mio 更新时依赖的内容：发布文件的名称、`checksums.txt`、`-version` 和 `-check` 选项，以及 `Mio-Panel` 头
+
+存储或配置的格式变化时，在 `internal/store/convert.go` 中增加一步，写明怎样把旧数据转换过来。从 7.1.0 起的数据都能这样升级，主版本变化时也是。
+
+其他内容随时可以改变，不保留旧写法。面板和程序一起发布，Agent 每次连接时重新读取工具，所以 `/api` 和 MCP 的工具也是如此。
 
 ## 接口
 

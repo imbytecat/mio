@@ -1,0 +1,10 @@
+name: 建议
+description: 希望增加或改变的功能
+labels: [enhancement]
+body:
+  - type: textarea
+    attributes:
+      label: 想做什么
+      description: 写明用在什么场合，现在是怎样做的。
+    validations:
+      required: true

@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 部署说明
+    url: https://github.com/imbytecat/mio/blob/main/docs/deploy.md#遇到问题
+    about: 打不开域名、链接的地址不对、下载失败时先看这里
+  - name: 安全问题
+    url: https://github.com/imbytecat/mio/security/advisories/new
+    about: 请私下报告，不要公开提 issue

@@ -2,9 +2,16 @@
 
 自托管的 Mihomo 订阅转换与配置管理平台。
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/overview-dark.webp">
+  <img src="docs/images/overview-light.webp" alt="概览页：节点、策略组和规则的数量，订阅的流量，以及每台设备是否已更新">
+</picture>
+
 - 统一管理订阅、节点和分流规则，设备扫码导入，以后自动更新。
 - 适用于 Clash Verge Rev、FlClash、Clash Meta for Android、OpenClash 等使用 Mihomo 的客户端。
 - 自动识别 Clash、sing-box、Surge、Loon、Quantumult X 等格式的节点和规则。
+- 输入网址就能知道它匹配哪条规则、使用哪个出口。
+- 每次发布都会留下一个版本，可以对比和恢复。
 - 配置就是 Mihomo 的 YAML，可以在面板中编辑，也可以交给 Claude Code、Codex 等 Agent。
 
 ## 开始使用
@@ -16,68 +23,21 @@ docker compose up -d
 docker compose logs mio
 ```
 
-1. 打开日志中的链接，设置管理员密码。
+Mio 默认只能从本机访问。安装在服务器上，或要在手机等其他设备上使用时，先看[部署说明](docs/deploy.md)，设置域名或局域网访问。
+
+1. 打开 <http://127.0.0.1:8787>，输入日志中的初始化码，设置管理员密码。
 2. 添加订阅。
-3. 添加设备，在客户端中扫描二维码。
+3. 添加设备，按提示导入客户端。
 
-Mio 默认只能从本机访问。要在手机等其他设备上使用，请先设置[反向代理](#反向代理)。
+## 交给 Agent
 
-不使用 Docker 时，[下载](https://github.com/imbytecat/mio/releases/latest)并解压，运行 `mio`（Windows 为 `mio.exe`）。
+在“设置 → Agent 接入”中添加 Agent，选择允许的操作，再把面板显示的内容复制到 Claude Code、Codex、Cursor 等客户端。然后可以直接说：
 
-## 部署
+> 让 ChatGPT 使用美国节点。
 
-### 反向代理
+> 添加这个订阅，再给我的平板添加一台设备。
 
-Caddy 和 Traefik 使用默认设置即可，nginx 需要写明：
-
-```nginx
-location / {
-    proxy_pass http://127.0.0.1:8787;
-    proxy_set_header Host $http_host;
-    proxy_set_header X-Forwarded-Proto $scheme;
-    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-    client_max_body_size 0;  # 恢复备份时需要上传文件
-}
-```
-
-### 数据目录
-
-数据保存在 `mio-data` 卷中。要保存在主机的目录里，请先创建目录，再把 `compose.yaml` 中的 `mio-data:/data` 改为 `./data:/data`：
-
-```bash
-mkdir -p data && sudo chown -R 65532:65532 data
-```
-
-### 更新
-
-```bash
-docker compose pull && docker compose up -d
-```
-
-不使用 Docker 时，在“设置 → 系统信息”中安装更新。
-
-镜像标签 `latest` 对应最新的正式版，`7`、`7.1` 固定主版本或次版本，`nightly` 对应 `main` 分支的最新构建（也可以[下载程序](https://github.com/imbytecat/mio/releases/tag/nightly)）。
-
-更新会保留已有的数据。如果希望以后能退回，请留好现在的程序和数据：
-
-- 使用 Docker 时，先运行 `docker tag ghcr.io/imbytecat/mio:latest mio:old`，再到“设置 → 常规”中下载备份。退回时把 `compose.yaml` 中的镜像改为 `mio:old`。
-- 在面板中安装更新时会自动保留旧程序 `mio.old`，以及数据目录中的备份 `mio-before-update.sqlite`。
-
-旧版本打不开更新后的数据时，请换一个空的数据目录，再恢复备份。
-
-### 忘记密码
-
-```bash
-docker compose exec mio /mio reset-password
-```
-
-不使用 Docker 时，运行 `mio reset-password`。
-
-### 启动选项
-
-运行 `mio -h` 查看全部选项，例如监听地址、数据目录和日志级别。使用 Docker 时通过环境变量设置。
-
-下载订阅、规则集、GEO 数据库和更新需要经过代理时，设置环境变量 `HTTPS_PROXY`。
+Agent 修改的是草稿，由你检查后发布，也可以允许它直接发布。
 
 ## 常见问题
 
@@ -93,13 +53,12 @@ docker compose exec mio /mio reset-password
 **Mio 会记录什么？**
 每台设备最近 200 次访问的时间、IP 地址和客户端，以及已登录的浏览器。所有数据只保存在你的服务器上。
 
-## Agent 接入
+## 更多
 
-在“设置 → Agent 接入”中添加 Agent，选择允许的操作，再把面板显示的配置复制到 Claude Code、Codex、Cursor 等客户端。Agent 会通过 MCP 得到[配置格式](docs/config.md)的说明。
-
-## 参与开发
-
-见 [CONTRIBUTING.md](CONTRIBUTING.md)。
+- [部署](docs/deploy.md)：域名和反向代理、全部设置、备份、更新，以及不使用 Docker 的方法
+- [配置格式](docs/config.md)：和 Mihomo 有哪些不同
+- [参与开发](CONTRIBUTING.md)
+- [报告安全问题](SECURITY.md)
 
 ## 许可
 

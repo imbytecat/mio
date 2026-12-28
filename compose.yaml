@@ -1,14 +1,15 @@
 services:
   mio:
-    image: ghcr.io/imbytecat/mio:latest
+    image: ghcr.io/imbytecat/mio:7
     restart: unless-stopped
     ports:
       - "127.0.0.1:8787:8787"
     volumes:
       - mio-data:/data
-    # 需要通过代理下载订阅、规则集和 GEO 数据库时：
+    # 需要时设置，其余的见 https://github.com/imbytecat/mio/blob/main/docs/deploy.md
     # environment:
-    #   HTTPS_PROXY: http://192.168.1.2:7890
+    #   MIO_URL: https://mio.example.com      # 通过域名访问时的网址
+    #   HTTPS_PROXY: http://192.168.1.2:7890  # 下载订阅、规则集和 GEO 数据库时使用的代理
 
 volumes:
   mio-data:
