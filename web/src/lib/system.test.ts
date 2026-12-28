@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { formatUptime, systemFacts, systemSummary } from './system'
+import { formatUptime, newMajor, systemFacts, systemSummary } from './system'
 import type { SystemInfo } from './types'
 
 const info: SystemInfo = {
@@ -35,6 +35,19 @@ describe('system information', () => {
     expect(text).toContain('03e6112')
     expect(text).toContain('1.0 MB')
     expect(text).not.toMatch(/private|secret|03e6112c/)
+  })
+
+  it('tells another major version from the rest', () => {
+    expect(newMajor(info, '6.0.0')).toBe(6)
+    expect(newMajor(info, '5.1.0')).toBeUndefined()
+    expect(newMajor({ ...info, version: '9.4.1' }, '10.0.0')).toBe(10)
+    // The next stable version may already be another one.
+    const nightly: SystemInfo = {
+      ...info,
+      version: '5.0.1-nightly.20260101000000',
+      channel: 'nightly',
+    }
+    expect(newMajor(nightly, '6.0.1-nightly.20260102000000')).toBeUndefined()
   })
 
   it('uses native system names and retains other supported platforms', () => {

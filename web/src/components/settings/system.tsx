@@ -11,7 +11,7 @@ import { Badge, Card, SectionHeader } from '@/components/ui/misc'
 import { api, isCode, errorMessage } from '@/lib/api'
 import { copyText } from '@/lib/clipboard'
 import { complain } from '@/lib/complain'
-import { channelLabel, systemFacts, systemSummary } from '@/lib/system'
+import { channelLabel, newMajor, systemFacts, systemSummary } from '@/lib/system'
 import type { SystemInfo } from '@/lib/types'
 
 const releases = 'https://github.com/imbytecat/mio/releases'
@@ -44,6 +44,7 @@ function VersionCard({
     },
   })
   const release = check.isError ? undefined : check.data
+  const major = release && newMajor(info, release.version)
   const busy = install.isPending || !!info.installing
   const tag = info.channel === 'nightly' ? 'nightly' : 'v' + release?.version
   const notes = release ? releases + '/tag/' + encodeURIComponent(tag) : releases
@@ -52,7 +53,9 @@ function VersionCard({
     if (!release?.available) return
     const ok = await confirm({
       title: `更新到 Mio ${release.version}？`,
-      description: '会先自动备份。安装后 Mio 会重启，面板会短暂中断。',
+      description:
+        (major ? '这是新的主版本，用法可能有变化，请先看更新说明。' : '') +
+        '会先自动备份。安装后 Mio 会重启，面板会短暂中断。',
       confirm: '安装并重启',
     })
     if (ok) install.mutate(release.version)
@@ -66,7 +69,8 @@ function VersionCard({
   else if (check.isError) status = errorMessage(check.error)
   else if (release) {
     if (dev) status = '最新正式版 ' + release.version
-    else if (release.available) status = '发现新版本 ' + release.version
+    else if (release.available)
+      status = (major ? '发现新的主版本 ' : '发现新版本 ') + release.version
     else status = release.version === info.version ? '已是最新版本' : '没有可用的更新'
   }
 
@@ -123,7 +127,11 @@ function VersionCard({
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t px-5 py-3 text-[13px]">
           {info.deployment === 'docker' ? (
             <>
-              <span>使用 Docker Compose 更新</span>
+              <span>
+                {major
+                  ? `先看更新说明，把镜像标签改为 ${major}，再使用 Docker Compose 更新`
+                  : '使用 Docker Compose 更新'}
+              </span>
               <code className="text-xs text-muted-foreground">{composeUpdate}</code>
               <Button
                 variant="ghost"

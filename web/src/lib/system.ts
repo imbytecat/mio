@@ -30,6 +30,15 @@ export function systemFacts(info: SystemInfo): [string, string][] {
   ]
 }
 
+/**
+ * The major version an update leads to, if that is another one: what worked
+ * before may work differently there.
+ */
+export function newMajor(info: SystemInfo, version: string): number | undefined {
+  const next = Number.parseInt(version)
+  return info.channel === 'stable' && next > Number.parseInt(info.version) ? next : undefined
+}
+
 /** What to send along with a problem: only what the page shows. */
 export function systemSummary(info: SystemInfo): string {
   return [
