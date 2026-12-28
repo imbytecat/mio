@@ -16,6 +16,7 @@ import { confirmDiscard } from '@/components/unsaved'
 import { isCode } from '@/lib/api'
 import { rememberProfile } from '@/lib/last-profile'
 import { pageAt } from '@/lib/pages'
+import { queries } from '@/lib/query'
 import {
   fetchProfile,
   flush,
@@ -72,6 +73,23 @@ function NothingReadable() {
   )
 }
 
+/** Asks for the profile again when the list has another draft or version of it, or not even the profile. */
+function useLatest(id: string, ask: () => unknown) {
+  const list = useQuery(queries.profiles).data
+  useEffect(() => {
+    const { profileId, rev, publishedNumber, name } = useEditor.getState()
+    if (!list || profileId !== id) return
+    const listed = list.find((p) => p.id === id)
+    if (
+      !listed ||
+      listed.draftRev !== rev ||
+      (listed.published?.number ?? null) !== publishedNumber ||
+      listed.name !== name
+    )
+      ask()
+  }, [id, list, ask])
+}
+
 export function ProfileRoutes({ id }: { id: string }) {
   const profile = useQuery({
     queryKey: ['profile', id],
@@ -92,6 +110,7 @@ export function ProfileRoutes({ id }: { id: string }) {
   }, [loaded, pathname])
 
   useFreshDraft(id)
+  useLatest(id, profile.refetch)
   const { data: snapshot, dataUpdatedAt } = profile
   useEffect(() => {
     if (!snapshot) return

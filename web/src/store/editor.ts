@@ -178,12 +178,16 @@ function stored({ rev, text }: Draft) {
   const before = get().saved
   unanswered.clear()
   set({ rev, saved: text })
-  // The global library rows show the profiles using each resource.
+  refer(before, text)
+  void queryClient.invalidateQueries(queries.profiles)
+}
+
+/** Has the lists of the library asked for again that say which profiles use an entry, or have a new one. */
+function refer(before: string, now: string) {
   for (const kind of ['sources', 'rulesets']) {
     const refs = (v: string) => v.match(new RegExp('mio://' + kind + '/[a-z0-9]+', 'gi'))?.join('|')
-    if (refs(before) !== refs(text)) void queryClient.invalidateQueries({ queryKey: [kind] })
+    if (refs(before) !== refs(now)) void queryClient.invalidateQueries({ queryKey: [kind] })
   }
-  void queryClient.invalidateQueries(queries.profiles)
 }
 
 /** The server has another draft than was known here. Returns whether it is loaded in place of the text. */
@@ -290,6 +294,7 @@ export async function syncProfile({ profile: p, since }: Snapshot): Promise<bool
 function takeDraft({ rev, text }: Draft) {
   const s = get()
   set({ rev, saved: text, status: 'idle', saveError: null, conflict: null })
+  refer(s.saved, text)
   if (text !== s.text) {
     set({
       ...draft(text),

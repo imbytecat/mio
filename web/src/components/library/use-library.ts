@@ -74,7 +74,7 @@ function useLibrary<T extends Entry>(
     ...list,
     staleTime: 0,
     refetchInterval: (q) =>
-      q.state.data?.some((entry) => downloading(entry.state)) ? 1500 : false,
+      q.state.data?.some((entry) => downloading(entry.state)) ? 1500 : 15_000,
   })
   const mutationKey = ['refresh', key]
   const refresh = useMutation({

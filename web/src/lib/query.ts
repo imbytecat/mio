@@ -12,7 +12,12 @@ const ONCE = { retry: false, staleTime: Infinity, gcTime: 60_000 }
 /** What several parts of the panel ask for. */
 export const queries = {
   session: queryOptions({ queryKey: ['session'], queryFn: () => api.session() }),
-  profiles: queryOptions({ queryKey: ['profiles'], queryFn: () => api.profiles() }),
+  /** Agents and other windows may change them at any time, and be watched doing it. */
+  profiles: queryOptions({
+    queryKey: ['profiles'],
+    queryFn: () => api.profiles(),
+    refetchInterval: 5000,
+  }),
   /** What is wrong with the versions devices get, which may be anything at any time, as when a subscription expires. */
   problems: queryOptions({
     queryKey: ['profiles', 'problems'],
