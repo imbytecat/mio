@@ -31,6 +31,9 @@ import {
 } from './model'
 import { RuleSetPreview } from './preview'
 
+/** What to do with a set that no rule uses yet. */
+export const USE = '添加分流规则'
+
 /** What the sheet edits. */
 export interface RuleSetTarget {
   /** The set of the library; null to add one. */
@@ -39,11 +42,13 @@ export interface RuleSetTarget {
   start?: Partial<RuleSetForm>
 }
 
-function announce({ name, state }: RuleSet, edited: boolean) {
+function announce({ name, state }: RuleSet, edited: boolean, onUse?: () => void) {
   const done = edited ? '已保存' : `已添加规则集“${name}”`
-  if (state.status === 'error') toast.warning(`${done}，下载失败：${state.error || '未知错误'}`)
-  else if (downloading(state)) toast.success(`${done}，正在下载…`)
-  else toast.success(edited ? done : `${done}，${formatCount(state.count)} 条规则`)
+  const next = !edited && onUse ? { action: { label: USE, onClick: onUse } } : {}
+  if (state.status === 'error')
+    toast.warning(`${done}，下载失败：${state.error || '未知错误'}`, next)
+  else if (downloading(state)) toast.success(`${done}，正在下载…`, next)
+  else toast.success(edited ? done : `${done}，${formatCount(state.count)} 条规则`, next)
 }
 
 /**
@@ -54,11 +59,14 @@ export function RuleSetSheet({
   target,
   onDone,
   onSaved,
+  onUse,
 }: {
   target: RuleSetTarget
   onDone: () => void
   /** Called with the saved set, before the sheet closes. */
   onSaved?: (set: RuleSet) => void
+  /** Makes a rule of a new set, where that does not come next anyway. */
+  onUse?: ((set: RuleSet) => void) | undefined
 }) {
   // The form is about the set as it was then.
   const [set] = useState(target.set)
@@ -130,7 +138,7 @@ export function RuleSetSheet({
 
   const finish = (saved: RuleSet | null) => {
     if (!saved) return
-    announce(saved, Boolean(set))
+    announce(saved, Boolean(set), onUse && (() => onUse(saved)))
     onSaved?.(saved)
     onDone()
   }

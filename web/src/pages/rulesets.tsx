@@ -1,7 +1,9 @@
+import { useQuery } from '@tanstack/react-query'
 import {
   BookMarkedIcon,
   GlobeIcon,
   ListIcon,
+  ListPlusIcon,
   PencilIcon,
   PlusIcon,
   RefreshCwIcon,
@@ -9,13 +11,14 @@ import {
 } from 'lucide-react'
 import { useState } from 'react'
 import { Redirect } from 'wouter'
+import { navigate } from 'wouter/use-browser-location'
 
 import { RefreshAll } from '@/components/library/refresh-all'
 import { useRuleSets } from '@/components/library/use-library'
 import { GeoDatabases } from '@/components/rulesets/geo'
 import { findsSet, KIND } from '@/components/rulesets/model'
 import { Origin } from '@/components/rulesets/origin'
-import { RuleSetSheet, type RuleSetTarget } from '@/components/rulesets/sheet'
+import { RuleSetSheet, USE, type RuleSetTarget } from '@/components/rulesets/sheet'
 import { Awaiting } from '@/components/ui/awaiting'
 import { Button } from '@/components/ui/button'
 import { DialogFor } from '@/components/ui/dialog'
@@ -24,7 +27,9 @@ import { Facts, Item, Items } from '@/components/ui/item'
 import { DropdownMenuItem, DropdownMenuSeparator, MoreMenu, Tooltip } from '@/components/ui/menu'
 import { Card, Empty, SectionHeader } from '@/components/ui/misc'
 import { Page, Tabs, Toolbar } from '@/components/ui/page'
-import { useIntentOf } from '@/lib/intent'
+import { request, useIntentOf } from '@/lib/intent'
+import { lastProfile } from '@/lib/last-profile'
+import { queries } from '@/lib/query'
 import type { RuleSet, RuleSetKind } from '@/lib/types'
 import { formatCount, timeAgo } from '@/lib/utils'
 
@@ -47,12 +52,15 @@ function Status({ set, busy }: { set: RuleSet; busy: boolean }) {
 function Row({
   set,
   busy,
+  onUse,
   onEdit,
   onRefresh,
   onRemove,
 }: {
   set: RuleSet
   busy: boolean
+  /** Makes a rule of it, where there is a config for that. */
+  onUse: (() => void) | undefined
   onEdit: () => void
   onRefresh: () => void
   onRemove: () => void
@@ -72,11 +80,25 @@ function Row({
       }
       detail={<Status set={set} busy={busy} />}
       aside={
-        <span title={set.users.join('、')}>{used ? `用于 ${set.users.join('、')}` : '未使用'}</span>
+        used ? (
+          <span title={set.users.join('、')}>用于 {set.users.join('、')}</span>
+        ) : (
+          !onUse && '未使用'
+        )
       }
       onOpen={onEdit}
       actions={
         <>
+          {!used && onUse && (
+            <Button
+              variant="ghost"
+              size="xs"
+              className="text-muted-foreground max-sm:hidden"
+              onClick={onUse}
+            >
+              {USE}
+            </Button>
+          )}
           {remote && (
             <Tooltip content="立即更新">
               <Button
@@ -95,6 +117,12 @@ function Row({
               <PencilIcon />
               编辑
             </DropdownMenuItem>
+            {onUse && (
+              <DropdownMenuItem onSelect={onUse}>
+                <ListPlusIcon />
+                {USE}
+              </DropdownMenuItem>
+            )}
             <DropdownMenuSeparator />
             <DropdownMenuItem destructive disabled={used} onSelect={onRemove}>
               <Trash2Icon />
@@ -112,6 +140,13 @@ const KINDS: RuleSetKind[] = ['remote', 'manual']
 /** Every rule set, whichever profiles use them. */
 function RuleSets() {
   const { library, refresh, refreshing, remove } = useRuleSets()
+  const profile = lastProfile(useQuery(queries.profiles).data)
+  const use =
+    profile &&
+    ((set: RuleSet) => {
+      navigate(`/p/${profile.id}/rules`)
+      request({ kind: 'add-rule', set: set.id })
+    })
   const [sheet, setSheet] = useState<RuleSetTarget | null>(null)
   const [query, setQuery] = useState('')
   const list = library.data ?? []
@@ -167,6 +202,7 @@ function RuleSets() {
                         key={set.id}
                         set={set}
                         busy={refreshing(set)}
+                        onUse={use && (() => use(set))}
                         onEdit={() => setSheet({ set })}
                         onRefresh={() => refresh.mutate([set.id])}
                         onRemove={() => void remove(set)}
@@ -183,7 +219,7 @@ function RuleSets() {
         </>
       )}
       <DialogFor value={sheet} onClose={() => setSheet(null)}>
-        {(target) => <RuleSetSheet target={target} onDone={() => setSheet(null)} />}
+        {(target) => <RuleSetSheet target={target} onDone={() => setSheet(null)} onUse={use} />}
       </DialogFor>
     </>
   )

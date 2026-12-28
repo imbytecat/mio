@@ -39,9 +39,16 @@ export function AddRule({ group, onAdded }: { group?: RuleGroup; onAdded?: () =>
   const [choosingOutbound, setChoosingOutbound] = useState(false)
   const addButton = useRef<HTMLButtonElement>(null)
 
-  useIntentOf('add-rule', () => {
-    if (!group) setPicking(true)
-  })
+  useIntentOf(
+    'add-rule',
+    ({ set: id }) => {
+      if (group) return
+      const set = library.data?.find((s) => s.id === id)
+      if (set) pick({ type: 'RULE-SET', set })
+      else setPicking(true)
+    },
+    !library.isPending,
+  )
 
   // A pasted rule keeps its outbound when there is one of that name here.
   const outboundOf = (c: TypedCondition) =>

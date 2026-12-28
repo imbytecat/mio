@@ -18,7 +18,8 @@ export type Intent =
   /** The row of a setting, or its line when the form has none for it. */
   | { kind: 'setting'; path: Path; line?: number | undefined }
   | { kind: 'line'; line: number }
-  | { kind: 'add-rule' }
+  /** For a set of the rule library, if one is given. */
+  | { kind: 'add-rule'; set?: string }
   | { kind: 'new-rule-group' }
   | { kind: 'add-nodes' }
   | { kind: 'add-device' }
