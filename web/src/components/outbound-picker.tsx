@@ -94,14 +94,22 @@ export function OutboundPicker({
     setOpen(false)
   }
   const builtins = BUILTINS.filter((name) => name === value || !UNUSUAL.has(name))
-  const sections: { key: Kind; title: string; icon: ReactNode; names: string[] }[] = [
-    { key: 'groups', title: '策略组', icon: <WaypointsIcon />, names: groups },
+  const all: { key: Kind; title: string; icon: ReactNode; names: string[] }[] = [
     { key: 'builtins', title: '内置', icon: <ShieldIcon />, names: builtins },
+    { key: 'groups', title: '策略组', icon: <WaypointsIcon />, names: groups },
     { key: 'proxies', title: '节点', icon: <ServerIcon />, names: proxies },
   ]
-  // The list opens at what is picked.
+  const sections = all
+    .filter((s) => include.includes(s.key))
+    .map((s) => ({
+      ...s,
+      names: s.names.filter((n) => !exclude.includes(n) && (!only || only.includes(n))),
+    }))
+    .filter((s) => s.names.length > 0)
+  // The list opens at what is picked, or at the first group: few want what is above it.
   const from = sections.find((s) => s.names.includes(value))
-  const at = from ? `${from.key}:${value}`.trim() : ''
+  const [first] = sections.find((s) => s.key === 'groups')?.names ?? []
+  const at = from ? `${from.key}:${value}` : clearable || !first ? '' : `groups:${first}`
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
@@ -129,7 +137,7 @@ export function OutboundPicker({
         align={align}
         aria-label={placeholder}
       >
-        <Command label="搜索出口" defaultValue={at}>
+        <Command label="搜索出口" defaultValue={at.trim()}>
           <CommandInput placeholder="搜索…" />
           <CommandList className={onSelectMany ? 'max-h-[min(40dvh,20rem)]' : undefined}>
             <CommandEmpty>没有匹配的出口</CommandEmpty>
@@ -141,48 +149,39 @@ export function OutboundPicker({
                 </CommandItem>
               </CommandGroup>
             )}
-            {sections
-              .filter((s) => include.includes(s.key))
-              .map((s) => {
-                const names = s.names.filter(
-                  (n) => !exclude.includes(n) && (!only || only.includes(n)),
-                )
-                if (names.length === 0) return null
-                return (
-                  <CommandGroup key={s.key} heading={s.title}>
-                    {names.map((name) => (
-                      <CommandItem
-                        key={`${s.key}:${name}`}
-                        value={`${s.key}:${name}`}
-                        keywords={[name]}
-                        disabled={rule && name.includes(',')}
-                        onSelect={() => pick(name)}
+            {sections.map((s) => (
+              <CommandGroup key={s.key} heading={s.title}>
+                {s.names.map((name) => (
+                  <CommandItem
+                    key={`${s.key}:${name}`}
+                    value={`${s.key}:${name}`}
+                    keywords={[name, BUILTIN_HINT.get(name) ?? '']}
+                    disabled={rule && name.includes(',')}
+                    onSelect={() => pick(name)}
+                  >
+                    {onSelectMany ? (
+                      <span
+                        className={cn(
+                          'grid size-4 shrink-0 place-items-center rounded border',
+                          selected.includes(name) && 'border-brand bg-brand text-brand-foreground',
+                        )}
                       >
-                        {onSelectMany ? (
-                          <span
-                            className={cn(
-                              'grid size-4 shrink-0 place-items-center rounded border',
-                              selected.includes(name) &&
-                                'border-brand bg-brand text-brand-foreground',
-                            )}
-                          >
-                            {selected.includes(name) && <CheckIcon className="size-3" />}
-                          </span>
-                        ) : (
-                          s.icon
-                        )}
-                        <span className="truncate">{name}</span>
-                        {(s.key === 'builtins' || (rule && name.includes(','))) && (
-                          <span className="ml-auto shrink-0 text-xs text-muted-foreground">
-                            {BUILTIN_HINT.get(name) ?? '含逗号，规则不能引用'}
-                          </span>
-                        )}
-                        {name === value && <CheckIcon className="ml-auto !text-primary" />}
-                      </CommandItem>
-                    ))}
-                  </CommandGroup>
-                )
-              })}
+                        {selected.includes(name) && <CheckIcon className="size-3" />}
+                      </span>
+                    ) : (
+                      s.icon
+                    )}
+                    <span className="mr-auto truncate">{name}</span>
+                    {(s.key === 'builtins' || (rule && name.includes(','))) && (
+                      <span className="shrink-0 text-xs text-muted-foreground">
+                        {BUILTIN_HINT.get(name) ?? '含逗号，规则不能引用'}
+                      </span>
+                    )}
+                    {name === value && <CheckIcon className="!text-primary" />}
+                  </CommandItem>
+                ))}
+              </CommandGroup>
+            ))}
           </CommandList>
         </Command>
         {onSelectMany && (
