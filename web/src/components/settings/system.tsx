@@ -14,7 +14,8 @@ import { complain } from '@/lib/complain'
 import { channelLabel, newMajor, systemFacts, systemSummary } from '@/lib/system'
 import type { SystemInfo } from '@/lib/types'
 
-const releases = 'https://github.com/imbytecat/mio/releases'
+const repository = 'https://github.com/imbytecat/mio'
+const releases = repository + '/releases'
 const composeUpdate = 'docker compose pull && docker compose up -d'
 
 /** away: for how long the server has not answered, in milliseconds. */
@@ -182,14 +183,22 @@ export function System() {
         <SectionHeader
           title="运行信息"
           actions={
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => void copyText(systemSummary(info), '已复制系统信息')}
-            >
-              <CopyIcon />
-              复制
-            </Button>
+            <>
+              <Button asChild size="sm" variant="ghost">
+                <a href={repository + '/issues/new/choose'} target="_blank" rel="noreferrer">
+                  反馈问题
+                  <ArrowUpRightIcon />
+                </a>
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => void copyText(systemSummary(info), '已复制系统信息')}
+              >
+                <CopyIcon />
+                复制
+              </Button>
+            </>
           }
         />
         {system.isError && !info.installing && (
