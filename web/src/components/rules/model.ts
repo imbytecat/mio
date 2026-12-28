@@ -95,6 +95,16 @@ export function insertEntries(
   return into.rules[0]
 }
 
+/** The outbound that most rules of a group use, '' without any. */
+export function usualOutbound({ rules }: RuleGroup): string {
+  const uses = new Map<string, number>()
+  for (const { raw } of rules) {
+    const { type, outbound } = splitRule(raw)
+    if (type !== 'SUB-RULE') uses.set(outbound, (uses.get(outbound) ?? 0) + 1)
+  }
+  return [...uses].reduce((most, use) => (use[1] > most[1] ? use : most), ['', 0])[0]
+}
+
 /**
  * What a list does not have yet of rules that were picked, and where it has the first of the
  * others. One that is turned off does not do what a new one is to do.

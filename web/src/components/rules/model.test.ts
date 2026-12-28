@@ -28,6 +28,7 @@ import {
   rulesNow,
   stepping,
   subRulesOf,
+  usualOutbound,
 } from './model'
 
 vi.mock('@/lib/api', () => ({ api: {}, errorMessage: String }))
@@ -108,6 +109,14 @@ describe('editing rules', () => {
     add([newRuleItem('DOMAIN,x.com,P')], 'g:组')
     add([newRuleItem('DOMAIN,y.com,P')], 'g:没有')
     expect(now()).toBe('y a 组[x b c] 空[] d P')
+  })
+
+  it('adds to a group for the outbound that most of its rules use', () => {
+    const group = (...rules: string[]) => newRuleGroup('组', '', rules.map(newRuleItem))
+    expect(usualOutbound(group('DOMAIN,a.com,A', 'DOMAIN,b.com,B', 'DOMAIN,c.com,B'))).toBe('B')
+    expect(usualOutbound(group('GEOIP,CN,A,no-resolve', 'DOMAIN,b.com,B'))).toBe('A')
+    expect(usualOutbound(group('SUB-RULE,(NETWORK,udp),列表'))).toBe('')
+    expect(usualOutbound(group())).toBe('')
   })
 
   it('adds groups on top, and their rules to groups', () => {

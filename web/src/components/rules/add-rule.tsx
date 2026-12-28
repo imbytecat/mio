@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger, Tooltip } from '@/components/ui/menu'
 import { request, useIntentOf } from '@/lib/intent'
 import { queries } from '@/lib/query'
-import { newRuleGroup, newRuleItem, type RuleEntry } from '@/lib/rules'
+import { newRuleGroup, newRuleItem, type RuleEntry, type RuleGroup } from '@/lib/rules'
 import { setsByName } from '@/lib/rulesets'
 import { cn, formatCount } from '@/lib/utils'
 import { docOf } from '@/lib/yaml/doc'
@@ -16,26 +16,22 @@ import { undoable, useEditor, useKnownOutbounds } from '@/store/editor'
 
 import { newRule, type CopiedRules, type TypedCondition } from './condition'
 import { ConditionPicker } from './condition-picker'
-import { editRules, freshRules, insertEntries, rulesNow } from './model'
+import { editRules, freshRules, insertEntries, rulesNow, usualOutbound } from './model'
 
 const outboundKey = (profile: string | null) => `mio-rule-outbound:${profile ?? ''}`
 
 const rulesIn = (parts: CopiedRules[]) => parts.flatMap((part) => part.rules)
 
 /** Adds a rule at the top of the list, where it matches first, or of a group. */
-export function AddRule({
-  group,
-  onAdded,
-}: {
-  group?: { id: string; name: string }
-  onAdded?: () => void
-}) {
+export function AddRule({ group, onAdded }: { group?: RuleGroup; onAdded?: () => void }) {
   const profileId = useEditor((s) => s.profileId)
   const library = useQuery(queries.ruleSets)
   /** One condition, or rules that were pasted. */
   const [picked, setPicked] = useState<CopiedRules[]>([])
   const several = rulesIn(picked).length > 1 || picked.some((part) => part.group)
-  const [chosen, setOutbound] = useState(() => localStorage.getItem(outboundKey(profileId)) ?? '')
+  const [chosen, setOutbound] = useState(
+    () => (group && usualOutbound(group)) || (localStorage.getItem(outboundKey(profileId)) ?? ''),
+  )
   // One remembered from before that has since been renamed or removed is no choice.
   const known = useKnownOutbounds()
   const outbound = known.has(chosen) ? chosen : ''
@@ -89,7 +85,7 @@ export function AddRule({
       return insertEntries(entries, added, group?.id)
     })
     if (!entry) return
-    localStorage.setItem(outboundKey(profileId), outbound)
+    if (!group) localStorage.setItem(outboundKey(profileId), outbound)
     setPicked([])
     onAdded?.()
     request({ kind: 'rule', at: entry.path })
@@ -178,13 +174,7 @@ export function AddRule({
 const stop = (e: SyntheticEvent) => e.stopPropagation()
 
 /** The "+" on the head of a group: adds a rule to it, right where it is. */
-export function GroupAdd({
-  group,
-  tabIndex,
-}: {
-  group: { id: string; name: string }
-  tabIndex: number
-}) {
+export function GroupAdd({ group, tabIndex }: { group: RuleGroup; tabIndex: number }) {
   const [open, setOpen] = useState(false)
   return (
     <Popover open={open} onOpenChange={setOpen}>
