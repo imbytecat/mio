@@ -32,7 +32,7 @@ import { Item, Items } from '@/components/ui/item'
 import { Segmented, type Option } from '@/components/ui/menu'
 import { api, isCode, errorMessage } from '@/lib/api'
 import { complain } from '@/lib/complain'
-import { queryClient, resetCommand } from '@/lib/query'
+import { knownSession, queryClient } from '@/lib/query'
 import { setTheme, useTheme, type Theme } from '@/lib/theme'
 import { unloadProfile } from '@/store/editor'
 
@@ -113,7 +113,7 @@ function PasswordForm({ onDone }: { onDone: () => void }) {
     {
       key: 'current',
       label: '当前密码',
-      hint: `忘记密码时，在服务器上运行 ${resetCommand()}`,
+      hint: `忘记密码时，在服务器上运行 ${knownSession()?.resetCommand}`,
       value: current,
       set: setCurrent,
     },

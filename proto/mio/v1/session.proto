@@ -21,6 +21,9 @@ message GetSessionResponse {
   bool authenticated = 2;
   // What to run on the server to set a new password without the old one.
   string reset_command = 3;
+  // What to run there to see the log, which has the setup code. Empty when
+  // only whoever started Mio knows where it is.
+  string log_command = 4;
 }
 message SetupRequest {
   string code = 1;

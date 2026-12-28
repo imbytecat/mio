@@ -5,8 +5,8 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
-	"time"
 
 	"github.com/imbytecat/mio/internal/store"
 )
@@ -118,8 +118,9 @@ func TestSetupNeedsTheCodeAndHappensOnce(t *testing.T) {
 	if b.authorized(t) {
 		t.Fatal("authorized before setup")
 	}
-	// Surrounding whitespace from a copied link is tolerated.
-	if err := b.do(func(r *http.Request) error { return a.Setup(r.Context(), " "+code+"\n", firstPassword) }); err != nil {
+	// Copied with more than it, or typed without looking closely.
+	typed := " " + strings.ToLower(strings.ReplaceAll(code, "-", "")) + "\n"
+	if err := b.do(func(r *http.Request) error { return a.Setup(r.Context(), typed, firstPassword) }); err != nil {
 		t.Fatal(err)
 	}
 	if !b.authorized(t) {
@@ -131,19 +132,6 @@ func TestSetupNeedsTheCodeAndHappensOnce(t *testing.T) {
 	other := newBrowser(a)
 	if err := other.do(func(r *http.Request) error { return a.Setup(r.Context(), code, secondPassword) }); !errors.Is(err, ErrSetupDone) {
 		t.Fatalf("setup ran twice: %v", err)
-	}
-}
-
-func TestSetupCodeExpires(t *testing.T) {
-	a := newAuth(t)
-	code, err := a.SetupCode()
-	if err != nil {
-		t.Fatal(err)
-	}
-	a.setupUntil = time.Now().Add(-time.Second)
-	b := newBrowser(a)
-	if err := b.do(func(r *http.Request) error { return a.Setup(r.Context(), code, firstPassword) }); !errors.Is(err, ErrSetupCode) {
-		t.Fatalf("expired code: %v", err)
 	}
 }
 

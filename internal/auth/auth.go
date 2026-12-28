@@ -29,7 +29,6 @@ import (
 )
 
 const (
-	SetupLifetime   = 15 * time.Minute
 	sessionLifetime = 30 * 24 * time.Hour
 	idleTimeout     = 7 * 24 * time.Hour
 )
@@ -47,7 +46,7 @@ CREATE INDEX IF NOT EXISTS sessions_expiry_idx ON sessions(expiry);
 
 var (
 	ErrSetupDone       = errors.New("管理员密码已设置，请直接登录")
-	ErrSetupCode       = errors.New("初始化链接无效或已过期，请重启 Mio 获取新链接")
+	ErrSetupCode       = errors.New("初始化码不正确。每次启动都会换一个，请查看最新的日志")
 	ErrPassword        = errors.New("密码不正确")
 	ErrSession         = errors.New("登录已过期，请重新登录")
 	ErrThrottled       = errors.New("尝试过于频繁，请稍后再试")
@@ -56,7 +55,7 @@ var (
 	ErrInvalidPassword = errors.New("密码需要 8 到 128 个字符，不能全是空白")
 	ErrCurrentPassword = errors.New("当前密码不正确")
 	ErrSamePassword    = errors.New("新密码不能和当前密码相同")
-	ErrSetupRequired   = errors.New("请先打开启动日志中的初始化链接，设置管理员密码")
+	ErrSetupRequired   = errors.New("还没有设置管理员密码")
 )
 
 type Auth struct {
@@ -67,9 +66,9 @@ type Auth struct {
 	mu       sync.Mutex
 	attempts *limiter
 	// strangers logs what goes wrong before anyone is signed in.
-	strangers   *logs.Sparing
-	setupDigest [sha256.Size]byte
-	setupUntil  time.Time
+	strangers *logs.Sparing
+	// setup is the digest of the code there is to set the password with.
+	setup *[sha256.Size]byte
 }
 
 func New(db *sql.DB) (*Auth, error) {
@@ -140,8 +139,8 @@ func (a *Auth) Middleware(answer http.Handler) http.Handler {
 	})
 }
 
-// SetupCode issues the one-time code that lets the first visitor choose the
-// administrator password. It is empty once a password exists.
+// SetupCode issues the code that lets whoever reads the log choose the
+// administrator password. It is empty once there is one.
 func (a *Auth) SetupCode() (string, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -149,10 +148,23 @@ func (a *Auth) SetupCode() (string, error) {
 	if err != nil || v != 0 {
 		return "", err
 	}
-	code := rand.Text()
-	a.setupDigest = sha256.Sum256([]byte(code))
-	a.setupUntil = time.Now().Add(SetupLifetime)
+	// Short enough to be typed, and still 60 bits.
+	text := rand.Text()
+	code := text[:4] + "-" + text[4:8] + "-" + text[8:12]
+	digest := setupDigest(code)
+	a.setup = &digest
 	return code, nil
+}
+
+// setupDigest is the same for a code however it was typed: only its letters
+// and digits count.
+func setupDigest(code string) [sha256.Size]byte {
+	return sha256.Sum256([]byte(strings.Map(func(r rune) rune {
+		if r >= 'A' && r <= 'Z' || r >= '2' && r <= '7' {
+			return r
+		}
+		return -1
+	}, strings.ToUpper(code))))
 }
 
 func hashPassword(password string) (string, error) {
@@ -264,15 +276,11 @@ func (a *Auth) knows(ctx context.Context, ip string) bool {
 func (a *Auth) Setup(ctx context.Context, code, password string) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if a.setupUntil.IsZero() {
-		if v, _ := generation(a.db); v != 0 {
-			return ErrSetupDone
-		}
-		return ErrSetupCode
+	if a.setup == nil {
+		return ErrSetupDone
 	}
-	digest := sha256.Sum256([]byte(strings.TrimSpace(code)))
-	if !time.Now().Before(a.setupUntil) || subtle.ConstantTimeCompare(digest[:], a.setupDigest[:]) != 1 {
-		a.strangers.Warn("设置管理员密码失败：初始化链接无效或已过期", "ip", requestInfo(ctx).ip)
+	if digest := setupDigest(code); subtle.ConstantTimeCompare(digest[:], a.setup[:]) != 1 {
+		a.strangers.Warn("设置管理员密码失败：初始化码不正确", "ip", requestInfo(ctx).ip)
 		return ErrSetupCode
 	}
 	hash, err := hashPassword(password)
@@ -282,8 +290,7 @@ func (a *Auth) Setup(ctx context.Context, code, password string) error {
 	if err := savePassword(a.db, 0, hash); err != nil {
 		return err
 	}
-	a.setupUntil = time.Time{}
-	a.setupDigest = [sha256.Size]byte{}
+	a.setup = nil
 	if err := a.signIn(ctx, 1); err != nil {
 		return err
 	}

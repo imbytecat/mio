@@ -117,7 +117,10 @@ type GetSessionResponse struct {
 	SetupRequired bool                   `protobuf:"varint,1,opt,name=setup_required,json=setupRequired,proto3" json:"setup_required,omitempty"`
 	Authenticated bool                   `protobuf:"varint,2,opt,name=authenticated,proto3" json:"authenticated,omitempty"`
 	// What to run on the server to set a new password without the old one.
-	ResetCommand  string `protobuf:"bytes,3,opt,name=reset_command,json=resetCommand,proto3" json:"reset_command,omitempty"`
+	ResetCommand string `protobuf:"bytes,3,opt,name=reset_command,json=resetCommand,proto3" json:"reset_command,omitempty"`
+	// What to run there to see the log, which has the setup code. Empty when
+	// only whoever started Mio knows where it is.
+	LogCommand    string `protobuf:"bytes,4,opt,name=log_command,json=logCommand,proto3" json:"log_command,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -169,6 +172,13 @@ func (x *GetSessionResponse) GetAuthenticated() bool {
 func (x *GetSessionResponse) GetResetCommand() string {
 	if x != nil {
 		return x.ResetCommand
+	}
+	return ""
+}
+
+func (x *GetSessionResponse) GetLogCommand() string {
+	if x != nil {
+		return x.LogCommand
 	}
 	return ""
 }
@@ -884,11 +894,13 @@ var File_mio_v1_session_proto protoreflect.FileDescriptor
 const file_mio_v1_session_proto_rawDesc = "" +
 	"\n" +
 	"\x14mio/v1/session.proto\x12\x06mio.v1\"\x13\n" +
-	"\x11GetSessionRequest\"\x86\x01\n" +
+	"\x11GetSessionRequest\"\xa7\x01\n" +
 	"\x12GetSessionResponse\x12%\n" +
 	"\x0esetup_required\x18\x01 \x01(\bR\rsetupRequired\x12$\n" +
 	"\rauthenticated\x18\x02 \x01(\bR\rauthenticated\x12#\n" +
-	"\rreset_command\x18\x03 \x01(\tR\fresetCommand\">\n" +
+	"\rreset_command\x18\x03 \x01(\tR\fresetCommand\x12\x1f\n" +
+	"\vlog_command\x18\x04 \x01(\tR\n" +
+	"logCommand\">\n" +
 	"\fSetupRequest\x12\x12\n" +
 	"\x04code\x18\x01 \x01(\tR\x04code\x12\x1a\n" +
 	"\bpassword\x18\x02 \x01(\tR\bpassword\"\x0f\n" +

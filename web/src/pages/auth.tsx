@@ -11,8 +11,7 @@ import { giveBack, openerNow } from '@/components/ui/focus'
 import { Input } from '@/components/ui/input'
 import { Glow } from '@/components/ui/misc'
 import { api, errorMessage, isCode } from '@/lib/api'
-import { isPasted } from '@/lib/pasted'
-import { resetCommand, setAuthenticated } from '@/lib/query'
+import { knownSession, setAuthenticated } from '@/lib/query'
 
 function AuthCard({
   title,
@@ -43,6 +42,13 @@ function AuthCard({
   )
 }
 
+/** Something to run on the server. */
+const Command = ({ children }: { children: React.ReactNode }) => (
+  <code className="rounded bg-foreground/[0.06] px-1 py-0.5 font-mono text-foreground/80">
+    {children}
+  </code>
+)
+
 const signedIn = () => setAuthenticated(true)
 
 export function Login({ again = false }: { again?: boolean }) {
@@ -55,10 +61,7 @@ export function Login({ again = false }: { again?: boolean }) {
       description={again ? '登录已过期，请重新登录' : undefined}
       footer={
         <>
-          忘记密码？在服务器上运行{' '}
-          <code className="rounded bg-foreground/[0.06] px-1 py-0.5 font-mono text-foreground/80">
-            {resetCommand()}
-          </code>
+          忘记密码？在服务器上运行 <Command>{knownSession()?.resetCommand}</Command>
         </>
       }
     >
@@ -111,95 +114,106 @@ export function LoginAgain() {
   )
 }
 
-/** What the setup link ends with. It may be opened where this page already is. */
+/** What the link to set Mio up by ends with. It may be opened where this page already is. */
 const SETUP = /#setup=(\S+)/
-const setupCode = () => SETUP.exec(location.hash)?.[1] ?? ''
+const linkedCode = () => SETUP.exec(location.hash)?.[1] ?? ''
 
-/** Takes the setup link when Mio was opened at another address than that of the link. */
-function SetupLink() {
-  const [link, setLink] = useState('')
-  const go = (text: string) => {
-    const code = SETUP.exec(text)
-    if (code) location.hash = code[0]
-  }
+function SetupForm({ linked }: { linked: string }) {
+  const [code, setCode] = useState(linked)
+  // A link brings its code along, which is only shown when it is not right.
+  const [asking, setAsking] = useState(!linked)
+  const [password, setPassword] = useState('')
+  const [again, setAgain] = useState('')
+  const setup = useMutation({
+    mutationFn: () => api.setup(code, password),
+    onSuccess: signedIn,
+    onError: (err) => isCode(err, Code.Unauthenticated) && setAsking(true),
+  })
+  const { around } = useRefusal<HTMLFormElement>(setup.error)
+  const mismatch = again !== '' && again !== password
+  const wrongCode = isCode(setup.error, Code.Unauthenticated)
+  const unfit = isCode(setup.error, Code.InvalidArgument)
+  const { logCommand } = knownSession() ?? {}
   return (
-    <AuthCard title="欢迎使用 Mio" description="粘贴启动日志中的链接">
-      <form
-        className="grid gap-4"
-        onSubmit={(e) => {
-          e.preventDefault()
-          go(link)
-        }}
-      >
-        <Field label="初始化链接" hint="15 分钟内有效，过期后重启 Mio 会生成新的">
+    <form
+      ref={around}
+      className="grid gap-4"
+      onSubmit={(e) => {
+        e.preventDefault()
+        if (code && password && !mismatch) setup.mutate()
+      }}
+    >
+      {asking && (
+        <Field
+          label="初始化码"
+          hint={
+            logCommand ? (
+              <>
+                在启动日志中，运行 <Command>{logCommand}</Command> 查看
+              </>
+            ) : (
+              '在启动日志中'
+            )
+          }
+          error={wrongCode && errorMessage(setup.error)}
+        >
           <Input
             autoFocus
             autoComplete="off"
-            value={link}
+            autoCapitalize="characters"
+            spellCheck={false}
+            className="font-mono"
+            value={code}
             onChange={(e) => {
-              setLink(e.target.value)
-              if (isPasted(e, link)) go(e.target.value)
+              // The log may have a link with the code in it.
+              setCode(SETUP.exec(e.target.value)?.[1] ?? e.target.value)
+              setup.reset()
             }}
-            placeholder="http://…/#setup=…"
+            placeholder="XXXX-XXXX-XXXX"
           />
         </Field>
-        <Button type="submit" disabled={!SETUP.test(link)}>
-          继续
-        </Button>
-      </form>
-    </AuthCard>
+      )}
+      <Field label="管理员密码" hint="8 到 128 个字符" error={unfit && errorMessage(setup.error)}>
+        <Input
+          type="password"
+          autoComplete="new-password"
+          autoFocus={!asking}
+          value={password}
+          onChange={(e) => {
+            setPassword(e.target.value)
+            setup.reset()
+          }}
+        />
+      </Field>
+      <Field label="确认密码" error={mismatch && '两次输入不一致'}>
+        <Input
+          type="password"
+          autoComplete="new-password"
+          value={again}
+          onChange={(e) => setAgain(e.target.value)}
+        />
+      </Field>
+      {setup.error && !wrongCode && !unfit && (
+        <p role="alert" className="text-sm text-destructive">
+          {errorMessage(setup.error)}
+        </p>
+      )}
+      <Button
+        type="submit"
+        pending={setup.isPending}
+        disabled={!code || !password || !again || mismatch}
+      >
+        继续
+      </Button>
+    </form>
   )
 }
 
 export function Setup() {
-  const code = useLocationProperty(setupCode)
-  const [password, setPassword] = useState('')
-  const [again, setAgain] = useState('')
-  const setup = useMutation({ mutationFn: () => api.setup(code, password), onSuccess: signedIn })
-  const { around } = useRefusal<HTMLFormElement>(setup.error)
-  const mismatch = again !== '' && again !== password
-  const unfit = isCode(setup.error, Code.InvalidArgument)
-
-  if (!code) return <SetupLink />
+  const linked = useLocationProperty(linkedCode)
   return (
     <AuthCard title="欢迎使用 Mio" description="设置管理员密码">
-      <form
-        ref={around}
-        className="grid gap-4"
-        onSubmit={(e) => {
-          e.preventDefault()
-          if (password && !mismatch) setup.mutate()
-        }}
-      >
-        <Field label="密码" hint="8 到 128 个字符" error={unfit && errorMessage(setup.error)}>
-          <Input
-            type="password"
-            autoComplete="new-password"
-            autoFocus
-            value={password}
-            onChange={(e) => {
-              setPassword(e.target.value)
-              setup.reset()
-            }}
-          />
-        </Field>
-        <Field label="确认密码" error={mismatch && '两次输入不一致'}>
-          <Input
-            type="password"
-            autoComplete="new-password"
-            value={again}
-            onChange={(e) => setAgain(e.target.value)}
-          />
-        </Field>
-        {setup.error && !unfit && (
-          <p role="alert" className="text-sm text-destructive">
-            {errorMessage(setup.error)}
-          </p>
-        )}
-        <Button type="submit" pending={setup.isPending} disabled={!password || !again || mismatch}>
-          继续
-        </Button>
-      </form>
+      <SetupForm key={linked} linked={linked} />
     </AuthCard>
   )
 }

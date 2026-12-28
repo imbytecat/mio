@@ -13,15 +13,12 @@ func (s *Server) GetSession(ctx context.Context, _ *v1.GetSessionRequest) (*v1.G
 	if err != nil {
 		return nil, err
 	}
-	return &v1.GetSessionResponse{SetupRequired: status.SetupRequired, Authenticated: status.Authenticated, ResetCommand: s.resetCommand()}, nil
-}
-
-// resetCommand is written for a container the way compose.yaml names it.
-func (s *Server) resetCommand() string {
+	out := &v1.GetSessionResponse{SetupRequired: status.SetupRequired, Authenticated: status.Authenticated, ResetCommand: "mio reset-password"}
 	if s.updates.Build().Deployment == "docker" {
-		return "docker compose exec mio /mio reset-password"
+		// The way compose.yaml names it.
+		out.ResetCommand, out.LogCommand = "docker compose exec mio /mio reset-password", "docker compose logs mio"
 	}
-	return "mio reset-password"
+	return out, nil
 }
 
 func (s *Server) Setup(ctx context.Context, req *v1.SetupRequest) (*v1.SetupResponse, error) {

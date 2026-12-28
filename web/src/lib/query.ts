@@ -71,8 +71,8 @@ export async function setAuthenticated(authenticated: boolean) {
   )
 }
 
-/** What to run on the server when the password is lost. The panel shows nothing before it knows the session. */
-export const resetCommand = () => queryClient.getQueryData(queries.session.queryKey)?.resetCommand
+/** The session, which the panel shows nothing without. */
+export const knownSession = () => queryClient.getQueryData(queries.session.queryKey)
 
 // A window next to another one, such as an agent's terminal, stays visible
 // while it is not in use, so coming back to it counts as well as showing it.
