@@ -9,6 +9,7 @@ import {
 } from 'lucide-react'
 import { useMemo, useState } from 'react'
 
+import { InUse } from '@/components/library/in-use'
 import { alone, formOf, type SourceForm } from '@/components/library/model'
 import { typeLabel } from '@/components/library/node'
 import { NodeFacts, NodeLines } from '@/components/library/node-list'
@@ -61,7 +62,6 @@ function Row({
   onRemove: () => void
 }) {
   const remote = src.kind === 'subscription'
-  const used = src.users.length > 0
   const only = alone(form)
   return (
     <Item
@@ -75,7 +75,9 @@ function Row({
         )
       }
       aside={
-        <span title={src.users.join('、')}>{used ? `用于 ${src.users.join('、')}` : '未使用'}</span>
+        <span title={src.users.join('、')}>
+          {src.users.length > 0 ? `用于 ${src.users.join('、')}` : '未使用'}
+        </span>
       }
       onOpen={() => onOpen()}
       actions={
@@ -99,9 +101,9 @@ function Row({
               编辑
             </DropdownMenuItem>
             <DropdownMenuSeparator />
-            <DropdownMenuItem destructive disabled={used} onSelect={onRemove}>
+            <DropdownMenuItem destructive onSelect={onRemove}>
               <Trash2Icon />
-              {used ? '正在使用，无法删除' : '删除'}
+              删除
             </DropdownMenuItem>
           </MoreMenu>
         </>
@@ -146,6 +148,7 @@ export function SourcesPage() {
   const [sheet, setSheet] = useState<{ source: Source | null; node?: number | undefined } | null>(
     null,
   )
+  const [inUse, setInUse] = useState<Source | null>(null)
   const [query, setQuery] = useState('')
   const list = library.data ?? []
   const entries = useMemo(
@@ -204,7 +207,9 @@ export function SourcesPage() {
                         busy={refreshing(entry.src)}
                         onOpen={(node) => setSheet({ source: entry.src, node })}
                         onRefresh={() => refresh.mutate([entry.src.id])}
-                        onRemove={() => void remove(entry.src)}
+                        onRemove={() =>
+                          entry.src.users.length > 0 ? setInUse(entry.src) : void remove(entry.src)
+                        }
                       />
                     ))}
                   </Items>
@@ -221,6 +226,9 @@ export function SourcesPage() {
         {({ source, node }) => (
           <SourceSheet source={source} node={node} onDone={() => setSheet(null)} />
         )}
+      </DialogFor>
+      <DialogFor value={inUse} onClose={() => setInUse(null)}>
+        {(src) => <InUse entry={src} page="proxies" />}
       </DialogFor>
     </Page>
   )

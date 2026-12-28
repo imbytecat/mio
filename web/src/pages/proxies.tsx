@@ -16,6 +16,7 @@ import { RefineSheet } from '@/components/proxies/refine-sheet'
 import { SourceList } from '@/components/proxies/source-list'
 import { SourcePicker } from '@/components/proxies/source-picker'
 import { assign, takeSources } from '@/components/proxies/use-source'
+import { openPublish } from '@/components/publish-dialog'
 import { Button } from '@/components/ui/button'
 import { DialogFor } from '@/components/ui/dialog'
 import { Card, Empty, SectionHeader } from '@/components/ui/misc'
@@ -65,6 +66,12 @@ export function ProxiesPage() {
   }
   useIntentOf('add-nodes', add, !library.isPending)
   useIntentOf('proxy-provider', ({ name }) => reveal(shownAs('data-provider', name)))
+  useIntentOf('use-of', ({ id }) => {
+    const user = providers.find((p) => p.id === id)
+    if (user) reveal(shownAs('data-provider', user.name))
+    // Only the version devices get still has it.
+    else openPublish()
+  })
   useIntentOf('proxy', ({ name }) => show(LOOSE, name))
 
   // The source being set up may go or get another name meanwhile.

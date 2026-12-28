@@ -13,6 +13,7 @@ import { useState } from 'react'
 import { Redirect } from 'wouter'
 import { navigate } from 'wouter/use-browser-location'
 
+import { InUse } from '@/components/library/in-use'
 import { RefreshAll } from '@/components/library/refresh-all'
 import { useRuleSets } from '@/components/library/use-library'
 import { GeoDatabases } from '@/components/rulesets/geo'
@@ -124,9 +125,9 @@ function Row({
               </DropdownMenuItem>
             )}
             <DropdownMenuSeparator />
-            <DropdownMenuItem destructive disabled={used} onSelect={onRemove}>
+            <DropdownMenuItem destructive onSelect={onRemove}>
               <Trash2Icon />
-              {used ? '正在使用，无法删除' : '删除'}
+              删除
             </DropdownMenuItem>
           </MoreMenu>
         </>
@@ -148,6 +149,7 @@ function RuleSets() {
       request({ kind: 'add-rule', set: set.id })
     })
   const [sheet, setSheet] = useState<RuleSetTarget | null>(null)
+  const [inUse, setInUse] = useState<RuleSet | null>(null)
   const [query, setQuery] = useState('')
   const list = library.data ?? []
   const found = list.filter((s) => findsSet(s, query))
@@ -205,7 +207,7 @@ function RuleSets() {
                         onUse={use && (() => use(set))}
                         onEdit={() => setSheet({ set })}
                         onRefresh={() => refresh.mutate([set.id])}
-                        onRemove={() => void remove(set)}
+                        onRemove={() => (set.users.length > 0 ? setInUse(set) : void remove(set))}
                       />
                     ))}
                   </Items>
@@ -220,6 +222,9 @@ function RuleSets() {
       )}
       <DialogFor value={sheet} onClose={() => setSheet(null)}>
         {(target) => <RuleSetSheet target={target} onDone={() => setSheet(null)} onUse={use} />}
+      </DialogFor>
+      <DialogFor value={inUse} onClose={() => setInUse(null)}>
+        {(set) => <InUse entry={set} page="rules" />}
       </DialogFor>
     </>
   )

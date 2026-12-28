@@ -2,6 +2,8 @@ import { useQuery } from '@tanstack/react-query'
 import { ChevronsDownUpIcon, ChevronsUpDownIcon, FolderPlusIcon, WorkflowIcon } from 'lucide-react'
 import { useMemo, useRef, useState } from 'react'
 
+import { showInYaml } from '@/components/form/model'
+import { openPublish } from '@/components/publish-dialog'
 import { AddRule } from '@/components/rules/add-rule'
 import { subRulesOf } from '@/components/rules/model'
 import { RuleList, setFolds } from '@/components/rules/rule-list'
@@ -11,12 +13,12 @@ import { DialogFor } from '@/components/ui/dialog'
 import { Kbd, SearchInput } from '@/components/ui/input'
 import { Tooltip } from '@/components/ui/menu'
 import { Toolbar } from '@/components/ui/page'
-import { seqOf } from '@/lib/config'
+import { mapOf, seqOf } from '@/lib/config'
 import { request, useIntentOf } from '@/lib/intent'
 import { useHotkeys } from '@/lib/keys'
 import { queries } from '@/lib/query'
 import { activeRules, allRules, groupsOf, readRules } from '@/lib/rules'
-import { setsByName } from '@/lib/rulesets'
+import { librarySets, setsByName, setsIn } from '@/lib/rulesets'
 import { formatCount } from '@/lib/utils'
 import { docOf } from '@/lib/yaml/doc'
 import { useDoc, useEditor, useLocked } from '@/store/editor'
@@ -32,10 +34,19 @@ export function RulesPage() {
   const [filter, setFilter] = useState('')
   const filterRef = useRef<HTMLInputElement>(null)
 
-  useIntentOf('rule-provider', (i) => {
-    // The rules that use the set, by the name the library gives it.
-    const set = setsByName(docOf(useEditor.getState().text), library.data).get(i.name)
-    setFilter(set?.name ?? i.name)
+  /** Finds the rules that use a set, by the name the library gives it. */
+  const showUses = (name: string) => {
+    const set = setsByName(docOf(useEditor.getState().text), library.data).get(name)
+    setFilter(set?.name ?? name)
+  }
+  useIntentOf('rule-provider', ({ name }) => showUses(name))
+  useIntentOf('use-of', ({ id }) => {
+    const [name] = [...librarySets(doc)].find(([, set]) => set === id) ?? []
+    // Only the version devices get still has it.
+    if (name === undefined) openPublish()
+    else if (allRules(entries).some((r) => setsIn(r.raw).includes(name))) showUses(name)
+    // It may be what DNS or TUN match on.
+    else showInYaml(mapOf(doc, 'rule-providers')?.get(name, true))
   })
   // There is nothing to type a rule in then, and it would come as a surprise later.
   useIntentOf('add-rule', () => undefined, locked)

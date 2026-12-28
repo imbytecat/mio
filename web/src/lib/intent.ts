@@ -14,6 +14,8 @@ export type Intent =
   | { kind: 'group'; name: string; path?: Path; line?: number | undefined }
   | { kind: 'proxy-provider'; name: string }
   | { kind: 'rule-provider'; name: string }
+  /** Where the profile uses an entry of the library. */
+  | { kind: 'use-of'; id: string }
   | { kind: 'proxy'; name: string }
   /** The row of a setting, or its line when the form has none for it. */
   | { kind: 'setting'; path: Path; line?: number | undefined }
