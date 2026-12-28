@@ -12,7 +12,13 @@ import { toast } from 'sonner'
 import { navigate } from 'wouter/use-browser-location'
 import { create } from 'zustand'
 
-import { isGroupType, memberCount, readGroup, TYPE_INFO } from '@/components/groups/model'
+import {
+  isGroupType,
+  memberCount,
+  readGroup,
+  TYPE_INFO,
+  waitingFor,
+} from '@/components/groups/model'
 import { conditionOf, guesses, newRule } from '@/components/rules/condition'
 import { ConditionLabel } from '@/components/rules/condition-picker'
 import { editRules } from '@/components/rules/model'
@@ -27,10 +33,10 @@ import { request } from '@/lib/intent'
 import { queries } from '@/lib/query'
 import { activeRules, newRuleItem, removeEntry, splitRule } from '@/lib/rules'
 import { setsByName } from '@/lib/rulesets'
-import type { Inspection, Resolution, RuleMatch, RuleSet } from '@/lib/types'
-import { cn, formatCount } from '@/lib/utils'
+import type { Resolution, RuleMatch, RuleSet } from '@/lib/types'
+import { cn, formatCount, quotedFew } from '@/lib/utils'
 import { docOf, type Doc } from '@/lib/yaml/doc'
-import { useDirty, useEditor } from '@/store/editor'
+import { useDirty, useEditor, type Found } from '@/store/editor'
 
 import { BUILTIN_HINT, OutboundPicker } from './outbound-picker'
 
@@ -51,18 +57,18 @@ export const useTester = create<{
 function Way({
   way,
   doc,
-  groups,
+  found,
   live,
 }: {
   way: string[]
   doc: Doc
-  groups: Inspection['groups'] | undefined
+  found: Found | undefined
   live: boolean
 }) {
   const [outbound, ...rest] = way
   if (outbound === undefined) return null
-  const found = findNamed(doc, 'proxy-groups', outbound)
-  if (!found) {
+  const group = findNamed(doc, 'proxy-groups', outbound)
+  if (!group) {
     const hint = BUILTIN_HINT.get(outbound)
     return (
       <div className="flex items-center gap-2 text-sm">
@@ -77,9 +83,10 @@ function Way({
       </div>
     )
   }
-  const { type } = readGroup(found)
-  const list = groups?.[outbound]
+  const { type } = readGroup(group)
+  const list = found?.groups[outbound]
   const members = list?.members ?? []
+  const { downloading = [], unseen = [] } = waitingFor(doc, list?.pending, found?.providers)
   return (
     <div className="grid gap-1.5">
       <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -103,7 +110,8 @@ function Way({
               : list.fallback || list.pending?.length
                 ? '没有成员'
                 : '没有成员，直接连接'}
-            {list.pending?.length ? `，${list.pending.length} 个来源正在下载` : ''}
+            {downloading.length > 0 && `，${quotedFew(downloading, '个来源')}正在下载`}
+            {unseen.length > 0 && `，${quotedFew(unseen, '个来源')}的节点无法读取`}
           </span>
         )}
       </div>
@@ -128,7 +136,7 @@ function Way({
             <span className="text-xs text-muted-foreground">
               {list?.fallback ? '备用出口' : type === 'select' ? '默认成员' : '唯一成员'}
             </span>
-            <Way way={rest} doc={doc} groups={groups} live={live} />
+            <Way way={rest} doc={doc} found={found} live={live} />
           </div>
         </div>
       )}
@@ -238,14 +246,14 @@ function Outcome({
   res,
   doc,
   sets,
-  groups,
+  found,
   live,
   reveal,
 }: {
   res: Resolution
   doc: Doc
   sets: Map<string, RuleSet>
-  groups: Inspection['groups'] | undefined
+  found: Found | undefined
   live: boolean
   reveal: (rule: RuleMatch) => void
 }) {
@@ -311,7 +319,7 @@ function Outcome({
             )}
           </div>
           <div className="border-t pt-3">
-            <Way way={res.way} doc={doc} groups={groups} live={live} />
+            <Way way={res.way} doc={doc} found={found} live={live} />
           </div>
         </div>
       ) : (
@@ -464,7 +472,7 @@ function Test() {
               res={res}
               doc={doc}
               sets={sets}
-              groups={(live ? released.data : current)?.groups}
+              found={(live ? released.data : current) ?? undefined}
               live={live}
               reveal={reveal}
             />
