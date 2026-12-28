@@ -526,6 +526,12 @@ export function Shell({ page, profile, notice, children, editing = false }: Shel
 
   return (
     <div className="flex h-full bg-app">
+      <a
+        href="#content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-md focus:bg-primary focus:px-3 focus:py-2 focus:text-sm focus:font-medium focus:text-primary-foreground"
+      >
+        跳到内容
+      </a>
       <aside aria-label="导航" className="hidden w-60 shrink-0 md:block">
         <Sidebar />
       </aside>
@@ -533,7 +539,9 @@ export function Shell({ page, profile, notice, children, editing = false }: Shel
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background md:rounded-xl md:shadow-panel">
           <TopBar page={page} profile={profile} editing={editing} />
           {notice}
-          <main className="min-h-0 flex-1 overflow-y-auto">{children}</main>
+          <main id="content" className="min-h-0 flex-1 overflow-y-auto">
+            {children}
+          </main>
         </div>
       </div>
       <Palette editing={editing} />
