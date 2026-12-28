@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/imbytecat/mio/internal/download"
+	"github.com/imbytecat/mio/internal/idn"
 )
 
 // Where a redirect leads is up to the server that was asked, not to whoever
@@ -25,6 +26,9 @@ var errInward = errors.New("服务器重定向到了内网地址")
 func redirected(r *http.Request, via []*http.Request) error {
 	if len(via) == 10 {
 		return errors.New("重定向次数过多")
+	}
+	if !spell(r) {
+		return errors.New("服务器重定向到的地址格式有误")
 	}
 	first := via[0]
 	// net/http tells the next server the address that sent there, and the token
@@ -41,6 +45,20 @@ func redirected(r *http.Request, via []*http.Request) error {
 		}
 	}
 	return nil
+}
+
+// spell writes the host of a request as DNS has it, if there is a way to.
+// net/http has several, and a proxy has to be asked for the very name that was
+// looked at here.
+func spell(r *http.Request) bool {
+	name := r.URL.Hostname()
+	ascii := idn.ASCII(name)
+	host := strings.Replace(r.URL.Host, name, ascii, 1)
+	if r.Host == r.URL.Host {
+		r.Host = host
+	}
+	r.URL.Host = host
+	return idn.IsASCII(ascii)
 }
 
 // elsewhere reports whether an address is somebody else's, or one where others
@@ -100,6 +118,11 @@ func (t *transport) RoundTrip(r *http.Request) (*http.Response, error) {
 	stays := last.outside || r.Response != nil && !last.private
 	if t.Proxy != nil {
 		if proxy, _ := t.Proxy(r); proxy != nil {
+			if last.outside && r.URL.Scheme == "http" {
+				// net/http has a proxy go where the Host header says.
+				r = r.WithContext(r.Context())
+				r.Host = ""
+			}
 			if last.private = download.PrivateHost(r.URL.Hostname()); stays && (last.private || last.outside && t.leadsInside(r)) {
 				return nil, last.inward()
 			}

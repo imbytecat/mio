@@ -64,13 +64,13 @@ func TestPrivate(t *testing.T) {
 }
 
 func TestCheckOutside(t *testing.T) {
-	for _, inside := range []string{"http://192.168.1.1/sub", "http://[::1]:8080/", "http://nas/list", "http://LocalHost./", "http://router.home.arpa/", "http://metadata.google.internal/", "http://mio.local/",
+	for _, inside := range []string{"http://192.168.1.1/sub", "http://[::1]:8080/", "http://nas/list", "http://LocalHost./", "http://127.0.0.1../", "http://nas.example../", "http://nas..example/", "http://nas;.example/", "http://a\ufffd.example/", "http://router.home.arpa/", "http://metadata.google.internal/", "http://mio.local/",
 		"http://127.1/", "http://0x7F.0.0.0x1:9/", "http://2130706433/", "http://１２７.０.０.１/", "http://127。0。0。1/"} {
 		if CheckOutside(inside) != ErrInside {
 			t.Errorf("%s is let through", inside)
 		}
 	}
-	for _, outside := range []string{"https://example.com/sub?token=192.168.1.1", "http://1.1.1.1/", "https://local.example/", "https://例子.中国/", "https://1.example/"} {
+	for _, outside := range []string{"https://example.com/sub?token=192.168.1.1", "http://A_b-1.example.:81/", "http://[2606:4700::1111]/", "http://1.1.1.1/", "https://local.example/", "https://例子.中国/", "https://1.example/"} {
 		if err := CheckOutside(outside); err != nil {
 			t.Errorf("%s: %v", outside, err)
 		}

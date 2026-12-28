@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"net/url"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -197,6 +198,64 @@ func TestRedirectsStayOutside(t *testing.T) {
 		ok := want > 0 && !strings.HasSuffix(address, "/sneaky.test")
 		if err := outsideOnly(address, proxy.URL); (err == nil) != ok || asked.Load() != want {
 			t.Errorf("%s from an agent, through a proxy: %d requests, %v", address, asked.Load(), err)
+		}
+	}
+}
+
+// Only the proxy knows where a request ends up, so it must get to hear the very
+// name that was looked at here.
+func TestProxiesAreAskedForWhatWasChecked(t *testing.T) {
+	asked := make(chan string, 10)
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked <- r.Host
+		if to, ok := strings.CutPrefix(r.URL.Path, "/to/"); ok {
+			http.Redirect(w, r, to, http.StatusFound)
+			return
+		}
+		w.Write([]byte("proxies: []\n"))
+	}))
+	defer proxy.Close()
+	f := newFetcher(t)
+	f.client.Transport.(*transport).lookup = func(_ context.Context, _, name string) ([]netip.Addr, error) {
+		switch name {
+		case "news.test", "xn--fsqu00a.test":
+			return []netip.Addr{netip.MustParseAddr("203.0.113.7")}, nil
+		case "xn--9ca.test":
+			return []netip.Addr{netip.MustParseAddr("192.168.1.1")}, nil
+		}
+		return nil, errors.New("no such host")
+	}
+	for _, c := range []struct {
+		address, host string
+		agent         bool
+		want          []string
+		ok            bool
+	}{
+		// The host in the header is where net/http has a proxy go.
+		{"http://news.test/", "127.0.0.1:8787", true, []string{"news.test"}, true},
+		{"http://news.test/to//list", "127.0.0.1:8787", true, []string{"news.test", "news.test"}, true},
+		{"http://203.0.113.7:8080/", "news.test", false, []string{"news.test"}, true},
+		// Names have a spelling for people and one for DNS.
+		{"http://例子。test:81/", "", true, []string{"xn--fsqu00a.test:81"}, true},
+		{"http://例子。test:81/", "", false, []string{"xn--fsqu00a.test:81"}, true},
+		{"http://é.test/", "", true, nil, false},
+		{"http://news.test/to/http://É.test/", "", true, []string{"news.test"}, false},
+		{"http://a\ufffd.test/", "", true, nil, false},
+		{"http://news.test/to/http://a\ufffd.test/", "", true, []string{"news.test"}, false},
+		{"http://news.test/to/http://unknown.test../", "", true, []string{"news.test"}, false},
+		{"http://news.test/to/http://unknown.test./", "", true, []string{"news.test", "unknown.test."}, true},
+	} {
+		req := download.Request{Kind: download.Nodes, URL: c.address, Proxy: proxy.URL, Outside: c.agent}
+		if c.host != "" {
+			req.Header = http.Header{"Host": {c.host}}
+		}
+		_, err := f.Fetch(t.Context(), req)
+		var got []string
+		for len(asked) > 0 {
+			got = append(got, <-asked)
+		}
+		if !slices.Equal(got, c.want) || (err == nil) != c.ok {
+			t.Errorf("%s with %q, by an agent: %v: the proxy was asked for %q, want %q, %v", c.address, c.host, c.agent, got, c.want, err)
 		}
 	}
 }

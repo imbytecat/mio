@@ -90,9 +90,14 @@ func Private(ip netip.Addr) bool {
 	return ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsUnspecified() || carrier.Contains(ip)
 }
 
-// number is a last label that makes a host an address to some, as in 127.1 and
-// 0x7f.0.0.1. There are no such names.
-var number = regexp.MustCompile(`\.(0x[0-9a-f]*|[0-9]+)$`)
+var (
+	// name is what hosts on the internet are called. Of anything else, a proxy
+	// may make what it likes.
+	name = regexp.MustCompile(`^[\w-]+(\.[\w-]+)+$`)
+	// number is a last label that makes a host an address to some, as in 127.1
+	// and 0x7f.0.0.1. There are no such names.
+	number = regexp.MustCompile(`\.(0x[0-9a-f]*|[0-9]+)$`)
+)
 
 // PrivateHost reports whether a host is named by such an address, or by a name
 // that only exists in a private network.
@@ -101,7 +106,7 @@ func PrivateHost(host string) bool {
 	if ip, err := netip.ParseAddr(host); err == nil {
 		return Private(ip)
 	}
-	return !strings.Contains(host, ".") || number.MatchString(host) ||
+	return !name.MatchString(host) || number.MatchString(host) ||
 		slices.ContainsFunc([]string{".localhost", ".local", ".internal", ".home.arpa"}, func(end string) bool { return strings.HasSuffix(host, end) })
 }
 

@@ -424,7 +424,7 @@ func (f *Fetcher) download(ctx context.Context, req download.Request) (response,
 	ctx, cancel := context.WithTimeout(ctx, timeout(req.Kind))
 	defer cancel()
 	r, err := http.NewRequestWithContext(context.WithValue(ctx, hopKey{}, &hop{outside: req.Outside}), http.MethodGet, req.URL, nil)
-	if err != nil {
+	if err != nil || !spell(r) {
 		return response{}, errors.New("地址格式有误")
 	}
 	r.Header.Set("User-Agent", userAgent)
