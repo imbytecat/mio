@@ -78,8 +78,7 @@ function Unreadable({ error }: { error: Diagnostic }) {
         </Button>
       }
     >
-      {error.message}
-      {error.line ? `（第 ${error.line} 行）` : ''}。{rest}
+      {error.message}。{rest}
     </Notice>
   )
 }

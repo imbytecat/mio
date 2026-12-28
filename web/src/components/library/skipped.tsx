@@ -21,7 +21,7 @@ export function SkippedNodes({
         {skipped.slice(0, shown).map((s, i) => (
           <li key={i} className="flex min-w-0 flex-wrap items-baseline gap-x-2">
             <Mono className="max-w-full truncate text-xs text-foreground" title={s.text}>
-              {s.text || `第 ${s.line} 行`}
+              {s.text || '未命名的节点'}
             </Mono>
             <span>{s.reason}</span>
           </li>
