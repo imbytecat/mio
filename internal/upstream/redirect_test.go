@@ -2,9 +2,11 @@ package upstream
 
 import (
 	"context"
+	"errors"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"net/url"
 	"strings"
 	"sync/atomic"
@@ -129,6 +131,10 @@ func TestRedirectsStayOutside(t *testing.T) {
 		_, err := f.Fetch(t.Context(), download.Request{Kind: download.Nodes, URL: address, Proxy: proxy})
 		return err
 	}
+	outsideOnly := func(address, proxy string) error {
+		_, err := f.Fetch(t.Context(), download.Request{Kind: download.Nodes, URL: address, Proxy: proxy, Outside: true})
+		return err
+	}
 	// Someone may have an address inside, and the connection to it is there
 	// still.
 	if err := fetch(inside.URL, ""); err != nil || last() == nil {
@@ -144,6 +150,15 @@ func TestRedirectsStayOutside(t *testing.T) {
 			t.Errorf("%s: %v", address, err)
 		}
 	}
+	// What an agent adds stays outside from the first request on.
+	for _, address := range []string{inside.URL, "http://inside.test/", hostile.URL, "http://hostile.test/"} {
+		if err := outsideOnly(address, ""); err == nil || !strings.HasSuffix(err.Error(), download.ErrInside.Error()) || last() != nil {
+			t.Errorf("%s for an agent: %v", address, err)
+		}
+	}
+	if err := outsideOnly("http://outside.test/", ""); err != nil || last() == nil {
+		t.Errorf("an address outside for an agent: %v", err)
+	}
 
 	// A proxy on the same machine gets everywhere, too.
 	var asked atomic.Int32
@@ -157,13 +172,31 @@ func TestRedirectsStayOutside(t *testing.T) {
 		}
 	}))
 	defer proxy.Close()
-	for to, want := range map[string]int32{"192.168.1.1": 1, "localhost": 1, "nas": 1, "[::1]:81": 1, "other.test": 2} {
+	f.client.Transport.(*transport).lookup = func(_ context.Context, _, name string) ([]netip.Addr, error) {
+		switch name {
+		case "sneaky.test":
+			return []netip.Addr{netip.MustParseAddr("203.0.113.7"), netip.MustParseAddr("192.168.1.1")}, nil
+		case "sub.test", "other.test":
+			return []netip.Addr{netip.MustParseAddr("203.0.113.7")}, nil
+		}
+		return nil, errors.New("no such host")
+	}
+	for to, want := range map[string]int32{"192.168.1.1": 1, "localhost": 1, "nas": 1, "[::1]:81": 1, "127.1": 1, "１２７.０.０.１": 1,
+		"other.test": 2, "blocked.test": 2, "sneaky.test": 2, "sub.test/other.test": 3} {
 		asked.Store(0)
-		if err := fetch("http://sub.test/"+to, proxy.URL); asked.Load() != want || (err == nil) != (want == 2) {
+		if err := fetch("http://sub.test/"+to, proxy.URL); asked.Load() != want || (err == nil) != (want > 1) {
 			t.Errorf("%s through a proxy: %d requests, %v", to, asked.Load(), err)
 		}
 	}
 	if err := fetch("http://192.168.1.1/list", proxy.URL); err != nil {
 		t.Errorf("an address someone typed: %v", err)
+	}
+	for address, want := range map[string]int32{"http://192.168.1.1/list": 0, "http://sneaky.test/": 0, "http://sub.test/sneaky.test": 1,
+		"http://other.test/": 1, "http://blocked.test/": 1, "http://sub.test/other.test": 2} {
+		asked.Store(0)
+		ok := want > 0 && !strings.HasSuffix(address, "/sneaky.test")
+		if err := outsideOnly(address, proxy.URL); (err == nil) != ok || asked.Load() != want {
+			t.Errorf("%s from an agent, through a proxy: %d requests, %v", address, asked.Load(), err)
+		}
 	}
 }

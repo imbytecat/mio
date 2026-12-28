@@ -380,14 +380,16 @@ func (f *Fetcher) clientFor(proxy string) (*http.Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	base := http.DefaultTransport.(*http.Transport)
-	if own, ok := f.client.Transport.(*transport); ok {
-		base = own.Transport
+	own, ok := f.client.Transport.(*transport)
+	if !ok {
+		own = newTransport(http.DefaultTransport.(*http.Transport))
 	}
-	t := base.Clone()
-	t.Proxy = http.ProxyURL(u)
+	base := own.Transport.Clone()
+	base.Proxy = http.ProxyURL(u)
+	through := newTransport(base)
+	through.lookup = own.lookup
 	c := *f.client
-	c.Transport = newTransport(t)
+	c.Transport = through
 	actual, _ := f.proxied.LoadOrStore(proxy, &c)
 	return actual.(*http.Client), nil
 }
@@ -421,7 +423,7 @@ func (f *Fetcher) download(ctx context.Context, req download.Request) (response,
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout(req.Kind))
 	defer cancel()
-	r, err := http.NewRequestWithContext(context.WithValue(ctx, hopKey{}, &hop{}), http.MethodGet, req.URL, nil)
+	r, err := http.NewRequestWithContext(context.WithValue(ctx, hopKey{}, &hop{outside: req.Outside}), http.MethodGet, req.URL, nil)
 	if err != nil {
 		return response{}, errors.New("地址格式有误")
 	}

@@ -95,3 +95,33 @@ func TestSame(t *testing.T) {
 		t.Error("remote lists")
 	}
 }
+
+func TestChange(t *testing.T) {
+	const text = "# 公司\nDOMAIN,a.test\n\n10.0.0.0/8 # 内网\n+.b.test"
+	for name, tc := range map[string]struct {
+		text          string
+		without, with []string
+		want          string
+	}{
+		"nothing":             {text: text, want: text},
+		"the first of a list": {with: []string{"DOMAIN,a.test"}, want: "DOMAIN,a.test"},
+		"at the end":          {text: text, with: []string{"DOMAIN,c.test"}, want: text + "\nDOMAIN,c.test"},
+		"what it has already": {text: text, with: []string{"DOMAIN-SUFFIX,b.test", "a.test"}, want: text},
+		"twice the same":      {text: "DOMAIN,a.test", with: []string{"+.c.test", "DOMAIN-SUFFIX,c.test"}, want: "DOMAIN,a.test\n+.c.test"},
+		"written differently": {text: text, without: []string{"IP-CIDR,10.0.0.0/8", "DOMAIN-SUFFIX,b.test"}, want: "# 公司\nDOMAIN,a.test"},
+		"in its place":        {text: "DOMAIN,a.test\nDOMAIN,b.test", without: []string{"DOMAIN,a.test"}, with: []string{"DOMAIN,a.test"}, want: "DOMAIN,b.test\nDOMAIN,a.test"},
+		"a pasted file":       {text: "DOMAIN,a.test", with: []string{"payload:\n  - DOMAIN,c.test\n  - DOMAIN,d.test"}, want: "DOMAIN,a.test\nDOMAIN,c.test\nDOMAIN,d.test"},
+	} {
+		if got, err := Change(tc.text, tc.without, tc.with); err != nil || got != tc.want {
+			t.Errorf("%s: %v\n%s", name, err, got)
+		}
+	}
+	for want, tc := range map[string][2][]string{
+		"规则集中没有“DOMAIN,b.test”":                 {{"DOMAIN,b.test"}, nil},
+		"无法加入“USER-AGENT,x”：不支持按 User-Agent 匹配": {nil, {"USER-AGENT,x"}},
+	} {
+		if _, err := Change(text, tc[0], tc[1]); err == nil || err.Error() != want {
+			t.Errorf("got %v, want %s", err, want)
+		}
+	}
+}

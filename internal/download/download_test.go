@@ -13,6 +13,7 @@ func TestRequestKey(t *testing.T) {
 		"kind":   {Kind: Rules, URL: base.URL},
 		"proxy":  {Kind: Nodes, URL: base.URL, Proxy: "http://127.0.0.1:7890"},
 		"URL":    {Kind: Nodes, URL: base.URL + "2"},
+		"reach":  {Kind: Nodes, URL: base.URL, Outside: true},
 	} {
 		if base.Key() == other.Key() {
 			t.Errorf("the %s does not tell downloads apart", name)
@@ -58,6 +59,20 @@ func TestPrivate(t *testing.T) {
 	} {
 		if got := Private(netip.MustParseAddr(ip)); got != want {
 			t.Errorf("%s: %v", ip, got)
+		}
+	}
+}
+
+func TestCheckOutside(t *testing.T) {
+	for _, inside := range []string{"http://192.168.1.1/sub", "http://[::1]:8080/", "http://nas/list", "http://LocalHost./", "http://router.home.arpa/", "http://metadata.google.internal/", "http://mio.local/",
+		"http://127.1/", "http://0x7F.0.0.0x1:9/", "http://2130706433/", "http://１２７.０.０.１/", "http://127。0。0。1/"} {
+		if CheckOutside(inside) != ErrInside {
+			t.Errorf("%s is let through", inside)
+		}
+	}
+	for _, outside := range []string{"https://example.com/sub?token=192.168.1.1", "http://1.1.1.1/", "https://local.example/", "https://例子.中国/", "https://1.example/"} {
+		if err := CheckOutside(outside); err != nil {
+			t.Errorf("%s: %v", outside, err)
 		}
 	}
 }

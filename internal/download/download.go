@@ -12,7 +12,11 @@ import (
 	"net/netip"
 	"net/textproto"
 	"net/url"
+	"regexp"
 	"slices"
+	"strings"
+
+	"github.com/imbytecat/mio/internal/idn"
 )
 
 // Kind is what an address is for.
@@ -38,6 +42,9 @@ type Request struct {
 	// Proxy is the address to download through instead of the one the
 	// environment names (HTTPS_PROXY and the like).
 	Proxy string
+	// Outside keeps the download out of private networks, wherever the address
+	// leads.
+	Outside bool
 	// Check fails for content that is not what the address is for, such as a
 	// page with an error. The last good copy stays then, as after a failed
 	// download.
@@ -57,6 +64,9 @@ func (r Request) Key() string {
 func (r Request) Way() string {
 	h := sha256.New()
 	fmt.Fprintf(h, "%s\n%s\n%s\n", r.Kind, r.URL, r.Proxy)
+	if r.Outside {
+		fmt.Fprintln(h, "outside")
+	}
 	for _, k := range slices.Sorted(maps.Keys(r.Header)) {
 		fmt.Fprintf(h, "%s: %q\n", textproto.CanonicalMIMEHeaderKey(k), r.Header[k])
 	}
@@ -78,6 +88,33 @@ var carrier = netip.MustParsePrefix("100.64.0.0/10")
 func Private(ip netip.Addr) bool {
 	ip = ip.Unmap()
 	return ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsUnspecified() || carrier.Contains(ip)
+}
+
+// number is a last label that makes a host an address to some, as in 127.1 and
+// 0x7f.0.0.1. There are no such names.
+var number = regexp.MustCompile(`\.(0x[0-9a-f]*|[0-9]+)$`)
+
+// PrivateHost reports whether a host is named by such an address, or by a name
+// that only exists in a private network.
+func PrivateHost(host string) bool {
+	host = strings.ToLower(strings.TrimSuffix(idn.ASCII(host), "."))
+	if ip, err := netip.ParseAddr(host); err == nil {
+		return Private(ip)
+	}
+	return !strings.Contains(host, ".") || number.MatchString(host) ||
+		slices.ContainsFunc([]string{".localhost", ".local", ".internal", ".home.arpa"}, func(end string) bool { return strings.HasSuffix(host, end) })
+}
+
+// ErrInside refuses an address for a download that has to stay outside.
+var ErrInside = errors.New("Agent 只能添加公网地址，内网地址请在面板中添加")
+
+// CheckOutside refuses the address of a download that surely leads into a
+// private network. Others may turn out to when it runs.
+func CheckOutside(address string) error {
+	if u, err := url.Parse(address); err == nil && PrivateHost(u.Hostname()) {
+		return ErrInside
+	}
+	return nil
 }
 
 // ParseProxy checks the address of a download proxy.

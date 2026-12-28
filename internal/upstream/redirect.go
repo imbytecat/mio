@@ -8,7 +8,9 @@ import (
 	"net/http/httptrace"
 	"net/netip"
 	"net/url"
+	"slices"
 	"strings"
+	"time"
 
 	"github.com/imbytecat/mio/internal/download"
 )
@@ -49,7 +51,19 @@ func elsewhere(from, to *url.URL) bool {
 }
 
 // hop is where the last request of a download went.
-type hop struct{ private bool }
+type hop struct {
+	private bool
+	// outside says that no request may go into a private network.
+	outside bool
+}
+
+// inward says why a request does not go there.
+func (h *hop) inward() error {
+	if h.outside {
+		return download.ErrInside
+	}
+	return errInward
+}
 
 type hopKey struct{}
 
@@ -58,6 +72,8 @@ type transport struct {
 	*http.Transport
 	// outside connects to nothing in a private network.
 	outside *http.Transport
+	// lookup finds the addresses of a name.
+	lookup func(ctx context.Context, network, name string) ([]netip.Addr, error)
 }
 
 func newTransport(base *http.Transport) *transport {
@@ -72,21 +88,20 @@ func newTransport(base *http.Transport) *transport {
 		conn, err := dial(ctx, network, address)
 		if err == nil && isPrivate(conn.RemoteAddr()) {
 			conn.Close()
-			return nil, errInward
+			return nil, ctx.Value(hopKey{}).(*hop).inward()
 		}
 		return conn, err
 	}
-	return &transport{base, outside}
+	return &transport{base, outside, net.DefaultResolver.LookupNetIP}
 }
 
 func (t *transport) RoundTrip(r *http.Request) (*http.Response, error) {
 	last := r.Context().Value(hopKey{}).(*hop)
-	sentHere := r.Response != nil && !last.private
+	stays := last.outside || r.Response != nil && !last.private
 	if t.Proxy != nil {
 		if proxy, _ := t.Proxy(r); proxy != nil {
-			// Where a name leads from there, only the proxy knows.
-			if last.private = isPrivateHost(r.URL.Hostname()); sentHere && last.private {
-				return nil, errInward
+			if last.private = download.PrivateHost(r.URL.Hostname()); stays && (last.private || last.outside && t.leadsInside(r)) {
+				return nil, last.inward()
 			}
 			return t.Transport.RoundTrip(r)
 		}
@@ -94,20 +109,24 @@ func (t *transport) RoundTrip(r *http.Request) (*http.Response, error) {
 	r = r.WithContext(httptrace.WithClientTrace(r.Context(), &httptrace.ClientTrace{
 		GotConn: func(got httptrace.GotConnInfo) { last.private = isPrivate(got.Conn.RemoteAddr()) },
 	}))
-	if sentHere {
+	if stays {
 		return t.outside.RoundTrip(r)
 	}
 	return t.Transport.RoundTrip(r)
 }
 
+// leadsInside reports whether a request to a proxy names something in a private
+// network. The proxy looks the name up itself, and may be the only one who can:
+// not knowing is no reason to refuse. Neither may what is known here be true,
+// which is why people have a proxy, so nobody but an agent is held up by it.
+func (t *transport) leadsInside(r *http.Request) bool {
+	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+	defer cancel()
+	found, _ := t.lookup(ctx, "ip", r.URL.Hostname())
+	return slices.ContainsFunc(found, download.Private)
+}
+
 func isPrivate(a net.Addr) bool {
 	tcp, ok := a.(*net.TCPAddr)
 	return ok && download.Private(tcp.AddrPort().Addr())
-}
-
-func isPrivateHost(host string) bool {
-	if ip, err := netip.ParseAddr(host); err == nil {
-		return download.Private(ip)
-	}
-	return !strings.Contains(host, ".") || strings.HasSuffix(host, ".localhost")
 }

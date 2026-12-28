@@ -7,6 +7,7 @@ package ruleset
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -45,6 +46,9 @@ type Spec struct {
 	// A remote list, downloaded every Interval seconds (0 means daily).
 	URL      string `json:"url,omitempty"`
 	Interval int    `json:"interval,omitempty"`
+	// Outside says that the URL is from an agent, and leads into no private
+	// network.
+	Outside bool `json:"outside,omitempty"`
 	// Text is a manual list as written, one rule per line. Lines starting
 	// with # are comments. A file that has it another way is put into lines.
 	Text string `json:"text,omitempty"`
@@ -100,6 +104,11 @@ func (s Spec) Validate() error {
 		if !download.ValidURL(s.URL) {
 			return errors.New("请填写 http:// 或 https:// 开头的地址")
 		}
+		if s.Outside {
+			if err := download.CheckOutside(s.URL); err != nil {
+				return err
+			}
+		}
 		if s.Interval < 0 {
 			return errors.New("更新间隔不能是负数")
 		}
@@ -119,7 +128,7 @@ func (s Spec) Local() *Set { return ReadLines(strings.Split(s.Text, "\n")) }
 
 // Download is how a remote list comes; ok is false for one written by hand.
 func (s Spec) Download() (req download.Request, ok bool) {
-	return download.Request{Kind: download.Rules, URL: s.URL, Check: s.Check}, s.Kind == Remote
+	return download.Request{Kind: download.Rules, URL: s.URL, Outside: s.Outside, Check: s.Check}, s.Kind == Remote
 }
 
 // Check fails for a download that is no list of rules.
@@ -141,6 +150,49 @@ func (s Spec) Same(o Spec) bool {
 		return s.URL == o.URL
 	}
 	return slices.Equal(lines(s.Text), lines(o.Text))
+}
+
+// Change writes a list by hand without some of its rules, and with others at
+// its end that it does not have. The rest stays as it is.
+func Change(text string, without, with []string) (string, error) {
+	gone, has := map[string]bool{}, map[string]bool{}
+	for _, line := range without {
+		gone[said(line)] = false
+	}
+	var out []string
+	for line := range strings.SplitSeq(text, "\n") {
+		what := said(line)
+		if _, goes := gone[what]; goes {
+			gone[what] = true
+			continue
+		}
+		has[what] = true
+		out = append(out, line)
+	}
+	for _, line := range without {
+		if !gone[said(line)] {
+			return "", fmt.Errorf("规则集中没有“%s”", strings.TrimSpace(line))
+		}
+	}
+	for line := range strings.SplitSeq(rule.InLines(strings.Join(with, "\n")), "\n") {
+		if refused := ReadLines([]string{line}).Skipped; len(refused) > 0 {
+			return "", fmt.Errorf("无法加入“%s”：%s", strings.TrimSpace(line), refused[0].Reason)
+		}
+		if what := said(line); !has[what] {
+			has[what] = true
+			out = append(out, line)
+		}
+	}
+	return cleanText(strings.Join(out, "\n")), nil
+}
+
+// said is what a line of a list says: its rule, however that is written there,
+// or the line itself.
+func said(line string) string {
+	if rules := ReadLines([]string{line}).Rules; len(rules) == 1 {
+		return rules[0].String()
+	}
+	return strings.TrimSpace(line)
 }
 
 // lines are those of a list that are not blank or comments.

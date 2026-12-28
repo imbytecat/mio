@@ -57,6 +57,9 @@ type Spec struct {
 	Header   map[string][]string `json:"header,omitempty"`
 	Proxy    string              `json:"proxy,omitempty"`
 	Interval int                 `json:"interval,omitempty"`
+	// Outside says that the URL is from an agent, and leads into no private
+	// network.
+	Outside bool `json:"outside,omitempty"`
 	// Nodes written by hand: a YAML list of proxy mappings, kept as written.
 	Nodes string `json:"nodes,omitempty"`
 	// What happens to them, but for a dialer: outbounds are a profile's.
@@ -107,6 +110,11 @@ func (s Spec) Validate() error {
 	case Subscription:
 		if !download.ValidURL(s.URL) {
 			return errors.New("请填写 http:// 或 https:// 开头的链接")
+		}
+		if s.Outside {
+			if err := download.CheckOutside(s.URL); err != nil {
+				return err
+			}
 		}
 		if s.Interval < 0 {
 			return errors.New("更新间隔不能是负数")
@@ -219,7 +227,7 @@ func (s Spec) Same(o Spec) bool {
 // Download is how a subscription comes; ok is false for nodes written by
 // hand.
 func (s Spec) Download() (req download.Request, ok bool) {
-	return download.Request{Kind: download.Nodes, URL: s.URL, Header: s.Header, Proxy: s.Proxy,
+	return download.Request{Kind: download.Nodes, URL: s.URL, Header: s.Header, Proxy: s.Proxy, Outside: s.Outside,
 		Check: func(body []byte) error { _, err := usable(body); return err }}, s.Kind == Subscription
 }
 
