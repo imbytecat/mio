@@ -55,10 +55,11 @@ jobs:
           restore-keys: go-${{ runner.os }}-
 
       - &validate
-        name: Validate and build the binary
+        name: Validate, and try the container image
         run: |
           mise run deps
           mise run validate
+          mise run test:image
 
   # Mio has no code of Mihomo: the official program has the last word on whether
   # a config is right, and its source on what can be in one.

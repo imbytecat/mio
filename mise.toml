@@ -109,6 +109,12 @@ depends = ["build:web"]
 env = { GOOS = "linux" }
 run = ["goreleaser build --snapshot --clean --single-target", "docker build -t mio ."]
 
+[tasks."test:image"]
+description = "Start the container image the ways people do"
+depends = ["image"]
+env = { MIO_TEST_IMAGE = "mio" }
+run = "go test -count=1 -run '^TestImage$' ./cmd/mio"
+
 [tasks.release]
 description = "Release a pushed main commit: mise run release 7.0.0"
 usage = 'arg "<version>"'
