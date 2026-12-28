@@ -324,3 +324,26 @@ func TestParseList(t *testing.T) {
 		}
 	}
 }
+
+// A subscription is somebody else's: it must not get into the network of a
+// device.
+func TestSubscriptionsJoinNoNetwork(t *testing.T) {
+	for _, text := range []string{
+		`proxies:
+  - {name: a, type: direct}
+  - {name: ts, type: tailscale, auth-key: k}
+  - {name: et, type: EasyTier, network-name: n, peers: ["tcp://a.com:1"], proxy-networks: [192.168.0.0/16], enable-exit-node: true}
+  - {name: zt, type: zerotier, network: 8056c2e21c000001}
+  - {name: b, type: ss, server: a.com, port: 1, cipher: aes-128-gcm, password: p, dialer-proxy: ts}`,
+		`{"outbounds": [{"type": "socks", "tag": "a", "server": "a.com", "server_port": 1}], "endpoints": [{"type": "tailscale", "tag": "ts", "auth_key": "k"}]}`,
+	} {
+		r, err := Parse([]byte(text))
+		if err != nil || len(r.Nodes) != 1 || r.Nodes[0]["name"] != "a" || len(r.Refused()) != len(r.Skipped) ||
+			r.Skipped[0].Name != "ts" || r.Skipped[0].Reason != "订阅不能让设备加入 Tailscale 网络，需要时请自己添加" {
+			t.Errorf("%+v %v", r, err)
+		}
+		if r, err := ParsePasted(text); err != nil || len(r.Nodes) < 2 {
+			t.Errorf("pasted: %+v %v", r, err)
+		}
+	}
+}

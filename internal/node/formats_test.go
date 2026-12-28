@@ -461,7 +461,7 @@ var singboxConfig = `{
 }`
 
 func TestSingBox(t *testing.T) {
-	r, err := Parse([]byte(singboxConfig))
+	r, err := ParsePasted(singboxConfig)
 	if err != nil || r.Format != SingBox {
 		t.Fatalf("%v %v", r.Format, err)
 	}

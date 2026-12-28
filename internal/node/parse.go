@@ -171,9 +171,22 @@ func sizeOf(v any) int {
 	return size
 }
 
-// Parse reads a subscription in any supported format.
+// memberships are the types of nodes that make a device a part of a network,
+// where others may reach it, or go through it.
+const memberships = "tailscale easytier zerotier"
+
+// Parse reads a subscription in any supported format. It cannot have a device
+// join a network, which only its owner may decide.
 func Parse(body []byte) (Result, error) {
 	r, err := parse(body)
+	r.Nodes = slices.DeleteFunc(r.Nodes, func(n Node) bool {
+		typ := Str(n["type"])
+		joins := oneOf(memberships, typ)
+		if joins {
+			r.skip(0, Str(n["name"]), "订阅不能让设备加入 "+TypeName(typ)+" 网络，需要时请自己添加")
+		}
+		return joins
+	})
 	r.settle()
 	return r, err
 }
