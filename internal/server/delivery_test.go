@@ -45,8 +45,15 @@ func TestDeviceDownloads(t *testing.T) {
 	if err := yaml.Unmarshal([]byte(body), &file); err != nil || resp.StatusCode != 200 {
 		t.Fatalf("%d %v\n%s", resp.StatusCode, err, body)
 	}
-	if resp.Header.Get("Content-Type") != "text/yaml; charset=utf-8" || !strings.HasSuffix(resp.Header.Get("Content-Disposition"), ".yaml") {
-		t.Errorf("headers: %v", resp.Header)
+	// Clients take the name and the interval from these, which therefore stay
+	// as they are.
+	for name, want := range map[string]string{
+		"Content-Type": "text/yaml; charset=utf-8", "Content-Disposition": "attachment; filename*=UTF-8''%E5%AE%B6%E9%87%8C.yaml",
+		"Profile-Update-Interval": "12", "Cache-Control": "no-store", "Subscription-Userinfo": "",
+	} {
+		if got := resp.Header.Get(name); got != want {
+			t.Errorf("%s: %q, want %q", name, got, want)
+		}
 	}
 	if got := slices.Sorted(maps.Keys(file.Databases)); !slices.Equal(got, slices.Sorted(slices.Values(geo.Names))) {
 		t.Errorf("databases: %v", got)
