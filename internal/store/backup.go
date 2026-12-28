@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -87,6 +88,54 @@ func (s *Store) Export() (string, error) {
 		return "", Failed(err)
 	}
 	return path, nil
+}
+
+// ExportTo writes a backup to a file, which only its owner can read: there are
+// passwords of nodes in it. What the file had in it stays until the backup is
+// complete.
+func (s *Store) ExportTo(path string) error {
+	if file, err := filepath.EvalSymlinks(path); err == nil {
+		path = file
+	}
+	if there, err := os.Stat(path); err == nil {
+		if !there.Mode().IsRegular() {
+			return fmt.Errorf("%s 不是文件，请加上文件名", path)
+		}
+		for _, end := range []string{"", "-wal", "-shm"} {
+			own, err := os.Stat(filepath.Join(s.dir, dbFile+end))
+			if err == nil && os.SameFile(own, there) {
+				return fmt.Errorf("Mio 正在使用 %s，请换一个文件名", path)
+			}
+		}
+	}
+	backup, err := s.Export()
+	if err != nil {
+		return err
+	}
+	defer os.Remove(backup)
+	if err := replace(path, backup); err != nil {
+		return fmt.Errorf("无法写入 %s：%w", path, err)
+	}
+	return nil
+}
+
+// replace puts a copy of another file in place of the one at path, at once.
+func replace(path, with string) error {
+	from, err := os.Open(with)
+	if err != nil {
+		return err
+	}
+	defer from.Close()
+	to, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+"."+unfinished)
+	if err != nil {
+		return err
+	}
+	defer os.Remove(to.Name())
+	_, err = io.Copy(to, from)
+	if err := errors.Join(err, to.Sync(), to.Close()); err != nil {
+		return err
+	}
+	return os.Rename(to.Name(), path)
 }
 
 // stripBackup drops every table that is not user data and compacts the file.

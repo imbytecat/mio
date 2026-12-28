@@ -243,6 +243,40 @@ func TestDataDirectories(t *testing.T) {
 	}
 }
 
+// People type names, and have them typed by timers, right where the database is.
+func TestExportTo(t *testing.T) {
+	s := open(t)
+	s.CreateProfile("家里", "secret", "")
+	for _, name := range []string{"mio.sqlite", "mio.sqlite-wal", "."} {
+		if err := s.ExportTo(filepath.Join(s.dir, name)); err == nil {
+			t.Errorf("%s was written to", name)
+		}
+	}
+	if profiles, err := s.Profiles(); err != nil || len(profiles) != 1 {
+		t.Fatalf("%v, %v", profiles, err)
+	}
+
+	dir := t.TempDir()
+	file, link := filepath.Join(dir, "backup.sqlite"), filepath.Join(dir, "latest.sqlite")
+	os.WriteFile(file, []byte("an earlier one"), 0o644)
+	if err := os.Symlink(file, link); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ExportTo(link); err != nil {
+		t.Fatal(err)
+	}
+	data, _ := os.ReadFile(file)
+	if counts, err := s.Restore(t.Context(), bytes.NewReader(data)); err != nil || counts.Profiles != 1 {
+		t.Errorf("%+v, %v", counts, err)
+	}
+	if info, _ := os.Stat(file); info.Mode().Perm()&0o077 != 0 {
+		t.Errorf("others can read it: %v", info.Mode())
+	}
+	if files, _ := os.ReadDir(dir); len(files) > 2 {
+		t.Errorf("left behind: %v", files)
+	}
+}
+
 func TestRestoreRejectsOtherFiles(t *testing.T) {
 	s := open(t)
 	s.CreateProfile("保留", "x", "")
