@@ -75,6 +75,9 @@ func Check(name string, file []byte) (err error) {
 	return err
 }
 
+// maxCategories is more than there are in any database, by far.
+const maxCategories = 1 << 16
+
 // readCategories finds the categories of a file. It looks at every entry, so
 // that nothing can go wrong once one is needed. One of them at least has to
 // be of the kind the file is for, which check tells: messages of another
@@ -84,7 +87,7 @@ func readCategories(name string, file []byte, check func(entry []byte) (bool, er
 	list := Categories{}
 	right := false
 	for f, err := range fields(file) {
-		if err != nil {
+		if err != nil || len(list) > maxCategories {
 			return nil, broken
 		}
 		if f.key != categoryField {

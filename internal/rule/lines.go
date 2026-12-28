@@ -1,6 +1,7 @@
 package rule
 
 import (
+	"bytes"
 	"encoding/json"
 	"net/netip"
 	"regexp"
@@ -11,12 +12,16 @@ import (
 
 	"github.com/imbytecat/mio/internal/idn"
 	"github.com/imbytecat/mio/internal/jsonc"
+	"github.com/imbytecat/mio/internal/yaml/tree"
 )
 
 // InLines writes a list as people do by hand, a rule to a line. Pasted files
 // may have it another way: a payload of Clash has its rules in entries, and a
 // source of sing-box in objects. Everything else stays as it is.
 func InLines(text string) string {
+	if strings.Count(text, "\n") > MaxRules {
+		return text
+	}
 	if items, _, _ := Items(text); items != nil {
 		var lines []string
 		for _, item := range items {
@@ -197,7 +202,11 @@ func Items(text string) (items []any, final string, ok bool) {
 
 // decoded reads JSON, nil when a text is none.
 func decoded(text string) any {
-	in := json.NewDecoder(strings.NewReader(string(jsonc.Strict([]byte(text)))))
+	whole := jsonc.Strict([]byte(text))
+	if tree.Values(whole) > MaxRules {
+		return nil
+	}
+	in := json.NewDecoder(bytes.NewReader(whole))
 	in.UseNumber()
 	var v any
 	if in.Decode(&v) != nil {

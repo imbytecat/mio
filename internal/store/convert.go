@@ -142,7 +142,7 @@ func (s *Store) upToDate() error {
 		return err
 	}
 	if from > 0 {
-		slog.Info("已升级数据库，原来的留作备份", "from", from, "to", format, "backup", kept)
+		slog.Info("已升级数据库，原来的留作备份", "format", format, "backup", kept)
 	}
 	return nil
 }

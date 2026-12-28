@@ -31,6 +31,9 @@ func (e *SyntaxError) Error() string {
 
 // Read reads the one document a config is.
 func Read(text []byte) (*yaml.Node, error) {
+	if Values(text) > MaxValues {
+		return nil, &SyntaxError{0, ErrTooMuch.Error()}
+	}
 	doc, err := decodeYAML(text)
 	if _, ok := errors.AsType[*SyntaxError](err); err == nil || ok {
 		return doc, err

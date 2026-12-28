@@ -135,7 +135,7 @@ func TestBrokenMRS(t *testing.T) {
 		"something behind":    mrsFile(t, 0, 2, append(bytes.Clone(names), 0)),
 		"empty":               mrsFile(t, 0, 2, nil),
 		"a length too long":   mrsFile(t, 0, 2, append([]byte{1}, bytes.Repeat([]byte{0xff}, 8)...)),
-		"a lot of text":       mrsFile(t, 0, maxMRSRules, mrsNames(chain)),
+		"a lot of text":       mrsFile(t, 0, MaxRules, mrsNames(chain)),
 		"no range":            mrsFile(t, 1, 1, mrsRanges()),
 		"ranges cut":          mrsFile(t, 1, 1, ranges[:len(ranges)-1]),
 		"range backwards":     mrsFile(t, 1, 1, mrsRanges("10.0.0.255", "10.0.0.0")),

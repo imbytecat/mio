@@ -19,6 +19,9 @@ func ParseList(text string) (Result, error) {
 	if text == "" {
 		return Result{Format: Clash, Nodes: []Node{}}, nil
 	}
+	if tooMuch(text) {
+		return Result{}, tree.ErrTooMuch
+	}
 	var doc yaml.Node
 	if err := yaml.Unmarshal([]byte(text), &doc); err != nil {
 		return Result{}, errors.New("节点不是有效的 YAML")

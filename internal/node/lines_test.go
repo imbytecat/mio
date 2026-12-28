@@ -1,11 +1,14 @@
 package node
 
 import (
+	"encoding/base64"
 	"maps"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/imbytecat/mio/internal/yaml/tree"
 )
 
 // single parses a text that must hold exactly one usable node.
@@ -333,5 +336,34 @@ func TestNamesThatAreNotText(t *testing.T) {
 	all, _ := Process([]Node{{"name": 123, "type": "ss"}, {"name": 456, "type": "ss"}}, Processing{Filter: "1"})
 	if len(all) != 2 || all[1].Name != "456" || all[1].Dropped != "filter" {
 		t.Errorf("%+v", all)
+	}
+}
+
+// A small file could take all the memory of a server.
+func TestTooMuch(t *testing.T) {
+	t.Parallel()
+	const most = tree.MaxValues
+	links := strings.Repeat("ss://YWVzLTEyOC1nY206Yg@a.com:1\n", most/3+1)
+	for what, body := range map[string]string{
+		"YAML":   "proxies: [" + strings.Repeat("0,", most) + "0]",
+		"JSON":   `{"outbounds":[` + strings.Repeat("0,", most) + "0]}",
+		"lines":  strings.Repeat("a\n", most+2),
+		"links":  links,
+		"Base64": base64.StdEncoding.EncodeToString([]byte(links)),
+	} {
+		if r, err := Parse([]byte(body)); err != tree.ErrTooMuch {
+			t.Errorf("%s: %d nodes, %v", what, len(r.Nodes), err)
+		}
+		if r, err := ParsePasted(body); err != tree.ErrTooMuch {
+			t.Errorf("%s pasted: %d nodes, %v", what, len(r.Nodes), err)
+		}
+	}
+	if _, err := ParseList("[" + strings.Repeat("0,", most) + "0]"); err != tree.ErrTooMuch {
+		t.Errorf("a list: %v", err)
+	}
+	vmess := "vmess://" + base64.StdEncoding.EncodeToString([]byte(`{"add":[`+strings.Repeat("0,", maxLine)+"0]}"))
+	r, err := Parse([]byte("ss://YWVzLTEyOC1nY206Yg@a.com:1\n" + vmess))
+	if err != nil || len(r.Nodes) != 1 || len(r.Skipped) != 1 || r.Skipped[0].Reason != "内容过多" {
+		t.Errorf("a long link: %+v %v", r, err)
 	}
 }

@@ -14,12 +14,9 @@ import (
 	"go4.org/netipx"
 )
 
-// Bound the decompressed MRS and the decoded text. A small trie can expand
-// into many long rules sharing the same suffix.
-const (
-	maxMRSBytes = 32 << 20
-	maxMRSRules = 2_000_000
-)
+// maxMRSBytes bounds what comes out of an MRS file, and the names in it: a small
+// trie can expand into many long ones sharing the same suffix.
+const maxMRSBytes = 32 << 20
 
 // The parts of an MRS file.
 const (
@@ -95,7 +92,7 @@ func readMRSRanges(data []byte) (*List, error) {
 	list := &List{Format: "MRS"}
 	for _, r := range set.Ranges() {
 		prefixes := r.Prefixes()
-		if len(list.Rules)+len(prefixes) > maxMRSRules {
+		if len(list.Rules)+len(prefixes) > MaxRules {
 			return nil, errMRS
 		}
 		for _, prefix := range prefixes {
@@ -126,7 +123,7 @@ func readMRSDomains(data []byte) (*List, error) {
 	for name := range names {
 		size, count = size+len(name)+1, count+1
 		switch {
-		case count > 2*maxMRSRules || size > 2*maxMRSBytes:
+		case count > 2*MaxRules || size > 2*maxMRSBytes:
 			return nil, errMRS
 		case !mrsDomain.MatchString(name):
 			odd = append(odd, name)

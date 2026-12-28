@@ -20,6 +20,7 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/imbytecat/mio/internal/jsonc"
+	"github.com/imbytecat/mio/internal/yaml/tree"
 )
 
 // Rule types. Readers translate other spellings to these; a type with one
@@ -228,14 +229,26 @@ func (l *List) skip(line string, p *problem) {
 	l.Skipped = append(l.Skipped, Skip{Line: line, Kind: p.kind, Reason: p.reason})
 }
 
+// full reports whether there is more in a list than one can have.
+func (l *List) full() bool { return len(l.Rules)+len(l.Skipped) > MaxRules }
+
+// MaxRules is how many rules a list can have, and how many lines. Those people
+// use have up to a million.
+const MaxRules = 2_000_000
+
 // Parse reads a downloaded rule list, recognizing its format. A list it
 // returns has rules, or lines that yield none.
 func Parse(body []byte) (*List, error) {
 	list, err := parse(bytes.TrimPrefix(body, []byte("\ufeff")))
-	if err == nil && len(list.Rules)+len(list.Skipped) == 0 {
+	switch {
+	case err != nil:
+		return nil, err
+	case len(list.Rules)+len(list.Skipped) == 0:
 		return nil, errors.New("内容只有注释，没有规则")
+	case list.full():
+		return nil, tree.ErrTooMuch
 	}
-	return list, err
+	return list, nil
 }
 
 func parse(body []byte) (*List, error) {
@@ -252,6 +265,8 @@ func parse(body []byte) (*List, error) {
 		return nil, errors.New("内容是二进制文件，不是规则列表")
 	case trimmed[0] == '<':
 		return nil, errors.New("内容是网页，不是规则列表，请检查地址")
+	case bytes.Count(body, []byte("\n")) > MaxRules:
+		return nil, tree.ErrTooMuch
 	case object.Match(jsonc.Body(trimmed)) || structured.Match(body):
 		return readStructured(body)
 	}
@@ -265,81 +280,174 @@ func ParsePayload(payload []string) *List {
 	return readText(strings.Join(payload, "\n"), true)
 }
 
+// document is a payload of Clash, or a source of sing-box.
+type document struct {
+	Payload []any `yaml:"payload" json:"payload"`
+	Rules   []any `yaml:"rules" json:"rules"`
+}
+
 // readStructured reads a Clash YAML payload or a sing-box rule-set source.
 func readStructured(body []byte) (*List, error) {
-	type document struct {
-		Payload []any `yaml:"payload" json:"payload"`
-		Rules   []any `yaml:"rules" json:"rules"`
+	doc, err := readJSON(body)
+	if err != nil {
+		return nil, err
 	}
-	var doc document
-	// YAML does not have all the escapes of JSON, nor its comments.
-	in := json.NewDecoder(bytes.NewReader(jsonc.Strict(body)))
-	in.UseNumber()
-	if in.Decode(&doc) != nil {
-		doc = document{}
-		if err := yaml.Unmarshal(body, &doc); err != nil {
-			if doc = (document{Payload: readEntries(body)}); len(doc.Payload) == 0 {
-				msg, _, _ := strings.Cut(err.Error(), "\n")
-				return nil, errors.New("YAML 格式有误：" + strings.TrimPrefix(msg, "yaml: "))
+	var found payload
+	if doc == nil {
+		var all bool
+		if found, all = readEntries(strings.ToValidUTF8(string(body), "\ufffd")); !all {
+			if doc, err = readYAML(body); err != nil && found.empty() {
+				return nil, err
 			}
 		}
 	}
-	if len(doc.Rules) > 0 {
-		if _, ok := doc.Rules[0].(map[string]any); ok {
-			return readSingBox(doc.Rules), nil
+	if doc != nil {
+		if len(doc.Rules) > 0 {
+			if _, ok := doc.Rules[0].(map[string]any); ok {
+				return readSingBox(doc.Rules), nil
+			}
+		}
+		found = payload{}
+		for _, v := range append(doc.Payload, doc.Rules...) {
+			found.add(v)
 		}
 	}
-	var lines []string
-	var odd []Skip
-	for _, v := range append(doc.Payload, doc.Rules...) {
-		switch v.(type) {
-		case map[string]any, []any, nil:
-			odd = append(odd, Skip{Line: compactJSON(v), Kind: Invalid, Reason: "不是一行文本"})
-			continue
-		}
-		if line, _ := cutComment(fmt.Sprint(v)); line != "" && !isComment(line) {
-			lines = append(lines, line)
-		}
-	}
-	if len(lines) == 0 && len(odd) == 0 {
+	if found.empty() {
 		return nil, errors.New("缺少 payload 规则列表")
 	}
-	list := readLines(lines, true)
+	list := readLines(found.lines, true)
 	list.Format = "Mihomo"
-	list.Skipped = append(list.Skipped, odd...)
+	list.Skipped = append(list.Skipped, found.odd...)
 	return list, nil
 }
 
-// readEntries reads a payload that is no YAML as a whole. Mihomo takes each line
-// of one by itself, so its author may not know of a mistake such as a "*" in
-// front without quotes. A line that is no YAML either is the text it has.
-func readEntries(body []byte) []any {
-	var entries []any
-	inside := false
-	for line := range strings.SplitSeq(strings.ToValidUTF8(string(body), "\ufffd"), "\n") {
-		text := strings.TrimSpace(line)
-		after, entry := strings.CutPrefix(text, "-")
-		switch {
-		case text == "":
-		case structured.MatchString(line):
-			inside = true
-		case inside && entry:
-			var list []any
-			if yaml.Unmarshal([]byte(text), &list) != nil || len(list) != 1 {
-				list = []any{strings.TrimSpace(after)}
-			}
-			entries = append(entries, list[0])
-		case text[0] != '#' && line[0] == text[0]:
-			inside = false
+// payload is what a Clash list has: lines, and entries that are none.
+type payload struct {
+	lines []string
+	odd   []Skip
+}
+
+func (p *payload) empty() bool { return len(p.lines)+len(p.odd) == 0 }
+
+func (p *payload) add(entry any) {
+	switch entry := entry.(type) {
+	case map[string]any, []any, nil:
+		p.odd = append(p.odd, Skip{Line: compactJSON(entry), Kind: Invalid, Reason: "不是一行文本"})
+	default:
+		if line, _ := cutComment(fmt.Sprint(entry)); line != "" && !isComment(line) {
+			p.lines = append(p.lines, line)
 		}
 	}
-	return entries
+}
+
+// readJSON gives nothing for what is not JSON. YAML does not have all the
+// escapes of that, nor its comments.
+func readJSON(body []byte) (*document, error) {
+	text := jsonc.Strict(body)
+	if text == nil {
+		return nil, nil
+	}
+	if tree.Values(text) > MaxRules {
+		return nil, tree.ErrTooMuch
+	}
+	var doc document
+	in := json.NewDecoder(bytes.NewReader(text))
+	in.UseNumber()
+	if in.Decode(&doc) != nil {
+		return nil, nil
+	}
+	return &doc, nil
+}
+
+func readYAML(body []byte) (*document, error) {
+	if tree.Values(body) > tree.MaxValues {
+		return nil, tree.ErrTooMuch
+	}
+	var doc document
+	if err := yaml.Unmarshal(body, &doc); err != nil {
+		msg, _, _ := strings.Cut(err.Error(), "\n")
+		return nil, errors.New("YAML 格式有误：" + strings.TrimPrefix(msg, "yaml: "))
+	}
+	return &doc, nil
+}
+
+// readEntries reads a payload as Mihomo does, each line by itself. A list of a
+// million names would take hundreds of megabytes as YAML, and its author may
+// not know of a mistake such as a "*" in front without quotes. all says that
+// YAML has the same lines for the text, and nothing else.
+func readEntries(text string) (found payload, all bool) {
+	found.lines = make([]string, 0, strings.Count(text, "\n")+1)
+	// Other line breaks are only some for YAML.
+	all = strings.Count(text, "\r") == strings.Count(text, "\r\n") &&
+		!slices.ContainsFunc([]string{"\u0085", "\u2028", "\u2029"}, func(end string) bool { return strings.Contains(text, end) })
+	inside, indent := false, -1
+	for line := range strings.SplitSeq(text, "\n") {
+		said := strings.Trim(line, " \t\r")
+		at := len(line) - len(strings.TrimLeft(line, " "))
+		switch {
+		case said == "" || said[0] == '#':
+			// A tab is no blank there.
+			all = all && (at == len(line) || line[at] != '\t')
+		case at == 0 && structured.MatchString(line):
+			_, behind, _ := strings.Cut(said, ":")
+			behind = strings.TrimSpace(behind)
+			inside, all = true, all && !inside && (behind == "" || behind[0] == '#')
+		case !inside || said[0] != '-':
+			// It goes on behind anything but another key.
+			inside, all = inside && at > 0, false
+		default:
+			if indent < 0 {
+				indent = at
+			}
+			all = found.addLine(said) && all && at == indent && line[at] == '-'
+		}
+	}
+	return found, all
+}
+
+// addLine adds the entry on a line, and tells whether that is what YAML has for
+// it. One that is no YAML is the text it has.
+func (p *payload) addLine(line string) bool {
+	if text, ok := plainEntry(line); ok {
+		p.add(text)
+		return true
+	}
+	var list []any
+	if yaml.Unmarshal([]byte(line), &list) != nil || len(list) != 1 {
+		p.add(strings.TrimSpace(line[1:]))
+		return false
+	}
+	p.add(list[0])
+	return len(p.odd) == 0
+}
+
+// plainEntry reads an entry that has nothing special in it, as almost all do,
+// a hundred times as fast as YAML.
+func plainEntry(line string) (text string, ok bool) {
+	text, ok = strings.CutPrefix(line, "- ")
+	text = strings.TrimLeft(text, " ")
+	if !ok || text == "" || strings.ContainsFunc(text, func(c rune) bool { return c < ' ' || c > '~' }) {
+		return "", false
+	}
+	switch c := text[0]; {
+	case c == '\'' || c == '"':
+		said, behind, closed := strings.Cut(text[1:], text[:1])
+		comment := strings.TrimLeft(behind, " ")
+		return said, closed && !strings.Contains(said, `\`) && (comment == "" || behind[0] == ' ' && comment[0] == '#')
+	case c == '+' || c == '.' || '0' <= c && c <= '9' || 'a' <= c|0x20 && c|0x20 <= 'z':
+		text, _, _ = strings.Cut(text, " #")
+		text = strings.TrimRight(text, " ")
+		// Some words, and what begins with a digit, are something else than text.
+		word := c >= 'A' && !slices.Contains([]string{"null", "true", "false"}, strings.ToLower(text))
+		return text, (word || strings.ContainsAny(text, ".,")) && !strings.Contains(text, ": ") && !strings.HasSuffix(text, ":")
+	}
+	return "", false
 }
 
 // readText reads a list with one rule per line.
 func readText(text string, mihomo bool) *List {
 	text, surgio := stripSurgio(text)
-	var lines []string
+	lines := make([]string, 0, strings.Count(text, "\n")+1)
 	for line := range strings.SplitSeq(text, "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" || isComment(line) {
@@ -405,7 +513,11 @@ func readLines(lines []string, mihomo bool) *List {
 		}
 	}
 	r.dotSuffix = !mihomo && dot && !plus
+	r.list.Rules = make([]Rule, 0, min(len(lines), MaxRules))
 	for _, line := range lines {
+		if r.list.full() {
+			break
+		}
 		r.read(line)
 	}
 	r.list.Format = r.format()

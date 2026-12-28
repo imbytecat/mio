@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/imbytecat/mio/internal/idn"
+	"github.com/imbytecat/mio/internal/yaml/tree"
 )
 
 // reader reads the lines of one text list.
@@ -93,8 +94,13 @@ func stripSurgio(text string) (string, bool) {
 
 func (r *reader) add(rule Rule) { r.list.Rules = append(r.list.Rules, rule) }
 
+// maxLine is how long a line can be, for all the rules on one to fit in a list.
+const maxLine = 1 << 20
+
 func (r *reader) read(line string) {
 	switch {
+	case len(line) > maxLine:
+		r.list.skip(strings.ToValidUTF8(line[:64], "")+"…", &problem{Invalid, tree.ErrTooMuch.Error()})
 	case line[0] == '{':
 		r.rules++
 		r.readObject(line)

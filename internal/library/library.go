@@ -49,9 +49,9 @@ type Library struct {
 	moves  map[string]*move
 }
 
-// maxRead is how much text the library remembers the content of, which takes
-// four to eight times the memory. It is plenty for the lists people use.
-const maxRead = 64 << 20
+// maxRead is how much memory the library takes to remember what its content
+// says. There is room for close to a million rules.
+const maxRead = 128 << 20
 
 func New(st *store.Store, f *upstream.Fetcher) *Library {
 	return &Library{Sources: Shelf[source.Spec]{store.Sources[source.Spec](st), f}, RuleSets: Shelf[ruleset.Spec]{store.RuleSets[ruleset.Spec](st), f},

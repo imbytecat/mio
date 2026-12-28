@@ -69,6 +69,9 @@ type Fetcher struct {
 	// key. A full disk must not have Mio download the same all day.
 	unsaved sync.Map // key → failure
 
+	// reading is held by whoever makes sense of what was downloaded, see Alone.
+	reading sync.Mutex
+
 	mu      sync.Mutex
 	flights map[string]*flight // those in progress, by their key
 	running sync.WaitGroup     // their attempts
@@ -213,8 +216,16 @@ func (f *Fetcher) attempt(key string, fl *flight) {
 	})
 }
 
+// Alone waits for its turn to make sense of what was downloaded, which takes
+// many times the memory for as long as it lasts. done ends it.
+func (f *Fetcher) Alone() (done func()) {
+	f.reading.Lock()
+	return f.reading.Unlock
+}
+
 // passes checks what was downloaded, which may be anything.
-func passes(body []byte, check func(body []byte) error) (err error) {
+func (f *Fetcher) passes(body []byte, check func(body []byte) error) (err error) {
+	defer f.Alone()()
 	defer logs.Caught(&err)
 	return check(body)
 }
@@ -232,7 +243,7 @@ func (f *Fetcher) fetch(ctx context.Context, key string, req download.Request, c
 	start := time.Now()
 	res, err := f.download(ctx, req)
 	if err == nil {
-		err = passes(res.body, check)
+		err = f.passes(res.body, check)
 	}
 	// What failed is tried again some time after it did.
 	attempted := time.Now().Unix()
@@ -319,7 +330,7 @@ func (f *Fetcher) Obtain(req, same download.Request, age time.Duration) {
 
 func (f *Fetcher) take(req, from download.Request, age time.Duration) {
 	sn := f.Load(from)
-	if !recent(sn, age) || req.Check != nil && req.Check(sn.Body) != nil {
+	if !recent(sn, age) || req.Check != nil && f.passes(sn.Body, req.Check) != nil {
 		return
 	}
 	f.store.MoveSnapshot(sn.Key, req.Key())

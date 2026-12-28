@@ -1,9 +1,14 @@
 package rule
 
 import (
+	"math/rand/v2"
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/imbytecat/mio/internal/yaml/tree"
 )
 
 // show writes a rule compactly: "TYPE value", children in parentheses.
@@ -278,6 +283,67 @@ func TestNestedRules(t *testing.T) {
 	}
 }
 
+// Reading line by line is a shortcut, for the lists where it makes no
+// difference.
+func TestEntriesAsYAML(t *testing.T) {
+	pieces := []string{"a.com", "+.a.com", ".a.com", "*.a.com", "'+.a.com'", `"a.com"`, "'a''b.com'", `"a\x2ecom"`, "DOMAIN,a.com", "DOMAIN-REGEX,^a[0-9]{2}$",
+		"2001:db8::/32", "fe80::", "null", "~", "12", "1.50", "0x1F", "2024-01-01", "True", "no", "y", "cn", "FALSE", "-", "- ", "a.com:", "a.com: b", "a.com :b", " #", " # c", "#c", "'", `"`, "[", "]", "{a: 1}", "[a.com]",
+		"&a ", "*a", "!!str ", "|", ">", "%", "@a", "`a", ",", "", " ", "\t", "\r", "\\", "中.com", "\u0085", "\u00a0", "\u2028", "\ufeff", "<<", "---"}
+	random := rand.New(rand.NewPCG(3, 4))
+	pick := func(list ...string) string { return list[random.IntN(len(list))] }
+	same, plain := 0, 0
+	for range 60_000 {
+		var b strings.Builder
+		if random.IntN(8) == 0 {
+			b.WriteString(pick("# c\n", "\n", "---\n", "a: 1\n"))
+		}
+		b.WriteString(pick("payload:", "payload:", "payload:", "payload:", "rules:", "payload :", "payload: # c", "payload: [", "payload:x") + "\n")
+		dash := pick("- ", "  - ", "  - ", "    - ")
+		for range 1 + random.IntN(3) {
+			if random.IntN(8) == 0 {
+				dash = pick("- ", "   - ", "  ", "\t- ", "", "-", "  -  ")
+			}
+			b.WriteString(dash)
+			for range 1 + random.IntN(3)*random.IntN(2) {
+				b.WriteString(pick(pieces...))
+			}
+			b.WriteString(pick("\n", "\n", "\n", "\n\n", "\n# c\n", "\n  # c\n", "\r\n", " \n"))
+		}
+		if random.IntN(8) == 0 {
+			b.WriteString(pick("b: 2\n", "rules:\n", "..."))
+		}
+		text := b.String()
+		got, all := readEntries(text)
+		if !all {
+			continue
+		}
+		same++
+		doc, err := readYAML([]byte(text))
+		if err != nil {
+			t.Fatalf("%q is no YAML: %v", text, err)
+		}
+		var want payload
+		for _, v := range append(doc.Payload, doc.Rules...) {
+			want.add(v)
+		}
+		for i, line := range want.lines {
+			// Nobody cares how a number is written.
+			if _, err := strconv.ParseFloat(line, 64); err == nil && i < len(got.lines) {
+				got.lines[i] = line
+			}
+		}
+		if len(want.odd) > 0 || !slices.Equal(got.lines, want.lines) {
+			t.Fatalf("%q\nby line: %q\nas YAML: %q %v", text, got.lines, want.lines, want.odd)
+		}
+		if len(want.lines) > 1 {
+			plain++
+		}
+	}
+	if same < 5_000 || plain < 1_000 {
+		t.Errorf("only %d lists were read by line, %d of them with several entries", same, plain)
+	}
+}
+
 func TestParseErrors(t *testing.T) {
 	for body, want := range map[string]string{
 		"":                              "空的",
@@ -294,6 +360,32 @@ func TestParseErrors(t *testing.T) {
 		if _, err := Parse([]byte(body)); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%q: %v, want %s", body, err, want)
 		}
+	}
+}
+
+// A small file could take all the memory of a server.
+func TestTooMuch(t *testing.T) {
+	t.Parallel()
+	hosts := "0.0.0.0" + strings.Repeat(" a.b", maxLine/4-10) + "\n"
+	for what, body := range map[string]string{
+		"lines":     strings.Repeat("a\n", MaxRules+2),
+		"names":     strings.Repeat(hosts, MaxRules/(maxLine/4-10)+1),
+		"JSON":      `{"rules":[` + strings.Repeat("0,", MaxRules) + "0]}",
+		"flow YAML": "payload: [" + strings.Repeat("a,", tree.MaxValues) + "a]",
+	} {
+		if list, err := Parse([]byte(body)); err != tree.ErrTooMuch {
+			t.Errorf("%s: %v %v", what, list != nil, err)
+		}
+	}
+	long := "a.com\nAND,((DOMAIN,中" + strings.Repeat("a", maxLine) + "),(DOMAIN,b))\n"
+	list, err := Parse([]byte(long))
+	if err != nil || len(list.Rules) != 1 || len(list.Skipped) != 1 || list.Skipped[0].Reason != "内容过多" || len(list.Skipped[0].Line) > 100 {
+		t.Errorf("long line: %v", err)
+	}
+	// There are lists that would be too much as YAML.
+	many := "payload:\n" + strings.Repeat("- '+.a.com'\n", tree.MaxValues+1)
+	if list, err := Parse([]byte(many)); err != nil || len(list.Rules) != tree.MaxValues+1 {
+		t.Errorf("many entries: %v", err)
 	}
 }
 

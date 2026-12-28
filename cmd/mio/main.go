@@ -10,11 +10,13 @@ import (
 	"fmt"
 	"log"
 	"log/slog"
+	"math"
 	"net"
 	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"syscall"
@@ -111,6 +113,9 @@ func main() {
 		fmt.Println("数据库可以使用")
 		return
 	}
+	if debug.SetMemoryLimit(-1) == math.MaxInt64 {
+		debug.SetMemoryLimit(memory)
+	}
 	updates := update.New(version)
 	updated, err := run(*listen, reachedAt, *dir, updates)
 	if err == nil {
@@ -124,6 +129,10 @@ func main() {
 		os.Exit(1)
 	}
 }
+
+// memory is how much Mio tries to get by with. It uses a fraction of that, but
+// for a moment when there are huge lists to read. GOMEMLIMIT sets another one.
+const memory = 256 << 20
 
 // run serves the panel and the devices until it is told to stop, or an update
 // is there to go on with.

@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/imbytecat/mio/internal/yaml/tree"
 )
 
 // proxyLine is `Name = type, argument, …`, which Surge and Loon share.
@@ -259,8 +261,16 @@ type lineReader struct {
 	counts map[Format]int
 }
 
+// maxLine is how long a line with a node can be. What a link has inside is
+// Base64 or JSON, which take far more memory once they are read.
+const maxLine = 1 << 16
+
 // read reads a line, or one of several links on it.
 func (r *lineReader) read(at int, line, section string) {
+	if len(line) > maxLine {
+		r.Skipped = append(r.Skipped, Skipped{Line: at, Reason: tree.ErrTooMuch.Error()})
+		return
+	}
 	format, pl := classify(line)
 	name := pl.name
 	skip := func(reason string) {

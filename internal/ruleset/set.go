@@ -3,9 +3,11 @@ package ruleset
 import (
 	"cmp"
 	"errors"
+	"hash/maphash"
 	"slices"
 
 	"github.com/imbytecat/mio/internal/rule"
+	"github.com/imbytecat/mio/internal/yaml/tree"
 )
 
 // Set is what a list holds: rules, whatever the app it was written for. A
@@ -31,23 +33,45 @@ func Read(body []byte) (*Set, error) {
 // ReadLines reads a list written by hand, or the payload of a rule-provider.
 func ReadLines(lines []string) *Set { return newSet(rule.ParsePayload(lines)) }
 
+// newSet takes the list over.
 func newSet(list *rule.List) *Set {
-	s := &Set{Format: list.Format, Rules: make([]rule.Rule, 0, len(list.Rules)), Skipped: list.Skipped}
-	seen := make(map[string]bool, len(list.Rules))
+	s := &Set{Format: list.Format, Rules: list.Rules[:0], Skipped: list.Skipped}
+	// Where a rule is, by the hash of what it says. The texts themselves take
+	// several times as much memory.
+	seed, seen := maphash.MakeSeed(), make(map[uint64]int32, len(list.Rules))
 	for _, r := range list.Rules {
 		text := r.String()
+		hash := maphash.String(seed, text)
 		kind, reason := refused(r, text)
-		if kind == "" && seen[text] {
+		if at, ok := seen[hash]; kind == "" && ok && s.Rules[at].String() == text {
 			kind, reason = rule.Ignored, "和前面的条目重复"
 		}
 		if kind != "" {
 			s.Skipped = append(s.Skipped, rule.Skip{Line: r.Line, Kind: kind, Reason: reason})
 			continue
 		}
-		seen[text] = true
+		seen[hash] = int32(len(s.Rules))
 		s.Rules = append(s.Rules, r)
 	}
+	clear(list.Rules[len(s.Rules):])
 	return s
+}
+
+// entrySize is about how much memory a rule or a line takes besides its text.
+const entrySize = 100
+
+// Size is about how much memory the set takes.
+func (s *Set) Size() int {
+	size := 0
+	for _, r := range s.Rules {
+		for part := range r.All() {
+			size += entrySize + len(part.Line)
+		}
+	}
+	for _, sk := range s.Skipped {
+		size += entrySize + len(sk.Line)
+	}
+	return size
 }
 
 // Resolves reports whether Mihomo looks up the addresses of names to compare
@@ -90,9 +114,12 @@ func refused(r rule.Rule, text string) (kind, reason string) {
 	return "", ""
 }
 
-// usable fails for a list without a rule.
+// usable fails for a list without a rule, and for one that is not read to its
+// end.
 func (s *Set) usable() error {
 	switch {
+	case len(s.Rules)+len(s.Skipped) > rule.MaxRules:
+		return tree.ErrTooMuch
 	case len(s.Rules) > 0:
 		return nil
 	case len(s.Skipped) > 0:

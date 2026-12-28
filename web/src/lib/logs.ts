@@ -105,8 +105,10 @@ const LABELS: Record<string, string> = {
   output: '程序输出',
   path: '路径',
   listen: '监听',
-  panel: '面板',
+  url: '网址',
   data: '数据目录',
+  format: '数据格式',
+  backup: '备份文件',
   log_level: '日志级别',
 }
 

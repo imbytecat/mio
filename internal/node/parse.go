@@ -139,6 +139,38 @@ func (r Result) Refused() []Skipped {
 	return out
 }
 
+// Size is about how much memory a result takes.
+func (r Result) Size() int {
+	size := 0
+	for _, n := range r.Nodes {
+		size += sizeOf(n)
+	}
+	for _, s := range r.Skipped {
+		size += 100 + len(s.Text) + len(s.Name)
+	}
+	return size
+}
+
+// sizeOf is about how much a value of a node takes.
+func sizeOf(v any) int {
+	size := 32
+	switch v := v.(type) {
+	case string:
+		size += len(v)
+	case []any:
+		for _, item := range v {
+			size += sizeOf(item)
+		}
+	case map[string]any:
+		// Even one with a single key has room for eight.
+		size += 300
+		for key, value := range v {
+			size += len(key) + sizeOf(value)
+		}
+	}
+	return size
+}
+
 // Parse reads a subscription in any supported format.
 func Parse(body []byte) (Result, error) {
 	r, err := parse(body)
@@ -148,11 +180,13 @@ func Parse(body []byte) (Result, error) {
 
 func parse(body []byte) (Result, error) {
 	text := clean(string(body))
-	if text == "" {
+	switch {
+	case text == "":
 		return Result{}, errors.New("订阅内容是空的")
-	}
-	if strings.HasPrefix(text, "<") {
+	case strings.HasPrefix(text, "<"):
 		return Result{}, errors.New("内容是网页，不是订阅，请检查地址")
+	case tooMuch(text):
+		return Result{}, tree.ErrTooMuch
 	}
 	if r, ok := parseStructured(text); ok {
 		return r, nil
@@ -209,6 +243,9 @@ func ParsePasted(text string) (Result, error) {
 }
 
 func parsePasted(text string) (Result, error) {
+	if tooMuch(text) {
+		return Result{}, tree.ErrTooMuch
+	}
 	text = listed(text)
 	if r, ok := parseStructured(text); ok {
 		return r, nil
@@ -264,6 +301,16 @@ const (
 	notShared = "不是分享链接"
 	notProxy  = "这是网址，不是节点链接"
 )
+
+// tooMuch tells whether there is more in a text than Mio reads, whatever it is
+// written in: a line can be a node, and all of it in Base64.
+func tooMuch(text string) bool {
+	if tree.Values(text)+strings.Count(text, "\n") > tree.MaxValues {
+		return true
+	}
+	inner, ok := decodeBase64(text)
+	return ok && tree.Values(inner)+bytes.Count(inner, []byte("\n")) > tree.MaxValues
+}
 
 func clean(text string) string {
 	text = strings.TrimPrefix(validText(text), "\ufeff")

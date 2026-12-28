@@ -219,14 +219,15 @@ func (l *Library) hashOf(req download.Request) string {
 	return ""
 }
 
-// readCopy returns what a copy says. read also tells how much that is. A copy
-// it cannot make sense of is not read again.
+// readCopy returns what a copy says. read also tells how much memory that takes.
+// A copy it cannot make sense of is not read again.
 func readCopy[T any](l *Library, req download.Request, read func(body []byte) (T, int, error)) (T, error) {
 	type result struct {
 		value T
 		err   error
 	}
 	r, err := cache.Get(l.read, req.Key(), func() string { return l.hashOf(req) }, func() (result, int, error) {
+		defer l.fetcher.Alone()()
 		full := l.fetcher.Load(req)
 		if full == nil {
 			return result{}, 0, errNoBody
@@ -249,13 +250,9 @@ func (l *Library) readNodes(req download.Request) (node.Result, error) {
 		for i := range r.Skipped {
 			r.Skipped[i].Text = r.Skipped[i].Name
 		}
-		return r, len(body), err
+		return r, r.Size(), err
 	})
 }
-
-// ruleLine is about the length of a line in a rule list, to measure those by
-// that come compressed.
-const ruleLine = 32
 
 func (l *Library) readRules(req download.Request) (*ruleset.Set, error) {
 	return readCopy(l, req, func(body []byte) (*ruleset.Set, int, error) {
@@ -263,7 +260,7 @@ func (l *Library) readRules(req download.Request) (*ruleset.Set, error) {
 		if err != nil {
 			return nil, 0, err
 		}
-		return set, max(len(body), len(set.Rules)*ruleLine), nil
+		return set, set.Size(), nil
 	})
 }
 
@@ -271,7 +268,8 @@ func (l *Library) readRules(req download.Request) (*ruleset.Set, error) {
 func (l *Library) written(spec ruleset.Spec) *ruleset.Set {
 	sum := sha256.Sum256([]byte(spec.Text))
 	set, _ := cache.Get(l.read, hex.EncodeToString(sum[:]), cache.Fixed, func() (*ruleset.Set, int, error) {
-		return spec.Local(), len(spec.Text), nil
+		set := spec.Local()
+		return set, set.Size(), nil
 	})
 	return set
 }
