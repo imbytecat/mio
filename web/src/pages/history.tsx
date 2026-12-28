@@ -171,7 +171,7 @@ export function HistoryPage() {
         </div>
 
         {ready && (
-          <div className="grid max-h-32 shrink-0 gap-2 overflow-auto border-b px-4 py-3 md:px-5">
+          <div className="grid shrink-0 gap-2 border-b px-4 py-3 empty:hidden md:px-5 lg:max-h-48 lg:overflow-auto">
             {same ? (
               <p className="text-xs text-muted-foreground">内容相同</p>
             ) : (

@@ -4,141 +4,204 @@ import { isMap, isSeq, isPair, isScalar } from 'yaml'
 
 import { providersOf } from '@/components/library/model'
 import { queries } from '@/lib/query'
-import { allRules, groupsOf, readRules, splitRule } from '@/lib/rules'
-import { librarySets } from '@/lib/rulesets'
-import { formatCount, quotedFew } from '@/lib/utils'
+import { allRules, groupsOf, readRules, ruleType, splitRule } from '@/lib/rules'
+import { librarySets, setsByName } from '@/lib/rulesets'
+import type { RuleSet } from '@/lib/types'
+import { beginning, firstFew, quotedFew } from '@/lib/utils'
 import { parseDoc } from '@/lib/yaml/doc'
 import { str } from '@/lib/yaml/values'
 
-/** Stands for the groups of `rules`, whose rules are counted by themselves. */
+/** Stands for the groups of `rules`, whose rules are told by themselves. */
 const RULE_GROUPS = 'rules/groups'
+/** Stands for all that is no list. */
+const SETTINGS = '*'
 
-const labels: Record<string, string> = {
-  'proxy-providers': '节点来源',
-  proxies: '节点',
-  'proxy-groups': '策略组',
-  rules: '分流规则',
-  [RULE_GROUPS]: '规则分组',
-  'rule-providers': '规则集',
-  'sub-rules': '子规则',
+/** The parts of a config, and what the things in each are counted in. */
+const parts: Record<string, [label: string, unit: string]> = {
+  'proxy-providers': ['节点来源', '个'],
+  proxies: ['节点', '个'],
+  'proxy-groups': ['策略组', '个'],
+  rules: ['分流规则', '条'],
+  [RULE_GROUPS]: ['规则分组', '个'],
+  'rule-providers': ['规则集', '个'],
+  'sub-rules': ['子规则', '组'],
+  [SETTINGS]: ['设置', '项'],
 }
 
-/** Sections that are one thing, however many settings they have. */
+/** Settings that go by another name than their key. */
 const settings: Record<string, string> = {
-  dns: 'DNS 设置',
-  tun: 'TUN 设置',
-  sniffer: '域名嗅探设置',
-  hosts: 'Hosts 设置',
+  dns: 'DNS',
+  tun: 'TUN',
+  sniffer: '域名嗅探',
+  hosts: 'Hosts',
 }
 
-type Item = { id: string; signature: string }
+interface Item {
+  /** What makes it the same thing after a change. */
+  id: string
+  name: string
+  signature: string
+  /** What it is besides its name, which makes it the same thing under another one. */
+  rest?: string
+}
 
-function snapshot(text: string) {
+const short = (text: string) => {
+  const start = beginning(text, 40)
+  return start === text ? text : `${start}…`
+}
+
+/** What a rule matches, with its type where that takes more than a look, and where it leads. */
+function ruleName(raw: string, sets: Map<string, RuleSet>): string {
+  const { type, payload, outbound } = splitRule(raw)
+  const known = ruleType(type)
+  const plain = known && ['domain', 'ip', 'set'].includes(known.category)
+  const what =
+    type === 'MATCH'
+      ? '其余所有连接'
+      : [
+          plain ? '' : (known?.label ?? type),
+          short((type === 'RULE-SET' && sets.get(payload)?.name) || payload),
+        ]
+          .filter(Boolean)
+          .join(' ')
+  return outbound ? `${what} → ${outbound}` : what
+}
+
+const signatureOf = (value: unknown) =>
+  isScalar(value) ? JSON.stringify(value.value) : String(value)
+
+/** What is in a config. Null when it has syntax errors, as that is anyone's guess then. */
+function snapshot(text: string, library: RuleSet[] | undefined) {
   const doc = parseDoc(text)
-  const result = new Map<string, Item[]>()
+  if (doc.errors.length > 0) return null
+  const sets = setsByName(doc, library)
+  const items = new Map<string, Item[]>()
   let layout = ''
-  if (isMap(doc.contents)) {
-    for (const { key, value } of doc.contents.items) {
-      if (str(key) === 'rules' && isSeq(value)) {
-        const entries = readRules(value)
-        result.set(
-          'rules',
-          allRules(entries).map(({ raw, note, disabled }) => {
-            const { type, payload } = splitRule(raw)
-            return { id: `${type},${payload}`, signature: JSON.stringify([raw, note, disabled]) }
-          }),
-        )
-        result.set(
-          RULE_GROUPS,
-          groupsOf(entries).map(({ name, note, disabled }) => ({
-            id: name,
-            signature: JSON.stringify([name, note, disabled]),
-          })),
-        )
-        layout = entries.map((e) => (e.kind === 'group' ? e.rules.length : '-')).join()
-        continue
-      }
-      const items = isSeq(value) ? value.items : isMap(value) ? value.items : [value]
-      result.set(
-        str(key),
-        items.map((x) => {
-          const id = isPair(x) ? str(x.key) : isMap(x) ? str(x.get('name')) : ''
-          const value = isScalar(x) ? JSON.stringify(x.value) : String(x)
-          return { id, signature: JSON.stringify([id, value]) }
+  if (!isMap(doc.contents)) return { items, layout }
+  const others: Item[] = []
+  for (const { key: node, value } of doc.contents.items) {
+    const key = str(node)
+    if (key === 'rules' && isSeq(value)) {
+      const entries = readRules(value)
+      items.set(
+        key,
+        allRules(entries).map(({ raw, note, disabled }) => {
+          const { type, payload } = splitRule(raw)
+          return {
+            id: `${type},${payload}`,
+            name: ruleName(raw, sets),
+            signature: JSON.stringify([raw, note, disabled]),
+          }
         }),
       )
+      items.set(
+        RULE_GROUPS,
+        groupsOf(entries).map(({ name, note, disabled }) => ({
+          id: name,
+          name,
+          signature: JSON.stringify([name, note, disabled]),
+        })),
+      )
+      layout = entries.map((e) => (e.kind === 'group' ? e.rules.length : '-')).join()
+    } else if (Object.hasOwn(parts, key)) {
+      const list = isSeq(value) || isMap(value) ? value.items : []
+      items.set(
+        key,
+        list.map((x) => {
+          const id = isPair(x) ? str(x.key) : isMap(x) ? str(x.get('name')) : ''
+          const name = short((key === 'rule-providers' && sets.get(id)?.name) || id)
+          const rest = isPair(x)
+            ? signatureOf(x.value)
+            : JSON.stringify(isMap(x) ? { ...x.toJSON(), name: '' } : x)
+          return { id, name, signature: JSON.stringify([id, signatureOf(x)]), rest }
+        }),
+      )
+    } else {
+      const name = Object.hasOwn(settings, key) ? settings[key]! : key
+      others.push({ id: key, name, signature: JSON.stringify([key, signatureOf(value)]) })
     }
   }
-  return { result, layout }
+  // Settings are the same in any order.
+  others.sort((a, b) => (a.id < b.id ? -1 : 1))
+  items.set(SETTINGS, others)
+  return { items, layout }
 }
 
-export function changes(before: string, after: string) {
+/** What was done to the things in a list, besides moving them, and the names of these. */
+function compare(before: Item[], after: Item[]): [how: string, names: string[]][] {
+  const kept = Map.groupBy(before, (item) => item.signature)
+  const fresh = after.filter((item) => !kept.get(item.signature)?.shift())
+  const gone = Map.groupBy([...kept.values()].flat(), (item) => item.id)
+  const added: Item[] = []
+  const edited: Item[] = []
+  for (const item of fresh) (item.id && gone.get(item.id)?.shift() ? edited : added).push(item)
+  const removed = [...gone.values()].flat()
+  const renamed = removed.flatMap((was) => {
+    const at = added.findIndex((item) => item.rest !== undefined && item.rest === was.rest)
+    return at < 0 ? [] : [{ was, now: added.splice(at, 1)[0]! }]
+  })
+  const namesOf = (items: Item[]) => items.map(({ name }) => name || '未命名')
+  return [
+    ['新增', namesOf(added)],
+    ['修改', namesOf(edited)],
+    ['重命名', renamed.map(({ was, now }) => namesOf([was, now]).join(' → '))],
+    ['移除', namesOf(removed.filter((item) => !renamed.some(({ was }) => was === item)))],
+  ]
+}
+
+interface Change {
+  /** The part of the config. */
+  part: string
+  /** What was done, and the names of what it was done to. */
+  done: [how: string, what: string][]
+}
+
+export function changes(before: string, after: string, library?: RuleSet[]): Change[] {
   if (before === after) return []
-  const { result: a, layout: grouped } = snapshot(before)
-  const { result: b, layout: regrouped } = snapshot(after)
-  const summary: string[] = []
-  let other = 0
-  for (const key of new Set([...a.keys(), ...b.keys()])) {
-    const prev = a.get(key) ?? []
-    const next = b.get(key) ?? []
-    const label = Object.hasOwn(labels, key) ? labels[key] : undefined
-    // A list with nothing in it is as good as none.
-    if (
-      (label || a.has(key) === b.has(key)) &&
-      prev.length === next.length &&
-      prev.every((v, i) => v.signature === next[i]?.signature)
-    )
-      continue
-    if (Object.hasOwn(settings, key)) {
-      summary.push(settings[key]!)
-      continue
-    }
-    if (!label) {
-      other++
-      continue
-    }
-    if (!before) {
-      summary.push(formatCount(next.length) + ' 项' + label)
-      continue
-    }
-    const remaining = new Map<string, number>()
-    for (const { signature } of prev) remaining.set(signature, (remaining.get(signature) ?? 0) + 1)
-    const missing: string[] = []
-    for (const { signature, id } of next) {
-      const count = remaining.get(signature) ?? 0
-      if (count > 0) remaining.set(signature, count - 1)
-      else missing.push(id)
-    }
-    const names = new Set(
-      prev.filter((item) => item.id && remaining.get(item.signature)).map((item) => item.id),
-    )
-    const modified = missing.filter((id) => names.delete(id)).length
-    const added = missing.length - modified
-    const removed = prev.length - next.length + added
-    const changes = [
-      added ? '新增 ' + formatCount(added) : '',
-      modified ? '修改 ' + formatCount(modified) : '',
-      removed ? '移除 ' + formatCount(removed) : '',
-    ].filter(Boolean)
-    summary.push(label + ' · ' + (changes.join('，') || '顺序调整'))
+  const a = snapshot(before, library)
+  const b = snapshot(after, library)
+  if (!a || !b) return []
+  const listsOf = (key: string) => [a.items.get(key) ?? [], b.items.get(key) ?? []] as const
+  const same = (key: string) => {
+    const [prev, next] = listsOf(key)
+    return prev.length === next.length && prev.every((v, i) => v.signature === next[i]!.signature)
   }
-  // Rules that only went into or out of a group are the same, in the same order.
-  if (before && grouped !== regrouped && !summary.some((s) => s.startsWith(labels.rules!)))
-    summary.push(labels.rules + ' · 分组调整')
-  if (other) summary.push('其他设置 · ' + other + ' 项')
-  return summary.length ? summary : ['格式或注释']
+  const out: Change[] = []
+  for (const [key, [part, unit]] of Object.entries(parts)) {
+    if (same(key)) {
+      // Rules that only went into or out of a group are the same, in the same order.
+      if (key === 'rules' && same(RULE_GROUPS) && a.layout !== b.layout)
+        out.push({ part, done: [['调整分组', '']] })
+      continue
+    }
+    const done = compare(...listsOf(key))
+      .filter(([, names]) => names.length > 0)
+      .map(([how, names]): [string, string] => [how, firstFew(names, unit)])
+    out.push({ part, done: done.length > 0 ? done : [['调整顺序', '']] })
+  }
+  return out.length > 0 ? out : [{ part: '格式或注释', done: [['修改', '']] }]
 }
 
+/** What is different, in the words of the panel. */
 export function Changes({ before, after }: { before: string; after: string }) {
-  const items = useMemo(() => changes(before, after), [before, after])
+  const library = useQuery(queries.ruleSets).data
+  const items = useMemo(() => changes(before, after, library), [before, after, library])
+  if (items.length === 0) return null
   return (
-    <div className="flex flex-wrap gap-2">
-      {items.map((item) => (
-        <span key={item} className="rounded-md bg-muted px-2.5 py-1.5 text-[13px]">
-          {item}
-        </span>
+    <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-[13px] leading-relaxed">
+      {items.map(({ part, done }) => (
+        <div key={part} className="contents">
+          <dt className="text-muted-foreground">{part}</dt>
+          <dd className="grid gap-0.5">
+            {done.map(([how, what]) => (
+              <p key={how} className="wrap-anywhere">
+                <span className={what && 'mr-0.5 text-muted-foreground'}>{how}</span> {what}
+              </p>
+            ))}
+          </dd>
+        </div>
       ))}
-    </div>
+    </dl>
   )
 }
 
