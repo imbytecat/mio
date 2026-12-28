@@ -25,14 +25,21 @@ import (
 	"github.com/imbytecat/mio/internal/update"
 )
 
+// Options are what whoever runs Mio says about the way to it.
+type Options struct {
+	// Address is where people reach Mio, see ParseAddress; "" when nobody said.
+	Address string
+	// IPHeader is where a proxy or CDN says whom a request is from, see
+	// logs.From.
+	IPHeader string
+}
+
 type Server struct {
+	Options
 	store   *store.Store
 	library *library.Library
 	auth    *auth.Auth
 	web     fs.FS
-	// address is where people reach Mio, such as https://mio.example.com, if
-	// anyone said.
-	address string
 	// panel is the digest of the page that names all scripts of the panel, so
 	// it tells one panel from another.
 	panel string
@@ -59,10 +66,11 @@ const maxFiles = 64 << 20
 // it takes some hundred megabytes for a moment.
 const maxWriting = 2
 
-func New(ctx context.Context, st *store.Store, lib *library.Library, a *auth.Auth, web fs.FS, updates *update.Manager, address string) *Server {
+func New(ctx context.Context, st *store.Store, lib *library.Library, a *auth.Auth, web fs.FS, updates *update.Manager, opts Options) *Server {
 	page, _ := fs.ReadFile(web, "index.html")
 	digest := sha256.Sum256(page)
-	return &Server{store: st, library: lib, auth: a, web: web, address: address, panel: hex.EncodeToString(digest[:8]), files: cache.New(maxFiles), writing: make(chan struct{}, maxWriting), patience: patience,
+	return &Server{Options: opts, store: st, library: lib, auth: a, web: web, panel: hex.EncodeToString(digest[:8]),
+		files: cache.New(maxFiles), writing: make(chan struct{}, maxWriting), patience: patience,
 		updates: updates, started: time.Now(), done: ctx.Done(), strangers: logs.NewSparing()}
 }
 
@@ -102,13 +110,13 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/", s.page)
 
 	protect := http.NewCrossOriginProtection()
-	if s.address != "" {
+	if s.Address != "" {
 		// A proxy may ask for Mio by another name than the browser did.
-		if err := protect.AddTrustedOrigin(s.address); err != nil {
+		if err := protect.AddTrustedOrigin(s.Address); err != nil {
 			panic(err)
 		}
 	}
-	return accessLog(protect.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	answer := accessLog(protect.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "no-referrer")
@@ -121,6 +129,9 @@ func (s *Server) Handler() http.Handler {
 		}
 		mux.ServeHTTP(w, r)
 	})))
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		answer.ServeHTTP(w, logs.From(r, s.IPHeader))
+	})
 }
 
 func (s *Server) assets(w http.ResponseWriter, r *http.Request) {
@@ -168,8 +179,8 @@ func (s *Server) page(w http.ResponseWriter, r *http.Request) {
 // else what the browser or device used. A proxy may have asked for Mio by
 // another name.
 func (s *Server) reachedAt(r *http.Request) string {
-	if s.address != "" {
-		return s.address
+	if s.Address != "" {
+		return s.Address
 	}
 	scheme := "http"
 	if r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https" {

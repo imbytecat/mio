@@ -1,6 +1,8 @@
 package logs
 
 import (
+	"cmp"
+	"context"
 	"net"
 	"net/http"
 	"net/netip"
@@ -8,13 +10,36 @@ import (
 	"strings"
 )
 
-// ClientIP is the address a request came from. Behind a reverse proxy on the
-// same host or network, that is the nearest address in X-Forwarded-For outside
-// private networks. Only clients inside them can make it up, as they look like
-// a proxy.
+type clientKey struct{}
+
+// From notes in a request whom it is from, for ClientIP. header is where a proxy
+// or CDN says so. That has to be one that all requests come through: others
+// could put anything there.
+func From(r *http.Request, header string) *http.Request {
+	ip := ""
+	if first, _, _ := strings.Cut(r.Header.Get(header), ","); first != "" {
+		if addr, ok := parseHop(first); ok {
+			ip = addr.String()
+		}
+	}
+	return r.WithContext(context.WithValue(r.Context(), clientKey{}, cmp.Or(ip, nearest(r))))
+}
+
+// ClientIP is the address a request came from.
+func ClientIP(r *http.Request) string {
+	if ip, ok := r.Context().Value(clientKey{}).(string); ok {
+		return ip
+	}
+	return nearest(r)
+}
+
+// nearest is the address of whoever is on the other end of the connection.
+// Behind a reverse proxy on the same host or network, that is the nearest one in
+// X-Forwarded-For outside private networks. Only clients inside them can make it
+// up, as they look like a proxy.
 //
 // No other header counts: a proxy may pass it on as the client sent it.
-func ClientIP(r *http.Request) string {
+func nearest(r *http.Request) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		host = r.RemoteAddr

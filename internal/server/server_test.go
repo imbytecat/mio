@@ -122,7 +122,7 @@ func newFixture(t *testing.T) *fixture {
 	web := fstest.MapFS{"index.html": {Data: []byte("<!doctype html><title>Mio</title>")}, "assets/panel-1a2b.js": {Data: []byte("1")}}
 	f.store = st
 	f.library = library.New(st, upstream.New(ctx, st, &http.Client{Timeout: 5 * time.Second, Transport: offline{}}))
-	f.server = New(ctx, st, f.library, a, web, update.New("dev"), "")
+	f.server = New(ctx, st, f.library, a, web, update.New("dev"), Options{})
 	f.srv = httptest.NewServer(f.server.Handler())
 	t.Cleanup(f.srv.Close)
 	jar, _ := cookiejar.New(nil)
@@ -781,7 +781,7 @@ func TestPanelAndHeaders(t *testing.T) {
 			t.Errorf("%s: %d", path, resp.StatusCode)
 		}
 	}
-	other := New(t.Context(), nil, nil, nil, fstest.MapFS{"index.html": {Data: []byte("<title>Mio</title>")}}, nil, "")
+	other := New(t.Context(), nil, nil, nil, fstest.MapFS{"index.html": {Data: []byte("<title>Mio</title>")}}, nil, Options{})
 	if resp, _ := f.get("/api/nothing"); resp.Header.Get("Mio-Panel") != f.server.panel || f.server.panel == other.panel {
 		t.Errorf("which panel there is: %v, another one: %s", resp.Header, other.panel)
 	}
@@ -820,7 +820,7 @@ func TestConfiguredAddress(t *testing.T) {
 	f := newFixture(t)
 	f.login()
 	p := f.template("家里", "minimal").Info
-	srv := httptest.NewServer(New(t.Context(), f.store, f.library, f.server.auth, f.server.web, f.server.updates, address).Handler())
+	srv := httptest.NewServer(New(t.Context(), f.store, f.library, f.server.auth, f.server.web, f.server.updates, Options{Address: address}).Handler())
 	defer srv.Close()
 	client := connect.NewClient(connecthttp.NewTransport(f.client, srv.URL+"/api"))
 

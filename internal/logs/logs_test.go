@@ -251,8 +251,15 @@ func TestClientIP(t *testing.T) {
 		}
 		// Proxies pass this one on as the client made it up.
 		r.Header.Set("X-Real-IP", "1.2.3.4")
-		if got := ClientIP(r); got != c.want {
+		if got := ClientIP(From(r, "")); got != c.want {
 			t.Errorf("%+v: got %s", c, got)
+		}
+		// Unless whoever runs Mio says that it can be trusted.
+		if got := ClientIP(From(r, "x-real-ip")); got != "1.2.3.4" {
+			t.Errorf("%+v: got %s from the header", c, got)
+		}
+		if got := ClientIP(From(r, "CF-Connecting-IP")); got != c.want {
+			t.Errorf("%+v: got %s without the header", c, got)
 		}
 	}
 }

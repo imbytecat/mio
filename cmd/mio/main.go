@@ -76,6 +76,7 @@ func main() {
 	}
 	listen := option(flag.CommandLine, "listen", "127.0.0.1:8787", "监听地址，0.0.0.0:8787 允许其他设备访问")
 	address := option(flag.CommandLine, "url", "", "访问 Mio 的网址，例如 https://mio.example.com，用于生成链接")
+	ipHeader := option(flag.CommandLine, "ip-header", "", "CDN 用来说明访问者 IP 的请求头，例如 CF-Connecting-IP")
 	dir := dataOption(flag.CommandLine)
 	logLevel := option(flag.CommandLine, "log-level", "info", "日志级别：debug、info、warn 或 error")
 	logFormat := option(flag.CommandLine, "log-format", "text", "日志格式：text 或 json")
@@ -117,7 +118,7 @@ func main() {
 		debug.SetMemoryLimit(memory)
 	}
 	updates := update.New(version)
-	updated, err := run(*listen, reachedAt, *dir, updates)
+	updated, err := run(*listen, *dir, server.Options{Address: reachedAt, IPHeader: *ipHeader}, updates)
 	if err == nil {
 		slog.Info("Mio 已关闭")
 		if updated {
@@ -136,7 +137,7 @@ const memory = 256 << 20
 
 // run serves the panel and the devices until it is told to stop, or an update
 // is there to go on with.
-func run(listen, address, dir string, updates *update.Manager) (updated bool, err error) {
+func run(listen, dir string, opts server.Options, updates *update.Manager) (updated bool, err error) {
 	listener, err := net.Listen("tcp", listen)
 	if err != nil {
 		return false, err
@@ -161,7 +162,7 @@ func run(listen, address, dir string, updates *update.Manager) (updated bool, er
 		keeping.Wait()
 		fetcher.Wait()
 	}()
-	srv := server.New(ctx, st, lib, a, web.FS(), updates, address)
+	srv := server.New(ctx, st, lib, a, web.FS(), updates, opts)
 
 	httpServer := http.Server{Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: time.Minute,
 		ErrorLog: slog.NewLogLogger(slog.Default().Handler(), slog.LevelError)}
@@ -188,7 +189,7 @@ func run(listen, address, dir string, updates *update.Manager) (updated bool, er
 	if err != nil {
 		return false, err
 	}
-	at := listener.Addr().(*net.TCPAddr)
+	at, address := listener.Addr().(*net.TCPAddr), opts.Address
 	// Listening everywhere, as in a container, does not tell where that is.
 	if address == "" && !at.IP.IsUnspecified() {
 		address = "http://" + at.String()
