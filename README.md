@@ -58,10 +58,12 @@ docker compose pull && docker compose up -d
 
 镜像标签 `latest` 对应最新的正式版，`7`、`7.1` 固定主版本或次版本，`nightly` 对应 `main` 分支的最新构建（也可以[下载程序](https://github.com/imbytecat/mio/releases/tag/nightly)）。
 
-更新前建议在“设置 → 常规”中下载备份。不同版本的数据格式可能不同，格式不同时 Mio 不会启动，也不会改动数据，换回原来的版本即可：
+更新会保留已有的数据。如果希望以后能退回，请留好现在的程序和数据：
 
-- 使用 Docker 时，请在更新前运行 `docker tag ghcr.io/imbytecat/mio:latest mio:old`，需要时把 `compose.yaml` 中的镜像改为 `mio:old`。
-- 在面板中安装更新时会先检查数据格式。旧程序保留为 `mio.old`，更新前的数据保留为数据目录中的 `mio-before-update.sqlite`。
+- 使用 Docker 时，先运行 `docker tag ghcr.io/imbytecat/mio:latest mio:old`，再到“设置 → 常规”中下载备份。退回时把 `compose.yaml` 中的镜像改为 `mio:old`。
+- 在面板中安装更新时会自动保留旧程序 `mio.old`，以及数据目录中的备份 `mio-before-update.sqlite`。
+
+旧版本打不开更新后的数据时，请换一个空的数据目录，再恢复备份。
 
 ### 忘记密码
 

@@ -38,8 +38,8 @@ var (
 )
 
 // format numbers what a database looks like: its tables, and the configs and
-// specs kept in them. Mio reads no other than this one, so a change to any of
-// it takes another number.
+// specs kept in them. A change to any of it takes another number, and converts
+// databases and backups of those before, down to the 4 of Mio 7.1.0.
 const format = 4
 
 const schema = `
