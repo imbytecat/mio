@@ -39,6 +39,8 @@ message McpKey {
 message IssuedMcpKey {
   McpKey key = 1;
   string secret = 2;
+  // Where the agent reaches Mio.
+  string url = 3;
 }
 
 message ListMcpKeysRequest {}

@@ -23,6 +23,10 @@ func keyMessage(k auth.MCPKey) *v1.McpKey {
 	}
 }
 
+func issued(ctx context.Context, k auth.MCPKey, secret string) *v1.IssuedMcpKey {
+	return &v1.IssuedMcpKey{Key: keyMessage(k), Secret: secret, Url: link(ctx, "/mcp")}
+}
+
 // logAgent are the fields of the log that say whose key it is.
 func logAgent(k auth.MCPKey) []any { return []any{"agent", k.Name, "agent_id", k.ID} }
 
@@ -58,7 +62,7 @@ func (s *Server) CreateMcpKey(ctx context.Context, req *v1.CreateMcpKeyRequest) 
 		attrs = append(attrs, s.logProfile(key.ProfileID)...)
 	}
 	slog.Info("已添加 Agent", attrs...)
-	return &v1.CreateMcpKeyResponse{Issued: &v1.IssuedMcpKey{Key: keyMessage(key), Secret: secret}}, nil
+	return &v1.CreateMcpKeyResponse{Issued: issued(ctx, key, secret)}, nil
 }
 
 func (s *Server) RotateMcpKey(ctx context.Context, req *v1.RotateMcpKeyRequest) (*v1.RotateMcpKeyResponse, error) {
@@ -67,7 +71,7 @@ func (s *Server) RotateMcpKey(ctx context.Context, req *v1.RotateMcpKeyRequest) 
 		return nil, err
 	}
 	slog.Info("已重新生成 Agent 的密钥", logAgent(key)...)
-	return &v1.RotateMcpKeyResponse{Issued: &v1.IssuedMcpKey{Key: keyMessage(key), Secret: secret}}, nil
+	return &v1.RotateMcpKeyResponse{Issued: issued(ctx, key, secret)}, nil
 }
 
 func (s *Server) RevokeMcpKey(ctx context.Context, req *v1.RevokeMcpKeyRequest) (*v1.RevokeMcpKeyResponse, error) {

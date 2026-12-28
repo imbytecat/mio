@@ -2,16 +2,12 @@ import { describe, expect, it } from 'vitest'
 
 import { McpAccess } from '@/gen/mio/v1/mcp_key_pb'
 
-import { clientOf, mcpConfig, mcpEndpoint, permissions } from './mcp'
+import { clientOf, mcpConfig, permissions } from './mcp'
 
 describe('MCP connection settings', () => {
   const url = 'https://mio.example.org:8443/mcp'
   const secret = 'test-key'
   const headers = { Authorization: 'Bearer ' + secret }
-  it('uses the current origin without copying the page path or query', () => {
-    expect(mcpEndpoint('https://mio.example.org:8443/settings?preview=1#fragment')).toBe(url)
-    expect(mcpEndpoint('http://[::1]:8787/')).toBe('http://[::1]:8787/mcp')
-  })
   it('includes the complete bearer credential in portable and Cursor JSON', () => {
     expect(JSON.parse(mcpConfig('other', url, secret))).toEqual({
       mcpServers: { mio: { type: 'http', url, headers } },

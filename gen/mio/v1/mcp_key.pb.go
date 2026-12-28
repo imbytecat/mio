@@ -190,9 +190,11 @@ func (x *McpKey) GetExpired() bool {
 
 // The secret is returned only once, on creation or replacement.
 type IssuedMcpKey struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Key           *McpKey                `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
-	Secret        string                 `protobuf:"bytes,2,opt,name=secret,proto3" json:"secret,omitempty"`
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	Key    *McpKey                `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
+	Secret string                 `protobuf:"bytes,2,opt,name=secret,proto3" json:"secret,omitempty"`
+	// Where the agent reaches Mio.
+	Url           string `protobuf:"bytes,3,opt,name=url,proto3" json:"url,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -237,6 +239,13 @@ func (x *IssuedMcpKey) GetKey() *McpKey {
 func (x *IssuedMcpKey) GetSecret() string {
 	if x != nil {
 		return x.Secret
+	}
+	return ""
+}
+
+func (x *IssuedMcpKey) GetUrl() string {
+	if x != nil {
+		return x.Url
 	}
 	return ""
 }
@@ -655,10 +664,11 @@ const file_mio_v1_mcp_key_proto_rawDesc = "" +
 	"\acreated\x18\x06 \x01(\x03R\acreated\x12\x18\n" +
 	"\aexpires\x18\a \x01(\x03R\aexpires\x12\x1b\n" +
 	"\tlast_used\x18\b \x01(\x03R\blastUsed\x12\x18\n" +
-	"\aexpired\x18\t \x01(\bR\aexpired\"H\n" +
+	"\aexpired\x18\t \x01(\bR\aexpired\"Z\n" +
 	"\fIssuedMcpKey\x12 \n" +
 	"\x03key\x18\x01 \x01(\v2\x0e.mio.v1.McpKeyR\x03key\x12\x16\n" +
-	"\x06secret\x18\x02 \x01(\tR\x06secret\"\x14\n" +
+	"\x06secret\x18\x02 \x01(\tR\x06secret\x12\x10\n" +
+	"\x03url\x18\x03 \x01(\tR\x03url\"\x14\n" +
 	"\x12ListMcpKeysRequest\"9\n" +
 	"\x13ListMcpKeysResponse\x12\"\n" +
 	"\x04keys\x18\x01 \x03(\v2\x0e.mio.v1.McpKeyR\x04keys\"\xdf\x01\n" +

@@ -11,7 +11,6 @@ import { Notice } from '@/components/form/fields'
 import { Button } from '@/components/ui/button'
 import { DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Mono, Spinner } from '@/components/ui/misc'
-import { configURL } from '@/lib/api'
 import { clientLabel } from '@/lib/client'
 import { queries } from '@/lib/query'
 import type { Device } from '@/lib/types'
@@ -61,9 +60,8 @@ export function ImportDialog({ device: asked }: { device: Device }) {
         </DialogHeader>
       </DialogContent>
     )
-  const address = configURL(device.token)
   // Other devices get nowhere with the address of this one.
-  const here = isLoopback()
+  const here = isLoopback(device.url)
   return (
     <DialogContent className="max-w-sm">
       <DialogHeader>
@@ -75,7 +73,7 @@ export function ImportDialog({ device: asked }: { device: Device }) {
       {here ? (
         <Notice>这个链接只能在本机使用。要导入其他设备，请用它们能访问的地址打开 Mio。</Notice>
       ) : (
-        <QRCode value={address} className="mx-auto size-52" />
+        <QRCode value={device.url} className="mx-auto size-52" />
       )}
       <div className="grid gap-2">
         <button
@@ -85,7 +83,7 @@ export function ImportDialog({ device: asked }: { device: Device }) {
           className="rounded-md border bg-muted/40 px-3 py-2 text-left transition-colors hover:bg-muted"
         >
           <Mono className="text-xs leading-relaxed wrap-anywhere text-muted-foreground">
-            {masked(address, device)}
+            {masked(device)}
           </Mono>
         </button>
         <Button onClick={() => void copyLink(device)} autoFocus>
@@ -93,7 +91,7 @@ export function ImportDialog({ device: asked }: { device: Device }) {
           复制链接
         </Button>
         <Button asChild variant="outline">
-          <a href={importLink(address, profile)}>
+          <a href={importLink(device.url, profile)}>
             <SquareArrowOutUpRightIcon />
             在本机客户端中打开
           </a>

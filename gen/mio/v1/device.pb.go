@@ -75,9 +75,10 @@ type Device struct {
 	Id        string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
 	Name      string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
 	ProfileId string                 `protobuf:"bytes,3,opt,name=profile_id,json=profileId,proto3" json:"profile_id,omitempty"`
-	Token     string                 `protobuf:"bytes,4,opt,name=token,proto3" json:"token,omitempty"`
-	Created   int64                  `protobuf:"varint,5,opt,name=created,proto3" json:"created,omitempty"`
-	// When and how often it got a config, since it has this token and profile.
+	// Where it gets its config.
+	Url     string `protobuf:"bytes,4,opt,name=url,proto3" json:"url,omitempty"`
+	Created int64  `protobuf:"varint,5,opt,name=created,proto3" json:"created,omitempty"`
+	// When and how often it got a config, since it has this address and profile.
 	LastUsed int64 `protobuf:"varint,6,opt,name=last_used,json=lastUsed,proto3" json:"last_used,omitempty"`
 	Uses     int64 `protobuf:"varint,7,opt,name=uses,proto3" json:"uses,omitempty"`
 	// The latest request for a config, whether or not it got one.
@@ -137,9 +138,9 @@ func (x *Device) GetProfileId() string {
 	return ""
 }
 
-func (x *Device) GetToken() string {
+func (x *Device) GetUrl() string {
 	if x != nil {
-		return x.Token
+		return x.Url
 	}
 	return ""
 }
@@ -815,13 +816,13 @@ var File_mio_v1_device_proto protoreflect.FileDescriptor
 
 const file_mio_v1_device_proto_rawDesc = "" +
 	"\n" +
-	"\x13mio/v1/device.proto\x12\x06mio.v1\x1a\x14mio/v1/session.proto\"\xda\x01\n" +
+	"\x13mio/v1/device.proto\x12\x06mio.v1\x1a\x14mio/v1/session.proto\"\xd6\x01\n" +
 	"\x06Device\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1d\n" +
 	"\n" +
-	"profile_id\x18\x03 \x01(\tR\tprofileId\x12\x14\n" +
-	"\x05token\x18\x04 \x01(\tR\x05token\x12\x18\n" +
+	"profile_id\x18\x03 \x01(\tR\tprofileId\x12\x10\n" +
+	"\x03url\x18\x04 \x01(\tR\x03url\x12\x18\n" +
 	"\acreated\x18\x05 \x01(\x03R\acreated\x12\x1b\n" +
 	"\tlast_used\x18\x06 \x01(\x03R\blastUsed\x12\x12\n" +
 	"\x04uses\x18\a \x01(\x03R\x04uses\x12,\n" +

@@ -21,9 +21,12 @@ func visitMessage(v store.Visit) *v1.Visit {
 	}
 }
 
-func deviceMessage(d store.Device) *v1.Device {
+// devicePath is where a device gets its config. Below are the Geo databases.
+func devicePath(token string) string { return "/sub/" + token }
+
+func deviceMessage(ctx context.Context, d store.Device) *v1.Device {
 	out := &v1.Device{
-		Id: d.ID, Name: d.Name, ProfileId: d.Profile, Token: d.Token,
+		Id: d.ID, Name: d.Name, ProfileId: d.Profile, Url: link(ctx, devicePath(d.Token)),
 		Created: d.Created, LastUsed: d.LastUsed, Uses: d.Uses,
 	}
 	if d.LastVisit != nil {
@@ -37,12 +40,12 @@ func (s *Server) logDevice(d *store.Device) []any {
 	return append(s.logProfile(d.Profile), "device", d.Name, "device_id", d.ID)
 }
 
-func (s *Server) ListDevices(_ context.Context, req *v1.ListDevicesRequest) (*v1.ListDevicesResponse, error) {
+func (s *Server) ListDevices(ctx context.Context, req *v1.ListDevicesRequest) (*v1.ListDevicesResponse, error) {
 	list, err := s.store.Devices(req.ProfileId)
 	if err != nil {
 		return nil, err
 	}
-	return &v1.ListDevicesResponse{Devices: mapSlice(list, deviceMessage)}, nil
+	return &v1.ListDevicesResponse{Devices: mapSlice(list, func(d store.Device) *v1.Device { return deviceMessage(ctx, d) })}, nil
 }
 
 // ready sees to it that a profile has something for its devices: one that was
@@ -69,7 +72,7 @@ func (s *Server) CreateDevice(ctx context.Context, req *v1.CreateDeviceRequest) 
 		return nil, err
 	}
 	slog.Info("已添加设备", s.logDevice(d)...)
-	return &v1.CreateDeviceResponse{Device: deviceMessage(*d)}, nil
+	return &v1.CreateDeviceResponse{Device: deviceMessage(ctx, *d)}, nil
 }
 
 func (s *Server) UpdateDevice(ctx context.Context, req *v1.UpdateDeviceRequest) (*v1.UpdateDeviceResponse, error) {
@@ -91,10 +94,10 @@ func (s *Server) UpdateDevice(ctx context.Context, req *v1.UpdateDeviceRequest) 
 		return nil, err
 	}
 	slog.Info("已修改设备", s.logDevice(d)...)
-	return &v1.UpdateDeviceResponse{Device: deviceMessage(*d)}, nil
+	return &v1.UpdateDeviceResponse{Device: deviceMessage(ctx, *d)}, nil
 }
 
-func (s *Server) RotateDevice(_ context.Context, req *v1.RotateDeviceRequest) (*v1.RotateDeviceResponse, error) {
+func (s *Server) RotateDevice(ctx context.Context, req *v1.RotateDeviceRequest) (*v1.RotateDeviceResponse, error) {
 	if err := s.store.RotateDevice(req.Id); err != nil {
 		return nil, err
 	}
@@ -103,7 +106,7 @@ func (s *Server) RotateDevice(_ context.Context, req *v1.RotateDeviceRequest) (*
 		return nil, err
 	}
 	slog.Info("已重置设备的配置链接，旧链接失效", s.logDevice(d)...)
-	return &v1.RotateDeviceResponse{Device: deviceMessage(*d)}, nil
+	return &v1.RotateDeviceResponse{Device: deviceMessage(ctx, *d)}, nil
 }
 
 func (s *Server) DeleteDevice(_ context.Context, req *v1.DeleteDeviceRequest) (*v1.DeleteDeviceResponse, error) {

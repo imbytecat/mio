@@ -90,9 +90,9 @@ type DeviceServiceClient interface {
 	// get. Fails like Publish when that is not possible.
 	CreateDevice(context.Context, *v1.CreateDeviceRequest) (*v1.CreateDeviceResponse, error)
 	// Replaces the name and the profile, which is published like for a new
-	// device. The token stays, so the device needs no change.
+	// device. The address stays, so the device needs no change.
 	UpdateDevice(context.Context, *v1.UpdateDeviceRequest) (*v1.UpdateDeviceResponse, error)
-	// Gives the device a new token. The old one stops working at once.
+	// Gives the device a new address. The old one stops working at once.
 	RotateDevice(context.Context, *v1.RotateDeviceRequest) (*v1.RotateDeviceResponse, error)
 	DeleteDevice(context.Context, *v1.DeleteDeviceRequest) (*v1.DeleteDeviceResponse, error)
 	ListVisits(context.Context, *v1.ListVisitsRequest) (*v1.ListVisitsResponse, error)
@@ -111,9 +111,9 @@ type DeviceServiceHandler interface {
 	// get. Fails like Publish when that is not possible.
 	CreateDevice(context.Context, *v1.CreateDeviceRequest) (*v1.CreateDeviceResponse, error)
 	// Replaces the name and the profile, which is published like for a new
-	// device. The token stays, so the device needs no change.
+	// device. The address stays, so the device needs no change.
 	UpdateDevice(context.Context, *v1.UpdateDeviceRequest) (*v1.UpdateDeviceResponse, error)
-	// Gives the device a new token. The old one stops working at once.
+	// Gives the device a new address. The old one stops working at once.
 	RotateDevice(context.Context, *v1.RotateDeviceRequest) (*v1.RotateDeviceResponse, error)
 	DeleteDevice(context.Context, *v1.DeleteDeviceRequest) (*v1.DeleteDeviceResponse, error)
 	ListVisits(context.Context, *v1.ListVisitsRequest) (*v1.ListVisitsResponse, error)

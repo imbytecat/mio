@@ -48,7 +48,7 @@ func TestBackupAndRestore(t *testing.T) {
 	p := f.template("家里", "minimal").Info
 	f.publish(p.Id, p.DraftRev)
 	device := f.device(p.Id, "手机")
-	if resp, _ := f.get("/sub/" + device.Token); resp.StatusCode != 200 {
+	if resp, _ := f.get(f.path(device)); resp.StatusCode != 200 {
 		t.Fatalf("device before backup: %d", resp.StatusCode)
 	}
 
@@ -65,7 +65,7 @@ func TestBackupAndRestore(t *testing.T) {
 	call(f, f.DeleteProfile, &v1.DeleteProfileRequest{Id: p.Id})
 	other := f.template("别的", "minimal")
 	newer := f.device(other.Info.Id, "平板")
-	if resp, _ := f.get("/sub/" + device.Token); resp.StatusCode != http.StatusNotFound {
+	if resp, _ := f.get(f.path(device)); resp.StatusCode != http.StatusNotFound {
 		t.Fatalf("deleted device: %d", resp.StatusCode)
 	}
 
@@ -82,10 +82,10 @@ func TestBackupAndRestore(t *testing.T) {
 	if resp.StatusCode != 200 || counts != (store.Counts{Profiles: 1, Devices: 1}) {
 		t.Fatalf("restore: %d %s", resp.StatusCode, body)
 	}
-	if resp, body := f.get("/sub/" + device.Token); resp.StatusCode != 200 || !strings.Contains(body, "mixed-port") {
+	if resp, body := f.get(f.path(device)); resp.StatusCode != 200 || !strings.Contains(body, "mixed-port") {
 		t.Errorf("restored device: %d", resp.StatusCode)
 	}
-	if resp, _ := f.get("/sub/" + newer.Token); resp.StatusCode != http.StatusNotFound {
+	if resp, _ := f.get(f.path(newer)); resp.StatusCode != http.StatusNotFound {
 		t.Errorf("device not in the backup: %d", resp.StatusCode)
 	}
 	// Still signed in.

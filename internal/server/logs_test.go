@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/cookiejar"
 	"net/url"
+	"path"
 	"slices"
 	"strings"
 	"sync"
@@ -78,14 +79,14 @@ func TestEventsAreLoggedWithoutSecrets(t *testing.T) {
 	p := f.importProfile("家里", text).Info
 	call(f, f.Publish, &v1.PublishRequest{Id: p.Id, Rev: p.DraftRev, Note: "第一版"})
 	device := f.device(p.Id, "手机")
-	req, _ := http.NewRequest("GET", f.srv.URL+"/sub/"+device.Token, nil)
+	req, _ := http.NewRequest("GET", device.Url, nil)
 	req.Header.Set("User-Agent", "clash-verge/v2.0 (internal-ua-marker)")
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil || resp.StatusCode != 200 {
 		t.Fatalf("device pull: %v %v", err, resp)
 	}
 	resp.Body.Close()
-	if resp, _ := f.get("/sub/" + device.Token + "/geo/geosite"); resp.StatusCode != 200 {
+	if resp, _ := f.get(f.path(device) + "/geo/geosite"); resp.StatusCode != 200 {
 		t.Fatalf("geo: %d", resp.StatusCode)
 	}
 	if resp, _ := f.get("/sub/NOSUCHTOKEN"); resp.StatusCode != 404 {
@@ -174,7 +175,7 @@ func TestEventsAreLoggedWithoutSecrets(t *testing.T) {
 	if !strings.Contains(log, "path=/sub/***/geo/geosite") || strings.Contains(log, rpc.SystemServiceListLogsProcedure) {
 		t.Errorf("access log:\n%s", log)
 	}
-	secrets := []string{"internal-ua-marker", "Mozilla/5.0", "AppleWebKit/", "clash-verge/v2.0", "correct horse", "battery staple", "wrong-s3cr3t", "s3cr3t", "Bearer secret", f.code, device.Token, rotated.Token, "NOSUCHTOKEN", cookie}
+	secrets := []string{"internal-ua-marker", "Mozilla/5.0", "AppleWebKit/", "clash-verge/v2.0", "correct horse", "battery staple", "wrong-s3cr3t", "s3cr3t", "Bearer secret", f.code, path.Base(device.Url), path.Base(rotated.Url), "NOSUCHTOKEN", cookie}
 	for _, where := range []string{log, string(stored), string(panel)} {
 		for _, secret := range secrets {
 			if secret != "" && strings.Contains(where, secret) {

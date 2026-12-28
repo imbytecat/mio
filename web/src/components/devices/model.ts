@@ -7,7 +7,6 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 
-import { configURL } from '@/lib/api'
 import { copyText } from '@/lib/clipboard'
 import { DATABASES } from '@/lib/geo'
 import { queries, queryClient } from '@/lib/query'
@@ -41,20 +40,19 @@ export const newDevice = (devices: Device[], profileId: string): DeviceSpec => (
   profileId,
 })
 
-/** Whether the address Mio is open at leads other devices nowhere. */
-export const isLoopback = (hostname = location.hostname): boolean =>
-  hostname === 'localhost' || hostname === '[::1]' || hostname.startsWith('127.')
+/** Whether an address leads other devices nowhere. */
+export const isLoopback = (address: string): boolean =>
+  /^(localhost|\[::1\]|127\..*)$/.test(new URL(address).hostname)
 
 /** Copies what a client takes the config of a device in by. */
-export const copyLink = ({ token }: Device) => copyText(configURL(token), '已复制配置链接')
+export const copyLink = ({ url }: Device) => copyText(url, '已复制配置链接')
 
 /** What opens a config in the client of the device it is clicked on, by the name of the profile. */
 export const importLink = (address: string, profile: string): string =>
   `clash://install-config?url=${encodeURIComponent(address)}&name=${encodeURIComponent(profile)}`
 
-/** Hides the token of a device in a text that others may see on the screen. */
-export const masked = (text: string, { token }: Device): string =>
-  text.replaceAll(token, `${token.slice(0, 6)}…`)
+/** The address of a device without most of its token, for others may see the screen. */
+export const masked = ({ url }: Device): string => url.replace(/(?<=\/[^/]{6})[^/]+$/, '…')
 
 export function iconOf({ lastVisit }: Device): LucideIcon {
   switch (lastVisit?.client.type) {

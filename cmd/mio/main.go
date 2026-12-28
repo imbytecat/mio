@@ -1,5 +1,6 @@
-// Command mio serves the panel, its API and the configs of devices. As
-// "mio reset-password" it sets a new administrator password.
+// Command mio serves the panel, its API and the configs of devices. Beside
+// that, "mio backup" writes a backup, and "mio reset-password" sets a new
+// administrator password.
 package main
 
 import (
@@ -14,6 +15,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -30,35 +32,53 @@ import (
 
 var version = "dev"
 
-func panelURL(addr *net.TCPAddr) string {
-	if addr.IP.IsUnspecified() {
-		return fmt.Sprintf("http://127.0.0.1:%d/", addr.Port)
+// commands are what mio does instead of serving, by its first argument.
+var commands = map[string]func(args []string) error{
+	"backup":         backup,
+	"reset-password": resetPassword,
+}
+
+// option is a setting that can be given as -name or in the environment as
+// MIO_NAME, which is how containers are told.
+func option(flags *flag.FlagSet, name, value, usage string) *string {
+	env := "MIO_" + strings.ToUpper(strings.ReplaceAll(name, "-", "_"))
+	if v := os.Getenv(env); v != "" {
+		value = v
 	}
-	return "http://" + addr.String() + "/"
+	return flags.String(name, value, usage+"（"+env+"）")
+}
+
+func dataOption(flags *flag.FlagSet) *string {
+	return option(flags, "data", "data", "数据目录")
 }
 
 func main() {
-	if len(os.Args) > 1 && os.Args[1] == "reset-password" {
-		if err := resetPassword(os.Args[2:]); err != nil {
-			log.Fatal(err)
+	if len(os.Args) > 1 {
+		if command, ok := commands[os.Args[1]]; ok {
+			if err := command(os.Args[2:]); err != nil {
+				log.SetFlags(0)
+				log.Fatal(err)
+			}
+			return
 		}
-		return
 	}
 	flag.Usage = func() {
 		fmt.Fprint(os.Stderr, `用法：
-  mio [选项]
+  mio [选项]            启动 Mio
+  mio backup 文件       备份到文件
   mio reset-password    设置新的管理员密码
 
-选项（也可用环境变量 MIO_LISTEN、MIO_DATA、MIO_LOG_LEVEL 和 MIO_LOG_FORMAT）：
+选项（括号中是对应的环境变量）：
 `)
 		flag.PrintDefaults()
 	}
-	showVersion := flag.Bool("version", false, "显示版本后退出")
-	check := flag.Bool("check", false, "检查此版本能否读取现有的数据库后退出")
-	addr := flag.String("listen", envOr("MIO_LISTEN", "127.0.0.1:8787"), "监听地址")
-	dir := dataFlag(flag.CommandLine)
-	logLevel := flag.String("log-level", envOr("MIO_LOG_LEVEL", "info"), "日志级别：debug、info、warn 或 error")
-	logFormat := flag.String("log-format", envOr("MIO_LOG_FORMAT", "text"), "日志格式：text 或 json")
+	listen := option(flag.CommandLine, "listen", "127.0.0.1:8787", "监听地址，0.0.0.0:8787 允许其他设备访问")
+	address := option(flag.CommandLine, "url", "", "访问 Mio 的网址，例如 https://mio.example.com，用于生成链接")
+	dir := dataOption(flag.CommandLine)
+	logLevel := option(flag.CommandLine, "log-level", "info", "日志级别：debug、info、warn 或 error")
+	logFormat := option(flag.CommandLine, "log-format", "text", "日志格式：text 或 json")
+	check := flag.Bool("check", false, "检查能否使用这些选项和现有的数据，然后退出")
+	showVersion := flag.Bool("version", false, "显示版本，然后退出")
 	flag.Parse()
 	if *showVersion {
 		fmt.Println("Mio", version)
@@ -68,13 +88,18 @@ func main() {
 		flag.Usage()
 		os.Exit(2)
 	}
-	level, err := logs.ParseLevel(*logLevel)
-	if err == nil {
+	reachedAt, err := server.ParseAddress(*address)
+	level, levelErr := logs.ParseLevel(*logLevel)
+	if err = errors.Join(err, levelErr); err == nil {
 		err = logs.Setup(os.Stderr, level, *logFormat)
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(2)
+	}
+	if err := stepDown(*dir); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
 	}
 	// The updater asks a new program for this, with the arguments it will be
 	// started with, before it gives up the old one.
@@ -87,7 +112,7 @@ func main() {
 		return
 	}
 	updates := update.New(version)
-	updated, err := run(*addr, *dir, updates)
+	updated, err := run(*listen, reachedAt, *dir, updates)
 	if err == nil {
 		slog.Info("Mio 已关闭")
 		if updated {
@@ -100,21 +125,10 @@ func main() {
 	}
 }
 
-func envOr(key, fallback string) string {
-	if v := os.Getenv(key); v != "" {
-		return v
-	}
-	return fallback
-}
-
-func dataFlag(flags *flag.FlagSet) *string {
-	return flags.String("data", envOr("MIO_DATA", "data"), "数据目录")
-}
-
 // run serves the panel and the devices until it is told to stop, or an update
 // is there to go on with.
-func run(addr, dir string, updates *update.Manager) (updated bool, err error) {
-	listener, err := net.Listen("tcp", addr)
+func run(listen, address, dir string, updates *update.Manager) (updated bool, err error) {
+	listener, err := net.Listen("tcp", listen)
 	if err != nil {
 		return false, err
 	}
@@ -141,7 +155,7 @@ func run(addr, dir string, updates *update.Manager) (updated bool, err error) {
 		keeping.Wait()
 		fetcher.Wait()
 	}()
-	srv := server.New(ctx, st, lib, a, web.FS(), updates)
+	srv := server.New(ctx, st, lib, a, web.FS(), updates, address)
 
 	httpServer := http.Server{Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: time.Minute,
 		ErrorLog: slog.NewLogLogger(slog.Default().Handler(), slog.LevelError)}
@@ -164,18 +178,28 @@ func run(addr, dir string, updates *update.Manager) (updated bool, err error) {
 		}
 	}()
 
-	base := panelURL(listener.Addr().(*net.TCPAddr))
 	code, err := a.SetupCode()
 	if err != nil {
 		return false, err
 	}
+	at := listener.Addr().(*net.TCPAddr)
+	// Listening everywhere, as in a container, does not tell where that is.
+	if address == "" && !at.IP.IsUnspecified() {
+		address = "http://" + at.String()
+	}
+	started := []any{"version", version, "listen", at.String()}
+	if address != "" {
+		started = append(started, "url", address)
+	}
 	data, _ := filepath.Abs(dir)
-	slog.Info("Mio 已启动", "version", version, "listen", listener.Addr().String(), "panel", base, "data", data,
-		"log_level", logs.LevelName(logs.Level()))
-	// The setup link is for whoever reads the terminal, not for the log.
-	if code != "" {
-		fmt.Fprintf(os.Stderr, "Mio %s 首次启动，请在 %.0f 分钟内打开下面的链接设置管理员密码：\n%s#setup=%s\n如果打不开，请用能访问的地址打开 Mio，再粘贴这个链接。请勿转发。\n",
-			version, auth.SetupLifetime.Minutes(), base, code)
+	slog.Info("Mio 已启动", append(started, "data", data, "log_level", logs.LevelName(logs.Level()))...)
+	// The code is for whoever reads the terminal, not for the log.
+	switch {
+	case code == "":
+	case address == "":
+		fmt.Fprintln(os.Stderr, "第一次使用，请在浏览器中打开 Mio，用这个初始化码设置管理员密码："+code)
+	default:
+		fmt.Fprintln(os.Stderr, "第一次使用，请打开这个链接设置管理员密码："+address+"/#setup="+code)
 	}
 	keeping.Go(func() { lib.KeepCurrent(ctx) })
 	if err := httpServer.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {

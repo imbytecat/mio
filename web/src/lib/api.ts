@@ -352,6 +352,3 @@ export const api = {
   refreshGeo: async (name: string) =>
     view.database(required((await geo.refreshGeoDatabase({ name })).database)),
 }
-
-/** The address a device gets its config from. */
-export const configURL = (token: string): string => `${location.origin}/sub/${token}`

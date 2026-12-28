@@ -6,9 +6,11 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"path"
 	"regexp"
 	"strings"
@@ -28,6 +30,9 @@ type Server struct {
 	library *library.Library
 	auth    *auth.Auth
 	web     fs.FS
+	// address is where people reach Mio, such as https://mio.example.com, if
+	// anyone said.
+	address string
 	// panel is the digest of the page that names all scripts of the panel, so
 	// it tells one panel from another.
 	panel string
@@ -54,10 +59,10 @@ const maxFiles = 64 << 20
 // it takes some hundred megabytes for a moment.
 const maxWriting = 2
 
-func New(ctx context.Context, st *store.Store, lib *library.Library, a *auth.Auth, web fs.FS, updates *update.Manager) *Server {
+func New(ctx context.Context, st *store.Store, lib *library.Library, a *auth.Auth, web fs.FS, updates *update.Manager, address string) *Server {
 	page, _ := fs.ReadFile(web, "index.html")
 	digest := sha256.Sum256(page)
-	return &Server{store: st, library: lib, auth: a, web: web, panel: hex.EncodeToString(digest[:8]), files: cache.New(maxFiles), writing: make(chan struct{}, maxWriting), patience: patience,
+	return &Server{store: st, library: lib, auth: a, web: web, address: address, panel: hex.EncodeToString(digest[:8]), files: cache.New(maxFiles), writing: make(chan struct{}, maxWriting), patience: patience,
 		updates: updates, started: time.Now(), done: ctx.Done(), strangers: logs.NewSparing()}
 }
 
@@ -74,7 +79,13 @@ const (
 const panelPolicy = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; " +
 	"font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'"
 
-type originKey struct{}
+type addressKey struct{}
+
+// link is the address of something in Mio, for whoever sent the request.
+func link(ctx context.Context, path string) string {
+	address, _ := ctx.Value(addressKey{}).(string)
+	return address + path
+}
 
 func (s *Server) Handler() http.Handler {
 	api := http.NewServeMux()
@@ -91,6 +102,12 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/", s.page)
 
 	protect := http.NewCrossOriginProtection()
+	if s.address != "" {
+		// A proxy may ask for Mio by another name than the browser did.
+		if err := protect.AddTrustedOrigin(s.address); err != nil {
+			panic(err)
+		}
+	}
 	return accessLog(protect.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
 		h.Set("X-Content-Type-Options", "nosniff")
@@ -100,7 +117,7 @@ func (s *Server) Handler() http.Handler {
 			// A panel that stays open while Mio is updated learns from it that
 			// there is another one, even if it can read nothing else anymore.
 			h.Set("Mio-Panel", s.panel)
-			r = r.WithContext(context.WithValue(r.Context(), originKey{}, origin(r)))
+			r = r.WithContext(context.WithValue(r.Context(), addressKey{}, s.reachedAt(r)))
 		}
 		mux.ServeHTTP(w, r)
 	})))
@@ -147,9 +164,13 @@ func (s *Server) page(w http.ResponseWriter, r *http.Request) {
 	w.Write(page)
 }
 
-// origin is the scheme and host the browser or device used to reach Mio. A
-// proxy may have asked for Mio by another name.
-func origin(r *http.Request) string {
+// reachedAt is the scheme and host links begin with: where people reach Mio, or
+// else what the browser or device used. A proxy may have asked for Mio by
+// another name.
+func (s *Server) reachedAt(r *http.Request) string {
+	if s.address != "" {
+		return s.address
+	}
 	scheme := "http"
 	if r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https" {
 		scheme = "https"
@@ -161,6 +182,19 @@ func origin(r *http.Request) string {
 		}
 	}
 	return scheme + "://localhost"
+}
+
+// ParseAddress reads where people reach Mio, the way links begin with it. It is
+// empty when nobody said.
+func ParseAddress(s string) (string, error) {
+	if s == "" {
+		return "", nil
+	}
+	u, err := url.Parse(strings.ToLower(strings.TrimSuffix(s, "/")))
+	if err != nil || u.Scheme != "http" && u.Scheme != "https" || !hostPort.MatchString(u.Host) || u.String() != u.Scheme+"://"+u.Host {
+		return "", fmt.Errorf("访问地址“%s”应该像 https://mio.example.com 这样", s)
+	}
+	return u.String(), nil
 }
 
 // hostPort is what a host looks like. Requests can say anything, and it goes

@@ -139,7 +139,7 @@ rules:
 	device := f.device(p.Id, "手机")
 	// Devices get the nodes as the library processed them, and nothing of
 	// where they come from.
-	resp, body := f.get("/sub/" + device.Token)
+	resp, body := f.get(f.path(device))
 	for _, want := range []string{"{name: 机场 | HK-1, ", "udp: true}", "{name: 家宽 ⌂, type: socks5, server: 10.0.0.1, port: 1080, dialer-proxy: HK}",
 		"{name: HK, type: select, proxies: [机场 | HK-1]}", "{name: 回家, type: select, proxies: [家宽 ⌂, DIRECT]}", "- IP-CIDR,10.0.0.0/8,家宽 ⌂\n"} {
 		if !strings.Contains(body, want) {
@@ -167,7 +167,7 @@ rules:
 	if err := fail(f, f.UpdateSource, &v1.UpdateSourceRequest{Id: sub.Id, Rev: before, Spec: airport}, connect.CodeAborted); err.Message() != "内容已在其他地方修改，请刷新后重试" {
 		t.Errorf("conflict: %v", err)
 	}
-	if _, body := f.get("/sub/" + device.Token); !strings.Contains(body, "{name: ✈ HK-1, ") {
+	if _, body := f.get(f.path(device)); !strings.Contains(body, "{name: ✈ HK-1, ") {
 		t.Errorf("edited source not compiled:\n%s", body)
 	}
 
@@ -255,7 +255,7 @@ func TestSubscriptionProblems(t *testing.T) {
 		if src.State.Status != staleState || src.State.Count != 1 || !strings.Contains(src.State.Error, want) {
 			t.Errorf("%s: %v", junk, src.State)
 		}
-		if resp, file := f.get("/sub/" + device.Token); resp.StatusCode != 200 || !strings.Contains(file, "{name: 香港, type: trojan") {
+		if resp, file := f.get(f.path(device)); resp.StatusCode != 200 || !strings.Contains(file, "{name: 香港, type: trojan") {
 			t.Errorf("%s: %d\n%s", junk, resp.StatusCode, file)
 		}
 	}
@@ -272,10 +272,10 @@ func TestMovedSubscription(t *testing.T) {
 	draft := f.draft(p.Id, p.DraftRev, "proxy-providers:\n  a: {type: http, url: "+source.Ref(src.Id)+
 		"}\nproxy-groups:\n  - {name: P, type: select, include-all: true}\nrules:\n  - MATCH,P\n")
 	f.publish(p.Id, draft.Rev)
-	device := f.device(p.Id, "手机").Token
+	device := f.path(f.device(p.Id, "手机"))
 	served := func(want string) {
 		t.Helper()
-		if resp, body := f.get("/sub/" + device); resp.StatusCode != http.StatusOK || !strings.Contains(body, want) {
+		if resp, body := f.get(device); resp.StatusCode != http.StatusOK || !strings.Contains(body, want) {
 			t.Errorf("%d, no %s\n%s", resp.StatusCode, want, body)
 		}
 	}

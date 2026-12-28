@@ -40,7 +40,7 @@ import { api } from '@/lib/api'
 import { copyText } from '@/lib/clipboard'
 import { complain } from '@/lib/complain'
 import { lastProfile } from '@/lib/last-profile'
-import { clientOf, clients, configFiles, mcpConfig, mcpEndpoint, permissions } from '@/lib/mcp'
+import { clientOf, clients, configFiles, mcpConfig, permissions } from '@/lib/mcp'
 import { queries, queryClient } from '@/lib/query'
 import type { ProfileInfo } from '@/lib/types'
 import { cn, formatTime, NAME_LENGTH, timeAgo } from '@/lib/utils'
@@ -149,15 +149,7 @@ function Part({ name, text, shown = text }: { name: string; text: string; shown?
 
 // The only place a secret lives in the UI. Never put issuance responses
 // in a query, mutation cache, URL, browser storage or notifications.
-function Connection({
-  issued,
-  endpoint,
-  close,
-}: {
-  issued: IssuedMcpKey
-  endpoint: string
-  close: () => void
-}) {
+function Connection({ issued, close }: { issued: IssuedMcpKey; close: () => void }) {
   const [client, setClient] = useState(() => clientOf(issued.key?.name ?? ''))
   const [visible, setVisible] = useState(false)
   const display = visible ? issued.secret : (issued.key?.prefix ?? 'mio_mcp_') + '••••••••'
@@ -205,11 +197,11 @@ function Connection({
             !visible && 'select-none',
           )}
         >
-          {mcpConfig(client, endpoint, display)}
+          {mcpConfig(client, issued.url, display)}
         </pre>
         {client === 'other' && (
           <div className="divide-y rounded-lg border">
-            <Part name="地址" text={endpoint} />
+            <Part name="地址" text={issued.url} />
             <Part name="密钥" text={issued.secret} shown={display} />
           </div>
         )}
@@ -219,7 +211,9 @@ function Connection({
           完成
         </Button>
         <Button
-          onClick={() => void copyText(mcpConfig(client, endpoint, issued.secret), `已复制${what}`)}
+          onClick={() =>
+            void copyText(mcpConfig(client, issued.url, issued.secret), `已复制${what}`)
+          }
         >
           <CopyIcon />
           复制{what}
@@ -234,7 +228,6 @@ const scopeOf = (key: McpKey, profiles: ProfileInfo[] | undefined) =>
 
 /** The agents that may use Mio over MCP, each by a key of its own. */
 export function AgentSettings() {
-  const endpoint = mcpEndpoint(window.location.origin)
   const profiles = useQuery(queries.profiles)
   const list = useQuery({
     queryKey: keyQuery,
@@ -361,7 +354,7 @@ export function AgentSettings() {
             {shown === 'add' ? (
               <KeyForm profiles={profiles.data ?? []} issue={issue} pending={pending} />
             ) : (
-              <Connection issued={shown} endpoint={endpoint} close={close} />
+              <Connection issued={shown} close={close} />
             )}
           </DialogContent>
         )}

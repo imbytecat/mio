@@ -38,7 +38,7 @@ func TestDeviceDownloads(t *testing.T) {
 	phone := f.device(p.Info.Id, "手机")
 	visits := func() []*v1.Visit { return call(f, f.ListVisits, &v1.ListVisitsRequest{DeviceId: phone.Id}).Visits }
 
-	resp, body := f.get("/sub/" + phone.Token)
+	resp, body := f.get(f.path(phone))
 	var file struct {
 		Databases map[string]string `yaml:"geox-url"`
 	}
@@ -78,7 +78,7 @@ func TestDeviceDownloads(t *testing.T) {
 		t.Errorf("visits: %+v", list)
 	}
 	for _, name := range []string{"nope", "geosite.dat", "geosite-cn"} {
-		if resp, _ := f.get("/sub/" + phone.Token + "/geo/" + name); resp.StatusCode != http.StatusNotFound {
+		if resp, _ := f.get(f.path(phone) + "/geo/" + name); resp.StatusCode != http.StatusNotFound {
 			t.Errorf("%s: %d", name, resp.StatusCode)
 		}
 	}
@@ -91,7 +91,7 @@ func TestDeviceDownloads(t *testing.T) {
 		{"mio.example:8443", "", "mio.example:8443"},
 		{"127.0.0.1:8787", "mio.example.org, inner.example", "mio.example.org"},
 	} {
-		req, _ := http.NewRequest(http.MethodGet, f.srv.URL+"/sub/"+phone.Token, nil)
+		req, _ := http.NewRequest(http.MethodGet, phone.Url, nil)
 		req.Host = asked.host
 		req.Header.Set("X-Forwarded-Proto", "https")
 		req.Header.Set("X-Forwarded-Host", asked.forwarded)
@@ -101,7 +101,7 @@ func TestDeviceDownloads(t *testing.T) {
 		}
 		body, _ := io.ReadAll(resp.Body)
 		resp.Body.Close()
-		if n := strings.Count(string(body), "https://"+asked.want+"/sub/"+phone.Token+"/geo/"); n != len(geo.Names) {
+		if n := strings.Count(string(body), "https://"+asked.want+f.path(phone)+"/geo/"); n != len(geo.Names) {
 			t.Errorf("behind a proxy at %s: %d addresses\n%s", asked.want, n, body)
 		}
 	}
@@ -125,14 +125,14 @@ func TestDevices(t *testing.T) {
 	if n := versions(home.Id) + versions(office.Id); n != 1 {
 		t.Errorf("%d versions with a device", n)
 	}
-	if phone.Name != "手机" || phone.ProfileId != home.Id || phone.Token == "" || phone.LastVisit != nil {
+	if phone.Name != "手机" || phone.ProfileId != home.Id || !strings.HasPrefix(phone.Url, f.srv.URL+"/sub/") || phone.LastVisit != nil {
 		t.Errorf("created: %+v", phone)
 	}
 	// A link checker does not make it look as if the phone had its config.
-	if resp, body := f.raw(http.MethodHead, "/sub/"+phone.Token, nil); resp.StatusCode != http.StatusOK || len(body) > 0 {
+	if resp, body := f.raw(http.MethodHead, f.path(phone), nil); resp.StatusCode != http.StatusOK || len(body) > 0 {
 		t.Errorf("HEAD: %d %q", resp.StatusCode, body)
 	}
-	f.get("/sub/" + phone.Token)
+	f.get(f.path(phone))
 	devices := func(profile string) []*v1.Device {
 		return call(f, f.ListDevices, &v1.ListDevicesRequest{ProfileId: profile}).Devices
 	}
@@ -141,7 +141,7 @@ func TestDevices(t *testing.T) {
 	}
 	// Another profile is a fresh start, on the same link.
 	moved := call(f, f.UpdateDevice, &v1.UpdateDeviceRequest{Id: phone.Id, ProfileId: office.Id, Name: "手机"}).Device
-	if moved.ProfileId != office.Id || moved.Token != phone.Token || moved.Uses != 0 || moved.LastVisit != nil {
+	if moved.ProfileId != office.Id || moved.Url != phone.Url || moved.Uses != 0 || moved.LastVisit != nil {
 		t.Errorf("moved: %+v", moved)
 	}
 	if len(devices(home.Id)) != 0 || len(devices(office.Id)) != 1 {
@@ -150,7 +150,7 @@ func TestDevices(t *testing.T) {
 	if list := call(f, f.ListProfiles, &v1.ListProfilesRequest{}).Profiles; len(list) != 2 || list[0].Devices != 0 || list[1].Devices != 1 {
 		t.Errorf("profiles: %+v", list)
 	}
-	if resp, _ := f.get("/sub/" + phone.Token); resp.StatusCode != http.StatusOK || versions(office.Id) != 1 {
+	if resp, _ := f.get(f.path(phone)); resp.StatusCode != http.StatusOK || versions(office.Id) != 1 {
 		t.Errorf("the other profile: %d with %d versions", resp.StatusCode, versions(office.Id))
 	}
 	f.device(office.Id, "电视")
@@ -221,10 +221,10 @@ func TestMissingDatabase(t *testing.T) {
 		t.Errorf("problems: %q", got)
 	}
 	phone := f.device(p.Info.Id, "手机")
-	if resp, body := f.get("/sub/" + phone.Token); resp.StatusCode != http.StatusOK || !strings.Contains(body, "- GEOSITE,cn,DIRECT\n") {
+	if resp, body := f.get(f.path(phone)); resp.StatusCode != http.StatusOK || !strings.Contains(body, "- GEOSITE,cn,DIRECT\n") {
 		t.Errorf("a device got %d %s", resp.StatusCode, body)
 	}
-	if resp, body := f.get("/sub/" + phone.Token + "/geo/geosite"); resp.StatusCode != http.StatusBadGateway || body != "GEO 数据库下载失败：服务器返回 HTTP 404\n" {
+	if resp, body := f.get(f.path(phone) + "/geo/geosite"); resp.StatusCode != http.StatusBadGateway || body != "GEO 数据库下载失败：服务器返回 HTTP 404\n" {
 		t.Errorf("the database: %d %s", resp.StatusCode, body)
 	}
 }
@@ -247,7 +247,7 @@ func TestDatabaseOnItsWay(t *testing.T) {
 	}
 	f.server.patience = time.Minute
 	start := time.Now()
-	resp, _ := f.get("/sub/" + f.device(p.Info.Id, "手机").Token)
+	resp, _ := f.get(f.path(f.device(p.Info.Id, "手机")))
 	if took := time.Since(start); resp.StatusCode != http.StatusOK || took > f.server.patience/2 {
 		t.Errorf("a device got %d after %v", resp.StatusCode, took)
 	}
@@ -272,7 +272,7 @@ func TestOneFileForDevices(t *testing.T) {
 		{phone, "mio.example", "a\"}], x: y #", "http://mio.example"},
 	} {
 		for _, encoding := range []string{"gzip", "identity"} {
-			req, _ := http.NewRequest(http.MethodGet, f.srv.URL+"/sub/"+asked.device.Token, nil)
+			req, _ := http.NewRequest(http.MethodGet, asked.device.Url, nil)
 			req.Host = asked.host
 			req.Header.Set("X-Forwarded-Host", asked.forwarded)
 			req.Header.Set("Accept-Encoding", encoding)
@@ -299,7 +299,7 @@ func TestOneFileForDevices(t *testing.T) {
 			if err := yaml.Unmarshal(body, &read); err != nil {
 				t.Fatalf("%v\n%s", err, body)
 			}
-			want := asked.base + "/sub/" + asked.device.Token + "/geo/geosite"
+			want := asked.base + f.path(asked.device) + "/geo/geosite"
 			if read.Databases["geosite"] != want || strings.Contains(string(body), geoBase) {
 				t.Errorf("asked at %s: no %s in\n%s", asked.host, want, body)
 			}
@@ -350,7 +350,7 @@ func TestManyDevices(t *testing.T) {
 	for _, name := range []string{"电脑", "平板", "路由器"} {
 		d := f.device(p.Id, name)
 		for range 3 {
-			all.Go(func() { ask("/sub/"+d.Token, "gzip", 5000) })
+			all.Go(func() { ask(f.path(d), "gzip", 5000) })
 		}
 	}
 	all.Wait()
@@ -367,7 +367,7 @@ func TestManyDevices(t *testing.T) {
 		runtime.ReadMemStats(&before)
 		const devices = 50
 		for range devices {
-			all.Go(func() { ask("/sub/"+phone.Token+asked.path, asked.encoding, asked.least) })
+			all.Go(func() { ask(f.path(phone)+asked.path, asked.encoding, asked.least) })
 		}
 		all.Wait()
 		runtime.ReadMemStats(&after)
@@ -399,7 +399,7 @@ func TestLibraryChangesMeanwhile(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if text, err := io.ReadAll(fileFor(file, "https://mio.test", "x").Plain()); err != nil || !strings.Contains(string(text), now) {
+		if text, err := io.ReadAll(fileFor(file, "https://mio.test/sub/x").Plain()); err != nil || !strings.Contains(string(text), now) {
 			t.Fatalf("devices get what is gone:\n%s", text)
 		}
 	}

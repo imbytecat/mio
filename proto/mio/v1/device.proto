@@ -4,18 +4,18 @@ package mio.v1;
 
 import "mio/v1/session.proto";
 
-// The devices that get their configs from Mio, over HTTP with a token of
-// their own. Whoever has a token can read a config with everything in it, so
-// treat all responses containing one as sensitive.
+// The devices that get their configs from Mio, each at an address of its own.
+// Whoever knows one can read a config with everything in it, so treat all
+// responses containing one as sensitive.
 service DeviceService {
   rpc ListDevices(ListDevicesRequest) returns (ListDevicesResponse);
   // Publishes the profile if it never was, so that the device has something to
   // get. Fails like Publish when that is not possible.
   rpc CreateDevice(CreateDeviceRequest) returns (CreateDeviceResponse);
   // Replaces the name and the profile, which is published like for a new
-  // device. The token stays, so the device needs no change.
+  // device. The address stays, so the device needs no change.
   rpc UpdateDevice(UpdateDeviceRequest) returns (UpdateDeviceResponse);
-  // Gives the device a new token. The old one stops working at once.
+  // Gives the device a new address. The old one stops working at once.
   rpc RotateDevice(RotateDeviceRequest) returns (RotateDeviceResponse);
   rpc DeleteDevice(DeleteDeviceRequest) returns (DeleteDeviceResponse);
   rpc ListVisits(ListVisitsRequest) returns (ListVisitsResponse);
@@ -25,9 +25,10 @@ message Device {
   string id = 1;
   string name = 2;
   string profile_id = 3;
-  string token = 4;
+  // Where it gets its config.
+  string url = 4;
   int64 created = 5;
-  // When and how often it got a config, since it has this token and profile.
+  // When and how often it got a config, since it has this address and profile.
   int64 last_used = 6;
   int64 uses = 7;
   // The latest request for a config, whether or not it got one.

@@ -46,10 +46,6 @@ export const configFiles: Partial<Record<McpClient, string>> = {
 export const clientOf = (name: string): McpClient =>
   clients.find((c) => name.toLowerCase().includes(c.value))?.value ?? 'claude'
 
-export function mcpEndpoint(origin: string): string {
-  return new URL('/mcp', origin).href
-}
-
 /** What to give to a client so that it uses Mio. */
 export function mcpConfig(client: McpClient, url: string, secret: string): string {
   const headers = { Authorization: 'Bearer ' + secret }

@@ -38,14 +38,18 @@ describe('the ways into a client', () => {
   })
 
   it('show no whole token', () => {
-    const device = { token: 'abc123def' } as Device
-    expect(masked(address, device)).toBe('https://mio.example/sub/abc123…')
+    expect(masked({ url: address } as Device)).toBe('https://mio.example/sub/abc123…')
   })
 
   it('end at this computer when Mio is open at a loopback address', () => {
-    expect(
-      ['localhost', '127.0.0.1', '[::1]', '192.168.1.2', 'mio.example'].map(isLoopback),
-    ).toEqual([true, true, true, false, false])
+    const at = (host: string) => isLoopback(`http://${host}:8787/sub/abc123def`)
+    expect(['localhost', '127.0.0.1', '[::1]', '192.168.1.2', 'mio.example'].map(at)).toEqual([
+      true,
+      true,
+      true,
+      false,
+      false,
+    ])
   })
 })
 

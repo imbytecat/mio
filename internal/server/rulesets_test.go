@@ -87,7 +87,7 @@ rules:
 	f.publish(p.Id, draft.Rev)
 	device := f.device(p.Id, "手机")
 	// Devices get the rules built in, and nothing of where they come from.
-	_, body := f.get("/sub/" + device.Token)
+	_, body := f.get(f.path(device))
 	for _, want := range []string{"- +.ads.example\n", "- IP-CIDR,10.0.0.0/8,no-resolve\n", "- RULE-SET,lan,DIRECT\n"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("compiled config lacks %q:\n%s", want, body)
@@ -109,7 +109,7 @@ rules:
 	if manual.Spec.Name != "内网" || manual.Users[0] != "家里" {
 		t.Errorf("update: %v", manual)
 	}
-	if _, body := f.get("/sub/" + device.Token); !strings.Contains(body, "- +.home.arpa\n") || strings.Contains(body, "10.0.0.0/8") {
+	if _, body := f.get(f.path(device)); !strings.Contains(body, "- +.home.arpa\n") || strings.Contains(body, "10.0.0.0/8") {
 		t.Errorf("edited set not compiled:\n%s", body)
 	}
 	ads.Name = "国内 IP"

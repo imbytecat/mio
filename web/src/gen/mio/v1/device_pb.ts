@@ -12,7 +12,7 @@ import type { Message, UnknownEnum } from "@bufbuild/protobuf";
  * Describes the file mio/v1/device.proto.
  */
 export const file_mio_v1_device: GenFile = /*@__PURE__*/
-  fileDesc("ChNtaW8vdjEvZGV2aWNlLnByb3RvEgZtaW8udjEimgEKBkRldmljZRIKCgJpZBgBIAEoCRIMCgRuYW1lGAIgASgJEhIKCnByb2ZpbGVfaWQYAyABKAkSDQoFdG9rZW4YBCABKAkSDwoHY3JlYXRlZBgFIAEoAxIRCglsYXN0X3VzZWQYBiABKAMSDAoEdXNlcxgHIAEoAxIhCgpsYXN0X3Zpc2l0GAggASgLMg0ubWlvLnYxLlZpc2l0IpIBCgVWaXNpdBIKCgJhdBgBIAEoAxIKCgJpcBgCIAEoCRIiCgZjbGllbnQYAyABKAsyEi5taW8udjEuQ2xpZW50SW5mbxIfCgRraW5kGAQgASgOMhEubWlvLnYxLlZpc2l0S2luZBIMCgRuYW1lGAUgASgJEg8KB3ZlcnNpb24YBiABKAUSDQoFZXJyb3IYByABKAkiKAoSTGlzdERldmljZXNSZXF1ZXN0EhIKCnByb2ZpbGVfaWQYASABKAkiNgoTTGlzdERldmljZXNSZXNwb25zZRIfCgdkZXZpY2VzGAEgAygLMg4ubWlvLnYxLkRldmljZSI3ChNDcmVhdGVEZXZpY2VSZXF1ZXN0EgwKBG5hbWUYASABKAkSEgoKcHJvZmlsZV9pZBgCIAEoCSI2ChRDcmVhdGVEZXZpY2VSZXNwb25zZRIeCgZkZXZpY2UYASABKAsyDi5taW8udjEuRGV2aWNlIkMKE1VwZGF0ZURldmljZVJlcXVlc3QSCgoCaWQYASABKAkSDAoEbmFtZRgCIAEoCRISCgpwcm9maWxlX2lkGAMgASgJIjYKFFVwZGF0ZURldmljZVJlc3BvbnNlEh4KBmRldmljZRgBIAEoCzIOLm1pby52MS5EZXZpY2UiIQoTUm90YXRlRGV2aWNlUmVxdWVzdBIKCgJpZBgBIAEoCSI2ChRSb3RhdGVEZXZpY2VSZXNwb25zZRIeCgZkZXZpY2UYASABKAsyDi5taW8udjEuRGV2aWNlIiEKE0RlbGV0ZURldmljZVJlcXVlc3QSCgoCaWQYASABKAkiFgoURGVsZXRlRGV2aWNlUmVzcG9uc2UiJgoRTGlzdFZpc2l0c1JlcXVlc3QSEQoJZGV2aWNlX2lkGAEgASgJIjMKEkxpc3RWaXNpdHNSZXNwb25zZRIdCgZ2aXNpdHMYASADKAsyDS5taW8udjEuVmlzaXQqUgoJVmlzaXRLaW5kEhoKFlZJU0lUX0tJTkRfVU5TUEVDSUZJRUQQABIVChFWSVNJVF9LSU5EX0NPTkZJRxABEhIKDlZJU0lUX0tJTkRfR0VPEAIyyAMKDURldmljZVNlcnZpY2USRgoLTGlzdERldmljZXMSGi5taW8udjEuTGlzdERldmljZXNSZXF1ZXN0GhsubWlvLnYxLkxpc3REZXZpY2VzUmVzcG9uc2USSQoMQ3JlYXRlRGV2aWNlEhsubWlvLnYxLkNyZWF0ZURldmljZVJlcXVlc3QaHC5taW8udjEuQ3JlYXRlRGV2aWNlUmVzcG9uc2USSQoMVXBkYXRlRGV2aWNlEhsubWlvLnYxLlVwZGF0ZURldmljZVJlcXVlc3QaHC5taW8udjEuVXBkYXRlRGV2aWNlUmVzcG9uc2USSQoMUm90YXRlRGV2aWNlEhsubWlvLnYxLlJvdGF0ZURldmljZVJlcXVlc3QaHC5taW8udjEuUm90YXRlRGV2aWNlUmVzcG9uc2USSQoMRGVsZXRlRGV2aWNlEhsubWlvLnYxLkRlbGV0ZURldmljZVJlcXVlc3QaHC5taW8udjEuRGVsZXRlRGV2aWNlUmVzcG9uc2USQwoKTGlzdFZpc2l0cxIZLm1pby52MS5MaXN0VmlzaXRzUmVxdWVzdBoaLm1pby52MS5MaXN0VmlzaXRzUmVzcG9uc2VCfQoKY29tLm1pby52MUILRGV2aWNlUHJvdG9QAVopZ2l0aHViLmNvbS9pbWJ5dGVjYXQvbWlvL2dlbi9taW8vdjE7bWlvdjGiAgNNWFiqAgZNaW8uVjHKAgZNaW9cVjHiAhJNaW9cVjFcR1BCTWV0YWRhdGHqAgdNaW86OlYxYgZwcm90bzM", [file_mio_v1_session]);
+  fileDesc("ChNtaW8vdjEvZGV2aWNlLnByb3RvEgZtaW8udjEimAEKBkRldmljZRIKCgJpZBgBIAEoCRIMCgRuYW1lGAIgASgJEhIKCnByb2ZpbGVfaWQYAyABKAkSCwoDdXJsGAQgASgJEg8KB2NyZWF0ZWQYBSABKAMSEQoJbGFzdF91c2VkGAYgASgDEgwKBHVzZXMYByABKAMSIQoKbGFzdF92aXNpdBgIIAEoCzINLm1pby52MS5WaXNpdCKSAQoFVmlzaXQSCgoCYXQYASABKAMSCgoCaXAYAiABKAkSIgoGY2xpZW50GAMgASgLMhIubWlvLnYxLkNsaWVudEluZm8SHwoEa2luZBgEIAEoDjIRLm1pby52MS5WaXNpdEtpbmQSDAoEbmFtZRgFIAEoCRIPCgd2ZXJzaW9uGAYgASgFEg0KBWVycm9yGAcgASgJIigKEkxpc3REZXZpY2VzUmVxdWVzdBISCgpwcm9maWxlX2lkGAEgASgJIjYKE0xpc3REZXZpY2VzUmVzcG9uc2USHwoHZGV2aWNlcxgBIAMoCzIOLm1pby52MS5EZXZpY2UiNwoTQ3JlYXRlRGV2aWNlUmVxdWVzdBIMCgRuYW1lGAEgASgJEhIKCnByb2ZpbGVfaWQYAiABKAkiNgoUQ3JlYXRlRGV2aWNlUmVzcG9uc2USHgoGZGV2aWNlGAEgASgLMg4ubWlvLnYxLkRldmljZSJDChNVcGRhdGVEZXZpY2VSZXF1ZXN0EgoKAmlkGAEgASgJEgwKBG5hbWUYAiABKAkSEgoKcHJvZmlsZV9pZBgDIAEoCSI2ChRVcGRhdGVEZXZpY2VSZXNwb25zZRIeCgZkZXZpY2UYASABKAsyDi5taW8udjEuRGV2aWNlIiEKE1JvdGF0ZURldmljZVJlcXVlc3QSCgoCaWQYASABKAkiNgoUUm90YXRlRGV2aWNlUmVzcG9uc2USHgoGZGV2aWNlGAEgASgLMg4ubWlvLnYxLkRldmljZSIhChNEZWxldGVEZXZpY2VSZXF1ZXN0EgoKAmlkGAEgASgJIhYKFERlbGV0ZURldmljZVJlc3BvbnNlIiYKEUxpc3RWaXNpdHNSZXF1ZXN0EhEKCWRldmljZV9pZBgBIAEoCSIzChJMaXN0VmlzaXRzUmVzcG9uc2USHQoGdmlzaXRzGAEgAygLMg0ubWlvLnYxLlZpc2l0KlIKCVZpc2l0S2luZBIaChZWSVNJVF9LSU5EX1VOU1BFQ0lGSUVEEAASFQoRVklTSVRfS0lORF9DT05GSUcQARISCg5WSVNJVF9LSU5EX0dFTxACMsgDCg1EZXZpY2VTZXJ2aWNlEkYKC0xpc3REZXZpY2VzEhoubWlvLnYxLkxpc3REZXZpY2VzUmVxdWVzdBobLm1pby52MS5MaXN0RGV2aWNlc1Jlc3BvbnNlEkkKDENyZWF0ZURldmljZRIbLm1pby52MS5DcmVhdGVEZXZpY2VSZXF1ZXN0GhwubWlvLnYxLkNyZWF0ZURldmljZVJlc3BvbnNlEkkKDFVwZGF0ZURldmljZRIbLm1pby52MS5VcGRhdGVEZXZpY2VSZXF1ZXN0GhwubWlvLnYxLlVwZGF0ZURldmljZVJlc3BvbnNlEkkKDFJvdGF0ZURldmljZRIbLm1pby52MS5Sb3RhdGVEZXZpY2VSZXF1ZXN0GhwubWlvLnYxLlJvdGF0ZURldmljZVJlc3BvbnNlEkkKDERlbGV0ZURldmljZRIbLm1pby52MS5EZWxldGVEZXZpY2VSZXF1ZXN0GhwubWlvLnYxLkRlbGV0ZURldmljZVJlc3BvbnNlEkMKCkxpc3RWaXNpdHMSGS5taW8udjEuTGlzdFZpc2l0c1JlcXVlc3QaGi5taW8udjEuTGlzdFZpc2l0c1Jlc3BvbnNlQn0KCmNvbS5taW8udjFCC0RldmljZVByb3RvUAFaKWdpdGh1Yi5jb20vaW1ieXRlY2F0L21pby9nZW4vbWlvL3YxO21pb3YxogIDTVhYqgIGTWlvLlYxygIGTWlvXFYx4gISTWlvXFYxXEdQQk1ldGFkYXRh6gIHTWlvOjpWMWIGcHJvdG8z", [file_mio_v1_session]);
 
 /**
  * @generated from message mio.v1.Device
@@ -34,9 +34,11 @@ export type Device = Message<"mio.v1.Device"> & {
   profileId: string;
 
   /**
-   * @generated from field: string token = 4;
+   * Where it gets its config.
+   *
+   * @generated from field: string url = 4;
    */
-  token: string;
+  url: string;
 
   /**
    * @generated from field: int64 created = 5;
@@ -44,7 +46,7 @@ export type Device = Message<"mio.v1.Device"> & {
   created: bigint;
 
   /**
-   * When and how often it got a config, since it has this token and profile.
+   * When and how often it got a config, since it has this address and profile.
    *
    * @generated from field: int64 last_used = 6;
    */
@@ -370,9 +372,9 @@ export const VisitKindSchema: GenEnum<VisitKind> = /*@__PURE__*/
   enumDesc(file_mio_v1_device, 0);
 
 /**
- * The devices that get their configs from Mio, over HTTP with a token of
- * their own. Whoever has a token can read a config with everything in it, so
- * treat all responses containing one as sensitive.
+ * The devices that get their configs from Mio, each at an address of its own.
+ * Whoever knows one can read a config with everything in it, so treat all
+ * responses containing one as sensitive.
  *
  * @generated from service mio.v1.DeviceService
  */
@@ -398,7 +400,7 @@ export const DeviceService: GenService<{
   },
   /**
    * Replaces the name and the profile, which is published like for a new
-   * device. The token stays, so the device needs no change.
+   * device. The address stays, so the device needs no change.
    *
    * @generated from rpc mio.v1.DeviceService.UpdateDevice
    */
@@ -408,7 +410,7 @@ export const DeviceService: GenService<{
     output: typeof UpdateDeviceResponseSchema;
   },
   /**
-   * Gives the device a new token. The old one stops working at once.
+   * Gives the device a new address. The old one stops working at once.
    *
    * @generated from rpc mio.v1.DeviceService.RotateDevice
    */

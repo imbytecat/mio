@@ -23,10 +23,9 @@ import (
 // need quotes, so wherever it is in a file, any address can take its place.
 var geoBase = "https://[" + rand.Text() + "]:0/geo"
 
-// fileFor is the file for the device with a token, which reaches Mio at an
-// origin.
-func fileFor(file *stencil.Text, origin, token string) *stencil.Filled {
-	return file.Fill(origin + "/sub/" + token + "/geo")
+// fileFor is the file for the device that gets it at an address.
+func fileFor(file *stencil.Text, address string) *stencil.Filled {
+	return file.Fill(address + "/geo")
 }
 
 // published reads the version of a profile that devices get. They ask for the
@@ -96,8 +95,7 @@ func (s *Server) Compile(ctx context.Context, req *v1.CompileRequest) (*v1.Compi
 	if err != nil {
 		return nil, badRequest(err.Error())
 	}
-	origin, _ := ctx.Value(originKey{}).(string)
-	filled := fileFor(file, origin, "<令牌>")
+	filled := fileFor(file, link(ctx, devicePath("<令牌>")))
 	text, err := io.ReadAll(filled.Plain())
 	return &v1.CompileResponse{Text: string(text), Bytes: int64(filled.Length), Gzip: int64(filled.Compressed)}, err
 }

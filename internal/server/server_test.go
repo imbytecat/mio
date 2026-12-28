@@ -125,7 +125,7 @@ func newFixture(t *testing.T) *fixture {
 	web := fstest.MapFS{"index.html": {Data: []byte("<!doctype html><title>Mio</title>")}, "assets/panel-1a2b.js": {Data: []byte("1")}}
 	f.store = st
 	f.library = library.New(st, upstream.New(ctx, st, &http.Client{Timeout: 5 * time.Second, Transport: offline{}}))
-	f.server = New(ctx, st, f.library, a, web, update.New("dev"))
+	f.server = New(ctx, st, f.library, a, web, update.New("dev"), "")
 	f.srv = httptest.NewServer(f.server.Handler())
 	t.Cleanup(f.srv.Close)
 	jar, _ := cookiejar.New(nil)
@@ -189,6 +189,9 @@ func (f *fixture) jsonRequest(method, body string) *http.Request {
 	req.Header.Set("Connect-Protocol-Version", "1")
 	return req
 }
+
+// path is where a device gets its config from on this server.
+func (f *fixture) path(d *v1.Device) string { return strings.TrimPrefix(d.Url, f.srv.URL) }
 
 func (f *fixture) get(path string) (*http.Response, string) {
 	f.t.Helper()
@@ -473,7 +476,7 @@ rules: ['RULE-SET,广告,REJECT', 'MATCH,HK']
 	device := f.device(p.Id, "手机")
 	// Devices get the config compiled: subscriptions and rule lists built
 	// in, upstream addresses and credentials kept here.
-	resp, body := f.get("/sub/" + device.Token)
+	resp, body := f.get(f.path(device))
 	if resp.StatusCode != 200 || !strings.Contains(body, "type: inline") || !strings.Contains(body, "proxies: [HK 01]") ||
 		!strings.Contains(body, "- +.ads.example\n") ||
 		strings.Contains(body, "secret") || strings.Contains(body, f.upstream.URL) {
@@ -489,13 +492,13 @@ rules: ['RULE-SET,广告,REJECT', 'MATCH,HK']
 		t.Errorf("usage header: %q", resp.Header.Get("Subscription-Userinfo"))
 	}
 	// Geo databases come from Mio's copy.
-	if !strings.Contains(body, "  geosite: "+f.srv.URL+"/sub/"+device.Token+"/geo/geosite\n") {
+	if !strings.Contains(body, "  geosite: "+device.Url+"/geo/geosite\n") {
 		t.Errorf("geox-url:\n%s", body)
 	}
-	if resp, body := f.get("/sub/" + device.Token + "/geo/geosite"); resp.StatusCode != 200 || body != string(siteDatabase) || resp.Header.Get("ETag") == "" {
+	if resp, body := f.get(f.path(device) + "/geo/geosite"); resp.StatusCode != 200 || body != string(siteDatabase) || resp.Header.Get("ETag") == "" {
 		t.Errorf("geosite: %d %q %v", resp.StatusCode, body, resp.Header)
 	}
-	if resp, _ := f.get("/sub/" + device.Token + "/geo/" + strings.Repeat("x", 4000)); resp.StatusCode != 404 {
+	if resp, _ := f.get(f.path(device) + "/geo/" + strings.Repeat("x", 4000)); resp.StatusCode != 404 {
 		t.Errorf("unknown database: %d", resp.StatusCode)
 	}
 	visits := call(f, f.ListVisits, &v1.ListVisitsRequest{DeviceId: device.Id}).Visits
@@ -513,7 +516,7 @@ rules: ['RULE-SET,广告,REJECT', 'MATCH,HK']
 	// What changes in the library reaches devices without publishing.
 	f.moreAds.Store(true)
 	call(f, f.RefreshRuleSet, &v1.RefreshRuleSetRequest{Id: f.ads})
-	if _, body := f.get("/sub/" + device.Token); !strings.Contains(body, "+.new-ads.example") {
+	if _, body := f.get(f.path(device)); !strings.Contains(body, "+.new-ads.example") {
 		t.Errorf("not compiled again after a download changed:\n%s", body)
 	}
 
@@ -527,24 +530,24 @@ rules: ['RULE-SET,广告,REJECT', 'MATCH,HK']
 	}
 	draft = f.draft(p.Id, draft.Rev, text)
 	f.draft(p.Id, draft.Rev, text+"# 草稿\n")
-	if _, body = f.get("/sub/" + device.Token); strings.Contains(body, "# 草稿") {
+	if _, body = f.get(f.path(device)); strings.Contains(body, "# 草稿") {
 		t.Error("draft leaked to devices")
 	}
 
 	rotated := call(f, f.RotateDevice, &v1.RotateDeviceRequest{Id: device.Id}).Device
-	if resp, body := f.get("/sub/" + device.Token); resp.StatusCode != 404 || !strings.Contains(body, "配置链接无效") {
+	if resp, body := f.get(f.path(device)); resp.StatusCode != 404 || !strings.Contains(body, "配置链接无效") {
 		t.Errorf("old token after rotation: %d %s", resp.StatusCode, body)
 	}
-	if resp, _ := f.get("/sub/" + rotated.Token); resp.StatusCode != 200 {
+	if resp, _ := f.get(f.path(rotated)); resp.StatusCode != 200 {
 		t.Errorf("new token: %d", resp.StatusCode)
 	}
 
 	spare := f.device(p.Id, "x")
-	if resp, _ := f.get("/sub/" + spare.Token); resp.StatusCode != 200 {
+	if resp, _ := f.get(f.path(spare)); resp.StatusCode != 200 {
 		t.Errorf("another device: %d", resp.StatusCode)
 	}
 	call(f, f.DeleteDevice, &v1.DeleteDeviceRequest{Id: spare.Id})
-	if resp, _ := f.get("/sub/" + spare.Token); resp.StatusCode != 404 {
+	if resp, _ := f.get(f.path(spare)); resp.StatusCode != 404 {
 		t.Errorf("deleted device: %d", resp.StatusCode)
 	}
 }
@@ -686,7 +689,7 @@ func TestPublishedProblems(t *testing.T) {
 	}
 	call(f, f.DeleteProfile, &v1.DeleteProfileRequest{Id: other.Id})
 	// Devices have not lost what is still there.
-	if resp, body := f.get("/sub/" + f.device(p.Id, "手机").Token); resp.StatusCode != http.StatusOK || !strings.Contains(body, "{name: P, type: select, proxies: [乙]}") {
+	if resp, body := f.get(f.path(f.device(p.Id, "手机"))); resp.StatusCode != http.StatusOK || !strings.Contains(body, "{name: P, type: select, proxies: [乙]}") {
 		t.Errorf("%d\n%s", resp.StatusCode, body)
 	}
 	draft = f.draft(p.Id, draft.Rev, "rules:\n  - MATCH,DIRECT\n")
@@ -781,9 +784,80 @@ func TestPanelAndHeaders(t *testing.T) {
 			t.Errorf("%s: %d", path, resp.StatusCode)
 		}
 	}
-	other := New(t.Context(), nil, nil, nil, fstest.MapFS{"index.html": {Data: []byte("<title>Mio</title>")}}, nil)
+	other := New(t.Context(), nil, nil, nil, fstest.MapFS{"index.html": {Data: []byte("<title>Mio</title>")}}, nil, "")
 	if resp, _ := f.get("/api/nothing"); resp.Header.Get("Mio-Panel") != f.server.panel || f.server.panel == other.panel {
 		t.Errorf("which panel there is: %v, another one: %s", resp.Header, other.panel)
+	}
+}
+
+func TestParseAddress(t *testing.T) {
+	for given, want := range map[string]string{
+		"":                           "",
+		"https://mio.example.com":    "https://mio.example.com",
+		"https://Mio.Example.com/":   "https://mio.example.com",
+		"http://192.168.1.2:8787":    "http://192.168.1.2:8787",
+		"http://[fd00::1]:8787":      "http://[fd00::1]:8787",
+		"mio.example.com":            "应该像",
+		"mio.example.com:8787":       "应该像",
+		"ftp://mio.example.com":      "应该像",
+		"https://":                   "应该像",
+		"https://mio.example.com/a":  "应该像",
+		"https://mio.example.com/?a": "应该像",
+		"https://me@mio.example.com": "应该像",
+		"https://mio\"}, x: y":       "应该像",
+	} {
+		got, err := ParseAddress(given)
+		if err != nil {
+			got = err.Error()
+		}
+		if got != want && (want != "应该像" || !strings.Contains(got, want)) {
+			t.Errorf("%q: %q, want %q", given, got, want)
+		}
+	}
+}
+
+// Once someone said where people reach Mio, links begin with that, whoever
+// asks, and a proxy may ask for Mio by any name.
+func TestConfiguredAddress(t *testing.T) {
+	const address = "https://mio.example.org"
+	f := newFixture(t)
+	f.login()
+	p := f.template("家里", "minimal").Info
+	srv := httptest.NewServer(New(t.Context(), f.store, f.library, f.server.auth, f.server.web, f.server.updates, address).Handler())
+	defer srv.Close()
+	client := connect.NewClient(connecthttp.NewTransport(f.client, srv.URL+"/api"))
+
+	device, err := rpc.NewDeviceServiceClient(client).CreateDevice(t.Context(), &v1.CreateDeviceRequest{ProfileId: p.Id, Name: "手机"})
+	if err != nil || !strings.HasPrefix(device.Device.Url, address+"/sub/") {
+		t.Fatalf("%v, %v", device, err)
+	}
+	key, err := rpc.NewMcpKeyServiceClient(client).CreateMcpKey(t.Context(), &v1.CreateMcpKeyRequest{Name: "Codex", Access: v1.McpAccess_MCP_ACCESS_READ, LifetimeDays: new(int32(30)), Scope: &v1.CreateMcpKeyRequest_AllProfiles{AllProfiles: true}})
+	if err != nil || key.Issued.Url != address+"/mcp" {
+		t.Fatalf("%v, %v", key, err)
+	}
+	resp, err := http.Get(srv.URL + strings.TrimPrefix(device.Device.Url, address))
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if n := strings.Count(string(body), device.Device.Url+"/geo/"); n != len(geo.Names) {
+		t.Errorf("%d addresses of databases\n%s", n, body)
+	}
+
+	for origin, want := range map[string]int{address: http.StatusOK, "https://other.example.org": http.StatusForbidden} {
+		req := f.jsonRequest(rpc.SessionServiceGetSessionProcedure, "{}")
+		req.URL.Host = srv.Listener.Addr().String()
+		req.Header.Set("Origin", origin)
+		req.Host = "mio:8787"
+		resp, err := f.client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != want {
+			t.Errorf("a page of %s: %d, want %d", origin, resp.StatusCode, want)
+		}
 	}
 }
 
@@ -811,9 +885,9 @@ rules:
 	draft := f.draft(p.Id, p.DraftRev, text)
 	f.publish(p.Id, draft.Rev)
 	device := f.device(p.Id, "手机")
-	header := func(token string) string {
+	header := func(d *v1.Device) string {
 		t.Helper()
-		resp, body := f.get("/sub/" + token)
+		resp, body := f.get(f.path(d))
 		if resp.StatusCode != http.StatusOK {
 			t.Fatalf("%d %s", resp.StatusCode, body)
 		}
@@ -837,7 +911,7 @@ rules:
 		{"sum", sum, "upload=11; download=22; total=150; expire=4000000000"},
 	} {
 		call(f, f.SetProfileUsage, &v1.SetProfileUsageRequest{Id: p.Id, Usage: c.choice})
-		if got := header(device.Token); got != c.want {
+		if got := header(device); got != c.want {
 			t.Errorf("%s: %q, want %q", c.name, got, c.want)
 		}
 		if got := call(f, f.GetProfile, &v1.GetProfileRequest{Id: p.Id}).Profile.Info.Usage; !proto.Equal(got, c.choice) {
