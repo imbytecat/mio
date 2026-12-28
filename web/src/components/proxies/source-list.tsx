@@ -171,6 +171,7 @@ function Row({
     (d) => d.fix !== 'adopt' && d.code !== 'unused-source' && !isAbsence(d),
   )
   const remote = source?.kind === 'subscription'
+  const failing = remote && unavailable(state)
   const inline = provider.id === null
   const menu = (items?: ReactNode) => (
     <MoreMenu label={`管理“${name}”`}>
@@ -191,6 +192,7 @@ function Row({
       data-provider={name}
       className={dragging ? DRAGGED : ''}
       lead={sortable && <Grip grip={grip} label={`调整“${name}”的顺序`} />}
+      stacked={failing}
       icon={!source ? CircleDashedIcon : source.kind === 'subscription' ? GlobeIcon : ServerIcon}
       name={name}
       marks={
@@ -218,11 +220,16 @@ function Row({
       actions={
         source ? (
           <>
-            {remote && unavailable(state) && (
-              <Button variant="outline" size="sm" disabled={busy} onClick={onRefresh}>
-                <RefreshCwIcon className={busy ? 'animate-spin' : ''} />
-                重试
-              </Button>
+            {failing && (
+              <div className="flex flex-1 gap-2 pr-1">
+                <Button variant="outline" size="sm" disabled={busy} onClick={onRefresh}>
+                  <RefreshCwIcon className={busy ? 'animate-spin' : ''} />
+                  重试
+                </Button>
+                <Button variant="outline" size="sm" onClick={() => onEditSource(source)}>
+                  修改链接
+                </Button>
+              </div>
             )}
             {menu(
               <>

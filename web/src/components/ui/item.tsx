@@ -136,7 +136,7 @@ export function Item({
           <div
             className={cn(
               '-mr-1 flex shrink-0 items-center gap-0.5',
-              stacked && 'max-sm:mr-0 max-sm:w-full max-sm:pl-12',
+              stacked && ['max-sm:mr-0 max-sm:w-full', lead ? 'max-sm:pl-17' : 'max-sm:pl-12'],
             )}
           >
             {actions}
