@@ -7,12 +7,10 @@ import (
 	"runtime"
 )
 
-// replace puts a program in the place of another, which stays next to it as
-// .old. Whenever the computer goes down, one of the two is there in full.
+// replace puts a program that is on the disk in the place of another, which
+// stays next to it as .old. Whenever the computer goes down, one of the two is
+// there in full.
 func replace(program, path string) error {
-	if err := flush(program, os.O_RDWR); err != nil {
-		return err
-	}
 	old := path + ".old"
 	os.Remove(old)
 	if runtime.GOOS == "windows" {
@@ -38,7 +36,7 @@ func replace(program, path string) error {
 	if err := os.Rename(program, path); err != nil {
 		return err
 	}
-	return flush(filepath.Dir(path), os.O_RDONLY)
+	return flush(filepath.Dir(path))
 }
 
 func duplicate(from, to string) error {
@@ -61,13 +59,12 @@ func duplicate(from, to string) error {
 	return err
 }
 
-// flush has what was written to a file, or which files a directory has, reach
-// the disk.
-func flush(path string, flag int) error {
-	f, err := os.OpenFile(path, flag, 0)
+// flush has which files a directory has reach the disk.
+func flush(dir string) error {
+	d, err := os.Open(dir)
 	if err != nil {
 		return err
 	}
-	defer f.Close()
-	return f.Sync()
+	defer d.Close()
+	return d.Sync()
 }

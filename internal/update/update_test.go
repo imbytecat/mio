@@ -304,6 +304,26 @@ func TestReplace(t *testing.T) {
 	}
 }
 
+// A program that was tried a moment ago can still count as running, as long as
+// anything on the computer looks at its process.
+func TestReplaceWithBusyProgram(t *testing.T) {
+	running, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	program, path := filepath.Join(dir, "next"), filepath.Join(dir, "mio")
+	if err := os.Link(running, program); err != nil {
+		t.Skip(err)
+	}
+	if err := os.WriteFile(path, nil, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := replace(program, path); err != nil {
+		t.Error(err)
+	}
+}
+
 func TestInstallAndSignal(t *testing.T) {
 	m := withProgram(t, "6.0.0", 0).manager(t, "5.0.0")
 	m.args = []string{"-data", "my data"}

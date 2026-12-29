@@ -231,8 +231,8 @@ func (m *Manager) install(b bundle) error {
 	return nil
 }
 
-// fetch downloads the program of a release, to a directory of its own next to
-// the one it is going to replace.
+// fetch downloads the program of a release to the disk, to a directory of its
+// own next to the one it is going to replace.
 func (m *Manager) fetch(b bundle, program string) error {
 	dir := filepath.Dir(program)
 	// An update may have been interrupted.
@@ -260,7 +260,7 @@ func (m *Manager) fetch(b bundle, program string) error {
 		return err
 	}
 	_, err = io.Copy(out, content)
-	return errors.Join(err, out.Close())
+	return errors.Join(err, out.Sync(), out.Close())
 }
 
 // verify asks a program for its version, then whether it can start with the
