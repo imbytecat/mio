@@ -1,0 +1,19 @@
+mixed-port: 7890
+mode: rule
+log-level: info
+geox-url:
+  geoip: http://mio.example/sub/QV3PEHAVXJWAHZHBJREPOI5C4A/geo/geoip
+  geosite: http://mio.example/sub/QV3PEHAVXJWAHZHBJREPOI5C4A/geo/geosite
+  mmdb: http://mio.example/sub/QV3PEHAVXJWAHZHBJREPOI5C4A/geo/mmdb
+  asn: http://mio.example/sub/QV3PEHAVXJWAHZHBJREPOI5C4A/geo/asn
+proxies:
+  - {name: 🇭🇰 机场 HK 1 专线, type: ss, server: 1.1.1.1, port: 8388, cipher: aes-128-gcm, password: x, tfo: false, udp: true}
+  - {name: 🇺🇸 机场 US 1 专线, type: ss, server: 2.2.2.2, port: 8388, cipher: aes-128-gcm, password: x, tfo: false, udp: true}
+  - {name: 回家, type: socks5, server: home.example.net, port: 1080, password: "1234", username: me}
+  - {name: 落地, type: trojan, server: 192.0.2.4, port: 443, dialer-proxy: 回家, password: pw}
+proxy-groups:
+  - name: 🚀 节点选择
+    type: select
+    proxies: [🇭🇰 机场 HK 1 专线, 🇺🇸 机场 US 1 专线, 回家, 落地]
+rules:
+  - MATCH,🚀 节点选择

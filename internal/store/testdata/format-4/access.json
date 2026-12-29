@@ -1,0 +1,14 @@
+{
+  "Password": "correct horse",
+  "Session": "MreFXVh4NndRL_tIuURZPMmOn4KHOCh-D5Rd5jT7XE4",
+  "Devices": {
+    "手机": "/sub/QV3PEHAVXJWAHZHBJREPOI5C4A",
+    "电脑": "/sub/F6ASGME2T7ADG4IC2KGYFZGQPW"
+  },
+  "Keys": {
+    "edit": "mio_mcp_jdWF67Z0D_cc6MLCyjA5iZXlIX4PYzkY694APVnh0kw",
+    "inspect": "mio_mcp_hOD-tJ58CnvzCcx3O6g1imSh4jtsMEFF0fBqVF0Mr48",
+    "publish": "mio_mcp_yMXfrhzHVBUCCgFs3oCA-siX2YpcUKkPnIje-ANXxd4",
+    "read": "mio_mcp_MbgOMeQnjmGSdfHteaLqlWlOOZhm8djAgfKFw8ANuSU"
+  }
+}

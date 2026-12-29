@@ -57,11 +57,24 @@ func (s *Store) vacuumInto(name string) (string, error) {
 	path := f.Name()
 	f.Close()
 	// VACUUM INTO accepts an empty file and reads one snapshot, even in WAL mode.
-	if _, err := s.db.Exec(`VACUUM INTO ?`, path); err != nil {
+	_, err = s.db.Exec(`VACUUM INTO ?`, path)
+	if err == nil {
+		err = flush(path)
+	}
+	if err != nil {
 		os.Remove(path)
 		return "", err
 	}
 	return path, nil
+}
+
+// flush waits until a file is on the disk, which VACUUM INTO does not.
+func flush(path string) error {
+	f, err := os.OpenFile(path, os.O_WRONLY, 0)
+	if err != nil {
+		return err
+	}
+	return errors.Join(f.Sync(), f.Close())
 }
 
 // Export writes a backup to a new temporary file in the data directory and
@@ -202,7 +215,7 @@ func (s *Store) received(ctx context.Context, r io.Reader) (path string, err err
 // prepareBackup verifies that a file is an intact database of Mio, and
 // converts one of an older Mio.
 func prepareBackup(ctx context.Context, path string) error {
-	db, err := sql.Open("sqlite", dataSource(path, url.Values{"_pragma": {"trusted_schema(0)"}}))
+	db, err := sql.Open("sqlite", dataSource(path, url.Values{"_pragma": {"trusted_schema(0)", "foreign_keys(0)"}}))
 	if err != nil {
 		return Failed(err)
 	}

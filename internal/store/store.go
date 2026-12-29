@@ -57,16 +57,11 @@ func Open(dir string) (*Store, error) {
 	if err := secureFile(path); err != nil {
 		return nil, explained(dir, err)
 	}
-	s, err := openFile(path)
-	if err != nil {
-		return nil, err
-	}
-	removeUnfinished(s.dir)
-	if err := s.upToDate(); err != nil {
-		s.Close()
+	removeUnfinished(filepath.Dir(path))
+	if err := upToDate(path); err != nil {
 		return nil, explained(dir, err)
 	}
-	return s, nil
+	return openFile(path, true)
 }
 
 // OpenShared opens a database that is there, whether or not Mio is running on
@@ -76,7 +71,7 @@ func OpenShared(dir string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	s, err := openFile(path)
+	s, err := openFile(path, true)
 	if err != nil {
 		return nil, err
 	}
@@ -98,7 +93,7 @@ func Check(dir string) error {
 	if err != nil {
 		return err
 	}
-	s, err := openFile(path)
+	s, err := openFile(path, false)
 	if err != nil {
 		return err
 	}
@@ -130,9 +125,10 @@ func existing(dir string) (string, error) {
 	return path, nil
 }
 
-func openFile(path string) (*Store, error) {
+// openFile opens a database. Only to convert it, foreign keys are off.
+func openFile(path string, foreignKeys bool) (*Store, error) {
 	db, err := sql.Open("sqlite", dataSource(path, url.Values{
-		"_pragma": {"busy_timeout(5000)", "journal_mode(WAL)", "foreign_keys(1)"},
+		"_pragma": {"busy_timeout(5000)", "journal_mode(WAL)", fmt.Sprintf("foreign_keys(%t)", foreignKeys)},
 		"_txlock": {"immediate"},
 	}))
 	if err != nil {

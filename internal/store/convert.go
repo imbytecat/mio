@@ -12,8 +12,11 @@ import (
 const oldest = 4
 
 // conversions take a database from one format to the next, the first of them
-// from the oldest. Backups go through them as well. A step that was released
-// stays as it is, whatever becomes of the tables later.
+// from the oldest. Backups go through them as well. A step stays as it is once
+// it was pushed, as every push is released as a nightly.
+//
+// To change a table that others refer to, fill a new one, drop the old one, and
+// only then give the new one its name.
 var conversions = [...]func(*sql.Tx) error{
 	// The store has all tables now, also in a backup, where those that are not
 	// for it are empty. What a key may do has a name instead of a rank.
@@ -97,14 +100,30 @@ func formatOf(q querier) (int, error) {
 	return number, nil
 }
 
-// convert takes a database to the format of today.
+// convert takes a database to the format of today. Its foreign keys have to be
+// off: with a table that is dropped, SQLite would delete all that refers to it.
 func convert(tx *sql.Tx, from int) error {
+	before, err := orphans(tx)
+	if err != nil {
+		return err
+	}
 	for i, step := range conversions[from-oldest:] {
 		if err := step(tx); err != nil {
 			return fmt.Errorf("无法把数据库从格式 %d 升级到 %d：%w", from+i, from+i+1, err)
 		}
 	}
+	if after, err := orphans(tx); err != nil {
+		return err
+	} else if after > before {
+		return fmt.Errorf("无法升级数据库：有 %d 项内容会失去所属的配置或设备", after-before)
+	}
 	return setFormat(tx)
+}
+
+// orphans counts the rows that refer to something that is not there.
+func orphans(tx *sql.Tx) (n int, err error) {
+	err = tx.QueryRow(`SELECT count(*) FROM pragma_foreign_key_check`).Scan(&n)
+	return n, err
 }
 
 func setFormat(tx *sql.Tx) error {
@@ -114,7 +133,12 @@ func setFormat(tx *sql.Tx) error {
 
 // upToDate creates the tables of a new database, and converts an older one. It
 // refuses one it cannot read.
-func (s *Store) upToDate() error {
+func upToDate(path string) error {
+	s, err := openFile(path, false)
+	if err != nil {
+		return err
+	}
+	defer s.Close()
 	from, err := formatOf(s.db)
 	if err != nil || from == format {
 		return err

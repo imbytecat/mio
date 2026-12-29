@@ -69,7 +69,10 @@ type fixture struct {
 // siteDatabase is the GeoSite database f.geosite has the library use.
 var siteDatabase = geotest.GeoSite(map[string][]string{"cn": {"domain:example.cn"}, "openai": {"domain:openai.com", "full:chat.example.com"}})
 
-func newFixture(t *testing.T) *fixture {
+func newFixture(t *testing.T) *fixture { return newFixtureOn(t, t.TempDir()) }
+
+// newFixtureOn goes on with the data in a directory.
+func newFixtureOn(t *testing.T, dir string) *fixture {
 	f := &fixture{t: t}
 	f.upstream = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.hits.Add(1)
@@ -110,7 +113,7 @@ func newFixture(t *testing.T) *fixture {
 	}))
 	t.Cleanup(f.upstream.Close)
 
-	st, err := store.Open(t.TempDir())
+	st, err := store.Open(dir)
 	if err != nil {
 		t.Fatal(err)
 	}

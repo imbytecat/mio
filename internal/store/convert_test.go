@@ -2,17 +2,21 @@ package store
 
 import (
 	"bytes"
-	"context"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
+	"fmt"
 	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
-	"slices"
 	"strings"
 	"testing"
+
+	"github.com/imbytecat/mio/internal/ruleset"
+	"github.com/imbytecat/mio/internal/source"
 )
 
 // layout is what the tables of a database look like.
@@ -25,24 +29,43 @@ func layout(t *testing.T, db *sql.DB) string {
 	return strings.Join(strings.Fields(regexp.MustCompile(`--[^\n]*`).ReplaceAllString(tables, "")), " ")
 }
 
-// A database keeps the tables it was created with. Whoever changes any adds a
-// conversion, so that the databases from before get there too.
-func TestFormatCoversTables(t *testing.T) {
-	sum := sha256.Sum256([]byte(layout(t, open(t).db)))
-	const of, want = 5, "347a6d0a6ea37766"
+// shape is what a type looks like as JSON.
+func shape(of reflect.Type) string {
+	switch of.Kind() {
+	case reflect.Slice, reflect.Map:
+		return of.Kind().String() + " of " + shape(of.Elem())
+	case reflect.Struct:
+		var fields []string
+		for _, field := range reflect.VisibleFields(of) {
+			if name := field.Tag.Get("json"); name != "" && name != "-" {
+				fields = append(fields, name+" "+shape(field.Type))
+			}
+		}
+		return "{" + strings.Join(fields, "; ") + "}"
+	}
+	return of.Kind().String()
+}
+
+// A database keeps the tables and the specs it was created with. Whoever
+// changes any adds a conversion, so that those from before get there too.
+func TestFormatCoversData(t *testing.T) {
+	kept := layout(t, open(t).db) + shape(reflect.TypeFor[source.Spec]()) + shape(reflect.TypeFor[ruleset.Spec]())
+	sum := sha256.Sum256([]byte(kept))
+	const of, want = 5, "333f7c6cc84a5cd8"
 	if got := hex.EncodeToString(sum[:8]); format != of || got != want {
-		t.Errorf("the tables are not those of format %d any more: add a conversion, then expect %q here", of, got)
+		t.Errorf("the tables and specs are not those of format %d any more: add a conversion, then expect %q here", of, got)
 	}
 }
 
-// before is a directory with a database an older Mio left, as testdata has it.
-func before(t *testing.T, name string) string {
+// sample puts a database of a format into a directory, or a backup of it, see
+// TestFormats of internal/server.
+func sample(t *testing.T, number int, name string) (dir string) {
 	t.Helper()
-	text, err := os.ReadFile(filepath.Join("testdata", name+".sql"))
+	text, err := os.ReadFile(filepath.Join("testdata", fmt.Sprintf("format-%d", number), name+".sql"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	dir := t.TempDir()
+	dir = t.TempDir()
 	db, err := sql.Open("sqlite", dataSource(filepath.Join(dir, dbFile), nil))
 	if err != nil {
 		t.Fatal(err)
@@ -54,90 +77,181 @@ func before(t *testing.T, name string) string {
 	return dir
 }
 
-// What Mio 7.1.1 left is all there after an update.
-func TestConvertDatabase(t *testing.T) {
-	var log bytes.Buffer
-	was := slog.Default()
-	slog.SetDefault(slog.New(slog.NewTextHandler(&log, nil)))
-	defer slog.SetDefault(was)
+// contents counts the rows of each table of a database file, and has the format
+// under "".
+func contents(t *testing.T, path string) map[string]int {
+	t.Helper()
+	db, err := sql.Open("sqlite", dataSource(path, nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	rows, err := db.Query(`SELECT name FROM sqlite_schema WHERE type = 'table'`)
+	tables, err := all(rows, err, scanText)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var number int
+	if err := db.QueryRow(`PRAGMA user_version`).Scan(&number); err != nil {
+		t.Fatal(err)
+	}
+	out := map[string]int{"": number}
+	for _, table := range tables {
+		var n int
+		if err := db.QueryRow(`SELECT count(*) FROM "` + table + `"`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		out[table] = n
+	}
+	return out
+}
 
-	dir := before(t, "format-4")
+func eachFormat(t *testing.T, test func(t *testing.T, number int)) {
+	for number := oldest; number <= format; number++ {
+		t.Run(fmt.Sprintf("format-%d", number), func(t *testing.T) { test(t, number) })
+	}
+}
+
+// What any Mio left is all there after an update.
+func TestConvertDatabase(t *testing.T) {
+	eachFormat(t, func(t *testing.T, number int) {
+		var log bytes.Buffer
+		was := slog.Default()
+		slog.SetDefault(slog.New(slog.NewTextHandler(&log, nil)))
+		defer slog.SetDefault(was)
+
+		dir := sample(t, number, "database")
+		path, copied := filepath.Join(dir, dbFile), filepath.Join(dir, "mio-before-update.sqlite")
+		had := contents(t, path)
+		if err := Check(dir); err != nil {
+			t.Errorf("check: %v", err)
+		}
+		if shared, err := OpenShared(dir); err == nil {
+			shared.Close()
+			if number < format {
+				t.Error("a command goes on with a database that was not converted")
+			}
+		}
+		if got := contents(t, path); !maps.Equal(got, had) {
+			t.Errorf("a check changes the database: %v, there was %v", got, had)
+		}
+		// It is converted once.
+		for range 2 {
+			s, err := Open(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got, want := layout(t, s.db), layout(t, open(t).db); got != want {
+				t.Errorf("not like a new database:\n got %s\nwant %s", got, want)
+			}
+			s.Close()
+		}
+		want := maps.Clone(had)
+		want[""] = format
+		if got := contents(t, path); !maps.Equal(got, want) {
+			t.Errorf("there is %v, want %v", got, want)
+		}
+		if n := strings.Count(log.String(), "已升级数据库"); n != min(format-number, 1) {
+			t.Errorf("converted %d times: %s", n, log.String())
+		}
+		if number == format {
+			return
+		}
+		// The copy is what there was, for the Mio from before.
+		if got := contents(t, copied); !maps.Equal(got, had) {
+			t.Errorf("the copy has %v, there was %v", got, had)
+		}
+		if files, _ := filepath.Glob(filepath.Join(dir, "*")); len(files) != 2 {
+			t.Errorf("files: %v", files)
+		}
+	})
+}
+
+func TestConvertBackup(t *testing.T) {
+	eachFormat(t, func(t *testing.T, number int) {
+		s := open(t)
+		data, err := os.ReadFile(filepath.Join(sample(t, number, "backup"), dbFile))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.Restore(t.Context(), bytes.NewReader(data)); err != nil {
+			t.Fatal(err)
+		}
+		converted, err := Open(sample(t, number, "database"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer converted.Close()
+		if got, want := take(t, s), take(t, converted); !reflect.DeepEqual(got, want) {
+			t.Errorf("got %+v\nwant %+v", got, want)
+		}
+	})
+}
+
+// A conversion can replace a table others refer to, but not leave anything
+// behind that belongs to nothing.
+func TestConversionsKeepWhatRefers(t *testing.T) {
+	was := conversions
+	defer func() { conversions = was }()
+	last := len(conversions) - 1
+	// also has the last step do more.
+	also := func(text string) {
+		conversions[last] = func(tx *sql.Tx) error {
+			if err := was[last](tx); err != nil {
+				return err
+			}
+			return statements(text)(tx)
+		}
+	}
+	backup, err := os.ReadFile(filepath.Join(sample(t, format-1, "backup"), dbFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var made string
+	if err := open(t).db.QueryRow(`SELECT sql FROM sqlite_schema WHERE name = 'profiles'`).Scan(&made); err != nil {
+		t.Fatal(err)
+	}
+
+	also(strings.Replace(made, "profiles", "fresh", 1) + `;
+INSERT INTO fresh SELECT * FROM profiles;
+DROP TABLE profiles;
+ALTER TABLE fresh RENAME TO profiles;`)
+	dir := sample(t, format-1, "database")
+	had := contents(t, filepath.Join(dir, dbFile))
 	if err := Check(dir); err != nil {
 		t.Errorf("check: %v", err)
-	}
-	if _, err := OpenShared(dir); err == nil {
-		t.Error("a command goes on with a database that was not converted")
 	}
 	s, err := Open(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, want := layout(t, s.db), layout(t, open(t).db); got != want {
-		t.Errorf("not like a new database:\n got %s\nwant %s", got, want)
+	if got, want := strings.ReplaceAll(layout(t, s.db), `"`, ""), layout(t, open(t).db); got != want {
+		t.Errorf("got %s\nwant %s", got, want)
 	}
-	got := take(t, s)
-	if len(got.Profiles) != 2 || len(got.Sources) != 2 || len(got.RuleSets) != 1 || len(got.Versions[0]) != 1 || len(got.Devices[0]) != 1 {
-		t.Errorf("%+v", got)
-	}
-	if visits, err := s.Visits(got.Devices[0][0].ID); err != nil || len(visits) != 1 {
-		t.Errorf("visits: %v, %v", visits, err)
-	}
-	rows, err := s.db.Query(`SELECT name || ' ' || access || ' ' || coalesce((SELECT name FROM profiles WHERE id = profile), '*') || ' ' || length(digest) FROM mcp_keys ORDER BY rowid`)
-	keys, err := all(rows, err, scanText)
-	if want := []string{"Codex inspect 家里 32", "Claude Code read 家里 32", "Cursor edit 家里 32", "全部 publish * 32"}; err != nil || !slices.Equal(keys, want) {
-		t.Errorf("keys: %q, %v", keys, err)
-	}
-	var kept int
-	if err := s.db.QueryRow(`SELECT (SELECT generation FROM admin) + (SELECT count(*) FROM sessions) + (SELECT count(*) FROM upstream)`).Scan(&kept); err != nil || kept != 3 {
-		t.Errorf("password, session and download: %d, %v", kept, err)
+	if n, err := s.Restore(t.Context(), bytes.NewReader(backup)); err != nil || n.Devices != had["devices"] {
+		t.Errorf("restored %+v of %v, %v", n, had, err)
 	}
 	s.Close()
-	if !strings.Contains(log.String(), "已升级数据库") {
-		t.Errorf("log: %s", log.String())
+	had[""] = format
+	// Backups leave out visits, and with other profiles their keys go.
+	delete(had, "visits")
+	got := contents(t, filepath.Join(dir, dbFile))
+	delete(got, "visits")
+	if !maps.Equal(got, had) {
+		t.Errorf("there is %v, want %v", got, had)
 	}
 
-	// The copy is what there was, for the Mio from before.
-	files, _ := filepath.Glob(filepath.Join(dir, "*"))
-	if len(files) != 2 {
-		t.Errorf("files: %v", files)
+	also(`DELETE FROM profiles`)
+	dir = sample(t, format-1, "database")
+	had = contents(t, filepath.Join(dir, dbFile))
+	_, opened := Open(dir)
+	_, restored := open(t).Restore(t.Context(), bytes.NewReader(backup))
+	for what, err := range map[string]error{"check": Check(dir), "open": opened, "restore": restored} {
+		if err == nil {
+			t.Errorf("%s: loses all profiles", what)
+		}
 	}
-	copied, err := sql.Open("sqlite", dataSource(filepath.Join(dir, "mio-before-update.sqlite"), nil))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer copied.Close()
-	var number, all int
-	if err := copied.QueryRow(`SELECT user_version, (SELECT count(*) FROM sessions) + (SELECT count(*) FROM upstream) + (SELECT count(*) FROM mcp_keys) FROM pragma_user_version`).
-		Scan(&number, &all); err != nil || number != 4 || all != 6 {
-		t.Errorf("the copy: format %d, %d rows, %v", number, all, err)
-	}
-	// It is converted once.
-	if s, err = Open(dir); err != nil {
-		t.Fatal(err)
-	}
-	s.Close()
-	if n := strings.Count(log.String(), "已升级数据库"); n != 1 {
-		t.Errorf("converted %d times", n)
-	}
-}
-
-func TestConvertBackup(t *testing.T) {
-	data, err := os.ReadFile(filepath.Join(before(t, "format-4-backup"), dbFile))
-	if err != nil {
-		t.Fatal(err)
-	}
-	s := open(t)
-	counts, err := s.Restore(context.Background(), bytes.NewReader(data))
-	if want := (Counts{Profiles: 2, Sources: 2, RuleSets: 1, Devices: 2}); err != nil || counts != want {
-		t.Errorf("%+v, %v", counts, err)
-	}
-	converted, err := Open(before(t, "format-4"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer converted.Close()
-	got, want := take(t, s), take(t, converted)
-	if len(got.Profiles) != len(want.Profiles) || got.Drafts[0] != want.Drafts[0] || got.Drafts[1] != want.Drafts[1] {
-		t.Errorf("got %+v\nwant %+v", got, want)
+	if got := contents(t, filepath.Join(dir, dbFile)); !maps.Equal(got, had) {
+		t.Errorf("there is %v after it was refused, there was %v", got, had)
 	}
 }
