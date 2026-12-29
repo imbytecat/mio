@@ -35,7 +35,7 @@ describe('the params of a script', () => {
   })
 
   it('are hidden where they are secret', () => {
-    expect(['password', 'PASS', 'apiKey', 'access_token'].every(isSecret)).toBe(true)
-    expect(['username', 'user', 'region'].some(isSecret)).toBe(false)
+    expect(['password', 'PASS', 'apiKey', 'access_token', 'psk', '密码'].every(isSecret)).toBe(true)
+    expect(['username', 'user', 'region', '地区'].some(isSecret)).toBe(false)
   })
 })

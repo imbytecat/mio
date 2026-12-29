@@ -45,7 +45,8 @@ export const DATA_EXAMPLE = `${ABOUT}function main(content, params) {
 `
 
 /** Whether a param is not for everyone to see, by its name. */
-export const isSecret = (name: string): boolean => /pass|pwd|secret|token|key/i.test(name)
+export const isSecret = (name: string): boolean =>
+  /pass|pwd|psk|secret|token|key|auth|credential|cookie|密码|密钥|口令|令牌/i.test(name)
 
 /** The params to fill in: those a script asks for, in its order, and what is left from another one. */
 export const paramsOf = (asked: string[], filled: Record<string, string>): string[] => [
