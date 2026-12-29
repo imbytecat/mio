@@ -294,6 +294,7 @@ func TestSwitchedOff(t *testing.T) {
 
 	// Nobody waits an hour for what is a week old.
 	e.put("sub", "trojan://secret@jp.example:443#JP\n")
+	free := e.hold("sub")
 	spec.Disabled = false
 	spec.Filter = "nothing"
 	if _, err := l.Sources.Update(t.Context(), src.ID, src.Rev, spec); !errors.As(err, new(Invalid)) {
@@ -304,6 +305,7 @@ func TestSwitchedOff(t *testing.T) {
 	if st := state(); st.Status != Current || st.Count != 2 || !st.Refreshing {
 		t.Errorf("on again: %+v", st)
 	}
+	free()
 	if st := settled(t, state); st.Count != 1 || e.since() != "sub" {
 		t.Errorf("on again, and after that: %+v", st)
 	}
