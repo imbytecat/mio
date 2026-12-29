@@ -1,6 +1,7 @@
 import { ChevronRightIcon } from 'lucide-react'
-import { useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 
+import { scrollTo } from '@/lib/intent'
 import { cn } from '@/lib/utils'
 
 /** Settings that few need, folded away under a line that says what they are. */
@@ -25,11 +26,20 @@ export function Fold({
   const [open, setOpen] = useState(forceOpen)
   // It stays open once that is put right, for whoever is at work in it.
   if (forceOpen && !open) setOpen(true)
+  const fold = useRef<HTMLDivElement>(null)
+  const pressed = useRef(false)
+  // Whoever opens it wants to see what is in it, also at the end of a page.
+  useEffect(() => {
+    if (open && pressed.current) scrollTo(fold.current, 'nearest')
+  }, [open])
   return (
-    <div className={cn('grid grid-cols-1 border-t pt-4', className)}>
+    <div ref={fold} className={cn('grid grid-cols-1 border-t pt-4', className)}>
       <button
         type="button"
-        onClick={() => setOpen(!open)}
+        onClick={() => {
+          pressed.current = true
+          setOpen(!open)
+        }}
         aria-expanded={open}
         className="flex min-w-0 items-center gap-1.5 rounded-sm text-left text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
       >
