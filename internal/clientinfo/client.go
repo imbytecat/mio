@@ -1,5 +1,6 @@
-// Package clientinfo converts an untrusted User-Agent into display metadata.
-// It is deliberately independent of authentication and session identity.
+// Package clientinfo tells whom a request is from: the address it came from, and
+// what its User-Agent says, which is only good for display. Neither has anything
+// to do with who is signed in.
 package clientinfo
 
 import (

@@ -94,7 +94,7 @@ func accessLog(next http.Handler) http.Handler {
 		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
 		next.ServeHTTP(rec, r)
 		slog.Debug("HTTP 请求", "method", r.Method, "path", r.URL.Path, "status", rec.status,
-			"bytes", rec.bytes, "duration", logs.Since(start), "ip", logs.ClientIP(r))
+			"bytes", rec.bytes, "duration", logs.Since(start), "ip", clientinfo.IP(r))
 	})
 }
 

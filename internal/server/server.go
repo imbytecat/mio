@@ -19,6 +19,7 @@ import (
 
 	"github.com/imbytecat/mio/internal/auth"
 	"github.com/imbytecat/mio/internal/cache"
+	"github.com/imbytecat/mio/internal/clientinfo"
 	"github.com/imbytecat/mio/internal/library"
 	"github.com/imbytecat/mio/internal/logs"
 	"github.com/imbytecat/mio/internal/store"
@@ -30,7 +31,7 @@ type Options struct {
 	// Address is where people reach Mio, see ParseAddress; "" when nobody said.
 	Address string
 	// IPHeader is where a proxy or CDN says whom a request is from, see
-	// logs.From.
+	// clientinfo.From.
 	IPHeader string
 }
 
@@ -129,7 +130,7 @@ func (s *Server) Handler() http.Handler {
 		mux.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), addressKey{}, s.reachedAt(r))))
 	})))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		r = logs.From(r, s.IPHeader)
+		r = clientinfo.From(r, s.IPHeader)
 		r.Body = newBody(w, r)
 		answer.ServeHTTP(w, r)
 	})

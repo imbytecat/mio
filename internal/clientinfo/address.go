@@ -1,4 +1,4 @@
-package logs
+package clientinfo
 
 import (
 	"cmp"
@@ -10,9 +10,9 @@ import (
 	"strings"
 )
 
-type clientKey struct{}
+type addressKey struct{}
 
-// From notes in a request whom it is from, for ClientIP. header is where a proxy
+// From notes in a request whom it is from, for IP. header is where a proxy
 // or CDN says so. That has to be one that all requests come through: others
 // could put anything there.
 func From(r *http.Request, header string) *http.Request {
@@ -22,12 +22,12 @@ func From(r *http.Request, header string) *http.Request {
 			ip = addr.String()
 		}
 	}
-	return r.WithContext(context.WithValue(r.Context(), clientKey{}, cmp.Or(ip, nearest(r))))
+	return r.WithContext(context.WithValue(r.Context(), addressKey{}, cmp.Or(ip, nearest(r))))
 }
 
-// ClientIP is the address a request came from.
-func ClientIP(r *http.Request) string {
-	if ip, ok := r.Context().Value(clientKey{}).(string); ok {
+// IP is the address a request came from.
+func IP(r *http.Request) string {
+	if ip, ok := r.Context().Value(addressKey{}).(string); ok {
 		return ip
 	}
 	return nearest(r)

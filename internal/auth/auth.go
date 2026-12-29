@@ -117,7 +117,7 @@ func (a *Auth) Middleware(answer http.Handler) http.Handler {
 	secure.Cookie.Secure = true
 	tls := secure.LoadAndSave(next)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		info := &requestSession{ip: logs.ClientIP(r), agent: clientinfo.Clean(r.UserAgent(), clientinfo.SessionLimit), answer: w.Header(),
+		info := &requestSession{ip: clientinfo.IP(r), agent: clientinfo.Clean(r.UserAgent(), clientinfo.SessionLimit), answer: w.Header(),
 			secure: r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https"}
 		if mark, err := r.Cookie(markCookie); err == nil {
 			info.mark = mark.Value

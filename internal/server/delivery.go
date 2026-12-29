@@ -16,8 +16,8 @@ import (
 	"time"
 
 	v1 "github.com/imbytecat/mio/gen/mio/v1"
+	"github.com/imbytecat/mio/internal/clientinfo"
 	"github.com/imbytecat/mio/internal/geo"
-	"github.com/imbytecat/mio/internal/logs"
 	"github.com/imbytecat/mio/internal/profile"
 	"github.com/imbytecat/mio/internal/store"
 )
@@ -53,12 +53,12 @@ func (s *Server) receive(w http.ResponseWriter, r *http.Request, kind string) (*
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		// A device that still has a deleted or replaced link, or a stranger.
-		s.strangers.Warn("配置链接无效", "ip", logs.ClientIP(r), "client", clientLabel(r))
+		s.strangers.Warn("配置链接无效", "ip", clientinfo.IP(r), "client", clientLabel(r))
 		plainError(w, http.StatusNotFound, "配置链接无效：设备已被删除，或链接已重置")
 	case err != nil:
 		plainError(w, http.StatusInternalServerError, "无法读取数据库")
 	default:
-		return &visitor{s.store, w, r, d, p, store.Visit{Kind: kind, IP: logs.ClientIP(r), Agent: r.UserAgent()}}, true
+		return &visitor{s.store, w, r, d, p, store.Visit{Kind: kind, IP: clientinfo.IP(r), Agent: r.UserAgent()}}, true
 	}
 	return nil, false
 }
