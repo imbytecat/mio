@@ -1,0 +1,42 @@
+import type { LucideIcon } from 'lucide-react'
+import type { ReactNode } from 'react'
+
+import { cn } from '@/lib/utils'
+
+/** One of several things to tick: what it is, and a note about it. */
+export function Check({
+  icon: Icon,
+  label,
+  note,
+  on,
+  onToggle,
+  className,
+}: {
+  icon?: LucideIcon | undefined
+  label: ReactNode
+  note?: ReactNode
+  on: boolean
+  onToggle: (on: boolean) => void
+  className?: string
+}) {
+  return (
+    <label
+      className={cn(
+        'flex min-w-0 flex-1 cursor-pointer items-center gap-3 px-3 py-2.5 text-sm hover:bg-muted/60',
+        className,
+      )}
+    >
+      <input
+        type="checkbox"
+        className="size-4 shrink-0 accent-brand"
+        checked={on}
+        onChange={(e) => onToggle(e.target.checked)}
+      />
+      <span className="flex min-w-0 flex-1 items-center gap-2">
+        {Icon && <Icon className="size-4 shrink-0 text-muted-foreground" />}
+        <span className="truncate">{label}</span>
+      </span>
+      {note && <span className="shrink-0 text-xs text-muted-foreground">{note}</span>}
+    </label>
+  )
+}

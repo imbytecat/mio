@@ -2,8 +2,15 @@
 import type { Diagnostic, SourceState } from './types'
 import { quotedFew } from './utils'
 
+/** How something is that Mio may have a copy of. */
+type State = Pick<SourceState, 'status' | 'refreshing'>
+
+/** The order entries are shown in, wherever that is: what is downloaded, then what is written in Mio. */
+export const downloadsFirst = <T extends { url?: string }>(entries: T[]): T[] =>
+  entries.toSorted((a, b) => Number(!a.url) - Number(!b.url))
+
 /** Whether an entry is being downloaded, for the first time or again. */
-export const downloading = (state: SourceState | undefined): boolean =>
+export const downloading = (state: State | undefined): boolean =>
   state?.status === 'pending' || Boolean(state?.refreshing)
 
 /** Whether there is nothing of an entry, and nothing on its way. */
@@ -14,13 +21,46 @@ export const unavailable = (state: SourceState | undefined): boolean =>
 export const isRead = (state: SourceState): boolean =>
   state.status !== 'pending' && !unavailable(state)
 
+/** How Mio's copy of a download is, as the colour of a dot and in words. */
+export interface Cache {
+  tone: 'green' | 'amber' | 'red' | 'gray' | 'blue'
+  label: string
+  /** It is being downloaded. */
+  busy?: boolean
+}
+
+/** What is said of a copy from before, as the last download failed. */
+export const OUTDATED = '更新失败，仍在使用旧缓存'
+
+/**
+ * How the copy of an entry is. What is written in Mio has none. It can be known to be `busy` before
+ * the server says so.
+ */
+export function cacheOf(
+  { url, state }: { url?: string | undefined; state: State },
+  busy = false,
+): Cache | undefined {
+  if (!url) return undefined
+  if (busy || downloading(state)) return { tone: 'blue', label: '正在下载', busy: true }
+  switch (state.status) {
+    case 'ok':
+      return { tone: 'green', label: '缓存已是最新' }
+    case 'stale':
+      return { tone: 'amber', label: OUTDATED }
+    case 'disabled':
+      return { tone: 'gray', label: '已停用，不再更新' }
+    default:
+      return { tone: 'red', label: '下载失败，没有缓存' }
+  }
+}
+
 /** Whether a subscription says that it is over. */
 export const expired = ({ usage }: SourceState, now = Date.now()): boolean =>
   usage !== undefined && usage.expire > 0 && usage.expire * 1000 < now
 
-/** Whether a problem is only that something is unavailable, which its state tells as well. */
+/** Whether a problem is only that the library has nothing to give, which its state tells as well. */
 export const isAbsence = ({ code }: Diagnostic): boolean =>
-  code === 'unavailable' || code === 'missing-source'
+  ['unavailable', 'missing-source', 'switched-off'].includes(code ?? '')
 
 /** Says which profiles a change to an entry concerns, if any. */
 export const usedBy = (users: string[]): string | undefined =>

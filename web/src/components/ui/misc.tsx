@@ -38,11 +38,38 @@ export function Card({ className, ...props }: ComponentProps<'div'>) {
   )
 }
 
-export type Tone = 'green' | 'amber' | 'red' | 'gray'
+/** On what is switched off, and says where when that is not here. */
+export const Off = ({ children = '已停用' }: { children?: string }) => (
+  <Badge variant="outline">{children}</Badge>
+)
+
+export type Tone = 'green' | 'amber' | 'red' | 'gray' | 'blue'
 
 /** How something is doing, at a glance. */
-export function Dot({ tone }: { tone: Tone }) {
-  return <span className={cn('tone-dot size-1.5 shrink-0 rounded-full', `tone-${tone}`)} />
+export function Dot({
+  tone,
+  label,
+  busy = false,
+  className,
+}: {
+  tone: Tone
+  /** What it means, unless that is said beside it. */
+  label?: string
+  /** Something is underway. */
+  busy?: boolean
+  className?: string
+}) {
+  return (
+    <span
+      {...(label && { role: 'img', 'aria-label': label, title: label })}
+      className={cn(
+        'tone-dot size-1.5 shrink-0 rounded-full',
+        `tone-${tone}`,
+        busy && 'animate-pulse',
+        className,
+      )}
+    />
+  )
 }
 
 /** A faint brand glow behind full-page screens (sign-in, first run). */

@@ -1,11 +1,12 @@
 import { useVirtualizer } from '@tanstack/react-virtual'
-import { ArrowRightIcon, CheckIcon, CircleMinusIcon, RotateCcwIcon } from 'lucide-react'
+import { ArrowRightIcon, PowerIcon, PowerOffIcon } from 'lucide-react'
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 
 import { Button } from '@/components/ui/button'
 import { SearchInput } from '@/components/ui/input'
 import { Segmented, Tooltip, type Option } from '@/components/ui/menu'
-import { Spinner } from '@/components/ui/misc'
+import { Off } from '@/components/ui/misc'
+import { NothingToShow, Preview, PREVIEW_LIST } from '@/components/ui/preview'
 import type { PreviewNode } from '@/lib/types'
 import { cn, finds, formatCount } from '@/lib/utils'
 
@@ -13,12 +14,36 @@ import { typeLabel } from './node'
 
 type Tab = 'all' | 'kept' | 'dropped' | 'renamed'
 
-/** Why a node is left out, see PreviewNode.dropped. */
-const DROP_REASON: Record<NonNullable<PreviewNode['dropped']>, string> = {
+/** The height of a row whose names take one line each. */
+const ROW = 53
+
+/** Why a node is left out, see PreviewNode.dropped, unless it is switched off. */
+const DROP_REASON: Record<Exclude<NonNullable<PreviewNode['dropped']>, 'disabled'>, string> = {
   type: '协议已排除',
-  exclude: '符合排除条件',
-  filter: '不符合保留条件',
+  exclude: '已排除',
+  filter: '不在保留范围内',
   dialer: '前置代理已排除',
+}
+
+/** What comes of a node, unless it is taken as it is. */
+function Outcome({
+  node: { name, original, dropped },
+  busy,
+}: {
+  node: PreviewNode
+  busy: boolean
+}) {
+  if (dropped === 'disabled') return <Off />
+  if (dropped && busy) return <span className="text-xs text-muted-foreground">正在更新…</span>
+  if (dropped) return <span className="text-xs text-warning">{DROP_REASON[dropped]}</span>
+  return (
+    original && (
+      <span className="flex min-w-0 flex-1 items-center gap-2">
+        <ArrowRightIcon className="size-3.5 shrink-0 text-muted-foreground/60" />
+        <span className="min-w-0 font-medium wrap-anywhere text-brand">{name}</span>
+      </span>
+    )
+  )
 }
 
 /** Keep the source order stable while editing. The retained tab follows output order. */
@@ -32,23 +57,27 @@ export function comparisonRows(nodes: PreviewNode[], tab: Tab, search: string) {
   return tab === 'kept' ? rows : rows.sort((a, b) => a.index - b.index)
 }
 
-interface Selection {
-  excluded: (name: string) => boolean
+/** Switches nodes off and on again, by the names they have in their source. */
+export interface Switches {
+  off: (name: string) => boolean
   toggle: (name: string) => void
 }
 
 export function NodeComparison({
   nodes,
   busy,
-  selection,
+  switches,
   message,
   format,
+  none = '还没有节点',
 }: {
   nodes: PreviewNode[]
   busy: boolean
-  selection?: Selection
+  switches?: Switches | undefined
   message?: ReactNode
   format?: string | undefined
+  /** What to say while there are no nodes; nothing when the message says why. */
+  none?: string | undefined
 }) {
   const [tab, setTab] = useState<Tab>('all')
   const [search, setSearch] = useState('')
@@ -73,7 +102,7 @@ export function NodeComparison({
     count: rows.length,
     getScrollElement: () => scroller.current,
     getItemKey: (i) => rows[i]!.index,
-    estimateSize: () => 62,
+    estimateSize: () => ROW,
     overscan: 9,
   })
   const reset = () => scroller.current?.scrollTo({ top: 0 })
@@ -85,95 +114,63 @@ export function NodeComparison({
     const row = `[data-index="${Math.min(pressed.at, rows.length - 1)}"]`
     scroller.current?.querySelector<HTMLElement>(`${row} button`)?.focus()
   }, [rows, pressed])
-  const columns = cn(
-    'grid items-center gap-2 px-3',
-    selection
-      ? 'grid-cols-[minmax(0,1fr)_1rem_minmax(0,1fr)_2rem]'
-      : 'grid-cols-[minmax(0,1fr)_1rem_minmax(0,1fr)]',
-  )
   return (
-    <div className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border bg-card">
-      <div className="grid min-w-0 gap-3 p-3">
-        <div className="flex items-center gap-2">
-          <h3 className="text-sm font-semibold">节点预览</h3>
-          {format && (
-            <span
-              className="truncate text-xs text-muted-foreground"
-              aria-label={'输入格式 · ' + format}
-            >
-              {format}
-            </span>
-          )}
-          {busy && <Spinner className="size-3.5 text-muted-foreground" />}
-          <span className="ml-auto text-xs text-muted-foreground tabular-nums" aria-live="polite">
-            {search.trim()
-              ? '匹配 ' + rows.length + ' 个'
-              : '保留 ' + (nodes.length - dropped) + ' / ' + nodes.length}
-          </span>
-        </div>
-        <SearchInput
-          aria-label="搜索预览节点"
-          placeholder="搜索节点名称、协议或服务器"
-          value={search}
-          onChange={(text) => {
-            setSearch(text)
-            reset()
-          }}
-        />
-        <Segmented
-          size="sm"
-          aria-label="显示哪些节点"
-          className="justify-self-start"
-          value={tab}
-          onChange={(next) => {
-            setTab(next)
-            reset()
-          }}
-          options={options}
-        />
-      </div>
-      {message && (
-        <div className="max-h-32 overflow-auto border-t px-3 py-2 text-xs leading-relaxed">
-          {message}
-        </div>
-      )}
-      <div
-        className={cn(
-          columns,
-          'border-y bg-muted/50 py-2 text-xs font-medium text-muted-foreground',
-        )}
-      >
-        <span>原始名称</span>
-        <span />
-        <span>处理结果</span>
-        {selection && <span className="text-center">操作</span>}
-      </div>
-      <div
-        ref={scroller}
-        aria-busy={busy}
-        className="min-h-0 flex-1 overflow-y-auto overscroll-contain"
-      >
+    <Preview
+      title="节点预览"
+      format={format}
+      busy={busy}
+      count={search.trim() ? `匹配 ${formatCount(rows.length)} 个` : undefined}
+      message={message}
+      controls={
+        nodes.length > 0 && (
+          <>
+            <SearchInput
+              aria-label="搜索预览节点"
+              placeholder="搜索节点名称、协议或服务器"
+              value={search}
+              onChange={(text) => {
+                setSearch(text)
+                reset()
+              }}
+            />
+            <Segmented
+              size="sm"
+              aria-label="显示哪些节点"
+              className="justify-self-start"
+              value={tab}
+              onChange={(next) => {
+                setTab(next)
+                reset()
+              }}
+              options={options}
+            />
+          </>
+        )
+      }
+    >
+      <div ref={scroller} aria-busy={busy} className={PREVIEW_LIST}>
         {rows.length === 0 ? (
-          <div className="grid min-h-20 place-items-center p-5 text-center text-sm text-muted-foreground">
+          <NothingToShow>
             {busy
               ? '正在更新…'
-              : search
-                ? '没有匹配的节点'
-                : tab === 'dropped'
-                  ? '没有排除节点'
-                  : tab === 'renamed'
-                    ? '没有改名的节点'
-                    : tab === 'kept'
-                      ? '没有保留的节点'
-                      : '还没有节点'}
-          </div>
+              : nodes.length === 0
+                ? none
+                : search
+                  ? '没有匹配的节点'
+                  : tab === 'dropped'
+                    ? '没有排除的节点'
+                    : tab === 'renamed'
+                      ? '没有改名的节点'
+                      : '没有保留的节点'}
+          </NothingToShow>
         ) : (
           <div className="relative" style={{ height: virtual.getTotalSize() }}>
             {virtual.getVirtualItems().map((item) => {
               const n = rows[item.index]!
               const original = n.original ?? n.name
-              const manual = selection?.excluded(original)
-              const label = manual ? '取消排除' : '排除此节点'
+              const off = switches?.off(original) ?? false
+              const label = off ? '启用' : '停用'
+              const waiting = pressed?.name === original
               return (
                 <div
                   key={item.key}
@@ -181,52 +178,39 @@ export function NodeComparison({
                   data-index={item.index}
                   data-preview-node={n.index}
                   style={{ transform: 'translateY(' + item.start + 'px)' }}
-                  className={cn(
-                    columns,
-                    'absolute inset-x-0 top-0 min-h-[62px] border-b border-border/65 py-2 text-[13px] leading-5 hover:bg-muted/40',
-                    n.dropped && 'bg-warning/[0.055]',
-                  )}
+                  className="absolute inset-x-0 top-0 flex min-h-13 items-center gap-3 border-b border-border/65 px-3 py-2 text-[13px] leading-5 hover:bg-muted/40"
                 >
-                  <div className="min-w-0">
-                    <p className="wrap-anywhere">{original}</p>
+                  <div className="min-w-0 flex-1">
+                    <p
+                      className={cn('wrap-anywhere', (off || n.dropped) && 'text-muted-foreground')}
+                    >
+                      {original}
+                    </p>
                     <p className="truncate text-xs text-muted-foreground" title={n.server}>
                       {typeLabel(n.type)}
                       {n.udp ? ' · UDP' : ''}
                     </p>
                   </div>
-                  <ArrowRightIcon className="size-3.5 text-muted-foreground/60" />
-                  {n.dropped ? (
-                    <div className="grid gap-0.5">
-                      <span className="text-xs font-medium text-amber-800 dark:text-amber-300">
-                        已排除
-                      </span>
-                      <span className="text-xs text-muted-foreground">
-                        {manual ? '手动排除' : DROP_REASON[n.dropped]}
-                      </span>
-                    </div>
-                  ) : n.original ? (
-                    <span className="font-medium wrap-anywhere text-brand">{n.name}</span>
-                  ) : (
-                    <span className="flex items-center gap-1 text-xs text-muted-foreground">
-                      <CheckIcon className="size-3.5 text-success" />
-                      保留原名
+                  <Outcome node={off ? { ...n, dropped: 'disabled' } : n} busy={busy && waiting} />
+                  {switches && (
+                    <span className="-mr-1 size-8 shrink-0">
+                      {(!n.dropped || off || waiting) && (
+                        <Tooltip content={label}>
+                          <Button
+                            variant="ghost"
+                            size="icon-sm"
+                            className="text-muted-foreground"
+                            aria-label={`${label}“${original}”`}
+                            onClick={() => {
+                              setPressed({ name: original, at: item.index })
+                              switches.toggle(original)
+                            }}
+                          >
+                            {off ? <PowerIcon /> : <PowerOffIcon />}
+                          </Button>
+                        </Tooltip>
+                      )}
                     </span>
-                  )}
-                  {selection && (!n.dropped || manual || pressed?.name === original) && (
-                    <Tooltip content={label}>
-                      <Button
-                        variant="ghost"
-                        size="icon-sm"
-                        className="text-muted-foreground"
-                        aria-label={label + ' ' + original}
-                        onClick={() => {
-                          setPressed({ name: original, at: item.index })
-                          selection.toggle(original)
-                        }}
-                      >
-                        {manual ? <RotateCcwIcon /> : <CircleMinusIcon />}
-                      </Button>
-                    </Tooltip>
                   )}
                 </div>
               )
@@ -234,6 +218,6 @@ export function NodeComparison({
           </div>
         )}
       </div>
-    </div>
+    </Preview>
   )
 }

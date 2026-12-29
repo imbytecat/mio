@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest'
 
 import {
+  cacheOf,
   downloading,
+  downloadsFirst,
   expired,
   isAbsence,
   isHTTP,
@@ -33,6 +35,23 @@ describe('the state of an entry', () => {
     expect(read).toEqual(['ok', 'ok', 'stale'])
   })
 
+  it('is a colour for how old the copy is', () => {
+    const url = 'https://a.example/sub'
+    const toneOf = (more: Partial<SourceState>, busy = false) =>
+      cacheOf({ url, state: state(more) }, busy)?.tone
+    expect(toneOf({ status: 'ok' })).toBe('green')
+    expect(toneOf({ status: 'stale' })).toBe('amber')
+    expect(toneOf({ status: 'error' })).toBe('red')
+    expect(toneOf({ status: 'disabled' })).toBe('gray')
+    // What is on its way tells more than what there is.
+    expect(toneOf({ status: 'pending' })).toBe('blue')
+    expect(toneOf({ status: 'stale', refreshing: true })).toBe('blue')
+    expect(toneOf({ status: 'error' }, true)).toBe('blue')
+    // What is written in Mio has no copy.
+    expect(cacheOf({ state: state({ status: 'local' }) })).toBeUndefined()
+    expect(cacheOf({ state: state({ status: 'local' }) }, true)).toBeUndefined()
+  })
+
   it('tells when a subscription is over', () => {
     const until = (expire: number) =>
       state({ usage: { expire } as NonNullable<SourceState['usage']> })
@@ -44,12 +63,9 @@ describe('the state of an entry', () => {
 
   it('knows the problems it tells as well', () => {
     const problem = (code: string) => isAbsence({ code } as Diagnostic)
-    expect(['unavailable', 'missing-source', 'empty', ''].map(problem)).toEqual([
-      true,
-      true,
-      false,
-      false,
-    ])
+    for (const code of ['unavailable', 'missing-source', 'switched-off'])
+      expect(problem(code)).toBe(true)
+    for (const code of ['unused-source', '']) expect(problem(code)).toBe(false)
   })
 })
 
@@ -58,6 +74,11 @@ describe('an entry', () => {
     expect(usedBy([])).toBeUndefined()
     expect(usedBy(['家'])).toBe('“家”正在使用，保存后生效。')
     expect(usedBy(['家', '公司'])).toContain('对它们都生效')
+  })
+
+  it('is listed below those that are downloaded when it is written in Mio', () => {
+    const entries = [{ id: 1 }, { id: 2, url: 'https://a.example' }, { id: 3 }, { id: 4, url: 'b' }]
+    expect(downloadsFirst(entries).map(({ id }) => id)).toEqual([2, 4, 1, 3])
   })
 
   it('has addresses to download from', () => {

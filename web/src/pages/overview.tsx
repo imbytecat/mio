@@ -1,23 +1,16 @@
 import { useQuery } from '@tanstack/react-query'
-import {
-  ArrowRightIcon,
-  GlobeIcon,
-  PlusIcon,
-  QrCodeIcon,
-  RocketIcon,
-  ServerIcon,
-} from 'lucide-react'
+import { ArrowRightIcon, PlusIcon, QrCodeIcon, RocketIcon } from 'lucide-react'
 import { useMemo, useState, type ReactNode } from 'react'
 import { Link } from 'wouter'
 import { navigate } from 'wouter/use-browser-location'
 
-import { DeviceStatus } from '@/components/devices/device-item'
+import { DeviceItem } from '@/components/devices/device-item'
 import { DeviceDialogs, type About } from '@/components/devices/dialogs'
-import { iconOf, newDevice } from '@/components/devices/model'
+import { newDevice } from '@/components/devices/model'
 import { Notice } from '@/components/form/fields'
 import { memberCount } from '@/components/groups/model'
-import { kindOf, providersOf } from '@/components/library/model'
-import { StatusText, UsageBlock } from '@/components/library/source-status'
+import { iconOf, providersOf } from '@/components/library/model'
+import { offMark, StatusText, Usage } from '@/components/library/source-status'
 import { DraftPreviewButton } from '@/components/output-preview'
 import { DiagnosticList, goTo, levelOf, messagesOf, useProblems } from '@/components/problems'
 import { usePublish } from '@/components/publish-dialog'
@@ -25,15 +18,21 @@ import { Button } from '@/components/ui/button'
 import { Item, Items } from '@/components/ui/item'
 import { Card, Dot, Empty, SectionHeader, Spinner, type Tone } from '@/components/ui/misc'
 import { Page } from '@/components/ui/page'
-import { keyedItems, namedItems, seqOf } from '@/lib/config'
+import { isOff, keyedItems, namedItems, seqOf } from '@/lib/config'
 import { request, type Intent } from '@/lib/intent'
-import { unavailable } from '@/lib/library'
+import { cacheOf, unavailable } from '@/lib/library'
 import { queries } from '@/lib/query'
 import { activeRules, readRules, splitRule } from '@/lib/rules'
 import { librarySets } from '@/lib/rulesets'
-import type { SourceState } from '@/lib/types'
 import { cn, firstFew, formatCount, formatTime, timeAgo } from '@/lib/utils'
-import { useDiagnostics, useDirty, useDoc, useEditor, useNothingReadable } from '@/store/editor'
+import {
+  useDiagnostics,
+  useDirty,
+  useDoc,
+  useEditor,
+  useNothingReadable,
+  useOutboundNames,
+} from '@/store/editor'
 
 /** Goes to another page of the profile, and has it start something. */
 function go(page: string, intent?: Intent) {
@@ -253,16 +252,18 @@ function Stat({
   )
 }
 
+/** What devices get of it all, so without what is switched off. */
 function Numbers() {
   const doc = useDoc()
   const inspection = useEditor((s) => s.inspection)
-  const { sources, groups, rules, final, ruleSets, ownSets } = useMemo(() => {
+  const { groups, proxies } = useOutboundNames()
+  const { providers, stopped, rules, final, ruleSets, ownSets } = useMemo(() => {
     const rules = activeRules(readRules(seqOf(doc, 'rules')))
     const last = rules.at(-1)
     const ruleSets = [...librarySets(doc).keys()]
     return {
-      sources: providersOf(doc).length,
-      groups: namedItems(doc, 'proxy-groups').map((g) => g.name),
+      providers: providersOf(doc).filter((p) => !isOff(p.node)),
+      stopped: namedItems(doc, 'proxy-groups').filter((g) => isOff(g.node)).length,
       rules: rules.length,
       final: last ? splitRule(last.raw) : null,
       ruleSets,
@@ -274,6 +275,7 @@ function Numbers() {
     const group = inspection?.groups[name]
     return group && !group.pending?.length && memberCount(group) === 0
   }).length
+  const sources = providers.filter((p) => inspection?.providers[p.name]?.status !== 'disabled')
   const states = ruleSets.map((name) => inspection?.ruleSets[name])
   const failed = states.filter(unavailable).length
   const pending = states.filter((s) => s?.status === 'pending').length
@@ -284,14 +286,14 @@ function Numbers() {
       <Stat
         href="/proxies"
         label="节点"
-        value={inspection?.nodes.length}
-        note={`${sources} 个来源`}
+        value={inspection ? proxies.length : undefined}
+        note={`${sources.length} 个来源`}
       />
       <Stat
         href="/groups"
         label="策略组"
         value={groups.length}
-        note={empty > 0 ? `${empty} 个没有成员` : undefined}
+        note={empty > 0 ? `${empty} 个没有成员` : stopped > 0 ? `${stopped} 个已停用` : undefined}
       />
       <Stat
         href="/rules"
@@ -345,23 +347,28 @@ function Sources() {
       ) : (
         <Items>
           {providers.map((p) => {
-            const state: SourceState | undefined =
-              states?.[p.name] ?? library?.find((s) => s.id === p.id)?.state
+            const source = library?.find((s) => s.id === p.id)
+            const state = states?.[p.name] ?? source?.state
+            const off = offMark(isOff(p.node), source)
             return (
               <Item
                 key={p.name}
-                icon={kindOf(p, library) === 'nodes' ? ServerIcon : GlobeIcon}
+                icon={iconOf(source)}
+                dot={state && cacheOf({ url: source?.url, state })}
                 name={p.name}
+                off={off}
                 detail={
-                  p.id === '' ? '等待选择来源' : state ? <StatusText state={state} /> : '正在检查…'
+                  p.id === '' ? (
+                    '等待选择来源'
+                  ) : state ? (
+                    <StatusText state={state} proxy={Boolean(source?.proxy)} />
+                  ) : (
+                    '正在检查…'
+                  )
                 }
                 onOpen={() => openProvider(p.name)}
               >
-                {state?.usage && (
-                  <div className="px-3 pb-3 sm:px-4">
-                    <UsageBlock state={state} />
-                  </div>
-                )}
+                {state && <Usage state={state} className={off ? 'opacity-50' : ''} />}
               </Item>
             )
           })}
@@ -399,13 +406,7 @@ function Devices({ show }: { show: Show }) {
       ) : (
         <Items>
           {devices?.map((device) => (
-            <Item
-              key={device.id}
-              icon={iconOf(device)}
-              name={device.name}
-              detail={<DeviceStatus device={device} />}
-              onOpen={() => go('devices')}
-            />
+            <DeviceItem key={device.id} device={device} onOpen={() => go('devices')} />
           ))}
         </Items>
       )}

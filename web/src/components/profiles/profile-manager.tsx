@@ -12,7 +12,7 @@ import { useState } from 'react'
 import { toast } from 'sonner'
 import { navigate } from 'wouter/use-browser-location'
 
-import { ProblemCount, useProblems } from '@/components/problems'
+import { levelOf, ProblemCount, useProblems } from '@/components/problems'
 import { Awaiting } from '@/components/ui/awaiting'
 import { Button } from '@/components/ui/button'
 import {
@@ -29,22 +29,25 @@ import { Field } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Facts, Item, Items } from '@/components/ui/item'
 import { DropdownMenuItem, DropdownMenuSeparator, MoreMenu } from '@/components/ui/menu'
-import { Badge, Card, Empty, SectionHeader } from '@/components/ui/misc'
+import { Card, Empty, SectionHeader } from '@/components/ui/misc'
 import { DRAGGED, Grip, SortableList, useRow } from '@/components/ui/sortable'
 import { api } from '@/lib/api'
 import { complain } from '@/lib/complain'
 import { queries, queryClient } from '@/lib/query'
 import type { ProfileInfo } from '@/lib/types'
+import { useReorder } from '@/lib/use-reorder'
 import { timeAgo, copyName } from '@/lib/utils'
 import { flush, forgetProfile, renameLoaded, saveFirst, useEditor } from '@/store/editor'
 
+import { useCurrentProfile } from './current'
 import { NameEditor } from './name-editor'
+import { ProfileBadge } from './profile-badge'
 import { ShareDialog } from './share-dialog'
 
 function Row({
   profile,
   taken,
-  loaded,
+  current,
   onDuplicate,
   onShare,
   onDelete,
@@ -52,13 +55,17 @@ function Row({
   profile: ProfileInfo
   /** The names of the others. */
   taken: string[]
-  loaded: boolean
+  current: boolean
   onDuplicate: () => void
   onShare: () => void
   onDelete: () => void
 }) {
   const [editing, setEditing] = useState(false)
-  const problems = useProblems(profile.id)
+  const { published, dirty } = profile
+  const problems = useProblems(profile.id) ?? []
+  // What devices get now, and whether there is something they do not have yet.
+  const tone =
+    levelOf(problems) === 'error' ? 'red' : dirty || problems.length > 0 ? 'amber' : 'green'
   const { row, grip, dragging } = useRow(profile.id)
   const rename = useMutation({
     mutationFn: (name: string) => api.renameProfile(profile.id, name),
@@ -75,8 +82,13 @@ function Row({
   return (
     <Item
       {...row}
+      aria-current={current || undefined}
       className={dragging ? DRAGGED : ''}
       lead={<Grip grip={grip} label={`调整“${profile.name}”的顺序`} />}
+      tile={
+        <ProfileBadge name={profile.name} active={current} className="size-9 rounded-lg text-sm" />
+      }
+      dot={{ tone: published ? tone : 'gray' }}
       name={
         editing ? (
           <NameEditor
@@ -92,13 +104,12 @@ function Row({
           profile.name
         )
       }
-      marks={loaded && <Badge variant="secondary">当前</Badge>}
       detail={
         <Facts
           of={[
-            profile.published ? `第 ${profile.published.number} 版` : '未发布',
-            problems?.length ? <ProblemCount problems={problems} /> : null,
-            profile.published && profile.dirty && '有未发布的修改',
+            published ? `第 ${published.number} 版` : '未发布',
+            problems.length > 0 && <ProblemCount problems={problems} />,
+            published && dirty && <span className="text-warning">有未发布的修改</span>,
             `${profile.devices} 台设备`,
             `${timeAgo(profile.updated)}修改`,
           ]}
@@ -202,26 +213,10 @@ async function saveLoaded(id: string) {
 /** All profiles: order, rename, duplicate, share and delete. */
 export function ProfileManager() {
   const profiles = useQuery(queries.profiles)
-  const loaded = useEditor((s) => s.profileId)
+  const current = useCurrentProfile()
   const [deleting, setDeleting] = useState<ProfileInfo | null>(null)
-  const list = profiles.data ?? []
-
-  const reorder = useMutation({
-    mutationFn: (ids: string[]) => api.reorderProfiles(ids),
-    onMutate: async (ids) => {
-      await queryClient.cancelQueries(queries.profiles)
-      const before = queryClient.getQueryData(queries.profiles.queryKey)
-      queryClient.setQueryData(queries.profiles.queryKey, (current) =>
-        ids.flatMap((id) => current?.find((p) => p.id === id) ?? []),
-      )
-      return before
-    },
-    onError: (err, _ids, before) => {
-      queryClient.setQueryData(queries.profiles.queryKey, before)
-      complain(err)
-    },
-    onSettled: () => void queryClient.invalidateQueries(queries.profiles),
-  })
+  const { reorder, inOrder } = useReorder(queries.profiles.queryKey, api.reorderProfiles)
+  const list = inOrder(profiles.data ?? [])
 
   const duplicate = useMutation({
     mutationFn: async (p: ProfileInfo) => {
@@ -272,14 +267,14 @@ export function ProfileManager() {
       ) : (
         <section className="grid grid-cols-1 gap-3">
           <SectionHeader title="配置" count={list.length} actions={add} />
-          <SortableList ids={ids} onMove={(from, to) => reorder.mutate(arrayMove(ids, from, to))}>
+          <SortableList ids={ids} onMove={(from, to) => reorder(arrayMove(ids, from, to))}>
             <Items>
               {list.map((p) => (
                 <Row
                   key={p.id}
                   profile={p}
                   taken={list.filter((x) => x !== p).map((x) => x.name)}
-                  loaded={p.id === loaded}
+                  current={p === current}
                   onDuplicate={() => duplicate.mutate(p)}
                   onShare={() => share.mutate(p)}
                   onDelete={() => setDeleting(p)}

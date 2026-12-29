@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { MonitorSmartphoneIcon, PlusIcon } from 'lucide-react'
 import { useState } from 'react'
 
-import { DeviceItem } from '@/components/devices/device-item'
+import { ManagedDevice } from '@/components/devices/device-item'
 import { DeviceDialogs, type About } from '@/components/devices/dialogs'
 import { newDevice } from '@/components/devices/model'
 import { UsageChoice } from '@/components/devices/usage-choice'
@@ -49,7 +49,7 @@ export function DevicesPage() {
             <SectionHeader title="设备" count={list.length} actions={add} />
             <Items>
               {list.map((device) => (
-                <DeviceItem key={device.id} device={device} show={show} />
+                <ManagedDevice key={device.id} device={device} show={show} />
               ))}
             </Items>
           </section>

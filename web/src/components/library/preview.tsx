@@ -8,10 +8,12 @@ import { useDebounced } from '@/lib/use-debounced'
 import { useLast } from '@/lib/use-last'
 import { formatCount } from '@/lib/utils'
 
-import { NodeComparison } from './node-comparison'
+import { NodeComparison, type Switches } from './node-comparison'
 import { SkippedNodes } from './skipped'
 import { StatusText } from './source-status'
 import { downloadHint } from './subscription'
+
+const NONE: PreviewNode[] = []
 
 /**
  * Has the server read a source as it is being edited, once that is `ready`
@@ -35,12 +37,11 @@ export function usePreview(id: string, spec: SourceSpec, ready: boolean) {
   const data = answered ? last : null
   return {
     data,
+    nodes: data?.nodes ?? NONE,
     error: answered ? query.error : null,
     busy: ready && (json !== settled || query.isFetching || downloading(data?.state)),
   }
 }
-
-const NONE: PreviewNode[] = []
 
 interface Props {
   spec: SourceSpec
@@ -61,10 +62,12 @@ export function PreviewLine({ spec, preview: { data, error } }: Props) {
 export function NodesPreview({
   spec,
   ready,
-  preview: { data, error, busy },
+  switches,
+  preview: { data, nodes, error, busy },
 }: Props & {
   /** The form is complete enough to ask the server. */
   ready: boolean
+  switches: Switches | undefined
 }) {
   const state = data?.state
   const issue = error ? errorMessage(error) : state?.error
@@ -80,24 +83,24 @@ export function NodesPreview({
       {hint && `。${hint}`}
     </p>
   ) : null
-  const message = !ready
-    ? '输入订阅链接后显示节点。'
-    : (problem || skipped.length > 0) && (
-        <div className="grid grid-cols-1 gap-2">
-          {problem}
-          <SkippedNodes
-            skipped={skipped}
-            intro={`${formatCount(skipped.length)} 个节点无法使用，已跳过：`}
-            limit={100}
-          />
-        </div>
-      )
+  const message = ready && (problem || skipped.length > 0) && (
+    <div className="grid grid-cols-1 gap-2">
+      {problem}
+      <SkippedNodes
+        skipped={skipped}
+        intro={`${formatCount(skipped.length)} 个节点无法使用，已跳过：`}
+        limit={100}
+      />
+    </div>
+  )
   return (
     <NodeComparison
       format={state?.format}
-      nodes={data?.nodes ?? NONE}
+      nodes={nodes}
       busy={busy}
+      switches={switches}
       message={message}
+      none={!ready ? '填写后显示其中的节点' : problem ? '' : undefined}
     />
   )
 }

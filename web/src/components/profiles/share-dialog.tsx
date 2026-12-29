@@ -48,7 +48,8 @@ function Shared({ name, text }: { name: string; text: string }) {
   // Sets of the rule library go as what they hold, so they are needed first.
   const shared = useMemo(() => {
     if (!ruleSets.data || !inspection.data) return undefined
-    return shareable(text, ruleSets.data, inspection.data.nodes)
+    const { nodes, off } = inspection.data
+    return shareable(text, ruleSets.data, [...nodes, ...off])
   }, [text, ruleSets.data, inspection.data])
 
   return (

@@ -10,7 +10,7 @@ import { Fragment, memo, useEffect, useMemo, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { SearchInput } from '@/components/ui/input'
 import { Segmented, Switch, type Option } from '@/components/ui/menu'
-import { Badge, Card, Empty, Loading } from '@/components/ui/misc'
+import { Card, Dot, Empty, Loading, type Tone } from '@/components/ui/misc'
 import { Toolbar } from '@/components/ui/page'
 import { api, errorMessage, isCode } from '@/lib/api'
 import {
@@ -53,12 +53,7 @@ const followLogs = streamedQuery<LogPage, LogPage>({
   },
 })
 
-const VARIANT = {
-  debug: 'outline',
-  info: 'secondary',
-  warn: 'warning',
-  error: 'destructive',
-} as const satisfies Record<LogLevel, string>
+const TONE: Record<LogLevel, Tone> = { debug: 'gray', info: 'gray', warn: 'amber', error: 'red' }
 
 const LogRow = memo(function LogRow({ entry }: { entry: LogEntry }) {
   return (
@@ -70,9 +65,9 @@ const LogRow = memo(function LogRow({ entry }: { entry: LogEntry }) {
       >
         {formatLogTime(entry.time)}
       </time>
-      <Badge variant={VARIANT[entry.level]} className="mt-0.5 h-4.5 w-9 justify-center">
-        {LEVEL_LABEL[entry.level]}
-      </Badge>
+      <span className="flex h-5 shrink-0 items-center">
+        <Dot tone={TONE[entry.level]} label={LEVEL_LABEL[entry.level]} />
+      </span>
       <div className="min-w-0 flex-1">
         <p className="text-sm leading-5 break-words">{entry.msg}</p>
         {entry.attrs.length > 0 && (

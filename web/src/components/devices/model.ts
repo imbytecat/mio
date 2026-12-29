@@ -7,6 +7,7 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 
+import type { Tone } from '@/components/ui/misc'
 import { copyText } from '@/lib/clipboard'
 import { DATABASES } from '@/lib/geo'
 import { queries, queryClient } from '@/lib/query'
@@ -68,7 +69,7 @@ export function iconOf({ lastVisit }: Device): LucideIcon {
 }
 
 export interface DeviceState {
-  tone: 'quiet' | 'warning' | 'error'
+  tone: Tone
   text: string
 }
 
@@ -77,11 +78,11 @@ export function stateOf(
   { lastVisit }: Pick<Device, 'lastVisit'>,
   published: number | null,
 ): DeviceState {
-  if (!lastVisit) return { tone: 'quiet', text: '还没有获取过配置' }
-  if (lastVisit.error) return { tone: 'error', text: `获取失败：${lastVisit.error}` }
+  if (!lastVisit) return { tone: 'gray', text: '还没有获取过配置' }
+  if (lastVisit.error) return { tone: 'red', text: `获取失败：${lastVisit.error}` }
   return lastVisit.version === published
-    ? { tone: 'quiet', text: '已是最新' }
-    : { tone: 'warning', text: `还在使用第 ${lastVisit.version} 版` }
+    ? { tone: 'green', text: '已是最新' }
+    : { tone: 'amber', text: `还在使用第 ${lastVisit.version} 版` }
 }
 
 /** What a device asked for: its config or a Geo database. */

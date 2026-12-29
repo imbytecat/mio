@@ -174,7 +174,7 @@ function Publish({ close }: { close: () => void }) {
                       <ChevronRightIcon className="size-3.5 group-open:rotate-90" />
                       查看 YAML 差异
                     </summary>
-                    <div className="mt-3 h-[40dvh] overflow-hidden rounded-lg border">
+                    <div className="mt-3 overflow-hidden rounded-lg border [&_.cm-editor]:max-h-[40dvh]">
                       <CodeEditor label="修改内容" value={text} original={published} readOnly />
                     </div>
                   </details>

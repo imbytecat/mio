@@ -12,14 +12,14 @@ describe('stateOf', () => {
   const state = (lastVisit?: Visit) => stateOf({ ...(lastVisit && { lastVisit }) }, 3)
 
   it('compares what a device got last with what is published', () => {
-    expect(state()).toEqual({ tone: 'quiet', text: '还没有获取过配置' })
-    expect(state(visit({}))).toEqual({ tone: 'quiet', text: '已是最新' })
-    expect(state(visit({ version: 2 }))).toEqual({ tone: 'warning', text: '还在使用第 2 版' })
+    expect(state()).toEqual({ tone: 'gray', text: '还没有获取过配置' })
+    expect(state(visit({}))).toEqual({ tone: 'green', text: '已是最新' })
+    expect(state(visit({ version: 2 }))).toEqual({ tone: 'amber', text: '还在使用第 2 版' })
   })
 
   it('tells of a refusal', () => {
     expect(state(visit({ version: 0, error: '配置还没有发布' }))).toEqual({
-      tone: 'error',
+      tone: 'red',
       text: '获取失败：配置还没有发布',
     })
   })

@@ -167,7 +167,7 @@ export function RuleSetSheet({
         }
       >
         <Panes
-          labels={{ settings: '设置', result: '规则内容' }}
+          labels={{ settings: '设置', result: '规则预览' }}
           result={<RuleSetPreview id={set?.id ?? ''} spec={spec} />}
         >
           <form

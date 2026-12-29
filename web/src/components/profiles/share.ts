@@ -68,7 +68,7 @@ const PLAIN_HEADER = /^(user-agent|accept(-.+)?|host|referer)$/
 
 /**
  * The profile as it can be shared, or null when its YAML does not parse.
- * `nodes` are those it has, by the names devices get them under.
+ * `nodes` are those it has, by the names devices get them under, or would.
  */
 export function shareable(
   text: string,

@@ -1,3 +1,5 @@
+import { GlobeIcon, ListIcon, type LucideIcon } from 'lucide-react'
+
 import { isHTTP, withInterval } from '@/lib/library'
 import type { RuleSet, RuleSetKind, RuleSetSpec, RuleSetView, SkipKind } from '@/lib/types'
 import { beginning, finds, NAME_LENGTH } from '@/lib/utils'
@@ -9,6 +11,10 @@ export const SKIP_KIND: Record<SkipKind, { label: string; tone: 'warning' | 'out
 }
 
 export const KIND: Record<RuleSetKind, string> = { remote: '远程规则集', manual: '自定义规则集' }
+
+/** The icon of a set: downloaded, or hand-written. */
+export const iconOf = ({ kind }: Pick<RuleSet, 'kind'>): LucideIcon =>
+  kind === 'manual' ? ListIcon : GlobeIcon
 
 /** How often Mio downloads a remote list; '' is the default, daily. */
 export const INTERVALS = [

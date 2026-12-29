@@ -1,7 +1,9 @@
-import { ChevronRightIcon, type LucideIcon } from 'lucide-react'
+import type { LucideIcon } from 'lucide-react'
 import type { ComponentProps, ReactNode } from 'react'
 
 import { cn } from '@/lib/utils'
+
+import { Dot } from './misc'
 
 /** A card of Items. */
 export function Items({ className, ...props }: ComponentProps<'ul'>) {
@@ -19,6 +21,7 @@ export function Items({ className, ...props }: ComponentProps<'ul'>) {
 /**
  * What there is to know about something, in lines that break between two facts
  * only. Each has its dot before it, which is out of sight where a line starts.
+ * One that has `data-wide` is left out on phones.
  */
 export function Facts({ of }: { of: ReactNode[] }) {
   return (
@@ -27,7 +30,7 @@ export function Facts({ of }: { of: ReactNode[] }) {
         {of.filter(Boolean).map((fact, i) => (
           <span
             key={i}
-            className="flex max-w-full before:w-[0.85em] before:shrink-0 before:text-center before:content-['·']"
+            className="flex max-w-full before:w-[0.85em] before:shrink-0 before:text-center before:content-['·'] max-sm:has-data-wide:hidden"
           >
             <span className="min-w-0">{fact}</span>
           </span>
@@ -39,27 +42,39 @@ export function Facts({ of }: { of: ReactNode[] }) {
 
 /**
  * One thing of a list, whatever the list is of: what it is on the left, what
- * can be done with it on the right.
+ * can be done with it on the right. What is below it can begin where its text
+ * does, at `--inset`.
  */
 export function Item({
   icon: Icon,
+  tile,
+  dot,
   name,
+  off,
   marks,
+  note,
   detail,
   aside,
   actions,
   lead,
   stacked = false,
   onOpen,
-  open,
   children,
   className,
   ...props
 }: Omit<ComponentProps<'li'>, 'onToggle'> & {
   icon?: LucideIcon
+  /** What it has for one, such as an initial. */
+  tile?: ReactNode
+  /** How it is, at a glance. */
+  dot?: Omit<ComponentProps<typeof Dot>, 'className'> | undefined
   name: ReactNode
-  /** Badges and notes behind the name. */
+  /** The mark that says so when it is switched off. */
+  off?: ReactNode
+  /** Badges behind the name. */
   marks?: ReactNode
+  /** What it is for, behind the name or below it, as there is room. */
+  note?: ReactNode
   detail?: ReactNode
   /** Said on wide screens only. */
   aside?: ReactNode
@@ -71,27 +86,42 @@ export function Item({
   lead?: ReactNode
   /** A click on what it is. */
   onOpen?: (() => void) | undefined
-  /** Whether what is below it is shown, for one that has something there. */
-  open?: boolean | undefined
 }) {
+  const look = Icon ? (
+    <span className="grid size-9 place-items-center rounded-lg bg-muted text-muted-foreground">
+      <Icon className={cn('size-4.5', off && 'opacity-50')} />
+    </span>
+  ) : (
+    tile
+  )
   const about = (
     <>
-      {Icon && (
-        <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-muted text-muted-foreground">
-          <Icon className="size-4.5" />
+      {look && (
+        <span className="relative shrink-0">
+          {look}
+          {dot && (
+            <Dot
+              {...(off ? { tone: 'gray' } : dot)}
+              className="absolute -right-0.5 -bottom-0.5 size-2.5 ring-2 ring-card"
+            />
+          )}
         </span>
       )}
       <span className="grid min-w-0 flex-1 gap-0.5">
-        <span className="flex min-w-0 items-center gap-1.5">
-          <span className="min-w-0 truncate text-sm font-medium">{name}</span>
-          {marks}
-          {open !== undefined && (
-            <ChevronRightIcon
-              className={cn(
-                'size-3.5 shrink-0 text-muted-foreground transition-transform',
-                open && 'rotate-90',
-              )}
-            />
+        <span className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+          <span className="flex max-w-full min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1">
+            <span
+              className={cn('min-w-0 truncate text-sm font-medium', off && 'text-muted-foreground')}
+            >
+              {name}
+            </span>
+            {off}
+            {marks}
+          </span>
+          {note && (
+            <span className="line-clamp-2 min-w-0 text-xs leading-relaxed text-muted-foreground">
+              {note}
+            </span>
           )}
         </span>
         {detail && (
@@ -102,9 +132,12 @@ export function Item({
       </span>
     </>
   )
-  const look = 'flex min-w-0 flex-1 items-center gap-3 text-left'
+  const row = 'flex min-w-0 flex-1 items-center gap-3 text-left'
   return (
-    <li className={cn('min-w-0', className)} {...props}>
+    <li
+      className={cn('min-w-0', lead ? '[--inset:5.125rem]' : '[--inset:4rem]', className)}
+      {...props}
+    >
       <div
         className={cn(
           'flex min-w-0 items-center gap-2 px-3 py-3 sm:gap-3 sm:px-4',
@@ -115,22 +148,19 @@ export function Item({
         {onOpen ? (
           <button
             type="button"
-            aria-expanded={open}
             onClick={onOpen}
             className={cn(
-              look,
+              row,
               'rounded-md outline-none focus-visible:ring-[3px] focus-visible:ring-ring/30',
             )}
           >
             {about}
           </button>
         ) : (
-          <div className={look}>{about}</div>
+          <div className={row}>{about}</div>
         )}
         {aside && (
-          <span className="hidden max-w-64 shrink-0 truncate text-xs text-muted-foreground sm:block">
-            {aside}
-          </span>
+          <span className="hidden shrink-0 text-xs text-muted-foreground sm:block">{aside}</span>
         )}
         {actions && (
           <div

@@ -37,7 +37,6 @@ import { Dot, Spinner } from '@/components/ui/misc'
 import { confirmDiscard } from '@/components/unsaved'
 import { api, errorMessage } from '@/lib/api'
 import { useHotkeys } from '@/lib/keys'
-import { lastProfile } from '@/lib/last-profile'
 import {
   addressOf,
   ADVANCED_PAGES,
@@ -53,7 +52,7 @@ import type { ProfileInfo } from '@/lib/types'
 import { useDebounced } from '@/lib/use-debounced'
 import { useMedia } from '@/lib/use-media'
 import { useTitle } from '@/lib/use-title'
-import { cn, initial, modKey } from '@/lib/utils'
+import { cn, modKey } from '@/lib/utils'
 import {
   flush,
   redo,
@@ -68,6 +67,8 @@ import {
 import { DraftDialogs } from './draft-dialogs'
 import { Palette, usePalette } from './palette'
 import { goTo, levelOf, ProblemCount, useProblems } from './problems'
+import { useCurrentProfile } from './profiles/current'
+import { ProfileBadge } from './profiles/profile-badge'
 import { openPublish, PublishDialog, usePublish } from './publish-dialog'
 import { Tester, useTester } from './tester'
 
@@ -124,20 +125,6 @@ function NavGroup({ title, children }: { title: string; children: ReactNode }) {
   )
 }
 
-/** A profile's initial, on a filled ground for the profile being edited. */
-function ProfileBadge({ name, active }: { name: string; active: boolean }) {
-  return (
-    <span
-      className={cn(
-        'flex size-6 shrink-0 items-center justify-center rounded-md text-[11px] font-semibold',
-        active ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground',
-      )}
-    >
-      {initial(name) || '·'}
-    </span>
-  )
-}
-
 /** What devices get of a profile. */
 function PublishState({ profile: { id, published, dirty } }: { profile: ProfileInfo }) {
   const problems = useProblems(id)
@@ -157,18 +144,11 @@ function PublishState({ profile: { id, published, dirty } }: { profile: ProfileI
   )
 }
 
-/** The profile being edited, or the one to go back to. */
-function useNavigationProfile() {
-  const active = useEditor((s) => s.profileId)
-  const profiles = useQuery(queries.profiles).data
-  return profiles?.find((p) => p.id === active) ?? lastProfile(profiles)
-}
-
 function ProfileSwitcher({ onNavigate }: { onNavigate: (() => void) | undefined }) {
   const profiles = useQuery(queries.profiles)
   const problems = Object.values(useQuery(queries.problems).data ?? {}).flat()
   const failing = levelOf(problems) === 'error'
-  const profile = useNavigationProfile()
+  const profile = useCurrentProfile()
   const go = (id: string) => {
     onNavigate?.()
     navigate(`/p/${id}`)
@@ -242,7 +222,7 @@ async function logout() {
 }
 
 function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
-  const profile = useNavigationProfile()
+  const profile = useCurrentProfile()
   const base = `/p/${profile?.id}`
   const openPalette = usePalette((s) => s.setOpen)
   return (

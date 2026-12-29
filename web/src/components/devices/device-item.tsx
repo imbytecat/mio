@@ -8,13 +8,14 @@ import {
   RotateCcwKeyIcon,
   Trash2Icon,
 } from 'lucide-react'
-import type { Dispatch, SetStateAction } from 'react'
+import type { ComponentProps, Dispatch, SetStateAction } from 'react'
 import { toast } from 'sonner'
 
 import { Button } from '@/components/ui/button'
 import { confirm } from '@/components/ui/confirm'
 import { Facts, Item } from '@/components/ui/item'
 import { DropdownMenuItem, DropdownMenuSeparator, MoreMenu, Tooltip } from '@/components/ui/menu'
+import type { Tone } from '@/components/ui/misc'
 import { api } from '@/lib/api'
 import { clientLabel } from '@/lib/client'
 import { complain } from '@/lib/complain'
@@ -25,25 +26,37 @@ import { useEditor } from '@/store/editor'
 import type { About } from './dialogs'
 import { copyLink, devicesChanged, iconOf, stateOf } from './model'
 
-const TONES = { quiet: '', warning: 'text-warning', error: 'text-destructive' }
+const TEXT: Partial<Record<Tone, string>> = { amber: 'text-warning', red: 'text-destructive' }
 
-/** Where a device is with its config, when it last asked for it and with what. */
-export function DeviceStatus({ device }: { device: Device }) {
+/** A device with where it is with its config, when it last asked for it and with what. */
+export function DeviceItem({
+  device,
+  ...props
+}: { device: Device } & Pick<ComponentProps<typeof Item>, 'actions' | 'onOpen'>) {
   const published = useEditor((s) => s.publishedNumber)
   const { tone, text } = stateOf(device, published)
   const visit = device.lastVisit
   return (
-    <Facts
-      of={[
-        <span className={TONES[tone]}>{text}</span>,
-        visit && timeAgo(visit.at),
-        visit?.client.name && clientLabel(visit.client),
-      ]}
+    <Item
+      icon={iconOf(device)}
+      dot={{ tone }}
+      name={device.name}
+      detail={
+        <Facts
+          of={[
+            <span className={TEXT[tone]}>{text}</span>,
+            visit && timeAgo(visit.at),
+            visit?.client.name && clientLabel(visit.client),
+          ]}
+        />
+      }
+      {...props}
     />
   )
 }
 
-export function DeviceItem({
+/** A device with all there is to do with it. */
+export function ManagedDevice({
   device,
   show,
 }: {
@@ -91,10 +104,8 @@ export function DeviceItem({
   }
 
   return (
-    <Item
-      icon={iconOf(device)}
-      name={device.name}
-      detail={<DeviceStatus device={device} />}
+    <DeviceItem
+      device={device}
       actions={
         <>
           <Button variant="outline" size="sm" onClick={() => open('import')}>
