@@ -146,7 +146,7 @@ export const switchesUDP = (type: string) =>
 export const MLKEM = {
   key: 'support-x25519mlkem768',
   label: 'REALITY 后量子密钥交换',
-  hint: 'X25519MLKEM768。Xray 26.9 起的服务端需要开启，早于 Xray 25.5 或 sing-box 1.12 的服务端不支持。',
+  hint: '节点的服务器使用 Xray 26.9 或更新版本时开启',
 } as const
 
 /** What a WireGuard node cannot do without. */
