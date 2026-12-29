@@ -397,5 +397,10 @@ func TestSettingsInMihomo(t *testing.T) {
 		})
 	}
 	each(settings, parsed(t, allSettings), nil, func(s aSetting) { try(joined(s.path...), s) })
-	each(groupSettings, nil, []any{"proxy-groups"}, func(s aSetting) { try("group "+joined(s.path[1:]...), s) })
+	each(groupSettings, nil, []any{"proxy-groups"}, func(s aSetting) {
+		// Mihomo never gets to see a group that is switched off.
+		if name := joined(s.path[1:]...); name != disabled {
+			try("group "+name, s)
+		}
+	})
 }

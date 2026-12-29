@@ -21,7 +21,7 @@ type snapshot struct {
 	Devices  [][]Device
 	Sources  []*Entry[thing]
 	RuleSets []*Entry[thing]
-	Geo      map[string]string
+	Geo      map[string]GeoAddress
 }
 
 func take(t *testing.T, s *Store) snapshot {
@@ -94,7 +94,7 @@ func TestBackupRoundTrip(t *testing.T) {
 		Sources[thing](s).Add(thing{Name: name})
 	}
 	RuleSets[thing](s).Add(thing{Name: "广告"})
-	s.SetGeoAddress("geosite", "https://example.com/geosite.dat")
+	s.SetGeoAddress("geosite", GeoAddress{URL: "https://example.com/geosite.dat", Outside: true})
 	want := take(t, s)
 
 	data := exported(t, s)
@@ -123,8 +123,8 @@ func TestBackupRoundTrip(t *testing.T) {
 	Sources[thing](s).Add(thing{Name: "别的源"})
 	s.DB().Exec(`DELETE FROM sources WHERE spec ->> 'name' = '机场'`)
 	s.DB().Exec(`DELETE FROM rulesets`)
-	s.SetGeoAddress("geosite", "")
-	s.SetGeoAddress("geoip", "https://example.com/geoip.dat")
+	s.SetGeoAddress("geosite", GeoAddress{})
+	s.SetGeoAddress("geoip", GeoAddress{URL: "https://example.com/geoip.dat"})
 	counts, err := s.Restore(t.Context(), bytes.NewReader(data))
 	if err != nil {
 		t.Fatal(err)

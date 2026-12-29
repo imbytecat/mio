@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/alexedwards/scs/v2"
+	"google.golang.org/protobuf/proto"
 
 	v1 "github.com/imbytecat/mio/gen/mio/v1"
 	"github.com/imbytecat/mio/internal/ruleset"
@@ -147,8 +148,8 @@ func goesOn(t *testing.T, sample string) {
 func makeSample(t *testing.T, dir string) {
 	f := newFixture(t)
 	f.login()
-	for _, name := range []string{"geosite", "geoip", "mmdb", "asn"} {
-		if err := f.store.SetGeoAddress(name, publicName+"/"+name+".dat"); err != nil {
+	for _, name := range []string{"geoip", "mmdb", "asn"} {
+		if err := f.store.SetGeoAddress(name, store.GeoAddress{URL: publicName + "/" + name + ".dat"}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -164,13 +165,22 @@ func makeSample(t *testing.T, dir string) {
   port: 443
   password: pw
   dialer-proxy: 回家
+- {name: 旧路由器, type: socks5, server: old.example.net, port: 1080, disabled: true}
 `}).Id
-	f.source(&v1.SourceSpec{Name: "打不开的机场", Kind: subscription, Url: "http://127.0.0.1:9/sub", Proxy: "socks5://127.0.0.1:9"})
+	broken := f.source(&v1.SourceSpec{Name: "打不开的机场", Kind: subscription, Url: "http://127.0.0.1:9/sub", Proxy: "socks5://127.0.0.1:9"}).Id
+	spare := f.source(&v1.SourceSpec{Name: "备用节点", Kind: nodes, Nodes: "- {name: 备用, type: socks5, server: spare.example.net, port: 1080}\n"})
+	off := proto.CloneOf(spare.Spec)
+	off.Disabled = true
+	call(f, f.UpdateSource, &v1.UpdateSourceRequest{Id: spare.Id, Rev: spare.Rev, Spec: off})
+	call(f, f.ReorderSources, &v1.ReorderSourcesRequest{Ids: []string{own, spare.Id, airport, broken}})
 	ads := f.ruleSet(&v1.RuleSetSpec{Name: "广告", Kind: remoteSet, Url: publicName + "/ads.txt", IntervalSeconds: 43200, Note: "每 12 小时更新"}).Id
 	office := f.ruleSet(&v1.RuleSetSpec{Name: "公司内网", Kind: manualSet, Text: "# 办公室\nDOMAIN-SUFFIX,corp.example.com\nIP-CIDR,10.0.0.0/8,no-resolve"}).Id
+	call(f, f.ReorderRuleSets, &v1.ReorderRuleSetsRequest{Ids: []string{office, ads}})
 	agent := f.agentFor(releasing, "")
-	agent.call("mio_save_source", args{"name": "Agent 添加的机场", "url": publicName + "/quiet"})
-	agent.call("mio_save_rule_set", args{"name": "Agent 添加的规则", "url": publicName + "/ads.txt"})
+	answer[struct{}](agent, "mio_save_source", args{"name": "Agent 添加的机场", "url": publicName + "/quiet"})
+	answer[struct{}](agent, "mio_save_source", args{"name": "Agent 经代理添加的机场", "url": "https://airport.example/sub", "settings": args{"proxy": "http://proxy.example:3128"}})
+	answer[struct{}](agent, "mio_save_rule_set", args{"name": "Agent 添加的规则", "url": publicName + "/ads.txt"})
+	answer[struct{}](agent, "mio_save_geo_database", args{"database": "geosite", "url": publicName + "/geosite.dat"})
 	for _, key := range call(f, f.ListMcpKeys, &v1.ListMcpKeysRequest{}).Keys {
 		call(f, f.RevokeMcpKey, &v1.RevokeMcpKeyRequest{Id: key.Id})
 	}
@@ -194,9 +204,12 @@ proxy-providers:
     exclude-type: vmess
     dialer-proxy: 回家
     override: {additional-prefix: "公司 ", additional-suffix: " +", proxy-name: [{pattern: HK, target: 香港}], udp: false, ip-version: ipv4}
-  自建: {type: http, url: %s}
+  自建: {type: http, url: %s, exclude-filter: ^没有这个节点$}
+  备用节点: {type: http, url: %s}
+  暂时不用: {type: http, url: %s, disabled: true}
 proxy-groups:
-  - {name: 节点选择, type: select, proxies: [香港, DIRECT], include-all: true, default-selected: 香港}
+  - {name: 节点选择, type: select, proxies: [香港, 旧的, 旧路由器, DIRECT], include-all: true, default-selected: 香港}
+  - {name: 旧的, type: select, disabled: true, include-all: true}
   - {name: 香港, <<: *test, use: [机场], filter: 香港}
   - {name: 备用, type: fallback, use: [自建], filter: 没有, empty-fallback: DIRECT}
 rule-providers:
@@ -212,6 +225,7 @@ rules:
       - rule: DOMAIN-SUFFIX,example.net,香港
         note: 迁移完成前先停用
         disabled: true
+  - DOMAIN-SUFFIX,example.org,旧的
   - SUB-RULE,(NETWORK,udp),UDP
   - GEOSITE,cn,DIRECT
   - GEOIP,CN,DIRECT
@@ -220,7 +234,7 @@ sub-rules:
   UDP:
     - DST-PORT,443,REJECT
     - {name: 游戏, disabled: true, rules: ['DST-PORT,3074,备用']}
-`, source.Ref(airport), source.Ref(own), ruleset.Ref(ads), ruleset.Ref(office))).Info
+`, source.Ref(airport), source.Ref(own), source.Ref(spare.Id), source.Ref(broken), ruleset.Ref(ads), ruleset.Ref(office))).Info
 	call(f, f.Publish, &v1.PublishRequest{Id: second.Id, Rev: second.DraftRev, Note: "第一版"})
 	text := f.profile(second.Id).Draft
 	second.DraftRev = f.draft(second.Id, second.DraftRev, strings.Replace(text, "port: 7891", "port: 7890", 1)).Rev

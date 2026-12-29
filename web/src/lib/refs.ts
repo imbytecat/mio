@@ -5,7 +5,7 @@ import { rerouted, ruleTexts, splitRule, type Path } from './rules'
 import { originsOf, type Shared } from './yaml/anchors'
 import { takeFrom } from './yaml/comments'
 import type { Doc } from './yaml/doc'
-import { keyOf, setScalar, str } from './yaml/values'
+import { keyOf, renameKey, setScalar, str } from './yaml/values'
 
 // A config names its outbounds in many places: as members of groups, in rules,
 // as dialers, beside DNS servers and where a listener sends what comes in.
@@ -327,11 +327,20 @@ export function replaceOutbound(doc: Doc, shared: Shared, from: string, to: stri
     )
 }
 
-/** Takes a provider out of every group's `use`. */
-export function removeProviderUse(doc: Doc, shared: Shared, name: string) {
-  const uses = valuesOf(doc).filter(
+/** Where groups draw on a provider. */
+const providerUses = (doc: Doc, name: string): Value[] =>
+  valuesOf(doc).filter(
     ({ path: [section, , key = ''], node }) =>
       section === 'proxy-groups' && plainKey(key) === 'use' && str(node) === name,
   )
-  wherever(doc, shared, uses, takeOut)
+
+/** Takes a provider out of every group's `use`. */
+export const removeProviderUse = (doc: Doc, shared: Shared, name: string) =>
+  wherever(doc, shared, providerUses(doc, name), takeOut)
+
+/** Renames a provider, and where groups draw on it. */
+export function renameProvider(doc: Doc, shared: Shared, from: string, to: string) {
+  const providers = mapOf(doc, 'proxy-providers')
+  if (providers && renameKey(providers, from, to))
+    wherever(doc, shared, providerUses(doc, from), ({ node }) => setScalar(node, to))
 }

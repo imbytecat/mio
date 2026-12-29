@@ -3,7 +3,7 @@
 配置就是 Mihomo 的 YAML，设置的写法和作用都与 [Mihomo 的文档](https://wiki.metacubex.one/config/)相同，只有三点不同：
 
 1. 节点和规则集放在节点库和规则库中，配置只引用它们。
-2. 规则可以分组、写备注和停用。
+2. 规则可以分组和写备注。规则、节点来源和策略组都可以[停用](#停用)。
 3. 注释原样保留在配置中，不会写进设备的文件。
 
 写错的键、值和名称会在检查时指出。
@@ -68,7 +68,7 @@ rules:
 | 规则集 | `RULE-SET`，内容是 `rule-providers` 里的键名 |
 | 端口与协议 | `DST-PORT`、`SRC-PORT`、`IN-PORT`、`NETWORK`、`DSCP` |
 | 来源 | `SRC-IP-CIDR`、`SRC-IP-SUFFIX`、`SRC-IP-ASN`、`SRC-GEOIP`、`IN-TYPE`、`IN-USER`、`IN-NAME`。`REMATCH-NAME` 是由 `rematch` 节点送回来重新匹配的连接 |
-| 应用 | `PROCESS-NAME`、`PROCESS-PATH`（以及各自的 `-REGEX`、`-WILDCARD`）、`UID`。Android 应用用包名写 `PROCESS-NAME` |
+| 进程 | `PROCESS-NAME`、`PROCESS-PATH`（以及各自的 `-REGEX`、`-WILDCARD`）、`UID`。Android 应用用包名写 `PROCESS-NAME` |
 | 组合 | `AND`、`OR`、`NOT`，例如 `AND,((NETWORK,udp),(DST-PORT,443)),REJECT` |
 | 转到子规则 | `SUB-RULE`，见[子规则](#子规则) |
 
@@ -98,12 +98,26 @@ sub-rules:
 - 在子规则里，出口 `PASS-RULE` 只跳过这一条，继续匹配子规则中的下一条；`PASS` 离开子规则，继续匹配 `rules` 中的下一条。
 - 监听器的 `rule` 和 `rematch` 节点的 `target-sub-rule` 也可以写子规则的名称，这些连接用它代替 `rules`。
 
+## 停用
+
+暂时不用的内容不必删除，写上 `disabled: true` 就会停用：留在配置里，不会发给设备。规则、规则的分组、节点来源和策略组都可以这样写，例如 `{name: 香港, type: url-test, use: [主订阅], disabled: true}`。
+
+节点库中的来源和节点也可以停用，对使用它们的所有配置生效，Agent 使用 `mio_save_source`。只在当前配置中停用几个节点时，把它们的完整名称写在来源的 `exclude-filter` 中，见[筛选节点](#筛选节点)。
+
+引用了停用内容的地方不需要修改，重新启用后恢复原样：
+
+- 策略组跳过已停用的成员。
+- 出口已停用的规则不起作用，继续匹配后面的规则。`MATCH` 的出口不能停用，否则其余连接会直连，检查会报错。
+- 前置代理已停用的节点不会发给设备。
+- DNS 服务器的出口已停用时，按分流规则连接。
+
 ## 节点来源
 
-`proxy-providers` 的键名供策略组的 `use` 引用，`url` 指向节点库中的来源。下载地址、更新间隔和节点在节点库中管理，这里只写对当前配置生效的调整：
+`proxy-providers` 的键名供策略组的 `use` 引用，`url` 指向节点库中的来源。下载地址、更新间隔和节点在节点库中管理。在节点库中也可以筛选节点、修改名称和连接参数，对使用它的所有配置生效。这里只写对当前配置生效的调整：
 
 | 键 | 作用 |
 | --- | --- |
+| `disabled` | [停用](#停用)这个来源 |
 | `filter`、`exclude-filter`、`exclude-type` | [筛选节点](#筛选节点) |
 | `dialer-proxy` | 这些节点通过哪个出口连接 |
 | `override` | 改名：`additional-prefix`、`additional-suffix`、`proxy-name`（`[{pattern, target}]`）。开关：`udp`、`tfo`、`mptcp`、`skip-cert-verify`、`udp-over-tcp`。其他参数：`ip-version`、`interface-name`、`routing-mark`、`up`、`down`、`name-cert-verify` |
@@ -114,7 +128,7 @@ sub-rules:
 
 节点名可以像策略组一样用作规则出口和策略组成员。节点重名时，后面的会加上序号，例如 `香港 01 (2)`。
 
-REALITY 节点连接不上时，可能是服务器要求后量子密钥交换：Xray 26.9 或更新版本都要求，早于 Xray 25.5 或 sing-box 1.12 的服务器则不支持。订阅没有写明时，在节点库中编辑这个来源，把“连接参数”中的“REALITY 后量子密钥交换”设为“全部开启”。自建节点对应 `reality-opts` 中的 `support-x25519mlkem768`。
+REALITY 节点连接不上时，可能是服务器要求后量子密钥交换：Xray 26.9 或更新版本都要求，早于 Xray 25.5 或 sing-box 1.12 的服务器则不支持。订阅没有写明时，在节点库中编辑这个来源，把“连接参数”中的“REALITY 后量子密钥交换”设为“全部开启”，Agent 用 `mio_save_source` 把 `override` 中的 `support-x25519mlkem768` 设为 true。自建节点对应 `reality-opts` 中的 `support-x25519mlkem768`。
 
 较新的协议需要较新的 Mihomo。设备上的 Mihomo 不支持某个节点的类型时，会拒绝整份配置，可以用 `exclude-type` 排除这些节点：
 
@@ -139,6 +153,7 @@ REALITY 节点连接不上时，可能是服务器要求后量子密钥交换：
 | 键 | 作用 |
 | --- | --- |
 | `name`、`type` | 名称和类型。类型有 `select`、`url-test`、`fallback`、`load-balance` |
+| `disabled` | [停用](#停用)这个策略组 |
 | `proxies` | 固定成员：策略组、节点或内置出口 |
 | `use`、`include-all` | 加入指定来源的节点，或全部来源的节点 |
 | `filter`、`exclude-filter`、`exclude-type` | [筛选](#筛选节点)加入的节点 |
@@ -165,7 +180,7 @@ Mio 在生成设备的文件时算出每个策略组的成员：
 - `exclude-filter`：排除名称匹配的节点。
 - `exclude-type`：排除这些协议的节点，用 `|` 分隔，例如 `ss|vmess`。
 
-名称用正则表达式匹配。多个表达式用反引号分隔，匹配任意一个即可，节点按 `filter` 中表达式的先后排列。
+名称用正则表达式匹配，`^香港 01$` 只匹配这一个节点。多个表达式用反引号分隔，匹配任意一个即可，节点按 `filter` 中表达式的先后排列。
 
 节点来源排除了某个节点时，来源中经过它连接的节点也会排除。
 
@@ -201,7 +216,7 @@ proxy-groups:
 
 | 键 | 内容 |
 | --- | --- |
-| `mode`、`log-level`、`ipv6`、`find-process-mode` | 运行模式、日志级别、是否使用 IPv6、是否识别连接来自哪个应用 |
+| `mode`、`log-level`、`ipv6`、`find-process-mode` | 运行模式、日志级别、是否使用 IPv6、是否查找连接来自哪个进程 |
 | `mixed-port`、`port`、`socks-port`、`redir-port`、`tproxy-port` | 本机代理端口，不能重复 |
 | `allow-lan`、`bind-address`、`lan-allowed-ips`、`lan-disallowed-ips` | 局域网访问 |
 | `authentication`、`skip-auth-prefixes` | 代理的用户，写作 `用户名:密码`，以及不需要登录的网段 |
@@ -225,7 +240,7 @@ GEO 数据库由 Mio 下载并提供给设备，地址在规则库中设置，�
 | 数据库 | 用到它的设置 |
 | --- | --- |
 | GeoSite | `GEOSITE` 规则，以及各处的 `geosite:` 分类 |
-| GeoIP MMDB | `GEOIP` 和 `SRC-GEOIP` 规则（`lan` 除外），以及写了 `fallback` 的 `dns`，除非 `fallback-filter` 中写明 `geoip: false`。写了 `geodata-mode: true` 时改用 DAT 格式的 GeoIP |
+| GeoIP MMDB | `GEOIP` 和 `SRC-GEOIP` 规则（`lan` 除外），以及写了 `fallback` 的 `dns`，除非 `fallback-filter` 中写明 `geoip: false`。写了 `geodata-mode: true` 时改用 GeoIP DAT |
 | ASN | `IP-ASN` 和 `SRC-IP-ASN` 规则 |
 
 ## DNS

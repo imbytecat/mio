@@ -280,12 +280,14 @@ func scanText(row scanner) (string, error) {
 	return s, err
 }
 
-type execer interface {
+// querier is the database, or a transaction in it.
+type querier interface {
 	Exec(query string, args ...any) (sql.Result, error)
+	QueryRow(query string, args ...any) *sql.Row
 }
 
 // exec1 changes something that has to be there.
-func exec1(db execer, query string, args ...any) error {
+func exec1(db querier, query string, args ...any) error {
 	res, err := db.Exec(query, args...)
 	if err != nil {
 		return Failed(err)

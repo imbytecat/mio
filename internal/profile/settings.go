@@ -269,9 +269,12 @@ var drawing = block{
 	"filter": text, "exclude-filter": text, "exclude-type": text, "empty-fallback": text,
 }
 
+// disabled switches off a source, a node, a group or a rule.
+const disabled = node.Disabled
+
 // groupSettings are those of a group.
 var groupSettings = with(drawing, block{
-	"name": text, "type": text, "default-selected": text,
+	"name": text, "type": text, disabled: toggle, "default-selected": text,
 	"url": as(urlText), "interval": count, "timeout": count, "tolerance": port, "lazy": toggle,
 	"max-failed-times": count, "expected-status": as(statusText),
 	"strategy": word("consistent-hashing", "round-robin", "sticky-sessions"), "hash-key": word("in-user"),
@@ -281,7 +284,7 @@ var groupSettings = with(drawing, block{
 
 // processing is what a provider does to its nodes.
 var processing = block{
-	"filter": text, "exclude-filter": text, "exclude-type": text, "dialer-proxy": text,
+	disabled: toggle, "filter": text, "exclude-filter": text, "exclude-type": text, "dialer-proxy": text,
 	"override": with(settable, extra, block{
 		"proxy-name":        many(block{"pattern": text, "target": text}),
 		"additional-prefix": text, "additional-suffix": text, "dialer-proxy": text,

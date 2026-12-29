@@ -66,7 +66,7 @@ type assessment struct {
 // It waits for what Mio has never downloaded for as long as ctx lasts.
 func (s *Server) assess(ctx context.Context, lib *library.Library, c *profile.Config, level levels) assessment {
 	supply := lib.Supply(ctx, c)
-	a := assessment{config: c, supply: supply, placed: c.Place(supply.Nodes)}
+	a := assessment{config: c, supply: supply, placed: supply.Place()}
 	a.found = append(a.placed.Check(supply.Sources), supply.Check(level.pending, level.database)...)
 	slices.SortStableFunc(a.found, func(a, b profile.Diagnostic) int { return cmp.Compare(a.Line, b.Line) })
 	// What is missing is among what was found, unless it is on its way.
@@ -126,16 +126,33 @@ func inspection(a assessment, provider string) *v1.Inspection {
 		}),
 		Preview: previewNodes(a.supply.Compare(provider)),
 	}
-	for _, p := range a.config.Proxies {
-		ins.Nodes = append(ins.Nodes, nodeMessage(node.Describe(p.Spec)))
+	for i, p := range a.config.Proxies {
+		n := nodeMessage(node.Describe(p.Spec))
+		n.Index = int32(i)
+		if node.Off(p.Spec) {
+			ins.Off = append(ins.Off, &v1.OffNode{Node: n, Dropped: v1.DropReason_DROP_REASON_DISABLED})
+		} else {
+			ins.Nodes = append(ins.Nodes, n)
+		}
+	}
+	placed := func(n profile.ProviderNode, provider string) *v1.Node {
+		d, from := nodeMessage(n.Summary), a.supply.Origins[provider][n.At]
+		d.Provider, d.Index = provider, int32(from.At)
+		if n.As != n.Name {
+			d.Name, d.Original = n.As, n.Name
+		}
+		if from.Name != d.Name {
+			d.Given = from.Name
+		}
+		return d
 	}
 	for _, p := range a.config.ProxyProviders {
+		for _, n := range a.placed.Off[p.Name] {
+			from := a.supply.Origins[p.Name][n.At]
+			ins.Off = append(ins.Off, &v1.OffNode{Node: placed(n, p.Name), Dropped: dropReasons[from.Dropped], InLibrary: from.InLibrary})
+		}
 		for i, n := range a.placed.Nodes[p.Name] {
-			d := nodeMessage(n.Summary)
-			if d.Provider = p.Name; n.As != n.Name {
-				d.Name, d.Original = n.As, n.Name
-			}
-			ins.Nodes = append(ins.Nodes, d)
+			ins.Nodes = append(ins.Nodes, placed(n, p.Name))
 			// The nodes that are kept come first there, in the same order.
 			if p.Name == provider && n.As != n.Name {
 				row := ins.Preview[i].Node
@@ -166,7 +183,7 @@ func (s *Server) Resolve(_ context.Context, req *v1.ResolveRequest) (*v1.Resolve
 		return nil, badRequest("network 应为 tcp 或 udp")
 	}
 	supply := s.library.Supply(library.AtHand, c)
-	r := c.Place(supply.Nodes).Resolve(rule.Query{Host: host, IP: ip, Port: port, Network: name}, supply.Sources)
+	r := supply.Place().Resolve(rule.Query{Host: host, IP: ip, Port: port, Network: name}, supply.Sources)
 	out := &v1.ResolveResponse{Host: r.Host, Addresses: mapSlice(r.Addresses, netip.Addr.String), Port: int32(port), Network: network,
 		Way: r.Way, Unknown: mapSlice(r.Unknown, ruleMatchMessage), Skipped: mapSlice(r.Skipped, ruleMatchMessage), Mode: r.Mode}
 	if r.Host != host {

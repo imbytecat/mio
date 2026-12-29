@@ -91,6 +91,10 @@ func (s *Server) CreateRuleSet(ctx context.Context, req *v1.CreateRuleSetRequest
 	if err != nil {
 		return nil, err
 	}
+	if req.ValidateOnly {
+		spec.Outside = outside(ctx, spec.URL, "", false)
+		return &v1.CreateRuleSetResponse{}, s.library.RuleSets.Try(ctx, "", 0, spec)
+	}
 	set, err := s.addRuleSet(ctx, s.library, spec)
 	if err != nil {
 		return nil, err
@@ -109,6 +113,9 @@ func (s *Server) UpdateRuleSet(ctx context.Context, req *v1.UpdateRuleSetRequest
 		return nil, err
 	}
 	spec.Outside = outside(ctx, spec.URL, old.Spec.URL, old.Spec.Outside)
+	if req.ValidateOnly {
+		return &v1.UpdateRuleSetResponse{}, s.library.RuleSets.Try(ctx, old.ID, req.Rev, spec)
+	}
 	set, err := s.library.RuleSets.Update(ctx, old.ID, req.Rev, spec)
 	if err != nil {
 		return nil, err
@@ -136,6 +143,10 @@ func (s *Server) deleteRuleSet(set *library.RuleSet) error {
 	}
 	slog.Info("已删除规则集", logRuleSet(set)...)
 	return nil
+}
+
+func (s *Server) ReorderRuleSets(_ context.Context, req *v1.ReorderRuleSetsRequest) (*v1.ReorderRuleSetsResponse, error) {
+	return &v1.ReorderRuleSetsResponse{}, s.library.RuleSets.Reorder(req.Ids)
 }
 
 // RefreshRuleSet downloads a remote list now.

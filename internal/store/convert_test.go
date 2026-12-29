@@ -51,7 +51,7 @@ func shape(of reflect.Type) string {
 func TestFormatCoversData(t *testing.T) {
 	kept := layout(t, open(t).db) + shape(reflect.TypeFor[source.Spec]()) + shape(reflect.TypeFor[ruleset.Spec]())
 	sum := sha256.Sum256([]byte(kept))
-	const of, want = 5, "333f7c6cc84a5cd8"
+	const of, want = 6, "ed3dee321dde73e0"
 	if got := hex.EncodeToString(sum[:8]); format != of || got != want {
 		t.Errorf("the tables and specs are not those of format %d any more: add a conversion, then expect %q here", of, got)
 	}
@@ -165,6 +165,47 @@ func TestConvertDatabase(t *testing.T) {
 			t.Errorf("files: %v", files)
 		}
 	})
+}
+
+// Before the library had an order of its own, the oldest entry came first.
+func TestConvertOrder(t *testing.T) {
+	for number := oldest; number < 6; number++ {
+		dir := sample(t, number, "database")
+		db, err := sql.Open("sqlite", dataSource(filepath.Join(dir, dbFile), nil))
+		if err != nil {
+			t.Fatal(err)
+		}
+		// All of a sample are made within a second or two.
+		if _, err := db.Exec(`UPDATE sources SET created = created - rowid / 2; UPDATE rulesets SET created = created - rowid / 2`); err != nil {
+			t.Fatal(err)
+		}
+		had := map[string][]string{}
+		for _, table := range []string{"sources", "rulesets"} {
+			rows, err := db.Query(`SELECT id FROM ` + table + ` ORDER BY created, rowid`)
+			if had[table], err = all(rows, err, scanText); err != nil || len(had[table]) < 3 {
+				t.Fatal(had[table], err)
+			}
+		}
+		db.Close()
+		s, err := Open(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer s.Close()
+		sources, sets := Sources[source.Spec](s), RuleSets[ruleset.Spec](s)
+		had["sources"] = append(had["sources"], must(sources.Add(source.Spec{Name: "新的"})).ID)
+		had["rulesets"] = append(had["rulesets"], must(sets.Add(ruleset.Spec{Name: "新的"})).ID)
+		var got = map[string][]string{}
+		for _, e := range must(sources.List()) {
+			got["sources"] = append(got["sources"], e.ID)
+		}
+		for _, e := range must(sets.List()) {
+			got["rulesets"] = append(got["rulesets"], e.ID)
+		}
+		if !reflect.DeepEqual(got, had) {
+			t.Errorf("format %d: got %v, want %v", number, got, had)
+		}
+	}
 }
 
 func TestConvertBackup(t *testing.T) {

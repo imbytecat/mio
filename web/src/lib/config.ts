@@ -1,8 +1,9 @@
 import { isMap, isSeq, YAMLMap, YAMLSeq, type Node as YNode } from 'yaml'
 
+import type { OffNode } from './types'
 import { headOf, isApart } from './yaml/comments'
 import { root, type Doc } from './yaml/doc'
-import { keyOf, put, str } from './yaml/values'
+import { bool, keyOf, move, put, str } from './yaml/values'
 
 // Top-level keys in the order people read them: plain settings (mode,
 // mixed-port …), mappings of settings and lists of ways in, then the long
@@ -145,11 +146,44 @@ export function findKeyed(
   return keyedItems(doc, key).find((n) => n.name === name) ?? null
 }
 
-/** Every name a rule or group can point at. */
-export function outboundNames(doc: Doc): { groups: string[]; proxies: string[] } {
+// ---------------------------------------------------------------------------
+// Sources, groups and nodes that are switched off stay in the config, and out of
+// what devices get.
+
+const OFF = 'disabled'
+
+export const isOff = (node: YAMLMap): boolean => bool(node.get(OFF))
+
+/** What an entry begins with, which says what it is. */
+const FIRST = new Set(['name', 'type', 'url'])
+
+/** Switches an entry off, which it says near its beginning, or on again. */
+export function setOff(node: YAMLMap, off: boolean) {
+  if (!off) return void node.delete(OFF)
+  const added = !node.has(OFF)
+  node.set(OFF, true)
+  if (added)
+    move(
+      node.items,
+      node.items.length - 1,
+      node.items.findIndex((p) => !FIRST.has(keyOf(p.key))),
+    )
+}
+
+/** The nodes that are switched off, or their source is, without those that filters leave out. */
+export const switchedOff = (off: OffNode[]): OffNode[] =>
+  off.filter(({ dropped }) => !dropped || dropped === 'disabled' || dropped === 'dialer')
+
+/** Every name a rule or group can point at, apart from those of what is switched off. */
+export function outboundNames(doc: Doc): Record<'groups' | 'proxies' | 'off', string[]> {
+  const [groups, proxies] = (['proxy-groups', 'proxies'] as const).map((key) =>
+    Object.groupBy(namedItems(doc, key), ({ node }) => (isOff(node) ? 'off' : 'on')),
+  )
+  const names = (list: Named[] = []) => list.map(({ name }) => name)
   return {
-    groups: namedItems(doc, 'proxy-groups').map((g) => g.name),
-    proxies: namedItems(doc, 'proxies').map((p) => p.name),
+    groups: names(groups?.on),
+    proxies: names(proxies?.on),
+    off: [...names(groups?.off), ...names(proxies?.off)],
   }
 }
 

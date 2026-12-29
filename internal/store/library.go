@@ -46,9 +46,9 @@ func scanEntry[T any](row scanner) (*Entry[T], error) {
 
 const entryColumns = `SELECT id, rev, spec, created, updated FROM `
 
-// List returns the entries, the oldest first.
+// List returns the entries in their order, new ones last.
 func (l Shelf[T]) List() ([]*Entry[T], error) {
-	rows, err := l.store.db.Query(entryColumns + l.table + ` ORDER BY created, rowid`)
+	rows, err := l.store.db.Query(entryColumns + l.table + ` ORDER BY position, created, rowid`)
 	return all(rows, err, scanEntry[T])
 }
 
@@ -68,31 +68,58 @@ func (l Shelf[T]) Rev(id string) (rev int64, err error) {
 }
 
 func (l Shelf[T]) Add(spec T) (*Entry[T], error) {
-	id, t := newID(), now()
-	return l.write(id, spec, `INSERT INTO `+l.table+`(spec, updated, id, created) VALUES(?, ?, ?, ?)`, t, id, t)
-}
-
-// Update changes an entry only if nobody did since rev.
-func (l Shelf[T]) Update(id string, rev int64, spec T) (*Entry[T], error) {
-	e, err := l.write(id, spec, `UPDATE `+l.table+` SET spec = ?, updated = ?, rev = rev + 1 WHERE id = ? AND rev = ?`, now(), id, rev)
-	if errors.Is(err, ErrNotFound) {
-		if _, err := l.Get(id); err == nil {
-			return nil, ErrConflict
-		}
-	}
-	return e, err
-}
-
-// write runs a query that takes the spec first.
-func (l Shelf[T]) write(id string, spec T, query string, args ...any) (*Entry[T], error) {
-	body, err := json.Marshal(spec)
-	if err != nil {
-		return nil, err
-	}
-	if err := exec1(l.store.db, query, append([]any{string(body)}, args...)...); err != nil {
+	id := newID()
+	if err := l.insert(l.store.db, id, spec); err != nil {
 		return nil, err
 	}
 	return l.Get(id)
+}
+
+func (l Shelf[T]) insert(db querier, id string, spec T) error {
+	t := now()
+	return l.write(db, spec, `INSERT INTO `+l.table+`(spec, updated, id, created, position)
+		SELECT ?, ?, ?, ?, coalesce(max(position), 0) + 1 FROM `+l.table, t, id, t)
+}
+
+// Reorder puts the entries in the given order. Unknown IDs are ignored.
+func (l Shelf[T]) Reorder(ids []string) error { return l.store.reorder(l.table, ids) }
+
+// Update changes an entry only if nobody did since rev.
+func (l Shelf[T]) Update(id string, rev int64, spec T) (*Entry[T], error) {
+	if err := l.update(l.store.db, id, rev, spec); err != nil {
+		return nil, err
+	}
+	return l.Get(id)
+}
+
+func (l Shelf[T]) update(db querier, id string, rev int64, spec T) error {
+	err := l.write(db, spec, `UPDATE `+l.table+` SET spec = ?, updated = ?, rev = rev + 1 WHERE id = ? AND rev = ?`, now(), id, rev)
+	if errors.Is(err, ErrNotFound) && db.QueryRow(`SELECT 1 FROM `+l.table+` WHERE id = ?`, id).Scan(new(int)) == nil {
+		return ErrConflict
+	}
+	return err
+}
+
+// Try fails where Update would, or Add without an ID, and saves nothing.
+func (l Shelf[T]) Try(id string, rev int64, spec T) error {
+	tx, err := l.store.db.Begin()
+	if err != nil {
+		return Failed(err)
+	}
+	defer tx.Rollback()
+	if id == "" {
+		return l.insert(tx, newID(), spec)
+	}
+	return l.update(tx, id, rev, spec)
+}
+
+// write runs a query that takes the spec first.
+func (l Shelf[T]) write(db querier, spec T, query string, args ...any) error {
+	body, err := json.Marshal(spec)
+	if err != nil {
+		return err
+	}
+	return exec1(db, query, append([]any{string(body)}, args...)...)
 }
 
 // InUse is the error for deleting an entry some profiles use, and names them.
@@ -132,27 +159,38 @@ func (l Shelf[T]) Delete(id string, uses func(config []byte) []string) error {
 	})
 }
 
+// GeoAddress is where a Geo database comes from.
+type GeoAddress struct {
+	URL string
+	// Outside says that it is from an agent, and leads into no private network.
+	Outside bool
+}
+
 // GeoAddresses returns where the Geo databases come from, by name, but for
 // those from their default address.
-func (s *Store) GeoAddresses() (map[string]string, error) {
-	rows, err := s.db.Query(`SELECT name, url FROM geo`)
-	list, err := all(rows, err, func(row scanner) (pair [2]string, err error) {
-		err = row.Scan(&pair[0], &pair[1])
-		return pair, err
+func (s *Store) GeoAddresses() (map[string]GeoAddress, error) {
+	type named struct {
+		name string
+		GeoAddress
+	}
+	rows, err := s.db.Query(`SELECT name, url, outside FROM geo`)
+	list, err := all(rows, err, func(row scanner) (a named, err error) {
+		err = row.Scan(&a.name, &a.URL, &a.Outside)
+		return a, err
 	})
-	out := make(map[string]string, len(list))
-	for _, pair := range list {
-		out[pair[0]] = pair[1]
+	out := make(map[string]GeoAddress, len(list))
+	for _, a := range list {
+		out[a.name] = a.GeoAddress
 	}
 	return out, err
 }
 
-// SetGeoAddress has a Geo database come from another address, "" being the
-// default one.
-func (s *Store) SetGeoAddress(name, url string) error {
-	if url == "" {
+// SetGeoAddress has a Geo database come from another address, or from the
+// default one without any.
+func (s *Store) SetGeoAddress(name string, to GeoAddress) error {
+	if to.URL == "" {
 		_, err := s.db.Exec(`DELETE FROM geo WHERE name = ?`, name)
 		return Failed(err)
 	}
-	return exec1(s.db, `INSERT OR REPLACE INTO geo(name, url) VALUES(?, ?)`, name, url)
+	return exec1(s.db, `INSERT OR REPLACE INTO geo(name, url, outside) VALUES(?, ?, ?)`, name, to.URL, to.Outside)
 }

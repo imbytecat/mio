@@ -222,6 +222,160 @@ rules:
 	}
 }
 
+// What is switched off is gone from devices at once, and back as soon as it is
+// on again. Whoever goes by it does not have to change anything.
+func TestSwitchedOff(t *testing.T) {
+	f := newFixture(t)
+	f.login()
+	airport := f.source(&v1.SourceSpec{Name: "机场", Kind: subscription, Url: f.upstream.URL + "/sub2", Set: map[string]bool{"udp": true}})
+	home := f.source(&v1.SourceSpec{Name: "家", Kind: nodes, Nodes: "- {name: 家宽, type: socks5, server: 10.0.0.1, port: 1080}\n- {name: 旧的, type: socks5, server: 10.0.0.2, port: 1080, disabled: true}\n"})
+	if home.State.Count != 1 || home.State.Total != 2 {
+		t.Errorf("a node that is off: %v", home.State)
+	}
+	airport = call(f, f.RefreshSource, &v1.RefreshSourceRequest{Id: airport.Id}).Source
+	p := f.template("家里", "blank").Info
+	text := fmt.Sprintf(`proxy-providers:
+  机场: {type: http, url: "%s"}
+  家: {type: http, url: "%s"}
+proxy-groups:
+  - {name: 全部, type: select, proxies: [旧的, 备选], include-all: true}
+  - {name: 备选, type: select, disabled: true, use: [机场]}
+rules:
+  - DOMAIN,a.com,HK 01
+  - DOMAIN,b.com,备选
+  - MATCH,全部
+`, source.Ref(airport.Id), source.Ref(home.Id))
+	draft := f.draft(p.Id, p.DraftRev, text)
+	ins := draft.Inspection
+	off := func(ins *v1.Inspection) (out []string) {
+		for _, o := range ins.Off {
+			out = append(out, o.Node.Provider+"/"+o.Node.Name)
+		}
+		return out
+	}
+	if d := ins.Diagnostics; len(d) != 1 || !hasDiagnostic(d, v1.Severity_SEVERITY_WARNING, "出口“备选”已停用或被排除，这条规则暂时不起作用") {
+		t.Errorf("found %v", d)
+	}
+	if got := off(ins); !slices.Equal(got, []string{"家/旧的"}) || ins.Groups["备选"] != nil {
+		t.Errorf("off: %v, %v", got, ins.Groups["备选"])
+	}
+	f.publish(p.Id, draft.Rev)
+	device := f.path(f.device(p.Id, "手机"))
+	served := func(group string, rules ...string) *http.Response {
+		t.Helper()
+		resp, body := f.get(device)
+		if !strings.Contains(body, "{name: 全部, type: select, proxies: ["+group+"]}") || strings.Contains(body, "旧的") || strings.Contains(body, "备选") {
+			t.Errorf("devices get\n%s", body)
+		}
+		for _, r := range []string{"DOMAIN,a.com,HK 01", "MATCH,全部"} {
+			if strings.Contains(body, r) != slices.Contains(rules, r) {
+				t.Errorf("%s:\n%s", r, body)
+			}
+		}
+		return resp
+	}
+	if resp := served("HK 01, US 01, 家宽", "DOMAIN,a.com,HK 01", "MATCH,全部"); resp.Header.Get("Subscription-Userinfo") == "" {
+		t.Error("no usage of the subscription")
+	}
+
+	// Devices do without it, and Mio does not ask for it any more.
+	spec := proto.CloneOf(airport.Spec)
+	spec.Disabled = true
+	src := call(f, f.UpdateSource, &v1.UpdateSourceRequest{Id: airport.Id, Rev: airport.Rev, Spec: spec}).Source
+	if !src.Spec.Disabled || src.State.Status != offState || src.State.Count != 2 || !slices.Equal(src.Users, []string{"家里"}) {
+		t.Errorf("switched off: %v", src)
+	}
+	if resp := served("家宽", "MATCH,全部"); resp.Header.Get("Subscription-Userinfo") != "" {
+		t.Errorf("usage of a subscription that is off: %v", resp.Header)
+	}
+	ins = f.inspect(text)
+	if st := ins.Providers["机场"]; st.Status != offState || !slices.Equal(off(ins), []string{"机场/HK 01", "机场/US 01", "家/旧的"}) || errorsIn(ins.Diagnostics) != 0 {
+		t.Errorf("in a config: %v, off %v, found %v", st, off(ins), ins.Diagnostics)
+	}
+	preview := call(f, f.PreviewSource, &v1.PreviewSourceRequest{Id: home.Id, Spec: home.Spec})
+	if n := preview.Nodes[1]; n.Dropped != v1.DropReason_DROP_REASON_DISABLED || n.Node.Name != "旧的" {
+		t.Errorf("preview: %v", preview)
+	}
+
+	// Some of its nodes can stay off in one config alone.
+	spec.Disabled = false
+	src = call(f, f.UpdateSource, &v1.UpdateSourceRequest{Id: airport.Id, Rev: src.Rev, Spec: spec}).Source
+	if src.State.Status != ready {
+		t.Errorf("on again: %v", src.State)
+	}
+	served("HK 01, US 01, 家宽", "DOMAIN,a.com,HK 01", "MATCH,全部")
+	draft = f.draft(p.Id, draft.Rev, strings.Replace(text, `/`+airport.Id+`"`, `/`+airport.Id+`", exclude-filter: ^HK 01$`, 1))
+	if got := off(draft.Inspection); !slices.Equal(got, []string{"机场/HK 01", "家/旧的"}) || errorsIn(draft.Inspection.Diagnostics) != 0 {
+		t.Errorf("off: %v, found %v", got, draft.Inspection.Diagnostics)
+	}
+	f.publish(p.Id, draft.Rev)
+	served("US 01, 家宽", "MATCH,全部")
+
+	// Without any node, devices keep what they have.
+	for _, s := range call(f, f.ListSources, &v1.ListSourcesRequest{}).Sources {
+		s.Spec.Disabled = true
+		call(f, f.UpdateSource, &v1.UpdateSourceRequest{Id: s.Id, Rev: s.Rev, Spec: s.Spec})
+	}
+	if resp, body := f.get(device); resp.StatusCode == 200 {
+		t.Errorf("a file without nodes:\n%s", body)
+	}
+}
+
+// A config tells where its nodes are from: their places in the source, and the
+// names they have there, if those are others.
+func TestNodesInPlace(t *testing.T) {
+	f := newFixture(t)
+	f.login()
+	airport := f.source(&v1.SourceSpec{Name: "机场", Kind: subscription, Url: f.upstream.URL + "/sub2", Rename: []*v1.Rename{{Pattern: "US", Target: "美国"}}})
+	home := f.source(&v1.SourceSpec{Name: "家", Kind: nodes, Nodes: "- {name: 家宽, type: direct}\n- {name: 旧的, type: direct, disabled: true}\n" +
+		"- {name: 落地, type: http, server: a.test, port: 80, dialer-proxy: 旧的}\n"})
+	ins := f.inspect(fmt.Sprintf(`proxy-providers:
+  机场: {type: http, url: "%[1]s", exclude-filter: ^HK 01$, override: {additional-prefix: "A "}}
+  关着: {type: http, url: "%[1]s", filter: HK, disabled: true}
+  家: {type: http, url: "%[2]s"}
+proxies: [{name: 直连, type: direct, disabled: true}, {name: 本地, type: direct}]
+proxy-groups: [{name: 全部, type: select, include-all: true}]
+rules: ["MATCH,全部"]
+`, source.Ref(airport.Id), source.Ref(home.Id)))
+	said := func(n *v1.Node) string {
+		return fmt.Sprintf("%s/%d %s < %s < %s", n.Provider, n.Index, n.Name, n.Original, n.Given)
+	}
+	if got, want := mapSlice(ins.Nodes, said), []string{"/1 本地 <  < ", "机场/1 A 美国 01 <  < 美国 01", "家/0 家宽 <  < "}; !slices.Equal(got, want) {
+		t.Errorf("nodes: %q, want %q", got, want)
+	}
+	why := func(o *v1.OffNode) string {
+		return fmt.Sprintf("%s: %s %v", said(o.Node), strings.TrimPrefix(o.Dropped.String(), "DROP_REASON_"), o.InLibrary)
+	}
+	want := []string{"/0 直连 <  < : DISABLED false", "机场/0 A HK 01 <  < HK 01: DISABLED false", "关着/0 HK 01 <  < : UNSPECIFIED false", "关着/1 美国 01 <  < : FILTER false",
+		"家/1 旧的 <  < : DISABLED true", "家/2 落地 <  < : DIALER true"}
+	if got := mapSlice(ins.Off, why); !slices.Equal(got, want) {
+		t.Errorf("off: %q, want %q", got, want)
+	}
+}
+
+// The library is in the order someone puts it in.
+func TestLibraryOrder(t *testing.T) {
+	f := newFixture(t)
+	f.login()
+	var sources, sets []string
+	for _, name := range []string{"甲", "乙", "丙"} {
+		sources = append(sources, f.source(&v1.SourceSpec{Name: name, Kind: nodes, Nodes: "- {name: a, type: direct}\n"}).Id)
+		sets = append(sets, f.ruleSet(&v1.RuleSetSpec{Name: name, Kind: manualSet, Text: "a.com"}).Id)
+	}
+	call(f, f.ReorderSources, &v1.ReorderSourcesRequest{Ids: []string{sources[2], sources[0], sources[1]}})
+	call(f, f.ReorderRuleSets, &v1.ReorderRuleSetsRequest{Ids: []string{sets[1], sets[2], sets[0]}})
+	var got []string
+	for _, s := range call(f, f.ListSources, &v1.ListSourcesRequest{}).Sources {
+		got = append(got, s.Spec.Name)
+	}
+	for _, s := range call(f, f.ListRuleSets, &v1.ListRuleSetsRequest{}).RuleSets {
+		got = append(got, s.Spec.Name)
+	}
+	if want := strings.Split("丙甲乙乙丙甲", ""); !slices.Equal(got, want) {
+		t.Errorf("order: %v, want %v", got, want)
+	}
+}
+
 // Nodes nobody could use are left out and said to be, and what comes back in
 // place of a subscription does not cost devices the nodes from before.
 func TestSubscriptionProblems(t *testing.T) {

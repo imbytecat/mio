@@ -20,6 +20,8 @@ type ProxyProvider struct {
 	URL      string
 	Interval int
 	Header   map[string][]string
+	// Disabled is for one that devices are to have no nodes of for now.
+	Disabled bool
 	node.Processing
 	Payload []Proxy
 	Line    int
@@ -52,7 +54,7 @@ func (c *Config) readProxyProviders() {
 		p := ProxyProvider{
 			Name: key.Value, Type: textOf(tree.Lookup(value, "type")), URL: textOf(tree.Lookup(value, "url")),
 			Interval: numberOf(tree.Lookup(value, "interval")), Header: headerOf(tree.Lookup(value, "header")),
-			Payload: nodesIn(tree.Lookup(value, "payload")), Line: key.Line, node: value,
+			Disabled: isOn(tree.Lookup(value, disabled)), Payload: nodesIn(tree.Lookup(value, "payload")), Line: key.Line, node: value,
 		}
 		p.Processing, p.faults = readProcessing(value)
 		c.ProxyProviders = append(c.ProxyProviders, p)

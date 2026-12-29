@@ -1,7 +1,8 @@
+import { GlobeIcon, ServerIcon, type LucideIcon } from 'lucide-react'
 import { isMap, isSeq, type YAMLMap } from 'yaml'
 
 import { addToList, readGroups, type GroupView } from '@/components/groups/model'
-import { ensureMap, findKeyed, keyedItems, mapOf, seqOf } from '@/lib/config'
+import { ensureMap, findKeyed, keyedItems, mapOf, seqOf, setOff } from '@/lib/config'
 import { isHTTP } from '@/lib/library'
 import { removeProviderUse, replaceOutbound } from '@/lib/refs'
 import type { FlagMode, Rename, Settable, Source, SourceKind, SourceSpec } from '@/lib/types'
@@ -11,7 +12,15 @@ import { addBelow, below, takeFrom } from '@/lib/yaml/comments'
 import { edit, root, textsOf, type Doc } from '@/lib/yaml/doc'
 import { keyOf, setValue, str } from '@/lib/yaml/values'
 
-import { blankNode, checkNode, MLKEM, summarize, type Mistake, type NodeSummary } from './node'
+import {
+  blankNode,
+  checkNode,
+  MLKEM,
+  placeIn,
+  summarize,
+  type Mistake,
+  type NodeSummary,
+} from './node'
 import { formatHeaders, nameFromURL, parseHeaders, validProxy } from './subscription'
 
 // ---------------------------------------------------------------------------
@@ -65,10 +74,9 @@ export function providersOf(doc: Doc): Provider[] {
   })
 }
 
-/** Whether a provider lists downloaded or hand-written nodes. */
-export function kindOf(p: Provider, library: Source[] | undefined): SourceKind {
-  return library?.find((s) => s.id === p.id)?.kind ?? 'subscription'
-}
+/** The icon of a source: downloaded, which it is unless something else is known, or hand-written. */
+export const iconOf = (source: Pick<Source, 'kind'> | undefined): LucideIcon =>
+  source?.kind === 'nodes' ? ServerIcon : GlobeIcon
 
 /**
  * The groups a source joins when a profile starts using it: those that use
@@ -99,6 +107,13 @@ export function addSource(d: Doc, src: Source): { name: string; joined: string[]
   const joined = groupsForNew(groups, providers)
   for (const g of joined) addToList(d, g.node, 'use', name)
   return { name, joined: joined.map((g) => g.name) }
+}
+
+/** Why a profile cannot call one of its sources so, or null. */
+export function sourceNameProblem(doc: Doc, name: string, current: string): string | null {
+  if (!name) return '请填写名称'
+  const taken = name !== current && findKeyed(doc, 'proxy-providers', name)
+  return taken ? '已有同名的来源' : null
 }
 
 /** Stops a profile using a provider, in its groups too. Returns whether it did. */
@@ -211,6 +226,16 @@ export function distinct(nodes: SetNode[], taken: Iterable<string>): SetNode[] {
   })
 }
 
+/** A node of a set switched off, or on again. */
+export function switched(n: SetNode, off: boolean): SetNode {
+  const text = edit(n.text, (d) => {
+    const node = root(d)
+    node.deleteIn(placeIn(node, 'disabled'))
+    setOff(node, off)
+  })
+  return text === null ? n : { ...n, text, summary: { ...n.summary, disabled: off } }
+}
+
 /** What a node written by hand starts from, named apart from the set. */
 export const newNodeText = (taken: Iterable<string>): string =>
   blankNode('ss', uniqueName('新节点', taken))
@@ -271,6 +296,16 @@ export function checkDraft(draft: Draft, nodes: SetNode[], taken: string[] = [])
 export const changed = (draft: Draft | null): draft is Draft =>
   draft !== null && draft.text !== draft.original
 
+/** A node that connects through another one of its set, which has a new name. */
+function follow(n: SetNode, was: string, now: string): SetNode {
+  const text = edit(n.text, (d) => {
+    const node = root(d)
+    const via = placeIn(node, 'dialer-proxy')
+    if (str(node.getIn(via)) === was) setValue(d, node, via[0]!, now)
+  })
+  return text === null || text === n.text ? n : { ...n, text }
+}
+
 /**
  * The nodes with a changed draft in them, as saving takes them: what is
  * typed counts without 完成 first. A draft with mistakes leaves them as
@@ -282,8 +317,14 @@ export function withDraft(
   check: DraftCheck | null,
 ): SetNode[] {
   if (!changed(draft) || !check || 'error' in check) return nodes
-  if (draft.creating) return [...nodes, check.node]
-  return nodes.map((n) => (n.key === draft.key ? check.node : n))
+  const { node } = check
+  if (draft.creating) return [...nodes, node]
+  const was = nodes.find((n) => n.key === draft.key)?.summary.name
+  const now = node.summary.name
+  return nodes.map((n) => {
+    if (n.key === draft.key) return node
+    return was && was !== now ? follow(n, was, now) : n
+  })
 }
 
 // ---------------------------------------------------------------------------
@@ -330,7 +371,7 @@ export interface Processing {
   set: Partial<Record<Settable, boolean | undefined>>
 }
 
-export const filters = (p: Processing) => Boolean(p.filter || p.excludeFilter || p.excludeType)
+const filters = (p: Processing) => Boolean(p.filter || p.excludeFilter || p.excludeType)
 export const renames = (p: Processing) =>
   Boolean(p.prefix || p.suffix || p.renames.some((r) => r.pattern))
 export const forces = (p: Processing) => Object.values(p.set).some((v) => v !== undefined)
@@ -352,6 +393,7 @@ export const alters = <T extends Partial<Processing>>(form: T, edits: Partial<T>
 export interface SourceForm extends Processing {
   name: string
   kind: SourceKind
+  disabled: boolean
   url: string
   /** Seconds; '' for the default. */
   interval: string
@@ -363,25 +405,29 @@ export interface SourceForm extends Processing {
   flag: FlagMode | ''
 }
 
-export function formOf(src: SourceSpec): SourceForm {
-  return {
-    name: src.name,
-    kind: src.kind,
-    url: src.url ?? '',
-    interval: src.interval && src.interval !== 3600 ? String(src.interval) : '',
-    headers: formatHeaders(src.header),
-    proxy: src.proxy ?? '',
-    nodes: readNodes(src.nodes ?? ''),
-    filter: src.filter ?? '',
-    excludeFilter: src.excludeFilter ?? '',
-    excludeType: src.excludeType ?? '',
-    renames: src.rename ?? [],
-    flag: src.flag ?? '',
-    prefix: src.prefix ?? '',
-    suffix: src.suffix ?? '',
-    set: src.set ?? {},
-  }
-}
+/** What the library does to the nodes of a source, whoever uses it. */
+export const processingOf = (src: SourceSpec): Processing & Pick<SourceForm, 'flag'> => ({
+  filter: src.filter ?? '',
+  excludeFilter: src.excludeFilter ?? '',
+  excludeType: src.excludeType ?? '',
+  renames: src.rename ?? [],
+  flag: src.flag ?? '',
+  prefix: src.prefix ?? '',
+  suffix: src.suffix ?? '',
+  set: src.set ?? {},
+})
+
+export const formOf = (src: SourceSpec): SourceForm => ({
+  name: src.name,
+  kind: src.kind,
+  disabled: src.disabled ?? false,
+  url: src.url ?? '',
+  interval: src.interval && src.interval !== 3600 ? String(src.interval) : '',
+  headers: formatHeaders(src.header),
+  proxy: src.proxy ?? '',
+  nodes: readNodes(src.nodes ?? ''),
+  ...processingOf(src),
+})
 
 /** The ways to add a source. */
 export type AddMode = 'subscription' | 'import' | 'manual'
@@ -398,11 +444,12 @@ export const blankForm = (mode: AddMode, notices: string): SourceForm =>
 /** Whether its nodes come out under other names than they have, or fewer of them. */
 export const processed = (f: SourceForm) => filters(f) || renames(f) || f.flag !== ''
 
-/** Whether a source is one node and nothing else: the two then share a name. */
+/** Whether a source is one node and nothing else: the two then share a name, and are switched off as one. */
 export const alone = (f: SourceForm) =>
   f.kind === 'nodes' &&
   f.nodes.length === 1 &&
   f.nodes[0]!.summary.name === f.name &&
+  !f.nodes[0]!.summary.disabled &&
   !processed(f) &&
   !forces(f)
 
@@ -423,6 +470,7 @@ export function named(form: SourceForm, taken: Iterable<string>, title = ''): So
 /** The spec the server stores for a form, without empty fields. */
 export function specOf(f: SourceForm): SourceSpec {
   const spec: SourceSpec = { name: f.name.trim(), kind: f.kind }
+  if (f.disabled) spec.disabled = true
   if (f.kind === 'subscription') {
     spec.url = f.url.trim()
     const parsed = parseHeaders(f.headers)

@@ -217,11 +217,112 @@ func TestStates(t *testing.T) {
 	}
 	c := l.config(t, "proxy-providers:\n  a: {type: http, url: "+source.Ref(sub.ID)+", filter: US}\n  b: {type: http, url: "+source.Ref(sub.ID)+"}\n")
 	s := l.Supply(AtHand, c)
-	if st := s.Providers["a"]; st.Total != 1 || st.Count != 0 || s.Nodes["a"] == nil || len(s.Nodes["a"]) != 0 || len(s.Compare("a")) != 1 {
+	if st := s.Providers["a"]; st.Total != 1 || st.Count != 0 || marked(s.Nodes["a"]) != "✈ HK off, ✈ US off" || len(s.Compare("a")) != 1 {
 		t.Errorf("filtered twice: %+v %+v", st, s.Nodes["a"])
 	}
-	if st := s.Providers["b"]; st.Total != 1 || st.Count != 1 || s.Nodes["b"][0]["name"] != "✈ HK" {
+	if st := s.Providers["b"]; st.Total != 1 || st.Count != 1 || marked(s.Nodes["b"]) != "✈ HK, ✈ US off" {
 		t.Errorf("as in the library: %+v %+v", st, s.Nodes["b"])
+	}
+}
+
+// marked lists the names of nodes, and which are left out.
+func marked(nodes []node.Node) string {
+	var out []string
+	for _, n := range nodes {
+		name := node.Str(n["name"])
+		if node.Off(n) {
+			name += " off"
+		}
+		out = append(out, name)
+	}
+	return strings.Join(out, ", ")
+}
+
+// Mio leaves the address of a source that is switched off alone. What it has of
+// it is there again as soon as it is on.
+func TestSwitchedOff(t *testing.T) {
+	l, e := newLibrary(t)
+	spec := source.Spec{Name: "机场", Kind: source.Subscription, URL: "https://airport.example/sub", Disabled: true}
+	src := addSource(t, l, spec)
+	c := l.config(t, "proxy-providers:\n  a: {type: http, url: "+source.Ref(src.ID)+"}\n")
+	state := func() State { st, _, _ := l.Nodes(src); return st }
+	all := func() {
+		l.Refresh(t.Context())
+		l.Restored()
+		l.Sources.Refresh(t.Context(), src)
+		l.fetcher.Wait()
+	}
+	save := func(spec source.Spec) {
+		t.Helper()
+		src = must[*Source](t)(l.Sources.Update(t.Context(), src.ID, src.Rev, spec))
+	}
+
+	// From the start, so nobody knows what it has.
+	all()
+	s := l.Supply(t.Context(), c)
+	if st := state(); st.Status != Off || st.Error != "" || s.Err() != nil || len(s.Check("error", "error")) != 0 || e.since() != "" {
+		t.Errorf("never on: %+v %v %+v", st, s.Err(), s.Check("error", "error"))
+	}
+	if p := s.Place(); p.Nodes["a"] == nil || len(p.Nodes["a"]) != 0 || p.Off["a"] != nil {
+		t.Errorf("never on: %+v %+v", p.Nodes, p.Off)
+	}
+	// Someone who edits it sees what it would have.
+	if st := settled(t, func() State { st, _, _ := l.PreviewNodes(src.ID, spec); return st }); st.Status != Current || st.Count != 2 || e.since() != "sub" {
+		t.Errorf("a look at it: %+v", st)
+	}
+	spec.Disabled = false
+	save(spec)
+	if st := state(); st.Status != Current || st.Count != 2 || e.since() != "" {
+		t.Errorf("on after the look: %+v", st)
+	}
+
+	// Off again, it is as it was, without being asked for.
+	spec.Disabled, spec.Filter = true, "nothing"
+	save(spec)
+	spec.Filter = ""
+	save(spec)
+	l.later(t, week)
+	all()
+	l.prune()
+	if st, outcomes, _ := l.Nodes(src); st.Status != Off || st.Count != 2 || len(node.Kept(outcomes)) != 2 || e.since() != "" {
+		t.Errorf("off: %+v", st)
+	}
+	s = l.Supply(t.Context(), c)
+	if p := s.Place(); len(p.Nodes["a"]) != 0 || len(p.Off["a"]) != 2 || p.Off["a"][0].As != "HK" {
+		t.Errorf("off: %+v %+v", p.Nodes, p.Off)
+	}
+
+	// Nobody waits an hour for what is a week old.
+	e.put("sub", "trojan://secret@jp.example:443#JP\n")
+	spec.Disabled = false
+	spec.Filter = "nothing"
+	if _, err := l.Sources.Update(t.Context(), src.ID, src.Rev, spec); !errors.As(err, new(Invalid)) {
+		t.Errorf("on without any node: %v", err)
+	}
+	spec.Filter = ""
+	save(spec)
+	if st := state(); st.Status != Current || st.Count != 2 || !st.Refreshing {
+		t.Errorf("on again: %+v", st)
+	}
+	if st := settled(t, state); st.Count != 1 || e.since() != "sub" {
+		t.Errorf("on again, and after that: %+v", st)
+	}
+
+	// In a config it can be off as well, for that one alone.
+	c = l.config(t, "proxy-providers:\n  a: {type: http, url: "+source.Ref(src.ID)+", disabled: true}\n")
+	if s := l.Supply(AtHand, c); s.Providers["a"].Status != Current || s.Err() != nil || len(s.Place().Off["a"]) != 1 {
+		t.Errorf("off in a config: %+v", s.Providers["a"])
+	}
+	one, two := l.Fingerprint(c), ""
+	spec.Name = "另一个"
+	save(spec)
+	// The names there belong to it still, so those of others can change with them.
+	if two = l.Fingerprint(c); one == two {
+		t.Error("nobody notices what becomes of a source that is off in the config")
+	}
+	c = l.config(t, "proxy-providers:\n  a: {type: http, url: mio://sources/nothing, disabled: true}\n")
+	if s := l.Supply(AtHand, c); s.Err() != nil || len(s.Check("", "")) != 1 {
+		t.Errorf("off, and gone: %v %+v", s.Err(), s.Check("", ""))
 	}
 }
 
@@ -680,7 +781,7 @@ func TestDatabases(t *testing.T) {
 		list := must[[]Database](t)(l.Databases())
 		return list[slices.IndexFunc(list, func(d Database) bool { return d.Name == "geosite" })]
 	}
-	def := geo.Addresses(nil).URL("geosite")
+	def := geo.Default("geosite")
 	if d := database(); d.URL != def || d.Default != def || d.Fetched != 0 {
 		t.Errorf("at first: %+v", d)
 	}
@@ -697,30 +798,30 @@ func TestDatabases(t *testing.T) {
 	}
 
 	// It stays where it is until the new address has one.
-	if err := l.MoveDatabase(t.Context(), "geosite", "https://mirror.example/nothing.dat"); err == nil || database().URL != def {
+	if err := l.MoveDatabase(t.Context(), "geosite", "https://mirror.example/nothing.dat", false); err == nil || database().URL != def {
 		t.Errorf("moved to an address without a database: %v, %+v", err, database())
 	}
-	if err := l.MoveDatabase(t.Context(), "geosite", "https://mirror.example/geoip.dat"); err == nil || database().URL != def {
+	if err := l.MoveDatabase(t.Context(), "geosite", "https://mirror.example/geoip.dat", false); err == nil || database().URL != def {
 		t.Errorf("moved to another database: %v, %+v", err, database())
 	}
 	// Not even when that has a good copy of the other one.
-	if err := l.MoveDatabase(t.Context(), "geoip", "https://mirror.example/geoip.dat"); err != nil {
+	if err := l.MoveDatabase(t.Context(), "geoip", "https://mirror.example/geoip.dat", false); err != nil {
 		t.Fatal(err)
 	}
-	if err := l.MoveDatabase(t.Context(), "geosite", "https://mirror.example/geoip.dat"); err == nil || database().URL != def {
+	if err := l.MoveDatabase(t.Context(), "geosite", "https://mirror.example/geoip.dat", false); err == nil || database().URL != def {
 		t.Errorf("moved to where the other one is: %v, %+v", err, database())
 	}
 	e.put("small.dat", string(geotest.GeoSite(map[string][]string{"private": {"domain:lan"}})))
-	if err := l.MoveDatabase(t.Context(), "geosite", "https://mirror.example/small.dat"); err != nil {
+	if err := l.MoveDatabase(t.Context(), "geosite", "https://mirror.example/small.dat", false); err != nil {
 		t.Fatal(err)
 	}
 	if codes := must[[]string](t)(l.SiteCodes()); database().URL != "https://mirror.example/small.dat" || !slices.Equal(codes, []string{"private"}) {
 		t.Errorf("moved: %+v, %v", database(), codes)
 	}
-	if err := l.MoveDatabase(t.Context(), "geosite", def); err != nil || database().URL != def {
+	if err := l.MoveDatabase(t.Context(), "geosite", def, false); err != nil || database().URL != def {
 		t.Errorf("back: %v, %+v", err, database())
 	}
-	if from := must[geo.Addresses](t)(l.store.GeoAddresses()); from["geosite"] != "" {
+	if from := must[map[string]store.GeoAddress](t)(l.store.GeoAddresses()); from["geosite"].URL != "" {
 		t.Errorf("the default was stored: %v", from)
 	}
 }
@@ -750,7 +851,7 @@ func TestMoveWhileItHangs(t *testing.T) {
 	e.hold("geosite.dat")
 	l.SiteCodes()
 	e.put("mirror.dat", string(geotest.GeoSite(map[string][]string{"private": {"domain:lan"}})))
-	if err := l.MoveDatabase(t.Context(), "geosite", "https://mirror.example/mirror.dat"); err != nil {
+	if err := l.MoveDatabase(t.Context(), "geosite", "https://mirror.example/mirror.dat", false); err != nil {
 		t.Fatal(err)
 	}
 	req := must[download.Request](t)(l.databaseRequest("geosite"))
@@ -775,13 +876,13 @@ func TestMoveWithoutTheCaller(t *testing.T) {
 		t.Helper()
 		ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
 		defer cancel()
-		if err := l.MoveDatabase(ctx, "geosite", url); !errors.Is(err, context.DeadlineExceeded) {
+		if err := l.MoveDatabase(ctx, "geosite", url, false); !errors.Is(err, context.DeadlineExceeded) {
 			t.Fatalf("%s: %v", url, err)
 		}
 	}
 	// What someone asks for last counts, whichever comes first.
 	impatient("https://mirror.example/slow.dat")
-	if err := l.MoveDatabase(t.Context(), "geosite", "https://mirror.example/fast.dat"); err != nil {
+	if err := l.MoveDatabase(t.Context(), "geosite", "https://mirror.example/fast.dat", false); err != nil {
 		t.Fatal(err)
 	}
 	if d := database(); d.URL != "https://mirror.example/fast.dat" || d.Refreshing {
@@ -798,7 +899,7 @@ func TestMoveWithoutTheCaller(t *testing.T) {
 	}
 
 	// What became of it is there for whoever comes later, unless it was said.
-	if err := l.MoveDatabase(t.Context(), "geosite", "https://mirror.example/none.dat"); err == nil || database().Next != "" {
+	if err := l.MoveDatabase(t.Context(), "geosite", "https://mirror.example/none.dat", false); err == nil || database().Next != "" {
 		t.Errorf("nothing there: %v, %+v", err, database())
 	}
 	for _, taken := range []string{"https://mirror.example/slow.dat", "https://mirror.example/fast.dat"} {
@@ -810,7 +911,7 @@ func TestMoveWithoutTheCaller(t *testing.T) {
 			t.Errorf("nothing there: %+v", d)
 		}
 		// Staying and going elsewhere both settle it.
-		if err := l.MoveDatabase(t.Context(), "geosite", taken); err != nil {
+		if err := l.MoveDatabase(t.Context(), "geosite", taken, false); err != nil {
 			t.Fatal(err)
 		}
 		if d := database(); d.URL != taken || d.Next != "" || d.NextError != "" || d.Refreshing {
@@ -820,7 +921,7 @@ func TestMoveWithoutTheCaller(t *testing.T) {
 	// So does staying while the other one is still on its way.
 	free = e.hold("slow.dat")
 	impatient("https://mirror.example/slow.dat")
-	if err := l.MoveDatabase(t.Context(), "geosite", "https://mirror.example/fast.dat"); err != nil {
+	if err := l.MoveDatabase(t.Context(), "geosite", "https://mirror.example/fast.dat", false); err != nil {
 		t.Fatal(err)
 	}
 	free()

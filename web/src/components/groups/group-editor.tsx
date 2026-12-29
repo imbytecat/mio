@@ -9,13 +9,14 @@ import {
 import { useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 
+import { Notice } from '@/components/form/fields'
 import { showInYaml } from '@/components/form/model'
 import { ProblemLinks, useShownSetting } from '@/components/form/page'
 import { ruleError } from '@/components/node-filter'
 import { onItsPage } from '@/components/problems'
 import { Button } from '@/components/ui/button'
 import { CommitInput } from '@/components/ui/commit-input'
-import { DropdownMenuItem, DropdownMenuSeparator, MoreMenu } from '@/components/ui/menu'
+import { DropdownMenuItem, DropdownMenuSeparator, MoreMenu, SwitchItem } from '@/components/ui/menu'
 import { Badge } from '@/components/ui/misc'
 import { useLast } from '@/lib/use-last'
 import { quotedFew } from '@/lib/utils'
@@ -40,6 +41,7 @@ import {
   isSole,
   nameProblem,
   renameGroup,
+  switchGroup,
   withFilters,
   type Filters,
   type GroupView,
@@ -61,7 +63,7 @@ export function GroupEditor({
   onDelete: () => void
 }) {
   const doc = useDoc()
-  const { proxies: known } = useOutboundNames()
+  const outbounds = useOutboundNames()
   const text = useEditor(shownText)
   const nodes = useEditor((s) => s.inspection?.nodes)
   const diagnostics = useDiagnostics()
@@ -129,7 +131,7 @@ export function GroupEditor({
             disabled={readOnly}
             aria-label="策略组名称"
             placeholder="策略组名称"
-            validate={(v) => nameProblem(doc, v, group.name, known)}
+            validate={(v) => nameProblem(doc, v, group.name, outbounds)}
             onCommit={rename}
             className="h-9 border-transparent bg-transparent px-2 text-lg font-semibold tracking-tight shadow-none hover:border-input disabled:opacity-100"
           />
@@ -155,6 +157,11 @@ export function GroupEditor({
             <CopyIcon />
             复制
           </DropdownMenuItem>
+          <SwitchItem
+            off={group.off}
+            disabled={readOnly}
+            onSwitch={(off) => switchGroup(group, off)}
+          />
           <DropdownMenuItem onSelect={() => showInYaml(group.node)}>
             <SquareCodeIcon />在 YAML 中查看
           </DropdownMenuItem>
@@ -166,6 +173,22 @@ export function GroupEditor({
         </MoreMenu>
       </header>
 
+      {group.off && (
+        <div className="mb-5">
+          <Notice tone="info">
+            已停用，规则和其他策略组会跳过它。
+            {!readOnly && (
+              <button
+                type="button"
+                className="text-brand hover:underline"
+                onClick={() => switchGroup(group, false)}
+              >
+                重新启用
+              </button>
+            )}
+          </Notice>
+        </div>
+      )}
       {problems.length > 0 && (
         <div className="mb-5">
           <ProblemLinks problems={problems} />
@@ -177,7 +200,7 @@ export function GroupEditor({
         </div>
         <MembersSections
           group={group}
-          skipped={empty}
+          empty={empty}
           list={list}
           errors={errors}
           broken={broken}

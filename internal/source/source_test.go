@@ -2,6 +2,7 @@ package source
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -110,6 +111,35 @@ func TestDownloadsHaveNodes(t *testing.T) {
 		if none, ok := errors.AsType[*NoneLeft](sub.Check(some)); !ok || *none != c.want {
 			t.Errorf("%+v: %+v, want %+v", c.processing, none, c.want)
 		}
+	}
+}
+
+// Someone who switches off every node knows that there is none, but filters that
+// leave none are a mistake.
+func TestDisabled(t *testing.T) {
+	list := "- {name: HK, type: direct, disabled: true}\n- {name: US, type: direct%s}\n"
+	spec := func(more string, p node.Processing) Spec {
+		return Spec{Name: "自建", Kind: Nodes, Nodes: fmt.Sprintf(list, more), Processing: p}
+	}
+	for _, c := range []struct {
+		Spec
+		want string
+	}{
+		{spec("", node.Processing{}), ""},
+		{spec(", disabled: true", node.Processing{}), ""},
+		{spec(", disabled: true", node.Processing{Filter: "JP"}), ""},
+		{spec("", node.Processing{Filter: "HK"}), "1 个节点都被筛选条件排除，例如“US”"},
+	} {
+		if err := c.Validate(); (err == nil) != (c.want == "") || err != nil && err.Error() != c.want {
+			t.Errorf("%s with %q: %v, want %q", c.Nodes, c.Filter, err, c.want)
+		}
+	}
+	on, off := spec("", node.Processing{}), spec("", node.Processing{})
+	if off.Disabled = true; on.Same(off) || !off.Same(off) || on.Same(spec(", disabled: true", node.Processing{})) {
+		t.Error("what is switched off gives other nodes")
+	}
+	if req, _ := (Spec{Kind: Subscription, Disabled: true}).Download(); !req.Off {
+		t.Error("nobody needs the download")
 	}
 }
 

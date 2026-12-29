@@ -29,3 +29,19 @@ export function withTyped(filter: string, typed: string, known: ReadonlySet<stri
 /** An expression for one name only. */
 export const exactly = (name: string): string =>
   `^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replaceAll('`', '\\x60')}$`
+
+/** The one name an expression is for, or null when it may find others. */
+export function onlyName(pattern: string): string | null {
+  const name = pattern
+    .slice(1, -1)
+    .replaceAll(/\\(x60|.)/gs, (_, sign: string) => (sign === 'x60' ? '`' : sign))
+  return exactly(name) === pattern ? name : null
+}
+
+/** The expressions of a filter that are for one name each, which switch nodes off, and the others. */
+export function singledOut(filter: string): { single: string[]; others: string[] } {
+  const { single = [], others = [] } = Object.groupBy(partsOf(filter), (pattern) =>
+    onlyName(pattern) === null ? 'others' : 'single',
+  )
+  return { single, others }
+}

@@ -123,11 +123,14 @@ func (s *Store) SetUsage(id, usage string) error {
 	return exec1(s.db, `UPDATE profiles SET usage = ? WHERE id = ?`, usage, id)
 }
 
-// ReorderProfiles assigns positions in the given order. Unknown IDs are ignored.
-func (s *Store) ReorderProfiles(ids []string) error {
+// ReorderProfiles puts the profiles in the given order. Unknown IDs are ignored.
+func (s *Store) ReorderProfiles(ids []string) error { return s.reorder("profiles", ids) }
+
+// reorder assigns the positions of what a table has.
+func (s *Store) reorder(table string, ids []string) error {
 	return s.atomically(func(tx *sql.Tx) error {
 		for i, id := range ids {
-			if _, err := tx.Exec(`UPDATE profiles SET position = ? WHERE id = ?`, i+1, id); err != nil {
+			if _, err := tx.Exec(`UPDATE `+table+` SET position = ? WHERE id = ?`, i+1, id); err != nil {
 				return Failed(err)
 			}
 		}

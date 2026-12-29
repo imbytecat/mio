@@ -436,17 +436,17 @@ func (d *checker) servers() {
 		if _, known := d.outbounds[srv.Host]; srv.ofNode() && known && !d.c.answers(srv) {
 			d.add("error", n.Line, fmt.Sprintf("DNS 服务器“%s”需要一个 %s 节点，“%s”不是", n.Value, node.TypeName(srv.Type), srv.Host), path...)
 		} else if srv.ofNode() {
-			d.outbound(srv.Host, n.Line, fmt.Sprintf("DNS 服务器“%s”的节点“%s”不存在", n.Value, srv.Host), path...)
+			d.outbound(srv.Host, n.Line, "DNS 服务器“"+n.Value+"”的节点", "暂时不会使用它", path...)
 		}
 		if d.outbounds[srv.Interface] != "" {
 			d.add("error", n.Line, fmt.Sprintf("DNS 服务器“%s”的网卡“%s”与%s重名，Mihomo 会使用后者", n.Value, srv.Interface, kindNames[d.outbounds[srv.Interface]]), path...)
 		}
 		if srv.Outbound != "" && srv.Outbound != byRules {
-			msg := fmt.Sprintf("DNS 服务器“%s”的出口“%s”不存在", n.Value, srv.Outbound)
-			if len(d.pending) == 0 {
-				msg += "。如果这是网卡的名称，请写成 #" + interfaceParam + "=" + srv.Outbound
+			before := len(d.out)
+			d.outbound(srv.Outbound, n.Line, "DNS 服务器“"+n.Value+"”的出口", asRulesSay, path...)
+			if Errors(d.out[before:]) > 0 {
+				d.out[before].Message += "。如果这是网卡的名称，请写成 #" + interfaceParam + "=" + srv.Outbound
 			}
-			d.outbound(srv.Outbound, n.Line, msg, path...)
 		}
 	})
 }

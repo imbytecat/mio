@@ -58,7 +58,7 @@ func (s *Server) written(lib *library.Library, c *profile.Config) (*stencil.Text
 		}
 		src := supply.Sources
 		src.GeoBase = geoBase
-		text, err := c.Place(supply.Nodes).Write(src)
+		text, err := supply.Place().Write(src)
 		if err != nil {
 			return nil, 0, err
 		}

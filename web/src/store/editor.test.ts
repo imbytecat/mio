@@ -31,6 +31,7 @@ const inspection: Inspection = {
   providers: {},
   ruleSets: {},
   nodes: [],
+  off: [],
   groups: {},
 }
 

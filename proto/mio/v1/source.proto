@@ -8,6 +8,7 @@ service SourceService {
   rpc CreateSource(CreateSourceRequest) returns (CreateSourceResponse);
   rpc UpdateSource(UpdateSourceRequest) returns (UpdateSourceResponse);
   rpc DeleteSource(DeleteSourceRequest) returns (DeleteSourceResponse);
+  rpc ReorderSources(ReorderSourcesRequest) returns (ReorderSourcesResponse);
   rpc RefreshSource(RefreshSourceRequest) returns (RefreshSourceResponse);
   // May fetch remote content. Never changes the saved specification.
   rpc PreviewSource(PreviewSourceRequest) returns (PreviewSourceResponse);
@@ -52,6 +53,8 @@ message SourceSpec {
   // support-x25519mlkem768 for those with REALITY. An omitted one inherits the
   // node value, an explicit false disables it.
   map<string, bool> set = 15;
+  // Nobody gets its nodes for now, and a subscription is not downloaded.
+  bool disabled = 16;
 }
 message Source {
   string id = 1;
@@ -83,6 +86,8 @@ enum SourceStatus {
   SOURCE_STATUS_LOCAL = 5;
   // The config names no entry of the library, or one that is gone.
   SOURCE_STATUS_MISSING = 6;
+  // Switched off in the library.
+  SOURCE_STATUS_DISABLED = 7;
 }
 message SourceState {
   SourceStatus status = 1;
@@ -109,6 +114,11 @@ message Node {
   string provider = 7;
   // Its name there, if devices know it by another.
   string original = 8;
+  // Its name in the library, if that is another. A config leaves nodes out by
+  // this one.
+  string given = 9;
+  // Its place in the source, or in the config when that has it itself.
+  int32 index = 10;
 }
 enum DropReason {
   DROP_REASON_UNSPECIFIED = 0;
@@ -117,6 +127,8 @@ enum DropReason {
   DROP_REASON_FILTER = 3;
   // The node it connects through is left out.
   DROP_REASON_DIALER = 4;
+  // Switched off where it is written, or by its name.
+  DROP_REASON_DISABLED = 5;
 }
 message PreviewNode {
   int32 index = 1;
@@ -141,6 +153,8 @@ message ListSourcesResponse {
 }
 message CreateSourceRequest {
   SourceSpec spec = 1;
+  // It only fails where saving would, and returns no source.
+  bool validate_only = 2;
 }
 message CreateSourceResponse {
   Source source = 1;
@@ -150,6 +164,8 @@ message UpdateSourceRequest {
   string id = 1;
   int64 rev = 2;
   SourceSpec spec = 3;
+  // It only fails where saving would, and returns no source.
+  bool validate_only = 4;
 }
 message UpdateSourceResponse {
   Source source = 1;
@@ -158,6 +174,10 @@ message DeleteSourceRequest {
   string id = 1;
 }
 message DeleteSourceResponse {}
+message ReorderSourcesRequest {
+  repeated string ids = 1;
+}
+message ReorderSourcesResponse {}
 message RefreshSourceRequest {
   string id = 1;
 }

@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest'
 
-import { referencesTo, removeProviderUse, renameOutbound, replaceOutbound } from './refs'
+import {
+  referencesTo,
+  removeProviderUse,
+  renameOutbound,
+  renameProvider,
+  replaceOutbound,
+} from './refs'
 import { edit, parseDoc } from './yaml/doc'
 
 const sample = `# 我的配置
@@ -41,6 +47,27 @@ describe('references', () => {
     expect(out).toContain('- rule: DOMAIN,x.test,Proxy\n')
     expect(out).toContain('- MATCH,Proxy')
     expect(out).toContain('https://1.1.1.1/dns-query#Proxy')
+  })
+
+  it('renames a source where it stands, and in the groups that draw on it', () => {
+    const text = `x-all: &all {type: select, use: [机场, 家]}
+proxy-providers:
+  机场: {type: http, url: mio://sources/a} # 月付
+  家: {type: http, url: mio://sources/b}
+proxy-groups:
+  - {name: 机场, <<: *all}
+  - {name: 自动, type: url-test, use: [家, 机场], filter: 机场}
+rules:
+  - MATCH,机场
+`
+    const out = edit(text, (doc, shared) => renameProvider(doc, shared, '机场', 'ikuuu'))
+    expect(out).toBe(
+      text
+        .replace('use: [机场, 家]', 'use: [ikuuu, 家]')
+        .replace('  机场: {type: http', '  ikuuu: {type: http')
+        .replace('use: [家, 机场]', 'use: [家, ikuuu]'),
+    )
+    expect(edit(text, (doc, shared) => renameProvider(doc, shared, '没有', 'ikuuu'))).toBe(text)
   })
 
   it('renames what DNS servers go through beside their parameters', () => {

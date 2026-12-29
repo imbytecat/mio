@@ -36,11 +36,13 @@ func TestDescribeUDP(t *testing.T) {
 
 func TestProcess(t *testing.T) {
 	nodes := []Node{
+		{"name": "HK 03", "type": "ss", "disabled": true},
 		{"name": "HK 01", "type": "ss"},
 		{"name": "HK 02", "type": "vmess"},
 		{"name": "US 01", "type": "ss"},
 		{"name": "剩余流量：10G", "type": "ss"},
 		{"name": "JP 01", "type": "ss"},
+		{"name": "JP 02", "type": "ss", "disabled": true},
 	}
 	outcomes, err := Process(nodes, Processing{
 		Filter: "US`HK", ExcludeFilter: "流量", ExcludeType: "VMess", Dialer: "relay",
@@ -51,23 +53,35 @@ func TestProcess(t *testing.T) {
 	}
 	var got []string
 	for _, o := range outcomes {
-		if o.Node == nil {
-			got = append(got, o.Name+" ✗ "+o.Dropped)
-			continue
+		row := o.Name + " → " + o.Node["name"].(string)
+		switch {
+		case LeftOut(o.Node):
+			row += " ✗ " + o.Dropped
+		case Off(o.Node):
+			row += " – " + o.Dropped
 		}
-		got = append(got, o.Name+" → "+o.Node["name"].(string))
+		got = append(got, row)
 		if o.Node["dialer-proxy"] != "relay" || o.Node["udp"] != true {
 			t.Errorf("%v: not all of it was done", o.Node)
 		}
+		if Off(o.Node) != (o.Dropped != "") {
+			t.Errorf("%v: is off: %v", o.Node, Off(o.Node))
+		}
 	}
+	// Those that are off have the name they would have, and only what filters leave
+	// out makes room for the others.
 	want := []string{
-		"US 01 → [A] US #01", "HK 01 → [A] HK #01",
-		"HK 02 ✗ exclude-type", "剩余流量：10G ✗ exclude-filter", "JP 01 ✗ filter",
+		"US 01 → [A] US #01", "HK 03 → [A] HK #03 – disabled", "HK 01 → [A] HK #01",
+		"HK 02 → [A] HK #02 ✗ exclude-type", "剩余流量：10G → [A] 剩余流量：10G ✗ exclude-filter",
+		"JP 01 → [A] JP #01 ✗ filter", "JP 02 → [A] JP #02 ✗ disabled",
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("outcomes\n%v\nwant\n%v", got, want)
 	}
-	if nodes[0]["name"] != "HK 01" {
+	if kept, given := Kept(outcomes), Given(outcomes); len(kept) != 2 || len(given) != 7 || given[1]["name"] != "[A] HK #03" {
+		t.Errorf("kept %v, given %v", kept, given)
+	}
+	if nodes[1]["name"] != "HK 01" || nodes[2][Disabled] != nil {
 		t.Error("input was modified")
 	}
 	for key, p := range map[string]Processing{"filter": {Filter: "("}, "exclude-filter": {ExcludeFilter: "a`("},
@@ -83,7 +97,7 @@ func TestProcess(t *testing.T) {
 		}
 	}
 	all, _ := Process(nodes, Processing{})
-	if len(all) != 5 || slices.ContainsFunc(all, func(o Outcome) bool { return o.Node == nil }) {
+	if len(Kept(all)) != 5 {
 		t.Errorf("no filters: %+v", all)
 	}
 }
@@ -197,6 +211,62 @@ func TestProcessChains(t *testing.T) {
 	}
 	if want := []string{"Other", "Last dialer-proxy", "Relay exclude-filter", "Exit dialer-proxy"}; !slices.Equal(why, want) {
 		t.Errorf("%q, want %q", why, want)
+	}
+	// What they need may only be off for now, or it is gone.
+	nodes[1][Disabled] = true
+	for filter, left := range map[string]bool{"": false, "Relay": true} {
+		outcomes, _ = Process(nodes, Processing{ExcludeFilter: filter})
+		if kept := Kept(outcomes); len(kept) != 1 || kept[0]["name"] != "Other" {
+			t.Errorf("without the one they need, %v", kept)
+		}
+		// Another time over, that is still so.
+		outcomes, _ = Process(Given(outcomes), Processing{Prefix: "[B] "})
+		for _, n := range Given(outcomes) {
+			if name := n["name"]; name != "[B] Other" && (!Off(n) || LeftOut(n) != left) {
+				t.Errorf("exclude-filter %q: %s is off: %v, left out: %v", filter, name, Off(n), LeftOut(n))
+			}
+		}
+	}
+}
+
+// Whoever writes nodes can switch them off. In a subscription that would say
+// nothing about whether someone wants them.
+func TestDisabled(t *testing.T) {
+	node := func(name, more string) string { return "- {name: " + name + ", type: direct" + more + "}\n" }
+	list := node("a", "") + node("b", ", disabled: true") + node("c", ", disabled: false")
+	r, err := ParseList(list)
+	if err != nil || len(r.Nodes) != 3 || r.Nodes[1][Disabled] != true || r.Nodes[0][Disabled] != nil || r.Nodes[2][Disabled] != nil {
+		t.Errorf("by hand: %v %v", r.Nodes, err)
+	}
+	if r, err := Parse([]byte("proxies:\n" + list)); err != nil || len(r.Nodes) != 3 || r.Nodes[1][Disabled] != nil {
+		t.Errorf("in a subscription: %v %v", r.Nodes, err)
+	}
+	if r, err := ParsePasted("proxies:\n" + list); err != nil || len(r.Nodes) != 3 || r.Nodes[1][Disabled] != true {
+		t.Errorf("pasted: %v %v", r.Nodes, err)
+	}
+	if r, _ := ParseList(node("a", ", disabled: soon")); len(r.Skipped) != 1 || r.Skipped[0].Reason != "disabled 应为 true 或 false" {
+		t.Errorf("neither: %+v", r)
+	}
+}
+
+// The nodes of a subscription are switched off by their names. The panel writes
+// the same, see patterns.test.ts.
+func TestSingle(t *testing.T) {
+	const name = "[HK]+ (01) $5.00 ^ % \\ | ? * `"
+	const alone = `^\[HK\]\+ \(01\) \$5\.00 \^ % \\ \| \? \* \x60$`
+	for filter, want := range map[string]string{"": alone, "剩余|到期": "剩余|到期`" + alone, "a`" + alone + "`b": "a`" + alone + "`b"} {
+		if got := Single(filter, name, true); got != want {
+			t.Errorf("%q without the node: %q", filter, got)
+		}
+	}
+	for filter, want := range map[string]string{"": "", alone: "", "a`" + alone + "`b": "a`b", "HK": "HK"} {
+		if got := Single(filter, name, false); got != want {
+			t.Errorf("%q with the node: %q", filter, got)
+		}
+	}
+	nodes := []Node{{"name": name, "type": "ss"}, {"name": name + " 2", "type": "ss"}}
+	if out, err := Process(nodes, Processing{ExcludeFilter: alone}); err != nil || out[0].Name != name+" 2" || out[0].Dropped != "" || out[1].Dropped != Disabled || !LeftOut(out[1].Node) {
+		t.Errorf("processed: %+v %v", out, err)
 	}
 }
 

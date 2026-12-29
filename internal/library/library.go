@@ -120,12 +120,27 @@ func (s Shelf[T]) Update(ctx context.Context, id string, rev int64, spec T) (*st
 	return s.save(ctx, id, spec, func() (*store.Entry[T], error) { return s.Shelf.Update(id, rev, spec) })
 }
 
-func (s Shelf[T]) save(ctx context.Context, id string, spec T, write func() (*store.Entry[T], error)) (*store.Entry[T], error) {
+// Try fails where Update would, or Add without an ID, and saves nothing.
+func (s Shelf[T]) Try(ctx context.Context, id string, rev int64, spec T) error {
+	if err := s.check(ctx, id, spec); err != nil {
+		return err
+	}
+	return s.Shelf.Try(id, rev, spec)
+}
+
+func (s Shelf[T]) check(ctx context.Context, id string, spec T) error {
 	if err := spec.Validate(); err != nil {
-		return nil, Invalid{err}
+		return Invalid{err}
 	}
 	if err := s.fits(ctx, id, spec); err != nil {
-		return nil, Invalid{err}
+		return Invalid{err}
+	}
+	return nil
+}
+
+func (s Shelf[T]) save(ctx context.Context, id string, spec T, write func() (*store.Entry[T], error)) (*store.Entry[T], error) {
+	if err := s.check(ctx, id, spec); err != nil {
+		return nil, err
 	}
 	e, err := write()
 	if err != nil {
@@ -146,7 +161,7 @@ func (s Shelf[T]) Delete(id string) error { return s.Shelf.Delete(id, profile.Us
 // profile with the entry would get no more updates.
 func (s Shelf[T]) fits(ctx context.Context, id string, spec T) error {
 	from := s.shows(id, spec)
-	if len(from) == 0 {
+	if req, _ := spec.Download(); req.Off || len(from) == 0 {
 		return nil
 	}
 	now := s.fetcher.Load(from[0])
@@ -190,6 +205,8 @@ func (s Shelf[T]) shows(id string, spec T) []download.Request {
 	if !remote {
 		return nil
 	}
+	// Someone wants to see it, switched off or not.
+	req.Off = false
 	if id != "" {
 		own := req
 		own.For = id
@@ -214,9 +231,10 @@ func (s Shelf[T]) asks(id string, req download.Request) bool {
 	return remote && saved.Way() == req.Way()
 }
 
-// Refresh downloads an entry now. How that went is in its state.
+// Refresh downloads an entry now, unless it is switched off. How that went is
+// in its state.
 func (s Shelf[T]) Refresh(ctx context.Context, e *store.Entry[T]) {
-	if req, remote := s.own(e); remote {
+	if req, remote := s.own(e); remote && !req.Off {
 		s.fetcher.Fetch(ctx, req)
 	}
 }
@@ -280,9 +298,9 @@ func saved[T spec](l *Library, shelf Shelf[T], ref, id string) (*store.Entry[T],
 }
 
 // Import downloads a config to make a profile of, which the library does not
-// keep.
-func (l *Library) Import(ctx context.Context, url string) ([]byte, error) {
-	return l.fetcher.Get(ctx, url)
+// keep. outside keeps that out of private networks.
+func (l *Library) Import(ctx context.Context, url string, outside bool) ([]byte, error) {
+	return l.fetcher.Get(ctx, url, outside)
 }
 
 // Users names the profiles that use each entry, by its ID: in the draft or in

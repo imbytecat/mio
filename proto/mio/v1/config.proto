@@ -46,6 +46,14 @@ message GroupMembers {
   // The only member is the group's empty-fallback, which stands in for none.
   bool fallback = 4;
 }
+// A node that devices do not get. It has the name it would have.
+message OffNode {
+  Node node = 1;
+  // Why, unless it is only its source that is switched off.
+  DropReason dropped = 2;
+  // That is so in the library, for all configs.
+  bool in_library = 3;
+}
 message Inspection {
   repeated Diagnostic diagnostics = 1;
   // Why the text cannot be read as YAML. Nothing else is known of it then.
@@ -55,6 +63,7 @@ message Inspection {
   repeated Node nodes = 5;
   map<string, GroupMembers> groups = 6;
   repeated PreviewNode preview = 7;
+  repeated OffNode off = 8;
 }
 message InspectRequest {
   string text = 1;

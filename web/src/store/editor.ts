@@ -509,24 +509,39 @@ export function useDraftDoc(): Doc {
 /** Whether the pages have nothing to show, as the draft could never be read. */
 export const useNothingReadable = (): boolean => useEditor((s) => s.readable === null)
 
-/**
- * The names groups and rules can use: groups, and every node devices get,
- * those of the node library under the names devices see. There may be others
- * while it is `unsure` of some, as the nodes of a source are known once it was
- * read.
- */
-export function useOutboundNames(): { groups: string[]; proxies: string[]; unsure: boolean } {
+/** The names groups and rules can use. */
+export interface Outbounds {
+  groups: string[]
+  /** Every node devices get, those of the node library under the names devices see. */
+  proxies: string[]
+  /** What there is under a name that devices do not get, in words: it is switched off, or left out. */
+  off: ReadonlyMap<string, string>
+  /** There may be others, as the nodes of a source are known once it was read. */
+  unsure: boolean
+}
+
+export function useOutboundNames(): Outbounds {
   const doc = useDoc()
   const nodes = useEditor((s) => s.inspection?.nodes)
+  const left = useEditor((s) => s.inspection?.off)
   const sources = useEditor((s) => s.inspection?.providers)
   return useMemo(() => {
-    const { groups, proxies } = outboundNames(doc)
+    const { groups, proxies: own, off } = outboundNames(doc)
+    // Those of the config itself are all listed there, also what it has switched off.
+    const listed = (nodes ?? []).filter((n) => n.provider || !off.includes(n.name))
+    const proxies = [...new Set([...own, ...listed.map((n) => n.name)])]
+    const there = new Set([...groups, ...proxies])
+    const gone = [
+      ...(left ?? []).map((n) => [n.name, '已停用或被排除'] as const),
+      ...off.map((name) => [name, '已停用'] as const),
+    ]
     return {
       groups,
-      proxies: [...new Set([...proxies, ...(nodes ?? []).map((n) => n.name)])],
+      proxies,
+      off: new Map(gone.filter(([name]) => !there.has(name))),
       unsure: !sources || Object.values(sources).some((state) => !isRead(state)),
     }
-  }, [doc, nodes, sources])
+  }, [doc, nodes, left, sources])
 }
 
 /** The name of everything a rule can point at. */

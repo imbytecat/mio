@@ -70,6 +70,45 @@ INSERT INTO mcp_keys(id, name, digest, prefix, access, profile, created, expires
     profile, created, expires, last_used FROM ranked_keys ORDER BY rowid;
 DROP TABLE ranked_keys;
 `),
+	// The library is in an order of its own. Sources can be switched off, and so
+	// can nodes written by hand, and what configs have. Agents can change where
+	// Geo databases come from, and what sources are downloaded through.
+	statements(`
+ALTER TABLE geo RENAME TO inside;
+CREATE TABLE geo(
+  name TEXT PRIMARY KEY,
+  url TEXT NOT NULL,
+  outside INTEGER NOT NULL DEFAULT 0
+);
+INSERT INTO geo(name, url) SELECT name, url FROM inside;
+DROP TABLE inside;
+ALTER TABLE sources RENAME TO unordered;
+CREATE TABLE sources(
+  id TEXT PRIMARY KEY,
+  rev INTEGER NOT NULL DEFAULT 1,
+  position INTEGER NOT NULL DEFAULT 0,
+  spec TEXT NOT NULL,
+  created INTEGER NOT NULL,
+  updated INTEGER NOT NULL
+);
+INSERT INTO sources(id, rev, position, spec, created, updated)
+  SELECT id, rev, row_number() OVER (ORDER BY created, rowid), spec, created, updated FROM unordered ORDER BY rowid;
+DROP TABLE unordered;
+CREATE UNIQUE INDEX sources_name ON sources(spec ->> 'name');
+ALTER TABLE rulesets RENAME TO unordered;
+CREATE TABLE rulesets(
+  id TEXT PRIMARY KEY,
+  rev INTEGER NOT NULL DEFAULT 1,
+  position INTEGER NOT NULL DEFAULT 0,
+  spec TEXT NOT NULL,
+  created INTEGER NOT NULL,
+  updated INTEGER NOT NULL
+);
+INSERT INTO rulesets(id, rev, position, spec, created, updated)
+  SELECT id, rev, row_number() OVER (ORDER BY created, rowid), spec, created, updated FROM unordered ORDER BY rowid;
+DROP TABLE unordered;
+CREATE UNIQUE INDEX rulesets_name ON rulesets(spec ->> 'name');
+`),
 }
 
 func statements(text string) func(*sql.Tx) error {
@@ -77,10 +116,6 @@ func statements(text string) func(*sql.Tx) error {
 		_, err := tx.Exec(text)
 		return err
 	}
-}
-
-type querier interface {
-	QueryRow(query string, args ...any) *sql.Row
 }
 
 // formatOf reads the format of a database, which is 0 for one without

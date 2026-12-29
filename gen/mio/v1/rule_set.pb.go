@@ -516,8 +516,10 @@ func (x *ListRuleSetsResponse) GetRuleSets() []*RuleSet {
 }
 
 type CreateRuleSetRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Spec          *RuleSetSpec           `protobuf:"bytes,1,opt,name=spec,proto3" json:"spec,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Spec  *RuleSetSpec           `protobuf:"bytes,1,opt,name=spec,proto3" json:"spec,omitempty"`
+	// It only fails where saving would, and returns no rule set.
+	ValidateOnly  bool `protobuf:"varint,2,opt,name=validate_only,json=validateOnly,proto3" json:"validate_only,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -557,6 +559,13 @@ func (x *CreateRuleSetRequest) GetSpec() *RuleSetSpec {
 		return x.Spec
 	}
 	return nil
+}
+
+func (x *CreateRuleSetRequest) GetValidateOnly() bool {
+	if x != nil {
+		return x.ValidateOnly
+	}
+	return false
 }
 
 type CreateRuleSetResponse struct {
@@ -605,10 +614,12 @@ func (x *CreateRuleSetResponse) GetRuleSet() *RuleSet {
 
 // Fails with ABORTED when the rule set has another revision.
 type UpdateRuleSetRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	Rev           int64                  `protobuf:"varint,2,opt,name=rev,proto3" json:"rev,omitempty"`
-	Spec          *RuleSetSpec           `protobuf:"bytes,3,opt,name=spec,proto3" json:"spec,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Id    string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Rev   int64                  `protobuf:"varint,2,opt,name=rev,proto3" json:"rev,omitempty"`
+	Spec  *RuleSetSpec           `protobuf:"bytes,3,opt,name=spec,proto3" json:"spec,omitempty"`
+	// It only fails where saving would, and returns no rule set.
+	ValidateOnly  bool `protobuf:"varint,4,opt,name=validate_only,json=validateOnly,proto3" json:"validate_only,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -662,6 +673,13 @@ func (x *UpdateRuleSetRequest) GetSpec() *RuleSetSpec {
 		return x.Spec
 	}
 	return nil
+}
+
+func (x *UpdateRuleSetRequest) GetValidateOnly() bool {
+	if x != nil {
+		return x.ValidateOnly
+	}
+	return false
 }
 
 type UpdateRuleSetResponse struct {
@@ -788,6 +806,86 @@ func (*DeleteRuleSetResponse) Descriptor() ([]byte, []int) {
 	return file_mio_v1_rule_set_proto_rawDescGZIP(), []int{11}
 }
 
+type ReorderRuleSetsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Ids           []string               `protobuf:"bytes,1,rep,name=ids,proto3" json:"ids,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReorderRuleSetsRequest) Reset() {
+	*x = ReorderRuleSetsRequest{}
+	mi := &file_mio_v1_rule_set_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReorderRuleSetsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReorderRuleSetsRequest) ProtoMessage() {}
+
+func (x *ReorderRuleSetsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_mio_v1_rule_set_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReorderRuleSetsRequest.ProtoReflect.Descriptor instead.
+func (*ReorderRuleSetsRequest) Descriptor() ([]byte, []int) {
+	return file_mio_v1_rule_set_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *ReorderRuleSetsRequest) GetIds() []string {
+	if x != nil {
+		return x.Ids
+	}
+	return nil
+}
+
+type ReorderRuleSetsResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReorderRuleSetsResponse) Reset() {
+	*x = ReorderRuleSetsResponse{}
+	mi := &file_mio_v1_rule_set_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReorderRuleSetsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReorderRuleSetsResponse) ProtoMessage() {}
+
+func (x *ReorderRuleSetsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_mio_v1_rule_set_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReorderRuleSetsResponse.ProtoReflect.Descriptor instead.
+func (*ReorderRuleSetsResponse) Descriptor() ([]byte, []int) {
+	return file_mio_v1_rule_set_proto_rawDescGZIP(), []int{13}
+}
+
 type RefreshRuleSetRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -797,7 +895,7 @@ type RefreshRuleSetRequest struct {
 
 func (x *RefreshRuleSetRequest) Reset() {
 	*x = RefreshRuleSetRequest{}
-	mi := &file_mio_v1_rule_set_proto_msgTypes[12]
+	mi := &file_mio_v1_rule_set_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -809,7 +907,7 @@ func (x *RefreshRuleSetRequest) String() string {
 func (*RefreshRuleSetRequest) ProtoMessage() {}
 
 func (x *RefreshRuleSetRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mio_v1_rule_set_proto_msgTypes[12]
+	mi := &file_mio_v1_rule_set_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -822,7 +920,7 @@ func (x *RefreshRuleSetRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RefreshRuleSetRequest.ProtoReflect.Descriptor instead.
 func (*RefreshRuleSetRequest) Descriptor() ([]byte, []int) {
-	return file_mio_v1_rule_set_proto_rawDescGZIP(), []int{12}
+	return file_mio_v1_rule_set_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *RefreshRuleSetRequest) GetId() string {
@@ -841,7 +939,7 @@ type RefreshRuleSetResponse struct {
 
 func (x *RefreshRuleSetResponse) Reset() {
 	*x = RefreshRuleSetResponse{}
-	mi := &file_mio_v1_rule_set_proto_msgTypes[13]
+	mi := &file_mio_v1_rule_set_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -853,7 +951,7 @@ func (x *RefreshRuleSetResponse) String() string {
 func (*RefreshRuleSetResponse) ProtoMessage() {}
 
 func (x *RefreshRuleSetResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_mio_v1_rule_set_proto_msgTypes[13]
+	mi := &file_mio_v1_rule_set_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -866,7 +964,7 @@ func (x *RefreshRuleSetResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RefreshRuleSetResponse.ProtoReflect.Descriptor instead.
 func (*RefreshRuleSetResponse) Descriptor() ([]byte, []int) {
-	return file_mio_v1_rule_set_proto_rawDescGZIP(), []int{13}
+	return file_mio_v1_rule_set_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *RefreshRuleSetResponse) GetRuleSet() *RuleSet {
@@ -889,7 +987,7 @@ type PreviewRuleSetRequest struct {
 
 func (x *PreviewRuleSetRequest) Reset() {
 	*x = PreviewRuleSetRequest{}
-	mi := &file_mio_v1_rule_set_proto_msgTypes[14]
+	mi := &file_mio_v1_rule_set_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -901,7 +999,7 @@ func (x *PreviewRuleSetRequest) String() string {
 func (*PreviewRuleSetRequest) ProtoMessage() {}
 
 func (x *PreviewRuleSetRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mio_v1_rule_set_proto_msgTypes[14]
+	mi := &file_mio_v1_rule_set_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -914,7 +1012,7 @@ func (x *PreviewRuleSetRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PreviewRuleSetRequest.ProtoReflect.Descriptor instead.
 func (*PreviewRuleSetRequest) Descriptor() ([]byte, []int) {
-	return file_mio_v1_rule_set_proto_rawDescGZIP(), []int{14}
+	return file_mio_v1_rule_set_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *PreviewRuleSetRequest) GetSpec() *RuleSetSpec {
@@ -951,7 +1049,7 @@ type PreviewRuleSetResponse struct {
 
 func (x *PreviewRuleSetResponse) Reset() {
 	*x = PreviewRuleSetResponse{}
-	mi := &file_mio_v1_rule_set_proto_msgTypes[15]
+	mi := &file_mio_v1_rule_set_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -963,7 +1061,7 @@ func (x *PreviewRuleSetResponse) String() string {
 func (*PreviewRuleSetResponse) ProtoMessage() {}
 
 func (x *PreviewRuleSetResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_mio_v1_rule_set_proto_msgTypes[15]
+	mi := &file_mio_v1_rule_set_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -976,7 +1074,7 @@ func (x *PreviewRuleSetResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PreviewRuleSetResponse.ProtoReflect.Descriptor instead.
 func (*PreviewRuleSetResponse) Descriptor() ([]byte, []int) {
-	return file_mio_v1_rule_set_proto_rawDescGZIP(), []int{15}
+	return file_mio_v1_rule_set_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *PreviewRuleSetResponse) GetState() *SourceState {
@@ -1038,20 +1136,25 @@ const file_mio_v1_rule_set_proto_rawDesc = "" +
 	"\x05lines\x18\x04 \x03(\tR\x05lines\"\x15\n" +
 	"\x13ListRuleSetsRequest\"D\n" +
 	"\x14ListRuleSetsResponse\x12,\n" +
-	"\trule_sets\x18\x01 \x03(\v2\x0f.mio.v1.RuleSetR\bruleSets\"?\n" +
+	"\trule_sets\x18\x01 \x03(\v2\x0f.mio.v1.RuleSetR\bruleSets\"d\n" +
 	"\x14CreateRuleSetRequest\x12'\n" +
-	"\x04spec\x18\x01 \x01(\v2\x13.mio.v1.RuleSetSpecR\x04spec\"C\n" +
+	"\x04spec\x18\x01 \x01(\v2\x13.mio.v1.RuleSetSpecR\x04spec\x12#\n" +
+	"\rvalidate_only\x18\x02 \x01(\bR\fvalidateOnly\"C\n" +
 	"\x15CreateRuleSetResponse\x12*\n" +
-	"\brule_set\x18\x01 \x01(\v2\x0f.mio.v1.RuleSetR\aruleSet\"a\n" +
+	"\brule_set\x18\x01 \x01(\v2\x0f.mio.v1.RuleSetR\aruleSet\"\x86\x01\n" +
 	"\x14UpdateRuleSetRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x10\n" +
 	"\x03rev\x18\x02 \x01(\x03R\x03rev\x12'\n" +
-	"\x04spec\x18\x03 \x01(\v2\x13.mio.v1.RuleSetSpecR\x04spec\"C\n" +
+	"\x04spec\x18\x03 \x01(\v2\x13.mio.v1.RuleSetSpecR\x04spec\x12#\n" +
+	"\rvalidate_only\x18\x04 \x01(\bR\fvalidateOnly\"C\n" +
 	"\x15UpdateRuleSetResponse\x12*\n" +
 	"\brule_set\x18\x01 \x01(\v2\x0f.mio.v1.RuleSetR\aruleSet\"&\n" +
 	"\x14DeleteRuleSetRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"\x17\n" +
-	"\x15DeleteRuleSetResponse\"'\n" +
+	"\x15DeleteRuleSetResponse\"*\n" +
+	"\x16ReorderRuleSetsRequest\x12\x10\n" +
+	"\x03ids\x18\x01 \x03(\tR\x03ids\"\x19\n" +
+	"\x17ReorderRuleSetsResponse\"'\n" +
 	"\x15RefreshRuleSetRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"D\n" +
 	"\x16RefreshRuleSetResponse\x12*\n" +
@@ -1073,12 +1176,13 @@ const file_mio_v1_rule_set_proto_rawDesc = "" +
 	"\x15SKIP_KIND_UNSPECIFIED\x10\x00\x12\x19\n" +
 	"\x15SKIP_KIND_UNSUPPORTED\x10\x01\x12\x15\n" +
 	"\x11SKIP_KIND_INVALID\x10\x02\x12\x15\n" +
-	"\x11SKIP_KIND_IGNORED\x10\x032\xe7\x03\n" +
+	"\x11SKIP_KIND_IGNORED\x10\x032\xbb\x04\n" +
 	"\x0eRuleSetService\x12I\n" +
 	"\fListRuleSets\x12\x1b.mio.v1.ListRuleSetsRequest\x1a\x1c.mio.v1.ListRuleSetsResponse\x12L\n" +
 	"\rCreateRuleSet\x12\x1c.mio.v1.CreateRuleSetRequest\x1a\x1d.mio.v1.CreateRuleSetResponse\x12L\n" +
 	"\rUpdateRuleSet\x12\x1c.mio.v1.UpdateRuleSetRequest\x1a\x1d.mio.v1.UpdateRuleSetResponse\x12L\n" +
-	"\rDeleteRuleSet\x12\x1c.mio.v1.DeleteRuleSetRequest\x1a\x1d.mio.v1.DeleteRuleSetResponse\x12O\n" +
+	"\rDeleteRuleSet\x12\x1c.mio.v1.DeleteRuleSetRequest\x1a\x1d.mio.v1.DeleteRuleSetResponse\x12R\n" +
+	"\x0fReorderRuleSets\x12\x1e.mio.v1.ReorderRuleSetsRequest\x1a\x1f.mio.v1.ReorderRuleSetsResponse\x12O\n" +
 	"\x0eRefreshRuleSet\x12\x1d.mio.v1.RefreshRuleSetRequest\x1a\x1e.mio.v1.RefreshRuleSetResponse\x12O\n" +
 	"\x0ePreviewRuleSet\x12\x1d.mio.v1.PreviewRuleSetRequest\x1a\x1e.mio.v1.PreviewRuleSetResponseB~\n" +
 	"\n" +
@@ -1097,32 +1201,34 @@ func file_mio_v1_rule_set_proto_rawDescGZIP() []byte {
 }
 
 var file_mio_v1_rule_set_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_mio_v1_rule_set_proto_msgTypes = make([]protoimpl.MessageInfo, 16)
+var file_mio_v1_rule_set_proto_msgTypes = make([]protoimpl.MessageInfo, 18)
 var file_mio_v1_rule_set_proto_goTypes = []any{
-	(RuleSetKind)(0),               // 0: mio.v1.RuleSetKind
-	(SkipKind)(0),                  // 1: mio.v1.SkipKind
-	(*RuleSetSpec)(nil),            // 2: mio.v1.RuleSetSpec
-	(*RuleSet)(nil),                // 3: mio.v1.RuleSet
-	(*RuleSetEntry)(nil),           // 4: mio.v1.RuleSetEntry
-	(*SkippedRules)(nil),           // 5: mio.v1.SkippedRules
-	(*ListRuleSetsRequest)(nil),    // 6: mio.v1.ListRuleSetsRequest
-	(*ListRuleSetsResponse)(nil),   // 7: mio.v1.ListRuleSetsResponse
-	(*CreateRuleSetRequest)(nil),   // 8: mio.v1.CreateRuleSetRequest
-	(*CreateRuleSetResponse)(nil),  // 9: mio.v1.CreateRuleSetResponse
-	(*UpdateRuleSetRequest)(nil),   // 10: mio.v1.UpdateRuleSetRequest
-	(*UpdateRuleSetResponse)(nil),  // 11: mio.v1.UpdateRuleSetResponse
-	(*DeleteRuleSetRequest)(nil),   // 12: mio.v1.DeleteRuleSetRequest
-	(*DeleteRuleSetResponse)(nil),  // 13: mio.v1.DeleteRuleSetResponse
-	(*RefreshRuleSetRequest)(nil),  // 14: mio.v1.RefreshRuleSetRequest
-	(*RefreshRuleSetResponse)(nil), // 15: mio.v1.RefreshRuleSetResponse
-	(*PreviewRuleSetRequest)(nil),  // 16: mio.v1.PreviewRuleSetRequest
-	(*PreviewRuleSetResponse)(nil), // 17: mio.v1.PreviewRuleSetResponse
-	(*SourceState)(nil),            // 18: mio.v1.SourceState
+	(RuleSetKind)(0),                // 0: mio.v1.RuleSetKind
+	(SkipKind)(0),                   // 1: mio.v1.SkipKind
+	(*RuleSetSpec)(nil),             // 2: mio.v1.RuleSetSpec
+	(*RuleSet)(nil),                 // 3: mio.v1.RuleSet
+	(*RuleSetEntry)(nil),            // 4: mio.v1.RuleSetEntry
+	(*SkippedRules)(nil),            // 5: mio.v1.SkippedRules
+	(*ListRuleSetsRequest)(nil),     // 6: mio.v1.ListRuleSetsRequest
+	(*ListRuleSetsResponse)(nil),    // 7: mio.v1.ListRuleSetsResponse
+	(*CreateRuleSetRequest)(nil),    // 8: mio.v1.CreateRuleSetRequest
+	(*CreateRuleSetResponse)(nil),   // 9: mio.v1.CreateRuleSetResponse
+	(*UpdateRuleSetRequest)(nil),    // 10: mio.v1.UpdateRuleSetRequest
+	(*UpdateRuleSetResponse)(nil),   // 11: mio.v1.UpdateRuleSetResponse
+	(*DeleteRuleSetRequest)(nil),    // 12: mio.v1.DeleteRuleSetRequest
+	(*DeleteRuleSetResponse)(nil),   // 13: mio.v1.DeleteRuleSetResponse
+	(*ReorderRuleSetsRequest)(nil),  // 14: mio.v1.ReorderRuleSetsRequest
+	(*ReorderRuleSetsResponse)(nil), // 15: mio.v1.ReorderRuleSetsResponse
+	(*RefreshRuleSetRequest)(nil),   // 16: mio.v1.RefreshRuleSetRequest
+	(*RefreshRuleSetResponse)(nil),  // 17: mio.v1.RefreshRuleSetResponse
+	(*PreviewRuleSetRequest)(nil),   // 18: mio.v1.PreviewRuleSetRequest
+	(*PreviewRuleSetResponse)(nil),  // 19: mio.v1.PreviewRuleSetResponse
+	(*SourceState)(nil),             // 20: mio.v1.SourceState
 }
 var file_mio_v1_rule_set_proto_depIdxs = []int32{
 	0,  // 0: mio.v1.RuleSetSpec.kind:type_name -> mio.v1.RuleSetKind
 	2,  // 1: mio.v1.RuleSet.spec:type_name -> mio.v1.RuleSetSpec
-	18, // 2: mio.v1.RuleSet.state:type_name -> mio.v1.SourceState
+	20, // 2: mio.v1.RuleSet.state:type_name -> mio.v1.SourceState
 	1,  // 3: mio.v1.SkippedRules.kind:type_name -> mio.v1.SkipKind
 	3,  // 4: mio.v1.ListRuleSetsResponse.rule_sets:type_name -> mio.v1.RuleSet
 	2,  // 5: mio.v1.CreateRuleSetRequest.spec:type_name -> mio.v1.RuleSetSpec
@@ -1131,23 +1237,25 @@ var file_mio_v1_rule_set_proto_depIdxs = []int32{
 	3,  // 8: mio.v1.UpdateRuleSetResponse.rule_set:type_name -> mio.v1.RuleSet
 	3,  // 9: mio.v1.RefreshRuleSetResponse.rule_set:type_name -> mio.v1.RuleSet
 	2,  // 10: mio.v1.PreviewRuleSetRequest.spec:type_name -> mio.v1.RuleSetSpec
-	18, // 11: mio.v1.PreviewRuleSetResponse.state:type_name -> mio.v1.SourceState
+	20, // 11: mio.v1.PreviewRuleSetResponse.state:type_name -> mio.v1.SourceState
 	4,  // 12: mio.v1.PreviewRuleSetResponse.entries:type_name -> mio.v1.RuleSetEntry
 	5,  // 13: mio.v1.PreviewRuleSetResponse.skipped:type_name -> mio.v1.SkippedRules
 	6,  // 14: mio.v1.RuleSetService.ListRuleSets:input_type -> mio.v1.ListRuleSetsRequest
 	8,  // 15: mio.v1.RuleSetService.CreateRuleSet:input_type -> mio.v1.CreateRuleSetRequest
 	10, // 16: mio.v1.RuleSetService.UpdateRuleSet:input_type -> mio.v1.UpdateRuleSetRequest
 	12, // 17: mio.v1.RuleSetService.DeleteRuleSet:input_type -> mio.v1.DeleteRuleSetRequest
-	14, // 18: mio.v1.RuleSetService.RefreshRuleSet:input_type -> mio.v1.RefreshRuleSetRequest
-	16, // 19: mio.v1.RuleSetService.PreviewRuleSet:input_type -> mio.v1.PreviewRuleSetRequest
-	7,  // 20: mio.v1.RuleSetService.ListRuleSets:output_type -> mio.v1.ListRuleSetsResponse
-	9,  // 21: mio.v1.RuleSetService.CreateRuleSet:output_type -> mio.v1.CreateRuleSetResponse
-	11, // 22: mio.v1.RuleSetService.UpdateRuleSet:output_type -> mio.v1.UpdateRuleSetResponse
-	13, // 23: mio.v1.RuleSetService.DeleteRuleSet:output_type -> mio.v1.DeleteRuleSetResponse
-	15, // 24: mio.v1.RuleSetService.RefreshRuleSet:output_type -> mio.v1.RefreshRuleSetResponse
-	17, // 25: mio.v1.RuleSetService.PreviewRuleSet:output_type -> mio.v1.PreviewRuleSetResponse
-	20, // [20:26] is the sub-list for method output_type
-	14, // [14:20] is the sub-list for method input_type
+	14, // 18: mio.v1.RuleSetService.ReorderRuleSets:input_type -> mio.v1.ReorderRuleSetsRequest
+	16, // 19: mio.v1.RuleSetService.RefreshRuleSet:input_type -> mio.v1.RefreshRuleSetRequest
+	18, // 20: mio.v1.RuleSetService.PreviewRuleSet:input_type -> mio.v1.PreviewRuleSetRequest
+	7,  // 21: mio.v1.RuleSetService.ListRuleSets:output_type -> mio.v1.ListRuleSetsResponse
+	9,  // 22: mio.v1.RuleSetService.CreateRuleSet:output_type -> mio.v1.CreateRuleSetResponse
+	11, // 23: mio.v1.RuleSetService.UpdateRuleSet:output_type -> mio.v1.UpdateRuleSetResponse
+	13, // 24: mio.v1.RuleSetService.DeleteRuleSet:output_type -> mio.v1.DeleteRuleSetResponse
+	15, // 25: mio.v1.RuleSetService.ReorderRuleSets:output_type -> mio.v1.ReorderRuleSetsResponse
+	17, // 26: mio.v1.RuleSetService.RefreshRuleSet:output_type -> mio.v1.RefreshRuleSetResponse
+	19, // 27: mio.v1.RuleSetService.PreviewRuleSet:output_type -> mio.v1.PreviewRuleSetResponse
+	21, // [21:28] is the sub-list for method output_type
+	14, // [14:21] is the sub-list for method input_type
 	14, // [14:14] is the sub-list for extension type_name
 	14, // [14:14] is the sub-list for extension extendee
 	0,  // [0:14] is the sub-list for field type_name
@@ -1165,7 +1273,7 @@ func file_mio_v1_rule_set_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_mio_v1_rule_set_proto_rawDesc), len(file_mio_v1_rule_set_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   16,
+			NumMessages:   18,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

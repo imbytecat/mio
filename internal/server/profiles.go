@@ -12,6 +12,7 @@ import (
 	"connectrpc.com/connect/v2"
 
 	v1 "github.com/imbytecat/mio/gen/mio/v1"
+	"github.com/imbytecat/mio/internal/agent"
 	"github.com/imbytecat/mio/internal/cache"
 	"github.com/imbytecat/mio/internal/library"
 	"github.com/imbytecat/mio/internal/logs"
@@ -152,7 +153,7 @@ func (s *Server) CreateProfile(ctx context.Context, req *v1.CreateProfileRequest
 	case *v1.CreateProfileRequest_Url:
 		ctx, cancel := context.WithTimeout(ctx, s.patience)
 		defer cancel()
-		data, err := s.library.Import(ctx, input.Url)
+		data, err := s.library.Import(ctx, input.Url, agent.Asks(ctx))
 		if err != nil {
 			return nil, badRequest("无法下载配置：" + err.Error())
 		}

@@ -1,6 +1,7 @@
 import { isSeq, Scalar, type YAMLMap, type YAMLSeq } from 'yaml'
 
-import { BUILTINS, keyedItems, namedItems, seqOf, type Named } from '@/lib/config'
+import { switchIn } from '@/components/switched'
+import { BUILTINS, isOff, keyedItems, namedItems, seqOf, setOff, type Named } from '@/lib/config'
 import { misfit, renameOutbound, replaceOutbound } from '@/lib/refs'
 import type { GroupMembers, Inspection, Node } from '@/lib/types'
 import { copyOf, type Shared } from '@/lib/yaml/anchors'
@@ -8,16 +9,17 @@ import { takeFrom } from '@/lib/yaml/comments'
 import { edit } from '@/lib/yaml/doc'
 import type { Doc } from '@/lib/yaml/doc'
 import { bool, keyOf, move, num, put, setValue, str, strList } from '@/lib/yaml/values'
-import { change } from '@/store/editor'
+import { change, type Outbounds } from '@/store/editor'
 
 export const GROUP_TYPES = ['select', 'url-test', 'fallback', 'load-balance'] as const
 export type GroupType = (typeof GROUP_TYPES)[number]
 
-export const TYPE_INFO: Record<GroupType, { label: string; hint: string }> = {
-  select: { label: '手动选择', hint: '在客户端手动选择成员' },
-  'url-test': { label: '自动测速', hint: '自动使用延迟最低的成员' },
-  fallback: { label: '故障转移', hint: '从上到下使用第一个可用的成员' },
-  'load-balance': { label: '负载均衡', hint: '把连接分给可用的成员' },
+/** How each picks one of its members. */
+export const TYPE_HINT: Record<GroupType, string> = {
+  select: '在客户端手动选择成员',
+  'url-test': '自动使用延迟最低的成员',
+  fallback: '从上到下使用第一个可用的成员',
+  'load-balance': '把连接分给可用的成员',
 }
 
 export function isGroupType(t: string): t is GroupType {
@@ -25,9 +27,9 @@ export function isGroupType(t: string): t is GroupType {
 }
 
 export const STRATEGIES = [
-  { value: 'consistent-hashing', label: '一致性哈希', hint: '同一目标固定使用同一成员' },
-  { value: 'round-robin', label: '轮询', hint: '轮流使用每个成员' },
-  { value: 'sticky-sessions', label: '会话保持', hint: '同一设备访问同一目标时固定使用同一成员' },
+  { value: 'consistent-hashing', hint: '同一目标固定使用同一成员' },
+  { value: 'round-robin', hint: '轮流使用每个成员' },
+  { value: 'sticky-sessions', hint: '同一设备访问同一目标时固定使用同一成员' },
 ]
 
 /** Mihomo's own choice. */
@@ -62,6 +64,8 @@ export interface GroupView {
   strategy: string
   /** Not shown by clients. */
   hidden: boolean
+  /** Switched off: devices do not get it. */
+  off: boolean
   node: YAMLMap
 }
 
@@ -85,6 +89,7 @@ export function readGroup(g: Named): GroupView {
     tolerance: numeral('tolerance'),
     strategy: str(n.get('strategy')),
     hidden: bool(n.get('hidden')),
+    off: isOff(n),
     node: n,
   }
 }
@@ -97,15 +102,14 @@ export function readGroups(doc: Doc): GroupView[] {
 const RESERVED = new Set<string>(BUILTINS)
 
 /**
- * Why a name cannot be used for a group, or null. `nodes` are the names
- * devices get the library's nodes under: a group named like one would take
- * its name, and what names it.
+ * Why a name cannot be used for a group, or null. One that is named like a node of the library
+ * would take its name, and what names it, also from one that is switched off and may come back.
  */
 export function nameProblem(
   doc: Doc,
   name: string,
   current: string | null,
-  nodes: readonly string[] = [],
+  nodes: Pick<Outbounds, 'proxies' | 'off'>,
 ): string | null {
   const n = name.trim()
   if (!n) return '请填写名称'
@@ -113,8 +117,7 @@ export function nameProblem(
   if (n.includes(',')) return '名称不能包含英文逗号'
   if (RESERVED.has(n.toUpperCase())) return `“${n}”是内置出口的名称`
   if (namedItems(doc, 'proxy-groups').some((g) => g.name === n)) return '已有同名的策略组'
-  if (namedItems(doc, 'proxies').some((p) => p.name === n) || nodes.includes(n))
-    return '已有同名的节点'
+  if (nodes.proxies.includes(n) || nodes.off.has(n)) return '已有同名的节点'
   return current === null ? null : misfit(doc, current, n)
 }
 
@@ -151,6 +154,13 @@ export const editGroup = (
   change(label, (doc) => {
     const found = findGroup(doc, group)
     if (found) fn(doc, found.node)
+  })
+
+/** Switches a group off in the config, or on again. */
+export const switchGroup = (group: GroupRef, off: boolean) =>
+  switchIn(`策略组“${group.name}”`, off, [group.name], (doc) => {
+    const found = findGroup(doc, group)
+    if (found) setOff(found.node, off)
   })
 
 /** Filters by the keys that hold them. */
@@ -313,28 +323,32 @@ export function takenNames(doc: Doc): string[] {
   ]
 }
 
-/** What a member name refers to; `unknown` is what may be a node of a source that was not read. */
-export type MemberKind = 'group' | 'proxy' | 'builtin' | 'provider' | 'self' | 'unknown' | 'missing'
-
 /**
- * What member names refer to; `nodes` are the names devices get the library's
- * nodes under, of which there may be others while it is unsure.
+ * What a member name refers to: `off` is what devices do not get, `unknown` what may be a node of a
+ * source that was not read.
  */
+export type MemberKind =
+  | 'group'
+  | 'proxy'
+  | 'builtin'
+  | 'provider'
+  | 'self'
+  | 'off'
+  | 'unknown'
+  | 'missing'
+
+/** What member names refer to. */
 export function memberKinds(
   doc: Doc,
-  nodes: Iterable<string> = [],
-  unsure = false,
+  { groups, proxies, off, unsure }: Outbounds,
 ): (name: string, self: string) => MemberKind {
-  const groups = new Set(namedItems(doc, 'proxy-groups').map((g) => g.name))
-  const proxies = new Set([...namedItems(doc, 'proxies').map((p) => p.name), ...nodes])
-  const providers = new Set(keyedItems(doc, 'proxy-providers').map((p) => p.name))
-  const builtins = new Set<string>(BUILTINS)
-  return (name, self) => {
-    if (name === self) return 'self'
-    if (groups.has(name)) return 'group'
-    if (builtins.has(name)) return 'builtin'
-    if (proxies.has(name)) return 'proxy'
-    if (providers.has(name)) return 'provider'
-    return unsure ? 'unknown' : 'missing'
-  }
+  const there = new Map<string, MemberKind>([
+    ...keyedItems(doc, 'proxy-providers').map((p) => [p.name, 'provider'] as const),
+    ...[...off.keys()].map((name) => [name, 'off'] as const),
+    ...proxies.map((name) => [name, 'proxy'] as const),
+    ...BUILTINS.map((name) => [name, 'builtin'] as const),
+    ...groups.map((name) => [name, 'group'] as const),
+  ])
+  return (name, self) =>
+    name === self ? 'self' : (there.get(name) ?? (unsure ? 'unknown' : 'missing'))
 }

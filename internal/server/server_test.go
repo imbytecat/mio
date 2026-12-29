@@ -214,6 +214,7 @@ const (
 	local        = v1.SourceStatus_SOURCE_STATUS_LOCAL
 	failedState  = v1.SourceStatus_SOURCE_STATUS_ERROR
 	missingState = v1.SourceStatus_SOURCE_STATUS_MISSING
+	offState     = v1.SourceStatus_SOURCE_STATUS_DISABLED
 )
 
 // offline reaches the test's own servers only, so that no test depends on
@@ -291,7 +292,7 @@ func placeOf(path []*v1.PathSegment) string {
 func (f *fixture) geo(path string) {
 	f.t.Helper()
 	for _, name := range geo.Names {
-		if err := f.store.SetGeoAddress(name, f.upstream.URL+path+"/"+name+".dat"); err != nil {
+		if err := f.store.SetGeoAddress(name, store.GeoAddress{URL: f.upstream.URL + path + "/" + name + ".dat"}); err != nil {
 			f.t.Fatal(err)
 		}
 	}

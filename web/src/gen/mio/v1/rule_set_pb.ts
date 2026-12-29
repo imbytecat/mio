@@ -12,7 +12,7 @@ import type { Message, UnknownEnum } from "@bufbuild/protobuf";
  * Describes the file mio/v1/rule_set.proto.
  */
 export const file_mio_v1_rule_set: GenFile = /*@__PURE__*/
-  fileDesc("ChVtaW8vdjEvcnVsZV9zZXQucHJvdG8SBm1pby52MSKBAQoLUnVsZVNldFNwZWMSDAoEbmFtZRgBIAEoCRIhCgRraW5kGAIgASgOMhMubWlvLnYxLlJ1bGVTZXRLaW5kEgwKBG5vdGUYAyABKAkSCwoDdXJsGAQgASgJEhgKEGludGVydmFsX3NlY29uZHMYBSABKAUSDAoEdGV4dBgGIAEoCSKsAQoHUnVsZVNldBIKCgJpZBgBIAEoCRILCgNyZXYYAiABKAMSIQoEc3BlYxgDIAEoCzITLm1pby52MS5SdWxlU2V0U3BlYxIPCgdjcmVhdGVkGAQgASgDEg8KB3VwZGF0ZWQYBSABKAMSIgoFc3RhdGUYBiABKAsyEy5taW8udjEuU291cmNlU3RhdGUSEAoIcmVzb2x2ZXMYByABKAgSDQoFdXNlcnMYCCADKAkiKgoMUnVsZVNldEVudHJ5EgwKBHJ1bGUYASABKAkSDAoEZnJvbRgCIAEoCSJcCgxTa2lwcGVkUnVsZXMSHgoEa2luZBgBIAEoDjIQLm1pby52MS5Ta2lwS2luZBIOCgZyZWFzb24YAiABKAkSDQoFY291bnQYAyABKAUSDQoFbGluZXMYBCADKAkiFQoTTGlzdFJ1bGVTZXRzUmVxdWVzdCI6ChRMaXN0UnVsZVNldHNSZXNwb25zZRIiCglydWxlX3NldHMYASADKAsyDy5taW8udjEuUnVsZVNldCI5ChRDcmVhdGVSdWxlU2V0UmVxdWVzdBIhCgRzcGVjGAEgASgLMhMubWlvLnYxLlJ1bGVTZXRTcGVjIjoKFUNyZWF0ZVJ1bGVTZXRSZXNwb25zZRIhCghydWxlX3NldBgBIAEoCzIPLm1pby52MS5SdWxlU2V0IlIKFFVwZGF0ZVJ1bGVTZXRSZXF1ZXN0EgoKAmlkGAEgASgJEgsKA3JldhgCIAEoAxIhCgRzcGVjGAMgASgLMhMubWlvLnYxLlJ1bGVTZXRTcGVjIjoKFVVwZGF0ZVJ1bGVTZXRSZXNwb25zZRIhCghydWxlX3NldBgBIAEoCzIPLm1pby52MS5SdWxlU2V0IiIKFERlbGV0ZVJ1bGVTZXRSZXF1ZXN0EgoKAmlkGAEgASgJIhcKFURlbGV0ZVJ1bGVTZXRSZXNwb25zZSIjChVSZWZyZXNoUnVsZVNldFJlcXVlc3QSCgoCaWQYASABKAkiOwoWUmVmcmVzaFJ1bGVTZXRSZXNwb25zZRIhCghydWxlX3NldBgBIAEoCzIPLm1pby52MS5SdWxlU2V0IlUKFVByZXZpZXdSdWxlU2V0UmVxdWVzdBIhCgRzcGVjGAEgASgLMhMubWlvLnYxLlJ1bGVTZXRTcGVjEg0KBXF1ZXJ5GAIgASgJEgoKAmlkGAMgASgJIpsBChZQcmV2aWV3UnVsZVNldFJlc3BvbnNlEiIKBXN0YXRlGAEgASgLMhMubWlvLnYxLlNvdXJjZVN0YXRlEg8KB21hdGNoZWQYAiABKAUSJQoHZW50cmllcxgDIAMoCzIULm1pby52MS5SdWxlU2V0RW50cnkSJQoHc2tpcHBlZBgEIAMoCzIULm1pby52MS5Ta2lwcGVkUnVsZXMqYAoLUnVsZVNldEtpbmQSHQoZUlVMRV9TRVRfS0lORF9VTlNQRUNJRklFRBAAEhgKFFJVTEVfU0VUX0tJTkRfTUFOVUFMEAESGAoUUlVMRV9TRVRfS0lORF9SRU1PVEUQAipuCghTa2lwS2luZBIZChVTS0lQX0tJTkRfVU5TUEVDSUZJRUQQABIZChVTS0lQX0tJTkRfVU5TVVBQT1JURUQQARIVChFTS0lQX0tJTkRfSU5WQUxJRBACEhUKEVNLSVBfS0lORF9JR05PUkVEEAMy5wMKDlJ1bGVTZXRTZXJ2aWNlEkkKDExpc3RSdWxlU2V0cxIbLm1pby52MS5MaXN0UnVsZVNldHNSZXF1ZXN0GhwubWlvLnYxLkxpc3RSdWxlU2V0c1Jlc3BvbnNlEkwKDUNyZWF0ZVJ1bGVTZXQSHC5taW8udjEuQ3JlYXRlUnVsZVNldFJlcXVlc3QaHS5taW8udjEuQ3JlYXRlUnVsZVNldFJlc3BvbnNlEkwKDVVwZGF0ZVJ1bGVTZXQSHC5taW8udjEuVXBkYXRlUnVsZVNldFJlcXVlc3QaHS5taW8udjEuVXBkYXRlUnVsZVNldFJlc3BvbnNlEkwKDURlbGV0ZVJ1bGVTZXQSHC5taW8udjEuRGVsZXRlUnVsZVNldFJlcXVlc3QaHS5taW8udjEuRGVsZXRlUnVsZVNldFJlc3BvbnNlEk8KDlJlZnJlc2hSdWxlU2V0Eh0ubWlvLnYxLlJlZnJlc2hSdWxlU2V0UmVxdWVzdBoeLm1pby52MS5SZWZyZXNoUnVsZVNldFJlc3BvbnNlEk8KDlByZXZpZXdSdWxlU2V0Eh0ubWlvLnYxLlByZXZpZXdSdWxlU2V0UmVxdWVzdBoeLm1pby52MS5QcmV2aWV3UnVsZVNldFJlc3BvbnNlQn4KCmNvbS5taW8udjFCDFJ1bGVTZXRQcm90b1ABWilnaXRodWIuY29tL2ltYnl0ZWNhdC9taW8vZ2VuL21pby92MTttaW92MaICA01YWKoCBk1pby5WMcoCBk1pb1xWMeICEk1pb1xWMVxHUEJNZXRhZGF0YeoCB01pbzo6VjFiBnByb3RvMw", [file_mio_v1_source]);
+  fileDesc("ChVtaW8vdjEvcnVsZV9zZXQucHJvdG8SBm1pby52MSKBAQoLUnVsZVNldFNwZWMSDAoEbmFtZRgBIAEoCRIhCgRraW5kGAIgASgOMhMubWlvLnYxLlJ1bGVTZXRLaW5kEgwKBG5vdGUYAyABKAkSCwoDdXJsGAQgASgJEhgKEGludGVydmFsX3NlY29uZHMYBSABKAUSDAoEdGV4dBgGIAEoCSKsAQoHUnVsZVNldBIKCgJpZBgBIAEoCRILCgNyZXYYAiABKAMSIQoEc3BlYxgDIAEoCzITLm1pby52MS5SdWxlU2V0U3BlYxIPCgdjcmVhdGVkGAQgASgDEg8KB3VwZGF0ZWQYBSABKAMSIgoFc3RhdGUYBiABKAsyEy5taW8udjEuU291cmNlU3RhdGUSEAoIcmVzb2x2ZXMYByABKAgSDQoFdXNlcnMYCCADKAkiKgoMUnVsZVNldEVudHJ5EgwKBHJ1bGUYASABKAkSDAoEZnJvbRgCIAEoCSJcCgxTa2lwcGVkUnVsZXMSHgoEa2luZBgBIAEoDjIQLm1pby52MS5Ta2lwS2luZBIOCgZyZWFzb24YAiABKAkSDQoFY291bnQYAyABKAUSDQoFbGluZXMYBCADKAkiFQoTTGlzdFJ1bGVTZXRzUmVxdWVzdCI6ChRMaXN0UnVsZVNldHNSZXNwb25zZRIiCglydWxlX3NldHMYASADKAsyDy5taW8udjEuUnVsZVNldCJQChRDcmVhdGVSdWxlU2V0UmVxdWVzdBIhCgRzcGVjGAEgASgLMhMubWlvLnYxLlJ1bGVTZXRTcGVjEhUKDXZhbGlkYXRlX29ubHkYAiABKAgiOgoVQ3JlYXRlUnVsZVNldFJlc3BvbnNlEiEKCHJ1bGVfc2V0GAEgASgLMg8ubWlvLnYxLlJ1bGVTZXQiaQoUVXBkYXRlUnVsZVNldFJlcXVlc3QSCgoCaWQYASABKAkSCwoDcmV2GAIgASgDEiEKBHNwZWMYAyABKAsyEy5taW8udjEuUnVsZVNldFNwZWMSFQoNdmFsaWRhdGVfb25seRgEIAEoCCI6ChVVcGRhdGVSdWxlU2V0UmVzcG9uc2USIQoIcnVsZV9zZXQYASABKAsyDy5taW8udjEuUnVsZVNldCIiChREZWxldGVSdWxlU2V0UmVxdWVzdBIKCgJpZBgBIAEoCSIXChVEZWxldGVSdWxlU2V0UmVzcG9uc2UiJQoWUmVvcmRlclJ1bGVTZXRzUmVxdWVzdBILCgNpZHMYASADKAkiGQoXUmVvcmRlclJ1bGVTZXRzUmVzcG9uc2UiIwoVUmVmcmVzaFJ1bGVTZXRSZXF1ZXN0EgoKAmlkGAEgASgJIjsKFlJlZnJlc2hSdWxlU2V0UmVzcG9uc2USIQoIcnVsZV9zZXQYASABKAsyDy5taW8udjEuUnVsZVNldCJVChVQcmV2aWV3UnVsZVNldFJlcXVlc3QSIQoEc3BlYxgBIAEoCzITLm1pby52MS5SdWxlU2V0U3BlYxINCgVxdWVyeRgCIAEoCRIKCgJpZBgDIAEoCSKbAQoWUHJldmlld1J1bGVTZXRSZXNwb25zZRIiCgVzdGF0ZRgBIAEoCzITLm1pby52MS5Tb3VyY2VTdGF0ZRIPCgdtYXRjaGVkGAIgASgFEiUKB2VudHJpZXMYAyADKAsyFC5taW8udjEuUnVsZVNldEVudHJ5EiUKB3NraXBwZWQYBCADKAsyFC5taW8udjEuU2tpcHBlZFJ1bGVzKmAKC1J1bGVTZXRLaW5kEh0KGVJVTEVfU0VUX0tJTkRfVU5TUEVDSUZJRUQQABIYChRSVUxFX1NFVF9LSU5EX01BTlVBTBABEhgKFFJVTEVfU0VUX0tJTkRfUkVNT1RFEAIqbgoIU2tpcEtpbmQSGQoVU0tJUF9LSU5EX1VOU1BFQ0lGSUVEEAASGQoVU0tJUF9LSU5EX1VOU1VQUE9SVEVEEAESFQoRU0tJUF9LSU5EX0lOVkFMSUQQAhIVChFTS0lQX0tJTkRfSUdOT1JFRBADMrsECg5SdWxlU2V0U2VydmljZRJJCgxMaXN0UnVsZVNldHMSGy5taW8udjEuTGlzdFJ1bGVTZXRzUmVxdWVzdBocLm1pby52MS5MaXN0UnVsZVNldHNSZXNwb25zZRJMCg1DcmVhdGVSdWxlU2V0EhwubWlvLnYxLkNyZWF0ZVJ1bGVTZXRSZXF1ZXN0Gh0ubWlvLnYxLkNyZWF0ZVJ1bGVTZXRSZXNwb25zZRJMCg1VcGRhdGVSdWxlU2V0EhwubWlvLnYxLlVwZGF0ZVJ1bGVTZXRSZXF1ZXN0Gh0ubWlvLnYxLlVwZGF0ZVJ1bGVTZXRSZXNwb25zZRJMCg1EZWxldGVSdWxlU2V0EhwubWlvLnYxLkRlbGV0ZVJ1bGVTZXRSZXF1ZXN0Gh0ubWlvLnYxLkRlbGV0ZVJ1bGVTZXRSZXNwb25zZRJSCg9SZW9yZGVyUnVsZVNldHMSHi5taW8udjEuUmVvcmRlclJ1bGVTZXRzUmVxdWVzdBofLm1pby52MS5SZW9yZGVyUnVsZVNldHNSZXNwb25zZRJPCg5SZWZyZXNoUnVsZVNldBIdLm1pby52MS5SZWZyZXNoUnVsZVNldFJlcXVlc3QaHi5taW8udjEuUmVmcmVzaFJ1bGVTZXRSZXNwb25zZRJPCg5QcmV2aWV3UnVsZVNldBIdLm1pby52MS5QcmV2aWV3UnVsZVNldFJlcXVlc3QaHi5taW8udjEuUHJldmlld1J1bGVTZXRSZXNwb25zZUJ+Cgpjb20ubWlvLnYxQgxSdWxlU2V0UHJvdG9QAVopZ2l0aHViLmNvbS9pbWJ5dGVjYXQvbWlvL2dlbi9taW8vdjE7bWlvdjGiAgNNWFiqAgZNaW8uVjHKAgZNaW9cVjHiAhJNaW9cVjFcR1BCTWV0YWRhdGHqAgdNaW86OlYxYgZwcm90bzM", [file_mio_v1_source]);
 
 /**
  * @generated from message mio.v1.RuleSetSpec
@@ -216,6 +216,13 @@ export type CreateRuleSetRequest = Message<"mio.v1.CreateRuleSetRequest"> & {
    * @generated from field: mio.v1.RuleSetSpec spec = 1;
    */
   spec?: RuleSetSpec | undefined;
+
+  /**
+   * It only fails where saving would, and returns no rule set.
+   *
+   * @generated from field: bool validate_only = 2;
+   */
+  validateOnly: boolean;
 };
 
 /**
@@ -262,6 +269,13 @@ export type UpdateRuleSetRequest = Message<"mio.v1.UpdateRuleSetRequest"> & {
    * @generated from field: mio.v1.RuleSetSpec spec = 3;
    */
   spec?: RuleSetSpec | undefined;
+
+  /**
+   * It only fails where saving would, and returns no rule set.
+   *
+   * @generated from field: bool validate_only = 4;
+   */
+  validateOnly: boolean;
 };
 
 /**
@@ -319,6 +333,36 @@ export const DeleteRuleSetResponseSchema: GenMessage<DeleteRuleSetResponse> = /*
   messageDesc(file_mio_v1_rule_set, 11);
 
 /**
+ * @generated from message mio.v1.ReorderRuleSetsRequest
+ */
+export type ReorderRuleSetsRequest = Message<"mio.v1.ReorderRuleSetsRequest"> & {
+  /**
+   * @generated from field: repeated string ids = 1;
+   */
+  ids: string[];
+};
+
+/**
+ * Describes the message mio.v1.ReorderRuleSetsRequest.
+ * Use `create(ReorderRuleSetsRequestSchema)` to create a new message.
+ */
+export const ReorderRuleSetsRequestSchema: GenMessage<ReorderRuleSetsRequest> = /*@__PURE__*/
+  messageDesc(file_mio_v1_rule_set, 12);
+
+/**
+ * @generated from message mio.v1.ReorderRuleSetsResponse
+ */
+export type ReorderRuleSetsResponse = Message<"mio.v1.ReorderRuleSetsResponse"> & {
+};
+
+/**
+ * Describes the message mio.v1.ReorderRuleSetsResponse.
+ * Use `create(ReorderRuleSetsResponseSchema)` to create a new message.
+ */
+export const ReorderRuleSetsResponseSchema: GenMessage<ReorderRuleSetsResponse> = /*@__PURE__*/
+  messageDesc(file_mio_v1_rule_set, 13);
+
+/**
  * @generated from message mio.v1.RefreshRuleSetRequest
  */
 export type RefreshRuleSetRequest = Message<"mio.v1.RefreshRuleSetRequest"> & {
@@ -333,7 +377,7 @@ export type RefreshRuleSetRequest = Message<"mio.v1.RefreshRuleSetRequest"> & {
  * Use `create(RefreshRuleSetRequestSchema)` to create a new message.
  */
 export const RefreshRuleSetRequestSchema: GenMessage<RefreshRuleSetRequest> = /*@__PURE__*/
-  messageDesc(file_mio_v1_rule_set, 12);
+  messageDesc(file_mio_v1_rule_set, 14);
 
 /**
  * @generated from message mio.v1.RefreshRuleSetResponse
@@ -350,7 +394,7 @@ export type RefreshRuleSetResponse = Message<"mio.v1.RefreshRuleSetResponse"> & 
  * Use `create(RefreshRuleSetResponseSchema)` to create a new message.
  */
 export const RefreshRuleSetResponseSchema: GenMessage<RefreshRuleSetResponse> = /*@__PURE__*/
-  messageDesc(file_mio_v1_rule_set, 13);
+  messageDesc(file_mio_v1_rule_set, 15);
 
 /**
  * @generated from message mio.v1.PreviewRuleSetRequest
@@ -380,7 +424,7 @@ export type PreviewRuleSetRequest = Message<"mio.v1.PreviewRuleSetRequest"> & {
  * Use `create(PreviewRuleSetRequestSchema)` to create a new message.
  */
 export const PreviewRuleSetRequestSchema: GenMessage<PreviewRuleSetRequest> = /*@__PURE__*/
-  messageDesc(file_mio_v1_rule_set, 14);
+  messageDesc(file_mio_v1_rule_set, 16);
 
 /**
  * @generated from message mio.v1.PreviewRuleSetResponse
@@ -414,7 +458,7 @@ export type PreviewRuleSetResponse = Message<"mio.v1.PreviewRuleSetResponse"> & 
  * Use `create(PreviewRuleSetResponseSchema)` to create a new message.
  */
 export const PreviewRuleSetResponseSchema: GenMessage<PreviewRuleSetResponse> = /*@__PURE__*/
-  messageDesc(file_mio_v1_rule_set, 15);
+  messageDesc(file_mio_v1_rule_set, 17);
 
 /**
  * @generated from enum mio.v1.RuleSetKind
@@ -520,6 +564,14 @@ export const RuleSetService: GenService<{
     methodKind: "unary";
     input: typeof DeleteRuleSetRequestSchema;
     output: typeof DeleteRuleSetResponseSchema;
+  },
+  /**
+   * @generated from rpc mio.v1.RuleSetService.ReorderRuleSets
+   */
+  reorderRuleSets: {
+    methodKind: "unary";
+    input: typeof ReorderRuleSetsRequestSchema;
+    output: typeof ReorderRuleSetsResponseSchema;
   },
   /**
    * @generated from rpc mio.v1.RuleSetService.RefreshRuleSet

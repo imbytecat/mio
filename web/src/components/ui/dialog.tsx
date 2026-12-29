@@ -4,6 +4,7 @@ import {
   createContext,
   Fragment,
   use,
+  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -21,15 +22,19 @@ import { ErrorBoundary } from './error-boundary'
 import { FieldContext } from './field'
 import { giveBack, openerNow } from './focus'
 
-/** Whether a dialog has to stay as it is for now, and what makes it so. */
-const Holding = createContext<{ held: boolean; hold: (on: boolean) => void }>({
+/** Whether a dialog has to stay as it is for now, and what makes it so until that is called. */
+const Holding = createContext<{ held: boolean; hold: () => () => void }>({
   held: false,
-  hold: () => {},
+  hold: () => () => {},
 })
 
 export function Dialog({ children, ...props }: ComponentProps<typeof D.Root>) {
-  const [held, hold] = useState(false)
-  const holding = useMemo(() => ({ held, hold }), [held])
+  const [holds, setHolds] = useState(0)
+  const hold = useCallback(() => {
+    setHolds((n) => n + 1)
+    return () => setHolds((n) => n - 1)
+  }, [])
+  const holding = useMemo(() => ({ held: holds > 0, hold }), [holds, hold])
   return (
     <D.Root {...props}>
       <Holding value={holding}>{children}</Holding>
@@ -43,10 +48,7 @@ export function Dialog({ children, ...props }: ComponentProps<typeof D.Root>) {
  */
 export function useHold(underway: boolean) {
   const { hold } = use(Holding)
-  useEffect(() => {
-    hold(underway)
-    return () => hold(false)
-  }, [hold, underway])
+  useEffect(() => (underway ? hold() : undefined), [hold, underway])
 }
 
 /** How long a dialog takes to go away. */

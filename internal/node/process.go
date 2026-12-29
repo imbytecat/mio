@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"maps"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -56,6 +57,8 @@ func (e *RuleError) Error() string { return e.Key + " 的" + e.Err.Error() }
 type Filter struct {
 	keep, drop Patterns
 	types      []string
+	// singles has the expressions of drop, as they are written.
+	singles map[string]bool
 }
 
 // Mihomo has other names for these types where a group leaves out types.
@@ -78,7 +81,10 @@ func NewFilter(filter, excludeFilter, excludeType string) (*Filter, error) {
 	if err != nil {
 		return nil, &RuleError{"exclude-filter", err}
 	}
-	f := &Filter{keep: keep, drop: drop}
+	f := &Filter{keep: keep, drop: drop, singles: map[string]bool{}}
+	for part := range strings.SplitSeq(excludeFilter, "`") {
+		f.singles[part] = true
+	}
 	for name := range strings.SplitSeq(excludeType, "|") {
 		if name = typeOf(name); name != "" {
 			f.types = append(f.types, name)
@@ -90,6 +96,8 @@ func NewFilter(filter, excludeFilter, excludeType string) (*Filter, error) {
 // dropped says what leaves a node out, see Outcome; "" for one to keep.
 func (f *Filter) dropped(name, kind string) string {
 	switch {
+	case f.singles[only(name)]:
+		return Disabled
 	case slices.Contains(f.types, typeOf(kind)):
 		return "exclude-type"
 	case f.drop.matchAny(name):
@@ -98,6 +106,27 @@ func (f *Filter) dropped(name, kind string) string {
 		return "filter"
 	}
 	return ""
+}
+
+// only is an expression for one name. In a filter that leaves nodes out, it
+// switches that one off. The panel writes the same.
+func only(name string) string {
+	return "^" + strings.ReplaceAll(regexp.QuoteMeta(name), "`", `\x60`) + "$"
+}
+
+// Single has a filter that leaves nodes out switch the one with a name off, or
+// on again.
+func Single(filter, name string, off bool) string {
+	parts, one := strings.Split(filter, "`"), only(name)
+	switch {
+	case slices.Contains(parts, one) == off:
+		return filter
+	case off && filter == "":
+		return one
+	case off:
+		return filter + "`" + one
+	}
+	return strings.Join(slices.DeleteFunc(parts, func(part string) bool { return part == one }), "`")
 }
 
 // Pick gives the places of the nodes to keep in a list of n, in the order
@@ -235,17 +264,31 @@ type Outcome struct {
 	// Name is the node's name in the source.
 	Name   string
 	Source Node
-	// Node is what becomes of it; nil when it is left out.
+	// Node is what becomes of it. One that is left out has what it would be, and
+	// is Off.
 	Node Node
 	// Dropped is what a config has the setting under that leaves the node out:
 	// filter, exclude-filter or exclude-type; dialer-proxy when the node it
-	// connects through is.
+	// connects through is, and Disabled when it is switched off itself, be it by
+	// its name in exclude-filter. It is "" for one that is kept.
 	Dropped string
 }
 
-// Process does what p says with nodes. Kept nodes come first, in the order
-// the filter gives them, then the dropped ones in source order. Renaming can
-// give several the same name. The source is not modified.
+// Off reports whether devices do without a node: it is switched off, or left out
+// by a filter.
+func Off(n Node) bool { return n[Disabled] != nil }
+
+// LeftOut reports whether a filter does that, also when it is for this node only.
+// Any other that is off is one of those that are left, only out of use for now.
+func LeftOut(n Node) bool {
+	_, by := n[Disabled].(string)
+	return by
+}
+
+// Process does what p says with nodes. They come in the order the filter gives
+// them, those that are switched off where they would be, and behind them those
+// that filters leave out, in source order. Renaming can give several the same
+// name. The source is not modified.
 func Process(nodes []Node, p Processing) ([]Outcome, error) {
 	filter, err := NewFilter(p.Filter, p.ExcludeFilter, p.ExcludeType)
 	if err != nil {
@@ -255,36 +298,53 @@ func Process(nodes []Node, p Processing) ([]Outcome, error) {
 	if bad != nil {
 		return nil, bad
 	}
-	all, gone := make([]Outcome, len(nodes)), make([]bool, len(nodes))
+	all, left, off := make([]Outcome, len(nodes)), make([]bool, len(nodes)), make([]bool, len(nodes))
 	for i, n := range nodes {
-		o := Outcome{Index: i, Name: Str(n["name"]), Source: n}
-		o.Dropped = filter.dropped(o.Name, Str(n["type"]))
-		all[i], gone[i] = o, o.Dropped != ""
+		o := Outcome{Index: i, Name: Str(n["name"]), Source: n, Node: maps.Clone(n)}
+		if o.Dropped = filter.dropped(o.Name, Str(n["type"])); LeftOut(n) {
+			o.Dropped = Str(n[Disabled])
+		}
+		p.apply(o.Node, renames)
+		all[i], left[i] = o, o.Dropped != ""
+	}
+	// A node cannot do without the one it connects through.
+	if p.Dialer == "" {
+		strand(nodes, left)
+	}
+	for i, n := range nodes {
+		off[i] = left[i] || Off(n)
 	}
 	if p.Dialer == "" {
-		strand(nodes, gone)
+		strand(nodes, off)
 	}
-	var keep []int
-	var dropped []Outcome
-	for i, o := range all {
-		if gone[i] {
-			o.Dropped = cmp.Or(o.Dropped, "dialer-proxy")
-			dropped = append(dropped, o)
+	var there []int
+	for i, n := range nodes {
+		o := &all[i]
+		if off[i] {
+			o.Dropped, o.Node[Disabled] = cmp.Or(o.Dropped, "dialer-proxy"), true
+		}
+		if left[i] {
+			o.Node[Disabled] = o.Dropped
 		} else {
-			keep = append(keep, i)
+			there = append(there, i)
+		}
+		if Bool(n[Disabled]) {
+			o.Dropped = Disabled
 		}
 	}
 	out := make([]Outcome, 0, len(nodes))
-	for _, i := range filter.order(keep, func(i int) string { return all[i].Name }) {
-		o := all[i]
-		o.Node = maps.Clone(o.Source)
-		p.apply(o.Node, renames)
-		out = append(out, o)
+	for _, i := range filter.order(there, func(i int) string { return all[i].Name }) {
+		out = append(out, all[i])
 	}
 	if p.Dialer == "" {
 		followRenames(out)
 	}
-	return append(out, dropped...), nil
+	for i, o := range all {
+		if left[i] {
+			out = append(out, o)
+		}
+	}
+	return out, nil
 }
 
 // strand marks the nodes that connect through one that is gone as gone too,
@@ -311,27 +371,37 @@ func strand(nodes []Node, gone []bool, others ...string) {
 
 // followRenames has nodes that connect through another of the list go on to
 // do so, whatever that one is called now.
-func followRenames(kept []Outcome) {
+func followRenames(list []Outcome) {
 	now := map[string]string{}
-	for _, o := range kept {
+	for _, o := range list {
 		if _, ok := now[o.Name]; !ok {
 			now[o.Name] = Str(o.Node["name"])
 		}
 	}
-	for _, o := range kept {
+	for _, o := range list {
 		if name, ok := now[Str(o.Source["dialer-proxy"])]; ok {
 			o.Node["dialer-proxy"] = name
 		}
 	}
 }
 
-// Kept returns the transformed nodes in output order, omitting rejected rows.
+// Kept are the nodes that are not left out, in output order.
 func Kept(outcomes []Outcome) []Node {
 	out := make([]Node, 0, len(outcomes))
 	for _, o := range outcomes {
-		if o.Node != nil {
+		if o.Dropped == "" {
 			out = append(out, o.Node)
 		}
+	}
+	return out
+}
+
+// Given are all nodes in output order. Those that are Off stay so, whatever else
+// is done with them.
+func Given(outcomes []Outcome) []Node {
+	out := make([]Node, len(outcomes))
+	for i, o := range outcomes {
+		out[i] = o.Node
 	}
 	return out
 }

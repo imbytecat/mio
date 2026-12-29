@@ -55,6 +55,7 @@ import { QuickImport } from './quick-import'
 import { DownloadFold, ProcessingFolds } from './source-fields'
 import { downloadHint } from './subscription'
 import { libraryChanged, saveEntry } from './use-library'
+import { useSwitches } from './use-switches'
 
 /**
  * Says what adding a source did, with what the page did about it. The
@@ -229,6 +230,10 @@ export function SourceSheet({
     [filled, others, title],
   )
   const spec = specOf(form)
+  // Nodes that are written here are switched off where they are.
+  const { switches, byName } = useSwitches(preview.nodes, form.excludeFilter, (excludeFilter) =>
+    change({ excludeFilter }),
+  )
   const state = preview.data?.state
   const failed = state?.status === 'error'
   const advice = failed && downloadHint(state.error, { proxy: Boolean(form.proxy), saved: false })
@@ -323,7 +328,7 @@ export function SourceSheet({
     onDone()
   }
   const submit = () => {
-    if (!chosen || save.isPending) return
+    if (save.isPending) return
     setTouched(true)
     if (changed(draft)) setDraft(refused(draft))
     if (!valid) refuse()
@@ -349,7 +354,14 @@ export function SourceSheet({
   const guard = guarded(unsaved, onDone)
 
   const wide = saved?.kind === 'subscription'
-  const result = <NodesPreview spec={spec} ready={ready} preview={preview} />
+  const result = (
+    <NodesPreview
+      spec={spec}
+      ready={ready}
+      preview={preview}
+      switches={subscription ? switches : undefined}
+    />
+  )
   // A new subscription needs its address first.
   const described = mode !== 'manual' && !set && (saved || (subscription ? ready : chosen))
   const all = saved !== null || more
@@ -447,7 +459,10 @@ export function SourceSheet({
             }}
             options={[
               { value: '', label: '新建来源' },
-              ...sets.map((s) => ({ value: s.id, label: s.name })),
+              ...sets.map((s) => ({
+                value: s.id,
+                label: s.disabled ? `${s.name}（已停用）` : s.name,
+              })),
             ]}
           />
         </Field>
@@ -484,9 +499,10 @@ export function SourceSheet({
             errors={shown}
             types={
               subscription
-                ? (preview.data?.nodes ?? []).map((n) => n.type)
+                ? preview.nodes.map((n) => n.type)
                 : form.nodes.map((n) => n.summary.type)
             }
+            byName={subscription ? byName : undefined}
             onChange={change}
           />
           {subscription && <DownloadFold form={form} errors={shown} onChange={change} />}
@@ -509,14 +525,14 @@ export function SourceSheet({
       <SheetLayout
         bodyClassName={wide ? 'flex flex-col overflow-hidden p-0' : 'grid content-start gap-5'}
         title={saved ? `编辑“${saved.name}”` : subscription ? '添加订阅' : '添加节点'}
-        description={usedBy(source?.users ?? [])}
+        description={source?.disabled ? '已停用，重新启用后生效。' : usedBy(source?.users ?? [])}
         footer={
           <>
             <Cancel />
             <Button
               onClick={submit}
               pending={save.isPending || waiting}
-              disabled={!chosen || (touched && !valid)}
+              disabled={touched && !valid}
             >
               {saved ? '保存' : failed && !preview.busy ? '仍然添加' : '添加'}
             </Button>

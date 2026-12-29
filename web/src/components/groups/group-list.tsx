@@ -9,12 +9,13 @@ import {
 import { useEffect, useRef, type ReactNode } from 'react'
 
 import { ProblemMark } from '@/components/problems'
+import { Off } from '@/components/ui/misc'
 import { Grip, SortableList, useRow, useRowIds } from '@/components/ui/sortable'
 import type { Diagnostic, GroupMembers } from '@/lib/types'
 import { cn, formatCount } from '@/lib/utils'
 import { useDoc, useEditor } from '@/store/editor'
 
-import { isGroupType, memberCount, TYPE_INFO, waitingFor, type GroupView } from './model'
+import { isGroupType, memberCount, waitingFor, type GroupView } from './model'
 
 function TypeIcon({ type, className }: { type: string; className?: string | undefined }) {
   const cls = cn('size-4 shrink-0', className)
@@ -33,7 +34,7 @@ function TypeIcon({ type, className }: { type: string; className?: string | unde
 }
 
 function typeLabel(type: string): string {
-  if (isGroupType(type)) return TYPE_INFO[type].label
+  if (isGroupType(type)) return type
   return type ? `未知类型 ${type}` : '未设置类型'
 }
 
@@ -77,14 +78,22 @@ function Row({
       >
         <TypeIcon
           type={group.type}
-          className={selected ? 'max-lg:text-muted-foreground' : 'text-muted-foreground'}
+          className={cn(
+            selected ? 'max-lg:text-muted-foreground' : 'text-muted-foreground',
+            group.off && 'opacity-50',
+          )}
         />
         <span className="grid min-w-0 flex-1">
-          <span className="truncate text-sm font-medium">{group.name || '未命名'}</span>
+          <span
+            className={cn('truncate text-sm font-medium', group.off && 'text-muted-foreground')}
+          >
+            {group.name || '未命名'}
+          </span>
           <span className="truncate text-xs text-muted-foreground">
             {[typeLabel(group.type), members].filter(Boolean).join(' · ')}
           </span>
         </span>
+        {group.off && <Off />}
         {group.hidden && (
           <EyeOffIcon className="size-3.5 shrink-0 text-muted-foreground" aria-label="已隐藏" />
         )}

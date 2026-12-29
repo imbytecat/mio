@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { parse, stringify } from 'yaml'
 
-import { parseDoc } from '@/lib/yaml/doc'
+import { parseDoc, root } from '@/lib/yaml/doc'
 
 import {
   address,
@@ -10,6 +10,7 @@ import {
   placeIn,
   PROTOCOLS,
   settingIn,
+  summarize,
   typeLabel,
   withType,
 } from './node'
@@ -181,6 +182,13 @@ describe('a node that becomes one of another type', () => {
 })
 
 describe('a node in a list', () => {
+  it('says whether it is on, in any way there is to write that', () => {
+    for (const written of ['disabled: true', 'Disabled: true', 'disabled: "true"'])
+      expect(summarize(root(parseDoc(`{name: a, ${written}}`))).disabled, written).toBe(true)
+    for (const written of ['disabled: false', 'port: 1'])
+      expect(summarize(root(parseDoc(`{name: a, ${written}}`))).disabled, written).toBe(false)
+  })
+
   it('has an address', () => {
     expect(address('a.com', 443)).toBe('a.com:443')
     expect(address('2001:db8::1', '443')).toBe('[2001:db8::1]:443')

@@ -12,13 +12,27 @@ import (
 
 // Placed is a config with the nodes of its providers in place, as far as Mio
 // knows them, and with the members its groups get from that.
+//
+// What is switched off is not there, but it keeps its name: whatever goes by that
+// does without for now, and all the rest is the same as before.
 type Placed struct {
+	// Config is without the providers and groups that are switched off, and
+	// whole has them.
 	*Config
+	whole *Config
 	// Nodes are those of every provider. One that is missing is not known yet.
 	Nodes map[string][]ProviderNode
+	// Off are the nodes of all providers that devices do not get: switched off,
+	// or left out by a filter. One that is missing is not known.
+	Off map[string][]ProviderNode
 	// Members are what the groups offer.
 	Members map[string]GroupMembers
 
+	// stopped names the providers whose source is switched off in the library.
+	stopped []string
+	// off tells the names of the outbounds that are not there because they are
+	// switched off, or left out.
+	off map[string]bool
 	// via is what nodes connect through, as devices call both.
 	via map[string]string
 	// exists tells the names of the outbounds devices get from others. While
@@ -37,6 +51,8 @@ type Placed struct {
 type ProviderNode struct {
 	node.Summary
 	node node.Node
+	// At is its place among what is known of the nodes of the provider.
+	At int
 	// As is the node's name on devices. Devices get every node in
 	// `proxies`, where names are unique, so a node named like a group, a node
 	// of `proxies` or a node of an earlier provider gets a number.
@@ -50,61 +66,101 @@ type ProviderNode struct {
 var reserved = append(slices.Clone(builtins), global)
 
 // Place puts the nodes of the providers where devices find them. nodes are
-// what is known of them, after all processing.
-func (c *Config) Place(nodes map[string][]node.Node) *Placed {
-	p := &Placed{Config: c, Nodes: c.named(nodes)}
+// what is known of them, after all processing, those that are node.Off included.
+// stopped names the providers whose source is switched off in the library.
+func (c *Config) Place(nodes map[string][]node.Node, stopped ...string) *Placed {
+	p := &Placed{Config: c.on(), whole: c, stopped: stopped, off: map[string]bool{}}
+	p.name(nodes)
 	p.via = p.dialers()
 	p.exists, p.through = p.names(), p.detours()
 	p.Members = p.members()
 	return p
 }
 
-// named gives every node of the providers the name devices know it by,
-// providers in the config's order.
-func (c *Config) named(nodes map[string][]node.Node) map[string][]ProviderNode {
+// on is the config without the providers and groups that are switched off.
+func (c *Config) on() *Config {
+	out := *c
+	out.ProxyProviders = slices.DeleteFunc(slices.Clone(c.ProxyProviders), func(p ProxyProvider) bool { return p.Disabled })
+	out.Groups = slices.DeleteFunc(slices.Clone(c.Groups), func(g Group) bool { return g.Disabled })
+	return &out
+}
+
+// stops reports whether devices get no node of a provider, whatever it has.
+func (p *Placed) stops(of ProxyProvider) bool {
+	return of.Disabled || slices.Contains(p.stopped, of.Name)
+}
+
+// name gives every node of the providers the name devices know it by,
+// providers in the config's order. One that is switched off has the name it would
+// have: another in its place would get what is meant for it, and those behind it
+// would go by other names. What filters leave out has what is left.
+func (c *Placed) name(nodes map[string][]node.Node) {
 	// These mean the same whatever the providers hold.
 	fixed, used := map[string]bool{}, node.Names{}
-	fix := func(name string) {
-		fixed[name] = true
+	fix := func(name string, off bool) {
+		fixed[name], c.off[name] = true, c.off[name] || off
 		used.Take(name)
 	}
 	for _, name := range reserved {
-		fix(name)
+		fix(name, false)
 	}
 	for _, own := range c.Proxies {
-		fix(own.Name)
+		fix(own.Name, own.off())
 	}
-	for _, g := range c.Groups {
-		fix(g.Name)
+	for _, g := range c.whole.Groups {
+		fix(g.Name, g.Disabled)
 	}
-	out := map[string][]ProviderNode{}
-	for _, p := range c.ProxyProviders {
-		list, ok := nodes[p.Name]
-		if !ok {
-			continue
+	c.Nodes, c.Off = map[string][]ProviderNode{}, map[string][]ProviderNode{}
+	for _, p := range c.whole.ProxyProviders {
+		_, known := nodes[p.Name]
+		if !p.Disabled && (known || c.stops(p)) {
+			c.Nodes[p.Name] = []ProviderNode{}
 		}
-		placed := make([]ProviderNode, len(list))
-		for i, n := range list {
-			placed[i] = ProviderNode{Summary: node.Describe(n), node: n}
-			placed[i].As = used.Own(placed[i].Name)
+		if known {
+			c.Off[p.Name] = []ProviderNode{}
 		}
-		out[p.Name] = placed
+	}
+	for _, left := range []bool{false, true} {
+		for _, p := range c.whole.ProxyProviders {
+			for i, n := range nodes[p.Name] {
+				if node.LeftOut(n) != left {
+					continue
+				}
+				d := ProviderNode{Summary: node.Describe(n), node: n, At: i}
+				d.As = used.Own(d.Name)
+				to := c.Nodes
+				if c.stops(p) || node.Off(n) {
+					to, c.off[d.As] = c.Off, true
+				}
+				to[p.Name] = append(to[p.Name], d)
+			}
+		}
 	}
 	// To a node, any other name is first that of one of the same provider,
 	// whatever devices call it. The config says what a whole provider connects
 	// through, and names it as devices do.
 	for _, p := range c.ProxyProviders {
-		own := map[string]string{}
-		for _, n := range out[p.Name] {
+		own, nodes := map[string]string{}, c.Nodes[p.Name]
+		for _, n := range nodes {
 			if _, ok := own[n.Name]; !ok && !fixed[n.Name] {
 				own[n.Name] = n.As
 			}
 		}
-		for i, n := range out[p.Name] {
-			out[p.Name][i].Via = cmp.Or(p.Dialer, own[n.Dialer], n.Dialer)
+		for i, n := range nodes {
+			nodes[i].Via = cmp.Or(p.Dialer, own[n.Dialer], n.Dialer)
 		}
 	}
-	return out
+}
+
+// lacks says why there is no outbound with a name.
+func (p *Placed) lacks(name string) string {
+	switch {
+	case p.off[name]:
+		return "已停用或被排除"
+	case p.via[name] != "":
+		return "的前置代理不可用"
+	}
+	return "不存在"
 }
 
 // GroupMembers is what a group offers on the device, in order.
@@ -156,7 +212,7 @@ func (p *Placed) names() func(name string) bool {
 		names[g.Name] = true
 	}
 	for _, own := range p.Proxies {
-		names[own.Name] = names[own.Name] || own.Err == ""
+		names[own.Name] = names[own.Name] || own.Err == "" && !own.off()
 	}
 	for _, provider := range p.ProxyProviders {
 		nodes, known := p.Nodes[provider.Name]
@@ -241,7 +297,7 @@ func (p *Placed) uses() func(group string) bool {
 // answers reports whether the network a DNS server is of has a node here.
 func (p *Placed) answers(srv dnsServer) bool {
 	for _, own := range p.Proxies {
-		if own.Name == srv.Host {
+		if own.Name == srv.Host && !own.off() {
 			return strings.EqualFold(own.Type, srv.Type)
 		}
 	}
@@ -259,7 +315,7 @@ func (p *Placed) answers(srv dnsServer) bool {
 func (p *Placed) dialers() map[string]string {
 	via := map[string]string{}
 	for _, own := range p.Proxies {
-		if d := node.Str(own.Spec["dialer-proxy"]); d != "" {
+		if d := node.Str(own.Spec["dialer-proxy"]); d != "" && !own.off() {
 			via[own.Name] = d
 		}
 	}

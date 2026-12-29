@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { exactly, partsOf, toggle, typedIn, withTyped } from './patterns'
+import { exactly, onlyName, partsOf, singledOut, toggle, typedIn, withTyped } from './patterns'
 
 describe('filters', () => {
   it('add and remove one expression', () => {
@@ -26,8 +26,30 @@ describe('filters', () => {
   it('match one name only, whatever is in it', () => {
     const name = '[HK]+ (01) $5.00 ^ % \\ | ? * `'
     const pattern = exactly(name)
-    expect(pattern).not.toContain('`')
+    // Agents have the server write the same, see TestSingle.
+    expect(pattern).toBe(String.raw`^\[HK\]\+ \(01\) \$5\.00 \^ % \\ \| \? \* \x60$`)
     expect(new RegExp(pattern).test(name)).toBe(true)
     expect(new RegExp(pattern).test(`${name} 2`)).toBe(false)
+    expect(onlyName(pattern)).toBe(name)
+  })
+
+  it('tell what is for one name from what may find others', () => {
+    for (const pattern of [
+      '香港',
+      '^香港',
+      '香港$',
+      '^香港.*$',
+      '^香港|日本$',
+      '^\\d$',
+      '^a\\$',
+      '^',
+      '',
+    ])
+      expect(onlyName(pattern), pattern).toBeNull()
+    expect(singledOut('剩余|到期`^香港 01$`HK`^日本 \\(1\\)$')).toEqual({
+      single: ['^香港 01$', '^日本 \\(1\\)$'],
+      others: ['剩余|到期', 'HK'],
+    })
+    expect(singledOut('')).toEqual({ single: [], others: [] })
   })
 })

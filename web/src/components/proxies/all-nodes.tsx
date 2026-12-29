@@ -1,12 +1,21 @@
 import { useVirtualizer } from '@tanstack/react-virtual'
-import { CheckIcon, CopyIcon, SquareCodeIcon, Trash2Icon, WaypointsIcon } from 'lucide-react'
+import {
+  CheckIcon,
+  CopyIcon,
+  LibraryBigIcon,
+  SquareCodeIcon,
+  Trash2Icon,
+  WaypointsIcon,
+} from 'lucide-react'
 import { useMemo, useRef, type ReactNode } from 'react'
 import { toast } from 'sonner'
+import { isMap } from 'yaml'
 
 import { showInYaml } from '@/components/form/model'
 import { addToList, editGroup, readGroups } from '@/components/groups/model'
 import { dropNode, placesOf, providersOf } from '@/components/library/model'
 import { address, typeLabel } from '@/components/library/node'
+import { offMark } from '@/components/library/source-status'
 import { SearchInput } from '@/components/ui/input'
 import {
   DropdownMenuItem,
@@ -15,15 +24,18 @@ import {
   DropdownMenuSubTrigger,
   MoreMenu,
   Select,
+  SwitchItem,
   Tooltip,
 } from '@/components/ui/menu'
-import { Badge, Card, Mono, SectionHeader, Spinner } from '@/components/ui/misc'
+import { Badge, Card, Mono, Off, SectionHeader, Spinner } from '@/components/ui/misc'
 import { copyText } from '@/lib/clipboard'
-import { namedItems, seqOf } from '@/lib/config'
+import { isOff, namedItems, seqOf, switchedOff } from '@/lib/config'
 import { downloading } from '@/lib/library'
-import type { Node } from '@/lib/types'
+import { partsOf } from '@/lib/patterns'
+import type { Node, OffNode } from '@/lib/types'
 import { cn, finds, formatCount } from '@/lib/utils'
-import { docOf } from '@/lib/yaml/doc'
+import { docOf, type Doc } from '@/lib/yaml/doc'
+import { str } from '@/lib/yaml/values'
 import {
   change,
   diagnosticsAt,
@@ -34,6 +46,8 @@ import {
   useLocked,
 } from '@/store/editor'
 
+import { patternOf, switchNode } from './use-source'
+
 /** "all", "loose" or "p:<provider>"; provider names can be anything. */
 export type SourceFilter = string
 
@@ -42,11 +56,16 @@ export const ALL = 'all'
 export const LOOSE = 'loose'
 export const providerSource = (name: string): SourceFilter => `p:${name}`
 
+/** Why devices do without a node: its source is switched off, or what it says on it. */
+type Cause = 'source' | keyof typeof CAUSES
+const CAUSES = { here: '已停用', library: '已在节点库停用', dialer: '前置代理不可用' } as const
+
 interface Listed {
   node: Node
   /** Its place in `proxies`, or null for a node of a source. */
   at: number | null
-  problem: string | undefined
+  problem?: string
+  off: Cause | undefined
 }
 
 type Row =
@@ -60,6 +79,32 @@ function problemOf(node: Node, message = ''): string {
 }
 
 const labelOf = (provider: string): string => provider || '直接写在配置里的节点'
+
+/** Tells whether a config leaves a node of a source out by its name, which is how it is switched off. */
+function leftOutBy(doc: Doc): (node: Node) => boolean {
+  const patterns = new Map(
+    providersOf(doc).map(({ name, node }) => [
+      name,
+      new Set(partsOf(str(node.get('exclude-filter')))),
+    ]),
+  )
+  return (node) => patterns.get(node.provider)?.has(patternOf(node)) ?? false
+}
+
+/** Why devices do without a node of a source; `out` when the config leaves it out as it is now. */
+export function causeOf({ dropped, inLibrary }: OffNode, out: boolean): Cause | undefined {
+  if (dropped === 'dialer') return 'dialer'
+  if (dropped === 'disabled' && inLibrary) return 'library'
+  return out ? 'here' : undefined
+}
+
+/** The nodes of a source, with those that are switched off where they would be. */
+export function inPlace<T extends { node: Pick<Node, 'index'> }>(on: T[], off: T[]): T[] {
+  const out = [...on]
+  const place = ({ node }: T) => node.index ?? 0
+  for (const node of off) out.splice(out.findLastIndex((n) => place(n) < place(node)) + 1, 0, node)
+  return out
+}
 
 /** The groups to put a node into. Those that have it are marked. */
 function GroupItems({ node }: { node: string }) {
@@ -120,51 +165,78 @@ export function AllNodes({
   onSource,
   query,
   onQuery,
+  onEditSource,
 }: {
   source: SourceFilter
   onSource: (source: SourceFilter) => void
   query: string
   onQuery: (query: string) => void
+  /** Opens the source in the library that a provider stands for. */
+  onEditSource: (provider: string) => void
 }) {
   const doc = useDoc()
   const locked = useLocked()
   const problems = useDiagnostics()
   const inspected = useEditor((s) => s.inspection?.nodes)
+  const left = useEditor((s) => s.inspection?.off)
   const about = useEditor((s) => s.inspected)
   const states = useEditor((s) => s.inspection?.providers)
-  const providers = useMemo(() => providersOf(doc).map((p) => p.name), [doc])
+  const own = useMemo(() => providersOf(doc), [doc])
+  const providers = useMemo(() => own.map((p) => p.name), [own])
+  /** Those that are switched off as a whole, with what it says on them. */
+  const stops = useMemo(
+    () =>
+      new Map(
+        own.flatMap(({ name, node }) => {
+          const mark = offMark(isOff(node), { disabled: states?.[name]?.status === 'disabled' })
+          return mark ? [[name, mark] as const] : []
+        }),
+      ),
+    [own, states],
+  )
   const pending = states ? providers.filter((p) => downloading(states[p])) : []
   const joins = !locked && namedItems(doc, 'proxy-groups').length > 0
 
-  // Those of `proxies` come first, one for each. The config may have been
-  // edited since they were looked at, so they are where they are now.
+  // The config may have been edited since they were looked at. Those of `proxies`
+  // are where they are now, and what is switched off is what is so now.
   const nodes = useMemo(() => {
-    if (!inspected || about === null) return undefined
+    if (!inspected || !left || about === null) return undefined
     const places = placesOf(docOf(about), doc)
-    return inspected.flatMap((node, i): Listed[] => {
-      if (node.provider !== '') return [{ node, at: null, problem: undefined }]
-      const at = places[i]
+    const items = seqOf(doc, 'proxies')?.items
+    const isOut = leftOutBy(doc)
+    const listed = (node: OffNode): Listed[] => {
+      const { provider, index = 0 } = node
+      if (provider !== '')
+        return [
+          { node, at: null, off: stops.has(provider) ? 'source' : causeOf(node, isOut(node)) },
+        ]
+      const at = places[index]
       if (at === undefined) return []
-      const [wrong] = diagnosticsAt(problems, 'proxies', i)
-      return [{ node, at, problem: problemOf(node, wrong?.message) }]
-    })
-  }, [inspected, about, doc, problems])
+      const [wrong] = diagnosticsAt(problems, 'proxies', index)
+      const item = items?.[at]
+      const off = isMap(item) && isOff(item) ? 'here' : undefined
+      return [{ node, at, problem: problemOf(node, wrong?.message), off }]
+    }
+    return { on: inspected.flatMap(listed), off: switchedOff(left).flatMap(listed) }
+  }, [inspected, left, about, doc, stops, problems])
 
   // Nodes of `proxies`, which have to go elsewhere, then the providers in the
   // order the profile lists them.
   const byProvider = useMemo(() => {
-    const map = new Map<string, Listed[]>([['', []]])
-    for (const p of providers) map.set(p, [])
-    for (const listed of nodes ?? []) {
-      const { provider } = listed.node
-      const list = map.get(provider)
-      if (list) list.push(listed)
-      else map.set(provider, [listed])
-    }
-    return map
+    const names = new Set(['', ...providers, ...(nodes?.on ?? []).map((n) => n.node.provider)])
+    const [on, off] = [nodes?.on ?? [], nodes?.off ?? []].map((list) =>
+      Map.groupBy(list, (n) => n.node.provider),
+    )
+    return new Map(
+      [...names].map((name) => [name, inPlace(on?.get(name) ?? [], off?.get(name) ?? [])]),
+    )
   }, [nodes, providers])
 
-  const total = nodes?.length ?? 0
+  const listed = [...byProvider.values()].flat()
+  const total = listed.length
+  /** There are none, and none will come by themselves. */
+  const none = nodes !== undefined && total === 0 && pending.length === 0
+  const stopped = listed.filter((n) => n.off).length
   const loose = byProvider.get('')?.length ?? 0
   const counted = (label: string, count = 0) => (nodes ? `${label} · ${count}` : label)
   const options = [
@@ -177,6 +249,8 @@ export function AllNodes({
   ]
   // The one asked for may be gone since.
   const source = options.some((o) => o.value === asked) ? asked : ALL
+  /** Some that would be shown are still to come. */
+  const awaited = pending.some((p) => source === ALL || source === providerSource(p))
 
   const rows = useMemo(() => {
     const out: Row[] = []
@@ -188,12 +262,12 @@ export function AllNodes({
         return [{ kind: 'node' as const, key: `n:${provider}:${i}`, ...listed }]
       })
       if (hits.length === 0) continue
-      if (source === ALL)
+      if (source === ALL || stops.has(provider))
         out.push({ kind: 'header', key: `h:${provider}`, provider, count: hits.length })
       out.push(...hits)
     }
     return out
-  }, [byProvider, source, query])
+  }, [byProvider, stops, source, query])
 
   const shown = rows.filter((r) => r.kind === 'node').length
 
@@ -207,7 +281,7 @@ export function AllNodes({
   })
 
   const drop = (at: number, { name }: Node) => {
-    const twin = (nodes ?? []).filter((n) => n.node.name === name).length > 1
+    const twin = listed.filter((n) => n.node.name === name).length > 1
     const label = `删除节点“${name || '未命名'}”`
     if (change(label, (d, shared) => dropNode(d, shared, at, twin ? '' : name)))
       toast.success(`已${label}`, undoable())
@@ -217,31 +291,41 @@ export function AllNodes({
     <section className="grid gap-4">
       <SectionHeader
         title="全部节点"
-        count={nodes && (shown === total ? total : `${formatCount(shown)} / ${formatCount(total)}`)}
+        count={
+          nodes &&
+          (shown < total
+            ? `${formatCount(shown)} / ${formatCount(total)}`
+            : formatCount(total - stopped) +
+              (stopped > 0 ? `，另有 ${formatCount(stopped)} 个已停用` : ''))
+        }
       />
-      <div className="flex flex-wrap items-center gap-2">
-        <SearchInput
-          value={query}
-          onChange={onQuery}
-          placeholder="搜索名称或服务器"
-          aria-label="搜索节点"
-          className="min-w-48 flex-1 sm:max-w-xs"
-        />
-        <Select
-          value={source}
-          onChange={onSource}
-          options={options}
-          size="sm"
-          className="w-auto min-w-36 sm:max-w-60"
-          aria-label="来源"
-        />
-        {pending.length > 0 && (
-          <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-            <Spinner className="size-3.5" />
-            {pending.length === 1 ? `“${pending[0]}”正在下载` : `${pending.length} 个订阅正在下载`}
-          </span>
-        )}
-      </div>
+      {!none && (
+        <div className="flex flex-wrap items-center gap-2">
+          <SearchInput
+            value={query}
+            onChange={onQuery}
+            placeholder="搜索名称或服务器"
+            aria-label="搜索节点"
+            className="min-w-48 flex-1 sm:max-w-xs"
+          />
+          <Select
+            value={source}
+            onChange={onSource}
+            options={options}
+            size="sm"
+            className="w-auto min-w-36 sm:max-w-60"
+            aria-label="来源"
+          />
+          {pending.length > 0 && (
+            <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+              <Spinner className="size-3.5" />
+              {pending.length === 1
+                ? `“${pending[0]}”正在下载`
+                : `${pending.length} 个订阅正在下载`}
+            </span>
+          )}
+        </div>
+      )}
 
       <Card className="overflow-hidden">
         {nodes === undefined ? (
@@ -251,7 +335,7 @@ export function AllNodes({
           </p>
         ) : rows.length === 0 ? (
           <p className="px-4 py-10 text-center text-sm text-muted-foreground">
-            {total === 0 ? (pending.length > 0 ? '正在下载…' : '还没有节点') : '没有匹配的节点'}
+            {query.trim() ? '没有匹配的节点' : awaited ? '正在下载…' : '没有可用的节点'}
           </p>
         ) : (
           <div ref={scrollRef} className="max-h-[min(60vh,560px)] overflow-y-auto">
@@ -273,10 +357,11 @@ export function AllNodes({
                     >
                       <span className="truncate">{labelOf(row.provider)}</span>
                       <span className="font-normal tabular-nums">{formatCount(row.count)}</span>
+                      {stops.get(row.provider)}
                     </div>
                   )
                 }
-                const { node: n, at, problem } = row
+                const { node: n, at, problem, off } = row
                 return (
                   <div
                     key={row.key}
@@ -284,14 +369,20 @@ export function AllNodes({
                     className="group absolute inset-x-0 top-0 flex min-h-10 items-center gap-3 border-b border-border/60 px-4 py-1.5 text-sm"
                   >
                     <span className="grid min-w-0 flex-1">
-                      <span className="truncate" title={n.name}>
-                        {n.name || '未命名'}
+                      <span className="flex min-w-0 items-center gap-1.5">
+                        <span
+                          className={cn('truncate', off && 'text-muted-foreground')}
+                          title={n.name}
+                        >
+                          {n.name || '未命名'}
+                        </span>
+                        {off && off !== 'source' && <Off>{CAUSES[off]}</Off>}
                       </span>
-                      {problem && (
+                      {problem && !off && (
                         <span className="text-xs wrap-anywhere text-destructive">{problem}</span>
                       )}
                     </span>
-                    {n.original !== undefined && (
+                    {n.original !== undefined && !off && (
                       <Tooltip content={`原名“${n.original}”与其他出口重名，已自动改名`}>
                         <Badge variant="warning">重名</Badge>
                       </Tooltip>
@@ -315,7 +406,20 @@ export function AllNodes({
                           'md:opacity-0 md:group-focus-within:opacity-100 md:group-hover:opacity-100 md:has-[[data-state=open]]:opacity-100 md:[@media(hover:none)]:opacity-100',
                       )}
                     >
-                      <NodeMenu name={n.name} joins={joins}>
+                      <NodeMenu name={n.name} joins={joins && !off}>
+                        {(!off || off === 'here') && (
+                          <SwitchItem
+                            off={off === 'here'}
+                            disabled={locked}
+                            onSwitch={(off) => switchNode(n, at, off)}
+                          />
+                        )}
+                        {off === 'library' && (
+                          <DropdownMenuItem onSelect={() => onEditSource(n.provider)}>
+                            <LibraryBigIcon />
+                            在节点库中编辑
+                          </DropdownMenuItem>
+                        )}
                         {at !== null && (
                           <>
                             <DropdownMenuItem

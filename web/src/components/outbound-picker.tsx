@@ -13,6 +13,7 @@ import {
 import { useField } from '@/components/ui/field'
 import { fieldLook } from '@/components/ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/menu'
+import { Off } from '@/components/ui/misc'
 import { BUILTINS } from '@/lib/config'
 import { cn } from '@/lib/utils'
 import { useOutboundNames } from '@/store/editor'
@@ -82,7 +83,8 @@ export function OutboundPicker({
     onOpenChange?.(next)
   }
   const field = useField()
-  const { groups, proxies } = useOutboundNames()
+  const { groups, proxies, off } = useOutboundNames()
+  const stopped = off.get(value)
   const pick = (name: string) => {
     if (onSelectMany) {
       setSelected((prev) =>
@@ -121,8 +123,11 @@ export function OutboundPicker({
             aria-label={label}
             className={cn(fieldLook, 'flex h-9 items-center justify-between gap-2', className)}
           >
-            <span className={cn('truncate', !value && 'text-muted-foreground')}>
-              {value || placeholder}
+            <span className="flex min-w-0 items-center gap-1.5">
+              <span className={cn('truncate', (!value || stopped) && 'text-muted-foreground')}>
+                {value || placeholder}
+              </span>
+              {stopped && <Off>{stopped}</Off>}
             </span>
             <ChevronsUpDownIcon className="size-4 shrink-0 opacity-50" />
           </button>

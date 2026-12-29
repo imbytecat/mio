@@ -26,7 +26,7 @@ type Sources struct {
 	GeoSite func() (*geo.Site, error)
 	GeoIP   func() (*geo.IP, error)
 	// OtherCountries says that devices may know other countries than GeoIP
-	// has, see geo.Addresses.
+	// has, see geo.SameCountries.
 	OtherCountries bool
 	// GeoBase is where devices download Geo databases, followed by "/" and
 	// the name.
@@ -128,6 +128,7 @@ func (p *Placed) device(src Sources) (*device, error) {
 	for _, n := range d.specs {
 		d.named[node.Str(n["name"])] = n
 	}
+	// Someone who switches off all sources wants none.
 	if len(d.specs) == 0 && len(p.ProxyProviders) > 0 {
 		return nil, errors.New("没有可用的节点")
 	}
@@ -145,7 +146,7 @@ func (p *Placed) device(src Sources) (*device, error) {
 	for _, r := range p.Rules {
 		// All that is left would go out without a proxy.
 		if r.Type == rule.Match && !r.Disabled && r.Err == "" && !p.exists(r.Outbound) {
-			return nil, fmt.Errorf("规则“%s”的出口“%s”不存在", r.Raw, r.Outbound)
+			return nil, fmt.Errorf("规则“%s”的出口“%s”%s", r.Raw, r.Outbound, p.lacks(r.Outbound))
 		}
 	}
 	d.rules = d.usable(p.Rules)
@@ -184,7 +185,7 @@ func (p *Placed) nodes() []node.Node {
 	var out []node.Node
 	for _, own := range p.Proxies {
 		// Something else can have the name of one that nobody can use.
-		if own.Err == "" && p.exists(own.Name) {
+		if own.Err == "" && !own.off() && p.exists(own.Name) {
 			out = append(out, own.Spec)
 		}
 	}
@@ -232,6 +233,8 @@ func explicit(m *yaml.Node, name string, members []string) *yaml.Node {
 	for key, value := range tree.Pairs(m) {
 		if _, draws := drawing[key.Value]; draws {
 			tree.Set(&out, "proxies", list)
+		} else if key.Value == disabled {
+			continue // It is not, or it would not be here.
 		} else if key.Value == "name" {
 			// Merge keys can leave it anywhere; it reads best first.
 			out.Content = slices.Insert(out.Content, 0, key, tree.Text(name))

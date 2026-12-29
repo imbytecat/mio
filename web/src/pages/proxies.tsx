@@ -32,7 +32,7 @@ type Open =
   | { kind: 'pick' }
   /** Adds nodes to the library, for a place that waits for a source or as another one. */
   | { kind: 'add'; for?: string }
-  | { kind: 'refine'; provider: string }
+  | { kind: 'refine'; provider: string; naming: boolean }
   | { kind: 'edit'; source: Source }
 
 /** Has the profile use a source, unless it does already. */
@@ -72,7 +72,7 @@ export function ProxiesPage() {
     // Only the version devices get still has it.
     else openPublish()
   })
-  useIntentOf('proxy', ({ name }) => show(LOOSE, name))
+  useIntentOf('proxy', ({ name, source }) => show(source ? providerSource(source) : LOOSE, name))
 
   // The source being set up may go or get another name meanwhile.
   const refining = open?.kind === 'refine' ? open.provider : null
@@ -102,7 +102,7 @@ export function ProxiesPage() {
             {providers.length > 0 && (
               <SourceList
                 choices={choices}
-                onOpen={(provider) => setOpen({ kind: 'refine', provider })}
+                onOpen={(provider, naming = false) => setOpen({ kind: 'refine', provider, naming })}
                 onShowNodes={(name) => show(providerSource(name), '')}
                 onEditSource={(source) => setOpen({ kind: 'edit', source })}
                 onAssignNew={(name) => setOpen({ kind: 'add', for: name })}
@@ -110,7 +110,17 @@ export function ProxiesPage() {
             )}
           </section>
           <div ref={allRef} className="scroll-mt-4">
-            <AllNodes source={source} onSource={setSource} query={query} onQuery={setQuery} />
+            <AllNodes
+              source={source}
+              onSource={setSource}
+              query={query}
+              onQuery={setQuery}
+              onEditSource={(provider) => {
+                const id = providers.find((p) => p.name === provider)?.id
+                const source = library.data?.find((s) => s.id === id)
+                if (source) setOpen({ kind: 'edit', source })
+              }}
+            />
           </div>
         </>
       )}
@@ -138,10 +148,15 @@ export function ProxiesPage() {
                   }}
                 />
               )
-            case 'refine': {
-              const provider = providers.find((p) => p.name === open.provider)
-              return provider && <RefineSheet provider={provider} onDone={close} />
-            }
+            case 'refine':
+              return (
+                <RefineSheet
+                  name={open.provider}
+                  naming={open.naming}
+                  onEditSource={(source) => setOpen({ kind: 'edit', source })}
+                  onDone={close}
+                />
+              )
             case 'edit':
               return <SourceSheet source={open.source} onDone={close} />
           }

@@ -128,7 +128,7 @@ func placed(c *Config, sources map[string][]node.Node) (*Placed, error) {
 		if err != nil {
 			return nil, err
 		}
-		nodes[p.Name] = node.Kept(outcomes)
+		nodes[p.Name] = node.Given(outcomes)
 	}
 	return c.Place(nodes), nil
 }
@@ -333,7 +333,7 @@ rules:
 
 	// A default rule that passes everything on is none.
 	passing := messages(mustParse(t, "rules: ['MATCH,PASS', 'DOMAIN,a.test,DIRECT']").Place(nil).Check(nothingYet))
-	if want := []string{"warning: 没有默认规则（MATCH），其余连接会直连"}; !slices.Equal(passing, want) {
+	if want := []string{"warning: 没有 MATCH 规则，其余连接会直连"}; !slices.Equal(passing, want) {
 		t.Errorf("MATCH,PASS: %q, want %q", passing, want)
 	}
 

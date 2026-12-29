@@ -110,11 +110,12 @@ func TestTablesInMihomo(t *testing.T) {
 		device  = "it is about a file of the device"
 		mio     = "Mio downloads it"
 		v2ray   = "it names an outbound of the V2Ray at the other end"
+		off     = "Mio leaves out what is switched off"
 	)
 	d := &differences{t, map[string]string{
 		"proxy-providers.type": library, "proxy-providers.url": library, "proxy-providers.payload": library,
 		"proxy-providers.interval": library, "proxy-providers.header": library, "proxy-providers.path": device,
-		"proxy-providers.proxy": mio, "proxy-providers.size-limit": mio,
+		"proxy-providers.proxy": mio, "proxy-providers.size-limit": mio, "proxy-providers.disabled": off, "proxy-groups.disabled": off,
 		"proxy-providers.health-check":           "groups test their members",
 		"proxy-providers.age-secret-key":         "it is for files of Mihomo's own",
 		"proxy-providers.override.override-expr": "it is a language of its own, for what the library can do as well",

@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 
-import { findNamed, namedItems } from '@/lib/config'
+import { findNamed, namedItems, outboundNames } from '@/lib/config'
 import { edit, parseDoc } from '@/lib/yaml/doc'
+import type { Outbounds } from '@/store/editor'
 
 import {
   addToList,
@@ -46,10 +47,17 @@ function group(text: string, name: string) {
   return readGroup(g)
 }
 
+/** What there is in a config that has some nodes of the library, and others switched off. */
+function outboundsOf(text: string, nodes: string[] = [], off: string[] = []): Outbounds {
+  const { groups, proxies, off: own } = outboundNames(parseDoc(text))
+  const stopped = [...own, ...off].map((name) => [name, '已停用'] as const)
+  return { groups, proxies: [...proxies, ...nodes], off: new Map(stopped), unsure: false }
+}
+
 describe('members', () => {
   it('calls a name missing once all the nodes there may be are known', () => {
     const kinds = (unsure: boolean) => {
-      const kindOf = memberKinds(parseDoc(base), ['HK-1'], unsure)
+      const kindOf = memberKinds(parseDoc(base), { ...outboundsOf(base, ['HK-1']), unsure })
       return ['自动', 'A', 'HK-1', 'DIRECT', 'sub', '节点选择', 'HK-2'].map((name) =>
         kindOf(name, '节点选择'),
       )
@@ -58,34 +66,51 @@ describe('members', () => {
     expect(kinds(false)).toEqual([...sure, 'missing'])
     expect(kinds(true)).toEqual([...sure, 'unknown'])
   })
+
+  it('tells what is switched off from what is missing', () => {
+    const text = base
+      .replace('name: A,', 'name: A, disabled: true,')
+      .replace('type: url-test', 'type: url-test\n    disabled: true')
+    expect(group(text, '自动').off).toBe(true)
+    expect(group(text, '节点选择').off).toBe(false)
+    const kindOf = memberKinds(parseDoc(text), outboundsOf(text, [], ['HK-1']))
+    expect(['自动', 'A', 'HK-1', 'B', 'HK-2'].map((name) => kindOf(name, ''))).toEqual([
+      'off',
+      'off',
+      'off',
+      'proxy',
+      'missing',
+    ])
+  })
 })
 
 describe('names', () => {
-  const doc = parseDoc(base)
+  /** What is wrong with a name in a config that has HK-1, and JP-1 switched off. */
+  const problem = (name: string, current: string | null = null, text = base) =>
+    nameProblem(parseDoc(text), name, current, outboundsOf(text, ['HK-1'], ['JP-1']))
 
   it('rejects names in use', () => {
-    expect(nameProblem(doc, ' ', null)).toBe('请填写名称')
-    expect(nameProblem(doc, '自动', null)).toBe('已有同名的策略组')
-    expect(nameProblem(doc, 'A', null)).toBe('已有同名的节点')
-    expect(nameProblem(doc, 'direct', null)).toContain('内置出口')
-    expect(nameProblem(doc, 'PASS-RULE', null)).toContain('内置出口')
-    expect(nameProblem(doc, 'HK-1', null, ['HK-1'])).toBe('已有同名的节点')
+    expect(problem(' ')).toBe('请填写名称')
+    expect(problem('自动')).toBe('已有同名的策略组')
+    for (const name of ['A', 'HK-1', 'JP-1']) expect(problem(name)).toBe('已有同名的节点')
+    expect(problem('direct')).toContain('内置出口')
+    expect(problem('PASS-RULE')).toContain('内置出口')
     // Providers are named apart from groups.
-    expect(nameProblem(doc, 'sub', null)).toBeNull()
-    expect(nameProblem(doc, 'a,b', null)).toContain('逗号')
-    expect(nameProblem(doc, '自动', '自动')).toBeNull()
-    expect(nameProblem(doc, '新的', '自动')).toBeNull()
+    expect(problem('sub')).toBeNull()
+    expect(problem('a,b')).toContain('逗号')
+    expect(problem('自动', '自动')).toBeNull()
+    expect(problem('新的', '自动')).toBeNull()
   })
 
   it('rejects those a DNS server that goes through the group could not name', () => {
-    const dns = parseDoc(`${base}dns:\n  nameserver: ["https://1.1.1.1/dns-query#自动&h3=true"]\n`)
+    const dns = `${base}dns:\n  nameserver: ["https://1.1.1.1/dns-query#自动&h3=true"]\n`
     for (const name of ['AT&T', 'US=1']) {
-      expect(nameProblem(dns, name, '自动')).toContain('DNS')
-      expect(nameProblem(dns, name, '节点选择')).toBeNull()
-      expect(nameProblem(dns, name, null)).toBeNull()
-      expect(nameProblem(doc, name, '自动')).toBeNull()
+      expect(problem(name, '自动', dns)).toContain('DNS')
+      expect(problem(name, '节点选择', dns)).toBeNull()
+      expect(problem(name, null, dns)).toBeNull()
+      expect(problem(name, '自动')).toBeNull()
     }
-    expect(nameProblem(dns, 'US #1', '自动')).toBeNull()
+    expect(problem('US #1', '自动', dns)).toBeNull()
   })
 })
 

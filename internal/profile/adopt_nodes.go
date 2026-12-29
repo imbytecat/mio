@@ -231,6 +231,9 @@ func (d *draft) moveProvider(sources *Shelf[source.Spec], p ProxyProvider, value
 		dialer = []string{"dialer-proxy", p.Dialer}
 	}
 	ref = reference(value, source.Ref(src.ID), dialer...)
+	if p.Disabled {
+		tree.Set(ref, disabled, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!bool", Value: "true"})
+	}
 	if p.Extra != nil {
 		written, err := tree.Plain(tree.Lookup(value, "override"))
 		if err != nil {
@@ -328,7 +331,7 @@ func (d *draft) moveProxies(sources *Shelf[source.Spec], name string, list *yaml
 // they are; "" when there is none.
 func (d *draft) whole(id string) string {
 	for _, p := range d.ProxyProviders {
-		if of, _ := p.Library(); of == id && p.Processing.Same(node.Processing{}) {
+		if of, _ := p.Library(); of == id && !p.Disabled && p.Processing.Same(node.Processing{}) {
 			return p.Name
 		}
 	}

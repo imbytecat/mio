@@ -2,7 +2,7 @@
 import { isMap, stringify, type YAMLMap } from 'yaml'
 
 import { parseDoc } from '@/lib/yaml/doc'
-import { keyOf, str } from '@/lib/yaml/values'
+import { bool, keyOf, str } from '@/lib/yaml/values'
 
 /** The types of nodes there are, with their names. The server knows the same, see internal/node/check.go. */
 const TYPES = new Map([
@@ -92,6 +92,7 @@ export interface NodeSummary {
   type: string
   server: string
   port: string
+  disabled: boolean
 }
 
 export function summarize(node: YAMLMap): NodeSummary {
@@ -100,6 +101,7 @@ export function summarize(node: YAMLMap): NodeSummary {
     type: str(settingIn(node, 'type')),
     server: str(settingIn(node, 'server')),
     port: str(settingIn(node, 'port')),
+    disabled: bool(settingIn(node, 'disabled')),
   }
 }
 
@@ -180,6 +182,7 @@ const hasUsualPort = (node: unknown) =>
 /** What stays of a node that becomes one of another type, and which types have it. */
 const LASTING: [key: string, has: (type: string) => boolean][] = [
   ['name', () => true],
+  ['disabled', () => true],
   ['server', () => true],
   ['port', () => true],
   ['username', usesLogin],

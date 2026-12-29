@@ -100,6 +100,13 @@ func (p *Placed) Resolve(q rule.Query, src Sources) Resolution {
 	e := &evaluator{host: res.Host, addresses: res.Addresses, port: q.Port, network: q.Network, config: p.Config, src: src}
 	e.walk(p.Rules, p.listed, func(r Rule, o outcome) step {
 		m := RuleMatch{List: r.list(), Index: r.Index, Line: r.Line, Group: r.Group, Rule: r.Raw, Outbound: r.Outbound, Detail: o.detail, Reason: o.reason}
+		if !p.exists(r.Outbound) {
+			// Devices do not have the rule.
+			if m.Reason = "“" + r.Outbound + "”" + p.lacks(r.Outbound); o.v == hit {
+				res.Skipped = append(res.Skipped, m)
+			}
+			return onward
+		}
 		next, skips := ways.after(r, q.Network)
 		if skips.reason != "" && o.v == hit {
 			m.Reason = skips.reason
@@ -285,8 +292,8 @@ type evaluator struct {
 var deviceOnly = map[string]string{
 	"SRC-IP-CIDR": "来源地址", "SRC-IP-SUFFIX": "来源地址", "SRC-GEOIP": "来源地址", "SRC-IP-ASN": "来源地址",
 	"SRC-PORT": "来源端口", "IN-PORT": "入站端口", "IN-TYPE": "入站类型", "IN-USER": "入站用户", "IN-NAME": "入站名称",
-	"PROCESS-NAME": "发起连接的应用", "PROCESS-PATH": "发起连接的应用", "PROCESS-NAME-REGEX": "发起连接的应用",
-	"PROCESS-PATH-REGEX": "发起连接的应用", "PROCESS-NAME-WILDCARD": "发起连接的应用", "PROCESS-PATH-WILDCARD": "发起连接的应用",
+	"PROCESS-NAME": "发起连接的进程", "PROCESS-PATH": "发起连接的进程", "PROCESS-NAME-REGEX": "发起连接的进程",
+	"PROCESS-PATH-REGEX": "发起连接的进程", "PROCESS-NAME-WILDCARD": "发起连接的进程", "PROCESS-PATH-WILDCARD": "发起连接的进程",
 	"UID": "发起连接的用户", "DSCP": "DSCP 标记", "REMATCH-NAME": "重新匹配",
 }
 

@@ -32,6 +32,9 @@ const (
 	SourceServiceUpdateSourceProcedure = "/mio.v1.SourceService/UpdateSource"
 	// SourceServiceDeleteSourceProcedure is the procedure name of the SourceService's DeleteSource RPC.
 	SourceServiceDeleteSourceProcedure = "/mio.v1.SourceService/DeleteSource"
+	// SourceServiceReorderSourcesProcedure is the procedure name of the SourceService's ReorderSources
+	// RPC.
+	SourceServiceReorderSourcesProcedure = "/mio.v1.SourceService/ReorderSources"
 	// SourceServiceRefreshSourceProcedure is the procedure name of the SourceService's RefreshSource
 	// RPC.
 	SourceServiceRefreshSourceProcedure = "/mio.v1.SourceService/RefreshSource"
@@ -71,6 +74,13 @@ var (
 			Procedure:  SourceServiceDeleteSourceProcedure,
 		}
 	})
+	sourceServiceReorderSourcesSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_mio_v1_source_proto.Services().ByName("SourceService").Methods().ByName("ReorderSources"),
+			Procedure:  SourceServiceReorderSourcesProcedure,
+		}
+	})
 	sourceServiceRefreshSourceSpec = sync.OnceValue(func() connect.Spec {
 		return connect.Spec{
 			StreamType: connect.StreamTypeUnary,
@@ -100,6 +110,7 @@ type SourceServiceClient interface {
 	CreateSource(context.Context, *v1.CreateSourceRequest) (*v1.CreateSourceResponse, error)
 	UpdateSource(context.Context, *v1.UpdateSourceRequest) (*v1.UpdateSourceResponse, error)
 	DeleteSource(context.Context, *v1.DeleteSourceRequest) (*v1.DeleteSourceResponse, error)
+	ReorderSources(context.Context, *v1.ReorderSourcesRequest) (*v1.ReorderSourcesResponse, error)
 	RefreshSource(context.Context, *v1.RefreshSourceRequest) (*v1.RefreshSourceResponse, error)
 	// May fetch remote content. Never changes the saved specification.
 	PreviewSource(context.Context, *v1.PreviewSourceRequest) (*v1.PreviewSourceResponse, error)
@@ -118,6 +129,7 @@ type SourceServiceHandler interface {
 	CreateSource(context.Context, *v1.CreateSourceRequest) (*v1.CreateSourceResponse, error)
 	UpdateSource(context.Context, *v1.UpdateSourceRequest) (*v1.UpdateSourceResponse, error)
 	DeleteSource(context.Context, *v1.DeleteSourceRequest) (*v1.DeleteSourceResponse, error)
+	ReorderSources(context.Context, *v1.ReorderSourcesRequest) (*v1.ReorderSourcesResponse, error)
 	RefreshSource(context.Context, *v1.RefreshSourceRequest) (*v1.RefreshSourceResponse, error)
 	// May fetch remote content. Never changes the saved specification.
 	PreviewSource(context.Context, *v1.PreviewSourceRequest) (*v1.PreviewSourceResponse, error)
@@ -132,6 +144,7 @@ func RegisterSourceServiceHandler(server *connect.Server, svc SourceServiceHandl
 		connect.Method{Spec: sourceServiceCreateSourceSpec(), Handler: adapter.createSource},
 		connect.Method{Spec: sourceServiceUpdateSourceSpec(), Handler: adapter.updateSource},
 		connect.Method{Spec: sourceServiceDeleteSourceSpec(), Handler: adapter.deleteSource},
+		connect.Method{Spec: sourceServiceReorderSourcesSpec(), Handler: adapter.reorderSources},
 		connect.Method{Spec: sourceServiceRefreshSourceSpec(), Handler: adapter.refreshSource},
 		connect.Method{Spec: sourceServicePreviewSourceSpec(), Handler: adapter.previewSource},
 		connect.Method{Spec: sourceServiceListRegionsSpec(), Handler: adapter.listRegions},
@@ -155,6 +168,10 @@ func (UnimplementedSourceServiceHandler) UpdateSource(context.Context, *v1.Updat
 
 func (UnimplementedSourceServiceHandler) DeleteSource(context.Context, *v1.DeleteSourceRequest) (*v1.DeleteSourceResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "mio.v1.SourceService.DeleteSource is not implemented")
+}
+
+func (UnimplementedSourceServiceHandler) ReorderSources(context.Context, *v1.ReorderSourcesRequest) (*v1.ReorderSourcesResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "mio.v1.SourceService.ReorderSources is not implemented")
 }
 
 func (UnimplementedSourceServiceHandler) RefreshSource(context.Context, *v1.RefreshSourceRequest) (*v1.RefreshSourceResponse, error) {
@@ -200,6 +217,14 @@ func (c *sourceServiceClient) UpdateSource(ctx context.Context, req *v1.UpdateSo
 func (c *sourceServiceClient) DeleteSource(ctx context.Context, req *v1.DeleteSourceRequest) (*v1.DeleteSourceResponse, error) {
 	var res v1.DeleteSourceResponse
 	if err := c.client.CallUnary(ctx, sourceServiceDeleteSourceSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *sourceServiceClient) ReorderSources(ctx context.Context, req *v1.ReorderSourcesRequest) (*v1.ReorderSourcesResponse, error) {
+	var res v1.ReorderSourcesResponse
+	if err := c.client.CallUnary(ctx, sourceServiceReorderSourcesSpec(), req, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -273,6 +298,18 @@ func (h sourceServiceHandler) deleteSource(ctx context.Context, _ connect.Spec, 
 		return err
 	}
 	res, err := h.svc.DeleteSource(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h sourceServiceHandler) reorderSources(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ReorderSourcesRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ReorderSources(ctx, &req)
 	if err != nil {
 		return err
 	}

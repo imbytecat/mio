@@ -54,8 +54,11 @@ export function intentFor({ path, line, fix }: Place): Intent | undefined {
   if (key === 'rules') return { kind: 'rule', at: path }
   const { text, inspection } = useEditor.getState()
   const name = nameAt(docOf(text), path)
-  // What a link calls its node, only the server knows, which lists those of `proxies` first.
-  if (key === 'proxies') return { kind: 'proxy', name: name ?? inspection?.nodes[at]?.name ?? '' }
+  // What a link calls its node, only the server knows.
+  if (key === 'proxies') {
+    const own = inspection?.nodes.find((n) => n.provider === '' && (n.index ?? 0) === at)
+    return { kind: 'proxy', name: name ?? own?.name ?? '' }
+  }
   // What is not even a group is not on their page.
   if (name === undefined) return line ? { kind: 'line', line } : undefined
   return { kind: 'group', name, path, line }

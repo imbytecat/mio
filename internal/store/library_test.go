@@ -66,6 +66,29 @@ func TestLibrary(t *testing.T) {
 		t.Errorf("in the order they were added: %+v %v", list, err)
 	}
 
+	// They stay where someone puts them, and new ones come last.
+	c, _ := sources.Add(thing{Name: "办公室"})
+	if err := sources.Reorder([]string{c.ID, "missing", b.ID, a.ID}); err != nil {
+		t.Errorf("reorder: %v", err)
+	}
+	d, _ := sources.Add(thing{Name: "手机"})
+	var order []string
+	for _, e := range must(sources.List()) {
+		order = append(order, e.Spec.Name)
+	}
+	if got := strings.Join(order, " "); got != "办公室 家里 机场 手机" {
+		t.Errorf("order: %s", got)
+	}
+	// It is no change of any of them.
+	if got, err := sources.Get(c.ID); err != nil || got.Rev != c.Rev || got.Updated != c.Updated {
+		t.Errorf("moved: %+v %v, was %+v", got, err, c)
+	}
+	for _, id := range []string{c.ID, d.ID} {
+		if err := sources.Delete(id, unused); err != nil {
+			t.Errorf("delete: %v", err)
+		}
+	}
+
 	if err := sources.Delete(a.ID, unused); err != nil {
 		t.Errorf("delete: %v", err)
 	}
@@ -79,21 +102,21 @@ func TestLibrary(t *testing.T) {
 
 func TestGeoAddresses(t *testing.T) {
 	s := open(t)
-	expect := func(want map[string]string) {
+	expect := func(want map[string]GeoAddress) {
 		t.Helper()
 		if got, err := s.GeoAddresses(); err != nil || !maps.Equal(got, want) {
 			t.Errorf("addresses: %v %v, want %v", got, err, want)
 		}
 	}
 	expect(nil)
-	for _, url := range []string{"https://a.example/geoip.dat", "https://b.example/geoip.dat"} {
-		if err := s.SetGeoAddress("geoip", url); err != nil {
+	for _, to := range []GeoAddress{{"https://a.example/geoip.dat", true}, {"https://b.example/geoip.dat", false}} {
+		if err := s.SetGeoAddress("geoip", to); err != nil {
 			t.Fatal(err)
 		}
-		expect(map[string]string{"geoip": url})
+		expect(map[string]GeoAddress{"geoip": to})
 	}
 	for range 2 {
-		if err := s.SetGeoAddress("geoip", ""); err != nil {
+		if err := s.SetGeoAddress("geoip", GeoAddress{}); err != nil {
 			t.Fatal(err)
 		}
 		expect(nil)

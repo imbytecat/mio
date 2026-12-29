@@ -22,7 +22,8 @@ var groupTypes = []string{"select", "url-test", "fallback", "load-balance"}
 // The nodes of providers can be named like any outbound: as group members,
 // rule targets and dialers. While those of a source are not known, a name
 // nothing else has may be one of them, which is only a warning. So it is with
-// what src does not have.
+// what src does not have, and with what is switched off: the rest goes on
+// without it.
 func (p *Placed) Check(src Sources) []Diagnostic {
 	d := &checker{c: p, src: src, out: slices.Clone(p.Problems), named: map[string]bool{}, undrawn: map[int]bool{}}
 	d.settings()
@@ -60,8 +61,9 @@ type checker struct {
 	// undrawn are the groups that do not say right where their members come
 	// from, by their number.
 	undrawn map[int]bool
-	// pending names the providers whose nodes are not known.
-	pending []string
+	// pending names the providers whose nodes are not known yet, and unseen
+	// those that are switched off and whose nodes nobody knows.
+	pending, unseen []string
 	// named holds the outbounds the config names somewhere.
 	named map[string]bool
 }
@@ -75,23 +77,33 @@ func (d *checker) adoptable(line int, msg string, path ...any) {
 	d.out = append(d.out, Diagnostic{Level: "error", Path: path, Line: line, Message: msg, Fix: FixAdopt})
 }
 
-// outbound checks a name the config uses as an outbound. msg says it is
-// missing.
-func (d *checker) outbound(name string, line int, msg string, path ...any) {
-	d.expect("error", name, line, msg, path...)
-}
-
-// expect reports an outbound that is missing, which is certain only once the
-// nodes of every source are known.
-func (d *checker) expect(level, name string, line int, msg string, path ...any) {
+// outbound checks a name the config uses as an outbound, for what it says. That
+// it is missing is certain only once the nodes of every source are known. When
+// it is switched off, or left out, effect is what comes of that; nothing is said
+// of it for "".
+func (d *checker) outbound(name string, line int, what, effect string, path ...any) {
 	d.named[name] = true
 	if _, ok := d.outbounds[name]; ok {
 		return
 	}
-	if len(d.pending) > 0 {
-		level, msg = "warning", fmt.Sprintf("%s，但来源“%s”的节点还没有取得，暂时无法确认", msg, strings.Join(d.pending, "”“"))
+	level, msg := "error", fmt.Sprintf("%s“%s”%s", what, name, d.c.lacks(name))
+	switch unsure := slices.Concat(d.pending, d.unseen); {
+	case d.c.off[name] && effect == "":
+		return
+	case d.c.off[name]:
+		level, msg = "warning", msg+"，"+effect
+	case len(unsure) > 0:
+		level, msg = "warning", fmt.Sprintf("%s，但来源“%s”的节点还没有取得，暂时无法确认", msg, strings.Join(unsure, "”“"))
 	}
 	d.add(level, line, msg, path...)
+}
+
+// gone reports whether devices do for now without an outbound there is.
+func (d *checker) gone(name string) bool {
+	if d.outbounds[name] != "" {
+		return !d.c.exists(name)
+	}
+	return d.c.off[name]
 }
 
 func (d *checker) names() {
@@ -100,7 +112,7 @@ func (d *checker) names() {
 		d.outbounds[b] = "builtin"
 	}
 	for _, p := range d.c.Proxies {
-		if d.outbounds[p.Name] == "" && p.Name != "" {
+		if d.outbounds[p.Name] == "" && p.Name != "" && !p.off() {
 			d.outbounds[p.Name] = "proxy"
 		}
 	}
@@ -131,6 +143,11 @@ func (d *checker) names() {
 			d.outbounds[n.As] = "node"
 		}
 	}
+	for _, p := range d.c.whole.ProxyProviders {
+		if _, known := d.c.Off[p.Name]; !known && d.c.stops(p) && !p.Slot() {
+			d.unseen = append(d.unseen, p.Name)
+		}
+	}
 }
 
 // nodes says when there are none for groups that are to have some. What other
@@ -155,8 +172,8 @@ func (d *checker) proxies() {
 		return
 	}
 	for i, p := range d.c.Proxies {
-		if dialer := node.Str(p.Spec["dialer-proxy"]); dialer != "" {
-			d.outbound(dialer, p.Line, fmt.Sprintf("节点“%s”的前置代理“%s”不存在", p.Name, dialer), "proxies", i)
+		if dialer := node.Str(p.Spec["dialer-proxy"]); dialer != "" && !p.off() {
+			d.outbound(dialer, p.Line, "节点“"+p.Name+"”的前置代理", "设备暂时得不到它", "proxies", i)
 		}
 	}
 	fit := 0
@@ -174,7 +191,7 @@ func (d *checker) proxies() {
 
 // libraryKeys are what an entry using a source of the library may say: the
 // rest is the source's, in the library.
-var libraryKeys = []string{"type", "url", "dialer-proxy", "filter", "exclude-filter", "exclude-type", "override"}
+var libraryKeys = []string{"type", "url", disabled, "dialer-proxy", "filter", "exclude-filter", "exclude-type", "override"}
 
 // beyond are the keys of a mapping that are none of the known ones.
 func beyond(m *yaml.Node, known ...string) []string {
@@ -202,25 +219,28 @@ func (d *checker) expressions(line int, whose string, p node.Processing, path ..
 }
 
 func (d *checker) proxyProviders() {
+	// Without any node at all there is nothing for devices.
+	none, said := "warning", len(d.out)
+	if len(d.pending) == 0 && len(d.c.nodes()) == 0 {
+		none = "error"
+	}
 	for _, p := range d.c.ProxyProviders {
 		if _, ok := p.Library(); ok && p.Dialer != "" {
-			d.outbound(p.Dialer, p.Line, fmt.Sprintf("来源“%s”的前置代理“%s”不存在", p.Name, p.Dialer), "proxy-providers", p.Name)
+			d.outbound(p.Dialer, p.Line, "来源“"+p.Name+"”的前置代理", "设备暂时得不到它的节点", "proxy-providers", p.Name)
 			continue
 		}
 		seen := map[string]bool{}
 		for _, n := range d.c.Nodes[p.Name] {
 			if n.Via != "" && !seen[n.Via] {
 				seen[n.Via] = true
-				d.outbound(n.Via, p.Line, fmt.Sprintf("来源“%s”的节点“%s”的前置代理“%s”不存在", p.Name, n.As, n.Via), "proxy-providers", p.Name)
+				d.outbound(n.Via, p.Line, "来源“"+p.Name+"”的节点“"+n.As+"”的前置代理", "设备暂时得不到它", "proxy-providers", p.Name)
 			}
 		}
 	}
-	all := slices.ContainsFunc(d.c.Groups, func(g Group) bool { return g.All || g.AllProviders })
-	// Without any node at all there is nothing for devices.
-	none := "warning"
-	if len(d.pending) == 0 && len(d.c.nodes()) == 0 {
-		none = "error"
+	for i := said; none == "error" && i < len(d.out); i++ {
+		d.out[i].Level = none
 	}
+	all := slices.ContainsFunc(d.c.Groups, func(g Group) bool { return g.All || g.AllProviders })
 	for _, p := range d.c.ProxyProviders {
 		path := []any{"proxy-providers", p.Name}
 		if p.Slot() {
@@ -248,11 +268,7 @@ func (d *checker) proxyProviders() {
 		}
 		wrong := d.expressions(p.Line, "来源“"+p.Name+"”", p.Processing, path...)
 		if nodes, known := d.c.Nodes[p.Name]; !wrong && known && len(nodes) == 0 {
-			why := "没有可用节点"
-			if p.Filter != "" || p.ExcludeFilter != "" || p.ExcludeType != "" {
-				why = "没有匹配筛选条件的节点"
-			}
-			d.add(none, p.Line, "来源“"+p.Name+"”"+why, path...)
+			d.empty(p, none)
 		}
 		used := all || slices.ContainsFunc(d.c.Groups, func(g Group) bool { return slices.Contains(g.Use, p.Name) }) ||
 			slices.ContainsFunc(d.c.Nodes[p.Name], func(n ProviderNode) bool { return d.named[n.As] })
@@ -260,6 +276,26 @@ func (d *checker) proxyProviders() {
 			d.out = append(d.out, Diagnostic{Code: UnusedSource, Level: "warning", Path: path, Line: p.Line,
 				Message: fmt.Sprintf("来源“%s”的节点没有被策略组使用", p.Name)})
 		}
+	}
+}
+
+// empty says why there is no node of a provider. When someone has switched them
+// off, that only matters if there are no others.
+func (d *checker) empty(p ProxyProvider, level string) {
+	source := "来源“" + p.Name + "”"
+	out := Diagnostic{Level: level, Path: []any{"proxy-providers", p.Name}, Line: p.Line}
+	switch {
+	case d.c.stops(p):
+		out.Code, out.Message = SwitchedOff, "没有可用的节点："+source+"已在节点库停用"
+	case p.Filter != "" || p.ExcludeFilter != "" || p.ExcludeType != "":
+		out.Message = source + "没有匹配筛选条件的节点"
+	case len(d.c.Off[p.Name]) > 0:
+		out.Code, out.Message = SwitchedOff, "没有可用的节点："+source+"的节点都已在节点库停用"
+	default:
+		out.Message = source + "没有可用节点"
+	}
+	if out.Code != SwitchedOff || level == "error" {
+		d.out = append(d.out, out)
 	}
 }
 
@@ -287,7 +323,7 @@ func (d *checker) renamed() {
 
 func (d *checker) member(g Group, name string, path ...any) {
 	kind, ok := d.outbounds[name]
-	if !ok && d.c.ProxyProvider(name) != nil {
+	if !ok && d.c.whole.ProxyProvider(name) != nil {
 		d.add("error", g.Line, fmt.Sprintf("策略组“%s”的成员“%s”是节点来源，请写在 use 中", g.Name, name), path...)
 		return
 	}
@@ -295,7 +331,7 @@ func (d *checker) member(g Group, name string, path ...any) {
 		d.add("error", g.Line, fmt.Sprintf("策略组“%s”不能包含内置的 GLOBAL", g.Name), path...)
 		return
 	}
-	d.outbound(name, g.Line, fmt.Sprintf("策略组“%s”的成员“%s”不存在", g.Name, name), path...)
+	d.outbound(name, g.Line, "策略组“"+g.Name+"”的成员", "", path...)
 }
 
 func (d *checker) groups() {
@@ -330,7 +366,7 @@ func (d *checker) groups() {
 			detour(g, m, "成员", append(path, "proxies", j)...)
 		}
 		for j, name := range g.Use {
-			if d.c.ProxyProvider(name) == nil {
+			if d.c.whole.ProxyProvider(name) == nil {
 				d.add("error", g.Line, fmt.Sprintf("策略组“%s”使用的节点来源“%s”不存在", g.Name, name), append(path, "use", j)...)
 			}
 		}
@@ -355,14 +391,14 @@ func (d *checker) groups() {
 		if other := g.EmptyFallback; other == g.Name {
 			d.add("error", g.Line, fmt.Sprintf("策略组“%s”不能引用自身", g.Name), append(path, "empty-fallback")...)
 		} else if other != "" {
-			d.outbound(other, g.Line, fmt.Sprintf("策略组“%s”的备用出口“%s”不存在", g.Name, other), append(path, "empty-fallback")...)
+			d.outbound(other, g.Line, "策略组“"+g.Name+"”的备用出口", "暂时不起作用", append(path, "empty-fallback")...)
 			detour(g, other, "备用出口", append(path, "empty-fallback")...)
 		}
 		members := d.c.Members[g.Name].Members
 		if name := g.Selected; name != "" && len(d.pending) == 0 && len(members) > 0 && !slices.Contains(members, name) {
 			why := "不在成员中"
 			if d.outbounds[name] == "" {
-				why = "不存在"
+				why = d.c.lacks(name)
 			}
 			d.add("warning", g.Line, fmt.Sprintf("策略组“%s”的默认成员“%s”%s，将使用第一个成员", g.Name, name, why), append(path, "default-selected")...)
 		}
@@ -418,8 +454,11 @@ func (d *checker) rules(list []Rule) {
 			}
 		}
 		switch {
+		case r.List == "" && top && r.Type == rule.Match && d.gone(r.Outbound):
+			// Everything else would go out without a proxy.
+			d.add("error", r.Line, fmt.Sprintf("MATCH 的出口“%s”%s，请换成其他出口", r.Outbound, d.c.lacks(r.Outbound)), r.Path...)
 		case r.List == "":
-			d.outbound(r.Outbound, r.Line, fmt.Sprintf("出口“%s”不存在", r.Outbound), r.Path...)
+			d.outbound(r.Outbound, r.Line, "出口", "这条规则暂时不起作用", r.Path...)
 		case d.c.subRule(r.List) == nil:
 			d.add("error", r.Line, fmt.Sprintf("子规则“%s”不存在", r.List), r.Path...)
 		}
@@ -428,7 +467,7 @@ func (d *checker) rules(list []Rule) {
 		}
 	}
 	if len(list) > 0 && top && !matched {
-		d.add("warning", 0, "没有默认规则（MATCH），其余连接会直连", "rules")
+		d.add("warning", 0, "没有 MATCH 规则，其余连接会直连", "rules")
 	}
 }
 
@@ -440,7 +479,7 @@ func (d *checker) device() {
 		return // This is in one of the other messages.
 	}
 	if by, why := dev.findNodes(); why != "" {
-		d.add("warning", tree.Lookup(d.c.root, "dns").Line, "节点的域名由 "+by+" 解析："+why+"。可以在“代理节点 DNS”中填写能直连的服务器", "dns", "proxy-server-nameserver")
+		d.add("warning", tree.Lookup(d.c.root, "dns").Line, "节点的域名由 "+by+" 解析："+why+"。可以在 proxy-server-nameserver 中填写能直连的服务器", "dns", "proxy-server-nameserver")
 	}
 	if r, why := dev.strayUDP(); why != "" {
 		stray := Diagnostic{Level: "warning", Path: r.Path, Line: r.Line, Message: why + "，QUIC 等 UDP 连接会直接连接"}

@@ -37,16 +37,29 @@ it('tells another name from another thing', () => {
   ])
 })
 
+it('tells what was switched off, and what was switched on again', () => {
+  const on =
+    'proxy-providers:\n  A: { url: x }\nproxy-groups:\n  - { name: B, type: select, proxies: [DIRECT] }\n'
+  const off = on.replace('{ url', '{ disabled: true, url').replace('type:', 'disabled: true, type:')
+  expect(told(on, off)).toEqual(['节点来源 · 停用 A', '策略组 · 停用 B'])
+  expect(told(off, on)).toEqual(['节点来源 · 启用 A', '策略组 · 启用 B'])
+  expect(told(on, on.replaceAll(' }', ', disabled: false }'))).toEqual(['格式或注释 · 修改'])
+  expect(told(on, off.replace('A:', 'C:').replace('select', 'url-test'))).toEqual([
+    '节点来源 · 重命名 A → C，停用 C',
+    '策略组 · 修改 B，停用 B',
+  ])
+})
+
 it('names rules by what they match and where they lead', () => {
   const a = 'rules:\n  - DOMAIN,example.org,A\n  - DOMAIN,example.org,B\n'
   const b = 'rules:\n  - DOMAIN,example.org,B\n  - DOMAIN,example.org,A\n'
   expect(told(a, b)).toEqual(['分流规则 · 调整顺序'])
-  expect(told(a, b + '  - MATCH,DIRECT\n')).toEqual(['分流规则 · 新增 其余所有连接 → DIRECT'])
+  expect(told(a, b + '  - MATCH,DIRECT\n')).toEqual(['分流规则 · 新增 MATCH → DIRECT'])
   expect(told(a, 'rules:\n  - DOMAIN,example.org,A\n')).toEqual(['分流规则 · 移除 example.org → B'])
   const added = (...rules: string[]) =>
     told('rules: []\n', `rules:\n${rules.map((rule) => `  - '${rule}'\n`).join('')}`)
   expect(added('GEOSITE,cn,DIRECT', 'DST-PORT,443,REJECT', 'NOPE,x,A')).toEqual([
-    '分流规则 · 新增 域名分类 cn → DIRECT、目标端口 443 → REJECT、NOPE x → A',
+    '分流规则 · 新增 GEOSITE cn → DIRECT、DST-PORT 443 → REJECT、NOPE x → A',
   ])
   expect(added('IP-CIDR,10.0.0.0/8,A', 'DOMAIN,b,A', 'DOMAIN,c,A', 'DOMAIN,d,A')).toEqual([
     '分流规则 · 新增 10.0.0.0/8 → A、b → A、c → A 等 4 条',
@@ -83,8 +96,11 @@ it('tells the rules inside groups, and the groups by themselves', () => {
   expect(edited('b.com,REJECT', 'b.com,DIRECT')).toEqual(['分流规则 · 修改 b.com → DIRECT'])
   expect(
     edited('- DOMAIN,b.com,REJECT', '- { rule: "DOMAIN,b.com,REJECT", disabled: true }'),
-  ).toEqual(['分流规则 · 修改 b.com → REJECT'])
-  expect(edited('    rules:', '    disabled: true\n    rules:')).toEqual(['规则分组 · 修改 广告'])
+  ).toEqual(['分流规则 · 停用 b.com → REJECT'])
+  expect(
+    edited('- DOMAIN,b.com,REJECT', '- { rule: "DOMAIN,b.com,DIRECT", disabled: true }'),
+  ).toEqual(['分流规则 · 修改 b.com → DIRECT，停用 b.com → DIRECT'])
+  expect(edited('    rules:', '    disabled: true\n    rules:')).toEqual(['规则分组 · 停用 广告'])
   expect(
     edited('  - MATCH', '  - name: 新\n    rules: ["DOMAIN,c.com,DIRECT"]\n  - MATCH'),
   ).toEqual(['分流规则 · 新增 c.com → DIRECT', '规则分组 · 新增 新'])
@@ -96,7 +112,7 @@ it('tells the rules inside groups, and the groups by themselves', () => {
     '格式或注释 · 修改',
   ])
   expect(told('', base)).toEqual([
-    '分流规则 · 新增 a.com → REJECT、b.com → REJECT、其余所有连接 → DIRECT',
+    '分流规则 · 新增 a.com → REJECT、b.com → REJECT、MATCH → DIRECT',
     '规则分组 · 新增 广告',
   ])
 })

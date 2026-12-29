@@ -53,13 +53,24 @@ export type SourceState = Optional<
   Fields<sources.SourceState, 'status' | 'usage'>,
   'fetched' | 'changed' | 'error' | 'total' | 'skipped' | 'refreshing' | 'format'
 > & {
-  status: 'ok' | 'stale' | 'pending' | 'error' | 'local' | 'missing'
+  status: 'ok' | 'stale' | 'pending' | 'error' | 'local' | 'missing' | 'disabled'
   usage?: Usage
 }
-export type Node = Optional<Fields<sources.Node>, 'server' | 'port' | 'dialer' | 'udp' | 'original'>
+export type Node = Optional<
+  Fields<sources.Node>,
+  'server' | 'port' | 'dialer' | 'udp' | 'original' | 'given' | 'index'
+>
 export type PreviewNode = Node & {
   index: number
-  dropped?: 'type' | 'exclude' | 'filter' | 'dialer'
+  dropped?: 'type' | 'exclude' | 'filter' | 'dialer' | 'disabled'
+}
+
+/** A node that devices do not get. */
+export type OffNode = Node & {
+  /** Why, unless it is only its source that is switched off. */
+  dropped?: PreviewNode['dropped']
+  /** That is so in the library, for all configs. */
+  inLibrary?: boolean
 }
 
 export type SourceKind = 'subscription' | 'nodes'
@@ -99,6 +110,7 @@ export interface Inspection {
   providers: Record<string, SourceState>
   ruleSets: Record<string, SourceState>
   nodes: Node[]
+  off: OffNode[]
   groups: Record<string, GroupMembers>
 }
 

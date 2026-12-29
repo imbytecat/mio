@@ -139,13 +139,13 @@ func (s *Server) deviceConfig(w http.ResponseWriter, r *http.Request) {
 
 // usageInfo is the Subscription-Userinfo devices get, which clients show as
 // traffic and expiry, by the choice of a profile, see store.ProfileInfo. A
-// source the config does not have is no choice.
+// source the config does not have, or that is switched off, is no choice.
 func (s *Server) usageInfo(c *profile.Config, choice string) string {
 	var infos []string
 	seen := map[string]bool{}
 	for _, p := range c.ProxyProviders {
 		src, err := s.library.SourceOf(p)
-		if err != nil || seen[src.ID] {
+		if err != nil || p.Disabled || src.Spec.Disabled || seen[src.ID] {
 			continue
 		}
 		seen[src.ID] = true

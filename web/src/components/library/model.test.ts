@@ -23,7 +23,6 @@ import {
   formOf,
   groupsForNew,
   idOf,
-  kindOf,
   named,
   namingText,
   newDraft,
@@ -33,7 +32,9 @@ import {
   providersOf,
   readNodes,
   refOf,
+  sourceNameProblem,
   specOf,
+  switched,
   validateForm,
   withDraft,
   writeNodes,
@@ -85,8 +86,6 @@ describe('addresses', () => {
       ['c', null, ''],
       ['d', '', ''],
     ])
-    expect(kindOf(list[0]!, [source('abcdefghij', 'A', 'nodes')])).toBe('nodes')
-    expect(kindOf(list[0]!, undefined)).toBe('subscription')
   })
 })
 
@@ -149,9 +148,9 @@ describe('nodes of a set', () => {
 - {<<: *base, name: c, server: c.example.com, password: *key}
 `)
     expect(nodes.map((n) => n.summary)).toEqual([
-      { name: 'a', type: 'ss', server: 'a.example.com', port: '8388' },
-      { name: 'b', type: 'ss', server: 'a.example.com', port: '8388' },
-      { name: 'c', type: 'ss', server: 'c.example.com', port: '8388' },
+      { name: 'a', type: 'ss', server: 'a.example.com', port: '8388', disabled: false },
+      { name: 'b', type: 'ss', server: 'a.example.com', port: '8388', disabled: false },
+      { name: 'c', type: 'ss', server: 'c.example.com', port: '8388', disabled: false },
     ])
     const written = writeNodes(nodes.slice(1))
     expect(written).not.toMatch(/[&*]/)
@@ -248,6 +247,38 @@ describe('nodes of a set', () => {
     expect(edited).toHaveLength(1)
     expect(edited[0]).toMatchObject({ key: first.key, summary: { name: '家宽', port: '1081' } })
   })
+
+  it('has the nodes that connect through another one follow its new name', () => {
+    const set = readNodes(`- {name: 家宽, type: socks5, server: 10.0.0.1, port: 1080}
+# 经过家宽
+- {name: 公司, type: http, server: 10.0.0.2, port: 1, dialer_proxy: 家宽} # 留着
+- {name: 备用, type: http, server: 10.0.0.3, port: 1, dialer-proxy: 公司}
+`)
+    const draft = { ...draftOf(set[0]!), text: set[0]!.text.replace('家宽', '家') }
+    const now = withDraft(set, draft, checkDraft(draft, set))
+    expect(writeNodes(now)).toBe(writeNodes(set).replaceAll(/: 家宽$/gm, ': 家'))
+    expect(now[1]!.text).toContain('dialer_proxy: 家\n')
+    expect(now[2]).toBe(set[2])
+  })
+})
+
+describe('nodes that are switched off', () => {
+  it('stay in their set, and say so near their beginning', () => {
+    const text = '# 主\n- name: 家宽\n  type: socks5\n  server: 10.0.0.1 # 楼上\n  port: 1080\n'
+    const [node] = readNodes(text)
+    const off = switched(node!, true)
+    expect(off.summary.disabled).toBe(true)
+    expect(writeNodes([off])).toBe(text.replace('socks5\n', 'socks5\n  disabled: true\n'))
+    const on = switched(off, false)
+    expect(on.summary.disabled).toBe(false)
+    expect(writeNodes([on])).toBe(text)
+  })
+
+  it('are on again however that was written', () => {
+    const [node] = readNodes('- {name: 家宽, type: direct, Disabled: true}\n')
+    expect(node!.summary.disabled).toBe(true)
+    expect(parse(switched(node!, false).text)).toEqual({ name: '家宽', type: 'direct' })
+  })
 })
 
 describe('the library form', () => {
@@ -288,6 +319,7 @@ describe('the library form', () => {
       set: { 'skip-cert-verify': false, udp: true },
     }
     const again = specOf(formOf(spec))
+    expect(specOf(formOf({ ...spec, disabled: true })).disabled).toBe(true)
     // Nodes come back in block style, the way the sheet writes them.
     expect(again).toEqual({ ...spec, nodes: again.nodes })
     expect(parse(again.nodes!)).toEqual(parse(spec.nodes))
@@ -339,6 +371,9 @@ describe('the library form', () => {
     // The two are renamed together while they are one and the same.
     expect(alone(nodes(home, '家宽'))).toBe(true)
     expect(alone(nodes(home, '家里'))).toBe(false)
+    // One that is off by itself can be on again only by itself.
+    expect(alone(nodes(home.replace('}', ', disabled: true}'), '家宽'))).toBe(false)
+    expect(alone(form({ kind: 'nodes', name: '家宽', nodes: home, disabled: true }))).toBe(true)
     expect(alone(nodes(home + home.replace('家宽', '公司'), '家宽'))).toBe(false)
     expect(alone(edited(nodes(home, '家宽'), { prefix: 'A ' }))).toBe(false)
     expect(alone(edited(nodes(home, '家宽'), { set: { udp: true } }))).toBe(false)
@@ -422,6 +457,14 @@ proxy-providers:
     expect(edit(none, (d) => addSource(d, source('aaaaaaaaaa', '机场', 'nodes')))).toContain(
       'proxy-providers:\n  机场: {type: http, url: mio://sources/aaaaaaaaaa}',
     )
+  })
+
+  it('has each source under a name of its own', () => {
+    const doc = parseDoc('proxy-providers: {机场: {type: http}, 家: {type: http}}\n')
+    expect(sourceNameProblem(doc, '', '家')).toBe('请填写名称')
+    expect(sourceNameProblem(doc, '机场', '家')).toBe('已有同名的来源')
+    expect(sourceNameProblem(doc, '家', '家')).toBeNull()
+    expect(sourceNameProblem(doc, '公司', '家')).toBeNull()
   })
 
   it('takes a node away with the places that name it, unless there is another of its name', () => {

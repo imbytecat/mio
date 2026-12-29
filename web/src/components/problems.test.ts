@@ -45,10 +45,13 @@ describe('intentFor', () => {
 
   it('leads to groups, nodes, sources and rules by what names them', () => {
     const node = { provider: '', type: 'ss' }
-    const found = { diagnostics: [], providers: {}, ruleSets: {}, groups: {} }
+    const found = { diagnostics: [], providers: {}, ruleSets: {}, off: [], groups: {} }
     useEditor.setState({
       text: 'proxies: [{name: 甲, type: ss}, "ss://a"]\nproxy-groups: [{name: A}, {name: B}, {}, 丙]\n',
-      inspection: { ...found, nodes: ['甲', '乙'].map((name) => ({ ...node, name })) },
+      inspection: {
+        ...found,
+        nodes: ['甲', '乙'].map((name, index) => ({ ...node, name, index })),
+      },
     })
     const path = ['proxy-groups', 1, 'proxies', 0]
     expect(intentFor({ path, line: 2 })).toEqual({ kind: 'group', name: 'B', path, line: 2 })

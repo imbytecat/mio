@@ -85,8 +85,13 @@ const (
 	tunnel = " mtu:int udp:bool ip-stack:opts remote-dns-resolve:bool dns:list "
 )
 
+// Disabled is the setting of a node that is switched off. Devices do not get it,
+// and nothing else goes by its name. Of one that a filter leaves out, it says by
+// what, see Process.
+const Disabled = "disabled"
+
 // common are the settings of every node.
-var common = settings("name tfo:bool mptcp:bool interface-name routing-mark:int ip-version dialer-proxy smux:opts")
+var common = settings("name tfo:bool mptcp:bool interface-name routing-mark:int ip-version dialer-proxy smux:opts " + Disabled + ":bool")
 
 // blocks are the settings that nodes have in mappings of their own.
 var blocks = map[string]table{

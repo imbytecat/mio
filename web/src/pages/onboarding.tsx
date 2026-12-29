@@ -178,7 +178,7 @@ export function Onboarding() {
   const ready = templates.data !== undefined && library.data !== undefined
   const sources = library.data ?? []
   const everything = sources.map((s) => s.id)
-  const works = ({ state }: Source) => !unavailable(state) && !expired(state)
+  const works = ({ disabled, state }: Source) => !disabled && !unavailable(state) && !expired(state)
   const selected = picked ?? sources.filter(works).map((s) => s.id)
 
   const names = (profiles.data ?? []).map((p) => p.name)

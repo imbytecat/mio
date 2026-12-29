@@ -49,7 +49,7 @@ func sourceSpec(in *v1.SourceSpec) (source.Spec, error) {
 		return source.Spec{}, badRequest("国旗设置无效")
 	}
 	spec := source.Spec{
-		Name: in.Name, Kind: kind, URL: in.Url, Proxy: in.Proxy, Interval: int(in.IntervalSeconds), Nodes: in.Nodes,
+		Name: in.Name, Kind: kind, Disabled: in.Disabled, URL: in.Url, Proxy: in.Proxy, Interval: int(in.IntervalSeconds), Nodes: in.Nodes,
 		Header: mapValues(in.Header, func(h *v1.HeaderValues) []string { return h.GetValues() }),
 		Processing: node.Processing{
 			Filter: in.Filter, ExcludeFilter: in.ExcludeFilter, ExcludeType: in.ExcludeType,
@@ -63,7 +63,7 @@ func sourceSpec(in *v1.SourceSpec) (source.Spec, error) {
 
 func sourceSpecMessage(in source.Spec) *v1.SourceSpec {
 	return &v1.SourceSpec{
-		Name: in.Name, Kind: sourceKinds[in.Kind], Url: in.URL, Proxy: in.Proxy, IntervalSeconds: int32(in.Interval), Nodes: in.Nodes,
+		Name: in.Name, Kind: sourceKinds[in.Kind], Disabled: in.Disabled, Url: in.URL, Proxy: in.Proxy, IntervalSeconds: int32(in.Interval), Nodes: in.Nodes,
 		Filter: in.Filter, ExcludeFilter: in.ExcludeFilter, ExcludeType: in.ExcludeType, Flag: flagModes[in.Flag],
 		Prefix: in.Prefix, Suffix: in.Suffix, Set: in.Set,
 		Header: mapValues(in.Header, func(values []string) *v1.HeaderValues { return &v1.HeaderValues{Values: values} }),
@@ -124,9 +124,45 @@ func outside(ctx context.Context, address, old string, was bool) bool {
 	return agent.Asks(ctx)
 }
 
+// hostHeader is the server a source asks for with a header, "" for the one in
+// its address.
+func hostHeader(spec source.Spec) string {
+	for name, values := range spec.Header {
+		if strings.EqualFold(name, "Host") {
+			return strings.Join(values, " ")
+		}
+	}
+	return ""
+}
+
+// addressOf is where a source is downloaded from. A proxy goes where the Host
+// header says.
+func addressOf(spec source.Spec) string { return spec.URL + " " + hostHeader(spec) }
+
+// guard keeps the download of a source out of private networks as far as an
+// agent has a say in it. was is what there was before.
+func guard(ctx context.Context, spec *source.Spec, was source.Spec) error {
+	// An agent is not told the link of a source, nor most of its headers. Whoever
+	// it names as the host would get them.
+	if host := hostHeader(*spec); agent.Asks(ctx) && was.URL != "" && host != "" && host != hostHeader(was) {
+		return badRequest("请求头 Host 决定谁收到订阅链接，请用户在面板中设置")
+	}
+	address, before := addressOf(*spec), addressOf(was)
+	spec.Outside = outside(ctx, address, before, was.Outside)
+	spec.ProxyOutside = spec.Proxy != "" && outside(ctx, spec.Proxy, was.Proxy, was.ProxyOutside)
+	// Links and headers are as good as passwords, and without TLS any proxy reads
+	// them.
+	if agent.Asks(ctx) && spec.ProxyOutside && (address != before || spec.Proxy != was.Proxy) && strings.HasPrefix(strings.ToLower(spec.URL), "http:") {
+		return badRequest("链接以 http:// 开头时，代理能看到其中的内容。请改用 https:// 的链接，或者请用户在面板中设置代理")
+	}
+	return nil
+}
+
 // addSource adds a source to the library, or to a plan.
 func (s *Server) addSource(ctx context.Context, to *library.Library, spec source.Spec) (*library.Source, error) {
-	spec.Outside = outside(ctx, spec.URL, "", false)
+	if err := guard(ctx, &spec, source.Spec{}); err != nil {
+		return nil, err
+	}
 	src, err := to.Sources.Add(spec)
 	if err == nil && to == s.library {
 		slog.Info("已添加"+what(spec.Kind), logSource(src)...)
@@ -138,6 +174,12 @@ func (s *Server) CreateSource(ctx context.Context, req *v1.CreateSourceRequest) 
 	spec, err := sourceSpec(req.Spec)
 	if err != nil {
 		return nil, err
+	}
+	if req.ValidateOnly {
+		if err := guard(ctx, &spec, source.Spec{}); err != nil {
+			return nil, err
+		}
+		return &v1.CreateSourceResponse{}, s.library.Sources.Try(ctx, "", 0, spec)
 	}
 	src, err := s.addSource(ctx, s.library, spec)
 	if err != nil {
@@ -159,16 +201,24 @@ func (s *Server) UpdateSource(ctx context.Context, req *v1.UpdateSourceRequest) 
 	if spec.Kind != old.Spec.Kind {
 		return nil, badRequest("不能修改节点来源的类型")
 	}
-	spec.Outside = outside(ctx, spec.URL, old.Spec.URL, old.Spec.Outside)
+	if err := guard(ctx, &spec, old.Spec); err != nil {
+		return nil, err
+	}
+	if req.ValidateOnly {
+		return &v1.UpdateSourceResponse{}, s.library.Sources.Try(ctx, old.ID, req.Rev, spec)
+	}
 	src, err := s.library.Sources.Update(ctx, old.ID, req.Rev, spec)
 	if err != nil {
 		return nil, err
 	}
-	attrs := logSource(src)
+	attrs, did := logSource(src), "已修改"
 	if old.Spec.Name != spec.Name {
 		attrs = append(attrs, "was", old.Spec.Name)
 	}
-	slog.Info("已修改"+what(spec.Kind), attrs...)
+	if old.Spec.Disabled != spec.Disabled {
+		did = map[bool]string{true: "已停用", false: "已启用"}[spec.Disabled]
+	}
+	slog.Info(did+what(spec.Kind), attrs...)
 	view, err := s.sourceView(src)
 	return &v1.UpdateSourceResponse{Source: view}, err
 }
@@ -187,6 +237,10 @@ func (s *Server) deleteSource(src *library.Source) error {
 	}
 	slog.Info("已删除"+what(src.Spec.Kind), logSource(src)...)
 	return nil
+}
+
+func (s *Server) ReorderSources(_ context.Context, req *v1.ReorderSourcesRequest) (*v1.ReorderSourcesResponse, error) {
+	return &v1.ReorderSourcesResponse{}, s.library.Sources.Reorder(req.Ids)
 }
 
 // RefreshSource downloads a subscription now.
@@ -209,6 +263,7 @@ var statuses = map[library.Status]v1.SourceStatus{
 	library.Pending: v1.SourceStatus_SOURCE_STATUS_PENDING,
 	library.Failed:  v1.SourceStatus_SOURCE_STATUS_ERROR,
 	library.Missing: v1.SourceStatus_SOURCE_STATUS_MISSING,
+	library.Off:     v1.SourceStatus_SOURCE_STATUS_DISABLED,
 }
 
 func stateMessage(st library.State) *v1.SourceState {
@@ -246,6 +301,7 @@ var dropReasons = map[string]v1.DropReason{
 	"exclude-filter": v1.DropReason_DROP_REASON_EXCLUDE,
 	"filter":         v1.DropReason_DROP_REASON_FILTER,
 	"dialer-proxy":   v1.DropReason_DROP_REASON_DIALER,
+	node.Disabled:    v1.DropReason_DROP_REASON_DISABLED,
 }
 
 func nodeMessage(n node.Summary) *v1.Node {
@@ -255,7 +311,7 @@ func nodeMessage(n node.Summary) *v1.Node {
 func previewNodes(outcomes []node.Outcome) []*v1.PreviewNode {
 	return mapSlice(outcomes, func(o node.Outcome) *v1.PreviewNode {
 		item := o.Node
-		if item == nil {
+		if o.Dropped != "" {
 			item = o.Source
 		}
 		n := nodeMessage(node.Describe(item))
@@ -279,7 +335,9 @@ func (s *Server) PreviewSource(ctx context.Context, req *v1.PreviewSourceRequest
 	if old, err := s.library.Sources.Get(req.Id); err == nil {
 		was = old.Spec
 	}
-	spec.Outside = outside(ctx, spec.URL, was.URL, was.Outside)
+	if err := guard(ctx, &spec, was); err != nil {
+		return nil, err
+	}
 	if err := spec.Processing.Check(); err != nil {
 		return nil, library.Invalid{Err: err}
 	}

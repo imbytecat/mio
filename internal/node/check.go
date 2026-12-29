@@ -112,6 +112,9 @@ func usable(n map[string]any) (Node, error) {
 	if err != nil {
 		return nil, err
 	}
+	if !Bool(out[Disabled]) {
+		delete(out, Disabled)
+	}
 	if m, ok := out["smux"].(map[string]any); ok && Bool(m["enabled"]) {
 		if protocol := lower(m, "protocol"); protocol != "" && !oneOf("h2mux smux yamux", protocol) {
 			return nil, about("smux.protocol", unsupported("多路复用协议 "+protocol))

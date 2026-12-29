@@ -31,7 +31,7 @@ import {
   isSole,
   nameProblem,
   readGroups,
-  TYPE_INFO,
+  TYPE_HINT,
   type GroupType,
   type GroupView,
 } from './model'
@@ -41,12 +41,12 @@ import {
 
 function AddGroupForm({ onCreated }: { onCreated: (name: string) => void }) {
   const doc = useDoc()
-  const { proxies: known } = useOutboundNames()
+  const outbounds = useOutboundNames()
   const [name, setName] = useState('')
   const [type, setType] = useState<GroupType>('select')
   const [all, setAll] = useState(true)
   const trimmed = name.trim()
-  const problem = trimmed ? nameProblem(doc, trimmed, null, known) : null
+  const problem = trimmed ? nameProblem(doc, trimmed, null, outbounds) : null
 
   const create = () => {
     if (!trimmed || problem) return
@@ -81,7 +81,7 @@ function AddGroupForm({ onCreated }: { onCreated: (name: string) => void }) {
         <Choices
           value={type}
           onChange={setType}
-          options={GROUP_TYPES.map((t) => ({ value: t, ...TYPE_INFO[t] }))}
+          options={GROUP_TYPES.map((value) => ({ value, hint: TYPE_HINT[value] }))}
           className="sm:grid-cols-2"
         />
       </Field>

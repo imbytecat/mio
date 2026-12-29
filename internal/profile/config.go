@@ -48,9 +48,14 @@ type Proxy struct {
 	Err string
 }
 
+// off reports whether the node is switched off.
+func (p Proxy) off() bool { return node.Bool(p.Spec[disabled]) }
+
 type Group struct {
 	Name string
 	Type string
+	// Disabled is for one that devices are not to have for now.
+	Disabled bool
 	Drawing
 	// Selected is the member a select group uses until someone chooses.
 	Selected string
@@ -132,6 +137,9 @@ const (
 	MissingSource = "missing-source"
 	// UnusedSource is a provider no group has nodes of.
 	UnusedSource = "unused-source"
+	// SwitchedOff is a provider without nodes, as the library has it or all of
+	// its nodes switched off. That is no fault of the config.
+	SwitchedOff = "switched-off"
 	// Unavailable is an entry of the library that Mio has nothing of so far.
 	// That is no fault of the config.
 	Unavailable = "unavailable"
@@ -260,7 +268,8 @@ func (c *Config) readGroups() {
 		}
 		of := func(key string) *yaml.Node { return tree.Lookup(item, key) }
 		g := Group{
-			Name: textOf(of("name")), Type: textOf(of("type")), Selected: textOf(of("default-selected")), DisableUDP: isOn(of("disable-udp")),
+			Name: textOf(of("name")), Type: textOf(of("type")), Disabled: isOn(of(disabled)),
+			Selected: textOf(of("default-selected")), DisableUDP: isOn(of("disable-udp")),
 			Drawing: Drawing{
 				Proxies: textsOf(of("proxies")), Use: textsOf(of("use")),
 				All: isOn(of("include-all")), AllProxies: isOn(of(allProxies)), AllProviders: isOn(of(allProviders)),

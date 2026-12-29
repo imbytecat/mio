@@ -10,6 +10,7 @@ service RuleSetService {
   rpc CreateRuleSet(CreateRuleSetRequest) returns (CreateRuleSetResponse);
   rpc UpdateRuleSet(UpdateRuleSetRequest) returns (UpdateRuleSetResponse);
   rpc DeleteRuleSet(DeleteRuleSetRequest) returns (DeleteRuleSetResponse);
+  rpc ReorderRuleSets(ReorderRuleSetsRequest) returns (ReorderRuleSetsResponse);
   rpc RefreshRuleSet(RefreshRuleSetRequest) returns (RefreshRuleSetResponse);
   rpc PreviewRuleSet(PreviewRuleSetRequest) returns (PreviewRuleSetResponse);
 }
@@ -67,6 +68,8 @@ message ListRuleSetsResponse {
 }
 message CreateRuleSetRequest {
   RuleSetSpec spec = 1;
+  // It only fails where saving would, and returns no rule set.
+  bool validate_only = 2;
 }
 message CreateRuleSetResponse {
   RuleSet rule_set = 1;
@@ -76,6 +79,8 @@ message UpdateRuleSetRequest {
   string id = 1;
   int64 rev = 2;
   RuleSetSpec spec = 3;
+  // It only fails where saving would, and returns no rule set.
+  bool validate_only = 4;
 }
 message UpdateRuleSetResponse {
   RuleSet rule_set = 1;
@@ -84,6 +89,10 @@ message DeleteRuleSetRequest {
   string id = 1;
 }
 message DeleteRuleSetResponse {}
+message ReorderRuleSetsRequest {
+  repeated string ids = 1;
+}
+message ReorderRuleSetsResponse {}
 message RefreshRuleSetRequest {
   string id = 1;
 }

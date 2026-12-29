@@ -13,6 +13,9 @@ import (
 	"github.com/imbytecat/mio/internal/yaml/tree"
 )
 
+// asRulesSay is what comes of a connection whose outbound is switched off.
+const asRulesSay = "暂时按规则连接"
+
 // mentions checks what the settings name besides DNS servers: outbounds, rule
 // sets and sub-rules.
 func (d *checker) mentions() {
@@ -24,8 +27,10 @@ func (d *checker) mentions() {
 		switch {
 		case is == rulesText && d.c.subRule(text.Value) == nil:
 			d.add("error", text.Line, fmt.Sprintf("%s：子规则“%s”不存在", where, text.Value), path...)
-		case is != serverText && is != bootstrapText && name != "":
-			d.outbound(name, text.Line, fmt.Sprintf("%s：出口“%s”不存在", where, name), path...)
+		case is == tunnelText && name != "":
+			d.outbound(name, text.Line, where+"：出口", asRulesSay, path...)
+		case is == outboundText && name != "":
+			d.outbound(name, text.Line, where+"：出口", "这项设置暂时不起作用", path...)
 		}
 		if is.sets == nil {
 			return

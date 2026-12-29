@@ -180,6 +180,8 @@ const memberships = "tailscale easytier zerotier"
 func Parse(body []byte) (Result, error) {
 	r, err := parse(body)
 	r.Nodes = slices.DeleteFunc(r.Nodes, func(n Node) bool {
+		// Who uses the subscription says which of its nodes are off.
+		delete(n, Disabled)
 		typ := Str(n["type"])
 		joins := oneOf(memberships, typ)
 		if joins {

@@ -85,7 +85,9 @@ func TestTablesInMihomo(t *testing.T) {
 		// These are for nodes of any type, wherever they are read.
 		theirs["smux"] = mihomotest.Field{Type: "struct", Fields: options("SingMuxOption", "proxy")}
 		delete(theirs, "type")
-		compare(typ+".", slices.Concat(common, types[typ].settings), theirs)
+		// Mio leaves out what is switched off, so Mihomo never gets to see the setting.
+		ours := slices.DeleteFunc(slices.Concat(common, types[typ].settings), func(s setting) bool { return s.key == Disabled })
+		compare(typ+".", ours, theirs)
 	}
 	plugins := map[string]string{"obfs": "simpleObfsOption", "v2ray-plugin": "v2rayObfsOption", "gost-plugin": "gostObfsOption",
 		"shadow-tls": "shadowTLSOption", "restls": "restlsOption", "jls": "jlsOption", "kcptun": "kcpTunOption"}

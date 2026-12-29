@@ -88,6 +88,7 @@ CREATE INDEX visits_device ON visits(device, id);
 CREATE TABLE sources(
   id TEXT PRIMARY KEY,
   rev INTEGER NOT NULL DEFAULT 1,
+  position INTEGER NOT NULL DEFAULT 0,
   spec TEXT NOT NULL,
   created INTEGER NOT NULL,
   updated INTEGER NOT NULL
@@ -96,6 +97,7 @@ CREATE UNIQUE INDEX sources_name ON sources(spec ->> 'name');
 CREATE TABLE rulesets(
   id TEXT PRIMARY KEY,
   rev INTEGER NOT NULL DEFAULT 1,
+  position INTEGER NOT NULL DEFAULT 0,
   spec TEXT NOT NULL,
   created INTEGER NOT NULL,
   updated INTEGER NOT NULL
@@ -105,7 +107,8 @@ CREATE UNIQUE INDEX rulesets_name ON rulesets(spec ->> 'name');
 -- default addresses.
 CREATE TABLE geo(
   name TEXT PRIMARY KEY,
-  url TEXT NOT NULL
+  url TEXT NOT NULL,
+  outside INTEGER NOT NULL DEFAULT 0
 );
 -- body stays the last column: SQLite then reads the metadata of a row
 -- without walking the overflow pages of a large download.

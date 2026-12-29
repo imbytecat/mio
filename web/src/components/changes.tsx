@@ -3,8 +3,9 @@ import { useMemo } from 'react'
 import { isMap, isSeq, isPair, isScalar } from 'yaml'
 
 import { providersOf } from '@/components/library/model'
+import { isOff } from '@/lib/config'
 import { queries } from '@/lib/query'
-import { allRules, groupsOf, readRules, ruleType, splitRule } from '@/lib/rules'
+import { allRules, groupsOf, readRules, ruleCategory, splitRule } from '@/lib/rules'
 import { librarySets, setsByName } from '@/lib/rulesets'
 import type { RuleSet } from '@/lib/types'
 import { beginning, firstFew, quotedFew } from '@/lib/utils'
@@ -40,10 +41,15 @@ interface Item {
   /** What makes it the same thing after a change. */
   id: string
   name: string
+  /** All there is to it, but for whether it is switched off. */
   signature: string
+  off: boolean
   /** What it is besides its name, which makes it the same thing under another one. */
   rest?: string
 }
+
+/** The same for things that nothing was done to. */
+const whole = ({ signature, off }: Item) => `${off ? '-' : ''}${signature}`
 
 const short = (text: string) => {
   const start = beginning(text, 40)
@@ -53,17 +59,9 @@ const short = (text: string) => {
 /** What a rule matches, with its type where that takes more than a look, and where it leads. */
 function ruleName(raw: string, sets: Map<string, RuleSet>): string {
   const { type, payload, outbound } = splitRule(raw)
-  const known = ruleType(type)
-  const plain = known && ['domain', 'ip', 'set'].includes(known.category)
-  const what =
-    type === 'MATCH'
-      ? '其余所有连接'
-      : [
-          plain ? '' : (known?.label ?? type),
-          short((type === 'RULE-SET' && sets.get(payload)?.name) || payload),
-        ]
-          .filter(Boolean)
-          .join(' ')
+  const plain = ['domain', 'ip', 'set'].includes(ruleCategory(type) ?? '')
+  const value = short((type === 'RULE-SET' && sets.get(payload)?.name) || payload)
+  const what = [plain ? '' : type, value].filter(Boolean).join(' ')
   return outbound ? `${what} → ${outbound}` : what
 }
 
@@ -90,7 +88,8 @@ function snapshot(text: string, library: RuleSet[] | undefined) {
           return {
             id: `${type},${payload}`,
             name: ruleName(raw, sets),
-            signature: JSON.stringify([raw, note, disabled]),
+            signature: JSON.stringify([raw, note]),
+            off: disabled,
           }
         }),
       )
@@ -99,7 +98,8 @@ function snapshot(text: string, library: RuleSet[] | undefined) {
         groupsOf(entries).map(({ name, note, disabled }) => ({
           id: name,
           name,
-          signature: JSON.stringify([name, note, disabled]),
+          signature: JSON.stringify([name, note]),
+          off: disabled,
         })),
       )
       layout = entries.map((e) => (e.kind === 'group' ? e.rules.length : '-')).join()
@@ -108,17 +108,25 @@ function snapshot(text: string, library: RuleSet[] | undefined) {
       items.set(
         key,
         list.map((x) => {
-          const id = isPair(x) ? str(x.key) : isMap(x) ? str(x.get('name')) : ''
+          const [thing, id] = isPair(x)
+            ? [x.value, str(x.key)]
+            : [x, isMap(x) ? str(x.get('name')) : '']
           const name = short((key === 'rule-providers' && sets.get(id)?.name) || id)
-          const rest = isPair(x)
-            ? signatureOf(x.value)
-            : JSON.stringify(isMap(x) ? { ...x.toJSON(), name: '' } : x)
-          return { id, name, signature: JSON.stringify([id, signatureOf(x)]), rest }
+          const rest = isMap(thing)
+            ? JSON.stringify({
+                ...thing.toJSON(),
+                disabled: undefined,
+                ...(thing === x && { name: '' }),
+              })
+            : signatureOf(thing)
+          const off = isMap(thing) && isOff(thing)
+          return { id, name, signature: JSON.stringify([id, rest]), off, rest }
         }),
       )
     } else {
       const name = Object.hasOwn(settings, key) ? settings[key]! : key
-      others.push({ id: key, name, signature: JSON.stringify([key, signatureOf(value)]) })
+      const signature = JSON.stringify([key, signatureOf(value)])
+      others.push({ id: key, name, signature, off: false })
     }
   }
   // Settings are the same in any order.
@@ -129,22 +137,32 @@ function snapshot(text: string, library: RuleSet[] | undefined) {
 
 /** What was done to the things in a list, besides moving them, and the names of these. */
 function compare(before: Item[], after: Item[]): [how: string, names: string[]][] {
-  const kept = Map.groupBy(before, (item) => item.signature)
-  const fresh = after.filter((item) => !kept.get(item.signature)?.shift())
+  const kept = Map.groupBy(before, whole)
+  const fresh = after.filter((item) => !kept.get(whole(item))?.shift())
   const gone = Map.groupBy([...kept.values()].flat(), (item) => item.id)
   const added: Item[] = []
-  const edited: Item[] = []
-  for (const item of fresh) (item.id && gone.get(item.id)?.shift() ? edited : added).push(item)
+  const changed: { was: Item; now: Item }[] = []
+  for (const now of fresh) {
+    const was = now.id ? gone.get(now.id)?.shift() : undefined
+    if (was) changed.push({ was, now })
+    else added.push(now)
+  }
   const removed = [...gone.values()].flat()
   const renamed = removed.flatMap((was) => {
     const at = added.findIndex((item) => item.rest !== undefined && item.rest === was.rest)
     return at < 0 ? [] : [{ was, now: added.splice(at, 1)[0]! }]
   })
+  const edited = changed.filter(({ was, now }) => was.signature !== now.signature)
+  const switched = (off: boolean) =>
+    [...changed, ...renamed].filter(({ was, now }) => was.off !== off && now.off === off)
   const namesOf = (items: Item[]) => items.map(({ name }) => name || '未命名')
+  const nowOf = (items: { now: Item }[]) => namesOf(items.map(({ now }) => now))
   return [
     ['新增', namesOf(added)],
-    ['修改', namesOf(edited)],
+    ['修改', nowOf(edited)],
     ['重命名', renamed.map(({ was, now }) => namesOf([was, now]).join(' → '))],
+    ['启用', nowOf(switched(false))],
+    ['停用', nowOf(switched(true))],
     ['移除', namesOf(removed.filter((item) => !renamed.some(({ was }) => was === item)))],
   ]
 }
@@ -164,7 +182,7 @@ export function changes(before: string, after: string, library?: RuleSet[]): Cha
   const listsOf = (key: string) => [a.items.get(key) ?? [], b.items.get(key) ?? []] as const
   const same = (key: string) => {
     const [prev, next] = listsOf(key)
-    return prev.length === next.length && prev.every((v, i) => v.signature === next[i]!.signature)
+    return prev.length === next.length && prev.every((v, i) => whole(v) === whole(next[i]!))
   }
   const out: Change[] = []
   for (const [key, [part, unit]] of Object.entries(parts)) {

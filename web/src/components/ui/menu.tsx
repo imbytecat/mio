@@ -1,4 +1,11 @@
-import { CheckIcon, ChevronDownIcon, ChevronRightIcon, MoreHorizontalIcon } from 'lucide-react'
+import {
+  CheckIcon,
+  ChevronDownIcon,
+  ChevronRightIcon,
+  MoreHorizontalIcon,
+  PowerIcon,
+  PowerOffIcon,
+} from 'lucide-react'
 import {
   DropdownMenu as DM,
   Popover as P,
@@ -151,6 +158,27 @@ export function DropdownMenuItem({
   )
 }
 
+/** Switches something off, or on again. */
+export function SwitchItem({
+  off,
+  onSwitch,
+  children,
+  ...props
+}: Omit<ComponentProps<typeof DM.Item>, 'onSelect'> & {
+  off: boolean
+  onSwitch: (off: boolean) => void
+  /** What it is, and the key that does the same. */
+  children?: ReactNode
+}) {
+  return (
+    <DropdownMenuItem onSelect={() => onSwitch(!off)} {...props}>
+      {off ? <PowerIcon /> : <PowerOffIcon />}
+      {off ? '启用' : '停用'}
+      {children}
+    </DropdownMenuItem>
+  )
+}
+
 export const DropdownMenuSub = DM.Sub
 
 export function DropdownMenuSubTrigger({
@@ -225,7 +253,8 @@ export function MenuShortcut({ children }: { children: ReactNode }) {
 
 export interface Option<V extends string = string> {
   value: V
-  label: string
+  /** What it is called, unless that is its value. */
+  label?: string
   /** Shown below the label in a Select. */
   hint?: string
   /** Shown before the label in a Segmented. */
@@ -294,7 +323,7 @@ export function Select<V extends string>({
             {options.map((o) => (
               <S.Item key={o.value} value={o.value || EMPTY} className={cn(menuItem, 'pr-8')}>
                 <div className="grid">
-                  <S.ItemText>{o.label}</S.ItemText>
+                  <S.ItemText>{o.label ?? o.value}</S.ItemText>
                   {o.hint && <span className="text-xs text-muted-foreground">{o.hint}</span>}
                 </div>
                 <S.ItemIndicator className="absolute right-2 flex items-center">
@@ -369,7 +398,7 @@ export function Segmented<V extends string>({
           )}
         >
           {o.icon}
-          <span>{o.label}</span>
+          <span>{o.label ?? o.value}</span>
           {o.mark}
         </TG.Item>
       ))}

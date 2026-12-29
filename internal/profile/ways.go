@@ -42,7 +42,9 @@ func (p *Placed) ways() ways {
 		w.groups[g.Name] = crossing{g.Type, g.Selected, m.Members, len(m.Members)+len(m.Pending) == 0, g.DisableUDP}
 	}
 	for _, own := range p.Proxies {
-		add(own.Name, own.Spec)
+		if !own.off() {
+			add(own.Name, own.Spec)
+		}
 	}
 	for _, nodes := range p.Nodes {
 		for _, n := range nodes {

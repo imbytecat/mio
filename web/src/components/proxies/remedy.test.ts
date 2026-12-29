@@ -1,6 +1,8 @@
 import { afterEach, expect, it, vi } from 'vitest'
 
-import type { Diagnostic } from '@/lib/types'
+import { api } from '@/lib/api'
+import { queries, queryClient } from '@/lib/query'
+import type { Diagnostic, Source } from '@/lib/types'
 import { useEditor } from '@/store/editor'
 
 import { remedyOf } from './remedy'
@@ -36,6 +38,7 @@ it('turns UDP on for the sources that are without', () => {
       providers: {},
       ruleSets: {},
       groups: {},
+      off: [],
       nodes: [
         node('甲', 'ss', false),
         node('甲', 'tuic', true),
@@ -80,6 +83,35 @@ proxy-groups:
 proxy-groups:
   - { name: G, type: select, use: [乙] }
 `)
+})
+
+it('switches a source on again that is off in the library', async () => {
+  useEditor.setState({
+    text: `proxy-providers:
+  甲: { type: http, url: mio://sources/a }
+  乙: { type: http, url: mio://sources/b }
+`,
+    inspection: {
+      diagnostics: [],
+      providers: { 甲: { status: 'disabled', count: 0 }, 乙: { status: 'ok', count: 0 } },
+      ruleSets: {},
+      groups: {},
+      off: [],
+      nodes: [],
+    },
+  })
+  const source = (id: string) => ({ id, name: id, rev: 1, disabled: true, users: [] }) as unknown
+  queryClient.setQueryData(queries.sources.queryKey, [source('b'), source('a')] as Source[])
+  const update = vi.spyOn(api, 'updateSource').mockResolvedValue(source('a') as Source)
+  const at = (name: string) =>
+    remedyOf(problem({ code: 'switched-off', path: ['proxy-providers', name] }))
+  expect(at('甲')?.label).toBe('在节点库中启用')
+  // Its nodes are off one by one.
+  expect(at('乙')).toBeUndefined()
+  at('甲')?.run()
+  await vi.waitFor(() => expect(update).toHaveBeenCalled())
+  expect(update.mock.calls[0]).toMatchObject(['a', 1, { disabled: false }])
+  queryClient.clear()
 })
 
 it('has none for other problems', () => {

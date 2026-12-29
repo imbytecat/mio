@@ -12,14 +12,14 @@ dns: {enable: true, nameserver: ["https://1.1.1.1/dns-query#G"], nameserver-poli
 --- dns
 {enable: true, nameserver: ["https://1.1.1.1/dns-query#G"], nameserver-policy: {"+.a.test": "8.8.8.8#G", "+.corp.test,+.corp.example": 10.0.0.53}, proxy-server-nameserver: [114.114.114.114, 223.5.5.5, 8.8.8.8, 1.0.0.1], proxy-server-nameserver-policy: {"+.corp.test,+.corp.example": 10.0.0.53}}
 --- problems
-warning [dns proxy-server-nameserver] 节点的域名由 114.114.114.114、223.5.5.5、8.8.8.8、1.0.0.1 解析：原本负责解析的 DNS 服务器要经过代理，连接节点之前无法使用。可以在“代理节点 DNS”中填写能直连的服务器
+warning [dns proxy-server-nameserver] 节点的域名由 114.114.114.114、223.5.5.5、8.8.8.8、1.0.0.1 解析：原本负责解析的 DNS 服务器要经过代理，连接节点之前无法使用。可以在 proxy-server-nameserver 中填写能直连的服务器
 
 === a server near among the others
 dns: {enable: true, nameserver: ["https://1.1.1.1/dns-query#G", 223.5.5.5], default-nameserver: [119.29.29.29], proxy-server-nameserver: ["8.8.8.8#G"]}
 --- dns
 {enable: true, nameserver: ["https://1.1.1.1/dns-query#G", 223.5.5.5], default-nameserver: [119.29.29.29], proxy-server-nameserver: [223.5.5.5]}
 --- problems
-warning [dns proxy-server-nameserver] 节点的域名由 223.5.5.5 解析：原本负责解析的 DNS 服务器要经过代理，连接节点之前无法使用。可以在“代理节点 DNS”中填写能直连的服务器
+warning [dns proxy-server-nameserver] 节点的域名由 223.5.5.5 解析：原本负责解析的 DNS 服务器要经过代理，连接节点之前无法使用。可以在 proxy-server-nameserver 中填写能直连的服务器
 
 === names in several entries
 dns:
@@ -40,7 +40,7 @@ dns: {enable: true, nameserver: [223.5.5.5], nameserver-policy: {"+.a.test": 119
 --- dns
 {enable: true, nameserver: [223.5.5.5], nameserver-policy: {"+.a.test": 119.29.29.29}, fallback: ["https://1.1.1.1/dns-query#G"], proxy-server-nameserver: [223.5.5.5], proxy-server-nameserver-policy: {"+.a.test": 119.29.29.29}}
 --- problems
-warning [dns proxy-server-nameserver] 节点的域名由 223.5.5.5 解析：备用的 DNS 服务器（fallback）要经过代理，连接节点之前无法使用。可以在“代理节点 DNS”中填写能直连的服务器
+warning [dns proxy-server-nameserver] 节点的域名由 223.5.5.5 解析：fallback 中的 DNS 服务器要经过代理，连接节点之前无法使用。可以在 proxy-server-nameserver 中填写能直连的服务器
 
 === a fallback behind the nodes that none of them needs
 geodata-mode: true
@@ -64,7 +64,7 @@ dns: {enable: true, nameserver: ["https://1.1.1.1/dns-query#G"], default-nameser
 --- dns
 {enable: true, nameserver: ["https://1.1.1.1/dns-query#G"], default-nameserver: [223.5.5.5], proxy-server-nameserver: [223.5.5.5]}
 --- problems
-warning [dns proxy-server-nameserver] 节点的域名由 223.5.5.5 解析：原本负责解析的 DNS 服务器要经过代理，连接节点之前无法使用。可以在“代理节点 DNS”中填写能直连的服务器
+warning [dns proxy-server-nameserver] 节点的域名由 223.5.5.5 解析：原本负责解析的 DNS 服务器要经过代理，连接节点之前无法使用。可以在 proxy-server-nameserver 中填写能直连的服务器
 
 === no node to look for
 proxies: [{name: A, type: ss, server: 192.0.2.1, port: 8388, cipher: aes-128-gcm, password: pw, udp: true}, {name: B, type: ss, server: b.example.com, port: 8388, cipher: aes-128-gcm, password: pw, udp: true, dialer-proxy: A}]
@@ -94,7 +94,7 @@ rules: ["IP-CIDR,223.5.5.0/24,DIRECT", "MATCH,G"]
 --- dns
 {enable: true, respect-rules: true, nameserver: ["https://1.1.1.1/dns-query", 223.5.5.5], proxy-server-nameserver: [223.5.5.5]}
 --- problems
-warning [dns proxy-server-nameserver] 节点的域名由 223.5.5.5 解析：原本负责解析的 DNS 服务器要经过代理，连接节点之前无法使用。可以在“代理节点 DNS”中填写能直连的服务器
+warning [dns proxy-server-nameserver] 节点的域名由 223.5.5.5 解析：原本负责解析的 DNS 服务器要经过代理，连接节点之前无法使用。可以在 proxy-server-nameserver 中填写能直连的服务器
 
 === everything outside of a category
 geodata-mode: true
@@ -160,7 +160,7 @@ proxies:
 --- dns
 {enable: true, nameserver: ["http://10.0.0.1/dns-query#G", "https://1.1.1.1/dns-query#G"], nameserver-policy: {"+.ts.net": "ts://net"}, proxy-server-nameserver: [114.114.114.114, 223.5.5.5, 8.8.8.8, 1.0.0.1], proxy-server-nameserver-policy: {"+.ts.net": "ts://net"}}
 --- problems
-warning [dns proxy-server-nameserver] 节点的域名由 114.114.114.114、223.5.5.5、8.8.8.8、1.0.0.1 解析：原本负责解析的 DNS 服务器要经过代理，连接节点之前无法使用。可以在“代理节点 DNS”中填写能直连的服务器
+warning [dns proxy-server-nameserver] 节点的域名由 114.114.114.114、223.5.5.5、8.8.8.8、1.0.0.1 解析：原本负责解析的 DNS 服务器要经过代理，连接节点之前无法使用。可以在 proxy-server-nameserver 中填写能直连的服务器
 
 === a network that would have to find itself
 dns: {enable: true, nameserver: ["ts://net"], nameserver-policy: {"+.ts.net": "ts://net", "+.b.test,mesh.b.test": "et://mesh", "rule-set:mesh": "et://mesh"}}
@@ -173,7 +173,7 @@ proxies:
 --- dns
 {enable: true, nameserver: ["ts://net"], nameserver-policy: {"+.ts.net": "ts://net", "+.b.test": "et://mesh", "rule-set:mesh": "et://mesh"}, proxy-server-nameserver: [114.114.114.114, 223.5.5.5, 8.8.8.8, 1.0.0.1], proxy-server-nameserver-policy: {"+.ts.net": "ts://net", "+.b.test": "et://mesh", mesh.b.test: [114.114.114.114, 223.5.5.5, 8.8.8.8, 1.0.0.1], "rule-set:mesh": "et://mesh"}}
 --- problems
-warning [dns proxy-server-nameserver] 节点的域名由 114.114.114.114、223.5.5.5、8.8.8.8、1.0.0.1 解析：原本负责解析的 DNS 服务器要经过代理，连接节点之前无法使用。可以在“代理节点 DNS”中填写能直连的服务器
+warning [dns proxy-server-nameserver] 节点的域名由 114.114.114.114、223.5.5.5、8.8.8.8、1.0.0.1 解析：原本负责解析的 DNS 服务器要经过代理，连接节点之前无法使用。可以在 proxy-server-nameserver 中填写能直连的服务器
 
 === a network that is found by others than its own servers
 dns: {enable: true, nameserver: ["ts://net"], nameserver-policy: {"+.tailscale.com": 223.5.5.5}}
@@ -203,7 +203,7 @@ dns: {enable: true, nameserver: ["https://1.1.1.1/dns-query#G"], default-nameser
 --- dns
 {enable: true, nameserver: ["https://1.1.1.1/dns-query#G"], default-nameserver: ["8.8.8.8#G", "1.0.0.1#Again"], proxy-server-nameserver: [1.0.0.1#Again]}
 --- problems
-warning [dns proxy-server-nameserver] 节点的域名由 1.0.0.1 解析：原本负责解析的 DNS 服务器要经过代理，连接节点之前无法使用。可以在“代理节点 DNS”中填写能直连的服务器
+warning [dns proxy-server-nameserver] 节点的域名由 1.0.0.1 解析：原本负责解析的 DNS 服务器要经过代理，连接节点之前无法使用。可以在 proxy-server-nameserver 中填写能直连的服务器
 
 === nodes with addresses in the hosts
 hosts: {alias.test: 192.0.2.7, "*.example.com": alias.test}

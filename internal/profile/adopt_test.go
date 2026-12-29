@@ -50,7 +50,7 @@ func (l *library) place(c *Config) *Placed {
 					// None of them may be left, which the check speaks of.
 					own, _ := it.Spec.Local()
 					outcomes, _ := it.Spec.Apply(own.Nodes)
-					list = node.Kept(outcomes)
+					list = node.Given(outcomes)
 				}
 			}
 		}
@@ -60,7 +60,7 @@ func (l *library) place(c *Config) *Placed {
 			}
 		}
 		if outcomes, err := node.Process(list, p.Processing); err == nil {
-			nodes[p.Name] = node.Kept(outcomes)
+			nodes[p.Name] = node.Given(outcomes)
 		}
 	}
 	return c.Place(nodes)

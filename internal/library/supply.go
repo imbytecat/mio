@@ -1,6 +1,7 @@
 package library
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -24,14 +25,30 @@ type Supply struct {
 	// Providers and RuleSets tell how each is, by what the config calls it.
 	Providers, RuleSets map[string]State
 	// Nodes are those of the providers, after what the config does to them.
-	// Those of a provider that is not there are not known.
+	// Those they do without are node.Off. Those of a provider that is not there
+	// are not known.
 	Nodes map[string][]node.Node
+	// Origins are what these nodes are in the library, in the same order.
+	Origins map[string][]Origin
 
 	config *profile.Config
+	// off names the providers whose source is switched off.
+	off []string
 	// databases tell how the Geo databases are that devices need for it.
 	databases map[string]State
 	// given are the nodes of the providers as the library has them.
 	given map[string][]node.Node
+}
+
+// Origin is what a node is in the library.
+type Origin struct {
+	Name string
+	// At is its place in the source.
+	At int
+	// Dropped says why devices do without it, see node.Outcome, and InLibrary that
+	// this is so for all configs.
+	Dropped   string
+	InLibrary bool
 }
 
 // AtHand is for whoever goes by what there is right now. It is a context that
@@ -49,7 +66,7 @@ func (l *Library) Supply(ctx context.Context, c *profile.Config) *Supply {
 	}
 	wg.Wait()
 	out := &Supply{Sources: l.geoSources(ctx), Providers: map[string]State{}, RuleSets: map[string]State{},
-		Nodes: map[string][]node.Node{}, config: c, given: map[string][]node.Node{}, databases: map[string]State{}}
+		Nodes: map[string][]node.Node{}, Origins: map[string][]Origin{}, config: c, given: map[string][]node.Node{}, databases: map[string]State{}}
 	from, _ := l.store.GeoAddresses()
 	for _, need := range needs {
 		out.databases[need.Database], _ = l.look(geoRequest(need.Database, from))
@@ -62,12 +79,18 @@ func (l *Library) Supply(ctx context.Context, c *profile.Config) *Supply {
 		}
 		st, outcomes, _ := l.Nodes(src)
 		if outcomes != nil {
-			given := node.Kept(outcomes)
-			out.given[p.Name] = given
+			out.given[p.Name] = node.Kept(outcomes)
 			// The config reports what cannot be done with them.
-			processed, _ := node.Process(given, p.Processing)
-			out.Nodes[p.Name] = node.Kept(processed)
-			st.Total, st.Count = len(given), len(out.Nodes[p.Name])
+			processed, _ := node.Process(node.Given(outcomes), p.Processing)
+			out.Nodes[p.Name] = node.Given(processed)
+			for _, o := range processed {
+				from := outcomes[o.Index]
+				out.Origins[p.Name] = append(out.Origins[p.Name], Origin{o.Name, from.Index, cmp.Or(from.Dropped, o.Dropped), from.Dropped != ""})
+			}
+			st.Total, st.Count = len(out.given[p.Name]), len(node.Kept(processed))
+		}
+		if st.Status == Off {
+			out.off = append(out.off, p.Name)
 		}
 		out.Providers[p.Name] = st
 	}
@@ -88,6 +111,9 @@ func (l *Library) Supply(ctx context.Context, c *profile.Config) *Supply {
 	return out
 }
 
+// Place puts the nodes where devices find them.
+func (s *Supply) Place() *profile.Placed { return s.config.Place(s.Nodes, s.off...) }
+
 // Compare tells what a config does to each node of a provider.
 func (s *Supply) Compare(name string) []node.Outcome {
 	if p := s.config.ProxyProvider(name); p != nil && s.given[name] != nil {
@@ -100,8 +126,8 @@ func (s *Supply) Compare(name string) []node.Outcome {
 // Err says what is not there that no file can be written without.
 func (s *Supply) Err() error {
 	for _, p := range s.config.ProxyProviders {
-		if s.Nodes[p.Name] == nil {
-			return fmt.Errorf("来源“%s”%s", p.Name, s.Providers[p.Name].why())
+		if st := s.Providers[p.Name]; s.Nodes[p.Name] == nil && st.Status != Off && !p.Disabled {
+			return fmt.Errorf("来源“%s”%s", p.Name, st.why())
 		}
 	}
 	for _, p := range s.config.RuleProviders {
@@ -134,9 +160,10 @@ func (s *Supply) Check(pending, database string) []profile.Diagnostic {
 		}
 		out = append(out, d)
 	}
-	// The config itself reports those that name no entry.
+	// The config itself reports those that name no entry. One that is switched
+	// off can do without a download, but it cannot be on something that is gone.
 	for _, p := range s.config.ProxyProviders {
-		if _, ok := p.Library(); ok {
+		if _, ok := p.Library(); ok && (!p.Disabled || s.Providers[p.Name].Status == Missing) {
 			add(s.Providers[p.Name], "来源“"+p.Name+"”", p.Line, "proxy-providers", p.Name)
 		}
 	}
@@ -155,17 +182,22 @@ func (s *Supply) Check(pending, database string) []profile.Diagnostic {
 	return out
 }
 
-// downloadsOf are those a config uses, but for the Geo databases.
+// downloadsOf are those a config uses, but for the Geo databases. What it has
+// switched off keeps its names, so it counts, but nobody has to wait for it.
 func (l *Library) downloadsOf(c *profile.Config) []download.Request {
 	var out []download.Request
 	add := func(req download.Request, remote bool) {
-		if remote && !slices.ContainsFunc(out, func(r download.Request) bool { return r.Key() == req.Key() }) {
+		if i := slices.IndexFunc(out, func(r download.Request) bool { return r.Key() == req.Key() }); i >= 0 {
+			out[i].Off = out[i].Off && req.Off
+		} else if remote {
 			out = append(out, req)
 		}
 	}
 	for _, p := range c.ProxyProviders {
 		if src, err := l.SourceOf(p); err == nil {
-			add(l.Sources.own(src))
+			req, remote := l.Sources.own(src)
+			req.Off = req.Off || p.Disabled
+			add(req, remote)
 		}
 	}
 	for _, p := range c.RuleProviders {
@@ -224,7 +256,8 @@ func (l *Library) Fingerprint(c *profile.Config) string {
 // geoSources hands out the Geo databases. It only waits for one that someone
 // looks into: devices know the countries from a file Mio cannot read.
 func (l *Library) geoSources(ctx context.Context) profile.Sources {
-	from, _ := l.store.GeoAddresses()
+	set, _ := l.store.GeoAddresses()
+	from := addresses(set)
 	return profile.Sources{
 		GeoSite: sync.OnceValues(func() (*geo.Site, error) {
 			l.ensureDatabase(ctx, "geosite")
@@ -234,6 +267,6 @@ func (l *Library) geoSources(ctx context.Context) profile.Sources {
 			l.ensureDatabase(ctx, "geoip")
 			return openDatabase(l, "geoip", geo.LoadIP)
 		}),
-		OtherCountries: !geo.Addresses(from).SameCountries(),
+		OtherCountries: !geo.SameCountries(from.url("geoip"), from.url("mmdb")),
 	}
 }

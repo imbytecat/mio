@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest'
 
-import { ensureMap, ensureSeq, findNamed, seqOf } from './config'
+import {
+  ensureMap,
+  ensureSeq,
+  findKeyed,
+  findNamed,
+  isOff,
+  outboundNames,
+  seqOf,
+  setOff,
+} from './config'
 import { newRuleItem, readRules, writeRules } from './rules'
 import { edit, parseDoc } from './yaml/doc'
 import { setValue } from './yaml/values'
@@ -97,7 +106,52 @@ dns:
 `)
   })
 
+  it('switch an entry off, and on again as it was', () => {
+    const text = `proxy-providers:
+  机场: {type: http, url: mio://sources/a, filter: 香港}
+  家: {type: http, url: mio://sources/b}
+proxy-groups:
+  - name: 选择 # 主要的
+    type: select
+    include-all: true
+  - {name: 空}
+`
+    const all = (doc: Parameters<typeof findNamed>[0]) =>
+      ['机场', '家']
+        .map((name) => findKeyed(doc, 'proxy-providers', name)!)
+        .concat(['选择', '空'].map((name) => findNamed(doc, 'proxy-groups', name)!))
+        .map(({ node }) => node)
+    const off = edit(text, (doc) => all(doc).forEach((node) => setOff(node, true)))!
+    expect(off).toBe(`proxy-providers:
+  机场: {type: http, url: mio://sources/a, disabled: true, filter: 香港}
+  家: {type: http, url: mio://sources/b, disabled: true}
+proxy-groups:
+  - name: 选择 # 主要的
+    type: select
+    disabled: true
+    include-all: true
+  - {name: 空, disabled: true}
+`)
+    expect(all(parseDoc(off)).every(isOff)).toBe(true)
+    expect(all(parseDoc(text)).some(isOff)).toBe(false)
+    expect(edit(off, (doc) => all(doc).forEach((node) => setOff(node, true)))).toBe(off)
+    expect(edit(off, (doc) => all(doc).forEach((node) => setOff(node, false)))).toBe(text)
+  })
+
   it('refuse to edit broken YAML', () => {
     expect(edit('rules: [\n', () => {})).toBeNull()
+  })
+})
+
+describe('outbounds of a config', () => {
+  it('are told from what is switched off', () => {
+    const doc = parseDoc(`proxies: [{name: 甲}, {name: 乙, disabled: true}]
+proxy-groups: [{name: 选择}, {name: 香港, disabled: true}, {name: 日本, disabled: false}]
+`)
+    expect(outboundNames(doc)).toEqual({
+      groups: ['选择', '日本'],
+      proxies: ['甲'],
+      off: ['香港', '乙'],
+    })
   })
 })

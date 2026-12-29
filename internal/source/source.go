@@ -51,6 +51,8 @@ const (
 type Spec struct {
 	Name string `json:"name"`
 	Kind Kind   `json:"kind"`
+	// Disabled is for a source nobody is to have the nodes of for now.
+	Disabled bool `json:"disabled,omitempty"`
 	// A subscription's download, every Interval seconds (0 means hourly),
 	// through Proxy when set.
 	URL      string              `json:"url,omitempty"`
@@ -58,8 +60,9 @@ type Spec struct {
 	Proxy    string              `json:"proxy,omitempty"`
 	Interval int                 `json:"interval,omitempty"`
 	// Outside says that the URL is from an agent, and leads into no private
-	// network.
-	Outside bool `json:"outside,omitempty"`
+	// network. ProxyOutside says the same of the proxy.
+	Outside      bool `json:"outside,omitempty"`
+	ProxyOutside bool `json:"proxyOutside,omitempty"`
 	// Nodes written by hand: a YAML list of proxy mappings, kept as written.
 	Nodes string `json:"nodes,omitempty"`
 	// What happens to them, but for a dialer: outbounds are a profile's.
@@ -111,11 +114,6 @@ func (s Spec) Validate() error {
 		if !download.ValidURL(s.URL) {
 			return errors.New("请填写 http:// 或 https:// 开头的链接")
 		}
-		if s.Outside {
-			if err := download.CheckOutside(s.URL); err != nil {
-				return err
-			}
-		}
 		if s.Interval < 0 {
 			return errors.New("更新间隔不能是负数")
 		}
@@ -123,6 +121,10 @@ func (s Spec) Validate() error {
 			if _, err := download.ParseProxy(s.Proxy); err != nil {
 				return err
 			}
+		}
+		req, _ := s.Download()
+		if err := req.Stays(); err != nil {
+			return err
 		}
 	case Nodes:
 		r, err := s.Local()
@@ -177,8 +179,8 @@ func (e *NoneLeft) Error() string {
 	return fmt.Sprintf("%d 个节点都被筛选条件排除，例如“%s”", e.Nodes, e.Example)
 }
 
-// Apply processes nodes. When that leaves none of them, there is an error that
-// says why, besides what became of each.
+// Apply processes nodes. When the filters leave none of them, there is an error
+// that says why, besides what became of each.
 func (s Spec) Apply(nodes []node.Node) ([]node.Outcome, error) {
 	outcomes, err := node.Process(nodes, s.Processing)
 	if err != nil || len(nodes) == 0 || len(node.Kept(outcomes)) > 0 {
@@ -193,11 +195,15 @@ func (s Spec) Apply(nodes []node.Node) ([]node.Outcome, error) {
 	for _, o := range outcomes {
 		by[o.Dropped] = append(by[o.Dropped], o.Name)
 	}
-	none := &NoneLeft{Nodes: len(nodes)}
+	none := &NoneLeft{Nodes: len(nodes) - len(by[node.Disabled])}
 	for _, key := range []string{"filter", "exclude-filter", "exclude-type"} {
 		if names := by[key]; len(names) > len(by[none.Key]) {
 			none.Key, none.Example = key, names[0]
 		}
+	}
+	if none.Key == "" {
+		// Someone has switched off all there are.
+		return outcomes, nil
 	}
 	return outcomes, none
 }
@@ -206,7 +212,7 @@ func (s Spec) Apply(nodes []node.Node) ([]node.Outcome, error) {
 // download or the same nodes written by hand, processed alike. Names,
 // download settings and how the nodes are written down do not count.
 func (s Spec) Same(o Spec) bool {
-	if s.Kind != o.Kind {
+	if s.Kind != o.Kind || s.Disabled != o.Disabled {
 		return false
 	}
 	switch s.Kind {
@@ -227,8 +233,8 @@ func (s Spec) Same(o Spec) bool {
 // Download is how a subscription comes; ok is false for nodes written by
 // hand.
 func (s Spec) Download() (req download.Request, ok bool) {
-	return download.Request{Kind: download.Nodes, URL: s.URL, Header: s.Header, Proxy: s.Proxy, Outside: s.Outside,
-		Check: func(body []byte) error { _, err := usable(body); return err }}, s.Kind == Subscription
+	return download.Request{Kind: download.Nodes, URL: s.URL, Header: s.Header, Proxy: s.Proxy, Outside: s.Outside, ProxyOutside: s.ProxyOutside,
+		Off: s.Disabled, Check: func(body []byte) error { _, err := usable(body); return err }}, s.Kind == Subscription
 }
 
 // Check fails for a download that has no node for the source. Services answer
