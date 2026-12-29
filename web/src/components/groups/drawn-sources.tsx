@@ -1,0 +1,133 @@
+import { useQuery } from '@tanstack/react-query'
+import { useMemo } from 'react'
+
+import { iconOf, providersOf } from '@/components/library/model'
+import { StatusNote } from '@/components/library/source-status'
+import { Check } from '@/components/ui/check'
+import { Grip, SortableList, useRow, useRowIds } from '@/components/ui/sortable'
+import { isOff } from '@/lib/config'
+import { queries } from '@/lib/query'
+import type { Source, SourceState } from '@/lib/types'
+import { cn } from '@/lib/utils'
+import { move } from '@/lib/yaml/values'
+import { useDoc, useEditor } from '@/store/editor'
+
+import { addToList, editGroup, listAt, removeFromList, type GroupView } from './model'
+
+function Row({
+  id,
+  name,
+  there,
+  source,
+  state,
+  off,
+  on,
+  sorts,
+  sortable,
+  onToggle,
+}: {
+  id: string
+  name: string
+  /** The config has a source of this name. */
+  there: boolean
+  source: Source | undefined
+  state: SourceState | undefined
+  /** The source is switched off, here or in the library. */
+  off: boolean
+  on: boolean
+  /** There is room for a grip, whether or not this one has it. */
+  sorts: boolean
+  sortable: boolean
+  onToggle: (on: boolean) => void
+}) {
+  const { row, grip, dragging } = useRow(id, !sortable)
+  return (
+    <li
+      {...row}
+      className={cn(
+        'flex items-center border-b bg-card last:border-b-0',
+        dragging && 'relative z-10 shadow-md',
+      )}
+    >
+      {sorts && <Grip grip={grip} label={`调整“${name}”的顺序`} className="ml-1" />}
+      <Check
+        icon={iconOf(source)}
+        label={there ? name : <span className="text-destructive">{name}</span>}
+        note={
+          there ? (
+            state && <StatusNote of={{ url: source?.url, state }} off={off} />
+          ) : (
+            <span className="text-destructive">不存在</span>
+          )
+        }
+        on={on}
+        onToggle={onToggle}
+        className={cn(sorts && 'pl-2')}
+      />
+    </li>
+  )
+}
+
+/**
+ * The sources a group can draw nodes from: those it does in the order of their nodes in it, then
+ * the others in that of the config.
+ */
+export function DrawnSources({ group, onPick }: { group: GroupView; onPick: () => void }) {
+  const doc = useDoc()
+  const library = useQuery(queries.sources).data
+  const states = useEditor((s) => s.inspection?.providers)
+  const providers = useMemo(() => new Map(providersOf(doc).map((p) => [p.name, p])), [doc])
+  const { use } = group
+  const names = [...use, ...[...providers.keys()].filter((name) => !use.includes(name))]
+  const ids = useRowIds(names)
+
+  const toggle = (i: number, on: boolean) => {
+    onPick()
+    const name = names[i]!
+    editGroup(group, `“${group.name}”${on ? '加入' : '移除'}来源“${name}”`, (doc, node) => {
+      if (on) addToList(doc, node, 'use', name)
+      else removeFromList(doc, node, 'use', i)
+    })
+  }
+  if (names.length === 0)
+    return (
+      <p className="rounded-lg border bg-card p-5 text-center text-sm text-muted-foreground">
+        还没有来源，请先在“节点”页添加。
+      </p>
+    )
+  return (
+    <SortableList
+      ids={ids}
+      onMove={(from, to) =>
+        editGroup(group, `调整“${group.name}”的来源顺序`, (doc, node) => {
+          const list = listAt(doc, node, 'use')
+          if (list) move(list.items, from, to)
+        })
+      }
+    >
+      <ul className="overflow-hidden rounded-lg border">
+        {names.map((name, i) => {
+          const provider = providers.get(name)
+          const source = library?.find((s) => s.id === provider?.id)
+          const state = states?.[name]
+          const on = i < use.length
+          return (
+            <Row
+              key={ids[i]}
+              id={ids[i]!}
+              name={name}
+              there={provider !== undefined}
+              source={source}
+              state={state}
+              off={Boolean(source?.disabled) || (provider !== undefined && isOff(provider.node))}
+              on={on}
+              sorts={names.length > 1}
+              sortable={on && use.length > 1}
+              onToggle={(on) => toggle(i, on)}
+            />
+          )
+        })}
+      </ul>
+    </SortableList>
+  )
+}

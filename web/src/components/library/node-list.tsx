@@ -1,11 +1,21 @@
-import { ExternalLinkIcon, PencilLineIcon, Trash2Icon } from 'lucide-react'
+import { arrayMove } from '@dnd-kit/sortable'
+import {
+  ExternalLinkIcon,
+  PencilLineIcon,
+  PowerIcon,
+  PowerOffIcon,
+  Trash2Icon,
+  type LucideIcon,
+} from 'lucide-react'
 import { useEffect, useRef } from 'react'
 
 import { Button } from '@/components/ui/button'
 import { confirmLeave } from '@/components/ui/confirm'
 import { Tooltip } from '@/components/ui/menu'
-import { Mono } from '@/components/ui/misc'
+import { Mono, Off } from '@/components/ui/misc'
+import { Grip, SortableList, useRow } from '@/components/ui/sortable'
 import { composing } from '@/lib/keys'
+import { cn } from '@/lib/utils'
 
 import {
   changed,
@@ -13,6 +23,7 @@ import {
   newDraft,
   newNodeText,
   refused,
+  switched,
   withDraft,
   type Draft,
   type DraftCheck,
@@ -42,7 +53,12 @@ export function NodeFacts({ type, server, port }: NodeSummary) {
 export function NodeLines({ summary }: { summary: NodeSummary }) {
   return (
     <>
-      <span className="truncate text-sm">{summary.name || '未命名'}</span>
+      <span className="flex min-w-0 items-center gap-1.5">
+        <span className={cn('truncate text-sm', summary.disabled && 'text-muted-foreground')}>
+          {summary.name || '未命名'}
+        </span>
+        {summary.disabled && <Off />}
+      </span>
       <span className="truncate text-xs text-muted-foreground">
         <NodeFacts {...summary} />
       </span>
@@ -50,36 +66,75 @@ export function NodeLines({ summary }: { summary: NodeSummary }) {
   )
 }
 
+/** Does something with a node, which is what its icon stands for. */
+const NodeButton = ({
+  icon: Icon,
+  does,
+  name,
+  onClick,
+}: {
+  icon: LucideIcon
+  does: string
+  name: string
+  onClick: () => void
+}) => (
+  <Tooltip content={does}>
+    <Button
+      variant="ghost"
+      size="icon-xs"
+      aria-label={`${does}“${name}”`}
+      className="text-muted-foreground"
+      onClick={onClick}
+    >
+      <Icon />
+    </Button>
+  </Tooltip>
+)
+
 function NodeRow({
   node: { key, summary },
+  among,
+  fixed,
   onEdit,
+  onSwitch,
   onRemove,
 }: {
   node: SetNode
+  /** There are others, which it can be put in order with. */
+  among: boolean
+  /** It cannot be moved now. */
+  fixed: boolean
   onEdit: () => void
+  onSwitch: () => void
   onRemove: () => void
 }) {
+  const { name, disabled } = summary
+  const { row, grip, dragging } = useRow(String(key), fixed)
   return (
-    <div className="flex min-w-0 items-center gap-1 pr-1.5">
+    <div
+      {...row}
+      className={cn(
+        'flex min-w-0 items-center gap-1 bg-card pr-1.5',
+        among ? 'pl-1' : 'pl-3',
+        dragging && 'relative z-10 shadow-md',
+      )}
+    >
+      {among && <Grip grip={grip} label={`调整“${name}”的顺序`} />}
       <button
         type="button"
         data-node-key={key}
-        className="grid min-w-0 flex-1 gap-0.5 rounded-sm py-1.5 pl-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset"
+        className="grid min-w-0 flex-1 gap-0.5 rounded-sm py-1.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset"
         onClick={onEdit}
       >
         <NodeLines summary={summary} />
       </button>
-      <Tooltip content="移除">
-        <Button
-          variant="ghost"
-          size="icon-xs"
-          aria-label={`移除“${summary.name}”`}
-          className="text-muted-foreground"
-          onClick={onRemove}
-        >
-          <Trash2Icon />
-        </Button>
-      </Tooltip>
+      <NodeButton
+        icon={disabled ? PowerIcon : PowerOffIcon}
+        does={disabled ? '启用' : '停用'}
+        name={name}
+        onClick={onSwitch}
+      />
+      <NodeButton icon={Trash2Icon} does="移除" name={name} onClick={onRemove} />
     </div>
   )
 }
@@ -244,21 +299,33 @@ export function NodeList({
       }}
     >
       {(nodes.length > 0 || draft) && (
-        <div ref={list} className="divide-y overflow-hidden rounded-lg border">
-          {nodes.map((n) =>
-            n.key === draft?.key ? (
-              editor
-            ) : (
-              <NodeRow
-                key={n.key}
-                node={n}
-                onEdit={() => open(draftOf(n))}
-                onRemove={() => onNodes((nodes) => nodes.filter((x) => x.key !== n.key))}
-              />
-            ),
-          )}
-          {draft?.creating && editor}
-        </div>
+        <SortableList
+          ids={nodes.map((n) => String(n.key))}
+          onMove={(from, to) => onNodes((nodes) => arrayMove(nodes, from, to))}
+        >
+          <div ref={list} className="divide-y overflow-hidden rounded-lg border">
+            {nodes.map((n) =>
+              n.key === draft?.key ? (
+                editor
+              ) : (
+                <NodeRow
+                  key={n.key}
+                  node={n}
+                  among={nodes.length > 1}
+                  fixed={draft !== null}
+                  onEdit={() => open(draftOf(n))}
+                  onSwitch={() =>
+                    onNodes((nodes) =>
+                      nodes.map((x) => (x.key === n.key ? switched(x, !x.summary.disabled) : x)),
+                    )
+                  }
+                  onRemove={() => onNodes((nodes) => nodes.filter((x) => x.key !== n.key))}
+                />
+              ),
+            )}
+            {draft?.creating && editor}
+          </div>
+        </SortableList>
       )}
       <PasteBox
         box={box}

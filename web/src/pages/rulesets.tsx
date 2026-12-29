@@ -1,8 +1,5 @@
-import { useQuery } from '@tanstack/react-query'
 import {
   BookMarkedIcon,
-  GlobeIcon,
-  ListIcon,
   ListPlusIcon,
   PencilIcon,
   PlusIcon,
@@ -16,8 +13,10 @@ import { navigate } from 'wouter/use-browser-location'
 import { InUse } from '@/components/library/in-use'
 import { RefreshAll } from '@/components/library/refresh-all'
 import { useRuleSets } from '@/components/library/use-library'
+import { UsedBy } from '@/components/library/used-by'
+import { useCurrentProfile } from '@/components/profiles/current'
 import { GeoDatabases } from '@/components/rulesets/geo'
-import { findsSet, KIND } from '@/components/rulesets/model'
+import { findsSet, iconOf, KIND } from '@/components/rulesets/model'
 import { Origin } from '@/components/rulesets/origin'
 import { RuleSetSheet, USE, type RuleSetTarget } from '@/components/rulesets/sheet'
 import { Awaiting } from '@/components/ui/awaiting'
@@ -28,23 +27,27 @@ import { Facts, Item, Items } from '@/components/ui/item'
 import { DropdownMenuItem, DropdownMenuSeparator, MoreMenu, Tooltip } from '@/components/ui/menu'
 import { Card, Empty, SectionHeader } from '@/components/ui/misc'
 import { Page, Tabs, Toolbar } from '@/components/ui/page'
+import { DRAGGED, Grip, SortableList, useRow } from '@/components/ui/sortable'
 import { request, useIntentOf } from '@/lib/intent'
-import { lastProfile } from '@/lib/last-profile'
-import { queries } from '@/lib/query'
+import { cacheOf, OUTDATED } from '@/lib/library'
 import type { RuleSet, RuleSetKind } from '@/lib/types'
 import { formatCount, timeAgo } from '@/lib/utils'
 
 function Status({ set, busy }: { set: RuleSet; busy: boolean }) {
   const { status, error, count, fetched } = set.state
-  if (busy || status === 'pending') return <>正在下载…</>
+  if (status === 'pending' || (busy && status === 'error')) return <>正在下载…</>
   if (status === 'error') return <span className="text-destructive">{error || '无法读取'}</span>
   return (
     <Facts
       of={[
         `${formatCount(count)} 条`,
-        fetched && `${timeAgo(fetched)}更新`,
+        busy ? '正在更新…' : fetched && `${timeAgo(fetched)}更新`,
         set.url && <Origin url={set.url} />,
-        status === 'stale' && <span className="text-warning">最近一次更新失败：{error}</span>,
+        status === 'stale' && !busy && (
+          <span className="text-warning">
+            {OUTDATED}：{error}
+          </span>
+        ),
       ]}
     />
   )
@@ -52,6 +55,7 @@ function Status({ set, busy }: { set: RuleSet; busy: boolean }) {
 
 function Row({
   set,
+  sortable,
   busy,
   onUse,
   onEdit,
@@ -59,6 +63,7 @@ function Row({
   onRemove,
 }: {
   set: RuleSet
+  sortable: boolean
   busy: boolean
   /** Makes a rule of it, where there is a config for that. */
   onUse: (() => void) | undefined
@@ -67,39 +72,35 @@ function Row({
   onRemove: () => void
 }) {
   const remote = set.kind === 'remote'
-  const used = set.users.length > 0
+  const { row, grip, dragging } = useRow(set.id, !sortable)
   return (
     <Item
-      icon={remote ? GlobeIcon : ListIcon}
+      {...row}
+      className={dragging ? DRAGGED : ''}
+      lead={sortable && <Grip grip={grip} label={`调整“${set.name}”的顺序`} />}
+      icon={iconOf(set)}
+      dot={cacheOf(set, busy)}
       name={set.name}
-      marks={
-        set.note && (
-          <span className="min-w-0 truncate text-xs text-muted-foreground max-sm:hidden">
-            {set.note}
-          </span>
-        )
-      }
+      note={set.note}
       detail={<Status set={set} busy={busy} />}
       aside={
-        used ? (
-          <span title={set.users.join('、')}>用于 {set.users.join('、')}</span>
-        ) : (
-          !onUse && '未使用'
-        )
+        <UsedBy
+          entry={set}
+          page="rules"
+          none={
+            onUse ? (
+              <Button variant="ghost" size="xs" className="text-muted-foreground" onClick={onUse}>
+                {USE}
+              </Button>
+            ) : (
+              '未使用'
+            )
+          }
+        />
       }
       onOpen={onEdit}
       actions={
         <>
-          {!used && onUse && (
-            <Button
-              variant="ghost"
-              size="xs"
-              className="text-muted-foreground max-sm:hidden"
-              onClick={onUse}
-            >
-              {USE}
-            </Button>
-          )}
           {remote && (
             <Tooltip content="立即更新">
               <Button
@@ -140,8 +141,8 @@ const KINDS: RuleSetKind[] = ['remote', 'manual']
 
 /** Every rule set, whichever profiles use them. */
 function RuleSets() {
-  const { library, refresh, refreshing, remove } = useRuleSets()
-  const profile = lastProfile(useQuery(queries.profiles).data)
+  const { library, list, sorting, refresh, refreshing, remove } = useRuleSets()
+  const profile = useCurrentProfile()
   const use =
     profile &&
     ((set: RuleSet) => {
@@ -151,7 +152,6 @@ function RuleSets() {
   const [sheet, setSheet] = useState<RuleSetTarget | null>(null)
   const [inUse, setInUse] = useState<RuleSet | null>(null)
   const [query, setQuery] = useState('')
-  const list = library.data ?? []
   const found = list.filter((s) => findsSet(s, query))
 
   useIntentOf(
@@ -198,19 +198,22 @@ function RuleSets() {
               sets.length > 0 && (
                 <section key={kind} className="grid grid-cols-1 gap-3">
                   <SectionHeader title={KIND[kind]} count={sets.length} />
-                  <Items>
-                    {sets.map((set) => (
-                      <Row
-                        key={set.id}
-                        set={set}
-                        busy={refreshing(set)}
-                        onUse={use && (() => use(set))}
-                        onEdit={() => setSheet({ set })}
-                        onRefresh={() => refresh.mutate([set.id])}
-                        onRemove={() => (set.users.length > 0 ? setInUse(set) : void remove(set))}
-                      />
-                    ))}
-                  </Items>
+                  <SortableList {...sorting(sets)}>
+                    <Items>
+                      {sets.map((set) => (
+                        <Row
+                          key={set.id}
+                          set={set}
+                          sortable={sets.length > 1 && !query.trim()}
+                          busy={refreshing(set)}
+                          onUse={use && (() => use(set))}
+                          onEdit={() => setSheet({ set })}
+                          onRefresh={() => refresh.mutate([set.id])}
+                          onRemove={() => (set.users.length > 0 ? setInUse(set) : void remove(set))}
+                        />
+                      ))}
+                    </Items>
+                  </SortableList>
                 </section>
               )
             )

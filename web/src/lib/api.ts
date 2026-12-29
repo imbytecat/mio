@@ -18,6 +18,7 @@ import { SessionService } from '@/gen/mio/v1/session_pb'
 import { InvalidNodeSchema, InvalidRuleSchema, SourceService } from '@/gen/mio/v1/source_pb'
 import { SystemService } from '@/gen/mio/v1/system_pb'
 
+import { downloadsFirst } from './library'
 import * as view from './messages'
 import type { BackupCounts, DeviceSpec, RuleSetSpec, SourceSpec } from './types'
 
@@ -304,7 +305,7 @@ export const api = {
     }
   },
 
-  sources: async () => (await sources.listSources({})).sources.map(view.source),
+  sources: async () => downloadsFirst((await sources.listSources({})).sources.map(view.source)),
   createSource: async (spec: SourceSpec) =>
     view.source(required((await sources.createSource({ spec: view.sourceInput(spec) })).source)),
   /** Fails with ABORTED when it has another revision than `rev` by now. */
@@ -315,6 +316,7 @@ export const api = {
       ),
     ),
   deleteSource: (id: string) => sources.deleteSource({ id }),
+  reorderSources: (ids: string[]) => sources.reorderSources({ ids }),
   refreshSource: async (id: string) =>
     view.source(required((await sources.refreshSource({ id })).source)),
   /** What a spec gives before it is saved, for the source with an ID or, for '', a new one. */
@@ -326,7 +328,7 @@ export const api = {
     const reply = await sources.listRegions({})
     return { regions: reply.regions.map(fields), notices: reply.notices }
   },
-  ruleSets: async () => (await rules.listRuleSets({})).ruleSets.map(view.ruleSet),
+  ruleSets: async () => downloadsFirst((await rules.listRuleSets({})).ruleSets.map(view.ruleSet)),
   createRuleSet: async (spec: RuleSetSpec) =>
     view.ruleSet(required((await rules.createRuleSet({ spec: view.ruleInput(spec) })).ruleSet)),
   /** The same for a rule set. */
@@ -337,6 +339,7 @@ export const api = {
       ),
     ),
   deleteRuleSet: (id: string) => rules.deleteRuleSet({ id }),
+  reorderRuleSets: (ids: string[]) => rules.reorderRuleSets({ ids }),
   refreshRuleSet: async (id: string) =>
     view.ruleSet(required((await rules.refreshRuleSet({ id })).ruleSet)),
   /** The same for a rule set, and the rules of it that a query finds. */

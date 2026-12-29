@@ -1,20 +1,28 @@
-import { PlusIcon, ServerIcon, ShieldIcon, WaypointsIcon, XIcon } from 'lucide-react'
+import {
+  PlusIcon,
+  PowerOffIcon,
+  ServerIcon,
+  ShieldIcon,
+  WaypointsIcon,
+  XIcon,
+  type LucideIcon,
+} from 'lucide-react'
 import { useMemo, useState } from 'react'
 
 import { NameFilter, TypeFilter } from '@/components/node-filter'
 import { OutboundPicker } from '@/components/outbound-picker'
 import { Button } from '@/components/ui/button'
-import { Checks } from '@/components/ui/checks'
 import { Segmented, type Option } from '@/components/ui/menu'
 import { Spinner } from '@/components/ui/misc'
 import { useRest } from '@/components/ui/rest'
 import { Grip, SortableList, useRow, useRowIds } from '@/components/ui/sortable'
 import { keyedItems } from '@/lib/config'
-import type { GroupMembers, SourceState } from '@/lib/types'
-import { cn, formatCount, quotedFew } from '@/lib/utils'
+import type { GroupMembers } from '@/lib/types'
+import { cn, quotedFew } from '@/lib/utils'
 import { move, setValue } from '@/lib/yaml/values'
 import { useDoc, useEditor, useOutboundNames } from '@/store/editor'
 
+import { DrawnSources } from './drawn-sources'
 import { Section, shows } from './fields'
 import {
   addToList,
@@ -32,11 +40,10 @@ import {
   type MemberKind,
 } from './model'
 
-function KindIcon({ kind }: { kind: MemberKind }) {
-  const cls = 'size-3.5 shrink-0 text-muted-foreground'
-  if (kind === 'group') return <WaypointsIcon className={cls} />
-  if (kind === 'builtin') return <ShieldIcon className={cls} />
-  return <ServerIcon className={cls} />
+const KIND_ICON: Partial<Record<MemberKind, LucideIcon>> = {
+  group: WaypointsIcon,
+  builtin: ShieldIcon,
+  off: PowerOffIcon,
 }
 
 const KIND_NOTE: Record<MemberKind, string> = {
@@ -45,6 +52,7 @@ const KIND_NOTE: Record<MemberKind, string> = {
   builtin: '内置',
   provider: '节点来源',
   self: '不能包含自己',
+  off: '已停用',
   unknown: '',
   missing: '不存在',
 }
@@ -66,14 +74,15 @@ function MemberRow({
   shown: ReturnType<typeof shows>
   name: string
   kind: MemberKind
-  /** It is a group without members, so devices do not get it here. */
-  skipped: boolean
+  /** Why devices do not get it here, though nothing is wrong with it. */
+  skipped: string | undefined
   onRemove: () => void
   /** Draws nodes from the source that was taken for a member. */
   onDrawFrom: () => void
 }) {
   const { row, grip, dragging } = useRow(id)
   const bad = kind === 'provider' || kind === 'self' || kind === 'missing'
+  const Icon = KIND_ICON[kind] ?? ServerIcon
   return (
     <li
       {...row}
@@ -84,7 +93,7 @@ function MemberRow({
       )}
     >
       <Grip grip={grip} label={`调整“${name}”的顺序`} />
-      <KindIcon kind={kind} />
+      <Icon className="size-3.5 shrink-0 text-muted-foreground" />
       <span
         className={cn(
           'min-w-0 flex-1 truncate',
@@ -101,7 +110,7 @@ function MemberRow({
         <span
           className={cn('shrink-0 text-xs', bad ? 'text-destructive' : 'text-muted-foreground')}
         >
-          {skipped ? '没有成员，已跳过' : KIND_NOTE[kind]}
+          {skipped ?? KIND_NOTE[kind]}
         </span>
       )}
       <Button
@@ -117,16 +126,10 @@ function MemberRow({
   )
 }
 
-function ListedSection({
-  group,
-  skipped,
-}: {
-  group: GroupView
-  skipped: (name: string) => boolean
-}) {
+function ListedSection({ group, empty }: { group: GroupView; empty: (name: string) => boolean }) {
   const doc = useDoc()
-  const { proxies: known, unsure } = useOutboundNames()
-  const kindOf = useMemo(() => memberKinds(doc, known, unsure), [doc, known, unsure])
+  const outbounds = useOutboundNames()
+  const kindOf = useMemo(() => memberKinds(doc, outbounds), [doc, outbounds])
   const ids = useRowIds(group.proxies)
 
   const onMove = (from: number, to: number) =>
@@ -172,7 +175,7 @@ function ListedSection({
                 shown={shows(group, 'proxies', i)}
                 name={name}
                 kind={kindOf(name, group.name)}
-                skipped={skipped(name)}
+                skipped={outbounds.off.get(name) ?? (empty(name) ? '没有成员，已跳过' : undefined)}
                 onDrawFrom={() => drawFrom(name, i)}
                 onRemove={() =>
                   editGroup(group, `“${group.name}”移除成员“${name}”`, (doc, node) =>
@@ -197,14 +200,6 @@ const DRAWS: Option<Draw>[] = [
   { value: 'some', label: '指定来源' },
 ]
 
-function noteOf(state: SourceState | undefined) {
-  if (!state) return null
-  if (state.status === 'pending') return '正在下载…'
-  if (state.status === 'missing') return <span className="text-destructive">没有来源</span>
-  if (state.status === 'error') return <span className="text-destructive">无法读取</span>
-  return `${formatCount(state.count)} 个节点`
-}
-
 interface Filtering {
   /** What is wrong with the filters. */
   errors: Record<keyof Filters, string | undefined>
@@ -214,7 +209,6 @@ interface Filtering {
 
 function DrawnSection({ group, errors, onDraft }: Filtering & { group: GroupView }) {
   const doc = useDoc()
-  const states = useEditor((s) => s.inspection?.providers)
   const nodes = useEditor((s) => s.inspection?.nodes)
   const sources = useMemo(() => keyedItems(doc, 'proxy-providers').map((p) => p.name), [doc])
   // 指定来源 stays chosen while none is ticked.
@@ -232,13 +226,6 @@ function DrawnSection({ group, errors, onDraft }: Filtering & { group: GroupView
     if (next === 'some' && !group.all) return
     editGroup(group, `修改“${group.name}”的节点来源`, (doc, node) => setSources(doc, node, from))
   }
-  const toggle = (name: string, on: boolean) => {
-    setPicking(true)
-    editGroup(group, `“${group.name}”${on ? '加入' : '移除'}来源“${name}”`, (doc, node) => {
-      if (on) addToList(doc, node, 'use', name)
-      else removeFromList(doc, node, 'use', group.use.indexOf(name))
-    })
-  }
   const set = (key: string, label: string) => (text: string) =>
     editGroup(group, `修改“${group.name}”的${label}`, (doc, node) => setValue(doc, node, key, text))
   const drawn = group.all ? sources : group.use
@@ -254,23 +241,10 @@ function DrawnSection({ group, errors, onDraft }: Filtering & { group: GroupView
         <Segmented aria-label="自动加入节点" value={draw} onChange={choose} options={DRAWS} />
       }
     >
-      {draw === 'some' && (
-        <Checks
-          items={[
-            ...sources.map((name) => ({ value: name, label: name, note: noteOf(states?.[name]) })),
-            ...group.use
-              .filter((name) => !sources.includes(name))
-              .map((name) => ({
-                value: name,
-                label: <span className="text-destructive">{name}</span>,
-                note: <span className="text-destructive">不存在</span>,
-              })),
-          ]}
-          selected={group.use}
-          onToggle={toggle}
-          empty="还没有来源，请先在“节点”页添加。"
-        />
+      {draw === 'all' && (
+        <p className="text-xs text-muted-foreground">顺序与“节点”页相同，可以在那里调整。</p>
       )}
+      {draw === 'some' && <DrawnSources group={group} onPick={() => setPicking(true)} />}
       {draw !== 'none' && (
         <>
           <div {...shows(group, 'filter')}>
@@ -331,8 +305,7 @@ interface Result {
 
 function Members({ list, broken }: Result) {
   const doc = useDoc()
-  const { proxies: known } = useOutboundNames()
-  const kindOf = useMemo(() => memberKinds(doc, known), [doc, known])
+  const { groups } = useOutboundNames()
   const { shown, more } = useRest(list?.members.length ?? 0, 24, { unit: '个' })
   const states = useEditor((s) => s.inspection?.providers)
   const { downloading = [], unseen = [] } = useMemo(
@@ -366,7 +339,7 @@ function Members({ list, broken }: Result) {
               title={m}
               className="inline-flex h-6 max-w-60 items-center gap-1 rounded-md bg-muted/70 px-2 text-xs"
             >
-              {kindOf(m, '') === 'group' && (
+              {groups.includes(m) && (
                 <WaypointsIcon className="size-3 shrink-0 text-muted-foreground" />
               )}
               <span className="truncate">{m}</span>
@@ -394,7 +367,7 @@ function Members({ list, broken }: Result) {
 /** Which outbounds a group has: those it lists, and nodes it draws from sources. */
 export function MembersSections({
   group,
-  skipped,
+  empty,
   list,
   broken,
   ...filtering
@@ -402,16 +375,18 @@ export function MembersSections({
   Filtering & {
     group: GroupView
     /** Whether a member is a group that has none itself. */
-    skipped: (name: string) => boolean
+    empty: (name: string) => boolean
   }) {
   const count = list && !broken ? memberCount(list) : undefined
   return (
     <>
-      <ListedSection group={group} skipped={skipped} />
+      <ListedSection group={group} empty={empty} />
       <DrawnSection group={group} {...filtering} />
-      <Section title="全部成员" count={count}>
-        <Members list={list} broken={broken} />
-      </Section>
+      {!group.off && (
+        <Section title="全部成员" count={count}>
+          <Members list={list} broken={broken} />
+        </Section>
+      )}
     </>
   )
 }

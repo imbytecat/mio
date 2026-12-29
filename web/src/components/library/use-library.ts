@@ -1,4 +1,5 @@
 import { Code } from '@connectrpc/connect'
+import { arrayMove } from '@dnd-kit/sortable'
 import {
   useMutation,
   useMutationState,
@@ -14,7 +15,8 @@ import { complain } from '@/lib/complain'
 import { downloading, unavailable } from '@/lib/library'
 import { queries, queryClient } from '@/lib/query'
 import type { RuleSet, Source } from '@/lib/types'
-import { firstFew } from '@/lib/utils'
+import { useReorder } from '@/lib/use-reorder'
+import { firstFew, quotedFew } from '@/lib/utils'
 import { refreshInspection } from '@/store/editor'
 
 type Entry = Source | RuleSet
@@ -68,19 +70,50 @@ export async function saveEntry<T extends Entry>(
   }
 }
 
+/** Switches a source off for everyone who uses it, or on again. */
+export async function switchSource(source: Source, off: boolean) {
+  const { name, users } = source
+  try {
+    const now = await saveEntry(
+      queries.sources,
+      source,
+      (now) => api.updateSource(now.id, now.rev, { ...now, disabled: off }),
+      () => Promise.resolve(true),
+    )
+    libraryChanged('sources')
+    toast.success(`已${off ? '停用' : '启用'}“${name}”`, {
+      description: off && users.length > 0 && `${quotedFew(users, '个配置')}暂时不使用它的节点`,
+      ...(off && { action: { label: '撤销', onClick: () => void switchSource(now!, false) } }),
+    })
+  } catch (err) {
+    complain(err)
+  }
+}
+
 /** One of the libraries, and what can be done with its entries. */
 function useLibrary<T extends Entry>(
   key: Library,
-  list: UseQueryOptions<T[], Error, T[], string[]>,
+  entries: UseQueryOptions<T[], Error, T[], string[]>,
   update: (id: string) => Promise<T>,
   destroy: (id: string) => Promise<unknown>,
+  order: (ids: string[]) => Promise<unknown>,
 ) {
   const label = key === 'sources' ? '订阅' : '规则集'
+  const { reorder, inOrder } = useReorder([key], order)
   const library = useQuery({
-    ...list,
+    ...entries,
     staleTime: 0,
     refetchInterval: (q) =>
       q.state.data?.some((entry) => downloading(entry.state)) ? 1500 : 15_000,
+  })
+  const list = inOrder(library.data ?? [])
+  /** Has some of the entries be put in another order, for a SortableList. */
+  const sorting = (some: T[]) => ({
+    ids: some.map(({ id }) => id),
+    onMove: (from: number, to: number) => {
+      const place = (at: number) => list.indexOf(some[at]!)
+      reorder(arrayMove(list, place(from), place(to)).map(({ id }) => id))
+    },
   })
   const mutationKey = ['refresh', key]
   const refresh = useMutation({
@@ -88,7 +121,7 @@ function useLibrary<T extends Entry>(
     mutationFn: (ids: string[]) => Promise.all(ids.map((id) => update(id))),
     onSuccess: (updated) => {
       const byID = new Map(updated.map((entry) => [entry.id, entry]))
-      queryClient.setQueryData<T[]>(list.queryKey, (old) =>
+      queryClient.setQueryData<T[]>(entries.queryKey, (old) =>
         old?.map((entry) => byID.get(entry.id) ?? entry),
       )
       const failed = updated.filter(({ state }) => unavailable(state) || state.status === 'stale')
@@ -124,11 +157,17 @@ function useLibrary<T extends Entry>(
       complain(err)
     }
   }
-  return { library, refresh, refreshing, remove }
+  return { library, list, sorting, refresh, refreshing, remove }
 }
 
 export const useSources = () =>
-  useLibrary('sources', queries.sources, api.refreshSource, api.deleteSource)
+  useLibrary('sources', queries.sources, api.refreshSource, api.deleteSource, api.reorderSources)
 
 export const useRuleSets = () =>
-  useLibrary('rulesets', queries.ruleSets, api.refreshRuleSet, api.deleteRuleSet)
+  useLibrary(
+    'rulesets',
+    queries.ruleSets,
+    api.refreshRuleSet,
+    api.deleteRuleSet,
+    api.reorderRuleSets,
+  )

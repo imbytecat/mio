@@ -15,17 +15,26 @@ import { typeLabel } from '@/components/library/node'
 import { NodeFacts, NodeLines } from '@/components/library/node-list'
 import { RefreshAll } from '@/components/library/refresh-all'
 import { SourceSheet } from '@/components/library/source-sheet'
-import { StatusText, UsageBlock } from '@/components/library/source-status'
-import { useSources } from '@/components/library/use-library'
+import { StatusText, Usage } from '@/components/library/source-status'
+import { switchSource, useSources } from '@/components/library/use-library'
+import { UsedBy } from '@/components/library/used-by'
 import { Awaiting } from '@/components/ui/awaiting'
 import { Button } from '@/components/ui/button'
 import { DialogFor } from '@/components/ui/dialog'
 import { SearchInput } from '@/components/ui/input'
 import { Item, Items } from '@/components/ui/item'
-import { DropdownMenuItem, DropdownMenuSeparator, MoreMenu, Tooltip } from '@/components/ui/menu'
-import { Card, Empty, SectionHeader } from '@/components/ui/misc'
+import {
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  MoreMenu,
+  SwitchItem,
+  Tooltip,
+} from '@/components/ui/menu'
+import { Card, Empty, Off, SectionHeader } from '@/components/ui/misc'
 import { Page, Toolbar } from '@/components/ui/page'
+import { DRAGGED, Grip, SortableList, useRow } from '@/components/ui/sortable'
 import { useIntentOf } from '@/lib/intent'
+import { cacheOf } from '@/lib/library'
 import type { Source, SourceKind } from '@/lib/types'
 import { finds, formatCount } from '@/lib/utils'
 
@@ -48,6 +57,7 @@ function search({ src, form }: Entry, query: string): number[] | null {
 function Row({
   entry: { src, form },
   found,
+  sortable,
   busy,
   onOpen,
   onRefresh,
@@ -56,33 +66,37 @@ function Row({
   entry: Entry
   /** The nodes of it that a search found. */
   found: number[]
+  sortable: boolean
   busy: boolean
   onOpen: (node?: number) => void
   onRefresh: () => void
   onRemove: () => void
 }) {
   const remote = src.kind === 'subscription'
+  const off = Boolean(src.disabled)
   const only = alone(form)
+  const { row, grip, dragging } = useRow(src.id, !sortable)
   return (
     <Item
+      {...row}
+      className={dragging ? DRAGGED : ''}
+      lead={sortable && <Grip grip={grip} label={`调整“${src.name}”的顺序`} />}
       icon={remote ? GlobeIcon : ServerIcon}
+      dot={cacheOf(src, busy)}
       name={src.name}
+      off={off && <Off />}
       detail={
         only ? (
           <NodeFacts {...form.nodes[0]!.summary} />
         ) : (
-          <StatusText state={src.state} proxy={Boolean(src.proxy)} />
+          <StatusText state={src.state} proxy={Boolean(src.proxy)} busy={busy} />
         )
       }
-      aside={
-        <span title={src.users.join('、')}>
-          {src.users.length > 0 ? `用于 ${src.users.join('、')}` : '未使用'}
-        </span>
-      }
+      aside={<UsedBy entry={src} page="proxies" none="未使用" />}
       onOpen={() => onOpen()}
       actions={
         <>
-          {remote && (
+          {remote && !off && (
             <Tooltip content="立即更新">
               <Button
                 variant="ghost"
@@ -100,6 +114,7 @@ function Row({
               <PencilIcon />
               编辑
             </DropdownMenuItem>
+            <SwitchItem off={off} onSwitch={(off) => void switchSource(src, off)} />
             <DropdownMenuSeparator />
             <DropdownMenuItem destructive onSelect={onRemove}>
               <Trash2Icon />
@@ -109,11 +124,7 @@ function Row({
         </>
       }
     >
-      {src.state.usage && (
-        <div className="px-3 pb-3.5 sm:pr-4 sm:pl-16">
-          <UsageBlock state={src.state} />
-        </div>
-      )}
+      <Usage state={src.state} className={off ? 'opacity-50' : ''} />
       {!only && found.length > 0 && (
         <ul className="max-h-80 divide-y overflow-y-auto border-t bg-muted/20">
           {found.map((i) => {
@@ -123,7 +134,7 @@ function Row({
                 <button
                   type="button"
                   onClick={() => onOpen(i)}
-                  className="grid w-full min-w-0 gap-0.5 py-2 pr-4 pl-4 text-left outline-none hover:bg-muted focus-visible:bg-muted sm:pl-16"
+                  className="grid w-full min-w-0 gap-0.5 py-2 pr-4 pl-4 text-left outline-none hover:bg-muted focus-visible:bg-muted sm:pl-(--inset)"
                 >
                   <NodeLines summary={summary} />
                 </button>
@@ -143,19 +154,19 @@ const KINDS: { kind: SourceKind; title: string }[] = [
 
 /** The node library: every subscription and set of nodes, whichever profiles use them. */
 export function SourcesPage() {
-  const { library, refresh, refreshing, remove } = useSources()
+  const { library, list, sorting, refresh, refreshing, remove } = useSources()
   // The source being edited; null while adding one.
   const [sheet, setSheet] = useState<{ source: Source | null; node?: number | undefined } | null>(
     null,
   )
   const [inUse, setInUse] = useState<Source | null>(null)
   const [query, setQuery] = useState('')
-  const list = library.data ?? []
-  const entries = useMemo(
-    () => (library.data ?? []).map((src): Entry => ({ src, form: formOf(src) })),
+  const forms = useMemo(
+    () => new Map(library.data?.map((src) => [src, formOf(src)])),
     [library.data],
   )
-  const shown = entries.flatMap((entry) => {
+  const shown = list.flatMap((src) => {
+    const entry: Entry = { src, form: forms.get(src)! }
     const found = search(entry, query)
     return found ? [{ entry, found }] : []
   })
@@ -188,31 +199,41 @@ export function SourcesPage() {
               aria-label="搜索节点库"
               className="mr-auto min-w-40 flex-1 sm:max-w-xs"
             />
-            <RefreshAll entries={list.filter((s) => s.kind === 'subscription')} refresh={refresh} />
+            <RefreshAll
+              entries={list.filter((s) => s.kind === 'subscription' && !s.disabled)}
+              refresh={refresh}
+            />
             {add}
           </Toolbar>
           {KINDS.map(({ kind, title }) => {
             const rows = shown.filter(({ entry }) => entry.src.kind === kind)
-            const nodes = rows.reduce((n, { entry }) => n + entry.src.state.count, 0)
+            const nodes = rows
+              .filter(({ entry }) => !entry.src.disabled)
+              .reduce((n, { entry }) => n + entry.src.state.count, 0)
             return (
               rows.length > 0 && (
                 <section key={kind} className="grid grid-cols-1 gap-3">
                   <SectionHeader title={title} count={`${formatCount(nodes)} 个节点`} />
-                  <Items>
-                    {rows.map(({ entry, found }) => (
-                      <Row
-                        key={entry.src.id}
-                        entry={entry}
-                        found={found}
-                        busy={refreshing(entry.src)}
-                        onOpen={(node) => setSheet({ source: entry.src, node })}
-                        onRefresh={() => refresh.mutate([entry.src.id])}
-                        onRemove={() =>
-                          entry.src.users.length > 0 ? setInUse(entry.src) : void remove(entry.src)
-                        }
-                      />
-                    ))}
-                  </Items>
+                  <SortableList {...sorting(rows.map(({ entry }) => entry.src))}>
+                    <Items>
+                      {rows.map(({ entry, found }) => (
+                        <Row
+                          key={entry.src.id}
+                          entry={entry}
+                          found={found}
+                          sortable={rows.length > 1 && !query.trim()}
+                          busy={refreshing(entry.src)}
+                          onOpen={(node) => setSheet({ source: entry.src, node })}
+                          onRefresh={() => refresh.mutate([entry.src.id])}
+                          onRemove={() =>
+                            entry.src.users.length > 0
+                              ? setInUse(entry.src)
+                              : void remove(entry.src)
+                          }
+                        />
+                      ))}
+                    </Items>
+                  </SortableList>
                 </section>
               )
             )

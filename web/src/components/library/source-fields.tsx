@@ -14,7 +14,7 @@ import {
   type Errors,
   type SourceForm,
 } from './model'
-import { FilterFields, ForcedSettings, NamingFields } from './processing'
+import { FilterFields, ForcedSettings, NamingFields, type ByName } from './processing'
 
 interface Props {
   form: SourceForm
@@ -32,24 +32,34 @@ export function ProcessingFolds({
   form,
   errors,
   types,
+  byName,
   onChange,
 }: Props & {
   /** The protocols of the nodes. */
   types: string[]
+  byName?: ByName | undefined
 }) {
   const kept = useFilterText(form)
   return (
     <>
       <Fold
         title="筛选节点"
-        summary={kept || '按地区、关键词或协议'}
+        summary="按地区、关键词或协议"
+        set={kept}
         forceOpen={[errors.filter, errors.excludeFilter, errors.excludeType].some(Boolean)}
       >
-        <FilterFields value={form} onChange={onChange} types={types} errors={errors} />
+        <FilterFields
+          value={form}
+          onChange={onChange}
+          types={types}
+          errors={errors}
+          byName={byName}
+        />
       </Fold>
       <Fold
         title="修改名称"
-        summary={namingText(form) || '国旗、前后缀和文字替换'}
+        summary="国旗、前后缀和文字替换"
+        set={namingText(form)}
         forceOpen={errors.renames !== undefined}
       >
         <NamingFields value={form} onChange={onChange} errors={errors}>
@@ -58,7 +68,7 @@ export function ProcessingFolds({
           </Field>
         </NamingFields>
       </Fold>
-      <Fold title="连接参数" summary={forcedText(form) || 'UDP、TCP Fast Open 等'}>
+      <Fold title="连接参数" summary="UDP、TCP Fast Open 等" set={forcedText(form)}>
         <ForcedSettings value={form} onChange={onChange} settings={LIBRARY_SETTABLE} />
       </Fold>
     </>
@@ -69,7 +79,8 @@ export function DownloadFold({ form, errors, onChange }: Props) {
   return (
     <Fold
       title="下载设置"
-      summary={downloadText(form) || '代理和请求头'}
+      summary="代理和请求头"
+      set={downloadText(form)}
       forceOpen={errors.proxy !== undefined || errors.headers !== undefined}
     >
       <Field

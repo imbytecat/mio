@@ -21,6 +21,8 @@ import { useState, type ComponentProps, type ReactNode } from 'react'
 
 import { cn } from '@/lib/utils'
 
+import { useHold } from './dialog'
+
 interface RowIds {
   /** What each row says. */
   texts: string[]
@@ -90,6 +92,8 @@ export function SortableList({
   children: ReactNode
 }) {
   const [dragged, setDragged] = useState(-1)
+  // Escape puts the row back, and that is all.
+  useHold(dragged >= 0)
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
