@@ -1,4 +1,5 @@
 // The script of a source: what it can start from, and the params it asks for.
+import type { SourceForm } from './model'
 
 const ABOUT = `// content：下载的内容
 // params：脚本参数，例如用户名和密码
@@ -48,7 +49,18 @@ export const DATA_EXAMPLE = `${ABOUT}function main(content, params) {
 export const isSecret = (name: string): boolean =>
   /pass|pwd|psk|secret|token|key|auth|credential|cookie|密码|密钥|口令|令牌/i.test(name)
 
-/** The params to fill in: those a script asks for, in its order, and what is left from another one. */
-export const paramsOf = (asked: string[], filled: Record<string, string>): string[] => [
-  ...new Set([...asked, ...Object.keys(filled).filter((name) => filled[name])]),
-]
+/**
+ * The params to fill in, which are those a script asks for, in its order, and the `unused` ones that
+ * are left from another script. It `asked` for some the last time nothing was wrong with it, before
+ * which nobody knows what it has no use for, and may be `asking` for more by now.
+ */
+export function paramsOf(
+  { script, params }: Pick<SourceForm, 'script' | 'params'>,
+  asked: string[] | null,
+  asking: string[] = [],
+): { names: string[]; unused: string[] } {
+  if (!script.trim()) return { names: [], unused: [] }
+  const known = Object.keys(params)
+  const names = [...new Set([...(asked ?? known), ...asking])]
+  return { names, unused: known.filter((name) => params[name] && !names.includes(name)) }
+}

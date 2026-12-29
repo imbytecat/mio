@@ -1,4 +1,4 @@
-import { useId, useMemo, useState, type ChangeEvent } from 'react'
+import { Fragment, useId, useMemo, useState, type ChangeEvent } from 'react'
 
 import { CodeEditor, type LineDiagnostic } from '@/components/code-editor'
 import { Button } from '@/components/ui/button'
@@ -58,9 +58,11 @@ export function ScriptFold({
 }) {
   const { script, params } = form
   // What it asked for the last time nothing was wrong with it, as it may not get that far now.
-  const [asked, setAsked] = useState<string[]>([])
+  const [asked, setAsked] = useState<string[] | null>(null)
   if (ran && !ran.error && String(ran.params) !== String(asked)) setAsked(ran.params)
-  const names = script.trim() ? paramsOf([...asked, ...(ran?.params ?? [])], params) : []
+  const { names, unused } = paramsOf(form, asked, ran?.params)
+  const setParam = (name: string, value: string) =>
+    onChange({ params: { ...params, [name]: value } })
   const { error, line = 0 } = problem ?? {}
   const diagnostics = useMemo<LineDiagnostic[]>(
     () => (error && line ? [{ line, level: 'error', message: error }] : NONE),
@@ -107,16 +109,42 @@ export function ScriptFold({
           />
         </div>
       </Field>
-      {names.length > 0 && (
-        <Field group label="脚本参数">
+      {names.length + unused.length > 0 && (
+        <Field
+          group
+          label="脚本参数"
+          hint={
+            <>
+              根据脚本中的 <code className="font-mono">params.名称</code> 自动列出
+            </>
+          }
+        >
           <div className="grid grid-cols-[fit-content(40%)_minmax(0,1fr)] items-center gap-x-3 gap-y-2">
             {names.map((name) => (
               <Param
                 key={name}
                 name={name}
                 value={params[name] ?? ''}
-                onChange={(value) => onChange({ params: { ...params, [name]: value } })}
+                onChange={(value) => setParam(name, value)}
               />
+            ))}
+            {unused.map((name) => (
+              <Fragment key={name}>
+                <span className="font-mono text-[12.5px] wrap-anywhere text-muted-foreground">
+                  {name}
+                </span>
+                <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+                  脚本未使用
+                  <Button
+                    size="xs"
+                    variant="ghost"
+                    aria-label={`移除“${name}”`}
+                    onClick={() => setParam(name, '')}
+                  >
+                    移除
+                  </Button>
+                </div>
+              </Fragment>
             ))}
           </div>
         </Field>

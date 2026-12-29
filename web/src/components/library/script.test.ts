@@ -28,10 +28,21 @@ describe('the examples of scripts', () => {
 })
 
 describe('the params of a script', () => {
-  it('come in the order it asks for them, with those left from another one', () => {
-    const filled = { token: 'x', password: 'x', old: '' }
-    expect(paramsOf(['username', 'password'], filled)).toEqual(['username', 'password', 'token'])
-    expect(paramsOf([], {})).toEqual([])
+  const form = { script: 'function main() {}', params: { password: 'x', old: 'x', emptied: '' } }
+
+  it('are those it asks for, in its order, beside what is left from another one', () => {
+    const asked = ['username', 'password']
+    expect(paramsOf(form, asked)).toEqual({ names: asked, unused: ['old'] })
+    // It may fail before it gets to all of them.
+    const names = [...asked, 'token']
+    expect(paramsOf(form, asked, ['token'])).toEqual({ names, unused: ['old'] })
+    expect(paramsOf({ ...form, script: ' ' }, asked)).toEqual({ names: [], unused: [] })
+  })
+
+  it('may all be in use until it ran', () => {
+    const names = ['password', 'old', 'emptied']
+    expect(paramsOf(form, null)).toEqual({ names, unused: [] })
+    expect(paramsOf(form, null, ['token'])).toEqual({ names: [...names, 'token'], unused: [] })
   })
 
   it('are hidden where they are secret', () => {
