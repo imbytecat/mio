@@ -14,7 +14,9 @@ export function composing(e: KeyboardEvent | KeyPress): boolean {
 function isTyping(target: EventTarget | null): boolean {
   return (
     target instanceof HTMLElement &&
-    target.closest('input, textarea, select, [contenteditable="true"], .cm-editor') !== null
+    target.closest(
+      'input:not([type="checkbox"]), textarea, select, [contenteditable="true"], .cm-editor',
+    ) !== null
   )
 }
 

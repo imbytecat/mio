@@ -1,17 +1,27 @@
-import { Command as C, defaultFilter } from 'cmdk'
+import { Command as C, useCommandState } from 'cmdk'
 import { SearchIcon } from 'lucide-react'
 import type { ComponentProps } from 'react'
 
-import { cn } from '@/lib/utils'
+import { cn, finds } from '@/lib/utils'
 
-/** An item with keywords is found by those: what tells it from the others is not on the screen. */
-const byKeywords: typeof defaultFilter = (value, search, keywords) =>
-  defaultFilter(keywords?.length ? keywords.join(' ') : value, search)
+/**
+ * How well an item fits a search: not at all unless every word is there, and best when a text begins
+ * with it. One with keywords is found by those, as what tells it from the others is not on the screen.
+ */
+export function fits(value: string, search: string, keywords: string[] = []): number {
+  const texts = keywords.length > 0 ? keywords : [value]
+  if (!finds(search, ...texts)) return 0
+  const start = search.trim().toLowerCase()
+  return texts.some((text) => text.toLowerCase().startsWith(start)) ? 1 : 0.5
+}
+
+/** What is typed, for something in the Command around it. */
+export const useSearch = () => useCommandState((s) => s.search)
 
 export function Command({ className, ...props }: ComponentProps<typeof C>) {
   return (
     <C
-      filter={byKeywords}
+      filter={fits}
       className={cn(
         'flex h-full w-full flex-col overflow-hidden rounded-lg bg-popover text-popover-foreground',
         className,

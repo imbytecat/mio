@@ -1,6 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
 import {
-  FileTextIcon,
   ListPlusIcon,
   MonitorSmartphoneIcon,
   MoonIcon,
@@ -12,12 +11,14 @@ import {
   Undo2Icon,
   WaypointsIcon,
 } from 'lucide-react'
-import type { ReactNode } from 'react'
+import { createElement, type ReactNode } from 'react'
 import { toast } from 'sonner'
 import { navigate } from 'wouter/use-browser-location'
 import { create } from 'zustand'
 
-import { kindOf, providersOf } from '@/components/library/model'
+import { iconOf, providersOf } from '@/components/library/model'
+import { ProfileBadge } from '@/components/profiles/profile-badge'
+import { iconOf as setIcon } from '@/components/rulesets/model'
 import {
   Command,
   CommandEmpty,
@@ -25,15 +26,16 @@ import {
   CommandInput,
   CommandItem,
   CommandList,
+  useSearch,
 } from '@/components/ui/command'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { Kbd } from '@/components/ui/input'
-import { namedItems } from '@/lib/config'
+import { isOff, namedItems, switchedOff } from '@/lib/config'
 import { request, type Intent } from '@/lib/intent'
 import { LIBRARY_PAGES, MANAGE_PAGE, PAGES, SETTINGS_PAGES, type Page } from '@/lib/pages'
 import { queries } from '@/lib/query'
 import { cycleTheme, type Theme } from '@/lib/theme'
-import { modKey } from '@/lib/utils'
+import { finds, modKey } from '@/lib/utils'
 import { redo, undo, useDirty, useDoc, useEditor } from '@/store/editor'
 
 import { openPublish } from './publish-dialog'
@@ -103,6 +105,21 @@ const pageEntries = (pages: Page[], base = '', hint?: string): Entry[] =>
     run: () => go(path ? `${base}/${path}` : base),
   }))
 
+/** Too many to list them before something is typed. */
+function Nodes({ base }: { base: string }) {
+  const search = useSearch()
+  const nodes = useEditor((s) => s.inspection?.nodes) ?? []
+  const off = switchedOff(useEditor((s) => s.inspection?.off) ?? [])
+  if (search.trim() === '') return null
+  const found = [...nodes, ...off].flatMap(({ name, provider }, i): Entry[] => {
+    if (!finds(search, name, provider)) return []
+    const hint = [provider, i >= nodes.length && '已停用'].filter(Boolean).join(' · ')
+    const run = () => go(`${base}/proxies`, { kind: 'proxy', name, source: provider })
+    return [{ id: `node:${i}`, label: name, hint, icon: <ServerIcon />, run }]
+  })
+  return <Group heading="节点" entries={found.slice(0, 30)} />
+}
+
 function Entries({ editing }: { editing: boolean }) {
   const profileId = useEditor((s) => s.profileId)
   const doc = useDoc()
@@ -161,20 +178,24 @@ function Entries({ editing }: { editing: boolean }) {
     },
   ]
   const contents: Entry[] = [
-    ...namedItems(doc, 'proxy-groups').map(({ name }) => ({
+    ...namedItems(doc, 'proxy-groups').map(({ name, node }) => ({
       id: `group:${name}`,
       label: name,
-      hint: '策略组',
+      hint: isOff(node) ? '策略组 · 已停用' : '策略组',
       icon: <WaypointsIcon />,
       run: () => go(`${base}/groups`, { kind: 'group', name }),
     })),
-    ...providersOf(doc).map((p) => ({
-      id: `provider:${p.name}`,
-      label: p.name,
-      hint: kindOf(p, library) === 'nodes' ? '自建节点' : '订阅',
-      icon: <ServerIcon />,
-      run: () => go(`${base}/proxies`, { kind: 'proxy-provider', name: p.name }),
-    })),
+    ...providersOf(doc).map(({ id, name, node }) => {
+      const source = library?.find((s) => s.id === id)
+      const kind = source?.kind === 'nodes' ? '自建节点' : '订阅'
+      return {
+        id: `provider:${name}`,
+        label: name,
+        hint: isOff(node) || source?.disabled ? `${kind} · 已停用` : kind,
+        icon: createElement(iconOf(source)),
+        run: () => go(`${base}/proxies`, { kind: 'proxy-provider', name }),
+      }
+    }),
   ]
   return (
     <>
@@ -201,14 +222,15 @@ function Entries({ editing }: { editing: boolean }) {
         ]}
       />
       {profileId && <Group heading="当前配置" entries={contents} />}
+      {profileId && <Nodes base={base} />}
       <Group
         heading="规则库"
-        entries={ruleSets.map(({ id, name }) => ({
-          id: `ruleset:${id}`,
-          label: name,
+        entries={ruleSets.map((set) => ({
+          id: `ruleset:${set.id}`,
+          label: set.name,
           hint: '规则集',
-          icon: <FileTextIcon />,
-          run: () => go('/rulesets', { kind: 'ruleset', id }),
+          icon: createElement(setIcon(set)),
+          run: () => go('/rulesets', { kind: 'ruleset', id: set.id }),
         }))}
       />
       <Group
@@ -218,7 +240,7 @@ function Entries({ editing }: { editing: boolean }) {
           .map(({ id, name }) => ({
             id: `profile:${id}`,
             label: name,
-            icon: <FileTextIcon />,
+            icon: <ProfileBadge name={name} active={false} className="size-4 rounded text-[9px]" />,
             run: () => go(`/p/${id}`),
           }))}
       />
@@ -236,7 +258,7 @@ export function Palette({ editing }: { editing: boolean }) {
       >
         <DialogTitle className="sr-only">搜索页面和操作</DialogTitle>
         <Command loop>
-          <CommandInput placeholder="搜索页面、操作、策略组、订阅…" autoFocus />
+          <CommandInput placeholder="搜索页面、操作、策略组、节点…" autoFocus />
           <CommandList className="max-h-[56dvh]">
             <CommandEmpty>没有找到</CommandEmpty>
             <Entries editing={editing} />

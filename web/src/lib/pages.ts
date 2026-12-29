@@ -56,12 +56,32 @@ export const PROFILE_PAGES: Page[] = [
 
 /** The settings of a profile that work as they are for most. */
 export const ADVANCED_PAGES: Page[] = [
-  { path: 'dns', label: 'DNS', icon: GlobeIcon, form: true },
+  {
+    path: 'dns',
+    label: 'DNS',
+    icon: GlobeIcon,
+    keywords: ['nameserver', 'fake-ip', 'fallback'],
+    form: true,
+  },
   {
     path: 'general',
     label: '通用设置',
     icon: SlidersHorizontalIcon,
-    keywords: ['general', 'port', '端口', 'tun', 'sniffer', '域名嗅探', 'hosts', 'geo'],
+    keywords: [
+      'general',
+      'port',
+      '端口',
+      'lan',
+      '局域网',
+      'ipv6',
+      'tun',
+      'sniffer',
+      '域名嗅探',
+      'hosts',
+      'geo',
+      'external-controller',
+      '外部控制器',
+    ],
     form: true,
   },
   { path: 'yaml', label: 'YAML 编辑器', icon: CodeIcon, keywords: ['yaml', 'source'] },

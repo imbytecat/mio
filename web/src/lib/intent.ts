@@ -16,7 +16,8 @@ export type Intent =
   | { kind: 'rule-provider'; name: string }
   /** Where the profile uses an entry of the library. */
   | { kind: 'use-of'; id: string }
-  | { kind: 'proxy'; name: string }
+  /** A node, of `proxies` when no source is given. */
+  | { kind: 'proxy'; name: string; source?: string }
   /** The row of a setting, or its line when the form has none for it. */
   | { kind: 'setting'; path: Path; line?: number | undefined }
   | { kind: 'line'; line: number }
