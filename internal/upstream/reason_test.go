@@ -45,7 +45,7 @@ func TestReasons(t *testing.T) {
 		{dead + "/x?token=secret", "", "无法连接：连接被拒绝"},
 		{plain.URL + "/again?token=secret", "", "无法连接：重定向次数过多"},
 		{plain.URL + "/gone?token=secret", "", "无法连接：连接被中断"},
-		{strings.Replace(plain.URL, "http:", "https:", 1) + "/x?token=secret", "", "无法连接：服务器没有使用 HTTPS，请检查地址是否应以 http:// 开头"},
+		{strings.Replace(plain.URL, "http:", "https:", 1) + "/x?token=secret", "", "无法连接：服务器未使用 HTTPS，请检查地址是否应以 http:// 开头"},
 		{secure.URL + "/x?token=secret", "", "无法连接：证书不受信任"},
 		{"http://sub.invalid/x?token=secret", dead, "无法连接代理：连接被拒绝"},
 		{"https://sub.invalid/x?token=secret", dead, "无法连接代理：连接被拒绝"},

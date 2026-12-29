@@ -43,8 +43,8 @@ export function RuleGroupDialog({
           {!group && (
             <DialogDescription>
               {taking > 0 &&
-                `这条规则${taking > 1 ? `和后面的 ${formatCount(taking - 1)} 条` : ''}会放进分组。`}
-              只用来整理规则，不影响匹配。
+                `此规则${taking > 1 ? `及其后的 ${formatCount(taking - 1)} 条` : ''}将加入分组。`}
+              仅用于整理规则，不影响匹配。
             </DialogDescription>
           )}
         </DialogHeader>

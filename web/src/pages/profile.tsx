@@ -44,7 +44,7 @@ const HistoryPage = lazy(() => import('./history').then((m) => ({ default: m.His
 function Missing({ id }: { id: string }) {
   useEffect(() => {
     const { profileId, name } = useEditor.getState()
-    if (profileId === id) toast(`“${name}”已在其他地方删除`)
+    if (profileId === id) toast(`“${name}”已在其他位置删除`)
     forgetProfile(id)
     navigate('/', { replace: true })
   }, [id])
@@ -68,7 +68,7 @@ function useFreshDraft(id: string) {
 function NothingReadable() {
   return (
     <Empty className="h-full" icon={<CodeIcon />} title="暂时无法显示">
-      YAML 修复后，这里会显示配置的内容。
+      YAML 修复后将显示配置内容。
     </Empty>
   )
 }
@@ -119,7 +119,7 @@ export function ProfileRoutes({ id }: { id: string }) {
     let cancelled = false
     const show = async () => {
       if (from === p.id) {
-        if (await syncProfile(snapshot)) toast('配置已在其他地方修改，已载入最新内容', undoable())
+        if (await syncProfile(snapshot)) toast('配置已在其他位置修改，已载入最新内容', undoable())
         return
       }
       // Save what is pending for the profile we are leaving first.

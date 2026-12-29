@@ -39,7 +39,7 @@ export function SubRulesSheet({
     <SheetContent className="max-w-2xl">
       <SheetLayout
         title="子规则"
-        description="符合条件的连接先匹配子规则，都不匹配时继续匹配后面的规则"
+        description="符合条件的连接先匹配子规则，均未命中时继续匹配后续规则"
         bodyClassName="grid grid-cols-1 content-start gap-4"
       >
         {lists.map((list) => (
@@ -78,7 +78,7 @@ function List({ list: { name, entries, users, node } }: { list: SubRules }) {
         </Button>
       </div>
       {rules.length === 0 ? (
-        <p className="px-3 py-3 text-sm text-muted-foreground">还没有规则</p>
+        <p className="px-3 py-3 text-sm text-muted-foreground">暂无规则</p>
       ) : (
         <ol>
           {rules.slice(0, shown).map((rule) => {

@@ -79,7 +79,7 @@ export function HistoryPage() {
   )
 
   if (!versions.data) return <Awaiting of={versions} className="h-full" />
-  if (!selected) return <Empty icon={<HistoryIcon />} title="还没有发布过" className="h-full" />
+  if (!selected) return <Empty icon={<HistoryIcon />} title="尚未发布" className="h-full" />
 
   const text = body.data
   const base = compare === 'draft' ? text : previous ? previousBody.data : ''
@@ -127,12 +127,12 @@ export function HistoryPage() {
           </div>
           <Segmented
             size="sm"
-            aria-label="和哪一版对比"
+            aria-label="对比版本"
             value={compare}
             onChange={setCompare}
             options={[
-              { value: 'previous', label: '对比上一版' },
-              { value: 'draft', label: '对比现在的内容' },
+              { value: 'previous', label: '与上一版对比' },
+              { value: 'draft', label: '与当前内容对比' },
             ]}
           />
           <div className="flex items-center gap-1">
@@ -143,7 +143,7 @@ export function HistoryPage() {
               disabled={text === undefined || isDraft}
             >
               <ArchiveRestoreIcon />
-              恢复这个版本
+              恢复此版本
             </Button>
             <Tooltip content="复制">
               <Button

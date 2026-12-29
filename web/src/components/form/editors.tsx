@@ -150,14 +150,14 @@ export function ListEditor({
       {empty && fallback.length > 0 && (
         <div className="border-b px-3 py-2 last:border-b-0">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs text-muted-foreground">以下是默认值，添加后会替换它们</span>
+            <span className="text-xs text-muted-foreground">以下为默认值，添加后将被替换</span>
             {!disabled && (
               <button
                 type="button"
                 onClick={() => onChange(fallback)}
                 className="rounded px-1.5 py-0.5 text-xs text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/40"
               >
-                在默认值上修改
+                基于默认值修改
               </button>
             )}
           </div>
@@ -304,7 +304,7 @@ export function MapEditor({
               <LineInput
                 value={key}
                 disabled={disabled}
-                aria-label={`第 ${i + 1} 项的匹配`}
+                aria-label={`第 ${i + 1} 项的匹配条件`}
                 onCommit={(text) => {
                   if (!text) onRemove(key)
                   else if (!taken(text)) onRename(key, text)
@@ -348,7 +348,7 @@ export function MapEditor({
               }}
               placeholder={keyPlaceholder}
               spellCheck={false}
-              aria-label="新的匹配"
+              aria-label="新匹配条件"
               className={cn(plain, 'sm:h-9')}
             />
             <input
@@ -358,7 +358,7 @@ export function MapEditor({
               onBlur={add}
               placeholder={valuePlaceholder}
               spellCheck={false}
-              aria-label="新的值"
+              aria-label="新值"
               className={cn(plain, 'sm:h-9')}
             />
           </Pair>

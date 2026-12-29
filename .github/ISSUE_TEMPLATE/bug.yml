@@ -1,22 +1,22 @@
-name: 问题
-description: 有地方出错，或和说明不一致
+name: 问题反馈
+description: 功能异常，或与文档不一致
 labels: [bug]
 body:
   - type: textarea
     attributes:
-      label: 发生了什么
-      description: 写明怎样操作、看到了什么，以及应该是什么样。截图、配置和日志中的密码、订阅链接和设备链接请先删掉。
+      label: 问题描述
+      description: 请说明操作步骤、实际结果和预期结果。提交前请移除截图、配置和日志中的密码、订阅链接和设备链接。
     validations:
       required: true
   - type: textarea
     attributes:
       label: 系统信息
-      description: 在“设置 → 系统信息”中复制。打不开面板时，写明版本和安装方式。
+      description: 在“设置 → 系统信息”中复制。无法打开面板时，请注明版本和安装方式。
       render: text
     validations:
       required: true
   - type: textarea
     attributes:
       label: 日志
-      description: “设置 → 日志”中相关的几行，也可以用 docker compose logs mio 查看。
+      description: “设置 → 日志”中的相关内容，也可运行 docker compose logs mio 查看。
       render: text

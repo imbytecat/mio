@@ -26,7 +26,7 @@ const namesOf = (things: { name: string }[]) => things.map((t) => t.name)
 /** What there is to say of the groups a source joined, or did not. */
 function joinedText(joined: string[], groups: GroupView[]): string {
   if (joined.length > 0) return `已加入策略组${quotedFew(joined, '个')}`
-  return groups.some((g) => g.all) ? '' : '还没有策略组使用它，请在“策略组”中加入'
+  return groups.some((g) => g.all) ? '' : '暂无策略组使用，请在“策略组”中添加'
 }
 
 /** Has the profile use sources; tells what there is to say of that, or undefined when it could not. */
@@ -41,9 +41,9 @@ export function takeSources(sources: Source[]): string | undefined {
 
 /** Puts a source in the place of one that is missing. */
 export function assign({ key, name }: Provider, src: Source) {
-  const label = `将“${name}”换成“${src.name}”`
+  const label = `将“${name}”更换为“${src.name}”`
   if (change(label, (d, shared) => assignSource(d, shared, key, src)))
-    toast.success(`“${name}”现在使用“${src.name}”`)
+    toast.success(`“${name}”已更换为“${src.name}”`)
 }
 
 /** Switches a source off in the profile, or on again, which its entry in the library may still be. */
@@ -56,7 +56,7 @@ export const switchUse = ({ key, name }: Provider, off: boolean, source?: Source
       const node = findKeyed(d, 'proxy-providers', key)?.node
       if (node) setOff(node, off)
     },
-    off ? '节点库和其他配置不变' : source?.disabled ? '它在节点库中仍是停用的' : '',
+    off ? '不影响节点库和其他配置' : source?.disabled ? '来源在节点库中仍处于停用状态' : '',
   )
 
 /** What a profile leaves a node of a source out by. */
@@ -89,10 +89,10 @@ export async function drop({ key, name }: Provider) {
       title: `从配置中移除“${name}”？`,
       description: (
         <>
-          {users.length > 0 && `策略组${quotedFew(namesOf(users), '个')}会同时移除它。`}
+          {users.length > 0 && `将同时从策略组${quotedFew(namesOf(users), '个')}中移除。`}
           {emptied.length > 0 && (
             <span className="mt-2 block text-warning">
-              {quotedFew(namesOf(emptied), '个策略组')}会没有任何节点。
+              {quotedFew(namesOf(emptied), '个策略组')}将没有任何节点。
             </span>
           )}
           {named.length > 0 && (
@@ -113,7 +113,7 @@ export async function drop({ key, name }: Provider) {
   })
   if (edited && found)
     toast.success(`已从配置中移除“${name}”`, {
-      description: '节点库和其他配置不变。',
+      description: '不影响节点库和其他配置。',
       ...undoable(),
     })
 }

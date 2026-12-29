@@ -47,7 +47,7 @@ func readMRS(raw []byte) (*List, error) {
 	_, payload := mrsVector(data[13:], 1) // reserved header extension
 	switch {
 	case kind > mrsIPCIDR:
-		return nil, errors.New("MRS 规则集只能是域名或 IP 段")
+		return nil, errors.New("MRS 规则集仅支持域名或 IP 段")
 	case len(payload) == 0 || payload[0] != mrsVersion:
 		return nil, errMRS
 	case kind == mrsIPCIDR:

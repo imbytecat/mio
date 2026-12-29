@@ -341,7 +341,7 @@ func checkCA(n Node) error {
 		}
 	}
 	if kept == "" {
-		return about("ca", errors.New("ca 里没有可用的证书，应为 PEM 格式的文本"))
+		return about("ca", errors.New("ca 中没有可用的证书，应为 PEM 格式的文本"))
 	}
 	n["ca"] = strings.TrimSpace(kept)
 	return nil

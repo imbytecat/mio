@@ -72,7 +72,7 @@ func TestBackupAndRestore(t *testing.T) {
 	resp, body := f.raw("POST", "/api/backup", []byte("not a database"))
 	var failure struct{ Message string }
 	json.Unmarshal(body, &failure)
-	if resp.StatusCode != http.StatusBadRequest || failure.Message != "这不是 Mio 的备份文件" {
+	if resp.StatusCode != http.StatusBadRequest || failure.Message != "该文件不是 Mio 的备份" {
 		t.Fatalf("bad restore: %d %s", resp.StatusCode, body)
 	}
 
@@ -100,7 +100,7 @@ func TestRestoreTakesLargeFiles(t *testing.T) {
 	f := newFixture(t)
 	f.login()
 	resp, body := f.raw("POST", "/api/backup", bytes.Repeat([]byte("x"), 20<<20))
-	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(string(body), "这不是 Mio 的备份文件") {
+	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(string(body), "该文件不是 Mio 的备份") {
 		t.Errorf("20 MB upload: %d %s", resp.StatusCode, body)
 	}
 }

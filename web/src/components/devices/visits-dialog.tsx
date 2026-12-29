@@ -22,7 +22,7 @@ export function VisitsDialog({ device }: { device: Device }) {
   })
   let body: ReactNode
   if (!visits.data) body = <Awaiting of={visits} className="py-16" />
-  else if (visits.data.length === 0) body = <Empty icon={<HistoryIcon />} title="还没有访问记录" />
+  else if (visits.data.length === 0) body = <Empty icon={<HistoryIcon />} title="暂无访问记录" />
   else
     body = (
       <ul className="divide-y">

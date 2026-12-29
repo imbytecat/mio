@@ -69,10 +69,10 @@ export function spoken(
   return {
     screenReaderInstructions: { draggable },
     announcements: {
-      onDragStart: ({ active }) => `已拿起第 ${place(active)} 项`,
-      onDragOver: ({ over }) => (over ? `移到第 ${place(over)} 位` : undefined),
-      onDragEnd: ({ over }) => (over ? `已放到第 ${place(over)} 位` : '已放回原处'),
-      onDragCancel: () => '已取消，放回原处',
+      onDragStart: ({ active }) => `已拾取第 ${place(active)} 项`,
+      onDragOver: ({ over }) => (over ? `移动到第 ${place(over)} 位` : undefined),
+      onDragEnd: ({ over }) => (over ? `已放置到第 ${place(over)} 位` : '已放回原位'),
+      onDragCancel: () => '已取消，放回原位',
     },
   }
 }
@@ -101,7 +101,7 @@ export function SortableList({
   return (
     <DndContext
       sensors={sensors}
-      accessibility={spoken(ids, '按空格键拿起，用方向键移动，再按空格键放下，按 Esc 键取消。')}
+      accessibility={spoken(ids, '按空格键拾取，使用方向键移动，再按空格键放置，按 Esc 键取消。')}
       collisionDetection={closestCenter}
       modifiers={[restrictToVerticalAxis, ...(overlay ? [] : [restrictToParentElement])]}
       onDragStart={({ active }) => setDragged(ids.indexOf(String(active.id)))}

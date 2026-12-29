@@ -131,7 +131,7 @@ func aboutLink(link string) string {
 	address, _, _ := strings.Cut(link, "#")
 	address, query, _ := strings.Cut(address, "?")
 	if query != "" || withoutLogin(address) != address {
-		return "的链接有参数或账号，请确认不是密码或令牌"
+		return "的链接包含参数或账号，请确认其中没有密码或令牌"
 	}
 	_, address, _ = strings.Cut(address, "://")
 	host, path, _ := strings.Cut(address, "/")

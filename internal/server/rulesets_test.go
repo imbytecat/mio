@@ -45,11 +45,11 @@ func TestRuleLibrary(t *testing.T) {
 	}{
 		{&v1.RuleSetSpec{Name: "广告", Kind: manualSet, Text: "a.com"}, connect.CodeAlreadyExists, "规则库中已有同名的规则集"},
 		{&v1.RuleSetSpec{Key: cn.Spec.Key, Name: "x", Kind: manualSet, Text: "a.com"}, connect.CodeAlreadyExists, "规则库中已有相同的 ID"},
-		{&v1.RuleSetSpec{Key: "a,b", Name: "x", Kind: manualSet, Text: "a.com"}, connect.CodeInvalidArgument, "ID 只能使用英文字母、数字"},
+		{&v1.RuleSetSpec{Key: "a,b", Name: "x", Kind: manualSet, Text: "a.com"}, connect.CodeInvalidArgument, "ID 仅支持英文字母、数字"},
 		{&v1.RuleSetSpec{Name: "x", Kind: remoteSet, Url: "ftp://x"}, connect.CodeInvalidArgument, "http:// 或 https://"},
-		{&v1.RuleSetSpec{Name: "x", Kind: manualSet, Text: "\n# 空\n"}, connect.CodeInvalidArgument, "没有可以使用的规则"},
+		{&v1.RuleSetSpec{Name: "x", Kind: manualSet, Text: "\n# 空\n"}, connect.CodeInvalidArgument, "没有可用的规则"},
 		{&v1.RuleSetSpec{Name: "x", Kind: manualSet, Text: " "}, connect.CodeInvalidArgument, "至少添加一条规则"},
-		{&v1.RuleSetSpec{Name: "x", Kind: manualSet, Text: "USER-AGENT,Foo*"}, connect.CodeInvalidArgument, "没有可以使用的规则：不支持按 User-Agent 匹配"},
+		{&v1.RuleSetSpec{Name: "x", Kind: manualSet, Text: "USER-AGENT,Foo*"}, connect.CodeInvalidArgument, "没有可用的规则：不支持按 User-Agent 匹配"},
 		{&v1.RuleSetSpec{Name: "x", Kind: 999}, connect.CodeInvalidArgument, "来源类型"},
 		{nil, connect.CodeInvalidArgument, "缺少规则集"},
 	} {
@@ -121,7 +121,7 @@ rules:
 	edited.Name = "国内 IP"
 	fail(f, f.UpdateRuleSet, &v1.UpdateRuleSetRequest{Id: manual.Id, Rev: manual.Rev, Spec: edited}, connect.CodeAlreadyExists)
 	err := fail(f, f.DeleteRuleSet, &v1.DeleteRuleSetRequest{Id: manual.Id}, connect.CodeFailedPrecondition)
-	if err.Message() != "“家里”正在使用它，请先移除并发布" {
+	if err.Message() != "“家里”正在使用，请先从中移除并发布" {
 		t.Errorf("delete in use: %v", err)
 	}
 	// A profile using a set the library does not have cannot be published.
@@ -256,7 +256,7 @@ rules:
 			t.Errorf("draft lacks %q:\n%s", want, p.Draft)
 		}
 	}
-	if got := logged(t, "已将配置中的规则移到规则库"); got["created"] != "1" || got["reused"] != "0" {
+	if got := logged(t, "已将配置中的规则移至规则库"); got["created"] != "1" || got["reused"] != "0" {
 		t.Errorf("logged: %v", got)
 	}
 	// In a draft, comments are only comments.
@@ -360,7 +360,7 @@ rules:
 			t.Errorf("draft lacks %q:\n%s", want, p.Draft)
 		}
 	}
-	if got := logged(t, "已将配置中的节点移到节点库"); got["created"] != "2" || got["reused"] != "0" {
+	if got := logged(t, "已将配置中的节点移至节点库"); got["created"] != "2" || got["reused"] != "0" {
 		t.Errorf("logged: %v", got)
 	}
 	ins := f.inspect(p.Draft)

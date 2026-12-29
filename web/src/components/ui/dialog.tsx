@@ -158,7 +158,7 @@ function Contents({
         <div className="grid gap-4 p-5">
           <DialogHeader>
             <DialogTitle>内容无法显示</DialogTitle>
-            <DialogDescription>已保存的内容不受影响，可以重试或返回。</DialogDescription>
+            <DialogDescription>已保存的内容不受影响，可重试或返回。</DialogDescription>
             <p className="font-mono text-xs break-words text-muted-foreground">{message}</p>
           </DialogHeader>
           <DialogFooter>

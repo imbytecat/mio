@@ -27,9 +27,9 @@ func (t *tools) guide(context.Context, auth.MCPKey, struct{}) ([]string, error) 
 
 type getConfigArg struct {
 	textArg
-	Search string `json:"search,omitempty" jsonschema:"只返回含有这段文字的行和它们的行号，不区分大小写"`
-	Offset int    `json:"offset,omitempty" jsonschema:"从第几行开始，默认从第 1 行"`
-	Limit  int    `json:"limit,omitempty" jsonschema:"最多返回多少行，默认 500，最多 2000"`
+	Search string `json:"search,omitempty" jsonschema:"仅返回包含该文本的行及其行号，不区分大小写"`
+	Offset int    `json:"offset,omitempty" jsonschema:"起始行号，默认 1"`
+	Limit  int    `json:"limit,omitempty" jsonschema:"返回的最大行数，默认 500，上限 2000"`
 }
 
 // excerpt says what part of a config comes with it.
@@ -121,7 +121,7 @@ func (in getConfigArg) from(head excerpt) ([]string, error) {
 	}
 	head.From = max(in.Offset, 1)
 	if head.From > len(lines) {
-		return nil, fmt.Errorf("配置只有 %d 行", len(lines))
+		return nil, fmt.Errorf("配置共 %d 行", len(lines))
 	}
 	for _, line := range lines[head.From-1 : min(len(lines), head.From-1+limit)] {
 		if out.Len() > 0 && out.Len()+len(line) > maxExcerpt {
@@ -161,7 +161,7 @@ func limited(want, usual, most int) (int, error) {
 }
 
 type revisionArg struct {
-	Revision int64 `json:"revision" jsonschema:"你看到的草稿的 revision，由 mio_get_config 等返回。草稿后来又被修改时不会执行"`
+	Revision int64 `json:"revision" jsonschema:"所依据的草稿的 revision，由 mio_get_config 等返回。草稿此后已被修改时不执行"`
 }
 
 // current refuses to go on from a draft that is not the latest.
@@ -173,25 +173,25 @@ func (in revisionArg) current(p *v1.ProfileInfo) error {
 }
 
 func changed(now int64) error {
-	return fmt.Errorf("草稿已被修改，现在的 revision 是 %d，请重新读取后再继续", now)
+	return fmt.Errorf("草稿已被修改，当前 revision 为 %d，请重新读取后再继续", now)
 }
 
 type draftArg struct {
-	Tidy   bool `json:"tidy,omitempty" jsonschema:"设为 true 时，写在草稿里的订阅、节点（也可以是分享链接）和规则集会移到节点库和规则库，草稿改为引用它们，proxies 中的节点归入一个以配置命名的新来源。来源和规则集的键名含有中文等字符时，会改为它们的 ID。正文会因此改变，继续修改前请重新读取"`
-	DryRun bool `json:"dry_run,omitempty" jsonschema:"设为 true 时只检查，不保存，草稿、节点库和规则库都不变"`
+	Tidy   bool `json:"tidy,omitempty" jsonschema:"设为 true 时，将定义在草稿中的订阅、节点（包括分享链接）和规则集移至节点库和规则库，草稿改为引用这些条目，proxies 中的节点归入以配置命名的新来源。来源和规则集的键名包含中文等字符时，改为对应的 ID。草稿内容随之改变，继续修改前请重新读取"`
+	DryRun bool `json:"dry_run,omitempty" jsonschema:"设为 true 时仅检查，不保存，草稿、节点库和规则库均不变"`
 }
 
 type editArg struct {
 	profileArg
 	revisionArg
-	Edits []textEdit `json:"edits,omitempty" jsonschema:"按顺序进行的替换，一次最多 100 处。只整理草稿时可以省略"`
+	Edits []textEdit `json:"edits,omitempty" jsonschema:"按顺序执行的替换，单次最多 100 处。仅整理草稿时可省略"`
 	draftArg
 }
 
 type textEdit struct {
-	Old string `json:"old_text" jsonschema:"草稿中的原文，需要完全一致，可以有多行。没有设置 replace_all 时只能出现一次"`
-	New string `json:"new_text" jsonschema:"替换成的内容，留空表示删除"`
-	All bool   `json:"replace_all,omitempty" jsonschema:"设为 true 时替换所有相同的原文，适合重命名"`
+	Old string `json:"old_text" jsonschema:"草稿中的原文，须完全一致，可包含多行。未设置 replace_all 时只能出现一次"`
+	New string `json:"new_text" jsonschema:"替换后的内容，留空表示删除"`
+	All bool   `json:"replace_all,omitempty" jsonschema:"设为 true 时替换所有相同的原文，适用于重命名"`
 }
 
 type saveArg struct {
@@ -275,7 +275,7 @@ func (t *tools) editDraft(ctx context.Context, key auth.MCPKey, in editArg) (cha
 		n := strings.Count(text, e.Old)
 		switch {
 		case e.Old == "" || n == 0:
-			return change{}, fmt.Errorf("第 %d 处替换在草稿中找不到原文，未保存", i+1)
+			return change{}, fmt.Errorf("第 %d 处替换的原文在草稿中不存在，未保存", i+1)
 		case n > 1 && !e.All:
 			return change{}, fmt.Errorf("第 %d 处替换的原文出现了 %d 次（%s），请包含更多上下文，或将 replace_all 设为 true 全部替换，未保存", i+1, n, linesOf(text, e.Old))
 		case len(text)+n*(len(e.New)-len(e.Old)) > maxDraft:
@@ -455,7 +455,7 @@ func refusal(list []issue, outcome string) error {
 		b.WriteString(i.Message)
 	}
 	if slices.ContainsFunc(list, func(i issue) bool { return i.tidies }) {
-		b.WriteString("\n写在配置里的节点和规则集可以自动移到节点库和规则库：" + fixTidy)
+		b.WriteString("\n定义在配置中的节点和规则集可自动移至节点库和规则库：" + fixTidy)
 	}
 	return errors.New(b.String())
 }

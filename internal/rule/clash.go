@@ -129,7 +129,7 @@ func condition(typ, value string, options []string, depth int) (Rule, *problem) 
 	case typ == SubRule:
 		all, p := Rule{Type: And}.combining("("+value+")", depth)
 		if p == nil && len(all.Rules) != 1 || !strings.HasPrefix(value, "(") {
-			p = invalid("SUB-RULE 需要写一个条件，放在括号里，例如 (NETWORK,udp)")
+			p = invalid("SUB-RULE 需要一个用括号包裹的条件，例如 (NETWORK,udp)")
 		}
 		if p != nil {
 			return Rule{}, p
@@ -161,7 +161,7 @@ func notOfClash(typ string) *problem {
 		return invalid("%s", reason)
 	}
 	if to := aliases[typ]; to != "" {
-		return invalid("未知规则类型 %s，应写成 %s", typ, to)
+		return invalid("未知规则类型 %s，应为 %s", typ, to)
 	}
 	return invalid("未知规则类型 %s", typ)
 }
@@ -213,7 +213,7 @@ func splitConditions(value string) ([]string, *problem) {
 			open = append(open, i)
 		case ')':
 			if len(open) == 0 {
-				return nil, invalid("括号不匹配，多了 )")
+				return nil, invalid("括号不匹配，多余 )")
 			}
 			start := open[len(open)-1]
 			open = open[:len(open)-1]

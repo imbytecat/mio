@@ -223,7 +223,7 @@ func (p *Page) written(root *yaml.Node) ([]byte, error) {
 			return out, nil
 		}
 	}
-	return nil, errors.New("无法改写这份配置，请简化其中少见的 YAML 写法后重试")
+	return nil, errors.New("无法修改此配置，请简化其中不常见的 YAML 语法后重试")
 }
 
 func (p *Page) text(root *yaml.Node) []byte {

@@ -69,7 +69,7 @@ export function DeviceDialog({
       <DialogHeader>
         <DialogTitle>{device ? '编辑设备' : '添加设备'}</DialogTitle>
         {!device && publishes && (
-          <DialogDescription>配置还没有发布，会同时发布第 1 版。</DialogDescription>
+          <DialogDescription>配置尚未发布，将同时发布第 1 版。</DialogDescription>
         )}
       </DialogHeader>
       <form
@@ -94,7 +94,7 @@ export function DeviceDialog({
             label="使用的配置"
             hint={
               spec.profileId !== device.profileId &&
-              `设备下次更新时生效，不用重新导入${publishes ? '。这份配置会同时发布第 1 版' : ''}`
+              `设备下次更新时生效，无需重新导入${publishes ? '。此配置将同时发布第 1 版' : ''}`
             }
           >
             <Select

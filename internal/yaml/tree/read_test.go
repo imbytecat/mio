@@ -31,8 +31,8 @@ func TestSyntaxErrors(t *testing.T) {
 		{"x: 1\ny: [a, b\nz: 1\n", 2, "方括号未闭合，或其中的内容有误"},
 		{"x: [a,\n  b]\ny: {a: 1\nz: 1\n", 3, "花括号未闭合，或其中的内容有误"},
 		{"x: 1\ny: \"a\\/b\"\n", 2, "双引号中的转义（\\）无效，请改用单引号"},
-		{"x: 1\ny: a\u0001b\n", 2, "有看不见的控制字符"},
-		{"x: 1\n---\ny: 1\n", 2, "一份配置只能有一个 YAML 文档，请删除这里的“---”和之后的内容"},
+		{"x: 1\ny: a\u0001b\n", 2, "包含不可见的控制字符"},
+		{"x: 1\n---\ny: 1\n", 2, "配置只能包含一个 YAML 文档，请删除此处的“---”及之后的内容"},
 		{"x: 1\n---\n\ty: [\n", 3, "内容以特殊字符开头，请用引号包裹；缩进只能使用空格"},
 		// What no one is likely to write is left as the parser says it.
 		{"x: 1\ny: !<a b\nz: 1\n", 2, "did not find the expected '>'"},

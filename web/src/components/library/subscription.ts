@@ -50,11 +50,11 @@ export function downloadHint(
       : '订阅服务拒绝访问。请检查订阅链接，或在“下载设置”中指定代理。'
   if (/HTTP (401|404|410)/.test(error)) return '订阅链接可能已失效，请获取最新链接。'
   if (/HTTP 5\d\d/.test(error))
-    return `订阅服务暂时不可用，${saved ? 'Mio 会自动重试' : '请稍后再试'}。`
+    return `订阅服务暂时不可用，${saved ? 'Mio 会自动重试' : '请稍后重试'}。`
   if (/无法连接|超时/.test(error))
     return proxy
       ? '请检查代理地址和代理服务状态。'
-      : 'Mio 无法访问这个地址，可在“下载设置”中指定代理。'
+      : 'Mio 无法访问该地址，可在“下载设置”中指定代理。'
   return null
 }
 

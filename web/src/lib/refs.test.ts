@@ -128,9 +128,9 @@ ntp: {enable: true, dialer-proxy: A}
     expect(referencesTo(parseDoc(text), 'A').map((r) => r.where)).toEqual([
       '子规则“视频” #1',
       '子规则“视频” #2',
-      '监听器“客厅”的出口',
-      'tunnels 第 1 项的出口',
-      'tunnels 第 2 项的出口',
+      '监听器“客厅”的策略',
+      'tunnels 第 1 项的策略',
+      'tunnels 第 2 项的策略',
       'ntp 的前置代理',
     ])
   })

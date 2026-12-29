@@ -70,17 +70,17 @@ func main() {
   mio backup 文件       备份到文件
   mio reset-password    设置新的管理员密码
 
-选项（括号中是对应的环境变量）：
+选项（括号内为对应的环境变量）：
 `)
 		flag.PrintDefaults()
 	}
 	listen := option(flag.CommandLine, "listen", "127.0.0.1:8787", "监听地址，0.0.0.0:8787 允许其他设备访问")
-	address := option(flag.CommandLine, "url", "", "访问 Mio 的网址，例如 https://mio.example.com，用于生成链接")
-	ipHeader := option(flag.CommandLine, "ip-header", "", "CDN 用来说明访问者 IP 的请求头，例如 CF-Connecting-IP")
+	address := option(flag.CommandLine, "url", "", "Mio 的访问地址，例如 https://mio.example.com，用于生成链接")
+	ipHeader := option(flag.CommandLine, "ip-header", "", "CDN 传递访问者 IP 所用的请求头，例如 CF-Connecting-IP")
 	dir := dataOption(flag.CommandLine)
 	logLevel := option(flag.CommandLine, "log-level", "info", "日志级别：debug、info、warn 或 error")
 	logFormat := option(flag.CommandLine, "log-format", "text", "日志格式：text 或 json")
-	check := flag.Bool("check", false, "检查能否使用这些选项和现有的数据，然后退出")
+	check := flag.Bool("check", false, "检查启动选项和现有数据是否可用，然后退出")
 	showVersion := flag.Bool("version", false, "显示版本，然后退出")
 	flag.Parse()
 	if *showVersion {
@@ -112,7 +112,7 @@ func main() {
 			os.Exit(1)
 		}
 		update.Renew()
-		fmt.Println("数据库可以使用")
+		fmt.Println("数据库可用")
 		return
 	}
 	if debug.SetMemoryLimit(-1) == math.MaxInt64 {
@@ -205,9 +205,9 @@ func run(listen, dir string, opts server.Options, updates *update.Manager) (upda
 	switch {
 	case code == "":
 	case address == "":
-		fmt.Fprintln(os.Stderr, "第一次使用，请在浏览器中打开 Mio，用这个初始化码设置管理员密码："+code)
+		fmt.Fprintln(os.Stderr, "首次使用，请在浏览器中打开 Mio，使用以下初始化码设置管理员密码："+code)
 	default:
-		fmt.Fprintln(os.Stderr, "第一次使用，请打开这个链接设置管理员密码："+address+"/#setup="+code)
+		fmt.Fprintln(os.Stderr, "首次使用，请打开以下链接设置管理员密码："+address+"/#setup="+code)
 	}
 	keeping.Go(func() { lib.KeepCurrent(ctx) })
 	if err := httpServer.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {

@@ -202,7 +202,7 @@ export function RuleSetSheet({
                 label="地址"
                 error={show('url')}
                 hint={
-                  twin && <span className="text-warning">规则库中已有这个地址：“{twin.name}”</span>
+                  twin && <span className="text-warning">规则库中已有此地址：“{twin.name}”</span>
                 }
               >
                 <Input
@@ -218,7 +218,7 @@ export function RuleSetSheet({
               <Field
                 label="规则"
                 error={show('text')}
-                hint="每行一条域名、IP 段或规则，也可以粘贴整个规则文件"
+                hint="每行一条域名、IP 段或规则，支持粘贴完整的规则文件"
               >
                 <Textarea
                   value={form.text}

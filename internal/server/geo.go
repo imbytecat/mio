@@ -35,7 +35,7 @@ func (s *Server) database(name string) (*v1.GeoDatabase, error) {
 	}
 	i := slices.IndexFunc(list, func(d library.Database) bool { return d.Name == name })
 	if i < 0 {
-		return nil, badRequest("没有这个 GEO 数据库")
+		return nil, badRequest("该 GEO 数据库不存在")
 	}
 	return databaseMessage(list[i]), nil
 }
@@ -57,7 +57,7 @@ func (s *Server) UpdateGeoDatabase(ctx context.Context, req *v1.UpdateGeoDatabas
 		if ctx.Err() != nil || errors.Is(err, store.ErrStorage) {
 			return nil, err
 		}
-		return nil, badRequest("无法使用这个地址：" + err.Error())
+		return nil, badRequest("无法使用该地址：" + err.Error())
 	}
 	db, err := s.database(req.Name)
 	return &v1.UpdateGeoDatabaseResponse{Database: db}, err

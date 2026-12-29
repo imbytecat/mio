@@ -113,7 +113,7 @@ func (r Rule) String() string {
 }
 
 // NotInLine is why no line can have a rule, see InLine.
-const NotInLine = "匹配内容中的英文逗号、括号或首尾空格无法写进规则"
+const NotInLine = "匹配内容不能包含英文逗号、括号或首尾空格"
 
 // InLine tells whether text, which is what String writes, is read as the same
 // rule again. Commas and parentheses tell the parts of a line apart, so one in
@@ -244,7 +244,7 @@ func Parse(body []byte) (*List, error) {
 	case err != nil:
 		return nil, err
 	case len(list.Rules)+len(list.Skipped) == 0:
-		return nil, errors.New("内容只有注释，没有规则")
+		return nil, errors.New("内容仅包含注释，没有规则")
 	case list.full():
 		return nil, tree.ErrTooMuch
 	}
@@ -256,7 +256,7 @@ func parse(body []byte) (*List, error) {
 	head := trimmed[:min(len(trimmed), 1024)]
 	switch {
 	case len(trimmed) == 0:
-		return nil, errors.New("内容是空的")
+		return nil, errors.New("内容为空")
 	case bytes.HasPrefix(body, zstdMagic):
 		return readMRS(body)
 	case bytes.HasPrefix(body, []byte("SRS")) && len(body) > 4 && body[3] < 8:

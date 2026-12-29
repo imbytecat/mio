@@ -45,7 +45,7 @@ func FromYAML(item *yaml.Node) (Node, error) {
 		case len(r.Nodes) == 1:
 			return r.Nodes[0], nil
 		}
-		return nil, errors.New("一项只能写一个节点")
+		return nil, errors.New("每项只能包含一个节点")
 	}
 	r := proxies(item)
 	if len(r.Skipped) > 0 {
@@ -118,7 +118,7 @@ func (c Changes) Apply(text string) (string, error) {
 			return Str(n["name"]) == name
 		})
 		if i < 0 {
-			return i, fmt.Errorf("没有名为“%s”的节点", name)
+			return i, fmt.Errorf("节点“%s”不存在", name)
 		}
 		return i, nil
 	}

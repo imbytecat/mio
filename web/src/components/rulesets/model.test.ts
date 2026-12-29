@@ -66,7 +66,7 @@ describe('the form', () => {
     })
     const key = (key: string) => validateForm({ ...form, key }, [{ key: 'ads', name: 'x' }]).key
     expect(key('ads')).toBe('规则库中已有相同的 ID')
-    expect(key('a,b')).toMatch('ID 只能使用英文字母')
+    expect(key('a,b')).toMatch('ID 仅支持英文字母')
     expect(key('')).toBeUndefined()
     // It is nothing that rules go by.
     expect(validateForm({ ...form, name: 'a,b' }, []).name).toBeUndefined()

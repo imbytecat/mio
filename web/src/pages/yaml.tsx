@@ -103,7 +103,7 @@ export function YamlPage() {
             {shown.message}
           </p>
         )}
-        <Tooltip content={canCompare ? `和已发布的第 ${publishedNumber} 版对比` : '还没有发布过'}>
+        <Tooltip content={canCompare ? `与已发布的第 ${publishedNumber} 版对比` : '尚未发布'}>
           {/* A wrapper keeps the tooltip working while the button is disabled. */}
           <span className="ml-auto">
             <Button

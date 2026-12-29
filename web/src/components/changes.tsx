@@ -298,7 +298,7 @@ export function EditedSince({ text, at }: { text: string; at: number }) {
         edited.map((s) => s.name),
         '项',
       )}
-      在此之后修改过，不会一起恢复
+      在该版本之后已修改，不会一并恢复
     </p>
   )
 }

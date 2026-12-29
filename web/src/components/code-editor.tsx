@@ -133,7 +133,7 @@ const phrases = EditorState.phrases.of({
   replace: '替换',
   'replace all': '全部替换',
   close: '关闭',
-  'Go to line': '跳到行',
+  'Go to line': '跳转到行',
   go: '跳转',
   'current match': '当前匹配',
   'on line': '位于第',

@@ -207,7 +207,7 @@ func (c *Config) wellFormed(n *yaml.Node, path []any) {
 	for key, value := range tree.Pairs(n) {
 		at := append(slices.Clone(path), key.Value)
 		if line, ok := first[key.Value]; ok && key.Kind == yaml.ScalarNode {
-			c.problem(key.Line, fmt.Sprintf("%s 重复，第 %d 行已经写过", key.Value, line), at...)
+			c.problem(key.Line, fmt.Sprintf("%s 重复，已在第 %d 行定义", key.Value, line), at...)
 			continue
 		}
 		first[key.Value] = key.Line

@@ -19,8 +19,8 @@ const PLAIN: Partial<Record<ErrorCode, string>> = {
   BLOCK_IN_FLOW: '括号未闭合，或其中的内容有误',
   MISSING_CHAR: '缺少空格或换行',
   MULTILINE_IMPLICIT_KEY: '键的后面缺少冒号',
-  MULTIPLE_DOCS: '一份配置只能有一个 YAML 文档，请删除这里的“---”和之后的内容',
-  TAB_AS_INDENT: '不能用 Tab 缩进，请改用空格',
+  MULTIPLE_DOCS: '配置只能包含一个 YAML 文档，请删除此处的“---”及之后的内容',
+  TAB_AS_INDENT: '不支持 Tab 缩进，请改用空格',
   UNEXPECTED_TOKEN: '有多余的内容',
 }
 
@@ -61,7 +61,7 @@ export function explain({ contents, errors, warnings }: Document, lines: LineCou
         if (!isScalar(key) || !key.range) continue
         const line = written.get(key.value)
         if (line === undefined) written.set(key.value, lines.linePos(key.range[0]).line)
-        else repeated.set(key.range[0], `${String(key.value)} 重复，第 ${line} 行已经写过`)
+        else repeated.set(key.range[0], `${String(key.value)} 重复，已在第 ${line} 行定义`)
       }
     },
   })

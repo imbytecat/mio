@@ -205,7 +205,7 @@ export function Logs() {
               }
             />
           ) : (
-            <Empty icon={<ScrollTextIcon />} title="还没有日志" />
+            <Empty icon={<ScrollTextIcon />} title="暂无日志" />
           )
         ) : (
           <div className="divide-y divide-border/70">
@@ -226,7 +226,7 @@ export function Logs() {
         )}
       </Card>
       <p className="text-xs leading-relaxed text-muted-foreground">
-        只保留最近 {formatCount(KEEP)} 条，重启后清空
+        仅保留最近 {formatCount(KEEP)} 条，重启后清空
       </p>
     </section>
   )

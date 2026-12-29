@@ -61,11 +61,11 @@ describe('downloads', () => {
     expect(downloadHint('服务器返回 HTTP 404', direct)).toContain('失效')
     expect(downloadHint('服务器返回 HTTP 502', direct)).toContain('自动重试')
     expect(downloadHint('服务器返回 HTTP 502', { proxy: false, saved: false })).toContain(
-      '请稍后再试',
+      '请稍后重试',
     )
     expect(downloadHint('无法连接：connection refused', direct)).toContain('下载设置')
     expect(downloadHint('通过代理无法连接：connection refused', through)).toContain('代理服务状态')
-    expect(downloadHint('服务器没有返回内容', direct)).toBeNull()
+    expect(downloadHint('服务器未返回内容', direct)).toBeNull()
     expect(downloadHint(undefined, direct)).toBeNull()
   })
 })

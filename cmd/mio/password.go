@@ -48,12 +48,12 @@ func resetPassword(args []string) error {
 	flags := flag.NewFlagSet("mio reset-password", flag.ExitOnError)
 	dir := dataOption(flags)
 	flags.Usage = func() {
-		fmt.Fprintln(os.Stderr, "用法：mio reset-password [-data 数据目录]\n重置管理员密码。所有浏览器会退出登录，Agent 需要重新添加。\n密码从终端或标准输入读取。")
+		fmt.Fprintln(os.Stderr, "用法：mio reset-password [-data 数据目录]\n重置管理员密码。所有浏览器将退出登录，Agent 需要重新添加。\n密码从终端或标准输入读取。")
 		flags.PrintDefaults()
 	}
 	flags.Parse(args)
 	if flags.NArg() != 0 {
-		return errors.New("请勿把密码写在命令行参数里，按提示输入即可")
+		return errors.New("请勿在命令行参数中提供密码，请按提示输入")
 	}
 	if err := stepDown(*dir); err != nil {
 		return err

@@ -77,7 +77,7 @@ func (r Rule) idle() string {
 		case isAddress:
 			return "这是 IP 地址，请使用 IP-CIDR"
 		case signs != "" && IsDomain(domain) && r.Type == DomainSuffix:
-			return "开头的 " + signs + " 是多余的，只写域名即可"
+			return "无需以 " + signs + " 开头，请仅填写域名"
 		case signs != "" && IsDomain(domain):
 			return "不是有效的域名，匹配子域名请使用 DOMAIN-SUFFIX"
 		default:
@@ -90,7 +90,7 @@ func (r Rule) idle() string {
 	case DomainKeyword, DomainRegex:
 		switch {
 		case !idn.IsASCII(r.Value) && (r.Type == DomainKeyword || !strings.ContainsAny(r.Value, "|?*{[")):
-			return "包含中文等文字，而连接中的域名是 xn-- 开头的形式，请使用 DOMAIN 或 DOMAIN-SUFFIX"
+			return "包含中文等字符，而连接中的域名以 xn-- 开头的形式出现，请使用 DOMAIN 或 DOMAIN-SUFFIX"
 		case r.Type == DomainRegex || !strings.ContainsFunc(strings.ReplaceAll(r.Value, ".", ""), notInNames):
 		case strings.ContainsAny(r.Value, "*?"):
 			return "包含通配符，请使用 DOMAIN-WILDCARD"
@@ -136,7 +136,7 @@ func (r Rule) valid() *problem {
 		return ranged(r.Value, "DSCP ", 63)
 	case Network:
 		if v := strings.ToLower(r.Value); v != "tcp" && v != "udp" {
-			return invalid("网络只能是 TCP 或 UDP")
+			return invalid("网络应为 TCP 或 UDP")
 		}
 	case DomainRegex, "PROCESS-NAME-REGEX", "PROCESS-PATH-REGEX":
 		if _, err := compile(r.Value); err != nil {

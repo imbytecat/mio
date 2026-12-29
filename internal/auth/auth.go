@@ -37,16 +37,16 @@ const (
 
 var (
 	ErrSetupDone       = errors.New("管理员密码已设置，请直接登录")
-	ErrSetupCode       = errors.New("初始化码不正确。每次启动都会换一个，请查看最新的日志")
+	ErrSetupCode       = errors.New("初始化码不正确。初始化码在每次启动时重新生成，请查看最新的日志")
 	ErrPassword        = errors.New("密码不正确")
 	ErrSession         = errors.New("登录已过期，请重新登录")
-	ErrThrottled       = errors.New("尝试过于频繁，请稍后再试")
-	ErrNotFound        = errors.New("所选浏览器已经退出登录")
+	ErrThrottled       = errors.New("尝试过于频繁，请稍后重试")
+	ErrNotFound        = errors.New("所选浏览器已退出登录")
 	ErrCurrentOnly     = errors.New("退出当前浏览器请使用“退出登录”")
 	ErrInvalidPassword = errors.New("密码需要 8 到 128 个字符，不能全是空白")
 	ErrCurrentPassword = errors.New("当前密码不正确")
-	ErrSamePassword    = errors.New("新密码不能和当前密码相同")
-	ErrSetupRequired   = errors.New("还没有设置管理员密码")
+	ErrSamePassword    = errors.New("新密码不能与当前密码相同")
+	ErrSetupRequired   = errors.New("尚未设置管理员密码")
 )
 
 type Auth struct {

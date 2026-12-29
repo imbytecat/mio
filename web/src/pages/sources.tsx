@@ -185,8 +185,8 @@ export function SourcesPage() {
         <Awaiting of={library} className="py-16" />
       ) : list.length === 0 ? (
         <Card>
-          <Empty icon={<LibraryBigIcon />} title="还没有节点" action={add}>
-            订阅和自己的节点都放在这里，所有配置都可以使用。
+          <Empty icon={<LibraryBigIcon />} title="暂无节点" action={add}>
+            集中管理订阅和自建节点，供所有配置使用。
           </Empty>
         </Card>
       ) : (

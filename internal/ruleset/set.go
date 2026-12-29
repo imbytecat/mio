@@ -44,7 +44,7 @@ func newSet(list *rule.List) *Set {
 		hash := maphash.String(seed, text)
 		kind, reason := refused(r, text)
 		if at, ok := seen[hash]; kind == "" && ok && s.Rules[at].String() == text {
-			kind, reason = rule.Ignored, "和前面的条目重复"
+			kind, reason = rule.Ignored, "与前面的条目重复"
 		}
 		if kind != "" {
 			s.Skipped = append(s.Skipped, rule.Skip{Line: r.Line, Kind: kind, Reason: reason})
@@ -123,7 +123,7 @@ func (s *Set) usable() error {
 	case len(s.Rules) > 0:
 		return nil
 	case len(s.Skipped) > 0:
-		return errors.New("没有可以使用的规则：" + s.Skipped[0].Reason)
+		return errors.New("没有可用的规则：" + s.Skipped[0].Reason)
 	}
-	return errors.New("没有可以使用的规则")
+	return errors.New("没有可用的规则")
 }

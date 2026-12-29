@@ -45,7 +45,7 @@ export function openPublish() {
     field.focus()
   }
   if (isDirty()) usePublish.setState({ open: true })
-  else toast('没有要发布的修改', { id: 'publish', duration: 1500 })
+  else toast('没有待发布的修改', { id: 'publish', duration: 1500 })
 }
 
 /** The names of what a draft is still waiting for. */
@@ -138,7 +138,7 @@ function Publish({ close }: { close: () => void }) {
       <DialogHeader className="border-b px-5 py-4">
         <DialogTitle>发布第 {(publishedNumber ?? 0) + 1} 版</DialogTitle>
         {devices && devices.length > 0 && (
-          <DialogDescription>{devices.length} 台设备会在下次更新时获取。</DialogDescription>
+          <DialogDescription>{devices.length} 台设备将在下次更新时获取。</DialogDescription>
         )}
       </DialogHeader>
       {!inspection && check.error ? (
@@ -177,7 +177,7 @@ function Publish({ close }: { close: () => void }) {
               <div className="grid gap-3 px-5 py-4">
                 <div className="flex min-h-8 items-center justify-between gap-3">
                   <p className="text-sm font-medium">
-                    {unchanged ? '没有要发布的修改' : `与第 ${publishedNumber} 版相比`}
+                    {unchanged ? '没有待发布的修改' : `与第 ${publishedNumber} 版相比`}
                   </p>
                   <DraftPreviewButton />
                 </div>

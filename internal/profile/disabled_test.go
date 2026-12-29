@@ -55,15 +55,15 @@ func TestSwitchedOff(t *testing.T) {
 	c := mustParse(t, switchedOff)
 	p := c.Place(offNodes(), "停售")
 	if got, want := messages(p.Check(nothingYet)), []string{
-		"warning: 策略组“代理”的默认成员“旧分组”已停用或被排除，将使用第一个成员",
-		"warning: 策略组“自动”的备用出口“备用 01”已停用或被排除，暂时不起作用",
-		"warning: 出口“旧分组”已停用或被排除，这条规则暂时不起作用",
-		"warning: 出口“备用 01”已停用或被排除，这条规则暂时不起作用",
-		"warning: DNS 服务器“https://8.8.8.8/dns-query#旧分组”的出口“旧分组”已停用或被排除，暂时按规则连接",
-		"warning: tunnels 第 1 项：出口“旧分组”已停用或被排除，暂时按规则连接",
-		"warning: ntp.dialer-proxy：出口“备用 01”已停用或被排除，这项设置暂时不起作用",
-		"warning: 来源“落地”的前置代理“旧分组”已停用或被排除，设备暂时得不到它的节点",
-		"warning: 来源“机场”的节点“香港 02”的前置代理“香港 03”已停用或被排除，设备暂时得不到它",
+		"warning: 策略组“代理”的默认成员“旧分组”已停用或被排除，将使用首个成员",
+		"warning: 策略组“自动”的备用策略“备用 01”已停用或被排除，暂不生效",
+		"warning: 策略“旧分组”已停用或被排除，使用此策略的规则暂不生效",
+		"warning: 策略“备用 01”已停用或被排除，使用此策略的规则暂不生效",
+		"warning: DNS 服务器“https://8.8.8.8/dns-query#旧分组”的策略“旧分组”已停用或被排除，暂按分流规则连接",
+		"warning: tunnels 第 1 项：策略“旧分组”已停用或被排除，暂按分流规则连接",
+		"warning: ntp.dialer-proxy：策略“备用 01”已停用或被排除，该设置暂不生效",
+		"warning: 来源“落地”的前置代理“旧分组”已停用或被排除，设备暂时无法获取其节点",
+		"warning: 来源“机场”的节点“香港 02”的前置代理“香港 03”已停用或被排除，设备暂时无法获取该节点",
 	}; !slices.Equal(sorted(got), sorted(want)) {
 		t.Errorf("found\n%s", strings.Join(got, "\n"))
 	}
@@ -179,7 +179,7 @@ rules:
 func TestOnlySwitchedOff(t *testing.T) {
 	const sources = "proxy-providers:\n  a: {type: http, url: mio://sources/a}\n  b: {type: http, url: mio://sources/b%s}\n"
 	const group = "proxy-groups: [{name: G, type: select, proxies: [B 1, DIRECT], include-all: true}]\nrules: ['MATCH,G']\n"
-	const direct = "warning: 配置中没有可用的节点，需要代理的连接会直连"
+	const direct = "warning: 配置中没有可用的节点，需要代理的连接将直连"
 	nodes := func(more ...string) map[string][]node.Node {
 		all := nodesOf(map[string][]node.Summary{"a": {{Name: "A 1"}}, "b": {{Name: "B 1"}}})
 		for _, name := range more {
@@ -203,29 +203,29 @@ func TestOnlySwitchedOff(t *testing.T) {
 		"one all by itself":  {text: text("", group), nodes: nodes("b")},
 		// Nobody knows whether the name is one of its nodes.
 		"never seen": {text: text("", group), nodes: unknown, off: []string{"b"},
-			want: []string{"warning: 策略组“G”的成员“B 1”不存在，但来源“b”的节点还没有取得，暂时无法确认"}},
+			want: []string{"warning: 策略组“G”的成员“B 1”不存在，但来源“b”的节点尚未获取，暂时无法确认"}},
 		"never seen, off in the config": {text: text(", disabled: true", group), nodes: unknown,
-			want: []string{"warning: 策略组“G”的成员“B 1”不存在，但来源“b”的节点还没有取得，暂时无法确认"}},
+			want: []string{"warning: 策略组“G”的成员“B 1”不存在，但来源“b”的节点尚未获取，暂时无法确认"}},
 		// Someone who switches off all there is in a config means it. In the
 		// library they may not think of the config.
 		"all in the config": {text: both, nodes: nodes(), want: []string{direct}},
 		"all in the library": {text: text("", group), nodes: nodes(), off: []string{"a", "b"}, err: "没有可用的节点",
 			want: []string{direct, "error: 没有可用的节点：来源“a”已在节点库停用", "error: 没有可用的节点：来源“b”已在节点库停用"}},
 		"all by themselves": {text: text("", group), nodes: nodes("a", "b"), err: "没有可用的节点",
-			want: []string{direct, "error: 没有可用的节点：来源“a”的节点都已在节点库停用", "error: 没有可用的节点：来源“b”的节点都已在节点库停用"}},
+			want: []string{direct, "error: 没有可用的节点：来源“a”的节点均已在节点库停用", "error: 没有可用的节点：来源“b”的节点均已在节点库停用"}},
 		// All the rest would go out without a proxy.
 		"the default": {text: text("", "proxy-groups: [{name: G, type: select, disabled: true, include-all: true}, {name: H, type: select, include-all: true}]\nrules: ['MATCH,G']\n"),
-			nodes: nodes(), err: "规则“MATCH,G”的出口“G”已停用或被排除", want: []string{"error: MATCH 的出口“G”已停用或被排除，请换成其他出口"}},
+			nodes: nodes(), err: "规则“MATCH,G”的策略“G”已停用或被排除", want: []string{"error: MATCH 的策略“G”已停用或被排除，请更换为其他策略"}},
 		"the default of a part": {text: text("", "proxy-groups: [{name: G, type: select, disabled: true, include-all: true}, {name: H, type: select, include-all: true}]\n"+
 			"sub-rules: {s: ['MATCH,G']}\nrules: ['SUB-RULE,(NETWORK,tcp),s', 'MATCH,H']\n"),
-			nodes: nodes(), want: []string{"warning: 出口“G”已停用或被排除，这条规则暂时不起作用"}},
+			nodes: nodes(), want: []string{"warning: 策略“G”已停用或被排除，使用此策略的规则暂不生效"}},
 		// Nodes are not there either without what they connect through.
 		"the default by way of a group": {text: strings.Replace(text("", "proxy-groups: [{name: R, type: select, disabled: true, include-all: true}, {name: H, type: select, include-all: true}]\nrules: ['DOMAIN,a.com,H', 'MATCH,A 1']\n"),
-			"sources/a", "sources/a, dialer-proxy: R", 1), nodes: nodes(), err: "规则“MATCH,A 1”的出口“A 1”的前置代理不可用",
-			want: []string{"warning: 来源“a”的前置代理“R”已停用或被排除，设备暂时得不到它的节点", "error: MATCH 的出口“A 1”的前置代理不可用，请换成其他出口"}},
+			"sources/a", "sources/a, dialer-proxy: R", 1), nodes: nodes(), err: "规则“MATCH,A 1”的策略“A 1”的前置代理不可用",
+			want: []string{"warning: 来源“a”的前置代理“R”已停用或被排除，设备暂时无法获取其节点", "error: MATCH 的策略“A 1”的前置代理不可用，请更换为其他策略"}},
 		"all by way of a group": {text: strings.Replace(text(", disabled: true", "proxy-groups: [{name: R, type: select, disabled: true, include-all: true}, {name: H, type: select, include-all: true}]\nrules: ['MATCH,H']\n"),
 			"sources/a", "sources/a, dialer-proxy: R", 1), nodes: nodes(), err: "没有可用的节点",
-			want: []string{"error: 来源“a”的前置代理“R”已停用或被排除，设备暂时得不到它的节点", "warning: 策略组“H”没有成员，经过它的连接会直连"}},
+			want: []string{"error: 来源“a”的前置代理“R”已停用或被排除，设备暂时无法获取其节点", "warning: 策略组“H”没有成员，经过该策略组的连接将直连"}},
 		// What is wrong with it can wait until it is on.
 		"a group in the making": {text: text("", "proxy-groups: [{name: G, type: select, disabled: true, proxies: [nothing], use: [nowhere]}, {name: H, type: select, include-all: true}]\nrules: ['MATCH,H']\n"),
 			nodes: nodes()},

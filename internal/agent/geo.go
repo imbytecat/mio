@@ -136,7 +136,7 @@ func (t *tools) geoContent(ctx context.Context, ref, query string, limit int) (e
 
 type saveGeoArg struct {
 	Database string        `json:"database" jsonschema:"要修改的数据库"`
-	URL      given[string] `json:"url" jsonschema:"新的下载地址，只能是公网地址，null 表示改回默认地址"`
+	URL      given[string] `json:"url" jsonschema:"新的下载地址，仅支持公网地址，null 表示恢复默认地址"`
 }
 
 func (t *tools) saveGeo(ctx context.Context, _ auth.MCPKey, in saveGeoArg) (geoDatabase, error) {

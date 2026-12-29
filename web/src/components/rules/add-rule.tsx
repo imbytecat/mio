@@ -69,7 +69,7 @@ export function AddRule({ group, onAdded }: { group?: RuleGroup; onAdded?: () =>
     const count = rulesIn(fresh).length
     if (count === 0) {
       if (there !== undefined) request({ kind: 'rule', at: there })
-      toast.info(rules.length > 1 ? '这些规则都已存在' : '这条规则已存在')
+      toast.info(rules.length > 1 ? '规则均已存在' : '规则已存在')
       return
     }
     const label = count > 1 ? `添加 ${formatCount(count)} 条规则` : '添加规则'
@@ -129,7 +129,7 @@ export function AddRule({ group, onAdded }: { group?: RuleGroup; onAdded?: () =>
 
   const picker = (
     <ConditionPicker
-      aria-label="匹配"
+      aria-label="匹配条件"
       value={several ? null : (picked[0]?.rules[0] ?? null)}
       onChange={pick}
       onRules={pickSeveral}
@@ -147,7 +147,7 @@ export function AddRule({ group, onAdded }: { group?: RuleGroup; onAdded?: () =>
       </span>
       <OutboundPicker
         rule
-        aria-label="出口"
+        aria-label="策略"
         value={outbound}
         onChange={pickOutbound}
         open={choosingOutbound}

@@ -172,7 +172,7 @@ func (s Spec) Validate() error {
 		_, err = s.Apply(r.Nodes)
 		return err
 	default:
-		return errors.New("来源类型只能是订阅或自建节点")
+		return errors.New("来源类型应为订阅或自建节点")
 	}
 	return s.Processing.Check()
 }
@@ -197,7 +197,7 @@ type NoneLeft struct {
 }
 
 func (e *NoneLeft) Error() string {
-	return fmt.Sprintf("%d 个节点都被筛选条件排除，例如“%s”", e.Nodes, e.Example)
+	return fmt.Sprintf("%d 个节点均被筛选条件排除，例如“%s”", e.Nodes, e.Example)
 }
 
 // Apply processes nodes. When the filters leave none of them, there is an error
@@ -210,7 +210,7 @@ func (s Spec) Apply(nodes []node.Node) ([]node.Outcome, error) {
 	// Nothing but news is what comes when a subscription has run out.
 	isNode := func(o node.Outcome) bool { return !node.IsNotice(o.Name) }
 	if s.Kind == Subscription && !slices.ContainsFunc(outcomes, isNode) {
-		return outcomes, fmt.Errorf("订阅中只有提示信息，没有节点，例如“%s”", outcomes[0].Name)
+		return outcomes, fmt.Errorf("订阅中仅有提示信息，没有节点，例如“%s”", outcomes[0].Name)
 	}
 	by := map[string][]string{}
 	for _, o := range outcomes {

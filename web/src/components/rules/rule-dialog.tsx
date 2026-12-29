@@ -85,7 +85,7 @@ export function RuleDialog({
         : '无法识别匹配条件，请重新选择'
   const errors = {
     condition: !match && !condition ? '请选择匹配条件' : undefined,
-    outbound: !outbound ? '请选择出口' : undefined,
+    outbound: !outbound ? '请选择策略' : undefined,
   }
   const valid = !errors.condition && !errors.outbound
   const changed =
@@ -112,7 +112,7 @@ export function RuleDialog({
       return edited
     })
     if (entry) onDone(entry.id)
-    else if (ok) toast.error(`这条规则${GONE}`)
+    else if (ok) toast.error(`此规则${GONE}`)
   }
 
   return (
@@ -131,13 +131,13 @@ export function RuleDialog({
     >
       <DialogHeader>
         <DialogTitle>{match ? '编辑 MATCH 规则' : '编辑规则'}</DialogTitle>
-        {match && <DialogDescription>没有匹配其他规则的连接都使用它。</DialogDescription>}
+        {match && <DialogDescription>未匹配其他规则的连接使用此策略。</DialogDescription>}
       </DialogHeader>
 
       <div ref={around} className="grid gap-4">
         {!was && problems.length > 0 && <ProblemNotice problems={problems} />}
         {!match && (
-          <Field label="匹配" error={touched ? errors.condition : undefined}>
+          <Field label="匹配条件" error={touched ? errors.condition : undefined}>
             {was && (
               <p className="flex items-start gap-1.5 text-xs text-warning">
                 <AlertTriangleIcon className="mt-px size-3.5 shrink-0" />
@@ -151,7 +151,7 @@ export function RuleDialog({
           </Field>
         )}
 
-        <Field label="出口" error={touched ? errors.outbound : undefined}>
+        <Field label="策略" error={touched ? errors.outbound : undefined}>
           <OutboundPicker
             rule
             exclude={match ? NOT_FOR_MATCH : []}
@@ -165,7 +165,7 @@ export function RuleDialog({
             <span className="grid gap-0.5">
               <Mono>no-resolve</Mono>
               <span className="text-xs leading-relaxed text-muted-foreground">
-                用域名访问的连接不查询 IP，直接跳过这条规则
+                不为此规则解析域名，通过域名访问的连接将跳过此规则
               </span>
             </span>
             <Switch checked={noResolve} onCheckedChange={setNoResolve} className="mt-0.5" />

@@ -131,7 +131,7 @@ func (in *inspector) look(f form, key, n *yaml.Node, path []any) {
 			in.add(f.level(n), key.Line, path, nil, " 应为"+spaced(want)+f.or(n))
 		}
 	case gone:
-		in.add("warning", key.Line, path, nil, " 不起作用，"+string(f))
+		in.add("warning", key.Line, path, nil, " 不生效，"+string(f))
 	}
 }
 
@@ -202,7 +202,7 @@ func (s scalar) level(n *yaml.Node) string {
 // or is what comes of anything else.
 func (s scalar) or(n *yaml.Node) string {
 	if s.tolerates(n) {
-		return "，否则不起作用"
+		return "，否则不生效"
 	}
 	return ""
 }
@@ -230,7 +230,7 @@ func unlike(it, kind string, known []string) string {
 	if meant := spell.Nearest(it, known); meant != "" {
 		return "不是已知的" + kind + "，是否应为 " + meant + "？"
 	}
-	return "不是已知的" + kind + "，会原样交给 Mihomo"
+	return "不是已知的" + kind + "，将原样传递给 Mihomo"
 }
 
 // settings checks that each setting is what it should be, and that they fit
@@ -242,7 +242,7 @@ func (d *checker) settings() {
 		if used, ok := held[key.Value]; !ok || len(path) > 1 {
 			in.add("warning", key.Line, path, nil, " "+unlike(key.Value, "设置", slices.Sorted(maps.Keys(others))))
 		} else if !used && !strings.HasPrefix(key.Value, spare) {
-			in.add("warning", key.Line, path, nil, " 中的锚点没有被使用，不会写进设备的文件")
+			in.add("warning", key.Line, path, nil, " 中的锚点未被使用，不会写入设备的配置文件")
 		}
 	}
 	for key, value := range tree.Pairs(d.c.root) {
@@ -251,7 +251,7 @@ func (d *checker) settings() {
 		case !known:
 			in.unknown([]any{key.Value}, key, settings)
 		case key.Value == geoSetting:
-			d.adoptable(key.Line, "GEO 数据库由 Mio 下载，地址在规则库中设置，这里不需要 "+geoSetting, geoSetting)
+			d.adoptable(key.Line, "GEO 数据库由 Mio 下载，地址在规则库中设置，配置中无需 "+geoSetting, geoSetting)
 		default:
 			in.loose = key.Value == "listeners"
 			in.look(of, key, value, []any{key.Value})
@@ -277,12 +277,12 @@ func (d *checker) settings() {
 	if n := d.c.setting("sniffer", "sniff"); n != nil && len(n.Content) > 0 {
 		for _, old := range []string{"sniffing", "port-whitelist"} {
 			if n := d.c.setting("sniffer", old); !empty(n) {
-				d.add("warning", n.Line, "sniffer."+old+" 是旧的写法，有 sniff 时不起作用", "sniffer", old)
+				d.add("warning", n.Line, "sniffer."+old+" 已弃用，存在 sniff 时不生效", "sniffer", old)
 			}
 		}
 	}
 	if n := d.c.setting("external-ui"); !empty(n) && !filepath.IsLocal(n.Value) {
-		d.add("warning", n.Line, "面板目录（external-ui）在 Mihomo 的配置目录之外，设备上的环境变量 SAFE_PATHS 允许它时才能加载这份配置", "external-ui")
+		d.add("warning", n.Line, "面板目录（external-ui）位于 Mihomo 的配置目录之外，仅当设备的环境变量 SAFE_PATHS 允许该目录时才能加载此配置", "external-ui")
 	}
 }
 
@@ -383,12 +383,12 @@ func (d *checker) hosts() {
 			continue
 		}
 		if slices.ContainsFunc(list, func(n *yaml.Node) bool { return !isAddress(n.Value) }) {
-			d.add("error", key.Line, "hosts."+key.Value+" 填写多个值时，都应为 IP 地址", "hosts", key.Value)
+			d.add("error", key.Line, "hosts."+key.Value+" 填写多个值时，均应为 IP 地址", "hosts", key.Value)
 		}
 	}
 	for _, way := range other.loops(names) {
 		key := keys[way[0]]
-		d.add("error", key.Line, "hosts 中的域名互相指向："+strings.Join(way, " → "), "hosts", key.Value)
+		d.add("error", key.Line, "hosts 中的域名循环引用："+strings.Join(way, " → "), "hosts", key.Value)
 	}
 }
 
@@ -402,7 +402,7 @@ func (d *checker) dns() {
 		}
 	}
 	if len(tree.Items(of("proxy-server-nameserver"))) == 0 {
-		const first = "时需要填写 proxy-server-nameserver：连接节点之前，要先解析它的域名"
+		const first = "时需要填写 proxy-server-nameserver：连接节点前须先解析其域名"
 		if n := of("respect-rules"); isOn(n) {
 			d.add("error", n.Line, "启用 dns.respect-rules "+first, "dns", "proxy-server-nameserver")
 		}
@@ -434,18 +434,18 @@ func (d *checker) servers() {
 			d.add("warning", n.Line, fmt.Sprintf("DNS 服务器“%s”的参数 %s 无法识别，不会生效", n.Value, srv.Unknown), path...)
 		}
 		if _, known := d.outbounds[srv.Host]; srv.ofNode() && known && !d.c.answers(srv) {
-			d.add("error", n.Line, fmt.Sprintf("DNS 服务器“%s”需要一个 %s 节点，“%s”不是", n.Value, node.TypeName(srv.Type), srv.Host), path...)
+			d.add("error", n.Line, fmt.Sprintf("DNS 服务器“%s”需要 %s 节点，“%s”不是该类型", n.Value, node.TypeName(srv.Type), srv.Host), path...)
 		} else if srv.ofNode() {
-			d.outbound(srv.Host, n.Line, "DNS 服务器“"+n.Value+"”的节点", "暂时不会使用它", path...)
+			d.outbound(srv.Host, n.Line, "DNS 服务器“"+n.Value+"”的节点", "暂不使用该服务器", path...)
 		}
 		if d.outbounds[srv.Interface] != "" {
 			d.add("error", n.Line, fmt.Sprintf("DNS 服务器“%s”的网卡“%s”与%s重名，Mihomo 会使用后者", n.Value, srv.Interface, kindNames[d.outbounds[srv.Interface]]), path...)
 		}
 		if srv.Outbound != "" && srv.Outbound != byRules {
 			before := len(d.out)
-			d.outbound(srv.Outbound, n.Line, "DNS 服务器“"+n.Value+"”的出口", asRulesSay, path...)
+			d.outbound(srv.Outbound, n.Line, "DNS 服务器“"+n.Value+"”的策略", asRulesSay, path...)
 			if Errors(d.out[before:]) > 0 {
-				d.out[before].Message += "。如果这是网卡的名称，请写成 #" + interfaceParam + "=" + srv.Outbound
+				d.out[before].Message += "。如果这是网卡名称，请改为 #" + interfaceParam + "=" + srv.Outbound
 			}
 		}
 	})
@@ -458,14 +458,14 @@ func (d *checker) tun() {
 		d.add("error", redirect.Line, "tun.auto-redirect 需要同时启用 auto-route", "tun", "auto-redirect")
 	}
 	// Systems refuse to set up a card with less.
-	least, why := 1280, "tun.mtu 至少为 1280。关闭 ipv6 后可以更小"
+	least, why := 1280, "tun.mtu 不能小于 1280，关闭 ipv6 后可使用更小的值"
 	if v6 := d.c.setting("ipv6"); !empty(v6) && !isOn(v6) {
-		least, why = 68, "tun.mtu 至少为 68"
+		least, why = 68, "tun.mtu 不能小于 68"
 	}
 	if mtu := d.c.setting("tun", "mtu"); numberOf(mtu) > 0 && numberOf(mtu) < least {
 		d.add("error", mtu.Line, why, "tun", "mtu")
 	}
 	if name := d.c.setting("tun", "device"); !empty(name) && (len(name.Value) > 15 || strings.ContainsAny(name.Value, "/: \t")) {
-		d.add("warning", name.Line, fmt.Sprintf("网卡名称“%s”不能在 Linux 上使用：最多 15 个字节，不能包含空格、斜杠和冒号", name.Value), "tun", "device")
+		d.add("warning", name.Line, fmt.Sprintf("网卡名称“%s”无法在 Linux 上使用：最多 15 个字节，不能包含空格、斜杠和冒号", name.Value), "tun", "device")
 	}
 }

@@ -352,13 +352,13 @@ rules:
 		want  []string
 	}{
 		{map[string][]node.Summary{"a": {{Name: "A1", Dialer: "B1"}}, "b": {{Name: "B1", Dialer: "DIRECT"}}}, nil},
-		{map[string][]node.Summary{"a": {{Name: "A1", Dialer: "Gone"}, {Name: "A2", Dialer: "Gone"}}, "b": {{Name: "B1", Dialer: "Gone"}}}, []string{"warning: 策略组“Exit”没有成员，经过它的连接会直连",
+		{map[string][]node.Summary{"a": {{Name: "A1", Dialer: "Gone"}, {Name: "A2", Dialer: "Gone"}}, "b": {{Name: "B1", Dialer: "Gone"}}}, []string{"warning: 策略组“Exit”没有成员，经过该策略组的连接将直连",
 			"error: 来源“a”的节点“A1”的前置代理“Gone”不存在", "error: 来源“b”的节点“B1”的前置代理“Gone”不存在"}},
 		{map[string][]node.Summary{"a": {{Name: "A1", Dialer: "B1"}}}, []string{
-			"warning: 来源“a”的节点“A1”的前置代理“B1”不存在，但来源“b”的节点还没有取得，暂时无法确认"}},
+			"warning: 来源“a”的节点“A1”的前置代理“B1”不存在，但来源“b”的节点尚未获取，暂时无法确认"}},
 		// X is the name of a node of a, so the one of b has a number.
 		{map[string][]node.Summary{"a": {{Name: "A1", Dialer: "B1"}, {Name: "X"}}, "b": {{Name: "B1", Dialer: "X"}, {Name: "X", Dialer: "A1"}}}, []string{
-			"warning: 来源“b”有 1 个节点与其他出口重名，在设备上会改名为“X (2)”。可以给这个来源的节点加上名称前缀", "error: 前置代理循环：A1 → B1 → X (2) → A1"}},
+			"warning: 来源“b”有 1 个节点与其他节点或策略组重名，在设备上将重命名为“X (2)”。可为该来源的节点添加名称前缀", "error: 前置代理循环：A1 → B1 → X (2) → A1"}},
 	} {
 		if got := messages(c.Place(nodesOf(tc.nodes)).Check(nothingYet)); !slices.Equal(got, tc.want) && len(got)+len(tc.want) > 0 {
 			t.Errorf("got %q, want %q", got, tc.want)

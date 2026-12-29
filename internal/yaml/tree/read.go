@@ -52,7 +52,7 @@ func decodeYAML(text []byte) (*yaml.Node, error) {
 	}
 	// Mihomo reads the first document and nothing after it.
 	if err := dec.Decode(&next); err == nil {
-		return nil, &SyntaxError{next.Line, "一份配置只能有一个 YAML 文档，请删除这里的“---”和之后的内容"}
+		return nil, &SyntaxError{next.Line, "配置只能包含一个 YAML 文档，请删除此处的“---”及之后的内容"}
 	} else if err != io.EOF {
 		return nil, err
 	}
@@ -78,10 +78,10 @@ var plainly = map[string]string{
 	"did not find expected '-' indicator":                          "缩进未对齐",
 	"did not find expected node content":                           "有多余的内容",
 	"found character that cannot start any token":                  "内容以特殊字符开头，请用引号包裹；缩进只能使用空格",
-	"found a tab character that violates indentation":              "不能用 Tab 缩进，请改用空格",
-	"found a tab character where an indentation space is expected": "不能用 Tab 缩进，请改用空格",
+	"found a tab character that violates indentation":              "不支持 Tab 缩进，请改用空格",
+	"found a tab character where an indentation space is expected": "不支持 Tab 缩进，请改用空格",
 	"found unknown escape character":                               "双引号中的转义（\\）无效，请改用单引号",
-	"control characters are not allowed":                           "有看不见的控制字符",
+	"control characters are not allowed":                           "包含不可见的控制字符",
 }
 
 var parserSays = regexp.MustCompile(`(?s)^yaml: (?:line (\d+): )?(.*)$`)

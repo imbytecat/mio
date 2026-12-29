@@ -169,8 +169,8 @@ function DeleteProfile({ profile, onClose }: { profile: ProfileInfo; onClose: ()
         <DialogTitle>删除“{profile.name}”？</DialogTitle>
         <DialogDescription>
           {profile.devices > 0
-            ? `历史版本和 ${profile.devices} 台设备会一起删除，无法恢复。这些设备不能再更新配置。`
-            : '历史版本会一起删除，无法恢复。'}
+            ? `历史版本和 ${profile.devices} 台设备将一并删除，且无法恢复。这些设备将无法继续更新配置。`
+            : '历史版本将一并删除，且无法恢复。'}
         </DialogDescription>
       </DialogHeader>
       <form
@@ -231,7 +231,7 @@ export function ProfileManager() {
     onSuccess: (created) => {
       void queryClient.invalidateQueries(queries.profiles)
       toast.success(`已创建副本“${created.name}”`, {
-        description: '不包括历史版本和设备',
+        description: '不包含历史版本和设备',
         action: { label: '打开', onClick: () => navigate(`/p/${created.id}`) },
       })
     },
@@ -262,7 +262,7 @@ export function ProfileManager() {
     <>
       {list.length === 0 ? (
         <Card>
-          <Empty icon={<LayersIcon />} title="还没有配置" action={add} />
+          <Empty icon={<LayersIcon />} title="暂无配置" action={add} />
         </Card>
       ) : (
         <section className="grid grid-cols-1 gap-3">

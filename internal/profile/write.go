@@ -121,7 +121,7 @@ type device struct {
 func (p *Placed) device(src Sources) (*device, error) {
 	for _, provider := range p.ProxyProviders {
 		if _, known := p.Nodes[provider.Key]; !known {
-			return nil, fmt.Errorf("“%s”的节点还没有准备好", provider.Name)
+			return nil, fmt.Errorf("“%s”的节点尚未就绪", provider.Name)
 		}
 	}
 	d := &device{Placed: p, src: src, lists: map[string][]Rule{}, ways: p.ways(), specs: p.nodes(), named: map[string]node.Node{}, reached: map[dnsServer]bool{}}
@@ -146,7 +146,7 @@ func (p *Placed) device(src Sources) (*device, error) {
 	for _, r := range p.Rules {
 		// All that is left would go out without a proxy.
 		if r.Type == rule.Match && !r.Disabled && r.Err == "" && !p.exists(r.Outbound) {
-			return nil, fmt.Errorf("规则“%s”的出口“%s”%s", r.Raw, r.Outbound, p.lacks(r.Outbound))
+			return nil, fmt.Errorf("规则“%s”的策略“%s”%s", r.Raw, r.Outbound, p.lacks(r.Outbound))
 		}
 	}
 	d.rules = d.usable(p.Rules)

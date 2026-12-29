@@ -14,7 +14,7 @@ import (
 )
 
 // asRulesSay is what comes of a connection whose outbound is switched off.
-const asRulesSay = "暂时按规则连接"
+const asRulesSay = "暂按分流规则连接"
 
 // mentions checks what the settings name besides DNS servers: outbounds, rule
 // sets and sub-rules.
@@ -28,9 +28,9 @@ func (d *checker) mentions() {
 		case is == rulesText && d.c.subRule(text.Value) == nil:
 			d.add("error", text.Line, fmt.Sprintf("%s：子规则“%s”不存在", where, text.Value), path...)
 		case is == tunnelText && name != "":
-			d.outbound(name, text.Line, where+"：出口", asRulesSay, path...)
+			d.outbound(name, text.Line, where+"：策略", asRulesSay, path...)
 		case is == outboundText && name != "":
-			d.outbound(name, text.Line, where+"：出口", "这项设置暂时不起作用", path...)
+			d.outbound(name, text.Line, where+"：策略", "该设置暂不生效", path...)
 		}
 		if is.sets == nil {
 			return
@@ -44,7 +44,7 @@ func (d *checker) mentions() {
 	for _, p := range d.c.ProxyProviders {
 		for _, n := range d.c.Nodes[p.Key] {
 			if name := node.Str(n.node["target-sub-rule"]); name != "" && d.c.subRule(name) == nil {
-				d.add("warning", p.Line, fmt.Sprintf("来源“%s”的节点“%s”指定的子规则“%s”不存在，会改用普通规则", p.Name, n.As, name), "proxy-providers", p.Key)
+				d.add("warning", p.Line, fmt.Sprintf("来源“%s”的节点“%s”指定的子规则“%s”不存在，将改用 rules 中的规则", p.Name, n.As, name), "proxy-providers", p.Key)
 			}
 		}
 	}
@@ -63,9 +63,9 @@ func (d *checker) setting(name string, line int, where string, addresses bool, p
 		return // The library says so.
 	}
 	if addresses && !set.HasAddresses() {
-		d.add("warning", line, fmt.Sprintf("%s：规则集“%s”不包含 IP 网段，在这里不起作用", where, p.Name), path...)
+		d.add("warning", line, fmt.Sprintf("%s：规则集“%s”不包含 IP 网段，在此处不生效", where, p.Name), path...)
 	} else if !addresses && set.OnlyAddresses() {
-		d.add("warning", line, fmt.Sprintf("%s：规则集“%s”只包含 IP 地址，不会匹配任何域名", where, p.Name), path...)
+		d.add("warning", line, fmt.Sprintf("%s：规则集“%s”仅包含 IP 地址，不会匹配任何域名", where, p.Name), path...)
 	}
 }
 

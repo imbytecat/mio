@@ -54,10 +54,10 @@ func ReadRules(text string) ([]CopiedRules, []rule.Skip) {
 func (c *copier) json(text string) bool {
 	list, final, ok := rule.Items(text)
 	if ok && list == nil {
-		c.skip(c.lines[0], "不是完整的 JSON，请连同两端的括号一起复制")
+		c.skip(c.lines[0], "JSON 不完整，请连同两端的括号一同复制")
 	}
 	if final != "" {
-		c.skip(`"final": "`+final+`"`, "MATCH 在列表的末尾，请直接修改它的出口")
+		c.skip(`"final": "`+final+`"`, "MATCH 位于列表末尾，请直接修改其策略")
 	}
 	for _, item := range list {
 		switch item := item.(type) {
@@ -70,7 +70,7 @@ func (c *copier) json(text string) bool {
 				c.add(CopiedRule{Copied: r, Builtin: builtin(r.Outbound)})
 			}
 		default:
-			c.skip(fmt.Sprint(item), "不是一条规则")
+			c.skip(fmt.Sprint(item), "不是规则")
 		}
 	}
 	return ok
@@ -206,7 +206,7 @@ func (c *copier) entry(item *yaml.Node, payload bool) {
 			c.parts = append(c.parts, group)
 		}
 	case item.Line > 0 && c.from+item.Line <= len(c.lines):
-		c.skip(strings.TrimLeft(c.lines[c.from+item.Line-1], "- "), "不是一条规则")
+		c.skip(strings.TrimLeft(c.lines[c.from+item.Line-1], "- "), "不是规则")
 	}
 }
 
@@ -235,7 +235,7 @@ func (c *copier) line(line string) {
 			return
 		}
 		if line = strings.TrimLeft(line, "- "); line[0] == '[' {
-			c.skip(line, "不是一条规则")
+			c.skip(line, "不是规则")
 			return
 		}
 	}

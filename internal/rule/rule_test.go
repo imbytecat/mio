@@ -105,7 +105,7 @@ geoip, cn, direct`,
 			"- 'half.com\n- {a: 1}\n- https://\xff\n-\ndns:\n- not.this\npayload:\n  - '.only-subs.com'",
 		format:  "Mihomo",
 		rules:   []string{"DOMAIN-SUFFIX google.com", "DOMAIN-PATTERN *.wild.test", "DOMAIN tab.com", "DOMAIN-WILDCARD *.only-subs.com"},
-		skipped: []string{"invalid: 不是有效的域名", "unsupported: 不支持按网址匹配，只写其中的域名即可", "invalid: 不是一行文本", "invalid: 不是一行文本"},
+		skipped: []string{"invalid: 不是有效的域名", "unsupported: 不支持按网址匹配，请仅填写域名", "invalid: 不是一行文本", "invalid: 不是一行文本"},
 	}, {
 		name: "hosts",
 		body: `# StevenBlack
@@ -142,9 +142,9 @@ x.example$badfilter`,
 			"DOMAIN-SUFFIX tracker.example.org", "DOMAIN-SUFFIX no-caret.example"},
 		skipped: []string{"unsupported: AdBlock 的例外规则（@@）无法转换", "unsupported: 带通配符的过滤规则无法转换",
 			"unsupported: 带 $ 修饰的过滤规则无法转换", "unsupported: 匹配任意顶级域名的过滤规则无法转换",
-			"unsupported: 正则写法的过滤规则无法转换", "unsupported: 网页元素过滤规则无法转换",
-			"unsupported: 只能转换 ||域名^ 这种过滤规则", "unsupported: 只能转换 ||域名^ 这种过滤规则",
-			"unsupported: 只能转换 ||域名^ 这种过滤规则"},
+			"unsupported: 正则表达式格式的过滤规则无法转换", "unsupported: 网页元素过滤规则无法转换",
+			"unsupported: 仅支持转换 ||域名^ 格式的过滤规则", "unsupported: 仅支持转换 ||域名^ 格式的过滤规则",
+			"unsupported: 仅支持转换 ||域名^ 格式的过滤规则"},
 	}, {
 		name: "v2fly",
 		body: `# Netflix
@@ -346,12 +346,12 @@ func TestEntriesAsYAML(t *testing.T) {
 
 func TestParseErrors(t *testing.T) {
 	for body, want := range map[string]string{
-		"":                              "空的",
-		"  \n\t":                        "空的",
+		"":                              "内容为空",
+		"  \n\t":                        "内容为空",
 		"<!DOCTYPE html><html>":         "网页",
 		"\x00\x01binary":                "二进制",
 		"SRS\x03x\x9c":                  ".srs",
-		"# only\n// comments\n":         "内容只有注释",
+		"# only\n// comments\n":         "内容仅包含注释",
 		"payload:\n":                    "payload",
 		"payload: [a\n":                 "YAML 格式有误",
 		"\x28\xb5\x2f\xfdnot zstd data": "MRS",

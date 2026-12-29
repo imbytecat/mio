@@ -12,21 +12,21 @@ export const permissions = [
     value: 'read',
     label: '读取配置',
     access: McpAccess.READ,
-    hint: '还可以读取 YAML、节点和规则集，其中可能有密码等敏感信息',
+    hint: '还可读取 YAML、节点和规则集，可能包含密码等敏感信息',
   },
   {
     value: 'edit',
     label: '编辑配置',
     access: McpAccess.EDIT,
-    hint: '还可以修改配置、节点库和规则库。设备不受影响，由你在面板中发布',
+    hint: '还可修改配置、节点库和规则库，不影响设备，需在面板中发布',
   },
   {
     value: 'publish',
     label: '全部操作',
     access: McpAccess.PUBLISH,
-    hint: '面板能做的都可以，包括直接发布。只有密码、登录、密钥和备份除外',
+    hint: '可使用面板的全部功能（密码、登录、密钥和备份除外），包括直接发布',
     // What belongs to no profile is for those who may use all of them.
-    single: '还可以直接发布，管理使用这份配置的设备',
+    single: '还可直接发布，并管理使用此配置的设备',
   },
 ] as const
 

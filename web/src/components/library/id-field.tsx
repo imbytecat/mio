@@ -23,7 +23,7 @@ export function IDField({
     <Field
       label="ID"
       error={error}
-      hint={another ? '使用它的配置会一起修改，发布后才生效' : '在 YAML 中用作键名'}
+      hint={another ? '引用此 ID 的配置将同步修改，发布后生效' : '在 YAML 中用作键名'}
     >
       <Input
         value={value ?? usual}

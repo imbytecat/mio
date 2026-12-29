@@ -126,20 +126,20 @@ rules:
   - RULE-SET,广告,REJECT
   - RULE-SET,丢了,DIRECT
   - MATCH,节点选择
-`, summary: `节点来源只保留名称：“机场”“直连”“自建”等 4 个
+`, summary: `节点来源仅保留名称：“机场”“直连”“自建”等 4 个
 包含 2 个规则集
-已移除直接写在配置里的 2 个节点
+已移除定义在配置中的 2 个节点
 已移除 secret（外部控制器的密钥）、authentication（代理的用户名和密码）`,
 			checks: `策略组“家”分享后没有成员
 规则使用的节点“家里”不会分享：“RULE-SET,work,家里”“DOMAIN,nas.home,家里”
-规则集“丢了”不存在，对方需要自己添加
-自定义规则集的内容会全部分享，请确认没有内网或私人服务器的地址：“公司”
-外部控制器 0.0.0.0:9090 对外开放，密钥已移除，对方需要重新设置
+规则集“丢了”不存在，对方需自行添加
+自定义规则集的内容将全部分享，请确认没有内网或私人服务器的地址：“公司”
+外部控制器 0.0.0.0:9090 对外开放，密钥已移除，对方需重新设置
 DNS“https://dns.nextdns.io/abc123”可能包含私人 DNS 标识
 DNS“quic://abc123.dns.nextdns.io”可能包含私人 DNS 标识
 DNS“https://1.1.1.1/dns-query#ecs=114.114.114.0/24”包含 ECS 子网信息，可能泄露大致位置
-Hosts 中有 nas.home，请确认没有内网或私人服务器的地址
-第 32 行的链接有参数或账号，请确认不是密码或令牌`},
+Hosts 中包含 nas.home，请确认没有内网或私人服务器的地址
+第 32 行的链接包含参数或账号，请确认其中没有密码或令牌`},
 
 		{name: "nodes of the library, where they are named", text: `proxy-providers:
   airport: {type: http, url: "mio://sources/abcdefghij", dialer-proxy: 家宽}
@@ -163,7 +163,7 @@ proxy-groups:
 rules:
   - DOMAIN,example.com,HK-1
   - MATCH,节点选择
-`, summary: `节点来源只保留名称：“机场（airport）”“机场（landing）”
+`, summary: `节点来源仅保留名称：“机场（airport）”“机场（landing）”
 已从策略组等设置中移除 2 个节点`, checks: `策略组“家”分享后没有成员
 “机场（airport）”的前置代理“家宽”不会分享
 规则使用的节点“HK-1”不会分享：“DOMAIN,example.com,HK-1”`},
@@ -179,7 +179,7 @@ rules:
   - {name: 选择, type: select, proxies: [DIRECT]}
 rules:
   - MATCH,选择
-`, summary: "已移除直接写在配置里的 2 个节点"},
+`, summary: "已移除定义在配置中的 2 个节点"},
 
 		{name: "nothing private", text: `external-controller: 0.0.0.0:9090
 x-auto: &auto {type: url-test, interval: 300}
@@ -232,8 +232,8 @@ rule-providers:
   ads: {type: http, behavior: domain, url: https://example.com/ads.txt}
 rules:
   - RULE-SET,ads,REJECT
-`, summary: `节点来源只保留名称：“A”“B”“C”
-已移除直接写在配置里的 1 个节点
+`, summary: `节点来源仅保留名称：“A”“B”“C”
+已移除定义在配置中的 1 个节点
 已移除 x-auth、x-spare（订阅地址）、rule-providers 中的 header`},
 
 		{name: "settings that something private was made of", text: `secret: &one hunter2
@@ -245,7 +245,7 @@ proxies:
 x-old: {name: B, type: trojan, server: b.test, port: 443, password: *three}
 rules:
   - MATCH,DIRECT
-`, want: "external-controller: 127.0.0.1:9090\nrules:\n  - MATCH,DIRECT\n", summary: `已移除直接写在配置里的 1 个节点
+`, want: "external-controller: 127.0.0.1:9090\nrules:\n  - MATCH,DIRECT\n", summary: `已移除定义在配置中的 1 个节点
 已移除 secret（外部控制器的密钥）、interface-name、x-old（节点）、global-ua`},
 
 		{name: "what nodes are made of", text: `x-home: &home {server: &nas nas.test, port: 443}
@@ -255,7 +255,7 @@ proxies:
 hosts: {nas.home: *nas}
 x-ws: *ws
 dns: {nameserver: *dns}
-`, want: "dns: {nameserver: [1.1.1.1]}\n", summary: `已移除直接写在配置里的 2 个节点
+`, want: "dns: {nameserver: [1.1.1.1]}\n", summary: `已移除定义在配置中的 2 个节点
 已移除 x-home 中的 server、hosts 中的 nas.home、x-ws`},
 
 		{name: "providers written in odd ways", text: `x-url: &url https://sub.test/link
@@ -268,7 +268,7 @@ external-ui-url: *url
   A: {type: http, url: mio://sources/}
   B: &b {type: http, url: mio://sources/}
   C: {<<: *b, filter: 香港}
-`, summary: `节点来源只保留名称：“A”“B”“C”
+`, summary: `节点来源仅保留名称：“A”“B”“C”
 已移除 external-ui-url`},
 
 		{name: "what went, used again", text: `proxy-providers:
@@ -301,7 +301,7 @@ experimental:
   dialer-ip4p-convert: true
 rules:
   - MATCH,DIRECT
-`, summary: `节点来源只保留名称：“users”“家”
+`, summary: `节点来源仅保留名称：“users”“家”
 已移除 x-links、hosts 中的 router.test、rule-providers 中的 url、rule-providers 中的 header、external-ui-url、geox-url 中的 geoip、x-more、experimental 中的 users`},
 
 		{name: "members that groups share", text: `x-members: &members [HK, DIRECT]
@@ -324,7 +324,7 @@ proxy-groups:
   - {name: 丁, type: select, proxies: *all}
   - {name: 戊, type: select}
   - {name: 己, type: select}
-`, summary: "已移除直接写在配置里的 1 个节点", checks: `策略组“戊”分享后没有成员
+`, summary: "已移除定义在配置中的 1 个节点", checks: `策略组“戊”分享后没有成员
 策略组“己”分享后没有成员`},
 
 		{name: "nodes and subscriptions that nothing uses", text: `x-nodes:
@@ -364,11 +364,11 @@ ntp: {enable: true}
 tunnels:
   - tcp/udp,127.0.0.1:6553,8.8.8.8:53
   - {network: [udp], address: 127.0.0.1:6554, target: 8.8.8.8:53, proxy: 甲}
-`, summary: "已从策略组等设置中移除 1 个节点", checks: `DNS“https://1.1.1.1/dns-query#HK&h3=true”的出口“HK”不会分享
-DNS“tls://8.8.8.8#HK”的出口“HK”不会分享
-“geo”的下载出口“HK”不会分享
+`, summary: "已从策略组等设置中移除 1 个节点", checks: `DNS“https://1.1.1.1/dns-query#HK&h3=true”的策略“HK”不会分享
+DNS“tls://8.8.8.8#HK”的策略“HK”不会分享
+“geo”的下载代理“HK”不会分享
 ntp 的前置代理“HK”不会分享
-tunnels 第 1 项的出口“HK”不会分享
+tunnels 第 1 项的策略“HK”不会分享
 规则使用的节点“HK”不会分享：“DOMAIN,a.com,HK”`},
 
 		{name: "the DNS server of a network a node is in", text: `dns:
@@ -409,7 +409,7 @@ rules:
 `, summary: "已移除 rule-providers 中的 url（账号和密码）、rule-providers 中的 X-Api-Key", checks: `x-note 可能是令牌或密钥
 rule-providers 中的 X-Access 可能是令牌或密钥
 第 8、9 行的链接可能包含令牌，请检查
-第 10、12、13 行的注释中可能有密码或密钥`},
+第 10、12、13 行的注释中可能包含密码或密钥`},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			s, err := Share([]byte(c.text), c.nodes, sharedSources, sharedSets)

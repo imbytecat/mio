@@ -6,9 +6,9 @@ services:
       - "127.0.0.1:8787:8787"
     volumes:
       - mio-data:/data
-    # 需要时设置，其余的见 https://github.com/imbytecat/mio/blob/main/docs/deploy.md
+    # 可选设置，完整列表见 https://github.com/imbytecat/mio/blob/main/docs/deploy.md
     # environment:
-    #   MIO_URL: https://mio.example.com      # 通过域名访问时的网址
+    #   MIO_URL: https://mio.example.com      # 通过域名访问时的地址
     #   HTTPS_PROXY: http://192.168.1.2:7890  # 下载订阅、规则集和 GEO 数据库时使用的代理
 
 volumes:

@@ -145,7 +145,7 @@ export function GroupsPage() {
       <div className="flex h-full items-center justify-center">
         <Empty
           icon={<WaypointsIcon />}
-          title="还没有策略组"
+          title="暂无策略组"
           action={
             <Button onClick={() => setAdding(true)} disabled={locked}>
               <PlusIcon />
@@ -153,7 +153,7 @@ export function GroupsPage() {
             </Button>
           }
         >
-          规则把连接交给策略组，由它选择节点。
+          规则将连接分配到策略组，由策略组选择节点。
         </Empty>
         {dialogs}
       </div>

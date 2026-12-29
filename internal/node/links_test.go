@@ -285,7 +285,7 @@ func TestLinkReasons(t *testing.T) {
 		"anytls://a.example.com:443":                                         "缺少密码",
 		"anytls://x@a.example.com:443?security=none":                         "暂不支持没有 TLS 的 anytls",
 		"anytls://x@a.example.com:443?security=reality&pbk=" + realityKey:    "暂不支持 anytls 的 REALITY",
-		"naive+https://u:p@a.example.com?cert=abc":                           "ca 里没有可用的证书，应为 PEM 格式的文本",
+		"naive+https://u:p@a.example.com?cert=abc":                           "ca 中没有可用的证书，应为 PEM 格式的文本",
 		"naive+https://u:p@a.example.com?security=reality&pbk=" + realityKey: "暂不支持 naive 的 REALITY",
 		"mierus://user@a.example.com?port=1&protocol=TCP":                    "缺少密码",
 		"mierus://user:pw@a.example.com?port=1":                              "端口（port）和协议（protocol）需要成对填写",

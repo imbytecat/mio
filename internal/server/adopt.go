@@ -49,8 +49,8 @@ func (s *Server) adopt(ctx context.Context, a adoption) (*v1.AdoptResponse, erro
 		undo()
 		return nil, err
 	}
-	logMoved("规则移到规则库", out.RuleSets)
-	logMoved("节点移到节点库", out.Sources)
+	logMoved("规则移至规则库", out.RuleSets)
+	logMoved("节点移至节点库", out.Sources)
 	return out, nil
 }
 

@@ -238,7 +238,7 @@ func TestDevices(t *testing.T) {
 		t.Fatalf("create: %+v %v", d, err)
 	}
 	s.Visit(d.ID, Visit{IP: "10.0.0.2", Agent: "clash-verge/v2", Kind: VisitConfig, Version: 3})
-	s.Visit(d.ID, Visit{IP: "10.0.0.3", Agent: "FlClash", Kind: VisitConfig, Error: "配置还没有发布"})
+	s.Visit(d.ID, Visit{IP: "10.0.0.3", Agent: "FlClash", Kind: VisitConfig, Error: "配置尚未发布"})
 	s.Visit(d.ID, Visit{IP: "10.0.0.2", Agent: "clash-verge/v2", Kind: VisitGeo, Name: "geosite"})
 	if err := s.UpdateDevice(d.ID, p.ID, "电脑"); err != nil {
 		t.Fatal(err)

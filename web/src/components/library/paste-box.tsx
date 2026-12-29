@@ -121,7 +121,7 @@ export function PasteBox({
   if (subscription) {
     status = onSubscribe ? (
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-muted/60 px-3 py-2 text-[13px]">
-        <span>这是订阅链接，Mio 会定期更新其中的节点。</span>
+        <span>这是订阅链接，Mio 将定期更新其中的节点。</span>
         <Button size="xs" onClick={() => onSubscribe(trimmed)}>
           添加为订阅
           <ArrowRightIcon />
@@ -129,7 +129,7 @@ export function PasteBox({
       </div>
     ) : (
       <p className="rounded-md bg-muted/60 px-3 py-2 text-[13px]">
-        这是订阅链接，请用“订阅链接”单独添加。
+        这是订阅链接，请通过“订阅链接”单独添加。
       </p>
     )
   } else if (trimmed && ((converted.isFetching && current) || (pasted && data))) {

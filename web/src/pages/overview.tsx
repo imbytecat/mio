@@ -93,7 +93,7 @@ function useStatus(show: Show): Status | null {
   if (wantsNodes)
     return {
       tone: 'gray',
-      text: '还没有节点',
+      text: '暂无节点',
       next: {
         label: '添加节点',
         icon: <PlusIcon />,
@@ -189,7 +189,7 @@ function PublishedProblems() {
   return (
     <Notice tone={failing ? 'danger' : 'warning'}>
       已发布的第 {number} 版有{failing ? '错误，设备无法更新' : '警告'}：{firstFew(messages, '个')}
-      。{fixed && '发布现在的修改即可解决。'}
+      。{fixed && '发布当前修改即可解决。'}
     </Notice>
   )
 }
@@ -314,7 +314,7 @@ function Numbers() {
             failed > 0
               ? `${failed} 个无法读取`
               : ownSets > 0
-                ? `${ownSets} 个直接写在配置里`
+                ? `${ownSets} 个直接定义在配置中`
                 : pending > 0
                   ? `${pending} 个正在下载`
                   : undefined
@@ -350,7 +350,7 @@ function Sources() {
       />
       {providers.length === 0 ? (
         <Card>
-          <Empty className="py-8" title="还没有节点" />
+          <Empty className="py-8" title="暂无节点" />
         </Card>
       ) : (
         <Items>
@@ -410,7 +410,7 @@ function Devices({ show }: { show: Show }) {
       />
       {devices?.length === 0 ? (
         <Card>
-          <Empty className="py-8" title="还没有设备" />
+          <Empty className="py-8" title="暂无设备" />
         </Card>
       ) : (
         <Items>

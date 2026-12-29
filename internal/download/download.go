@@ -117,7 +117,7 @@ func PrivateHost(host string) bool {
 }
 
 // ErrInside refuses an address for a download that has to stay outside.
-var ErrInside = errors.New("Agent 只能添加公网地址，内网地址请在面板中添加")
+var ErrInside = errors.New("Agent 仅可添加公网地址，内网地址请在面板中添加")
 
 // Stays refuses a download that has to stay outside and surely leads into a
 // private network. Others may turn out to when they run.

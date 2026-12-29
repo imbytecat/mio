@@ -50,7 +50,7 @@ function Appearance() {
     <Item
       icon={PaletteIcon}
       name="外观"
-      detail="只影响这个浏览器"
+      detail="仅对当前浏览器生效"
       actions={
         <Segmented
           aria-label="外观"
@@ -102,7 +102,7 @@ function PasswordForm({ onDone }: { onDone: () => void }) {
     const length = Array.from(next).length
     if (length < 8 || length > 128 || !next.trim()) {
       found.next = '新密码需要 8 到 128 个字符，不能全是空白'
-    } else if (next === current) found.next = '新密码不能和当前密码相同'
+    } else if (next === current) found.next = '新密码不能与当前密码相同'
     if (!found.next && again !== next) found.again = '两次输入的新密码不一致'
     setErrors(found)
     if (Object.keys(found).length === 0) change.mutate(undefined, { onSuccess: onDone })
@@ -169,7 +169,7 @@ function Password() {
         <DialogContent className="max-w-sm">
           <DialogHeader>
             <DialogTitle>修改密码</DialogTitle>
-            <DialogDescription>其他浏览器会退出登录，Agent 需要重新添加。</DialogDescription>
+            <DialogDescription>其他浏览器将退出登录，Agent 需要重新添加。</DialogDescription>
           </DialogHeader>
           <PasswordForm onDone={() => setOpen(false)} />
         </DialogContent>
@@ -201,9 +201,9 @@ function Backup() {
       title: '从备份恢复？',
       description: (
         <>
-          现有的配置、节点库、规则库和设备会全部换成
+          将使用
           <span className="font-medium break-all text-foreground">“{file.name}”</span>
-          中的内容，无法撤销。要保留现在的内容，请先下载备份。
+          中的内容替换现有的全部配置、节点库、规则库和设备，且无法撤销。如需保留现有内容，请先下载备份。
         </>
       ),
       confirm: '替换并恢复',
@@ -216,7 +216,7 @@ function Backup() {
     <Item
       icon={ArchiveIcon}
       name="备份"
-      detail="全部配置、历史版本、节点库、规则库和设备，不含管理员密码和 Agent。其中有节点密码，请妥善保管"
+      detail="全部配置、历史版本、节点库、规则库和设备，不含管理员密码和 Agent。包含节点密码，请妥善保管"
       stacked
       actions={
         <div className="flex items-center gap-2">

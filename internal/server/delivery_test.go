@@ -217,7 +217,7 @@ func TestMissingDatabase(t *testing.T) {
 	f := newFixture(t)
 	f.login()
 	f.geo("/nowhere")
-	const message = "GEO 数据库 geosite 下载失败：服务器返回 HTTP 404。没有它的设备无法加载配置"
+	const message = "GEO 数据库 geosite 下载失败：服务器返回 HTTP 404。缺少该数据库的设备无法加载配置"
 	p := f.importProfile("家里", geoYAML("GEOSITE,cn,DIRECT"))
 	found := call(f, f.Inspect, &v1.InspectRequest{Text: p.Draft, Wait: true}).Inspection.Diagnostics
 	if len(found) != 1 || found[0].Level != v1.Severity_SEVERITY_WARNING || placeOf(found[0].Path) != "rules[0]" || found[0].Message != message {
@@ -432,7 +432,7 @@ func TestGeoDatabases(t *testing.T) {
 		"http:// 或 https://": {Name: "geosite", Url: "ftp://example.org/geosite.dat"},
 		"HTTP 404":           {Name: "geosite", Url: f.upstream.URL + "/nothing.dat"},
 		"内容不是 GeoSite 数据库":   {Name: "geosite", Url: f.upstream.URL + "/geoip.dat"},
-		"没有这个 GEO 数据库":       {Name: "nope", Url: f.upstream.URL + "/geosite.dat"},
+		"该 GEO 数据库不存在":       {Name: "nope", Url: f.upstream.URL + "/geosite.dat"},
 	} {
 		if err := fail(f, f.UpdateGeoDatabase, req, connect.CodeInvalidArgument); !strings.Contains(err.Message(), want) {
 			t.Errorf("got %v, want %s", err, want)
@@ -455,7 +455,7 @@ func TestGeoDatabases(t *testing.T) {
 	}
 	fail(f, f.RefreshGeoDatabase, &v1.RefreshGeoDatabaseRequest{Name: "nope"}, connect.CodeInvalidArgument)
 	// The tests cannot reach the default address.
-	if err := fail(f, f.UpdateGeoDatabase, &v1.UpdateGeoDatabaseRequest{Name: "geosite"}, connect.CodeInvalidArgument); !strings.Contains(err.Message(), "无法使用这个地址") {
+	if err := fail(f, f.UpdateGeoDatabase, &v1.UpdateGeoDatabaseRequest{Name: "geosite"}, connect.CodeInvalidArgument); !strings.Contains(err.Message(), "无法使用该地址") {
 		t.Errorf("back to the default: %v", err)
 	}
 }

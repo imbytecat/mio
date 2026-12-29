@@ -44,7 +44,7 @@ var (
 	urlText    = &syntax{name: "以 http:// 或 https:// 开头的网址", read: func(s string) (string, bool) { return s, validURL(s) }}
 	originText = &syntax{name: "网页的来源，例如 https://example.com，或表示所有来源的 *", read: readOrigin}
 	pathText   = &syntax{name: "以 / 开头的路径，例如 /dns-query", read: func(s string) (string, bool) { return s, strings.HasPrefix(s, "/") }}
-	folderText = &syntax{name: "配置目录里的一个子目录，例如 ui", read: func(s string) (string, bool) { return s, filepath.IsLocal(s) }}
+	folderText = &syntax{name: "配置目录中的子目录，例如 ui", read: func(s string) (string, bool) { return s, filepath.IsLocal(s) }}
 	loginText  = &syntax{name: "“用户名:密码”", read: readLogin}
 	statusText = &syntax{name: "状态码，例如 204、200/204 或 200-299", read: readStatuses}
 	rateText   = &syntax{name: "速度，例如 100 Mbps", read: node.Rate}
@@ -68,7 +68,7 @@ var (
 	hostText      = &syntax{name: "IP 地址或另一个域名", read: readHost}
 	domainText    = &syntax{name: "域名，例如 www.example.com 或 +.example.com", read: readName}
 	serverText    = &syntax{name: "DNS 服务器，例如 223.5.5.5、tls://dns.alidns.com 或 https://doh.pub/dns-query", read: readServer, outbound: serverOutbound, without: withoutOutbound}
-	bootstrapText = &syntax{name: "用 IP 填写的 DNS 服务器，例如 223.5.5.5", read: readBootstrap, outbound: serverOutbound, without: withoutOutbound}
+	bootstrapText = &syntax{name: "使用 IP 地址的 DNS 服务器，例如 223.5.5.5", read: readBootstrap, outbound: serverOutbound, without: withoutOutbound}
 
 	namesText    = &syntax{name: "域名、geosite:分类 或 rule-set:规则集 ID，多个用逗号分隔", read: readNames, rules: nameRules, sets: listedSets}
 	nameText     = &syntax{name: "域名、geosite:分类 或 rule-set:规则集 ID", read: readFilter, rules: nameRules, sets: listedSets}
@@ -78,13 +78,13 @@ var (
 	setText      = &syntax{name: "规则集的 ID", read: some, addresses: true,
 		rules: func(s string) []rule.Rule { return []rule.Rule{{Type: "RULE-SET", Value: s}} },
 		sets:  func(s string, others func(string) []string) []string { return others(s) }}
-	countryText = &syntax{name: "一个 GEOIP 分类，例如 CN", read: func(s string) (string, bool) { return s, !strings.HasPrefix(s, "!") && isCategory(s) },
+	countryText = &syntax{name: "GEOIP 分类，例如 CN", read: func(s string) (string, bool) { return s, !strings.HasPrefix(s, "!") && isCategory(s) },
 		rules: func(s string) []rule.Rule { return []rule.Rule{{Type: "GEOIP", Value: s}} }}
 	categoryText = &syntax{name: "GEOSITE 分类，例如 gfw", read: func(s string) (string, bool) { return s, isCategory(s) },
 		rules: func(s string) []rule.Rule { return []rule.Rule{{Type: "GEOSITE", Value: s}} }}
 
-	outboundText = &syntax{name: "出口的名称", read: some, outbound: func(s string) string { return s }, without: func(string) []string { return nil }}
-	tunnelText   = &syntax{name: "“网络,监听地址,目标地址,出口”，例如 tcp/udp,127.0.0.1:6553,8.8.8.8:53,DIRECT", read: readTunnel,
+	outboundText = &syntax{name: "策略的名称", read: some, outbound: func(s string) string { return s }, without: func(string) []string { return nil }}
+	tunnelText   = &syntax{name: "“网络,监听地址,目标地址,策略”，例如 tcp/udp,127.0.0.1:6553,8.8.8.8:53,DIRECT", read: readTunnel,
 		outbound: func(s string) string { _, to := cutTunnel(s); return to },
 		without:  func(s string) []string { rest, _ := cutTunnel(s); return []string{rest} }}
 	// rulesText names a list of sub-rules.

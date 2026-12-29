@@ -27,8 +27,8 @@ var (
 
 // saying has the causes that are nothing but a text.
 var saying = []struct{ text, reason string }{
-	{"server gave HTTP response to HTTPS client", "服务器没有使用 HTTPS，请检查地址是否应以 http:// 开头"},
-	{"malformed HTTP response", "服务器的回应不是 HTTP"},
+	{"server gave HTTP response to HTTPS client", "服务器未使用 HTTPS，请检查地址是否应以 http:// 开头"},
+	{"malformed HTTP response", "服务器的响应不是 HTTP"},
 	{"Proxy Authentication Required", "代理需要用户名和密码"},
 	{"username/password authentication failed", "代理的用户名或密码不正确"},
 }
@@ -105,7 +105,7 @@ func distrust(err error) string {
 	var invalid x509.CertificateInvalidError
 	switch {
 	case errors.As(err, new(x509.HostnameError)):
-		return "证书不属于这个域名"
+		return "证书与域名不匹配"
 	case errors.As(err, new(x509.UnknownAuthorityError)):
 		return "证书不受信任"
 	case errors.As(err, &invalid) && invalid.Reason == x509.Expired:

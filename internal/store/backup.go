@@ -19,7 +19,7 @@ import (
 var (
 	// ErrBackup is returned when a file given to Restore is not an intact
 	// database of Mio.
-	ErrBackup = errors.New("这不是 Mio 的备份文件")
+	ErrBackup = errors.New("该文件不是 Mio 的备份")
 	// ErrBackupData is returned when the tables of a backup do not load.
 	ErrBackupData = errors.New("备份已损坏，无法恢复")
 )
@@ -100,12 +100,12 @@ func (s *Store) ExportTo(path string) error {
 	}
 	if there, err := os.Stat(path); err == nil {
 		if !there.Mode().IsRegular() {
-			return fmt.Errorf("%s 不是文件，请加上文件名", path)
+			return fmt.Errorf("%s 不是文件，请指定文件名", path)
 		}
 		for _, end := range []string{"", "-wal", "-shm"} {
 			own, err := os.Stat(filepath.Join(s.dir, dbFile+end))
 			if err == nil && os.SameFile(own, there) {
-				return fmt.Errorf("Mio 正在使用 %s，请换一个文件名", path)
+				return fmt.Errorf("Mio 正在使用 %s，请更换文件名", path)
 			}
 		}
 	}

@@ -140,8 +140,8 @@ rules: ["MATCH,G"]
   it('counts for each of them', () => {
     expect(referencesTo(parseDoc(config), 'G').map((r) => r.where)).toEqual([
       '节点“A”的前置代理',
-      '“a”的下载出口',
-      '“b”的下载出口',
+      '“a”的下载代理',
+      '“b”的下载代理',
       '策略组“甲”的成员',
       '策略组“乙”的成员',
       '规则 #1',

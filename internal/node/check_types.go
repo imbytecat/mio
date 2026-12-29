@@ -440,7 +440,7 @@ func checkNaive(n Node) error {
 			}
 		}
 	case Bool(ech["enable"]):
-		return about("ech-opts", errors.New("NaiveProxy 只有在 protocol 是 https 或 quic 时才能使用 ECH"))
+		return about("ech-opts", errors.New("NaiveProxy 仅在 protocol 为 https 或 quic 时支持 ECH"))
 	}
 	return cmp.Or(checkECH(n), checkOverTCP(n), within(n, limit{"insecure-concurrency", 1, math.MaxInt32},
 		limit{"idle-timeout", 1, math.MaxInt32}, limit{"tunnel-timeout", 1, math.MaxInt32}))
@@ -500,9 +500,9 @@ func checkSnell(n Node) error {
 	if version < 6 {
 		switch {
 		case key != "":
-			return about("userkey", fmt.Errorf("Snell v%d 没有 userkey", version))
+			return about("userkey", fmt.Errorf("Snell v%d 不支持 userkey", version))
 		case mode != "":
-			return about("mode", fmt.Errorf("Snell v%d 没有 mode", version))
+			return about("mode", fmt.Errorf("Snell v%d 不支持 mode", version))
 		}
 		return nil
 	}
@@ -515,7 +515,7 @@ func checkSnell(n Node) error {
 	case mode != "" && !oneOf("unshaped unsafe-raw", mode):
 		return about("mode", unsupported("Snell 的 "+mode+" 模式"))
 	case name == "obfs":
-		return about("obfs-opts", errors.New("Snell v6 没有 obfs"))
+		return about("obfs-opts", errors.New("Snell v6 不支持 obfs"))
 	}
 	return nil
 }
@@ -529,7 +529,7 @@ func portRanges(s string) (string, error) {
 	for _, part := range strings.FieldsFunc(s, func(r rune) bool { return r == ',' || r == '/' }) {
 		low, high, ok := span(part)
 		if !ok || low < 1 || high > math.MaxUint16 {
-			return "", invalid("端口范围", part, "类似 20000-30000 的写法")
+			return "", invalid("端口范围", part, "端口或端口范围，例如 20000-30000")
 		}
 		out = append(out, spanText(low, high))
 	}
@@ -634,7 +634,7 @@ func checkHysteria(n Node) error {
 		if rate := Str(n[way]); rate == "" {
 			return missing(way)
 		} else if !rated(n, way) {
-			return about(way, invalid(settingNames[way], rate, "类似 100 Mbps 的写法"))
+			return about(way, invalid(settingNames[way], rate, "速率，例如 100 Mbps"))
 		}
 	}
 	if protocol := Str(n["obfs-protocol"]); protocol != "" {
@@ -677,7 +677,7 @@ func checkHysteria2(n Node) error {
 	}
 	if o, ok := n["realm-opts"].(map[string]any); ok && Bool(o["enable"]) {
 		if n["ports"] != nil {
-			return about("realm-opts", errors.New("realm 不能和端口跳跃同时使用"))
+			return about("realm-opts", errors.New("realm 不能与端口跳跃同时使用"))
 		}
 		if err := lacks(o, "realm-opts.", "server-url"); err != nil {
 			return err
@@ -697,7 +697,7 @@ func checkTUIC(n Node) error {
 		}
 		if _, err := uuid.Parse(id); err != nil {
 			// Mihomo would sign in with nothing but zeros and not say so.
-			return about("uuid", invalid("UUID", id, "形如 123e4567-e89b-12d3-a456-426614174000 的十六进制数"))
+			return about("uuid", invalid("UUID", id, "标准格式，例如 123e4567-e89b-12d3-a456-426614174000"))
 		}
 	}
 	lower(n, "congestion-controller")
@@ -790,7 +790,7 @@ func checkMieru(n Node) error {
 		case Int(n["port"]) != 0:
 			return about("port-range", errors.New("port 和 port-range 只能填写一个"))
 		case !ok || from < 1 || to > math.MaxUint16:
-			return about("port-range", invalid("端口范围", ports, "类似 20000-30000 的写法"))
+			return about("port-range", invalid("端口范围", ports, "端口或端口范围，例如 20000-30000"))
 		}
 		delete(n, "port")
 		// It has to be a range even for a single port.

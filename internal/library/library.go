@@ -297,9 +297,9 @@ func (s Shelf[T]) Refresh(ctx context.Context, e *store.Entry[T]) {
 
 // What a config says of providers is completed by why there is nothing.
 var (
-	errSlot          = errors.New("还没有选择订阅或节点") // see source.Slot
-	errInlineSource  = errors.New("直接写在配置里，请先移到节点库")
-	errInlineSet     = errors.New("直接写在配置里，请先移到规则库")
+	errSlot          = errors.New("未选择订阅或节点") // see source.Slot
+	errInlineSource  = errors.New("直接定义在配置中，请先移至节点库")
+	errInlineSet     = errors.New("直接定义在配置中，请先移至规则库")
 	errUnknownSource = errors.New("不在节点库中，可能已被删除")
 	errUnknownSet    = errors.New("不在规则库中，可能已被删除")
 )

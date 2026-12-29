@@ -72,7 +72,7 @@ function Unreadable({ error }: { error: Diagnostic }) {
   const rest = nothing
     ? '修复后才能查看和修改。'
     : readable === text
-      ? '修复前只能查看。'
+      ? '修复前仅可查看。'
       : `以下是${readable === published ? '已发布' : '出错前'}的内容，修复后才能修改。`
   return (
     <Notice
@@ -91,11 +91,11 @@ function Unreadable({ error }: { error: Diagnostic }) {
 
 /** What becomes of the parts of a config that are not as profiles have them. */
 const MOVES = {
-  proxies: '节点移到节点库',
-  'proxy-providers': '节点移到节点库',
-  'rule-providers': '规则集移到规则库',
+  proxies: '节点移至节点库',
+  'proxy-providers': '节点移至节点库',
+  'rule-providers': '规则集移至规则库',
   'proxy-groups': '策略组改用 include-all',
-  'geox-url': '去掉 geox-url，GEO 数据库由 Mio 提供',
+  'geox-url': '移除 geox-url，GEO 数据库由 Mio 提供',
 }
 
 const said = (library: string, { created, reused }: Moved): string[] => {
@@ -118,7 +118,7 @@ const summary = (res: Adoption): string =>
   [
     ...said('节点库', res.sources),
     ...said('规则库', res.ruleSets),
-    ...(res.removed.length > 0 ? [`去掉了 ${res.removed.join('、')}`] : []),
+    ...(res.removed.length > 0 ? [`已移除 ${res.removed.join('、')}`] : []),
     ...(res.rekeyed.length > 0 ? [`键名改用 ID：${newKeys(res)}`] : []),
   ].join('；')
 
@@ -131,9 +131,9 @@ function useAdopt(label: string, onDone: (res: Adoption) => void) {
     },
     onSuccess: ({ from, res }) => {
       libraryChanged('sources', 'rulesets')
-      if (res.text === from.text) toast.warning('没有可以自动整理的内容，请先处理其他问题')
+      if (res.text === from.text) toast.warning('没有可自动整理的内容，请先处理其他问题')
       else if (setTextFrom(from, res.text, label)) onDone(res)
-      else toast.warning('整理期间配置有修改，请再试一次')
+      else toast.warning('整理期间配置已被修改，请重试')
     },
     onError: complain,
   })
@@ -200,7 +200,7 @@ function NamesAsKeys() {
         </Button>
       }
     >
-      {quotedFew(keys, '个')}还在用名称作键名。
+      {quotedFew(keys, '个')}仍使用名称作为键名。
     </Notice>
   )
 }

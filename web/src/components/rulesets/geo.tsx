@@ -59,14 +59,14 @@ const hostOf = (url: string) => parseURL(url)?.host ?? url
 
 /** How the copy of a database is. Nobody may have asked for it yet. */
 function cacheOfDatabase({ url, fetched, error }: GeoDatabase, busy: boolean): Cache | undefined {
-  if (!fetched && !error && !busy) return { tone: 'gray', label: '还没有下载' }
+  if (!fetched && !error && !busy) return { tone: 'gray', label: '尚未下载' }
   return cacheOf({ url, state: { status: !fetched ? 'error' : error ? 'stale' : 'ok' } }, busy)
 }
 
 function Status({ db, busy }: { db: GeoDatabase; busy: boolean }) {
   if (busy) {
     if (!db.nextUrl || db.nextError) return <>正在下载…</>
-    return <>正在从 {hostOf(db.nextUrl)} 下载，完成后改用这个地址…</>
+    return <>正在从 {hostOf(db.nextUrl)} 下载，完成后切换到此地址…</>
   }
   const copy = db.fetched
     ? [
@@ -92,7 +92,7 @@ function Status({ db, busy }: { db: GeoDatabase; busy: boolean }) {
         <Origin url={db.url} />,
         db.nextError && (
           <span className="text-warning">
-            未能改用 {hostOf(db.nextUrl)}：{db.nextError}
+            未能切换到 {hostOf(db.nextUrl)}：{db.nextError}
           </span>
         ),
       ]}
@@ -167,7 +167,7 @@ function AddressDialog({ db, onClose }: { db: GeoDatabase; onClose: () => void }
   const wanted = written(url.trim())
   const done = (now: GeoDatabase, to: string) => {
     toast.success(
-      to === current ? `${labelOf(now)} 仍使用原来的地址` : `已从新地址下载 ${labelOf(now)}`,
+      to === current ? `${labelOf(now)} 仍使用原地址` : `已从新地址下载 ${labelOf(now)}`,
     )
     onClose()
   }
@@ -180,7 +180,7 @@ function AddressDialog({ db, onClose }: { db: GeoDatabase; onClose: () => void }
     onError: async (err, to) => {
       const now = await sinceThen(db, err)
       if (now?.refreshing) {
-        toast.info(`仍在下载 ${labelOf(now)}，完成后自动改用新地址`)
+        toast.info(`仍在下载 ${labelOf(now)}，完成后自动切换到新地址`)
         onClose()
       } else if (now && !now.nextUrl && written(now.url) === to) done(now, to)
     },
@@ -192,7 +192,7 @@ function AddressDialog({ db, onClose }: { db: GeoDatabase; onClose: () => void }
     <DialogContent className="max-w-md">
       <DialogHeader>
         <DialogTitle>{labelOf(db)} 的下载地址</DialogTitle>
-        <DialogDescription>所有配置共用，下载成功后才会替换现有的数据库。</DialogDescription>
+        <DialogDescription>由所有配置共用，下载成功后替换现有数据库。</DialogDescription>
       </DialogHeader>
       <form
         ref={around}
@@ -227,7 +227,7 @@ function AddressDialog({ db, onClose }: { db: GeoDatabase; onClose: () => void }
               onClick={() => save.mutate(current)}
               disabled={save.isPending}
             >
-              保留原来的地址
+              保留原地址
             </Button>
           )}
           <Button

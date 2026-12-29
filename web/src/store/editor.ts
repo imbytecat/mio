@@ -154,7 +154,7 @@ async function save(): Promise<void> {
       if (conflict) {
         meet(conflict)
       } else if (isCode(err, Code.NotFound)) {
-        set({ status: 'gone', saveError: '这份配置已在其他地方删除' })
+        set({ status: 'gone', saveError: '此配置已在其他位置删除' })
       } else if (isCode(err, Code.Unauthenticated)) {
         set({ status: 'error', saveError: '登录已过期，请重新登录后继续' })
       } else {
@@ -221,7 +221,7 @@ export async function flush(): Promise<boolean> {
 
 /** Saves what the server has to have before what comes next. */
 export async function saveFirst(): Promise<void> {
-  if (!(await flush())) throw new Error('当前配置的修改还没有保存，请稍后再试')
+  if (!(await flush())) throw new Error('当前配置的修改尚未保存，请稍后重试')
 }
 
 // ---------------------------------------------------------------------------
@@ -298,7 +298,7 @@ function takeDraft({ rev, text }: Draft) {
   if (text !== s.text) {
     set({
       ...draft(text),
-      past: [...s.past, { text: s.text, label: '使用其他地方的修改' }].slice(-HISTORY_LIMIT),
+      past: [...s.past, { text: s.text, label: '采用其他位置的修改' }].slice(-HISTORY_LIMIT),
       future: [],
       lastEdit: null,
     })
@@ -374,7 +374,7 @@ export function change(label: string, fn: (doc: Doc, shared: Shared) => void): b
   if (next === null) {
     toast.error(
       canRead(get().text)
-        ? '无法写入这项修改，请在 YAML 编辑器中修改'
+        ? '无法写入此修改，请在 YAML 编辑器中操作'
         : 'YAML 语法错误，请先在 YAML 编辑器中修复',
     )
     return false
@@ -428,7 +428,7 @@ export function resolveConflict(choice: 'mine' | 'theirs') {
   }
   // Theirs is what the server has now, so this text counts as unsaved again.
   // Undoing brings theirs back.
-  const past = [...get().past, { text: c.text, label: '保留这里的修改' }].slice(-HISTORY_LIMIT)
+  const past = [...get().past, { text: c.text, label: '保留当前修改' }].slice(-HISTORY_LIMIT)
   set({
     conflict: null,
     rev: c.rev,

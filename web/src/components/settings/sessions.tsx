@@ -54,7 +54,7 @@ export function Sessions() {
   const revokeOthers = async () => {
     const ok = await confirm({
       title: '退出其他浏览器？',
-      description: '它们需要重新登录。',
+      description: '其他浏览器需要重新登录。',
       confirm: '退出其他浏览器',
       destructive: true,
     })

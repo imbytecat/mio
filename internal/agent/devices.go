@@ -50,8 +50,8 @@ func visitOf(v *v1.Visit) visit {
 }
 
 type listDevicesArg struct {
-	Profile string `json:"profile,omitempty" jsonschema:"只列出使用这份配置的设备，填配置的名称或 ID"`
-	Device  string `json:"device,omitempty" jsonschema:"只返回这台设备，以及它最近的访问记录，填设备的名称或 ID"`
+	Profile string `json:"profile,omitempty" jsonschema:"仅列出使用该配置的设备，填写配置的名称或 ID"`
+	Device  string `json:"device,omitempty" jsonschema:"仅返回该设备及其最近的访问记录，填写设备的名称或 ID"`
 }
 
 type deviceList struct {
@@ -109,18 +109,18 @@ func (t *tools) device(ctx context.Context, key auth.MCPKey, in listDevicesArg) 
 	}
 	switch len(same) {
 	case 0:
-		return device{}, fmt.Errorf("没有找到设备“%s”，请用 mio_list_devices 查看", name)
+		return device{}, fmt.Errorf("未找到设备“%s”，请使用 mio_list_devices 查看", name)
 	case 1:
 		return same[0], nil
 	}
-	return device{}, fmt.Errorf("有 %d 台设备叫“%s”，请改用 ID 指定其中一台，由 mio_list_devices 返回", len(same), name)
+	return device{}, fmt.Errorf("有 %d 台设备名为“%s”，请改用 mio_list_devices 返回的 ID 指定", len(same), name)
 }
 
 type saveDeviceArg struct {
 	Device  string `json:"device,omitempty" jsonschema:"要修改的设备的名称或 ID，省略时添加新设备"`
 	Name    string `json:"name,omitempty" jsonschema:"设备名称，例如“手机”，添加时必填"`
-	Profile string `json:"profile,omitempty" jsonschema:"设备使用的配置的名称或 ID。添加设备时，只有一份配置就可以省略"`
-	NewURL  bool   `json:"new_url,omitempty" jsonschema:"设为 true 时更换配置链接，旧链接立即失效，适合链接泄露时使用"`
+	Profile string `json:"profile,omitempty" jsonschema:"设备使用的配置的名称或 ID。添加设备时，仅有一份配置可省略"`
+	NewURL  bool   `json:"new_url,omitempty" jsonschema:"设为 true 时重置配置链接，原链接立即失效，适用于链接泄露的情况"`
 }
 
 func (t *tools) saveDevice(ctx context.Context, key auth.MCPKey, in saveDeviceArg) (device, error) {

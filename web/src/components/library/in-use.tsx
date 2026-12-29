@@ -13,7 +13,7 @@ export function InUse({ entry, page }: { entry: Source | RuleSet; page: UsePage 
     <DialogContent className="max-w-md">
       <DialogHeader>
         <DialogTitle>无法删除“{entry.name}”</DialogTitle>
-        <DialogDescription>这些配置正在使用它，请先从中移除并发布。</DialogDescription>
+        <DialogDescription>以下配置正在使用，请先从中移除并发布。</DialogDescription>
       </DialogHeader>
       <div className="grid gap-2">
         {users.map((p) => (

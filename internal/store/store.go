@@ -28,14 +28,14 @@ var (
 	ErrNotFound = errors.New("内容不存在，可能已被删除")
 	// ErrConflict is returned for a change to something that someone else
 	// changed meanwhile.
-	ErrConflict = errors.New("内容已在其他地方修改，请刷新后重试")
+	ErrConflict = errors.New("内容已在其他位置修改，请刷新后重试")
 	// ErrGone is returned for a version using what was deleted meanwhile.
-	ErrGone    = errors.New("配置使用的节点来源或规则集刚被删除，请检查后再发布")
+	ErrGone    = errors.New("配置使用的节点来源或规则集已被删除，请检查后再发布")
 	ErrStorage = errors.New("无法读写数据库，请检查数据目录")
 	// ErrNewer and ErrOlder are returned for a database or a backup this Mio
 	// cannot read, which stays as it is.
-	ErrNewer = errors.New("数据来自更新版本的 Mio，这个版本无法读取，也没有改动它。请更新 Mio")
-	ErrOlder = errors.New("数据来自 7.1.0 之前的 Mio，这个版本无法读取，也没有改动它。请使用原来的版本")
+	ErrNewer = errors.New("数据来自更高版本的 Mio，当前版本无法读取，且未作任何改动。请更新 Mio")
+	ErrOlder = errors.New("数据来自 7.1.0 之前的 Mio，当前版本无法读取，且未作任何改动。请使用原版本")
 )
 
 const dbFile = "mio.sqlite"
@@ -77,7 +77,7 @@ func OpenShared(dir string) (*Store, error) {
 	}
 	number, err := formatOf(s.db)
 	if err == nil && number != format {
-		err = errors.New("数据库还是更新前的格式，请先启动 Mio")
+		err = errors.New("数据库仍为更新前的格式，请先启动 Mio")
 	}
 	if err != nil {
 		s.Close()
@@ -166,7 +166,7 @@ func explained(dir string, err error) error {
 	case code&0xff == sqlite3.SQLITE_FULL, errors.Is(err, syscall.ENOSPC):
 		return fmt.Errorf("磁盘空间不足，无法写入数据目录 %s：%w", dir, err)
 	case code&0xff == sqlite3.SQLITE_CORRUPT, code&0xff == sqlite3.SQLITE_NOTADB:
-		return fmt.Errorf("数据库 %s 已损坏，请用备份替换它：%w", filepath.Join(dir, dbFile), err)
+		return fmt.Errorf("数据库 %s 已损坏，请使用备份替换：%w", filepath.Join(dir, dbFile), err)
 	case code != sqlite3.SQLITE_CANTOPEN && code != sqlite3.SQLITE_READONLY_DIRECTORY && !errors.Is(err, fs.ErrPermission):
 		return err
 	}
@@ -175,7 +175,7 @@ func explained(dir string, err error) error {
 	if uid := os.Getuid(); uid >= 0 {
 		user = fmt.Sprintf(" %d:%d ", uid, os.Getgid())
 	}
-	return fmt.Errorf("当前用户%s不能读写数据目录 %s。请把这个目录（使用 Docker 时是挂载的主机目录）和其中的文件改为属于该用户：%w", user, dir, err)
+	return fmt.Errorf("当前用户%s无法读写数据目录 %s。请将该目录（使用 Docker 时为挂载的主机目录）及其中文件的所有者改为该用户：%w", user, dir, err)
 }
 
 // codeOf is what SQLite says went wrong, 0 if it was something else.

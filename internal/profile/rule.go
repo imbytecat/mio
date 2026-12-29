@@ -67,7 +67,7 @@ func parseRule(line string) Rule {
 	typ, payload, outbound, params := rule.Split(line, true)
 	r := Rule{Raw: line, Type: typ, Outbound: outbound}
 	if line == "" {
-		r.Err = "规则是空的"
+		r.Err = "规则为空"
 		return r
 	}
 	if typ == rule.SubRule {
@@ -80,7 +80,7 @@ func parseRule(line string) Rule {
 	case typ == rule.SubRule && outbound == "":
 		r.Err = "缺少子规则的名称"
 	case outbound == "":
-		r.Err = "缺少出口，请选择策略组、节点或内置出口"
+		r.Err = "缺少策略，请选择策略组、节点或内置策略"
 	default:
 		r.Condition, r.Idle = condition, rule.IdleOption(params)
 	}
@@ -183,7 +183,7 @@ func (c *Config) ruleGroup(item *yaml.Node, path []any) (out []Rule) {
 	for i, item := range group["rules"].Content {
 		r := readRule(item, behind(path, "rules", i))
 		if isRuleGroup(item) {
-			r.Err = "规则分组不能再包含分组"
+			r.Err = "规则分组不支持嵌套"
 		}
 		r.Group = name
 		r.Disabled = r.Disabled || isOn(group["disabled"])
@@ -193,7 +193,7 @@ func (c *Config) ruleGroup(item *yaml.Node, path []any) (out []Rule) {
 }
 
 func readRule(item *yaml.Node, path []any) Rule {
-	r := Rule{Err: "每条规则应为一行文本，或带 rule 的键值映射"}
+	r := Rule{Err: "每条规则应为一行文本，或包含 rule 的键值映射"}
 	switch item.Kind {
 	case yaml.ScalarNode:
 		r = parseRule(item.Value)

@@ -80,10 +80,10 @@ DOMAIN,c.com -> 代理 # 公司
 		{"a group without its dash", "name: 工作\nrules:\n  - DOMAIN,a.com,P\n", "工作:\n  DOMAIN,a.com -> P\n"},
 		{"an entry in brackets", `- {rule: "GEOIP,CN,DIRECT,no-resolve", note: 国内, disabled: true}`, "GEOIP,CN,no-resolve -> DIRECT # 国内 (off)\n"},
 		{"anchors", "- &a DOMAIN,a.com,P\n- *a\n", "DOMAIN,a.com -> P\nDOMAIN,a.com -> P\n"},
-		{"broken as a whole, but not in every line", "\t- DOMAIN,a.com,代理\n- [\n- DOMAIN,b.com,代理", "DOMAIN,a.com -> 代理\nDOMAIN,b.com -> 代理\n[: 不是一条规则\n"},
+		{"broken as a whole, but not in every line", "\t- DOMAIN,a.com,代理\n- [\n- DOMAIN,b.com,代理", "DOMAIN,a.com -> 代理\nDOMAIN,b.com -> 代理\n[: 不是规则\n"},
 		{"into the next section", "DOMAIN-SUFFIX,apple.com,DIRECT\nDOMAIN,a.com,Proxy\nproxy-groups:\n  - name: x\n  - {name: y}",
-			"DOMAIN-SUFFIX,apple.com -> DIRECT\nDOMAIN,a.com -> Proxy\nname: x: 不是一条规则\n{name: y}: 不是一条规则\n"},
-		{"entries that are none", "- DOMAIN,a.com,HK: 1\n- [a, b]\n-\n- DOMAIN,b.com,P\n", "DOMAIN,b.com -> P\nDOMAIN,a.com,HK: 1: 不是一条规则\n[a, b]: 不是一条规则\n"},
+			"DOMAIN-SUFFIX,apple.com -> DIRECT\nDOMAIN,a.com -> Proxy\nname: x: 不是规则\n{name: y}: 不是规则\n"},
+		{"entries that are none", "- DOMAIN,a.com,HK: 1\n- [a, b]\n-\n- DOMAIN,b.com,P\n", "DOMAIN,b.com -> P\nDOMAIN,a.com,HK: 1: 不是规则\n[a, b]: 不是规则\n"},
 		{"JSON", `{"rules": ["DOMAIN-REGEX,^a{1,2}$,P", "DOMAIN,b.com,P"]}`, "DOMAIN-REGEX,^a{1,2}$ -> P\nDOMAIN,b.com -> P\n"},
 		{"a source of sing-box", `{"version": 3, "rules": [{"domain_suffix": ["a.com"], "domain": "b.com"}, {"ip_cidr": "10.0.0.0/8"}]}`,
 			"DOMAIN,b.com\nDOMAIN-SUFFIX,a.com\nIP-CIDR,10.0.0.0/8\n"},
@@ -102,15 +102,15 @@ DOMAIN,c.com -> 代理 # 公司
   },
 }`, "DOMAIN-SUFFIX,a.com -> 代理\nDOMAIN-WILDCARD,*.b.com -> 代理\nRULE-SET,ads -> REJECT-DROP\nGEOIP,LAN -> direct = DIRECT\n" +
 			"AND,((NETWORK,udp),(DST-PORT,443)) -> block = REJECT\n" +
-			`"final": "代理": MATCH 在列表的末尾，请直接修改它的出口` + "\n" +
-			`{"action":"sniff"}: 分流规则只能指定出口，不支持 sing-box 的动作 sniff` + "\n" +
+			`"final": "代理": MATCH 位于列表末尾，请直接修改其策略` + "\n" +
+			`{"action":"sniff"}: 分流规则仅支持指定策略，不支持 sing-box 的动作 sniff` + "\n" +
 			`{"clash_mode":"Global","domain":"c.com"}: 不支持 sing-box 的 clash_mode` + "\n"},
 		{"a rule of sing-box", `{"geosite": ["google"], "port": [80, 443], "outbound": "代理"}`, "AND,((GEOSITE,google),(OR,((DST-PORT,80),(DST-PORT,443)))) -> 代理\n"},
 		{"signs of a line in a rule of sing-box", `{"process_name": ["a,b.exe", "c (x86).exe"], "outbound": "P"}`,
-			"PROCESS-NAME,c (x86).exe -> P\nprocess_name: a,b.exe: 匹配内容中的英文逗号、括号或首尾空格无法写进规则\n"},
+			"PROCESS-NAME,c (x86).exe -> P\nprocess_name: a,b.exe: 匹配内容不能包含英文逗号、括号或首尾空格\n"},
 		{"some of them", "      {\"domain\": \"a.com\", \"outbound\": \"P\"},\n      {\"geoip\": \"cn\", \"outbound\": \"direct\"},\n", "DOMAIN,a.com -> P\nGEOIP,cn -> direct = DIRECT\n"},
 		{"with their key", "\"rules\": [\n  {\"domain\": \"a.com\", \"outbound\": \"P\"}\n],", "DOMAIN,a.com -> P\n"},
-		{"a part of them", "\"rules\": [\n  {\"domain\": \"a.com\", \"outbound\": \"P\"},\n", `"rules": [: 不是完整的 JSON，请连同两端的括号一起复制` + "\n"},
+		{"a part of them", "\"rules\": [\n  {\"domain\": \"a.com\", \"outbound\": \"P\"},\n", `"rules": [: JSON 不完整，请连同两端的括号一同复制` + "\n"},
 		{"lines in JSON", `["DOMAIN,a.com,P", "DOMAIN,b.com,P"]`, "DOMAIN,a.com -> P\nDOMAIN,b.com -> P\n"},
 
 		// In a payload, a domain is only itself.
@@ -126,7 +126,7 @@ DOMAIN,c.com -> 代理 # 公司
 		{"a comment YAML does not know", "- DOMAIN,a.com,P // 公司\n", "DOMAIN,a.com -> P # 公司\n"},
 		{"Surge", "[Rule]\nDOMAIN-SET,https://a.test/x.txt,Proxy,extended-matching\nRULE-SET,https://a.test/x.list,REJECT-TINYGIF\nDEST-PORT,8000-9000,Proxy\nAND,((DEST-PORT,443),(PROTOCOL,UDP)),REJECT-NO-DROP\nUSER-AGENT,curl*,Proxy\nFINAL,Proxy,dns-failed\n",
 			"RULE-SET,https://a.test/x.txt -> Proxy\nRULE-SET,https://a.test/x.list -> REJECT-TINYGIF = REJECT\nDST-PORT,8000-9000 -> Proxy\nAND,((DST-PORT,443),(NETWORK,udp)) -> REJECT-NO-DROP = REJECT\n" +
-				"USER-AGENT,curl*,Proxy: 不支持按 User-Agent 匹配\nFINAL,Proxy,dns-failed: MATCH 在列表的末尾，请直接修改它的出口\n"},
+				"USER-AGENT,curl*,Proxy: 不支持按 User-Agent 匹配\nFINAL,Proxy,dns-failed: MATCH 位于列表末尾，请直接修改其策略\n"},
 		{"Quantumult X", "host-suffix, a.com, direct\nhost, b.com, reject-200\nip6-cidr, 2001:db8::/32, proxy\nip-cidr, 1.2.3.4, proxy\n",
 			"DOMAIN-SUFFIX,a.com -> direct = DIRECT\nDOMAIN,b.com -> reject-200 = REJECT\nIP-CIDR6,2001:db8::/32 -> proxy\nIP-CIDR,1.2.3.4/32 -> proxy\n"},
 		{"without a type", "a.com\n*.b.com\nhttps://c.com:8443/x?y\nd.com:443\n10.0.0.0/8\n[2001:db8::1]\nfoo.exe\n||e.com^\nfull:f.com\n0.0.0.0 g.com\nhello world\nhello\n",
@@ -145,7 +145,7 @@ DOMAIN,c.com -> 代理 # 公司
 		{"several on a line", "a.com b.com # 公司\nDOMAIN,c.com,DIRECT DOMAIN,d.com,P FOO\n- GEOIP,CN,DIRECT - DOMAIN,e.com,P\nDOMAIN,f.com,P DOMAIN,g h,P\n",
 			"DOMAIN-SUFFIX,a.com # 公司\nDOMAIN-SUFFIX,b.com # 公司\nDOMAIN,c.com -> DIRECT\nDOMAIN,d.com -> P FOO\nGEOIP,CN -> DIRECT\nDOMAIN,e.com -> P\nDOMAIN,f.com,P DOMAIN,g h,P: 无法识别规则末尾的 g h\n"},
 		{"more than a rule has", "DOMAIN,a.com,P,no-resolve,extended-matching,x=y\nDOMAIN,b.com,P,c.com\nAND,((DOMAIN,a.com),(NETWORK,udp)),P,pre-matching\nNOT,((GEOIP,CN)),P,x\na.com,P\n1.1.1.1-1.1.1.9\n",
-			"DOMAIN,a.com,no-resolve -> P\nAND,((DOMAIN,a.com),(NETWORK,udp)) -> P\nDOMAIN,b.com,P,c.com: 无法识别规则末尾的 c.com\nNOT,((GEOIP,CN)),P,x: 无法识别规则末尾的 x\na.com,P: a.com 前面缺少规则类型，如 DOMAIN-SUFFIX\n1.1.1.1-1.1.1.9: 不支持 IP 范围，请写成 IP 段，如 192.0.2.0/24\n"},
+			"DOMAIN,a.com,no-resolve -> P\nAND,((DOMAIN,a.com),(NETWORK,udp)) -> P\nDOMAIN,b.com,P,c.com: 无法识别规则末尾的 c.com\nNOT,((GEOIP,CN)),P,x: 无法识别规则末尾的 x\na.com,P: a.com 前面缺少规则类型，例如 DOMAIN-SUFFIX\n1.1.1.1-1.1.1.9: 不支持 IP 范围，请改为 IP 段，例如 192.0.2.0/24\n"},
 		{"V2Ray", "geosite:cn\ngeoip:cn\ndomain:a.com\nfull:b.com\n", "GEOSITE,cn\nGEOIP,cn\nDOMAIN-SUFFIX,a.com\nDOMAIN,b.com\n"},
 		{"where the outbound is", "AND,((DOMAIN,a.com),(NETWORK,udp)),香港 (IPLC)\nNOT,((GEOIP,CN)),(HK) 1\nAND,(DOMAIN,a.com),(NETWORK,udp),P\nDOMAIN-REGEX,^ad{1,2}\\.,HK (1)\nDOMAIN-REGEX,^ad{1,2}\nOR,((DOMAIN,a.com),(DOMAIN,b.com))\n",
 			"AND,((DOMAIN,a.com),(NETWORK,udp)) -> 香港 (IPLC)\nNOT,((GEOIP,CN)) -> (HK) 1\nAND,(DOMAIN,a.com),(NETWORK,udp) -> P\nDOMAIN-REGEX,^ad{1,2}\\. -> HK (1)\nDOMAIN-REGEX,^ad{1,2}\nOR,((DOMAIN,a.com),(DOMAIN,b.com))\n"},

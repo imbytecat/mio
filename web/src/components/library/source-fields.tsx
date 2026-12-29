@@ -57,8 +57,8 @@ export function ProcessingFolds({
         />
       </Fold>
       <Fold
-        title="修改名称"
-        summary="国旗、前后缀和文字替换"
+        title="重命名"
+        summary="国旗、前后缀和文本替换"
         set={namingText(form)}
         forceOpen={errors.renames !== undefined}
       >
@@ -86,7 +86,7 @@ export function DownloadFold({ form, errors, onChange }: Props) {
       <Field
         label="下载代理"
         error={errors.proxy}
-        hint="只用于 Mio 下载订阅，如 http://192.168.1.2:7890"
+        hint="仅用于 Mio 下载订阅，例如 http://192.168.1.2:7890"
       >
         <Input
           value={form.proxy}

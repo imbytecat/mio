@@ -61,8 +61,8 @@ func TestChange(t *testing.T) {
 		}
 	}
 	for want, c := range map[string]Changes{
-		"没有名为“丁”的节点": {Without: []string{"甲", "丁"}},
-		"没有名为“丙”的节点": {Order: []string{"甲", "丙"}},
+		"节点“丁”不存在": {Without: []string{"甲", "丁"}},
+		"节点“丙”不存在": {Order: []string{"甲", "丙"}},
 	} {
 		if _, err := c.Apply(text); err == nil || err.Error() != want {
 			t.Errorf("got %v, want %q", err, want)
@@ -103,7 +103,7 @@ func TestChangeSettings(t *testing.T) {
 		}
 	}
 	for want, edit := range map[string]Edit{
-		"没有名为“丁”的节点": {"丁", map[string]any{"port": 1}},
+		"节点“丁”不存在":   {"丁", map[string]any{"port": 1}},
 		"节点“乙”：缺少端口": {"乙", map[string]any{"port": nil}},
 	} {
 		if _, err := (Changes{Edits: []Edit{edit}}).Apply(text); err == nil || err.Error() != want {

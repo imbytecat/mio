@@ -64,9 +64,7 @@ export const isAbsence = ({ code }: Diagnostic): boolean =>
 
 /** Says which profiles a change to an entry concerns, if any: it needs no publishing to get to their devices. */
 export const usedBy = (users: string[]): string | undefined =>
-  users.length > 0
-    ? `${quotedFew(users, '个配置')}正在使用，保存后${users.length > 1 ? '对它们都' : ''}直接生效，不用发布。`
-    : undefined
+  users.length > 0 ? `${quotedFew(users, '个配置')}正在使用，保存后立即生效，无需发布。` : undefined
 
 /** Whether a text is an address to download from. */
 export const isHTTP = (text: string): boolean => /^https?:\/\/[^\s/]+\S*$/i.test(text.trim())

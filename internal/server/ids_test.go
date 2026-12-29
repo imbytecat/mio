@@ -41,7 +41,7 @@ func TestIDs(t *testing.T) {
 		want string
 	}{
 		{"nodes", connect.CodeAlreadyExists, "节点库中已有相同的 ID"},
-		{"家里", connect.CodeInvalidArgument, "ID 只能使用英文字母、数字和 - _ . @ ! +，并以字母或数字开头"},
+		{"家里", connect.CodeInvalidArgument, "ID 仅支持英文字母、数字和 - _ . @ ! +，且须以字母或数字开头"},
 		{strings.Repeat("a", 65), connect.CodeInvalidArgument, "ID 不能超过 64 个字符"},
 	} {
 		for _, dry := range []bool{true, false} {

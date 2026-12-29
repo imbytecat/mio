@@ -154,7 +154,7 @@ sub-rules:
 
 // onlyAtWork are the names Mihomo only looks for when it is at work, so it has
 // nothing against one that nothing has.
-var onlyAtWork = regexp.MustCompile(`^(ntp\.dialer-proxy|监听器“.*”的 (proxy|route-address-set .*)|tun\.route-(exclude-)?address-set .*|DNS 服务器“.*”的出口)(：.*|“.*”)不存在`)
+var onlyAtWork = regexp.MustCompile(`^(ntp\.dialer-proxy|监听器“.*”的 (proxy|route-address-set .*)|tun\.route-(exclude-)?address-set .*|DNS 服务器“.*”的策略)(：.*|“.*”)不存在`)
 
 // enough fails a test that has nothing to compare any more.
 func enough(t *testing.T, what string, n *atomic.Int64, least int64) {

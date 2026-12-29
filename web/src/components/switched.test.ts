@@ -21,18 +21,18 @@ rules:
 describe('switching an outbound off', () => {
   it('says what does without it', () => {
     expect(without(doc, ['香港'])).toEqual({
-      said: '用到它的 2 条规则和 1 个策略组会跳过它',
+      said: '2 条规则暂不生效，1 个策略组将跳过停用的成员',
       stuck: false,
     })
     // A group that is off itself does not miss it.
-    expect(without(doc, ['家宽']).said).toBe('用到它的 1 个策略组会跳过它')
+    expect(without(doc, ['家宽']).said).toBe('1 个策略组将跳过停用的成员')
     expect(without(doc, ['备用'])).toEqual({ said: '', stuck: false })
     expect(without(doc, [])).toEqual({ said: '', stuck: false })
   })
 
   it('warns when nothing is left for the other connections', () => {
     expect(without(doc, ['香港', '选择'])).toEqual({
-      said: 'MATCH 以它为出口，发布前请改用其他出口',
+      said: 'MATCH 规则的策略已停用，请在发布前更换',
       stuck: true,
     })
   })

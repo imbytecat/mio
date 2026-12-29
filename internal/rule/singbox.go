@@ -94,7 +94,7 @@ func singBoxAction(m map[string]any) (outbound string, p *problem) {
 		delete(m, "method")
 		delete(m, "no_drop")
 	default:
-		return "", unsupported("分流规则只能指定出口，不支持 sing-box 的动作 %s", action)
+		return "", unsupported("分流规则仅支持指定策略，不支持 sing-box 的动作 %s", action)
 	}
 	delete(m, "action")
 	delete(m, "outbound")
@@ -234,7 +234,7 @@ func (fields singBox) condition(m map[string]any, depth int) (Rule, *problem) {
 		}
 	}
 	if len(parts) == 0 {
-		return Rule{}, invalid("规则是空的")
+		return Rule{}, invalid("规则为空")
 	}
 	r := combine(mode, parts)
 	if m["invert"] == true {

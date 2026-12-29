@@ -48,15 +48,15 @@ func TestCleanAndValidate(t *testing.T) {
 		"http:// 或 https://": {Name: "x", Kind: Remote, URL: "ftp://x.test"},
 		"负数":                 {Name: "x", Kind: Remote, URL: "https://x.test", Interval: -1},
 		"至少添加一条规则":           {Name: "x", Kind: Manual},
-		"没有可以使用的规则：":         {Name: "x", Kind: Manual, Text: "USER-AGENT,x"},
-		"只能是远程或自定义":          {Name: "x", Kind: "file"},
+		"没有可用的规则：":           {Name: "x", Kind: Manual, Text: "USER-AGENT,x"},
+		"应为远程或自定义":           {Name: "x", Kind: "file"},
 	} {
 		s.Key = "x"
 		if err := s.Validate(); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%+v: %v, want %q", s, err, want)
 		}
 	}
-	for key, want := range map[string]string{"": "请填写 ID", "a,b": "ID 只能使用"} {
+	for key, want := range map[string]string{"": "请填写 ID", "a,b": "ID 仅支持"} {
 		manual.Key = key
 		if err := manual.Validate(); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("ID %q: %v, want %q", key, err, want)
@@ -74,12 +74,12 @@ func TestDownloadsAreLists(t *testing.T) {
 	}
 	for junk, want := range map[string]string{
 		"<!doctype html><title>502</title>": "网页",
-		"# nothing yet\n":                   "内容只有注释",
+		"# nothing yet\n":                   "内容仅包含注释",
 		`{"error": "not found"}`:            "payload",
-		"404: Not Found":                    "没有可以使用的规则：",
-		"USER-AGENT,x\n":                    "没有可以使用的规则：不支持按 User-Agent 匹配",
+		"404: Not Found":                    "没有可用的规则：",
+		"USER-AGENT,x\n":                    "没有可用的规则：不支持按 User-Agent 匹配",
 		"payload: []":                       "payload",
-		`{"rules": [{"domain": []}]}`:       "规则是空的",
+		`{"rules": [{"domain": []}]}`:       "规则为空",
 	} {
 		if err := check([]byte(junk)); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%q: %v, want %q", junk, err, want)
@@ -124,7 +124,7 @@ func TestChange(t *testing.T) {
 	}
 	for want, tc := range map[string][2][]string{
 		"规则集中没有“DOMAIN,b.test”":                 {{"DOMAIN,b.test"}, nil},
-		"无法加入“USER-AGENT,x”：不支持按 User-Agent 匹配": {nil, {"USER-AGENT,x"}},
+		"无法添加“USER-AGENT,x”：不支持按 User-Agent 匹配": {nil, {"USER-AGENT,x"}},
 	} {
 		if _, err := Change(text, tc[0], tc[1]); err == nil || err.Error() != want {
 			t.Errorf("got %v, want %s", err, want)

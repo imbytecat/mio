@@ -19,8 +19,8 @@ import (
 
 // Why others are asked than the config says.
 const (
-	behindNodes         = "原本负责解析的 DNS 服务器要经过代理，连接节点之前无法使用"
-	fallbackBehindNodes = "fallback 中的 DNS 服务器要经过代理，连接节点之前无法使用"
+	behindNodes         = "原解析服务器需要通过代理访问，连接节点前无法使用"
+	fallbackBehindNodes = "fallback 中的 DNS 服务器需要通过代理访问，连接节点前无法使用"
 )
 
 // Mihomo's servers, for configs that do not say.

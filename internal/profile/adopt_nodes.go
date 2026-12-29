@@ -81,7 +81,7 @@ func unadoptableProxies(proxies []Proxy) []string {
 		case p.Err != "":
 			out[i] = p.problem()
 		case slices.Contains(builtins, p.Name):
-			out[i] = "节点不能命名为内置出口“" + p.Name + "”"
+			out[i] = "节点名称不能与内置策略“" + p.Name + "”相同"
 		case named[p.Name] > 1:
 			// Nobody can tell which of them the config means.
 			out[i] = "节点名称“" + p.Name + "”重复"
@@ -108,7 +108,7 @@ func unadoptableNodes(nodes []Proxy) string {
 // problem says which node cannot be used, and why.
 func (p Proxy) problem() string {
 	if p.Name == "" {
-		return "有一项：" + p.Err
+		return "其中一项：" + p.Err
 	}
 	return "节点“" + p.Name + "”：" + p.Err
 }

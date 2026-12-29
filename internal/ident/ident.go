@@ -35,7 +35,7 @@ func Check(s string) error {
 	case s == "":
 		return errors.New("请填写 ID")
 	case !characters.MatchString(s):
-		return errors.New("ID 只能使用英文字母、数字和 - _ . @ ! +，并以字母或数字开头")
+		return errors.New("ID 仅支持英文字母、数字和 - _ . @ ! +，且须以字母或数字开头")
 	case len(s) > longest:
 		return fmt.Errorf("ID 不能超过 %d 个字符", longest)
 	}

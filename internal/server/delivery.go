@@ -95,7 +95,7 @@ func (s *Server) deviceConfig(w http.ResponseWriter, r *http.Request) {
 	d, p := v.device, v.profile
 	if p.Published == nil {
 		slog.Warn("设备请求未发布的配置", v.attrs()...)
-		v.refuse(http.StatusServiceUnavailable, "配置还没有发布")
+		v.refuse(http.StatusServiceUnavailable, "配置尚未发布")
 		return
 	}
 	v.visit.Version = p.Published.Number
@@ -211,7 +211,7 @@ func (s *Server) deviceGeo(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	v.visit.Name = name
 	if !slices.Contains(geo.Names, name) {
-		v.refuse(http.StatusNotFound, "没有这个 GEO 数据库")
+		v.refuse(http.StatusNotFound, "该 GEO 数据库不存在")
 		return
 	}
 	attrs := v.attrs("name", name)

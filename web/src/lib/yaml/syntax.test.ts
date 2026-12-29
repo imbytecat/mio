@@ -21,13 +21,13 @@ it.each<[text: string, line: number, message: string]>([
   ['x:\n  - a\n - b\n', 3, '缩进未对齐'],
   ['x:\n  - a: 1\n   b: 2\n', 3, '缩进未对齐'],
   ['x: 1\ny: - a\n', 2, '列表的位置无效，请检查缩进'],
-  ['x:\n\t- a\n', 2, '不能用 Tab 缩进，请改用空格'],
+  ['x:\n\t- a\n', 2, '不支持 Tab 缩进，请改用空格'],
   ['x: 1\ny: @a\n', 2, '内容以特殊字符开头，请用引号包裹'],
   ['x: 1\ny: "a\\/b\\q"\n', 2, '双引号中的转义（\\）无效，请改用单引号'],
-  ['x: 1\ny: 1\nx: 2\n', 3, 'x 重复，第 1 行已经写过'],
-  ['x:\n  - {a: 1,\n    "a": 2}\n', 3, 'a 重复，第 2 行已经写过'],
+  ['x: 1\ny: 1\nx: 2\n', 3, 'x 重复，已在第 1 行定义'],
+  ['x:\n  - {a: 1,\n    "a": 2}\n', 3, 'a 重复，已在第 2 行定义'],
   ['x:\n  - *.lan\n', 2, '以 * 开头的内容请用引号包裹'],
-  ['x: 1\n---\ny: 1\n', 2, '一份配置只能有一个 YAML 文档，请删除这里的“---”和之后的内容'],
+  ['x: 1\n---\ny: 1\n', 2, '配置只能包含一个 YAML 文档，请删除此处的“---”及之后的内容'],
 ])('says plainly what is wrong with %j', (text, line, message) => {
   const [e] = parseDoc(text).errors
   expect([e?.linePos?.[0].line, e?.message]).toEqual([line, message])

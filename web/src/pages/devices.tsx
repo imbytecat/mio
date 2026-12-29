@@ -39,8 +39,8 @@ export function DevicesPage() {
         <Awaiting of={devices} className="py-16" />
       ) : list.length === 0 ? (
         <Card>
-          <Empty icon={<MonitorSmartphoneIcon />} title="还没有设备" action={add}>
-            添加手机、电脑或路由器，扫码即可导入配置。
+          <Empty icon={<MonitorSmartphoneIcon />} title="暂无设备" action={add}>
+            添加手机、电脑或路由器，扫描二维码即可导入配置。
           </Empty>
         </Card>
       ) : (

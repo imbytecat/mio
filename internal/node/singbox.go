@@ -141,7 +141,7 @@ func singboxResult(outbounds []any) Result {
 	// A ShadowTLS outbound only means something under one of the others.
 	for _, o := range outbounds {
 		if m, ok := o.(map[string]any); ok && Str(m["type"]) == "shadowtls" && !s.used[Str(m["tag"])] {
-			r.skip(0, named(m), "ShadowTLS 只能配合 Shadowsocks 或 Snell 使用，没有这样的节点经过它")
+			r.skip(0, named(m), "ShadowTLS 仅支持与 Shadowsocks 或 Snell 配合使用，未找到使用它的节点")
 		}
 	}
 	return r

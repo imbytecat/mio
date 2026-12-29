@@ -12,7 +12,7 @@ const LONGEST_MADE = 40
 export function idProblem(id: string): string | null {
   if (!id) return '请填写 ID'
   if (!/^[0-9A-Za-z][0-9A-Za-z_.@!+-]*$/.test(id))
-    return 'ID 只能使用英文字母、数字和 - _ . @ ! +，并以字母或数字开头'
+    return 'ID 仅支持英文字母、数字和 - _ . @ ! +，且须以字母或数字开头'
   return id.length > LONGEST ? `ID 不能超过 ${LONGEST} 个字符` : null
 }
 

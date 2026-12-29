@@ -66,16 +66,16 @@ func TestParseRule(t *testing.T) {
 		{line: "MATCH,Proxy\n", condition: "MATCH", target: "Proxy"},
 		{line: "GEOSITE,cn,DIRECT", condition: "GEOSITE,cn", target: "DIRECT"},
 		{line: "DST-PORT,80/443,DIRECT", condition: "DST-PORT,80/443", target: "DIRECT"},
-		{line: "DOMAIN,example.com", err: "缺少出口"},
+		{line: "DOMAIN,example.com", err: "缺少策略"},
 		{line: "OR,((DOMAIN,a.com),(DOMAIN,b.com),DIRECT", err: "括号不匹配"},
 		{line: "NOT,((DOMAIN,a.com),(DOMAIN,b.com)),DIRECT", err: "NOT 只能包含一个条件"},
 		{line: "AND,((MATCH)),DIRECT", err: "逻辑规则不支持 MATCH"},
 		{line: "FOO,bar,DIRECT", err: "未知规则类型 FOO"},
-		{line: "FINAL,Proxy", err: "未知规则类型 FINAL，应写成 MATCH"},
+		{line: "FINAL,Proxy", err: "未知规则类型 FINAL，应为 MATCH"},
 		{line: ",a.com,Proxy", err: "缺少规则类型"},
 		{line: "IP-CIDR,not-an-ip,DIRECT", err: "不是有效的 IP 段"},
 		{line: "IP-ASN,abc,DIRECT", err: "ASN 应为数字"},
-		{line: "  ", err: "规则是空的"},
+		{line: "  ", err: "规则为空"},
 	} {
 		r := parseRule(tc.line)
 		if tc.err != "" || r.Err != "" {
@@ -255,42 +255,42 @@ rules:
 		"sub": nil, "raw": nil, "home": nil, "half": nil, "none": nil, "dev": nil})
 	got := messages(all.Check(nothingYet))
 	want := []string{
-		"error: 节点不能命名为内置出口“DIRECT”，无法移到节点库，请修改或删除",
-		"error: 节点“c”：缺少端口，无法移到节点库，请修改或删除",
-		"error: 有一项：不是节点，无法移到节点库，请修改或删除",
-		"error: 节点来源“sub”的地址需要以 http:// 或 https:// 开头，无法移到节点库，请修改或删除",
-		"error: 节点来源“raw”直接写在配置里，请先移到节点库",
-		"error: 节点来源“home”中节点名称“x”重复，无法移到节点库，请修改或删除",
-		"error: 节点来源“half”中节点“x”：缺少密码，无法移到节点库，请修改或删除",
-		"error: 节点来源“none”中 1 个节点都被筛选条件排除，例如“x”，无法移到节点库，请修改或删除",
-		"error: 节点来源“dev”是设备上的文件，Mio 无法读取，无法移到节点库，请修改或删除",
-		"error: 来源“机场”在节点库中，不能在这里设置 health-check，请在节点库中修改",
+		"error: 节点名称不能与内置策略“DIRECT”相同，无法移至节点库，请修改或删除",
+		"error: 节点“c”：缺少端口，无法移至节点库，请修改或删除",
+		"error: 其中一项：不是节点，无法移至节点库，请修改或删除",
+		"error: 节点来源“sub”的地址需要以 http:// 或 https:// 开头，无法移至节点库，请修改或删除",
+		"error: 节点来源“raw”直接定义在配置中，请先移至节点库",
+		"error: 节点来源“home”中节点名称“x”重复，无法移至节点库，请修改或删除",
+		"error: 节点来源“half”中节点“x”：缺少密码，无法移至节点库，请修改或删除",
+		"error: 节点来源“none”中 1 个节点均被筛选条件排除，例如“x”，无法移至节点库，请修改或删除",
+		"error: 节点来源“dev”是设备上的文件，Mio 无法读取，无法移至节点库，请修改或删除",
+		"error: 来源“机场”由节点库管理，不能在配置中设置 health-check，请在节点库中修改",
 		"error: 前置代理循环：港 1 → 落地 1 → 港 1",
-		"warning: 来源“idle”的节点没有被策略组使用",
+		"warning: 来源“idle”的节点未被策略组使用",
 		"error: 策略组循环引用：G1 → G2 → G1",
 		"error: 策略组“G2”的成员“missing”不存在",
 		"error: 策略组“G3”的类型“relay”无效",
-		"error: 策略组“G4”的成员“sub”是节点来源，请写在 use 中",
-		"error: 策略组“G5”还没有成员，请添加固定成员或自动加入节点",
+		"error: 策略组“G4”的成员“sub”是节点来源，请通过 use 引入",
+		"error: 策略组“G5”没有成员，请添加固定成员或引入节点",
 		"error: 策略组“G6”的 filter 的正则表达式“(unclosed”有误：括号未闭合",
-		"warning: 策略组“G8”的默认成员“好 3”不存在，将使用第一个成员",
-		"warning: 策略组“G9”的默认成员“好 2”不在成员中，将使用第一个成员",
-		"error: 策略组“PASS-RULE”与内置出口重名",
-		"warning: 规则集“unused”没有被使用",
-		"error: 规则集“ads”直接写在配置里，请先移到规则库",
-		"error: 规则集“bad”是设备上的文件，Mio 无法读取，无法移到规则库，请修改或删除",
-		"error: 规则集“more”在规则库中，不能在这里设置 interval、behavior，请在规则库中修改",
-		"error: 规则集“broken”的地址无效，无法移到规则库，请修改或删除",
+		"warning: 策略组“G8”的默认成员“好 3”不存在，将使用首个成员",
+		"warning: 策略组“G9”的默认成员“好 2”不在成员中，将使用首个成员",
+		"error: 策略组“PASS-RULE”与内置策略重名",
+		"warning: 规则集“unused”未被使用",
+		"error: 规则集“ads”直接定义在配置中，请先移至规则库",
+		"error: 规则集“bad”是设备上的文件，Mio 无法读取，无法移至规则库，请修改或删除",
+		"error: 规则集“more”由规则库管理，不能在配置中设置 interval、behavior，请在规则库中修改",
+		"error: 规则集“broken”的地址无效，无法移至规则库，请修改或删除",
 		"error: 规则集“nope”不存在",
-		"error: 出口“nowhere”不存在",
+		"error: 策略“nowhere”不存在",
 		"error: 未知规则类型 FOO",
 		"error: 子规则“absent”不存在",
 		"error: 子规则循环调用：around → again → around",
-		"error: 出口“nothing”不存在",
+		"error: 策略“nothing”不存在",
 		"error: 规则集“nested”不存在",
-		"warning: “例子”匹配不到任何连接：包含中文等文字，而连接中的域名是 xn-- 开头的形式，请使用 DOMAIN 或 DOMAIN-SUFFIX",
-		"warning: “https://a.com/”匹配不到任何连接：不是有效的域名",
-		"warning: 规则末尾的 no_resolve 不起作用，可用的参数有 no-resolve 和 src",
+		"warning: “例子”不会匹配任何连接：包含中文等字符，而连接中的域名以 xn-- 开头的形式出现，请使用 DOMAIN 或 DOMAIN-SUFFIX",
+		"warning: “https://a.com/”不会匹配任何连接：不是有效的域名",
+		"warning: 规则末尾的 no_resolve 不生效，可用的参数为 no-resolve 和 src",
 		"warning: MATCH 之后的规则不会生效",
 	}
 	for _, w := range want {
@@ -333,7 +333,7 @@ rules:
 
 	// A default rule that passes everything on is none.
 	passing := messages(mustParse(t, "rules: ['MATCH,PASS', 'DOMAIN,a.test,DIRECT']").Place(nil).Check(nothingYet))
-	if want := []string{"warning: 没有 MATCH 规则，其余连接会直连"}; !slices.Equal(passing, want) {
+	if want := []string{"warning: 没有 MATCH 规则，其余连接将直连"}; !slices.Equal(passing, want) {
 		t.Errorf("MATCH,PASS: %q, want %q", passing, want)
 	}
 
@@ -353,8 +353,8 @@ rules:
 	}
 	// Until Mio has the nodes of a source, a name may be one of them.
 	if got := messages(placedNodes(clean, map[string][]string{"sub": {"港 1"}}).Check(nothingYet)); !slices.Equal(got, []string{
-		"warning: 策略组“家”的成员“家 1”不存在，但来源“home”的节点还没有取得，暂时无法确认",
-		"warning: 出口“家 1”不存在，但来源“home”的节点还没有取得，暂时无法确认",
+		"warning: 策略组“家”的成员“家 1”不存在，但来源“home”的节点尚未获取，暂时无法确认",
+		"warning: 策略“家 1”不存在，但来源“home”的节点尚未获取，暂时无法确认",
 	}) {
 		t.Errorf("pending: %q", got)
 	}
@@ -381,7 +381,7 @@ proxy-groups:
 rules:
   - MATCH,全部
 `)
-	if got, want := messages(c.Place(nil).Check(nothingYet)), []string{"error: 来源“机场”还没有选择订阅或节点，请在“节点”页选择"}; !slices.Equal(got, want) {
+	if got, want := messages(c.Place(nil).Check(nothingYet)), []string{"error: 来源“机场”未选择订阅或节点，请在“节点”页选择"}; !slices.Equal(got, want) {
 		t.Errorf("got %q, want %q", got, want)
 	}
 }
@@ -472,13 +472,13 @@ func TestBrokenRules(t *testing.T) {
 		"8 [rules 6] 规则分组 丙 有误：缺少 rules",
 		"9 [rules 7] 规则分组 有误：缺少 name",
 		"10 [rules 8] 规则分组 丁 有误：不支持 icon，可用的有 name、note、disabled、rules",
-		"2 [rules 0] 每条规则应为一行文本，或带 rule 的键值映射",
+		"2 [rules 0] 每条规则应为一行文本，或包含 rule 的键值映射",
 		"3 [rules 1] 不支持 enabled，可用的有 rule、note、disabled",
 		"4 [rules 2] 缺少 rule",
 		"5 [rules 3] disabled 应为 true 或 false",
 		"6 [rules 4] rule 应为文本",
-		"7 [rules 5 rules 0] 规则分组不能再包含分组",
-		"7 [rules 5 rules 1] 缺少出口，请选择策略组、节点或内置出口",
+		"7 [rules 5 rules 0] 规则分组不支持嵌套",
+		"7 [rules 5 rules 1] 缺少策略，请选择策略组、节点或内置策略",
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("problems:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
@@ -658,11 +658,11 @@ func TestEmptyGroupsInUse(t *testing.T) {
 		message string
 	}{
 		"rules: ['MATCH,Entry']\n":                                              {},
-		"rules: ['DOMAIN,a.com,None', 'MATCH,Entry']\n":                         {"None", "warning: 策略组“None”没有成员，经过它的连接会直连"},
+		"rules: ['DOMAIN,a.com,None', 'MATCH,Entry']\n":                         {"None", "warning: 策略组“None”没有成员，经过该策略组的连接将直连"},
 		"rules: [{rule: 'DOMAIN,a.com,None', disabled: true}, 'MATCH,Entry']\n": {},
-		"rules: ['MATCH,Entry']\nsub-rules: {a: ['DOMAIN,a.com,None']}\n":       {"None", "warning: 策略组“None”没有成员，经过它的连接会直连"},
-		"rules: ['MATCH,Entry']\ndns: {nameserver: ['1.1.1.1#Nested']}\n":       {"Nested", "warning: 策略组“Nested”没有成员，经过它的连接会直连"},
-		"rules: ['MATCH,Entry']\ntunnels: ['tcp,:1,a.com:1,Useless']\n":         {"Useless", "warning: 策略组“Useless”没有成员，经过它的连接会直连"},
+		"rules: ['MATCH,Entry']\nsub-rules: {a: ['DOMAIN,a.com,None']}\n":       {"None", "warning: 策略组“None”没有成员，经过该策略组的连接将直连"},
+		"rules: ['MATCH,Entry']\ndns: {nameserver: ['1.1.1.1#Nested']}\n":       {"Nested", "warning: 策略组“Nested”没有成员，经过该策略组的连接将直连"},
+		"rules: ['MATCH,Entry']\ntunnels: ['tcp,:1,a.com:1,Useless']\n":         {"Useless", "warning: 策略组“Useless”没有成员，经过该策略组的连接将直连"},
 		"rules: ['MATCH,Spare']\n":                                              {},
 	} {
 		c := mustParse(t, emptyGroups+use)
@@ -693,7 +693,7 @@ func TestEmptyGroupsInUse(t *testing.T) {
 // Without any node, groups that are to have some are left with the members
 // they list, which is mostly DIRECT.
 func TestNoNodes(t *testing.T) {
-	const none = "warning: 配置中没有可用的节点，需要代理的连接会直连"
+	const none = "warning: 配置中没有可用的节点，需要代理的连接将直连"
 	const source = "proxy-providers:\n  s: {type: http, url: mio://sources/s}\n"
 	const group = "proxy-groups: [{name: G, type: select, proxies: [DIRECT], include-all: true}]\nrules: ['MATCH,G']\n"
 	for text, want := range map[string]bool{
@@ -759,9 +759,9 @@ rules:
 	c = mustParse(t, memberLoops)
 	all = c.Place(nodesOf(map[string][]node.Summary{"机场": {{Name: "HK-1", Type: "ss"}}, "落地": {{Name: "EX-1", Type: "ss"}}}))
 	if list := messages(all.Check(nothingYet)); !slices.Equal(list, []string{
-		"error: 节点“EX-1”通过策略组“Dialer”连接，“Dialer”又会经过“Inner”，因此不能作为“Inner”的成员",
-		"error: 节点“EX-1”通过策略组“Dialer”连接，不能作为它的成员",
-		"error: 节点“EX-1”通过策略组“Dialer”连接，“Dialer”又会经过“Empty”，因此不能作为“Empty”的备用出口",
+		"error: 节点“EX-1”通过策略组“Dialer”连接，“Dialer”又经过“Inner”，因此不能作为“Inner”的成员",
+		"error: 节点“EX-1”通过策略组“Dialer”连接，不能作为其成员",
+		"error: 节点“EX-1”通过策略组“Dialer”连接，“Dialer”又经过“Empty”，因此不能作为“Empty”的备用策略",
 	}) {
 		t.Errorf("loops: %q", list)
 	}
@@ -822,7 +822,7 @@ rules: ['MATCH,G']
 		got = append(got, fmt.Sprintf("%s %d %v %s", d.Level, d.Line, d.Path, d.Message))
 	}
 	if want := []string{
-		"warning 3 [proxy-providers b override ip-version] 来源“b”的 override.ip-version 应为 dual、ipv4、ipv6、ipv4-prefer 或 ipv6-prefer，否则不起作用",
+		"warning 3 [proxy-providers b override ip-version] 来源“b”的 override.ip-version 应为 dual、ipv4、ipv6、ipv4-prefer 或 ipv6-prefer，否则不生效",
 		"error 3 [proxy-providers b override up] 来源“b”的 override.up 应为速度，例如 100 Mbps",
 		"error 3 [proxy-providers b override routing-mark] 来源“b”的 override.routing-mark 应为整数",
 		"error 3 [proxy-providers b override override-expr] 来源“b”的 override.override-expr 不受支持",
@@ -1121,19 +1121,19 @@ rules: ["MATCH,X", "MATCH,REJECT"]
 	}{
 		{"DIRECT", "taken", "", []string{"DIRECT"}},
 		{"Yes", "taken", "", []string{"Yes"}},
-		{"No", "skipped", "“No”没有开启 UDP", nil},
+		{"No", "skipped", "“No”未开启 UDP", nil},
 		{"Web", "skipped", "“Web”不支持 UDP", nil},
 		{"Quic", "taken", "", []string{"Quic"}},
 		{"Shared", "taken", "", []string{"Shared"}},
-		{"First", "skipped", "“No”没有开启 UDP", nil},
+		{"First", "skipped", "“No”未开启 UDP", nil},
 		{"Chosen", "taken", "", []string{"Chosen", "Yes"}},
 		{"Some", "unknown", "“Some”的部分成员不支持 UDP", nil},
-		{"None", "skipped", "“None”的节点没有开启 UDP", nil},
-		{"Webs", "skipped", "“Webs”的成员都不支持 UDP", nil},
-		{"Alone", "skipped", "“No”没有开启 UDP", nil},
+		{"None", "skipped", "“None”的节点未开启 UDP", nil},
+		{"Webs", "skipped", "“Webs”的成员均不支持 UDP", nil},
+		{"Alone", "skipped", "“No”未开启 UDP", nil},
 		{"Spread", "taken", "", []string{"Spread"}},
 		{"Nested", "unknown", "“Some”的部分成员不支持 UDP", nil},
-		{"Library", "skipped", "“Lib”没有开启 UDP", nil},
+		{"Library", "skipped", "“Lib”未开启 UDP", nil},
 		{"Late", "taken", "", []string{"Late"}},
 		{"Off", "skipped", "“Off”禁用了 UDP", nil},
 		{"Empty", "taken", "", []string{"Empty", "DIRECT"}},
@@ -1160,18 +1160,19 @@ rules: ["MATCH,X", "MATCH,REJECT"]
 // UDP that no rule sends anywhere goes out directly. Turning it on for the
 // nodes mends that, unless they or their groups take none.
 func TestStrayUDP(t *testing.T) {
-	const stray, remedy = "，QUIC 等 UDP 连接会直接连接", "。可以在这条规则前添加 NETWORK,udp,REJECT"
+	const stray = "，QUIC 等 UDP 连接将直连"
+	remedy := func(rule string) string { return "。可在规则“" + rule + "”前添加 NETWORK,udp,REJECT" }
 	nodes := map[string][]node.Node{"s": {
 		{"name": "SS", "type": "ss", "server": "192.0.2.1", "port": 1, "cipher": "aes-128-gcm", "password": "p"},
 		{"name": "Web", "type": "http", "server": "192.0.2.1", "port": 1},
 	}}
 	for _, tc := range []struct{ settings, rules, want, fix string }{
-		{"", `"MATCH,SS"`, "“SS”没有开启 UDP" + stray, FixUDP},
-		{"", `"MATCH,Pick"`, "“Auto”的节点没有开启 UDP" + stray, FixUDP},
-		{"exclude-type: http", `"MATCH,Auto"`, "“SS”没有开启 UDP" + stray, FixUDP},
-		{"exclude-type: ss", `"MATCH,Auto"`, "“Web”不支持 UDP" + stray + remedy, ""},
-		{"", `"MATCH,Off"`, "“Off”禁用了 UDP" + stray + remedy, ""},
-		{"", `"MATCH,Offs"`, "“Offs”的成员都不支持 UDP" + stray + remedy, ""},
+		{"", `"MATCH,SS"`, "“SS”未开启 UDP" + stray, FixUDP},
+		{"", `"MATCH,Pick"`, "“Auto”的节点未开启 UDP" + stray, FixUDP},
+		{"exclude-type: http", `"MATCH,Auto"`, "“SS”未开启 UDP" + stray, FixUDP},
+		{"exclude-type: ss", `"MATCH,Auto"`, "“Web”不支持 UDP" + stray + remedy("MATCH,Auto"), ""},
+		{"", `"MATCH,Off"`, "“Off”禁用了 UDP" + stray + remedy("MATCH,Off"), ""},
+		{"", `"MATCH,Offs"`, "“Offs”的成员均不支持 UDP" + stray + remedy("MATCH,Offs"), ""},
 		{"override: {udp: true}", `"MATCH,Auto"`, "", ""},
 		{"", `"NETWORK,udp,REJECT", "MATCH,Auto"`, "", ""},
 		{"", `"DOMAIN,a.test,Auto", "MATCH,DIRECT"`, "", ""},
@@ -1521,7 +1522,7 @@ func TestWriteErrors(t *testing.T) {
 	if _, err := written(mustParse(t, compileSource), nil, testSources); err == nil || err.Error() != "没有可用的节点" {
 		t.Errorf("empty subscription: %v", err)
 	}
-	if _, err := mustParse(t, compileSource).Place(nil).Write(testSources); err == nil || err.Error() != "“airport”的节点还没有准备好" {
+	if _, err := mustParse(t, compileSource).Place(nil).Write(testSources); err == nil || err.Error() != "“airport”的节点尚未就绪" {
 		t.Errorf("nodes not known: %v", err)
 	}
 }
@@ -1561,7 +1562,7 @@ rules:
 		}
 	}
 	// What is left would go out without a proxy.
-	if _, err := written(mustParse(t, config+"  - MATCH,HK 9\n"), testNodes, testSources); err == nil || err.Error() != "规则“MATCH,HK 9”的出口“HK 9”不存在" {
+	if _, err := written(mustParse(t, config+"  - MATCH,HK 9\n"), testNodes, testSources); err == nil || err.Error() != "规则“MATCH,HK 9”的策略“HK 9”不存在" {
 		t.Errorf("the last rule: %v", err)
 	}
 }

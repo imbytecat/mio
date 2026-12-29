@@ -172,13 +172,13 @@ func TestWriteSetsInSettings(t *testing.T) {
 		{"sub-rules", texts(tree.Lookup(tree.Lookup(root, "sub-rules"), "own")), []string{"OR,((RULE-SET,all),(RULE-SET,all-other),(RULE-SET,all-ip)),G"}},
 		{"rules", texts(tree.Lookup(root, "rules")), []string{"RULE-SET,names,G", "OR,((RULE-SET,all),(RULE-SET,all-other),(RULE-SET,all-ip)),G", "MATCH,G"}},
 		{"problems", problems, []string{
-			"warning: dns.nameserver-policy.rule-set:all,nets,names：规则集“nets”只包含 IP 地址，不会匹配任何域名",
-			"warning: dns.nameserver-policy.rule-set:nets：规则集“nets”只包含 IP 地址，不会匹配任何域名",
-			"warning: dns.nameserver-policy.rule-set:nets,rest：规则集“nets”只包含 IP 地址，不会匹配任何域名",
-			"warning: sniffer.skip-domain 第 1 项：规则集“nets”只包含 IP 地址，不会匹配任何域名",
-			"warning: sniffer.skip-dst-address 第 1 项：规则集“names”不包含 IP 网段，在这里不起作用",
-			"warning: tun.route-exclude-address-set 第 1 项：规则集“names”不包含 IP 网段，在这里不起作用",
-			"warning: 监听器“in”的 route-address-set 第 2 项：规则集“rest”不包含 IP 网段，在这里不起作用",
+			"warning: dns.nameserver-policy.rule-set:all,nets,names：规则集“nets”仅包含 IP 地址，不会匹配任何域名",
+			"warning: dns.nameserver-policy.rule-set:nets：规则集“nets”仅包含 IP 地址，不会匹配任何域名",
+			"warning: dns.nameserver-policy.rule-set:nets,rest：规则集“nets”仅包含 IP 地址，不会匹配任何域名",
+			"warning: sniffer.skip-domain 第 1 项：规则集“nets”仅包含 IP 地址，不会匹配任何域名",
+			"warning: sniffer.skip-dst-address 第 1 项：规则集“names”不包含 IP 网段，在此处不生效",
+			"warning: tun.route-exclude-address-set 第 1 项：规则集“names”不包含 IP 网段，在此处不生效",
+			"warning: 监听器“in”的 route-address-set 第 2 项：规则集“rest”不包含 IP 网段，在此处不生效",
 		}},
 	} {
 		if !slices.Equal(c.got, c.want) {

@@ -55,7 +55,7 @@ rules:
 `, source.Ref(src.Id))
 	saved := f.draft(p.Info.Id, p.Info.DraftRev, draft)
 	ins := saved.Inspection
-	if !hasDiagnostic(ins.Diagnostics, v1.Severity_SEVERITY_WARNING, "“Phone-HK”没有开启 UDP") || len(ins.Diagnostics) > 1 || ins.Diagnostics[0].Fix != profile.FixUDP || len(ins.Nodes) != 1 || ins.Nodes[0].Name != "Phone-HK" || ins.Providers["selected"].Total != 2 || ins.Providers["selected"].Count != 1 || strings.Join(ins.Groups["Auto"].Members, ",") != "Phone-HK" {
+	if !hasDiagnostic(ins.Diagnostics, v1.Severity_SEVERITY_WARNING, "“Phone-HK”未开启 UDP") || len(ins.Diagnostics) > 1 || ins.Diagnostics[0].Fix != profile.FixUDP || len(ins.Nodes) != 1 || ins.Nodes[0].Name != "Phone-HK" || ins.Providers["selected"].Total != 2 || ins.Providers["selected"].Count != 1 || strings.Join(ins.Groups["Auto"].Members, ",") != "Phone-HK" {
 		t.Fatalf("inspection: %+v", ins)
 	}
 	if _, online := f.get(f.path(device)); online != before {

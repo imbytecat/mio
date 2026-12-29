@@ -175,8 +175,8 @@ function RuleSets() {
         <Awaiting of={library} className="py-16" />
       ) : list.length === 0 ? (
         <Card>
-          <Empty icon={<BookMarkedIcon />} title="还没有规则集" action={add}>
-            规则集是一组域名、IP 段或规则，所有配置都可以使用。
+          <Empty icon={<BookMarkedIcon />} title="暂无规则集" action={add}>
+            规则集包含域名、IP 段或规则，可供所有配置使用。
           </Empty>
         </Card>
       ) : (

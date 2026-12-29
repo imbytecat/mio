@@ -157,7 +157,7 @@ func (l Shelf[T]) write(db querier, spec T, query string, args ...any) error {
 type InUse []string
 
 func (e InUse) Error() string {
-	return "“" + strings.Join(e, "”“") + "”正在使用它，请先移除并发布"
+	return "“" + strings.Join(e, "”“") + "”正在使用，请先从中移除并发布"
 }
 
 // Delete removes an entry unless a draft or a version devices get uses it. uses

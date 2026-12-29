@@ -47,7 +47,7 @@ export function SourcePicker({
     <DialogContent className="max-w-md">
       <DialogHeader>
         <DialogTitle>添加节点</DialogTitle>
-        <DialogDescription>从节点库选择，或添加新的。</DialogDescription>
+        <DialogDescription>从节点库选择，或新建来源。</DialogDescription>
       </DialogHeader>
       {choices.length >= MANY && (
         <SearchInput
@@ -66,7 +66,7 @@ export function SourcePicker({
       <DialogFooter>
         <Button className="sm:mr-auto" variant="ghost" onClick={onNew}>
           <PlusIcon />
-          新的订阅或节点
+          新建订阅或节点
         </Button>
         <Button disabled={picked.length === 0} onClick={take}>
           添加{picked.length > 0 && ` ${picked.length} 个来源`}

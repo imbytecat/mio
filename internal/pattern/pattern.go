@@ -42,11 +42,11 @@ var plainly = map[syntax.ErrorCode]string{
 	syntax.ErrUndefinedNameRef:      "没有名为 %v 的分组",
 	syntax.ErrIllegalEndEscape:      `末尾的 \ 后面缺少内容`,
 	syntax.ErrUnrecognizedEscape:    `不支持 \%s`,
-	syntax.ErrTooFewHex:             `\x 或 \u 后面的十六进制数字不够`,
-	syntax.ErrIncompleteSlashP:      `\p 后面需要写 {类别}`,
-	syntax.ErrMalformedSlashP:       `\p 后面需要写 {类别}`,
+	syntax.ErrTooFewHex:             `\x 或 \u 后的十六进制数字不足`,
+	syntax.ErrIncompleteSlashP:      `\p 后缺少 {类别}`,
+	syntax.ErrMalformedSlashP:       `\p 后缺少 {类别}`,
 	syntax.ErrUnknownSlashP:         `\p{} 中的类别不存在`,
-	syntax.ErrReversedCharRange:     "字符范围 %c-%c 的先后颠倒",
+	syntax.ErrReversedCharRange:     "字符范围 %c-%c 的顺序颠倒",
 	syntax.ErrBadClassInCharRange:   `字符范围中不能使用 \%c`,
 }
 

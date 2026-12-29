@@ -83,7 +83,7 @@ func checkAddresses(n Node) error {
 			family = "ipv6"
 		}
 		if n[family] != nil {
-			return about(key, errors.New("ip 和 ipv6 需要各是一个 IPv4 和 IPv6 地址"))
+			return about(key, errors.New("ip 和 ipv6 应分别为一个 IPv4 和 IPv6 地址"))
 		}
 		n[family] = s
 	}
@@ -233,7 +233,7 @@ func checkOpenVPN(n Node) error {
 	}
 	switch cert, key := Str(n["cert"]), Str(n["key"]); {
 	case (cert == "") != (key == ""):
-		return about("cert", errors.New("cert 和 key 需要一起填写"))
+		return about("cert", errors.New("cert 和 key 须同时填写"))
 	case cert != "":
 		if _, err := ownCertificate(cert, key); err != nil {
 			return about("cert", err)
@@ -305,12 +305,12 @@ func checkTailscale(n Node) error {
 	tags, _ := n["advertise-tags"].([]any)
 	for _, tag := range tags {
 		if !tailscaleTag.MatchString(Str(tag)) {
-			return about("advertise-tags", invalid("advertise-tags", Str(tag), "类似 tag:proxy 的写法"))
+			return about("advertise-tags", invalid("advertise-tags", Str(tag), "“tag:名称”格式的标签，例如 tag:proxy"))
 		}
 	}
 	// What joins with the secret of an OAuth client belongs to its tags.
 	if len(tags) == 0 && strings.HasPrefix(Str(n["auth-key"]), "tskey-client-") {
-		return about("advertise-tags", errors.New("auth-key 是 OAuth 客户端密钥时，需要填写 advertise-tags"))
+		return about("advertise-tags", errors.New("auth-key 为 OAuth 客户端密钥时，须填写 advertise-tags"))
 	}
 	return nil
 }
@@ -345,7 +345,7 @@ func checkZeroTier(n Node) error {
 			return about("orbit", errors.New("orbit 的 world 应为 16 位、seed 应为 10 位的十六进制 ID"))
 		}
 		if worlds[world] {
-			return about("orbit", errors.New("orbit 里有两个 world 相同"))
+			return about("orbit", errors.New("orbit 中的 world 重复"))
 		}
 		worlds[world] = true
 	}
@@ -404,7 +404,7 @@ func checkEasyTier(n Node) error {
 	}
 	keyed := Str(n["local-private-key"]) != ""
 	if Str(n["local-public-key"]) != "" && !keyed {
-		return about("local-private-key", errors.New("填写 local-public-key 时还需要 local-private-key"))
+		return about("local-private-key", errors.New("填写 local-public-key 时，须同时填写 local-private-key"))
 	}
 	for _, v := range peers {
 		u, err := url.Parse(Str(v))

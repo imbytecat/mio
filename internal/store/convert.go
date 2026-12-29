@@ -145,13 +145,13 @@ func convert(tx *sql.Tx, from int) error {
 	}
 	for i, step := range conversions[from-oldest:] {
 		if err := step(tx); err != nil {
-			return fmt.Errorf("无法把数据库从格式 %d 升级到 %d：%w", from+i, from+i+1, err)
+			return fmt.Errorf("无法将数据库从格式 %d 升级到 %d：%w", from+i, from+i+1, err)
 		}
 	}
 	if after, err := orphans(tx); err != nil {
 		return err
 	} else if after > before {
-		return fmt.Errorf("无法升级数据库：有 %d 项内容会失去所属的配置或设备", after-before)
+		return fmt.Errorf("无法升级数据库：有 %d 项内容将失去所属的配置或设备", after-before)
 	}
 	return setFormat(tx)
 }
@@ -202,7 +202,7 @@ func upToDate(path string) error {
 		return err
 	}
 	if from > 0 {
-		slog.Info("已升级数据库，原来的留作备份", "format", format, "backup", kept)
+		slog.Info("已升级数据库，并备份原数据库", "format", format, "backup", kept)
 	}
 	return nil
 }

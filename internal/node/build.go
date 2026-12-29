@@ -304,9 +304,9 @@ func WithoutUDP(n Node) (why string, off bool) {
 	case Bool(mux["enabled"]) && !Bool(mux["only-tcp"]):
 		return "", false
 	case typ == "naive" && !(Bool(n["udp"]) && Bool(n["udp-over-tcp"])):
-		return "没有同时开启 UDP 和 UDP over TCP", false
+		return "未同时开启 UDP 和 UDP over TCP", false
 	case switchesUDP(typ) && !Bool(n["udp"]):
-		return "没有开启 UDP", true
+		return "未开启 UDP", true
 	case typ == "http" || typ == "ssh":
 		return "不支持 UDP", false
 	}

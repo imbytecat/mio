@@ -119,9 +119,9 @@ func (w ways) stopsUDP(outbound string, known map[string]outcome) outcome {
 		switch len(g.members) {
 		case count[miss]:
 		case count[hit]:
-			out = outcome{v: hit, reason: "“" + end + "”的成员都不支持 UDP"}
+			out = outcome{v: hit, reason: "“" + end + "”的成员均不支持 UDP"}
 			if w.off(end, map[string]bool{}) {
-				out.reason = "“" + end + "”的节点没有开启 UDP"
+				out.reason = "“" + end + "”的节点未开启 UDP"
 			}
 		default:
 			out = outcome{v: unknown, reason: "“" + end + "”的部分成员不支持 UDP"}

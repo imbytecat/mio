@@ -18,15 +18,15 @@ export function without(doc: Doc, names: string[]): { said: string; stuck: boole
     const { type, outbound } = splitRule(raw)
     return type !== 'SUB-RULE' && gone.has(outbound)
   })
-  if (rules.some(isMatch)) return { said: 'MATCH 以它为出口，发布前请改用其他出口', stuck: true }
+  if (rules.some(isMatch)) return { said: 'MATCH 规则的策略已停用，请在发布前更换', stuck: true }
   const groups = namedItems(doc, 'proxy-groups').filter(
     ({ node }) => !isOff(node) && strList(node.get('proxies', true)).some((name) => gone.has(name)),
   )
-  const users = [
-    rules.length > 0 && `${formatCount(rules.length)} 条规则`,
-    groups.length > 0 && `${formatCount(groups.length)} 个策略组`,
+  const effects = [
+    rules.length > 0 && `${formatCount(rules.length)} 条规则暂不生效`,
+    groups.length > 0 && `${formatCount(groups.length)} 个策略组将跳过停用的成员`,
   ].filter(Boolean)
-  return { said: users.length > 0 ? `用到它的 ${users.join('和 ')}会跳过它` : '', stuck: false }
+  return { said: effects.join('，'), stuck: false }
 }
 
 /** Switches something off in the config, or on again, and says what that does to the rest of it. */

@@ -123,7 +123,7 @@ func (l *Library) MoveDatabase(ctx context.Context, name, url string, outside bo
 	}
 }
 
-var errMoved = errors.New("已改用另一个地址")
+var errMoved = errors.New("下载地址已更改")
 
 // move does so, unless someone wants another address before there is a copy.
 func (l *Library) move(ctx context.Context, name string, m *move) error {
@@ -181,7 +181,7 @@ func (l *Library) GeoCopy(ctx context.Context, name string) (*store.Snapshot, er
 	case sn != nil && sn.Error != "":
 		return nil, errors.New("下载失败：" + sn.Error)
 	}
-	return nil, errors.New("还没有下载完成")
+	return nil, errors.New("尚未下载完成")
 }
 
 // GeoFile is Mio's copy of a database with what is in it, which can be tens of

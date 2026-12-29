@@ -96,7 +96,7 @@ func (t *tools) listProfiles(ctx context.Context, key auth.MCPKey, _ struct{}) (
 }
 
 type profileArg struct {
-	Profile string `json:"profile,omitempty" jsonschema:"配置的名称或 ID，只有一份配置时可以省略"`
+	Profile string `json:"profile,omitempty" jsonschema:"配置的名称或 ID，仅有一份配置时可省略"`
 }
 
 // find returns the profile an agent means. Every tool that is about one finds
@@ -112,9 +112,9 @@ func (t *tools) find(ctx context.Context, key auth.MCPKey, name string) (*v1.Pro
 		case len(list) == 1:
 			return list[0], nil
 		case len(list) == 0:
-			return nil, errors.New("还没有配置")
+			return nil, errors.New("暂无配置")
 		}
-		return nil, errors.New("有多份配置，请用 profile 指定一份：" + names)
+		return nil, errors.New("存在多份配置，请通过 profile 指定：" + names)
 	}
 	for _, same := range []func(*v1.ProfileInfo) bool{
 		func(p *v1.ProfileInfo) bool { return p.Id == name },
@@ -124,7 +124,7 @@ func (t *tools) find(ctx context.Context, key auth.MCPKey, name string) (*v1.Pro
 			return list[i], nil
 		}
 	}
-	return nil, fmt.Errorf("没有配置“%s”，或者这个密钥不能访问它。可以访问的配置有：%s", name, names)
+	return nil, fmt.Errorf("配置“%s”不存在，或该密钥无权访问。可访问的配置：%s", name, names)
 }
 
 func (t *tools) profile(ctx context.Context, key auth.MCPKey, in profileArg) (*v1.Profile, error) {
@@ -161,7 +161,7 @@ func (t *tools) edition(ctx context.Context, key auth.MCPKey, in textArg) (editi
 	case in.Version == 0:
 		out.Revision, out.text = p.Info.DraftRev, p.Draft
 	case p.Info.Published == nil:
-		return edition{}, fmt.Errorf("配置“%s”还没有发布", p.Info.Name)
+		return edition{}, fmt.Errorf("配置“%s”尚未发布", p.Info.Name)
 	case in.Version == p.Info.Published.Number:
 		out.Version, out.text = in.Version, p.PublishedBody
 	default:
@@ -209,11 +209,11 @@ func (t *tools) listVersions(ctx context.Context, key auth.MCPKey, in profileArg
 
 type createArg struct {
 	Name     string   `json:"name" jsonschema:"新配置的名称"`
-	Template string   `json:"template,omitempty" jsonschema:"使用的模板。minimal：国内直连，其余使用代理，节点按地区分组。recommended：AI、流媒体、支付和游戏等服务分别选择出口。blank：只有一个策略组和一条 MATCH 规则"`
-	Sources  []string `json:"sources,omitempty" jsonschema:"使用模板时加入的节点来源，填 mio_list_library 或 mio_save_source 返回的 ref"`
-	YAML     string   `json:"yaml,omitempty" jsonschema:"现成的 Mihomo 配置。写在里面的订阅、节点和规则集会移到节点库和规则库"`
-	URL      string   `json:"url,omitempty" jsonschema:"现成的 Mihomo 配置的下载地址，只能是公网地址。只下载一次，内容的处理和 yaml 相同"`
-	CopyFrom string   `json:"copy_from,omitempty" jsonschema:"复制另一份配置的草稿，填它的名称或 ID"`
+	Template string   `json:"template,omitempty" jsonschema:"使用的模板。minimal：国内直连，其余使用代理，节点按地区分组。recommended：AI、流媒体、支付和游戏等服务使用独立的策略组。blank：仅包含一个策略组和一条 MATCH 规则"`
+	Sources  []string `json:"sources,omitempty" jsonschema:"使用模板时引入的节点来源，填写 mio_list_library 或 mio_save_source 返回的 ref"`
+	YAML     string   `json:"yaml,omitempty" jsonschema:"已有的 Mihomo 配置，其中的订阅、节点和规则集将移至节点库和规则库"`
+	URL      string   `json:"url,omitempty" jsonschema:"已有 Mihomo 配置的下载地址，仅支持公网地址。仅下载一次，内容的处理方式与 yaml 相同"`
+	CopyFrom string   `json:"copy_from,omitempty" jsonschema:"复制其他配置的草稿，填写该配置的名称或 ID"`
 }
 
 func (t *tools) createProfile(ctx context.Context, key auth.MCPKey, in createArg) (report, error) {
@@ -231,7 +231,7 @@ func (t *tools) createProfile(ctx context.Context, key auth.MCPKey, in createArg
 		}
 		req.Input = &v1.CreateProfileRequest_Template{Template: template}
 	} else if len(in.Sources) > 0 {
-		return report{}, errors.New("sources 只能和 template 一起使用")
+		return report{}, errors.New("sources 仅可与 template 一起使用")
 	}
 	if in.YAML != "" {
 		inputs++
@@ -263,7 +263,7 @@ func (t *tools) createProfile(ctx context.Context, key auth.MCPKey, in createArg
 type updateArg struct {
 	profileArg
 	Name  string `json:"name,omitempty" jsonschema:"新的名称"`
-	Usage string `json:"usage_from,omitempty" jsonschema:"客户端显示哪个订阅的流量和到期时间。auto 是首个提供流量信息的订阅，sum 是全部订阅合计，也可以填一个订阅的 ref"`
+	Usage string `json:"usage_from,omitempty" jsonschema:"客户端显示的流量和到期时间的来源。auto 为首个提供流量信息的订阅，sum 为全部订阅合计，也可填写订阅的 ref"`
 }
 
 type updated struct {
@@ -299,7 +299,7 @@ func (t *tools) updateProfile(ctx context.Context, key auth.MCPKey, in updateArg
 	case !renames && !shows:
 		return updated{}, errUnchanged
 	case shows && p.Published != nil && !t.access.Allows(auth.MCPPublish):
-		return updated{}, fmt.Errorf("“%s”已经发布，修改 usage_from 会直接影响设备。这个密钥不能发布，请用户在面板中修改", p.Name)
+		return updated{}, fmt.Errorf("“%s”已发布，修改 usage_from 将直接影响设备。该密钥没有发布权限，请用户在面板中修改", p.Name)
 	}
 	if renames {
 		if _, err := t.profiles.RenameProfile(ctx, &v1.RenameProfileRequest{Id: p.Id, Name: in.Name}); err != nil {
@@ -333,9 +333,9 @@ func (t *tools) deleteProfile(ctx context.Context, key auth.MCPKey, in deletePro
 	case err != nil:
 		return deleted{}, err
 	case p.Published != nil && !t.access.Allows(auth.MCPPublish):
-		return deleted{}, fmt.Errorf("“%s”已经发布过，这个密钥不能发布，请用户在面板中删除", p.Name)
+		return deleted{}, fmt.Errorf("“%s”已发布，该密钥没有发布权限，请用户在面板中删除", p.Name)
 	case p.Devices > 0:
-		return deleted{}, fmt.Errorf("有 %d 台设备正在使用“%s”，请先用 mio_save_device 为它们换一份配置，或用 mio_delete_device 删除", p.Devices, p.Name)
+		return deleted{}, fmt.Errorf("有 %d 台设备正在使用“%s”，请先使用 mio_save_device 更换配置，或使用 mio_delete_device 删除设备", p.Devices, p.Name)
 	}
 	_, err = t.profiles.DeleteProfile(ctx, &v1.DeleteProfileRequest{Id: p.Id})
 	return deleted{p.Name}, err
@@ -344,7 +344,7 @@ func (t *tools) deleteProfile(ctx context.Context, key auth.MCPKey, in deletePro
 type publishArg struct {
 	profileArg
 	revisionArg
-	Note string `json:"note,omitempty" jsonschema:"版本说明，不超过 200 个字"`
+	Note string `json:"note,omitempty" jsonschema:"版本说明，不超过 200 个字符"`
 }
 
 type published struct {
@@ -362,7 +362,7 @@ func (t *tools) publish(ctx context.Context, key auth.MCPKey, in publishArg) (pu
 		return published{}, err
 	}
 	if !p.Dirty {
-		return published{}, fmt.Errorf("草稿和第 %d 版相同，不需要发布", p.Published.GetNumber())
+		return published{}, fmt.Errorf("草稿与第 %d 版相同，无需发布", p.Published.GetNumber())
 	}
 	reply, err := t.profiles.Publish(ctx, &v1.PublishRequest{Id: p.Id, Rev: in.Revision, Note: in.Note})
 	if err != nil {

@@ -27,7 +27,7 @@ export function ShareDialog({ name, text }: { name: string; text: string }) {
     <DialogContent className="flex flex-col sm:max-w-2xl">
       <DialogHeader>
         <DialogTitle>分享“{name}”</DialogTitle>
-        <DialogDescription>对方可以在“新建配置”中导入。</DialogDescription>
+        <DialogDescription>对方可在“新建配置”中导入。</DialogDescription>
       </DialogHeader>
       {shared ? (
         <div className="flex min-h-0 flex-col gap-4 overflow-y-auto">

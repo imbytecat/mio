@@ -32,7 +32,7 @@ export function StatusText({
   const { status, count, total = count, skipped, fetched, error } = state
   if (status === 'pending' || (busy && unavailable(state))) return <>正在下载…</>
   // Nobody asked for it before it was switched off.
-  if (status === 'disabled' && total === 0 && !fetched) return <>还没有下载</>
+  if (status === 'disabled' && total === 0 && !fetched) return <>尚未下载</>
   const hint = downloadHint(error, { proxy, saved })
   if (unavailable(state)) {
     return (

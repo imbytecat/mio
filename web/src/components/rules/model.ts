@@ -73,7 +73,7 @@ export function editRules(
 }
 
 /** Said of an entry a dialog was open for, when an edit no longer finds it. */
-export const GONE = '已在其他地方修改或删除，请重新打开后编辑'
+export const GONE = '已在其他位置修改或删除，请重新打开后编辑'
 
 /**
  * Adds entries at the top of the list, where they match first, or of a group, and returns the first

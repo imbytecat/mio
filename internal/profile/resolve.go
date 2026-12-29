@@ -354,7 +354,7 @@ func (e *evaluator) ofAddress(r rule.Rule) outcome {
 	out := e.address(r, e.addresses[0])
 	for _, other := range e.addresses[1:] {
 		if e.address(r, other).v != out.v {
-			return outcome{v: unknown, reason: "hosts 中的几个地址结果不同"}
+			return outcome{v: unknown, reason: "hosts 中多个地址的匹配结果不同"}
 		}
 	}
 	return out

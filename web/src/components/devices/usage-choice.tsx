@@ -58,13 +58,13 @@ export function UsageChoice() {
       <Item
         icon={GaugeIcon}
         name="流量和到期时间"
-        detail="客户端中显示哪个订阅的用量"
+        detail="客户端显示的订阅用量"
         stacked
         actions={
           <Select
             size="sm"
             className="w-full sm:w-48"
-            aria-label="客户端显示哪个订阅的流量和到期时间"
+            aria-label="客户端显示的流量和到期时间"
             // One the config no longer uses counts as none.
             value={options.some((o) => o.value === usage) ? usage : ''}
             onChange={(to) => save.mutate({ to, from: usage })}

@@ -50,10 +50,10 @@ func TestValidate(t *testing.T) {
 		"正则":                  {Name: "a", Kind: Nodes, Nodes: nodes, Processing: node.Processing{Filter: "("}},
 		"proxy-name":          {Name: "a", Kind: Nodes, Nodes: nodes, Processing: node.Processing{Rename: []node.Rename{{Pattern: "(", Target: ""}}}},
 		"不能统一设置":              {Name: "a", Kind: Nodes, Nodes: nodes, Processing: node.Processing{Set: map[string]bool{"name": true}}},
-		"来源类型只能是订阅或自建节点":      {Name: "a"},
+		"来源类型应为订阅或自建节点":       {Name: "a"},
 		"国旗设置无效":              {Name: "a", Kind: Nodes, Nodes: nodes, Processing: node.Processing{Flag: "both"}},
 		"代理地址":                {Name: "a", Kind: Subscription, URL: "https://a.example", Proxy: "ftp://h:21"},
-		"1 个节点都被筛选条件排除，例如“a”": {Name: "a", Kind: Nodes, Nodes: nodes, Processing: node.Processing{Filter: "^b"}},
+		"1 个节点均被筛选条件排除，例如“a”": {Name: "a", Kind: Nodes, Nodes: nodes, Processing: node.Processing{Filter: "^b"}},
 	}
 	for want, s := range bad {
 		s.Key = "a"
@@ -62,7 +62,7 @@ func TestValidate(t *testing.T) {
 			t.Errorf("%+v: %v, want %q", s, err, want)
 		}
 	}
-	for key, want := range map[string]string{"": "请填写 ID", "机场": "ID 只能使用"} {
+	for key, want := range map[string]string{"": "请填写 ID", "机场": "ID 仅支持"} {
 		sub.Key = key
 		if err := sub.Validate(); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("ID %q: %v, want %q", key, err, want)
@@ -98,7 +98,7 @@ func TestDownloadsHaveNodes(t *testing.T) {
 	if req, _ := sub.Download(); req.Check(over) != nil {
 		t.Errorf("to look at: %v", req.Check(over))
 	}
-	if err := sub.Check(over); err == nil || err.Error() != "订阅中只有提示信息，没有节点，例如“套餐已到期”" {
+	if err := sub.Check(over); err == nil || err.Error() != "订阅中仅有提示信息，没有节点，例如“套餐已到期”" {
 		t.Errorf("for a source: %v", err)
 	}
 	some := append(over, "trojan://x@a.test:443#HK 01\ntrojan://x@a.test:443#HK 02\ntrojan://x@a.test:443#HK 03\n"...)
@@ -135,7 +135,7 @@ func TestDisabled(t *testing.T) {
 		{spec("", node.Processing{}), ""},
 		{spec(", disabled: true", node.Processing{}), ""},
 		{spec(", disabled: true", node.Processing{Filter: "JP"}), ""},
-		{spec("", node.Processing{Filter: "HK"}), "1 个节点都被筛选条件排除，例如“US”"},
+		{spec("", node.Processing{Filter: "HK"}), "1 个节点均被筛选条件排除，例如“US”"},
 	} {
 		if err := c.Validate(); (err == nil) != (c.want == "") || err != nil && err.Error() != c.want {
 			t.Errorf("%s with %q: %v, want %q", c.Nodes, c.Filter, err, c.want)

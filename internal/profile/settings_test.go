@@ -15,10 +15,10 @@ func settingsProblems(t *testing.T, text string) []string {
 	t.Helper()
 	var out []string
 	for _, d := range mustParse(t, text).Place(nil).Check(nothingYet) {
-		if (d.Fix == FixAdopt) != strings.Contains(d.Message, "不需要 geox-url") {
+		if (d.Fix == FixAdopt) != strings.Contains(d.Message, "无需 geox-url") {
 			t.Errorf("fix %q for %s", d.Fix, d.Message)
 		}
-		if d.Message != "没有 MATCH 规则，其余连接会直连" {
+		if d.Message != "没有 MATCH 规则，其余连接将直连" {
 			out = append(out, d.Level+": "+d.Message)
 		}
 	}
@@ -60,12 +60,12 @@ proxy-groups:
 listeners: [{name: in, type: socks, port: 1, whatever: 1}]
 `, []string{
 			"warning: mixd-port 不是已知的设置，是否应为 mixed-port？",
-			"warning: brand-new 不是已知的设置，会原样交给 Mihomo",
+			"warning: brand-new 不是已知的设置，将原样传递给 Mihomo",
 			"warning: dns.cache-algoritm 不是已知的设置，是否应为 cache-algorithm？",
-			"warning: dns.fallback-filter.extra 不是已知的设置，会原样交给 Mihomo",
+			"warning: dns.fallback-filter.extra 不是已知的设置，将原样传递给 Mihomo",
 			"warning: sniffer.sniff.TLS.port 不是已知的设置，是否应为 ports？",
 			"warning: 策略组“A”的 hiden 不是已知的设置，是否应为 hidden？",
-			"warning: 策略组“A”的 own 不是已知的设置，会原样交给 Mihomo",
+			"warning: 策略组“A”的 own 不是已知的设置，将原样传递给 Mihomo",
 		}},
 		{`mixed-port: "7890"
 ipv6: maybe
@@ -107,16 +107,16 @@ tun: {dns-mode: maybe}
 proxy-groups:
   - {name: A, type: select, proxies: [DIRECT], routing-mark: 1, interface-name: en0, dialer-proxy: B}
 `, []string{
-			"warning: global-client-fingerprint 不起作用，请在节点上设置 client-fingerprint",
-			"warning: external-doh-server 应为以 / 开头的路径，例如 /dns-query，否则不起作用",
-			"warning: geosite-matcher 应为 succinct、mph 或 hybrid，否则不起作用",
+			"warning: global-client-fingerprint 不生效，请在节点上设置 client-fingerprint",
+			"warning: external-doh-server 应为以 / 开头的路径，例如 /dns-query，否则不生效",
+			"warning: geosite-matcher 应为 succinct、mph 或 hybrid，否则不生效",
 			"error: geodata-loader 应为 memconservative、memc 或 standard",
-			"warning: tls.client-auth-type 应为 request、require-any、verify-if-given 或 require-and-verify，否则不起作用",
-			"warning: dns.cache-algorithm 应为 lru 或 arc，否则不起作用",
-			"warning: tun.dns-mode 应为 hijack、native 或 disabled，否则不起作用",
-			"warning: 策略组“A”的 routing-mark 不起作用，请在节点上设置",
-			"warning: 策略组“A”的 interface-name 不起作用，请在节点上设置",
-			"warning: 策略组“A”的 dialer-proxy 不起作用，请在节点上设置",
+			"warning: tls.client-auth-type 应为 request、require-any、verify-if-given 或 require-and-verify，否则不生效",
+			"warning: dns.cache-algorithm 应为 lru 或 arc，否则不生效",
+			"warning: tun.dns-mode 应为 hijack、native 或 disabled，否则不生效",
+			"warning: 策略组“A”的 routing-mark 不生效，请在节点上设置",
+			"warning: 策略组“A”的 interface-name 不生效，请在节点上设置",
+			"warning: 策略组“A”的 dialer-proxy 不生效，请在节点上设置",
 		}},
 		// Keys that hold anchors are no settings, as long as they are only
 		// there for the rest of the config.
@@ -127,15 +127,15 @@ older: &older {<<: *old}
 proxy-groups:
   - {<<: *auto, name: A, proxies: [DIRECT]}
 `, []string{
-			"warning: old 中的锚点没有被使用，不会写进设备的文件",
-			"warning: older 中的锚点没有被使用，不会写进设备的文件",
+			"warning: old 中的锚点未被使用，不会写入设备的配置文件",
+			"warning: older 中的锚点未被使用，不会写入设备的配置文件",
 		}},
 		// Settings are settings with an anchor, too.
 		{`tcp-concurrent: &on true
 sniffer: {enable: *on}
 tunnels: &tunnels ["tcp,127.0.0.1:1,a.test:1,DIRECT"]
 geox-url: &geo {geoip: "https://a.test/geoip.dat"}
-`, []string{"error: GEO 数据库由 Mio 下载，地址在规则库中设置，这里不需要 geox-url"}},
+`, []string{"error: GEO 数据库由 Mio 下载，地址在规则库中设置，配置中无需 geox-url"}},
 		// Mihomo reads names in one case.
 		{`hosts: {A.test: 1.1.1.1, a.test: 1.1.1.1, b.test: 1.1.1.1}
 dns: {nameserver-policy: {Example.com: 1.1.1.1, "geosite:cn": 1.1.1.1, example.com: 8.8.8.8}}
@@ -171,12 +171,12 @@ proxy-groups:
 rule-providers: {'a:b': {type: http, url: 'mio://rulesets/a'}}
 `, []string{
 			"error: external-controller 应为“IP:端口”或“:端口”",
-			"error: external-ui-name 应为配置目录里的一个子目录，例如 ui",
+			"error: external-ui-name 应为配置目录中的子目录，例如 ui",
 			"error: authentication 中的“nobody”应为“用户名:密码”",
 			"error: skip-auth-prefixes 中的“10.0.0.0/33”应为 IP 网段，例如 10.0.0.0/8",
 			"error: hosts 中的“a..b”应为域名，例如 www.example.com 或 +.example.com",
-			"error: hosts.d.test 填写多个值时，都应为 IP 地址",
-			"error: hosts 中的域名互相指向：f.test → g.test → f.test",
+			"error: hosts.d.test 填写多个值时，均应为 IP 地址",
+			"error: hosts 中的域名循环引用：f.test → g.test → f.test",
 			"error: sniffer.sniff 中的“FTP”应为 HTTP、TLS 或 QUIC",
 			"error: sniffer.sniff.TLS 应为键值映射",
 			"error: sniffer.sniff.QUIC.ports 中的“https”应为端口或端口范围，例如 443 或 8000-9000",
@@ -187,10 +187,10 @@ rule-providers: {'a:b': {type: http, url: 'mio://rulesets/a'}}
 			"error: tun.inet6-address 应为文本列表",
 			"error: tun.include-uid-range 中的“2:1”应为“起始:结束”，例如 1000:2000",
 			"error: tun.include-mac-address 中的“a”应为 MAC 地址，例如 00:11:22:33:44:55",
-			"error: GEO 数据库由 Mio 下载，地址在规则库中设置，这里不需要 geox-url",
-			"error: dns.default-nameserver 中的“dns.test”应为用 IP 填写的 DNS 服务器，例如 223.5.5.5",
+			"error: GEO 数据库由 Mio 下载，地址在规则库中设置，配置中无需 geox-url",
+			"error: dns.default-nameserver 中的“dns.test”应为使用 IP 地址的 DNS 服务器，例如 223.5.5.5",
 			"error: dns.nameserver 至少需要一个服务器",
-			"error: 启用 dns.respect-rules 时需要填写 proxy-server-nameserver：连接节点之前，要先解析它的域名",
+			"error: 启用 dns.respect-rules 时需要填写 proxy-server-nameserver：连接节点前须先解析其域名",
 			"error: dns.fallback 中的“h3://a.test”应为 DNS 服务器，例如 223.5.5.5、tls://dns.alidns.com 或 https://doh.pub/dns-query",
 			"error: dns.fake-ip-range 应为 IPv4 网段，至少包含 8 个地址，例如 198.18.0.1/16",
 			"error: dns.fake-ip-filter 中的“+.”应为域名、geosite:分类 或 rule-set:规则集 ID",
@@ -220,10 +220,10 @@ rule-providers: {'a:b': {type: http, url: 'mio://rulesets/a'}}
 		{"dns: {enable: true, nameserver: [1.1.1.1], enhanced-mode: fake-ip, fake-ip-range: '', fake-ip-range6: 'fd00::1/64'}", nil},
 		{"dns: {enable: true, nameserver: [1.1.1.1], enhanced-mode: fake-ip, fake-ip-range: ''}", []string{"error: dns.fake-ip-range 为空时，需要启用 ipv6 并填写 fake-ip-range6"}},
 		{"dns: {enable: true, nameserver: [1.1.1.1], enhanced-mode: fake-ip, fake-ip-filter-mode: rule}", []string{"error: dns.fake-ip-filter-mode 为 rule 时，需要在 fake-ip-filter 中填写规则"}},
-		{"tun: {mtu: 1279, device: my tun}\n", []string{"error: tun.mtu 至少为 1280。关闭 ipv6 后可以更小",
-			"warning: 网卡名称“my tun”不能在 Linux 上使用：最多 15 个字节，不能包含空格、斜杠和冒号"}},
-		{"ipv6: false\ntun: {mtu: 67, device: 名字很长的网卡}\n", []string{"error: tun.mtu 至少为 68",
-			"warning: 网卡名称“名字很长的网卡”不能在 Linux 上使用：最多 15 个字节，不能包含空格、斜杠和冒号"}},
+		{"tun: {mtu: 1279, device: my tun}\n", []string{"error: tun.mtu 不能小于 1280，关闭 ipv6 后可使用更小的值",
+			"warning: 网卡名称“my tun”无法在 Linux 上使用：最多 15 个字节，不能包含空格、斜杠和冒号"}},
+		{"ipv6: false\ntun: {mtu: 67, device: 名字很长的网卡}\n", []string{"error: tun.mtu 不能小于 68",
+			"warning: 网卡名称“名字很长的网卡”无法在 Linux 上使用：最多 15 个字节，不能包含空格、斜杠和冒号"}},
 		{"ipv6: false\ntun: {mtu: 1000, device: utun9, exclude-uid: [4294967294]}\n", nil},
 		{"tun: {mtu: 0, device: ''}\n", nil},
 		// Nothing can listen on a port something else has.
@@ -277,19 +277,19 @@ ntp: {enable: true, server: time.test, dialer-proxy: Gone}
 			"warning: 监听器“c”的类型“sock”不是已知的类型，是否应为 socks？",
 			"error: 监听器“d”的 listen 应为 IP 地址",
 			"error: 监听器“d”的 port 应为端口，例如 7890、80,443 或 8000-9000",
-			"error: 监听器“e”的 proxy：出口“Gone”不存在",
+			"error: 监听器“e”的 proxy：策略“Gone”不存在",
 			"error: 监听器“e”的 rule：子规则“gone”不存在",
-			"error: 监听器“f”的 obfs.proxy：出口“Gone”不存在",
+			"error: 监听器“f”的 obfs.proxy：策略“Gone”不存在",
 			"error: 监听器“g”的 route-address-set 第 1 项：规则集“gone”不存在",
 			"error: listeners 第 10 项的名称重复，每个监听器需要不同的 name",
 			"error: listeners 第 11 项应为键值映射",
-			"warning: 监听器“h”的类型“frob”不是已知的类型，会原样交给 Mihomo",
-			"error: tunnels 第 1 项应为“网络,监听地址,目标地址,出口”，例如 tcp/udp,127.0.0.1:6553,8.8.8.8:53,DIRECT",
-			"error: tunnels 第 2 项：出口“Gone”不存在",
-			"warning: tunnels 第 3 项的 network 中的“icmp”应为 tcp 或 udp，否则不起作用",
-			"error: tunnels 第 3 项的 proxy：出口“Gone”不存在",
-			"error: tunnels 第 4 项应为“网络,监听地址,目标地址,出口”，例如 tcp/udp,127.0.0.1:6553,8.8.8.8:53,DIRECT",
-			"error: ntp.dialer-proxy：出口“Gone”不存在",
+			"warning: 监听器“h”的类型“frob”不是已知的类型，将原样传递给 Mihomo",
+			"error: tunnels 第 1 项应为“网络,监听地址,目标地址,策略”，例如 tcp/udp,127.0.0.1:6553,8.8.8.8:53,DIRECT",
+			"error: tunnels 第 2 项：策略“Gone”不存在",
+			"warning: tunnels 第 3 项的 network 中的“icmp”应为 tcp 或 udp，否则不生效",
+			"error: tunnels 第 3 项的 proxy：策略“Gone”不存在",
+			"error: tunnels 第 4 项应为“网络,监听地址,目标地址,策略”，例如 tcp/udp,127.0.0.1:6553,8.8.8.8:53,DIRECT",
+			"error: ntp.dialer-proxy：策略“Gone”不存在",
 		}},
 		// What a group draws its members with.
 		{`proxy-groups:
@@ -304,7 +304,7 @@ ntp: {enable: true, server: time.test, dialer-proxy: Gone}
 			"error: 策略组“2024-01-01”的 default-selected 应为单个值",
 			"error: 策略组“2024-01-01”的成员“2024-01-02”不存在",
 			"error: 策略组“C”的 include-all 应为 true 或 false，不加引号",
-			"warning: 配置中没有可用的节点，需要代理的连接会直连",
+			"warning: 配置中没有可用的节点，需要代理的连接将直连",
 		}},
 	} {
 		got := settingsProblems(t, tc.text)
@@ -367,9 +367,9 @@ rules:
   - MATCH,Proxy
 `)
 	want := []string{
-		"error 3 [dns default-nameserver 0] DNS 服务器“1.1.1.1#en0”的出口“en0”不存在。如果这是网卡的名称，请写成 #interface-name=en0",
-		"error 4 [dns nameserver 5] DNS 服务器“tls://a.test#Gone”的出口“Gone”不存在。如果这是网卡的名称，请写成 #interface-name=Gone",
-		"error 6 [dns nameserver-policy a.test 1] DNS 服务器“1.1.1.1#美 1”的出口“美 1”不存在。如果这是网卡的名称，请写成 #interface-name=美 1",
+		"error 3 [dns default-nameserver 0] DNS 服务器“1.1.1.1#en0”的策略“en0”不存在。如果这是网卡名称，请改为 #interface-name=en0",
+		"error 4 [dns nameserver 5] DNS 服务器“tls://a.test#Gone”的策略“Gone”不存在。如果这是网卡名称，请改为 #interface-name=Gone",
+		"error 6 [dns nameserver-policy a.test 1] DNS 服务器“1.1.1.1#美 1”的策略“美 1”不存在。如果这是网卡名称，请改为 #interface-name=美 1",
 	}
 	check := func(placed *Placed) []string {
 		var out []string
@@ -383,7 +383,7 @@ rules:
 	}
 	// The name may be one of a node Mio does not know yet.
 	for _, d := range check(c.Place(nil)) {
-		if !strings.HasPrefix(d, "warning") || !strings.HasSuffix(d, "不存在，但来源“sub”的节点还没有取得，暂时无法确认") {
+		if !strings.HasPrefix(d, "warning") || !strings.HasSuffix(d, "不存在，但来源“sub”的节点尚未获取，暂时无法确认") {
 			t.Errorf("pending: %s", d)
 		}
 	}
@@ -474,11 +474,11 @@ rules: ['MATCH,G']
 	}
 	want := []string{
 		"error 4 [proxies 2] 节点“lost”的前置代理“Gone”不存在",
-		"error 2 [proxies] 3 个节点直接写在配置里，请先移到节点库",
-		"error 11 [dns nameserver 1] DNS 服务器“ts://A”需要一个 Tailscale 节点，“A”不是",
+		"error 2 [proxies] 3 个节点直接定义在配置中，请先移至节点库",
+		"error 11 [dns nameserver 1] DNS 服务器“ts://A”需要 Tailscale 节点，“A”不是该类型",
 		"warning 11 [dns nameserver 2] DNS 服务器“et://home#G”的参数 G 无法识别，不会生效",
-		"error 11 [dns nameserver 2] DNS 服务器“et://home#G”需要一个 EasyTier 节点，“home”不是",
-		"error 11 [dns nameserver 3] DNS 服务器“ts://G”需要一个 Tailscale 节点，“G”不是",
+		"error 11 [dns nameserver 2] DNS 服务器“et://home#G”需要 EasyTier 节点，“home”不是该类型",
+		"error 11 [dns nameserver 3] DNS 服务器“ts://G”需要 Tailscale 节点，“G”不是该类型",
 		"error 12 [dns fallback 0] DNS 服务器“ts://Gone”的节点“Gone”不存在",
 		"error 13 [dns nameserver-policy +.b.test 0] DNS 服务器“ts://office”的节点“office”不存在",
 		"error 13 [dns nameserver-policy +.c.test] DNS 服务器“ts://Gone”的节点“Gone”不存在",
@@ -489,7 +489,7 @@ rules: ['MATCH,G']
 		t.Errorf("got\n%s", strings.Join(got, "\n"))
 	}
 	for _, m := range check(nil) {
-		if strings.Contains(m, "不存在") && !strings.HasSuffix(m, "，但来源“a”的节点还没有取得，暂时无法确认") {
+		if strings.Contains(m, "不存在") && !strings.HasSuffix(m, "，但来源“a”的节点尚未获取，暂时无法确认") {
 			t.Errorf("while the nodes are not known: %s", m)
 		}
 	}

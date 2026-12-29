@@ -533,7 +533,7 @@ func TestSingBox(t *testing.T) {
 	wantSkipped(t, r, "sb-key-pin", "暂不支持 tls.certificate_public_key_sha256")
 	wantSkipped(t, r, "sb-notls", "暂不支持没有 TLS 的 trojan")
 	wantSkipped(t, r, "sb-lost-detour", "detour 指向的出站“nowhere”不存在")
-	wantSkipped(t, r, "lonely-stls", "没有这样的节点经过它")
+	wantSkipped(t, r, "lonely-stls", "未找到使用它的节点")
 	wantSkipped(t, r, "sb-snell-both", "暂不支持同时使用插件和 ShadowTLS")
 	// What a config is made of besides nodes is no loss.
 	if len(r.Skipped) != 10 {
@@ -777,7 +777,7 @@ func TestMixedText(t *testing.T) {
 	if _, err := Parse([]byte("hello world")); err == nil || err.Error() != "无法识别订阅的格式" {
 		t.Errorf("unknown: %v", err)
 	}
-	if _, err := ParsePasted("hello world"); err == nil || err.Error() != "没有识别到节点，请检查内容" {
+	if _, err := ParsePasted("hello world"); err == nil || err.Error() != "未识别到节点，请检查内容" {
 		t.Errorf("unknown paste: %v", err)
 	}
 }

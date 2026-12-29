@@ -176,7 +176,7 @@ export function GroupEditor({
       {group.off && (
         <div className="mb-5">
           <Notice tone="info">
-            已停用，规则和其他策略组会跳过它。
+            已停用。使用此策略组的规则暂不生效，其他策略组将跳过此策略组。
             {!readOnly && (
               <button
                 type="button"

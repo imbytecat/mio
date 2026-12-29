@@ -84,7 +84,7 @@ const inRule: Read = (text) => {
     name: type === 'SUB-RULE' ? '' : outbound,
     as: 'rule',
     naming: (to) => rerouted(text, to),
-    unfit: '规则以它为出口，名称不能包含英文逗号',
+    unfit: '已被规则使用，名称不能包含英文逗号',
   }
 }
 
@@ -95,7 +95,7 @@ const inTunnel: Read = (text) => {
     name: parts.length === 4 ? parts[3]!.trim() : '',
     as: 'way',
     naming: (to) => [...parts.slice(0, 3), ...(to ? [to] : [])].join(','),
-    unfit: 'tunnels 以它为出口，名称不能包含英文逗号',
+    unfit: '已被 tunnels 使用，名称不能包含英文逗号',
   }
 }
 
@@ -134,13 +134,13 @@ const inServer: Read = (text) => {
       name: node,
       as: 'network',
       naming: (to) => to && scheme + to + more,
-      unfit: 'DNS 服务器的地址里有它，名称不能包含空格和 / ? # @ : % 等符号',
+      unfit: '已被 DNS 服务器地址引用，名称不能包含空格和 / ? # @ : % 等符号',
     }
   return {
     name: serverOutbound(text),
     as: 'server',
     naming: (to) => withOutbound(text, to),
-    unfit: 'DNS 服务器以它为出口，名称不能包含 & 和 =',
+    unfit: '已被 DNS 服务器使用，名称不能包含 & 和 =',
   }
 }
 
@@ -178,7 +178,7 @@ function readerAt([section, ...path]: Path): Read | undefined {
 const IN_GROUP: Record<string, string> = {
   proxies: '成员',
   'default-selected': '默认成员',
-  'empty-fallback': '备用出口',
+  'empty-fallback': '备用策略',
 }
 
 interface Use extends Value, Naming {}
@@ -236,7 +236,7 @@ function placesIn(doc: Doc, nameOf: (key: string) => string): (use: Use) => stri
       case 'rule-providers': {
         const name = section === 'proxy-providers' ? nameOf(String(at)) : at
         const of = key === 'payload' ? `中节点“${nameAt(path.slice(0, 4))}”` : ''
-        return `“${name}”${of}的${key === 'proxy' ? '下载出口' : '前置代理'}`
+        return `“${name}”${of}的${key === 'proxy' ? '下载代理' : '前置代理'}`
       }
       case 'rules':
         return `规则 #${numbers.get(node)}`
@@ -245,9 +245,9 @@ function placesIn(doc: Doc, nameOf: (key: string) => string): (use: Use) => stri
       case 'dns':
         return `DNS 服务器“${str(node).replace(/#.*/s, '')}”`
       case 'listeners':
-        return `监听器“${nameAt(path.slice(0, 2))}”的出口`
+        return `监听器“${nameAt(path.slice(0, 2))}”的策略`
       case 'tunnels':
-        return `tunnels 第 ${Number(at) + 1} 项的出口`
+        return `tunnels 第 ${Number(at) + 1} 项的策略`
       default:
         return `${section} 的前置代理`
     }

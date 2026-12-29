@@ -59,7 +59,7 @@ func TestSourceLibrary(t *testing.T) {
 	}
 	filtered := proto.CloneOf(home)
 	filtered.Filter = "nothing"
-	if err := fail(f, f.UpdateSource, &v1.UpdateSourceRequest{Id: set.Id, Rev: set.Rev, Spec: filtered}, connect.CodeInvalidArgument); err.Message() != "1 个节点都被筛选条件排除，例如“家宽”" || detail[*v1.InvalidRule](t, err).Key != "filter" {
+	if err := fail(f, f.UpdateSource, &v1.UpdateSourceRequest{Id: set.Id, Rev: set.Rev, Spec: filtered}, connect.CodeInvalidArgument); err.Message() != "1 个节点均被筛选条件排除，例如“家宽”" || detail[*v1.InvalidRule](t, err).Key != "filter" {
 		t.Errorf("empty filter: %v", err)
 	}
 	fail(f, f.UpdateSource, &v1.UpdateSourceRequest{Id: sub.Id, Rev: sub.Rev, Spec: home}, connect.CodeInvalidArgument)
@@ -164,7 +164,7 @@ rules:
 		t.Fatalf("update: %v", sub)
 	}
 	// Someone who still has the old one open does not undo that.
-	if err := fail(f, f.UpdateSource, &v1.UpdateSourceRequest{Id: sub.Id, Rev: before, Spec: airport}, connect.CodeAborted); err.Message() != "内容已在其他地方修改，请刷新后重试" {
+	if err := fail(f, f.UpdateSource, &v1.UpdateSourceRequest{Id: sub.Id, Rev: before, Spec: airport}, connect.CodeAborted); err.Message() != "内容已在其他位置修改，请刷新后重试" {
 		t.Errorf("conflict: %v", err)
 	}
 	if _, body := f.get(f.path(device)); !strings.Contains(body, "{name: ✈ HK-1, ") {
@@ -185,7 +185,7 @@ rules:
 	// That is what is wrong. Names of its nodes can be right again once there
 	// is another source.
 	if d := draft.Inspection.Diagnostics; !hasDiagnostic(d, v1.Severity_SEVERITY_ERROR, "来源“家”不在节点库中") ||
-		!hasDiagnostic(d, v1.Severity_SEVERITY_WARNING, "出口“家宽 ⌂”不存在，但来源“家”的节点还没有取得，暂时无法确认") || errorsIn(d) != 1 {
+		!hasDiagnostic(d, v1.Severity_SEVERITY_WARNING, "策略“家宽 ⌂”不存在，但来源“家”的节点尚未获取，暂时无法确认") || errorsIn(d) != 1 {
 		t.Errorf("unknown source: %+v", d)
 	}
 	fail(f, f.Publish, &v1.PublishRequest{Id: p.Id, Rev: draft.Rev}, connect.CodeFailedPrecondition)
@@ -193,13 +193,13 @@ rules:
 	// A shared profile waits for sources of this library, downloading nothing.
 	slot := strings.Replace(text, source.Ref(set.Id), source.Slot, 1)
 	draft = f.draft(p.Id, draft.Rev, slot)
-	if d := draft.Inspection.Diagnostics; !hasDiagnostic(d, v1.Severity_SEVERITY_ERROR, "来源“家”还没有选择订阅或节点") || errorsIn(d) != 1 {
+	if d := draft.Inspection.Diagnostics; !hasDiagnostic(d, v1.Severity_SEVERITY_ERROR, "来源“家”未选择订阅或节点") || errorsIn(d) != 1 {
 		t.Errorf("slot: %+v", d)
 	}
-	if st := draft.Inspection.Providers["家"]; st.Status != missingState || st.Error != "还没有选择订阅或节点" {
+	if st := draft.Inspection.Providers["家"]; st.Status != missingState || st.Error != "未选择订阅或节点" {
 		t.Errorf("slot state: %+v", st)
 	}
-	if err := fail(f, f.Compile, &v1.CompileRequest{Text: slot}, connect.CodeInvalidArgument); !strings.Contains(err.Message(), "来源“家”还没有选择订阅或节点") {
+	if err := fail(f, f.Compile, &v1.CompileRequest{Text: slot}, connect.CodeInvalidArgument); !strings.Contains(err.Message(), "来源“家”未选择订阅或节点") {
 		t.Errorf("compiled a slot: %v", err)
 	}
 	fail(f, f.Publish, &v1.PublishRequest{Id: p.Id, Rev: draft.Rev}, connect.CodeFailedPrecondition)
@@ -253,7 +253,7 @@ rules:
 		}
 		return out
 	}
-	if d := ins.Diagnostics; len(d) != 1 || !hasDiagnostic(d, v1.Severity_SEVERITY_WARNING, "出口“备选”已停用或被排除，这条规则暂时不起作用") {
+	if d := ins.Diagnostics; len(d) != 1 || !hasDiagnostic(d, v1.Severity_SEVERITY_WARNING, "策略“备选”已停用或被排除，使用此策略的规则暂不生效") {
 		t.Errorf("found %v", d)
 	}
 	if got := off(ins); !slices.Equal(got, []string{"家/旧的"}) || ins.Groups["备选"] != nil {
@@ -291,6 +291,11 @@ rules:
 	ins = f.inspect(text)
 	if st := ins.Providers["机场"]; st.Status != offState || !slices.Equal(off(ins), []string{"机场/HK 01", "机场/US 01", "家/旧的"}) || errorsIn(ins.Diagnostics) != 0 {
 		t.Errorf("in a config: %v, off %v, found %v", st, off(ins), ins.Diagnostics)
+	}
+	for _, o := range ins.Off {
+		if !o.InLibrary {
+			t.Errorf("it is not the config that does without %v", o)
+		}
 	}
 	preview := call(f, f.PreviewSource, &v1.PreviewSourceRequest{Id: home.Id, Spec: home.Spec})
 	if n := preview.Nodes[1]; n.Dropped != v1.DropReason_DROP_REASON_DISABLED || n.Node.Name != "旧的" {

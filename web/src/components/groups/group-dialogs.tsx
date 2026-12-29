@@ -87,7 +87,7 @@ function AddGroupForm({ onCreated }: { onCreated: (name: string) => void }) {
         />
       </Field>
       <label className="flex items-center justify-between gap-4 text-[13px] font-medium">
-        自动加入全部来源的节点
+        引入全部来源的节点
         <Switch checked={all} onCheckedChange={setAll} />
       </label>
       <DialogFooter>
@@ -158,7 +158,7 @@ function DeleteForm({ group, onDone }: { group: GroupView; onDone: () => void })
     if (!edited) return
     onDone()
     if (found) toast.success(`已删除策略组“${group.name}”`, undoable())
-    else toast.error(`策略组“${group.name}”已在其他地方修改或删除`)
+    else toast.error(`策略组“${group.name}”已在其他位置修改或删除`)
   }
 
   return (
@@ -169,32 +169,32 @@ function DeleteForm({ group, onDone }: { group: GroupView; onDone: () => void })
         </DialogTitle>
         {refs.length + dialing.length === 0 && (
           <DialogDescription>
-            {sole || !group.name ? '没有规则或策略组使用它。' : '另一个同名的策略组会保留。'}
+            {sole || !group.name ? '未被规则或策略组使用。' : '另一个同名策略组将保留。'}
           </DialogDescription>
         )}
       </DialogHeader>
 
       {uses.length > 0 && (
-        <Field label="替代出口" hint={`${firstFew(uses, '处')}会改用它`} error={unfit}>
+        <Field label="替代策略" hint={`${firstFew(uses, '处')}将改用此策略`} error={unfit}>
           <OutboundPicker
             rule={rules > 0}
             value={instead}
             onChange={setInstead}
             exclude={[group.name]}
-            placeholder="选择替代出口"
+            placeholder="选择替代策略"
           />
         </Field>
       )}
 
       {groups.length > 0 && (
         <p className="text-[13px] leading-relaxed wrap-anywhere text-muted-foreground">
-          同时从这些策略组中移除：<span className="text-foreground">{groups.join('、')}</span>
+          同时从以下策略组中移除：<span className="text-foreground">{groups.join('、')}</span>
         </p>
       )}
 
       {dialing.length > 0 && (
         <p className="text-[13px] leading-relaxed wrap-anywhere text-warning">
-          节点库中的{quotedFew(dialing, '个节点')}以它为前置代理，发布前请在节点库中修改。
+          节点库中的{quotedFew(dialing, '个节点')}以此策略组为前置代理，发布前请在节点库中修改。
         </p>
       )}
 

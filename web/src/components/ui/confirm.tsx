@@ -44,7 +44,7 @@ export function confirm(question: Question): Promise<boolean> {
 export const confirmLeave = () =>
   confirm({
     title: '放弃未保存的修改？',
-    description: '关闭后，刚才填写的内容会丢失。',
+    description: '关闭后，未保存的内容将丢失。',
     confirm: '放弃修改',
     cancel: '继续编辑',
     destructive: true,

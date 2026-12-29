@@ -171,7 +171,7 @@ const LineGrip = ({ drag, label }: { drag: SortableRow; label?: string }) => (
 )
 
 /** Where the drag handle would be, for the final MATCH, which stays last, and the group it is in. */
-function Pin({ children = 'MATCH 总在最后' }: { children?: string }) {
+function Pin({ children = 'MATCH 固定在末尾' }: { children?: string }) {
   return (
     <Tooltip content={children}>
       <span
@@ -268,7 +268,7 @@ export function RuleBody({
       </div>
       {disabled && <Off />}
       {unreachable && !off && (
-        <Tooltip content="在 MATCH 之后，不会匹配到">
+        <Tooltip content="位于 MATCH 之后，不会生效">
           <Badge variant="warning">未生效</Badge>
         </Tooltip>
       )}
@@ -419,7 +419,7 @@ export function RuleLine({
             {rule !== group?.rules[0] && (
               <DropdownMenuItem onSelect={() => actions.groupFrom(id)}>
                 <FolderPlusIcon />
-                从这里开始新建分组
+                从此处新建分组
               </DropdownMenuItem>
             )}
           </>
@@ -546,7 +546,11 @@ export function GroupLine({
         drag.dragging && 'opacity-40',
       )}
     >
-      {pinned ? <Pin>MATCH 所在的分组总在最后</Pin> : <LineGrip drag={drag} label="拖动整个分组" />}
+      {pinned ? (
+        <Pin>MATCH 所在的分组固定在末尾</Pin>
+      ) : (
+        <LineGrip drag={drag} label="拖动整个分组" />
+      )}
       <button
         type="button"
         {...reach(selected)}
@@ -615,7 +619,7 @@ export function EmptyLine({ drag }: { drag: SortableRow }) {
     >
       <span className="w-5 shrink-0" />
       <Indent />
-      把规则拖到这里，或点击 + 添加
+      将规则拖到此处，或点击 + 添加
     </div>
   )
 }

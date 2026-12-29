@@ -65,13 +65,13 @@ func Share(text []byte, nodes []string, sources map[string]string, sets map[stri
 
 	var summary []string
 	if len(slots) > 0 {
-		summary = append(summary, "节点来源只保留名称："+quotedFew(slots, "个"))
+		summary = append(summary, "节点来源仅保留名称："+quotedFew(slots, "个"))
 	}
 	if written > 0 {
 		summary = append(summary, fmt.Sprintf("包含 %d 个规则集", written))
 	}
 	if n := len(d.Proxies); n > 0 {
-		summary = append(summary, fmt.Sprintf("已移除直接写在配置里的 %d 个节点", n))
+		summary = append(summary, fmt.Sprintf("已移除定义在配置中的 %d 个节点", n))
 	}
 	if named > 0 {
 		summary = append(summary, fmt.Sprintf("已从策略组等设置中移除 %d 个节点", named))
@@ -455,7 +455,7 @@ func (s *sharer) eachNaming(fn func(naming)) {
 				}
 				way(tree.Lookup(p, "dialer-proxy"), "前置代理")
 				way(tree.Lookup(tree.Lookup(p, "override"), "dialer-proxy"), "前置代理")
-				way(tree.Lookup(p, "proxy"), "下载出口")
+				way(tree.Lookup(p, "proxy"), "下载代理")
 			}
 		default:
 			eachText(settings[key.Value], value, []any{key.Value}, func(path []any, n *yaml.Node, is *syntax) {
@@ -469,9 +469,9 @@ func (s *sharer) eachNaming(fn func(naming)) {
 				case path[0] == "dns" && server.ofNode():
 					to.what = fmt.Sprintf("节点“%s”所在网络的 DNS“%s”", to.name, n.Value)
 				case path[0] == "dns":
-					to.rest, to.what = withoutWay(n.Value), fmt.Sprintf("DNS“%s”的出口“%s”", n.Value, to.name)
+					to.rest, to.what = withoutWay(n.Value), fmt.Sprintf("DNS“%s”的策略“%s”", n.Value, to.name)
 				case listed:
-					to.what = fmt.Sprintf("%s 第 %d 项的出口“%s”", key.Value, i+1, to.name)
+					to.what = fmt.Sprintf("%s 第 %d 项的策略“%s”", key.Value, i+1, to.name)
 				default:
 					to.what = fmt.Sprintf("%s 的前置代理“%s”", key.Value, to.name)
 				}
@@ -576,7 +576,7 @@ func (s *sharer) writeSets(sets map[string]ruleset.Spec) (count int) {
 		}
 		set, ok := sets[url]
 		if !ok {
-			s.check("规则集“" + path[1] + "”不存在，对方需要自己添加")
+			s.check("规则集“" + path[1] + "”不存在，对方需自行添加")
 			return n
 		}
 		count++
@@ -606,7 +606,7 @@ func (s *sharer) writeSets(sets map[string]ruleset.Spec) (count int) {
 		return out
 	})
 	if len(manual) > 0 {
-		s.check("自定义规则集的内容会全部分享，" + lookFor + "：" + quotedFew(manual, "个"))
+		s.check("自定义规则集的内容将全部分享，" + lookFor + "：" + quotedFew(manual, "个"))
 	}
 	return count
 }
@@ -620,7 +620,7 @@ func (s *sharer) review(locked bool) {
 			host = strings.Trim(at[:i], "[]")
 		}
 		if !isLoopback(host) {
-			s.check("外部控制器 " + at + " 对外开放，密钥已移除，对方需要重新设置")
+			s.check("外部控制器 " + at + " 对外开放，密钥已移除，对方需重新设置")
 		}
 	}
 	eachText(settings["dns"], s.at("dns"), nil, func(_ []any, n *yaml.Node, _ *syntax) {
@@ -636,7 +636,7 @@ func (s *sharer) review(locked bool) {
 		}
 	}
 	if len(hosts) > 0 {
-		s.check("Hosts 中有 " + firstFew(hosts, "个域名") + "，" + lookFor)
+		s.check("Hosts 中包含 " + firstFew(hosts, "个域名") + "，" + lookFor)
 	}
 }
 
@@ -663,7 +663,7 @@ func (s *sharer) reviewLines(text string) {
 			add(aboutLink(link))
 		}
 		if notesSecret(line) {
-			add("的注释中可能有密码或密钥")
+			add("的注释中可能包含密码或密钥")
 		}
 	}
 	for _, why := range order {

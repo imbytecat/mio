@@ -160,7 +160,7 @@ function Connection({ issued, close }: { issued: IssuedMcpKey; close: () => void
     <>
       <DialogHeader>
         <DialogTitle className="wrap-anywhere">连接“{issued.key?.name}”</DialogTitle>
-        <DialogDescription>密钥只显示这一次，请勿公开。</DialogDescription>
+        <DialogDescription>密钥仅显示一次，请妥善保存。</DialogDescription>
       </DialogHeader>
       <Segmented
         aria-label="客户端"
@@ -255,7 +255,7 @@ export function AgentSettings() {
   const rotate = async (key: McpKey) => {
     const ok = await confirm({
       title: `重新生成“${key.name}”的密钥？`,
-      description: '原密钥立即失效，客户端需要换成新密钥。',
+      description: '原密钥将立即失效，需要在客户端中更换为新密钥。',
       confirm: '重新生成',
       destructive: true,
     })
@@ -264,7 +264,7 @@ export function AgentSettings() {
   const remove = async (key: McpKey) => {
     const ok = await confirm({
       title: `删除“${key.name}”？`,
-      description: '它会立即无法访问 Mio。',
+      description: '该 Agent 将立即无法访问 Mio。',
       confirm: '删除',
       destructive: true,
     })
@@ -292,14 +292,14 @@ export function AgentSettings() {
         <SectionHeader
           title="Agent"
           count={list.data?.length || undefined}
-          description="让 Claude Code、Codex、Cursor 等通过 MCP 使用 Mio"
+          description="允许 Claude Code、Codex、Cursor 等通过 MCP 访问 Mio"
           actions={!!list.data?.length && add}
         />
         {!list.data || !profiles.data ? (
           <Awaiting of={[list, profiles]} className="py-6" />
         ) : list.data.length === 0 ? (
           <Card>
-            <Empty icon={<BotIcon />} title="还没有 Agent" action={add} />
+            <Empty icon={<BotIcon />} title="暂无 Agent" action={add} />
           </Card>
         ) : (
           <Items>

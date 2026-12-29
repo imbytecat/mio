@@ -38,7 +38,7 @@ describe('a node as typed', () => {
     const node = (type: string) => blankNode(type, 'test', 'us.example.net')
     expect(wrong(blankNode('ss'))).toBe('请填写服务器域名或 IP')
     for (const server of ['https://a.example', 'a.example/x', 'a b'])
-      expect(wrong(blankNode('ss', '', server))).toMatch(/^服务器只填域名或 IP/)
+      expect(wrong(blankNode('ss', '', server))).toMatch(/^服务器仅支持域名或 IP/)
     for (const type of ['ss', 'trojan', 'anytls']) expect(wrong(node(type))).toBe('请填写密码')
     for (const type of ['vmess', 'vless', 'tuic']) expect(wrong(node(type))).toBe('请填写 UUID')
     for (const type of ['http', 'socks5', 'hysteria2', 'naive']) expect(wrong(node(type))).toBe('')

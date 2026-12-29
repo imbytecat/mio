@@ -128,7 +128,7 @@ function Way({
           <div className="grid gap-1">
             {members.length > 0 && (
               <span className="text-xs text-muted-foreground">
-                {list?.fallback ? '备用出口' : type === 'select' ? '默认成员' : '唯一成员'}
+                {list?.fallback ? '备用策略' : type === 'select' ? '默认成员' : '唯一成员'}
               </span>
             )}
             <Way way={rest} doc={doc} found={found} live={live} />
@@ -230,23 +230,23 @@ function Outcome({
       {res.mode && (
         <p className="rounded-lg bg-warning/8 p-3 text-sm">
           {res.mode === 'direct'
-            ? '运行模式是“直连”，所有连接都直接连接。'
-            : '运行模式是“全局”，所有连接都使用客户端中 GLOBAL 选择的出口。'}
-          以下是“规则”模式的结果。
+            ? '运行模式为“直连”，所有连接均直连。'
+            : '运行模式为“全局”，所有连接均使用客户端中 GLOBAL 所选的策略。'}
+          以下为“规则”模式的结果。
         </p>
       )}
       <Passed
         {...passed}
         icon={<CircleHelpIcon className="text-warning" />}
-        title={`${unknown.length} 条规则由客户端判断`}
+        title={`${unknown.length} 条规则需由客户端判断`}
         rules={unknown}
-        note="匹配时使用那条规则的出口，都不匹配时结果如下。"
+        note="命中时使用该规则的策略，均未命中时结果如下。"
         className="bg-warning/8"
       />
       <Passed
         {...passed}
         icon={<SkipForwardIcon className="text-muted-foreground" />}
-        title={`${skipped.length} 条匹配的规则会被跳过`}
+        title={`${skipped.length} 条匹配的规则将被跳过`}
         rules={skipped}
         className="bg-muted/60"
       />
@@ -278,7 +278,7 @@ function Outcome({
         </div>
       ) : (
         <p className="rounded-lg border p-3 text-sm">
-          没有{skipped.length > 0 && '其他'}匹配的规则，直接连接。
+          没有{skipped.length > 0 && '其他'}匹配的规则，将直连。
         </p>
       )}
     </>
@@ -294,7 +294,7 @@ function OverrideRule({ res }: { res: Resolution }) {
   if (!condition) return null
   const already = !!outbound && res.match?.outbound === outbound && res.unknown.length === 0
   const add = () => {
-    const { ok } = editRules(`为 ${subject} 指定出口`, (entries, d) => {
+    const { ok } = editRules(`为 ${subject} 指定策略`, (entries, d) => {
       const same = activeRules(entries).find((r) => {
         const p = splitRule(r.raw)
         return (
@@ -309,21 +309,21 @@ function OverrideRule({ res }: { res: Resolution }) {
       entries.unshift(rule)
       return rule
     })
-    if (ok) toast.success(`已为 ${subject} 指定出口“${outbound}”`, undoable())
+    if (ok) toast.success(`已为 ${subject} 指定策略“${outbound}”`, undoable())
   }
   return (
     <div className="grid gap-2 rounded-lg border border-dashed p-3">
       <div className="flex flex-wrap items-center gap-2">
-        <span className="text-sm">指定出口</span>
+        <span className="text-sm">指定策略</span>
         <div className="min-w-36 flex-1">
-          <OutboundPicker rule aria-label="指定出口" value={outbound} onChange={setOutbound} />
+          <OutboundPicker rule aria-label="指定策略" value={outbound} onChange={setOutbound} />
         </div>
         <Button size="sm" disabled={!outbound || already} onClick={add}>
           添加规则
         </Button>
       </div>
       <p className="break-all text-xs text-muted-foreground">
-        {already ? '已使用这个出口' : `只匹配 ${subject}，排在所有规则之前`}
+        {already ? '已使用该策略' : `仅匹配 ${subject}，置于所有规则之前`}
       </p>
     </div>
   )
@@ -401,7 +401,7 @@ function Test() {
         <div className="border-b px-4 py-2">
           <Segmented
             size="sm"
-            aria-label="测试哪个版本"
+            aria-label="测试版本"
             value={version}
             onChange={setVersion}
             options={[
@@ -414,7 +414,7 @@ function Test() {
       <div className="max-h-[calc(88dvh-8rem)] overflow-y-auto p-4">
         {!query && (
           <p className="py-6 text-center text-sm text-muted-foreground">
-            查看它匹配哪条规则、使用哪个出口
+            查看命中的规则和使用的策略
           </p>
         )}
         {query && result.isError && (

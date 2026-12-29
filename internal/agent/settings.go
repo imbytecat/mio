@@ -66,30 +66,30 @@ func nullable[T any]() *jsonschema.Schema {
 // sourceSettings are those of a source in the library, by the names that a
 // config has for them.
 type sourceSettings struct {
-	Interval      given[int32]               `json:"interval,omitzero" jsonschema:"隔多少秒更新订阅，默认 3600"`
-	Filter        given[string]              `json:"filter,omitzero" jsonschema:"只保留名称匹配的节点，写正则表达式，多个用反引号分隔"`
-	ExcludeFilter given[string]              `json:"exclude-filter,omitzero" jsonschema:"排除名称匹配的节点，写法和 filter 相同。只停用其中几个节点时，用 change_nodes"`
+	Interval      given[int32]               `json:"interval,omitzero" jsonschema:"订阅的更新间隔，单位：秒，默认 3600"`
+	Filter        given[string]              `json:"filter,omitzero" jsonschema:"仅保留名称匹配的节点，使用正则表达式，多个以反引号分隔"`
+	ExcludeFilter given[string]              `json:"exclude-filter,omitzero" jsonschema:"排除名称匹配的节点，格式与 filter 相同。仅停用个别节点时，请使用 change_nodes"`
 	ExcludeType   given[string]              `json:"exclude-type,omitzero" jsonschema:"排除这些协议的节点，例如 ss|vmess"`
-	Flag          given[string]              `json:"flag,omitzero" jsonschema:"add 按节点名称识别地区并加上国旗，remove 去掉名称中的国旗"`
-	Override      nodeOverride               `json:"override,omitzero" jsonschema:"改变所有节点的名称和连接参数"`
-	Proxy         given[string]              `json:"proxy,omitzero" jsonschema:"Mio 下载订阅时使用的代理，例如 http://proxy.example.com:7890，只能是公网地址"`
-	Header        given[map[string][]string] `json:"header,omitzero" jsonschema:"下载订阅时的请求头，例如 {User-Agent: [clash.meta]}。没有写的请求头保持不变，null 表示去掉"`
+	Flag          given[string]              `json:"flag,omitzero" jsonschema:"add 按节点名称识别地区并添加国旗，remove 移除名称中的国旗"`
+	Override      nodeOverride               `json:"override,omitzero" jsonschema:"覆写所有节点的名称和连接参数"`
+	Proxy         given[string]              `json:"proxy,omitzero" jsonschema:"Mio 下载订阅时使用的代理，例如 http://proxy.example.com:7890，仅支持公网地址"`
+	Header        given[map[string][]string] `json:"header,omitzero" jsonschema:"下载订阅时的请求头，例如 {User-Agent: [clash.meta]}。未填写的请求头保持不变，null 表示移除"`
 }
 
 type nodeOverride struct {
-	Prefix     given[string]        `json:"additional-prefix,omitzero" jsonschema:"加在名称前面的文字"`
-	Suffix     given[string]        `json:"additional-suffix,omitzero" jsonschema:"加在名称后面的文字"`
-	Names      given[[]replacement] `json:"proxy-name,omitzero" jsonschema:"按顺序替换名称中的文字。会代替原来的整个列表"`
+	Prefix     given[string]        `json:"additional-prefix,omitzero" jsonschema:"名称前缀"`
+	Suffix     given[string]        `json:"additional-suffix,omitzero" jsonschema:"名称后缀"`
+	Names      given[[]replacement] `json:"proxy-name,omitzero" jsonschema:"按顺序替换名称中的文本，将覆盖原有的整个列表"`
 	UDP        given[*bool]         `json:"udp,omitzero"`
 	TFO        given[*bool]         `json:"tfo,omitzero"`
 	MPTCP      given[*bool]         `json:"mptcp,omitzero"`
 	Unverified given[*bool]         `json:"skip-cert-verify,omitzero"`
-	MLKEM      given[*bool]         `json:"support-x25519mlkem768,omitzero" jsonschema:"REALITY 后量子密钥交换，什么时候需要见 mio_config_guide"`
+	MLKEM      given[*bool]         `json:"support-x25519mlkem768,omitzero" jsonschema:"REALITY 后量子密钥交换，适用情况见 mio_config_guide"`
 }
 
 type replacement struct {
 	Pattern string `json:"pattern" jsonschema:"正则表达式"`
-	Target  string `json:"target" jsonschema:"替换成的文字，可以用 $1 引用表达式中的分组"`
+	Target  string `json:"target" jsonschema:"替换后的文本，可用 $1 引用表达式中的分组"`
 }
 
 // switches are the settings that every node of a source gets the same of.
@@ -153,7 +153,7 @@ func (s sourceSettings) change(spec *v1.SourceSpec) error {
 	if s.Flag.set {
 		mode, ok := flags[s.Flag.value]
 		if !ok {
-			return fmt.Errorf("flag 只能是 add 或 remove，不能是“%s”", s.Flag.value)
+			return fmt.Errorf("flag 仅支持 add 或 remove，当前为“%s”", s.Flag.value)
 		}
 		spec.Flag = mode
 	}

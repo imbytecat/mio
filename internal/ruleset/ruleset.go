@@ -130,7 +130,7 @@ func (s Spec) Validate() error {
 		}
 		return s.Local().usable()
 	default:
-		return errors.New("规则集类型只能是远程或自定义")
+		return errors.New("规则集类型应为远程或自定义")
 	}
 	return nil
 }
@@ -199,7 +199,7 @@ func Change(text string, without, with []string) (string, error) {
 	}
 	for line := range strings.SplitSeq(rule.InLines(strings.Join(with, "\n")), "\n") {
 		if refused := ReadLines([]string{line}).Skipped; len(refused) > 0 {
-			return "", fmt.Errorf("无法加入“%s”：%s", strings.TrimSpace(line), refused[0].Reason)
+			return "", fmt.Errorf("无法添加“%s”：%s", strings.TrimSpace(line), refused[0].Reason)
 		}
 		if what := said(line); !has[what] {
 			has[what] = true

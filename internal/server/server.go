@@ -165,8 +165,8 @@ func (s *Server) page(w http.ResponseWriter, r *http.Request) {
 	}
 	page, err := fs.ReadFile(s.web, "index.html")
 	if err != nil {
-		slog.Error("面板还没有构建", "error", err)
-		http.Error(w, "面板还没有构建，请先运行 mise run build:web", http.StatusServiceUnavailable)
+		slog.Error("面板尚未构建", "error", err)
+		http.Error(w, "面板尚未构建，请先运行 mise run build:web", http.StatusServiceUnavailable)
 		return
 	}
 	h := w.Header()
@@ -204,7 +204,7 @@ func ParseAddress(s string) (string, error) {
 	}
 	u, err := url.Parse(strings.ToLower(strings.TrimSuffix(s, "/")))
 	if err != nil || u.Scheme != "http" && u.Scheme != "https" || !hostPort.MatchString(u.Host) || u.String() != u.Scheme+"://"+u.Host {
-		return "", fmt.Errorf("访问地址“%s”应该像 https://mio.example.com 这样", s)
+		return "", fmt.Errorf("访问地址“%s”格式有误，正确示例：https://mio.example.com", s)
 	}
 	return u.String(), nil
 }

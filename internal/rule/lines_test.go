@@ -117,8 +117,8 @@ func TestObjectsInLines(t *testing.T) {
 		t.Errorf("rules:\n%s", got)
 	}
 	want := `unsupported: 不支持 sing-box 的 wifi_ssid
-unsupported: 分流规则只能指定出口，不支持 sing-box 的动作 sniff
-invalid: 不是完整的 JSON`
+unsupported: 分流规则仅支持指定策略，不支持 sing-box 的动作 sniff
+invalid: JSON 不完整`
 	if got := strings.Join(skipped, "\n"); got != want {
 		t.Errorf("skipped:\n%s\nwant:\n%s", got, want)
 	}

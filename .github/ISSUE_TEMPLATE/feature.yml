@@ -1,10 +1,10 @@
-name: 建议
-description: 希望增加或改变的功能
+name: 功能建议
+description: 新增或改进功能
 labels: [enhancement]
 body:
   - type: textarea
     attributes:
-      label: 想做什么
-      description: 写明用在什么场合，现在是怎样做的。
+      label: 需求描述
+      description: 请说明使用场景和目前的做法。
     validations:
       required: true

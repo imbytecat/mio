@@ -50,8 +50,8 @@ export async function saveEntry<T extends Entry>(
   write: (now: T) => Promise<T>,
   may: () => Promise<boolean> = () =>
     confirm({
-      title: `“${entry.name}”已在其他地方修改`,
-      description: '继续保存会覆盖那里的修改。要查看最新内容，请取消后重新打开。',
+      title: `“${entry.name}”已在其他位置修改`,
+      description: '继续保存将覆盖其他位置的修改。如需查看最新内容，请取消后重新打开。',
       confirm: '覆盖保存',
       destructive: true,
     }),
@@ -108,7 +108,7 @@ export async function switchSource(source: Source, off: boolean) {
     )
     libraryChanged('sources')
     toast.success(`已${off ? '停用' : '启用'}“${name}”`, {
-      description: off && users.length > 0 && `${quotedFew(users, '个配置')}暂时不使用它的节点`,
+      description: off && users.length > 0 && `${quotedFew(users, '个配置')}暂不使用其中的节点`,
       ...(off && { action: { label: '撤销', onClick: () => void switchSource(now!, false) } }),
     })
   } catch (err) {

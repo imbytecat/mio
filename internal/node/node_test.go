@@ -324,7 +324,7 @@ func TestParse(t *testing.T) {
 		}
 	}
 	for body, want := range map[string]string{
-		"":                      "空的",
+		"":                      "内容为空",
 		"<!doctype html><html>": "网页",
 		"mixed-port: 7890\n":    "缺少 proxies",
 		"hello world":           "无法识别",
@@ -409,7 +409,7 @@ func TestSubscriptionsJoinNoNetwork(t *testing.T) {
 	} {
 		r, err := Parse([]byte(text))
 		if err != nil || len(r.Nodes) != 1 || r.Nodes[0]["name"] != "a" || len(r.Refused()) != len(r.Skipped) ||
-			r.Skipped[0].Name != "ts" || r.Skipped[0].Reason != "订阅不能让设备加入 Tailscale 网络，需要时请自己添加" {
+			r.Skipped[0].Name != "ts" || r.Skipped[0].Reason != "不允许订阅将设备加入 Tailscale 网络，如有需要请手动添加" {
 			t.Errorf("%+v %v", r, err)
 		}
 		if r, err := ParsePasted(text); err != nil || len(r.Nodes) < 2 {

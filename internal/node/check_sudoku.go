@@ -20,7 +20,7 @@ func checkSudoku(n Node) error {
 	}
 	for _, key := range []string{"udp-mode", "conns"} {
 		if v := Str(n[key]); v != "" && (v != "0" || key == "udp-mode") {
-			return about(key, errors.New(key+" 只用于 Sudoku v2，需要同时填写 server-key"))
+			return about(key, errors.New(key+" 仅用于 Sudoku v2，须同时填写 server-key"))
 		}
 	}
 	if v := lower(n, "aead-method"); v != "" && !oneOf("aes-128-gcm chacha20-poly1305 none", v) {

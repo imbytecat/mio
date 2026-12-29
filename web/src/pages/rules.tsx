@@ -143,7 +143,7 @@ export function RulesPage() {
           />
         </div>
         <p className="mt-2 shrink-0 text-xs text-muted-foreground max-md:hidden">
-          从上到下匹配，先匹配的生效
+          从上到下依次匹配，命中即止
         </p>
       </div>
       <DialogFor value={list} onClose={() => openList(null)}>

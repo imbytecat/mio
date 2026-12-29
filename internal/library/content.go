@@ -71,7 +71,7 @@ func missing(err error) State { return State{Status: Missing, Error: err.Error()
 func (st State) why() string {
 	switch st.Status {
 	case Pending:
-		return "正在下载，请稍后再试"
+		return "正在下载，请稍后重试"
 	case Failed:
 		return "下载失败：" + st.Error
 	}

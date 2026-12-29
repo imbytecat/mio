@@ -145,7 +145,7 @@ func guard(ctx context.Context, spec *source.Spec, was source.Spec) error {
 	// An agent is not told the link of a source, nor most of its headers. Whoever
 	// it names as the host would get them.
 	if host := hostHeader(*spec); agent.Asks(ctx) && was.URL != "" && host != "" && host != hostHeader(was) {
-		return badRequest("请求头 Host 决定谁收到订阅链接，请用户在面板中设置")
+		return badRequest("请求头 Host 决定订阅链接的接收方，请用户在面板中设置")
 	}
 	address, before := addressOf(*spec), addressOf(was)
 	spec.Outside = outside(ctx, address, before, was.Outside)
@@ -153,7 +153,7 @@ func guard(ctx context.Context, spec *source.Spec, was source.Spec) error {
 	// Links and headers are as good as passwords, and without TLS any proxy reads
 	// them.
 	if agent.Asks(ctx) && spec.ProxyOutside && (address != before || spec.Proxy != was.Proxy) && strings.HasPrefix(strings.ToLower(spec.URL), "http:") {
-		return badRequest("链接以 http:// 开头时，代理能看到其中的内容。请改用 https:// 的链接，或者请用户在面板中设置代理")
+		return badRequest("下载 http:// 链接时，代理可读取其中的内容。请改用 https:// 链接，或请用户在面板中设置代理")
 	}
 	return nil
 }

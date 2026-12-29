@@ -129,7 +129,7 @@ func TestNoConfig(t *testing.T) {
 // Mio does not know may be some of a newer Mihomo.
 func TestSpareKeys(t *testing.T) {
 	c := mustParse(t, "x-note: 家里用\nx-lists: {dns: &dns [1.1.1.1], old: &old [8.8.8.8]}\nx-idle: &idle {a: 1}\nnewer: 1\nmode: rule\ndns: {enable: true, nameserver: *dns}\nrules: ['MATCH,DIRECT']\n")
-	if got, want := messages(c.Place(nil).Check(nothingYet)), []string{"warning: newer 不是已知的设置，会原样交给 Mihomo"}; !slices.Equal(got, want) {
+	if got, want := messages(c.Place(nil).Check(nothingYet)), []string{"warning: newer 不是已知的设置，将原样传递给 Mihomo"}; !slices.Equal(got, want) {
 		t.Errorf("got %q, want %q", got, want)
 	}
 	got, err := written(c, nil, nothingYet)

@@ -185,7 +185,7 @@ func Parse(body []byte) (Result, error) {
 		typ := Str(n["type"])
 		joins := oneOf(memberships, typ)
 		if joins {
-			r.skip(0, Str(n["name"]), "订阅不能让设备加入 "+TypeName(typ)+" 网络，需要时请自己添加")
+			r.skip(0, Str(n["name"]), "不允许订阅将设备加入 "+TypeName(typ)+" 网络，如有需要请手动添加")
 		}
 		return joins
 	})
@@ -197,7 +197,7 @@ func parse(body []byte) (Result, error) {
 	text := clean(string(body))
 	switch {
 	case text == "":
-		return Result{}, errors.New("订阅内容是空的")
+		return Result{}, errors.New("订阅内容为空")
 	case strings.HasPrefix(text, "<"):
 		return Result{}, errors.New("内容是网页，不是订阅，请检查地址")
 	case tooMuch(text):
@@ -254,7 +254,7 @@ func ParsePasted(text string) (Result, error) {
 	if slices.ContainsFunc(r.Skipped, func(s Skipped) bool { return s.Reason == notProxy }) {
 		return r, errors.New(notProxy)
 	}
-	return r, errors.New("没有识别到节点，请检查内容")
+	return r, errors.New("未识别到节点，请检查内容")
 }
 
 func parsePasted(text string) (Result, error) {

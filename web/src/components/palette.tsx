@@ -266,7 +266,7 @@ export function Palette({ editing }: { editing: boolean }) {
         <Command loop>
           <CommandInput placeholder="搜索页面、操作、策略组、节点…" autoFocus />
           <CommandList className="max-h-[56dvh]">
-            <CommandEmpty>没有找到</CommandEmpty>
+            <CommandEmpty>没有匹配的结果</CommandEmpty>
             <Entries editing={editing} />
           </CommandList>
         </Command>

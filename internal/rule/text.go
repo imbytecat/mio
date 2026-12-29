@@ -112,7 +112,7 @@ func (r *reader) read(line string) {
 		r.readAdblock(line)
 	case len(line) > 2 && line[0] == '/' && line[len(line)-1] == '/':
 		r.adblock++
-		r.list.skip(line, unsupported("正则写法的过滤规则无法转换"))
+		r.list.skip(line, unsupported("正则表达式格式的过滤规则无法转换"))
 	case strings.Contains(line, "##") || strings.Contains(line, "#@#"):
 		r.adblock++
 		r.list.skip(line, unsupported("网页元素过滤规则无法转换"))
@@ -142,7 +142,7 @@ func (r *reader) read(line string) {
 func (r *reader) readObject(line string) {
 	m, ok := decoded(line).(map[string]any)
 	if !ok {
-		r.list.skip(line, invalid("不是完整的 JSON"))
+		r.list.skip(line, invalid("JSON 不完整"))
 		return
 	}
 	if _, p := singBoxAction(m); p != nil {
@@ -160,12 +160,12 @@ const maxDepth = 32
 // Foreign has the types only Surge, Loon, Shadowrocket or Quantumult X knows,
 // after translating aliases, with why Mihomo cannot do the same.
 var Foreign = map[string]string{
-	"PROTOCOL":         "规则只能区分 TCP 和 UDP，不支持按其他协议匹配",
+	"PROTOCOL":         "仅支持匹配 TCP 和 UDP，不支持其他协议",
 	"USER-AGENT":       "不支持按 User-Agent 匹配",
 	"URL-REGEX":        "不支持按网址匹配",
 	"SUBNET":           "不支持按所在网络匹配",
-	"SCRIPT":           "不支持用脚本匹配",
-	"DEVICE-NAME":      "不支持按设备名匹配",
+	"SCRIPT":           "不支持脚本匹配",
+	"DEVICE-NAME":      "不支持按设备名称匹配",
 	"HOSTNAME-TYPE":    "不支持按主机名类型匹配",
 	"CELLULAR-RADIO":   "不支持按蜂窝网络制式匹配",
 	"CELLULAR-CARRIER": "不支持按运营商匹配",
@@ -196,7 +196,7 @@ func readRule(line string, depth int) (Rule, *problem) {
 	switch {
 	case isType(typ):
 	case strings.ContainsAny(head, ".:"):
-		return Rule{}, invalid("%s 前面缺少规则类型，如 DOMAIN-SUFFIX", head)
+		return Rule{}, invalid("%s 前面缺少规则类型，例如 DOMAIN-SUFFIX", head)
 	default:
 		return Rule{}, invalid("未知规则类型 %s", head)
 	}
@@ -323,16 +323,16 @@ func (r *reader) readWord(line string) {
 	if strings.ContainsAny(text, "^$") {
 		// AdBlock's other filters, such as ".example.com^" or "a.com$badfilter".
 		r.adblock++
-		r.list.skip(line, unsupported("只能转换 ||域名^ 这种过滤规则"))
+		r.list.skip(line, unsupported("仅支持转换 ||域名^ 格式的过滤规则"))
 		return
 	}
 	if strings.Contains(text, "://") {
-		r.list.skip(line, unsupported("不支持按网址匹配，只写其中的域名即可"))
+		r.list.skip(line, unsupported("不支持按网址匹配，请仅填写域名"))
 		return
 	}
 	if isRange(text) {
 		r.ips++
-		r.list.skip(line, unsupported("不支持 IP 范围，请写成 IP 段，如 192.0.2.0/24"))
+		r.list.skip(line, unsupported("不支持 IP 范围，请改为 IP 段，例如 192.0.2.0/24"))
 		return
 	}
 	r.domains++
@@ -403,7 +403,7 @@ func (r *reader) readAdblock(line string) {
 	case m == nil && strings.Contains(line, "*"):
 		r.list.skip(line, unsupported("带通配符的过滤规则无法转换"))
 	case m == nil:
-		r.list.skip(line, unsupported("只能转换 ||域名^ 这种过滤规则"))
+		r.list.skip(line, unsupported("仅支持转换 ||域名^ 格式的过滤规则"))
 	case m[2] != "" && m[2] != "important":
 		r.list.skip(line, unsupported("带 $ 修饰的过滤规则无法转换"))
 	case strings.HasSuffix(m[1], "."):

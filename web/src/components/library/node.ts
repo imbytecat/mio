@@ -148,7 +148,7 @@ export const switchesUDP = (type: string) =>
 export const MLKEM = {
   key: 'support-x25519mlkem768',
   label: 'REALITY 后量子密钥交换',
-  hint: '节点的服务器使用 Xray 26.9 或更新版本时开启',
+  hint: '服务端为 Xray 26.9 或更高版本时开启',
 } as const
 
 /** What a WireGuard node cannot do without. */
@@ -232,7 +232,7 @@ export function checkNode(text: string): { node: YAMLMap; name: string } | Mista
   if (PROTOCOLS.includes(type) && settingIn(node, 'peers') === undefined) {
     if (!server) return { error: '请填写服务器域名或 IP', at: 'server' }
     if (/[\s/]/.test(server))
-      return { error: '服务器只填域名或 IP，不能包含空格或 /', at: 'server' }
+      return { error: '服务器仅支持域名或 IP，不能包含空格或 /', at: 'server' }
     const port = Number(at('port'))
     if (!at('ports') && !(Number.isInteger(port) && port >= 1 && port <= 65535))
       return { error: '端口范围为 1 到 65535', at: 'port' }

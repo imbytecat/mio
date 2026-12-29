@@ -87,7 +87,7 @@ export function ManagedDevice({
   const askRotate = async () => {
     const ok = await confirm({
       title: `重置“${device.name}”的配置链接？`,
-      description: '现有链接立即失效，这台设备需要重新导入。',
+      description: '现有链接将立即失效，设备需要重新导入。',
       confirm: '重置链接',
       destructive: true,
     })
@@ -96,7 +96,7 @@ export function ManagedDevice({
   const askRemove = async () => {
     const ok = await confirm({
       title: `删除设备“${device.name}”？`,
-      description: '这台设备无法再更新配置，已下载的配置仍可使用。',
+      description: '设备将无法继续更新配置，已下载的配置仍可使用。',
       confirm: '删除',
       destructive: true,
     })

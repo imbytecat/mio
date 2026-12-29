@@ -55,15 +55,15 @@ function VersionCard({
     const ok = await confirm({
       title: `更新到 Mio ${release.version}？`,
       description:
-        (major ? '这是新的主版本，用法可能有变化，请先看更新说明。' : '') +
-        '安装后 Mio 会重启，面板会短暂中断。',
+        (major ? '主版本更新，使用方式可能有变化，请先查看更新说明。' : '') +
+        '安装后 Mio 将重启，面板会短暂中断。',
       confirm: '安装并重启',
     })
     if (ok) install.mutate(release.version)
   }
 
   let status = '开发版需要手动更新'
-  if (info.installing && away > 60_000) status = 'Mio 还没有恢复，请查看服务日志'
+  if (info.installing && away > 60_000) status = 'Mio 尚未恢复，请查看服务日志'
   else if (info.installing && away) status = '正在重启 Mio…'
   else if (busy) status = '正在下载并安装更新…'
   else if (check.isFetching) status = '正在检查更新…'
@@ -130,8 +130,8 @@ function VersionCard({
             <>
               <span>
                 {major
-                  ? `先看更新说明，把镜像标签改为 ${major}，再使用 Docker Compose 更新`
-                  : '使用 Docker Compose 更新'}
+                  ? `请先查看更新说明，将镜像标签改为 ${major}，再在服务器上更新镜像`
+                  : '在服务器上更新镜像'}
               </span>
               <code className="text-xs text-muted-foreground">{composeUpdate}</code>
               <Button

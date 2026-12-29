@@ -529,7 +529,7 @@ rules: ['RULE-SET,广告,REJECT', 'MATCH,HK']
 	if len(visits) != 3 || visits[2].Kind != v1.VisitKind_VISIT_KIND_CONFIG || visits[2].Name != "" || visits[2].Version != 1 ||
 		visits[2].Error != "" || visits[2].Client == nil || visits[2].Ip == "" ||
 		visits[1].Kind != v1.VisitKind_VISIT_KIND_GEO || visits[1].Name != "geosite" || visits[1].Error != "" ||
-		visits[0].Error != "没有这个 GEO 数据库" || len(visits[0].Name) > 100 {
+		visits[0].Error != "该 GEO 数据库不存在" || len(visits[0].Name) > 100 {
 		t.Errorf("visits: %+v", visits)
 	}
 	// The device is known by the last config it asked for.
@@ -708,7 +708,7 @@ func TestPublishedProblems(t *testing.T) {
 	problems(gone)
 	// Nothing is wrong with a group that is empty now, but nobody expects what
 	// comes of it.
-	if got := f.problems(other.Id); !slices.Equal(got, []string{"proxy-groups[0].proxies: 策略组“P”没有成员，经过它的连接会直连"}) {
+	if got := f.problems(other.Id); !slices.Equal(got, []string{"proxy-groups[0].proxies: 策略组“P”没有成员，经过该策略组的连接将直连"}) {
 		t.Errorf("a group that has lost all its nodes: %q", got)
 	}
 	call(f, f.DeleteProfile, &v1.DeleteProfileRequest{Id: other.Id})
@@ -724,14 +724,14 @@ func TestPublishedProblems(t *testing.T) {
 	if _, err := f.store.DB().Exec(`UPDATE versions SET body = 'rules: ["MATCH,没有"]', hash = 'other' WHERE profile = ? AND number = 2`, p.Id); err != nil {
 		t.Fatal(err)
 	}
-	problems("rules[0]: 出口“没有”不存在")
+	problems("rules[0]: 策略“没有”不存在")
 
 	// Devices lack a database, until Mio has it.
 	f.geo("/nowhere")
 	p = f.template("路由器", "blank").Info
 	draft = f.draft(p.Id, p.DraftRev, geoYAML("IP-ASN,13335,REJECT"))
 	f.publish(p.Id, draft.Rev)
-	problems("rules[0]: GEO 数据库 asn 下载失败：服务器返回 HTTP 404。没有它的设备无法加载配置")
+	problems("rules[0]: GEO 数据库 asn 下载失败：服务器返回 HTTP 404。缺少该数据库的设备无法加载配置")
 	call(f, f.UpdateGeoDatabase, &v1.UpdateGeoDatabaseRequest{Name: "asn", Url: f.upstream.URL + "/asn.dat"})
 	problems()
 }
@@ -821,20 +821,20 @@ func TestParseAddress(t *testing.T) {
 		"https://Mio.Example.com/":   "https://mio.example.com",
 		"http://192.168.1.2:8787":    "http://192.168.1.2:8787",
 		"http://[fd00::1]:8787":      "http://[fd00::1]:8787",
-		"mio.example.com":            "应该像",
-		"mio.example.com:8787":       "应该像",
-		"ftp://mio.example.com":      "应该像",
-		"https://":                   "应该像",
-		"https://mio.example.com/a":  "应该像",
-		"https://mio.example.com/?a": "应该像",
-		"https://me@mio.example.com": "应该像",
-		"https://mio\"}, x: y":       "应该像",
+		"mio.example.com":            "格式有误",
+		"mio.example.com:8787":       "格式有误",
+		"ftp://mio.example.com":      "格式有误",
+		"https://":                   "格式有误",
+		"https://mio.example.com/a":  "格式有误",
+		"https://mio.example.com/?a": "格式有误",
+		"https://me@mio.example.com": "格式有误",
+		"https://mio\"}, x: y":       "格式有误",
 	} {
 		got, err := ParseAddress(given)
 		if err != nil {
 			got = err.Error()
 		}
-		if got != want && (want != "应该像" || !strings.Contains(got, want)) {
+		if got != want && (want != "格式有误" || !strings.Contains(got, want)) {
 			t.Errorf("%q: %q, want %q", given, got, want)
 		}
 	}

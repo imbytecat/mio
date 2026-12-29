@@ -72,8 +72,8 @@ describe('the state of an entry', () => {
 describe('an entry', () => {
   it('names the profiles a change concerns', () => {
     expect(usedBy([])).toBeUndefined()
-    expect(usedBy(['家'])).toBe('“家”正在使用，保存后直接生效，不用发布。')
-    expect(usedBy(['家', '公司'])).toContain('对它们都直接生效')
+    expect(usedBy(['家'])).toBe('“家”正在使用，保存后立即生效，无需发布。')
+    expect(usedBy(['家', '公司'])).toBe('“家”“公司”正在使用，保存后立即生效，无需发布。')
   })
 
   it('is listed below those that are downloaded when it is written in Mio', () => {

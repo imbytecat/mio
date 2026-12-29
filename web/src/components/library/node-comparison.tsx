@@ -69,7 +69,7 @@ export function NodeComparison({
   switches,
   message,
   format,
-  none = '还没有节点',
+  none = '暂无节点',
 }: {
   nodes: PreviewNode[]
   busy: boolean
@@ -96,7 +96,7 @@ export function NodeComparison({
     { value: 'all', label: `全部 ${formatCount(nodes.length)}` },
     { value: 'kept', label: `保留 ${formatCount(nodes.length - dropped)}` },
     { value: 'dropped', label: `排除 ${formatCount(dropped)}` },
-    { value: 'renamed', label: `改名 ${formatCount(renamed)}` },
+    { value: 'renamed', label: `重命名 ${formatCount(renamed)}` },
   ]
   const virtual = useVirtualizer({
     count: rows.length,
@@ -135,7 +135,7 @@ export function NodeComparison({
             />
             <Segmented
               size="sm"
-              aria-label="显示哪些节点"
+              aria-label="显示范围"
               className="justify-self-start"
               value={tab}
               onChange={(next) => {
@@ -160,7 +160,7 @@ export function NodeComparison({
                   : tab === 'dropped'
                     ? '没有排除的节点'
                     : tab === 'renamed'
-                      ? '没有改名的节点'
+                      ? '没有重命名的节点'
                       : '没有保留的节点'}
           </NothingToShow>
         ) : (

@@ -355,7 +355,7 @@ export function RuleList({
       },
       reroute: (id, outbound) => {
         after(
-          change(`规则出口改为“${outbound}”`, id, (entry) => {
+          change(`规则策略改为“${outbound}”`, id, (entry) => {
             if (entry.kind === 'rule') entry.raw = rerouted(entry.raw, outbound)
             return entry
           }),
@@ -418,7 +418,7 @@ export function RuleList({
           was.kind === 'rule'
             ? '已删除规则'
             : keep
-              ? '已取消分组，规则仍在原来的位置'
+              ? '已取消分组，规则位置不变'
               : `已删除分组“${was.name}”${was.rules.length > 0 ? `和 ${formatCount(was.rules.length)} 条规则` : ''}`
         toast(said, undoable())
       },
@@ -450,7 +450,7 @@ export function RuleList({
         if (note !== was.note) group.note = note
         return group
       })
-      if (ok && !entry) toast.error(`这个分组${GONE}`)
+      if (ok && !entry) toast.error(`此分组${GONE}`)
       if (!entry) return
       // It stays folded under its new name.
       if (entry.id !== was.id && folds.includes(was.id)) setFolds((f) => [...f, entry.id])
@@ -465,7 +465,7 @@ export function RuleList({
         else return
         return group
       })
-      if (ok && !entry) toast.error(`要放进分组的规则${GONE}`)
+      if (ok && !entry) toast.error(`要加入分组的规则${GONE}`)
       if (!entry) return
       unfold(entry.id)
       show(entry)
@@ -636,7 +636,7 @@ export function RuleList({
   if (entries.length === 0) {
     return (
       <>
-        <Empty icon={<ListPlusIcon />} title="还没有规则" />
+        <Empty icon={<ListPlusIcon />} title="暂无规则" />
         {dialogs}
       </>
     )
@@ -700,7 +700,7 @@ export function RuleList({
       collisionDetection={closestCenter}
       modifiers={[restrictToVerticalAxis]}
       measuring={{ droppable: { strategy: MeasuringStrategy.Always } }}
-      accessibility={spoken(ids, `选中这条规则后，按 ${altKey} 和上下方向键移动。`)}
+      accessibility={spoken(ids, `选中规则后，按 ${altKey} 和上下方向键移动。`)}
       onDragStart={(e) => setDragged(findEntry(entries, String(e.active.id)) ?? null)}
       onDragOver={(e) => setOver(e.over ? String(e.over.id) : null)}
       onDragEnd={onDragEnd}
@@ -776,13 +776,13 @@ function NoMatch() {
   return (
     <div className="flex flex-wrap items-center gap-2 border-t border-dashed bg-warning/5 px-4 py-3 text-sm">
       <span className="text-muted-foreground">
-        没有 MATCH 规则，其余连接会<strong className="font-medium text-foreground">直连</strong>。
+        没有 MATCH 规则，其余连接将<strong className="font-medium text-foreground">直连</strong>。
       </span>
       <div className="ml-auto flex items-center gap-2">
         <OutboundPicker
           rule
           exclude={NOT_FOR_MATCH}
-          aria-label="默认出口"
+          aria-label="默认策略"
           value={to}
           onChange={choose}
           className="h-8 w-44"

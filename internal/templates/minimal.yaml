@@ -21,7 +21,7 @@ sniffer:
     HTTP:
       ports: [ 80, 8080-8880 ]
 
-# 默认使用国内 DNS。境外域名使用境外 DNS，查询也按规则分流。
+# 默认使用国内 DNS，境外域名使用境外 DNS，DNS 查询遵循分流规则。
 dns:
   enable: true
   ipv6: false
@@ -41,7 +41,7 @@ proxy-groups:
     type: select
     proxies: [ ♻️ 自动选择, 🇭🇰 香港, 🇯🇵 日本, 🇸🇬 新加坡, 🇺🇸 美国, DIRECT ]
     include-all: true
-  # 延迟低 50 毫秒以上才切换节点。
+  # 延迟差超过 50 毫秒时才切换节点。
   - name: ♻️ 自动选择
     type: url-test
     include-all: true
@@ -74,7 +74,7 @@ rules:
       - GEOSITE,private,DIRECT
       - GEOIP,private,DIRECT,no-resolve
   - name: AI
-    note: 需要固定在支持的地区
+    note: 固定使用服务支持的地区
     rules:
       - GEOSITE,category-ai-!cn,🤖 AI
   - name: 境外网站

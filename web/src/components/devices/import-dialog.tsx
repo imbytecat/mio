@@ -56,7 +56,7 @@ export function ImportDialog({ device: asked }: { device: Device }) {
       <DialogContent className="max-w-sm">
         <DialogHeader>
           <DialogTitle className="wrap-anywhere">“{asked.name}”已不在列表中</DialogTitle>
-          <DialogDescription>设备已删除，或已改用其他配置。</DialogDescription>
+          <DialogDescription>设备已被删除，或已改用其他配置。</DialogDescription>
         </DialogHeader>
       </DialogContent>
     )
@@ -67,11 +67,13 @@ export function ImportDialog({ device: asked }: { device: Device }) {
       <DialogHeader>
         <DialogTitle className="wrap-anywhere">导入到“{device.name}”</DialogTitle>
         <DialogDescription>
-          {here ? '复制链接，在客户端中添加为订阅。' : '用客户端扫描二维码，或复制链接添加为订阅。'}
+          {here
+            ? '复制链接，在客户端中添加为订阅。'
+            : '使用客户端扫描二维码，或复制链接添加为订阅。'}
         </DialogDescription>
       </DialogHeader>
       {here ? (
-        <Notice>这个链接只能在本机使用。要导入其他设备，请用它们能访问的地址打开 Mio。</Notice>
+        <Notice>此链接仅限本机使用。如需导入其他设备，请通过其可访问的地址打开 Mio。</Notice>
       ) : (
         <QRCode value={device.url} className="mx-auto size-52" />
       )}

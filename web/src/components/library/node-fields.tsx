@@ -188,7 +188,7 @@ export function NodeFields({
         </>
       )}
       {supportsTLS(type) && toggle('TLS', ['tls'])}
-      {tls && hasServerName(type) && control(serverName(type), 'SNI', '留空使用服务器域名')}
+      {tls && hasServerName(type) && control(serverName(type), 'SNI', '留空时使用服务器域名')}
       {switchesUDP(type) && toggle('UDP', ['udp'])}
       {type === 'naive' && (
         <>

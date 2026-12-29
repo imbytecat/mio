@@ -478,7 +478,7 @@ func (f *Fetcher) download(ctx context.Context, req download.Request) (response,
 		return res, errTooLarge
 	}
 	if len(body) == 0 {
-		return res, errors.New("服务器没有返回内容")
+		return res, errors.New("服务器未返回内容")
 	}
 	res.body, res.info, res.title = body, usageOf(resp.Header), titleOf(resp.Header)
 	return res, nil

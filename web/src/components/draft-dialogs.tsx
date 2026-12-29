@@ -35,14 +35,14 @@ function Conflict() {
     <Dialog open={conflict !== null}>
       <DialogContent locked>
         <DialogHeader>
-          <DialogTitle>这份配置已在其他地方修改</DialogTitle>
-          <DialogDescription>只能保留其中一份，之后可以撤销。</DialogDescription>
+          <DialogTitle>此配置已在其他位置修改</DialogTitle>
+          <DialogDescription>只能保留其中一份修改，操作后可撤销。</DialogDescription>
         </DialogHeader>
         <DialogFooter>
           <Button variant="outline" onClick={() => resolveConflict('theirs')}>
-            使用那里的修改
+            采用其他位置的修改
           </Button>
-          <Button onClick={() => resolveConflict('mine')}>保留这里的修改</Button>
+          <Button onClick={() => resolveConflict('mine')}>保留当前修改</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -89,8 +89,8 @@ function Gone() {
     <Dialog open={gone}>
       <DialogContent locked>
         <DialogHeader>
-          <DialogTitle>这份配置已在其他地方删除</DialogTitle>
-          <DialogDescription>这里还有未保存的修改。</DialogDescription>
+          <DialogTitle>此配置已在其他位置删除</DialogTitle>
+          <DialogDescription>当前仍有未保存的修改。</DialogDescription>
         </DialogHeader>
         <DialogFooter>
           <Button variant="outline" disabled={keep.isPending} onClick={() => leave('/')}>

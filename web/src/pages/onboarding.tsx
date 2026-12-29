@@ -99,7 +99,7 @@ function Welcome({
     {
       icon: LayoutTemplateIcon,
       title: '从模板创建',
-      hint: library ? '使用节点库中的节点' : '之后再添加节点',
+      hint: library ? '使用节点库中的节点' : '可稍后添加节点',
       run: () => onStart('template'),
     },
   ]
@@ -396,7 +396,7 @@ export function Onboarding() {
             </Field>
           )}
           {origin === 'url' && (
-            <Field label="配置文件链接" hint="只导入一次，之后不会自动更新" error={refusal}>
+            <Field label="配置文件链接" hint="仅导入一次，不会自动更新" error={refusal}>
               <Input
                 value={url}
                 onPaste={(e) =>
@@ -415,7 +415,7 @@ export function Onboarding() {
             </Field>
           )}
           {origin === 'copy' && (
-            <Field label="复制自" hint="不包括设备和历史版本">
+            <Field label="复制自" hint="不包含设备和历史版本">
               <Select
                 value={from}
                 onChange={setFrom}

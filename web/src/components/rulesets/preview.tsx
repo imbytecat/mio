@@ -94,7 +94,7 @@ export function RuleSetPreview({
             {!complete && (
               <Segmented
                 size="sm"
-                aria-label="显示哪些规则"
+                aria-label="显示范围"
                 className="justify-self-start"
                 value={tab}
                 onChange={setTab}
@@ -149,7 +149,7 @@ function Entries({ view, searching }: { view: RuleSetView; searching: boolean })
       <div ref={scrollRef} className={PREVIEW_LIST}>
         {rows.length === 0 && (
           <NothingToShow>
-            {searching ? '没有匹配的规则' : '没有可以使用的规则，请查看“跳过”中的原因'}
+            {searching ? '没有匹配的规则' : '没有可用的规则，原因见“跳过”'}
           </NothingToShow>
         )}
         <div className="relative w-full" style={{ height: virtualizer.getTotalSize() }}>
@@ -183,7 +183,7 @@ function Entries({ view, searching }: { view: RuleSetView; searching: boolean })
       </div>
       {view.matched > rows.length && (
         <p className="shrink-0 border-t px-3 py-2 text-xs text-muted-foreground">
-          只显示前 {formatCount(rows.length)} 条，其余可以搜索
+          仅显示前 {formatCount(rows.length)} 条，其余可通过搜索查看
         </p>
       )}
     </>
@@ -209,7 +209,7 @@ function Skipped({ view, searching }: { view: RuleSetView; searching: boolean })
               {formatCount(count)} 行
             </span>
           </div>
-          <LinesLeftOut lines={lines} count={count} hint="，可以搜索" />
+          <LinesLeftOut lines={lines} count={count} hint="，可通过搜索查看" />
         </div>
       ))}
     </div>

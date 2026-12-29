@@ -247,7 +247,7 @@ export function geoHint(type: string, code: string): string | undefined {
     (region
       ? `${region}的 IP`
       : GEOIP_SERVICES.includes(code.toLowerCase())
-        ? '这项服务的 IP'
+        ? '该服务的 IP'
         : undefined)
   )
 }

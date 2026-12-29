@@ -70,9 +70,9 @@ func (t *tools) installUpdate(ctx context.Context, _ auth.MCPKey, in installArg)
 }
 
 type logsArg struct {
-	Level  string `json:"level,omitempty" jsonschema:"只返回这个级别和更严重的日志，warn 只返回警告和错误"`
-	Search string `json:"search,omitempty" jsonschema:"只返回含有这段文字的日志，不区分大小写"`
-	Limit  int    `json:"limit,omitempty" jsonschema:"最多返回多少条，默认 100，最多 1000，保留最新的"`
+	Level  string `json:"level,omitempty" jsonschema:"仅返回该级别及以上的日志，例如 warn 返回警告和错误"`
+	Search string `json:"search,omitempty" jsonschema:"仅返回包含该文本的日志，不区分大小写"`
+	Limit  int    `json:"limit,omitempty" jsonschema:"返回的最大条数，默认 100，上限 1000，优先返回最新的"`
 }
 
 // logLevels are in the order of how much they matter, as the API has them.

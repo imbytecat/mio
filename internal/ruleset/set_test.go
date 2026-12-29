@@ -55,10 +55,10 @@ FINAL,DIRECT
 			"DST-PORT,8443", "SRC-IP-CIDR,192.168.1.2/32", "NETWORK,udp", "AND,((DOMAIN-SUFFIX,a.com),(DST-PORT,443))",
 		}, []string{
 			"unsupported: 不支持按 User-Agent 匹配",
-			"unsupported: 规则只能区分 TCP 和 UDP，不支持按其他协议匹配",
+			"unsupported: 仅支持匹配 TCP 和 UDP，不支持其他协议",
 			"unsupported: 逻辑规则中的条件：不支持按网址匹配",
 			"unsupported: 规则集中不能使用其他规则集",
-			"ignored: 和前面的条目重复",
+			"ignored: 与前面的条目重复",
 			"unsupported: 规则集中不能有 MATCH 或 FINAL",
 		}, false, true, false},
 		// ".example.com" of Surge includes example.com, and that of Clash
@@ -76,9 +76,9 @@ FINAL,DIRECT
 		{"signs", `{"rules": [{"process_name": ["a,b", "a(b)", " a"]}, {"process_name": "c(d", "port": 1}, {"process_name": "c(d)", "port": 1}, {"domain_regex": "^a{1,2}(b|c)$", "port": 1}]}`, "sing-box",
 			[]string{"PROCESS-NAME,a(b)", "AND,((DST-PORT,1),(PROCESS-NAME,c(d)))", "AND,((DOMAIN-REGEX,^a{1,2}(b|c)$),(DST-PORT,1))"},
 			[]string{
-				"invalid: 匹配内容中的英文逗号、括号或首尾空格无法写进规则",
-				"invalid: 匹配内容中的英文逗号、括号或首尾空格无法写进规则",
-				"invalid: 匹配内容中的英文逗号、括号或首尾空格无法写进规则",
+				"invalid: 匹配内容不能包含英文逗号、括号或首尾空格",
+				"invalid: 匹配内容不能包含英文逗号、括号或首尾空格",
+				"invalid: 匹配内容不能包含英文逗号、括号或首尾空格",
 			}, false, false, false},
 	} {
 		set, err := Read([]byte(c.body))

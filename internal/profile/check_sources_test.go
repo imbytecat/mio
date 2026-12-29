@@ -148,10 +148,10 @@ rules: ['RULE-SET,addresses,DIRECT', 'MATCH,DIRECT']
 		return nil, errors.New("正在下载")
 	}}))
 	if want := []string{
-		"warning: dns.fake-ip-filter 第 2 项：规则集“addresses”只包含 IP 地址，不会匹配任何域名",
+		"warning: dns.fake-ip-filter 第 2 项：规则集“addresses”仅包含 IP 地址，不会匹配任何域名",
 		"error: dns.fake-ip-filter 第 3 项：规则集“gone”不存在",
-		"warning: dns.nameserver-policy.rule-set:names,addresses：规则集“addresses”只包含 IP 地址，不会匹配任何域名",
-		"warning: tun.route-exclude-address-set 第 3 项：规则集“only-names”不包含 IP 网段，在这里不起作用",
+		"warning: dns.nameserver-policy.rule-set:names,addresses：规则集“addresses”仅包含 IP 地址，不会匹配任何域名",
+		"warning: tun.route-exclude-address-set 第 3 项：规则集“only-names”不包含 IP 网段，在此处不生效",
 		"error: tun.route-exclude-address-set 第 5 项：规则集“lost”不存在",
 	}; !slices.Equal(got, want) {
 		t.Errorf("got\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))

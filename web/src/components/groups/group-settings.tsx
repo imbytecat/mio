@@ -97,16 +97,16 @@ const SETTINGS: Setting[] = [
     row: (at, group, members) => (
       <OutboundRow
         {...at}
-        hint="在客户端选择其他成员之前使用"
+        hint="客户端未选择成员时使用"
         value={group.defaultSelected}
         only={members}
-        placeholder="第一个成员"
+        placeholder="首个成员"
       />
     ),
   },
   {
     key: 'strategy',
-    label: '分配方式',
+    label: '负载均衡策略',
     fits: ({ type }) => type === 'load-balance',
     row: (at) => (
       <ChoiceRow
@@ -119,7 +119,7 @@ const SETTINGS: Setting[] = [
   },
   {
     key: 'hash-key',
-    label: '分配依据',
+    label: '哈希依据',
     // Mihomo refuses it for taking turns: it shows to be taken out.
     fits: (group) =>
       group.type === 'load-balance' &&
@@ -131,34 +131,34 @@ const SETTINGS: Setting[] = [
         def=""
         options={[
           { value: '', label: '目标地址' },
-          { value: 'in-user', label: '登录用户' },
+          { value: 'in-user', label: '入站用户' },
         ]}
-        hint="按登录用户分配时，同一用户固定使用同一成员"
+        hint="按入站用户分配时，同一用户固定使用同一成员"
       />
     ),
   },
   {
     key: 'url',
-    label: '测速地址',
+    label: '测试地址',
     fits: testsMembers,
     row: (at) => <TextRow {...at} placeholder="https://www.gstatic.com/generate_204" wide />,
   },
   {
     key: 'interval',
-    label: '测速间隔',
+    label: '测试间隔',
     fits: testsMembers,
     row: (at, { type }) =>
       type === 'select' ? (
-        <TextRow {...at} hint="单位秒，留空时不定时测速" number={{ min: 0 }} />
+        <TextRow {...at} hint="单位：秒，留空时不定时测试" number={{ min: 0 }} />
       ) : (
-        <TextRow {...at} hint="单位秒" placeholder="300" number={{ min: 0 }} />
+        <TextRow {...at} hint="单位：秒" placeholder="300" number={{ min: 0 }} />
       ),
   },
   {
     key: 'timeout',
-    label: '测速超时',
+    label: '测试超时',
     fits: testsMembers,
-    row: (at) => <TextRow {...at} hint="单位毫秒" placeholder="5000" number={{ min: 0 }} />,
+    row: (at) => <TextRow {...at} hint="单位：毫秒" placeholder="5000" number={{ min: 0 }} />,
   },
   {
     key: 'expected-status',
@@ -175,7 +175,7 @@ const SETTINGS: Setting[] = [
     row: (at) => (
       <TextRow
         {...at}
-        hint="单位毫秒，延迟低出这么多时才切换成员"
+        hint="单位：毫秒，延迟差超过该值时才切换成员"
         placeholder="0"
         number={{ min: 0, max: 65535 }}
       />
@@ -183,40 +183,45 @@ const SETTINGS: Setting[] = [
   },
   {
     key: 'max-failed-times',
-    label: '连续失败次数',
+    label: '最大失败次数',
     fits: ({ type }) => type !== 'select',
     row: (at) => (
-      <TextRow {...at} hint="连续失败这么多次后立即测速" placeholder="5" number={{ min: 0 }} />
+      <TextRow
+        {...at}
+        hint="连续失败达到该次数后立即重新测试"
+        placeholder="5"
+        number={{ min: 0 }}
+      />
     ),
   },
   {
     key: 'lazy',
-    label: '闲置时不测速',
+    label: '空闲时不测试',
     fits: testsMembers,
-    row: (at) => <SwitchRow {...at} hint="没有连接使用这个策略组时不测速" def />,
+    row: (at) => <SwitchRow {...at} hint="策略组未被使用时不进行测试" def />,
   },
   {
     key: 'empty-fallback',
-    label: '备用出口',
+    label: '备用策略',
     row: (at, group) => (
       <OutboundRow
         {...at}
-        hint="没有成员时使用。不设置时，经过它的连接会直连。"
+        hint="没有成员时使用。未设置时，经过此策略组的连接将直连。"
         value={group.emptyFallback}
         exclude={[group.name]}
-        placeholder="不设置"
+        placeholder="未设置"
       />
     ),
   },
   {
     key: 'disable-udp',
     label: '禁用 UDP',
-    row: (at) => <SwitchRow {...at} hint="UDP 连接跳过使用这个策略组的规则，继续向下匹配" />,
+    row: (at) => <SwitchRow {...at} hint="UDP 连接将跳过使用此策略组的规则，继续向下匹配" />,
   },
   {
     key: 'hidden',
     label: '在客户端中隐藏',
-    row: (at) => <SwitchRow {...at} hint="仍然可以在规则和其他策略组中使用" />,
+    row: (at) => <SwitchRow {...at} hint="仍可在规则和其他策略组中使用" />,
   },
   {
     key: 'icon',
@@ -239,7 +244,7 @@ export function AdvancedSettings({
   return (
     <Fold
       title="高级设置"
-      summary={`${group.type === 'select' ? '默认成员' : '测速'}、备用出口等`}
+      summary={`${group.type === 'select' ? '默认成员' : '延迟测试'}、备用策略等`}
       set={set.map(({ label }) => label).join('、')}
       forceOpen={problems.some((d) => settings.some(({ key }) => key === d.path[2]))}
       className="py-5"
