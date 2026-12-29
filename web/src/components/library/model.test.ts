@@ -24,6 +24,7 @@ import {
   groupsForNew,
   idFor,
   idOf,
+  moveSource,
   named,
   namesOf,
   namingText,
@@ -436,7 +437,7 @@ describe('the library form', () => {
       proxy: 'socks5://127.0.0.1:1080',
       header: { 'User-Agent': ['clash.meta'], Cookie: ['a=1'] },
     })
-    expect(namingText(full)).toBe('添加国旗 · 前缀“A ” · 替换 1 处文字')
+    expect(namingText(full)).toBe('添加国旗 · 前缀“A ” · 替换 1 处文本')
     expect(forcedText(full)).toBe('开启 UDP · 关闭 跳过证书验证 · 开启 REALITY 后量子密钥交换')
     expect(downloadText(full)).toBe('经 socks5://127.0.0.1:1080 · 2 个请求头')
   })
@@ -459,7 +460,7 @@ describe('the library form', () => {
     expect(wrong({ name: 'A' })).toEqual({ name: '节点库中已有同名的来源' })
     expect(wrong({})).toEqual({ name: '请填写名称' })
     expect(wrong({ name: 'B', key: 'a' })).toEqual({ key: '节点库中已有相同的 ID' })
-    expect(wrong({ name: 'B', key: '机场' }).key).toMatch('ID 只能使用英文字母')
+    expect(wrong({ name: 'B', key: '机场' }).key).toMatch('ID 仅支持英文字母')
     expect(wrong({ name: 'B', key: 'b' })).toEqual({})
   })
 
@@ -521,6 +522,38 @@ proxy-providers:
     expect(add(none, 'sub')).toContain(
       'proxy-providers:\n  sub: {type: http, url: mio://sources/bbbbbbbbbb}',
     )
+  })
+
+  it('moves a source, and along with it in the groups that have no order of their own', () => {
+    const text = `x-auto: &auto {type: url-test, use: [a, b, c]}
+proxy-providers:
+  a: {type: http}
+  # 自建的
+  b: {type: http}
+  c: {type: http}
+proxy-groups:
+  - {name: 全部, type: select, use: [a, b, c]}
+  - {name: 两个, type: select, use: [a, c]}
+  - {name: 自己的, type: select, use: [c, a]}
+  - {name: 一个, type: select, use: [b]}
+  - {name: 香港, <<: *auto, filter: 港}
+  - {name: 日本, <<: *auto, filter: 日}
+`
+    expect(edit(text, (d, shared) => moveSource(d, shared, 'c', 'a')))
+      .toBe(`x-auto: &auto {type: url-test, use: [c, a, b]}
+proxy-providers:
+  c: {type: http}
+  a: {type: http}
+  # 自建的
+  b: {type: http}
+proxy-groups:
+  - {name: 全部, type: select, use: [c, a, b]}
+  - {name: 两个, type: select, use: [c, a]}
+  - {name: 自己的, type: select, use: [c, a]}
+  - {name: 一个, type: select, use: [b]}
+  - {name: 香港, <<: *auto, filter: 港}
+  - {name: 日本, <<: *auto, filter: 日}
+`)
   })
 
   it('takes a node away with the places that name it, unless there is another of its name', () => {

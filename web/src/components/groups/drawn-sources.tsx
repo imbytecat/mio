@@ -13,7 +13,16 @@ import { cn } from '@/lib/utils'
 import { move } from '@/lib/yaml/values'
 import { useEditor } from '@/store/editor'
 
-import { addToList, editGroup, listAt, removeFromList, type GroupView } from './model'
+import {
+  drawFrom,
+  editGroup,
+  inUsualOrder,
+  listAt,
+  putInUsualOrder,
+  removeFromList,
+  sourcesOf,
+  type GroupView,
+} from './model'
 
 function Row({
   id,
@@ -86,50 +95,66 @@ export function DrawnSources({ group, onPick }: { group: GroupView; onPick: () =
     onPick()
     const key = keys[i]!
     const name = providers.get(key)?.name ?? key
-    editGroup(group, `“${group.name}”${on ? '加入' : '移除'}来源“${name}”`, (doc, node) => {
-      if (on) addToList(doc, node, 'use', key)
+    editGroup(group, `“${group.name}”${on ? '引入' : '移除'}来源“${name}”`, (doc, node) => {
+      if (on) drawFrom(doc, node, key)
       else removeFromList(doc, node, 'use', i)
     })
   }
+  const restore = () =>
+    editGroup(group, `恢复“${group.name}”的默认来源顺序`, (doc, node) => {
+      const list = listAt(doc, node, 'use')
+      if (list) putInUsualOrder(list, sourcesOf(doc))
+    })
   if (keys.length === 0)
     return (
       <p className="rounded-lg border bg-card p-5 text-center text-sm text-muted-foreground">
-        还没有来源，请先在“节点”页添加。
+        暂无来源，请先在“节点”页添加。
       </p>
     )
   return (
-    <SortableList
-      ids={ids}
-      onMove={(from, to) =>
-        editGroup(group, `调整“${group.name}”的来源顺序`, (doc, node) => {
-          const list = listAt(doc, node, 'use')
-          if (list) move(list.items, from, to)
-        })
-      }
-    >
-      <ul className="overflow-hidden rounded-lg border">
-        {keys.map((key, i) => {
-          const provider = providers.get(key)
-          const source = library?.find((s) => s.id === provider?.id)
-          const state = states?.[key]
-          const on = i < use.length
-          return (
-            <Row
-              key={ids[i]}
-              id={ids[i]!}
-              name={provider?.name ?? key}
-              there={provider !== undefined}
-              source={source}
-              state={state}
-              off={Boolean(source?.disabled) || (provider !== undefined && isOff(provider.node))}
-              on={on}
-              sorts={keys.length > 1}
-              sortable={on && use.length > 1}
-              onToggle={(on) => toggle(i, on)}
-            />
-          )
-        })}
-      </ul>
-    </SortableList>
+    <div className="grid grid-cols-1 gap-2">
+      <SortableList
+        ids={ids}
+        onMove={(from, to) =>
+          editGroup(group, `调整“${group.name}”的来源顺序`, (doc, node) => {
+            const list = listAt(doc, node, 'use')
+            if (list) move(list.items, from, to)
+          })
+        }
+      >
+        <ul className="overflow-hidden rounded-lg border">
+          {keys.map((key, i) => {
+            const provider = providers.get(key)
+            const source = library?.find((s) => s.id === provider?.id)
+            const state = states?.[key]
+            const on = i < use.length
+            return (
+              <Row
+                key={ids[i]}
+                id={ids[i]!}
+                name={provider?.name ?? key}
+                there={provider !== undefined}
+                source={source}
+                state={state}
+                off={Boolean(source?.disabled) || (provider !== undefined && isOff(provider.node))}
+                on={on}
+                sorts={keys.length > 1}
+                sortable={on && use.length > 1}
+                onToggle={(on) => toggle(i, on)}
+              />
+            )
+          })}
+        </ul>
+      </SortableList>
+      {!inUsualOrder(use, [...providers.keys()]) && (
+        <button
+          type="button"
+          className="finger justify-self-start text-xs text-brand hover:underline"
+          onClick={restore}
+        >
+          恢复默认顺序
+        </button>
+      )}
+    </div>
   )
 }

@@ -17,7 +17,6 @@ import { Segmented, type Option } from '@/components/ui/menu'
 import { Spinner } from '@/components/ui/misc'
 import { useRest } from '@/components/ui/rest'
 import { Grip, SortableList, useRow, useRowIds } from '@/components/ui/sortable'
-import { keyedItems } from '@/lib/config'
 import type { GroupMembers } from '@/lib/types'
 import { cn, quotedFew } from '@/lib/utils'
 import { move, setValue } from '@/lib/yaml/values'
@@ -27,6 +26,7 @@ import { DrawnSources } from './drawn-sources'
 import { Section, shows } from './fields'
 import {
   addToList,
+  drawFrom,
   drawOf,
   editGroup,
   listAt,
@@ -34,6 +34,7 @@ import {
   memberKinds,
   removeFromList,
   setSources,
+  sourcesOf,
   waitingFor,
   type Draw,
   type Filters,
@@ -52,7 +53,7 @@ const KIND_NOTE: Record<MemberKind, string> = {
   proxy: '节点',
   builtin: '内置',
   provider: '节点来源',
-  self: '不能包含自己',
+  self: '不能包含自身',
   off: '已停用',
   unknown: '',
   missing: '不存在',
@@ -105,7 +106,7 @@ function MemberRow({
       </span>
       {kind === 'provider' ? (
         <Button variant="ghost" size="xs" className="text-destructive" onClick={onDrawFrom}>
-          改为加入它的节点
+          改为引入该来源的节点
         </Button>
       ) : (
         <span
@@ -139,10 +140,10 @@ function ListedSection({ group, empty }: { group: GroupView; empty: (name: strin
       const list = listAt(doc, node, 'proxies')
       if (list) move(list.items, from, to)
     })
-  const drawFrom = (source: string, i: number) =>
-    editGroup(group, `“${group.name}”加入来源“${nameOf(source)}”`, (doc, node) => {
+  const drawInstead = (source: string, i: number) =>
+    editGroup(group, `“${group.name}”引入来源“${nameOf(source)}”`, (doc, node) => {
       removeFromList(doc, node, 'proxies', i)
-      if (!group.use.includes(source)) addToList(doc, node, 'use', source)
+      if (!group.use.includes(source)) drawFrom(doc, node, source)
     })
 
   return (
@@ -178,7 +179,7 @@ function ListedSection({ group, empty }: { group: GroupView; empty: (name: strin
                 name={name}
                 kind={kindOf(name, group.name)}
                 skipped={outbounds.off.get(name) ?? (empty(name) ? '没有成员，已跳过' : undefined)}
-                onDrawFrom={() => drawFrom(name, i)}
+                onDrawFrom={() => drawInstead(name, i)}
                 onRemove={() =>
                   editGroup(group, `“${group.name}”移除成员“${name}”`, (doc, node) =>
                     removeFromList(doc, node, 'proxies', i),
@@ -197,7 +198,7 @@ function ListedSection({ group, empty }: { group: GroupView; empty: (name: strin
 // Nodes drawn from sources
 
 const DRAWS: Option<Draw>[] = [
-  { value: 'none', label: '不加入' },
+  { value: 'none', label: '不引入' },
   { value: 'all', label: '全部来源' },
   { value: 'some', label: '指定来源' },
 ]
@@ -212,7 +213,7 @@ interface Filtering {
 function DrawnSection({ group, errors, onDraft }: Filtering & { group: GroupView }) {
   const doc = useDoc()
   const nodes = useEditor((s) => s.inspection?.nodes)
-  const sources = useMemo(() => keyedItems(doc, 'proxy-providers').map((p) => p.key), [doc])
+  const sources = useMemo(() => sourcesOf(doc), [doc])
   // 指定来源 stays chosen while none is ticked.
   const [picking, setPicking] = useState(false)
   const excludes = group.excludeFilter !== '' || group.excludeType !== ''
@@ -238,21 +239,17 @@ function DrawnSection({ group, errors, onDraft }: Filtering & { group: GroupView
   return (
     <Section
       shown={shows(group, 'use')}
-      title="自动加入节点"
-      actions={
-        <Segmented aria-label="自动加入节点" value={draw} onChange={choose} options={DRAWS} />
-      }
+      title="引入节点"
+      actions={<Segmented aria-label="引入节点" value={draw} onChange={choose} options={DRAWS} />}
     >
       {draw === 'all' && (
-        <p className="text-xs text-muted-foreground">顺序与“节点”页相同，可以在那里调整。</p>
+        <p className="text-xs text-muted-foreground">顺序与“节点”页一致，可在该页调整。</p>
       )}
       {draw === 'some' && <DrawnSources group={group} onPick={() => setPicking(true)} />}
       {draw !== 'none' && (
         <>
           <div {...shows(group, 'filter')}>
             <NameFilter
-              label="保留节点"
-              hint="不选时保留全部"
               error={errors.filter}
               value={group.filter}
               onDraft={(text) => onDraft('filter', text)}
@@ -264,7 +261,6 @@ function DrawnSection({ group, errors, onDraft }: Filtering & { group: GroupView
               <div {...shows(group, 'exclude-filter')}>
                 <NameFilter
                   exclude
-                  label="排除节点"
                   error={errors['exclude-filter']}
                   value={group.excludeFilter}
                   onDraft={(text) => onDraft('exclude-filter', text)}
@@ -329,10 +325,10 @@ function Members({ list, broken }: Result) {
       {memberCount(list) === 0 ? (
         <p className="text-[13px] leading-relaxed text-muted-foreground">
           {list.fallback
-            ? `没有成员，使用备用出口“${members[0]}”。`
+            ? `没有成员，将使用备用策略“${members[0]}”。`
             : list.pending?.length
-              ? '还没有成员。'
-              : '没有成员，其他策略组会跳过它。'}
+              ? '暂无成员。'
+              : '没有成员，其他策略组将跳过此策略组。'}
         </p>
       ) : (
         <div className="flex flex-wrap gap-1.5">
@@ -355,14 +351,14 @@ function Members({ list, broken }: Result) {
         {downloading.length > 0 && (
           <span className="flex items-center gap-1.5">
             <Spinner className="size-3" />
-            {quotedFew(downloading.map(nameOf), '个来源')}正在下载，成员还不完整。
+            {quotedFew(downloading.map(nameOf), '个来源')}正在下载，成员尚不完整。
           </span>
         )}
         {unseen.length > 0 && (
-          <p>{quotedFew(unseen.map(nameOf), '个来源')}的节点无法读取，没有列在这里。</p>
+          <p>{quotedFew(unseen.map(nameOf), '个来源')}的节点无法读取，未在此列出。</p>
         )}
         {through.length > 0 && (
-          <p>{quotedFew(through, '个节点')}经这个策略组连接，不能再作为它的成员。</p>
+          <p>{quotedFew(through, '个节点')}通过此策略组连接，不能作为其成员。</p>
         )}
       </div>
     </div>

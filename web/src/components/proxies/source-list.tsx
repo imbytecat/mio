@@ -15,7 +15,7 @@ import { useMemo, type ReactNode } from 'react'
 import { ProblemNotice } from '@/components/form/fields'
 import { showInYaml } from '@/components/form/model'
 import { readGroups, type GroupView } from '@/components/groups/model'
-import { iconOf, type Provider } from '@/components/library/model'
+import { alters, iconOf, moveSource, type Provider } from '@/components/library/model'
 import { nodeCount, offMark, StatusText } from '@/components/library/source-status'
 import { switchSource, useSources } from '@/components/library/use-library'
 import { useProviders } from '@/components/library/use-providers'
@@ -34,13 +34,12 @@ import {
 } from '@/components/ui/menu'
 import { Badge } from '@/components/ui/misc'
 import { DRAGGED, Grip, SortableList, useRow } from '@/components/ui/sortable'
-import { isOff, mapOf } from '@/lib/config'
+import { isOff } from '@/lib/config'
 import { cacheOf, isAbsence, isRead, OUTDATED, unavailable } from '@/lib/library'
 import type { Source, SourceState } from '@/lib/types'
-import { keyOf, move } from '@/lib/yaml/values'
 import { change, diagnosticsAt, useDiagnostics, useDoc, useEditor, useLocked } from '@/store/editor'
 
-import { refinement, settingsText } from './refinement'
+import { refinement } from './refinement'
 import { assign, drop, nodesOf, switchUse } from './use-source'
 
 /** The groups that the nodes of a source end up in. */
@@ -137,7 +136,7 @@ function AssignSource({
         )}
         <DropdownMenuItem onSelect={onAdd}>
           <PlusIcon />
-          新的订阅或节点
+          新建订阅或节点
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
@@ -189,7 +188,7 @@ function Row({
   const offThere = Boolean(source?.disabled)
   const off = offHere || offThere
   const failing = remote && !off && unavailable(state)
-  const own = settingsText(refinement(provider))
+  const own = alters(refinement(provider), refinement())
   const inline = provider.id === null
   const menu = (items?: ReactNode, inLibrary?: ReactNode) => (
     <MoreMenu label={`管理“${name}”`}>
@@ -223,15 +222,7 @@ function Row({
       name={name}
       off={offMark(offHere, source)}
       // Nodes that are not as in the library have to be told from those that are.
-      marks={
-        own && (
-          <Badge title={`单独设置：${own}`}>
-            <span>
-              单独设置<span className="max-sm:hidden">：{own}</span>
-            </span>
-          </Badge>
-        )
-      }
+      marks={own && <Badge>已覆写</Badge>}
       detail={
         source && state ? (
           <Detail
@@ -245,9 +236,9 @@ function Row({
         ) : (
           <span className={off ? '' : 'text-warning'}>
             {inline
-              ? '直接写在配置里，请移到节点库'
+              ? '直接定义在配置中，请移至节点库'
               : provider.id === ''
-                ? '还没有选择订阅或节点'
+                ? '未选择订阅或节点'
                 : '来源已不在节点库中，请重新选择'}
           </span>
         )
@@ -271,12 +262,14 @@ function Row({
               <>
                 <DropdownMenuItem disabled={locked} onSelect={onOpen}>
                   <SlidersHorizontalIcon />
-                  单独设置
+                  覆写
                 </DropdownMenuItem>
-                <DropdownMenuItem onSelect={onShowNodes}>
-                  <ListTreeIcon />
-                  查看节点
-                </DropdownMenuItem>
+                {!offThere && (
+                  <DropdownMenuItem onSelect={onShowNodes}>
+                    <ListTreeIcon />
+                    查看节点
+                  </DropdownMenuItem>
+                )}
               </>,
               <>
                 {offThere ? (
@@ -349,11 +342,9 @@ export function SourceList({
     <SortableList
       ids={shown.map((p) => p.key)}
       onMove={(from, to) =>
-        change(`移动“${shown[from]!.name}”`, (d) => {
-          const items = mapOf(d, 'proxy-providers')?.items ?? []
-          const place = (at: number) => items.findIndex((p) => keyOf(p.key) === shown[at]!.key)
-          move(items, place(from), place(to))
-        })
+        change(`移动“${shown[from]!.name}”`, (d, shared) =>
+          moveSource(d, shared, shown[from]!.key, shown[to]!.key),
+        )
       }
     >
       <Items>

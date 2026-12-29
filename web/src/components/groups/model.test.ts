@@ -8,15 +8,20 @@ import {
   addToList,
   deleteGroup,
   dialingThrough,
+  drawFrom,
   drawOf,
   duplicateGroup,
   memberKinds,
   nameProblem,
   renameGroup,
   memberCount,
+  inUsualOrder,
+  listAt,
+  putInUsualOrder,
   readGroup,
   removeFromList,
   setSources,
+  sourcesOf,
   withFilters,
 } from './model'
 
@@ -93,8 +98,8 @@ describe('names', () => {
     expect(problem(' ')).toBe('请填写名称')
     expect(problem('自动')).toBe('已有同名的策略组')
     for (const name of ['A', 'HK-1', 'JP-1']) expect(problem(name)).toBe('已有同名的节点')
-    expect(problem('direct')).toContain('内置出口')
-    expect(problem('PASS-RULE')).toContain('内置出口')
+    expect(problem('direct')).toContain('内置策略')
+    expect(problem('PASS-RULE')).toContain('内置策略')
     // Providers are named apart from groups.
     expect(problem('sub')).toBeNull()
     expect(problem('a,b')).toContain('逗号')
@@ -210,6 +215,36 @@ describe('editing', () => {
     expect(from(base, ['sub'], '节点选择')).toContain(
       '    proxies: [自动, A, DIRECT]\n    use: [sub]\n',
     )
+  })
+
+  it('has the sources of a group in the order of the config, or in one of its own', () => {
+    const text = `proxy-providers: {a: {}, b: {}, c: {}, d: {}}
+proxy-groups:
+  - {name: 照旧, type: select, use: [a, c]}
+  - {name: 自己的, type: select, use: [c, 没有, a]}
+  - {name: 没有, type: select}
+`
+    const sources = sourcesOf(parseDoc(text))
+    expect(sources).toEqual(['a', 'b', 'c', 'd'])
+    expect(inUsualOrder(['a', '没有', 'c'], sources)).toBe(true)
+    expect(inUsualOrder(['c', 'a'], sources)).toBe(false)
+    expect(inUsualOrder([], sources)).toBe(true)
+
+    // One more goes to its place, or behind the others when they are in an order of their own.
+    const more = (name: string, key: string) =>
+      group(
+        edit(text, (doc) => drawFrom(doc, at(doc, name), key))!,
+        name,
+      ).use
+    expect(more('照旧', 'b')).toEqual(['a', 'b', 'c'])
+    expect(more('照旧', 'd')).toEqual(['a', 'c', 'd'])
+    expect(more('自己的', 'b')).toEqual(['c', '没有', 'a', 'b'])
+    expect(more('没有', 'b')).toEqual(['b'])
+
+    const back = edit(text, (doc) =>
+      putInUsualOrder(listAt(doc, at(doc, '自己的'), 'use')!, sources),
+    )!
+    expect(back).toBe(text.replace('[c, 没有, a]', '[a, c, 没有]'))
   })
 
   it('says what a draft is with the filters being typed', () => {

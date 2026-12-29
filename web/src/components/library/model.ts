@@ -1,17 +1,25 @@
 import { GlobeIcon, ServerIcon, type LucideIcon } from 'lucide-react'
 import { isMap, isSeq, type YAMLMap } from 'yaml'
 
-import { addToList, readGroups, type GroupView } from '@/components/groups/model'
+import {
+  addToList,
+  inUsualOrder,
+  listAt,
+  putInUsualOrder,
+  readGroups,
+  sourcesOf,
+  type GroupView,
+} from '@/components/groups/model'
 import { ensureMap, findKeyed, keyedItems, mapOf, seqOf, setOff } from '@/lib/config'
 import { callProblems, newID, siteOf, type Called } from '@/lib/ident'
 import { isHTTP } from '@/lib/library'
 import { removeProviderUse, renameProviders, replaceOutbound } from '@/lib/refs'
 import type { FlagMode, Rename, Settable, Source, SourceKind, SourceSpec } from '@/lib/types'
 import { uniqueName } from '@/lib/utils'
-import type { Shared } from '@/lib/yaml/anchors'
+import { originsOf, type Shared } from '@/lib/yaml/anchors'
 import { addBelow, below, takeFrom } from '@/lib/yaml/comments'
 import { edit, root, textsOf, type Doc } from '@/lib/yaml/doc'
-import { keyOf, setValue, str } from '@/lib/yaml/values'
+import { keyOf, move, setValue, str } from '@/lib/yaml/values'
 
 import {
   blankNode,
@@ -146,6 +154,22 @@ export function addSource(d: Doc, src: Pick<Source, 'id' | 'key'>): string[] {
   const joined = groupsForNew(readGroups(d), providers)
   for (const g of joined) addToList(d, g.node, 'use', key)
   return joined.map((g) => g.name)
+}
+
+/**
+ * Puts a provider of a profile where another one is. Groups go along that have their sources in the
+ * order of the profile, and what these share with others.
+ */
+export function moveSource(d: Doc, shared: Shared, key: string, to: string) {
+  const usual = sourcesOf(d)
+  const lists = readGroups(d)
+    .filter(({ use }) => use.length > 1 && inUsualOrder(use, usual))
+    .flatMap(({ node }) => listAt(d, node, 'use') ?? [])
+    .flatMap((list) => [list, ...originsOf(shared, list)])
+  const items = mapOf(d, 'proxy-providers')?.items ?? []
+  const placeOf = (key: string) => items.findIndex((p) => keyOf(p.key) === key)
+  move(items, placeOf(key), placeOf(to))
+  for (const list of lists) if (isSeq(list)) putInUsualOrder(list, sourcesOf(d))
 }
 
 /** Stops a profile using a provider, in its groups too. Returns whether it did. */
@@ -370,13 +394,13 @@ export interface Forced {
 
 /** The settings a config can force on all nodes of a source, in the order shown. */
 export const SETTABLE: Forced[] = [
-  { key: 'udp', label: 'UDP', hint: '用于游戏和语音通话' },
-  { key: 'tfo', label: 'TCP Fast Open', hint: '握手时就发送数据，需要节点和系统支持' },
-  { key: 'mptcp', label: 'Multipath TCP', hint: '同时使用多条网络，需要节点支持' },
+  { key: 'udp', label: 'UDP', hint: '适用于游戏和语音通话' },
+  { key: 'tfo', label: 'TCP Fast Open', hint: '在握手阶段发送数据，需要节点和系统支持' },
+  { key: 'mptcp', label: 'Multipath TCP', hint: '同时使用多条网络路径，需要节点支持' },
   {
     key: 'skip-cert-verify',
     label: '跳过证书验证',
-    hint: '会降低连接的安全性',
+    hint: '将降低连接的安全性',
   },
 ]
 
@@ -404,9 +428,8 @@ export interface Processing {
 }
 
 const filters = (p: Processing) => Boolean(p.filter || p.excludeFilter || p.excludeType)
-export const renames = (p: Processing) =>
-  Boolean(p.prefix || p.suffix || p.renames.some((r) => r.pattern))
-export const forces = (p: Processing) => Object.values(p.set).some((v) => v !== undefined)
+const renames = (p: Processing) => Boolean(p.prefix || p.suffix || p.renames.some((r) => r.pattern))
+const forces = (p: Processing) => Object.values(p.set).some((v) => v !== undefined)
 
 /**
  * A form with an edit in it. Of the settings it forces only those named in
@@ -436,18 +459,6 @@ export interface SourceForm extends Processing, Called {
   flag: FlagMode | ''
 }
 
-/** What the library does to the nodes of a source, whoever uses it. */
-export const processingOf = (src: SourceSpec): Processing & Pick<SourceForm, 'flag'> => ({
-  filter: src.filter ?? '',
-  excludeFilter: src.excludeFilter ?? '',
-  excludeType: src.excludeType ?? '',
-  renames: src.rename ?? [],
-  flag: src.flag ?? '',
-  prefix: src.prefix ?? '',
-  suffix: src.suffix ?? '',
-  set: src.set ?? {},
-})
-
 export const formOf = (src: SourceSpec): SourceForm => ({
   key: src.key,
   name: src.name,
@@ -458,7 +469,14 @@ export const formOf = (src: SourceSpec): SourceForm => ({
   headers: formatHeaders(src.header),
   proxy: src.proxy ?? '',
   nodes: readNodes(src.nodes ?? ''),
-  ...processingOf(src),
+  filter: src.filter ?? '',
+  excludeFilter: src.excludeFilter ?? '',
+  excludeType: src.excludeType ?? '',
+  renames: src.rename ?? [],
+  flag: src.flag ?? '',
+  prefix: src.prefix ?? '',
+  suffix: src.suffix ?? '',
+  set: src.set ?? {},
 })
 
 /** The ways to add a source. */
@@ -581,7 +599,7 @@ export function namingText({
     flag === 'add' ? '添加国旗' : flag === 'remove' && '移除国旗',
     prefix && `前缀“${prefix}”`,
     suffix && `后缀“${suffix}”`,
-    replaced > 0 && `替换 ${replaced} 处文字`,
+    replaced > 0 && `替换 ${replaced} 处文本`,
   ])
 }
 

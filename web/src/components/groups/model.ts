@@ -17,9 +17,9 @@ export type GroupType = (typeof GROUP_TYPES)[number]
 /** How each picks one of its members. */
 export const TYPE_HINT: Record<GroupType, string> = {
   select: '在客户端手动选择成员',
-  'url-test': '自动使用延迟最低的成员',
-  fallback: '从上到下使用第一个可用的成员',
-  'load-balance': '把连接分给可用的成员',
+  'url-test': '自动选择延迟最低的成员',
+  fallback: '按顺序使用首个可用成员',
+  'load-balance': '将连接分配给可用成员',
 }
 
 export function isGroupType(t: string): t is GroupType {
@@ -28,7 +28,7 @@ export function isGroupType(t: string): t is GroupType {
 
 export const STRATEGIES = [
   { value: 'consistent-hashing', hint: '同一目标固定使用同一成员' },
-  { value: 'round-robin', hint: '轮流使用每个成员' },
+  { value: 'round-robin', hint: '轮流使用各成员' },
   { value: 'sticky-sessions', hint: '同一设备访问同一目标时固定使用同一成员' },
 ]
 
@@ -115,7 +115,7 @@ export function nameProblem(
   if (!n) return '请填写名称'
   if (n === current) return null
   if (n.includes(',')) return '名称不能包含英文逗号'
-  if (RESERVED.has(n.toUpperCase())) return `“${n}”是内置出口的名称`
+  if (RESERVED.has(n.toUpperCase())) return `“${n}”是内置策略的名称`
   if (namedItems(doc, 'proxy-groups').some((g) => g.name === n)) return '已有同名的策略组'
   if (nodes.proxies.includes(n) || nodes.off.has(n)) return '已有同名的节点'
   return current === null ? null : misfit(doc, current, n)
@@ -218,6 +218,33 @@ export function removeFromList(doc: Doc, node: YAMLMap, key: ListKey, i: number)
   const list = listAt(doc, node, key)
   if (!list) return
   if (takeFrom(list, (_, at) => at === i)) node.delete(key)
+}
+
+/** The sources of a config, in the order groups draw from them unless they have one of their own. */
+export const sourcesOf = (doc: Doc): string[] =>
+  keyedItems(doc, 'proxy-providers').map((p) => p.key)
+
+/** Whether a group has its sources in the order of the config; those that are gone do not count. */
+export const inUsualOrder = (use: string[], sources: string[]): boolean =>
+  use
+    .map((key) => sources.indexOf(key))
+    .filter((at) => at >= 0)
+    .every((at, i, places) => i === 0 || places[i - 1]! <= at)
+
+/** Puts the sources a group lists in the order of the config, behind them those that are gone. */
+export function putInUsualOrder(list: YAMLSeq, sources: string[]) {
+  const place = new Map(sources.map((key, at) => [key, at]))
+  const placeOf = (item: unknown) => place.get(str(item)) ?? sources.length
+  list.items.sort((a, b) => placeOf(a) - placeOf(b))
+}
+
+/** Has a group draw from one more source, which goes to its place unless they have an order of their own. */
+export function drawFrom(doc: Doc, node: YAMLMap, key: string) {
+  const sources = sourcesOf(doc)
+  const usual = inUsualOrder(strList(node.get('use', true)), sources)
+  addToList(doc, node, 'use', key)
+  const list = listAt(doc, node, 'use')
+  if (usual && list) putInUsualOrder(list, sources)
 }
 
 /** Which sources a group draws nodes from: none, every one, or those it lists. */
