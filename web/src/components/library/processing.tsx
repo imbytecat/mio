@@ -9,6 +9,7 @@ import { Field } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Select } from '@/components/ui/menu'
 import type { Rename, Settable } from '@/lib/types'
+import { cn } from '@/lib/utils'
 
 import { incomplete, type Forced, type Processing, type RuleErrors } from './model'
 
@@ -22,19 +23,22 @@ interface RuleProps extends Props {
   errors: RuleErrors
 }
 
+/** What is said of single nodes that are switched off, which their expressions do not show. */
+export interface ByName {
+  patterns: ReadonlySet<string>
+  aside: ReactNode
+}
+
 export function FilterFields({
   value,
   onChange,
   types,
   errors,
-  elsewhere,
-  aside,
+  byName,
 }: RuleProps & {
   /** The protocols of the nodes. */
   types: string[]
-  /** Expressions that leave nodes out and are shown in another way. */
-  elsewhere?: ReadonlySet<string>
-  aside?: ReactNode
+  byName?: ByName | undefined
 }) {
   return (
     <>
@@ -49,10 +53,10 @@ export function FilterFields({
         exclude
         label="排除节点"
         error={errors.excludeFilter}
-        aside={aside}
+        aside={byName?.aside}
         value={value.excludeFilter}
         onChange={(excludeFilter) => onChange({ excludeFilter })}
-        {...(elsewhere && { elsewhere })}
+        elsewhere={byName?.patterns}
       />
       <TypeFilter
         error={errors.excludeType}
@@ -155,7 +159,6 @@ function RenameRules({
 }
 
 const FORCED = [
-  { value: '', label: '保持不变' },
   { value: 'true', label: '全部开启' },
   { value: 'false', label: '全部关闭' },
 ]
@@ -164,30 +167,46 @@ export function ForcedSettings({
   value: { set },
   onChange,
   settings,
+  given = {},
 }: Props & {
   /** What there is to force. */
   settings: Forced[]
+  /** What the library does, unless it is told otherwise here. */
+  given?: Processing['set'] | undefined
 }) {
   const put = (key: Settable, v: string) =>
     onChange({ set: { [key]: v === '' ? undefined : v === 'true' } })
   return (
     <div className="grid divide-y overflow-hidden rounded-lg border">
-      {settings.map(({ key, label, hint }) => (
-        <div key={key} className="flex items-center gap-3 px-3 py-2">
-          <span className="grid min-w-0 flex-1 gap-0.5">
-            <span className="text-sm">{label}</span>
-            <span className="text-xs text-muted-foreground">{hint}</span>
-          </span>
-          <Select
-            size="sm"
-            className="w-28 shrink-0"
-            aria-label={label}
-            value={String(set[key] ?? '')}
-            onChange={(v) => put(key, v)}
-            options={FORCED}
-          />
-        </div>
-      ))}
+      {settings.map(({ key, label, hint }) => {
+        const [own, theirs] = [set[key], given[key]]
+        const usual =
+          theirs === undefined
+            ? { value: '', label: '保持不变' }
+            : { value: '', label: `节点库：${theirs ? '开启' : '关闭'}`, hint: '跟随节点库的设置' }
+        return (
+          <div key={key} className="flex items-center gap-3 px-3 py-2">
+            <span className="grid min-w-0 flex-1 gap-0.5">
+              <span className="text-sm">{label}</span>
+              {own !== undefined && theirs !== undefined && own !== theirs ? (
+                <span className="text-xs text-brand">
+                  覆盖了节点库的“全部{theirs ? '开启' : '关闭'}”
+                </span>
+              ) : (
+                <span className="text-xs text-muted-foreground">{hint}</span>
+              )}
+            </span>
+            <Select
+              size="sm"
+              className={cn('w-34 shrink-0', own !== undefined && 'text-brand')}
+              aria-label={label}
+              value={String(own ?? '')}
+              onChange={(v) => put(key, v)}
+              options={[usual, ...FORCED]}
+            />
+          </div>
+        )
+      })}
     </div>
   )
 }

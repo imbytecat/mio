@@ -7,13 +7,16 @@ import { cn } from '@/lib/utils'
 export function Fold({
   title,
   summary,
+  set,
   forceOpen = false,
   children,
   className,
 }: {
   title: string
-  /** What is set in it, or what there is to set. */
-  summary?: ReactNode
+  /** What there is to set in it. */
+  summary: ReactNode
+  /** What is set, which stands out. */
+  set?: ReactNode
   /** Shows what is wrong in it. */
   forceOpen?: boolean | undefined
   children: ReactNode
@@ -37,9 +40,14 @@ export function Fold({
           )}
         />
         <span className="shrink-0">{title}</span>
-        {summary && (
-          <span className="truncate text-xs font-normal text-muted-foreground">{summary}</span>
-        )}
+        <span
+          className={cn(
+            'truncate text-xs font-normal',
+            set ? 'text-brand' : 'text-muted-foreground',
+          )}
+        >
+          {set || summary}
+        </span>
       </button>
       {open && <div className="grid grid-cols-1 gap-5 pt-4">{children}</div>}
     </div>

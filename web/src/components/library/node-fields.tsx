@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button'
 import { Field, PROBLEM } from '@/components/ui/field'
 import { Fold } from '@/components/ui/fold'
 import { Input } from '@/components/ui/input'
-import { Select, Switch } from '@/components/ui/menu'
+import { Select, Switch, type Option } from '@/components/ui/menu'
 import { edit, parseDoc } from '@/lib/yaml/doc'
 import { bool, str } from '@/lib/yaml/values'
 
@@ -46,11 +46,6 @@ const NUMBERS = new Set(['port', 'mtu', 'persistent-keepalive'])
 const supportsTLS = (type: string) => ['socks5', 'http', 'vmess', 'vless'].includes(type)
 const serverName = (type: string) => (type === 'vmess' || type === 'vless' ? 'servername' : 'sni')
 
-interface Option {
-  value: string
-  label: string
-}
-
 const TRANSPORTS: Option[] = [
   { value: 'tcp', label: 'TCP' },
   { value: 'ws', label: 'WebSocket' },
@@ -61,7 +56,7 @@ const DISGUISES: Option[] = [
   { value: 'https', label: 'HTTP/2' },
   { value: 'quic', label: 'HTTP/3（QUIC）' },
 ]
-const ENCRYPTIONS: Option[] = CIPHERS.map((value) => ({ value, label: value }))
+const ENCRYPTIONS: Option[] = CIPHERS.map((value) => ({ value }))
 
 /** Which types have a field for the name in TLS, and for how they are carried. */
 const hasServerName = (type: string) => !['ss', 'socks5', 'wireguard'].includes(type)
@@ -86,7 +81,7 @@ const typed = (value: unknown): string =>
 
 /** The options, with the value in use when it is none of them. */
 const withValue = (options: Option[], value: string) =>
-  !value || options.some((o) => o.value === value) ? options : [...options, { value, label: value }]
+  !value || options.some((o) => o.value === value) ? options : [...options, { value }]
 
 /** Edits individual scalars in place. More advanced YAML keys survive a form edit. */
 export function NodeFields({
@@ -223,8 +218,7 @@ export function NodeFields({
               {control('ws-opts.headers.Host', 'Host', '可选')}
             </>
           )}
-          {network === 'grpc' &&
-            control('grpc-opts.grpc-service-name', '服务名', 'gRPC Service Name')}
+          {network === 'grpc' && control('grpc-opts.grpc-service-name', 'Service Name')}
           {tls && (
             <>
               {control('client-fingerprint', '客户端指纹', '例如 chrome')}

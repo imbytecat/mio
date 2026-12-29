@@ -9,7 +9,7 @@ import { CommitInput } from '@/components/ui/commit-input'
 import { Field } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { api } from '@/lib/api'
-import { partsOf, toggle, typedIn, withTyped } from '@/lib/patterns'
+import { onlyName, partsOf, singledOut, toggle, typedIn, withTyped } from '@/lib/patterns'
 import type { Diagnostic, Region } from '@/lib/types'
 
 /** The regions Mio recognizes; they do not change while the panel runs. */
@@ -28,18 +28,21 @@ export function useFilterText({
   excludeType: string
 }): string {
   const { data } = useRegions()
-  const names = (filter: string) =>
-    partsOf(filter).map((pattern) =>
+  const names = (patterns: string[]) =>
+    patterns.map((pattern) =>
       pattern === data?.notices
         ? '订阅信息'
-        : (data?.regions.find((r) => r.pattern === pattern)?.name ?? pattern),
+        : (data?.regions.find((r) => r.pattern === pattern)?.name ??
+          `“${onlyName(pattern) ?? pattern}”`),
     )
+  const { single, others } = singledOut(excludeFilter)
   // Between Chinese and what is not there is a space.
   const said = (verb: string, [first, ...more]: string[]) =>
     first && `${verb}${/^[!-~]/.test(first) ? ' ' : ''}${[first, ...more].join('、')}`
   return [
-    said('只保留', names(filter)),
-    said('排除', [...names(excludeFilter), ...typesOf(excludeType).map(typeLabel)]),
+    said('只保留', names(partsOf(filter))),
+    said('排除', [...names(others), ...typesOf(excludeType).map(typeLabel)]),
+    single.length > 0 && `停用 ${single.length} 个节点`,
   ]
     .filter(Boolean)
     .join(' · ')
@@ -86,7 +89,7 @@ export function NameFilter({
   /** Leaves the nodes out. */
   exclude?: boolean
   /** Expressions of the filter that are shown in another way. */
-  elsewhere?: ReadonlySet<string>
+  elsewhere?: ReadonlySet<string> | undefined
 }) {
   const { data } = useRegions()
   const [more, setMore] = useState(false)

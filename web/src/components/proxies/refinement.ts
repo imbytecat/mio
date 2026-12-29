@@ -2,7 +2,6 @@ import { isMap, isSeq, type YAMLMap } from 'yaml'
 
 import { syncItems, writeAt, type Path } from '@/components/form/model'
 import {
-  filters,
   forces,
   renames as renamesNodes,
   SETTABLE,
@@ -10,6 +9,7 @@ import {
   type Provider,
 } from '@/components/library/model'
 import { findKeyed } from '@/lib/config'
+import { singledOut } from '@/lib/patterns'
 import type { Rename, Settable } from '@/lib/types'
 import type { Doc } from '@/lib/yaml/doc'
 import { asBool, keyOf, newItem, str } from '@/lib/yaml/values'
@@ -68,14 +68,18 @@ export function refinement(provider?: Provider): Refinement {
   }
 }
 
-/** What a profile does with the nodes, in a few words; '' for nothing. */
-export function describe(r: Refinement): string {
-  const parts = []
-  if (filters(r)) parts.push('已筛选')
-  if (renamesNodes(r)) parts.push('已改名')
-  if (forces(r) || r.more.length > 0) parts.push('已改参数')
-  if (r.dialer) parts.push(`经“${r.dialer}”连接`)
-  return parts.join(' · ')
+/** What a profile sets for the nodes itself, in a few words; '' for nothing. */
+export function settingsText(r: Refinement): string {
+  const { single, others } = singledOut(r.excludeFilter)
+  return [
+    (r.filter || r.excludeType || others.length > 0) && '筛选',
+    single.length > 0 && `停用 ${single.length} 个节点`,
+    renamesNodes(r) && '改名',
+    (forces(r) || r.more.length > 0) && '参数',
+    r.dialer && '前置代理',
+  ]
+    .filter(Boolean)
+    .join('、')
 }
 
 export function setRefinement(d: Doc, name: string, edits: RefinementEdits) {

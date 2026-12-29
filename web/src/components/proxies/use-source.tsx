@@ -1,13 +1,18 @@
 // How a profile takes sources of the node library in, and lets go of them.
 import { toast } from 'sonner'
+import { isMap } from 'yaml'
 
 import { readGroups, type GroupView } from '@/components/groups/model'
 import { addSource, assignSource, dropSource } from '@/components/library/model'
+import { switchIn } from '@/components/switched'
 import { confirm } from '@/components/ui/confirm'
+import { findKeyed, seqOf, setOff } from '@/lib/config'
+import { exactly, partsOf, toggle } from '@/lib/patterns'
 import { outboundsInUse } from '@/lib/refs'
-import type { Source } from '@/lib/types'
+import type { Node, Source } from '@/lib/types'
 import { quotedFew } from '@/lib/utils'
 import { docOf } from '@/lib/yaml/doc'
+import { setValue, str } from '@/lib/yaml/values'
 import { change, undoable, useEditor } from '@/store/editor'
 
 /** The names devices get the nodes of a source under, once they are known. */
@@ -39,6 +44,36 @@ export function assign(name: string, src: Source) {
   if (change(`将“${name}”换成“${src.name}”`, (d) => assignSource(d, name, src.id)))
     toast.success(`“${name}”现在使用“${src.name}”`)
 }
+
+/** Switches a source off in the profile, or on again, which its entry in the library may still be. */
+export const switchUse = (name: string, off: boolean, source?: Source) =>
+  switchIn(
+    `“${name}”`,
+    off,
+    nodesOf(name),
+    (d) => {
+      const node = findKeyed(d, 'proxy-providers', name)?.node
+      if (node) setOff(node, off)
+    },
+    off ? '节点库和其他配置不变' : source?.disabled ? '它在节点库中仍是停用的' : '',
+  )
+
+/** What a profile leaves a node of a source out by. */
+export const patternOf = (node: Node): string => exactly(node.given ?? node.name)
+
+/** Switches a node off in the profile, or on again: `at` its place in the config, or in its source. */
+export const switchNode = (node: Node, at: number | null, off: boolean) =>
+  switchIn(`节点“${node.name}”`, off, [node.name], (d) => {
+    if (at !== null) {
+      const own = seqOf(d, 'proxies')?.items[at]
+      if (isMap(own)) setOff(own, off)
+      return
+    }
+    const provider = findKeyed(d, 'proxy-providers', node.provider)?.node
+    const filter = str(provider?.get('exclude-filter'))
+    if (provider && partsOf(filter).includes(patternOf(node)) !== off)
+      setValue(d, provider, 'exclude-filter', toggle(filter, patternOf(node)))
+  })
 
 /** Stops the profile using a source; asks first when that leaves something without nodes. */
 export async function drop(name: string) {
