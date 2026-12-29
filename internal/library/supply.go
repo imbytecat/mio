@@ -45,9 +45,10 @@ type Origin struct {
 	Name string
 	// At is its place in the source.
 	At int
-	// Dropped says why devices do without it, see node.Outcome, and InLibrary that
-	// this is so for all configs.
-	Dropped   string
+	// Dropped says why devices do without it, see node.Outcome. The source of it
+	// can also be switched off as a whole.
+	Dropped string
+	// InLibrary says that the library keeps it back, from all configs.
 	InLibrary bool
 }
 
@@ -88,7 +89,7 @@ func (l *Library) Supply(ctx context.Context, c *profile.Config) *Supply {
 			out.Nodes[p.Key] = node.Given(processed)
 			for _, o := range processed {
 				from := outcomes[o.Index]
-				out.Origins[p.Key] = append(out.Origins[p.Key], Origin{o.Name, from.Index, cmp.Or(from.Dropped, o.Dropped), from.Dropped != ""})
+				out.Origins[p.Key] = append(out.Origins[p.Key], Origin{o.Name, from.Index, cmp.Or(from.Dropped, o.Dropped), st.Status == Off || from.Dropped != ""})
 			}
 			st.Total, st.Count = len(out.given[p.Key]), len(node.Kept(processed))
 		}
@@ -181,7 +182,7 @@ func (s *Supply) Check(pending, database string) []profile.Diagnostic {
 		st := s.databases[need.Database]
 		if st.Status == Failed || st.Status == Pending && pending != "" {
 			out = append(out, profile.Diagnostic{Code: profile.Unavailable, Level: database, Path: need.Path, Line: need.Line,
-				Message: "GEO 数据库 " + need.Database + " " + st.why() + "。没有它的设备无法加载配置"})
+				Message: "GEO 数据库 " + need.Database + " " + st.why() + "。缺少该数据库的设备无法加载配置"})
 		}
 	}
 	return out

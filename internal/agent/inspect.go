@@ -137,7 +137,7 @@ func (t *tools) issues(ins *v1.Inspection) (errs, warnings []issue) {
 		case i.tidies:
 			i.Fix = "请用户在面板中选择“整理”"
 		case d.Fix == profile.FixUDP:
-			i.Fix = "在 proxy-providers 中为" + quoted(withoutUDP(ins.Nodes)) + "加上 override: {udp: true}"
+			i.Fix = "在 proxy-providers 中为" + quoted(withoutUDP(ins.Nodes)) + "添加 override: {udp: true}"
 		}
 		if d.Level == v1.Severity_SEVERITY_ERROR {
 			i.Level = "error"
@@ -238,7 +238,7 @@ func (t *tools) resolve(ctx context.Context, key auth.MCPKey, in resolveArg) (de
 	res, err := t.config.Resolve(ctx, &v1.ResolveRequest{Text: of.text, Destination: in.Destination, Network: network})
 	if err != nil && !reads {
 		// It may quote the config.
-		return decision{}, errors.New("无法测试分流，请检查要测试的地址或配置")
+		return decision{}, errors.New("无法测试分流，请检查测试地址或配置")
 	} else if err != nil {
 		return decision{}, err
 	}
@@ -274,30 +274,29 @@ func noGroup(text, name string) error {
 	if err == nil && slices.ContainsFunc(c.Groups, func(g profile.Group) bool { return g.Name == name }) {
 		return fmt.Errorf("策略组“%s”已停用", name)
 	}
-	return fmt.Errorf("没有策略组“%s”", name)
+	return fmt.Errorf("策略组“%s”不存在", name)
 }
 
-// disabledBy says where a node is switched off by itself, "" for one that is
-// not.
+// disabledBy says what has a node of the config switched off, "" for one that is
+// not, and for one the library keeps back.
 func disabledBy(off *v1.OffNode) string {
 	switch {
+	case off.InLibrary:
 	case off.Dropped == v1.DropReason_DROP_REASON_DIALER:
 		return exclusions[off.Dropped]
-	case off.Dropped != v1.DropReason_DROP_REASON_DISABLED:
-		return ""
-	case off.InLibrary:
-		return "library"
+	case off.Dropped == v1.DropReason_DROP_REASON_DISABLED:
+		return "config"
 	}
-	return "config"
+	return ""
 }
 
 type listNodesArg struct {
 	textArg
-	Query  string `json:"query,omitempty" jsonschema:"只列出名称含有这段文字的节点"`
-	Source string `json:"source,omitempty" jsonschema:"只列出这个来源的节点，填 proxy-providers 中的键名"`
-	Group  string `json:"group,omitempty" jsonschema:"只列出这个策略组的成员，按策略组中的顺序"`
-	Offset int    `json:"offset,omitempty" jsonschema:"跳过前面多少个，默认 0"`
-	Limit  int    `json:"limit,omitempty" jsonschema:"最多返回多少个，默认 100，最多 500"`
+	Query  string `json:"query,omitempty" jsonschema:"仅列出名称包含该文本的节点"`
+	Source string `json:"source,omitempty" jsonschema:"仅列出该来源的节点，填写 proxy-providers 中的键名"`
+	Group  string `json:"group,omitempty" jsonschema:"仅列出该策略组的成员，按组内顺序排列"`
+	Offset int    `json:"offset,omitempty" jsonschema:"跳过的数量，默认 0"`
+	Limit  int    `json:"limit,omitempty" jsonschema:"返回的最大数量，默认 100，上限 500"`
 }
 
 type nodeItem struct {
@@ -312,8 +311,8 @@ type nodeItem struct {
 type disabledNode struct {
 	Name   string `json:"name"`
 	Source string `json:"source,omitempty"`
-	// By is where that is so: the config or the library, or in what the node
-	// connects through.
+	// By is what does that: the config, or that there is nothing the node could
+	// connect through.
 	By string `json:"disabled_by"`
 }
 

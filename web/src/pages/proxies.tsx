@@ -91,7 +91,7 @@ export function ProxiesPage() {
     <Page>
       {!hasNodes ? (
         <Card>
-          <Empty icon={<ServerIcon />} title="还没有节点" action={addButton} />
+          <Empty icon={<ServerIcon />} title="暂无节点" action={addButton} />
         </Card>
       ) : (
         <>
@@ -108,17 +108,7 @@ export function ProxiesPage() {
             )}
           </section>
           <div ref={allRef} className="scroll-mt-4">
-            <AllNodes
-              source={source}
-              onSource={setSource}
-              query={query}
-              onQuery={setQuery}
-              onEditSource={(provider) => {
-                const id = providers.find((p) => p.key === provider)?.id
-                const source = library.data?.find((s) => s.id === id)
-                if (source) setOpen({ kind: 'edit', source })
-              }}
-            />
+            <AllNodes source={source} onSource={setSource} query={query} onQuery={setQuery} />
           </div>
         </>
       )}
@@ -147,13 +137,7 @@ export function ProxiesPage() {
                 />
               )
             case 'refine':
-              return (
-                <RefineSheet
-                  provider={open.provider}
-                  onEditSource={(source) => setOpen({ kind: 'edit', source })}
-                  onDone={close}
-                />
-              )
+              return <RefineSheet provider={open.provider} onDone={close} />
             case 'edit':
               return <SourceSheet source={open.source} onDone={close} />
           }

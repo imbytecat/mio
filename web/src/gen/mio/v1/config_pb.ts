@@ -148,7 +148,8 @@ export type OffNode = Message<"mio.v1.OffNode"> & {
   dropped: DropReason;
 
   /**
-   * That is so in the library, for all configs.
+   * The library keeps it back from all configs. In one, it only matters to what
+   * goes by its name.
    *
    * @generated from field: bool in_library = 3;
    */

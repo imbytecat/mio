@@ -1,15 +1,8 @@
 import { isMap, isSeq, type YAMLMap } from 'yaml'
 
 import { syncItems, writeAt, type Path } from '@/components/form/model'
-import {
-  forces,
-  renames as renamesNodes,
-  SETTABLE,
-  type Processing,
-  type Provider,
-} from '@/components/library/model'
+import { SETTABLE, type Processing, type Provider } from '@/components/library/model'
 import { findKeyed } from '@/lib/config'
-import { singledOut } from '@/lib/patterns'
 import type { Rename, Settable } from '@/lib/types'
 import type { Doc } from '@/lib/yaml/doc'
 import { asBool, keyOf, newItem, str } from '@/lib/yaml/values'
@@ -66,20 +59,6 @@ export function refinement(provider?: Provider): Refinement {
     set: Object.fromEntries(SETTABLE.map(({ key }) => [key, forced(key)])),
     more: moreIn(at(['override'])),
   }
-}
-
-/** What a profile sets for the nodes itself, in a few words; '' for nothing. */
-export function settingsText(r: Refinement): string {
-  const { single, others } = singledOut(r.excludeFilter)
-  return [
-    (r.filter || r.excludeType || others.length > 0) && '筛选',
-    single.length > 0 && `停用 ${single.length} 个节点`,
-    renamesNodes(r) && '改名',
-    (forces(r) || r.more.length > 0) && '参数',
-    r.dialer && '前置代理',
-  ]
-    .filter(Boolean)
-    .join('、')
 }
 
 export function setRefinement(d: Doc, provider: string, edits: RefinementEdits) {

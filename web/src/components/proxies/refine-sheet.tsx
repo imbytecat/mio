@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { LibraryBigIcon, RotateCcwIcon } from 'lucide-react'
+import { RotateCcwIcon } from 'lucide-react'
 import { useMemo, useState } from 'react'
 
 import { ProblemNotice } from '@/components/form/fields'
@@ -10,7 +10,6 @@ import {
   incomplete,
   namingText,
   nowOf,
-  processingOf,
   RULE_FIELDS,
   SETTABLE,
   type Provider,
@@ -20,10 +19,10 @@ import { NodeComparison } from '@/components/library/node-comparison'
 import { FilterFields, ForcedSettings, NamingFields } from '@/components/library/processing'
 import { useProviders } from '@/components/library/use-providers'
 import { useSwitches } from '@/components/library/use-switches'
-import { keyOfProblem, ruleError, useFilterText } from '@/components/node-filter'
+import { keyOfProblem, ruleError } from '@/components/node-filter'
 import { OutboundPicker } from '@/components/outbound-picker'
 import { Button } from '@/components/ui/button'
-import { confirmLeave, guarded } from '@/components/ui/confirm'
+import { guarded } from '@/components/ui/confirm'
 import { Cancel, SheetContent, SheetLayout } from '@/components/ui/dialog'
 import { Fold } from '@/components/ui/fold'
 import { Panes, WIDE } from '@/components/ui/panes'
@@ -31,7 +30,7 @@ import { errorMessage } from '@/lib/api'
 import { isOff } from '@/lib/config'
 import { downloading, isAbsence } from '@/lib/library'
 import { queries } from '@/lib/query'
-import type { PreviewNode, Source } from '@/lib/types'
+import type { PreviewNode } from '@/lib/types'
 import { useLast } from '@/lib/use-last'
 import { edit } from '@/lib/yaml/doc'
 import { change, diagnosticsAt, shownText, useDiagnostics, useEditor } from '@/store/editor'
@@ -42,34 +41,12 @@ import { nodesOf } from './use-source'
 
 const NONE: PreviewNode[] = []
 
-/** What the library does to the nodes, which comes before what is set here. */
-function Given({ source, onEdit }: { source: Source; onEdit: () => void }) {
-  const given = processingOf(source)
-  const kept = useFilterText(given)
-  const all = [kept, namingText(given), forcedText(given)].filter(Boolean).join(' · ')
-  if (!all) return null
-  return (
-    <div className="flex items-start gap-2 rounded-lg bg-muted/70 px-3 py-2.5 text-xs leading-relaxed">
-      <LibraryBigIcon className="mt-[3px] size-3.5 shrink-0 text-muted-foreground" />
-      <p className="min-w-0 flex-1 wrap-anywhere">
-        <span className="text-muted-foreground">节点库的设置：</span>
-        {all}
-      </p>
-      <button type="button" className="shrink-0 text-brand hover:underline" onClick={onEdit}>
-        修改
-      </button>
-    </div>
-  )
-}
-
-/** What a profile sets for a source itself, with what comes of its nodes. */
+/** What a profile sets for the nodes the library gives it, with what comes of them. */
 export function RefineSheet({
   provider: opened,
-  onEditSource,
   onDone,
 }: {
   provider: Provider
-  onEditSource: (source: Source) => void
   onDone: () => void
 }) {
   const providers = useProviders()
@@ -118,20 +95,17 @@ export function RefineSheet({
 
   const blocked = !next || incomplete(form.renames) || (settled && wrong)
   const save = () => {
-    if (change(`修改“${name}”的单独设置`, (d) => setRefinement(d, key, edits))) onDone()
-  }
-  const editSource = async (source: Source) => {
-    if (!unsaved() || (await confirmLeave())) onEditSource(source)
+    if (change(`修改“${name}”的覆写`, (d) => setRefinement(d, key, edits))) onDone()
   }
   return (
     <SheetContent className={WIDE} {...guarded(unsaved, onDone)}>
       <SheetLayout
         bodyClassName="flex flex-col overflow-hidden p-0"
-        title={`单独设置“${name}”`}
+        title={`覆写“${name}”`}
         description={
           isOff(node) || source?.disabled
             ? '已停用，重新启用后生效。'
-            : `只对“${profile}”生效，节点库和其他配置不变。`
+            : `仅对“${profile}”生效，不影响节点库和其他配置。`
         }
         footer={
           <>
@@ -142,7 +116,7 @@ export function RefineSheet({
               onClick={() => setEdits(refinement())}
             >
               <RotateCcwIcon />
-              清除单独设置
+              清除覆写
             </Button>
             <Cancel />
             <Button disabled={blocked} onClick={save}>
@@ -153,7 +127,7 @@ export function RefineSheet({
       >
         <Panes
           labels={{
-            settings: '单独设置',
+            settings: '覆写',
             result: settled ? `预览 ${kept} / ${nodes.length}` : '正在更新…',
           }}
           result={
@@ -163,7 +137,9 @@ export function RefineSheet({
               message={message && <p className="text-destructive">{message}</p>}
               switches={switches}
               none={
-                source?.state.count === 0 && source.state.total ? '节点都已在节点库停用' : undefined
+                source?.state.count === 0 && source.state.total
+                  ? '节点均已在节点库中停用'
+                  : undefined
               }
             />
           }
@@ -176,7 +152,6 @@ export function RefineSheet({
             }}
           >
             {others.length > 0 && <ProblemNotice problems={others} />}
-            {source && <Given source={source} onEdit={() => void editSource(source)} />}
             <FilterFields
               value={form}
               onChange={put}
@@ -187,8 +162,8 @@ export function RefineSheet({
             <div className="grid grid-cols-1 gap-4">
               <Fold
                 title="前置代理"
-                summary="经另一个节点连接这些节点"
-                set={form.dialer && `经“${form.dialer}”连接`}
+                summary="通过其他节点或策略组建立连接"
+                set={form.dialer && `通过“${form.dialer}”连接`}
               >
                 <OutboundPicker
                   aria-label="前置代理"
@@ -201,8 +176,8 @@ export function RefineSheet({
                 />
               </Fold>
               <Fold
-                title="修改名称"
-                summary="前后缀和文字替换"
+                title="重命名"
+                summary="前后缀和文本替换"
                 set={namingText(form)}
                 forceOpen={incomplete(form.renames) || errors.renames !== undefined}
               >
@@ -214,15 +189,10 @@ export function RefineSheet({
                 set={[forcedText(form), ...form.more].filter(Boolean).join('、')}
               >
                 <div className="grid gap-2">
-                  <ForcedSettings
-                    value={form}
-                    onChange={put}
-                    settings={SETTABLE}
-                    given={source?.set}
-                  />
+                  <ForcedSettings value={form} onChange={put} settings={SETTABLE} />
                   {form.more.length > 0 && (
                     <p className="text-xs text-muted-foreground">
-                      在 YAML 中设置的 {form.more.join('、')} 会保留
+                      将保留在 YAML 中设置的 {form.more.join('、')}
                     </p>
                   )}
                 </div>

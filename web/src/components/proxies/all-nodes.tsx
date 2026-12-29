@@ -1,12 +1,5 @@
 import { useVirtualizer } from '@tanstack/react-virtual'
-import {
-  CheckIcon,
-  CopyIcon,
-  LibraryBigIcon,
-  SquareCodeIcon,
-  Trash2Icon,
-  WaypointsIcon,
-} from 'lucide-react'
+import { CheckIcon, CopyIcon, SquareCodeIcon, Trash2Icon, WaypointsIcon } from 'lucide-react'
 import { useMemo, useRef, type ReactNode } from 'react'
 import { toast } from 'sonner'
 import { isMap } from 'yaml'
@@ -15,7 +8,6 @@ import { showInYaml } from '@/components/form/model'
 import { addToList, editGroup, readGroups } from '@/components/groups/model'
 import { dropNode, namesOf, placesOf, providersOf } from '@/components/library/model'
 import { address, typeLabel } from '@/components/library/node'
-import { offMark } from '@/components/library/source-status'
 import { useProviders } from '@/components/library/use-providers'
 import { SearchInput } from '@/components/ui/input'
 import {
@@ -59,7 +51,7 @@ export const providerSource = (key: string): SourceFilter => `p:${key}`
 
 /** Why devices do without a node: its source is switched off, or what it says on it. */
 type Cause = 'source' | keyof typeof CAUSES
-const CAUSES = { here: '已停用', library: '已在节点库停用', dialer: '前置代理不可用' } as const
+const CAUSES = { here: '已停用', dialer: '前置代理不可用' } as const
 
 interface Listed {
   node: Node
@@ -91,9 +83,8 @@ function leftOutBy(doc: Doc): (node: Node) => boolean {
 }
 
 /** Why devices do without a node of a source; `out` when the config leaves it out as it is now. */
-export function causeOf({ dropped, inLibrary }: OffNode, out: boolean): Cause | undefined {
+export function causeOf({ dropped }: OffNode, out: boolean): Cause | undefined {
   if (dropped === 'dialer') return 'dialer'
-  if (dropped === 'disabled' && inLibrary) return 'library'
   return out ? 'here' : undefined
 }
 
@@ -164,14 +155,11 @@ export function AllNodes({
   onSource,
   query,
   onQuery,
-  onEditSource,
 }: {
   source: SourceFilter
   onSource: (source: SourceFilter) => void
   query: string
   onQuery: (query: string) => void
-  /** Opens the source in the library that a provider stands for. */
-  onEditSource: (provider: string) => void
 }) {
   const doc = useDoc()
   const locked = useLocked()
@@ -184,17 +172,11 @@ export function AllNodes({
   const providers = useMemo(() => own.map((p) => p.key), [own])
   const nameOf = useMemo(() => namesOf(own), [own])
   /** Said over the nodes of a source, or over those that have none. */
-  const labelOf = (provider: string) => (provider ? nameOf(provider) : '直接写在配置里的节点')
-  /** Those that are switched off as a whole, with what it says on them. */
+  const labelOf = (provider: string) => (provider ? nameOf(provider) : '定义在配置中的节点')
+  /** Those the config has switched off as a whole. */
   const stops = useMemo(
-    () =>
-      new Map(
-        own.flatMap(({ key, node }) => {
-          const mark = offMark(isOff(node), { disabled: states?.[key]?.status === 'disabled' })
-          return mark ? [[key, mark] as const] : []
-        }),
-      ),
-    [own, states],
+    () => new Set(own.filter(({ node }) => isOff(node)).map(({ key }) => key)),
+    [own],
   )
   const pending = states ? providers.filter((p) => downloading(states[p])) : []
   const joins = !locked && namedItems(doc, 'proxy-groups').length > 0
@@ -357,7 +339,7 @@ export function AllNodes({
                     >
                       <span className="truncate">{labelOf(row.provider)}</span>
                       <span className="font-normal tabular-nums">{formatCount(row.count)}</span>
-                      {stops.get(row.provider)}
+                      {stops.has(row.provider) && <Off />}
                     </div>
                   )
                 }
@@ -383,7 +365,7 @@ export function AllNodes({
                       )}
                     </span>
                     {n.original !== undefined && !off && (
-                      <Tooltip content={`原名“${n.original}”与其他出口重名，已自动改名`}>
+                      <Tooltip content={`原名“${n.original}”与其他节点或策略组重名，已自动重命名`}>
                         <Badge variant="warning">重名</Badge>
                       </Tooltip>
                     )}
@@ -413,12 +395,6 @@ export function AllNodes({
                             disabled={locked}
                             onSwitch={(off) => switchNode(n, at, off)}
                           />
-                        )}
-                        {off === 'library' && (
-                          <DropdownMenuItem onSelect={() => onEditSource(n.provider)}>
-                            <LibraryBigIcon />
-                            在节点库中编辑
-                          </DropdownMenuItem>
                         )}
                         {at !== null && (
                           <>

@@ -165,9 +165,15 @@ export function setOff(node: YAMLMap, off: boolean) {
     )
 }
 
-/** The nodes that are switched off, or their source is, without those that filters leave out. */
+/**
+ * The nodes a config has switched off, or their source, without those that filters leave out. What
+ * the library keeps back never comes to the config.
+ */
 export const switchedOff = (off: OffNode[]): OffNode[] =>
-  off.filter(({ dropped }) => !dropped || dropped === 'disabled' || dropped === 'dialer')
+  off.filter(
+    ({ dropped, inLibrary }) =>
+      !inLibrary && (!dropped || dropped === 'disabled' || dropped === 'dialer'),
+  )
 
 /** Every name a rule or group can point at, apart from those of what is switched off. */
 export function outboundNames(doc: Doc): Record<'groups' | 'proxies' | 'off', string[]> {

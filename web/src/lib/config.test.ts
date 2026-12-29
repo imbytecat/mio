@@ -9,8 +9,10 @@ import {
   outboundNames,
   seqOf,
   setOff,
+  switchedOff,
 } from './config'
 import { newRuleItem, readRules, writeRules } from './rules'
+import type { OffNode } from './types'
 import { edit, parseDoc } from './yaml/doc'
 import { setValue } from './yaml/values'
 
@@ -141,6 +143,21 @@ proxy-groups:
   it('refuse to edit broken YAML', () => {
     expect(edit('rules: [\n', () => {})).toBeNull()
   })
+})
+
+it('tells the nodes a config has switched off from those that never come to it', () => {
+  const node = (name: string) => ({ name, type: 'ss', provider: '机场' })
+  const off: OffNode[] = [
+    { ...node('停用'), dropped: 'disabled' },
+    { ...node('经过停用的'), dropped: 'dialer' },
+    // Its source is switched off as a whole.
+    node('整个来源'),
+    { ...node('排除'), dropped: 'exclude' },
+    { ...node('没有保留'), dropped: 'filter' },
+    { ...node('节点库停用'), dropped: 'disabled', inLibrary: true },
+    { ...node('节点库整个停用'), inLibrary: true },
+  ]
+  expect(switchedOff(off).map((n) => n.name)).toEqual(['停用', '经过停用的', '整个来源'])
 })
 
 describe('outbounds of a config', () => {

@@ -52,7 +52,8 @@ message OffNode {
   Node node = 1;
   // Why, unless it is only its source that is switched off.
   DropReason dropped = 2;
-  // That is so in the library, for all configs.
+  // The library keeps it back from all configs. In one, it only matters to what
+  // goes by its name.
   bool in_library = 3;
 }
 message Inspection {

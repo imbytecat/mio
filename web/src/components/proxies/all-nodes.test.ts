@@ -9,9 +9,7 @@ it('tells why devices do without a node', () => {
   expect(causeOf(node, true)).toBe('here')
   expect(causeOf({ ...node, dropped: 'disabled' }, false)).toBeUndefined()
   expect(causeOf({ ...node, dropped: 'disabled' }, true)).toBe('here')
-  // It takes the library to have it back.
-  expect(causeOf({ ...node, dropped: 'disabled', inLibrary: true }, true)).toBe('library')
-  expect(causeOf({ ...node, dropped: 'dialer', inLibrary: true }, false)).toBe('dialer')
+  expect(causeOf({ ...node, dropped: 'dialer' }, false)).toBe('dialer')
 })
 
 it('lists nodes that are off where they would be', () => {

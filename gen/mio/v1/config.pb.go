@@ -364,7 +364,8 @@ type OffNode struct {
 	Node  *Node                  `protobuf:"bytes,1,opt,name=node,proto3" json:"node,omitempty"`
 	// Why, unless it is only its source that is switched off.
 	Dropped DropReason `protobuf:"varint,2,opt,name=dropped,proto3,enum=mio.v1.DropReason" json:"dropped,omitempty"`
-	// That is so in the library, for all configs.
+	// The library keeps it back from all configs. In one, it only matters to what
+	// goes by its name.
 	InLibrary     bool `protobuf:"varint,3,opt,name=in_library,json=inLibrary,proto3" json:"in_library,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
