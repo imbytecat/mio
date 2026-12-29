@@ -31,6 +31,8 @@ const (
 	Failed
 	// Missing content has no entry.
 	Missing
+	// Off is the content of an entry that is switched off.
+	Off
 )
 
 // State describes the content of an entry.
@@ -122,13 +124,19 @@ func (l *Library) first(from []download.Request) (download.Request, State, bool)
 }
 
 // Nodes are those of a source and what its processing does to each; nil when
-// they are not known. The entries that are no nodes come apart.
-func (l *Library) Nodes(src *Source) (State, []node.Outcome, []node.Skipped) {
-	req, remote := l.Sources.own(src)
-	if !remote {
-		return l.nodes(src.Spec)
+// they are not known. The entries that are no nodes come apart. Of one that is
+// switched off, they are those there would be.
+func (l *Library) Nodes(src *Source) (st State, outcomes []node.Outcome, skipped []node.Skipped) {
+	if req, remote := l.Sources.own(src); remote {
+		st, outcomes, skipped = l.nodes(src.Spec, req)
+	} else {
+		st, outcomes, skipped = l.nodes(src.Spec)
 	}
-	return l.nodes(src.Spec, req)
+	if src.Spec.Disabled {
+		// What went wrong with it does not matter for now.
+		st.Status, st.Error = Off, ""
+	}
+	return st, outcomes, skipped
 }
 
 // PreviewNodes are those a spec gives that is not saved yet, for the source
@@ -164,7 +172,7 @@ func (l *Library) nodes(spec source.Spec, from ...download.Request) (State, []no
 	}
 	st.Count, st.Skipped = len(node.Kept(outcomes)), len(list.Skipped)
 	for _, o := range outcomes {
-		if o.Node != nil || !node.IsNotice(o.Name) {
+		if o.Dropped == "" || !node.IsNotice(o.Name) {
 			st.Total++
 		}
 	}

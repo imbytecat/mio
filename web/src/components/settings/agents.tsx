@@ -69,6 +69,7 @@ function KeyForm({
   const [days, setDays] = useState('90')
   useHold(pending)
   const selected = permissions.find((item) => item.value === permission)!
+  const hint = scope !== allProfiles && 'single' in selected ? selected.single : selected.hint
   const submit = (e: FormEvent) => {
     e.preventDefault()
     if (!name.trim() || pending) return
@@ -108,7 +109,7 @@ function KeyForm({
             ]}
           />
         </Field>
-        <Field label="访问权限" hint={selected.hint}>
+        <Field label="访问权限" hint={hint}>
           <Select
             value={permission}
             onChange={setPermission}
@@ -291,7 +292,7 @@ export function AgentSettings() {
         <SectionHeader
           title="Agent"
           count={list.data?.length || undefined}
-          description="让 Claude Code、Codex、Cursor 等通过 MCP 查看和编辑配置"
+          description="让 Claude Code、Codex、Cursor 等通过 MCP 使用 Mio"
           actions={!!list.data?.length && add}
         />
         {!list.data || !profiles.data ? (

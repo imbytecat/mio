@@ -88,10 +88,20 @@ type Edit struct {
 	Set  map[string]any
 }
 
-// Change writes a list of nodes written by hand without some of them, by their
-// names, with edits to others, and with more at its end. The rest stays as it
-// is.
-func Change(text string, without []string, edits []Edit, with []Node) (string, error) {
+// Changes are what is to become of a list of nodes written by hand, in this
+// order.
+type Changes struct {
+	// Without are the names of those to leave out.
+	Without []string
+	Edits   []Edit
+	// With are more for its end.
+	With []Node
+	// Order has names that come first, in this order. The others follow.
+	Order []string
+}
+
+// Apply writes a list with the changes. The rest stays as it is.
+func (c Changes) Apply(text string) (string, error) {
 	var doc yaml.Node
 	if yaml.Unmarshal([]byte(text), &doc) != nil {
 		return "", errors.New("节点不是有效的 YAML")
@@ -112,14 +122,14 @@ func Change(text string, without []string, edits []Edit, with []Node) (string, e
 		}
 		return i, nil
 	}
-	for _, name := range without {
+	for _, name := range c.Without {
 		i, err := at(name)
 		if err != nil {
 			return "", err
 		}
 		list.Content = slices.Delete(list.Content, i, i+1)
 	}
-	for _, e := range edits {
+	for _, e := range c.Edits {
 		i, err := at(e.Name)
 		if err != nil {
 			return "", err
@@ -127,9 +137,25 @@ func Change(text string, without []string, edits []Edit, with []Node) (string, e
 		if list.Content[i], err = e.apply(list.Content[i]); err != nil {
 			return "", fmt.Errorf("节点“%s”：%w", e.Name, err)
 		}
+		if n, _ := FromYAML(list.Content[i]); Str(n["name"]) != e.Name {
+			follow(list.Content, e.Name, Str(n["name"]))
+		}
 	}
-	for _, n := range with {
+	for _, n := range c.With {
 		list.Content = append(list.Content, ToYAML(n))
+	}
+	to := 0
+	for _, name := range c.Order {
+		i, err := at(name)
+		if err != nil {
+			return "", err
+		}
+		// One that comes first already may be named again.
+		if i >= to {
+			item := list.Content[i]
+			list.Content = slices.Insert(slices.Delete(list.Content, i, i+1), to, item)
+			to++
+		}
 	}
 	out, err := on.Write(&list)
 	return string(out), err
@@ -149,11 +175,29 @@ func (e Edit) apply(item *yaml.Node) (*yaml.Node, error) {
 		now = ToYAML(n)
 		now.HeadComment, now.LineComment, now.FootComment = item.HeadComment, item.LineComment, item.FootComment
 	}
-	if err := put(now, e.Set); err != nil {
+	set := maps.Clone(e.Set)
+	if set[Disabled] == false {
+		// Nodes are on unless they say so.
+		set[Disabled] = nil
+	}
+	if err := put(now, set); err != nil {
 		return nil, err
 	}
 	_, err = FromYAML(now)
 	return now, err
+}
+
+// follow has nodes that connect through another go on to do so when that gets
+// another name.
+func follow(items []*yaml.Node, was, now string) {
+	for i, item := range items {
+		if m, err := tree.Plain(item); err == nil && m.Kind == yaml.MappingNode {
+			if via := tree.Lookup(m, "dialer-proxy"); via != nil && via.Value == was {
+				items[i] = tree.Clone(m)
+				tree.Set(items[i], "dialer-proxy", tree.Text(now))
+			}
+		}
+	}
 }
 
 // put gives settings of a mapping other values.

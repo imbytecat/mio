@@ -8,6 +8,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"slices"
 	"time"
 
 	"connectrpc.com/connect/v2"
@@ -139,7 +140,8 @@ func Within(ctx context.Context) string {
 }
 
 // needs is the access a key takes for each call the tools make. It guards the
-// calls whatever tools there are. New ones are not granted by themselves.
+// calls whatever tools there are. New ones are not granted by themselves: they
+// are for a tool, or among the withheld.
 var needs = map[string]auth.MCPAccess{
 	rpc.ProfileServiceListProfilesProcedure: auth.MCPInspect,
 	rpc.ProfileServiceListProblemsProcedure: auth.MCPInspect,
@@ -153,32 +155,57 @@ var needs = map[string]auth.MCPAccess{
 	rpc.SourceServicePreviewSourceProcedure:   auth.MCPRead,
 	rpc.RuleSetServiceListRuleSetsProcedure:   auth.MCPRead,
 	rpc.RuleSetServicePreviewRuleSetProcedure: auth.MCPRead,
+	rpc.GeoServiceListGeoDatabasesProcedure:   auth.MCPRead,
+	rpc.GeoServiceListGeoSiteCodesProcedure:   auth.MCPRead,
 
-	rpc.ProfileServiceCreateProfileProcedure:  auth.MCPEdit,
-	rpc.ProfileServiceSaveDraftProcedure:      auth.MCPEdit,
-	rpc.ProfileServiceRenameProfileProcedure:  auth.MCPEdit,
-	rpc.ProfileServiceDeleteProfileProcedure:  auth.MCPEdit,
-	rpc.SourceServiceCreateSourceProcedure:    auth.MCPEdit,
-	rpc.SourceServiceUpdateSourceProcedure:    auth.MCPEdit,
-	rpc.SourceServiceRefreshSourceProcedure:   auth.MCPEdit,
-	rpc.SourceServiceDeleteSourceProcedure:    auth.MCPEdit,
-	rpc.RuleSetServiceCreateRuleSetProcedure:  auth.MCPEdit,
-	rpc.RuleSetServiceUpdateRuleSetProcedure:  auth.MCPEdit,
-	rpc.RuleSetServiceRefreshRuleSetProcedure: auth.MCPEdit,
-	rpc.RuleSetServiceDeleteRuleSetProcedure:  auth.MCPEdit,
+	rpc.ProfileServiceCreateProfileProcedure:   auth.MCPEdit,
+	rpc.ProfileServiceSaveDraftProcedure:       auth.MCPEdit,
+	rpc.ProfileServiceRenameProfileProcedure:   auth.MCPEdit,
+	rpc.ProfileServiceSetProfileUsageProcedure: auth.MCPEdit,
+	rpc.ProfileServiceReorderProfilesProcedure: auth.MCPEdit,
+	rpc.ProfileServiceDeleteProfileProcedure:   auth.MCPEdit,
+	rpc.SourceServiceCreateSourceProcedure:     auth.MCPEdit,
+	rpc.SourceServiceUpdateSourceProcedure:     auth.MCPEdit,
+	rpc.SourceServiceRefreshSourceProcedure:    auth.MCPEdit,
+	rpc.SourceServiceReorderSourcesProcedure:   auth.MCPEdit,
+	rpc.SourceServiceDeleteSourceProcedure:     auth.MCPEdit,
+	rpc.RuleSetServiceCreateRuleSetProcedure:   auth.MCPEdit,
+	rpc.RuleSetServiceUpdateRuleSetProcedure:   auth.MCPEdit,
+	rpc.RuleSetServiceRefreshRuleSetProcedure:  auth.MCPEdit,
+	rpc.RuleSetServiceReorderRuleSetsProcedure: auth.MCPEdit,
+	rpc.RuleSetServiceDeleteRuleSetProcedure:   auth.MCPEdit,
+	rpc.GeoServiceRefreshGeoDatabaseProcedure:  auth.MCPEdit,
 
-	rpc.ProfileServicePublishProcedure:     auth.MCPPublish,
-	rpc.DeviceServiceListDevicesProcedure:  auth.MCPPublish,
-	rpc.DeviceServiceCreateDeviceProcedure: auth.MCPPublish,
-	rpc.DeviceServiceUpdateDeviceProcedure: auth.MCPPublish,
-	rpc.DeviceServiceRotateDeviceProcedure: auth.MCPPublish,
-	rpc.DeviceServiceDeleteDeviceProcedure: auth.MCPPublish,
+	rpc.ProfileServicePublishProcedure:       auth.MCPPublish,
+	rpc.ConfigServiceCompileProcedure:        auth.MCPPublish,
+	rpc.DeviceServiceListDevicesProcedure:    auth.MCPPublish,
+	rpc.DeviceServiceListVisitsProcedure:     auth.MCPPublish,
+	rpc.DeviceServiceCreateDeviceProcedure:   auth.MCPPublish,
+	rpc.DeviceServiceUpdateDeviceProcedure:   auth.MCPPublish,
+	rpc.DeviceServiceRotateDeviceProcedure:   auth.MCPPublish,
+	rpc.DeviceServiceDeleteDeviceProcedure:   auth.MCPPublish,
+	rpc.GeoServiceUpdateGeoDatabaseProcedure: auth.MCPPublish,
+	rpc.SystemServiceGetSystemInfoProcedure:  auth.MCPPublish,
+	rpc.SystemServiceCheckUpdateProcedure:    auth.MCPPublish,
+	rpc.SystemServiceInstallUpdateProcedure:  auth.MCPPublish,
+	rpc.SystemServiceListLogsProcedure:       auth.MCPPublish,
 }
 
-func policy(access auth.MCPAccess) connect.ServerInterceptor {
+// common are the calls that are about more than a single profile, which takes a
+// key for all of them.
+var common = []string{
+	rpc.ProfileServiceCreateProfileProcedure, rpc.ProfileServiceReorderProfilesProcedure, rpc.ProfileServiceDeleteProfileProcedure,
+	rpc.SourceServiceCreateSourceProcedure, rpc.SourceServiceReorderSourcesProcedure, rpc.SourceServiceDeleteSourceProcedure,
+	rpc.RuleSetServiceCreateRuleSetProcedure, rpc.RuleSetServiceReorderRuleSetsProcedure, rpc.RuleSetServiceDeleteRuleSetProcedure,
+	rpc.GeoServiceRefreshGeoDatabaseProcedure, rpc.GeoServiceUpdateGeoDatabaseProcedure,
+	rpc.SystemServiceGetSystemInfoProcedure, rpc.SystemServiceCheckUpdateProcedure, rpc.SystemServiceInstallUpdateProcedure,
+	rpc.SystemServiceListLogsProcedure,
+}
+
+func policy(k kind) connect.ServerInterceptor {
 	return func(next connect.ServerFunc) connect.ServerFunc {
 		return func(ctx context.Context, spec connect.Spec, stream connect.ServerStream) error {
-			if !access.Allows(needs[spec.Procedure]) {
+			if !k.access.Allows(needs[spec.Procedure]) || k.single && slices.Contains(common, spec.Procedure) {
 				return connect.NewError(connect.CodePermissionDenied, "这个密钥没有这项权限")
 			}
 			return next(ctx, spec, stream)
@@ -194,15 +221,17 @@ type tools struct {
 	sources  rpc.SourceServiceClient
 	sets     rpc.RuleSetServiceClient
 	devices  rpc.DeviceServiceClient
+	geo      rpc.GeoServiceClient
+	system   rpc.SystemServiceClient
 }
 
 func newServer(b Backend, k kind) *mcp.Server {
-	client := connect.NewClient(connectinprocess.New(b.Serve(policy(k.access))))
+	client := connect.NewClient(connectinprocess.New(b.Serve(policy(k))))
 	t := &tools{
 		kind:     k,
 		profiles: rpc.NewProfileServiceClient(client), config: rpc.NewConfigServiceClient(client),
 		sources: rpc.NewSourceServiceClient(client), sets: rpc.NewRuleSetServiceClient(client),
-		devices: rpc.NewDeviceServiceClient(client),
+		devices: rpc.NewDeviceServiceClient(client), geo: rpc.NewGeoServiceClient(client), system: rpc.NewSystemServiceClient(client),
 	}
 	server := mcp.NewServer(&mcp.Implementation{Name: "mio", Title: "Mio", Version: b.Version}, &mcp.ServerOptions{
 		Instructions: k.instructions(),

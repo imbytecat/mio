@@ -304,20 +304,23 @@ func recent(sn *store.Snapshot, age time.Duration) bool {
 // that is no older than age and what req asks for, or the last attempt to get
 // another one failed.
 func (f *Fetcher) Outdated(req download.Request, age time.Duration) bool {
+	if req.Off {
+		return false
+	}
 	sn := f.State(req)
 	return !recent(sn, age) || sn.Way != req.Way() || sn.Error != ""
 }
 
-// Obtain sees to it that there is what req asks for now, whatever its copy is
-// of. What another download of the same got will do, if that is no older than
-// age; the copy is taken from it then.
+// Obtain sees to it that there is what req asks for now, no older than age,
+// whatever its copy is of. What another download of the same got will do; the
+// copy is taken from it then.
 func (f *Fetcher) Obtain(req, same download.Request, age time.Duration) {
 	// One that is on its way gets what was asked for before.
-	running := f.Running(req)
-	if f.Outdated(req, Forever) {
+	running := !req.Off && f.Running(req)
+	if f.Outdated(req, age) {
 		f.take(req, same, age)
 	}
-	if running || f.Outdated(req, Forever) {
+	if running || f.Outdated(req, age) {
 		f.refetch(req)
 	}
 }
@@ -334,7 +337,7 @@ func (f *Fetcher) take(req, from download.Request, age time.Duration) {
 // lasts. What failed within the last minute it leaves alone, unless someone is
 // at it again.
 func (f *Fetcher) Ensure(ctx context.Context, req download.Request) {
-	if ctx.Err() != nil {
+	if ctx.Err() != nil || req.Off {
 		return
 	}
 	if sn := f.State(req); sn == nil || sn.Fetched == 0 && (passed(sn.Attempted, time.Minute) || f.Running(req)) {
@@ -346,7 +349,7 @@ func (f *Fetcher) Ensure(ctx context.Context, req download.Request) {
 // age, unless that failed a short while ago. It reports whether a download is
 // running.
 func (f *Fetcher) Prefetch(req download.Request, age time.Duration) bool {
-	if !download.ValidURL(req.URL) {
+	if req.Off || !download.ValidURL(req.URL) {
 		return false
 	}
 	if f.Running(req) {
@@ -421,9 +424,13 @@ func (f *Fetcher) download(ctx context.Context, req download.Request) (response,
 	if !download.ValidURL(req.URL) {
 		return response{}, errors.New("地址需要以 http:// 或 https:// 开头")
 	}
+	if err := req.Stays(); err != nil {
+		return response{}, err
+	}
 	ctx, cancel := context.WithTimeout(ctx, timeout(req.Kind))
 	defer cancel()
-	r, err := http.NewRequestWithContext(context.WithValue(ctx, hopKey{}, &hop{outside: req.Outside}), http.MethodGet, req.URL, nil)
+	start := &hop{outside: req.Outside, proxyOutside: req.ProxyOutside}
+	r, err := http.NewRequestWithContext(context.WithValue(ctx, hopKey{}, start), http.MethodGet, req.URL, nil)
 	if err != nil || !spell(r) {
 		return response{}, errors.New("地址格式有误")
 	}
@@ -478,8 +485,9 @@ func (f *Fetcher) download(ctx context.Context, req download.Request) (response,
 }
 
 // Get downloads a URL once without caching it, for importing a whole config.
-func (f *Fetcher) Get(ctx context.Context, url string) ([]byte, error) {
-	req := download.Request{Kind: download.Config, URL: url}
+// outside keeps that out of private networks.
+func (f *Fetcher) Get(ctx context.Context, url string, outside bool) ([]byte, error) {
+	req := download.Request{Kind: download.Config, URL: url, Outside: outside}
 	start := time.Now()
 	res, err := f.download(ctx, req)
 	logDownload(req, start, res, err)

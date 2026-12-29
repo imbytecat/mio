@@ -71,13 +71,14 @@ func elsewhere(from, to *url.URL) bool {
 // hop is where the last request of a download went.
 type hop struct {
 	private bool
-	// outside says that no request may go into a private network.
-	outside bool
+	// outside says that no request may go into a private network, and
+	// proxyOutside that the proxy may not be in one.
+	outside, proxyOutside bool
 }
 
 // inward says why a request does not go there.
 func (h *hop) inward() error {
-	if h.outside {
+	if h.outside || h.proxyOutside {
 		return download.ErrInside
 	}
 	return errInward
@@ -125,6 +126,9 @@ func (t *transport) RoundTrip(r *http.Request) (*http.Response, error) {
 			}
 			if last.private = download.PrivateHost(r.URL.Hostname()); stays && (last.private || last.outside && t.leadsInside(r)) {
 				return nil, last.inward()
+			}
+			if last.proxyOutside {
+				return t.outside.RoundTrip(r)
 			}
 			return t.Transport.RoundTrip(r)
 		}

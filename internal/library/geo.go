@@ -1,6 +1,7 @@
 package library
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"log/slog"
@@ -30,8 +31,14 @@ type Database struct {
 	Next, NextError string
 }
 
-func geoRequest(name string, from geo.Addresses) download.Request {
-	return download.Request{Kind: download.Geo, For: name, URL: from.URL(name),
+// addresses are the places the Geo databases come from, by name. The others
+// come from where they do by default.
+type addresses map[string]store.GeoAddress
+
+func (a addresses) url(name string) string { return cmp.Or(a[name].URL, geo.Default(name)) }
+
+func geoRequest(name string, from addresses) download.Request {
+	return download.Request{Kind: download.Geo, For: name, URL: from.url(name), Outside: from[name].Outside,
 		Check: func(body []byte) error { return geo.Check(name, body) }}
 }
 
@@ -54,12 +61,12 @@ func (l *Library) Databases() ([]Database, error) {
 	out := make([]Database, len(geo.Names))
 	for i, name := range geo.Names {
 		req := geoRequest(name, from)
-		db := Database{Name: name, URL: req.URL, Default: geo.Addresses(nil).URL(name), Refreshing: l.fetcher.Running(req)}
+		db := Database{Name: name, URL: req.URL, Default: geo.Default(name), Refreshing: l.fetcher.Running(req)}
 		if sn := l.fetcher.State(req); sn != nil {
 			db.Fetched, db.Size, db.Error = sn.Fetched, sn.Size, sn.Error
 		}
 		if m := l.moves[name]; m != nil {
-			if db.Next = m.to.URL(name); m.err != nil {
+			if db.Next = m.to.url(name); m.err != nil {
 				db.NextError = m.err.Error()
 			} else {
 				db.Refreshing = true
@@ -73,7 +80,7 @@ func (l *Library) Databases() ([]Database, error) {
 // move is an address a database is to come from. The one of a move that
 // failed stays for whoever wants to know what became of it.
 type move struct {
-	to  geo.Addresses
+	to  addresses
 	err error
 }
 
@@ -81,15 +88,16 @@ type move struct {
 // default. The devices of every profile depend on it, so it stays where it is
 // until there is a copy from the new address. A slow mirror takes longer than
 // some reverse proxies wait: it moves even when ctx ends before that. The
-// address it has already takes back a move that is not through.
-func (l *Library) MoveDatabase(ctx context.Context, name, url string) error {
-	if url == geo.Addresses(nil).URL(name) {
+// address it has already takes back a move that is not through. outside keeps
+// the download from another one out of private networks.
+func (l *Library) MoveDatabase(ctx context.Context, name, url string, outside bool) error {
+	if url == geo.Default(name) {
 		url = ""
 	}
-	m := &move{to: geo.Addresses{name: url}}
+	m := &move{to: addresses{name: {URL: url, Outside: outside && url != ""}}}
 	l.moving.Lock()
 	from, err := l.store.GeoAddresses()
-	stays := err == nil && from[name] == url
+	stays := err == nil && from[name].URL == url
 	if stays {
 		delete(l.moves, name)
 	} else if err == nil {

@@ -23,16 +23,35 @@ type device struct {
 	Client  string `json:"client,omitempty"`
 	Version int32  `json:"version,omitempty"`
 	Error   string `json:"error,omitempty"`
+	// Visits are its recent requests, the latest first, for whoever asks for a
+	// single device.
+	Visits []visit `json:"visits,omitempty"`
+}
+
+type visit struct {
+	At     string `json:"at"`
+	IP     string `json:"ip"`
+	Client string `json:"client,omitempty"`
+	// Version is that of the config it got, Database what it got when that was
+	// a Geo database.
+	Version  int32  `json:"version,omitempty"`
+	Database string `json:"geo_database,omitempty"`
+	Error    string `json:"error,omitempty"`
 }
 
 func deviceOf(d *v1.Device, profile string) device {
-	last := d.LastVisit
-	client := strings.TrimSpace(last.GetClient().GetName() + " " + last.GetClient().GetVersion())
-	return device{d.Id, d.Name, profile, d.Url, moment(d.LastUsed), client, last.GetVersion(), last.GetError()}
+	last := visitOf(d.LastVisit)
+	return device{ID: d.Id, Name: d.Name, Profile: profile, URL: d.Url, Updated: moment(d.LastUsed), Client: last.Client, Version: last.Version, Error: last.Error}
+}
+
+func visitOf(v *v1.Visit) visit {
+	client := strings.TrimSpace(v.GetClient().GetName() + " " + v.GetClient().GetVersion())
+	return visit{moment(v.GetAt()), v.GetIp(), client, v.GetVersion(), v.GetName(), v.GetError()}
 }
 
 type listDevicesArg struct {
 	Profile string `json:"profile,omitempty" jsonschema:"只列出使用这份配置的设备，填配置的名称或 ID"`
+	Device  string `json:"device,omitempty" jsonschema:"只返回这台设备，以及它最近的访问记录，填设备的名称或 ID"`
 }
 
 type deviceList struct {
@@ -40,6 +59,15 @@ type deviceList struct {
 }
 
 func (t *tools) listDevices(ctx context.Context, key auth.MCPKey, in listDevicesArg) (deviceList, error) {
+	if in.Device != "" {
+		d, err := t.device(ctx, key, in)
+		if err != nil {
+			return deviceList{}, err
+		}
+		reply, err := t.devices.ListVisits(ctx, &v1.ListVisitsRequest{DeviceId: d.ID})
+		d.Visits = mapSlice(reply.GetVisits(), visitOf)
+		return deviceList{[]device{d}}, err
+	}
 	of, err := t.visible(ctx, key)
 	if in.Profile != "" && err == nil {
 		var p *v1.ProfileInfo
@@ -62,10 +90,11 @@ func (t *tools) listDevices(ctx context.Context, key auth.MCPKey, in listDevices
 	return out, nil
 }
 
-// device finds the one that an agent means, among those of the profiles that
-// its key gives access to.
-func (t *tools) device(ctx context.Context, key auth.MCPKey, name string) (device, error) {
-	all, err := t.listDevices(ctx, key, listDevicesArg{})
+// device finds the one that an agent means, among those of a profile, or of all
+// that its key gives access to.
+func (t *tools) device(ctx context.Context, key auth.MCPKey, in listDevicesArg) (device, error) {
+	name := in.Device
+	all, err := t.listDevices(ctx, key, listDevicesArg{Profile: in.Profile})
 	if err != nil {
 		return device{}, err
 	}
@@ -98,7 +127,7 @@ func (t *tools) saveDevice(ctx context.Context, key auth.MCPKey, in saveDeviceAr
 	if in.Device == "" {
 		return t.addDevice(ctx, key, in)
 	}
-	old, err := t.device(ctx, key, in.Device)
+	old, err := t.device(ctx, key, listDevicesArg{Device: in.Device})
 	if err != nil {
 		return device{}, err
 	}
@@ -155,7 +184,7 @@ type deviceArg struct {
 }
 
 func (t *tools) deleteDevice(ctx context.Context, key auth.MCPKey, in deviceArg) (deleted, error) {
-	d, err := t.device(ctx, key, in.Device)
+	d, err := t.device(ctx, key, listDevicesArg{Device: in.Device})
 	if err != nil {
 		return deleted{}, err
 	}

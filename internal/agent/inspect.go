@@ -110,6 +110,9 @@ func (t *tools) report(ctx context.Context, of edition, tidy bool) (report, erro
 	if reads {
 		for _, g := range c.Groups {
 			has := ins.Groups[g.Name]
+			if g.Disabled {
+				continue
+			}
 			out.Members = append(out.Members, groupMembers{g.Name, g.Type, len(has.GetMembers()),
 				has.GetMembers()[:min(len(has.GetMembers()), maxFirst)], has.GetPending()})
 		}
@@ -264,6 +267,29 @@ func (t *tools) resolve(ctx context.Context, key auth.MCPKey, in resolveArg) (de
 	return out, nil
 }
 
+// noGroup says why a config offers no group of a name.
+func noGroup(text, name string) error {
+	c, err := profile.Parse([]byte(text))
+	if err == nil && slices.ContainsFunc(c.Groups, func(g profile.Group) bool { return g.Name == name }) {
+		return fmt.Errorf("策略组“%s”已停用", name)
+	}
+	return fmt.Errorf("没有策略组“%s”", name)
+}
+
+// disabledBy says where a node is switched off by itself, "" for one that is
+// not.
+func disabledBy(off *v1.OffNode) string {
+	switch {
+	case off.Dropped == v1.DropReason_DROP_REASON_DIALER:
+		return exclusions[off.Dropped]
+	case off.Dropped != v1.DropReason_DROP_REASON_DISABLED:
+		return ""
+	case off.InLibrary:
+		return "library"
+	}
+	return "config"
+}
+
 type listNodesArg struct {
 	textArg
 	Query  string `json:"query,omitempty" jsonschema:"只列出名称含有这段文字的节点"`
@@ -281,10 +307,20 @@ type nodeItem struct {
 	Source string `json:"source,omitempty"`
 }
 
+// disabledNode is one that is switched off, which devices do without.
+type disabledNode struct {
+	Name   string `json:"name"`
+	Source string `json:"source,omitempty"`
+	// By is where that is so: the config or the library, or in what the node
+	// connects through.
+	By string `json:"disabled_by"`
+}
+
 type nodeList struct {
 	edition
-	Total int        `json:"total"`
-	Nodes []nodeItem `json:"nodes"`
+	Total    int            `json:"total"`
+	Nodes    []nodeItem     `json:"nodes"`
+	Disabled []disabledNode `json:"disabled,omitempty"`
 	// Others are the members of the group that are no nodes.
 	Others []string `json:"other_members,omitempty"`
 	// Missing says of which sources there are no nodes, and why.
@@ -312,7 +348,7 @@ func (t *tools) listNodes(ctx context.Context, key auth.MCPKey, in listNodesArg)
 	if in.Group != "" {
 		group := ins.Groups[in.Group]
 		if group == nil {
-			return nodeList{}, fmt.Errorf("没有策略组“%s”", in.Group)
+			return nodeList{}, noGroup(of.text, in.Group)
 		}
 		known := map[string]*v1.Node{}
 		for _, n := range nodes {
@@ -331,17 +367,34 @@ func (t *tools) listNodes(ctx context.Context, key auth.MCPKey, in listNodesArg)
 		return nodeList{}, fmt.Errorf("proxy-providers 中没有“%s”", in.Source)
 	}
 	query := strings.ToLower(strings.TrimSpace(in.Query))
+	asked := func(n *v1.Node) bool {
+		return (in.Source == "" || n.Provider == in.Source) && strings.Contains(strings.ToLower(n.Name), query)
+	}
 	for _, n := range nodes {
-		if in.Source != "" && n.Provider != in.Source || !strings.Contains(strings.ToLower(n.Name), query) {
+		if !asked(n) {
 			continue
 		}
 		if out.Total++; out.Total > in.Offset && len(out.Nodes) < limit {
 			out.Nodes = append(out.Nodes, nodeItem{n.Name, n.Type, n.Udp, n.Provider})
 		}
 	}
+	for _, off := range ins.Off {
+		if by := disabledBy(off); by != "" && in.Group == "" && asked(off.Node) && len(out.Disabled) < limit {
+			out.Disabled = append(out.Disabled, disabledNode{off.Node.Name, off.Node.Provider, by})
+		}
+	}
+	absent := []string{profile.Unavailable, profile.MissingSource, profile.SwitchedOff}
 	for _, d := range ins.Diagnostics {
-		if (d.Code == profile.Unavailable || d.Code == profile.MissingSource) && strings.HasPrefix(placeOf(d.Path), "proxy-providers.") {
+		if slices.Contains(absent, d.Code) && strings.HasPrefix(placeOf(d.Path), "proxy-providers.") {
 			out.Missing = append(out.Missing, d.Message)
+		}
+	}
+	// Whoever switched a source off in the config is not told of it as a problem.
+	if c, err := profile.Parse([]byte(of.text)); err == nil {
+		for _, p := range c.ProxyProviders {
+			if p.Disabled {
+				out.Missing = append(out.Missing, "来源“"+p.Name+"”已停用")
+			}
 		}
 	}
 	return out, nil

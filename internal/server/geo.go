@@ -8,6 +8,7 @@ import (
 	"time"
 
 	v1 "github.com/imbytecat/mio/gen/mio/v1"
+	"github.com/imbytecat/mio/internal/agent"
 	"github.com/imbytecat/mio/internal/download"
 	"github.com/imbytecat/mio/internal/library"
 	"github.com/imbytecat/mio/internal/store"
@@ -52,7 +53,7 @@ func (s *Server) UpdateGeoDatabase(ctx context.Context, req *v1.UpdateGeoDatabas
 	}
 	ctx, cancel := context.WithTimeout(ctx, geoTimeout)
 	defer cancel()
-	if err := s.library.MoveDatabase(ctx, req.Name, url); err != nil {
+	if err := s.library.MoveDatabase(ctx, req.Name, url, agent.Asks(ctx)); err != nil {
 		if ctx.Err() != nil || errors.Is(err, store.ErrStorage) {
 			return nil, err
 		}

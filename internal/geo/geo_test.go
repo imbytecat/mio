@@ -167,24 +167,23 @@ func TestBroken(t *testing.T) {
 	}
 }
 
-func TestAddresses(t *testing.T) {
+func TestSameCountries(t *testing.T) {
 	const release = "https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/"
 	for name, tc := range map[string]struct {
-		in   Addresses
-		mmdb string
-		same bool
+		geoip, mmdb string
+		same        bool
 	}{
-		"none":               {nil, release + "geoip.metadb", true},
-		"same release":       {Addresses{"mmdb": release + "country.mmdb"}, release + "country.mmdb", true},
-		"another mmdb":       {Addresses{"mmdb": "https://a.test/country.mmdb"}, "https://a.test/country.mmdb", false},
-		"files of their own": {Addresses{"mmdb": "https://a.test/a", "geoip": "https://b.test/b"}, "https://a.test/a", true},
+		"none":               {Default("geoip"), Default("mmdb"), true},
+		"same release":       {Default("geoip"), release + "country.mmdb", true},
+		"another mmdb":       {Default("geoip"), "https://a.test/country.mmdb", false},
+		"files of their own": {"https://b.test/b", "https://a.test/a", true},
 	} {
-		if got := tc.in.URL("mmdb"); got != tc.mmdb || tc.in.SameCountries() != tc.same {
-			t.Errorf("%s: %s %v", name, got, tc.in.SameCountries())
+		if got := SameCountries(tc.geoip, tc.mmdb); got != tc.same {
+			t.Errorf("%s: %v", name, got)
 		}
 	}
 	for _, name := range Names {
-		if Addresses(nil).URL(name) == "" {
+		if Default(name) == "" {
 			t.Errorf("no address for %s", name)
 		}
 	}

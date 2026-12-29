@@ -4,7 +4,6 @@
 package geo
 
 import (
-	"cmp"
 	"net/netip"
 	"path"
 	"strings"
@@ -24,18 +23,15 @@ var defaults = map[string]string{
 	"asn":     "https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/GeoLite2-ASN.mmdb",
 }
 
-// Addresses are the places the databases come from, by name. The others come
-// from where they do by default.
-type Addresses map[string]string
-
-func (a Addresses) URL(name string) string { return cmp.Or(a[name], defaults[name]) }
+// Default is the address a database comes from unless someone picks another.
+func Default(name string) string { return defaults[name] }
 
 // SameCountries reports whether the mmdb file, which Mio cannot read, has the
-// categories of geoip.dat. Files that come together do, and whoever picks a
-// geoip.dat picks one that goes with the other file.
-func (a Addresses) SameCountries() bool {
-	ip := a.URL("geoip")
-	return ip != defaults["geoip"] || path.Dir(a.URL("mmdb")) == path.Dir(ip)
+// categories of geoip.dat, going by where the two come from. Files that come
+// together do, and whoever picks a geoip.dat picks one that goes with the other
+// file.
+func SameCountries(geoip, mmdb string) bool {
+	return geoip != defaults["geoip"] || path.Dir(mmdb) == path.Dir(geoip)
 }
 
 // local are the addresses networks use for themselves, by the code GEOIP

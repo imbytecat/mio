@@ -12,6 +12,7 @@ import (
 
 	v1 "github.com/imbytecat/mio/gen/mio/v1"
 	"github.com/imbytecat/mio/internal/auth"
+	"github.com/imbytecat/mio/internal/source"
 )
 
 // What tools answer leaves out the links of subscriptions and the secrets of
@@ -27,7 +28,25 @@ type profileState struct {
 	Errors      int    `json:"published_errors"`
 	Warnings    int    `json:"published_warnings"`
 	Devices     int32  `json:"devices"`
+	Usage       string `json:"usage_from,omitempty"`
 	Updated     string `json:"updated_at"`
+}
+
+// Whose traffic and expiry the clients of a profile show, unless it is that of
+// a single subscription.
+const (
+	usageFirst = "auto"
+	usageSum   = "sum"
+)
+
+func usageOf(choice *v1.UsageChoice) string {
+	switch {
+	case choice.GetSum():
+		return usageSum
+	case choice.GetSourceId() != "":
+		return source.Ref(choice.GetSourceId())
+	}
+	return usageFirst
 }
 
 type profileList struct {
@@ -56,6 +75,9 @@ func (t *tools) listProfiles(ctx context.Context, key auth.MCPKey, _ struct{}) (
 	for _, p := range list {
 		item := profileState{ID: p.Id, Name: p.Name, Revision: p.DraftRev, Unpublished: p.Dirty, Published: p.Published.GetNumber(),
 			Devices: p.Devices, Updated: moment(p.Updated)}
+		if t.access.Allows(auth.MCPRead) {
+			item.Usage = usageOf(p.Usage)
+		}
 		for _, of := range found.Profiles {
 			if of.ProfileId != p.Id {
 				continue
@@ -187,17 +209,18 @@ func (t *tools) listVersions(ctx context.Context, key auth.MCPKey, in profileArg
 
 type createArg struct {
 	Name     string   `json:"name" jsonschema:"新配置的名称"`
-	Template string   `json:"template,omitempty" jsonschema:"使用的模板。minimal：国内直连，其余使用代理，节点按地区分组。recommended：AI、流媒体、支付和游戏等服务分别选择出口。blank：只有一个策略组和一条默认规则"`
+	Template string   `json:"template,omitempty" jsonschema:"使用的模板。minimal：国内直连，其余使用代理，节点按地区分组。recommended：AI、流媒体、支付和游戏等服务分别选择出口。blank：只有一个策略组和一条 MATCH 规则"`
 	Sources  []string `json:"sources,omitempty" jsonschema:"使用模板时加入的节点来源，填 mio_list_library 或 mio_save_source 返回的 ref"`
 	YAML     string   `json:"yaml,omitempty" jsonschema:"现成的 Mihomo 配置。写在里面的订阅、节点和规则集会移到节点库和规则库"`
+	URL      string   `json:"url,omitempty" jsonschema:"现成的 Mihomo 配置的下载地址，只能是公网地址。只下载一次，内容的处理和 yaml 相同"`
 	CopyFrom string   `json:"copy_from,omitempty" jsonschema:"复制另一份配置的草稿，填它的名称或 ID"`
 }
 
 func (t *tools) createProfile(ctx context.Context, key auth.MCPKey, in createArg) (report, error) {
 	req := &v1.CreateProfileRequest{Name: in.Name}
-	given := 0
+	inputs := 0
 	if in.Template != "" {
-		given++
+		inputs++
 		template := &v1.TemplateSelection{Id: in.Template}
 		for _, ref := range in.Sources {
 			src, err := t.source(ctx, key, ref)
@@ -211,19 +234,23 @@ func (t *tools) createProfile(ctx context.Context, key auth.MCPKey, in createArg
 		return report{}, errors.New("sources 只能和 template 一起使用")
 	}
 	if in.YAML != "" {
-		given++
+		inputs++
 		req.Input = &v1.CreateProfileRequest_Yaml{Yaml: in.YAML}
 	}
+	if in.URL != "" {
+		inputs++
+		req.Input = &v1.CreateProfileRequest_Url{Url: in.URL}
+	}
 	if in.CopyFrom != "" {
-		given++
+		inputs++
 		from, err := t.find(ctx, key, in.CopyFrom)
 		if err != nil {
 			return report{}, err
 		}
 		req.Input = &v1.CreateProfileRequest_CopyFrom{CopyFrom: from.Id}
 	}
-	if given != 1 {
-		return report{}, errors.New("请在 template、yaml 和 copy_from 中填写一项")
+	if inputs != 1 {
+		return report{}, errors.New("请在 template、yaml、url 和 copy_from 中填写一项")
 	}
 	reply, err := t.profiles.CreateProfile(ctx, req)
 	if err != nil {
@@ -233,23 +260,60 @@ func (t *tools) createProfile(ctx context.Context, key auth.MCPKey, in createArg
 	return t.report(ctx, edition{Profile: p.Info.Name, Revision: p.Info.DraftRev, info: p.Info, text: p.Draft}, false)
 }
 
-type renameArg struct {
+type updateArg struct {
 	profileArg
-	Name string `json:"name" jsonschema:"新的名称"`
+	Name  string `json:"name,omitempty" jsonschema:"新的名称"`
+	Usage string `json:"usage_from,omitempty" jsonschema:"客户端显示哪个订阅的流量和到期时间。auto 是首个提供流量信息的订阅，sum 是全部订阅合计，也可以填一个订阅的 ref"`
 }
 
-type renamed struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
+type updated struct {
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	Usage string `json:"usage_from"`
 }
 
-func (t *tools) renameProfile(ctx context.Context, key auth.MCPKey, in renameArg) (renamed, error) {
+// updateProfile changes what a profile has besides its draft. Clients show the
+// usage of one that is published as soon as it changes.
+func (t *tools) updateProfile(ctx context.Context, key auth.MCPKey, in updateArg) (updated, error) {
 	p, err := t.find(ctx, key, in.Profile)
 	if err != nil {
-		return renamed{}, err
+		return updated{}, err
 	}
-	_, err = t.profiles.RenameProfile(ctx, &v1.RenameProfileRequest{Id: p.Id, Name: in.Name})
-	return renamed{p.Id, strings.TrimSpace(in.Name)}, err
+	out, usage := updated{p.Id, p.Name, usageOf(p.Usage)}, &v1.UsageChoice{}
+	switch in.Usage {
+	case "", usageFirst:
+	case usageSum:
+		usage.Choice = &v1.UsageChoice_Sum{Sum: true}
+	default:
+		src, err := t.source(ctx, key, in.Usage)
+		if err != nil {
+			return updated{}, err
+		}
+		if src.Spec.Kind != subscription {
+			return updated{}, fmt.Errorf("“%s”是自建节点，没有流量信息", src.Spec.Name)
+		}
+		usage.Choice = &v1.UsageChoice_SourceId{SourceId: src.Id}
+	}
+	renames, shows := in.Name != "" && in.Name != p.Name, in.Usage != "" && in.Usage != out.Usage
+	switch {
+	case !renames && !shows:
+		return updated{}, errUnchanged
+	case shows && p.Published != nil && !t.access.Allows(auth.MCPPublish):
+		return updated{}, fmt.Errorf("“%s”已经发布，修改 usage_from 会直接影响设备。这个密钥不能发布，请用户在面板中修改", p.Name)
+	}
+	if renames {
+		if _, err := t.profiles.RenameProfile(ctx, &v1.RenameProfileRequest{Id: p.Id, Name: in.Name}); err != nil {
+			return updated{}, err
+		}
+		out.Name = strings.TrimSpace(in.Name)
+	}
+	if shows {
+		if _, err := t.profiles.SetProfileUsage(ctx, &v1.SetProfileUsageRequest{Id: p.Id, Usage: usage}); err != nil {
+			return updated{}, err
+		}
+		out.Usage = in.Usage
+	}
+	return out, nil
 }
 
 type deleteProfileArg struct {

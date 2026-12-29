@@ -1,12 +1,16 @@
 package agent
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"net/url"
 	"slices"
 	"strings"
+	"time"
+
+	"google.golang.org/protobuf/proto"
 
 	v1 "github.com/imbytecat/mio/gen/mio/v1"
 	"github.com/imbytecat/mio/internal/auth"
@@ -23,16 +27,19 @@ import (
 // entry is something in the library. Where it is downloaded from stays out,
 // as the link of a subscription is as good as a password.
 type entry struct {
-	Ref    string `json:"ref"`
+	// Ref is missing for what a dry run would add.
+	Ref    string `json:"ref,omitempty"`
 	Name   string `json:"name"`
 	Kind   string `json:"kind"`
 	Note   string `json:"note,omitempty"`
 	Status string `json:"status"`
-	// Error is why the last download failed.
-	Error string `json:"error,omitempty"`
-	// Count is how many nodes or rules there are, Skipped how many lines are
-	// none, or none that can be used.
-	Count   int32  `json:"count"`
+	// Refreshing says that it is being downloaded, Error why the last download
+	// failed.
+	Refreshing bool   `json:"refreshing,omitempty"`
+	Error      string `json:"error,omitempty"`
+	// Count is how many nodes, rules or categories there are, Skipped how many
+	// lines are none, or none that can be used.
+	Count   *int32 `json:"count,omitempty"`
 	Skipped int32  `json:"skipped,omitempty"`
 	Updated string `json:"updated_at"`
 	// What a subscription says of itself.
@@ -40,12 +47,12 @@ type entry struct {
 	Total   int64  `json:"total_bytes,omitempty"`
 	Expires string `json:"expires_at,omitempty"`
 	// Users are the profiles that use it.
-	Users []string `json:"used_by"`
+	Users []string `json:"used_by,omitzero"`
 }
 
 func entryOf(ref, name, kind string, changed int64, st *v1.SourceState, users []string) entry {
-	out := entry{Ref: ref, Name: name, Kind: kind, Error: st.Error, Count: st.Count, Skipped: st.Skipped, Updated: moment(changed), Users: users,
-		Status: strings.ToLower(strings.TrimPrefix(st.Status.String(), "SOURCE_STATUS_"))}
+	out := entry{Ref: ref, Name: name, Kind: kind, Refreshing: st.Refreshing, Error: st.Error, Count: &st.Count, Skipped: st.Skipped,
+		Updated: moment(changed), Users: users, Status: word(st.Status, "SOURCE_STATUS_")}
 	if st.Status != v1.SourceStatus_SOURCE_STATUS_LOCAL {
 		out.Updated = moment(st.Fetched)
 	}
@@ -55,22 +62,37 @@ func entryOf(ref, name, kind string, changed int64, st *v1.SourceState, users []
 	return out
 }
 
+const (
+	subscription = v1.SourceKind_SOURCE_KIND_SUBSCRIPTION
+	ownNodes     = v1.SourceKind_SOURCE_KIND_NODES
+	remoteSet    = v1.RuleSetKind_RULE_SET_KIND_REMOTE
+	manualSet    = v1.RuleSetKind_RULE_SET_KIND_MANUAL
+)
+
 func sourceEntry(src *v1.Source) entry {
 	kind := source.Nodes
-	if src.Spec.Kind == v1.SourceKind_SOURCE_KIND_SUBSCRIPTION {
+	if src.Spec.Kind == subscription {
 		kind = source.Subscription
 	}
-	return entryOf(source.Ref(src.Id), src.Spec.Name, string(kind), src.Updated, src.State, src.Users)
+	return entryOf(refTo(src.Id, source.Ref), src.Spec.Name, string(kind), src.Updated, src.State, src.Users)
 }
 
 func setEntry(set *v1.RuleSet) entry {
 	kind := ruleset.Manual
-	if set.Spec.Kind == v1.RuleSetKind_RULE_SET_KIND_REMOTE {
+	if set.Spec.Kind == remoteSet {
 		kind = ruleset.Remote
 	}
-	out := entryOf(ruleset.Ref(set.Id), set.Spec.Name, string(kind), set.Updated, set.State, set.Users)
+	out := entryOf(refTo(set.Id, ruleset.Ref), set.Spec.Name, string(kind), set.Updated, set.State, set.Users)
 	out.Note = set.Spec.Note
 	return out
+}
+
+// refTo is the ref of an entry, "" for one that is not in the library.
+func refTo(id string, ref func(id string) string) string {
+	if id == "" {
+		return ""
+	}
+	return ref(id)
 }
 
 // known are the entries a key may know of, each with the profiles among its
@@ -111,8 +133,9 @@ func (t *tools) told(ctx context.Context, key auth.MCPKey, list ...entry) ([]ent
 }
 
 type library struct {
-	Sources  []entry `json:"sources"`
-	RuleSets []entry `json:"rule_sets"`
+	Sources  []entry       `json:"sources"`
+	RuleSets []entry       `json:"rule_sets"`
+	Geo      []geoDatabase `json:"geo_databases"`
 }
 
 func (t *tools) listLibrary(ctx context.Context, key auth.MCPKey, _ struct{}) (library, error) {
@@ -120,11 +143,14 @@ func (t *tools) listLibrary(ctx context.Context, key auth.MCPKey, _ struct{}) (l
 	if err != nil {
 		return library{}, err
 	}
-	out := library{mapSlice(sources, sourceEntry), mapSlice(sets, setEntry)}
+	out := library{Sources: mapSlice(sources, sourceEntry), RuleSets: mapSlice(sets, setEntry)}
 	if out.Sources, err = t.told(ctx, key, out.Sources...); err != nil {
 		return library{}, err
 	}
-	out.RuleSets, err = t.told(ctx, key, out.RuleSets...)
+	if out.RuleSets, err = t.told(ctx, key, out.RuleSets...); err != nil {
+		return library{}, err
+	}
+	out.Geo, err = t.geoDatabases(ctx)
 	return out, err
 }
 
@@ -149,6 +175,9 @@ func (t *tools) lookup(ctx context.Context, key auth.MCPKey, ref string) (*v1.So
 	if i := slices.IndexFunc(sets, func(set *v1.RuleSet) bool { return ruleset.Ref(set.Id) == ref }); i >= 0 {
 		return nil, sets[i], nil
 	}
+	if geoNames[ref] != "" {
+		return nil, nil, fmt.Errorf("“%s”是 GEO 数据库，不能这样修改或删除", ref)
+	}
 	return nil, nil, errNoEntry(ref)
 }
 
@@ -170,17 +199,26 @@ func (t *tools) ruleSet(ctx context.Context, key auth.MCPKey, ref string) (*v1.R
 
 type getEntryArg struct {
 	refArg
-	Query string `json:"query,omitempty" jsonschema:"只返回含有这段文字的节点或规则"`
+	Query string `json:"query,omitempty" jsonschema:"只返回含有这段文字的节点、规则或分类"`
 	Limit int    `json:"limit,omitempty" jsonschema:"最多返回多少个，默认 100，最多 1000"`
 }
 
+const usualItems = 100
+
 type entryContent struct {
 	entry
-	// Matches is how many nodes or rules the query finds.
-	Matches int         `json:"matches"`
-	Nodes   []entryNode `json:"nodes,omitempty"`
-	Rules   []string    `json:"rules,omitempty"`
-	Reasons []skipped   `json:"skip_reasons,omitempty"`
+	// Settings are those of a source, Hidden the names of the others that are
+	// set.
+	Settings sourceSettings `json:"settings,omitzero"`
+	Hidden   []string       `json:"hidden_settings,omitempty"`
+	// Interval is that of a rule set.
+	Interval int32 `json:"interval,omitempty"`
+	// Matches is how many nodes, rules or categories the query finds.
+	Matches    *int        `json:"matches,omitempty"`
+	Nodes      []entryNode `json:"nodes,omitempty"`
+	Rules      []string    `json:"rules,omitempty"`
+	Categories []string    `json:"categories,omitempty"`
+	Reasons    []skipped   `json:"skip_reasons,omitempty"`
 }
 
 type entryNode struct {
@@ -191,15 +229,21 @@ type entryNode struct {
 	UDP    bool   `json:"udp"`
 	// Original is its name before the source gave it another.
 	Original string `json:"original_name,omitempty"`
-	// Excluded is the setting of the source that leaves it out.
+	// Excluded is the setting of the source that leaves it out, or that it is
+	// disabled.
 	Excluded string `json:"excluded_by,omitempty"`
+	// Settings are those of a node that is written in Mio, Hidden the names of
+	// the others it has.
+	Settings map[string]any `json:"settings,omitempty"`
+	Hidden   []string       `json:"hidden_settings,omitempty"`
 }
 
 var exclusions = map[v1.DropReason]string{
-	v1.DropReason_DROP_REASON_TYPE:    "exclude-type",
-	v1.DropReason_DROP_REASON_EXCLUDE: "exclude-filter",
-	v1.DropReason_DROP_REASON_FILTER:  "filter",
-	v1.DropReason_DROP_REASON_DIALER:  "dialer-proxy",
+	v1.DropReason_DROP_REASON_TYPE:     "exclude-type",
+	v1.DropReason_DROP_REASON_EXCLUDE:  "exclude-filter",
+	v1.DropReason_DROP_REASON_FILTER:   "filter",
+	v1.DropReason_DROP_REASON_DIALER:   "dialer-proxy",
+	v1.DropReason_DROP_REASON_DISABLED: node.Disabled,
 }
 
 type skipped struct {
@@ -211,52 +255,111 @@ type skipped struct {
 }
 
 func (t *tools) getEntry(ctx context.Context, key auth.MCPKey, in getEntryArg) (entryContent, error) {
-	limit, err := limited(in.Limit, 100, 1000)
+	limit, err := limited(in.Limit, usualItems, 1000)
 	if err != nil {
 		return entryContent{}, err
+	}
+	if geoNames[in.Ref] != "" {
+		return t.geoContent(ctx, in.Ref, in.Query, limit)
 	}
 	src, set, err := t.lookup(ctx, key, in.Ref)
+	switch {
+	case err != nil:
+		return entryContent{}, err
+	case src != nil:
+		return t.sourceContent(ctx, key, src, in.Query, limit)
+	}
+	return t.setContent(ctx, key, set, in.Query, limit)
+}
+
+// preview reads what a source has, or would have.
+func (t *tools) preview(ctx context.Context, id string, spec *v1.SourceSpec) (*v1.PreviewSourceResponse, error) {
+	return settled(ctx, func(ctx context.Context) (*v1.PreviewSourceResponse, error) {
+		return t.sources.PreviewSource(ctx, &v1.PreviewSourceRequest{Id: id, Spec: spec})
+	})
+}
+
+// sourceContent tells what is in a source. One without a state is not saved.
+func (t *tools) sourceContent(ctx context.Context, key auth.MCPKey, src *v1.Source, query string, limit int) (entryContent, error) {
+	reply, err := t.preview(ctx, src.Id, src.Spec)
 	if err != nil {
 		return entryContent{}, err
 	}
-	var out entryContent
-	if src != nil {
-		out.entry = sourceEntry(src)
-		reply, err := t.sources.PreviewSource(ctx, &v1.PreviewSourceRequest{Id: src.Id, Spec: src.Spec})
-		if err != nil {
-			return entryContent{}, err
+	if st := src.State.GetStatus(); st == v1.SourceStatus_SOURCE_STATUS_UNSPECIFIED || st == v1.SourceStatus_SOURCE_STATUS_PENDING {
+		if src.State = reply.State; src.Spec.Disabled {
+			src.State.Status = v1.SourceStatus_SOURCE_STATUS_DISABLED
 		}
-		query := strings.ToLower(strings.TrimSpace(in.Query))
-		for _, p := range reply.Nodes {
-			if n := p.Node; strings.Contains(strings.ToLower(n.Name+"\n"+n.Original), query) {
-				if out.Matches++; out.Matches <= limit {
-					out.Nodes = append(out.Nodes, entryNode{n.Name, n.Type, n.Server, n.Port, n.Udp, n.Original, exclusions[p.Dropped]})
-				}
-			}
-		}
-		for _, sk := range reply.Skipped {
-			i := slices.IndexFunc(out.Reasons, func(r skipped) bool { return r.Reason == sk.Reason })
-			if i < 0 {
-				i = len(out.Reasons)
-				out.Reasons = append(out.Reasons, skipped{Reason: sk.Reason})
-			}
-			out.Reasons[i].Count++
-		}
-	} else {
-		out.entry = setEntry(set)
-		reply, err := t.sets.PreviewRuleSet(ctx, &v1.PreviewRuleSetRequest{Id: set.Id, Spec: set.Spec, Query: in.Query})
-		if err != nil {
-			return entryContent{}, err
-		}
-		out.Matches = int(reply.Matched)
-		out.Rules = mapSlice(reply.Entries[:min(len(reply.Entries), limit)], (*v1.RuleSetEntry).GetRule)
-		out.Reasons = mapSlice(reply.Skipped, func(sk *v1.SkippedRules) skipped {
-			return skipped{sk.Reason, sk.Count, sk.Lines[:min(len(sk.Lines), 3)]}
-		})
 	}
-	list, err := t.told(ctx, key, out.entry)
-	out.entry = list[0]
+	out := entryContent{entry: sourceEntry(src), Matches: new(0)}
+	out.Settings, out.Hidden = settingsOf(src.Spec)
+	var own []node.Node
+	if src.Spec.Kind == ownNodes {
+		read, _ := node.ParseList(src.Spec.Nodes)
+		own = read.Nodes
+	}
+	query = strings.ToLower(strings.TrimSpace(query))
+	for _, p := range reply.Nodes {
+		n := p.Node
+		if !strings.Contains(strings.ToLower(n.Name+"\n"+n.Original), query) {
+			continue
+		}
+		if *out.Matches++; *out.Matches > limit {
+			continue
+		}
+		item := entryNode{Name: n.Name, Type: n.Type, Server: n.Server, Port: n.Port, UDP: n.Udp, Original: n.Original, Excluded: exclusions[p.Dropped]}
+		if int(p.Index) < len(own) {
+			item.Settings, item.Hidden = node.Open(own[p.Index])
+		}
+		out.Nodes = append(out.Nodes, item)
+	}
+	for _, sk := range reply.Skipped {
+		i := slices.IndexFunc(out.Reasons, func(r skipped) bool { return r.Reason == sk.Reason })
+		if i < 0 {
+			i = len(out.Reasons)
+			out.Reasons = append(out.Reasons, skipped{Reason: sk.Reason})
+		}
+		out.Reasons[i].Count++
+	}
+	out.entry, err = t.tell(ctx, key, out.entry)
 	return out, err
+}
+
+// setContent tells what is in a rule set, as sourceContent does.
+func (t *tools) setContent(ctx context.Context, key auth.MCPKey, set *v1.RuleSet, query string, limit int) (entryContent, error) {
+	reply, err := settled(ctx, func(ctx context.Context) (*v1.PreviewRuleSetResponse, error) {
+		return t.sets.PreviewRuleSet(ctx, &v1.PreviewRuleSetRequest{Id: set.Id, Spec: set.Spec, Query: query})
+	})
+	if err != nil {
+		return entryContent{}, err
+	}
+	if st := set.State.GetStatus(); st == v1.SourceStatus_SOURCE_STATUS_UNSPECIFIED || st == v1.SourceStatus_SOURCE_STATUS_PENDING {
+		set.State = reply.State
+	}
+	out := entryContent{entry: setEntry(set), Interval: set.Spec.IntervalSeconds, Matches: new(int(reply.Matched)),
+		Rules: mapSlice(reply.Entries[:min(len(reply.Entries), limit)], (*v1.RuleSetEntry).GetRule),
+		Reasons: mapSlice(reply.Skipped, func(sk *v1.SkippedRules) skipped {
+			return skipped{sk.Reason, sk.Count, sk.Lines[:min(len(sk.Lines), 3)]}
+		})}
+	out.entry, err = t.tell(ctx, key, out.entry)
+	return out, err
+}
+
+// settled asks for something until it is downloaded, or it takes too long.
+func settled[T interface{ GetState() *v1.SourceState }](ctx context.Context, ask func(ctx context.Context) (T, error)) (T, error) {
+	late := time.After(waiting)
+	for {
+		reply, err := ask(ctx)
+		if err != nil || reply.GetState().GetStatus() != v1.SourceStatus_SOURCE_STATUS_PENDING {
+			return reply, err
+		}
+		select {
+		case <-late:
+			return reply, nil
+		case <-ctx.Done():
+			return reply, ctx.Err()
+		case <-time.After(200 * time.Millisecond):
+		}
+	}
 }
 
 // creates refuses to add something that no profile uses to a key for a single
@@ -268,8 +371,9 @@ func (t *tools) creates() error {
 	return nil
 }
 
-// changes refuses to change an entry that others use, or devices already get.
-func (t *tools) changes(ctx context.Context, key auth.MCPKey, id, name string, users []string) error {
+// changes refuses to change an entry that others use, or, unless that is of no
+// consequence to devices, one that they get already.
+func (t *tools) changes(ctx context.Context, key auth.MCPKey, id, name string, users []string, harmless bool) error {
 	list, err := t.visible(ctx, key)
 	if err != nil {
 		return err
@@ -279,7 +383,7 @@ func (t *tools) changes(ctx context.Context, key auth.MCPKey, id, name string, u
 		if i < 0 {
 			return fmt.Errorf("其他配置也在使用“%s”，这个密钥只能访问一份配置，请用户在面板中修改", name)
 		}
-		if t.access.Allows(auth.MCPPublish) {
+		if harmless || t.access.Allows(auth.MCPPublish) {
 			continue
 		}
 		reply, err := t.profiles.GetProfile(ctx, &v1.GetProfileRequest{Id: list[i].Id})
@@ -296,55 +400,142 @@ func (t *tools) changes(ctx context.Context, key auth.MCPKey, id, name string, u
 var errUnchanged = errors.New("没有要修改的内容")
 
 type saveSourceArg struct {
-	Ref    string     `json:"ref,omitempty" jsonschema:"要修改的来源的 ref，省略时新建"`
-	Name   string     `json:"name,omitempty" jsonschema:"名称，新建时必填"`
-	URL    string     `json:"url,omitempty" jsonschema:"订阅链接，只能是公网地址"`
-	Add    []string   `json:"add_nodes,omitempty" jsonschema:"要加入的自建节点，每一项是分享链接或 YAML 格式的节点"`
-	Change []nodeEdit `json:"change_nodes,omitempty" jsonschema:"要修改的自建节点，不需要知道没有修改的参数，例如密码"`
-	Remove []string   `json:"remove_nodes,omitempty" jsonschema:"要删除的自建节点的名称。先删除再加入，因此可以同时加入同名的节点来替换它"`
+	Ref      string         `json:"ref,omitempty" jsonschema:"要修改的来源的 ref，省略时新建"`
+	Name     string         `json:"name,omitempty" jsonschema:"来源的名称，新建时必填"`
+	Off      *bool          `json:"disabled,omitempty" jsonschema:"true 停用来源，使用它的配置暂时没有它的节点。false 重新启用"`
+	URL      string         `json:"url,omitempty" jsonschema:"订阅链接，只能是公网地址"`
+	Settings sourceSettings `json:"settings,omitzero" jsonschema:"来源的设置，对使用它的所有配置生效。没有写的保持不变，null 表示去掉。interval、proxy 和 header 只有订阅才有"`
+	Add      []string       `json:"add_nodes,omitempty" jsonschema:"要加入的自建节点，每一项是分享链接或 YAML 格式的节点"`
+	Change   []nodeEdit     `json:"change_nodes,omitempty" jsonschema:"要修改的节点，不需要知道没有修改的参数，例如密码。订阅中的节点只能停用或重新启用"`
+	Remove   []string       `json:"remove_nodes,omitempty" jsonschema:"要删除的自建节点的名称。先删除再加入，因此可以同时加入同名的节点来替换它"`
+	Order    []string       `json:"node_order,omitempty" jsonschema:"要排到最前面的自建节点的名称，其余的跟在后面，顺序不变"`
+	previewArg
+}
+
+type previewArg struct {
+	DryRun bool `json:"dry_run,omitempty" jsonschema:"设为 true 时只返回修改后的内容，不保存"`
 }
 
 type nodeEdit struct {
-	Name string         `json:"name" jsonschema:"节点现在的名称"`
-	Set  map[string]any `json:"set" jsonschema:"要修改的参数，例如 {port: 8443}。null 表示去掉这个参数，没有写的保持不变"`
+	Name string         `json:"name" jsonschema:"节点现在的名称，有 original_name 时填 original_name"`
+	Set  map[string]any `json:"set" jsonschema:"要修改的参数，例如 {name: 新名称, port: 8443}。{disabled: true} 停用节点，{disabled: false} 重新启用。null 表示去掉这个参数，没有写的保持不变"`
 }
 
-func (t *tools) saveSource(ctx context.Context, key auth.MCPKey, in saveSourceArg) (entry, error) {
-	const subscription, nodes = v1.SourceKind_SOURCE_KIND_SUBSCRIPTION, v1.SourceKind_SOURCE_KIND_NODES
+// savedEntry is what became of an entry, or everything there would be in it.
+type savedEntry struct {
+	entryContent
+	Saved bool `json:"saved"`
+}
+
+func (t *tools) saveSource(ctx context.Context, key auth.MCPKey, in saveSourceArg) (savedEntry, error) {
 	var old *v1.Source
-	spec := &v1.SourceSpec{Kind: nodes}
-	if in.Ref == "" {
+	spec := &v1.SourceSpec{Kind: ownNodes}
+	if in.Ref != "" {
+		var err error
+		if old, err = t.source(ctx, key, in.Ref); err != nil {
+			return savedEntry{}, err
+		}
+		spec = proto.CloneOf(old.Spec)
+	} else {
 		if err := t.creates(); err != nil {
-			return entry{}, err
+			return savedEntry{}, err
 		}
 		if (in.URL == "") == (len(in.Add) == 0) {
-			return entry{}, errors.New("新建来源时，请在 url 和 add_nodes 中填写一项")
+			return savedEntry{}, errors.New("新建来源时，请在 url 和 add_nodes 中填写一项")
 		}
 		if in.URL != "" {
 			// What is left out is news from the service.
 			spec.Kind, spec.ExcludeFilter = subscription, node.Notices
 		}
-	} else {
-		var err error
-		if old, err = t.source(ctx, key, in.Ref); err != nil {
-			return entry{}, err
-		}
-		spec = old.Spec
-		changesNodes := len(in.Add)+len(in.Change)+len(in.Remove) > 0
-		switch {
-		case in.Name == "" && in.URL == "" && !changesNodes:
-			return entry{}, errUnchanged
-		case in.URL != "" && spec.Kind != subscription:
-			return entry{}, fmt.Errorf("“%s”是自建节点，没有订阅链接", spec.Name)
-		case changesNodes && spec.Kind != nodes:
-			return entry{}, fmt.Errorf("“%s”是订阅，不能修改其中的节点。可以用 exclude-filter 排除节点，或者新建自建节点", spec.Name)
-		}
-		if err := t.changes(ctx, key, old.Id, spec.Name, old.Users); err != nil {
-			return entry{}, err
+	}
+	if err := in.change(spec); err != nil {
+		return savedEntry{}, err
+	}
+	if spec.Kind == subscription && len(in.Change) > 0 {
+		if err := t.switchNodes(ctx, old.GetId(), spec, in.Change); err != nil {
+			return savedEntry{}, err
 		}
 	}
-	if in.Name != "" {
-		spec.Name = in.Name
+	if old != nil {
+		if proto.Equal(spec, old.Spec) {
+			return savedEntry{}, errUnchanged
+		}
+		if err := t.changes(ctx, key, old.Id, old.Spec.Name, old.Users, in.DryRun || proto.Equal(nodesOf(spec), nodesOf(old.Spec))); err != nil {
+			return savedEntry{}, err
+		}
+	}
+	src, err := t.putSource(ctx, old, spec, in.DryRun)
+	if err != nil {
+		return savedEntry{}, err
+	}
+	if in.DryRun {
+		would, err := t.sourceContent(ctx, key, &v1.Source{Id: old.GetId(), Spec: spec, Updated: old.GetUpdated(), Users: old.GetUsers()}, "", usualItems)
+		return savedEntry{entryContent: would}, err
+	}
+	if in.URL != "" || in.Settings.Proxy.set || in.Settings.Header.set {
+		// It comes another way than before, so there is something to wait for.
+		reply, err := t.sources.RefreshSource(ctx, &v1.RefreshSourceRequest{Id: src.Id})
+		if err != nil {
+			return savedEntry{}, err
+		}
+		src = reply.Source
+	}
+	is, err := t.tell(ctx, key, sourceEntry(src))
+	return savedEntry{entryContent{entry: is}, true}, err
+}
+
+// switchNodes has a subscription do without some of its nodes, or with them
+// again. That is all there is to change about them.
+func (t *tools) switchNodes(ctx context.Context, id string, spec *v1.SourceSpec, edits []nodeEdit) error {
+	has, err := t.preview(ctx, id, spec)
+	if err != nil {
+		return err
+	}
+	if len(has.Nodes) == 0 {
+		return fmt.Errorf("“%s”还没有下载成功，暂时不能停用其中的节点", spec.Name)
+	}
+	for _, e := range edits {
+		off, ok := e.switches()
+		if !ok {
+			return fmt.Errorf("“%s”是订阅，其中的节点只能停用或重新启用，例如 {disabled: true}。要统一修改名称和参数，请用 settings 中的 override", spec.Name)
+		}
+		i := slices.IndexFunc(has.Nodes, func(p *v1.PreviewNode) bool { return originalName(p.Node) == e.Name })
+		if i < 0 {
+			return fmt.Errorf("没有名为“%s”的节点", e.Name)
+		}
+		if by := exclusions[has.Nodes[i].Dropped]; !off && by != "" && by != node.Disabled {
+			return fmt.Errorf("节点“%s”是被 %s 排除的，请修改 settings 中的这项设置", e.Name, by)
+		}
+		spec.ExcludeFilter = node.Single(spec.ExcludeFilter, e.Name, off)
+	}
+	return nil
+}
+
+// switches tells whether a node is to be switched off, or on again. It is not
+// ok when anything else is to change.
+func (e nodeEdit) switches() (off, ok bool) {
+	to, has := e.Set[node.Disabled]
+	off, ok = to.(bool)
+	return off, has && len(e.Set) == 1 && (ok || to == nil)
+}
+
+// originalName is what a node is called in its source.
+func originalName(n *v1.Node) string { return cmp.Or(n.Original, n.Name) }
+
+// change gives a source what an agent wants of it.
+func (in saveSourceArg) change(spec *v1.SourceSpec) error {
+	name := cmp.Or(spec.Name, in.Name)
+	switch {
+	case spec.Kind == ownNodes && in.URL != "":
+		return fmt.Errorf("“%s”是自建节点，没有订阅链接", name)
+	case spec.Kind == ownNodes && in.Settings.downloads():
+		return fmt.Errorf("“%s”是自建节点，不需要下载，没有 interval、proxy 和 header 设置", name)
+	case spec.Kind == subscription && len(in.Add)+len(in.Remove)+len(in.Order) > 0:
+		return fmt.Errorf("“%s”是订阅，不能加入、删除或移动其中的节点。可以用 change_nodes 停用节点，或者新建自建节点", name)
+	}
+	spec.Name = cmp.Or(in.Name, spec.Name)
+	if in.Off != nil {
+		spec.Disabled = *in.Off
 	}
 	if in.URL != "" {
 		if hostOf(in.URL) != hostOf(spec.Url) {
@@ -353,29 +544,33 @@ func (t *tools) saveSource(ctx context.Context, key auth.MCPKey, in saveSourceAr
 		}
 		spec.Url = in.URL
 	}
-	if spec.Kind == nodes {
-		var add []node.Node
-		for i, text := range in.Add {
-			read, err := node.ParsePasted(text)
-			if err == nil && len(read.Skipped) > 0 {
-				err = errors.New(read.Skipped[0].Reason)
-			}
-			if err != nil {
-				return entry{}, fmt.Errorf("add_nodes 的第 %d 项：%w", i+1, err)
-			}
-			add = append(add, read.Nodes...)
-		}
-		edits := mapSlice(in.Change, func(e nodeEdit) node.Edit { return node.Edit(e) })
-		var err error
-		if spec.Nodes, err = node.Change(spec.Nodes, in.Remove, edits, add); err != nil {
-			return entry{}, err
-		}
+	if err := in.Settings.change(spec); err != nil || spec.Kind == subscription {
+		return err
 	}
-	src, err := t.putSource(ctx, old, spec, in.URL != "")
-	if err != nil {
-		return entry{}, err
+	to := node.Changes{Without: in.Remove, Edits: mapSlice(in.Change, func(e nodeEdit) node.Edit { return node.Edit(e) }), Order: in.Order}
+	for i, text := range in.Add {
+		read, err := node.ParsePasted(text)
+		if err == nil && len(read.Skipped) > 0 {
+			err = errors.New(read.Skipped[0].Reason)
+		}
+		if err != nil {
+			return fmt.Errorf("add_nodes 的第 %d 项：%w", i+1, err)
+		}
+		to.With = append(to.With, read.Nodes...)
 	}
-	return t.tell(ctx, key, sourceEntry(src))
+	if len(to.Without)+len(to.Edits)+len(to.With)+len(to.Order) == 0 {
+		return nil
+	}
+	var err error
+	spec.Nodes, err = to.Apply(spec.Nodes)
+	return err
+}
+
+// nodesOf is a source with nothing but what its nodes depend on.
+func nodesOf(spec *v1.SourceSpec) *v1.SourceSpec {
+	spec = proto.CloneOf(spec)
+	spec.Name, spec.IntervalSeconds, spec.Proxy = "", 0, ""
+	return spec
 }
 
 func hostOf(address string) string {
@@ -386,26 +581,13 @@ func hostOf(address string) string {
 	return strings.ToLower(u.Scheme + "://" + u.Host)
 }
 
-// putSource saves a source, and waits for what comes from a new link.
-func (t *tools) putSource(ctx context.Context, old *v1.Source, spec *v1.SourceSpec, moved bool) (*v1.Source, error) {
-	var src *v1.Source
+// putSource saves a source. A dry run only fails where that would.
+func (t *tools) putSource(ctx context.Context, old *v1.Source, spec *v1.SourceSpec, dry bool) (*v1.Source, error) {
 	if old == nil {
-		reply, err := t.sources.CreateSource(ctx, &v1.CreateSourceRequest{Spec: spec})
-		if err != nil {
-			return nil, err
-		}
-		src = reply.Source
-	} else {
-		reply, err := t.sources.UpdateSource(ctx, &v1.UpdateSourceRequest{Id: old.Id, Rev: old.Rev, Spec: spec})
-		if err != nil {
-			return nil, err
-		}
-		src = reply.Source
+		reply, err := t.sources.CreateSource(ctx, &v1.CreateSourceRequest{Spec: spec, ValidateOnly: dry})
+		return reply.GetSource(), err
 	}
-	if !moved {
-		return src, nil
-	}
-	reply, err := t.sources.RefreshSource(ctx, &v1.RefreshSourceRequest{Id: src.Id})
+	reply, err := t.sources.UpdateSource(ctx, &v1.UpdateSourceRequest{Id: old.Id, Rev: old.Rev, Spec: spec, ValidateOnly: dry})
 	return reply.GetSource(), err
 }
 
@@ -416,99 +598,120 @@ func (t *tools) tell(ctx context.Context, key auth.MCPKey, e entry) (entry, erro
 }
 
 type saveSetArg struct {
-	Ref    string   `json:"ref,omitempty" jsonschema:"要修改的规则集的 ref，省略时新建"`
-	Name   string   `json:"name,omitempty" jsonschema:"名称，新建时必填，不能包含英文逗号"`
-	Note   string   `json:"note,omitempty" jsonschema:"备注，说明规则集的用途"`
-	URL    string   `json:"url,omitempty" jsonschema:"远程规则集的地址，只能是公网地址。可以是 Mihomo、Surge、sing-box 等格式"`
-	Add    []string `json:"add_rules,omitempty" jsonschema:"要加入自定义规则集的规则，例如 DOMAIN-SUFFIX,example.com，不写出口。已有的规则不会重复加入"`
-	Remove []string `json:"remove_rules,omitempty" jsonschema:"要从自定义规则集中删除的规则"`
+	Ref      string        `json:"ref,omitempty" jsonschema:"要修改的规则集的 ref，省略时新建"`
+	Name     string        `json:"name,omitempty" jsonschema:"名称，新建时必填，不能包含英文逗号"`
+	Note     given[string] `json:"note,omitzero" jsonschema:"备注，说明规则集的用途，null 表示去掉"`
+	URL      string        `json:"url,omitempty" jsonschema:"远程规则集的地址，只能是公网地址。可以是 Mihomo、Surge、sing-box 等格式"`
+	Interval given[int32]  `json:"interval,omitzero" jsonschema:"隔多少秒更新远程规则集，默认 86400"`
+	Add      []string      `json:"add_rules,omitempty" jsonschema:"要加入自定义规则集的规则，例如 DOMAIN-SUFFIX,example.com，不写出口。已有的规则不会重复加入"`
+	Remove   []string      `json:"remove_rules,omitempty" jsonschema:"要从自定义规则集中删除的规则"`
+	previewArg
 }
 
-func (t *tools) saveRuleSet(ctx context.Context, key auth.MCPKey, in saveSetArg) (entry, error) {
-	const remote, manual = v1.RuleSetKind_RULE_SET_KIND_REMOTE, v1.RuleSetKind_RULE_SET_KIND_MANUAL
+func (t *tools) saveRuleSet(ctx context.Context, key auth.MCPKey, in saveSetArg) (savedEntry, error) {
 	var old *v1.RuleSet
-	spec := &v1.RuleSetSpec{Kind: manual}
-	if in.Ref == "" {
-		if err := t.creates(); err != nil {
-			return entry{}, err
-		}
-		if (in.URL == "") == (len(in.Add) == 0) {
-			return entry{}, errors.New("新建规则集时，请在 url 和 add_rules 中填写一项")
-		}
-		if in.URL != "" {
-			spec.Kind = remote
-		}
-	} else {
+	spec := &v1.RuleSetSpec{Kind: manualSet}
+	if in.Ref != "" {
 		var err error
 		if old, err = t.ruleSet(ctx, key, in.Ref); err != nil {
-			return entry{}, err
+			return savedEntry{}, err
 		}
-		spec = old.Spec
-		changesRules := len(in.Add)+len(in.Remove) > 0
-		switch {
-		case in.Name == "" && in.Note == "" && in.URL == "" && !changesRules:
-			return entry{}, errUnchanged
-		case in.URL != "" && spec.Kind != remote:
-			return entry{}, fmt.Errorf("“%s”是自定义规则集，没有下载地址", spec.Name)
-		case changesRules && spec.Kind != manual:
-			return entry{}, fmt.Errorf("“%s”是远程规则集，不能添加或删除其中的规则。可以在草稿中把规则写在引用它的规则前面", spec.Name)
+		spec = proto.CloneOf(old.Spec)
+	} else {
+		if err := t.creates(); err != nil {
+			return savedEntry{}, err
 		}
-		if err := t.changes(ctx, key, old.Id, spec.Name, old.Users); err != nil {
-			return entry{}, err
+		if (in.URL == "") == (len(in.Add) == 0) {
+			return savedEntry{}, errors.New("新建规则集时，请在 url 和 add_rules 中填写一项")
+		}
+		if in.URL != "" {
+			spec.Kind = remoteSet
 		}
 	}
-	if in.Name != "" {
-		spec.Name = in.Name
+	if err := in.change(spec); err != nil {
+		return savedEntry{}, err
 	}
-	if in.Note != "" {
-		spec.Note = in.Note
+	if old != nil {
+		if proto.Equal(spec, old.Spec) {
+			return savedEntry{}, errUnchanged
+		}
+		if err := t.changes(ctx, key, old.Id, old.Spec.Name, old.Users, in.DryRun || proto.Equal(rulesOf(spec), rulesOf(old.Spec))); err != nil {
+			return savedEntry{}, err
+		}
+	}
+	set, err := t.putRuleSet(ctx, old, spec, in.DryRun)
+	if err != nil {
+		return savedEntry{}, err
+	}
+	if in.DryRun {
+		would, err := t.setContent(ctx, key, &v1.RuleSet{Id: old.GetId(), Spec: spec, Updated: old.GetUpdated(), Users: old.GetUsers()}, "", usualItems)
+		return savedEntry{entryContent: would}, err
 	}
 	if in.URL != "" {
-		spec.Url = in.URL
-	}
-	if spec.Kind == manual {
-		var err error
-		if spec.Text, err = ruleset.Change(spec.Text, in.Remove, in.Add); err != nil {
-			return entry{}, err
+		reply, err := t.sets.RefreshRuleSet(ctx, &v1.RefreshRuleSetRequest{Id: set.Id})
+		if err != nil {
+			return savedEntry{}, err
 		}
+		set = reply.RuleSet
 	}
-	set, err := t.putRuleSet(ctx, old, spec, in.URL != "")
-	if err != nil {
-		return entry{}, err
+	is, err := t.tell(ctx, key, setEntry(set))
+	return savedEntry{entryContent{entry: is}, true}, err
+}
+
+// change gives a rule set what an agent wants of it.
+func (in saveSetArg) change(spec *v1.RuleSetSpec) error {
+	name, changesRules := cmp.Or(spec.Name, in.Name), len(in.Add)+len(in.Remove) > 0
+	switch {
+	case spec.Kind == manualSet && (in.URL != "" || in.Interval.set):
+		return fmt.Errorf("“%s”是自定义规则集，没有下载地址，也不需要更新", name)
+	case spec.Kind == remoteSet && changesRules:
+		return fmt.Errorf("“%s”是远程规则集，不能添加或删除其中的规则。可以在草稿中把规则写在引用它的规则前面", name)
 	}
-	return t.tell(ctx, key, setEntry(set))
+	spec.Name = cmp.Or(in.Name, spec.Name)
+	spec.Note = in.Note.or(spec.Note)
+	spec.Url = cmp.Or(in.URL, spec.Url)
+	spec.IntervalSeconds = in.Interval.or(spec.IntervalSeconds)
+	if !changesRules {
+		return nil
+	}
+	var err error
+	spec.Text, err = ruleset.Change(spec.Text, in.Remove, in.Add)
+	return err
+}
+
+// rulesOf is a rule set with nothing but what its rules depend on.
+func rulesOf(spec *v1.RuleSetSpec) *v1.RuleSetSpec {
+	spec = proto.CloneOf(spec)
+	spec.Name, spec.Note, spec.IntervalSeconds = "", "", 0
+	return spec
 }
 
 // putRuleSet saves a rule set as putSource does a source.
-func (t *tools) putRuleSet(ctx context.Context, old *v1.RuleSet, spec *v1.RuleSetSpec, moved bool) (*v1.RuleSet, error) {
-	var set *v1.RuleSet
+func (t *tools) putRuleSet(ctx context.Context, old *v1.RuleSet, spec *v1.RuleSetSpec, dry bool) (*v1.RuleSet, error) {
 	if old == nil {
-		reply, err := t.sets.CreateRuleSet(ctx, &v1.CreateRuleSetRequest{Spec: spec})
-		if err != nil {
-			return nil, err
-		}
-		set = reply.RuleSet
-	} else {
-		reply, err := t.sets.UpdateRuleSet(ctx, &v1.UpdateRuleSetRequest{Id: old.Id, Rev: old.Rev, Spec: spec})
-		if err != nil {
-			return nil, err
-		}
-		set = reply.RuleSet
+		reply, err := t.sets.CreateRuleSet(ctx, &v1.CreateRuleSetRequest{Spec: spec, ValidateOnly: dry})
+		return reply.GetRuleSet(), err
 	}
-	if !moved {
-		return set, nil
-	}
-	reply, err := t.sets.RefreshRuleSet(ctx, &v1.RefreshRuleSetRequest{Id: set.Id})
+	reply, err := t.sets.UpdateRuleSet(ctx, &v1.UpdateRuleSetRequest{Id: old.Id, Rev: old.Rev, Spec: spec, ValidateOnly: dry})
 	return reply.GetRuleSet(), err
 }
 
 func (t *tools) refreshEntry(ctx context.Context, key auth.MCPKey, in refArg) (entry, error) {
+	if geoNames[in.Ref] != "" {
+		if t.single {
+			return entry{}, errors.New("GEO 数据库由所有配置共用，请用户在面板中更新")
+		}
+		db, err := t.refreshGeo(ctx, in.Ref)
+		return db.entry(), err
+	}
 	src, set, err := t.lookup(ctx, key, in.Ref)
 	switch {
 	case err != nil:
 		return entry{}, err
-	case src.GetSpec().GetKind() == v1.SourceKind_SOURCE_KIND_NODES, set.GetSpec().GetKind() == v1.RuleSetKind_RULE_SET_KIND_MANUAL:
+	case src.GetSpec().GetKind() == ownNodes, set.GetSpec().GetKind() == manualSet:
 		return entry{}, errors.New("它直接写在 Mio 中，不需要更新")
+	case src.GetSpec().GetDisabled():
+		return entry{}, errors.New("它已停用，启用后才会更新")
 	case src != nil:
 		reply, err := t.sources.RefreshSource(ctx, &v1.RefreshSourceRequest{Id: src.Id})
 		if err != nil {

@@ -3,6 +3,8 @@ package server
 import (
 	"encoding/json"
 	"io"
+	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -156,6 +158,10 @@ type (
 			Name, Type, Source string
 			UDP                bool
 		}
+		Disabled []struct {
+			Name, Source string
+			By           string `json:"disabled_by"`
+		}
 		Others  []string `json:"other_members"`
 		Missing []string
 	}
@@ -173,17 +179,29 @@ type (
 			UDP                bool
 			Original           string `json:"original_name"`
 			Excluded           string `json:"excluded_by"`
+			Settings           map[string]any
+			Hidden             []string `json:"hidden_settings"`
 		}
-		Rules   []string
-		Reasons []struct {
+		Settings          map[string]any
+		Hidden            []string `json:"hidden_settings"`
+		Interval          int
+		Saved             bool
+		Rules, Categories []string
+		Reasons           []struct {
 			Reason   string
 			Count    int
 			Examples []string
 		} `json:"skip_reasons"`
 	}
+	saidDatabase struct {
+		Ref, Name, Status, Error, URL string
+		Default                       bool `json:"default_url"`
+		Size                          int  `json:"size_bytes"`
+	}
 	saidLibrary struct {
 		Sources  []saidEntry
-		RuleSets []saidEntry `json:"rule_sets"`
+		RuleSets []saidEntry    `json:"rule_sets"`
+		Geo      []saidDatabase `json:"geo_databases"`
 	}
 	saidProfiles struct {
 		Profiles []struct {
@@ -194,6 +212,7 @@ type (
 			Errors    int  `json:"published_errors"`
 			Warnings  int  `json:"published_warnings"`
 			Devices   int
+			Usage     string `json:"usage_from"`
 			Updated   string `json:"updated_at"`
 		}
 	}
@@ -204,25 +223,52 @@ type (
 		Published string `json:"published_at"`
 		Devices   int
 	}
-	saidDevice struct{ ID, Name, Profile, URL, Client, Error string }
+	saidDevice struct {
+		ID, Name, Profile, URL, Client, Error string
+		Visits                                []struct {
+			At, IP, Client, Error string
+			Version               int
+			Database              string `json:"geo_database"`
+		}
+	}
+	saidHead struct {
+		Profile                                  string
+		Revision                                 int64
+		Version, Lines, From, To, Matches, Shown int
+		Sections                                 map[string]int
+		Level                                    string `json:"recorded_level"`
+	}
 )
 
 // config reads a config, and what comes with it.
-func (s session) config(in args) (head struct {
-	Profile                                  string
-	Revision                                 int64
-	Version, Lines, From, To, Matches, Shown int
-	Sections                                 map[string]int
-}, text string) {
+func (s session) config(in args) (saidHead, string) {
 	s.t.Helper()
-	reply := s.call("mio_get_config", in)
+	return s.text("mio_get_config", in)
+}
+
+// text is what a tool gives that answers with a text.
+func (s session) text(name string, in args) (head saidHead, text string) {
+	s.t.Helper()
+	reply := s.call(name, in)
 	if reply.IsError || len(reply.Content) != 2 {
-		s.t.Fatalf("mio_get_config: %d parts, %s", len(reply.Content), textOf(reply.Content[0]))
+		s.t.Fatalf("%s: %d parts, %s", name, len(reply.Content), textOf(reply.Content[0]))
 	}
 	if err := json.Unmarshal([]byte(textOf(reply.Content[0])), &head); err != nil {
 		s.t.Fatal(err)
 	}
 	return head, textOf(reply.Content[1])
+}
+
+// specOf is what the library has under a ref.
+func (f *fixture) specOf(ref string) *v1.SourceSpec {
+	f.t.Helper()
+	for _, src := range call(f, f.ListSources, &v1.ListSourcesRequest{}).Sources {
+		if source.Ref(src.Id) == ref {
+			return src.Spec
+		}
+	}
+	f.t.Fatalf("no %s", ref)
+	return nil
 }
 
 func (f *fixture) profile(id string) *v1.Profile {
@@ -334,8 +380,8 @@ func TestAgentLibrary(t *testing.T) {
 	f.login()
 	used := f.ruleSet(&v1.RuleSetSpec{Name: "广告", Kind: manualSet, Text: "+.ads.example.com\nads.example.net\n# 说明\nUSER-AGENT,x\n"})
 	f.ruleSet(&v1.RuleSetSpec{Name: "私有", Kind: manualSet, Text: "DOMAIN,internal.example.com\n"})
-	f.source(&v1.SourceSpec{Name: "自建", Kind: nodes, Prefix: "自建 ", ExcludeFilter: "乙", Nodes: "- {name: 甲, type: ss, server: secret.example.com, port: 8388, cipher: aes-128-gcm, password: hidden, udp: true}\n" +
-		"- {name: 乙, type: ss, server: secret.example.com, port: 8388, cipher: aes-128-gcm, password: hidden}\n"})
+	f.source(&v1.SourceSpec{Name: "自建", Kind: nodes, Prefix: "自建 ", ExcludeFilter: "乙", Nodes: "- {name: 甲, type: ss, server: secret.example.com, port: 8388, cipher: aes-128-gcm, password: hunter2, udp: true}\n" +
+		"- {name: 乙, type: ss, server: secret.example.com, port: 8388, cipher: aes-128-gcm, password: hunter2}\n"})
 	f.source(&v1.SourceSpec{Name: "机场", Kind: subscription, Url: f.upstream.URL + "/sub2"})
 	p := f.importProfile("Work", "rule-providers:\n  广告: {type: http, url: mio://rulesets/"+used.Id+"}\nrules:\n  - RULE-SET,广告,REJECT\n  - MATCH,DIRECT\n")
 	f.importProfile("Other", "rule-providers:\n  广告: {type: http, url: mio://rulesets/"+used.Id+"}\nrules:\n  - RULE-SET,广告,REJECT\n  - MATCH,DIRECT\n")
@@ -375,7 +421,7 @@ func TestAgentLibrary(t *testing.T) {
 	}
 	for _, v := range []any{all, airport, inside} {
 		text, _ := json.Marshal(v)
-		for _, secret := range []string{"hidden", f.upstream.URL} {
+		for _, secret := range []string{"hunter2", f.upstream.URL} {
 			if strings.Contains(string(text), secret) {
 				t.Errorf("tells %q: %s", secret, text)
 			}
@@ -413,19 +459,9 @@ func TestAgentSavesSources(t *testing.T) {
 	f.login()
 	c := f.agentFor(drafting, "")
 	save := func(in args) saidEntry { t.Helper(); return answer[saidEntry](c, "mio_save_source", in) }
-	specOf := func(ref string) *v1.SourceSpec {
-		t.Helper()
-		for _, src := range call(f, f.ListSources, &v1.ListSourcesRequest{}).Sources {
-			if source.Ref(src.Id) == ref {
-				return src.Spec
-			}
-		}
-		t.Fatalf("no %s", ref)
-		return nil
-	}
 
 	airport := save(args{"name": "机场", "url": publicName + "/sub2"})
-	if airport.Status != "ok" || airport.Count != 2 || airport.Used != 30 || specOf(airport.Ref).ExcludeFilter == "" {
+	if airport.Status != "ok" || airport.Count != 2 || airport.Used != 30 || !airport.Saved || f.specOf(airport.Ref).ExcludeFilter == "" {
 		t.Errorf("subscription: %+v", airport)
 	}
 	// Whatever becomes of a new link, the agent is told.
@@ -438,16 +474,32 @@ func TestAgentSavesSources(t *testing.T) {
 		t.Errorf("nodes: %+v", own)
 	}
 	own = save(args{"ref": own.Ref, "remove_nodes": []string{"甲"}, "add_nodes": []string{"trojan://other@c.example:443#甲"}})
-	if text := specOf(own.Ref).Nodes; own.Count != 2 || !strings.HasPrefix(text, "- { name: 乙, type: ss") || strings.Contains(text, "a.example") || !strings.Contains(text, "c.example") {
+	if text := f.specOf(own.Ref).Nodes; own.Count != 2 || !strings.HasPrefix(text, "- { name: 乙, type: ss") || strings.Contains(text, "a.example") || !strings.Contains(text, "c.example") {
 		t.Errorf("%+v, nodes:\n%s", own, text)
 	}
 	// It does not take the password to move a node to another port.
 	save(args{"ref": own.Ref, "change_nodes": []args{{"name": "甲", "set": args{"port": 8443, "udp": nil}}}})
-	if text := specOf(own.Ref).Nodes; !strings.Contains(text, "server: c.example, port: 8443, ") || !strings.Contains(text, "password: other") {
+	if text := f.specOf(own.Ref).Nodes; !strings.Contains(text, "server: c.example, port: 8443, ") || !strings.Contains(text, "password: other") {
 		t.Errorf("nodes:\n%s", text)
 	}
 	if e := answer[saidEntry](c, "mio_get_library_entry", args{"ref": own.Ref, "query": "甲"}); len(e.Nodes) != 1 || e.Nodes[0].Server != "c.example" || e.Nodes[0].Port != 8443 {
 		t.Errorf("changed: %+v", e)
+	}
+	// It can go for a while instead of for good: one node, or the whole source.
+	off := save(args{"ref": own.Ref, "change_nodes": []args{{"name": "甲", "set": args{"disabled": true}}}})
+	if e := answer[saidEntry](c, "mio_get_library_entry", args{"ref": own.Ref, "query": "甲"}); off.Count != 1 || len(e.Nodes) != 1 || e.Nodes[0].Excluded != "disabled" {
+		t.Errorf("a node that is off: %+v %+v", off, e)
+	}
+	save(args{"ref": own.Ref, "change_nodes": []args{{"name": "甲", "set": args{"disabled": nil}}}})
+	if e := save(args{"ref": own.Ref, "disabled": true}); e.Status != "disabled" || e.Count != 2 {
+		t.Errorf("a source that is off: %+v", e)
+	}
+	if e := save(args{"ref": own.Ref, "disabled": false, "name": "自建"}); e.Status != "local" {
+		t.Errorf("on again: %+v", e)
+	}
+	save(args{"ref": airport.Ref, "disabled": true})
+	if got, want := c.refused("mio_refresh_library_entry", args{"ref": airport.Ref}), "它已停用，启用后才会更新"; got != want {
+		t.Errorf("got %q, want %q", got, want)
 	}
 
 	for want, in := range map[string]args{
@@ -455,7 +507,8 @@ func TestAgentSavesSources(t *testing.T) {
 		"请填写名称":            {"url": publicName + "/sub2"},
 		"没有要修改的内容":         {"ref": own.Ref},
 		"“自建”是自建节点，没有订阅链接": {"ref": own.Ref, "url": publicName + "/sub2"},
-		"“机场二”是订阅，不能修改其中的节点。可以用 exclude-filter 排除节点，或者新建自建节点": {"ref": airport.Ref, "remove_nodes": []string{"HK 01"}},
+		"“自建”是自建节点，不需要下载，没有 interval、proxy 和 header 设置":           {"ref": own.Ref, "settings": args{"interval": 7200}},
+		"“机场二”是订阅，不能加入、删除或移动其中的节点。可以用 change_nodes 停用节点，或者新建自建节点": {"ref": airport.Ref, "remove_nodes": []string{"HK 01"}},
 		"没有名为“丙”的节点":                     {"ref": own.Ref, "remove_nodes": []string{"丙"}},
 		"节点“乙”：缺少服务器地址":                  {"ref": own.Ref, "change_nodes": []args{{"name": "乙", "set": args{"server": ""}}}},
 		"节点名称“乙”重复":                      {"ref": own.Ref, "add_nodes": []string{"trojan://x@d.example:443#乙"}},
@@ -471,11 +524,11 @@ func TestAgentSavesSources(t *testing.T) {
 	// A header may have a password for the old address in it.
 	kept := f.source(&v1.SourceSpec{Name: "专线", Kind: subscription, Url: publicName + "/sub", Header: map[string]*v1.HeaderValues{"Authorization": {Values: []string{"Bearer secret"}}}})
 	save(args{"ref": source.Ref(kept.Id), "url": publicName + "/quiet"})
-	if spec := specOf(source.Ref(kept.Id)); len(spec.Header) != 1 {
+	if spec := f.specOf(source.Ref(kept.Id)); len(spec.Header) != 1 {
 		t.Errorf("lost the header: %v", spec)
 	}
 	save(args{"ref": source.Ref(kept.Id), "url": "http://elsewhere.example/sub"})
-	if spec := specOf(source.Ref(kept.Id)); len(spec.Header) != 0 {
+	if spec := f.specOf(source.Ref(kept.Id)); len(spec.Header) != 0 {
 		t.Errorf("another server gets the header: %v", spec)
 	}
 
@@ -486,15 +539,413 @@ func TestAgentSavesSources(t *testing.T) {
 	if got := answer[struct{ Deleted string }](c, "mio_delete_library_entry", args{"ref": airport.Ref}); got.Deleted != "机场二" {
 		t.Errorf("deleted: %+v", got)
 	}
-	// Devices would get a change at once, once what uses it is published.
-	save(args{"ref": own.Ref, "name": "自建节点"})
+	// Devices would get a change at once, once what uses it is published. They
+	// do not know what it is called.
 	f.publish(p.Info.Id, p.Info.DraftRev)
+	if e := save(args{"ref": own.Ref, "name": "自建节点"}); e.Name != "自建节点" || !slices.Equal(e.Users, []string{"Work"}) {
+		t.Errorf("renamed: %+v", e)
+	}
 	in := args{"ref": own.Ref, "remove_nodes": []string{"甲"}}
 	if got, want := c.refused("mio_save_source", in), "“自建节点”正在用于已发布的配置“Work”，修改会直接影响设备。这个密钥不能发布，请用户在面板中修改"; got != want {
 		t.Errorf("got %q, want %q", got, want)
 	}
 	if one := answer[saidEntry](f.agentFor(releasing, ""), "mio_save_source", in); one.Count != 1 {
 		t.Errorf("changed: %+v", one)
+	}
+}
+
+// An agent has the settings of the panel, and sees what comes of them before
+// anybody else does.
+func TestAgentChangesSettings(t *testing.T) {
+	f := newFixture(t)
+	f.login()
+	c := f.agentFor(drafting, "")
+	save := func(in args) saidEntry { t.Helper(); return answer[saidEntry](c, "mio_save_source", in) }
+	look := func(ref string) saidEntry {
+		t.Helper()
+		return answer[saidEntry](c, "mio_get_library_entry", args{"ref": ref})
+	}
+	kept := func(e saidEntry) (names []string) {
+		for _, n := range e.Nodes {
+			if n.Excluded == "" {
+				names = append(names, n.Name)
+			}
+		}
+		return names
+	}
+	added := args{"name": "机场", "url": publicName + "/sub2", "dry_run": true}
+	if would := save(added); would.Saved || would.Ref != "" || would.Status != "ok" || would.Count != 2 || would.Matches != 2 || !slices.Equal(kept(would), []string{"HK 01", "US 01"}) {
+		t.Errorf("a new one: %+v", would)
+	}
+	if sources, _ := f.held(); sources != 0 {
+		t.Errorf("a dry run left %d sources", sources)
+	}
+	delete(added, "dry_run")
+	ref := save(added).Ref
+
+	change := args{"ref": ref, "dry_run": true, "settings": args{"interval": 7200, "filter": "HK", "flag": "add", "override": args{
+		"additional-prefix": "甲 ", "udp": true, "proxy-name": []args{{"pattern": "HK", "target": "香港"}}}}}
+	if would := save(change); would.Saved || would.Ref != ref || would.Count != 1 || !slices.Equal(kept(would), []string{"🇭🇰 甲 香港 01"}) ||
+		would.Nodes[0].Original != "HK 01" || !would.Nodes[0].UDP || would.Nodes[1].Excluded != "filter" || would.Settings["filter"] != "HK" {
+		t.Errorf("tried: %+v", would)
+	}
+	if now := look(ref); now.Count != 2 || len(now.Settings) != 1 || now.Settings["exclude-filter"] == "" {
+		t.Errorf("a dry run changed it: %+v", now)
+	}
+	delete(change, "dry_run")
+	if now := save(change); !now.Saved || now.Count != 1 {
+		t.Errorf("changed: %+v", now)
+	}
+	if got := c.refused("mio_save_source", change); got != "没有要修改的内容" {
+		t.Errorf("the same again: %q", got)
+	}
+	save(args{"ref": ref, "settings": args{"filter": nil, "flag": nil, "override": args{"additional-prefix": nil}}})
+	if now := look(ref); !slices.Equal(kept(now), []string{"香港 01", "US 01"}) || now.Settings["interval"] != 7200. || now.Settings["filter"] != nil {
+		t.Errorf("without some: %+v", now)
+	}
+	for want, settings := range map[string]args{
+		"flag 只能是 add 或 remove，不能是“all”": {"flag": "all"},
+		"正则表达式“(”有误：括号未闭合":               {"filter": "("},
+		"更新间隔不能是负数":                      {"interval": -1},
+	} {
+		if got := c.refused("mio_save_source", args{"ref": ref, "settings": settings}); got != want {
+			t.Errorf("got %q, want %q", got, want)
+		}
+	}
+
+	// The nodes of a subscription are switched off by their names there.
+	filter := func() string { return f.specOf(ref).ExcludeFilter }
+	usual := filter()
+	node := func(name string, set args) args {
+		return args{"ref": ref, "change_nodes": []args{{"name": name, "set": set}}}
+	}
+	if off := save(node("HK 01", args{"disabled": true})); off.Count != 1 || filter() != usual+"`^HK 01$" {
+		t.Errorf("a node that is off: %+v, filter %q", off, filter())
+	}
+	if now := look(ref); !slices.Equal(kept(now), []string{"US 01"}) || now.Nodes[1].Name != "HK 01" || now.Nodes[1].Excluded != "disabled" {
+		t.Errorf("a node that is off: %+v", now)
+	}
+	if got := c.refused("mio_save_source", node("HK 01", args{"disabled": true})); got != "没有要修改的内容" {
+		t.Errorf("the same again: %q", got)
+	}
+	if on := save(node("HK 01", args{"disabled": false})); on.Count != 2 || filter() != usual {
+		t.Errorf("on again: %+v, filter %q", on, filter())
+	}
+	save(args{"ref": ref, "settings": args{"exclude-filter": "US"}})
+	const only = "“机场”是订阅，其中的节点只能停用或重新启用，例如 {disabled: true}。要统一修改名称和参数，请用 settings 中的 override"
+	for _, tc := range []struct {
+		in   args
+		want string
+	}{
+		{node("HK 01", args{"name": "香港"}), only},
+		{node("HK 01", args{"disabled": true, "udp": true}), only},
+		{node("HK 01", args{}), only},
+		{node("HK 01", args{"disabled": "yes"}), only},
+		{node("HK 02", args{"disabled": true}), "没有名为“HK 02”的节点"},
+		{node("US 01", args{"disabled": nil}), "节点“US 01”是被 exclude-filter 排除的，请修改 settings 中的这项设置"},
+		{args{"name": "坏的", "url": publicName + "/gone", "change_nodes": []args{{"name": "HK 01", "set": args{"disabled": true}}}}, "“坏的”还没有下载成功，暂时不能停用其中的节点"},
+	} {
+		if got := c.refused("mio_save_source", tc.in); got != tc.want {
+			t.Errorf("got %q, want %q", got, tc.want)
+		}
+	}
+	if one := save(args{"name": "没有香港", "url": publicName + "/sub2", "change_nodes": []args{{"name": "HK 01", "set": args{"disabled": true}}}}); one.Count != 1 {
+		t.Errorf("a new one without a node: %+v", one)
+	}
+
+	// Nodes of one's own get another name and another order. Those that connect
+	// through one follow.
+	own := save(args{"name": "自建", "add_nodes": []string{"trojan://hidden@a.example:443?type=ws&path=%2Fsecret&sni=cdn.example#甲",
+		"{name: 乙, type: ss, server: b.example, port: 1, cipher: aes-128-gcm, password: hidden, dialer-proxy: 甲}"}}).Ref
+	try := args{"ref": own, "dry_run": true, "node_order": []string{"乙"}, "change_nodes": []args{{"name": "甲", "set": args{"name": "丙"}}}}
+	if would := save(try); would.Saved || !slices.Equal(kept(would), []string{"乙", "丙"}) {
+		t.Errorf("tried: %+v", would)
+	}
+	delete(try, "dry_run")
+	save(try)
+	now := look(own)
+	if len(now.Nodes) != 2 || now.Nodes[0].Settings["dialer-proxy"] != "丙" || now.Nodes[0].Settings["cipher"] != "aes-128-gcm" || !slices.Equal(now.Nodes[0].Hidden, []string{"password"}) ||
+		now.Nodes[1].Settings["sni"] != "cdn.example" || !slices.Contains(now.Nodes[1].Hidden, "ws-opts.path") {
+		t.Errorf("nodes of one's own: %+v", now)
+	}
+
+	// What may have a password in it is only named, and can go.
+	guarded := source.Ref(f.source(&v1.SourceSpec{Name: "专线", Kind: subscription, Url: f.upstream.URL + "/sub", Proxy: "http://me:hidden@127.0.0.1:1",
+		Header: map[string]*v1.HeaderValues{"Authorization": {Values: []string{"Bearer secret"}}, "User-Agent": {Values: []string{"clash"}}}}).Id)
+	if now := look(guarded); !slices.Equal(now.Hidden, []string{"proxy", "header.Authorization"}) || len(now.Settings) != 1 {
+		t.Errorf("with secrets: %+v", now)
+	}
+	if now := save(args{"ref": guarded, "settings": args{"proxy": nil}}); now.Status != "ok" || now.Count != 2 {
+		t.Errorf("without the proxy: %+v", now)
+	}
+	if spec := f.specOf(guarded); spec.Proxy != "" || len(spec.Header) != 2 {
+		t.Errorf("left %v", spec)
+	}
+}
+
+// An agent finds what is switched off, and where to switch it on again.
+func TestAgentFindsWhatIsOff(t *testing.T) {
+	f := newFixture(t)
+	f.login()
+	c := f.agentFor(drafting, "")
+	airport := answer[saidEntry](c, "mio_save_source", args{"name": "机场", "url": publicName + "/sub2",
+		"change_nodes": []args{{"name": "US 01", "set": args{"disabled": true}}}}).Ref
+	own := answer[saidEntry](c, "mio_save_source", args{"name": "自建", "add_nodes": []string{"{name: 甲, type: direct, disabled: true}",
+		"{name: 乙, type: http, server: a.example, port: 80, dialer-proxy: 甲}", "{name: 丙, type: direct}", "{name: 丁, type: direct}"}}).Ref
+	spare := answer[saidEntry](c, "mio_save_source", args{"name": "备用", "add_nodes": []string{"{name: 戊, type: direct}"}}).Ref
+	f.importProfile("Work", "proxy-providers:\n  机场: {type: http, url: "+airport+", exclude-filter: ^HK 01$}\n  自建: {type: http, url: "+own+", exclude-filter: 丙}\n"+
+		"  备用: {type: http, url: "+spare+", disabled: true}\n"+
+		"proxy-groups:\n  - {name: P, type: select, include-all: true}\nrules:\n  - MATCH,P\n")
+	for want, in := range map[string]args{
+		"HK 01 机场 config, US 01 机场 library, 甲 自建 library, 乙 自建 dialer-proxy": nil,
+		"HK 01 机场 config":                 {"query": "hk"},
+		"甲 自建 library, 乙 自建 dialer-proxy": {"source": "自建"},
+		"": {"group": "P"},
+	} {
+		list := answer[saidNodes](c, "mio_list_nodes", in)
+		var off []string
+		for _, n := range list.Disabled {
+			off = append(off, n.Name+" "+n.Source+" "+n.By)
+		}
+		if got := strings.Join(off, ", "); got != want || len(list.Nodes) != list.Total {
+			t.Errorf("%v: got %q, want %q", in, got, want)
+		}
+	}
+	if list := answer[saidNodes](c, "mio_list_nodes", nil); list.Total != 1 || list.Nodes[0].Name != "丁" || !slices.Equal(list.Missing, []string{"来源“备用”已停用"}) {
+		t.Errorf("nodes: %+v", list)
+	}
+}
+
+// A dry run tells of whatever saving would. It is not a change to devices.
+func TestAgentTriesTheLibrary(t *testing.T) {
+	f := newFixture(t)
+	f.login()
+	c := f.agentFor(drafting, "")
+	node := func(name string) []string { return []string{"trojan://x@a.example:443#" + name} }
+	own := answer[saidEntry](c, "mio_save_source", args{"name": "自建", "add_nodes": node("甲")}).Ref
+	airport := answer[saidEntry](c, "mio_save_source", args{"name": "机场", "url": publicName + "/sub2"}).Ref
+	ads := answer[saidEntry](c, "mio_save_rule_set", args{"name": "广告", "add_rules": []string{"DOMAIN,a.example"}}).Ref
+	for _, tc := range []struct {
+		tool string
+		in   args
+		want string
+	}{
+		{"mio_save_source", args{"add_nodes": node("乙")}, "请填写名称"},
+		{"mio_save_source", args{"name": "自建", "add_nodes": node("乙")}, "节点库中已有同名的来源"},
+		{"mio_save_source", args{"ref": airport, "name": "自建"}, "节点库中已有同名的来源"},
+		{"mio_save_source", args{"ref": own, "add_nodes": node("甲")}, "节点名称“甲”重复"},
+		{"mio_save_source", args{"ref": own, "remove_nodes": []string{"甲"}}, "至少添加一个节点"},
+		{"mio_save_source", args{"ref": airport, "settings": args{"interval": -1}}, "更新间隔不能是负数"},
+		{"mio_save_rule_set", args{"add_rules": []string{"DOMAIN,b.example"}}, "请填写名称"},
+		{"mio_save_rule_set", args{"name": "广告", "add_rules": []string{"DOMAIN,b.example"}}, "规则库中已有同名的规则集"},
+		{"mio_save_rule_set", args{"ref": ads, "name": "广告,跟踪"}, "名称不能包含英文逗号"},
+		{"mio_save_rule_set", args{"ref": ads, "remove_rules": []string{"DOMAIN,a.example"}}, "至少添加一条规则"},
+	} {
+		tried := maps.Clone(tc.in)
+		tried["dry_run"] = true
+		for _, in := range []args{tried, tc.in} {
+			if got := c.refused(tc.tool, in); got != tc.want {
+				t.Errorf("%s %v: got %q, want %q", tc.tool, in, got, tc.want)
+			}
+		}
+	}
+	p := f.importProfile("Work", "proxy-providers:\n  自建: {type: http, url: "+own+"}\nrule-providers:\n  广告: {type: http, url: "+ads+"}\n"+
+		"proxy-groups:\n  - {name: P, type: select, include-all: true}\nrules:\n  - RULE-SET,广告,REJECT\n  - MATCH,P\n")
+	f.publish(p.Info.Id, p.Info.DraftRev)
+	if would := answer[saidEntry](c, "mio_save_source", args{"ref": own, "dry_run": true, "add_nodes": node("乙")}); would.Saved || would.Count != 2 {
+		t.Errorf("tried: %+v", would)
+	}
+	if would := answer[saidEntry](c, "mio_save_rule_set", args{"ref": ads, "dry_run": true, "add_rules": []string{"DOMAIN,b.example"}}); would.Saved || would.Matches != 2 {
+		t.Errorf("tried: %+v", would)
+	}
+	if now := answer[saidLibrary](c, "mio_list_library", nil); len(now.Sources) != 2 || len(now.RuleSets) != 1 || now.Sources[0].Count != 1 || now.RuleSets[0].Count != 1 {
+		t.Errorf("a dry run changed the library: %+v", now)
+	}
+}
+
+// The order of the lists is the same for all, and no matter to devices.
+func TestAgentReorders(t *testing.T) {
+	f := newFixture(t)
+	f.login()
+	c := f.agentFor(drafting, "")
+	var sources, sets []string
+	for _, name := range []string{"一", "二", "三"} {
+		f.template(name, "blank")
+		sources = append(sources, answer[saidEntry](c, "mio_save_source", args{"name": name, "add_nodes": []string{"trojan://x@a.example:443#" + name}}).Ref)
+		sets = append(sets, answer[saidEntry](c, "mio_save_rule_set", args{"name": name, "add_rules": []string{"DOMAIN,a.example"}}).Ref)
+	}
+	type order struct {
+		Profiles, Sources []string
+		RuleSets          []string `json:"rule_sets"`
+	}
+	got := answer[order](c, "mio_reorder", args{"profiles": []string{"三", "一"}, "sources": []string{sources[1]}})
+	if !slices.Equal(got.Profiles, []string{"三", "一", "二"}) || !slices.Equal(got.Sources, []string{"二", "一", "三"}) || got.RuleSets != nil {
+		t.Errorf("order: %+v", got)
+	}
+	if got := answer[order](c, "mio_reorder", args{"rule_sets": []string{sets[2], sets[2]}}); !slices.Equal(got.RuleSets, []string{"三", "一", "二"}) || got.Sources != nil {
+		t.Errorf("order: %+v", got)
+	}
+	names := func(list []saidEntry) string {
+		return strings.Join(mapSlice(list, func(e saidEntry) string { return e.Name }), "")
+	}
+	if now := answer[saidLibrary](c, "mio_list_library", nil); names(now.Sources) != "二一三" || names(now.RuleSets) != "三一二" {
+		t.Errorf("library: %+v", now)
+	}
+	if now := answer[saidProfiles](c, "mio_list_profiles", nil).Profiles; now[0].Name != "三" || now[1].Name != "一" {
+		t.Errorf("profiles: %+v", now)
+	}
+	for want, in := range map[string]args{
+		"没有要修改的内容": {},
+		"没有找到“" + sets[0] + "”，或者这个密钥不能访问它。请用 mio_list_library 查看可以使用的 ref": {"profiles": []string{"二"}, "sources": []string{sets[0]}},
+	} {
+		if got := c.refused("mio_reorder", in); got != want {
+			t.Errorf("got %q, want %q", got, want)
+		}
+	}
+	if now := answer[saidProfiles](c, "mio_list_profiles", nil).Profiles; now[0].Name != "三" {
+		t.Errorf("half of it was done: %+v", now)
+	}
+}
+
+// Clients show the traffic of a subscription next to a config.
+func TestAgentPicksTheUsage(t *testing.T) {
+	f := newFixture(t)
+	f.login()
+	editor, all := f.agentFor(drafting, ""), f.agentFor(releasing, "")
+	airport := answer[saidEntry](editor, "mio_save_source", args{"name": "机场", "url": publicName + "/sub2"}).Ref
+	own := answer[saidEntry](editor, "mio_save_source", args{"name": "自建", "add_nodes": []string{"trojan://x@a.example:443#甲"}}).Ref
+	made := answer[saidReport](editor, "mio_create_profile", args{"name": "家里", "template": "blank", "sources": []string{airport, own}})
+	usage := func(c session) string {
+		t.Helper()
+		return answer[saidProfiles](c, "mio_list_profiles", nil).Profiles[0].Usage
+	}
+	if got := usage(editor); got != "auto" {
+		t.Errorf("at first: %q", got)
+	}
+	for _, from := range []string{airport, "sum", "auto", "sum"} {
+		if got := answer[struct {
+			Usage string `json:"usage_from"`
+		}](editor, "mio_update_profile", args{"usage_from": from}).Usage; got != from || usage(editor) != from {
+			t.Errorf("got %q and %q, want %q", got, usage(editor), from)
+		}
+	}
+	if got := usage(f.agentFor(inspecting, "")); got != "" {
+		t.Errorf("without access to the library: %q", got)
+	}
+	f.publish(f.profileNamed("家里").Id, made.Revision)
+	for want, in := range map[string]args{
+		"没有要修改的内容":         {"usage_from": "sum", "name": "家里"},
+		"“自建”是自建节点，没有流量信息": {"usage_from": own},
+		"“家里”已经发布，修改 usage_from 会直接影响设备。这个密钥不能发布，请用户在面板中修改": {"usage_from": airport, "name": "家"},
+	} {
+		if got := editor.refused("mio_update_profile", in); got != want {
+			t.Errorf("got %q, want %q", got, want)
+		}
+	}
+	answer[struct{}](all, "mio_update_profile", args{"usage_from": airport, "name": "家"})
+	if p := f.profileNamed("家"); source.Ref(p.Usage.GetSourceId()) != airport {
+		t.Errorf("profile: %v", p)
+	}
+}
+
+// Who publishes gets to see what devices got, and when.
+func TestAgentReadsWhatDevicesGet(t *testing.T) {
+	f := newFixture(t)
+	f.login()
+	c := f.agentFor(releasing, "")
+	airport := answer[saidEntry](c, "mio_save_source", args{"name": "机场", "url": publicName + "/sub2"}).Ref
+	answer[saidReport](c, "mio_create_profile", args{"name": "家里", "template": "blank", "sources": []string{airport}})
+	phone := answer[saidDevice](c, "mio_save_device", args{"name": "手机"})
+	_, got := f.get(strings.TrimPrefix(phone.URL, f.srv.URL))
+	got = strings.ReplaceAll(got, phone.URL, f.srv.URL+"/sub/<令牌>")
+	for _, version := range []int{0, 1} {
+		if head, text := c.text("mio_get_device_file", args{"version": version}); text != got || head.Version != version || head.Lines != strings.Count(got, "\n") {
+			t.Errorf("version %d: %+v\n%s", version, head, text)
+		}
+	}
+	if head, text := c.text("mio_get_device_file", args{"search": "hk 01", "limit": 1}); head.Matches == 0 || !strings.Contains(text, "name: HK 01") {
+		t.Errorf("search: %+v\n%s", head, text)
+	}
+	list := answer[struct{ Devices []saidDevice }](c, "mio_list_devices", args{"device": "手机"}).Devices
+	if len(list) != 1 || list[0].ID != phone.ID || len(list[0].Visits) != 1 || list[0].Visits[0].Version != 1 || list[0].Visits[0].IP == "" || list[0].Visits[0].At == "" {
+		t.Errorf("visits: %+v", list)
+	}
+	if got, want := c.refused("mio_list_devices", args{"device": "平板"}), "没有找到设备“平板”，请用 mio_list_devices 查看"; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+	f.agentFor(drafting, "").refused("mio_get_device_file", nil)
+}
+
+// The Geo databases are for all profiles as well.
+func TestAgentGeoDatabases(t *testing.T) {
+	f := newFixture(t)
+	f.login()
+	f.geo("")
+	c := f.agentFor(releasing, "")
+	list := func() map[string]saidDatabase {
+		t.Helper()
+		out := map[string]saidDatabase{}
+		for _, db := range answer[saidLibrary](c, "mio_list_library", nil).Geo {
+			out[db.Ref] = db
+		}
+		return out
+	}
+	if all := list(); len(all) != 4 || all["geosite"].Name != "GeoSite" || all["geosite"].Status != "unused" || all["asn"].Default {
+		t.Errorf("at first: %+v", all)
+	}
+	if e := answer[saidEntry](f.agentFor(drafting, ""), "mio_refresh_library_entry", args{"ref": "geosite"}); e.Kind != "geo" || e.Status != "ok" || e.Updated == "" {
+		t.Errorf("refreshed: %+v", e)
+	}
+	if e := answer[saidEntry](c, "mio_get_library_entry", args{"ref": "geosite", "query": "OPEN"}); e.Count != 2 || e.Matches != 1 || !slices.Equal(e.Categories, []string{"openai"}) {
+		t.Errorf("categories: %+v", e)
+	}
+	db := answer[saidDatabase](c, "mio_save_geo_database", args{"database": "geosite", "url": publicName + "/geosite.dat"})
+	if db.Status != "ok" || db.URL != publicName+"/geosite.dat" || db.Default || db.Size != len(siteDatabase) || list()["geosite"] != db {
+		t.Errorf("moved: %+v, now %+v", db, list()["geosite"])
+	}
+	for want, in := range map[string]args{
+		"无法使用这个地址：服务器返回 HTTP 404":             {"database": "geosite", "url": publicName + "/nope"},
+		"无法使用这个地址：Agent 只能添加公网地址，内网地址请在面板中添加": {"database": "geosite", "url": f.upstream.URL + "/geosite.dat"},
+	} {
+		if got := c.refused("mio_save_geo_database", in); got != want {
+			t.Errorf("got %q, want %q", got, want)
+		}
+	}
+	for _, tool := range []string{"mio_save_source", "mio_save_rule_set", "mio_delete_library_entry"} {
+		in := args{"ref": "geosite"}
+		if tool != "mio_delete_library_entry" {
+			in["name"] = "x"
+		}
+		if got, want := c.refused(tool, in), "“geosite”是 GEO 数据库，不能这样修改或删除"; got != want {
+			t.Errorf("%s: got %q, want %q", tool, got, want)
+		}
+	}
+	// What the panel has them come from is fine wherever it is, and an agent
+	// does not get further by saying it again.
+	f.geo("/nope")
+	if got, want := c.refused("mio_refresh_library_entry", args{"ref": "geosite"}), "下载失败：服务器返回 HTTP 404"; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+	if db := list()["geosite"]; db.Status != "stale" || db.Error != "服务器返回 HTTP 404" {
+		t.Errorf("failed: %+v", db)
+	}
+}
+
+func TestAgentSeesTheLog(t *testing.T) {
+	captureLogs(t, slog.LevelInfo)
+	f := newFixture(t)
+	f.login()
+	c := f.agentFor(releasing, "")
+	answer[saidReport](c, "mio_create_profile", args{"name": "家里 二", "template": "blank"})
+	head, text := c.text("mio_list_logs", args{"search": "已创建配置", "limit": 1})
+	if head.Level != "info" || head.Shown != 1 || !strings.Contains(text, ` info 已创建配置 profile="家里 二" profile_id=`) || strings.Contains(text, "\n") {
+		t.Errorf("%+v: %s", head, text)
+	}
+	if head, text := c.text("mio_list_logs", args{"level": "error"}); head.Matches != 0 || text != "" {
+		t.Errorf("errors: %+v: %s", head, text)
+	}
+	if got, want := c.refused("mio_install_update", args{"version": "9.9.9"}), "这种部署方式不能自动安装，请手动更新"; got != want {
+		t.Errorf("got %q, want %q", got, want)
 	}
 }
 
@@ -518,7 +969,7 @@ func TestAgentSavesRuleSets(t *testing.T) {
 	}
 	for want, in := range map[string]args{
 		"新建规则集时，请在 url 和 add_rules 中填写一项":             {"name": "都没有"},
-		"“公司”是自定义规则集，没有下载地址":                          {"ref": own.Ref, "url": publicName + "/ads.txt"},
+		"“公司”是自定义规则集，没有下载地址，也不需要更新":                   {"ref": own.Ref, "url": publicName + "/ads.txt"},
 		"“广告”是远程规则集，不能添加或删除其中的规则。可以在草稿中把规则写在引用它的规则前面": {"ref": ads.Ref, "add_rules": []string{"DOMAIN,a.example"}},
 		"规则集中没有“DOMAIN,none.example”":                 {"ref": own.Ref, "remove_rules": []string{"DOMAIN,none.example"}},
 		"“" + ads.Ref + "”是规则集，不是节点来源":                {"ref": ads.Ref, "name": "机场"},
@@ -541,9 +992,27 @@ func TestAgentSavesRuleSets(t *testing.T) {
 	if more := answer[saidEntry](c, "mio_refresh_library_entry", args{"ref": ads.Ref}); more.Count != 3 {
 		t.Errorf("refreshed: %+v", more)
 	}
+	// The rest can be changed as well, and seen before.
+	would := save(args{"ref": own.Ref, "dry_run": true, "add_rules": []string{"DOMAIN,new.example"}, "note": "内网"})
+	if would.Saved || would.Matches != 3 || !slices.Contains(would.Rules, "DOMAIN,new.example") || would.Note != "内网" {
+		t.Errorf("tried: %+v", would)
+	}
+	if would = save(args{"dry_run": true, "name": "新的", "url": publicName + "/ads.txt"}); would.Ref != "" || would.Count != 3 {
+		t.Errorf("a new one: %+v", would)
+	}
+	if _, sets := f.held(); sets != 2 {
+		t.Errorf("a dry run left %d rule sets", sets)
+	}
+	if now := save(args{"ref": ads.Ref, "interval": 3600, "note": nil}); !now.Saved || now.Note != "" {
+		t.Errorf("changed: %+v", now)
+	}
+	if now := answer[saidEntry](c, "mio_get_library_entry", args{"ref": ads.Ref}); now.Interval != 3600 {
+		t.Errorf("interval: %+v", now)
+	}
 }
 
-// A key for a single profile changes nothing that others have a part in.
+// A key for a single profile changes nothing that others have a part in, which
+// the Geo databases always are.
 func TestAgentOfOneProfileAndTheLibrary(t *testing.T) {
 	f := newFixture(t)
 	f.login()
@@ -566,6 +1035,9 @@ func TestAgentOfOneProfileAndTheLibrary(t *testing.T) {
 		if got := c.refused(tool, in); got != why {
 			t.Errorf("got %q, want %q", got, why)
 		}
+	}
+	if got, want := c.refused("mio_refresh_library_entry", args{"ref": "geosite"}), "GEO 数据库由所有配置共用，请用户在面板中更新"; got != want {
+		t.Errorf("got %q, want %q", got, want)
 	}
 }
 
@@ -679,9 +1151,35 @@ func TestAgentsStayOutside(t *testing.T) {
 	if got, want := c.refused("mio_create_profile", args{"name": "新的", "yaml": "proxy-providers:\n  机场: {type: http, url: '" + inside + "'}\n"}), "来源“机场”："+why; got != want {
 		t.Errorf("got %q, want %q", got, want)
 	}
+	if got, want := c.refused("mio_create_profile", args{"name": "新的", "url": inside}), "无法下载配置："+why; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+	// A proxy is an address as well. It reads whatever comes without TLS, and the
+	// link of a subscription is as good as a password.
+	const secure = "https://airport.example/sub2"
+	for want, in := range map[string]args{
+		why: {"name": "机场", "url": secure, "settings": args{"proxy": "http://127.0.0.1:7890"}},
+		"链接以 http:// 开头时，代理能看到其中的内容。请改用 https:// 的链接，或者请用户在面板中设置代理": {"name": "机场", "url": publicName + "/sub2", "settings": args{"proxy": "http://proxy.example.com:7890"}},
+	} {
+		for _, dry := range []bool{true, false} {
+			in["dry_run"] = dry
+			if got := c.refused("mio_save_source", in); got != want {
+				t.Errorf("got %q, want %q", got, want)
+			}
+		}
+	}
 	if sources, sets := f.held(); sources+sets != 0 {
 		t.Errorf("left %d sources and %d rule sets", sources, sets)
 	}
+	theirs := source.Ref(f.source(&v1.SourceSpec{Name: "专线", Kind: subscription, Url: secure, Proxy: "http://192.168.1.2:7890"}).Id)
+	answer[saidEntry](c, "mio_save_source", args{"ref": theirs, "settings": args{"interval": 7200}})
+	if spec := f.specOf(theirs); spec.Proxy == "" || spec.IntervalSeconds != 7200 {
+		t.Errorf("the proxy of the panel: %v", spec)
+	}
+	if got := c.refused("mio_save_source", args{"ref": theirs, "settings": args{"proxy": "http://192.168.1.2:7891"}}); got != why {
+		t.Errorf("got %q, want %q", got, why)
+	}
+	answer[struct{}](c, "mio_delete_library_entry", args{"ref": theirs})
 
 	// What someone added in the panel stays theirs, unless the agent changes
 	// where it is from, and the other way around.
@@ -700,6 +1198,24 @@ func TestAgentsStayOutside(t *testing.T) {
 		t.Error("a new name made it the agent's")
 	}
 	if got := c.refused("mio_save_source", args{"ref": ref, "url": f.upstream.URL + "/quiet"}); got != why {
+		t.Errorf("got %q, want %q", got, why)
+	}
+	// The Host header leads elsewhere, too, and the link with it. An agent knows
+	// the link of what it adds.
+	elsewhere := args{"header": args{"Host": []string{"elsewhere.example"}}}
+	for _, dry := range []bool{true, false} {
+		if got, want := c.refused("mio_save_source", args{"ref": ref, "dry_run": dry, "settings": elsewhere}), "请求头 Host 决定谁收到订阅链接，请用户在面板中设置"; got != want {
+			t.Errorf("got %q, want %q", got, want)
+		}
+	}
+	answer[saidEntry](c, "mio_save_source", args{"name": "新的", "url": publicName + "/sub2", "dry_run": true, "settings": elsewhere})
+	their := call(f, f.ListSources, &v1.ListSourcesRequest{}).Sources[0]
+	their.Spec.Header = map[string]*v1.HeaderValues{"host": {Values: []string{"nas.local"}}}
+	call(f, f.UpdateSource, &v1.UpdateSourceRequest{Id: their.Id, Rev: their.Rev, Spec: their.Spec})
+	if answer[saidEntry](c, "mio_save_source", args{"ref": ref, "name": "内网"}); outside(ref) || len(f.specOf(ref).Header) != 1 {
+		t.Error("a new name made the host the agent's")
+	}
+	if got := c.refused("mio_save_source", args{"ref": ref, "settings": args{"header": args{"host": nil}}}); got != why {
 		t.Errorf("got %q, want %q", got, why)
 	}
 	if answer[saidEntry](c, "mio_save_source", args{"ref": ref, "url": publicName + "/quiet"}); !outside(ref) {
@@ -875,6 +1391,14 @@ rules:
 		}
 	}
 	c.refused("mio_save_draft", args{"yaml": "rules: []", "revision": rev})
+
+	f.draft(p.Info.Id, rev, strings.Replace(p.Draft, "name: Auto,", "name: Auto, disabled: true,", 1))
+	if r := answer[saidReport](c, "mio_inspect", nil); r.Groups != 1 || len(r.Members) != 1 || r.Members[0].Name != "Proxy" || r.Errors != 0 {
+		t.Errorf("without a group that is off: %+v", r)
+	}
+	if got, want := c.refused("mio_list_nodes", args{"group": "Auto"}), "策略组“Auto”已停用"; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
 }
 
 // A long config comes in parts, and lines are found by what is in them.
@@ -1241,9 +1765,9 @@ func TestAgentSetsUpEverything(t *testing.T) {
 		t.Errorf("from YAML: %+v", written)
 	}
 	for want, in := range map[string]args{
-		"请在 template、yaml 和 copy_from 中填写一项": {"name": "都没有"},
-		"sources 只能和 template 一起使用":          {"name": "来源", "copy_from": "家里", "sources": []string{airport.Ref}},
-		"已有同名的配置":                            {"name": "家里", "template": "blank"},
+		"请在 template、yaml、url 和 copy_from 中填写一项": {"name": "都没有"},
+		"sources 只能和 template 一起使用":              {"name": "来源", "copy_from": "家里", "sources": []string{airport.Ref}},
+		"已有同名的配置":                                {"name": "家里", "template": "blank"},
 		"没有配置“没有”，或者这个密钥不能访问它。可以访问的配置有：“家里”、“公司”、“旅行”": {"name": "复制", "copy_from": "没有"},
 	} {
 		if got := c.refused("mio_create_profile", in); got != want {
@@ -1318,10 +1842,10 @@ func TestAgentClearsUp(t *testing.T) {
 		t.Errorf("got %q, want %q", got, want)
 	}
 	answer[saidReport](editor, "mio_create_profile", args{"name": "试试", "template": "blank"})
-	if got := answer[struct{ Name string }](editor, "mio_rename_profile", args{"profile": "试试", "name": " 旅行 "}).Name; got != "旅行" || f.profileNamed("旅行").Name != "旅行" {
+	if got := answer[struct{ Name string }](editor, "mio_update_profile", args{"profile": "试试", "name": " 旅行 "}).Name; got != "旅行" || f.profileNamed("旅行").Name != "旅行" {
 		t.Errorf("renamed to %q", got)
 	}
-	if got, want := editor.refused("mio_rename_profile", args{"profile": "旅行", "name": "公司"}), "已有同名的配置"; got != want {
+	if got, want := editor.refused("mio_update_profile", args{"profile": "旅行", "name": "公司"}), "已有同名的配置"; got != want {
 		t.Errorf("got %q, want %q", got, want)
 	}
 	for session, name := range map[session]string{editor: "旅行", c: "公司"} {

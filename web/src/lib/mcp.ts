@@ -1,5 +1,6 @@
 import { McpAccess } from '@/gen/mio/v1/mcp_key_pb'
 
+/** What an agent may do. Each of them includes those before. */
 export const permissions = [
   {
     value: 'inspect',
@@ -17,13 +18,15 @@ export const permissions = [
     value: 'edit',
     label: '编辑配置',
     access: McpAccess.EDIT,
-    hint: '还可以修改配置，添加订阅和规则集，由你在面板中发布',
+    hint: '还可以修改配置、节点库和规则库。设备不受影响，由你在面板中发布',
   },
   {
     value: 'publish',
-    label: '编辑并发布',
+    label: '全部操作',
     access: McpAccess.PUBLISH,
-    hint: '还可以直接发布，管理设备和查看它们的配置链接',
+    hint: '面板能做的都可以，包括直接发布。只有密码、登录、密钥和备份除外',
+    // What belongs to no profile is for those who may use all of them.
+    single: '还可以直接发布，管理使用这份配置的设备',
   },
 ] as const
 

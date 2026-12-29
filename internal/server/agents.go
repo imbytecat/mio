@@ -26,6 +26,8 @@ func (s *Server) agents() http.Handler {
 			rpc.RegisterSourceServiceHandler(server, s)
 			rpc.RegisterRuleSetServiceHandler(server, s)
 			rpc.RegisterDeviceServiceHandler(server, s)
+			rpc.RegisterGeoServiceHandler(server, s)
+			rpc.RegisterSystemServiceHandler(server, s)
 			return server
 		},
 	})

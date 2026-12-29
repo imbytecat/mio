@@ -63,16 +63,31 @@ func TestPrivate(t *testing.T) {
 	}
 }
 
-func TestCheckOutside(t *testing.T) {
+func TestStays(t *testing.T) {
 	for _, inside := range []string{"http://192.168.1.1/sub", "http://[::1]:8080/", "http://nas/list", "http://LocalHost./", "http://127.0.0.1../", "http://nas.example../", "http://nas..example/", "http://nas;.example/", "http://a\ufffd.example/", "http://router.home.arpa/", "http://metadata.google.internal/", "http://mio.local/",
 		"http://127.1/", "http://0x7F.0.0.0x1:9/", "http://2130706433/", "http://１２７.０.０.１/", "http://127。0。0。1/"} {
-		if CheckOutside(inside) != ErrInside {
+		if (Request{URL: inside, Outside: true}).Stays() != ErrInside {
 			t.Errorf("%s is let through", inside)
 		}
 	}
 	for _, outside := range []string{"https://example.com/sub?token=192.168.1.1", "http://A_b-1.example.:81/", "http://[2606:4700::1111]/", "http://1.1.1.1/", "https://local.example/", "https://例子.中国/", "https://1.example/"} {
-		if err := CheckOutside(outside); err != nil {
+		if err := (Request{URL: outside, Outside: true}).Stays(); err != nil {
 			t.Errorf("%s: %v", outside, err)
+		}
+	}
+	// Who names the address and who names the proxy need not be the same.
+	const inside, outside = "http://192.168.1.1:7890", "http://example.com:7890"
+	for _, c := range []struct {
+		req  Request
+		want error
+	}{
+		{Request{URL: inside, Proxy: inside}, nil},
+		{Request{URL: outside, Proxy: inside, Outside: true}, nil},
+		{Request{URL: outside, Proxy: inside, ProxyOutside: true}, ErrInside},
+		{Request{URL: inside, Proxy: outside, ProxyOutside: true}, nil},
+	} {
+		if err := c.req.Stays(); err != c.want {
+			t.Errorf("%+v: %v", c.req, err)
 		}
 	}
 }

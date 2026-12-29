@@ -6,22 +6,28 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
 	"connectrpc.com/connect/v2"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/reflect/protoregistry"
 
 	v1 "github.com/imbytecat/mio/gen/mio/v1"
 	"github.com/imbytecat/mio/internal/auth"
 	"github.com/imbytecat/mio/internal/logs"
+	"github.com/imbytecat/mio/internal/node"
 )
 
 var update = flag.Bool("update", false, "write the golden files anew")
@@ -160,7 +166,11 @@ func TestToolsForOneProfile(t *testing.T) {
 		without := slices.DeleteFunc(all, func(name string) bool { return slices.Contains(one, name) })
 		var want []string
 		if access.Allows(auth.MCPEdit) {
-			want = []string{"mio_create_profile", "mio_delete_library_entry", "mio_delete_profile"}
+			want = []string{"mio_create_profile", "mio_delete_library_entry", "mio_delete_profile", "mio_reorder"}
+		}
+		if access.Allows(auth.MCPPublish) {
+			want = append(want, "mio_get_system", "mio_install_update", "mio_list_logs", "mio_save_geo_database")
+			slices.Sort(want)
 		}
 		if !slices.Equal(without, want) {
 			t.Errorf("%s: without %v, want %v", access, without, want)
@@ -168,41 +178,236 @@ func TestToolsForOneProfile(t *testing.T) {
 	}
 }
 
-// What a key may do is decided again below the tools, for every operation there
-// is: a new one is nobody's until it is listed.
-func TestPolicy(t *testing.T) {
-	var procedures []string
+// operations are all there are, by what they are called in requests.
+func operations() map[string]protoreflect.MethodDescriptor {
+	out := map[string]protoreflect.MethodDescriptor{}
 	protoregistry.GlobalFiles.RangeFilesByPackage("mio.v1", func(file protoreflect.FileDescriptor) bool {
 		for i := range file.Services().Len() {
 			service := file.Services().Get(i)
 			for j := range service.Methods().Len() {
-				procedures = append(procedures, "/"+string(service.FullName())+"/"+string(service.Methods().Get(j).Name()))
+				method := service.Methods().Get(j)
+				out["/"+string(service.FullName())+"/"+string(method.Name())] = method
 			}
 		}
 		return true
 	})
-	for procedure := range needs {
-		if !slices.Contains(procedures, procedure) {
+	return out
+}
+
+// What a key may do is decided again below the tools, for every operation there
+// is: a new one is nobody's until it is listed.
+func TestPolicy(t *testing.T) {
+	all := operations()
+	for _, procedure := range slices.Concat(slices.Collect(maps.Keys(needs)), common) {
+		if all[procedure] == nil || needs[procedure] == "" {
 			t.Errorf("%s is no operation", procedure)
 		}
 	}
 	for _, access := range auth.MCPAccesses {
-		run := policy(access)(func(context.Context, connect.Spec, connect.ServerStream) error { return nil })
-		for _, procedure := range procedures {
-			least, listed := needs[procedure]
-			err := run(t.Context(), connect.Spec{Procedure: procedure}, nil)
-			if allowed := listed && access.Allows(least); allowed != (err == nil) || err != nil && connect.CodeOf(err) != connect.CodePermissionDenied {
-				t.Errorf("%s with access %v: %v", procedure, access, err)
+		for _, single := range []bool{false, true} {
+			run := policy(kind{access, single})(func(context.Context, connect.Spec, connect.ServerStream) error { return nil })
+			for procedure := range all {
+				least, listed := needs[procedure]
+				err := run(t.Context(), connect.Spec{Procedure: procedure}, nil)
+				allowed := listed && access.Allows(least) && !(single && slices.Contains(common, procedure))
+				if allowed != (err == nil) || err != nil && connect.CodeOf(err) != connect.CodePermissionDenied {
+					t.Errorf("%s with access %v, single %v: %v", procedure, access, single, err)
+				}
 			}
 		}
 	}
-	// Nobody gets to sessions, keys and the system from here.
-	for procedure := range needs {
-		for _, service := range []string{"Session", "McpKey", "System", "Geo"} {
-			if strings.Contains(procedure, "."+service+"Service/") {
-				t.Errorf("agents can call %s", procedure)
+}
+
+// Agents can do whatever people can in the panel: some tool makes every call
+// there is, with everything that can be in it, unless it says here why not.
+func TestAgentsCanDoWhatPeopleCan(t *testing.T) {
+	without := map[string]string{
+		"SessionService": "who gets into the panel is up to people",
+		"McpKeyService":  "and so is what agents may do",
+
+		"ProfileService/ListTemplates": "mio_create_profile says which there are",
+		"ConfigService/Adopt":          "a draft is tidied as it is saved",
+		"ConfigService/ConvertNodes":   "sources and drafts take the links themselves",
+		"ConfigService/ConvertRules":   "agents write the rules of Mihomo",
+		"SourceService/ListRegions":    "helps to write filters, which agents can do",
+		"SystemService/WatchLogs":      "a tool has one answer, see ListLogs",
+
+		"InspectRequest.preview_provider": "for the preview while someone edits a provider",
+		"ListLogsRequest.after":           "for whoever has the ones before",
+	}
+	files, err := filepath.Glob("*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// called are the operations the tools use, and given the fields of messages
+	// that they fill in. of has the messages the variables of a function are.
+	called, given, of := map[string]bool{}, map[string]bool{}, map[string]string{}
+	messageOf := func(typ ast.Expr) string {
+		if message, ok := typ.(*ast.SelectorExpr); ok && fmt.Sprint(message.X) == "v1" {
+			return message.Sel.Name
+		}
+		return ""
+	}
+	for _, name := range slices.DeleteFunc(files, func(name string) bool { return strings.HasSuffix(name, "_test.go") }) {
+		file, err := parser.ParseFile(token.NewFileSet(), name, nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ast.Inspect(file, func(n ast.Node) bool {
+			switch n := n.(type) {
+			case *ast.FuncDecl:
+				clear(of)
+				for _, in := range n.Type.Params.List {
+					if to, ok := in.Type.(*ast.StarExpr); ok {
+						for _, name := range in.Names {
+							of[name.Name] = messageOf(to.X)
+						}
+					}
+				}
+			case *ast.CallExpr:
+				if f, ok := n.Fun.(*ast.SelectorExpr); ok {
+					called[f.Sel.Name] = true
+				}
+			case *ast.AssignStmt:
+				for i, to := range n.Lhs {
+					value := n.Rhs[min(i, len(n.Rhs)-1)]
+					switch to := to.(type) {
+					case *ast.Ident:
+						if made, ok := value.(*ast.UnaryExpr); ok {
+							if made, ok := made.X.(*ast.CompositeLit); ok {
+								of[to.Name] = messageOf(made.Type)
+							}
+						}
+					case *ast.SelectorExpr:
+						// It fills in nothing by setting it to "".
+						if _, fixed := value.(*ast.BasicLit); !fixed {
+							given[of[fmt.Sprint(to.X)]+"."+to.Sel.Name] = true
+						}
+					}
+				}
+			case *ast.CompositeLit:
+				for _, e := range n.Elts {
+					if field, ok := e.(*ast.KeyValueExpr); ok {
+						given[messageOf(n.Type)+"."+fmt.Sprint(field.Key)] = true
+					}
+				}
+			}
+			return true
+		})
+	}
+	excused := map[string]bool{}
+	reason := func(name string) bool {
+		_, ok := without[name]
+		excused[name] = excused[name] || ok
+		return ok
+	}
+	seen := map[protoreflect.FullName]bool{}
+	var filled func(message protoreflect.MessageDescriptor)
+	filled = func(message protoreflect.MessageDescriptor) {
+		if seen[message.FullName()] {
+			return
+		}
+		seen[message.FullName()] = true
+		for i := range message.Fields().Len() {
+			field, name := message.Fields().Get(i), ""
+			for part := range strings.SplitSeq(string(field.Name()), "_") {
+				name += strings.ToUpper(part[:1]) + part[1:]
+			}
+			in := string(message.Name())
+			if of := field.ContainingOneof(); of != nil && !of.IsSynthetic() {
+				in += "_" + name
+			}
+			if !reason(string(message.Name())+"."+string(field.Name())) && !given[in+"."+name] && !message.IsMapEntry() {
+				t.Errorf("no tool fills in %s of %s", field.Name(), message.Name())
+			}
+			if field.Message() != nil {
+				filled(field.Message())
 			}
 		}
+	}
+	for procedure, method := range operations() {
+		service := string(method.Parent().Name())
+		if reason(service) || reason(service+"/"+string(method.Name())) {
+			if needs[procedure] != "" {
+				t.Errorf("%s is not for agents, but they can call it", procedure)
+			}
+			continue
+		}
+		if needs[procedure] == "" || !called[string(method.Name())] {
+			t.Errorf("no tool calls %s", procedure)
+		}
+		filled(method.Input())
+	}
+	for name := range without {
+		if !excused[name] {
+			t.Errorf("there is no %s", name)
+		}
+	}
+}
+
+// A source has every setting people can give it, and tells what it has, but for
+// what may have a password in it.
+func TestSourceSettings(t *testing.T) {
+	read := func(text string) sourceSettings {
+		t.Helper()
+		// What agents say comes in by way of the decoder of the SDK.
+		var got sourceSettings
+		server := mcp.NewServer(&mcp.Implementation{Name: "mio"}, nil)
+		mcp.AddTool(server, &mcp.Tool{Name: "read", InputSchema: inputOf[saveSourceArg]()},
+			func(_ context.Context, _ *mcp.CallToolRequest, in saveSourceArg) (*mcp.CallToolResult, any, error) {
+				got = in.Settings
+				return nil, nil, nil
+			})
+		reply, err := connected(t, server).CallTool(t.Context(), &mcp.CallToolParams{Name: "read", Arguments: json.RawMessage(`{"settings": ` + text + `}`)})
+		if err != nil || reply.IsError {
+			t.Fatalf("%s: %+v, %v", text, reply, err)
+		}
+		return got
+	}
+	const everything = `{"interval":7200,"filter":"香港","exclude-filter":"测试","exclude-type":"ss","flag":"add",` +
+		`"override":{"additional-prefix":"A ","additional-suffix":" B","proxy-name":[{"pattern":"a","target":"b"}],"udp":true,"tfo":false,"mptcp":true,` +
+		`"skip-cert-verify":false,"support-x25519mlkem768":true},"proxy":"http://proxy.example.com:7890","header":{"User-Agent":["clash.meta"]}}`
+	spec := &v1.SourceSpec{Name: "机场", Url: "https://airport.example/sub"}
+	was := proto.CloneOf(spec)
+	if err := read(everything).change(spec); err != nil {
+		t.Fatal(err)
+	}
+	if len(spec.Set) != len(node.Settable)+1 {
+		t.Errorf("there is no setting for some of %v", node.Settable)
+	}
+	settings, hidden := settingsOf(spec)
+	if got := plain(settings); got != everything || hidden != nil {
+		t.Errorf("tells %s, and %v is hidden", got, hidden)
+	}
+
+	// Null takes one away, and what is not there stays.
+	full := proto.CloneOf(spec)
+	if err := read(`{}`).change(spec); err != nil || !proto.Equal(spec, full) {
+		t.Errorf("nothing changed %v, %v", spec, err)
+	}
+	if err := read(`{"interval":null,"override":{"udp":null,"additional-suffix":null}}`).change(spec); err != nil || spec.IntervalSeconds != 0 || spec.Suffix != "" ||
+		spec.Prefix != "A " || len(spec.Set) != len(full.Set)-1 {
+		t.Errorf("left %v, %v", spec, err)
+	}
+	if err := read(`{"interval":null,"filter":null,"exclude-filter":null,"exclude-type":null,"flag":null,"proxy":null,"header":null,"override":{"additional-prefix":null,` +
+		`"additional-suffix":null,"proxy-name":null,"udp":null,"tfo":null,"mptcp":null,"skip-cert-verify":null,"support-x25519mlkem768":null}}`).change(full); err != nil ||
+		!proto.Equal(full, was) {
+		t.Errorf("left %v, %v", full, err)
+	}
+	if err := read(`{"flag":"all"}`).change(spec); err == nil || err.Error() != "flag 只能是 add 或 remove，不能是“all”" {
+		t.Errorf("flag: %v", err)
+	}
+
+	// The others are changed by name, however that is written.
+	spec = &v1.SourceSpec{Proxy: "http://me:secret@proxy.example.com:7890", Header: map[string]*v1.HeaderValues{
+		"Authorization": {Values: []string{"secret"}}, "User-Agent": {Values: []string{"clash"}}}}
+	settings, hidden = settingsOf(spec)
+	if got := plain(settings); got != `{"header":{"User-Agent":["clash"]}}` || !slices.Equal(hidden, []string{"proxy", "header.Authorization"}) {
+		t.Errorf("tells %s, and %v is hidden", got, hidden)
+	}
+	if err := read(`{"header":{"authorization":null,"X-Token":["1"]}}`).change(spec); err != nil || len(spec.Header) != 2 ||
+		spec.Header["X-Token"].GetValues()[0] != "1" || spec.Header["User-Agent"] == nil {
+		t.Errorf("headers: %v, %v", spec.Header, err)
 	}
 }
 

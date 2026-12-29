@@ -200,6 +200,15 @@ func TestRedirectsStayOutside(t *testing.T) {
 			t.Errorf("%s from an agent, through a proxy: %d requests, %v", address, asked.Load(), err)
 		}
 	}
+	// Neither is the proxy that an agent names inside, whatever it is called.
+	names["far.test:80"] = proxy.URL
+	for through, want := range map[string]int32{"http://far.test:80": 1, "http://inside.test:80": 0, proxy.URL: 0} {
+		asked.Store(0)
+		_, err := f.Fetch(t.Context(), download.Request{Kind: download.Nodes, URL: "http://other.test/", Proxy: through, ProxyOutside: true})
+		if (err == nil) != (want > 0) || err != nil && err.Error() != download.ErrInside.Error() || asked.Load() != want || last() != nil {
+			t.Errorf("through %s, which an agent named: %d requests, %v", through, asked.Load(), err)
+		}
+	}
 }
 
 // Only the proxy knows where a request ends up, so it must get to hear the very

@@ -43,8 +43,11 @@ type Request struct {
 	// environment names (HTTPS_PROXY and the like).
 	Proxy string
 	// Outside keeps the download out of private networks, wherever the address
-	// leads.
-	Outside bool
+	// leads, and ProxyOutside does so for the proxy.
+	Outside, ProxyOutside bool
+	// Off says that nobody needs it for now: the copy there is stays, and the
+	// address is left alone.
+	Off bool
 	// Check fails for content that is not what the address is for, such as a
 	// page with an error. The last good copy stays then, as after a failed
 	// download.
@@ -66,6 +69,9 @@ func (r Request) Way() string {
 	fmt.Fprintf(h, "%s\n%s\n%s\n", r.Kind, r.URL, r.Proxy)
 	if r.Outside {
 		fmt.Fprintln(h, "outside")
+	}
+	if r.ProxyOutside {
+		fmt.Fprintln(h, "proxy outside")
 	}
 	for _, k := range slices.Sorted(maps.Keys(r.Header)) {
 		fmt.Fprintf(h, "%s: %q\n", textproto.CanonicalMIMEHeaderKey(k), r.Header[k])
@@ -113,13 +119,18 @@ func PrivateHost(host string) bool {
 // ErrInside refuses an address for a download that has to stay outside.
 var ErrInside = errors.New("Agent 只能添加公网地址，内网地址请在面板中添加")
 
-// CheckOutside refuses the address of a download that surely leads into a
-// private network. Others may turn out to when it runs.
-func CheckOutside(address string) error {
-	if u, err := url.Parse(address); err == nil && PrivateHost(u.Hostname()) {
+// Stays refuses a download that has to stay outside and surely leads into a
+// private network. Others may turn out to when they run.
+func (r Request) Stays() error {
+	if r.Outside && inside(r.URL) || r.ProxyOutside && inside(r.Proxy) {
 		return ErrInside
 	}
 	return nil
+}
+
+func inside(address string) bool {
+	u, err := url.Parse(address)
+	return err == nil && PrivateHost(u.Hostname())
 }
 
 // ParseProxy checks the address of a download proxy.

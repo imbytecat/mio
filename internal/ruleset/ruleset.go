@@ -104,10 +104,9 @@ func (s Spec) Validate() error {
 		if !download.ValidURL(s.URL) {
 			return errors.New("请填写 http:// 或 https:// 开头的地址")
 		}
-		if s.Outside {
-			if err := download.CheckOutside(s.URL); err != nil {
-				return err
-			}
+		req, _ := s.Download()
+		if err := req.Stays(); err != nil {
+			return err
 		}
 		if s.Interval < 0 {
 			return errors.New("更新间隔不能是负数")

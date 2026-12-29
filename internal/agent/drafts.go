@@ -61,6 +61,25 @@ func (t *tools) getConfig(ctx context.Context, key auth.MCPKey, in getConfigArg)
 	if err != nil {
 		return nil, err
 	}
+	return in.from(of)
+}
+
+// getFile reads the file that devices get for a config, or would get.
+func (t *tools) getFile(ctx context.Context, key auth.MCPKey, in getConfigArg) ([]string, error) {
+	of, err := t.edition(ctx, key, in.textArg)
+	if err != nil {
+		return nil, err
+	}
+	reply, err := t.config.Compile(ctx, &v1.CompileRequest{Text: of.text})
+	if err != nil {
+		return nil, err
+	}
+	of.text = reply.Text
+	return in.from(of)
+}
+
+// from is the part of a text that someone wants to read.
+func (in getConfigArg) from(of edition) ([]string, error) {
 	limit, err := limited(in.Limit, usualLines, maxLines)
 	if err != nil {
 		return nil, err
@@ -376,7 +395,7 @@ func (t *tools) faults(ctx context.Context, p *v1.Profile, text string, tidy boo
 
 // added are the errors in after that are not in before, wherever in a list
 // they are and whatever lines and numbers they give. What Mio cannot download
-// now is no fault of the text.
+// now, or is switched off, is no fault of the text.
 func added(before, after []issue) []issue {
 	type fault struct{ place, message string }
 	of := func(i issue) fault {
@@ -388,7 +407,7 @@ func added(before, after []issue) []issue {
 	}
 	return slices.DeleteFunc(slices.Clone(after), func(i issue) bool {
 		known[of(i)]--
-		return i.code == profile.Unavailable || known[of(i)] >= 0
+		return i.code == profile.Unavailable || i.code == profile.SwitchedOff || known[of(i)] >= 0
 	})
 }
 
