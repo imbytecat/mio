@@ -54,16 +54,25 @@ Mio 不依赖 [Mihomo](https://github.com/MetaCubeX/mihomo) 的代码：它读�
 
 ## 兼容
 
-版本号遵循[语义化版本](https://semver.org/lang/zh-CN/)。在同一个主版本中，下面几样一直可以使用：
+版本号遵循[语义化版本](https://semver.org/lang/zh-CN/)。从 7.1.0 起的任何版本都能直接更新到最新版，用户不需要做任何事。下面几样一直可以使用：
 
-- 环境变量和命令的选项
+- 环境变量、命令和它们的选项
+- 镜像的名称和标签，以及其中的 `/mio`、`/data` 和 8787 端口
 - 数据、备份和配置的写法
-- 设备的配置链接
+- 设备的配置链接，Agent 的地址 `/mcp` 和密钥
 - 已安装的 Mio 更新时依赖的内容：发布文件的名称、`checksums.txt`、`-version` 和 `-check` 选项，以及 `Mio-Panel` 头
 
-存储或配置的格式变化时，在 `internal/store/convert.go` 中增加一步，写明怎样把旧数据转换过来。从 7.1.0 起的数据都能这样升级，主版本变化时也是。
-
 其他内容随时可以改变，不保留旧写法。面板和程序一起发布，Agent 每次连接时重新读取工具，所以 `/api` 和 MCP 的工具也是如此。
+
+### 数据库迁移
+
+数据库的格式有编号，更新后 Mio 第一次启动时自动转换，恢复旧备份时也一样。表、节点来源和规则集的字段，或保存的内容的写法有变化时：
+
+1. 在 `internal/store/convert.go` 中增加一步，写明怎样把上一个格式的数据转换过来。
+2. 把新增的内容写进 `internal/server/compat_test.go` 的 `makeSample`，再运行 `go test ./internal/server -run TestFormats -update`，生成新格式的样本。
+3. 运行 `go test ./internal/store`，按提示更新 `TestFormatCoversData`。
+
+样本是每个格式的真实数据，在 `internal/store/testdata` 中。测试用它们启动 Mio，检查登录、设备的文件和 Agent 的密钥都和原来一样，内容也能照常修改和发布。已推送的迁移和样本不再修改，因为每次推送都会发布 Nightly。
 
 ## 接口
 
