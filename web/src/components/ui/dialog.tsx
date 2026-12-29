@@ -108,9 +108,17 @@ function useFocus() {
   return { opener, focus: { onOpenAutoFocus, onCloseAutoFocus } }
 }
 
-/** Escape empties the search field it is pressed in, before it closes anything. */
-const emptiesSearch = ({ target }: Event) =>
-  target instanceof HTMLInputElement && target.matches('[data-search]') && target.value !== ''
+/** What is written in: text in an editor, and the search in it. */
+const WRITING = '.cm-content[contenteditable="true"], .cm-panels'
+
+/**
+ * Escape empties the search field it is pressed in, before it closes anything. In an editor it
+ * closes the search, or has Tab leave the editor.
+ */
+const takesEscape = ({ target }: Event) =>
+  target instanceof HTMLInputElement && target.matches('[data-search]')
+    ? target.value !== ''
+    : target instanceof Element && target.closest(WRITING) !== null
 
 /** Toasts are on top of dialogs, with buttons of their own. */
 const isOnToast = ({ target }: Event) =>
@@ -128,7 +136,7 @@ function useClosing(
   const stays = use(Holding).held || locked
   return {
     onEscapeKeyDown: (e) => {
-      if (stays || emptiesSearch(e)) stay(e)
+      if (stays || takesEscape(e)) stay(e)
       else onEscapeKeyDown?.(e)
     },
     onPointerDownOutside: (e) => {
