@@ -133,12 +133,12 @@ rules:
 			checks: `策略组“家”分享后没有成员
 规则使用的节点“家里”不会分享：“RULE-SET,work,家里”“DOMAIN,nas.home,家里”
 规则集“丢了”不存在，对方需自行添加
-自定义规则集的内容将全部分享，请确认没有内网或私人服务器的地址：“公司”
+将完整分享自定义规则集“公司”，请确认其中没有内网或私人服务器的地址
 外部控制器 0.0.0.0:9090 对外开放，密钥已移除，对方需重新设置
 DNS“https://dns.nextdns.io/abc123”可能包含私人 DNS 标识
 DNS“quic://abc123.dns.nextdns.io”可能包含私人 DNS 标识
 DNS“https://1.1.1.1/dns-query#ecs=114.114.114.0/24”包含 ECS 子网信息，可能泄露大致位置
-Hosts 中包含 nas.home，请确认没有内网或私人服务器的地址
+Hosts 中包含 nas.home，请确认其中没有内网或私人服务器的地址
 第 32 行的链接包含参数或账号，请确认其中没有密码或令牌`},
 
 		{name: "nodes of the library, where they are named", text: `proxy-providers:

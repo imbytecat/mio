@@ -149,10 +149,10 @@ function SetupForm({ linked }: { linked: string }) {
           hint={
             logCommand ? (
               <>
-                在启动日志中，运行 <Command>{logCommand}</Command> 查看
+                请运行 <Command>{logCommand}</Command> 查看
               </>
             ) : (
-              '在启动日志中'
+              '请在启动日志中查看'
             )
           }
           error={wrongCode && errorMessage(setup.error)}

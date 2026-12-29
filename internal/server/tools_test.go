@@ -955,7 +955,7 @@ rules:
   - MATCH,Proxy
 `
 	summary := []string{"节点来源仅保留名称：“机场”", "包含 2 个规则集", "已从策略组等设置中移除 2 个节点", "已移除 secret（外部控制器的密钥）", "包含策略组、规则、DNS 设置和注释"}
-	checks := []string{"规则集“gone”不存在，对方需自行添加", "自定义规则集的内容将全部分享，请确认没有内网或私人服务器的地址：“公司”"}
+	checks := []string{"规则集“gone”不存在，对方需自行添加", "将完整分享自定义规则集“公司”，请确认其中没有内网或私人服务器的地址"}
 	if out := call(f, f.Share, &v1.ShareRequest{Text: text}); out.Text != want || !slices.Equal(out.Summary, summary) || !slices.Equal(out.Checks, checks) {
 		t.Errorf("shared:\n%s\n%q\n%q", out.Text, out.Summary, out.Checks)
 	}

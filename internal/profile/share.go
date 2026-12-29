@@ -559,7 +559,7 @@ func (s *sharer) dropNames(own map[string]bool, nodes []string) int {
 }
 
 // lookFor is what to look for in what goes out as it was written.
-const lookFor = "请确认没有内网或私人服务器的地址"
+const lookFor = "请确认其中没有内网或私人服务器的地址"
 
 // writeSets writes the sets of the rule library out: where a list is, or the
 // rules written by hand, with the name and the note that the library has. It
@@ -606,7 +606,7 @@ func (s *sharer) writeSets(sets map[string]ruleset.Spec) (count int) {
 		return out
 	})
 	if len(manual) > 0 {
-		s.check("自定义规则集的内容将全部分享，" + lookFor + "：" + quotedFew(manual, "个"))
+		s.check("将完整分享自定义规则集" + quotedFew(manual, "个") + "，" + lookFor)
 	}
 	return count
 }
