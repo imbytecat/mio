@@ -110,6 +110,19 @@ proxy-groups:
 experimental:
   x: *url
 `},
+		{"one of the names in what is still shared", `base: &base {type: url-test, interval: &often 300}
+rule-providers:
+  a: {type: http, behavior: domain, url: "https://a.test/a", interval: *often}
+proxy-groups:
+  - {<<: *base, name: A, proxies: [DIRECT]}
+  - {<<: *base, name: B, proxies: [DIRECT]}
+`, `base: &base {type: url-test, interval: 300}
+rule-providers:
+  a: {type: http, url: mio://rulesets/s1}
+proxy-groups:
+  - {<<: *base, name: A, proxies: [DIRECT]}
+  - {<<: *base, name: B, proxies: [DIRECT]}
+`},
 		{"how nodes are tested, from their provider", `base: &base {type: url-test, use: [p]}
 proxy-providers:
   p: {type: http, url: "https://a.test/sub", health-check: {enable: true, url: https://cp.test/204, interval: 60, lazy: false}}

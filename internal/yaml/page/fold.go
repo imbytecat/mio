@@ -76,8 +76,13 @@ func (f *folder) unnamed(root *yaml.Node) *yaml.Node {
 		}
 	}
 	look(root)
+	// changed has the nodes that are others now, for aliases to stand for these.
+	changed := map[*yaml.Node]*yaml.Node{}
 	var strip func(n *yaml.Node) *yaml.Node
 	strip = func(n *yaml.Node) *yaml.Node {
+		if is := changed[n.Alias]; is != nil {
+			return pointed(n, is, n)
+		}
 		content := make([]*yaml.Node, len(n.Content))
 		for i, child := range n.Content {
 			content[i] = strip(child)
@@ -89,6 +94,7 @@ func (f *folder) unnamed(root *yaml.Node) *yaml.Node {
 		if out.Content = content; left[n.Anchor] {
 			out.Anchor = ""
 		}
+		changed[n] = &out
 		return &out
 	}
 	return strip(root)
