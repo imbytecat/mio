@@ -1,6 +1,7 @@
 package profile
 
 import (
+	"cmp"
 	"slices"
 	"strings"
 
@@ -92,22 +93,24 @@ func (d *draft) remove(key string) {
 	}
 }
 
+// folded is what the draft becomes, with its entries sharing what they can. Keys
+// that held what they shared go when nobody is left to share it.
+func (d *draft) folded() *yaml.Node {
+	root := cmp.Or(page.Fold(d.written, d.now), d.now)
+	held, left := holders(d.written), holders(root)
+	return tree.Without(root, func(key string) bool { return held[key] && !left[key] })
+}
+
 // write returns the text as it becomes. Its entries share what they can. Where
 // that cannot be written, nothing is shared.
 func (d *draft) write() ([]byte, error) {
 	if slices.Equal(d.was, d.now.Content) {
 		return d.text, nil
 	}
-	root := page.Fold(d.written, d.now)
-	if root == nil {
-		root = d.now
-	}
-	// Keys that held what entries share may have nobody left to share it.
-	held, left := holders(d.written), holders(root)
-	root = tree.Without(root, func(key string) bool { return held[key] && !left[key] })
-	if out, err := d.page.Write(root); err == nil {
+	if out, err := d.page.Write(d.folded()); err == nil {
 		return out, nil
 	}
+	held := holders(d.written)
 	root, err := unshared(tree.Without(d.now, func(key string) bool { return held[key] }))
 	if err != nil {
 		return nil, err

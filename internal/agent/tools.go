@@ -107,6 +107,10 @@ func (t *tools) register(server *mcp.Server) {
 		name: "mio_get_config", title: "读取配置", needs: auth.MCPRead,
 		about: "读取配置的 YAML。较长的配置分段返回，sections 是各部分开始的行号：用 offset 和 limit 读取其余部分，用 search 查找含有某段文字的行。",
 	}, t.getConfig)
+	addText(t, server, tool{
+		name: "mio_get_shareable_config", title: "读取可以分享的配置", needs: auth.MCPRead,
+		about: "读取可以分享给别人的配置，对方可以在自己的 Mio 中导入。节点、订阅地址、密码和密钥已经移除，使用的规则集写在配置里。用法和 mio_get_config 相同。summary 说明包含和移除了什么，checks 需要在分享前请用户确认。",
+	}, t.getShareable)
 	add(t, server, tool{
 		name: "mio_list_nodes", title: "列出节点", needs: auth.MCPRead,
 		about: "列出配置中的节点，可以按名称、来源和策略组查找。已停用的节点单独列在 disabled 中，disabled_by 说明在哪里停用：config 是当前配置，library 是节点库，dialer-proxy 是它的前置代理不可用。",

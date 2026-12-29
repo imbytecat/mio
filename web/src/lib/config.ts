@@ -35,9 +35,6 @@ function rankOf(key: string): number {
   return SECTIONS.includes(key) ? SECTIONS.indexOf(key) + 2 : Number(BLOCKS.includes(key))
 }
 
-/** Whether a top-level key is a mapping or a list there is a use for, unlike one that holds anchors. */
-export const isSection = (key: string): boolean => rankOf(key) > 0
-
 function insertPosition(map: YAMLMap, key: string): number {
   const rank = rankOf(key)
   const ranks = map.items.map((p) => rankOf(keyOf(p.key)))
@@ -52,7 +49,7 @@ function insertPosition(map: YAMLMap, key: string): number {
 export const plainKey = (key: unknown) => keyOf(key).toLowerCase().replaceAll('_', '-')
 
 /** The value node of a top-level key. */
-export function section(doc: Doc, key: string): YNode | null {
+function section(doc: Doc, key: string): YNode | null {
   if (!isMap(doc.contents)) return null
   const v = (doc.contents as YAMLMap).get(key, true)
   return (v as YNode | undefined) ?? null

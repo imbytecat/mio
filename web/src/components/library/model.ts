@@ -35,7 +35,7 @@ export const refOf = (id: string) => SCHEME + id
  * The address of a provider still waiting for a source: shared profiles
  * leave one for every source, which the receiver picks from their library.
  */
-export const SLOT = SCHEME
+const SLOT = SCHEME
 
 /** The source a provider url refers to, or null. */
 export function idOf(url: string): string | null {

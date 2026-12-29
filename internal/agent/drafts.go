@@ -46,6 +46,10 @@ type excerpt struct {
 	// Sections are the lines on which the parts of the config begin, unless
 	// all of it is here.
 	Sections map[string]int `json:"sections,omitempty"`
+	// Summary says what is in one for others, and Checks what to look at before
+	// they get it.
+	Summary []string `json:"summary,omitempty"`
+	Checks  []string `json:"checks,omitempty"`
 }
 
 const (
@@ -61,7 +65,21 @@ func (t *tools) getConfig(ctx context.Context, key auth.MCPKey, in getConfigArg)
 	if err != nil {
 		return nil, err
 	}
-	return in.from(of)
+	return in.from(excerpt{edition: of})
+}
+
+// getShareable reads a config as it can go to others.
+func (t *tools) getShareable(ctx context.Context, key auth.MCPKey, in getConfigArg) ([]string, error) {
+	of, err := t.edition(ctx, key, in.textArg)
+	if err != nil {
+		return nil, err
+	}
+	reply, err := t.config.Share(ctx, &v1.ShareRequest{Text: of.text})
+	if err != nil {
+		return nil, err
+	}
+	of.text = reply.Text
+	return in.from(excerpt{edition: of, Summary: reply.Summary, Checks: reply.Checks})
 }
 
 // getFile reads the file that devices get for a config, or would get.
@@ -75,17 +93,17 @@ func (t *tools) getFile(ctx context.Context, key auth.MCPKey, in getConfigArg) (
 		return nil, err
 	}
 	of.text = reply.Text
-	return in.from(of)
+	return in.from(excerpt{edition: of})
 }
 
 // from is the part of a text that someone wants to read.
-func (in getConfigArg) from(of edition) ([]string, error) {
+func (in getConfigArg) from(head excerpt) ([]string, error) {
 	limit, err := limited(in.Limit, usualLines, maxLines)
 	if err != nil {
 		return nil, err
 	}
-	lines := strings.Split(strings.TrimSuffix(of.text, "\n"), "\n")
-	head := excerpt{edition: of, Lines: len(lines)}
+	lines := strings.Split(strings.TrimSuffix(head.text, "\n"), "\n")
+	head.Lines = len(lines)
 	var out strings.Builder
 	if query := strings.ToLower(in.Search); query != "" {
 		matches := 0
@@ -113,7 +131,7 @@ func (in getConfigArg) from(of edition) ([]string, error) {
 		head.To = max(head.To, head.From-1) + 1
 	}
 	if head.From > 1 || head.To < len(lines) {
-		head.Sections = sections(of.text)
+		head.Sections = sections(head.text)
 	}
 	return []string{plain(head), out.String()}, nil
 }

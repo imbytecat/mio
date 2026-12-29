@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"maps"
@@ -236,6 +237,7 @@ type (
 		Revision                                 int64
 		Version, Lines, From, To, Matches, Shown int
 		Sections                                 map[string]int
+		Summary, Checks                          []string
 		Level                                    string `json:"recorded_level"`
 	}
 )
@@ -874,6 +876,66 @@ func TestAgentReadsWhatDevicesGet(t *testing.T) {
 		t.Errorf("got %q, want %q", got, want)
 	}
 	f.agentFor(drafting, "").refused("mio_get_device_file", nil)
+}
+
+// A config can go to others without what is its owner's, whoever asks for it.
+func TestShare(t *testing.T) {
+	f := newFixture(t)
+	f.login()
+	airport := f.source(&v1.SourceSpec{Name: "机场", Kind: subscription, Url: f.upstream.URL + "/sub2"}).Id
+	work := f.ruleSet(&v1.RuleSetSpec{Name: "公司", Kind: manualSet, Text: "DOMAIN-SUFFIX,corp.example"}).Id
+	text := fmt.Sprintf(`secret: hunter2
+proxy-providers:
+  机场: {type: http, url: "%s", exclude-filter: US}
+proxy-groups:
+  - {name: Proxy, type: select, use: [机场], proxies: [HK 01, US 01, DIRECT]}
+rule-providers:
+  广告: {type: http, url: "%s"}
+  work: {type: http, url: "%s"}
+  gone: {type: http, url: "mio://rulesets/gone"}
+rules:
+  - RULE-SET,广告,REJECT
+  - RULE-SET,work,DIRECT
+  - RULE-SET,gone,DIRECT
+  - MATCH,Proxy
+`, source.Ref(airport), ruleset.Ref(f.remote("广告", "/ads.txt")), ruleset.Ref(work))
+	want := `proxy-providers:
+  机场: {type: http, url: mio://sources/, exclude-filter: US}
+proxy-groups:
+  - {name: Proxy, type: select, use: [机场], proxies: [DIRECT]}
+rule-providers:
+  广告: {type: http, url: ` + f.upstream.URL + `/ads.txt}
+  work:
+    name: 公司
+    type: inline
+    payload:
+      - DOMAIN-SUFFIX,corp.example
+  gone: {type: http, url: "mio://rulesets/gone"}
+rules:
+  - RULE-SET,广告,REJECT
+  - RULE-SET,work,DIRECT
+  - RULE-SET,gone,DIRECT
+  - MATCH,Proxy
+`
+	summary := []string{"节点来源只保留名称：“机场”", "包含 2 个规则集", "已从策略组等设置中移除 2 个节点", "已移除 secret（外部控制器的密钥）", "包含策略组、规则、DNS 设置和注释"}
+	checks := []string{"规则集“gone”不存在，对方需要自己添加", "自定义规则集的内容会全部分享，请确认没有内网或私人服务器的地址：“公司”"}
+	if out := call(f, f.Share, &v1.ShareRequest{Text: text}); out.Text != want || !slices.Equal(out.Summary, summary) || !slices.Equal(out.Checks, checks) {
+		t.Errorf("shared:\n%s\n%q\n%q", out.Text, out.Summary, out.Checks)
+	}
+	if err := fail(f, f.Share, &v1.ShareRequest{Text: "rules: ["}, connect.CodeInvalidArgument); !strings.HasPrefix(err.Message(), "YAML 语法错误") {
+		t.Error(err)
+	}
+
+	p := f.template("Work", "blank").Info
+	f.draft(p.Id, p.DraftRev, text)
+	c := f.agentFor(reading, p.Id)
+	if head, got := c.text("mio_get_shareable_config", nil); got != want || head.Profile != "Work" || !slices.Equal(head.Summary, summary) || !slices.Equal(head.Checks, checks) {
+		t.Errorf("for an agent: %+v\n%s", head, got)
+	}
+	if head, got := c.text("mio_get_shareable_config", args{"search": "corp"}); got != "11:       - DOMAIN-SUFFIX,corp.example\n" || head.Matches != 1 {
+		t.Errorf("searched: %+v\n%s", head, got)
+	}
+	f.agentFor(inspecting, "").refused("mio_get_shareable_config", nil)
 }
 
 // The Geo databases are for all profiles as well.

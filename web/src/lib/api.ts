@@ -295,6 +295,9 @@ export const api = {
   /** The file devices get of a text. */
   compile: async (text: string, signal?: AbortSignal) =>
     view.compiled(await config.compile({ text }, options(signal))),
+  /** A text as it can go to others. */
+  share: async (text: string, signal?: AbortSignal) =>
+    fields(await config.share({ text }, options(signal))),
   adopt: async (text: string, name: string) => {
     const reply = await config.adopt({ text, name })
     return {

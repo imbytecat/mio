@@ -125,6 +125,17 @@ func (s Spec) Validate() error {
 // Local reads a manual list.
 func (s Spec) Local() *Set { return ReadLines(strings.Split(s.Text, "\n")) }
 
+// Lines are those of a manual list that are not blank or comments.
+func (s Spec) Lines() []string {
+	var out []string
+	for line := range strings.SplitSeq(s.Text, "\n") {
+		if line = strings.TrimSpace(line); line != "" && !strings.HasPrefix(line, "#") {
+			out = append(out, line)
+		}
+	}
+	return out
+}
+
 // Download is how a remote list comes; ok is false for one written by hand.
 func (s Spec) Download() (req download.Request, ok bool) {
 	return download.Request{Kind: download.Rules, URL: s.URL, Outside: s.Outside, Check: s.Check}, s.Kind == Remote
@@ -148,7 +159,7 @@ func (s Spec) Same(o Spec) bool {
 	if s.Kind == Remote {
 		return s.URL == o.URL
 	}
-	return slices.Equal(lines(s.Text), lines(o.Text))
+	return slices.Equal(s.Lines(), o.Lines())
 }
 
 // Change writes a list by hand without some of its rules, and with others at
@@ -192,15 +203,4 @@ func said(line string) string {
 		return rules[0].String()
 	}
 	return strings.TrimSpace(line)
-}
-
-// lines are those of a list that are not blank or comments.
-func lines(text string) []string {
-	var out []string
-	for line := range strings.SplitSeq(text, "\n") {
-		if line = strings.TrimSpace(line); line != "" && !strings.HasPrefix(line, "#") {
-			out = append(out, line)
-		}
-	}
-	return out
 }

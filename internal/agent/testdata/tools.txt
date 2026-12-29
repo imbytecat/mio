@@ -173,6 +173,16 @@ out updated_at: string
 out used_by: list of string?
 out used_bytes: integer?
 
+## mio_get_shareable_config: 读取可以分享的配置 (changes nothing)
+
+读取可以分享给别人的配置，对方可以在自己的 Mio 中导入。节点、订阅地址、密码和密钥已经移除，使用的规则集写在配置里。用法和 mio_get_config 相同。summary 说明包含和移除了什么，checks 需要在分享前请用户确认。
+
+in limit: integer? // 最多返回多少行，默认 500，最多 2000
+in offset: integer? // 从第几行开始，默认从第 1 行
+in profile: string? // 配置的名称或 ID，只有一份配置时可以省略
+in search: string? // 只返回含有这段文字的行和它们的行号，不区分大小写
+in version: integer? // 已发布版本的版本号，省略时使用草稿
+
 ## mio_inspect: 检查配置 (changes nothing)
 
 检查配置，返回节点、策略组、规则、错误和警告的数量。issues 是每个问题的位置、内容和处理办法，group_members 是每个策略组的成员数量和前几个成员。

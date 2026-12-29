@@ -231,18 +231,6 @@ export function originsOf(shared: Shared, node: unknown): YNode[] {
   return from ? [from, ...originsOf(shared, from)] : []
 }
 
-/** The nodes a node was copied from or merges in, and those they do in turn. */
-export function sourcesOf(shared: Shared, node: unknown, out = new Set<YNode>()): Set<YNode> {
-  const merge = shared.merges.get(node as YAMLMap)
-  const from = merge ? merged(merge.pair.value, shared) : []
-  for (const source of [shared.origins.get(node), ...from]) {
-    if (!isNode(source) || out.has(source)) continue
-    out.add(source)
-    sourcesOf(shared, source, out)
-  }
-  return out
-}
-
 /** Leaves what is said about a merge that goes with the first entry it gave. */
 function handOn(map: YAMLMap, { pair, at, given }: Merge) {
   const to = headOf(map.items.find((p) => given.has(p)) ?? map.items[at])

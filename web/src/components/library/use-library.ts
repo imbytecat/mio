@@ -27,7 +27,7 @@ const CONTENTS = { sources: 'preview-source', rulesets: 'ruleset-preview', geo: 
 
 /** Has all that depends on it asked for again, once, even when several kinds changed. */
 export function libraryChanged(...changed: (keyof typeof CONTENTS)[]) {
-  for (const key of [...changed, 'profiles', 'compiled', 'resolve', 'inspect'])
+  for (const key of [...changed, 'profiles', 'compiled', 'shared', 'resolve', 'inspect'])
     void queryClient.invalidateQueries({ queryKey: [key] })
   // The form that something was just added in is still there, and has it without
   // an ID. Asking for that again would have Mio download it again.

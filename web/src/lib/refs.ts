@@ -181,10 +181,10 @@ const IN_GROUP: Record<string, string> = {
   'empty-fallback': '备用出口',
 }
 
-export interface Use extends Value, Naming {}
+interface Use extends Value, Naming {}
 
 /** Every place that names an outbound, or the one of a name. */
-export const usesOf = (doc: Doc, name?: string): Use[] =>
+const usesOf = (doc: Doc, name?: string): Use[] =>
   valuesOf(doc).flatMap((value) => {
     const said = readerAt(value.path)?.(str(value.node))
     return said?.name && (name === undefined || said.name === name) ? [{ ...value, ...said }] : []
@@ -217,7 +217,7 @@ export interface Reference {
 }
 
 /** Says where a use is. */
-export function placesIn(doc: Doc): (use: Use) => string {
+function placesIn(doc: Doc): (use: Use) => string {
   const lists = mapOf(doc, 'sub-rules')?.items.map((list) => list.value) ?? []
   const numbers = new Map(
     [seqOf(doc, 'rules'), ...lists].flatMap((list) =>
@@ -291,7 +291,7 @@ const rename = (doc: Doc, shared: Shared, uses: Use[], to: string) =>
   wherever(doc, shared, uses, ({ node }, { naming }) => setScalar(node, naming(to)))
 
 /** Has places do without the outbound they name. One that is for nothing else goes itself. */
-export const letGo = (doc: Doc, shared: Shared, uses: Use[]) =>
+const letGo = (doc: Doc, shared: Shared, uses: Use[]) =>
   wherever(doc, shared, uses, (value, { naming }) => {
     const left = naming('')
     if (left) setScalar(value.node, left)

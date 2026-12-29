@@ -36,6 +36,8 @@ const (
 	ConfigServiceCompileProcedure = "/mio.v1.ConfigService/Compile"
 	// ConfigServiceAdoptProcedure is the procedure name of the ConfigService's Adopt RPC.
 	ConfigServiceAdoptProcedure = "/mio.v1.ConfigService/Adopt"
+	// ConfigServiceShareProcedure is the procedure name of the ConfigService's Share RPC.
+	ConfigServiceShareProcedure = "/mio.v1.ConfigService/Share"
 )
 
 var (
@@ -81,6 +83,13 @@ var (
 			Procedure:  ConfigServiceAdoptProcedure,
 		}
 	})
+	configServiceShareSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_mio_v1_config_proto.Services().ByName("ConfigService").Methods().ByName("Share"),
+			Procedure:  ConfigServiceShareProcedure,
+		}
+	})
 )
 
 // ConfigServiceClient is a client for the mio.v1.ConfigService service.
@@ -91,6 +100,7 @@ type ConfigServiceClient interface {
 	ConvertRules(context.Context, *v1.ConvertRulesRequest) (*v1.ConvertRulesResponse, error)
 	Compile(context.Context, *v1.CompileRequest) (*v1.CompileResponse, error)
 	Adopt(context.Context, *v1.AdoptRequest) (*v1.AdoptResponse, error)
+	Share(context.Context, *v1.ShareRequest) (*v1.ShareResponse, error)
 }
 
 // NewConfigServiceClient constructs a client for the mio.v1.ConfigService service. Multiple service
@@ -107,6 +117,7 @@ type ConfigServiceHandler interface {
 	ConvertRules(context.Context, *v1.ConvertRulesRequest) (*v1.ConvertRulesResponse, error)
 	Compile(context.Context, *v1.CompileRequest) (*v1.CompileResponse, error)
 	Adopt(context.Context, *v1.AdoptRequest) (*v1.AdoptResponse, error)
+	Share(context.Context, *v1.ShareRequest) (*v1.ShareResponse, error)
 }
 
 // RegisterConfigServiceHandler registers svc as the mio.v1.ConfigService implementation on server.
@@ -119,6 +130,7 @@ func RegisterConfigServiceHandler(server *connect.Server, svc ConfigServiceHandl
 		connect.Method{Spec: configServiceConvertRulesSpec(), Handler: adapter.convertRules},
 		connect.Method{Spec: configServiceCompileSpec(), Handler: adapter.compile},
 		connect.Method{Spec: configServiceAdoptSpec(), Handler: adapter.adopt},
+		connect.Method{Spec: configServiceShareSpec(), Handler: adapter.share},
 	)
 }
 
@@ -147,6 +159,10 @@ func (UnimplementedConfigServiceHandler) Compile(context.Context, *v1.CompileReq
 
 func (UnimplementedConfigServiceHandler) Adopt(context.Context, *v1.AdoptRequest) (*v1.AdoptResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "mio.v1.ConfigService.Adopt is not implemented")
+}
+
+func (UnimplementedConfigServiceHandler) Share(context.Context, *v1.ShareRequest) (*v1.ShareResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "mio.v1.ConfigService.Share is not implemented")
 }
 
 type configServiceClient struct {
@@ -196,6 +212,14 @@ func (c *configServiceClient) Compile(ctx context.Context, req *v1.CompileReques
 func (c *configServiceClient) Adopt(ctx context.Context, req *v1.AdoptRequest) (*v1.AdoptResponse, error) {
 	var res v1.AdoptResponse
 	if err := c.client.CallUnary(ctx, configServiceAdoptSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *configServiceClient) Share(ctx context.Context, req *v1.ShareRequest) (*v1.ShareResponse, error) {
+	var res v1.ShareResponse
+	if err := c.client.CallUnary(ctx, configServiceShareSpec(), req, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -269,6 +293,18 @@ func (h configServiceHandler) adopt(ctx context.Context, _ connect.Spec, stream 
 		return err
 	}
 	res, err := h.svc.Adopt(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h configServiceHandler) share(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ShareRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.Share(ctx, &req)
 	if err != nil {
 		return err
 	}

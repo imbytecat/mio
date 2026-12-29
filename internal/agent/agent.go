@@ -151,6 +151,7 @@ var needs = map[string]auth.MCPAccess{
 	rpc.ConfigServiceInspectProcedure:       auth.MCPInspect,
 	rpc.ConfigServiceResolveProcedure:       auth.MCPInspect,
 
+	rpc.ConfigServiceShareProcedure:           auth.MCPRead,
 	rpc.SourceServiceListSourcesProcedure:     auth.MCPRead,
 	rpc.SourceServicePreviewSourceProcedure:   auth.MCPRead,
 	rpc.RuleSetServiceListRuleSetsProcedure:   auth.MCPRead,

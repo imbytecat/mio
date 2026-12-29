@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { isCollection, isMap, isPair, isScalar, Scalar, type YAMLMap, type YAMLSeq } from 'yaml'
 
 import { seqOf, setTop } from '../config'
-import { type Doc, edit, parseDoc, rewrite, root } from './doc'
+import { type Doc, type Edit, edit, edited, parseDoc, root } from './doc'
+import { anew, writePage } from './page'
 import { change, random } from './random'
 import { move, setScalar, setValue } from './values'
 
@@ -44,6 +45,17 @@ const lost = (from: string, to: string) => {
     if (at >= 0) has.splice(at, 1)
     return at < 0
   })
+}
+
+/**
+ * What an edit makes of a text when nothing stays as it is written. Null where only the library's
+ * own way to write it is right.
+ */
+function rewrite(text: string, fn: Edit): string | null {
+  const now = edited(text, fn, true)
+  if (!now) return null
+  const out = writePage(anew(now.page), now.top)
+  return JSON.stringify(parseDoc(out)) === JSON.stringify(now.values) ? out : null
 }
 
 describe('an edit', () => {
@@ -477,16 +489,17 @@ describe('made-up configs', () => {
         else if (how === 'move') move(items, i, j)
         else items.push(isMap(node) ? d.createPair('new', 'value') : new Scalar('value'))
       }
-      const gone = lost(linesOf(text), linesOf(edit(text, fn)!)).length
+      const [then, now] = [text, edit(text, fn)!].map(linesOf)
+      const gone = lost(then!, now!).length
       count++
       if (how !== 'remove') {
         expect(gone, `seed ${seed}`).toBe(0)
         continue
       }
-      const [then, now] = [() => {}, fn].map((edited) => linesOf(rewrite(text, edited)!))
-      const removed = then!.split('\n').length - now!.split('\n').length
+      // No other line is another one now.
+      const fewer = then!.split('\n').length - now!.split('\n').length
       // A list without entries is "[]", behind its key or on a line of its own.
-      expect(gone, `seed ${seed}`).toBeLessThanOrEqual(size === 1 ? removed + 2 : removed)
+      expect(gone, `seed ${seed}`).toBeLessThanOrEqual(size === 1 ? fewer + 2 : fewer)
     }
     expect(count).toBeGreaterThan(300)
   })

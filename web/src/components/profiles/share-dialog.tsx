@@ -1,6 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
 import { AlertTriangleIcon, CheckIcon, CopyIcon, DownloadIcon } from 'lucide-react'
-import { useMemo } from 'react'
 
 import { CodeEditor } from '@/components/code-editor'
 import { Awaiting } from '@/components/ui/awaiting'
@@ -12,72 +11,42 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import { api } from '@/lib/api'
 import { copyText } from '@/lib/clipboard'
-import { queries } from '@/lib/query'
-import { formatCount, quotedFew, saveYAML, yamlFileName } from '@/lib/utils'
-
-import { shareable, type ShareReport } from './share'
-
-/** What sharing took out, in a few lines. */
-function summarize(report: ShareReport): string[] {
-  const out: string[] = []
-  if (report.slots.length > 0) out.push(`节点来源只保留名称：${quotedFew(report.slots, '个')}`)
-  if (report.ruleSets.length > 0) out.push(`包含 ${report.ruleSets.length} 个规则集`)
-  if (report.nodes.length > 0)
-    out.push(`已移除直接写在配置里的 ${formatCount(report.nodes.length)} 个节点`)
-  if (report.named.length > 0)
-    out.push(`已从策略组和规则中移除 ${formatCount(report.named.length)} 个节点`)
-  if (report.removed.length > 0) out.push(`已移除 ${report.removed.join('、')}`)
-  out.push('包含策略组、规则、DNS 设置和注释')
-  return out
-}
+import { saveYAML, yamlFileName } from '@/lib/utils'
 
 /** A profile as it goes to someone else's Mio, to copy or save as a file. */
 export function ShareDialog({ name, text }: { name: string; text: string }) {
+  const query = useQuery({
+    queryKey: ['shared', text],
+    queryFn: ({ signal }) => api.share(text, signal),
+    gcTime: 0,
+  })
+  const shared = query.data
   return (
     <DialogContent className="flex flex-col sm:max-w-2xl">
-      <Shared name={name} text={text} />
-    </DialogContent>
-  )
-}
-
-function Shared({ name, text }: { name: string; text: string }) {
-  const ruleSets = useQuery(queries.ruleSets)
-  // The names of its nodes, which groups and rules may use.
-  const inspection = useQuery(queries.inspection(text, { wait: true }))
-  // Sets of the rule library go as what they hold, so they are needed first.
-  const shared = useMemo(() => {
-    if (!ruleSets.data || !inspection.data) return undefined
-    const { nodes, off } = inspection.data
-    return shareable(text, ruleSets.data, [...nodes, ...off])
-  }, [text, ruleSets.data, inspection.data])
-
-  return (
-    <>
       <DialogHeader>
         <DialogTitle>分享“{name}”</DialogTitle>
         <DialogDescription>对方可以在“新建配置”中导入。</DialogDescription>
       </DialogHeader>
-      {shared === undefined ? (
-        <Awaiting of={[ruleSets, inspection]} className="py-10" />
-      ) : shared ? (
+      {shared ? (
         <div className="flex min-h-0 flex-col gap-4 overflow-y-auto">
           <ul className="grid shrink-0 gap-1.5 text-sm">
-            {summarize(shared.report).map((line) => (
+            {shared.summary.map((line) => (
               <li key={line} className="flex gap-2">
                 <CheckIcon className="mt-0.5 size-4 shrink-0 text-success" />
                 <span>{line}</span>
               </li>
             ))}
           </ul>
-          {shared.report.checks.length > 0 && (
+          {shared.checks.length > 0 && (
             <div className="tone tone-amber grid shrink-0 gap-1.5 rounded-lg px-3 py-2.5 text-sm">
               <span className="flex items-center gap-2 font-medium">
                 <AlertTriangleIcon className="size-4 shrink-0" />
                 分享前请确认
               </span>
               <ul className="grid list-disc gap-1 pl-10">
-                {shared.report.checks.map((check) => (
+                {shared.checks.map((check) => (
                   <li key={check}>{check}</li>
                 ))}
               </ul>
@@ -85,26 +54,26 @@ function Shared({ name, text }: { name: string; text: string }) {
           )}
           {/* Gives way first on short screens, so the buttons stay in sight. */}
           <div className="h-64 min-h-28 overflow-hidden rounded-lg border">
-            <CodeEditor label="分享的配置" value={shared.yaml} readOnly />
+            <CodeEditor label="分享的配置" value={shared.text} readOnly />
           </div>
         </div>
       ) : (
-        <p className="text-sm text-destructive">YAML 语法有误，修复后才能分享。</p>
+        <Awaiting of={query} failure="无法分享" className="py-10" />
       )}
       <DialogFooter>
         <Button
           variant="outline"
           disabled={!shared}
-          onClick={() => shared && saveYAML(yamlFileName(`${name} 分享`), shared.yaml)}
+          onClick={() => shared && saveYAML(yamlFileName(`${name} 分享`), shared.text)}
         >
           <DownloadIcon />
           下载文件
         </Button>
-        <Button disabled={!shared} onClick={() => shared && void copyText(shared.yaml, '已复制')}>
+        <Button disabled={!shared} onClick={() => shared && void copyText(shared.text, '已复制')}>
           <CopyIcon />
           复制
         </Button>
       </DialogFooter>
-    </>
+    </DialogContent>
   )
 }

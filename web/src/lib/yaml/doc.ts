@@ -89,21 +89,8 @@ function says(text: string, values: unknown): boolean {
 
 export type Edit = (doc: Doc, shared: Shared) => void
 
-/**
- * The text of a config edited in place, its entries sharing what they can. What the edit does not
- * touch stays as it is written. Null when the text does not parse, or there is no way to write what
- * became of it.
- */
-export const edit = (draft: string, fn: Edit): string | null => write(draft, fn, true)
-
-/** Like edit, but nothing stays as it is written. */
-export const rewrite = (draft: string, fn: Edit): string | null => write(draft, fn, false)
-
-// Where it cannot be written with what is shared, nothing is.
-const write = (draft: string, fn: Edit, keep: boolean): string | null =>
-  written(draft, fn, keep, true) ?? written(draft, fn, keep, false)
-
-function written(draft: string, fn: Edit, keep: boolean, share: boolean) {
+/** What a config becomes by an edit, and the page of its text. Null when that does not parse. */
+export function edited(draft: string, fn: Edit, share: boolean) {
   const text = unix(draft).replace(/[^\n]$/, '$&\n')
   const opened = open(text)
   if (!opened) return null
@@ -118,17 +105,30 @@ function written(draft: string, fn: Edit, keep: boolean, share: boolean) {
   settle(doc, order)
   const values = doc.toJS() as unknown
   foldBack(doc, shared, share)
+  return { text, page, top: root(doc), values }
+}
 
-  const top = root(doc)
-  if (keep && (isWritten(page, top) || (!page.root && top.items.length === 0))) return text
-  // The sections of a config in brackets get lines of their own.
-  if (top.flow)
-    for (const node of [top, ...top.items.map((pair) => pair.value)])
-      if (isCollection(node)) node.flow = false
-  // How a text looks is worth less than what it says.
-  for (const to of keep ? [page, bare(page), anew(bare(page))] : [anew(page), anew(bare(page))]) {
-    const out = writePage(to, top)
-    if (says(out, values)) return out
+/**
+ * The text of a config edited in place, its entries sharing what they can. What the edit does not
+ * touch stays as it is written. Null when the text does not parse, or there is no way to write what
+ * became of it.
+ */
+export function edit(draft: string, fn: Edit): string | null {
+  // Where it cannot be written with what is shared, nothing is.
+  for (const share of [true, false]) {
+    const now = edited(draft, fn, share)
+    if (!now) return null
+    const { text, page, top, values } = now
+    if (isWritten(page, top) || (!page.root && top.items.length === 0)) return text
+    // The sections of a config in brackets get lines of their own.
+    if (top.flow)
+      for (const node of [top, ...top.items.map((pair) => pair.value)])
+        if (isCollection(node)) node.flow = false
+    // How a text looks is worth less than what it says.
+    for (const to of [page, bare(page), anew(bare(page))]) {
+      const out = writePage(to, top)
+      if (says(out, values)) return out
+    }
   }
   return null
 }
