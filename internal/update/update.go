@@ -206,7 +206,7 @@ func (m *Manager) Install(ctx context.Context, version string) error {
 // it works first.
 func (m *Manager) install(b bundle) error {
 	version := b.version.String()
-	dir := filepath.Join(filepath.Dir(m.path), ".mio-update")
+	dir := filepath.Join(filepath.Dir(m.path), trial)
 	program := filepath.Join(dir, filepath.Base(m.path))
 	defer os.RemoveAll(dir)
 	if err := m.fetch(b, program); err != nil {

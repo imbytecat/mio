@@ -7,9 +7,26 @@ import (
 	"runtime"
 )
 
-// replace puts a program that is on the disk in the place of another, which
-// stays next to it as .old. Whenever the computer goes down, one of the two is
-// there in full.
+// trial is the directory next to a program where another is tried before it
+// takes the place of that.
+const trial = ".mio-update"
+
+// Renew has a program that is being tried put a copy of itself in its place.
+// Mio 7.4.0 and before open the file for writing as soon as the program ended,
+// to have it on the disk. That fails for as long as Linux has something left of
+// the process, unless it is a file that never ran.
+func Renew() {
+	path, err := os.Executable()
+	if err != nil || filepath.Base(filepath.Dir(path)) != trial || runtime.GOOS == "windows" {
+		return
+	}
+	if copied := path + ".copy"; duplicate(path, copied) == nil {
+		os.Rename(copied, path)
+	}
+}
+
+// replace puts a program in the place of another, which stays next to it as
+// .old. Whenever the computer goes down, one of the two is there in full.
 func replace(program, path string) error {
 	old := path + ".old"
 	os.Remove(old)
@@ -25,6 +42,9 @@ func replace(program, path string) error {
 			return err
 		}
 		return nil
+	}
+	if err := flush(program); err != nil {
+		return err
 	}
 	// Some file systems have no links, and some systems only let owners make
 	// them.
@@ -59,12 +79,13 @@ func duplicate(from, to string) error {
 	return err
 }
 
-// flush has which files a directory has reach the disk.
-func flush(dir string) error {
-	d, err := os.Open(dir)
+// flush has what was written to a file, or which files a directory has, reach
+// the disk. On Windows, it takes a file that is open for writing.
+func flush(path string) error {
+	f, err := os.Open(path)
 	if err != nil {
 		return err
 	}
-	defer d.Close()
-	return d.Sync()
+	defer f.Close()
+	return f.Sync()
 }

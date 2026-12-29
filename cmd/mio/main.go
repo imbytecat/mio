@@ -111,6 +111,7 @@ func main() {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
+		update.Renew()
 		fmt.Println("数据库可以使用")
 		return
 	}
