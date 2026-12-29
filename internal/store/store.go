@@ -204,18 +204,21 @@ func now() int64 { return time.Now().Unix() }
 // newID returns a short identifier for URLs. Tokens use rand.Text instead.
 func newID() string { return strings.ToLower(rand.Text()[:10]) }
 
-// NameTaken is the error for a name that something else of the kind has.
+// NameTaken is the error for a name or an ID that something else of the kind
+// has.
 type NameTaken string
 
 func (e NameTaken) Error() string { return string(e) }
 
 const profileNameTaken NameTaken = "已有同名的配置"
 
-// taken has the errors by what SQLite says of the names.
+// taken has the errors by what SQLite says of the names and IDs.
 var taken = map[string]NameTaken{
 	"UNIQUE constraint failed: profiles.name":         profileNameTaken,
 	"UNIQUE constraint failed: index 'sources_name'":  "节点库中已有同名的来源",
+	"UNIQUE constraint failed: index 'sources_key'":   "节点库中已有相同的 ID",
 	"UNIQUE constraint failed: index 'rulesets_name'": "规则库中已有同名的规则集",
+	"UNIQUE constraint failed: index 'rulesets_key'":  "规则库中已有相同的 ID",
 }
 
 // fullDisk is an ErrStorage that people can do something about.

@@ -13,6 +13,7 @@ import { navigate } from 'wouter/use-browser-location'
 import { create } from 'zustand'
 
 import { isGroupType, memberCount, readGroup, waitingFor } from '@/components/groups/model'
+import { namesOf, providersOf } from '@/components/library/model'
 import { guesses, newRule } from '@/components/rules/condition'
 import { editRules } from '@/components/rules/model'
 import { RuleText } from '@/components/rules/rule-text'
@@ -26,7 +27,7 @@ import { findNamed } from '@/lib/config'
 import { request } from '@/lib/intent'
 import { queries } from '@/lib/query'
 import { activeRules, newRuleItem, removeEntry, splitRule } from '@/lib/rules'
-import { setsByName } from '@/lib/rulesets'
+import { setsByKey } from '@/lib/rulesets'
 import type { Resolution, RuleMatch, RuleSet } from '@/lib/types'
 import { cn, formatCount, quotedFew } from '@/lib/utils'
 import { docOf, type Doc } from '@/lib/yaml/doc'
@@ -59,6 +60,8 @@ function Way({
   found: Found | undefined
   live: boolean
 }) {
+  const library = useQuery(queries.sources).data
+  const nameOf = useMemo(() => namesOf(providersOf(doc, library)), [doc, library])
   const [outbound, ...rest] = way
   if (outbound === undefined) return null
   const group = findNamed(doc, 'proxy-groups', outbound)
@@ -100,8 +103,8 @@ function Way({
         {list && (
           <span className="text-xs text-muted-foreground">
             {memberCount(list) > 0 ? `${formatCount(memberCount(list))} 个成员` : '没有成员'}
-            {downloading.length > 0 && `，${quotedFew(downloading, '个来源')}正在下载`}
-            {unseen.length > 0 && `，${quotedFew(unseen, '个来源')}的节点无法读取`}
+            {downloading.length > 0 && `，${quotedFew(downloading.map(nameOf), '个来源')}正在下载`}
+            {unseen.length > 0 && `，${quotedFew(unseen.map(nameOf), '个来源')}的节点无法读取`}
           </span>
         )}
       </div>
@@ -355,7 +358,7 @@ function Test() {
   const query = useDeferredValue(input.trim())
   const doc = useMemo(() => docOf(text), [text])
   const library = useQuery(queries.ruleSets)
-  const sets = useMemo(() => setsByName(doc, library.data), [doc, library.data])
+  const sets = useMemo(() => setsByKey(doc, library.data), [doc, library.data])
   const result = useQuery({
     queryKey: ['resolve', text, query, network],
     queryFn: ({ signal }) => api.resolve(text, query, network, signal),

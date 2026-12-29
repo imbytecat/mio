@@ -3,7 +3,7 @@ import { toast } from 'sonner'
 import { isMap } from 'yaml'
 
 import { readGroups, type GroupView } from '@/components/groups/model'
-import { addSource, assignSource, dropSource } from '@/components/library/model'
+import { addSource, assignSource, dropSource, type Provider } from '@/components/library/model'
 import { switchIn } from '@/components/switched'
 import { confirm } from '@/components/ui/confirm'
 import { findKeyed, seqOf, setOff } from '@/lib/config'
@@ -15,7 +15,7 @@ import { docOf } from '@/lib/yaml/doc'
 import { setValue, str } from '@/lib/yaml/values'
 import { change, undoable, useEditor } from '@/store/editor'
 
-/** The names devices get the nodes of a source under, once they are known. */
+/** The names devices get the nodes of a source under, once they are known; it goes by its key. */
 export const nodesOf = (provider: string): string[] =>
   (useEditor.getState().inspection?.nodes ?? [])
     .filter((n) => n.provider === provider)
@@ -33,26 +33,27 @@ function joinedText(joined: string[], groups: GroupView[]): string {
 export function takeSources(sources: Source[]): string | undefined {
   let said = ''
   const taken = change(`使用${quotedFew(namesOf(sources), '个来源')}`, (d) => {
-    const joined = new Set(sources.flatMap((src) => addSource(d, src).joined))
+    const joined = new Set(sources.flatMap((src) => addSource(d, src)))
     said = joinedText([...joined], readGroups(d))
   })
   return taken ? said : undefined
 }
 
 /** Puts a source in the place of one that is missing. */
-export function assign(name: string, src: Source) {
-  if (change(`将“${name}”换成“${src.name}”`, (d) => assignSource(d, name, src.id)))
+export function assign({ key, name }: Provider, src: Source) {
+  const label = `将“${name}”换成“${src.name}”`
+  if (change(label, (d, shared) => assignSource(d, shared, key, src)))
     toast.success(`“${name}”现在使用“${src.name}”`)
 }
 
 /** Switches a source off in the profile, or on again, which its entry in the library may still be. */
-export const switchUse = (name: string, off: boolean, source?: Source) =>
+export const switchUse = ({ key, name }: Provider, off: boolean, source?: Source) =>
   switchIn(
     `“${name}”`,
     off,
-    nodesOf(name),
+    nodesOf(key),
     (d) => {
-      const node = findKeyed(d, 'proxy-providers', name)?.node
+      const node = findKeyed(d, 'proxy-providers', key)?.node
       if (node) setOff(node, off)
     },
     off ? '节点库和其他配置不变' : source?.disabled ? '它在节点库中仍是停用的' : '',
@@ -76,13 +77,13 @@ export const switchNode = (node: Node, at: number | null, off: boolean) =>
   })
 
 /** Stops the profile using a source; asks first when that leaves something without nodes. */
-export async function drop(name: string) {
+export async function drop({ key, name }: Provider) {
   const doc = docOf(useEditor.getState().text)
-  const users = readGroups(doc).filter((g) => g.use.includes(name))
+  const users = readGroups(doc).filter((g) => g.use.includes(key))
   const emptied = users.filter((g) => !g.all && g.proxies.length === 0 && g.use.length === 1)
   // Its nodes that groups, rules and dialers name, which then point nowhere.
   const inUse = outboundsInUse(doc)
-  const named = nodesOf(name).filter((n) => inUse.has(n))
+  const named = nodesOf(key).filter((n) => inUse.has(n))
   if (emptied.length > 0 || named.length > 0) {
     const ok = await confirm({
       title: `从配置中移除“${name}”？`,
@@ -108,7 +109,7 @@ export async function drop(name: string) {
   }
   let found = false
   const edited = change(`移除“${name}”`, (d, shared) => {
-    found = dropSource(d, shared, name)
+    found = dropSource(d, shared, key)
   })
   if (edited && found)
     toast.success(`已从配置中移除“${name}”`, {

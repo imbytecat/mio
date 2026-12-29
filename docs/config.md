@@ -2,7 +2,7 @@
 
 配置就是 Mihomo 的 YAML，设置的写法和作用都与 [Mihomo 的文档](https://wiki.metacubex.one/config/)相同，只有三点不同：
 
-1. 节点和规则集放在节点库和规则库中，配置只引用它们。
+1. 节点和规则集放在节点库和规则库中，配置只引用它们。每个来源和规则集都有 ID 和名称：ID 是它在配置里的键名，名称只用来显示。
 2. 规则可以分组和写备注。规则、节点来源和策略组都可以[停用](#停用)。
 3. 注释原样保留在配置中，不会写进设备的文件。
 
@@ -20,17 +20,17 @@ dns:
   nameserver: [https://dns.alidns.com/dns-query]
 
 proxy-providers:
-  主订阅: {type: http, url: mio://sources/k3x9a7mq2p}
+  main: {type: http, url: mio://sources/k3x9a7mq2p}
 
 proxy-groups:
   - {name: 节点选择, type: select, include-all: true}
-  - {name: 香港, type: url-test, use: [主订阅], filter: 香港|HK}
+  - {name: 香港, type: url-test, use: [main], filter: 香港|HK}
 
 rule-providers:
-  广告: {type: http, url: mio://rulesets/yq45n5q7cc}
+  ads: {type: http, url: mio://rulesets/yq45n5q7cc}
 
 rules:
-  - RULE-SET,广告,REJECT
+  - RULE-SET,ads,REJECT
   - name: 工作
     note: 公司的服务固定使用香港
     rules:
@@ -100,7 +100,7 @@ sub-rules:
 
 ## 停用
 
-暂时不用的内容不必删除，写上 `disabled: true` 就会停用：留在配置里，不会发给设备。规则、规则的分组、节点来源和策略组都可以这样写，例如 `{name: 香港, type: url-test, use: [主订阅], disabled: true}`。
+暂时不用的内容不必删除，写上 `disabled: true` 就会停用：留在配置里，不会发给设备。规则、规则的分组、节点来源和策略组都可以这样写，例如 `{name: 香港, type: url-test, use: [main], disabled: true}`。
 
 节点库中的来源和节点也可以停用，对使用它们的所有配置生效，Agent 使用 `mio_save_source`。只在当前配置中停用几个节点时，把它们的完整名称写在来源的 `exclude-filter` 中，见[筛选节点](#筛选节点)。
 
@@ -113,7 +113,7 @@ sub-rules:
 
 ## 节点来源
 
-`proxy-providers` 的键名供策略组的 `use` 引用，`url` 指向节点库中的来源。下载地址、更新间隔和节点在节点库中管理。在节点库中也可以筛选节点、修改名称和连接参数，对使用它的所有配置生效。这里只写对当前配置生效的调整：
+`proxy-providers` 的键名是来源的 ID，供策略组的 `use` 引用，`url` 指向节点库中的来源。名称、下载地址、更新间隔和节点在节点库中管理。在节点库中也可以筛选节点、修改节点名称和连接参数，对使用它的所有配置生效。这里只写对当前配置生效的调整：
 
 | 键 | 作用 |
 | --- | --- |
@@ -124,7 +124,7 @@ sub-rules:
 
 自建节点也放在节点库中。写在 `proxies` 里的节点在整理时会移到节点库，每一项可以是完整的节点，也可以是一个分享链接。
 
-`url` 写作 `mio://sources/` 时表示还没有选择来源。分享出去的配置都是这样，得到它的人选择自己的来源后才能发布。
+`url` 写作 `mio://sources/` 时表示还没有选择来源，可以用 `name` 写明它是什么。分享出去的配置都是这样，得到它的人选择自己的来源后才能发布。
 
 节点名可以像策略组一样用作规则出口和策略组成员。节点重名时，后面的会加上序号，例如 `香港 01 (2)`。
 
@@ -186,15 +186,21 @@ Mio 在生成设备的文件时算出每个策略组的成员：
 
 ## 规则集
 
-`rule-providers` 的键名供 `RULE-SET` 引用，`url` 指向规则库中的规则集。内容、下载地址和更新间隔在规则库中管理，这里只写 `type` 和 `url`。规则直接写进设备的文件，设备不需要另外下载。
+`rule-providers` 的键名是规则集的 ID，供 `RULE-SET` 引用，`url` 指向规则库中的规则集。名称、内容、下载地址和更新间隔在规则库中管理，这里只写 `type` 和 `url`。规则直接写进设备的文件，设备不需要另外下载。
 
 新的规则集可以先写在配置里，整理时会移到规则库。`name` 和 `note` 是它在规则库中的名称和备注，不写 `name` 时使用键名：
 
 ```yaml
 rule-providers:
-  广告: {type: http, url: https://example.com/ads.yaml, interval: 86400}
-  公司: {type: inline, name: 公司内网, note: 只在办公室能访问, payload: [DOMAIN-SUFFIX,corp.example.com]}
+  ads: {type: http, name: 广告, url: https://example.com/ads.yaml, interval: 86400}
+  office: {type: inline, name: 公司内网, note: 只在办公室能访问, payload: [DOMAIN-SUFFIX,corp.example.com]}
 ```
+
+## ID
+
+节点来源和规则集的 ID 可以使用英文字母、数字和 `-`、`_`、`.`、`@`、`!`、`+`，以字母或数字开头。添加时可以自己填写，不填写时按名称或地址生成。
+
+在节点库或规则库中修改 ID 后，使用它的配置草稿会一起修改，发布后对设备生效。名称可以随时修改，不影响配置。
 
 ## 复用相同的内容
 

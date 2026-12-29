@@ -9,6 +9,7 @@ import {
 } from 'lucide-react'
 import { useMemo, useState } from 'react'
 
+import { useProviderNames } from '@/components/library/use-providers'
 import { NameFilter, TypeFilter } from '@/components/node-filter'
 import { OutboundPicker } from '@/components/outbound-picker'
 import { Button } from '@/components/ui/button'
@@ -130,6 +131,7 @@ function ListedSection({ group, empty }: { group: GroupView; empty: (name: strin
   const doc = useDoc()
   const outbounds = useOutboundNames()
   const kindOf = useMemo(() => memberKinds(doc, outbounds), [doc, outbounds])
+  const nameOf = useProviderNames()
   const ids = useRowIds(group.proxies)
 
   const onMove = (from: number, to: number) =>
@@ -137,10 +139,10 @@ function ListedSection({ group, empty }: { group: GroupView; empty: (name: strin
       const list = listAt(doc, node, 'proxies')
       if (list) move(list.items, from, to)
     })
-  const drawFrom = (name: string, i: number) =>
-    editGroup(group, `“${group.name}”加入来源“${name}”`, (doc, node) => {
+  const drawFrom = (source: string, i: number) =>
+    editGroup(group, `“${group.name}”加入来源“${nameOf(source)}”`, (doc, node) => {
       removeFromList(doc, node, 'proxies', i)
-      if (!group.use.includes(name)) addToList(doc, node, 'use', name)
+      if (!group.use.includes(source)) addToList(doc, node, 'use', source)
     })
 
   return (
@@ -210,7 +212,7 @@ interface Filtering {
 function DrawnSection({ group, errors, onDraft }: Filtering & { group: GroupView }) {
   const doc = useDoc()
   const nodes = useEditor((s) => s.inspection?.nodes)
-  const sources = useMemo(() => keyedItems(doc, 'proxy-providers').map((p) => p.name), [doc])
+  const sources = useMemo(() => keyedItems(doc, 'proxy-providers').map((p) => p.key), [doc])
   // 指定来源 stays chosen while none is ticked.
   const [picking, setPicking] = useState(false)
   const excludes = group.excludeFilter !== '' || group.excludeType !== ''
@@ -312,6 +314,7 @@ function Members({ list, broken }: Result) {
     () => waitingFor(doc, list?.pending, states),
     [doc, list, states],
   )
+  const nameOf = useProviderNames()
 
   if (!list)
     return (
@@ -352,10 +355,12 @@ function Members({ list, broken }: Result) {
         {downloading.length > 0 && (
           <span className="flex items-center gap-1.5">
             <Spinner className="size-3" />
-            {quotedFew(downloading, '个来源')}正在下载，成员还不完整。
+            {quotedFew(downloading.map(nameOf), '个来源')}正在下载，成员还不完整。
           </span>
         )}
-        {unseen.length > 0 && <p>{quotedFew(unseen, '个来源')}的节点无法读取，没有列在这里。</p>}
+        {unseen.length > 0 && (
+          <p>{quotedFew(unseen.map(nameOf), '个来源')}的节点无法读取，没有列在这里。</p>
+        )}
         {through.length > 0 && (
           <p>{quotedFew(through, '个节点')}经这个策略组连接，不能再作为它的成员。</p>
         )}

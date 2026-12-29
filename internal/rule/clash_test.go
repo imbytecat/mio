@@ -123,6 +123,13 @@ func TestRewrite(t *testing.T) {
 			t.Errorf("%s: %v", got, err)
 		}
 	}
+	// One without an outbound gets no comma for it.
+	other := func(typ, _ string, options []string) (string, string, []string) { return typ, "z", options }
+	for line, want := range map[string]string{"RULE-SET,x": "RULE-SET,z", "RULE-SET,x,,src": "RULE-SET,z,,src"} {
+		if got := Rewrite(line, true, other); got != want {
+			t.Errorf("%s: %s, want %s", line, got, want)
+		}
+	}
 }
 
 // read reads a line of a config without its outbound.

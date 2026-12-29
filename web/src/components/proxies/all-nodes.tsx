@@ -13,9 +13,10 @@ import { isMap } from 'yaml'
 
 import { showInYaml } from '@/components/form/model'
 import { addToList, editGroup, readGroups } from '@/components/groups/model'
-import { dropNode, placesOf, providersOf } from '@/components/library/model'
+import { dropNode, namesOf, placesOf, providersOf } from '@/components/library/model'
 import { address, typeLabel } from '@/components/library/node'
 import { offMark } from '@/components/library/source-status'
+import { useProviders } from '@/components/library/use-providers'
 import { SearchInput } from '@/components/ui/input'
 import {
   DropdownMenuItem,
@@ -48,13 +49,13 @@ import {
 
 import { patternOf, switchNode } from './use-source'
 
-/** "all", "loose" or "p:<provider>"; provider names can be anything. */
+/** "all", "loose" or "p:<provider>"; the key of a provider can be anything. */
 export type SourceFilter = string
 
 export const ALL = 'all'
 /** Nodes listed in `proxies` itself, from a pasted config. */
 export const LOOSE = 'loose'
-export const providerSource = (name: string): SourceFilter => `p:${name}`
+export const providerSource = (key: string): SourceFilter => `p:${key}`
 
 /** Why devices do without a node: its source is switched off, or what it says on it. */
 type Cause = 'source' | keyof typeof CAUSES
@@ -78,13 +79,11 @@ function problemOf(node: Node, message = ''): string {
   return message.startsWith(name) ? message.slice(name.length) : message
 }
 
-const labelOf = (provider: string): string => provider || '直接写在配置里的节点'
-
 /** Tells whether a config leaves a node of a source out by its name, which is how it is switched off. */
 function leftOutBy(doc: Doc): (node: Node) => boolean {
   const patterns = new Map(
-    providersOf(doc).map(({ name, node }) => [
-      name,
+    providersOf(doc).map(({ key, node }) => [
+      key,
       new Set(partsOf(str(node.get('exclude-filter')))),
     ]),
   )
@@ -181,15 +180,18 @@ export function AllNodes({
   const left = useEditor((s) => s.inspection?.off)
   const about = useEditor((s) => s.inspected)
   const states = useEditor((s) => s.inspection?.providers)
-  const own = useMemo(() => providersOf(doc), [doc])
-  const providers = useMemo(() => own.map((p) => p.name), [own])
+  const own = useProviders()
+  const providers = useMemo(() => own.map((p) => p.key), [own])
+  const nameOf = useMemo(() => namesOf(own), [own])
+  /** Said over the nodes of a source, or over those that have none. */
+  const labelOf = (provider: string) => (provider ? nameOf(provider) : '直接写在配置里的节点')
   /** Those that are switched off as a whole, with what it says on them. */
   const stops = useMemo(
     () =>
       new Map(
-        own.flatMap(({ name, node }) => {
-          const mark = offMark(isOff(node), { disabled: states?.[name]?.status === 'disabled' })
-          return mark ? [[name, mark] as const] : []
+        own.flatMap(({ key, node }) => {
+          const mark = offMark(isOff(node), { disabled: states?.[key]?.status === 'disabled' })
+          return mark ? [[key, mark] as const] : []
         }),
       ),
     [own, states],
@@ -223,13 +225,11 @@ export function AllNodes({
   // Nodes of `proxies`, which have to go elsewhere, then the providers in the
   // order the profile lists them.
   const byProvider = useMemo(() => {
-    const names = new Set(['', ...providers, ...(nodes?.on ?? []).map((n) => n.node.provider)])
+    const keys = new Set(['', ...providers, ...(nodes?.on ?? []).map((n) => n.node.provider)])
     const [on, off] = [nodes?.on ?? [], nodes?.off ?? []].map((list) =>
       Map.groupBy(list, (n) => n.node.provider),
     )
-    return new Map(
-      [...names].map((name) => [name, inPlace(on?.get(name) ?? [], off?.get(name) ?? [])]),
-    )
+    return new Map([...keys].map((key) => [key, inPlace(on?.get(key) ?? [], off?.get(key) ?? [])]))
   }, [nodes, providers])
 
   const listed = [...byProvider.values()].flat()
@@ -243,7 +243,7 @@ export function AllNodes({
     { value: ALL, label: counted('全部来源', total) },
     ...providers.map((p) => ({
       value: providerSource(p),
-      label: counted(p, byProvider.get(p)?.length),
+      label: counted(nameOf(p), byProvider.get(p)?.length),
     })),
     ...(loose > 0 ? [{ value: LOOSE, label: counted(labelOf(''), loose) }] : []),
   ]
@@ -320,7 +320,7 @@ export function AllNodes({
             <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
               <Spinner className="size-3.5" />
               {pending.length === 1
-                ? `“${pending[0]}”正在下载`
+                ? `“${nameOf(pending[0]!)}”正在下载`
                 : `${pending.length} 个订阅正在下载`}
             </span>
           )}

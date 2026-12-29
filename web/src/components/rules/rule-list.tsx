@@ -61,7 +61,7 @@ import {
   type RuleGroup,
   type RuleItem,
 } from '@/lib/rules'
-import { setsByName, setsIn } from '@/lib/rulesets'
+import { setsByKey, setsIn } from '@/lib/rulesets'
 import type { Diagnostic, RuleSet } from '@/lib/types'
 import { useMedia } from '@/lib/use-media'
 import { altKey, finds, formatCount, isMac } from '@/lib/utils'
@@ -154,7 +154,7 @@ export function RuleList({
   const diagnostics = useDiagnostics()
   const doc = useDoc()
   const library = useQuery(queries.ruleSets)
-  const sets = useMemo(() => setsByName(doc, library.data), [doc, library.data])
+  const sets = useMemo(() => setsByKey(doc, library.data), [doc, library.data])
 
   const folds = useFolds((s) => (profileId ? s.folds[profileId] : undefined) ?? NO_FOLDS)
   const [selected, setSelected] = useState<string | null>(null)

@@ -34,7 +34,7 @@ export function SourcePicker({
 }) {
   const [search, setSearch] = useState('')
   const [selected, setSelected] = useState<string[]>([])
-  const found = choices.filter((s) => finds(search, s.name))
+  const found = choices.filter((s) => finds(search, s.name, s.key))
   const picked = choices.filter((s) => selected.includes(s.id))
 
   const take = () => {

@@ -74,7 +74,7 @@ describe('names that look like something else', () => {
 `
   it('are found and removed like any other', () => {
     for (const name of ['001', '123', 'true', '~', '1e3']) {
-      expect(findKeyed(parseDoc(text), 'proxy-providers', name)?.name).toBe(name)
+      expect(findKeyed(parseDoc(text), 'proxy-providers', name)?.key).toBe(name)
       const out = edit(text, (d) => mapOf(d, 'proxy-providers')!.delete(name))
       const line = text.split('\n').find((l) => l.startsWith(`  ${name}:`))!
       expect(out).toBe(text.replace(`${line}\n`, ''))

@@ -115,12 +115,14 @@ it('switches a source on again that is off in the library', async () => {
 })
 
 it('has none for other problems', () => {
+  useEditor.setState({ text: 'proxy-providers: { 甲: { type: http, url: mio://sources/a } }\n' })
   expect(remedyOf(problem({ code: 'missing-source' }))).toBeDefined()
   for (const more of [
     { code: 'unused-source' },
     { code: 'unavailable', path: ['rule-providers', '甲'] },
     // It may still come.
     { code: 'unavailable', level: 'warning' as const },
+    { code: 'missing-source', path: ['proxy-providers', '走了'] },
     { fix: 'adopt' as const },
   ])
     expect(remedyOf(problem(more))).toBeUndefined()

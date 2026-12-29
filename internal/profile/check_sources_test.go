@@ -137,7 +137,7 @@ tun: {enable: true, route-exclude-address-set: [addresses, names, only-names, pe
 rules: ['RULE-SET,addresses,DIRECT', 'MATCH,DIRECT']
 `)
 	got := messages(c.Place(nil).Check(Sources{RuleSet: func(p RuleProvider) (*ruleset.Set, error) {
-		switch p.Name {
+		switch p.Key {
 		case "names":
 			return ruleset.ReadLines([]string{"a.test", "10.0.0.0/8"}), nil
 		case "only-names":

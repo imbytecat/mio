@@ -47,8 +47,8 @@ export function intentFor({ path, line, fix }: Place): Intent | undefined {
   // The page has these to read only.
   if (key === 'sub-rules') return line ? { kind: 'line', line } : undefined
   if (typeof at === 'string') {
-    if (key === 'rule-providers') return { kind: 'rule-provider', name: at }
-    if (key === 'proxy-providers') return { kind: 'proxy-provider', name: at }
+    if (key === 'rule-providers') return { kind: 'rule-provider', key: at }
+    if (key === 'proxy-providers') return { kind: 'proxy-provider', key: at }
   }
   if (typeof at !== 'number') return undefined
   if (key === 'rules') return { kind: 'rule', at: path }

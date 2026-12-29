@@ -9,8 +9,9 @@ import { DeviceDialogs, type About } from '@/components/devices/dialogs'
 import { newDevice } from '@/components/devices/model'
 import { Notice } from '@/components/form/fields'
 import { memberCount } from '@/components/groups/model'
-import { iconOf, providersOf } from '@/components/library/model'
+import { iconOf } from '@/components/library/model'
 import { offMark, StatusText, Usage } from '@/components/library/source-status'
+import { useProviders } from '@/components/library/use-providers'
 import { DraftPreviewButton } from '@/components/output-preview'
 import { DiagnosticList, goTo, levelOf, messagesOf, useProblems } from '@/components/problems'
 import { usePublish } from '@/components/publish-dialog'
@@ -40,7 +41,7 @@ function go(page: string, intent?: Intent) {
   if (intent) request(intent)
 }
 
-const openProvider = (name: string) => goTo({ path: ['proxy-providers', name] })
+const openProvider = (key: string) => goTo({ path: ['proxy-providers', key] })
 
 // Status ----------------------------------------------------------------------
 
@@ -257,12 +258,11 @@ function Numbers() {
   const doc = useDoc()
   const inspection = useEditor((s) => s.inspection)
   const { groups, proxies } = useOutboundNames()
-  const { providers, stopped, rules, final, ruleSets, ownSets } = useMemo(() => {
+  const { stopped, rules, final, ruleSets, ownSets } = useMemo(() => {
     const rules = activeRules(readRules(seqOf(doc, 'rules')))
     const last = rules.at(-1)
     const ruleSets = [...librarySets(doc).keys()]
     return {
-      providers: providersOf(doc).filter((p) => !isOff(p.node)),
       stopped: namedItems(doc, 'proxy-groups').filter((g) => isOff(g.node)).length,
       rules: rules.length,
       final: last ? splitRule(last.raw) : null,
@@ -275,8 +275,10 @@ function Numbers() {
     const group = inspection?.groups[name]
     return group && !group.pending?.length && memberCount(group) === 0
   }).length
-  const sources = providers.filter((p) => inspection?.providers[p.name]?.status !== 'disabled')
-  const states = ruleSets.map((name) => inspection?.ruleSets[name])
+  const sources = useProviders().filter(
+    ({ key, node }) => !isOff(node) && inspection?.providers[key]?.status !== 'disabled',
+  )
+  const states = ruleSets.map((key) => inspection?.ruleSets[key])
   const failed = states.filter(unavailable).length
   const pending = states.filter((s) => s?.status === 'pending').length
   const sets = ruleSets.length + ownSets
@@ -325,10 +327,9 @@ function Numbers() {
 // Where nodes come from and where they go ------------------------------------
 
 function Sources() {
-  const doc = useDoc()
   const library = useQuery(queries.sources).data
   const states = useEditor((s) => s.inspection?.providers)
-  const providers = providersOf(doc)
+  const providers = useProviders()
   return (
     <section className="grid grid-cols-1 content-start gap-3">
       <SectionHeader
@@ -348,11 +349,11 @@ function Sources() {
         <Items>
           {providers.map((p) => {
             const source = library?.find((s) => s.id === p.id)
-            const state = states?.[p.name] ?? source?.state
+            const state = states?.[p.key] ?? source?.state
             const off = offMark(isOff(p.node), source)
             return (
               <Item
-                key={p.name}
+                key={p.key}
                 icon={iconOf(source)}
                 dot={state && cacheOf({ url: source?.url, state })}
                 name={p.name}
@@ -366,7 +367,7 @@ function Sources() {
                     '正在检查…'
                   )
                 }
-                onOpen={() => openProvider(p.name)}
+                onOpen={() => openProvider(p.key)}
               >
                 {state && <Usage state={state} className={off ? 'opacity-50' : ''} />}
               </Item>

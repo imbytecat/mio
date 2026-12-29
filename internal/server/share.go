@@ -18,20 +18,24 @@ func (s *Server) Share(ctx context.Context, req *v1.ShareRequest) (*v1.ShareResp
 	if err != nil {
 		return nil, badRequest(err.Error())
 	}
-	sets := map[string]ruleset.Spec{}
+	sources, sets := map[string]string{}, map[string]ruleset.Spec{}
+	for _, p := range c.ProxyProviders {
+		if id, ok := p.Library(); ok {
+			if src, err := s.library.Sources.Get(id); err == nil {
+				sources[p.URL] = src.Spec.Name
+			} else if !errors.Is(err, store.ErrNotFound) {
+				return nil, err
+			}
+		}
+	}
 	for _, p := range c.RuleProviders {
-		id, ok := p.Library()
-		if !ok {
-			continue
+		if id, ok := p.Library(); ok {
+			if set, err := s.library.RuleSets.Get(id); err == nil {
+				sets[p.URL] = set.Spec
+			} else if !errors.Is(err, store.ErrNotFound) {
+				return nil, err
+			}
 		}
-		set, err := s.library.RuleSets.Get(id)
-		if errors.Is(err, store.ErrNotFound) {
-			continue
-		}
-		if err != nil {
-			return nil, err
-		}
-		sets[id] = set.Spec
 	}
 	// Groups and others may name nodes of its sources, so these have to be known.
 	ctx, cancel := s.patiently(ctx)
@@ -43,7 +47,7 @@ func (s *Server) Share(ctx context.Context, req *v1.ShareRequest) (*v1.ShareResp
 			nodes = append(nodes, n.As)
 		}
 	}
-	out, err := profile.Share([]byte(req.Text), nodes, sets)
+	out, err := profile.Share([]byte(req.Text), nodes, sources, sets)
 	if err != nil {
 		return nil, badRequest(err.Error())
 	}

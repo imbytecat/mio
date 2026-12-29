@@ -5,7 +5,7 @@ import { rerouted, ruleTexts, splitRule, type Path } from './rules'
 import { originsOf, type Shared } from './yaml/anchors'
 import { takeFrom } from './yaml/comments'
 import type { Doc } from './yaml/doc'
-import { keyOf, renameKey, setScalar, str } from './yaml/values'
+import { keyOf, renameKeys, setScalar, str } from './yaml/values'
 
 // A config names its outbounds in many places: as members of groups, in rules,
 // as dialers, beside DNS servers and where a listener sends what comes in.
@@ -216,8 +216,8 @@ export interface Reference {
   group?: string
 }
 
-/** Says where a use is. */
-function placesIn(doc: Doc): (use: Use) => string {
+/** Says where a use is. `nameOf` has what people call a proxy-provider by its key. */
+function placesIn(doc: Doc, nameOf: (key: string) => string): (use: Use) => string {
   const lists = mapOf(doc, 'sub-rules')?.items.map((list) => list.value) ?? []
   const numbers = new Map(
     [seqOf(doc, 'rules'), ...lists].flatMap((list) =>
@@ -234,8 +234,9 @@ function placesIn(doc: Doc): (use: Use) => string {
         return `节点“${nameAt(path.slice(0, 2))}”的前置代理`
       case 'proxy-providers':
       case 'rule-providers': {
+        const name = section === 'proxy-providers' ? nameOf(String(at)) : at
         const of = key === 'payload' ? `中节点“${nameAt(path.slice(0, 4))}”` : ''
-        return `“${at}”${of}的${key === 'proxy' ? '下载出口' : '前置代理'}`
+        return `“${name}”${of}的${key === 'proxy' ? '下载出口' : '前置代理'}`
       }
       case 'rules':
         return `规则 #${numbers.get(node)}`
@@ -254,8 +255,12 @@ function placesIn(doc: Doc): (use: Use) => string {
 }
 
 /** Places that send traffic to, or dial through, an outbound. */
-export function referencesTo(doc: Doc, name: string): Reference[] {
-  const place = placesIn(doc)
+export function referencesTo(
+  doc: Doc,
+  name: string,
+  nameOf: (key: string) => string = (key) => key,
+): Reference[] {
+  const place = placesIn(doc, nameOf)
   return usesOf(doc, name).map((use) => {
     const { path, node, as } = use
     return {
@@ -327,20 +332,27 @@ export function replaceOutbound(doc: Doc, shared: Shared, from: string, to: stri
     )
 }
 
-/** Where groups draw on a provider. */
-const providerUses = (doc: Doc, name: string): Value[] =>
+/** Where groups draw on providers. */
+const providerUses = (doc: Doc): Value[] =>
   valuesOf(doc).filter(
-    ({ path: [section, , key = ''], node }) =>
-      section === 'proxy-groups' && plainKey(key) === 'use' && str(node) === name,
+    ({ path: [section, , key = ''] }) => section === 'proxy-groups' && plainKey(key) === 'use',
   )
 
 /** Takes a provider out of every group's `use`. */
-export const removeProviderUse = (doc: Doc, shared: Shared, name: string) =>
-  wherever(doc, shared, providerUses(doc, name), takeOut)
+export const removeProviderUse = (doc: Doc, shared: Shared, key: string) =>
+  wherever(
+    doc,
+    shared,
+    providerUses(doc).filter(({ node }) => str(node) === key),
+    takeOut,
+  )
 
-/** Renames a provider, and where groups draw on it. */
-export function renameProvider(doc: Doc, shared: Shared, from: string, to: string) {
-  const providers = mapOf(doc, 'proxy-providers')
-  if (providers && renameKey(providers, from, to))
-    wherever(doc, shared, providerUses(doc, from), ({ node }) => setScalar(node, to))
+/** Gives providers other keys by those they have, and has groups draw on them by these. */
+export function renameProviders(doc: Doc, shared: Shared, keys: Map<string, string>) {
+  const uses = providerUses(doc).flatMap((use) => {
+    const to = keys.get(str(use.node))
+    return to === undefined ? [] : [{ ...use, to }]
+  })
+  wherever(doc, shared, uses, ({ node }, { to }) => setScalar(node, to))
+  renameKeys(mapOf(doc, 'proxy-providers'), keys)
 }

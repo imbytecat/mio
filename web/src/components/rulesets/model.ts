@@ -1,8 +1,9 @@
 import { GlobeIcon, ListIcon, type LucideIcon } from 'lucide-react'
 
+import { callProblems, fileOf, newID, type Called } from '@/lib/ident'
 import { isHTTP, withInterval } from '@/lib/library'
 import type { RuleSet, RuleSetKind, RuleSetSpec, RuleSetView, SkipKind } from '@/lib/types'
-import { beginning, finds, NAME_LENGTH } from '@/lib/utils'
+import { beginning, finds } from '@/lib/utils'
 
 export const SKIP_KIND: Record<SkipKind, { label: string; tone: 'warning' | 'outline' }> = {
   unsupported: { label: '不支持', tone: 'warning' },
@@ -34,8 +35,7 @@ export function intervalLabel(seconds: number | undefined): string {
 }
 
 /** A set as the editor holds it. */
-export interface RuleSetForm {
-  name: string
+export interface RuleSetForm extends Called {
   note: string
   kind: RuleSetKind
   url: string
@@ -46,6 +46,7 @@ export interface RuleSetForm {
 
 export function formOf(set: RuleSetSpec | null, start: Partial<RuleSetForm> = {}): RuleSetForm {
   return {
+    key: set?.key ?? '',
     name: set?.name ?? '',
     note: set?.note ?? '',
     kind: set?.kind ?? 'remote',
@@ -56,8 +57,15 @@ export function formOf(set: RuleSetSpec | null, start: Partial<RuleSetForm> = {}
   }
 }
 
+/** A name for a list from its address: that of the file, with room for a number behind it. */
+export const nameFromURL = (url: string): string => beginning(fileOf(url), 60)
+
+/** The ID that a set gets when it is given none: the server makes the same one. */
+export const idFor = ({ name, url }: RuleSetForm, taken: Iterable<string>): string =>
+  newID(taken, '', name, fileOf(url), 'rules')
+
 export function specOf(f: RuleSetForm): RuleSetSpec {
-  const spec: RuleSetSpec = { name: f.name.trim(), kind: f.kind }
+  const spec: RuleSetSpec = { key: f.key.trim(), name: f.name.trim(), kind: f.kind }
   if (f.note.trim()) spec.note = f.note.trim()
   if (f.kind === 'remote') {
     spec.url = f.url.trim()
@@ -78,14 +86,9 @@ export function ruleLines(text: string): string[] {
 
 export type FormErrors = Partial<Record<keyof RuleSetForm, string>>
 
-/** What keeps the form from being saved; taken are the names of the library's other sets. */
-export function validateForm(f: RuleSetForm, taken: string[]): FormErrors {
-  const errors: FormErrors = {}
-  const name = f.name.trim()
-  if (!name) errors.name = '请填写名称'
-  else if (Array.from(name).length > NAME_LENGTH) errors.name = `名称不能超过 ${NAME_LENGTH} 个字符`
-  else if (name.includes(',')) errors.name = '名称不能包含英文逗号'
-  else if (taken.includes(name)) errors.name = '规则库中已有同名的规则集'
+/** What keeps the form from being saved, beside the other sets of the library. */
+export function validateForm(f: RuleSetForm, others: Called[]): FormErrors {
+  const errors: FormErrors = callProblems(f, others, '规则集')
   if (f.kind === 'remote' && !isHTTP(f.url)) errors.url = '请填写 http:// 或 https:// 开头的地址'
   if (f.kind === 'manual' && ruleLines(f.text).length === 0) errors.text = '至少添加一条规则'
   return errors
@@ -96,28 +99,9 @@ export function skippedLines(view: Pick<RuleSetView, 'skipped'>): number {
   return view.skipped.reduce((n, g) => n + g.count, 0)
 }
 
-/** An address with the file it ends in, or null for a text that is none. */
-export function parseURL(raw: string): { host: string; file: string } | null {
-  try {
-    const { host, pathname } = new URL(raw.trim())
-    return { host, file: decodeURIComponent(pathname.split('/').filter(Boolean).at(-1) ?? '') }
-  } catch {
-    return null
-  }
-}
-
-/**
- * A name for a list from the file its address ends in, such as Netflix for
- * …/Netflix.list. One that is taken has room for a number.
- */
-export function nameFromURL(raw: string): string {
-  const file = (parseURL(raw)?.file ?? '').replace(/\.(list|txt|ya?ml|conf|json|mrs|srs)$/i, '')
-  return beginning(file.replaceAll(',', ' ').trim(), 60)
-}
-
-/** Whether a search finds a set: by name, note or address. */
+/** Whether a search finds a set: by name, ID, note or address. */
 export const findsSet = (set: RuleSet, search: string): boolean =>
-  finds(search, set.name, set.note, set.url)
+  finds(search, set.name, set.key, set.note, set.url)
 
 const IPV4 = /^(\d{1,3})(\.\d{1,3}){3}$/
 

@@ -2,14 +2,15 @@ import { useQuery } from '@tanstack/react-query'
 import { useMemo } from 'react'
 import { isMap, isSeq, isPair, isScalar } from 'yaml'
 
-import { providersOf } from '@/components/library/model'
+import { namesOf, providersOf } from '@/components/library/model'
 import { isOff } from '@/lib/config'
 import { queries } from '@/lib/query'
+import { renameProviders } from '@/lib/refs'
 import { allRules, groupsOf, readRules, ruleCategory, splitRule } from '@/lib/rules'
-import { librarySets, setsByName } from '@/lib/rulesets'
-import type { RuleSet } from '@/lib/types'
+import { librarySets, renameRuleSets, setsByKey } from '@/lib/rulesets'
+import type { RuleSet, Source } from '@/lib/types'
 import { beginning, firstFew, quotedFew } from '@/lib/utils'
-import { parseDoc } from '@/lib/yaml/doc'
+import { parseDoc, parseShared, type Doc } from '@/lib/yaml/doc'
 import { str } from '@/lib/yaml/values'
 
 /** Stands for the groups of `rules`, whose rules are told by themselves. */
@@ -68,11 +69,19 @@ function ruleName(raw: string, sets: Map<string, RuleSet>): string {
 const signatureOf = (value: unknown) =>
   isScalar(value) ? JSON.stringify(value.value) : String(value)
 
-/** What is in a config. Null when it has syntax errors, as that is anyone's guess then. */
-function snapshot(text: string, library: RuleSet[] | undefined) {
-  const doc = parseDoc(text)
-  if (doc.errors.length > 0) return null
-  const sets = setsByName(doc, library)
+/** What entries of a config are called in the library by now. */
+interface Library {
+  sources?: Source[] | undefined
+  sets?: RuleSet[] | undefined
+}
+
+/** What is in a config. */
+function snapshot(doc: Doc, library: Library) {
+  const sets = setsByKey(doc, library.sets)
+  const calls: Record<string, (key: string) => string> = {
+    'proxy-providers': namesOf(providersOf(doc, library.sources)),
+    'rule-providers': (key) => sets.get(key)?.name ?? key,
+  }
   const items = new Map<string, Item[]>()
   let layout = ''
   if (!isMap(doc.contents)) return { items, layout }
@@ -111,7 +120,7 @@ function snapshot(text: string, library: RuleSet[] | undefined) {
           const [thing, id] = isPair(x)
             ? [x.value, str(x.key)]
             : [x, isMap(x) ? str(x.get('name')) : '']
-          const name = short((key === 'rule-providers' && sets.get(id)?.name) || id)
+          const name = short(calls[key]?.(id) ?? id)
           const rest = isMap(thing)
             ? JSON.stringify({
                 ...thing.toJSON(),
@@ -167,6 +176,32 @@ function compare(before: Item[], after: Item[]): [how: string, names: string[]][
   ]
 }
 
+/**
+ * Tells from the entries of the library a config has, before and after, which were given another ID:
+ * the keys these have now by those they had, and the same in words.
+ */
+function rekeyed(before: Map<string, string>, after: Map<string, string>) {
+  const keys = new Map<string, string>()
+  const told: string[] = []
+  const fresh = new Map([...after].filter(([key, id]) => before.get(key) !== id))
+  for (const [key, id] of before) {
+    if (after.get(key) === id) continue
+    const now = [...fresh.keys()].find((other) => fresh.get(other) === id)
+    if (now !== undefined) {
+      fresh.delete(now)
+      keys.set(key, now)
+      told.push(`${key} → ${now}`)
+    }
+    // One that is gone is no longer what has its key.
+    else if (after.has(key)) keys.set(key, `${key} `)
+  }
+  return { keys, told }
+}
+
+/** The sources of the library a config has, by its keys for them. */
+const librarySources = (doc: Doc) =>
+  new Map(providersOf(doc).flatMap(({ key, id }) => (id ? [[key, id] as const] : [])))
+
 interface Change {
   /** The part of the config. */
   part: string
@@ -174,11 +209,24 @@ interface Change {
   done: [how: string, what: string][]
 }
 
-export function changes(before: string, after: string, library?: RuleSet[]): Change[] {
+export function changes(before: string, after: string, library: Library = {}): Change[] {
   if (before === after) return []
-  const a = snapshot(before, library)
-  const b = snapshot(after, library)
-  if (!a || !b) return []
+  const [was, now] = [parseShared(before), parseShared(after)]
+  // With syntax errors, what is in it is anyone's guess.
+  if (was.doc.errors.length + now.doc.errors.length > 0) return []
+  // What goes by an ID is the same when only that was changed.
+  const sources = rekeyed(librarySources(was.doc), librarySources(now.doc))
+  const sets = rekeyed(librarySets(was.doc), librarySets(now.doc))
+  renameProviders(was.doc, was.shared, sources.keys)
+  renameRuleSets(was.doc, was.shared, sets.keys)
+  // Has both write that in the same way.
+  renameRuleSets(now.doc, now.shared, new Map([...sets.keys.values()].map((key) => [key, key])))
+  const ids: Record<string, string[]> = {
+    'proxy-providers': sources.told,
+    'rule-providers': sets.told,
+  }
+  const a = snapshot(was.doc, library)
+  const b = snapshot(now.doc, library)
   const listsOf = (key: string) => [a.items.get(key) ?? [], b.items.get(key) ?? []] as const
   const same = (key: string) => {
     const [prev, next] = listsOf(key)
@@ -186,13 +234,14 @@ export function changes(before: string, after: string, library?: RuleSet[]): Cha
   }
   const out: Change[] = []
   for (const [key, [part, unit]] of Object.entries(parts)) {
-    if (same(key)) {
+    const given = ids[key] ?? []
+    if (same(key) && given.length === 0) {
       // Rules that only went into or out of a group are the same, in the same order.
       if (key === 'rules' && same(RULE_GROUPS) && a.layout !== b.layout)
         out.push({ part, done: [['调整分组', '']] })
       continue
     }
-    const done = compare(...listsOf(key))
+    const done = [...compare(...listsOf(key)), ['修改 ID', given] as const]
       .filter(([, names]) => names.length > 0)
       .map(([how, names]): [string, string] => [how, firstFew(names, unit)])
     out.push({ part, done: done.length > 0 ? done : [['调整顺序', '']] })
@@ -202,8 +251,12 @@ export function changes(before: string, after: string, library?: RuleSet[]): Cha
 
 /** What is different, in the words of the panel. */
 export function Changes({ before, after }: { before: string; after: string }) {
-  const library = useQuery(queries.ruleSets).data
-  const items = useMemo(() => changes(before, after, library), [before, after, library])
+  const sources = useQuery(queries.sources).data
+  const sets = useQuery(queries.ruleSets).data
+  const items = useMemo(
+    () => changes(before, after, { sources, sets }),
+    [before, after, sources, sets],
+  )
   if (items.length === 0) return null
   return (
     <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-[13px] leading-relaxed">

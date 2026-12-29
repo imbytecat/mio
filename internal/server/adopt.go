@@ -31,7 +31,7 @@ type adoption struct {
 	name string
 	move func([]byte, profile.Library) (*profile.Adopted, error)
 	// template has the sources for a config made from one. That takes rule sets
-	// the library has under the same name.
+	// the library has under the same ID or name.
 	template *v1.TemplateSelection
 	// keep saves what became of the text. Unless that works out, the library
 	// loses what it got for it.
@@ -96,29 +96,34 @@ func (s *Server) moveTo(ctx context.Context, to *library.Library, a adoption) (m
 		return nil, undo, err
 	}
 	lib := profile.Library{Nodes: a.name}
-	lib.Sources.Items = mapSlice(sources, func(e *library.Source) profile.Item[source.Spec] {
-		return profile.Item[source.Spec]{ID: e.ID, Name: e.Spec.Name, Spec: e.Spec, Hidden: hidden(e.ID)}
-	})
-	lib.Sources.Add = func(name string, spec source.Spec) (string, error) {
+	sourceItem := func(e *library.Source) profile.Item[source.Spec] {
+		return profile.Item[source.Spec]{ID: e.ID, Key: e.Spec.Key, Name: e.Spec.Name, Spec: e.Spec, Hidden: hidden(e.ID)}
+	}
+	setItem := func(e *library.RuleSet) profile.Item[ruleset.Spec] {
+		return profile.Item[ruleset.Spec]{ID: e.ID, Key: e.Spec.Key, Name: e.Spec.Name, Spec: e.Spec, Hidden: hidden(e.ID)}
+	}
+	lib.Sources.Items, lib.Sets.Items = mapSlice(sources, sourceItem), mapSlice(sets, setItem)
+	lib.Sources.Add = func(key, name string, spec source.Spec) (it profile.Item[source.Spec], err error) {
 		spec.Name = name
-		src, err := s.addSource(ctx, to, spec)
+		src, err := s.addSource(ctx, to, spec, key)
 		if err != nil {
-			return "", fmt.Errorf("来源“%s”：%w", name, err)
+			return it, fmt.Errorf("来源“%s”：%w", name, err)
 		}
 		added = append(added, func() error { return s.deleteSource(src) })
-		return src.ID, nil
+		it = sourceItem(src)
+		it.Hidden = false
+		return it, nil
 	}
-	lib.Sets.Items = mapSlice(sets, func(e *library.RuleSet) profile.Item[ruleset.Spec] {
-		return profile.Item[ruleset.Spec]{ID: e.ID, Name: e.Spec.Name, Spec: e.Spec, Hidden: hidden(e.ID)}
-	})
-	lib.Sets.Add = func(name string, spec ruleset.Spec) (string, error) {
+	lib.Sets.Add = func(key, name string, spec ruleset.Spec) (it profile.Item[ruleset.Spec], err error) {
 		spec.Name = name
-		set, err := s.addRuleSet(ctx, to, spec)
+		set, err := s.addRuleSet(ctx, to, spec, key)
 		if err != nil {
-			return "", fmt.Errorf("规则集“%s”：%w", name, err)
+			return it, fmt.Errorf("规则集“%s”：%w", name, err)
 		}
 		added = append(added, func() error { return s.deleteRuleSet(set) })
-		return set.ID, nil
+		it = setItem(set)
+		it.Hidden = false
+		return it, nil
 	}
 	var chosen []profile.Item[source.Spec]
 	if a.template != nil {
@@ -132,7 +137,7 @@ func (s *Server) moveTo(ctx context.Context, to *library.Library, a adoption) (m
 		}
 		// They may have been edited since the last profile was made from it.
 		lib.Sets.Like = func(have, want profile.Item[ruleset.Spec]) bool {
-			return have.Name == want.Name && have.Spec.Kind == want.Spec.Kind
+			return (have.Key == want.Key || have.Name == want.Name) && have.Spec.Kind == want.Spec.Kind
 		}
 	}
 	out, err := a.move([]byte(a.text), lib)
@@ -145,7 +150,10 @@ func (s *Server) moveTo(ctx context.Context, to *library.Library, a adoption) (m
 	if err != nil {
 		return nil, undo, badRequest(err.Error())
 	}
-	return &v1.AdoptResponse{Text: string(out.Text), Removed: out.Removed, RuleSets: movedMessage(out.Sets), Sources: movedMessage(out.Sources)}, undo, nil
+	return &v1.AdoptResponse{Text: string(out.Text), Removed: out.Removed, RuleSets: movedMessage(out.Sets), Sources: movedMessage(out.Sources),
+		Rekeyed: mapSlice(out.Rekeyed, func(r profile.Rekeyed) *v1.AdoptResponse_Rekeyed {
+			return &v1.AdoptResponse_Rekeyed{From: r.From, To: r.To}
+		})}, undo, nil
 }
 
 // hiddenFrom tells the entries of the library that whoever asks must not know
@@ -164,6 +172,6 @@ func (s *Server) hiddenFrom(ctx context.Context) (func(id string) bool, error) {
 }
 
 func movedMessage(m profile.Moved) *v1.Moved {
-	named := func(n profile.Named) *v1.Moved_Entry { return &v1.Moved_Entry{Id: n.ID, Name: n.Name} }
+	named := func(n profile.Named) *v1.Moved_Entry { return &v1.Moved_Entry{Id: n.ID, Key: n.Key, Name: n.Name} }
 	return &v1.Moved{Created: mapSlice(m.Created, named), Reused: mapSlice(m.Reused, named)}
 }

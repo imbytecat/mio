@@ -2,12 +2,13 @@ import { useQuery } from '@tanstack/react-query'
 import { ChevronRightIcon } from 'lucide-react'
 import { useMemo } from 'react'
 
+import { useProviderNames } from '@/components/library/use-providers'
 import { goTo } from '@/components/problems'
 import { RuleText } from '@/components/rules/rule-text'
 import { useRest } from '@/components/ui/rest'
 import { queries } from '@/lib/query'
 import { referencesTo, type Reference } from '@/lib/refs'
-import { setsByName } from '@/lib/rulesets'
+import { setsByKey } from '@/lib/rulesets'
 import { lineOf } from '@/lib/yaml/doc'
 import { shownText, useDoc, useEditor } from '@/store/editor'
 
@@ -22,10 +23,11 @@ export function UsageSection({ name }: { name: string }) {
   const doc = useDoc()
   const nodes = useEditor((s) => s.inspection?.nodes)
   const library = useQuery(queries.ruleSets).data
-  const sets = useMemo(() => setsByName(doc, library), [doc, library])
+  const sets = useMemo(() => setsByKey(doc, library), [doc, library])
+  const nameOf = useProviderNames()
   const uses = useMemo(
     () => [
-      ...referencesTo(doc, name).map((r) => ({
+      ...referencesTo(doc, name, nameOf).map((r) => ({
         key: r.path.join('/'),
         what: r.rule === undefined ? r.where : <RuleText rule={r.rule} sets={sets} />,
         note: r.rule !== undefined && r.where,
@@ -33,12 +35,12 @@ export function UsageSection({ name }: { name: string }) {
       })),
       ...Array.from(dialingThrough(doc, nodes ?? [], name), ([source, dialing]) => ({
         key: source,
-        what: `节点库“${source}”的前置代理`,
+        what: `节点库“${nameOf(source)}”的前置代理`,
         note: dialing.join('、'),
         open: () => goTo({ path: ['proxy-providers', source] }),
       })),
     ],
-    [doc, nodes, name, sets],
+    [doc, nodes, name, nameOf, sets],
   )
   const { shown, more } = useRest(uses.length, 8, { unit: '处' })
 

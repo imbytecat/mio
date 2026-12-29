@@ -58,31 +58,31 @@ func TestWriteSets(t *testing.T) {
 			[]string{"x classical: DOMAIN,a.test IP-CIDR,10.0.0.0/8 DOMAIN-KEYWORD,k"},
 			"RULE-SET,x,DIRECT RULE-SET,x,DIRECT,no-resolve AND,((RULE-SET,x),(DST-PORT,80)),DIRECT RULE-SET,x,DIRECT,src"},
 		{"many of all", `[a.test, 10.0.0.0/8, "DOMAIN-KEYWORD,k"]`, true,
-			[]string{"x domain: a.test", "x · 其他 classical: DOMAIN-KEYWORD,k", "x · IP ipcidr: 10.0.0.0/8"},
-			`OR,((RULE-SET,x),(RULE-SET,x · 其他),(RULE-SET,x · IP)),DIRECT
-			OR,((RULE-SET,x,no-resolve),(RULE-SET,x · 其他,no-resolve),(RULE-SET,x · IP,no-resolve)),DIRECT
-			AND,((OR,((RULE-SET,x),(RULE-SET,x · 其他),(RULE-SET,x · IP))),(DST-PORT,80)),DIRECT
-			OR,((RULE-SET,x,src),(RULE-SET,x · 其他,src),(RULE-SET,x · IP,src)),DIRECT`},
+			[]string{"x domain: a.test", "x-other classical: DOMAIN-KEYWORD,k", "x-ip ipcidr: 10.0.0.0/8"},
+			`OR,((RULE-SET,x),(RULE-SET,x-other),(RULE-SET,x-ip)),DIRECT
+			OR,((RULE-SET,x,no-resolve),(RULE-SET,x-other,no-resolve),(RULE-SET,x-ip,no-resolve)),DIRECT
+			AND,((OR,((RULE-SET,x),(RULE-SET,x-other),(RULE-SET,x-ip))),(DST-PORT,80)),DIRECT
+			OR,((RULE-SET,x,src),(RULE-SET,x-other,src),(RULE-SET,x-ip,src)),DIRECT`},
 		// The first part has the name of the set.
 		{"many without names", `[10.0.0.0/8, "DOMAIN-KEYWORD,k"]`, true,
-			[]string{"x classical: DOMAIN-KEYWORD,k", "x · IP ipcidr: 10.0.0.0/8"},
-			`OR,((RULE-SET,x),(RULE-SET,x · IP)),DIRECT
-			OR,((RULE-SET,x,no-resolve),(RULE-SET,x · IP,no-resolve)),DIRECT
-			AND,((OR,((RULE-SET,x),(RULE-SET,x · IP))),(DST-PORT,80)),DIRECT
-			OR,((RULE-SET,x,src),(RULE-SET,x · IP,src)),DIRECT`},
+			[]string{"x classical: DOMAIN-KEYWORD,k", "x-ip ipcidr: 10.0.0.0/8"},
+			`OR,((RULE-SET,x),(RULE-SET,x-ip)),DIRECT
+			OR,((RULE-SET,x,no-resolve),(RULE-SET,x-ip,no-resolve)),DIRECT
+			AND,((OR,((RULE-SET,x),(RULE-SET,x-ip))),(DST-PORT,80)),DIRECT
+			OR,((RULE-SET,x,src),(RULE-SET,x-ip,src)),DIRECT`},
 		// Some addresses are looked up and some are not: they stay apart.
 		{"many addresses of both kinds", `[10.0.0.0/8, "IP-CIDR,192.168.0.0/16,no-resolve"]`, true,
-			[]string{"x classical: IP-CIDR,192.168.0.0/16,no-resolve", "x · IP ipcidr: 10.0.0.0/8"},
-			`OR,((RULE-SET,x),(RULE-SET,x · IP)),DIRECT
-			OR,((RULE-SET,x,no-resolve),(RULE-SET,x · IP,no-resolve)),DIRECT
-			AND,((OR,((RULE-SET,x),(RULE-SET,x · IP))),(DST-PORT,80)),DIRECT
-			OR,((RULE-SET,x,src),(RULE-SET,x · IP,src)),DIRECT`},
+			[]string{"x classical: IP-CIDR,192.168.0.0/16,no-resolve", "x-ip ipcidr: 10.0.0.0/8"},
+			`OR,((RULE-SET,x),(RULE-SET,x-ip)),DIRECT
+			OR,((RULE-SET,x,no-resolve),(RULE-SET,x-ip,no-resolve)),DIRECT
+			AND,((OR,((RULE-SET,x),(RULE-SET,x-ip))),(DST-PORT,80)),DIRECT
+			OR,((RULE-SET,x,src),(RULE-SET,x-ip,src)),DIRECT`},
 		{"many with known addresses", `[a.test, "IP-CIDR,10.0.0.0/8,no-resolve"]`, true,
-			[]string{"x domain: a.test", "x · IP ipcidr: 10.0.0.0/8"},
-			`OR,((RULE-SET,x),(RULE-SET,x · IP,no-resolve)),DIRECT
-			OR,((RULE-SET,x,no-resolve),(RULE-SET,x · IP,no-resolve)),DIRECT
-			AND,((OR,((RULE-SET,x),(RULE-SET,x · IP,no-resolve))),(DST-PORT,80)),DIRECT
-			OR,((RULE-SET,x,src),(RULE-SET,x · IP,src)),DIRECT`},
+			[]string{"x domain: a.test", "x-ip ipcidr: 10.0.0.0/8"},
+			`OR,((RULE-SET,x),(RULE-SET,x-ip,no-resolve)),DIRECT
+			OR,((RULE-SET,x,no-resolve),(RULE-SET,x-ip,no-resolve)),DIRECT
+			AND,((OR,((RULE-SET,x),(RULE-SET,x-ip,no-resolve))),(DST-PORT,80)),DIRECT
+			OR,((RULE-SET,x,src),(RULE-SET,x-ip,src)),DIRECT`},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			if c.split {
@@ -157,20 +157,20 @@ func TestWriteSetsInSettings(t *testing.T) {
 	}{
 		// They stand in the order something names them.
 		{"sets", writtenSets(root), []string{"names domain: a.test",
-			"all domain: b.test", "all · 其他 classical: DOMAIN-KEYWORD,l IP-CIDR,198.51.100.0/24,no-resolve", "all · IP ipcidr: 192.0.2.0/24",
-			"nets ipcidr: 10.0.0.0/8", "rest classical: DOMAIN-KEYWORD,k", "all · IP (2) ipcidr: 192.0.2.0/24 198.51.100.0/24"}},
-		{"policy", keys(tree.Lookup(dns, "nameserver-policy")), []string{"rule-set:all,all · 其他,names", "geosite:cn", "rule-set:rest"}},
-		{"policy for nodes", keys(tree.Lookup(dns, "proxy-server-nameserver-policy")), []string{"rule-set:all,all · 其他"}},
-		{"fake addresses", texts(tree.Lookup(dns, "fake-ip-filter")), []string{"rule-set:all,all · 其他", "+.lan", "rule-set:names,rest"}},
-		{"force-domain", texts(tree.Lookup(sniffer, "force-domain")), []string{"rule-set:all,all · 其他", "a.test"}},
+			"all domain: b.test", "all-other classical: DOMAIN-KEYWORD,l IP-CIDR,198.51.100.0/24,no-resolve", "all-ip ipcidr: 192.0.2.0/24",
+			"nets ipcidr: 10.0.0.0/8", "rest classical: DOMAIN-KEYWORD,k", "all-ip (2) ipcidr: 192.0.2.0/24 198.51.100.0/24"}},
+		{"policy", keys(tree.Lookup(dns, "nameserver-policy")), []string{"rule-set:all,all-other,names", "geosite:cn", "rule-set:rest"}},
+		{"policy for nodes", keys(tree.Lookup(dns, "proxy-server-nameserver-policy")), []string{"rule-set:all,all-other"}},
+		{"fake addresses", texts(tree.Lookup(dns, "fake-ip-filter")), []string{"rule-set:all,all-other", "+.lan", "rule-set:names,rest"}},
+		{"force-domain", texts(tree.Lookup(sniffer, "force-domain")), []string{"rule-set:all,all-other", "a.test"}},
 		{"skip-domain", texts(tree.Lookup(sniffer, "skip-domain")), nil},
-		{"skip-src-address", texts(tree.Lookup(sniffer, "skip-src-address")), []string{"rule-set:all · IP (2)", "10.1.0.0/16"}},
+		{"skip-src-address", texts(tree.Lookup(sniffer, "skip-src-address")), []string{"rule-set:all-ip (2)", "10.1.0.0/16"}},
 		{"skip-dst-address", texts(tree.Lookup(sniffer, "skip-dst-address")), nil},
-		{"route-address-set", texts(tree.Lookup(tun, "route-address-set")), []string{"all · IP (2)", "nets"}},
+		{"route-address-set", texts(tree.Lookup(tun, "route-address-set")), []string{"all-ip (2)", "nets"}},
 		{"route-exclude-address-set", texts(tree.Lookup(tun, "route-exclude-address-set")), nil},
-		{"listener", texts(tree.Lookup(tree.Lookup(root, "listeners").Content[0], "route-address-set")), []string{"all · IP (2)"}},
-		{"sub-rules", texts(tree.Lookup(tree.Lookup(root, "sub-rules"), "own")), []string{"OR,((RULE-SET,all),(RULE-SET,all · 其他),(RULE-SET,all · IP)),G"}},
-		{"rules", texts(tree.Lookup(root, "rules")), []string{"RULE-SET,names,G", "OR,((RULE-SET,all),(RULE-SET,all · 其他),(RULE-SET,all · IP)),G", "MATCH,G"}},
+		{"listener", texts(tree.Lookup(tree.Lookup(root, "listeners").Content[0], "route-address-set")), []string{"all-ip (2)"}},
+		{"sub-rules", texts(tree.Lookup(tree.Lookup(root, "sub-rules"), "own")), []string{"OR,((RULE-SET,all),(RULE-SET,all-other),(RULE-SET,all-ip)),G"}},
+		{"rules", texts(tree.Lookup(root, "rules")), []string{"RULE-SET,names,G", "OR,((RULE-SET,all),(RULE-SET,all-other),(RULE-SET,all-ip)),G", "MATCH,G"}},
 		{"problems", problems, []string{
 			"warning: dns.nameserver-policy.rule-set:all,nets,names：规则集“nets”只包含 IP 地址，不会匹配任何域名",
 			"warning: dns.nameserver-policy.rule-set:nets：规则集“nets”只包含 IP 地址，不会匹配任何域名",
@@ -193,7 +193,7 @@ rule-providers:
   nets: {type: inline, payload: [10.0.0.0/8]}
   all: {type: inline, payload: [b.test, 192.0.2.0/24, "DOMAIN-KEYWORD,l"]}
 `), geoBase)
-	want := []string{"RULE-SET,all,real-ip", "RULE-SET,all · 其他,real-ip", "MATCH,fake-ip"}
+	want := []string{"RULE-SET,all,real-ip", "RULE-SET,all-other,real-ip", "MATCH,fake-ip"}
 	if got := texts(tree.Lookup(tree.Lookup(parsed(t, text), "dns"), "fake-ip-filter")); !slices.Equal(got, want) {
 		t.Errorf("filter %v", got)
 	}
@@ -204,19 +204,19 @@ func TestWriteSetNames(t *testing.T) {
 	splitAt(t, 1)
 	const mixed = `{type: inline, payload: [a.test, 10.0.0.0/8]}`
 	root := parsed(t, write(t, completed(`
-rule-providers: {x: `+mixed+`, "x · IP": `+mixed+`, "smile :)": `+mixed+`}
-rules: ["RULE-SET,x,G", "RULE-SET,x · IP,G", "RULE-SET,smile :),G", "MATCH,G"]
+rule-providers: {x: `+mixed+`, "x-ip": `+mixed+`, "smile :)": `+mixed+`}
+rules: ["RULE-SET,x,G", "RULE-SET,x-ip,G", "RULE-SET,smile :),G", "MATCH,G"]
 `), geoBase))
 	if got, want := texts(tree.Lookup(root, "rules")), []string{
-		"OR,((RULE-SET,x),(RULE-SET,x · IP (2))),G",
-		"OR,((RULE-SET,x · IP),(RULE-SET,x · IP · IP)),G",
-		"OR,((RULE-SET,smile ：）),(RULE-SET,smile ：） · IP)),G",
+		"OR,((RULE-SET,x),(RULE-SET,x-ip (2))),G",
+		"OR,((RULE-SET,x-ip),(RULE-SET,x-ip-ip)),G",
+		"OR,((RULE-SET,smile ：）),(RULE-SET,smile ：）-ip)),G",
 		"MATCH,G",
 	}; !slices.Equal(got, want) {
 		t.Errorf("rules:\n%s", strings.Join(got, "\n"))
 	}
-	if got, want := writtenSets(root), []string{"x domain: a.test", "x · IP (2) ipcidr: 10.0.0.0/8", "x · IP domain: a.test",
-		"x · IP · IP ipcidr: 10.0.0.0/8", "smile ：） domain: a.test", "smile ：） · IP ipcidr: 10.0.0.0/8"}; !slices.Equal(got, want) {
+	if got, want := writtenSets(root), []string{"x domain: a.test", "x-ip (2) ipcidr: 10.0.0.0/8", "x-ip domain: a.test",
+		"x-ip-ip ipcidr: 10.0.0.0/8", "smile ：） domain: a.test", "smile ：）-ip ipcidr: 10.0.0.0/8"}; !slices.Equal(got, want) {
 		t.Errorf("sets:\n%s", strings.Join(got, "\n"))
 	}
 }

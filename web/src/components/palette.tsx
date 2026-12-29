@@ -16,7 +16,8 @@ import { toast } from 'sonner'
 import { navigate } from 'wouter/use-browser-location'
 import { create } from 'zustand'
 
-import { iconOf, providersOf } from '@/components/library/model'
+import { iconOf } from '@/components/library/model'
+import { useProviderNames, useProviders } from '@/components/library/use-providers'
 import { ProfileBadge } from '@/components/profiles/profile-badge'
 import { iconOf as setIcon } from '@/components/rulesets/model'
 import {
@@ -110,10 +111,12 @@ function Nodes({ base }: { base: string }) {
   const search = useSearch()
   const nodes = useEditor((s) => s.inspection?.nodes) ?? []
   const off = switchedOff(useEditor((s) => s.inspection?.off) ?? [])
+  const nameOf = useProviderNames()
   if (search.trim() === '') return null
   const found = [...nodes, ...off].flatMap(({ name, provider }, i): Entry[] => {
-    if (!finds(search, name, provider)) return []
-    const hint = [provider, i >= nodes.length && '已停用'].filter(Boolean).join(' · ')
+    const source = nameOf(provider)
+    if (!finds(search, name, source)) return []
+    const hint = [source, i >= nodes.length && '已停用'].filter(Boolean).join(' · ')
     const run = () => go(`${base}/proxies`, { kind: 'proxy', name, source: provider })
     return [{ id: `node:${i}`, label: name, hint, icon: <ServerIcon />, run }]
   })
@@ -129,6 +132,7 @@ function Entries({ editing }: { editing: boolean }) {
   const profiles = useQuery(queries.profiles).data ?? []
   const library = useQuery(queries.sources).data
   const ruleSets = useQuery(queries.ruleSets).data ?? []
+  const providers = useProviders()
   const base = `/p/${profileId}`
 
   const actions: Entry[] = [
@@ -185,15 +189,16 @@ function Entries({ editing }: { editing: boolean }) {
       icon: <WaypointsIcon />,
       run: () => go(`${base}/groups`, { kind: 'group', name }),
     })),
-    ...providersOf(doc).map(({ id, name, node }) => {
+    ...providers.map(({ id, key, name, node }) => {
       const source = library?.find((s) => s.id === id)
       const kind = source?.kind === 'nodes' ? '自建节点' : '订阅'
       return {
-        id: `provider:${name}`,
+        id: `provider:${key}`,
         label: name,
+        keywords: [key],
         hint: isOff(node) || source?.disabled ? `${kind} · 已停用` : kind,
         icon: createElement(iconOf(source)),
-        run: () => go(`${base}/proxies`, { kind: 'proxy-provider', name }),
+        run: () => go(`${base}/proxies`, { kind: 'proxy-provider', key }),
       }
     }),
   ]
@@ -228,6 +233,7 @@ function Entries({ editing }: { editing: boolean }) {
         entries={ruleSets.map((set) => ({
           id: `ruleset:${set.id}`,
           label: set.name,
+          keywords: [set.key],
           hint: '规则集',
           icon: createElement(setIcon(set)),
           run: () => go('/rulesets', { kind: 'ruleset', id: set.id }),

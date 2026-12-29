@@ -71,6 +71,17 @@ export const usedBy = (users: string[]): string | undefined =>
 /** Whether a text is an address to download from. */
 export const isHTTP = (text: string): boolean => /^https?:\/\/[^\s/]+\S*$/i.test(text.trim())
 
+/** An address with the file it ends in, or null for a text that is none. */
+export function parseURL(raw: string): { host: string; hostname: string; file: string } | null {
+  try {
+    const { host, hostname, pathname } = new URL(raw.trim())
+    const file = decodeURIComponent(pathname.split('/').findLast(Boolean) ?? '')
+    return { host, hostname, file }
+  } catch {
+    return null
+  }
+}
+
 interface Interval {
   /** Seconds; '' for the default. */
   value: string

@@ -3,10 +3,11 @@ import { isMap, isSeq, type YAMLMap } from 'yaml'
 
 import { addToList, readGroups, type GroupView } from '@/components/groups/model'
 import { ensureMap, findKeyed, keyedItems, mapOf, seqOf, setOff } from '@/lib/config'
+import { callProblems, newID, siteOf, type Called } from '@/lib/ident'
 import { isHTTP } from '@/lib/library'
-import { removeProviderUse, replaceOutbound } from '@/lib/refs'
+import { removeProviderUse, renameProviders, replaceOutbound } from '@/lib/refs'
 import type { FlagMode, Rename, Settable, Source, SourceKind, SourceSpec } from '@/lib/types'
-import { NAME_LENGTH, uniqueName } from '@/lib/utils'
+import { uniqueName } from '@/lib/utils'
 import type { Shared } from '@/lib/yaml/anchors'
 import { addBelow, below, takeFrom } from '@/lib/yaml/comments'
 import { edit, root, textsOf, type Doc } from '@/lib/yaml/doc'
@@ -44,20 +45,15 @@ export function idOf(url: string): string | null {
   return id && !/[/?#]/.test(id) ? id : null
 }
 
-/** Points a provider, a slot or one whose source is gone, at a source of the library. */
-export function assignSource(d: Doc, name: string, id: string) {
-  const node = findKeyed(d, 'proxy-providers', name)?.node
-  if (!node) return
-  setValue(d, node, 'type', 'http')
-  setValue(d, node, 'url', refOf(id))
-}
-
 /**
  * A profile's proxy-provider. Profiles take their nodes from the library, so
  * one is a source of it, a slot a shared profile left for one, or written
  * into the config by an import, waiting to move into the library.
  */
 export interface Provider {
+  /** What the config has it under, and groups name it by. */
+  key: string
+  /** What people call it. That is up to the library, or to the config for what is not from there. */
   name: string
   /** The source it uses; '' for a slot, null when written into the config. */
   id: string | null
@@ -66,12 +62,56 @@ export interface Provider {
   node: YAMLMap
 }
 
-export function providersOf(doc: Doc): Provider[] {
-  return keyedItems(doc, 'proxy-providers').map(({ name, node }) => {
+/** The proxy-providers of a profile, called as the library calls their sources. */
+export function providersOf(doc: Doc, library: Pick<Source, 'id' | 'name'>[] = []): Provider[] {
+  const names = new Map(library.map((source) => [source.id, source.name]))
+  const all = keyedItems(doc, 'proxy-providers').map(({ key, node }) => {
     const url = str(node.get('url'))
     const id = str(node.get('type')) === 'http' ? (url === SLOT ? '' : idOf(url)) : null
-    return { name, id, dialer: str(node.get('dialer-proxy')), node }
+    const name = names.get(id ?? '') || str(node.get('name')) || key
+    return { key, name, id, dialer: str(node.get('dialer-proxy')), node }
   })
+  // Where several have the same name, their keys tell them apart, as on the server.
+  const times = Map.groupBy(all, ({ name }) => name)
+  return all.map((p) =>
+    p.name !== p.key && times.get(p.name)!.length > 1 ? { ...p, name: `${p.name}（${p.key}）` } : p,
+  )
+}
+
+/** A provider as it is by now, also when its source was given another ID meanwhile. */
+export const nowOf = (providers: Provider[], { key, id }: Provider): Provider | undefined =>
+  providers.find((p) => p.key === key) ?? providers.find((p) => p.id && p.id === id)
+
+/** Tells what people call a provider by its key, which is all there is to one that is gone. */
+export function namesOf(providers: Provider[]): (key: string) => string {
+  const names = new Map(providers.map(({ key, name }) => [key, name]))
+  return (key) => names.get(key) ?? key
+}
+
+/**
+ * The key for a source of the library beside the other providers: the ID it has there. No group has
+ * it as its name, so that nobody takes one for the other.
+ */
+const keyFor = (d: Doc, src: Pick<Source, 'key'>, current?: string): string =>
+  newID(
+    [
+      ...keyedItems(d, 'proxy-providers')
+        .map((p) => p.key)
+        .filter((key) => key !== current),
+      ...readGroups(d).map((g) => g.name),
+    ],
+    src.key,
+  )
+
+/** Has a provider, a slot or one whose source is gone, be a source of the library. */
+export function assignSource(d: Doc, shared: Shared, key: string, src: Pick<Source, 'id' | 'key'>) {
+  const node = findKeyed(d, 'proxy-providers', key)?.node
+  if (!node) return
+  setValue(d, node, 'type', 'http')
+  setValue(d, node, 'url', refOf(src.id))
+  // The library has a name for it.
+  node.delete('name')
+  renameProviders(d, shared, new Map([[key, keyFor(d, src, key)]]))
 }
 
 /** The icon of a source: downloaded, which it is unless something else is known, or hand-written. */
@@ -95,33 +135,25 @@ export function groupsForNew(groups: GroupView[], providers: string[]): GroupVie
   return first ? [first] : []
 }
 
-/** Makes a profile use a source of the library; says under which name and in which groups. */
-export function addSource(d: Doc, src: Source): { name: string; joined: string[] } {
-  const groups = readGroups(d)
-  const providers = keyedItems(d, 'proxy-providers').map((p) => p.name)
-  const name = uniqueName(src.name, [...providers, ...groups.map((g) => g.name)])
+/** Makes a profile use a source of the library; says in which of its groups. */
+export function addSource(d: Doc, src: Pick<Source, 'id' | 'key'>): string[] {
+  const providers = keyedItems(d, 'proxy-providers').map((p) => p.key)
+  const key = keyFor(d, src)
   ensureMap(d, 'proxy-providers').set(
-    name,
+    key,
     d.createNode({ type: 'http', url: refOf(src.id) }, { flow: true }),
   )
-  const joined = groupsForNew(groups, providers)
-  for (const g of joined) addToList(d, g.node, 'use', name)
-  return { name, joined: joined.map((g) => g.name) }
-}
-
-/** Why a profile cannot call one of its sources so, or null. */
-export function sourceNameProblem(doc: Doc, name: string, current: string): string | null {
-  if (!name) return '请填写名称'
-  const taken = name !== current && findKeyed(doc, 'proxy-providers', name)
-  return taken ? '已有同名的来源' : null
+  const joined = groupsForNew(readGroups(d), providers)
+  for (const g of joined) addToList(d, g.node, 'use', key)
+  return joined.map((g) => g.name)
 }
 
 /** Stops a profile using a provider, in its groups too. Returns whether it did. */
-export function dropSource(d: Doc, shared: Shared, name: string): boolean {
-  if (!findKeyed(d, 'proxy-providers', name)) return false
-  removeProviderUse(d, shared, name)
+export function dropSource(d: Doc, shared: Shared, key: string): boolean {
+  if (!findKeyed(d, 'proxy-providers', key)) return false
+  removeProviderUse(d, shared, key)
   const providers = mapOf(d, 'proxy-providers')
-  if (providers && takeFrom(providers, (pair) => keyOf(pair.key) === name))
+  if (providers && takeFrom(providers, (pair) => keyOf(pair.key) === key))
     root(d).delete('proxy-providers')
   return true
 }
@@ -390,8 +422,7 @@ export const edited = <T extends Partial<Processing>>(form: T, edit: Partial<T>)
 export const alters = <T extends Partial<Processing>>(form: T, edits: Partial<T>): boolean =>
   JSON.stringify(edited(form, edits)) !== JSON.stringify(form)
 
-export interface SourceForm extends Processing {
-  name: string
+export interface SourceForm extends Processing, Called {
   kind: SourceKind
   disabled: boolean
   url: string
@@ -418,6 +449,7 @@ export const processingOf = (src: SourceSpec): Processing & Pick<SourceForm, 'fl
 })
 
 export const formOf = (src: SourceSpec): SourceForm => ({
+  key: src.key,
   name: src.name,
   kind: src.kind,
   disabled: src.disabled ?? false,
@@ -438,8 +470,8 @@ export type AddMode = 'subscription' | 'import' | 'manual'
  */
 export const blankForm = (mode: AddMode, notices: string): SourceForm =>
   mode === 'subscription'
-    ? { ...formOf({ kind: 'subscription', name: '' }), excludeFilter: notices }
-    : formOf({ kind: 'nodes', name: '' })
+    ? { ...formOf({ kind: 'subscription', key: '', name: '' }), excludeFilter: notices }
+    : formOf({ kind: 'nodes', key: '', name: '' })
 
 /** Whether its nodes come out under other names than they have, or fewer of them. */
 export const processed = (f: SourceForm) => filters(f) || renames(f) || f.flag !== ''
@@ -467,9 +499,13 @@ export function named(form: SourceForm, taken: Iterable<string>, title = ''): So
   return { ...form, name: name && uniqueName(name, taken) }
 }
 
+/** The ID that a source gets when it is given none: the server makes the same one. */
+export const idFor = ({ kind, name, url }: SourceForm, taken: Iterable<string>): string =>
+  newID(taken, '', name, siteOf(url), kind === 'subscription' ? 'sub' : 'nodes')
+
 /** The spec the server stores for a form, without empty fields. */
 export function specOf(f: SourceForm): SourceSpec {
-  const spec: SourceSpec = { name: f.name.trim(), kind: f.kind }
+  const spec: SourceSpec = { key: f.key.trim(), name: f.name.trim(), kind: f.kind }
   if (f.disabled) spec.disabled = true
   if (f.kind === 'subscription') {
     spec.url = f.url.trim()
@@ -515,15 +551,11 @@ export type RuleErrors = Partial<
 >
 
 export type Errors = RuleErrors &
-  Partial<Record<'name' | 'url' | 'proxy' | 'nodes' | 'headers', string>>
+  Partial<Called & Record<'url' | 'proxy' | 'nodes' | 'headers', string>>
 
-/** Problems of a form; `library` names the other sources. */
-export function validateForm(f: SourceForm, library: string[]): Errors {
-  const e: Errors = {}
-  const name = f.name.trim()
-  if (!name) e.name = '请填写名称'
-  else if (Array.from(name).length > NAME_LENGTH) e.name = `名称不能超过 ${NAME_LENGTH} 个字符`
-  else if (library.includes(name)) e.name = '节点库中已有同名的来源'
+/** Problems of a form, beside the other sources of the library. */
+export function validateForm(f: SourceForm, others: Called[]): Errors {
+  const e: Errors = callProblems(f, others, '来源')
   if (f.kind === 'subscription' && !isHTTP(f.url)) e.url = '请填写 http:// 或 https:// 开头的链接'
   if (f.kind === 'subscription' && f.proxy.trim() && !validProxy(f.proxy))
     e.proxy = '代理地址格式应为 http://主机:端口 或 socks5://主机:端口'

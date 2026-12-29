@@ -59,7 +59,7 @@ type shared struct {
 const maxRead = 128 << 20
 
 func New(st *store.Store, f *upstream.Fetcher) *Library {
-	return &Library{Shelf[source.Spec]{store.Sources[source.Spec](st), f, nil}, Shelf[ruleset.Spec]{store.RuleSets[ruleset.Spec](st), f, nil},
+	return &Library{shelf(store.Sources[source.Spec](st), f, source.Ref), shelf(store.RuleSets[ruleset.Spec](st), f, ruleset.Ref),
 		&shared{store: st, fetcher: f, read: cache.New(maxRead), databases: map[string]weak.Pointer[store.Snapshot]{}, moves: map[string]*move{}}}
 }
 
@@ -70,20 +70,36 @@ func (l *Library) Plan() *Library {
 }
 
 // Shelf has the entries of one kind.
-type Shelf[T spec] struct {
+type Shelf[T spec[T]] struct {
 	store.Shelf[T]
 	fetcher *upstream.Fetcher
-	// planned are the entries of a plan, by their ID; nil for the library.
+	// ref is the address of an entry.
+	ref func(id string) string
+	// adding keeps two entries from getting the same key.
+	adding *sync.Mutex
+	// planned are the entries of a plan, by their ID, and keys those they have;
+	// nil for the library.
 	planned map[string]*store.Entry[T]
+	keys    map[string]bool
+}
+
+func shelf[T spec[T]](kept store.Shelf[T], f *upstream.Fetcher, ref func(id string) string) Shelf[T] {
+	return Shelf[T]{Shelf: kept, fetcher: f, ref: ref, adding: new(sync.Mutex)}
 }
 
 func (s Shelf[T]) plan() Shelf[T] {
-	s.planned = map[string]*store.Entry[T]{}
+	s.planned, s.keys = map[string]*store.Entry[T]{}, map[string]bool{}
 	return s
 }
 
+// has reports whether an entry has a key, be it a planned one.
+func (s Shelf[T]) has(key string) bool { return s.keys[key] || s.Has(key) }
+
 // spec describes an entry.
-type spec interface {
+type spec[T any] interface {
+	// Keyed is the spec with a key, and that. When it has none, it gets one that
+	// is not taken: the wanted one, or one that is made up.
+	Keyed(taken func(key string) bool, wanted string) (T, string)
 	// Validate says what keeps it from being one.
 	Validate() error
 	// Download is how its content comes; ok is false when that is written in
@@ -101,31 +117,71 @@ type Invalid struct{ Err error }
 func (e Invalid) Error() string { return e.Err.Error() }
 func (e Invalid) Unwrap() error { return e.Err }
 
-// Add adds an entry.
-func (s Shelf[T]) Add(spec T) (*store.Entry[T], error) {
+// Add adds an entry. Without a key it gets one, the wanted one if it can be.
+func (s Shelf[T]) Add(spec T, wanted string) (*store.Entry[T], error) {
+	s.adding.Lock()
+	defer s.adding.Unlock()
+	spec, key := spec.Keyed(s.has, wanted)
 	// Without an entry there is no download to wait for.
 	return s.save(context.Background(), "", spec, func() (*store.Entry[T], error) {
 		if s.planned == nil {
 			return s.Shelf.Add(spec)
 		}
 		e := &store.Entry[T]{ID: rand.Text(), Spec: spec}
-		s.planned[e.ID] = e
+		s.planned[e.ID], s.keys[key] = e, true
 		return e, nil
 	})
 }
 
-// Update changes an entry, unless someone else did since rev. It may have to
-// download what the new spec is for before.
+// Update changes an entry, unless someone else did since rev. Without a key it
+// keeps the one it has. With another one, the drafts that call it by the one
+// before call it by that. It may have to download what the new spec is for
+// before.
 func (s Shelf[T]) Update(ctx context.Context, id string, rev int64, spec T) (*store.Entry[T], error) {
-	return s.save(ctx, id, spec, func() (*store.Entry[T], error) { return s.Shelf.Update(id, rev, spec) })
+	was, err := s.keyOf(id)
+	if err != nil {
+		return nil, err
+	}
+	spec, key := spec.Keyed(free, was)
+	var follow func(draft []byte) []byte
+	if key != was {
+		follow = func(draft []byte) []byte {
+			// One that cannot be read goes on with the key it has.
+			out, _ := profile.Rekey(draft, s.ref(id), was, key)
+			return out
+		}
+	}
+	return s.save(ctx, id, spec, func() (*store.Entry[T], error) { return s.Shelf.Update(id, rev, spec, follow) })
 }
 
-// Try fails where Update would, or Add without an ID, and saves nothing.
-func (s Shelf[T]) Try(ctx context.Context, id string, rev int64, spec T) error {
-	if err := s.check(ctx, id, spec); err != nil {
-		return err
+func (s Shelf[T]) keyOf(id string) (string, error) {
+	e, err := s.Get(id)
+	if err != nil {
+		return "", err
 	}
-	return s.Shelf.Try(id, rev, spec)
+	_, key := e.Spec.Keyed(free, "")
+	return key, nil
+}
+
+// free is for the key an entry has: nothing else has it.
+func free(string) bool { return false }
+
+// Try gives the spec that Update would save, or Add without an ID. It fails where
+// that would, and saves nothing.
+func (s Shelf[T]) Try(ctx context.Context, id string, rev int64, spec T) (T, error) {
+	was, taken := "", s.has
+	if id != "" {
+		var err error
+		if was, err = s.keyOf(id); err != nil {
+			return spec, err
+		}
+		taken = free
+	}
+	spec, _ = spec.Keyed(taken, was)
+	if err := s.check(ctx, id, spec); err != nil {
+		return spec, err
+	}
+	return spec, s.Shelf.Try(id, rev, spec)
 }
 
 func (s Shelf[T]) check(ctx context.Context, id string, spec T) error {
@@ -280,7 +336,7 @@ func (l *Library) ruleSetOf(p profile.RuleProvider) (*RuleSet, error) {
 // saved returns the entry a provider refers to. It is read once for as long as
 // it stays the same: a list written by hand can be long, and every device asks
 // for it.
-func saved[T spec](l *Library, shelf Shelf[T], ref, id string) (*store.Entry[T], error) {
+func saved[T spec[T]](l *Library, shelf Shelf[T], ref, id string) (*store.Entry[T], error) {
 	if e := shelf.planned[id]; e != nil {
 		return e, nil
 	}

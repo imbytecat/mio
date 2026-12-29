@@ -9,7 +9,7 @@ import { Popover, PopoverContent, PopoverTrigger, Tooltip } from '@/components/u
 import { request, useIntentOf } from '@/lib/intent'
 import { queries } from '@/lib/query'
 import { newRuleGroup, newRuleItem, type RuleEntry, type RuleGroup } from '@/lib/rules'
-import { setsByName } from '@/lib/rulesets'
+import { setsByKey } from '@/lib/rulesets'
 import { cn, formatCount } from '@/lib/utils'
 import { docOf } from '@/lib/yaml/doc'
 import { undoable, useEditor, useKnownOutbounds } from '@/store/editor'
@@ -64,7 +64,7 @@ export function AddRule({ group, onAdded }: { group?: RuleGroup; onAdded?: () =>
       setChoosingOutbound(true)
       return
     }
-    const sets = setsByName(docOf(useEditor.getState().text), library.data)
+    const sets = setsByKey(docOf(useEditor.getState().text), library.data)
     const { fresh, there } = freshRules(rulesNow(), parts, sets, outboundOf)
     const count = rulesIn(fresh).length
     if (count === 0) {

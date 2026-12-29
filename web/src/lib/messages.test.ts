@@ -39,6 +39,7 @@ describe('panel messages', () => {
   it('keeps multi-valued headers, explicit false and ordered renames through binary encoding', () => {
     const spec: SourceSpec = {
       kind: 'subscription',
+      key: 'a',
       name: 'A',
       url: 'https://example.org',
       interval: 3600,
@@ -73,6 +74,7 @@ describe('panel messages', () => {
   it('keeps empty optional fields out of manual rule sets', () => {
     const spec: RuleSetSpec = {
       kind: 'manual',
+      key: 'rules',
       name: 'Rules',
       text: 'example.net',
     }

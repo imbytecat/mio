@@ -46,7 +46,7 @@ interface Entry {
 
 /** The places of the nodes that a search finds in a source; null when it finds neither them nor it. */
 function search({ src, form }: Entry, query: string): number[] | null {
-  if (finds(query, src.name)) return []
+  if (finds(query, src.name, src.key)) return []
   const found = [...form.nodes.keys()].filter((i) => {
     const { name, server, type } = form.nodes[i]!.summary
     return finds(query, name, server, type, typeLabel(type))

@@ -3,7 +3,6 @@ import {
   CircleDashedIcon,
   LibraryBigIcon,
   ListTreeIcon,
-  PencilIcon,
   PlusIcon,
   PowerIcon,
   RefreshCwIcon,
@@ -16,9 +15,10 @@ import { useMemo, type ReactNode } from 'react'
 import { ProblemNotice } from '@/components/form/fields'
 import { showInYaml } from '@/components/form/model'
 import { readGroups, type GroupView } from '@/components/groups/model'
-import { iconOf, providersOf, type Provider } from '@/components/library/model'
+import { iconOf, type Provider } from '@/components/library/model'
 import { nodeCount, offMark, StatusText } from '@/components/library/source-status'
 import { switchSource, useSources } from '@/components/library/use-library'
+import { useProviders } from '@/components/library/use-providers'
 import { Awaiting } from '@/components/ui/awaiting'
 import { Button } from '@/components/ui/button'
 import { Facts, Item, Items } from '@/components/ui/item'
@@ -44,19 +44,19 @@ import { refinement, settingsText } from './refinement'
 import { assign, drop, nodesOf, switchUse } from './use-source'
 
 /** The groups that the nodes of a source end up in. */
-function useGroupsOf(name: string, groups: GroupView[]): string[] {
+function useGroupsOf(provider: string, groups: GroupView[]): string[] {
   const inspection = useEditor((s) => s.inspection)
   return useMemo(() => {
-    const own = new Set(nodesOf(name))
+    const own = new Set(nodesOf(provider))
     return groups
       .filter((g) => {
         // Until its nodes are known, the groups that draw on it; then where
         // they are, past filters and the groups they connect through.
         const members = own.size > 0 && inspection?.groups[g.name]?.members
-        return members ? members.some((m) => own.has(m)) : g.all || g.use.includes(name)
+        return members ? members.some((m) => own.has(m)) : g.all || g.use.includes(provider)
       })
       .map((g) => g.name)
-  }, [inspection, name, groups])
+  }, [inspection, provider, groups])
 }
 
 function Detail({
@@ -75,13 +75,12 @@ function Detail({
   off: boolean
   groups: GroupView[]
 }) {
-  const users = useGroupsOf(provider.name, groups)
+  const users = useGroupsOf(provider.key, groups)
   const { status, error } = state
   if (!isRead(state)) return <StatusText state={state} proxy={Boolean(source.proxy)} busy={busy} />
   return (
     <Facts
       of={[
-        source.name !== provider.name && `来自“${source.name}”`,
         nodeCount(state),
         !off &&
           (users.length > 0 ? (
@@ -170,17 +169,17 @@ function Row({
   /** The source is being downloaded. */
   busy: boolean
   onRefresh: () => void
-  /** Opens what is set here, or the name it has here. */
-  onOpen: (naming?: boolean) => void
+  /** Opens what is set here. */
+  onOpen: () => void
   onShowNodes: () => void
   onEditSource: (source: Source) => void
   onAdd: () => void
 }) {
-  const { name, node } = provider
-  const { row, grip, dragging } = useRow(name, !sortable)
-  const state = useEditor((s) => s.inspection?.providers[name]) ?? source?.state
+  const { key, name, node } = provider
+  const { row, grip, dragging } = useRow(key, !sortable)
+  const state = useEditor((s) => s.inspection?.providers[key]) ?? source?.state
   // What is said in the row itself needs no notice, unless that can be put right with it.
-  const problems = diagnosticsAt(useDiagnostics(), 'proxy-providers', name).filter(
+  const problems = diagnosticsAt(useDiagnostics(), 'proxy-providers', key).filter(
     (d) =>
       d.code === 'switched-off' ||
       (d.fix !== 'adopt' && d.code !== 'unused-source' && !isAbsence(d)),
@@ -198,7 +197,7 @@ function Row({
       <SwitchItem
         off={offHere}
         disabled={locked}
-        onSwitch={(off) => switchUse(name, off, source)}
+        onSwitch={(off) => switchUse(provider, off, source)}
       />
       <DropdownMenuSeparator />
       {inLibrary}
@@ -206,7 +205,7 @@ function Row({
         <SquareCodeIcon />在 YAML 中查看
       </DropdownMenuItem>
       <DropdownMenuSeparator />
-      <DropdownMenuItem destructive disabled={locked} onSelect={() => void drop(name)}>
+      <DropdownMenuItem destructive disabled={locked} onSelect={() => void drop(provider)}>
         <Trash2Icon />
         从配置中移除
       </DropdownMenuItem>
@@ -215,7 +214,7 @@ function Row({
   return (
     <Item
       {...row}
-      data-provider={name}
+      data-provider={key}
       className={dragging ? DRAGGED : ''}
       lead={sortable && <Grip grip={grip} label={`调整“${name}”的顺序`} />}
       stacked={failing}
@@ -253,7 +252,7 @@ function Row({
           </span>
         )
       }
-      onOpen={source && !locked ? () => onOpen() : undefined}
+      onOpen={source && !locked ? onOpen : undefined}
       actions={
         source ? (
           <>
@@ -270,13 +269,9 @@ function Row({
             )}
             {menu(
               <>
-                <DropdownMenuItem disabled={locked} onSelect={() => onOpen()}>
+                <DropdownMenuItem disabled={locked} onSelect={onOpen}>
                   <SlidersHorizontalIcon />
                   单独设置
-                </DropdownMenuItem>
-                <DropdownMenuItem disabled={locked} onSelect={() => onOpen(true)}>
-                  <PencilIcon />
-                  重命名
                 </DropdownMenuItem>
                 <DropdownMenuItem onSelect={onShowNodes}>
                   <ListTreeIcon />
@@ -307,7 +302,11 @@ function Row({
         ) : (
           <>
             {!inline && !locked && (
-              <AssignSource choices={choices} onPick={(src) => assign(name, src)} onAdd={onAdd} />
+              <AssignSource
+                choices={choices}
+                onPick={(src) => assign(provider, src)}
+                onAdd={onAdd}
+              />
             )}
             {menu()}
           </>
@@ -333,26 +332,26 @@ export function SourceList({
 }: {
   /** Sources of the library that the profile does not use yet. */
   choices: Source[]
-  onOpen: (provider: string, naming?: boolean) => void
-  onShowNodes: (provider: string) => void
+  onOpen: (provider: Provider) => void
+  onShowNodes: (provider: Provider) => void
   onEditSource: (source: Source) => void
   /** Adds a source for a place that waits for one. */
-  onAssignNew: (provider: string) => void
+  onAssignNew: (provider: Provider) => void
 }) {
   const doc = useDoc()
   const locked = useLocked()
   const { library, refresh, refreshing } = useSources()
   const groups = useMemo(() => readGroups(doc), [doc])
-  const shown = useMemo(() => providersOf(doc), [doc])
+  const shown = useProviders()
 
   if (!library.data) return <Awaiting of={library} />
   return (
     <SortableList
-      ids={shown.map((p) => p.name)}
+      ids={shown.map((p) => p.key)}
       onMove={(from, to) =>
         change(`移动“${shown[from]!.name}”`, (d) => {
           const items = mapOf(d, 'proxy-providers')?.items ?? []
-          const place = (at: number) => items.findIndex((p) => keyOf(p.key) === shown[at]!.name)
+          const place = (at: number) => items.findIndex((p) => keyOf(p.key) === shown[at]!.key)
           move(items, place(from), place(to))
         })
       }
@@ -362,7 +361,7 @@ export function SourceList({
           const source = library.data.find((s) => s.id === p.id)
           return (
             <Row
-              key={p.name}
+              key={p.key}
               provider={p}
               source={source}
               groups={groups}
@@ -371,10 +370,10 @@ export function SourceList({
               locked={locked}
               busy={source !== undefined && refreshing(source)}
               onRefresh={() => source && refresh.mutate([source.id])}
-              onOpen={(naming) => onOpen(p.name, naming)}
-              onShowNodes={() => onShowNodes(p.name)}
+              onOpen={() => onOpen(p)}
+              onShowNodes={() => onShowNodes(p)}
               onEditSource={onEditSource}
-              onAdd={() => onAssignNew(p.name)}
+              onAdd={() => onAssignNew(p)}
             />
           )
         })}

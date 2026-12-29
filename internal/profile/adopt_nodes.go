@@ -198,7 +198,7 @@ func (d *draft) moveProviders(sources *Shelf[source.Spec]) (*yaml.Node, map[stri
 			if err != nil {
 				return nil, nil, err
 			}
-			checks[p.Name] = tree.Mapping(tree.Lookup(written, "health-check"))
+			checks[p.Key] = tree.Mapping(tree.Lookup(written, "health-check"))
 			ref, nodes, err := d.moveProvider(sources, *p, value)
 			if err != nil {
 				return nil, nil, err
@@ -222,7 +222,7 @@ func (d *draft) moveProvider(sources *Shelf[source.Spec], p ProxyProvider, value
 		// News from the service are no nodes.
 		own.ExcludeFilter = node.Notices
 	}
-	src, err := sources.take(p.Name, own, spec)
+	src, err := sources.take(p.Key, p.Name, own, spec)
 	if err != nil {
 		return nil, "", err
 	}
@@ -286,7 +286,7 @@ func (d *draft) moveProxies(sources *Shelf[source.Spec], name string, list *yaml
 		return "", nil, err
 	}
 	name = cmp.Or(strings.TrimSpace(name), defaultNodes)
-	src, err := sources.take(name, source.Spec{Kind: source.Nodes, Nodes: text})
+	src, err := sources.take("", name, source.Spec{Kind: source.Nodes, Nodes: text})
 	if err != nil {
 		return "", nil, err
 	}
@@ -296,7 +296,7 @@ func (d *draft) moveProxies(sources *Shelf[source.Spec], name string, list *yaml
 		behind = comment.Lines(was.LineComment, value.LineComment)
 	}
 	if own = d.whole(src.ID); own == "" {
-		own, earlier = d.sourceKey(list, src.Name), d.earlier(sources.Items, fitting(name, longestName))
+		own, earlier = d.freeKey(keysOf(list), src.Key), d.earlier(sources.Items, fitting(name, longestName))
 		key := tree.Text(own)
 		switch {
 		case len(rest.Content) > 0:
@@ -332,7 +332,7 @@ func (d *draft) moveProxies(sources *Shelf[source.Spec], name string, list *yaml
 func (d *draft) whole(id string) string {
 	for _, p := range d.ProxyProviders {
 		if of, _ := p.Library(); of == id && !p.Disabled && p.Processing.Same(node.Processing{}) {
-			return p.Name
+			return p.Key
 		}
 	}
 	return ""
@@ -349,7 +349,7 @@ func (d *draft) earlier(sources []Item[source.Spec], name string) []string {
 			_, err := strconv.Atoi(strings.TrimPrefix(more, " "))
 			return src.ID == id && src.Spec.Kind == source.Nodes && ok && (more == "" || err == nil)
 		}) {
-			out = append(out, p.Name)
+			out = append(out, p.Key)
 		}
 	}
 	return out
@@ -362,8 +362,8 @@ func (d *draft) earlier(sources []Item[source.Spec], name string) []string {
 func (d *draft) regroup(own string, earlier []string, checks map[string]*yaml.Node) error {
 	var providers []string
 	for _, p := range d.ProxyProviders {
-		if p.Name != own {
-			providers = append(providers, p.Name)
+		if p.Key != own {
+			providers = append(providers, p.Key)
 		}
 	}
 	return d.changeGroups(func(g, written *yaml.Node) *yaml.Node {
@@ -594,14 +594,6 @@ func (d *draft) changeGroups(change func(g, written *yaml.Node) *yaml.Node) erro
 	return nil
 }
 
-// sourceKey is a key for a new proxy-provider in list: name, unless a
-// provider or a group has it.
-func (d *draft) sourceKey(list *yaml.Node, name string) string {
-	return freeName(name, func(s string) bool {
-		return tree.Index(list, s) >= 0 || slices.ContainsFunc(d.Groups, func(g Group) bool { return g.Name == s })
-	})
-}
-
 // UseSources has a config use sources of the node library it does not use
 // yet, each under a key of its own, after the ones it uses.
 func UseSources(text []byte, sources []Item[source.Spec]) ([]byte, error) {
@@ -620,7 +612,7 @@ func UseSources(text []byte, sources []Item[source.Spec]) ([]byte, error) {
 		if slices.ContainsFunc(d.ProxyProviders, func(p ProxyProvider) bool { id, _ := p.Library(); return id == src.ID }) {
 			continue
 		}
-		list.Content = append(list.Content, tree.Text(d.sourceKey(list, src.Name)), reference(nil, source.Ref(src.ID)))
+		list.Content = append(list.Content, tree.Text(d.freeKey(keysOf(list), src.Key)), reference(nil, source.Ref(src.ID)))
 		added = true
 	}
 	if added {

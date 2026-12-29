@@ -63,7 +63,7 @@ func (t *tools) register(server *mcp.Server) {
 	}
 	// Devices get what changes in the library at once, which is for those to
 	// decide who may publish.
-	reaches := "已发布的配置正在使用的，只能修改名称等不影响设备的设置，其余的请用户在面板中修改。"
+	reaches := "已发布的配置正在使用的，只能修改名称、ID 等不影响设备的设置，其余的请用户在面板中修改。"
 	deletes := "删除一份还没有发布过的配置，不能恢复。只在用户明确要求时使用。"
 	if t.access.Allows(auth.MCPPublish) {
 		reaches = "使用它的设备会直接得到新的内容，不需要发布。"
@@ -71,11 +71,11 @@ func (t *tools) register(server *mcp.Server) {
 	}
 	// What is new in the library belongs to nobody yet, so one with a single
 	// profile has to begin in its draft.
-	sources := "在节点库中新建或修改来源，包括名称、是否停用、筛选、节点的名称和参数。新建时，订阅填 url，自建节点填 add_nodes。修改时，没有填的内容保持不变。"
+	sources := "在节点库中新建或修改来源，包括名称、ID、是否停用、筛选、节点的名称和参数。新建时，订阅填 url，自建节点填 add_nodes。修改时，没有填的内容保持不变。"
 	sets := "在规则库中新建或修改规则集。新建时，远程规则集填 url，自定义规则集填 add_rules。修改时，没有填的内容保持不变。"
 	remote := "订阅、远程规则集或 GEO 数据库"
 	if t.single {
-		sources = "修改配置使用的来源，包括名称、是否停用、筛选、节点的名称和参数。没有填的内容保持不变。新的订阅和节点直接写在草稿里，并把 tidy 设为 true。"
+		sources = "修改配置使用的来源，包括名称、ID、是否停用、筛选、节点的名称和参数。没有填的内容保持不变。新的订阅和节点直接写在草稿里，并把 tidy 设为 true。"
 		sets = "修改配置使用的规则集，没有填的内容保持不变。新的规则集直接写在草稿里，并把 tidy 设为 true。"
 		remote = "订阅或远程规则集"
 	}
@@ -117,7 +117,7 @@ func (t *tools) register(server *mcp.Server) {
 	}, t.listNodes)
 	add(t, server, tool{
 		name: "mio_list_library", title: "列出节点库和规则库", needs: auth.MCPRead,
-		about: "列出节点库中的来源、规则库中的规则集和 GEO 数据库。来源和规则集的 ref 写在配置中 proxy-providers 或 rule-providers 的 url 里。status 的含义：ok 是最近一次下载成功，stale 是最近一次下载失败、仍在使用之前的内容，error 是从未下载成功，pending 是正在首次下载，local 是直接写在 Mio 中，disabled 是已停用、设备暂时得不到它的节点，unused 是还没有用到、没有下载过的数据库。",
+		about: "列出节点库中的来源、规则库中的规则集和 GEO 数据库。在配置中引用来源或规则集时，proxy-providers 或 rule-providers 的键名使用它的 id，url 使用它的 ref。name 是显示在面板中的名称。status 的含义：ok 是最近一次下载成功，stale 是最近一次下载失败、仍在使用之前的内容，error 是从未下载成功，pending 是正在首次下载，local 是直接写在 Mio 中，disabled 是已停用、设备暂时得不到它的节点，unused 是还没有用到、没有下载过的数据库。",
 	}, t.listLibrary)
 	add(t, server, tool{
 		name: "mio_get_library_entry", title: "查看节点库或规则库的条目", needs: auth.MCPRead,

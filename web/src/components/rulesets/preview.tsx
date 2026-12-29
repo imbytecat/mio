@@ -31,8 +31,11 @@ export function RuleSetPreview({
   /** Null while there is nothing to read, such as no address yet. */
   spec: RuleSetSpec | null
 }) {
-  // The name and note change nothing about the rules.
-  const settled = useDebounced(spec ? JSON.stringify({ ...spec, name: 'x', note: '' }) : '', 400)
+  // What it is called and the note change nothing about the rules.
+  const settled = useDebounced(
+    spec ? JSON.stringify({ ...spec, key: 'x', name: 'x', note: '' }) : '',
+    400,
+  )
   const asked = useMemo(() => (settled ? (JSON.parse(settled) as RuleSetSpec) : null), [settled])
   const [query, setQuery] = useState('')
   const search = useDebounced(query.trim(), 250)

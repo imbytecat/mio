@@ -80,9 +80,11 @@ export type Rename = Fields<sources.Rename>
 export type SourceSpec = Partial<
   Fields<
     sources.SourceSpec,
-    'name' | 'kind' | 'flag' | 'set' | 'rename' | 'header' | 'intervalSeconds'
+    'key' | 'name' | 'kind' | 'flag' | 'set' | 'rename' | 'header' | 'intervalSeconds'
   >
 > & {
+  /** The ID configs have it under. */
+  key: string
   name: string
   kind: SourceKind
   header?: Record<string, string[]>
@@ -150,8 +152,10 @@ export type Resolution = Fields<
 export type SkipKind = 'unsupported' | 'invalid' | 'ignored'
 export type RuleSetKind = 'remote' | 'manual'
 export type RuleSetSpec = Partial<
-  Fields<rules.RuleSetSpec, 'name' | 'kind' | 'intervalSeconds'>
+  Fields<rules.RuleSetSpec, 'key' | 'name' | 'kind' | 'intervalSeconds'>
 > & {
+  /** The ID configs have it under. */
+  key: string
   name: string
   kind: RuleSetKind
   interval?: number
@@ -164,6 +168,8 @@ export interface Adoption {
   sources: Moved
   /** Settings there is no place for. */
   removed: string[]
+  /** Keys that are others now. */
+  rekeyed: Fields<config.AdoptResponse_Rekeyed>[]
 }
 /** Lines left out for the same reason. */
 export type SkippedRules = Fields<rules.SkippedRules, 'kind'> & { kind: SkipKind }

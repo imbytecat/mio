@@ -120,7 +120,7 @@ type device struct {
 
 func (p *Placed) device(src Sources) (*device, error) {
 	for _, provider := range p.ProxyProviders {
-		if _, known := p.Nodes[provider.Name]; !known {
+		if _, known := p.Nodes[provider.Key]; !known {
 			return nil, fmt.Errorf("“%s”的节点还没有准备好", provider.Name)
 		}
 	}
@@ -190,7 +190,7 @@ func (p *Placed) nodes() []node.Node {
 		}
 	}
 	for _, provider := range p.ProxyProviders {
-		for _, n := range p.Nodes[provider.Name] {
+		for _, n := range p.Nodes[provider.Key] {
 			if !p.exists(n.As) {
 				continue
 			}

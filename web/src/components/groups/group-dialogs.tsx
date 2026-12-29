@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
 
+import { useProviderNames } from '@/components/library/use-providers'
 import { OutboundPicker } from '@/components/outbound-picker'
 import { Button } from '@/components/ui/button'
 import { Choices } from '@/components/ui/choices'
@@ -132,7 +133,11 @@ function DeleteForm({ group, onDone }: { group: GroupView; onDone: () => void })
   const doc = useLast(there ? now : null) ?? now
   const nodes = useEditor((s) => s.inspection?.nodes)
   const sole = isSole(doc, group.name)
-  const refs = useMemo(() => (sole ? referencesTo(doc, group.name) : []), [doc, sole, group.name])
+  const nameOf = useProviderNames()
+  const refs = useMemo(
+    () => (sole ? referencesTo(doc, group.name, nameOf) : []),
+    [doc, sole, group.name, nameOf],
+  )
   const dialing = sole ? [...dialingThrough(doc, nodes ?? [], group.name).values()].flat() : []
   const groups = [...new Set(refs.flatMap((r) => r.group ?? []))]
   // What else names it needs another outbound.

@@ -1,10 +1,11 @@
 import { useQuery } from '@tanstack/react-query'
 import { PlusIcon, ServerIcon } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 
-import { providersOf } from '@/components/library/model'
+import { nowOf, type Provider } from '@/components/library/model'
 import { SourceSheet } from '@/components/library/source-sheet'
+import { providersNow, useProviders } from '@/components/library/use-providers'
 import {
   ALL,
   AllNodes,
@@ -25,21 +26,18 @@ import { seqOf } from '@/lib/config'
 import { reveal, scrollTo, shownAs, useIntentOf } from '@/lib/intent'
 import { queries } from '@/lib/query'
 import type { Source } from '@/lib/types'
-import { docOf } from '@/lib/yaml/doc'
-import { useDoc, useEditor, useLocked } from '@/store/editor'
+import { useDoc, useLocked } from '@/store/editor'
 
 type Open =
   | { kind: 'pick' }
   /** Adds nodes to the library, for a place that waits for a source or as another one. */
-  | { kind: 'add'; for?: string }
-  | { kind: 'refine'; provider: string; naming: boolean }
+  | { kind: 'add'; for?: Provider }
+  | { kind: 'refine'; provider: Provider }
   | { kind: 'edit'; source: Source }
 
 /** Has the profile use a source, unless it does already. */
 const take = (src: Source) =>
-  providersOf(docOf(useEditor.getState().text)).some((p) => p.id === src.id)
-    ? undefined
-    : takeSources([src])
+  providersNow().some((p) => p.id === src.id) ? undefined : takeSources([src])
 
 export function ProxiesPage() {
   const doc = useDoc()
@@ -50,7 +48,7 @@ export function ProxiesPage() {
   const [query, setQuery] = useState('')
   const allRef = useRef<HTMLDivElement>(null)
 
-  const providers = useMemo(() => providersOf(doc), [doc])
+  const providers = useProviders()
   const hasNodes = providers.length > 0 || Boolean(seqOf(doc, 'proxies')?.items.length)
   const choices = (library.data ?? []).filter((s) => !providers.some((p) => p.id === s.id))
 
@@ -65,23 +63,23 @@ export function ProxiesPage() {
     requestAnimationFrame(() => scrollTo(allRef.current, 'start'))
   }
   useIntentOf('add-nodes', add, !library.isPending)
-  useIntentOf('proxy-provider', ({ name }) => reveal(shownAs('data-provider', name)))
+  useIntentOf('proxy-provider', ({ key }) => reveal(shownAs('data-provider', key)))
   useIntentOf('use-of', ({ id }) => {
     const user = providers.find((p) => p.id === id)
-    if (user) reveal(shownAs('data-provider', user.name))
+    if (user) reveal(shownAs('data-provider', user.key))
     // Only the version devices get still has it.
     else openPublish()
   })
   useIntentOf('proxy', ({ name, source }) => show(source ? providerSource(source) : LOOSE, name))
 
-  // The source being set up may go or get another name meanwhile.
+  // The source being set up may go meanwhile.
   const refining = open?.kind === 'refine' ? open.provider : null
-  const gone = refining !== null && !providers.some((p) => p.name === refining)
+  const gone = refining && !nowOf(providers, refining) ? refining.name : null
   useEffect(() => {
-    if (!gone) return
-    toast.error(`“${refining}”已被移除或改名，未保存的设置已放弃`)
+    if (gone === null) return
+    toast.error(`“${gone}”已从配置中移除，未保存的设置已放弃`)
     setOpen(null)
-  }, [gone, refining])
+  }, [gone])
 
   const addButton = (
     <Button size="sm" onClick={add} disabled={locked || library.isPending}>
@@ -102,10 +100,10 @@ export function ProxiesPage() {
             {providers.length > 0 && (
               <SourceList
                 choices={choices}
-                onOpen={(provider, naming = false) => setOpen({ kind: 'refine', provider, naming })}
-                onShowNodes={(name) => show(providerSource(name), '')}
+                onOpen={(provider) => setOpen({ kind: 'refine', provider })}
+                onShowNodes={({ key }) => show(providerSource(key), '')}
                 onEditSource={(source) => setOpen({ kind: 'edit', source })}
-                onAssignNew={(name) => setOpen({ kind: 'add', for: name })}
+                onAssignNew={(provider) => setOpen({ kind: 'add', for: provider })}
               />
             )}
           </section>
@@ -116,7 +114,7 @@ export function ProxiesPage() {
               query={query}
               onQuery={setQuery}
               onEditSource={(provider) => {
-                const id = providers.find((p) => p.name === provider)?.id
+                const id = providers.find((p) => p.key === provider)?.id
                 const source = library.data?.find((s) => s.id === id)
                 if (source) setOpen({ kind: 'edit', source })
               }}
@@ -151,8 +149,7 @@ export function ProxiesPage() {
             case 'refine':
               return (
                 <RefineSheet
-                  name={open.provider}
-                  naming={open.naming}
+                  provider={open.provider}
                   onEditSource={(source) => setOpen({ kind: 'edit', source })}
                   onDone={close}
                 />

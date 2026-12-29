@@ -15,6 +15,8 @@ import (
 // library, and can do something of their own to the nodes. Others are read to
 // move them there.
 type ProxyProvider struct {
+	// Key is what the config calls it, and Name what people do, see Named.
+	Key      string
 	Name     string
 	Type     string
 	URL      string
@@ -52,7 +54,8 @@ func (c *Config) readProxyProviders() {
 			continue
 		}
 		p := ProxyProvider{
-			Name: key.Value, Type: textOf(tree.Lookup(value, "type")), URL: textOf(tree.Lookup(value, "url")),
+			Key: key.Value, Name: cmp.Or(textOf(tree.Lookup(value, "name")), key.Value),
+			Type: textOf(tree.Lookup(value, "type")), URL: textOf(tree.Lookup(value, "url")),
 			Interval: numberOf(tree.Lookup(value, "interval")), Header: headerOf(tree.Lookup(value, "header")),
 			Disabled: isOn(tree.Lookup(value, disabled)), Payload: nodesIn(tree.Lookup(value, "payload")), Line: key.Line, node: value,
 		}

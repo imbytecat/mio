@@ -82,8 +82,8 @@ export function settingsText(r: Refinement): string {
     .join('、')
 }
 
-export function setRefinement(d: Doc, name: string, edits: RefinementEdits) {
-  const at = ['proxy-providers', name]
+export function setRefinement(d: Doc, provider: string, edits: RefinementEdits) {
+  const at = ['proxy-providers', provider]
   for (const key of TEXT_KEYS) {
     const text = edits[key]
     if (text !== undefined)
@@ -92,7 +92,7 @@ export function setRefinement(d: Doc, name: string, edits: RefinementEdits) {
   for (const [key, on] of Object.entries(edits.set ?? {})) writeAt(d, [...at, 'override', key], on)
   if (edits.renames) writeRenames(d, [...at, 'override', 'proxy-name'], edits.renames)
   if (edits.more)
-    for (const key of moreIn(findKeyed(d, 'proxy-providers', name)?.node.get('override')))
+    for (const key of moreIn(findKeyed(d, 'proxy-providers', provider)?.node.get('override')))
       if (!edits.more.includes(key)) writeAt(d, [...at, 'override', key], undefined)
 }
 

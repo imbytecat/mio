@@ -1,10 +1,10 @@
-import { it, expect } from 'vitest'
+import { describe, expect, it } from 'vitest'
 
-import type { RuleSet } from '@/lib/types'
+import type { RuleSet, Source } from '@/lib/types'
 
 import { changes } from './changes'
 
-const told = (before: string, after: string, library?: RuleSet[]) =>
+const told = (before: string, after: string, library?: Parameters<typeof changes>[2]) =>
   changes(before, after, library).map(
     ({ part, done }) => `${part} · ${done.map((one) => one.join(' ').trim()).join('，')}`,
   )
@@ -69,19 +69,119 @@ it('names rules by what they match and where they lead', () => {
   ])
 })
 
-it('names sets of the library as they are called there by now', () => {
-  const set = { id: 'one', name: '广告拦截' } as RuleSet
-  expect(
-    told(
-      'mode: rule\n',
-      `mode: rule
+it('names what is of the library as it is called there by now', () => {
+  const library = {
+    sources: [{ id: 'one', name: '机场' } as Source],
+    sets: [{ id: 'one', name: '广告拦截' } as RuleSet],
+  }
+  const added = `mode: rule
 rules: ["RULE-SET,ads,REJECT"]
 rule-providers:
   ads: { type: http, url: mio://rulesets/one }
-`,
-      [set],
-    ),
-  ).toEqual(['分流规则 · 新增 广告拦截 → REJECT', '规则集 · 新增 广告拦截'])
+proxy-providers:
+  sub: { type: http, url: mio://sources/one }
+`
+  expect(told('mode: rule\n', added, library)).toEqual([
+    '节点来源 · 新增 机场',
+    '分流规则 · 新增 广告拦截 → REJECT',
+    '规则集 · 新增 广告拦截',
+  ])
+  expect(told('mode: rule\n', added)).toEqual([
+    '节点来源 · 新增 sub',
+    '分流规则 · 新增 ads → REJECT',
+    '规则集 · 新增 ads',
+  ])
+})
+
+describe('another ID', () => {
+  const config = `x-use: &use [机场, 家]
+x-rules: &own ["RULE-SET,广告 (2),REJECT"]
+proxy-providers:
+  机场: { type: http, url: mio://sources/a }
+  家: { type: http, url: mio://sources/b }
+  own: { type: http, url: https://a.test }
+proxy-groups:
+  - { name: 选择, type: select, use: *use }
+  - { name: 自动, type: url-test, use: [家, 机场, own] }
+rule-providers:
+  广告 (2): { type: http, url: mio://rulesets/a }
+  国内: { type: http, url: mio://rulesets/b }
+  own: { type: http, url: https://a.test }
+rules:
+  - RULE-SET, 国内 , 国内, no-resolve
+  - AND,((RULE-SET,广告 (2)),(OR,((RULE-SET,国内),(RULE-SET,own)))),REJECT
+  - { rule: 'RULE-SET,广告 (2),REJECT', note: 国内 }
+  - { name: 国内, rules: [ 'DOMAIN,国内,DIRECT' ] }
+sub-rules:
+  国内: *own
+dns:
+  fake-ip-filter: ['rule-set:国内, 广告 (2)', 国内]
+  nameserver-policy: { 'rule-set:国内': 1.1.1.1 }
+tun:
+  route-address-set: [国内, own]
+`
+  /** The config as the server writes it when the library has other IDs. */
+  const rekeyed = config
+    .replaceAll('广告 (2)', 'ads')
+    .replaceAll('机场', 'sub')
+    .replaceAll('家', 'home')
+    .replace('  国内: { type', '  cn: { type')
+    .replace('RULE-SET, 国内 , 国内, no-resolve', 'RULE-SET,cn,国内,no-resolve')
+    .replace('RULE-SET,国内)', 'RULE-SET,cn)')
+    .replace("'rule-set:国内, ads'", "'rule-set:cn,ads'")
+    .replace("'rule-set:国内'", "'rule-set:cn'")
+    .replace('[国内, own]', '[cn, own]')
+  const ids = [
+    '节点来源 · 修改 ID 机场 → sub、家 → home',
+    '规则集 · 修改 ID 广告 (2) → ads、国内 → cn',
+  ]
+
+  it('is all there is to it, whatever goes by that', () => {
+    expect(told(config, rekeyed)).toEqual(ids)
+    // The other way round as well.
+    expect(told(rekeyed, config)).toEqual([
+      '节点来源 · 修改 ID sub → 机场、home → 家',
+      '规则集 · 修改 ID ads → 广告 (2)、cn → 国内',
+    ])
+  })
+
+  it('leaves everything else that was changed to be told', () => {
+    expect(
+      told(
+        config,
+        rekeyed
+          .replace('use: [home, sub, own]', 'use: [home, own]')
+          .replace('sources/b }', 'sources/b, filter: x }')
+          .replace("'RULE-SET,ads,REJECT', note", "'RULE-SET,ads,DIRECT', note"),
+      ),
+    ).toEqual([
+      '节点来源 · 修改 home，修改 ID 机场 → sub、家 → home',
+      '策略组 · 修改 自动',
+      '分流规则 · 修改 ads → DIRECT',
+      '规则集 · 修改 ID 广告 (2) → ads、国内 → cn',
+    ])
+  })
+
+  it('may be the one that something else had', () => {
+    const groups = 'proxy-groups:\n  - { name: A, type: select, use: [a] }\n'
+    const sources = (...of: string[]) =>
+      `proxy-providers:\n${of.map((one) => `  ${one.replace('=', ': { type: http, url: mio://sources/')} }\n`).join('')}`
+    const both = sources('a=one', 'b=two') + groups
+    expect(told(both, sources('b=one', 'a=two') + groups.replace('[a]', '[b]'))).toEqual([
+      '节点来源 · 修改 ID a → b、b → a',
+    ])
+    // The group goes on with what is called a now.
+    expect(told(both, sources('b=one', 'a=two') + groups)).toEqual([
+      '节点来源 · 修改 ID a → b、b → a',
+      '策略组 · 修改 A',
+    ])
+    expect(told(both, sources('a=two') + groups)).toEqual([
+      '节点来源 · 移除 a，修改 ID b → a',
+      '策略组 · 修改 A',
+    ])
+    // One that is there twice keeps the key it still has.
+    expect(told(sources('a=one', 'b=one'), sources('b=one'))).toEqual(['节点来源 · 移除 a'])
+  })
 })
 
 it('tells the rules inside groups, and the groups by themselves', () => {

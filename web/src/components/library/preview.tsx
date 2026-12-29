@@ -21,8 +21,8 @@ const NONE: PreviewNode[] = []
  * nodes from before stay as long as they are from the same address.
  */
 export function usePreview(id: string, spec: SourceSpec, ready: boolean) {
-  // The name changes nothing about the nodes.
-  const json = ready ? JSON.stringify({ ...spec, name: 'x' }) : ''
+  // What it is called changes nothing about the nodes.
+  const json = ready ? JSON.stringify({ ...spec, key: 'x', name: 'x' }) : ''
   const settled = useDebounced(json, 400)
   const asked = useMemo(() => (settled ? (JSON.parse(settled) as SourceSpec) : null), [settled])
   const query = useQuery({

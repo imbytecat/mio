@@ -195,6 +195,7 @@ message Moved {
   message Entry {
     string id = 1;
     string name = 2;
+    string key = 3;
   }
   repeated Entry created = 1;
   repeated Entry reused = 2;
@@ -206,6 +207,13 @@ message AdoptResponse {
   // Settings a profile has no place for: geox-url, as the Geo databases come
   // from Mio.
   repeated string removed = 4;
+  // The keys of providers that could be none in the library, such as names in
+  // Chinese, and what the config calls these now.
+  message Rekeyed {
+    string from = 1;
+    string to = 2;
+  }
+  repeated Rekeyed rekeyed = 5;
 }
 message ShareRequest {
   string text = 1;

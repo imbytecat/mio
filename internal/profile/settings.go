@@ -587,7 +587,7 @@ func (c *Config) called(path ...any) string {
 		case "listeners":
 			name = "监听器“" + name + "”"
 		case "proxy-providers":
-			name = "来源“" + fmt.Sprint(path[1]) + "”"
+			name = "来源“" + c.ProxyProvider(fmt.Sprint(path[1])).Name + "”"
 		default:
 			name = "“”"
 		}

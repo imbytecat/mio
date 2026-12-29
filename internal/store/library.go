@@ -10,7 +10,7 @@ import (
 
 // Shelf is a part of the library every profile can use: the sources of
 // nodes, or the rule sets. T describes an entry. It is kept as JSON, with a
-// name no other entry on the shelf has.
+// name and a key no other entry on the shelf has.
 type Shelf[T any] struct {
 	store *Store
 	table string
@@ -67,6 +67,11 @@ func (l Shelf[T]) Rev(id string) (rev int64, err error) {
 	return rev, Failed(err)
 }
 
+// Has reports whether an entry has a key.
+func (l Shelf[T]) Has(key string) bool {
+	return l.store.db.QueryRow(`SELECT 1 FROM `+l.table+` WHERE spec ->> 'key' = ?`, key).Scan(new(int)) == nil
+}
+
 func (l Shelf[T]) Add(spec T) (*Entry[T], error) {
 	id := newID()
 	if err := l.insert(l.store.db, id, spec); err != nil {
@@ -84,9 +89,35 @@ func (l Shelf[T]) insert(db querier, id string, spec T) error {
 // Reorder puts the entries in the given order. Unknown IDs are ignored.
 func (l Shelf[T]) Reorder(ids []string) error { return l.store.reorder(l.table, ids) }
 
-// Update changes an entry only if nobody did since rev.
-func (l Shelf[T]) Update(id string, rev int64, spec T) (*Entry[T], error) {
-	if err := l.update(l.store.db, id, rev, spec); err != nil {
+// Update changes an entry only if nobody did since rev, and the drafts that
+// mention it along with it: follow gives what becomes of one, or nil when that
+// stays as it is. Without it, all do.
+func (l Shelf[T]) Update(id string, rev int64, spec T, follow func(draft []byte) []byte) (*Entry[T], error) {
+	err := l.store.atomically(func(tx *sql.Tx) error {
+		if err := l.update(tx, id, rev, spec); err != nil || follow == nil {
+			return err
+		}
+		rows, err := tx.Query(`SELECT id, draft FROM profiles WHERE instr(draft, ?)`, id)
+		drafts, err := all(rows, err, func(row scanner) (p struct {
+			id   string
+			text []byte
+		}, err error) {
+			err = row.Scan(&p.id, &p.text)
+			return p, err
+		})
+		if err != nil {
+			return err
+		}
+		for _, p := range drafts {
+			if text := follow(p.text); text != nil {
+				if err := exec1(tx, `UPDATE profiles SET draft = ?, draft_rev = draft_rev + 1, updated = ? WHERE id = ?`, string(text), now(), p.id); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	})
+	if err != nil {
 		return nil, err
 	}
 	return l.Get(id)

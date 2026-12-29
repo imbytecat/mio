@@ -208,6 +208,7 @@ export function source(item: sources.Source): Source {
     updated: Number(item.updated),
     users: item.users,
     state: state(required(item.state)),
+    key: spec.key,
     name: spec.name,
     kind: nameOf(sources.SourceKind, spec.kind),
   }
@@ -275,6 +276,7 @@ export function ruleSet(item: rules.RuleSet): RuleSet {
     created: Number(item.created),
     updated: Number(item.updated),
     state: state(required(item.state)),
+    key: spec.key,
     name: spec.name,
     kind: nameOf(rules.RuleSetKind, spec.kind),
     ...(spec.url ? { url: spec.url } : {}),

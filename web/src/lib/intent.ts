@@ -12,11 +12,11 @@ export type Intent =
   | { kind: 'rule'; at: number | Path }
   /** With the place in it that is meant, if there is one. */
   | { kind: 'group'; name: string; path?: Path; line?: number | undefined }
-  | { kind: 'proxy-provider'; name: string }
-  | { kind: 'rule-provider'; name: string }
+  | { kind: 'proxy-provider'; key: string }
+  | { kind: 'rule-provider'; key: string }
   /** Where the profile uses an entry of the library. */
   | { kind: 'use-of'; id: string }
-  /** A node, of `proxies` when no source is given. */
+  /** A node, of `proxies` when no source is given, which goes by its key. */
   | { kind: 'proxy'; name: string; source?: string }
   /** The row of a setting, or its line when the form has none for it. */
   | { kind: 'setting'; path: Path; line?: number | undefined }

@@ -22,17 +22,19 @@ import {
   forcedText,
   formOf,
   groupsForNew,
+  idFor,
   idOf,
   named,
+  namesOf,
   namingText,
   newDraft,
   newNodeText,
   nodesFromYAML,
+  nowOf,
   placesOf,
   providersOf,
   readNodes,
   refOf,
-  sourceNameProblem,
   specOf,
   switched,
   validateForm,
@@ -41,8 +43,14 @@ import {
   type SourceForm,
 } from './model'
 
-const source = (id: string, name: string, kind: Source['kind'] = 'subscription'): Source => ({
+const source = (
+  id: string,
+  key: string,
+  name = key,
+  kind: Source['kind'] = 'subscription',
+): Source => ({
   id,
+  key,
   name,
   kind,
   rev: 1,
@@ -80,12 +88,44 @@ describe('addresses', () => {
   d: {type: http, url: "mio://sources/"}
 `)
     const list = providersOf(doc)
-    expect(list.map((p) => [p.name, p.id, p.dialer])).toEqual([
+    expect(list.map((p) => [p.key, p.id, p.dialer])).toEqual([
       ['a', 'abcdefghij', '中转'],
       ['b', null, ''],
       ['c', null, ''],
       ['d', '', ''],
     ])
+  })
+
+  it('calls providers as the library does, or by what a config says', () => {
+    const doc = parseDoc(`proxy-providers:
+  main: {type: http, url: "mio://sources/a", name: 旧名称}
+  hk: {type: http, url: "mio://sources/b", filter: 香港}
+  jp: {type: http, url: "mio://sources/b", filter: 日本}
+  gone: {type: http, url: "mio://sources/c"}
+  sub: {type: http, url: "mio://sources/", name: 备用}
+  spare: {type: http, url: "mio://sources/", name: 备用}
+`)
+    const list = providersOf(doc, [source('a', 'x', '机场'), source('b', 'y', '家')])
+    expect(list.map((p) => p.name)).toEqual([
+      '机场',
+      '家（hk）',
+      '家（jp）',
+      'gone',
+      '备用（sub）',
+      '备用（spare）',
+    ])
+    expect(['main', 'gone', 'no'].map(namesOf(list))).toEqual(['机场', 'gone', 'no'])
+  })
+
+  it('finds a provider again when its source has another ID', () => {
+    const at = (text: string) => providersOf(parseDoc(`proxy-providers: {${text}}\n`))
+    const [was] = at('a: {type: http, url: "mio://sources/one"}')
+    const now = 'b: {type: http, url: "mio://sources/one"}'
+    expect(nowOf(at(now), was!)?.key).toBe('b')
+    expect(nowOf(at(`${now}, a: {type: http, url: "mio://sources/"}`), was!)?.key).toBe('a')
+    // Two that wait for a source have nothing in common.
+    const [slot] = at('c: {type: http, url: "mio://sources/"}')
+    expect(nowOf(at('d: {type: http, url: "mio://sources/"}'), slot!)).toBeUndefined()
   })
 })
 
@@ -283,7 +323,7 @@ describe('nodes that are switched off', () => {
 
 describe('the library form', () => {
   const form = (spec: Partial<SourceSpec>, edit: Partial<SourceForm> = {}): SourceForm =>
-    edited(formOf({ name: '', kind: 'subscription', ...spec }), edit)
+    edited(formOf({ key: '', name: '', kind: 'subscription', ...spec }), edit)
 
   it('saves only what is set', () => {
     const typed = form(
@@ -299,6 +339,7 @@ describe('the library form', () => {
       },
     )
     expect(specOf(typed)).toEqual({
+      key: '',
       name: 'example',
       kind: 'subscription',
       url: 'https://sub.example.com/x',
@@ -311,6 +352,7 @@ describe('the library form', () => {
 
   it('reads a source back into the same spec', () => {
     const spec = {
+      key: 'home',
       name: '家',
       kind: 'nodes' as const,
       nodes: '- {name: a, type: direct}\n',
@@ -324,7 +366,8 @@ describe('the library form', () => {
     expect(again).toEqual({ ...spec, nodes: again.nodes })
     expect(parse(again.nodes!)).toEqual(parse(spec.nodes))
     expect(specOf(formOf(again))).toEqual(again)
-    const sub = { name: '机场', kind: 'subscription' as const, url: 'https://a.example/x' }
+    const url = 'https://a.example/x'
+    const sub = { key: 'a', name: '机场', kind: 'subscription' as const, url }
     expect(specOf(formOf({ ...sub, interval: 86400 }))).toEqual({ ...sub, interval: 86400 })
     expect(specOf(formOf({ ...sub, interval: 3600 }))).toEqual(sub)
   })
@@ -339,9 +382,11 @@ describe('the library form', () => {
   })
 
   it('tells whether edits leave anything different', () => {
-    const was = formOf({ name: 'A', kind: 'nodes', nodes: 'trojan://p@a.example:443#A' })
+    const nodes = 'trojan://p@a.example:443#A'
+    const was = formOf({ key: 'a', name: 'A', kind: 'nodes', nodes })
     expect(alters(was, {})).toBe(false)
     expect(alters(was, { name: 'B' })).toBe(true)
+    expect(alters(was, { key: 'b' })).toBe(true)
     expect(alters(was, { set: { udp: true } })).toBe(true)
     // Changed back, or put into the list again as they were.
     expect(alters(was, { name: 'A', nodes: [...was.nodes], set: { udp: undefined } })).toBe(false)
@@ -396,12 +441,26 @@ describe('the library form', () => {
     expect(downloadText(full)).toBe('经 socks5://127.0.0.1:1080 · 2 个请求头')
   })
 
-  it('checks names against the library', () => {
-    expect(validateForm(form({ kind: 'nodes', name: 'B' }), ['A'])).toEqual({
-      nodes: '至少添加一个节点',
-    })
-    expect(validateForm(form({ name: 'A' }), ['A']).name).toBe('节点库中已有同名的来源')
-    expect(validateForm(form({}), []).name).toBe('请填写名称')
+  it('gets an ID of what it is called, where it is from or what it is', () => {
+    const url = 'https://sub.example.com/x'
+    expect(idFor(form({ name: 'iKuuu VPN', url }), [])).toBe('ikuuu-vpn')
+    expect(idFor(form({ name: '机场', url }), [])).toBe('example')
+    expect(idFor(form({ name: '机场', url }), ['example'])).toBe('example-2')
+    expect(idFor(form({ name: '机场' }), [])).toBe('sub')
+    expect(idFor(form({ kind: 'nodes', name: '家宽' }), [])).toBe('nodes')
+  })
+
+  it('checks names and IDs against the library', () => {
+    const others = [{ key: 'a', name: 'A' }]
+    const nodes = '- {name: x, type: direct}\n'
+    const wrong = (spec: Partial<SourceSpec>) =>
+      validateForm(form({ kind: 'nodes', nodes, ...spec }), others)
+    expect(wrong({ name: 'B', nodes: '' })).toEqual({ nodes: '至少添加一个节点' })
+    expect(wrong({ name: 'A' })).toEqual({ name: '节点库中已有同名的来源' })
+    expect(wrong({})).toEqual({ name: '请填写名称' })
+    expect(wrong({ name: 'B', key: 'a' })).toEqual({ key: '节点库中已有相同的 ID' })
+    expect(wrong({ name: 'B', key: '机场' }).key).toMatch('ID 只能使用英文字母')
+    expect(wrong({ name: 'B', key: 'b' })).toEqual({})
   })
 
   it('says what a subscription is missing', () => {
@@ -431,40 +490,37 @@ describe('using sources in a profile', () => {
     expect(forNew(lists, [])).toEqual([])
   })
 
-  it('adds a source under a name of its own, and takes it away again', () => {
+  it('adds a source by its ID, and takes it away again', () => {
     const base = `proxy-groups:
-  - {name: 选择, type: select, proxies: [DIRECT], use: [机场]}
-  - {name: 家, type: select, proxies: [DIRECT]}
+  - {name: 选择, type: select, proxies: [DIRECT], use: [sub]}
+  - {name: home, type: select, proxies: [DIRECT]}
 proxy-providers:
-  机场: {type: http, url: "mio://sources/aaaaaaaaaa"}
+  sub: {type: http, url: "mio://sources/aaaaaaaaaa"}
 `
-    let done: ReturnType<typeof addSource> | undefined
-    const out = edit(base, (d) => {
-      done = addSource(d, source('bbbbbbbbbb', '家', 'nodes'))
-    })!
-    expect(done).toEqual({ name: '家 2', joined: ['选择'] })
-    expect(out).toContain('家 2: {type: http, url: mio://sources/bbbbbbbbbb}')
-    expect(out).toContain('use: [机场, 家 2]')
+    let joined: string[] = []
+    const add = (text: string, key: string) =>
+      edit(text, (d) => {
+        joined = addSource(d, source('bbbbbbbbbb', key, '家', 'nodes'))
+      })!
+    const out = add(base, 'mine')
+    expect(joined).toEqual(['选择'])
+    expect(out).toContain('mine: {type: http, url: mio://sources/bbbbbbbbbb}')
+    expect(out).toContain('use: [sub, mine]')
 
-    const back = edit(out, (d, shared) => dropSource(d, shared, '家 2'))!
+    const back = edit(out, (d, shared) => dropSource(d, shared, 'mine'))!
     expect(parse(back)).toEqual(parse(base))
+    // Neither a source nor a group has it already.
+    expect(add(base, 'sub')).toContain('use: [sub, sub-2]')
+    expect(add(base, 'home')).toContain('use: [sub, home-2]')
     // Nothing is left of what only held the sources.
-    const none = edit(base, (d, shared) => dropSource(d, shared, '机场'))!
+    const none = edit(base, (d, shared) => dropSource(d, shared, 'sub'))!
     expect(none).toBe(`proxy-groups:
   - {name: 选择, type: select, proxies: [DIRECT]}
-  - {name: 家, type: select, proxies: [DIRECT]}
+  - {name: home, type: select, proxies: [DIRECT]}
 `)
-    expect(edit(none, (d) => addSource(d, source('aaaaaaaaaa', '机场', 'nodes')))).toContain(
-      'proxy-providers:\n  机场: {type: http, url: mio://sources/aaaaaaaaaa}',
+    expect(add(none, 'sub')).toContain(
+      'proxy-providers:\n  sub: {type: http, url: mio://sources/bbbbbbbbbb}',
     )
-  })
-
-  it('has each source under a name of its own', () => {
-    const doc = parseDoc('proxy-providers: {机场: {type: http}, 家: {type: http}}\n')
-    expect(sourceNameProblem(doc, '', '家')).toBe('请填写名称')
-    expect(sourceNameProblem(doc, '机场', '家')).toBe('已有同名的来源')
-    expect(sourceNameProblem(doc, '家', '家')).toBeNull()
-    expect(sourceNameProblem(doc, '公司', '家')).toBeNull()
   })
 
   it('takes a node away with the places that name it, unless there is another of its name', () => {
@@ -508,18 +564,30 @@ rules:
     expect(placesOf(parseDoc('{}'), before)).toEqual([])
   })
 
-  it('fills a slot with a source of the library, keeping its name and use', () => {
-    const shared = `proxy-groups:
-  - {name: 选择, type: select, use: [机场]}
+  it('fills a slot with a source of the library, which goes by the ID of that', () => {
+    const text = `proxy-groups:
+  - {name: 选择, type: select, use: [sub, other]}
+  - {name: 自动, type: url-test, use: [sub]}
 proxy-providers:
-  机场: {type: http, url: "mio://sources/", dialer-proxy: 中转}
+  sub: {type: http, url: "mio://sources/", name: 机场, dialer-proxy: 中转}
+  other: {type: http, url: "mio://sources/", name: 备用}
 `
-    const out = edit(shared, (d) => assignSource(d, '机场', 'bbbbbbbbbb'))!
-    expect(parse(out)).toEqual({
-      'proxy-groups': [{ name: '选择', type: 'select', use: ['机场'] }],
+    const assigned = (at: string, key: string) =>
+      parse(edit(text, (d, shared) => assignSource(d, shared, at, source('bbbbbbbbbb', key)))!)
+    expect(assigned('sub', 'main')).toEqual({
+      'proxy-groups': [
+        { name: '选择', type: 'select', use: ['main', 'other'] },
+        { name: '自动', type: 'url-test', use: ['main'] },
+      ],
       'proxy-providers': {
-        机场: { type: 'http', url: 'mio://sources/bbbbbbbbbb', 'dialer-proxy': '中转' },
+        main: { type: 'http', url: 'mio://sources/bbbbbbbbbb', 'dialer-proxy': '中转' },
+        other: { type: 'http', url: 'mio://sources/', name: '备用' },
       },
     })
+    // It may have been the same all along, but not that of another one.
+    const keys = (at: string, key: string) => Object.keys(assigned(at, key)['proxy-providers'])
+    expect(keys('sub', 'sub')).toEqual(['sub', 'other'])
+    expect(keys('sub', 'other')).toEqual(['other-2', 'other'])
+    expect(keys('gone', 'main')).toEqual(['sub', 'other'])
   })
 })

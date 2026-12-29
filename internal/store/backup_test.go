@@ -172,10 +172,10 @@ func TestRestoreOutdatesOpenEditors(t *testing.T) {
 		if _, err := s.SaveDraft(p.ID, "from an old tab", open); !errors.Is(err, ErrConflict) {
 			t.Errorf("revision %d: %v", open, err)
 		}
-		if _, err := Sources[thing](s).Update(entry.ID, entry.Rev, thing{Name: "old"}); !errors.Is(err, ErrConflict) {
+		if _, err := Sources[thing](s).Update(entry.ID, entry.Rev, thing{Name: "old"}, nil); !errors.Is(err, ErrConflict) {
 			t.Errorf("revision %d of a source: %v", entry.Rev, err)
 		}
-		if _, err := RuleSets[thing](s).Update(set.ID, set.Rev, thing{Name: "old"}); !errors.Is(err, ErrConflict) {
+		if _, err := RuleSets[thing](s).Update(set.ID, set.Rev, thing{Name: "old"}, nil); !errors.Is(err, ErrConflict) {
 			t.Errorf("revision %d of a rule set: %v", set.Rev, err)
 		}
 		restored, _ := s.Profile(p.ID)

@@ -1,31 +1,10 @@
 // What there is to a subscription: its address, its download and its traffic.
+import { siteOf } from '@/lib/ident'
+import { parseURL } from '@/lib/library'
 import type { Usage } from '@/lib/types'
 
-const SECOND_LEVEL = new Set(['com', 'net', 'org', 'co', 'edu', 'gov', 'ac'])
-const PREFIXES = new Set([
-  'www',
-  'sub',
-  'subs',
-  'api',
-  'rss',
-  'link',
-  'dy',
-  'subscribe',
-  'proxy',
-  'cdn',
-  's',
-])
-
-/** A short name from the address of a subscription: the site's own label. */
-export function nameFromURL(raw: string): string {
-  if (!URL.canParse(raw.trim())) return ''
-  const host = new URL(raw.trim()).hostname
-  if (!host || /^[\d.]+$/.test(host) || host.startsWith('[')) return '订阅'
-  const labels = host.split('.').filter(Boolean)
-  if (labels.length > 1) labels.pop()
-  while (labels.length > 1 && SECOND_LEVEL.has(labels.at(-1)!)) labels.pop()
-  return labels.findLast((l) => !PREFIXES.has(l)) ?? labels.at(-1) ?? '订阅'
-}
+/** A short name from the address of a subscription: that of the site, if it has one. */
+export const nameFromURL = (raw: string): string => (parseURL(raw) ? siteOf(raw) || '订阅' : '')
 
 /** The headers of a download as "Name: value" lines. */
 export const formatHeaders = (headers: Record<string, string[]> = {}): string =>

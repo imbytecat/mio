@@ -28,7 +28,9 @@ import (
 // as the link of a subscription is as good as a password.
 type entry struct {
 	// Ref is missing for what a dry run would add.
-	Ref    string `json:"ref,omitempty"`
+	Ref string `json:"ref,omitempty"`
+	// ID is what configs call it. The Geo databases have none.
+	ID     string `json:"id,omitempty"`
 	Name   string `json:"name"`
 	Kind   string `json:"kind"`
 	Note   string `json:"note,omitempty"`
@@ -50,8 +52,8 @@ type entry struct {
 	Users []string `json:"used_by,omitzero"`
 }
 
-func entryOf(ref, name, kind string, changed int64, st *v1.SourceState, users []string) entry {
-	out := entry{Ref: ref, Name: name, Kind: kind, Refreshing: st.Refreshing, Error: st.Error, Count: &st.Count, Skipped: st.Skipped,
+func entryOf(ref, id, name, kind string, changed int64, st *v1.SourceState, users []string) entry {
+	out := entry{Ref: ref, ID: id, Name: name, Kind: kind, Refreshing: st.Refreshing, Error: st.Error, Count: &st.Count, Skipped: st.Skipped,
 		Updated: moment(changed), Users: users, Status: word(st.Status, "SOURCE_STATUS_")}
 	if st.Status != v1.SourceStatus_SOURCE_STATUS_LOCAL {
 		out.Updated = moment(st.Fetched)
@@ -74,7 +76,7 @@ func sourceEntry(src *v1.Source) entry {
 	if src.Spec.Kind == subscription {
 		kind = source.Subscription
 	}
-	return entryOf(refTo(src.Id, source.Ref), src.Spec.Name, string(kind), src.Updated, src.State, src.Users)
+	return entryOf(refTo(src.Id, source.Ref), src.Spec.Key, src.Spec.Name, string(kind), src.Updated, src.State, src.Users)
 }
 
 func setEntry(set *v1.RuleSet) entry {
@@ -82,7 +84,7 @@ func setEntry(set *v1.RuleSet) entry {
 	if set.Spec.Kind == remoteSet {
 		kind = ruleset.Remote
 	}
-	out := entryOf(refTo(set.Id, ruleset.Ref), set.Spec.Name, string(kind), set.Updated, set.State, set.Users)
+	out := entryOf(refTo(set.Id, ruleset.Ref), set.Spec.Key, set.Spec.Name, string(kind), set.Updated, set.State, set.Users)
 	out.Note = set.Spec.Note
 	return out
 }
@@ -401,7 +403,8 @@ var errUnchanged = errors.New("没有要修改的内容")
 
 type saveSourceArg struct {
 	Ref      string         `json:"ref,omitempty" jsonschema:"要修改的来源的 ref，省略时新建"`
-	Name     string         `json:"name,omitempty" jsonschema:"来源的名称，新建时必填"`
+	ID       string         `json:"id,omitempty" jsonschema:"配置在 proxy-providers 中引用它的键名，只能使用英文字母、数字和 - _ . @ ! +，新建时可以省略。修改后，草稿中的引用会一起改，编辑草稿前请重新读取"`
+	Name     string         `json:"name,omitempty" jsonschema:"显示在面板中的名称，可以使用中文，新建时必填"`
 	Off      *bool          `json:"disabled,omitempty" jsonschema:"true 停用来源，使用它的配置暂时没有它的节点。false 重新启用"`
 	URL      string         `json:"url,omitempty" jsonschema:"订阅链接，只能是公网地址"`
 	Settings sourceSettings `json:"settings,omitzero" jsonschema:"来源的设置，对使用它的所有配置生效。没有写的保持不变，null 表示去掉。interval、proxy 和 header 只有订阅才有"`
@@ -469,7 +472,7 @@ func (t *tools) saveSource(ctx context.Context, key auth.MCPKey, in saveSourceAr
 		return savedEntry{}, err
 	}
 	if in.DryRun {
-		would, err := t.sourceContent(ctx, key, &v1.Source{Id: old.GetId(), Spec: spec, Updated: old.GetUpdated(), Users: old.GetUsers()}, "", usualItems)
+		would, err := t.sourceContent(ctx, key, &v1.Source{Id: old.GetId(), Spec: src.Spec, Updated: old.GetUpdated(), Users: old.GetUsers()}, "", usualItems)
 		return savedEntry{entryContent: would}, err
 	}
 	if in.URL != "" || in.Settings.Proxy.set || in.Settings.Header.set {
@@ -533,7 +536,7 @@ func (in saveSourceArg) change(spec *v1.SourceSpec) error {
 	case spec.Kind == subscription && len(in.Add)+len(in.Remove)+len(in.Order) > 0:
 		return fmt.Errorf("“%s”是订阅，不能加入、删除或移动其中的节点。可以用 change_nodes 停用节点，或者新建自建节点", name)
 	}
-	spec.Name = cmp.Or(in.Name, spec.Name)
+	spec.Key, spec.Name = cmp.Or(in.ID, spec.Key), cmp.Or(in.Name, spec.Name)
 	if in.Off != nil {
 		spec.Disabled = *in.Off
 	}
@@ -569,7 +572,7 @@ func (in saveSourceArg) change(spec *v1.SourceSpec) error {
 // nodesOf is a source with nothing but what its nodes depend on.
 func nodesOf(spec *v1.SourceSpec) *v1.SourceSpec {
 	spec = proto.CloneOf(spec)
-	spec.Name, spec.IntervalSeconds, spec.Proxy = "", 0, ""
+	spec.Key, spec.Name, spec.IntervalSeconds, spec.Proxy = "", "", 0, ""
 	return spec
 }
 
@@ -581,7 +584,7 @@ func hostOf(address string) string {
 	return strings.ToLower(u.Scheme + "://" + u.Host)
 }
 
-// putSource saves a source. A dry run only fails where that would.
+// putSource saves a source. A dry run only tells what it would be.
 func (t *tools) putSource(ctx context.Context, old *v1.Source, spec *v1.SourceSpec, dry bool) (*v1.Source, error) {
 	if old == nil {
 		reply, err := t.sources.CreateSource(ctx, &v1.CreateSourceRequest{Spec: spec, ValidateOnly: dry})
@@ -599,7 +602,8 @@ func (t *tools) tell(ctx context.Context, key auth.MCPKey, e entry) (entry, erro
 
 type saveSetArg struct {
 	Ref      string        `json:"ref,omitempty" jsonschema:"要修改的规则集的 ref，省略时新建"`
-	Name     string        `json:"name,omitempty" jsonschema:"名称，新建时必填，不能包含英文逗号"`
+	ID       string        `json:"id,omitempty" jsonschema:"配置在 rule-providers 和规则中引用它的键名，只能使用英文字母、数字和 - _ . @ ! +，新建时可以省略。修改后，草稿中的引用会一起改，编辑草稿前请重新读取"`
+	Name     string        `json:"name,omitempty" jsonschema:"显示在面板中的名称，可以使用中文，新建时必填"`
 	Note     given[string] `json:"note,omitzero" jsonschema:"备注，说明规则集的用途，null 表示去掉"`
 	URL      string        `json:"url,omitempty" jsonschema:"远程规则集的地址，只能是公网地址。可以是 Mihomo、Surge、sing-box 等格式"`
 	Interval given[int32]  `json:"interval,omitzero" jsonschema:"隔多少秒更新远程规则集，默认 86400"`
@@ -644,7 +648,7 @@ func (t *tools) saveRuleSet(ctx context.Context, key auth.MCPKey, in saveSetArg)
 		return savedEntry{}, err
 	}
 	if in.DryRun {
-		would, err := t.setContent(ctx, key, &v1.RuleSet{Id: old.GetId(), Spec: spec, Updated: old.GetUpdated(), Users: old.GetUsers()}, "", usualItems)
+		would, err := t.setContent(ctx, key, &v1.RuleSet{Id: old.GetId(), Spec: set.Spec, Updated: old.GetUpdated(), Users: old.GetUsers()}, "", usualItems)
 		return savedEntry{entryContent: would}, err
 	}
 	if in.URL != "" {
@@ -667,7 +671,7 @@ func (in saveSetArg) change(spec *v1.RuleSetSpec) error {
 	case spec.Kind == remoteSet && changesRules:
 		return fmt.Errorf("“%s”是远程规则集，不能添加或删除其中的规则。可以在草稿中把规则写在引用它的规则前面", name)
 	}
-	spec.Name = cmp.Or(in.Name, spec.Name)
+	spec.Key, spec.Name = cmp.Or(in.ID, spec.Key), cmp.Or(in.Name, spec.Name)
 	spec.Note = in.Note.or(spec.Note)
 	spec.Url = cmp.Or(in.URL, spec.Url)
 	spec.IntervalSeconds = in.Interval.or(spec.IntervalSeconds)
@@ -682,7 +686,7 @@ func (in saveSetArg) change(spec *v1.RuleSetSpec) error {
 // rulesOf is a rule set with nothing but what its rules depend on.
 func rulesOf(spec *v1.RuleSetSpec) *v1.RuleSetSpec {
 	spec = proto.CloneOf(spec)
-	spec.Name, spec.Note, spec.IntervalSeconds = "", "", 0
+	spec.Key, spec.Name, spec.Note, spec.IntervalSeconds = "", "", "", 0
 	return spec
 }
 

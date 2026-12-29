@@ -282,7 +282,7 @@ export function dialingThrough(
   const said = new Set(
     keyedItems(doc, 'proxy-providers')
       .filter((p) => str(p.node.get('dialer-proxy')))
-      .map((p) => p.name),
+      .map((p) => p.key),
   )
   const out = new Map<string, string[]>()
   for (const node of nodes) {
@@ -297,19 +297,19 @@ export const memberCount = ({ members, fallback }: GroupMembers): number =>
   fallback ? 0 : members.length
 
 /**
- * The providers whose nodes a group waits for: those being downloaded, and
- * those that stay unseen here. Names missing from proxy-providers are left
- * out: they are errors, reported as such elsewhere.
+ * The providers whose nodes a group waits for, by key: those being downloaded,
+ * and those that stay unseen here. What is missing from proxy-providers is left
+ * out: that is an error, reported as such elsewhere.
  */
 export function waitingFor(
   doc: Doc,
   pending: string[] = [],
   states: Inspection['providers'] = {},
 ): { downloading?: string[]; unseen?: string[] } {
-  const there = new Set(keyedItems(doc, 'proxy-providers').map((p) => p.name))
+  const there = new Set(keyedItems(doc, 'proxy-providers').map((p) => p.key))
   return Object.groupBy(
-    pending.filter((name) => there.has(name)),
-    (name) => ((states[name]?.status ?? 'pending') === 'pending' ? 'downloading' : 'unseen'),
+    pending.filter((key) => there.has(key)),
+    (key) => ((states[key]?.status ?? 'pending') === 'pending' ? 'downloading' : 'unseen'),
   )
 }
 
@@ -319,7 +319,7 @@ export function takenNames(doc: Doc): string[] {
     ...BUILTINS,
     ...namedItems(doc, 'proxy-groups').map((g) => g.name),
     ...namedItems(doc, 'proxies').map((p) => p.name),
-    ...keyedItems(doc, 'proxy-providers').map((p) => p.name),
+    ...keyedItems(doc, 'proxy-providers').map((p) => p.key),
   ]
 }
 
@@ -343,7 +343,7 @@ export function memberKinds(
   { groups, proxies, off, unsure }: Outbounds,
 ): (name: string, self: string) => MemberKind {
   const there = new Map<string, MemberKind>([
-    ...keyedItems(doc, 'proxy-providers').map((p) => [p.name, 'provider'] as const),
+    ...keyedItems(doc, 'proxy-providers').map((p) => [p.key, 'provider'] as const),
     ...[...off.keys()].map((name) => [name, 'off'] as const),
     ...proxies.map((name) => [name, 'proxy'] as const),
     ...BUILTINS.map((name) => [name, 'builtin'] as const),

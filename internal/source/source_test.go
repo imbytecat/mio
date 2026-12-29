@@ -24,8 +24,8 @@ const nodes = "- {name: a, type: ss, server: 1.1.1.1, port: 1, cipher: none, pas
 
 func TestValidate(t *testing.T) {
 	ok := []Spec{
-		{Name: "机场", Kind: Subscription, URL: "https://a.example/sub", Proxy: " 127.0.0.1:7890 "},
-		{Name: "家里", Kind: Nodes, Nodes: nodes, Processing: node.Processing{Set: map[string]bool{"udp": true}, Flag: node.FlagAdd}},
+		{Key: " airport ", Name: "机场", Kind: Subscription, URL: "https://a.example/sub", Proxy: " 127.0.0.1:7890 "},
+		{Key: "home", Name: "家里", Kind: Nodes, Nodes: nodes, Processing: node.Processing{Set: map[string]bool{"udp": true}, Flag: node.FlagAdd}},
 	}
 	for _, s := range ok {
 		s.Clean()
@@ -56,9 +56,16 @@ func TestValidate(t *testing.T) {
 		"1 个节点都被筛选条件排除，例如“a”": {Name: "a", Kind: Nodes, Nodes: nodes, Processing: node.Processing{Filter: "^b"}},
 	}
 	for want, s := range bad {
+		s.Key = "a"
 		s.Clean()
 		if err := s.Validate(); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%+v: %v, want %q", s, err, want)
+		}
+	}
+	for key, want := range map[string]string{"": "请填写 ID", "机场": "ID 只能使用"} {
+		sub.Key = key
+		if err := sub.Validate(); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("ID %q: %v, want %q", key, err, want)
 		}
 	}
 }
@@ -119,7 +126,7 @@ func TestDownloadsHaveNodes(t *testing.T) {
 func TestDisabled(t *testing.T) {
 	list := "- {name: HK, type: direct, disabled: true}\n- {name: US, type: direct%s}\n"
 	spec := func(more string, p node.Processing) Spec {
-		return Spec{Name: "自建", Kind: Nodes, Nodes: fmt.Sprintf(list, more), Processing: p}
+		return Spec{Key: "nodes", Name: "自建", Kind: Nodes, Nodes: fmt.Sprintf(list, more), Processing: p}
 	}
 	for _, c := range []struct {
 		Spec

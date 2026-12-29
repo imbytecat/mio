@@ -96,13 +96,14 @@ export function put(map: YAMLMap, key: string, value: YNode) {
   else map.set(key, value)
 }
 
-/** Renames a key of a mapping in place, keeping its position and comments. */
-export function renameKey(map: YAMLMap, from: string, to: string): boolean {
-  const pair = map.items.find((p) => keyOf(p.key) === from)
-  if (!pair) return false
-  if (isScalar(pair.key)) setScalar(pair.key, to)
-  else pair.key = new Scalar(to)
-  return true
+/** Gives entries of a mapping other keys by those they have, where they stand and with their comments. */
+export function renameKeys(map: YAMLMap | null, keys: Map<string, string>) {
+  for (const pair of map?.items ?? []) {
+    const key = keys.get(keyOf(pair.key))
+    if (key === undefined) continue
+    if (isScalar(pair.key)) setScalar(pair.key, key)
+    else pair.key = new Scalar(key)
+  }
 }
 
 /** Moves an item of a sequence or mapping. */

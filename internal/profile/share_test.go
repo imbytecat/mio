@@ -7,10 +7,14 @@ import (
 	"github.com/imbytecat/mio/internal/ruleset"
 )
 
-var sharedSets = map[string]ruleset.Spec{
-	"ads":  {Name: "广告", Note: "拦截广告和跟踪", Kind: ruleset.Remote, URL: "https://example.com/ads.txt?key=abc", Interval: 43200},
-	"work": {Name: "公司", Kind: ruleset.Manual, Text: "# 内网\nDOMAIN-SUFFIX,corp.example\n\nIP-CIDR,10.8.0.0/16,no-resolve"},
-}
+// What the library calls the sources of the profiles here, and its rule sets.
+var (
+	sharedSources = map[string]string{"mio://sources/abcdefghij": "机场"}
+	sharedSets    = map[string]ruleset.Spec{
+		"mio://rulesets/ads":  {Name: "广告", Note: "拦截广告和跟踪", Kind: ruleset.Remote, URL: "https://example.com/ads.txt?key=abc", Interval: 43200},
+		"mio://rulesets/work": {Name: "公司", Kind: ruleset.Manual, Text: "# 内网\nDOMAIN-SUFFIX,corp.example\n\nIP-CIDR,10.8.0.0/16,no-resolve"},
+	}
+)
 
 func TestShare(t *testing.T) {
 	for _, c := range []struct {
@@ -42,7 +46,7 @@ proxies:
   - {name: 香港01, type: ss, server: 1.2.3.4, port: 443, cipher: aes-128-gcm, password: x}
   - {name: 家里, type: socks5, server: 10.0.0.1, port: 1080}
 proxy-providers:
-  机场: {type: http, url: "mio://sources/abcdefghij", health-check: {enable: true, interval: 300}}
+  airport: {type: http, url: "mio://sources/abcdefghij", health-check: {enable: true, interval: 300}}
   # 月付十五
   直连:
     type: http
@@ -56,8 +60,8 @@ proxy-providers:
       - {name: x, type: ss, server: 5.6.7.8, port: 443, cipher: aes-128-gcm, password: y}
   空位: {type: http, url: "mio://sources/"}
 proxy-groups:
-  - {name: 节点选择, type: select, proxies: [香港01, 自动选择, DIRECT], use: [机场]}
-  - {name: 自动选择, type: url-test, use: [机场, 直连]}
+  - {name: 节点选择, type: select, proxies: [香港01, 自动选择, DIRECT], use: [airport]}
+  - {name: 自动选择, type: url-test, use: [airport, 直连]}
   - {name: 家, type: select, proxies: [家里]}
 rule-providers:
   广告: {type: http, url: mio://rulesets/ads} # 常用
@@ -89,7 +93,7 @@ hosts:
   "*.localhost": [127.0.0.1, "::1"]
   nas.home: 192.168.1.10
 proxy-providers:
-  机场: {type: http, url: mio://sources/, health-check: {enable: true, interval: 300}}
+  airport: {name: 机场, type: http, url: mio://sources/, health-check: {enable: true, interval: 300}}
   # 月付十五
   直连:
     type: http
@@ -100,8 +104,8 @@ proxy-providers:
     url: mio://sources/
   空位: {type: http, url: "mio://sources/"}
 proxy-groups:
-  - {name: 节点选择, type: select, proxies: [自动选择, DIRECT], use: [机场]}
-  - {name: 自动选择, type: url-test, use: [机场, 直连]}
+  - {name: 节点选择, type: select, proxies: [自动选择, DIRECT], use: [airport]}
+  - {name: 自动选择, type: url-test, use: [airport, 直连]}
   - {name: 家, type: select}
 rule-providers:
   广告: {note: 拦截广告和跟踪, type: http, url: 'https://example.com/ads.txt?key=abc', interval: 43200} # 常用
@@ -138,30 +142,30 @@ Hosts 中有 nas.home，请确认没有内网或私人服务器的地址
 第 32 行的链接有参数或账号，请确认不是密码或令牌`},
 
 		{name: "nodes of the library, where they are named", text: `proxy-providers:
-  机场: {type: http, url: "mio://sources/abcdefghij", dialer-proxy: 家宽}
-  落地: {type: http, url: "mio://sources/abcdefghij", dialer-proxy: 节点选择}
+  airport: {type: http, url: "mio://sources/abcdefghij", dialer-proxy: 家宽}
+  landing: {type: http, url: "mio://sources/abcdefghij", dialer-proxy: 节点选择}
 proxy-groups:
-  - {name: 节点选择, type: select, proxies: [HK-1, DIRECT], use: [机场]}
+  - {name: 节点选择, type: select, proxies: [HK-1, DIRECT], use: [airport]}
   - {name: 家, type: select, proxies: [家宽]}
-  - {name: 日本, type: select, use: [机场], filter: 日本, empty-fallback: HK-1}
-  - {name: 香港, type: select, proxies: [HK-1], use: [机场]}
+  - {name: 日本, type: select, use: [airport], filter: 日本, empty-fallback: HK-1}
+  - {name: 香港, type: select, proxies: [HK-1], use: [airport]}
 rules:
   - DOMAIN,example.com,HK-1
   - MATCH,节点选择
 `, nodes: []string{"HK-1", "家宽", "JP-1"}, want: `proxy-providers:
-  机场: {type: http, url: mio://sources/}
-  落地: {type: http, url: mio://sources/, dialer-proxy: 节点选择}
+  airport: {name: 机场, type: http, url: mio://sources/}
+  landing: {name: 机场, type: http, url: mio://sources/, dialer-proxy: 节点选择}
 proxy-groups:
-  - {name: 节点选择, type: select, proxies: [DIRECT], use: [机场]}
+  - {name: 节点选择, type: select, proxies: [DIRECT], use: [airport]}
   - {name: 家, type: select}
-  - {name: 日本, type: select, use: [机场], filter: 日本}
-  - {name: 香港, type: select, use: [机场]}
+  - {name: 日本, type: select, use: [airport], filter: 日本}
+  - {name: 香港, type: select, use: [airport]}
 rules:
   - DOMAIN,example.com,HK-1
   - MATCH,节点选择
-`, summary: `节点来源只保留名称：“机场”“落地”
+`, summary: `节点来源只保留名称：“机场（airport）”“机场（landing）”
 已从策略组等设置中移除 2 个节点`, checks: `策略组“家”分享后没有成员
-“机场”的前置代理“家宽”不会分享
+“机场（airport）”的前置代理“家宽”不会分享
 规则使用的节点“HK-1”不会分享：“DOMAIN,example.com,HK-1”`},
 
 		{name: "links", text: `proxies:
@@ -408,7 +412,7 @@ rule-providers 中的 X-Access 可能是令牌或密钥
 第 10、12、13 行的注释中可能有密码或密钥`},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			s, err := Share([]byte(c.text), c.nodes, sharedSets)
+			s, err := Share([]byte(c.text), c.nodes, sharedSources, sharedSets)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -420,14 +424,14 @@ rule-providers 中的 X-Access 可能是令牌或密钥
 			same("text", string(s.Text), c.want)
 			same("summary", strings.Join(s.Summary, "\n"), strings.TrimPrefix(c.summary+"\n包含策略组、规则、DNS 设置和注释", "\n"))
 			same("checks", strings.Join(s.Checks, "\n"), c.checks)
-			again, err := Share(s.Text, c.nodes, nil)
+			again, err := Share(s.Text, c.nodes, nil, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
 			same("shared again", string(again.Text), c.want)
 		})
 	}
-	if _, err := Share([]byte("proxies: ["), nil, nil); err == nil {
+	if _, err := Share([]byte("proxies: ["), nil, nil, nil); err == nil {
 		t.Error("no error for a text that is no YAML")
 	}
 }

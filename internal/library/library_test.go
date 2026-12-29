@@ -159,12 +159,12 @@ func eventually(t *testing.T, ok func() bool) {
 
 func addSource(t *testing.T, l *Library, spec source.Spec) *Source {
 	t.Helper()
-	return must[*Source](t)(l.Sources.Add(spec))
+	return must[*Source](t)(l.Sources.Add(spec, ""))
 }
 
 func addSet(t *testing.T, l *Library, spec ruleset.Spec) *RuleSet {
 	t.Helper()
-	return must[*RuleSet](t)(l.RuleSets.Add(spec))
+	return must[*RuleSet](t)(l.RuleSets.Add(spec, ""))
 }
 
 // settled waits for the first download of an entry.
@@ -394,7 +394,7 @@ func TestChanges(t *testing.T) {
 	if bad, ok := errors.AsType[Invalid](err); !ok || bad.Error() != "订阅中只有提示信息，没有节点，例如“套餐已到期”" {
 		t.Errorf("filters that leave nothing: %v", err)
 	}
-	if _, err := l.Sources.Add(source.Spec{Name: "x", Kind: source.Subscription}); !errors.As(err, new(Invalid)) {
+	if _, err := l.Sources.Add(source.Spec{Name: "x", Kind: source.Subscription}, ""); !errors.As(err, new(Invalid)) {
 		t.Errorf("no address: %v", err)
 	}
 
@@ -526,7 +526,7 @@ func TestPlan(t *testing.T) {
 	if s := plan.Supply(t.Context(), c); s.Err() != nil || len(s.Nodes["a"]) != 2 || s.RuleSets["ads"].Count != 2 || s.RuleSets["google"].Count != 1 {
 		t.Errorf("planned: %v %+v %+v", s.Err(), s.Nodes, s.RuleSets)
 	}
-	if _, err := plan.Sources.Add(source.Spec{Name: "坏的", Kind: source.Subscription, URL: "ftp://airport.example"}); err == nil {
+	if _, err := plan.Sources.Add(source.Spec{Name: "坏的", Kind: source.Subscription, URL: "ftp://airport.example"}, ""); err == nil {
 		t.Error("planned what there can be no entry of")
 	}
 	if s := l.Supply(AtHand, c); s.Providers["a"].Status != Missing || s.RuleSets["ads"].Status != Missing || s.RuleSets["google"].Status != Local {
@@ -566,7 +566,7 @@ rule-providers:
 		found = append(found, d.Message)
 	}
 	// The others are for the config to check.
-	if want := []string{"来源“gone”不在节点库中，可能已被删除", "规则集“lost”不在规则库中，可能已被删除", "规则集“fails”下载失败：服务器返回 HTTP 404"}; !slices.Equal(found, want) {
+	if want := []string{"来源“gone”不在节点库中，可能已被删除", "规则集“lost”不在规则库中，可能已被删除", "规则集“失效”下载失败：服务器返回 HTTP 404"}; !slices.Equal(found, want) {
 		t.Errorf("found %q, want %q", found, want)
 	}
 	for name, want := range map[string]string{"gone": "不在节点库中，可能已被删除", "slot": "还没有选择订阅或节点", "inline": "直接写在配置里，请先移到节点库"} {
@@ -722,8 +722,8 @@ func TestRestored(t *testing.T) {
 	e.put("other", "trojan://secret@jp.example:443#JP\n")
 	sub.Spec.URL, list.Spec.URL = "https://airport.example/other", "https://lists.example/ads.txt"
 	// The store does not tell the library.
-	sub = must[*Source](t)(l.Sources.Shelf.Update(sub.ID, sub.Rev, sub.Spec))
-	list = must[*RuleSet](t)(l.RuleSets.Shelf.Update(list.ID, list.Rev, list.Spec))
+	sub = must[*Source](t)(l.Sources.Shelf.Update(sub.ID, sub.Rev, sub.Spec, nil))
+	list = must[*RuleSet](t)(l.RuleSets.Shelf.Update(list.ID, list.Rev, list.Spec, nil))
 	l.Restored()
 	if st := settled(t, func() State { st, _, _ := l.Nodes(sub); return st }); st.Status != Current || st.Count != 1 {
 		t.Errorf("another address: %+v", st)
@@ -934,8 +934,8 @@ func TestMoveWithoutTheCaller(t *testing.T) {
 // Devices get a new file when, and only when, something in it can differ.
 func TestFingerprint(t *testing.T) {
 	l, e := newLibrary(t)
-	set := must[*RuleSet](t)(l.RuleSets.Add(ruleset.Spec{Name: "广告", Kind: ruleset.Remote, URL: "https://lists.example/ads.txt"}))
-	other := must[*RuleSet](t)(l.RuleSets.Add(ruleset.Spec{Name: "别的", Kind: ruleset.Manual, Text: "a.com"}))
+	set := must[*RuleSet](t)(l.RuleSets.Add(ruleset.Spec{Name: "广告", Kind: ruleset.Remote, URL: "https://lists.example/ads.txt"}, ""))
+	other := must[*RuleSet](t)(l.RuleSets.Add(ruleset.Spec{Name: "别的", Kind: ruleset.Manual, Text: "a.com"}, ""))
 	c := l.config(t, "rule-providers:\n  ads: {type: http, url: "+ruleset.Ref(set.ID)+"}\nrules:\n  - RULE-SET,ads,REJECT\n")
 	l.Ensure(t.Context(), c)
 	last := l.Fingerprint(c)

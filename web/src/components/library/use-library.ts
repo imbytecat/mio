@@ -17,7 +17,7 @@ import { queries, queryClient } from '@/lib/query'
 import type { RuleSet, Source } from '@/lib/types'
 import { useReorder } from '@/lib/use-reorder'
 import { firstFew, quotedFew } from '@/lib/utils'
-import { refreshInspection } from '@/store/editor'
+import { fetchProfile, refreshInspection, saveFirst, syncProfile, useEditor } from '@/store/editor'
 
 type Entry = Source | RuleSet
 type Library = 'sources' | 'rulesets'
@@ -68,6 +68,32 @@ export async function saveEntry<T extends Entry>(
       now = latest
     }
   }
+}
+
+/**
+ * Saves an entry under another ID. The server has the drafts call it by that: the one in the editor
+ * has to be there before, and is loaded again.
+ */
+export async function savingID<T>(save: () => Promise<T>): Promise<T> {
+  await saveFirst()
+  const saved = await save()
+  const { profileId } = useEditor.getState()
+  // Should this fail, the page of the profile finds out by itself.
+  if (profileId)
+    await fetchProfile(profileId)
+      .then(syncProfile)
+      .catch(() => undefined)
+  return saved
+}
+
+/** Whether it is the ID or the name of an entry that another one got meanwhile. */
+export async function takenPart<T extends Entry>(
+  list: FetchQueryOptions<T[], Error, T[], string[]>,
+  id: string | undefined,
+  key: string,
+): Promise<'key' | 'name'> {
+  const entries = await queryClient.fetchQuery({ ...list, staleTime: 0 }).catch(() => [])
+  return entries.some((entry) => entry.id !== id && entry.key === key) ? 'key' : 'name'
 }
 
 /** Switches a source off for everyone who uses it, or on again. */

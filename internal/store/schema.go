@@ -94,6 +94,7 @@ CREATE TABLE sources(
   updated INTEGER NOT NULL
 );
 CREATE UNIQUE INDEX sources_name ON sources(spec ->> 'name');
+CREATE UNIQUE INDEX sources_key ON sources(spec ->> 'key');
 CREATE TABLE rulesets(
   id TEXT PRIMARY KEY,
   rev INTEGER NOT NULL DEFAULT 1,
@@ -103,6 +104,7 @@ CREATE TABLE rulesets(
   updated INTEGER NOT NULL
 );
 CREATE UNIQUE INDEX rulesets_name ON rulesets(spec ->> 'name');
+CREATE UNIQUE INDEX rulesets_key ON rulesets(spec ->> 'key');
 -- Where the Geo databases of the library come from, if not from the
 -- default addresses.
 CREATE TABLE geo(

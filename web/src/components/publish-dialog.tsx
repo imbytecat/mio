@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import { create } from 'zustand'
 
+import { useProviderNames } from '@/components/library/use-providers'
 import { Awaiting } from '@/components/ui/awaiting'
 import { Button } from '@/components/ui/button'
 import {
@@ -19,8 +20,10 @@ import { Spinner } from '@/components/ui/misc'
 import { api, draftConflict, publishDiagnostics } from '@/lib/api'
 import { complain } from '@/lib/complain'
 import { queries, queryClient } from '@/lib/query'
-import type { Diagnostic } from '@/lib/types'
+import { setsByKey } from '@/lib/rulesets'
+import type { Diagnostic, SourceState } from '@/lib/types'
 import { formatCount, quotedFew } from '@/lib/utils'
+import { docOf } from '@/lib/yaml/doc'
 import { flush, isDirty, markPublished, saveFirst, useEditor, useSyntaxError } from '@/store/editor'
 
 import { Changes } from './changes'
@@ -45,6 +48,20 @@ export function openPublish() {
   else toast('没有要发布的修改', { id: 'publish', duration: 1500 })
 }
 
+/** The names of what a draft is still waiting for. */
+function useAwaited(text: string): string[] {
+  const underway = useEditor((s) => s.inspection)
+  const library = useQuery(queries.ruleSets).data
+  const nameOf = useProviderNames()
+  const pending = (states: Record<string, SourceState> = {}) =>
+    Object.keys(states).filter((key) => states[key]!.status === 'pending')
+  const sets = setsByKey(docOf(text), library)
+  return [
+    ...pending(underway?.providers).map(nameOf),
+    ...pending(underway?.ruleSets).map((key) => sets.get(key)?.name ?? key),
+  ]
+}
+
 export function PublishDialog() {
   const { open, setOpen } = usePublish()
   return (
@@ -61,7 +78,7 @@ function Publish({ close }: { close: () => void }) {
   const text = useEditor((s) => s.text)
   const published = useEditor((s) => s.published)
   const publishedNumber = useEditor((s) => s.publishedNumber)
-  const underway = useEditor((s) => s.inspection)
+  const waiting = useAwaited(text)
   const devices = useQuery(queries.devices(profileId)).data
   const first = publishedNumber === null
   const [settled, setSettled] = useState(false)
@@ -81,9 +98,6 @@ function Publish({ close }: { close: () => void }) {
   const errors = diagnostics.filter((d) => d.level === 'error')
   const warnings = diagnostics.filter((d) => d.level === 'warning')
   const unchanged = !first && text === published
-  const waiting = Object.entries({ ...underway?.providers, ...underway?.ruleSets })
-    .filter(([, state]) => state.status === 'pending')
-    .map(([name]) => name)
 
   const publish = useMutation({
     mutationFn: async () => {

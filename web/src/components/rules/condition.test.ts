@@ -19,8 +19,9 @@ import {
   type Condition,
 } from './condition'
 
-const set = (id: string, name: string, ip: boolean): RuleSet => ({
+const set = (id: string, key: string, name: string, ip: boolean): RuleSet => ({
   id,
+  key,
   name,
   kind: 'manual',
   text: ip ? '10.0.0.0/8' : '+.google.com',
@@ -31,8 +32,8 @@ const set = (id: string, name: string, ip: boolean): RuleSet => ({
   resolves: ip,
   users: [],
 })
-const lan = set('lan', '内网', true)
-const google = set('g', '谷歌', false)
+const lan = set('a', 'lan', '内网', true)
+const google = set('b', 'google', '谷歌', false)
 
 describe('conditions', () => {
   it('are read from rules', () => {
@@ -83,15 +84,15 @@ describe('conditions', () => {
       ]
     })!
     expect(rules).toEqual([
-      'RULE-SET,内网,DIRECT,no-resolve',
-      'RULE-SET,谷歌,P',
-      'RULE-SET,内网,P',
-      'RULE-SET,内网,P',
+      'RULE-SET,lan,DIRECT,no-resolve',
+      'RULE-SET,google,P',
+      'RULE-SET,lan,P',
+      'RULE-SET,lan,P',
       'GEOIP,CN,P,no-resolve',
-      'RULE-SET,谷歌,P,no-resolve',
+      'RULE-SET,google,P,no-resolve',
     ])
     expect(out).toContain(
-      'rule-providers:\n  内网: { type: http, url: mio://rulesets/lan }\n  谷歌: { type: http, url: mio://rulesets/g }\n',
+      'rule-providers:\n  lan: { type: http, url: mio://rulesets/a }\n  google: { type: http, url: mio://rulesets/b }\n',
     )
   })
 })
@@ -128,7 +129,7 @@ describe('conditions on where connections come from', () => {
   it('are found again by what is typed for them', () => {
     for (const [c, typed] of [
       [from, 'GEOIP,CN,src'],
-      [{ type: 'RULE-SET', set: lan, src: true }, 'RULE-SET,内网,src'],
+      [{ type: 'RULE-SET', set: lan, src: true }, 'RULE-SET,lan,src'],
       [{ type: 'DOMAIN', code: 'a.com' }, 'a.com'],
       [{ type: 'GEOIP', code: 'CN' }, 'CN'],
       [{ type: 'DOMAIN-REGEX', code: '^ad{1,2}\\.' }, 'DOMAIN-REGEX,^ad{1,2}\\.'],

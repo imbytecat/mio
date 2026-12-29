@@ -23,11 +23,14 @@ type library struct {
 	sets []profile.Item[ruleset.Spec]
 }
 
-func (l *library) add(name string, spec ruleset.Spec) (string, error) {
+func (l *library) add(wanted, name string, spec ruleset.Spec) (profile.Item[ruleset.Spec], error) {
 	spec.Name = name
-	id := fmt.Sprintf("s%d", len(l.sets)+1)
-	l.sets = append(l.sets, profile.Item[ruleset.Spec]{ID: id, Name: name, Spec: spec})
-	return id, spec.Validate()
+	spec, key := spec.Keyed(func(key string) bool {
+		return slices.ContainsFunc(l.sets, func(it profile.Item[ruleset.Spec]) bool { return it.Key == key })
+	}, wanted)
+	it := profile.Item[ruleset.Spec]{ID: fmt.Sprintf("s%d", len(l.sets)+1), Key: key, Name: name, Spec: spec}
+	l.sets = append(l.sets, it)
+	return it, spec.Validate()
 }
 
 // ruleSet is what devices get from a set: a hand-written list as it is, a
@@ -50,8 +53,8 @@ func adopted(t *testing.T, l *library, tpl Template, body string) *profile.Confi
 	t.Helper()
 	out, err := profile.Adopt([]byte(body), profile.Library{
 		Sets: profile.Shelf[ruleset.Spec]{Items: l.sets, Add: l.add},
-		Sources: profile.Shelf[source.Spec]{Add: func(name string, _ source.Spec) (string, error) {
-			return "", fmt.Errorf("%s writes nodes itself: %s", tpl.ID, name)
+		Sources: profile.Shelf[source.Spec]{Add: func(_, name string, _ source.Spec) (it profile.Item[source.Spec], err error) {
+			return it, fmt.Errorf("%s writes nodes itself: %s", tpl.ID, name)
 		}},
 	})
 	if err != nil {

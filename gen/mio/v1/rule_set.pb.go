@@ -124,8 +124,11 @@ func (SkipKind) EnumDescriptor() ([]byte, []int) {
 
 type RuleSetSpec struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	Name  string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	Kind  RuleSetKind            `protobuf:"varint,2,opt,name=kind,proto3,enum=mio.v1.RuleSetKind" json:"kind,omitempty"`
+	// What configs call it, see SourceSpec.key.
+	Key string `protobuf:"bytes,7,opt,name=key,proto3" json:"key,omitempty"`
+	// What people call it.
+	Name string      `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Kind RuleSetKind `protobuf:"varint,2,opt,name=kind,proto3,enum=mio.v1.RuleSetKind" json:"kind,omitempty"`
 	// What the set is for.
 	Note string `protobuf:"bytes,3,opt,name=note,proto3" json:"note,omitempty"`
 	Url  string `protobuf:"bytes,4,opt,name=url,proto3" json:"url,omitempty"`
@@ -166,6 +169,13 @@ func (x *RuleSetSpec) ProtoReflect() protoreflect.Message {
 // Deprecated: Use RuleSetSpec.ProtoReflect.Descriptor instead.
 func (*RuleSetSpec) Descriptor() ([]byte, []int) {
 	return file_mio_v1_rule_set_proto_rawDescGZIP(), []int{0}
+}
+
+func (x *RuleSetSpec) GetKey() string {
+	if x != nil {
+		return x.Key
+	}
+	return ""
 }
 
 func (x *RuleSetSpec) GetName() string {
@@ -518,7 +528,8 @@ func (x *ListRuleSetsResponse) GetRuleSets() []*RuleSet {
 type CreateRuleSetRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Spec  *RuleSetSpec           `protobuf:"bytes,1,opt,name=spec,proto3" json:"spec,omitempty"`
-	// It only fails where saving would, and returns no rule set.
+	// It fails where saving would, and saves nothing. The rule set it returns has
+	// nothing but the spec there would be.
 	ValidateOnly  bool `protobuf:"varint,2,opt,name=validate_only,json=validateOnly,proto3" json:"validate_only,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -618,7 +629,8 @@ type UpdateRuleSetRequest struct {
 	Id    string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
 	Rev   int64                  `protobuf:"varint,2,opt,name=rev,proto3" json:"rev,omitempty"`
 	Spec  *RuleSetSpec           `protobuf:"bytes,3,opt,name=spec,proto3" json:"spec,omitempty"`
-	// It only fails where saving would, and returns no rule set.
+	// It fails where saving would, and saves nothing. The rule set it returns has
+	// nothing but the spec there would be.
 	ValidateOnly  bool `protobuf:"varint,4,opt,name=validate_only,json=validateOnly,proto3" json:"validate_only,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1109,8 +1121,9 @@ var File_mio_v1_rule_set_proto protoreflect.FileDescriptor
 
 const file_mio_v1_rule_set_proto_rawDesc = "" +
 	"\n" +
-	"\x15mio/v1/rule_set.proto\x12\x06mio.v1\x1a\x13mio/v1/source.proto\"\xaf\x01\n" +
-	"\vRuleSetSpec\x12\x12\n" +
+	"\x15mio/v1/rule_set.proto\x12\x06mio.v1\x1a\x13mio/v1/source.proto\"\xc1\x01\n" +
+	"\vRuleSetSpec\x12\x10\n" +
+	"\x03key\x18\a \x01(\tR\x03key\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12'\n" +
 	"\x04kind\x18\x02 \x01(\x0e2\x13.mio.v1.RuleSetKindR\x04kind\x12\x12\n" +
 	"\x04note\x18\x03 \x01(\tR\x04note\x12\x10\n" +

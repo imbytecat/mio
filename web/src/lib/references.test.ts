@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 // The server has the same test, see internal/profile/references_test.go.
 import text from '../../../internal/profile/testdata/references.yaml?raw'
 import { misfit, outboundsInUse, referencesTo, renameOutbound, replaceOutbound } from './refs'
-import { ruleSetNamesInUse } from './rulesets'
+import { renameRuleSets, ruleSetsInUse } from './rulesets'
 import type { Shared } from './yaml/anchors'
 import { edit, parseDoc, type Doc } from './yaml/doc'
 
@@ -29,8 +29,19 @@ describe('what a config names', () => {
   })
 
   it('is found: rule sets', () => {
-    const plain = [...ruleSetNamesInUse(doc)].map((name) => name.replace('(精简)', ''))
+    const plain = [...ruleSetsInUse(doc)].map((key) => key.replace('(精简)', ''))
     expect(plain.sort()).toEqual(names('set'))
+  })
+
+  it('follows another ID of a rule set', () => {
+    const keys = new Map([...ruleSetsInUse(doc)].map((key) => [key, key.replace('set', 'to')]))
+    const renamed = edit(config, (d, shared) => renameRuleSets(d, shared, keys))!
+    expect(parseDoc(renamed).toJSON()).toEqual(
+      parseDoc(
+        config.replaceAll(/\bset-(?=\d)/g, 'to-').replace('rule-set, to-5 ,', 'RULE-SET,to-5,'),
+      ).toJSON(),
+    )
+    expect(edit(config, (d, shared) => renameRuleSets(d, shared, new Map()))).toBe(config)
   })
 
   it('follows another name', () => {

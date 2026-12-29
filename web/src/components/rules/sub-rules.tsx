@@ -11,7 +11,7 @@ import { useRest } from '@/components/ui/rest'
 import { reveal, shownAs } from '@/lib/intent'
 import { queries } from '@/lib/query'
 import { allRules, groupWith, matchRule, splitRule } from '@/lib/rules'
-import { setsByName, setsIn } from '@/lib/rulesets'
+import { setsByKey, setsIn } from '@/lib/rulesets'
 import { cn, formatCount } from '@/lib/utils'
 import { diagnosticsAt, useDiagnostics, useDoc, useEditor } from '@/store/editor'
 
@@ -55,7 +55,7 @@ function List({ list: { name, entries, users, node } }: { list: SubRules }) {
   const diagnostics = useDiagnostics()
   const ruleSets = useEditor((s) => s.inspection?.ruleSets)
   const library = useQuery(queries.ruleSets)
-  const sets = useMemo(() => setsByName(doc, library.data), [doc, library.data])
+  const sets = useMemo(() => setsByKey(doc, library.data), [doc, library.data])
   const kindOf = useOutboundKind()
   const rules = allRules(entries)
   const match = matchRule(entries)

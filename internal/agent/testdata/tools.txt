@@ -125,6 +125,7 @@ out count: [null integer]?
 out error: string?
 out expires_at: string?
 out hidden_settings: list of string?
+out id: string?
 out interval: integer?
 out kind: string
 out matches: [null integer]?
@@ -213,7 +214,7 @@ out warnings: integer
 
 ## mio_list_library: 列出节点库和规则库 (changes nothing)
 
-列出节点库中的来源、规则库中的规则集和 GEO 数据库。来源和规则集的 ref 写在配置中 proxy-providers 或 rule-providers 的 url 里。status 的含义：ok 是最近一次下载成功，stale 是最近一次下载失败、仍在使用之前的内容，error 是从未下载成功，pending 是正在首次下载，local 是直接写在 Mio 中，disabled 是已停用、设备暂时得不到它的节点，unused 是还没有用到、没有下载过的数据库。
+列出节点库中的来源、规则库中的规则集和 GEO 数据库。在配置中引用来源或规则集时，proxy-providers 或 rule-providers 的键名使用它的 id，url 使用它的 ref。name 是显示在面板中的名称。status 的含义：ok 是最近一次下载成功，stale 是最近一次下载失败、仍在使用之前的内容，error 是从未下载成功，pending 是正在首次下载，local 是直接写在 Mio 中，disabled 是已停用、设备暂时得不到它的节点，unused 是还没有用到、没有下载过的数据库。
 
 out geo_databases: list of object
   out default_url: boolean
@@ -231,6 +232,7 @@ out rule_sets: list of object
   out count: [null integer]?
   out error: string?
   out expires_at: string?
+  out id: string?
   out kind: string
   out name: string
   out note: string?
@@ -246,6 +248,7 @@ out sources: list of object
   out count: [null integer]?
   out error: string?
   out expires_at: string?
+  out id: string?
   out kind: string
   out name: string
   out note: string?
@@ -399,7 +402,7 @@ in edits: list of object? // 按顺序进行的替换，一次最多 100 处。�
   in replace_all: boolean? // 设为 true 时替换所有相同的原文，适合重命名
 in profile: string? // 配置的名称或 ID，只有一份配置时可以省略
 in revision: integer // 你看到的草稿的 revision，由 mio_get_config 等返回。草稿后来又被修改时不会执行
-in tidy: boolean? // 设为 true 时，写在草稿里的订阅、节点（也可以是分享链接）和规则集会移到节点库和规则库，草稿改为引用它们，proxies 中的节点归入一个以配置命名的新来源。正文会因此改变，继续修改前请重新读取
+in tidy: boolean? // 设为 true 时，写在草稿里的订阅、节点（也可以是分享链接）和规则集会移到节点库和规则库，草稿改为引用它们，proxies 中的节点归入一个以配置命名的新来源。来源和规则集的键名含有中文等字符时，会改为它们的 ID。正文会因此改变，继续修改前请重新读取
 out errors: integer
 out group_members: list of object?
   out count: integer
@@ -421,12 +424,17 @@ out rule_sets: integer
 out rules: integer
 out saved: boolean
 out tidied: [null object]?
+  out changed_keys: list of object?
+    out from: string
+    out to: string
   out removed: list of string?
   out rule_sets: list of object?
+    out id: string
     out name: string
     out new: boolean
     out ref: string?
   out sources: list of object?
+    out id: string
     out name: string
     out new: boolean
     out ref: string?
@@ -441,6 +449,7 @@ in ref: string // 条目的 ref，由 mio_list_library 返回
 out count: [null integer]?
 out error: string?
 out expires_at: string?
+out id: string?
 out kind: string
 out name: string
 out note: string?
@@ -471,7 +480,7 @@ out sources: list of string?
 in dry_run: boolean? // 设为 true 时只检查，不保存，草稿、节点库和规则库都不变
 in profile: string? // 配置的名称或 ID，只有一份配置时可以省略
 in revision: integer // 你看到的草稿的 revision，由 mio_get_config 等返回。草稿后来又被修改时不会执行
-in tidy: boolean? // 设为 true 时，写在草稿里的订阅、节点（也可以是分享链接）和规则集会移到节点库和规则库，草稿改为引用它们，proxies 中的节点归入一个以配置命名的新来源。正文会因此改变，继续修改前请重新读取
+in tidy: boolean? // 设为 true 时，写在草稿里的订阅、节点（也可以是分享链接）和规则集会移到节点库和规则库，草稿改为引用它们，proxies 中的节点归入一个以配置命名的新来源。来源和规则集的键名含有中文等字符时，会改为它们的 ID。正文会因此改变，继续修改前请重新读取
 in version: integer? // 要恢复的版本号，代替 yaml
 in yaml: string? // 完整的 YAML
 out errors: integer
@@ -495,12 +504,17 @@ out rule_sets: integer
 out rules: integer
 out saved: boolean
 out tidied: [null object]?
+  out changed_keys: list of object?
+    out from: string
+    out to: string
   out removed: list of string?
   out rule_sets: list of object?
+    out id: string
     out name: string
     out new: boolean
     out ref: string?
   out sources: list of object?
+    out id: string
     out name: string
     out new: boolean
     out ref: string?
@@ -509,12 +523,13 @@ out warnings: integer
 
 ## mio_save_rule_set: 保存规则集 (overwrites, downloads)
 
-在规则库中新建或修改规则集。新建时，远程规则集填 url，自定义规则集填 add_rules。修改时，没有填的内容保持不变。已发布的配置正在使用的，只能修改名称等不影响设备的设置，其余的请用户在面板中修改。
+在规则库中新建或修改规则集。新建时，远程规则集填 url，自定义规则集填 add_rules。修改时，没有填的内容保持不变。已发布的配置正在使用的，只能修改名称、ID 等不影响设备的设置，其余的请用户在面板中修改。
 
 in add_rules: list of string? // 要加入自定义规则集的规则，例如 DOMAIN-SUFFIX,example.com，不写出口。已有的规则不会重复加入
 in dry_run: boolean? // 设为 true 时只返回修改后的内容，不保存
+in id: string? // 配置在 rule-providers 和规则中引用它的键名，只能使用英文字母、数字和 - _ . @ ! +，新建时可以省略。修改后，草稿中的引用会一起改，编辑草稿前请重新读取
 in interval: [null integer]? // 隔多少秒更新远程规则集，默认 86400
-in name: string? // 名称，新建时必填，不能包含英文逗号
+in name: string? // 显示在面板中的名称，可以使用中文，新建时必填
 in note: [null string]? // 备注，说明规则集的用途，null 表示去掉
 in ref: string? // 要修改的规则集的 ref，省略时新建
 in remove_rules: list of string? // 要从自定义规则集中删除的规则
@@ -524,6 +539,7 @@ out count: [null integer]?
 out error: string?
 out expires_at: string?
 out hidden_settings: list of string?
+out id: string?
 out interval: integer?
 out kind: string
 out matches: [null integer]?
@@ -575,7 +591,7 @@ out used_bytes: integer?
 
 ## mio_save_source: 保存节点来源 (overwrites, downloads)
 
-在节点库中新建或修改来源，包括名称、是否停用、筛选、节点的名称和参数。新建时，订阅填 url，自建节点填 add_nodes。修改时，没有填的内容保持不变。已发布的配置正在使用的，只能修改名称等不影响设备的设置，其余的请用户在面板中修改。删除、停用节点或修改节点的名称后，用 mio_inspect 检查使用它的配置。
+在节点库中新建或修改来源，包括名称、ID、是否停用、筛选、节点的名称和参数。新建时，订阅填 url，自建节点填 add_nodes。修改时，没有填的内容保持不变。已发布的配置正在使用的，只能修改名称、ID 等不影响设备的设置，其余的请用户在面板中修改。删除、停用节点或修改节点的名称后，用 mio_inspect 检查使用它的配置。
 
 in add_nodes: list of string? // 要加入的自建节点，每一项是分享链接或 YAML 格式的节点
 in change_nodes: list of object? // 要修改的节点，不需要知道没有修改的参数，例如密码。订阅中的节点只能停用或重新启用
@@ -583,7 +599,8 @@ in change_nodes: list of object? // 要修改的节点，不需要知道没有�
   in set: object // 要修改的参数，例如 {name: 新名称, port: 8443}。{disabled: true} 停用节点，{disabled: false} 重新启用。null 表示去掉这个参数，没有写的保持不变
 in disabled: [null boolean]? // true 停用来源，使用它的配置暂时没有它的节点。false 重新启用
 in dry_run: boolean? // 设为 true 时只返回修改后的内容，不保存
-in name: string? // 来源的名称，新建时必填
+in id: string? // 配置在 proxy-providers 中引用它的键名，只能使用英文字母、数字和 - _ . @ ! +，新建时可以省略。修改后，草稿中的引用会一起改，编辑草稿前请重新读取
+in name: string? // 显示在面板中的名称，可以使用中文，新建时必填
 in node_order: list of string? // 要排到最前面的自建节点的名称，其余的跟在后面，顺序不变
 in ref: string? // 要修改的来源的 ref，省略时新建
 in remove_nodes: list of string? // 要删除的自建节点的名称。先删除再加入，因此可以同时加入同名的节点来替换它
@@ -612,6 +629,7 @@ out count: [null integer]?
 out error: string?
 out expires_at: string?
 out hidden_settings: list of string?
+out id: string?
 out interval: integer?
 out kind: string
 out matches: [null integer]?
@@ -678,11 +696,11 @@ out usage_from: string
 
 ## mio_save_rule_set, for a single profile
 
-修改配置使用的规则集，没有填的内容保持不变。新的规则集直接写在草稿里，并把 tidy 设为 true。已发布的配置正在使用的，只能修改名称等不影响设备的设置，其余的请用户在面板中修改。
+修改配置使用的规则集，没有填的内容保持不变。新的规则集直接写在草稿里，并把 tidy 设为 true。已发布的配置正在使用的，只能修改名称、ID 等不影响设备的设置，其余的请用户在面板中修改。
 
 ## mio_save_source, for a single profile
 
-修改配置使用的来源，包括名称、是否停用、筛选、节点的名称和参数。没有填的内容保持不变。新的订阅和节点直接写在草稿里，并把 tidy 设为 true。已发布的配置正在使用的，只能修改名称等不影响设备的设置，其余的请用户在面板中修改。删除、停用节点或修改节点的名称后，用 mio_inspect 检查使用它的配置。
+修改配置使用的来源，包括名称、ID、是否停用、筛选、节点的名称和参数。没有填的内容保持不变。新的订阅和节点直接写在草稿里，并把 tidy 设为 true。已发布的配置正在使用的，只能修改名称、ID 等不影响设备的设置，其余的请用户在面板中修改。删除、停用节点或修改节点的名称后，用 mio_inspect 检查使用它的配置。
 
 # publish
 
@@ -834,8 +852,9 @@ out url: string
 
 in add_rules: list of string? // 要加入自定义规则集的规则，例如 DOMAIN-SUFFIX,example.com，不写出口。已有的规则不会重复加入
 in dry_run: boolean? // 设为 true 时只返回修改后的内容，不保存
+in id: string? // 配置在 rule-providers 和规则中引用它的键名，只能使用英文字母、数字和 - _ . @ ! +，新建时可以省略。修改后，草稿中的引用会一起改，编辑草稿前请重新读取
 in interval: [null integer]? // 隔多少秒更新远程规则集，默认 86400
-in name: string? // 名称，新建时必填，不能包含英文逗号
+in name: string? // 显示在面板中的名称，可以使用中文，新建时必填
 in note: [null string]? // 备注，说明规则集的用途，null 表示去掉
 in ref: string? // 要修改的规则集的 ref，省略时新建
 in remove_rules: list of string? // 要从自定义规则集中删除的规则
@@ -845,6 +864,7 @@ out count: [null integer]?
 out error: string?
 out expires_at: string?
 out hidden_settings: list of string?
+out id: string?
 out interval: integer?
 out kind: string
 out matches: [null integer]?
@@ -896,7 +916,7 @@ out used_bytes: integer?
 
 ## mio_save_source: 保存节点来源 (overwrites, downloads)
 
-在节点库中新建或修改来源，包括名称、是否停用、筛选、节点的名称和参数。新建时，订阅填 url，自建节点填 add_nodes。修改时，没有填的内容保持不变。使用它的设备会直接得到新的内容，不需要发布。删除、停用节点或修改节点的名称后，用 mio_inspect 检查使用它的配置。
+在节点库中新建或修改来源，包括名称、ID、是否停用、筛选、节点的名称和参数。新建时，订阅填 url，自建节点填 add_nodes。修改时，没有填的内容保持不变。使用它的设备会直接得到新的内容，不需要发布。删除、停用节点或修改节点的名称后，用 mio_inspect 检查使用它的配置。
 
 in add_nodes: list of string? // 要加入的自建节点，每一项是分享链接或 YAML 格式的节点
 in change_nodes: list of object? // 要修改的节点，不需要知道没有修改的参数，例如密码。订阅中的节点只能停用或重新启用
@@ -904,7 +924,8 @@ in change_nodes: list of object? // 要修改的节点，不需要知道没有�
   in set: object // 要修改的参数，例如 {name: 新名称, port: 8443}。{disabled: true} 停用节点，{disabled: false} 重新启用。null 表示去掉这个参数，没有写的保持不变
 in disabled: [null boolean]? // true 停用来源，使用它的配置暂时没有它的节点。false 重新启用
 in dry_run: boolean? // 设为 true 时只返回修改后的内容，不保存
-in name: string? // 来源的名称，新建时必填
+in id: string? // 配置在 proxy-providers 中引用它的键名，只能使用英文字母、数字和 - _ . @ ! +，新建时可以省略。修改后，草稿中的引用会一起改，编辑草稿前请重新读取
+in name: string? // 显示在面板中的名称，可以使用中文，新建时必填
 in node_order: list of string? // 要排到最前面的自建节点的名称，其余的跟在后面，顺序不变
 in ref: string? // 要修改的来源的 ref，省略时新建
 in remove_nodes: list of string? // 要删除的自建节点的名称。先删除再加入，因此可以同时加入同名的节点来替换它
@@ -933,6 +954,7 @@ out count: [null integer]?
 out error: string?
 out expires_at: string?
 out hidden_settings: list of string?
+out id: string?
 out interval: integer?
 out kind: string
 out matches: [null integer]?
@@ -992,5 +1014,5 @@ out used_bytes: integer?
 
 ## mio_save_source, for a single profile
 
-修改配置使用的来源，包括名称、是否停用、筛选、节点的名称和参数。没有填的内容保持不变。新的订阅和节点直接写在草稿里，并把 tidy 设为 true。使用它的设备会直接得到新的内容，不需要发布。删除、停用节点或修改节点的名称后，用 mio_inspect 检查使用它的配置。
+修改配置使用的来源，包括名称、ID、是否停用、筛选、节点的名称和参数。没有填的内容保持不变。新的订阅和节点直接写在草稿里，并把 tidy 设为 true。使用它的设备会直接得到新的内容，不需要发布。删除、停用节点或修改节点的名称后，用 mio_inspect 检查使用它的配置。
 

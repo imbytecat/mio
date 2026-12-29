@@ -136,12 +136,14 @@ type (
 			Sources  []saidMove
 			RuleSets []saidMove `json:"rule_sets"`
 			Removed  []string
+			Keys     []saidKey `json:"changed_keys"`
 		}
 	}
 	saidMove struct {
 		Name, Ref string
 		New       bool
 	}
+	saidKey      struct{ From, To string }
 	saidDecision struct {
 		Matched                    bool
 		Outbound, Rule, Mode, Host string
@@ -167,14 +169,14 @@ type (
 		Missing []string
 	}
 	saidEntry struct {
-		Ref, Name, Kind, Note, Status, Error string
-		Count, Skipped, Matches              int
-		Used                                 int64    `json:"used_bytes"`
-		Total                                int64    `json:"total_bytes"`
-		Expires                              string   `json:"expires_at"`
-		Updated                              string   `json:"updated_at"`
-		Users                                []string `json:"used_by"`
-		Nodes                                []struct {
+		Ref, ID, Name, Kind, Note, Status, Error string
+		Count, Skipped, Matches                  int
+		Used                                     int64    `json:"used_bytes"`
+		Total                                    int64    `json:"total_bytes"`
+		Expires                                  string   `json:"expires_at"`
+		Updated                                  string   `json:"updated_at"`
+		Users                                    []string `json:"used_by"`
+		Nodes                                    []struct {
 			Name, Type, Server string
 			Port               int
 			UDP                bool
@@ -690,19 +692,19 @@ func TestAgentFindsWhatIsOff(t *testing.T) {
 	f := newFixture(t)
 	f.login()
 	c := f.agentFor(drafting, "")
-	airport := answer[saidEntry](c, "mio_save_source", args{"name": "机场", "url": publicName + "/sub2",
+	airport := answer[saidEntry](c, "mio_save_source", args{"id": "airport", "name": "机场", "url": publicName + "/sub2",
 		"change_nodes": []args{{"name": "US 01", "set": args{"disabled": true}}}}).Ref
-	own := answer[saidEntry](c, "mio_save_source", args{"name": "自建", "add_nodes": []string{"{name: 甲, type: direct, disabled: true}",
+	own := answer[saidEntry](c, "mio_save_source", args{"id": "own", "name": "自建", "add_nodes": []string{"{name: 甲, type: direct, disabled: true}",
 		"{name: 乙, type: http, server: a.example, port: 80, dialer-proxy: 甲}", "{name: 丙, type: direct}", "{name: 丁, type: direct}"}}).Ref
 	spare := answer[saidEntry](c, "mio_save_source", args{"name": "备用", "add_nodes": []string{"{name: 戊, type: direct}"}}).Ref
 	f.importProfile("Work", "proxy-providers:\n  机场: {type: http, url: "+airport+", exclude-filter: ^HK 01$}\n  自建: {type: http, url: "+own+", exclude-filter: 丙}\n"+
 		"  备用: {type: http, url: "+spare+", disabled: true}\n"+
 		"proxy-groups:\n  - {name: P, type: select, include-all: true}\nrules:\n  - MATCH,P\n")
 	for want, in := range map[string]args{
-		"HK 01 机场 config, US 01 机场 library, 甲 自建 library, 乙 自建 dialer-proxy": nil,
-		"HK 01 机场 config":                 {"query": "hk"},
-		"甲 自建 library, 乙 自建 dialer-proxy": {"source": "自建"},
-		"": {"group": "P"},
+		"HK 01 airport config, US 01 airport library, 甲 own library, 乙 own dialer-proxy": nil,
+		"HK 01 airport config":              {"query": "hk"},
+		"甲 own library, 乙 own dialer-proxy": {"source": "own"},
+		"":                                  {"group": "P"},
 	} {
 		list := answer[saidNodes](c, "mio_list_nodes", in)
 		var off []string
@@ -740,7 +742,8 @@ func TestAgentTriesTheLibrary(t *testing.T) {
 		{"mio_save_source", args{"ref": airport, "settings": args{"interval": -1}}, "更新间隔不能是负数"},
 		{"mio_save_rule_set", args{"add_rules": []string{"DOMAIN,b.example"}}, "请填写名称"},
 		{"mio_save_rule_set", args{"name": "广告", "add_rules": []string{"DOMAIN,b.example"}}, "规则库中已有同名的规则集"},
-		{"mio_save_rule_set", args{"ref": ads, "name": "广告,跟踪"}, "名称不能包含英文逗号"},
+		{"mio_save_rule_set", args{"ref": ads, "id": "广告"}, "ID 只能使用英文字母、数字和 - _ . @ ! +，并以字母或数字开头"},
+		{"mio_save_source", args{"ref": airport, "id": "nodes"}, "节点库中已有相同的 ID"},
 		{"mio_save_rule_set", args{"ref": ads, "remove_rules": []string{"DOMAIN,a.example"}}, "至少添加一条规则"},
 	} {
 		tried := maps.Clone(tc.in)
@@ -1437,14 +1440,14 @@ rules:
 	}
 
 	if list := answer[saidNodes](c, "mio_list_nodes", args{"query": "香港", "limit": 1}); list.Total != 1 || len(list.Nodes) != 1 || list.Nodes[0].Name != "香港" ||
-		!list.Nodes[0].UDP || list.Nodes[0].Type != "ss" || list.Nodes[0].Source != "Work" {
+		!list.Nodes[0].UDP || list.Nodes[0].Type != "ss" || list.Nodes[0].Source != "work" {
 		t.Errorf("search: %+v", list)
 	}
 	if list := answer[saidNodes](c, "mio_list_nodes", args{"group": "Proxy", "offset": 1}); list.Total != 2 || len(list.Nodes) != 1 || list.Nodes[0].Name != "香港" ||
 		!slices.Equal(list.Others, []string{"Auto", "DIRECT"}) {
 		t.Errorf("members: %+v", list)
 	}
-	if list := answer[saidNodes](c, "mio_list_nodes", args{"group": "Auto", "source": "Work"}); list.Total != 1 || list.Others != nil {
+	if list := answer[saidNodes](c, "mio_list_nodes", args{"group": "Auto", "source": "work"}); list.Total != 1 || list.Others != nil {
 		t.Errorf("members from a source: %+v", list)
 	}
 	for want, in := range map[string]args{"没有策略组“None”": {"group": "None"}, "proxy-providers 中没有“None”": {"source": "None"}, "limit 应为 1 到 500": {"limit": 501}} {

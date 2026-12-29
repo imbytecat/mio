@@ -147,14 +147,14 @@ func inspection(a assessment, provider string) *v1.Inspection {
 		return d
 	}
 	for _, p := range a.config.ProxyProviders {
-		for _, n := range a.placed.Off[p.Name] {
-			from := a.supply.Origins[p.Name][n.At]
-			ins.Off = append(ins.Off, &v1.OffNode{Node: placed(n, p.Name), Dropped: dropReasons[from.Dropped], InLibrary: from.InLibrary})
+		for _, n := range a.placed.Off[p.Key] {
+			from := a.supply.Origins[p.Key][n.At]
+			ins.Off = append(ins.Off, &v1.OffNode{Node: placed(n, p.Key), Dropped: dropReasons[from.Dropped], InLibrary: from.InLibrary})
 		}
-		for i, n := range a.placed.Nodes[p.Name] {
-			ins.Nodes = append(ins.Nodes, placed(n, p.Name))
+		for i, n := range a.placed.Nodes[p.Key] {
+			ins.Nodes = append(ins.Nodes, placed(n, p.Key))
 			// The nodes that are kept come first there, in the same order.
-			if p.Name == provider && n.As != n.Name {
+			if p.Key == provider && n.As != n.Name {
 				row := ins.Preview[i].Node
 				row.Name, row.Original = n.As, cmp.Or(row.Original, n.Name)
 			}

@@ -13,7 +13,7 @@ import (
 func TestShareRandomConfigs(t *testing.T) {
 	for seed := range uint64(4000) {
 		text, stays := privateConfig(seed)
-		out, err := Share([]byte(text), nil, nil)
+		out, err := Share([]byte(text), nil, nil, nil)
 		if err != nil {
 			t.Fatalf("seed %d: %v\n%s", seed, err, text)
 		}
@@ -30,7 +30,7 @@ func TestShareRandomConfigs(t *testing.T) {
 				fail("%s is gone", word)
 			}
 		}
-		if again, err := Share(out.Text, nil, nil); err != nil || string(again.Text) != got {
+		if again, err := Share(out.Text, nil, nil, nil); err != nil || string(again.Text) != got {
 			fail("not stable: %v\n-----\n%s", err, again.Text)
 		}
 	}

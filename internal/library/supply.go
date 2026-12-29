@@ -22,7 +22,7 @@ import (
 // a config, publishes it or gets it on a device goes by the same.
 type Supply struct {
 	profile.Sources
-	// Providers and RuleSets tell how each is, by what the config calls it.
+	// Providers and RuleSets tell how each is, by its key in the config.
 	Providers, RuleSets map[string]State
 	// Nodes are those of the providers, after what the config does to them.
 	// Those they do without are node.Off. Those of a provider that is not there
@@ -66,47 +66,52 @@ func (l *Library) Supply(ctx context.Context, c *profile.Config) *Supply {
 	}
 	wg.Wait()
 	out := &Supply{Sources: l.geoSources(ctx), Providers: map[string]State{}, RuleSets: map[string]State{},
-		Nodes: map[string][]node.Node{}, Origins: map[string][]Origin{}, config: c, given: map[string][]node.Node{}, databases: map[string]State{}}
+		Nodes: map[string][]node.Node{}, Origins: map[string][]Origin{}, given: map[string][]node.Node{}, databases: map[string]State{}}
 	from, _ := l.store.GeoAddresses()
 	for _, need := range needs {
 		out.databases[need.Database], _ = l.look(geoRequest(need.Database, from))
 	}
+	// The library has names for what the config only has keys for.
+	names, setNames := map[string]string{}, map[string]string{}
 	for _, p := range c.ProxyProviders {
 		src, err := l.SourceOf(p)
 		if err != nil {
-			out.Providers[p.Name] = missing(err)
+			out.Providers[p.Key] = missing(err)
 			continue
 		}
+		names[p.URL] = src.Spec.Name
 		st, outcomes, _ := l.Nodes(src)
 		if outcomes != nil {
-			out.given[p.Name] = node.Kept(outcomes)
+			out.given[p.Key] = node.Kept(outcomes)
 			// The config reports what cannot be done with them.
 			processed, _ := node.Process(node.Given(outcomes), p.Processing)
-			out.Nodes[p.Name] = node.Given(processed)
+			out.Nodes[p.Key] = node.Given(processed)
 			for _, o := range processed {
 				from := outcomes[o.Index]
-				out.Origins[p.Name] = append(out.Origins[p.Name], Origin{o.Name, from.Index, cmp.Or(from.Dropped, o.Dropped), from.Dropped != ""})
+				out.Origins[p.Key] = append(out.Origins[p.Key], Origin{o.Name, from.Index, cmp.Or(from.Dropped, o.Dropped), from.Dropped != ""})
 			}
-			st.Total, st.Count = len(out.given[p.Name]), len(node.Kept(processed))
+			st.Total, st.Count = len(out.given[p.Key]), len(node.Kept(processed))
 		}
 		if st.Status == Off {
-			out.off = append(out.off, p.Name)
+			out.off = append(out.off, p.Key)
 		}
-		out.Providers[p.Name] = st
+		out.Providers[p.Key] = st
 	}
 	sets := map[string]*ruleset.Set{}
 	for _, p := range c.RuleProviders {
 		if set, err := l.ruleSetOf(p); err != nil {
-			out.RuleSets[p.Name] = missing(err)
+			out.RuleSets[p.Key] = missing(err)
 		} else {
-			out.RuleSets[p.Name], sets[p.Name] = l.Rules(set)
+			out.RuleSets[p.Key], sets[p.Key] = l.Rules(set)
+			setNames[p.URL] = set.Spec.Name
 		}
 	}
+	out.config = c.Named(names, setNames)
 	out.RuleSet = func(p profile.RuleProvider) (*ruleset.Set, error) {
-		if set := sets[p.Name]; set != nil {
+		if set := sets[p.Key]; set != nil {
 			return set, nil
 		}
-		return nil, errors.New(out.RuleSets[p.Name].why())
+		return nil, errors.New(out.RuleSets[p.Key].why())
 	}
 	return out
 }
@@ -115,9 +120,9 @@ func (l *Library) Supply(ctx context.Context, c *profile.Config) *Supply {
 func (s *Supply) Place() *profile.Placed { return s.config.Place(s.Nodes, s.off...) }
 
 // Compare tells what a config does to each node of a provider.
-func (s *Supply) Compare(name string) []node.Outcome {
-	if p := s.config.ProxyProvider(name); p != nil && s.given[name] != nil {
-		out, _ := node.Process(s.given[name], p.Processing)
+func (s *Supply) Compare(key string) []node.Outcome {
+	if p := s.config.ProxyProvider(key); p != nil && s.given[key] != nil {
+		out, _ := node.Process(s.given[key], p.Processing)
 		return out
 	}
 	return nil
@@ -126,7 +131,7 @@ func (s *Supply) Compare(name string) []node.Outcome {
 // Err says what is not there that no file can be written without.
 func (s *Supply) Err() error {
 	for _, p := range s.config.ProxyProviders {
-		if st := s.Providers[p.Name]; s.Nodes[p.Name] == nil && st.Status != Off && !p.Disabled {
+		if st := s.Providers[p.Key]; s.Nodes[p.Key] == nil && st.Status != Off && !p.Disabled {
 			return fmt.Errorf("来源“%s”%s", p.Name, st.why())
 		}
 	}
@@ -163,13 +168,13 @@ func (s *Supply) Check(pending, database string) []profile.Diagnostic {
 	// The config itself reports those that name no entry. One that is switched
 	// off can do without a download, but it cannot be on something that is gone.
 	for _, p := range s.config.ProxyProviders {
-		if _, ok := p.Library(); ok && (!p.Disabled || s.Providers[p.Name].Status == Missing) {
-			add(s.Providers[p.Name], "来源“"+p.Name+"”", p.Line, "proxy-providers", p.Name)
+		if _, ok := p.Library(); ok && (!p.Disabled || s.Providers[p.Key].Status == Missing) {
+			add(s.Providers[p.Key], "来源“"+p.Name+"”", p.Line, "proxy-providers", p.Key)
 		}
 	}
 	for _, p := range s.config.RuleProviders {
 		if _, ok := p.Library(); ok {
-			add(s.RuleSets[p.Name], "规则集“"+p.Name+"”", p.Line, "rule-providers", p.Name)
+			add(s.RuleSets[p.Key], "规则集“"+p.Name+"”", p.Line, "rule-providers", p.Key)
 		}
 	}
 	for _, need := range s.config.Needs() {

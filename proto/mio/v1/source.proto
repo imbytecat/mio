@@ -33,6 +33,12 @@ message HeaderValues {
   repeated string values = 1;
 }
 message SourceSpec {
+  // What configs call it: letters, digits and - _ . @ ! +, for one source only.
+  // One added without gets one that is made of its name or address, and an
+  // update without leaves it as it is. Drafts that call it by the one before
+  // call it by the new one from then on.
+  string key = 17;
+  // What people call it.
   string name = 1;
   SourceKind kind = 2;
   string url = 3;
@@ -153,7 +159,8 @@ message ListSourcesResponse {
 }
 message CreateSourceRequest {
   SourceSpec spec = 1;
-  // It only fails where saving would, and returns no source.
+  // It fails where saving would, and saves nothing. The source it returns has
+  // nothing but the spec there would be.
   bool validate_only = 2;
 }
 message CreateSourceResponse {
@@ -164,7 +171,8 @@ message UpdateSourceRequest {
   string id = 1;
   int64 rev = 2;
   SourceSpec spec = 3;
-  // It only fails where saving would, and returns no source.
+  // It fails where saving would, and saves nothing. The source it returns has
+  // nothing but the spec there would be.
   bool validate_only = 4;
 }
 message UpdateSourceResponse {

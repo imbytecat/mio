@@ -135,7 +135,7 @@ func (d *checker) names() {
 	}
 	// Place gives nodes names nothing else has.
 	for _, p := range d.c.ProxyProviders {
-		nodes, known := d.c.Nodes[p.Name]
+		nodes, known := d.c.Nodes[p.Key]
 		if !known {
 			d.pending = append(d.pending, p.Name)
 		}
@@ -144,7 +144,7 @@ func (d *checker) names() {
 		}
 	}
 	for _, p := range d.c.whole.ProxyProviders {
-		if _, known := d.c.Off[p.Name]; !known && d.c.stops(p) && !p.Slot() {
+		if _, known := d.c.Off[p.Key]; !known && d.c.stops(p) && !p.Slot() {
 			d.unseen = append(d.unseen, p.Name)
 		}
 	}
@@ -226,14 +226,14 @@ func (d *checker) proxyProviders() {
 	}
 	for _, p := range d.c.ProxyProviders {
 		if _, ok := p.Library(); ok && p.Dialer != "" {
-			d.outbound(p.Dialer, p.Line, "来源“"+p.Name+"”的前置代理", "设备暂时得不到它的节点", "proxy-providers", p.Name)
+			d.outbound(p.Dialer, p.Line, "来源“"+p.Name+"”的前置代理", "设备暂时得不到它的节点", "proxy-providers", p.Key)
 			continue
 		}
 		seen := map[string]bool{}
-		for _, n := range d.c.Nodes[p.Name] {
+		for _, n := range d.c.Nodes[p.Key] {
 			if n.Via != "" && !seen[n.Via] {
 				seen[n.Via] = true
-				d.outbound(n.Via, p.Line, "来源“"+p.Name+"”的节点“"+n.As+"”的前置代理", "设备暂时得不到它", "proxy-providers", p.Name)
+				d.outbound(n.Via, p.Line, "来源“"+p.Name+"”的节点“"+n.As+"”的前置代理", "设备暂时得不到它", "proxy-providers", p.Key)
 			}
 		}
 	}
@@ -242,7 +242,7 @@ func (d *checker) proxyProviders() {
 	}
 	all := slices.ContainsFunc(d.c.Groups, func(g Group) bool { return g.All || g.AllProviders })
 	for _, p := range d.c.ProxyProviders {
-		path := []any{"proxy-providers", p.Name}
+		path := []any{"proxy-providers", p.Key}
 		if p.Slot() {
 			d.out = append(d.out, Diagnostic{Code: MissingSource, Level: "error", Path: path, Line: p.Line,
 				Message: fmt.Sprintf("来源“%s”还没有选择订阅或节点，请在“节点”页选择", p.Name)})
@@ -267,12 +267,12 @@ func (d *checker) proxyProviders() {
 			d.add("error", n.Line, "来源“"+p.Name+"”的 override.dialer-proxy 请写成 dialer-proxy，与 override 同级", behind(path, "override", "dialer-proxy")...)
 		}
 		wrong := d.expressions(p.Line, "来源“"+p.Name+"”", p.Processing, path...)
-		if nodes, known := d.c.Nodes[p.Name]; !wrong && known && len(nodes) == 0 {
+		if nodes, known := d.c.Nodes[p.Key]; !wrong && known && len(nodes) == 0 {
 			d.empty(p, none)
 		}
-		used := all || slices.ContainsFunc(d.c.Groups, func(g Group) bool { return slices.Contains(g.Use, p.Name) }) ||
-			slices.ContainsFunc(d.c.Nodes[p.Name], func(n ProviderNode) bool { return d.named[n.As] })
-		if _, known := d.c.Nodes[p.Name]; !used && known {
+		used := all || slices.ContainsFunc(d.c.Groups, func(g Group) bool { return slices.Contains(g.Use, p.Key) }) ||
+			slices.ContainsFunc(d.c.Nodes[p.Key], func(n ProviderNode) bool { return d.named[n.As] })
+		if _, known := d.c.Nodes[p.Key]; !used && known {
 			d.out = append(d.out, Diagnostic{Code: UnusedSource, Level: "warning", Path: path, Line: p.Line,
 				Message: fmt.Sprintf("来源“%s”的节点没有被策略组使用", p.Name)})
 		}
@@ -283,13 +283,13 @@ func (d *checker) proxyProviders() {
 // off, that only matters if there are no others.
 func (d *checker) empty(p ProxyProvider, level string) {
 	source := "来源“" + p.Name + "”"
-	out := Diagnostic{Level: level, Path: []any{"proxy-providers", p.Name}, Line: p.Line}
+	out := Diagnostic{Level: level, Path: []any{"proxy-providers", p.Key}, Line: p.Line}
 	switch {
 	case d.c.stops(p):
 		out.Code, out.Message = SwitchedOff, "没有可用的节点："+source+"已在节点库停用"
 	case p.Filter != "" || p.ExcludeFilter != "" || p.ExcludeType != "":
 		out.Message = source + "没有匹配筛选条件的节点"
-	case len(d.c.Off[p.Name]) > 0:
+	case len(d.c.Off[p.Key]) > 0:
 		out.Code, out.Message = SwitchedOff, "没有可用的节点："+source+"的节点都已在节点库停用"
 	default:
 		out.Message = source + "没有可用节点"
@@ -304,7 +304,7 @@ func (d *checker) empty(p ProxyProvider, level string) {
 func (d *checker) renamed() {
 	for _, p := range d.c.ProxyProviders {
 		var names []string
-		for _, n := range d.c.Nodes[p.Name] {
+		for _, n := range d.c.Nodes[p.Key] {
 			if n.As != n.Name {
 				names = append(names, n.As)
 			}
@@ -317,7 +317,7 @@ func (d *checker) renamed() {
 			examples += "等"
 		}
 		d.add("warning", p.Line, fmt.Sprintf("来源“%s”有 %d 个节点与其他出口重名，在设备上会改名为%s。可以给这个来源的节点加上名称前缀", p.Name, len(names), examples),
-			"proxy-providers", p.Name)
+			"proxy-providers", p.Key)
 	}
 }
 
@@ -408,12 +408,12 @@ func (d *checker) groups() {
 func (d *checker) ruleProviders() {
 	used := d.c.ruleSetRefs()
 	for _, p := range d.c.RuleProviders {
-		path := []any{"rule-providers", p.Name}
+		path := []any{"rule-providers", p.Key}
 		if _, ok := p.Library(); ok {
 			if extra := beyond(p.node, "type", "url"); len(extra) > 0 {
 				d.add("error", p.Line, fmt.Sprintf("规则集“%s”在规则库中，不能在这里设置 %s，请在规则库中修改", p.Name, strings.Join(extra, "、")), path...)
 			}
-			if !used[p.Name] {
+			if !used[p.Key] {
 				d.add("warning", p.Line, fmt.Sprintf("规则集“%s”没有被使用", p.Name), path...)
 			}
 			continue

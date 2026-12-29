@@ -33,13 +33,14 @@ type Shared struct {
 }
 
 // Share makes a profile fit for others. nodes are the names devices know the
-// nodes of its sources by, or would, and sets the rule sets of the library by
-// their IDs.
-func Share(text []byte, nodes []string, sets map[string]ruleset.Spec) (*Shared, error) {
+// nodes of its sources by, or would. Of what it uses of the library, by the
+// addresses of that, sources are the names and sets the rule sets.
+func Share(text []byte, nodes []string, sources map[string]string, sets map[string]ruleset.Spec) (*Shared, error) {
 	d, err := openDraft(text)
 	if err != nil {
 		return nil, err
 	}
+	d.Config = d.Named(sources, nil)
 	if d.now, err = tree.Plain(d.now); err != nil {
 		return nil, err
 	}
@@ -48,7 +49,7 @@ func Share(text []byte, nodes []string, sets map[string]ruleset.Spec) (*Shared, 
 	locked := !blank(d.at("secret"))
 
 	own := s.dropNodes()
-	slots := s.leaveSlots()
+	slots := s.leaveSlots(sources)
 	// What only these had in common goes with them.
 	left := d.folded()
 	d.now = tree.Without(d.now, func(key string) bool { return tree.Index(left, key) < 0 })
@@ -256,9 +257,9 @@ func (s *sharer) dropNodes() map[string]bool {
 	return names
 }
 
-// leaveSlots leaves of every provider its name and how the profile uses it, and
-// gives the names.
-func (s *sharer) leaveSlots() []string {
+// leaveSlots leaves of every provider its name, which the library may have, and
+// how the profile uses it. It gives the names.
+func (s *sharer) leaveSlots(sources map[string]string) []string {
 	var names []string
 	// made are the mappings that providers are made of, by where they are: true
 	// for the providers themselves, false for what these merge.
@@ -273,7 +274,7 @@ func (s *sharer) leaveSlots() []string {
 			return nil
 		}
 		for key, value := range tree.Pairs(n) {
-			names = append(names, key.Value)
+			names = append(names, s.nameOf(path[0], key.Value))
 			s.loseOrigin(value)
 			for i, m := range layers(s.inText(value)) {
 				at := page.PlaceOf(m, false)
@@ -283,12 +284,32 @@ func (s *sharer) leaveSlots() []string {
 		return n
 	})
 	s.sift(func(n *yaml.Node, path []string) *yaml.Node {
-		if whole, ok := made[s.home(n)]; ok && (path[0] == "proxy-providers" && len(path) == 2 || !known(path[0])) {
-			return slot(n, whole)
+		whole, ok := made[s.home(n)]
+		switch {
+		case !ok:
+			return n
+		case path[0] == "proxy-providers" && len(path) == 2:
+			n = slot(n, whole)
+			if p := s.ProxyProvider(path[1]); p != nil && sources[p.URL] != "" && sources[p.URL] != p.Key {
+				n = withName(n, sources[p.URL])
+			}
+		case !known(path[0]):
+			n = slot(n, whole)
 		}
 		return n
 	})
 	return names
+}
+
+// nameOf is what people call a provider, which a section has under a key.
+func (s *sharer) nameOf(section, key string) string {
+	if p := s.ProxyProvider(key); p != nil && section == "proxy-providers" {
+		return p.Name
+	}
+	if p := s.RuleProvider(key); p != nil && section == "rule-providers" {
+		return p.Name
+	}
+	return key
 }
 
 // origin are the settings of a provider that say where its nodes come from,
@@ -416,8 +437,8 @@ type naming struct {
 }
 
 // eachNaming goes through all that names an outbound but the rules.
-func eachNaming(root *yaml.Node, fn func(naming)) {
-	for key, value := range tree.Pairs(root) {
+func (s *sharer) eachNaming(fn func(naming)) {
+	for key, value := range tree.Pairs(s.now) {
 		switch key.Value {
 		case "proxy-groups":
 			for _, g := range tree.Items(value) {
@@ -428,9 +449,9 @@ func eachNaming(root *yaml.Node, fn func(naming)) {
 				}
 			}
 		case "proxy-providers", "rule-providers":
-			for name, p := range tree.Pairs(value) {
+			for k, p := range tree.Pairs(value) {
 				way := func(n *yaml.Node, what string) {
-					fn(naming{text: n, name: textOf(n), what: fmt.Sprintf("“%s”的%s“%s”", name.Value, what, textOf(n))})
+					fn(naming{text: n, name: textOf(n), what: fmt.Sprintf("“%s”的%s“%s”", s.nameOf(key.Value, k.Value), what, textOf(n))})
 				}
 				way(tree.Lookup(p, "dialer-proxy"), "前置代理")
 				way(tree.Lookup(tree.Lookup(p, "override"), "dialer-proxy"), "前置代理")
@@ -484,7 +505,7 @@ func (s *sharer) dropNames(own map[string]bool, nodes []string) int {
 	// homes has the same by where it is written.
 	left, homes := map[*yaml.Node]string{}, map[page.Place]string{}
 	var ways []string
-	eachNaming(s.now, func(n naming) {
+	s.eachNaming(func(n naming) {
 		if !gone[n.name] {
 			return
 		}
@@ -549,11 +570,11 @@ func (s *sharer) writeSets(sets map[string]ruleset.Spec) (count int) {
 		if path[0] != "rule-providers" || len(path) != 2 || textOf(tree.Lookup(n, "type")) != "http" {
 			return n
 		}
-		id, ok := ruleset.IDOf(textOf(tree.Lookup(n, "url")))
-		if !ok {
+		url := textOf(tree.Lookup(n, "url"))
+		if _, ok := ruleset.IDOf(url); !ok {
 			return n
 		}
-		set, ok := sets[id]
+		set, ok := sets[url]
 		if !ok {
 			s.check("规则集“" + path[1] + "”不存在，对方需要自己添加")
 			return n
@@ -573,8 +594,7 @@ func (s *sharer) writeSets(sets map[string]ruleset.Spec) (count int) {
 			tree.Set(out, "payload", tree.Texts(set.Lines()))
 			return out
 		}
-		url := withoutLogin(set.URL)
-		if url != set.URL {
+		if url = withoutLogin(set.URL); url != set.URL {
 			s.remove("规则集“" + set.Name + "”的地址（账号和密码）")
 		}
 		out.Style = yaml.FlowStyle

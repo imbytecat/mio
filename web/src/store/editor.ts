@@ -7,7 +7,7 @@ import { api, isCode, draftConflict, errorMessage } from '@/lib/api'
 import { BUILTINS, outboundNames } from '@/lib/config'
 import { downloading, isRead } from '@/lib/library'
 import { queries, queryClient } from '@/lib/query'
-import { pruneRuleSets, ruleSetNamesInUse } from '@/lib/rulesets'
+import { pruneRuleSets, ruleSetsInUse } from '@/lib/rulesets'
 import type { Diagnostic, Inspection, Profile } from '@/lib/types'
 import type { Shared } from '@/lib/yaml/anchors'
 import { type Doc, docOf, edit } from '@/lib/yaml/doc'
@@ -367,7 +367,7 @@ export function setTextFrom(
  */
 export function change(label: string, fn: (doc: Doc, shared: Shared) => void): boolean {
   const next = edit(get().text, (doc, shared) => {
-    const used = ruleSetNamesInUse(doc)
+    const used = ruleSetsInUse(doc)
     fn(doc, shared)
     pruneRuleSets(doc, used)
   })

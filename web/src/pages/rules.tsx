@@ -18,7 +18,7 @@ import { request, useIntentOf } from '@/lib/intent'
 import { useHotkeys } from '@/lib/keys'
 import { queries } from '@/lib/query'
 import { activeRules, allRules, groupsOf, readRules } from '@/lib/rules'
-import { librarySets, setsByName, setsIn } from '@/lib/rulesets'
+import { librarySets, setsByKey, setsIn } from '@/lib/rulesets'
 import { formatCount } from '@/lib/utils'
 import { docOf } from '@/lib/yaml/doc'
 import { useDoc, useEditor, useLocked } from '@/store/editor'
@@ -35,18 +35,18 @@ export function RulesPage() {
   const filterRef = useRef<HTMLInputElement>(null)
 
   /** Finds the rules that use a set, by the name the library gives it. */
-  const showUses = (name: string) => {
-    const set = setsByName(docOf(useEditor.getState().text), library.data).get(name)
-    setFilter(set?.name ?? name)
+  const showUses = (key: string) => {
+    const set = setsByKey(docOf(useEditor.getState().text), library.data).get(key)
+    setFilter(set?.name ?? key)
   }
-  useIntentOf('rule-provider', ({ name }) => showUses(name))
+  useIntentOf('rule-provider', ({ key }) => showUses(key))
   useIntentOf('use-of', ({ id }) => {
-    const [name] = [...librarySets(doc)].find(([, set]) => set === id) ?? []
+    const [key] = [...librarySets(doc)].find(([, set]) => set === id) ?? []
     // Only the version devices get still has it.
-    if (name === undefined) openPublish()
-    else if (allRules(entries).some((r) => setsIn(r.raw).includes(name))) showUses(name)
+    if (key === undefined) openPublish()
+    else if (allRules(entries).some((r) => setsIn(r.raw).includes(key))) showUses(key)
     // It may be what DNS or TUN match on.
-    else showInYaml(mapOf(doc, 'rule-providers')?.get(name, true))
+    else showInYaml(mapOf(doc, 'rule-providers')?.get(key, true))
   })
   // There is nothing to type a rule in then, and it would come as a surprise later.
   useIntentOf('add-rule', () => undefined, locked)

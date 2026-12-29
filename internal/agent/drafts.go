@@ -177,7 +177,7 @@ func changed(now int64) error {
 }
 
 type draftArg struct {
-	Tidy   bool `json:"tidy,omitempty" jsonschema:"设为 true 时，写在草稿里的订阅、节点（也可以是分享链接）和规则集会移到节点库和规则库，草稿改为引用它们，proxies 中的节点归入一个以配置命名的新来源。正文会因此改变，继续修改前请重新读取"`
+	Tidy   bool `json:"tidy,omitempty" jsonschema:"设为 true 时，写在草稿里的订阅、节点（也可以是分享链接）和规则集会移到节点库和规则库，草稿改为引用它们，proxies 中的节点归入一个以配置命名的新来源。来源和规则集的键名含有中文等字符时，会改为它们的 ID。正文会因此改变，继续修改前请重新读取"`
 	DryRun bool `json:"dry_run,omitempty" jsonschema:"设为 true 时只检查，不保存，草稿、节点库和规则库都不变"`
 }
 
@@ -214,10 +214,18 @@ type tidied struct {
 	Sources  []movedEntry `json:"sources,omitempty"`
 	RuleSets []movedEntry `json:"rule_sets,omitempty"`
 	Removed  []string     `json:"removed,omitempty"`
+	// Keys are those that could be no IDs.
+	Keys []changedKey `json:"changed_keys,omitempty"`
+}
+
+type changedKey struct {
+	From string `json:"from"`
+	To   string `json:"to"`
 }
 
 // movedEntry is what something in a draft became.
 type movedEntry struct {
+	ID   string `json:"id"`
 	Name string `json:"name"`
 	// Ref is missing for what a dry run would add.
 	Ref string `json:"ref,omitempty"`
@@ -232,18 +240,19 @@ func tidiedOf(text string, moved *v1.AdoptResponse) *tidied {
 	}
 	list := func(m *v1.Moved, ref func(string) string) (out []movedEntry) {
 		for _, e := range m.Created {
-			added := movedEntry{Name: e.Name, New: true}
+			added := movedEntry{ID: e.Key, Name: e.Name, New: true}
 			if e.Id != "" {
 				added.Ref = ref(e.Id)
 			}
 			out = append(out, added)
 		}
 		for _, e := range m.Reused {
-			out = append(out, movedEntry{Name: e.Name, Ref: ref(e.Id)})
+			out = append(out, movedEntry{ID: e.Key, Name: e.Name, Ref: ref(e.Id)})
 		}
 		return out
 	}
-	return &tidied{list(moved.Sources, source.Ref), list(moved.RuleSets, ruleset.Ref), moved.Removed}
+	return &tidied{list(moved.Sources, source.Ref), list(moved.RuleSets, ruleset.Ref), moved.Removed,
+		mapSlice(moved.Rekeyed, func(r *v1.AdoptResponse_Rekeyed) changedKey { return changedKey{r.From, r.To} })}
 }
 
 const (

@@ -69,7 +69,7 @@ type setPart struct {
 func newSetWriter(d *device) *setWriter {
 	w := &setWriter{d: d, providers: tree.NewMapping(), sets: map[string]*writtenSet{}, names: map[string]string{}, used: node.Names{}}
 	for _, p := range d.RuleProviders {
-		w.names[p.Name] = w.used.Own(inFile.Replace(p.Name))
+		w.names[p.Key] = w.used.Own(inFile.Replace(p.Key))
 	}
 	return w
 }
@@ -93,7 +93,7 @@ func (w *setWriter) set(name string) *writtenSet {
 	}
 	set, err := w.d.src.RuleSet(*provider)
 	if err != nil {
-		w.fail(fmt.Errorf("规则集“%s”%v", name, err))
+		w.fail(fmt.Errorf("规则集“%s”%v", provider.Name, err))
 		return out
 	}
 	out.rules = set.Rules
@@ -139,9 +139,9 @@ func (w *setWriter) fail(err error) {
 // partName is a name for one more part of a set.
 func (w *setWriter) partName(s *writtenSet, kind string) string {
 	if kind == ofAddresses {
-		return w.used.Own(s.name + " · IP")
+		return w.used.Own(s.name + "-ip")
 	}
-	return w.used.Own(s.name + " · 其他")
+	return w.used.Own(s.name + "-other")
 }
 
 // setEntry is a rule as an entry of the kind of set it fits best. A set of

@@ -247,7 +247,7 @@ func flattenedGroups(t *testing.T) []byte {
 		if err != nil {
 			t.Fatal(err)
 		}
-		library[p.Name] = node.Kept(outcomes)
+		library[p.Key] = node.Kept(outcomes)
 	}
 	start, end := strings.Index(providerGroups, "proxy-providers:"), strings.Index(providerGroups, "proxy-groups:")
 	text := providerGroups[:start] + "proxy-providers:\n  subA: {type: http, url: mio://sources/subA}\n  subB: {type: http, url: mio://sources/subB}\n" + providerGroups[end:]

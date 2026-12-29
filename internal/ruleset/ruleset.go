@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/imbytecat/mio/internal/download"
+	"github.com/imbytecat/mio/internal/ident"
 	"github.com/imbytecat/mio/internal/rule"
 )
 
@@ -37,8 +38,10 @@ const (
 	Manual Kind = "manual"
 )
 
-// Spec is everything about a set but its identity.
+// Spec is everything about a set but its address.
 type Spec struct {
+	// Key is the ID configs have it under, see internal/ident.
+	Key  string `json:"key"`
 	Name string `json:"name"`
 	Kind Kind   `json:"kind"`
 	// Note says what the set is for.
@@ -68,6 +71,7 @@ func (s Spec) MaxAge() time.Duration {
 
 // Clean trims what people type around values.
 func (s *Spec) Clean() {
+	s.Key = strings.TrimSpace(s.Key)
 	s.Name = strings.TrimSpace(s.Name)
 	s.Note = strings.TrimSpace(s.Note)
 	s.URL = strings.TrimSpace(s.URL)
@@ -88,6 +92,15 @@ func cleanText(text string) string {
 	return strings.Trim(strings.Join(lines, "\n"), "\n")
 }
 
+// Keyed is the spec with an ID, and which one that is. When it has none, it gets
+// the wanted one if it can be, or one that is made up.
+func (s Spec) Keyed(taken func(string) bool, wanted string) (Spec, string) {
+	if s.Key == "" {
+		s.Key = ident.New(taken, wanted, s.Name, ident.File(s.URL), "rules")
+	}
+	return s, s.Key
+}
+
 // Validate reports the first problem of a cleaned spec.
 func (s Spec) Validate() error {
 	switch {
@@ -95,9 +108,9 @@ func (s Spec) Validate() error {
 		return errors.New("请填写名称")
 	case len([]rune(s.Name)) > 64:
 		return errors.New("名称不能超过 64 个字符")
-	case strings.Contains(s.Name, ","):
-		// Rules name the set between commas.
-		return errors.New("名称不能包含英文逗号")
+	}
+	if err := ident.Check(s.Key); err != nil {
+		return err
 	}
 	switch s.Kind {
 	case Remote:

@@ -42,9 +42,9 @@ func (d *checker) mentions() {
 		}
 	})
 	for _, p := range d.c.ProxyProviders {
-		for _, n := range d.c.Nodes[p.Name] {
+		for _, n := range d.c.Nodes[p.Key] {
 			if name := node.Str(n.node["target-sub-rule"]); name != "" && d.c.subRule(name) == nil {
-				d.add("warning", p.Line, fmt.Sprintf("来源“%s”的节点“%s”指定的子规则“%s”不存在，会改用普通规则", p.Name, n.As, name), "proxy-providers", p.Name)
+				d.add("warning", p.Line, fmt.Sprintf("来源“%s”的节点“%s”指定的子规则“%s”不存在，会改用普通规则", p.Name, n.As, name), "proxy-providers", p.Key)
 			}
 		}
 	}
@@ -63,9 +63,9 @@ func (d *checker) setting(name string, line int, where string, addresses bool, p
 		return // The library says so.
 	}
 	if addresses && !set.HasAddresses() {
-		d.add("warning", line, fmt.Sprintf("%s：规则集“%s”不包含 IP 网段，在这里不起作用", where, name), path...)
+		d.add("warning", line, fmt.Sprintf("%s：规则集“%s”不包含 IP 网段，在这里不起作用", where, p.Name), path...)
 	} else if !addresses && set.OnlyAddresses() {
-		d.add("warning", line, fmt.Sprintf("%s：规则集“%s”只包含 IP 地址，不会匹配任何域名", where, name), path...)
+		d.add("warning", line, fmt.Sprintf("%s：规则集“%s”只包含 IP 地址，不会匹配任何域名", where, p.Name), path...)
 	}
 }
 

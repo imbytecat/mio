@@ -117,10 +117,10 @@ proxy-groups:
   - {name: 空}
 `
     const all = (doc: Parameters<typeof findNamed>[0]) =>
-      ['机场', '家']
-        .map((name) => findKeyed(doc, 'proxy-providers', name)!)
-        .concat(['选择', '空'].map((name) => findNamed(doc, 'proxy-groups', name)!))
-        .map(({ node }) => node)
+      [
+        ...['机场', '家'].map((key) => findKeyed(doc, 'proxy-providers', key)!),
+        ...['选择', '空'].map((name) => findNamed(doc, 'proxy-groups', name)!),
+      ].map(({ node }) => node)
     const off = edit(text, (doc) => all(doc).forEach((node) => setOff(node, true)))!
     expect(off).toBe(`proxy-providers:
   机场: {type: http, url: mio://sources/a, disabled: true, filter: 香港}

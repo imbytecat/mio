@@ -24,12 +24,11 @@ import { Badge } from '@/components/ui/misc'
 import { api, errorMessage, mayPass } from '@/lib/api'
 import { complain } from '@/lib/complain'
 import { DATABASES } from '@/lib/geo'
-import { cacheOf, isHTTP, OUTDATED, type Cache } from '@/lib/library'
+import { cacheOf, isHTTP, OUTDATED, parseURL, type Cache } from '@/lib/library'
 import { queryClient } from '@/lib/query'
 import type { GeoDatabase } from '@/lib/types'
 import { formatBytes, timeAgo } from '@/lib/utils'
 
-import { parseURL } from './model'
 import { Origin } from './origin'
 
 const geoKey = ['geo'] as const

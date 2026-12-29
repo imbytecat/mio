@@ -17,9 +17,10 @@ import { complain } from '@/lib/complain'
 import { downloading, isHTTP, usedBy, withInterval } from '@/lib/library'
 import { isPasted, takeLines } from '@/lib/pasted'
 import { queries } from '@/lib/query'
-import type { Source, SourceKind } from '@/lib/types'
+import type { Source, SourceSpec } from '@/lib/types'
 import { formatCount } from '@/lib/utils'
 
+import { IDField } from './id-field'
 import {
   alone,
   alters,
@@ -30,6 +31,7 @@ import {
   draftOf,
   edited,
   formOf,
+  idFor,
   INTERVALS,
   named,
   newDraft,
@@ -54,7 +56,7 @@ import { NodesPreview, PreviewLine, usePreview } from './preview'
 import { QuickImport } from './quick-import'
 import { DownloadFold, ProcessingFolds } from './source-fields'
 import { downloadHint } from './subscription'
-import { libraryChanged, saveEntry } from './use-library'
+import { libraryChanged, saveEntry, savingID, takenPart } from './use-library'
 import { useSwitches } from './use-switches'
 
 /**
@@ -92,11 +94,12 @@ function unreadable(err: unknown): RuleErrors {
 }
 
 /** Why the server did not save a spec, for the field to put right; nothing when that is no fault of it. */
-function refusal(err: unknown, kind: SourceKind): Errors {
-  if (isCode(err, Code.AlreadyExists)) return { name: errorMessage(err) }
+async function refusal(err: unknown, id: string | undefined, spec: SourceSpec): Promise<Errors> {
+  if (isCode(err, Code.AlreadyExists))
+    return { [await takenPart(queries.sources, id, spec.key)]: errorMessage(err) }
   if (!isCode(err, Code.InvalidArgument) || invalidRule(err)) return unreadable(err)
   // The form checks everything else itself.
-  return { [kind === 'subscription' ? 'url' : 'nodes']: errorMessage(err) }
+  return { [spec.kind === 'subscription' ? 'url' : 'nodes']: errorMessage(err) }
 }
 
 /** What is filled in, on top of what the form starts from. */
@@ -182,9 +185,10 @@ export function SourceSheet({
     setEntry((e) => ({ edits: { ...e.edits, nodes: next(e.edits.nodes ?? initial.nodes) } }))
 
   const others = useMemo(
-    () => (library.data ?? []).filter((s) => s.id !== source?.id).map((s) => s.name),
+    () => (library.data ?? []).filter((s) => s.id !== source?.id),
     [library.data, source],
   )
+  const names = useMemo(() => others.map((s) => s.name), [others])
   const sets = (library.data ?? []).filter((s) => s.kind === 'nodes')
   const set = source || subscription ? undefined : sets.find((s) => s.id === into)
   // A node on its own shares its name with the source it becomes, unless it goes into a set.
@@ -200,8 +204,8 @@ export function SourceSheet({
       draft &&
       (draft.text === unfit?.text
         ? unfit.mistake
-        : checkDraft(draft, beside, single && !set ? others : [])),
-    [draft, unfit, beside, single, set, others],
+        : checkDraft(draft, beside, single && !set ? names : [])),
+    [draft, unfit, beside, single, set, names],
   )
   const nodes = useMemo(() => withDraft(listed, draft, check), [listed, draft, check])
   const unnamed = edits.name === undefined && (!saved || alone(saved))
@@ -211,8 +215,8 @@ export function SourceSheet({
     // What was typed for a node on its own stays, also when it is taken.
     if (single) return { ...form, name: nodes[0]?.summary.name ?? '' }
     // In a set, a node keeps its name whatever sources there are.
-    return named(form, set ? [] : others)
-  }, [initial, edits, nodes, unnamed, single, set, others])
+    return named(form, set ? [] : names)
+  }, [initial, edits, nodes, unnamed, single, set, names])
 
   // Share links have to be recognised before there is anything to save.
   const chosen = saved !== null || mode !== 'import' || listed.length > 0 || draft !== null
@@ -225,10 +229,7 @@ export function SourceSheet({
 
   // A subscription says what it is called once it is there.
   const title = subscription && unnamed ? preview.data?.title : undefined
-  const form = useMemo(
-    () => (title ? named(filled, others, title) : filled),
-    [filled, others, title],
-  )
+  const form = useMemo(() => (title ? named(filled, names, title) : filled), [filled, names, title])
   const spec = specOf(form)
   // Nodes that are written here are switched off where they are.
   const { switches, byName } = useSwitches(preview.nodes, form.excludeFilter, (excludeFilter) =>
@@ -241,7 +242,7 @@ export function SourceSheet({
   if (!more && advice && advice.includes('下载设置')) setMore(true)
 
   const problems = validateForm(form, others)
-  // A set of the library has a name and settings of its own.
+  // A set of the library has a name, an ID and settings of its own.
   const errors: Errors = set ? (problems.nodes ? { nodes: problems.nodes } : {}) : problems
   const mistake = check && 'error' in check ? check : undefined
   if (mistake) {
@@ -306,13 +307,15 @@ export function SourceSheet({
       }
       if (!source || !saved) return api.createSource(spec)
       if (JSON.stringify(spec) === JSON.stringify(specOf(saved))) return source
-      return saveEntry(queries.sources, source, (now) => api.updateSource(now.id, now.rev, spec))
+      const save = () =>
+        saveEntry(queries.sources, source, (now) => api.updateSource(now.id, now.rev, spec))
+      return spec.key && spec.key !== saved.key ? savingID(save) : save()
     },
     onSuccess: (result) => {
       if (result) libraryChanged('sources')
     },
-    onError: (err) => {
-      const at = reopen(err) ? {} : refusal(err, form.kind)
+    onError: async (err) => {
+      const at = reopen(err) ? {} : await refusal(err, source?.id, spec)
       setDenied(at)
       if (invalidNode(err) || Object.keys(at).length > 0) refuse()
       else complain(err)
@@ -365,6 +368,21 @@ export function SourceSheet({
   // A new subscription needs its address first.
   const described = mode !== 'manual' && !set && (saved || (subscription ? ready : chosen))
   const all = saved !== null || more
+  const id = !set && (
+    <IDField
+      value={edits.key}
+      usual={
+        saved?.key ??
+        idFor(
+          form,
+          others.map((s) => s.key),
+        )
+      }
+      error={errors.key}
+      used={source !== null && source.users.length > 0}
+      onChange={(key) => change({ key })}
+    />
+  )
   const fields = (
     <form
       ref={around}
@@ -467,10 +485,14 @@ export function SourceSheet({
           />
         </Field>
       )}
+      {single && id}
       {described && (
-        <Field label="名称" error={shown.name}>
-          <Input value={form.name} onChange={(e) => change({ name: e.target.value })} />
-        </Field>
+        <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 sm:gap-4">
+          <Field label="名称" error={shown.name}>
+            <Input value={form.name} onChange={(e) => change({ name: e.target.value })} />
+          </Field>
+          {id}
+        </div>
       )}
       {described && !all && (
         <Button

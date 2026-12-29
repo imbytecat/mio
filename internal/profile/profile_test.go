@@ -128,7 +128,7 @@ func placed(c *Config, sources map[string][]node.Node) (*Placed, error) {
 		if err != nil {
 			return nil, err
 		}
-		nodes[p.Name] = node.Given(outcomes)
+		nodes[p.Key] = node.Given(outcomes)
 	}
 	return c.Place(nodes), nil
 }
@@ -522,6 +522,38 @@ rule-providers:
 	l := &library{}
 	if adoptText(t, l, text); l.sets[0].Spec.Text != "a.test\n1_000\n2024-01-01" || l.sources[0].Spec.Header["X-Key"][0] != "1_000" {
 		t.Errorf("in the library: %+v %+v", l.sets[0].Spec, l.sources[0].Spec)
+	}
+}
+
+// The library has the last word on what people call something. Those with one
+// name are told apart by their keys.
+func TestNamed(t *testing.T) {
+	c := mustParse(t, `proxy-providers:
+  airport: {type: http, url: mio://sources/n1}
+  airport-hk: {type: http, url: mio://sources/n1, name: 香港}
+  old: {type: http, url: mio://sources/gone, name: 旧的}
+  slot: {type: http, url: mio://sources/}
+rule-providers:
+  ads: {type: http, url: mio://rulesets/s1, name: 去广告}
+  cn: {type: http, url: "https://cn.test/cn.yaml", name: 中国}
+  中国: {type: http, url: "https://cn.test/cn.mrs"}
+`)
+	var sources, sets []string
+	named := c.Named(map[string]string{"mio://sources/n1": "机场"}, map[string]string{"mio://rulesets/s1": "广告"})
+	for _, p := range named.ProxyProviders {
+		sources = append(sources, p.Name)
+	}
+	for _, p := range named.RuleProviders {
+		sets = append(sets, p.Name)
+	}
+	if want := []string{"机场（airport）", "机场（airport-hk）", "旧的", "slot"}; !slices.Equal(sources, want) {
+		t.Errorf("sources are called %q, want %q", sources, want)
+	}
+	if want := []string{"广告", "中国（cn）", "中国"}; !slices.Equal(sets, want) {
+		t.Errorf("rule sets are called %q, want %q", sets, want)
+	}
+	if c.ProxyProviders[2].Name != "旧的" || c.RuleProviders[0].Name != "去广告" {
+		t.Errorf("the config itself is another one: %+v, %+v", c.ProxyProviders, c.RuleProviders)
 	}
 }
 
@@ -1337,7 +1369,7 @@ func TestParseDestination(t *testing.T) {
 
 // The tester says which entry of a rule set a connection meets.
 func TestResolveInSets(t *testing.T) {
-	c := &Config{Rules: []Rule{parseRule("RULE-SET,x,DIRECT")}, RuleProviders: []RuleProvider{{Name: "x"}}}
+	c := &Config{Rules: []Rule{parseRule("RULE-SET,x,DIRECT")}, RuleProviders: []RuleProvider{{Key: "x"}}}
 	entryFor := func(set *ruleset.Set, target string) string {
 		host, ip, port, err := ParseDestination(target)
 		if err != nil {
@@ -1388,7 +1420,7 @@ func TestResolveInSets(t *testing.T) {
 
 // A set compared with the source still has the names asked for in it.
 func TestResolveSourceSets(t *testing.T) {
-	c := &Config{Rules: []Rule{parseRule("RULE-SET,x,DIRECT,src")}, RuleProviders: []RuleProvider{{Name: "x"}}}
+	c := &Config{Rules: []Rule{parseRule("RULE-SET,x,DIRECT,src")}, RuleProviders: []RuleProvider{{Key: "x"}}}
 	set := ruleset.ReadLines([]string{"DOMAIN,a.test", "IP-CIDR,10.0.0.0/8", "SRC-IP-CIDR,9.0.0.0/8"})
 	src := Sources{RuleSet: func(RuleProvider) (*ruleset.Set, error) { return set, nil }}
 	for target, want := range map[string]string{"a.test": "DOMAIN,a.test", "9.9.9.9": "SRC-IP-CIDR,9.0.0.0/8", "b.test": "", "10.0.0.1": ""} {
@@ -1430,7 +1462,7 @@ var testNodes = map[string][]node.Node{
 
 var testSources = Sources{
 	RuleSet: func(p RuleProvider) (*ruleset.Set, error) {
-		if p.Name == "ads" {
+		if p.Key == "ads" {
 			// A Surge DOMAIN-SET: ".ads.test" includes ads.test.
 			return ruleset.Read([]byte(".ads.test\nads.example\n"))
 		}

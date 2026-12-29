@@ -63,11 +63,11 @@ describe('intentFor', () => {
     expect(intentFor({ path: ['proxies', 2] })).toEqual({ kind: 'proxy', name: '' })
     expect(intentFor({ path: ['proxy-providers', 'sub', 'url'] })).toEqual({
       kind: 'proxy-provider',
-      name: 'sub',
+      key: 'sub',
     })
     expect(intentFor({ path: ['rule-providers', 'ads'] })).toEqual({
       kind: 'rule-provider',
-      name: 'ads',
+      key: 'ads',
     })
     expect(intentFor({ path: ['rules', 1, 'rules', 0] })).toEqual({
       kind: 'rule',

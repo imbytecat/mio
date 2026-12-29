@@ -9,35 +9,32 @@ import {
   forcedText,
   incomplete,
   namingText,
+  nowOf,
   processingOf,
-  providersOf,
   RULE_FIELDS,
   SETTABLE,
-  sourceNameProblem,
   type Provider,
   type RuleErrors,
 } from '@/components/library/model'
 import { NodeComparison } from '@/components/library/node-comparison'
 import { FilterFields, ForcedSettings, NamingFields } from '@/components/library/processing'
+import { useProviders } from '@/components/library/use-providers'
 import { useSwitches } from '@/components/library/use-switches'
 import { keyOfProblem, ruleError, useFilterText } from '@/components/node-filter'
 import { OutboundPicker } from '@/components/outbound-picker'
 import { Button } from '@/components/ui/button'
 import { confirmLeave, guarded } from '@/components/ui/confirm'
 import { Cancel, SheetContent, SheetLayout } from '@/components/ui/dialog'
-import { Field } from '@/components/ui/field'
 import { Fold } from '@/components/ui/fold'
-import { Input } from '@/components/ui/input'
 import { Panes, WIDE } from '@/components/ui/panes'
 import { errorMessage } from '@/lib/api'
 import { isOff } from '@/lib/config'
 import { downloading, isAbsence } from '@/lib/library'
 import { queries } from '@/lib/query'
-import { renameProvider } from '@/lib/refs'
 import type { PreviewNode, Source } from '@/lib/types'
 import { useLast } from '@/lib/use-last'
 import { edit } from '@/lib/yaml/doc'
-import { change, diagnosticsAt, shownText, useDiagnostics, useDoc, useEditor } from '@/store/editor'
+import { change, diagnosticsAt, shownText, useDiagnostics, useEditor } from '@/store/editor'
 import { usePreview } from '@/store/inspect'
 
 import { refinement, setRefinement, type RefinementEdits } from './refinement'
@@ -65,56 +62,41 @@ function Given({ source, onEdit }: { source: Source; onEdit: () => void }) {
   )
 }
 
-interface Props {
-  /** Opens at its name. */
-  naming: boolean
-  onEditSource: (source: Source) => void
-  onDone: () => void
-}
-
 /** What a profile sets for a source itself, with what comes of its nodes. */
-export function RefineSheet({ name, ...props }: Props & { name: string }) {
-  const doc = useDoc()
-  const now = useMemo(() => providersOf(doc).find((p) => p.name === name), [doc, name])
-  // The sheet still shows it while it closes, whatever it is called by then.
-  const provider = useLast(now)
-  return provider && <Settings provider={provider} {...props} />
-}
-
-function Settings({
-  provider,
-  naming,
+export function RefineSheet({
+  provider: opened,
   onEditSource,
   onDone,
-}: Props & {
+}: {
   provider: Provider
+  onEditSource: (source: Source) => void
+  onDone: () => void
 }) {
-  const { name, node } = provider
-  const doc = useDoc()
+  const providers = useProviders()
+  // The sheet still shows it while it closes, gone or not.
+  const provider = useLast(nowOf(providers, opened)) ?? opened
+  const { key, name, node } = provider
   const text = useEditor(shownText)
   const profile = useEditor((s) => s.name)
   const library = useQuery(queries.sources)
   const source = library.data?.find((s) => s.id === provider.id)
-  const [typed, setTyped] = useState(name)
-  const called = typed.trim()
-  const nameProblem = sourceNameProblem(doc, called, name)
   // Only what is changed here is written, so what others change meanwhile stays.
   const [edits, setEdits] = useState<RefinementEdits>({})
   const form = useMemo(() => edited(refinement(provider), edits), [provider, edits])
   const put = (next: RefinementEdits) => setEdits((was) => edited(was, next))
-  const unsaved = () => typed !== name || alters(refinement(provider), edits)
+  const unsaved = () => alters(refinement(provider), edits)
 
-  const next = useMemo(() => edit(text, (d) => setRefinement(d, name, edits)), [text, name, edits])
-  const preview = usePreview(next, name)
+  const next = useMemo(() => edit(text, (d) => setRefinement(d, key, edits)), [text, key, edits])
+  const preview = usePreview(next, key)
   const { data, settled } = preview
-  const state = data?.providers[name]
+  const state = data?.providers[key]
   // Why there are no nodes is told beside where they would be, and is no
   // fault of what is set here.
-  const problems = diagnosticsAt(data?.diagnostics ?? [], 'proxy-providers', name).filter(
+  const problems = diagnosticsAt(data?.diagnostics ?? [], 'proxy-providers', key).filter(
     (d) => !isAbsence(d),
   )
   const errors: RuleErrors = Object.fromEntries(
-    Object.entries(RULE_FIELDS).map(([key, field]) => [field, ruleError(problems, key)]),
+    Object.entries(RULE_FIELDS).map(([setting, field]) => [field, ruleError(problems, setting)]),
   )
   const broken = Object.values(errors).find((error) => error !== undefined)
   // The rest has no field of its own.
@@ -122,7 +104,7 @@ function Settings({
   const error = preview.error ? errorMessage(preview.error) : data?.error?.message
   const message = error ?? broken ?? state?.error
   // What was wrong before and has no field here keeps nobody from saving.
-  const before = diagnosticsAt(useDiagnostics(), 'proxy-providers', name).map((d) => d.message)
+  const before = diagnosticsAt(useDiagnostics(), 'proxy-providers', key).map((d) => d.message)
   const wrong =
     Boolean(error) ||
     problems.some((d) => d.level === 'error' && !(others.includes(d) && before.includes(d.message)))
@@ -134,14 +116,9 @@ function Settings({
     put({ excludeFilter }),
   )
 
-  const blocked = !next || nameProblem !== null || incomplete(form.renames) || (settled && wrong)
+  const blocked = !next || incomplete(form.renames) || (settled && wrong)
   const save = () => {
-    const label = called === name ? `修改“${name}”的单独设置` : `来源“${name}”重命名为“${called}”`
-    const saved = change(label, (d, shared) => {
-      setRefinement(d, name, edits)
-      if (called !== name) renameProvider(d, shared, name, called)
-    })
-    if (saved) onDone()
+    if (change(`修改“${name}”的单独设置`, (d) => setRefinement(d, key, edits))) onDone()
   }
   const editSource = async (source: Source) => {
     if (!unsaved() || (await confirmLeave())) onEditSource(source)
@@ -199,29 +176,6 @@ function Settings({
             }}
           >
             {others.length > 0 && <ProblemNotice problems={others} />}
-            <Field
-              label="名称"
-              error={nameProblem}
-              aside={
-                source &&
-                source.name !== called && (
-                  <button
-                    type="button"
-                    className="min-w-0 truncate text-xs text-brand hover:underline"
-                    onClick={() => setTyped(source.name)}
-                  >
-                    改用节点库的名称“{source.name}”
-                  </button>
-                )
-              }
-            >
-              <Input
-                value={typed}
-                autoFocus={naming}
-                onFocus={(e) => naming && e.target.select()}
-                onChange={(e) => setTyped(e.target.value)}
-              />
-            </Field>
             {source && <Given source={source} onEdit={() => void editSource(source)} />}
             <FilterFields
               value={form}
@@ -241,7 +195,7 @@ function Settings({
                   value={form.dialer}
                   onChange={(dialer) => put({ dialer })}
                   include={['groups', 'proxies']}
-                  exclude={nodesOf(name)}
+                  exclude={nodesOf(key)}
                   clearable
                   placeholder="不使用"
                 />

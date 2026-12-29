@@ -31,13 +31,13 @@ func ruleSpec(in *v1.RuleSetSpec) (ruleset.Spec, error) {
 	if !ok {
 		return ruleset.Spec{}, badRequest("请选择规则集来源类型")
 	}
-	spec := ruleset.Spec{Name: in.Name, Kind: kind, Note: in.Note, URL: in.Url, Interval: int(in.IntervalSeconds), Text: in.Text}
+	spec := ruleset.Spec{Key: in.Key, Name: in.Name, Kind: kind, Note: in.Note, URL: in.Url, Interval: int(in.IntervalSeconds), Text: in.Text}
 	spec.Clean()
 	return spec, nil
 }
 
 func ruleSpecMessage(in ruleset.Spec) *v1.RuleSetSpec {
-	return &v1.RuleSetSpec{Name: in.Name, Kind: ruleKinds[in.Kind], Note: in.Note, Url: in.URL, IntervalSeconds: int32(in.Interval), Text: in.Text}
+	return &v1.RuleSetSpec{Key: in.Key, Name: in.Name, Kind: ruleKinds[in.Kind], Note: in.Note, Url: in.URL, IntervalSeconds: int32(in.Interval), Text: in.Text}
 }
 
 // logRuleSet names a set in log attributes, without its address.
@@ -76,10 +76,11 @@ func (s *Server) ListRuleSets(context.Context, *v1.ListRuleSetsRequest) (*v1.Lis
 	return &v1.ListRuleSetsResponse{RuleSets: mapSlice(list, func(set *library.RuleSet) *v1.RuleSet { return s.ruleSetMessage(set, users) })}, nil
 }
 
-// addRuleSet adds a rule set to the library, or to a plan.
-func (s *Server) addRuleSet(ctx context.Context, to *library.Library, spec ruleset.Spec) (*library.RuleSet, error) {
+// addRuleSet adds a rule set to the library, or to a plan. key is the one it gets
+// if it has none and this can be one.
+func (s *Server) addRuleSet(ctx context.Context, to *library.Library, spec ruleset.Spec, key string) (*library.RuleSet, error) {
 	spec.Outside = outside(ctx, spec.URL, "", false)
-	set, err := to.RuleSets.Add(spec)
+	set, err := to.RuleSets.Add(spec, key)
 	if err == nil && to == s.library {
 		slog.Info("已添加规则集", logRuleSet(set)...)
 	}
@@ -93,9 +94,10 @@ func (s *Server) CreateRuleSet(ctx context.Context, req *v1.CreateRuleSetRequest
 	}
 	if req.ValidateOnly {
 		spec.Outside = outside(ctx, spec.URL, "", false)
-		return &v1.CreateRuleSetResponse{}, s.library.RuleSets.Try(ctx, "", 0, spec)
+		spec, err := s.library.RuleSets.Try(ctx, "", 0, spec)
+		return &v1.CreateRuleSetResponse{RuleSet: &v1.RuleSet{Spec: ruleSpecMessage(spec)}}, err
 	}
-	set, err := s.addRuleSet(ctx, s.library, spec)
+	set, err := s.addRuleSet(ctx, s.library, spec, "")
 	if err != nil {
 		return nil, err
 	}
@@ -114,15 +116,19 @@ func (s *Server) UpdateRuleSet(ctx context.Context, req *v1.UpdateRuleSetRequest
 	}
 	spec.Outside = outside(ctx, spec.URL, old.Spec.URL, old.Spec.Outside)
 	if req.ValidateOnly {
-		return &v1.UpdateRuleSetResponse{}, s.library.RuleSets.Try(ctx, old.ID, req.Rev, spec)
+		spec, err := s.library.RuleSets.Try(ctx, old.ID, req.Rev, spec)
+		return &v1.UpdateRuleSetResponse{RuleSet: &v1.RuleSet{Spec: ruleSpecMessage(spec)}}, err
 	}
 	set, err := s.library.RuleSets.Update(ctx, old.ID, req.Rev, spec)
 	if err != nil {
 		return nil, err
 	}
 	attrs := logRuleSet(set)
-	if old.Spec.Name != spec.Name {
+	if old.Spec.Name != set.Spec.Name {
 		attrs = append(attrs, "was", old.Spec.Name)
+	}
+	if old.Spec.Key != set.Spec.Key {
+		attrs = append(attrs, "key", set.Spec.Key, "key_was", old.Spec.Key)
 	}
 	slog.Info("已修改规则集", attrs...)
 	view, err := s.ruleSetView(set)

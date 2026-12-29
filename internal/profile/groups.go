@@ -87,7 +87,7 @@ func (c *Config) on() *Config {
 
 // stops reports whether devices get no node of a provider, whatever it has.
 func (p *Placed) stops(of ProxyProvider) bool {
-	return of.Disabled || slices.Contains(p.stopped, of.Name)
+	return of.Disabled || slices.Contains(p.stopped, of.Key)
 }
 
 // name gives every node of the providers the name devices know it by,
@@ -112,17 +112,17 @@ func (c *Placed) name(nodes map[string][]node.Node) {
 	}
 	c.Nodes, c.Off = map[string][]ProviderNode{}, map[string][]ProviderNode{}
 	for _, p := range c.whole.ProxyProviders {
-		_, known := nodes[p.Name]
+		_, known := nodes[p.Key]
 		if !p.Disabled && (known || c.stops(p)) {
-			c.Nodes[p.Name] = []ProviderNode{}
+			c.Nodes[p.Key] = []ProviderNode{}
 		}
 		if known {
-			c.Off[p.Name] = []ProviderNode{}
+			c.Off[p.Key] = []ProviderNode{}
 		}
 	}
 	for _, left := range []bool{false, true} {
 		for _, p := range c.whole.ProxyProviders {
-			for i, n := range nodes[p.Name] {
+			for i, n := range nodes[p.Key] {
 				if node.LeftOut(n) != left {
 					continue
 				}
@@ -132,7 +132,7 @@ func (c *Placed) name(nodes map[string][]node.Node) {
 				if c.stops(p) || node.Off(n) {
 					to, c.off[d.As] = c.Off, true
 				}
-				to[p.Name] = append(to[p.Name], d)
+				to[p.Key] = append(to[p.Key], d)
 			}
 		}
 	}
@@ -140,7 +140,7 @@ func (c *Placed) name(nodes map[string][]node.Node) {
 	// whatever devices call it. The config says what a whole provider connects
 	// through, and names it as devices do.
 	for _, p := range c.ProxyProviders {
-		own, nodes := map[string]string{}, c.Nodes[p.Name]
+		own, nodes := map[string]string{}, c.Nodes[p.Key]
 		for _, n := range nodes {
 			if _, ok := own[n.Name]; !ok && !fixed[n.Name] {
 				own[n.Name] = n.As
@@ -215,7 +215,7 @@ func (p *Placed) names() func(name string) bool {
 		names[own.Name] = names[own.Name] || own.Err == "" && !own.off()
 	}
 	for _, provider := range p.ProxyProviders {
-		nodes, known := p.Nodes[provider.Name]
+		nodes, known := p.Nodes[provider.Key]
 		open = open || !known
 		for _, n := range nodes {
 			names[n.As] = true
@@ -404,11 +404,11 @@ func (p *Placed) loops(given bool) []Diagnostic {
 		place(own.Name, Diagnostic{Line: own.Line, Path: []any{"proxies", i}})
 	}
 	for _, provider := range p.ProxyProviders {
-		at := Diagnostic{Line: provider.Line, Path: []any{"proxy-providers", provider.Name}}
+		at := Diagnostic{Line: provider.Line, Path: []any{"proxy-providers", provider.Key}}
 		if provider.Dialer != "" {
 			at.Message = "来源“" + provider.Name + "”的节点不能将同一来源的节点设为前置代理"
 		}
-		for _, n := range p.Nodes[provider.Name] {
+		for _, n := range p.Nodes[provider.Key] {
 			place(n.As, at)
 		}
 	}
@@ -462,7 +462,7 @@ func (p *Placed) membersOf(g Group) GroupMembers {
 	if g.All || g.AllProviders {
 		use = nil
 		for _, provider := range p.ProxyProviders {
-			use = append(use, provider.Name)
+			use = append(use, provider.Key)
 		}
 	}
 	for _, name := range use {

@@ -1,4 +1,4 @@
-import { parseURL } from './model'
+import { parseURL } from '@/lib/library'
 
 /** Where a list comes from, for a wide screen. */
 export function Origin({ url }: { url: string }) {

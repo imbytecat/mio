@@ -11,6 +11,7 @@ import (
 	"github.com/imbytecat/mio/internal/auth"
 	"github.com/imbytecat/mio/internal/node"
 	"github.com/imbytecat/mio/internal/profile"
+	"github.com/imbytecat/mio/internal/source"
 )
 
 // report is what is in a config, and what is wrong with it. Only a key that
@@ -391,7 +392,15 @@ func (t *tools) listNodes(ctx context.Context, key auth.MCPKey, in listNodesArg)
 	}
 	// Whoever switched a source off in the config is not told of it as a problem.
 	if c, err := profile.Parse([]byte(of.text)); err == nil {
-		for _, p := range c.ProxyProviders {
+		sources, _, err := t.known(ctx, key)
+		if err != nil {
+			return nodeList{}, err
+		}
+		names := map[string]string{}
+		for _, src := range sources {
+			names[source.Ref(src.Id)] = src.Spec.Name
+		}
+		for _, p := range c.Named(names, nil).ProxyProviders {
 			if p.Disabled {
 				out.Missing = append(out.Missing, "来源“"+p.Name+"”已停用")
 			}

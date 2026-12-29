@@ -347,7 +347,13 @@ func (x *HeaderValues) GetValues() []string {
 }
 
 type SourceSpec struct {
-	state  protoimpl.MessageState   `protogen:"open.v1"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// What configs call it: letters, digits and - _ . @ ! +, for one source only.
+	// One added without gets one that is made of its name or address, and an
+	// update without leaves it as it is. Drafts that call it by the one before
+	// call it by the new one from then on.
+	Key string `protobuf:"bytes,17,opt,name=key,proto3" json:"key,omitempty"`
+	// What people call it.
 	Name   string                   `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	Kind   SourceKind               `protobuf:"varint,2,opt,name=kind,proto3,enum=mio.v1.SourceKind" json:"kind,omitempty"`
 	Url    string                   `protobuf:"bytes,3,opt,name=url,proto3" json:"url,omitempty"`
@@ -402,6 +408,13 @@ func (x *SourceSpec) ProtoReflect() protoreflect.Message {
 // Deprecated: Use SourceSpec.ProtoReflect.Descriptor instead.
 func (*SourceSpec) Descriptor() ([]byte, []int) {
 	return file_mio_v1_source_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *SourceSpec) GetKey() string {
+	if x != nil {
+		return x.Key
+	}
+	return ""
 }
 
 func (x *SourceSpec) GetName() string {
@@ -1187,7 +1200,8 @@ func (x *ListSourcesResponse) GetSources() []*Source {
 type CreateSourceRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Spec  *SourceSpec            `protobuf:"bytes,1,opt,name=spec,proto3" json:"spec,omitempty"`
-	// It only fails where saving would, and returns no source.
+	// It fails where saving would, and saves nothing. The source it returns has
+	// nothing but the spec there would be.
 	ValidateOnly  bool `protobuf:"varint,2,opt,name=validate_only,json=validateOnly,proto3" json:"validate_only,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1287,7 +1301,8 @@ type UpdateSourceRequest struct {
 	Id    string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
 	Rev   int64                  `protobuf:"varint,2,opt,name=rev,proto3" json:"rev,omitempty"`
 	Spec  *SourceSpec            `protobuf:"bytes,3,opt,name=spec,proto3" json:"spec,omitempty"`
-	// It only fails where saving would, and returns no source.
+	// It fails where saving would, and saves nothing. The source it returns has
+	// nothing but the spec there would be.
 	ValidateOnly  bool `protobuf:"varint,4,opt,name=validate_only,json=validateOnly,proto3" json:"validate_only,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1973,9 +1988,10 @@ const file_mio_v1_source_proto_rawDesc = "" +
 	"\apattern\x18\x01 \x01(\tR\apattern\x12\x16\n" +
 	"\x06target\x18\x02 \x01(\tR\x06target\"&\n" +
 	"\fHeaderValues\x12\x16\n" +
-	"\x06values\x18\x01 \x03(\tR\x06values\"\x9d\x05\n" +
+	"\x06values\x18\x01 \x03(\tR\x06values\"\xaf\x05\n" +
 	"\n" +
-	"SourceSpec\x12\x12\n" +
+	"SourceSpec\x12\x10\n" +
+	"\x03key\x18\x11 \x01(\tR\x03key\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12&\n" +
 	"\x04kind\x18\x02 \x01(\x0e2\x12.mio.v1.SourceKindR\x04kind\x12\x10\n" +
 	"\x03url\x18\x03 \x01(\tR\x03url\x126\n" +

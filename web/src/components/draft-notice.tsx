@@ -1,20 +1,26 @@
-import { useMutation } from '@tanstack/react-query'
-import { WandSparklesIcon } from 'lucide-react'
-import type { ReactNode } from 'react'
+import { useMutation, useQuery } from '@tanstack/react-query'
+import { InfoIcon, WandSparklesIcon } from 'lucide-react'
+import { useMemo, type ReactNode } from 'react'
 import { toast } from 'sonner'
 
+import { providersOf } from '@/components/library/model'
 import { libraryChanged } from '@/components/library/use-library'
 import { goTo, LevelIcon } from '@/components/problems'
 import { Button } from '@/components/ui/button'
 import { api } from '@/lib/api'
 import { complain } from '@/lib/complain'
+import { idProblem } from '@/lib/ident'
 import type { Page } from '@/lib/pages'
+import { queries } from '@/lib/query'
+import { librarySets } from '@/lib/rulesets'
 import type { Adoption, Diagnostic, Moved } from '@/lib/types'
-import { cn, quotedFew } from '@/lib/utils'
+import { cn, firstFew, quotedFew } from '@/lib/utils'
 import {
   refreshInspection,
   setTextFrom,
+  undoable,
   useDiagnostics,
+  useDoc,
   useEditor,
   useNothingReadable,
   useSyntaxError,
@@ -100,21 +106,25 @@ const said = (library: string, { created, reused }: Moved): string[] => {
   ]
 }
 
+/** The keys that are others now. */
+const newKeys = ({ rekeyed }: Adoption): string =>
+  firstFew(
+    rekeyed.map(({ from, to }) => `${from} → ${to}`),
+    '个',
+  )
+
 /** What was done, in detail. */
-const summary = ({ sources, ruleSets, removed }: Adoption): string =>
+const summary = (res: Adoption): string =>
   [
-    ...said('节点库', sources),
-    ...said('规则库', ruleSets),
-    ...(removed.length > 0 ? [`去掉了 ${removed.join('、')}`] : []),
+    ...said('节点库', res.sources),
+    ...said('规则库', res.ruleSets),
+    ...(res.removed.length > 0 ? [`去掉了 ${res.removed.join('、')}`] : []),
+    ...(res.rekeyed.length > 0 ? [`键名改用 ID：${newKeys(res)}`] : []),
   ].join('；')
 
-/**
- * Offers to move what does not belong into a profile: nodes and
- * proxy-providers into the node library, rule sets into the rule library. The
- * server does all of it at once.
- */
-function Adoptable({ problems }: { problems: Diagnostic[] }) {
-  const adopt = useMutation({
+/** Has the server tidy the draft, all of it at once, and says so. */
+function useAdopt(label: string, onDone: (res: Adoption) => void) {
+  return useMutation({
     mutationFn: async () => {
       const from = useEditor.getState()
       return { from, res: await api.adopt(from.text, from.name) }
@@ -122,12 +132,21 @@ function Adoptable({ problems }: { problems: Diagnostic[] }) {
     onSuccess: ({ from, res }) => {
       libraryChanged('sources', 'rulesets')
       if (res.text === from.text) toast.warning('没有可以自动整理的内容，请先处理其他问题')
-      else if (setTextFrom(from, res.text, '整理配置'))
-        toast.success('已整理配置', { description: summary(res) })
+      else if (setTextFrom(from, res.text, label)) onDone(res)
       else toast.warning('整理期间配置有修改，请再试一次')
     },
     onError: complain,
   })
+}
+
+/**
+ * Offers to move what does not belong into a profile: nodes and
+ * proxy-providers into the node library, rule sets into the rule library.
+ */
+function Adoptable({ problems }: { problems: Diagnostic[] }) {
+  const adopt = useAdopt('整理配置', (res) =>
+    toast.success('已整理配置', { description: summary(res) }),
+  )
   const moves = new Set(
     Object.entries(MOVES)
       .filter(([key]) => problems.some((d) => d.path[0] === key))
@@ -149,6 +168,44 @@ function Adoptable({ problems }: { problems: Diagnostic[] }) {
 }
 
 /**
+ * Offers to call what the draft has from the library by its IDs, where the key
+ * is still a name, as they were one and the same once.
+ */
+function NamesAsKeys() {
+  const doc = useDoc()
+  const sources = useQuery(queries.sources).data
+  const sets = useQuery(queries.ruleSets).data
+  const keys = useMemo(() => {
+    const known = new Set([...(sources ?? []), ...(sets ?? [])].map(({ id }) => id))
+    return [...providersOf(doc).map(({ key, id }) => [key, id] as const), ...librarySets(doc)]
+      .filter(([key, id]) => id !== null && (!id || known.has(id)) && idProblem(key) !== null)
+      .map(([key]) => key)
+  }, [doc, sources, sets])
+  const adopt = useAdopt('键名改用 ID', (res) =>
+    toast.success('键名已改用 ID', { description: newKeys(res), ...undoable() }),
+  )
+  if (keys.length === 0) return null
+  return (
+    <Notice
+      icon={<InfoIcon className="size-4 shrink-0 text-muted-foreground" />}
+      className="bg-muted/50"
+      action={
+        <Button
+          size="xs"
+          variant="outline"
+          onClick={() => adopt.mutate()}
+          pending={adopt.isPending}
+        >
+          改用 ID
+        </Button>
+      }
+    >
+      {quotedFew(keys, '个')}还在用名称作键名。
+    </Notice>
+  )
+}
+
+/**
  * What keeps a draft from being edited or published as it is, with the way
  * out of it, on top of the pages about the draft.
  */
@@ -159,5 +216,7 @@ export function DraftNotice({ page }: { page: Page }) {
   if (syntax) return page.form ? <Unreadable error={syntax} /> : null
   if (page.apart) return null
   if (unchecked) return <Unchecked reason={unchecked} />
-  return problems.length > 0 && <Adoptable problems={problems} />
+  if (problems.length > 0) return <Adoptable problems={problems} />
+  // Only there are keys to be seen.
+  return page.path === 'yaml' && <NamesAsKeys />
 }

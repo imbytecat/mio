@@ -44,7 +44,8 @@ func TestRuleLibrary(t *testing.T) {
 		want string
 	}{
 		{&v1.RuleSetSpec{Name: "广告", Kind: manualSet, Text: "a.com"}, connect.CodeAlreadyExists, "规则库中已有同名的规则集"},
-		{&v1.RuleSetSpec{Name: "a,b", Kind: manualSet, Text: "a.com"}, connect.CodeInvalidArgument, "英文逗号"},
+		{&v1.RuleSetSpec{Key: cn.Spec.Key, Name: "x", Kind: manualSet, Text: "a.com"}, connect.CodeAlreadyExists, "规则库中已有相同的 ID"},
+		{&v1.RuleSetSpec{Key: "a,b", Name: "x", Kind: manualSet, Text: "a.com"}, connect.CodeInvalidArgument, "ID 只能使用英文字母、数字"},
 		{&v1.RuleSetSpec{Name: "x", Kind: remoteSet, Url: "ftp://x"}, connect.CodeInvalidArgument, "http:// 或 https://"},
 		{&v1.RuleSetSpec{Name: "x", Kind: manualSet, Text: "\n# 空\n"}, connect.CodeInvalidArgument, "没有可以使用的规则"},
 		{&v1.RuleSetSpec{Name: "x", Kind: manualSet, Text: " "}, connect.CodeInvalidArgument, "至少添加一条规则"},
@@ -354,7 +355,7 @@ rules:
 		list[1].Spec.Name != "导入" || list[1].Spec.Kind != nodes || !slices.Equal(list[1].Users, []string{"导入"}) {
 		t.Fatalf("library: %v", list)
 	}
-	for _, want := range []string{"  airport: {type: http, url: " + source.Ref(list[0].Id) + "}\n", "  导入: {type: http, url: " + source.Ref(list[1].Id) + "}\n"} {
+	for _, want := range []string{"  airport: {type: http, url: " + source.Ref(list[0].Id) + "}\n", "  nodes: {type: http, url: " + source.Ref(list[1].Id) + "}\n"} {
 		if !strings.Contains(p.Draft, want) || strings.Contains(p.Draft, "proxies:\n") {
 			t.Errorf("draft lacks %q:\n%s", want, p.Draft)
 		}
@@ -373,7 +374,7 @@ rules:
 		t.Errorf("adopt: %v", adopted)
 	}
 	tpl := f.template("推荐", "recommended", list[0].Id, list[1].Id)
-	for _, want := range []string{"  airport: { type: http, url: " + source.Ref(list[0].Id) + " }\n", "  导入: { type: http, url: " + source.Ref(list[1].Id) + " }\n"} {
+	for _, want := range []string{"  airport: { type: http, url: " + source.Ref(list[0].Id) + " }\n", "  nodes: { type: http, url: " + source.Ref(list[1].Id) + " }\n"} {
 		if !strings.Contains(tpl.Draft, want) {
 			t.Errorf("template lacks %q:\n%s", want, tpl.Draft)
 		}

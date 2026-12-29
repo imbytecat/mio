@@ -3,7 +3,8 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
 
-import { libraryChanged, saveEntry } from '@/components/library/use-library'
+import { IDField } from '@/components/library/id-field'
+import { libraryChanged, saveEntry, savingID, takenPart } from '@/components/library/use-library'
 import { Button } from '@/components/ui/button'
 import { guarded } from '@/components/ui/confirm'
 import { Cancel, SheetContent, SheetLayout, useHold } from '@/components/ui/dialog'
@@ -20,6 +21,7 @@ import { formatCount, uniqueName } from '@/lib/utils'
 
 import {
   formOf,
+  idFor,
   INTERVALS,
   KIND,
   nameFromURL,
@@ -71,10 +73,11 @@ export function RuleSetSheet({
   // The form is about the set as it was then.
   const [set] = useState(target.set)
   const library = useQuery(queries.ruleSets)
-  const taken = useMemo(
-    () => (library.data ?? []).filter((s) => s.id !== set?.id).map((s) => s.name),
+  const others = useMemo(
+    () => (library.data ?? []).filter((s) => s.id !== set?.id),
     [library.data, set],
   )
+  const taken = others.map((s) => s.name)
   const [initial] = useState(() => {
     const f = formOf(set, target.start)
     // A list added by its address is named after it, as typing one does.
@@ -86,10 +89,11 @@ export function RuleSetSheet({
   const [touched, setTouched] = useState(false)
   const { around, refuse } = useRefusal<HTMLFormElement>()
   const [nameTouched, setNameTouched] = useState(Boolean(set || target.start?.name))
+  const [idTouched, setIDTouched] = useState(Boolean(set))
   // What the server did not save it for.
   const [refused, setRefused] = useState<FormErrors>({})
 
-  const problems = validateForm(form, taken)
+  const problems = validateForm(form, others)
   const errors = { ...refused, ...problems }
   const valid = Object.keys(errors).length === 0
   const show = (key: keyof RuleSetForm) => (touched ? errors[key] : undefined)
@@ -120,14 +124,16 @@ export function RuleSetSheet({
       const next = specOf(form)
       if (!set) return api.createRuleSet(next)
       if (JSON.stringify(next) === JSON.stringify(specOf(initial))) return set
-      return saveEntry(queries.ruleSets, set, (now) => api.updateRuleSet(now.id, now.rev, next))
+      const save = () =>
+        saveEntry(queries.ruleSets, set, (now) => api.updateRuleSet(now.id, now.rev, next))
+      return next.key && next.key !== set.key ? savingID(save) : save()
     },
     onSuccess: (saved) => {
       if (saved) libraryChanged('rulesets')
     },
-    onError: (err) => {
+    onError: async (err) => {
       const at = isCode(err, Code.AlreadyExists)
-        ? 'name'
+        ? await takenPart(queries.ruleSets, set?.id, form.key.trim())
         : isCode(err, Code.InvalidArgument) && (remote ? 'url' : 'text')
       if (at) {
         setRefused({ [at]: errorMessage(err) })
@@ -224,16 +230,34 @@ export function RuleSetSheet({
               </Field>
             )}
 
-            <Field label="名称" error={show('name')}>
-              <Input
-                value={form.name}
-                onChange={(e) => {
-                  setNameTouched(true)
-                  put('name', e.target.value)
+            <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 sm:gap-4">
+              <Field label="名称" error={show('name')}>
+                <Input
+                  value={form.name}
+                  onChange={(e) => {
+                    setNameTouched(true)
+                    put('name', e.target.value)
+                  }}
+                  placeholder={remote ? '例如 Netflix' : '例如 公司内网'}
+                />
+              </Field>
+              <IDField
+                value={idTouched ? form.key : undefined}
+                usual={
+                  set?.key ??
+                  idFor(
+                    form,
+                    others.map((s) => s.key),
+                  )
+                }
+                error={errors.key}
+                used={set !== null && set.users.length > 0}
+                onChange={(key) => {
+                  setIDTouched(true)
+                  put('key', key)
                 }}
-                placeholder={remote ? '例如 Netflix' : '例如 公司内网'}
               />
-            </Field>
+            </div>
 
             <Field label="备注">
               <Input

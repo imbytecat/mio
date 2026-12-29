@@ -102,8 +102,8 @@ export function ensureMap(doc: Doc, key: string): YAMLMap {
 }
 
 // ---------------------------------------------------------------------------
-// Named entries: proxies and proxy-groups are lists of mappings with a name,
-// providers are mappings keyed by name.
+// Entries: proxies and proxy-groups are lists of mappings with a name, and
+// providers have a key each.
 
 export interface Named {
   index: number
@@ -125,23 +125,21 @@ export function findNamed(doc: Doc, key: 'proxies' | 'proxy-groups', name: strin
   return namedItems(doc, key).find((n) => n.name === name) ?? null
 }
 
-export function keyedItems(doc: Doc, key: 'proxy-providers' | 'rule-providers'): Named[] {
-  const map = mapOf(doc, key)
-  if (!map) return []
-  const out: Named[] = []
-  map.items.forEach((pair, index) => {
-    if (isMap(pair.value)) out.push({ index, name: keyOf(pair.key), node: pair.value })
-  })
-  return out
+export interface Keyed {
+  key: string
+  node: YAMLMap
 }
 
-export function findKeyed(
+export const keyedItems = (doc: Doc, section: 'proxy-providers' | 'rule-providers'): Keyed[] =>
+  (mapOf(doc, section)?.items ?? []).flatMap(({ key, value }) =>
+    isMap(value) ? [{ key: keyOf(key), node: value }] : [],
+  )
+
+export const findKeyed = (
   doc: Doc,
-  key: 'proxy-providers' | 'rule-providers',
-  name: string,
-): Named | null {
-  return keyedItems(doc, key).find((n) => n.name === name) ?? null
-}
+  section: 'proxy-providers' | 'rule-providers',
+  key: string,
+): Keyed | undefined => keyedItems(doc, section).find((entry) => entry.key === key)
 
 // ---------------------------------------------------------------------------
 // Sources, groups and nodes that are switched off stay in the config, and out of

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/imbytecat/mio/internal/download"
+	"github.com/imbytecat/mio/internal/ident"
 	"github.com/imbytecat/mio/internal/node"
 )
 
@@ -47,8 +48,10 @@ const (
 	Nodes Kind = "nodes"
 )
 
-// Spec is everything about a source but its identity.
+// Spec is everything about a source but its address.
 type Spec struct {
+	// Key is the ID configs have it under, see internal/ident.
+	Key  string `json:"key"`
 	Name string `json:"name"`
 	Kind Kind   `json:"kind"`
 	// Disabled is for a source nobody is to have the nodes of for now.
@@ -83,6 +86,7 @@ func (s Spec) MaxAge() time.Duration {
 
 // Clean trims what people type around values.
 func (s *Spec) Clean() {
+	s.Key = strings.TrimSpace(s.Key)
 	s.Name = strings.TrimSpace(s.Name)
 	s.URL = strings.TrimSpace(s.URL)
 	s.Proxy = strings.TrimSpace(s.Proxy)
@@ -101,6 +105,20 @@ func (s *Spec) Clean() {
 	}
 }
 
+// Keyed is the spec with an ID, and which one that is. When it has none, it gets
+// the wanted one if it can be, or one that is made up.
+func (s Spec) Keyed(taken func(string) bool, wanted string) (Spec, string) {
+	if s.Key == "" {
+		// A set of nodes has no address, and its name is mostly 自建节点.
+		usual := "nodes"
+		if s.Kind == Subscription {
+			usual = "sub"
+		}
+		s.Key = ident.New(taken, wanted, s.Name, ident.Site(s.URL), usual)
+	}
+	return s, s.Key
+}
+
 // Validate reports the first problem of a cleaned spec.
 func (s Spec) Validate() error {
 	if s.Name == "" {
@@ -108,6 +126,9 @@ func (s Spec) Validate() error {
 	}
 	if len([]rune(s.Name)) > 64 {
 		return errors.New("名称不能超过 64 个字符")
+	}
+	if err := ident.Check(s.Key); err != nil {
+		return err
 	}
 	switch s.Kind {
 	case Subscription:
@@ -209,7 +230,7 @@ func (s Spec) Apply(nodes []node.Node) ([]node.Outcome, error) {
 }
 
 // Same reports whether two specs give devices the same nodes: the same
-// download or the same nodes written by hand, processed alike. Names,
+// download or the same nodes written by hand, processed alike. Names, IDs,
 // download settings and how the nodes are written down do not count.
 func (s Spec) Same(o Spec) bool {
 	if s.Kind != o.Kind || s.Disabled != o.Disabled {

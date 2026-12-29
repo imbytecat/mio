@@ -21,7 +21,7 @@ import { Mono, Off, Spinner } from '@/components/ui/misc'
 import { api, errorMessage } from '@/lib/api'
 import { takeLines } from '@/lib/pasted'
 import { queries, queryClient } from '@/lib/query'
-import { setsByName } from '@/lib/rulesets'
+import { setsByKey } from '@/lib/rulesets'
 import type { RuleSet } from '@/lib/types'
 import { cn, formatCount } from '@/lib/utils'
 import { useDoc, useKnownOutbounds } from '@/store/editor'
@@ -83,7 +83,7 @@ function startFrom(query: string): Partial<RuleSetForm> {
   if (/^https?:\/\//i.test(q)) return { kind: 'remote', url: q }
   const entry = entryFor(q)
   if (entry) return { kind: 'manual', text: entry }
-  return { name: q.replaceAll(',', ' ') }
+  return { name: q }
 }
 
 /** A condition in a line: its type, and what it holds. */
@@ -350,11 +350,12 @@ export function ConditionPicker({
     const list = library.data ?? []
     return {
       outbounds: known,
-      // By the names of this config first, then by those in the library, or by where a set is from.
+      // As this config calls them first, then by their ID and name, or by where a set is from.
       sets: new Map([
         ...list.flatMap((set) => (set.url ? [[set.url, set] as const] : [])),
         ...list.map((set) => [set.name, set] as const),
-        ...setsByName(doc, list),
+        ...list.map((set) => [set.key, set] as const),
+        ...setsByKey(doc, list),
       ]),
     }
   }, [doc, known, library.data])

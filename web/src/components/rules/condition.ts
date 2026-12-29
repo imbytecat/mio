@@ -1,5 +1,5 @@
 import { joinRule, ruleCategory, type RuleGroup, type RuleParts } from '@/lib/rules'
-import { ruleSetName } from '@/lib/rulesets'
+import { ruleSetKey } from '@/lib/rulesets'
 import type { ConvertedRule, ConvertedRules, RuleSet, SkippedRules } from '@/lib/types'
 import { finds } from '@/lib/utils'
 import type { Doc } from '@/lib/yaml/doc'
@@ -32,7 +32,7 @@ export interface Reading {
   skipped: SkippedRules[]
 }
 
-/** What rules can name: outbounds, and sets of the library by the names there are for them. */
+/** What rules can name: outbounds, and sets of the library by all there is to call them. */
 export interface Names {
   outbounds: ReadonlySet<string>
   sets: ReadonlyMap<string, RuleSet>
@@ -195,7 +195,7 @@ function domainOptions(q: string): WrittenCondition[] {
 
 /** What to type to find a condition again. */
 export function queryFor(c: Condition): string {
-  if (c.src) return `${c.type},${'set' in c ? c.set.name : c.code},src`
+  if (c.src) return `${c.type},${'set' in c ? c.set.key : c.code},src`
   if ('set' in c) return ''
   const plain = c.type.startsWith('GEO') || guesses(c.code).some((o) => o.type === c.type)
   return plain ? c.code : `${c.type},${c.code}`
@@ -296,7 +296,7 @@ export const hasNoResolve = (parts: { params: string[] }) => parts.params.includ
 
 /** A rule with a condition, adding the rule-provider that a set of the library needs. */
 const withCondition = (d: Doc, c: Condition, outbound: string, params: string[]) =>
-  joinRule({ type: c.type, payload: 'set' in c ? ruleSetName(d, c.set) : c.code, outbound, params })
+  joinRule({ type: c.type, payload: 'set' in c ? ruleSetKey(d, c.set) : c.code, outbound, params })
 
 /** The rule for a condition, with the parameters it had in their order. */
 export function ruleFor(

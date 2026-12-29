@@ -21,18 +21,18 @@ func TestIDOf(t *testing.T) {
 }
 
 func TestCleanAndValidate(t *testing.T) {
-	manual := Spec{Name: " 局域网 ", Kind: Manual, URL: "https://x.test", Interval: 60,
+	manual := Spec{Key: " lan ", Name: " 局域网 ", Kind: Manual, URL: "https://x.test", Interval: 60,
 		Text: "\r\n# 内网  \r\nIP-CIDR,10.0.0.0/8\t\r\n\r\n"}
 	manual.Clean()
-	if manual.Name != "局域网" || manual.URL != "" || manual.Interval != 0 || manual.Text != "# 内网\nIP-CIDR,10.0.0.0/8" {
+	if manual.Key != "lan" || manual.Name != "局域网" || manual.URL != "" || manual.Interval != 0 || manual.Text != "# 内网\nIP-CIDR,10.0.0.0/8" {
 		t.Errorf("manual: %+v", manual)
 	}
-	remote := Spec{Name: "广告", Kind: Remote, URL: " https://x.test/a.txt ", Text: "a.com"}
+	remote := Spec{Key: "ads", Name: "广告, 跟踪", Kind: Remote, URL: " https://x.test/a.txt ", Text: "a.com"}
 	remote.Clean()
 	if remote.URL != "https://x.test/a.txt" || remote.Text != "" || remote.MaxAge() != DefaultInterval {
 		t.Errorf("remote: %+v", remote)
 	}
-	pasted := Spec{Name: "流媒体", Kind: Manual, Text: "payload:\r\n  # 视频\r\n  - '+.a.com'\r\n  - DOMAIN,b.com\r\n"}
+	pasted := Spec{Key: "media", Name: "流媒体", Kind: Manual, Text: "payload:\r\n  # 视频\r\n  - '+.a.com'\r\n  - DOMAIN,b.com\r\n"}
 	pasted.Clean()
 	if pasted.Text != "# 视频\n+.a.com\nDOMAIN,b.com" {
 		t.Errorf("pasted: %+v", pasted)
@@ -45,15 +45,21 @@ func TestCleanAndValidate(t *testing.T) {
 	for want, s := range map[string]Spec{
 		"请填写名称":              {Kind: Manual, Text: "a.com"},
 		"名称不能超过 64 个字符":      {Name: strings.Repeat("集", 65), Kind: Manual, Text: "a.com"},
-		"英文逗号":               {Name: "a,b", Kind: Manual, Text: "a.com"},
 		"http:// 或 https://": {Name: "x", Kind: Remote, URL: "ftp://x.test"},
 		"负数":                 {Name: "x", Kind: Remote, URL: "https://x.test", Interval: -1},
 		"至少添加一条规则":           {Name: "x", Kind: Manual},
 		"没有可以使用的规则：":         {Name: "x", Kind: Manual, Text: "USER-AGENT,x"},
 		"只能是远程或自定义":          {Name: "x", Kind: "file"},
 	} {
+		s.Key = "x"
 		if err := s.Validate(); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%+v: %v, want %q", s, err, want)
+		}
+	}
+	for key, want := range map[string]string{"": "请填写 ID", "a,b": "ID 只能使用"} {
+		manual.Key = key
+		if err := manual.Validate(); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("ID %q: %v, want %q", key, err, want)
 		}
 	}
 }

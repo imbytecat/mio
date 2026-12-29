@@ -4,7 +4,7 @@ import {
   referencesTo,
   removeProviderUse,
   renameOutbound,
-  renameProvider,
+  renameProviders,
   replaceOutbound,
 } from './refs'
 import { edit, parseDoc } from './yaml/doc'
@@ -60,14 +60,24 @@ proxy-groups:
 rules:
   - MATCH,机场
 `
-    const out = edit(text, (doc, shared) => renameProvider(doc, shared, '机场', 'ikuuu'))
-    expect(out).toBe(
+    const renamed = (...keys: [string, string][]) =>
+      edit(text, (doc, shared) => renameProviders(doc, shared, new Map(keys)))
+    expect(renamed(['机场', 'ikuuu'])).toBe(
       text
         .replace('use: [机场, 家]', 'use: [ikuuu, 家]')
         .replace('  机场: {type: http', '  ikuuu: {type: http')
         .replace('use: [家, 机场]', 'use: [家, ikuuu]'),
     )
-    expect(edit(text, (doc, shared) => renameProvider(doc, shared, '没有', 'ikuuu'))).toBe(text)
+    expect(renamed(['没有', 'ikuuu'])).toBe(text)
+    // The two may change places.
+    expect(renamed(['机场', '家'], ['家', '机场'])).toBe(
+      text
+        .replace('use: [机场, 家]', 'use: [家, 机场]')
+        .replace('  机场: {type: http', '  X: {type: http')
+        .replace('  家: {type: http', '  机场: {type: http')
+        .replace('  X: {type: http', '  家: {type: http')
+        .replace('use: [家, 机场], filter', 'use: [机场, 家], filter'),
+    )
   })
 
   it('renames what DNS servers go through beside their parameters', () => {

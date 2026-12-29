@@ -337,7 +337,8 @@ describe('the list on screen', () => {
 
 describe('rules that were picked', () => {
   const lan: RuleSet = {
-    id: 'lan',
+    id: 'a',
+    key: 'lan',
     name: '内网',
     kind: 'manual',
     rev: 1,

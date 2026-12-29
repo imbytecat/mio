@@ -20,6 +20,9 @@ enum RuleSetKind {
   RULE_SET_KIND_REMOTE = 2;
 }
 message RuleSetSpec {
+  // What configs call it, see SourceSpec.key.
+  string key = 7;
+  // What people call it.
   string name = 1;
   RuleSetKind kind = 2;
   // What the set is for.
@@ -68,7 +71,8 @@ message ListRuleSetsResponse {
 }
 message CreateRuleSetRequest {
   RuleSetSpec spec = 1;
-  // It only fails where saving would, and returns no rule set.
+  // It fails where saving would, and saves nothing. The rule set it returns has
+  // nothing but the spec there would be.
   bool validate_only = 2;
 }
 message CreateRuleSetResponse {
@@ -79,7 +83,8 @@ message UpdateRuleSetRequest {
   string id = 1;
   int64 rev = 2;
   RuleSetSpec spec = 3;
-  // It only fails where saving would, and returns no rule set.
+  // It fails where saving would, and saves nothing. The rule set it returns has
+  // nothing but the spec there would be.
   bool validate_only = 4;
 }
 message UpdateRuleSetResponse {

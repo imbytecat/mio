@@ -72,6 +72,8 @@ const LABELS: Record<string, string> = {
   kind: '类型',
   name: '名称',
   was: '原名称',
+  key: 'ID',
+  key_was: '原 ID',
   source: '来源',
   source_id: '来源 ID',
   sources: '来源数',

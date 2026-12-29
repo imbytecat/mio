@@ -5,11 +5,13 @@ import { newRuleItem, readRules, writeRules } from './rules'
 import {
   librarySets,
   pruneRuleSets,
+  renameRuleSets,
   ruleSetIdOf,
-  ruleSetName,
-  ruleSetNamesInUse,
+  ruleSetKey,
   ruleSetRef,
-  setsByName,
+  ruleSetsInUse,
+  setsByKey,
+  setsIn,
 } from './rulesets'
 import type { RuleSet } from './types'
 import { edit, parseDoc } from './yaml/doc'
@@ -42,6 +44,7 @@ rules:
 
 const set = (id: string, name: string): RuleSet => ({
   id,
+  key: id,
   name,
   kind: 'manual',
   text: 'example.com',
@@ -69,26 +72,55 @@ describe('rule library references', () => {
     ])
   })
 
-  it('find the library sets by the profile name', () => {
-    const byName = setsByName(parseDoc(text), [
+  it('find the library sets by the keys of the profile', () => {
+    const byKey = setsByKey(parseDoc(text), [
       set('a', '中国'),
       set('d', '停用的'),
       set('x', '别的'),
     ])
-    expect([...byName].map(([name, s]) => [name, s.name])).toEqual([
+    expect([...byKey].map(([key, s]) => [key, s.name])).toEqual([
       ['cn', '中国'],
       ['off', '停用的'],
     ])
   })
 
   it('see every use: rules turned off, sub-rules, the DNS policy and TUN', () => {
-    expect([...ruleSetNamesInUse(parseDoc(text))].sort()).toEqual([
-      'cn',
-      'cn-ip',
-      'lan',
-      'off',
-      'sub',
-    ])
+    expect([...ruleSetsInUse(parseDoc(text))].sort()).toEqual(['cn', 'cn-ip', 'lan', 'off', 'sub'])
+  })
+
+  it('are read from rules, whatever they are called', () => {
+    for (const [rule, ...sets] of [
+      ['RULE-SET,cn,P', 'cn'],
+      ['rule-set , 广告 (2) ,P', '广告 (2)'],
+      ['RULE-SET,:),P', ':)'],
+      ['AND,((RULE-SET,广告 (2)),(NOT,((RULE-SET, lan )))),P', '广告 (2)', 'lan'],
+      ['SUB-RULE,(RULE-SET,cn),x', 'cn'],
+      ['RULE-SET', undefined],
+      ['RULE-SET,', undefined],
+      ['DOMAIN,RULE-SET,cn', undefined],
+      ['DOMAIN-REGEX,(rule-set,)a,P', undefined],
+      ['DOMAIN,a.com,RULE-SET', undefined],
+    ] as const)
+      expect(setsIn(rule), rule).toEqual(sets.filter(Boolean))
+  })
+
+  it('may be under other keys, for everything that names them', () => {
+    const renamed = (...keys: [string, string][]) =>
+      edit(text, (d, shared) => renameRuleSets(d, shared, new Map(keys)))!
+    expect(renamed(['cn', 'cn-ip'], ['cn-ip', 'cn'], ['lan', 'home'], ['off', '停用'])).toBe(
+      text
+        .replace('[lan]', '[home]')
+        .replace("'rule-set:cn,cn-ip'", 'rule-set:cn-ip,cn')
+        .replace('  cn: {', '  X: {')
+        .replace('  cn-ip: {', '  cn: {')
+        .replace('  X: {', '  cn-ip: {')
+        .replace('  lan: {', '  home: {')
+        .replace('  off: {', '  停用: {')
+        .replace('RULE-SET,cn,', 'RULE-SET,cn-ip,')
+        .replace('RULE-SET,off,', 'RULE-SET,停用,'),
+    )
+    expect(renamed(['sub', 'other'])).toBe(text.replace('RULE-SET,sub', 'RULE-SET,other'))
+    expect(renamed(['nothing', 'else'])).toBe(text)
   })
 
   it('go when nothing uses them any more, written sets stay', () => {
@@ -109,16 +141,20 @@ describe('rule library references', () => {
     }
   })
 
-  it('are added under a name of the profile', () => {
-    let names: string[] = []
+  it('are added under their ID, unless it is taken', () => {
+    let keys: string[] = []
     const out = edit(text, (d) => {
-      names = [ruleSetName(d, { id: 'a', name: '中国' }), ruleSetName(d, { id: 'z', name: 'cn' })]
+      keys = [
+        ruleSetKey(d, { id: 'a', key: 'china' }),
+        ruleSetKey(d, { id: 'y', key: 'new' }),
+        ruleSetKey(d, { id: 'z', key: 'cn' }),
+      ]
       const seq = ensureSeq(d, 'rules')
-      writeRules(seq, [newRuleItem('RULE-SET,cn 2,P'), ...readRules(seq)])
+      writeRules(seq, [newRuleItem('RULE-SET,cn-2,P'), ...readRules(seq)])
     })!
-    expect(names).toEqual(['cn', 'cn 2'])
+    expect(keys).toEqual(['cn', 'new', 'cn-2'])
     expect(out).toContain(
-      '  cn 2: {type: http, url: mio://rulesets/z}\nrules:\n  - RULE-SET,cn 2,P\n',
+      '  new: {type: http, url: mio://rulesets/y}\n  cn-2: {type: http, url: mio://rulesets/z}\nrules:\n  - RULE-SET,cn-2,P\n',
     )
   })
 })

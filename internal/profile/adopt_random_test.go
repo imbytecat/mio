@@ -123,7 +123,7 @@ func meaning(c *Config, draws bool, own []string) (map[string]any, bool) {
 	for _, key := range append([]string{geoSetting}, entryKeys...) {
 		delete(root, key)
 	}
-	all := placedNodes(c, map[string][]string{"sub": {"s1", "s2"}, "家里": own})
+	all := placedNodes(c, map[string][]string{"sub": {"s1", "s2"}, "nodes": own})
 	for _, g := range groups {
 		if g, ok := g.(map[string]any); ok {
 			for key := range drawing {

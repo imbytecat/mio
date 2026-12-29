@@ -40,11 +40,13 @@ function expand(doc: Doc, lines: LineCounter): Shared {
   return shared
 }
 
-export function parseDoc(text: string): Doc {
+/** A text to go through and change, which is not written again; see edit() for that. */
+export function parseShared(text: string): { doc: Doc; shared: Shared } {
   const { doc, lines } = parse(text)
-  expand(doc, lines)
-  return doc
+  return { doc, shared: expand(doc, lines) }
 }
+
+export const parseDoc = (text: string): Doc => parseShared(text).doc
 
 const lastRead = new Map<string, Doc>()
 

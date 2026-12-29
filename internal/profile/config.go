@@ -12,6 +12,7 @@
 package profile
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
@@ -89,16 +90,15 @@ type Drawing struct {
 // RuleProvider is a rule-provider. Profiles only use sets of the rule
 // library; others are read to move them there.
 type RuleProvider struct {
+	// Key is what the config calls it, and Name what people do, see Named.
+	Key      string
 	Name     string
+	Note     string
 	Type     string
 	URL      string
 	Interval int
 	Payload  []string
-	// Title and Note are what the library calls the set, in a profile
-	// shared by another Mio.
-	Title string
-	Note  string
-	Line  int
+	Line     int
 
 	// node is what is written under its name.
 	node *yaml.Node
@@ -291,9 +291,9 @@ func (c *Config) readRuleProviders() {
 			continue
 		}
 		c.RuleProviders = append(c.RuleProviders, RuleProvider{
-			Name: key.Value, Type: textOf(tree.Lookup(value, "type")), URL: textOf(tree.Lookup(value, "url")),
-			Interval: numberOf(tree.Lookup(value, "interval")), Payload: textsOf(tree.Lookup(value, "payload")),
-			Title: textOf(tree.Lookup(value, "name")), Note: textOf(tree.Lookup(value, "note")), Line: key.Line, node: value,
+			Key: key.Value, Name: cmp.Or(textOf(tree.Lookup(value, "name")), key.Value), Note: textOf(tree.Lookup(value, "note")),
+			Type: textOf(tree.Lookup(value, "type")), URL: textOf(tree.Lookup(value, "url")),
+			Interval: numberOf(tree.Lookup(value, "interval")), Payload: textsOf(tree.Lookup(value, "payload")), Line: key.Line, node: value,
 		})
 	}
 }
@@ -334,12 +334,49 @@ func (c *Config) Uses() []string {
 	return out
 }
 
-func (c *Config) RuleProvider(name string) *RuleProvider {
-	return find(c.RuleProviders, func(p RuleProvider) bool { return p.Name == name })
+func (c *Config) RuleProvider(key string) *RuleProvider {
+	return find(c.RuleProviders, func(p RuleProvider) bool { return p.Key == key })
 }
 
-func (c *Config) ProxyProvider(name string) *ProxyProvider {
-	return find(c.ProxyProviders, func(p ProxyProvider) bool { return p.Name == name })
+func (c *Config) ProxyProvider(key string) *ProxyProvider {
+	return find(c.ProxyProviders, func(p ProxyProvider) bool { return p.Key == key })
+}
+
+// Named is the config with the names the library has for the sources and rule
+// sets it uses, which are given by the addresses of these. Others go by what the
+// config says. Where several have the same name, the key tells them apart.
+func (c *Config) Named(sources, sets map[string]string) *Config {
+	out := *c
+	out.ProxyProviders, out.RuleProviders = slices.Clone(c.ProxyProviders), slices.Clone(c.RuleProviders)
+	times := map[string]int{}
+	for i := range out.ProxyProviders {
+		p := &out.ProxyProviders[i]
+		p.Name = cmp.Or(sources[p.URL], p.Name)
+		times[p.Name]++
+	}
+	for i := range out.ProxyProviders {
+		p := &out.ProxyProviders[i]
+		p.Name = apart(p.Name, p.Key, times)
+	}
+	clear(times)
+	for i := range out.RuleProviders {
+		p := &out.RuleProviders[i]
+		p.Name = cmp.Or(sets[p.URL], p.Name)
+		times[p.Name]++
+	}
+	for i := range out.RuleProviders {
+		p := &out.RuleProviders[i]
+		p.Name = apart(p.Name, p.Key, times)
+	}
+	return &out
+}
+
+// apart is a name with the key behind it if there are several of that name.
+func apart(name, key string, times map[string]int) string {
+	if times[name] < 2 || name == key {
+		return name
+	}
+	return name + "（" + key + "）"
 }
 
 // find is the first of a list that fits; nil when none does.

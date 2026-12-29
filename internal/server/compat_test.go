@@ -153,7 +153,7 @@ func makeSample(t *testing.T, dir string) {
 			t.Fatal(err)
 		}
 	}
-	airport := f.source(&v1.SourceSpec{Name: "机场", Kind: subscription, Url: publicName + "/sub", IntervalSeconds: 7200,
+	airport := f.source(&v1.SourceSpec{Key: "airport", Name: "机场", Kind: subscription, Url: publicName + "/sub", IntervalSeconds: 7200,
 		Header: map[string]*v1.HeaderValues{"Authorization": {Values: []string{"Bearer secret"}}},
 		Filter: "HK|US", ExcludeFilter: "过期", ExcludeType: "http|socks5", Rename: []*v1.Rename{{Pattern: `^(\w+) 0*(\d+)$`, Target: "$1 $2"}},
 		Flag: v1.FlagMode_FLAG_MODE_ADD, Prefix: "机场 ", Suffix: " 专线", Set: map[string]bool{"udp": true, "tfo": false}}).Id
@@ -174,7 +174,7 @@ func makeSample(t *testing.T, dir string) {
 	call(f, f.UpdateSource, &v1.UpdateSourceRequest{Id: spare.Id, Rev: spare.Rev, Spec: off})
 	call(f, f.ReorderSources, &v1.ReorderSourcesRequest{Ids: []string{own, spare.Id, airport, broken}})
 	ads := f.ruleSet(&v1.RuleSetSpec{Name: "广告", Kind: remoteSet, Url: publicName + "/ads.txt", IntervalSeconds: 43200, Note: "每 12 小时更新"}).Id
-	office := f.ruleSet(&v1.RuleSetSpec{Name: "公司内网", Kind: manualSet, Text: "# 办公室\nDOMAIN-SUFFIX,corp.example.com\nIP-CIDR,10.0.0.0/8,no-resolve"}).Id
+	office := f.ruleSet(&v1.RuleSetSpec{Key: "Office.LAN@work", Name: "公司内网, 不走代理", Kind: manualSet, Text: "# 办公室\nDOMAIN-SUFFIX,corp.example.com\nIP-CIDR,10.0.0.0/8,no-resolve"}).Id
 	call(f, f.ReorderRuleSets, &v1.ReorderRuleSetsRequest{Ids: []string{office, ads}})
 	agent := f.agentFor(releasing, "")
 	answer[struct{}](agent, "mio_save_source", args{"name": "Agent 添加的机场", "url": publicName + "/quiet"})
@@ -187,7 +187,7 @@ func makeSample(t *testing.T, dir string) {
 
 	first := f.template("家里", "blank", airport, own).Info
 	f.publish(first.Id, first.DraftRev)
-	second := f.importProfile("公司", fmt.Sprintf(`# 公司的电脑
+	written := fmt.Sprintf(`# 公司的电脑
 mixed-port: 7891
 mode: rule
 x-test: &test {type: url-test, interval: 300} # 几个策略组共用
@@ -234,10 +234,11 @@ sub-rules:
   UDP:
     - DST-PORT,443,REJECT
     - {name: 游戏, disabled: true, rules: ['DST-PORT,3074,备用']}
-`, source.Ref(airport), source.Ref(own), source.Ref(spare.Id), source.Ref(broken), ruleset.Ref(ads), ruleset.Ref(office))).Info
+`, source.Ref(airport), source.Ref(own), source.Ref(spare.Id), source.Ref(broken), ruleset.Ref(ads), ruleset.Ref(office))
+	second := f.importProfile("公司", written).Info
 	call(f, f.Publish, &v1.PublishRequest{Id: second.Id, Rev: second.DraftRev, Note: "第一版"})
-	text := f.profile(second.Id).Draft
-	second.DraftRev = f.draft(second.Id, second.DraftRev, strings.Replace(text, "port: 7891", "port: 7890", 1)).Rev
+	// Before there were IDs, the keys were names. Those configs go on as well.
+	second.DraftRev = f.draft(second.Id, second.DraftRev, strings.Replace(written, "port: 7891", "port: 7890", 1)).Rev
 	f.publish(second.Id, second.DraftRev)
 	// What only the draft has makes no difference to devices.
 	f.draft(second.Id, second.DraftRev, "# 还没有发布\n"+f.profile(second.Id).Draft)

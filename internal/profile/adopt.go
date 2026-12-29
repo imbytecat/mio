@@ -1,7 +1,6 @@
 package profile
 
 import (
-	"cmp"
 	"slices"
 	"strconv"
 	"strings"
@@ -34,15 +33,17 @@ type Shelf[T interface{ Same(T) bool }] struct {
 	Items []Item[T]
 	// Like finds an item to use when none gives the same, if it is set.
 	Like func(have, want Item[T]) bool
-	// Add adds an item and returns its ID.
-	Add   func(name string, spec T) (string, error)
+	// Add adds an item of that name, with the wanted key if that can be one and
+	// is not taken.
+	Add   func(wanted, name string, spec T) (Item[T], error)
 	moved Moved
 }
 
 // Item is what a config can use from a library.
 type Item[T any] struct {
-	ID, Name string
-	Spec     T
+	// Key is what configs call it.
+	ID, Key, Name string
+	Spec          T
 	// Hidden is one the config must not get. Its name is taken all the same.
 	Hidden bool
 }
@@ -52,12 +53,15 @@ type Item[T any] struct {
 type Moved struct{ Created, Reused []Named }
 
 // Named is an item without what it gives.
-type Named struct{ ID, Name string }
+type Named struct{ ID, Key, Name string }
 
-// take returns the item to use for spec, a new one of that name when the
-// library has none. One that gives any of the others will do as well.
-func (s *Shelf[T]) take(name string, spec T, others ...T) (Item[T], error) {
-	want := Item[T]{Name: fitting(name, longestName), Spec: spec}
+func (it Item[T]) named() Named { return Named{it.ID, it.Key, it.Name} }
+
+// take returns the item to use for what the config calls key, a new one of that
+// name when the library has none that gives the same as spec. One that gives any
+// of the others will do as well.
+func (s *Shelf[T]) take(key, name string, spec T, others ...T) (Item[T], error) {
+	want := Item[T]{Key: key, Name: fitting(name, longestName), Spec: spec}
 	i := slices.IndexFunc(s.Items, func(it Item[T]) bool {
 		return !it.Hidden && (it.Spec.Same(spec) || slices.ContainsFunc(others, it.Spec.Same))
 	})
@@ -66,20 +70,24 @@ func (s *Shelf[T]) take(name string, spec T, others ...T) (Item[T], error) {
 	}
 	if i >= 0 {
 		it := s.Items[i]
-		if named := (Named{it.ID, it.Name}); !slices.Contains(s.moved.Created, named) && !slices.Contains(s.moved.Reused, named) {
-			s.moved.Reused = append(s.moved.Reused, named)
+		if !slices.Contains(s.moved.Created, it.named()) && !slices.Contains(s.moved.Reused, it.named()) {
+			s.moved.Reused = append(s.moved.Reused, it.named())
 		}
 		return it, nil
 	}
-	want.Name = freeName(name, func(name string) bool {
+	it, err := s.Add(key, freeName(name, func(name string) bool {
 		return slices.ContainsFunc(s.Items, func(it Item[T]) bool { return it.Name == name })
-	})
-	var err error
-	if want.ID, err = s.Add(want.Name, spec); err != nil {
-		return want, err
+	}), spec)
+	if err != nil {
+		return it, err
 	}
-	s.Items, s.moved.Created = append(s.Items, want), append(s.moved.Created, Named{want.ID, want.Name})
-	return want, nil
+	s.Items, s.moved.Created = append(s.Items, it), append(s.moved.Created, it.named())
+	return it, nil
+}
+
+// item is the one with an ID, nil when there is none the config may have.
+func (s *Shelf[T]) item(id string) *Item[T] {
+	return find(s.Items, func(it Item[T]) bool { return it.ID == id && !it.Hidden })
 }
 
 // Adopted is a config that has been adopted.
@@ -87,6 +95,8 @@ type Adopted struct {
 	// Text is as it was when there was nothing to move.
 	Text          []byte
 	Sets, Sources Moved
+	// Rekeyed are the keys that were no IDs, with those there are instead.
+	Rekeyed []Rekeyed
 	// Removed are the settings a profile has no place for.
 	Removed []string
 }
@@ -118,8 +128,11 @@ func adopt(text []byte, lib Library, foreign bool) (*Adopted, error) {
 		d.remove(geoSetting)
 		removed = []string{geoSetting}
 	}
-	out, err := d.write()
-	return &Adopted{out, lib.Sets.moved, lib.Sources.moved, removed}, err
+	out := &Adopted{Sets: lib.Sets.moved, Sources: lib.Sources.moved, Removed: removed}
+	if out.Text, err = d.write(); err == nil {
+		out.Text, out.Rekeyed, err = byIDs(out.Text, lib)
+	}
+	return out, err
 }
 
 func (d *draft) moveRuleSets(sets *Shelf[ruleset.Spec]) error {
@@ -128,7 +141,7 @@ func (d *draft) moveRuleSets(sets *Shelf[ruleset.Spec]) error {
 	for key, value := range tree.Pairs(was) {
 		if p := d.RuleProvider(key.Value); p != nil {
 			if _, ok := p.Library(); !ok && unadoptable(*p) == "" {
-				set, err := sets.take(cmp.Or(p.Title, p.Name), setSpec(*p, value))
+				set, err := sets.take(p.Key, p.Name, setSpec(*p, value))
 				if err != nil {
 					return err
 				}
@@ -260,10 +273,9 @@ func payloadText(v *yaml.Node, payload []string) string {
 // longestName is how many characters the library allows in a name.
 const longestName = 64
 
-// fitting makes a name fit for the library, where rules name sets between
-// commas, in at most that many characters.
+// fitting makes a name fit for the library, in at most that many characters.
 func fitting(s string, most int) string {
-	s = strings.TrimSpace(strings.ReplaceAll(s, ",", "，"))
+	s = strings.TrimSpace(s)
 	if r := []rune(s); len(r) > most {
 		s = strings.TrimSpace(string(r[:most]))
 	}

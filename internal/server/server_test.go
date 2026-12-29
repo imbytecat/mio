@@ -549,7 +549,7 @@ rules: ['RULE-SET,广告,REJECT', 'MATCH,HK']
 	missing := strings.Replace(text, "rules:\n", "  gone: {type: http, url: "+ruleset.Ref(gone)+"}\nrules:\n  - RULE-SET,gone,DIRECT\n", 1)
 	draft := f.draft(p.Id, 4, missing)
 	refused = detail[*v1.PublishDiagnostics](t, fail(f, f.Publish, &v1.PublishRequest{Id: p.Id, Rev: draft.Rev}, connect.CodeFailedPrecondition))
-	if !hasDiagnostic(refused.Diagnostics, v1.Severity_SEVERITY_ERROR, "规则集“gone”下载失败：服务器返回 HTTP 404") {
+	if !hasDiagnostic(refused.Diagnostics, v1.Severity_SEVERITY_ERROR, "规则集“失效”下载失败：服务器返回 HTTP 404") {
 		t.Errorf("publish without a rule list: %v", refused)
 	}
 	draft = f.draft(p.Id, draft.Rev, text)
@@ -786,7 +786,7 @@ func TestTools(t *testing.T) {
 	}
 	gone := f.source(&v1.SourceSpec{Name: "失效", Kind: subscription, Url: f.upstream.URL + "/gone"}).Id
 	text = fmt.Sprintf("proxy-providers:\n  a: {type: http, url: \"%s\"}\n", source.Ref(gone))
-	if err := fail(f, f.Compile, &v1.CompileRequest{Text: text}, connect.CodeInvalidArgument); !strings.Contains(err.Message(), "“a”下载失败") {
+	if err := fail(f, f.Compile, &v1.CompileRequest{Text: text}, connect.CodeInvalidArgument); !strings.Contains(err.Message(), "“失效”下载失败") {
 		t.Errorf("compile preview: %v", err)
 	}
 }

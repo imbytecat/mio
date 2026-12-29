@@ -22,7 +22,7 @@ import { Mono } from '@/components/ui/misc'
 import { composing } from '@/lib/keys'
 import { queries } from '@/lib/query'
 import { findEntry, NOT_FOR_MATCH, splitRule, type RuleItem } from '@/lib/rules'
-import { setsByName } from '@/lib/rulesets'
+import { setsByKey } from '@/lib/rulesets'
 import type { Diagnostic } from '@/lib/types'
 import { useDoc, useKnownOutbounds } from '@/store/editor'
 
@@ -54,7 +54,7 @@ export function RuleDialog({
   const library = useQuery(queries.ruleSets)
   const parts = useMemo(() => splitRule(rule.raw), [rule.raw])
   const match = parts.type === 'MATCH'
-  const sets = useMemo(() => setsByName(doc, library.data), [doc, library.data])
+  const sets = useMemo(() => setsByKey(doc, library.data), [doc, library.data])
   const known = useKnownOutbounds()
   const [picked, setPicked] = useState<Condition | null>(null)
   const condition = picked ?? conditionOf(parts, sets)

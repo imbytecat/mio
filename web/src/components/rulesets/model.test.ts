@@ -6,17 +6,18 @@ import {
   entryFor,
   findsSet,
   formOf,
+  idFor,
   intervalLabel,
   nameFromURL,
   ruleLines,
   skippedLines,
   specOf,
   validateForm,
-  parseURL,
 } from './model'
 
 const set: RuleSet = {
   id: 'r1',
+  key: 'reject',
   name: '广告',
   note: '拦截广告',
   kind: 'remote',
@@ -33,8 +34,9 @@ const set: RuleSet = {
 describe('the form', () => {
   it('reads a set and writes the spec back', () => {
     const form = formOf(set)
-    expect(form).toMatchObject({ name: '广告', kind: 'remote', interval: '43200' })
+    expect(form).toMatchObject({ key: 'reject', name: '广告', kind: 'remote', interval: '43200' })
     expect(specOf(form)).toEqual({
+      key: 'reject',
       name: '广告',
       kind: 'remote',
       note: '拦截广告',
@@ -49,6 +51,7 @@ describe('the form', () => {
     expect(specOf(daily)).not.toHaveProperty('interval')
     const manual = { ...formOf(null, { kind: 'manual' }), name: ' 公司 ', text: '+.corp.example' }
     expect(specOf({ ...manual, url: 'https://ignored.example' })).toEqual({
+      key: '',
       name: '公司',
       kind: 'manual',
       text: '+.corp.example',
@@ -57,11 +60,16 @@ describe('the form', () => {
 
   it('says what keeps it from being saved', () => {
     const form = formOf(null, { name: '广告', url: 'ftp://x' })
-    expect(validateForm(form, ['广告'])).toEqual({
+    expect(validateForm(form, [{ key: 'ads', name: '广告' }])).toEqual({
       name: '规则库中已有同名的规则集',
       url: '请填写 http:// 或 https:// 开头的地址',
     })
-    expect(validateForm({ ...form, name: 'a,b' }, []).name).toBe('名称不能包含英文逗号')
+    const key = (key: string) => validateForm({ ...form, key }, [{ key: 'ads', name: 'x' }]).key
+    expect(key('ads')).toBe('规则库中已有相同的 ID')
+    expect(key('a,b')).toMatch('ID 只能使用英文字母')
+    expect(key('')).toBeUndefined()
+    // It is nothing that rules go by.
+    expect(validateForm({ ...form, name: 'a,b' }, []).name).toBeUndefined()
     expect(validateForm({ ...form, name: '好'.repeat(65) }, []).name).toBe('名称不能超过 64 个字符')
     const manual = formOf(null, { kind: 'manual', name: 'x', text: '# 只有注释\n\n' })
     expect(validateForm(manual, [])).toEqual({ text: '至少添加一条规则' })
@@ -84,17 +92,19 @@ describe('helpers', () => {
     expect(nameFromURL('not a url')).toBe('')
   })
 
-  it('say where a list comes from', () => {
-    expect(parseURL('https://example.com/rules/Net%20flix.list')).toEqual({
-      host: 'example.com',
-      file: 'Net flix.list',
-    })
-    expect(parseURL('https://example.com/')).toEqual({ host: 'example.com', file: '' })
-    expect(parseURL('not a url')).toBeNull()
+  it('have an ID for it: of its name, its file or neither', () => {
+    const url = 'https://example.com/rules/Netflix.list'
+    const id = (name: string, url: string, ...taken: string[]) =>
+      idFor(formOf(null, { name, url }), taken)
+    expect(id('Apple 服务', url)).toBe('apple')
+    expect(id('流媒体', url)).toBe('netflix')
+    expect(id('流媒体', url, 'netflix')).toBe('netflix-2')
+    expect(id('流媒体', '')).toBe('rules')
   })
 
-  it('find sets by name, note or address', () => {
+  it('find sets by name, ID, note or address', () => {
     expect(findsSet(set, '')).toBe(true)
+    expect(findsSet(set, 'Reject')).toBe(true)
     expect(findsSet(set, '拦截')).toBe(true)
     expect(findsSet(set, 'ADS.LIST')).toBe(true)
     expect(findsSet(set, 'netflix')).toBe(false)

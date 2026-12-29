@@ -49,7 +49,7 @@ func sourceSpec(in *v1.SourceSpec) (source.Spec, error) {
 		return source.Spec{}, badRequest("国旗设置无效")
 	}
 	spec := source.Spec{
-		Name: in.Name, Kind: kind, Disabled: in.Disabled, URL: in.Url, Proxy: in.Proxy, Interval: int(in.IntervalSeconds), Nodes: in.Nodes,
+		Key: in.Key, Name: in.Name, Kind: kind, Disabled: in.Disabled, URL: in.Url, Proxy: in.Proxy, Interval: int(in.IntervalSeconds), Nodes: in.Nodes,
 		Header: mapValues(in.Header, func(h *v1.HeaderValues) []string { return h.GetValues() }),
 		Processing: node.Processing{
 			Filter: in.Filter, ExcludeFilter: in.ExcludeFilter, ExcludeType: in.ExcludeType,
@@ -63,7 +63,7 @@ func sourceSpec(in *v1.SourceSpec) (source.Spec, error) {
 
 func sourceSpecMessage(in source.Spec) *v1.SourceSpec {
 	return &v1.SourceSpec{
-		Name: in.Name, Kind: sourceKinds[in.Kind], Disabled: in.Disabled, Url: in.URL, Proxy: in.Proxy, IntervalSeconds: int32(in.Interval), Nodes: in.Nodes,
+		Key: in.Key, Name: in.Name, Kind: sourceKinds[in.Kind], Disabled: in.Disabled, Url: in.URL, Proxy: in.Proxy, IntervalSeconds: int32(in.Interval), Nodes: in.Nodes,
 		Filter: in.Filter, ExcludeFilter: in.ExcludeFilter, ExcludeType: in.ExcludeType, Flag: flagModes[in.Flag],
 		Prefix: in.Prefix, Suffix: in.Suffix, Set: in.Set,
 		Header: mapValues(in.Header, func(values []string) *v1.HeaderValues { return &v1.HeaderValues{Values: values} }),
@@ -158,12 +158,13 @@ func guard(ctx context.Context, spec *source.Spec, was source.Spec) error {
 	return nil
 }
 
-// addSource adds a source to the library, or to a plan.
-func (s *Server) addSource(ctx context.Context, to *library.Library, spec source.Spec) (*library.Source, error) {
+// addSource adds a source to the library, or to a plan. key is the one it gets
+// if it has none and this can be one.
+func (s *Server) addSource(ctx context.Context, to *library.Library, spec source.Spec, key string) (*library.Source, error) {
 	if err := guard(ctx, &spec, source.Spec{}); err != nil {
 		return nil, err
 	}
-	src, err := to.Sources.Add(spec)
+	src, err := to.Sources.Add(spec, key)
 	if err == nil && to == s.library {
 		slog.Info("已添加"+what(spec.Kind), logSource(src)...)
 	}
@@ -179,9 +180,10 @@ func (s *Server) CreateSource(ctx context.Context, req *v1.CreateSourceRequest) 
 		if err := guard(ctx, &spec, source.Spec{}); err != nil {
 			return nil, err
 		}
-		return &v1.CreateSourceResponse{}, s.library.Sources.Try(ctx, "", 0, spec)
+		spec, err := s.library.Sources.Try(ctx, "", 0, spec)
+		return &v1.CreateSourceResponse{Source: &v1.Source{Spec: sourceSpecMessage(spec)}}, err
 	}
-	src, err := s.addSource(ctx, s.library, spec)
+	src, err := s.addSource(ctx, s.library, spec, "")
 	if err != nil {
 		return nil, err
 	}
@@ -205,15 +207,19 @@ func (s *Server) UpdateSource(ctx context.Context, req *v1.UpdateSourceRequest) 
 		return nil, err
 	}
 	if req.ValidateOnly {
-		return &v1.UpdateSourceResponse{}, s.library.Sources.Try(ctx, old.ID, req.Rev, spec)
+		spec, err := s.library.Sources.Try(ctx, old.ID, req.Rev, spec)
+		return &v1.UpdateSourceResponse{Source: &v1.Source{Spec: sourceSpecMessage(spec)}}, err
 	}
 	src, err := s.library.Sources.Update(ctx, old.ID, req.Rev, spec)
 	if err != nil {
 		return nil, err
 	}
 	attrs, did := logSource(src), "已修改"
-	if old.Spec.Name != spec.Name {
+	if old.Spec.Name != src.Spec.Name {
 		attrs = append(attrs, "was", old.Spec.Name)
+	}
+	if old.Spec.Key != src.Spec.Key {
+		attrs = append(attrs, "key", src.Spec.Key, "key_was", old.Spec.Key)
 	}
 	if old.Spec.Disabled != spec.Disabled {
 		did = map[bool]string{true: "已停用", false: "已启用"}[spec.Disabled]

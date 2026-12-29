@@ -11,7 +11,7 @@ import { Segmented, Select, Switch, Tooltip, type Option } from '@/components/ui
 import type { Diagnostic } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import type { Doc } from '@/lib/yaml/doc'
-import { asBool, keyOf, move, renameKey, str } from '@/lib/yaml/values'
+import { asBool, keyOf, move, renameKeys, str } from '@/lib/yaml/values'
 import { change, diagnosticsAt, useDiagnostics, useDoc, useLocked } from '@/store/editor'
 
 import { ListEditor, MapEditor, type MapEntry } from './editors'
@@ -570,7 +570,9 @@ export function MapRow({
         keyPlaceholder={keyPlaceholder}
         valuePlaceholder={valuePlaceholder}
         problemsAt={(key) => problems.filter((d) => d.path[path.length] === key)}
-        onRename={(from, to) => inMap(`修改“${name}”`, (map) => renameKey(map, from, to))}
+        onRename={(from, to) =>
+          inMap(`修改“${name}”`, (map) => renameKeys(map, new Map([[from, to]])))
+        }
         onSet={(key, values) => inMap(`修改“${name}”`, (map, d) => writeEntry(d, map, key, values))}
         onRemove={(key) =>
           change(phrase('删除', name), (d) => writeAt(d, [...path, key], undefined))

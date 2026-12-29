@@ -305,6 +305,7 @@ export const api = {
       ruleSets: fields(required(reply.ruleSets)),
       sources: fields(required(reply.sources)),
       removed: reply.removed,
+      rekeyed: reply.rekeyed.map(fields),
     }
   },
 

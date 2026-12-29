@@ -109,6 +109,7 @@ INSERT INTO rulesets(id, rev, position, spec, created, updated)
 DROP TABLE unordered;
 CREATE UNIQUE INDEX rulesets_name ON rulesets(spec ->> 'name');
 `),
+	addIDs,
 }
 
 func statements(text string) func(*sql.Tx) error {

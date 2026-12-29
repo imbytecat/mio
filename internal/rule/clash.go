@@ -83,7 +83,7 @@ func Rewrite(line string, outbound bool, change func(typ, value string, options 
 		return line
 	}
 	fields := []string{newTyp, newValue}
-	if outbound {
+	if outbound && (to != "" || len(newOptions) > 0) {
 		fields = append(fields, to)
 	}
 	return strings.Join(append(fields, newOptions...), ",")

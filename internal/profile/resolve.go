@@ -427,7 +427,7 @@ func (e *evaluator) ruleSet(r rule.Rule) outcome {
 	}
 	set, err := e.src.RuleSet(*p)
 	if err != nil {
-		return outcome{v: unknown, reason: "规则集“" + r.Value + "”" + err.Error()}
+		return outcome{v: unknown, reason: "规则集“" + p.Name + "”" + err.Error()}
 	}
 	if r.NoResolve && !e.noResolve {
 		e.noResolve = true
