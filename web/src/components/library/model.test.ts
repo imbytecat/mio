@@ -36,6 +36,7 @@ import {
   providersOf,
   readNodes,
   refOf,
+  scriptText,
   specOf,
   switched,
   validateForm,
@@ -371,6 +372,17 @@ describe('the library form', () => {
     const sub = { key: 'a', name: '机场', kind: 'subscription' as const, url }
     expect(specOf(formOf({ ...sub, interval: 86400 }))).toEqual({ ...sub, interval: 86400 })
     expect(specOf(formOf({ ...sub, interval: 3600 }))).toEqual(sub)
+    const scripted = { ...sub, script: 'function main() {}\n', params: { username: 'me' } }
+    expect(specOf(formOf(scripted))).toEqual(scripted)
+  })
+
+  it('has params for as long as there is a script', () => {
+    const was = form({ url: 'https://a.example/x', script: 'main', params: { password: 'x' } })
+    const spec = (edit: Partial<SourceForm>) => specOf(edited(was, edit))
+    expect(spec({ params: { password: ' ', username: '' } }).params).toEqual({ password: ' ' })
+    expect(spec({ params: { password: '' } })).not.toHaveProperty('params')
+    expect(spec({ script: ' \n' })).not.toHaveProperty('script')
+    expect(spec({ script: ' \n' })).not.toHaveProperty('params')
   })
 
   it('changes only the forced settings an edit names', () => {
@@ -440,6 +452,11 @@ describe('the library form', () => {
     expect(namingText(full)).toBe('添加国旗 · 前缀“A ” · 替换 1 处文本')
     expect(forcedText(full)).toBe('开启 UDP · 关闭 跳过证书验证 · 开启 REALITY 后量子密钥交换')
     expect(downloadText(full)).toBe('经 socks5://127.0.0.1:1080 · 2 个请求头')
+    const names = ['username', 'password']
+    const scripted = form({ script: 'main', params: { username: 'me' } })
+    expect(scriptText(plain, names)).toBe('')
+    expect(scriptText(scripted, names)).toBe('未填写 password')
+    expect(scriptText(scripted, ['username'])).toBe('已设置')
   })
 
   it('gets an ID of what it is called, where it is from or what it is', () => {

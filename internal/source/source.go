@@ -6,6 +6,7 @@
 package source
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"maps"
@@ -17,6 +18,7 @@ import (
 	"github.com/imbytecat/mio/internal/download"
 	"github.com/imbytecat/mio/internal/ident"
 	"github.com/imbytecat/mio/internal/node"
+	"github.com/imbytecat/mio/internal/script"
 )
 
 // Scheme starts the address of a source.
@@ -66,6 +68,10 @@ type Spec struct {
 	// network. ProxyOutside says the same of the proxy.
 	Outside      bool `json:"outside,omitempty"`
 	ProxyOutside bool `json:"proxyOutside,omitempty"`
+	// Script finds the nodes in a download that is no subscription, see package
+	// script. Params are the texts it gets besides, such as a password.
+	Script string            `json:"script,omitempty"`
+	Params map[string]string `json:"params,omitempty"`
 	// Nodes written by hand: a YAML list of proxy mappings, kept as written.
 	Nodes string `json:"nodes,omitempty"`
 	// What happens to them, but for a dialer: outbounds are a profile's.
@@ -99,10 +105,15 @@ func (s *Spec) Clean() {
 	s.ExcludeType = strings.TrimSpace(s.ExcludeType)
 	s.Rename = slices.DeleteFunc(s.Rename, func(r node.Rename) bool { return r.Pattern == "" })
 	if s.Kind == Nodes {
-		s.URL, s.Header, s.Proxy, s.Interval = "", nil, "", 0
+		s.URL, s.Header, s.Proxy, s.Interval, s.Script = "", nil, "", 0, ""
 	} else {
 		s.Nodes = ""
 	}
+	// Errors count the lines of a script, so it stays as it is.
+	if strings.TrimSpace(s.Script) == "" {
+		s.Script, s.Params = "", nil
+	}
+	maps.DeleteFunc(s.Params, func(_, value string) bool { return value == "" })
 }
 
 // Keyed is the spec with an ID, and which one that is. When it has none, it gets
@@ -146,6 +157,11 @@ func (s Spec) Validate() error {
 		req, _ := s.Download()
 		if err := req.Stays(); err != nil {
 			return err
+		}
+		if s.Script != "" {
+			if err := script.Check(s.Script); err != nil {
+				return err
+			}
 		}
 	case Nodes:
 		r, err := s.Local()
@@ -238,7 +254,7 @@ func (s Spec) Same(o Spec) bool {
 	}
 	switch s.Kind {
 	case Subscription:
-		if s.URL != o.URL || !maps.EqualFunc(s.Header, o.Header, slices.Equal) {
+		if s.URL != o.URL || !maps.EqualFunc(s.Header, o.Header, slices.Equal) || s.Script != o.Script || !maps.Equal(s.Params, o.Params) {
 			return false
 		}
 	case Nodes:
@@ -255,7 +271,46 @@ func (s Spec) Same(o Spec) bool {
 // hand.
 func (s Spec) Download() (req download.Request, ok bool) {
 	return download.Request{Kind: download.Nodes, URL: s.URL, Header: s.Header, Proxy: s.Proxy, Outside: s.Outside, ProxyOutside: s.ProxyOutside,
-		Off: s.Disabled, Check: func(body []byte) error { _, err := usable(body); return err }}, s.Kind == Subscription
+		Off: s.Disabled}, s.Kind == Subscription
+}
+
+// Reading is what a source finds in a download.
+type Reading struct {
+	node.Result
+	// Script is what its script said, besides the nodes.
+	Script script.Output
+}
+
+// Read finds the nodes in a download. It fails when there is none: with a
+// script.Error when that is up to the script, and otherwise with a
+// download.Junk. A script stops when ctx ends.
+func (s Spec) Read(ctx context.Context, body []byte) (r Reading, err error) {
+	if s.Script == "" {
+		if r.Result, err = node.Parse(body); err == nil && len(r.Nodes) == 0 {
+			err = errors.New("订阅中没有节点")
+			if refused := r.Refused(); len(refused) > 0 {
+				err = errors.New("订阅中没有可用的节点：" + refused[0].Reason)
+			}
+		}
+		if err != nil {
+			err = &download.Junk{Err: err}
+		}
+		return r, err
+	}
+	if r.Script, err = script.Run(ctx, s.Script, body, s.Params); err != nil {
+		return r, err
+	}
+	r.Result, err = node.ParseScripted(r.Script.Body)
+	r.Script.Body = nil
+	switch {
+	case err != nil:
+		return r, &script.Error{Text: "解析脚本返回的内容无法识别"}
+	case len(r.Nodes) > 0:
+		return r, nil
+	case len(r.Skipped) > 0:
+		return r, &script.Error{Text: "解析脚本返回的节点均无法使用：" + r.Skipped[0].Reason}
+	}
+	return r, &script.Error{Text: "解析脚本未返回节点"}
 }
 
 // Check fails for a download that has no node for the source. Services answer
@@ -263,24 +318,12 @@ func (s Spec) Download() (req download.Request, ok bool) {
 // something the filters do not know. The nodes a source has from before are
 // better than none.
 func (s Spec) Check(body []byte) error {
-	nodes, err := usable(body)
+	r, err := s.Read(context.Background(), body)
 	if err != nil {
 		return err
 	}
-	_, err = s.Apply(nodes)
+	_, err = s.Apply(r.Nodes)
 	return err
-}
-
-// usable are the nodes in a download. It fails when there is none.
-func usable(body []byte) ([]node.Node, error) {
-	r, err := node.Parse(body)
-	if err != nil || len(r.Nodes) > 0 {
-		return r.Nodes, err
-	}
-	if refused := r.Refused(); len(refused) > 0 {
-		return nil, errors.New("订阅中没有可用的节点：" + refused[0].Reason)
-	}
-	return nil, errors.New("订阅中没有节点")
 }
 
 // Local returns the nodes of a set written by hand.

@@ -101,12 +101,15 @@ export interface Regions {
   notices: string
 }
 export type Skipped = Optional<Fields<sources.Skipped>, 'line'>
+/** How the script of a source did: what it wrote and asked for, and what is wrong with it. */
+export type ScriptRun = Fields<sources.ScriptRun>
 export interface SourcePreview {
   /** What a subscription calls itself, if it does. */
   title: string
   state: SourceState
   nodes: PreviewNode[]
   skipped: Skipped[]
+  script?: ScriptRun
 }
 export type GroupMembers = Optional<Fields<config.GroupMembers>, 'fallback' | 'pending' | 'through'>
 export interface Inspection {

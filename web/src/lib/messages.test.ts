@@ -11,7 +11,12 @@ import {
   ProfileInfoSchema,
 } from '@/gen/mio/v1/profile_pb'
 import { RuleSetSchema } from '@/gen/mio/v1/rule_set_pb'
-import { SourceSchema, SourceStatus, DropReason } from '@/gen/mio/v1/source_pb'
+import {
+  DropReason,
+  PreviewSourceResponseSchema,
+  SourceSchema,
+  SourceStatus,
+} from '@/gen/mio/v1/source_pb'
 import { LogLevel, WatchLogsResponseSchema } from '@/gen/mio/v1/system_pb'
 
 import {
@@ -30,6 +35,7 @@ import {
   ruleSet,
   source,
   sourceInput,
+  sourcePreview,
   SUM,
   usageInput,
 } from './messages'
@@ -51,6 +57,8 @@ describe('panel messages', () => {
         { pattern: 'a', target: '' },
         { pattern: 'b', target: 'c' },
       ],
+      script: 'function main() {}\n',
+      params: { password: 'x' },
     }
     const item = create(SourceSchema, {
       id: 'a',
@@ -70,6 +78,14 @@ describe('panel messages', () => {
     })
     expect(state.total ?? state.count).toBe(2)
     expect(result).toStrictEqual(spec)
+  })
+  it('says how the script of a source did, if it has one', () => {
+    const state = { status: SourceStatus.OK }
+    const script = { console: '83\n', params: ['password'], error: '', line: 0 }
+    const shown = (view: object) =>
+      sourcePreview(create(PreviewSourceResponseSchema, { state, ...view }))
+    expect(shown({ script }).script).toEqual(script)
+    expect(shown({})).not.toHaveProperty('script')
   })
   it('keeps empty optional fields out of manual rule sets', () => {
     const spec: RuleSetSpec = {

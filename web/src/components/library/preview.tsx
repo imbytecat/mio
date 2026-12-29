@@ -48,9 +48,18 @@ interface Props {
   preview: ReturnType<typeof usePreview>
 }
 
+/** Why there are no nodes, or no new ones. What is wrong with a script is told where it is written. */
+function issueOf({ data, error }: Props['preview']): string | undefined {
+  if (error) return errorMessage(error)
+  if (data?.state.status === 'error' && data.script?.error) return '解析脚本有误'
+  return data?.state.error
+}
+
 /** How many nodes a source being edited has, or why there are none, in a line. */
-export function PreviewLine({ spec, preview: { data, error } }: Props) {
-  if (error) return <span className="text-destructive">{errorMessage(error)}</span>
+export function PreviewLine({ spec, preview }: Props) {
+  const { data, error } = preview
+  if (error || data?.script?.error)
+    return <span className="text-destructive">{issueOf(preview)}</span>
   if (!data) return '正在下载…'
   return <StatusText state={data.state} proxy={Boolean(spec.proxy)} saved={false} />
 }
@@ -63,19 +72,19 @@ export function NodesPreview({
   spec,
   ready,
   switches,
-  preview: { data, nodes, error, busy },
+  preview,
 }: Props & {
   /** The form is complete enough to ask the server. */
   ready: boolean
   switches: Switches | undefined
 }) {
+  const { data, nodes, busy } = preview
   const state = data?.state
-  const issue = error ? errorMessage(error) : state?.error
-  const hint =
-    spec.kind === 'subscription' &&
-    downloadHint(issue, { proxy: Boolean(spec.proxy), saved: false })
-  const skipped = data?.skipped ?? []
+  const issue = issueOf(preview)
   const old = state?.status === 'stale'
+  const hint =
+    spec.kind === 'subscription' && downloadHint(issue, { proxy: Boolean(spec.proxy), saved: old })
+  const skipped = data?.skipped ?? []
   const problem = issue ? (
     <p className={old ? 'text-warning' : 'text-destructive'}>
       {old && '更新失败，以下是上次获取的节点。'}

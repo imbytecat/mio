@@ -9,6 +9,7 @@ import (
 	"io"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"go.yaml.in/yaml/v3"
@@ -39,6 +40,8 @@ const (
 	QuanX Format = "quanx"
 	// WireGuard is a config of WireGuard's own apps.
 	WireGuard Format = "wireguard"
+	// Scripted is what a script made of something else, see package script.
+	Scripted Format = "scripted"
 )
 
 // Label is what people call a format.
@@ -60,6 +63,8 @@ func (f Format) Label() string {
 		return "Quantumult X"
 	case WireGuard:
 		return "WireGuard"
+	case Scripted:
+		return "解析脚本"
 	}
 	return string(f)
 }
@@ -175,10 +180,16 @@ func sizeOf(v any) int {
 // where others may reach it, or go through it.
 const memberships = "tailscale easytier zerotier"
 
-// Parse reads a subscription in any supported format. It cannot have a device
-// join a network, which only its owner may decide.
+// Parse reads a subscription in any supported format.
 func Parse(body []byte) (Result, error) {
 	r, err := parse(body)
+	r.admit()
+	return r, err
+}
+
+// admit finishes the nodes that come from elsewhere. They cannot have a device
+// join a network, which only its owner may decide.
+func (r *Result) admit() {
 	r.Nodes = slices.DeleteFunc(r.Nodes, func(n Node) bool {
 		// Who uses the subscription says which of its nodes are off.
 		delete(n, Disabled)
@@ -190,7 +201,6 @@ func Parse(body []byte) (Result, error) {
 		return joins
 	})
 	r.settle()
-	return r, err
 }
 
 func parse(body []byte) (Result, error) {
@@ -221,6 +231,78 @@ func parse(body []byte) (Result, error) {
 		return Result{}, errors.New("订阅内容缺少 proxies 字段")
 	}
 	return Result{}, errors.New("无法识别订阅的格式")
+}
+
+// ParseScripted reads what a script gives for a subscription: a list of nodes,
+// each a mapping or a share link, a single node, or what Parse reads.
+func ParseScripted(body []byte) (Result, error) {
+	r, err := parseScripted(clean(string(body)))
+	r.Format = Scripted
+	r.admit()
+	return r, err
+}
+
+func parseScripted(text string) (Result, error) {
+	if tooMuch(text) {
+		return Result{}, tree.ErrTooMuch
+	}
+	if r, ok := parseJSON(text); ok {
+		return r, nil
+	}
+	var v, more any
+	in := json.NewDecoder(strings.NewReader(text))
+	in.UseNumber()
+	if in.Decode(&v) == nil && in.Decode(&more) == io.EOF {
+		list, isList := v.([]any)
+		if m, _ := v.(map[string]any); m["type"] != nil {
+			list, isList = []any{m}, true
+		}
+		if isList {
+			return fromJSON(list), nil
+		}
+	}
+	return parse([]byte(text))
+}
+
+// fromJSON reads a list of mappings and links.
+func fromJSON(list []any) Result {
+	var r Result
+	for _, item := range list {
+		switch x := item.(type) {
+		case string:
+			links, _ := parseLinesPlain(clean(x))
+			r.Nodes, r.Skipped = append(r.Nodes, links.Nodes...), append(r.Skipped, links.Skipped...)
+		case map[string]any:
+			name, _ := text(x["name"])
+			server, _ := text(x["server"])
+			r.take(jsonValue(x).(map[string]any), 0, cmp.Or(name, server))
+		default:
+			r.skip(0, "", notNode)
+		}
+	}
+	return r
+}
+
+// jsonValue is a value out of JSON as one of YAML is read: its numbers are known
+// by how they are written.
+func jsonValue(v any) any {
+	switch v := v.(type) {
+	case json.Number:
+		if n, err := strconv.Atoi(v.String()); err == nil {
+			return written{n, v.String()}
+		}
+		x, _ := v.Float64()
+		return written{x, v.String()}
+	case []any:
+		for i, item := range v {
+			v[i] = jsonValue(item)
+		}
+	case map[string]any:
+		for key, item := range v {
+			v[key] = jsonValue(item)
+		}
+	}
+	return v
 }
 
 // parseStructured reads the texts that are decided by their shape alone: JSON

@@ -23,6 +23,12 @@ export default defineConfig({
               test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/,
               priority: 4,
             },
+            // Only scripts take it, which few write.
+            {
+              name: 'javascript',
+              test: /node_modules[\\/]@(codemirror[\\/]lang-javascript|lezer[\\/]javascript)[\\/]/,
+              priority: 5,
+            },
             {
               name: 'editor',
               test: /node_modules[\\/]@(codemirror|lezer)[\\/]/,

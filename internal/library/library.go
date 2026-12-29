@@ -105,7 +105,8 @@ type spec[T any] interface {
 	// Download is how its content comes; ok is false when that is written in
 	// Mio.
 	Download() (req download.Request, ok bool)
-	// Check fails for a download that has nothing for it.
+	// Check fails for a download that has nothing for it, with a download.Junk
+	// when that is not up to the spec.
 	Check(body []byte) error
 	// MaxAge is how long a download stays current.
 	MaxAge() time.Duration
@@ -238,11 +239,17 @@ func (s Shelf[T]) fits(ctx context.Context, id string, spec T) error {
 	if now == nil {
 		return nil
 	}
-	return spec.Check(now.Body)
+	err := spec.Check(now.Body)
+	if len(from) == 1 && from[0].For == "" && errors.As(err, new(*download.Junk)) {
+		// It has nothing to lose. There may be more some other time.
+		return nil
+	}
+	return err
 }
 
-// own is the download of an entry. A planned one has what anyone gets who looks
-// at the address, which will do for the entry when it is added.
+// own is the download of an entry, which is only worth something when there is
+// something for the entry in it. A planned one has what anyone gets who looks at
+// the address, which will do for the entry when it is added.
 func (s Shelf[T]) own(e *store.Entry[T]) (download.Request, bool) {
 	req, remote := e.Spec.Download()
 	if req.Check = e.Spec.Check; s.planned[e.ID] == nil {

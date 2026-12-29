@@ -215,6 +215,7 @@ export function source(item: sources.Source): Source {
   for (const k of [
     'url',
     'proxy',
+    'script',
     'nodes',
     'filter',
     'excludeFilter',
@@ -229,6 +230,7 @@ export function source(item: sources.Source): Source {
   if (spec.flag) out.flag = nameOf(sources.FlagMode, spec.flag)
   if (spec.rename.length) out.rename = spec.rename.map(fields)
   if (Object.keys(spec.header).length) out.header = mapValues(spec.header, (h) => h.values)
+  if (Object.keys(spec.params).length) out.params = spec.params
   if (Object.keys(spec.set).length) out.set = spec.set
   return out
 }
@@ -255,6 +257,7 @@ export function sourcePreview(view: sources.PreviewSourceResponse): SourcePrevie
     state: state(required(view.state)),
     nodes: view.nodes.map(previewNode),
     skipped: view.skipped.map(fields),
+    ...(view.script ? { script: fields(view.script) } : {}),
   }
 }
 

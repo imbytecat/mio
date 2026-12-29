@@ -417,3 +417,42 @@ func TestSubscriptionsJoinNoNetwork(t *testing.T) {
 		}
 	}
 }
+
+// A script can give nodes any way there is, and what it says of them counts as
+// it is written.
+func TestParseScripted(t *testing.T) {
+	socks := Node{"name": "HK", "type": "socks5", "server": "hk.example", "port": 1080}
+	link := Node{"name": "US", "type": "trojan", "server": "us.example", "port": 443, "password": "x", "udp": true, "client-fingerprint": "chrome"}
+	for _, c := range []struct {
+		text string
+		want []Node
+	}{
+		{`[{"name":"HK","type":"socks5","server":"hk.example","port":1080}]`, []Node{socks}},
+		{`[{"name":"HK","type":"SOCKS5","server":"hk.example","port":"1080","disabled":true}]`, []Node{socks}},
+		{`{"name":"HK","type":"socks5","server":"hk.example","port":1080}`, []Node{socks}},
+		{`{"proxies":[{"name":"HK","type":"socks5","server":"hk.example","port":1080}]}`, []Node{socks}},
+		{"proxies:\n- {name: HK, type: socks5, server: hk.example, port: 1080}", []Node{socks}},
+		{`["trojan://x@us.example:443#US",null,{"name":"HK","type":"socks5","server":"hk.example","port":1080},"news"]`, []Node{link, socks}},
+		{base64.StdEncoding.EncodeToString([]byte("trojan://x@us.example:443#US\n")), []Node{link}},
+		{`[{"tag":"HK","type":"socks","server":"hk.example","server_port":1080}]`,
+			[]Node{{"name": "HK", "type": "socks5", "server": "hk.example", "port": 1080, "udp": true}}},
+		// JSON has what YAML does not, and more in its numbers than they say.
+		{`[{"name":"\ud83d\ufeff\u0091.","type":"http","server":"a.example","port":1,"username":10000000,"password":1.50,"more":10000000}]`,
+			[]Node{{"name": "\ufffd\ufeff\u0091.", "type": "http", "server": "a.example", "port": 1, "username": "10000000", "password": "1.50", "more": 10000000}}},
+		{`[]`, nil},
+	} {
+		r, err := ParseScripted([]byte(c.text))
+		if err != nil || r.Format != Scripted || !slices.EqualFunc(r.Nodes, c.want, func(a, b Node) bool { return reflect.DeepEqual(a, b) }) {
+			t.Errorf("%s\n%v %v\nwant %v", c.text, r.Nodes, err, c.want)
+		}
+	}
+	for _, text := range []string{"", "<html></html>", `{"error": "none"}`, "5", "true"} {
+		if r, err := ParseScripted([]byte(text)); err == nil {
+			t.Errorf("%q: %+v", text, r)
+		}
+	}
+	r, err := ParseScripted([]byte(`[{"name":"HK","type":"socks5"},{"type":"http","server":"a.example"},{"name":"home","type":"tailscale"},"ss://x"]`))
+	if err != nil || len(r.Nodes) != 0 || len(r.Refused()) != 4 || r.Skipped[0].Name != "HK" || r.Skipped[0].Reason != "缺少服务器地址" || r.Skipped[1].Name != "a.example" {
+		t.Errorf("%+v %v", r, err)
+	}
+}

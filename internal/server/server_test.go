@@ -40,6 +40,27 @@ const upstreamProxies = `proxies:
   - {name: US 01, type: ss, server: 2.2.2.2, port: 8388, cipher: aes-128-gcm, password: x}
 `
 
+// serversPage is what a service without subscriptions has, and findServers the
+// script that makes nodes of it.
+const (
+	serversPage = `<!doctype html><title>Servers</title>
+<table>
+<tr><td>Hong Kong</td><td>hk.vpn.example</td><td>1080</td></tr>
+<tr><td>United States</td><td>us.vpn.example</td><td>1081</td></tr>
+</table>
+`
+	findServers = `const row = /<td>(.+?)<\/td><td>(.+?)<\/td><td>(\d+)<\/td>/g
+
+function main(content, { username, password }) {
+  const nodes = Array.from(content.matchAll(row), ([, name, server, port]) => ({
+    name, type: 'socks5', server, port: Number(port), username, password,
+  }))
+  console.log(nodes.length, username)
+  return nodes
+}
+`
+)
+
 type fixture struct {
 	rpc.SessionServiceClient
 	rpc.McpKeyServiceClient
@@ -94,6 +115,8 @@ func newFixtureOn(t *testing.T, dir string) *fixture {
 			io.WriteString(w, upstreamProxies)
 		case "/quiet":
 			io.WriteString(w, upstreamProxies)
+		case "/servers":
+			io.WriteString(w, serversPage)
 		case "/ads.txt":
 			io.WriteString(w, "+.ads.example\ntracker.example\n")
 			if f.moreAds.Load() {

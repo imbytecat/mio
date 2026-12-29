@@ -330,7 +330,7 @@ func (t *tools) sourceContent(ctx context.Context, key auth.MCPKey, src *v1.Sour
 		}
 	}
 	out := entryContent{entry: sourceEntry(src), Matches: new(0)}
-	out.Settings, out.Hidden = settingsOf(src.Spec)
+	out.Settings, out.Hidden = settingsOf(src.Spec, t.access.Allows(auth.MCPPublish))
 	var own []node.Node
 	if src.Spec.Kind == ownNodes {
 		read, _ := node.ParseList(src.Spec.Nodes)
@@ -444,7 +444,7 @@ type saveSourceArg struct {
 	Name     string         `json:"name,omitempty" jsonschema:"在面板中显示的名称，可使用中文，新建时必填"`
 	Off      *bool          `json:"disabled,omitempty" jsonschema:"true 停用来源，使用该来源的配置暂不包含其节点。false 重新启用"`
 	URL      string         `json:"url,omitempty" jsonschema:"订阅链接，仅支持公网地址"`
-	Settings sourceSettings `json:"settings,omitzero" jsonschema:"来源的设置，对使用该来源的所有配置生效。未填写的保持不变，null 表示移除。interval、proxy 和 header 仅适用于订阅"`
+	Settings sourceSettings `json:"settings,omitzero" jsonschema:"来源的设置，对使用该来源的所有配置生效。未填写的保持不变，null 表示移除。interval、proxy、header、script 和 params 仅适用于订阅"`
 	Add      []string       `json:"add_nodes,omitempty" jsonschema:"要添加的自建节点，每项为分享链接或 YAML 格式的节点"`
 	Change   []nodeEdit     `json:"change_nodes,omitempty" jsonschema:"要修改的节点，无需提供未修改的参数，例如密码。订阅中的节点仅支持停用或重新启用"`
 	Remove   []string       `json:"remove_nodes,omitempty" jsonschema:"要删除的自建节点的名称。先删除后添加，因此可同时添加同名节点进行替换"`
@@ -467,21 +467,29 @@ type savedEntry struct {
 	Saved bool `json:"saved"`
 }
 
-func (t *tools) saveSource(ctx context.Context, key auth.MCPKey, in saveSourceArg) (savedEntry, error) {
+type savedSource struct {
+	savedEntry
+	// Output is what a script writes on its console, for a dry run, and Missing
+	// the params it asks for and does not get.
+	Output  string   `json:"script_output,omitempty"`
+	Missing []string `json:"missing_params,omitempty"`
+}
+
+func (t *tools) saveSource(ctx context.Context, key auth.MCPKey, in saveSourceArg) (savedSource, error) {
 	var old *v1.Source
 	spec := &v1.SourceSpec{Kind: ownNodes}
 	if in.Ref != "" {
 		var err error
 		if old, err = t.source(ctx, key, in.Ref); err != nil {
-			return savedEntry{}, err
+			return savedSource{}, err
 		}
 		spec = proto.CloneOf(old.Spec)
 	} else {
 		if err := t.creates(); err != nil {
-			return savedEntry{}, err
+			return savedSource{}, err
 		}
 		if (in.URL == "") == (len(in.Add) == 0) {
-			return savedEntry{}, errors.New("新建来源时，请在 url 和 add_nodes 中填写一项")
+			return savedSource{}, errors.New("新建来源时，请在 url 和 add_nodes 中填写一项")
 		}
 		if in.URL != "" {
 			// What is left out is news from the service.
@@ -489,39 +497,72 @@ func (t *tools) saveSource(ctx context.Context, key auth.MCPKey, in saveSourceAr
 		}
 	}
 	if err := in.change(spec); err != nil {
-		return savedEntry{}, err
+		return savedSource{}, err
+	}
+	if old != nil && spec.Script != old.Spec.Script && !t.access.Allows(auth.MCPPublish) {
+		// It sees the passwords that go into the nodes. Those are for whoever gets
+		// to see them in the files of devices.
+		return savedSource{}, errors.New("解析脚本可读取密码。该密钥没有发布权限，无法修改已有来源的解析脚本，请用户在面板中修改")
 	}
 	if spec.Kind == subscription && len(in.Change) > 0 {
 		if err := t.switchNodes(ctx, old.GetId(), spec, in.Change); err != nil {
-			return savedEntry{}, err
+			return savedSource{}, err
 		}
 	}
 	if old != nil {
 		if proto.Equal(spec, old.Spec) {
-			return savedEntry{}, errUnchanged
+			return savedSource{}, errUnchanged
 		}
 		if err := t.changes(ctx, key, old.Id, old.Spec.Name, old.Users, in.DryRun || proto.Equal(nodesOf(spec), nodesOf(old.Spec))); err != nil {
-			return savedEntry{}, err
+			return savedSource{}, err
+		}
+	}
+	var out savedSource
+	ran, err := t.runScript(ctx, old, spec)
+	if err != nil {
+		return savedSource{}, err
+	}
+	for _, name := range ran.GetParams() {
+		if spec.Params[name] == "" {
+			out.Missing = append(out.Missing, name)
 		}
 	}
 	src, err := t.putSource(ctx, old, spec, in.DryRun)
+	if err != nil && in.DryRun && ran.GetError() != "" {
+		// What the script says tells more than that there can be no such source.
+		src, err = &v1.Source{Spec: spec}, nil
+	}
 	if err != nil {
-		return savedEntry{}, err
+		return savedSource{}, err
 	}
 	if in.DryRun {
-		would, err := t.sourceContent(ctx, key, &v1.Source{Id: old.GetId(), Spec: src.Spec, Updated: old.GetUpdated(), Users: old.GetUsers()}, "", usualItems)
-		return savedEntry{entryContent: would}, err
+		if old == nil || t.access.Allows(auth.MCPPublish) {
+			out.Output = ran.GetConsole()
+		}
+		out.entryContent, err = t.sourceContent(ctx, key, &v1.Source{Id: old.GetId(), Spec: src.Spec, Updated: old.GetUpdated(), Users: old.GetUsers()}, "", usualItems)
+		return out, err
 	}
 	if in.URL != "" || in.Settings.Proxy.set || in.Settings.Header.set {
 		// It comes another way than before, so there is something to wait for.
 		reply, err := t.sources.RefreshSource(ctx, &v1.RefreshSourceRequest{Id: src.Id})
 		if err != nil {
-			return savedEntry{}, err
+			return savedSource{}, err
 		}
 		src = reply.Source
 	}
-	is, err := t.tell(ctx, key, sourceEntry(src))
-	return savedEntry{entryContent{entry: is}, true}, err
+	out.Saved = true
+	out.entry, err = t.tell(ctx, key, sourceEntry(src))
+	return out, err
+}
+
+// runScript has the script of a source find the nodes there would be, unless that
+// is nothing new.
+func (t *tools) runScript(ctx context.Context, old *v1.Source, spec *v1.SourceSpec) (*v1.ScriptRun, error) {
+	if spec.Script == "" || old != nil && proto.Equal(nodesOf(spec), nodesOf(old.Spec)) {
+		return nil, nil
+	}
+	reply, err := t.preview(ctx, old.GetId(), spec)
+	return reply.GetScript(), err
 }
 
 // switchNodes has a subscription do without some of its nodes, or with them
@@ -569,7 +610,7 @@ func (in saveSourceArg) change(spec *v1.SourceSpec) error {
 	case spec.Kind == ownNodes && in.URL != "":
 		return fmt.Errorf("“%s”是自建节点，没有订阅链接", name)
 	case spec.Kind == ownNodes && in.Settings.downloads():
-		return fmt.Errorf("“%s”是自建节点，无需下载，不支持 interval、proxy 和 header 设置", name)
+		return fmt.Errorf("“%s”是自建节点，无需下载，不支持 interval、proxy、header、script 和 params 设置", name)
 	case spec.Kind == subscription && len(in.Add)+len(in.Remove)+len(in.Order) > 0:
 		return fmt.Errorf("“%s”是订阅，不支持添加、删除或移动其中的节点。可通过 change_nodes 停用节点，或新建自建节点", name)
 	}
@@ -580,7 +621,7 @@ func (in saveSourceArg) change(spec *v1.SourceSpec) error {
 	if in.URL != "" {
 		if hostOf(in.URL) != hostOf(spec.Url) {
 			// They may have a password for the other one.
-			spec.Header = nil
+			spec.Header, spec.Params = nil, nil
 		}
 		spec.Url = in.URL
 	}

@@ -39,7 +39,7 @@ mise run release X.Y.Z  # 发布 main 上已推送的提交
 
 设备的配置文件经过以下三步生成，均不访问网络和数据库：
 
-1. **读取**：`internal/node` 和 `internal/rule` 将各种格式的节点和规则解析为 Mihomo 的格式。支持新的格式时，仅需修改这两个包。
+1. **读取**：`internal/node` 和 `internal/rule` 将各种格式的节点和规则解析为 Mihomo 的格式。支持新的格式时，仅需修改这两个包。订阅设有解析脚本时，先由 `internal/script` 运行脚本。JavaScript 引擎仅在该包中使用，更换时已有的脚本须继续可用。
 2. **检查**：`internal/profile` 检查设置和引用，计算每个策略组的成员。
 3. **生成**：`internal/profile` 输出完整的 Mihomo 配置，将引用展开为节点和规则。
 
@@ -59,6 +59,7 @@ Mio 不依赖 [Mihomo](https://github.com/MetaCubeX/mihomo) 的代码，因为 M
 - 环境变量、命令及其选项
 - 镜像的名称和标签，以及镜像中的 `/mio`、`/data` 和 8787 端口
 - 数据、备份和配置格式
+- 解析脚本的接口，即 `main` 函数的参数和返回值
 - 设备的配置链接，Agent 的地址 `/mcp` 和密钥
 - 已安装的 Mio 更新时依赖的内容：发布文件的名称、`checksums.txt`、`-version` 和 `-check` 选项，以及 `Mio-Panel` 头
 

@@ -110,6 +110,9 @@ DROP TABLE unordered;
 CREATE UNIQUE INDEX rulesets_name ON rulesets(spec ->> 'name');
 `),
 	addIDs,
+	// A source can have a script, and texts for it. There is nothing to convert,
+	// but a Mio from before would lose them.
+	func(*sql.Tx) error { return nil },
 }
 
 func statements(text string) func(*sql.Tx) error {

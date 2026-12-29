@@ -16,7 +16,7 @@ import {
 } from './model'
 import { FilterFields, ForcedSettings, NamingFields, type ByName } from './processing'
 
-interface Props {
+export interface Props {
   form: SourceForm
   errors: Errors
   onChange: (edit: Partial<SourceForm>) => void

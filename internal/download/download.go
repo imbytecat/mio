@@ -89,6 +89,13 @@ func ValidURL(s string) bool {
 // on the inside.
 var carrier = netip.MustParsePrefix("100.64.0.0/10")
 
+// Junk is the error for content that is not what an address is for, such as a
+// page with an error.
+type Junk struct{ Err error }
+
+func (j *Junk) Error() string { return j.Err.Error() }
+func (j *Junk) Unwrap() error { return j.Err }
+
 // Private reports whether an address is that of the machine itself, or of
 // something in its own networks.
 func Private(ip netip.Addr) bool {

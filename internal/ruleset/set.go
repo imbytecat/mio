@@ -21,13 +21,17 @@ type Set struct {
 	Skipped []rule.Skip
 }
 
-// Read reads a downloaded list.
+// Read reads a downloaded list. It fails when there is no rule in it.
 func Read(body []byte) (*Set, error) {
 	list, err := rule.Parse(body)
 	if err != nil {
 		return nil, err
 	}
-	return newSet(list), nil
+	set := newSet(list)
+	if err := set.usable(); err != nil {
+		return nil, err
+	}
+	return set, nil
 }
 
 // ReadLines reads a list written by hand, or the payload of a rule-provider.

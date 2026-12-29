@@ -9,7 +9,7 @@
 
 - 统一管理订阅、节点和分流规则，设备扫码导入后自动更新。
 - 适用于 Clash Verge Rev、FlClash、Clash Meta for Android、OpenClash 等基于 Mihomo 的客户端。
-- 自动识别 Clash、sing-box、Surge、Loon、Quantumult X 等格式的节点和规则。
+- 自动识别 Clash、sing-box、Surge、Loon、Quantumult X 等格式的节点和规则，也可编写脚本从网页或接口数据中提取节点。
 - 测试域名、网址或 IP 命中的规则和使用的策略。
 - 每次发布生成一个版本，支持对比和恢复。
 - 配置采用 Mihomo 的 YAML 格式，可在面板中编辑，也可通过 MCP 由 Claude Code、Codex 等 Agent 管理。

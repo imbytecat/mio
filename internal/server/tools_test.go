@@ -189,6 +189,8 @@ type (
 		Hidden            []string `json:"hidden_settings"`
 		Interval          int
 		Saved             bool
+		Output            string   `json:"script_output"`
+		Missing           []string `json:"missing_params"`
 		Rules, Categories []string
 		Reasons           []struct {
 			Reason   string
@@ -511,8 +513,8 @@ func TestAgentSavesSources(t *testing.T) {
 		"请填写名称":            {"url": publicName + "/sub2"},
 		"没有要修改的内容":         {"ref": own.Ref},
 		"“自建”是自建节点，没有订阅链接": {"ref": own.Ref, "url": publicName + "/sub2"},
-		"“自建”是自建节点，无需下载，不支持 interval、proxy 和 header 设置":           {"ref": own.Ref, "settings": args{"interval": 7200}},
-		"“机场二”是订阅，不支持添加、删除或移动其中的节点。可通过 change_nodes 停用节点，或新建自建节点": {"ref": airport.Ref, "remove_nodes": []string{"HK 01"}},
+		"“自建”是自建节点，无需下载，不支持 interval、proxy、header、script 和 params 设置": {"ref": own.Ref, "settings": args{"interval": 7200}},
+		"“机场二”是订阅，不支持添加、删除或移动其中的节点。可通过 change_nodes 停用节点，或新建自建节点":     {"ref": airport.Ref, "remove_nodes": []string{"HK 01"}},
 		"节点“丙”不存在":                      {"ref": own.Ref, "remove_nodes": []string{"丙"}},
 		"节点“乙”：缺少服务器地址":                 {"ref": own.Ref, "change_nodes": []args{{"name": "乙", "set": args{"server": ""}}}},
 		"节点名称“乙”重复":                     {"ref": own.Ref, "add_nodes": []string{"trojan://x@d.example:443#乙"}},
@@ -684,6 +686,84 @@ func TestAgentChangesSettings(t *testing.T) {
 	}
 	if spec := f.specOf(guarded); spec.Proxy != "" || len(spec.Header) != 2 {
 		t.Errorf("left %v", spec)
+	}
+}
+
+// An agent writes a script for a page as people do. It never sees the passwords
+// that the script gets, and neither may it have the script tell.
+func TestAgentWritesScripts(t *testing.T) {
+	f := newFixture(t)
+	f.login()
+	editor, publisher := f.agentFor(drafting, ""), f.agentFor(releasing, "")
+	save := func(c session, in args) saidEntry { t.Helper(); return answer[saidEntry](c, "mio_save_source", in) }
+	look := func(c session, ref string) saidEntry {
+		t.Helper()
+		return answer[saidEntry](c, "mio_get_library_entry", args{"ref": ref})
+	}
+	try := func(script string) args {
+		return args{"name": "VPN", "url": publicName + "/servers", "dry_run": true, "settings": args{"script": script}}
+	}
+	if would := save(editor, args{"name": "VPN", "url": publicName + "/servers", "dry_run": true}); would.Status != "error" || !strings.Contains(would.Error, "网页") {
+		t.Errorf("a page: %+v", would)
+	}
+	// It learns what is wrong with a script, and cannot save it.
+	broken := try("function main(content) {\n  console.log(content.length)\n  return nodes\n}")
+	if would := save(editor, broken); would.Status != "error" || would.Error != "解析脚本第 3 行：ReferenceError: nodes is not defined" || would.Output != fmt.Sprintln(len(serversPage)) {
+		t.Errorf("a script that fails: %+v", would)
+	}
+	if would := save(editor, try("function main(")); !strings.HasPrefix(would.Error, "解析脚本第 1 行：SyntaxError") {
+		t.Errorf("no script: %+v", would)
+	}
+	delete(broken, "dry_run")
+	if got := editor.refused("mio_save_source", broken); got != "解析脚本第 3 行：ReferenceError: nodes is not defined" {
+		t.Errorf("saved a script that fails: %q", got)
+	}
+	in := try(findServers)
+	if would := save(editor, in); would.Status != "ok" || would.Count != 2 || would.Output != "2 undefined\n" || !slices.Equal(would.Missing, []string{"username", "password"}) || would.Nodes[1].Server != "us.vpn.example" {
+		t.Errorf("a script: %+v", would)
+	}
+	delete(in, "dry_run")
+	in["settings"].(args)["params"] = args{"username": "me"}
+	vpn := save(editor, in)
+	if vpn.Count != 2 || vpn.Output != "" || !slices.Equal(vpn.Missing, []string{"password"}) {
+		t.Errorf("saved: %+v", vpn)
+	}
+	// Whoever has it fills in the rest.
+	src := call(f, f.ListSources, &v1.ListSourcesRequest{}).Sources[0]
+	src.Spec.Params["password"] = "hidden"
+	call(f, f.UpdateSource, &v1.UpdateSourceRequest{Id: src.Id, Rev: src.Rev, Spec: src.Spec})
+
+	if now := look(editor, vpn.Ref); now.Settings["script"] != nil || now.Settings["params"] != nil || !slices.Equal(now.Hidden, []string{"script", "params.password", "params.username"}) {
+		t.Errorf("what may not publish sees %+v", now)
+	}
+	if now := look(publisher, vpn.Ref); now.Settings["script"] != findServers || now.Settings["params"] != nil || !slices.Equal(now.Hidden, []string{"params.password", "params.username"}) {
+		t.Errorf("what may publish sees %+v", now)
+	}
+	tells := args{"ref": vpn.Ref, "dry_run": true, "settings": args{"script": strings.Replace(findServers, "username)", "password)", 1)}}
+	if got, want := editor.refused("mio_save_source", tells), "解析脚本可读取密码。该密钥没有发布权限，无法修改已有来源的解析脚本，请用户在面板中修改"; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+	if would := save(publisher, tells); would.Output != "2 hidden\n" || would.Saved {
+		t.Errorf("tried: %+v", would)
+	}
+	// The texts can change without the script, and are not told either.
+	params := args{"ref": vpn.Ref, "dry_run": true, "settings": args{"params": args{"username": "you", "password": nil}}}
+	if would := save(editor, params); would.Output != "" || !slices.Equal(would.Missing, []string{"password"}) || would.Count != 2 {
+		t.Errorf("tried other texts: %+v", would)
+	}
+	delete(params, "dry_run")
+	save(editor, params)
+	if spec := f.specOf(vpn.Ref); len(spec.Params) != 1 || spec.Params["username"] != "you" {
+		t.Errorf("saved other texts: %v", spec)
+	}
+	// Another server gets none of it.
+	save(editor, args{"ref": vpn.Ref, "url": "https://vpn.example/servers"})
+	if spec := f.specOf(vpn.Ref); len(spec.Params) != 0 || spec.Script != findServers {
+		t.Errorf("another server: %v", spec)
+	}
+	save(publisher, args{"ref": vpn.Ref, "url": publicName + "/sub2", "settings": args{"script": nil}})
+	if now := look(editor, vpn.Ref); now.Status != "ok" || now.Count != 2 || now.Hidden != nil {
+		t.Errorf("without the script: %+v", now)
 	}
 }
 

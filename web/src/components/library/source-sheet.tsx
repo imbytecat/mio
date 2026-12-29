@@ -11,7 +11,7 @@ import { Field, useRefusal } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Segmented, Select, type Option } from '@/components/ui/menu'
 import { Panes, WIDE } from '@/components/ui/panes'
-import { api, errorMessage, invalidNode, invalidRule, isCode } from '@/lib/api'
+import { api, errorMessage, invalidNode, invalidRule, invalidScript, isCode } from '@/lib/api'
 import { complain } from '@/lib/complain'
 import { downloading, isHTTP, usedBy, withInterval } from '@/lib/library'
 import { isPasted, takeLines } from '@/lib/pasted'
@@ -53,8 +53,9 @@ import { NODE_EDITOR, NodeList } from './node-list'
 import { EMPTY, type Box } from './paste-box'
 import { NodesPreview, PreviewLine, usePreview } from './preview'
 import { QuickImport } from './quick-import'
+import { ScriptFold } from './script-fold'
 import { DownloadFold, ProcessingFolds } from './source-fields'
-import { downloadHint } from './subscription'
+import { downloadHint, isPage } from './subscription'
 import { libraryChanged, saveEntry, savingID, takenPart } from './use-library'
 import { useSwitches } from './use-switches'
 
@@ -96,6 +97,8 @@ function unreadable(err: unknown): RuleErrors {
 async function refusal(err: unknown, id: string | undefined, spec: SourceSpec): Promise<Errors> {
   if (isCode(err, Code.AlreadyExists))
     return { [await takenPart(queries.sources, id, spec.key)]: errorMessage(err) }
+  const line = invalidScript(err)
+  if (line !== undefined) return { script: { error: errorMessage(err), line } }
   if (!isCode(err, Code.InvalidArgument) || invalidRule(err)) return unreadable(err)
   // The form checks everything else itself.
   return { [spec.kind === 'subscription' ? 'url' : 'nodes']: errorMessage(err) }
@@ -238,7 +241,8 @@ export function SourceSheet({
   const failed = state?.status === 'error'
   const advice = failed && downloadHint(state.error, { proxy: Boolean(form.proxy), saved: false })
   // The settings the advice is about are among the further options.
-  if (!more && advice && advice.includes('下载设置')) setMore(true)
+  if (!more && advice && /下载设置|解析脚本/.test(advice)) setMore(true)
+  const ran = form.script.trim() ? preview.data?.script : undefined
 
   const problems = validateForm(form, others)
   // A set of the library has a name, an ID and settings of its own.
@@ -251,8 +255,11 @@ export function SourceSheet({
   }
   if (mode === 'import' && box.text.trim())
     errors.nodes ??= '输入框中的内容尚未添加到列表，请先添加或清空'
-  const broken = set ? {} : unreadable(preview.error)
+  const broken: Errors = set ? {} : unreadable(preview.error)
+  if (ran?.error) broken.script = { error: ran.error, line: ran.line }
   Object.assign(errors, broken, denied)
+  // While it runs again, it may be right by now.
+  if (preview.busy && !denied.script) delete errors.script
   // A node on its own has a field for its name, and is all there is to be wrong.
   const flaw =
     mistake ??
@@ -262,7 +269,7 @@ export function SourceSheet({
         ? { error: errors.nodes }
         : undefined)
   const valid = chosen && Object.keys(errors).length === 0
-  const shown: Errors = touched ? errors : broken
+  const shown: Errors = touched ? { ...broken, ...errors } : broken
 
   const open = (next: AddMode) => {
     setMode(next)
@@ -339,8 +346,8 @@ export function SourceSheet({
   }
   const downloaded = useEffectEvent(() => {
     setWaiting(false)
-    // What is wrong is shown at the link. It can be added all the same.
-    if (!failed) submit()
+    // What is wrong is shown at the link. It can be added all the same, unless it is the script.
+    if (!failed || ran?.error) submit()
   })
   const waited = waiting && !preview.busy
   useEffect(() => {
@@ -526,7 +533,18 @@ export function SourceSheet({
             byName={subscription ? byName : undefined}
             onChange={change}
           />
-          {subscription && <DownloadFold form={form} errors={shown} onChange={change} />}
+          {subscription && (
+            <>
+              <DownloadFold form={form} errors={shown} onChange={change} />
+              <ScriptFold
+                form={form}
+                errors={shown}
+                ran={ran}
+                page={isPage(state?.error)}
+                onChange={change}
+              />
+            </>
+          )}
         </div>
       )}
       <button type="submit" hidden />
@@ -555,7 +573,7 @@ export function SourceSheet({
               pending={save.isPending || waiting}
               disabled={touched && !valid}
             >
-              {saved ? '保存' : failed && !preview.busy ? '仍要添加' : '添加'}
+              {saved ? '保存' : failed && !ran?.error && !preview.busy ? '仍要添加' : '添加'}
             </Button>
           </>
         }
@@ -576,7 +594,7 @@ export function SourceSheet({
         ) : (
           <>
             {fields}
-            {previewed && all && !failed && <div className="h-96">{result}</div>}
+            {previewed && all && (!failed || ran) && <div className="h-96">{result}</div>}
           </>
         )}
       </SheetLayout>

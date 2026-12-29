@@ -151,16 +151,15 @@ func (s Spec) Lines() []string {
 
 // Download is how a remote list comes; ok is false for one written by hand.
 func (s Spec) Download() (req download.Request, ok bool) {
-	return download.Request{Kind: download.Rules, URL: s.URL, Outside: s.Outside, Check: s.Check}, s.Kind == Remote
+	return download.Request{Kind: download.Rules, URL: s.URL, Outside: s.Outside}, s.Kind == Remote
 }
 
 // Check fails for a download that is no list of rules.
 func (Spec) Check(body []byte) error {
-	set, err := Read(body)
-	if err != nil {
-		return err
+	if _, err := Read(body); err != nil {
+		return &download.Junk{Err: err}
 	}
-	return set.usable()
+	return nil
 }
 
 // Same reports whether two specs give devices the same rules: the same

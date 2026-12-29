@@ -132,6 +132,42 @@ sub-rules:
 
 REALITY 节点无法连接时，服务器可能要求后量子密钥交换：Xray 26.9 及更高版本要求启用，低于 Xray 25.5 或 sing-box 1.12 的版本不支持。订阅未声明时，在节点库中编辑该来源，将“连接参数”中的“REALITY 后量子密钥交换”设为“全部开启”，Agent 使用 `mio_save_source` 将 `override` 中的 `support-x25519mlkem768` 设为 true。自建节点对应 `reality-opts` 中的 `support-x25519mlkem768`。
 
+### 解析脚本
+
+链接返回网页或接口数据而不是订阅时，可使用 JavaScript 从中提取节点。在面板中添加或编辑订阅时填写“解析脚本”，Agent 使用 `mio_save_source` 的 `script` 和 `params`。例如从网页的表格中提取 SOCKS5 节点：
+
+```js
+function main(content, params) {
+  const nodes = []
+  for (const [row] of content.matchAll(/<tr[\s\S]*?<\/tr>/g)) {
+    const cells = row.match(/<td[\s\S]*?<\/td>/g) ?? []
+    // 按表格中各列的顺序填写
+    const [name, server, port] = cells.map(text)
+    if (!server) continue
+    nodes.push({
+      name,
+      type: 'socks5',
+      server,
+      port: Number(port),
+      username: params.username,
+      password: params.password,
+    })
+  }
+  return nodes
+}
+
+function text(cell) {
+  return cell.replace(/<[^>]*>/g, '').trim()
+}
+```
+
+- `content` 为下载的文本。`params` 为脚本参数，用于传入用户名、密码等不宜写在脚本中的文本。脚本读取的参数自动显示在面板中，供用户填写，未填写的为 `undefined`。
+- 返回节点列表，每一项为 Mihomo 格式的节点或分享链接。也可返回一段文本，格式与订阅相同。
+- 脚本不能访问网络和文件，运行时间不能超过 5 秒。调试时可使用 `console.log`，输出的内容显示在面板的“控制台输出”中。
+- 下载、更新、筛选和重命名与普通订阅相同。脚本出错或未返回节点时，继续使用上次获取的节点。
+
+### 协议的版本要求
+
 较新的协议需要较高版本的 Mihomo。设备上的 Mihomo 不支持某个节点的协议时，会拒绝整份配置，可使用 `exclude-type` 排除这些节点：
 
 | 协议 | Mihomo 最低版本 |

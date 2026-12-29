@@ -51,7 +51,7 @@ func shape(of reflect.Type) string {
 func TestFormatCoversData(t *testing.T) {
 	kept := layout(t, open(t).db) + shape(reflect.TypeFor[source.Spec]()) + shape(reflect.TypeFor[ruleset.Spec]())
 	sum := sha256.Sum256([]byte(kept))
-	const of, want = 7, "866ae2f86be4820e"
+	const of, want = 8, "cc4b6cde352aca47"
 	if got := hex.EncodeToString(sum[:8]); format != of || got != want {
 		t.Errorf("the tables and specs are not those of format %d any more: add a conversion, then expect %q here", of, got)
 	}

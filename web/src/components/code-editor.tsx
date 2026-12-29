@@ -12,7 +12,7 @@ import {
 import { lintGutter, setDiagnostics, type Diagnostic as CMDiagnostic } from '@codemirror/lint'
 import { diff, unifiedMergeView } from '@codemirror/merge'
 import { highlightSelectionMatches, search, searchKeymap } from '@codemirror/search'
-import { EditorState, type Extension } from '@codemirror/state'
+import { Compartment, EditorState, type Extension } from '@codemirror/state'
 import {
   drawSelection,
   EditorView,
@@ -157,7 +157,7 @@ const phrases = EditorState.phrases.of({
 const highlight = HighlightStyle.define([
   { tag: [t.propertyName, t.definition(t.propertyName)], color: 'var(--syntax-key)' },
   { tag: t.comment, color: 'var(--muted-foreground)', fontStyle: 'italic' },
-  { tag: [t.string, t.special(t.string)], color: 'var(--syntax-string)' },
+  { tag: [t.string, t.special(t.string), t.regexp], color: 'var(--syntax-string)' },
   { tag: [t.number, t.bool, t.null, t.atom], color: 'var(--syntax-number)' },
   { tag: [t.keyword, t.typeName, t.labelName], color: 'var(--syntax-keyword)' },
   { tag: [t.punctuation, t.separator, t.bracket], color: 'var(--muted-foreground)' },
@@ -201,6 +201,7 @@ export interface CodeEditorProps {
   value: string
   /** What the text is, for those who cannot see where it stands. */
   label: string
+  language?: 'yaml' | 'javascript'
   onChange?: (value: string) => void
   readOnly?: boolean
   diagnostics?: LineDiagnostic[]
@@ -217,6 +218,7 @@ export interface CodeEditorProps {
 export function CodeEditor({
   value,
   label,
+  language = 'yaml',
   onChange,
   readOnly = false,
   diagnostics,
@@ -248,12 +250,13 @@ export function CodeEditor({
           },
           { key: 'Mod-y', run: () => (handlers.current.onRedo?.(), true), preventDefault: true },
         ]
+    const grammar = new Compartment()
     const extensions: Extension[] = [
       ...(own ? [history()] : []),
       theme,
       phrases,
       syntaxHighlighting(highlight),
-      yaml(),
+      grammar.of(language === 'yaml' ? yaml() : []),
       drawSelection(),
       highlightActiveLine(),
       highlightSelectionMatches(),
@@ -295,13 +298,22 @@ export function CodeEditor({
       parent: host.current!,
     })
     view.current = v
+    if (language === 'javascript') {
+      void import('@codemirror/lang-javascript').then(
+        ({ javascript }) => {
+          if (view.current === v) v.dispatch({ effects: grammar.reconfigure(javascript()) })
+        },
+        // It takes no colours to write in it.
+        () => {},
+      )
+    }
     return () => {
       v.destroy()
       view.current = null
     }
     // The editor is rebuilt only for something else to compare.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [original, compared])
+  }, [original, compared, language])
 
   useEffect(() => {
     if (view.current) syncValue(view.current, value)

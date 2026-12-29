@@ -889,7 +889,8 @@ PublicKey = ` + wgPeerKey + "\nEndpoint = a.example.com:51820\nPersistentKeepali
 }
 
 func TestFormatLabels(t *testing.T) {
-	for f, want := range map[Format]string{Clash: "Mihomo", WireGuard: "WireGuard", Surge: "Surge", SingBox: "sing-box", Loon: "Loon", QuanX: "Quantumult X", SIP008: "SIP008"} {
+	for f, want := range map[Format]string{Clash: "Mihomo", WireGuard: "WireGuard", Surge: "Surge", SingBox: "sing-box", Loon: "Loon", QuanX: "Quantumult X", SIP008: "SIP008",
+		Scripted: "解析脚本"} {
 		if got := f.Label(); got != want {
 			t.Errorf("%s: label %q, want %q", f, got, want)
 		}

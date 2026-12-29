@@ -150,7 +150,8 @@ func (t *tools) register(server *mcp.Server) {
 	}, t.deleteProfile)
 	add(t, server, tool{
 		name: "mio_save_source", title: "保存节点来源", needs: auth.MCPEdit, changes: true, overwrites: true, outside: true,
-		about: sources + reaches + "删除、停用或重命名节点后，请使用 mio_inspect 检查使用该来源的配置。",
+		about: sources + reaches + "删除、停用或重命名节点后，请使用 mio_inspect 检查使用该来源的配置。" +
+			"url 返回的内容不是订阅时，可使用 settings 中的 script 提取节点。dry_run 为 true 时，script_output 为脚本通过 console.log 输出的内容。missing_params 为脚本读取但尚未填写的参数，可请用户在面板中填写。",
 	}, t.saveSource)
 	add(t, server, tool{
 		name: "mio_save_rule_set", title: "保存规则集", needs: auth.MCPEdit, changes: true, overwrites: true, outside: true,

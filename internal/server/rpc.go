@@ -17,6 +17,7 @@ import (
 	"github.com/imbytecat/mio/internal/library"
 	"github.com/imbytecat/mio/internal/logs"
 	"github.com/imbytecat/mio/internal/node"
+	"github.com/imbytecat/mio/internal/script"
 	"github.com/imbytecat/mio/internal/source"
 	"github.com/imbytecat/mio/internal/store"
 	"github.com/imbytecat/mio/internal/update"
@@ -133,8 +134,8 @@ func rpcError(err error) *connect.Error {
 
 func badRequest(msg string) error { return connect.NewError(connect.CodeInvalidArgument, msg) }
 
-// invalid refuses a spec for what is wrong with it, and says of a filter or a
-// node which one it is: the panel shows it there.
+// invalid refuses a spec for what is wrong with it, and says of a filter, a node
+// or a script which one it is and where: the panel shows it there.
 func invalid(err error) *connect.Error {
 	if bad := (*source.NodeError)(nil); errors.As(err, &bad) {
 		return withDetail(connect.CodeInvalidArgument, err.Error(), &v1.InvalidNode{Name: bad.Name, Key: bad.Key, Reason: bad.Reason})
@@ -144,6 +145,9 @@ func invalid(err error) *connect.Error {
 	}
 	if none := (*source.NoneLeft)(nil); errors.As(err, &none) {
 		return withDetail(connect.CodeInvalidArgument, err.Error(), &v1.InvalidRule{Key: none.Key})
+	}
+	if bad := (*script.Error)(nil); errors.As(err, &bad) {
+		return withDetail(connect.CodeInvalidArgument, err.Error(), &v1.InvalidScript{Line: int32(bad.Line)})
 	}
 	return connect.NewError(connect.CodeInvalidArgument, err.Error())
 }

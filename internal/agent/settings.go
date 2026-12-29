@@ -53,6 +53,7 @@ var settingSchemas = map[reflect.Type]*jsonschema.Schema{
 	reflect.TypeFor[given[*bool]]():               nullable[bool](),
 	reflect.TypeFor[given[[]replacement]]():       nullable[[]replacement](),
 	reflect.TypeFor[given[map[string][]string]](): nullable[map[string][]string](),
+	reflect.TypeFor[given[map[string]*string]]():  nullable[map[string]*string](),
 }
 
 func nullable[T any]() *jsonschema.Schema {
@@ -74,6 +75,8 @@ type sourceSettings struct {
 	Override      nodeOverride               `json:"override,omitzero" jsonschema:"覆写所有节点的名称和连接参数"`
 	Proxy         given[string]              `json:"proxy,omitzero" jsonschema:"Mio 下载订阅时使用的代理，例如 http://proxy.example.com:7890，仅支持公网地址"`
 	Header        given[map[string][]string] `json:"header,omitzero" jsonschema:"下载订阅时的请求头，例如 {User-Agent: [clash.meta]}。未填写的请求头保持不变，null 表示移除"`
+	Script        given[string]              `json:"script,omitzero" jsonschema:"解析脚本。url 返回网页或接口数据而不是订阅时，使用 JavaScript 从中提取节点，格式见 mio_config_guide"`
+	Params        given[map[string]*string]  `json:"params,omitzero" jsonschema:"解析脚本的参数，例如 {username: name}。未填写的参数保持不变，null 表示移除。密码可由用户在面板中填写"`
 }
 
 type nodeOverride struct {
@@ -104,8 +107,10 @@ var flags = map[string]v1.FlagMode{
 }
 
 // settingsOf are the settings of a source, and the names of those that nobody
-// is told: a proxy or a header may have a password in it.
-func settingsOf(spec *v1.SourceSpec) (out sourceSettings, hidden []string) {
+// is told: a proxy or a header may have a password in it, and the params of a
+// script are there for one. The script itself is for those who get to see the
+// passwords of nodes.
+func settingsOf(spec *v1.SourceSpec, passwords bool) (out sourceSettings, hidden []string) {
 	out = sourceSettings{
 		Interval: some(spec.IntervalSeconds), Filter: some(spec.Filter), ExcludeFilter: some(spec.ExcludeFilter), ExcludeType: some(spec.ExcludeType),
 		Override: nodeOverride{Prefix: some(spec.Prefix), Suffix: some(spec.Suffix)},
@@ -135,11 +140,22 @@ func settingsOf(spec *v1.SourceSpec) (out sourceSettings, hidden []string) {
 			hidden = append(hidden, "header."+name)
 		}
 	}
+	switch {
+	case passwords:
+		out.Script = some(spec.Script)
+	case spec.Script != "":
+		hidden = append(hidden, "script")
+	}
+	for _, name := range slices.Sorted(maps.Keys(spec.Params)) {
+		hidden = append(hidden, "params."+name)
+	}
 	return out, hidden
 }
 
 // downloads reports whether there is any for the download of a source.
-func (s sourceSettings) downloads() bool { return s.Interval.set || s.Proxy.set || s.Header.set }
+func (s sourceSettings) downloads() bool {
+	return s.Interval.set || s.Proxy.set || s.Header.set || s.Script.set || s.Params.set
+}
 
 // change gives a source the settings that are not left out.
 func (s sourceSettings) change(spec *v1.SourceSpec) error {
@@ -188,5 +204,16 @@ func (s sourceSettings) change(spec *v1.SourceSpec) error {
 		}
 		spec.Header = header
 	}
+	spec.Script = s.Script.or(spec.Script)
+	params := map[string]string{}
+	if !s.Params.set || s.Params.value != nil {
+		maps.Copy(params, spec.Params)
+	}
+	for name, value := range s.Params.value {
+		if delete(params, name); value != nil {
+			params[name] = *value
+		}
+	}
+	spec.Params = params
 	return nil
 }

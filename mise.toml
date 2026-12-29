@@ -98,7 +98,7 @@ mkdir -p dist
   section Go "$(go env GOROOT)/LICENSE"
   go list -tags release -deps -f '{% raw %}{{with .Module}}{{if .Version}}{{.Path}} {{.Version}} {{.Dir}}{{end}}{{end}}{% endraw %}' ./cmd/mio | sort -u |
     while read -r name version dir; do
-      section "$name $version" $(find "$dir" -maxdepth 1 -type f ! -name '*.go' '(' -iname 'licen[cs]e*' -o -iname 'copying*' -o -iname 'notice*' ')' | sort)
+      section "$name $version" $(find "$dir" -maxdepth 1 -type f ! -name '*.go' '(' -iname 'licen[cs]e*' -o -iname 'copying*' -o -iname 'notice*' -o -iname 'third*part*' ')' | sort)
     done
 } > dist/THIRD-PARTY-LICENSES.md
 """

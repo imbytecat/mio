@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import {
   downloadHint,
   formatHeaders,
+  isPage,
   nameFromURL,
   parseHeaders,
   usageView,
@@ -67,6 +68,19 @@ describe('downloads', () => {
     expect(downloadHint('通过代理无法连接：connection refused', through)).toContain('代理服务状态')
     expect(downloadHint('服务器未返回内容', direct)).toBeNull()
     expect(downloadHint(undefined, direct)).toBeNull()
+  })
+
+  it('says how to get nodes from what is no subscription, unless it was one before', () => {
+    for (const [error, page] of [
+      ['内容是网页，不是订阅，请检查地址', true],
+      ['无法识别订阅的格式', false],
+      ['订阅内容缺少 proxies 字段', false],
+    ] as const) {
+      expect(isPage(error)).toBe(page)
+      expect(downloadHint(error, { proxy: false, saved: false })).toContain('解析脚本')
+      expect(downloadHint(error, { proxy: false, saved: true })).toBeNull()
+    }
+    expect(isPage(undefined)).toBe(false)
   })
 })
 

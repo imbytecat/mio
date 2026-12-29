@@ -162,7 +162,9 @@ out settings: object?
     out support-x25519mlkem768: [null boolean]? // REALITY 后量子密钥交换，适用情况见 mio_config_guide
     out tfo: [null boolean]?
     out udp: [null boolean]?
+  out params: [null object]? // 解析脚本的参数，例如 {username: name}。未填写的参数保持不变，null 表示移除。密码可由用户在面板中填写
   out proxy: [null string]? // Mio 下载订阅时使用的代理，例如 http://proxy.example.com:7890，仅支持公网地址
+  out script: [null string]? // 解析脚本。url 返回网页或接口数据而不是订阅时，使用 JavaScript 从中提取节点，格式见 mio_config_guide
 out skip_reasons: list of object?
   out count: integer
   out examples: list of string?
@@ -588,7 +590,9 @@ out settings: object?
     out support-x25519mlkem768: [null boolean]? // REALITY 后量子密钥交换，适用情况见 mio_config_guide
     out tfo: [null boolean]?
     out udp: [null boolean]?
+  out params: [null object]? // 解析脚本的参数，例如 {username: name}。未填写的参数保持不变，null 表示移除。密码可由用户在面板中填写
   out proxy: [null string]? // Mio 下载订阅时使用的代理，例如 http://proxy.example.com:7890，仅支持公网地址
+  out script: [null string]? // 解析脚本。url 返回网页或接口数据而不是订阅时，使用 JavaScript 从中提取节点，格式见 mio_config_guide
 out skip_reasons: list of object?
   out count: integer
   out examples: list of string?
@@ -602,7 +606,7 @@ out used_bytes: integer?
 
 ## mio_save_source: 保存节点来源 (overwrites, downloads)
 
-在节点库中新建或修改来源，包括名称、ID、启用状态、筛选条件、节点的名称和参数。新建时，订阅填写 url，自建节点填写 add_nodes。修改时，未填写的内容保持不变。已发布的配置正在使用的条目，仅可修改名称、ID 等不影响设备的设置，其余设置请用户在面板中修改。删除、停用或重命名节点后，请使用 mio_inspect 检查使用该来源的配置。
+在节点库中新建或修改来源，包括名称、ID、启用状态、筛选条件、节点的名称和参数。新建时，订阅填写 url，自建节点填写 add_nodes。修改时，未填写的内容保持不变。已发布的配置正在使用的条目，仅可修改名称、ID 等不影响设备的设置，其余设置请用户在面板中修改。删除、停用或重命名节点后，请使用 mio_inspect 检查使用该来源的配置。url 返回的内容不是订阅时，可使用 settings 中的 script 提取节点。dry_run 为 true 时，script_output 为脚本通过 console.log 输出的内容。missing_params 为脚本读取但尚未填写的参数，可请用户在面板中填写。
 
 in add_nodes: list of string? // 要添加的自建节点，每项为分享链接或 YAML 格式的节点
 in change_nodes: list of object? // 要修改的节点，无需提供未修改的参数，例如密码。订阅中的节点仅支持停用或重新启用
@@ -615,7 +619,7 @@ in name: string? // 在面板中显示的名称，可使用中文，新建时必
 in node_order: list of string? // 置于最前的自建节点的名称，其余节点依次排在其后，顺序不变
 in ref: string? // 要修改的来源的 ref，省略时新建
 in remove_nodes: list of string? // 要删除的自建节点的名称。先删除后添加，因此可同时添加同名节点进行替换
-in settings: object? // 来源的设置，对使用该来源的所有配置生效。未填写的保持不变，null 表示移除。interval、proxy 和 header 仅适用于订阅
+in settings: object? // 来源的设置，对使用该来源的所有配置生效。未填写的保持不变，null 表示移除。interval、proxy、header、script 和 params 仅适用于订阅
   in exclude-filter: [null string]? // 排除名称匹配的节点，格式与 filter 相同。仅停用个别节点时，请使用 change_nodes
   in exclude-type: [null string]? // 排除这些协议的节点，例如 ss|vmess
   in filter: [null string]? // 仅保留名称匹配的节点，使用正则表达式，多个以反引号分隔
@@ -633,7 +637,9 @@ in settings: object? // 来源的设置，对使用该来源的所有配置生�
     in support-x25519mlkem768: [null boolean]? // REALITY 后量子密钥交换，适用情况见 mio_config_guide
     in tfo: [null boolean]?
     in udp: [null boolean]?
+  in params: [null object]? // 解析脚本的参数，例如 {username: name}。未填写的参数保持不变，null 表示移除。密码可由用户在面板中填写
   in proxy: [null string]? // Mio 下载订阅时使用的代理，例如 http://proxy.example.com:7890，仅支持公网地址
+  in script: [null string]? // 解析脚本。url 返回网页或接口数据而不是订阅时，使用 JavaScript 从中提取节点，格式见 mio_config_guide
 in url: string? // 订阅链接，仅支持公网地址
 out categories: list of string?
 out count: [null integer]?
@@ -644,6 +650,7 @@ out id: string?
 out interval: integer?
 out kind: string
 out matches: [null integer]?
+out missing_params: list of string?
 out name: string
 out nodes: list of object?
   out excluded_by: string?
@@ -660,6 +667,7 @@ out ref: string?
 out refreshing: boolean?
 out rules: list of string?
 out saved: boolean
+out script_output: string?
 out settings: object?
   out exclude-filter: [null string]? // 排除名称匹配的节点，格式与 filter 相同。仅停用个别节点时，请使用 change_nodes
   out exclude-type: [null string]? // 排除这些协议的节点，例如 ss|vmess
@@ -678,7 +686,9 @@ out settings: object?
     out support-x25519mlkem768: [null boolean]? // REALITY 后量子密钥交换，适用情况见 mio_config_guide
     out tfo: [null boolean]?
     out udp: [null boolean]?
+  out params: [null object]? // 解析脚本的参数，例如 {username: name}。未填写的参数保持不变，null 表示移除。密码可由用户在面板中填写
   out proxy: [null string]? // Mio 下载订阅时使用的代理，例如 http://proxy.example.com:7890，仅支持公网地址
+  out script: [null string]? // 解析脚本。url 返回网页或接口数据而不是订阅时，使用 JavaScript 从中提取节点，格式见 mio_config_guide
 out skip_reasons: list of object?
   out count: integer
   out examples: list of string?
@@ -711,7 +721,7 @@ out usage_from: string
 
 ## mio_save_source, for a single profile
 
-修改配置使用的来源，包括名称、ID、启用状态、筛选条件、节点的名称和参数。未填写的内容保持不变。新的订阅和节点请直接写入草稿，并将 tidy 设为 true。已发布的配置正在使用的条目，仅可修改名称、ID 等不影响设备的设置，其余设置请用户在面板中修改。删除、停用或重命名节点后，请使用 mio_inspect 检查使用该来源的配置。
+修改配置使用的来源，包括名称、ID、启用状态、筛选条件、节点的名称和参数。未填写的内容保持不变。新的订阅和节点请直接写入草稿，并将 tidy 设为 true。已发布的配置正在使用的条目，仅可修改名称、ID 等不影响设备的设置，其余设置请用户在面板中修改。删除、停用或重命名节点后，请使用 mio_inspect 检查使用该来源的配置。url 返回的内容不是订阅时，可使用 settings 中的 script 提取节点。dry_run 为 true 时，script_output 为脚本通过 console.log 输出的内容。missing_params 为脚本读取但尚未填写的参数，可请用户在面板中填写。
 
 # publish
 
@@ -913,7 +923,9 @@ out settings: object?
     out support-x25519mlkem768: [null boolean]? // REALITY 后量子密钥交换，适用情况见 mio_config_guide
     out tfo: [null boolean]?
     out udp: [null boolean]?
+  out params: [null object]? // 解析脚本的参数，例如 {username: name}。未填写的参数保持不变，null 表示移除。密码可由用户在面板中填写
   out proxy: [null string]? // Mio 下载订阅时使用的代理，例如 http://proxy.example.com:7890，仅支持公网地址
+  out script: [null string]? // 解析脚本。url 返回网页或接口数据而不是订阅时，使用 JavaScript 从中提取节点，格式见 mio_config_guide
 out skip_reasons: list of object?
   out count: integer
   out examples: list of string?
@@ -927,7 +939,7 @@ out used_bytes: integer?
 
 ## mio_save_source: 保存节点来源 (overwrites, downloads)
 
-在节点库中新建或修改来源，包括名称、ID、启用状态、筛选条件、节点的名称和参数。新建时，订阅填写 url，自建节点填写 add_nodes。修改时，未填写的内容保持不变。修改直接对使用该条目的设备生效，无需发布。删除、停用或重命名节点后，请使用 mio_inspect 检查使用该来源的配置。
+在节点库中新建或修改来源，包括名称、ID、启用状态、筛选条件、节点的名称和参数。新建时，订阅填写 url，自建节点填写 add_nodes。修改时，未填写的内容保持不变。修改直接对使用该条目的设备生效，无需发布。删除、停用或重命名节点后，请使用 mio_inspect 检查使用该来源的配置。url 返回的内容不是订阅时，可使用 settings 中的 script 提取节点。dry_run 为 true 时，script_output 为脚本通过 console.log 输出的内容。missing_params 为脚本读取但尚未填写的参数，可请用户在面板中填写。
 
 in add_nodes: list of string? // 要添加的自建节点，每项为分享链接或 YAML 格式的节点
 in change_nodes: list of object? // 要修改的节点，无需提供未修改的参数，例如密码。订阅中的节点仅支持停用或重新启用
@@ -940,7 +952,7 @@ in name: string? // 在面板中显示的名称，可使用中文，新建时必
 in node_order: list of string? // 置于最前的自建节点的名称，其余节点依次排在其后，顺序不变
 in ref: string? // 要修改的来源的 ref，省略时新建
 in remove_nodes: list of string? // 要删除的自建节点的名称。先删除后添加，因此可同时添加同名节点进行替换
-in settings: object? // 来源的设置，对使用该来源的所有配置生效。未填写的保持不变，null 表示移除。interval、proxy 和 header 仅适用于订阅
+in settings: object? // 来源的设置，对使用该来源的所有配置生效。未填写的保持不变，null 表示移除。interval、proxy、header、script 和 params 仅适用于订阅
   in exclude-filter: [null string]? // 排除名称匹配的节点，格式与 filter 相同。仅停用个别节点时，请使用 change_nodes
   in exclude-type: [null string]? // 排除这些协议的节点，例如 ss|vmess
   in filter: [null string]? // 仅保留名称匹配的节点，使用正则表达式，多个以反引号分隔
@@ -958,7 +970,9 @@ in settings: object? // 来源的设置，对使用该来源的所有配置生�
     in support-x25519mlkem768: [null boolean]? // REALITY 后量子密钥交换，适用情况见 mio_config_guide
     in tfo: [null boolean]?
     in udp: [null boolean]?
+  in params: [null object]? // 解析脚本的参数，例如 {username: name}。未填写的参数保持不变，null 表示移除。密码可由用户在面板中填写
   in proxy: [null string]? // Mio 下载订阅时使用的代理，例如 http://proxy.example.com:7890，仅支持公网地址
+  in script: [null string]? // 解析脚本。url 返回网页或接口数据而不是订阅时，使用 JavaScript 从中提取节点，格式见 mio_config_guide
 in url: string? // 订阅链接，仅支持公网地址
 out categories: list of string?
 out count: [null integer]?
@@ -969,6 +983,7 @@ out id: string?
 out interval: integer?
 out kind: string
 out matches: [null integer]?
+out missing_params: list of string?
 out name: string
 out nodes: list of object?
   out excluded_by: string?
@@ -985,6 +1000,7 @@ out ref: string?
 out refreshing: boolean?
 out rules: list of string?
 out saved: boolean
+out script_output: string?
 out settings: object?
   out exclude-filter: [null string]? // 排除名称匹配的节点，格式与 filter 相同。仅停用个别节点时，请使用 change_nodes
   out exclude-type: [null string]? // 排除这些协议的节点，例如 ss|vmess
@@ -1003,7 +1019,9 @@ out settings: object?
     out support-x25519mlkem768: [null boolean]? // REALITY 后量子密钥交换，适用情况见 mio_config_guide
     out tfo: [null boolean]?
     out udp: [null boolean]?
+  out params: [null object]? // 解析脚本的参数，例如 {username: name}。未填写的参数保持不变，null 表示移除。密码可由用户在面板中填写
   out proxy: [null string]? // Mio 下载订阅时使用的代理，例如 http://proxy.example.com:7890，仅支持公网地址
+  out script: [null string]? // 解析脚本。url 返回网页或接口数据而不是订阅时，使用 JavaScript 从中提取节点，格式见 mio_config_guide
 out skip_reasons: list of object?
   out count: integer
   out examples: list of string?
@@ -1025,5 +1043,5 @@ out used_bytes: integer?
 
 ## mio_save_source, for a single profile
 
-修改配置使用的来源，包括名称、ID、启用状态、筛选条件、节点的名称和参数。未填写的内容保持不变。新的订阅和节点请直接写入草稿，并将 tidy 设为 true。修改直接对使用该条目的设备生效，无需发布。删除、停用或重命名节点后，请使用 mio_inspect 检查使用该来源的配置。
+修改配置使用的来源，包括名称、ID、启用状态、筛选条件、节点的名称和参数。未填写的内容保持不变。新的订阅和节点请直接写入草稿，并将 tidy 设为 true。修改直接对使用该条目的设备生效，无需发布。删除、停用或重命名节点后，请使用 mio_inspect 检查使用该来源的配置。url 返回的内容不是订阅时，可使用 settings 中的 script 提取节点。dry_run 为 true 时，script_output 为脚本通过 console.log 输出的内容。missing_params 为脚本读取但尚未填写的参数，可请用户在面板中填写。
 

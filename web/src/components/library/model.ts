@@ -454,6 +454,9 @@ export interface SourceForm extends Processing, Called {
   /** "Name: value" lines. */
   headers: string
   proxy: string
+  /** Finds the nodes in what is no subscription, with the texts in `params`. */
+  script: string
+  params: Record<string, string>
   nodes: SetNode[]
   /** '' leaves flags as they are. */
   flag: FlagMode | ''
@@ -468,6 +471,8 @@ export const formOf = (src: SourceSpec): SourceForm => ({
   interval: src.interval && src.interval !== 3600 ? String(src.interval) : '',
   headers: formatHeaders(src.header),
   proxy: src.proxy ?? '',
+  script: src.script ?? '',
+  params: src.params ?? {},
   nodes: readNodes(src.nodes ?? ''),
   filter: src.filter ?? '',
   excludeFilter: src.excludeFilter ?? '',
@@ -532,6 +537,11 @@ export function specOf(f: SourceForm): SourceSpec {
     const proxy = f.proxy.trim()
     if (proxy) spec.proxy = proxy
     if (f.interval) spec.interval = Number(f.interval)
+    if (f.script.trim()) {
+      spec.script = f.script
+      const params = Object.entries(f.params).filter(([, value]) => value)
+      if (params.length > 0) spec.params = Object.fromEntries(params)
+    }
   } else {
     spec.nodes = writeNodes(f.nodes)
   }
@@ -569,7 +579,10 @@ export type RuleErrors = Partial<
 >
 
 export type Errors = RuleErrors &
-  Partial<Called & Record<'url' | 'proxy' | 'nodes' | 'headers', string>>
+  Partial<Called & Record<'url' | 'proxy' | 'nodes' | 'headers', string>> & {
+    /** The line is 0 where it is not known. */
+    script?: { error: string; line: number }
+  }
 
 /** Problems of a form, beside the other sources of the library. */
 export function validateForm(f: SourceForm, others: Called[]): Errors {
@@ -609,6 +622,13 @@ export const forcedText = ({ set }: Processing): string =>
       ({ key, label }) => set[key] !== undefined && `${set[key] ? '开启' : '关闭'} ${label}`,
     ),
   )
+
+/** What is set of a script, which may still need some of its params. */
+export const scriptText = ({ script, params }: SourceForm, names: string[]): string => {
+  const missing = names.filter((name) => !params[name])
+  if (!script.trim()) return ''
+  return missing.length > 0 ? `未填写 ${missing.join('、')}` : '已设置'
+}
 
 export function downloadText({ proxy, headers }: SourceForm): string {
   const lines = headers.split('\n').filter((line) => line.trim()).length

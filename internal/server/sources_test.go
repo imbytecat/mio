@@ -420,6 +420,76 @@ func TestSubscriptionProblems(t *testing.T) {
 	}
 }
 
+// A script makes nodes of a page. The panel tells whoever writes it what comes of
+// it, or else what is wrong and where.
+func TestScripts(t *testing.T) {
+	f := newFixture(t)
+	f.login()
+	spec := &v1.SourceSpec{Name: "VPN", Kind: subscription, Url: publicName + "/servers"}
+	look := func() *v1.PreviewSourceResponse {
+		t.Helper()
+		for deadline := time.Now().Add(time.Minute); ; time.Sleep(10 * time.Millisecond) {
+			if v := call(f, f.PreviewSource, &v1.PreviewSourceRequest{Spec: spec}); v.State.Status != v1.SourceStatus_SOURCE_STATUS_PENDING || time.Now().After(deadline) {
+				return v
+			}
+		}
+	}
+	if v := look(); v.State.Status != failedState || !strings.Contains(v.State.Error, "网页") || v.Script != nil {
+		t.Errorf("a page: %v", v)
+	}
+	broken := strings.Replace(findServers, "return nodes", "return nodes.sorted()", 1)
+	for code, want := range map[string]*v1.ScriptRun{
+		"function main() {\n  return [\n}": {Error: "解析脚本第 3 行：SyntaxError: ", Line: 3},
+		"const main = 1":                   {Error: "解析脚本缺少 main 函数"},
+		broken:                             {Error: "解析脚本第 8 行：TypeError: ", Line: 8, Console: "2 undefined\n", Params: []string{"username", "password"}},
+		"function main() { return [] }":    {Error: "解析脚本未返回节点"},
+	} {
+		spec.Script = code
+		v := look()
+		if said := v.Script; said == nil || v.State.Status != failedState || v.State.Error != said.Error || !strings.HasPrefix(said.Error, want.Error) ||
+			said.Line != want.Line || said.Console != want.Console || !slices.Equal(said.Params, want.Params) {
+			t.Errorf("%s\ngot %v, want %v", code, v, want)
+		}
+		if err := fail(f, f.CreateSource, &v1.CreateSourceRequest{Spec: spec}, connect.CodeInvalidArgument); err.Message() != v.Script.GetError() || detail[*v1.InvalidScript](t, err).Line != want.Line {
+			t.Errorf("saved %s\n%v", code, err)
+		}
+	}
+	spec.Script = findServers
+	spec.Params = map[string]string{"username": "me", "password": "secret", "unused": ""}
+	if v := look(); v.State.Status != ready || v.State.Count != 2 || v.State.Format != "解析脚本" || !proto.Equal(v.Script, &v1.ScriptRun{Console: "2 me\n", Params: []string{"username", "password"}}) {
+		t.Errorf("a script: %v", v)
+	}
+	src := f.source(spec)
+	if src.State.Status != ready || src.State.Count != 2 || src.Spec.Script != findServers || len(src.Spec.Params) != 2 || src.Spec.Params["password"] != "secret" {
+		t.Errorf("saved: %v", src)
+	}
+
+	p := f.template("家里", "blank").Info
+	draft := f.draft(p.Id, p.DraftRev, "proxy-providers:\n  vpn: {type: http, url: "+source.Ref(src.Id)+
+		"}\nproxy-groups:\n  - {name: P, type: select, include-all: true}\nrules:\n  - MATCH,P\n")
+	f.publish(p.Id, draft.Rev)
+	device := f.path(f.device(p.Id, "手机"))
+	served := func(password string) {
+		t.Helper()
+		want := "{name: United States, type: socks5, server: us.vpn.example, port: 1081, password: " + password + ", username: me}"
+		if resp, file := f.get(device); resp.StatusCode != http.StatusOK || !strings.Contains(file, want) {
+			t.Errorf("%d, no %s\n%s", resp.StatusCode, want, file)
+		}
+	}
+	served("secret")
+	// It takes no download to find other nodes in what there is.
+	hits := f.hits.Load()
+	src.Spec.Params["password"] = "other"
+	src = call(f, f.UpdateSource, &v1.UpdateSourceRequest{Id: src.Id, Rev: src.Rev, Spec: src.Spec}).Source
+	served("other")
+	src.Spec.Script = broken
+	fail(f, f.UpdateSource, &v1.UpdateSourceRequest{Id: src.Id, Rev: src.Rev, Spec: src.Spec}, connect.CodeInvalidArgument)
+	served("other")
+	if now := f.hits.Load(); now != hits {
+		t.Errorf("%d more downloads", now-hits)
+	}
+}
+
 // A subscription that moves to another address keeps its nodes until there are
 // some from there.
 func TestMovedSubscription(t *testing.T) {

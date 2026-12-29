@@ -35,6 +35,10 @@ export function validProxy(proxy: string): boolean {
   return /^(https?|socks5h?):\/\/[^\s/]+\/?$/.test(p) || /^[^\s:/]+:\d+$/.test(p)
 }
 
+/** Whether there is a page at an address instead of a subscription. */
+export const isPage = (error: string | undefined): boolean =>
+  error !== undefined && /内容是网页/.test(error)
+
 /**
  * What to do about a failed download, from its error. Only what is in the
  * library is tried again by itself.
@@ -44,6 +48,9 @@ export function downloadHint(
   { proxy, saved }: { proxy: boolean; saved: boolean },
 ): string | null {
   if (!error) return null
+  // Something that never had nodes may have them in another form.
+  if (!saved && /不是订阅|订阅的格式|缺少 proxies/.test(error))
+    return '如需从中提取节点，请使用“解析脚本”。'
   if (/HTTP 403/.test(error))
     return proxy
       ? '订阅服务拒绝访问，请检查订阅链接及代理 IP 的访问权限。'

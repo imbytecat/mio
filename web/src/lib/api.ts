@@ -15,7 +15,12 @@ import {
 } from '@/gen/mio/v1/profile_pb'
 import { RuleSetService } from '@/gen/mio/v1/rule_set_pb'
 import { SessionService } from '@/gen/mio/v1/session_pb'
-import { InvalidNodeSchema, InvalidRuleSchema, SourceService } from '@/gen/mio/v1/source_pb'
+import {
+  InvalidNodeSchema,
+  InvalidRuleSchema,
+  InvalidScriptSchema,
+  SourceService,
+} from '@/gen/mio/v1/source_pb'
 import { SystemService } from '@/gen/mio/v1/system_pb'
 
 import { downloadsFirst } from './library'
@@ -106,6 +111,12 @@ export function invalidNode(
 ): { name: string; key: string; reason: string } | undefined {
   if (!isCode(err, Code.InvalidArgument)) return
   return err.findDetails(InvalidNodeSchema)[0]
+}
+
+/** The line in which a script is wrong, 0 for no certain one, when that is why the server refused. */
+export function invalidScript(err: unknown): number | undefined {
+  if (!isCode(err, Code.InvalidArgument)) return
+  return err.findDetails(InvalidScriptSchema)[0]?.line
 }
 
 const sessionInterceptor: Interceptor = (next) => async (req) => {

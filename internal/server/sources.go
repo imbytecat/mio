@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"log/slog"
+	"maps"
 	"strconv"
 	"strings"
 	"time"
@@ -51,6 +52,7 @@ func sourceSpec(in *v1.SourceSpec) (source.Spec, error) {
 	spec := source.Spec{
 		Key: in.Key, Name: in.Name, Kind: kind, Disabled: in.Disabled, URL: in.Url, Proxy: in.Proxy, Interval: int(in.IntervalSeconds), Nodes: in.Nodes,
 		Header: mapValues(in.Header, func(h *v1.HeaderValues) []string { return h.GetValues() }),
+		Script: in.Script, Params: maps.Clone(in.Params),
 		Processing: node.Processing{
 			Filter: in.Filter, ExcludeFilter: in.ExcludeFilter, ExcludeType: in.ExcludeType,
 			Flag: flag, Prefix: in.Prefix, Suffix: in.Suffix, Set: in.Set,
@@ -67,6 +69,7 @@ func sourceSpecMessage(in source.Spec) *v1.SourceSpec {
 		Filter: in.Filter, ExcludeFilter: in.ExcludeFilter, ExcludeType: in.ExcludeType, Flag: flagModes[in.Flag],
 		Prefix: in.Prefix, Suffix: in.Suffix, Set: in.Set,
 		Header: mapValues(in.Header, func(values []string) *v1.HeaderValues { return &v1.HeaderValues{Values: values} }),
+		Script: in.Script, Params: in.Params,
 		Rename: mapSlice(in.Rename, func(r node.Rename) *v1.Rename { return &v1.Rename{Pattern: r.Pattern, Target: r.Target} }),
 	}
 }
@@ -332,6 +335,17 @@ func skippedMessage(sk node.Skipped) *v1.Skipped {
 	return &v1.Skipped{Line: int32(sk.Line), Text: sk.Text, Reason: sk.Reason}
 }
 
+func scriptMessage(ran *library.Script) *v1.ScriptRun {
+	if ran == nil {
+		return nil
+	}
+	out := &v1.ScriptRun{Console: ran.Console, Params: ran.Params}
+	if ran.Error != nil {
+		out.Error, out.Line = ran.Error.Text, int32(ran.Error.Line)
+	}
+	return out
+}
+
 func (s *Server) PreviewSource(ctx context.Context, req *v1.PreviewSourceRequest) (*v1.PreviewSourceResponse, error) {
 	spec, err := sourceSpec(req.Spec)
 	if err != nil {
@@ -347,6 +361,10 @@ func (s *Server) PreviewSource(ctx context.Context, req *v1.PreviewSourceRequest
 	if err := spec.Processing.Check(); err != nil {
 		return nil, library.Invalid{Err: err}
 	}
-	st, outcomes, skipped := s.library.PreviewNodes(req.Id, spec)
-	return &v1.PreviewSourceResponse{State: stateMessage(st), Title: st.Title, Nodes: previewNodes(outcomes), Skipped: mapSlice(skipped, skippedMessage)}, nil
+	st, outcomes, skipped := s.library.PreviewNodes(ctx, req.Id, spec)
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return &v1.PreviewSourceResponse{State: stateMessage(st), Title: st.Title, Nodes: previewNodes(outcomes), Skipped: mapSlice(skipped, skippedMessage),
+		Script: scriptMessage(st.Script)}, nil
 }
