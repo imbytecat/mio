@@ -94,7 +94,12 @@ export type SourceSpec = Partial<
   set?: Partial<Record<Settable, boolean>>
 }
 export type Source = SourceSpec & Fields<sources.Source, 'spec' | 'state'> & { state: SourceState }
-export type Region = Fields<sources.Region>
+/** What nodes are picked by without anyone having to write expressions. */
+export interface Regions {
+  regions: Fields<sources.Region>[]
+  /** Finds what is no node, but tells the traffic left and the like. */
+  notices: string
+}
 export type Skipped = Optional<Fields<sources.Skipped>, 'line'>
 export interface SourcePreview {
   /** What a subscription calls itself, if it does. */

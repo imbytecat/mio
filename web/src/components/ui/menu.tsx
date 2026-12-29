@@ -42,6 +42,7 @@ export function PopoverContent({
       <P.Content
         align={align}
         sideOffset={sideOffset}
+        collisionPadding={8}
         className={cn(floating, 'w-72 p-3', className)}
         {...props}
       >
@@ -104,6 +105,7 @@ export function DropdownMenuContent({
       <DM.Content
         align={align}
         sideOffset={sideOffset}
+        collisionPadding={8}
         onCloseAutoFocus={(e) => {
           if (document.activeElement === document.body) onCloseAutoFocus?.(e)
           else e.preventDefault()

@@ -4,7 +4,6 @@ import { ChevronDownIcon } from 'lucide-react'
 import { useEffect, useEffectEvent, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 
-import { useRegions } from '@/components/node-filter'
 import { Button } from '@/components/ui/button'
 import { guarded } from '@/components/ui/confirm'
 import { Cancel, SheetContent, SheetLayout, useHold } from '@/components/ui/dialog'
@@ -133,7 +132,7 @@ export function SourceSheet({
   onSaved?: (saved: Source) => string | undefined
 }) {
   const library = useQuery(queries.sources)
-  const { data: known } = useRegions()
+  const { data: known } = useQuery(queries.regions)
   const notices = known?.notices ?? ''
   // The form is about the source as it was then.
   const [source] = useState(opened)
@@ -251,7 +250,7 @@ export function SourceSheet({
       errors.nodes = '正在编辑的节点有误，请先修正'
   }
   if (mode === 'import' && box.text.trim())
-    errors.nodes ??= '输入框中的内容还没有添加到列表，请先添加或清空'
+    errors.nodes ??= '输入框中的内容尚未添加到列表，请先添加或清空'
   const broken = set ? {} : unreadable(preview.error)
   Object.assign(errors, broken, denied)
   // A node on its own has a field for its name, and is all there is to be wrong.
@@ -402,7 +401,7 @@ export function SourceSheet({
               <>
                 <PreviewLine spec={spec} preview={preview} />
                 {twin && (
-                  <span className="block text-warning">节点库中已有这个订阅：“{twin.name}”</span>
+                  <span className="block text-warning">节点库中已有此订阅：“{twin.name}”</span>
                 )}
               </>
             )
@@ -556,7 +555,7 @@ export function SourceSheet({
               pending={save.isPending || waiting}
               disabled={touched && !valid}
             >
-              {saved ? '保存' : failed && !preview.busy ? '仍然添加' : '添加'}
+              {saved ? '保存' : failed && !preview.busy ? '仍要添加' : '添加'}
             </Button>
           </>
         }

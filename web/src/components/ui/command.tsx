@@ -46,6 +46,14 @@ export function CommandInput({ className, ...props }: ComponentProps<typeof C.In
   )
 }
 
+/**
+ * For the list of a popover, which stays as long as when it opened: over its button, the popover
+ * would jump about while someone types what to find.
+ */
+export const keepHeight = (list: HTMLElement | null) => {
+  if (list) list.style.minHeight = `${list.offsetHeight}px`
+}
+
 export function CommandList({ className, ...props }: ComponentProps<typeof C.List>) {
   return (
     <C.List
@@ -76,7 +84,7 @@ export function CommandItem({ className, ...props }: ComponentProps<typeof C.Ite
   return (
     <C.Item
       className={cn(
-        'relative flex cursor-default items-center gap-2 rounded-md px-2 py-1.5 text-sm outline-none select-none data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-50 data-[selected=true]:bg-accent data-[selected=true]:text-accent-foreground [&_svg]:size-4 [&_svg]:shrink-0 [&_svg]:text-muted-foreground',
+        'relative flex cursor-default items-center gap-2 rounded-md px-2 py-1.5 text-sm outline-none select-none data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-50 data-[selected=true]:bg-accent data-[selected=true]:text-accent-foreground [&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-muted-foreground',
         className,
       )}
       {...props}

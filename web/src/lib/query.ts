@@ -26,6 +26,12 @@ export const queries = {
   }),
   sources: queryOptions({ queryKey: ['sources'], queryFn: () => api.sources() }),
   ruleSets: queryOptions({ queryKey: ['rulesets'], queryFn: () => api.ruleSets() }),
+  /** They do not change while the panel runs. */
+  regions: queryOptions({
+    queryKey: ['regions'],
+    queryFn: () => api.regions(),
+    staleTime: Infinity,
+  }),
   devices: (profileId: string) =>
     queryOptions({ queryKey: ['devices', profileId], queryFn: () => api.devices(profileId) }),
   /** What the server finds in a config, see api.inspect. */

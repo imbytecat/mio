@@ -3,7 +3,6 @@ import { CheckIcon, ChevronsUpDownIcon, MapPinIcon, PlusIcon, TagIcon } from 'lu
 import { createElement, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 
 import { LinesLeftOut } from '@/components/lines-left-out'
-import { useRegions } from '@/components/node-filter'
 import { entryFor, findsSet, iconOf, type RuleSetForm } from '@/components/rulesets/model'
 import { RuleSetSheet } from '@/components/rulesets/sheet'
 import {
@@ -12,6 +11,7 @@ import {
   CommandInput,
   CommandItem,
   CommandList,
+  keepHeight,
 } from '@/components/ui/command'
 import { DialogFor } from '@/components/ui/dialog'
 import { useField } from '@/components/ui/field'
@@ -190,7 +190,7 @@ function RulesFound({ parts, known }: { parts: CopiedRules[]; known: ReadonlySet
       {open > 0 && (
         <p className="px-2 py-1 text-xs text-muted-foreground">
           {open < rules.length && `其中 ${formatCount(open)} 条`}
-          没有出口或出口不存在，会使用所选出口
+          未指定策略或策略不存在，将使用所选策略
         </p>
       )}
     </>
@@ -252,7 +252,7 @@ function WrittenRules({
   const alone = rules.length === 0 && skipped.length === 1 && skipped[0]!.count === 1
   const problem = error
     ? errorMessage(error)
-    : reading && rules.length === 0 && (alone ? skipped[0]!.reason : '没有可以添加的规则')
+    : reading && rules.length === 0 && (alone ? skipped[0]!.reason : '没有可添加的规则')
   return (
     <CommandGroup heading={all ? '识别到的规则' : '直接匹配'}>
       {rules.length > 0 && !all ? (
@@ -381,7 +381,7 @@ export function ConditionPicker({
     const common = Object.keys(GEOSITE_HINTS)
     return codes?.length ? common.filter((c) => codes.includes(c)) : common
   }, [codes, q])
-  const { data: regional } = useRegions()
+  const { data: regional } = useQuery(queries.regions)
   const ips = useMemo(
     () =>
       findIPs(
@@ -440,7 +440,7 @@ export function ConditionPicker({
       }}
     >
       <PlusIcon />
-      <span className="truncate">{q ? `用“${q}”新建规则集` : '新建规则集'}</span>
+      <span className="truncate">{q ? `使用“${q}”新建规则集` : '新建规则集'}</span>
     </CommandItem>
   )
 
@@ -477,7 +477,7 @@ export function ConditionPicker({
               onPaste={(e) => takeLines(e, searchLines)}
               placeholder="例如 youtube、example.com、日本"
             />
-            <CommandList>
+            <CommandList ref={keepHeight}>
               {written !== null && (
                 <WrittenRules
                   text={written}
@@ -493,7 +493,7 @@ export function ConditionPicker({
                   {!word && matching}
                   {!q && onRules && (
                     <p className="border-b px-3 py-2 text-xs text-muted-foreground">
-                      也可以粘贴一条或多条规则
+                      支持粘贴一条或多条规则
                     </p>
                   )}
                   {(sets.length > 0 || !q) && (
@@ -505,7 +505,7 @@ export function ConditionPicker({
                         </p>
                       )}
                       {library.data?.length === 0 && (
-                        <p className="px-2 py-1.5 text-sm text-muted-foreground">还没有规则集</p>
+                        <p className="px-2 py-1.5 text-sm text-muted-foreground">暂无规则集</p>
                       )}
                       {sets.map((set) => (
                         <CommandItem

@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query'
+import { usePrefetchQuery, useQuery } from '@tanstack/react-query'
 import {
   AlertTriangleIcon,
   CheckIcon,
@@ -454,7 +454,7 @@ function TopBar({
             </Button>
           </Tooltip>
           {dirty && !overview && (
-            <Tooltip content="让设备获取现在的内容" shortcut={`${modKey} S`}>
+            <Tooltip content="发布后设备将获取当前内容" shortcut={`${modKey} S`}>
               <Button size="sm" onClick={openPublish}>
                 <RocketIcon />
                 发布
@@ -480,6 +480,8 @@ interface ShellProps {
 
 export function Shell({ page, profile, notice, children, editing = false }: ShellProps) {
   useTitle(page, profile)
+  // Filters would first show the expressions of these, and then their names.
+  usePrefetchQuery(queries.regions)
   const profileId = useEditor((s) => s.profileId)
   const setPalette = usePalette((s) => s.setOpen)
   useEffect(() => {

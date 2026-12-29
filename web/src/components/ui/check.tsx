@@ -1,7 +1,21 @@
-import type { LucideIcon } from 'lucide-react'
+import { CheckIcon, type LucideIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
 
 import { cn } from '@/lib/utils'
+
+/** The mark of what is ticked in a list, which is ticked itself instead of a box. */
+export function Tick({ on }: { on: boolean }) {
+  return (
+    <span
+      className={cn(
+        'grid size-4 shrink-0 place-items-center rounded border',
+        on && 'border-brand bg-brand text-brand-foreground',
+      )}
+    >
+      {on && <CheckIcon className="size-3" />}
+    </span>
+  )
+}
 
 /** One of several things to tick: what it is, and a note about it. */
 export function Check({

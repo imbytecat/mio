@@ -20,7 +20,7 @@ import { SystemService } from '@/gen/mio/v1/system_pb'
 
 import { downloadsFirst } from './library'
 import * as view from './messages'
-import type { BackupCounts, DeviceSpec, RuleSetSpec, SourceSpec } from './types'
+import type { BackupCounts, DeviceSpec, Regions, RuleSetSpec, SourceSpec } from './types'
 
 let onUnauthorized: () => void = () => {}
 export function setUnauthorizedHandler(fn: () => void) {
@@ -69,9 +69,9 @@ export function isCode<T extends Code>(err: unknown, code: T): err is ConnectErr
 export function errorMessage(err: unknown): string {
   if (err instanceof ConnectError) {
     if (err.code === Code.Canceled) return '请求已取消'
-    if (err.code === Code.DeadlineExceeded) return '请求超时，请稍后再试'
+    if (err.code === Code.DeadlineExceeded) return '请求超时，请稍后重试'
     if (!err.isWireError && err.cause instanceof TypeError) return '无法连接到 Mio，请检查网络'
-    return err.rawMessage || '请求失败，请稍后再试'
+    return err.rawMessage || '请求失败，请稍后重试'
   }
   return err instanceof Error ? err.message : String(err)
 }
@@ -328,7 +328,7 @@ export const api = {
     view.sourcePreview(
       await sources.previewSource({ id, spec: view.sourceInput(spec) }, options(signal)),
     ),
-  regions: async () => {
+  regions: async (): Promise<Regions> => {
     const reply = await sources.listRegions({})
     return { regions: reply.regions.map(fields), notices: reply.notices }
   },

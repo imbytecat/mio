@@ -2,6 +2,7 @@ import { CheckIcon, ChevronsUpDownIcon, ServerIcon, ShieldIcon, WaypointsIcon } 
 import { useState, type ReactNode } from 'react'
 
 import { Button } from '@/components/ui/button'
+import { Tick } from '@/components/ui/check'
 import {
   Command,
   CommandEmpty,
@@ -9,6 +10,7 @@ import {
   CommandInput,
   CommandItem,
   CommandList,
+  keepHeight,
 } from '@/components/ui/command'
 import { useField } from '@/components/ui/field'
 import { fieldLook } from '@/components/ui/input'
@@ -25,7 +27,7 @@ export const BUILTIN_HINT = new Map([
   ['REJECT-DROP', '静默丢弃'],
   ['PASS', '跳过，继续匹配'],
   ['PASS-RULE', '子规则内跳过'],
-  ['COMPATIBLE', '与 DIRECT 相同'],
+  ['COMPATIBLE', '等同于 DIRECT'],
 ])
 
 /** Those that few have a use for: offered to nobody, and kept where they are. */
@@ -42,7 +44,7 @@ export function OutboundPicker({
   only,
   rule = false,
   include = ['groups', 'builtins', 'proxies'],
-  placeholder = '选择出口',
+  placeholder = '选择策略',
   clearable = false,
   className,
   trigger,
@@ -142,10 +144,13 @@ export function OutboundPicker({
         align={align}
         aria-label={placeholder}
       >
-        <Command label="搜索出口" defaultValue={at.trim()}>
+        <Command label="搜索策略" defaultValue={at.trim()}>
           <CommandInput placeholder="搜索…" />
-          <CommandList className={onSelectMany ? 'max-h-[min(40dvh,20rem)]' : undefined}>
-            <CommandEmpty>没有匹配的出口</CommandEmpty>
+          <CommandList
+            ref={keepHeight}
+            className={onSelectMany ? 'max-h-[min(40dvh,20rem)]' : undefined}
+          >
+            <CommandEmpty>没有匹配的策略</CommandEmpty>
             {clearable && (
               <CommandGroup>
                 <CommandItem value="none" keywords={[placeholder]} onSelect={() => pick('')}>
@@ -162,24 +167,14 @@ export function OutboundPicker({
                     value={`${s.key}:${name}`}
                     keywords={[name, BUILTIN_HINT.get(name) ?? '']}
                     disabled={rule && name.includes(',')}
+                    aria-checked={onSelectMany && selected.includes(name)}
                     onSelect={() => pick(name)}
                   >
-                    {onSelectMany ? (
-                      <span
-                        className={cn(
-                          'grid size-4 shrink-0 place-items-center rounded border',
-                          selected.includes(name) && 'border-brand bg-brand text-brand-foreground',
-                        )}
-                      >
-                        {selected.includes(name) && <CheckIcon className="size-3" />}
-                      </span>
-                    ) : (
-                      s.icon
-                    )}
+                    {onSelectMany ? <Tick on={selected.includes(name)} /> : s.icon}
                     <span className="mr-auto truncate">{name}</span>
                     {(s.key === 'builtins' || (rule && name.includes(','))) && (
                       <span className="shrink-0 text-xs text-muted-foreground">
-                        {BUILTIN_HINT.get(name) ?? '含逗号，规则不能引用'}
+                        {BUILTIN_HINT.get(name) ?? '名称包含逗号，无法在规则中引用'}
                       </span>
                     )}
                     {name === value && <CheckIcon className="!text-primary" />}
