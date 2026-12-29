@@ -1,5 +1,5 @@
-import { CodeIcon, EyeIcon, EyeOffIcon } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { CodeIcon } from 'lucide-react'
+import { useMemo, useState, type ChangeEvent } from 'react'
 import { isMap, isSeq } from 'yaml'
 
 import { CodeEditor } from '@/components/code-editor'
@@ -7,7 +7,7 @@ import { optionOf, writeAt } from '@/components/form/model'
 import { Button } from '@/components/ui/button'
 import { Field, PROBLEM } from '@/components/ui/field'
 import { Fold } from '@/components/ui/fold'
-import { Input } from '@/components/ui/input'
+import { Input, SecretInput } from '@/components/ui/input'
 import { Select, Switch, type Option } from '@/components/ui/menu'
 import { edit, parseDoc } from '@/lib/yaml/doc'
 import { bool, str } from '@/lib/yaml/values'
@@ -97,7 +97,6 @@ export function NodeFields({
   creating: boolean
 }) {
   const [yaml, setYaml] = useState(false)
-  const [show, setShow] = useState(false)
   // What was written for the types it had, the last one first.
   const [before, setBefore] = useState<string[]>([])
   const doc = useMemo(() => parseDoc(text), [text])
@@ -125,35 +124,23 @@ export function NodeFields({
     })
     if (out !== null) onChange(out)
   }
-  const control = (k: string, label: string, placeholder = '', password = false) => (
-    <Field label={label} error={wrong(k)}>
-      <div className="relative">
-        <Input
-          autoComplete="off"
-          className={password ? 'pr-10' : ''}
-          inputMode={NUMBERS.has(k) ? 'numeric' : 'text'}
-          type={password && !show ? 'password' : 'text'}
-          placeholder={placeholder}
-          value={typed(read(k))}
-          onChange={(e) => {
-            const v = e.target.value
-            set({ [k]: NUMBERS.has(k) && /^\d+$/.test(v) ? Number(v) : v })
-          }}
-        />
-        {password && (
-          <Button
-            size="icon-sm"
-            className="absolute top-0.5 right-1 text-muted-foreground"
-            aria-label={(show ? '隐藏' : '显示') + label}
-            variant="ghost"
-            onClick={() => setShow(!show)}
-          >
-            {show ? <EyeOffIcon /> : <EyeIcon />}
-          </Button>
+  const control = (k: string, label: string, placeholder = '', password = false) => {
+    const input = {
+      placeholder,
+      value: typed(read(k)),
+      onChange: ({ target: { value } }: ChangeEvent<HTMLInputElement>) =>
+        set({ [k]: NUMBERS.has(k) && /^\d+$/.test(value) ? Number(value) : value }),
+    }
+    return (
+      <Field label={label} error={wrong(k)}>
+        {password ? (
+          <SecretInput {...input} label={label} />
+        ) : (
+          <Input {...input} autoComplete="off" inputMode={NUMBERS.has(k) ? 'numeric' : 'text'} />
         )}
-      </div>
-    </Field>
-  )
+      </Field>
+    )
+  }
   /** A switch for settings that are only of use together. They are off when they are not there. */
   const toggle = (label: string, keys: string[], hint?: string) => (
     <label className="flex items-start justify-between gap-3 text-sm">
@@ -249,7 +236,6 @@ export function NodeFields({
                 onChange={(v) => {
                   const written = [text, ...before]
                   setBefore(written)
-                  setShow(false)
                   onChange(withType(written, v))
                 }}
               />

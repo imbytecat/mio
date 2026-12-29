@@ -1,9 +1,10 @@
-import { SearchIcon, XIcon } from 'lucide-react'
-import type { ComponentProps, ReactNode } from 'react'
+import { EyeIcon, EyeOffIcon, SearchIcon, XIcon } from 'lucide-react'
+import { useState, type ComponentProps, type ReactNode } from 'react'
 
 import { composing } from '@/lib/keys'
 import { cn } from '@/lib/utils'
 
+import { Button } from './button'
 import { useField } from './field'
 
 /** What a field looks like, and a button that opens a list to pick from. */
@@ -19,6 +20,40 @@ export function Input({ className, type = 'text', ...props }: ComponentProps<'in
       className={cn(fieldLook, 'h-9 py-1', className)}
       {...props}
     />
+  )
+}
+
+/** A field for a password: hidden, with a button that shows it. */
+export function SecretInput({
+  label = '',
+  className,
+  ...props
+}: Omit<ComponentProps<'input'>, 'type' | 'autoComplete'> & {
+  /** What it is for, which the button says. */
+  label?: string
+}) {
+  const [shown, setShown] = useState(false)
+  return (
+    <div className="relative">
+      <Input
+        {...props}
+        type={shown ? 'text' : 'password'}
+        // Keep password managers from filling it in or saving it.
+        autoComplete="new-password"
+        data-1p-ignore
+        data-lpignore
+        className={cn('pr-10', className)}
+      />
+      <Button
+        size="icon-sm"
+        variant="ghost"
+        className="absolute inset-y-0 right-0.5 my-auto text-muted-foreground"
+        aria-label={(shown ? '隐藏' : '显示') + label}
+        onClick={() => setShown(!shown)}
+      >
+        {shown ? <EyeOffIcon /> : <EyeIcon />}
+      </Button>
+    </div>
   )
 }
 

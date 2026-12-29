@@ -1,10 +1,9 @@
-import { EyeIcon, EyeOffIcon } from 'lucide-react'
-import { useId, useState, type ComponentProps } from 'react'
+import { useId, type ComponentProps } from 'react'
 
 import { useDraft } from '@/lib/use-draft'
 import { cn } from '@/lib/utils'
 
-import { Input } from './input'
+import { Input, SecretInput } from './input'
 
 /** Why a text is not a whole number in a range, or null. Empty stands for the default. */
 export function intProblem(text: string, min = 0, max = Infinity): string | null {
@@ -43,7 +42,6 @@ export function CommitInput({
   ComponentProps<'input'>,
   'ref' | 'placeholder' | 'inputMode' | 'disabled' | 'className' | 'aria-label'
 >) {
-  const [shown, setShown] = useState(false)
   const reason = useId()
   const { field, refused } = useDraft(
     value,
@@ -57,32 +55,16 @@ export function CommitInput({
     onDraft,
   )
   const problem = refused === null ? null : validate?.(refused.trim())
+  const input = {
+    ...props,
+    ...field,
+    ...(problem && { 'aria-invalid': true, 'aria-describedby': reason }),
+    className: cn(mono && 'font-mono text-[12.5px]', className),
+  }
 
   return (
     <div className="grid w-full min-w-0 gap-1">
-      <div className="relative">
-        <Input
-          {...props}
-          {...field}
-          {...(problem && { 'aria-invalid': true, 'aria-describedby': reason })}
-          type={secret && !shown ? 'password' : 'text'}
-          // Keep password managers from filling in or saving the secret.
-          autoComplete={secret ? 'new-password' : 'off'}
-          data-1p-ignore={secret || undefined}
-          data-lpignore={secret || undefined}
-          className={cn(mono && 'font-mono text-[12.5px]', secret && 'pr-8', className)}
-        />
-        {secret && (
-          <button
-            type="button"
-            onClick={() => setShown((s) => !s)}
-            aria-label={shown ? '隐藏' : '显示'}
-            className="absolute inset-y-0 right-0 flex w-8 items-center justify-center text-muted-foreground outline-none hover:text-foreground focus-visible:text-foreground"
-          >
-            {shown ? <EyeOffIcon className="size-3.5" /> : <EyeIcon className="size-3.5" />}
-          </button>
-        )}
-      </div>
+      {secret ? <SecretInput {...input} /> : <Input {...input} autoComplete="off" />}
       {problem && (
         <p id={reason} className="text-xs leading-relaxed text-destructive">
           {problem}
