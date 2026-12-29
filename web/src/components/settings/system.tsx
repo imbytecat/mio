@@ -56,7 +56,7 @@ function VersionCard({
       title: `更新到 Mio ${release.version}？`,
       description:
         (major ? '这是新的主版本，用法可能有变化，请先看更新说明。' : '') +
-        '会先自动备份。安装后 Mio 会重启，面板会短暂中断。',
+        '安装后 Mio 会重启，面板会短暂中断。',
       confirm: '安装并重启',
     })
     if (ok) install.mutate(release.version)
