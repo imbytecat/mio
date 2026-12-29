@@ -229,7 +229,6 @@ func TestAgentsCanDoWhatPeopleCan(t *testing.T) {
 		"ConfigService/Adopt":          "a draft is tidied as it is saved",
 		"ConfigService/ConvertNodes":   "sources and drafts take the links themselves",
 		"ConfigService/ConvertRules":   "agents write the rules of Mihomo",
-		"SourceService/ListRegions":    "helps to write filters, which agents can do",
 		"SystemService/WatchLogs":      "a tool has one answer, see ListLogs",
 
 		"InspectRequest.preview_provider": "for the preview while someone edits a provider",
@@ -394,7 +393,7 @@ func TestSourceSettings(t *testing.T) {
 		!proto.Equal(full, was) {
 		t.Errorf("left %v, %v", full, err)
 	}
-	if err := read(`{"flag":"all"}`).change(spec); err == nil || err.Error() != "flag 只能是 add 或 remove，不能是“all”" {
+	if err := read(`{"flag":"all"}`).change(spec); err == nil || err.Error() != "flag 仅支持 add 或 remove，当前为“all”" {
 		t.Errorf("flag: %v", err)
 	}
 
@@ -452,7 +451,7 @@ func TestIssues(t *testing.T) {
 		{Name: "a", Type: "ss", Provider: "机场"}, {Name: "b", Type: "ss", Provider: "机场"}, {Name: "c", Type: "trojan", Provider: "自建"},
 		{Name: "d", Type: "ss", Provider: "好的", Udp: true}, {Name: "e", Type: "http", Provider: "网页"}}}
 	_, warnings := (&tools{}).issues(muted)
-	if got, want := warnings[0].Fix, "在 proxy-providers 中为“机场”、“自建”加上 override: {udp: true}"; got != want {
+	if got, want := warnings[0].Fix, "在 proxy-providers 中为“机场”、“自建”添加 override: {udp: true}"; got != want {
 		t.Errorf("got %q, want %q", got, want)
 	}
 }

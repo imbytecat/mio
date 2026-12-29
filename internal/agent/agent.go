@@ -154,6 +154,7 @@ var needs = map[string]auth.MCPAccess{
 	rpc.ConfigServiceShareProcedure:           auth.MCPRead,
 	rpc.SourceServiceListSourcesProcedure:     auth.MCPRead,
 	rpc.SourceServicePreviewSourceProcedure:   auth.MCPRead,
+	rpc.SourceServiceListRegionsProcedure:     auth.MCPRead,
 	rpc.RuleSetServiceListRuleSetsProcedure:   auth.MCPRead,
 	rpc.RuleSetServicePreviewRuleSetProcedure: auth.MCPRead,
 	rpc.GeoServiceListGeoDatabasesProcedure:   auth.MCPRead,
@@ -207,7 +208,7 @@ func policy(k kind) connect.ServerInterceptor {
 	return func(next connect.ServerFunc) connect.ServerFunc {
 		return func(ctx context.Context, spec connect.Spec, stream connect.ServerStream) error {
 			if !k.access.Allows(needs[spec.Procedure]) || k.single && slices.Contains(common, spec.Procedure) {
-				return connect.NewError(connect.CodePermissionDenied, "这个密钥没有这项权限")
+				return connect.NewError(connect.CodePermissionDenied, "该密钥没有此权限")
 			}
 			return next(ctx, spec, stream)
 		}

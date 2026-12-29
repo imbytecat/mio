@@ -156,13 +156,50 @@ func (t *tools) listLibrary(ctx context.Context, key auth.MCPKey, _ struct{}) (l
 	return out, err
 }
 
+type listRegionsArg struct {
+	Regions []string `json:"regions,omitempty" jsonschema:"仅列出这些地区，填写名称或两位字母代码，例如 香港 或 HK，省略时列出全部"`
+}
+
+// region is one that nodes are named after.
+type region struct {
+	Name   string `json:"name"`
+	Code   string `json:"code"`
+	Filter string `json:"filter"`
+}
+
+type regionList struct {
+	Regions []region `json:"regions"`
+	Notices string   `json:"notices"`
+}
+
+// listRegions tells the filters people have in the panel for regions. Others that
+// find the same nodes are only text there.
+func (t *tools) listRegions(ctx context.Context, _ auth.MCPKey, in listRegionsArg) (regionList, error) {
+	reply, err := t.sources.ListRegions(ctx, &v1.ListRegionsRequest{})
+	if err != nil {
+		return regionList{}, err
+	}
+	found := reply.Regions
+	if len(in.Regions) > 0 {
+		found = nil
+	}
+	for _, asked := range in.Regions {
+		i := slices.IndexFunc(reply.Regions, func(r *v1.Region) bool { return asked == r.Name || strings.EqualFold(asked, r.Code) })
+		if i < 0 {
+			return regionList{}, fmt.Errorf("地区“%s”不存在，省略 regions 时列出全部", asked)
+		}
+		found = append(found, reply.Regions[i])
+	}
+	return regionList{mapSlice(found, func(r *v1.Region) region { return region{r.Name, r.Code, r.Pattern} }), reply.Notices}, nil
+}
+
 type refArg struct {
 	Ref string `json:"ref" jsonschema:"条目的 ref，由 mio_list_library 返回"`
 }
 
 // errNoEntry also is for one that a key may not know of.
 func errNoEntry(ref string) error {
-	return fmt.Errorf("没有找到“%s”，或者这个密钥不能访问它。请用 mio_list_library 查看可以使用的 ref", ref)
+	return fmt.Errorf("未找到“%s”，或该密钥无权访问。请使用 mio_list_library 查看可用的 ref", ref)
 }
 
 // lookup finds what a ref is of: a source, or a rule set.
@@ -178,7 +215,7 @@ func (t *tools) lookup(ctx context.Context, key auth.MCPKey, ref string) (*v1.So
 		return nil, sets[i], nil
 	}
 	if geoNames[ref] != "" {
-		return nil, nil, fmt.Errorf("“%s”是 GEO 数据库，不能这样修改或删除", ref)
+		return nil, nil, fmt.Errorf("“%s”是 GEO 数据库，不支持此操作", ref)
 	}
 	return nil, nil, errNoEntry(ref)
 }
@@ -201,8 +238,8 @@ func (t *tools) ruleSet(ctx context.Context, key auth.MCPKey, ref string) (*v1.R
 
 type getEntryArg struct {
 	refArg
-	Query string `json:"query,omitempty" jsonschema:"只返回含有这段文字的节点、规则或分类"`
-	Limit int    `json:"limit,omitempty" jsonschema:"最多返回多少个，默认 100，最多 1000"`
+	Query string `json:"query,omitempty" jsonschema:"仅返回包含该文本的节点、规则或分类"`
+	Limit int    `json:"limit,omitempty" jsonschema:"返回的最大数量，默认 100，上限 1000"`
 }
 
 const usualItems = 100
@@ -368,7 +405,7 @@ func settled[T interface{ GetState() *v1.SourceState }](ctx context.Context, ask
 // one: that would not see it again.
 func (t *tools) creates() error {
 	if t.single {
-		return errors.New("这个密钥只能访问一份配置。请把新的订阅、节点或规则集直接写在草稿里，并将 tidy 设为 true")
+		return errors.New("该密钥仅可访问一份配置。请将新的订阅、节点或规则集直接写入草稿，并将 tidy 设为 true")
 	}
 	return nil
 }
@@ -383,7 +420,7 @@ func (t *tools) changes(ctx context.Context, key auth.MCPKey, id, name string, u
 	for _, user := range users {
 		i := slices.IndexFunc(list, func(p *v1.ProfileInfo) bool { return p.Name == user })
 		if i < 0 {
-			return fmt.Errorf("其他配置也在使用“%s”，这个密钥只能访问一份配置，请用户在面板中修改", name)
+			return fmt.Errorf("“%s”也被其他配置使用，该密钥仅可访问一份配置，请用户在面板中修改", name)
 		}
 		if harmless || t.access.Allows(auth.MCPPublish) {
 			continue
@@ -393,7 +430,7 @@ func (t *tools) changes(ctx context.Context, key auth.MCPKey, id, name string, u
 			return err
 		}
 		if slices.Contains(profile.Uses([]byte(reply.Profile.PublishedBody)), id) {
-			return fmt.Errorf("“%s”正在用于已发布的配置“%s”，修改会直接影响设备。这个密钥不能发布，请用户在面板中修改", name, user)
+			return fmt.Errorf("“%s”正被已发布的配置“%s”使用，修改将直接影响设备。该密钥没有发布权限，请用户在面板中修改", name, user)
 		}
 	}
 	return nil
@@ -403,25 +440,25 @@ var errUnchanged = errors.New("没有要修改的内容")
 
 type saveSourceArg struct {
 	Ref      string         `json:"ref,omitempty" jsonschema:"要修改的来源的 ref，省略时新建"`
-	ID       string         `json:"id,omitempty" jsonschema:"配置在 proxy-providers 中引用它的键名，只能使用英文字母、数字和 - _ . @ ! +，新建时可以省略。修改后，草稿中的引用会一起改，编辑草稿前请重新读取"`
-	Name     string         `json:"name,omitempty" jsonschema:"显示在面板中的名称，可以使用中文，新建时必填"`
-	Off      *bool          `json:"disabled,omitempty" jsonschema:"true 停用来源，使用它的配置暂时没有它的节点。false 重新启用"`
-	URL      string         `json:"url,omitempty" jsonschema:"订阅链接，只能是公网地址"`
-	Settings sourceSettings `json:"settings,omitzero" jsonschema:"来源的设置，对使用它的所有配置生效。没有写的保持不变，null 表示去掉。interval、proxy 和 header 只有订阅才有"`
-	Add      []string       `json:"add_nodes,omitempty" jsonschema:"要加入的自建节点，每一项是分享链接或 YAML 格式的节点"`
-	Change   []nodeEdit     `json:"change_nodes,omitempty" jsonschema:"要修改的节点，不需要知道没有修改的参数，例如密码。订阅中的节点只能停用或重新启用"`
-	Remove   []string       `json:"remove_nodes,omitempty" jsonschema:"要删除的自建节点的名称。先删除再加入，因此可以同时加入同名的节点来替换它"`
-	Order    []string       `json:"node_order,omitempty" jsonschema:"要排到最前面的自建节点的名称，其余的跟在后面，顺序不变"`
+	ID       string         `json:"id,omitempty" jsonschema:"来源在 proxy-providers 中的键名，仅支持英文字母、数字和 - _ . @ ! +，新建时可省略。修改后，草稿中的引用同步更新，编辑草稿前请重新读取"`
+	Name     string         `json:"name,omitempty" jsonschema:"在面板中显示的名称，可使用中文，新建时必填"`
+	Off      *bool          `json:"disabled,omitempty" jsonschema:"true 停用来源，使用该来源的配置暂不包含其节点。false 重新启用"`
+	URL      string         `json:"url,omitempty" jsonschema:"订阅链接，仅支持公网地址"`
+	Settings sourceSettings `json:"settings,omitzero" jsonschema:"来源的设置，对使用该来源的所有配置生效。未填写的保持不变，null 表示移除。interval、proxy 和 header 仅适用于订阅"`
+	Add      []string       `json:"add_nodes,omitempty" jsonschema:"要添加的自建节点，每项为分享链接或 YAML 格式的节点"`
+	Change   []nodeEdit     `json:"change_nodes,omitempty" jsonschema:"要修改的节点，无需提供未修改的参数，例如密码。订阅中的节点仅支持停用或重新启用"`
+	Remove   []string       `json:"remove_nodes,omitempty" jsonschema:"要删除的自建节点的名称。先删除后添加，因此可同时添加同名节点进行替换"`
+	Order    []string       `json:"node_order,omitempty" jsonschema:"置于最前的自建节点的名称，其余节点依次排在其后，顺序不变"`
 	previewArg
 }
 
 type previewArg struct {
-	DryRun bool `json:"dry_run,omitempty" jsonschema:"设为 true 时只返回修改后的内容，不保存"`
+	DryRun bool `json:"dry_run,omitempty" jsonschema:"设为 true 时仅返回修改后的内容，不保存"`
 }
 
 type nodeEdit struct {
-	Name string         `json:"name" jsonschema:"节点现在的名称，有 original_name 时填 original_name"`
-	Set  map[string]any `json:"set" jsonschema:"要修改的参数，例如 {name: 新名称, port: 8443}。{disabled: true} 停用节点，{disabled: false} 重新启用。null 表示去掉这个参数，没有写的保持不变"`
+	Name string         `json:"name" jsonschema:"节点的当前名称，存在 original_name 时填写 original_name"`
+	Set  map[string]any `json:"set" jsonschema:"要修改的参数，例如 {name: 新名称, port: 8443}。{disabled: true} 停用节点，{disabled: false} 重新启用。null 表示移除该参数，未填写的保持不变"`
 }
 
 // savedEntry is what became of an entry, or everything there would be in it.
@@ -495,19 +532,19 @@ func (t *tools) switchNodes(ctx context.Context, id string, spec *v1.SourceSpec,
 		return err
 	}
 	if len(has.Nodes) == 0 {
-		return fmt.Errorf("“%s”还没有下载成功，暂时不能停用其中的节点", spec.Name)
+		return fmt.Errorf("“%s”尚未下载成功，暂时无法停用其中的节点", spec.Name)
 	}
 	for _, e := range edits {
 		off, ok := e.switches()
 		if !ok {
-			return fmt.Errorf("“%s”是订阅，其中的节点只能停用或重新启用，例如 {disabled: true}。要统一修改名称和参数，请用 settings 中的 override", spec.Name)
+			return fmt.Errorf("“%s”是订阅，其中的节点仅支持停用或重新启用，例如 {disabled: true}。如需统一修改名称和参数，请使用 settings 中的 override", spec.Name)
 		}
 		i := slices.IndexFunc(has.Nodes, func(p *v1.PreviewNode) bool { return originalName(p.Node) == e.Name })
 		if i < 0 {
-			return fmt.Errorf("没有名为“%s”的节点", e.Name)
+			return fmt.Errorf("节点“%s”不存在", e.Name)
 		}
 		if by := exclusions[has.Nodes[i].Dropped]; !off && by != "" && by != node.Disabled {
-			return fmt.Errorf("节点“%s”是被 %s 排除的，请修改 settings 中的这项设置", e.Name, by)
+			return fmt.Errorf("节点“%s”已被 %s 排除，请修改 settings 中的该设置", e.Name, by)
 		}
 		spec.ExcludeFilter = node.Single(spec.ExcludeFilter, e.Name, off)
 	}
@@ -532,9 +569,9 @@ func (in saveSourceArg) change(spec *v1.SourceSpec) error {
 	case spec.Kind == ownNodes && in.URL != "":
 		return fmt.Errorf("“%s”是自建节点，没有订阅链接", name)
 	case spec.Kind == ownNodes && in.Settings.downloads():
-		return fmt.Errorf("“%s”是自建节点，不需要下载，没有 interval、proxy 和 header 设置", name)
+		return fmt.Errorf("“%s”是自建节点，无需下载，不支持 interval、proxy 和 header 设置", name)
 	case spec.Kind == subscription && len(in.Add)+len(in.Remove)+len(in.Order) > 0:
-		return fmt.Errorf("“%s”是订阅，不能加入、删除或移动其中的节点。可以用 change_nodes 停用节点，或者新建自建节点", name)
+		return fmt.Errorf("“%s”是订阅，不支持添加、删除或移动其中的节点。可通过 change_nodes 停用节点，或新建自建节点", name)
 	}
 	spec.Key, spec.Name = cmp.Or(in.ID, spec.Key), cmp.Or(in.Name, spec.Name)
 	if in.Off != nil {
@@ -602,12 +639,12 @@ func (t *tools) tell(ctx context.Context, key auth.MCPKey, e entry) (entry, erro
 
 type saveSetArg struct {
 	Ref      string        `json:"ref,omitempty" jsonschema:"要修改的规则集的 ref，省略时新建"`
-	ID       string        `json:"id,omitempty" jsonschema:"配置在 rule-providers 和规则中引用它的键名，只能使用英文字母、数字和 - _ . @ ! +，新建时可以省略。修改后，草稿中的引用会一起改，编辑草稿前请重新读取"`
-	Name     string        `json:"name,omitempty" jsonschema:"显示在面板中的名称，可以使用中文，新建时必填"`
-	Note     given[string] `json:"note,omitzero" jsonschema:"备注，说明规则集的用途，null 表示去掉"`
-	URL      string        `json:"url,omitempty" jsonschema:"远程规则集的地址，只能是公网地址。可以是 Mihomo、Surge、sing-box 等格式"`
-	Interval given[int32]  `json:"interval,omitzero" jsonschema:"隔多少秒更新远程规则集，默认 86400"`
-	Add      []string      `json:"add_rules,omitempty" jsonschema:"要加入自定义规则集的规则，例如 DOMAIN-SUFFIX,example.com，不写出口。已有的规则不会重复加入"`
+	ID       string        `json:"id,omitempty" jsonschema:"规则集在 rule-providers 中的键名，供规则引用，仅支持英文字母、数字和 - _ . @ ! +，新建时可省略。修改后，草稿中的引用同步更新，编辑草稿前请重新读取"`
+	Name     string        `json:"name,omitempty" jsonschema:"在面板中显示的名称，可使用中文，新建时必填"`
+	Note     given[string] `json:"note,omitzero" jsonschema:"备注，说明规则集的用途，null 表示移除"`
+	URL      string        `json:"url,omitempty" jsonschema:"远程规则集的地址，仅支持公网地址。支持 Mihomo、Surge、sing-box 等格式"`
+	Interval given[int32]  `json:"interval,omitzero" jsonschema:"远程规则集的更新间隔，单位：秒，默认 86400"`
+	Add      []string      `json:"add_rules,omitempty" jsonschema:"要添加到自定义规则集的规则，例如 DOMAIN-SUFFIX,example.com，不含策略。已有规则不会重复添加"`
 	Remove   []string      `json:"remove_rules,omitempty" jsonschema:"要从自定义规则集中删除的规则"`
 	previewArg
 }
@@ -667,9 +704,9 @@ func (in saveSetArg) change(spec *v1.RuleSetSpec) error {
 	name, changesRules := cmp.Or(spec.Name, in.Name), len(in.Add)+len(in.Remove) > 0
 	switch {
 	case spec.Kind == manualSet && (in.URL != "" || in.Interval.set):
-		return fmt.Errorf("“%s”是自定义规则集，没有下载地址，也不需要更新", name)
+		return fmt.Errorf("“%s”是自定义规则集，没有下载地址，无需更新", name)
 	case spec.Kind == remoteSet && changesRules:
-		return fmt.Errorf("“%s”是远程规则集，不能添加或删除其中的规则。可以在草稿中把规则写在引用它的规则前面", name)
+		return fmt.Errorf("“%s”是远程规则集，不支持添加或删除其中的规则。可在草稿中将规则置于引用该规则集的规则之前", name)
 	}
 	spec.Key, spec.Name = cmp.Or(in.ID, spec.Key), cmp.Or(in.Name, spec.Name)
 	spec.Note = in.Note.or(spec.Note)
@@ -713,9 +750,9 @@ func (t *tools) refreshEntry(ctx context.Context, key auth.MCPKey, in refArg) (e
 	case err != nil:
 		return entry{}, err
 	case src.GetSpec().GetKind() == ownNodes, set.GetSpec().GetKind() == manualSet:
-		return entry{}, errors.New("它直接写在 Mio 中，不需要更新")
+		return entry{}, errors.New("内容直接保存在 Mio 中，无需更新")
 	case src.GetSpec().GetDisabled():
-		return entry{}, errors.New("它已停用，启用后才会更新")
+		return entry{}, errors.New("已停用，启用后才会更新")
 	case src != nil:
 		reply, err := t.sources.RefreshSource(ctx, &v1.RefreshSourceRequest{Id: src.Id})
 		if err != nil {
