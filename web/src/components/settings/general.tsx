@@ -203,7 +203,7 @@ function Backup() {
         <>
           现有的配置、节点库、规则库和设备会全部换成
           <span className="font-medium break-all text-foreground">“{file.name}”</span>
-          中的内容，无法撤销。
+          中的内容，无法撤销。要保留现在的内容，请先下载备份。
         </>
       ),
       confirm: '替换并恢复',
@@ -216,7 +216,7 @@ function Backup() {
     <Item
       icon={ArchiveIcon}
       name="备份"
-      detail="全部配置、历史版本、节点库、规则库和设备，不含管理员密码"
+      detail="全部配置、历史版本、节点库、规则库和设备，不含管理员密码和 Agent。其中有节点密码，请妥善保管"
       stacked
       actions={
         <div className="flex items-center gap-2">

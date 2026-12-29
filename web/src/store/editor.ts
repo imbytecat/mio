@@ -221,7 +221,7 @@ export async function flush(): Promise<boolean> {
 
 /** Saves what the server has to have before what comes next. */
 export async function saveFirst(): Promise<void> {
-  if (!(await flush())) throw new Error('修改还没有保存，请稍后再试')
+  if (!(await flush())) throw new Error('当前配置的修改还没有保存，请稍后再试')
 }
 
 // ---------------------------------------------------------------------------
@@ -374,7 +374,7 @@ export function change(label: string, fn: (doc: Doc, shared: Shared) => void): b
   if (next === null) {
     toast.error(
       canRead(get().text)
-        ? '无法在保留其余内容的情况下写入，请在 YAML 编辑器中修改'
+        ? '无法写入这项修改，请在 YAML 编辑器中修改'
         : 'YAML 语法错误，请先在 YAML 编辑器中修复',
     )
     return false

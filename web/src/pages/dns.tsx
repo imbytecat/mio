@@ -125,7 +125,7 @@ function FakeIP() {
       ) : (
         <ListRow
           path={dns('fake-ip-filter')}
-          hint="支持 +.lan、*.example.com，以及 geosite:cn、rule-set:名称"
+          hint="支持 +.lan、*.example.com、geosite:分类和 rule-set:规则集 ID"
           placeholder="添加，如 +.lan"
         />
       )}

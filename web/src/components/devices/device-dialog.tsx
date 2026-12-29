@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button'
 import {
   Cancel,
   DialogContent,
+  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -47,6 +48,7 @@ export function DeviceDialog({
   const profiles = useQuery(queries.profiles).data ?? []
   const ready = spec.name.trim() !== ''
   const chosen = profiles.find((p) => p.id === spec.profileId)
+  const publishes = chosen?.published === null
   const save = useMutation({
     mutationFn: async () => {
       const wanted = { ...spec, name: spec.name.trim() }
@@ -66,6 +68,9 @@ export function DeviceDialog({
     <DialogContent className="max-w-md">
       <DialogHeader>
         <DialogTitle>{device ? '编辑设备' : '添加设备'}</DialogTitle>
+        {!device && publishes && (
+          <DialogDescription>配置还没有发布，会同时发布第 1 版。</DialogDescription>
+        )}
       </DialogHeader>
       <form
         className="grid gap-5"
@@ -87,7 +92,10 @@ export function DeviceDialog({
         {device && profiles.length > 1 && (
           <Field
             label="使用的配置"
-            hint={spec.profileId !== device.profileId && '设备下次更新时生效，不用重新导入'}
+            hint={
+              spec.profileId !== device.profileId &&
+              `设备下次更新时生效，不用重新导入${publishes ? '。这份配置会同时发布第 1 版' : ''}`
+            }
           >
             <Select
               value={spec.profileId}

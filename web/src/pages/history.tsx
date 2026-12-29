@@ -149,9 +149,9 @@ export function HistoryPage() {
               <Button
                 size="icon-sm"
                 variant="ghost"
-                aria-label="复制"
+                aria-label="复制 YAML"
                 disabled={text === undefined}
-                onClick={() => text !== undefined && void copyText(text, '已复制')}
+                onClick={() => text !== undefined && void copyText(text, '已复制 YAML')}
               >
                 <CopyIcon />
               </Button>
@@ -160,7 +160,7 @@ export function HistoryPage() {
               <Button
                 size="icon-sm"
                 variant="ghost"
-                aria-label="下载"
+                aria-label="下载 YAML"
                 disabled={text === undefined}
                 onClick={() =>
                   text !== undefined &&

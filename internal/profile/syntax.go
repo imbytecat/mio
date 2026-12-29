@@ -70,12 +70,12 @@ var (
 	serverText    = &syntax{name: "DNS 服务器，例如 223.5.5.5、tls://dns.alidns.com 或 https://doh.pub/dns-query", read: readServer, outbound: serverOutbound, without: withoutOutbound}
 	bootstrapText = &syntax{name: "用 IP 填写的 DNS 服务器，例如 223.5.5.5", read: readBootstrap, outbound: serverOutbound, without: withoutOutbound}
 
-	namesText    = &syntax{name: "域名、geosite:分类 或 rule-set:规则集，多个用逗号分隔", read: readNames, rules: nameRules, sets: listedSets}
-	nameText     = &syntax{name: "域名、geosite:分类 或 rule-set:规则集", read: readFilter, rules: nameRules, sets: listedSets}
-	sniffedText  = &syntax{name: "域名、geosite:分类 或 rule-set:规则集", read: readSniffed, rules: nameRules, sets: listedSets}
+	namesText    = &syntax{name: "域名、geosite:分类 或 rule-set:规则集 ID，多个用逗号分隔", read: readNames, rules: nameRules, sets: listedSets}
+	nameText     = &syntax{name: "域名、geosite:分类 或 rule-set:规则集 ID", read: readFilter, rules: nameRules, sets: listedSets}
+	sniffedText  = &syntax{name: "域名、geosite:分类 或 rule-set:规则集 ID", read: readSniffed, rules: nameRules, sets: listedSets}
 	fakeRuleText = &syntax{name: "按域名匹配的规则，例如 DOMAIN-SUFFIX,lan,real-ip", read: readFakeRule, rules: lineRules, sets: lineSets}
-	placesText   = &syntax{name: "IP 网段、geoip:分类 或 rule-set:规则集", read: readPlaces, rules: placeRules, sets: listedSets, addresses: true}
-	setText      = &syntax{name: "规则集的名称", read: some, addresses: true,
+	placesText   = &syntax{name: "IP 网段、geoip:分类 或 rule-set:规则集 ID", read: readPlaces, rules: placeRules, sets: listedSets, addresses: true}
+	setText      = &syntax{name: "规则集的 ID", read: some, addresses: true,
 		rules: func(s string) []rule.Rule { return []rule.Rule{{Type: "RULE-SET", Value: s}} },
 		sets:  func(s string, others func(string) []string) []string { return others(s) }}
 	countryText = &syntax{name: "一个 GEOIP 分类，例如 CN", read: func(s string) (string, bool) { return s, !strings.HasPrefix(s, "!") && isCategory(s) },

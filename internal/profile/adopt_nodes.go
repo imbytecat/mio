@@ -606,7 +606,7 @@ func UseSources(text []byte, sources []Item[source.Spec]) ([]byte, error) {
 	if tree.Mapping(was) != nil {
 		list.Content = slices.Clone(was.Content)
 	} else if !tree.IsNull(was) {
-		return nil, errors.New("proxy-providers 应为键值映射，请先修正")
+		return nil, errors.New("proxy-providers 应为键值映射，请先修复")
 	}
 	for _, src := range sources {
 		if slices.ContainsFunc(d.ProxyProviders, func(p ProxyProvider) bool { id, _ := p.Library(); return id == src.ID }) {

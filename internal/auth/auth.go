@@ -41,7 +41,7 @@ var (
 	ErrPassword        = errors.New("密码不正确")
 	ErrSession         = errors.New("登录已过期，请重新登录")
 	ErrThrottled       = errors.New("尝试过于频繁，请稍后再试")
-	ErrNotFound        = errors.New("该浏览器已经退出登录")
+	ErrNotFound        = errors.New("所选浏览器已经退出登录")
 	ErrCurrentOnly     = errors.New("退出当前浏览器请使用“退出登录”")
 	ErrInvalidPassword = errors.New("密码需要 8 到 128 个字符，不能全是空白")
 	ErrCurrentPassword = errors.New("当前密码不正确")

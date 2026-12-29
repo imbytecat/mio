@@ -24,6 +24,8 @@ const ICONS = {
 
 const sessionKey = ['sessions'] as const
 
+const nameOf = ({ client }: BrowserSession) => clientLabel(client, '未知浏览器')
+
 export function Sessions() {
   const sessions = useQuery({
     queryKey: sessionKey,
@@ -35,15 +37,15 @@ export function Sessions() {
 
   /** Ends one session, or for null all but this one. */
   const revoke = useMutation({
-    mutationFn: async (id: string | null) => {
-      if (id === null) await api.revokeOtherSessions()
-      else await api.revokeSession(id)
+    mutationFn: async (ended: BrowserSession | null) => {
+      if (ended) await api.revokeSession(ended.id)
+      else await api.revokeOtherSessions()
     },
-    onSuccess: (_, id) => {
+    onSuccess: (_, ended) => {
       queryClient.setQueryData<BrowserSession[]>(sessionKey, (current) =>
-        current?.filter((s) => (id === null ? s.current : s.id !== id)),
+        current?.filter((s) => (ended ? s.id !== ended.id : s.current)),
       )
-      toast.success(id === null ? '其他浏览器已退出登录' : '该浏览器已退出登录')
+      toast.success(`${ended ? `“${nameOf(ended)}”` : '其他浏览器'}已退出登录`)
     },
     onError: complain,
     onSettled: () => void queryClient.invalidateQueries({ queryKey: sessionKey }),
@@ -53,7 +55,7 @@ export function Sessions() {
     const ok = await confirm({
       title: '退出其他浏览器？',
       description: '它们需要重新登录。',
-      confirm: '全部退出',
+      confirm: '退出其他浏览器',
       destructive: true,
     })
     if (ok) revoke.mutate(null)
@@ -82,7 +84,7 @@ export function Sessions() {
       ) : (
         <Items>
           {list.map((s) => {
-            const name = clientLabel(s.client, '未知浏览器')
+            const name = nameOf(s)
             return (
               <Item
                 key={s.id}
@@ -104,7 +106,7 @@ export function Sessions() {
                       size="sm"
                       aria-label={`退出“${name}”`}
                       disabled={revoke.isPending}
-                      onClick={() => revoke.mutate(s.id)}
+                      onClick={() => revoke.mutate(s)}
                     >
                       退出
                     </Button>

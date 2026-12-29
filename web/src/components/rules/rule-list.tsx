@@ -78,6 +78,7 @@ import {
   landingGroup,
   moveToEnd,
   rowsOf,
+  rulesFrom,
   rulesNow,
   stepping,
   useOutboundKind,
@@ -343,7 +344,7 @@ export function RuleList({
       },
       duplicate: (id) => {
         after(
-          change('复制规则', id, (entry, entries) => {
+          change('创建规则副本', id, (entry, entries) => {
             if (entry.kind !== 'rule' || isMatch(entry)) return
             const { raw, note, disabled } = entry
             const copy = { ...newRuleItem(raw), note, disabled }
@@ -464,7 +465,7 @@ export function RuleList({
         else return
         return group
       })
-      if (ok && !entry) toast.error(`起始规则${GONE}`)
+      if (ok && !entry) toast.error(`要放进分组的规则${GONE}`)
       if (!entry) return
       unfold(entry.id)
       show(entry)
@@ -601,6 +602,12 @@ export function RuleList({
 
   // -------------------------------------------------------------------------
 
+  /** How many rules go into a new group that starts with one of them. */
+  const taking = (from: string | null) => {
+    const rule = from === null ? null : findEntry(entries, from)
+    return rule?.kind === 'rule' ? rulesFrom(entries, rule).length : 0
+  }
+
   const dialogs = (
     <DialogFor value={editing} onClose={closeDialog}>
       {(editing) =>
@@ -617,6 +624,7 @@ export function RuleList({
         ) : (
           <RuleGroupDialog
             group={editing.kind === 'group' ? editing : null}
+            taking={editing.kind === 'new-group' ? taking(editing.from) : 0}
             onSave={saveGroup}
             onCloseAutoFocus={focusAfter}
           />

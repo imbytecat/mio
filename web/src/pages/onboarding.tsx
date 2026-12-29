@@ -38,7 +38,7 @@ import type { Source } from '@/lib/types'
 import { useTitle } from '@/lib/use-title'
 import { copyName, NAME_LENGTH, uniqueName } from '@/lib/utils'
 import { parseDoc } from '@/lib/yaml/doc'
-import { flush } from '@/store/editor'
+import { saveFirst } from '@/store/editor'
 
 /** What a profile is made from. */
 type Origin = 'template' | 'yaml' | 'url' | 'copy'
@@ -110,7 +110,7 @@ function Welcome({
         <div className="text-center">
           <img src={logo} alt="" className="mx-auto mb-4 size-12 drop-shadow-sm" />
           <h1 className="text-2xl font-semibold tracking-tight">欢迎使用 Mio</h1>
-          <p className="mt-2 text-sm text-muted-foreground">选择一种方式开始</p>
+          <p className="mt-2 text-sm text-muted-foreground">选择一种方式，创建第一份配置</p>
         </div>
         <div className="divide-y overflow-hidden rounded-2xl bg-card shadow-panel">
           {ways.map(({ icon: Icon, title, hint, run }) => (
@@ -187,7 +187,7 @@ export function Onboarding() {
     origin === 'copy' ? copyName(copied, names) : uniqueName(first ? '我的配置' : '新配置', names)
   const create = useMutation({
     mutationFn: async (added?: Source) => {
-      if (!(await flush())) throw new Error('请先保存当前配置')
+      await saveFirst()
       const title = name.trim() || defaultName
       if (added) {
         const value = { id: PLAIN, sourceIds: [added.id] }
@@ -300,7 +300,7 @@ export function Onboarding() {
           <Segmented
             full
             aria-label="创建方式"
-            className="max-sm:grid max-sm:grid-cols-2"
+            className="max-sm:grid max-sm:grid-cols-2 max-sm:[&>:nth-child(odd):last-child]:col-span-2"
             value={origin}
             onChange={(next) => {
               setOrigin(next)

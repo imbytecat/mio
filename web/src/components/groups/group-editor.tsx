@@ -155,7 +155,7 @@ export function GroupEditor({
           </DropdownMenuItem>
           <DropdownMenuItem disabled={readOnly} onSelect={onDuplicate}>
             <CopyIcon />
-            复制
+            创建副本
           </DropdownMenuItem>
           <SwitchItem
             off={group.off}

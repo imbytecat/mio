@@ -170,7 +170,7 @@ describe('categories of the Geo databases', () => {
     expect(geoHint('GEOSITE', 'CN')).toBe('中国大陆的网站')
     expect(geoHint('GEOIP', 'cn')).toBe('中国大陆的 IP')
     expect(geoHint('GEOIP', 'HK')).toBe('香港的 IP')
-    expect(geoHint('GEOIP', 'telegram')).toBe('该服务的 IP')
+    expect(geoHint('GEOIP', 'telegram')).toBe('这项服务的 IP')
     expect(geoHint('GEOIP', 'qq')).toBeUndefined()
     expect(geoHint('GEOSITE', 'netflix')).toBeUndefined()
   })

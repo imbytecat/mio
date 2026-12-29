@@ -69,7 +69,7 @@ export function AddRule({ group, onAdded }: { group?: RuleGroup; onAdded?: () =>
     const count = rulesIn(fresh).length
     if (count === 0) {
       if (there !== undefined) request({ kind: 'rule', at: there })
-      toast.info(rules.length > 1 ? '这些规则都已存在' : '该规则已存在')
+      toast.info(rules.length > 1 ? '这些规则都已存在' : '这条规则已存在')
       return
     }
     const label = count > 1 ? `添加 ${formatCount(count)} 条规则` : '添加规则'

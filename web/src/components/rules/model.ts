@@ -161,22 +161,27 @@ export function moveToEnd(entries: RuleEntry[], entry: RuleEntry) {
 }
 
 /**
- * Puts a rule and those after it into a new group: as far as the next group or
- * the MATCH, or to the end of the group they were in, which is split.
+ * A rule and those after it, which a new group from there has: as far as the
+ * next group or the MATCH, or to the end of the group they are in.
  */
+export function rulesFrom(entries: RuleEntry[], rule: RuleItem): RuleItem[] {
+  const from = groupWith(entries, rule)
+  if (from) return from.rules.slice(from.rules.indexOf(rule))
+  const rest = entries.slice(entries.indexOf(rule))
+  const match = matchRule(entries)
+  const stop = rest.findIndex((e, i) => i > 0 && (e.kind === 'group' || e === match))
+  return rest.slice(0, stop < 0 ? rest.length : stop).filter((e) => e.kind === 'rule')
+}
+
+/** Puts these into a new group. The one they were in is split. */
 export function groupFrom(entries: RuleEntry[], rule: RuleItem, group: RuleGroup) {
   const from = groupWith(entries, rule)
-  const list: RuleEntry[] = from?.rules ?? entries
-  const start = list.indexOf(rule)
-  const match = matchRule(entries)
-  const stop = list.findIndex(
-    (e, i) => i > start && (e.kind === 'group' || (from === null && e === match)),
-  )
-  const taken = list.splice(start, (stop < 0 ? list.length : stop) - start)
-  group.rules = taken.filter((e) => e.kind === 'rule')
-  group.disabled = from?.disabled ?? false
-  if (from) moveEntry(entries, group, 'below', from)
-  else entries.splice(start, 0, group)
+  group.rules = rulesFrom(entries, rule)
+  if (from) {
+    group.disabled = from.disabled
+    from.rules.splice(from.rules.indexOf(rule))
+    moveEntry(entries, group, 'below', from)
+  } else entries.splice(entries.indexOf(rule), group.rules.length, group)
 }
 
 // ---------------------------------------------------------------------------

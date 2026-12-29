@@ -385,7 +385,7 @@ export function RuleLine({
           <>
             <DropdownMenuItem onSelect={() => actions.duplicate(id)}>
               <CopyPlusIcon />
-              复制规则
+              创建副本
               <MenuShortcut>{modKey} D</MenuShortcut>
             </DropdownMenuItem>
             <DropdownMenuSeparator />
@@ -419,7 +419,7 @@ export function RuleLine({
             {rule !== group?.rules[0] && (
               <DropdownMenuItem onSelect={() => actions.groupFrom(id)}>
                 <FolderPlusIcon />
-                从此处新建分组
+                从这里开始新建分组
               </DropdownMenuItem>
             )}
           </>

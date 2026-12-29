@@ -203,7 +203,7 @@ function SetupForm({ linked }: { linked: string }) {
         pending={setup.isPending}
         disabled={!code || !password || !again || mismatch}
       >
-        继续
+        设置密码
       </Button>
     </form>
   )

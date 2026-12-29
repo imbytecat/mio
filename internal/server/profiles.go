@@ -363,7 +363,7 @@ func (s *Server) publish(ctx context.Context, p *store.Profile, note string) (*s
 	defer cancel()
 	found := s.assess(ctx, s.library, c, publishing).found
 	if n := profile.Errors(found); n > 0 {
-		return nil, withDetail(connect.CodeFailedPrecondition, fmt.Sprintf("“%s”有 %d 个错误，修正后才能发布", p.Name, n), &v1.PublishDiagnostics{Diagnostics: mapSlice(found, diagnosticMessage)})
+		return nil, withDetail(connect.CodeFailedPrecondition, fmt.Sprintf("“%s”有 %d 个错误，修复后才能发布", p.Name, n), &v1.PublishDiagnostics{Diagnostics: mapSlice(found, diagnosticMessage)})
 	}
 	// The draft may be an old version that was restored.
 	restored := 0

@@ -80,7 +80,9 @@ function useStatus(show: Show): Status | null {
   if (error)
     return {
       tone: 'red',
-      text: `${dirty ? '' : '已发布的版本'}有 ${errors.length} 个错误`,
+      text: dirty
+        ? `有 ${errors.length} 个错误`
+        : `已发布的版本有 ${errors.length} 个错误，设备无法更新`,
       next: { label: '查看问题', run: () => goTo(error) },
     }
   if (!inspection) return unchecked ? { tone: 'red', text: '检查失败' } : null
@@ -186,8 +188,8 @@ function PublishedProblems() {
   const fixed = !drafted.some((d) => d.level === 'error' || messages.includes(d.message))
   return (
     <Notice tone={failing ? 'danger' : 'warning'}>
-      已发布的第 {number} 版有{failing ? '错误' : '警告'}：{firstFew(messages, '个')}。
-      {fixed && '发布现在的修改即可解决。'}
+      已发布的第 {number} 版有{failing ? '错误，设备无法更新' : '警告'}：{firstFew(messages, '个')}
+      。{fixed && '发布现在的修改即可解决。'}
     </Notice>
   )
 }
@@ -335,7 +337,12 @@ function Sources() {
       <SectionHeader
         title="节点来源"
         actions={
-          <Button variant="ghost" size="xs" onClick={() => go('proxies', { kind: 'add-nodes' })}>
+          <Button
+            variant="ghost"
+            size="xs"
+            aria-label="添加节点"
+            onClick={() => go('proxies', { kind: 'add-nodes' })}
+          >
             <PlusIcon />
             添加
           </Button>
@@ -393,6 +400,7 @@ function Devices({ show }: { show: Show }) {
           <Button
             variant="ghost"
             size="xs"
+            aria-label="添加设备"
             onClick={() => show({ what: 'add', start: newDevice(devices ?? [], profileId) })}
           >
             <PlusIcon />

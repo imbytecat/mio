@@ -124,7 +124,7 @@ function Row({
           </DropdownMenuItem>
           <DropdownMenuItem onSelect={onDuplicate}>
             <CopyPlusIcon />
-            复制配置
+            创建副本
           </DropdownMenuItem>
           <DropdownMenuItem onSelect={onShare}>
             <Share2Icon />
@@ -169,7 +169,7 @@ function DeleteProfile({ profile, onClose }: { profile: ProfileInfo; onClose: ()
         <DialogTitle>删除“{profile.name}”？</DialogTitle>
         <DialogDescription>
           {profile.devices > 0
-            ? `历史版本和 ${profile.devices} 台设备会一起删除，这些设备无法再更新配置。`
+            ? `历史版本和 ${profile.devices} 台设备会一起删除，无法恢复。这些设备不能再更新配置。`
             : '历史版本会一起删除，无法恢复。'}
         </DialogDescription>
       </DialogHeader>

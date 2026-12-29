@@ -121,7 +121,11 @@ export function GroupsPage() {
 
   const duplicate = (group: GroupView) => {
     const name = copyName(group.name, takenNames(doc))
-    if (change(`复制策略组“${group.name}”`, (d, shared) => duplicateGroup(d, shared, group, name)))
+    if (
+      change(`创建策略组“${group.name}”的副本`, (d, shared) =>
+        duplicateGroup(d, shared, group, name),
+      )
+    )
       select(name)
   }
 

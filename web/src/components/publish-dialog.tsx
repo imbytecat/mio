@@ -136,7 +136,7 @@ function Publish({ close }: { close: () => void }) {
   return (
     <>
       <DialogHeader className="border-b px-5 py-4">
-        <DialogTitle>{first ? '发布' : `发布第 ${publishedNumber + 1} 版`}</DialogTitle>
+        <DialogTitle>发布第 {(publishedNumber ?? 0) + 1} 版</DialogTitle>
         {devices && devices.length > 0 && (
           <DialogDescription>{devices.length} 台设备会在下次更新时获取。</DialogDescription>
         )}
@@ -154,7 +154,7 @@ function Publish({ close }: { close: () => void }) {
             {errors.length > 0 && (
               <div className="border-b bg-destructive/5 px-4 py-3">
                 <p className="mb-1.5 px-2 text-sm font-medium text-destructive">
-                  {formatCount(errors.length)} 个错误，修正后才能发布
+                  {formatCount(errors.length)} 个错误，修复后才能发布
                 </p>
                 <DiagnosticList items={errors} onPick={pick} />
               </div>

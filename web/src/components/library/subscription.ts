@@ -54,7 +54,7 @@ export function downloadHint(
   if (/无法连接|超时/.test(error))
     return proxy
       ? '请检查代理地址和代理服务状态。'
-      : 'Mio 无法访问该地址，可在“下载设置”中指定代理。'
+      : 'Mio 无法访问这个地址，可在“下载设置”中指定代理。'
   return null
 }
 

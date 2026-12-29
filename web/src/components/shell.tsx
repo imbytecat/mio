@@ -349,7 +349,7 @@ function SaveState() {
       ) : (
         <>
           <CheckIcon />
-          {dirty ? '已保存' : '已发布'}
+          {dirty ? '已保存，未发布' : '已发布'}
         </>
       )}
     </span>

@@ -31,7 +31,7 @@ import { setsByKey } from '@/lib/rulesets'
 import type { Resolution, RuleMatch, RuleSet } from '@/lib/types'
 import { cn, formatCount, quotedFew } from '@/lib/utils'
 import { docOf, type Doc } from '@/lib/yaml/doc'
-import { useDirty, useEditor, type Found } from '@/store/editor'
+import { undoable, useDirty, useEditor, type Found } from '@/store/editor'
 
 import { BUILTIN_HINT, OutboundPicker } from './outbound-picker'
 
@@ -240,7 +240,7 @@ function Outcome({
         icon={<CircleHelpIcon className="text-warning" />}
         title={`${unknown.length} 条规则由客户端判断`}
         rules={unknown}
-        note="匹配时使用该规则的出口，都不匹配时结果如下。"
+        note="匹配时使用那条规则的出口，都不匹配时结果如下。"
         className="bg-warning/8"
       />
       <Passed
@@ -294,7 +294,7 @@ function OverrideRule({ res }: { res: Resolution }) {
   if (!condition) return null
   const already = !!outbound && res.match?.outbound === outbound && res.unknown.length === 0
   const add = () => {
-    const { ok } = editRules('调整分流 · ' + subject, (entries, d) => {
+    const { ok } = editRules(`为 ${subject} 指定出口`, (entries, d) => {
       const same = activeRules(entries).find((r) => {
         const p = splitRule(r.raw)
         return (
@@ -309,7 +309,7 @@ function OverrideRule({ res }: { res: Resolution }) {
       entries.unshift(rule)
       return rule
     })
-    if (ok) toast.success(`已为 ${subject} 指定出口“${outbound}”`)
+    if (ok) toast.success(`已为 ${subject} 指定出口“${outbound}”`, undoable())
   }
   return (
     <div className="grid gap-2 rounded-lg border border-dashed p-3">
@@ -319,11 +319,11 @@ function OverrideRule({ res }: { res: Resolution }) {
           <OutboundPicker rule aria-label="指定出口" value={outbound} onChange={setOutbound} />
         </div>
         <Button size="sm" disabled={!outbound || already} onClick={add}>
-          应用
+          添加规则
         </Button>
       </div>
       <p className="break-all text-xs text-muted-foreground">
-        {already ? '已使用这个出口' : `在最前面添加只匹配 ${subject} 的规则`}
+        {already ? '已使用这个出口' : `只匹配 ${subject}，排在所有规则之前`}
       </p>
     </div>
   )
