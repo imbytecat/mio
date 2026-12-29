@@ -22,6 +22,7 @@ import type {
   Inspection,
   LogPage,
   Node,
+  OffNode,
   PreviewNode,
   Profile,
   ProfileInfo,
@@ -222,6 +223,7 @@ export function source(item: sources.Source): Source {
   ] as const) {
     if (spec[k]) out[k] = spec[k]
   }
+  if (spec.disabled) out.disabled = true
   if (spec.intervalSeconds) out.interval = spec.intervalSeconds
   if (spec.flag) out.flag = nameOf(sources.FlagMode, spec.flag)
   if (spec.rename.length) out.rename = spec.rename.map(fields)
@@ -231,14 +233,19 @@ export function source(item: sources.Source): Source {
 }
 
 function node(n: sources.Node): Node {
-  const { original, ...rest } = fields(n)
-  return { ...rest, ...(original ? { original } : {}) }
+  const { original, given, ...rest } = fields(n)
+  return { ...rest, ...(original ? { original } : {}), ...(given ? { given } : {}) }
 }
+const dropped = (reason: sources.DropReason) =>
+  reason ? { dropped: nameOf(sources.DropReason, reason) } : {}
 function previewNode(row: sources.PreviewNode): PreviewNode {
+  return { ...node(required(row.node)), index: row.index, ...dropped(row.dropped) }
+}
+function offNode(row: config.OffNode): OffNode {
   return {
     ...node(required(row.node)),
-    index: row.index,
-    ...(row.dropped ? { dropped: nameOf(sources.DropReason, row.dropped) } : {}),
+    ...dropped(row.dropped),
+    ...(row.inLibrary ? { inLibrary: true } : {}),
   }
 }
 export function sourcePreview(view: sources.PreviewSourceResponse): SourcePreview {
@@ -318,6 +325,7 @@ export function inspection(report: config.Inspection): Inspection {
     ruleSets: mapValues(report.ruleSets, state),
     groups: mapValues(report.groups, fields),
     nodes: report.nodes.map(node),
+    off: report.off.map(offNode),
     preview: report.preview.map(previewNode),
   }
 }

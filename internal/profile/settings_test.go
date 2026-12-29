@@ -18,7 +18,7 @@ func settingsProblems(t *testing.T, text string) []string {
 		if (d.Fix == FixAdopt) != strings.Contains(d.Message, "不需要 geox-url") {
 			t.Errorf("fix %q for %s", d.Fix, d.Message)
 		}
-		if d.Message != "没有默认规则（MATCH），其余连接会直连" {
+		if d.Message != "没有 MATCH 规则，其余连接会直连" {
 			out = append(out, d.Level+": "+d.Message)
 		}
 	}

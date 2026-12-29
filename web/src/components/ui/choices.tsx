@@ -15,7 +15,7 @@ export function Choices<V extends string>({
   'aria-label'?: string
   value: V
   onChange: (value: V) => void
-  options: { value: V; label: string; hint: string }[]
+  options: { value: V; label?: string; hint: string }[]
   className?: string
 }) {
   return (
@@ -32,7 +32,7 @@ export function Choices<V extends string>({
           className="group flex flex-col items-start gap-1 rounded-lg border bg-card p-3 text-left shadow-xs transition-[border-color,box-shadow] outline-none hover:border-foreground/20 focus-visible:ring-[3px] focus-visible:ring-ring/30 data-[state=checked]:border-brand/60 data-[state=checked]:ring-[3px] data-[state=checked]:ring-brand/12"
         >
           <span className="flex w-full items-center justify-between gap-2 text-sm font-medium">
-            {o.label}
+            {o.label ?? o.value}
             <span className="flex size-4 shrink-0 items-center justify-center rounded-full border border-input bg-background transition-colors group-data-[state=checked]:border-brand group-data-[state=checked]:bg-brand group-data-[state=checked]:text-brand-foreground">
               <R.Indicator>
                 <CheckIcon className="size-2.5" strokeWidth={3.5} />

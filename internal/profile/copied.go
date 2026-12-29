@@ -57,7 +57,7 @@ func (c *copier) json(text string) bool {
 		c.skip(c.lines[0], "不是完整的 JSON，请连同两端的括号一起复制")
 	}
 	if final != "" {
-		c.skip(`"final": "`+final+`"`, "默认规则在列表的末尾，请直接修改它的出口")
+		c.skip(`"final": "`+final+`"`, "MATCH 在列表的末尾，请直接修改它的出口")
 	}
 	for _, item := range list {
 		switch item := item.(type) {

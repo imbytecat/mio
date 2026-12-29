@@ -36,7 +36,7 @@ type Template struct {
 var All = []Template{
 	{"minimal", "简洁", "国内直连，其余使用代理，节点按地区分组。", minimal},
 	{"recommended", "精细分流", "AI、流媒体、支付和游戏等服务分别选择出口。", recommended},
-	{"blank", "空白", "只有一个策略组和一条默认规则。", blank},
+	{"blank", "空白", "只有一个策略组和一条 MATCH 规则。", blank},
 }
 
 func Find(id string) (Template, bool) {

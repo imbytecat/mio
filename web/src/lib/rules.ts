@@ -70,58 +70,47 @@ export type RuleCategory =
   | 'source'
   | 'match'
 
-export interface RuleType {
-  type: string
-  label: string
-  category: RuleCategory
+/** Every type a rule can have, as on the server, by what it goes by. */
+const TYPES: Record<RuleCategory, string[]> = {
+  domain: ['DOMAIN', 'DOMAIN-SUFFIX', 'DOMAIN-KEYWORD', 'DOMAIN-WILDCARD', 'DOMAIN-REGEX'],
+  ip: ['IP-CIDR', 'IP-CIDR6', 'IP-SUFFIX', 'IP-ASN'],
+  geo: ['GEOSITE', 'GEOIP'],
+  set: ['RULE-SET'],
+  logic: ['AND', 'OR', 'NOT', 'SUB-RULE'],
+  port: ['DST-PORT', 'NETWORK'],
+  process: [
+    'PROCESS-NAME',
+    'PROCESS-NAME-WILDCARD',
+    'PROCESS-NAME-REGEX',
+    'PROCESS-PATH',
+    'PROCESS-PATH-WILDCARD',
+    'PROCESS-PATH-REGEX',
+    'UID',
+  ],
+  source: [
+    'SRC-IP-CIDR',
+    'SRC-IP-SUFFIX',
+    'SRC-IP-ASN',
+    'SRC-GEOIP',
+    'SRC-PORT',
+    'IN-PORT',
+    'IN-TYPE',
+    'IN-USER',
+    'IN-NAME',
+    'REMATCH-NAME',
+    'DSCP',
+  ],
+  match: ['MATCH'],
 }
 
-// Every type a rule can have, as on the server.
-const RULE_TYPES: RuleType[] = [
-  { type: 'RULE-SET', label: '规则集', category: 'set' },
-  { type: 'GEOSITE', label: '域名分类', category: 'geo' },
-  { type: 'GEOIP', label: 'IP 归属地', category: 'geo' },
-  { type: 'MATCH', label: '默认规则', category: 'match' },
-  { type: 'DOMAIN-SUFFIX', label: '域名后缀', category: 'domain' },
-  { type: 'DOMAIN', label: '完整域名', category: 'domain' },
-  { type: 'DOMAIN-KEYWORD', label: '域名关键字', category: 'domain' },
-  { type: 'DOMAIN-WILDCARD', label: '域名通配', category: 'domain' },
-  { type: 'DOMAIN-REGEX', label: '域名正则', category: 'domain' },
-  { type: 'IP-CIDR', label: 'IP 段', category: 'ip' },
-  { type: 'IP-CIDR6', label: 'IPv6 段', category: 'ip' },
-  { type: 'IP-SUFFIX', label: 'IP 后缀', category: 'ip' },
-  { type: 'IP-ASN', label: 'IP 所属 ASN', category: 'ip' },
-  { type: 'DST-PORT', label: '目标端口', category: 'port' },
-  { type: 'NETWORK', label: '网络协议', category: 'port' },
-  { type: 'PROCESS-NAME', label: '应用名', category: 'process' },
-  { type: 'PROCESS-PATH', label: '应用路径', category: 'process' },
-  { type: 'PROCESS-NAME-WILDCARD', label: '应用名通配', category: 'process' },
-  { type: 'PROCESS-NAME-REGEX', label: '应用名正则', category: 'process' },
-  { type: 'PROCESS-PATH-WILDCARD', label: '应用路径通配', category: 'process' },
-  { type: 'PROCESS-PATH-REGEX', label: '应用路径正则', category: 'process' },
-  { type: 'UID', label: '用户 ID', category: 'process' },
-  { type: 'SRC-IP-CIDR', label: '来源 IP 段', category: 'source' },
-  { type: 'SRC-IP-SUFFIX', label: '来源 IP 后缀', category: 'source' },
-  { type: 'SRC-IP-ASN', label: '来源 ASN', category: 'source' },
-  { type: 'SRC-GEOIP', label: '来源归属地', category: 'source' },
-  { type: 'SRC-PORT', label: '来源端口', category: 'source' },
-  { type: 'IN-PORT', label: '入站端口', category: 'source' },
-  { type: 'IN-TYPE', label: '入站类型', category: 'source' },
-  { type: 'IN-USER', label: '入站用户', category: 'source' },
-  { type: 'IN-NAME', label: '入站名称', category: 'source' },
-  { type: 'REMATCH-NAME', label: '重匹配名称', category: 'source' },
-  { type: 'DSCP', label: 'DSCP 标记', category: 'source' },
-  { type: 'AND', label: '同时满足', category: 'logic' },
-  { type: 'OR', label: '满足其一', category: 'logic' },
-  { type: 'NOT', label: '不满足', category: 'logic' },
-  { type: 'SUB-RULE', label: '子规则', category: 'logic' },
-]
+const CATEGORY_OF = new Map(
+  Object.entries(TYPES).flatMap(([category, types]) =>
+    types.map((type) => [type, category as RuleCategory]),
+  ),
+)
 
-const TYPE_INDEX = new Map(RULE_TYPES.map((t) => [t.type, t]))
-
-export function ruleType(type: string): RuleType | undefined {
-  return TYPE_INDEX.get(type.toUpperCase())
-}
+/** What a type of rule goes by; nothing for one there is not. */
+export const ruleCategory = (type: string): RuleCategory | undefined => CATEGORY_OF.get(type)
 
 /** The hue of each kind of rule, as a `tone-*` class (see styles.css). */
 export const CATEGORY_TONE: Record<RuleCategory, string> = {

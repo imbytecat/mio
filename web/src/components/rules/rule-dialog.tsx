@@ -130,7 +130,7 @@ export function RuleDialog({
       }}
     >
       <DialogHeader>
-        <DialogTitle>{match ? '编辑默认规则' : '编辑规则'}</DialogTitle>
+        <DialogTitle>{match ? '编辑 MATCH 规则' : '编辑规则'}</DialogTitle>
         {match && <DialogDescription>没有匹配其他规则的连接都使用它。</DialogDescription>}
       </DialogHeader>
 
@@ -163,7 +163,7 @@ export function RuleDialog({
         {asksResolve && (
           <label className="flex items-start justify-between gap-3 text-sm">
             <span className="grid gap-0.5">
-              <span>跳过域名解析（no-resolve）</span>
+              <Mono>no-resolve</Mono>
               <span className="text-xs leading-relaxed text-muted-foreground">
                 用域名访问的连接不查询 IP，直接跳过这条规则
               </span>

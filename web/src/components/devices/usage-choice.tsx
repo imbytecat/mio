@@ -6,6 +6,7 @@ import { Item, Items } from '@/components/ui/item'
 import { Select } from '@/components/ui/menu'
 import { api } from '@/lib/api'
 import { complain } from '@/lib/complain'
+import { isOff } from '@/lib/config'
 import { SUM } from '@/lib/messages'
 import { queries } from '@/lib/query'
 import { useDoc, useEditor } from '@/store/editor'
@@ -34,14 +35,21 @@ export function UsageChoice() {
   })
 
   // A config may use one more than once.
-  const used = new Set(providersOf(doc).map((p) => p.id))
-  const subscriptions = (library.data ?? []).filter(
-    (s) => s.kind === 'subscription' && used.has(s.id),
-  )
+  const providers = providersOf(doc)
+  const used = new Set(providers.map((p) => p.id))
+  const working = new Set(providers.filter((p) => !isOff(p.node)).map((p) => p.id))
+  const subscriptions = (library.data ?? [])
+    .filter((s) => s.kind === 'subscription' && used.has(s.id))
+    .map(({ id, name, disabled }) => ({ id, name, off: disabled || !working.has(id) }))
+    // One that is switched off is not offered, and stays while it is the choice.
+    .filter(({ id, off }) => !off || id === usage)
   if (subscriptions.length < 2) return null
   const options = [
     { value: '', label: '自动', hint: '首个提供流量信息的订阅' },
-    ...subscriptions.map((s) => ({ value: s.id, label: s.name })),
+    ...subscriptions.map(({ id, name, off }) => ({
+      value: id,
+      label: off ? `${name}（已停用）` : name,
+    })),
     { value: SUM, label: '全部订阅合计', hint: '汇总流量，采用最早的到期时间' },
   ]
 

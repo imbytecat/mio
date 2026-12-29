@@ -11,19 +11,21 @@ import (
 	"github.com/imbytecat/mio/docs"
 )
 
-// The panel has a name for every type, and the guide tells of each.
-func TestTypesAreNamed(t *testing.T) {
+// The panel has a kind for every type, and the guide tells of each.
+func TestTypesAreKnown(t *testing.T) {
 	src, err := os.ReadFile("../../web/src/lib/rules.ts")
 	if err != nil {
 		t.Fatal(err)
 	}
-	var named []string
-	for _, m := range regexp.MustCompile(`\{ type: '([A-Z0-9-]+)', label`).FindAllSubmatch(src, -1) {
-		named = append(named, string(m[1]))
+	_, table, _ := strings.Cut(string(src), "\nconst TYPES")
+	table, _, _ = strings.Cut(table, "\n}")
+	var sorted []string
+	for _, m := range regexp.MustCompile(`'([A-Z0-9-]+)'`).FindAllStringSubmatch(table, -1) {
+		sorted = append(sorted, m[1])
 	}
-	slices.Sort(named)
-	if known := slices.Sorted(maps.Keys(clashTypes)); !slices.Equal(named, known) {
-		t.Errorf("the panel names\n%v\nand there are\n%v", named, known)
+	slices.Sort(sorted)
+	if known := slices.Sorted(maps.Keys(clashTypes)); !slices.Equal(sorted, known) {
+		t.Errorf("the panel knows\n%v\nand there are\n%v", sorted, known)
 	}
 	for typ := range clashTypes {
 		// Those with a pattern are the same with an ending.

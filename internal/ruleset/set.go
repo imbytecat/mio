@@ -91,7 +91,7 @@ func (s *Set) OnlyAddresses() bool {
 
 // What is a part of a config rather than a set.
 var refusals = map[string]string{
-	rule.Match:      "规则集中不能有默认规则（MATCH、FINAL）",
+	rule.Match:      "规则集中不能有 MATCH 或 FINAL",
 	"RULE-SET":      "规则集中不能使用其他规则集",
 	rule.SrcRuleSet: "规则集中不能使用其他规则集",
 	"SUB-RULE":      "规则集中不能使用子规则",

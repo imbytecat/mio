@@ -24,7 +24,7 @@ import { Badge } from '@/components/ui/misc'
 import { api, errorMessage, mayPass } from '@/lib/api'
 import { complain } from '@/lib/complain'
 import { DATABASES } from '@/lib/geo'
-import { isHTTP } from '@/lib/library'
+import { cacheOf, isHTTP, OUTDATED, type Cache } from '@/lib/library'
 import { queryClient } from '@/lib/query'
 import type { GeoDatabase } from '@/lib/types'
 import { formatBytes, timeAgo } from '@/lib/utils'
@@ -58,6 +58,12 @@ async function sinceThen({ name }: GeoDatabase, err: unknown): Promise<GeoDataba
 
 const hostOf = (url: string) => parseURL(url)?.host ?? url
 
+/** How the copy of a database is. Nobody may have asked for it yet. */
+function cacheOfDatabase({ url, fetched, error }: GeoDatabase, busy: boolean): Cache | undefined {
+  if (!fetched && !error && !busy) return { tone: 'gray', label: '还没有下载' }
+  return cacheOf({ url, state: { status: !fetched ? 'error' : error ? 'stale' : 'ok' } }, busy)
+}
+
 function Status({ db, busy }: { db: GeoDatabase; busy: boolean }) {
   if (busy) {
     if (!db.nextUrl || db.nextError) return <>正在下载…</>
@@ -67,7 +73,11 @@ function Status({ db, busy }: { db: GeoDatabase; busy: boolean }) {
     ? [
         formatBytes(db.size),
         `${timeAgo(db.fetched)}更新`,
-        db.error && <span className="text-warning">最近一次更新失败：{db.error}</span>,
+        db.error && (
+          <span className="text-warning">
+            {OUTDATED}：{db.error}
+          </span>
+        ),
       ]
     : [
         db.error ? (
@@ -80,6 +90,7 @@ function Status({ db, busy }: { db: GeoDatabase; busy: boolean }) {
     <Facts
       of={[
         ...copy,
+        <Origin url={db.url} />,
         db.nextError && (
           <span className="text-warning">
             未能改用 {hostOf(db.nextUrl)}：{db.nextError}
@@ -108,17 +119,11 @@ function Row({ db, onEdit }: { db: GeoDatabase; onEdit: () => void }) {
   return (
     <Item
       icon={DatabaseIcon}
+      dot={cacheOfDatabase(db, busy)}
       name={labelOf(db)}
       marks={db.url !== db.defaultUrl && <Badge variant="outline">自定义地址</Badge>}
-      detail={
-        <>
-          {DATABASES[db.name]?.purpose}
-          <span className="block">
-            <Status db={db} busy={busy} />
-          </span>
-        </>
-      }
-      aside={<Origin url={db.url} />}
+      note={DATABASES[db.name]?.purpose}
+      detail={<Status db={db} busy={busy} />}
       actions={
         <>
           <Tooltip content={label}>
@@ -250,13 +255,12 @@ export function GeoDatabases() {
   if (!geo.data) return <Awaiting of={geo} className="py-16" />
   return (
     <section className="grid gap-3">
-      <p className="text-[13px] text-muted-foreground">
-        用于匹配 IP 归属地和域名分类。Mio 每天更新，设备从 Mio 下载。
-      </p>
+      <p className="text-[13px] text-muted-foreground">Mio 每天更新，设备从 Mio 下载。</p>
       <Items>
-        {geo.data.map((db) => (
-          <Row key={db.name} db={db} onEdit={() => setEditing(db.name)} />
-        ))}
+        {Object.keys(DATABASES).map((name) => {
+          const db = geo.data.find((db) => db.name === name)
+          return db && <Row key={name} db={db} onEdit={() => setEditing(name)} />
+        })}
       </Items>
       <DialogFor value={editing} onClose={() => setEditing(null)}>
         {(name) => {

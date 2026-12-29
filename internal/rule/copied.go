@@ -82,7 +82,7 @@ func copied(r Rule) (c Copied, p *problem) {
 	for part := range r.All() {
 		switch {
 		case part.Type == Match:
-			return c, unsupported("默认规则在列表的末尾，请直接修改它的出口")
+			return c, unsupported("MATCH 在列表的末尾，请直接修改它的出口")
 		case part.Type == SubRule:
 			return c, unsupported("SUB-RULE 要和它的子规则一起写，请在 YAML 中添加")
 		case Foreign[part.Type] != "":

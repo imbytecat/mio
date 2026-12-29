@@ -1,18 +1,10 @@
 import { useQuery } from '@tanstack/react-query'
-import {
-  CheckIcon,
-  ChevronsUpDownIcon,
-  GlobeIcon,
-  ListIcon,
-  MapPinIcon,
-  PlusIcon,
-  TagIcon,
-} from 'lucide-react'
-import { useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { CheckIcon, ChevronsUpDownIcon, MapPinIcon, PlusIcon, TagIcon } from 'lucide-react'
+import { createElement, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 
 import { LinesLeftOut } from '@/components/lines-left-out'
 import { useRegions } from '@/components/node-filter'
-import { entryFor, findsSet, type RuleSetForm } from '@/components/rulesets/model'
+import { entryFor, findsSet, iconOf, type RuleSetForm } from '@/components/rulesets/model'
 import { RuleSetSheet } from '@/components/rulesets/sheet'
 import {
   Command,
@@ -25,11 +17,10 @@ import { DialogFor } from '@/components/ui/dialog'
 import { useField } from '@/components/ui/field'
 import { fieldLook } from '@/components/ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/menu'
-import { Spinner } from '@/components/ui/misc'
+import { Mono, Off, Spinner } from '@/components/ui/misc'
 import { api, errorMessage } from '@/lib/api'
 import { takeLines } from '@/lib/pasted'
 import { queries, queryClient } from '@/lib/query'
-import { ruleType } from '@/lib/rules'
 import { setsByName } from '@/lib/rulesets'
 import type { RuleSet } from '@/lib/types'
 import { cn, formatCount } from '@/lib/utils'
@@ -51,7 +42,6 @@ import {
   type Reading,
   type TypedCondition,
 } from './condition'
-import { Off } from './rule-row'
 
 const GEOSITE_SHOWN = 50
 
@@ -96,33 +86,23 @@ function startFrom(query: string): Partial<RuleSetForm> {
   return { name: q.replaceAll(',', ' ') }
 }
 
-/** Said of a condition on where a connection comes from. */
-const Source = ({ value }: { value: Condition }) =>
-  value.src && <span className="shrink-0 text-xs text-muted-foreground">按来源地址</span>
-
-/** A condition in a line: what it is, and what it holds. */
-export function ConditionLabel({ value }: { value: Condition }) {
-  if ('set' in value) {
-    const { set } = value
-    return (
-      <span className="flex min-w-0 items-center gap-2">
-        {set.kind === 'remote' ? <GlobeIcon /> : <ListIcon />}
-        <span className="truncate">{set.name}</span>
-        <Source value={value} />
-        {set.note && <span className="truncate text-xs text-muted-foreground">{set.note}</span>}
-      </span>
-    )
-  }
-  const hint = geoHint(value.type, value.code)
+/** A condition in a line: its type, and what it holds. */
+function ConditionLabel({ value }: { value: Condition }) {
   return (
     <span className="flex min-w-0 items-center gap-2">
-      <span className="shrink-0 text-xs text-muted-foreground">{ruleType(value.type)?.label}</span>
-      <span className="truncate">{value.code}</span>
+      <span className="shrink-0 text-xs text-muted-foreground">{value.type}</span>
+      <span className="truncate">{'set' in value ? value.set.name : value.code}</span>
       <Source value={value} />
-      {hint && <span className="flex-1 truncate text-xs text-muted-foreground">{hint}</span>}
     </span>
   )
 }
+
+/** Said of a condition on where a connection comes from. */
+const Source = ({ value }: { value: Condition }) =>
+  value.src && <Mono className="shrink-0 text-xs text-muted-foreground">src</Mono>
+
+/** Types that go by the same name, and what sets them apart. */
+const REACH: Record<string, string> = { 'DOMAIN-SUFFIX': '含子域名', DOMAIN: '仅此域名' }
 
 /** A condition to pick, and what else a line says of its rule. */
 function Choice({
@@ -140,19 +120,18 @@ function Choice({
 }) {
   return (
     <CommandItem value={value} onSelect={onSelect}>
-      <TagIcon />
+      <span className="w-[7.25rem] shrink-0 truncate text-xs text-muted-foreground">
+        {rule.type}
+      </span>
       <span className="min-w-0 flex-1 truncate">{'set' in rule ? rule.set.name : rule.code}</span>
       <Source value={rule} />
       {rule.disabled && <Off />}
-      {rule.outbound && <To name={rule.outbound} known={known} />}
-      <span className="shrink-0 text-xs text-muted-foreground">
-        {rule.type === 'DOMAIN-SUFFIX'
-          ? '含子域名'
-          : rule.type === 'DOMAIN'
-            ? '只匹配这个域名'
-            : ruleType(rule.type)?.label}
-      </span>
-      {chosen && <CheckIcon className="ml-auto !text-primary" />}
+      {rule.outbound ? (
+        <To name={rule.outbound} known={known} />
+      ) : (
+        <span className="shrink-0 text-xs text-muted-foreground">{REACH[rule.type]}</span>
+      )}
+      {chosen && <CheckIcon className="!text-primary" />}
     </CommandItem>
   )
 }
@@ -533,7 +512,7 @@ export function ConditionPicker({
                           value={`set:${set.id}`}
                           onSelect={() => pick({ type: 'RULE-SET', set })}
                         >
-                          {set.kind === 'remote' ? <GlobeIcon /> : <ListIcon />}
+                          {createElement(iconOf(set))}
                           <span className="grid min-w-0 flex-1">
                             <span className="truncate">{set.name}</span>
                             {set.note && (
@@ -553,7 +532,7 @@ export function ConditionPicker({
                   )}
 
                   {sites.length > 0 && (
-                    <CommandGroup heading={q ? '域名分类' : '常用域名分类'}>
+                    <CommandGroup heading="GEOSITE">
                       {sites.map((code) => {
                         const c: Condition = { type: 'GEOSITE', code }
                         return (
@@ -563,7 +542,7 @@ export function ConditionPicker({
                             onSelect={() => pick(c)}
                           >
                             <TagIcon />
-                            <span className="shrink-0 font-mono text-[12.5px]">{code}</span>
+                            <span className="shrink-0">{code}</span>
                             <span className="truncate text-xs text-muted-foreground">
                               {geoHint('GEOSITE', code)}
                             </span>
@@ -578,13 +557,13 @@ export function ConditionPicker({
                   )}
 
                   {ips.length > 0 && (
-                    <CommandGroup heading="IP 归属地">
+                    <CommandGroup heading="GEOIP">
                       {ips.map((code) => {
                         const c: Condition = { type: 'GEOIP', code }
                         return (
                           <CommandItem key={code} value={`geoip:${code}`} onSelect={() => pick(c)}>
                             <MapPinIcon />
-                            <span className="shrink-0 font-mono text-[12.5px]">{code}</span>
+                            <span className="shrink-0">{code}</span>
                             <span className="truncate text-xs text-muted-foreground">
                               {geoHint('GEOIP', code)}
                             </span>

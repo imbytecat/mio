@@ -5,8 +5,6 @@ import {
   ChevronDownIcon,
   ChevronRightIcon,
   CopyPlusIcon,
-  EyeIcon,
-  EyeOffIcon,
   FolderInputIcon,
   FolderPlusIcon,
   FolderXIcon,
@@ -34,15 +32,17 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
   MenuShortcut,
+  SwitchItem,
   Tooltip,
 } from '@/components/ui/menu'
+import { Badge, Off } from '@/components/ui/misc'
 import { Grip, type SortableRow } from '@/components/ui/sortable'
+import { OUTDATED } from '@/lib/library'
 import {
   CATEGORY_TONE,
   NOT_FOR_MATCH,
-  ruleType,
+  ruleCategory,
   splitRule,
-  type RuleCategory,
   type RuleEntry,
   type RuleGroup,
   type RuleItem,
@@ -50,29 +50,26 @@ import {
 import type { Diagnostic, RuleSet, SourceState } from '@/lib/types'
 import { altKey, cn, formatCount, modKey } from '@/lib/utils'
 
-import { geoHint } from './condition'
 import type { OutboundKind } from './model'
+import { valueOf } from './rule-text'
 
-/** A small dot in the colour of a kind of rule. */
-function dot(category: RuleCategory | undefined): string {
-  return category ? `tone-dot ${CATEGORY_TONE[category]}` : 'tone-dot tone-gray'
-}
-
-/** The rule type as a coloured dot and its name: calm enough to repeat on every row. */
-function RuleKind({ type, off, className }: { type: string; off?: boolean; className?: string }) {
-  const t = ruleType(type)
+/** The type of a rule with a dot in the colour of its kind: calm enough to repeat on every row. */
+function RuleKind({ type, off = false }: { type: string; off?: boolean }) {
+  const category = ruleCategory(type)
   return (
     <span
-      className={cn('flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground', className)}
+      className="flex max-w-52 shrink-0 items-center gap-1.5 text-xs text-muted-foreground sm:min-w-32"
       title={type}
     >
       <span
         className={cn(
           'size-1.5 shrink-0 rounded-full',
-          off ? 'bg-muted-foreground/35' : dot(t?.category),
+          off
+            ? 'bg-muted-foreground/35'
+            : ['tone-dot', category ? CATEGORY_TONE[category] : 'tone-gray'],
         )}
       />
-      <span className="truncate">{t?.label ?? (type || '无法识别')}</span>
+      <span className="truncate">{type || '无法识别'}</span>
     </span>
   )
 }
@@ -108,6 +105,7 @@ const OUTBOUND_STYLE: Record<OutboundKind, string> = {
   reject: 'tone tone-red',
   pass: 'bg-muted text-muted-foreground',
   list: 'text-foreground ring-1 ring-border ring-inset',
+  off: 'text-muted-foreground line-through ring-1 ring-border ring-inset',
   missing: 'text-destructive ring-1 ring-destructive/50 ring-inset',
 }
 
@@ -118,17 +116,20 @@ export const outboundLook = (kind: OutboundKind, off: boolean) =>
     off ? 'text-muted-foreground ring-1 ring-border ring-inset' : OUTBOUND_STYLE[kind],
   )
 
+/** Where a rule leads, in full, and why nothing gets there. */
+export const outboundTitle = (kind: OutboundKind, name: string) =>
+  kind === 'missing' ? `“${name}”不存在` : kind === 'off' ? `“${name}”已停用或被排除` : name
+
 function ruleSetLabel(
   state: SourceState | undefined,
 ): { text: string; tone: 'muted' | 'warn' | 'error' } | null {
   if (!state) return null
   const count = `${formatCount(state.count)} 条`
   switch (state.status) {
-    case 'ok':
-    case 'local':
+    default:
       return { text: count, tone: 'muted' }
     case 'stale':
-      return { text: `${count} · 更新失败`, tone: 'warn' }
+      return { text: `${count} · ${OUTDATED}`, tone: 'warn' }
     case 'pending':
       return { text: '正在下载…', tone: 'muted' }
     case 'error':
@@ -147,12 +148,6 @@ export function Note({ children }: { children: string }) {
     </span>
   )
 }
-
-export const Off = () => (
-  <span className="shrink-0 rounded-full px-1.5 py-px text-[11px] text-muted-foreground ring-1 ring-border ring-inset">
-    已停用
-  </span>
-)
 
 /** What a row only shows on hover, or always where there is none. */
 const ON_HOVER =
@@ -176,7 +171,7 @@ const LineGrip = ({ drag, label }: { drag: SortableRow; label?: string }) => (
 )
 
 /** Where the drag handle would be, for the final MATCH, which stays last, and the group it is in. */
-function Pin({ children = '默认规则总在最后' }: { children?: string }) {
+function Pin({ children = 'MATCH 总在最后' }: { children?: string }) {
   return (
     <Tooltip content={children}>
       <span
@@ -231,7 +226,6 @@ export function RuleBody({
   const { raw, note, disabled } = rule
   const parts = splitRule(raw)
   const status = parts.type === 'RULE-SET' && !off ? ruleSetLabel(state ?? set?.state) : null
-  const hint = geoHint(parts.type, parts.payload)
   return (
     <div className="flex min-w-0 flex-1 items-center gap-x-2 max-sm:flex-wrap max-sm:gap-x-1.5 max-sm:py-1.5">
       <span
@@ -242,7 +236,7 @@ export function RuleBody({
       >
         {rule.index + 1}
       </span>
-      <RuleKind type={parts.type} off={off} className="sm:w-[5.5rem]" />
+      <RuleKind type={parts.type} off={off} />
       <div
         className="flex min-w-0 flex-1 items-baseline max-sm:contents"
         title={set ? `${set.name}${set.note ? ` · ${set.note}` : ''}\n${raw}` : raw}
@@ -255,10 +249,9 @@ export function RuleBody({
             off && 'line-through decoration-muted-foreground/50',
           )}
         >
-          {parts.type === 'MATCH' ? '其余所有连接' : set ? set.name : parts.payload}
+          {valueOf(parts, set)}
         </span>
-        <span className="min-w-0 space-x-2 truncate text-xs text-muted-foreground max-sm:flex-1 sm:ml-2">
-          {hint && <span>{hint}</span>}
+        <span className="min-w-0 space-x-2 truncate text-xs text-muted-foreground max-sm:order-last max-sm:flex-1 sm:ml-2">
           {parts.params.length > 0 && <span className="font-mono">{parts.params.join(', ')}</span>}
           {status && (
             <span
@@ -275,10 +268,8 @@ export function RuleBody({
       </div>
       {disabled && <Off />}
       {unreachable && !off && (
-        <Tooltip content="在默认规则之后，不会匹配到">
-          <span className="tone tone-amber shrink-0 rounded-full px-1.5 py-px text-[11px]">
-            未生效
-          </span>
+        <Tooltip content="在 MATCH 之后，不会匹配到">
+          <Badge variant="warning">未生效</Badge>
         </Tooltip>
       )}
     </div>
@@ -321,7 +312,7 @@ export function RuleLine({
   const { id } = rule
   const off = rule.disabled || Boolean(group?.disabled)
   const { type, outbound } = splitRule(rule.raw)
-  const title = outboundKind === 'missing' ? `“${outbound}”不存在` : outbound
+  const title = outboundTitle(outboundKind, outbound)
   return (
     <div
       {...drag.row}
@@ -499,12 +490,10 @@ function Toggle({
   actions: RuleActions
 }) {
   return (
-    <DropdownMenuItem onSelect={() => actions.toggle(entry.id)}>
-      {entry.disabled ? <EyeIcon /> : <EyeOffIcon />}
-      {entry.disabled ? '启用' : '停用'}
+    <SwitchItem off={entry.disabled} onSwitch={() => actions.toggle(entry.id)}>
       {name}
       <MenuShortcut>{modKey} /</MenuShortcut>
-    </DropdownMenuItem>
+    </SwitchItem>
   )
 }
 
@@ -557,11 +546,7 @@ export function GroupLine({
         drag.dragging && 'opacity-40',
       )}
     >
-      {pinned ? (
-        <Pin>默认规则所在的分组总在最后</Pin>
-      ) : (
-        <LineGrip drag={drag} label="拖动整个分组" />
-      )}
+      {pinned ? <Pin>MATCH 所在的分组总在最后</Pin> : <LineGrip drag={drag} label="拖动整个分组" />}
       <button
         type="button"
         {...reach(selected)}

@@ -54,7 +54,6 @@ import {
   newRuleItem,
   NOT_FOR_MATCH,
   removeEntry,
-  ruleType,
   splitRule,
   ungroup,
   rerouted,
@@ -92,8 +91,7 @@ function matches(entry: RuleEntry, search: string, sets: Map<string, RuleSet>): 
   if (entry.kind === 'group') return finds(search, entry.name, entry.note)
   const { type, payload } = splitRule(entry.raw)
   const set = type === 'RULE-SET' ? sets.get(payload) : undefined
-  const about = [ruleType(type)?.label, geoHint(type, payload), set?.name, set?.note]
-  return finds(search, entry.raw, entry.note, ...about)
+  return finds(search, entry.raw, entry.note, geoHint(type, payload), set?.name, set?.note)
 }
 
 function Sortable({
@@ -770,7 +768,7 @@ function NoMatch() {
   return (
     <div className="flex flex-wrap items-center gap-2 border-t border-dashed bg-warning/5 px-4 py-3 text-sm">
       <span className="text-muted-foreground">
-        没有默认规则，其余连接会<strong className="font-medium text-foreground">直连</strong>。
+        没有 MATCH 规则，其余连接会<strong className="font-medium text-foreground">直连</strong>。
       </span>
       <div className="ml-auto flex items-center gap-2">
         <OutboundPicker
@@ -791,7 +789,7 @@ function NoMatch() {
             })
           }
         >
-          添加默认规则
+          添加 MATCH
         </Button>
       </div>
     </div>

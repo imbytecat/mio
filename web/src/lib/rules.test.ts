@@ -12,6 +12,7 @@ import {
   readRules,
   removeEntry,
   rerouted,
+  ruleCategory,
   settle,
   splitRule,
   ungroup,
@@ -437,6 +438,16 @@ describe('moving entries', () => {
   it('removes rules and groups', () => {
     expect(moved((e) => removeEntry(e, at(e, 'b')))).toBe('a.com 组[c.com] 空[] d.com P')
     expect(moved((e) => removeEntry(e, group(e, '组')))).toBe('a.com 空[] d.com P')
+  })
+})
+
+describe('types of rules', () => {
+  it('go by what they match, as Surge and Mihomo call them', () => {
+    expect(ruleCategory('DOMAIN-SUFFIX')).toBe('domain')
+    expect(ruleCategory('GEOIP')).toBe('geo')
+    expect(ruleCategory('SRC-GEOIP')).toBe('source')
+    expect(ruleCategory('SUB-RULE')).toBe('logic')
+    expect(ruleCategory('NOPE')).toBeUndefined()
   })
 })
 

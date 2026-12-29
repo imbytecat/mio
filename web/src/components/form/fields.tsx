@@ -31,7 +31,8 @@ import {
   type Path,
 } from './model'
 
-const last = (path: Path) => String(path.at(-1))
+/** The key of a setting. It is what the setting is called where people know it by that. */
+const keyIn = (path: Path) => String(path.at(-1))
 
 /** "启用 TUN", "启用域名嗅探": a space only next to Latin text. */
 export function phrase(verb: string, noun: string): string {
@@ -254,7 +255,7 @@ export function Row({
   children,
 }: {
   path: Path
-  label: string
+  label?: string | undefined
   hint?: ReactNode | undefined
   stacked?: boolean | undefined
   /** A small control (a switch) that stays beside the label on phones too. */
@@ -266,6 +267,7 @@ export function Row({
   children?: ReactNode | undefined
 }) {
   const problems = useProblems(path)
+  const key = keyIn(path)
   const { Label, ...parts } = useFieldParts({
     group,
     hint: Boolean(hint),
@@ -284,13 +286,21 @@ export function Row({
       >
         <div className="min-w-0 sm:pr-5">
           <div className="flex min-h-6 items-center gap-2 max-sm:flex-wrap">
-            <Label {...parts.label} className="text-[13px] font-medium">
-              {label}
+            <Label
+              {...parts.label}
+              className={cn(
+                'font-medium',
+                label ? 'text-[13px]' : 'font-mono text-[12.5px] break-all',
+              )}
+            >
+              {label ?? key}
             </Label>
-            {/* The key as written in YAML, for those who know it. */}
-            <code className="hidden truncate font-mono text-[11px] text-muted-foreground opacity-0 transition-opacity group-hover/row:opacity-100 sm:inline">
-              {last(path)}
-            </code>
+            {/* As written in YAML, for those who know it. */}
+            {label && label !== key && (
+              <code className="hidden truncate font-mono text-[11px] text-muted-foreground opacity-0 transition-opacity group-hover/row:opacity-100 sm:inline">
+                {key}
+              </code>
+            )}
           </div>
           {hint && (
             <p {...parts.hint} className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
@@ -299,7 +309,7 @@ export function Row({
           )}
         </div>
         <span className={cn('flex', !inline && 'self-start', !stacked && 'sm:self-center')}>
-          {onReset && <ResetButton onClick={onReset} label={label} />}
+          {onReset && <ResetButton onClick={onReset} label={label ?? key} />}
         </span>
         {children && (
           <div
@@ -330,13 +340,14 @@ export function SwitchRow({
   def = defaultOf(path) === true,
 }: {
   path: Path
-  label: string
+  label?: string
   hint?: ReactNode | undefined
   def?: boolean | undefined
 }) {
   const { value, set } = useSetting(path)
   const locked = useLocked()
   const checked = asBool(value) ?? def
+  const name = label ?? keyIn(path)
   return (
     <Row
       path={path}
@@ -345,14 +356,14 @@ export function SwitchRow({
       inline
       onReset={
         !locked && set && checked !== def
-          ? () => commit(path, undefined, `${label}：恢复默认`)
+          ? () => commit(path, undefined, `${name}：恢复默认`)
           : null
       }
     >
       <Switch
         checked={checked}
         disabled={locked}
-        onCheckedChange={(v) => commit(path, v, `${label}：${v ? '开' : '关'}`)}
+        onCheckedChange={(v) => commit(path, v, `${name}：${v ? '开' : '关'}`)}
       />
     </Row>
   )
@@ -369,7 +380,7 @@ export function TextRow({
   aside,
 }: {
   path: Path
-  label: string
+  label?: string
   hint?: ReactNode | undefined
   /** Shown while the key is not set, when that says more than the default. */
   placeholder?: string | undefined
@@ -382,6 +393,7 @@ export function TextRow({
 }) {
   const { value } = useSetting(path)
   const locked = useLocked()
+  const name = label ?? keyIn(path)
   return (
     <Row path={path} label={label} hint={hint}>
       <div className={cn('flex w-full items-start gap-1.5', wide ? 'sm:w-80' : 'sm:w-60')}>
@@ -395,8 +407,8 @@ export function TextRow({
           disabled={locked}
           validate={(text) => (number ? intProblem(text, number.min, number.max) : null)}
           onCommit={(text) => {
-            if (text === '') commit(path, undefined, `${label}：清除`)
-            else commit(path, number ? Number(text) : text, `修改“${label}”`)
+            if (text === '') commit(path, undefined, `${name}：清除`)
+            else commit(path, number ? Number(text) : text, `修改“${name}”`)
           }}
         />
         {aside}
@@ -414,7 +426,7 @@ export function ChoiceRow<V extends string>({
   segmented = false,
 }: {
   path: Path
-  label: string
+  label?: string
   hint?: (ReactNode | ((value: V) => ReactNode)) | undefined
   def?: V | undefined
   /** The option "" leaves the key out. */
@@ -424,6 +436,7 @@ export function ChoiceRow<V extends string>({
 }) {
   const { value, set } = useSetting(path)
   const locked = useLocked()
+  const name = label ?? keyIn(path)
   const raw = str(value)
   const match = optionOf(options, raw)
   const unknown = raw !== '' && !match
@@ -433,13 +446,13 @@ export function ChoiceRow<V extends string>({
     // Shown as it is written, also when it is none of the options.
     value: unknown ? raw : current,
     onChange: (v: V) => {
-      const said = options.find((o) => o.value === v)?.label
-      commit(path, v, `${label}：${said}`)
+      const said = options.find((o) => o.value === v)?.label ?? v
+      commit(path, v, `${name}：${said}`)
     },
   }
   const reset =
     !locked && set && (unknown || current !== def)
-      ? () => commit(path, undefined, `${label}：恢复默认`)
+      ? () => commit(path, undefined, `${name}：恢复默认`)
       : null
   // What is none of the options does not work like the default.
   const shown = typeof hint !== 'function' ? hint : unknown ? null : hint(current)
@@ -476,7 +489,7 @@ export function ListRow({
   coerce,
 }: {
   path: Path
-  label: string
+  label?: string
   hint?: ReactNode | undefined
   /** What there is while the list is not set. */
   def?: string[] | undefined
@@ -488,11 +501,12 @@ export function ListRow({
 }) {
   const { value, set } = useSetting(path)
   const locked = useLocked()
+  const name = label ?? keyIn(path)
   const problems = useProblems(path)
   const items = useMemo(() => itemsOf(value), [value])
   const texts = useMemo(() => items.map(({ text }) => text), [items])
   const save = (next: string[]) =>
-    change(`修改“${label}”`, (doc) => writeListAt(doc, path, coerce ? next.map(coerce) : next))
+    change(`修改“${name}”`, (doc) => writeListAt(doc, path, coerce ? next.map(coerce) : next))
   return (
     <Row
       stacked
@@ -500,7 +514,7 @@ export function ListRow({
       label={label}
       hint={hint}
       onReset={
-        !locked && set && def?.length ? () => commit(path, undefined, `${label}：恢复默认`) : null
+        !locked && set && def?.length ? () => commit(path, undefined, `${name}：恢复默认`) : null
       }
     >
       <ListEditor
@@ -525,7 +539,7 @@ export function MapRow({
   valuePlaceholder,
 }: {
   path: Path
-  label: string
+  label?: string
   hint?: ReactNode | undefined
   keyPlaceholder: string
   valuePlaceholder: string
@@ -533,6 +547,7 @@ export function MapRow({
   const doc = useDoc()
   const problems = useProblems(path)
   const locked = useLocked()
+  const name = label ?? keyIn(path)
   const id = path.join('\u0000')
   const entries = useMemo<MapEntry[]>(() => {
     const map = mapAt(doc, path)
@@ -555,14 +570,14 @@ export function MapRow({
         keyPlaceholder={keyPlaceholder}
         valuePlaceholder={valuePlaceholder}
         problemsAt={(key) => problems.filter((d) => d.path[path.length] === key)}
-        onRename={(from, to) => inMap(`修改“${label}”`, (map) => renameKey(map, from, to))}
-        onSet={(key, values) =>
-          inMap(`修改“${label}”`, (map, d) => writeEntry(d, map, key, values))
+        onRename={(from, to) => inMap(`修改“${name}”`, (map) => renameKey(map, from, to))}
+        onSet={(key, values) => inMap(`修改“${name}”`, (map, d) => writeEntry(d, map, key, values))}
+        onRemove={(key) =>
+          change(phrase('删除', name), (d) => writeAt(d, [...path, key], undefined))
         }
-        onRemove={(key) => change(`删除${label}`, (d) => writeAt(d, [...path, key], undefined))}
-        onMove={(from, to) => inMap(`调整${label}顺序`, (map) => move(map.items, from, to))}
+        onMove={(from, to) => inMap(`调整“${name}”的顺序`, (map) => move(map.items, from, to))}
         onAdd={(key, values) =>
-          change(`添加${label}`, (d) => writeEntry(d, ensureMapAt(d, path), key, values))
+          change(phrase('添加', name), (d) => writeEntry(d, ensureMapAt(d, path), key, values))
         }
       />
     </Row>

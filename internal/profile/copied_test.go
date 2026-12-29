@@ -102,7 +102,7 @@ DOMAIN,c.com -> 代理 # 公司
   },
 }`, "DOMAIN-SUFFIX,a.com -> 代理\nDOMAIN-WILDCARD,*.b.com -> 代理\nRULE-SET,ads -> REJECT-DROP\nGEOIP,LAN -> direct = DIRECT\n" +
 			"AND,((NETWORK,udp),(DST-PORT,443)) -> block = REJECT\n" +
-			`"final": "代理": 默认规则在列表的末尾，请直接修改它的出口` + "\n" +
+			`"final": "代理": MATCH 在列表的末尾，请直接修改它的出口` + "\n" +
 			`{"action":"sniff"}: 分流规则只能指定出口，不支持 sing-box 的动作 sniff` + "\n" +
 			`{"clash_mode":"Global","domain":"c.com"}: 不支持 sing-box 的 clash_mode` + "\n"},
 		{"a rule of sing-box", `{"geosite": ["google"], "port": [80, 443], "outbound": "代理"}`, "AND,((GEOSITE,google),(OR,((DST-PORT,80),(DST-PORT,443)))) -> 代理\n"},
@@ -126,7 +126,7 @@ DOMAIN,c.com -> 代理 # 公司
 		{"a comment YAML does not know", "- DOMAIN,a.com,P // 公司\n", "DOMAIN,a.com -> P # 公司\n"},
 		{"Surge", "[Rule]\nDOMAIN-SET,https://a.test/x.txt,Proxy,extended-matching\nRULE-SET,https://a.test/x.list,REJECT-TINYGIF\nDEST-PORT,8000-9000,Proxy\nAND,((DEST-PORT,443),(PROTOCOL,UDP)),REJECT-NO-DROP\nUSER-AGENT,curl*,Proxy\nFINAL,Proxy,dns-failed\n",
 			"RULE-SET,https://a.test/x.txt -> Proxy\nRULE-SET,https://a.test/x.list -> REJECT-TINYGIF = REJECT\nDST-PORT,8000-9000 -> Proxy\nAND,((DST-PORT,443),(NETWORK,udp)) -> REJECT-NO-DROP = REJECT\n" +
-				"USER-AGENT,curl*,Proxy: 不支持按 User-Agent 匹配\nFINAL,Proxy,dns-failed: 默认规则在列表的末尾，请直接修改它的出口\n"},
+				"USER-AGENT,curl*,Proxy: 不支持按 User-Agent 匹配\nFINAL,Proxy,dns-failed: MATCH 在列表的末尾，请直接修改它的出口\n"},
 		{"Quantumult X", "host-suffix, a.com, direct\nhost, b.com, reject-200\nip6-cidr, 2001:db8::/32, proxy\nip-cidr, 1.2.3.4, proxy\n",
 			"DOMAIN-SUFFIX,a.com -> direct = DIRECT\nDOMAIN,b.com -> reject-200 = REJECT\nIP-CIDR6,2001:db8::/32 -> proxy\nIP-CIDR,1.2.3.4/32 -> proxy\n"},
 		{"without a type", "a.com\n*.b.com\nhttps://c.com:8443/x?y\nd.com:443\n10.0.0.0/8\n[2001:db8::1]\nfoo.exe\n||e.com^\nfull:f.com\n0.0.0.0 g.com\nhello world\nhello\n",

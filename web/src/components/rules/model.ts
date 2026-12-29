@@ -215,8 +215,16 @@ export function subRulesOf(doc: Doc): SubRules[] {
 // ---------------------------------------------------------------------------
 // The list on screen
 
-/** What a rule leads to: an outbound, or a list of `sub-rules`. */
-export type OutboundKind = 'group' | 'proxy' | 'direct' | 'reject' | 'pass' | 'list' | 'missing'
+/** What a rule leads to: an outbound, or a list of `sub-rules`. One that is `off` is in no file for devices. */
+export type OutboundKind =
+  | 'group'
+  | 'proxy'
+  | 'direct'
+  | 'reject'
+  | 'pass'
+  | 'list'
+  | 'off'
+  | 'missing'
 
 /** Tells what rules lead to. */
 export function useOutboundKind(): (rule: RuleParts) => OutboundKind {
@@ -232,6 +240,7 @@ export function useOutboundKind(): (rule: RuleParts) => OutboundKind {
       if (name === 'REJECT' || name === 'REJECT-DROP') return 'reject'
       if ((BUILTINS as readonly string[]).includes(name)) return 'pass'
       if (groups.has(name)) return 'group'
+      if (outbounds.off.has(name)) return 'off'
       if (proxies.has(name) || outbounds.unsure) return 'proxy'
       return 'missing'
     }

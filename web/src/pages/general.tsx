@@ -28,7 +28,7 @@ const PORTS = [
   { key: 'mixed-port', label: '混合端口', hint: '同时支持 HTTP 和 SOCKS5' },
   { key: 'port', label: 'HTTP 端口', hint: '只接受 HTTP 代理' },
   { key: 'socks-port', label: 'SOCKS5 端口', hint: '只接受 SOCKS5 代理' },
-  { key: 'redir-port', label: '透明代理端口', hint: '接收 Linux 和 macOS 防火墙重定向的流量' },
+  { key: 'redir-port', label: 'Redir 端口', hint: '接收 Linux 和 macOS 防火墙重定向的流量' },
   { key: 'tproxy-port', label: 'TProxy 端口', hint: 'Linux 上的 TProxy 透明代理' },
 ] as const
 
@@ -160,23 +160,23 @@ const MODE_HINT: Record<Mode, string> = {
 }
 
 const LOG_LEVELS: Option<'debug' | 'info' | 'warning' | 'error' | 'silent'>[] = [
-  { value: 'debug', label: 'debug', hint: '详细调试信息' },
-  { value: 'info', label: 'info' },
-  { value: 'warning', label: 'warning' },
-  { value: 'error', label: 'error', hint: '只记录错误' },
-  { value: 'silent', label: 'silent', hint: '不输出日志' },
+  { value: 'debug', hint: '详细调试信息' },
+  { value: 'info' },
+  { value: 'warning' },
+  { value: 'error', hint: '只记录错误' },
+  { value: 'silent', hint: '不输出日志' },
 ]
 
 const FIND_PROCESS: Option<'strict' | 'always' | 'off'>[] = [
-  { value: 'strict', label: '按需' },
-  { value: 'always', label: '始终' },
-  { value: 'off', label: '关闭' },
+  { value: 'strict' },
+  { value: 'always' },
+  { value: 'off' },
 ]
 
 const FIND_PROCESS_HINT = {
-  strict: '有应用规则时，识别连接来自哪个应用',
-  always: '识别每个连接来自哪个应用，占用更多资源',
-  off: '不识别应用，应用规则不生效',
+  strict: '有 PROCESS-NAME 等规则时，查找连接来自哪个进程',
+  always: '查找每个连接来自哪个进程，占用更多资源',
+  off: '不查找进程，PROCESS-NAME 等规则不生效',
 }
 
 function Running() {
@@ -197,7 +197,7 @@ function Running() {
       <SwitchRow path={['ipv6']} label="IPv6" hint="关闭后不使用 IPv6 地址连接" />
       <ChoiceRow
         path={['find-process-mode']}
-        label="识别应用"
+        label="匹配进程"
         segmented
         options={FIND_PROCESS}
         hint={(v) => FIND_PROCESS_HINT[v]}
@@ -298,10 +298,10 @@ function Profile() {
 // TUN -------------------------------------------------------------------------------
 
 const STACKS: Option<'mips' | 'mixed' | 'gvisor' | 'system'>[] = [
-  { value: 'mips', label: 'mips', hint: 'Mihomo 自带的用户态网络栈' },
-  { value: 'mixed', label: 'mixed', hint: 'TCP 使用 system，UDP 使用 gVisor' },
-  { value: 'gvisor', label: 'gvisor', hint: '用户态网络栈，兼容性好' },
-  { value: 'system', label: 'system', hint: '系统网络栈，性能好' },
+  { value: 'mips', hint: 'Mihomo 自带的用户态网络栈' },
+  { value: 'mixed', hint: 'TCP 使用 system，UDP 使用 gvisor' },
+  { value: 'gvisor', hint: '用户态网络栈，兼容性好' },
+  { value: 'system', hint: '系统网络栈，性能好' },
 ]
 
 function Tun() {
@@ -443,13 +443,13 @@ function Sniffer() {
 // Geo databases ------------------------------------------------------------------
 
 const GEO_LOADERS: Option<'memconservative' | 'standard'>[] = [
-  { value: 'memconservative', label: '低内存', hint: '按需读取文件' },
-  { value: 'standard', label: '标准', hint: '一次读入整个文件' },
+  { value: 'memconservative', hint: '按需读取文件，占用内存少' },
+  { value: 'standard', hint: '一次读入整个文件' },
 ]
 
 const GEOSITE_MATCHERS: Option<'succinct' | 'mph'>[] = [
-  { value: 'succinct', label: 'succinct', hint: '占用内存少' },
-  { value: 'mph', label: 'mph', hint: '匹配更快，占用更多内存' },
+  { value: 'succinct', hint: '占用内存少' },
+  { value: 'mph', hint: '匹配更快，占用更多内存' },
 ]
 
 function Geo() {
@@ -461,9 +461,16 @@ function Geo() {
       title="GEO 数据库"
       description="设备从 Mio 下载，下载地址在“规则库”中设置"
     >
-      <SwitchRow path={['geodata-mode']} label="使用 GeoIP DAT 格式" hint="关闭时使用 MMDB 格式" />
-      <ChoiceRow path={['geodata-loader']} label="加载方式" options={GEO_LOADERS} />
-      <ChoiceRow path={['geosite-matcher']} label="GeoSite 匹配方式" options={GEOSITE_MATCHERS} />
+      <SwitchRow
+        path={['geodata-mode']}
+        hint="GEOIP 规则使用 DAT 格式的数据库，关闭时使用 MMDB 格式"
+      />
+      <ChoiceRow path={['geodata-loader']} hint="如何读取 DAT 文件" options={GEO_LOADERS} />
+      <ChoiceRow
+        path={['geosite-matcher']}
+        hint="GEOSITE 规则如何匹配"
+        options={GEOSITE_MATCHERS}
+      />
       <SwitchRow
         path={['geo-auto-update']}
         label="自动更新"

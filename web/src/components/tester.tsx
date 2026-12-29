@@ -12,21 +12,15 @@ import { toast } from 'sonner'
 import { navigate } from 'wouter/use-browser-location'
 import { create } from 'zustand'
 
-import {
-  isGroupType,
-  memberCount,
-  readGroup,
-  TYPE_INFO,
-  waitingFor,
-} from '@/components/groups/model'
-import { conditionOf, guesses, newRule } from '@/components/rules/condition'
-import { ConditionLabel } from '@/components/rules/condition-picker'
+import { isGroupType, memberCount, readGroup, waitingFor } from '@/components/groups/model'
+import { guesses, newRule } from '@/components/rules/condition'
 import { editRules } from '@/components/rules/model'
+import { RuleText } from '@/components/rules/rule-text'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Segmented } from '@/components/ui/menu'
-import { Badge, Mono, Spinner } from '@/components/ui/misc'
+import { Badge, Spinner } from '@/components/ui/misc'
 import { api, errorMessage } from '@/lib/api'
 import { findNamed } from '@/lib/config'
 import { request } from '@/lib/intent'
@@ -102,7 +96,7 @@ function Way({
         >
           {outbound}
         </button>
-        <Badge variant="outline">{isGroupType(type) ? TYPE_INFO[type].label : '类型未知'}</Badge>
+        <Badge variant="outline">{isGroupType(type) ? type : '类型未知'}</Badge>
         {list && (
           <span className="text-xs text-muted-foreground">
             {memberCount(list) > 0 ? `${formatCount(memberCount(list))} 个成员` : '没有成员'}
@@ -139,47 +133,6 @@ function Way({
         </div>
       )}
     </div>
-  )
-}
-
-/** A rule the way the rules list reads it, with sets by their library name. */
-function RuleText({
-  rule,
-  sets,
-  whole = false,
-  className,
-}: {
-  rule: string
-  sets: Map<string, RuleSet>
-  /** Says where it goes too, for rules without the chain below them. */
-  whole?: boolean
-  className?: string
-}) {
-  const parts = splitRule(rule)
-  const condition = conditionOf(parts, sets)
-  // The condition says itself what it goes by.
-  const params = parts.params.filter((p) => p !== 'src')
-  if (!condition && parts.type !== 'MATCH')
-    return <Mono className={cn('min-w-0 break-all', className)}>{rule}</Mono>
-  return (
-    <span
-      title={rule}
-      className={cn(
-        'flex min-w-0 items-center gap-2 text-sm [&_svg]:size-3.5 [&_svg]:shrink-0 [&_svg]:text-muted-foreground',
-        className,
-      )}
-    >
-      {condition ? <ConditionLabel value={condition} /> : '其余所有连接'}
-      {params.length > 0 && (
-        <Mono className="shrink-0 text-xs text-muted-foreground">{params.join(',')}</Mono>
-      )}
-      {whole && (
-        <span className="shrink-0">
-          <span className="text-muted-foreground">→ </span>
-          {parts.outbound}
-        </span>
-      )}
-    </span>
   )
 }
 

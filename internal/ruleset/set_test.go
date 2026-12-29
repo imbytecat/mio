@@ -59,7 +59,7 @@ FINAL,DIRECT
 			"unsupported: 逻辑规则中的条件：不支持按网址匹配",
 			"unsupported: 规则集中不能使用其他规则集",
 			"ignored: 和前面的条目重复",
-			"unsupported: 规则集中不能有默认规则（MATCH、FINAL）",
+			"unsupported: 规则集中不能有 MATCH 或 FINAL",
 		}, false, true, false},
 		// ".example.com" of Surge includes example.com, and that of Clash
 		// does not.

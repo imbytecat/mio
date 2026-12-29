@@ -16,18 +16,14 @@ import {
   isGroupType,
   STRATEGIES,
   strategyOf,
-  TYPE_INFO,
+  TYPE_HINT,
   USUAL_STRATEGY,
   type GroupType,
   type GroupView,
 } from './model'
 
 const typeHint = (type: string) =>
-  isGroupType(type)
-    ? TYPE_INFO[type].hint
-    : type
-      ? `不支持类型“${type}”，请选择其他类型`
-      : '请选择类型'
+  isGroupType(type) ? TYPE_HINT[type] : type ? `不支持类型“${type}”，请选择其他类型` : '请选择类型'
 
 /** How a group picks one of its members. */
 export function TypeChoice({ group }: { group: GroupView }) {
@@ -37,11 +33,11 @@ export function TypeChoice({ group }: { group: GroupView }) {
         aria-label="类型"
         value={group.type}
         onChange={(type) =>
-          editGroup(group, `策略组“${group.name}”改为${TYPE_INFO[type].label}`, (doc, node) =>
+          editGroup(group, `策略组“${group.name}”改为 ${type}`, (doc, node) =>
             setValue(doc, node, 'type', type),
           )
         }
-        options={GROUP_TYPES.map((t) => ({ value: t, label: TYPE_INFO[t].label }))}
+        options={GROUP_TYPES.map((value) => ({ value }))}
         className="max-sm:flex max-sm:[&>button]:flex-1 max-sm:[&>button]:px-1 sm:justify-self-start"
       />
       <p className="text-[13px] leading-relaxed text-muted-foreground">{typeHint(group.type)}</p>
@@ -116,7 +112,7 @@ const SETTINGS: Setting[] = [
       <ChoiceRow
         {...at}
         def={USUAL_STRATEGY}
-        options={STRATEGIES.map(({ value, label }) => ({ value, label }))}
+        options={STRATEGIES.map(({ value }) => ({ value }))}
         hint={(value) => STRATEGIES.find((s) => s.value === value)?.hint}
       />
     ),
@@ -174,7 +170,7 @@ const SETTINGS: Setting[] = [
   },
   {
     key: 'tolerance',
-    label: '切换容差',
+    label: '容差',
     fits: ({ type }) => type === 'url-test',
     row: (at) => (
       <TextRow
@@ -243,11 +239,8 @@ export function AdvancedSettings({
   return (
     <Fold
       title="高级设置"
-      summary={
-        set.length > 0
-          ? `已设置${set.map(({ label }) => label).join('、')}`
-          : `${group.type === 'select' ? '默认成员' : '测速'}、备用出口等`
-      }
+      summary={`${group.type === 'select' ? '默认成员' : '测速'}、备用出口等`}
+      set={set.map(({ label }) => label).join('、')}
       forceOpen={problems.some((d) => settings.some(({ key }) => key === d.path[2]))}
       className="py-5"
     >

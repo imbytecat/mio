@@ -1,4 +1,4 @@
-import { joinRule, ruleType, type RuleGroup, type RuleParts } from '@/lib/rules'
+import { joinRule, ruleCategory, type RuleGroup, type RuleParts } from '@/lib/rules'
 import { ruleSetName } from '@/lib/rulesets'
 import type { ConvertedRule, ConvertedRules, RuleSet, SkippedRules } from '@/lib/types'
 import { finds } from '@/lib/utils'
@@ -288,7 +288,7 @@ export function conditionOf(parts: RuleParts, sets: Map<string, RuleSet>): Condi
     const set = sets.get(payload)
     return set ? { type, set, ...src } : null
   }
-  if (type === 'MATCH' || type === 'SUB-RULE' || !ruleType(type) || !payload) return null
+  if (type === 'MATCH' || type === 'SUB-RULE' || !ruleCategory(type) || !payload) return null
   return { type, code: payload, ...src }
 }
 

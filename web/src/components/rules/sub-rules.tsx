@@ -6,7 +6,7 @@ import { showInYaml } from '@/components/form/model'
 import { ProblemMark } from '@/components/problems'
 import { Button } from '@/components/ui/button'
 import { SheetContent, SheetLayout } from '@/components/ui/dialog'
-import { Badge, Card } from '@/components/ui/misc'
+import { Badge, Card, Off } from '@/components/ui/misc'
 import { useRest } from '@/components/ui/rest'
 import { reveal, shownAs } from '@/lib/intent'
 import { queries } from '@/lib/query'
@@ -16,7 +16,7 @@ import { cn, formatCount } from '@/lib/utils'
 import { diagnosticsAt, useDiagnostics, useDoc, useEditor } from '@/store/editor'
 
 import { useOutboundKind, type SubRules } from './model'
-import { Note, Off, outboundLook, RuleBody } from './rule-row'
+import { Note, outboundLook, outboundTitle, RuleBody } from './rule-row'
 
 /**
  * The lists of `sub-rules`. Few configs have any, so they are here to read,
@@ -84,6 +84,7 @@ function List({ list: { name, entries, users, node } }: { list: SubRules }) {
           {rules.slice(0, shown).map((rule) => {
             const group = groupWith(entries, rule)
             const parts = splitRule(rule.raw)
+            const kind = kindOf(parts)
             const off = rule.disabled || Boolean(group?.disabled)
             return (
               <li key={rule.id} className="border-b border-border/50 last:border-b-0">
@@ -112,7 +113,10 @@ function List({ list: { name, entries, users, node } }: { list: SubRules }) {
                       ),
                     ]}
                   />
-                  <span className={outboundLook(kindOf(parts), off)} title={parts.outbound}>
+                  <span
+                    className={outboundLook(kind, off)}
+                    title={outboundTitle(kind, parts.outbound)}
+                  >
                     {parts.outbound || '未设置'}
                   </span>
                 </div>

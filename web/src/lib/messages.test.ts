@@ -42,6 +42,7 @@ describe('panel messages', () => {
       name: 'A',
       url: 'https://example.org',
       interval: 3600,
+      disabled: true,
       header: { 'X-Mio': ['one', 'two'] },
       set: { udp: true, tfo: false },
       flag: 'remove',
@@ -90,13 +91,35 @@ describe('panel messages', () => {
     const result = inspection(
       create(InspectionSchema, {
         nodes: [{ name: 'tokyo' }],
+        off: [
+          {
+            node: { name: 'JP osaka', given: 'osaka', provider: 'home', index: 2 },
+            dropped: DropReason.DISABLED,
+            inLibrary: true,
+          },
+          { node: { name: 'paused' } },
+        ],
         preview: [
           { index: 0, node: { name: 'tokyo' } },
           { index: 1, node: { name: 'hk', original: 'Hong Kong' }, dropped: DropReason.EXCLUDE },
         ],
       }),
     )
-    expect(result.nodes[0]?.original).toBeUndefined()
+    expect(result.nodes[0]).not.toHaveProperty('original')
+    expect(result.nodes[0]).not.toHaveProperty('given')
+    expect(result.off).toMatchObject([
+      {
+        name: 'JP osaka',
+        given: 'osaka',
+        provider: 'home',
+        index: 2,
+        dropped: 'disabled',
+        inLibrary: true,
+      },
+      { name: 'paused' },
+    ])
+    expect(result.off[1]).not.toHaveProperty('dropped')
+    expect(result.off[1]).not.toHaveProperty('inLibrary')
     expect(result.preview?.[0]?.original ?? result.preview?.[0]?.name).toBe('tokyo')
     expect(result.preview?.[0]?.dropped).toBeUndefined()
     expect(result.preview?.[1]).toMatchObject({

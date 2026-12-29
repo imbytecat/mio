@@ -135,7 +135,7 @@ func TestTemplatesInMihomo(t *testing.T) {
 	mihomotest.Program(t)
 	files := map[string][]byte{}
 	for _, name := range geo.Names {
-		files[name] = mihomotest.Download(t, geo.Addresses(nil).URL(name))
+		files[name] = mihomotest.Download(t, geo.Default(name))
 	}
 	mio := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Write(files[path.Base(r.URL.Path)])

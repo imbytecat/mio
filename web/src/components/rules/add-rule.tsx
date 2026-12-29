@@ -136,7 +136,7 @@ export function AddRule({ group, onAdded }: { group?: RuleGroup; onAdded?: () =>
       several={several ? rulesIn(picked).length : 0}
       open={picking}
       onOpenChange={setPicking}
-      placeholder={group ? '输入域名、IP 或选择规则集' : '输入域名、IP、应用，或选择规则集'}
+      placeholder={group ? '输入域名、IP 或选择规则集' : '输入域名、IP、进程，或选择规则集'}
       className={cn(!group && 'min-w-60 flex-1')}
     />
   )
