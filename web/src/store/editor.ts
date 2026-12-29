@@ -427,7 +427,17 @@ export function resolveConflict(choice: 'mine' | 'theirs') {
     return
   }
   // Theirs is what the server has now, so this text counts as unsaved again.
-  set({ conflict: null, rev: c.rev, saved: c.text, status: 'saving' })
+  // Undoing brings theirs back.
+  const past = [...get().past, { text: c.text, label: '保留这里的修改' }].slice(-HISTORY_LIMIT)
+  set({
+    conflict: null,
+    rev: c.rev,
+    saved: c.text,
+    status: 'saving',
+    past,
+    future: [],
+    lastEdit: null,
+  })
   scheduleSave()
 }
 

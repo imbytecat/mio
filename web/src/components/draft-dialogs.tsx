@@ -36,7 +36,7 @@ function Conflict() {
       <DialogContent locked>
         <DialogHeader>
           <DialogTitle>这份配置已在其他地方修改</DialogTitle>
-          <DialogDescription>只能保留其中一份修改。</DialogDescription>
+          <DialogDescription>只能保留其中一份，之后可以撤销。</DialogDescription>
         </DialogHeader>
         <DialogFooter>
           <Button variant="outline" onClick={() => resolveConflict('theirs')}>

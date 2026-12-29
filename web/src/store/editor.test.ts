@@ -15,6 +15,7 @@ import {
   forgetProfile,
   isUnsaved,
   loadProfile,
+  redo,
   refreshInspection,
   resolveConflict,
   setText,
@@ -260,6 +261,12 @@ describe('changes made elsewhere', () => {
     resolveConflict('mine')
     expect(await flush()).toBe(true)
     expect(server.text).toBe('mode: global\n')
+    // Neither of them is lost for good.
+    undo()
+    expect(await flush()).toBe(true)
+    expect(server.text).toBe('mode: direct\n')
+    redo()
+    expect(state().text).toBe('mode: global\n')
   })
 
   it('are none when they end up the same', async () => {
