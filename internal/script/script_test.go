@@ -10,7 +10,7 @@ import (
 )
 
 func TestScripts(t *testing.T) {
-	params := map[string]string{"user": "me", "password": "secret"}
+	env := map[string]string{"user": "me", "password": "secret"}
 	for _, c := range []struct{ name, code, want string }{
 		{"a list", `function main() { return [{ name: 'HK', port: 443 }, 'ss://…'] }`, `[{"name":"HK","port":443},"ss://…"]`},
 		{"a text", `function main(content) { return content.replace('<b>', 'ss://') }`, "ss://some page"},
@@ -20,7 +20,7 @@ func TestScripts(t *testing.T) {
 			function main() { return [1, 2].last() }`, "2"},
 		{"a text that is no Unicode", `function main() { return 'a\ud83db' }`, "a\ufffdb"},
 	} {
-		if out, err := Run(t.Context(), c.code, []byte("\ufeff<b>some page"), params); err != nil || string(out.Body) != c.want {
+		if out, err := Run(t.Context(), c.code, []byte("\ufeff<b>some page"), env); err != nil || string(out.Body) != c.want {
 			t.Errorf("%s: %q, %v, want %q", c.name, out.Body, err, c.want)
 		}
 	}
@@ -71,15 +71,15 @@ func TestCheck(t *testing.T) {
 
 // Whoever writes a script sees what it says, whether or not it gets to an end.
 func TestOutput(t *testing.T) {
-	out, err := Run(t.Context(), `function main(content, params) {
+	out, err := Run(t.Context(), `function main(content, env) {
 		console.log('content', content, 5, undefined, [1, { a: null }], new Map())
 		console.error(new TypeError('odd'))
 		const loop = { name: 'loop' }
 		loop.loop = loop
 		console.log(loop)
-		const { user } = params
-		console.log(user, params.toString(), JSON.stringify(params), 'token' in params, params.token)
-		return params.password.length
+		const { user } = env
+		console.log(user, env.toString(), JSON.stringify(env), 'token' in env, env.token)
+		return env.password.length
 	}`, []byte("some page"), map[string]string{"user": "me", "server": "none asks for"})
 	if err == nil {
 		t.Error("a password that is not there has a length")
@@ -93,18 +93,18 @@ me [object Object] {"server":"none asks for","user":"me"} false undefined
 	if out.Console != want {
 		t.Errorf("console:\n%s\nwant\n%s", out.Console, want)
 	}
-	if want := []string{"user", "server", "token", "password"}; !slices.Equal(out.Params, want) {
-		t.Errorf("params %q, want %q", out.Params, want)
+	if want := []string{"user", "server", "token", "password"}; !slices.Equal(out.Variables, want) {
+		t.Errorf("asked for %q, want %q", out.Variables, want)
 	}
 
-	out, err = Run(t.Context(), `function main(content, params) {
+	out, err = Run(t.Context(), `function main(content, env) {
 		console.log('节'.repeat(1e5))
 		console.log('more')
-		for (let i = 0; i < 1000; i++) params['name' + i]
+		for (let i = 0; i < 1000; i++) env['name' + i]
 		return []
 	}`, nil, nil)
-	if err != nil || len(out.Console) > maxConsole+10 || !strings.HasSuffix(out.Console, "节…\n") || len(out.Params) != maxParams {
-		t.Errorf("%d bytes on the console, %d params, %v", len(out.Console), len(out.Params), err)
+	if err != nil || len(out.Console) > maxConsole+10 || !strings.HasSuffix(out.Console, "节…\n") || len(out.Variables) != maxVariables {
+		t.Errorf("%d bytes on the console, %d variables, %v", len(out.Console), len(out.Variables), err)
 	}
 }
 

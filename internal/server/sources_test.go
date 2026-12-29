@@ -441,13 +441,13 @@ func TestScripts(t *testing.T) {
 	for code, want := range map[string]*v1.ScriptRun{
 		"function main() {\n  return [\n}": {Error: "解析脚本第 3 行：SyntaxError: ", Line: 3},
 		"const main = 1":                   {Error: "解析脚本缺少 main 函数"},
-		broken:                             {Error: "解析脚本第 8 行：TypeError: ", Line: 8, Console: "2 undefined\n", Params: []string{"username", "password"}},
+		broken:                             {Error: "解析脚本第 8 行：TypeError: ", Line: 8, Console: "2 undefined\n", Variables: []string{"username", "password"}},
 		"function main() { return [] }":    {Error: "解析脚本未返回节点"},
 	} {
 		spec.Script = code
 		v := look()
 		if said := v.Script; said == nil || v.State.Status != failedState || v.State.Error != said.Error || !strings.HasPrefix(said.Error, want.Error) ||
-			said.Line != want.Line || said.Console != want.Console || !slices.Equal(said.Params, want.Params) {
+			said.Line != want.Line || said.Console != want.Console || !slices.Equal(said.Variables, want.Variables) {
 			t.Errorf("%s\ngot %v, want %v", code, v, want)
 		}
 		if err := fail(f, f.CreateSource, &v1.CreateSourceRequest{Spec: spec}, connect.CodeInvalidArgument); err.Message() != v.Script.GetError() || detail[*v1.InvalidScript](t, err).Line != want.Line {
@@ -455,12 +455,13 @@ func TestScripts(t *testing.T) {
 		}
 	}
 	spec.Script = findServers
-	spec.Params = map[string]string{"username": "me", "password": "secret", "unused": ""}
-	if v := look(); v.State.Status != ready || v.State.Count != 2 || v.State.Format != "解析脚本" || !proto.Equal(v.Script, &v1.ScriptRun{Console: "2 me\n", Params: []string{"username", "password"}}) {
+	spec.Variables = map[string]*v1.Variable{"username": {Value: "me"}, "password": {Value: "secret", Secret: true}, "unused": {Secret: true}}
+	if v := look(); v.State.Status != ready || v.State.Count != 2 || v.State.Format != "解析脚本" || !proto.Equal(v.Script, &v1.ScriptRun{Console: "2 me\n", Variables: []string{"username", "password"}}) {
 		t.Errorf("a script: %v", v)
 	}
 	src := f.source(spec)
-	if src.State.Status != ready || src.State.Count != 2 || src.Spec.Script != findServers || len(src.Spec.Params) != 2 || src.Spec.Params["password"] != "secret" {
+	delete(spec.Variables, "unused")
+	if src.State.Status != ready || src.State.Count != 2 || src.Spec.Script != findServers || !proto.Equal(&v1.SourceSpec{Variables: src.Spec.Variables}, &v1.SourceSpec{Variables: spec.Variables}) {
 		t.Errorf("saved: %v", src)
 	}
 
@@ -479,7 +480,7 @@ func TestScripts(t *testing.T) {
 	served("secret")
 	// It takes no download to find other nodes in what there is.
 	hits := f.hits.Load()
-	src.Spec.Params["password"] = "other"
+	src.Spec.Variables["password"].Value = "other"
 	src = call(f, f.UpdateSource, &v1.UpdateSourceRequest{Id: src.Id, Rev: src.Rev, Spec: src.Spec}).Source
 	served("other")
 	src.Spec.Script = broken

@@ -58,7 +58,7 @@ describe('panel messages', () => {
         { pattern: 'b', target: 'c' },
       ],
       script: 'function main() {}\n',
-      params: { password: 'x' },
+      variables: { password: { value: 'x', secret: true }, region: { value: 'US', secret: false } },
     }
     const item = create(SourceSchema, {
       id: 'a',
@@ -81,7 +81,7 @@ describe('panel messages', () => {
   })
   it('says how the script of a source did, if it has one', () => {
     const state = { status: SourceStatus.OK }
-    const script = { console: '83\n', params: ['password'], error: '', line: 0 }
+    const script = { console: '83\n', variables: ['password'], error: '', line: 0 }
     const shown = (view: object) =>
       sourcePreview(create(PreviewSourceResponseSchema, { state, ...view }))
     expect(shown({ script }).script).toEqual(script)

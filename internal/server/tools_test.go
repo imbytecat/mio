@@ -15,6 +15,7 @@ import (
 
 	"connectrpc.com/connect/v2"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"google.golang.org/protobuf/proto"
 
 	v1 "github.com/imbytecat/mio/gen/mio/v1"
 	"github.com/imbytecat/mio/internal/ruleset"
@@ -190,7 +191,7 @@ type (
 		Interval          int
 		Saved             bool
 		Output            string   `json:"script_output"`
-		Missing           []string `json:"missing_params"`
+		Missing           []string `json:"missing_variables"`
 		Rules, Categories []string
 		Reasons           []struct {
 			Reason   string
@@ -513,8 +514,8 @@ func TestAgentSavesSources(t *testing.T) {
 		"请填写名称":            {"url": publicName + "/sub2"},
 		"没有要修改的内容":         {"ref": own.Ref},
 		"“自建”是自建节点，没有订阅链接": {"ref": own.Ref, "url": publicName + "/sub2"},
-		"“自建”是自建节点，无需下载，不支持 interval、proxy、header、script 和 params 设置": {"ref": own.Ref, "settings": args{"interval": 7200}},
-		"“机场二”是订阅，不支持添加、删除或移动其中的节点。可通过 change_nodes 停用节点，或新建自建节点":     {"ref": airport.Ref, "remove_nodes": []string{"HK 01"}},
+		"“自建”是自建节点，无需下载，不支持 interval、proxy、header、script、variables 和 secrets 设置": {"ref": own.Ref, "settings": args{"interval": 7200}},
+		"“机场二”是订阅，不支持添加、删除或移动其中的节点。可通过 change_nodes 停用节点，或新建自建节点":                {"ref": airport.Ref, "remove_nodes": []string{"HK 01"}},
 		"节点“丙”不存在":                      {"ref": own.Ref, "remove_nodes": []string{"丙"}},
 		"节点“乙”：缺少服务器地址":                 {"ref": own.Ref, "change_nodes": []args{{"name": "乙", "set": args{"server": ""}}}},
 		"节点名称“乙”重复":                     {"ref": own.Ref, "add_nodes": []string{"trojan://x@d.example:443#乙"}},
@@ -689,8 +690,8 @@ func TestAgentChangesSettings(t *testing.T) {
 	}
 }
 
-// An agent writes a script for a page as people do. It never sees the passwords
-// that the script gets, and neither may it have the script tell.
+// An agent writes a script for a page as people do. It never sees the secret
+// variables that the script gets, and neither may it have the script tell.
 func TestAgentWritesScripts(t *testing.T) {
 	f := newFixture(t)
 	f.login()
@@ -723,20 +724,21 @@ func TestAgentWritesScripts(t *testing.T) {
 		t.Errorf("a script: %+v", would)
 	}
 	delete(in, "dry_run")
-	in["settings"].(args)["params"] = args{"username": "me"}
+	in["settings"].(args)["variables"] = args{"username": "me"}
 	vpn := save(editor, in)
 	if vpn.Count != 2 || vpn.Output != "" || !slices.Equal(vpn.Missing, []string{"password"}) {
 		t.Errorf("saved: %+v", vpn)
 	}
 	// Whoever has it fills in the rest.
 	src := call(f, f.ListSources, &v1.ListSourcesRequest{}).Sources[0]
-	src.Spec.Params["password"] = "hidden"
+	src.Spec.Variables["password"] = &v1.Variable{Value: "hidden", Secret: true}
 	call(f, f.UpdateSource, &v1.UpdateSourceRequest{Id: src.Id, Rev: src.Rev, Spec: src.Spec})
 
-	if now := look(editor, vpn.Ref); now.Settings["script"] != nil || now.Settings["params"] != nil || !slices.Equal(now.Hidden, []string{"script", "params.password", "params.username"}) {
+	const told = "map[username:me]"
+	if now := look(editor, vpn.Ref); now.Settings["script"] != nil || fmt.Sprint(now.Settings["variables"]) != told || now.Settings["secrets"] != nil || !slices.Equal(now.Hidden, []string{"script", "secrets.password"}) {
 		t.Errorf("what may not publish sees %+v", now)
 	}
-	if now := look(publisher, vpn.Ref); now.Settings["script"] != findServers || now.Settings["params"] != nil || !slices.Equal(now.Hidden, []string{"params.password", "params.username"}) {
+	if now := look(publisher, vpn.Ref); now.Settings["script"] != findServers || fmt.Sprint(now.Settings["variables"]) != told || now.Settings["secrets"] != nil || !slices.Equal(now.Hidden, []string{"secrets.password"}) {
 		t.Errorf("what may publish sees %+v", now)
 	}
 	tells := args{"ref": vpn.Ref, "dry_run": true, "settings": args{"script": strings.Replace(findServers, "username)", "password)", 1)}}
@@ -746,21 +748,24 @@ func TestAgentWritesScripts(t *testing.T) {
 	if would := save(publisher, tells); would.Output != "2 hidden\n" || would.Saved {
 		t.Errorf("tried: %+v", would)
 	}
-	// The texts can change without the script, and are not told either.
-	params := args{"ref": vpn.Ref, "dry_run": true, "settings": args{"params": args{"username": "you", "password": nil}}}
-	if would := save(editor, params); would.Output != "" || !slices.Equal(would.Missing, []string{"password"}) || would.Count != 2 {
-		t.Errorf("tried other texts: %+v", would)
+	// They can change without the script, and what it says is not told either.
+	changed := args{"ref": vpn.Ref, "dry_run": true, "settings": args{"variables": args{"username": "you"}, "secrets": args{"password": nil}}}
+	if would := save(editor, changed); would.Output != "" || !slices.Equal(would.Missing, []string{"password"}) || would.Count != 2 {
+		t.Errorf("tried other variables: %+v", would)
 	}
-	delete(params, "dry_run")
-	save(editor, params)
-	if spec := f.specOf(vpn.Ref); len(spec.Params) != 1 || spec.Params["username"] != "you" {
-		t.Errorf("saved other texts: %v", spec)
+	changed["settings"].(args)["secrets"] = args{"password": "other"}
+	delete(changed, "dry_run")
+	save(editor, changed)
+	keeps := func(when string, want map[string]*v1.Variable) {
+		t.Helper()
+		if spec := f.specOf(vpn.Ref); spec.Script != findServers || !proto.Equal(&v1.SourceSpec{Variables: spec.Variables}, &v1.SourceSpec{Variables: want}) {
+			t.Errorf("%s: %v, want %v", when, spec, want)
+		}
 	}
-	// Another server gets none of it.
+	keeps("other variables", map[string]*v1.Variable{"username": {Value: "you"}, "password": {Value: "other", Secret: true}})
+	// Another server gets no secret.
 	save(editor, args{"ref": vpn.Ref, "url": "https://vpn.example/servers"})
-	if spec := f.specOf(vpn.Ref); len(spec.Params) != 0 || spec.Script != findServers {
-		t.Errorf("another server: %v", spec)
-	}
+	keeps("another server", map[string]*v1.Variable{"username": {Value: "you"}})
 	save(publisher, args{"ref": vpn.Ref, "url": publicName + "/sub2", "settings": args{"script": nil}})
 	if now := look(editor, vpn.Ref); now.Status != "ok" || now.Count != 2 || now.Hidden != nil {
 		t.Errorf("without the script: %+v", now)

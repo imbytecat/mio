@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net/url"
 	"slices"
 	"strings"
@@ -444,7 +445,7 @@ type saveSourceArg struct {
 	Name     string         `json:"name,omitempty" jsonschema:"在面板中显示的名称，可使用中文，新建时必填"`
 	Off      *bool          `json:"disabled,omitempty" jsonschema:"true 停用来源，使用该来源的配置暂不包含其节点。false 重新启用"`
 	URL      string         `json:"url,omitempty" jsonschema:"订阅链接，仅支持公网地址"`
-	Settings sourceSettings `json:"settings,omitzero" jsonschema:"来源的设置，对使用该来源的所有配置生效。未填写的保持不变，null 表示移除。interval、proxy、header、script 和 params 仅适用于订阅"`
+	Settings sourceSettings `json:"settings,omitzero" jsonschema:"来源的设置，对使用该来源的所有配置生效。未填写的保持不变，null 表示移除。interval、proxy、header、script、variables 和 secrets 仅适用于订阅"`
 	Add      []string       `json:"add_nodes,omitempty" jsonschema:"要添加的自建节点，每项为分享链接或 YAML 格式的节点"`
 	Change   []nodeEdit     `json:"change_nodes,omitempty" jsonschema:"要修改的节点，无需提供未修改的参数，例如密码。订阅中的节点仅支持停用或重新启用"`
 	Remove   []string       `json:"remove_nodes,omitempty" jsonschema:"要删除的自建节点的名称。先删除后添加，因此可同时添加同名节点进行替换"`
@@ -470,9 +471,9 @@ type savedEntry struct {
 type savedSource struct {
 	savedEntry
 	// Output is what a script writes on its console, for a dry run, and Missing
-	// the params it asks for and does not get.
+	// the variables it asks for and does not get.
 	Output  string   `json:"script_output,omitempty"`
-	Missing []string `json:"missing_params,omitempty"`
+	Missing []string `json:"missing_variables,omitempty"`
 }
 
 func (t *tools) saveSource(ctx context.Context, key auth.MCPKey, in saveSourceArg) (savedSource, error) {
@@ -522,8 +523,8 @@ func (t *tools) saveSource(ctx context.Context, key auth.MCPKey, in saveSourceAr
 	if err != nil {
 		return savedSource{}, err
 	}
-	for _, name := range ran.GetParams() {
-		if spec.Params[name] == "" {
+	for _, name := range ran.GetVariables() {
+		if spec.Variables[name].GetValue() == "" {
 			out.Missing = append(out.Missing, name)
 		}
 	}
@@ -610,7 +611,7 @@ func (in saveSourceArg) change(spec *v1.SourceSpec) error {
 	case spec.Kind == ownNodes && in.URL != "":
 		return fmt.Errorf("“%s”是自建节点，没有订阅链接", name)
 	case spec.Kind == ownNodes && in.Settings.downloads():
-		return fmt.Errorf("“%s”是自建节点，无需下载，不支持 interval、proxy、header、script 和 params 设置", name)
+		return fmt.Errorf("“%s”是自建节点，无需下载，不支持 interval、proxy、header、script、variables 和 secrets 设置", name)
 	case spec.Kind == subscription && len(in.Add)+len(in.Remove)+len(in.Order) > 0:
 		return fmt.Errorf("“%s”是订阅，不支持添加、删除或移动其中的节点。可通过 change_nodes 停用节点，或新建自建节点", name)
 	}
@@ -621,7 +622,8 @@ func (in saveSourceArg) change(spec *v1.SourceSpec) error {
 	if in.URL != "" {
 		if hostOf(in.URL) != hostOf(spec.Url) {
 			// They may have a password for the other one.
-			spec.Header, spec.Params = nil, nil
+			spec.Header = nil
+			maps.DeleteFunc(spec.Variables, func(_ string, v *v1.Variable) bool { return v.Secret })
 		}
 		spec.Url = in.URL
 	}
@@ -651,6 +653,9 @@ func (in saveSourceArg) change(spec *v1.SourceSpec) error {
 func nodesOf(spec *v1.SourceSpec) *v1.SourceSpec {
 	spec = proto.CloneOf(spec)
 	spec.Key, spec.Name, spec.IntervalSeconds, spec.Proxy = "", "", 0, ""
+	for _, v := range spec.Variables {
+		v.Secret = false
+	}
 	return spec
 }
 

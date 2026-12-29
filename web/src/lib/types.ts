@@ -77,10 +77,12 @@ export type SourceKind = 'subscription' | 'nodes'
 export type Settable = 'udp' | 'tfo' | 'mptcp' | 'skip-cert-verify' | 'support-x25519mlkem768'
 export type FlagMode = 'add' | 'remove'
 export type Rename = Fields<sources.Rename>
+/** A text for the script of a source. */
+export type Variable = Fields<sources.Variable>
 export type SourceSpec = Partial<
   Fields<
     sources.SourceSpec,
-    'key' | 'name' | 'kind' | 'flag' | 'set' | 'rename' | 'header' | 'intervalSeconds'
+    'key' | 'name' | 'kind' | 'flag' | 'set' | 'rename' | 'header' | 'variables' | 'intervalSeconds'
   >
 > & {
   /** The ID configs have it under. */
@@ -89,6 +91,7 @@ export type SourceSpec = Partial<
   kind: SourceKind
   header?: Record<string, string[]>
   interval?: number
+  variables?: Record<string, Variable>
   rename?: Rename[]
   flag?: FlagMode
   set?: Partial<Record<Settable, boolean>>

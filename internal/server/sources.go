@@ -3,7 +3,6 @@ package server
 import (
 	"context"
 	"log/slog"
-	"maps"
 	"strconv"
 	"strings"
 	"time"
@@ -52,7 +51,10 @@ func sourceSpec(in *v1.SourceSpec) (source.Spec, error) {
 	spec := source.Spec{
 		Key: in.Key, Name: in.Name, Kind: kind, Disabled: in.Disabled, URL: in.Url, Proxy: in.Proxy, Interval: int(in.IntervalSeconds), Nodes: in.Nodes,
 		Header: mapValues(in.Header, func(h *v1.HeaderValues) []string { return h.GetValues() }),
-		Script: in.Script, Params: maps.Clone(in.Params),
+		Script: in.Script,
+		Variables: mapValues(in.Variables, func(v *v1.Variable) source.Variable {
+			return source.Variable{Value: v.GetValue(), Secret: v.GetSecret()}
+		}),
 		Processing: node.Processing{
 			Filter: in.Filter, ExcludeFilter: in.ExcludeFilter, ExcludeType: in.ExcludeType,
 			Flag: flag, Prefix: in.Prefix, Suffix: in.Suffix, Set: in.Set,
@@ -68,9 +70,10 @@ func sourceSpecMessage(in source.Spec) *v1.SourceSpec {
 		Key: in.Key, Name: in.Name, Kind: sourceKinds[in.Kind], Disabled: in.Disabled, Url: in.URL, Proxy: in.Proxy, IntervalSeconds: int32(in.Interval), Nodes: in.Nodes,
 		Filter: in.Filter, ExcludeFilter: in.ExcludeFilter, ExcludeType: in.ExcludeType, Flag: flagModes[in.Flag],
 		Prefix: in.Prefix, Suffix: in.Suffix, Set: in.Set,
-		Header: mapValues(in.Header, func(values []string) *v1.HeaderValues { return &v1.HeaderValues{Values: values} }),
-		Script: in.Script, Params: in.Params,
-		Rename: mapSlice(in.Rename, func(r node.Rename) *v1.Rename { return &v1.Rename{Pattern: r.Pattern, Target: r.Target} }),
+		Header:    mapValues(in.Header, func(values []string) *v1.HeaderValues { return &v1.HeaderValues{Values: values} }),
+		Script:    in.Script,
+		Variables: mapValues(in.Variables, func(v source.Variable) *v1.Variable { return &v1.Variable{Value: v.Value, Secret: v.Secret} }),
+		Rename:    mapSlice(in.Rename, func(r node.Rename) *v1.Rename { return &v1.Rename{Pattern: r.Pattern, Target: r.Target} }),
 	}
 }
 
@@ -339,7 +342,7 @@ func scriptMessage(ran *library.Script) *v1.ScriptRun {
 	if ran == nil {
 		return nil
 	}
-	out := &v1.ScriptRun{Console: ran.Console, Params: ran.Params}
+	out := &v1.ScriptRun{Console: ran.Console, Variables: ran.Variables}
 	if ran.Error != nil {
 		out.Error, out.Line = ran.Error.Text, int32(ran.Error.Line)
 	}

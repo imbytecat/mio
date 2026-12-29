@@ -230,7 +230,7 @@ export function source(item: sources.Source): Source {
   if (spec.flag) out.flag = nameOf(sources.FlagMode, spec.flag)
   if (spec.rename.length) out.rename = spec.rename.map(fields)
   if (Object.keys(spec.header).length) out.header = mapValues(spec.header, (h) => h.values)
-  if (Object.keys(spec.params).length) out.params = spec.params
+  if (Object.keys(spec.variables).length) out.variables = mapValues(spec.variables, fields)
   if (Object.keys(spec.set).length) out.set = spec.set
   return out
 }

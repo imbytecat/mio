@@ -369,20 +369,23 @@ describe('the library form', () => {
     expect(parse(again.nodes!)).toEqual(parse(spec.nodes))
     expect(specOf(formOf(again))).toEqual(again)
     const url = 'https://a.example/x'
+    const username = { value: 'me', secret: false }
     const sub = { key: 'a', name: '机场', kind: 'subscription' as const, url }
     expect(specOf(formOf({ ...sub, interval: 86400 }))).toEqual({ ...sub, interval: 86400 })
     expect(specOf(formOf({ ...sub, interval: 3600 }))).toEqual(sub)
-    const scripted = { ...sub, script: 'function main() {}\n', params: { username: 'me' } }
+    const scripted = { ...sub, script: 'function main() {}\n', variables: { username } }
     expect(specOf(formOf(scripted))).toEqual(scripted)
   })
 
-  it('has params for as long as there is a script', () => {
-    const was = form({ url: 'https://a.example/x', script: 'main', params: { password: 'x' } })
+  it('has variables for as long as there is a script', () => {
+    const password = { value: ' ', secret: true }
+    const blank = { value: '', secret: false }
+    const was = form({ url: 'https://a.example/x', script: 'main', variables: { password } })
     const spec = (edit: Partial<SourceForm>) => specOf(edited(was, edit))
-    expect(spec({ params: { password: ' ', username: '' } }).params).toEqual({ password: ' ' })
-    expect(spec({ params: { password: '' } })).not.toHaveProperty('params')
+    expect(spec({ variables: { password, username: blank } }).variables).toEqual({ password })
+    expect(spec({ variables: { password: blank } })).not.toHaveProperty('variables')
     expect(spec({ script: ' \n' })).not.toHaveProperty('script')
-    expect(spec({ script: ' \n' })).not.toHaveProperty('params')
+    expect(spec({ script: ' \n' })).not.toHaveProperty('variables')
   })
 
   it('changes only the forced settings an edit names', () => {
@@ -453,7 +456,8 @@ describe('the library form', () => {
     expect(forcedText(full)).toBe('开启 UDP · 关闭 跳过证书验证 · 开启 REALITY 后量子密钥交换')
     expect(downloadText(full)).toBe('经 socks5://127.0.0.1:1080 · 2 个请求头')
     const names = ['username', 'password']
-    const scripted = form({ script: 'main', params: { username: 'me' } })
+    const variables = { username: { value: 'me', secret: false } }
+    const scripted = form({ script: 'main', variables })
     expect(scriptText(plain, names)).toBe('')
     expect(scriptText(scripted, names)).toBe('未填写 password')
     expect(scriptText(scripted, ['username'])).toBe('已设置')

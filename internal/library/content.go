@@ -64,10 +64,10 @@ type State struct {
 
 // Script is what whoever writes a script needs to know of it.
 type Script struct {
-	// Console has what it wrote there, and Params are the names of those it
+	// Console has what it wrote there, and Variables are the names of those it
 	// asked for.
-	Console string
-	Params  []string
+	Console   string
+	Variables []string
 	// Error is what is wrong with it, nil when it does what it is for.
 	Error *script.Error
 }
@@ -183,7 +183,7 @@ func (l *Library) nodes(ctx context.Context, spec source.Spec, from ...download.
 			r, err := l.readNodes(ctx, req, spec)
 			// What counts is how a script does with what there is now.
 			if spec.Script != "" && ran == nil {
-				ran = &Script{Console: r.Script.Console, Params: r.Script.Params}
+				ran = &Script{Console: r.Script.Console, Variables: r.Script.Variables}
 				errors.As(err, &ran.Error)
 			}
 			return r, err
@@ -284,7 +284,7 @@ func readCopy[T any](l *Library, req download.Request, way string, read func(bod
 func (l *Library) readNodes(ctx context.Context, req download.Request, spec source.Spec) (source.Reading, error) {
 	way := ""
 	if spec.Script != "" {
-		way = fmt.Sprintf(" %x", sha256.Sum256(fmt.Appendf(nil, "%q %q", spec.Script, spec.Params)))
+		way = fmt.Sprintf(" %x", sha256.Sum256(fmt.Appendf(nil, "%q %q", spec.Script, spec.Env())))
 	}
 	r, err := readCopy(l, req, way, func(body []byte) (source.Reading, int, error) {
 		r, err := spec.Read(ctx, body)

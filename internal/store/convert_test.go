@@ -51,7 +51,7 @@ func shape(of reflect.Type) string {
 func TestFormatCoversData(t *testing.T) {
 	kept := layout(t, open(t).db) + shape(reflect.TypeFor[source.Spec]()) + shape(reflect.TypeFor[ruleset.Spec]())
 	sum := sha256.Sum256([]byte(kept))
-	const of, want = 8, "cc4b6cde352aca47"
+	const of, want = 9, "bb150aa600266118"
 	if got := hex.EncodeToString(sum[:8]); format != of || got != want {
 		t.Errorf("the tables and specs are not those of format %d any more: add a conversion, then expect %q here", of, got)
 	}
@@ -205,6 +205,27 @@ func TestConvertOrder(t *testing.T) {
 		if !reflect.DeepEqual(got, had) {
 			t.Errorf("format %d: got %v, want %v", number, got, had)
 		}
+	}
+}
+
+// Before a text for a script was secret or not, agents got to see none. An update
+// does not change that.
+func TestConvertVariables(t *testing.T) {
+	s, err := Open(sample(t, 8, "database"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	got := map[string]source.Spec{}
+	for _, e := range must(Sources[source.Spec](s).List()) {
+		got[e.Spec.Name] = e.Spec
+	}
+	want := map[string]source.Variable{"username": {Value: "me", Secret: true}, "password": {Value: "p@ss 词", Secret: true}}
+	if vpn := got["VPN"]; !maps.Equal(vpn.Variables, want) || !strings.Contains(vpn.Script, "function main(") || vpn.URL == "" || vpn.Interval != 86400 {
+		t.Errorf("got %+v, want %v", vpn, want)
+	}
+	if airport := got["机场"]; airport.Variables != nil || airport.Header == nil {
+		t.Errorf("got %+v", airport)
 	}
 }
 

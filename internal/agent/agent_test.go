@@ -365,7 +365,7 @@ func TestSourceSettings(t *testing.T) {
 	}
 	const everything = `{"interval":7200,"filter":"香港","exclude-filter":"测试","exclude-type":"ss","flag":"add",` +
 		`"override":{"additional-prefix":"A ","additional-suffix":" B","proxy-name":[{"pattern":"a","target":"b"}],"udp":true,"tfo":false,"mptcp":true,` +
-		`"skip-cert-verify":false,"support-x25519mlkem768":true},"proxy":"http://proxy.example.com:7890","header":{"User-Agent":["clash.meta"]},"script":"function main() {}"}`
+		`"skip-cert-verify":false,"support-x25519mlkem768":true},"proxy":"http://proxy.example.com:7890","header":{"User-Agent":["clash.meta"]},"script":"function main() {}","variables":{"region":"US"}}`
 	spec := &v1.SourceSpec{Name: "机场", Url: "https://airport.example/sub"}
 	was := proto.CloneOf(spec)
 	if err := read(everything).change(spec); err != nil {
@@ -388,7 +388,7 @@ func TestSourceSettings(t *testing.T) {
 		spec.Prefix != "A " || len(spec.Set) != len(full.Set)-1 {
 		t.Errorf("left %v, %v", spec, err)
 	}
-	if err := read(`{"interval":null,"filter":null,"exclude-filter":null,"exclude-type":null,"flag":null,"proxy":null,"header":null,"script":null,"params":null,"override":{"additional-prefix":null,` +
+	if err := read(`{"interval":null,"filter":null,"exclude-filter":null,"exclude-type":null,"flag":null,"proxy":null,"header":null,"script":null,"variables":null,"secrets":null,"override":{"additional-prefix":null,` +
 		`"additional-suffix":null,"proxy-name":null,"udp":null,"tfo":null,"mptcp":null,"skip-cert-verify":null,"support-x25519mlkem768":null}}`).change(full); err != nil ||
 		!proto.Equal(full, was) {
 		t.Errorf("left %v, %v", full, err)
@@ -404,16 +404,34 @@ func TestSourceSettings(t *testing.T) {
 	if got := plain(settings); got != `{"header":{"User-Agent":["clash"]}}` || !slices.Equal(hidden, []string{"proxy", "header.Authorization"}) {
 		t.Errorf("tells %s, and %v is hidden", got, hidden)
 	}
-	// So may a script, and that is what its params are for.
-	spec = &v1.SourceSpec{Script: "function main() {}", Params: map[string]string{"user": "me", "password": "secret"}}
-	if settings, hidden = settingsOf(spec, false); plain(settings) != `{}` || !slices.Equal(hidden, []string{"script", "params.password", "params.user"}) {
+	// So may a script, and some of its variables are secret.
+	spec = &v1.SourceSpec{Script: "function main() {}", Variables: map[string]*v1.Variable{
+		"user": {Value: "me"}, "region": {Value: "US"}, "password": {Value: "secret", Secret: true}, "token": {Value: "1", Secret: true}}}
+	if settings, hidden = settingsOf(spec, false); plain(settings) != `{"variables":{"region":"US","user":"me"}}` || !slices.Equal(hidden, []string{"script", "secrets.password", "secrets.token"}) {
 		t.Errorf("tells %s, and %v is hidden", plain(settings), hidden)
 	}
-	if err := read(`{"params":{"user":null,"token":"1"}}`).change(spec); err != nil || !maps.Equal(spec.Params, map[string]string{"password": "secret", "token": "1"}) {
-		t.Errorf("params: %v, %v", spec.Params, err)
-	}
-	if err := read(`{"params":null}`).change(spec); err != nil || len(spec.Params) != 0 || spec.Script == "" {
-		t.Errorf("without params: %v, %v", spec, err)
+	for _, c := range []struct{ change, want string }{
+		{`{"variables":{"user":null,"port":"80"},"secrets":{"token":"2"}}`, "password=secret! port=80 region=US token=2!"},
+		// A secret is not told by calling it something else.
+		{`{"variables":{"password":null},"secrets":{"region":null}}`, "password=secret! port=80 region=US token=2!"},
+		{`{"variables":{"token":"3","region":null},"secrets":{"token":null,"region":"EU"}}`, "password=secret! port=80 region=EU! token=3"},
+		{`{"variables":null}`, "password=secret! region=EU!"},
+		{`{"variables":{"user":"me"},"secrets":null}`, "user=me"},
+	} {
+		if err := read(c.change).change(spec); err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, name := range slices.Sorted(maps.Keys(spec.Variables)) {
+			mark := ""
+			if spec.Variables[name].Secret {
+				mark = "!"
+			}
+			got = append(got, name+"="+spec.Variables[name].Value+mark)
+		}
+		if got := strings.Join(got, " "); got != c.want || spec.Script == "" {
+			t.Errorf("%s: %s, want %s", c.change, got, c.want)
+		}
 	}
 	spec = &v1.SourceSpec{Header: map[string]*v1.HeaderValues{"Authorization": {Values: []string{"secret"}}, "User-Agent": {Values: []string{"clash"}}}}
 	if err := read(`{"header":{"authorization":null,"X-Token":["1"]}}`).change(spec); err != nil || len(spec.Header) != 2 ||

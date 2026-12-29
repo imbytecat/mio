@@ -62,10 +62,16 @@ message SourceSpec {
   // Nobody gets its nodes for now, and a subscription is not downloaded.
   bool disabled = 16;
   // JavaScript that finds the nodes when the url has something else than a
-  // subscription. Its function main(content, params) returns them.
+  // subscription. Its function main(content, env) returns them.
   string script = 18;
-  // Texts for the script, such as a password. It gets them by their names.
-  map<string, string> params = 19;
+  // What the script finds in env, by their names.
+  map<string, Variable> variables = 19;
+}
+// A text for a script, such as a password.
+message Variable {
+  string value = 1;
+  // The panel hides its value, and agents are not told.
+  bool secret = 2;
 }
 message Source {
   string id = 1;
@@ -234,8 +240,8 @@ message PreviewSourceResponse {
 message ScriptRun {
   // What it wrote with console.log.
   string console = 1;
-  // The names of the params it asked for.
-  repeated string params = 2;
+  // The names of the variables it asked for.
+  repeated string variables = 2;
   // Why it gives no nodes, and the line where that is, 0 when it is not known.
   string error = 3;
   int32 line = 4;

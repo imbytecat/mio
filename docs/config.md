@@ -134,10 +134,10 @@ REALITY 节点无法连接时，服务器可能要求后量子密钥交换：Xra
 
 ### 解析脚本
 
-链接返回网页或接口数据而不是订阅时，可使用 JavaScript 从中提取节点。在面板中添加或编辑订阅时填写“解析脚本”，Agent 使用 `mio_save_source` 的 `script` 和 `params`。例如从网页的表格中提取 SOCKS5 节点：
+链接返回网页或接口数据而不是订阅时，可使用 JavaScript 从中提取节点。在面板中添加或编辑订阅时填写“解析脚本”，Agent 使用 `mio_save_source` 的 `script`、`variables` 和 `secrets`。例如从网页的表格中提取 SOCKS5 节点：
 
 ```js
-function main(content, params) {
+function main(content, env) {
   const nodes = []
   for (const [row] of content.matchAll(/<tr[\s\S]*?<\/tr>/g)) {
     const cells = row.match(/<td[\s\S]*?<\/td>/g) ?? []
@@ -149,8 +149,8 @@ function main(content, params) {
       type: 'socks5',
       server,
       port: Number(port),
-      username: params.username,
-      password: params.password,
+      username: env.username,
+      password: env.password,
     })
   }
   return nodes
@@ -161,7 +161,8 @@ function text(cell) {
 }
 ```
 
-- `content` 为下载的文本。`params` 为脚本参数，用于传入用户名、密码等不宜写在脚本中的文本，名称由脚本决定。脚本读取的参数自动显示在面板中，供用户填写，未填写的为 `undefined`。
+- `content` 为下载的文本。`env` 包含变量，用于传入用户名、密码等不宜写在脚本中的文本，名称由脚本决定。脚本读取的变量自动显示在面板中，供用户填写，未填写的为 `undefined`。
+- 变量默认保密，面板隐藏其值，Agent 仅可查看其名称。无需保密的变量可在面板中取消勾选“保密”。Agent 使用 `variables` 设置普通变量，使用 `secrets` 设置保密变量。
 - 返回节点列表，每一项为 Mihomo 格式的节点或分享链接。也可返回一段文本，格式与订阅相同。
 - 脚本不能访问网络和文件，运行时间不能超过 5 秒。调试时可使用 `console.log`，输出的内容显示在面板的“控制台输出”中。
 - 下载、更新、筛选和重命名与普通订阅相同。脚本出错或未返回节点时，继续使用上次获取的节点。

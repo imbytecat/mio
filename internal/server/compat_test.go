@@ -169,7 +169,7 @@ func makeSample(t *testing.T, dir string) {
 `}).Id
 	broken := f.source(&v1.SourceSpec{Name: "打不开的机场", Kind: subscription, Url: "http://127.0.0.1:9/sub", Proxy: "socks5://127.0.0.1:9"}).Id
 	vpn := f.source(&v1.SourceSpec{Name: "VPN", Kind: subscription, Url: publicName + "/servers", IntervalSeconds: 86400,
-		Script: findServers, Params: map[string]string{"username": "me", "password": "p@ss 词"}}).Id
+		Script: findServers, Variables: map[string]*v1.Variable{"username": {Value: "me"}, "password": {Value: "p@ss 词", Secret: true}}}).Id
 	spare := f.source(&v1.SourceSpec{Name: "备用节点", Kind: nodes, Nodes: "- {name: 备用, type: socks5, server: spare.example.net, port: 1080}\n"})
 	off := proto.CloneOf(spare.Spec)
 	off.Disabled = true

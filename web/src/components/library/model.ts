@@ -14,7 +14,15 @@ import { ensureMap, findKeyed, keyedItems, mapOf, seqOf, setOff } from '@/lib/co
 import { callProblems, newID, siteOf, type Called } from '@/lib/ident'
 import { isHTTP } from '@/lib/library'
 import { removeProviderUse, renameProviders, replaceOutbound } from '@/lib/refs'
-import type { FlagMode, Rename, Settable, Source, SourceKind, SourceSpec } from '@/lib/types'
+import type {
+  FlagMode,
+  Rename,
+  Settable,
+  Source,
+  SourceKind,
+  SourceSpec,
+  Variable,
+} from '@/lib/types'
 import { uniqueName } from '@/lib/utils'
 import { originsOf, type Shared } from '@/lib/yaml/anchors'
 import { addBelow, below, takeFrom } from '@/lib/yaml/comments'
@@ -454,9 +462,9 @@ export interface SourceForm extends Processing, Called {
   /** "Name: value" lines. */
   headers: string
   proxy: string
-  /** Finds the nodes in what is no subscription, with the texts in `params`. */
+  /** Finds the nodes in what is no subscription. It knows the `variables` by their names. */
   script: string
-  params: Record<string, string>
+  variables: Record<string, Variable>
   nodes: SetNode[]
   /** '' leaves flags as they are. */
   flag: FlagMode | ''
@@ -472,7 +480,7 @@ export const formOf = (src: SourceSpec): SourceForm => ({
   headers: formatHeaders(src.header),
   proxy: src.proxy ?? '',
   script: src.script ?? '',
-  params: src.params ?? {},
+  variables: src.variables ?? {},
   nodes: readNodes(src.nodes ?? ''),
   filter: src.filter ?? '',
   excludeFilter: src.excludeFilter ?? '',
@@ -539,8 +547,8 @@ export function specOf(f: SourceForm): SourceSpec {
     if (f.interval) spec.interval = Number(f.interval)
     if (f.script.trim()) {
       spec.script = f.script
-      const params = Object.entries(f.params).filter(([, value]) => value)
-      if (params.length > 0) spec.params = Object.fromEntries(params)
+      const variables = Object.entries(f.variables).filter(([, { value }]) => value)
+      if (variables.length > 0) spec.variables = Object.fromEntries(variables)
     }
   } else {
     spec.nodes = writeNodes(f.nodes)
@@ -623,9 +631,9 @@ export const forcedText = ({ set }: Processing): string =>
     ),
   )
 
-/** What is set of a script, which may still need some of its params. */
-export const scriptText = ({ script, params }: SourceForm, names: string[]): string => {
-  const missing = names.filter((name) => !params[name])
+/** What is set of a script, which may still need some of its variables. */
+export const scriptText = ({ script, variables }: SourceForm, names: string[]): string => {
+  const missing = names.filter((name) => !variables[name]?.value)
   if (!script.trim()) return ''
   return missing.length > 0 ? `未填写 ${missing.join('、')}` : '已设置'
 }

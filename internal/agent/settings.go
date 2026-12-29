@@ -76,7 +76,8 @@ type sourceSettings struct {
 	Proxy         given[string]              `json:"proxy,omitzero" jsonschema:"Mio 下载订阅时使用的代理，例如 http://proxy.example.com:7890，仅支持公网地址"`
 	Header        given[map[string][]string] `json:"header,omitzero" jsonschema:"下载订阅时的请求头，例如 {User-Agent: [clash.meta]}。未填写的请求头保持不变，null 表示移除"`
 	Script        given[string]              `json:"script,omitzero" jsonschema:"解析脚本。url 返回网页或接口数据而不是订阅时，使用 JavaScript 从中提取节点，格式见 mio_config_guide"`
-	Params        given[map[string]*string]  `json:"params,omitzero" jsonschema:"解析脚本的参数，例如 {username: name}。未填写的参数保持不变，null 表示移除。密码可由用户在面板中填写"`
+	Variables     given[map[string]*string]  `json:"variables,omitzero" jsonschema:"解析脚本通过 env 读取的变量，例如 {region: US}。未填写的变量保持不变，null 表示移除"`
+	Secrets       given[map[string]*string]  `json:"secrets,omitzero" jsonschema:"解析脚本通过 env 读取的保密变量，例如 {password: xxx}，保存后不再返回其值。可由用户在面板中填写"`
 }
 
 type nodeOverride struct {
@@ -107,8 +108,8 @@ var flags = map[string]v1.FlagMode{
 }
 
 // settingsOf are the settings of a source, and the names of those that nobody
-// is told: a proxy or a header may have a password in it, and the params of a
-// script are there for one. The script itself is for those who get to see the
+// is told: a proxy or a header may have a password in it, and some variables of
+// a script are secret. The script itself is for those who get to see the
 // passwords of nodes.
 func settingsOf(spec *v1.SourceSpec, passwords bool) (out sourceSettings, hidden []string) {
 	out = sourceSettings{
@@ -146,15 +147,21 @@ func settingsOf(spec *v1.SourceSpec, passwords bool) (out sourceSettings, hidden
 	case spec.Script != "":
 		hidden = append(hidden, "script")
 	}
-	for _, name := range slices.Sorted(maps.Keys(spec.Params)) {
-		hidden = append(hidden, "params."+name)
+	told := map[string]*string{}
+	for _, name := range slices.Sorted(maps.Keys(spec.Variables)) {
+		if v := spec.Variables[name]; v.Secret {
+			hidden = append(hidden, "secrets."+name)
+		} else {
+			told[name] = &v.Value
+		}
 	}
+	out.Variables = given[map[string]*string]{len(told) > 0, told}
 	return out, hidden
 }
 
 // downloads reports whether there is any for the download of a source.
 func (s sourceSettings) downloads() bool {
-	return s.Interval.set || s.Proxy.set || s.Header.set || s.Script.set || s.Params.set
+	return s.Interval.set || s.Proxy.set || s.Header.set || s.Script.set || s.Variables.set || s.Secrets.set
 }
 
 // change gives a source the settings that are not left out.
@@ -205,15 +212,25 @@ func (s sourceSettings) change(spec *v1.SourceSpec) error {
 		spec.Header = header
 	}
 	spec.Script = s.Script.or(spec.Script)
-	params := map[string]string{}
-	if !s.Params.set || s.Params.value != nil {
-		maps.Copy(params, spec.Params)
+	if spec.Variables == nil {
+		spec.Variables = map[string]*v1.Variable{}
 	}
-	for name, value := range s.Params.value {
-		if delete(params, name); value != nil {
-			params[name] = *value
+	setVariables(spec.Variables, s.Variables, false)
+	setVariables(spec.Variables, s.Secrets, true)
+	return nil
+}
+
+// setVariables changes those of a script that are secret, or those that are not.
+// With a value, one of the others becomes one of these.
+func setVariables(all map[string]*v1.Variable, to given[map[string]*string], secret bool) {
+	if to.set && to.value == nil {
+		maps.DeleteFunc(all, func(_ string, v *v1.Variable) bool { return v.Secret == secret })
+	}
+	for name, value := range to.value {
+		if value != nil {
+			all[name] = &v1.Variable{Value: *value, Secret: secret}
+		} else if all[name].GetSecret() == secret {
+			delete(all, name)
 		}
 	}
-	spec.Params = params
-	return nil
 }

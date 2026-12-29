@@ -113,6 +113,13 @@ CREATE UNIQUE INDEX rulesets_name ON rulesets(spec ->> 'name');
 	// A source can have a script, and texts for it. There is nothing to convert,
 	// but a Mio from before would lose them.
 	func(*sql.Tx) error { return nil },
+	// Agents get to see these texts, but for secret ones. They saw none so far, so
+	// all there are become secret.
+	statements(`
+UPDATE sources SET spec = json_set(json_remove(spec, '$.params'), '$.variables', json((
+  SELECT json_group_object(key, json_object('value', value, 'secret', json('true'))) FROM json_each(spec, '$.params')
+))) WHERE spec -> '$.params' IS NOT NULL;
+`),
 }
 
 func statements(text string) func(*sql.Tx) error {

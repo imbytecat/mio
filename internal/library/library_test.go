@@ -540,10 +540,10 @@ func TestScripts(t *testing.T) {
 	}
 	spec.Script = fmt.Sprintf(find, "li")
 	st, _ := look()
-	if st.Count != 2 || st.Format != "解析脚本" || st.Script == nil || st.Script.Error != nil || st.Script.Console != "<li>hk<li>us\n" || !slices.Equal(st.Script.Params, []string{"password"}) {
+	if st.Count != 2 || st.Format != "解析脚本" || st.Script == nil || st.Script.Error != nil || st.Script.Console != "<li>hk<li>us\n" || !slices.Equal(st.Script.Variables, []string{"password"}) {
 		t.Errorf("a script that asks for a password: %+v", st)
 	}
-	spec.Params = map[string]string{"password": "secret"}
+	spec.Variables = map[string]source.Variable{"password": {Value: "secret", Secret: true}}
 	src := addSource(t, l, spec)
 	nodes := func() (State, string) {
 		st, outcomes, _ := l.Nodes(src)
@@ -558,7 +558,7 @@ func TestScripts(t *testing.T) {
 	}
 	config := l.config(t, "proxy-providers: {vpn: {type: http, url: '"+source.Ref(src.ID)+"'}}\n")
 	was := l.Fingerprint(config)
-	id, spec.Params = src.ID, map[string]string{"password": "other"}
+	id, spec.Variables = src.ID, map[string]source.Variable{"password": {Value: "other", Secret: true}}
 	src = must[*Source](t)(l.Sources.Update(t.Context(), src.ID, src.Rev, spec))
 	if st, has := nodes(); st.Status != Current || has != "hk other, us other" || e.since() != "" || l.Fingerprint(config) == was {
 		t.Errorf("another password: %+v, %s", st, has)

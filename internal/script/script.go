@@ -1,6 +1,6 @@
 // Package script runs the JavaScript that finds nodes in what an address has
 // instead of a subscription. A script has a function main, which gets the
-// content and some texts, such as a password, and returns the nodes. It reaches
+// content and variables, such as a password, and returns the nodes. It reaches
 // nothing else, be it a file or another address, and is stopped when it takes
 // too long or too much memory.
 //
@@ -33,9 +33,9 @@ const (
 	// maxMemory is what it can take while it runs.
 	maxMemory = 128 << 20
 	// Of what it says besides, this much is kept.
-	maxConsole = 64 << 10
-	maxParams  = 50
-	maxText    = 300
+	maxConsole   = 64 << 10
+	maxVariables = 50
+	maxText      = 300
 )
 
 // maxTime is how long it can run.
@@ -70,8 +70,8 @@ type Output struct {
 	Body []byte
 	// Console has what the script wrote there, each on a line of its own.
 	Console string
-	// Params are the names of the texts it asked for.
-	Params []string
+	// Variables are the names of those it asked for.
+	Variables []string
 }
 
 // Check fails for a script that cannot run.
@@ -83,16 +83,16 @@ func Check(code string) error {
 // Run has the main function of a script read what was downloaded, as the text a
 // browser would take it for. It stops when ctx ends, with the error of that. The
 // output also tells what there was before it failed.
-func Run(ctx context.Context, code string, content []byte, params map[string]string) (Output, error) {
+func Run(ctx context.Context, code string, content []byte, env map[string]string) (Output, error) {
 	text := strings.ToValidUTF8(strings.TrimPrefix(string(content), "\ufeff"), "\ufffd")
-	return run(ctx, code, &text, params)
+	return run(ctx, code, &text, env)
 }
 
 // alone has one script run after the other, so that they take the memory of one.
 var alone sync.Mutex
 
 // run starts a script, and calls its main function when there is a content.
-func run(awaited context.Context, code string, content *string, params map[string]string) (out Output, err error) {
+func run(awaited context.Context, code string, content *string, env map[string]string) (out Output, err error) {
 	if len(code) > maxCode {
 		return out, &Error{Text: fmt.Sprintf("解析脚本不能超过 %d KB", maxCode>>10)}
 	}
@@ -109,7 +109,7 @@ func run(awaited context.Context, code string, content *string, params map[strin
 		if err != nil {
 			return err
 		}
-		given, err := out.listen(rt, params)
+		given, err := out.listen(rt, env)
 		if err != nil {
 			return err
 		}
@@ -158,13 +158,13 @@ func own(name, code string) *moejs.Script {
 	return s
 }
 
-// listen makes a runtime ready for a script, and gives the params for its main
+// listen makes a runtime ready for a script, and gives the variables for its main
 // function.
-func (o *Output) listen(rt *moejs.Runtime, params map[string]string) (moejs.Value, error) {
-	if params == nil {
-		params = map[string]string{}
+func (o *Output) listen(rt *moejs.Runtime, env map[string]string) (moejs.Value, error) {
+	if env == nil {
+		env = map[string]string{}
 	}
-	given, err := rt.FromGo(params)
+	given, err := rt.FromGo(env)
 	if err != nil {
 		return given, err
 	}
@@ -197,8 +197,8 @@ func (o *Output) write(line string) {
 }
 
 func (o *Output) ask(name string) {
-	if name != "" && utf8.RuneCountInString(name) <= 64 && len(o.Params) < maxParams && !slices.Contains(o.Params, name) {
-		o.Params = append(o.Params, name)
+	if name != "" && utf8.RuneCountInString(name) <= 64 && len(o.Variables) < maxVariables && !slices.Contains(o.Variables, name) {
+		o.Variables = append(o.Variables, name)
 	}
 }
 

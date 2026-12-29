@@ -69,13 +69,20 @@ type Spec struct {
 	Outside      bool `json:"outside,omitempty"`
 	ProxyOutside bool `json:"proxyOutside,omitempty"`
 	// Script finds the nodes in a download that is no subscription, see package
-	// script. Params are the texts it gets besides, such as a password.
-	Script string            `json:"script,omitempty"`
-	Params map[string]string `json:"params,omitempty"`
+	// script. It knows the Variables by their names.
+	Script    string              `json:"script,omitempty"`
+	Variables map[string]Variable `json:"variables,omitempty"`
 	// Nodes written by hand: a YAML list of proxy mappings, kept as written.
 	Nodes string `json:"nodes,omitempty"`
 	// What happens to them, but for a dialer: outbounds are a profile's.
 	node.Processing
+}
+
+// Variable is a text for a script, such as a password.
+type Variable struct {
+	Value string `json:"value"`
+	// Secret is for one that agents are not told.
+	Secret bool `json:"secret,omitempty"`
 }
 
 // DefaultInterval is how often a subscription is downloaded when its spec
@@ -111,9 +118,18 @@ func (s *Spec) Clean() {
 	}
 	// Errors count the lines of a script, so it stays as it is.
 	if strings.TrimSpace(s.Script) == "" {
-		s.Script, s.Params = "", nil
+		s.Script, s.Variables = "", nil
 	}
-	maps.DeleteFunc(s.Params, func(_, value string) bool { return value == "" })
+	maps.DeleteFunc(s.Variables, func(_ string, v Variable) bool { return v.Value == "" })
+}
+
+// Env has the variables as the script gets them.
+func (s Spec) Env() map[string]string {
+	env := make(map[string]string, len(s.Variables))
+	for name, v := range s.Variables {
+		env[name] = v.Value
+	}
+	return env
 }
 
 // Keyed is the spec with an ID, and which one that is. When it has none, it gets
@@ -254,7 +270,7 @@ func (s Spec) Same(o Spec) bool {
 	}
 	switch s.Kind {
 	case Subscription:
-		if s.URL != o.URL || !maps.EqualFunc(s.Header, o.Header, slices.Equal) || s.Script != o.Script || !maps.Equal(s.Params, o.Params) {
+		if s.URL != o.URL || !maps.EqualFunc(s.Header, o.Header, slices.Equal) || s.Script != o.Script || !maps.Equal(s.Env(), o.Env()) {
 			return false
 		}
 	case Nodes:
@@ -297,7 +313,7 @@ func (s Spec) Read(ctx context.Context, body []byte) (r Reading, err error) {
 		}
 		return r, err
 	}
-	if r.Script, err = script.Run(ctx, s.Script, body, s.Params); err != nil {
+	if r.Script, err = script.Run(ctx, s.Script, body, s.Env()); err != nil {
 		return r, err
 	}
 	r.Result, err = node.ParseScripted(r.Script.Body)

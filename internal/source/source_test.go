@@ -137,9 +137,9 @@ const (
 )
 
 func TestScripts(t *testing.T) {
-	spec := Spec{Kind: Subscription, URL: "https://a.example", Script: fromList, Params: map[string]string{"username": "me", "password": " "}}
+	spec := Spec{Kind: Subscription, URL: "https://a.example", Script: fromList, Variables: map[string]Variable{"username": {Value: "me"}, "password": {" ", true}}}
 	r, err := spec.Read(t.Context(), []byte(serverList))
-	if err != nil || len(r.Nodes) != 2 || r.Format.Label() != "解析脚本" || r.Script.Console != "104\n" || !slices.Equal(r.Script.Params, []string{"username", "password"}) {
+	if err != nil || len(r.Nodes) != 2 || r.Format.Label() != "解析脚本" || r.Script.Console != "104\n" || !slices.Equal(r.Script.Variables, []string{"username", "password"}) {
 		t.Fatalf("%+v %v", r, err)
 	}
 	if want := (node.Node{"name": "Hong Kong", "type": "socks5", "server": "hk.example", "port": 1080, "username": "me", "password": " "}); !reflect.DeepEqual(r.Nodes[0], want) {
@@ -168,8 +168,11 @@ func TestScripts(t *testing.T) {
 		t.Errorf("%+v", err)
 	}
 	other := spec
-	if other.Params = map[string]string{"username": "you", "password": " "}; spec.Same(other) {
+	if other.Variables = map[string]Variable{"username": {Value: "you"}, "password": {" ", true}}; spec.Same(other) {
 		t.Error("the same for another user")
+	}
+	if other.Variables = map[string]Variable{"username": {"me", true}, "password": {" ", true}}; !spec.Same(other) {
+		t.Error("not the same for a user nobody is told")
 	}
 	if other = spec; !spec.Same(other) {
 		t.Error("not the same as itself")
@@ -180,17 +183,17 @@ func TestScripts(t *testing.T) {
 
 	// Lines count from the first one there is.
 	spec.Script = "\n\n" + fromList + "\n"
-	spec.Params["password"] = ""
-	if spec.Clean(); spec.Script != "\n\n"+fromList+"\n" || len(spec.Params) != 1 {
-		t.Errorf("cleaned: %q %v", spec.Script, spec.Params)
+	spec.Variables["password"] = Variable{"", true}
+	if spec.Clean(); spec.Script != "\n\n"+fromList+"\n" || len(spec.Variables) != 1 {
+		t.Errorf("cleaned: %q %v", spec.Script, spec.Variables)
 	}
 	spec.Script = " \n"
-	if spec.Clean(); spec.Script != "" || spec.Params != nil {
-		t.Errorf("without a script: %q %v", spec.Script, spec.Params)
+	if spec.Clean(); spec.Script != "" || spec.Variables != nil {
+		t.Errorf("without a script: %q %v", spec.Script, spec.Variables)
 	}
-	spec.Kind, spec.Script, spec.Params = Nodes, fromList, map[string]string{"username": "me"}
-	if spec.Clean(); spec.Script != "" || spec.Params != nil {
-		t.Errorf("nodes by hand: %q %v", spec.Script, spec.Params)
+	spec.Kind, spec.Script, spec.Variables = Nodes, fromList, map[string]Variable{"username": {Value: "me"}}
+	if spec.Clean(); spec.Script != "" || spec.Variables != nil {
+		t.Errorf("nodes by hand: %q %v", spec.Script, spec.Variables)
 	}
 }
 
@@ -210,7 +213,7 @@ func TestGuideScript(t *testing.T) {
 </tr>
 <tr><td colspan="3">Europe</td></tr>
 </table>`
-	spec := Spec{Kind: Subscription, URL: "https://a.example", Script: code, Params: map[string]string{"username": "me", "password": "x"}}
+	spec := Spec{Kind: Subscription, URL: "https://a.example", Script: code, Variables: map[string]Variable{"username": {Value: "me"}, "password": {"x", true}}}
 	r, err := spec.Read(t.Context(), []byte(page))
 	if want := []node.Node{{"name": "Hong Kong", "type": "socks5", "server": "hk.example", "port": 1080, "username": "me", "password": "x"}}; err != nil || !reflect.DeepEqual(r.Nodes, want) {
 		t.Errorf("%v %v, want %v", r.Nodes, err, want)
