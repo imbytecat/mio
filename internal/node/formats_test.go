@@ -228,7 +228,6 @@ SSR = ShadowsocksR,ssr.example.com,8389,aes-256-cfb,"pw",protocol=auth_aes128_md
 VMess = vmess,vm.example.com,443,auto,"` + testUUID + `",transport=ws,path=/ws,host=cdn.example.com,over-tls=true,tls-name=cdn.example.com,skip-cert-verify=false,alterId=0,udp=true
 VMess HTTP = vmess,vh.example.com,80,aes-128-gcm,"` + testUUID + `",transport=http,path=/p,host=a.example.com,alterId=0
 VLESS Reality = VLESS,vl.example.com,443,"` + testUUID + `",transport=tcp,flow=xtls-rprx-vision,over-tls=true,sni=www.example.org,public-key="` + realityKey + `",short-id=` + realitySID + `,udp=true,tls-profile=safari-ios18
-VLESS Reality PQ = VLESS,vq.example.com,443,"` + testUUID + `",transport=tcp,over-tls=true,sni=www.example.org,public-key="` + realityKey + `",tls-profile=chrome147
 VLESS gRPC = VLESS,vg.example.com,443,"` + testUUID + `",transport=grpc,service-name=gsvc,over-tls=true,sni=vg.example.com
 Trojan = Trojan,tj.example.com,443,"trojanpass",transport=ws,path=/tj,host=cdn.example.com,sni=tj.example.com,skip-cert-verify=true,udp=true,tls-cert-sha256=` + certSHA256 + `
 Hysteria2 = Hysteria2,hy.example.com,443,"hy2pass",sni=hy.example.com,skip-cert-verify=true,salamander-password=obfspw,server-ports="20000:20100",hop-interval=30,download-bandwidth=100,fast-open=true,tls-profile=default
@@ -250,7 +249,7 @@ func TestLoon(t *testing.T) {
 		t.Fatalf("%v %v", r.Format, err)
 	}
 	nodes := nodesByName(t, r.Nodes)
-	if len(r.Nodes) != 15 {
+	if len(r.Nodes) != 14 {
 		t.Errorf("%d nodes: %v", len(r.Nodes), keys(nodes))
 	}
 	expect(t, nodes, "SS", map[string]string{"type": "ss", "cipher": "aes-128-gcm", "password": "pw==", "plugin": "obfs",
@@ -263,8 +262,7 @@ func TestLoon(t *testing.T) {
 		"ws-opts.headers.Host": "cdn.example.com", "tls": "true", "servername": "cdn.example.com", "udp": "true"})
 	expect(t, nodes, "VMess HTTP", map[string]string{"network": "http", "http-opts.path": `["/p"]`, "http-opts.headers.Host": `["a.example.com"]`, "tls": "<none>"})
 	expect(t, nodes, "VLESS Reality", map[string]string{"type": "vless", "flow": "xtls-rprx-vision", "tls": "true", "servername": "www.example.org",
-		"reality-opts": `{"public-key":"` + realityKey + `","short-id":"` + realitySID + `"}`, "udp": "true", "client-fingerprint": "safari"})
-	expect(t, nodes, "VLESS Reality PQ", map[string]string{"reality-opts": `{"public-key":"` + realityKey + `","support-x25519mlkem768":true}`, "client-fingerprint": "chrome"})
+		"reality-opts.public-key": realityKey, "reality-opts.short-id": realitySID, "udp": "true", "client-fingerprint": "safari"})
 	expect(t, nodes, "VLESS gRPC", map[string]string{"network": "grpc", "grpc-opts.grpc-service-name": "gsvc"})
 	expect(t, nodes, "Trojan", map[string]string{"type": "trojan", "password": "trojanpass", "network": "ws", "ws-opts.headers.Host": "cdn.example.com",
 		"sni": "tj.example.com", "skip-cert-verify": "true", "fingerprint": certSHA256, "udp": "true"})

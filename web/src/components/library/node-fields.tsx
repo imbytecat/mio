@@ -161,9 +161,6 @@ export function NodeFields({
     optionOf(options, str(read(key)))?.value ?? str(read(key))
   const network = chosen('network', TRANSPORTS) || 'tcp'
   const tls = !supportsTLS(type) || bool(read('tls'))
-  const mlkem = `reality-opts.${MLKEM.key}`
-  const imitatesOther =
-    bool(read(mlkem)) && !['', 'chrome'].includes(str(read('client-fingerprint')).toLowerCase())
   const cipher = chosen('cipher', ENCRYPTIONS)
   // Stash has a switch for it.
   const disguise = chosen('protocol', DISGUISES) || (bool(read('quic')) ? 'quic' : 'https')
@@ -216,7 +213,7 @@ export function NodeFields({
               {control('reality-opts.public-key', 'REALITY 公钥', '不使用 REALITY 时留空')}
               {control('reality-opts.short-id', 'REALITY Short ID')}
               {isMap(read('reality-opts')) &&
-                toggle(MLKEM.label, [mlkem], imitatesOther ? MLKEM.otherBrowser : MLKEM.hint)}
+                toggle(MLKEM.label, [`reality-opts.${MLKEM.key}`], MLKEM.hint)}
             </>
           )}
         </>

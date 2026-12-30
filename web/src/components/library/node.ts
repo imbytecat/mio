@@ -149,8 +149,6 @@ export const MLKEM = {
   key: 'support-x25519mlkem768',
   label: 'REALITY 后量子密钥交换',
   hint: 'Xray 26.9 起的服务端须开启，节点无法连接时可尝试开启',
-  /** Of the browsers to imitate, Chrome is the one that has it in every version of Mihomo. */
-  otherBrowser: '部分客户端指纹不支持，仍无法连接时请改用 chrome',
 } as const
 
 /** What a WireGuard node cannot do without. */

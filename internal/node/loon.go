@@ -63,12 +63,10 @@ func parseLoon(pl proxyLine) (Node, error) {
 }
 
 // loonTLS is lineTLS where a public key means REALITY, which needs TLS, and a
-// node may pass for a browser. Only the latest of them have the key exchange of
-// MLKEM.
+// node may pass for a browser.
 func loonTLS(f *fields, on bool) tlsSpec {
 	t := lineTLS(f, on)
 	t.on, t.utls = t.on || t.publicKey != "", loonBrowser(f)
-	t.mlkem = oneOf("chrome147 safari-ios-26", strings.ToLower(f.str("tls-profile")))
 	return t
 }
 

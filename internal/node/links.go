@@ -15,7 +15,8 @@ import (
 // Share links have no common standard. Most look like
 // `scheme://user@host:port?settings#name`, and every app adds settings of its
 // own. One nobody here knows is left out; one that is known and cannot be
-// followed keeps the node out, with the reason.
+// followed keeps the node out, with the reason. What a link does not say is up
+// to Mihomo's defaults, not to guesses.
 
 // linkReaders read the links of each scheme.
 var linkReaders = map[string]func(link) (Node, error){
@@ -338,7 +339,7 @@ func (l link) tls(typ string, on bool, browser, host string) tlsSpec {
 	t := tlsSpec{on: on, sni: cmp.Or(f.str("sni", "peer"), hostName(host)), publicKey: f.str("pbk"), shortID: f.str("sid"),
 		insecure: f.on("allowinsecure", "allow-insecure", "insecure", "skip-cert-verify") || f.off("verify-cert"),
 		pin:      f.str("pcs", "pinsha256", "hpkp"),
-		mlkem:    l.mlkem()}
+		mlkem:    f.on(MLKEM)}
 	// Apps write these for protocols that have no use for them, too.
 	if style.alpn {
 		t.alpn = f.list(",", "alpn")
@@ -359,17 +360,6 @@ func (l link) tls(typ string, on bool, browser, host string) tlsSpec {
 		t.err = errors.New("缺少 REALITY 公钥（pbk）")
 	}
 	return t
-}
-
-// mlkem says whether the server knows the key exchange of MLKEM. Few links do,
-// but some have what only came later: Xray signs with ML-DSA-65 since 25.7.26
-// and has the encryption of VLESS since 25.9.5, Mihomo since 1.19.13.
-func (l link) mlkem() bool {
-	f := l.settings
-	if f.has(MLKEM) {
-		return f.on(MLKEM)
-	}
-	return f.has("pqv") || isVLESSEncryption(f.str("encryption"))
 }
 
 // echOptions reads Xray's setting for Encrypted Client Hello: the config, or
@@ -479,7 +469,7 @@ func (l link) transport(kind, header, host, path string) transport {
 			t.fastOpen, t.earlyData = t.earlyData > 0, 0
 		}
 	case "xhttp":
-		t.xhttp, t.err = xhttpOptions(f.str("mode"), f.str("extra"), l.mlkem())
+		t.xhttp, t.err = xhttpOptions(f.str("mode"), f.str("extra"))
 	case "mkcp":
 		// v2rayN has the seed where others have their path.
 		t.mkcp, t.err = l.mkcp(header, cmp.Or(f.str("seed"), path))
@@ -576,9 +566,8 @@ var xmuxKeys = map[string]string{
 }
 
 // xhttpOptions reads the settings of XHTTP besides path and host: its mode,
-// and the JSON that Xray keeps all others in. mlkem is what is known of the
-// server.
-func xhttpOptions(mode, extra string, mlkem bool) (Node, error) {
+// and the JSON that Xray keeps all others in.
+func xhttpOptions(mode, extra string) (Node, error) {
 	o := Node{}
 	set(o, "mode", mode)
 	if extra == "" {
@@ -590,7 +579,7 @@ func xhttpOptions(mode, extra string, mlkem bool) (Node, error) {
 	}
 	xhttpExtra(m, o)
 	if d, ok := m["downloadSettings"].(map[string]any); ok {
-		down, err := xhttpDownload(d, mlkem)
+		down, err := xhttpDownload(d)
 		if err != nil {
 			return nil, err
 		}
@@ -613,9 +602,9 @@ func xhttpExtra(m map[string]any, o Node) {
 	}
 }
 
-// xhttpDownload reads where the other direction comes from. That is another
-// address, with the same server behind it.
-func xhttpDownload(m map[string]any, mlkem bool) (Node, error) {
+// xhttpDownload reads where the other direction comes from, when that is not
+// the same server.
+func xhttpDownload(m map[string]any) (Node, error) {
 	f := newFields(m)
 	o := Node{}
 	set(o, "server", stripBrackets(f.str("address")))
@@ -624,8 +613,7 @@ func xhttpDownload(m map[string]any, mlkem bool) (Node, error) {
 	if security == "tls" || security == "reality" {
 		s := f.sub(security + "Settings")
 		t := tlsSpec{on: true, sni: s.str("serverName"), insecure: s.on("allowInsecure"), alpn: s.list(",", "alpn"),
-			utls: s.str("fingerprint"), publicKey: s.str("publicKey", "password"), shortID: s.str("shortId"),
-			mlkem: mlkem || s.has("mldsa65Verify")}
+			utls: s.str("fingerprint"), publicKey: s.str("publicKey", "password"), shortID: s.str("shortId")}
 		if err := t.write(o, "vless"); err != nil {
 			return nil, err
 		}

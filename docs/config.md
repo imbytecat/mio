@@ -130,12 +130,7 @@ sub-rules:
 
 节点名称可像策略组一样用作规则的策略和策略组的成员。节点重名时，后续节点自动添加序号，例如 `香港 01 (2)`。
 
-REALITY 节点无法连接时，服务器可能要求后量子密钥交换：Xray 26.9 及更高版本要求启用，低于 Xray 25.5 或 sing-box 1.12 的版本不支持。节点链接使用 VLESS Encryption 或 ML-DSA-65 时自动启用，其他链接和订阅未声明时不启用。启用方式：
-
-- 来源的所有节点：在节点库中编辑该来源，将“连接参数”中的“REALITY 后量子密钥交换”设为“全部开启”。Agent 使用 `mio_save_source` 将 `override` 中的 `support-x25519mlkem768` 设为 true。
-- 自建节点：编辑该节点，开启“REALITY 后量子密钥交换”，对应 `reality-opts` 中的 `support-x25519mlkem768`。
-
-启用后仍无法连接时，将客户端指纹（`client-fingerprint`）改为 `chrome`，其他指纹不一定支持。
+REALITY 节点无法连接时，服务器可能要求后量子密钥交换：Xray 26.9 及更高版本要求启用，低于 Xray 25.5 或 sing-box 1.12 的版本不支持。订阅未声明时，在节点库中编辑该来源，将“连接参数”中的“REALITY 后量子密钥交换”设为“全部开启”，Agent 使用 `mio_save_source` 将 `override` 中的 `support-x25519mlkem768` 设为 true。自建节点对应 `reality-opts` 中的 `support-x25519mlkem768`。
 
 ### 脚本
 

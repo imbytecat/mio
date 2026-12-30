@@ -204,9 +204,8 @@ func tlsOf(n Node, host string) (how string, s says) {
 	if reality := inner(n, "reality-opts"); reality != nil {
 		how = "reality"
 		s.copy(reality, "public-key>pbk short-id>sid")
-		// Next to the encryption of VLESS, a link without a word on it says yes.
-		if on := Bool(reality[MLKEM]); on || Str(n["encryption"]) != "" {
-			s.add(MLKEM, map[bool]string{true: "1", false: "0"}[on])
+		if Bool(reality[MLKEM]) {
+			s.add(MLKEM, "1")
 		}
 	}
 	if Bool(n["skip-cert-verify"]) {
