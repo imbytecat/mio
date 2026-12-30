@@ -141,7 +141,6 @@ func (s *Server) CreateProfile(ctx context.Context, req *v1.CreateProfileRequest
 	}
 	var body, usage string
 	var from []any
-	move := profile.Import
 	switch input := req.Input.(type) {
 	case *v1.CreateProfileRequest_CopyFrom:
 		p, err := s.store.Profile(input.CopyFrom)
@@ -168,7 +167,6 @@ func (s *Server) CreateProfile(ctx context.Context, req *v1.CreateProfileRequest
 			return nil, badRequest("请选择一个模板")
 		}
 		body = t.Body
-		move = profile.Adopt
 		from = []any{"from", "template", "source", t.ID}
 	default:
 		return nil, badRequest("请选择配置来源")
@@ -189,7 +187,7 @@ func (s *Server) CreateProfile(ctx context.Context, req *v1.CreateProfileRequest
 	if req.GetCopyFrom() != "" {
 		err = create(body)
 	} else {
-		_, err = s.adopt(ctx, adoption{body, name, move, req.GetTemplate(), create})
+		_, err = s.adopt(ctx, adoption{body, name, req.GetTemplate(), create})
 	}
 	if err != nil {
 		return nil, err
@@ -322,7 +320,7 @@ func (s *Server) SaveDraft(ctx context.Context, req *v1.SaveDraftRequest) (*v1.S
 	} else if p.DraftRev != req.Rev {
 		// The library has no use for what is not saved.
 		err = store.ErrConflict
-	} else if out.Adopted, err = s.adopt(ctx, adoption{text: text, name: p.Name, move: profile.Adopt, keep: save}); err == nil {
+	} else if out.Adopted, err = s.adopt(ctx, adoption{text: text, name: p.Name, keep: save}); err == nil {
 		text = out.Adopted.Text
 	}
 	if err != nil {

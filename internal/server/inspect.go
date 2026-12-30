@@ -88,7 +88,7 @@ func (s *Server) Inspect(ctx context.Context, req *v1.InspectRequest) (*v1.Inspe
 	}
 	out, lib := &v1.InspectResponse{}, s.library
 	if req.Adopt != nil {
-		if out.Adopted, lib, err = s.planned(ctx, adoption{text: req.Text, name: *req.Adopt, move: profile.Adopt}); err != nil {
+		if out.Adopted, lib, err = s.planned(ctx, adoption{text: req.Text, name: *req.Adopt}); err != nil {
 			return nil, err
 		}
 		if c, err = profile.Parse([]byte(out.Adopted.Text)); err != nil {

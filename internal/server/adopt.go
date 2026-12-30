@@ -21,7 +21,7 @@ import (
 // the panel when asked.
 
 func (s *Server) Adopt(ctx context.Context, req *v1.AdoptRequest) (*v1.AdoptResponse, error) {
-	return s.adopt(ctx, adoption{text: req.Text, name: req.Name, move: profile.Adopt})
+	return s.adopt(ctx, adoption{text: req.Text, name: req.Name})
 }
 
 // adoption is a config that moves to the library.
@@ -29,9 +29,7 @@ type adoption struct {
 	text string
 	// name is for the source of the nodes it has itself.
 	name string
-	move func([]byte, profile.Library) (*profile.Adopted, error)
-	// template has the sources for a config made from one. That takes rule sets
-	// the library has under the same ID or name.
+	// template has the sources for a config made from one.
 	template *v1.TemplateSelection
 	// keep saves what became of the text. Unless that works out, the library
 	// loses what it got for it.
@@ -140,7 +138,7 @@ func (s *Server) moveTo(ctx context.Context, to *library.Library, a adoption) (m
 			return (have.Key == want.Key || have.Name == want.Name) && have.Spec.Kind == want.Spec.Kind
 		}
 	}
-	out, err := a.move([]byte(a.text), lib)
+	out, err := profile.Adopt([]byte(a.text), lib)
 	if err == nil && a.template != nil {
 		out.Text, err = profile.UseSources(out.Text, chosen)
 	}

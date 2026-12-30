@@ -247,10 +247,10 @@ rules:
 	if len(list) != 1 || list[0].Spec.Name != "ads" || list[0].Spec.Kind != remoteSet || list[0].Spec.Url != f.upstream.URL+"/ads.txt" {
 		t.Fatalf("library: %v", list)
 	}
-	// Conditions stay in the draft, in the groups its comments make.
+	// Rules stay in the draft as they are, with the comments among them.
 	for _, want := range []string{
 		"  # 广告\n  ads: {type: http, url: " + ruleset.Ref(list[0].Id) + "}\n",
-		"  - name: 公司\n    rules:\n      - DOMAIN-SUFFIX,corp.example,DIRECT\n      - IP-CIDR,10.0.0.0/8,DIRECT,no-resolve\n  - MATCH,Proxy\n",
+		"  - RULE-SET,ads,REJECT\n  # 公司\n  - DOMAIN-SUFFIX,corp.example,DIRECT\n  - IP-CIDR,10.0.0.0/8,DIRECT,no-resolve\n  - MATCH,Proxy\n",
 	} {
 		if !strings.Contains(p.Draft, want) {
 			t.Errorf("draft lacks %q:\n%s", want, p.Draft)
@@ -259,9 +259,8 @@ rules:
 	if got := logged(t, "已将配置中的规则移至规则库"); got["created"] != "1" || got["reused"] != "0" {
 		t.Errorf("logged: %v", got)
 	}
-	// In a draft, comments are only comments.
 	adopted := call(f, f.Adopt, &v1.AdoptRequest{Text: text, Name: "导入"})
-	if !strings.Contains(adopted.Text, "  # 公司\n  - DOMAIN-SUFFIX,corp.example,DIRECT\n") || len(adopted.RuleSets.Created) != 0 ||
+	if adopted.Text != p.Draft || len(adopted.RuleSets.Created) != 0 ||
 		!slices.Equal(namesOf(adopted.RuleSets.Reused), []string{"ads"}) || !slices.Equal(adopted.Removed, []string{"geox-url"}) {
 		t.Errorf("adopt: %v", adopted)
 	}

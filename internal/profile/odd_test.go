@@ -89,22 +89,19 @@ func failureOf(text string) (valid bool, failure string) {
 	if _, err := UseSources([]byte(text), []Item[source.Spec]{{ID: "1", Name: "G"}, {ID: "2", Name: "新"}}); valid && err != nil {
 		return valid, "using sources: " + err.Error()
 	}
-	for _, tidy := range []func([]byte, Library) (*Adopted, error){Adopt, Import} {
-		l := &library{}
-		tidied, err := tidy([]byte(text), l.lib())
-		if !valid {
-			continue
-		}
-		if err != nil {
-			return valid, "tidying: " + err.Error()
-		}
-		c, err := Parse(tidied.Text)
-		if err != nil {
-			return valid, "reading what was tidied: " + err.Error()
-		}
-		if now, _ := whatComesOf(c, l); now != said {
-			return valid, fmt.Sprintf("tidied into\n%s\nit says\n%s\ninstead of\n%s", tidied.Text, now, said)
-		}
+	l := &library{}
+	tidied, err := Adopt([]byte(text), l.lib())
+	if !valid {
+		return valid, ""
+	}
+	if err != nil {
+		return valid, "tidying: " + err.Error()
+	}
+	if c, err = Parse(tidied.Text); err != nil {
+		return valid, "reading what was tidied: " + err.Error()
+	}
+	if now, _ := whatComesOf(c, l); now != said {
+		return valid, fmt.Sprintf("tidied into\n%s\nit says\n%s\ninstead of\n%s", tidied.Text, now, said)
 	}
 	return valid, ""
 }

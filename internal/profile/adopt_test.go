@@ -135,15 +135,6 @@ func adoptText(t *testing.T, l *library, text string) string {
 	return adopted(t, out)
 }
 
-func importText(t *testing.T, l *library, text string) string {
-	t.Helper()
-	out, err := Import([]byte(text), l.lib())
-	if err != nil {
-		t.Fatal(err)
-	}
-	return adopted(t, out)
-}
-
 // adopted checks that nothing is left to adopt, and that adopting again
 // changes nothing.
 func adopted(t *testing.T, a *Adopted) string {
@@ -509,9 +500,9 @@ rules:
 
 // A profile shared from another Mio writes the sets of its library out, with
 // what the library says about them (web/src/components/profiles/share.ts).
-func TestImportSharedProfile(t *testing.T) {
+func TestAdoptSharedProfile(t *testing.T) {
 	l := &library{}
-	out := importText(t, l, `rule-providers:
+	out := adoptText(t, l, `rule-providers:
   广告: {name: 广告拦截, note: 拦截广告和跟踪, type: http, behavior: domain, url: "https://example.com/ads.txt?key=abc", interval: 43200}
   work:
     name: 公司
@@ -553,200 +544,11 @@ rules:
 `)
 }
 
-// Comments of a config from elsewhere are all it has to group rules with.
-func TestImportGroupsRules(t *testing.T) {
-	text := `rules:
-  - DOMAIN,first.test,DIRECT
-
-  # 大标题
-
-  # ==== 广告 ====
-  # 拦截广告和跟踪，
-  # see also the
-  # list below
-  - GEOSITE,category-ads-all,REJECT # 全部
-  # - DOMAIN,off.test,REJECT
-  - DOMAIN-REGEX,^ads\.,REJECT
-
-  # 这一行太长了，不像一个名字，更像是一段说明文字而已，所以保持原样
-  - "DOMAIN-SUFFIX,a.test,DIRECT"
-
-  # 流媒体
-  # - DOMAIN-SUFFIX,video.test,DIRECT
-  - DOMAIN-SUFFIX,music.test,DIRECT
-
-  # - DOMAIN-SUFFIX,tv.test,DIRECT
-  - DOMAIN-SUFFIX,radio.test,DIRECT
-
-  # 国内
-  - GEOSITE,cn,DIRECT
-  # 没有匹配到的都走这里
-  - MATCH,DIRECT
-  - DOMAIN,last.test,DIRECT
-`
-	diff(t, importText(t, &library{}, text), `rules:
-  - DOMAIN,first.test,DIRECT
-
-  # 大标题
-
-  - name: 广告
-    note: 拦截广告和跟踪，see also the list below
-    rules:
-      - rule: GEOSITE,category-ads-all,REJECT
-        note: 全部
-      # - DOMAIN,off.test,REJECT
-      - DOMAIN-REGEX,^ads\.,REJECT
-
-  # 这一行太长了，不像一个名字，更像是一段说明文字而已，所以保持原样
-  - "DOMAIN-SUFFIX,a.test,DIRECT"
-
-  - name: 流媒体
-    rules:
-      # - DOMAIN-SUFFIX,video.test,DIRECT
-      - DOMAIN-SUFFIX,music.test,DIRECT
-
-      # - DOMAIN-SUFFIX,tv.test,DIRECT
-      - DOMAIN-SUFFIX,radio.test,DIRECT
-
-  - name: 国内
-    rules:
-      - GEOSITE,cn,DIRECT
-  # 没有匹配到的都走这里
-  - MATCH,DIRECT
-  - DOMAIN,last.test,DIRECT
-`)
-	// In a profile of Mio's own, comments are only comments.
-	diff(t, adoptText(t, &library{}, text), text)
-}
-
-// Rules that are commented out are in the groups they would be in without that.
-func TestImportGroupsRulesThatAreOff(t *testing.T) {
-	diff(t, importText(t, &library{}, `rules:
-  # - DOMAIN,zero.test,DIRECT
-  # 广告
-  - DOMAIN,ad.test,REJECT
-  # - DOMAIN,ad2.test,REJECT
-  # 国内
-  - DOMAIN,cn.test,DIRECT
-  # - DOMAIN,cn2.test,DIRECT
-
-  # - DOMAIN,cn3.test,DIRECT
-
-  # 电报
-  # - DOMAIN,t.test,PROXY
-
-  # 公司
-  - DOMAIN,work.test,DIRECT
-  # - DOMAIN,work2.test,DIRECT
-
-  # 这一行太长了，不像一个名字，更像是一段说明文字而已，所以保持原样
-  - DOMAIN,other.test,DIRECT
-
-  # 游戏
-  - DOMAIN,game.test,DIRECT
-  # - DOMAIN,game2.test,DIRECT
-  # 其余的
-  - MATCH,DIRECT
-`), `rules:
-  # - DOMAIN,zero.test,DIRECT
-  - name: 广告
-    rules:
-      - DOMAIN,ad.test,REJECT
-      # - DOMAIN,ad2.test,REJECT
-  - name: 国内
-    rules:
-      - DOMAIN,cn.test,DIRECT
-      # - DOMAIN,cn2.test,DIRECT
-
-      # - DOMAIN,cn3.test,DIRECT
-
-  # 电报
-  # - DOMAIN,t.test,PROXY
-
-  - name: 公司
-    rules:
-      - DOMAIN,work.test,DIRECT
-      # - DOMAIN,work2.test,DIRECT
-
-  # 这一行太长了，不像一个名字，更像是一段说明文字而已，所以保持原样
-  - DOMAIN,other.test,DIRECT
-
-  - name: 游戏
-    rules:
-      - DOMAIN,game.test,DIRECT
-      # - DOMAIN,game2.test,DIRECT
-  # 其余的
-  - MATCH,DIRECT
-`)
-	diff(t, importText(t, &library{}, `rules:
-  # 广告
-  # - 'DOMAIN,ad.test,REJECT'
-  - 'DOMAIN,ad2.test,REJECT'
-  # - "DOMAIN,ad3.test,REJECT"
-  # 国内
-  - 'DOMAIN,cn.test,DIRECT'
-`), `rules:
-  - name: 广告
-    rules:
-      # - 'DOMAIN,ad.test,REJECT'
-      - 'DOMAIN,ad2.test,REJECT'
-      # - "DOMAIN,ad3.test,REJECT"
-  - name: 国内
-    rules:
-      - 'DOMAIN,cn.test,DIRECT'
-`)
-	diff(t, importText(t, &library{}, "rules:\n  # 国内\n  - DOMAIN,cn.test,DIRECT\n  # - DOMAIN,cn2.test,DIRECT\n  # 完\n"),
-		"rules:\n  - name: 国内\n    rules:\n      - DOMAIN,cn.test,DIRECT\n      # - DOMAIN,cn2.test,DIRECT\n  # 完\n")
-}
-
 func TestAdoptKeepsUnmovable(t *testing.T) {
 	text := "rule-providers:\n  f: {type: file, path: ./f.yaml, behavior: domain}\nrules:\n  - RULE-SET,f,DIRECT\n  - SUB-RULE,(NETWORK,tcp),x\n  - MATCH,DIRECT\n"
 	out, err := Adopt([]byte(text), refuse(t))
 	if err != nil || string(out.Text) != text {
 		t.Errorf("changed what cannot move: %v\n%s", err, out.Text)
-	}
-}
-
-func TestHeading(t *testing.T) {
-	cases := []struct {
-		comment string
-		title
-	}{
-		{"", title{}},
-		{"\n", title{}},
-		{"#\n", title{}},
-		{"# ------\n", title{}},
-		{"# 名称\n", title{name: "名称"}},
-		{"# ==== 广告 ====\n# 拦截广告\n", title{name: "广告", note: "拦截广告"}},
-		{"\n# ------\n# 广告\n# ------\n#\n# 拦截广告\n", title{name: "广告", note: "拦截广告", above: "\n"}},
-		{"\n# Old section\n\n# Stripe\n# Payments and the\n# risk scripts\n",
-			title{name: "Stripe", note: "Payments and the risk scripts", above: "\n# Old section\n\n"}},
-		// Also with a blank line below it, and with what is drawn there.
-		{"\n# 名称\n\n", title{name: "名称", above: "\n"}},
-		{"# 名称\n\n# ------\n", title{name: "名称"}},
-		{"# 这一行太长了，不像一个名字，更像是一段说明文字而已\n", title{}},
-		{"\n# 这一行太长了，不像一个名字，更像是一段说明文字而已\n", title{apart: true}},
-		{"# a, b\n", title{name: "a, b"}},
-		// Rules that are commented out are no words about the others.
-		{"#DOMAIN,a.test,DIRECT\n", title{}},
-		{"\n# - DOMAIN,a.test,DIRECT\n", title{}},
-		{"\n# 名称\n# 说明\n\n# - DOMAIN,a.test,DIRECT\n\n# DOMAIN,b.test,DIRECT\n",
-			title{name: "名称", note: "说明", above: "\n", below: "# - DOMAIN,a.test,DIRECT\n# DOMAIN,b.test,DIRECT\n"}},
-		// They have comments of their own, and what is long is about a few.
-		{"# 广告\n# - DOMAIN,a.test,REJECT\n# 国内\n# - DOMAIN,b.test,DIRECT\n",
-			title{name: "国内", above: "# 广告\n# - DOMAIN,a.test,REJECT\n", below: "# - DOMAIN,b.test,DIRECT\n"}},
-		{"# 国内\n# - DOMAIN,a.test,DIRECT\n# 这一行太长了，不像一个名字，更像是一段说明文字而已\n",
-			title{name: "国内", below: "# - DOMAIN,a.test,DIRECT\n# 这一行太长了，不像一个名字，更像是一段说明文字而已\n"}},
-		{"# 国内\n# - DOMAIN,a.test,DIRECT\n\n# 这一行太长了，不像一个名字，更像是一段说明文字而已\n", title{apart: true}},
-		// As they are written in a list, also for other apps.
-		{"# - \"DOMAIN,a.test,DIRECT\"\n#- 'DOMAIN,b.test,DIRECT' # 说明\n# - URL-REGEX,^a,REJECT\n", title{}},
-		{"# - 广告\n", title{name: "广告"}},
-		{"# AI, 流媒体\n", title{name: "AI, 流媒体"}},
-	}
-	for _, tc := range cases {
-		if got := heading(tc.comment); got != tc.title {
-			t.Errorf("%q: %+v, want %+v", tc.comment, got, tc.title)
-		}
 	}
 }
 

@@ -4,7 +4,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"unicode/utf8"
 
 	"go.yaml.in/yaml/v3"
 
@@ -102,14 +101,7 @@ type Adopted struct {
 }
 
 // Adopt moves what a profile writes itself to where profiles keep it.
-func Adopt(text []byte, lib Library) (*Adopted, error) { return adopt(text, lib, false) }
-
-// Import adopts a config from elsewhere. In those only comments tell which
-// rules belong together, so what they say is read once, here: a short one
-// above a rule becomes the name of a group, one behind a rule its note.
-func Import(text []byte, lib Library) (*Adopted, error) { return adopt(text, lib, true) }
-
-func adopt(text []byte, lib Library, foreign bool) (*Adopted, error) {
+func Adopt(text []byte, lib Library) (*Adopted, error) {
 	d, err := openDraft(text)
 	if err != nil {
 		return nil, err
@@ -119,9 +111,6 @@ func adopt(text []byte, lib Library, foreign bool) (*Adopted, error) {
 	}
 	if err := d.moveRuleSets(&lib.Sets); err != nil {
 		return nil, err
-	}
-	if foreign {
-		d.groupRules()
 	}
 	var removed []string
 	if d.at(geoSetting) != nil {
@@ -291,148 +280,4 @@ func freeName(name string, taken func(string) bool) string {
 		free = fitting(name, longestName-len(number)) + number
 	}
 	return free
-}
-
-// groupRules puts rules under a comment that names them into a group, up to the
-// next comment that stands on its own. Those that are commented out go where
-// they would be without that. The final MATCH stays outside, so that groups can
-// move without it.
-func (d *draft) groupRules() {
-	was := d.at("rules")
-	if was == nil || was.Kind != yaml.SequenceNode ||
-		slices.ContainsFunc(was.Content, func(item *yaml.Node) bool { return item.Kind != yaml.ScalarNode }) {
-		return
-	}
-	list := *was
-	list.Anchor, list.Content = "", nil
-	to, changed := &list, false
-	for _, item := range was.Content {
-		out := *item
-		off, above := cutOff(item.HeadComment)
-		over, last := heading(above), parseRule(item.Value).Type == "MATCH"
-		if to != &list && (over.name != "" || over.apart || last) {
-			to.FootComment, out.HeadComment = off, above
-			to, off = &list, ""
-		}
-		if over.name != "" && !last {
-			group := tree.NewMapping()
-			group.HeadComment, out.HeadComment = off+over.above, over.below
-			group.Content = append(group.Content, tree.Text("name"), tree.Text(over.name))
-			if over.note != "" {
-				group.Content = append(group.Content, tree.Text("note"), tree.Text(over.note))
-			}
-			to = &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq"}
-			group.Content = append(group.Content, tree.Text("rules"), to)
-			list.Content = append(list.Content, group)
-		}
-		rule := &out
-		if note := uncommented(item.LineComment); note != "" {
-			out.LineComment = ""
-			rule = page.InPlaceOf(&out, tree.NewMapping())
-			rule.FootComment, out.HeadComment, out.FootComment = out.FootComment, "", ""
-			rule.Content = []*yaml.Node{tree.Text("rule"), &out, tree.Text("note"), tree.Text(note)}
-		}
-		to.Content = append(to.Content, rule)
-		changed = changed || to != &list || rule != &out
-	}
-	if to != &list {
-		to.FootComment, list.FootComment = cutOff(list.FootComment)
-	}
-	if changed {
-		d.set("rules", &list)
-	}
-}
-
-// isOff reports whether a line is a rule that is commented out. As an entry of
-// the list, it may also be one that only other apps know.
-func isOff(l string) bool {
-	text, entry := strings.CutPrefix(uncommented(l), "- ")
-	var value string
-	if yaml.Unmarshal([]byte(text), &value) == nil {
-		text = value
-	}
-	kind, _, more := strings.Cut(strings.TrimSpace(text), ",")
-	return parseRule(text).Err == "" ||
-		entry && more && kind != "" && strings.Trim(kind, "ABCDEFGHIJKLMNOPQRSTUVWXYZ-") == ""
-}
-
-// cutOff takes the rules off some lines that come before anything else there.
-func cutOff(lines string) (rules, rest string) {
-	at, end := 0, 0
-	for l := range strings.Lines(lines) {
-		if end += len(l); isOff(l) {
-			at = end
-		} else if !comment.IsBlank(l) {
-			break
-		}
-	}
-	return lines[:at], lines[at:]
-}
-
-// title is what the lines above a rule say about the rules from there on.
-type title struct {
-	// name is "" when they do not say what these are, or not in a few words.
-	name, note string
-	// above and below are the other lines, when there is a name.
-	above, below string
-	// apart says that there is something else, parted from what is above it by
-	// a blank line.
-	apart bool
-}
-
-// heading reads the lines above a rule, as in "# ==== 广告 ====\n#
-// 拦截广告和跟踪\n". Each comment in them is about what comes below it, up to
-// the next one.
-func heading(head string) title {
-	var out title
-	lines := slices.Collect(strings.Lines(head))
-	for from := 0; from < len(lines); from++ {
-		first := from
-		var words []string
-		for ; from < len(lines) && !comment.IsBlank(lines[from]) && !isOff(lines[from]); from++ {
-			if undecorated(lines[from]) != "" {
-				words = append(words, uncommented(lines[from]))
-			}
-		}
-		if len(words) == 0 {
-			continue
-		}
-		if name := undecorated(words[0]); utf8.RuneCountInString(name) <= 24 {
-			out = title{name: name, note: joinWrapped(words[1:]), above: strings.Join(lines[:first], "")}
-			for _, l := range lines[from:] {
-				if undecorated(l) != "" {
-					out.below += strings.TrimLeft(l, " \t")
-				}
-			}
-		} else if first > 0 && comment.IsBlank(lines[first-1]) {
-			out = title{apart: true}
-		}
-	}
-	return out
-}
-
-// undecorated is the text of a comment line without what people draw around a
-// heading.
-func undecorated(l string) string { return strings.Trim(l, " \t\n#=*~-–—<>|") }
-
-// uncommented is the text of a comment line.
-func uncommented(l string) string {
-	return strings.TrimSpace(strings.TrimLeft(strings.TrimSpace(l), "#"))
-}
-
-// joinWrapped joins the lines of a wrapped paragraph: with a space between
-// words, without one between Chinese characters.
-func joinWrapped(lines []string) string {
-	var b strings.Builder
-	for i, l := range lines {
-		if i > 0 {
-			last, _ := utf8.DecodeLastRuneInString(lines[i-1])
-			first, _ := utf8.DecodeRuneInString(l)
-			if last < utf8.RuneSelf && first < utf8.RuneSelf {
-				b.WriteByte(' ')
-			}
-		}
-		b.WriteString(l)
-	}
-	return b.String()
 }
