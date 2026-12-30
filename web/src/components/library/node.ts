@@ -169,7 +169,6 @@ export function blankNode(type: string, name = '', server = '', port = usualPort
     ...(usesPassword(type) ? { password: '' } : {}),
     ...(type === 'wireguard' ? { 'private-key': '', 'public-key': '', ip: '' } : {}),
     ...(type === 'vless' ? { tls: true } : {}),
-    ...(type === 'tuic' ? { alpn: ['h3'], 'congestion-controller': 'bbr' } : {}),
     ...(switchesUDP(type) ? { udp: true } : {}),
   })
 }

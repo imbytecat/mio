@@ -119,6 +119,11 @@ it('knows what other apps call some settings', () => {
   expect(at('{type: anytls, auth: x}', 'password')).toEqual(['password'])
 })
 
+it('starts with nothing that is not there to see', () => {
+  const blank = { name: '', server: '', port: 443, uuid: '', password: '' }
+  expect(parse(blankNode('tuic'))).toEqual({ ...blank, type: 'tuic' })
+})
+
 it('has a switch for UDP only where that makes a difference', () => {
   const switched = (type: string) => 'udp' in parse(blankNode(type))
   expect(PROTOCOLS.filter((type) => !switched(type))).toEqual([
