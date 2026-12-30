@@ -84,6 +84,6 @@ Mio 不依赖 [Mihomo](https://github.com/MetaCubeX/mihomo) 的代码，因为 M
 - 除查询登录状态、初始化、登录和退出外，所有方法都要求登录。登录状态保存在 Cookie 中。
 - `SaveDraft` 和 `Publish` 须提供所依据的修订号，草稿已被修改时返回 `ABORTED` 和 `DraftConflict`。
 - 配置存在错误时，`Publish`、`CreateDevice` 和 `UpdateDevice` 返回 `FAILED_PRECONDITION` 和 `PublishDiagnostics`。
-- 设备的配置和分享的节点（`/sub/{token}`）、GEO 数据库（`/sub/{token}/geo/{name}`）和备份（`/api/backup`）通过普通 HTTP 传输。分享的节点根据 `User-Agent` 返回 Mihomo 配置或节点链接，也可通过 `format=mihomo` 或 `format=links` 指定。
+- 设备的配置和分享的节点（`/sub/{token}`）、GEO 数据库（`/sub/{token}/geo/{name}`）和备份（`/api/backup`）通过普通 HTTP 传输。分享的节点根据 `User-Agent` 返回 Mihomo 配置或节点链接，也可通过 `format=mihomo` 或 `format=links` 指定。无法用链接完整表示的节点仅包含在 Mihomo 配置中。
 - 每个响应的 `Mio-Panel` 头标识服务端内置的面板版本。Mio 更新后，已打开的旧面板据此提示重新加载。
 - MCP 位于 `/mcp`，其工具在进程内调用同一套接口。MCP 须支持面板的全部功能，因此功能均在服务端实现，而非仅在面板中实现。新增方法或字段后，`internal/agent` 的测试会列出尚未被任何工具使用的部分，无需开放的须在测试中说明原因。

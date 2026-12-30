@@ -133,6 +133,7 @@ out name: string
 out nodes: list of object?
   out excluded_by: string?
   out hidden_settings: list of string?
+  out mihomo_only: boolean?
   out name: string
   out original_name: string?
   out port: integer?
@@ -565,6 +566,7 @@ out name: string
 out nodes: list of object?
   out excluded_by: string?
   out hidden_settings: list of string?
+  out mihomo_only: boolean?
   out name: string
   out original_name: string?
   out port: integer?
@@ -663,6 +665,7 @@ out name: string
 out nodes: list of object?
   out excluded_by: string?
   out hidden_settings: list of string?
+  out mihomo_only: boolean?
   out name: string
   out original_name: string?
   out port: integer?
@@ -1003,6 +1006,7 @@ out name: string
 out nodes: list of object?
   out excluded_by: string?
   out hidden_settings: list of string?
+  out mihomo_only: boolean?
   out name: string
   out original_name: string?
   out port: integer?
@@ -1051,7 +1055,7 @@ out used_bytes: integer?
 
 ## mio_save_share: 分享节点 (overwrites)
 
-向他人分享节点库中的节点，或修改分享的名称、节点、启用状态和链接，未填写的内容保持不变。返回订阅链接，适用于 Mihomo（Clash）、v2rayN、Shadowrocket 等客户端。之后修改节点库时，对方自动获取更新。持有链接即可获取节点，仅在用户明确要求时使用。
+向他人分享节点库中的节点，或修改分享的名称、节点、启用状态和链接，未填写的内容保持不变。返回订阅链接，适用于 Mihomo（Clash）、v2rayN、Shadowrocket 等客户端。mio_get_library_entry 中 mihomo_only 为 true 的节点仅提供给使用 Mihomo 内核的客户端，Tailscale、DIRECT 等仅对本人有效的节点不会分享。之后修改节点库时，对方自动获取更新。持有链接即可获取节点，仅在用户明确要求时使用。
 
 in disabled: [null boolean]? // true 停用分享，对方暂时无法更新。false 重新启用
 in name: string? // 分享的名称，也会显示在对方的客户端中，新建时必填
@@ -1131,6 +1135,7 @@ out name: string
 out nodes: list of object?
   out excluded_by: string?
   out hidden_settings: list of string?
+  out mihomo_only: boolean?
   out name: string
   out original_name: string?
   out port: integer?

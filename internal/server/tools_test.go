@@ -184,6 +184,7 @@ type (
 			UDP                bool
 			Original           string `json:"original_name"`
 			Excluded           string `json:"excluded_by"`
+			MihomoOnly         bool   `json:"mihomo_only"`
 			Settings           map[string]any
 			Hidden             []string `json:"hidden_settings"`
 		}

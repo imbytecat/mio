@@ -1022,10 +1022,12 @@ func (x *Node) GetIndex() int32 {
 }
 
 type PreviewNode struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Index         int32                  `protobuf:"varint,1,opt,name=index,proto3" json:"index,omitempty"`
-	Node          *Node                  `protobuf:"bytes,2,opt,name=node,proto3" json:"node,omitempty"`
-	Dropped       DropReason             `protobuf:"varint,3,opt,name=dropped,proto3,enum=mio.v1.DropReason" json:"dropped,omitempty"`
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Index   int32                  `protobuf:"varint,1,opt,name=index,proto3" json:"index,omitempty"`
+	Node    *Node                  `protobuf:"bytes,2,opt,name=node,proto3" json:"node,omitempty"`
+	Dropped DropReason             `protobuf:"varint,3,opt,name=dropped,proto3,enum=mio.v1.DropReason" json:"dropped,omitempty"`
+	// No link says all of it, so others only get it with a client that has Mihomo.
+	MihomoOnly    bool `protobuf:"varint,4,opt,name=mihomo_only,json=mihomoOnly,proto3" json:"mihomo_only,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1079,6 +1081,13 @@ func (x *PreviewNode) GetDropped() DropReason {
 		return x.Dropped
 	}
 	return DropReason_DROP_REASON_UNSPECIFIED
+}
+
+func (x *PreviewNode) GetMihomoOnly() bool {
+	if x != nil {
+		return x.MihomoOnly
+	}
+	return false
 }
 
 type Skipped struct {
@@ -2505,11 +2514,13 @@ const file_mio_v1_source_proto_rawDesc = "" +
 	"\boriginal\x18\b \x01(\tR\boriginal\x12\x14\n" +
 	"\x05given\x18\t \x01(\tR\x05given\x12\x14\n" +
 	"\x05index\x18\n" +
-	" \x01(\x05R\x05index\"s\n" +
+	" \x01(\x05R\x05index\"\x94\x01\n" +
 	"\vPreviewNode\x12\x14\n" +
 	"\x05index\x18\x01 \x01(\x05R\x05index\x12 \n" +
 	"\x04node\x18\x02 \x01(\v2\f.mio.v1.NodeR\x04node\x12,\n" +
-	"\adropped\x18\x03 \x01(\x0e2\x12.mio.v1.DropReasonR\adropped\"I\n" +
+	"\adropped\x18\x03 \x01(\x0e2\x12.mio.v1.DropReasonR\adropped\x12\x1f\n" +
+	"\vmihomo_only\x18\x04 \x01(\bR\n" +
+	"mihomoOnly\"I\n" +
 	"\aSkipped\x12\x12\n" +
 	"\x04line\x18\x01 \x01(\x05R\x04line\x12\x12\n" +
 	"\x04text\x18\x02 \x01(\tR\x04text\x12\x16\n" +

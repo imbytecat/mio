@@ -245,7 +245,12 @@ function node(n: sources.Node): Node {
 const dropped = (reason: sources.DropReason) =>
   reason ? { dropped: nameOf(sources.DropReason, reason) } : {}
 function previewNode(row: sources.PreviewNode): PreviewNode {
-  return { ...node(required(row.node)), index: row.index, ...dropped(row.dropped) }
+  return {
+    ...node(required(row.node)),
+    index: row.index,
+    ...dropped(row.dropped),
+    ...(row.mihomoOnly ? { mihomoOnly: true } : {}),
+  }
 }
 function offNode(row: config.OffNode): OffNode {
   return {

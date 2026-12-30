@@ -12,7 +12,7 @@ import { Button } from '@/components/ui/button'
 import { Check } from '@/components/ui/check'
 import { SearchInput } from '@/components/ui/input'
 import { queries } from '@/lib/query'
-import type { SharedSource, Source } from '@/lib/types'
+import type { PreviewNode, SharedSource, Source } from '@/lib/types'
 import { cn, finds } from '@/lib/utils'
 
 /** So many nodes are found at a glance. */
@@ -20,6 +20,22 @@ const FEW = 12
 
 /** What is said of nodes that are of no use to anyone else, or not for them. */
 const NOT_SHARED = '不支持分享'
+
+/** What is said of a node that can be shared: other clients get links, which have no place for some. */
+const noteOf = ({ type, mihomoOnly }: Pick<PreviewNode, 'type' | 'mihomoOnly'>) =>
+  mihomoOnly ? `${typeLabel(type)} · 仅限 Mihomo` : typeLabel(type)
+
+/** What a source gives, as it is saved. */
+const useNodes = (source: Source) =>
+  usePreview(
+    source.id,
+    useMemo(() => specOf(formOf(source)), [source]),
+  )
+
+/** What is said of a source that is a node on its own. */
+function Single({ source, type }: { source: Source; type: string }) {
+  return noteOf(useNodes(source).nodes[0] ?? { type })
+}
 
 /** The nodes of a source, each to be shared or not. */
 function Nodes({
@@ -32,19 +48,19 @@ function Nodes({
   without: string[] | null
   onChange: (without: string[] | null) => void
 }) {
-  const spec = useMemo(() => specOf(formOf(source)), [source])
-  const preview = usePreview(source.id, spec)
+  const preview = useNodes(source)
   const personal = useQuery(queries.regions).data?.personal
   const [search, setSearch] = useState('')
   const nodes = useMemo(() => {
     const kept = preview.nodes.filter((n) => !n.dropped)
     // Those of the same name go together.
     return [...new Map(kept.map((n) => [n.original ?? n.name, n])).entries()].map(
-      ([original, { name, type }]) => ({
+      ([original, node]) => ({
         original,
-        name,
-        type,
-        own: personal?.includes(type) ?? false,
+        name: node.name,
+        type: node.type,
+        note: noteOf(node),
+        own: personal?.includes(node.type) ?? false,
       }),
     )
   }, [preview.nodes, personal])
@@ -63,7 +79,7 @@ function Nodes({
         {preview.busy ? '正在读取节点…' : errorOf(preview) || '暂无节点'}
       </p>
     )
-  const shown = nodes.filter((n) => finds(search, n.name, n.original, n.type, typeLabel(n.type)))
+  const shown = nodes.filter((n) => finds(search, n.name, n.original, n.type, n.note))
   return (
     <div className="grid grid-cols-1 border-t bg-muted/20">
       <div className="flex items-center gap-2 py-1.5 pr-2 pl-10">
@@ -88,12 +104,12 @@ function Nodes({
         </Button>
       </div>
       <div className="pb-1">
-        {shown.map(({ original, name, type, own }) => (
+        {shown.map(({ original, name, note, own }) => (
           <Check
             key={original}
             className="py-1.5 pl-10 text-[13px]"
             label={name}
-            note={own ? NOT_SHARED : typeLabel(type)}
+            note={own ? NOT_SHARED : note}
             on={!own && isOn(original)}
             disabled={own}
             onToggle={(on) => toggle(original, on)}
@@ -145,7 +161,7 @@ function Row({
             ) : without.length > 0 ? (
               `已排除 ${without.length} 个`
             ) : node && !source.disabled ? (
-              typeLabel(node.type)
+              <Single source={source} type={node.type} />
             ) : (
               <StatusNote of={source} state={source.state} />
             )

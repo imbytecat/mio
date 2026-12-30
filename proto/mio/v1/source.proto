@@ -161,6 +161,8 @@ message PreviewNode {
   int32 index = 1;
   Node node = 2;
   DropReason dropped = 3;
+  // No link says all of it, so others only get it with a client that has Mihomo.
+  bool mihomo_only = 4;
 }
 message Skipped {
   int32 line = 1;

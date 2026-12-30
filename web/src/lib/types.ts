@@ -63,6 +63,8 @@ export type Node = Optional<
 export type PreviewNode = Node & {
   index: number
   dropped?: 'type' | 'exclude' | 'filter' | 'dialer' | 'disabled'
+  /** From a share, only clients with Mihomo get it. */
+  mihomoOnly?: boolean
 }
 
 /** A node that devices do not get. */

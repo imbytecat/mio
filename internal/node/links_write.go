@@ -40,7 +40,7 @@ func Link(n Node) (link string, ok bool) {
 
 // tuning are the settings that are up to whoever uses a node: its server takes
 // whatever they say.
-const tuning = `name tfo mptcp interface-name routing-mark ip-version smux udp client-fingerprint udp-over-tcp-version
+var tuning = setOf(`name tfo mptcp interface-name routing-mark ip-version smux udp client-fingerprint udp-over-tcp-version
 	xudp packet-addr packet-encoding global-padding authenticated-length
 	max-early-data early-data-header-name v2ray-http-upgrade-fast-open
 	grpc-user-agent ping-interval max-connections min-streams max-streams
@@ -50,7 +50,16 @@ const tuning = `name tfo mptcp interface-name routing-mark ip-version smux udp c
 	recv-window-conn recv-window disable-mtu-discovery fast-open hop-interval handshake-timeout cwnd bbr-profile udp-mtu
 	initial-stream-receive-window max-stream-receive-window initial-connection-receive-window max-connection-receive-window
 	heartbeat-interval reduce-rtt request-timeout max-udp-relay-packet-size max-open-streams max-datagram-frame-size
-	workers refresh-server-ip-interval remote-dns-resolve ip-stack max-receive-buffer-per-stream`
+	workers refresh-server-ip-interval remote-dns-resolve ip-stack max-receive-buffer-per-stream`)
+
+// setOf has the words of a list, for one that is looked up all the time.
+func setOf(words string) map[string]bool {
+	set := map[string]bool{}
+	for word := range strings.FieldsSeq(words) {
+		set[word] = true
+	}
+	return set
+}
 
 // carriers are the settings of what can carry a stream.
 const carriers = "ws-opts http-opts h2-opts grpc-opts xhttp-opts mkcp-opts mekya-opts"
@@ -111,7 +120,7 @@ func lean(v any) any {
 	}
 	out := Node{}
 	for key, value := range m {
-		if value = lean(value); !isZero(value) && value != 0 && !oneOf(tuning, key) {
+		if value = lean(value); !isZero(value) && value != 0 && !tuning[key] {
 			out[key] = value
 		}
 	}

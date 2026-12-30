@@ -200,7 +200,7 @@ func (t *tools) register(server *mcp.Server) {
 	}, t.listShares)
 	add(t, server, tool{
 		name: "mio_save_share", title: "分享节点", needs: auth.MCPPublish, all: true, changes: true, overwrites: true,
-		about: "向他人分享节点库中的节点，或修改分享的名称、节点、启用状态和链接，未填写的内容保持不变。返回订阅链接，适用于 Mihomo（Clash）、v2rayN、Shadowrocket 等客户端。之后修改节点库时，对方自动获取更新。持有链接即可获取节点，仅在用户明确要求时使用。",
+		about: "向他人分享节点库中的节点，或修改分享的名称、节点、启用状态和链接，未填写的内容保持不变。返回订阅链接，适用于 Mihomo（Clash）、v2rayN、Shadowrocket 等客户端。mio_get_library_entry 中 mihomo_only 为 true 的节点仅提供给使用 Mihomo 内核的客户端，Tailscale、DIRECT 等仅对本人有效的节点不会分享。之后修改节点库时，对方自动获取更新。持有链接即可获取节点，仅在用户明确要求时使用。",
 	}, t.saveShare)
 	add(t, server, tool{
 		name: "mio_delete_share", title: "删除分享", needs: auth.MCPPublish, all: true, changes: true, overwrites: true,

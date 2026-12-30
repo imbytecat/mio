@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/base64"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -14,6 +15,7 @@ import (
 
 	v1 "github.com/imbytecat/mio/gen/mio/v1"
 	"github.com/imbytecat/mio/internal/node"
+	"github.com/imbytecat/mio/internal/source"
 )
 
 // getAs gets something the way a client does that says who it is.
@@ -136,6 +138,43 @@ func TestShares(t *testing.T) {
 	}
 	if resp, got := f.getAs("mihomo", f.path(share)+"/geo/geosite"); resp.StatusCode != http.StatusOK || got != string(siteDatabase) {
 		t.Errorf("a Geo database: %d, %d bytes", resp.StatusCode, len(got))
+	}
+}
+
+// Links have no place for all that some nodes need. Whoever shares one of those
+// gets to know that not everyone has it.
+func TestNodesWithoutLinks(t *testing.T) {
+	f := newFixture(t)
+	f.login()
+	f.geo("")
+	own := f.source(&v1.SourceSpec{Name: "自建节点", Kind: nodes, Nodes: ownNodes + "- {name: 蜗牛, type: snell, server: 192.0.2.7, port: 443, psk: secret}\n"})
+	share := f.share("朋友", &v1.SharedSource{Id: own.Id})
+	want := map[string][]string{"mihomo": {}, "v2rayN": {}}
+	for _, p := range call(f, f.PreviewSource, &v1.PreviewSourceRequest{Id: own.Id, Spec: own.Spec}).Nodes {
+		if name := p.Node.Name; p.Dropped == 0 && p.Node.Type != "direct" {
+			if want["mihomo"] = append(want["mihomo"], name); !p.MihomoOnly {
+				want["v2rayN"] = append(want["v2rayN"], name)
+			}
+		} else if p.MihomoOnly {
+			t.Errorf("%s is for nobody", name)
+		}
+	}
+	if fmt.Sprint(want) != "map[mihomo:[回家 落地 日本 蜗牛] v2rayN:[回家 日本]]" {
+		t.Errorf("told %q", want)
+	}
+	for client, want := range want {
+		if _, body := f.getAs(client, f.path(share)); !slices.Equal(namesIn(t, body), want) {
+			t.Errorf("%s gets %q, want %q", client, namesIn(t, body), want)
+		}
+	}
+	var told []string
+	for _, n := range answer[saidEntry](f.agentFor(releasing, ""), "mio_get_library_entry", args{"ref": source.Ref(own.Id)}).Nodes {
+		if n.MihomoOnly {
+			told = append(told, n.Name)
+		}
+	}
+	if !slices.Equal(told, []string{"落地", "蜗牛"}) {
+		t.Errorf("an agent is told %q", told)
 	}
 }
 

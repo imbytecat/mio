@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"maps"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -403,7 +404,15 @@ func (s *Server) PreviewSource(ctx context.Context, req *v1.PreviewSourceRequest
 		s.library.Run(req.Id, spec)
 	}
 	st, outcomes, skipped := s.library.PreviewNodes(req.Id, spec)
-	return &v1.PreviewSourceResponse{State: stateMessage(st), Title: st.Title, Nodes: previewNodes(outcomes), Skipped: mapSlice(skipped, skippedMessage),
+	nodes := previewNodes(outcomes)
+	personal := strings.Split(node.Personal, "|")
+	for i, o := range outcomes {
+		if n := nodes[i]; o.Dropped == "" && !slices.Contains(personal, n.Node.Type) {
+			_, linked := node.Link(o.Node)
+			n.MihomoOnly = !linked
+		}
+	}
+	return &v1.PreviewSourceResponse{State: stateMessage(st), Title: st.Title, Nodes: nodes, Skipped: mapSlice(skipped, skippedMessage),
 		Script: runMessage(st.Run)}, nil
 }
 

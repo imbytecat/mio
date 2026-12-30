@@ -280,6 +280,8 @@ type entryNode struct {
 	// Excluded is the setting of the source that leaves it out, or that it is
 	// disabled.
 	Excluded string `json:"excluded_by,omitempty"`
+	// MihomoOnly says that other clients do not get it from a share.
+	MihomoOnly bool `json:"mihomo_only,omitempty"`
 	// Settings are those of a node that is written in Mio, Hidden the names of
 	// the others it has.
 	Settings map[string]any `json:"settings,omitempty"`
@@ -372,7 +374,7 @@ func (t *tools) sourceContent(ctx context.Context, key auth.MCPKey, src *v1.Sour
 		if *out.Matches++; *out.Matches > limit {
 			continue
 		}
-		item := entryNode{Name: n.Name, Type: n.Type, Server: n.Server, Port: n.Port, UDP: n.Udp, Original: n.Original, Excluded: exclusions[p.Dropped]}
+		item := entryNode{Name: n.Name, Type: n.Type, Server: n.Server, Port: n.Port, UDP: n.Udp, Original: n.Original, Excluded: exclusions[p.Dropped], MihomoOnly: p.MihomoOnly}
 		if int(p.Index) < len(own) {
 			item.Settings, item.Hidden = node.Open(own[p.Index])
 		}
