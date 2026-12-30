@@ -474,7 +474,7 @@ type saveSourceArg struct {
 	ID       string         `json:"id,omitempty" jsonschema:"来源在 proxy-providers 中的键名，仅支持英文字母、数字和 - _ . @ ! +，新建时可省略。修改后，草稿中的引用同步更新，编辑草稿前请重新读取"`
 	Name     string         `json:"name,omitempty" jsonschema:"在面板中显示的名称，可使用中文，新建时必填"`
 	Off      *bool          `json:"disabled,omitempty" jsonschema:"true 停用来源，使用该来源的配置暂不包含其节点。false 重新启用"`
-	URL      string         `json:"url,omitempty" jsonschema:"订阅链接，仅支持公网地址"`
+	URL      string         `json:"url,omitempty" jsonschema:"订阅链接，仅支持公网地址。更换为其他服务器的链接时，移除原有的请求头"`
 	Script   string         `json:"script,omitempty" jsonschema:"获取节点的 JavaScript 脚本，格式见 mio_config_guide，仅可访问公网地址"`
 	Settings sourceSettings `json:"settings,omitzero" jsonschema:"来源的设置，对使用该来源的所有配置生效。未填写的保持不变，null 表示移除。interval 和 proxy 仅适用于订阅和脚本，header 仅适用于订阅，variables 和 secrets 仅适用于脚本"`
 	Add      []string       `json:"add_nodes,omitempty" jsonschema:"要添加的自建节点，每项为节点链接或 YAML 格式的节点"`

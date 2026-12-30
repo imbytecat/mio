@@ -648,7 +648,7 @@ in settings: object? // 来源的设置，对使用该来源的所有配置生�
   in proxy: [null string]? // Mio 下载订阅或运行脚本时使用的代理，例如 http://proxy.example.com:7890，仅支持公网地址
   in secrets: [null object]? // 脚本通过 env 读取的保密变量，例如 {password: xxx}，保存后不再返回其值。可由用户在面板中填写
   in variables: [null object]? // 脚本通过 env 读取的变量，例如 {region: US}。未填写的变量保持不变，null 表示移除
-in url: string? // 订阅链接，仅支持公网地址
+in url: string? // 订阅链接，仅支持公网地址。更换为其他服务器的链接时，移除原有的请求头
 out categories: list of string?
 out count: [null integer]?
 out error: string?
@@ -1116,7 +1116,7 @@ in settings: object? // 来源的设置，对使用该来源的所有配置生�
   in proxy: [null string]? // Mio 下载订阅或运行脚本时使用的代理，例如 http://proxy.example.com:7890，仅支持公网地址
   in secrets: [null object]? // 脚本通过 env 读取的保密变量，例如 {password: xxx}，保存后不再返回其值。可由用户在面板中填写
   in variables: [null object]? // 脚本通过 env 读取的变量，例如 {region: US}。未填写的变量保持不变，null 表示移除
-in url: string? // 订阅链接，仅支持公网地址
+in url: string? // 订阅链接，仅支持公网地址。更换为其他服务器的链接时，移除原有的请求头
 out categories: list of string?
 out count: [null integer]?
 out error: string?
