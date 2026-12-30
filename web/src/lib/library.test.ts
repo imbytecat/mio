@@ -1,18 +1,20 @@
 import { describe, expect, it } from 'vitest'
 
 import {
+  alertOf,
+  byKind,
   cacheOf,
   downloading,
-  downloadsFirst,
   expired,
   isAbsence,
   isHTTP,
   isRead,
+  isRemote,
   unavailable,
   usedBy,
   withInterval,
 } from './library'
-import type { Diagnostic, SourceState } from './types'
+import type { Diagnostic, SourceKind, SourceState } from './types'
 
 const state = (more: Partial<SourceState>) => more as SourceState
 
@@ -36,9 +38,8 @@ describe('the state of an entry', () => {
   })
 
   it('is a colour for how old the copy is', () => {
-    const url = 'https://a.example/sub'
     const toneOf = (more: Partial<SourceState>, busy = false) =>
-      cacheOf({ url, state: state(more) }, busy)?.tone
+      cacheOf({ kind: 'script', state: state(more) }, busy)?.tone
     expect(toneOf({ status: 'ok' })).toBe('green')
     expect(toneOf({ status: 'stale' })).toBe('amber')
     expect(toneOf({ status: 'error' })).toBe('red')
@@ -48,8 +49,9 @@ describe('the state of an entry', () => {
     expect(toneOf({ status: 'stale', refreshing: true })).toBe('blue')
     expect(toneOf({ status: 'error' }, true)).toBe('blue')
     // What is written in Mio has no copy.
-    expect(cacheOf({ state: state({ status: 'local' }) })).toBeUndefined()
-    expect(cacheOf({ state: state({ status: 'local' }) }, true)).toBeUndefined()
+    expect(cacheOf({ kind: 'nodes', state: state({ status: 'local' }) }, true)).toBeUndefined()
+    expect(cacheOf({ kind: 'nodes', state: state({ status: 'disabled' }) })).toBeUndefined()
+    expect(cacheOf({ kind: undefined, state: state({ status: 'missing' }) })).toBeUndefined()
   })
 
   it('tells when a subscription is over', () => {
@@ -70,15 +72,46 @@ describe('the state of an entry', () => {
 })
 
 describe('an entry', () => {
-  it('names the profiles a change concerns', () => {
-    expect(usedBy([])).toBeUndefined()
-    expect(usedBy(['家'])).toBe('“家”正在使用，保存后立即生效，无需发布。')
-    expect(usedBy(['家', '公司'])).toBe('“家”“公司”正在使用，保存后立即生效，无需发布。')
+  it('names the profiles and shares a change concerns', () => {
+    const said = (users: string[], shares?: string[]) =>
+      usedBy({ users, ...(shares && { shares }) })
+    expect(usedBy(null)).toBeUndefined()
+    expect(said([])).toBeUndefined()
+    expect(said(['家'])).toBe('“家”正在使用，保存后立即生效，无需发布。')
+    expect(said(['家', '公司'])).toBe('“家”“公司”正在使用，保存后立即生效，无需发布。')
+    expect(said([], ['朋友'])).toBe('分享“朋友”正在使用，保存后立即生效，无需发布。')
+    expect(said(['家'], ['甲', '乙', '丙', '丁'])).toBe(
+      '“家”和分享“甲”“乙”“丙”等 4 个正在使用，保存后立即生效，无需发布。',
+    )
   })
 
-  it('is listed below those that are downloaded when it is written in Mio', () => {
-    const entries = [{ id: 1 }, { id: 2, url: 'https://a.example' }, { id: 3 }, { id: 4, url: 'b' }]
-    expect(downloadsFirst(entries).map(({ id }) => id)).toEqual([2, 4, 1, 3])
+  it('needs looking after when it could not be updated', () => {
+    const entry = (
+      name: string,
+      status: SourceState['status'],
+      kind: SourceKind = 'subscription',
+    ) => ({ name, kind, state: { status, refreshing: true } })
+    expect(alertOf([entry('甲', 'ok'), entry('乙', 'pending'), entry('丙', 'disabled')])).toBe(
+      undefined,
+    )
+    expect(alertOf([entry('甲', 'stale'), entry('乙', 'ok')])).toEqual({
+      tone: 'amber',
+      label: '“甲”更新失败，仍在使用旧缓存',
+    })
+    expect(alertOf([entry('甲', 'stale'), entry('乙', 'error', 'script')])).toEqual({
+      tone: 'red',
+      label: '“乙”更新失败，没有缓存',
+    })
+    // It has no copy that could be old.
+    expect(alertOf([entry('甲', 'error', 'nodes')])).toBeUndefined()
+  })
+
+  it('is listed below those that come from elsewhere when it is written in Mio', () => {
+    const kinds = ['nodes', 'script', 'subscription', 'nodes', 'script'] as const
+    const entries = kinds.map((kind, id) => ({ kind, id }))
+    expect(byKind(entries).map(({ id }) => id)).toEqual([2, 1, 4, 0, 3])
+    expect(kinds.filter(isRemote)).toEqual(['script', 'subscription', 'script'])
+    expect(byKind([{ kind: 'manual' }, { kind: 'remote' }])[0]!.kind).toBe('remote')
   })
 
   it('has addresses to download from', () => {

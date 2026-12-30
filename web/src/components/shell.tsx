@@ -37,6 +37,7 @@ import { Dot, Spinner } from '@/components/ui/misc'
 import { confirmDiscard } from '@/components/unsaved'
 import { api, errorMessage } from '@/lib/api'
 import { useHotkeys } from '@/lib/keys'
+import { alertOf, type Cache } from '@/lib/library'
 import {
   addressOf,
   ADVANCED_PAGES,
@@ -44,7 +45,9 @@ import {
   MANAGE_PAGE,
   pageAt,
   PROFILE_PAGES,
+  RULE_SETS_PAGE,
   SETTINGS_PAGE,
+  SOURCES_PAGE,
   type Page,
 } from '@/lib/pages'
 import { queries } from '@/lib/query'
@@ -80,12 +83,15 @@ const navActive =
 function NavLinks({
   pages,
   base = '',
+  alerts,
   onNavigate,
   className,
 }: {
   pages: Page[]
   /** The address of the profile they are about. */
   base?: string
+  /** What there is to look after on some of them. */
+  alerts?: Map<Page, Cache | undefined>
   onNavigate: (() => void) | undefined
   className?: string
 }) {
@@ -96,6 +102,7 @@ function NavLinks({
   return pages.map((page) => {
     const wrong = errors.filter((d) => pageAt(addressOf(d.path)) === page).length
     const active = page.path === at
+    const alert = alerts?.get(page)
     return (
       <Link
         key={page.path}
@@ -111,6 +118,7 @@ function NavLinks({
             {wrong}
           </span>
         )}
+        {alert && <Dot {...alert} className="mr-1" />}
       </Link>
     )
   })
@@ -123,6 +131,17 @@ function NavGroup({ title, children }: { title: string; children: ReactNode }) {
       {children}
     </div>
   )
+}
+
+/** What could not be updated in the libraries, which goes on with what it has meanwhile. */
+function useAlerts(): Map<Page, Cache | undefined> {
+  const refetchInterval = 60_000
+  const sources = useQuery({ ...queries.sources, refetchInterval }).data
+  const ruleSets = useQuery({ ...queries.ruleSets, refetchInterval }).data
+  return new Map([
+    [SOURCES_PAGE, alertOf(sources?.filter((src) => !src.disabled) ?? [])],
+    [RULE_SETS_PAGE, alertOf(ruleSets ?? [])],
+  ])
 }
 
 /** What devices get of a profile. */
@@ -224,6 +243,7 @@ async function logout() {
 function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   const profile = useCurrentProfile()
   const base = `/p/${profile?.id}`
+  const alerts = useAlerts()
   const openPalette = usePalette((s) => s.setOpen)
   return (
     <div className="flex h-full flex-col py-3">
@@ -263,7 +283,7 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
           </NavGroup>
         )}
         <NavGroup title="所有配置共用">
-          <NavLinks pages={LIBRARY_PAGES} onNavigate={onNavigate} />
+          <NavLinks pages={LIBRARY_PAGES} alerts={alerts} onNavigate={onNavigate} />
         </NavGroup>
       </nav>
       <div className="mx-3 flex shrink-0 items-center gap-1 border-t pt-2">
