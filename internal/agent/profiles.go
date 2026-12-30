@@ -209,7 +209,7 @@ func (t *tools) listVersions(ctx context.Context, key auth.MCPKey, in profileArg
 
 type createArg struct {
 	Name     string   `json:"name" jsonschema:"新配置的名称"`
-	Template string   `json:"template,omitempty" jsonschema:"使用的模板。minimal：国内直连，其余使用代理，节点按地区分组。recommended：AI、流媒体、支付和游戏等服务使用独立的策略组。blank：仅包含一个策略组和一条 MATCH 规则"`
+	Template string   `json:"template,omitempty" jsonschema:"使用的模板。minimal：国内直连，其余使用代理，节点按地区分组。recommended：AI、流媒体、社交、游戏和金融等服务使用独立的策略组。blank：仅包含一个策略组和一条 MATCH 规则"`
 	Sources  []string `json:"sources,omitempty" jsonschema:"使用模板时引入的节点来源，填写 mio_list_library 或 mio_save_source 返回的 ref"`
 	YAML     string   `json:"yaml,omitempty" jsonschema:"已有的 Mihomo 配置，其中的订阅、节点和规则集将移至节点库和规则库"`
 	URL      string   `json:"url,omitempty" jsonschema:"已有 Mihomo 配置的下载地址，仅支持公网地址。仅下载一次，内容的处理方式与 yaml 相同"`

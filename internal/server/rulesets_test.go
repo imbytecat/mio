@@ -13,7 +13,6 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	v1 "github.com/imbytecat/mio/gen/mio/v1"
-	"github.com/imbytecat/mio/internal/profile"
 	"github.com/imbytecat/mio/internal/ruleset"
 	"github.com/imbytecat/mio/internal/source"
 )
@@ -269,25 +268,23 @@ rules:
 		t.Errorf("adopt again: %v", again)
 	}
 	fail(f, f.Adopt, &v1.AdoptRequest{Text: "rules: [\n"}, connect.CodeInvalidArgument)
-	first := f.template("推荐", "recommended")
-	list = call(f, f.ListRuleSets, &v1.ListRuleSetsRequest{}).RuleSets
-	n := len(list)
-	i := slices.IndexFunc(list, func(s *v1.RuleSet) bool { return s.Spec.Kind == manualSet && s.Spec.Name == "IP 检测" })
-	if i < 0 {
-		t.Fatalf("no set of the template among %d", n)
+
+	// One that goes by the same names is another one, unless it has the same in it.
+	other := strings.Replace(text, "/ads.txt", "/other.txt", 1)
+	adopted = call(f, f.Adopt, &v1.AdoptRequest{Text: other, Name: "导入"})
+	if len(adopted.RuleSets.Reused) != 0 || !slices.Equal(namesOf(adopted.RuleSets.Created), []string{"ads 2"}) {
+		t.Errorf("adopt another: %v", adopted)
 	}
-	list[i].Spec.Text = "DOMAIN-SUFFIX,ip.example"
-	call(f, f.UpdateRuleSet, &v1.UpdateRuleSetRequest{Id: list[i].Id, Rev: list[i].Rev, Spec: list[i].Spec})
-	second := f.template("推荐 2", "recommended")
-	if list = call(f, f.ListRuleSets, &v1.ListRuleSetsRequest{}).RuleSets; len(list) != n || first.Draft != second.Draft {
-		t.Errorf("template sets added again: %d sets, was %d", len(list), n)
-	}
-	ins := f.inspect(second.Draft)
-	for _, d := range ins.Diagnostics {
-		// The tests cannot download what it names.
-		if d.Level == v1.Severity_SEVERITY_ERROR && d.Code != profile.Unavailable {
+
+	// Templates put nothing into the library.
+	n := len(call(f, f.ListRuleSets, &v1.ListRuleSetsRequest{}).RuleSets)
+	for _, d := range f.inspect(f.template("推荐", "recommended").Draft).Diagnostics {
+		if d.Level == v1.Severity_SEVERITY_ERROR {
 			t.Errorf("recommended: %s", d.Message)
 		}
+	}
+	if list = call(f, f.ListRuleSets, &v1.ListRuleSetsRequest{}).RuleSets; len(list) != n {
+		t.Errorf("the template added %d sets", len(list)-n)
 	}
 }
 

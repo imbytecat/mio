@@ -30,8 +30,6 @@ type Library struct {
 // Shelf is one of the two libraries.
 type Shelf[T interface{ Same(T) bool }] struct {
 	Items []Item[T]
-	// Like finds an item to use when none gives the same, if it is set.
-	Like func(have, want Item[T]) bool
 	// Add adds an item of that name, with the wanted key if that can be one and
 	// is not taken.
 	Add   func(wanted, name string, spec T) (Item[T], error)
@@ -57,16 +55,9 @@ type Named struct{ ID, Key, Name string }
 func (it Item[T]) named() Named { return Named{it.ID, it.Key, it.Name} }
 
 // take returns the item to use for what the config calls key, a new one of that
-// name when the library has none that gives the same as spec. One that gives any
-// of the others will do as well.
-func (s *Shelf[T]) take(key, name string, spec T, others ...T) (Item[T], error) {
-	want := Item[T]{Key: key, Name: fitting(name, longestName), Spec: spec}
-	i := slices.IndexFunc(s.Items, func(it Item[T]) bool {
-		return !it.Hidden && (it.Spec.Same(spec) || slices.ContainsFunc(others, it.Spec.Same))
-	})
-	if i < 0 && s.Like != nil {
-		i = slices.IndexFunc(s.Items, func(it Item[T]) bool { return !it.Hidden && s.Like(it, want) })
-	}
+// name when the library has none that gives the same as spec.
+func (s *Shelf[T]) take(key, name string, spec T) (Item[T], error) {
+	i := slices.IndexFunc(s.Items, func(it Item[T]) bool { return !it.Hidden && it.Spec.Same(spec) })
 	if i >= 0 {
 		it := s.Items[i]
 		if !slices.Contains(s.moved.Created, it.named()) && !slices.Contains(s.moved.Reused, it.named()) {

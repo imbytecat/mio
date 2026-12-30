@@ -35,7 +35,7 @@ type Template struct {
 
 var All = []Template{
 	{"minimal", "简洁", "国内直连，其余使用代理，节点按地区分组。", minimal},
-	{"recommended", "精细分流", "AI、流媒体、支付和游戏等服务使用独立的策略组。", recommended},
+	{"recommended", "精细分流", "AI、流媒体、社交、游戏和金融等服务使用独立的策略组。", recommended},
 	{"blank", "空白", "仅包含一个策略组和一条 MATCH 规则。", blank},
 }
 

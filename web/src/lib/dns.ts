@@ -4,11 +4,9 @@ import { isNode, parseDocument, visit, type YAMLMap } from 'yaml'
 export const RECOMMENDED = `dns:
   enable: true
   ipv6: false
-  use-hosts: true
   enhanced-mode: fake-ip
   fake-ip-range: 198.18.0.1/16
   fake-ip-filter:
-    - +.localhost
     - +.local
     - +.lan
     - "*.msftncsi.com"

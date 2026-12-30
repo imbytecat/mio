@@ -133,10 +133,6 @@ func (s *Server) moveTo(ctx context.Context, to *library.Library, a adoption) (m
 		if len(chosen) != len(a.template.SourceIds) {
 			return nil, undo, badRequest("所选节点来源已变化，请重新选择")
 		}
-		// They may have been edited since the last profile was made from it.
-		lib.Sets.Like = func(have, want profile.Item[ruleset.Spec]) bool {
-			return (have.Key == want.Key || have.Name == want.Name) && have.Spec.Kind == want.Spec.Kind
-		}
 	}
 	out, err := profile.Adopt([]byte(a.text), lib)
 	if err == nil && a.template != nil {
