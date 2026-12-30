@@ -101,8 +101,11 @@ func TestRegionPatterns(t *testing.T) {
 			t.Errorf("%s does not match its flag", r.Code)
 		}
 	}
-	if !IsNotice("剩余流量：100 GB") || IsNotice("香港 01") {
-		t.Error("news")
+	news := regexp2.MustCompile(Notices, regexp2.None)
+	for name, want := range map[string]bool{"剩余流量：100 GB": true, "Expire: 2027-01-01": true, "香港 01": false} {
+		if got, _ := news.MatchString(name); got != want {
+			t.Errorf("%q is news: %v", name, got)
+		}
 	}
 }
 

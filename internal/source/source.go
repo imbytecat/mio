@@ -255,11 +255,6 @@ func (s Spec) Apply(nodes []node.Node) ([]node.Outcome, error) {
 	if err != nil || len(nodes) == 0 || len(node.Kept(outcomes)) > 0 {
 		return outcomes, err
 	}
-	// Nothing but news is what comes when a subscription has run out.
-	isNode := func(o node.Outcome) bool { return !node.IsNotice(o.Name) }
-	if s.Kind != Nodes && !slices.ContainsFunc(outcomes, isNode) {
-		return outcomes, fmt.Errorf("仅有提示信息，没有节点，例如“%s”", outcomes[0].Name)
-	}
 	by := map[string][]string{}
 	for _, o := range outcomes {
 		by[o.Dropped] = append(by[o.Dropped], o.Name)

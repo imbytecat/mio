@@ -100,13 +100,9 @@ var Regions = func() []Region {
 }()
 
 // Notices matches what subscription services put among nodes to tell
-// traffic left, expiry or their website.
+// traffic left, expiry or their website. It is only offered: a node may have
+// such a name as well.
 const Notices = "剩余|到期|过期|有效期|重置|官网|网址|网站|客服|频道|公告|TG群|电报群|交流群|[Ee]xpire|EXPIRE|[Tt]raffic|TRAFFIC"
-
-var notice = sync.OnceValue(func() *regexp2.Regexp { return regexp2.MustCompile(Notices, regexp2.None) })
-
-// IsNotice reports whether an entry with this name is news rather than a node.
-func IsNotice(name string) bool { return match(notice(), name) }
 
 // flagOf is the flag emoji of a region code.
 func flagOf(code string) string {

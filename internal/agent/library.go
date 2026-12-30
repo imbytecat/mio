@@ -540,10 +540,6 @@ func (t *tools) saveSource(ctx context.Context, key auth.MCPKey, in saveSourceAr
 		} else if in.Script != "" {
 			spec.Kind = scripted
 		}
-		if spec.Kind != ownNodes {
-			// What is left out is news from the service.
-			spec.ExcludeFilter = node.Notices
-		}
 	}
 	if err := in.change(spec); err != nil {
 		return savedSource{}, err

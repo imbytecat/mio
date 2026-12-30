@@ -488,7 +488,7 @@ func TestAgentSavesSources(t *testing.T) {
 	save := func(in args) saidEntry { t.Helper(); return answer[saidEntry](c, "mio_save_source", in) }
 
 	airport := save(args{"name": "机场", "url": publicName + "/sub2"})
-	if airport.Status != "ok" || airport.Count != 2 || airport.Used != 30 || !airport.Saved || f.specOf(airport.Ref).ExcludeFilter == "" {
+	if airport.Status != "ok" || airport.Count != 2 || airport.Used != 30 || !airport.Saved || f.specOf(airport.Ref).ExcludeFilter != "" {
 		t.Errorf("subscription: %+v", airport)
 	}
 	// Whatever becomes of a new link, the agent is told.
@@ -616,7 +616,7 @@ func TestAgentChangesSettings(t *testing.T) {
 		would.Nodes[0].Original != "HK 01" || !would.Nodes[0].UDP || would.Nodes[1].Excluded != "filter" || would.Settings["filter"] != "HK" {
 		t.Errorf("tried: %+v", would)
 	}
-	if now := look(ref); now.Count != 2 || len(now.Settings) != 1 || now.Settings["exclude-filter"] == "" {
+	if now := look(ref); now.Count != 2 || len(now.Settings) > 0 {
 		t.Errorf("a dry run changed it: %+v", now)
 	}
 	delete(change, "dry_run")
@@ -642,7 +642,8 @@ func TestAgentChangesSettings(t *testing.T) {
 
 	// The nodes of a subscription are switched off by their names there.
 	filter := func() string { return f.specOf(ref).ExcludeFilter }
-	usual := filter()
+	const usual = "到期"
+	save(args{"ref": ref, "settings": args{"exclude-filter": usual}})
 	node := func(name string, set args) args {
 		return args{"ref": ref, "change_nodes": []args{{"name": name, "set": set}}}
 	}

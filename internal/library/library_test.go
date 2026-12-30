@@ -394,7 +394,7 @@ func TestChanges(t *testing.T) {
 	// Nor can they be saved when that is known.
 	spec.Filter = "US"
 	_, err = l.Sources.Update(t.Context(), src.ID, src.Rev, spec)
-	if bad, ok := errors.AsType[Invalid](err); !ok || bad.Error() != "仅有提示信息，没有节点，例如“套餐已到期”" {
+	if bad, ok := errors.AsType[Invalid](err); !ok || bad.Error() != "1 个节点均被筛选条件排除，例如“套餐已到期”" {
 		t.Errorf("filters that leave nothing: %v", err)
 	}
 	if _, err := l.Sources.Add(source.Spec{Name: "x", Kind: source.Subscription}, ""); !errors.As(err, new(Invalid)) {

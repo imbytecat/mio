@@ -217,12 +217,7 @@ func (d *draft) moveProvider(sources *Shelf[source.Spec], p ProxyProvider, value
 	if err != nil {
 		return nil, "", err
 	}
-	own := spec
-	if spec.Kind == source.Subscription && spec.ExcludeFilter == "" {
-		// News from the service are no nodes.
-		own.ExcludeFilter = node.Notices
-	}
-	src, err := sources.take(p.Key, p.Name, own, spec)
+	src, err := sources.take(p.Key, p.Name, spec)
 	if err != nil {
 		return nil, "", err
 	}

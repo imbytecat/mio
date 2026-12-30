@@ -506,14 +506,8 @@ export const formOf = (src: SourceSpec): SourceForm => ({
   set: src.set ?? {},
 })
 
-/**
- * The form for a new source. What services say of traffic and expiry comes among the nodes, and is
- * left out by the pattern for it.
- */
-export const blankForm = (kind: SourceKind, notices: string): SourceForm => ({
-  ...formOf({ kind, key: '', name: '' }),
-  excludeFilter: isRemote(kind) ? notices : '',
-})
+/** The form for a new source. */
+export const blankForm = (kind: SourceKind): SourceForm => formOf({ kind, key: '', name: '' })
 
 /** Whether its nodes come out under other names than they have, or fewer of them. */
 export const processed = (f: SourceForm) => filters(f) || renames(f) || f.flag !== ''

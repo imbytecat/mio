@@ -105,7 +105,7 @@ func TestDownloadsHaveNodes(t *testing.T) {
 	// For a source, some of them have to be left.
 	over := []byte("trojan://x@a.test:443#套餐已到期\ntrojan://x@a.test:443#剩余流量：0 GB\n")
 	sub := Spec{Kind: Subscription, URL: "https://x.test/sub", Processing: node.Processing{ExcludeFilter: "套餐|流量"}}
-	if err := sub.Check(over); err == nil || err.Error() != "仅有提示信息，没有节点，例如“套餐已到期”" {
+	if err := sub.Check(over); err == nil || err.Error() != "2 个节点均被筛选条件排除，例如“套餐已到期”" {
 		t.Errorf("for a source: %v", err)
 	}
 	some := append(over, "trojan://x@a.test:443#HK 01\ntrojan://x@a.test:443#HK 02\ntrojan://x@a.test:443#HK 03\n"...)

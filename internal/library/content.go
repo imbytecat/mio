@@ -54,8 +54,7 @@ type State struct {
 	// Title is what a subscription calls itself, see upstream.Fetcher.Title.
 	Title string
 	// Count is how many nodes or rules there are, Total how many nodes there
-	// were before some were left out, Skipped how many entries are none. News
-	// that is left out was no node either.
+	// were before some were left out, Skipped how many entries are none.
 	Count, Total, Skipped int
 	// Run is what the script of a source did the last time, nil when that is not
 	// known.
@@ -219,12 +218,7 @@ func (l *Library) nodes(spec source.Spec, from ...download.Request) (State, []no
 	if err != nil && outcomes == nil {
 		return st.failed(err), nil, nil
 	}
-	st.Count, st.Skipped = len(node.Kept(outcomes)), len(list.Skipped)
-	for _, o := range outcomes {
-		if o.Dropped == "" || !node.IsNotice(o.Name) {
-			st.Total++
-		}
-	}
+	st.Count, st.Total, st.Skipped = len(node.Kept(outcomes)), len(outcomes), len(list.Skipped)
 	if err != nil && st.Error == "" {
 		st.Error = err.Error()
 	}

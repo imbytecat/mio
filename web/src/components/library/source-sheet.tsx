@@ -74,6 +74,8 @@ type Part = (typeof PARTS)[number]
 const partOf = (form: SourceForm): Part =>
   isRemote(form.kind) ? 'remote' : alone(form) ? 'node' : 'nodes'
 
+const blankOf = (part: Part) => blankForm(part === 'remote' ? 'subscription' : 'nodes')
+
 /** What is filled in, on top of what the form starts from. */
 interface Entry {
   edits: Partial<SourceForm>
@@ -103,8 +105,6 @@ export function SourceSheet({
   onSaved?: (saved: Source[]) => string | undefined
 }) {
   const library = useQuery(queries.sources)
-  const { data: known } = useQuery(queries.regions)
-  const notices = known?.notices ?? ''
   // The form is about the source as it was then.
   const [source] = useState(opened)
   const [saved] = useState(() => source && formOf(source))
@@ -165,8 +165,7 @@ export function SourceSheet({
     setEntry((e) => ({ edits: edited(e.edits, edit) }), of)
   const setDraft = (draft: Draft | null) => setEntry(() => ({ draft }))
 
-  const blankOf = (part: Part) => blankForm(part === 'remote' ? 'subscription' : 'nodes', notices)
-  const initial = useMemo(() => saved ?? blankOf(part), [saved, part, notices])
+  const initial = useMemo(() => saved ?? blankOf(part), [saved, part])
   const listed = edits.nodes ?? initial.nodes
   const setNodes = (next: (nodes: SourceForm['nodes']) => SourceForm['nodes']) =>
     setEntry((e) => ({ edits: { ...e.edits, nodes: next(e.edits.nodes ?? initial.nodes) } }))
@@ -231,7 +230,7 @@ export function SourceSheet({
   const form = useMemo(() => (title ? named(filled, names, title) : filled), [filled, names, title])
   const spec = specOf(form)
   const twin = spec.url ? library.data?.find((s) => s.url === spec.url) : undefined
-  const links = useLinks(several ? urls : [], library.data ?? [], notices)
+  const links = useLinks(several ? urls : [], library.data ?? [])
   const wanted = links.filter(({ twin }) => !twin)
   // Nodes that are written here are switched off where they are.
   const { switches, byName } = useSwitches(preview.nodes, form.excludeFilter, (excludeFilter) =>

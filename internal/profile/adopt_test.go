@@ -862,7 +862,7 @@ rules:
 	diff(t, out, want)
 	wantSources := []source.Spec{
 		{Key: "airport", Name: "airport", Kind: source.Subscription, URL: "https://sub.test/a?token=x", Interval: 3600,
-			Processing: node.Processing{Filter: "港|日", ExcludeFilter: node.Notices, Prefix: "✈ ", Set: map[string]bool{"udp": true}}},
+			Processing: node.Processing{Filter: "港|日", Prefix: "✈ ", Set: map[string]bool{"udp": true}}},
 		{Key: "friends", Name: "friends", Kind: source.Nodes, Nodes: "- {name: 朋友, type: ss, server: 1.1.1.1, port: 1, cipher: aes-128-gcm, password: x}"},
 		{Key: "nodes", Name: "家里", Kind: source.Nodes, Nodes: "- {name: 家宽, type: socks5, server: 10.0.0.1, port: 1080}\n" +
 			"- name: 公司\n  type: http\n  server: 10.8.0.1\n  port: 3128 # 代理端口"},
@@ -950,8 +950,6 @@ func TestAdoptNodesAgain(t *testing.T) {
 	}
 }
 
-// A subscription the library has is that one, whether or not it leaves out
-// what new ones do.
 // What the library has already need not have the comments of a config that
 // brings the same.
 func TestAdoptKnownKeepsComments(t *testing.T) {
@@ -1325,7 +1323,7 @@ rules: ["MATCH,DIRECT"]
   airport: {type: http, url: mio://sources/n1, override: {ip-version: ipv4-prefer, up: 100 Mbps}}
 rules: ["MATCH,DIRECT"]
 `)
-	want := node.Processing{Prefix: "✈ ", ExcludeFilter: node.Notices, Set: map[string]bool{"skip-cert-verify": false}}
+	want := node.Processing{Prefix: "✈ ", Set: map[string]bool{"skip-cert-verify": false}}
 	if got := l.sources[0].Spec.Processing; !got.Same(want) {
 		t.Errorf("in the library: %+v, want %+v", got, want)
 	}

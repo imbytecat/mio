@@ -61,8 +61,8 @@ export interface Link {
 const UNASKED: Preview = { data: null, error: null, busy: false }
 
 /** What there is to add for several links, with names that tell them apart. */
-export function useLinks(urls: string[], library: Source[], notices: string): Link[] {
-  const blank = blankForm('subscription', notices)
+export function useLinks(urls: string[], library: Source[]): Link[] {
+  const blank = blankForm('subscription')
   const links = urls.map((url) => ({
     form: { ...blank, url },
     twin: library.find((source) => source.url === url),

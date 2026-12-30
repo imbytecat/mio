@@ -63,16 +63,9 @@ const source = (
   state: { status: 'ok', count: 1 },
 })
 
-it('leaves out what is no node of a new subscription, unless told otherwise', () => {
-  const notices = '到期|流量'
-  const blank = blankForm('subscription', notices)
-  expect(specOf(edited(blank, { url: 'https://a.example/sub' }))).toMatchObject({
-    kind: 'subscription',
-    excludeFilter: notices,
-  })
-  expect(specOf(edited(blank, { excludeFilter: '' }))).not.toHaveProperty('excludeFilter')
-  expect(blankForm('script', notices).excludeFilter).toBe(notices)
-  expect(blankForm('nodes', notices).excludeFilter).toBe('')
+it('says no more of a new subscription than was filled in', () => {
+  const filled = edited(blankForm('subscription'), { name: '机场', url: 'https://a.example/sub' })
+  expect(specOf(filled)).toEqual({ kind: 'subscription', name: '机场', url: filled.url, key: '' })
 })
 
 describe('addresses', () => {
