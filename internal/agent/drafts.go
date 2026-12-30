@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -351,30 +350,50 @@ func (t *tools) look(ctx context.Context, p *v1.Profile, text string, tidy bool)
 	return found, err
 }
 
-// replace saves another draft, unless that has errors the one before does not
-// have. So an agent can put a broken one right step by step. What the draft
-// has out of its place moves there when asked to.
+// replace saves another draft. What the draft has out of its place moves there
+// when asked to.
 func (t *tools) replace(ctx context.Context, p *v1.Profile, text string, how draftArg) (change, error) {
 	if how.DryRun {
 		return t.try(ctx, p, text, how.Tidy)
 	}
-	found, faults, err := t.faults(ctx, p, text, false)
-	if err == nil && how.Tidy && !found.unreadable {
-		// Whatever else is wrong comes first: an agent knows the lines of its
-		// own text.
-		if faults = slices.DeleteFunc(faults, func(i issue) bool { return i.tidies }); len(faults) == 0 {
-			// Which nodes a subscription has is only known now.
-			found, faults, err = t.faults(ctx, p, text, true)
-			found.unplace(faults)
-		}
-	}
+	found, err := t.look(ctx, p, text, false)
 	if err != nil {
 		return change{}, err
 	}
-	if len(faults) > 0 {
-		return change{}, refusal(faults, "未保存")
+	faults := found.faults()
+	if how.Tidy {
+		faults = slices.DeleteFunc(faults, func(i issue) bool { return i.tidies })
+	}
+	// Those come first, as an agent knows the lines of its own text.
+	if err := t.refuse(ctx, p, found, faults); err != nil {
+		return change{}, err
+	}
+	if how.Tidy {
+		// Which nodes a subscription has is only known now.
+		if found, err = t.look(ctx, p, text, true); err != nil {
+			return change{}, err
+		}
+		if err := t.refuse(ctx, p, found, found.faults()); err != nil {
+			return change{}, err
+		}
 	}
 	return t.keep(ctx, p, text, found, how.Tidy)
+}
+
+// refuse fails for a text with errors when the draft of a profile has none. A
+// broken one is put right step by step, but a text that is no config is never
+// a step.
+func (t *tools) refuse(ctx context.Context, p *v1.Profile, found report, faults []issue) error {
+	if len(faults) == 0 {
+		return nil
+	}
+	if !found.unreadable {
+		if now, err := t.look(ctx, p, p.Draft, false); err != nil || len(now.faults()) > 0 {
+			return err
+		}
+	}
+	found.unplace(faults)
+	return refusal(faults, "未保存")
 }
 
 // try tells what would become of a text.
@@ -409,39 +428,11 @@ func (t *tools) keep(ctx context.Context, p *v1.Profile, text string, found repo
 	return change{report: found, Saved: true, Tidied: tidiedOf(text, saved.Adopted)}, nil
 }
 
-// faults inspects a text to take the place of a draft, and names the errors
-// that keep it from that.
-func (t *tools) faults(ctx context.Context, p *v1.Profile, text string, tidy bool) (report, []issue, error) {
-	found, err := t.look(ctx, p, text, tidy)
-	if err != nil || found.unreadable || len(found.errors) == 0 {
-		return found, found.errors, err
-	}
-	before, err := t.look(ctx, p, p.Draft, false)
-	return found, added(before.errors, found.errors), err
+// faults are the errors of a text itself. That Mio cannot download something
+// now, or that it is switched off, is none.
+func (r report) faults() []issue {
+	return slices.DeleteFunc(slices.Clone(r.errors), func(i issue) bool { return i.code == profile.Unavailable || i.code == profile.SwitchedOff })
 }
-
-// added are the errors in after that are not in before, wherever in a list
-// they are and whatever lines and numbers they give. What Mio cannot download
-// now, or is switched off, is no fault of the text.
-func added(before, after []issue) []issue {
-	type fault struct{ place, message string }
-	of := func(i issue) fault {
-		return fault{listIndex.ReplaceAllString(i.Place, "[]"), counted.ReplaceAllString(i.Message, "")}
-	}
-	known := map[fault]int{}
-	for _, i := range before {
-		known[of(i)]++
-	}
-	return slices.DeleteFunc(slices.Clone(after), func(i issue) bool {
-		known[of(i)]--
-		return i.code == profile.Unavailable || i.code == profile.SwitchedOff || known[of(i)] >= 0
-	})
-}
-
-var (
-	listIndex = regexp.MustCompile(`\[\d+\]`)
-	counted   = regexp.MustCompile(`第 \d+ 行|\d+ 个`)
-)
 
 // refusal says what keeps a text from being used, the first errors in full.
 func refusal(list []issue, outcome string) error {

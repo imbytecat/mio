@@ -2043,43 +2043,53 @@ func TestAgentReplacesAll(t *testing.T) {
 	}
 }
 
-// The panel can leave a draft with errors. An agent puts it right in as many
-// steps as it takes, and adds none.
+// An agent leaves no errors in a draft that has none. The panel can, and then it
+// is put right in as many steps as it takes.
 func TestAgentRepairs(t *testing.T) {
 	f := newFixture(t)
 	f.login()
 	p := f.template("Draft", "blank").Info
-	draft := f.draft(p.Id, p.DraftRev, "rules:\n  - DOMAIN,a.com,Gone\n  - DOMAIN,b.com,Gone\n  - DOMAIN,c.com,Lost\n  - MATCH,DIRECT\n")
+	draft := f.draft(p.Id, p.DraftRev, "rules:\n  - DOMAIN,a.com,DIRECT\n  - MATCH,DIRECT\n")
 	c := f.agentFor(drafting, p.Id)
 	edit := func(from, to string) args {
 		return args{"revision": draft.Rev, "edits": []args{{"old_text": from, "new_text": to}}}
 	}
 	for _, tc := range []struct{ from, to, want string }{
-		{"  - MATCH,DIRECT", "  - DOMAIN,d.com,Gone\n  - DOMAIN,e.com,Nobody", "配置有 2 个错误，未保存\n- 第 5 行：策略“Gone”不存在\n- 第 6 行：策略“Nobody”不存在"},
+		{"  - MATCH,DIRECT", "  - DOMAIN,d.com,Gone\n  - DOMAIN,e.com,Nobody", "配置有 2 个错误，未保存\n- 第 3 行：策略“Gone”不存在\n- 第 4 行：策略“Nobody”不存在"},
 		{"rules:", "rules: [", "配置有 1 个错误，未保存\n- "},
 	} {
 		if got := c.refused("mio_edit_draft", edit(tc.from, tc.to)); !strings.HasPrefix(got, tc.want) {
 			t.Errorf("got %q, want %q", got, tc.want)
 		}
 	}
-	// The others move up in the list, which makes none of them new.
-	for i, step := range []struct{ from, to string }{{"  - DOMAIN,a.com,Gone\n", ""}, {"b.com,Gone", "b.com,DIRECT"}, {"c.com,Lost", "c.com,DIRECT"}} {
+
+	draft = f.draft(p.Id, draft.Rev, "rules: {}\n")
+	if got, want := c.refused("mio_edit_draft", edit("{}", "{")), "配置有 1 个错误，未保存\n- "; !strings.HasPrefix(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+	for i, step := range []struct {
+		from, to string
+		errors   int
+	}{
+		// There may be more to see than before.
+		{" {}", "\n  - DOMAIN,a.com,Gone\n  - DOMAIN,b.com,Gone\n  - DOMAIN,c.com,Lost\n  - MATCH,DIRECT", 3},
+		{"  - DOMAIN,a.com,Gone\n", "", 2},
+		{"b.com,Gone", "b.com,DIRECT", 1},
+		{"c.com,Lost", "c.com,DIRECT", 0},
+	} {
 		r := answer[saidReport](c, "mio_edit_draft", edit(step.from, step.to))
-		if draft.Rev++; r.Errors != 2-i || r.Revision != draft.Rev {
+		if draft.Rev++; !r.Saved || r.Errors != step.errors || len(r.Issues) < step.errors || r.Revision != draft.Rev {
 			t.Errorf("step %d: %+v", i, r)
 		}
 	}
+	c.refused("mio_edit_draft", edit("c.com,DIRECT", "c.com,Lost"))
 
-	// Nor does one become new that says how many there are, or on which line.
-	draft = f.draft(p.Id, draft.Rev, "mode: rule\nmode: rule\nproxies:\n  - {name: a, type: direct}\n  - {name: b, type: direct}\n  - {name: c, type: direct}\nrules:\n  - MATCH,DIRECT\n")
-	for i, step := range []struct{ from, to string }{
-		{"mode: rule\nmode", "# 模式\nmode: rule\nmode"}, {"  - {name: b, type: direct}\n", ""},
-		{"proxies:\n  - {name: a, type: direct}\n  - {name: c, type: direct}\n", ""}, {"mode: rule\nmode", "mode"},
-	} {
-		r := answer[saidReport](c, "mio_edit_draft", edit(step.from, step.to))
-		if draft.Rev++; r.Errors != []int{2, 2, 1, 0}[i] {
-			t.Errorf("step %d: %+v", i, r)
-		}
+	// With something to tidy, that is one of the steps.
+	draft = f.draft(p.Id, draft.Rev, "proxies:\n  - {name: 甲, type: http, server: a.test, port: 80}\nrules:\n  - DOMAIN,a.com,Gone\n  - MATCH,甲\n")
+	in := edit("a.com", "b.com")
+	in["tidy"] = true
+	if r := answer[saidReport](c, "mio_edit_draft", in); !r.Saved || r.Errors != 1 || r.Tidied == nil || len(r.Tidied.Sources) != 1 {
+		t.Errorf("tidied: %+v", r)
 	}
 }
 

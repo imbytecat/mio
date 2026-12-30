@@ -138,11 +138,11 @@ func (t *tools) register(server *mcp.Server) {
 	}, t.createProfile)
 	add(t, server, tool{
 		name: "mio_edit_draft", title: "修改草稿", needs: auth.MCPEdit, changes: true, overwrites: true,
-		about: "替换草稿中的部分文本，其余内容和注释保持不变。修改产生新错误时不保存；草稿原有的错误和来源下载失败不影响保存。不影响设备。",
+		about: "替换草稿中的部分文本，其余内容和注释保持不变。草稿没有错误时，产生错误的修改不会保存；草稿已有错误时仍会保存，并返回全部错误。来源下载失败不影响保存。不影响设备。",
 	}, t.editDraft)
 	add(t, server, tool{
 		name: "mio_save_draft", title: "保存草稿", needs: auth.MCPEdit, changes: true, overwrites: true,
-		about: "使用完整的 YAML 替换整份草稿，或恢复已发布的历史版本。YAML 产生新错误时不保存；草稿原有的错误和来源下载失败不影响保存。恢复的版本存在错误时仍会保存，修复后才能发布。不影响设备。",
+		about: "使用完整的 YAML 替换整份草稿，或恢复已发布的历史版本。草稿没有错误时，有错误的 YAML 不会保存；草稿已有错误或恢复历史版本时仍会保存，并返回全部错误，修复后才能发布。来源下载失败不影响保存。不影响设备。",
 	}, t.saveDraft)
 	add(t, server, tool{
 		name: "mio_update_profile", title: "修改配置信息", needs: auth.MCPEdit, changes: true, overwrites: true,
