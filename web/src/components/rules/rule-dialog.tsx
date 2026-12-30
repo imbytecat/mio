@@ -68,9 +68,7 @@ export function RuleDialog({
     condition !== null && (resolves(condition) || (!picked && hasNoResolve(parts)))
 
   const pick = (next: TypedCondition) => {
-    // A rule that starts matching by IP gets what a new rule gets, and a whole one has its own say.
     if (next.params) setNoResolve(hasNoResolve({ params: next.params }))
-    else if (!(condition && resolves(condition)) && resolves(next)) setNoResolve(true)
     setPicked(next)
     if (next.outbound) setOutbound(known.has(next.outbound) ? next.outbound : '')
     if (next.note) setNote(next.note)

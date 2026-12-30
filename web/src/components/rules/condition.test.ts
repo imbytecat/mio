@@ -75,7 +75,7 @@ describe('conditions', () => {
       rules = [
         newRule(d, { type: 'RULE-SET', set: lan }, 'DIRECT'),
         newRule(d, { type: 'RULE-SET', set: google }, 'P'),
-        ruleFor(d, { type: 'RULE-SET', set: lan }, 'P', false),
+        ruleFor(d, { type: 'RULE-SET', set: lan }, 'P', true),
         // A whole rule is what someone wrote.
         newRule(d, { type: 'RULE-SET', set: lan, params: [] }, 'P'),
         newRule(d, { type: 'GEOIP', code: 'CN', params: ['no-resolve'] }, 'P'),
@@ -84,9 +84,9 @@ describe('conditions', () => {
       ]
     })!
     expect(rules).toEqual([
-      'RULE-SET,lan,DIRECT,no-resolve',
+      'RULE-SET,lan,DIRECT',
       'RULE-SET,google,P',
-      'RULE-SET,lan,P',
+      'RULE-SET,lan,P,no-resolve',
       'RULE-SET,lan,P',
       'GEOIP,CN,P,no-resolve',
       'RULE-SET,google,P,no-resolve',
@@ -222,8 +222,8 @@ describe('names and addresses', () => {
       expect(isLine(value), value).toBe(false)
       const written = edit('rules: []\n', (doc) => {
         const raw = newRule(doc, first!, 'DIRECT')
+        expect(raw).toBe(`${type},${code},DIRECT`)
         expect(conditionOf(splitRule(raw), new Map())).toEqual(first)
-        expect(raw.endsWith('no-resolve')).toBe(type.startsWith('IP-'))
       })
       expect(written).not.toContain('rule-providers')
     }

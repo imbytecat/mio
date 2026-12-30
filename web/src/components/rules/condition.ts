@@ -312,10 +312,6 @@ export function ruleFor(
   return withCondition(d, c, outbound, [...kept, ...added])
 }
 
-/** What a new rule written at the top of the list looks like. */
-export function newRule(d: Doc, c: TypedCondition, outbound: string): string {
-  // Someone who writes a whole rule knows. On top, a set of IP ranges would resolve every domain
-  // before any other rule looks.
-  if (c.params) return withCondition(d, c, outbound, c.params)
-  return ruleFor(d, c, outbound, resolves(c))
-}
+/** A new rule, with the parameters that were given with its condition. */
+export const newRule = (d: Doc, c: TypedCondition, outbound: string): string =>
+  c.params ? withCondition(d, c, outbound, c.params) : ruleFor(d, c, outbound, false)
