@@ -274,8 +274,9 @@ func parse(body []byte) (*List, error) {
 }
 
 // ParsePayload reads the payload of a rule-provider written into a Clash or
-// Mihomo config. Lines in other formats are recognized as well, but
-// ".example.com" keeps its Clash meaning: the subdomains only.
+// Mihomo config. Lines in other formats are recognized as well, but domains
+// keep their Clash meaning: "example.com" matches no subdomains, and
+// ".example.com" nothing else.
 func ParsePayload(payload []string) *List {
 	return readText(strings.Join(payload, "\n"), true)
 }
@@ -491,28 +492,14 @@ func cutComment(line string) (said, comment string) {
 	return strings.TrimSpace(line), ""
 }
 
-// readLines reads lines without comments. Mihomo's own lists keep their
-// meaning of ".example.com", the subdomains only; Surge's DOMAIN-SET, where
-// it also matches example.com, never writes "+.example.com", which tells
-// the two apart.
+// readLines reads lines without comments. In a list of Mihomo and in one that
+// was written here, each says what it matches by itself. Others have to be told
+// apart first, see learn.
 func readLines(lines []string, mihomo bool) *List {
 	r := &reader{own: mihomo}
-	plus, dot := false, false
-	for _, l := range lines {
-		switch {
-		case strings.HasPrefix(l, "+."):
-			plus = true
-		case strings.HasPrefix(l, "."):
-			dot = true
-		}
-		if kind, _, ok := strings.Cut(l, ":"); ok && !r.plainSuffix {
-			switch strings.ToLower(kind) {
-			case "full", "domain", "keyword", "regexp", "include":
-				r.plainSuffix = true
-			}
-		}
+	if !mihomo {
+		r.learn(lines)
 	}
-	r.dotSuffix = !mihomo && dot && !plus
 	r.list.Rules = make([]Rule, 0, min(len(lines), MaxRules))
 	for _, line := range lines {
 		if r.list.full() {
@@ -522,6 +509,25 @@ func readLines(lines []string, mihomo bool) *List {
 	}
 	r.list.Format = r.format()
 	return &r.list
+}
+
+// learn finds out what a domain matches in a list of another app. Surge's
+// DOMAIN-SET, where ".example.com" also matches example.com, never writes
+// "+.example.com", and v2fly's lists have lines such as "full:example.com".
+func (r *reader) learn(lines []string) {
+	plus, dot := false, false
+	for _, l := range lines {
+		plus, dot = plus || strings.HasPrefix(l, "+."), dot || strings.HasPrefix(l, ".")
+		kind, _, ok := strings.Cut(l, ":")
+		if !ok || r.plainSuffix {
+			continue
+		}
+		switch strings.ToLower(kind) {
+		case "full", "domain", "keyword", "regexp", "include":
+			r.plainSuffix = true
+		}
+	}
+	r.dotSuffix = dot && !plus
 }
 
 // IsDomain reports whether s is a lower-case domain name without wildcards. No

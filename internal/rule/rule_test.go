@@ -1,6 +1,7 @@
 package rule
 
 import (
+	"maps"
 	"math/rand/v2"
 	"regexp"
 	"slices"
@@ -246,10 +247,18 @@ func TestParseLines(t *testing.T) {
 	if list.Rules[0].Line != "DOMAIN-SUFFIX,a.com,Proxy" {
 		t.Errorf("line: %q", list.Rules[0].Line)
 	}
-	// A payload keeps Clash's meaning of ".example.com", the subdomains only.
-	rules, _ := shown(ParsePayload([]string{".a.com", "# comment", "", "DOMAIN,c.com"}))
-	if strings.Join(rules, "; ") != "DOMAIN-WILDCARD *.a.com; DOMAIN c.com" {
-		t.Errorf("payload: %v", rules)
+	// In a payload, what a line matches does not depend on the others.
+	lines := map[string]string{
+		"a.com": "DOMAIN a.com", ".b.com": "DOMAIN-WILDCARD *.b.com", "+.c.com": "DOMAIN-SUFFIX c.com", "DOMAIN,d.com": "DOMAIN d.com",
+		"full:e.com": "DOMAIN e.com", "domain:f.com": "DOMAIN-SUFFIX f.com", "keyword:ads": "DOMAIN-KEYWORD ads", "# comment": "", "": "",
+	}
+	all := slices.Collect(maps.Keys(lines))
+	rules, _ := shown(ParsePayload(all))
+	for _, line := range all {
+		alone, _ := shown(ParsePayload([]string{line}))
+		if want := lines[line]; strings.Join(alone, "; ") != want || want != "" && !slices.Contains(rules, want) {
+			t.Errorf("%q is %v, and among others %v", line, alone, rules)
+		}
 	}
 	if list := ParsePayload(nil); list.Format != "" || len(list.Rules) != 0 {
 		t.Errorf("empty payload: %+v", list)

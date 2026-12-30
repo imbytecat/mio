@@ -161,6 +161,8 @@ DROP TABLE devices_before;
 CREATE INDEX visits_device ON visits(device, id);
 `)(tx)
 	},
+	// Rule sets written by hand are read line by line.
+	spellSuffixes,
 }
 
 func statements(text string) func(*sql.Tx) error {

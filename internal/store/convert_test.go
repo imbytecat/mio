@@ -51,7 +51,7 @@ func shape(of reflect.Type) string {
 func TestFormatCoversData(t *testing.T) {
 	kept := layout(t, open(t).db) + shape(reflect.TypeFor[source.Spec]()) + shape(reflect.TypeFor[ruleset.Spec]()) + shape(reflect.TypeFor[SharedSource]())
 	sum := sha256.Sum256([]byte(kept))
-	const of, want = 10, "669f5cd617aac998"
+	const of, want = 11, "669f5cd617aac998"
 	if got := hex.EncodeToString(sum[:8]); format != of || got != want {
 		t.Errorf("the tables and specs are not those of format %d any more: add a conversion, then expect %q here", of, got)
 	}
@@ -296,7 +296,7 @@ ALTER TABLE fresh RENAME TO profiles;`)
 	if got, want := strings.ReplaceAll(layout(t, s.db), `"`, ""), layout(t, open(t).db); got != want {
 		t.Errorf("got %s\nwant %s", got, want)
 	}
-	if n, err := s.Restore(t.Context(), bytes.NewReader(backup)); err != nil || n.Devices != had["devices"] {
+	if n, err := s.Restore(t.Context(), bytes.NewReader(backup)); err != nil || n.Devices+n.Shares != had["devices"] {
 		t.Errorf("restored %+v of %v, %v", n, had, err)
 	}
 	s.Close()

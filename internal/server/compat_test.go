@@ -176,7 +176,8 @@ func makeSample(t *testing.T, dir string) {
 	call(f, f.UpdateSource, &v1.UpdateSourceRequest{Id: spare.Id, Rev: spare.Rev, Spec: off})
 	call(f, f.ReorderSources, &v1.ReorderSourcesRequest{Ids: []string{own, vpn, spare.Id, airport, broken}})
 	ads := f.ruleSet(&v1.RuleSetSpec{Name: "广告", Kind: remoteSet, Url: publicName + "/ads.txt", IntervalSeconds: 43200, Note: "每 12 小时更新"}).Id
-	office := f.ruleSet(&v1.RuleSetSpec{Key: "Office.LAN@work", Name: "公司内网, 不走代理", Kind: manualSet, Text: "# 办公室\nDOMAIN-SUFFIX,corp.example.com\nIP-CIDR,10.0.0.0/8,no-resolve"}).Id
+	office := f.ruleSet(&v1.RuleSetSpec{Key: "Office.LAN@work", Name: "公司内网, 不走代理", Kind: manualSet, Text: "# 办公室\nDOMAIN-SUFFIX,corp.example.com\nIP-CIDR,10.0.0.0/8,no-resolve\n" +
+		"# 其他写法\nwiki.example.net\n+.files.example.net\n.lab.example.net\nfull:mail.example.net\nkeyword:intranet"}).Id
 	call(f, f.ReorderRuleSets, &v1.ReorderRuleSetsRequest{Ids: []string{office, ads}})
 	agent := f.agentFor(releasing, "")
 	answer[struct{}](agent, "mio_save_source", args{"name": "Agent 添加的机场", "url": publicName + "/quiet"})
