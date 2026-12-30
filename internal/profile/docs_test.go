@@ -61,7 +61,7 @@ func TestGuideSettings(t *testing.T) {
 		// Nodes have these.
 		"target-sub-rule": true, "reality-opts": true, node.MLKEM: true,
 		// And these are about scripts.
-		"script": true, "content": true, "env": true, "undefined": true, "variables": true, "secrets": true}
+		"script": true, "main": true, "env": true, "fetch": true, "undefined": true, "variables": true, "secrets": true}
 	for _, name := range groupTypes {
 		known[name] = true
 	}

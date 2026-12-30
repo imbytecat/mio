@@ -12,6 +12,7 @@ import (
 	"math"
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/imbytecat/mio/internal/download"
@@ -71,6 +72,8 @@ type Fetcher struct {
 
 	// reading is held by whoever makes sense of what was downloaded, see Alone.
 	reading sync.Mutex
+
+	runs runs
 
 	mu      sync.Mutex
 	flights map[string]*flight // those in progress, by their key
@@ -224,37 +227,47 @@ func (f *Fetcher) passes(body []byte, check func(body []byte) error) (err error)
 	return check(body)
 }
 
-// fetch downloads once and keeps what came of it.
-func (f *Fetcher) fetch(ctx context.Context, key string, req download.Request, check func(body []byte) error) (*store.Snapshot, error) {
-	slots, _ := f.slots.LoadOrStore(logs.Origin(req.URL), make(chan struct{}, perHost))
+// slot waits until there are not too many downloads from a host, or of scripts
+// for "". free ends one.
+func (f *Fetcher) slot(ctx context.Context, address string) (free func(), err error) {
+	slots, _ := f.slots.LoadOrStore(logs.Origin(address), make(chan struct{}, perHost))
 	slot := slots.(chan struct{})
 	select {
 	case slot <- struct{}{}:
-		defer func() { <-slot }()
+		return func() { <-slot }, nil
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
+}
+
+// fetch downloads once and keeps what came of it.
+func (f *Fetcher) fetch(ctx context.Context, key string, req download.Request, check func(body []byte) error) (*store.Snapshot, error) {
+	free, err := f.slot(ctx, req.URL)
+	if err != nil {
+		return nil, err
+	}
+	defer free()
 	start := time.Now()
 	res, err := f.download(ctx, req)
 	if err == nil {
 		err = f.passes(res.body, check)
 	}
+	if err = res.run.blame(err); err != nil && ctx.Err() != nil {
+		// Being stopped is not the upstream's fault.
+		slog.Debug(did(req)+"已取消", attrsOf(req, res)...)
+		return nil, err
+	}
+	logDownload(req, start, res, err)
+	f.runs.keep(key, res.run)
 	// What failed is tried again some time after it did.
 	attempted := time.Now().Unix()
 	if err != nil {
-		// Being stopped is not the upstream's fault.
-		if ctx.Err() != nil {
-			slog.Debug(noun(req.Kind)+"下载已取消", "kind", req.Kind, "source", logs.Origin(req.URL))
-			return nil, err
-		}
-		logDownload(req, start, res, err)
 		f.fail(key, failure{attempted, err.Error()})
 		return nil, err
 	}
-	logDownload(req, start, res, nil)
 	sn := &store.Snapshot{Key: key, Way: req.Way(), Info: res.info, Fetched: attempted, Attempted: attempted, Body: res.body}
 	if err := f.store.PutSnapshot(sn); err != nil {
-		slog.Error("无法保存下载的内容", "kind", req.Kind, "source", logs.Origin(req.URL), "error", err)
+		slog.Error("无法保存下载的内容", append(attrsOf(req, res), "error", err)...)
 		f.fail(key, failure{attempted, err.Error()})
 		return nil, err
 	}
@@ -330,7 +343,9 @@ func (f *Fetcher) take(req, from download.Request, age time.Duration) {
 	if !recent(sn, age) || req.Check != nil && f.passes(sn.Body, req.Check) != nil {
 		return
 	}
-	f.store.MoveSnapshot(sn.Key, req.Key())
+	if f.store.MoveSnapshot(sn.Key, req.Key()) == nil {
+		f.runs.move(sn.Key, req.Key())
+	}
 }
 
 // Ensure downloads now when there is no good copy yet, for as long as ctx
@@ -346,14 +361,14 @@ func (f *Fetcher) Ensure(ctx context.Context, req download.Request) {
 }
 
 // Prefetch downloads in the background when there is no copy younger than
-// age, unless that failed a short while ago. It reports whether a download is
-// running.
+// age, unless that failed a short while ago, or it takes someone to say so. It
+// reports whether a download is running.
 func (f *Fetcher) Prefetch(req download.Request, age time.Duration) bool {
-	if req.Off || !download.ValidURL(req.URL) {
-		return false
-	}
 	if f.Running(req) {
 		return true
+	}
+	if req.Off || req.Draft() || !req.Valid() {
+		return false
 	}
 	if sn := f.State(req); recent(sn, age) || sn != nil && sn.Error != "" && !passed(sn.Attempted, retryAfter) {
 		return false
@@ -362,10 +377,13 @@ func (f *Fetcher) Prefetch(req download.Request, age time.Duration) bool {
 	return true
 }
 
+// Start downloads in the background whatever there is.
+func (f *Fetcher) Start(req download.Request) { f.start(req, false) }
+
 // refetch downloads in the background whatever there is, for a request that
 // may be another one than before.
 func (f *Fetcher) refetch(req download.Request) {
-	if download.ValidURL(req.URL) {
+	if req.Valid() {
 		f.start(req, true)
 	}
 }
@@ -399,38 +417,89 @@ func (f *Fetcher) clientFor(proxy string) (*http.Client, error) {
 
 var errTooLarge = errors.New("内容超过大小限制")
 
-// response is what a download got. status is 0 when no response came.
+// receive reads what a server sends, which takes something from what is left.
+func receive(ctx context.Context, from io.Reader, left *atomic.Int64) ([]byte, error) {
+	body, err := io.ReadAll(&counted{from, left})
+	switch {
+	case errors.Is(err, errTooLarge):
+		return nil, err
+	case errors.Is(ctx.Err(), context.DeadlineExceeded):
+		return nil, errors.New("下载超时")
+	case err != nil:
+		return nil, errors.New("下载中断")
+	}
+	return body, nil
+}
+
+// counted reads until nothing is left.
+type counted struct {
+	from io.Reader
+	left *atomic.Int64
+}
+
+func (c *counted) Read(p []byte) (int, error) {
+	n, err := c.from.Read(p)
+	if c.left.Add(-int64(n)) < 0 {
+		return 0, errTooLarge
+	}
+	return n, err
+}
+
+// response is what a download got. status is 0 when no response came, and run
+// what a script did to get it.
 type response struct {
 	body        []byte
 	info, title string
 	status      int
+	run         *Run
 }
 
-// logDownload records how a download went. Only the scheme and host of the
-// link are logged: its path or query often holds a token.
-func logDownload(req download.Request, start time.Time, res response, err error) {
-	attrs := []any{"kind", req.Kind, "source", logs.Origin(req.URL)}
+// did says what is done for a download, in log messages.
+func did(req download.Request) string {
+	if req.Script != "" {
+		return "脚本运行"
+	}
+	return noun(req.Kind) + "下载"
+}
+
+// attrsOf tell in the log where a download is from. Only the scheme and host of
+// a link do: its path or query often holds a token.
+func attrsOf(req download.Request, res response) []any {
+	from := logs.Origin(req.URL)
+	if res.run != nil {
+		from = res.run.origins()
+	}
+	attrs := []any{"kind", req.Kind, "source", from}
 	if res.status != 0 {
 		attrs = append(attrs, "status", res.status)
 	}
+	return attrs
+}
+
+// logDownload records how a download went.
+func logDownload(req download.Request, start time.Time, res response, err error) {
+	attrs := append(attrsOf(req, res), "duration", logs.Since(start))
 	if err != nil {
-		slog.Warn(noun(req.Kind)+"下载失败", append(attrs, "duration", logs.Since(start), "error", err)...)
+		slog.Warn(did(req)+"失败", append(attrs, "error", err)...)
 		return
 	}
-	slog.Info(noun(req.Kind)+"下载成功", append(attrs, "bytes", len(res.body), "duration", logs.Since(start))...)
+	slog.Info(did(req)+"成功", append(attrs, "bytes", len(res.body))...)
 }
 
 func (f *Fetcher) download(ctx context.Context, req download.Request) (response, error) {
-	if !download.ValidURL(req.URL) {
+	if !req.Valid() {
 		return response{}, errors.New("地址需要以 http:// 或 https:// 开头")
 	}
 	if err := req.Stays(); err != nil {
 		return response{}, err
 	}
+	ctx = within(ctx, req)
+	if req.Script != "" {
+		return f.run(ctx, req)
+	}
 	ctx, cancel := context.WithTimeout(ctx, timeout(req.Kind))
 	defer cancel()
-	start := &hop{outside: req.Outside, proxyOutside: req.ProxyOutside}
-	r, err := http.NewRequestWithContext(context.WithValue(ctx, hopKey{}, start), http.MethodGet, req.URL, nil)
+	r, err := http.NewRequestWithContext(ctx, http.MethodGet, req.URL, nil)
 	if err != nil || !spell(r) {
 		return response{}, errors.New("地址格式有误")
 	}
@@ -466,16 +535,11 @@ func (f *Fetcher) download(ctx context.Context, req download.Request) (response,
 	if resp.StatusCode != http.StatusOK {
 		return res, fmt.Errorf("服务器返回 HTTP %d", resp.StatusCode)
 	}
-	max := limit(req.Kind)
-	body, err := io.ReadAll(io.LimitReader(resp.Body, max+1))
-	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-		return res, errors.New("下载超时")
-	}
+	left := atomic.Int64{}
+	left.Store(limit(req.Kind))
+	body, err := receive(ctx, resp.Body, &left)
 	if err != nil {
-		return res, errors.New("下载中断")
-	}
-	if int64(len(body)) > max {
-		return res, errTooLarge
+		return res, err
 	}
 	if len(body) == 0 {
 		return res, errors.New("服务器未返回内容")

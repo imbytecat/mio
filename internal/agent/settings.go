@@ -67,17 +67,16 @@ func nullable[T any]() *jsonschema.Schema {
 // sourceSettings are those of a source in the library, by the names that a
 // config has for them.
 type sourceSettings struct {
-	Interval      given[int32]               `json:"interval,omitzero" jsonschema:"订阅的更新间隔，单位：秒，默认 3600"`
+	Interval      given[int32]               `json:"interval,omitzero" jsonschema:"订阅或脚本的更新间隔，单位：秒，默认 3600"`
 	Filter        given[string]              `json:"filter,omitzero" jsonschema:"仅保留名称匹配的节点，使用正则表达式，多个以反引号分隔"`
 	ExcludeFilter given[string]              `json:"exclude-filter,omitzero" jsonschema:"排除名称匹配的节点，格式与 filter 相同。仅停用个别节点时，请使用 change_nodes"`
 	ExcludeType   given[string]              `json:"exclude-type,omitzero" jsonschema:"排除这些协议的节点，例如 ss|vmess"`
 	Flag          given[string]              `json:"flag,omitzero" jsonschema:"add 按节点名称识别地区并添加国旗，remove 移除名称中的国旗"`
 	Override      nodeOverride               `json:"override,omitzero" jsonschema:"覆写所有节点的名称和连接参数"`
-	Proxy         given[string]              `json:"proxy,omitzero" jsonschema:"Mio 下载订阅时使用的代理，例如 http://proxy.example.com:7890，仅支持公网地址"`
+	Proxy         given[string]              `json:"proxy,omitzero" jsonschema:"Mio 下载订阅或运行脚本时使用的代理，例如 http://proxy.example.com:7890，仅支持公网地址"`
 	Header        given[map[string][]string] `json:"header,omitzero" jsonschema:"下载订阅时的请求头，例如 {User-Agent: [clash.meta]}。未填写的请求头保持不变，null 表示移除"`
-	Script        given[string]              `json:"script,omitzero" jsonschema:"解析脚本。url 返回网页或接口数据而不是订阅时，使用 JavaScript 从中提取节点，格式见 mio_config_guide"`
-	Variables     given[map[string]*string]  `json:"variables,omitzero" jsonschema:"解析脚本通过 env 读取的变量，例如 {region: US}。未填写的变量保持不变，null 表示移除"`
-	Secrets       given[map[string]*string]  `json:"secrets,omitzero" jsonschema:"解析脚本通过 env 读取的保密变量，例如 {password: xxx}，保存后不再返回其值。可由用户在面板中填写"`
+	Variables     given[map[string]*string]  `json:"variables,omitzero" jsonschema:"脚本通过 env 读取的变量，例如 {region: US}。未填写的变量保持不变，null 表示移除"`
+	Secrets       given[map[string]*string]  `json:"secrets,omitzero" jsonschema:"脚本通过 env 读取的保密变量，例如 {password: xxx}，保存后不再返回其值。可由用户在面板中填写"`
 }
 
 type nodeOverride struct {
@@ -109,9 +108,8 @@ var flags = map[string]v1.FlagMode{
 
 // settingsOf are the settings of a source, and the names of those that nobody
 // is told: a proxy or a header may have a password in it, and some variables of
-// a script are secret. The script itself is for those who get to see the
-// passwords of nodes.
-func settingsOf(spec *v1.SourceSpec, passwords bool) (out sourceSettings, hidden []string) {
+// a script are secret.
+func settingsOf(spec *v1.SourceSpec) (out sourceSettings, hidden []string) {
 	out = sourceSettings{
 		Interval: some(spec.IntervalSeconds), Filter: some(spec.Filter), ExcludeFilter: some(spec.ExcludeFilter), ExcludeType: some(spec.ExcludeType),
 		Override: nodeOverride{Prefix: some(spec.Prefix), Suffix: some(spec.Suffix)},
@@ -141,12 +139,6 @@ func settingsOf(spec *v1.SourceSpec, passwords bool) (out sourceSettings, hidden
 			hidden = append(hidden, "header."+name)
 		}
 	}
-	switch {
-	case passwords:
-		out.Script = some(spec.Script)
-	case spec.Script != "":
-		hidden = append(hidden, "script")
-	}
 	told := map[string]*string{}
 	for _, name := range slices.Sorted(maps.Keys(spec.Variables)) {
 		if v := spec.Variables[name]; v.Secret {
@@ -161,7 +153,7 @@ func settingsOf(spec *v1.SourceSpec, passwords bool) (out sourceSettings, hidden
 
 // downloads reports whether there is any for the download of a source.
 func (s sourceSettings) downloads() bool {
-	return s.Interval.set || s.Proxy.set || s.Header.set || s.Script.set || s.Variables.set || s.Secrets.set
+	return s.Interval.set || s.Proxy.set || s.Header.set || s.Variables.set || s.Secrets.set
 }
 
 // change gives a source the settings that are not left out.
@@ -211,7 +203,6 @@ func (s sourceSettings) change(spec *v1.SourceSpec) error {
 		}
 		spec.Header = header
 	}
-	spec.Script = s.Script.or(spec.Script)
 	if spec.Variables == nil {
 		spec.Variables = map[string]*v1.Variable{}
 	}

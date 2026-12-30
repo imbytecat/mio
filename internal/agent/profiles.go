@@ -263,7 +263,7 @@ func (t *tools) createProfile(ctx context.Context, key auth.MCPKey, in createArg
 type updateArg struct {
 	profileArg
 	Name  string `json:"name,omitempty" jsonschema:"新的名称"`
-	Usage string `json:"usage_from,omitempty" jsonschema:"客户端显示的流量和到期时间的来源。auto 为首个提供流量信息的订阅，sum 为全部订阅合计，也可填写订阅的 ref"`
+	Usage string `json:"usage_from,omitempty" jsonschema:"客户端显示的流量和到期时间的来源。auto 为首个提供流量信息的订阅，sum 为全部订阅合计，也可填写订阅或脚本的 ref"`
 }
 
 type updated struct {
@@ -289,7 +289,7 @@ func (t *tools) updateProfile(ctx context.Context, key auth.MCPKey, in updateArg
 		if err != nil {
 			return updated{}, err
 		}
-		if src.Spec.Kind != subscription {
+		if src.Spec.Kind == ownNodes {
 			return updated{}, fmt.Errorf("“%s”是自建节点，没有流量信息", src.Spec.Name)
 		}
 		usage.Choice = &v1.UsageChoice_SourceId{SourceId: src.Id}

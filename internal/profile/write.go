@@ -124,7 +124,7 @@ func (p *Placed) device(src Sources) (*device, error) {
 			return nil, fmt.Errorf("“%s”的节点尚未就绪", provider.Name)
 		}
 	}
-	d := &device{Placed: p, src: src, lists: map[string][]Rule{}, ways: p.ways(), specs: p.nodes(), named: map[string]node.Node{}, reached: map[dnsServer]bool{}}
+	d := &device{Placed: p, src: src, lists: map[string][]Rule{}, ways: p.ways(), specs: p.ForDevices(), named: map[string]node.Node{}, reached: map[dnsServer]bool{}}
 	for _, n := range d.specs {
 		d.named[node.Str(n["name"])] = n
 	}
@@ -180,8 +180,8 @@ func (d *device) holds(is *syntax, text string) []string {
 	return is.without(text)
 }
 
-// nodes are the ones devices get, under the names they know them by.
-func (p *Placed) nodes() []node.Node {
+// ForDevices are the nodes devices get, under the names they know them by.
+func (p *Placed) ForDevices() []node.Node {
 	var out []node.Node
 	for _, own := range p.Proxies {
 		// Something else can have the name of one that nobody can use.

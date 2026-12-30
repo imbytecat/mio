@@ -85,7 +85,7 @@ func (l *Library) Supply(ctx context.Context, c *profile.Config) *Supply {
 		if outcomes != nil {
 			out.given[p.Key] = node.Kept(outcomes)
 			// The config reports what cannot be done with them.
-			processed, _ := node.Process(node.Given(outcomes), p.Processing)
+			processed, _ := node.Process(node.Given(outcomes, p.Without...), p.Processing)
 			out.Nodes[p.Key] = node.Given(processed)
 			for _, o := range processed {
 				from := outcomes[o.Index]
@@ -93,7 +93,7 @@ func (l *Library) Supply(ctx context.Context, c *profile.Config) *Supply {
 			}
 			st.Total, st.Count = len(out.given[p.Key]), len(node.Kept(processed))
 		}
-		if st.Status == Off {
+		if st.Status == Off || p.Optional && outcomes == nil {
 			out.off = append(out.off, p.Key)
 		}
 		out.Providers[p.Key] = st
@@ -129,12 +129,25 @@ func (s *Supply) Compare(key string) []node.Outcome {
 	return nil
 }
 
-// Err says what is not there that no file can be written without.
+// Err says what is not there that no file can be written without. Of providers
+// that are optional, any will do.
 func (s *Supply) Err() error {
+	var lacks error
+	some := false
 	for _, p := range s.config.ProxyProviders {
-		if st := s.Providers[p.Key]; s.Nodes[p.Key] == nil && st.Status != Off && !p.Disabled {
-			return fmt.Errorf("来源“%s”%s", p.Name, st.why())
+		switch st := s.Providers[p.Key]; {
+		case st.Status == Off || p.Disabled:
+		case s.Nodes[p.Key] != nil:
+			some = some || st.Count > 0
+		case lacks == nil || !p.Optional:
+			lacks = fmt.Errorf("来源“%s”%s", p.Name, st.why())
+			if !p.Optional {
+				return lacks
+			}
 		}
+	}
+	if lacks != nil && !some {
+		return lacks
 	}
 	for _, p := range s.config.RuleProviders {
 		if _, err := s.RuleSet(p); err != nil {

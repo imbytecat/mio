@@ -1,67 +1,28 @@
-import { useQuery } from '@tanstack/react-query'
-import { useMemo } from 'react'
+import type { ReactNode } from 'react'
 
-import { api, errorMessage } from '@/lib/api'
-import { downloading } from '@/lib/library'
-import type { PreviewNode, SourceSpec } from '@/lib/types'
-import { useDebounced } from '@/lib/use-debounced'
-import { useLast } from '@/lib/use-last'
+import { Button } from '@/components/ui/button'
+import type { PreviewFrame } from '@/components/ui/preview'
+import { errorMessage } from '@/lib/api'
+import type { SourceSpec } from '@/lib/types'
 import { formatCount } from '@/lib/utils'
 
 import { NodeComparison, type Switches } from './node-comparison'
 import { SkippedNodes } from './skipped'
 import { StatusText } from './source-status'
-import { downloadHint } from './subscription'
+import { downloadHint, isForeign } from './subscription'
+import { errorOf, type Preview } from './use-preview'
 
-const NONE: PreviewNode[] = []
-
-/**
- * Has the server read a source as it is being edited, once that is `ready`
- * for it; `id` is '' for a new one. What it cannot read is an error, and the
- * nodes from before stay as long as they are from the same address.
- */
-export function usePreview(id: string, spec: SourceSpec, ready: boolean) {
-  // What it is called changes nothing about the nodes.
-  const json = ready ? JSON.stringify({ ...spec, key: 'x', name: 'x' }) : ''
-  const settled = useDebounced(json, 400)
-  const asked = useMemo(() => (settled ? (JSON.parse(settled) as SourceSpec) : null), [settled])
-  const query = useQuery({
-    queryKey: ['preview-source', id, settled],
-    queryFn: ({ signal }) => api.previewSource(id, asked!, signal),
-    enabled: asked !== null,
-    retry: false,
-    refetchInterval: (q) => (downloading(q.state.data?.state) ? 1000 : false),
-  })
-  const last = useLast(query.data, asked?.url)
-  const answered = ready && asked !== null && asked.url === spec.url
-  const data = answered ? last : null
-  return {
-    data,
-    nodes: data?.nodes ?? NONE,
-    error: answered ? query.error : null,
-    busy: ready && (json !== settled || query.isFetching || downloading(data?.state)),
-  }
-}
-
-interface Props {
+/** How many nodes a subscription being added has, or why there are none, in a line. */
+export function PreviewLine({
+  spec,
+  preview: { data, error },
+}: {
   spec: SourceSpec
-  preview: ReturnType<typeof usePreview>
-}
-
-/** Why there are no nodes, or no new ones. What is wrong with a script is told where it is written. */
-function issueOf({ data, error }: Props['preview']): string | undefined {
-  if (error) return errorMessage(error)
-  if (data?.state.status === 'error' && data.script?.error) return '解析脚本有误'
-  return data?.state.error
-}
-
-/** How many nodes a source being edited has, or why there are none, in a line. */
-export function PreviewLine({ spec, preview }: Props) {
-  const { data, error } = preview
-  if (error || data?.script?.error)
-    return <span className="text-destructive">{issueOf(preview)}</span>
-  if (!data) return '正在下载…'
-  return <StatusText state={data.state} proxy={Boolean(spec.proxy)} saved={false} />
+  preview: Preview
+}) {
+  if (error) return <span className="text-destructive">{errorMessage(error)}</span>
+  if (!data) return '正在获取节点…'
+  return <StatusText of={spec} state={data.state} saved={false} />
 }
 
 /**
@@ -70,31 +31,48 @@ export function PreviewLine({ spec, preview }: Props) {
  */
 export function NodesPreview({
   spec,
-  ready,
-  switches,
   preview,
-}: Props & {
-  /** The form is complete enough to ask the server. */
-  ready: boolean
+  issue = errorOf(preview),
+  note,
+  none = spec ? undefined : '填写后显示其中的节点',
+  doing,
+  onScript,
+  ...frame
+}: Omit<PreviewFrame, 'message'> & {
+  /** What the server was asked for; null while there is too little for that. */
+  spec: SourceSpec | null
+  preview: Preview & { nodes: Parameters<typeof NodeComparison>[0]['nodes'] }
+  /** Why there are no nodes, or no new ones; null when that goes without saying. */
+  issue?: string | null | undefined
+  /** What else there is to know about them. */
+  note?: ReactNode
+  /** What to say while there are none, unless something is wrong. */
+  none?: string | undefined
+  /** What to say while there will be some soon. */
+  doing?: string
   switches: Switches | undefined
+  /** Has a script look for the nodes in what is no subscription. */
+  onScript?: (() => void) | undefined
 }) {
   const { data, nodes, busy } = preview
-  const state = data?.state
-  const issue = issueOf(preview)
-  const old = state?.status === 'stale'
-  const hint =
-    spec.kind === 'subscription' && downloadHint(issue, { proxy: Boolean(spec.proxy), saved: old })
+  const old = data?.state.status === 'stale'
+  const hint = issue && spec && downloadHint(issue, spec, old)
   const skipped = data?.skipped ?? []
-  const problem = issue ? (
-    <p className={old ? 'text-warning' : 'text-destructive'}>
-      {old && '更新失败，以下是上次获取的节点。'}
-      {issue}
-      {hint && `。${hint}`}
-    </p>
-  ) : null
-  const message = ready && (problem || skipped.length > 0) && (
+  const message = (note || issue || skipped.length > 0) && (
     <div className="grid grid-cols-1 gap-2">
-      {problem}
+      {note && <p className="text-muted-foreground">{note}</p>}
+      {issue && (
+        <p className={old ? 'text-warning' : 'text-destructive'}>
+          {old && '更新失败，以下是上次获取的节点。'}
+          {issue}
+          {hint && `。${hint}`}
+          {onScript && isForeign(issue) && (
+            <Button size="xs" className="mt-2 flex" onClick={onScript}>
+              使用脚本提取节点
+            </Button>
+          )}
+        </p>
+      )}
       <SkippedNodes
         skipped={skipped}
         intro={`${formatCount(skipped.length)} 个节点无法使用，已跳过：`}
@@ -104,12 +82,12 @@ export function NodesPreview({
   )
   return (
     <NodeComparison
-      format={state?.format}
+      {...frame}
       nodes={nodes}
       busy={busy}
-      switches={switches}
+      none={issue ? '' : none}
+      doing={doing}
       message={message}
-      none={!ready ? '填写后显示其中的节点' : problem ? '' : undefined}
     />
   )
 }

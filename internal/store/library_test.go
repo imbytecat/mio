@@ -39,7 +39,7 @@ func TestLibrary(t *testing.T) {
 	}
 	_, err = sources.Add(thing{Name: "机场"})
 	taken(err, "节点库中已有同名的来源")
-	_, err = sources.Update(b.ID, b.Rev, thing{Name: "机场"}, nil)
+	_, err = sources.Update(b.ID, b.Rev, thing{Name: "机场"}, Follow{})
 	taken(err, "节点库中已有同名的来源")
 	// Each shelf has names of its own.
 	r, err := sets.Add(thing{Name: "机场"})
@@ -52,14 +52,14 @@ func TestLibrary(t *testing.T) {
 		t.Errorf("rule sets: %+v %v", list, err)
 	}
 
-	if got, err := sources.Update(b.ID, b.Rev, thing{Name: "家里", Note: "y"}, nil); err != nil || got.Rev != b.Rev+1 || got.Spec != (thing{Name: "家里", Note: "y"}) {
+	if got, err := sources.Update(b.ID, b.Rev, thing{Name: "家里", Note: "y"}, Follow{}); err != nil || got.Rev != b.Rev+1 || got.Spec != (thing{Name: "家里", Note: "y"}) {
 		t.Errorf("update: %+v %v", got, err)
 	}
 	// Whoever had it open meanwhile does not undo that.
-	if _, err := sources.Update(b.ID, b.Rev, thing{Name: "家"}, nil); !errors.Is(err, ErrConflict) {
+	if _, err := sources.Update(b.ID, b.Rev, thing{Name: "家"}, Follow{}); !errors.Is(err, ErrConflict) {
 		t.Errorf("update of an old revision: %v", err)
 	}
-	if _, err := sources.Update("missing", 1, thing{Name: "x"}, nil); !errors.Is(err, ErrNotFound) {
+	if _, err := sources.Update("missing", 1, thing{Name: "x"}, Follow{}); !errors.Is(err, ErrNotFound) {
 		t.Errorf("update missing: %v", err)
 	}
 	if list, err := sources.List(); err != nil || len(list) != 2 || list[0].ID != a.ID || list[1].Spec.Name != "家里" {
@@ -135,7 +135,7 @@ func TestEntriesInUse(t *testing.T) {
 	}
 	refused := func(id string, want ...string) {
 		t.Helper()
-		if err := sources.Delete(id, uses); !reflect.DeepEqual(err, InUse(want)) {
+		if err := sources.Delete(id, uses); !reflect.DeepEqual(err, InUse{Profiles: want}) {
 			t.Errorf("deleted: %v, want it used by %v", err, want)
 		}
 	}

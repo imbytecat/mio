@@ -3,15 +3,21 @@ package server
 import (
 	"context"
 	"crypto/rand"
+	"encoding/base64"
+	"errors"
 	"io"
+	"sync"
 	"time"
 
 	v1 "github.com/imbytecat/mio/gen/mio/v1"
 	"github.com/imbytecat/mio/internal/cache"
 	"github.com/imbytecat/mio/internal/library"
+	"github.com/imbytecat/mio/internal/node"
 	"github.com/imbytecat/mio/internal/profile"
+	"github.com/imbytecat/mio/internal/source"
 	"github.com/imbytecat/mio/internal/stencil"
 	"github.com/imbytecat/mio/internal/store"
+	"github.com/imbytecat/mio/internal/templates"
 )
 
 // The file of a config is written once, until the library has something else for
@@ -44,21 +50,54 @@ func (s *Server) published(p *store.ProfileInfo) (*profile.Config, error) {
 // parsedSize is about how many times the memory of its text a config takes.
 const parsedSize = 12
 
+// format is what a file is written in.
+type format struct {
+	name            string
+	mime, extension string
+	write           func(*library.Supply) ([]byte, error)
+}
+
+// asConfig is what clients with Mihomo read, and asLinks what nearly all others
+// do: the links of the nodes, in Base64.
+var (
+	asConfig = &format{"mihomo", "text/yaml", ".yaml", func(supply *library.Supply) ([]byte, error) {
+		src := supply.Sources
+		src.GeoBase = geoBase
+		return supply.Place().Write(src)
+	}}
+	asLinks = &format{"links", "text/plain", "", func(supply *library.Supply) ([]byte, error) {
+		nodes := supply.Place().ForDevices()
+		if len(nodes) == 0 {
+			return nil, errors.New("没有可用的节点")
+		}
+		var links []byte
+		for _, n := range nodes {
+			if link, ok := node.Link(n); ok {
+				links = append(append(links, link...), '\n')
+			}
+		}
+		if len(links) == 0 {
+			return nil, errNoLinks
+		}
+		return base64.StdEncoding.AppendEncode(nil, links), nil
+	}}
+)
+
+var errNoLinks = errors.New("节点仅支持使用 Mihomo 内核的客户端")
+
 // written is the file of a config, with gaps where it says geoBase. It goes by
 // what there is right now, as others who ask for the same may not have the time
 // to wait.
-func (s *Server) written(lib *library.Library, c *profile.Config) (*stencil.Text, error) {
+func (s *Server) written(lib *library.Library, c *profile.Config, as *format) (*stencil.Text, error) {
 	version := func() string { return lib.Fingerprint(c) }
-	return cache.Get(s.files, "file "+c.Sum, version, func() (*stencil.Text, int, error) {
+	return cache.Get(s.files, as.name+" "+c.Sum, version, func() (*stencil.Text, int, error) {
 		s.writing <- struct{}{}
 		defer func() { <-s.writing }()
 		supply := lib.Supply(library.AtHand, c)
 		if err := supply.Err(); err != nil {
 			return nil, 0, err
 		}
-		src := supply.Sources
-		src.GeoBase = geoBase
-		text, err := supply.Place().Write(src)
+		text, err := as.write(supply)
 		if err != nil {
 			return nil, 0, err
 		}
@@ -78,11 +117,30 @@ func (s *Server) patiently(ctx context.Context) (context.Context, context.Cancel
 
 // deliver returns the file of a config, after waiting for what Mio has never
 // downloaded.
-func (s *Server) deliver(ctx context.Context, c *profile.Config) (*stencil.Text, error) {
+func (s *Server) deliver(ctx context.Context, c *profile.Config, as *format) (*stencil.Text, error) {
 	ctx, cancel := s.patiently(ctx)
 	defer cancel()
 	s.library.Ensure(ctx, c)
-	return s.written(s.library, c)
+	return s.written(s.library, c, as)
+}
+
+// around is the config others get nodes in.
+var around = sync.OnceValue(func() *profile.Config {
+	t, _ := templates.Find("minimal")
+	c, err := profile.Parse([]byte(t.Body))
+	if err != nil {
+		panic(err) // it is ours
+	}
+	return c
+})
+
+// shared is the config of a share. It has nothing else of the owner in it than
+// the nodes, and none of those that are not for others.
+func shared(sources []store.SharedSource) *profile.Config {
+	return around().With(mapSlice(sources, func(from store.SharedSource) profile.ProxyProvider {
+		return profile.ProxyProvider{Key: from.ID, Name: from.ID, Type: "http", URL: source.Ref(from.ID), Without: from.Without, Optional: true,
+			Processing: node.Processing{ExcludeType: node.Personal}}
+	}))
 }
 
 // Compile shows the file devices would get for a text.
@@ -91,7 +149,7 @@ func (s *Server) Compile(ctx context.Context, req *v1.CompileRequest) (*v1.Compi
 	if err != nil {
 		return nil, badRequest(err.Error())
 	}
-	file, err := s.deliver(ctx, c)
+	file, err := s.deliver(ctx, c, asConfig)
 	if err != nil {
 		return nil, badRequest(err.Error())
 	}

@@ -69,15 +69,19 @@ func (t *tools) register(server *mcp.Server) {
 		reaches = "修改直接对使用该条目的设备生效，无需发布。"
 		deletes = "删除配置及其所有版本，无法恢复。仍有设备使用的配置无法删除。仅在用户明确要求时使用。"
 	}
+	shared, shares := "", "正在被配置使用"
+	if t.shares() {
+		shared, shares = "shared_with 为获取其节点的分享。", "正在被配置或分享使用"
+	}
 	// What is new in the library belongs to nobody yet, so one with a single
 	// profile has to begin in its draft.
-	sources := "在节点库中新建或修改来源，包括名称、ID、启用状态、筛选条件、节点的名称和参数。新建时，订阅填写 url，自建节点填写 add_nodes。修改时，未填写的内容保持不变。"
+	sources := "在节点库中新建或修改来源，包括名称、ID、启用状态、筛选条件、节点的名称和参数。新建时，订阅填写 url，脚本填写 script，自建节点填写 add_nodes。修改时，未填写的内容保持不变。"
 	sets := "在规则库中新建或修改规则集。新建时，远程规则集填写 url，自定义规则集填写 add_rules。修改时，未填写的内容保持不变。"
-	remote := "订阅、远程规则集或 GEO 数据库"
+	remote := "订阅、脚本、远程规则集或 GEO 数据库"
 	if t.single {
 		sources = "修改配置使用的来源，包括名称、ID、启用状态、筛选条件、节点的名称和参数。未填写的内容保持不变。新的订阅和节点请直接写入草稿，并将 tidy 设为 true。"
 		sets = "修改配置使用的规则集，未填写的内容保持不变。新的规则集请直接写入草稿，并将 tidy 设为 true。"
-		remote = "订阅或远程规则集"
+		remote = "订阅、脚本或远程规则集"
 	}
 	add(t, server, tool{
 		name: "mio_list_profiles", title: "列出配置", needs: auth.MCPInspect,
@@ -121,7 +125,7 @@ func (t *tools) register(server *mcp.Server) {
 	}, t.listRegions)
 	add(t, server, tool{
 		name: "mio_list_library", title: "列出节点库和规则库", needs: auth.MCPRead,
-		about: "列出节点库中的来源、规则库中的规则集和 GEO 数据库。在配置中引用来源或规则集时，proxy-providers 或 rule-providers 的键名使用其 id，url 使用其 ref。name 为在面板中显示的名称。status 的含义：ok 表示最近一次下载成功；stale 表示最近一次下载失败，仍使用之前的内容；error 表示从未下载成功；pending 表示正在首次下载；local 表示内容直接保存在 Mio 中；disabled 表示已停用，设备暂时无法获取其节点；unused 表示尚未使用、未下载过的数据库。",
+		about: "列出节点库中的来源、规则库中的规则集和 GEO 数据库。在配置中引用来源或规则集时，proxy-providers 或 rule-providers 的键名使用其 id，url 使用其 ref。name 为在面板中显示的名称。status 的含义：ok 表示最近一次更新成功；stale 表示最近一次更新失败，仍使用之前的内容；error 表示从未更新成功；pending 表示正在首次更新；local 表示内容直接保存在 Mio 中；disabled 表示已停用，设备暂时无法获取其节点；unused 表示尚未使用、未下载过的数据库。" + shared,
 	}, t.listLibrary)
 	add(t, server, tool{
 		name: "mio_get_library_entry", title: "查看节点库或规则库的条目", needs: auth.MCPRead,
@@ -151,7 +155,7 @@ func (t *tools) register(server *mcp.Server) {
 	add(t, server, tool{
 		name: "mio_save_source", title: "保存节点来源", needs: auth.MCPEdit, changes: true, overwrites: true, outside: true,
 		about: sources + reaches + "删除、停用或重命名节点后，请使用 mio_inspect 检查使用该来源的配置。" +
-			"url 返回的内容不是订阅时，可使用 settings 中的 script 提取节点。dry_run 为 true 时，script_output 为脚本通过 console.log 输出的内容。missing_variables 为脚本读取但尚未填写的变量，可请用户在面板中填写。",
+			"没有订阅链接，仅能从网页或接口获取节点时，使用 script。dry_run 为 true 时运行脚本但不保存，script_output 为脚本通过 console.log 输出的内容，script_requests 为脚本发送的请求。missing_variables 为脚本读取但尚未填写的变量，可请用户在面板中填写。",
 	}, t.saveSource)
 	add(t, server, tool{
 		name: "mio_save_rule_set", title: "保存规则集", needs: auth.MCPEdit, changes: true, overwrites: true, outside: true,
@@ -159,11 +163,11 @@ func (t *tools) register(server *mcp.Server) {
 	}, t.saveRuleSet)
 	add(t, server, tool{
 		name: "mio_refresh_library_entry", title: "更新节点库或规则库的条目", needs: auth.MCPEdit, changes: true, outside: true,
-		about: "立即重新下载" + remote + "，返回下载后的状态。refreshing 为 true 表示仍在下载。",
+		about: "立即更新" + remote + "，返回更新后的状态。refreshing 为 true 表示仍在更新。",
 	}, t.refreshEntry)
 	add(t, server, tool{
 		name: "mio_delete_library_entry", title: "删除节点库或规则库的条目", needs: auth.MCPEdit, all: true, changes: true, overwrites: true,
-		about: "删除节点库或规则库中的条目，无法恢复。正在被配置使用的条目无法删除。仅被历史版本使用的条目可删除，但恢复这些版本时将缺少该条目。",
+		about: "删除节点库或规则库中的条目，无法恢复。" + shares + "的条目无法删除。仅被历史版本使用的条目可删除，但恢复这些版本时将缺少该条目。",
 	}, t.deleteEntry)
 	add(t, server, tool{
 		name: "mio_reorder", title: "调整顺序", needs: auth.MCPEdit, all: true, changes: true, overwrites: true,
@@ -180,16 +184,28 @@ func (t *tools) register(server *mcp.Server) {
 	}, t.getFile)
 	add(t, server, tool{
 		name: "mio_list_devices", title: "列出设备", needs: auth.MCPPublish,
-		about: "列出设备、配置链接和最近的访问记录。没有 last_updated_at 的设备尚未获取过配置。持有链接即可获取配置，请勿泄露。",
+		about: "列出设备、配置链接和最近的访问记录。没有 last_updated_at 的设备尚未获取过配置，disabled 为 true 的设备已停用，暂时无法获取。持有链接即可获取配置，请勿泄露。",
 	}, t.listDevices)
 	add(t, server, tool{
 		name: "mio_save_device", title: "保存设备", needs: auth.MCPPublish, changes: true, overwrites: true,
-		about: "添加设备，或修改设备的名称、使用的配置和配置链接，未填写的内容保持不变。返回设备的配置链接，用户在客户端中将其添加为订阅后自动更新。配置尚未发布时将先发布。",
+		about: "添加设备，或修改设备的名称、使用的配置、启用状态和配置链接，未填写的内容保持不变。返回设备的配置链接，用户在客户端中将其添加为订阅后自动更新。配置尚未发布时将先发布。",
 	}, t.saveDevice)
 	add(t, server, tool{
 		name: "mio_delete_device", title: "删除设备", needs: auth.MCPPublish, changes: true, overwrites: true,
 		about: "删除设备，其配置链接立即失效。仅在用户明确要求时使用。",
 	}, t.deleteDevice)
+	add(t, server, tool{
+		name: "mio_list_shares", title: "列出分享", needs: auth.MCPPublish, all: true,
+		about: "列出分享给他人的节点、链接和最近的访问记录。对方在客户端中将链接添加为订阅后，获取节点库中这些来源的最新节点，不包含来源的名称、地址和设置。没有 last_updated_at 的分享尚未获取过节点。",
+	}, t.listShares)
+	add(t, server, tool{
+		name: "mio_save_share", title: "分享节点", needs: auth.MCPPublish, all: true, changes: true, overwrites: true,
+		about: "向他人分享节点库中的节点，或修改分享的名称、节点、启用状态和链接，未填写的内容保持不变。返回订阅链接，适用于 Mihomo（Clash）、v2rayN、Shadowrocket 等客户端。之后修改节点库时，对方自动获取更新。持有链接即可获取节点，仅在用户明确要求时使用。",
+	}, t.saveShare)
+	add(t, server, tool{
+		name: "mio_delete_share", title: "删除分享", needs: auth.MCPPublish, all: true, changes: true, overwrites: true,
+		about: "删除分享，其链接立即失效。对方已获取的节点仍可使用。仅在用户明确要求时使用。",
+	}, t.deleteShare)
 	add(t, server, tool{
 		name: "mio_save_geo_database", title: "修改数据库的下载地址", needs: auth.MCPPublish, all: true, changes: true, overwrites: true, outside: true,
 		about: "修改 GEO 数据库的下载地址，对所有配置生效。新地址下载成功后才会替换，在此之前返回 next_url，失败时返回原因。",

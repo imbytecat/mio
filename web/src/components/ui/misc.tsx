@@ -1,4 +1,4 @@
-import { LoaderCircleIcon } from 'lucide-react'
+import { ExternalLinkIcon, LoaderCircleIcon } from 'lucide-react'
 import type { ComponentProps, ReactNode } from 'react'
 
 import { cn, formatCount } from '@/lib/utils'
@@ -165,6 +165,21 @@ export function Empty({
 
 export function Mono({ className, ...props }: ComponentProps<'span'>) {
   return <span className={cn('font-mono text-[12.5px]', className)} {...props} />
+}
+
+/** Leads to what there is to read about something elsewhere. */
+export function DocsLink({ href, children }: { href: string; children: ReactNode }) {
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noreferrer"
+      className="inline-flex shrink-0 items-center gap-0.5 text-xs text-muted-foreground underline decoration-border underline-offset-4 hover:text-foreground hover:decoration-foreground"
+    >
+      {children}
+      <ExternalLinkIcon className="size-3" />
+    </a>
+  )
 }
 
 /** A horizontal meter for traffic and similar ratios. */

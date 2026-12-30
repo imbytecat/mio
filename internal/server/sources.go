@@ -2,32 +2,38 @@ package server
 
 import (
 	"context"
+	"errors"
 	"log/slog"
+	"maps"
 	"strconv"
 	"strings"
 	"time"
 
 	v1 "github.com/imbytecat/mio/gen/mio/v1"
 	"github.com/imbytecat/mio/internal/agent"
+	"github.com/imbytecat/mio/internal/download"
 	"github.com/imbytecat/mio/internal/library"
 	"github.com/imbytecat/mio/internal/logs"
 	"github.com/imbytecat/mio/internal/node"
 	"github.com/imbytecat/mio/internal/source"
+	"github.com/imbytecat/mio/internal/store"
+	"github.com/imbytecat/mio/internal/upstream"
 )
 
-// The node library: subscriptions and sets of nodes written by hand that
-// every profile can use, through proxy-providers whose url is
+// The node library: subscriptions, scripts and sets of nodes written by hand
+// that every profile can use, through proxy-providers whose url is
 // mio://sources/<id>. Mio filters and renames their nodes itself, and devices
 // get what comes of it.
 
 func (s *Server) ListRegions(context.Context, *v1.ListRegionsRequest) (*v1.ListRegionsResponse, error) {
-	return &v1.ListRegionsResponse{Notices: node.Notices, Regions: mapSlice(node.Regions, func(r node.Region) *v1.Region {
+	return &v1.ListRegionsResponse{Notices: node.Notices, Personal: node.Personal, Regions: mapSlice(node.Regions, func(r node.Region) *v1.Region {
 		return &v1.Region{Code: r.Code, Flag: r.Flag, Name: r.Name, Pattern: r.Pattern}
 	})}, nil
 }
 
 var sourceKinds = map[source.Kind]v1.SourceKind{
 	source.Subscription: v1.SourceKind_SOURCE_KIND_SUBSCRIPTION,
+	source.Script:       v1.SourceKind_SOURCE_KIND_SCRIPT,
 	source.Nodes:        v1.SourceKind_SOURCE_KIND_NODES,
 }
 var flagModes = map[string]v1.FlagMode{
@@ -79,8 +85,11 @@ func sourceSpecMessage(in source.Spec) *v1.SourceSpec {
 
 // what names a kind of source in messages.
 func what(kind source.Kind) string {
-	if kind == source.Nodes {
+	switch kind {
+	case source.Nodes:
 		return "自建节点"
+	case source.Script:
+		return "脚本"
 	}
 	return "订阅"
 }
@@ -95,10 +104,10 @@ func logSource(src *library.Source) []any {
 }
 
 // sourceMessage describes a source. users has who uses what in the library.
-func (s *Server) sourceMessage(src *library.Source, users map[string][]string) *v1.Source {
+func (s *Server) sourceMessage(src *library.Source, users map[string]store.InUse) *v1.Source {
 	st, _, _ := s.library.Nodes(src)
-	return &v1.Source{Id: src.ID, Rev: src.Rev, Spec: sourceSpecMessage(src.Spec), State: stateMessage(st), Users: users[src.ID],
-		Created: src.Created, Updated: src.Updated}
+	return &v1.Source{Id: src.ID, Rev: src.Rev, Spec: sourceSpecMessage(src.Spec), State: stateMessage(st),
+		Users: users[src.ID].Profiles, Shares: users[src.ID].Shares, Created: src.Created, Updated: src.Updated}
 }
 
 func (s *Server) sourceView(src *library.Source) (*v1.Source, error) {
@@ -141,24 +150,36 @@ func hostHeader(spec source.Spec) string {
 	return ""
 }
 
-// addressOf is where a source is downloaded from. A proxy goes where the Host
-// header says.
-func addressOf(spec source.Spec) string { return spec.URL + " " + hostHeader(spec) }
+// whence tells apart where sources get their nodes from: an address, where a
+// proxy goes by the Host header, or a script.
+func whence(spec source.Spec) string {
+	if spec.Kind == source.Script {
+		return spec.Script
+	}
+	return spec.URL + " " + hostHeader(spec)
+}
 
 // guard keeps the download of a source out of private networks as far as an
 // agent has a say in it. was is what there was before.
 func guard(ctx context.Context, spec *source.Spec, was source.Spec) error {
+	if spec.Kind != was.Kind {
+		was = source.Spec{}
+	}
 	// An agent is not told the link of a source, nor most of its headers. Whoever
 	// it names as the host would get them.
 	if host := hostHeader(*spec); agent.Asks(ctx) && was.URL != "" && host != "" && host != hostHeader(was) {
 		return badRequest("请求头 Host 决定订阅链接的接收方，请用户在面板中设置")
 	}
-	address, before := addressOf(*spec), addressOf(was)
-	spec.Outside = outside(ctx, address, before, was.Outside)
+	from, before := whence(*spec), whence(was)
+	spec.Outside = outside(ctx, from, before, was.Outside)
+	if agent.Asks(ctx) && !maps.Equal(spec.Env(), was.Env()) {
+		// The script may find an address in them.
+		spec.Outside = true
+	}
 	spec.ProxyOutside = spec.Proxy != "" && outside(ctx, spec.Proxy, was.Proxy, was.ProxyOutside)
 	// Links and headers are as good as passwords, and without TLS any proxy reads
 	// them.
-	if agent.Asks(ctx) && spec.ProxyOutside && (address != before || spec.Proxy != was.Proxy) && strings.HasPrefix(strings.ToLower(spec.URL), "http:") {
+	if agent.Asks(ctx) && spec.ProxyOutside && (from != before || spec.Proxy != was.Proxy) && strings.HasPrefix(strings.ToLower(spec.URL), "http:") {
 		return badRequest("下载 http:// 链接时，代理可读取其中的内容。请改用 https:// 链接，或请用户在面板中设置代理")
 	}
 	return nil
@@ -206,8 +227,8 @@ func (s *Server) UpdateSource(ctx context.Context, req *v1.UpdateSourceRequest) 
 	if err != nil {
 		return nil, err
 	}
-	if spec.Kind != old.Spec.Kind {
-		return nil, badRequest("不能修改节点来源的类型")
+	if (spec.Kind == source.Nodes) != (old.Spec.Kind == source.Nodes) {
+		return nil, badRequest("自建节点与订阅、脚本不能互相转换")
 	}
 	if err := guard(ctx, &spec, old.Spec); err != nil {
 		return nil, err
@@ -255,7 +276,7 @@ func (s *Server) ReorderSources(_ context.Context, req *v1.ReorderSourcesRequest
 	return &v1.ReorderSourcesResponse{}, s.library.Sources.Reorder(req.Ids)
 }
 
-// RefreshSource downloads a subscription now.
+// RefreshSource downloads a subscription, or runs a script, now.
 func (s *Server) RefreshSource(ctx context.Context, req *v1.RefreshSourceRequest) (*v1.RefreshSourceResponse, error) {
 	src, err := s.library.Sources.Get(req.Id)
 	if err != nil {
@@ -276,6 +297,7 @@ var statuses = map[library.Status]v1.SourceStatus{
 	library.Failed:  v1.SourceStatus_SOURCE_STATUS_ERROR,
 	library.Missing: v1.SourceStatus_SOURCE_STATUS_MISSING,
 	library.Off:     v1.SourceStatus_SOURCE_STATUS_DISABLED,
+	library.Untried: v1.SourceStatus_SOURCE_STATUS_UNTRIED,
 }
 
 func stateMessage(st library.State) *v1.SourceState {
@@ -338,36 +360,64 @@ func skippedMessage(sk node.Skipped) *v1.Skipped {
 	return &v1.Skipped{Line: int32(sk.Line), Text: sk.Text, Reason: sk.Reason}
 }
 
-func scriptMessage(ran *library.Script) *v1.ScriptRun {
-	if ran == nil {
+func runMessage(run *upstream.Run) *v1.ScriptRun {
+	if run == nil {
 		return nil
 	}
-	out := &v1.ScriptRun{Console: ran.Console, Variables: ran.Variables}
-	if ran.Error != nil {
-		out.Error, out.Line = ran.Error.Text, int32(ran.Error.Line)
+	out := &v1.ScriptRun{Console: run.Console, Variables: run.Variables, Requests: mapSlice(run.Requests, func(x upstream.Exchange) *v1.ScriptRequest {
+		return &v1.ScriptRequest{Method: x.Method, Url: x.URL, Status: int32(x.Status), Error: x.Error}
+	})}
+	if bad := (*download.ScriptError)(nil); errors.As(run.Err, &bad) {
+		out.Error, out.Line = bad.Text, int32(bad.Line)
+		out.Temporary = errors.As(run.Err, new(*download.Junk))
 	}
 	return out
 }
 
-func (s *Server) PreviewSource(ctx context.Context, req *v1.PreviewSourceRequest) (*v1.PreviewSourceResponse, error) {
-	spec, err := sourceSpec(req.Spec)
+// previewed is a spec that is not saved yet, for the source with an ID or, for
+// "", for a new one.
+func (s *Server) previewed(ctx context.Context, id string, in *v1.SourceSpec) (source.Spec, error) {
+	spec, err := sourceSpec(in)
 	if err != nil {
-		return nil, err
+		return spec, err
 	}
 	var was source.Spec
-	if old, err := s.library.Sources.Get(req.Id); err == nil {
+	if old, err := s.library.Sources.Get(id); err == nil {
 		was = old.Spec
 	}
-	if err := guard(ctx, &spec, was); err != nil {
+	return spec, guard(ctx, &spec, was)
+}
+
+func (s *Server) PreviewSource(ctx context.Context, req *v1.PreviewSourceRequest) (*v1.PreviewSourceResponse, error) {
+	spec, err := s.previewed(ctx, req.Id, req.Spec)
+	if err != nil {
 		return nil, err
 	}
 	if err := spec.Processing.Check(); err != nil {
 		return nil, library.Invalid{Err: err}
 	}
-	st, outcomes, skipped := s.library.PreviewNodes(ctx, req.Id, spec)
-	if err := ctx.Err(); err != nil {
+	if req.Run {
+		if spec.Script == "" {
+			return nil, library.Invalid{Err: source.ErrNoScript}
+		}
+		s.library.Run(req.Id, spec)
+	}
+	st, outcomes, skipped := s.library.PreviewNodes(req.Id, spec)
+	return &v1.PreviewSourceResponse{State: stateMessage(st), Title: st.Title, Nodes: previewNodes(outcomes), Skipped: mapSlice(skipped, skippedMessage),
+		Script: runMessage(st.Run)}, nil
+}
+
+// maxContent is how much of a download there is to look at. Nobody reads more.
+const maxContent = 1 << 20
+
+func (s *Server) GetSourceContent(ctx context.Context, req *v1.GetSourceContentRequest) (*v1.GetSourceContentResponse, error) {
+	spec, err := s.previewed(ctx, req.Id, req.Spec)
+	if err != nil {
 		return nil, err
 	}
-	return &v1.PreviewSourceResponse{State: stateMessage(st), Title: st.Title, Nodes: previewNodes(outcomes), Skipped: mapSlice(skipped, skippedMessage),
-		Script: scriptMessage(st.Script)}, nil
+	body, cut := s.library.Downloaded(req.Id, spec, int(req.Request))
+	if len(body) > maxContent {
+		body, cut = body[:maxContent], true
+	}
+	return &v1.GetSourceContentResponse{Text: strings.ToValidUTF8(string(body), "\ufffd"), Cut: cut}, nil
 }

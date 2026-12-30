@@ -221,7 +221,7 @@ func (d *checker) expressions(line int, whose string, p node.Processing, path ..
 func (d *checker) proxyProviders() {
 	// Without any node at all there is nothing for devices.
 	none, said := "warning", len(d.out)
-	if len(d.pending) == 0 && len(d.c.nodes()) == 0 {
+	if len(d.pending) == 0 && len(d.c.ForDevices()) == 0 {
 		none = "error"
 	}
 	for _, p := range d.c.ProxyProviders {
@@ -245,7 +245,7 @@ func (d *checker) proxyProviders() {
 		path := []any{"proxy-providers", p.Key}
 		if p.Slot() {
 			d.out = append(d.out, Diagnostic{Code: MissingSource, Level: "error", Path: path, Line: p.Line,
-				Message: fmt.Sprintf("来源“%s”未选择订阅或节点，请在“节点”页选择", p.Name)})
+				Message: fmt.Sprintf("“%s”未选择来源，请在“节点”页选择", p.Name)})
 			continue
 		}
 		if _, ok := p.Library(); !ok {

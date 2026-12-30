@@ -75,7 +75,7 @@ func (s *Server) assess(ctx context.Context, lib *library.Library, c *profile.Co
 	}
 	// There should be a file of a config without errors. Nobody has to find out
 	// on a device that there is none.
-	if _, err := s.written(lib, c); err != nil {
+	if _, err := s.written(lib, c, asConfig); err != nil {
 		a.found = append(a.found, profile.Diagnostic{Level: "error", Message: "无法生成配置：" + err.Error()})
 	}
 	return a

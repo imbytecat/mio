@@ -295,7 +295,7 @@ func (r *lineReader) read(at int, line, section string) {
 		case len(pl.args) > 0 && !oneOf(headers, strings.ToLower(name)):
 			skip("无法识别的节点类型 " + pl.typ)
 		case section == "":
-			skip(notShared)
+			skip(notLink)
 		default:
 			skip(notLine)
 		}

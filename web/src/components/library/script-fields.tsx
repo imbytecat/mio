@@ -1,16 +1,21 @@
-import { Fragment, useId, useMemo, useState, type ChangeEvent } from 'react'
+import { PlayIcon } from 'lucide-react'
+import { Fragment, useId, useMemo, useState, type ChangeEvent, type ReactNode } from 'react'
 
 import { CodeEditor, type LineDiagnostic } from '@/components/code-editor'
 import { Button } from '@/components/ui/button'
 import { Field, PROBLEM } from '@/components/ui/field'
-import { Fold } from '@/components/ui/fold'
 import { Input, SecretInput } from '@/components/ui/input'
+import { Tooltip } from '@/components/ui/menu'
+import { DocsLink } from '@/components/ui/misc'
+import { composing } from '@/lib/keys'
+import { REPOSITORY } from '@/lib/system'
 import type { ScriptRun, Variable } from '@/lib/types'
-import { cn } from '@/lib/utils'
+import { cn, modKey } from '@/lib/utils'
 
-import { scriptText } from './model'
-import { DATA_EXAMPLE, PAGE_EXAMPLE, variablesOf } from './script'
+import { variablesOf } from './script'
 import type { Props } from './source-fields'
+
+const DOCS = REPOSITORY + '/blob/main/docs/config.md#脚本'
 
 const NONE: LineDiagnostic[] = []
 
@@ -56,18 +61,22 @@ function VariableRow({
   )
 }
 
-/** The script that finds the nodes in what is no subscription, and a field for all it asks for. */
-export function ScriptFold({
+/** The script that gets the nodes, and a field for each variable it reads. */
+export function ScriptFields({
   form,
   errors: { script: problem },
   ran,
-  page,
+  running,
+  hint,
+  onRun,
   onChange,
 }: Props & {
-  /** How the script did with what was downloaded, once it is there. */
+  /** What the script did the last time. */
   ran: ScriptRun | undefined
-  /** What was downloaded is a page. */
-  page: boolean
+  /** It is at it, as it is written now. */
+  running: boolean
+  hint: ReactNode
+  onRun: () => void
 }) {
   const { script, variables } = form
   // What it asked for the last time nothing was wrong with it, as it may not get that far now.
@@ -82,39 +91,39 @@ export function ScriptFold({
     [error, line],
   )
   return (
-    <Fold
-      title="解析脚本"
-      summary="从网页或接口数据中提取节点"
-      set={scriptText(form, names)}
-      forceOpen={problem !== undefined}
-    >
+    <>
       <Field
         group
-        label="JavaScript"
+        label="脚本"
         error={error}
-        hint={!script.trim() && '也可由 Agent 编写'}
+        hint={hint}
         aside={
-          !script.trim() && (
-            <Button
-              size="xs"
-              variant="ghost"
-              className="-my-1.5 text-muted-foreground"
-              onClick={() => onChange({ script: page ? PAGE_EXAMPLE : DATA_EXAMPLE })}
-            >
-              插入示例
-            </Button>
-          )
+          <div className="flex items-center gap-3">
+            <DocsLink href={DOCS}>编写说明</DocsLink>
+            <Tooltip content="运行脚本" shortcut={`${modKey} ↵`}>
+              <Button size="sm" variant="outline" pending={running} onClick={onRun}>
+                <PlayIcon />
+                运行
+              </Button>
+            </Tooltip>
+          </div>
         }
       >
         <div
           {...(error && PROBLEM)}
           className={cn(
-            'h-72 min-w-0 overflow-hidden rounded-lg border',
+            'h-[clamp(18rem,46dvh,36rem)] min-w-0 overflow-hidden rounded-lg border',
             error && 'border-destructive',
           )}
+          onKeyDown={(e) => {
+            // It is about the script here, not about the whole form.
+            if (e.key !== 'Enter' || !(e.ctrlKey || e.metaKey) || composing(e)) return
+            e.preventDefault()
+            if (!running) onRun()
+          }}
         >
           <CodeEditor
-            label="解析脚本"
+            label="脚本"
             language="javascript"
             value={script}
             onChange={(script) => onChange({ script })}
@@ -163,16 +172,6 @@ export function ScriptFold({
           </div>
         </Field>
       )}
-      {ran?.console && (
-        <Field group label="控制台输出">
-          <pre
-            tabIndex={0}
-            className="max-h-48 overflow-auto rounded-lg border bg-muted/40 px-3 py-2 font-mono text-xs leading-relaxed wrap-anywhere whitespace-pre-wrap outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
-          >
-            {ran.console}
-          </pre>
-        </Field>
-      )}
-    </Fold>
+    </>
   )
 }

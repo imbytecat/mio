@@ -169,7 +169,8 @@ func TestToolsForOneProfile(t *testing.T) {
 			want = []string{"mio_create_profile", "mio_delete_library_entry", "mio_delete_profile", "mio_reorder"}
 		}
 		if access.Allows(auth.MCPPublish) {
-			want = append(want, "mio_get_system", "mio_install_update", "mio_list_logs", "mio_save_geo_database")
+			want = append(want, "mio_get_system", "mio_install_update", "mio_list_logs", "mio_save_geo_database",
+				"mio_list_shares", "mio_save_share", "mio_delete_share")
 			slices.Sort(want)
 		}
 		if !slices.Equal(without, want) {
@@ -225,11 +226,12 @@ func TestAgentsCanDoWhatPeopleCan(t *testing.T) {
 		"SessionService": "who gets into the panel is up to people",
 		"McpKeyService":  "and so is what agents may do",
 
-		"ProfileService/ListTemplates": "mio_create_profile says which there are",
-		"ConfigService/Adopt":          "a draft is tidied as it is saved",
-		"ConfigService/ConvertNodes":   "sources and drafts take the links themselves",
-		"ConfigService/ConvertRules":   "agents write the rules of Mihomo",
-		"SystemService/WatchLogs":      "a tool has one answer, see ListLogs",
+		"ProfileService/ListTemplates":   "mio_create_profile says which there are",
+		"ConfigService/Adopt":            "a draft is tidied as it is saved",
+		"ConfigService/ConvertNodes":     "sources and drafts take the links themselves",
+		"ConfigService/ConvertRules":     "agents write the rules of Mihomo",
+		"SourceService/GetSourceContent": "a script that agents try writes it on its console",
+		"SystemService/WatchLogs":        "a tool has one answer, see ListLogs",
 
 		"InspectRequest.preview_provider": "for the preview while someone edits a provider",
 		"ListLogsRequest.after":           "for whoever has the ones before",
@@ -365,7 +367,7 @@ func TestSourceSettings(t *testing.T) {
 	}
 	const everything = `{"interval":7200,"filter":"香港","exclude-filter":"测试","exclude-type":"ss","flag":"add",` +
 		`"override":{"additional-prefix":"A ","additional-suffix":" B","proxy-name":[{"pattern":"a","target":"b"}],"udp":true,"tfo":false,"mptcp":true,` +
-		`"skip-cert-verify":false,"support-x25519mlkem768":true},"proxy":"http://proxy.example.com:7890","header":{"User-Agent":["clash.meta"]},"script":"function main() {}","variables":{"region":"US"}}`
+		`"skip-cert-verify":false,"support-x25519mlkem768":true},"proxy":"http://proxy.example.com:7890","header":{"User-Agent":["clash.meta"]},"variables":{"region":"US"}}`
 	spec := &v1.SourceSpec{Name: "机场", Url: "https://airport.example/sub"}
 	was := proto.CloneOf(spec)
 	if err := read(everything).change(spec); err != nil {
@@ -374,7 +376,7 @@ func TestSourceSettings(t *testing.T) {
 	if len(spec.Set) != len(node.Settable)+1 {
 		t.Errorf("there is no setting for some of %v", node.Settable)
 	}
-	settings, hidden := settingsOf(spec, true)
+	settings, hidden := settingsOf(spec)
 	if got := plain(settings); got != everything || hidden != nil {
 		t.Errorf("tells %s, and %v is hidden", got, hidden)
 	}
@@ -388,7 +390,7 @@ func TestSourceSettings(t *testing.T) {
 		spec.Prefix != "A " || len(spec.Set) != len(full.Set)-1 {
 		t.Errorf("left %v, %v", spec, err)
 	}
-	if err := read(`{"interval":null,"filter":null,"exclude-filter":null,"exclude-type":null,"flag":null,"proxy":null,"header":null,"script":null,"variables":null,"secrets":null,"override":{"additional-prefix":null,` +
+	if err := read(`{"interval":null,"filter":null,"exclude-filter":null,"exclude-type":null,"flag":null,"proxy":null,"header":null,"variables":null,"secrets":null,"override":{"additional-prefix":null,` +
 		`"additional-suffix":null,"proxy-name":null,"udp":null,"tfo":null,"mptcp":null,"skip-cert-verify":null,"support-x25519mlkem768":null}}`).change(full); err != nil ||
 		!proto.Equal(full, was) {
 		t.Errorf("left %v, %v", full, err)
@@ -400,14 +402,14 @@ func TestSourceSettings(t *testing.T) {
 	// The others are changed by name, however that is written.
 	spec = &v1.SourceSpec{Proxy: "http://me:secret@proxy.example.com:7890", Header: map[string]*v1.HeaderValues{
 		"Authorization": {Values: []string{"secret"}}, "User-Agent": {Values: []string{"clash"}}}}
-	settings, hidden = settingsOf(spec, true)
+	settings, hidden = settingsOf(spec)
 	if got := plain(settings); got != `{"header":{"User-Agent":["clash"]}}` || !slices.Equal(hidden, []string{"proxy", "header.Authorization"}) {
 		t.Errorf("tells %s, and %v is hidden", got, hidden)
 	}
-	// So may a script, and some of its variables are secret.
-	spec = &v1.SourceSpec{Script: "function main() {}", Variables: map[string]*v1.Variable{
+	// So are the variables of a script, and some of them are secret.
+	spec = &v1.SourceSpec{Kind: scripted, Script: "function main() {}", Variables: map[string]*v1.Variable{
 		"user": {Value: "me"}, "region": {Value: "US"}, "password": {Value: "secret", Secret: true}, "token": {Value: "1", Secret: true}}}
-	if settings, hidden = settingsOf(spec, false); plain(settings) != `{"variables":{"region":"US","user":"me"}}` || !slices.Equal(hidden, []string{"script", "secrets.password", "secrets.token"}) {
+	if settings, hidden = settingsOf(spec); plain(settings) != `{"variables":{"region":"US","user":"me"}}` || !slices.Equal(hidden, []string{"secrets.password", "secrets.token"}) {
 		t.Errorf("tells %s, and %v is hidden", plain(settings), hidden)
 	}
 	for _, c := range []struct{ change, want string }{

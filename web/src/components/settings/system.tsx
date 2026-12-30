@@ -11,11 +11,10 @@ import { Badge, Card, SectionHeader } from '@/components/ui/misc'
 import { api, isCode, errorMessage } from '@/lib/api'
 import { copyText } from '@/lib/clipboard'
 import { complain } from '@/lib/complain'
-import { channelLabel, newMajor, systemFacts, systemSummary } from '@/lib/system'
+import { channelLabel, newMajor, REPOSITORY, systemFacts, systemSummary } from '@/lib/system'
 import type { SystemInfo } from '@/lib/types'
 
-const repository = 'https://github.com/imbytecat/mio'
-const releases = repository + '/releases'
+const releases = REPOSITORY + '/releases'
 const composeUpdate = 'docker compose pull && docker compose up -d'
 
 /** away: for how long the server has not answered, in milliseconds. */
@@ -185,7 +184,7 @@ export function System() {
           actions={
             <>
               <Button asChild size="sm" variant="ghost">
-                <a href={repository + '/issues/new/choose'} target="_blank" rel="noreferrer">
+                <a href={REPOSITORY + '/issues/new/choose'} target="_blank" rel="noreferrer">
                   反馈问题
                   <ArrowUpRightIcon />
                 </a>

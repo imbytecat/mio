@@ -39,6 +39,10 @@ type Request struct {
 	For    string
 	URL    string
 	Header map[string][]string
+	// Script gets the content from wherever it is when there is no URL, see
+	// package script. Env is what it has to go by.
+	Script string
+	Env    map[string]string
 	// Proxy is the address to download through instead of the one the
 	// environment names (HTTPS_PROXY and the like).
 	Proxy string
@@ -62,6 +66,13 @@ func (r Request) Key() string {
 	return r.Way()
 }
 
+// Draft reports whether it is a script that is in no library: someone is still
+// writing it, and it runs when they say so.
+func (r Request) Draft() bool { return r.Script != "" && r.For == "" }
+
+// Valid reports whether there is something to download.
+func (r Request) Valid() bool { return r.Script != "" || ValidURL(r.URL) }
+
 // Way tells apart what is asked for: the same address may answer other
 // headers, or someone who comes from elsewhere, with something else.
 func (r Request) Way() string {
@@ -75,6 +86,12 @@ func (r Request) Way() string {
 	}
 	for _, k := range slices.Sorted(maps.Keys(r.Header)) {
 		fmt.Fprintf(h, "%s: %q\n", textproto.CanonicalMIMEHeaderKey(k), r.Header[k])
+	}
+	if r.Script != "" {
+		fmt.Fprintf(h, "script %q\n", r.Script)
+		for _, k := range slices.Sorted(maps.Keys(r.Env)) {
+			fmt.Fprintf(h, "%q %q\n", k, r.Env[k])
+		}
 	}
 	return hex.EncodeToString(h.Sum(nil))
 }
@@ -95,6 +112,15 @@ type Junk struct{ Err error }
 
 func (j *Junk) Error() string { return j.Err.Error() }
 func (j *Junk) Unwrap() error { return j.Err }
+
+// ScriptError is what is wrong with a script, or went wrong in it.
+type ScriptError struct {
+	// Line is where, 0 when that is not known.
+	Line int
+	Text string
+}
+
+func (e *ScriptError) Error() string { return e.Text }
 
 // Private reports whether an address is that of the machine itself, or of
 // something in its own networks.
@@ -129,7 +155,7 @@ var ErrInside = errors.New("Agent 仅可添加公网地址，内网地址请在�
 // Stays refuses a download that has to stay outside and surely leads into a
 // private network. Others may turn out to when they run.
 func (r Request) Stays() error {
-	if r.Outside && inside(r.URL) || r.ProxyOutside && inside(r.Proxy) {
+	if r.Outside && r.URL != "" && inside(r.URL) || r.ProxyOutside && inside(r.Proxy) {
 		return ErrInside
 	}
 	return nil

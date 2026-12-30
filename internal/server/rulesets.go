@@ -14,6 +14,7 @@ import (
 	"github.com/imbytecat/mio/internal/logs"
 	"github.com/imbytecat/mio/internal/rule"
 	"github.com/imbytecat/mio/internal/ruleset"
+	"github.com/imbytecat/mio/internal/store"
 )
 
 // The rule library: the rule sets every profile's rules match on.
@@ -50,9 +51,9 @@ func logRuleSet(set *library.RuleSet) []any {
 }
 
 // ruleSetMessage describes a rule set. users has who uses what in the library.
-func (s *Server) ruleSetMessage(set *library.RuleSet, users map[string][]string) *v1.RuleSet {
+func (s *Server) ruleSetMessage(set *library.RuleSet, users map[string]store.InUse) *v1.RuleSet {
 	st, rules := s.library.Rules(set)
-	return &v1.RuleSet{Id: set.ID, Rev: set.Rev, Spec: ruleSpecMessage(set.Spec), State: stateMessage(st), Users: users[set.ID],
+	return &v1.RuleSet{Id: set.ID, Rev: set.Rev, Spec: ruleSpecMessage(set.Spec), State: stateMessage(st), Users: users[set.ID].Profiles,
 		Resolves: rules == nil || rules.Resolves(), Created: set.Created, Updated: set.Updated}
 }
 

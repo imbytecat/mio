@@ -2,6 +2,10 @@ package profile
 
 import (
 	"cmp"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"io"
 	"strconv"
 
 	"go.yaml.in/yaml/v3"
@@ -24,6 +28,10 @@ type ProxyProvider struct {
 	Header   map[string][]string
 	// Disabled is for one that devices are to have no nodes of for now.
 	Disabled bool
+	// Without are the names the source has for nodes that are not for others, and
+	// Optional says that there is no need to wait for those that are, see With.
+	Without  []string
+	Optional bool
 	node.Processing
 	Payload []Proxy
 	Line    int
@@ -46,6 +54,19 @@ func (p ProxyProvider) Library() (string, bool) {
 
 // Slot reports whether the provider waits for a source of the library.
 func (p ProxyProvider) Slot() bool { return p.Type == "http" && source.IsSlot(p.URL) }
+
+// With is the config with other providers in place of its own, for someone else.
+func (c *Config) With(providers []ProxyProvider) *Config {
+	out := *c
+	out.ProxyProviders = providers
+	sum := sha256.New()
+	io.WriteString(sum, c.Sum)
+	for _, p := range providers {
+		fmt.Fprintf(sum, "%q %q %q %q\n", p.Key, p.URL, p.Without, p.ExcludeType)
+	}
+	out.Sum = hex.EncodeToString(sum.Sum(nil))
+	return &out
+}
 
 func (c *Config) readProxyProviders() {
 	for key, value := range tree.Pairs(c.section("proxy-providers", yaml.MappingNode)) {

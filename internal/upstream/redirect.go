@@ -68,25 +68,51 @@ func elsewhere(from, to *url.URL) bool {
 	return is != was && !strings.HasSuffix(is, "."+was) || from.Scheme == "https" && to.Scheme != "https"
 }
 
-// hop is where the last request of a download went.
-type hop struct {
-	private bool
-	// outside says that no request may go into a private network, and
-	// proxyOutside that the proxy may not be in one.
-	outside, proxyOutside bool
+// bounds keep the requests of a download out of private networks: outside does
+// so for where they go, and proxyOutside for the proxy.
+type bounds struct{ outside, proxyOutside bool }
+
+type boundsKey struct{}
+
+// within has the requests with a context keep to the bounds of a download.
+func within(ctx context.Context, req download.Request) context.Context {
+	return context.WithValue(ctx, boundsKey{}, bounds{req.Outside, req.ProxyOutside})
+}
+
+// boundsOf are those of a request, which has none unless it is said.
+func boundsOf(ctx context.Context) bounds {
+	b, _ := ctx.Value(boundsKey{}).(bounds)
+	return b
 }
 
 // inward says why a request does not go there.
-func (h *hop) inward() error {
-	if h.outside || h.proxyOutside {
+func (b bounds) inward() error {
+	if b.outside || b.proxyOutside {
 		return download.ErrInside
 	}
 	return errInward
 }
 
+// hop is where a request went.
+type hop struct{ private bool }
+
 type hopKey struct{}
 
-// transport carries the requests of downloads, each with a hop in its context.
+// redirectedFrom is where the request went that was answered with a redirect to
+// this one, nil without one.
+func redirectedFrom(r *http.Request) *hop {
+	if r.Response == nil {
+		return nil
+	}
+	if from := r.Response.Request; from != nil {
+		if h, ok := from.Context().Value(hopKey{}).(*hop); ok {
+			return h
+		}
+	}
+	return new(hop)
+}
+
+// transport carries the requests of downloads.
 type transport struct {
 	*http.Transport
 	// outside connects to nothing in a private network.
@@ -107,7 +133,7 @@ func newTransport(base *http.Transport) *transport {
 		conn, err := dial(ctx, network, address)
 		if err == nil && isPrivate(conn.RemoteAddr()) {
 			conn.Close()
-			return nil, ctx.Value(hopKey{}).(*hop).inward()
+			return nil, boundsOf(ctx).inward()
 		}
 		return conn, err
 	}
@@ -115,26 +141,26 @@ func newTransport(base *http.Transport) *transport {
 }
 
 func (t *transport) RoundTrip(r *http.Request) (*http.Response, error) {
-	last := r.Context().Value(hopKey{}).(*hop)
-	stays := last.outside || r.Response != nil && !last.private
+	may, last, here := boundsOf(r.Context()), redirectedFrom(r), new(hop)
+	stays := may.outside || last != nil && !last.private
+	r = r.WithContext(context.WithValue(r.Context(), hopKey{}, here))
 	if t.Proxy != nil {
 		if proxy, _ := t.Proxy(r); proxy != nil {
-			if last.outside && r.URL.Scheme == "http" {
+			if may.outside && r.URL.Scheme == "http" {
 				// net/http has a proxy go where the Host header says.
-				r = r.WithContext(r.Context())
 				r.Host = ""
 			}
-			if last.private = download.PrivateHost(r.URL.Hostname()); stays && (last.private || last.outside && t.leadsInside(r)) {
-				return nil, last.inward()
+			if here.private = download.PrivateHost(r.URL.Hostname()); stays && (here.private || may.outside && t.leadsInside(r)) {
+				return nil, may.inward()
 			}
-			if last.proxyOutside {
+			if may.proxyOutside {
 				return t.outside.RoundTrip(r)
 			}
 			return t.Transport.RoundTrip(r)
 		}
 	}
 	r = r.WithContext(httptrace.WithClientTrace(r.Context(), &httptrace.ClientTrace{
-		GotConn: func(got httptrace.GotConnInfo) { last.private = isPrivate(got.Conn.RemoteAddr()) },
+		GotConn: func(got httptrace.GotConnInfo) { here.private = isPrivate(got.Conn.RemoteAddr()) },
 	}))
 	if stays {
 		return t.outside.RoundTrip(r)

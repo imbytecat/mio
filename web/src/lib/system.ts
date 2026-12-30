@@ -1,6 +1,8 @@
 import type { SystemInfo } from './types'
 import { formatBytes } from './utils'
 
+export const REPOSITORY = 'https://github.com/imbytecat/mio'
+
 export const channelLabel = {
   stable: '正式版',
   nightly: 'Nightly 版',

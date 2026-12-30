@@ -27,6 +27,8 @@ const (
 	SourceKind_SOURCE_KIND_UNSPECIFIED  SourceKind = 0
 	SourceKind_SOURCE_KIND_SUBSCRIPTION SourceKind = 1
 	SourceKind_SOURCE_KIND_NODES        SourceKind = 2
+	// A script gets the nodes from wherever they are.
+	SourceKind_SOURCE_KIND_SCRIPT SourceKind = 3
 )
 
 // Enum value maps for SourceKind.
@@ -35,11 +37,13 @@ var (
 		0: "SOURCE_KIND_UNSPECIFIED",
 		1: "SOURCE_KIND_SUBSCRIPTION",
 		2: "SOURCE_KIND_NODES",
+		3: "SOURCE_KIND_SCRIPT",
 	}
 	SourceKind_value = map[string]int32{
 		"SOURCE_KIND_UNSPECIFIED":  0,
 		"SOURCE_KIND_SUBSCRIPTION": 1,
 		"SOURCE_KIND_NODES":        2,
+		"SOURCE_KIND_SCRIPT":       3,
 	}
 )
 
@@ -137,6 +141,8 @@ const (
 	SourceStatus_SOURCE_STATUS_MISSING SourceStatus = 6
 	// Switched off in the library.
 	SourceStatus_SOURCE_STATUS_DISABLED SourceStatus = 7
+	// For a script that someone still writes, and has not run yet.
+	SourceStatus_SOURCE_STATUS_UNTRIED SourceStatus = 8
 )
 
 // Enum value maps for SourceStatus.
@@ -150,6 +156,7 @@ var (
 		5: "SOURCE_STATUS_LOCAL",
 		6: "SOURCE_STATUS_MISSING",
 		7: "SOURCE_STATUS_DISABLED",
+		8: "SOURCE_STATUS_UNTRIED",
 	}
 	SourceStatus_value = map[string]int32{
 		"SOURCE_STATUS_UNSPECIFIED": 0,
@@ -160,6 +167,7 @@ var (
 		"SOURCE_STATUS_LOCAL":       5,
 		"SOURCE_STATUS_MISSING":     6,
 		"SOURCE_STATUS_DISABLED":    7,
+		"SOURCE_STATUS_UNTRIED":     8,
 	}
 )
 
@@ -374,10 +382,10 @@ type SourceSpec struct {
 	// support-x25519mlkem768 for those with REALITY. An omitted one inherits the
 	// node value, an explicit false disables it.
 	Set map[string]bool `protobuf:"bytes,15,rep,name=set,proto3" json:"set,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"varint,2,opt,name=value"`
-	// Nobody gets its nodes for now, and a subscription is not downloaded.
+	// Nobody gets its nodes for now, and nothing is downloaded for them.
 	Disabled bool `protobuf:"varint,16,opt,name=disabled,proto3" json:"disabled,omitempty"`
-	// JavaScript that finds the nodes when the url has something else than a
-	// subscription. Its function main(content, env) returns them.
+	// JavaScript that gets the nodes. Its function main(env) fetches what it needs
+	// for that, and returns them.
 	Script string `protobuf:"bytes,18,opt,name=script,proto3" json:"script,omitempty"`
 	// What the script finds in env, by their names.
 	Variables     map[string]*Variable `protobuf:"bytes,19,rep,name=variables,proto3" json:"variables,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
@@ -606,12 +614,15 @@ type Source struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Id    string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
 	// Goes up with every change of the spec.
-	Rev           int64        `protobuf:"varint,2,opt,name=rev,proto3" json:"rev,omitempty"`
-	Spec          *SourceSpec  `protobuf:"bytes,3,opt,name=spec,proto3" json:"spec,omitempty"`
-	Created       int64        `protobuf:"varint,4,opt,name=created,proto3" json:"created,omitempty"`
-	Updated       int64        `protobuf:"varint,5,opt,name=updated,proto3" json:"updated,omitempty"`
-	State         *SourceState `protobuf:"bytes,6,opt,name=state,proto3" json:"state,omitempty"`
-	Users         []string     `protobuf:"bytes,7,rep,name=users,proto3" json:"users,omitempty"`
+	Rev     int64        `protobuf:"varint,2,opt,name=rev,proto3" json:"rev,omitempty"`
+	Spec    *SourceSpec  `protobuf:"bytes,3,opt,name=spec,proto3" json:"spec,omitempty"`
+	Created int64        `protobuf:"varint,4,opt,name=created,proto3" json:"created,omitempty"`
+	Updated int64        `protobuf:"varint,5,opt,name=updated,proto3" json:"updated,omitempty"`
+	State   *SourceState `protobuf:"bytes,6,opt,name=state,proto3" json:"state,omitempty"`
+	// The names of the profiles that use it.
+	Users []string `protobuf:"bytes,7,rep,name=users,proto3" json:"users,omitempty"`
+	// The names of the shares others get its nodes with.
+	Shares        []string `protobuf:"bytes,8,rep,name=shares,proto3" json:"shares,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -691,6 +702,13 @@ func (x *Source) GetState() *SourceState {
 func (x *Source) GetUsers() []string {
 	if x != nil {
 		return x.Users
+	}
+	return nil
+}
+
+func (x *Source) GetShares() []string {
+	if x != nil {
+		return x.Shares
 	}
 	return nil
 }
@@ -1892,7 +1910,10 @@ type PreviewSourceRequest struct {
 	Spec  *SourceSpec            `protobuf:"bytes,1,opt,name=spec,proto3" json:"spec,omitempty"`
 	// The source the spec is for, if there is one. Mio's copy of it is used as
 	// long as the spec has it come from the same place.
-	Id            string `protobuf:"bytes,2,opt,name=id,proto3" json:"id,omitempty"`
+	Id string `protobuf:"bytes,2,opt,name=id,proto3" json:"id,omitempty"`
+	// Has its script run now, which goes on in the background. Without, a script
+	// that is not saved only shows what it did the last time.
+	Run           bool `protobuf:"varint,3,opt,name=run,proto3" json:"run,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1941,6 +1962,13 @@ func (x *PreviewSourceRequest) GetId() string {
 	return ""
 }
 
+func (x *PreviewSourceRequest) GetRun() bool {
+	if x != nil {
+		return x.Run
+	}
+	return false
+}
+
 type PreviewSourceResponse struct {
 	state   protoimpl.MessageState `protogen:"open.v1"`
 	State   *SourceState           `protobuf:"bytes,1,opt,name=state,proto3" json:"state,omitempty"`
@@ -1948,7 +1976,7 @@ type PreviewSourceResponse struct {
 	Skipped []*Skipped             `protobuf:"bytes,3,rep,name=skipped,proto3" json:"skipped,omitempty"`
 	// What a new subscription calls itself, if it does.
 	Title string `protobuf:"bytes,4,opt,name=title,proto3" json:"title,omitempty"`
-	// How the script did, if the spec has one.
+	// What the script did the last time, as long as Mio remembers.
 	Script        *ScriptRun `protobuf:"bytes,5,opt,name=script,proto3" json:"script,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -2026,8 +2054,12 @@ type ScriptRun struct {
 	// The names of the variables it asked for.
 	Variables []string `protobuf:"bytes,2,rep,name=variables,proto3" json:"variables,omitempty"`
 	// Why it gives no nodes, and the line where that is, 0 when it is not known.
-	Error         string `protobuf:"bytes,3,opt,name=error,proto3" json:"error,omitempty"`
-	Line          int32  `protobuf:"varint,4,opt,name=line,proto3" json:"line,omitempty"`
+	Error    string           `protobuf:"bytes,3,opt,name=error,proto3" json:"error,omitempty"`
+	Line     int32            `protobuf:"varint,4,opt,name=line,proto3" json:"line,omitempty"`
+	Requests []*ScriptRequest `protobuf:"bytes,5,rep,name=requests,proto3" json:"requests,omitempty"`
+	// Something it asked for did not come. As it may some other time, a source can
+	// be saved with the script all the same.
+	Temporary     bool `protobuf:"varint,6,opt,name=temporary,proto3" json:"temporary,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2090,6 +2122,207 @@ func (x *ScriptRun) GetLine() int32 {
 	return 0
 }
 
+func (x *ScriptRun) GetRequests() []*ScriptRequest {
+	if x != nil {
+		return x.Requests
+	}
+	return nil
+}
+
+func (x *ScriptRun) GetTemporary() bool {
+	if x != nil {
+		return x.Temporary
+	}
+	return false
+}
+
+// What a script asked for with fetch.
+type ScriptRequest struct {
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	Method string                 `protobuf:"bytes,1,opt,name=method,proto3" json:"method,omitempty"`
+	Url    string                 `protobuf:"bytes,2,opt,name=url,proto3" json:"url,omitempty"`
+	// 0 without an answer.
+	Status int32 `protobuf:"varint,3,opt,name=status,proto3" json:"status,omitempty"`
+	// Why nothing came.
+	Error         string `protobuf:"bytes,4,opt,name=error,proto3" json:"error,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ScriptRequest) Reset() {
+	*x = ScriptRequest{}
+	mi := &file_mio_v1_source_proto_msgTypes[29]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ScriptRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ScriptRequest) ProtoMessage() {}
+
+func (x *ScriptRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_mio_v1_source_proto_msgTypes[29]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ScriptRequest.ProtoReflect.Descriptor instead.
+func (*ScriptRequest) Descriptor() ([]byte, []int) {
+	return file_mio_v1_source_proto_rawDescGZIP(), []int{29}
+}
+
+func (x *ScriptRequest) GetMethod() string {
+	if x != nil {
+		return x.Method
+	}
+	return ""
+}
+
+func (x *ScriptRequest) GetUrl() string {
+	if x != nil {
+		return x.Url
+	}
+	return ""
+}
+
+func (x *ScriptRequest) GetStatus() int32 {
+	if x != nil {
+		return x.Status
+	}
+	return 0
+}
+
+func (x *ScriptRequest) GetError() string {
+	if x != nil {
+		return x.Error
+	}
+	return ""
+}
+
+type GetSourceContentRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// As the preview has them. It does not matter what becomes of the content.
+	Spec *SourceSpec `protobuf:"bytes,1,opt,name=spec,proto3" json:"spec,omitempty"`
+	Id   string      `protobuf:"bytes,2,opt,name=id,proto3" json:"id,omitempty"`
+	// Which of the requests of a script it came for.
+	Request       int32 `protobuf:"varint,3,opt,name=request,proto3" json:"request,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetSourceContentRequest) Reset() {
+	*x = GetSourceContentRequest{}
+	mi := &file_mio_v1_source_proto_msgTypes[30]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetSourceContentRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetSourceContentRequest) ProtoMessage() {}
+
+func (x *GetSourceContentRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_mio_v1_source_proto_msgTypes[30]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetSourceContentRequest.ProtoReflect.Descriptor instead.
+func (*GetSourceContentRequest) Descriptor() ([]byte, []int) {
+	return file_mio_v1_source_proto_rawDescGZIP(), []int{30}
+}
+
+func (x *GetSourceContentRequest) GetSpec() *SourceSpec {
+	if x != nil {
+		return x.Spec
+	}
+	return nil
+}
+
+func (x *GetSourceContentRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *GetSourceContentRequest) GetRequest() int32 {
+	if x != nil {
+		return x.Request
+	}
+	return 0
+}
+
+type GetSourceContentResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Empty as long as nothing was downloaded.
+	Text string `protobuf:"bytes,1,opt,name=text,proto3" json:"text,omitempty"`
+	// There is more of it, which is left out.
+	Cut           bool `protobuf:"varint,2,opt,name=cut,proto3" json:"cut,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetSourceContentResponse) Reset() {
+	*x = GetSourceContentResponse{}
+	mi := &file_mio_v1_source_proto_msgTypes[31]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetSourceContentResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetSourceContentResponse) ProtoMessage() {}
+
+func (x *GetSourceContentResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_mio_v1_source_proto_msgTypes[31]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetSourceContentResponse.ProtoReflect.Descriptor instead.
+func (*GetSourceContentResponse) Descriptor() ([]byte, []int) {
+	return file_mio_v1_source_proto_rawDescGZIP(), []int{31}
+}
+
+func (x *GetSourceContentResponse) GetText() string {
+	if x != nil {
+		return x.Text
+	}
+	return ""
+}
+
+func (x *GetSourceContentResponse) GetCut() bool {
+	if x != nil {
+		return x.Cut
+	}
+	return false
+}
+
 type ListRegionsRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -2098,7 +2331,7 @@ type ListRegionsRequest struct {
 
 func (x *ListRegionsRequest) Reset() {
 	*x = ListRegionsRequest{}
-	mi := &file_mio_v1_source_proto_msgTypes[29]
+	mi := &file_mio_v1_source_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2110,7 +2343,7 @@ func (x *ListRegionsRequest) String() string {
 func (*ListRegionsRequest) ProtoMessage() {}
 
 func (x *ListRegionsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mio_v1_source_proto_msgTypes[29]
+	mi := &file_mio_v1_source_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2123,20 +2356,23 @@ func (x *ListRegionsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListRegionsRequest.ProtoReflect.Descriptor instead.
 func (*ListRegionsRequest) Descriptor() ([]byte, []int) {
-	return file_mio_v1_source_proto_rawDescGZIP(), []int{29}
+	return file_mio_v1_source_proto_rawDescGZIP(), []int{32}
 }
 
 type ListRegionsResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Regions       []*Region              `protobuf:"bytes,1,rep,name=regions,proto3" json:"regions,omitempty"`
-	Notices       string                 `protobuf:"bytes,2,opt,name=notices,proto3" json:"notices,omitempty"`
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Regions []*Region              `protobuf:"bytes,1,rep,name=regions,proto3" json:"regions,omitempty"`
+	// What new sources from elsewhere leave out, as exclude_filter has it.
+	Notices string `protobuf:"bytes,2,opt,name=notices,proto3" json:"notices,omitempty"`
+	// The types of nodes that no share has, as exclude_type has them.
+	Personal      string `protobuf:"bytes,3,opt,name=personal,proto3" json:"personal,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ListRegionsResponse) Reset() {
 	*x = ListRegionsResponse{}
-	mi := &file_mio_v1_source_proto_msgTypes[30]
+	mi := &file_mio_v1_source_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2148,7 +2384,7 @@ func (x *ListRegionsResponse) String() string {
 func (*ListRegionsResponse) ProtoMessage() {}
 
 func (x *ListRegionsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_mio_v1_source_proto_msgTypes[30]
+	mi := &file_mio_v1_source_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2161,7 +2397,7 @@ func (x *ListRegionsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListRegionsResponse.ProtoReflect.Descriptor instead.
 func (*ListRegionsResponse) Descriptor() ([]byte, []int) {
-	return file_mio_v1_source_proto_rawDescGZIP(), []int{30}
+	return file_mio_v1_source_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *ListRegionsResponse) GetRegions() []*Region {
@@ -2174,6 +2410,13 @@ func (x *ListRegionsResponse) GetRegions() []*Region {
 func (x *ListRegionsResponse) GetNotices() string {
 	if x != nil {
 		return x.Notices
+	}
+	return ""
+}
+
+func (x *ListRegionsResponse) GetPersonal() string {
+	if x != nil {
+		return x.Personal
 	}
 	return ""
 }
@@ -2221,7 +2464,7 @@ const file_mio_v1_source_proto_rawDesc = "" +
 	"\x05value\x18\x02 \x01(\v2\x10.mio.v1.VariableR\x05value:\x028\x01\"8\n" +
 	"\bVariable\x12\x14\n" +
 	"\x05value\x18\x01 \x01(\tR\x05value\x12\x16\n" +
-	"\x06secret\x18\x02 \x01(\bR\x06secret\"\xc7\x01\n" +
+	"\x06secret\x18\x02 \x01(\bR\x06secret\"\xdf\x01\n" +
 	"\x06Source\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x10\n" +
 	"\x03rev\x18\x02 \x01(\x03R\x03rev\x12&\n" +
@@ -2229,7 +2472,8 @@ const file_mio_v1_source_proto_rawDesc = "" +
 	"\acreated\x18\x04 \x01(\x03R\acreated\x12\x18\n" +
 	"\aupdated\x18\x05 \x01(\x03R\aupdated\x12)\n" +
 	"\x05state\x18\x06 \x01(\v2\x13.mio.v1.SourceStateR\x05state\x12\x14\n" +
-	"\x05users\x18\a \x03(\tR\x05users\"i\n" +
+	"\x05users\x18\a \x03(\tR\x05users\x12\x16\n" +
+	"\x06shares\x18\b \x03(\tR\x06shares\"i\n" +
 	"\x05Usage\x12\x16\n" +
 	"\x06upload\x18\x01 \x01(\x03R\x06upload\x12\x1a\n" +
 	"\bdownload\x18\x02 \x01(\x03R\bdownload\x12\x14\n" +
@@ -2306,34 +2550,51 @@ const file_mio_v1_source_proto_rawDesc = "" +
 	"\x03key\x18\x02 \x01(\tR\x03key\x12\x16\n" +
 	"\x06reason\x18\x03 \x01(\tR\x06reason\"#\n" +
 	"\rInvalidScript\x12\x12\n" +
-	"\x04line\x18\x01 \x01(\x05R\x04line\"N\n" +
+	"\x04line\x18\x01 \x01(\x05R\x04line\"`\n" +
 	"\x14PreviewSourceRequest\x12&\n" +
 	"\x04spec\x18\x01 \x01(\v2\x12.mio.v1.SourceSpecR\x04spec\x12\x0e\n" +
-	"\x02id\x18\x02 \x01(\tR\x02id\"\xd9\x01\n" +
+	"\x02id\x18\x02 \x01(\tR\x02id\x12\x10\n" +
+	"\x03run\x18\x03 \x01(\bR\x03run\"\xd9\x01\n" +
 	"\x15PreviewSourceResponse\x12)\n" +
 	"\x05state\x18\x01 \x01(\v2\x13.mio.v1.SourceStateR\x05state\x12)\n" +
 	"\x05nodes\x18\x02 \x03(\v2\x13.mio.v1.PreviewNodeR\x05nodes\x12)\n" +
 	"\askipped\x18\x03 \x03(\v2\x0f.mio.v1.SkippedR\askipped\x12\x14\n" +
 	"\x05title\x18\x04 \x01(\tR\x05title\x12)\n" +
-	"\x06script\x18\x05 \x01(\v2\x11.mio.v1.ScriptRunR\x06script\"m\n" +
+	"\x06script\x18\x05 \x01(\v2\x11.mio.v1.ScriptRunR\x06script\"\xbe\x01\n" +
 	"\tScriptRun\x12\x18\n" +
 	"\aconsole\x18\x01 \x01(\tR\aconsole\x12\x1c\n" +
 	"\tvariables\x18\x02 \x03(\tR\tvariables\x12\x14\n" +
 	"\x05error\x18\x03 \x01(\tR\x05error\x12\x12\n" +
-	"\x04line\x18\x04 \x01(\x05R\x04line\"\x14\n" +
-	"\x12ListRegionsRequest\"Y\n" +
+	"\x04line\x18\x04 \x01(\x05R\x04line\x121\n" +
+	"\brequests\x18\x05 \x03(\v2\x15.mio.v1.ScriptRequestR\brequests\x12\x1c\n" +
+	"\ttemporary\x18\x06 \x01(\bR\ttemporary\"g\n" +
+	"\rScriptRequest\x12\x16\n" +
+	"\x06method\x18\x01 \x01(\tR\x06method\x12\x10\n" +
+	"\x03url\x18\x02 \x01(\tR\x03url\x12\x16\n" +
+	"\x06status\x18\x03 \x01(\x05R\x06status\x12\x14\n" +
+	"\x05error\x18\x04 \x01(\tR\x05error\"k\n" +
+	"\x17GetSourceContentRequest\x12&\n" +
+	"\x04spec\x18\x01 \x01(\v2\x12.mio.v1.SourceSpecR\x04spec\x12\x0e\n" +
+	"\x02id\x18\x02 \x01(\tR\x02id\x12\x18\n" +
+	"\arequest\x18\x03 \x01(\x05R\arequest\"@\n" +
+	"\x18GetSourceContentResponse\x12\x12\n" +
+	"\x04text\x18\x01 \x01(\tR\x04text\x12\x10\n" +
+	"\x03cut\x18\x02 \x01(\bR\x03cut\"\x14\n" +
+	"\x12ListRegionsRequest\"u\n" +
 	"\x13ListRegionsResponse\x12(\n" +
 	"\aregions\x18\x01 \x03(\v2\x0e.mio.v1.RegionR\aregions\x12\x18\n" +
-	"\anotices\x18\x02 \x01(\tR\anotices*^\n" +
+	"\anotices\x18\x02 \x01(\tR\anotices\x12\x1a\n" +
+	"\bpersonal\x18\x03 \x01(\tR\bpersonal*v\n" +
 	"\n" +
 	"SourceKind\x12\x1b\n" +
 	"\x17SOURCE_KIND_UNSPECIFIED\x10\x00\x12\x1c\n" +
 	"\x18SOURCE_KIND_SUBSCRIPTION\x10\x01\x12\x15\n" +
-	"\x11SOURCE_KIND_NODES\x10\x02*N\n" +
+	"\x11SOURCE_KIND_NODES\x10\x02\x12\x16\n" +
+	"\x12SOURCE_KIND_SCRIPT\x10\x03*N\n" +
 	"\bFlagMode\x12\x19\n" +
 	"\x15FLAG_MODE_UNSPECIFIED\x10\x00\x12\x11\n" +
 	"\rFLAG_MODE_ADD\x10\x01\x12\x14\n" +
-	"\x10FLAG_MODE_REMOVE\x10\x02*\xe0\x01\n" +
+	"\x10FLAG_MODE_REMOVE\x10\x02*\xfb\x01\n" +
 	"\fSourceStatus\x12\x1d\n" +
 	"\x19SOURCE_STATUS_UNSPECIFIED\x10\x00\x12\x14\n" +
 	"\x10SOURCE_STATUS_OK\x10\x01\x12\x17\n" +
@@ -2342,7 +2603,8 @@ const file_mio_v1_source_proto_rawDesc = "" +
 	"\x13SOURCE_STATUS_ERROR\x10\x04\x12\x17\n" +
 	"\x13SOURCE_STATUS_LOCAL\x10\x05\x12\x19\n" +
 	"\x15SOURCE_STATUS_MISSING\x10\x06\x12\x1a\n" +
-	"\x16SOURCE_STATUS_DISABLED\x10\a*\xa2\x01\n" +
+	"\x16SOURCE_STATUS_DISABLED\x10\a\x12\x19\n" +
+	"\x15SOURCE_STATUS_UNTRIED\x10\b*\xa2\x01\n" +
 	"\n" +
 	"DropReason\x12\x1b\n" +
 	"\x17DROP_REASON_UNSPECIFIED\x10\x00\x12\x14\n" +
@@ -2350,7 +2612,7 @@ const file_mio_v1_source_proto_rawDesc = "" +
 	"\x13DROP_REASON_EXCLUDE\x10\x02\x12\x16\n" +
 	"\x12DROP_REASON_FILTER\x10\x03\x12\x16\n" +
 	"\x12DROP_REASON_DIALER\x10\x04\x12\x18\n" +
-	"\x14DROP_REASON_DISABLED\x10\x052\xed\x04\n" +
+	"\x14DROP_REASON_DISABLED\x10\x052\xc4\x05\n" +
 	"\rSourceService\x12F\n" +
 	"\vListSources\x12\x1a.mio.v1.ListSourcesRequest\x1a\x1b.mio.v1.ListSourcesResponse\x12I\n" +
 	"\fCreateSource\x12\x1b.mio.v1.CreateSourceRequest\x1a\x1c.mio.v1.CreateSourceResponse\x12I\n" +
@@ -2358,7 +2620,8 @@ const file_mio_v1_source_proto_rawDesc = "" +
 	"\fDeleteSource\x12\x1b.mio.v1.DeleteSourceRequest\x1a\x1c.mio.v1.DeleteSourceResponse\x12O\n" +
 	"\x0eReorderSources\x12\x1d.mio.v1.ReorderSourcesRequest\x1a\x1e.mio.v1.ReorderSourcesResponse\x12L\n" +
 	"\rRefreshSource\x12\x1c.mio.v1.RefreshSourceRequest\x1a\x1d.mio.v1.RefreshSourceResponse\x12L\n" +
-	"\rPreviewSource\x12\x1c.mio.v1.PreviewSourceRequest\x1a\x1d.mio.v1.PreviewSourceResponse\x12F\n" +
+	"\rPreviewSource\x12\x1c.mio.v1.PreviewSourceRequest\x1a\x1d.mio.v1.PreviewSourceResponse\x12U\n" +
+	"\x10GetSourceContent\x12\x1f.mio.v1.GetSourceContentRequest\x1a .mio.v1.GetSourceContentResponse\x12F\n" +
 	"\vListRegions\x12\x1a.mio.v1.ListRegionsRequest\x1a\x1b.mio.v1.ListRegionsResponseB}\n" +
 	"\n" +
 	"com.mio.v1B\vSourceProtoP\x01Z)github.com/imbytecat/mio/gen/mio/v1;miov1\xa2\x02\x03MXX\xaa\x02\x06Mio.V1\xca\x02\x06Mio\\V1\xe2\x02\x12Mio\\V1\\GPBMetadata\xea\x02\aMio::V1b\x06proto3"
@@ -2376,54 +2639,57 @@ func file_mio_v1_source_proto_rawDescGZIP() []byte {
 }
 
 var file_mio_v1_source_proto_enumTypes = make([]protoimpl.EnumInfo, 4)
-var file_mio_v1_source_proto_msgTypes = make([]protoimpl.MessageInfo, 34)
+var file_mio_v1_source_proto_msgTypes = make([]protoimpl.MessageInfo, 37)
 var file_mio_v1_source_proto_goTypes = []any{
-	(SourceKind)(0),                // 0: mio.v1.SourceKind
-	(FlagMode)(0),                  // 1: mio.v1.FlagMode
-	(SourceStatus)(0),              // 2: mio.v1.SourceStatus
-	(DropReason)(0),                // 3: mio.v1.DropReason
-	(*Rename)(nil),                 // 4: mio.v1.Rename
-	(*HeaderValues)(nil),           // 5: mio.v1.HeaderValues
-	(*SourceSpec)(nil),             // 6: mio.v1.SourceSpec
-	(*Variable)(nil),               // 7: mio.v1.Variable
-	(*Source)(nil),                 // 8: mio.v1.Source
-	(*Usage)(nil),                  // 9: mio.v1.Usage
-	(*SourceState)(nil),            // 10: mio.v1.SourceState
-	(*Node)(nil),                   // 11: mio.v1.Node
-	(*PreviewNode)(nil),            // 12: mio.v1.PreviewNode
-	(*Skipped)(nil),                // 13: mio.v1.Skipped
-	(*Region)(nil),                 // 14: mio.v1.Region
-	(*ListSourcesRequest)(nil),     // 15: mio.v1.ListSourcesRequest
-	(*ListSourcesResponse)(nil),    // 16: mio.v1.ListSourcesResponse
-	(*CreateSourceRequest)(nil),    // 17: mio.v1.CreateSourceRequest
-	(*CreateSourceResponse)(nil),   // 18: mio.v1.CreateSourceResponse
-	(*UpdateSourceRequest)(nil),    // 19: mio.v1.UpdateSourceRequest
-	(*UpdateSourceResponse)(nil),   // 20: mio.v1.UpdateSourceResponse
-	(*DeleteSourceRequest)(nil),    // 21: mio.v1.DeleteSourceRequest
-	(*DeleteSourceResponse)(nil),   // 22: mio.v1.DeleteSourceResponse
-	(*ReorderSourcesRequest)(nil),  // 23: mio.v1.ReorderSourcesRequest
-	(*ReorderSourcesResponse)(nil), // 24: mio.v1.ReorderSourcesResponse
-	(*RefreshSourceRequest)(nil),   // 25: mio.v1.RefreshSourceRequest
-	(*RefreshSourceResponse)(nil),  // 26: mio.v1.RefreshSourceResponse
-	(*InvalidRule)(nil),            // 27: mio.v1.InvalidRule
-	(*InvalidNode)(nil),            // 28: mio.v1.InvalidNode
-	(*InvalidScript)(nil),          // 29: mio.v1.InvalidScript
-	(*PreviewSourceRequest)(nil),   // 30: mio.v1.PreviewSourceRequest
-	(*PreviewSourceResponse)(nil),  // 31: mio.v1.PreviewSourceResponse
-	(*ScriptRun)(nil),              // 32: mio.v1.ScriptRun
-	(*ListRegionsRequest)(nil),     // 33: mio.v1.ListRegionsRequest
-	(*ListRegionsResponse)(nil),    // 34: mio.v1.ListRegionsResponse
-	nil,                            // 35: mio.v1.SourceSpec.HeaderEntry
-	nil,                            // 36: mio.v1.SourceSpec.SetEntry
-	nil,                            // 37: mio.v1.SourceSpec.VariablesEntry
+	(SourceKind)(0),                  // 0: mio.v1.SourceKind
+	(FlagMode)(0),                    // 1: mio.v1.FlagMode
+	(SourceStatus)(0),                // 2: mio.v1.SourceStatus
+	(DropReason)(0),                  // 3: mio.v1.DropReason
+	(*Rename)(nil),                   // 4: mio.v1.Rename
+	(*HeaderValues)(nil),             // 5: mio.v1.HeaderValues
+	(*SourceSpec)(nil),               // 6: mio.v1.SourceSpec
+	(*Variable)(nil),                 // 7: mio.v1.Variable
+	(*Source)(nil),                   // 8: mio.v1.Source
+	(*Usage)(nil),                    // 9: mio.v1.Usage
+	(*SourceState)(nil),              // 10: mio.v1.SourceState
+	(*Node)(nil),                     // 11: mio.v1.Node
+	(*PreviewNode)(nil),              // 12: mio.v1.PreviewNode
+	(*Skipped)(nil),                  // 13: mio.v1.Skipped
+	(*Region)(nil),                   // 14: mio.v1.Region
+	(*ListSourcesRequest)(nil),       // 15: mio.v1.ListSourcesRequest
+	(*ListSourcesResponse)(nil),      // 16: mio.v1.ListSourcesResponse
+	(*CreateSourceRequest)(nil),      // 17: mio.v1.CreateSourceRequest
+	(*CreateSourceResponse)(nil),     // 18: mio.v1.CreateSourceResponse
+	(*UpdateSourceRequest)(nil),      // 19: mio.v1.UpdateSourceRequest
+	(*UpdateSourceResponse)(nil),     // 20: mio.v1.UpdateSourceResponse
+	(*DeleteSourceRequest)(nil),      // 21: mio.v1.DeleteSourceRequest
+	(*DeleteSourceResponse)(nil),     // 22: mio.v1.DeleteSourceResponse
+	(*ReorderSourcesRequest)(nil),    // 23: mio.v1.ReorderSourcesRequest
+	(*ReorderSourcesResponse)(nil),   // 24: mio.v1.ReorderSourcesResponse
+	(*RefreshSourceRequest)(nil),     // 25: mio.v1.RefreshSourceRequest
+	(*RefreshSourceResponse)(nil),    // 26: mio.v1.RefreshSourceResponse
+	(*InvalidRule)(nil),              // 27: mio.v1.InvalidRule
+	(*InvalidNode)(nil),              // 28: mio.v1.InvalidNode
+	(*InvalidScript)(nil),            // 29: mio.v1.InvalidScript
+	(*PreviewSourceRequest)(nil),     // 30: mio.v1.PreviewSourceRequest
+	(*PreviewSourceResponse)(nil),    // 31: mio.v1.PreviewSourceResponse
+	(*ScriptRun)(nil),                // 32: mio.v1.ScriptRun
+	(*ScriptRequest)(nil),            // 33: mio.v1.ScriptRequest
+	(*GetSourceContentRequest)(nil),  // 34: mio.v1.GetSourceContentRequest
+	(*GetSourceContentResponse)(nil), // 35: mio.v1.GetSourceContentResponse
+	(*ListRegionsRequest)(nil),       // 36: mio.v1.ListRegionsRequest
+	(*ListRegionsResponse)(nil),      // 37: mio.v1.ListRegionsResponse
+	nil,                              // 38: mio.v1.SourceSpec.HeaderEntry
+	nil,                              // 39: mio.v1.SourceSpec.SetEntry
+	nil,                              // 40: mio.v1.SourceSpec.VariablesEntry
 }
 var file_mio_v1_source_proto_depIdxs = []int32{
 	0,  // 0: mio.v1.SourceSpec.kind:type_name -> mio.v1.SourceKind
-	35, // 1: mio.v1.SourceSpec.header:type_name -> mio.v1.SourceSpec.HeaderEntry
+	38, // 1: mio.v1.SourceSpec.header:type_name -> mio.v1.SourceSpec.HeaderEntry
 	4,  // 2: mio.v1.SourceSpec.rename:type_name -> mio.v1.Rename
 	1,  // 3: mio.v1.SourceSpec.flag:type_name -> mio.v1.FlagMode
-	36, // 4: mio.v1.SourceSpec.set:type_name -> mio.v1.SourceSpec.SetEntry
-	37, // 5: mio.v1.SourceSpec.variables:type_name -> mio.v1.SourceSpec.VariablesEntry
+	39, // 4: mio.v1.SourceSpec.set:type_name -> mio.v1.SourceSpec.SetEntry
+	40, // 5: mio.v1.SourceSpec.variables:type_name -> mio.v1.SourceSpec.VariablesEntry
 	6,  // 6: mio.v1.Source.spec:type_name -> mio.v1.SourceSpec
 	10, // 7: mio.v1.Source.state:type_name -> mio.v1.SourceState
 	2,  // 8: mio.v1.SourceState.status:type_name -> mio.v1.SourceStatus
@@ -2441,30 +2707,34 @@ var file_mio_v1_source_proto_depIdxs = []int32{
 	12, // 20: mio.v1.PreviewSourceResponse.nodes:type_name -> mio.v1.PreviewNode
 	13, // 21: mio.v1.PreviewSourceResponse.skipped:type_name -> mio.v1.Skipped
 	32, // 22: mio.v1.PreviewSourceResponse.script:type_name -> mio.v1.ScriptRun
-	14, // 23: mio.v1.ListRegionsResponse.regions:type_name -> mio.v1.Region
-	5,  // 24: mio.v1.SourceSpec.HeaderEntry.value:type_name -> mio.v1.HeaderValues
-	7,  // 25: mio.v1.SourceSpec.VariablesEntry.value:type_name -> mio.v1.Variable
-	15, // 26: mio.v1.SourceService.ListSources:input_type -> mio.v1.ListSourcesRequest
-	17, // 27: mio.v1.SourceService.CreateSource:input_type -> mio.v1.CreateSourceRequest
-	19, // 28: mio.v1.SourceService.UpdateSource:input_type -> mio.v1.UpdateSourceRequest
-	21, // 29: mio.v1.SourceService.DeleteSource:input_type -> mio.v1.DeleteSourceRequest
-	23, // 30: mio.v1.SourceService.ReorderSources:input_type -> mio.v1.ReorderSourcesRequest
-	25, // 31: mio.v1.SourceService.RefreshSource:input_type -> mio.v1.RefreshSourceRequest
-	30, // 32: mio.v1.SourceService.PreviewSource:input_type -> mio.v1.PreviewSourceRequest
-	33, // 33: mio.v1.SourceService.ListRegions:input_type -> mio.v1.ListRegionsRequest
-	16, // 34: mio.v1.SourceService.ListSources:output_type -> mio.v1.ListSourcesResponse
-	18, // 35: mio.v1.SourceService.CreateSource:output_type -> mio.v1.CreateSourceResponse
-	20, // 36: mio.v1.SourceService.UpdateSource:output_type -> mio.v1.UpdateSourceResponse
-	22, // 37: mio.v1.SourceService.DeleteSource:output_type -> mio.v1.DeleteSourceResponse
-	24, // 38: mio.v1.SourceService.ReorderSources:output_type -> mio.v1.ReorderSourcesResponse
-	26, // 39: mio.v1.SourceService.RefreshSource:output_type -> mio.v1.RefreshSourceResponse
-	31, // 40: mio.v1.SourceService.PreviewSource:output_type -> mio.v1.PreviewSourceResponse
-	34, // 41: mio.v1.SourceService.ListRegions:output_type -> mio.v1.ListRegionsResponse
-	34, // [34:42] is the sub-list for method output_type
-	26, // [26:34] is the sub-list for method input_type
-	26, // [26:26] is the sub-list for extension type_name
-	26, // [26:26] is the sub-list for extension extendee
-	0,  // [0:26] is the sub-list for field type_name
+	33, // 23: mio.v1.ScriptRun.requests:type_name -> mio.v1.ScriptRequest
+	6,  // 24: mio.v1.GetSourceContentRequest.spec:type_name -> mio.v1.SourceSpec
+	14, // 25: mio.v1.ListRegionsResponse.regions:type_name -> mio.v1.Region
+	5,  // 26: mio.v1.SourceSpec.HeaderEntry.value:type_name -> mio.v1.HeaderValues
+	7,  // 27: mio.v1.SourceSpec.VariablesEntry.value:type_name -> mio.v1.Variable
+	15, // 28: mio.v1.SourceService.ListSources:input_type -> mio.v1.ListSourcesRequest
+	17, // 29: mio.v1.SourceService.CreateSource:input_type -> mio.v1.CreateSourceRequest
+	19, // 30: mio.v1.SourceService.UpdateSource:input_type -> mio.v1.UpdateSourceRequest
+	21, // 31: mio.v1.SourceService.DeleteSource:input_type -> mio.v1.DeleteSourceRequest
+	23, // 32: mio.v1.SourceService.ReorderSources:input_type -> mio.v1.ReorderSourcesRequest
+	25, // 33: mio.v1.SourceService.RefreshSource:input_type -> mio.v1.RefreshSourceRequest
+	30, // 34: mio.v1.SourceService.PreviewSource:input_type -> mio.v1.PreviewSourceRequest
+	34, // 35: mio.v1.SourceService.GetSourceContent:input_type -> mio.v1.GetSourceContentRequest
+	36, // 36: mio.v1.SourceService.ListRegions:input_type -> mio.v1.ListRegionsRequest
+	16, // 37: mio.v1.SourceService.ListSources:output_type -> mio.v1.ListSourcesResponse
+	18, // 38: mio.v1.SourceService.CreateSource:output_type -> mio.v1.CreateSourceResponse
+	20, // 39: mio.v1.SourceService.UpdateSource:output_type -> mio.v1.UpdateSourceResponse
+	22, // 40: mio.v1.SourceService.DeleteSource:output_type -> mio.v1.DeleteSourceResponse
+	24, // 41: mio.v1.SourceService.ReorderSources:output_type -> mio.v1.ReorderSourcesResponse
+	26, // 42: mio.v1.SourceService.RefreshSource:output_type -> mio.v1.RefreshSourceResponse
+	31, // 43: mio.v1.SourceService.PreviewSource:output_type -> mio.v1.PreviewSourceResponse
+	35, // 44: mio.v1.SourceService.GetSourceContent:output_type -> mio.v1.GetSourceContentResponse
+	37, // 45: mio.v1.SourceService.ListRegions:output_type -> mio.v1.ListRegionsResponse
+	37, // [37:46] is the sub-list for method output_type
+	28, // [28:37] is the sub-list for method input_type
+	28, // [28:28] is the sub-list for extension type_name
+	28, // [28:28] is the sub-list for extension extendee
+	0,  // [0:28] is the sub-list for field type_name
 }
 
 func init() { file_mio_v1_source_proto_init() }
@@ -2478,7 +2748,7 @@ func file_mio_v1_source_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_mio_v1_source_proto_rawDesc), len(file_mio_v1_source_proto_rawDesc)),
 			NumEnums:      4,
-			NumMessages:   34,
+			NumMessages:   37,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

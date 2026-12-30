@@ -24,7 +24,6 @@ import (
 	"github.com/imbytecat/mio/internal/node"
 	"github.com/imbytecat/mio/internal/profile"
 	"github.com/imbytecat/mio/internal/ruleset"
-	"github.com/imbytecat/mio/internal/script"
 	"github.com/imbytecat/mio/internal/source"
 	"github.com/imbytecat/mio/internal/store"
 	"github.com/imbytecat/mio/internal/upstream"
@@ -269,7 +268,7 @@ func TestSwitchedOff(t *testing.T) {
 		t.Errorf("never on: %+v %+v", p.Nodes, p.Off)
 	}
 	// Someone who edits it sees what it would have.
-	if st := settled(t, func() State { st, _, _ := l.PreviewNodes(t.Context(), src.ID, spec); return st }); st.Status != Current || st.Count != 2 || e.since() != "sub" {
+	if st := settled(t, func() State { st, _, _ := l.PreviewNodes(src.ID, spec); return st }); st.Status != Current || st.Count != 2 || e.since() != "sub" {
 		t.Errorf("a look at it: %+v", st)
 	}
 	spec.Disabled = false
@@ -355,7 +354,7 @@ func TestChanges(t *testing.T) {
 		t.Errorf("moved to nothing: %+v, %s", st, names())
 	}
 	// What devices have for now is there to see, and has to go with the filters.
-	look := func() State { st, _, _ := l.PreviewNodes(t.Context(), src.ID, spec); return st }
+	look := func() State { st, _, _ := l.PreviewNodes(src.ID, spec); return st }
 	if st := settled(t, look); st.Status != Stale || st.Error != "服务器返回 HTTP 404" || st.Count != 2 {
 		t.Errorf("a look at it: %+v", st)
 	}
@@ -395,7 +394,7 @@ func TestChanges(t *testing.T) {
 	// Nor can they be saved when that is known.
 	spec.Filter = "US"
 	_, err = l.Sources.Update(t.Context(), src.ID, src.Rev, spec)
-	if bad, ok := errors.AsType[Invalid](err); !ok || bad.Error() != "订阅中仅有提示信息，没有节点，例如“套餐已到期”" {
+	if bad, ok := errors.AsType[Invalid](err); !ok || bad.Error() != "仅有提示信息，没有节点，例如“套餐已到期”" {
 		t.Errorf("filters that leave nothing: %v", err)
 	}
 	if _, err := l.Sources.Add(source.Spec{Name: "x", Kind: source.Subscription}, ""); !errors.As(err, new(Invalid)) {
@@ -422,7 +421,7 @@ func TestRenamedNodes(t *testing.T) {
 		settled(t, func() State { st, _, _ := l.Nodes(src); return st })
 		e.put("sub", "trojan://secret@hk.example:443#HK 01\ntrojan://secret@hk.example:443#HK 02\n")
 		l.Sources.Refresh(t.Context(), src)
-		look := func() State { st, _, _ := l.PreviewNodes(t.Context(), src.ID, spec); return st }
+		look := func() State { st, _, _ := l.PreviewNodes(src.ID, spec); return st }
 		if looks {
 			// Until that is downloaded, there is what the entry has.
 			free := e.hold("sub")
@@ -464,7 +463,7 @@ func TestRenamedNodes(t *testing.T) {
 	if _, err := l.Sources.Update(t.Context(), src.ID, src.Rev, spec); err == nil || !strings.HasPrefix(err.Error(), "2 个节点均被筛选条件排除") {
 		t.Errorf("no answer: %v", err)
 	}
-	if st := settled(t, func() State { st, _, _ := l.PreviewNodes(t.Context(), src.ID, spec); return st }); st.Status != Stale || st.Total != 2 || st.Error != "服务器返回 HTTP 404" {
+	if st := settled(t, func() State { st, _, _ := l.PreviewNodes(src.ID, spec); return st }); st.Status != Stale || st.Total != 2 || st.Error != "服务器返回 HTTP 404" {
 		t.Errorf("no answer: %+v", st)
 	}
 	spec.Filter = "US"
@@ -475,7 +474,7 @@ func TestRenamedNodes(t *testing.T) {
 func TestPreviews(t *testing.T) {
 	l, e := newLibrary(t)
 	spec := source.Spec{Name: "机场", Kind: source.Subscription, URL: "https://airport.example/sub"}
-	look := func(id string) State { st, _, _ := l.PreviewNodes(t.Context(), id, spec); return st }
+	look := func(id string) State { st, _, _ := l.PreviewNodes(id, spec); return st }
 	if st := settled(t, func() State { return look("") }); st.Status != Current || st.Count != 2 || e.since() != "sub" {
 		t.Errorf("before saving: %+v", st)
 	}
@@ -514,36 +513,73 @@ func TestPreviews(t *testing.T) {
 }
 
 // Some services have a page with their servers instead of a subscription. A script
-// finds the nodes in it, and is written while the page is there to see.
+// fetches it and finds the nodes there. It runs when whoever writes it says so.
 func TestScripts(t *testing.T) {
 	l, e := newLibrary(t)
-	const find = `function main(content, { password }) {
-		console.log(content)
-		return [...content.matchAll(/<%s>(\w+)/g)].map(([, name]) => ({ name, type: 'socks5', server: name + '.example', port: 1080, username: 'me', password }))
+	const find = `async function main({ password }) {
+		const page = await (await fetch('https://vpn.example/servers')).text()
+		console.log(page)
+		return [...page.matchAll(/<%s>(\w+)/g)].map(([, name]) => ({ name, type: 'socks5', server: name + '.example', port: 1080, username: 'me', password }))
 	}`
 	e.put("servers", "<li>hk<li>us")
-	spec := source.Spec{Name: "VPN", Kind: source.Subscription, URL: "https://vpn.example/servers"}
+	spec := source.Spec{Name: "VPN", Kind: source.Script, Script: fmt.Sprintf(find, "li")}
 	id := ""
 	look := func() (State, []node.Outcome) {
-		st, outcomes, _ := l.PreviewNodes(t.Context(), id, spec)
+		st, outcomes, _ := l.PreviewNodes(id, spec)
 		return st, outcomes
 	}
-	if st := settled(t, func() State { st, _ := look(); return st }); st.Status != Failed || st.Error != "内容是网页，不是订阅，请检查地址" || st.Script != nil || e.since() != "servers" {
-		t.Errorf("a page: %+v", st)
+	run := func() (State, []node.Outcome) {
+		t.Helper()
+		l.Run(id, spec)
+		settled(t, func() State { st, _ := look(); return st })
+		return look()
 	}
-	spec.Script = "function main(content) {\n  return JSON.parse(content)\n}"
-	if st, _ := look(); st.Status != Failed || st.Script == nil || st.Script.Error == nil || st.Script.Error.Line != 2 || st.Error != st.Script.Error.Text {
-		t.Errorf("a script that fails: %+v", st)
+	if st, _ := look(); st.Status != Untried || st.Error != "" || st.Run != nil || st.Underway() || e.since() != "" {
+		t.Errorf("nobody ran it yet: %+v", st)
 	}
-	if _, err := l.Sources.Add(spec, ""); !errors.As(err, new(Invalid)) || !errors.As(err, new(*script.Error)) {
+	st, outcomes := run()
+	if st.Status != Current || st.Count != 2 || len(outcomes) != 2 || st.Run == nil || st.Run.Err != nil || st.Run.Console != "<li>hk<li>us\n" ||
+		!slices.Equal(st.Run.Variables, []string{"password"}) || e.since() != "servers" {
+		t.Errorf("it ran: %+v, %+v", st, st.Run)
+	}
+	sees := func(want string) {
+		t.Helper()
+		if got, cut := l.Downloaded(id, spec, 0); string(got) != want || cut {
+			t.Errorf("the script got %q, want %q", got, want)
+		}
+	}
+	sees("<li>hk<li>us")
+	if got, _ := l.Downloaded(id, spec, 1); got != nil {
+		t.Errorf("there was no other request, but %q", got)
+	}
+
+	// What is wrong with a script comes before it is saved, whether or not it ran.
+	bad := spec
+	bad.Script = "async function main() {\n  return JSON.parse('<li>')\n}"
+	fails := func(err error) bool {
+		wrong := (*download.ScriptError)(nil)
+		return errors.As(err, new(Invalid)) && errors.As(err, &wrong) && wrong.Line == 2
+	}
+	if _, err := l.Sources.Add(bad, ""); !fails(err) {
 		t.Errorf("a script that fails was saved: %v", err)
 	}
-	spec.Script = fmt.Sprintf(find, "li")
-	st, _ := look()
-	if st.Count != 2 || st.Format != "解析脚本" || st.Script == nil || st.Script.Error != nil || st.Script.Console != "<li>hk<li>us\n" || !slices.Equal(st.Script.Variables, []string{"password"}) {
-		t.Errorf("a script that asks for a password: %+v", st)
+	if st, _, _ := l.PreviewNodes("", bad); st.Status != Failed || st.Run == nil || st.Run.Err == nil || st.Error != st.Run.Err.Error() {
+		t.Errorf("a script that fails: %+v", st)
 	}
+	bad.Script = "function main( {}"
+	if _, err := l.Sources.Add(bad, ""); !errors.As(err, new(*download.ScriptError)) {
+		t.Errorf("a script that cannot run was saved: %v", err)
+	}
+	bad.Disabled = true
+	if _, err := l.Sources.Add(bad, ""); !errors.As(err, new(*download.ScriptError)) {
+		t.Errorf("a script that cannot run was saved for later: %v", err)
+	}
+
+	// Another password makes it another run, which saving it sees to.
 	spec.Variables = map[string]source.Variable{"password": {Value: "secret", Secret: true}}
+	if st, _ := look(); st.Status != Untried {
+		t.Errorf("with a password: %+v", st)
+	}
 	src := addSource(t, l, spec)
 	nodes := func() (State, string) {
 		st, outcomes, _ := l.Nodes(src)
@@ -553,12 +589,15 @@ func TestScripts(t *testing.T) {
 		}
 		return st, strings.Join(out, ", ")
 	}
-	if st, has := nodes(); st.Status != Current || has != "hk secret, us secret" || e.since() != "" {
+	if st, has := nodes(); st.Status != Current || has != "hk secret, us secret" || e.since() != "servers" {
 		t.Errorf("saved: %+v, %s", st, has)
 	}
 	config := l.config(t, "proxy-providers: {vpn: {type: http, url: '"+source.Ref(src.ID)+"'}}\n")
 	was := l.Fingerprint(config)
 	id, spec.Variables = src.ID, map[string]source.Variable{"password": {Value: "other", Secret: true}}
+	if st, _ := run(); st.Status != Current || e.since() != "servers" {
+		t.Errorf("a look at another password: %+v", st)
+	}
 	src = must[*Source](t)(l.Sources.Update(t.Context(), src.ID, src.Rev, spec))
 	if st, has := nodes(); st.Status != Current || has != "hk other, us other" || e.since() != "" || l.Fingerprint(config) == was {
 		t.Errorf("another password: %+v, %s", st, has)
@@ -567,65 +606,79 @@ func TestScripts(t *testing.T) {
 	// The page is made anew. The nodes from before stay until the script knows its
 	// way around there.
 	e.put("servers", "<p>hk<p>jp<p>us")
-	l.Sources.Refresh(t.Context(), src)
-	if st, has := nodes(); st.Status != Stale || st.Error != "解析脚本未返回节点" || has != "hk other, us other" {
+	const none = "脚本未返回节点"
+	if st, outcomes := run(); st.Status != Stale || st.Error != none || len(outcomes) != 2 || st.Run == nil || st.Run.Err == nil || st.Run.Console != "<p>hk<p>jp<p>us\n" || e.since() != "servers" {
+		t.Errorf("a run after the page changed: %+v", st)
+	}
+	if st, has := nodes(); st.Status != Stale || st.Error != none || has != "hk other, us other" {
 		t.Errorf("after the page changed: %+v, %s", st, has)
 	}
-	e.since()
-	settled(t, func() State { st, _ := look(); return st })
-	if st, outcomes := look(); st.Status != Stale || st.Error != "解析脚本未返回节点" || len(outcomes) != 2 || st.Script.Error == nil || st.Script.Console != "<p>hk<p>jp<p>us\n" || e.since() != "servers" {
-		t.Errorf("a look at the page there is now: %+v", st)
+	sees("<p>hk<p>jp<p>us")
+	spec.Script = fmt.Sprintf(find, "div")
+	if _, err := l.Sources.Update(t.Context(), src.ID, src.Rev, spec); !errors.As(err, new(*download.ScriptError)) || e.since() != "servers" {
+		t.Errorf("a script that finds nothing either was saved: %v", err)
 	}
 	spec.Script = fmt.Sprintf(find, "p")
-	if st, outcomes := look(); st.Status != Current || len(outcomes) != 3 || st.Script.Error != nil {
+	if st, outcomes := run(); st.Status != Current || len(outcomes) != 3 || st.Run.Err != nil || e.since() != "servers" {
 		t.Errorf("a script for it: %+v", st)
 	}
 	src = must[*Source](t)(l.Sources.Update(t.Context(), src.ID, src.Rev, spec))
 	if st, has := nodes(); st.Status != Current || has != "hk other, jp other, us other" || e.since() != "" {
 		t.Errorf("saved for the new page: %+v, %s", st, has)
 	}
-	spec.Script = fmt.Sprintf(find, "div")
-	if _, err := l.Sources.Update(t.Context(), src.ID, src.Rev, spec); !errors.As(err, new(*script.Error)) {
-		t.Errorf("a script that finds nothing any more was saved: %v", err)
+
+	// Once it is saved, looking at it is no reason to run it, and it runs again when
+	// it is time.
+	if st, _ := look(); st.Status != Current || st.Refreshing || e.since() != "" {
+		t.Errorf("a look at a saved one: %+v", st)
+	}
+	l.later(t, week)
+	l.Refresh(t.Context())
+	l.fetcher.Wait()
+	if st, _ := nodes(); st.Status != Current || st.Error != "" || e.since() != "servers" {
+		t.Errorf("a week later: %+v", st)
 	}
 }
 
-// A script that was stopped may come to an end the next time, but one that fails
-// does so again.
-func TestStoppedScript(t *testing.T) {
+// Whoever has the wrong script knows it at once, but nobody has to wait for a site
+// that is down.
+func TestScriptWhileDown(t *testing.T) {
+	l, e := newLibrary(t)
+	spec := source.Spec{Name: "VPN", Kind: source.Script, Script: `async function main() {
+		const page = await (await fetch('https://vpn.example/servers')).text()
+		return [...page.matchAll(/<li>(\w+)/g)].map(([, name]) => ({ name, type: 'socks5', server: name + '.example', port: 1080 }))
+	}`}
+	src := addSource(t, l, spec)
+	state := func() State { st, _, _ := l.Nodes(src); return st }
+	if st := settled(t, state); st.Status != Failed || st.Error != "脚本未返回节点（vpn.example：服务器返回 HTTP 404）" {
+		t.Errorf("added while the site is down: %+v", st)
+	}
+	e.put("servers", "<li>hk")
+	l.Sources.Refresh(t.Context(), src)
+	if st := state(); st.Status != Current || st.Count != 1 || st.Error != "" {
+		t.Errorf("the site is there again: %+v", st)
+	}
+	// It has nodes until another script finds some.
+	e.put("servers", "")
+	spec.Script += "\n"
+	src = must[*Source](t)(l.Sources.Update(t.Context(), src.ID, src.Rev, spec))
+	if st := settled(t, state); st.Status != Stale || st.Count != 1 || st.Error == "" {
+		t.Errorf("another script while the site is down: %+v", st)
+	}
+}
+
+// What is no good is so the next time as well, and nobody reads it again.
+func TestReadOnce(t *testing.T) {
 	l, _ := newLibrary(t)
 	req := download.Request{Kind: download.Nodes, URL: "https://vpn.example/sub"}
 	must[*store.Snapshot](t)(l.fetcher.Fetch(t.Context(), req))
-	var fails error
 	runs := 0
-	read := func() (string, error) {
-		return readCopy(l, req, "", func([]byte) (string, int, error) { runs++; return fmt.Sprint(runs), 1, fails })
-	}
-	fails = context.Canceled
-	for want := range 2 {
-		if v, err := read(); v != fmt.Sprint(want+1) || err != fails {
-			t.Errorf("stopped: %s, %v", v, err)
-		}
-	}
-	fails = &script.Error{Text: "解析脚本未返回节点"}
 	for range 2 {
-		if v, err := read(); v != "3" || err == nil || err.Error() != fails.Error() {
-			t.Errorf("no good: %s, %v", v, err)
+		v, err := readCopy(l, req, func([]byte) (string, int, error) { runs++; return fmt.Sprint(runs), 1, errors.New("no good") })
+		if v != "1" || err == nil || err.Error() != "no good" {
+			t.Errorf("%s, %v", v, err)
 		}
 	}
-
-	// Who asks for the same as someone who then leaves still gets it.
-	spec := source.Spec{Name: "VPN", Kind: source.Subscription, URL: req.URL,
-		Script: `function main() { for (const end = Date.now() + 300; Date.now() < end;); return ['trojan://x@a.example:443#HK'] }`}
-	ctx, leave := context.WithCancel(t.Context())
-	var others sync.WaitGroup
-	others.Go(func() { l.PreviewNodes(ctx, "", spec) })
-	time.AfterFunc(100*time.Millisecond, leave)
-	time.Sleep(20 * time.Millisecond)
-	if st, _, _ := l.PreviewNodes(t.Context(), "", spec); st.Status != Current || st.Count != 1 {
-		t.Errorf("after another one left: %+v", st)
-	}
-	others.Wait()
 }
 
 // What an address has now may be no good, and other than that some other time. It
@@ -636,7 +689,7 @@ func TestJunk(t *testing.T) {
 	e.put("ads.txt", "<title>502 Bad Gateway</title>")
 	spec := source.Spec{Name: "机场", Kind: source.Subscription, URL: "https://airport.example/sub"}
 	list := ruleset.Spec{Name: "广告", Kind: ruleset.Remote, URL: "https://lists.example/ads.txt"}
-	if st := settled(t, func() State { st, _, _ := l.PreviewNodes(t.Context(), "", spec); return st }); st.Status != Failed || !strings.Contains(st.Error, "网页") {
+	if st := settled(t, func() State { st, _, _ := l.PreviewNodes("", spec); return st }); st.Status != Failed || !strings.Contains(st.Error, "网页") {
 		t.Errorf("a subscription: %+v", st)
 	}
 	if st := settled(t, func() State { st, _ := l.PreviewRules("", list); return st }); st.Status != Failed || !strings.Contains(st.Error, "网页") {
@@ -663,7 +716,7 @@ func TestJunk(t *testing.T) {
 		t.Errorf("no good again: %+v, %+v", a, b)
 	}
 	// Whoever opens them sees what there is for now, and why.
-	a := settled(t, func() State { st, _, _ := l.PreviewNodes(t.Context(), src.ID, spec); return st })
+	a := settled(t, func() State { st, _, _ := l.PreviewNodes(src.ID, spec); return st })
 	b := settled(t, func() State { st, _ := l.PreviewRules(set.ID, list); return st })
 	if a.Status != Stale || b.Status != Stale || a.Count != 2 || b.Count != 2 || a.Error == "" || b.Error == "" {
 		t.Errorf("a look at them: %+v, %+v", a, b)
@@ -730,7 +783,7 @@ rule-providers:
 	if want := []string{"来源“gone”不在节点库中，可能已被删除", "规则集“lost”不在规则库中，可能已被删除", "规则集“失效”下载失败：服务器返回 HTTP 404"}; !slices.Equal(found, want) {
 		t.Errorf("found %q, want %q", found, want)
 	}
-	for name, want := range map[string]string{"gone": "不在节点库中，可能已被删除", "slot": "未选择订阅或节点", "inline": "直接定义在配置中，请先移至节点库"} {
+	for name, want := range map[string]string{"gone": "不在节点库中，可能已被删除", "slot": "未选择来源", "inline": "直接定义在配置中，请先移至节点库"} {
 		if st := s.Providers[name]; st.Status != Missing || st.Error != want || s.Nodes[name] != nil {
 			t.Errorf("%s: %+v", name, st)
 		}
@@ -809,11 +862,12 @@ func TestUsers(t *testing.T) {
 	l, _ := newLibrary(t)
 	src := addSource(t, l, source.Spec{Name: "机场", Kind: source.Subscription, URL: "https://airport.example/sub"})
 	uses := "proxy-providers:\n  a: {type: http, url: " + source.Ref(src.ID) + "}\n"
+	var shares []string
 	users := func(want ...string) {
 		t.Helper()
 		all, err := l.Users()
-		if err != nil || !slices.Equal(all[src.ID], want) {
-			t.Errorf("used by %v, want %v (%v)", all, want, err)
+		if by := all[src.ID]; err != nil || !slices.Equal(by.Profiles, want) || !slices.Equal(by.Shares, shares) {
+			t.Errorf("used by %v, want %v and %v (%v)", all, want, shares, err)
 		}
 	}
 	a := must[*store.Profile](t)(l.store.CreateProfile("手机", uses, ""))
@@ -823,11 +877,29 @@ func TestUsers(t *testing.T) {
 	must[*store.VersionInfo](t)(l.store.Publish(a.ID, 1, ""))
 	must[int64](t)(l.store.SaveDraft(a.ID, "rules: []\n", 1))
 	users("手机")
+	// Others get its nodes, for now or not.
+	must[*store.Device](t)(l.store.CreateDevice(store.DeviceSpec{Name: "家人", Sources: []store.SharedSource{{ID: src.ID}}, Disabled: true}))
+	shares = []string{"家人"}
+	users("手机")
 	must[*store.VersionInfo](t)(l.store.Publish(a.ID, 2, ""))
 	users()
 	// What cannot be read may use whatever it mentions.
 	must[int64](t)(l.store.SaveDraft(a.ID, uses+"foo: bar: baz\n", 2))
 	users("手机")
+}
+
+// Nobody gets a node they were not to have because it goes by another name now.
+func TestNodesLeftOutOfShares(t *testing.T) {
+	l, _ := newLibrary(t)
+	const list = "- {name: %s, type: ss, server: a.example, port: 1, cipher: aes-128-gcm, password: p}\n- {name: %s, type: ss, server: b.example, port: 1, cipher: aes-128-gcm, password: p}\n"
+	spec := source.Spec{Name: "自建", Kind: source.Nodes, Nodes: fmt.Sprintf(list, "家", "公司")}
+	src := addSource(t, l, spec)
+	share := must[*store.Device](t)(l.store.CreateDevice(store.DeviceSpec{Name: "朋友", Sources: []store.SharedSource{{ID: src.ID, Without: []string{"公司"}}}}))
+	spec.Nodes = fmt.Sprintf(list, "家", "办公室")
+	must[*Source](t)(l.Sources.Update(t.Context(), src.ID, src.Rev, spec))
+	if d := must[*store.Device](t)(l.store.Device(share.ID)); !slices.Equal(d.Sources[0].Without, []string{"办公室"}) {
+		t.Errorf("left out: %+v", d.Sources)
+	}
 }
 
 // What is in the library stays current whether or not a profile uses it.
@@ -883,8 +955,8 @@ func TestRestored(t *testing.T) {
 	e.put("other", "trojan://secret@jp.example:443#JP\n")
 	sub.Spec.URL, list.Spec.URL = "https://airport.example/other", "https://lists.example/ads.txt"
 	// The store does not tell the library.
-	sub = must[*Source](t)(l.Sources.Shelf.Update(sub.ID, sub.Rev, sub.Spec, nil))
-	list = must[*RuleSet](t)(l.RuleSets.Shelf.Update(list.ID, list.Rev, list.Spec, nil))
+	sub = must[*Source](t)(l.Sources.Shelf.Update(sub.ID, sub.Rev, sub.Spec, store.Follow{}))
+	list = must[*RuleSet](t)(l.RuleSets.Shelf.Update(list.ID, list.Rev, list.Spec, store.Follow{}))
 	l.Restored()
 	if st := settled(t, func() State { st, _, _ := l.Nodes(sub); return st }); st.Status != Current || st.Count != 1 {
 		t.Errorf("another address: %+v", st)

@@ -397,11 +397,19 @@ func Kept(outcomes []Outcome) []Node {
 }
 
 // Given are all nodes in output order. Those that are Off stay so, whatever else
-// is done with them.
-func Given(outcomes []Outcome) []Node {
+// is done with them, and those with one of the names without has, by which the
+// source calls them, are left out.
+func Given(outcomes []Outcome, without ...string) []Node {
+	left := map[string]bool{}
+	for _, name := range without {
+		left[name] = true
+	}
 	out := make([]Node, len(outcomes))
 	for i, o := range outcomes {
-		out[i] = o.Node
+		if out[i] = o.Node; left[o.Name] {
+			out[i] = maps.Clone(o.Node)
+			out[i][Disabled] = "exclude-filter"
+		}
 	}
 	return out
 }

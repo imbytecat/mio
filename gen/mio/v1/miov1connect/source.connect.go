@@ -41,6 +41,9 @@ const (
 	// SourceServicePreviewSourceProcedure is the procedure name of the SourceService's PreviewSource
 	// RPC.
 	SourceServicePreviewSourceProcedure = "/mio.v1.SourceService/PreviewSource"
+	// SourceServiceGetSourceContentProcedure is the procedure name of the SourceService's
+	// GetSourceContent RPC.
+	SourceServiceGetSourceContentProcedure = "/mio.v1.SourceService/GetSourceContent"
 	// SourceServiceListRegionsProcedure is the procedure name of the SourceService's ListRegions RPC.
 	SourceServiceListRegionsProcedure = "/mio.v1.SourceService/ListRegions"
 )
@@ -95,6 +98,13 @@ var (
 			Procedure:  SourceServicePreviewSourceProcedure,
 		}
 	})
+	sourceServiceGetSourceContentSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_mio_v1_source_proto.Services().ByName("SourceService").Methods().ByName("GetSourceContent"),
+			Procedure:  SourceServiceGetSourceContentProcedure,
+		}
+	})
 	sourceServiceListRegionsSpec = sync.OnceValue(func() connect.Spec {
 		return connect.Spec{
 			StreamType: connect.StreamTypeUnary,
@@ -114,6 +124,8 @@ type SourceServiceClient interface {
 	RefreshSource(context.Context, *v1.RefreshSourceRequest) (*v1.RefreshSourceResponse, error)
 	// May fetch remote content. Never changes the saved specification.
 	PreviewSource(context.Context, *v1.PreviewSourceRequest) (*v1.PreviewSourceResponse, error)
+	// What a preview gets its nodes from, for whoever wants to look at it.
+	GetSourceContent(context.Context, *v1.GetSourceContentRequest) (*v1.GetSourceContentResponse, error)
 	ListRegions(context.Context, *v1.ListRegionsRequest) (*v1.ListRegionsResponse, error)
 }
 
@@ -133,6 +145,8 @@ type SourceServiceHandler interface {
 	RefreshSource(context.Context, *v1.RefreshSourceRequest) (*v1.RefreshSourceResponse, error)
 	// May fetch remote content. Never changes the saved specification.
 	PreviewSource(context.Context, *v1.PreviewSourceRequest) (*v1.PreviewSourceResponse, error)
+	// What a preview gets its nodes from, for whoever wants to look at it.
+	GetSourceContent(context.Context, *v1.GetSourceContentRequest) (*v1.GetSourceContentResponse, error)
 	ListRegions(context.Context, *v1.ListRegionsRequest) (*v1.ListRegionsResponse, error)
 }
 
@@ -147,6 +161,7 @@ func RegisterSourceServiceHandler(server *connect.Server, svc SourceServiceHandl
 		connect.Method{Spec: sourceServiceReorderSourcesSpec(), Handler: adapter.reorderSources},
 		connect.Method{Spec: sourceServiceRefreshSourceSpec(), Handler: adapter.refreshSource},
 		connect.Method{Spec: sourceServicePreviewSourceSpec(), Handler: adapter.previewSource},
+		connect.Method{Spec: sourceServiceGetSourceContentSpec(), Handler: adapter.getSourceContent},
 		connect.Method{Spec: sourceServiceListRegionsSpec(), Handler: adapter.listRegions},
 	)
 }
@@ -180,6 +195,10 @@ func (UnimplementedSourceServiceHandler) RefreshSource(context.Context, *v1.Refr
 
 func (UnimplementedSourceServiceHandler) PreviewSource(context.Context, *v1.PreviewSourceRequest) (*v1.PreviewSourceResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "mio.v1.SourceService.PreviewSource is not implemented")
+}
+
+func (UnimplementedSourceServiceHandler) GetSourceContent(context.Context, *v1.GetSourceContentRequest) (*v1.GetSourceContentResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "mio.v1.SourceService.GetSourceContent is not implemented")
 }
 
 func (UnimplementedSourceServiceHandler) ListRegions(context.Context, *v1.ListRegionsRequest) (*v1.ListRegionsResponse, error) {
@@ -241,6 +260,14 @@ func (c *sourceServiceClient) RefreshSource(ctx context.Context, req *v1.Refresh
 func (c *sourceServiceClient) PreviewSource(ctx context.Context, req *v1.PreviewSourceRequest) (*v1.PreviewSourceResponse, error) {
 	var res v1.PreviewSourceResponse
 	if err := c.client.CallUnary(ctx, sourceServicePreviewSourceSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *sourceServiceClient) GetSourceContent(ctx context.Context, req *v1.GetSourceContentRequest) (*v1.GetSourceContentResponse, error) {
+	var res v1.GetSourceContentResponse
+	if err := c.client.CallUnary(ctx, sourceServiceGetSourceContentSpec(), req, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -334,6 +361,18 @@ func (h sourceServiceHandler) previewSource(ctx context.Context, _ connect.Spec,
 		return err
 	}
 	res, err := h.svc.PreviewSource(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h sourceServiceHandler) getSourceContent(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.GetSourceContentRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.GetSourceContent(ctx, &req)
 	if err != nil {
 		return err
 	}

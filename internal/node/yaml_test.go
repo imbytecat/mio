@@ -78,7 +78,7 @@ func TestChangeSettings(t *testing.T) {
   type: http
   server: b.test
   port: 80
-- http://user:secret@c.test:8080#丙 # 分享链接
+- http://user:secret@c.test:8080#丙 # 节点链接
 `
 	for name, tc := range map[string]struct {
 		node string

@@ -2,18 +2,15 @@ package library
 
 import (
 	"cmp"
-	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
-	"fmt"
 	"time"
 
 	"github.com/imbytecat/mio/internal/cache"
 	"github.com/imbytecat/mio/internal/download"
 	"github.com/imbytecat/mio/internal/node"
 	"github.com/imbytecat/mio/internal/ruleset"
-	"github.com/imbytecat/mio/internal/script"
 	"github.com/imbytecat/mio/internal/source"
 	"github.com/imbytecat/mio/internal/upstream"
 )
@@ -36,6 +33,8 @@ const (
 	Missing
 	// Off is the content of an entry that is switched off.
 	Off
+	// Untried content is what a script gives that nobody has run yet.
+	Untried
 )
 
 // State describes the content of an entry.
@@ -58,18 +57,9 @@ type State struct {
 	// were before some were left out, Skipped how many entries are none. News
 	// that is left out was no node either.
 	Count, Total, Skipped int
-	// Script is how the script of a source did, nil without one.
-	Script *Script
-}
-
-// Script is what whoever writes a script needs to know of it.
-type Script struct {
-	// Console has what it wrote there, and Variables are the names of those it
-	// asked for.
-	Console   string
-	Variables []string
-	// Error is what is wrong with it, nil when it does what it is for.
-	Error *script.Error
+	// Run is what the script of a source did the last time, nil when that is not
+	// known.
+	Run *upstream.Run
 }
 
 func (st State) failed(err error) State {
@@ -110,6 +100,8 @@ func (l *Library) look(req download.Request) (State, bool) {
 	case sn != nil:
 	case running:
 		return State{Status: Pending}, false
+	case req.Draft():
+		return State{Status: Untried}, false
 	default:
 		return State{}.failed(errors.New("地址无效")), false
 	}
@@ -154,9 +146,9 @@ func first[T any](l *Library, from []download.Request, read func(req download.Re
 // switched off, they are those there would be.
 func (l *Library) Nodes(src *Source) (st State, outcomes []node.Outcome, skipped []node.Skipped) {
 	if req, remote := l.Sources.own(src); remote {
-		st, outcomes, skipped = l.nodes(context.Background(), src.Spec, req)
+		st, outcomes, skipped = l.nodes(src.Spec, req)
 	} else {
-		st, outcomes, skipped = l.nodes(context.Background(), src.Spec)
+		st, outcomes, skipped = l.nodes(src.Spec)
 	}
 	if src.Spec.Disabled {
 		// What went wrong with it does not matter for now.
@@ -166,32 +158,57 @@ func (l *Library) Nodes(src *Source) (st State, outcomes []node.Outcome, skipped
 }
 
 // PreviewNodes are those a spec gives that is not saved yet, for the source
-// with an ID or, without, for a new one. A script stops when ctx ends, as
-// another one may be waiting by then: what comes out is of no use.
-func (l *Library) PreviewNodes(ctx context.Context, id string, spec source.Spec) (State, []node.Outcome, []node.Skipped) {
-	return l.nodes(ctx, spec, l.Sources.shows(id, spec)...)
+// with an ID or, without, for a new one. A script does not run for that, see Run.
+func (l *Library) PreviewNodes(id string, spec source.Spec) (State, []node.Outcome, []node.Skipped) {
+	return l.nodes(spec, l.Sources.shows(id, spec)...)
+}
+
+// Run has the script of a spec run now, in the background. For a source that has
+// it already, that is an update.
+func (l *Library) Run(id string, spec source.Spec) {
+	req, _ := spec.Download()
+	if l.Sources.asks(id, req) {
+		if src, err := l.Sources.Get(id); err == nil {
+			req, _ = l.Sources.own(src)
+		}
+	}
+	l.fetcher.Start(req)
+}
+
+// Downloaded is what a spec gets its nodes from, as far as there is something to
+// look at: a subscription, or what came for a request of a script. cut says that
+// there is more of it.
+func (l *Library) Downloaded(id string, spec source.Spec, request int) (body []byte, cut bool) {
+	for _, req := range l.Sources.shows(id, spec) {
+		if req.Script == "" {
+			if sn := l.fetcher.Load(req); sn != nil {
+				return sn.Body, false
+			}
+		} else if run := l.fetcher.Ran(req); run != nil && request >= 0 && request < len(run.Requests) {
+			x := run.Requests[request]
+			return x.Body, x.Cut
+		}
+	}
+	return nil, false
 }
 
 // nodes reads them from the first download that has any, or from the spec itself
 // without one.
-func (l *Library) nodes(ctx context.Context, spec source.Spec, from ...download.Request) (State, []node.Outcome, []node.Skipped) {
+func (l *Library) nodes(spec source.Spec, from ...download.Request) (State, []node.Outcome, []node.Skipped) {
 	var st State
 	var list node.Result
 	if len(from) > 0 {
-		var ran *Script
-		found, r, there := first(l, from, func(req download.Request) (source.Reading, error) {
-			r, err := l.readNodes(ctx, req, spec)
-			// What counts is how a script does with what there is now.
-			if spec.Script != "" && ran == nil {
-				ran = &Script{Console: r.Script.Console, Variables: r.Script.Variables}
-				errors.As(err, &ran.Error)
+		var there bool
+		st, list, there = first(l, from, func(req download.Request) (node.Result, error) { return l.readNodes(req, spec) })
+		for _, req := range from {
+			if st.Run = l.fetcher.Ran(req); st.Run != nil {
+				break
 			}
-			return r, err
-		})
-		if st, st.Script = found, ran; !there {
+		}
+		if !there {
 			return st, nil, nil
 		}
-		list, st.Format = r.Result, r.Format.Label()
+		st.Format = list.Format.Label()
 	} else {
 		var err error
 		if list, err = spec.Local(); err != nil {
@@ -255,24 +272,20 @@ func (l *Library) hashOf(req download.Request) string {
 	return ""
 }
 
-// readCopy returns what a copy says to whoever reads it that way. read also tells
-// how much memory that takes. A copy it cannot make sense of is not read again,
-// unless that is because a script was stopped on its way.
-func readCopy[T any](l *Library, req download.Request, way string, read func(body []byte) (T, int, error)) (T, error) {
+// readCopy returns what a copy says. read also tells how much memory that takes.
+// A copy it cannot make sense of is not read again.
+func readCopy[T any](l *Library, req download.Request, read func(body []byte) (T, int, error)) (T, error) {
 	type result struct {
 		value T
 		err   error
 	}
-	r, err := cache.Get(l.read, req.Key(), func() string { return l.hashOf(req) + way }, func() (result, int, error) {
+	r, err := cache.Get(l.read, req.Key(), func() string { return l.hashOf(req) }, func() (result, int, error) {
 		defer l.fetcher.Alone()()
 		full := l.fetcher.Load(req)
 		if full == nil {
 			return result{}, 0, errNoBody
 		}
 		v, size, err := read(full.Body)
-		if script.Unfinished(err) {
-			return result{value: v}, 0, err
-		}
 		return result{v, err}, size, nil
 	})
 	if err != nil {
@@ -281,30 +294,21 @@ func readCopy[T any](l *Library, req download.Request, way string, read func(bod
 	return r.value, r.err
 }
 
-func (l *Library) readNodes(ctx context.Context, req download.Request, spec source.Spec) (source.Reading, error) {
-	way := ""
-	if spec.Script != "" {
-		way = fmt.Sprintf(" %x", sha256.Sum256(fmt.Appendf(nil, "%q %q", spec.Script, spec.Env())))
-	}
-	r, err := readCopy(l, req, way, func(body []byte) (source.Reading, int, error) {
-		r, err := spec.Read(ctx, body)
+func (l *Library) readNodes(req download.Request, spec source.Spec) (node.Result, error) {
+	return readCopy(l, req, func(body []byte) (node.Result, int, error) {
+		r, err := spec.Read(body)
 		// The text of an entry has an address and a password in it, which
 		// nobody needs to see to know which one it is.
 		r.Skipped = r.Refused()
 		for i := range r.Skipped {
 			r.Skipped[i].Text = r.Skipped[i].Name
 		}
-		return r, r.Size() + len(r.Script.Console), err
+		return r, r.Size(), err
 	})
-	if script.Abandoned(err) && ctx.Err() == nil {
-		// Someone else had it read for both, and did not wait for it.
-		return l.readNodes(ctx, req, spec)
-	}
-	return r, err
 }
 
 func (l *Library) readRules(req download.Request) (*ruleset.Set, error) {
-	return readCopy(l, req, "", func(body []byte) (*ruleset.Set, int, error) {
+	return readCopy(l, req, func(body []byte) (*ruleset.Set, int, error) {
 		set, err := ruleset.Read(body)
 		if err != nil {
 			return nil, 0, err

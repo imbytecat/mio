@@ -739,7 +739,7 @@ func TestMixedText(t *testing.T) {
 	for _, s := range r.Skipped {
 		got[s.Line] = s.Reason
 	}
-	for line, want := range map[int]string{7: "暂不支持 trojan 的 xhttp 传输", 8: "不是分享链接", 9: "无法识别的节点类型 bar", 10: "不支持 foo:// 链接"} {
+	for line, want := range map[int]string{7: "暂不支持 trojan 的 xhttp 传输", 8: "不是节点链接", 9: "无法识别的节点类型 bar", 10: "不支持 foo:// 链接"} {
 		if !strings.Contains(got[line], want) {
 			t.Errorf("line %d: %q, want %q (all: %v)", line, got[line], want, got)
 		}
@@ -889,8 +889,7 @@ PublicKey = ` + wgPeerKey + "\nEndpoint = a.example.com:51820\nPersistentKeepali
 }
 
 func TestFormatLabels(t *testing.T) {
-	for f, want := range map[Format]string{Clash: "Mihomo", WireGuard: "WireGuard", Surge: "Surge", SingBox: "sing-box", Loon: "Loon", QuanX: "Quantumult X", SIP008: "SIP008",
-		Scripted: "解析脚本"} {
+	for f, want := range map[Format]string{Clash: "Mihomo", WireGuard: "WireGuard", Surge: "Surge", SingBox: "sing-box", Loon: "Loon", QuanX: "Quantumult X", SIP008: "SIP008"} {
 		if got := f.Label(); got != want {
 			t.Errorf("%s: label %q, want %q", f, got, want)
 		}

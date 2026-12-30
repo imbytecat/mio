@@ -11,7 +11,12 @@ import {
 } from '@codemirror/language'
 import { lintGutter, setDiagnostics, type Diagnostic as CMDiagnostic } from '@codemirror/lint'
 import { diff, unifiedMergeView } from '@codemirror/merge'
-import { highlightSelectionMatches, search, searchKeymap } from '@codemirror/search'
+import {
+  highlightSelectionMatches,
+  openSearchPanel,
+  search,
+  searchKeymap,
+} from '@codemirror/search'
 import { Compartment, EditorState, type Extension } from '@codemirror/state'
 import {
   drawSelection,
@@ -201,7 +206,7 @@ export interface CodeEditorProps {
   value: string
   /** What the text is, for those who cannot see where it stands. */
   label: string
-  language?: 'yaml' | 'javascript'
+  language?: 'yaml' | 'javascript' | 'text'
   onChange?: (value: string) => void
   readOnly?: boolean
   diagnostics?: LineDiagnostic[]
@@ -211,8 +216,12 @@ export interface CodeEditorProps {
   original?: string | undefined
   className?: string
   placeholder?: string
+  /** Breaks lines that are too long. */
+  wrap?: boolean
   /** Moves the cursor to this line when it changes. */
   focusLine?: { line: number; nonce: number } | null
+  /** How often the search was asked for, which opens each time. */
+  searches?: number
 }
 
 export function CodeEditor({
@@ -227,7 +236,9 @@ export function CodeEditor({
   original,
   className,
   placeholder,
+  wrap = false,
   focusLine,
+  searches = 0,
 }: CodeEditorProps) {
   const host = useRef<HTMLDivElement>(null)
   const view = useRef<EditorView | null>(null)
@@ -273,7 +284,14 @@ export function CodeEditor({
       EditorView.editable.of(!readOnly),
       // Text that cannot be edited is still scrolled and searched with the keyboard.
       EditorView.contentAttributes.of({ 'aria-label': label, tabindex: '0' }),
-      keymap.of([...undoKeys, indentWithTab, ...searchKeymap, ...foldKeymap, ...defaultKeymap]),
+      keymap.of([
+        ...undoKeys,
+        indentWithTab,
+        ...searchKeymap,
+        ...foldKeymap,
+        // This one is for the form that an editor is in.
+        ...defaultKeymap.filter(({ key }) => key !== 'Mod-Enter'),
+      ]),
       EditorView.updateListener.of((u) => {
         if (u.docChanged && !u.transactions.some((tr) => tr.isUserEvent('external'))) {
           handlers.current.onChange?.(u.state.doc.toString())
@@ -281,6 +299,7 @@ export function CodeEditor({
       }),
     ]
     if (placeholder) extensions.push(placeholderExt(placeholder))
+    if (wrap) extensions.push(EditorView.lineWrapping)
     if (original !== undefined) {
       extensions.push(
         unifiedMergeView({
@@ -337,6 +356,10 @@ export function CodeEditor({
     })
     v.focus()
   }, [focusLine])
+
+  useEffect(() => {
+    if (searches > 0 && view.current) openSearchPanel(view.current)
+  }, [searches])
 
   return <div ref={host} className={cn('h-full min-h-0 overflow-hidden', className)} />
 }

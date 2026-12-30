@@ -381,7 +381,7 @@ proxy-groups:
 rules:
   - MATCH,全部
 `)
-	if got, want := messages(c.Place(nil).Check(nothingYet)), []string{"error: 来源“机场”未选择订阅或节点，请在“节点”页选择"}; !slices.Equal(got, want) {
+	if got, want := messages(c.Place(nil).Check(nothingYet)), []string{"error: “机场”未选择来源，请在“节点”页选择"}; !slices.Equal(got, want) {
 		t.Errorf("got %q, want %q", got, want)
 	}
 }

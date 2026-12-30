@@ -124,7 +124,7 @@ sub-rules:
 | `dialer-proxy` | 前置代理：来源的节点均通过该策略组或节点连接 |
 | `override` | 重命名：`additional-prefix`、`additional-suffix`、`proxy-name`（`[{pattern, target}]`）。开关：`udp`、`tfo`、`mptcp`、`skip-cert-verify`、`udp-over-tcp`。其他参数：`ip-version`、`interface-name`、`routing-mark`、`up`、`down`、`name-cert-verify` |
 
-自建节点同样保存在节点库中。定义在 `proxies` 中的节点在整理时移至节点库，每一项可以是完整的节点或分享链接。
+自建节点同样保存在节点库中。定义在 `proxies` 中的节点在整理时移至节点库，每一项可以是完整的节点或节点链接。
 
 `url` 为 `mio://sources/` 时表示尚未选择来源，可使用 `name` 说明其用途。分享的配置均采用此格式，使用者选择自己的来源后才能发布。
 
@@ -132,14 +132,16 @@ sub-rules:
 
 REALITY 节点无法连接时，服务器可能要求后量子密钥交换：Xray 26.9 及更高版本要求启用，低于 Xray 25.5 或 sing-box 1.12 的版本不支持。订阅未声明时，在节点库中编辑该来源，将“连接参数”中的“REALITY 后量子密钥交换”设为“全部开启”，Agent 使用 `mio_save_source` 将 `override` 中的 `support-x25519mlkem768` 设为 true。自建节点对应 `reality-opts` 中的 `support-x25519mlkem768`。
 
-### 解析脚本
+### 脚本
 
-链接返回网页或接口数据而不是订阅时，可使用 JavaScript 从中提取节点。在面板中添加或编辑订阅时填写“解析脚本”，Agent 使用 `mio_save_source` 的 `script`、`variables` 和 `secrets`。例如从网页的表格中提取 SOCKS5 节点：
+没有订阅，只有网页或接口时，可编写 JavaScript 脚本获取节点。在面板中添加节点时选择“脚本”，Agent 使用 `mio_save_source` 的 `script`、`variables` 和 `secrets`。例如从网页的表格中提取 SOCKS5 节点：
 
 ```js
-function main(content, env) {
+async function main(env) {
+  const response = await fetch('https://example.com/servers')
+  const page = await response.text()
   const nodes = []
-  for (const [row] of content.matchAll(/<tr[\s\S]*?<\/tr>/g)) {
+  for (const [row] of page.matchAll(/<tr[\s\S]*?<\/tr>/g)) {
     const cells = row.match(/<td[\s\S]*?<\/td>/g) ?? []
     // 按表格中各列的顺序填写
     const [name, server, port] = cells.map(text)
@@ -161,11 +163,14 @@ function text(cell) {
 }
 ```
 
-- `content` 为下载的文本。`env` 包含变量，用于传入用户名、密码等不宜写在脚本中的文本，名称由脚本决定。脚本读取的变量自动显示在面板中，供用户填写，未填写的为 `undefined`。
+- `main` 返回节点列表，每一项为 Mihomo 格式的节点或节点链接。也可返回一段文本，格式与订阅相同。
+- 使用标准的 `fetch` 发送请求，可设置方法、请求头和内容，也可发送多次，例如先登录再获取节点。未设置 `User-Agent` 时与下载订阅相同。Cookie 不会自动保存，需要时使用 `response.headers.getSetCookie()` 读取，并通过请求头 `Cookie` 发送。
+- `env` 包含变量，用于传入用户名、密码等不宜写在脚本中的文本，名称由脚本决定。脚本读取的变量自动显示在面板中，供用户填写，未填写的为 `undefined`。
 - 变量默认保密，面板隐藏其值，Agent 仅可查看其名称。无需保密的变量可在面板中取消勾选“保密”。Agent 使用 `variables` 设置普通变量，使用 `secrets` 设置保密变量。
-- 返回节点列表，每一项为 Mihomo 格式的节点或分享链接。也可返回一段文本，格式与订阅相同。
-- 脚本不能访问网络和文件，运行时间不能超过 5 秒。调试时可使用 `console.log`，输出的内容显示在面板的“控制台输出”中。
-- 下载、更新、筛选和重命名与普通订阅相同。脚本出错或未返回节点时，继续使用上次获取的节点。
+- 每次运行不能超过 60 秒，其中计算时间不能超过 5 秒，最多发送 100 次请求，下载的内容合计不能超过 32 MB。脚本不能访问文件。
+- 调试时可使用 `console.log`，输出的内容显示在面板的“控制台输出”中。各次请求的结果显示在“响应内容”中。
+- 更新、筛选和重命名与订阅相同。脚本出错或未返回节点时，继续使用上次获取的节点。
+- Agent 编写或修改的脚本仅可访问公网地址。
 
 ### 协议的版本要求
 

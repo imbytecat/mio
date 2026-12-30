@@ -3,6 +3,8 @@ package source
 import (
 	"errors"
 	"fmt"
+	"io"
+	"net/http"
 	"reflect"
 	"slices"
 	"strings"
@@ -31,6 +33,7 @@ func TestValidate(t *testing.T) {
 	ok := []Spec{
 		{Key: " airport ", Name: "机场", Kind: Subscription, URL: "https://a.example/sub", Proxy: " 127.0.0.1:7890 "},
 		{Key: "home", Name: "家里", Kind: Nodes, Nodes: nodes, Processing: node.Processing{Set: map[string]bool{"udp": true}, Flag: node.FlagAdd}},
+		{Key: "vpn", Name: "VPN", Kind: Script, Script: "function main() {}", Proxy: "127.0.0.1:7890", Interval: 3600},
 	}
 	for _, s := range ok {
 		s.Clean()
@@ -55,11 +58,11 @@ func TestValidate(t *testing.T) {
 		"正则":                  {Name: "a", Kind: Nodes, Nodes: nodes, Processing: node.Processing{Filter: "("}},
 		"proxy-name":          {Name: "a", Kind: Nodes, Nodes: nodes, Processing: node.Processing{Rename: []node.Rename{{Pattern: "(", Target: ""}}}},
 		"不能统一设置":              {Name: "a", Kind: Nodes, Nodes: nodes, Processing: node.Processing{Set: map[string]bool{"name": true}}},
-		"来源类型应为订阅或自建节点":       {Name: "a"},
+		"来源类型应为订阅、脚本或自建节点":    {Name: "a"},
 		"国旗设置无效":              {Name: "a", Kind: Nodes, Nodes: nodes, Processing: node.Processing{Flag: "both"}},
 		"代理地址":                {Name: "a", Kind: Subscription, URL: "https://a.example", Proxy: "ftp://h:21"},
-		"解析脚本缺少 main 函数":      {Name: "a", Kind: Subscription, URL: "https://a.example", Script: "const nodes = []"},
-		"解析脚本第 2 行：":          {Name: "a", Kind: Subscription, URL: "https://a.example", Script: "\nfunction main( {}"},
+		"请填写脚本":               {Name: "a", Kind: Script, Script: " \n"},
+		"更新间隔不能是负数":           {Name: "a", Kind: Script, Script: "function main() {}", Interval: -1},
 		"1 个节点均被筛选条件排除，例如“a”": {Name: "a", Kind: Nodes, Nodes: nodes, Processing: node.Processing{Filter: "^b"}},
 	}
 	for want, s := range bad {
@@ -102,7 +105,7 @@ func TestDownloadsHaveNodes(t *testing.T) {
 	// For a source, some of them have to be left.
 	over := []byte("trojan://x@a.test:443#套餐已到期\ntrojan://x@a.test:443#剩余流量：0 GB\n")
 	sub := Spec{Kind: Subscription, URL: "https://x.test/sub", Processing: node.Processing{ExcludeFilter: "套餐|流量"}}
-	if err := sub.Check(over); err == nil || err.Error() != "订阅中仅有提示信息，没有节点，例如“套餐已到期”" {
+	if err := sub.Check(over); err == nil || err.Error() != "仅有提示信息，没有节点，例如“套餐已到期”" {
 		t.Errorf("for a source: %v", err)
 	}
 	some := append(over, "trojan://x@a.test:443#HK 01\ntrojan://x@a.test:443#HK 02\ntrojan://x@a.test:443#HK 03\n"...)
@@ -125,48 +128,41 @@ func TestDownloadsHaveNodes(t *testing.T) {
 	}
 }
 
-// serverList is a page of a service that has its servers there instead of a
-// subscription, and fromList a script that finds them.
-const (
-	serverList = "<html>\n<tr><td>Hong Kong</td><td>hk.example</td></tr>\n<tr><td>Japan</td><td>jp.example</td></tr>\n</html>"
-	fromList   = `function main(content, { username, password }) {
-  const row = /<tr><td>([^<]+)<\/td><td>([^<]+)<\/td>/g
-  console.log(content.length)
-  return Array.from(content.matchAll(row), ([, name, server]) => ({ name, type: 'socks5', server, port: 1080, username, password }))
-}`
-)
-
+// What a script gives is read like a subscription, and the script is told when
+// there is no node in it.
 func TestScripts(t *testing.T) {
-	spec := Spec{Kind: Subscription, URL: "https://a.example", Script: fromList, Variables: map[string]Variable{"username": {Value: "me"}, "password": {" ", true}}}
-	r, err := spec.Read(t.Context(), []byte(serverList))
-	if err != nil || len(r.Nodes) != 2 || r.Format.Label() != "解析脚本" || r.Script.Console != "104\n" || !slices.Equal(r.Script.Variables, []string{"username", "password"}) {
+	const listed = `[{"name": "HK", "type": "socks5", "server": "hk.example", "port": 1080, "password": " "}, "trojan://x@us.example:443#US"]`
+	spec := Spec{Kind: Script, Script: "function main() {}", Variables: map[string]Variable{"username": {Value: "me"}, "password": {" ", true}}}
+	r, err := spec.Read([]byte(listed))
+	if err != nil || len(r.Nodes) != 2 || node.Str(r.Nodes[1]["name"]) != "US" {
 		t.Fatalf("%+v %v", r, err)
 	}
-	if want := (node.Node{"name": "Hong Kong", "type": "socks5", "server": "hk.example", "port": 1080, "username": "me", "password": " "}); !reflect.DeepEqual(r.Nodes[0], want) {
+	if want := (node.Node{"name": "HK", "type": "socks5", "server": "hk.example", "port": 1080, "password": " "}); !reflect.DeepEqual(r.Nodes[0], want) {
 		t.Errorf("%v, want %v", r.Nodes[0], want)
 	}
-	for _, c := range []struct {
-		script, want string
-		line         int
-	}{
-		{"function main(content) {\n  return JSON.parse(content)\n}", "解析脚本第 2 行：SyntaxError: ", 2},
-		{"function main() { return [] }", "解析脚本未返回节点", 0},
-		{"function main() { return [null] }", "解析脚本返回的节点均无法使用：不是节点", 0},
-		{"function main() { return [{ name: 'HK', type: 'socks5', server: 'hk.example' }] }", "解析脚本返回的节点均无法使用：缺少端口", 0},
-		{"function main() { return ['hk.example:1080'] }", "解析脚本返回的节点均无法使用：不是分享链接", 0},
-		{"function main(content) { return content }", "解析脚本返回的内容无法识别", 0},
+	for body, want := range map[string]string{
+		"[]":     "脚本未返回节点",
+		"":       "脚本未返回节点",
+		"[null]": "脚本返回的内容均不是节点",
+		`[{"name": "HK", "type": "socks5", "server": "hk.example"}]`: "脚本返回的节点均无法使用：缺少端口",
+		`["hk.example:1080"]`: "脚本返回的内容均不是节点",
+		"<html></html>":       "脚本返回的内容无法识别",
 	} {
-		spec.Script = c.script
-		if err, ok := errors.AsType[*script.Error](spec.Check([]byte(serverList))); !ok || err.Line != c.line || !strings.HasPrefix(err.Text, c.want) {
-			t.Errorf("%s: %+v, want %s", c.script, err, c.want)
+		if err, ok := errors.AsType[*download.ScriptError](spec.Check([]byte(body))); !ok || err.Line != 0 || err.Text != want {
+			t.Errorf("%s: %+v, want %s", body, err, want)
 		}
 	}
 
 	// What is to be done to the nodes comes after the script.
-	spec.Script, spec.Processing = fromList, node.Processing{Filter: "US"}
-	if err, ok := errors.AsType[*NoneLeft](spec.Check([]byte(serverList))); !ok || err.Example != "Hong Kong" {
+	spec.Processing = node.Processing{Filter: "JP"}
+	if err, ok := errors.AsType[*NoneLeft](spec.Check([]byte(listed))); !ok || err.Example != "HK" {
 		t.Errorf("%+v", err)
 	}
+	req, remote := spec.Download()
+	if !remote || req.Script != spec.Script || !reflect.DeepEqual(req.Env, map[string]string{"username": "me", "password": " "}) || req.Check([]byte(listed)) != nil || req.Check([]byte("[]")) == nil {
+		t.Errorf("%+v %v", req, remote)
+	}
+
 	other := spec
 	if other.Variables = map[string]Variable{"username": {Value: "you"}, "password": {" ", true}}; spec.Same(other) {
 		t.Error("the same for another user")
@@ -182,19 +178,36 @@ func TestScripts(t *testing.T) {
 	}
 
 	// Lines count from the first one there is.
-	spec.Script = "\n\n" + fromList + "\n"
+	spec.Script, spec.URL, spec.Nodes = "\n\nfunction main() {}\n", "https://a.example", nodes
 	spec.Variables["password"] = Variable{"", true}
-	if spec.Clean(); spec.Script != "\n\n"+fromList+"\n" || len(spec.Variables) != 1 {
-		t.Errorf("cleaned: %q %v", spec.Script, spec.Variables)
+	if spec.Clean(); spec.Script != "\n\nfunction main() {}\n" || len(spec.Variables) != 1 || spec.URL != "" || spec.Nodes != "" {
+		t.Errorf("cleaned: %+v", spec)
 	}
-	spec.Script = " \n"
-	if spec.Clean(); spec.Script != "" || spec.Variables != nil {
-		t.Errorf("without a script: %q %v", spec.Script, spec.Variables)
+	for _, kind := range []Kind{Subscription, Nodes} {
+		spec.Kind, spec.Script, spec.Variables = kind, "function main() {}", map[string]Variable{"username": {Value: "me"}}
+		if spec.Clean(); spec.Script != "" || spec.Variables != nil {
+			t.Errorf("%s: %q %v", kind, spec.Script, spec.Variables)
+		}
 	}
-	spec.Kind, spec.Script, spec.Variables = Nodes, fromList, map[string]Variable{"username": {Value: "me"}}
-	if spec.Clean(); spec.Script != "" || spec.Variables != nil {
-		t.Errorf("nodes by hand: %q %v", spec.Script, spec.Variables)
+	for code, want := range map[string]string{
+		"async function main() { return fetch('https://www.vpn.example/list') }": "vpn",
+		"function main() {}": "script",
+	} {
+		if _, key := (Spec{Name: "节点", Kind: Script, Script: code}).Keyed(func(string) bool { return false }, ""); key != want {
+			t.Errorf("%s has the ID %s, want %s", code, key, want)
+		}
 	}
+}
+
+// always answers with the same page, and notes who asked for what.
+type always struct {
+	page  string
+	asked *http.Request
+}
+
+func (a *always) RoundTrip(r *http.Request) (*http.Response, error) {
+	a.asked = r
+	return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(a.page)), Request: r}, nil
 }
 
 // The guide shows a script that works, on any page with a table.
@@ -204,7 +217,7 @@ func TestGuideScript(t *testing.T) {
 	if !ok {
 		t.Fatal("no script in the guide")
 	}
-	const page = `<table>
+	from := &always{page: `<table>
 <tr><th>Location</th><th>Server</th><th>Port</th></tr>
 <tr class="odd">
   <td><img src="hk.png"> Hong Kong</td>
@@ -212,11 +225,47 @@ func TestGuideScript(t *testing.T) {
   <td>1080</td>
 </tr>
 <tr><td colspan="3">Europe</td></tr>
-</table>`
-	spec := Spec{Kind: Subscription, URL: "https://a.example", Script: code, Variables: map[string]Variable{"username": {Value: "me"}, "password": {"x", true}}}
-	r, err := spec.Read(t.Context(), []byte(page))
+</table>`}
+	out, err := script.Run(t.Context(), code, map[string]string{"username": "me", "password": "x"}, &http.Client{Transport: from})
+	if err != nil || from.asked.URL.String() != "https://example.com/servers" || !slices.Equal(out.Variables, []string{"username", "password"}) {
+		t.Fatalf("%v, asked for %v, with %v", err, from.asked, out.Variables)
+	}
+	r, err := Spec{Kind: Script, Script: code}.Read(out.Body)
 	if want := []node.Node{{"name": "Hong Kong", "type": "socks5", "server": "hk.example", "port": 1080, "username": "me", "password": "x"}}; err != nil || !reflect.DeepEqual(r.Nodes, want) {
 		t.Errorf("%v %v, want %v", r.Nodes, err, want)
+	}
+}
+
+// What is said of a node by its name goes on to be about it once it has another
+// one.
+func TestRenames(t *testing.T) {
+	line := func(name, server string) string {
+		return fmt.Sprintf("- {name: %s, type: ss, server: %s, port: 1, cipher: none, password: x}\n", name, server)
+	}
+	a, b, c := line("a", "1.1.1.1"), line("b", "2.2.2.2"), line("c", "3.3.3.3")
+	for _, test := range []struct {
+		what, before, now string
+		want              map[string]string
+	}{
+		{"nothing", a + b, a + b, nil},
+		{"one more", a, a + b, map[string]string{}},
+		{"one less", a + b, b, map[string]string{}},
+		{"another order", a + b, b + a, map[string]string{}},
+		{"two names, in another order", a + b + c, c + line("y", "2.2.2.2") + line("x", "1.1.1.1"), map[string]string{"a": "x", "b": "y"}},
+		{"another name and server at once", a + b, line("x", "4.4.4.4") + b, map[string]string{"a": "x"}},
+		{"everything", a + b, line("x", "4.4.4.4") + line("y", "5.5.5.5"), map[string]string{}},
+		{"names that change places", a + b, line("b", "1.1.1.1") + line("a", "2.2.2.2"), map[string]string{"a": "b", "b": "a"}},
+		{"another server", a + b, line("a", "4.4.4.4") + b, map[string]string{}},
+		{"another server, and another name elsewhere", a + b, line("a", "4.4.4.4") + line("y", "2.2.2.2"), map[string]string{"b": "y"}},
+		{"another name and server beside another server", a + b, line("x", "4.4.4.4") + line("b", "5.5.5.5"), map[string]string{"a": "x"}},
+	} {
+		was, now := Spec{Kind: Nodes, Nodes: test.before}, Spec{Kind: Nodes, Nodes: test.now}
+		if got := now.Renames(was); !reflect.DeepEqual(got, test.want) {
+			t.Errorf("%s: %v, want %v", test.what, got, test.want)
+		}
+	}
+	if got := (Spec{Kind: Subscription, URL: "https://a.example"}).Renames(Spec{Kind: Subscription, URL: "https://b.example"}); got != nil {
+		t.Errorf("of a subscription: %v", got)
 	}
 }
 

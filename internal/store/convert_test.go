@@ -49,9 +49,9 @@ func shape(of reflect.Type) string {
 // A database keeps the tables and the specs it was created with. Whoever
 // changes any adds a conversion, so that those from before get there too.
 func TestFormatCoversData(t *testing.T) {
-	kept := layout(t, open(t).db) + shape(reflect.TypeFor[source.Spec]()) + shape(reflect.TypeFor[ruleset.Spec]())
+	kept := layout(t, open(t).db) + shape(reflect.TypeFor[source.Spec]()) + shape(reflect.TypeFor[ruleset.Spec]()) + shape(reflect.TypeFor[SharedSource]())
 	sum := sha256.Sum256([]byte(kept))
-	const of, want = 9, "bb150aa600266118"
+	const of, want = 10, "669f5cd617aac998"
 	if got := hex.EncodeToString(sum[:8]); format != of || got != want {
 		t.Errorf("the tables and specs are not those of format %d any more: add a conversion, then expect %q here", of, got)
 	}
@@ -208,8 +208,8 @@ func TestConvertOrder(t *testing.T) {
 	}
 }
 
-// Before a text for a script was secret or not, agents got to see none. An update
-// does not change that.
+// Before a text for a script was secret or not, agents got to see none, and the
+// address of a script was none of it. An update does not change that.
 func TestConvertVariables(t *testing.T) {
 	s, err := Open(sample(t, 8, "database"))
 	if err != nil {
@@ -221,8 +221,14 @@ func TestConvertVariables(t *testing.T) {
 		got[e.Spec.Name] = e.Spec
 	}
 	want := map[string]source.Variable{"username": {Value: "me", Secret: true}, "password": {Value: "p@ss 词", Secret: true}}
-	if vpn := got["VPN"]; !maps.Equal(vpn.Variables, want) || !strings.Contains(vpn.Script, "function main(") || vpn.URL == "" || vpn.Interval != 86400 {
+	vpn := got["VPN"]
+	address := vpn.Variables["url"]
+	delete(vpn.Variables, "url")
+	if vpn.Kind != source.Script || !maps.Equal(vpn.Variables, want) || !strings.Contains(vpn.Script, "async function main(env) {") || vpn.URL != "" || vpn.Interval != 86400 {
 		t.Errorf("got %+v, want %v", vpn, want)
+	}
+	if !address.Secret || !strings.HasPrefix(address.Value, "http") {
+		t.Errorf("its address: %+v", address)
 	}
 	if airport := got["机场"]; airport.Variables != nil || airport.Header == nil {
 		t.Errorf("got %+v", airport)

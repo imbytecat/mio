@@ -223,7 +223,7 @@ func openDatabase[T any](l *Library, name string, read func([]byte) (T, error)) 
 	if st, there := l.look(req); !there {
 		return none, NoDatabase{name, st}
 	}
-	v, err := readCopy(l, req, "", func(body []byte) (T, int, error) {
+	v, err := readCopy(l, req, func(body []byte) (T, int, error) {
 		v, err := read(body)
 		return v, len(body), err
 	})

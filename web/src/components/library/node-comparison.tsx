@@ -1,16 +1,16 @@
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { ArrowRightIcon, PowerIcon, PowerOffIcon } from 'lucide-react'
-import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 
 import { Button } from '@/components/ui/button'
 import { SearchInput } from '@/components/ui/input'
 import { Segmented, Tooltip, type Option } from '@/components/ui/menu'
-import { Off } from '@/components/ui/misc'
-import { NothingToShow, Preview, PREVIEW_LIST } from '@/components/ui/preview'
+import { Mono, Off } from '@/components/ui/misc'
+import { NothingToShow, Preview, PREVIEW_LIST, type PreviewFrame } from '@/components/ui/preview'
 import type { PreviewNode } from '@/lib/types'
 import { cn, finds, formatCount } from '@/lib/utils'
 
-import { typeLabel } from './node'
+import { address, typeLabel } from './node'
 
 type Tab = 'all' | 'kept' | 'dropped' | 'renamed'
 
@@ -67,17 +67,17 @@ export function NodeComparison({
   nodes,
   busy,
   switches,
-  message,
-  format,
   none = '暂无节点',
-}: {
+  doing = '正在更新…',
+  ...frame
+}: PreviewFrame & {
   nodes: PreviewNode[]
   busy: boolean
   switches?: Switches | undefined
-  message?: ReactNode
-  format?: string | undefined
   /** What to say while there are no nodes; nothing when the message says why. */
   none?: string | undefined
+  /** What to say while there will be some soon. */
+  doing?: string | undefined
 }) {
   const [tab, setTab] = useState<Tab>('all')
   const [search, setSearch] = useState('')
@@ -116,11 +116,10 @@ export function NodeComparison({
   }, [rows, pressed])
   return (
     <Preview
+      {...frame}
       title="节点预览"
-      format={format}
       busy={busy}
       count={search.trim() ? `匹配 ${formatCount(rows.length)} 个` : undefined}
-      message={message}
       controls={
         nodes.length > 0 && (
           <>
@@ -152,7 +151,7 @@ export function NodeComparison({
         {rows.length === 0 ? (
           <NothingToShow>
             {busy
-              ? '正在更新…'
+              ? doing
               : nodes.length === 0
                 ? none
                 : search
@@ -188,7 +187,9 @@ export function NodeComparison({
                     </p>
                     <p className="truncate text-xs text-muted-foreground" title={n.server}>
                       {typeLabel(n.type)}
-                      {n.udp ? ' · UDP' : ''}
+                      {n.server && ' · '}
+                      {n.server && <Mono className="text-xs">{address(n.server, n.port)}</Mono>}
+                      {n.udp && ' · UDP'}
                     </p>
                   </div>
                   <Outcome node={off ? { ...n, dropped: 'disabled' } : n} busy={busy && waiting} />

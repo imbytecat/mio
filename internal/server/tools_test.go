@@ -177,6 +177,7 @@ type (
 		Expires                                  string   `json:"expires_at"`
 		Updated                                  string   `json:"updated_at"`
 		Users                                    []string `json:"used_by"`
+		Shares                                   []string `json:"shared_with"`
 		Nodes                                    []struct {
 			Name, Type, Server string
 			Port               int
@@ -186,11 +187,17 @@ type (
 			Settings           map[string]any
 			Hidden             []string `json:"hidden_settings"`
 		}
-		Settings          map[string]any
-		Hidden            []string `json:"hidden_settings"`
-		Interval          int
-		Saved             bool
-		Output            string   `json:"script_output"`
+		Settings map[string]any
+		Hidden   []string `json:"hidden_settings"`
+		Interval int
+		Saved    bool
+		Script   string
+		Output   string `json:"script_output"`
+		Requests []struct {
+			Method, Origin string
+			Status         int
+			Error          string
+		} `json:"script_requests"`
 		Missing           []string `json:"missing_variables"`
 		Rules, Categories []string
 		Reasons           []struct {
@@ -229,12 +236,25 @@ type (
 		Published string `json:"published_at"`
 		Devices   int
 	}
+	saidLink struct {
+		ID, Name, URL, Client, Error string
+		Disabled                     bool
+		Updated                      string `json:"last_updated_at"`
+		Visits                       []struct {
+			At, IP, Client, Format, Error string
+			Version                       int
+			Database                      string `json:"geo_database"`
+		}
+	}
 	saidDevice struct {
-		ID, Name, Profile, URL, Client, Error string
-		Visits                                []struct {
-			At, IP, Client, Error string
-			Version               int
-			Database              string `json:"geo_database"`
+		saidLink
+		Profile string
+	}
+	saidShare struct {
+		saidLink
+		Sources []struct {
+			Ref     string
+			Without []string
 		}
 	}
 	saidHead struct {
@@ -510,12 +530,12 @@ func TestAgentSavesSources(t *testing.T) {
 	}
 
 	for want, in := range map[string]args{
-		"新建来源时，请在 url 和 add_nodes 中填写一项": {"name": "都没有"},
-		"请填写名称":            {"url": publicName + "/sub2"},
-		"没有要修改的内容":         {"ref": own.Ref},
-		"“自建”是自建节点，没有订阅链接": {"ref": own.Ref, "url": publicName + "/sub2"},
-		"“自建”是自建节点，无需下载，不支持 interval、proxy、header、script、variables 和 secrets 设置": {"ref": own.Ref, "settings": args{"interval": 7200}},
-		"“机场二”是订阅，不支持添加、删除或移动其中的节点。可通过 change_nodes 停用节点，或新建自建节点":                {"ref": airport.Ref, "remove_nodes": []string{"HK 01"}},
+		"新建来源时，请在 url、script 和 add_nodes 中填写一项": {"name": "都没有"},
+		"请填写名称":    {"url": publicName + "/sub2"},
+		"没有要修改的内容": {"ref": own.Ref},
+		"“自建”是自建节点，不支持 url 和 script":                                 {"ref": own.Ref, "url": publicName + "/sub2"},
+		"“自建”是自建节点，不支持 interval、proxy、header、variables 和 secrets 设置": {"ref": own.Ref, "settings": args{"interval": 7200}},
+		"“机场二”不是自建节点，不支持添加、删除或移动其中的节点。可通过 change_nodes 停用节点，或新建自建节点": {"ref": airport.Ref, "remove_nodes": []string{"HK 01"}},
 		"节点“丙”不存在":                      {"ref": own.Ref, "remove_nodes": []string{"丙"}},
 		"节点“乙”：缺少服务器地址":                 {"ref": own.Ref, "change_nodes": []args{{"name": "乙", "set": args{"server": ""}}}},
 		"节点名称“乙”重复":                     {"ref": own.Ref, "add_nodes": []string{"trojan://x@d.example:443#乙"}},
@@ -639,7 +659,7 @@ func TestAgentChangesSettings(t *testing.T) {
 		t.Errorf("on again: %+v, filter %q", on, filter())
 	}
 	save(args{"ref": ref, "settings": args{"exclude-filter": "US"}})
-	const only = "“机场”是订阅，其中的节点仅支持停用或重新启用，例如 {disabled: true}。如需统一修改名称和参数，请使用 settings 中的 override"
+	const only = "“机场”不是自建节点，其中的节点仅支持停用或重新启用，例如 {disabled: true}。如需统一修改名称和参数，请使用 settings 中的 override"
 	for _, tc := range []struct {
 		in   args
 		want string
@@ -650,7 +670,7 @@ func TestAgentChangesSettings(t *testing.T) {
 		{node("HK 01", args{"disabled": "yes"}), only},
 		{node("HK 02", args{"disabled": true}), "节点“HK 02”不存在"},
 		{node("US 01", args{"disabled": nil}), "节点“US 01”已被 exclude-filter 排除，请修改 settings 中的该设置"},
-		{args{"name": "坏的", "url": publicName + "/gone", "change_nodes": []args{{"name": "HK 01", "set": args{"disabled": true}}}}, "“坏的”尚未下载成功，暂时无法停用其中的节点"},
+		{args{"name": "坏的", "url": publicName + "/gone", "change_nodes": []args{{"name": "HK 01", "set": args{"disabled": true}}}}, "“坏的”尚未获取到节点，暂时无法停用其中的节点"},
 	} {
 		if got := c.refused("mio_save_source", tc.in); got != tc.want {
 			t.Errorf("got %q, want %q", got, tc.want)
@@ -690,8 +710,8 @@ func TestAgentChangesSettings(t *testing.T) {
 	}
 }
 
-// An agent writes a script for a page as people do. It never sees the secret
-// variables that the script gets, and neither may it have the script tell.
+// An agent writes a script as people do. It never sees the secret variables that
+// the script gets, and neither may it have the script tell.
 func TestAgentWritesScripts(t *testing.T) {
 	f := newFixture(t)
 	f.login()
@@ -701,32 +721,37 @@ func TestAgentWritesScripts(t *testing.T) {
 		t.Helper()
 		return answer[saidEntry](c, "mio_get_library_entry", args{"ref": ref})
 	}
-	try := func(script string) args {
-		return args{"name": "VPN", "url": publicName + "/servers", "dry_run": true, "settings": args{"script": script}}
-	}
+	try := func(script string) args { return args{"name": "VPN", "script": script, "dry_run": true} }
 	if would := save(editor, args{"name": "VPN", "url": publicName + "/servers", "dry_run": true}); would.Status != "error" || !strings.Contains(would.Error, "网页") {
 		t.Errorf("a page: %+v", would)
 	}
 	// It learns what is wrong with a script, and cannot save it.
-	broken := try("function main(content) {\n  console.log(content.length)\n  return nodes\n}")
-	if would := save(editor, broken); would.Status != "error" || would.Error != "解析脚本第 3 行：ReferenceError: nodes is not defined" || would.Output != fmt.Sprintln(len(serversPage)) {
+	broken := try("async function main() {\n  const page = await fetch('" + publicName + "/servers?key=secret')\n  console.log(page.status)\n  return nodes\n}")
+	const wrong = "脚本第 4 行：ReferenceError: nodes is not defined"
+	if would := save(editor, broken); would.Status != "error" || would.Error != wrong || would.Output != "200\n" || len(would.Nodes) != 0 ||
+		fmt.Sprint(would.Requests) != "[{GET "+publicName+" 200 }]" {
 		t.Errorf("a script that fails: %+v", would)
 	}
-	if would := save(editor, try("function main(")); !strings.HasPrefix(would.Error, "解析脚本第 1 行：SyntaxError") {
+	if would := save(editor, try("async function main(")); !strings.HasPrefix(would.Error, "脚本第 1 行：SyntaxError") {
 		t.Errorf("no script: %+v", would)
 	}
 	delete(broken, "dry_run")
-	if got := editor.refused("mio_save_source", broken); got != "解析脚本第 3 行：ReferenceError: nodes is not defined" {
+	if got := editor.refused("mio_save_source", broken); got != wrong {
 		t.Errorf("saved a script that fails: %q", got)
 	}
+	if would := save(editor, try("async function main() { return (await fetch('https://elsewhere.example/nodes')).text() }")); len(would.Requests) != 1 || would.Requests[0].Error == "" ||
+		!strings.Contains(would.Error, would.Requests[0].Error) {
+		t.Errorf("a site that is down: %+v", would)
+	}
 	in := try(findServers)
-	if would := save(editor, in); would.Status != "ok" || would.Count != 2 || would.Output != "2 undefined\n" || !slices.Equal(would.Missing, []string{"username", "password"}) || would.Nodes[1].Server != "us.vpn.example" {
+	if would := save(editor, in); would.Status != "ok" || would.Kind != "script" || would.Count != 2 || would.Output != "2 undefined\n" || would.Script != "" ||
+		!slices.Equal(would.Missing, []string{"username", "password"}) || would.Nodes[1].Server != "us.vpn.example" {
 		t.Errorf("a script: %+v", would)
 	}
 	delete(in, "dry_run")
-	in["settings"].(args)["variables"] = args{"username": "me"}
+	in["settings"] = args{"variables": args{"username": "me"}}
 	vpn := save(editor, in)
-	if vpn.Count != 2 || vpn.Output != "" || !slices.Equal(vpn.Missing, []string{"password"}) {
+	if vpn.Count != 2 || vpn.Kind != "script" || vpn.Status != "ok" || vpn.Output != "" || !slices.Equal(vpn.Missing, []string{"password"}) {
 		t.Errorf("saved: %+v", vpn)
 	}
 	// Whoever has it fills in the rest.
@@ -735,40 +760,183 @@ func TestAgentWritesScripts(t *testing.T) {
 	call(f, f.UpdateSource, &v1.UpdateSourceRequest{Id: src.Id, Rev: src.Rev, Spec: src.Spec})
 
 	const told = "map[username:me]"
-	if now := look(editor, vpn.Ref); now.Settings["script"] != nil || fmt.Sprint(now.Settings["variables"]) != told || now.Settings["secrets"] != nil || !slices.Equal(now.Hidden, []string{"script", "secrets.password"}) {
+	if now := look(editor, vpn.Ref); now.Script != "" || fmt.Sprint(now.Settings["variables"]) != told || now.Settings["secrets"] != nil || !slices.Equal(now.Hidden, []string{"secrets.password", "script"}) {
 		t.Errorf("what may not publish sees %+v", now)
 	}
-	if now := look(publisher, vpn.Ref); now.Settings["script"] != findServers || fmt.Sprint(now.Settings["variables"]) != told || now.Settings["secrets"] != nil || !slices.Equal(now.Hidden, []string{"secrets.password"}) {
+	if now := look(publisher, vpn.Ref); now.Script != findServers || fmt.Sprint(now.Settings["variables"]) != told || now.Settings["secrets"] != nil || !slices.Equal(now.Hidden, []string{"secrets.password"}) {
 		t.Errorf("what may publish sees %+v", now)
 	}
-	tells := args{"ref": vpn.Ref, "dry_run": true, "settings": args{"script": strings.Replace(findServers, "username)", "password)", 1)}}
-	if got, want := editor.refused("mio_save_source", tells), "解析脚本可读取密码。该密钥没有发布权限，无法修改已有来源的解析脚本，请用户在面板中修改"; got != want {
-		t.Errorf("got %q, want %q", got, want)
-	}
-	if would := save(publisher, tells); would.Output != "2 hidden\n" || would.Saved {
-		t.Errorf("tried: %+v", would)
-	}
-	// They can change without the script, and what it says is not told either.
-	changed := args{"ref": vpn.Ref, "dry_run": true, "settings": args{"variables": args{"username": "you"}, "secrets": args{"password": nil}}}
-	if would := save(editor, changed); would.Output != "" || !slices.Equal(would.Missing, []string{"password"}) || would.Count != 2 {
-		t.Errorf("tried other variables: %+v", would)
-	}
-	changed["settings"].(args)["secrets"] = args{"password": "other"}
-	delete(changed, "dry_run")
-	save(editor, changed)
-	keeps := func(when string, want map[string]*v1.Variable) {
-		t.Helper()
-		if spec := f.specOf(vpn.Ref); spec.Script != findServers || !proto.Equal(&v1.SourceSpec{Variables: spec.Variables}, &v1.SourceSpec{Variables: want}) {
-			t.Errorf("%s: %v, want %v", when, spec, want)
+	// Neither another script nor other variables: an address may be among them.
+	const secret = "脚本可读取该来源的保密变量。该密钥没有发布权限，无法修改其脚本和变量，请用户在面板中修改"
+	tells := args{"ref": vpn.Ref, "dry_run": true, "script": strings.Replace(findServers, "username)", "password)", 1)}
+	changed := args{"ref": vpn.Ref, "settings": args{"variables": args{"username": "you"}, "secrets": args{"password": "other"}}}
+	for _, in := range []args{tells, changed, {"ref": vpn.Ref, "settings": args{"secrets": args{"password": nil}}}} {
+		if got := editor.refused("mio_save_source", in); got != secret {
+			t.Errorf("got %q, want %q", got, secret)
 		}
 	}
-	keeps("other variables", map[string]*v1.Variable{"username": {Value: "you"}, "password": {Value: "other", Secret: true}})
-	// Another server gets no secret.
-	save(editor, args{"ref": vpn.Ref, "url": "https://vpn.example/servers"})
-	keeps("another server", map[string]*v1.Variable{"username": {Value: "you"}})
-	save(publisher, args{"ref": vpn.Ref, "url": publicName + "/sub2", "settings": args{"script": nil}})
-	if now := look(editor, vpn.Ref); now.Status != "ok" || now.Count != 2 || now.Hidden != nil {
-		t.Errorf("without the script: %+v", now)
+	save(editor, args{"ref": vpn.Ref, "name": "ExampleVPN", "settings": args{"interval": 7200, "override": args{"additional-prefix": "V "}}})
+	if would := save(publisher, tells); would.Output != "2 hidden\n" || would.Saved || fmt.Sprint(would.Requests) != "[{GET "+publicName+" 200 }]" {
+		t.Errorf("tried: %+v", would)
+	}
+	save(publisher, changed)
+	if spec, want := f.specOf(vpn.Ref), map[string]*v1.Variable{"username": {Value: "you"}, "password": {Value: "other", Secret: true}}; spec.Script != findServers ||
+		spec.Name != "ExampleVPN" || spec.Prefix != "V " || !proto.Equal(&v1.SourceSpec{Variables: spec.Variables}, &v1.SourceSpec{Variables: want}) {
+		t.Errorf("saved %v", spec)
+	}
+	// A single node goes without anyone writing about it in the script.
+	if off := save(editor, args{"ref": vpn.Ref, "change_nodes": []args{{"name": "Hong Kong", "set": args{"disabled": true}}}}); off.Count != 1 {
+		t.Errorf("without a node: %+v", off)
+	}
+
+	// A script takes the place of a link, and the other way around. What only one
+	// of them has goes.
+	for want, in := range map[string]args{
+		"url 和 script 仅可填写一项":                        {"name": "VPN", "url": publicName + "/sub2", "script": findServers},
+		"“ExampleVPN”是脚本，请在脚本中设置请求头":                 {"ref": vpn.Ref, "settings": args{"header": args{"User-Agent": []string{"clash"}}}},
+		"“ExampleVPN”是订阅，不支持 variables 和 secrets 设置": {"ref": vpn.Ref, "url": publicName + "/sub2", "settings": args{"variables": args{"username": "me"}}},
+	} {
+		if got := publisher.refused("mio_save_source", in); got != want {
+			t.Errorf("got %q, want %q", got, want)
+		}
+	}
+	if now := save(editor, args{"ref": vpn.Ref, "url": publicName + "/sub2"}); now.Kind != "subscription" || now.Status != "ok" || now.Count != 2 {
+		t.Errorf("a link: %+v", now)
+	}
+	if spec := f.specOf(vpn.Ref); spec.Script != "" || spec.Variables != nil || spec.Prefix != "V " {
+		t.Errorf("a link has %v", spec)
+	}
+	if now := save(editor, args{"ref": vpn.Ref, "script": findServers}); now.Kind != "script" || now.Status != "ok" || now.Count != 1 {
+		t.Errorf("a script again: %+v", now)
+	}
+	if spec := f.specOf(vpn.Ref); spec.Url != "" || spec.Script != findServers {
+		t.Errorf("a script has %v", spec)
+	}
+}
+
+// Whoever may publish shares nodes, which others know nothing of.
+func TestAgentSharesNodes(t *testing.T) {
+	f := newFixture(t)
+	f.login()
+	f.geo("")
+	editor, c := f.agentFor(drafting, ""), f.agentFor(releasing, "")
+	airport := answer[saidEntry](c, "mio_save_source", args{"name": "机场", "url": publicName + "/sub2", "settings": args{"override": args{"additional-prefix": "A "}}}).Ref
+	own := answer[saidEntry](c, "mio_save_source", args{"name": "自建", "add_nodes": []string{"trojan://x@a.example:443#甲", "trojan://x@b.example:443#乙"}}).Ref
+	save := func(in args) saidShare { t.Helper(); return answer[saidShare](c, "mio_save_share", in) }
+	gets := func(share saidShare) []string {
+		t.Helper()
+		resp, body := f.getAs("clash-verge/v2.4.0", strings.TrimPrefix(share.URL, f.srv.URL))
+		if resp.StatusCode != http.StatusOK {
+			return []string{resp.Status}
+		}
+		return namesIn(t, body)
+	}
+	all := []args{{"ref": airport, "without": []string{"US 01"}}, {"ref": own}}
+	family := save(args{"name": "家人", "sources": all})
+	if got := gets(family); family.ID == "" || family.Name != "家人" || fmt.Sprint(family.Sources) != fmt.Sprintf("[{%s [US 01]} {%s []}]", airport, own) || !slices.Equal(got, []string{"A HK 01", "甲", "乙"}) {
+		t.Errorf("shared %+v, which gives %q", family, got)
+	}
+	friend := save(args{"name": "朋友", "sources": []args{{"ref": own}}, "disabled": true})
+	if got := gets(friend); !friend.Disabled || !slices.Equal(got, []string{"403 Forbidden"}) {
+		t.Errorf("switched off, %+v gives %q", friend, got)
+	}
+
+	list := func(in args) []saidShare {
+		t.Helper()
+		return answer[struct{ Shares []saidShare }](c, "mio_list_shares", in).Shares
+	}
+	if now := list(nil); len(now) != 2 || now[0].URL != family.URL || now[0].Updated == "" || now[0].Client == "" || now[0].Visits != nil || now[1].Error == "" {
+		t.Errorf("shares: %+v", now)
+	}
+	if now := list(args{"share": "家人"}); len(now) != 1 || len(now[0].Visits) != 1 || now[0].Visits[0].Format != "mihomo" || now[0].Visits[0].Database != "" {
+		t.Errorf("a share: %+v", now)
+	}
+
+	// What is not said stays.
+	if now := save(args{"share": family.ID, "name": "爸妈"}); now.Name != "爸妈" || now.URL != family.URL || !slices.Equal(gets(now), []string{"A HK 01", "甲", "乙"}) {
+		t.Errorf("another name: %+v", now)
+	}
+	if now := save(args{"share": "朋友", "disabled": false, "sources": []args{{"ref": own, "without": []string{"乙"}}}}); now.Disabled || !slices.Equal(gets(now), []string{"甲"}) {
+		t.Errorf("other nodes: %+v", now)
+	}
+	if now := save(args{"share": "朋友", "new_url": true}); now.URL == friend.URL || !slices.Equal(gets(friend), []string{"404 Not Found"}) || !slices.Equal(gets(now), []string{"甲"}) {
+		t.Errorf("another link: %+v", now)
+	}
+	for want, in := range map[string]args{
+		"新建分享时，请填写 name 和 sources":        {"name": "谁"},
+		"来源“机场”中没有节点“A US 01”":            {"name": "谁", "sources": []args{{"ref": airport, "without": []string{"A US 01"}}}},
+		"未找到分享“谁”，请使用 mio_list_shares 查看": {"share": "谁", "name": "他"},
+		"没有要修改的内容":                        {"share": "朋友"},
+		"未找到“mio://sources/gone”，或该密钥无权访问。请使用 mio_list_library 查看可用的 ref": {"name": "谁", "sources": []args{{"ref": "mio://sources/gone"}}},
+	} {
+		if got := c.refused("mio_save_share", in); got != want {
+			t.Errorf("got %q, want %q", got, want)
+		}
+	}
+
+	// Who may not publish learns of no share, and changes nothing that others get.
+	shares := func(c session) string {
+		t.Helper()
+		return fmt.Sprint(mapSlice(answer[saidLibrary](c, "mio_list_library", nil).Sources, func(e saidEntry) []string { return e.Shares }))
+	}
+	if got, without := shares(c), shares(editor); got != "[[爸妈] [爸妈 朋友]]" || without != "[[] []]" {
+		t.Errorf("shared with %s, and without access to shares %s", got, without)
+	}
+	const others = "“自建”的节点已分享给他人，修改将直接影响对方。该密钥无权管理分享，请用户在面板中修改"
+	change := args{"ref": own, "add_nodes": []string{"trojan://x@c.example:443#丙"}}
+	if got := editor.refused("mio_save_source", change); got != others {
+		t.Errorf("got %q, want %q", got, others)
+	}
+	answer[saidEntry](editor, "mio_save_source", args{"ref": own, "name": "自建节点"})
+	if got, want := editor.refused("mio_delete_library_entry", args{"ref": own}), "“自建节点”的节点已分享给他人，无法删除"; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+	if got := c.refused("mio_delete_library_entry", args{"ref": own}); !strings.Contains(got, "爸妈") {
+		t.Errorf("deleting what is shared: %q", got)
+	}
+	answer[saidEntry](c, "mio_save_source", change)
+	if got := gets(save(args{"share": "爸妈", "name": "家人"})); !slices.Equal(got, []string{"A HK 01", "甲", "乙", "丙"}) {
+		t.Errorf("a new node: %q", got)
+	}
+	answer[struct{}](c, "mio_delete_share", args{"share": "家人"})
+	if got := gets(family); !slices.Equal(got, []string{"404 Not Found"}) || len(list(nil)) != 1 {
+		t.Errorf("deleted, and still gives %q", got)
+	}
+	editor.refused("mio_list_shares", nil)
+	f.agentFor(releasing, f.template("Work", "blank").Info.Id).refused("mio_list_shares", nil)
+}
+
+// A device that is switched off gets nothing, and stays that way whatever else
+// becomes of it.
+func TestAgentSwitchesDevices(t *testing.T) {
+	f := newFixture(t)
+	f.login()
+	c := f.agentFor(releasing, "")
+	f.template("家里", "blank")
+	save := func(in args) saidDevice { t.Helper(); return answer[saidDevice](c, "mio_save_device", in) }
+	status := func(d saidDevice) int {
+		t.Helper()
+		resp, _ := f.get(strings.TrimPrefix(d.URL, f.srv.URL))
+		return resp.StatusCode
+	}
+	phone := save(args{"name": "手机", "disabled": true})
+	if got := status(phone); !phone.Disabled || got != http.StatusForbidden {
+		t.Errorf("switched off, %+v gets %d", phone, got)
+	}
+	if now := save(args{"device": "手机", "name": "旧手机"}); !now.Disabled || now.Name != "旧手机" || status(now) != http.StatusForbidden {
+		t.Errorf("another name: %+v", now)
+	}
+	if now := save(args{"device": "旧手机", "new_url": true}); !now.Disabled || now.URL == phone.URL {
+		t.Errorf("another link: %+v", now)
+	}
+	if list := answer[struct{ Devices []saidDevice }](c, "mio_list_devices", nil).Devices; len(list) != 1 || !list[0].Disabled {
+		t.Errorf("devices: %+v", list)
+	}
+	if now := save(args{"device": "旧手机", "disabled": false}); now.Disabled || status(now) != http.StatusOK {
+		t.Errorf("switched on: %+v", now)
+	}
+	if got := c.refused("mio_save_device", args{"device": "旧手机"}); got != "没有要修改的内容" {
+		t.Errorf("nothing to change: %q", got)
 	}
 }
 
@@ -1417,6 +1585,21 @@ func TestAgentsStayOutside(t *testing.T) {
 	src.Spec.Url = inside
 	if call(f, f.UpdateSource, &v1.UpdateSourceRequest{Id: src.Id, Rev: src.Rev, Spec: src.Spec}); outside(ref) {
 		t.Error("the panel's address is not the panel's")
+	}
+	// So it is with a script, which may have the address, or find it in a variable.
+	script := func(address string) string {
+		return "async function main() { return (await fetch('" + address + "')).text() }"
+	}
+	theirs = source.Ref(f.source(&v1.SourceSpec{Name: "路由器", Kind: scripted, Script: script(inside), Variables: map[string]*v1.Variable{"site": {Value: inside}}}).Id)
+	if answer[saidEntry](c, "mio_save_source", args{"ref": theirs, "name": "软路由", "settings": args{"interval": 7200}}); outside(theirs) {
+		t.Error("a new name made the script the agent's")
+	}
+	if answer[saidEntry](c, "mio_save_source", args{"ref": theirs, "settings": args{"variables": args{"site": publicName}}}); !outside(theirs) {
+		t.Error("the agent's variable may lead inside")
+	}
+	ours := answer[saidEntry](c, "mio_save_source", args{"name": "脚本", "script": script(publicName + "/sub2")}).Ref
+	if !outside(ours) {
+		t.Error("the agent's script may lead inside")
 	}
 
 	// Whoever looks at what the agent added sees the copy there is. Another

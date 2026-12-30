@@ -117,7 +117,7 @@ func TestLogs(t *testing.T) {
 		t.Errorf("too many: %v", err)
 	}
 	broken := errors.New("broken")
-	if _, err := settled(t.Context(), func(context.Context) (*v1.PreviewSourceResponse, error) { return nil, broken }); err != broken {
+	if _, err := settled(t.Context(), false, func(context.Context) (*v1.PreviewSourceResponse, error) { return nil, broken }); err != broken {
 		t.Errorf("got %v", err)
 	}
 }
@@ -126,19 +126,21 @@ func TestLogs(t *testing.T) {
 func TestSettled(t *testing.T) {
 	defer func(was time.Duration) { waiting = was }(waiting)
 	pending := &v1.PreviewSourceResponse{State: &v1.SourceState{Status: v1.SourceStatus_SOURCE_STATUS_PENDING}}
+	old := &v1.PreviewSourceResponse{State: &v1.SourceState{Status: v1.SourceStatus_SOURCE_STATUS_OK, Refreshing: true}}
 	there := &v1.PreviewSourceResponse{State: &v1.SourceState{Status: v1.SourceStatus_SOURCE_STATUS_OK}}
-	asked := 0
-	got, err := settled(t.Context(), func(context.Context) (*v1.PreviewSourceResponse, error) {
-		if asked++; asked < 3 {
-			return pending, nil
+	for fresh, want := range map[bool]*v1.PreviewSourceResponse{false: old, true: there} {
+		replies := []*v1.PreviewSourceResponse{pending, old, there}
+		got, err := settled(t.Context(), fresh, func(context.Context) (*v1.PreviewSourceResponse, error) {
+			next := replies[0]
+			replies = replies[1:]
+			return next, nil
+		})
+		if got != want || err != nil {
+			t.Errorf("fresh %v: got %v, %v", fresh, got, err)
 		}
-		return there, nil
-	})
-	if got != there || asked != 3 || err != nil {
-		t.Errorf("got %v after %d times, %v", got, asked, err)
 	}
 	waiting = time.Millisecond
-	if got, err := settled(t.Context(), func(context.Context) (*v1.PreviewSourceResponse, error) { return pending, nil }); got != pending || err != nil {
+	if got, err := settled(t.Context(), false, func(context.Context) (*v1.PreviewSourceResponse, error) { return pending, nil }); got != pending || err != nil {
 		t.Errorf("got %v, %v", got, err)
 	}
 }

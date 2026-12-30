@@ -41,7 +41,7 @@ const upstreamProxies = `proxies:
 `
 
 // serversPage is what a service without subscriptions has, and findServers the
-// script that makes nodes of it.
+// script that gets it and makes nodes of it.
 const (
 	serversPage = `<!doctype html><title>Servers</title>
 <table>
@@ -51,8 +51,9 @@ const (
 `
 	findServers = `const row = /<td>(.+?)<\/td><td>(.+?)<\/td><td>(\d+)<\/td>/g
 
-function main(content, { username, password }) {
-  const nodes = Array.from(content.matchAll(row), ([, name, server, port]) => ({
+async function main({ username, password }) {
+  const page = await fetch('` + publicName + `/servers')
+  const nodes = Array.from((await page.text()).matchAll(row), ([, name, server, port]) => ({
     name, type: 'socks5', server, port: Number(port), username, password,
   }))
   console.log(nodes.length, username)
@@ -60,6 +61,9 @@ function main(content, { username, password }) {
 }
 `
 )
+
+// longPage has more than anyone looks at, which ends amid a character.
+var longPage = "<p>" + strings.Repeat("节点", 200_000)
 
 type fixture struct {
 	rpc.SessionServiceClient
@@ -117,6 +121,8 @@ func newFixtureOn(t *testing.T, dir string) *fixture {
 			io.WriteString(w, upstreamProxies)
 		case "/servers":
 			io.WriteString(w, serversPage)
+		case "/long":
+			io.WriteString(w, longPage)
 		case "/ads.txt":
 			io.WriteString(w, "+.ads.example\ntracker.example\n")
 			if f.moreAds.Load() {
@@ -229,6 +235,7 @@ func (f *fixture) get(path string) (*http.Response, string) {
 
 const (
 	subscription = v1.SourceKind_SOURCE_KIND_SUBSCRIPTION
+	scripted     = v1.SourceKind_SOURCE_KIND_SCRIPT
 	nodes        = v1.SourceKind_SOURCE_KIND_NODES
 	manualSet    = v1.RuleSetKind_RULE_SET_KIND_MANUAL
 	remoteSet    = v1.RuleSetKind_RULE_SET_KIND_REMOTE
@@ -238,6 +245,7 @@ const (
 	failedState  = v1.SourceStatus_SOURCE_STATUS_ERROR
 	missingState = v1.SourceStatus_SOURCE_STATUS_MISSING
 	offState     = v1.SourceStatus_SOURCE_STATUS_DISABLED
+	untriedState = v1.SourceStatus_SOURCE_STATUS_UNTRIED
 )
 
 // offline reaches the test's own servers only, so that no test depends on
@@ -281,6 +289,10 @@ func (f *fixture) publish(id string, rev int64) *v1.VersionInfo {
 func (f *fixture) device(profile, name string) *v1.Device {
 	f.t.Helper()
 	return call(f, f.CreateDevice, &v1.CreateDeviceRequest{ProfileId: profile, Name: name}).Device
+}
+func (f *fixture) share(name string, sources ...*v1.SharedSource) *v1.Device {
+	f.t.Helper()
+	return call(f, f.CreateDevice, &v1.CreateDeviceRequest{Name: name, Sources: sources}).Device
 }
 
 // problems says what is wrong with the published version of a profile, and
@@ -582,7 +594,7 @@ rules: ['RULE-SET,广告,REJECT', 'MATCH,HK']
 	}
 
 	rotated := call(f, f.RotateDevice, &v1.RotateDeviceRequest{Id: device.Id}).Device
-	if resp, body := f.get(f.path(device)); resp.StatusCode != 404 || !strings.Contains(body, "配置链接无效") {
+	if resp, body := f.get(f.path(device)); resp.StatusCode != 404 || !strings.Contains(body, "链接无效") {
 		t.Errorf("old token after rotation: %d %s", resp.StatusCode, body)
 	}
 	if resp, _ := f.get(f.path(rotated)); resp.StatusCode != 200 {

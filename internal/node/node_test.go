@@ -309,7 +309,7 @@ func TestParse(t *testing.T) {
 	for _, s := range r.Skipped {
 		reasons = append(reasons, s.Text+": "+s.Reason)
 	}
-	if want := []string{"not a link: 不是分享链接", "foo://bar: 不支持 foo:// 链接"}; !slices.Equal(reasons, want) {
+	if want := []string{"not a link: 不是节点链接", "foo://bar: 不支持 foo:// 链接"}; !slices.Equal(reasons, want) {
 		t.Errorf("skipped %v, want %v", reasons, want)
 	}
 	// Lines for the app, which only say something about the subscription.
@@ -418,40 +418,39 @@ func TestSubscriptionsJoinNoNetwork(t *testing.T) {
 	}
 }
 
-// A script can give nodes any way there is, and what it says of them counts as
-// it is written.
-func TestParseScripted(t *testing.T) {
+// APIs and scripts give nodes as JSON, where a number counts as it is written.
+func TestParseJSON(t *testing.T) {
 	socks := Node{"name": "HK", "type": "socks5", "server": "hk.example", "port": 1080}
 	link := Node{"name": "US", "type": "trojan", "server": "us.example", "port": 443, "password": "x", "udp": true, "client-fingerprint": "chrome"}
 	for _, c := range []struct {
-		text string
-		want []Node
+		text   string
+		format Format
+		want   []Node
 	}{
-		{`[{"name":"HK","type":"socks5","server":"hk.example","port":1080}]`, []Node{socks}},
-		{`[{"name":"HK","type":"SOCKS5","server":"hk.example","port":"1080","disabled":true}]`, []Node{socks}},
-		{`{"name":"HK","type":"socks5","server":"hk.example","port":1080}`, []Node{socks}},
-		{`{"proxies":[{"name":"HK","type":"socks5","server":"hk.example","port":1080}]}`, []Node{socks}},
-		{"proxies:\n- {name: HK, type: socks5, server: hk.example, port: 1080}", []Node{socks}},
-		{`["trojan://x@us.example:443#US",null,{"name":"HK","type":"socks5","server":"hk.example","port":1080},"news"]`, []Node{link, socks}},
-		{base64.StdEncoding.EncodeToString([]byte("trojan://x@us.example:443#US\n")), []Node{link}},
-		{`[{"tag":"HK","type":"socks","server":"hk.example","server_port":1080}]`,
+		{`[{"name":"HK","type":"socks5","server":"hk.example","port":1080}]`, Clash, []Node{socks}},
+		{`[{"name":"HK","type":"SOCKS5","server":"hk.example","port":"1080","disabled":true}]`, Clash, []Node{socks}},
+		{`{"name":"HK","type":"socks5","server":"hk.example","port":1080}`, Clash, []Node{socks}},
+		{`{"proxies":[{"name":"HK","type":"socks5","server":"hk.example","port":1080}]}`, Clash, []Node{socks}},
+		{`["trojan://x@us.example:443#US",null,{"name":"HK","type":"socks5","server":"hk.example","port":1080},"news"]`, Clash, []Node{link, socks}},
+		{`["trojan://x@us.example:443#US"]`, Links, []Node{link}},
+		{`[{"tag":"HK","type":"socks","server":"hk.example","server_port":1080}]`, SingBox,
 			[]Node{{"name": "HK", "type": "socks5", "server": "hk.example", "port": 1080, "udp": true}}},
 		// JSON has what YAML does not, and more in its numbers than they say.
-		{`[{"name":"\ud83d\ufeff\u0091.","type":"http","server":"a.example","port":1,"username":10000000,"password":1.50,"more":10000000}]`,
+		{`[{"name":"\ud83d\ufeff\u0091.","type":"http","server":"a.example","port":1,"username":10000000,"password":1.50,"more":10000000}]`, Clash,
 			[]Node{{"name": "\ufffd\ufeff\u0091.", "type": "http", "server": "a.example", "port": 1, "username": "10000000", "password": "1.50", "more": 10000000}}},
-		{`[]`, nil},
+		{`[]`, Clash, nil},
 	} {
-		r, err := ParseScripted([]byte(c.text))
-		if err != nil || r.Format != Scripted || !slices.EqualFunc(r.Nodes, c.want, func(a, b Node) bool { return reflect.DeepEqual(a, b) }) {
-			t.Errorf("%s\n%v %v\nwant %v", c.text, r.Nodes, err, c.want)
+		r, err := Parse([]byte(c.text))
+		if err != nil || r.Format != c.format || !slices.EqualFunc(r.Nodes, c.want, func(a, b Node) bool { return reflect.DeepEqual(a, b) }) {
+			t.Errorf("%s\n%s %v %v\nwant %v", c.text, r.Format, r.Nodes, err, c.want)
 		}
 	}
-	for _, text := range []string{"", "<html></html>", `{"error": "none"}`, "5", "true"} {
-		if r, err := ParseScripted([]byte(text)); err == nil {
+	for _, text := range []string{`{"error": "none"}`, `{"type": "error"}`, "[", "5", "true"} {
+		if r, err := Parse([]byte(text)); err == nil {
 			t.Errorf("%q: %+v", text, r)
 		}
 	}
-	r, err := ParseScripted([]byte(`[{"name":"HK","type":"socks5"},{"type":"http","server":"a.example"},{"name":"home","type":"tailscale"},"ss://x"]`))
+	r, err := Parse([]byte(`[{"name":"HK","type":"socks5"},{"type":"http","server":"a.example"},{"name":"home","type":"tailscale"},"ss://x"]`))
 	if err != nil || len(r.Nodes) != 0 || len(r.Refused()) != 4 || r.Skipped[0].Name != "HK" || r.Skipped[0].Reason != "缺少服务器地址" || r.Skipped[1].Name != "a.example" {
 		t.Errorf("%+v %v", r, err)
 	}

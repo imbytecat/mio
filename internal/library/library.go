@@ -22,6 +22,7 @@ import (
 	"github.com/imbytecat/mio/internal/download"
 	"github.com/imbytecat/mio/internal/profile"
 	"github.com/imbytecat/mio/internal/ruleset"
+	"github.com/imbytecat/mio/internal/script"
 	"github.com/imbytecat/mio/internal/source"
 	"github.com/imbytecat/mio/internal/store"
 	"github.com/imbytecat/mio/internal/upstream"
@@ -139,29 +140,24 @@ func (s Shelf[T]) Add(spec T, wanted string) (*store.Entry[T], error) {
 // before call it by that. It may have to download what the new spec is for
 // before.
 func (s Shelf[T]) Update(ctx context.Context, id string, rev int64, spec T) (*store.Entry[T], error) {
-	was, err := s.keyOf(id)
+	old, err := s.Get(id)
 	if err != nil {
 		return nil, err
 	}
+	_, was := old.Spec.Keyed(free, "")
 	spec, key := spec.Keyed(free, was)
-	var follow func(draft []byte) []byte
+	var follow store.Follow
+	if now, ok := any(spec).(source.Spec); ok {
+		follow.Names = now.Renames(any(old.Spec).(source.Spec))
+	}
 	if key != was {
-		follow = func(draft []byte) []byte {
+		follow.Draft = func(draft []byte) []byte {
 			// One that cannot be read goes on with the key it has.
 			out, _ := profile.Rekey(draft, s.ref(id), was, key)
 			return out
 		}
 	}
 	return s.save(ctx, id, spec, func() (*store.Entry[T], error) { return s.Shelf.Update(id, rev, spec, follow) })
-}
-
-func (s Shelf[T]) keyOf(id string) (string, error) {
-	e, err := s.Get(id)
-	if err != nil {
-		return "", err
-	}
-	_, key := e.Spec.Keyed(free, "")
-	return key, nil
 }
 
 // free is for the key an entry has: nothing else has it.
@@ -172,10 +168,11 @@ func free(string) bool { return false }
 func (s Shelf[T]) Try(ctx context.Context, id string, rev int64, spec T) (T, error) {
 	was, taken := "", s.has
 	if id != "" {
-		var err error
-		if was, err = s.keyOf(id); err != nil {
+		old, err := s.Get(id)
+		if err != nil {
 			return spec, err
 		}
+		_, was = old.Spec.Keyed(free, "")
 		taken = free
 	}
 	spec, _ = spec.Keyed(taken, was)
@@ -218,10 +215,23 @@ func (s Shelf[T]) Delete(id string) error { return s.Shelf.Delete(id, profile.Us
 // profile with the entry would get no more updates.
 func (s Shelf[T]) fits(ctx context.Context, id string, spec T) error {
 	from := s.shows(id, spec)
-	if req, _ := spec.Download(); req.Off || len(from) == 0 {
+	req, _ := spec.Download()
+	if req.Script != "" {
+		if err := script.Check(req.Script); err != nil {
+			return err
+		}
+	}
+	if req.Off || len(from) == 0 {
 		return nil
 	}
 	now := s.fetcher.Load(from[0])
+	if now == nil && from[0].Draft() {
+		// Whoever writes a script gets to know what is wrong with it.
+		var err error
+		if now, err = s.fetcher.Fetch(ctx, from[0]); err != nil && !errors.As(err, new(*download.Junk)) {
+			return err
+		}
+	}
 	if len(from) > 1 {
 		// An entry whose copy will do goes on as before, whatever there is now.
 		var err error
@@ -262,7 +272,8 @@ func (s Shelf[T]) own(e *store.Entry[T]) (download.Request, bool) {
 // the better one first; none when that is written in Mio. An entry has a copy
 // of what comes from the same place, unless the last download brought nothing,
 // or nothing for the entry as it is: that takes one for the spec itself. Until
-// there is one, devices have the copy, wherever it is from.
+// there is one, devices have the copy, wherever it is from. A script that is
+// saved runs for its entry only.
 func (s Shelf[T]) shows(id string, spec T) []download.Request {
 	req, remote := spec.Download()
 	if !remote {
@@ -274,6 +285,8 @@ func (s Shelf[T]) shows(id string, spec T) []download.Request {
 		own := req
 		own.For = id
 		switch sn := s.fetcher.State(own); {
+		case req.Draft() && s.asks(id, req):
+			return []download.Request{own}
 		case sn == nil || sn.Fetched == 0:
 		case sn.Way == req.Way() && sn.Error == "":
 			return []download.Request{own}
@@ -304,7 +317,7 @@ func (s Shelf[T]) Refresh(ctx context.Context, e *store.Entry[T]) {
 
 // What a config says of providers is completed by why there is nothing.
 var (
-	errSlot          = errors.New("未选择订阅或节点") // see source.Slot
+	errSlot          = errors.New("未选择来源") // see source.Slot
 	errInlineSource  = errors.New("直接定义在配置中，请先移至节点库")
 	errInlineSet     = errors.New("直接定义在配置中，请先移至规则库")
 	errUnknownSource = errors.New("不在节点库中，可能已被删除")
@@ -366,14 +379,18 @@ func (l *Library) Import(ctx context.Context, url string, outside bool) ([]byte,
 	return l.fetcher.Get(ctx, url, outside)
 }
 
-// Users names the profiles that use each entry, by its ID: in the draft or in
-// the version devices get.
-func (l *Library) Users() (map[string][]string, error) {
+// Users names what uses each entry, by its ID: the profiles, in the draft or in
+// the version devices get, and the shares.
+func (l *Library) Users() (map[string]store.InUse, error) {
 	list, err := l.store.Profiles()
 	if err != nil {
 		return nil, err
 	}
-	out := map[string][]string{}
+	shares, err := l.store.Devices("")
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]store.InUse{}
 	for _, p := range list {
 		published := 0
 		if p.Published != nil {
@@ -393,7 +410,16 @@ func (l *Library) Users() (map[string][]string, error) {
 			return nil, err
 		}
 		for _, id := range uses {
-			out[id] = append(out[id], p.Name)
+			by := out[id]
+			by.Profiles = append(by.Profiles, p.Name)
+			out[id] = by
+		}
+	}
+	for _, d := range shares {
+		for _, shared := range d.Sources {
+			by := out[shared.ID]
+			by.Shares = append(by.Shares, d.Name)
+			out[shared.ID] = by
 		}
 	}
 	return out, nil

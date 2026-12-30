@@ -10,6 +10,7 @@ export function Fold({
   summary,
   set,
   forceOpen = false,
+  asked = 0,
   children,
   className,
 }: {
@@ -20,12 +21,19 @@ export function Fold({
   set?: ReactNode
   /** Shows what is wrong in it. */
   forceOpen?: boolean | undefined
+  /** How often someone was sent to it, which opens it each time. */
+  asked?: number
   children: ReactNode
   className?: string | undefined
 }) {
   const [open, setOpen] = useState(forceOpen)
   // It stays open once that is put right, for whoever is at work in it.
   if (forceOpen && !open) setOpen(true)
+  const [answered, setAnswered] = useState(0)
+  if (asked !== answered) {
+    setAnswered(asked)
+    setOpen(true)
+  }
   const fold = useRef<HTMLDivElement>(null)
   const pressed = useRef(false)
   // Whoever opens it wants to see what is in it, also at the end of a page.

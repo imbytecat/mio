@@ -89,38 +89,78 @@ func (l Shelf[T]) insert(db querier, id string, spec T) error {
 // Reorder puts the entries in the given order. Unknown IDs are ignored.
 func (l Shelf[T]) Reorder(ids []string) error { return l.store.reorder(l.table, ids) }
 
-// Update changes an entry only if nobody did since rev, and the drafts that
-// mention it along with it: follow gives what becomes of one, or nil when that
-// stays as it is. Without it, all do.
-func (l Shelf[T]) Update(id string, rev int64, spec T, follow func(draft []byte) []byte) (*Entry[T], error) {
+// Follow is how what mentions an entry changes along with it.
+type Follow struct {
+	// Draft gives what becomes of a draft, or nil when it stays as it is.
+	Draft func(draft []byte) []byte
+	// Names are the new names of nodes, by those they had.
+	Names map[string]string
+}
+
+// Update changes an entry only if nobody did since rev, and what mentions it
+// along with it.
+func (l Shelf[T]) Update(id string, rev int64, spec T, follow Follow) (*Entry[T], error) {
 	err := l.store.atomically(func(tx *sql.Tx) error {
-		if err := l.update(tx, id, rev, spec); err != nil || follow == nil {
+		if err := l.update(tx, id, rev, spec); err != nil {
 			return err
 		}
-		rows, err := tx.Query(`SELECT id, draft FROM profiles WHERE instr(draft, ?)`, id)
-		drafts, err := all(rows, err, func(row scanner) (p struct {
-			id   string
-			text []byte
-		}, err error) {
-			err = row.Scan(&p.id, &p.text)
-			return p, err
-		})
-		if err != nil {
-			return err
-		}
-		for _, p := range drafts {
-			if text := follow(p.text); text != nil {
-				if err := exec1(tx, `UPDATE profiles SET draft = ?, draft_rev = draft_rev + 1, updated = ? WHERE id = ?`, string(text), now(), p.id); err != nil {
-					return err
-				}
+		if follow.Draft != nil {
+			if err := changeAll(tx, `SELECT id, draft FROM profiles WHERE instr(draft, ?)`, id, follow.Draft, func(profile, draft string) error {
+				return exec1(tx, `UPDATE profiles SET draft = ?, draft_rev = draft_rev + 1, updated = ? WHERE id = ?`, draft, now(), profile)
+			}); err != nil {
+				return err
 			}
 		}
-		return nil
+		if len(follow.Names) == 0 {
+			return nil
+		}
+		// What others do not get goes on to stay with its owner.
+		return changeAll(tx, `SELECT id, sources FROM devices WHERE instr(sources, ?)`, id, func(sources []byte) []byte {
+			var list []SharedSource
+			if json.Unmarshal(sources, &list) != nil {
+				return nil
+			}
+			for _, shared := range list {
+				for i, name := range shared.Without {
+					if now, ok := follow.Names[name]; ok && shared.ID == id {
+						shared.Without[i] = now
+					}
+				}
+			}
+			out, _ := json.Marshal(list)
+			return out
+		}, func(device, sources string) error {
+			return exec1(tx, `UPDATE devices SET sources = ? WHERE id = ?`, sources, device)
+		})
 	})
 	if err != nil {
 		return nil, err
 	}
 	return l.Get(id)
+}
+
+// changeAll writes what change makes of the texts that find gives with their
+// IDs, but for those it gives nil for.
+func changeAll(tx *sql.Tx, find, what string, change func(text []byte) []byte, write func(id, text string) error) error {
+	rows, err := tx.Query(find, what)
+	list, err := all(rows, err, func(row scanner) (e struct {
+		id   string
+		text []byte
+	}, err error) {
+		err = row.Scan(&e.id, &e.text)
+		return e, err
+	})
+	if err != nil {
+		return err
+	}
+	for _, e := range list {
+		if text := change(e.text); text != nil {
+			if err := write(e.id, string(text)); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func (l Shelf[T]) update(db querier, id string, rev int64, spec T) error {
@@ -153,15 +193,23 @@ func (l Shelf[T]) write(db querier, spec T, query string, args ...any) error {
 	return exec1(db, query, append([]any{string(body)}, args...)...)
 }
 
-// InUse is the error for deleting an entry some profiles use, and names them.
-type InUse []string
+// InUse is the error for deleting an entry that is in use, and names the profiles
+// it is, and those it is shared with.
+type InUse struct{ Profiles, Shares []string }
 
 func (e InUse) Error() string {
-	return "“" + strings.Join(e, "”“") + "”正在使用，请先从中移除并发布"
+	var by []string
+	if len(e.Profiles) > 0 {
+		by = append(by, "“"+strings.Join(e.Profiles, "”“")+"”正在使用，请先从中移除并发布")
+	}
+	if len(e.Shares) > 0 {
+		by = append(by, "分享“"+strings.Join(e.Shares, "”“")+"”正在使用，请先从中移除")
+	}
+	return strings.Join(by, "；")
 }
 
-// Delete removes an entry unless a draft or a version devices get uses it. uses
-// reads which ones a config does.
+// Delete removes an entry unless a draft or a version devices get uses it, or
+// others get its nodes. uses reads which ones a config does.
 func (l Shelf[T]) Delete(id string, uses func(config []byte) []string) error {
 	return l.store.atomically(func(tx *sql.Tx) error {
 		// What does not mention it does not use it.
@@ -180,10 +228,14 @@ func (l Shelf[T]) Delete(id string, uses func(config []byte) []string) error {
 		var by InUse
 		for _, p := range profiles {
 			if slices.Contains(uses(p.draft), id) || slices.Contains(uses(p.served), id) {
-				by = append(by, p.name)
+				by.Profiles = append(by.Profiles, p.name)
 			}
 		}
-		if len(by) > 0 {
+		rows, err = tx.Query(`SELECT d.name FROM devices d, json_each(d.sources) s WHERE s.value ->> 'id' = ? ORDER BY d.created, d.rowid`, id)
+		if by.Shares, err = all(rows, err, scanText); err != nil {
+			return err
+		}
+		if len(by.Profiles)+len(by.Shares) > 0 {
 			return by
 		}
 		return exec1(tx, `DELETE FROM `+l.table+` WHERE id = ?`, id)

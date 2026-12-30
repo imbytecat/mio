@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
 	"net/url"
 	"slices"
 	"strings"
@@ -15,6 +14,7 @@ import (
 
 	v1 "github.com/imbytecat/mio/gen/mio/v1"
 	"github.com/imbytecat/mio/internal/auth"
+	"github.com/imbytecat/mio/internal/logs"
 	"github.com/imbytecat/mio/internal/node"
 	"github.com/imbytecat/mio/internal/profile"
 	"github.com/imbytecat/mio/internal/ruleset"
@@ -49,8 +49,10 @@ type entry struct {
 	Used    int64  `json:"used_bytes,omitempty"`
 	Total   int64  `json:"total_bytes,omitempty"`
 	Expires string `json:"expires_at,omitempty"`
-	// Users are the profiles that use it.
-	Users []string `json:"used_by,omitzero"`
+	// Users are the profiles that use it, and Shares are for others who get the
+	// nodes of a source.
+	Users  []string `json:"used_by,omitzero"`
+	Shares []string `json:"shared_with,omitempty"`
 }
 
 func entryOf(ref, id, name, kind string, changed int64, st *v1.SourceState, users []string) entry {
@@ -67,17 +69,18 @@ func entryOf(ref, id, name, kind string, changed int64, st *v1.SourceState, user
 
 const (
 	subscription = v1.SourceKind_SOURCE_KIND_SUBSCRIPTION
+	scripted     = v1.SourceKind_SOURCE_KIND_SCRIPT
 	ownNodes     = v1.SourceKind_SOURCE_KIND_NODES
 	remoteSet    = v1.RuleSetKind_RULE_SET_KIND_REMOTE
 	manualSet    = v1.RuleSetKind_RULE_SET_KIND_MANUAL
 )
 
+var sourceKinds = map[v1.SourceKind]source.Kind{subscription: source.Subscription, scripted: source.Script, ownNodes: source.Nodes}
+
 func sourceEntry(src *v1.Source) entry {
-	kind := source.Nodes
-	if src.Spec.Kind == subscription {
-		kind = source.Subscription
-	}
-	return entryOf(refTo(src.Id, source.Ref), src.Spec.Key, src.Spec.Name, string(kind), src.Updated, src.State, src.Users)
+	out := entryOf(refTo(src.Id, source.Ref), src.Spec.Key, src.Spec.Name, string(sourceKinds[src.Spec.Kind]), src.Updated, src.State, src.Users)
+	out.Shares = src.Shares
+	return out
 }
 
 func setEntry(set *v1.RuleSet) entry {
@@ -121,10 +124,14 @@ func (t *tools) known(ctx context.Context, key auth.MCPKey) (sources []*v1.Sourc
 		slices.DeleteFunc(lists.RuleSets, func(set *v1.RuleSet) bool { return hidden(set.Users) }), nil
 }
 
-// told is an entry without the names of profiles that a key cannot access.
+// told is an entry without the names of profiles and shares that a key cannot
+// access.
 func (t *tools) told(ctx context.Context, key auth.MCPKey, list ...entry) ([]entry, error) {
 	profiles, err := t.visible(ctx, key)
 	for i := range list {
+		if !t.shares() {
+			list[i].Shares = nil
+		}
 		list[i].Users = slices.DeleteFunc(slices.Clone(list[i].Users), func(name string) bool {
 			return !slices.ContainsFunc(profiles, func(p *v1.ProfileInfo) bool { return p.Name == name })
 		})
@@ -251,6 +258,7 @@ type entryContent struct {
 	// set.
 	Settings sourceSettings `json:"settings,omitzero"`
 	Hidden   []string       `json:"hidden_settings,omitempty"`
+	Script   string         `json:"script,omitempty"`
 	// Interval is that of a rule set.
 	Interval int32 `json:"interval,omitempty"`
 	// Matches is how many nodes, rules or categories the query finds.
@@ -314,9 +322,20 @@ func (t *tools) getEntry(ctx context.Context, key auth.MCPKey, in getEntryArg) (
 
 // preview reads what a source has, or would have.
 func (t *tools) preview(ctx context.Context, id string, spec *v1.SourceSpec) (*v1.PreviewSourceResponse, error) {
-	return settled(ctx, func(ctx context.Context) (*v1.PreviewSourceResponse, error) {
+	return settled(ctx, false, func(ctx context.Context) (*v1.PreviewSourceResponse, error) {
 		return t.sources.PreviewSource(ctx, &v1.PreviewSourceRequest{Id: id, Spec: spec})
 	})
+}
+
+// run has the script of a source find what that would have.
+func (t *tools) run(ctx context.Context, id string, spec *v1.SourceSpec) (*v1.ScriptRun, error) {
+	ran := false
+	reply, err := settled(ctx, true, func(ctx context.Context) (*v1.PreviewSourceResponse, error) {
+		req := &v1.PreviewSourceRequest{Id: id, Spec: spec, Run: !ran}
+		ran = true
+		return t.sources.PreviewSource(ctx, req)
+	})
+	return reply.GetScript(), err
 }
 
 // sourceContent tells what is in a source. One without a state is not saved.
@@ -331,7 +350,14 @@ func (t *tools) sourceContent(ctx context.Context, key auth.MCPKey, src *v1.Sour
 		}
 	}
 	out := entryContent{entry: sourceEntry(src), Matches: new(0)}
-	out.Settings, out.Hidden = settingsOf(src.Spec, t.access.Allows(auth.MCPPublish))
+	out.Settings, out.Hidden = settingsOf(src.Spec)
+	// There may be a password in a script, which is for those who get to see the
+	// ones of nodes.
+	if t.access.Allows(auth.MCPPublish) {
+		out.Script = src.Spec.Script
+	} else if src.Spec.Script != "" {
+		out.Hidden = append(out.Hidden, "script")
+	}
 	var own []node.Node
 	if src.Spec.Kind == ownNodes {
 		read, _ := node.ParseList(src.Spec.Nodes)
@@ -366,7 +392,7 @@ func (t *tools) sourceContent(ctx context.Context, key auth.MCPKey, src *v1.Sour
 
 // setContent tells what is in a rule set, as sourceContent does.
 func (t *tools) setContent(ctx context.Context, key auth.MCPKey, set *v1.RuleSet, query string, limit int) (entryContent, error) {
-	reply, err := settled(ctx, func(ctx context.Context) (*v1.PreviewRuleSetResponse, error) {
+	reply, err := settled(ctx, false, func(ctx context.Context) (*v1.PreviewRuleSetResponse, error) {
 		return t.sets.PreviewRuleSet(ctx, &v1.PreviewRuleSetRequest{Id: set.Id, Spec: set.Spec, Query: query})
 	})
 	if err != nil {
@@ -384,12 +410,13 @@ func (t *tools) setContent(ctx context.Context, key auth.MCPKey, set *v1.RuleSet
 	return out, err
 }
 
-// settled asks for something until it is downloaded, or it takes too long.
-func settled[T interface{ GetState() *v1.SourceState }](ctx context.Context, ask func(ctx context.Context) (T, error)) (T, error) {
+// settled asks for something until it is downloaded, or it takes too long. fresh
+// is for whoever wants what is downloaded in place of something else.
+func settled[T interface{ GetState() *v1.SourceState }](ctx context.Context, fresh bool, ask func(ctx context.Context) (T, error)) (T, error) {
 	late := time.After(waiting)
 	for {
 		reply, err := ask(ctx)
-		if err != nil || reply.GetState().GetStatus() != v1.SourceStatus_SOURCE_STATUS_PENDING {
+		if st := reply.GetState(); err != nil || st.GetStatus() != v1.SourceStatus_SOURCE_STATUS_PENDING && !(fresh && st.GetRefreshing()) {
 			return reply, err
 		}
 		select {
@@ -413,7 +440,10 @@ func (t *tools) creates() error {
 
 // changes refuses to change an entry that others use, or, unless that is of no
 // consequence to devices, one that they get already.
-func (t *tools) changes(ctx context.Context, key auth.MCPKey, id, name string, users []string, harmless bool) error {
+func (t *tools) changes(ctx context.Context, key auth.MCPKey, id, name string, users, shares []string, harmless bool) error {
+	if len(shares) > 0 && !harmless && !t.shares() {
+		return fmt.Errorf("“%s”的节点已分享给他人，修改将直接影响对方。该密钥无权管理分享，请用户在面板中修改", name)
+	}
 	list, err := t.visible(ctx, key)
 	if err != nil {
 		return err
@@ -445,9 +475,10 @@ type saveSourceArg struct {
 	Name     string         `json:"name,omitempty" jsonschema:"在面板中显示的名称，可使用中文，新建时必填"`
 	Off      *bool          `json:"disabled,omitempty" jsonschema:"true 停用来源，使用该来源的配置暂不包含其节点。false 重新启用"`
 	URL      string         `json:"url,omitempty" jsonschema:"订阅链接，仅支持公网地址"`
-	Settings sourceSettings `json:"settings,omitzero" jsonschema:"来源的设置，对使用该来源的所有配置生效。未填写的保持不变，null 表示移除。interval、proxy、header、script、variables 和 secrets 仅适用于订阅"`
-	Add      []string       `json:"add_nodes,omitempty" jsonschema:"要添加的自建节点，每项为分享链接或 YAML 格式的节点"`
-	Change   []nodeEdit     `json:"change_nodes,omitempty" jsonschema:"要修改的节点，无需提供未修改的参数，例如密码。订阅中的节点仅支持停用或重新启用"`
+	Script   string         `json:"script,omitempty" jsonschema:"获取节点的 JavaScript 脚本，格式见 mio_config_guide，仅可访问公网地址"`
+	Settings sourceSettings `json:"settings,omitzero" jsonschema:"来源的设置，对使用该来源的所有配置生效。未填写的保持不变，null 表示移除。interval 和 proxy 仅适用于订阅和脚本，header 仅适用于订阅，variables 和 secrets 仅适用于脚本"`
+	Add      []string       `json:"add_nodes,omitempty" jsonschema:"要添加的自建节点，每项为节点链接或 YAML 格式的节点"`
+	Change   []nodeEdit     `json:"change_nodes,omitempty" jsonschema:"要修改的节点，无需提供未修改的参数，例如密码。订阅和脚本的节点仅支持停用或重新启用"`
 	Remove   []string       `json:"remove_nodes,omitempty" jsonschema:"要删除的自建节点的名称。先删除后添加，因此可同时添加同名节点进行替换"`
 	Order    []string       `json:"node_order,omitempty" jsonschema:"置于最前的自建节点的名称，其余节点依次排在其后，顺序不变"`
 	previewArg
@@ -470,15 +501,27 @@ type savedEntry struct {
 
 type savedSource struct {
 	savedEntry
-	// Output is what a script writes on its console, for a dry run, and Missing
-	// the variables it asks for and does not get.
-	Output  string   `json:"script_output,omitempty"`
-	Missing []string `json:"missing_variables,omitempty"`
+	// Output is what a script writes on its console in a dry run, and Requests
+	// are those it sends. Missing are the variables it asks for and does not get.
+	Output   string          `json:"script_output,omitempty"`
+	Requests []scriptRequest `json:"script_requests,omitempty"`
+	Missing  []string        `json:"missing_variables,omitempty"`
+}
+
+// scriptRequest leaves out all of the address that may be secret.
+type scriptRequest struct {
+	Method string `json:"method"`
+	Origin string `json:"origin"`
+	Status int32  `json:"status,omitempty"`
+	Error  string `json:"error,omitempty"`
 }
 
 func (t *tools) saveSource(ctx context.Context, key auth.MCPKey, in saveSourceArg) (savedSource, error) {
 	var old *v1.Source
 	spec := &v1.SourceSpec{Kind: ownNodes}
+	if in.URL != "" && in.Script != "" {
+		return savedSource{}, errors.New("url 和 script 仅可填写一项")
+	}
 	if in.Ref != "" {
 		var err error
 		if old, err = t.source(ctx, key, in.Ref); err != nil {
@@ -489,23 +532,37 @@ func (t *tools) saveSource(ctx context.Context, key auth.MCPKey, in saveSourceAr
 		if err := t.creates(); err != nil {
 			return savedSource{}, err
 		}
-		if (in.URL == "") == (len(in.Add) == 0) {
-			return savedSource{}, errors.New("新建来源时，请在 url 和 add_nodes 中填写一项")
+		if (in.URL == "" && in.Script == "") == (len(in.Add) == 0) {
+			return savedSource{}, errors.New("新建来源时，请在 url、script 和 add_nodes 中填写一项")
 		}
 		if in.URL != "" {
+			spec.Kind = subscription
+		} else if in.Script != "" {
+			spec.Kind = scripted
+		}
+		if spec.Kind != ownNodes {
 			// What is left out is news from the service.
-			spec.Kind, spec.ExcludeFilter = subscription, node.Notices
+			spec.ExcludeFilter = node.Notices
 		}
 	}
 	if err := in.change(spec); err != nil {
 		return savedSource{}, err
 	}
-	if old != nil && spec.Script != old.Spec.Script && !t.access.Allows(auth.MCPPublish) {
-		// It sees the passwords that go into the nodes. Those are for whoever gets
-		// to see them in the files of devices.
-		return savedSource{}, errors.New("解析脚本可读取密码。该密钥没有发布权限，无法修改已有来源的解析脚本，请用户在面板中修改")
+	runs := spec.Kind == scripted && !proto.Equal(scriptOf(spec), scriptOf(old.GetSpec()))
+	if runs && !t.access.Allows(auth.MCPPublish) && hasSecrets(old.GetSpec()) {
+		// It can send them anywhere, and where to may be in a variable. They are for
+		// whoever gets to see the passwords in the files of devices.
+		return savedSource{}, errors.New("脚本可读取该来源的保密变量。该密钥没有发布权限，无法修改其脚本和变量，请用户在面板中修改")
 	}
-	if spec.Kind == subscription && len(in.Change) > 0 {
+	var ran *v1.ScriptRun
+	if runs && (in.DryRun || len(in.Change) > 0) {
+		var err error
+		if ran, err = t.run(ctx, old.GetId(), spec); err != nil {
+			return savedSource{}, err
+		}
+	}
+	// What a script says of a mistake tells more than that there are no nodes.
+	if spec.Kind != ownNodes && len(in.Change) > 0 && ran.GetError() == "" {
 		if err := t.switchNodes(ctx, old.GetId(), spec, in.Change); err != nil {
 			return savedSource{}, err
 		}
@@ -514,37 +571,26 @@ func (t *tools) saveSource(ctx context.Context, key auth.MCPKey, in saveSourceAr
 		if proto.Equal(spec, old.Spec) {
 			return savedSource{}, errUnchanged
 		}
-		if err := t.changes(ctx, key, old.Id, old.Spec.Name, old.Users, in.DryRun || proto.Equal(nodesOf(spec), nodesOf(old.Spec))); err != nil {
+		if err := t.changes(ctx, key, old.Id, old.Spec.Name, old.Users, old.Shares, in.DryRun || proto.Equal(nodesOf(spec), nodesOf(old.Spec))); err != nil {
 			return savedSource{}, err
 		}
 	}
-	var out savedSource
-	ran, err := t.runScript(ctx, old, spec)
-	if err != nil {
-		return savedSource{}, err
-	}
-	for _, name := range ran.GetVariables() {
-		if spec.Variables[name].GetValue() == "" {
-			out.Missing = append(out.Missing, name)
-		}
-	}
-	src, err := t.putSource(ctx, old, spec, in.DryRun)
-	if err != nil && in.DryRun && ran.GetError() != "" {
-		// What the script says tells more than that there can be no such source.
-		src, err = &v1.Source{Spec: spec}, nil
-	}
-	if err != nil {
-		return savedSource{}, err
-	}
 	if in.DryRun {
-		if old == nil || t.access.Allows(auth.MCPPublish) {
-			out.Output = ran.GetConsole()
-		}
-		out.entryContent, err = t.sourceContent(ctx, key, &v1.Source{Id: old.GetId(), Spec: src.Spec, Updated: old.GetUpdated(), Users: old.GetUsers()}, "", usualItems)
-		return out, err
+		return t.trySource(ctx, key, old, spec, ran, in.Script != "")
 	}
-	if in.URL != "" || in.Settings.Proxy.set || in.Settings.Header.set {
-		// It comes another way than before, so there is something to wait for.
+	src, err := t.putSource(ctx, old, spec, false)
+	if err != nil {
+		return savedSource{}, err
+	}
+	var out savedSource
+	if runs {
+		reply, err := t.preview(ctx, src.Id, src.Spec)
+		if err != nil {
+			return savedSource{}, err
+		}
+		out.Missing = missing(reply.Script, spec)
+	}
+	if src.State.Refreshing || src.State.Status == v1.SourceStatus_SOURCE_STATUS_PENDING {
 		reply, err := t.sources.RefreshSource(ctx, &v1.RefreshSourceRequest{Id: src.Id})
 		if err != nil {
 			return savedSource{}, err
@@ -556,30 +602,73 @@ func (t *tools) saveSource(ctx context.Context, key auth.MCPKey, in saveSourceAr
 	return out, err
 }
 
-// runScript has the script of a source find the nodes there would be, unless that
-// is nothing new.
-func (t *tools) runScript(ctx context.Context, old *v1.Source, spec *v1.SourceSpec) (*v1.ScriptRun, error) {
-	if spec.Script == "" || old != nil && proto.Equal(nodesOf(spec), nodesOf(old.Spec)) {
-		return nil, nil
+// trySource tells what a source would be, after its script ran. known says that
+// an agent brought that along: what others do may be secret.
+func (t *tools) trySource(ctx context.Context, key auth.MCPKey, old *v1.Source, spec *v1.SourceSpec, ran *v1.ScriptRun, known bool) (savedSource, error) {
+	out := savedSource{Missing: missing(ran, spec)}
+	if known || t.access.Allows(auth.MCPPublish) {
+		out.Output = ran.GetConsole()
+		out.Requests = mapSlice(ran.GetRequests(), func(r *v1.ScriptRequest) scriptRequest {
+			return scriptRequest{r.Method, logs.Origin(r.Url), r.Status, r.Error}
+		})
 	}
-	reply, err := t.preview(ctx, old.GetId(), spec)
-	return reply.GetScript(), err
+	src := &v1.Source{Spec: spec}
+	if ran.GetError() == "" {
+		var err error
+		if src, err = t.putSource(ctx, old, spec, true); err != nil {
+			return savedSource{}, err
+		}
+	}
+	src = &v1.Source{Id: old.GetId(), Spec: src.Spec, Updated: old.GetUpdated(), Users: old.GetUsers(), Shares: old.GetShares()}
+	var err error
+	if out.entryContent, err = t.sourceContent(ctx, key, src, "", usualItems); known {
+		out.Script = ""
+	}
+	return out, err
 }
 
-// switchNodes has a subscription do without some of its nodes, or with them
-// again. That is all there is to change about them.
+// missing are the variables that a script asked for, and that have no value.
+func missing(ran *v1.ScriptRun, spec *v1.SourceSpec) (out []string) {
+	for _, name := range ran.GetVariables() {
+		if spec.Variables[name].GetValue() == "" {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
+// scriptOf is a source with nothing but what its script goes by.
+func scriptOf(spec *v1.SourceSpec) *v1.SourceSpec {
+	out := &v1.SourceSpec{Script: spec.GetScript(), Variables: map[string]*v1.Variable{}}
+	for name, v := range spec.GetVariables() {
+		out.Variables[name] = &v1.Variable{Value: v.Value}
+	}
+	return out
+}
+
+func hasSecrets(spec *v1.SourceSpec) bool {
+	for _, v := range spec.GetVariables() {
+		if v.Secret {
+			return true
+		}
+	}
+	return false
+}
+
+// switchNodes has a source do without some of its nodes, or with them again.
+// That is all there is to change about those that are not written by hand.
 func (t *tools) switchNodes(ctx context.Context, id string, spec *v1.SourceSpec, edits []nodeEdit) error {
 	has, err := t.preview(ctx, id, spec)
 	if err != nil {
 		return err
 	}
 	if len(has.Nodes) == 0 {
-		return fmt.Errorf("“%s”尚未下载成功，暂时无法停用其中的节点", spec.Name)
+		return fmt.Errorf("“%s”尚未获取到节点，暂时无法停用其中的节点", spec.Name)
 	}
 	for _, e := range edits {
 		off, ok := e.switches()
 		if !ok {
-			return fmt.Errorf("“%s”是订阅，其中的节点仅支持停用或重新启用，例如 {disabled: true}。如需统一修改名称和参数，请使用 settings 中的 override", spec.Name)
+			return fmt.Errorf("“%s”不是自建节点，其中的节点仅支持停用或重新启用，例如 {disabled: true}。如需统一修改名称和参数，请使用 settings 中的 override", spec.Name)
 		}
 		i := slices.IndexFunc(has.Nodes, func(p *v1.PreviewNode) bool { return originalName(p.Node) == e.Name })
 		if i < 0 {
@@ -607,13 +696,23 @@ func originalName(n *v1.Node) string { return cmp.Or(n.Original, n.Name) }
 // change gives a source what an agent wants of it.
 func (in saveSourceArg) change(spec *v1.SourceSpec) error {
 	name := cmp.Or(spec.Name, in.Name)
+	switch own := spec.Kind == ownNodes; {
+	case own && (in.URL != "" || in.Script != ""):
+		return fmt.Errorf("“%s”是自建节点，不支持 url 和 script", name)
+	case own && in.Settings.downloads():
+		return fmt.Errorf("“%s”是自建节点，不支持 interval、proxy、header、variables 和 secrets 设置", name)
+	case !own && len(in.Add)+len(in.Remove)+len(in.Order) > 0:
+		return fmt.Errorf("“%s”不是自建节点，不支持添加、删除或移动其中的节点。可通过 change_nodes 停用节点，或新建自建节点", name)
+	case in.URL != "":
+		spec.Kind = subscription
+	case in.Script != "":
+		spec.Kind, spec.Script = scripted, in.Script
+	}
 	switch {
-	case spec.Kind == ownNodes && in.URL != "":
-		return fmt.Errorf("“%s”是自建节点，没有订阅链接", name)
-	case spec.Kind == ownNodes && in.Settings.downloads():
-		return fmt.Errorf("“%s”是自建节点，无需下载，不支持 interval、proxy、header、script、variables 和 secrets 设置", name)
-	case spec.Kind == subscription && len(in.Add)+len(in.Remove)+len(in.Order) > 0:
-		return fmt.Errorf("“%s”是订阅，不支持添加、删除或移动其中的节点。可通过 change_nodes 停用节点，或新建自建节点", name)
+	case spec.Kind == scripted && in.Settings.Header.set:
+		return fmt.Errorf("“%s”是脚本，请在脚本中设置请求头", name)
+	case spec.Kind == subscription && (in.Settings.Variables.set || in.Settings.Secrets.set):
+		return fmt.Errorf("“%s”是订阅，不支持 variables 和 secrets 设置", name)
 	}
 	spec.Key, spec.Name = cmp.Or(in.ID, spec.Key), cmp.Or(in.Name, spec.Name)
 	if in.Off != nil {
@@ -623,11 +722,10 @@ func (in saveSourceArg) change(spec *v1.SourceSpec) error {
 		if hostOf(in.URL) != hostOf(spec.Url) {
 			// They may have a password for the other one.
 			spec.Header = nil
-			maps.DeleteFunc(spec.Variables, func(_ string, v *v1.Variable) bool { return v.Secret })
 		}
 		spec.Url = in.URL
 	}
-	if err := in.Settings.change(spec); err != nil || spec.Kind == subscription {
+	if err := in.Settings.change(spec); err != nil || spec.Kind != ownNodes {
 		return err
 	}
 	to := node.Changes{Without: in.Remove, Edits: mapSlice(in.Change, func(e nodeEdit) node.Edit { return node.Edit(e) }), Order: in.Order}
@@ -722,7 +820,7 @@ func (t *tools) saveRuleSet(ctx context.Context, key auth.MCPKey, in saveSetArg)
 		if proto.Equal(spec, old.Spec) {
 			return savedEntry{}, errUnchanged
 		}
-		if err := t.changes(ctx, key, old.Id, old.Spec.Name, old.Users, in.DryRun || proto.Equal(rulesOf(spec), rulesOf(old.Spec))); err != nil {
+		if err := t.changes(ctx, key, old.Id, old.Spec.Name, old.Users, nil, in.DryRun || proto.Equal(rulesOf(spec), rulesOf(old.Spec))); err != nil {
 			return savedEntry{}, err
 		}
 	}
@@ -824,6 +922,9 @@ func (t *tools) deleteEntry(ctx context.Context, key auth.MCPKey, in refArg) (de
 		return deleted{}, err
 	}
 	if src != nil {
+		if len(src.Shares) > 0 && !t.shares() {
+			return deleted{}, fmt.Errorf("“%s”的节点已分享给他人，无法删除", src.Spec.Name)
+		}
 		_, err = t.sources.DeleteSource(ctx, &v1.DeleteSourceRequest{Id: src.Id})
 		return deleted{src.Spec.Name}, err
 	}

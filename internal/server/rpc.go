@@ -14,10 +14,10 @@ import (
 	v1 "github.com/imbytecat/mio/gen/mio/v1"
 	rpc "github.com/imbytecat/mio/gen/mio/v1/miov1connect"
 	"github.com/imbytecat/mio/internal/auth"
+	"github.com/imbytecat/mio/internal/download"
 	"github.com/imbytecat/mio/internal/library"
 	"github.com/imbytecat/mio/internal/logs"
 	"github.com/imbytecat/mio/internal/node"
-	"github.com/imbytecat/mio/internal/script"
 	"github.com/imbytecat/mio/internal/source"
 	"github.com/imbytecat/mio/internal/store"
 	"github.com/imbytecat/mio/internal/update"
@@ -146,7 +146,7 @@ func invalid(err error) *connect.Error {
 	if none := (*source.NoneLeft)(nil); errors.As(err, &none) {
 		return withDetail(connect.CodeInvalidArgument, err.Error(), &v1.InvalidRule{Key: none.Key})
 	}
-	if bad := (*script.Error)(nil); errors.As(err, &bad) {
+	if bad := (*download.ScriptError)(nil); errors.As(err, &bad) {
 		return withDetail(connect.CodeInvalidArgument, err.Error(), &v1.InvalidScript{Line: int32(bad.Line)})
 	}
 	return connect.NewError(connect.CodeInvalidArgument, err.Error())

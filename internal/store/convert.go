@@ -120,6 +120,47 @@ UPDATE sources SET spec = json_set(json_remove(spec, '$.params'), '$.variables',
   SELECT json_group_object(key, json_object('value', value, 'secret', json('true'))) FROM json_each(spec, '$.params')
 ))) WHERE spec -> '$.params' IS NOT NULL;
 `),
+	// Scripts fetch what they need themselves. A device can be someone else's, who
+	// gets nodes of the library instead of a config, and can be switched off.
+	func(tx *sql.Tx) error {
+		if err := scriptsFetch(tx); err != nil {
+			return err
+		}
+		return statements(`
+ALTER TABLE visits RENAME TO visits_before;
+ALTER TABLE devices RENAME TO devices_before;
+CREATE TABLE devices(
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  token TEXT UNIQUE NOT NULL,
+  profile TEXT REFERENCES profiles(id) ON DELETE CASCADE,
+  sources TEXT,
+  disabled INTEGER NOT NULL DEFAULT 0,
+  created INTEGER NOT NULL,
+  last_used INTEGER NOT NULL DEFAULT 0,
+  uses INTEGER NOT NULL DEFAULT 0,
+  CHECK ((profile IS NULL) <> (sources IS NULL))
+);
+CREATE TABLE visits(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  device TEXT NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
+  at INTEGER NOT NULL,
+  ip TEXT NOT NULL,
+  agent TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  name TEXT NOT NULL,
+  version INTEGER NOT NULL DEFAULT 0,
+  error TEXT NOT NULL DEFAULT ''
+);
+INSERT INTO devices(id, name, token, profile, created, last_used, uses)
+  SELECT id, name, token, profile, created, last_used, uses FROM devices_before ORDER BY rowid;
+INSERT INTO visits(id, device, at, ip, agent, kind, name, version, error)
+  SELECT id, device, at, ip, agent, kind, name, version, error FROM visits_before ORDER BY id;
+DROP TABLE visits_before;
+DROP TABLE devices_before;
+CREATE INDEX visits_device ON visits(device, id);
+`)(tx)
+	},
 }
 
 func statements(text string) func(*sql.Tx) error {

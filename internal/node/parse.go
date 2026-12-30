@@ -22,8 +22,8 @@ import (
 type Format string
 
 const (
-	// Clash is a Clash or Mihomo YAML document with `proxies`; pasted, also
-	// a list of proxies or a single one.
+	// Clash is a Clash or Mihomo YAML document with `proxies`; pasted or as
+	// JSON, also a list of proxies or a single one.
 	Clash Format = "clash"
 	// Links is share links (vmess://, ss://, …), one per line, optionally
 	// Base64 encoded as a whole.
@@ -40,8 +40,6 @@ const (
 	QuanX Format = "quanx"
 	// WireGuard is a config of WireGuard's own apps.
 	WireGuard Format = "wireguard"
-	// Scripted is what a script made of something else, see package script.
-	Scripted Format = "scripted"
 )
 
 // Label is what people call a format.
@@ -63,8 +61,6 @@ func (f Format) Label() string {
 		return "Quantumult X"
 	case WireGuard:
 		return "WireGuard"
-	case Scripted:
-		return "解析脚本"
 	}
 	return string(f)
 }
@@ -180,6 +176,10 @@ func sizeOf(v any) int {
 // where others may reach it, or go through it.
 const memberships = "tailscale easytier zerotier"
 
+// Personal are the types of nodes that are nothing for others, as exclude-type
+// has them: they make a device a part of a network, or lead to no server.
+const Personal = "tailscale|easytier|zerotier|direct|dns|reject|rematch"
+
 // Parse reads a subscription in any supported format.
 func Parse(body []byte) (Result, error) {
 	r, err := parse(body)
@@ -216,6 +216,9 @@ func parse(body []byte) (Result, error) {
 	if r, ok := parseStructured(text); ok {
 		return r, nil
 	}
+	if r, ok := parseJSONList(text); ok {
+		return r, nil
+	}
 	root := yamlRoot(text)
 	config := root != nil && root.Kind == yaml.MappingNode
 	if config {
@@ -233,40 +236,26 @@ func parse(body []byte) (Result, error) {
 	return Result{}, errors.New("无法识别订阅的格式")
 }
 
-// ParseScripted reads what a script gives for a subscription: a list of nodes,
-// each a mapping or a share link, a single node, or what Parse reads.
-func ParseScripted(body []byte) (Result, error) {
-	r, err := parseScripted(clean(string(body)))
-	r.Format = Scripted
-	r.admit()
-	return r, err
-}
-
-func parseScripted(text string) (Result, error) {
-	if tooMuch(text) {
-		return Result{}, tree.ErrTooMuch
-	}
-	if r, ok := parseJSON(text); ok {
-		return r, nil
+// parseJSONList reads a list of nodes, each a mapping or a link, or a single one,
+// which is what APIs and scripts give. JSON has texts that YAML does not.
+func parseJSONList(body string) (Result, bool) {
+	if body[0] != '[' && body[0] != '{' {
+		return Result{}, false
 	}
 	var v, more any
-	in := json.NewDecoder(strings.NewReader(text))
+	in := json.NewDecoder(strings.NewReader(body))
 	in.UseNumber()
-	if in.Decode(&v) == nil && in.Decode(&more) == io.EOF {
-		list, isList := v.([]any)
-		if m, _ := v.(map[string]any); m["type"] != nil {
-			list, isList = []any{m}, true
-		}
-		if isList {
-			return fromJSON(list), nil
-		}
+	if in.Decode(&v) != nil || in.Decode(&more) != io.EOF {
+		return Result{}, false
 	}
-	return parse([]byte(text))
-}
-
-// fromJSON reads a list of mappings and links.
-func fromJSON(list []any) Result {
-	var r Result
+	list, ok := v.([]any)
+	if m, _ := v.(map[string]any); m["type"] != nil && (m["name"] != nil || m["server"] != nil) {
+		list, ok = []any{m}, true
+	}
+	r := Result{Format: Clash, Nodes: []Node{}}
+	if len(list) > 0 && !slices.ContainsFunc(list, func(item any) bool { _, isLink := item.(string); return !isLink }) {
+		r.Format = Links
+	}
 	for _, item := range list {
 		switch x := item.(type) {
 		case string:
@@ -280,7 +269,7 @@ func fromJSON(list []any) Result {
 			r.skip(0, "", notNode)
 		}
 	}
-	return r
+	return r, ok
 }
 
 // jsonValue is a value out of JSON as one of YAML is read: its numbers are known
@@ -390,13 +379,13 @@ func listed(text string) string {
 }
 
 // notNodes are the reasons that say nothing about a node.
-var notNodes = []string{notNode, notLine, notShared, notProxy}
+var notNodes = []string{notNode, notLine, notLink, notProxy}
 
 const (
-	notNode   = "不是节点"
-	notLine   = "无法识别"
-	notShared = "不是分享链接"
-	notProxy  = "这是网址，不是节点链接"
+	notNode  = "不是节点"
+	notLine  = "无法识别"
+	notLink  = "不是节点链接"
+	notProxy = "这是网址，不是节点链接"
 )
 
 // tooMuch tells whether there is more in a text than Mio reads, whatever it is

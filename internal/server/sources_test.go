@@ -109,7 +109,7 @@ func TestSourceLibrary(t *testing.T) {
 		t.Errorf("%v: %v", bad, err)
 	}
 	regions := call(f, f.ListRegions, &v1.ListRegionsRequest{})
-	if len(regions.Regions) < 40 || regions.Regions[0].Code != "HK" || regions.Regions[0].Name != "香港" || regions.Regions[0].Flag != "🇭🇰" || regions.Notices == "" {
+	if len(regions.Regions) < 40 || regions.Regions[0].Code != "HK" || regions.Regions[0].Name != "香港" || regions.Regions[0].Flag != "🇭🇰" || regions.Notices == "" || !strings.Contains(regions.Personal, "tailscale") {
 		t.Errorf("regions: %v", regions)
 	}
 	p := f.template("家里", "blank").Info
@@ -193,13 +193,13 @@ rules:
 	// A shared profile waits for sources of this library, downloading nothing.
 	slot := strings.Replace(text, source.Ref(set.Id), source.Slot, 1)
 	draft = f.draft(p.Id, draft.Rev, slot)
-	if d := draft.Inspection.Diagnostics; !hasDiagnostic(d, v1.Severity_SEVERITY_ERROR, "来源“家”未选择订阅或节点") || errorsIn(d) != 1 {
+	if d := draft.Inspection.Diagnostics; !hasDiagnostic(d, v1.Severity_SEVERITY_ERROR, "“家”未选择来源") || errorsIn(d) != 1 {
 		t.Errorf("slot: %+v", d)
 	}
-	if st := draft.Inspection.Providers["家"]; st.Status != missingState || st.Error != "未选择订阅或节点" {
+	if st := draft.Inspection.Providers["家"]; st.Status != missingState || st.Error != "未选择来源" {
 		t.Errorf("slot state: %+v", st)
 	}
-	if err := fail(f, f.Compile, &v1.CompileRequest{Text: slot}, connect.CodeInvalidArgument); !strings.Contains(err.Message(), "来源“家”未选择订阅或节点") {
+	if err := fail(f, f.Compile, &v1.CompileRequest{Text: slot}, connect.CodeInvalidArgument); !strings.Contains(err.Message(), "“家”未选择来源") {
 		t.Errorf("compiled a slot: %v", err)
 	}
 	fail(f, f.Publish, &v1.PublishRequest{Id: p.Id, Rev: draft.Rev}, connect.CodeFailedPrecondition)
@@ -420,48 +420,80 @@ func TestSubscriptionProblems(t *testing.T) {
 	}
 }
 
-// A script makes nodes of a page. The panel tells whoever writes it what comes of
+// A script gets nodes from a page. The panel tells whoever writes it what comes of
 // it, or else what is wrong and where.
 func TestScripts(t *testing.T) {
 	f := newFixture(t)
 	f.login()
-	spec := &v1.SourceSpec{Name: "VPN", Kind: subscription, Url: publicName + "/servers"}
-	look := func() *v1.PreviewSourceResponse {
+	spec := &v1.SourceSpec{Name: "VPN", Kind: scripted, Script: findServers}
+	id := ""
+	look := func(run bool) *v1.PreviewSourceResponse {
 		t.Helper()
-		for deadline := time.Now().Add(time.Minute); ; time.Sleep(10 * time.Millisecond) {
-			if v := call(f, f.PreviewSource, &v1.PreviewSourceRequest{Spec: spec}); v.State.Status != v1.SourceStatus_SOURCE_STATUS_PENDING || time.Now().After(deadline) {
-				return v
-			}
+		v := call(f, f.PreviewSource, &v1.PreviewSourceRequest{Id: id, Spec: spec, Run: run})
+		for deadline := time.Now().Add(time.Minute); (v.State.Status == v1.SourceStatus_SOURCE_STATUS_PENDING || v.State.Refreshing) && time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+			v = call(f, f.PreviewSource, &v1.PreviewSourceRequest{Id: id, Spec: spec})
 		}
+		return v
 	}
-	if v := look(); v.State.Status != failedState || !strings.Contains(v.State.Error, "网页") || v.Script != nil {
-		t.Errorf("a page: %v", v)
+	content := func(request int32) *v1.GetSourceContentResponse {
+		return call(f, f.GetSourceContent, &v1.GetSourceContentRequest{Id: id, Spec: spec, Request: request})
 	}
+	if v := look(false); v.State.Status != untriedState || v.State.Error != "" || v.Script != nil || content(0).Text != "" || f.hits.Load() > 0 {
+		t.Errorf("nobody ran it: %v", v)
+	}
+	page := &v1.ScriptRequest{Method: "GET", Url: publicName + "/servers", Status: 200}
 	broken := strings.Replace(findServers, "return nodes", "return nodes.sorted()", 1)
 	for code, want := range map[string]*v1.ScriptRun{
-		"function main() {\n  return [\n}": {Error: "解析脚本第 3 行：SyntaxError: ", Line: 3},
-		"const main = 1":                   {Error: "解析脚本缺少 main 函数"},
-		broken:                             {Error: "解析脚本第 8 行：TypeError: ", Line: 8, Console: "2 undefined\n", Variables: []string{"username", "password"}},
-		"function main() { return [] }":    {Error: "解析脚本未返回节点"},
+		"function main() {\n  return [\n}": {Error: "脚本第 3 行：SyntaxError: ", Line: 3},
+		"const main = 1":                   {Error: "脚本缺少 main 函数"},
+		broken:                             {Error: "脚本第 9 行：TypeError: ", Line: 9, Console: "2 undefined\n", Variables: []string{"username", "password"}, Requests: []*v1.ScriptRequest{page}},
+		"function main() { return [] }":    {Error: "脚本未返回节点"},
 	} {
 		spec.Script = code
-		v := look()
-		if said := v.Script; said == nil || v.State.Status != failedState || v.State.Error != said.Error || !strings.HasPrefix(said.Error, want.Error) ||
-			said.Line != want.Line || said.Console != want.Console || !slices.Equal(said.Variables, want.Variables) {
-			t.Errorf("%s\ngot %v, want %v", code, v, want)
+		v := look(true)
+		said := v.Script
+		if said == nil || v.State.Status != failedState || v.State.Error != said.Error || !strings.HasPrefix(said.Error, want.Error) {
+			t.Fatalf("%s\ngot %v, want %v", code, v, want)
 		}
-		if err := fail(f, f.CreateSource, &v1.CreateSourceRequest{Spec: spec}, connect.CodeInvalidArgument); err.Message() != v.Script.GetError() || detail[*v1.InvalidScript](t, err).Line != want.Line {
+		if err := fail(f, f.CreateSource, &v1.CreateSourceRequest{Spec: spec}, connect.CodeInvalidArgument); err.Message() != said.Error || detail[*v1.InvalidScript](t, err).Line != want.Line {
 			t.Errorf("saved %s\n%v", code, err)
 		}
+		if said.Error = want.Error; !proto.Equal(said, want) {
+			t.Errorf("%s\ngot %v, want %v", code, said, want)
+		}
 	}
+	spec.Script = ""
+	fail(f, f.PreviewSource, &v1.PreviewSourceRequest{Spec: spec, Run: true}, connect.CodeInvalidArgument)
+	// What does not come now may do so some other time.
+	spec.Script = "async function main() {\n  await fetch('" + publicName + "/nothing')\n  return []\n}"
+	if v := look(true); v.State.Status != failedState || !v.Script.Temporary || !strings.Contains(v.Script.Error, "HTTP 404") {
+		t.Errorf("a page that is gone: %v", v)
+	}
+	call(f, f.DeleteSource, &v1.DeleteSourceRequest{Id: f.source(spec).Id})
+
+	// More than one answer, of which there can be more than anyone looks at.
+	spec.Script = "async function main() {\n  await fetch('" + publicName + "/long')\n  await fetch('" + publicName + "/nothing')\n  return ['trojan://x@a.example:443#a']\n}"
+	if v := look(true); v.State.Count != 1 || v.State.Format != "节点链接" || len(v.Script.Requests) != 2 || v.Script.Requests[1].Status != 404 || v.Script.Requests[1].Error != "" {
+		t.Errorf("two requests: %v", v)
+	}
+	if got := content(0); !got.Cut || !strings.HasPrefix(longPage, strings.TrimSuffix(got.Text, "\ufffd")) || len(got.Text) < 1_000_000 {
+		t.Errorf("%d bytes of a long page", len(got.Text))
+	}
+	if got := content(1); got.Cut || got.Text != "404 page not found\n" || content(2).Text != "" || content(-1).Text != "" {
+		t.Errorf("the other answers: %q", got.Text)
+	}
+
 	spec.Script = findServers
 	spec.Variables = map[string]*v1.Variable{"username": {Value: "me"}, "password": {Value: "secret", Secret: true}, "unused": {Secret: true}}
-	if v := look(); v.State.Status != ready || v.State.Count != 2 || v.State.Format != "解析脚本" || !proto.Equal(v.Script, &v1.ScriptRun{Console: "2 me\n", Variables: []string{"username", "password"}}) {
+	did := &v1.ScriptRun{Console: "2 me\n", Variables: []string{"username", "password"}, Requests: []*v1.ScriptRequest{page}}
+	if v := look(true); v.State.Status != ready || v.State.Count != 2 || !proto.Equal(v.Script, did) || content(0).Text != serversPage {
 		t.Errorf("a script: %v", v)
 	}
+	hits := f.hits.Load()
 	src := f.source(spec)
 	delete(spec.Variables, "unused")
-	if src.State.Status != ready || src.State.Count != 2 || src.Spec.Script != findServers || !proto.Equal(&v1.SourceSpec{Variables: src.Spec.Variables}, &v1.SourceSpec{Variables: spec.Variables}) {
+	if src.State.Status != ready || src.State.Count != 2 || src.Spec.Script != findServers || f.hits.Load() != hits ||
+		!proto.Equal(&v1.SourceSpec{Variables: src.Spec.Variables}, &v1.SourceSpec{Variables: spec.Variables}) {
 		t.Errorf("saved: %v", src)
 	}
 
@@ -478,17 +510,42 @@ func TestScripts(t *testing.T) {
 		}
 	}
 	served("secret")
-	// It takes no download to find other nodes in what there is.
-	hits := f.hits.Load()
-	src.Spec.Variables["password"].Value = "other"
-	src = call(f, f.UpdateSource, &v1.UpdateSourceRequest{Id: src.Id, Rev: src.Rev, Spec: src.Spec}).Source
+	update := func() (*v1.UpdateSourceResponse, error) {
+		return f.UpdateSource(t.Context(), &v1.UpdateSourceRequest{Id: src.Id, Rev: src.Rev, Spec: spec})
+	}
+	save := func() {
+		t.Helper()
+		saved, err := update()
+		if err != nil {
+			t.Fatal(err)
+		}
+		src = saved.Source
+	}
+	id, spec.Variables["password"].Value = src.Id, "other"
+	save()
 	served("other")
-	src.Spec.Script = broken
-	fail(f, f.UpdateSource, &v1.UpdateSourceRequest{Id: src.Id, Rev: src.Rev, Spec: src.Spec}, connect.CodeInvalidArgument)
+	spec.Script = broken
+	if _, err := update(); connect.CodeOf(err) != connect.CodeInvalidArgument {
+		t.Errorf("a script that fails was saved: %v", err)
+	}
 	served("other")
+	// A name is changed without running the script.
+	hits, spec.Script, spec.Name = f.hits.Load(), findServers, "另一个"
+	save()
 	if now := f.hits.Load(); now != hits {
 		t.Errorf("%d more downloads", now-hits)
 	}
+
+	// What was a subscription can turn out to need a script, but nodes written by
+	// hand are none.
+	other := f.source(&v1.SourceSpec{Name: "网页", Kind: subscription, Url: publicName + "/servers"})
+	turned := proto.CloneOf(spec)
+	turned.Name, turned.Key = "网页", ""
+	if got := call(f, f.UpdateSource, &v1.UpdateSourceRequest{Id: other.Id, Rev: other.Rev, Spec: turned}).Source; got.State.Count != 2 || got.Spec.Url != "" || got.Spec.Key != other.Spec.Key {
+		t.Errorf("a subscription that is a script now: %v", got)
+	}
+	own := f.source(&v1.SourceSpec{Name: "自建", Kind: nodes, Nodes: "- {name: 回家, type: socks5, server: home.example.net, port: 1080}"})
+	fail(f, f.UpdateSource, &v1.UpdateSourceRequest{Id: own.Id, Rev: own.Rev, Spec: turned}, connect.CodeInvalidArgument)
 }
 
 // A subscription that moves to another address keeps its nodes until there are

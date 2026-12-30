@@ -177,7 +177,7 @@ func changed(now int64) error {
 }
 
 type draftArg struct {
-	Tidy   bool `json:"tidy,omitempty" jsonschema:"设为 true 时，将定义在草稿中的订阅、节点（包括分享链接）和规则集移至节点库和规则库，草稿改为引用这些条目，proxies 中的节点归入以配置命名的新来源。来源和规则集的键名包含中文等字符时，改为对应的 ID。草稿内容随之改变，继续修改前请重新读取"`
+	Tidy   bool `json:"tidy,omitempty" jsonschema:"设为 true 时，将定义在草稿中的订阅、节点（包括节点链接）和规则集移至节点库和规则库，草稿改为引用这些条目，proxies 中的节点归入以配置命名的新来源。来源和规则集的键名包含中文等字符时，改为对应的 ID。草稿内容随之改变，继续修改前请重新读取"`
 	DryRun bool `json:"dry_run,omitempty" jsonschema:"设为 true 时仅检查，不保存，草稿、节点库和规则库均不变"`
 }
 

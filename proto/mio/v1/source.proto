@@ -12,6 +12,8 @@ service SourceService {
   rpc RefreshSource(RefreshSourceRequest) returns (RefreshSourceResponse);
   // May fetch remote content. Never changes the saved specification.
   rpc PreviewSource(PreviewSourceRequest) returns (PreviewSourceResponse);
+  // What a preview gets its nodes from, for whoever wants to look at it.
+  rpc GetSourceContent(GetSourceContentRequest) returns (GetSourceContentResponse);
   rpc ListRegions(ListRegionsRequest) returns (ListRegionsResponse);
 }
 
@@ -19,6 +21,8 @@ enum SourceKind {
   SOURCE_KIND_UNSPECIFIED = 0;
   SOURCE_KIND_SUBSCRIPTION = 1;
   SOURCE_KIND_NODES = 2;
+  // A script gets the nodes from wherever they are.
+  SOURCE_KIND_SCRIPT = 3;
 }
 enum FlagMode {
   FLAG_MODE_UNSPECIFIED = 0;
@@ -59,10 +63,10 @@ message SourceSpec {
   // support-x25519mlkem768 for those with REALITY. An omitted one inherits the
   // node value, an explicit false disables it.
   map<string, bool> set = 15;
-  // Nobody gets its nodes for now, and a subscription is not downloaded.
+  // Nobody gets its nodes for now, and nothing is downloaded for them.
   bool disabled = 16;
-  // JavaScript that finds the nodes when the url has something else than a
-  // subscription. Its function main(content, env) returns them.
+  // JavaScript that gets the nodes. Its function main(env) fetches what it needs
+  // for that, and returns them.
   string script = 18;
   // What the script finds in env, by their names.
   map<string, Variable> variables = 19;
@@ -81,7 +85,10 @@ message Source {
   int64 created = 4;
   int64 updated = 5;
   SourceState state = 6;
+  // The names of the profiles that use it.
   repeated string users = 7;
+  // The names of the shares others get its nodes with.
+  repeated string shares = 8;
 }
 message Usage {
   int64 upload = 1;
@@ -105,6 +112,8 @@ enum SourceStatus {
   SOURCE_STATUS_MISSING = 6;
   // Switched off in the library.
   SOURCE_STATUS_DISABLED = 7;
+  // For a script that someone still writes, and has not run yet.
+  SOURCE_STATUS_UNTRIED = 8;
 }
 message SourceState {
   SourceStatus status = 1;
@@ -227,6 +236,9 @@ message PreviewSourceRequest {
   // The source the spec is for, if there is one. Mio's copy of it is used as
   // long as the spec has it come from the same place.
   string id = 2;
+  // Has its script run now, which goes on in the background. Without, a script
+  // that is not saved only shows what it did the last time.
+  bool run = 3;
 }
 message PreviewSourceResponse {
   SourceState state = 1;
@@ -234,7 +246,7 @@ message PreviewSourceResponse {
   repeated Skipped skipped = 3;
   // What a new subscription calls itself, if it does.
   string title = 4;
-  // How the script did, if the spec has one.
+  // What the script did the last time, as long as Mio remembers.
   ScriptRun script = 5;
 }
 message ScriptRun {
@@ -245,9 +257,38 @@ message ScriptRun {
   // Why it gives no nodes, and the line where that is, 0 when it is not known.
   string error = 3;
   int32 line = 4;
+  repeated ScriptRequest requests = 5;
+  // Something it asked for did not come. As it may some other time, a source can
+  // be saved with the script all the same.
+  bool temporary = 6;
+}
+// What a script asked for with fetch.
+message ScriptRequest {
+  string method = 1;
+  string url = 2;
+  // 0 without an answer.
+  int32 status = 3;
+  // Why nothing came.
+  string error = 4;
+}
+message GetSourceContentRequest {
+  // As the preview has them. It does not matter what becomes of the content.
+  SourceSpec spec = 1;
+  string id = 2;
+  // Which of the requests of a script it came for.
+  int32 request = 3;
+}
+message GetSourceContentResponse {
+  // Empty as long as nothing was downloaded.
+  string text = 1;
+  // There is more of it, which is left out.
+  bool cut = 2;
 }
 message ListRegionsRequest {}
 message ListRegionsResponse {
   repeated Region regions = 1;
+  // What new sources from elsewhere leave out, as exclude_filter has it.
   string notices = 2;
+  // The types of nodes that no share has, as exclude_type has them.
+  string personal = 3;
 }
