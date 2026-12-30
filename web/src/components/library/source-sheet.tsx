@@ -50,14 +50,14 @@ import { NODE_EDITOR, NodeList } from './node-list'
 import { EMPTY, useNodesIn, type Box } from './paste-box'
 import { NodesPreview } from './preview'
 import { announce, refusal, unreadable } from './saving'
-import { addressIn, exampleFor, isExample, lacksAddress } from './script'
+import { addressIn, exampleFor, exampleIn, lacksAddress } from './script'
 import { ScriptFields } from './script-fields'
 import { ScriptPreview } from './script-preview'
 import { DownloadFold, ProcessingFolds } from './source-fields'
 import { subscriptionsIn } from './subscription'
 import { libraryChanged, saveEntry, savingID } from './use-library'
 import { errorOf, usePreview } from './use-preview'
-import { stateOf, useFitting, useRuns } from './use-script'
+import { stateOf, useRuns } from './use-script'
 import { useSwitches } from './use-switches'
 
 /** How nodes get here: by links and texts that have them, by hand, or by a script that gets them. */
@@ -285,7 +285,7 @@ export function SourceSheet({
   const scripting = (): string | undefined => {
     const link = saved ? filled.url : linked.length === 1 ? linked[0]! : ''
     const { script } = entries.remote.edits
-    const own = saved?.script || (script && !isExample(script))
+    const own = saved?.script || (script && !exampleIn(script))
     return !own && isHTTP(link) ? exampleFor(link) : script
   }
   const open = (next: Way) => {
@@ -318,13 +318,9 @@ export function SourceSheet({
     open('script')
     run({ ...form, kind: 'script', script: scripting() ?? '' })
   }
-  const fitting = useFitting(form.script, script, (script) => {
-    change({ script })
-    run({ ...form, script })
-  })
   // On phones, whoever had it run wants to see the nodes, or what an example is to be adapted to.
   const [viewed, setViewed] = useState(0)
-  const over = script && !script.ran.running && !outdated && !fitting
+  const over = script && !script.ran.running && !outdated
   if (runs.count !== viewed && over && (!wrong || script.example)) setViewed(runs.count)
 
   /** Opens the node the server does not take, at what is wrong with it; false when it is none of these. */
@@ -504,7 +500,8 @@ export function SourceSheet({
               script.example &&
               (lacksAddress(form.script)
                 ? '这是示例，请将网址改为实际网址后运行'
-                : preview.nodes.length === 0 && '这是示例，请根据响应内容修改，也可由 Agent 编写')
+                : preview.nodes.length === 0 &&
+                  '这是示例，请根据响应内容更换示例或修改脚本，也可由 Agent 编写')
             )
           }
           onRun={() => run()}

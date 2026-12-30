@@ -5,14 +5,14 @@ import { CodeEditor, type LineDiagnostic } from '@/components/code-editor'
 import { Button } from '@/components/ui/button'
 import { Field, PROBLEM } from '@/components/ui/field'
 import { Input, SecretInput } from '@/components/ui/input'
-import { Tooltip } from '@/components/ui/menu'
+import { Select, Tooltip } from '@/components/ui/menu'
 import { DocsLink } from '@/components/ui/misc'
 import { composing } from '@/lib/keys'
 import { REPOSITORY } from '@/lib/system'
 import type { ScriptRun, Variable } from '@/lib/types'
 import { cn, modKey } from '@/lib/utils'
 
-import { variablesOf } from './script'
+import { addressIn, EXAMPLE_OPTIONS, exampleFor, exampleIn, variablesOf } from './script'
 import type { Props } from './source-fields'
 
 const DOCS = REPOSITORY + '/blob/main/docs/config.md#脚本'
@@ -79,6 +79,7 @@ export function ScriptFields({
   onRun: () => void
 }) {
   const { script, variables } = form
+  const example = exampleIn(script)
   // What it asked for the last time nothing was wrong with it, as it may not get that far now.
   const [asked, setAsked] = useState<string[] | null>(null)
   if (ran && !ran.error && String(ran.variables) !== String(asked)) setAsked(ran.variables)
@@ -98,7 +99,17 @@ export function ScriptFields({
         error={error}
         hint={hint}
         aside={
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1.5">
+            {example && (
+              <Select
+                size="sm"
+                aria-label="示例"
+                className="w-auto"
+                value={example}
+                onChange={(to) => onChange({ script: exampleFor(addressIn(script), to) })}
+                options={EXAMPLE_OPTIONS}
+              />
+            )}
             <DocsLink href={DOCS}>编写说明</DocsLink>
             <Tooltip content="运行脚本" shortcut={`${modKey} ↵`}>
               <Button size="sm" variant="outline" pending={running} onClick={onRun}>

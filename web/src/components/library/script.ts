@@ -1,5 +1,7 @@
 // The script of a source: what it can start from, where it gets its nodes from,
 // and the variables it reads.
+import type { Option } from '@/components/ui/menu'
+
 import type { SourceForm } from './model'
 
 const ABOUT = `// env：变量，例如用户名和密码
@@ -9,7 +11,7 @@ const ABOUT = `// env：变量，例如用户名和密码
 /** What is in the examples until someone says where the nodes are. */
 const PLACEHOLDER = 'https://example.com/servers'
 
-/** Examples of scripts, each for something else that can be at an address. */
+/** Examples of scripts, by what they are for at an address. */
 const EXAMPLES = {
   /** A page with a table, which mostly has another order of the columns. */
   page: (address: string) => String.raw`${ABOUT}async function main(env) {
@@ -85,14 +87,17 @@ export const lacksAddress = (script: string): boolean => script.includes(PLACEHO
 export const addressIn = (script: string): string =>
   lacksAddress(script) ? '' : firstAddress(script)
 
-/**
- * The script to start from for what there is at an address. Nobody knows what that is before a
- * script was there.
- */
-export function exampleFor(address: string, content = ''): string {
-  const start = content.trimStart()[0]
-  const example =
-    start === undefined || start === '<' ? 'page' : start === '[' || start === '{' ? 'data' : 'list'
+export type Example = keyof typeof EXAMPLES
+
+/** The examples to choose from. */
+export const EXAMPLE_OPTIONS: Option<Example>[] = [
+  { value: 'page', label: '网页表格示例' },
+  { value: 'data', label: 'JSON 示例' },
+  { value: 'list', label: '文本列表示例' },
+]
+
+/** The script to start from for an address: there is most to see in the one for a page. */
+export function exampleFor(address: string, example: Example = 'page'): string {
   // It goes between quotes.
   const written = address.replace(
     /['"`\\\s]/g,
@@ -101,9 +106,9 @@ export function exampleFor(address: string, content = ''): string {
   return EXAMPLES[example](written || PLACEHOLDER)
 }
 
-/** Whether a script is an example, for whatever address. */
-export const isExample = (script: string): boolean =>
-  Object.values(EXAMPLES).some((example) => example(firstAddress(script)) === script)
+/** Which of the examples a script is, for whatever address; undefined when it is none. */
+export const exampleIn = (script: string): Example | undefined =>
+  EXAMPLE_OPTIONS.find(({ value }) => EXAMPLES[value](firstAddress(script)) === script)?.value
 
 const NAME = String.raw`[A-Za-z_$][\w$]*`
 

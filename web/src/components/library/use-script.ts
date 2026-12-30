@@ -1,7 +1,7 @@
 // The script of a source that is being edited: what it did when it ran last, and
 // what that says about how it is now.
 import { useQuery } from '@tanstack/react-query'
-import { useEffect, useEffectEvent, useState } from 'react'
+import { useState } from 'react'
 
 import { api } from '@/lib/api'
 import { downloading } from '@/lib/library'
@@ -10,7 +10,7 @@ import type { ScriptRun, SourceContent, SourceSpec } from '@/lib/types'
 import { useLast } from '@/lib/use-last'
 
 import { specOf, type ScriptError, type SourceForm } from './model'
-import { addressIn, exampleFor, isExample } from './script'
+import { exampleIn } from './script'
 import { answer, originOf, question, type Preview } from './use-preview'
 
 /** What a script gets its nodes with. The rest of a form is about what becomes of them. */
@@ -132,37 +132,9 @@ export function stateOf(
     did,
     outdated,
     running: underway && (runs.starting || !outdated),
-    example: isExample(form.script),
+    example: exampleIn(form.script) !== undefined,
     flaw:
       did?.error && !did.temporary && !outdated ? { error: did.error, line: did.line } : undefined,
     ran: { id, spec: untried ? null : specOf(seen), count: runs.count, running: underway },
   }
-}
-
-/**
- * Has an example that finds nothing make room for the one for what there is at its address, once for
- * each. Reports whether that is about to happen.
- */
-export function useFitting(
-  script: string,
-  state: ScriptState | null,
-  onFit: (script: string) => void,
-): boolean {
-  const { did, example, flaw, ran } = state ?? {}
-  const { content } = useContent(
-    { id: '', count: 0, running: false, ...ran, spec: (example && flaw && ran?.spec) || null },
-    (did?.requests.length ?? 0) - 1,
-  )
-  const address = addressIn(script)
-  const fitting = content ? exampleFor(address, content.text) : script
-  const [fitted, setFitted] = useState('')
-  const due = fitting !== script && fitted !== address
-  const fit = useEffectEvent(() => {
-    setFitted(address)
-    onFit(fitting)
-  })
-  useEffect(() => {
-    if (due) fit()
-  }, [due])
-  return due
 }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import guide from '../../../../docs/config.md?raw'
-import { addressIn, exampleFor, isExample, lacksAddress, mentioned, variablesOf } from './script'
+import { addressIn, exampleFor, exampleIn, lacksAddress, mentioned, variablesOf } from './script'
 
 describe('the examples of scripts', () => {
   const env = { username: 'me', password: 'x' }
@@ -22,30 +22,28 @@ describe('the examples of scripts', () => {
   }
 
   it('find the nodes in a page, in what an API answers and in a list', async () => {
-    for (const [content, name] of [
-      [page, 'Hong Kong'],
-      [data, 'Hong Kong'],
-      [list, 'hk.example'],
+    for (const [kind, content, name] of [
+      ['page', page, 'Hong Kong'],
+      ['data', data, 'Hong Kong'],
+      ['list', list, 'hk.example'],
     ] as const) {
-      const example = exampleFor(address, content)
+      const example = exampleFor(address, kind)
       expect(await run(example, content)).toEqual([{ ...node, name }])
-      expect(isExample(example)).toBe(true)
-      expect(isExample(example.replace("'socks5'", "'http'"))).toBe(false)
+      expect(exampleIn(example)).toBe(kind)
+      expect(exampleIn(example.replace("'socks5'", "'http'"))).toBeUndefined()
       expect(addressIn(example)).toBe('https://vpn.example/servers?for=%27me%27')
     }
-    // There is most to see in a page.
-    expect(exampleFor(address)).toBe(exampleFor(address, page))
   })
 
   it('wait for an address', () => {
     const example = exampleFor('')
     expect(lacksAddress(example)).toBe(true)
     expect(addressIn(example)).toBe('')
-    expect(isExample(example)).toBe(true)
+    expect(exampleIn(example)).toBe('page')
     const filled = example.replace('https://example.com/servers', 'https://vpn.example/')
     expect(lacksAddress(filled)).toBe(false)
-    expect(isExample(filled)).toBe(true)
-    expect(isExample('')).toBe(false)
+    expect(exampleIn(filled)).toBe('page')
+    expect(exampleIn('')).toBeUndefined()
   })
 
   it('are the same in the guide', () => {
