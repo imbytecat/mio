@@ -30,7 +30,7 @@ func (slowGeo) ListGeoDatabases(context.Context, *v1.ListGeoDatabasesRequest) (*
 		return &v1.GeoDatabase{Name: name, Url: "https://me:secret@geo.example/" + name + "?token=secret#secret", DefaultUrl: "https://geo.example/" + name}
 	})
 	i := slices.IndexFunc(list, func(db *v1.GeoDatabase) bool { return db.Name == "asn" })
-	list[i].NextUrl, list[i].Refreshing, list[i].Fetched, list[i].Error = "https://new.example/asn", true, 1, "服务器返回 HTTP 404"
+	list[i].NextUrl, list[i].Refreshing, list[i].Fetched, list[i].Error = "https://new.example/asn", true, 1, "服务器返回 HTTP 404，链接可能已失效"
 	return &v1.ListGeoDatabasesResponse{Databases: list}, nil
 }
 

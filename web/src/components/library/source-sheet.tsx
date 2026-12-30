@@ -555,7 +555,6 @@ export function SourceSheet({
                 ready &&
                 remote && (
                   <LinkStatus
-                    spec={spec}
                     preview={preview}
                     twin={twin}
                     onScript={extract}

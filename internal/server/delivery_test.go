@@ -217,7 +217,7 @@ func TestMissingDatabase(t *testing.T) {
 	f := newFixture(t)
 	f.login()
 	f.geo("/nowhere")
-	const message = "GEO 数据库 geosite 下载失败：服务器返回 HTTP 404。缺少该数据库的设备无法加载配置"
+	const message = "GEO 数据库 geosite 下载失败：服务器返回 HTTP 404，链接可能已失效。缺少该数据库的设备无法加载配置"
 	p := f.importProfile("家里", geoYAML("GEOSITE,cn,DIRECT"))
 	found := call(f, f.Inspect, &v1.InspectRequest{Text: p.Draft, Wait: true}).Inspection.Diagnostics
 	if len(found) != 1 || found[0].Level != v1.Severity_SEVERITY_WARNING || placeOf(found[0].Path) != "rules[0]" || found[0].Message != message {
@@ -231,7 +231,7 @@ func TestMissingDatabase(t *testing.T) {
 	if resp, body := f.get(f.path(phone)); resp.StatusCode != http.StatusOK || !strings.Contains(body, "- GEOSITE,cn,DIRECT\n") {
 		t.Errorf("a device got %d %s", resp.StatusCode, body)
 	}
-	if resp, body := f.get(f.path(phone) + "/geo/geosite"); resp.StatusCode != http.StatusBadGateway || body != "GEO 数据库下载失败：服务器返回 HTTP 404\n" {
+	if resp, body := f.get(f.path(phone) + "/geo/geosite"); resp.StatusCode != http.StatusBadGateway || body != "GEO 数据库下载失败：服务器返回 HTTP 404，链接可能已失效\n" {
 		t.Errorf("the database: %d %s", resp.StatusCode, body)
 	}
 }

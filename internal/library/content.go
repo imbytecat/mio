@@ -47,7 +47,7 @@ type State struct {
 	Fetched, Changed int64
 	// Refreshing says that it is being downloaded again.
 	Refreshing bool
-	// Format names what the content was written for.
+	// Format names what the content was written for, as far as Mio knows it.
 	Format string
 	// Info is the traffic and expiry a subscription reports, as it does.
 	Info string
@@ -116,28 +116,27 @@ func (l *Library) look(req download.Request) (State, bool) {
 }
 
 // first reads the first of some downloads that has something, and describes it.
-// Otherwise it says why there is nothing.
-func first[T any](l *Library, from []download.Request, read func(req download.Request) (T, error)) (State, T, bool) {
-	var none T
-	st, there := l.look(from[0])
-	if there {
-		v, err := read(from[0])
-		if err == nil {
+// Otherwise it says why there is nothing in the first of them, and gives what it
+// read all the same.
+func first[T any](l *Library, from []download.Request, read func(req download.Request) (T, error)) (st State, v T, there bool) {
+	if st, there = l.look(from[0]); there {
+		var err error
+		if v, err = read(from[0]); err == nil {
 			return st, v, true
 		}
 		st = st.failed(err)
 	}
 	if len(from) == 1 {
-		return st, none, false
+		return st, v, false
 	}
 	// This one has to do for as long as there is nothing better.
-	old, v, there := first(l, from[1:], read)
+	old, older, there := first(l, from[1:], read)
 	if !there {
-		return st, none, false
+		return st, v, false
 	}
 	old.Refreshing = old.Refreshing || st.Underway()
 	old.Error = cmp.Or(st.Error, old.Error)
-	return old, v, true
+	return old, older, true
 }
 
 // Nodes are those of a source and what its processing does to each; nil when
@@ -204,10 +203,10 @@ func (l *Library) nodes(spec source.Spec, from ...download.Request) (State, []no
 				break
 			}
 		}
+		st.Format = list.Format.Label()
 		if !there {
 			return st, nil, nil
 		}
-		st.Format = list.Format.Label()
 	} else {
 		var err error
 		if list, err = spec.Local(); err != nil {

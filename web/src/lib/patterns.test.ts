@@ -12,8 +12,7 @@ import {
 } from './patterns'
 
 /** Some of the regions as the server has them. */
-const HK =
-  '🇭🇰|香港|[广深沪京莞]港|Hong ?[Kk]ong|HONG ?KONG|(?<![A-Za-z])(?:HK|HKG)(?![A-Za-z])'
+const HK = '🇭🇰|香港|[广深沪京莞]港|Hong ?[Kk]ong|HONG ?KONG|(?<![A-Za-z])(?:HK|HKG)(?![A-Za-z])'
 const MO = '🇲🇴|澳门|澳門|Maca[uo]|MACA[UO]|(?<![A-Za-z])(?:MO)(?![A-Za-z])'
 const CN =
   '🇨🇳(?<!^(?=.*(?:[香台澳]|Hong|(?:HK|TW)(?![A-Za-z]))).*)|回国|中国(?![-_ (（]*(?:[香台澳]|移动))|China(?![-_ (（]*(?:Mobile|HK))|(?<![A-Za-z])(?:CN(?!2|[-_ (（]*(?:HK|TW))|CHN)(?![A-Za-z])'

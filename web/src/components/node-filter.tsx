@@ -20,15 +20,7 @@ import { CommitInput } from '@/components/ui/commit-input'
 import { Field } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/menu'
-import {
-  onlyName,
-  partsOf,
-  singledOut,
-  toggle,
-  typedIn,
-  withTyped,
-  wordsOf,
-} from '@/lib/patterns'
+import { onlyName, partsOf, singledOut, toggle, typedIn, withTyped, wordsOf } from '@/lib/patterns'
 import { queries } from '@/lib/query'
 import type { Diagnostic, Regions } from '@/lib/types'
 

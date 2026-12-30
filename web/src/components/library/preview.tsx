@@ -9,20 +9,14 @@ import { formatCount } from '@/lib/utils'
 import { NodeComparison, type Switches } from './node-comparison'
 import { SkippedNodes } from './skipped'
 import { StatusText } from './source-status'
-import { downloadHint, isForeign } from './subscription'
+import { isForeign } from './subscription'
 import { errorOf, type Preview } from './use-preview'
 
 /** How many nodes a subscription being added has, or why there are none, in a line. */
-export function PreviewLine({
-  spec,
-  preview: { data, error },
-}: {
-  spec: SourceSpec
-  preview: Preview
-}) {
+export function PreviewLine({ preview: { data, error } }: { preview: Preview }) {
   if (error) return <span className="text-destructive">{errorMessage(error)}</span>
   if (!data) return '正在获取节点…'
-  return <StatusText of={spec} state={data.state} saved={false} />
+  return <StatusText state={data.state} />
 }
 
 /**
@@ -56,7 +50,6 @@ export function NodesPreview({
 }) {
   const { data, nodes, busy } = preview
   const old = data?.state.status === 'stale'
-  const hint = issue && spec && downloadHint(issue, spec, old)
   const skipped = data?.skipped ?? []
   const message = (note || issue || skipped.length > 0) && (
     <div className="grid grid-cols-1 gap-2">
@@ -65,8 +58,7 @@ export function NodesPreview({
         <p className={old ? 'text-warning' : 'text-destructive'}>
           {old && '更新失败，以下是上次获取的节点。'}
           {issue}
-          {hint && `。${hint}`}
-          {onScript && isForeign(issue) && (
+          {onScript && data && isForeign(data.state) && (
             <Button size="xs" className="mt-2 flex" onClick={onScript}>
               使用脚本提取节点
             </Button>

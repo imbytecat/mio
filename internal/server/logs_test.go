@@ -144,7 +144,7 @@ func TestEventsAreLoggedWithoutSecrets(t *testing.T) {
 		"订阅下载成功":         {"level": "info", "kind": "proxy", "source": origin, "status": "200"},
 		"规则集下载成功":        {"source": origin},
 		"GEO 数据库下载成功":    {"kind": "geo", "source": origin},
-		"规则集下载失败":        {"level": "warn", "source": origin, "status": "404", "error": "服务器返回 HTTP 404"},
+		"规则集下载失败":        {"level": "warn", "source": origin, "status": "404", "error": "服务器返回 HTTP 404，链接可能已失效"},
 		"已发布配置":          {"profile": "家里", "version": "3", "restored": "1"},
 		"已添加设备":          {"device": "手机", "device_id": device.Id, "profile_id": p.Id},
 		"设备获取配置":         {"device": "手机", "device_id": device.Id, "profile": "家里", "version": "1", "ip": "127.0.0.1", "client": "clash-verge"},

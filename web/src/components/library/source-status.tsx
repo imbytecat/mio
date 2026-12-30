@@ -1,10 +1,10 @@
 import { Facts } from '@/components/ui/item'
 import { Dot, Meter, Off } from '@/components/ui/misc'
 import { cacheOf, expired, OUTDATED, unavailable } from '@/lib/library'
-import type { Source, SourceSpec, SourceState } from '@/lib/types'
+import type { Source, SourceState } from '@/lib/types'
 import { cn, formatBytes, formatCount, formatDate, timeAgo } from '@/lib/utils'
 
-import { downloadHint, usageView } from './subscription'
+import { usageView } from './subscription'
 
 /** Says of a source in a config that it is switched off, there or for everyone. */
 export const offMark = (here: boolean, source: { disabled?: boolean } | undefined) =>
@@ -16,15 +16,10 @@ export const nodeCount = ({ count, total = count }: SourceState) =>
 
 /** How many nodes a source has, how old they are and what is wrong with them. */
 export function StatusText({
-  of,
   state,
-  saved = true,
   busy = false,
 }: {
-  of: Pick<SourceSpec, 'kind' | 'proxy'>
   state: SourceState
-  /** It is in the library, not only a preview. */
-  saved?: boolean
   /** There are new ones on their way. */
   busy?: boolean
 }) {
@@ -32,15 +27,7 @@ export function StatusText({
   if (status === 'pending' || (busy && unavailable(state))) return <>正在获取节点…</>
   // Nobody asked for them before it was switched off.
   if (status === 'disabled' && total === 0 && !fetched) return <>尚未获取节点</>
-  const hint = downloadHint(error, of, saved)
-  if (unavailable(state)) {
-    return (
-      <>
-        <span className="text-destructive">{error || '无法获取节点'}</span>
-        {hint && `。${hint}`}
-      </>
-    )
-  }
+  if (unavailable(state)) return <span className="text-destructive">{error || '无法获取节点'}</span>
   return (
     <Facts
       of={[
@@ -48,12 +35,9 @@ export function StatusText({
         !!skipped && <span className="text-warning">{formatCount(skipped)} 个无法使用</span>,
         busy ? '正在更新…' : fetched && `${timeAgo(fetched)}更新`,
         status === 'stale' && !busy && (
-          <>
-            <span className="text-warning">
-              {OUTDATED}：{error}
-            </span>
-            {hint && `。${hint}`}
-          </>
+          <span className="text-warning">
+            {OUTDATED}：{error}
+          </span>
         ),
       ]}
     />

@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
 import {
-  downloadHint,
   formatHeaders,
   isForeign,
   joined,
@@ -93,52 +92,13 @@ describe('downloads', () => {
       expect(validProxy(bad)).toBe(false)
   })
 
-  it('explains why there are no nodes', () => {
-    const proxy = 'socks5://127.0.0.1:1080'
-    const [direct, through] = [
-      { kind: 'subscription' as const },
-      { kind: 'subscription' as const, proxy },
-    ]
-    expect(downloadHint('服务器返回 HTTP 403', direct, true)).toContain('下载设置')
-    expect(downloadHint('服务器返回 HTTP 403', through, true)).toContain('代理 IP')
-    expect(downloadHint('服务器返回 HTTP 404', direct, true)).toContain('失效')
-    expect(downloadHint('服务器返回 HTTP 502', direct, true)).toContain('自动重试')
-    expect(downloadHint('服务器返回 HTTP 502', direct, false)).toContain('请稍后重试')
-    expect(downloadHint('无法连接：连接被拒绝', direct, true)).toContain('下载设置')
-    expect(downloadHint('通过代理无法连接：连接被拒绝', through, true)).toContain('代理服务状态')
-    expect(downloadHint('服务器未返回内容', direct, true)).toBeNull()
-    expect(downloadHint(undefined, direct, true)).toBeNull()
-
-    // What there is to a script is its own business, but for the way there.
-    const says = (error: string, proxy?: string) =>
-      downloadHint(error, { kind: 'script', ...(proxy && { proxy }) }, true)
-    expect(says('脚本未返回节点（a.example：服务器返回 HTTP 403）')).toContain('下载设置')
-    expect(says('脚本未返回节点（a.example：服务器返回 HTTP 403）', proxy)).toBeNull()
-    expect(says('脚本未返回节点（a.example：连接超时）')).toContain('下载设置')
-    expect(says('脚本未返回节点（a.example：无法连接代理：连接被拒绝）', proxy)).toContain(
-      '代理服务状态',
-    )
-    expect(says('服务器返回 HTTP 404（a.example）')).toBeNull()
-    expect(says('服务器返回 HTTP 503（a.example）')).toContain('自动重试')
-    expect(downloadHint('无法连接', { kind: 'nodes' }, true)).toBeNull()
-  })
-
   it('tells what is no subscription, but may have nodes for a script', () => {
-    for (const error of [
-      '内容是网页，不是订阅，请检查地址',
-      '无法识别订阅的格式',
-      '订阅内容缺少 proxies 字段',
-      // As an API has them, for instance.
-      '订阅中没有可用的节点：缺少 type',
-    ])
-      expect(isForeign(error)).toBe(true)
-    for (const error of [
-      undefined,
-      '服务器返回 HTTP 404',
-      '订阅中没有节点',
-      '订阅中没有可用的节点：缺少密码',
-    ])
-      expect(isForeign(error)).toBe(false)
+    const state = { status: 'error' as const, count: 0, fetched: 1 }
+    expect(isForeign(state)).toBe(true)
+    // There is nothing at all, a subscription without a node, or what was there before.
+    expect(isForeign({ ...state, fetched: 0 })).toBe(false)
+    expect(isForeign({ ...state, format: 'Mihomo' })).toBe(false)
+    expect(isForeign({ ...state, status: 'stale' })).toBe(false)
   })
 })
 

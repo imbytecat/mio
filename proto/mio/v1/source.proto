@@ -127,6 +127,7 @@ message SourceState {
   int32 total = 7;
   int32 skipped = 8;
   bool refreshing = 9;
+  // What the content was written for, empty when Mio does not know such a thing.
   string format = 10;
 }
 message Node {

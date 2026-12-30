@@ -189,20 +189,20 @@ func TestStates(t *testing.T) {
 	// The last good copy stays when a download fails.
 	e.put("ads.txt", "")
 	l.RuleSets.Refresh(t.Context(), list)
-	if st, set := l.Rules(list); st.Status != Stale || st.Error != "服务器返回 HTTP 404" || st.Count != 2 || set == nil {
+	if st, set := l.Rules(list); st.Status != Stale || st.Error != "服务器返回 HTTP 404，链接可能已失效" || st.Count != 2 || set == nil {
 		t.Errorf("after a failed download: %+v", st)
 	}
 	// Without one, it is not tried again right away.
 	gone := addSet(t, l, ruleset.Spec{Name: "失效", Kind: ruleset.Remote, URL: "https://lists.example/gone.txt"})
 	l.RuleSets.Refresh(t.Context(), gone)
 	e.since()
-	if st, set := l.Rules(gone); st.Status != Failed || st.Error != "服务器返回 HTTP 404" || set != nil || e.since() != "" {
+	if st, set := l.Rules(gone); st.Status != Failed || st.Error != "服务器返回 HTTP 404，链接可能已失效" || set != nil || e.since() != "" {
 		t.Errorf("without any copy: %+v", st)
 	}
 	// When it is, all that is known until then is that it failed.
 	e.hold("gone.txt")
 	l.later(t, 6*time.Minute)
-	if st, _ := l.Rules(gone); st.Status != Failed || st.Error != "服务器返回 HTTP 404" || !st.Refreshing {
+	if st, _ := l.Rules(gone); st.Status != Failed || st.Error != "服务器返回 HTTP 404，链接可能已失效" || !st.Refreshing {
 		t.Errorf("tried again: %+v", st)
 	}
 
@@ -355,7 +355,7 @@ func TestChanges(t *testing.T) {
 	}
 	// What devices have for now is there to see, and has to go with the filters.
 	look := func() State { st, _, _ := l.PreviewNodes(src.ID, spec); return st }
-	if st := settled(t, look); st.Status != Stale || st.Error != "服务器返回 HTTP 404" || st.Count != 2 {
+	if st := settled(t, look); st.Status != Stale || st.Error != "服务器返回 HTTP 404，链接可能已失效" || st.Count != 2 {
 		t.Errorf("a look at it: %+v", st)
 	}
 	spec.Filter = "JP"
@@ -463,7 +463,7 @@ func TestRenamedNodes(t *testing.T) {
 	if _, err := l.Sources.Update(t.Context(), src.ID, src.Rev, spec); err == nil || !strings.HasPrefix(err.Error(), "2 个节点均被筛选条件排除") {
 		t.Errorf("no answer: %v", err)
 	}
-	if st := settled(t, func() State { st, _, _ := l.PreviewNodes(src.ID, spec); return st }); st.Status != Stale || st.Total != 2 || st.Error != "服务器返回 HTTP 404" {
+	if st := settled(t, func() State { st, _, _ := l.PreviewNodes(src.ID, spec); return st }); st.Status != Stale || st.Total != 2 || st.Error != "服务器返回 HTTP 404，链接可能已失效" {
 		t.Errorf("no answer: %+v", st)
 	}
 	spec.Filter = "US"
@@ -695,6 +695,20 @@ func TestJunk(t *testing.T) {
 	if st := settled(t, func() State { st, _ := l.PreviewRules("", list); return st }); st.Status != Failed || !strings.Contains(st.Error, "网页") {
 		t.Errorf("a list: %+v", st)
 	}
+	// Whether it is a subscription at all shows in its format.
+	for path, c := range map[string]struct{ body, format, why string }{
+		"page":  {"<title>Servers</title>", "", "网页"},
+		"api":   {`[{"host": "hk.example"}]`, "", "缺少 type"},
+		"empty": {"proxies: []", "Mihomo", "没有节点"},
+		"odd":   {"proxies: [{name: a, type: ss, server: a.example}]", "Mihomo", "没有可用的节点"},
+	} {
+		e.put(path, c.body)
+		spec := source.Spec{Name: "机场", Kind: source.Subscription, URL: "https://airport.example/" + path}
+		st := settled(t, func() State { st, _, _ := l.PreviewNodes("", spec); return st })
+		if st.Status != Failed || st.Fetched == 0 || st.Format != c.format || !strings.Contains(st.Error, c.why) {
+			t.Errorf("%s: %+v", path, st)
+		}
+	}
 	src, set := addSource(t, l, spec), addSet(t, l, list)
 	nodes := func() State { st, _, _ := l.Nodes(src); return st }
 	rules := func() State { st, _ := l.Rules(set); return st }
@@ -780,7 +794,7 @@ rule-providers:
 		found = append(found, d.Message)
 	}
 	// The others are for the config to check.
-	if want := []string{"来源“gone”不在节点库中，可能已被删除", "规则集“lost”不在规则库中，可能已被删除", "规则集“失效”下载失败：服务器返回 HTTP 404"}; !slices.Equal(found, want) {
+	if want := []string{"来源“gone”不在节点库中，可能已被删除", "规则集“lost”不在规则库中，可能已被删除", "规则集“失效”下载失败：服务器返回 HTTP 404，链接可能已失效"}; !slices.Equal(found, want) {
 		t.Errorf("found %q, want %q", found, want)
 	}
 	for name, want := range map[string]string{"gone": "不在节点库中，可能已被删除", "slot": "未选择来源", "inline": "直接定义在配置中，请先移至节点库"} {
@@ -843,7 +857,7 @@ func TestSupplyOfDatabases(t *testing.T) {
 	if site, err := s.GeoSite(); err != nil || site == nil {
 		t.Errorf("the one there is: %v", err)
 	}
-	want := "GEO 数据库 asn 下载失败：服务器返回 HTTP 404。缺少该数据库的设备无法加载配置"
+	want := "GEO 数据库 asn 下载失败：服务器返回 HTTP 404，链接可能已失效。缺少该数据库的设备无法加载配置"
 	if d := s.Check("error", "warning"); len(d) != 1 || d[0].Level != "warning" || d[0].Code != profile.Unavailable || d[0].Line != 1 || d[0].Message != want {
 		t.Errorf("one there is none of: %+v", d)
 	}
@@ -1140,7 +1154,7 @@ func TestMoveWithoutTheCaller(t *testing.T) {
 		impatient("https://mirror.example/none.dat")
 		free()
 		eventually(t, func() bool { return !database().Refreshing })
-		if d := database(); d.URL != "https://mirror.example/slow.dat" || d.Next != "https://mirror.example/none.dat" || d.NextError != "服务器返回 HTTP 404" {
+		if d := database(); d.URL != "https://mirror.example/slow.dat" || d.Next != "https://mirror.example/none.dat" || d.NextError != "服务器返回 HTTP 404，链接可能已失效" {
 			t.Errorf("nothing there: %+v", d)
 		}
 		// Staying and going elsewhere both settle it.

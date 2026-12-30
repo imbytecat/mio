@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -64,6 +65,34 @@ func unanswered(r *http.Request, proxy *url.URL, own bool, err error) string {
 		return "无法连接" + name + "：" + reason(step.Err)
 	}
 	return through + "无法连接：" + reason(err)
+}
+
+// tryProxy is what may help when a server cannot be reached, or does not answer
+// those who come from here. Only the sources of nodes can have a proxy of their
+// own.
+const tryProxy = "设置下载代理"
+
+// apart reports whether it is the way to a server that is broken, so that
+// another one may get there.
+func apart(err error) bool {
+	return os.IsTimeout(err) || errors.Is(err, io.EOF) || errors.As(err, new(syscall.Errno)) || errors.As(err, new(*net.DNSError))
+}
+
+// answered says what came instead of the content. direct is for a download that
+// could go through a proxy, but does not.
+func answered(status int, direct bool) string {
+	text := fmt.Sprintf("服务器返回 HTTP %d", status)
+	switch {
+	case status == http.StatusForbidden && direct:
+		return text + "，请检查链接或" + tryProxy
+	case status == http.StatusForbidden:
+		return text + "，请检查链接"
+	case status == http.StatusUnauthorized, status == http.StatusNotFound, status == http.StatusGone:
+		return text + "，链接可能已失效"
+	case status >= http.StatusInternalServerError:
+		return text + "，服务暂时不可用"
+	}
+	return text
 }
 
 // reason says why there is no answer from an address. The error itself has

@@ -1,7 +1,7 @@
 // What there is to a subscription: its address, its download and its traffic.
 import { siteOf } from '@/lib/ident'
-import { isHTTP, isRemote, parseURL } from '@/lib/library'
-import type { SourceSpec, Usage } from '@/lib/types'
+import { isHTTP, parseURL } from '@/lib/library'
+import type { SourceState, Usage } from '@/lib/types'
 
 /**
  * A host and its port, and nothing that is asked of it. An HTTP proxy is linked to like that, also
@@ -54,35 +54,8 @@ export function validProxy(proxy: string): boolean {
 }
 
 /** Whether there is something else at an address than a subscription, which a script may find nodes in. */
-export const isForeign = (error: string | undefined): boolean =>
-  error !== undefined && /不是订阅|订阅的格式|缺少 (proxies|type)/.test(error)
-
-/**
- * What to do when there are no nodes from a source, from the error. Only what is `saved` in the
- * library is tried again by itself.
- */
-export function downloadHint(
-  error: string | undefined,
-  { kind, proxy }: Pick<SourceSpec, 'kind' | 'proxy'>,
-  saved: boolean,
-): string | null {
-  if (!error || !isRemote(kind)) return null
-  const unreachable = /无法连接|超时/.test(error)
-  const later = saved ? 'Mio 会自动重试' : '请稍后重试'
-  if (unreachable && proxy) return '请检查代理地址和代理服务状态。'
-  // Where a script goes, and what it makes of the answers, is up to the script.
-  if (kind === 'script') {
-    if (/HTTP 5\d\d/.test(error)) return `网站暂时不可用，${later}。`
-    return !proxy && (unreachable || /HTTP 403/.test(error)) ? '可在“下载设置”中指定代理。' : null
-  }
-  if (/HTTP 403/.test(error))
-    return proxy
-      ? '订阅服务拒绝访问，请检查订阅链接及代理 IP 的访问权限。'
-      : '订阅服务拒绝访问。请检查订阅链接，或在“下载设置”中指定代理。'
-  if (/HTTP (401|404|410)/.test(error)) return '订阅链接可能已失效，请获取最新链接。'
-  if (/HTTP 5\d\d/.test(error)) return `订阅服务暂时不可用，${later}。`
-  return unreachable ? 'Mio 无法访问该地址，可在“下载设置”中指定代理。' : null
-}
+export const isForeign = ({ status, fetched, format }: SourceState): boolean =>
+  status === 'error' && Boolean(fetched) && !format
 
 export interface UsageView {
   used: number

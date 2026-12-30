@@ -60,14 +60,12 @@ function useGroupsOf(provider: string, groups: GroupView[]): string[] {
 
 function Detail({
   provider,
-  source,
   state,
   busy,
   off,
   groups,
 }: {
   provider: Provider
-  source: Source
   state: SourceState
   busy: boolean
   /** It is switched off, here or in the library. */
@@ -76,7 +74,7 @@ function Detail({
 }) {
   const users = useGroupsOf(provider.key, groups)
   const { status, error } = state
-  if (!isRead(state)) return <StatusText of={source} state={state} busy={busy} />
+  if (!isRead(state)) return <StatusText state={state} busy={busy} />
   return (
     <Facts
       of={[
@@ -225,14 +223,7 @@ function Row({
       marks={own && <Badge>已覆写</Badge>}
       detail={
         source && state ? (
-          <Detail
-            provider={provider}
-            source={source}
-            state={state}
-            busy={busy}
-            off={off}
-            groups={groups}
-          />
+          <Detail provider={provider} state={state} busy={busy} off={off} groups={groups} />
         ) : (
           <span className={off ? '' : 'text-warning'}>
             {inline

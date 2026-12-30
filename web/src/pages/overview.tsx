@@ -366,13 +366,7 @@ function Sources() {
                 name={p.name}
                 off={off}
                 detail={
-                  p.id === '' ? (
-                    '等待选择来源'
-                  ) : state ? (
-                    <StatusText of={source ?? { kind: 'subscription' }} state={state} />
-                  ) : (
-                    '正在检查…'
-                  )
+                  p.id === '' ? '等待选择来源' : state ? <StatusText state={state} /> : '正在检查…'
                 }
                 onOpen={() => openProvider(p.key)}
               >

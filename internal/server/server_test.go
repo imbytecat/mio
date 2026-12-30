@@ -584,7 +584,7 @@ rules: ['RULE-SET,广告,REJECT', 'MATCH,HK']
 	missing := strings.Replace(text, "rules:\n", "  gone: {type: http, url: "+ruleset.Ref(gone)+"}\nrules:\n  - RULE-SET,gone,DIRECT\n", 1)
 	draft := f.draft(p.Id, 4, missing)
 	refused = detail[*v1.PublishDiagnostics](t, fail(f, f.Publish, &v1.PublishRequest{Id: p.Id, Rev: draft.Rev}, connect.CodeFailedPrecondition))
-	if !hasDiagnostic(refused.Diagnostics, v1.Severity_SEVERITY_ERROR, "规则集“失效”下载失败：服务器返回 HTTP 404") {
+	if !hasDiagnostic(refused.Diagnostics, v1.Severity_SEVERITY_ERROR, "规则集“失效”下载失败：服务器返回 HTTP 404，链接可能已失效") {
 		t.Errorf("publish without a rule list: %v", refused)
 	}
 	draft = f.draft(p.Id, draft.Rev, text)
@@ -766,7 +766,7 @@ func TestPublishedProblems(t *testing.T) {
 	p = f.template("路由器", "blank").Info
 	draft = f.draft(p.Id, p.DraftRev, geoYAML("IP-ASN,13335,REJECT"))
 	f.publish(p.Id, draft.Rev)
-	problems("rules[0]: GEO 数据库 asn 下载失败：服务器返回 HTTP 404。缺少该数据库的设备无法加载配置")
+	problems("rules[0]: GEO 数据库 asn 下载失败：服务器返回 HTTP 404，链接可能已失效。缺少该数据库的设备无法加载配置")
 	call(f, f.UpdateGeoDatabase, &v1.UpdateGeoDatabaseRequest{Name: "asn", Url: f.upstream.URL + "/asn.dat"})
 	problems()
 }

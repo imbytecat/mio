@@ -82,7 +82,7 @@ type Skipped struct {
 // Result is what a parse found.
 type Result struct {
 	// Format is the one the text is written in; for a mix of formats, the
-	// one most nodes come from.
+	// one most nodes come from. "" is for none that Mio knows.
 	Format  Format
 	Nodes   []Node
 	Skipped []Skipped
@@ -252,16 +252,22 @@ func parseJSONList(body string) (Result, bool) {
 	if m, _ := v.(map[string]any); m["type"] != nil && (m["name"] != nil || m["server"] != nil) {
 		list, ok = []any{m}, true
 	}
-	r := Result{Format: Clash, Nodes: []Node{}}
-	if len(list) > 0 && !slices.ContainsFunc(list, func(item any) bool { _, isLink := item.(string); return !isLink }) {
-		r.Format = Links
+	r := Result{Nodes: []Node{}}
+	if len(list) == 0 {
+		r.Format = Clash
 	}
+	// Without a link or a type in it, it may be a list of anything.
 	for _, item := range list {
 		switch x := item.(type) {
 		case string:
 			links, _ := parseLinesPlain(clean(x))
-			r.Nodes, r.Skipped = append(r.Nodes, links.Nodes...), append(r.Skipped, links.Skipped...)
+			if r.Nodes, r.Skipped = append(r.Nodes, links.Nodes...), append(r.Skipped, links.Skipped...); len(links.Nodes)+len(links.Refused()) > 0 {
+				r.Format = cmp.Or(r.Format, Links)
+			}
 		case map[string]any:
+			if x["type"] != nil {
+				r.Format = Clash
+			}
 			name, _ := text(x["name"])
 			server, _ := text(x["server"])
 			r.take(jsonValue(x).(map[string]any), 0, cmp.Or(name, server))

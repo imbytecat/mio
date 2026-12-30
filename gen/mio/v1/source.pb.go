@@ -788,12 +788,13 @@ type SourceState struct {
 	// When a download last got something else than the one before.
 	Changed int64 `protobuf:"varint,3,opt,name=changed,proto3" json:"changed,omitempty"`
 	// Why the last download failed, or why no node is there or left.
-	Error         string `protobuf:"bytes,4,opt,name=error,proto3" json:"error,omitempty"`
-	Usage         *Usage `protobuf:"bytes,5,opt,name=usage,proto3" json:"usage,omitempty"`
-	Count         int32  `protobuf:"varint,6,opt,name=count,proto3" json:"count,omitempty"`
-	Total         int32  `protobuf:"varint,7,opt,name=total,proto3" json:"total,omitempty"`
-	Skipped       int32  `protobuf:"varint,8,opt,name=skipped,proto3" json:"skipped,omitempty"`
-	Refreshing    bool   `protobuf:"varint,9,opt,name=refreshing,proto3" json:"refreshing,omitempty"`
+	Error      string `protobuf:"bytes,4,opt,name=error,proto3" json:"error,omitempty"`
+	Usage      *Usage `protobuf:"bytes,5,opt,name=usage,proto3" json:"usage,omitempty"`
+	Count      int32  `protobuf:"varint,6,opt,name=count,proto3" json:"count,omitempty"`
+	Total      int32  `protobuf:"varint,7,opt,name=total,proto3" json:"total,omitempty"`
+	Skipped    int32  `protobuf:"varint,8,opt,name=skipped,proto3" json:"skipped,omitempty"`
+	Refreshing bool   `protobuf:"varint,9,opt,name=refreshing,proto3" json:"refreshing,omitempty"`
+	// What the content was written for, empty when Mio does not know such a thing.
 	Format        string `protobuf:"bytes,10,opt,name=format,proto3" json:"format,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

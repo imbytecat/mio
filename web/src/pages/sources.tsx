@@ -98,7 +98,7 @@ function Row({
         only ? (
           <NodeFacts {...form.nodes[0]!.summary} />
         ) : (
-          <StatusText of={src} state={src.state} busy={busy} />
+          <StatusText state={src.state} busy={busy} />
         )
       }
       aside={<UsedBy entry={src} page="proxies" others={shares} none="未使用" />}

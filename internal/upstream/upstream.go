@@ -6,7 +6,6 @@ package upstream
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"log/slog"
 	"math"
@@ -526,14 +525,20 @@ func (f *Fetcher) download(ctx context.Context, req download.Request) (response,
 	if err != nil {
 		return response{}, err
 	}
+	proxy := proxyOf(client, r)
+	direct := req.Kind == download.Nodes && proxy == nil
 	resp, err := client.Do(r)
 	if err != nil {
-		return response{}, errors.New(unanswered(r, proxyOf(client, r), req.Proxy != "", err))
+		why := unanswered(r, proxy, req.Proxy != "", err)
+		if direct && apart(err) {
+			why += "，可尝试" + tryProxy
+		}
+		return response{}, errors.New(why)
 	}
 	defer resp.Body.Close()
 	res := response{status: resp.StatusCode}
 	if resp.StatusCode != http.StatusOK {
-		return res, fmt.Errorf("服务器返回 HTTP %d", resp.StatusCode)
+		return res, errors.New(answered(resp.StatusCode, direct))
 	}
 	left := atomic.Int64{}
 	left.Store(limit(req.Kind))

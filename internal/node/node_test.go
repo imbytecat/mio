@@ -439,6 +439,9 @@ func TestParseJSON(t *testing.T) {
 		{`[{"name":"\ud83d\ufeff\u0091.","type":"http","server":"a.example","port":1,"username":10000000,"password":1.50,"more":10000000}]`, Clash,
 			[]Node{{"name": "\ufffd\ufeff\u0091.", "type": "http", "server": "a.example", "port": 1, "username": "10000000", "password": "1.50", "more": 10000000}}},
 		{`[]`, Clash, nil},
+		// Some service may have a list of anything else.
+		{`[{"name":"HK","host":"hk.example"}]`, "", nil},
+		{`["hk.example","us.example"]`, "", nil},
 	} {
 		r, err := Parse([]byte(c.text))
 		if err != nil || r.Format != c.format || !slices.EqualFunc(r.Nodes, c.want, func(a, b Node) bool { return reflect.DeepEqual(a, b) }) {

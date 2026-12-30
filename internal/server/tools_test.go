@@ -387,7 +387,7 @@ func TestAgentWaitsForDownloads(t *testing.T) {
 	// The upstream of another source is down, which is no fault of the text.
 	gone := f.source(&v1.SourceSpec{Name: "失效", Kind: subscription, Url: f.upstream.URL + "/gone"}).Id
 	text = strings.Replace(text, "proxy-groups:", "  失效: {type: http, url: "+source.Ref(gone)+"}\nproxy-groups:", 1)
-	const why = "来源“失效”下载失败：服务器返回 HTTP 404"
+	const why = "来源“失效”下载失败：服务器返回 HTTP 404，链接可能已失效"
 	saved := answer[saidReport](c, "mio_save_draft", args{"yaml": text, "revision": draft.Rev})
 	if !saved.Saved || saved.Revision != draft.Rev+1 || saved.Errors != 1 || saved.Issues[0].Message != why {
 		t.Errorf("saved: %+v", saved)
@@ -492,7 +492,7 @@ func TestAgentSavesSources(t *testing.T) {
 		t.Errorf("subscription: %+v", airport)
 	}
 	// Whatever becomes of a new link, the agent is told.
-	if gone := save(args{"ref": airport.Ref, "url": publicName + "/gone", "name": "机场二"}); gone.Name != "机场二" || gone.Status != "stale" || gone.Count != 2 || gone.Error != "服务器返回 HTTP 404" {
+	if gone := save(args{"ref": airport.Ref, "url": publicName + "/gone", "name": "机场二"}); gone.Name != "机场二" || gone.Status != "stale" || gone.Count != 2 || gone.Error != "服务器返回 HTTP 404，链接可能已失效" {
 		t.Errorf("moved: %+v", gone)
 	}
 
@@ -1257,7 +1257,7 @@ func TestAgentGeoDatabases(t *testing.T) {
 		t.Errorf("moved: %+v, now %+v", db, list()["geosite"])
 	}
 	for want, in := range map[string]args{
-		"无法使用该地址：服务器返回 HTTP 404":             {"database": "geosite", "url": publicName + "/nope"},
+		"无法使用该地址：服务器返回 HTTP 404，链接可能已失效":     {"database": "geosite", "url": publicName + "/nope"},
 		"无法使用该地址：Agent 仅可添加公网地址，内网地址请在面板中添加": {"database": "geosite", "url": f.upstream.URL + "/geosite.dat"},
 	} {
 		if got := c.refused("mio_save_geo_database", in); got != want {
@@ -1276,10 +1276,10 @@ func TestAgentGeoDatabases(t *testing.T) {
 	// What the panel has them come from is fine wherever it is, and an agent
 	// does not get further by saying it again.
 	f.geo("/nope")
-	if got, want := c.refused("mio_refresh_library_entry", args{"ref": "geosite"}), "下载失败：服务器返回 HTTP 404"; got != want {
+	if got, want := c.refused("mio_refresh_library_entry", args{"ref": "geosite"}), "下载失败：服务器返回 HTTP 404，链接可能已失效"; got != want {
 		t.Errorf("got %q, want %q", got, want)
 	}
-	if db := list()["geosite"]; db.Status != "stale" || db.Error != "服务器返回 HTTP 404" {
+	if db := list()["geosite"]; db.Status != "stale" || db.Error != "服务器返回 HTTP 404，链接可能已失效" {
 		t.Errorf("failed: %+v", db)
 	}
 }

@@ -3,23 +3,21 @@
 import { XIcon } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
-import type { Source, SourceSpec } from '@/lib/types'
+import type { Source } from '@/lib/types'
 
 import { blankForm, named, specOf, type SourceForm } from './model'
 import { RowButton } from './node-list'
 import { PreviewLine } from './preview'
-import { downloadHint, isForeign } from './subscription'
-import { errorOf, usePreviews, type Preview } from './use-preview'
+import { isForeign } from './subscription'
+import { usePreviews, type Preview } from './use-preview'
 
 /** What came of a link, and what to do when that is nothing. */
 export function LinkStatus({
-  spec,
   preview,
   twin,
   onScript,
   onDownload,
 }: {
-  spec: SourceSpec
   preview: Preview
   /** The library has it already. */
   twin: Source | undefined
@@ -28,16 +26,17 @@ export function LinkStatus({
   /** Opens the settings of the download. */
   onDownload: () => void
 }) {
-  const error = errorOf(preview)
-  const advice = downloadHint(error, spec, false)
-  const help = isForeign(error)
-    ? { label: '使用脚本提取节点', run: onScript }
-    : advice?.includes('下载设置') && { label: '打开下载设置', run: onDownload }
+  const state = preview.data?.state
+  const help =
+    state?.status === 'error' &&
+    (isForeign(state)
+      ? { label: '使用脚本提取节点', run: onScript }
+      : !state.fetched && { label: '打开下载设置', run: onDownload })
   return (
     <div className="grid grid-cols-1 gap-1 text-xs leading-relaxed text-muted-foreground">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
         <p role="status" className="min-w-0 wrap-anywhere">
-          <PreviewLine spec={spec} preview={preview} />
+          <PreviewLine preview={preview} />
         </p>
         {help && (
           <Button size="xs" variant="outline" className="text-foreground" onClick={help.run}>
@@ -89,11 +88,7 @@ export function LinkList({ links, onRemove }: { links: Link[]; onRemove: (url: s
             <span className="grid min-w-0 flex-1 gap-0.5" title={form.url}>
               <span className="truncate text-sm">{name}</span>
               <span className="text-xs leading-relaxed wrap-anywhere text-muted-foreground">
-                {twin ? (
-                  '已在节点库中，不会重复添加'
-                ) : (
-                  <PreviewLine spec={specOf(form)} preview={preview} />
-                )}
+                {twin ? '已在节点库中，不会重复添加' : <PreviewLine preview={preview} />}
               </span>
             </span>
             <RowButton icon={XIcon} does="移除" name={name} onClick={() => onRemove(form.url)} />

@@ -202,7 +202,7 @@ func TestSharesThatFail(t *testing.T) {
 	const later = "节点暂不可用，请稍后重试"
 	broken := f.share("朋友", &v1.SharedSource{Id: bad.Id})
 	for _, client := range []string{"mihomo", "v2rayN"} {
-		gets(broken, client, http.StatusBadGateway, later, "来源“打不开的机场”下载失败：服务器返回 HTTP 404")
+		gets(broken, client, http.StatusBadGateway, later, "来源“打不开的机场”下载失败：服务器返回 HTTP 404，链接可能已失效")
 	}
 	if got := logged(t, "无法提供分享的节点"); got["share"] != "朋友" || got["share_id"] != broken.Id || got["format"] != "links" || got["error"] == "" {
 		t.Errorf("logged: %v", got)

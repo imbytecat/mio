@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -29,6 +30,9 @@ func TestReasons(t *testing.T) {
 			if err == nil {
 				conn.Close()
 			}
+		default:
+			status, _ := strconv.Atoi(r.URL.Path[1:])
+			w.WriteHeader(status)
 		}
 	}))
 	defer plain.Close()
@@ -42,9 +46,13 @@ func TestReasons(t *testing.T) {
 	f := newFetcher(t)
 	const dead = "http://" + closedPort
 	for _, c := range []struct{ url, proxy, want string }{
-		{dead + "/x?token=secret", "", "无法连接：连接被拒绝"},
+		{dead + "/x?token=secret", "", "无法连接：连接被拒绝，可尝试设置下载代理"},
 		{plain.URL + "/again?token=secret", "", "无法连接：重定向次数过多"},
-		{plain.URL + "/gone?token=secret", "", "无法连接：连接被中断"},
+		{plain.URL + "/gone?token=secret", "", "无法连接：连接被中断，可尝试设置下载代理"},
+		{plain.URL + "/401?token=secret", "", "服务器返回 HTTP 401，链接可能已失效"},
+		{plain.URL + "/403?token=secret", "", "服务器返回 HTTP 403，请检查链接或设置下载代理"},
+		{plain.URL + "/418?token=secret", "", "服务器返回 HTTP 418"},
+		{plain.URL + "/503?token=secret", "", "服务器返回 HTTP 503，服务暂时不可用"},
 		{strings.Replace(plain.URL, "http:", "https:", 1) + "/x?token=secret", "", "无法连接：服务器未使用 HTTPS，请检查地址是否应以 http:// 开头"},
 		{secure.URL + "/x?token=secret", "", "无法连接：证书不受信任"},
 		{"http://sub.invalid/x?token=secret", dead, "无法连接代理：连接被拒绝"},
@@ -56,6 +64,16 @@ func TestReasons(t *testing.T) {
 		if err == nil || err.Error() != c.want {
 			t.Errorf("%s: %v, want %s", c.url, err, c.want)
 		}
+	}
+
+	// Only the sources of nodes can have a proxy, and they have one at most.
+	for _, req := range []download.Request{{Kind: download.Rules, URL: plain.URL + "/403"}, {Kind: download.Nodes, URL: plain.URL + "/403", Proxy: plain.URL}} {
+		if _, err := f.Fetch(t.Context(), req); err == nil || err.Error() != "服务器返回 HTTP 403，请检查链接" {
+			t.Errorf("%s: %v", req.Kind, err)
+		}
+	}
+	if _, err := f.Fetch(t.Context(), download.Request{Kind: download.Rules, URL: dead}); err == nil || err.Error() != "无法连接：连接被拒绝" {
+		t.Errorf("a rule set: %v", err)
 	}
 
 	// One the environment names is not to be mistaken for the server.

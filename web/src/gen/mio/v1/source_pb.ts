@@ -350,6 +350,8 @@ export type SourceState = Message<"mio.v1.SourceState"> & {
   refreshing: boolean;
 
   /**
+   * What the content was written for, empty when Mio does not know such a thing.
+   *
    * @generated from field: string format = 10;
    */
   format: string;
