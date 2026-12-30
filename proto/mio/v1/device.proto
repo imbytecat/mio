@@ -4,16 +4,17 @@ package mio.v1;
 
 import "mio/v1/session.proto";
 
-// The devices that get their configs from Mio, each at an address of its own.
-// Whoever knows one can read a config with everything in it, so treat all
-// responses containing one as sensitive.
+// The devices that get something from Mio, each at an address of its own: those
+// of the owner the config of a profile, and those of others, which are called
+// shares, the nodes of some sources. Whoever knows an address can read all that,
+// so treat all responses containing one as sensitive.
 service DeviceService {
   rpc ListDevices(ListDevicesRequest) returns (ListDevicesResponse);
   // Publishes the profile if it never was, so that the device has something to
   // get. Fails like Publish when that is not possible.
   rpc CreateDevice(CreateDeviceRequest) returns (CreateDeviceResponse);
-  // Replaces the name and the profile, which is published like for a new
-  // device. The address stays, so the device needs no change.
+  // Replaces what is said of a device. A profile is published like for a new
+  // one. The address stays, so the device needs no change.
   rpc UpdateDevice(UpdateDeviceRequest) returns (UpdateDeviceResponse);
   // Gives the device a new address. The old one stops working at once.
   rpc RotateDevice(RotateDeviceRequest) returns (RotateDeviceResponse);
@@ -24,28 +25,43 @@ service DeviceService {
 message Device {
   string id = 1;
   string name = 2;
+  // Empty for a share.
   string profile_id = 3;
-  // Where it gets its config.
+  // Where it gets its config, or the nodes. With `?format=mihomo` or
+  // `?format=links`, a share gets these as a config of Mihomo or as links,
+  // whatever its client says it is.
   string url = 4;
   int64 created = 5;
-  // When and how often it got a config, since it has this address and profile.
+  // When and how often it got that, since it has this address and profile.
   int64 last_used = 6;
   int64 uses = 7;
-  // The latest request for a config, whether or not it got one.
+  // The latest request for that, whether or not it got it.
   Visit last_visit = 8;
+  // What a share gets the nodes of, the way the library has them.
+  repeated SharedSource sources = 9;
+  // One that is switched off gets nothing.
+  bool disabled = 10;
+}
+message SharedSource {
+  string id = 1;
+  // The nodes others do not get, by the names they have in the source. New ones
+  // are shared.
+  repeated string without = 2;
 }
 
 enum VisitKind {
   VISIT_KIND_UNSPECIFIED = 0;
   VISIT_KIND_CONFIG = 1;
   VISIT_KIND_GEO = 2;
+  VISIT_KIND_NODES = 3;
 }
 message Visit {
   int64 at = 1;
   string ip = 2;
   ClientInfo client = 3;
   VisitKind kind = 4;
-  // The name of a Geo database.
+  // The name of a Geo database, or what the nodes were given as: "mihomo" or
+  // "links".
   string name = 5;
   // The published version a config came from.
   int32 version = 6;
@@ -53,14 +69,18 @@ message Visit {
   string error = 7;
 }
 message ListDevicesRequest {
+  // Empty for the shares.
   string profile_id = 1;
 }
 message ListDevicesResponse {
   repeated Device devices = 1;
 }
+// Either a profile or sources.
 message CreateDeviceRequest {
   string name = 1;
   string profile_id = 2;
+  repeated SharedSource sources = 3;
+  bool disabled = 4;
 }
 message CreateDeviceResponse {
   Device device = 1;
@@ -69,6 +89,8 @@ message UpdateDeviceRequest {
   string id = 1;
   string name = 2;
   string profile_id = 3;
+  repeated SharedSource sources = 4;
+  bool disabled = 5;
 }
 message UpdateDeviceResponse {
   Device device = 1;

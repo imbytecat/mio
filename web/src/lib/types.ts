@@ -53,7 +53,7 @@ export type SourceState = Optional<
   Fields<sources.SourceState, 'status' | 'usage'>,
   'fetched' | 'changed' | 'error' | 'total' | 'skipped' | 'refreshing' | 'format'
 > & {
-  status: 'ok' | 'stale' | 'pending' | 'error' | 'local' | 'missing' | 'disabled'
+  status: 'ok' | 'stale' | 'pending' | 'error' | 'local' | 'missing' | 'disabled' | 'untried'
   usage?: Usage
 }
 export type Node = Optional<
@@ -73,7 +73,7 @@ export type OffNode = Node & {
   inLibrary?: boolean
 }
 
-export type SourceKind = 'subscription' | 'nodes'
+export type SourceKind = 'subscription' | 'script' | 'nodes'
 export type Settable = 'udp' | 'tfo' | 'mptcp' | 'skip-cert-verify' | 'support-x25519mlkem768'
 export type FlagMode = 'add' | 'remove'
 export type Rename = Fields<sources.Rename>
@@ -100,12 +100,17 @@ export type Source = SourceSpec & Fields<sources.Source, 'spec' | 'state'> & { s
 /** What nodes are picked by without anyone having to write expressions. */
 export interface Regions {
   regions: Fields<sources.Region>[]
+  /** The types of nodes that no share has. */
+  personal: string[]
   /** Finds what is no node, but tells the traffic left and the like. */
   notices: string
 }
 export type Skipped = Optional<Fields<sources.Skipped>, 'line'>
-/** How the script of a source did: what it wrote and asked for, and what is wrong with it. */
-export type ScriptRun = Fields<sources.ScriptRun>
+/** What came for a request of a script, or the first part of that. */
+export type SourceContent = Fields<sources.GetSourceContentResponse>
+export type ScriptRequest = Fields<sources.ScriptRequest>
+/** What the script of a source did: what it wrote and asked for, and what is wrong with it. */
+export type ScriptRun = Fields<sources.ScriptRun, 'requests'> & { requests: ScriptRequest[] }
 export interface SourcePreview {
   /** What a subscription calls itself, if it does. */
   title: string
@@ -137,13 +142,21 @@ export type ProfileInfo = Fields<profiles.ProfileInfo, 'published' | 'usage'> & 
   usage: string
 }
 export type Profile = ProfileInfo & Fields<profiles.Profile, 'info'>
-/** What gets its config from a profile, by a link of its own. */
-export type Device = Fields<devices.Device, 'lastVisit'> & { lastVisit?: Visit }
+/** Nodes of a source that others get: all but some, which go by the names they have there. */
+export type SharedSource = Fields<devices.SharedSource>
+/**
+ * What gets something by a link of its own: the config of a profile or, for someone else, the nodes
+ * of some sources, which is a share.
+ */
+export type Device = Fields<devices.Device, 'lastVisit' | 'sources'> & {
+  sources: SharedSource[]
+  lastVisit?: Visit
+}
 /** What can be said about a device; its link comes from the server. */
-export type DeviceSpec = Pick<Device, 'name' | 'profileId'>
+export type DeviceSpec = Pick<Device, 'name' | 'profileId' | 'sources' | 'disabled'>
 export type Visit = Optional<Fields<devices.Visit, 'client' | 'kind'>, 'version' | 'error'> & {
   client: ClientInfo
-  kind: 'config' | 'geo'
+  kind: 'config' | 'geo' | 'nodes'
 }
 
 /** The file devices get. */
@@ -202,4 +215,5 @@ export interface BackupCounts {
   sources: number
   ruleSets: number
   devices: number
+  shares: number
 }

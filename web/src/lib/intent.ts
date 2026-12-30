@@ -25,6 +25,7 @@ export type Intent =
   | { kind: 'add-rule'; set?: string }
   | { kind: 'new-rule-group' }
   | { kind: 'add-nodes' }
+  | { kind: 'share-nodes' }
   | { kind: 'add-device' }
   | { kind: 'ruleset'; id: string }
 

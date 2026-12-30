@@ -8,6 +8,7 @@ import {
   RocketIcon,
   ScanSearchIcon,
   ServerIcon,
+  Share2Icon,
   Undo2Icon,
   WaypointsIcon,
 } from 'lucide-react'
@@ -16,7 +17,7 @@ import { toast } from 'sonner'
 import { navigate } from 'wouter/use-browser-location'
 import { create } from 'zustand'
 
-import { iconOf } from '@/components/library/model'
+import { iconOf, KIND_NAMES } from '@/components/library/model'
 import { useProviderNames, useProviders } from '@/components/library/use-providers'
 import { ProfileBadge } from '@/components/profiles/profile-badge'
 import { iconOf as setIcon } from '@/components/rulesets/model'
@@ -191,7 +192,7 @@ function Entries({ editing }: { editing: boolean }) {
     })),
     ...providers.map(({ id, key, name, node }) => {
       const source = library?.find((s) => s.id === id)
-      const kind = source?.kind === 'nodes' ? '自建节点' : '订阅'
+      const kind = KIND_NAMES[source?.kind ?? 'subscription']
       return {
         id: `provider:${key}`,
         label: name,
@@ -210,6 +211,17 @@ function Entries({ editing }: { editing: boolean }) {
         entries={[
           ...(editing && profileId ? actions : []),
           { id: 'new', label: '新建配置', icon: <PlusIcon />, run: () => go('/new') },
+          ...(library?.length
+            ? [
+                {
+                  id: 'share-nodes',
+                  label: '分享节点',
+                  icon: <Share2Icon />,
+                  keywords: ['share', 'subscription', '订阅链接'],
+                  run: () => go('/sources', { kind: 'share-nodes' }),
+                },
+              ]
+            : []),
           {
             id: 'theme',
             label: '切换外观',

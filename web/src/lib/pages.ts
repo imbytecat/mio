@@ -93,7 +93,7 @@ export const SOURCES_PAGE: Page = {
   path: 'sources',
   label: '节点库',
   icon: LibraryBigIcon,
-  keywords: ['library', 'subscription', '订阅'],
+  keywords: ['library', 'subscription', '订阅', 'script', '脚本', 'share', '分享'],
 }
 
 export const RULE_SETS_PAGE: Page = {

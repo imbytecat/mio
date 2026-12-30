@@ -12,7 +12,7 @@ import type { Message, UnknownEnum } from "@bufbuild/protobuf";
  * Describes the file mio/v1/device.proto.
  */
 export const file_mio_v1_device: GenFile = /*@__PURE__*/
-  fileDesc("ChNtaW8vdjEvZGV2aWNlLnByb3RvEgZtaW8udjEimAEKBkRldmljZRIKCgJpZBgBIAEoCRIMCgRuYW1lGAIgASgJEhIKCnByb2ZpbGVfaWQYAyABKAkSCwoDdXJsGAQgASgJEg8KB2NyZWF0ZWQYBSABKAMSEQoJbGFzdF91c2VkGAYgASgDEgwKBHVzZXMYByABKAMSIQoKbGFzdF92aXNpdBgIIAEoCzINLm1pby52MS5WaXNpdCKSAQoFVmlzaXQSCgoCYXQYASABKAMSCgoCaXAYAiABKAkSIgoGY2xpZW50GAMgASgLMhIubWlvLnYxLkNsaWVudEluZm8SHwoEa2luZBgEIAEoDjIRLm1pby52MS5WaXNpdEtpbmQSDAoEbmFtZRgFIAEoCRIPCgd2ZXJzaW9uGAYgASgFEg0KBWVycm9yGAcgASgJIigKEkxpc3REZXZpY2VzUmVxdWVzdBISCgpwcm9maWxlX2lkGAEgASgJIjYKE0xpc3REZXZpY2VzUmVzcG9uc2USHwoHZGV2aWNlcxgBIAMoCzIOLm1pby52MS5EZXZpY2UiNwoTQ3JlYXRlRGV2aWNlUmVxdWVzdBIMCgRuYW1lGAEgASgJEhIKCnByb2ZpbGVfaWQYAiABKAkiNgoUQ3JlYXRlRGV2aWNlUmVzcG9uc2USHgoGZGV2aWNlGAEgASgLMg4ubWlvLnYxLkRldmljZSJDChNVcGRhdGVEZXZpY2VSZXF1ZXN0EgoKAmlkGAEgASgJEgwKBG5hbWUYAiABKAkSEgoKcHJvZmlsZV9pZBgDIAEoCSI2ChRVcGRhdGVEZXZpY2VSZXNwb25zZRIeCgZkZXZpY2UYASABKAsyDi5taW8udjEuRGV2aWNlIiEKE1JvdGF0ZURldmljZVJlcXVlc3QSCgoCaWQYASABKAkiNgoUUm90YXRlRGV2aWNlUmVzcG9uc2USHgoGZGV2aWNlGAEgASgLMg4ubWlvLnYxLkRldmljZSIhChNEZWxldGVEZXZpY2VSZXF1ZXN0EgoKAmlkGAEgASgJIhYKFERlbGV0ZURldmljZVJlc3BvbnNlIiYKEUxpc3RWaXNpdHNSZXF1ZXN0EhEKCWRldmljZV9pZBgBIAEoCSIzChJMaXN0VmlzaXRzUmVzcG9uc2USHQoGdmlzaXRzGAEgAygLMg0ubWlvLnYxLlZpc2l0KlIKCVZpc2l0S2luZBIaChZWSVNJVF9LSU5EX1VOU1BFQ0lGSUVEEAASFQoRVklTSVRfS0lORF9DT05GSUcQARISCg5WSVNJVF9LSU5EX0dFTxACMsgDCg1EZXZpY2VTZXJ2aWNlEkYKC0xpc3REZXZpY2VzEhoubWlvLnYxLkxpc3REZXZpY2VzUmVxdWVzdBobLm1pby52MS5MaXN0RGV2aWNlc1Jlc3BvbnNlEkkKDENyZWF0ZURldmljZRIbLm1pby52MS5DcmVhdGVEZXZpY2VSZXF1ZXN0GhwubWlvLnYxLkNyZWF0ZURldmljZVJlc3BvbnNlEkkKDFVwZGF0ZURldmljZRIbLm1pby52MS5VcGRhdGVEZXZpY2VSZXF1ZXN0GhwubWlvLnYxLlVwZGF0ZURldmljZVJlc3BvbnNlEkkKDFJvdGF0ZURldmljZRIbLm1pby52MS5Sb3RhdGVEZXZpY2VSZXF1ZXN0GhwubWlvLnYxLlJvdGF0ZURldmljZVJlc3BvbnNlEkkKDERlbGV0ZURldmljZRIbLm1pby52MS5EZWxldGVEZXZpY2VSZXF1ZXN0GhwubWlvLnYxLkRlbGV0ZURldmljZVJlc3BvbnNlEkMKCkxpc3RWaXNpdHMSGS5taW8udjEuTGlzdFZpc2l0c1JlcXVlc3QaGi5taW8udjEuTGlzdFZpc2l0c1Jlc3BvbnNlQn0KCmNvbS5taW8udjFCC0RldmljZVByb3RvUAFaKWdpdGh1Yi5jb20vaW1ieXRlY2F0L21pby9nZW4vbWlvL3YxO21pb3YxogIDTVhYqgIGTWlvLlYxygIGTWlvXFYx4gISTWlvXFYxXEdQQk1ldGFkYXRh6gIHTWlvOjpWMWIGcHJvdG8z", [file_mio_v1_session]);
+  fileDesc("ChNtaW8vdjEvZGV2aWNlLnByb3RvEgZtaW8udjEi0QEKBkRldmljZRIKCgJpZBgBIAEoCRIMCgRuYW1lGAIgASgJEhIKCnByb2ZpbGVfaWQYAyABKAkSCwoDdXJsGAQgASgJEg8KB2NyZWF0ZWQYBSABKAMSEQoJbGFzdF91c2VkGAYgASgDEgwKBHVzZXMYByABKAMSIQoKbGFzdF92aXNpdBgIIAEoCzINLm1pby52MS5WaXNpdBIlCgdzb3VyY2VzGAkgAygLMhQubWlvLnYxLlNoYXJlZFNvdXJjZRIQCghkaXNhYmxlZBgKIAEoCCIrCgxTaGFyZWRTb3VyY2USCgoCaWQYASABKAkSDwoHd2l0aG91dBgCIAMoCSKSAQoFVmlzaXQSCgoCYXQYASABKAMSCgoCaXAYAiABKAkSIgoGY2xpZW50GAMgASgLMhIubWlvLnYxLkNsaWVudEluZm8SHwoEa2luZBgEIAEoDjIRLm1pby52MS5WaXNpdEtpbmQSDAoEbmFtZRgFIAEoCRIPCgd2ZXJzaW9uGAYgASgFEg0KBWVycm9yGAcgASgJIigKEkxpc3REZXZpY2VzUmVxdWVzdBISCgpwcm9maWxlX2lkGAEgASgJIjYKE0xpc3REZXZpY2VzUmVzcG9uc2USHwoHZGV2aWNlcxgBIAMoCzIOLm1pby52MS5EZXZpY2UicAoTQ3JlYXRlRGV2aWNlUmVxdWVzdBIMCgRuYW1lGAEgASgJEhIKCnByb2ZpbGVfaWQYAiABKAkSJQoHc291cmNlcxgDIAMoCzIULm1pby52MS5TaGFyZWRTb3VyY2USEAoIZGlzYWJsZWQYBCABKAgiNgoUQ3JlYXRlRGV2aWNlUmVzcG9uc2USHgoGZGV2aWNlGAEgASgLMg4ubWlvLnYxLkRldmljZSJ8ChNVcGRhdGVEZXZpY2VSZXF1ZXN0EgoKAmlkGAEgASgJEgwKBG5hbWUYAiABKAkSEgoKcHJvZmlsZV9pZBgDIAEoCRIlCgdzb3VyY2VzGAQgAygLMhQubWlvLnYxLlNoYXJlZFNvdXJjZRIQCghkaXNhYmxlZBgFIAEoCCI2ChRVcGRhdGVEZXZpY2VSZXNwb25zZRIeCgZkZXZpY2UYASABKAsyDi5taW8udjEuRGV2aWNlIiEKE1JvdGF0ZURldmljZVJlcXVlc3QSCgoCaWQYASABKAkiNgoUUm90YXRlRGV2aWNlUmVzcG9uc2USHgoGZGV2aWNlGAEgASgLMg4ubWlvLnYxLkRldmljZSIhChNEZWxldGVEZXZpY2VSZXF1ZXN0EgoKAmlkGAEgASgJIhYKFERlbGV0ZURldmljZVJlc3BvbnNlIiYKEUxpc3RWaXNpdHNSZXF1ZXN0EhEKCWRldmljZV9pZBgBIAEoCSIzChJMaXN0VmlzaXRzUmVzcG9uc2USHQoGdmlzaXRzGAEgAygLMg0ubWlvLnYxLlZpc2l0KmgKCVZpc2l0S2luZBIaChZWSVNJVF9LSU5EX1VOU1BFQ0lGSUVEEAASFQoRVklTSVRfS0lORF9DT05GSUcQARISCg5WSVNJVF9LSU5EX0dFTxACEhQKEFZJU0lUX0tJTkRfTk9ERVMQAzLIAwoNRGV2aWNlU2VydmljZRJGCgtMaXN0RGV2aWNlcxIaLm1pby52MS5MaXN0RGV2aWNlc1JlcXVlc3QaGy5taW8udjEuTGlzdERldmljZXNSZXNwb25zZRJJCgxDcmVhdGVEZXZpY2USGy5taW8udjEuQ3JlYXRlRGV2aWNlUmVxdWVzdBocLm1pby52MS5DcmVhdGVEZXZpY2VSZXNwb25zZRJJCgxVcGRhdGVEZXZpY2USGy5taW8udjEuVXBkYXRlRGV2aWNlUmVxdWVzdBocLm1pby52MS5VcGRhdGVEZXZpY2VSZXNwb25zZRJJCgxSb3RhdGVEZXZpY2USGy5taW8udjEuUm90YXRlRGV2aWNlUmVxdWVzdBocLm1pby52MS5Sb3RhdGVEZXZpY2VSZXNwb25zZRJJCgxEZWxldGVEZXZpY2USGy5taW8udjEuRGVsZXRlRGV2aWNlUmVxdWVzdBocLm1pby52MS5EZWxldGVEZXZpY2VSZXNwb25zZRJDCgpMaXN0VmlzaXRzEhkubWlvLnYxLkxpc3RWaXNpdHNSZXF1ZXN0GhoubWlvLnYxLkxpc3RWaXNpdHNSZXNwb25zZUJ9Cgpjb20ubWlvLnYxQgtEZXZpY2VQcm90b1ABWilnaXRodWIuY29tL2ltYnl0ZWNhdC9taW8vZ2VuL21pby92MTttaW92MaICA01YWKoCBk1pby5WMcoCBk1pb1xWMeICEk1pb1xWMVxHUEJNZXRhZGF0YeoCB01pbzo6VjFiBnByb3RvMw", [file_mio_v1_session]);
 
 /**
  * @generated from message mio.v1.Device
@@ -29,12 +29,16 @@ export type Device = Message<"mio.v1.Device"> & {
   name: string;
 
   /**
+   * Empty for a share.
+   *
    * @generated from field: string profile_id = 3;
    */
   profileId: string;
 
   /**
-   * Where it gets its config.
+   * Where it gets its config, or the nodes. With `?format=mihomo` or
+   * `?format=links`, a share gets these as a config of Mihomo or as links,
+   * whatever its client says it is.
    *
    * @generated from field: string url = 4;
    */
@@ -46,7 +50,7 @@ export type Device = Message<"mio.v1.Device"> & {
   created: bigint;
 
   /**
-   * When and how often it got a config, since it has this address and profile.
+   * When and how often it got that, since it has this address and profile.
    *
    * @generated from field: int64 last_used = 6;
    */
@@ -58,11 +62,25 @@ export type Device = Message<"mio.v1.Device"> & {
   uses: bigint;
 
   /**
-   * The latest request for a config, whether or not it got one.
+   * The latest request for that, whether or not it got it.
    *
    * @generated from field: mio.v1.Visit last_visit = 8;
    */
   lastVisit?: Visit | undefined;
+
+  /**
+   * What a share gets the nodes of, the way the library has them.
+   *
+   * @generated from field: repeated mio.v1.SharedSource sources = 9;
+   */
+  sources: SharedSource[];
+
+  /**
+   * One that is switched off gets nothing.
+   *
+   * @generated from field: bool disabled = 10;
+   */
+  disabled: boolean;
 };
 
 /**
@@ -71,6 +89,31 @@ export type Device = Message<"mio.v1.Device"> & {
  */
 export const DeviceSchema: GenMessage<Device> = /*@__PURE__*/
   messageDesc(file_mio_v1_device, 0);
+
+/**
+ * @generated from message mio.v1.SharedSource
+ */
+export type SharedSource = Message<"mio.v1.SharedSource"> & {
+  /**
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * The nodes others do not get, by the names they have in the source. New ones
+   * are shared.
+   *
+   * @generated from field: repeated string without = 2;
+   */
+  without: string[];
+};
+
+/**
+ * Describes the message mio.v1.SharedSource.
+ * Use `create(SharedSourceSchema)` to create a new message.
+ */
+export const SharedSourceSchema: GenMessage<SharedSource> = /*@__PURE__*/
+  messageDesc(file_mio_v1_device, 1);
 
 /**
  * @generated from message mio.v1.Visit
@@ -97,7 +140,8 @@ export type Visit = Message<"mio.v1.Visit"> & {
   kind: VisitKind;
 
   /**
-   * The name of a Geo database.
+   * The name of a Geo database, or what the nodes were given as: "mihomo" or
+   * "links".
    *
    * @generated from field: string name = 5;
    */
@@ -123,13 +167,15 @@ export type Visit = Message<"mio.v1.Visit"> & {
  * Use `create(VisitSchema)` to create a new message.
  */
 export const VisitSchema: GenMessage<Visit> = /*@__PURE__*/
-  messageDesc(file_mio_v1_device, 1);
+  messageDesc(file_mio_v1_device, 2);
 
 /**
  * @generated from message mio.v1.ListDevicesRequest
  */
 export type ListDevicesRequest = Message<"mio.v1.ListDevicesRequest"> & {
   /**
+   * Empty for the shares.
+   *
    * @generated from field: string profile_id = 1;
    */
   profileId: string;
@@ -140,7 +186,7 @@ export type ListDevicesRequest = Message<"mio.v1.ListDevicesRequest"> & {
  * Use `create(ListDevicesRequestSchema)` to create a new message.
  */
 export const ListDevicesRequestSchema: GenMessage<ListDevicesRequest> = /*@__PURE__*/
-  messageDesc(file_mio_v1_device, 2);
+  messageDesc(file_mio_v1_device, 3);
 
 /**
  * @generated from message mio.v1.ListDevicesResponse
@@ -157,9 +203,11 @@ export type ListDevicesResponse = Message<"mio.v1.ListDevicesResponse"> & {
  * Use `create(ListDevicesResponseSchema)` to create a new message.
  */
 export const ListDevicesResponseSchema: GenMessage<ListDevicesResponse> = /*@__PURE__*/
-  messageDesc(file_mio_v1_device, 3);
+  messageDesc(file_mio_v1_device, 4);
 
 /**
+ * Either a profile or sources.
+ *
  * @generated from message mio.v1.CreateDeviceRequest
  */
 export type CreateDeviceRequest = Message<"mio.v1.CreateDeviceRequest"> & {
@@ -172,6 +220,16 @@ export type CreateDeviceRequest = Message<"mio.v1.CreateDeviceRequest"> & {
    * @generated from field: string profile_id = 2;
    */
   profileId: string;
+
+  /**
+   * @generated from field: repeated mio.v1.SharedSource sources = 3;
+   */
+  sources: SharedSource[];
+
+  /**
+   * @generated from field: bool disabled = 4;
+   */
+  disabled: boolean;
 };
 
 /**
@@ -179,7 +237,7 @@ export type CreateDeviceRequest = Message<"mio.v1.CreateDeviceRequest"> & {
  * Use `create(CreateDeviceRequestSchema)` to create a new message.
  */
 export const CreateDeviceRequestSchema: GenMessage<CreateDeviceRequest> = /*@__PURE__*/
-  messageDesc(file_mio_v1_device, 4);
+  messageDesc(file_mio_v1_device, 5);
 
 /**
  * @generated from message mio.v1.CreateDeviceResponse
@@ -196,7 +254,7 @@ export type CreateDeviceResponse = Message<"mio.v1.CreateDeviceResponse"> & {
  * Use `create(CreateDeviceResponseSchema)` to create a new message.
  */
 export const CreateDeviceResponseSchema: GenMessage<CreateDeviceResponse> = /*@__PURE__*/
-  messageDesc(file_mio_v1_device, 5);
+  messageDesc(file_mio_v1_device, 6);
 
 /**
  * @generated from message mio.v1.UpdateDeviceRequest
@@ -216,6 +274,16 @@ export type UpdateDeviceRequest = Message<"mio.v1.UpdateDeviceRequest"> & {
    * @generated from field: string profile_id = 3;
    */
   profileId: string;
+
+  /**
+   * @generated from field: repeated mio.v1.SharedSource sources = 4;
+   */
+  sources: SharedSource[];
+
+  /**
+   * @generated from field: bool disabled = 5;
+   */
+  disabled: boolean;
 };
 
 /**
@@ -223,7 +291,7 @@ export type UpdateDeviceRequest = Message<"mio.v1.UpdateDeviceRequest"> & {
  * Use `create(UpdateDeviceRequestSchema)` to create a new message.
  */
 export const UpdateDeviceRequestSchema: GenMessage<UpdateDeviceRequest> = /*@__PURE__*/
-  messageDesc(file_mio_v1_device, 6);
+  messageDesc(file_mio_v1_device, 7);
 
 /**
  * @generated from message mio.v1.UpdateDeviceResponse
@@ -240,7 +308,7 @@ export type UpdateDeviceResponse = Message<"mio.v1.UpdateDeviceResponse"> & {
  * Use `create(UpdateDeviceResponseSchema)` to create a new message.
  */
 export const UpdateDeviceResponseSchema: GenMessage<UpdateDeviceResponse> = /*@__PURE__*/
-  messageDesc(file_mio_v1_device, 7);
+  messageDesc(file_mio_v1_device, 8);
 
 /**
  * @generated from message mio.v1.RotateDeviceRequest
@@ -257,7 +325,7 @@ export type RotateDeviceRequest = Message<"mio.v1.RotateDeviceRequest"> & {
  * Use `create(RotateDeviceRequestSchema)` to create a new message.
  */
 export const RotateDeviceRequestSchema: GenMessage<RotateDeviceRequest> = /*@__PURE__*/
-  messageDesc(file_mio_v1_device, 8);
+  messageDesc(file_mio_v1_device, 9);
 
 /**
  * @generated from message mio.v1.RotateDeviceResponse
@@ -274,7 +342,7 @@ export type RotateDeviceResponse = Message<"mio.v1.RotateDeviceResponse"> & {
  * Use `create(RotateDeviceResponseSchema)` to create a new message.
  */
 export const RotateDeviceResponseSchema: GenMessage<RotateDeviceResponse> = /*@__PURE__*/
-  messageDesc(file_mio_v1_device, 9);
+  messageDesc(file_mio_v1_device, 10);
 
 /**
  * @generated from message mio.v1.DeleteDeviceRequest
@@ -291,7 +359,7 @@ export type DeleteDeviceRequest = Message<"mio.v1.DeleteDeviceRequest"> & {
  * Use `create(DeleteDeviceRequestSchema)` to create a new message.
  */
 export const DeleteDeviceRequestSchema: GenMessage<DeleteDeviceRequest> = /*@__PURE__*/
-  messageDesc(file_mio_v1_device, 10);
+  messageDesc(file_mio_v1_device, 11);
 
 /**
  * @generated from message mio.v1.DeleteDeviceResponse
@@ -304,7 +372,7 @@ export type DeleteDeviceResponse = Message<"mio.v1.DeleteDeviceResponse"> & {
  * Use `create(DeleteDeviceResponseSchema)` to create a new message.
  */
 export const DeleteDeviceResponseSchema: GenMessage<DeleteDeviceResponse> = /*@__PURE__*/
-  messageDesc(file_mio_v1_device, 11);
+  messageDesc(file_mio_v1_device, 12);
 
 /**
  * @generated from message mio.v1.ListVisitsRequest
@@ -321,7 +389,7 @@ export type ListVisitsRequest = Message<"mio.v1.ListVisitsRequest"> & {
  * Use `create(ListVisitsRequestSchema)` to create a new message.
  */
 export const ListVisitsRequestSchema: GenMessage<ListVisitsRequest> = /*@__PURE__*/
-  messageDesc(file_mio_v1_device, 12);
+  messageDesc(file_mio_v1_device, 13);
 
 /**
  * @generated from message mio.v1.ListVisitsResponse
@@ -338,7 +406,7 @@ export type ListVisitsResponse = Message<"mio.v1.ListVisitsResponse"> & {
  * Use `create(ListVisitsResponseSchema)` to create a new message.
  */
 export const ListVisitsResponseSchema: GenMessage<ListVisitsResponse> = /*@__PURE__*/
-  messageDesc(file_mio_v1_device, 13);
+  messageDesc(file_mio_v1_device, 14);
 
 /**
  * @generated from enum mio.v1.VisitKind
@@ -358,6 +426,11 @@ export const VisitKind = {
    * @generated from enum value: VISIT_KIND_GEO = 2;
    */
   GEO: 2,
+
+  /**
+   * @generated from enum value: VISIT_KIND_NODES = 3;
+   */
+  NODES: 3,
 } as const;
 
 /**
@@ -372,9 +445,10 @@ export const VisitKindSchema: GenEnum<VisitKind> = /*@__PURE__*/
   enumDesc(file_mio_v1_device, 0);
 
 /**
- * The devices that get their configs from Mio, each at an address of its own.
- * Whoever knows one can read a config with everything in it, so treat all
- * responses containing one as sensitive.
+ * The devices that get something from Mio, each at an address of its own: those
+ * of the owner the config of a profile, and those of others, which are called
+ * shares, the nodes of some sources. Whoever knows an address can read all that,
+ * so treat all responses containing one as sensitive.
  *
  * @generated from service mio.v1.DeviceService
  */
@@ -399,8 +473,8 @@ export const DeviceService: GenService<{
     output: typeof CreateDeviceResponseSchema;
   },
   /**
-   * Replaces the name and the profile, which is published like for a new
-   * device. The address stays, so the device needs no change.
+   * Replaces what is said of a device. A profile is published like for a new
+   * one. The address stays, so the device needs no change.
    *
    * @generated from rpc mio.v1.DeviceService.UpdateDevice
    */

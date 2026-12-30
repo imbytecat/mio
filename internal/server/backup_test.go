@@ -51,6 +51,8 @@ func TestBackupAndRestore(t *testing.T) {
 	if resp, _ := f.get(f.path(device)); resp.StatusCode != 200 {
 		t.Fatalf("device before backup: %d", resp.StatusCode)
 	}
+	own := f.source(&v1.SourceSpec{Name: "自建", Kind: nodes, Nodes: "- {name: 回家, type: socks5, server: home.example.net, port: 1080}"})
+	share := f.share("家人", &v1.SharedSource{Id: own.Id})
 
 	resp, data := f.raw("GET", "/api/backup", nil)
 	disposition := resp.Header.Get("Content-Disposition")
@@ -79,11 +81,14 @@ func TestBackupAndRestore(t *testing.T) {
 	resp, body = f.raw("POST", "/api/backup", data)
 	var counts store.Counts
 	json.Unmarshal(body, &counts)
-	if resp.StatusCode != 200 || counts != (store.Counts{Profiles: 1, Devices: 1}) {
+	if resp.StatusCode != 200 || counts != (store.Counts{Profiles: 1, Sources: 1, Devices: 1, Shares: 1}) {
 		t.Fatalf("restore: %d %s", resp.StatusCode, body)
 	}
 	if resp, body := f.get(f.path(device)); resp.StatusCode != 200 || !strings.Contains(body, "mixed-port") {
 		t.Errorf("restored device: %d", resp.StatusCode)
+	}
+	if resp, body := f.get(f.path(share) + "?format=mihomo"); resp.StatusCode != 200 || !strings.Contains(body, "home.example.net") {
+		t.Errorf("restored share: %d", resp.StatusCode)
 	}
 	if resp, _ := f.get(f.path(newer)); resp.StatusCode != http.StatusNotFound {
 		t.Errorf("device not in the backup: %d", resp.StatusCode)

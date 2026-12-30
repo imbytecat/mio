@@ -66,25 +66,28 @@ describe('panel messages', () => {
       spec: sourceInput(spec),
       state: { status: SourceStatus.OK, count: 2 },
     })
-    const { id, rev, created, updated, users, state, ...result } = source(
+    const { id, rev, created, updated, users, shares, state, ...result } = source(
       fromBinary(SourceSchema, toBinary(SourceSchema, item)),
     )
-    expect({ id, rev, created, updated, users }).toEqual({
+    expect({ id, rev, created, updated, users, shares }).toEqual({
       id: 'a',
       rev: 3,
       created: 0,
       updated: 0,
       users: [],
+      shares: [],
     })
     expect(state.total ?? state.count).toBe(2)
     expect(result).toStrictEqual(spec)
   })
   it('says how the script of a source did, if it has one', () => {
     const state = { status: SourceStatus.OK }
-    const script = { console: '83\n', variables: ['password'], error: '', line: 0 }
+    const requests = [{ method: 'GET', url: 'https://a.example', status: 200, error: '' }]
+    const said = { console: '83\n', variables: ['password'], error: '', line: 0, temporary: false }
+    const script = { ...said, requests }
     const shown = (view: object) =>
       sourcePreview(create(PreviewSourceResponseSchema, { state, ...view }))
-    expect(shown({ script }).script).toEqual(script)
+    expect(shown({ script }).script).toStrictEqual(script)
     expect(shown({})).not.toHaveProperty('script')
   })
   it('keeps empty optional fields out of manual rule sets', () => {

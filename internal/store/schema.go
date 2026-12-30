@@ -57,13 +57,18 @@ CREATE TABLE versions(
 );
 CREATE TABLE devices(
   id TEXT PRIMARY KEY,
-  profile TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
   name TEXT NOT NULL,
-  -- What its address ends with, and all it takes to get the config.
+  -- What its address ends with, and all it takes to get what is there.
   token TEXT UNIQUE NOT NULL,
+  -- It gets the config of a profile, or the nodes of some sources, which is for
+  -- those of others: the JSON of a list of SharedSource.
+  profile TEXT REFERENCES profiles(id) ON DELETE CASCADE,
+  sources TEXT,
+  disabled INTEGER NOT NULL DEFAULT 0,
   created INTEGER NOT NULL,
   last_used INTEGER NOT NULL DEFAULT 0,
-  uses INTEGER NOT NULL DEFAULT 0
+  uses INTEGER NOT NULL DEFAULT 0,
+  CHECK ((profile IS NULL) <> (sources IS NULL))
 );
 -- What devices asked for, the latest keepVisits of each. Not user data:
 -- backups leave it out.
@@ -73,9 +78,9 @@ CREATE TABLE visits(
   at INTEGER NOT NULL,
   ip TEXT NOT NULL,
   agent TEXT NOT NULL,
-  -- 'config', or 'geo' for a Geo database.
+  -- 'config', 'nodes', or 'geo' for a Geo database.
   kind TEXT NOT NULL,
-  -- Which database.
+  -- Which database, or what the nodes were written in.
   name TEXT NOT NULL,
   -- The published version a config came from.
   version INTEGER NOT NULL DEFAULT 0,

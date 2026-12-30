@@ -39,7 +39,9 @@ export function UsageChoice() {
   const used = new Set(providers.map((p) => p.id))
   const working = new Set(providers.filter((p) => !isOff(p.node)).map((p) => p.id))
   const subscriptions = (library.data ?? [])
-    .filter((s) => s.kind === 'subscription' && used.has(s.id))
+    .filter((s) => used.has(s.id))
+    // A script may get to know it on the way.
+    .filter((s) => s.kind === 'subscription' || s.state.usage || s.id === usage)
     .map(({ id, name, disabled }) => ({ id, name, off: disabled || !working.has(id) }))
     // One that is switched off is not offered, and stays while it is the choice.
     .filter(({ id, off }) => !off || id === usage)

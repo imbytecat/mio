@@ -1,0 +1,66 @@
+mixed-port: 7890
+allow-lan: false
+mode: rule
+log-level: info
+ipv6: false
+unified-delay: true
+tcp-concurrent: true
+geo-auto-update: true
+geo-update-interval: 24
+profile:
+  store-selected: true
+  store-fake-ip: true
+sniffer:
+  enable: true
+  sniff:
+    TLS:
+      ports: [443, 8443]
+    HTTP:
+      ports: [80, 8080-8880]
+dns:
+  enable: true
+  ipv6: false
+  enhanced-mode: fake-ip
+  fake-ip-range: 198.18.0.1/16
+  fake-ip-filter: ["+.lan", "+.local", "+.msftconnecttest.com", "+.msftncsi.com", "+.stun.*.*", "+.stun.*.*.*"]
+  default-nameserver: [223.5.5.5, 119.29.29.29]
+  nameserver: [https://dns.alidns.com/dns-query, https://doh.pub/dns-query]
+  proxy-server-nameserver: [https://dns.alidns.com/dns-query, https://doh.pub/dns-query]
+  nameserver-policy:
+    "geosite:geolocation-!cn": ["https://1.1.1.1/dns-query#RULES", "https://8.8.8.8/dns-query#RULES"]
+geox-url:
+  geoip: http://mio.example/sub/4TFBCLCOJGRU6Q4YPTDX4FZRYC/geo/geoip
+  geosite: http://mio.example/sub/4TFBCLCOJGRU6Q4YPTDX4FZRYC/geo/geosite
+  mmdb: http://mio.example/sub/4TFBCLCOJGRU6Q4YPTDX4FZRYC/geo/mmdb
+  asn: http://mio.example/sub/4TFBCLCOJGRU6Q4YPTDX4FZRYC/geo/asn
+proxies:
+  - {name: 🇭🇰 机场 HK 1 专线, type: ss, server: 1.1.1.1, port: 8388, cipher: aes-128-gcm, password: x, tfo: false, udp: true}
+  - {name: Hong Kong, type: socks5, server: hk.vpn.example, port: 1080, password: p@ss 词, username: me}
+  - {name: United States, type: socks5, server: us.vpn.example, port: 1081, password: p@ss 词, username: me}
+proxy-groups:
+  - name: 🚀 节点选择
+    type: select
+    proxies: [♻️ 自动选择, 🇭🇰 香港, 🇺🇸 美国, DIRECT, 🇭🇰 机场 HK 1 专线, Hong Kong, United States]
+  - name: ♻️ 自动选择
+    type: url-test
+    proxies: [🇭🇰 机场 HK 1 专线, Hong Kong, United States]
+    url: https://www.gstatic.com/generate_204
+    interval: 300
+    tolerance: 50
+  - name: 🤖 AI
+    type: select
+    proxies: [🇺🇸 美国, 🚀 节点选择]
+  - name: 🇭🇰 香港
+    type: url-test
+    proxies: [🇭🇰 机场 HK 1 专线, Hong Kong]
+  - name: 🇺🇸 美国
+    type: url-test
+    proxies: [United States]
+rules:
+  - GEOSITE,private,DIRECT
+  - GEOIP,private,DIRECT,no-resolve
+  - GEOSITE,category-ai-!cn,🤖 AI
+  - GEOSITE,geolocation-!cn,🚀 节点选择
+  - GEOSITE,cn,DIRECT
+  - GEOIP,CN,DIRECT
+  - MATCH,🚀 节点选择

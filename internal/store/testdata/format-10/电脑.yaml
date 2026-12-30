@@ -1,0 +1,47 @@
+mixed-port: 7890
+mode: rule
+dns:
+  enable: true
+  enhanced-mode: fake-ip
+  nameserver: [https://dns.alidns.com/dns-query]
+  nameserver-policy: {"rule-set:内网": "10.0.0.53#节点选择"}
+geox-url:
+  geoip: http://mio.example/sub/PEDO7DCTREXNHDO3PIMAKIG6RG/geo/geoip
+  geosite: http://mio.example/sub/PEDO7DCTREXNHDO3PIMAKIG6RG/geo/geosite
+  mmdb: http://mio.example/sub/PEDO7DCTREXNHDO3PIMAKIG6RG/geo/mmdb
+  asn: http://mio.example/sub/PEDO7DCTREXNHDO3PIMAKIG6RG/geo/asn
+proxies:
+  - {name: 公司 🇭🇰 机场 香港 1 专线 +, type: ss, server: 1.1.1.1, port: 8388, cipher: aes-128-gcm, dialer-proxy: 回家, ip-version: ipv4, password: x, tfo: false, udp: false}
+  - {name: 公司 🇺🇸 机场 US 1 专线 +, type: ss, server: 2.2.2.2, port: 8388, cipher: aes-128-gcm, dialer-proxy: 回家, ip-version: ipv4, password: x, tfo: false, udp: false}
+  - {name: 回家, type: socks5, server: home.example.net, port: 1080, password: "1234", username: me}
+  - {name: 落地, type: trojan, server: 192.0.2.4, port: 443, dialer-proxy: 回家, password: pw}
+  - {name: VPN Hong Kong, type: socks5, server: hk.vpn.example, port: 1080, password: p@ss 词, username: me}
+  - {name: VPN United States, type: socks5, server: us.vpn.example, port: 1081, password: p@ss 词, username: me}
+proxy-groups:
+  - {name: 节点选择, type: select, proxies: [香港, DIRECT, 公司 🇭🇰 机场 香港 1 专线 +, 公司 🇺🇸 机场 US 1 专线 +, 回家, 落地, VPN Hong Kong, VPN United States], default-selected: 香港}
+  - {name: 香港, type: url-test, interval: 300, proxies: [公司 🇭🇰 机场 香港 1 专线 +]}
+  - {name: 备用, type: fallback, proxies: [DIRECT]}
+rule-providers:
+  广告:
+    type: inline
+    behavior: domain
+    payload:
+      - +.ads.example
+      - tracker.example
+  内网:
+    type: inline
+    behavior: classical
+    payload:
+      - DOMAIN-SUFFIX,corp.example.com
+      - IP-CIDR,10.0.0.0/8,no-resolve
+rules:
+  - RULE-SET,广告,REJECT
+  - RULE-SET,内网,DIRECT
+  - DOMAIN-SUFFIX,example.com,香港
+  - SUB-RULE,(NETWORK,udp),UDP
+  - GEOSITE,cn,DIRECT
+  - GEOIP,CN,DIRECT
+  - MATCH,节点选择
+sub-rules:
+  UDP:
+    - DST-PORT,443,REJECT

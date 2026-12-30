@@ -313,8 +313,8 @@ func TestOneFileForDevices(t *testing.T) {
 		}
 	}
 	c, _ := profile.Parse([]byte(call(f, f.GetProfile, &v1.GetProfileRequest{Id: p.Id}).Profile.PublishedBody))
-	one, _ := f.server.deliver(t.Context(), c)
-	if other, _ := f.server.deliver(t.Context(), c); one == nil || one != other {
+	one, _ := f.server.deliver(t.Context(), c, asConfig)
+	if other, _ := f.server.deliver(t.Context(), c, asConfig); one == nil || one != other {
 		t.Error("written again")
 	}
 }
@@ -397,12 +397,12 @@ func TestLibraryChangesMeanwhile(t *testing.T) {
 	for i := range 30 {
 		var written sync.WaitGroup
 		for range 3 {
-			written.Go(func() { f.server.written(f.library, c) })
+			written.Go(func() { f.server.written(f.library, c, asConfig) })
 		}
 		now := fmt.Sprintf("+.new%d.example", i)
 		set = call(f, f.UpdateRuleSet, &v1.UpdateRuleSetRequest{Id: set.Id, Rev: set.Rev, Spec: &v1.RuleSetSpec{Name: "广告", Kind: manualSet, Text: now}}).RuleSet
 		written.Wait()
-		file, err := f.server.deliver(t.Context(), c)
+		file, err := f.server.deliver(t.Context(), c, asConfig)
 		if err != nil {
 			t.Fatal(err)
 		}

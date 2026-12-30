@@ -264,6 +264,8 @@ type Counts struct {
 	Sources  int `json:"sources"`
 	RuleSets int `json:"ruleSets"`
 	Devices  int `json:"devices"`
+	// Shares are the devices of others.
+	Shares int `json:"shares"`
 }
 
 // Restore replaces profiles, versions, devices and the library with those of
@@ -333,6 +335,10 @@ func takeOver(ctx context.Context, tx *sql.Tx) (Counts, error) {
 			*to = int(n)
 		}
 	}
+	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM main.devices WHERE profile IS NULL`).Scan(&counts.Shares); err != nil {
+		return counts, Failed(err)
+	}
+	counts.Devices -= counts.Shares
 	// Editors still have what was there before open. Revisions beyond every
 	// one there has been keep them from saving over what was restored.
 	_, err := tx.ExecContext(ctx, `

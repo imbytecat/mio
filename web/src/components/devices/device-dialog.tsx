@@ -35,16 +35,14 @@ export function DeviceDialog({
 }: {
   /** The device to edit; null to add one. */
   device: Device | null
-  /** What a new one is taken to be. */
+  /** What it is taken to be at first. */
   start: DeviceSpec
   /** Called once it is saved, with the name of its profile. */
   onSaved: (device: Device, profile: string) => void
   /** Called when the open profile cannot be published for a new one. */
   onRefused?: () => void
 }) {
-  const [spec, setSpec] = useState<DeviceSpec>(
-    device ? { name: device.name, profileId: device.profileId } : start,
-  )
+  const [spec, setSpec] = useState(start)
   const profiles = useQuery(queries.profiles).data ?? []
   const ready = spec.name.trim() !== ''
   const chosen = profiles.find((p) => p.id === spec.profileId)

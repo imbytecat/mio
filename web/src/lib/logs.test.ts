@@ -83,6 +83,7 @@ describe('describeField', () => {
     expect(describeField({ key: 'version', value: '3' }).value).toBe('第 3 版')
     expect(describeField({ key: 'version', value: 'v4.1.0' }).value).toBe('v4.1.0')
     expect(describeField({ key: 'kind', value: 'rule' }).value).toBe('规则集')
+    expect(describeField({ key: 'format', value: 'links' }).value).toBe('节点链接')
     expect(describeField({ key: 'profile', value: '家里' })).toEqual({
       key: 'profile',
       label: '配置',

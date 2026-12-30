@@ -19,6 +19,7 @@ type snapshot struct {
 	Drafts   []string
 	Versions [][]VersionInfo
 	Devices  [][]Device
+	Shares   []Device
 	Sources  []*Entry[thing]
 	RuleSets []*Entry[thing]
 	Geo      map[string]GeoAddress
@@ -39,11 +40,14 @@ func take(t *testing.T, s *Store) snapshot {
 		v, _ := s.Versions(p.ID)
 		out.Versions = append(out.Versions, v)
 		devices, _ := s.Devices(p.ID)
-		// Visits are not user data: a backup leaves them out.
+		out.Devices = append(out.Devices, devices)
+	}
+	out.Shares, _ = s.Devices("")
+	// Visits are not user data: a backup leaves them out.
+	for _, devices := range append(out.Devices, out.Shares) {
 		for i := range devices {
 			devices[i].LastVisit = nil
 		}
-		out.Devices = append(out.Devices, devices)
 	}
 	if out.Sources, err = Sources[thing](s).List(); err != nil {
 		t.Fatal(err)
@@ -88,11 +92,14 @@ func TestBackupRoundTrip(t *testing.T) {
 	s.Publish(p.ID, rev, "第一版")
 	s.SaveDraft(p.ID, "b", rev)
 	s.CreateProfile("公司", "c", "")
-	device, _ := s.CreateDevice(p.ID, "手机")
+	device, _ := s.CreateDevice(DeviceSpec{Name: "手机", Profile: p.ID})
 	s.Visit(device.ID, Visit{Kind: VisitConfig})
 	for _, name := range []string{"机场", "家", "备用"} {
 		Sources[thing](s).Add(thing{Name: name})
 	}
+	list, _ := Sources[thing](s).List()
+	share, _ := s.CreateDevice(DeviceSpec{Name: "朋友", Sources: []SharedSource{{list[1].ID, []string{"客厅"}}, {ID: list[2].ID}}, Disabled: true})
+	s.Visit(share.ID, Visit{Kind: VisitNodes, Name: "links"})
 	RuleSets[thing](s).Add(thing{Name: "广告"})
 	s.SetGeoAddress("geosite", GeoAddress{URL: "https://example.com/geosite.dat", Outside: true})
 	want := take(t, s)
@@ -129,7 +136,7 @@ func TestBackupRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if counts != (Counts{Profiles: 2, Sources: 3, RuleSets: 1, Devices: 1}) {
+	if counts != (Counts{Profiles: 2, Sources: 3, RuleSets: 1, Devices: 1, Shares: 1}) {
 		t.Errorf("counts: %+v", counts)
 	}
 	if got := take(t, s); !reflect.DeepEqual(got, want) {
@@ -172,10 +179,10 @@ func TestRestoreOutdatesOpenEditors(t *testing.T) {
 		if _, err := s.SaveDraft(p.ID, "from an old tab", open); !errors.Is(err, ErrConflict) {
 			t.Errorf("revision %d: %v", open, err)
 		}
-		if _, err := Sources[thing](s).Update(entry.ID, entry.Rev, thing{Name: "old"}, nil); !errors.Is(err, ErrConflict) {
+		if _, err := Sources[thing](s).Update(entry.ID, entry.Rev, thing{Name: "old"}, Follow{}); !errors.Is(err, ErrConflict) {
 			t.Errorf("revision %d of a source: %v", entry.Rev, err)
 		}
-		if _, err := RuleSets[thing](s).Update(set.ID, set.Rev, thing{Name: "old"}, nil); !errors.Is(err, ErrConflict) {
+		if _, err := RuleSets[thing](s).Update(set.ID, set.Rev, thing{Name: "old"}, Follow{}); !errors.Is(err, ErrConflict) {
 			t.Errorf("revision %d of a rule set: %v", set.Rev, err)
 		}
 		restored, _ := s.Profile(p.ID)

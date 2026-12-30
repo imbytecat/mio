@@ -50,7 +50,7 @@ func (s *Server) backup(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	slog.Info("已从备份恢复", "profiles", counts.Profiles, "sources", counts.Sources, "rulesets", counts.RuleSets, "devices", counts.Devices)
+	slog.Info("已从备份恢复", "profiles", counts.Profiles, "sources", counts.Sources, "rulesets", counts.RuleSets, "devices", counts.Devices, "shares", counts.Shares)
 	s.library.Restored()
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	json.NewEncoder(w).Encode(counts)

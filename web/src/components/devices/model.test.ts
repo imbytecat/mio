@@ -3,13 +3,14 @@ import { describe, expect, it } from 'vitest'
 import { queries, queryClient } from '@/lib/query'
 import type { Device, Visit } from '@/lib/types'
 
-import { askedFor, devicesChanged, importLink, isLoopback, masked, stateOf } from './model'
+import { askedFor, devicesChanged, importLink, isLocal, isLoopback, masked, stateOf } from './model'
 
 const visit = (about: Partial<Visit>) =>
   ({ kind: 'config', name: '', version: 3, client: { type: 'mobile' }, ...about }) as Visit
 
 describe('stateOf', () => {
-  const state = (lastVisit?: Visit) => stateOf({ ...(lastVisit && { lastVisit }) }, 3)
+  const state = (lastVisit?: Visit, profileId = 'p') =>
+    stateOf({ profileId, ...(lastVisit && { lastVisit }) }, 3)
 
   it('compares what a device got last with what is published', () => {
     expect(state()).toEqual({ tone: 'gray', text: '尚未获取配置' })
@@ -22,6 +23,13 @@ describe('stateOf', () => {
       tone: 'red',
       text: '获取失败：配置尚未发布',
     })
+  })
+
+  it('has no version of a share', () => {
+    const nodes = visit({ kind: 'nodes', name: 'links', version: 0 })
+    expect(state(undefined, '').text).toBe('尚未获取节点')
+    expect(state(nodes, '')).toEqual({ tone: 'green', text: '已获取节点' })
+    expect(state({ ...nodes, error: '此分享已停用' }, '').tone).toBe('red')
   })
 })
 
@@ -53,11 +61,21 @@ describe('the ways into a client', () => {
   })
 })
 
+it('tells addresses that only those in the same network get to', () => {
+  const at = (host: string) => isLocal(`http://${host}:8787/sub/abc123def`)
+  for (const host of ['192.168.1.2', '10.0.0.1', '172.20.1.1', '100.100.1.1', 'nas', 'mio.lan'])
+    expect(at(host), host).toBe(true)
+  for (const host of ['mio.example', '172.32.1.1', '8.8.8.8', '100.128.1.1', '[2001:db8::1]'])
+    expect(at(host), host).toBe(false)
+  expect(at('[fd00::1]')).toBe(true)
+})
+
 describe('askedFor', () => {
   it('says which version of the config, or which database', () => {
     expect(askedFor(visit({}))).toBe('配置 · 第 3 版')
     expect(askedFor(visit({ version: 0 }))).toBe('配置')
     expect(askedFor(visit({ kind: 'geo', name: 'geosite', version: 0 }))).toBe('GeoSite 数据库')
+    expect(askedFor(visit({ kind: 'nodes', name: 'links', version: 0 }))).toBe('节点链接')
   })
 })
 

@@ -30,6 +30,7 @@ import type {
   RuleSet,
   RuleSetSpec,
   RuleSetView,
+  ScriptRun,
   SkippedRules,
   Source,
   SourcePreview,
@@ -152,9 +153,10 @@ export function visit(v: devices.Visit): Visit {
   }
 }
 export function device(d: devices.Device): Device {
-  const { lastVisit, ...rest } = fields(d)
+  const { lastVisit, sources, ...rest } = fields(d)
   return {
     ...rest,
+    sources: sources.map(fields),
     created: Number(d.created),
     lastUsed: Number(d.lastUsed),
     uses: Number(d.uses),
@@ -207,6 +209,7 @@ export function source(item: sources.Source): Source {
     created: Number(item.created),
     updated: Number(item.updated),
     users: item.users,
+    shares: item.shares,
     state: state(required(item.state)),
     key: spec.key,
     name: spec.name,
@@ -251,13 +254,17 @@ function offNode(row: config.OffNode): OffNode {
     ...(row.inLibrary ? { inLibrary: true } : {}),
   }
 }
+const scriptRun = ({ requests, ...run }: sources.ScriptRun): ScriptRun => ({
+  ...fields(run),
+  requests: requests.map(fields),
+})
 export function sourcePreview(view: sources.PreviewSourceResponse): SourcePreview {
   return {
     title: view.title,
     state: state(required(view.state)),
     nodes: view.nodes.map(previewNode),
     skipped: view.skipped.map(fields),
-    ...(view.script ? { script: fields(view.script) } : {}),
+    ...(view.script ? { script: scriptRun(view.script) } : {}),
   }
 }
 

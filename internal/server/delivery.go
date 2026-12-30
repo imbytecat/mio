@@ -3,12 +3,14 @@ package server
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/url"
+	"regexp"
 	"runtime"
 	"slices"
 	"strconv"
@@ -19,6 +21,7 @@ import (
 	"github.com/imbytecat/mio/internal/clientinfo"
 	"github.com/imbytecat/mio/internal/geo"
 	"github.com/imbytecat/mio/internal/profile"
+	"github.com/imbytecat/mio/internal/stencil"
 	"github.com/imbytecat/mio/internal/store"
 )
 
@@ -34,39 +37,52 @@ func plainError(w http.ResponseWriter, status int, msg string) {
 
 // visitor is a device asking for something.
 type visitor struct {
-	store   *store.Store
-	w       http.ResponseWriter
-	r       *http.Request
-	device  *store.Device
+	store  *store.Store
+	w      http.ResponseWriter
+	r      *http.Request
+	device *store.Device
+	// profile is nil for a share.
 	profile *store.ProfileInfo
 	visit   store.Visit
 }
 
 // receive finds out which device asks for something of a kind. Someone else
-// gets an answer right away.
+// gets an answer right away, and so does one that is switched off.
 func (s *Server) receive(w http.ResponseWriter, r *http.Request, kind string) (*visitor, bool) {
 	d, err := s.store.DeviceByToken(r.PathValue("token"))
 	var p *store.ProfileInfo
-	if err == nil {
+	if err == nil && d.Profile != "" {
 		p, err = s.store.ProfileInfo(d.Profile)
 	}
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		// A device that still has a deleted or replaced link, or a stranger.
-		s.strangers.Warn("配置链接无效", "ip", clientinfo.IP(r), "client", clientLabel(r))
-		plainError(w, http.StatusNotFound, "配置链接无效：设备已被删除，或链接已重置")
+		s.strangers.Warn("链接无效", "ip", clientinfo.IP(r), "client", clientLabel(r))
+		plainError(w, http.StatusNotFound, "链接无效：可能已被重置或删除")
 	case err != nil:
 		plainError(w, http.StatusInternalServerError, "无法读取数据库")
 	default:
-		return &visitor{s.store, w, r, d, p, store.Visit{Kind: kind, IP: clientinfo.IP(r), Agent: r.UserAgent()}}, true
+		if kind == store.VisitConfig && p == nil {
+			kind = store.VisitNodes
+		}
+		v := &visitor{s.store, w, r, d, p, store.Visit{Kind: kind, IP: clientinfo.IP(r), Agent: r.UserAgent()}}
+		if d.Disabled {
+			slog.Info(kindOf(d.DeviceSpec)+"已停用，请求被拒绝", v.attrs()...)
+			v.refuse(http.StatusForbidden, "此"+kindOf(d.DeviceSpec)+"已停用")
+			return nil, false
+		}
+		return v, true
 	}
 	return nil, false
 }
 
 // attrs say in the log who the visitor is, and more.
 func (v *visitor) attrs(more ...any) []any {
-	return append([]any{"device", v.device.Name, "device_id", v.device.ID, "profile", v.profile.Name,
-		"ip", v.visit.IP, "client", clientLabel(v.r)}, more...)
+	who := []any{"share", v.device.Name, "share_id", v.device.ID}
+	if v.profile != nil {
+		who = []any{"device", v.device.Name, "device_id", v.device.ID, "profile", v.profile.Name}
+	}
+	return slices.Concat(who, []any{"ip", v.visit.IP, "client", clientLabel(v.r)}, more)
 }
 
 // record keeps what the device asked for, and what came of it. Whoever asks
@@ -78,21 +94,50 @@ func (v *visitor) record() {
 }
 
 // refuse tells the device why it gets nothing.
-func (v *visitor) refuse(status int, reason string) {
+func (v *visitor) refuse(status int, reason string) { v.excuse(status, reason, reason) }
+
+// excuse tells the device something else than the reason, which only its owner
+// may know.
+func (v *visitor) excuse(status int, reason, instead string) {
 	v.visit.Error = reason
 	v.record()
-	plainError(v.w, status, reason)
+	plainError(v.w, status, instead)
 }
 
-// deviceConfig sends a device the published version of its profile. Mio keeps
-// its copies current in the background, so this only waits for a download Mio
-// has never had.
+// send gives the device its file, which has a name.
+func (v *visitor) send(file *stencil.Text, as *format, name string) {
+	v.record()
+	h := v.w.Header()
+	h.Set("Content-Type", as.mime+"; charset=utf-8")
+	h.Set("Cache-Control", "no-store")
+	h.Set("Content-Disposition", "attachment; filename*=UTF-8''"+url.PathEscape(name+as.extension))
+	h.Set("Profile-Update-Interval", "12")
+	h.Set("Vary", "Accept-Encoding")
+	// Only the device knows where it reaches Mio, and gets the Geo databases.
+	text := fileFor(file, link(v.r.Context(), devicePath(url.PathEscape(v.device.Token))))
+	if acceptsGzip(v.r) {
+		h.Set("Content-Encoding", "gzip")
+		h.Set("Content-Length", strconv.Itoa(text.Compressed))
+		text.Gzip(v.w)
+		return
+	}
+	h.Set("Content-Length", strconv.Itoa(text.Length))
+	io.Copy(v.w, text.Plain())
+}
+
+// deviceConfig sends a device the published version of its profile, or the nodes
+// that are shared with it. Mio keeps its copies current in the background, so
+// this only waits for a download Mio has never had.
 func (s *Server) deviceConfig(w http.ResponseWriter, r *http.Request) {
 	v, ok := s.receive(w, r, store.VisitConfig)
 	if !ok {
 		return
 	}
-	d, p := v.device, v.profile
+	p := v.profile
+	if p == nil {
+		s.sharedNodes(v)
+		return
+	}
 	if p.Published == nil {
 		slog.Warn("设备请求未发布的配置", v.attrs()...)
 		v.refuse(http.StatusServiceUnavailable, "配置尚未发布")
@@ -107,34 +152,55 @@ func (s *Server) deviceConfig(w http.ResponseWriter, r *http.Request) {
 		v.refuse(http.StatusInternalServerError, "已发布的配置无法读取")
 		return
 	}
-	file, err := s.deliver(r.Context(), c)
+	file, err := s.deliver(r.Context(), c, asConfig)
 	if err != nil {
 		slog.Error("无法为设备生成配置", append(attrs, "error", err)...)
 		v.refuse(http.StatusBadGateway, err.Error())
 		return
 	}
 	slog.Info("设备获取配置", attrs...)
-
-	hd := w.Header()
-	hd.Set("Content-Type", "text/yaml; charset=utf-8")
-	hd.Set("Cache-Control", "no-store")
-	hd.Set("Content-Disposition", "attachment; filename*=UTF-8''"+url.PathEscape(p.Name+".yaml"))
-	hd.Set("Profile-Update-Interval", "12")
-	hd.Set("Vary", "Accept-Encoding")
 	if info := s.usageInfo(c, p.Usage); info != "" {
-		hd.Set("Subscription-Userinfo", info)
+		w.Header().Set("Subscription-Userinfo", info)
 	}
-	v.record()
-	// Only the device knows where it reaches Mio, and gets the Geo databases.
-	text := fileFor(file, link(r.Context(), devicePath(url.PathEscape(d.Token))))
-	if acceptsGzip(r) {
-		hd.Set("Content-Encoding", "gzip")
-		hd.Set("Content-Length", strconv.Itoa(text.Compressed))
-		text.Gzip(w)
-		return
+	v.send(file, asConfig, p.Name)
+}
+
+// readsConfigs tells the clients that read a config of Mihomo by what they say
+// they are. The others read links.
+var readsConfigs = regexp.MustCompile(`(?i)clash|mihomo|stash`)
+
+// formatFor is what a client gets nodes in: what the address asks for, or what
+// it is known to read.
+func formatFor(r *http.Request) *format {
+	switch wanted := r.URL.Query().Get("format"); {
+	case wanted == asLinks.name:
+		return asLinks
+	case wanted == asConfig.name, readsConfigs.MatchString(r.UserAgent()):
+		return asConfig
 	}
-	hd.Set("Content-Length", strconv.Itoa(text.Length))
-	io.Copy(w, text.Plain())
+	return asLinks
+}
+
+// sharedNodes sends someone else the nodes that are shared with them. How much
+// traffic there is left is nothing they have to know, nor what the sources are
+// called.
+func (s *Server) sharedNodes(v *visitor) {
+	as := formatFor(v.r)
+	v.visit.Name = as.name
+	attrs := v.attrs("format", as.name)
+	file, err := s.deliver(v.r.Context(), shared(v.device.Sources), as)
+	switch {
+	case errors.Is(err, errNoLinks):
+		slog.Warn("分享的节点不适用于该客户端", attrs...)
+		v.refuse(http.StatusNotAcceptable, err.Error())
+	case err != nil:
+		slog.Error("无法提供分享的节点", append(attrs, "error", err)...)
+		v.excuse(http.StatusBadGateway, err.Error(), "节点暂不可用，请稍后重试")
+	default:
+		slog.Info("已提供分享的节点", attrs...)
+		v.w.Header().Set("Profile-Title", "base64:"+base64.StdEncoding.EncodeToString([]byte(v.device.Name)))
+		v.send(file, as, v.device.Name)
+	}
 }
 
 // usageInfo is the Subscription-Userinfo devices get, which clients show as

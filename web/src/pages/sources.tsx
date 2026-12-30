@@ -1,23 +1,26 @@
+import { useQuery } from '@tanstack/react-query'
 import {
-  GlobeIcon,
   LibraryBigIcon,
   PencilIcon,
   PlusIcon,
   RefreshCwIcon,
-  ServerIcon,
+  Share2Icon,
   Trash2Icon,
 } from 'lucide-react'
 import { useMemo, useState } from 'react'
 
+import { ManagedDevice } from '@/components/devices/device-item'
+import { DeviceDialogs, type About } from '@/components/devices/dialogs'
+import { newShare } from '@/components/devices/model'
 import { InUse } from '@/components/library/in-use'
-import { alone, formOf, type SourceForm } from '@/components/library/model'
+import { alone, formOf, iconOf, KIND_NAMES, type SourceForm } from '@/components/library/model'
 import { typeLabel } from '@/components/library/node'
 import { NodeFacts, NodeLines } from '@/components/library/node-list'
 import { RefreshAll } from '@/components/library/refresh-all'
 import { SourceSheet } from '@/components/library/source-sheet'
 import { StatusText, Usage } from '@/components/library/source-status'
 import { switchSource, useSources } from '@/components/library/use-library'
-import { UsedBy } from '@/components/library/used-by'
+import { UsedBy, type Use } from '@/components/library/used-by'
 import { Awaiting } from '@/components/ui/awaiting'
 import { Button } from '@/components/ui/button'
 import { DialogFor } from '@/components/ui/dialog'
@@ -34,9 +37,10 @@ import { Card, Empty, Off, SectionHeader } from '@/components/ui/misc'
 import { Page, Toolbar } from '@/components/ui/page'
 import { DRAGGED, Grip, SortableList, useRow } from '@/components/ui/sortable'
 import { useIntentOf } from '@/lib/intent'
-import { cacheOf } from '@/lib/library'
-import type { Source, SourceKind } from '@/lib/types'
-import { finds, formatCount } from '@/lib/utils'
+import { cacheOf, isRemote, usersOf } from '@/lib/library'
+import { queries } from '@/lib/query'
+import type { Device, Source, SourceKind } from '@/lib/types'
+import { finds, firstFew, formatCount } from '@/lib/utils'
 
 /** A source as the list shows it. */
 interface Entry {
@@ -57,22 +61,27 @@ function search({ src, form }: Entry, query: string): number[] | null {
 function Row({
   entry: { src, form },
   found,
+  shares,
   sortable,
   busy,
   onOpen,
   onRefresh,
+  onShare,
   onRemove,
 }: {
   entry: Entry
   /** The nodes of it that a search found. */
   found: number[]
+  /** The shares that have it. */
+  shares: Use[]
   sortable: boolean
   busy: boolean
   onOpen: (node?: number) => void
   onRefresh: () => void
+  onShare: () => void
   onRemove: () => void
 }) {
-  const remote = src.kind === 'subscription'
+  const remote = isRemote(src.kind)
   const off = Boolean(src.disabled)
   const only = alone(form)
   const { row, grip, dragging } = useRow(src.id, !sortable)
@@ -81,7 +90,7 @@ function Row({
       {...row}
       className={dragging ? DRAGGED : ''}
       lead={sortable && <Grip grip={grip} label={`调整“${src.name}”的顺序`} />}
-      icon={remote ? GlobeIcon : ServerIcon}
+      icon={iconOf(src)}
       dot={cacheOf(src, busy)}
       name={src.name}
       off={off && <Off />}
@@ -89,10 +98,10 @@ function Row({
         only ? (
           <NodeFacts {...form.nodes[0]!.summary} />
         ) : (
-          <StatusText state={src.state} proxy={Boolean(src.proxy)} busy={busy} />
+          <StatusText of={src} state={src.state} busy={busy} />
         )
       }
-      aside={<UsedBy entry={src} page="proxies" none="未使用" />}
+      aside={<UsedBy entry={src} page="proxies" others={shares} none="未使用" />}
       onOpen={() => onOpen()}
       actions={
         <>
@@ -113,6 +122,10 @@ function Row({
             <DropdownMenuItem onSelect={() => onOpen()}>
               <PencilIcon />
               编辑
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={onShare}>
+              <Share2Icon />
+              分享
             </DropdownMenuItem>
             <SwitchItem off={off} onSwitch={(off) => void switchSource(src, off)} />
             <DropdownMenuSeparator />
@@ -147,10 +160,7 @@ function Row({
   )
 }
 
-const KINDS: { kind: SourceKind; title: string }[] = [
-  { kind: 'subscription', title: '订阅' },
-  { kind: 'nodes', title: '自建节点' },
-]
+const KINDS: SourceKind[] = ['subscription', 'script', 'nodes']
 
 /** The node library: every subscription and set of nodes, whichever profiles use them. */
 export function SourcesPage() {
@@ -160,7 +170,30 @@ export function SourcesPage() {
     null,
   )
   const [inUse, setInUse] = useState<Source | null>(null)
+  const [about, show] = useState<About | null>(null)
   const [query, setQuery] = useState('')
+  const shares = useQuery({ ...queries.devices(''), refetchInterval: 15_000 }).data ?? []
+  const share = (...ids: string[]) => show({ what: 'add', start: newShare(ids) })
+  const sharesOf = ({ id }: Source): Use[] =>
+    shares
+      .filter(({ sources }) => sources.some((s) => s.id === id))
+      .map((device) => ({
+        id: device.id,
+        name: device.name,
+        icon: Share2Icon,
+        title: `编辑分享“${device.name}”`,
+        open: () => {
+          setInUse(null)
+          show({ what: 'edit', device })
+        },
+      }))
+  /** What a share is of, in the order of the library. */
+  const contentsOf = ({ sources }: Device) =>
+    firstFew(
+      list.filter(({ id }) => sources.some((s) => s.id === id)).map(({ name }) => name),
+      '个来源',
+    )
+  const shownShares = shares.filter((d) => finds(query, d.name, contentsOf(d)))
   const forms = useMemo(
     () => new Map(library.data?.map((src) => [src, formOf(src)])),
     [library.data],
@@ -172,6 +205,7 @@ export function SourcesPage() {
   })
 
   useIntentOf('add-nodes', () => setSheet({ source: null }))
+  useIntentOf('share-nodes', () => share())
 
   const add = (
     <Button size="sm" onClick={() => setSheet({ source: null })}>
@@ -200,12 +234,12 @@ export function SourcesPage() {
               className="mr-auto min-w-40 flex-1 sm:max-w-xs"
             />
             <RefreshAll
-              entries={list.filter((s) => s.kind === 'subscription' && !s.disabled)}
+              entries={list.filter((s) => isRemote(s.kind) && !s.disabled)}
               refresh={refresh}
             />
             {add}
           </Toolbar>
-          {KINDS.map(({ kind, title }) => {
+          {KINDS.map((kind) => {
             const rows = shown.filter(({ entry }) => entry.src.kind === kind)
             const nodes = rows
               .filter(({ entry }) => !entry.src.disabled)
@@ -213,7 +247,7 @@ export function SourcesPage() {
             return (
               rows.length > 0 && (
                 <section key={kind} className="grid grid-cols-1 gap-3">
-                  <SectionHeader title={title} count={`${formatCount(nodes)} 个节点`} />
+                  <SectionHeader title={KIND_NAMES[kind]} count={`${formatCount(nodes)} 个节点`} />
                   <SortableList {...sorting(rows.map(({ entry }) => entry.src))}>
                     <Items>
                       {rows.map(({ entry, found }) => (
@@ -221,12 +255,14 @@ export function SourcesPage() {
                           key={entry.src.id}
                           entry={entry}
                           found={found}
+                          shares={sharesOf(entry.src)}
                           sortable={rows.length > 1 && !query.trim()}
                           busy={refreshing(entry.src)}
                           onOpen={(node) => setSheet({ source: entry.src, node })}
                           onRefresh={() => refresh.mutate([entry.src.id])}
+                          onShare={() => share(entry.src.id)}
                           onRemove={() =>
-                            entry.src.users.length > 0
+                            usersOf(entry.src).length > 0
                               ? setInUse(entry.src)
                               : void remove(entry.src)
                           }
@@ -238,7 +274,31 @@ export function SourcesPage() {
               )
             )
           })}
-          {shown.length === 0 && (
+          {shownShares.length > 0 && (
+            <section className="grid grid-cols-1 gap-3">
+              <SectionHeader
+                title="分享"
+                count={shownShares.length}
+                actions={
+                  <Button variant="ghost" size="xs" onClick={() => share()}>
+                    <PlusIcon />
+                    分享节点
+                  </Button>
+                }
+              />
+              <Items>
+                {shownShares.map((device) => (
+                  <ManagedDevice
+                    key={device.id}
+                    device={device}
+                    note={contentsOf(device)}
+                    show={show}
+                  />
+                ))}
+              </Items>
+            </section>
+          )}
+          {shown.length + shownShares.length === 0 && (
             <p className="py-6 text-center text-sm text-muted-foreground">没有匹配的来源或节点</p>
           )}
         </>
@@ -249,8 +309,9 @@ export function SourcesPage() {
         )}
       </DialogFor>
       <DialogFor value={inUse} onClose={() => setInUse(null)}>
-        {(src) => <InUse entry={src} page="proxies" />}
+        {(src) => <InUse entry={src} page="proxies" others={sharesOf(src)} />}
       </DialogFor>
+      <DeviceDialogs about={about} show={show} />
     </Page>
   )
 }

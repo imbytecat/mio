@@ -89,8 +89,8 @@ type DeviceServiceClient interface {
 	// Publishes the profile if it never was, so that the device has something to
 	// get. Fails like Publish when that is not possible.
 	CreateDevice(context.Context, *v1.CreateDeviceRequest) (*v1.CreateDeviceResponse, error)
-	// Replaces the name and the profile, which is published like for a new
-	// device. The address stays, so the device needs no change.
+	// Replaces what is said of a device. A profile is published like for a new
+	// one. The address stays, so the device needs no change.
 	UpdateDevice(context.Context, *v1.UpdateDeviceRequest) (*v1.UpdateDeviceResponse, error)
 	// Gives the device a new address. The old one stops working at once.
 	RotateDevice(context.Context, *v1.RotateDeviceRequest) (*v1.RotateDeviceResponse, error)
@@ -110,8 +110,8 @@ type DeviceServiceHandler interface {
 	// Publishes the profile if it never was, so that the device has something to
 	// get. Fails like Publish when that is not possible.
 	CreateDevice(context.Context, *v1.CreateDeviceRequest) (*v1.CreateDeviceResponse, error)
-	// Replaces the name and the profile, which is published like for a new
-	// device. The address stays, so the device needs no change.
+	// Replaces what is said of a device. A profile is published like for a new
+	// one. The address stays, so the device needs no change.
 	UpdateDevice(context.Context, *v1.UpdateDeviceRequest) (*v1.UpdateDeviceResponse, error)
 	// Gives the device a new address. The old one stops working at once.
 	RotateDevice(context.Context, *v1.RotateDeviceRequest) (*v1.RotateDeviceResponse, error)

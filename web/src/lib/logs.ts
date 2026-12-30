@@ -1,3 +1,4 @@
+import { SHARED_AS } from './library'
 import type { LogEntry, LogField, LogLevel } from './types'
 import { formatBytes } from './utils'
 
@@ -65,6 +66,9 @@ const LABELS: Record<string, string> = {
   device: '设备',
   device_id: '设备 ID',
   devices: '设备数',
+  share: '分享',
+  share_id: '分享 ID',
+  shares: '分享数',
   version: '版本',
   restored: '恢复自',
   note: '说明',
@@ -109,13 +113,14 @@ const LABELS: Record<string, string> = {
   listen: '监听',
   url: '网址',
   data: '数据目录',
-  format: '数据格式',
+  format: '格式',
   backup: '备份文件',
   log_level: '日志级别',
 }
 
 const VALUES: Record<string, Record<string, string>> = {
-  kind: { proxy: '订阅', rule: '规则集', geo: 'GEO 数据库', config: '配置' },
+  kind: { proxy: '节点来源', rule: '规则集', geo: 'GEO 数据库', config: '配置' },
+  format: SHARED_AS,
   success: { true: '是', false: '否' },
   from: { template: '模板', yaml: '粘贴 YAML', url: '通过链接导入', copy: '复制' },
   log_level: LEVEL_LABEL,

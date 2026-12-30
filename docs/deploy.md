@@ -131,7 +131,7 @@ volumes:
 | `MIO_DATA` | 数据目录，默认为当前目录下的 `data`，Docker 中为 `/data` |
 | `MIO_LOG_LEVEL` | 日志级别：`debug`、`info`（默认）、`warn`、`error` |
 | `MIO_LOG_FORMAT` | 日志格式：`text`（默认）、`json` |
-| `HTTPS_PROXY`、`HTTP_PROXY`、`NO_PROXY` | 下载订阅、规则集、GEO 数据库和更新时使用的代理 |
+| `HTTPS_PROXY`、`HTTP_PROXY`、`NO_PROXY` | 获取订阅、规则集、GEO 数据库和更新，以及运行脚本时使用的代理 |
 | `TZ` | 日志使用的时区，例如 `Asia/Shanghai` |
 | `GOMEMLIMIT` | 内存使用的软限制，默认为 `256MiB` |
 
@@ -147,7 +147,7 @@ volumes:
 docker compose exec -T mio /mio backup - > mio.sqlite
 ```
 
-备份包含节点密码和设备链接，请妥善保管。管理员密码和 Agent 不包含在内，迁移到其他服务器后需要重新设置。
+备份包含节点密码、设备的配置链接和分享的订阅链接，请妥善保管。管理员密码和 Agent 不包含在内，迁移到其他服务器后需要重新设置。
 
 恢复时，在“设置 → 常规”中选择备份文件。迁移服务器时，也可将备份命名为 `mio.sqlite` 并放入新的数据目录，然后启动 Mio。
 

@@ -463,7 +463,7 @@ func (l link) transport(kind, header, host, path string) transport {
 			t.earlyData = f.num("ed")
 		}
 		if t.earlyData > 0 {
-			t.earlyHeader = cmp.Or(f.str("eh"), "Sec-WebSocket-Protocol")
+			t.earlyHeader = cmp.Or(f.str("eh"), earlyHeader)
 		}
 		if t.kind == "httpupgrade" {
 			t.fastOpen, t.earlyData = t.earlyData > 0, 0
@@ -501,6 +501,9 @@ func (l link) mkcp(header, seed string) (o Node, err error) {
 	l.settings.copy(o, "mtu:int tti:int")
 	return o, err
 }
+
+// earlyHeader is where links have it sent that do not say so.
+const earlyHeader = "Sec-WebSocket-Protocol"
 
 // earlyData takes the size of WebSocket's early data out of a path, where
 // V2Ray and Xray have it as `?ed=2048`.

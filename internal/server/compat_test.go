@@ -168,7 +168,7 @@ func makeSample(t *testing.T, dir string) {
 - {name: 旧路由器, type: socks5, server: old.example.net, port: 1080, disabled: true}
 `}).Id
 	broken := f.source(&v1.SourceSpec{Name: "打不开的机场", Kind: subscription, Url: "http://127.0.0.1:9/sub", Proxy: "socks5://127.0.0.1:9"}).Id
-	vpn := f.source(&v1.SourceSpec{Name: "VPN", Kind: subscription, Url: publicName + "/servers", IntervalSeconds: 86400,
+	vpn := f.source(&v1.SourceSpec{Name: "VPN", Kind: scripted, IntervalSeconds: 86400,
 		Script: findServers, Variables: map[string]*v1.Variable{"username": {Value: "me"}, "password": {Value: "p@ss 词", Secret: true}}}).Id
 	spare := f.source(&v1.SourceSpec{Name: "备用节点", Kind: nodes, Nodes: "- {name: 备用, type: socks5, server: spare.example.net, port: 1080}\n"})
 	off := proto.CloneOf(spare.Spec)
@@ -252,6 +252,16 @@ sub-rules:
 		had.Devices[name] = f.path(f.device(profile, name))
 		f.get(had.Devices[name])
 		f.get(had.Devices[name] + "/geo/geosite")
+	}
+	// Others get nodes, in what they ask for.
+	shared := []*v1.SharedSource{{Id: airport, Without: []string{"US 01"}}, {Id: own, Without: []string{"回家"}}, {Id: vpn}, {Id: broken}}
+	had.Devices["家人"] = f.path(f.share("家人", shared...)) + "?format=mihomo"
+	had.Devices["朋友"] = f.path(f.share("朋友", shared...)) + "?format=links"
+	for _, name := range []string{"家人", "朋友"} {
+		f.get(had.Devices[name])
+	}
+	for name, d := range map[string]*v1.Device{"旧手机": f.device(first.Id, "旧手机"), "以前的室友": f.share("以前的室友", &v1.SharedSource{Id: vpn})} {
+		call(f, f.UpdateDevice, &v1.UpdateDeviceRequest{Id: d.Id, Name: name, ProfileId: d.ProfileId, Sources: d.Sources, Disabled: true})
 	}
 	for name, may := range map[string]v1.McpAccess{"inspect": inspecting, "read": reading, "edit": drafting, "publish": releasing} {
 		req := &v1.CreateMcpKeyRequest{Name: name, Access: may, LifetimeDays: new(int32), Scope: &v1.CreateMcpKeyRequest_ProfileId{ProfileId: first.Id}}

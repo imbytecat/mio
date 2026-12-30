@@ -27,6 +27,7 @@ const (
 	VisitKind_VISIT_KIND_UNSPECIFIED VisitKind = 0
 	VisitKind_VISIT_KIND_CONFIG      VisitKind = 1
 	VisitKind_VISIT_KIND_GEO         VisitKind = 2
+	VisitKind_VISIT_KIND_NODES       VisitKind = 3
 )
 
 // Enum value maps for VisitKind.
@@ -35,11 +36,13 @@ var (
 		0: "VISIT_KIND_UNSPECIFIED",
 		1: "VISIT_KIND_CONFIG",
 		2: "VISIT_KIND_GEO",
+		3: "VISIT_KIND_NODES",
 	}
 	VisitKind_value = map[string]int32{
 		"VISIT_KIND_UNSPECIFIED": 0,
 		"VISIT_KIND_CONFIG":      1,
 		"VISIT_KIND_GEO":         2,
+		"VISIT_KIND_NODES":       3,
 	}
 )
 
@@ -71,18 +74,25 @@ func (VisitKind) EnumDescriptor() ([]byte, []int) {
 }
 
 type Device struct {
-	state     protoimpl.MessageState `protogen:"open.v1"`
-	Id        string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	Name      string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
-	ProfileId string                 `protobuf:"bytes,3,opt,name=profile_id,json=profileId,proto3" json:"profile_id,omitempty"`
-	// Where it gets its config.
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Id    string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Name  string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	// Empty for a share.
+	ProfileId string `protobuf:"bytes,3,opt,name=profile_id,json=profileId,proto3" json:"profile_id,omitempty"`
+	// Where it gets its config, or the nodes. With `?format=mihomo` or
+	// `?format=links`, a share gets these as a config of Mihomo or as links,
+	// whatever its client says it is.
 	Url     string `protobuf:"bytes,4,opt,name=url,proto3" json:"url,omitempty"`
 	Created int64  `protobuf:"varint,5,opt,name=created,proto3" json:"created,omitempty"`
-	// When and how often it got a config, since it has this address and profile.
+	// When and how often it got that, since it has this address and profile.
 	LastUsed int64 `protobuf:"varint,6,opt,name=last_used,json=lastUsed,proto3" json:"last_used,omitempty"`
 	Uses     int64 `protobuf:"varint,7,opt,name=uses,proto3" json:"uses,omitempty"`
-	// The latest request for a config, whether or not it got one.
-	LastVisit     *Visit `protobuf:"bytes,8,opt,name=last_visit,json=lastVisit,proto3" json:"last_visit,omitempty"`
+	// The latest request for that, whether or not it got it.
+	LastVisit *Visit `protobuf:"bytes,8,opt,name=last_visit,json=lastVisit,proto3" json:"last_visit,omitempty"`
+	// What a share gets the nodes of, the way the library has them.
+	Sources []*SharedSource `protobuf:"bytes,9,rep,name=sources,proto3" json:"sources,omitempty"`
+	// One that is switched off gets nothing.
+	Disabled      bool `protobuf:"varint,10,opt,name=disabled,proto3" json:"disabled,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -173,13 +183,82 @@ func (x *Device) GetLastVisit() *Visit {
 	return nil
 }
 
+func (x *Device) GetSources() []*SharedSource {
+	if x != nil {
+		return x.Sources
+	}
+	return nil
+}
+
+func (x *Device) GetDisabled() bool {
+	if x != nil {
+		return x.Disabled
+	}
+	return false
+}
+
+type SharedSource struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Id    string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	// The nodes others do not get, by the names they have in the source. New ones
+	// are shared.
+	Without       []string `protobuf:"bytes,2,rep,name=without,proto3" json:"without,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SharedSource) Reset() {
+	*x = SharedSource{}
+	mi := &file_mio_v1_device_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SharedSource) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SharedSource) ProtoMessage() {}
+
+func (x *SharedSource) ProtoReflect() protoreflect.Message {
+	mi := &file_mio_v1_device_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SharedSource.ProtoReflect.Descriptor instead.
+func (*SharedSource) Descriptor() ([]byte, []int) {
+	return file_mio_v1_device_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *SharedSource) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *SharedSource) GetWithout() []string {
+	if x != nil {
+		return x.Without
+	}
+	return nil
+}
+
 type Visit struct {
 	state  protoimpl.MessageState `protogen:"open.v1"`
 	At     int64                  `protobuf:"varint,1,opt,name=at,proto3" json:"at,omitempty"`
 	Ip     string                 `protobuf:"bytes,2,opt,name=ip,proto3" json:"ip,omitempty"`
 	Client *ClientInfo            `protobuf:"bytes,3,opt,name=client,proto3" json:"client,omitempty"`
 	Kind   VisitKind              `protobuf:"varint,4,opt,name=kind,proto3,enum=mio.v1.VisitKind" json:"kind,omitempty"`
-	// The name of a Geo database.
+	// The name of a Geo database, or what the nodes were given as: "mihomo" or
+	// "links".
 	Name string `protobuf:"bytes,5,opt,name=name,proto3" json:"name,omitempty"`
 	// The published version a config came from.
 	Version int32 `protobuf:"varint,6,opt,name=version,proto3" json:"version,omitempty"`
@@ -191,7 +270,7 @@ type Visit struct {
 
 func (x *Visit) Reset() {
 	*x = Visit{}
-	mi := &file_mio_v1_device_proto_msgTypes[1]
+	mi := &file_mio_v1_device_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -203,7 +282,7 @@ func (x *Visit) String() string {
 func (*Visit) ProtoMessage() {}
 
 func (x *Visit) ProtoReflect() protoreflect.Message {
-	mi := &file_mio_v1_device_proto_msgTypes[1]
+	mi := &file_mio_v1_device_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -216,7 +295,7 @@ func (x *Visit) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Visit.ProtoReflect.Descriptor instead.
 func (*Visit) Descriptor() ([]byte, []int) {
-	return file_mio_v1_device_proto_rawDescGZIP(), []int{1}
+	return file_mio_v1_device_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *Visit) GetAt() int64 {
@@ -269,15 +348,16 @@ func (x *Visit) GetError() string {
 }
 
 type ListDevicesRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	ProfileId     string                 `protobuf:"bytes,1,opt,name=profile_id,json=profileId,proto3" json:"profile_id,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Empty for the shares.
+	ProfileId     string `protobuf:"bytes,1,opt,name=profile_id,json=profileId,proto3" json:"profile_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ListDevicesRequest) Reset() {
 	*x = ListDevicesRequest{}
-	mi := &file_mio_v1_device_proto_msgTypes[2]
+	mi := &file_mio_v1_device_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -289,7 +369,7 @@ func (x *ListDevicesRequest) String() string {
 func (*ListDevicesRequest) ProtoMessage() {}
 
 func (x *ListDevicesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mio_v1_device_proto_msgTypes[2]
+	mi := &file_mio_v1_device_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -302,7 +382,7 @@ func (x *ListDevicesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListDevicesRequest.ProtoReflect.Descriptor instead.
 func (*ListDevicesRequest) Descriptor() ([]byte, []int) {
-	return file_mio_v1_device_proto_rawDescGZIP(), []int{2}
+	return file_mio_v1_device_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *ListDevicesRequest) GetProfileId() string {
@@ -321,7 +401,7 @@ type ListDevicesResponse struct {
 
 func (x *ListDevicesResponse) Reset() {
 	*x = ListDevicesResponse{}
-	mi := &file_mio_v1_device_proto_msgTypes[3]
+	mi := &file_mio_v1_device_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -333,7 +413,7 @@ func (x *ListDevicesResponse) String() string {
 func (*ListDevicesResponse) ProtoMessage() {}
 
 func (x *ListDevicesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_mio_v1_device_proto_msgTypes[3]
+	mi := &file_mio_v1_device_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -346,7 +426,7 @@ func (x *ListDevicesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListDevicesResponse.ProtoReflect.Descriptor instead.
 func (*ListDevicesResponse) Descriptor() ([]byte, []int) {
-	return file_mio_v1_device_proto_rawDescGZIP(), []int{3}
+	return file_mio_v1_device_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *ListDevicesResponse) GetDevices() []*Device {
@@ -356,17 +436,20 @@ func (x *ListDevicesResponse) GetDevices() []*Device {
 	return nil
 }
 
+// Either a profile or sources.
 type CreateDeviceRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	ProfileId     string                 `protobuf:"bytes,2,opt,name=profile_id,json=profileId,proto3" json:"profile_id,omitempty"`
+	Sources       []*SharedSource        `protobuf:"bytes,3,rep,name=sources,proto3" json:"sources,omitempty"`
+	Disabled      bool                   `protobuf:"varint,4,opt,name=disabled,proto3" json:"disabled,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *CreateDeviceRequest) Reset() {
 	*x = CreateDeviceRequest{}
-	mi := &file_mio_v1_device_proto_msgTypes[4]
+	mi := &file_mio_v1_device_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -378,7 +461,7 @@ func (x *CreateDeviceRequest) String() string {
 func (*CreateDeviceRequest) ProtoMessage() {}
 
 func (x *CreateDeviceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mio_v1_device_proto_msgTypes[4]
+	mi := &file_mio_v1_device_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -391,7 +474,7 @@ func (x *CreateDeviceRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateDeviceRequest.ProtoReflect.Descriptor instead.
 func (*CreateDeviceRequest) Descriptor() ([]byte, []int) {
-	return file_mio_v1_device_proto_rawDescGZIP(), []int{4}
+	return file_mio_v1_device_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *CreateDeviceRequest) GetName() string {
@@ -408,6 +491,20 @@ func (x *CreateDeviceRequest) GetProfileId() string {
 	return ""
 }
 
+func (x *CreateDeviceRequest) GetSources() []*SharedSource {
+	if x != nil {
+		return x.Sources
+	}
+	return nil
+}
+
+func (x *CreateDeviceRequest) GetDisabled() bool {
+	if x != nil {
+		return x.Disabled
+	}
+	return false
+}
+
 type CreateDeviceResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Device        *Device                `protobuf:"bytes,1,opt,name=device,proto3" json:"device,omitempty"`
@@ -417,7 +514,7 @@ type CreateDeviceResponse struct {
 
 func (x *CreateDeviceResponse) Reset() {
 	*x = CreateDeviceResponse{}
-	mi := &file_mio_v1_device_proto_msgTypes[5]
+	mi := &file_mio_v1_device_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -429,7 +526,7 @@ func (x *CreateDeviceResponse) String() string {
 func (*CreateDeviceResponse) ProtoMessage() {}
 
 func (x *CreateDeviceResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_mio_v1_device_proto_msgTypes[5]
+	mi := &file_mio_v1_device_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -442,7 +539,7 @@ func (x *CreateDeviceResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateDeviceResponse.ProtoReflect.Descriptor instead.
 func (*CreateDeviceResponse) Descriptor() ([]byte, []int) {
-	return file_mio_v1_device_proto_rawDescGZIP(), []int{5}
+	return file_mio_v1_device_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *CreateDeviceResponse) GetDevice() *Device {
@@ -457,13 +554,15 @@ type UpdateDeviceRequest struct {
 	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
 	Name          string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
 	ProfileId     string                 `protobuf:"bytes,3,opt,name=profile_id,json=profileId,proto3" json:"profile_id,omitempty"`
+	Sources       []*SharedSource        `protobuf:"bytes,4,rep,name=sources,proto3" json:"sources,omitempty"`
+	Disabled      bool                   `protobuf:"varint,5,opt,name=disabled,proto3" json:"disabled,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *UpdateDeviceRequest) Reset() {
 	*x = UpdateDeviceRequest{}
-	mi := &file_mio_v1_device_proto_msgTypes[6]
+	mi := &file_mio_v1_device_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -475,7 +574,7 @@ func (x *UpdateDeviceRequest) String() string {
 func (*UpdateDeviceRequest) ProtoMessage() {}
 
 func (x *UpdateDeviceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mio_v1_device_proto_msgTypes[6]
+	mi := &file_mio_v1_device_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -488,7 +587,7 @@ func (x *UpdateDeviceRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateDeviceRequest.ProtoReflect.Descriptor instead.
 func (*UpdateDeviceRequest) Descriptor() ([]byte, []int) {
-	return file_mio_v1_device_proto_rawDescGZIP(), []int{6}
+	return file_mio_v1_device_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *UpdateDeviceRequest) GetId() string {
@@ -512,6 +611,20 @@ func (x *UpdateDeviceRequest) GetProfileId() string {
 	return ""
 }
 
+func (x *UpdateDeviceRequest) GetSources() []*SharedSource {
+	if x != nil {
+		return x.Sources
+	}
+	return nil
+}
+
+func (x *UpdateDeviceRequest) GetDisabled() bool {
+	if x != nil {
+		return x.Disabled
+	}
+	return false
+}
+
 type UpdateDeviceResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Device        *Device                `protobuf:"bytes,1,opt,name=device,proto3" json:"device,omitempty"`
@@ -521,7 +634,7 @@ type UpdateDeviceResponse struct {
 
 func (x *UpdateDeviceResponse) Reset() {
 	*x = UpdateDeviceResponse{}
-	mi := &file_mio_v1_device_proto_msgTypes[7]
+	mi := &file_mio_v1_device_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -533,7 +646,7 @@ func (x *UpdateDeviceResponse) String() string {
 func (*UpdateDeviceResponse) ProtoMessage() {}
 
 func (x *UpdateDeviceResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_mio_v1_device_proto_msgTypes[7]
+	mi := &file_mio_v1_device_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -546,7 +659,7 @@ func (x *UpdateDeviceResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateDeviceResponse.ProtoReflect.Descriptor instead.
 func (*UpdateDeviceResponse) Descriptor() ([]byte, []int) {
-	return file_mio_v1_device_proto_rawDescGZIP(), []int{7}
+	return file_mio_v1_device_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *UpdateDeviceResponse) GetDevice() *Device {
@@ -565,7 +678,7 @@ type RotateDeviceRequest struct {
 
 func (x *RotateDeviceRequest) Reset() {
 	*x = RotateDeviceRequest{}
-	mi := &file_mio_v1_device_proto_msgTypes[8]
+	mi := &file_mio_v1_device_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -577,7 +690,7 @@ func (x *RotateDeviceRequest) String() string {
 func (*RotateDeviceRequest) ProtoMessage() {}
 
 func (x *RotateDeviceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mio_v1_device_proto_msgTypes[8]
+	mi := &file_mio_v1_device_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -590,7 +703,7 @@ func (x *RotateDeviceRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RotateDeviceRequest.ProtoReflect.Descriptor instead.
 func (*RotateDeviceRequest) Descriptor() ([]byte, []int) {
-	return file_mio_v1_device_proto_rawDescGZIP(), []int{8}
+	return file_mio_v1_device_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *RotateDeviceRequest) GetId() string {
@@ -609,7 +722,7 @@ type RotateDeviceResponse struct {
 
 func (x *RotateDeviceResponse) Reset() {
 	*x = RotateDeviceResponse{}
-	mi := &file_mio_v1_device_proto_msgTypes[9]
+	mi := &file_mio_v1_device_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -621,7 +734,7 @@ func (x *RotateDeviceResponse) String() string {
 func (*RotateDeviceResponse) ProtoMessage() {}
 
 func (x *RotateDeviceResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_mio_v1_device_proto_msgTypes[9]
+	mi := &file_mio_v1_device_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -634,7 +747,7 @@ func (x *RotateDeviceResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RotateDeviceResponse.ProtoReflect.Descriptor instead.
 func (*RotateDeviceResponse) Descriptor() ([]byte, []int) {
-	return file_mio_v1_device_proto_rawDescGZIP(), []int{9}
+	return file_mio_v1_device_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *RotateDeviceResponse) GetDevice() *Device {
@@ -653,7 +766,7 @@ type DeleteDeviceRequest struct {
 
 func (x *DeleteDeviceRequest) Reset() {
 	*x = DeleteDeviceRequest{}
-	mi := &file_mio_v1_device_proto_msgTypes[10]
+	mi := &file_mio_v1_device_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -665,7 +778,7 @@ func (x *DeleteDeviceRequest) String() string {
 func (*DeleteDeviceRequest) ProtoMessage() {}
 
 func (x *DeleteDeviceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mio_v1_device_proto_msgTypes[10]
+	mi := &file_mio_v1_device_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -678,7 +791,7 @@ func (x *DeleteDeviceRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteDeviceRequest.ProtoReflect.Descriptor instead.
 func (*DeleteDeviceRequest) Descriptor() ([]byte, []int) {
-	return file_mio_v1_device_proto_rawDescGZIP(), []int{10}
+	return file_mio_v1_device_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *DeleteDeviceRequest) GetId() string {
@@ -696,7 +809,7 @@ type DeleteDeviceResponse struct {
 
 func (x *DeleteDeviceResponse) Reset() {
 	*x = DeleteDeviceResponse{}
-	mi := &file_mio_v1_device_proto_msgTypes[11]
+	mi := &file_mio_v1_device_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -708,7 +821,7 @@ func (x *DeleteDeviceResponse) String() string {
 func (*DeleteDeviceResponse) ProtoMessage() {}
 
 func (x *DeleteDeviceResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_mio_v1_device_proto_msgTypes[11]
+	mi := &file_mio_v1_device_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -721,7 +834,7 @@ func (x *DeleteDeviceResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteDeviceResponse.ProtoReflect.Descriptor instead.
 func (*DeleteDeviceResponse) Descriptor() ([]byte, []int) {
-	return file_mio_v1_device_proto_rawDescGZIP(), []int{11}
+	return file_mio_v1_device_proto_rawDescGZIP(), []int{12}
 }
 
 type ListVisitsRequest struct {
@@ -733,7 +846,7 @@ type ListVisitsRequest struct {
 
 func (x *ListVisitsRequest) Reset() {
 	*x = ListVisitsRequest{}
-	mi := &file_mio_v1_device_proto_msgTypes[12]
+	mi := &file_mio_v1_device_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -745,7 +858,7 @@ func (x *ListVisitsRequest) String() string {
 func (*ListVisitsRequest) ProtoMessage() {}
 
 func (x *ListVisitsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mio_v1_device_proto_msgTypes[12]
+	mi := &file_mio_v1_device_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -758,7 +871,7 @@ func (x *ListVisitsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListVisitsRequest.ProtoReflect.Descriptor instead.
 func (*ListVisitsRequest) Descriptor() ([]byte, []int) {
-	return file_mio_v1_device_proto_rawDescGZIP(), []int{12}
+	return file_mio_v1_device_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *ListVisitsRequest) GetDeviceId() string {
@@ -777,7 +890,7 @@ type ListVisitsResponse struct {
 
 func (x *ListVisitsResponse) Reset() {
 	*x = ListVisitsResponse{}
-	mi := &file_mio_v1_device_proto_msgTypes[13]
+	mi := &file_mio_v1_device_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -789,7 +902,7 @@ func (x *ListVisitsResponse) String() string {
 func (*ListVisitsResponse) ProtoMessage() {}
 
 func (x *ListVisitsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_mio_v1_device_proto_msgTypes[13]
+	mi := &file_mio_v1_device_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -802,7 +915,7 @@ func (x *ListVisitsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListVisitsResponse.ProtoReflect.Descriptor instead.
 func (*ListVisitsResponse) Descriptor() ([]byte, []int) {
-	return file_mio_v1_device_proto_rawDescGZIP(), []int{13}
+	return file_mio_v1_device_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *ListVisitsResponse) GetVisits() []*Visit {
@@ -816,7 +929,7 @@ var File_mio_v1_device_proto protoreflect.FileDescriptor
 
 const file_mio_v1_device_proto_rawDesc = "" +
 	"\n" +
-	"\x13mio/v1/device.proto\x12\x06mio.v1\x1a\x14mio/v1/session.proto\"\xd6\x01\n" +
+	"\x13mio/v1/device.proto\x12\x06mio.v1\x1a\x14mio/v1/session.proto\"\xa2\x02\n" +
 	"\x06Device\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1d\n" +
@@ -827,7 +940,13 @@ const file_mio_v1_device_proto_rawDesc = "" +
 	"\tlast_used\x18\x06 \x01(\x03R\blastUsed\x12\x12\n" +
 	"\x04uses\x18\a \x01(\x03R\x04uses\x12,\n" +
 	"\n" +
-	"last_visit\x18\b \x01(\v2\r.mio.v1.VisitR\tlastVisit\"\xbe\x01\n" +
+	"last_visit\x18\b \x01(\v2\r.mio.v1.VisitR\tlastVisit\x12.\n" +
+	"\asources\x18\t \x03(\v2\x14.mio.v1.SharedSourceR\asources\x12\x1a\n" +
+	"\bdisabled\x18\n" +
+	" \x01(\bR\bdisabled\"8\n" +
+	"\fSharedSource\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x18\n" +
+	"\awithout\x18\x02 \x03(\tR\awithout\"\xbe\x01\n" +
 	"\x05Visit\x12\x0e\n" +
 	"\x02at\x18\x01 \x01(\x03R\x02at\x12\x0e\n" +
 	"\x02ip\x18\x02 \x01(\tR\x02ip\x12*\n" +
@@ -840,18 +959,22 @@ const file_mio_v1_device_proto_rawDesc = "" +
 	"\n" +
 	"profile_id\x18\x01 \x01(\tR\tprofileId\"?\n" +
 	"\x13ListDevicesResponse\x12(\n" +
-	"\adevices\x18\x01 \x03(\v2\x0e.mio.v1.DeviceR\adevices\"H\n" +
+	"\adevices\x18\x01 \x03(\v2\x0e.mio.v1.DeviceR\adevices\"\x94\x01\n" +
 	"\x13CreateDeviceRequest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1d\n" +
 	"\n" +
-	"profile_id\x18\x02 \x01(\tR\tprofileId\">\n" +
+	"profile_id\x18\x02 \x01(\tR\tprofileId\x12.\n" +
+	"\asources\x18\x03 \x03(\v2\x14.mio.v1.SharedSourceR\asources\x12\x1a\n" +
+	"\bdisabled\x18\x04 \x01(\bR\bdisabled\">\n" +
 	"\x14CreateDeviceResponse\x12&\n" +
-	"\x06device\x18\x01 \x01(\v2\x0e.mio.v1.DeviceR\x06device\"X\n" +
+	"\x06device\x18\x01 \x01(\v2\x0e.mio.v1.DeviceR\x06device\"\xa4\x01\n" +
 	"\x13UpdateDeviceRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1d\n" +
 	"\n" +
-	"profile_id\x18\x03 \x01(\tR\tprofileId\">\n" +
+	"profile_id\x18\x03 \x01(\tR\tprofileId\x12.\n" +
+	"\asources\x18\x04 \x03(\v2\x14.mio.v1.SharedSourceR\asources\x12\x1a\n" +
+	"\bdisabled\x18\x05 \x01(\bR\bdisabled\">\n" +
 	"\x14UpdateDeviceResponse\x12&\n" +
 	"\x06device\x18\x01 \x01(\v2\x0e.mio.v1.DeviceR\x06device\"%\n" +
 	"\x13RotateDeviceRequest\x12\x0e\n" +
@@ -864,11 +987,12 @@ const file_mio_v1_device_proto_rawDesc = "" +
 	"\x11ListVisitsRequest\x12\x1b\n" +
 	"\tdevice_id\x18\x01 \x01(\tR\bdeviceId\";\n" +
 	"\x12ListVisitsResponse\x12%\n" +
-	"\x06visits\x18\x01 \x03(\v2\r.mio.v1.VisitR\x06visits*R\n" +
+	"\x06visits\x18\x01 \x03(\v2\r.mio.v1.VisitR\x06visits*h\n" +
 	"\tVisitKind\x12\x1a\n" +
 	"\x16VISIT_KIND_UNSPECIFIED\x10\x00\x12\x15\n" +
 	"\x11VISIT_KIND_CONFIG\x10\x01\x12\x12\n" +
-	"\x0eVISIT_KIND_GEO\x10\x022\xc8\x03\n" +
+	"\x0eVISIT_KIND_GEO\x10\x02\x12\x14\n" +
+	"\x10VISIT_KIND_NODES\x10\x032\xc8\x03\n" +
 	"\rDeviceService\x12F\n" +
 	"\vListDevices\x12\x1a.mio.v1.ListDevicesRequest\x1a\x1b.mio.v1.ListDevicesResponse\x12I\n" +
 	"\fCreateDevice\x12\x1b.mio.v1.CreateDeviceRequest\x1a\x1c.mio.v1.CreateDeviceResponse\x12I\n" +
@@ -893,51 +1017,55 @@ func file_mio_v1_device_proto_rawDescGZIP() []byte {
 }
 
 var file_mio_v1_device_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_mio_v1_device_proto_msgTypes = make([]protoimpl.MessageInfo, 14)
+var file_mio_v1_device_proto_msgTypes = make([]protoimpl.MessageInfo, 15)
 var file_mio_v1_device_proto_goTypes = []any{
 	(VisitKind)(0),               // 0: mio.v1.VisitKind
 	(*Device)(nil),               // 1: mio.v1.Device
-	(*Visit)(nil),                // 2: mio.v1.Visit
-	(*ListDevicesRequest)(nil),   // 3: mio.v1.ListDevicesRequest
-	(*ListDevicesResponse)(nil),  // 4: mio.v1.ListDevicesResponse
-	(*CreateDeviceRequest)(nil),  // 5: mio.v1.CreateDeviceRequest
-	(*CreateDeviceResponse)(nil), // 6: mio.v1.CreateDeviceResponse
-	(*UpdateDeviceRequest)(nil),  // 7: mio.v1.UpdateDeviceRequest
-	(*UpdateDeviceResponse)(nil), // 8: mio.v1.UpdateDeviceResponse
-	(*RotateDeviceRequest)(nil),  // 9: mio.v1.RotateDeviceRequest
-	(*RotateDeviceResponse)(nil), // 10: mio.v1.RotateDeviceResponse
-	(*DeleteDeviceRequest)(nil),  // 11: mio.v1.DeleteDeviceRequest
-	(*DeleteDeviceResponse)(nil), // 12: mio.v1.DeleteDeviceResponse
-	(*ListVisitsRequest)(nil),    // 13: mio.v1.ListVisitsRequest
-	(*ListVisitsResponse)(nil),   // 14: mio.v1.ListVisitsResponse
-	(*ClientInfo)(nil),           // 15: mio.v1.ClientInfo
+	(*SharedSource)(nil),         // 2: mio.v1.SharedSource
+	(*Visit)(nil),                // 3: mio.v1.Visit
+	(*ListDevicesRequest)(nil),   // 4: mio.v1.ListDevicesRequest
+	(*ListDevicesResponse)(nil),  // 5: mio.v1.ListDevicesResponse
+	(*CreateDeviceRequest)(nil),  // 6: mio.v1.CreateDeviceRequest
+	(*CreateDeviceResponse)(nil), // 7: mio.v1.CreateDeviceResponse
+	(*UpdateDeviceRequest)(nil),  // 8: mio.v1.UpdateDeviceRequest
+	(*UpdateDeviceResponse)(nil), // 9: mio.v1.UpdateDeviceResponse
+	(*RotateDeviceRequest)(nil),  // 10: mio.v1.RotateDeviceRequest
+	(*RotateDeviceResponse)(nil), // 11: mio.v1.RotateDeviceResponse
+	(*DeleteDeviceRequest)(nil),  // 12: mio.v1.DeleteDeviceRequest
+	(*DeleteDeviceResponse)(nil), // 13: mio.v1.DeleteDeviceResponse
+	(*ListVisitsRequest)(nil),    // 14: mio.v1.ListVisitsRequest
+	(*ListVisitsResponse)(nil),   // 15: mio.v1.ListVisitsResponse
+	(*ClientInfo)(nil),           // 16: mio.v1.ClientInfo
 }
 var file_mio_v1_device_proto_depIdxs = []int32{
-	2,  // 0: mio.v1.Device.last_visit:type_name -> mio.v1.Visit
-	15, // 1: mio.v1.Visit.client:type_name -> mio.v1.ClientInfo
-	0,  // 2: mio.v1.Visit.kind:type_name -> mio.v1.VisitKind
-	1,  // 3: mio.v1.ListDevicesResponse.devices:type_name -> mio.v1.Device
-	1,  // 4: mio.v1.CreateDeviceResponse.device:type_name -> mio.v1.Device
-	1,  // 5: mio.v1.UpdateDeviceResponse.device:type_name -> mio.v1.Device
-	1,  // 6: mio.v1.RotateDeviceResponse.device:type_name -> mio.v1.Device
-	2,  // 7: mio.v1.ListVisitsResponse.visits:type_name -> mio.v1.Visit
-	3,  // 8: mio.v1.DeviceService.ListDevices:input_type -> mio.v1.ListDevicesRequest
-	5,  // 9: mio.v1.DeviceService.CreateDevice:input_type -> mio.v1.CreateDeviceRequest
-	7,  // 10: mio.v1.DeviceService.UpdateDevice:input_type -> mio.v1.UpdateDeviceRequest
-	9,  // 11: mio.v1.DeviceService.RotateDevice:input_type -> mio.v1.RotateDeviceRequest
-	11, // 12: mio.v1.DeviceService.DeleteDevice:input_type -> mio.v1.DeleteDeviceRequest
-	13, // 13: mio.v1.DeviceService.ListVisits:input_type -> mio.v1.ListVisitsRequest
-	4,  // 14: mio.v1.DeviceService.ListDevices:output_type -> mio.v1.ListDevicesResponse
-	6,  // 15: mio.v1.DeviceService.CreateDevice:output_type -> mio.v1.CreateDeviceResponse
-	8,  // 16: mio.v1.DeviceService.UpdateDevice:output_type -> mio.v1.UpdateDeviceResponse
-	10, // 17: mio.v1.DeviceService.RotateDevice:output_type -> mio.v1.RotateDeviceResponse
-	12, // 18: mio.v1.DeviceService.DeleteDevice:output_type -> mio.v1.DeleteDeviceResponse
-	14, // 19: mio.v1.DeviceService.ListVisits:output_type -> mio.v1.ListVisitsResponse
-	14, // [14:20] is the sub-list for method output_type
-	8,  // [8:14] is the sub-list for method input_type
-	8,  // [8:8] is the sub-list for extension type_name
-	8,  // [8:8] is the sub-list for extension extendee
-	0,  // [0:8] is the sub-list for field type_name
+	3,  // 0: mio.v1.Device.last_visit:type_name -> mio.v1.Visit
+	2,  // 1: mio.v1.Device.sources:type_name -> mio.v1.SharedSource
+	16, // 2: mio.v1.Visit.client:type_name -> mio.v1.ClientInfo
+	0,  // 3: mio.v1.Visit.kind:type_name -> mio.v1.VisitKind
+	1,  // 4: mio.v1.ListDevicesResponse.devices:type_name -> mio.v1.Device
+	2,  // 5: mio.v1.CreateDeviceRequest.sources:type_name -> mio.v1.SharedSource
+	1,  // 6: mio.v1.CreateDeviceResponse.device:type_name -> mio.v1.Device
+	2,  // 7: mio.v1.UpdateDeviceRequest.sources:type_name -> mio.v1.SharedSource
+	1,  // 8: mio.v1.UpdateDeviceResponse.device:type_name -> mio.v1.Device
+	1,  // 9: mio.v1.RotateDeviceResponse.device:type_name -> mio.v1.Device
+	3,  // 10: mio.v1.ListVisitsResponse.visits:type_name -> mio.v1.Visit
+	4,  // 11: mio.v1.DeviceService.ListDevices:input_type -> mio.v1.ListDevicesRequest
+	6,  // 12: mio.v1.DeviceService.CreateDevice:input_type -> mio.v1.CreateDeviceRequest
+	8,  // 13: mio.v1.DeviceService.UpdateDevice:input_type -> mio.v1.UpdateDeviceRequest
+	10, // 14: mio.v1.DeviceService.RotateDevice:input_type -> mio.v1.RotateDeviceRequest
+	12, // 15: mio.v1.DeviceService.DeleteDevice:input_type -> mio.v1.DeleteDeviceRequest
+	14, // 16: mio.v1.DeviceService.ListVisits:input_type -> mio.v1.ListVisitsRequest
+	5,  // 17: mio.v1.DeviceService.ListDevices:output_type -> mio.v1.ListDevicesResponse
+	7,  // 18: mio.v1.DeviceService.CreateDevice:output_type -> mio.v1.CreateDeviceResponse
+	9,  // 19: mio.v1.DeviceService.UpdateDevice:output_type -> mio.v1.UpdateDeviceResponse
+	11, // 20: mio.v1.DeviceService.RotateDevice:output_type -> mio.v1.RotateDeviceResponse
+	13, // 21: mio.v1.DeviceService.DeleteDevice:output_type -> mio.v1.DeleteDeviceResponse
+	15, // 22: mio.v1.DeviceService.ListVisits:output_type -> mio.v1.ListVisitsResponse
+	17, // [17:23] is the sub-list for method output_type
+	11, // [11:17] is the sub-list for method input_type
+	11, // [11:11] is the sub-list for extension type_name
+	11, // [11:11] is the sub-list for extension extendee
+	0,  // [0:11] is the sub-list for field type_name
 }
 
 func init() { file_mio_v1_device_proto_init() }
@@ -952,7 +1080,7 @@ func file_mio_v1_device_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_mio_v1_device_proto_rawDesc), len(file_mio_v1_device_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   14,
+			NumMessages:   15,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

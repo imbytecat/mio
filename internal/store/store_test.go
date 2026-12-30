@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strconv"
 	"strings"
 	"testing"
@@ -215,7 +216,7 @@ func TestProfilesOrderAndDelete(t *testing.T) {
 	if len(list) != 2 || list[0].ID != b.ID {
 		t.Errorf("order: %+v", list)
 	}
-	d, _ := s.CreateDevice(a.ID, "手机")
+	d, _ := s.CreateDevice(DeviceSpec{Name: "手机", Profile: a.ID})
 	if err := s.DeleteProfile(a.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -230,22 +231,22 @@ func TestProfilesOrderAndDelete(t *testing.T) {
 func TestDevices(t *testing.T) {
 	s := open(t)
 	p, _ := s.CreateProfile("p", "", "")
-	if _, err := s.CreateDevice("missing", "x"); !errors.Is(err, ErrNotFound) {
+	if _, err := s.CreateDevice(DeviceSpec{Name: "x", Profile: "missing"}); !errors.Is(err, ErrNotFound) {
 		t.Errorf("device of a missing profile: %v", err)
 	}
-	d, err := s.CreateDevice(p.ID, "手机")
+	d, err := s.CreateDevice(DeviceSpec{Name: "手机", Profile: p.ID})
 	if err != nil || len(d.Token) < 20 || d.Profile != p.ID || d.Name != "手机" || d.Created == 0 {
 		t.Fatalf("create: %+v %v", d, err)
 	}
 	s.Visit(d.ID, Visit{IP: "10.0.0.2", Agent: "clash-verge/v2", Kind: VisitConfig, Version: 3})
 	s.Visit(d.ID, Visit{IP: "10.0.0.3", Agent: "FlClash", Kind: VisitConfig, Error: "配置尚未发布"})
 	s.Visit(d.ID, Visit{IP: "10.0.0.2", Agent: "clash-verge/v2", Kind: VisitGeo, Name: "geosite"})
-	if err := s.UpdateDevice(d.ID, p.ID, "电脑"); err != nil {
+	if err := s.UpdateDevice(d.ID, DeviceSpec{Name: "电脑", Profile: p.ID, Disabled: true}); err != nil {
 		t.Fatal(err)
 	}
 	// Only a config the device got is a use.
 	got, _ := s.DeviceByToken(d.Token)
-	if got.Name != "电脑" || got.Uses != 1 || got.LastUsed == 0 {
+	if got.Name != "电脑" || !got.Disabled || got.Uses != 1 || got.LastUsed == 0 {
 		t.Errorf("after update: %+v", got)
 	}
 	// The latest request for a config counts, failed or not.
@@ -302,22 +303,86 @@ func TestMoveDevice(t *testing.T) {
 	s := open(t)
 	a, _ := s.CreateProfile("a", "", "")
 	b, _ := s.CreateProfile("b", "", "")
-	d, _ := s.CreateDevice(a.ID, "手机")
+	d, _ := s.CreateDevice(DeviceSpec{Name: "手机", Profile: a.ID})
 	s.Visit(d.ID, Visit{Kind: VisitConfig, Version: 7})
-	if err := s.UpdateDevice(d.ID, "missing", "电视"); !errors.Is(err, ErrNotFound) {
+	if err := s.UpdateDevice(d.ID, DeviceSpec{Name: "电视", Profile: "missing"}); !errors.Is(err, ErrNotFound) {
 		t.Errorf("moved to a missing profile: %v", err)
 	}
 	if got, _ := s.Device(d.ID); got.Name != "手机" || got.Profile != a.ID {
 		t.Errorf("half of a refused change stayed: %+v", got)
 	}
-	if err := s.UpdateDevice(d.ID, b.ID, "手机"); err != nil {
+	if err := s.UpdateDevice(d.ID, DeviceSpec{Name: "手机", Profile: b.ID}); err != nil {
 		t.Fatal(err)
 	}
 	if got, _ := s.DeviceByToken(d.Token); got.Profile != b.ID || got.Uses != 0 || got.LastVisit != nil {
 		t.Errorf("moved: %+v", got)
 	}
-	if err := s.UpdateDevice("missing", b.ID, "x"); !errors.Is(err, ErrNotFound) {
+	if err := s.UpdateDevice("missing", DeviceSpec{Name: "x", Profile: b.ID}); !errors.Is(err, ErrNotFound) {
 		t.Errorf("update of a missing device: %v", err)
+	}
+}
+
+// Others have an address like a device, with the nodes of some sources there.
+func TestShares(t *testing.T) {
+	s := open(t)
+	sources := Sources[thing](s)
+	home, airport := must(sources.Add(thing{Name: "家"})), must(sources.Add(thing{Name: "机场"}))
+	p := must(s.CreateProfile("p", "", ""))
+	d := must(s.CreateDevice(DeviceSpec{Name: "手机", Profile: p.ID}))
+	of := []SharedSource{{home.ID, []string{"客厅", "书房"}}, {ID: airport.ID}}
+	one := must(s.CreateDevice(DeviceSpec{Name: "朋友", Sources: of}))
+	if one.Profile != "" || !reflect.DeepEqual(one.Sources, of) || len(one.Token) < 20 || one.Disabled {
+		t.Errorf("create: %+v", one)
+	}
+	if list := must(s.Devices("")); len(list) != 1 || !reflect.DeepEqual(list[0], *one) {
+		t.Errorf("shares: %+v, want %+v", list, one)
+	}
+	if list := must(s.Devices(p.ID)); len(list) != 1 || list[0].ID != d.ID || list[0].Sources != nil {
+		t.Errorf("devices: %+v", list)
+	}
+	s.Visit(one.ID, Visit{Agent: "v2rayN/7", Kind: VisitNodes, Name: "links"})
+	s.Visit(one.ID, Visit{Agent: "v2rayN/7", Kind: VisitGeo, Name: "geosite"})
+	if got := must(s.DeviceByToken(one.Token)); got.Uses != 1 || got.LastVisit == nil || got.LastVisit.Kind != VisitNodes || got.LastVisit.Name != "links" {
+		t.Errorf("after a visit: %+v", got)
+	}
+	// With other nodes it is still the same one.
+	if err := s.UpdateDevice(one.ID, DeviceSpec{Name: "同事", Sources: of[1:], Disabled: true}); err != nil {
+		t.Fatal(err)
+	}
+	if got := must(s.Device(one.ID)); got.Name != "同事" || !got.Disabled || !reflect.DeepEqual(got.Sources, of[1:]) || got.Uses != 1 || got.LastVisit == nil {
+		t.Errorf("after an update: %+v", got)
+	}
+
+	// Its sources are in use, and whoever deletes them hears by whom.
+	unusedBut := func(id string, want InUse) {
+		t.Helper()
+		if err := sources.Delete(id, unused); !reflect.DeepEqual(err, want) {
+			t.Errorf("deleted: %v, want %v", err, want)
+		}
+	}
+	other := must(s.CreateDevice(DeviceSpec{Name: "家人", Sources: of}))
+	unusedBut(home.ID, InUse{Shares: []string{"家人"}})
+	unusedBut(airport.ID, InUse{Shares: []string{"同事", "家人"}})
+	if got, want := (InUse{Profiles: []string{"手机"}, Shares: []string{"同事", "家人"}}).Error(),
+		"“手机”正在使用，请先从中移除并发布；分享“同事”“家人”正在使用，请先从中移除"; got != want {
+		t.Errorf("%s, want %s", got, want)
+	}
+
+	// What they do not get stays with its owner, whatever it is called.
+	must(sources.Update(home.ID, home.Rev, thing{Name: "家"}, Follow{Names: map[string]string{"客厅": "电视", "没有": "书房"}}))
+	must(sources.Update(airport.ID, airport.Rev, thing{Name: "机场"}, Follow{Names: map[string]string{"书房": "x"}}))
+	if got := must(s.Device(other.ID)).Sources; !reflect.DeepEqual(got, []SharedSource{{home.ID, []string{"电视", "书房"}}, {ID: airport.ID}}) {
+		t.Errorf("after nodes were renamed: %+v", got)
+	}
+
+	if err := s.DeleteDevice(other.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := sources.Delete(home.ID, unused); err != nil {
+		t.Errorf("a source that is shared no more: %v", err)
+	}
+	if got := must(s.Profile(p.ID)); got.Devices != 1 {
+		t.Errorf("%d devices of the profile", got.Devices)
 	}
 }
 
@@ -395,7 +460,7 @@ func TestPruneSnapshots(t *testing.T) {
 func TestVisitLimits(t *testing.T) {
 	s := open(t)
 	p, _ := s.CreateProfile("demo", "rules: []", "")
-	d, err := s.CreateDevice(p.ID, "phone")
+	d, err := s.CreateDevice(DeviceSpec{Name: "phone", Profile: p.ID})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -425,7 +490,7 @@ func TestFailures(t *testing.T) {
 	defer slog.SetDefault(before)
 
 	s := open(t)
-	if _, err := s.CreateDevice("missing", "手机"); !errors.Is(err, ErrNotFound) {
+	if _, err := s.CreateDevice(DeviceSpec{Name: "手机", Profile: "missing"}); !errors.Is(err, ErrNotFound) {
 		t.Errorf("a device of a missing profile: %v", err)
 	}
 	s.Visit("missing", Visit{Kind: VisitConfig})

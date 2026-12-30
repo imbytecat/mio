@@ -23,7 +23,7 @@ import {
 } from '@/gen/mio/v1/source_pb'
 import { SystemService } from '@/gen/mio/v1/system_pb'
 
-import { downloadsFirst } from './library'
+import { byKind } from './library'
 import * as view from './messages'
 import type { BackupCounts, DeviceSpec, Regions, RuleSetSpec, SourceSpec } from './types'
 
@@ -262,6 +262,7 @@ export const api = {
   version: async (profileId: string, number: number) =>
     (await profiles.getVersion({ profileId, number })).body,
 
+  /** Those with the config of a profile or, for '', the shares. */
   devices: async (profileId: string) =>
     (await devices.listDevices({ profileId })).devices.map(view.device),
   createDevice: async (spec: DeviceSpec) =>
@@ -320,7 +321,7 @@ export const api = {
     }
   },
 
-  sources: async () => downloadsFirst((await sources.listSources({})).sources.map(view.source)),
+  sources: async () => byKind((await sources.listSources({})).sources.map(view.source)),
   createSource: async (spec: SourceSpec) =>
     view.source(required((await sources.createSource({ spec: view.sourceInput(spec) })).source)),
   /** Fails with ABORTED when it has another revision than `rev` by now. */
@@ -339,11 +340,28 @@ export const api = {
     view.sourcePreview(
       await sources.previewSource({ id, spec: view.sourceInput(spec) }, options(signal)),
     ),
+  /** Has the script of a spec run, which goes on after the answer. The preview tells how it did. */
+  runScript: async (id: string, spec: SourceSpec) =>
+    view.sourcePreview(
+      await sources.previewSource({ id, spec: view.sourceInput(spec), run: true }),
+    ),
+  /** What came for a request of the script, by its place in the preview. */
+  sourceContent: async (id: string, spec: SourceSpec, request: number, signal?: AbortSignal) =>
+    fields(
+      await sources.getSourceContent(
+        { id, spec: view.sourceInput(spec), request },
+        options(signal),
+      ),
+    ),
   regions: async (): Promise<Regions> => {
     const reply = await sources.listRegions({})
-    return { regions: reply.regions.map(fields), notices: reply.notices }
+    return {
+      regions: reply.regions.map(fields),
+      notices: reply.notices,
+      personal: reply.personal.split('|'),
+    }
   },
-  ruleSets: async () => downloadsFirst((await rules.listRuleSets({})).ruleSets.map(view.ruleSet)),
+  ruleSets: async () => byKind((await rules.listRuleSets({})).ruleSets.map(view.ruleSet)),
   createRuleSet: async (spec: RuleSetSpec) =>
     view.ruleSet(required((await rules.createRuleSet({ spec: view.ruleInput(spec) })).ruleSet)),
   /** The same for a rule set. */

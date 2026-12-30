@@ -39,9 +39,11 @@ mise run release X.Y.Z  # 发布 main 上已推送的提交
 
 设备的配置文件经过以下三步生成，均不访问网络和数据库：
 
-1. **读取**：`internal/node` 和 `internal/rule` 将各种格式的节点和规则解析为 Mihomo 的格式。支持新的格式时，仅需修改这两个包。订阅设有解析脚本时，先由 `internal/script` 运行脚本。JavaScript 引擎仅在该包中使用，更换时已有的脚本须继续可用。
+1. **读取**：`internal/node` 和 `internal/rule` 将各种格式的节点和规则解析为 Mihomo 的格式。支持新的格式时，仅需修改这两个包。
 2. **检查**：`internal/profile` 检查设置和引用，计算每个策略组的成员。
 3. **生成**：`internal/profile` 输出完整的 Mihomo 配置，将引用展开为节点和规则。
+
+节点、规则集和 GEO 数据库由 `internal/upstream` 获取并保存在数据库中，更新失败时继续使用已有的内容。脚本由 `internal/script` 运行，JavaScript 引擎仅在该包中使用，更换时已有的脚本须继续可用。
 
 Mio 不依赖 [Mihomo](https://github.com/MetaCubeX/mihomo) 的代码，因为 Mihomo 读取配置时不会指出无效的设置，并且会下载文件、修改全局状态。Mio 支持的内容定义在以下位置，`mise run test:mihomo` 将其与 Mihomo 的源码逐项比较，升级 `mise.toml` 中的 Mihomo 后会列出差异：
 
@@ -59,8 +61,8 @@ Mio 不依赖 [Mihomo](https://github.com/MetaCubeX/mihomo) 的代码，因为 M
 - 环境变量、命令及其选项
 - 镜像的名称和标签，以及镜像中的 `/mio`、`/data` 和 8787 端口
 - 数据、备份和配置格式
-- 解析脚本的接口，即 `main` 函数的参数和返回值
-- 设备的配置链接，Agent 的地址 `/mcp` 和密钥
+- 脚本的接口，即 `main` 函数的参数和返回值，以及 `fetch` 等可用的函数
+- 设备的配置链接、分享的订阅链接，以及 Agent 的地址 `/mcp` 和密钥
 - 已安装的 Mio 更新时依赖的内容：发布文件的名称、`checksums.txt`、`-version` 和 `-check` 选项，以及 `Mio-Panel` 头
 
 其他内容可随时更改，不保留旧格式，包括 `/api` 和 MCP 的工具：面板与程序一同发布，Agent 每次连接时重新读取工具。
@@ -82,6 +84,6 @@ Mio 不依赖 [Mihomo](https://github.com/MetaCubeX/mihomo) 的代码，因为 M
 - 除查询登录状态、初始化、登录和退出外，所有方法都要求登录。登录状态保存在 Cookie 中。
 - `SaveDraft` 和 `Publish` 须提供所依据的修订号，草稿已被修改时返回 `ABORTED` 和 `DraftConflict`。
 - 配置存在错误时，`Publish`、`CreateDevice` 和 `UpdateDevice` 返回 `FAILED_PRECONDITION` 和 `PublishDiagnostics`。
-- 设备的配置（`/sub/{token}`）、GEO 数据库（`/sub/{token}/geo/{name}`）和备份（`/api/backup`）通过普通 HTTP 传输。
+- 设备的配置和分享的节点（`/sub/{token}`）、GEO 数据库（`/sub/{token}/geo/{name}`）和备份（`/api/backup`）通过普通 HTTP 传输。分享的节点根据 `User-Agent` 返回 Mihomo 配置或节点链接，也可通过 `format=mihomo` 或 `format=links` 指定。
 - 每个响应的 `Mio-Panel` 头标识服务端内置的面板版本。Mio 更新后，已打开的旧面板据此提示重新加载。
 - MCP 位于 `/mcp`，其工具在进程内调用同一套接口。MCP 须支持面板的全部功能，因此功能均在服务端实现，而非仅在面板中实现。新增方法或字段后，`internal/agent` 的测试会列出尚未被任何工具使用的部分，无需开放的须在测试中说明原因。

@@ -8,9 +8,11 @@ import type { Device, DeviceSpec } from '@/lib/types'
 
 import { DeviceDialog } from './device-dialog'
 import { ImportDialog } from './import-dialog'
+import { isShare, specOf } from './model'
+import { ShareNodes } from './share-nodes'
 import { VisitsDialog } from './visits-dialog'
 
-/** What there is a dialog about: a new device, or something about one. */
+/** What there is a dialog about: a new device or share, or something about one. */
 export type About =
   | { what: 'add'; start: DeviceSpec }
   | { what: 'edit' | 'import' | 'preview' | 'visits'; device: Device }
@@ -32,7 +34,13 @@ export function DeviceDialogs({
       {(about) => {
         switch (about.what) {
           case 'add':
-            return (
+            return isShare(about.start) ? (
+              <ShareNodes
+                share={null}
+                start={about.start}
+                onSaved={(device) => show({ what: 'import', device })}
+              />
+            ) : (
               <DeviceDialog
                 device={null}
                 start={about.start}
@@ -46,10 +54,20 @@ export function DeviceDialogs({
             )
           case 'edit': {
             const { device } = about
-            return (
+            const start = specOf(device)
+            return isShare(device) ? (
+              <ShareNodes
+                share={device}
+                start={start}
+                onSaved={() => {
+                  close()
+                  toast.success('已保存')
+                }}
+              />
+            ) : (
               <DeviceDialog
                 device={device}
-                start={device}
+                start={start}
                 onSaved={(saved, profile) => {
                   close()
                   if (saved.profileId === device.profileId) return

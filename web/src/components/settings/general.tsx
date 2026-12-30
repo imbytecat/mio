@@ -187,7 +187,7 @@ function Backup() {
       unloadProfile()
       void queryClient.invalidateQueries()
       toast.success('已从备份恢复', {
-        description: `${counts.profiles} 份配置、${counts.sources} 个节点来源、${counts.ruleSets} 个规则集、${counts.devices} 台设备`,
+        description: `${counts.profiles} 份配置、${counts.sources} 个节点来源、${counts.ruleSets} 个规则集、${counts.devices} 台设备${counts.shares > 0 ? `、${counts.shares} 个分享` : ''}`,
       })
       navigate('/')
     },
@@ -203,7 +203,7 @@ function Backup() {
         <>
           将使用
           <span className="font-medium break-all text-foreground">“{file.name}”</span>
-          中的内容替换现有的全部配置、节点库、规则库和设备，且无法撤销。如需保留现有内容，请先下载备份。
+          中的内容替换现有的全部配置、节点库、规则库、设备和分享，且无法撤销。如需保留现有内容，请先下载备份。
         </>
       ),
       confirm: '替换并恢复',
@@ -216,7 +216,7 @@ function Backup() {
     <Item
       icon={ArchiveIcon}
       name="备份"
-      detail="全部配置、历史版本、节点库、规则库和设备，不含管理员密码和 Agent。包含节点密码，请妥善保管"
+      detail="全部配置、历史版本、节点库、规则库、设备和分享，不含管理员密码和 Agent。包含节点密码，请妥善保管"
       stacked
       actions={
         <div className="flex items-center gap-2">
