@@ -36,40 +36,6 @@ export function wordsOf(pattern: string): string[] {
   return [...new Set(words.flatMap(spelled))]
 }
 
-/** What the panel has a name for, such as a region, and the expression that finds it. */
-export interface Known {
-  name: string
-  pattern: string
-}
-
-/**
- * Whether an expression looks for the same as a known one, in the words of whoever wrote it: the
- * known one finds them, but for the beginning of a word, as German is, or a character of the name.
- */
-function saysSame(pattern: string, { name, pattern: known }: Known): boolean {
-  const whole = new RegExp(`^(?:${known})$`, 'i')
-  const { found = [], others = [] } = Object.groupBy(wordsOf(pattern), (word) =>
-    whole.test(word) ? 'found' : 'others',
-  )
-  const words = wordsOf(known)
-  return (
-    found.length > 0 &&
-    others.every((word) =>
-      word.length === 1
-        ? name.includes(word)
-        : word.length > 3 && words.some((full) => full.startsWith(word)),
-    )
-  )
-}
-
-/** Adds a known expression to a filter, in place of what someone wrote for the same. */
-export function choose(filter: string, known: Known): string {
-  const parts = partsOf(filter)
-  const others = parts.filter((p) => !saysSame(p, known))
-  const at = parts.findIndex((p) => !others.includes(p))
-  return listOf(others.toSpliced(at < 0 ? others.length : at, 0, known.pattern))
-}
-
 /** What a filter has besides the expressions known. */
 export const typedIn = (filter: string, known: ReadonlySet<string>): string =>
   listOf(partsOf(filter).filter((p) => !known.has(p)))

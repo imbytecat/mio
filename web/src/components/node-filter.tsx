@@ -21,7 +21,6 @@ import { Field } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/menu'
 import {
-  choose,
   onlyName,
   partsOf,
   singledOut,
@@ -29,7 +28,6 @@ import {
   typedIn,
   withTyped,
   wordsOf,
-  type Known,
 } from '@/lib/patterns'
 import { queries } from '@/lib/query'
 import type { Diagnostic, Regions } from '@/lib/types'
@@ -77,9 +75,12 @@ const COMMON = 8
 
 const NONE: ReadonlySet<string> = new Set()
 
-/** What there is a chip for. */
-interface Choice extends Known {
+/** What there is a chip for: a region, or news of the subscription. */
+interface Choice {
   key: string
+  name: string
+  /** The expression that finds it. */
+  pattern: string
   label: string
   title: string
 }
@@ -208,7 +209,7 @@ export function NameFilter({
   // While the list is open, nothing moves under it.
   const [held, setHeld] = useState<Choice[] | null>(null)
 
-  const pick = (c: Choice) => onChange(isOn(c) ? toggle(value, c.pattern) : choose(value, c))
+  const pick = (c: Choice) => onChange(toggle(value, c.pattern))
   const press = (c: Choice) => {
     if (isOn(c)) setOut([...out, c])
     pick(c)
