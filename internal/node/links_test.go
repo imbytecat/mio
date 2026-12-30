@@ -106,6 +106,16 @@ var linkCases = []struct {
 		map[string]string{"reality-opts": `{"public-key":"` + realityKey + `","support-x25519mlkem768":true}`, "xhttp-opts.download-settings.reality-opts": `{"public-key":"` + realityKey + `","support-x25519mlkem768":true}`}},
 	{"vless with Mihomo's own setting", "vless://" + testUUID + "@vl.example.com:443?security=reality&support-x25519mlkem768=true&pbk=" + realityKey,
 		map[string]string{"reality-opts": `{"public-key":"` + realityKey + `","support-x25519mlkem768":true}`}},
+	{"vless that is encrypted itself", "vless://" + testUUID + "@vl.example.com:443?encryption=" + vlessKey + "&security=reality&pbk=" + realityKey + "&type=xhttp&extra=" +
+		`{"downloadSettings":{"address":"d.example.com","port":443,"security":"reality","realitySettings":{"publicKey":"` + realityKey + `"}}}`,
+		map[string]string{"encryption": vlessKey, "reality-opts": `{"public-key":"` + realityKey + `","support-x25519mlkem768":true}`,
+			"xhttp-opts.download-settings.reality-opts": `{"public-key":"` + realityKey + `","support-x25519mlkem768":true}`}},
+	{"vless of Shadowrocket that is encrypted itself", "vless://" + b64("none:"+testUUID+"@vl.example.com:443") + "?remarks=n&tls=1&peer=www.example.org&udp=1&xtls=2&encryption=" + vlessKey +
+		"&pbk=" + realityKey + "&sid=ab&fingerprint=Chrome",
+		map[string]string{"uuid": testUUID, "flow": "xtls-rprx-vision", "encryption": vlessKey, "servername": "www.example.org", "client-fingerprint": "chrome",
+			"reality-opts": `{"public-key":"` + realityKey + `","short-id":"ab","support-x25519mlkem768":true}`}},
+	{"vless that is encrypted itself and goes without", "vless://" + testUUID + "@vl.example.com:443?encryption=" + vlessKey + "&security=reality&support-x25519mlkem768=0&pbk=" + realityKey,
+		map[string]string{"encryption": vlessKey, "reality-opts": `{"public-key":"` + realityKey + `"}`}},
 	{"vless with only its address in Base64", "vless://" + testUUID + "@" + b64url("vl.example.com:8443") + "?security=none&packetEncoding=none",
 		map[string]string{"server": "vl.example.com", "port": "8443", "tls": "<none>", "xudp": "<none>"}},
 	{"vless over XHTTP", "vless://" + testUUID + "@vl.example.com:443?security=tls&type=xhttp&mode=packet-up&path=%2Fx&host=cdn.example.com&pcs=" + strings.ToUpper(certSHA256) + "&extra=" +

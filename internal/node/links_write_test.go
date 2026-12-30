@@ -34,6 +34,8 @@ func TestLink(t *testing.T) {
 			`","aid":"0","scy":"auto","net":"ws","type":"none","host":"c","path":"/w?ed=2048","tls":"tls","sni":"b","alpn":"","fp":"","insecure":"1"}`),
 		`{name: n, type: vless, server: a, port: 443, uuid: ` + testUUID + `, flow: xtls-rprx-vision, tls: true, servername: b, client-fingerprint: firefox,
 			reality-opts: {public-key: ` + realityKey + `, short-id: ab}}`: "vless://" + testUUID + "@a:443?encryption=none&flow=xtls-rprx-vision&security=reality&sni=b&fp=firefox&pbk=" + realityKey + "&sid=ab&type=tcp#n",
+		`{name: n, type: vless, server: a, port: 443, uuid: ` + testUUID + `, encryption: ` + vlessKey + `, tls: true, reality-opts: {public-key: ` + realityKey + `}}`: "vless://" + testUUID +
+			"@a:443?encryption=" + vlessKey + "&security=reality&fp=chrome&pbk=" + realityKey + "&support-x25519mlkem768=0&type=tcp#n",
 		`{name: n, type: vless, server: a, port: 80, uuid: ` + testUUID + `, servername: b, network: ws, ws-opts: {path: "/?ed=2560", headers: {Host: c}}}`: "vless://" + testUUID +
 			"@a:80?encryption=none&security=none&type=ws&host=c&path=%2F%3Fed%3D2560#n",
 		`{name: n, type: vless, server: a, port: 443, uuid: ` + testUUID + `, tls: true, network: xhttp, xhttp-opts: {path: /x, host: c, mode: packet-up, sc-max-each-post-bytes: 1000-2000}}`: "vless://" + testUUID +
@@ -108,7 +110,7 @@ func TestLinksOfLinks(t *testing.T) {
 	// They have headers or a way back of their own, pin the certificate of a plugin,
 	// ask the DNS for ECH, or go through a realm.
 	want := []string{"ss with the certificate of v2ray-plugin", "vmess of Shadowrocket", "vless with a server that signs with ML-DSA-65",
-		"vless with another way down", "vless that comes back from a CDN", "vless with TLS on the way there", "vless with TLS on the way back",
+		"vless that is encrypted itself", "vless with another way down", "vless that comes back from a CDN", "vless with TLS on the way there", "vless with TLS on the way back",
 		"vless with ECH from DNS", "hysteria2 through a realm"}
 	if !slices.Equal(without, want) {
 		t.Errorf("no link for\n%q, want\n%q", without, want)

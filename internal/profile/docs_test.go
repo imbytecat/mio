@@ -59,7 +59,7 @@ func TestGuideSettings(t *testing.T) {
 
 	known := map[string]bool{"note": true, "disabled": true, "no-resolve": true, "src": true, "lan": true, "tidy": true, interfaceParam: true,
 		// Nodes have these.
-		"target-sub-rule": true, "reality-opts": true, node.MLKEM: true,
+		"target-sub-rule": true, "reality-opts": true, node.MLKEM: true, "client-fingerprint": true, "chrome": true,
 		// And these are about scripts.
 		"script": true, "main": true, "env": true, "fetch": true, "undefined": true, "variables": true, "secrets": true}
 	for _, name := range groupTypes {

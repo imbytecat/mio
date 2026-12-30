@@ -236,6 +236,8 @@ var acceptedNodes = [][2]string{
 		`{"client-fingerprint":"chrome","reality-opts":{"PublicKey":"x","public-key":"PBK","short-id":"12e45678"},"tls":true,"uuid":"12345678901234567890123456789012"}`},
 	{`type: vless, uuid: UUID, tls: true, client-fingerprint: Safari, reality-opts: {public-key: PBK, short-id: 0123}`,
 		`{"client-fingerprint":"safari","reality-opts":{"public-key":"PBK","short-id":"0123"},"tls":true,"uuid":"UUID"}`},
+	{`type: vless, uuid: UUID, encryption: mlkem768x25519plus.xorpub.1rtt.100-111-1111.PBK, tls: true, reality-opts: {public-key: PBK, support-x25519mlkem768: 1}`,
+		`{"client-fingerprint":"chrome","encryption":"mlkem768x25519plus.xorpub.1rtt.100-111-1111.PBK","reality-opts":{"public-key":"PBK","support-x25519mlkem768":true},"tls":true,"uuid":"UUID"}`},
 	{`type: vless, uuid: UUID, tls: true, reality-opts: {public-key: ""}, reality_opts: {public-key: PBK}, Reality-Opts: {public-key: PBK}`, `{"tls":true,"uuid":"UUID"}`},
 	// Nothing is no setting, and neither is a disguise without its own.
 	{`type: vmess, uuid: UUID, tls: false, servername: null, routing-mark: "", reality-opts: {public-key: ""}`, `{"alterId":0,"cipher":"auto","tls":false,"uuid":"UUID"}`},
