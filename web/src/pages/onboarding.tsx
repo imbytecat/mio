@@ -9,7 +9,6 @@ import {
   FileUpIcon,
   GlobeIcon,
   LayoutTemplateIcon,
-  ServerIcon,
   type LucideIcon,
 } from 'lucide-react'
 import { useRef, useState } from 'react'
@@ -17,7 +16,6 @@ import { navigate } from 'wouter/use-browser-location'
 
 import logo from '@/assets/mio.svg'
 import { providersOf } from '@/components/library/model'
-import type { AddMode } from '@/components/library/model'
 import { SourceChecks } from '@/components/library/source-checks'
 import { SourceSheet } from '@/components/library/source-sheet'
 import { NAME_TAKEN } from '@/components/profiles/name-editor'
@@ -74,21 +72,15 @@ function Welcome({
   /** Whether there are nodes already. */
   library: boolean
   onStart: (origin: Origin) => void
-  onAdded: (source: Source) => void
+  onAdded: (added: Source[]) => void
 }) {
-  const [adding, setAdding] = useState<AddMode | null>(null)
+  const [adding, setAdding] = useState<true | null>(null)
   const ways: { icon: LucideIcon; title: string; hint: string; run: () => void }[] = [
     {
       icon: GlobeIcon,
-      title: '添加订阅',
-      hint: '粘贴订阅链接',
-      run: () => setAdding('subscription'),
-    },
-    {
-      icon: ServerIcon,
-      title: '添加节点',
-      hint: '分享链接、二维码或手动填写',
-      run: () => setAdding('import'),
+      title: '添加订阅或节点',
+      hint: '粘贴链接、识别二维码或手动填写',
+      run: () => setAdding(true),
     },
     {
       icon: FileUpIcon,
@@ -137,13 +129,12 @@ function Welcome({
         </p>
       </div>
       <DialogFor value={adding} onClose={() => setAdding(null)}>
-        {(mode) => (
+        {() => (
           <SourceSheet
-            initialMode={mode}
             source={null}
             onDone={() => setAdding(null)}
-            onSaved={(source) => {
-              onAdded(source)
+            onSaved={(added) => {
+              onAdded(added)
               return undefined
             }}
           />
@@ -186,11 +177,11 @@ export function Onboarding() {
   const defaultName =
     origin === 'copy' ? copyName(copied, names) : uniqueName(first ? '我的配置' : '新配置', names)
   const create = useMutation({
-    mutationFn: async (added?: Source) => {
+    mutationFn: async (added?: Source[]) => {
       await saveFirst()
       const title = name.trim() || defaultName
       if (added) {
-        const value = { id: PLAIN, sourceIds: [added.id] }
+        const value = { id: PLAIN, sourceIds: added.map(({ id }) => id) }
         return api.createProfile(title, { case: 'template', value })
       }
       switch (origin) {
@@ -215,8 +206,8 @@ export function Onboarding() {
     // What went wrong is said in the form.
     onError: () => setWelcome(false),
   })
-  /** Creates it, with a source that was just added for it, and opens it unless this page is left. */
-  const createAndOpen = (added?: Source) =>
+  /** Creates it, with sources that were just added for it, and opens it unless this page is left. */
+  const createAndOpen = (added?: Source[]) =>
     create.mutate(added, {
       onSuccess: (p) =>
         // A shared config wants its subscriptions first.
@@ -453,8 +444,8 @@ export function Onboarding() {
             source={null}
             start={start}
             onDone={() => setAdding(null)}
-            onSaved={(source) => {
-              createAndOpen(source)
+            onSaved={(added) => {
+              createAndOpen(added)
               return undefined
             }}
           />

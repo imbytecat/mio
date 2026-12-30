@@ -103,7 +103,8 @@ function Way({
         {list && (
           <span className="text-xs text-muted-foreground">
             {memberCount(list) > 0 ? `${formatCount(memberCount(list))} 个成员` : '没有成员'}
-            {downloading.length > 0 && `，${quotedFew(downloading.map(nameOf), '个来源')}正在下载`}
+            {downloading.length > 0 &&
+              `，正在获取${quotedFew(downloading.map(nameOf), '个来源')}的节点`}
             {unseen.length > 0 && `，${quotedFew(unseen.map(nameOf), '个来源')}的节点无法读取`}
           </span>
         )}

@@ -3,12 +3,53 @@ import { describe, expect, it } from 'vitest'
 import {
   downloadHint,
   formatHeaders,
-  isPage,
+  isForeign,
+  joined,
   nameFromURL,
   parseHeaders,
+  subscriptionsIn,
   usageView,
   validProxy,
 } from './subscription'
+
+describe('the links of subscriptions', () => {
+  const link = 'https://sub.example.com/link/a?clash=1'
+
+  it('are all there is in a text, one per line', () => {
+    expect(subscriptionsIn(` ${link}\n`)).toEqual([link])
+    expect(subscriptionsIn(`${link}\r\n\nhttp://b.example/x\n${link}`)).toEqual([
+      link,
+      'http://b.example/x',
+    ])
+    for (const text of ['', 'https://', `${link}\nss://a@b.example:1`, 'proxies: []'])
+      expect(subscriptionsIn(text)).toEqual([])
+  })
+
+  it('join those there are, and make room for anything else', () => {
+    const other = 'https://b.example/sub'
+    expect(joined(link, other)).toBe(`${link}\n${other}`)
+    expect(joined(`${link}\n${other}`, link)).toBe(`${link}\n${other}`)
+    expect(joined('', link)).toBe(link)
+    expect(joined(link, 'ss://a@b.example:1')).toBe('ss://a@b.example:1')
+    expect(joined('ss://a@b.example:1', link)).toBe(link)
+  })
+
+  it('are told from those of proxies, as the server does', () => {
+    for (const proxy of [
+      'http://hp.example.com:8080',
+      'https://user:pw@hp.example.com:443/?peer=sni.example.com#P',
+      'http://[2001:db8::1]:8080/#香港',
+    ])
+      expect(subscriptionsIn(proxy)).toEqual([])
+    for (const sub of [
+      'https://sub.example.com',
+      'https://sub.example.com:2096/?token=a',
+      'http://192.168.1.2:25500/sub',
+      'https://user:pw@sub.example.com/x',
+    ])
+      expect(subscriptionsIn(sub)).toEqual([sub])
+  })
+})
 
 describe('nameFromURL', () => {
   it('takes the site label', () => {
@@ -52,35 +93,52 @@ describe('downloads', () => {
       expect(validProxy(bad)).toBe(false)
   })
 
-  it('explains failed downloads', () => {
+  it('explains why there are no nodes', () => {
+    const proxy = 'socks5://127.0.0.1:1080'
     const [direct, through] = [
-      { proxy: false, saved: true },
-      { proxy: true, saved: true },
+      { kind: 'subscription' as const },
+      { kind: 'subscription' as const, proxy },
     ]
-    expect(downloadHint('服务器返回 HTTP 403', direct)).toContain('下载设置')
-    expect(downloadHint('服务器返回 HTTP 403', through)).toContain('代理 IP')
-    expect(downloadHint('服务器返回 HTTP 404', direct)).toContain('失效')
-    expect(downloadHint('服务器返回 HTTP 502', direct)).toContain('自动重试')
-    expect(downloadHint('服务器返回 HTTP 502', { proxy: false, saved: false })).toContain(
-      '请稍后重试',
+    expect(downloadHint('服务器返回 HTTP 403', direct, true)).toContain('下载设置')
+    expect(downloadHint('服务器返回 HTTP 403', through, true)).toContain('代理 IP')
+    expect(downloadHint('服务器返回 HTTP 404', direct, true)).toContain('失效')
+    expect(downloadHint('服务器返回 HTTP 502', direct, true)).toContain('自动重试')
+    expect(downloadHint('服务器返回 HTTP 502', direct, false)).toContain('请稍后重试')
+    expect(downloadHint('无法连接：连接被拒绝', direct, true)).toContain('下载设置')
+    expect(downloadHint('通过代理无法连接：连接被拒绝', through, true)).toContain('代理服务状态')
+    expect(downloadHint('服务器未返回内容', direct, true)).toBeNull()
+    expect(downloadHint(undefined, direct, true)).toBeNull()
+
+    // What there is to a script is its own business, but for the way there.
+    const says = (error: string, proxy?: string) =>
+      downloadHint(error, { kind: 'script', ...(proxy && { proxy }) }, true)
+    expect(says('脚本未返回节点（a.example：服务器返回 HTTP 403）')).toContain('下载设置')
+    expect(says('脚本未返回节点（a.example：服务器返回 HTTP 403）', proxy)).toBeNull()
+    expect(says('脚本未返回节点（a.example：连接超时）')).toContain('下载设置')
+    expect(says('脚本未返回节点（a.example：无法连接代理：连接被拒绝）', proxy)).toContain(
+      '代理服务状态',
     )
-    expect(downloadHint('无法连接：connection refused', direct)).toContain('下载设置')
-    expect(downloadHint('通过代理无法连接：connection refused', through)).toContain('代理服务状态')
-    expect(downloadHint('服务器未返回内容', direct)).toBeNull()
-    expect(downloadHint(undefined, direct)).toBeNull()
+    expect(says('服务器返回 HTTP 404（a.example）')).toBeNull()
+    expect(says('服务器返回 HTTP 503（a.example）')).toContain('自动重试')
+    expect(downloadHint('无法连接', { kind: 'nodes' }, true)).toBeNull()
   })
 
-  it('says how to get nodes from what is no subscription, unless it was one before', () => {
-    for (const [error, page] of [
-      ['内容是网页，不是订阅，请检查地址', true],
-      ['无法识别订阅的格式', false],
-      ['订阅内容缺少 proxies 字段', false],
-    ] as const) {
-      expect(isPage(error)).toBe(page)
-      expect(downloadHint(error, { proxy: false, saved: false })).toContain('解析脚本')
-      expect(downloadHint(error, { proxy: false, saved: true })).toBeNull()
-    }
-    expect(isPage(undefined)).toBe(false)
+  it('tells what is no subscription, but may have nodes for a script', () => {
+    for (const error of [
+      '内容是网页，不是订阅，请检查地址',
+      '无法识别订阅的格式',
+      '订阅内容缺少 proxies 字段',
+      // As an API has them, for instance.
+      '订阅中没有可用的节点：缺少 type',
+    ])
+      expect(isForeign(error)).toBe(true)
+    for (const error of [
+      undefined,
+      '服务器返回 HTTP 404',
+      '订阅中没有节点',
+      '订阅中没有可用的节点：缺少密码',
+    ])
+      expect(isForeign(error)).toBe(false)
   })
 })
 

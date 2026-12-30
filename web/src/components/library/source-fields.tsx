@@ -1,5 +1,7 @@
-// The settings of a source that fold away: what happens to its nodes, and how
-// it is downloaded.
+// The settings of a source that fold away: what happens to its nodes, and what
+// Mio gets them with.
+import { useEffect, useRef } from 'react'
+
 import { useFilterText } from '@/components/node-filter'
 import { Field } from '@/components/ui/field'
 import { Fold } from '@/components/ui/fold'
@@ -75,20 +77,35 @@ export function ProcessingFolds({
   )
 }
 
-export function DownloadFold({ form, errors, onChange }: Props) {
+export function DownloadFold({
+  form,
+  errors,
+  asked,
+  onChange,
+}: Props & {
+  /** How often someone was sent here, for a proxy. */
+  asked: number
+}) {
+  const script = form.kind === 'script'
+  const proxy = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    if (asked > 0) proxy.current?.focus()
+  }, [asked])
   return (
     <Fold
       title="下载设置"
-      summary="代理和请求头"
+      summary={script ? '代理' : '代理和请求头'}
       set={downloadText(form)}
       forceOpen={errors.proxy !== undefined || errors.headers !== undefined}
+      asked={asked}
     >
       <Field
         label="下载代理"
         error={errors.proxy}
-        hint="仅用于 Mio 下载订阅，例如 http://192.168.1.2:7890"
+        hint={`仅用于${script ? '脚本发送请求' : ' Mio 下载订阅'}，例如 http://192.168.1.2:7890`}
       >
         <Input
+          ref={proxy}
           value={form.proxy}
           onChange={(e) => onChange({ proxy: e.target.value })}
           placeholder="不使用"
@@ -96,14 +113,16 @@ export function DownloadFold({ form, errors, onChange }: Props) {
           autoComplete="off"
         />
       </Field>
-      <Field label="请求头" error={errors.headers} hint="每行一个">
-        <Textarea
-          value={form.headers}
-          onChange={(e) => onChange({ headers: e.target.value })}
-          className="min-h-16 font-mono text-[12.5px]"
-          placeholder="User-Agent: clash.meta"
-        />
-      </Field>
+      {!script && (
+        <Field label="请求头" error={errors.headers} hint="每行一个">
+          <Textarea
+            value={form.headers}
+            onChange={(e) => onChange({ headers: e.target.value })}
+            className="min-h-16 font-mono text-[12.5px]"
+            placeholder="User-Agent: clash.meta"
+          />
+        </Field>
+      )}
     </Fold>
   )
 }

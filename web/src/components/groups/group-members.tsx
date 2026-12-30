@@ -351,7 +351,7 @@ function Members({ list, broken }: Result) {
         {downloading.length > 0 && (
           <span className="flex items-center gap-1.5">
             <Spinner className="size-3" />
-            {quotedFew(downloading.map(nameOf), '个来源')}正在下载，成员尚不完整。
+            正在获取{quotedFew(downloading.map(nameOf), '个来源')}的节点，成员尚不完整。
           </span>
         )}
         {unseen.length > 0 && (

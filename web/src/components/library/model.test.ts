@@ -36,7 +36,6 @@ import {
   providersOf,
   readNodes,
   refOf,
-  scriptText,
   specOf,
   switched,
   validateForm,
@@ -44,6 +43,7 @@ import {
   writeNodes,
   type SourceForm,
 } from './model'
+import { exampleFor } from './script'
 
 const source = (
   id: string,
@@ -59,6 +59,7 @@ const source = (
   created: 0,
   updated: 0,
   users: [],
+  shares: [],
   state: { status: 'ok', count: 1 },
 })
 
@@ -70,8 +71,8 @@ it('leaves out what is no node of a new subscription, unless told otherwise', ()
     excludeFilter: notices,
   })
   expect(specOf(edited(blank, { excludeFilter: '' }))).not.toHaveProperty('excludeFilter')
-  for (const mode of ['import', 'manual'] as const)
-    expect(blankForm(mode, notices)).toMatchObject({ kind: 'nodes', excludeFilter: '' })
+  expect(blankForm('script', notices).excludeFilter).toBe(notices)
+  expect(blankForm('nodes', notices).excludeFilter).toBe('')
 })
 
 describe('addresses', () => {
@@ -369,23 +370,40 @@ describe('the library form', () => {
     expect(parse(again.nodes!)).toEqual(parse(spec.nodes))
     expect(specOf(formOf(again))).toEqual(again)
     const url = 'https://a.example/x'
-    const username = { value: 'me', secret: false }
     const sub = { key: 'a', name: '机场', kind: 'subscription' as const, url }
     expect(specOf(formOf({ ...sub, interval: 86400 }))).toEqual({ ...sub, interval: 86400 })
     expect(specOf(formOf({ ...sub, interval: 3600 }))).toEqual(sub)
-    const scripted = { ...sub, script: 'function main() {}\n', variables: { username } }
+    const scripted: SourceSpec = {
+      key: 'a',
+      name: '网页',
+      kind: 'script',
+      script: 'function main() {}\n',
+      variables: { username: { value: 'me', secret: false } },
+    }
     expect(specOf(formOf(scripted))).toEqual(scripted)
   })
 
   it('has variables for as long as there is a script', () => {
     const password = { value: ' ', secret: true }
     const blank = { value: '', secret: false }
-    const was = form({ url: 'https://a.example/x', script: 'main', variables: { password } })
+    const was = form({ kind: 'script', script: 'main', variables: { password } })
     const spec = (edit: Partial<SourceForm>) => specOf(edited(was, edit))
     expect(spec({ variables: { password, username: blank } }).variables).toEqual({ password })
     expect(spec({ variables: { password: blank } })).not.toHaveProperty('variables')
-    expect(spec({ script: ' \n' })).not.toHaveProperty('script')
-    expect(spec({ script: ' \n' })).not.toHaveProperty('variables')
+  })
+
+  it('has what its kind has', () => {
+    const all = edited(form({ name: 'A' }), {
+      url: 'https://a.example/x',
+      headers: 'User-Agent: x',
+      script: 'main',
+      proxy: ' socks5://127.0.0.1:1080 ',
+      interval: '86400',
+    })
+    const of = (kind: SourceForm['kind']) => Object.keys(specOf({ ...all, kind })).slice(3)
+    expect(of('subscription')).toEqual(['url', 'header', 'proxy', 'interval'])
+    expect(of('script')).toEqual(['script', 'proxy', 'interval'])
+    expect(of('nodes')).toEqual(['nodes'])
   })
 
   it('changes only the forced settings an edit names', () => {
@@ -413,6 +431,10 @@ describe('the library form', () => {
     expect(named(form({ url }), []).name).toBe('example')
     expect(named(form({ url }), ['example']).name).toBe('example 2')
     expect(named(form({}), []).name).toBe('')
+    const script = (script: string) => named(form({ kind: 'script', script }), []).name
+    expect(script(exampleFor(url))).toBe('example')
+    expect(script(exampleFor(''))).toBe('脚本')
+    expect(script("fetch('http://192.168.1.2/servers')")).toBe('脚本')
 
     const home = '- {name: 家宽, type: direct}\n'
     const nodes = (text: string, name = '') => form({ kind: 'nodes', name, nodes: text })
@@ -455,12 +477,7 @@ describe('the library form', () => {
     expect(namingText(full)).toBe('添加国旗 · 前缀“A ” · 替换 1 处文本')
     expect(forcedText(full)).toBe('开启 UDP · 关闭 跳过证书验证 · 开启 REALITY 后量子密钥交换')
     expect(downloadText(full)).toBe('经 socks5://127.0.0.1:1080 · 2 个请求头')
-    const names = ['username', 'password']
-    const variables = { username: { value: 'me', secret: false } }
-    const scripted = form({ script: 'main', variables })
-    expect(scriptText(plain, names)).toBe('')
-    expect(scriptText(scripted, names)).toBe('未填写 password')
-    expect(scriptText(scripted, ['username'])).toBe('已设置')
+    expect(downloadText({ ...full, kind: 'script' })).toBe('经 socks5://127.0.0.1:1080')
   })
 
   it('gets an ID of what it is called, where it is from or what it is', () => {
@@ -470,6 +487,10 @@ describe('the library form', () => {
     expect(idFor(form({ name: '机场', url }), ['example'])).toBe('example-2')
     expect(idFor(form({ name: '机场' }), [])).toBe('sub')
     expect(idFor(form({ kind: 'nodes', name: '家宽' }), [])).toBe('nodes')
+    expect(idFor(form({ kind: 'script', name: '机场', script: exampleFor(url) }), [])).toBe(
+      'example',
+    )
+    expect(idFor(form({ kind: 'script', name: '机场', script: exampleFor('') }), [])).toBe('script')
   })
 
   it('checks names and IDs against the library', () => {
@@ -490,7 +511,15 @@ describe('the library form', () => {
       { name: 'example', url: 'https://sub.example.com/x', proxy: '127.0.0.1' },
       { renames: [{ pattern: '', target: '香港' }], headers: 'User-Agent' },
     )
-    expect(Object.keys(validateForm(typed, []))).toEqual(['proxy', 'headers', 'renames'])
+    expect(Object.keys(validateForm(typed, []))).toEqual(['headers', 'proxy', 'renames'])
+  })
+
+  it('says what a script is missing', () => {
+    const problems = (script: string) =>
+      validateForm(form({ kind: 'script', name: 'A', script }, { headers: 'User-Agent' }), [])
+    expect(problems(' \n').script?.error).toBe('请填写脚本')
+    expect(problems(exampleFor('')).script?.error).toContain('实际网址')
+    expect(problems(exampleFor('https://a.example'))).toEqual({})
   })
 })
 

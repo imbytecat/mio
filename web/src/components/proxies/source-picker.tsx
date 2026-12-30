@@ -66,7 +66,7 @@ export function SourcePicker({
       <DialogFooter>
         <Button className="sm:mr-auto" variant="ghost" onClick={onNew}>
           <PlusIcon />
-          新建订阅或节点
+          新建来源
         </Button>
         <Button disabled={picked.length === 0} onClick={take}>
           添加{picked.length > 0 && ` ${picked.length} 个来源`}

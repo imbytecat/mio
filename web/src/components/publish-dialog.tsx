@@ -146,7 +146,7 @@ function Publish({ close }: { close: () => void }) {
       ) : !inspection ? (
         <div className="flex items-center justify-center gap-2 py-16 text-sm text-muted-foreground">
           <Spinner />
-          {waiting.length > 0 ? `正在下载${quotedFew(waiting, '个来源')}…` : '正在检查…'}
+          {waiting.length > 0 ? `正在获取${quotedFew(waiting, '个来源')}…` : '正在检查…'}
         </div>
       ) : (
         <>

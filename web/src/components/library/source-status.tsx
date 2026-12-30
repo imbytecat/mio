@@ -1,7 +1,7 @@
 import { Facts } from '@/components/ui/item'
 import { Dot, Meter, Off } from '@/components/ui/misc'
 import { cacheOf, expired, OUTDATED, unavailable } from '@/lib/library'
-import type { SourceState } from '@/lib/types'
+import type { Source, SourceSpec, SourceState } from '@/lib/types'
 import { cn, formatBytes, formatCount, formatDate, timeAgo } from '@/lib/utils'
 
 import { downloadHint, usageView } from './subscription'
@@ -16,28 +16,27 @@ export const nodeCount = ({ count, total = count }: SourceState) =>
 
 /** How many nodes a source has, how old they are and what is wrong with them. */
 export function StatusText({
+  of,
   state,
-  proxy = false,
   saved = true,
   busy = false,
 }: {
+  of: Pick<SourceSpec, 'kind' | 'proxy'>
   state: SourceState
-  /** It is downloaded through one. */
-  proxy?: boolean
   /** It is in the library, not only a preview. */
   saved?: boolean
-  /** It is being downloaded again. */
+  /** There are new ones on their way. */
   busy?: boolean
 }) {
   const { status, count, total = count, skipped, fetched, error } = state
-  if (status === 'pending' || (busy && unavailable(state))) return <>正在下载…</>
-  // Nobody asked for it before it was switched off.
-  if (status === 'disabled' && total === 0 && !fetched) return <>尚未下载</>
-  const hint = downloadHint(error, { proxy, saved })
+  if (status === 'pending' || (busy && unavailable(state))) return <>正在获取节点…</>
+  // Nobody asked for them before it was switched off.
+  if (status === 'disabled' && total === 0 && !fetched) return <>尚未获取节点</>
+  const hint = downloadHint(error, of, saved)
   if (unavailable(state)) {
     return (
       <>
-        <span className="text-destructive">{error || '无法读取订阅'}</span>
+        <span className="text-destructive">{error || '无法获取节点'}</span>
         {hint && `。${hint}`}
       </>
     )
@@ -63,24 +62,27 @@ export function StatusText({
 
 /** The same in a word or two, to go beside its name. */
 export function StatusNote({
-  of: { url, state },
+  of,
+  state,
   off = state.status === 'disabled',
 }: {
-  of: { url?: string | undefined; state: SourceState }
+  /** The source, unless it is gone. */
+  of: Source | undefined
+  state: SourceState
   /** It is switched off, here or in the library. */
   off?: boolean
 }) {
-  const cache = cacheOf({ url, state })
+  const cache = cacheOf({ kind: of?.kind, state })
   return (
     <span className="flex items-center gap-1.5">
       {cache && <Dot {...(off ? { tone: 'gray' } : cache)} />}
       {off ? (
         '已停用'
       ) : state.status === 'pending' ? (
-        '正在下载…'
+        '正在获取…'
       ) : unavailable(state) ? (
         <span className="text-destructive">
-          {state.status === 'missing' ? '没有来源' : '下载失败'}
+          {state.status === 'missing' ? '没有来源' : '获取失败'}
         </span>
       ) : expired(state) ? (
         <span className="text-warning">已到期</span>

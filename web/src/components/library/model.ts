@@ -1,4 +1,4 @@
-import { GlobeIcon, ServerIcon, type LucideIcon } from 'lucide-react'
+import { CodeXmlIcon, GlobeIcon, ServerIcon, type LucideIcon } from 'lucide-react'
 import { isMap, isSeq, type YAMLMap } from 'yaml'
 
 import {
@@ -12,7 +12,7 @@ import {
 } from '@/components/groups/model'
 import { ensureMap, findKeyed, keyedItems, mapOf, seqOf, setOff } from '@/lib/config'
 import { callProblems, newID, siteOf, type Called } from '@/lib/ident'
-import { isHTTP } from '@/lib/library'
+import { isHTTP, isRemote } from '@/lib/library'
 import { removeProviderUse, renameProviders, replaceOutbound } from '@/lib/refs'
 import type {
   FlagMode,
@@ -38,6 +38,7 @@ import {
   type Mistake,
   type NodeSummary,
 } from './node'
+import { addressIn, lacksAddress } from './script'
 import { formatHeaders, nameFromURL, parseHeaders, validProxy } from './subscription'
 
 // ---------------------------------------------------------------------------
@@ -130,9 +131,22 @@ export function assignSource(d: Doc, shared: Shared, key: string, src: Pick<Sour
   renameProviders(d, shared, new Map([[key, keyFor(d, src, key)]]))
 }
 
-/** The icon of a source: downloaded, which it is unless something else is known, or hand-written. */
+const ICONS: Record<SourceKind, LucideIcon> = {
+  subscription: GlobeIcon,
+  script: CodeXmlIcon,
+  nodes: ServerIcon,
+}
+
+/** What each kind of source is called. */
+export const KIND_NAMES: Record<SourceKind, string> = {
+  subscription: '订阅',
+  script: '脚本',
+  nodes: '自建节点',
+}
+
+/** The icon of a source, which is a subscription unless something else is known. */
 export const iconOf = (source: Pick<Source, 'kind'> | undefined): LucideIcon =>
-  source?.kind === 'nodes' ? ServerIcon : GlobeIcon
+  ICONS[source?.kind ?? 'subscription']
 
 /**
  * The groups a source joins when a profile starts using it: those that use
@@ -415,7 +429,7 @@ export const SETTABLE: Forced[] = [
 /** The library has one more, which is about the servers. */
 export const LIBRARY_SETTABLE: Forced[] = [...SETTABLE, MLKEM]
 
-/** How often Mio downloads a subscription; '' is the default, hourly. */
+/** How often Mio gets the nodes of a source; '' is the default, hourly. */
 export const INTERVALS = [
   { value: '', label: '每小时' },
   { value: '21600', label: '每 6 小时' },
@@ -456,15 +470,15 @@ export const alters = <T extends Partial<Processing>>(form: T, edits: Partial<T>
 export interface SourceForm extends Processing, Called {
   kind: SourceKind
   disabled: boolean
+  /** Of a subscription, which is asked for with the `headers`, "Name: value" lines. */
   url: string
-  /** Seconds; '' for the default. */
-  interval: string
-  /** "Name: value" lines. */
   headers: string
-  proxy: string
-  /** Finds the nodes in what is no subscription. It knows the `variables` by their names. */
+  /** Gets the nodes from wherever they are. It knows the `variables` by their names. */
   script: string
   variables: Record<string, Variable>
+  /** What either of these goes through, and how often, in seconds; '' for the default. */
+  proxy: string
+  interval: string
   nodes: SetNode[]
   /** '' leaves flags as they are. */
   flag: FlagMode | ''
@@ -492,17 +506,14 @@ export const formOf = (src: SourceSpec): SourceForm => ({
   set: src.set ?? {},
 })
 
-/** The ways to add a source. */
-export type AddMode = 'subscription' | 'import' | 'manual'
-
 /**
- * The form for a new source. Subscriptions list their traffic and expiry among the nodes, which is
+ * The form for a new source. What services say of traffic and expiry comes among the nodes, and is
  * left out by the pattern for it.
  */
-export const blankForm = (mode: AddMode, notices: string): SourceForm =>
-  mode === 'subscription'
-    ? { ...formOf({ kind: 'subscription', key: '', name: '' }), excludeFilter: notices }
-    : formOf({ kind: 'nodes', key: '', name: '' })
+export const blankForm = (kind: SourceKind, notices: string): SourceForm => ({
+  ...formOf({ kind, key: '', name: '' }),
+  excludeFilter: isRemote(kind) ? notices : '',
+})
 
 /** Whether its nodes come out under other names than they have, or fewer of them. */
 export const processed = (f: SourceForm) => filters(f) || renames(f) || f.flag !== ''
@@ -516,23 +527,35 @@ export const alone = (f: SourceForm) =>
   !processed(f) &&
   !forces(f)
 
+/** Where the nodes of a source are from, as far as it says so. */
+const originOf = ({ kind, url, script }: SourceForm): string =>
+  kind === 'script' ? addressIn(script) : url
+
 /**
- * A source that was given no name, with one that is not taken: the `title` a
- * subscription has, or where it is from, or the name of its only node, which
- * is then called the same.
+ * A source that was given no name, with one that is not taken: the `title` that
+ * came with its nodes, or where they are from, or the name of its only node,
+ * which is then called the same.
  */
 export function named(form: SourceForm, taken: Iterable<string>, title = ''): SourceForm {
   if (form.kind === 'nodes' && form.nodes.length === 1) {
     const nodes = distinct(form.nodes, taken)
     return { ...form, name: nodes[0]!.summary.name, nodes }
   }
-  const name = form.kind === 'subscription' ? title || nameFromURL(form.url) : '自建节点'
+  const usual = {
+    subscription: nameFromURL(form.url),
+    script: siteOf(originOf(form)) || '脚本',
+    nodes: '自建节点',
+  }
+  const name = title || usual[form.kind]
   return { ...form, name: name && uniqueName(name, taken) }
 }
 
+/** What is an ID for any source of a kind. */
+const USUAL: Record<SourceKind, string> = { subscription: 'sub', script: 'script', nodes: 'nodes' }
+
 /** The ID that a source gets when it is given none: the server makes the same one. */
-export const idFor = ({ kind, name, url }: SourceForm, taken: Iterable<string>): string =>
-  newID(taken, '', name, siteOf(url), kind === 'subscription' ? 'sub' : 'nodes')
+export const idFor = (form: SourceForm, taken: Iterable<string>): string =>
+  newID(taken, '', form.name, siteOf(originOf(form)), USUAL[form.kind])
 
 /** The spec the server stores for a form, without empty fields. */
 export function specOf(f: SourceForm): SourceSpec {
@@ -542,16 +565,17 @@ export function specOf(f: SourceForm): SourceSpec {
     spec.url = f.url.trim()
     const parsed = parseHeaders(f.headers)
     if ('headers' in parsed && Object.keys(parsed.headers).length > 0) spec.header = parsed.headers
+  } else if (f.kind === 'script') {
+    spec.script = f.script
+    const variables = Object.entries(f.variables).filter(([, { value }]) => value)
+    if (variables.length > 0) spec.variables = Object.fromEntries(variables)
+  } else {
+    spec.nodes = writeNodes(f.nodes)
+  }
+  if (isRemote(f.kind)) {
     const proxy = f.proxy.trim()
     if (proxy) spec.proxy = proxy
     if (f.interval) spec.interval = Number(f.interval)
-    if (f.script.trim()) {
-      spec.script = f.script
-      const variables = Object.entries(f.variables).filter(([, { value }]) => value)
-      if (variables.length > 0) spec.variables = Object.fromEntries(variables)
-    }
-  } else {
-    spec.nodes = writeNodes(f.nodes)
   }
   const filter = f.filter.trim()
   const excludeFilter = f.excludeFilter.trim()
@@ -586,21 +610,32 @@ export type RuleErrors = Partial<
   Record<(typeof RULE_FIELDS)[keyof typeof RULE_FIELDS], string | undefined>
 >
 
+/** What is wrong with a script, and in which line; 0 when that is not known. */
+export interface ScriptError {
+  error: string
+  line: number
+}
+
 export type Errors = RuleErrors &
   Partial<Called & Record<'url' | 'proxy' | 'nodes' | 'headers', string>> & {
-    /** The line is 0 where it is not known. */
-    script?: { error: string; line: number }
+    script?: ScriptError
   }
 
 /** Problems of a form, beside the other sources of the library. */
 export function validateForm(f: SourceForm, others: Called[]): Errors {
   const e: Errors = callProblems(f, others, '来源')
-  if (f.kind === 'subscription' && !isHTTP(f.url)) e.url = '请填写 http:// 或 https:// 开头的链接'
-  if (f.kind === 'subscription' && f.proxy.trim() && !validProxy(f.proxy))
+  if (f.kind === 'subscription') {
+    if (!isHTTP(f.url)) e.url = '请填写 http:// 或 https:// 开头的链接'
+    const headers = parseHeaders(f.headers)
+    if ('error' in headers) e.headers = headers.error
+  } else if (f.kind === 'script') {
+    if (!f.script.trim()) e.script = { error: '请填写脚本', line: 0 }
+    else if (lacksAddress(f.script)) e.script = { error: '请将示例中的网址改为实际网址', line: 0 }
+  } else if (f.nodes.length === 0) {
+    e.nodes = '至少添加一个节点'
+  }
+  if (isRemote(f.kind) && f.proxy.trim() && !validProxy(f.proxy))
     e.proxy = '代理地址格式应为 http://主机:端口 或 socks5://主机:端口'
-  if (f.kind === 'nodes' && f.nodes.length === 0) e.nodes = '至少添加一个节点'
-  const headers = parseHeaders(f.headers)
-  if ('error' in headers) e.headers = headers.error
   if (incomplete(f.renames)) e.renames = '请填写查找内容'
   return e
 }
@@ -631,14 +666,8 @@ export const forcedText = ({ set }: Processing): string =>
     ),
   )
 
-/** What is set of a script, which may still need some of its variables. */
-export const scriptText = ({ script, variables }: SourceForm, names: string[]): string => {
-  const missing = names.filter((name) => !variables[name]?.value)
-  if (!script.trim()) return ''
-  return missing.length > 0 ? `未填写 ${missing.join('、')}` : '已设置'
-}
-
-export function downloadText({ proxy, headers }: SourceForm): string {
-  const lines = headers.split('\n').filter((line) => line.trim()).length
+export function downloadText({ kind, proxy, headers }: SourceForm): string {
+  const lines =
+    kind === 'subscription' ? headers.split('\n').filter((line) => line.trim()).length : 0
   return listed([proxy.trim() && `经 ${proxy.trim()}`, lines > 0 && `${lines} 个请求头`])
 }

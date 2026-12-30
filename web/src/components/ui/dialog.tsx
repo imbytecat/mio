@@ -255,7 +255,7 @@ export function SheetContent({ className, children, ...props }: Content) {
       />
       <D.Content
         className={cn(
-          'fixed inset-y-0 right-0 z-50 flex h-full w-full max-w-xl flex-col bg-popover text-popover-foreground shadow-popover outline-none sm:inset-y-2 sm:right-2 sm:h-auto sm:rounded-xl duration-200 data-[state=closed]:animate-out data-[state=closed]:slide-out-to-right data-[state=open]:animate-in data-[state=open]:slide-in-from-right',
+          'fixed inset-y-0 right-0 z-50 flex h-full w-full max-w-xl flex-col bg-popover text-popover-foreground shadow-popover transition-[max-width] outline-none sm:inset-y-2 sm:right-2 sm:h-auto sm:rounded-xl duration-200 data-[state=closed]:animate-out data-[state=closed]:slide-out-to-right data-[state=open]:animate-in data-[state=open]:slide-in-from-right',
           still,
           className,
         )}
@@ -300,25 +300,31 @@ export function DialogDescription({ className, ...props }: ComponentProps<typeof
 export function SheetLayout({
   title,
   description,
+  aside,
   children,
   footer,
   bodyClassName,
 }: {
   title: ReactNode
   description?: ReactNode
+  /** A choice that all of the body depends on. It stays in its place whatever that has the sheet be like. */
+  aside?: ReactNode
   children: ReactNode
   footer?: ReactNode
   bodyClassName?: string
 }) {
   return (
     <>
-      <div className="border-b px-5 py-4 pr-12">
-        <D.Title className="text-base font-semibold">{title}</D.Title>
-        {description && (
-          <D.Description className="mt-1 text-sm text-muted-foreground">
-            {description}
-          </D.Description>
-        )}
+      <div className="flex items-start justify-between gap-3 border-b px-5 py-4 pr-12">
+        <div className="min-w-0">
+          <D.Title className="text-base font-semibold wrap-anywhere">{title}</D.Title>
+          {description && (
+            <D.Description className="mt-1 text-sm text-muted-foreground">
+              {description}
+            </D.Description>
+          )}
+        </div>
+        {aside && <div className="-my-1 flex shrink-0">{aside}</div>}
       </div>
       <div className={cn('flex-1 overflow-y-auto px-5 py-4', bodyClassName)}>{children}</div>
       {footer && <div className="flex justify-end gap-2 border-t px-5 py-3">{footer}</div>}

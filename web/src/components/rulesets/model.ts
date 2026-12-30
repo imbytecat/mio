@@ -89,7 +89,7 @@ export type FormErrors = Partial<Record<keyof RuleSetForm, string>>
 /** What keeps the form from being saved, beside the other sets of the library. */
 export function validateForm(f: RuleSetForm, others: Called[]): FormErrors {
   const errors: FormErrors = callProblems(f, others, '规则集')
-  if (f.kind === 'remote' && !isHTTP(f.url)) errors.url = '请填写 http:// 或 https:// 开头的地址'
+  if (f.kind === 'remote' && !isHTTP(f.url)) errors.url = '请填写 http:// 或 https:// 开头的链接'
   if (f.kind === 'manual' && ruleLines(f.text).length === 0) errors.text = '至少添加一条规则'
   return errors
 }

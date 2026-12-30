@@ -302,8 +302,8 @@ export function AllNodes({
             <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
               <Spinner className="size-3.5" />
               {pending.length === 1
-                ? `“${nameOf(pending[0]!)}”正在下载`
-                : `${pending.length} 个订阅正在下载`}
+                ? `正在获取“${nameOf(pending[0]!)}”的节点…`
+                : `正在获取 ${pending.length} 个来源的节点…`}
             </span>
           )}
         </div>
@@ -317,7 +317,7 @@ export function AllNodes({
           </p>
         ) : rows.length === 0 ? (
           <p className="px-4 py-10 text-center text-sm text-muted-foreground">
-            {query.trim() ? '没有匹配的节点' : awaited ? '正在下载…' : '没有可用的节点'}
+            {query.trim() ? '没有匹配的节点' : awaited ? '正在获取节点…' : '没有可用的节点'}
           </p>
         ) : (
           <div ref={scrollRef} className="max-h-[min(60vh,560px)] overflow-y-auto">

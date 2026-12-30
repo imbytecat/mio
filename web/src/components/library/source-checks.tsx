@@ -25,7 +25,7 @@ export function SourceChecks({
           key={source.id}
           icon={iconOf(source)}
           label={source.name}
-          note={<StatusNote of={source} />}
+          note={<StatusNote of={source} state={source.state} />}
           on={selected.includes(source.id)}
           onToggle={(on) =>
             onChange(on ? [...selected, source.id] : selected.filter((id) => id !== source.id))

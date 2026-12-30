@@ -35,9 +35,12 @@ type Open =
   | { kind: 'refine'; provider: Provider }
   | { kind: 'edit'; source: Source }
 
-/** Has the profile use a source, unless it does already. */
-const take = (src: Source) =>
-  providersNow().some((p) => p.id === src.id) ? undefined : takeSources([src])
+/** Has the profile use sources, but none that it does already. */
+function take(sources: Source[]): string | undefined {
+  const used = providersNow()
+  const unused = sources.filter(({ id }) => !used.some((p) => p.id === id))
+  return unused.length > 0 ? takeSources(unused) : undefined
+}
 
 export function ProxiesPage() {
   const doc = useDoc()
@@ -130,9 +133,8 @@ export function ProxiesPage() {
                   source={null}
                   onDone={close}
                   onSaved={(saved) => {
-                    if (open.for === undefined) return take(saved)
-                    assign(open.for, saved)
-                    return undefined
+                    if (open.for) assign(open.for, saved[0]!)
+                    return take(saved)
                   }}
                 />
               )

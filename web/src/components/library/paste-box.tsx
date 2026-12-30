@@ -1,12 +1,10 @@
 import { useQuery } from '@tanstack/react-query'
-import { ArrowRightIcon } from 'lucide-react'
-import { useEffect, useEffectEvent, useState, type ReactNode } from 'react'
+import { useEffect, useEffectEvent, useId, useMemo, useState, type ReactNode } from 'react'
 
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/input'
 import { Spinner } from '@/components/ui/misc'
 import { errorMessage } from '@/lib/api'
-import { isHTTP } from '@/lib/library'
 import { isPasted } from '@/lib/pasted'
 import { queries } from '@/lib/query'
 import type { Skipped } from '@/lib/types'
@@ -17,6 +15,7 @@ import { nodesFromYAML, type SetNode } from './model'
 import { typeLabel } from './node'
 import { QuickImport } from './quick-import'
 import { SkippedNodes } from './skipped'
+import { joined, subscriptionsIn } from './subscription'
 
 /** What is in the box, and in no list yet. */
 export interface Box {
@@ -27,87 +26,106 @@ export interface Box {
 
 export const EMPTY: Box = { text: '', pasted: false }
 
+/** What a box has turned out to hold. */
+export interface Read {
+  found: { nodes: SetNode[]; skipped: Skipped[]; format: string } | null
+  error: Error | null
+  /** The server is at it. */
+  busy: boolean
+  /** It is not known yet. */
+  pending: boolean
+}
+
+/** The beginning of a link that someone is typing, which says nothing yet. */
+const BEGUN = /^[a-z][\w+.-]{0,15}(:\/{0,2})?$/i
+
 /**
- * Takes share links, Base64 subscriptions or Clash nodes. What is pasted
+ * The nodes in a box, named apart from those that are `taken`: at once for what is pasted, and as
+ * soon as someone stops typing. Links to subscriptions are none.
+ */
+export function useNodesIn({ text, pasted }: Box, taken: string[]): Read {
+  const input = text.trim()
+  const settled = useDebounced(input, 350)
+  const asked = pasted ? input : settled
+  const current = asked === input
+  const mayBe =
+    asked !== '' && subscriptionsIn(asked).length === 0 && (pasted || !BEGUN.test(asked))
+  const query = useQuery({ ...queries.convertedNodes(asked), enabled: mayBe })
+  // Only what the box holds now counts.
+  const answered = mayBe && current
+  const data = answered ? query.data : undefined
+  const found = useMemo(
+    () =>
+      data
+        ? {
+            nodes: nodesFromYAML(
+              data.proxies.map((p) => ({ yaml: p.yaml, name: p.name.trim() || typeLabel(p.type) })),
+              taken,
+            ),
+            skipped: data.skipped,
+            format: data.format,
+          }
+        : null,
+    [data, taken],
+  )
+  const busy = answered && query.isFetching
+  return { found, error: answered ? query.error : null, busy, pending: busy || !current }
+}
+
+/**
+ * Takes links to nodes, Base64 subscriptions or Clash nodes. What is pasted
  * is added as soon as it is recognised, with a way back; what is typed
  * waits for the button.
  */
 export function PasteBox({
   box,
-  invalid,
-  onBox,
-  taken,
+  read: { found, error, busy },
+  links,
+  problem,
   autoFocus,
+  label,
   placeholder,
   aside,
+  onBox,
   onAdd,
   onRemove,
-  onSubscribe,
 }: {
   box: Box
-  invalid: boolean
-  onBox: (box: Box) => void
-  /** Names the nodes added must not have. */
-  taken: string[]
+  read: Read
+  /** What there is to say of the links to subscriptions in it, where they can be added. */
+  links: ReactNode
+  /** What is to be put right here, unless what is in the box says so. */
+  problem: string | undefined
   autoFocus: boolean
+  label: string
   placeholder: string
   /** Shown next to the buttons under the box. */
   aside: ReactNode
+  onBox: (box: Box) => void
   onAdd: (nodes: SetNode[]) => void
   /** Takes back what the last paste added. */
   onRemove: (keys: number[]) => void
-  /**
-   * A subscription link was given: pasted, it goes here right away.
-   * Without it, the box says that it takes nodes only.
-   */
-  onSubscribe: ((url: string) => void) | undefined
 }) {
-  const { text: input, pasted } = box
+  const { text, pasted } = box
+  const id = useId()
   const [added, setAdded] = useState<{
     keys: number[]
     skipped: Skipped[]
     text: string
     format: string
   } | null>(null)
-  const trimmed = input.trim()
-  const debounced = useDebounced(trimmed, 350)
-  const text = pasted ? trimmed : debounced
-  const subscription = isHTTP(trimmed)
-  const converted = useQuery({
-    ...queries.convertedNodes(text),
-    enabled: text !== '' && !isHTTP(text),
-  })
-  // Only what the box holds now counts.
-  const current = text !== '' && text === trimmed && !subscription
-  const data = current ? converted.data : undefined
-  const error = current ? converted.error : null
 
   const add = () => {
-    if (!data || data.proxies.length === 0) return
-    const nodes = nodesFromYAML(
-      data.proxies.map((p) => ({ yaml: p.yaml, name: p.name.trim() || typeLabel(p.type) })),
-      taken,
-    )
+    if (!found) return
+    const { nodes, skipped, format } = found
     onAdd(nodes)
-    setAdded({
-      keys: nodes.map((n) => n.key),
-      skipped: data.skipped,
-      text: input,
-      format: data.format,
-    })
+    setAdded({ keys: nodes.map((n) => n.key), skipped, text, format })
     onBox(EMPTY)
   }
-  const recognised = useEffectEvent(() => {
-    if (data && data.proxies.length > 0) add()
-    else onBox({ text: input, pasted: false })
-  })
+  const recognised = useEffectEvent(add)
   useEffect(() => {
-    if (pasted && data) recognised()
-  }, [pasted, data])
-  const subscribe = useEffectEvent(() => onSubscribe?.(trimmed))
-  useEffect(() => {
-    if (pasted && subscription) subscribe()
-  }, [pasted, subscription])
+    if (pasted && found) recognised()
+  }, [pasted, found])
 
   const undo = () => {
     if (!added) return
@@ -117,49 +135,38 @@ export function PasteBox({
   }
 
   const from = (format: string) => format && `${format} · `
+  const wrong = error
+    ? errorMessage(error)
+    : !links && subscriptionsIn(text).length > 0
+      ? '这是订阅链接，不能与自建节点一起保存，请单独添加。'
+      : problem
   let status: ReactNode = null
-  if (subscription) {
-    status = onSubscribe ? (
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-muted/60 px-3 py-2 text-[13px]">
-        <span>这是订阅链接，Mio 将定期更新其中的节点。</span>
-        <Button size="xs" onClick={() => onSubscribe(trimmed)}>
-          添加为订阅
-          <ArrowRightIcon />
-        </Button>
-      </div>
-    ) : (
-      <p className="rounded-md bg-muted/60 px-3 py-2 text-[13px]">
-        这是订阅链接，请通过“订阅链接”单独添加。
-      </p>
-    )
-  } else if (trimmed && ((converted.isFetching && current) || (pasted && data))) {
+  if (busy || (pasted && found)) {
     status = (
       <p className="flex items-center gap-2 text-xs text-muted-foreground">
         <Spinner className="size-3" />
         正在识别…
       </p>
     )
-  } else if (error) {
-    status = <p className="text-xs text-destructive">{errorMessage(error)}</p>
-  } else if (data) {
+  } else if (found) {
     status = (
       <div className="grid grid-cols-1 gap-2">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
           <span className="text-xs text-muted-foreground">
-            {from(data.format)}识别到{' '}
-            <span className="text-foreground tabular-nums">{formatCount(data.proxies.length)}</span>{' '}
+            {from(found.format)}识别到{' '}
+            <span className="text-foreground tabular-nums">{formatCount(found.nodes.length)}</span>{' '}
             个节点
           </span>
-          {data.proxies.length > 0 && (
-            <Button size="xs" onClick={add}>
-              添加到列表
-            </Button>
-          )}
+          <Button size="xs" variant="outline" onClick={add}>
+            添加到列表
+          </Button>
         </div>
-        <SkippedNodes skipped={data.skipped} intro="以下内容无法添加：" />
+        <SkippedNodes skipped={found.skipped} intro="以下内容无法添加：" />
       </div>
     )
-  } else if (added && !trimmed) {
+  } else if (wrong) {
+    status = <p className="text-xs leading-relaxed text-destructive">{wrong}</p>
+  } else if (added && !text.trim()) {
     status = (
       <div className="grid grid-cols-1 gap-2">
         <p className="text-xs text-muted-foreground">
@@ -183,23 +190,29 @@ export function PasteBox({
   return (
     <div className="grid grid-cols-1 gap-2">
       <Textarea
-        value={input}
+        value={text}
         autoFocus={autoFocus}
-        aria-label="分享链接或节点配置"
-        aria-invalid={invalid || undefined}
-        onPaste={() => onBox({ text: input, pasted: true })}
-        onDrop={() => onBox({ text: input, pasted: true })}
+        aria-label={label}
+        aria-describedby={links || status ? id : undefined}
+        aria-invalid={wrong !== undefined || undefined}
+        onPaste={() => onBox({ text, pasted: true })}
+        onDrop={() => onBox({ text, pasted: true })}
         onChange={(e) => {
-          onBox({ text: e.target.value, pasted: isPasted(e, input) })
+          onBox({ text: e.target.value, pasted: isPasted(e, text) })
           setAdded(null)
         }}
         placeholder={placeholder}
         className="min-h-[4.5rem] font-mono text-[12.5px] break-all"
       />
-      {status}
+      {(links || status) && (
+        <div id={id} className="grid grid-cols-1 gap-2">
+          {links}
+          {status}
+        </div>
+      )}
       <QuickImport
-        onText={(text) => {
-          onBox({ text, pasted: true })
+        onText={(next) => {
+          onBox({ text: joined(text, next), pasted: true })
           setAdded(null)
         }}
       >

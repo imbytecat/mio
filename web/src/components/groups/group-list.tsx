@@ -40,7 +40,7 @@ function typeLabel(type: string): string {
 
 function memberSummary(count: number, downloading: boolean): string {
   if (count === 0 && !downloading) return '没有成员'
-  return `${formatCount(count)} 个成员${downloading ? '，来源正在下载' : ''}`
+  return `${formatCount(count)} 个成员${downloading ? '，正在获取节点' : ''}`
 }
 
 function Row({

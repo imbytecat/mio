@@ -362,14 +362,14 @@ function Sources() {
               <Item
                 key={p.key}
                 icon={iconOf(source)}
-                dot={state && cacheOf({ url: source?.url, state })}
+                dot={state && cacheOf({ kind: source?.kind, state })}
                 name={p.name}
                 off={off}
                 detail={
                   p.id === '' ? (
                     '等待选择来源'
                   ) : state ? (
-                    <StatusText state={state} proxy={Boolean(source?.proxy)} />
+                    <StatusText of={source ?? { kind: 'subscription' }} state={state} />
                   ) : (
                     '正在检查…'
                   )

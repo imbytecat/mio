@@ -65,7 +65,7 @@ function Row({
         label={there ? name : <span className="text-destructive">{name}</span>}
         note={
           there ? (
-            state && <StatusNote of={{ url: source?.url, state }} off={off} />
+            state && <StatusNote of={source} state={state} off={off} />
           ) : (
             <span className="text-destructive">不存在</span>
           )

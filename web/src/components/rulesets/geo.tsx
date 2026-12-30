@@ -58,9 +58,10 @@ async function sinceThen({ name }: GeoDatabase, err: unknown): Promise<GeoDataba
 const hostOf = (url: string) => parseURL(url)?.host ?? url
 
 /** How the copy of a database is. Nobody may have asked for it yet. */
-function cacheOfDatabase({ url, fetched, error }: GeoDatabase, busy: boolean): Cache | undefined {
+function cacheOfDatabase({ fetched, error }: GeoDatabase, busy: boolean): Cache | undefined {
   if (!fetched && !error && !busy) return { tone: 'gray', label: '尚未下载' }
-  return cacheOf({ url, state: { status: !fetched ? 'error' : error ? 'stale' : 'ok' } }, busy)
+  const status = !fetched ? 'error' : error ? 'stale' : 'ok'
+  return cacheOf({ kind: 'remote', state: { status } }, busy)
 }
 
 function Status({ db, busy }: { db: GeoDatabase; busy: boolean }) {

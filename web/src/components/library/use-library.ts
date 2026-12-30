@@ -12,11 +12,10 @@ import { toast } from 'sonner'
 import { confirm } from '@/components/ui/confirm'
 import { api, isCode } from '@/lib/api'
 import { complain } from '@/lib/complain'
-import { downloading, unavailable } from '@/lib/library'
+import { alertOf, downloading, namesOfUsers, usersOf } from '@/lib/library'
 import { queries, queryClient } from '@/lib/query'
 import type { RuleSet, Source } from '@/lib/types'
 import { useReorder } from '@/lib/use-reorder'
-import { firstFew, quotedFew } from '@/lib/utils'
 import { fetchProfile, refreshInspection, saveFirst, syncProfile, useEditor } from '@/store/editor'
 
 type Entry = Source | RuleSet
@@ -98,7 +97,7 @@ export async function takenPart<T extends Entry>(
 
 /** Switches a source off for everyone who uses it, or on again. */
 export async function switchSource(source: Source, off: boolean) {
-  const { name, users } = source
+  const { name } = source
   try {
     const now = await saveEntry(
       queries.sources,
@@ -108,7 +107,7 @@ export async function switchSource(source: Source, off: boolean) {
     )
     libraryChanged('sources')
     toast.success(`已${off ? '停用' : '启用'}“${name}”`, {
-      description: off && users.length > 0 && `${quotedFew(users, '个配置')}暂不使用其中的节点`,
+      description: off && usersOf(source).length > 0 && `${namesOfUsers(source)}暂不使用其中的节点`,
       ...(off && { action: { label: '撤销', onClick: () => void switchSource(now!, false) } }),
     })
   } catch (err) {
@@ -124,7 +123,7 @@ function useLibrary<T extends Entry>(
   destroy: (id: string) => Promise<unknown>,
   order: (ids: string[]) => Promise<unknown>,
 ) {
-  const label = key === 'sources' ? '订阅' : '规则集'
+  const label = key === 'sources' ? '来源' : '规则集'
   const { reorder, inOrder } = useReorder([key], order)
   const library = useQuery({
     ...entries,
@@ -150,12 +149,22 @@ function useLibrary<T extends Entry>(
       queryClient.setQueryData<T[]>(entries.queryKey, (old) =>
         old?.map((entry) => byID.get(entry.id) ?? entry),
       )
-      const failed = updated.filter(({ state }) => unavailable(state) || state.status === 'stale')
-      if (failed.length) {
-        const names = failed.map((s) => s.name)
-        toast.error(`更新失败：${firstFew(names, '个')}`, { description: failed[0]!.state.error })
+      const alert = alertOf(updated)
+      if (alert) {
+        // With what there was before, everything goes on.
+        const [say, status] =
+          alert.tone === 'red'
+            ? ([toast.error, 'error'] as const)
+            : ([toast.warning, 'stale'] as const)
+        say(alert.label, {
+          description: updated.find(({ state }) => state.status === status)?.state.error,
+        })
       } else {
-        toast.success((updated.length === 1 ? '' : updated.length + ' 个') + label + '已更新')
+        toast.success(
+          updated.length === 1
+            ? `已更新“${updated[0]!.name}”`
+            : `已更新 ${updated.length} 个${label}`,
+        )
       }
     },
     onError: (err) => complain(err),

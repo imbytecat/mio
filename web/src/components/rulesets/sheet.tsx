@@ -10,20 +10,19 @@ import { guarded } from '@/components/ui/confirm'
 import { Cancel, SheetContent, SheetLayout, useHold } from '@/components/ui/dialog'
 import { Field, useRefusal } from '@/components/ui/field'
 import { Input, Textarea } from '@/components/ui/input'
-import { Segmented, Select } from '@/components/ui/menu'
+import { Segmented, Select, type Option } from '@/components/ui/menu'
 import { Panes, WIDE } from '@/components/ui/panes'
 import { api, isCode, errorMessage } from '@/lib/api'
 import { complain } from '@/lib/complain'
 import { downloading, usedBy, withInterval } from '@/lib/library'
 import { queries } from '@/lib/query'
-import type { RuleSet } from '@/lib/types'
+import type { RuleSet, RuleSetKind } from '@/lib/types'
 import { formatCount, uniqueName } from '@/lib/utils'
 
 import {
   formOf,
   idFor,
   INTERVALS,
-  KIND,
   nameFromURL,
   ruleLines,
   specOf,
@@ -35,6 +34,12 @@ import { RuleSetPreview } from './preview'
 
 /** What to do with a set that no rule uses yet. */
 export const USE = '添加分流规则'
+
+/** How to add a set. */
+const WAYS: Option<RuleSetKind>[] = [
+  { value: 'remote', label: '链接' },
+  { value: 'manual', label: '手动填写' },
+]
 
 /** What the sheet edits. */
 export interface RuleSetTarget {
@@ -162,7 +167,17 @@ export function RuleSetSheet({
       <SheetLayout
         bodyClassName="flex flex-col overflow-hidden p-0"
         title={set ? `编辑规则集“${set.name}”` : '添加规则集'}
-        description={usedBy(set?.users ?? [])}
+        description={usedBy(set)}
+        aside={
+          !set && (
+            <Segmented
+              aria-label="添加方式"
+              value={form.kind}
+              onChange={(kind) => put('kind', kind)}
+              options={WAYS}
+            />
+          )
+        }
         footer={
           <>
             <Cancel />
@@ -184,25 +199,12 @@ export function RuleSetSheet({
               submit()
             }}
           >
-            {!set && (
-              <Segmented
-                full
-                aria-label="添加方式"
-                value={form.kind}
-                onChange={(v) => put('kind', v)}
-                options={[
-                  { value: 'remote', label: KIND.remote },
-                  { value: 'manual', label: KIND.manual },
-                ]}
-              />
-            )}
-
             {remote ? (
               <Field
-                label="地址"
+                label="规则集链接"
                 error={show('url')}
                 hint={
-                  twin && <span className="text-warning">规则库中已有此地址：“{twin.name}”</span>
+                  twin && <span className="text-warning">规则库中已有此规则集：“{twin.name}”</span>
                 }
               >
                 <Input

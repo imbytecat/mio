@@ -1,18 +1,11 @@
 import { arrayMove } from '@dnd-kit/sortable'
-import {
-  ExternalLinkIcon,
-  PencilLineIcon,
-  PowerIcon,
-  PowerOffIcon,
-  Trash2Icon,
-  type LucideIcon,
-} from 'lucide-react'
-import { useEffect, useRef } from 'react'
+import { PencilLineIcon, PowerIcon, PowerOffIcon, Trash2Icon, type LucideIcon } from 'lucide-react'
+import { useEffect, useRef, type ReactNode } from 'react'
 
 import { Button } from '@/components/ui/button'
 import { confirmLeave } from '@/components/ui/confirm'
 import { Tooltip } from '@/components/ui/menu'
-import { Mono, Off } from '@/components/ui/misc'
+import { DocsLink, Mono, Off } from '@/components/ui/misc'
 import { Grip, SortableList, useRow } from '@/components/ui/sortable'
 import { composing } from '@/lib/keys'
 import { cn } from '@/lib/utils'
@@ -31,7 +24,7 @@ import {
 } from './model'
 import { address, typeLabel, type NodeSummary } from './node'
 import { NodeFields } from './node-fields'
-import { PasteBox, type Box } from './paste-box'
+import { PasteBox, type Box, type Read } from './paste-box'
 
 const DOCS = 'https://wiki.metacubex.one/config/proxies/'
 
@@ -66,8 +59,8 @@ export function NodeLines({ summary }: { summary: NodeSummary }) {
   )
 }
 
-/** Does something with a node, which is what its icon stands for. */
-const NodeButton = ({
+/** Does something with what is in a row, which is what its icon stands for. */
+export const RowButton = ({
   icon: Icon,
   does,
   name,
@@ -128,13 +121,13 @@ function NodeRow({
       >
         <NodeLines summary={summary} />
       </button>
-      <NodeButton
+      <RowButton
         icon={disabled ? PowerIcon : PowerOffIcon}
         does={disabled ? '启用' : '停用'}
         name={name}
         onClick={onSwitch}
       />
-      <NodeButton icon={Trash2Icon} does="移除" name={name} onClick={onRemove} />
+      <RowButton icon={Trash2Icon} does="移除" name={name} onClick={onRemove} />
     </div>
   )
 }
@@ -180,15 +173,7 @@ function NodeEditor({
         <span className="text-[13px] font-medium">
           {draft.creating ? '手动填写节点' : '编辑节点'}
         </span>
-        <a
-          href={DOCS}
-          target="_blank"
-          rel="noreferrer"
-          className="inline-flex shrink-0 items-center gap-0.5 text-xs text-muted-foreground underline decoration-border underline-offset-4 hover:text-foreground hover:decoration-foreground"
-        >
-          协议文档
-          <ExternalLinkIcon className="size-3" />
-        </a>
+        <DocsLink href={DOCS}>协议文档</DocsLink>
       </div>
       <NodeFields
         text={draft.text}
@@ -219,32 +204,35 @@ export function NodeList({
   nodes,
   draft,
   check,
+  taken,
   box,
-  invalid,
+  read,
+  links,
+  problem,
   adding,
   onNodes,
   onDraft,
   onBox,
-  onSubscribe,
 }: {
   nodes: SetNode[]
   draft: Draft | null
   check: DraftCheck | null
-  /** What is still to be added. */
+  /** The names in the list, with what is being written. */
+  taken: string[]
+  /** What is still to be added, and what that has turned out to be. */
   box: Box
-  /** Something about the list is to be put right in the box. */
-  invalid: boolean
+  read: Read
+  /** See PasteBox. */
+  links: ReactNode
+  problem: string | undefined
   /** For a new source, where writing the first node is a choice of its own. */
   adding: boolean
   onNodes: (change: (nodes: SetNode[]) => SetNode[]) => void
   onDraft: (draft: Draft | null) => void
   onBox: (box: Box) => void
-  /** Takes a subscription link pasted among the nodes. */
-  onSubscribe: ((url: string) => void) | undefined
 }) {
   const list = useRef<HTMLDivElement>(null)
   const writeButton = useRef<HTMLButtonElement>(null)
-  const taken = withDraft(nodes, draft, check).map((n) => n.summary.name)
 
   /** Puts what is being written into the list. With mistakes in it, it stays open. */
   const settle = (): boolean => {
@@ -329,19 +317,22 @@ export function NodeList({
       )}
       <PasteBox
         box={box}
-        invalid={invalid}
-        onBox={onBox}
-        taken={taken}
+        read={read}
+        links={links}
+        problem={problem}
         autoFocus={adding}
+        label={adding ? '链接或节点配置' : '添加节点'}
         placeholder={
-          nodes.length > 0 ? '粘贴更多分享链接，每行一个' : '粘贴分享链接或节点配置，自动识别格式'
+          adding && nodes.length === 0
+            ? '粘贴订阅链接或节点链接，每行一个'
+            : '粘贴更多节点链接，每行一个'
         }
+        onBox={onBox}
         onAdd={(added) => onNodes((nodes) => [...nodes, ...added])}
         onRemove={(keys) => {
           onNodes((nodes) => nodes.filter((n) => !keys.includes(n.key)))
           if (draft && keys.includes(draft.key)) onDraft(null)
         }}
-        onSubscribe={onSubscribe}
         aside={
           !draft?.creating &&
           (!adding || nodes.length > 0) && (

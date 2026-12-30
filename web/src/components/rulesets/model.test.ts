@@ -62,7 +62,7 @@ describe('the form', () => {
     const form = formOf(null, { name: '广告', url: 'ftp://x' })
     expect(validateForm(form, [{ key: 'ads', name: '广告' }])).toEqual({
       name: '规则库中已有同名的规则集',
-      url: '请填写 http:// 或 https:// 开头的地址',
+      url: '请填写 http:// 或 https:// 开头的链接',
     })
     const key = (key: string) => validateForm({ ...form, key }, [{ key: 'ads', name: 'x' }]).key
     expect(key('ads')).toBe('规则库中已有相同的 ID')

@@ -35,7 +35,7 @@ import {
 import { Badge } from '@/components/ui/misc'
 import { DRAGGED, Grip, SortableList, useRow } from '@/components/ui/sortable'
 import { isOff } from '@/lib/config'
-import { cacheOf, isAbsence, isRead, OUTDATED, unavailable } from '@/lib/library'
+import { cacheOf, isAbsence, isRead, isRemote, OUTDATED, unavailable } from '@/lib/library'
 import type { Source, SourceState } from '@/lib/types'
 import { change, diagnosticsAt, useDiagnostics, useDoc, useEditor, useLocked } from '@/store/editor'
 
@@ -76,7 +76,7 @@ function Detail({
 }) {
   const users = useGroupsOf(provider.key, groups)
   const { status, error } = state
-  if (!isRead(state)) return <StatusText state={state} proxy={Boolean(source.proxy)} busy={busy} />
+  if (!isRead(state)) return <StatusText of={source} state={state} busy={busy} />
   return (
     <Facts
       of={[
@@ -136,7 +136,7 @@ function AssignSource({
         )}
         <DropdownMenuItem onSelect={onAdd}>
           <PlusIcon />
-          新建订阅或节点
+          新建来源
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
@@ -165,7 +165,7 @@ function Row({
   sortable: boolean
   /** The config cannot be edited. */
   locked: boolean
-  /** The source is being downloaded. */
+  /** Its nodes are on their way. */
   busy: boolean
   onRefresh: () => void
   /** Opens what is set here. */
@@ -183,7 +183,7 @@ function Row({
       d.code === 'switched-off' ||
       (d.fix !== 'adopt' && d.code !== 'unused-source' && !isAbsence(d)),
   )
-  const remote = source?.kind === 'subscription'
+  const remote = isRemote(source?.kind)
   const offHere = isOff(node)
   const offThere = Boolean(source?.disabled)
   const off = offHere || offThere
@@ -218,7 +218,7 @@ function Row({
       lead={sortable && <Grip grip={grip} label={`调整“${name}”的顺序`} />}
       stacked={failing}
       icon={source ? iconOf(source) : CircleDashedIcon}
-      dot={source && state && cacheOf({ url: source.url, state }, busy)}
+      dot={source && state && cacheOf({ kind: source.kind, state }, busy)}
       name={name}
       off={offMark(offHere, source)}
       // Nodes that are not as in the library have to be told from those that are.
@@ -238,7 +238,7 @@ function Row({
             {inline
               ? '直接定义在配置中，请移至节点库'
               : provider.id === ''
-                ? '未选择订阅或节点'
+                ? '未选择来源'
                 : '来源已不在节点库中，请重新选择'}
           </span>
         )
@@ -254,7 +254,7 @@ function Row({
                   重试
                 </Button>
                 <Button variant="outline" size="sm" onClick={() => onEditSource(source)}>
-                  修改链接
+                  {source.kind === 'script' ? '修改脚本' : '修改链接'}
                 </Button>
               </div>
             )}

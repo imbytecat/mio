@@ -1,7 +1,25 @@
 // What there is to a subscription: its address, its download and its traffic.
 import { siteOf } from '@/lib/ident'
-import { parseURL } from '@/lib/library'
-import type { Usage } from '@/lib/types'
+import { isHTTP, isRemote, parseURL } from '@/lib/library'
+import type { SourceSpec, Usage } from '@/lib/types'
+
+/**
+ * A host and its port, and nothing that is asked of it. An HTTP proxy is linked to like that, also
+ * with settings behind a question mark when it has a login.
+ */
+const PROXY = /^https?:\/\/(?:[^\s/?#]*@[^\s/?#]+:\d+\/?(?:[?#]|$)|[^\s/?#]+:\d+\/?(?:#|$))/i
+
+/** The links in a text that has nothing but links to subscriptions, each of them once. */
+export function subscriptionsIn(text: string): string[] {
+  const links = text.split(/\s+/).filter(Boolean)
+  return links.every((link) => isHTTP(link) && !PROXY.test(link)) ? [...new Set(links)] : []
+}
+
+/** A text with another one put in: links to subscriptions join those there are, anything else takes their place. */
+export function joined(text: string, next: string): string {
+  const [there, more] = [subscriptionsIn(text), subscriptionsIn(next)]
+  return there.length > 0 && more.length > 0 ? [...new Set([...there, ...more])].join('\n') : next
+}
 
 /** A short name from the address of a subscription: that of the site, if it has one. */
 export const nameFromURL = (raw: string): string => (parseURL(raw) ? siteOf(raw) || '订阅' : '')
@@ -35,34 +53,35 @@ export function validProxy(proxy: string): boolean {
   return /^(https?|socks5h?):\/\/[^\s/]+\/?$/.test(p) || /^[^\s:/]+:\d+$/.test(p)
 }
 
-/** Whether there is a page at an address instead of a subscription. */
-export const isPage = (error: string | undefined): boolean =>
-  error !== undefined && /内容是网页/.test(error)
+/** Whether there is something else at an address than a subscription, which a script may find nodes in. */
+export const isForeign = (error: string | undefined): boolean =>
+  error !== undefined && /不是订阅|订阅的格式|缺少 (proxies|type)/.test(error)
 
 /**
- * What to do about a failed download, from its error. Only what is in the
+ * What to do when there are no nodes from a source, from the error. Only what is `saved` in the
  * library is tried again by itself.
  */
 export function downloadHint(
   error: string | undefined,
-  { proxy, saved }: { proxy: boolean; saved: boolean },
+  { kind, proxy }: Pick<SourceSpec, 'kind' | 'proxy'>,
+  saved: boolean,
 ): string | null {
-  if (!error) return null
-  // Something that never had nodes may have them in another form.
-  if (!saved && /不是订阅|订阅的格式|缺少 proxies/.test(error))
-    return '如需从中提取节点，请使用“解析脚本”。'
+  if (!error || !isRemote(kind)) return null
+  const unreachable = /无法连接|超时/.test(error)
+  const later = saved ? 'Mio 会自动重试' : '请稍后重试'
+  if (unreachable && proxy) return '请检查代理地址和代理服务状态。'
+  // Where a script goes, and what it makes of the answers, is up to the script.
+  if (kind === 'script') {
+    if (/HTTP 5\d\d/.test(error)) return `网站暂时不可用，${later}。`
+    return !proxy && (unreachable || /HTTP 403/.test(error)) ? '可在“下载设置”中指定代理。' : null
+  }
   if (/HTTP 403/.test(error))
     return proxy
       ? '订阅服务拒绝访问，请检查订阅链接及代理 IP 的访问权限。'
       : '订阅服务拒绝访问。请检查订阅链接，或在“下载设置”中指定代理。'
   if (/HTTP (401|404|410)/.test(error)) return '订阅链接可能已失效，请获取最新链接。'
-  if (/HTTP 5\d\d/.test(error))
-    return `订阅服务暂时不可用，${saved ? 'Mio 会自动重试' : '请稍后重试'}。`
-  if (/无法连接|超时/.test(error))
-    return proxy
-      ? '请检查代理地址和代理服务状态。'
-      : 'Mio 无法访问该地址，可在“下载设置”中指定代理。'
-  return null
+  if (/HTTP 5\d\d/.test(error)) return `订阅服务暂时不可用，${later}。`
+  return unreachable ? 'Mio 无法访问该地址，可在“下载设置”中指定代理。' : null
 }
 
 export interface UsageView {
